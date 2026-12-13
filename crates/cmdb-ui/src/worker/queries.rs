@@ -33,7 +33,7 @@ pub(super) async fn enrich_graph(
 
 pub(super) enum PreparedRefresh {
     Reclassified(Box<(Deployed, WorkerEvent)>),
-    Reloaded(Vec<Row>),
+    Unchanged,
 }
 
 /// Apply a refresh only after the runner accepts its page revision.
@@ -48,17 +48,16 @@ pub(super) fn apply_refresh(
             state.deployed = deployed;
             Some(estate)
         }
-        Ok(PreparedRefresh::Reloaded(rows)) => {
-            state.deployed.replace_rows(rows);
-            None
-        }
+        Ok(PreparedRefresh::Unchanged) => None,
         Err(error) => {
-            state.page = PageState::new(filter, None);
+            state.deployed.invalidate_generation();
+            state.page = PageState::new(filter, None, 0, 0);
             return (database_error(error), None);
         }
     };
-    let (rows, total, next) = page_of(&state.deployed, &filter, 0);
-    state.page = PageState::new(filter, next);
+    let (rows, total, next) = first_page(&state.deployed, &filter);
+    let sent = u64::try_from(rows.len()).unwrap_or(u64::MAX);
+    state.page = PageState::new(filter, next, total, sent);
     (
         WorkerEvent::Snapshot {
             counts: state.deployed.counts(),
@@ -89,10 +88,17 @@ pub(super) async fn prepare_refresh(state: &WorkerState) -> Result<PreparedRefre
             .snapshot()
             .await
             .map_err(|error| error.to_string())?;
-        let revision = snapshot
-            .revision()
-            .await
-            .map_err(|error| error.to_string())?;
+        let revision = match snapshot.cache_generation().await {
+            Ok(generation) => generation,
+            Err(_) => {
+                // Hardened deployments can restrict access to PostgreSQL
+                // statistics. The failed probe aborts its transaction, so
+                // restart the full read without caching under the same timeout.
+                drop(snapshot);
+                snapshot = state.database.snapshot().await.map_err(|e| e.to_string())?;
+                None
+            }
+        };
         Ok::<_, String>((snapshot, revision))
     })
     .await;
@@ -107,17 +113,15 @@ pub(super) async fn prepare_refresh(state: &WorkerState) -> Result<PreparedRefre
         if stale {
             reclassify(&mut snapshot, state.deployment, revision).await
         } else {
-            state
-                .deployed
-                .read_rows(&mut snapshot)
-                .await
-                .map(PreparedRefresh::Reloaded)
+            Ok(PreparedRefresh::Unchanged)
         }
     })
     .await;
-    // An abandoned pass drops its snapshot unfinished, rolling it back.
     let pass = pass.map_err(|_| timed_out(limit))??;
-    snapshot.finish().await.map_err(|error| error.to_string())?;
+    tokio::time::timeout(timeouts.refresh, snapshot.finish())
+        .await
+        .map_err(|_| timed_out(timeouts.refresh))?
+        .map_err(|error| error.to_string())?;
     Ok(pass)
 }
 
@@ -126,11 +130,14 @@ pub(super) async fn prepare_refresh(state: &WorkerState) -> Result<PreparedRefre
 async fn reclassify(
     snapshot: &mut DatabaseSnapshot,
     rule: DeploymentRule,
-    revision: inventory_read::pg::Revision,
+    revision: Option<inventory_read::pg::SnapshotGeneration>,
 ) -> Result<PreparedRefresh, String> {
     let mut deployed = Deployed::classify(snapshot, rule, revision).await?;
     deployed.replace_rows(deployed.read_rows(snapshot).await?);
     let (estate, error) = deployed.estate(snapshot).await;
+    if error.is_some() {
+        deployed.invalidate_generation();
+    }
     Ok(PreparedRefresh::Reclassified(Box::new((
         deployed,
         WorkerEvent::Estate { estate, error },
@@ -139,6 +146,7 @@ async fn reclassify(
 
 /// Up to one page of deployed rows matching `filter`, starting at `offset`,
 /// with the number matching and the offset of the next page.
+#[cfg(test)]
 pub(super) fn page_of(
     deployed: &Deployed,
     filter: &Filter,
@@ -157,12 +165,54 @@ pub(super) fn page_of(
     (rows, total, (end < matching).then_some(end))
 }
 
+/// Builds the first page while counting matches, recording the source position
+/// of the first matching row that was not returned.
+fn first_page(deployed: &Deployed, filter: &Filter) -> (Vec<Row>, u64, Option<usize>) {
+    let mut rows = Vec::new();
+    let mut matching = 0_usize;
+    let mut next = None;
+    for (source, row) in deployed.matching_indexed(filter, 0) {
+        matching = matching.saturating_add(1);
+        if rows.len() < PAGE_LIMIT {
+            rows.push(row.clone());
+        } else if next.is_none() {
+            next = Some(source);
+        }
+    }
+    (rows, u64::try_from(matching).unwrap_or(u64::MAX), next)
+}
+
+/// Loads from the first matching source row that has not yet been sent. One
+/// additional match is inspected to determine whether another page remains.
+fn following_page(
+    deployed: &Deployed,
+    filter: &Filter,
+    source: usize,
+    remaining: u64,
+) -> (Vec<Row>, Option<usize>) {
+    let mut rows = Vec::new();
+    let mut next = None;
+    let page_size = usize::try_from(remaining)
+        .unwrap_or(usize::MAX)
+        .min(PAGE_LIMIT);
+    for (source, row) in deployed.matching_indexed(filter, source) {
+        if rows.len() == page_size {
+            if remaining > u64::try_from(page_size).unwrap_or(u64::MAX) {
+                next = Some(source);
+            }
+            break;
+        }
+        rows.push(row.clone());
+    }
+    (rows, next)
+}
+
 /// Answers with the page after the one the last refresh or load-more sent for
 /// `filter`. Stale requests (other filter or exhausted pages) are answered with
 /// an error and never advance the page.
 pub(super) fn load_more(state: &mut WorkerState, filter: Filter) -> WorkerEvent {
-    let offset = match (state.page.next, state.page.filter == filter) {
-        (Some(offset), true) => offset,
+    let source = match (state.page.next, state.page.filter == filter) {
+        (Some(source), true) => source,
         _ => {
             return WorkerEvent::PageMore {
                 filter,
@@ -172,7 +222,12 @@ pub(super) fn load_more(state: &mut WorkerState, filter: Filter) -> WorkerEvent 
             };
         }
     };
-    let (rows, _, next) = page_of(&state.deployed, &filter, offset);
+    let remaining = state.page.total.saturating_sub(state.page.sent);
+    let (rows, next) = following_page(&state.deployed, &filter, source, remaining);
+    state.page.sent = state
+        .page
+        .sent
+        .saturating_add(u64::try_from(rows.len()).unwrap_or(u64::MAX));
     state.page.next = next;
     WorkerEvent::PageMore {
         filter,
@@ -222,4 +277,234 @@ pub(super) async fn query_graph(state: &mut WorkerState, node: Option<GraphNode>
         Err(_) => Some("Database snapshot detail query timed out after 2 seconds".to_owned()),
     };
     WorkerEvent::Graph { graph, error }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn row(index: usize, matches: bool) -> Row {
+        Row {
+            account: "111111111111".to_owned(),
+            region: "us-east-1".to_owned(),
+            kind: "AWS::EC2::Instance".to_owned(),
+            id: format!("i-{index:05}"),
+            name: if matches {
+                "keep".to_owned()
+            } else {
+                "skip".to_owned()
+            },
+            ..Row::default()
+        }
+    }
+
+    #[test]
+    #[ignore = "requires INVENTORY_POSTGRES_URL with CREATEDB"]
+    fn refresh_revalidates_raw_lengths_and_recovers_after_failed_metadata_read()
+    -> crate::worker::tests::real::fixtures::TestResult {
+        use crate::worker::tests::{isolation::supervised_async, real::fixtures::*};
+        use inventory_core::record::{Key, Record, Value};
+
+        supervised_async(|| async {
+            let fixture = Fixture::new().await?;
+            fixture
+                .commit("refresh", ACCOUNT, REGION, &[("shared", "root")], &[], 1)
+                .await?;
+            let (mut state, _) = setup(
+                fixture.url().to_owned(),
+                WorkerConfig {
+                    deployment: everything_deployed,
+                    ..WorkerConfig::default()
+                },
+            )
+            .await?;
+            let initial = prepare_refresh(&state).await?;
+            let (before, _) = apply_refresh(&mut state, Filter::default(), Ok(initial));
+            let WorkerEvent::Snapshot { rows, counts, .. } = before else {
+                return Err("missing initial snapshot".into());
+            };
+            let original = rows.first().ok_or("missing initial row")?;
+            let unchanged = prepare_refresh(&state).await?;
+            // Another database on the same cluster may have committed between
+            // these snapshots. Either way this must return the same sorted rows.
+            let reused = matches!(unchanged, PreparedRefresh::Unchanged);
+            let (again, estate) = apply_refresh(&mut state, Filter::default(), Ok(unchanged));
+            let WorkerEvent::Snapshot {
+                rows: current,
+                counts: current_counts,
+                ..
+            } = again
+            else {
+                return Err("missing repeated snapshot".into());
+            };
+            assert_eq!(rows, current);
+            assert_eq!(counts, current_counts);
+            assert_eq!(estate.is_none(), reused);
+            eprintln!("unchanged deployment cache hit: {reused}");
+            let pool = sqlx::PgPool::connect(fixture.url()).await?;
+            let replacement = Record::encode(&Value::Map(std::collections::BTreeMap::from([(
+                Key::Name("untracked".into()),
+                Value::Text("changed raw length".into()),
+            )])))?;
+            sqlx::query("UPDATE inventory.thing_records SET record=$1")
+                .bind(replacement.as_bytes())
+                .execute(&pool)
+                .await?;
+            let changed = prepare_refresh(&state).await?;
+            let (new, _) = apply_refresh(&mut state, Filter::default(), Ok(changed));
+            let WorkerEvent::Snapshot { rows, .. } = new else {
+                return Err("missing updated snapshot".into());
+            };
+            let latest = rows.first().ok_or("missing updated row")?;
+            assert_eq!(latest.content_hash, original.content_hash);
+            assert_ne!(latest.record_bytes, original.record_bytes);
+            assert_eq!(latest.record_bytes, Some(replacement.as_bytes().len()));
+            sqlx::query("UPDATE inventory.resources SET first_seen=-1")
+                .execute(&pool)
+                .await?;
+            let failed = prepare_refresh(&state).await;
+            assert!(failed.is_err());
+            let (error, _) = apply_refresh(&mut state, Filter::default(), failed);
+            assert!(matches!(
+                error,
+                WorkerEvent::Snapshot { error: Some(_), .. }
+            ));
+            sqlx::query("UPDATE inventory.resources SET first_seen=1, name='restored'")
+                .execute(&pool)
+                .await?;
+            let recovered = prepare_refresh(&state).await?;
+            let (new, _) = apply_refresh(&mut state, Filter::default(), Ok(recovered));
+            let WorkerEvent::Snapshot { rows, .. } = new else {
+                return Err("missing restored snapshot".into());
+            };
+            assert_eq!(rows.first().map(|row| row.name.as_str()), Some("restored"));
+            pool.close().await;
+            drop(state);
+            fixture.finish().await
+        })
+    }
+
+    #[test]
+    #[ignore = "requires INVENTORY_POSTGRES_URL with CREATEDB"]
+    fn refresh_session_recovers_after_cancelling_a_locked_query_and_losing_its_backend()
+    -> crate::worker::tests::real::fixtures::TestResult {
+        use crate::worker::tests::{isolation::supervised_async, real::fixtures::*};
+
+        supervised_async(|| async {
+            let fixture = Fixture::new().await?;
+            fixture
+                .commit("cancel", ACCOUNT, REGION, &[("shared", "root")], &[], 1)
+                .await?;
+            let (mut state, _) = setup(
+                fixture.url().to_owned(),
+                WorkerConfig {
+                    deployment: everything_deployed,
+                    ..WorkerConfig::default()
+                },
+            )
+            .await?;
+            let pool = sqlx::PgPool::connect(fixture.url()).await?;
+            let mut lock = pool.begin().await?;
+            sqlx::query("LOCK TABLE inventory.resources IN ACCESS EXCLUSIVE MODE")
+                .execute(&mut *lock)
+                .await?;
+            // Cancel only after the reader is waiting on the fixture's lock.
+            let blocked = tokio::time::timeout(Duration::from_secs(5), async {
+                tokio::select! {
+                    _ = prepare_refresh(&state) => Err("refresh unexpectedly completed".into()),
+                    pid = async {
+                        loop {
+                            let reader = sqlx::query_scalar::<_, i32>(
+                                "SELECT pid FROM pg_locks WHERE relation='inventory.resources'::regclass
+                                AND NOT granted AND database=(SELECT oid FROM pg_database
+                                WHERE datname=current_database())"
+                            ).fetch_optional(&pool).await?;
+                            if let Some(pid) = reader {
+                                return Ok::<_, Box<dyn std::error::Error>>(pid);
+                            }
+                            tokio::time::sleep(Duration::from_millis(10)).await;
+                        }
+                    } => pid,
+                }
+            }).await??;
+            lock.rollback().await?;
+            let initial = prepare_refresh(&state).await?;
+            let (snapshot, _) = apply_refresh(&mut state, Filter::default(), Ok(initial));
+            assert!(matches!(
+                snapshot,
+                WorkerEvent::Snapshot {
+                    total: 1,
+                    error: None,
+                    ..
+                }
+            ));
+            let graph = query_graph(&mut state, Some(root())).await;
+            assert!(matches!(graph, WorkerEvent::Graph { error: None, .. }));
+            // Only terminate the same test reader that was blocked above.
+            let terminated = sqlx::query_scalar::<_, bool>(
+                "SELECT pg_terminate_backend(pid) FROM pg_stat_activity
+                WHERE pid=$1 AND datname=current_database() AND usename=current_user
+                  AND pid<>pg_backend_pid()",
+            )
+            .bind(blocked)
+            .fetch_one(&pool)
+            .await?;
+            assert!(terminated);
+            tokio::time::timeout(Duration::from_secs(5), async {
+                while sqlx::query_scalar::<_, bool>(
+                    "SELECT EXISTS(SELECT FROM pg_stat_activity WHERE pid=$1 AND datname=current_database())"
+                ).bind(blocked).fetch_one(&pool).await? {
+                    tokio::time::sleep(Duration::from_millis(10)).await;
+                }
+                Ok::<_, sqlx::Error>(())
+            }).await??;
+            let recovered = prepare_refresh(&state).await?;
+            assert!(matches!(recovered, PreparedRefresh::Reclassified(_)));
+            let (snapshot, _) = apply_refresh(&mut state, Filter::default(), Ok(recovered));
+            assert!(matches!(
+                snapshot,
+                WorkerEvent::Snapshot {
+                    total: 1,
+                    error: None,
+                    ..
+                }
+            ));
+            pool.close().await;
+            drop(state);
+            fixture.finish().await
+        })
+    }
+
+    #[test]
+    fn source_cursor_pages_sparse_matches_once_and_in_order() {
+        let mut deployed = Deployed::default();
+        deployed.replace_rows((0..1201).map(|index| row(index, index % 2 == 0)).collect());
+        let filter = Filter {
+            query: "keep".to_owned(),
+            ..Filter::default()
+        };
+
+        let (first, total, next) = first_page(&deployed, &filter);
+        assert_eq!((first.len(), total, next), (PAGE_LIMIT, 601, Some(1000)));
+        let (last, next) = following_page(&deployed, &filter, next.unwrap_or(usize::MAX), 101);
+        assert_eq!((last.len(), next), (101, None));
+        let ids: Vec<_> = first
+            .iter()
+            .chain(&last)
+            .map(|row| row.id.as_str())
+            .collect();
+        assert_eq!(ids.len(), 601);
+        assert!(ids.windows(2).all(|pair| pair[0] < pair[1]));
+    }
+
+    #[test]
+    fn source_cursor_does_not_offer_an_empty_page_at_the_boundary() {
+        let mut deployed = Deployed::default();
+        deployed.replace_rows((0..PAGE_LIMIT).map(|index| row(index, true)).collect());
+        let (rows, total, next) = first_page(&deployed, &Filter::default());
+        assert_eq!(
+            (rows.len(), total, next),
+            (PAGE_LIMIT, PAGE_LIMIT as u64, None)
+        );
+    }
 }

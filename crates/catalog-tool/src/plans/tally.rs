@@ -16,11 +16,13 @@ pub(super) fn collect(
     matched: &mut BTreeSet<usize>,
 ) -> Result<Counts, Error> {
     let mut counts = Counts::default();
+    let resources = std::cell::OnceCell::new();
     model.of_type("operation").try_for_each(|(id, _)| {
         let facts = model.facts(id)?;
         matched.extend(deny.0.iter().filter(|e| e.matches(&facts)).map(|e| e.line));
         operation(
             &mut counts,
+            &resources,
             model,
             id,
             classify(&facts, deny),
@@ -35,9 +37,10 @@ pub(super) fn collect(
     Ok(counts)
 }
 
-fn operation(
+fn operation<'a>(
     c: &mut Counts,
-    model: &Model<'_>,
+    resources: &std::cell::OnceCell<expansion::ResourceIndex<'a>>,
+    model: &Model<'a>,
     id: &str,
     class: Class,
     vocabulary: &Vocabulary,
@@ -45,7 +48,7 @@ fn operation(
 ) -> Result<(), Error> {
     record_class(c, class)?;
     if class == Class::Expand {
-        record_expansion(c, expansion(model, id, deny)?)?;
+        record_expansion(c, expansion::indexed(model, id, deny, resources)?)?;
     }
     let named = name(id).starts_with("List") || name(id).starts_with("Describe");
     if named || trait_value(model.operation(id)?, "smithy.api#paginated").is_some() {

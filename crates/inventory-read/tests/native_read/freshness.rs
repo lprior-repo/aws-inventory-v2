@@ -70,8 +70,6 @@ async fn outcome_filter_lists_matches_beyond_the_oldest_page() -> TestResult {
     outcomes(&fixture).await?;
     let failed = ScopeOutcomeSelection::Only(ScopeOutcome::Failed);
 
-    // A one-row page of the unfiltered queue would only hold the complete
-    // global scope; the filter must run before the page is cut.
     assert_page(
         &report(&fixture, 1, failed, "").await?,
         1,
@@ -104,20 +102,17 @@ async fn search_filters_every_scope_case_insensitively_before_the_page_cut() -> 
     let failed = ScopeOutcomeSelection::Only(ScopeOutcome::Failed);
     let eu = [("eu-west-1", ScopeOutcome::Inaccessible)];
 
-    // Operation names match case-insensitively, beyond a one-row page.
     assert_page(
         &report(&fixture, 1, all, "LISTTHINGS1").await?,
         1,
         &[("us-west-2", ScopeOutcome::Partial)],
     );
-    // `account/region` and the sweep id are part of the searched text.
     assert_page(
         &report(&fixture, 250, all, "222222222222/eu").await?,
         1,
         &eu,
     );
     assert_page(&report(&fixture, 250, all, "three").await?, 1, &eu);
-    // Search and outcome compose.
     assert_page(
         &report(&fixture, 1, failed, "us-").await?,
         1,
@@ -129,5 +124,64 @@ async fn search_filters_every_scope_case_insensitively_before_the_page_cut() -> 
         &[("us-east-1", ScopeOutcome::Failed)],
     );
     assert_page(&report(&fixture, 250, failed, "eu-west").await?, 0, &[]);
+    fixture.finish().await
+}
+
+#[tokio::test]
+#[ignore = "requires INVENTORY_POSTGRES_URL"]
+async fn observation_cutoff_is_exclusive_and_composes_before_paging() -> TestResult {
+    let fixture = support::Fixture::new().await?;
+    outcomes(&fixture).await?;
+    let database = inventory_read::pg::Database::open(fixture.url()).await?;
+    let mut snapshot = database.snapshot().await?;
+    let all = ScopeFreshnessQuery::default();
+    let stale = snapshot
+        .scope_freshness_matching_before(100, 1, &all, Some(40))
+        .await?;
+    assert_page(&stale, 3, &[("global", ScopeOutcome::Complete)]);
+    let query = ScopeFreshnessQuery {
+        outcomes: ScopeOutcomeSelection::FailedOrPartial,
+        search: "us-".to_owned(),
+    };
+    let boundary = snapshot
+        .scope_freshness_matching_before(100, 1, &query, Some(20))
+        .await?;
+    assert_page(&boundary, 0, &[]);
+    let older = snapshot
+        .scope_freshness_matching_before(100, 1, &query, Some(21))
+        .await?;
+    assert_page(&older, 1, &[("us-east-1", ScopeOutcome::Failed)]);
+    snapshot.finish().await?;
+    drop(database);
+    fixture.finish().await
+}
+
+#[tokio::test]
+#[ignore = "requires INVENTORY_POSTGRES_URL"]
+async fn recent_failure_keeps_last_success_visible_without_reviving_an_old_check() -> TestResult {
+    let fixture = support::Fixture::new().await?;
+    outcomes(&fixture).await?;
+    sqlx::query(
+        "INSERT INTO inventory.scope_outcomes(sweep_id,scope_key,outcome,observed_at) \
+         SELECT 'prior',scope_key,'complete',1 FROM inventory.scope_outcomes WHERE sweep_id='two'",
+    )
+    .execute(&fixture.pool)
+    .await?;
+    let database = inventory_read::pg::Database::open(fixture.url()).await?;
+    let mut snapshot = database.snapshot().await?;
+    let query = ScopeFreshnessQuery {
+        outcomes: ScopeOutcomeSelection::All,
+        search: "us-east-1".to_owned(),
+    };
+    let old = snapshot
+        .scope_freshness_matching_before(100, 1, &query, Some(15))
+        .await?;
+    assert_page(&old, 0, &[]);
+    let current = snapshot.scope_freshness_matching(100, 1, &query).await?;
+    assert_page(&current, 1, &[("us-east-1", ScopeOutcome::Failed)]);
+    let row = current.scopes.first().ok_or("missing latest failure")?;
+    assert_eq!(row.complete_age_ms, Some(99));
+    snapshot.finish().await?;
+    drop(database);
     fixture.finish().await
 }

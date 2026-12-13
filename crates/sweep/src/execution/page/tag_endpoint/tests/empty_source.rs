@@ -42,7 +42,8 @@ fn source_work(
         plan,
         request: &request,
         sweep: &sweep,
-        discovery: &[],
+        discovery: &bytes::Bytes::new(),
+        discovery_digest: inventory_core::record::ContentHash::from_bytes([0; 32]),
         branch: None,
     };
     let mut budget =

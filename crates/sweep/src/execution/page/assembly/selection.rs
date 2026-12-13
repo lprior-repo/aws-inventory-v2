@@ -1,13 +1,16 @@
 use super::*;
-use inventory_core::{catalog::runtime::IdentityPlan, record::ValueRef};
+use inventory_core::{
+    catalog::runtime::IdentityPlan,
+    record::{RecordRead, RecordView, ValueRef},
+};
 
-pub(super) struct Chunk {
+pub(super) struct Chunk<'a> {
     pub(super) ordinals: [usize; ROWS_PER_CHECKPOINT],
-    pub(super) items: Vec<inventory_core::record::Record>,
+    pub(super) items: Vec<RecordView<'a>>,
     pub(super) raw_count: usize,
 }
 
-impl Chunk {
+impl Chunk<'_> {
     fn new() -> Self {
         Self {
             ordinals: [0; ROWS_PER_CHECKPOINT],
@@ -17,11 +20,48 @@ impl Chunk {
     }
 }
 
-pub(super) fn select(
+pub(super) fn select<'a>(
     page: &page::Page<'_, '_>,
-    selected: &mut impl Iterator<Item = Result<inventory_core::record::Record, SweepError>>,
+    selected: &mut impl Iterator<Item = Result<RecordView<'a>, SweepError>>,
     offset: usize,
-) -> Result<Chunk, SweepError> {
+) -> Result<Chunk<'a>, SweepError> {
+    filter_chunk(selected, offset, |row| {
+        let Some(row) = resource_projection::select_view(
+            page.plan,
+            page.branch,
+            row,
+            &page.request.record,
+            &page.response.record,
+        )?
+        else {
+            return Ok(None);
+        };
+        if provider_catalog_item(page, &row)? {
+            return Ok(None);
+        }
+        if record::nested_foreign_owned(&row, page.plan.items(), page.context.account)? {
+            return Ok(None);
+        }
+        if record::foreign_owned(
+            &row,
+            page.plan.identity(),
+            &record::IdentityContext {
+                account: page.context.account,
+                region: &page.request.region,
+            },
+            Some(&page.request.record),
+        )? {
+            return Ok(None);
+        }
+        Ok(Some(row))
+    })
+}
+
+fn filter_chunk<'a>(
+    selected: &mut impl Iterator<Item = Result<RecordView<'a>, SweepError>>,
+    offset: usize,
+    mut retain: impl FnMut(RecordView<'a>) -> Result<Option<RecordView<'a>>, SweepError>,
+) -> Result<Chunk<'a>, SweepError> {
     let mut chunk = Chunk::new();
     let mut retained = chunk.ordinals.iter_mut();
     selected
@@ -30,38 +70,16 @@ pub(super) fn select(
         .enumerate()
         .try_for_each(|(ordinal, row)| {
             chunk.raw_count = add_ordinal(chunk.raw_count, 1)?;
-            let Some(row) = resource_projection::select_item(
-                page.plan,
-                page.branch,
-                row?,
-                &page.request.record,
-                &page.response.record,
-            )?
-            else {
+            let Some(row) = retain(row?)? else {
                 return Ok::<_, SweepError>(());
             };
-            if provider_catalog_item(page, &row)? {
-                return Ok(());
-            }
-            if record::nested_foreign_owned(&row, page.plan.items(), page.context.account)? {
-                return Ok(());
-            }
-            if record::foreign_owned(
-                &row,
-                page.plan.identity(),
-                &record::IdentityContext {
-                    account: page.context.account,
-                    region: &page.request.region,
-                },
-                Some(&page.request.record),
-            )? {
-                return Ok(());
-            }
             let ordinal = add_ordinal(offset, ordinal)?;
             *retained.next().ok_or(SweepError::Operation(
                 "discovery item ordinal exceeds bound",
             ))? = ordinal;
-            chunk.items.try_reserve(1)?;
+            if chunk.items.is_empty() {
+                chunk.items.try_reserve(ROWS_PER_CHECKPOINT)?;
+            }
             chunk.items.push(row);
             Ok(())
         })?;
@@ -70,7 +88,7 @@ pub(super) fn select(
 
 fn provider_catalog_item(
     page: &page::Page<'_, '_>,
-    row: &inventory_core::record::Record,
+    row: &dyn RecordRead,
 ) -> Result<bool, SweepError> {
     let service = page.plan.service_name();
     let operation = page.plan.operation_name();
@@ -103,3 +121,6 @@ pub(super) fn add_ordinal(offset: usize, count: usize) -> Result<usize, SweepErr
 
 #[cfg(test)]
 mod tests;
+
+#[cfg(test)]
+mod borrowed_tests;

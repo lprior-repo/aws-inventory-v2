@@ -1,10 +1,15 @@
 ---- MODULE TransportAdmission ----
-\* Model of sdk-runtime/src/transport.rs admission for one run:
-\*   acquire_permit (L745): try_acquire once, then loop {
+\* This model covers an explicit SDK connection limit (Some(limit)).
+\* With None the sweep connector proceeds directly to network connect.
+\* No semaphore, admission timer or wait queue is created for that mode.
+\*   acquire_permit: try_acquire once, then loop {
 \*       evict_one; if evicted { notify_one };          -- synchronous, one step
 \*       select! { acquire_owned | wait_for_idle } }
-\*   IdleRegistry::evict_one (L568): claims one idle, non-closing socket.
-\*   finish_request (L527): notify_one and idle flags only on the LAST active
+\*   MetadataConnector::call: acquire_permit has an independent admission
+\*   deadline; only after it owns a permit does the network connect/TLS future
+\*   start its connect_timeout deadline.
+\*   IdleRegistry::evict_one: claims one idle, non-closing socket.
+\*   finish_request: notify_one and idle flags only on the LAST active
 \*     request of an origin; then every connection of that origin is idle.
 \*   PermittedIo drop: a closed socket returns its semaphore permit.
 \*
@@ -28,28 +33,32 @@ EXTENDS Naturals, FiniteSets, TLC
 CONSTANTS
     Waiters,        \* concurrent acquire_permit calls (origin W)
     Socks,          \* semaphore permits (max_connections)
-    BUG_NO_PASS     \* TRUE: successful eviction does not notify_one (pre-fix code)
+    BUG_NO_PASS,    \* TRUE: successful eviction does not notify_one (pre-fix code)
+    ADMISSION_TIMEOUT_ENABLED
 
 VARIABLES
     rs,     \* per waiter: position in acquire_permit
     slot,   \* per socket: lifecycle
     free,   \* tokio Semaphore available permits
-    pend    \* tokio Notify stored permit
+    pend,   \* tokio Notify stored permit
+    owned   \* socket permit reserved by an active connect attempt
 
-vars == <<rs, slot, free, pend>>
+vars == <<rs, slot, free, pend, owned>>
 
-RStates == {"start", "evict", "select", "wait", "done"}
-SStates == {"pbusy", "fin", "wbusy", "idle", "closing", "gone"}
+RStates == {"start", "evict", "select", "wait", "connecting", "done", "admissionTimeout", "networkTimeout"}
+SStates == {"pbusy", "fin", "wbusy", "connecting", "idle", "closing", "gone"}
+NoSocket == "none"
 
 PBusy == {c \in Socks : slot[c] = "pbusy"}
 Parked == {w \in Waiters : rs[w] = "wait"}
-Runnable == {w \in Waiters : rs[w] \in {"start", "evict", "select"}}
+Runnable == {w \in Waiters : rs[w] \in {"start", "evict", "select", "connecting"}}
 
 TypeOK ==
     /\ rs \in [Waiters -> RStates]
     /\ slot \in [Socks -> SStates]
     /\ free \in 0..Cardinality(Socks)
     /\ pend \in BOOLEAN
+    /\ owned \in [Waiters -> Socks \cup {NoSocket}]
 
 \* Permit conservation: every permit is free or held by a not-yet-closed socket.
 Conservation ==
@@ -72,6 +81,7 @@ Init ==
        \/ slot = [c \in Socks |-> "idle"]       \* origin drained before admission
     /\ free = 0
     /\ pend = FALSE
+    /\ owned = [w \in Waiters |-> NoSocket]
 
 \* acquire_permit fast path or select! acquire_owned arm: take a free permit.
 \* Only the fast path (start) and the select! acquire_owned arm (select, wait)
@@ -81,8 +91,9 @@ Take(w) ==
     /\ free > 0
     /\ \E c \in Socks :
         /\ slot[c] = "gone"
-        /\ slot' = [slot EXCEPT ![c] = "wbusy"]
-    /\ rs' = [rs EXCEPT ![w] = "done"]
+        /\ slot' = [slot EXCEPT ![c] = "connecting"]
+        /\ owned' = [owned EXCEPT ![w] = c]
+    /\ rs' = [rs EXCEPT ![w] = "connecting"]
     /\ free' = free - 1
     /\ UNCHANGED pend
 
@@ -91,7 +102,7 @@ StartSlow(w) ==
     /\ rs[w] = "start"
     /\ free = 0
     /\ rs' = [rs EXCEPT ![w] = "evict"]
-    /\ UNCHANGED <<slot, free, pend>>
+    /\ UNCHANGED <<slot, free, pend, owned>>
 
 \* evict_one succeeds and, in the same synchronous step, acquire_permit calls
 \* notify_one. The notify wakes one parked waiter (it re-runs its loop) or
@@ -110,14 +121,14 @@ EvictIdle(w) ==
                  \/ /\ Parked = {}
                     /\ rs' = [rs EXCEPT ![w] = "select"]
                     /\ pend' = TRUE
-    /\ UNCHANGED free
+    /\ UNCHANGED <<free, owned>>
 
 \* evict_one finds no idle socket.
 EvictNone(w) ==
     /\ rs[w] = "evict"
     /\ ~(\E c \in Socks : slot[c] = "idle")
     /\ rs' = [rs EXCEPT ![w] = "select"]
-    /\ UNCHANGED <<slot, free, pend>>
+    /\ UNCHANGED <<slot, free, pend, owned>>
 
 \* select! finds no permit: consume a stored notify (wait_for_idle completes and
 \* the loop re-runs), or park until a notify, a permit release, or a finish.
@@ -129,7 +140,7 @@ Select(w) ==
              /\ rs' = [rs EXCEPT ![w] = "evict"]
         ELSE /\ rs' = [rs EXCEPT ![w] = "wait"]
              /\ UNCHANGED pend
-    /\ UNCHANGED <<slot, free>>
+    /\ UNCHANGED <<slot, free, owned>>
 
 \* finish_request notify_one: wake one parked waiter, otherwise store a permit.
 Notify1 ==
@@ -137,7 +148,7 @@ Notify1 ==
        /\ UNCHANGED pend
     \/ /\ Parked = {}
        /\ pend' = TRUE
-       /\ UNCHANGED rs
+       /\ UNCHANGED <<rs, owned>>
 
 \* A pooled request finishes while others on the origin remain active: the
 \* socket is not marked idle and no notify happens.
@@ -145,7 +156,7 @@ FinishMid(c) ==
     /\ slot[c] = "pbusy"
     /\ Cardinality(PBusy) > 1
     /\ slot' = [slot EXCEPT ![c] = "fin"]
-    /\ UNCHANGED <<rs, free, pend>>
+    /\ UNCHANGED <<rs, free, pend, owned>>
 
 \* The origin's last pooled request finishes: every pooled socket of the origin
 \* becomes idle at once, and finish_request notifies exactly once.
@@ -154,24 +165,51 @@ FinishLast(c) ==
     /\ PBusy = {c}
     /\ slot' = [x \in Socks |-> IF slot[x] \in {"pbusy", "fin"} THEN "idle" ELSE slot[x]]
     /\ Notify1
-    /\ UNCHANGED free
+    /\ UNCHANGED <<free, owned>>
 
 \* A waiter-owned request finishes: its socket becomes idle and notifies.
 FinishOwn(c) ==
     /\ slot[c] = "wbusy"
     /\ slot' = [slot EXCEPT ![c] = "idle"]
     /\ Notify1
-    /\ UNCHANGED free
+    /\ UNCHANGED <<free, owned>>
 
 \* A closing socket closes; dropping its PermittedIo returns the permit.
 Close(c) ==
     /\ slot[c] = "closing"
     /\ slot' = [slot EXCEPT ![c] = "gone"]
     /\ free' = free + 1
-    /\ UNCHANGED <<rs, pend>>
+    /\ UNCHANGED <<rs, pend, owned>>
+
+\* Connect terminal actions are enabled only after Take has acquired a permit.
+ConnectComplete(w) ==
+    /\ rs[w] = "connecting"
+    /\ owned[w] \in Socks
+    /\ slot' = [slot EXCEPT ![owned[w]] = "wbusy"]
+    /\ rs' = [rs EXCEPT ![w] = "done"]
+    /\ owned' = [owned EXCEPT ![w] = NoSocket]
+    /\ UNCHANGED <<free, pend>>
+
+ConnectTimeout(w) ==
+    /\ rs[w] = "connecting"
+    /\ owned[w] \in Socks
+    /\ slot' = [slot EXCEPT ![owned[w]] = "gone"]
+    /\ rs' = [rs EXCEPT ![w] = "networkTimeout"]
+    /\ free' = free + 1
+    /\ owned' = [owned EXCEPT ![w] = NoSocket]
+    /\ UNCHANGED pend
+
+\* Admission timeout terminates only a waiter and never starts a network
+\* attempt; all permit ownership stays with the existing sockets.
+AdmissionTimeout(w) ==
+    /\ ADMISSION_TIMEOUT_ENABLED
+    /\ rs[w] = "wait"
+    /\ rs' = [rs EXCEPT ![w] = "admissionTimeout"]
+    /\ UNCHANGED <<slot, free, pend, owned>>
 
 WStep(w) ==
     Take(w) \/ StartSlow(w) \/ EvictIdle(w) \/ EvictNone(w) \/ Select(w)
+    \/ ConnectComplete(w) \/ ConnectTimeout(w) \/ AdmissionTimeout(w)
 
 SStep(c) ==
     FinishMid(c) \/ FinishLast(c) \/ FinishOwn(c) \/ Close(c)
@@ -179,8 +217,9 @@ SStep(c) ==
 Next ==
     \/ \E w \in Waiters : WStep(w)
     \/ \E c \in Socks : SStep(c)
-    \* Termination is modeled as stuttering once every waiter holds a permit.
-    \/ (\A w \in Waiters : rs[w] = "done") /\ UNCHANGED vars
+    \* Terminal success and deadline outcomes are stuttering states.
+    \/ (\A w \in Waiters : rs[w] \in {"done", "admissionTimeout", "networkTimeout"})
+       /\ UNCHANGED vars
 
 \* Weak fairness per process: a waiter that can step eventually steps, a
 \* request that can finish eventually finishes, a closing socket eventually closes.
@@ -191,6 +230,13 @@ Fairness ==
 Spec == Init /\ [][Next]_vars /\ Fairness
 
 \* Every waiter eventually obtains its permit.
-AllWaitersResolve == \A w \in Waiters : <>(rs[w] = "done")
+AllWaitersResolve ==
+    \A w \in Waiters : <>(rs[w] \in {"done", "admissionTimeout", "networkTimeout"})
+
+\* Compatibility liveness: when admission deadlines are disabled, every
+\* request must eventually acquire a socket permit, even if network connect
+\* later times out.
+AllWaitersAdmitted ==
+    \A w \in Waiters : <>(rs[w] \in {"connecting", "done", "networkTimeout"})
 
 ====

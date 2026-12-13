@@ -44,7 +44,7 @@ fn parent_value(
     parent: &TagEndpointParent,
     services: &super::super::ServiceIndex<'_>,
 ) -> Result<Value, RuntimeCatalogCompileError> {
-    let source = super::catalog_operation(service, parent.operation.as_str())?;
+    let source = super::catalog_operation(services, service, parent.operation.as_str())?;
     if source.name()? == operation.name()? {
         return Err(RuntimeCatalogCompileError::Path {
             path: "tag endpoint parent self-reference".to_owned(),

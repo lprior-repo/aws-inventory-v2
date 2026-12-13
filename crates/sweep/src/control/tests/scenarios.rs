@@ -288,7 +288,7 @@ async fn control_started_precedes_claims_and_finished_follows_committed_scopes()
     assert_eq!(summary.outcomes.complete, 3);
     assert_eq!(summary.metrics.progress_dropped, 0);
     started(events.first().ok_or("Started absent")?);
-    ordered_tail(events.get(1..).ok_or("events absent")?, summary);
+    ordered_tail(events.get(1..).ok_or("events absent")?, summary)?;
     store.close().await;
     database.finish().await?;
     environment.peer.stop().await
@@ -300,33 +300,83 @@ fn started(event: &ProgressEvent) {
     } if account == "123456789012"));
 }
 
-fn ordered_tail(events: &[ProgressEvent], summary: SweepSummary) {
+fn ordered_tail(events: &[ProgressEvent], summary: SweepSummary) -> TestResult {
+    let (finished, progress) = events.split_last().ok_or("Finished absent")?;
     assert_eq!(
-        events,
-        &[
-            queue(),
-            queue(),
+        finished,
+        &ProgressEvent::Finished {
+            summary: Box::new(summary)
+        }
+    );
+    // Queue snapshots can race page commits while the empty refill probe drains
+    // ready workers, so validate their phase without fixing worker order.
+    assert_eq!(progress.first(), Some(&queue()));
+    let complete = || ProgressEvent::Scope {
+        outcome: ScopeOutcome::Complete,
+    };
+    let mut committed = Vec::new();
+    let mut children_admitted = false;
+    for event in progress {
+        if matches!(event, ProgressEvent::Queue { .. }) {
+            if committed.len() == 3 {
+                assert_eq!(event, &queue_children());
+                children_admitted = true;
+            } else {
+                assert!(matches!(committed.len(), 0 | 1 | 5));
+                assert_eq!(event, &queue());
+            }
+        } else {
+            if committed.len() == 3 {
+                assert!(children_admitted);
+            }
+            committed.push(event.clone());
+        }
+    }
+    assert_eq!(
+        committed,
+        [
             discovery_page(),
             discovery_page(),
-            ProgressEvent::Scope {
-                outcome: ScopeOutcome::Complete
-            },
-            queue_children(),
-            queue_children(),
+            complete(),
             page(),
-            ProgressEvent::Scope {
-                outcome: ScopeOutcome::Complete
-            },
-            queue(),
+            complete(),
             page(),
-            ProgressEvent::Scope {
-                outcome: ScopeOutcome::Complete
-            },
-            ProgressEvent::Finished {
-                summary: Box::new(summary),
-            },
+            complete(),
         ]
     );
+    // Check committed pages and terminal events without imposing a worker schedule.
+    let mut pages = Vec::new();
+    let mut scopes = 0;
+    for event in progress {
+        match event {
+            ProgressEvent::Queue { pending, in_flight } => {
+                assert_eq!(*pending, 0);
+                assert!((1..=2).contains(in_flight));
+            }
+            ProgressEvent::Page {
+                rows,
+                resource_writes,
+            } => {
+                assert_eq!(rows, resource_writes);
+                pages.push(*rows);
+            }
+            ProgressEvent::Scope {
+                outcome: ScopeOutcome::Complete,
+            } => {
+                scopes += 1;
+                assert!(
+                    pages.len() > scopes,
+                    "scope completed before its terminal page"
+                );
+            }
+            unexpected => return Err(format!("unexpected progress event {unexpected:?}").into()),
+        }
+    }
+    assert_eq!(pages.first(), Some(&0));
+    pages.sort_unstable();
+    assert_eq!(pages, [0, 0, 1, 1]);
+    assert_eq!(scopes, 3);
+    Ok(())
 }
 
 fn queue() -> ProgressEvent {
@@ -375,7 +425,21 @@ async fn control_unread_capacity_one_never_blocks_collection() -> TestResult {
     )
     .await??;
     assert_eq!(summary.rows, 2);
-    assert_eq!(summary.metrics.progress_dropped, 13);
+    assert_eq!(summary.outcomes.complete, 3);
+    // Started occupies the only slot. All pages, scopes, Finished and
+    // both admissions must be dropped, plus at most one report per empty
+    // probe. The exact per-send counter is exercised in the unit test.
+    assert_eq!(summary.metrics.pages, 4);
+    assert_eq!(
+        summary
+            .metrics
+            .claim_calls
+            .checked_sub(summary.metrics.claim_empty),
+        Some(2)
+    );
+    const MANDATORY: u64 = 4 + 3 + 1 + 2;
+    let possible = MANDATORY.saturating_add(summary.metrics.claim_empty);
+    assert!((MANDATORY..=possible).contains(&summary.metrics.progress_dropped));
     started(&receiver.try_recv()?);
     store.close().await;
     database.finish().await?;

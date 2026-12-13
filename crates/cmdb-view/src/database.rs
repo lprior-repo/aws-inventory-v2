@@ -1,12 +1,12 @@
 use crate::ViewError;
 
 use inventory_core::inventory::ResourceKey;
-use inventory_read::model::GraphEdge;
 use inventory_read::model::{
     DatabaseCounts, EdgePage, EdgePageRequest, GraphNode, LodSummary, PageRequest, ResourceFilter,
     ResourcePage, ResourceRow, ResourceRowPage, ResourceRowSlice, ScopeFreshnessQuery,
     ScopeFreshnessReport, StoredResource,
 };
+use inventory_read::model::{EdgeDirection, GraphEdge};
 use inventory_read::{StoreError, pg};
 
 pub struct Database {
@@ -20,6 +20,23 @@ pub struct DatabaseSnapshot {
 impl Database {
     pub async fn open(target: &str) -> Result<Self, ViewError> {
         let inner = pg::Database::open(target).await?;
+        Ok(Self { inner })
+    }
+
+    /// A serial refresh worker reuses one backend between snapshots. This
+    /// preserves session-scoped cache keys while SQLx releases a transaction.
+    pub async fn open_refresh_session(target: &str) -> Result<Self, ViewError> {
+        let inner =
+            pg::Database::open_configured(target, 1, std::time::Duration::from_secs(30)).await?;
+        Ok(Self { inner })
+    }
+
+    /// Open a single-connection topology session with bounded statements.
+    pub async fn open_topology(
+        target: &str,
+        timeout: std::time::Duration,
+    ) -> Result<Self, ViewError> {
+        let inner = pg::Database::open_topology(target, timeout).await?;
         Ok(Self { inner })
     }
 
@@ -95,6 +112,17 @@ impl Database {
 }
 
 impl DatabaseSnapshot {
+    /// One ordered page and truncation flag for every input, including missing
+    /// and repeated nodes. Accepts up to 16 nodes with up to 100 edges each.
+    pub async fn edge_frontier(
+        &mut self,
+        nodes: &[GraphNode],
+        limit: usize,
+        direction: EdgeDirection,
+    ) -> Result<Vec<(Vec<GraphEdge>, bool)>, ViewError> {
+        Ok(self.inner.edge_frontier(nodes, limit, direction).await?)
+    }
+
     pub async fn finish(self) -> Result<(), ViewError> {
         Ok(self.inner.finish().await?)
     }
@@ -145,6 +173,11 @@ impl DatabaseSnapshot {
     /// Reviewed catalog bytes verified against the stored digest; `None` when absent.
     pub async fn reviewed_catalog(&mut self) -> Result<Option<Vec<u8>>, ViewError> {
         Ok(self.inner.reviewed_catalog().await?)
+    }
+
+    /// An exact session-local cache key, or None when a full reload is required.
+    pub async fn cache_generation(&mut self) -> Result<Option<pg::SnapshotGeneration>, ViewError> {
+        Ok(self.inner.cache_generation().await?)
     }
 
     /// Revision of the stored resources and reviewed catalog; it changes
@@ -242,6 +275,19 @@ impl DatabaseSnapshot {
 
     pub async fn lod_summary(&mut self) -> Result<LodSummary, ViewError> {
         Ok(self.inner.lod_summary().await?)
+    }
+
+    pub async fn scope_freshness_matching_before(
+        &mut self,
+        now_ms: i64,
+        limit: usize,
+        query: &ScopeFreshnessQuery,
+        before_ms: Option<i64>,
+    ) -> Result<ScopeFreshnessReport, ViewError> {
+        Ok(self
+            .inner
+            .scope_freshness_matching_before(now_ms, limit, query, before_ms)
+            .await?)
     }
 
     pub async fn scope_freshness_matching(

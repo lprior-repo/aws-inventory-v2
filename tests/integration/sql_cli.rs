@@ -1,5 +1,4 @@
-#[path = "../../crates/engine/tests/postgres_support/mod.rs"]
-mod postgres_support;
+use crate::read_support::catalog as postgres_support;
 #[path = "../../crates/engine/tests/sql_support/mod.rs"]
 mod sql_support;
 
@@ -16,7 +15,7 @@ async fn cli_table(fixture: &Fixture) -> TestResult {
     sqlx::query("INSERT INTO inventory.resources VALUES('a','r','k','page-1',NULL,'\\x00',1,1)")
         .execute(&fixture.pool)
         .await?;
-    assert_eq!(
+    check_eq!(
         inventory_engine::sql::run(
             &fixture.reader,
             "SELECT id FROM resources",
@@ -32,10 +31,14 @@ async fn cli_table(fixture: &Fixture) -> TestResult {
         "2",
     )
     .await?;
-    assert_eq!(output.status.code(), Some(0));
-    assert_eq!(
-        String::from_utf8(output.stdout)?,
-        "n  | flag\n-- | ----\n12 | true\n"
+    check!(
+        output.status.code() == Some(0),
+        "unexpected status: {:?}",
+        output.status
+    );
+    check!(
+        String::from_utf8(output.stdout)? == "n  | flag\n-- | ----\n12 | true\n",
+        "unexpected table output"
     );
     let refused = command(
         &fixture.reader_url,
@@ -43,16 +46,25 @@ async fn cli_table(fixture: &Fixture) -> TestResult {
         "1",
     )
     .await?;
-    assert_eq!(refused.status.code(), Some(1));
-    assert_eq!(
-        String::from_utf8(refused.stderr)?,
-        "aws-inventory: SQL result exceeds rows bound\n"
+    check!(
+        refused.status.code() == Some(1),
+        "unexpected status: {:?}",
+        refused.status
+    );
+    check!(
+        String::from_utf8(refused.stderr)? == "aws-inventory: SQL result exceeds rows bound\n",
+        "unexpected row-bound diagnostic"
     );
     let owner = command(&fixture.owner_url, "SELECT 1", "1").await?;
-    assert_eq!(owner.status.code(), Some(1));
-    assert_eq!(
-        String::from_utf8(owner.stderr)?,
-        "aws-inventory: SQL requires a reader role with no inventory write or administrative privileges\n"
+    check!(
+        owner.status.code() == Some(1),
+        "unexpected status: {:?}",
+        owner.status
+    );
+    check!(
+        String::from_utf8(owner.stderr)?
+            == "aws-inventory: SQL requires a reader role with no inventory write or administrative privileges\n",
+        "unexpected owner-role diagnostic"
     );
     Ok(())
 }
@@ -88,13 +100,16 @@ async fn cli_environment_lookup(fixture: &Fixture) -> TestResult {
         .env("RUST_LOG", "off")
         .output()
         .await?;
-    assert!(
+    check!(
         browse.status.success(),
         "{}",
         String::from_utf8_lossy(&browse.stderr)
     );
     let rows = String::from_utf8(browse.stdout)?;
-    assert!(rows.contains("i-example") && rows.contains("i-other"));
+    check!(
+        rows.contains("i-example") && rows.contains("i-other"),
+        "both inserted resources must be shown: {rows}"
+    );
 
     let started = std::time::Instant::now();
     let found = tokio::process::Command::new(env!("CARGO_BIN_EXE_aws-inventory"))
@@ -110,14 +125,14 @@ async fn cli_environment_lookup(fixture: &Fixture) -> TestResult {
         .output()
         .await?;
     let elapsed = started.elapsed();
-    assert!(
+    check!(
         found.status.success(),
         "{}",
         String::from_utf8_lossy(&found.stderr)
     );
-    assert_eq!(
-        String::from_utf8(found.stdout)?,
-        "id       \n---------\ni-example\n"
+    check!(
+        String::from_utf8(found.stdout)? == "id       \n---------\ni-example\n",
+        "unexpected lookup output"
     );
     eprintln!("SQL name lookup (CLI process plus local PostgreSQL): {elapsed:?}");
     Ok(())
@@ -131,11 +146,20 @@ fn given_missing_reader_environment_when_invoking_sql_then_the_cli_names_the_req
         .env_remove("MISSING_SQL_READER")
         .env("RUST_LOG", "off")
         .output()?;
-    assert_eq!(output.status.code(), Some(1));
-    assert!(output.stdout.is_empty());
-    assert!(
+    check!(
+        output.status.code() == Some(1),
+        "unexpected status: {:?}",
+        output.status
+    );
+    check!(
+        output.stdout.is_empty(),
+        "unexpected stdout: {:?}",
+        output.stdout
+    );
+    check!(
         String::from_utf8(output.stderr)?
-            .contains("set MISSING_SQL_READER to a PostgreSQL reader URL")
+            .contains("set MISSING_SQL_READER to a PostgreSQL reader URL"),
+        "missing SQL reader configuration was not explained"
     );
     Ok(())
 }
@@ -152,10 +176,15 @@ fn given_disallowed_statement_when_invoking_sql_then_validation_precedes_connect
         ])
         .env("RUST_LOG", "off")
         .output()?;
-    assert_eq!(output.status.code(), Some(1));
-    assert_eq!(
-        String::from_utf8(output.stderr)?,
-        "aws-inventory: SQL denied: only SELECT, WITH, VALUES, EXPLAIN, TABLE or SHOW queries are permitted\n"
+    check!(
+        output.status.code() == Some(1),
+        "unexpected status: {:?}",
+        output.status
+    );
+    check!(
+        String::from_utf8(output.stderr)?
+            == "aws-inventory: SQL denied: only SELECT, WITH, VALUES, EXPLAIN, TABLE or SHOW queries are permitted\n",
+        "unexpected SQL policy diagnostic"
     );
     Ok(())
 }
@@ -169,11 +198,19 @@ async fn given_invalid_row_limits_when_invoking_sql_then_bounds_precede_connecti
             limit,
         )
         .await?;
-        assert_eq!(output.status.code(), Some(1));
-        assert_eq!(String::from_utf8(output.stdout)?, "");
-        assert_eq!(
-            String::from_utf8(output.stderr)?,
-            "aws-inventory: SQL bounds must be positive and no greater than the defaults\n"
+        check!(
+            output.status.code() == Some(1),
+            "unexpected status: {:?}",
+            output.status
+        );
+        check!(
+            String::from_utf8(output.stdout)?.is_empty(),
+            "unexpected stdout"
+        );
+        check!(
+            String::from_utf8(output.stderr)?
+                == "aws-inventory: SQL bounds must be positive and no greater than the defaults\n",
+            "unexpected bounds diagnostic"
         );
     }
     Ok(())
@@ -191,9 +228,19 @@ async fn cli_float4(fixture: &Fixture) -> TestResult {
         ("SELECT 'NaN'::float4 AS n", "n  \n---\nNaN\n"),
     ] {
         let output = command(&fixture.reader_url, sql, "1").await?;
-        assert_eq!(output.status.code(), Some(0));
-        assert_eq!(String::from_utf8(output.stdout)?, expected);
-        assert_eq!(String::from_utf8(output.stderr)?, "");
+        check!(
+            output.status.code() == Some(0),
+            "unexpected status: {:?}",
+            output.status
+        );
+        check!(
+            String::from_utf8(output.stdout)? == expected,
+            "unexpected float output"
+        );
+        check!(
+            String::from_utf8(output.stderr)?.is_empty(),
+            "unexpected stderr"
+        );
     }
     Ok(())
 }
@@ -211,11 +258,18 @@ async fn cli_expanding_text(fixture: &Fixture) -> TestResult {
         "SELECT repeat(chr(1), 1677722) AS n",
     ] {
         let output = command(&fixture.reader_url, sql, "1").await?;
-        assert_eq!(output.status.code(), Some(1));
-        assert_eq!(String::from_utf8(output.stdout)?, "");
-        assert_eq!(
-            String::from_utf8(output.stderr)?,
-            "aws-inventory: SQL result exceeds bytes bound\n"
+        check!(
+            output.status.code() == Some(1),
+            "unexpected status: {:?}",
+            output.status
+        );
+        check!(
+            String::from_utf8(output.stdout)?.is_empty(),
+            "unexpected stdout"
+        );
+        check!(
+            String::from_utf8(output.stderr)? == "aws-inventory: SQL result exceeds bytes bound\n",
+            "unexpected bytes-bound diagnostic"
         );
     }
     Ok(())
@@ -234,9 +288,19 @@ async fn cli_advisory_columns(fixture: &Fixture) -> TestResult {
         "SELECT \"pg_advisory_note\" AS n FROM (VALUES (1)) AS r(\"pg_advisory_note\")",
     ] {
         let output = command(&fixture.reader_url, sql, "1").await?;
-        assert_eq!(output.status.code(), Some(0));
-        assert_eq!(String::from_utf8(output.stdout)?, "n\n-\n1\n");
-        assert_eq!(String::from_utf8(output.stderr)?, "");
+        check!(
+            output.status.code() == Some(0),
+            "unexpected status: {:?}",
+            output.status
+        );
+        check!(
+            String::from_utf8(output.stdout)? == "n\n-\n1\n",
+            "unexpected advisory query output"
+        );
+        check!(
+            String::from_utf8(output.stderr)?.is_empty(),
+            "unexpected stderr"
+        );
     }
     Ok(())
 }
@@ -246,16 +310,23 @@ async fn given_non_postgres_path_when_invoking_sql_then_no_database_file_is_crea
 {
     let directory = tempfile::tempdir()?;
     let path = directory.path().join("inventory.db");
-    assert!(!path.exists());
+    check!(!path.exists(), "database file existed before invocation");
     let database = path.to_str().ok_or("non-UTF-8 fixture path")?;
     let output = command(database, "SELECT 1", "1").await?;
-    assert_eq!(output.status.code(), Some(1));
-    assert_eq!(String::from_utf8(output.stdout)?, "");
-    assert_eq!(
-        String::from_utf8(output.stderr)?,
-        "aws-inventory: invalid PostgreSQL reader URL\n"
+    check!(
+        output.status.code() == Some(1),
+        "unexpected status: {:?}",
+        output.status
     );
-    assert!(!path.exists());
+    check!(
+        String::from_utf8(output.stdout)?.is_empty(),
+        "unexpected stdout"
+    );
+    check!(
+        String::from_utf8(output.stderr)? == "aws-inventory: invalid PostgreSQL reader URL\n",
+        "unexpected URL diagnostic"
+    );
+    check!(!path.exists(), "invalid URL created a database file");
     Ok(())
 }
 
@@ -268,10 +339,14 @@ async fn given_postgres_connection_failure_when_invoking_sql_then_credentials_ar
         "1",
     )
     .await?;
-    assert_eq!(output.status.code(), Some(1));
-    assert_eq!(
-        String::from_utf8(output.stderr)?,
-        "aws-inventory: PostgreSQL operation failed\n"
+    check!(
+        output.status.code() == Some(1),
+        "unexpected status: {:?}",
+        output.status
+    );
+    check!(
+        String::from_utf8(output.stderr)? == "aws-inventory: PostgreSQL operation failed\n",
+        "unexpected redacted database diagnostic"
     );
     Ok(())
 }

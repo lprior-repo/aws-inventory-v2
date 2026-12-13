@@ -857,3 +857,52 @@ fn deprecated_shape_expect_is_scoped_to_its_converter() -> TestResult {
     assert!(!source.contains("#[allow(deprecated)]"));
     Ok(())
 }
+
+#[test]
+fn wide_input_validation_sorts_the_allowlist_only() {
+    let fields = [99, 41, 7, 4, 6, 10, 11, 13].map(|id| {
+        field(
+            id,
+            "Value",
+            "value",
+            shape_ref("com.amazonaws.sts#String", "string", "String"),
+            false,
+        )
+    });
+    assert_eq!(
+        super::input_validation(&fields),
+        "inventory_sdk_runtime::operation_input_fields_sorted(&input, &[4, 6, 7, 10, 11, 13, 41, 99])?"
+    );
+}
+
+#[test]
+fn single_owned_text_input_preserves_missing_and_type_errors() -> TestResult {
+    let text = shape_ref("example#String", "string", "String");
+    let shapes = [example_leaf_shape(&text.name, &text.kind, &text.sdk_type)];
+    for required in [true, false] {
+        let input = InputShape {
+            fields: vec![field(41, "Token", "token", text.clone(), required)],
+            ..sts_input()
+        };
+        let emitted = emit_input_setters(&input, &shapes)?;
+        assert!(emitted.support_source.is_empty());
+        assert!(
+            emitted
+                .setter_source
+                .contains("operation_text_input(input, 41, \"example#String\")?")
+        );
+        assert!(
+            emitted
+                .setter_source
+                .contains("builder.set_token(Some(value))")
+        );
+        assert_eq!(
+            emitted
+                .setter_source
+                .contains("missing required field Token"),
+            required
+        );
+        assert_eq!(emitted.setter_source.contains("None => builder"), !required);
+    }
+    Ok(())
+}

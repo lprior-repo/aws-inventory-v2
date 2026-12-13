@@ -201,8 +201,6 @@ async fn renewed_deadline_survives_keep_and_is_returned_to_next_page() -> TestRe
         let (_, first_kept) = fixture.store.commit_page_keeping(first.page, 100).await?;
         assert_eq!(persisted().await?, renewed);
 
-        // With no public deadline getter, the following page's small keep
-        // interval proves it received precisely the persisted deadline.
         let mut second = page(first_kept.ok_or("first kept lease absent")?, 1)?;
         second.page.observed_at_ms = now;
         continuation(&mut second, b"second-continued");

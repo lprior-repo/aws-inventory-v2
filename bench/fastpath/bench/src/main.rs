@@ -4,7 +4,9 @@
 //!   bench run <fast|sdk> <views|resources> <items> <concurrency> <requests> <addr> [runtime-threads]
 //!   bench cpu <fast|sdk> <views|resources> <items> <iterations>
 //!   bench sigv4
+//!   bench arrivals [authorized-trace.tsv]
 
+mod arrivals;
 mod live;
 mod rows;
 
@@ -700,6 +702,13 @@ fn main() {
     let a = |i: usize| args.get(i).map(String::as_str).unwrap_or("");
     match a(0) {
         "sigv4" => sigv4_check(),
+        "arrivals" => {
+            let rt = tokio::runtime::Builder::new_current_thread()
+                .enable_all()
+                .build()
+                .unwrap();
+            rt.block_on(arrivals::run(&args[1..]));
+        }
         "verify" => {
             let rt = tokio::runtime::Builder::new_current_thread()
                 .enable_all()

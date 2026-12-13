@@ -1,5 +1,5 @@
 use super::support::{Fixture, TestResult};
-use inventory_control::{Error, Id, JobState, OptionsSpec};
+use inventory_control::{ClaimProgress, Error, Id, JobState, OptionsSpec};
 
 #[tokio::test]
 #[ignore = "requires INVENTORY_POSTGRES_URL"]
@@ -104,6 +104,65 @@ async fn repeated_crashes_stop_at_the_configured_attempt_bound() -> TestResult {
     assert_eq!(job.state, JobState::Failed);
     assert_eq!(job.error_code.as_deref(), Some("recovery_exhausted"));
     assert!(fixture.store.claim(&lease).await?.is_none());
+    fixture.store.release(&lease).await?;
+    fixture.finish().await
+}
+
+#[tokio::test]
+#[ignore = "requires INVENTORY_POSTGRES_URL"]
+async fn retired_exhausted_job_reports_progress_before_the_next_queued_job() -> TestResult {
+    let fixture = Fixture::new(OptionsSpec {
+        max_attempts: 1,
+        ..OptionsSpec::default()
+    })
+    .await?;
+    let lease = fixture.store.acquire().await?;
+    let (exhausted, _) = fixture
+        .store
+        .submit(&lease, &Id::new(), "exhausted")
+        .await?;
+    let (runnable, _) = fixture.store.submit(&lease, &Id::new(), "runnable").await?;
+    sqlx::query("UPDATE inventory.fleet_control_jobs SET attempt=1 WHERE service=$1 AND id=$2")
+        .bind(fixture.name.as_str())
+        .bind(exhausted.id.as_str())
+        .execute(&fixture.pool)
+        .await?;
+
+    assert!(matches!(
+        fixture.store.claim_progress(&lease).await?,
+        ClaimProgress::Retired
+    ));
+    assert_eq!(
+        fixture.store.job(&exhausted.id).await?.state,
+        JobState::Failed
+    );
+    let claim = match fixture.store.claim_progress(&lease).await? {
+        ClaimProgress::Claimed(claim) => claim,
+        other => return Err(format!("expected next queued job, got {other:?}").into()),
+    };
+    assert_eq!(claim.job.id, runnable.id);
+    fixture
+        .store
+        .finish(&lease, &claim, JobState::Complete, None, None)
+        .await?;
+    let kinds = fixture
+        .store
+        .events(0, 64)
+        .await?
+        .0
+        .into_iter()
+        .map(|event| event.kind)
+        .collect::<Vec<_>>();
+    assert_eq!(
+        kinds,
+        [
+            "submitted",
+            "submitted",
+            "recovery_exhausted",
+            "started",
+            "completed"
+        ]
+    );
     fixture.store.release(&lease).await?;
     fixture.finish().await
 }

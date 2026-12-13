@@ -23,15 +23,14 @@ pub struct FleetReport {
 }
 
 impl FleetReport {
-    pub(crate) fn from_settled_accounts(
+    pub(crate) fn from_ordered_accounts(
         plan: &FleetPlan,
         shard: Shard,
         selected: usize,
         started: std::time::Instant,
         totals: FleetTotals,
-        mut accounts: Vec<AccountReport>,
+        accounts: Vec<AccountReport>,
     ) -> Self {
-        accounts.sort_unstable_by(|left, right| left.account.cmp(&right.account));
         Self {
             version: 1,
             plan_fingerprint: plan.fingerprint_hex(),
@@ -321,6 +320,9 @@ mod tests {
                 handshake_p99_ns: 333,
                 handshake_max_ns: 444,
                 timeouts: 2,
+                dns_deadlines: 0,
+                tcp_deadlines: 0,
+                tls_deadlines: 0,
                 idle_pool_evictions: 3,
                 connection_admission_wait_ns: 555,
                 hosts: 2,

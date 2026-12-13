@@ -17,8 +17,24 @@ fn workload(directory: &std::path::Path, url: &str, rows: usize) -> BenchResult<
         pages: 2,
         rows,
         concurrency: 2,
+        same_account: false,
+        tagged: true,
         graph: None,
     })
+}
+
+#[test]
+fn grouped_sweep_scopes_keep_one_account_and_unique_regions() -> BenchResult {
+    let scopes = (0..64)
+        .map(pipeline_fixture::scope_in_one_sweep)
+        .collect::<BenchResult<Vec<_>>>()?;
+    let account = scopes.first().ok_or("no scopes generated")?.account();
+    let regions: std::collections::BTreeSet<_> =
+        scopes.iter().map(|scope| scope.region().as_str()).collect();
+    assert!(scopes.iter().all(|scope| scope.account() == account));
+    assert_eq!(regions.len(), scopes.len());
+    assert!(regions.contains("us-east-1") && regions.contains("us-east-64"));
+    Ok(())
 }
 
 async fn open_store(url: &str) -> BenchResult<PgStore> {

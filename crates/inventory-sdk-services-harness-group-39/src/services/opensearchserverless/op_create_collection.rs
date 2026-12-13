@@ -34,7 +34,7 @@ pub(super) fn convert_create_collection(output: &aws_sdk_opensearchserverless::o
 pub(super) async fn invoke(context: &Context, input: Value) -> Result<Page, SdkServiceError> {
     let client = super::client(context)?;
     let builder = client.create_collection();
-let fields = inventory_sdk_runtime::operation_input_fields(&input, &[33496, 33740, 35347, 35469, 36244, 41185, 46222, 46936, 48037, 48550])?;
+let fields = inventory_sdk_runtime::operation_input_fields_sorted(&input, &[33496, 33740, 35347, 35469, 36244, 41185, 46222, 46936, 48037, 48550])?;
 let builder = match fields.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(33496).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_client_token(Some(convert_clienttoken_436c69656e74546f6b656e_11(field_value)?)), None => builder, };
 let builder = match fields.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(33740).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_collection_group_name(Some(convert_collectiongroupname_436f6c6c656374696f6e47726f75704e616d65_19(field_value)?)), None => builder, };
 let builder = match fields.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(35347).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_deletion_protection(Some(convert_deletionprotection_44656c6574696f6e50726f74656374696f6e_18(field_value)?)), None => builder, };

@@ -29,7 +29,7 @@ pub(super) fn convert_list_signing_jobs(output: &aws_sdk_signer::operation::list
 pub(super) async fn invoke(context: &Context, input: Value) -> Result<Page, SdkServiceError> {
     let client = super::client(context)?;
     let builder = client.list_signing_jobs();
-let fields = inventory_sdk_runtime::operation_input_fields(&input, &[39209, 39335, 40582, 41342, 42553, 44132, 45698, 45700, 46358])?;
+let fields = inventory_sdk_runtime::operation_input_fields_sorted(&input, &[39209, 39335, 40582, 41342, 42553, 44132, 45698, 45700, 46358])?;
 let builder = match fields.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(39209).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_is_revoked(Some(convert_bool_626f6f6c_4(field_value)?)), None => builder, };
 let builder = match fields.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(39335).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_job_invoker(Some(convert_accountid_4163636f756e744964_9(field_value)?)), None => builder, };
 let builder = match fields.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(40582).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_max_results(Some(convert_maxresults_4d6178526573756c7473_10(field_value)?)), None => builder, };

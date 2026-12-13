@@ -152,7 +152,6 @@ async fn verify_pages(fixture: &pg::Fixture) -> TestResult {
         .ok_or("worker output receiver missing")?;
     for expected in [PAGE_LIMIT, 1] {
         worker.load_more(Filter::default())?;
-        // The estate map is published once, after the first snapshot.
         let output = std::iter::repeat_with(|| receiver.recv_timeout(Duration::from_secs(3)))
             .find(|output| {
                 !matches!(

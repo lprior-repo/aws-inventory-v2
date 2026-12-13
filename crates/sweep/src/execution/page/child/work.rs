@@ -1,5 +1,6 @@
 use super::*;
 use inventory_core::catalog::runtime::StageId;
+use inventory_core::record::ContentHash;
 
 pub(in crate::execution::page) struct WorkBatch<'a, T: AsRef<ResourceKey>> {
     pub observations: &'a [T],
@@ -12,13 +13,14 @@ struct BoundRow<'a> {
     row: RowContext<'a>,
     observation: Option<&'a ResourceKey>,
     request: &'a Record,
-    discovery: &'a [u8],
+    discovery: &'a bytes::Bytes,
+    discovery_digest: ContentHash,
     producer: Option<StageId>,
 }
 
 pub(in crate::execution::page) fn work(
     context: &Context<'_, '_>,
-    rows: &[Record],
+    rows: &[impl RecordRead],
     observations: &[impl AsRef<ResourceKey>],
     request: &Record,
     contexts: &[DiscoveryContext],
@@ -41,10 +43,14 @@ pub(in crate::execution::page) fn work(
 
 pub(in crate::execution::page) fn work_with_row_children(
     context: &Context<'_, '_>,
-    rows: &[Record],
+    rows: &[impl RecordRead],
     batch: WorkBatch<'_, impl AsRef<ResourceKey>>,
     budget: &mut PageContextBudget,
-    mut observe: impl FnMut(&Record, &DiscoveryContext, &mut [WorkSpec]) -> Result<(), SweepError>,
+    mut observe: impl FnMut(
+        &dyn RecordRead,
+        &DiscoveryContext,
+        &mut [WorkSpec],
+    ) -> Result<(), SweepError>,
 ) -> Result<Vec<WorkSpec>, SweepError> {
     let producer = context.consumers.stage_id(
         context.parent_plan.service_name(),
@@ -58,15 +64,17 @@ pub(in crate::execution::page) fn work_with_row_children(
             .contexts
             .get(ordinal)
             .ok_or(SweepError::Operation("discovery item context is absent"))?;
-        let discovery = ancestry
-            .encode()
+        let (discovery, discovery_digest) = ancestry
+            .encode_with_discriminator()
             .map_err(|_| SweepError::Operation("discovery ancestry encoding failed"))?;
+        let discovery = bytes::Bytes::from(discovery);
         let observation = batch.observations.get(ordinal).map(AsRef::as_ref);
         let bound = BoundRow {
             row: row_context(row, observation, batch.scope, ancestry),
             observation,
             request: batch.request,
             discovery: &discovery,
+            discovery_digest,
             producer,
         };
         append_candidates(context, &bound, budget, &mut children)?;
@@ -118,7 +126,7 @@ fn for_each_candidate(
 }
 
 fn row_context<'a>(
-    row: &'a Record,
+    row: &'a dyn RecordRead,
     observation: Option<&'a ResourceKey>,
     scope: &'a ScopeKey,
     ancestry: &'a DiscoveryContext,
@@ -158,9 +166,15 @@ fn append_enumeration(
         .map(Some)
         .chain(std::iter::once(None).filter(|_| child.branches().is_empty()))
     {
-        if let Some(work) =
-            enumeration::child_for_row(context, child, &row.row, branch, row.discovery, budget)?
-        {
+        if let Some(work) = enumeration::child_for_row(
+            context,
+            child,
+            &row.row,
+            branch,
+            row.discovery,
+            row.discovery_digest,
+            budget,
+        )? {
             push(children, work)?;
         }
     }
@@ -248,6 +262,7 @@ fn tag_context<'a, 'catalog>(
         request: row.request,
         sweep: context.sweep,
         discovery: row.discovery,
+        discovery_digest: row.discovery_digest,
         branch,
     }
 }

@@ -37,11 +37,11 @@ pub(super) fn convert_create_flow_logs(output: &aws_sdk_ec2::operation::create_f
     }
     let field_id = inventory_core::record::FieldId::new(10871).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?;
     if let Some(member) = output.flow_log_ids.as_ref().filter(|_| !exclusions.contains(field_id) && !excluded_fields.contains(&field_id.value())) {
-        fields.extend(std::iter::once((inventory_core::record::Key::Field(field_id), super::shared::output_shapes_001::convert_shape_0073(member, 0)?)));
+        fields.extend(std::iter::once((inventory_core::record::Key::Field(field_id), super::shared::output_shapes_002::convert_shape_0095(member, 0)?)));
     }
     let field_id = inventory_core::record::FieldId::new(28969).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?;
     if let Some(member) = output.unsuccessful.as_ref().filter(|_| !exclusions.contains(field_id) && !excluded_fields.contains(&field_id.value())) {
-        fields.extend(std::iter::once((inventory_core::record::Key::Field(field_id), super::shared::output_shapes_001::convert_shape_0070(member, 0, exclusions, excluded_fields)?)));
+        fields.extend(std::iter::once((inventory_core::record::Key::Field(field_id), super::shared::output_shapes_002::convert_shape_0092(member, 0, exclusions, excluded_fields)?)));
     }
     inventory_core::record::Record::encode(&inventory_core::record::Value::Map(fields)).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)
 }
@@ -50,7 +50,7 @@ pub(super) fn convert_create_flow_logs(output: &aws_sdk_ec2::operation::create_f
 pub(super) async fn invoke(context: &Context, input: Value) -> Result<Page, SdkServiceError> {
     let client = super::client(context)?;
     let builder = client.create_flow_logs();
-let fields = inventory_sdk_runtime::operation_input_fields(&input, &[4299, 7387, 7389, 7668, 8393, 15318, 15320, 15336, 15342, 15879, 22351, 22460, 27083, 27109, 28355])?;
+let fields = inventory_sdk_runtime::operation_input_fields_sorted(&input, &[4299, 7387, 7389, 7668, 8393, 15318, 15320, 15336, 15342, 15879, 22351, 22460, 27083, 27109, 28355])?;
 let builder = match fields.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(4299).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_client_token(Some(convert_string_537472696e67_6(field_value)?)), None => builder, };
 let builder = match fields.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(7387).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_deliver_cross_account_role(Some(convert_string_537472696e67_6(field_value)?)), None => builder, };
 let builder = match fields.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(7389).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_deliver_logs_permission_arn(Some(convert_string_537472696e67_6(field_value)?)), None => builder, };

@@ -25,23 +25,17 @@ fn convert_tagkey_5461674b6579_6(value: &inventory_core::record::Value) -> Resul
 fn convert_tagvalue_54616756616c7565_8(value: &inventory_core::record::Value) -> Result<String, inventory_sdk_runtime::SdkServiceError> { match value { inventory_core::record::Value::Text(value) => Ok(String::from(value.as_str())), _ => Err(input_value_error("TagValue")) } }
 pub(super) fn convert_create_job_queue(output: &aws_sdk_batch::operation::create_job_queue::CreateJobQueueOutput, exclusions: &inventory_core::record::MemberExclusions) -> Result<inventory_core::record::Record, inventory_sdk_runtime::SdkServiceError> {
     let excluded_fields: &[u32] = &[];
-    let mut fields = std::collections::BTreeMap::new();
-    let field_id = inventory_core::record::FieldId::new(39350).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?;
-    if let Some(member) = output.job_queue_arn.as_ref().filter(|_| !exclusions.contains(field_id) && !excluded_fields.contains(&field_id.value())) {
-        fields.extend(std::iter::once((inventory_core::record::Key::Field(field_id), inventory_core::record::Value::Text(member.to_owned()))));
-    }
-    let field_id = inventory_core::record::FieldId::new(39351).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?;
-    if let Some(member) = output.job_queue_name.as_ref().filter(|_| !exclusions.contains(field_id) && !excluded_fields.contains(&field_id.value())) {
-        fields.extend(std::iter::once((inventory_core::record::Key::Field(field_id), inventory_core::record::Value::Text(member.to_owned()))));
-    }
-    inventory_core::record::Record::encode(&inventory_core::record::Value::Map(fields)).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)
+    inventory_core::record::Record::encode_text_fields(&[
+        { let id = inventory_core::record::FieldId::new(39350).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?; (id, output.job_queue_arn.as_deref().filter(|_| !exclusions.contains(id) && !excluded_fields.contains(&id.value()))) },
+        { let id = inventory_core::record::FieldId::new(39351).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?; (id, output.job_queue_name.as_deref().filter(|_| !exclusions.contains(id) && !excluded_fields.contains(&id.value()))) },
+    ]).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)
 }
 
 
 pub(super) async fn invoke(context: &Context, input: Value) -> Result<Page, SdkServiceError> {
     let client = super::client(context)?;
     let builder = client.create_job_queue();
-let fields = inventory_sdk_runtime::operation_input_fields(&input, &[33952, 39351, 39352, 39362, 42867, 45093, 45440, 46304, 46936])?;
+let fields = inventory_sdk_runtime::operation_input_fields_sorted(&input, &[33952, 39351, 39352, 39362, 42867, 45093, 45440, 46304, 46936])?;
 let builder = match fields.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(33952).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_compute_environment_order(Some(convert_computeenvironmentorders_436f6d70757465456e7669726f6e6d656e744f7264657273_24(field_value)?)), None => builder, };
 let builder = match fields.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(39351).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_job_queue_name(Some(convert_string_537472696e67_6(field_value)?)), None => return Err(input_value_error("missing required field jobQueueName")), };
 let builder = match fields.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(39352).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_job_queue_type(Some(convert_jobqueuetype_4a6f62517565756554797065_12(field_value)?)), None => builder, };

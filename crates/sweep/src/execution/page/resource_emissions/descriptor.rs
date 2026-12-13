@@ -29,7 +29,7 @@ impl<'a, 'catalog> Descriptor<'a, 'catalog> {
     }
 
     pub(super) async fn collect(&self, response: &Record) -> Result<PageParts, SweepError> {
-        let (count, selected) = record::item_selection(response, self.emission.items())?;
+        let (count, selected) = record::item_views(response, self.emission.items())?;
         if count > assembly::MAX_PAGE_ROWS {
             return Err(SweepError::Operation(
                 "page exceeds the atomic observation bound",
@@ -38,9 +38,9 @@ impl<'a, 'catalog> Descriptor<'a, 'catalog> {
         self.collect_chunks(selected, count).await
     }
 
-    async fn collect_chunks(
+    async fn collect_chunks<'row>(
         &self,
-        selected: impl Iterator<Item = Result<Record, SweepError>>,
+        selected: impl Iterator<Item = Result<RecordView<'row>, SweepError>>,
         count: usize,
     ) -> Result<PageParts, SweepError> {
         stream::iter(0..count.div_ceil(assembly::ROWS_PER_CHECKPOINT))
@@ -62,9 +62,13 @@ impl<'a, 'catalog> Descriptor<'a, 'catalog> {
             .map(|(parts, _, _)| parts)
     }
 
-    pub(super) fn chunk(&self, raw: Vec<Record>) -> Result<PageParts, SweepError> {
+    pub(super) fn chunk(&self, raw: Vec<RecordView<'_>>) -> Result<PageParts, SweepError> {
         let items = selected(self.emission, raw)?;
         let identities = self.identities(&items)?;
+        let items = items
+            .into_iter()
+            .map(RecordView::into_record)
+            .collect::<Vec<_>>();
         let references = rows::references(
             self.context.catalog,
             self.plan,
@@ -104,7 +108,7 @@ impl<'a, 'catalog> Descriptor<'a, 'catalog> {
         }
     }
 
-    fn identities(&self, items: &[Record]) -> Result<Vec<rows::RowIdentity>, SweepError> {
+    fn identities(&self, items: &[RecordView<'_>]) -> Result<Vec<rows::RowIdentity>, SweepError> {
         items
             .iter()
             .map(|row| rows::emission_identity(self.scope(), row))

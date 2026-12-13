@@ -119,46 +119,59 @@ async fn given_two_wickr_networks_when_bot_summary_pages_execute_then_challenge_
 }
 
 #[tokio::test]
-async fn given_voice_id_domains_when_swept_then_denied_directory_operations_are_never_called()
+async fn given_retired_voice_id_when_compiled_then_domains_and_directories_are_not_callable()
 -> TestResult {
     let catalog = RuntimeCatalog::from_bytes(catalog::bytes()?)?;
-    let scenario = Scenario::new(&catalog, "tz-voiceid-completion").await?;
-    scenario
-        .seed(&catalog, "voice-id", &["ListDomains"])
-        .await?;
-    let (scenario, seen) = scenario.drain(&catalog, "voice-id", |plan, _, _, _| {
-        assert_eq!(plan.operation_name(), "ListDomains");
-        Ok(json!({"DomainSummaries":[
-            {"DomainId":"domain-one","Arn":"arn:aws:voiceid:us-east-1:123456789012:domain/domain-one","Name":"one"},
-            {"DomainId":"domain-two","Arn":"arn:aws:voiceid:us-east-1:123456789012:domain/domain-two","Name":"two"}
-        ]}))
-    }).await?;
-    assert_eq!(seen.get("ListDomains"), Some(&1));
-    scenario
-        .assert_ids(
-            "AWS::VoiceID::Domain",
-            ["domain-one", "domain-two"]
-                .map(|id| format!("arn:aws:voiceid:us-east-1:123456789012:domain/{id}"))
-                .into(),
-        )
-        .await?;
-    for (operation, kind) in [
-        ("ListWatchlists", "VoiceIDWatchlist"),
-        ("ListSpeakers", "VoiceIDSpeaker"),
-        ("ListFraudsters", "VoiceIDFraudster"),
-        (
-            "ListFraudsterRegistrationJobs",
-            "VoiceIDFraudsterRegistrationJob",
-        ),
-        ("ListSpeakerEnrollmentJobs", "VoiceIDSpeakerEnrollmentJob"),
+    let policies = catalog_tool::overlay::embedded()?;
+    let voice_id = policies
+        .iter()
+        .find(|policy| policy.service() == "voice-id")
+        .ok_or("production Voice ID overlay absent")?;
+    const RETIREMENT: &str = "Not a reviewed resource-enumeration policy; the operation remains noncallable rather than implying complete collection. Pinned operation: Amazon Connect Voice ID reached full shutdown on May 20, 2026; ListDomains and DescribeDomain are retired.";
+    for operation in ["ListDomains", "DescribeDomain"] {
+        let name = catalog_tool::overlay::OperationName::new(operation)?;
+        let plan = voice_id
+            .operations()
+            .get(&name)
+            .ok_or_else(|| format!("missing production Voice ID operation {operation}"))?;
+        assert_eq!(
+            plan.class,
+            Some(catalog_tool::overlay::OverlayClass::Defer),
+            "{operation} must remain retired"
+        );
+        assert_eq!(
+            plan.defer_reason.as_deref(),
+            Some(RETIREMENT),
+            "{operation}"
+        );
+        assert!(
+            catalog.lookup("voice-id", operation).is_none(),
+            "{operation} must not be callable in the production test catalog"
+        );
+    }
+    for operation in [
+        "ListWatchlists",
+        "ListSpeakers",
+        "ListFraudsters",
+        "ListFraudsterRegistrationJobs",
+        "ListSpeakerEnrollmentJobs",
     ] {
+        let name = catalog_tool::overlay::OperationName::new(operation)?;
+        let plan = voice_id
+            .operations()
+            .get(&name)
+            .ok_or_else(|| format!("missing production Voice ID operation {operation}"))?;
+        assert_eq!(
+            plan.class,
+            Some(catalog_tool::overlay::OverlayClass::Deny(
+                catalog_tool::classes::DenyReason::Content
+            )),
+            "{operation} must remain explicitly denied"
+        );
         assert!(
             catalog.lookup("voice-id", operation).is_none(),
             "{operation} is denied"
         );
-        scenario
-            .assert_ids(&format!("AWS::ApiOnly::{kind}"), Vec::new())
-            .await?;
     }
     Ok(())
 }

@@ -33,7 +33,7 @@ pub(super) fn convert_create_db_proxy(output: &aws_sdk_rds::operation::create_db
     let mut fields = std::collections::BTreeMap::new();
     let field_id = inventory_core::record::FieldId::new(6453).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?;
     if let Some(member) = output.db_proxy.as_ref().filter(|_| !exclusions.contains(field_id) && !excluded_fields.contains(&field_id.value())) {
-        fields.extend(std::iter::once((inventory_core::record::Key::Field(field_id), super::shared::output_shapes_001::convert_shape_0020(member, 0, exclusions, excluded_fields)?)));
+        fields.extend(std::iter::once((inventory_core::record::Key::Field(field_id), super::shared::output_shapes_001::convert_shape_0021(member, 0, exclusions, excluded_fields)?)));
     }
     inventory_core::record::Record::encode(&inventory_core::record::Value::Map(fields)).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)
 }
@@ -42,7 +42,7 @@ pub(super) fn convert_create_db_proxy(output: &aws_sdk_rds::operation::create_db
 pub(super) async fn invoke(context: &Context, input: Value) -> Result<Page, SdkServiceError> {
     let client = super::client(context)?;
     let builder = client.create_db_proxy();
-let fields = inventory_sdk_runtime::operation_input_fields(&input, &[2103, 6459, 7043, 7112, 9169, 9234, 12399, 22068, 22845, 27120, 27182, 30151, 30156])?;
+let fields = inventory_sdk_runtime::operation_input_fields_sorted(&input, &[2103, 6459, 7043, 7112, 9169, 9234, 12399, 22068, 22845, 27120, 27182, 30151, 30156])?;
 let builder = match fields.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(2103).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_auth(Some(convert_userauthconfiglist_5573657241757468436f6e6669674c697374_18(field_value)?)), None => builder, };
 let builder = match fields.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(6459).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_db_proxy_name(Some(convert_dbproxyname_444250726f78794e616d65_11(field_value)?)), None => return Err(input_value_error("missing required field DBProxyName")), };
 let builder = match fields.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(7043).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_debug_logging(Some(convert_boolean_426f6f6c65616e_7(field_value)?)), None => builder, };

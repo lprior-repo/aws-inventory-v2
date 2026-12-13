@@ -8,7 +8,19 @@ use inventory_core::catalog::runtime::RuntimeCatalog;
 use inventory_engine::inventory::{DatabaseUrl, PgStore, PgWriteConfig, StoreError};
 use inventory_harness::postgres::{TestDatabase, admin_url};
 use postgres_support::{TestResult, registry};
-use sqlx::PgPool;
+use sqlx::{PgPool, query_scalar};
+use std::time::Duration;
+
+#[test]
+fn given_catalog_sizes_when_building_fixtures_then_kind_counts_match() -> TestResult {
+    for count in [1, 100, 500, 1_000, 5_000] {
+        let (catalog, _) = registry(count, None)?;
+        if catalog.schemas().len() != usize::try_from(count)? {
+            return Err(format!("expected {count} catalog kinds").into());
+        }
+    }
+    Ok(())
+}
 
 #[tokio::test]
 #[ignore = "requires INVENTORY_POSTGRES_URL"]
@@ -21,12 +33,197 @@ async fn given_interrupted_batch_when_created_again_then_initialization_resumes(
     result
 }
 
+#[tokio::test]
+#[ignore = "requires INVENTORY_POSTGRES_URL"]
+async fn given_concurrent_creators_when_database_is_empty_then_both_finish_ready() -> TestResult {
+    let database = TestDatabase::create(&admin_url()?).await?;
+    let (registry, _) = registry(1, None)?;
+    let url = DatabaseUrl::parse(database.url())?;
+    let config = PgWriteConfig::default();
+    let blocker = PgPool::connect(database.url()).await?;
+    let mut lock_connection = blocker.acquire().await?;
+    sqlx::query("SELECT pg_advisory_lock(hashtextextended('inventory.schema_init',0))")
+        .execute(&mut *lock_connection)
+        .await?;
+    let left_url = url.clone();
+    let right_url = url.clone();
+    let left_registry = registry.clone();
+    let left = tokio::spawn(async move { PgStore::create(&left_url, left_registry, config).await });
+    let right = tokio::spawn(async move { PgStore::create(&right_url, registry, config).await });
+    wait_for_schema_lock_waiters(&blocker).await?;
+    let released: bool =
+        query_scalar("SELECT pg_advisory_unlock(hashtextextended('inventory.schema_init',0))")
+            .fetch_one(&mut *lock_connection)
+            .await?;
+    if !released {
+        return Err("schema initialization lock was not held".into());
+    }
+    drop(lock_connection);
+    blocker.close().await;
+    let (left, right) = tokio::join!(left, right,);
+    let left = left??;
+    let right = right??;
+    let pool = PgPool::connect(database.url()).await?;
+    let ready: bool =
+        query_scalar("SELECT EXISTS(SELECT 1 FROM inventory.metadata WHERE key='schema_version')")
+            .fetch_one(&pool)
+            .await?;
+    if !ready {
+        return Err("concurrent creation did not publish readiness".into());
+    }
+    pool.close().await;
+    left.close().await;
+    right.close().await;
+    database.finish().await?;
+    Ok(())
+}
+
+#[tokio::test]
+#[ignore = "requires INVENTORY_POSTGRES_URL"]
+async fn given_5000_kinds_when_initialized_then_batch_sql_counts_are_bounded() -> TestResult {
+    let database = TestDatabase::create(&admin_url()?).await?;
+    let (registry, _) = registry(5_000, None)?;
+    let pool = PgPool::connect(database.url()).await?;
+    sqlx::query("CREATE EXTENSION IF NOT EXISTS pg_stat_statements")
+        .execute(&pool)
+        .await?;
+    let before = kind_sql_counts(&pool).await?;
+    let url = DatabaseUrl::parse(database.url())?;
+    PgStore::create(&url, registry, PgWriteConfig::default())
+        .await?
+        .close()
+        .await;
+    let after = kind_sql_counts(&pool).await?;
+    let batches = i64::try_from(5_000_usize.div_ceil(500))?;
+    for (label, actual, expected) in [
+        (
+            "state reads",
+            after.state_checks.checked_sub(before.state_checks),
+            2,
+        ),
+        (
+            "presence checks",
+            after.presence_checks.checked_sub(before.presence_checks),
+            batches,
+        ),
+        (
+            "locks",
+            after.kind_locks.checked_sub(before.kind_locks),
+            batches.saturating_add(2),
+        ),
+        (
+            "tables",
+            after.created_tables.checked_sub(before.created_tables),
+            5_000,
+        ),
+    ] {
+        if actual != Some(expected) {
+            return Err(format!("expected {expected} {label}, observed {actual:?}").into());
+        }
+    }
+    let stored: i64 = query_scalar("SELECT count(*) FROM inventory.kind_schemas")
+        .fetch_one(&pool)
+        .await?;
+    if stored != 5_000 {
+        return Err(format!("expected 5000 kinds, got {stored}").into());
+    }
+    let tables: i64 = query_scalar(
+        "SELECT count(*) FROM inventory.kind_schemas AS schemas \
+         JOIN pg_class AS relations ON relations.relname=schemas.table_name \
+           AND relations.relnamespace='inventory'::regnamespace \
+         WHERE relations.relkind='r'",
+    )
+    .fetch_one(&pool)
+    .await?;
+    if tables != 5_000 {
+        return Err(format!("expected 5000 tables, got {tables}").into());
+    }
+    pool.close().await;
+    database.finish().await?;
+    Ok(())
+}
+
+#[derive(Default)]
+struct KindSqlCounts {
+    state_checks: i64,
+    presence_checks: i64,
+    kind_locks: i64,
+    created_tables: i64,
+}
+
+async fn kind_sql_counts(pool: &PgPool) -> TestResult<KindSqlCounts> {
+    Ok(KindSqlCounts {
+        state_checks: query_calls(
+            pool,
+            "SELECT EXISTS(SELECT % FROM pg_namespace%AS namespace%AS metadata",
+        )
+        .await?,
+        presence_checks: query_calls(pool, "SELECT kind FROM inventory.kind_schemas%").await?,
+        kind_locks: query_calls(pool, "%pg_advisory_xact_lock%").await?,
+        created_tables: query_calls_regex(pool, r#"^CREATE TABLE inventory\."kind_[0-9]+"#).await?,
+    })
+}
+
+async fn query_calls(pool: &PgPool, pattern: &str) -> Result<i64, sqlx::Error> {
+    query_scalar(
+        "SELECT COALESCE(sum(calls),0)::bigint FROM pg_stat_statements \
+         WHERE dbid=(SELECT oid FROM pg_database WHERE datname=current_database()) \
+           AND query LIKE $1",
+    )
+    .bind(pattern)
+    .fetch_one(pool)
+    .await
+}
+
+async fn query_calls_regex(pool: &PgPool, pattern: &str) -> Result<i64, sqlx::Error> {
+    query_scalar(
+        "SELECT COALESCE(sum(calls),0)::bigint FROM pg_stat_statements \
+         WHERE dbid=(SELECT oid FROM pg_database WHERE datname=current_database()) \
+           AND query ~ $1",
+    )
+    .bind(pattern)
+    .fetch_one(pool)
+    .await
+}
+
+async fn wait_for_schema_lock_waiters(pool: &PgPool) -> TestResult {
+    let waiters: i64 = query_scalar(
+        "SELECT count(*) FROM pg_stat_activity \
+         WHERE datname=current_database() AND wait_event_type='Lock' \
+           AND query LIKE '%pg_advisory_xact_lock%' \
+           AND query LIKE '%inventory.schema_init%'",
+    )
+    .fetch_one(pool)
+    .await?;
+    if waiters >= 2 {
+        return Ok(());
+    }
+    tokio::time::timeout(Duration::from_secs(10), async {
+        loop {
+            let waiters: i64 = query_scalar(
+                "SELECT count(*) FROM pg_stat_activity \
+                 WHERE datname=current_database() AND wait_event_type='Lock' \
+                   AND query LIKE '%pg_advisory_xact_lock%' \
+                   AND query LIKE '%inventory.schema_init%'",
+            )
+            .fetch_one(pool)
+            .await?;
+            if waiters >= 2 {
+                return Ok::<(), sqlx::Error>(());
+            }
+            tokio::task::yield_now().await;
+        }
+    })
+    .await??;
+    Ok(())
+}
+
 async fn check(pool: &PgPool, url: &str) -> TestResult {
     let parsed = DatabaseUrl::parse(url)?;
     let config = PgWriteConfig::default();
-    // Fail the last table, the only one in the second 200-table batch, after the
+    // Fail the last table, the only one in the second 500-table batch, after the
     // first batch has committed.
-    let (registry, bytes) = registry(201, None)?;
+    let (registry, bytes) = registry(501, None)?;
     let local_catalog = RuntimeCatalog::from_bytes(&bytes)?;
     let Some(last) = registry.schemas().last() else {
         return Err("registry is empty".into());
@@ -45,7 +242,10 @@ async fn check(pool: &PgPool, url: &str) -> TestResult {
         .execute(pool)
         .await?;
 
-    assert!(PgStore::create(&parsed, registry, config).await.is_err());
+    let catalog = inventory_engine::inventory::CompleteCatalog::from_bytes(&bytes)?;
+    let fresh = PgStore::probe(&parsed, config).await?;
+    assert!(!fresh.is_ready());
+    assert!(fresh.open_or_create(&catalog).await.is_err());
 
     assert!(
         PgStore::is_ready(&parsed, config, &local_catalog)
@@ -62,7 +262,7 @@ async fn check(pool: &PgPool, url: &str) -> TestResult {
     let created: i64 = sqlx::query_scalar("SELECT count(*) FROM inventory.kind_schemas")
         .fetch_one(pool)
         .await?;
-    assert_eq!(created, 200);
+    assert_eq!(created, 500);
 
     let (other, _) = registry_with_other_digest()?;
     assert!(matches!(
@@ -73,11 +273,9 @@ async fn check(pool: &PgPool, url: &str) -> TestResult {
     sqlx::query("DROP EVENT TRIGGER fail_last")
         .execute(pool)
         .await?;
-    let (registry, _) = self::registry(201, None)?;
-    PgStore::create(&parsed, registry, config)
-        .await?
-        .close()
-        .await;
+    let interrupted = PgStore::probe(&parsed, config).await?;
+    assert!(!interrupted.is_ready());
+    interrupted.open_or_create(&catalog).await?.close().await;
 
     assert!(
         PgStore::is_ready(&parsed, config, &local_catalog)
@@ -85,9 +283,9 @@ async fn check(pool: &PgPool, url: &str) -> TestResult {
             .is_some()
     );
     let reopened = crate::postgres_interrupted_init::catalog_store::open_store(url, config).await?;
-    assert_eq!(reopened.registry().schemas().len(), 201);
+    assert_eq!(reopened.registry().schemas().len(), 501);
     reopened.close().await;
-    let (registry, _) = self::registry(201, None)?;
+    let (registry, _) = self::registry(501, None)?;
     assert!(matches!(
         PgStore::create(&parsed, registry, config).await,
         Err(StoreError::Invalid("inventory schema already exists"))
@@ -98,4 +296,62 @@ async fn check(pool: &PgPool, url: &str) -> TestResult {
 fn registry_with_other_digest() -> TestResult<(inventory_engine::inventory::SchemaRegistry, Vec<u8>)>
 {
     registry(2, None)
+}
+
+#[tokio::test]
+#[ignore = "requires INVENTORY_POSTGRES_URL"]
+async fn damaged_schema_cannot_publish_readiness() -> TestResult {
+    let database = TestDatabase::create(&admin_url()?).await?;
+    let (registry, _) = registry(1, None)?;
+    let url = DatabaseUrl::parse(database.url())?;
+    let config = PgWriteConfig::default();
+    PgStore::create(&url, registry.clone(), config)
+        .await?
+        .close()
+        .await;
+    let pool = PgPool::connect(database.url()).await?;
+    sqlx::query("DELETE FROM inventory.metadata WHERE key='schema_version'")
+        .execute(&pool)
+        .await?;
+    sqlx::query("DROP TABLE inventory.kind_0")
+        .execute(&pool)
+        .await?;
+    if !matches!(
+        PgStore::create(&url, registry.clone(), config).await,
+        Err(StoreError::Invalid("inventory kind table is missing"))
+    ) {
+        return Err("creation did not reject missing kind table".into());
+    }
+    let ready: bool =
+        query_scalar("SELECT EXISTS(SELECT 1 FROM inventory.metadata WHERE key='schema_version')")
+            .fetch_one(&pool)
+            .await?;
+    if ready {
+        return Err("damaged schema was published".into());
+    }
+    sqlx::query("DELETE FROM inventory.metadata WHERE key='catalog_digest'")
+        .execute(&pool)
+        .await?;
+    if !matches!(
+        PgStore::create(&url, registry.clone(), config).await,
+        Err(StoreError::Invalid(
+            "incomplete inventory schema has no catalog digest"
+        ))
+    ) {
+        return Err("creation did not reject missing digest".into());
+    }
+    sqlx::query("DROP TABLE inventory.metadata")
+        .execute(&pool)
+        .await?;
+    if !matches!(
+        PgStore::create(&url, registry, config).await,
+        Err(StoreError::Invalid(
+            "inventory schema exists without metadata"
+        ))
+    ) {
+        return Err("creation did not reject missing metadata table".into());
+    }
+    pool.close().await;
+    database.finish().await?;
+    Ok(())
 }

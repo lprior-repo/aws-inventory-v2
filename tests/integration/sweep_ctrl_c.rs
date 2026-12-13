@@ -1,5 +1,7 @@
 #![cfg(all(feature = "sweep", unix))]
 
+mod startup;
+
 use anyhow::{Context, Result, ensure};
 use inventory_harness::postgres::{TestDatabase, admin_url};
 use rcgen::{BasicConstraints, CertificateParams, IsCa, KeyPair};
@@ -59,9 +61,12 @@ impl Fixture {
         })
     }
 
-    // No `--region`: region discovery yields both scopes so two account
-    // workers can each hold a distinct leased region at the same time.
+    // Omitting --region exercises discovery of both regional scopes.
     fn spawn(&self, peer: &Peer, resume: bool) -> Result<Child> {
+        self.spawn_with(peer, if resume { &["--resume"] } else { &[] })
+    }
+
+    fn spawn_with(&self, peer: &Peer, args: &[&str]) -> Result<Child> {
         let mut command = Command::new(env!("CARGO_BIN_EXE_aws-inventory"));
         command
             .env_clear()
@@ -86,10 +91,8 @@ impl Fixture {
             .arg("--ca-bundle")
             .arg(&peer.ca)
             .args(["--account-execution-workers", "2"]);
-        if resume {
-            command.arg("--resume");
-        }
         command
+            .args(args)
             .stdin(Stdio::null())
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())
@@ -221,6 +224,8 @@ struct Peer {
 
 #[derive(Clone, Copy)]
 enum PeerBehavior {
+    Observe,
+    SlowHandshake,
     Stall,
     Respond,
 }
@@ -374,8 +379,25 @@ async fn serve_connection(
     stalled: mpsc::Sender<String>,
     behavior: PeerBehavior,
 ) -> Result<()> {
+    if matches!(behavior, PeerBehavior::SlowHandshake) {
+        // Start the stall only once the client has begun TLS. Each response
+        // closes its socket, so both discovery and collection must reconnect.
+        let mut record = [0_u8];
+        ensure!(stream.peek(&mut record).await? == 1 && record == [22]);
+        // Cross both the three-second setup default and Smithy's five-second
+        // stall grace, while staying inside the requested ten-second window.
+        tokio::time::sleep(Duration::from_millis(7_250)).await;
+    }
     let mut tls = acceptor.accept(stream).await?;
     let request = read_request(&mut tls).await?;
+    if matches!(
+        behavior,
+        PeerBehavior::Observe | PeerBehavior::SlowHandshake
+    ) {
+        stalled
+            .try_send(request.action()?.to_owned())
+            .context("startup observer full or closed")?;
+    }
     match request.action()? {
         "GetCallerIdentity" => {
             ensure!(
@@ -405,7 +427,9 @@ async fn serve_connection(
                         .context("stall observer dropped")?;
                     std::future::pending::<Result<()>>().await
                 }
-                PeerBehavior::Respond => respond(&mut tls, empty_instances()).await,
+                PeerBehavior::Respond | PeerBehavior::Observe | PeerBehavior::SlowHandshake => {
+                    respond(&mut tls, empty_instances()).await
+                }
             }
         }
         action => anyhow::bail!("unexpected production AWS operation {action}"),
@@ -448,10 +472,10 @@ async fn read_request(stream: &mut TlsStream<TcpStream>) -> Result<Request> {
         let read = stream.read(&mut buffer).await?;
         ensure!(read > 0, "incomplete AWS Query request");
         bytes.extend_from_slice(buffer.get(..read).context("HTTP read length overflow")?);
-        if let Some(header_end) = bytes.windows(4).position(|window| window == b"\r\n\r\n") {
-            if let Some(request) = parse_request(&bytes, header_end)? {
-                return Ok(request);
-            }
+        if let Some(header_end) = bytes.windows(4).position(|window| window == b"\r\n\r\n")
+            && let Some(request) = parse_request(&bytes, header_end)?
+        {
+            return Ok(request);
         }
     }
     anyhow::bail!("AWS Query request exceeds the fixed 32-KiB bound")

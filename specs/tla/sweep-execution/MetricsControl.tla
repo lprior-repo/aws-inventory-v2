@@ -1,23 +1,25 @@
 ---- MODULE MetricsControl ----
-EXTENDS Naturals, FiniteSets, TLC, Sequences
+EXTENDS Integers, FiniteSets, TLC, Sequences
 
 CONSTANTS Workers, ProgressEnabled, ChannelCapacity, MaxCounter, Times, SaturatingCounters
 
 SenderStates == {"Disabled", "Open", "Closed"}
 Events == {"Started", "Scope", "Page", "Queue", "Finished"}
-NoTime == 0
+\* Rust uses u64::MAX to distinguish an unset timestamp from a valid 0 ms.
+\* The model uses a value outside all elapsed-time samples.
+NoTime == -1
 TimeValues == {NoTime} \cup Times
 PhaseSlots == {"first-request", "last-response", "final-commit", "exit"}
 LatestSlots == {"last-response", "final-commit"}
 CounterNames == {"decode", "store-commit-ns", "store-commits", "claims",
                  "claim-calls", "claim-empty", "claim-reserve-ns",
-                 "claim-store-ns", "children-skipped", "scope-calls"}
+                 "claim-store-ns", "children-skipped"}
 OtherCounterNames == CounterNames \ {"store-commits"}
 
 ASSUME /\ Workers # {}
        /\ ChannelCapacity > 0
        /\ MaxCounter > 0
-       /\ Times # {}
+       /\ Times # {} /\ Times \subseteq Nat
        /\ SaturatingCounters \in BOOLEAN
        /\ ProgressEnabled \in BOOLEAN
 
@@ -74,12 +76,19 @@ FirstRequest(t) ==
                     phaseReady, responseSamples, commitSamples, counters,
                     scopeWall, scopePages, scopeRetries>>
 
+\* call.rs::send_attempt marks a request before awaiting its response.
+\* A commit is allowed independently, including local page processing.
+SampleAllowed(slot, t) ==
+    IF slot = "last-response"
+    THEN \E sent \in requestSamples : sent <= t
+    ELSE t \in commitSamples
+
 LatestUpdate(slot, t) ==
     /\ phaseReady
     /\ phaseSlots["exit"] = NoTime
     /\ slot \in LatestSlots
     /\ t \in Times
-    /\ (slot = "last-response" \/ t \in commitSamples)
+    /\ SampleAllowed(slot, t)
     /\ phaseSlots[slot] = NoTime \/ phaseSlots[slot] < t
     /\ phaseSlots' = [phaseSlots EXCEPT ![slot] = t]
     /\ responseSamples' = IF slot = "last-response" THEN responseSamples \cup {t} ELSE responseSamples
@@ -93,7 +102,7 @@ LatestNoChange(slot, t) ==
     /\ phaseSlots["exit"] = NoTime
     /\ slot \in LatestSlots
     /\ t \in Times
-    /\ (slot = "last-response" \/ t \in commitSamples)
+    /\ SampleAllowed(slot, t)
     /\ phaseSlots[slot] # NoTime
     /\ phaseSlots[slot] >= t
     /\ responseSamples' = IF slot = "last-response" THEN responseSamples \cup {t} ELSE responseSamples
@@ -102,13 +111,18 @@ LatestNoChange(slot, t) ==
                     phaseReady, phaseSlots, requestSamples, commitSamples,
                     counters, scopeWall, scopePages, scopeRetries>>
 
+\* finished() follows the awaited drain. A monotonic elapsed sample
+\* cannot predate any clock observation made by a settled worker.
+ExitStamp(t) == t
+StaleExitStamp(t) == Minimum(Times)
 ExitCollection(t) ==
     /\ phaseReady
     /\ phaseSlots["exit"] = NoTime
     /\ t \in Times
+    /\ \A sample \in requestSamples \cup responseSamples \cup commitSamples : sample <= t
     /\ IF commitSamples = {} THEN phaseSlots["final-commit"] = NoTime
        ELSE phaseSlots["final-commit"] = Maximum(commitSamples)
-    /\ phaseSlots' = [phaseSlots EXCEPT !["exit"] = t]
+    /\ phaseSlots' = [phaseSlots EXCEPT !["exit"] = ExitStamp(t)]
     /\ UNCHANGED <<senderState, queue, dropped, finishPhase, summaryDropped,
                     finishedEventPublished, finishedEventDrop, reportedDropped,
                     phaseReady, requestSamples, responseSamples, commitSamples,
@@ -141,7 +155,7 @@ ScopeMutexUpdate ==
     /\ scopeWall' = Increment(scopeWall)
     /\ scopePages' = Increment(scopePages)
     /\ scopeRetries' = Increment(scopeRetries)
-    /\ counters' = [counters EXCEPT !["scope-calls"] = Increment(@)]
+    /\ UNCHANGED counters
     /\ UNCHANGED <<senderState, queue, dropped, finishPhase, summaryDropped,
                     finishedEventPublished, finishedEventDrop, reportedDropped,
                     phaseReady, phaseSlots, requestSamples, responseSamples,
@@ -238,15 +252,18 @@ FinishReadBack ==
                     phaseSlots, requestSamples, responseSamples, commitSamples,
                     counters, scopeWall, scopePages, scopeRetries>>
 
-Next ==
-    \/ BeginCollection
+TimingStep ==
     \/ \E t \in Times : FirstRequest(t)
     \/ \E slot \in LatestSlots, t \in Times : LatestUpdate(slot, t)
     \/ \E slot \in LatestSlots, t \in Times : LatestNoChange(slot, t)
     \/ \E t \in Times : ExitCollection(t)
-    \/ \E name \in OtherCounterNames : CounterAdd(name)
     \/ \E t \in Times : SuccessfulCommitCount(t)
+
+CounterStep ==
+    \/ \E name \in OtherCounterNames : CounterAdd(name)
     \/ ScopeMutexUpdate
+
+ProgressStep ==
     \/ \E event \in Events \ {"Finished"} : SendQueued(event)
     \/ \E event \in Events \ {"Finished"} : SendDropped(event)
     \/ Receive
@@ -257,6 +274,8 @@ Next ==
     \/ FinishSendClosed
     \/ FinishReadBack
     \/ IF finishPhase = "Returned" THEN UNCHANGED vars ELSE FALSE
+
+Next == BeginCollection \/ TimingStep \/ CounterStep \/ ProgressStep
 
 TypeOK ==
     /\ senderState \in SenderStates
@@ -288,6 +307,16 @@ LatestPhaseValues ==
     /\ (commitSamples = {} => phaseSlots["final-commit"] = NoTime)
     /\ (commitSamples # {} =>
           (phaseSlots["final-commit"] = NoTime \/ phaseSlots["final-commit"] \in commitSamples))
+CommitAtExit ==
+    (phaseSlots["exit"] # NoTime /\ commitSamples # {}) =>
+        phaseSlots["final-commit"] = Maximum(commitSamples)
+ResponseFollowsRequest ==
+    phaseSlots["last-response"] # NoTime =>
+        (phaseSlots["first-request"] # NoTime /\
+         phaseSlots["first-request"] <= phaseSlots["last-response"])
+ExitAfterPhases ==
+    phaseSlots["exit"] # NoTime =>
+        \A slot \in PhaseSlots \ {"exit"} : phaseSlots[slot] <= phaseSlots["exit"]
 PhaseSlotType == phaseSlots["exit"] \in TimeValues
 ReturnedDropCount == (finishPhase = "Returned" => reportedDropped = dropped)
 FinishedSnapshotConsistent ==
@@ -298,6 +327,9 @@ Safety == /\ TypeOK
           /\ ProgressDropBound
           /\ FirstRequestMinimum
           /\ LatestPhaseValues
+          /\ CommitAtExit
+          /\ ResponseFollowsRequest
+          /\ ExitAfterPhases
           /\ PhaseSlotType
           /\ ReturnedDropCount
           /\ FinishedSnapshotConsistent
@@ -320,5 +352,16 @@ FairSpec == Spec
     /\ WF_vars(FinishBegin)
     /\ WF_vars(FinishSendQueued \/ FinishSendDropped \/ FinishSendClosed)
     /\ WF_vars(FinishReadBack)
+\* Component checks share the exact actions above. Each omits steps that
+\* stutter on its observations. See README for the projection argument.
+ProgressSpec ==
+    /\ Init /\ [][BeginCollection \/ ProgressStep]_vars
+    /\ WF_vars(FinishSendQueued \/ FinishSendDropped \/ FinishSendClosed)
+    /\ WF_vars(FinishReadBack)
+ClockSpec ==
+    Init /\ [][BeginCollection \/ TimingStep
+               \/ (phaseSlots["exit"] # NoTime /\ UNCHANGED vars)]_vars
+CounterSpec == Init /\ [][BeginCollection \/ CounterStep]_vars
+
 THEOREM FairSpec => FinishEventuallyReturns
 ====

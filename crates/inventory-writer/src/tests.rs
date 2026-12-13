@@ -10,12 +10,13 @@ mod support;
 mod terminals;
 
 use crate::{owner::Owner, producer::CommitTicket};
-use backend::{Controlled, Mode};
+use backend::Controlled;
+pub(crate) use backend::Mode;
 use inventory_engine::inventory::BatchCommit;
 use std::{sync::Arc, time::Duration};
-use support::TestResult;
+pub(crate) use support::TestResult;
 
-fn options(pages: u16) -> WriterOptions {
+pub(crate) fn options(pages: u16) -> WriterOptions {
     WriterOptions {
         lanes: 1,
         max_batch_pages: pages,
@@ -24,7 +25,7 @@ fn options(pages: u16) -> WriterOptions {
     }
 }
 
-fn actor(
+pub(crate) fn actor(
     mode: Mode,
     permits: usize,
     options: WriterOptions,

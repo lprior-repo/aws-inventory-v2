@@ -17,19 +17,16 @@ fn convert_tagvalue_54616756616c7565_8(value: &inventory_core::record::Value) ->
 fn convert_tapedrivetype_54617065447269766554797065_13(value: &inventory_core::record::Value) -> Result<String, inventory_sdk_runtime::SdkServiceError> { match value { inventory_core::record::Value::Text(value) => Ok(String::from(value.as_str())), _ => Err(input_value_error("TapeDriveType")) } }
 pub(super) fn convert_activate_gateway(output: &aws_sdk_storagegateway::operation::activate_gateway::ActivateGatewayOutput, exclusions: &inventory_core::record::MemberExclusions) -> Result<inventory_core::record::Record, inventory_sdk_runtime::SdkServiceError> {
     let excluded_fields: &[u32] = &[];
-    let mut fields = std::collections::BTreeMap::new();
-    let field_id = inventory_core::record::FieldId::new(11275).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?;
-    if let Some(member) = output.gateway_arn.as_ref().filter(|_| !exclusions.contains(field_id) && !excluded_fields.contains(&field_id.value())) {
-        fields.extend(std::iter::once((inventory_core::record::Key::Field(field_id), inventory_core::record::Value::Text(member.to_owned()))));
-    }
-    inventory_core::record::Record::encode(&inventory_core::record::Value::Map(fields)).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)
+    inventory_core::record::Record::encode_text_fields(&[
+        { let id = inventory_core::record::FieldId::new(11275).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?; (id, output.gateway_arn.as_deref().filter(|_| !exclusions.contains(id) && !excluded_fields.contains(&id.value()))) },
+    ]).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)
 }
 
 
 pub(super) async fn invoke(context: &Context, input: Value) -> Result<Page, SdkServiceError> {
     let client = super::client(context)?;
     let builder = client.activate_gateway();
-let fields = inventory_sdk_runtime::operation_input_fields(&input, &[410, 11291, 11294, 11296, 11297, 16299, 27120, 27138])?;
+let fields = inventory_sdk_runtime::operation_input_fields_sorted(&input, &[410, 11291, 11294, 11296, 11297, 16299, 27120, 27138])?;
 let builder = match fields.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(410).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_activation_key(Some(convert_activationkey_41637469766174696f6e4b6579_13(field_value)?)), None => return Err(input_value_error("missing required field ActivationKey")), };
 let builder = match fields.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(11291).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_gateway_name(Some(convert_gatewayname_476174657761794e616d65_11(field_value)?)), None => return Err(input_value_error("missing required field GatewayName")), };
 let builder = match fields.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(11294).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_gateway_region(Some(convert_regionid_526567696f6e4964_8(field_value)?)), None => return Err(input_value_error("missing required field GatewayRegion")), };

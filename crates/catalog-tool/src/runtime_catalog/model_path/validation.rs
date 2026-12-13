@@ -126,6 +126,7 @@ pub fn operation_for<'a>(
     Ok((
         service_view,
         crate::runtime_catalog::plans::catalog_operation(
+            context.services,
             service_view,
             checked_operation.operation(),
         )?,

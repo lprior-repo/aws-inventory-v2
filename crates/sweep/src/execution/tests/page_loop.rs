@@ -111,13 +111,13 @@ async fn settle(
     owned: &Owned,
     pager: &Pager<'_>,
     may_keep: bool,
-    page_slots: Option<std::sync::Arc<tokio::sync::Semaphore>>,
+    page_slots: Option<shared::PagePermitPools>,
 ) -> TestResult<Result<SweepSummary, SweepError>> {
     let lease = pager.fixture.seed().await?;
-    let id = owned.admit(&lease);
+    let id = owned.admit_batch(std::slice::from_ref(&lease))?.start;
     let permit = page_slots
         .as_ref()
-        .and_then(|slots| std::sync::Arc::clone(slots).try_acquire_owned().ok());
+        .and_then(shared::PagePermitPools::try_acquire_primary);
     Ok(owned
         .settle(
             draining::admission::SettleRequest {
@@ -222,9 +222,9 @@ async fn given_one_page_slot_when_a_successor_is_staged_then_staging_waits_for_c
     let fixture = Fixture::new("page-loop-one-slot").await?;
     let pager = Pager::new(&fixture, 2, None);
     let owned = Owned::default();
-    let slots = std::sync::Arc::new(tokio::sync::Semaphore::new(1));
+    let slots = shared::PageSlots::from_plan(shared::CapacityPlan::partition(1, 1));
 
-    settle(&owned, &pager, true, Some(std::sync::Arc::clone(&slots))).await??;
+    settle(&owned, &pager, true, Some(slots.permit_pools())).await??;
 
     assert!(!pager.overlap.get());
     assert_eq!(slots.available_permits(), 1);
@@ -238,9 +238,9 @@ async fn given_two_page_slots_when_a_successor_is_staged_then_staging_overlaps_c
     let fixture = Fixture::new("page-loop-two-slots").await?;
     let pager = Pager::new(&fixture, 2, None);
     let owned = Owned::default();
-    let slots = std::sync::Arc::new(tokio::sync::Semaphore::new(2));
+    let slots = shared::PageSlots::from_plan(shared::CapacityPlan::partition(2, 1));
 
-    settle(&owned, &pager, true, Some(std::sync::Arc::clone(&slots))).await??;
+    settle(&owned, &pager, true, Some(slots.permit_pools())).await??;
 
     assert!(pager.overlap.get());
     assert_eq!(slots.available_permits(), 2);

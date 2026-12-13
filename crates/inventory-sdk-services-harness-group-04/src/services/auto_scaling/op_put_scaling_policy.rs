@@ -117,7 +117,7 @@ pub(super) fn convert_put_scaling_policy(output: &aws_sdk_autoscaling::operation
 pub(super) async fn invoke(context: &Context, input: Value) -> Result<Page, SdkServiceError> {
     let client = super::client(context)?;
     let builder = client.put_scaling_policy();
-let fields = inventory_sdk_runtime::operation_input_fields(&input, &[708, 2320, 5593, 8970, 9435, 16468, 16601, 16602, 19568, 19592, 19786, 23684, 26269, 27364])?;
+let fields = inventory_sdk_runtime::operation_input_fields_sorted(&input, &[708, 2320, 5593, 8970, 9435, 16468, 16601, 16602, 19568, 19592, 19786, 23684, 26269, 27364])?;
 let builder = match fields.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(708).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_adjustment_type(Some(convert_xmlstringmaxlen255_586d6c537472696e674d61784c656e323535_18(field_value)?)), None => builder, };
 let builder = match fields.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(2320).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_auto_scaling_group_name(Some(convert_xmlstringmaxlen255_586d6c537472696e674d61784c656e323535_18(field_value)?)), None => return Err(input_value_error("missing required field AutoScalingGroupName")), };
 let builder = match fields.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(5593).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_cooldown(Some(convert_cooldown_436f6f6c646f776e_8(field_value)?)), None => builder, };

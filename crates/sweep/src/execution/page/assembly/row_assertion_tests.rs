@@ -53,7 +53,7 @@ async fn given_an_owned_prefix_then_hostile_filtered_row_after_chunk_boundary_wh
     let context = resources.runtime(&catalog, &page.store, &progress)?;
     let prepared =
         preparation::prepare(&context, &page.lease, plan, &cursor::Cursor::default()).await?;
-    let response = prepared.send(&context, plan).await?;
+    let (response, _) = prepared.send(&context, plan).await?;
     let summary = super::super::commit_response(
         &context,
         page.lease,

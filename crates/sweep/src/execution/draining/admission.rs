@@ -1,7 +1,8 @@
 use super::*;
+use crate::execution::shared::PagePermitPools;
 use inventory_engine::inventory::WorkLease;
 use std::collections::BTreeMap;
-use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Mutex, MutexGuard, PoisonError};
 
 pub(in crate::execution) async fn claim_some(
@@ -36,8 +37,7 @@ pub(in crate::execution) const MAX_PAGES_PER_CLAIM: u16 = 64;
 
 #[derive(Default)]
 pub(in crate::execution) struct Owned {
-    leases: Mutex<BTreeMap<u64, WorkLease>>,
-    next: AtomicU64,
+    ledger: Mutex<Ledger>,
     in_flight: AtomicUsize,
 }
 
@@ -46,7 +46,7 @@ pub(in crate::execution) struct SettleRequest {
     pub(in crate::execution) lease: WorkLease,
     pub(in crate::execution) heartbeat: std::time::Duration,
     pub(in crate::execution) permit: Option<tokio::sync::OwnedSemaphorePermit>,
-    pub(in crate::execution) page_slots: Option<std::sync::Arc<tokio::sync::Semaphore>>,
+    pub(in crate::execution) page_slots: Option<PagePermitPools>,
 }
 struct PageState {
     lease: WorkLease,
@@ -56,25 +56,43 @@ struct PageState {
 
 struct PageActions<'a, StageFn, CommitFn, RenewFn> {
     heartbeat: std::time::Duration,
-    page_slots: Option<&'a std::sync::Arc<tokio::sync::Semaphore>>,
+    page_slots: Option<&'a PagePermitPools>,
     total: &'a mut SweepSummary,
     stage_page: &'a mut StageFn,
     commit_page: &'a mut CommitFn,
     renew: &'a mut RenewFn,
 }
 
+#[derive(Default)]
+struct Ledger {
+    next: u64,
+    leases: BTreeMap<u64, WorkLease>,
+}
+
 impl Owned {
-    fn leases(&self) -> MutexGuard<'_, BTreeMap<u64, WorkLease>> {
-        self.leases.lock().unwrap_or_else(PoisonError::into_inner)
+    fn ledger(&self) -> MutexGuard<'_, Ledger> {
+        self.ledger.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
-    pub(in crate::execution) fn admit(&self, lease: &WorkLease) -> u64 {
-        let id = self.next.fetch_add(1, Ordering::Relaxed);
-        self.leases().insert(id, lease.clone());
-        let in_flight = self.in_flight.load(Ordering::Relaxed);
-        self.in_flight
-            .store(in_flight.saturating_add(1), Ordering::Relaxed);
-        id
+    // Publish the whole durable claim under one ledger lock. The returned
+    // range follows store order, including after previous leases are removed.
+    pub(in crate::execution) fn admit_batch(
+        &self,
+        batch: &[WorkLease],
+    ) -> Result<std::ops::Range<u64>, SweepError> {
+        let count = u64::try_from(batch.len())
+            .map_err(|_| SweepError::Operation("claim size exceeds lease identifier range"))?;
+        let mut ledger = self.ledger();
+        let start = ledger.next;
+        let end = start
+            .checked_add(count)
+            .ok_or(SweepError::Operation("lease identifier overflow"))?;
+        ledger
+            .leases
+            .extend((start..end).zip(batch.iter().cloned()));
+        ledger.next = end;
+        self.set_in_flight(ledger.leases.len());
+        Ok(start..end)
     }
 
     pub(in crate::execution) async fn settle<
@@ -181,7 +199,7 @@ impl Owned {
     {
         let next_permit = actions
             .page_slots
-            .and_then(|slots| std::sync::Arc::clone(slots).try_acquire_owned().ok());
+            .and_then(PagePermitPools::try_acquire_successor);
         if actions.page_slots.is_some() && next_permit.is_none() {
             return self.advance_sequential(id, state, next_keep, actions).await;
         }
@@ -251,7 +269,7 @@ impl Owned {
                 let Some(lease) = paged.next else {
                     return Ok(None);
                 };
-                let permit = next_permit.or(state.permit);
+                let permit = transfer_permit(state.permit, next_permit);
                 let stage =
                     stage_with_heartbeat(future, &lease, actions.heartbeat, actions.renew).await?;
                 Ok(Some(PageState {
@@ -266,7 +284,7 @@ impl Owned {
                 let Some(lease) = paged.next else {
                     return Ok(None);
                 };
-                let permit = next_permit.or(state.permit);
+                let permit = transfer_permit(state.permit, next_permit);
                 Ok(Some(PageState {
                     lease,
                     stage,
@@ -283,14 +301,14 @@ impl Owned {
         paged: &crate::execution::page::Paged,
     ) -> Result<(), SweepError> {
         self.track(id, paged.next.as_ref());
-        add_writes(total, paged.summary.clone())
+        add_resource_writes(total, paged.summary.resource_writes)
     }
 
     fn track(&self, id: u64, kept: Option<&WorkLease>) {
-        let mut leases = self.leases();
+        let mut ledger = self.ledger();
         match kept {
-            Some(lease) => leases.insert(id, lease.clone()),
-            None => leases.remove(&id),
+            Some(lease) => ledger.leases.insert(id, lease.clone()),
+            None => ledger.leases.remove(&id),
         };
     }
 
@@ -303,8 +321,17 @@ impl Owned {
     }
 
     pub(in crate::execution) fn take(&self) -> Vec<WorkLease> {
-        std::mem::take(&mut *self.leases()).into_values().collect()
+        std::mem::take(&mut self.ledger().leases)
+            .into_values()
+            .collect()
     }
+}
+
+fn transfer_permit(
+    current: Option<tokio::sync::OwnedSemaphorePermit>,
+    successor: Option<tokio::sync::OwnedSemaphorePermit>,
+) -> Option<tokio::sync::OwnedSemaphorePermit> {
+    current.or(successor)
 }
 
 enum PageRace<'a, C, S, T, U, E> {
@@ -373,6 +400,58 @@ mod tests {
     use super::*;
     use std::sync::atomic::AtomicU8;
     use tokio::sync::oneshot;
+
+    #[test]
+    fn successor_transfer_releases_old_capacity_once_and_preserves_fallback()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let slots = crate::execution::shared::PageSlots::from_plan(
+            crate::execution::shared::CapacityPlan::partition(2, 1),
+        );
+        let pools = slots.permit_pools();
+        let current = pools
+            .try_acquire_primary()
+            .ok_or("primary permit missing")?;
+        let successor = pools
+            .try_acquire_successor()
+            .ok_or("successor permit missing")?;
+        assert_eq!(slots.available_permits(), 0);
+        let transferred = transfer_permit(Some(current), Some(successor));
+        assert_eq!(slots.available_permits(), 1);
+        let successor = pools
+            .try_acquire_successor()
+            .ok_or("successor reserve was not returned")?;
+        let transferred = transfer_permit(transferred, Some(successor));
+        assert_eq!(slots.available_permits(), 1);
+        drop(transferred);
+        assert_eq!(slots.available_permits(), 2);
+
+        let current = pools
+            .try_acquire_primary()
+            .ok_or("primary permit missing")?;
+        let fallback = transfer_permit(Some(current), None);
+        assert_eq!(slots.available_permits(), 1);
+        drop(fallback);
+        assert_eq!(slots.available_permits(), 2);
+        Ok(())
+    }
+
+    #[test]
+    fn cancellation_drop_returns_each_owned_permit() -> Result<(), Box<dyn std::error::Error>> {
+        let slots = crate::execution::shared::PageSlots::from_plan(
+            crate::execution::shared::CapacityPlan::partition(3, 1),
+        );
+        let pools = slots.permit_pools();
+        let current = pools
+            .try_acquire_primary()
+            .ok_or("primary permit missing")?;
+        let successor = pools
+            .try_acquire_successor()
+            .ok_or("successor permit missing")?;
+        assert_eq!(slots.available_permits(), 1);
+        drop((current, successor));
+        assert_eq!(slots.available_permits(), 3);
+        Ok(())
+    }
 
     #[tokio::test]
     async fn given_a_staged_next_page_when_current_commit_fails_then_next_is_never_committed() {

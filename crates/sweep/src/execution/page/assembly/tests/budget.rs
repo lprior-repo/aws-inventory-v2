@@ -73,12 +73,14 @@ async fn given_large_valid_ancestry_and_many_small_rows_when_prepared_then_aggre
         ))
     ));
     scenario.assert_atomic().await?;
-    let after_expiry = now_ms()?
-        .checked_add(3_600_001)
-        .ok_or("test timestamp overflow")?;
+    // PostgreSQL claim eligibility uses its server statement clock; the
+    // caller-supplied `now_ms` is validation-only. Release the still-owned
+    // lease explicitly, then reclaim it to prove the rejected page left its
+    // durable cursor and ancestry unchanged.
+    scenario.store.release_lease(lease).await?;
     let resumed = scenario
         .store
-        .claim(&scenario.sweep, after_expiry, 3_600_000)
+        .claim(&scenario.sweep, now_ms()?, 3_600_000)
         .await?
         .ok_or("rejected page ownership disappeared")?;
     assert!(

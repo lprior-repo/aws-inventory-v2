@@ -118,10 +118,13 @@ async fn list_delivery_streams(
     executor: &ApiExecutor,
     input: inventory_core::record::Value,
 ) -> TestResult<Result<(), inventory_engine::limiter::ApiError>> {
+    let base = inventory_core::record::Record::encode(&input)?;
+    let (_, mut inputs) = super::AttemptInputs::page(&base, &[])?;
     Ok(executor
         .execute("firehose", || {
-            let input = input.clone();
-            async {
+            let input = inputs.next_attempt();
+            async move {
+                let input = input?;
                 invoke(context, "firehose", "ListDeliveryStreams", input)
                     .await
                     .map(drop)
@@ -178,7 +181,16 @@ async fn given_retry_after_directive_when_retried_then_second_attempt_waits_for_
     .await???;
     let elapsed = started.elapsed();
     let requests = replay.finish().await?;
-    assert_eq!(requests.len(), 2);
+    let [first, second] = requests.as_slice() else {
+        return Err(format!("expected two retry requests, found {}", requests.len()).into());
+    };
+    assert_eq!(first.method, second.method);
+    assert_eq!(first.uri, second.uri);
+    assert_eq!(first.body, second.body);
+    assert_eq!(
+        first.headers.get(http::header::CONTENT_TYPE),
+        second.headers.get(http::header::CONTENT_TYPE)
+    );
     assert!(
         elapsed >= Duration::from_secs(1),
         "retry completed after {elapsed:?}, before Retry-After elapsed"
@@ -313,4 +325,29 @@ async fn given_503_then_success_when_credentials_rotate_then_each_attempt_is_sig
     assert!(authorization(first)?.contains("Credential=FIRSTKEY/"));
     assert!(authorization(second)?.contains("Credential=SECONDKEY/"));
     Ok(())
+}
+
+proptest::proptest! {
+    #![proptest_config(proptest::test_runner::Config::with_cases(1024))]
+    #[test]
+    fn page_attempts_match_canonical_input(cursor in proptest::collection::vec(proptest::prelude::any::<u8>(),0..256), size in 1..10000_i64) {
+        use inventory_core::record::{FieldId, Record, Value};
+        use proptest::test_runner::TestCaseError;
+        let check = || -> TestResult<()> {
+            let base = crate::input::empty_record()?;
+            let fields = [
+                crate::input::InputField { path: Box::new([FieldId::new(1)?, FieldId::new(2)?]), value: Value::Bytes(cursor) },
+                crate::input::InputField { path: Box::new([FieldId::new(3)?]), value: Value::Int(size) }
+            ];
+            let expected = crate::input::merge_input(&base, &fields)?;
+            let (record, mut inputs) = super::AttemptInputs::page(&base, &fields)?;
+            assert_eq!(record, expected);
+            for _ in 0..3 {
+                assert_eq!(Record::encode(&inputs.next_attempt()?)?, record);
+                assert!(inputs.initial.is_none());
+            }
+            Ok(())
+        };
+        check().map_err(|error|TestCaseError::fail(error.to_string()))?;
+    }
 }

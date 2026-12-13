@@ -199,30 +199,30 @@ const KINDS: kind_map::MappingSource<'static> = kind_map::MappingSource {
 
 fn assert_fixture_metadata(bytes: &[u8]) -> Result<()> {
     let catalog = RuntimeCatalog::from_bytes(bytes)?;
-    assert!(catalog.plans().len() >= 3);
+    anyhow::ensure!(catalog.plans().len() >= 3);
     let route53 = catalog
         .lookup("route-53", "ListTrafficPolicyInstances")
         .context("Route 53 traffic-policy instance plan absent")?;
-    assert_eq!(route53.purpose(), &PlanPurpose::Enumeration);
+    check_eq!(route53.purpose(), &PlanPurpose::Enumeration);
     let registry = committed_registry()?;
     let pagination = route53.pagination();
-    assert_eq!(pagination.tokens.len(), 3);
+    check_eq!(pagination.tokens.len(), 3);
     for (token, (field, optional)) in pagination.tokens.iter().zip([
         ("HostedZoneIdMarker", true),
         ("TrafficPolicyInstanceNameMarker", false),
         ("TrafficPolicyInstanceTypeMarker", false),
     ]) {
-        assert_eq!(
+        check_eq!(
             token.request_path.as_ref(),
             [registry.id(field).with_context(|| field.to_owned())?]
         );
-        assert_eq!(
+        check_eq!(
             token.response_path.as_ref(),
             [registry.id(field).with_context(|| field.to_owned())?]
         );
-        assert_eq!(token.optional, optional, "{field}");
+        check_eq!(token.optional, optional, "{field}");
     }
-    assert_eq!(
+    check_eq!(
         pagination.truncated_path.as_deref(),
         Some([registry.id("IsTruncated").context("IsTruncated")?].as_slice())
     );

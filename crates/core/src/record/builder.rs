@@ -1,5 +1,11 @@
 use super::{Key, KeyRef, MAX_DEPTH, Record, RecordError, ValueKind, ValueRef};
-use std::collections::TryReserveError;
+use std::{
+    collections::{HashSet, TryReserveError, hash_map::RandomState},
+    hash::BuildHasher,
+};
+
+const MAP_INDEX_THRESHOLD: usize = 32;
+const MAX_MAP_INDEX_KEYS: usize = 65_536;
 
 mod bounds;
 mod encoding;
@@ -8,7 +14,7 @@ use bounds::{entry_buffer_size, key_size, key_size_ref, owned_key, validate_limi
 #[cfg(test)]
 mod tests;
 
-#[derive(Debug, thiserror::Error)]
+#[derive(Clone, Debug, thiserror::Error)]
 pub enum BuildError {
     #[error(transparent)]
     Record(#[from] RecordError),
@@ -29,6 +35,11 @@ struct Frame {
     map: bool,
     parent_key: Option<Key>,
     entries: Vec<Entry>,
+    key_hashes: Option<HashSet<u64>>,
+    key_index_disabled: bool,
+    key_hash_state: Option<RandomState>,
+    #[cfg(test)]
+    comparisons: usize,
 }
 
 pub struct RecordBuilder {
@@ -118,6 +129,11 @@ impl RecordBuilder {
             map,
             parent_key,
             entries: Vec::new(),
+            key_hashes: None,
+            key_index_disabled: false,
+            key_hash_state: None,
+            #[cfg(test)]
+            comparisons: 0,
         });
         Ok(())
     }
@@ -154,13 +170,10 @@ impl RecordBuilder {
             map,
             parent_key,
             entries,
+            ..
         } = frame;
         let key_bytes = key_size(parent_key.as_ref())?;
-        let encoded = self.encode_frame(Frame {
-            map,
-            parent_key: None,
-            entries,
-        })?;
+        let encoded = self.encode_frame(map, entries)?;
         self.buffered = self
             .buffered
             .checked_sub(key_bytes)
@@ -230,7 +243,7 @@ impl RecordBuilder {
     }
 
     fn attach_entry(&mut self, entry: Entry) -> Result<(), BuildError> {
-        if let Some(frame) = self.frames.last() {
+        if let Some(frame) = self.frames.last_mut() {
             Self::validate_entry(frame, &entry)?;
         }
         let added = entry
@@ -247,17 +260,57 @@ impl RecordBuilder {
         }
         self.store_root(entry)
     }
-    fn validate_entry(frame: &Frame, entry: &Entry) -> Result<(), BuildError> {
+    fn validate_entry(frame: &mut Frame, entry: &Entry) -> Result<(), BuildError> {
         if frame.map != entry.key.is_some() {
             return Err(BuildError::State("child key does not match container"));
         }
-        if entry.key.as_ref().is_some_and(|key| {
-            frame
-                .entries
-                .iter()
-                .any(|old| old.key.as_ref() == Some(key))
-        }) {
+        let Some(key) = entry.key.as_ref() else {
+            return Ok(());
+        };
+        if frame.entries.len() < MAP_INDEX_THRESHOLD {
+            return if contains_key(frame, key) {
+                Err(BuildError::State("duplicate map key"))
+            } else {
+                Ok(())
+            };
+        }
+        if frame.key_index_disabled {
+            return if contains_key(frame, key) {
+                Err(BuildError::State("duplicate map key"))
+            } else {
+                Ok(())
+            };
+        }
+        let hash_state = frame.key_hash_state.get_or_insert_with(RandomState::new);
+        if frame.key_hashes.is_none() {
+            let mut hashes = HashSet::new();
+            hashes.try_reserve(frame.entries.len())?;
+            for old in &frame.entries {
+                if let Some(old_key) = old.key.as_ref() {
+                    hashes.insert(key_hash(hash_state, old_key));
+                }
+            }
+            frame.key_hashes = Some(hashes);
+        }
+        let hash = key_hash(hash_state, key);
+        let hash_exists = frame
+            .key_hashes
+            .as_ref()
+            .is_some_and(|hashes| hashes.contains(&hash));
+        if hash_exists && contains_key(frame, key) {
             return Err(BuildError::State("duplicate map key"));
+        }
+        if frame
+            .key_hashes
+            .as_ref()
+            .is_some_and(|hashes| hashes.len() >= MAX_MAP_INDEX_KEYS)
+        {
+            // Keep auxiliary memory bounded. Very wide maps beyond this point
+            // retain the original equality check as their membership path.
+            frame.key_hashes = None;
+            frame.key_index_disabled = true;
+        } else if let Some(hashes) = frame.key_hashes.as_mut() {
+            hashes.insert(hash);
         }
         Ok(())
     }
@@ -273,12 +326,20 @@ impl RecordBuilder {
         Ok(())
     }
 
-    fn encode_frame(&mut self, mut frame: Frame) -> Result<Vec<u8>, BuildError> {
-        if frame.map {
-            frame
-                .entries
-                .sort_unstable_by(|left, right| left.key.cmp(&right.key));
+    fn encode_frame(&mut self, map: bool, mut entries: Vec<Entry>) -> Result<Vec<u8>, BuildError> {
+        if map {
+            entries.sort_unstable_by(|left, right| left.key.cmp(&right.key));
         }
+        let frame = Frame {
+            map,
+            parent_key: None,
+            entries,
+            key_hashes: None,
+            key_index_disabled: false,
+            key_hash_state: None,
+            #[cfg(test)]
+            comparisons: 0,
+        };
         let bytes = encoding::container(&frame, self.max_bytes, self.buffer_limit, self.buffered)?;
         let removed = entry_buffer_size(&frame.entries)?;
         self.buffered = self
@@ -287,4 +348,21 @@ impl RecordBuilder {
             .ok_or(BuildError::State("buffer accounting"))?;
         Ok(bytes)
     }
+}
+
+fn contains_key(frame: &mut Frame, key: &Key) -> bool {
+    for entry in &frame.entries {
+        #[cfg(test)]
+        {
+            frame.comparisons += 1;
+        }
+        if entry.key.as_ref() == Some(key) {
+            return true;
+        }
+    }
+    false
+}
+
+fn key_hash(state: &RandomState, key: &Key) -> u64 {
+    state.hash_one(key)
 }

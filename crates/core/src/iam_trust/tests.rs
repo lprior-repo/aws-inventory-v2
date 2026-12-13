@@ -2,6 +2,20 @@ use super::*;
 
 type TestResult = Result<(), Box<dyn std::error::Error>>;
 
+fn condition_document(count: usize) -> Result<String, std::fmt::Error> {
+    use std::fmt::Write as _;
+
+    let mut document = String::from(r#"{"Statement":{"Condition":{"#);
+    for index in 0..count {
+        if index != 0 {
+            document.push(',');
+        }
+        write!(document, "\"k{index}\":null")?;
+    }
+    document.push_str("}}}");
+    Ok(document)
+}
+
 #[test]
 fn given_missing_document_when_summarized_then_no_statements_are_emitted() -> TestResult {
     assert_eq!(summarize(None)?, Vec::<Value>::new());
@@ -34,6 +48,14 @@ fn given_condition_values_when_summarized_then_only_operators_are_retained() -> 
             "condition_operators": ["StringEquals"], "condition_values_omitted": true
         })]
     );
+    Ok(())
+}
+
+#[test]
+fn given_non_object_condition_when_summarized_then_no_operators_are_emitted() -> TestResult {
+    let summaries = summarize(Some(r#"{"Statement":{"Condition":[]}}"#))?;
+    assert_eq!(summaries[0]["condition_operators"], json!([]));
+    assert_eq!(summaries[0]["condition_values_omitted"], true);
     Ok(())
 }
 
@@ -99,6 +121,28 @@ fn given_total_principal_limit_when_summarized_then_it_spans_all_statements() ->
     assert!(matches!(
         summarize(Some(&document.to_string())),
         Err(TrustSummaryError::Principals)
+    ));
+    Ok(())
+}
+
+#[test]
+fn given_condition_operator_limit_when_summarized_then_it_counts_before_collecting() -> TestResult {
+    let accepted = condition_document(4_096)?;
+    assert!(accepted.len() <= MAX_DOCUMENT_BYTES);
+    assert_eq!(
+        summarize(Some(&accepted))?
+            .first()
+            .and_then(|summary| summary.get("condition_operators"))
+            .and_then(Value::as_array)
+            .map(Vec::len),
+        Some(4_096)
+    );
+
+    let rejected = condition_document(4_097)?;
+    assert!(rejected.len() <= MAX_DOCUMENT_BYTES);
+    assert!(matches!(
+        summarize(Some(&rejected)),
+        Err(TrustSummaryError::Conditions)
     ));
     Ok(())
 }

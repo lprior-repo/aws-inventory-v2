@@ -17,19 +17,16 @@ fn convert_sagemakerimageversionalias_536167654d616b6572496d61676556657273696f6e
 fn convert_vendorguidance_56656e646f7247756964616e6365_14(value: &inventory_core::record::Value) -> Result<aws_sdk_sagemaker::types::VendorGuidance, inventory_sdk_runtime::SdkServiceError> { match value { inventory_core::record::Value::Text(value) => Ok(aws_sdk_sagemaker::types::VendorGuidance::from(value.as_str())), _ => Err(input_value_error("VendorGuidance")) } }
 pub(super) fn convert_create_image_version(output: &aws_sdk_sagemaker::operation::create_image_version::CreateImageVersionOutput, exclusions: &inventory_core::record::MemberExclusions) -> Result<inventory_core::record::Record, inventory_sdk_runtime::SdkServiceError> {
     let excluded_fields: &[u32] = &[];
-    let mut fields = std::collections::BTreeMap::new();
-    let field_id = inventory_core::record::FieldId::new(12516).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?;
-    if let Some(member) = output.image_version_arn.as_ref().filter(|_| !exclusions.contains(field_id) && !excluded_fields.contains(&field_id.value())) {
-        fields.extend(std::iter::once((inventory_core::record::Key::Field(field_id), inventory_core::record::Value::Text(member.to_owned()))));
-    }
-    inventory_core::record::Record::encode(&inventory_core::record::Value::Map(fields)).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)
+    inventory_core::record::Record::encode_text_fields(&[
+        { let id = inventory_core::record::FieldId::new(12516).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?; (id, output.image_version_arn.as_deref().filter(|_| !exclusions.contains(id) && !excluded_fields.contains(&id.value()))) },
+    ]).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)
 }
 
 
 pub(super) async fn invoke(context: &Context, input: Value) -> Result<Page, SdkServiceError> {
     let client = super::client(context)?;
     let builder = client.create_image_version();
-let fields = inventory_sdk_runtime::operation_input_fields(&input, &[948, 2784, 4299, 11992, 12482, 14028, 15505, 20141, 20265, 21564, 29716])?;
+let fields = inventory_sdk_runtime::operation_input_fields_sorted(&input, &[948, 2784, 4299, 11992, 12482, 14028, 15505, 20141, 20265, 21564, 29716])?;
 let builder = match fields.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(948).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_aliases(Some(convert_sagemakerimageversionaliases_536167654d616b6572496d61676556657273696f6e416c6961736573_28(field_value)?)), None => builder, };
 let builder = match fields.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(2784).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_base_image(Some(convert_imagebaseimage_496d61676542617365496d616765_14(field_value)?)), None => return Err(input_value_error("missing required field BaseImage")), };
 let builder = match fields.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(4299).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_client_token(Some(convert_clienttoken_436c69656e74546f6b656e_11(field_value)?)), None => return Err(input_value_error("missing required field ClientToken")), };

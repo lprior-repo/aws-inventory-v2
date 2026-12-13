@@ -60,7 +60,7 @@ pub(super) fn convert_create_api_key(output: &aws_sdk_apigateway::operation::cre
 pub(super) async fn invoke(context: &Context, input: Value) -> Result<Page, SdkServiceError> {
     let client = super::client(context)?;
     let builder = client.create_api_key();
-let fields = inventory_sdk_runtime::operation_input_fields(&input, &[34829, 35469, 36214, 37643, 41185, 46193, 46936, 48484])?;
+let fields = inventory_sdk_runtime::operation_input_fields_sorted(&input, &[34829, 35469, 36214, 37643, 41185, 46193, 46936, 48484])?;
 let builder = match fields.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(34829).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_customer_id(Some(convert_string_537472696e67_6(field_value)?)), None => builder, };
 let builder = match fields.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(35469).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_description(Some(convert_string_537472696e67_6(field_value)?)), None => builder, };
 let builder = match fields.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(36214).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_enabled(Some(convert_boolean_426f6f6c65616e_7(field_value)?)), None => builder, };

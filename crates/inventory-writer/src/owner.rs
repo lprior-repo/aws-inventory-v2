@@ -59,10 +59,17 @@ impl Owner {
         let deadline = Instant::now()
             .checked_add(grace)
             .unwrap_or_else(Instant::now);
+        // Keep abort cleanup inside the same grace period. An abort is
+        // cooperative and cannot preempt a task that is still inside poll.
+        let cleanup = grace
+            .checked_div(10)
+            .unwrap_or_default()
+            .min(Duration::from_millis(50));
+        let drain_until = deadline.checked_sub(cleanup).unwrap_or(deadline);
         let mut failures = 0_u8;
         let mut expired = false;
         while !self.tasks.is_empty() {
-            match timeout_at(deadline, self.tasks.join_next()).await {
+            match timeout_at(drain_until, self.tasks.join_next()).await {
                 Ok(Some(Ok(Ok(())))) => {}
                 Ok(Some(Ok(Err(reason)))) => {
                     tracing::error!(reason, "group writer worker stopped unexpectedly");
@@ -86,17 +93,22 @@ impl Owner {
         if expired {
             self.tasks.abort_all();
         }
-        while let Some(result) = self.tasks.join_next().await {
+        while let Ok(Some(result)) = timeout_at(deadline, self.tasks.join_next()).await {
             if !matches!(result, Ok(Ok(()))) {
                 failures = failures.saturating_add(1);
             }
         }
-        self.drained = true;
+        // Dropping the JoinSet keeps cancellation requested. Each lane owns its
+        // Arc<B> until it actually stops, so the fleet owner's Arc::try_unwrap
+        // cannot close the pool under a still-running worker.
+        let unsettled_workers = self.tasks.len();
+        self.drained = unsettled_workers == 0;
         let statistics = self.producer.statistics();
         if expired || failures > 0 {
             return Err(WriterError::Shutdown {
                 deadline_exceeded: expired,
                 failed_workers: failures,
+                unsettled_workers,
                 statistics: Box::new(statistics),
             });
         }
@@ -110,5 +122,44 @@ impl Drop for Owner {
             self.producer.close();
             self.tasks.abort_all();
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::tests::{Mode, TestResult, actor, options};
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn shutdown_reports_a_worker_still_inside_poll_at_the_deadline() -> TestResult {
+        let (mut owner, backend) = actor(Mode::Success, 0, options(1))?;
+        let retained = Arc::clone(&backend);
+        let (started, ready) = tokio::sync::oneshot::channel();
+        let (release, wait) = std::sync::mpsc::channel();
+        let (finished, stopped) = tokio::sync::oneshot::channel();
+        owner.tasks.spawn(async move {
+            let _ = started.send(());
+            // Deliberately hold a runtime thread in one poll. A finite fallback
+            // keeps a regression from hanging the test binary.
+            let _ = wait.recv_timeout(Duration::from_secs(3));
+            drop(retained);
+            let _ = finished.send(());
+            Ok(())
+        });
+        ready.await?;
+        let drained = owner.drain(Duration::from_millis(100)).await;
+        assert!(matches!(
+            drained,
+            Err(WriterError::Shutdown {
+                deadline_exceeded: true,
+                unsettled_workers: 1,
+                ..
+            })
+        ));
+        assert!(Arc::strong_count(&backend) >= 2);
+        release.send(())?;
+        stopped.await?;
+        assert_eq!(Arc::strong_count(&backend), 1);
+        Ok(())
     }
 }

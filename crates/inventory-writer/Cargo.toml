@@ -6,6 +6,7 @@ license.workspace = true
 rust-version.workspace = true
 
 [dependencies]
+hashbrown.workspace = true
 inventory-core.workspace = true
 inventory-engine.workspace = true
 tokio.workspace = true
@@ -17,7 +18,7 @@ tracing.workspace = true
 sqlx.workspace = true
 
 [dev-dependencies]
-inventory-harness = { path = "../harness" }
+inventory-harness = { path = "../harness", default-features = false, features = ["postgres"] }
 serde_json.workspace = true
 sha2.workspace = true
 

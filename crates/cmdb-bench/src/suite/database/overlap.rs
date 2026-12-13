@@ -43,6 +43,9 @@ async fn run_owned(
             concurrency: case.writer_concurrency,
             pool: 8,
         },
+        pool: 8,
+        layout: SweepLayout::PerScope,
+        tagged: true,
     };
     let sweeps = write::seed_works(case.shape, Phase::TagUpdate, &fixture.store).await?;
     let snapshots = snapshots(case.readers, reader).await?;

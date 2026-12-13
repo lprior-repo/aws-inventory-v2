@@ -3,7 +3,9 @@ mod projection;
 use super::PgStore;
 use crate::inventory::{StoreError, SweepId};
 use inventory_core::inventory::AccountId;
-use sqlx::{Postgres, QueryBuilder, Transaction};
+use sqlx::{AssertSqlSafe, Postgres, Transaction};
+
+const DELETE_KIND_BATCH_SIZE: usize = 128;
 
 pub(super) use projection::project;
 
@@ -11,7 +13,7 @@ pub(super) use projection::project;
 // heavily scoped inventories, where the default anti join scales better.
 const ROOTS: &str = "SELECT r.account,r.region,r.kind,r.id FROM resources r WHERE r.account=$1 AND NOT EXISTS(SELECT 1 FROM resource_scopes s WHERE (s.account,s.region,s.kind,s.id)=(r.account,r.region,r.kind,r.id) AND s.missing_complete<2)";
 const ROOTS_SMALL: &str = "SELECT account,region,kind,id FROM resources WHERE account=$1 EXCEPT SELECT account,region,kind,id FROM resource_scopes WHERE account=$1 AND missing_complete<2";
-const SMALL_ACCOUNT: &str = "SELECT NOT EXISTS(SELECT 1 FROM resources WHERE account=$1 LIMIT 1 OFFSET 8192) AND NOT EXISTS(SELECT 1 FROM resource_scopes WHERE account=$1 LIMIT 1 OFFSET 8192)";
+const SMALL_ACCOUNT: &str = "WITH resource_sample AS MATERIALIZED (SELECT 1 FROM resources WHERE account=$1 LIMIT 8193), scope_sample AS MATERIALIZED (SELECT 1 FROM resource_scopes WHERE account=$1 LIMIT 8193) SELECT EXISTS(SELECT 1 FROM resource_sample), (SELECT count(*)<=8192 FROM resource_sample) AND (SELECT count(*)<=8192 FROM scope_sample)";
 // A retiring parent is not evidence that the child disappeared. Current
 // sightings and live scopes without their own complete authority seed the
 // survivor walk, even when every parent in that scope is also a candidate.
@@ -33,10 +35,21 @@ pub(super) async fn stage(
     sweep: &SweepId,
     account: &AccountId,
 ) -> Result<bool, StoreError> {
-    let small: bool = sqlx::query_scalar(SMALL_ACCOUNT)
+    let (has_resources, small): (bool, bool) = sqlx::query_as(SMALL_ACCOUNT)
         .bind(account.as_str())
         .fetch_one(&mut **tx)
         .await?;
+    if !has_resources {
+        sqlx::raw_sql(
+            "CREATE TEMP TABLE inventory_retire_keys ON COMMIT DROP AS \
+             SELECT account,region,kind,id FROM resources WHERE false; \
+             CREATE TEMP TABLE inventory_retire_sources ON COMMIT DROP AS \
+             SELECT account,region,kind,id,scope_key FROM resource_scopes WHERE false",
+        )
+        .execute(&mut **tx)
+        .await?;
+        return Ok(false);
+    }
     let roots = if small { ROOTS_SMALL } else { ROOTS };
     let query = sqlx::AssertSqlSafe(format!(
         "CREATE TEMP TABLE inventory_retire_keys ON COMMIT DROP AS WITH RECURSIVE roots(account,region,kind,id) AS ({roots}{TREE}"
@@ -82,28 +95,64 @@ pub(super) async fn remove(
         sqlx::query_scalar("SELECT DISTINCT kind FROM inventory_retire_keys ORDER BY kind")
             .fetch_all(&mut **tx)
             .await?;
-    for kind in kinds {
-        remove_kind(store, tx, kind).await?;
+    for batch in kinds.chunks(DELETE_KIND_BATCH_SIZE) {
+        let mut tables = Vec::with_capacity(batch.len());
+        for kind in batch {
+            let schema = store
+                .registry
+                .schema(kind)
+                .ok_or(StoreError::Invalid("retired resource kind has no schema"))?;
+            tables.push((kind.as_str(), schema.table().as_str()));
+        }
+        delete_kind_batch(tx, &tables).await?;
     }
     Ok(sqlx::query("DELETE FROM resources r USING inventory_retire_keys d WHERE (r.account,r.region,r.kind,r.id)=(d.account,d.region,d.kind,d.id)")
         .execute(&mut **tx).await?.rows_affected())
 }
 
-async fn remove_kind(
-    store: &PgStore,
+async fn delete_kind_batch(
     tx: &mut Transaction<'_, Postgres>,
-    kind: String,
+    tables: &[(&str, &str)],
 ) -> Result<(), StoreError> {
-    let schema = store
-        .registry
-        .schema(&kind)
-        .ok_or(StoreError::Invalid("retired resource kind has no schema"))?;
-    let mut query = QueryBuilder::new("DELETE FROM \"");
-    query
-        .push(schema.table().as_str())
-        .push("\" p USING inventory_retire_keys d WHERE d.kind=")
-        .push_bind(kind)
-        .push(" AND (p.account,p.region,p.id)=(d.account,d.region,d.id)");
-    query.build().execute(&mut **tx).await?;
+    if tables.is_empty() {
+        return Ok(());
+    }
+    let mut statements = String::with_capacity(tables.len().saturating_mul(160));
+    for (kind, table) in tables {
+        statements.push_str("DELETE FROM inventory.");
+        push_identifier(&mut statements, table);
+        statements.push_str(" p USING inventory_retire_keys d WHERE d.kind=");
+        push_literal(&mut statements, kind);
+        statements.push_str(" AND (p.account,p.region,p.id)=(d.account,d.region,d.id);\n");
+    }
+    sqlx::raw_sql(AssertSqlSafe(statements))
+        .execute(&mut **tx)
+        .await?;
     Ok(())
 }
+
+fn push_identifier(sql: &mut String, value: &str) {
+    sql.push('"');
+    for character in value.chars() {
+        if character == '"' {
+            sql.push('"');
+        }
+        sql.push(character);
+    }
+    sql.push('"');
+}
+
+fn push_literal(sql: &mut String, value: &str) {
+    sql.push_str("E'");
+    for character in value.chars() {
+        match character {
+            '\\' => sql.push_str("\\\\"),
+            '\'' => sql.push_str("''"),
+            _ => sql.push(character),
+        }
+    }
+    sql.push('\'');
+}
+
+#[cfg(test)]
+mod tests;

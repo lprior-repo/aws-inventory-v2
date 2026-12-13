@@ -87,27 +87,18 @@ let builder = match members.get(&inventory_core::record::Key::Field(inventory_co
 let builder = match members.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(44320).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_resource_requirements(Some(convert_resourcerequirements_5265736f75726365526571756972656d656e7473_20(field_value)?)), None => builder, }; Ok(builder.build()) }, _ => Err(input_value_error("TaskContainerOverrides")) } }
 pub(super) fn convert_submit_job(output: &aws_sdk_batch::operation::submit_job::SubmitJobOutput, exclusions: &inventory_core::record::MemberExclusions) -> Result<inventory_core::record::Record, inventory_sdk_runtime::SdkServiceError> {
     let excluded_fields: &[u32] = &[];
-    let mut fields = std::collections::BTreeMap::new();
-    let field_id = inventory_core::record::FieldId::new(39300).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?;
-    if let Some(member) = output.job_arn.as_ref().filter(|_| !exclusions.contains(field_id) && !excluded_fields.contains(&field_id.value())) {
-        fields.extend(std::iter::once((inventory_core::record::Key::Field(field_id), inventory_core::record::Value::Text(member.to_owned()))));
-    }
-    let field_id = inventory_core::record::FieldId::new(39329).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?;
-    if let Some(member) = output.job_id.as_ref().filter(|_| !exclusions.contains(field_id) && !excluded_fields.contains(&field_id.value())) {
-        fields.extend(std::iter::once((inventory_core::record::Key::Field(field_id), inventory_core::record::Value::Text(member.to_owned()))));
-    }
-    let field_id = inventory_core::record::FieldId::new(39339).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?;
-    if let Some(member) = output.job_name.as_ref().filter(|_| !exclusions.contains(field_id) && !excluded_fields.contains(&field_id.value())) {
-        fields.extend(std::iter::once((inventory_core::record::Key::Field(field_id), inventory_core::record::Value::Text(member.to_owned()))));
-    }
-    inventory_core::record::Record::encode(&inventory_core::record::Value::Map(fields)).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)
+    inventory_core::record::Record::encode_text_fields(&[
+        { let id = inventory_core::record::FieldId::new(39300).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?; (id, output.job_arn.as_deref().filter(|_| !exclusions.contains(id) && !excluded_fields.contains(&id.value()))) },
+        { let id = inventory_core::record::FieldId::new(39329).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?; (id, output.job_id.as_deref().filter(|_| !exclusions.contains(id) && !excluded_fields.contains(&id.value()))) },
+        { let id = inventory_core::record::FieldId::new(39339).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?; (id, output.job_name.as_deref().filter(|_| !exclusions.contains(id) && !excluded_fields.contains(&id.value()))) },
+    ]).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)
 }
 
 
 pub(super) async fn invoke(context: &Context, input: Value) -> Result<Page, SdkServiceError> {
     let client = super::client(context)?;
     let builder = client.submit_job();
-let fields = inventory_sdk_runtime::operation_input_fields(&input, &[31838, 34231, 34281, 35398, 36022, 36092, 39310, 39339, 39349, 41389, 42142, 43084, 44521, 45095, 45626, 46936, 47528])?;
+let fields = inventory_sdk_runtime::operation_input_fields_sorted(&input, &[31838, 34231, 34281, 35398, 36022, 36092, 39310, 39339, 39349, 41389, 42142, 43084, 44521, 45095, 45626, 46936, 47528])?;
 let builder = match fields.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(31838).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_array_properties(Some(convert_arrayproperties_417272617950726f70657274696573_15(field_value)?)), None => builder, };
 let builder = match fields.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(34231).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_consumable_resource_properties_override(Some(convert_consumableresourceproperties_436f6e73756d61626c655265736f7572636550726f70657274696573_28(field_value)?)), None => builder, };
 let builder = match fields.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(34281).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_container_overrides(Some(convert_containeroverrides_436f6e7461696e65724f7665727269646573_18(field_value)?)), None => builder, };

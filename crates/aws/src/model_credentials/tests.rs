@@ -1,3 +1,4 @@
+mod burst;
 mod provider;
 mod roles;
 
@@ -121,6 +122,45 @@ async fn given_full_refresh_admission_when_another_caller_arrives_then_it_fails_
     provider.release.add_permits(1);
     first.await?;
     assert_eq!(profile.inner.admission.available_permits(), 1);
+    Ok(())
+}
+
+#[tokio::test]
+async fn given_sdk_provider_burst_at_default_bound_when_refresh_is_slow_then_one_overflow_is_rejected()
+-> TestResult {
+    let provider = TestProvider::blocked(Mode::Success(credentials(None)));
+    let options = CredentialCacheOptions::default();
+    let profile = profile(provider.clone(), options)?;
+    let sdk_provider = profile.credentials_provider();
+    let mut tasks = tokio::task::JoinSet::new();
+    for _ in 0..options.max_refresh_waiters {
+        let sdk_provider = sdk_provider.clone();
+        tasks.spawn(async move { sdk_provider.provide_credentials().await.map(|_| ()) });
+    }
+    provider.started.notified().await;
+    tokio::time::timeout(Duration::from_secs(1), async {
+        while profile.inner.admission.available_permits() > 0 {
+            tokio::task::yield_now().await;
+        }
+    })
+    .await?;
+
+    assert_eq!(provider.calls(), 1);
+    assert!(sdk_provider.provide_credentials().await.is_err());
+    assert_eq!(provider.calls(), 1);
+
+    provider.release.add_permits(1);
+    for _ in 0..options.max_refresh_waiters {
+        tasks
+            .join_next()
+            .await
+            .ok_or("missing provider worker")???;
+    }
+    assert_eq!(
+        profile.inner.admission.available_permits(),
+        options.max_refresh_waiters
+    );
+    assert_eq!(provider.calls(), 1);
     Ok(())
 }
 

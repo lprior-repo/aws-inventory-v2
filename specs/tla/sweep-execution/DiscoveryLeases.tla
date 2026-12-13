@@ -88,7 +88,7 @@ CacheHit(w) ==
     /\ requestPhase' = [requestPhase EXCEPT ![w] = "Ready"]
     /\ requestURL' = [requestURL EXCEPT ![w] = cache[requestKey[w]][1]]
     /\ hitKey' = [hitKey EXCEPT ![w] = requestKey[w]]
-    /\ expiredUse' = expiredUse \/ (cache[requestKey[w]][2] <= clock)
+    /\ expiredUse' = (expiredUse \/ (cache[requestKey[w]][2] <= clock))
     /\ UNCHANGED <<cache, clock, requestKey, requestStartedAt, candidateURL,
                     candidateTTL, resolvedCache, resolvePhase, resolveKey,
                     resolveResult, absent, skippedScopes, cancelled>>

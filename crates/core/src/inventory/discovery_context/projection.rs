@@ -1,9 +1,9 @@
 use super::ContextError;
-use crate::record::{FieldId, Key, MapRef, Record, Value, ValueRef, scalar_item};
+use crate::record::{FieldId, Key, MapRef, Record, RecordRead, Value, ValueRef, scalar_item};
 use std::collections::BTreeMap;
 
 pub(super) fn value<'a>(
-    record: &'a Record,
+    record: &'a dyn RecordRead,
     path: &[FieldId],
 ) -> Result<Option<ValueRef<'a>>, ContextError> {
     let root = match record.root().get_name("$value")? {
@@ -33,7 +33,10 @@ fn value_at<'a>(root: MapRef<'a>, path: &[FieldId]) -> Result<Option<ValueRef<'a
         })
 }
 
-pub(super) fn project(record: &Record, paths: &[Box<[FieldId]>]) -> Result<Record, ContextError> {
+pub(super) fn project(
+    record: &dyn RecordRead,
+    paths: &[Box<[FieldId]>],
+) -> Result<Record, ContextError> {
     if paths.len() > 256 {
         return Err(ContextError::Bounds);
     }

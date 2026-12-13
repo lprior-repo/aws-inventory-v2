@@ -1,3 +1,4 @@
+pub(super) use guard::has_related_rows;
 mod authorization;
 mod guard;
 mod matching;
@@ -28,6 +29,11 @@ pub(super) async fn reconcile(
         authorization::load(tx, &store.registry, &mut rows).await?;
         let resolutions = matching::resolve(tx, &store.registry, &rows).await?;
         write::batch(tx, &rows, &resolutions).await?;
+        // The source set is fixed under the reference gate. A short
+        // selection already exhausted it, so avoid a trailing empty read.
+        if rows.len() < usize::from(selection::PAGE) {
+            break;
+        }
         after = rows.pop();
     }
     write::finish(tx, pending).await

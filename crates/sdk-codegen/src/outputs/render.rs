@@ -371,6 +371,32 @@ fn emit_operation(operation: &OperationModel, plan: &HelperPlan) -> Result<Strin
     let excluded_fields = format!("&{:?}", operation.excluded_fields);
     let has_presence =
         !operation.snapshot_source_fields.is_empty() || operation.completion_flag_field.is_some();
+    let fields = &operation.output.fields;
+    if !has_presence
+        && (1..=16).contains(&fields.len())
+        && fields
+            .iter()
+            .all(|f| f.sdk_field_optional && is_string_field(f))
+        && fields.iter().is_sorted_by(|a, b| a.id < b.id)
+    {
+        // Flat text responses have no nested conversion, depth or wire-presence
+        // decisions. Borrow from the SDK output until the encoder returns.
+        let mut source = format!(
+            "{deprecation}pub(super) fn convert_{}(output: &{}, exclusions: &inventory_core::record::MemberExclusions) -> Result<inventory_core::record::Record, inventory_sdk_runtime::SdkServiceError> {{\n    let excluded_fields: &[u32] = {excluded_fields};\n    inventory_core::record::Record::encode_text_fields(&[\n",
+            operation.method, operation.output.sdk_type
+        );
+        for field in fields {
+            let field_id = field_id_expression(field)?;
+            source.push_str(&format!(
+                "        {{ let id = {field_id}; (id, output.{}.as_deref().filter(|_| !exclusions.contains(id) && !excluded_fields.contains(&id.value()))) }},\n",
+                field.sdk_field_name
+            ));
+        }
+        source.push_str(
+            "    ]).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)\n}\n\n",
+        );
+        return Ok(source);
+    }
     let presence_parameter = if has_presence {
         ", presence: &inventory_sdk_runtime::WirePresence"
     } else {

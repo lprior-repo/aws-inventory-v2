@@ -65,7 +65,8 @@ fn tag_child(
         plan: endpoint,
         request: row,
         sweep: &sweep,
-        discovery: &[],
+        discovery: &bytes::Bytes::new(),
+        discovery_digest: inventory_core::record::ContentHash::from_bytes([0; 32]),
         branch: None,
     };
     let mut budget = child::PageContextBudget::new(&DiscoveryContext::empty(), 1)?;

@@ -1,0 +1,197 @@
+use super::*;
+use tokio_util::sync::CancellationToken;
+
+/// SDK compatibility must be checked before requesting credentials or
+/// dispatching discovery. The proof borrows the selected catalog itself.
+pub struct BootstrapCatalog<'a, 'catalog> {
+    catalog: &'a RuntimeCatalog<'catalog>,
+    catalog_loaded_ms: u64,
+    started: Instant,
+}
+
+impl<'a, 'catalog> BootstrapCatalog<'a, 'catalog> {
+    pub fn validate(
+        catalog: &'a RuntimeCatalog<'catalog>,
+        catalog_loaded_ms: u64,
+    ) -> Result<Self, SweepError> {
+        let started = Instant::now();
+        validate_sdk_catalog(catalog)?;
+        Ok(Self {
+            catalog,
+            catalog_loaded_ms,
+            started,
+        })
+    }
+}
+
+/// One standalone run, bound to the exact catalog, credentials, client and
+/// cancellation token used for discovery. Consumed when collection starts.
+pub struct PreparedSweep<'a, 'catalog, C: CredentialSource> {
+    catalog: &'a RuntimeCatalog<'catalog>,
+    config: SweepConfig,
+    credentials: &'a C,
+    resources: Box<Resources>,
+    cancel: CancellationToken,
+    progress: Progress,
+    started: Instant,
+    account: AccountId,
+    regions: Vec<Region>,
+    page_slots: Option<shared::PageSlots>,
+}
+
+impl<'a, 'catalog, C: CredentialSource> PreparedSweep<'a, 'catalog, C> {
+    /// Perform only the reviewed bootstrap calls. No store, manifest, leases
+    /// or enumeration requests are needed until the caller supplies a store.
+    pub async fn prepare(
+        catalog: &'a RuntimeCatalog<'catalog>,
+        config: SweepConfig,
+        credentials: &'a C,
+        control: crate::SweepControl,
+    ) -> Result<Self, SweepError> {
+        let checked = BootstrapCatalog::validate(catalog, config.catalog_loaded_ms)?;
+        let transport = StandaloneTransport::new(config).await?;
+        Self::from_transport(checked, transport, credentials, control).await
+    }
+
+    pub async fn from_transport(
+        checked: BootstrapCatalog<'a, 'catalog>,
+        transport: StandaloneTransport,
+        credentials: &'a C,
+        control: crate::SweepControl,
+    ) -> Result<Self, SweepError> {
+        let BootstrapCatalog {
+            catalog,
+            catalog_loaded_ms,
+            started,
+        } = checked;
+        let cancel = control.cancel;
+        let (mut config, resources) = transport.bind(credentials, cancel.clone()).await?;
+        config.catalog_loaded_ms = catalog_loaded_ms;
+        let mut resources = Box::new(resources);
+        resources.executor = resources.executor.with_cancellation_parent(&cancel);
+        resources.set_shutdown_grace(control.shutdown_grace);
+        resources.set_attempts(control.attempts);
+        resources
+            .metrics
+            .begin_collection(config.catalog_loaded_ms, config.phase_origin);
+        resources.context.register_successful_api_latency_services(
+            catalog.plans().iter().map(|plan| plan.service_name()),
+        );
+        let bootstrap = resources.bootstrap(catalog, &config, credentials);
+        let account = bootstrap_account(&bootstrap).await?;
+        let regions = bootstrap::discover_account_regions(&bootstrap, &account).await?;
+        Ok(Self {
+            catalog,
+            config,
+            credentials,
+            resources,
+            cancel,
+            progress: Progress::new(control.progress),
+            started,
+            account,
+            regions,
+            page_slots: None,
+        })
+    }
+
+    /// Limit aggregate outstanding pages, counting a staged successor as a
+    /// separate page. The default leaves standalone page admission uncapped.
+    #[must_use]
+    pub fn with_page_limit(mut self, limit: std::num::NonZeroU16) -> Self {
+        self.page_slots = Some(shared::PageSlots::standalone(limit));
+        self
+    }
+
+    pub fn account(&self) -> &AccountId {
+        &self.account
+    }
+
+    pub async fn run(
+        self,
+        store: &(impl InventoryStore + ProjectionStore),
+    ) -> Result<SweepSummary, SweepError> {
+        store.validate_runtime_catalog(self.catalog).await?;
+        self.run_validated(store).await
+    }
+
+    pub(in crate::execution) async fn run_validated(
+        self,
+        store: &(impl InventoryStore + ProjectionStore),
+    ) -> Result<SweepSummary, SweepError> {
+        // The outbox is global, not account-local. Only the durable path
+        // supplies this query, after all work settles.
+        self.collect(store, async { Ok(store.projection_state().await?.pending) })
+            .await
+    }
+
+    #[cfg(feature = "memory-shadow")]
+    pub async fn run_fresh_collection(
+        self,
+        store: &impl InventoryStore,
+    ) -> Result<SweepSummary, SweepError> {
+        if self.config.resume {
+            return Err(SweepError::InvalidConfig(
+                "fresh collection cannot resume an earlier sweep",
+            ));
+        }
+        store.validate_runtime_catalog(self.catalog).await?;
+        self.collect(store, std::future::ready(Ok(0))).await
+    }
+
+    /// Collect or resume when the caller will read the outbox after publication
+    /// or graph work. The caller must replace the summary's zero graph_pending.
+    /// With progress enabled, report the actual count to observers instead.
+    pub async fn run_deferred_projection(
+        self,
+        store: &(impl InventoryStore + ProjectionStore),
+    ) -> Result<SweepSummary, SweepError> {
+        store.validate_runtime_catalog(self.catalog).await?;
+        if self.progress.enabled() {
+            return self.run_validated(store).await;
+        }
+        self.collect(store, std::future::ready(Ok(0))).await
+    }
+
+    pub(in crate::execution) async fn collect(
+        self,
+        store: &impl InventoryStore,
+        graph_pending: impl Future<Output = Result<u64, inventory_engine::inventory::StoreError>> + Send,
+    ) -> Result<SweepSummary, SweepError> {
+        let resources = &self.resources;
+        let collection = Box::pin(async {
+            if self.cancel.is_cancelled() {
+                return Err(inventory_engine::limiter::ApiError::Cancelled.into());
+            }
+            let sweep = sweep_id(store, &self.config, &self.account).await?;
+            store.create_sweep_manifest(&sweep, &self.account).await?;
+            // Wall time through both startup branches and manifest admission.
+            // Discovery now overlaps store startup and is no longer part of seed_ms.
+            let mut metrics = crate::SweepMetrics {
+                bootstrap_ms: elapsed_ms(self.started),
+                ..Default::default()
+            };
+            let bootstrap = resources.bootstrap(self.catalog, &self.config, self.credentials);
+            let mut context = context(bootstrap, store, self.account, resources, &self.progress)?;
+            context.page_slots = self.page_slots.as_ref();
+            let mut summary = seed_and_drain(
+                &context,
+                &sweep,
+                &mut metrics,
+                std::future::ready(Ok(self.regions)),
+                "region count exceeds progress range",
+            )
+            .await?;
+            metrics.endpoint_absent_scopes =
+                resources.metrics.known_absent_endpoints.skipped_scopes();
+            summary.graph_pending = graph_pending.await?;
+            resources.metrics.finished();
+            resources.complete(&mut metrics);
+            summary.metrics = metrics;
+            Ok(summary)
+        });
+        let mut summary =
+            supervise(&resources.executor, collection, self.cancel.cancelled()).await?;
+        summary.aws_limits = resources.executor.bucket_limits();
+        Ok(self.progress.finish(summary))
+    }
+}

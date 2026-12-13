@@ -9,7 +9,7 @@ identity = "arn"
 [step.input]
 
 [[step]]
-id = "vpc"
+id = "setup_vpc"
 service = "ec2"
 operation = "CreateVpc"
 kind = ""
@@ -17,34 +17,34 @@ kind = ""
 CidrBlock = "10.96.0.0/16"
 
 [[step]]
-id = "subnet_a"
+id = "setup_subnet_a"
 service = "ec2"
 operation = "CreateSubnet"
 kind = ""
 [step.input]
-VpcId = { from = "vpc", path = "Vpc.VpcId" }
+VpcId = { from = "setup_vpc", path = "Vpc.VpcId" }
 CidrBlock = "10.96.0.0/24"
 AvailabilityZone = "us-east-1a"
 
 [[step]]
-id = "subnet_b"
+id = "setup_subnet_b"
 service = "ec2"
 operation = "CreateSubnet"
 kind = ""
 [step.input]
-VpcId = { from = "vpc", path = "Vpc.VpcId" }
+VpcId = { from = "setup_vpc", path = "Vpc.VpcId" }
 CidrBlock = "10.96.1.0/24"
 AvailabilityZone = "us-east-1b"
 
 [[step]]
-id = "security_group"
+id = "setup_security_group"
 service = "ec2"
 operation = "CreateSecurityGroup"
 kind = ""
 [step.input]
 GroupName = "inventory-seed-amp"
 Description = "Inventory seed scraper security group"
-VpcId = { from = "vpc", path = "Vpc.VpcId" }
+VpcId = { from = "setup_vpc", path = "Vpc.VpcId" }
 
 [[step]]
 id = "scraper"
@@ -54,7 +54,7 @@ identity = "arn"
 [step.input]
 alias = "inventory-seed-scraper"
 scrapeConfiguration = { configurationBlob = "Z2xvYmFsOgogIHNjcmFwZV9pbnRlcnZhbDogNjBzCnNjcmFwZV9jb25maWdzOgogIC0gam9iX25hbWU6IGludmVudG9yeS1maXh0dXJlCiAgICBzdGF0aWNfY29uZmlnczoKICAgICAgLSB0YXJnZXRzOiBbXQo=" }
-source = { vpcConfiguration = { securityGroupIds = [{ from = "security_group", path = "GroupId" }], subnetIds = [{ from = "subnet_a", path = "Subnet.SubnetId" }, { from = "subnet_b", path = "Subnet.SubnetId" }] } }
+source = { vpcConfiguration = { securityGroupIds = [{ from = "setup_security_group", path = "GroupId" }], subnetIds = [{ from = "setup_subnet_a", path = "Subnet.SubnetId" }, { from = "setup_subnet_b", path = "Subnet.SubnetId" }] } }
 destination = { ampConfiguration = { workspaceArn = { from = "resource", path = "arn" } } }
 
 [[step]]

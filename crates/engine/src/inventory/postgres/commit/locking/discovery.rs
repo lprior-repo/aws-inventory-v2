@@ -17,20 +17,58 @@ const DOMAINS: &str = concat!(
     "SELECT account,region,kind,scope FROM domains LIMIT 129"
 );
 
+pub(super) struct Request<'a> {
+    arrays: Arrays<'a>,
+    scopes: Vec<Vec<u8>>,
+}
+
+impl<'a> Request<'a> {
+    pub(super) fn new(base: &'a BTreeSet<Group>) -> Result<Self, StoreError> {
+        Ok(Self {
+            arrays: Arrays::new(base),
+            scopes: base.iter().map(Group::scope).collect::<Result<_, _>>()?,
+        })
+    }
+}
+
+/// When neither direction has candidates, the base is the whole domain.
+/// Both NOT EXISTS predicates are statement-wide. Acquire all distinct keys
+/// in the same signed hash order as group::lock, or acquire none. Even on
+/// success the caller must run required() in a new post-lock snapshot.
+pub(super) async fn lock_isolated(
+    tx: &mut Transaction<'_, Postgres>,
+    request: &Request<'_>,
+) -> Result<bool, StoreError> {
+    let locks = sqlx::query(
+        "WITH base AS MATERIALIZED (
+            SELECT * FROM UNNEST($1::text[],$2::text[],$3::text[],$4::bytea[]) u(a,r,k,scope)
+        )
+        SELECT pg_advisory_xact_lock(key)
+        FROM (SELECT DISTINCT hashtextextended(ROW(a,r,k)::text,14) AS key FROM base) groups
+        WHERE NOT EXISTS (SELECT 1 FROM base b JOIN unresolved_ref_candidates c
+                          ON (c.target_scope,c.candidate_kind)=(b.scope,b.k))
+          AND NOT EXISTS (SELECT 1 FROM base b JOIN unresolved_ref_candidates c
+                          ON (c.from_account,c.from_region,c.from_kind)=(b.a,b.r,b.k))
+        ORDER BY key",
+    )
+    .bind(&request.arrays.accounts)
+    .bind(&request.arrays.regions)
+    .bind(&request.arrays.kinds)
+    .bind(&request.scopes)
+    .execute(&mut **tx)
+    .await?;
+    Ok(locks.rows_affected() > 0)
+}
+
 pub(super) async fn required(
     tx: &mut Transaction<'_, Postgres>,
-    base: &BTreeSet<Group>,
+    request: &Request<'_>,
 ) -> Result<Option<BTreeSet<Group>>, StoreError> {
-    let arrays = Arrays::new(base);
-    let scopes = base
-        .iter()
-        .map(Group::scope)
-        .collect::<Result<Vec<_>, _>>()?;
     let rows = sqlx::query(DOMAINS)
-        .bind(arrays.accounts)
-        .bind(arrays.regions)
-        .bind(arrays.kinds)
-        .bind(scopes)
+        .bind(&request.arrays.accounts)
+        .bind(&request.arrays.regions)
+        .bind(&request.arrays.kinds)
+        .bind(&request.scopes)
         .fetch_all(&mut **tx)
         .await?;
     let mut groups = BTreeSet::new();
@@ -46,4 +84,39 @@ pub(super) async fn required(
         return Ok(None);
     }
     Ok(Some(groups))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use inventory_core::inventory::{AccountId, Kind, Region};
+    use proptest::prelude::*;
+
+    proptest! {
+        #![proptest_config(ProptestConfig::with_cases(1024))]
+        #[test]
+        fn discovery_arrays_preserve_each_distinct_lock_domain(
+            domains in proptest::collection::vec((0u8..8, any::<bool>(), 0u8..8), 0..=MAX_GROUPS),
+        ) {
+            let mut base = BTreeSet::new();
+            for (account, west, kind) in domains {
+                base.insert(Group {
+                    account: AccountId::parse(&format!("{account:012}"))?,
+                    region: Region::parse(if west { "us-west-2" } else { "us-east-1" })?,
+                    kind: Kind::parse(&format!("AWS::Example::Kind{kind}"))?,
+                });
+            }
+            let request = Request::new(&base)?;
+            prop_assert_eq!(request.arrays.accounts.len(), base.len());
+            prop_assert_eq!(request.arrays.regions.len(), base.len());
+            prop_assert_eq!(request.arrays.kinds.len(), base.len());
+            prop_assert_eq!(request.scopes.len(), base.len());
+            for (index, group) in base.iter().enumerate() {
+                prop_assert_eq!(request.arrays.accounts.get(index).copied(), Some(group.account.as_str()));
+                prop_assert_eq!(request.arrays.regions.get(index).copied(), Some(group.region.as_str()));
+                prop_assert_eq!(request.arrays.kinds.get(index).copied(), Some(group.kind.as_str()));
+                prop_assert_eq!(request.scopes.get(index), Some(&group.scope()?));
+            }
+        }
+    }
 }

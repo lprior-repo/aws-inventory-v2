@@ -18,9 +18,17 @@ pub(in crate::inventory::postgres) async fn persist(
     states: &BTreeMap<&ResourceKey, State<'_>>,
     copy_min_rows: Option<usize>,
 ) -> Result<(), StoreError> {
+    persist_groups(tx, groups(registry, states)?, copy_min_rows).await
+}
+
+async fn persist_groups(
+    tx: &mut Transaction<'_, Postgres>,
+    groups: Vec<KindRows<'_>>,
+    copy_min_rows: Option<usize>,
+) -> Result<(), StoreError> {
     let mut statements = Vec::new();
     let mut bind_count = 0usize;
-    for (schema, rows) in groups(registry, states)? {
+    for (schema, rows) in groups {
         let kind_bind_count = schema.columns().len().saturating_add(KIND_BIND_BASE);
         let enough_rows = copy_min_rows.is_some_and(|minimum| {
             rows.iter()
@@ -30,8 +38,11 @@ pub(in crate::inventory::postgres) async fn persist(
                 == minimum
         });
         if kind_bind_count > MAX_BIND_PARAMETERS || enough_rows {
-            flush(tx, &mut statements).await?;
-            staged(tx, schema, &rows).await?;
+            // The stage is transaction-private. Consume it in the same
+            // statement as the preceding bounded run of narrow kinds, with
+            // an explicit dependency on the last insert in registry order.
+            staged(tx, schema, &rows, &statements).await?;
+            statements.clear();
             bind_count = 0;
         } else {
             if bind_count.saturating_add(kind_bind_count) > MAX_BIND_PARAMETERS {
@@ -113,6 +124,7 @@ async fn staged(
     tx: &mut Transaction<'_, Postgres>,
     schema: &KindSchema,
     rows: &[&Prepared],
+    preceding: &[KindRows<'_>],
 ) -> Result<(), StoreError> {
     let stage = copy::kind_stage(schema.table())?;
     let table = schema.table().as_str();
@@ -124,13 +136,19 @@ async fn staged(
         encode(buffer, schema, row)
     })
     .await?;
-    let mut query = QueryBuilder::new("WITH input AS (DELETE FROM pg_temp.\"");
+    let mut query = statement(preceding)?;
+    if !preceding.is_empty() {
+        query.push(",");
+    }
+    query.push("input AS (DELETE FROM pg_temp.\"");
     query.push(&stage).push("\" RETURNING *) ");
     insert_header(&mut query, schema);
     schema.columns().iter().for_each(|column| {
         query.push(",u.\"").push(column.name()).push("\"");
     });
-    query.push(" FROM input u WHERE true");
+    query.push(" FROM input u");
+    depend_on_previous(&mut query, preceding.len());
+    query.push(" WHERE true");
     conflict(&mut query, schema);
     query.build().execute(&mut **tx).await?;
     Ok(())
@@ -196,18 +214,20 @@ fn statement(groups: &[KindRows<'_>]) -> Result<QueryBuilder<Postgres>, StoreErr
             query.push(",c").push(column_index);
         }
         query.push(")");
-        // The dependency preserves registry-order writes within this statement.
-        if let Some(previous) = index.checked_sub(1) {
-            query
-                .push(" CROSS JOIN (SELECT count(*) FROM kind_rows_")
-                .push(previous)
-                .push(") prior");
-        }
+        depend_on_previous(&mut query, index);
         conflict(&mut query, schema);
         query.push(" RETURNING 1)");
     }
-    query.push(" SELECT 1");
     Ok(query)
+}
+
+fn depend_on_previous(query: &mut QueryBuilder<Postgres>, index: usize) {
+    if let Some(previous) = index.checked_sub(1) {
+        query
+            .push(" CROSS JOIN (SELECT count(*) FROM kind_rows_")
+            .push(previous)
+            .push(") prior");
+    }
 }
 
 async fn flush(
@@ -217,7 +237,11 @@ async fn flush(
     if groups.is_empty() {
         return Ok(());
     }
-    statement(groups)?.build().execute(&mut **tx).await?;
+    statement(groups)?
+        .push(" SELECT 1")
+        .build()
+        .execute(&mut **tx)
+        .await?;
     groups.clear();
     Ok(())
 }
@@ -246,36 +270,39 @@ fn projection(query: &mut QueryBuilder<Postgres>, schema: &KindSchema) {
     }
 }
 
+// SQLx encodes each bind synchronously. Reuse each scratch column after
+// encoding. Only one array of each type is needed.
 fn identity(query: &mut QueryBuilder<Postgres>, rows: &[&Prepared]) {
-    let accounts: Vec<_> = rows
-        .iter()
-        .map(|row| row.aggregate.observation.key().account.as_str())
-        .collect();
-    let regions: Vec<_> = rows
-        .iter()
-        .map(|row| row.aggregate.observation.key().region.as_str())
-        .collect();
-    let ids: Vec<_> = rows
-        .iter()
-        .map(|row| row.aggregate.observation.key().id.as_str())
-        .collect();
-    query.push_bind(accounts).push("::text[],");
-    query.push_bind(regions).push("::text[],");
-    query.push_bind(ids).push("::text[],");
+    let keys = rows.iter().map(|row| row.aggregate.observation.key());
+    let mut values = Vec::with_capacity(rows.len());
+    values.extend(keys.clone().map(|key| key.account.as_str()));
+    query.push_bind(values.as_slice()).push("::text[],");
+    values.clear();
+    values.extend(keys.clone().map(|key| key.region.as_str()));
+    query.push_bind(values.as_slice()).push("::text[],");
+    values.clear();
+    values.extend(keys.map(|key| key.id.as_str()));
+    query.push_bind(values.as_slice()).push("::text[],");
 }
 
 fn payload(query: &mut QueryBuilder<Postgres>, rows: &[&Prepared]) {
-    let hashes: Vec<_> = rows.iter().map(|row| row.hash.as_slice()).collect();
-    let first: Vec<_> = rows.iter().map(|row| row.first_seen).collect();
-    let last: Vec<_> = rows.iter().map(|row| row.last_changed).collect();
-    let records: Vec<_> = rows
-        .iter()
-        .map(|row| row.aggregate.observation.record().as_bytes())
-        .collect();
-    query.push_bind(hashes).push("::bytea[],");
-    query.push_bind(first).push("::bigint[],");
-    query.push_bind(last).push("::bigint[],");
-    query.push_bind(records).push("::bytea[]");
+    let mut bytes = Vec::with_capacity(rows.len());
+    bytes.extend(rows.iter().map(|row| row.hash.as_slice()));
+    query.push_bind(bytes.as_slice()).push("::bytea[],");
+    bytes.clear();
+    {
+        let mut times = Vec::with_capacity(rows.len());
+        times.extend(rows.iter().map(|row| row.first_seen));
+        query.push_bind(times.as_slice()).push("::bigint[],");
+        times.clear();
+        times.extend(rows.iter().map(|row| row.last_changed));
+        query.push_bind(times.as_slice()).push("::bigint[],");
+    }
+    bytes.extend(
+        rows.iter()
+            .map(|row| row.aggregate.observation.record().as_bytes()),
+    );
+    query.push_bind(bytes.as_slice()).push("::bytea[]");
 }
 
 fn conflict(query: &mut QueryBuilder<Postgres>, schema: &KindSchema) {
@@ -296,3 +323,6 @@ fn conflict(query: &mut QueryBuilder<Postgres>, schema: &KindSchema) {
         .push(schema.table().as_str())
         .push("\".record IS DISTINCT FROM EXCLUDED.record");
 }
+
+#[cfg(test)]
+mod probe;

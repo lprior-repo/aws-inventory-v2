@@ -12,11 +12,8 @@ pub(super) fn validate(
     let Some(credentials) = parse(credentials, name)? else {
         return Ok(false);
     };
-    let config = match parse(config, name)? {
-        Some(config) => config,
-        // The config file need not declare a section for this profile; with no section it imposes no constraints.
-        None => Profile::new(),
-    };
+    // The config file need not declare a section for this profile; with no section it imposes no constraints.
+    let config = parse(config, name)?.unwrap_or_default();
     let credentials_safe = credentials.keys().all(|key| {
         matches!(
             *key,

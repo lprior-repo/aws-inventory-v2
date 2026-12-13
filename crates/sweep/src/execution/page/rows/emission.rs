@@ -1,6 +1,6 @@
 use super::{
-    CallablePlan, DiscoveryContext, Record, Region, ResourceKey, RuntimeCatalog, SweepError,
-    record, resource_name,
+    CallablePlan, DiscoveryContext, Record, RecordRead, Region, ResourceKey, RuntimeCatalog,
+    SweepError, record, resource_name,
 };
 use inventory_core::{catalog::runtime::ResourceEmissionPlan, inventory::TagObservation};
 
@@ -16,7 +16,7 @@ pub(crate) struct EmissionScope<'a> {
 
 pub(crate) fn emission_identity(
     scope: EmissionScope<'_>,
-    row: &Record,
+    row: &dyn RecordRead,
 ) -> Result<super::RowIdentity, SweepError> {
     let key = emission_key(&scope, row)?;
     let name = resource_name(scope.catalog, &key.kind, row)?;
@@ -34,7 +34,10 @@ pub(crate) fn emission_tags(
     tag_observations(tags, rows, observations)
 }
 
-fn emission_key(scope: &EmissionScope<'_>, row: &Record) -> Result<ResourceKey, SweepError> {
+fn emission_key(
+    scope: &EmissionScope<'_>,
+    row: &dyn RecordRead,
+) -> Result<ResourceKey, SweepError> {
     let account = scope.identity_context.account.clone();
     let id = emission_id(scope, row)?;
     let kind = match scope.emission.classification() {
@@ -52,7 +55,7 @@ fn emission_key(scope: &EmissionScope<'_>, row: &Record) -> Result<ResourceKey, 
 
 fn emission_id(
     scope: &EmissionScope<'_>,
-    row: &Record,
+    row: &dyn RecordRead,
 ) -> Result<inventory_core::inventory::ResourceId, SweepError> {
     let validation =
         record::IdentityTextValidation::Modeled(scope.plan.identity_text(scope.emission.key())?);

@@ -149,7 +149,8 @@ impl EstateMap {
         };
         // The fingerprint covers every row (drawn or not), so an unchanged
         // estate never relays out, refits or drops the hover.
-        if model::fingerprint(estate) == self.model.fingerprint() {
+        let fingerprint = model::fingerprint(estate);
+        if fingerprint == self.model.fingerprint() {
             self.redraw(cx);
             return false;
         }
@@ -157,7 +158,7 @@ impl EstateMap {
             .selected
             .and_then(|node| self.model.key(node))
             .map(str::to_owned);
-        self.model = EstateModel::build(estate);
+        self.model = EstateModel::build_with_fingerprint(estate, fingerprint);
         self.lit = vec![false; self.model.layout().node_count()];
         self.hover = None;
         self.drag = None;

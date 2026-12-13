@@ -84,8 +84,6 @@ impl<'a> Service<'a> {
         may_be_propagating: bool,
         recovering: bool,
     ) -> Result<()> {
-        // PutRule is an upsert, unlike CreateTable and CreateFunction. Always
-        // probe its exact ARN before writing, even if ListRules didn't show it.
         let existing = if may_be_propagating || recovering || self.kind == Kind::Rules {
             self.existing(name, may_be_propagating).await?
         } else {
@@ -104,8 +102,6 @@ impl<'a> Service<'a> {
             }
         }
         if self.kind == Kind::Lambda && existing != Some(Existing::LambdaBlocked) {
-            // Finish securing an acknowledged create even if intake stopped
-            // while AWS was creating the function.
             let finish_create = CancellationToken::new();
             let stop = if existing.is_none() {
                 &finish_create
@@ -126,7 +122,6 @@ impl<'a> Service<'a> {
         if self.existing(name, may_be_propagating).await?.is_none() {
             return Ok(DeleteOutcome::InitialNotFound);
         }
-        // Keep the create's checkpoint until ownership is confirmed and a delete can be sent.
         before_delete().await?;
         let result = match self.kind {
             Kind::Sfn => {
@@ -262,8 +257,6 @@ impl<'a> Service<'a> {
         .await;
         match created {
             Ok(_) => Ok(()),
-            // Same-name state machine already present: apply's post-create probe
-            // decides whether it is ours or foreign.
             Err(error) if error.is_code("StateMachineAlreadyExists") => Ok(()),
             Err(error) => Err(error.into()),
         }

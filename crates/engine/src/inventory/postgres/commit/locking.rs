@@ -185,19 +185,22 @@ impl Plan {
         if self.base.is_empty() && self.held.is_empty() {
             return Ok(true);
         }
-        let Some(required) = discovery::required(tx, &self.base).await? else {
-            self.fallback();
-            return Ok(false);
-        };
-        self.held.extend(required);
-        if self.held.len() > MAX_GROUPS {
-            self.fallback();
-            return Ok(false);
+        let request = discovery::Request::new(&self.base)?;
+        if self.held != self.base || !discovery::lock_isolated(tx, &request).await? {
+            let Some(required) = discovery::required(tx, &request).await? else {
+                self.fallback();
+                return Ok(false);
+            };
+            self.held.extend(required);
+            if self.held.len() > MAX_GROUPS {
+                self.fallback();
+                return Ok(false);
+            }
+            group::lock(tx, &self.held).await?;
         }
-        group::lock(tx, &self.held).await?;
         // READ COMMITTED supplies a fresh snapshot here, after every lock wait.
         // This reread is required even when the original set was empty.
-        let Some(required) = discovery::required(tx, &self.base).await? else {
+        let Some(required) = discovery::required(tx, &request).await? else {
             self.fallback();
             return Ok(false);
         };

@@ -42,6 +42,36 @@ fn given_repeated_service_selectors_when_parsed_then_order_and_qualification_are
 }
 
 #[test]
+fn standalone_connect_timeout_accepts_milliseconds_within_the_operation_budget() -> Result<()> {
+    assert_eq!(options("unused")?.connect_timeout_ms, None);
+    let parse = |value: &str| {
+        Options::try_parse_from([
+            "test",
+            "--database",
+            "unused",
+            "--connect-timeout-ms",
+            value,
+        ])
+    };
+    for millis in [1, 10_000, 30_000] {
+        assert_eq!(
+            parse(&millis.to_string())?.sweep.connect_timeout_ms,
+            Some(millis)
+        );
+    }
+    for invalid in ["0", "30001", "18446744073709551616"] {
+        assert_eq!(
+            parse(invalid)
+                .err()
+                .context("invalid deadline accepted")?
+                .kind(),
+            clap::error::ErrorKind::ValueValidation
+        );
+    }
+    Ok(())
+}
+
+#[test]
 fn given_transport_flags_when_parsed_then_sweep_receives_the_pool_settings() -> Result<()> {
     let parsed = Options::try_parse_from([
         "test",
@@ -169,12 +199,17 @@ async fn given_full_catalog_when_native_cli_store_is_created_and_resumed_then_sc
     result
 }
 
+async fn open_test_store(options: &SweepArgs, catalog: &CompleteCatalog<'_>) -> Result<PgStore> {
+    let probe = probe_postgres(options)?.await??;
+    open_postgres(probe, catalog).await
+}
+
 async fn native_contract(url: &str) -> Result<()> {
     let mut options = options(url)?;
     let bytes = read_catalog(&options.catalog)?;
     let catalog = CompleteCatalog::from_bytes(&bytes)?;
     options.resume = true;
-    let error = open_postgres(&options, &catalog)
+    let error = open_test_store(&options, &catalog)
         .await
         .err()
         .context("missing schema resumed")?;
@@ -190,7 +225,7 @@ async fn native_contract(url: &str) -> Result<()> {
 
 async fn create_native(options: &SweepArgs, catalog: &CompleteCatalog<'_>) -> Result<()> {
     let started = Instant::now();
-    let store = open_postgres(options, catalog).await?;
+    let store = open_test_store(options, catalog).await?;
     eprintln!(
         "P11 committed_catalog kinds={} create_ms={}",
         store.registry().schemas().len(),
@@ -203,7 +238,7 @@ async fn create_native(options: &SweepArgs, catalog: &CompleteCatalog<'_>) -> Re
 
 async fn reopen_native(options: &SweepArgs, catalog: &CompleteCatalog<'_>) -> Result<()> {
     let started = Instant::now();
-    let store = open_postgres(options, catalog).await?;
+    let store = open_test_store(options, catalog).await?;
     assert_eq!(store.registry().schemas().len(), catalog.schemas().len());
     assert!(
         store
@@ -257,4 +292,279 @@ async fn acknowledge(store: &PgStore, marker: PendingProjection) -> Result<u64> 
             revision: marker.revision,
         })
         .await?)
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 1)]
+async fn transport_profile_and_probe_progress_while_the_calling_thread_decodes_the_catalog()
+-> Result<()> {
+    // Model a synchronous decoder that cannot yield until both I/O futures
+    // have been polled. A join on the decoding thread would deadlock.
+    let (started, arrivals) = std::sync::mpsc::sync_channel(3);
+    let release = CancellationToken::new();
+    let input = |name: &'static str| {
+        let started = started.clone();
+        let release = release.clone();
+        async move {
+            started.send(name)?;
+            release.cancelled().await;
+            Ok(name)
+        }
+    };
+    let probe = start_input(input("postgres"));
+    let profile = start_input(input("profile"));
+    let transport = start_input(input("transport"));
+    let mut observed = [
+        arrivals.recv_timeout(Duration::from_secs(5))?,
+        arrivals.recv_timeout(Duration::from_secs(5))?,
+        arrivals.recv_timeout(Duration::from_secs(5))?,
+    ];
+    observed.sort();
+    assert_eq!(observed, ["postgres", "profile", "transport"]);
+    release.cancel();
+    let ((credentials, client), readiness) =
+        await_inputs(probe, profile, false, transport, async |p| Ok(p)).await?;
+    assert_eq!(client, "transport");
+    assert_eq!((readiness.await?, credentials), ("postgres", "profile"));
+    Ok(())
+}
+
+#[tokio::test(start_paused = true)]
+async fn fresh_profile_can_bootstrap_before_probe_returns_but_resume_waits() -> Result<()> {
+    for resume in [false, true] {
+        let (release, gate) = tokio::sync::oneshot::channel();
+        let probe = start_input(async move { Ok(gate.await?) });
+        let profile = start_input(async { Ok("validated") });
+        let resolved = CancellationToken::new();
+        let inputs = await_inputs(
+            probe,
+            profile,
+            resume,
+            start_input(async { Ok(()) }),
+            async |p| {
+                resolved.cancel();
+                Ok(p)
+            },
+        );
+        tokio::pin!(inputs);
+        let before_release = tokio::time::timeout(Duration::from_secs(1), &mut inputs).await;
+        assert_eq!(before_release.is_err(), resume);
+        assert_eq!(resolved.is_cancelled(), !resume);
+        assert!(release.send("ready").is_ok());
+        let ((credentials, ()), readiness) = match before_release {
+            Ok(result) => result?,
+            Err(_) => inputs.await?,
+        };
+        assert_eq!(credentials, "validated");
+        assert_eq!(readiness.await?, "ready");
+    }
+    Ok(())
+}
+
+#[tokio::test(start_paused = true)]
+async fn failed_readiness_cancels_a_stalled_profile() -> Result<()> {
+    let probe = start_input(async { Err::<(), _>(anyhow::anyhow!("probe failed")) });
+    let (guard, dropped) = tokio::sync::oneshot::channel::<()>();
+    let profile = start_input(async move {
+        let _guard = guard;
+        std::future::pending::<Result<()>>().await
+    });
+    let result = tokio::time::timeout(
+        Duration::from_secs(1),
+        await_inputs(
+            probe,
+            profile,
+            false,
+            start_input(async { Ok(()) }),
+            async |p| Ok(p),
+        ),
+    )
+    .await?;
+    assert_eq!(
+        result.err().context("unexpected success")?.to_string(),
+        "probe failed"
+    );
+    assert!(dropped.await.is_err());
+    Ok(())
+}
+
+#[tokio::test(start_paused = true)]
+async fn invalid_profile_drops_a_pending_read_only_probe() -> Result<()> {
+    let (started, waiting) = tokio::sync::oneshot::channel();
+    let (guard, dropped) = tokio::sync::oneshot::channel::<()>();
+    let probe = start_input(async move {
+        let _probe = guard;
+        assert!(started.send(()).is_ok());
+        std::future::pending::<Result<()>>().await
+    });
+    let profile = start_input(async move {
+        waiting.await?;
+        Err::<(), _>(anyhow::anyhow!("invalid profile"))
+    });
+    let result = tokio::time::timeout(
+        Duration::from_secs(1),
+        await_inputs(
+            probe,
+            profile,
+            false,
+            start_input(async { Ok(()) }),
+            async |p| Ok(p),
+        ),
+    )
+    .await?;
+    assert_eq!(
+        result.err().context("expected failure")?.to_string(),
+        "invalid profile"
+    );
+    assert!(dropped.await.is_err());
+    Ok(())
+}
+
+#[tokio::test(start_paused = true)]
+async fn startup_waits_for_both_branches_and_stops_on_either_failure() -> Result<()> {
+    use tokio::time::{sleep, timeout};
+    let branch = |name: &'static str, seconds, fail: bool| async move {
+        sleep(Duration::from_secs(seconds)).await;
+        ensure!(!fail, "{name}");
+        Ok(name)
+    };
+    for (aws, store, failed) in [
+        (3, 5, None),
+        (1, 20, Some("aws")),
+        (20, 1, Some("store")),
+        (1, 3, Some("store")),
+    ] {
+        let cancel = CancellationToken::new();
+        let result = timeout(
+            Duration::from_secs(6),
+            startup(
+                &cancel,
+                branch("aws", aws, failed == Some("aws")),
+                branch("store", store, failed == Some("store")),
+            ),
+        )
+        .await?;
+        assert_eq!(cancel.is_cancelled(), failed.is_some());
+        match failed {
+            Some(name) => assert_eq!(result.err().context("expected failure")?.to_string(), name),
+            None => assert_eq!(result?, ("aws", "store")),
+        }
+    }
+    Ok(())
+}
+
+#[tokio::test(start_paused = true)]
+async fn cancellation_after_discovery_does_not_enter_collection() -> Result<()> {
+    let cancel = CancellationToken::new();
+    let aws = async {
+        cancel.cancel();
+        Ok(())
+    };
+    let (guard, dropped) = tokio::sync::oneshot::channel::<()>();
+    let probe = start_input(async move {
+        let _guard = guard;
+        std::future::pending::<Result<()>>().await
+    });
+    let profile = start_input(async { Ok(()) });
+    let (((), ()), readiness) = await_inputs(
+        probe,
+        profile,
+        false,
+        start_input(async { Ok(()) }),
+        async |p| Ok(p),
+    )
+    .await?;
+    let result =
+        tokio::time::timeout(Duration::from_secs(1), startup(&cancel, aws, readiness)).await?;
+    assert!(result.is_err());
+    assert!(
+        tokio::time::timeout(Duration::from_secs(1), dropped)
+            .await?
+            .is_err()
+    );
+    Ok(())
+}
+
+#[tokio::test(start_paused = true)]
+async fn credentials_resolve_while_transport_and_fresh_probe_are_pending() -> Result<()> {
+    let (resolved, resolving) = tokio::sync::oneshot::channel();
+    let transport = start_input(async move {
+        resolving.await?;
+        Ok("client")
+    });
+    let profile = start_input(async { Ok("profile") });
+    let (release, gate) = tokio::sync::oneshot::channel();
+    let probe = start_input(async move { Ok(gate.await?) });
+    let inputs = await_inputs(probe, profile, false, transport, async move |profile| {
+        assert_eq!(profile, "profile");
+        assert!(resolved.send(()).is_ok());
+        Ok("cached")
+    });
+    let (pair, readiness) = tokio::time::timeout(Duration::from_secs(1), inputs).await??;
+    assert_eq!(pair, ("cached", "client"));
+    assert!(release.send("ready").is_ok());
+    assert_eq!(readiness.await?, "ready");
+    Ok(())
+}
+
+#[tokio::test(start_paused = true)]
+async fn failed_transport_drops_pending_resolution_and_read_only_probe() -> Result<()> {
+    let (started, resolving) = tokio::sync::oneshot::channel();
+    let (guard, dropped) = tokio::sync::oneshot::channel::<()>();
+    let (probe_guard, probe_dropped) = tokio::sync::oneshot::channel::<()>();
+    let probe = start_input(async move {
+        let _guard = probe_guard;
+        std::future::pending::<Result<()>>().await
+    });
+    let transport = start_input(async move {
+        resolving.await?;
+        Err::<(), _>(anyhow::anyhow!("bad CA bundle"))
+    });
+    let profile = start_input(async { Ok(()) });
+    let inputs = await_inputs(probe, profile, false, transport, async move |()| {
+        let _guard = guard;
+        assert!(started.send(()).is_ok());
+        std::future::pending().await
+    });
+    let result = tokio::time::timeout(Duration::from_secs(1), inputs).await?;
+    assert_eq!(
+        result.err().context("unexpected success")?.to_string(),
+        "bad CA bundle"
+    );
+    assert!(dropped.await.is_err());
+    assert!(probe_dropped.await.is_err());
+    Ok(())
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 1)]
+async fn synchronous_store_work_cannot_block_the_next_aws_poll() -> Result<()> {
+    // Simulate a registry build that cannot yield until AWS has polled again.
+    // Both branches on the same task would stall until recv_timeout fails.
+    let (building, started) = tokio::sync::oneshot::channel();
+    let (release, gate) = std::sync::mpsc::sync_channel(1);
+    let store = async move {
+        assert!(building.send(()).is_ok());
+        gate.recv_timeout(Duration::from_secs(5))?;
+        Ok("store")
+    };
+    let aws = async move {
+        started.await?;
+        release.send(())?;
+        Ok("discovery")
+    };
+    let result = startup(&CancellationToken::new(), aws, store).await?;
+    assert_eq!(result, ("discovery", "store"));
+    Ok(())
+}
+
+#[test]
+fn retained_store_preserves_shutdown_error() -> Result<()> {
+    let store = Arc::new(());
+    let cause = std::io::Error::other("drain expired");
+    let error = release_store(Arc::clone(&store), Err::<(), _>(cause.into()))
+        .err()
+        .context("retained store")?;
+    assert!(error.downcast_ref::<std::io::Error>().is_some());
+    assert!(release_store(Arc::clone(&store), Ok(())).is_err());
+    assert!(release_store(store, Ok(())).is_ok());
+    Ok(())
 }

@@ -53,6 +53,10 @@ Init ==
 
 ActiveSlots == Cardinality({a \in Accounts : hasSlot[a]})
 
+\* The final clock bucket represents all later timer firings. No pending
+\* deadline can lie beyond the horizon of this finite abstraction.
+TimerAfter(ticks) == IF now + ticks > MaxClock THEN MaxClock ELSE now + ticks
+
 Admit(a) ==
     /\ a \in Accounts
     /\ phase[a] = Pending
@@ -60,7 +64,7 @@ Admit(a) ==
     /\ ActiveSlots < MaxActive
     /\ phase' = [phase EXCEPT ![a] = Running]
     /\ hasSlot' = [hasSlot EXCEPT ![a] = TRUE]
-    /\ deadlineAt' = [deadlineAt EXCEPT ![a] = now + TimeoutTicks]
+    /\ deadlineAt' = [deadlineAt EXCEPT ![a] = TimerAfter(TimeoutTicks)]
     /\ UNCHANGED <<now, parentCancelled, drainAt, drainOutcome,
                     effectStarted, effectInFlight, postCancelEffects,
                     proposedOutcome, reports, recorded, reportMultiplicity,
@@ -90,7 +94,7 @@ BeginParentDrain(a) ==
     /\ parentCancelled
     /\ phase[a] = Running
     /\ phase' = [phase EXCEPT ![a] = Draining]
-    /\ drainAt' = [drainAt EXCEPT ![a] = now + GraceTicks]
+    /\ drainAt' = [drainAt EXCEPT ![a] = TimerAfter(GraceTicks)]
     /\ drainOutcome' = [drainOutcome EXCEPT ![a] = Cancelled]
     /\ UNCHANGED <<now, parentCancelled, hasSlot, deadlineAt,
                     effectStarted, effectInFlight, postCancelEffects,
@@ -103,7 +107,7 @@ BeginDeadlineDrain(a) ==
     /\ phase[a] = Running
     /\ now >= deadlineAt[a]
     /\ phase' = [phase EXCEPT ![a] = Draining]
-    /\ drainAt' = [drainAt EXCEPT ![a] = now + GraceTicks]
+    /\ drainAt' = [drainAt EXCEPT ![a] = TimerAfter(GraceTicks)]
     /\ drainOutcome' = [drainOutcome EXCEPT ![a] = TimedOut]
     /\ UNCHANGED <<now, parentCancelled, hasSlot, deadlineAt,
                     effectStarted, effectInFlight, postCancelEffects,
@@ -127,7 +131,7 @@ StartEffect(a) ==
 StartEffectAfterCancellation(a) ==
     /\ BrokenCancellationFence
     /\ a \in Accounts
-    /\ phase[a] \in {Draining, Finalizing, Settled}
+    /\ phase[a] = Draining
     /\ ~effectStarted[a]
     /\ effectStarted' = [effectStarted EXCEPT ![a] = TRUE]
     /\ effectInFlight' = [effectInFlight EXCEPT ![a] = TRUE]
@@ -226,8 +230,8 @@ TypeOK ==
     /\ parentCancelled \in BOOLEAN
     /\ phase \in [Accounts -> Phases]
     /\ hasSlot \in [Accounts -> BOOLEAN]
-    /\ deadlineAt \in [Accounts -> Nat]
-    /\ drainAt \in [Accounts -> Nat]
+    /\ deadlineAt \in [Accounts -> 0..MaxClock]
+    /\ drainAt \in [Accounts -> 0..MaxClock]
     /\ drainOutcome \in [Accounts -> {NoReport, Cancelled, TimedOut}]
     /\ effectStarted \in [Accounts -> BOOLEAN]
     /\ effectInFlight \in [Accounts -> BOOLEAN]

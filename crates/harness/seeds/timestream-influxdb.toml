@@ -10,7 +10,7 @@ identity = "id"
 "name" = "inventory-thin-timestream-influxdb"
 
 [[step]]
-id = "vpc"
+id = "setup_vpc"
 service = "ec2"
 operation = "CreateVpc"
 kind = ""
@@ -18,22 +18,22 @@ kind = ""
 CidrBlock = "10.92.0.0/16"
 
 [[step]]
-id = "subnet"
+id = "setup_subnet"
 service = "ec2"
 operation = "CreateSubnet"
 kind = ""
 [step.input]
-VpcId = { from = "vpc", path = "Vpc.VpcId" }
+VpcId = { from = "setup_vpc", path = "Vpc.VpcId" }
 CidrBlock = "10.92.1.0/24"
 AvailabilityZone = "us-east-1a"
 
 [[step]]
-id = "security_group"
+id = "setup_security_group"
 service = "ec2"
 operation = "CreateSecurityGroup"
 kind = ""
 [step.input]
-VpcId = { from = "vpc", path = "Vpc.VpcId" }
+VpcId = { from = "setup_vpc", path = "Vpc.VpcId" }
 GroupName = "inventory-seed-influxdb"
 Description = "Private InfluxDB emulator fixture"
 
@@ -47,5 +47,5 @@ name = "inventory-seed-instance"
 password = "InventoryFixtureOnly1"
 dbInstanceType = "db.influx.medium"
 allocatedStorage = 20
-vpcSubnetIds = [{ from = "subnet", path = "Subnet.SubnetId" }]
-vpcSecurityGroupIds = [{ from = "security_group", path = "GroupId" }]
+vpcSubnetIds = [{ from = "setup_subnet", path = "Subnet.SubnetId" }]
+vpcSecurityGroupIds = [{ from = "setup_security_group", path = "GroupId" }]

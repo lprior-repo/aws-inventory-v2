@@ -8,23 +8,21 @@ use super::{PageParts, cursor};
 use crate::{SweepError, call, input, record};
 use accumulation::Accumulation;
 use inventory_core::{
-    catalog::runtime::{
-        CallablePlan, ExecutionBranch, PlanPurpose, RuntimeCatalog, TagEndpointSource,
-    },
-    inventory::{AccountId, DiscoveryContext, Kind, OperationId, ResourceKey, ScopeKey, ServiceId},
+    catalog::runtime::{CallablePlan, ExecutionBranch, PlanPurpose, RuntimeCatalog},
+    inventory::{AccountId, OperationId, ResourceKey, ScopeKey, ServiceId},
     record::{Record, Value, ValueRef},
 };
 use inventory_engine::inventory::{SweepId, WorkLease, WorkSpec};
 
 #[cfg(test)]
-use inventory_core::inventory::Observation;
+use inventory_core::inventory::{DiscoveryContext, Kind, Observation};
 
 pub(super) fn decode_cursor(token: Option<&[u8]>) -> Result<cursor::Cursor, SweepError> {
     cursor::Cursor::decode(token)
 }
 
 pub(super) fn prepare_page(
-    catalog: &RuntimeCatalog<'_>,
+    _catalog: &RuntimeCatalog<'_>,
     account: &AccountId,
     max_pages: u32,
     lease: &WorkLease,
@@ -34,7 +32,7 @@ pub(super) fn prepare_page(
 ) -> Result<PageParts, SweepError> {
     let endpoint = endpoint(plan)?;
     validate_completion(plan, &response.record)?;
-    let owner = owner(catalog, account, lease, plan)?;
+    let owner = owner(account, lease, plan)?;
     let page = record::tag_observation(&response.record, owner, &endpoint.tags)?;
     let pending = Accumulation::restore(owner, lease.token())?.append(page)?;
     let next = cursor.next(
@@ -93,7 +91,6 @@ fn validate_completion(plan: &CallablePlan<'_>, response: &Record) -> Result<(),
 }
 
 fn owner<'a>(
-    catalog: &RuntimeCatalog<'_>,
     account: &AccountId,
     lease: &'a WorkLease,
     plan: &CallablePlan<'_>,
@@ -102,7 +99,7 @@ fn owner<'a>(
         "tag endpoint requires trusted parent work",
     ))?;
     validate_owner_scope(account, lease, parent)?;
-    validate_owner_kind(catalog, plan, parent)?;
+    validate_owner_kind(plan, parent)?;
     Ok(parent)
 }
 
@@ -122,34 +119,16 @@ fn validate_owner_scope(
     Ok(())
 }
 
-fn validate_owner_kind(
-    catalog: &RuntimeCatalog<'_>,
-    plan: &CallablePlan<'_>,
-    parent: &ResourceKey,
-) -> Result<(), SweepError> {
+fn validate_owner_kind(plan: &CallablePlan<'_>, parent: &ResourceKey) -> Result<(), SweepError> {
     let endpoint = endpoint(plan)?;
-    let matched = endpoint.parents.iter().any(|source| {
-        catalog
-            .lookup(plan.service_name(), &source.operation)
-            .is_some_and(|source| {
-                matches!(source.purpose(), PlanPurpose::Enumeration)
-                    && accepts_kind(source, &parent.kind)
-            })
-    });
+    let matched = endpoint
+        .parents
+        .iter()
+        .any(|source| source.accepts_kind(&parent.kind));
     if !matched {
         return Err(SweepError::Operation(
             "tag endpoint owner kind has no reviewed parent source",
         ));
     }
     Ok(())
-}
-
-fn accepts_kind(plan: &CallablePlan<'_>, kind: &Kind) -> bool {
-    plan.kind() == kind
-        || plan.classification().is_some_and(|classification| {
-            classification
-                .variants
-                .iter()
-                .any(|(_, candidate)| candidate == kind)
-        })
 }

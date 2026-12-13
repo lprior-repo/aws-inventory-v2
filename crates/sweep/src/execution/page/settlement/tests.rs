@@ -123,13 +123,28 @@ async fn given_committed_prefix_when_service_becomes_absent_then_no_complete_fre
 async fn given_absent_feature_when_settled_then_durable_scope_completes_without_resources()
 -> TestResult {
     let (database, store, sweep, lease) = fixture().await?;
-    let result = finish_error(
-        &store,
-        lease,
-        SweepError::Absent("AWSOrganizationsNotInUseException".into()),
-        None,
-    )
-    .await?;
+    let counters = crate::metrics::Accumulators::default();
+    counters.begin_collection(0, None);
+    let result = super::super::settled(
+        &counters,
+        finish_error(
+            &store,
+            lease,
+            SweepError::Absent("AWSOrganizationsNotInUseException".into()),
+            None,
+        )
+        .await,
+    )?
+    .summary;
+    let mut metrics = crate::SweepMetrics::default();
+    crate::metrics::complete(&mut metrics, &counters, Default::default(), None);
+    assert!(
+        metrics
+            .phase_timing
+            .and_then(|timing| timing.final_commit_ms)
+            .is_some()
+    );
+    assert_eq!(metrics.store_commits, 0);
     assert_eq!(result.outcomes.complete, 1);
     assert_eq!(result.outcomes.failed, 0);
     assert_eq!(result.rows, 0);
@@ -325,4 +340,22 @@ async fn stored_reasons(url: &str) -> TestResult<Vec<Option<String>>> {
         .await?;
     connection.close().await?;
     Ok(reasons)
+}
+
+#[test]
+fn failed_and_stale_settlements_do_not_mark_durable_progress() -> TestResult {
+    let counters = crate::metrics::Accumulators::default();
+    counters.begin_collection(0, None);
+    assert!(super::super::settled(&counters, Err(SweepError::Operation("failure"))).is_err());
+    super::super::settled(&counters, Ok(SweepSummary::default()))?;
+    let mut metrics = crate::SweepMetrics::default();
+    crate::metrics::complete(&mut metrics, &counters, Default::default(), None);
+    assert_eq!(
+        metrics
+            .phase_timing
+            .ok_or("missing phase timing")?
+            .final_commit_ms,
+        None
+    );
+    Ok(())
 }

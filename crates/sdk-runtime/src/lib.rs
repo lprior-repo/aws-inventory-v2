@@ -19,7 +19,7 @@ pub use error::{
     CREDENTIAL_PROVIDER_THROTTLED, SdkErrorKind, SdkServiceError, exact_f32, exact_f64,
     header_body_codes_disagree, map_sdk_error, narrow_f32,
 };
-pub use input::operation_input_fields;
+pub use input::{operation_input_fields, operation_input_fields_sorted, operation_text_input};
 pub use latency::{ApiLatencySummary, LatencySummary, ServiceLatencySummary, duration_ns};
 pub use page::{InvokeFuture, Page};
 pub use response_metadata::{
@@ -28,7 +28,20 @@ pub use response_metadata::{
 };
 pub use stats::Statistics;
 pub use transport::{
-    BodyLimitError, DEFAULT_CONNECT_TIMEOUT, DEFAULT_MAX_CONNECTIONS, HttpClientOptions,
-    IDLE_TIMEOUT_RANGE, shared_http_client,
+    BodyLimitError, DEFAULT_CONNECT_TIMEOUT, HttpClientOptions, IDLE_TIMEOUT_RANGE,
+    shared_http_client,
 };
 pub use wire_presence::{WirePresence, WirePresenceInterceptor, WireProtocol, wire_presence};
+
+#[cfg(test)]
+#[track_caller]
+fn check_eq<T: std::fmt::Debug + PartialEq>(actual: T, expected: T) -> std::io::Result<()> {
+    if actual == expected {
+        Ok(())
+    } else {
+        Err(std::io::Error::other(format!(
+            "{} expected {expected:?}, got {actual:?}",
+            std::panic::Location::caller()
+        )))
+    }
+}

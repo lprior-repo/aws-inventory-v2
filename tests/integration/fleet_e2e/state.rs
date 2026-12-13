@@ -178,8 +178,6 @@ impl Session {
             "SQL exact resource fixture bounds"
         );
         let started = Instant::now();
-        // The protocol peer independently generates these IDs. The resource
-        // primary key and separate cardinality assertions rule out extra rows.
         let missing: Option<(String, String, String, String)> = tokio::time::timeout(
             DEADLINE,
             sqlx::query_as(

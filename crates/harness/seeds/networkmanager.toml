@@ -53,7 +53,7 @@ BgpOptions = { PeerAsn = 65001 }
 InsideCidrBlocks = ["169.254.100.0/29"]
 
 [[step]]
-id = "transit_gateway"
+id = "setup_transit_gateway"
 service = "ec2"
 operation = "CreateTransitGateway"
 kind = ""
@@ -68,7 +68,7 @@ identity = "TransitGatewayPeering.Peering.PeeringId"
 scope = "account"
 [step.input]
 CoreNetworkId = { from = "core_network", path = "CoreNetwork.CoreNetworkId" }
-TransitGatewayArn = { from = "transit_gateway", path = "TransitGateway.TransitGatewayArn" }
+TransitGatewayArn = { from = "setup_transit_gateway", path = "TransitGateway.TransitGatewayArn" }
 
 [[step]]
 id = "site"

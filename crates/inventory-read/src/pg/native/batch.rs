@@ -16,16 +16,17 @@ impl Snapshot {
         let mut query = QueryBuilder::new(
             "SELECT r.account,r.region,r.kind,r.id,octet_length(r.content_hash) AS hash_bytes,coalesce(octet_length(r.name),0)::bigint+octet_length(r.account)+octet_length(r.region)+octet_length(r.kind)+octet_length(r.id)+256+coalesce((SELECT sum(octet_length(t.tag_key)::bigint+octet_length(t.tag_value)::bigint+64) FROM (SELECT tag_key,tag_value FROM inventory.tags t WHERE (t.account,t.region,t.kind,t.id)=(r.account,r.region,r.kind,r.id) ORDER BY tag_key COLLATE \"C\" LIMIT 1001) t),0)::bigint AS header_bytes FROM inventory.resources r",
         );
-        queries::key_join(&mut query, keys);
+        let columns = queries::KeyColumns::from_keys(keys);
+        queries::key_join(&mut query, &columns);
         query.push(" WHERE true");
         super::scan::predicates(&mut query, filter);
         let headers = query.build().fetch_all(&mut *self.tx).await?;
         if headers.len() != keys.len() {
             return Err(NativeReadError::Contract);
         }
-        let lengths = queries::record_lengths(self, &headers).await?;
+        let lengths = queries::record_lengths(self, keys, &columns).await?;
         validate_budget(&headers, &lengths, max_resource_bytes, max_page_bytes)?;
-        let rows = queries::keyed_metadata(&mut self.tx, keys).await?;
+        let rows = queries::keyed_metadata(&mut self.tx, &columns).await?;
         Ok(decode_resources(self, rows).await?)
     }
 }

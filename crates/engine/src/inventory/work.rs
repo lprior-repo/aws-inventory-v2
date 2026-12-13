@@ -39,9 +39,10 @@ pub struct WorkSpec {
     scope: ScopeKey,
     pub(in crate::inventory) token: Option<Vec<u8>>,
     pub(in crate::inventory) bindings: Vec<u8>,
-    pub(in crate::inventory) context: Vec<u8>,
+    pub(in crate::inventory) context: bytes::Bytes,
     pub(in crate::inventory) scope_member: Option<ResourceId>,
     pub(in crate::inventory) region_unavailable: bool,
+    early_start: bool,
 }
 
 impl WorkSpec {
@@ -73,10 +74,21 @@ impl WorkSpec {
             scope,
             token,
             bindings,
-            context: Vec::new(),
+            context: bytes::Bytes::new(),
             scope_member: None,
             region_unavailable: false,
+            early_start: false,
         })
+    }
+
+    /// Schedule a serial root before ordinary roots only when it has no
+    /// completion history. The hint never changes a scope key or its inputs.
+    pub fn prioritize_cold_start(&mut self) {
+        self.early_start = true;
+    }
+
+    pub(super) fn early_start(&self) -> bool {
+        self.early_start
     }
 
     pub fn mark_scope_member(&mut self, member: ResourceId) {
@@ -91,7 +103,13 @@ impl WorkSpec {
         self.region_unavailable
     }
 
-    pub fn with_context(mut self, context: Vec<u8>) -> Result<Self, StoreError> {
+    pub fn with_context(self, context: Vec<u8>) -> Result<Self, StoreError> {
+        self.with_shared_context(context.into())
+    }
+
+    /// Children may share one immutable encoding. Every child is still charged
+    /// its full logical length for admission and persistence.
+    pub fn with_shared_context(mut self, context: bytes::Bytes) -> Result<Self, StoreError> {
         if context.len() > 1_048_576 {
             return Err(StoreError::Invalid("work discovery context exceeds bounds"));
         }
@@ -133,14 +151,40 @@ impl WorkSpec {
     }
 }
 
+// Scope, bindings and discovery context have the same lifetime, even across
+// cursor changes. Move the decoded Vecs here, including allocation-free empty
+// contexts. Only a continuation token has independent shared ownership.
+#[derive(Debug)]
+pub(crate) struct LeasePayload {
+    scope: ScopeKey,
+    bindings: Vec<u8>,
+    context: bytes::Bytes,
+}
+
+impl LeasePayload {
+    pub(crate) fn shared(scope: ScopeKey, bindings: Vec<u8>, context: Vec<u8>) -> Arc<Self> {
+        Self::from_shared_context(scope, bindings, context.into())
+    }
+
+    pub(crate) fn from_shared_context(
+        scope: ScopeKey,
+        bindings: Vec<u8>,
+        context: bytes::Bytes,
+    ) -> Arc<Self> {
+        Arc::new(Self {
+            scope,
+            bindings,
+            context,
+        })
+    }
+}
+
 #[derive(Clone, Debug)]
 pub struct WorkLease {
     pub(crate) sweep: SweepId,
-    pub(crate) scope: ScopeKey,
+    pub(crate) payload: Arc<LeasePayload>,
     pub(crate) generation: i64,
-    pub(crate) token: Option<Vec<u8>>,
-    pub(crate) bindings: Vec<u8>,
-    pub(crate) context: Vec<u8>,
+    pub(crate) token: Option<Arc<[u8]>>,
     pub(crate) lease_until_ms: i64,
     pub(crate) pending_work: Option<u64>,
     pub(crate) coordinator: Option<std::sync::Arc<super::FleetLease>>,
@@ -151,7 +195,7 @@ impl WorkLease {
         &self.sweep
     }
     pub fn scope(&self) -> &ScopeKey {
-        &self.scope
+        &self.payload.scope
     }
     pub fn generation(&self) -> i64 {
         self.generation
@@ -160,10 +204,10 @@ impl WorkLease {
         self.token.as_deref()
     }
     pub fn bindings(&self) -> &[u8] {
-        &self.bindings
+        &self.payload.bindings
     }
     pub fn context(&self) -> &[u8] {
-        &self.context
+        &self.payload.context
     }
     pub fn pending_work(&self) -> Option<u64> {
         self.pending_work
@@ -173,14 +217,14 @@ impl WorkLease {
     /// preceding successful commit for either operation.
     pub fn provisional_continuation(&self, token: Vec<u8>) -> Self {
         Self {
-            token: Some(token),
+            token: Some(token.into()),
             pending_work: None,
             ..self.clone()
         }
     }
     pub(crate) fn continued(self, token: Option<Vec<u8>>, lease_until_ms: i64) -> Self {
         Self {
-            token,
+            token: token.map(Arc::from),
             lease_until_ms,
             pending_work: None,
             ..self
@@ -266,3 +310,6 @@ pub(crate) fn kept_until_from(
     )
     .ok_or(StoreError::Invalid("lease interval overflow"))
 }
+
+#[cfg(test)]
+mod lease_tests;

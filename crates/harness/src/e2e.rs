@@ -9,7 +9,9 @@ mod workflow;
 
 use crate::{HarnessError, postgres::TestDatabase};
 use command::RunArgs;
-pub use outcome::accept as validate_collector_outcome;
+pub use outcome::{
+    accept as validate_collector_outcome, accept_database as validate_database_outcome,
+};
 use stack::Stack;
 use std::{path::PathBuf, time::Instant};
 use workflow::{Session, Stage};

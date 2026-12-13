@@ -1,9 +1,7 @@
 use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
-fn input_value_error(message: impl Into<String>) -> inventory_sdk_runtime::SdkServiceError { inventory_sdk_runtime::SdkServiceError::invalid_input(message) }
 
-fn convert_apprunnerresourcearn_41707052756e6e65725265736f7572636541726e_20(value: &inventory_core::record::Value) -> Result<String, inventory_sdk_runtime::SdkServiceError> { match value { inventory_core::record::Value::Text(value) => Ok(String::from(value.as_str())), _ => Err(input_value_error("AppRunnerResourceArn")) } }
 pub(super) fn convert_describe_observability_configuration(output: &aws_sdk_apprunner::operation::describe_observability_configuration::DescribeObservabilityConfigurationOutput, exclusions: &inventory_core::record::MemberExclusions) -> Result<inventory_core::record::Record, inventory_sdk_runtime::SdkServiceError> {
     let excluded_fields: &[u32] = &[];
     let mut fields = std::collections::BTreeMap::new();
@@ -18,8 +16,7 @@ pub(super) fn convert_describe_observability_configuration(output: &aws_sdk_appr
 pub(super) async fn invoke(context: &Context, input: Value) -> Result<Page, SdkServiceError> {
     let client = super::client(context)?;
     let builder = client.describe_observability_configuration();
-let fields = inventory_sdk_runtime::operation_input_fields(&input, &[17965])?;
-let builder = match fields.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(17965).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_observability_configuration_arn(Some(convert_apprunnerresourcearn_41707052756e6e65725265736f7572636541726e_20(field_value)?)), None => return Err(input_value_error("missing required field ObservabilityConfigurationArn")), };
+let builder = match inventory_sdk_runtime::operation_text_input(input, 17965, "AppRunnerResourceArn")? { Some(value) => builder.set_observability_configuration_arn(Some(value)), None => return Err(inventory_sdk_runtime::SdkServiceError::invalid_input("missing required field ObservabilityConfigurationArn")), };
     let (capture, interceptor) = inventory_sdk_runtime::response_capture();
     let output = context.await_sdk(async {
         builder.customize().interceptor(interceptor).send().await

@@ -228,8 +228,6 @@ pub async fn collect(
         );
     }
 
-    // The regional scopes are split by the account's learned pages, so the account is
-    // needed first. The identity chain is one request, and it runs beside discovery.
     let identity_result = (&mut identity_task).await.map_err(join_error)?;
     let account = identity_result
         .captured
@@ -272,7 +270,6 @@ pub async fn collect(
                 results.extend(unknown_regions(&plain, status, code, found.end));
                 home
             } else {
-                // The home region already runs; start the rest.
                 let mut names = names;
                 names.retain(|r| r != home_region);
                 spawn_regional(&mut set, &shared, &plain, &names, &plan);
@@ -348,16 +345,12 @@ async fn plan_for(
     ops: &[&'static OpEntry],
     learning_needed: bool,
 ) -> Plan {
-    // Do not open a second database connection (or wait on Postgres) when sharding is
-    // disabled. This is also important for --no-db/filtered runs where no learner is needed.
     if !learning_needed || sharding.shard_pages == 0 {
         return Plan::default();
     }
     let (Some(writers), Some(account)) = (&sharding.learn, account) else {
         return Plan::default();
     };
-    // Learning is an optimization; bound it independently of the normal request timeout so a
-    // slow or unreachable database cannot hold startup after identity has succeeded.
     const LEARNING_TIMEOUT: Duration = Duration::from_secs(5);
     let names: Vec<learned::NameScope> = ops
         .iter()

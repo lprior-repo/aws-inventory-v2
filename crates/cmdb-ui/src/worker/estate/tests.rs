@@ -1,5 +1,6 @@
 use super::*;
 use crate::worker::PAGE_LIMIT;
+use crate::worker::projection::graph_node_key;
 use crate::worker::queries::page_of;
 use crate::worker::tests::isolation::supervised_async;
 use crate::worker::tests::real::fixtures::node as fixture_node;
@@ -30,10 +31,9 @@ fn tagged(mut row: Row, key: &str, value: &str) -> Row {
 }
 
 fn deployed(rows: Vec<Row>) -> Deployed {
-    Deployed {
-        rows,
-        ..Deployed::default()
-    }
+    let mut pass = Deployed::default();
+    pass.replace_rows(rows);
+    pass
 }
 
 fn ids(deployed: &Deployed, filter: &Filter) -> Vec<String> {
@@ -88,9 +88,38 @@ fn given_mixed_case_query_when_filtering_then_name_id_and_kind_match_ascii_case_
     assert_eq!(ids(&estate, &query("SUBNET-9")), ["subnet-9"]);
     assert_eq!(ids(&estate, &query("ec2::")), ["vpc-1", "subnet-9"]);
     assert!(ids(&estate, &query("rds")).is_empty());
-    // The text spans fields as `name id kind`, like the stored-row search.
     assert_eq!(ids(&estate, &query("vpc vpc-1 aws::ec2")), ["vpc-1"]);
     assert_eq!(ids(&estate, &query("logs AWS::S3")), ["logs"]);
+}
+
+#[test]
+fn given_empty_query_when_filtering_then_all_rows_remain_visible() {
+    let estate = estate();
+    assert_eq!(
+        ids(&estate, &Filter::default()),
+        ["vpc-1", "logs", "subnet-9"]
+    );
+}
+
+#[test]
+fn query_lowercasing_keeps_non_ascii_bytes_case_sensitive() {
+    let estate = deployed(vec![row(
+        "111111111111",
+        "us-east-1",
+        "AWS::S3::Bucket",
+        "id",
+        "Ä",
+    )]);
+    let upper = Filter {
+        query: "Ä".to_owned(),
+        ..Filter::default()
+    };
+    let lower = Filter {
+        query: "ä".to_owned(),
+        ..Filter::default()
+    };
+    assert_eq!(ids(&estate, &upper), ["id"]);
+    assert!(ids(&estate, &lower).is_empty());
 }
 
 #[test]
@@ -226,21 +255,22 @@ fn given_another_revision_when_checked_then_the_pass_is_stale() -> TestResult {
     supervised_async(|| async {
         let fixture = Fixture::new().await?;
         let mut snapshot = snapshot_of(&fixture).await?;
-        let revision = snapshot.revision().await?;
+        let revision = snapshot.cache_generation().await?;
         let current = Deployed {
-            revision: Some(revision.clone()),
+            generation: revision.clone(),
             ..Deployed::default()
         };
         assert!(!current.is_stale(&revision));
+        assert!(current.is_stale(&None));
         assert!(Deployed::default().is_stale(&revision));
         let mut snapshot = snapshot_of(&fixture).await?;
-        let mut again = snapshot.revision().await?;
+        let mut again = snapshot.cache_generation().await?;
         if again == revision {
             fixture
                 .commit("seed", ACCOUNT, REGION, &[("shared", "root")], &[], 1)
                 .await?;
             let mut snapshot = snapshot_of(&fixture).await?;
-            again = snapshot.revision().await?;
+            again = snapshot.cache_generation().await?;
         }
         assert!(current.is_stale(&again));
         drop(fixture.finish().await);
@@ -322,12 +352,16 @@ fn given_more_than_a_page_of_deployed_rows_when_building_the_estate_then_only_th
         .unwrap_or_default();
     let beyond = rows.last().cloned().unwrap_or_default();
     assert!(connections.record(&vpc("vpc-0"), &vpc("vpc-1"), "uses", "model"));
-    assert!(connections.drawn.contains_key(capped.key.as_str()));
-    assert!(connections.drawn.contains_key(first.key.as_str()));
-    assert!(!connections.drawn.contains_key(beyond.key.as_str()));
+    assert!(connections.drawn.contains_key(&identity(&capped)));
+    assert!(connections.drawn.contains_key(&identity(&first)));
+    assert!(!connections.drawn.contains_key(&identity(&beyond)));
     assert_eq!(connections.drawn.len(), MAX_ESTATE_NODES);
     drop(connections);
     assert_eq!(edges.len(), 1);
+}
+
+fn identity(row: &Row) -> (&str, &str, &str, &str) {
+    (&row.account, &row.region, &row.kind, &row.id)
 }
 
 #[test]
@@ -387,7 +421,7 @@ fn given_every_classification_when_classifying_then_deployed_excluded_unclassifi
             .await?;
         let result = async {
             let mut snapshot = snapshot_of(&fixture).await?;
-            let revision = snapshot.revision().await?;
+            let revision = snapshot.cache_generation().await?;
             let pass = Deployed::classify(&mut snapshot, mixed_rule, revision).await?;
             assert_eq!(pass.keys.len(), 1);
             assert_eq!(
@@ -434,7 +468,7 @@ fn given_an_edge_to_an_excluded_record_when_building_the_estate_then_only_deploy
             .await?;
         let result = async {
             let mut snapshot = snapshot_of(&fixture).await?;
-            let revision = snapshot.revision().await?;
+            let revision = snapshot.cache_generation().await?;
             let mut pass = Deployed::classify(&mut snapshot, mixed_rule, revision).await?;
             let rows = pass.read_rows(&mut snapshot).await?;
             assert_eq!(
@@ -446,6 +480,7 @@ fn given_an_edge_to_an_excluded_record_when_building_the_estate_then_only_deploy
             assert_eq!(error, None);
             assert_eq!(estate.excluded, 1);
             assert_eq!(estate.nodes.len(), 2);
+            assert!(std::sync::Arc::ptr_eq(&estate.nodes, &pass.rows));
             assert_eq!(estate.edges.len(), 1);
             assert_eq!(
                 estate.edges.first().map(|edge| edge.provenance.as_str()),
@@ -470,10 +505,8 @@ fn given_an_unavailable_classification_when_building_the_estate_then_nothing_is_
             .commit("seed", ACCOUNT, REGION, &[("shared", "root")], &[], 1)
             .await?;
         let mut snapshot = snapshot_of(&fixture).await?;
-        let revision = snapshot.revision().await?;
+        let revision = snapshot.cache_generation().await?;
         let mut pass = Deployed::classify(&mut snapshot, everything_deployed, revision).await?;
-        // Stand in for a pass whose catalog was missing: the rule's verdict is
-        // unavailable, so rows read from the database must still not be shown.
         pass.unavailable = Some(NO_CATALOG);
         pass.replace_rows(vec![row(ACCOUNT, REGION, KIND, "shared", "root")]);
         let (estate, error) = pass.estate(&mut snapshot).await;

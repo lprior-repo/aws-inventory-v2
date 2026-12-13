@@ -193,7 +193,6 @@ fn flattened_list_and_map_round_trip() {
             )),
             "{body}"
         );
-        // Flattened: each item is a direct <Url> child, with no <Urls> wrapper.
         assert!(!body.contains("<Urls>"), "{body}");
         let rows = expected_rows(&model, "GetThings", &resp, None).unwrap();
         let got: Vec<String> = rows
@@ -290,7 +289,6 @@ fn header_status_intenum_and_json_name_bindings() {
 #[test]
 fn xml_payload_root_follows_the_smithy_rule() {
     let model = rest_xml_model();
-    // Target shape xmlName is the root when the member has none.
     let resp = respond(&model, "Export", &params(3, 4, Some(""))).unwrap();
     let body = String::from_utf8(resp.body.clone()).unwrap();
     assert!(
@@ -313,7 +311,6 @@ fn xml_payload_root_follows_the_smithy_rule() {
         }
         other => panic!("rows column: {other:?}"),
     }
-    // The member's xmlName wins over the target's.
     let named = respond(&model, "ExportNamed", &params(0, 4, Some(""))).unwrap();
     let named_body = String::from_utf8(named.body).unwrap();
     assert!(

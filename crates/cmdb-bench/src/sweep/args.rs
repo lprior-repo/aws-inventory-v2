@@ -23,8 +23,11 @@ pub(crate) struct ProxySpec {
 #[derive(Debug)]
 pub(crate) struct SweepArgs {
     pub collector: PathBuf,
+    pub database_only: bool,
     pub profile: Profile,
+    pub performance_gate: bool,
     pub runs: usize,
+    pub require_under_ms: Option<std::num::NonZeroU64>,
     pub proxy: Option<ProxySpec>,
     pub out: Option<PathBuf>,
     pub catalog: PathBuf,
@@ -65,7 +68,18 @@ pub(crate) fn parse_proxy(text: &str) -> Result<ProxySpec, String> {
 }
 
 pub(crate) fn parse(args: &mut impl Iterator<Item = String>) -> Result<SweepArgs, String> {
-    let words: Vec<_> = args.collect();
+    let mut words = Vec::new();
+    let mut database_only = false;
+    for word in args {
+        if word == "--database-only" {
+            if database_only || !words.len().is_multiple_of(2) {
+                return Err("unexpected or repeated --database-only".into());
+            }
+            database_only = true;
+        } else {
+            words.push(word);
+        }
+    }
     let (mut options, services) = options(&words)?;
     let collector = options
         .remove("--collector")
@@ -80,10 +94,42 @@ pub(crate) fn parse(args: &mut impl Iterator<Item = String>) -> Result<SweepArgs
         return Err("--runs must be in 1..=100".into());
     }
     let settings = parse_settings(&mut options, profile)?;
+    let require_under_ms = options
+        .remove("--require-under-ms")
+        .map(str::parse::<std::num::NonZeroU64>)
+        .transpose()
+        .map_err(|_| "--require-under-ms requires a positive millisecond budget")?;
+    if database_only && require_under_ms.is_none() {
+        return Err("--database-only requires --require-under-ms for a full account sweep".into());
+    }
+    if require_under_ms.is_some()
+        && (profile != Profile::Full || !services.is_empty() || settings.proxy.is_some())
+    {
+        return Err(
+            "--require-under-ms needs a full sweep without service filters or a proxy".into(),
+        );
+    }
+    let performance_gate = match options.remove("--gate") {
+        None => false,
+        Some("performance")
+            if profile == Profile::Full && services.is_empty() && settings.proxy.is_some() =>
+        {
+            true
+        }
+        _ => {
+            return Err(
+                "--gate performance requires --profile full, --proxy and no --service filter"
+                    .into(),
+            );
+        }
+    };
+    if require_under_ms.is_some() && performance_gate {
+        return Err("--require-under-ms and --gate performance cannot be combined".into());
+    }
     let out = options.remove("--out").map(PathBuf::from);
     let work = options.remove("--work").map(PathBuf::from);
     let catalog = options.remove("--catalog").map_or_else(
-        || inventory_harness::e2e::workspace_root().join("catalog/aws-api.catalog"),
+        || PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../catalog/aws-api.catalog"),
         PathBuf::from,
     );
     let server = choice(
@@ -100,8 +146,11 @@ pub(crate) fn parse(args: &mut impl Iterator<Item = String>) -> Result<SweepArgs
     }
     Ok(SweepArgs {
         collector,
+        database_only,
         profile,
+        performance_gate,
         runs,
+        require_under_ms,
         proxy: settings.proxy,
         out,
         catalog,
@@ -186,7 +235,16 @@ const CLEARED_ENVIRONMENT: [&str; 2] = [
 const RECORDED_ENVIRONMENT: [(&str, &str); 1] =
     [("postgres_copy_min_rows", "INVENTORY_POSTGRES_COPY_MIN_ROWS")];
 
+// The account budget must include every enabled region. Ordinary emulator runs
+// stay in the fixture region to keep their workload deterministic.
+pub(crate) fn region_filter(args: &SweepArgs) -> Option<&'static str> {
+    args.require_under_ms.is_none().then_some("us-east-1")
+}
+
 pub(crate) fn apply_collector_options(command: &mut tokio::process::Command, args: &SweepArgs) {
+    if let Some(region) = region_filter(args) {
+        command.args(["--region", region]);
+    }
     CLEARED_ENVIRONMENT.iter().for_each(|name| {
         command.env_remove(name);
     });
@@ -243,6 +301,147 @@ fn choice(value: Option<&str>, allowed: &[&str]) -> Result<String, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn performance_gate_requires_unfiltered_full_proxy_runs() -> Result<(), String> {
+        let gated = |profile, extra: &[&str]| {
+            parse(
+                &mut [
+                    "--collector",
+                    "c",
+                    "--profile",
+                    profile,
+                    "--gate",
+                    "performance",
+                ]
+                .into_iter()
+                .chain(extra.iter().copied())
+                .map(str::to_owned),
+            )
+        };
+        let proxy = ["--proxy", "rps=3000,latency_ms=0"];
+        let full = gated("full", &proxy)?;
+        assert!(full.performance_gate);
+        assert_eq!(full.collector, PathBuf::from("c"));
+        assert!(full.out.is_none() && full.work.is_none());
+        assert!(full.catalog.ends_with("catalog/aws-api.catalog"));
+        assert_eq!(setting_text(full.pool_idle_per_host), "default");
+        assert!(gated("thin", &proxy).is_err());
+        assert!(gated("proxy", &proxy).is_err());
+        assert!(gated("full", &[]).is_err());
+        assert!(
+            gated(
+                "full",
+                &["--proxy", "rps=3000,latency_ms=0", "--service", "s3"]
+            )
+            .is_err()
+        );
+        Ok(())
+    }
+    #[test]
+    fn account_budget_requires_full_unfiltered_workload() -> Result<(), String> {
+        let run = |profile, limit, extra: &[&str]| {
+            let mut words = vec![
+                "--collector",
+                "c",
+                "--profile",
+                profile,
+                "--require-under-ms",
+                limit,
+            ];
+            words.extend_from_slice(extra);
+            parse(&mut words.into_iter().map(String::from))
+        };
+        assert_eq!(
+            run("full", "12000", &[])?
+                .require_under_ms
+                .map(std::num::NonZeroU64::get),
+            Some(12_000)
+        );
+        for (profile, extra) in [
+            ("thin", &[][..]),
+            ("proxy", &[][..]),
+            ("full", &["--service", "s3"][..]),
+        ] {
+            assert_eq!(
+                run(profile, "12000", extra).err().as_deref(),
+                Some("--require-under-ms needs a full sweep without service filters or a proxy")
+            );
+        }
+        assert_eq!(
+            run("full", "0", &[]).err().as_deref(),
+            Some("--require-under-ms requires a positive millisecond budget")
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn database_only_requires_account_budget_and_keeps_all_region_discovery() -> Result<(), String>
+    {
+        let read = |extra: &[&str]| {
+            parse(
+                &mut ["--collector", "c", "--profile", "full"]
+                    .into_iter()
+                    .chain(extra.iter().copied())
+                    .map(String::from),
+            )
+        };
+        assert!(!read(&[])?.database_only);
+        assert!(read(&["--database-only"]).is_err());
+        let args = read(&["--database-only", "--require-under-ms", "12000"])?;
+        assert!(args.database_only);
+        assert_eq!(region_filter(&args), None);
+        assert!(
+            read(&[
+                "--database-only",
+                "--require-under-ms",
+                "12000",
+                "--service",
+                "s3"
+            ])
+            .is_err()
+        );
+        assert!(
+            read(&[
+                "--database-only",
+                "--require-under-ms",
+                "12000",
+                "--database-only"
+            ])
+            .is_err()
+        );
+        assert!(
+            read(&[
+                "--require-under-ms",
+                "12000",
+                "--gate",
+                "performance",
+                "--proxy",
+                "rps=3000,latency_ms=0"
+            ])
+            .is_err()
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn budget_runs_discover_all_enabled_regions_while_ordinary_runs_keep_fixture_region()
+    -> Result<(), String> {
+        for (extra, expected) in [
+            (&["--require-under-ms", "12000"][..], &[][..]),
+            (&[][..], &["--region", "us-east-1"][..]),
+        ] {
+            let args = parse(
+                &mut ["--collector", "c", "--profile", "full"]
+                    .into_iter()
+                    .chain(extra.iter().copied())
+                    .map(String::from),
+            )?;
+            let mut command = tokio::process::Command::new("c");
+            apply_collector_options(&mut command, &args);
+            assert_eq!(command.as_std().get_args().collect::<Vec<_>>(), expected);
+        }
+        Ok(())
+    }
     #[test]
     fn runs_are_positive_and_bounded() {
         ["0", "101", "x"].iter().for_each(|runs| {

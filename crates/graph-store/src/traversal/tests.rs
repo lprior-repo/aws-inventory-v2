@@ -54,6 +54,34 @@ fn cycle_parallel_and_self_edges_preserve_keys_without_duplicate_frontiers() -> 
 }
 
 #[test]
+fn membership_indexes_keep_first_seen_graph_output_order() -> TestResult {
+    let root = key("root")?;
+    let first = key("first")?;
+    let second = key("second")?;
+    let third = key("third")?;
+    let root_first = edge(&root, &first)?;
+    let root_second = edge(&root, &second)?;
+    let first_root = edge(&first, &root)?;
+    let second_third = edge(&second, &third)?;
+    let mut state = Traversal::new(&root, GraphLimits::new(3, 5, 5)?)?;
+
+    state.add_layer(vec![root_first.clone(), root_second.clone()])?;
+    state.add_layer(vec![
+        root_first.clone(),
+        first_root.clone(),
+        second_third.clone(),
+    ])?;
+
+    assert_eq!(
+        state.edges,
+        vec![root_first, root_second, first_root, second_third]
+    );
+    assert_eq!(state.visited, vec![root, first, second, third.clone()]);
+    assert_eq!(state.frontier, vec![third]);
+    Ok(())
+}
+
+#[test]
 fn shortest_path_obeys_depth_and_does_not_claim_absence_after_truncation() -> TestResult {
     let a = key("a")?;
     let b = key("b")?;

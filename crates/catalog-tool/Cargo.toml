@@ -24,7 +24,7 @@ workspace = true
 [dev-dependencies]
 proptest.workspace = true
 inventory-engine = { workspace = true }
-inventory-harness = { path = "../harness" }
+inventory-harness = { path = "../harness", default-features = false, features = ["postgres"] }
 sqlx.workspace = true
 tokio.workspace = true
 

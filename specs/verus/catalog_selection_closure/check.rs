@@ -107,7 +107,7 @@ const HERE: &str = "specs/verus/catalog_selection_closure";
 const FILES: [(&str, &str); 2] = [
     (
         "crates/core/src/catalog/runtime/service_selection.rs",
-        "2d39c49818b54ffd4066005aa4bb48a4bd2e4d72592a03cbced08fd8fe94c0eb",
+        "cb6eb8bc2b539839a37e094bb2377cf8cce592161bd96f56a125f1c31bb0bfa1",
     ),
     (
         "crates/core/src/catalog/runtime/decode/plans/context.rs",
@@ -117,8 +117,8 @@ const FILES: [(&str, &str); 2] = [
 const CONTROLS: [(&str, &str, &str); 4] = [
     (
         "reverse",
-        "connect(&mut links, child, parent)?;",
-        "connect(&mut links, parent, child)?;",
+        "for next in links.row(index).ok_or(RuntimeCatalogError::Capability)? {",
+        "for next in (0..selected.len()).filter(|child| links.row(*child).is_some_and(|row| row.contains(&index))) { let next = &next;",
     ),
     (
         "branch",
@@ -133,7 +133,7 @@ const CONTROLS: [(&str, &str, &str); 4] = [
     (
         "bootstrap",
         "let roots = roots(&names, selectors)?;",
-        "let mut roots = roots(&names, selectors)?; roots.extend(self.plans.iter().enumerate().filter(|(_,p)| bootstrap(p)).map(|(i,_)| i));",
+        "let mut roots = roots(&names, selectors)?; for (root, plan) in roots.iter_mut().zip(plans) { *root |= bootstrap(plan); }",
     ),
 ];
 const PROOF_CONTROLS: [(&str, &str, &str, &str, &str); 3] = [

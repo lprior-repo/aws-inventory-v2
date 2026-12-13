@@ -18,7 +18,7 @@ Digests    == {"d1", "d2"}
 \* A given binary always carries the same digest, so restarts reuse it.
 Dig(i) == IF Mode = "mismatch" /\ i = "i2" THEN "d2" ELSE "d1"
 
-\* Kind batches; each batch commits atomically (kinds.rs:7-52). Rust chunks by 200.
+\* Kind batches; each batch commits atomically (kinds.rs:7-52). Rust chunks by 500.
 Batches  == {{"k1", "k2"}, {"k3"}}
 Kinds    == UNION Batches
 
@@ -69,15 +69,18 @@ Read(i) ==
     /\ phase' = [phase EXCEPT ![i] = PlanFor(i)]
     /\ UNCHANGED <<stored, kinds, ext, published, crashes>>
 
-\* schema.rs:125-145 initialize_shared, one transaction: CREATE SCHEMA (line 127)
-\* conflicts if a namespace already exists, so a stale Fresh plan is refused
-\* (create_fresh's guard at schema.rs:95 is the same check). The digest row is
-\* written in the same commit (persist_registry, line 152).
-\* Mutant "OverwriteDigest" drops the conflict and overwrites the digest.
+\* schema.rs:125-145 initialize_shared acquires schema_init before rechecking
+\* the namespace. A stale Fresh plan can join an initializer that committed the
+\* same digest while it waited; a mismatched digest is refused. Digest and shared
+\* schema are committed together. create_fresh remains strict.
+\* Mutant "OverwriteDigest" overwrites a conflicting stored digest.
 FreshCommit(i) ==
     /\ phase[i] = "fresh"
     /\ IF stored = "none" \/ Mutant = "OverwriteDigest"
        THEN /\ stored' = Dig(i)
+            /\ phase' = [phase EXCEPT ![i] = "populate"]
+       ELSE IF stored = Dig(i)
+       THEN /\ stored' = stored
             /\ phase' = [phase EXCEPT ![i] = "populate"]
        ELSE /\ stored' = stored
             /\ phase' = [phase EXCEPT ![i] = "refused"]

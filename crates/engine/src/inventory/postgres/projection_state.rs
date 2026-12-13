@@ -1,14 +1,78 @@
 use super::PgStore;
-use crate::inventory::{ProjectionIdentity, ProjectionState, StoreError};
+use crate::inventory::{MAX_PROJECTION_ROWS, ProjectionIdentity, ProjectionState, StoreError};
 use sqlx::Row;
 
+const FAST_STATE: &str = concat!(
+    "WITH ",
+    include_str!("outbox/count_ctes.sql"),
+    r#"
+SELECT (SELECT pending FROM trusted) AS pending,
+       EXISTS(SELECT 1 FROM projection_outbox
+              WHERE resource_key=decode('00','hex') AND full_rebuild)
+           OR EXISTS(SELECT 1 FROM metadata
+                     WHERE key='projection_rebuild' AND value=$2) AS rebuilding
+"#
+);
+
+const RECONCILE_STATE: &str = concat!(
+    "WITH ",
+    include_str!("outbox/count_ctes.sql"),
+    r#",
+resolved AS MATERIALIZED (
+    SELECT COALESCE(trusted.pending,
+                    (SELECT count(*) FROM projection_outbox)) AS pending,
+           trusted.pending IS NULL AS repair,
+           EXISTS(SELECT 1 FROM projection_outbox
+                  WHERE resource_key=decode('00','hex') AND full_rebuild)
+               OR EXISTS(SELECT 1 FROM metadata
+                         WHERE key='projection_rebuild' AND value=$2) AS rebuilding
+    FROM trusted
+), accounting AS (
+    INSERT INTO metadata(key,value)
+    SELECT 'projection_outbox_pending_count',convert_to(resolved.pending::text,'UTF8')
+    FROM resolved
+    WHERE resolved.repair
+    ON CONFLICT(key) DO UPDATE SET value=EXCLUDED.value
+    WHERE metadata.value IS DISTINCT FROM EXCLUDED.value
+    RETURNING 1
+)
+SELECT resolved.pending,resolved.rebuilding
+FROM resolved CROSS JOIN (SELECT count(*) FROM accounting) AS writes
+"#
+);
+
 pub(super) async fn state(store: &PgStore) -> Result<ProjectionState, StoreError> {
-    let row = sqlx::query("SELECT count(*) AS pending,COALESCE(bool_or(full_rebuild),false) OR EXISTS(SELECT 1 FROM metadata WHERE key='projection_rebuild' AND value=$1) AS rebuilding FROM projection_outbox")
-        .bind(b"\x01".as_slice()).fetch_one(&store.pool).await?;
+    let row = sqlx::query(FAST_STATE)
+        .bind(MAX_PROJECTION_ROWS)
+        .bind(b"\x01".as_slice())
+        .fetch_one(&store.pool)
+        .await?;
+    let pending: Option<i64> = row.try_get("pending")?;
+    match pending {
+        Some(pending) => Ok(ProjectionState {
+            pending: u64::try_from(pending)
+                .map_err(|_| StoreError::Invalid("negative outbox count"))?,
+            rebuild_required: row.try_get("rebuilding")?,
+        }),
+        None => reconcile_state(store).await,
+    }
+}
+
+async fn reconcile_state(store: &PgStore) -> Result<ProjectionState, StoreError> {
+    let mut tx = store.pool.begin().await?;
+    super::outbox::lock_revision(&mut tx).await?;
+    let row = sqlx::query(RECONCILE_STATE)
+        .bind(MAX_PROJECTION_ROWS)
+        .bind(b"\x01".as_slice())
+        .fetch_one(&mut *tx)
+        .await?;
+    let pending: i64 = row.try_get("pending")?;
+    let rebuild_required: bool = row.try_get("rebuilding")?;
+    tx.commit().await?;
     Ok(ProjectionState {
-        pending: u64::try_from(row.try_get::<i64, _>("pending")?)
+        pending: u64::try_from(pending)
             .map_err(|_| StoreError::Invalid("negative outbox count"))?,
-        rebuild_required: row.try_get("rebuilding")?,
+        rebuild_required,
     })
 }
 

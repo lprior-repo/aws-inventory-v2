@@ -3,6 +3,7 @@ mod batching;
 mod facet_write;
 pub(super) mod facets;
 mod grants;
+mod grouped;
 pub(super) mod keys;
 pub(super) mod kind_rows;
 pub(super) mod lifecycle;
@@ -32,6 +33,8 @@ use lifecycle::Drain;
 use resources::State;
 use sqlx::{Acquire, Postgres, Transaction};
 use std::collections::{BTreeMap, BTreeSet};
+
+const MAX_GROUPED_OBSERVATIONS: usize = 256;
 
 impl PgStore {
     pub async fn commit_page(&self, page: PageCommit) -> Result<CommitResult, StoreError> {
@@ -283,15 +286,50 @@ async fn persist_batch(
     mode: TerminalMode,
 ) -> Result<Option<Vec<batching::Outcome>>, StoreError> {
     let empty_terminal = prepared.empty_terminal();
+    if matches!(mode, TerminalMode::Durable)
+        && empty_terminal
+        && prepared
+            .inputs
+            .iter()
+            .all(|input| matches!(input.item, batching::Item::Page(_)))
+    {
+        return persist_empty_terminal_pages(store, tx, prepared).await;
+    }
     let mixed_durable = matches!(mode, TerminalMode::Durable) && !empty_terminal;
-    let mut outcomes = Vec::with_capacity(prepared.inputs.len());
-    // Keep barriers, including tag finishes and continuing pages, in their
-    // original position. Never combine separated runs or move queue effects
-    // across a barrier. Shadow replay retains its established grouping.
-    for run in prepared.inputs.chunk_by(|left, right| {
-        empty_terminal || (mixed_durable && left.can_group_terminal() && right.can_group_terminal())
+    let minimum = store.config.copy_min_rows();
+    // Empty pages next to explicit finishes belong to their terminal run.
+    // Keep those runs separate from populated pages even though the empty
+    // pages would also qualify for grouped page writes on their own.
+    let has_finishes = prepared
+        .inputs
+        .iter()
+        .any(|input| matches!(input.item, batching::Item::Finish(_)));
+    let mut outcomes = Vec::new();
+    // Only adjacent independent pages share writes. Each run sees all
+    // preceding effects in this transaction. Shadow replay remains ordered.
+    for run in prepared.inputs.chunk_by(|a, b| {
+        if empty_terminal || !mixed_durable {
+            return empty_terminal;
+        }
+        if has_finishes && (a.can_group_terminal() || b.can_group_terminal()) {
+            return a.can_group_terminal() && b.can_group_terminal();
+        }
+        a.can_group_page_writes(minimum) && b.can_group_page_writes(minimum)
     }) {
-        let defer_queue = empty_terminal || run.len() > 1;
+        if mixed_durable
+            && run.len() > 1
+            && groupable_page_batch(run, minimum)
+            && let Some(group) = grouped::persist(store, tx, run, pending).await?
+        {
+            if run.len() == prepared.inputs.len() {
+                return Ok(Some(group));
+            }
+            outcomes.extend(group);
+            continue;
+        }
+        let defer_queue = empty_terminal
+            || (run.len() > 1 && run.iter().all(batching::Input::can_group_terminal));
+        outcomes.reserve(prepared.inputs.len().saturating_sub(outcomes.len()));
         for input in run {
             let Some(outcome) = persist_one(store, tx, input, plan, pending, defer_queue).await?
             else {
@@ -308,6 +346,53 @@ async fn persist_batch(
         }
     }
     Ok(Some(outcomes))
+}
+
+async fn persist_empty_terminal_pages(
+    store: &PgStore,
+    tx: &mut Transaction<'_, Postgres>,
+    prepared: &batching::Prepared<'_>,
+) -> Result<Option<Vec<batching::Outcome>>, StoreError> {
+    let mut outcomes = Vec::with_capacity(prepared.inputs.len());
+    for input in &prepared.inputs {
+        let batching::Item::Page(item) = input.item else {
+            return Err(StoreError::Invalid(
+                "empty terminal page batch contains a finish",
+            ));
+        };
+        // The normal persistence path checks page authority even when there
+        // are no observations. Keep that validation while skipping the empty
+        // resource maps, projection maps, and per-page write orchestration.
+        crate::inventory::work::ownership_scope_bytes(
+            item.page.lease.scope(),
+            item.page.lease.bindings(),
+        )?;
+        let _authority = page_authority(&store.registry, &item.page.lease)?;
+        outcomes.push(batching::Outcome {
+            stats: ChangeStats::default(),
+            repeated_token: false,
+            keep_until: None,
+        });
+    }
+    queue::advance_empty(tx, prepared).await?;
+    Ok(Some(outcomes))
+}
+
+fn groupable_page_batch(inputs: &[batching::Input<'_>], copy_min_rows: usize) -> bool {
+    let mut observation_count = 0_usize;
+    for input in inputs {
+        if !input.can_group_page_writes(copy_min_rows) {
+            return false;
+        }
+        let Some(page) = input.item.page() else {
+            return false;
+        };
+        observation_count = match observation_count.checked_add(page.observations.len()) {
+            Some(count) if count <= MAX_GROUPED_OBSERVATIONS => count,
+            _ => return false,
+        };
+    }
+    true
 }
 
 async fn persist_one(
@@ -459,8 +544,12 @@ async fn write(
     if states.is_empty() {
         return Ok(());
     }
+    // load() already marked unchanged existing rows seen. Neither COPY
+    // includes them. A changed existing facet still requires upsert semantics.
     let direct = if changed_rows(states) >= copy_min_rows
-        && states.values().all(|state| state.old_hash.is_none())
+        && states
+            .values()
+            .all(|state| !state.facet_changed || state.old_hash.is_none())
     {
         try_direct(tx, context, states).await?
     } else {
@@ -545,8 +634,13 @@ fn projection<'a>(
 }
 
 fn stats(states: &BTreeMap<&ResourceKey, State<'_>>) -> Result<ChangeStats, StoreError> {
+    stats_for(states.values())
+}
+
+fn stats_for<'a, 'b: 'a>(
+    states: impl Iterator<Item = &'a State<'b>>,
+) -> Result<ChangeStats, StoreError> {
     states
-        .values()
         .filter_map(|state| state.prepared.as_ref())
         .filter(|row| row.content_changed)
         .try_fold(ChangeStats::default(), |mut stats, row| {

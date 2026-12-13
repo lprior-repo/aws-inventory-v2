@@ -118,8 +118,6 @@ pub(crate) fn rule(kind: &str) -> Option<Rule> {
             terminal: &["terminated"],
             owner_path: None,
         },
-        // AWS creates a default VPC per Region, with a default subnet per zone,
-        // and a default network ACL and security group in every VPC.
         "AWS::EC2::VPC" | "AWS::EC2::NetworkAcl" => Rule::Flag {
             field: "IsDefault",
             when_true: Excluded,
@@ -175,7 +173,6 @@ pub(crate) fn rule(kind: &str) -> Option<Rule> {
             terminal: &["failed", "deleted"],
             owner_path: None,
         },
-        // DescribeTransitGateways also returns gateways shared through AWS RAM.
         "AWS::EC2::TransitGateway" => Rule::Lifecycle {
             path: &["State"],
             present: &["pending", "available", "modifying", "deleting"],
@@ -188,7 +185,6 @@ pub(crate) fn rule(kind: &str) -> Option<Rule> {
             terminal: &["deleted"],
             owner_path: Some(&["OwnerId"]),
         },
-        // Recycle Bin entries have already been deleted.
         "AWS::EC2::Snapshot" => Rule::Lifecycle {
             path: &["State"],
             present: &["pending", "completed", "recovering"],
@@ -204,7 +200,6 @@ pub(crate) fn rule(kind: &str) -> Option<Rule> {
             matched: Deployed,
             unmatched: Excluded,
         },
-        // A deleting stream still exists while Kinesis includes it in ListStreams.
         "AWS::Kinesis::Stream" => Rule::Lifecycle {
             path: &["StreamStatus"],
             present: &["CREATING", "ACTIVE", "UPDATING", "DELETING"],
@@ -246,14 +241,12 @@ pub(crate) fn rule(kind: &str) -> Option<Rule> {
         // CloudWatch Logs creates streams as services write; their group is the deployed resource.
         | "AWS::Logs::LogStream"
         | "AWS::EC2::VPCBlockPublicAccessOptions"
-        // Catalogs and per-parameter rows of AWS-published offerings.
         | "AWS::ApiOnly::BedrockTrustedAccessProgram"
         | "AWS::ApiOnly::DocDBClusterParameter"
         | "AWS::ApiOnly::ElasticsearchPackage"
         | "AWS::ApiOnly::RdsDBClusterParameter"
         | "AWS::ApiOnly::RdsDBParameter"
         | "AWS::ApiOnly::TimestreamInfluxDBParameterGroup"
-        // Observations, history and settings of something else.
         | "AWS::ApiOnly::CloudWatchOmniIntelligenceConfiguration"
         | "AWS::ApiOnly::ConfigRuleEvaluationStatus"
         | "AWS::ApiOnly::DynamoDBKinesisStreamingDestination"
@@ -273,27 +266,20 @@ pub(crate) fn rule(kind: &str) -> Option<Rule> {
         | "AWS::Organizations::Organization"
         | "AWS::SecurityHub::ProductSubscription"
         | "AWS::SecurityHub::Standard"
-        // The contents of a deployed repository, as log streams are of a log group.
         | "AWS::ApiOnly::ECRImage"
-        // IAM Identity Center creates its identity store with the instance.
         | "AWS::ApiOnly::IdentityStore"
-        // Second listings of resources another kind already holds: the same
-        // EventBridge rules and buses, and the subnet groups every RDS engine
-        // API returns.
         | "AWS::ApiOnly::EventBridgeEventRule"
         | "AWS::ApiOnly::EventBridgeEventBus"
         | "AWS::DocDB::DBSubnetGroup"
         | "AWS::Neptune::DBSubnetGroup" => Rule::Always(Excluded),
         "AWS::EC2::NetworkInterface" => Rule::NetworkInterface,
         "AWS::IAM::Role" => Rule::Role,
-        // Systems Manager Quick Setup provisions these on the owner's behalf.
         "AWS::IAM::InstanceProfile" => {
             aws_default(&["InstanceProfileName"], Test::In(QUICK_SETUP_ROLES))
         }
         "AWS::SSM::Association" => {
             aws_default(&["AssociationName"], Test::Prefix(&["SystemAssociationFor"]))
         }
-        // IAM Identity Center creates its SAML provider in every member account.
         "AWS::IAM::SAMLProvider" => aws_default(
             &["Arn"],
             Test::Segment {
@@ -301,7 +287,6 @@ pub(crate) fn rule(kind: &str) -> Option<Rule> {
                 suffix: "_DO_NOT_DELETE",
             },
         ),
-        // API Gateway's console creates this group on first use.
         "AWS::Logs::LogGroup" => {
             aws_default(&["logGroupName"], Test::In(&["/aws/apigateway/welcome"]))
         }
@@ -347,29 +332,23 @@ pub(crate) fn rule(kind: &str) -> Option<Rule> {
             name: "DBClusterParameterGroupName",
         },
         "AWS::RDS::DBSubnetGroup" => aws_default(&["DBSubnetGroupName"], Test::In(&["default"])),
-        // A Region's EC2-Classic default DB security group, created by AWS.
         "AWS::RDS::DBSecurityGroup" => {
             aws_default(&["DBSecurityGroupName"], Test::In(&["default"]))
         }
         "AWS::RDS::OptionGroup" => aws_default(&["OptionGroupName"], Test::Prefix(&["default:"])),
-        // Automated snapshots belong to their instance's backups; shared and
-        // public ones to another account.
         "AWS::RDS::DBSnapshot" => Rule::Text {
             path: &["SnapshotType"],
             test: Test::In(&["manual"]),
             matched: Deployed,
             unmatched: Excluded,
         },
-        // `$LATEST` is the function itself; published numbered versions are deployed.
         "AWS::Lambda::Version" => aws_default(&["Version"], Test::In(&["$LATEST"])),
-        // CloudWatch Logs adds this policy itself when a service first delivers logs.
         "AWS::Logs::ResourcePolicy" => aws_default(
             &["policyName"],
             Test::Prefix(&["AWSLogDeliveryWrite"]),
         ),
         "AWS::ApiOnly::BCMDashboardsDashboard" => aws_default(&["type"], Test::In(&["AWS_MANAGED"])),
         "AWS::Billing::BillingView" => aws_default(&["billingViewType"], Test::In(&["PRIMARY"])),
-        // `LISTED` connectors are the public catalog every account sees.
         "AWS::ApiOnly::IoTManagedIntegrationsCloudConnector" => {
             aws_default(&["Type"], Test::In(&["LISTED"]))
         }
@@ -386,8 +365,6 @@ pub(crate) fn rule(kind: &str) -> Option<Rule> {
             terminal: &["DELETING", "DELETED", "FAILED"],
             owner_path: None,
         },
-        // The stack object exists while its child resources change; listing
-        // APIs also return deleted stacks and unexecuted change sets.
         "AWS::CloudFormation::Stack" | "AWS::ApiOnly::CloudFormationStack" => Rule::Lifecycle {
             path: &["StackStatus"],
             present: &[

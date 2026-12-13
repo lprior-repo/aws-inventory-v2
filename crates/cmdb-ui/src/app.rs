@@ -33,7 +33,11 @@ pub struct App {
     #[rust]
     view_mode: ViewMode,
     #[rust]
-    workspace_chrome_state: Option<(ViewMode, bool)>,
+    workspace_chrome_state: Option<(ViewMode, bool, bool, bool)>,
+    #[rust]
+    compact_layout: bool,
+    #[rust]
+    compact_inspector_open: bool,
     #[rust]
     map_focus: bool,
     #[rust]
@@ -52,6 +56,8 @@ pub struct App {
     map_history: std::collections::VecDeque<crate::data::Row>,
     #[rust]
     map_direction: crate::map_filter::Direction,
+    #[rust]
+    topology_worker: crate::topology_worker::Worker,
     #[rust]
     topology_path: crate::topology_path::TopologyPath,
     #[rust]

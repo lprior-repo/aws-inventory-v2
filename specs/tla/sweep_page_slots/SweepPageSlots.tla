@@ -1,27 +1,22 @@
 ---- MODULE SweepPageSlots ----
 (***************************************************************************
-Model of sweep page-slot reservation and claim coalescing.
+Model of sweep page-slot reservation, successor reserve and claim coalescing.
 
-Source (all paths under crates/sweep/src/execution/):
-  shared.rs:290-306    PageSlots: semaphore + capacity
-  shared.rs:308-309    CLAIM_BATCH = 16, CLAIM_COALESCE = 10ms
-  shared.rs:313-369    reserve(): cancel-biased acquire, try_acquire_many,
-                       coalesce wait, Reservation{permit, count}
-  shared.rs:371-380    Reservation::split(1)
-  draining.rs:163-176  may_claim(): cancel gate before a claim starts
-  draining.rs:178-224  claim(): reserve -> store claim -> over-claim check
-                       -> split one permit per admitted lease
-  draining/admission.rs:182-190  advance_page(): non-blocking try_acquire_owned
-  draining/admission.rs:254,269  next_permit.or(state.permit): permit transfer
-  draining/admission.rs:80-131   settle(): lease permit lives until settle ends
-  draining/settlement.rs:4-41    settle_batch / drain: cancel drops futures and
-                                  releases owned leases
-  scheduler.rs:44-93   try_claim(): claim awaited while in-flight pages poll
+The fleet uses a single semaphore (SuccessorReserve = 0). The split pool
+variant exercises the optional successor reserve in the test harness.
+Standalone collection has no semaphore and is modeled in SweepScheduler.
 
-Modelling notes are in README.md. Permits are indistinguishable, so each
-worker's holdings are counts. Workers are the two claim loops of one account
-(one executor, hence one global cancel flag); the rest of the fleet is
-abstracted as the shared semaphore `avail`.
+Source under crates/sweep/src/execution/
+  shared.rs                 PageSlots, reserve, Reservation::split,
+                            CLAIM_BATCH = 16 and CLAIM_COALESCE = 10 ms
+  draining.rs               may_claim, claim and permit assignment
+  draining/admission.rs     advance_page, transfer_permit and settle
+  draining/settlement.rs    cancellation drops futures and releases leases
+  scheduler.rs              try_claim polls work while acquiring leases
+
+Permits are indistinguishable, so each worker's holdings are counts. Workers
+are the two claim loops of one account (one executor, hence one global cancel
+flag); the rest of the fleet is abstracted as the shared capacity `avail`.
 ***************************************************************************)
 EXTENDS Naturals, FiniteSets
 
@@ -31,10 +26,12 @@ CONSTANTS
   NMax,     \* max leases one store claim may return (store may over-return)
   ReqMax,   \* max requested count of one claim (scheduler limit, <= 256 in code)
   PageMax,  \* page-advance budget per worker (bounds the page chain)
+  SuccessorReserve, \* minimum capacity held out of new primary reservations
   Workers,  \* the two claim loops
   NONE      \* model value: no holder of the store lease lock
 
 ASSUME /\ C \in Nat \ {0}
+       /\ SuccessorReserve \in 0..(C - 1)
        /\ T \in Nat
        /\ NMax \in Nat
        /\ ReqMax \in Nat \ {0}
@@ -65,7 +62,7 @@ Min(a, b) == IF a < b THEN a ELSE b
 
 \* shared.rs:329  target = min(requested, CLAIM_BATCH).min(capacity).
 \* CLAIM_BATCH = 16 >= ReqMax-relevant capacities, so the cap is omitted.
-Target(w) == Min(req[w], C)
+Target(w) == Min(req[w], C - SuccessorReserve)
 
 \* Permits a worker owns right now, in any form.
 Held(w) == rsv[w] + lp[w] + xp[w]
@@ -113,11 +110,11 @@ StartClaim(w) ==
 Acquire(w) ==
   /\ pc[w] = "acq"
   /\ ~cancelled
-  /\ avail >= 1
+  /\ avail > SuccessorReserve
   /\ \E r \in 1..ReqMax :
-       \E e \in 0..Min(avail - 1, r - 1) :
+       \E e \in 0..Min(avail - 1 - SuccessorReserve, r - 1) :
          LET rr  == 1 + e
-             tgt == Min(r, C)
+             tgt == Min(r, C - SuccessorReserve)
          IN /\ req' = [req EXCEPT ![w] = r]
             /\ avail' = avail - 1 - e
             /\ rsv' = [rsv EXCEPT ![w] = rr]
@@ -135,7 +132,7 @@ AbortAcq(w) ==   \* shared.rs:333 returns ApiError::Cancelled; nothing held
 Coalesce(w) ==
   /\ pc[w] = "coal"
   /\ ~cancelled
-  /\ avail >= Target(w) - rsv[w]
+  /\ avail >= Target(w) - rsv[w] + SuccessorReserve
   /\ avail' = avail - (Target(w) - rsv[w])
   /\ rsv' = [rsv EXCEPT ![w] = Target(w)]
   /\ pc' = [pc EXCEPT ![w] = "reserved"]
@@ -314,7 +311,7 @@ Invariants
 
 TypeOK ==
   /\ avail \in 0..C
-  /\ rsv \in [Workers -> 0..C]
+  /\ rsv \in [Workers -> 0..(C - SuccessorReserve)]
   /\ req \in [Workers -> 1..ReqMax]
   /\ lp \in [Workers -> 0..T]
   /\ xp \in [Workers -> 0..1]
@@ -326,7 +323,7 @@ TypeOK ==
   /\ done \in 0..T
   /\ cancelled \in BOOLEAN
   /\ adm \in [Workers -> 0..NMax]
-  /\ rc \in [Workers -> 0..C]
+  /\ rc \in [Workers -> 0..(C - SuccessorReserve)]
 
 \* Permit conservation: available + held = capacity.
 PermitConservation == avail + SumHeld = C
@@ -337,6 +334,11 @@ WorkConservation == work + done + SumLp + SumGot = T
 
 \* Claimed leases never exceed the reservation that paid for them.
 AdmitWithinReservation == \A w \in Workers : adm[w] <= rc[w]
+
+\* A primary reservation never holds back the configured successor capacity.
+PrimaryReservationBound ==
+  /\ \A w \in Workers : rsv[w] <= C - SuccessorReserve
+  /\ \A w \in Workers : rc[w] <= C - SuccessorReserve
 
 \* A worker reaches the store lock only with a completed reservation.
 ReserveBeforeLock ==

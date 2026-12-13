@@ -1,13 +1,11 @@
 use super::{BindingSource, CallablePlan, RuntimeCatalogError};
 use crate::catalog::runtime::ExecutionBranch;
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, VecDeque};
 
 type StageKey<'a> = (&'a str, &'a str, Option<&'a str>);
 struct Node<'p, 'catalog> {
     plan: &'p CallablePlan<'catalog>,
     branch: Option<&'p ExecutionBranch>,
-    parents: Vec<usize>,
-    depth: Option<u16>,
 }
 
 pub(super) fn depths(plans: &[CallablePlan<'_>]) -> Result<Vec<u16>, RuntimeCatalogError> {
@@ -23,55 +21,21 @@ pub(super) fn depths(plans: &[CallablePlan<'_>]) -> Result<Vec<u16>, RuntimeCata
             if keys.insert(key, nodes.len()).is_some() {
                 return Err(RuntimeCatalogError::Capability);
             }
-            nodes.push(Node {
-                plan,
-                branch,
-                parents: Vec::new(),
-                depth: None,
-            });
+            nodes.push(Node { plan, branch });
         }
     }
-    for node in &mut nodes {
+    let mut parents_by_node = Vec::new();
+    parents_by_node
+        .try_reserve_exact(nodes.len())
+        .map_err(|_| RuntimeCatalogError::Bounds)?;
+    for node in &nodes {
         let mut parents = BTreeSet::new();
         for binding in node.plan.effective_bindings(node.branch) {
             add_parents(&keys, &binding.source, &mut parents)?;
         }
-        node.parents = parents.into_iter().collect();
+        parents_by_node.push(parents.into_iter().collect());
     }
-    for _ in 0..nodes.len() {
-        let mut changed = false;
-        for index in 0..nodes.len() {
-            let node = nodes.get(index).ok_or(RuntimeCatalogError::Bounds)?;
-            if node.depth.is_some() {
-                continue;
-            }
-            let mut depth = Some(0_u16);
-            for parent in &node.parents {
-                match nodes.get(*parent).ok_or(RuntimeCatalogError::Bounds)?.depth {
-                    Some(parent) => {
-                        depth = depth.map(|depth| depth.max(parent.saturating_add(1)));
-                        if parent == u16::MAX {
-                            return Err(RuntimeCatalogError::Bounds);
-                        }
-                    }
-                    None => {
-                        depth = None;
-                        break;
-                    }
-                }
-            }
-            if let Some(depth) = depth {
-                nodes
-                    .get_mut(index)
-                    .ok_or(RuntimeCatalogError::Bounds)?
-                    .depth = Some(depth);
-                changed = true;
-            }
-        }
-        if !changed {
-            break;
-        }
-    }
+    let node_depths = longest_path_depths(&parents_by_node)?;
     let mut result = Vec::new();
     result
         .try_reserve(plans.len())
@@ -85,15 +49,137 @@ pub(super) fn depths(plans: &[CallablePlan<'_>]) -> Result<Vec<u16>, RuntimeCata
                 branch.map(|stage| stage.discriminator.as_str()),
             );
             let index = keys.get(&key).ok_or(RuntimeCatalogError::Capability)?;
-            let depth = nodes
+            let depth = *node_depths
                 .get(*index)
-                .and_then(|node| node.depth)
                 .ok_or(RuntimeCatalogError::Capability)?;
             maximum = maximum.max(depth);
         }
         result.push(maximum);
     }
     Ok(result)
+}
+
+fn longest_path_depths(parents: &[Vec<usize>]) -> Result<Vec<u16>, RuntimeCatalogError> {
+    let count = parents.len();
+    let offsets_len = count.checked_add(1).ok_or(RuntimeCatalogError::Bounds)?;
+    let mut child_counts = zeroed(count)?;
+    let mut indegrees = Vec::new();
+    indegrees
+        .try_reserve_exact(count)
+        .map_err(|_| RuntimeCatalogError::Bounds)?;
+    let mut edge_count = 0_usize;
+    for row in parents {
+        indegrees.push(row.len());
+        edge_count = edge_count
+            .checked_add(row.len())
+            .ok_or(RuntimeCatalogError::Bounds)?;
+        for parent in row {
+            let count = child_counts
+                .get_mut(*parent)
+                .ok_or(RuntimeCatalogError::Bounds)?;
+            *count = count.checked_add(1).ok_or(RuntimeCatalogError::Bounds)?;
+        }
+    }
+
+    let mut offsets = Vec::new();
+    offsets
+        .try_reserve_exact(offsets_len)
+        .map_err(|_| RuntimeCatalogError::Bounds)?;
+    offsets.push(0_usize);
+    for count in child_counts {
+        let next = offsets
+            .last()
+            .copied()
+            .ok_or(RuntimeCatalogError::Bounds)?
+            .checked_add(count)
+            .ok_or(RuntimeCatalogError::Bounds)?;
+        offsets.push(next);
+    }
+    if offsets.last().copied() != Some(edge_count) {
+        return Err(RuntimeCatalogError::Bounds);
+    }
+
+    let mut children = zeroed(edge_count)?;
+    let mut cursors = Vec::new();
+    cursors
+        .try_reserve_exact(count)
+        .map_err(|_| RuntimeCatalogError::Bounds)?;
+    cursors.extend_from_slice(offsets.get(..count).ok_or(RuntimeCatalogError::Bounds)?);
+    for (child, row) in parents.iter().enumerate() {
+        for parent in row {
+            let cursor = cursors
+                .get_mut(*parent)
+                .ok_or(RuntimeCatalogError::Bounds)?;
+            *children
+                .get_mut(*cursor)
+                .ok_or(RuntimeCatalogError::Bounds)? = child;
+            *cursor = (*cursor)
+                .checked_add(1)
+                .ok_or(RuntimeCatalogError::Bounds)?;
+        }
+    }
+
+    let mut depths = vec![None; count];
+    let mut queue = VecDeque::new();
+    queue
+        .try_reserve(count)
+        .map_err(|_| RuntimeCatalogError::Bounds)?;
+    for (index, indegree) in indegrees.iter().enumerate() {
+        if *indegree == 0 {
+            *depths.get_mut(index).ok_or(RuntimeCatalogError::Bounds)? = Some(0_u16);
+            queue.push_back(index);
+        }
+    }
+    let mut processed = 0_usize;
+    while let Some(parent) = queue.pop_front() {
+        processed = processed
+            .checked_add(1)
+            .ok_or(RuntimeCatalogError::Bounds)?;
+        let parent_depth = depths
+            .get(parent)
+            .and_then(|depth| *depth)
+            .ok_or(RuntimeCatalogError::Bounds)?;
+        let start = *offsets.get(parent).ok_or(RuntimeCatalogError::Bounds)?;
+        let end = *offsets
+            .get(parent.checked_add(1).ok_or(RuntimeCatalogError::Bounds)?)
+            .ok_or(RuntimeCatalogError::Bounds)?;
+        for child in children
+            .get(start..end)
+            .ok_or(RuntimeCatalogError::Bounds)?
+        {
+            let candidate = parent_depth
+                .checked_add(1)
+                .ok_or(RuntimeCatalogError::Bounds)?;
+            let depth = depths.get_mut(*child).ok_or(RuntimeCatalogError::Bounds)?;
+            *depth = Some(match *depth {
+                Some(current) => current.max(candidate),
+                None => candidate,
+            });
+            let indegree = indegrees
+                .get_mut(*child)
+                .ok_or(RuntimeCatalogError::Bounds)?;
+            *indegree = indegree.checked_sub(1).ok_or(RuntimeCatalogError::Bounds)?;
+            if *indegree == 0 {
+                queue.push_back(*child);
+            }
+        }
+    }
+    if processed != count {
+        return Err(RuntimeCatalogError::Capability);
+    }
+    depths
+        .into_iter()
+        .map(|depth| depth.ok_or(RuntimeCatalogError::Capability))
+        .collect()
+}
+
+fn zeroed(count: usize) -> Result<Vec<usize>, RuntimeCatalogError> {
+    let mut values = Vec::new();
+    values
+        .try_reserve_exact(count)
+        .map_err(|_| RuntimeCatalogError::Bounds)?;
+    values.resize(count, 0);
+    Ok(values)
 }
 
 fn add_parents(
@@ -136,4 +222,23 @@ fn add_parents(
         }
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn longest_path_depths_handles_chains_joins_duplicates_and_unknown_parents() {
+        let parents = vec![vec![], vec![0], vec![0], vec![1, 2], vec![3, 3]];
+        assert_eq!(longest_path_depths(&parents).unwrap(), [0, 1, 1, 2, 3]);
+        assert!(matches!(
+            longest_path_depths(&[vec![1], vec![0]]),
+            Err(RuntimeCatalogError::Capability)
+        ));
+        assert!(matches!(
+            longest_path_depths(&[vec![2]]),
+            Err(RuntimeCatalogError::Bounds)
+        ));
+    }
 }

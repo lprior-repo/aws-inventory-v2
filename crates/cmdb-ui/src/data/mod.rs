@@ -45,7 +45,8 @@ pub struct Graph {
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Estate {
     /// Resources the shared deployment rule classifies as deployed.
-    pub nodes: Vec<Row>,
+    /// Shared with the deployment cache for this immutable revision.
+    pub nodes: std::sync::Arc<Vec<Row>>,
     /// Edges whose both endpoints are in `nodes` (keys match `Row::key`).
     pub edges: Vec<Edge>,
     /// Stored records the rule excluded (AWS-managed, defaults, settings…).
@@ -555,3 +556,10 @@ pub enum Facet {
 
 #[cfg(test)]
 mod tests;
+
+/// The widget consumes a selection synchronously. Only its final DAG owns
+/// strings, and no borrowed resource detail survives a graph revision.
+pub struct FilteredGraph<'a> {
+    pub nodes: Vec<&'a Row>,
+    pub edges: Vec<&'a Edge>,
+}

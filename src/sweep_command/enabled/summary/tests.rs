@@ -14,6 +14,29 @@ fn given_summary_when_metrics_printed_then_summary_and_metrics_have_distinct_lin
 }
 
 #[test]
+fn retired_roots_are_reported_separately_from_inventory_successes() -> TestResult {
+    let mut summary = SweepSummary::default();
+    summary.metrics.unavailable_root_scopes = 17;
+    summary
+        .metrics
+        .retired_service_roots
+        .insert("lookoutequipment", 15);
+    let mut output = Vec::new();
+    write_summary(&mut output, summary, None)?;
+    let text = std::str::from_utf8(&output)?;
+    assert!(
+        text.lines().any(|line| line
+            == "service_status=retired service=lookoutequipment excluded_root_scopes=15")
+    );
+    assert!(text.contains("scopes=0 complete=0"));
+    assert!(
+        text.lines()
+            .any(|line| line == "unavailable_root_scopes=17 reason=reviewed_endpoint_availability")
+    );
+    Ok(())
+}
+
+#[test]
 fn given_available_process_metrics_when_printed_then_values_and_availability_are_reported()
 -> TestResult {
     let mut summary = SweepSummary::default();
@@ -21,29 +44,44 @@ fn given_available_process_metrics_when_printed_then_values_and_availability_are
     summary.metrics.cpu_user_ms = 10;
     summary.metrics.cpu_system_ms = 20;
     summary.metrics.peak_rss_kb = 30;
-    summary.metrics.requests_sent = Some(7);
+    summary.metrics.requests_sent = Some(57);
     summary.metrics.bytes_read = Some(800);
-    summary.metrics.request_errors = Some(1);
-    summary.metrics.connections_opened = Some(2);
+    summary.metrics.request_errors = Some(47);
+    summary.metrics.connections_opened = Some(25);
     summary.metrics.requests_reused = Some(3);
     summary.metrics.http2_requests = Some(4);
     summary.metrics.handshake_ns = Some(5);
     summary.metrics.hosts = Some(6);
+    summary.metrics.network_timeouts = Some(46);
+    summary.metrics.connection_admission_wait_ns = Some(12);
+    summary.metrics.handshake_p99_ns = Some(13);
+    summary.metrics.dns_deadlines = Some(14);
+    summary.metrics.tcp_deadlines = Some(15);
+    summary.metrics.tls_deadlines = Some(16);
     let mut output = Vec::new();
     write_summary(&mut output, summary, None)?;
     let text = std::str::from_utf8(&output)?;
     for metric in [
-        "requests_sent=7",
+        "requests_sent=57",
         "bytes_read=800",
-        "request_errors=1",
-        "connections_opened=2",
+        "request_errors=47",
+        "connections_opened=25",
         "requests_reused=3",
         "http2_requests=4",
         "handshake_ns=5",
         "hosts=6",
+        "network_timeouts=46",
+        "dns_deadlines=14",
+        "tcp_deadlines=15",
+        "tls_deadlines=16",
+        "connection_admission_wait_ns=12",
+        "handshake_p99_ns=13",
         "decode_ns=0",
     ] {
-        assert!(text.contains(metric), "missing {metric}");
+        assert!(
+            text.split_ascii_whitespace().any(|field| field == metric),
+            "missing {metric}"
+        );
     }
     assert!(
         text.contains("cpu_user_ms=10 cpu_system_ms=20 peak_rss_kb=30 process_metrics=available\n")
@@ -89,6 +127,8 @@ fn given_throttled_and_unthrottled_buckets_when_printed_then_observations_are_pl
             peak_in_flight: 8,
             in_flight_at_first_throttle: Some(6),
             concurrency_target: Some(4),
+            cooldown_remaining_ms: 1200,
+            longest_retry_chain_ms: 3400,
         },
         inventory_sweep::BucketLimit {
             bucket: "ec2:us-east-1".to_owned(),
@@ -97,6 +137,8 @@ fn given_throttled_and_unthrottled_buckets_when_printed_then_observations_are_pl
             peak_in_flight: 3,
             in_flight_at_first_throttle: None,
             concurrency_target: None,
+            cooldown_remaining_ms: 0,
+            longest_retry_chain_ms: 0,
         },
     ];
     let mut output = Vec::new();
@@ -104,6 +146,9 @@ fn given_throttled_and_unthrottled_buckets_when_printed_then_observations_are_pl
     let text = std::str::from_utf8(&output)?;
     assert!(text.contains("s3:us-east-1 | 12 | 2 | 8 | 6 | 4"));
     assert!(!text.contains("ec2:us-east-1 |"));
+    assert!(
+        text.contains("bucket=s3:us-east-1 cooldown_remaining_ms=1200 longest_retry_chain_ms=3400")
+    );
     assert!(text.contains("Never-throttled buckets: 1"));
     assert!(text.contains("Observed thresholds; AWS does not publish most read-API rate quotas."));
     Ok(())

@@ -48,6 +48,21 @@ struct Delta {
     admitted: u64,
     throttled: u64,
 }
+struct MockMetadata {
+    mode: String,
+    response_cache: String,
+    database_cache: String,
+    client_cache: String,
+    timer_scope: String,
+}
+struct MockSetup {
+    instance: String,
+    mode: String,
+    startup_ms: u64,
+    cache_entries_before: u64,
+    cache_misses_before: u64,
+    prebuild: String,
+}
 struct Row {
     status: Status,
     wall: u64,
@@ -57,11 +72,86 @@ struct Row {
     pages: u64,
     retries: u64,
     rows: u64,
+    coverage: BTreeMap<String, (u64, u64, u64)>,
     cpu: f64,
     mock_cpu: f64,
     stats: Delta,
     slowest: String,
 }
+
+// The mock supplies per-region counts. The collector reports rows per operation,
+// and may split one region into several chains when it has a learned shard plan.
+struct Expected {
+    regions: BTreeSet<String>,
+    rows: BTreeMap<String, u64>,
+}
+
+impl Expected {
+    fn load(dir: &Path, options: &Options) -> Result<Self> {
+        let fixture = json(dir, "expected.json")?;
+        let mut regions = BTreeSet::new();
+        let mut rows = BTreeMap::new();
+        for (table, cells) in fixture.as_object().ok_or("invalid mock fixture")? {
+            if matches!(table.as_str(), "__page_cap" | "__pages") {
+                continue;
+            }
+            let cells = cells
+                .as_object()
+                .filter(|m| !m.is_empty())
+                .ok_or("missing mock regions")?;
+            let mut count = 0;
+            for (region, value) in cells {
+                if region.is_empty() {
+                    return Err("empty mock region".into());
+                }
+                if region != "global" {
+                    regions.insert(region.clone());
+                }
+                count = add(count, value.as_u64().ok_or("invalid mock row count")?)?;
+            }
+            rows.insert(table.clone(), count);
+        }
+        // Discovery and identity are fixed rows outside the resource budget.
+        if regions.is_empty()
+            || u64::try_from(regions.len())? != options.regions
+            || rows.get("ec2_describe_regions") != Some(&options.regions)
+            || rows.get("sts_get_caller_identity") != Some(&1)
+            || rows.values().copied().try_fold(0, add)?
+                != add(add(options.resources, options.regions)?, 1)?
+        {
+            return Err("mock fixture disagrees with the configured workload".into());
+        }
+        Ok(Self { regions, rows })
+    }
+}
+
+// Mirror sweep::schedule::module_of and the generated table naming rule.
+fn table_name(op: &Value) -> Result<String> {
+    let service = string(op, "service")?;
+    let operation = string(op, "operation")?;
+    if service.is_empty() || operation.is_empty() {
+        return Err("empty operation identity".into());
+    }
+    let mut name = format!("{service}_");
+    let mut chars = operation.chars().peekable();
+    let mut prev: Option<char> = None;
+    while let Some(ch) = chars.next() {
+        if ch.is_ascii_uppercase()
+            && prev.is_some_and(|p| {
+                p.is_ascii_lowercase()
+                    || p.is_ascii_digit()
+                    || (p.is_ascii_uppercase()
+                        && chars.peek().is_some_and(char::is_ascii_lowercase))
+            })
+        {
+            name.push('_');
+        }
+        name.push(ch.to_ascii_lowercase());
+        prev = Some(ch);
+    }
+    Ok(name)
+}
+
 fn json(dir: &Path, name: &str) -> Result<Value> {
     let path = dir.join(name);
     serde_json::from_slice(&fs::read(&path)?)
@@ -158,29 +248,117 @@ struct Inputs {
     ticks: BTreeMap<String, [i64; 2]>,
     overflows: Vec<(String, [i64; 2])>,
     exits: BTreeMap<String, [i64; 1]>,
-    warm: String,
+    legacy_warm: String,
+    mock: Option<MockMetadata>,
+    mock_setup: Vec<MockSetup>,
 }
 impl Inputs {
     fn load(dir: &Path) -> Result<Self> {
-        let mock = fs::read_to_string(dir.join("mock.err"))?;
+        let legacy_warm = fs::read_to_string(dir.join("mock.err"))
+            .ok()
+            .and_then(|mock| {
+                mock.lines()
+                    .filter_map(|line| line.strip_prefix("warm:"))
+                    .next_back()
+                    .map(str::trim)
+                    .map(str::to_owned)
+            })
+            .unwrap_or_else(|| "not reported".into());
+        let mock = match fs::read(dir.join("mock_mode.json")) {
+            Ok(bytes) => {
+                let value: Value = serde_json::from_slice(&bytes)?;
+                Some(MockMetadata {
+                    mode: string(&value, "mode")?.to_owned(),
+                    response_cache: string(&value, "response_cache")?.to_owned(),
+                    database_cache: string(&value, "database_cache")?.to_owned(),
+                    client_cache: string(&value, "client_cache")?.to_owned(),
+                    timer_scope: string(&value, "timer_scope")?.to_owned(),
+                })
+            }
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => None,
+            Err(error) => return Err(error.into()),
+        };
+        let mut mock_setup = Vec::new();
+        match fs::read_to_string(dir.join("mock_setup.jsonl")) {
+            Ok(contents) => {
+                for (index, line) in contents.lines().enumerate() {
+                    let value: Value = serde_json::from_str(line)
+                        .map_err(|error| format!("mock_setup.jsonl:{}: {error}", index + 1))?;
+                    mock_setup.push(MockSetup {
+                        instance: string(&value, "instance")?.to_owned(),
+                        mode: string(&value, "mode")?.to_owned(),
+                        startup_ms: uint(&value, "startup_ms")?,
+                        cache_entries_before: uint(&value, "cache_entries_before")?,
+                        cache_misses_before: uint(&value, "cache_misses_before")?,
+                        prebuild: string(&value, "prebuild")?.to_owned(),
+                    });
+                }
+            }
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+            Err(error) => return Err(error.into()),
+        }
         Ok(Self {
             ticks: tsv(dir, "mock_ticks.tsv")?.into_iter().collect(),
             exits: tsv(dir, "exit_codes.tsv")?.into_iter().collect(),
             overflows: tsv(dir, "listen_overflows.tsv")?,
-            warm: mock
-                .lines()
-                .filter_map(|line| line.strip_prefix("warm:"))
-                .next_back()
-                .map_or("not reported", str::trim)
-                .to_owned(),
+            legacy_warm,
+            mock,
+            mock_setup,
         })
     }
-    fn row(&self, dir: &Path, name: &str, options: &Options) -> Result<Row> {
+    fn validate_mock(&self, runs: u64) -> Result<()> {
+        let Some(mock) = &self.mock else {
+            return Ok(());
+        };
+        if !matches!(mock.mode.as_str(), "cold" | "warm") {
+            return Err(format!("unexpected mock mode {:?}", mock.mode).into());
+        }
+        if self.mock_setup.is_empty() {
+            return Err("mock mode is set but mock_setup.jsonl is empty".into());
+        }
+        if self.mock_setup.iter().any(|setup| setup.mode != mock.mode) {
+            return Err("mock setup mode differs from mock_mode.json".into());
+        }
+        if mock.mode == "warm" {
+            let setup = self
+                .mock_setup
+                .iter()
+                .find(|setup| setup.instance == "shared_warm")
+                .ok_or("warm mode is missing shared_warm setup")?;
+            if setup.cache_entries_before == 0
+                || setup.cache_misses_before != setup.cache_entries_before
+                || setup.prebuild == "none"
+            {
+                return Err("warm mode did not verify a prebuilt cache".into());
+            }
+        } else {
+            for name in (1..=runs)
+                .map(|index| format!("run{index}_measured"))
+                .chain(std::iter::once("nodb".to_owned()))
+            {
+                let setup = self
+                    .mock_setup
+                    .iter()
+                    .find(|setup| setup.instance == name)
+                    .ok_or_else(|| format!("cold mode is missing {name} setup"))?;
+                if setup.cache_entries_before != 0
+                    || setup.cache_misses_before != 0
+                    || setup.prebuild != "none"
+                {
+                    return Err(
+                        format!("cold mode did not start {name} with an empty cache").into(),
+                    );
+                }
+            }
+        }
+        Ok(())
+    }
+    fn row(&self, dir: &Path, name: &str, options: &Options, expected: &Expected) -> Result<Row> {
         let [before, after] = self.ticks.get(name).ok_or("missing mock tick row")?;
         let report = json(dir, &format!("{name}.json"))?;
         let status = Status::parse(string(&report, "status")?)?;
         let exit = self.exits.get(name).map(|row| row[0]);
-        if exit.is_none_or(|code| (code == 0) != (status == Status::Complete)) {
+        if exit != Some(if status == Status::Complete { 0 } else { 3 }) {
             return Err(format!(
                 "JSON status {:?} disagrees with exit code {exit:?}",
                 status.label()
@@ -190,28 +368,73 @@ impl Inputs {
         if status == Status::Partial && options.partial == "fail" {
             return Err("partial report under PARTIAL_POLICY=fail".into());
         }
+        if name == "nodb" {
+            if report.get("sweep_id") != Some(&Value::Null) {
+                return Err("expected a no-db report".into());
+            }
+        } else if uint(&report, "sweep_id")? == 0 {
+            return Err("missing database sweep ID".into());
+        }
         let stats = counters(
             &json(dir, &format!("stats_before_{name}.json"))?,
             &json(dir, &format!("stats_{name}.json"))?,
         )?;
         let total = &report["totals"];
-        uint(total, "failed")?;
+        let failed = uint(total, "failed")?;
+        let requests = uint(total, "requests")?;
+        let rows = uint(total, "rows")?;
         let timeline = &report["timeline_ms"];
-        let ops = match report.get("operations") {
-            None => &[][..],
-            Some(value) => value
-                .as_array()
-                .ok_or("invalid operations array")?
-                .as_slice(),
-        };
-        let pages = ops.iter().try_fold(0_u64, |sum, op| {
-            let count = if op.get("pages").is_some() {
-                uint(op, "pages")?
-            } else {
-                0
-            };
-            add(sum, count)
-        })?;
+        let ops = report["operations"]
+            .as_array()
+            .filter(|ops| !ops.is_empty())
+            .ok_or("missing, empty or invalid operations array")?;
+        let mut coverage = BTreeMap::new();
+        let (mut pages, mut request_sum, mut row_sum, mut failed_sum) = (0, 0, 0, 0);
+        for op in ops {
+            let key = table_name(op)?;
+            let op_pages = uint(op, "pages")?;
+            let op_requests = uint(op, "requests")?;
+            let op_rows = uint(op, "rows")?;
+            if op_requests < op_pages || (op_pages == 0 && op_rows > 0) {
+                return Err(format!("inconsistent counts for {key}").into());
+            }
+            if status == Status::Complete
+                && (op_pages == 0 || expected.rows.get(&key) != Some(&op_rows))
+            {
+                return Err(format!("operation {key} disagrees with mock fixture").into());
+            }
+            if coverage
+                .insert(key, (op_pages, op_requests, op_rows))
+                .is_some()
+            {
+                return Err("duplicate operation in report".into());
+            }
+            pages = add(pages, op_pages)?;
+            request_sum = add(request_sum, op_requests)?;
+            row_sum = add(row_sum, op_rows)?;
+            failed_sum = add(failed_sum, uint(op, "failed")?)?;
+        }
+        // This benchmark selects every operation, including identity and discovery.
+        if requests == 0 || (request_sum, row_sum, failed_sum) != (requests, rows, failed) {
+            return Err("empty or inconsistent operation totals".into());
+        }
+        if status == Status::Complete {
+            let regions = report["regions"].as_array().ok_or("missing regions")?;
+            let names = regions
+                .iter()
+                .map(|v| v.as_str().ok_or("invalid region"))
+                .collect::<std::result::Result<BTreeSet<_>, _>>()?;
+            if failed != 0
+                || coverage.len() != expected.rows.len()
+                || names.len() != regions.len()
+                || names
+                    .iter()
+                    .copied()
+                    .ne(expected.regions.iter().map(String::as_str))
+            {
+                return Err("incomplete fixture coverage in complete report".into());
+            }
+        }
         let cpu = match report.get("cpu_ms") {
             Some(Value::Null) => 0.0,
             Some(value) => add(uint(value, "user")?, uint(value, "system")?)? as f64 / 1000.0,
@@ -244,9 +467,10 @@ impl Inputs {
             wall: uint(timeline, "total")?,
             collection: uint(timeline, "collection")?,
             commit: uint(timeline, "commit")?,
-            requests: uint(total, "requests")?,
+            requests,
             retries: uint(total, "retries")?,
-            rows: uint(total, "rows")?,
+            rows,
+            coverage,
         })
     }
 }
@@ -263,6 +487,28 @@ fn median(group: &[&Row], field: impl Fn(&Row) -> f64) -> Result<f64> {
     } else {
         Ok(upper)
     }
+}
+fn validate_coverage(rows: &[Row]) -> Result<()> {
+    for status in [Status::Complete, Status::Partial] {
+        let group: Vec<_> = rows.iter().filter(|row| row.status == status).collect();
+        let Some(first) = group.first() else {
+            continue;
+        };
+        for row in group.iter().skip(1) {
+            if row.requests != first.requests
+                || row.pages != first.pages
+                || row.rows != first.rows
+                || row.coverage != first.coverage
+            {
+                return Err(format!(
+                    "{} runs have different request/page/output coverage",
+                    status.label()
+                )
+                .into());
+            }
+        }
+    }
+    Ok(())
 }
 fn host() -> String {
     let cpu = fs::read_to_string("/proc/cpuinfo")
@@ -297,15 +543,23 @@ fn host() -> String {
     format!("{cpu}, {cpus} vCPU, {mem} RAM, {kernel}")
 }
 fn render(dir: &Path, options: &Options, host: &str) -> Result<String> {
+    if options.runs == 0 {
+        return Err("expected at least one database run".into());
+    }
     let inputs = Inputs::load(dir)?;
+    inputs.validate_mock(options.runs)?;
+    let expected = Expected::load(dir, options)?;
     let row = |name: &str| {
         inputs
-            .row(dir, name, options)
+            .row(dir, name, options, &expected)
             .map_err(|error| format!("{name}: {error}"))
     };
     let rows = (1..=options.runs)
         .map(|i| row(&format!("run{i}")))
         .collect::<std::result::Result<Vec<_>, _>>()?;
+    validate_coverage(&rows)?;
+    // No database means no learned sharding. Check logical output against
+    // the same fixture, but do not pool its request/page counts with DB runs.
     let nodb = row("nodb")?;
     let mut out = String::new();
     let cap = if options.cap.is_empty() {
@@ -319,11 +573,40 @@ fn render(dir: &Path, options: &Options, host: &str) -> Result<String> {
         "Workload: {} resources over {} regions, latency {} +/- {} ms, TLS, PostgreSQL {} (unix socket){cap}",
         options.resources, options.regions, options.latency, options.jitter, options.postgres
     )?;
-    writeln!(
-        out,
-        "Mock warm-up: {}\n\nPartial policy: {}",
-        inputs.warm, options.partial
-    )?;
+    if let Some(mock) = &inputs.mock {
+        writeln!(
+            out,
+            "Mock mode: {} (response cache: {})\nMock startup is outside per-run JSON timers; warm prebuild is also outside:",
+            mock.mode, mock.response_cache
+        )?;
+        out.push_str(concat!(
+            "| instance | mode | startup ms | cache entries before requests | cache misses before requests | response generation |\n",
+            "|---|---|---:|---:|---:|---|\n"
+        ));
+        for setup in &inputs.mock_setup {
+            writeln!(
+                out,
+                "| {} | {} | {} | {} | {} | {} |",
+                setup.instance,
+                setup.mode,
+                setup.startup_ms,
+                setup.cache_entries_before,
+                setup.cache_misses_before,
+                setup.prebuild
+            )?;
+        }
+        writeln!(
+            out,
+            "Database cache: {}\nClient cache: {}\nTimer scope: {}\n\nPartial policy: {}",
+            mock.database_cache, mock.client_cache, mock.timer_scope, options.partial
+        )?;
+    } else {
+        writeln!(
+            out,
+            "Mock warm-up: {}\n\nPartial policy: {}",
+            inputs.legacy_warm, options.partial
+        )?;
+    }
     out.push_str("| run | status | wall ms | collection ms | commit ms | requests | connections | pages | retries | rows | throttle admitted | throttle limited | CPU s | mock CPU s | slowest chain |\n");
     out.push_str("|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|\n");
     for (index, r) in rows.iter().enumerate() {
@@ -480,7 +763,22 @@ mod tests {
             "listen_overflows.tsv",
             "run2\t1\t3\nrun1\t4\t4\nrun3\t4\t5\nnodb\t5\t5\n",
         )?;
+        let expected = json!({
+            "ec2_describe_regions": {"us-east-1": 2},
+            "sts_get_caller_identity": {"us-east-1": 1},
+            "ec2_describe_instances": {"us-east-1": 3, "us-west-1": 2},
+            "rds_describe_db_instances": {"us-east-1": 0, "us-west-1": 0}
+        });
+        write("expected.json", &expected.to_string())?;
         write("mock.err", "warm: stale\nunused\nwarm: ready\n")?;
+        write(
+            "mock_mode.json",
+            r#"{"mode":"warm","response_cache":"prebuilt-before-listen","database_cache":"persistent PostgreSQL; OS cache may persist","client_cache":"fresh process per sweep","timer_scope":"mock startup excluded; warm generation before listening"}"#,
+        )?;
+        write(
+            "mock_setup.jsonl",
+            r#"{"instance":"shared_warm","mode":"warm","startup_ms":50,"cache_entries_before":100,"cache_misses_before":100,"prebuild":"warm: 100 responses, 2 MiB, in 40 ms"}"#,
+        )?;
         let old = json!({"connections":10,"throttle":{"throttled_by_scope":{"a":5},"buckets":{"a":{"admitted":12,"throttled":4}}}});
         let new = json!({"connections":16,"throttle":{"throttled_by_scope":{"a":7,"b":1},"buckets":{"a":{"admitted":19,"throttled":8},"b":{"admitted":1,"throttled":1}}}});
         for (name, status, wall, cpu) in [
@@ -496,14 +794,22 @@ mod tests {
             } else {
                 json!([{"service":"ec2","operation":"DescribeInstances","region":"us-east-1","pages":2,"ms":300}])
             };
+            let failed = usize::from(status == "partial");
+            let no_db = name == "nodb";
             let report = json!({"status":status,"timeline_ms":{"total":wall,"collection":300,"commit":10},
-                "totals":{"requests":9,"retries":1,"rows":8,"failed":0},"operations":[{"pages":2},{},{"pages":1}],
-                "slowest":slow,"cpu_ms":cpu});
+                "sweep_id": (!no_db).then_some(1), "regions": ["us-east-1", "us-west-1"],
+                "totals":{"requests":if no_db { 7 } else { 9 },"retries":1,"rows":8,"failed":failed},
+                "operations":[
+                    {"service":"ec2","operation":"DescribeInstances","pages":if no_db { 2 } else { 4 },"requests":if no_db { 3 } else { 5 },"rows":5,"failed":0},
+                    {"service":"ec2","operation":"DescribeRegions","pages":1,"requests":1,"rows":2,"failed":0},
+                    {"service":"sts","operation":"GetCallerIdentity","pages":1,"requests":1,"rows":1,"failed":0},
+                    {"service":"rds","operation":"DescribeDBInstances","pages":2,"requests":2,"rows":0,"failed":failed}
+                ], "slowest":slow,"cpu_ms":cpu});
             write(&format!("{name}.json"), &report.to_string())?;
         }
         let mut options = Options {
             runs: 3,
-            resources: 25,
+            resources: 5,
             regions: 2,
             latency: 50,
             jitter: 20,
@@ -519,19 +825,75 @@ mod tests {
             render(&temp.0, &options, host)?,
             concat!(
                 "Scenario: deep\nHost: fixture, 4 vCPU, 1024 MiB RAM, Linux fixture\n",
-                "Workload: 25 resources over 2 regions, latency 50 +/- 20 ms, TLS, PostgreSQL 16.11 (unix socket), every page capped at 2 items\n",
-                "Mock warm-up: ready\n\nPartial policy: allow\n",
+                "Workload: 5 resources over 2 regions, latency 50 +/- 20 ms, TLS, PostgreSQL 16.11 (unix socket), every page capped at 2 items\n",
+                "Mock mode: warm (response cache: prebuilt-before-listen)\n",
+                "Mock startup is outside per-run JSON timers; warm prebuild is also outside:\n",
+                "| instance | mode | startup ms | cache entries before requests | cache misses before requests | response generation |\n",
+                "|---|---|---:|---:|---:|---|\n",
+                "| shared_warm | warm | 50 | 100 | 100 | warm: 100 responses, 2 MiB, in 40 ms |\n",
+                "Database cache: persistent PostgreSQL; OS cache may persist\n",
+                "Client cache: fresh process per sweep\n",
+                "Timer scope: mock startup excluded; warm generation before listening\n\n",
+                "Partial policy: allow\n",
                 "| run | status | wall ms | collection ms | commit ms | requests | connections | pages | retries | rows | throttle admitted | throttle limited | CPU s | mock CPU s | slowest chain |\n",
                 "|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|\n",
-                "| 1 | complete | 501 | 300 | 10 | 9 | 5 | 3 | 1 | 8 | 8 | 3 | 1.25 | 0.15 | ec2.DescribeInstances in us-east-1, 2 pages, 300 ms |\n",
-                "| 2 | partial | 800 | 300 | 10 | 9 | 5 | 3 | 1 | 8 | 8 | 3 | 0.00 | 0.25 | ec2.DescribeInstances in us-east-1, 2 pages, 300 ms |\n",
-                "| 3 | complete | 504 | 300 | 10 | 9 | 5 | 3 | 1 | 8 | 8 | 3 | 1.35 | 0.10 | ec2.DescribeInstances in us-east-1, 2 pages, 300 ms |\n",
-                "full median: wall=502 ms collection=300 ms commit=10 ms requests=9 connections=5 pages=3 retries=1 rows=8 CPU=1.30 s mock_CPU=0.12 s\n",
-                "partial median: wall=800 ms collection=300 ms commit=10 ms requests=9 connections=5 pages=3 retries=1 rows=8 CPU=0.00 s mock_CPU=0.25 s\n",
+                "| 1 | complete | 501 | 300 | 10 | 9 | 5 | 8 | 1 | 8 | 8 | 3 | 1.25 | 0.15 | ec2.DescribeInstances in us-east-1, 2 pages, 300 ms |\n",
+                "| 2 | partial | 800 | 300 | 10 | 9 | 5 | 8 | 1 | 8 | 8 | 3 | 0.00 | 0.25 | ec2.DescribeInstances in us-east-1, 2 pages, 300 ms |\n",
+                "| 3 | complete | 504 | 300 | 10 | 9 | 5 | 8 | 1 | 8 | 8 | 3 | 1.35 | 0.10 | ec2.DescribeInstances in us-east-1, 2 pages, 300 ms |\n",
+                "full median: wall=502 ms collection=300 ms commit=10 ms requests=9 connections=5 pages=8 retries=1 rows=8 CPU=1.30 s mock_CPU=0.12 s\n",
+                "partial median: wall=800 ms collection=300 ms commit=10 ms requests=9 connections=5 pages=8 retries=1 rows=8 CPU=0.00 s mock_CPU=0.25 s\n",
                 "\nAccept delay: 1 ms per new connection\nListenOverflows per sweep: run2 2, run1 0, run3 1, nodb 0\n",
-                "--no-db run: status complete, wall 400 ms, collection 300 ms, requests 9, connections 5, pages 3, rows 8, CPU 0.00 s, mock CPU 0.05 s, slowest -\n",
+                "--no-db run: status complete, wall 400 ms, collection 300 ms, requests 7, connections 5, pages 6, rows 8, CPU 0.00 s, mock CPU 0.05 s, slowest -\n",
             )
         );
+        let run3_path = temp.0.join("run3.json");
+        let run3_original = fs::read_to_string(&run3_path)?;
+        let mut run3: Value = serde_json::from_str(&run3_original)?;
+        let mut missing = run3.clone();
+        missing["operations"].as_array_mut().unwrap().pop();
+        missing["totals"]["requests"] = json!(7);
+        for name in ["run1.json", "run3.json"] {
+            write(name, &missing.to_string())?;
+        }
+        assert!(
+            render(&temp.0, &options, host)
+                .is_err_and(|e| e.to_string().contains("incomplete fixture coverage"))
+        );
+        write("run1.json", &run3_original)?;
+        for invalid in [
+            Value::Null,
+            json!([]),
+            json!([{}]),
+            json!([{"service":"ec2","operation":"DescribeInstances","pages":1}]),
+        ] {
+            let mut broken = run3.clone();
+            broken["operations"] = invalid;
+            write("run3.json", &broken.to_string())?;
+            assert!(render(&temp.0, &options, host).is_err());
+        }
+        run3["operations"][0]["requests"] = json!(6);
+        run3["totals"]["requests"] = json!(10);
+        write("run3.json", &run3.to_string())?;
+        assert!(render(&temp.0, &options, host).is_err_and(|err| {
+            err.to_string()
+                .contains("different request/page/output coverage")
+        }));
+        write("run3.json", &run3_original)?;
+        let nodb = fs::read_to_string(temp.0.join("nodb.json"))?;
+        write("nodb.json", &run3_original)?;
+        assert!(
+            render(&temp.0, &options, host)
+                .is_err_and(|e| e.to_string().contains("expected a no-db report"))
+        );
+        let mut wrong: Value = serde_json::from_str(&nodb)?;
+        wrong["operations"][0]["rows"] = json!(4);
+        wrong["totals"]["rows"] = json!(7);
+        write("nodb.json", &wrong.to_string())?;
+        assert!(
+            render(&temp.0, &options, host)
+                .is_err_and(|e| e.to_string().contains("disagrees with mock fixture"))
+        );
+        write("nodb.json", &nodb)?;
         options.partial = "fail".into();
         assert!(
             render(&temp.0, &options, host)
@@ -541,6 +903,44 @@ mod tests {
         write("exit_codes.tsv", "run1\t0\nrun2\t0\nrun3\t0\nnodb\t0\n")?;
         assert!(
             render(&temp.0, &options, host).is_err_and(|err| err.to_string().contains("disagrees"))
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn cold_mode_requires_an_empty_cache_for_each_measured_instance() -> Result<()> {
+        let setup = |instance: &str| MockSetup {
+            instance: instance.to_owned(),
+            mode: "cold".into(),
+            startup_ms: 25,
+            cache_entries_before: 0,
+            cache_misses_before: 0,
+            prebuild: "none".into(),
+        };
+        let mut inputs = Inputs {
+            ticks: BTreeMap::new(),
+            overflows: Vec::new(),
+            exits: BTreeMap::new(),
+            legacy_warm: "not reported".into(),
+            mock: Some(MockMetadata {
+                mode: "cold".into(),
+                response_cache: "empty-before-each-measured-sweep".into(),
+                database_cache: "persistent".into(),
+                client_cache: "fresh process".into(),
+                timer_scope: "startup excluded".into(),
+            }),
+            mock_setup: vec![
+                setup("run1_measured"),
+                setup("run2_measured"),
+                setup("nodb"),
+            ],
+        };
+        inputs.validate_mock(2)?;
+        inputs.mock_setup[1].cache_entries_before = 1;
+        assert!(
+            inputs
+                .validate_mock(2)
+                .is_err_and(|error| error.to_string().contains("empty cache"))
         );
         Ok(())
     }

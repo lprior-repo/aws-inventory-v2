@@ -7,6 +7,17 @@ use sha2::{Digest, Sha256};
 
 type TestResult = Result<(), Box<dyn std::error::Error>>;
 
+fn baseline_map() -> Result<KindMap, crate::kind_map::KindMapError> {
+    // The historical baseline spans both halves of the central operation
+    // table. GetDNSSEC in the second half owns an emission in the first.
+    let operations = [SOURCE.operations, operation_remainder::ENTRIES].concat();
+    MappingSource {
+        operations: &operations,
+        ..SOURCE
+    }
+    .compile(&Exceptions::builtin())
+}
+
 fn source_fields(row: &ReviewedRelation) -> Option<&str> {
     match &row.source {
         ReviewedRelationSource::SelectedOutput(ReviewedValuePath::Fields(path))

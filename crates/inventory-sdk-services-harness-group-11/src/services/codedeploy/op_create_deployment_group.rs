@@ -93,19 +93,16 @@ fn convert_triggertargetarn_5472696767657254617267657441726e_16(value: &inventor
 fn convert_value_56616c7565_5(value: &inventory_core::record::Value) -> Result<String, inventory_sdk_runtime::SdkServiceError> { match value { inventory_core::record::Value::Text(value) => Ok(String::from(value.as_str())), _ => Err(input_value_error("Value")) } }
 pub(super) fn convert_create_deployment_group(output: &aws_sdk_codedeploy::operation::create_deployment_group::CreateDeploymentGroupOutput, exclusions: &inventory_core::record::MemberExclusions) -> Result<inventory_core::record::Record, inventory_sdk_runtime::SdkServiceError> {
     let excluded_fields: &[u32] = &[];
-    let mut fields = std::collections::BTreeMap::new();
-    let field_id = inventory_core::record::FieldId::new(35420).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?;
-    if let Some(member) = output.deployment_group_id.as_ref().filter(|_| !exclusions.contains(field_id) && !excluded_fields.contains(&field_id.value())) {
-        fields.extend(std::iter::once((inventory_core::record::Key::Field(field_id), inventory_core::record::Value::Text(member.to_owned()))));
-    }
-    inventory_core::record::Record::encode(&inventory_core::record::Value::Map(fields)).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)
+    inventory_core::record::Record::encode_text_fields(&[
+        { let id = inventory_core::record::FieldId::new(35420).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?; (id, output.deployment_group_id.as_deref().filter(|_| !exclusions.contains(id) && !excluded_fields.contains(&id.value()))) },
+    ]).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)
 }
 
 
 pub(super) async fn invoke(context: &Context, input: Value) -> Result<Page, SdkServiceError> {
     let client = super::client(context)?;
     let builder = client.create_deployment_group();
-let fields = inventory_sdk_runtime::operation_input_fields(&input, &[31349, 31736, 32348, 32361, 32811, 35411, 35422, 35447, 35973, 35996, 35997, 36025, 40078, 41743, 41744, 41957, 45504, 46936, 47256, 47973])?;
+let fields = inventory_sdk_runtime::operation_input_fields_sorted(&input, &[31349, 31736, 32348, 32361, 32811, 35411, 35422, 35447, 35973, 35996, 35997, 36025, 40078, 41743, 41744, 41957, 45504, 46936, 47256, 47973])?;
 let builder = match fields.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(31349).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_alarm_configuration(Some(convert_alarmconfiguration_416c61726d436f6e66696775726174696f6e_18(field_value)?)), None => builder, };
 let builder = match fields.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(31736).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_application_name(Some(convert_applicationname_4170706c69636174696f6e4e616d65_15(field_value)?)), None => return Err(input_value_error("missing required field applicationName")), };
 let builder = match fields.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(32348).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_auto_rollback_configuration(Some(convert_autorollbackconfiguration_4175746f526f6c6c6261636b436f6e66696775726174696f6e_25(field_value)?)), None => builder, };

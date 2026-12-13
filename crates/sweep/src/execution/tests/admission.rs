@@ -145,3 +145,33 @@ fn given_pages_in_flight_when_a_claim_returns_nothing_then_progress_reports_an_e
     );
     Ok(())
 }
+
+#[tokio::test]
+#[ignore = "requires INVENTORY_POSTGRES_URL"]
+async fn batch_ledger_releases_every_claim_and_never_reuses_ids() -> TestResult {
+    let fixture = Fixture::new("ledger-batch").await?;
+    seed_pair(&fixture).await?;
+    let owned = draining::admission::Owned::default();
+    for start in [0, 2] {
+        let leases = draining::admission::claim_some(
+            &fixture.store,
+            &fixture.sweep,
+            fixture.lease_ms,
+            2,
+            false,
+        )
+        .await?;
+        assert_eq!(leases.len(), 2);
+        assert_eq!(owned.admit_batch(&leases)?, start..start + 2);
+        assert_eq!(owned.in_flight(), 2);
+        let cleanup = owned.take();
+        assert_eq!(cleanup.len(), leases.len());
+        for (saved, claimed) in cleanup.into_iter().zip(leases) {
+            assert_eq!(saved.scope(), claimed.scope());
+            assert_eq!(saved.generation(), claimed.generation());
+            fixture.store.release_lease(saved).await?;
+        }
+        assert!(owned.take().is_empty());
+    }
+    fixture.finish().await
+}

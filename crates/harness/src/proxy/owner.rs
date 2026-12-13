@@ -155,8 +155,6 @@ fn pause_after_resume_failure(
     report: &mut DrainReport,
     error: ProxyError,
 ) {
-    // Disable the expired timer. The owner still accepts control commands, so
-    // an explicit Resume or a new timed refusal can recover the listener.
     *intake = ListenerState::Refusing(ResumePolicy::Manual);
     report.last_error = Some(error);
 }

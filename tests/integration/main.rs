@@ -1,3 +1,28 @@
+// Some fixture helpers return boxed errors, others return anyhow::Result.
+// Propagate failures through both without panicking past fixture cleanup.
+macro_rules! check {
+    ($condition:expr, $($message:tt)+) => {
+        if !$condition {
+            Err::<(), _>(anyhow::anyhow!($($message)+))?;
+        }
+    };
+}
+
+macro_rules! check_eq {
+    ($left:expr, $right:expr $(,)?) => {
+        check_eq!($left, $right, "{} != {}", stringify!($left), stringify!($right))
+    };
+    ($left:expr, $right:expr, $($message:tt)+) => {
+        match (&$left, &$right) {
+            (left, right) if left != right => Err::<(), _>(anyhow::anyhow!(
+                "{} (left {left:?}, right {right:?})",
+                format_args!($($message)+)
+            ))?,
+            _ => {}
+        }
+    };
+}
+
 mod catalog_models;
 mod fleet_e2e;
 mod graph_rebuild_cli;

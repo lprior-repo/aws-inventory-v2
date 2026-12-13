@@ -48,12 +48,14 @@ fn graph_strategy(max_nodes: usize, max_edges: usize) -> impl Strategy<Value = G
 }
 
 fn dag_strategy(max_nodes: usize, max_edges: usize) -> impl Strategy<Value = GraphSpec> {
-    (0..=max_nodes).prop_flat_map(move |node_count| {
+    (2..=max_nodes).prop_flat_map(move |node_count| {
         let edge_limit = max_edges.min(node_count.saturating_mul(2));
-        let edge_pairs = (0..node_count)
-            .prop_flat_map(move |a| (0..node_count).prop_map(move |b| (a, b)))
-            .prop_filter_map("a != b", |(a, b)| if a == b { None } else { Some((a, b)) })
-            .prop_map(|(a, b)| if a < b { (a, b) } else { (b, a) });
+        let edge_pairs = (0..node_count).prop_flat_map(move |from| {
+            (1..node_count).prop_map(move |offset| {
+                let to = (from + offset) % node_count;
+                if from < to { (from, to) } else { (to, from) }
+            })
+        });
         prop::collection::vec(edge_pairs, 0..=edge_limit)
             .prop_map(move |edges| GraphSpec { node_count, edges })
     })
@@ -68,6 +70,11 @@ proptest! {
         let layout = DagLayout::compute(&graph);
 
         let node_count_actual = graph.nodes().len().min(MAX_LAYOUT_NODES);
+
+        prop_assert_eq!(layout.node_count(), node_count_actual);
+        let mut order = layout.order().to_vec();
+        order.sort_unstable();
+        prop_assert!(order.into_iter().eq(0..node_count_actual));
 
         for index in 0..node_count_actual {
             prop_assert!(layout.rect(index).is_some(),
@@ -133,10 +140,20 @@ proptest! {
         }
 
         prop_assert!(
-            layout.width() >= max_right + super::PADDING - 0.001
-                && layout.width() <= max_right + super::PADDING + 0.001,
-            "width mismatch: layout {} vs max_right {} + PADDING",
-            layout.width(), max_right
+            if node_count_actual == 0 {
+                layout.width() == 0.0
+                    && layout.height() == 0.0
+                    && layout.order().is_empty()
+                    && layout.edges().is_empty()
+                    && layout.back_edges() == 0
+                    && layout.dropped_nodes() == 0
+                    && layout.dropped_edges() == 0
+            } else {
+                layout.width() >= max_right + super::PADDING - 0.001
+                    && layout.width() <= max_right + super::PADDING + 0.001
+            },
+            "empty layout outputs or width mismatch: width {}, height {}, max_right {} + PADDING",
+            layout.width(), layout.height(), max_right
         );
     }
 
@@ -271,8 +288,25 @@ fn empty_graph_layout_is_valid() {
     assert_eq!(layout.dropped_edges(), 0);
     assert_eq!(layout.edges().len(), 0);
     assert_eq!(layout.back_edges(), 0);
-    assert!(layout.width() >= 0.0);
-    assert!(layout.height() >= 0.0);
+    assert!(layout.order().is_empty());
+    assert_eq!(layout.width(), 0.0);
+    assert_eq!(layout.height(), 0.0);
+    assert!(layout.rect(0).is_none());
+    assert_eq!(layout.hit_test(0.0, 0.0), None);
+    let bounds = LayoutRect {
+        x: 0.0,
+        y: 0.0,
+        width: 0.0,
+        height: 0.0,
+    };
+    assert_eq!(layout.visible_columns(bounds), 0..0);
+    assert!(
+        layout
+            .visible_columns(bounds)
+            .flat_map(|column| layout.visible_rows(column, bounds))
+            .next()
+            .is_none()
+    );
 }
 
 #[test]

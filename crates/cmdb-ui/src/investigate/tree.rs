@@ -5,8 +5,6 @@ use std::collections::BTreeSet;
 use std::fmt::Write as _;
 
 const MAX_VISIBLE_NODES: usize = 30_000;
-// Keep every displayed path lossless, but do not retain an enormous ancestor
-// prefix once it would make descendant materialization unbounded.
 const MAX_TREE_PATH_BYTES: usize = 64 * 1024;
 const MAX_TREE_PATH_MATERIALIZED_BYTES: usize = 8 * 1024 * 1024;
 pub const MAX_DETAIL_TEXT_BYTES: usize = 96 * 1024;
@@ -216,13 +214,22 @@ impl InvestigationRecord {
             return Vec::new();
         };
         let mut output = FlattenOutput::default();
+        let mut search_scratch = String::new();
         let search = search.trim().to_lowercase();
         let walk = TreeWalk {
             search: &search,
             expanded,
             fields: &self.fields,
         };
-        flatten(value, "Record", "$".to_owned(), 0, &walk, &mut output);
+        flatten(
+            value,
+            "Record",
+            "$".to_owned(),
+            0,
+            &walk,
+            &mut search_scratch,
+            &mut output,
+        );
         let FlattenOutput {
             mut rows,
             path_truncated,
@@ -370,6 +377,7 @@ fn flatten(
     path: String,
     depth: usize,
     walk: &TreeWalk<'_>,
+    search_scratch: &mut String,
     output: &mut FlattenOutput,
 ) -> bool {
     let TreeWalk {
@@ -388,10 +396,10 @@ fn flatten(
     let (kind, preview, child_count) = describe_value(value);
     let expandable = child_count > 0;
     let search_here = search.is_empty()
-        || label.to_lowercase().contains(search)
-        || path.to_lowercase().contains(search)
-        || preview.to_lowercase().contains(search)
-        || kind.to_lowercase().contains(search);
+        || search_contains(label, search, search_scratch)
+        || search_contains(&path, search, search_scratch)
+        || search_contains(&preview, search, search_scratch)
+        || search_contains(kind, search, search_scratch);
     let row_index = output.rows.len();
     output.rows.push(VisibleNode {
         path: path.clone(),
@@ -415,6 +423,7 @@ fn flatten(
                 child_path,
                 depth.saturating_add(1),
                 walk,
+                search_scratch,
                 output,
             ) {
                 descendant_matches = true;
@@ -454,10 +463,21 @@ fn flatten(
     search_here || descendant_matches
 }
 
+fn search_contains(text: &str, search: &str, scratch: &mut String) -> bool {
+    scratch.clear();
+    if text.is_ascii() {
+        scratch.push_str(text);
+        scratch.make_ascii_lowercase();
+    } else {
+        // Full-string conversion handles context-sensitive Greek final sigma.
+        *scratch = text.to_lowercase();
+    }
+    scratch.contains(search)
+}
+
 /// Fills `last_sibling` and `rails` from the visible rows alone, so tree guides
 /// follow what is shown (search filtering and collapsed nodes included).
 fn link_tree_rails(rows: &mut [VisibleNode]) {
-    // `later[d]`: a later row at depth `d` shares the current ancestor chain.
     let mut later: Vec<bool> = Vec::new();
     for row in rows.iter_mut().rev() {
         let depth = row.depth;
@@ -684,7 +704,7 @@ mod comparison_tests {
 
 #[cfg(test)]
 mod tree_tests {
-    use super::{FieldLabels, InvestigationRecord, MAX_TREE_PATH_BYTES};
+    use super::{FieldLabels, InvestigationRecord, MAX_TREE_PATH_BYTES, search_contains};
     use crate::investigate::fields::FieldNames;
     use inventory_core::record::{FieldId, Key, Value};
     use std::collections::{BTreeMap, BTreeSet};
@@ -789,14 +809,22 @@ mod tree_tests {
                 ("$", 0, true, 0),
                 ("$/f:1", 1, false, 0),
                 ("$/f:2", 1, false, 0),
-                // Its parent still has a later sibling, so column 0 keeps a guide.
                 ("$/f:2/f:3", 2, true, 0b1),
                 ("$/n:aws:tag~1key", 1, true, 0),
             ]
         );
-        // Filtering drops the later sibling, so the guide must go with it.
         let rows = record.visible_nodes("burst", &BTreeSet::new());
         assert!(rows.iter().all(|row| row.last_sibling && row.rails == 0));
+    }
+
+    #[test]
+    fn search_scratch_matches_unicode_lowercase_behavior() {
+        let mut scratch = String::new();
+        for text in ["ASCII Name", "İSTANBUL", "ΟΣ", "Straße", "École"] {
+            let search = text.to_lowercase();
+            assert!(search_contains(text, &search, &mut scratch));
+            assert_eq!(scratch, text.to_lowercase());
+        }
     }
 
     #[test]

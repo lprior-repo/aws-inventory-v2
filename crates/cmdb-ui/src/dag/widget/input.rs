@@ -31,7 +31,6 @@ pub(super) fn handle_event(view: &mut DagView, cx: &mut Cx, event: &Event) {
 }
 
 fn press(view: &mut DagView, cx: &mut Cx, abs: DVec2, time: f64, digit: DigitId, area: Area) {
-    // Grabbing the canvas catches it: inertia, zoom and glides stop here.
     view.camera.stop();
     view.drag = Some(DragState {
         start_abs: abs,
@@ -93,8 +92,6 @@ fn release(view: &mut DagView, cx: &mut Cx, fe: &FingerUpEvent) {
     }
     match fe.tap_count {
         1 => select_single_tap(view, cx, fe.abs),
-        // The first tap's node, not a fresh hit test: its selection may have
-        // already swapped in that resource's neighbourhood under the pointer.
         2 => view.toggle_focus(cx, view.tap_id.clone()),
         _ => {}
     }

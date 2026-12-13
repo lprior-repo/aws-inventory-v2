@@ -41,23 +41,17 @@ fn convert_thresholdcomparator_5468726573686f6c64436f6d70617261746f72_19(value: 
 fn convert_thresholdpercentageint_5468726573686f6c6450657263656e74616765496e74_22(value: &inventory_core::record::Value) -> Result<i32, inventory_sdk_runtime::SdkServiceError> { match value { inventory_core::record::Value::Int(value) => <i32>::try_from(*value).map_err(|_| input_value_error("ThresholdPercentageInt")), _ => Err(input_value_error("ThresholdPercentageInt")) } }
 pub(super) fn convert_create_network(output: &aws_sdk_managedblockchain::operation::create_network::CreateNetworkOutput, exclusions: &inventory_core::record::MemberExclusions) -> Result<inventory_core::record::Record, inventory_sdk_runtime::SdkServiceError> {
     let excluded_fields: &[u32] = &[];
-    let mut fields = std::collections::BTreeMap::new();
-    let field_id = inventory_core::record::FieldId::new(16327).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?;
-    if let Some(member) = output.member_id.as_ref().filter(|_| !exclusions.contains(field_id) && !excluded_fields.contains(&field_id.value())) {
-        fields.extend(std::iter::once((inventory_core::record::Key::Field(field_id), inventory_core::record::Value::Text(member.to_owned()))));
-    }
-    let field_id = inventory_core::record::FieldId::new(17275).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?;
-    if let Some(member) = output.network_id.as_ref().filter(|_| !exclusions.contains(field_id) && !excluded_fields.contains(&field_id.value())) {
-        fields.extend(std::iter::once((inventory_core::record::Key::Field(field_id), inventory_core::record::Value::Text(member.to_owned()))));
-    }
-    inventory_core::record::Record::encode(&inventory_core::record::Value::Map(fields)).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)
+    inventory_core::record::Record::encode_text_fields(&[
+        { let id = inventory_core::record::FieldId::new(16327).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?; (id, output.member_id.as_deref().filter(|_| !exclusions.contains(id) && !excluded_fields.contains(&id.value()))) },
+        { let id = inventory_core::record::FieldId::new(17275).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?; (id, output.network_id.as_deref().filter(|_| !exclusions.contains(id) && !excluded_fields.contains(&id.value()))) },
+    ]).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)
 }
 
 
 pub(super) async fn invoke(context: &Context, input: Value) -> Result<Page, SdkServiceError> {
     let client = super::client(context)?;
     let builder = client.create_network();
-let fields = inventory_sdk_runtime::operation_input_fields(&input, &[4283, 7534, 11084, 11088, 11097, 16320, 17136, 27120, 30051])?;
+let fields = inventory_sdk_runtime::operation_input_fields_sorted(&input, &[4283, 7534, 11084, 11088, 11097, 16320, 17136, 27120, 30051])?;
 let builder = match fields.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(4283).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_client_request_token(Some(convert_clientrequesttokenstring_436c69656e7452657175657374546f6b656e537472696e67_24(field_value)?)), None => return Err(input_value_error("missing required field ClientRequestToken")), };
 let builder = match fields.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(7534).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_description(Some(convert_descriptionstring_4465736372697074696f6e537472696e67_17(field_value)?)), None => builder, };
 let builder = match fields.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(11084).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_framework(Some(convert_framework_4672616d65776f726b_9(field_value)?)), None => return Err(input_value_error("missing required field Framework")), };

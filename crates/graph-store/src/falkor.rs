@@ -1,4 +1,5 @@
 pub mod inspect;
+mod isolated;
 use crate::cypher::Direction;
 use crate::{
     EdgeKey, EdgeRow, GraphBackend, GraphError, GraphLimits, GraphNeighborhood, MAX_QUERY_BYTES,
@@ -200,6 +201,10 @@ impl GraphBackend for FalkorDb {
         tags.execute(&mut self.read_session().await?).await
     }
 
+    async fn try_create_isolated(&self, nodes: &[NodeRow]) -> Result<bool, GraphError> {
+        self.create_new(nodes).await
+    }
+
     async fn upsert_node(&self, row: &NodeRow) -> Result<(), GraphError> {
         self.request(&cypher::node(row)?).await.map(|_| ())
     }
@@ -339,8 +344,6 @@ fn is_query_timeout(error: &redis::RedisError) -> bool {
 }
 
 fn server_timeout_ms(deadline: Instant, now: Instant) -> Result<u32, GraphError> {
-    // A later query shares the original session deadline. Floor the remaining
-    // budget and reject zero rather than disabling FalkorDB's server timeout.
     let remaining = deadline.saturating_duration_since(now).as_millis();
     match u32::try_from(remaining) {
         Ok(0) | Err(_) => Err(GraphError::Timeout),

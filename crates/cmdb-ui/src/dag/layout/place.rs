@@ -26,7 +26,6 @@ pub(super) fn place_with_spacing(
     let total_h = f32_index(max_rows) * (NODE_H + v_gap) - v_gap;
     let mut rects = vec![None; node_count];
     let mut order = Vec::with_capacity(node_count);
-    // Paint order is column-major, with consecutive rows inside each column.
     let columns = layers
         .iter()
         .enumerate()

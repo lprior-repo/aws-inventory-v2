@@ -1,8 +1,6 @@
 use super::*;
 use crate::cli::{FleetResume, FleetRunArgs};
-use inventory_engine::inventory::{
-    CompleteCatalog, DatabaseUrl, PgStore, PgWriteConfig, SchemaRegistry,
-};
+use inventory_engine::inventory::{CompleteCatalog, DatabaseUrl, PgStore, PgWriteConfig};
 use inventory_fleet::{PgRunner, RunnerOptions};
 use inventory_sweep::ResumeMode;
 use inventory_writer::{Writer, WriterHandle, WriterOptions};
@@ -52,7 +50,7 @@ fn selected_catalog<'a>(
     if services.is_empty() {
         return Ok(None);
     }
-    Ok(Some(catalog.clone().select_services(services)?))
+    Ok(Some(catalog.selected_services(services)?))
 }
 
 async fn execute(
@@ -124,12 +122,13 @@ async fn settle(
 ) -> Result<inventory_fleet::FleetReport> {
     // Accepted writes are owned obligations. Cancellation stops AWS admission,
     // then this bounded drain settles them before closing the database pool.
-    let started = std::time::Instant::now();
+    let started_drain = std::time::Instant::now();
     let drained = drain_writer(writer, grace).await;
-    timings.writer_drain_ms = elapsed_ms(started);
+    timings.writer_drain_ms = elapsed_ms(started_drain);
     timings.writer_drain_complete = drained.is_ok();
     let started = std::time::Instant::now();
-    let closed = close_store(store, grace).await;
+    let remaining = grace.saturating_sub(started_drain.elapsed());
+    let closed = close_store(store, remaining).await;
     timings.store_close_ms = elapsed_ms(started);
     timings.store_close_complete = closed.is_ok();
     let mut report = result?;
@@ -210,15 +209,12 @@ async fn open_store_inner(
     if let Some(rows) = options.copy_min_rows {
         config = config.with_copy_min_rows(rows);
     }
-    let store = if let Some(store) = PgStore::is_ready(url, config, catalog).await? {
-        store
-    } else {
-        ensure!(
-            !matches!(options.resume, FleetResume::Required),
-            "cannot resume a missing inventory schema"
-        );
-        PgStore::create(url, SchemaRegistry::from_complete(catalog)?, config).await?
-    };
+    let probe = PgStore::probe(url, config).await?;
+    ensure!(
+        probe.is_ready() || !matches!(options.resume, FleetResume::Required),
+        "cannot resume a missing inventory schema"
+    );
+    let store = probe.open_or_create(catalog).await?;
     Ok(store)
 }
 
@@ -277,9 +273,8 @@ async fn collect(
             report.global_projection = projection_snapshot(
                 runner.projection(),
                 cancel,
-                std::time::Duration::from_secs(u64::from(
-                    plan.budget().spec().shutdown_grace_seconds,
-                )),
+                // Optional reporting must not consume the writer drain grace.
+                std::time::Duration::from_millis(250),
             )
             .await;
             Ok(report)
@@ -327,7 +322,7 @@ async fn projection_snapshot(
                 None
             }
             Err(_) => {
-                tracing::warn!("global projection snapshot exceeded shutdown grace");
+                tracing::warn!("global projection snapshot exceeded reporting deadline");
                 None
             }
         }

@@ -545,7 +545,6 @@ fn check_row(
     for (idx, (name, pg)) in entry.columns.iter().enumerate().skip(2) {
         let oracle = oracle_name(name);
         let Some((_, want_value)) = want.iter().find(|(n, _)| n == oracle) else {
-            // Reported once per op by `check_columns`.
             continue;
         };
         CELLS.fetch_add(1, Ordering::Relaxed);

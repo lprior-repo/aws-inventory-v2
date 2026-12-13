@@ -197,7 +197,8 @@ mod tests {
     use super::scan;
 
     #[test]
-    fn query_tags_accept_explicit_empty_values_and_collections() -> Result<(), super::Malformed> {
+    fn query_tags_accept_explicit_empty_values_and_collections()
+    -> Result<(), Box<dyn std::error::Error>> {
         for suffix in [
             "<Tags/><IsTruncated>false</IsTruncated>",
             "<Tags/><IsTruncated>true</IsTruncated><Marker>next&amp;part</Marker>",
@@ -208,14 +209,16 @@ mod tests {
                 "<q:ListRoleTagsResponse xmlns:q='urn:iam'><q:ListRoleTagsResult>{suffix}</q:ListRoleTagsResult></q:ListRoleTagsResponse>"
             );
             let evidence = scan(body.as_bytes())?;
-            assert!(evidence.tags && evidence.truncated, "{suffix}");
+            if !(evidence.tags && evidence.truncated) {
+                return Err(format!("unexpected tag evidence for {suffix}").into());
+            }
         }
         Ok(())
     }
 
     #[test]
     fn query_tags_never_default_missing_members_or_trust_parsing_decoys()
-    -> Result<(), super::Malformed> {
+    -> Result<(), Box<dyn std::error::Error>> {
         for suffix in [
             "<Tags><member><Key>bad</Key></member><member><Key>good</Key><Value>v</Value></member></Tags>",
             "<Tags><member><Key>bad</Key></member><member><Value>v</Value></member></Tags>",
@@ -231,7 +234,9 @@ mod tests {
                 "<ListTagsForResourceResponse><ListTagsForResourceResult>{suffix}</ListTagsForResourceResult></ListTagsForResourceResponse>"
             );
             let evidence = scan(body.as_bytes())?;
-            assert!(!evidence.tags && !evidence.truncated, "{suffix}");
+            if evidence.tags || evidence.truncated {
+                return Err(format!("unexpected tag evidence for {suffix}").into());
+            }
         }
         Ok(())
     }

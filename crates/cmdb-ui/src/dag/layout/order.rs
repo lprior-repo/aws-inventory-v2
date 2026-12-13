@@ -66,7 +66,6 @@ fn finish_branch(
 
 pub(super) fn assign_layers(out: &[Vec<(usize, usize)>], broken: &CycleBreak) -> Vec<usize> {
     let mut layers = vec![0_usize; out.len()];
-    // Reverse finish order is topological once edges to active ancestors are ignored.
     for &node in broken.finished.iter().rev() {
         let Some((&layer, edges)) = layers.get(node).zip(out.get(node)) else {
             continue;
@@ -97,7 +96,6 @@ pub(super) fn order_layers(
     for _ in 0..ORDER_PASSES {
         let down = sweep_down(&mut layers, &mut positions, &mut keyed, adj);
         let up = sweep_up(&mut layers, &mut positions, &mut keyed, adj);
-        // Unchanged positions in both directions are a fixed point.
         if !down && !up {
             break;
         }
@@ -167,7 +165,6 @@ fn sort_layer(
     keyed.extend(
         layer
             .iter()
-            // All barycenters are finite and nonnegative, so bit order is float order.
             .map(|&node| (barycenter(node, neighbors, positions).to_bits(), node)),
     );
     if keyed.is_sorted() {

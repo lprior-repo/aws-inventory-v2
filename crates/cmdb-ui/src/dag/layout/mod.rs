@@ -149,7 +149,8 @@ impl DagLayout {
     }
 
     pub fn node_count(&self) -> usize {
-        self.rects.iter().filter(|slot| slot.is_some()).count()
+        // Placement appends exactly one paint slot per positioned node.
+        self.order.len()
     }
 
     pub fn back_edges(&self) -> usize {

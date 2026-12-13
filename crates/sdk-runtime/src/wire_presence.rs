@@ -85,8 +85,6 @@ impl Intercept for WirePresenceInterceptor {
             && self.names.iter().any(|name| name == "Tags")
             && context.output_or_error().is_ok()
         {
-            // The Query SDK can fill omitted required members with empty strings.
-            // Only a complete wire collection can replace the durable snapshot.
             let evidence = query_tags::scan(body)?;
             for (name, found) in self.names.iter().zip(&mut present) {
                 match name.as_str() {
@@ -379,8 +377,10 @@ mod tests {
                 &runtime,
                 &mut ConfigBag::base(),
             )?;
-            assert_eq!(presence.contains("Tags"), tags, "{xml}");
-            assert_eq!(presence.contains("IsTruncated"), truncated, "{xml}");
+            crate::check_eq(presence.contains("Tags"), tags)
+                .map_err(|error| std::io::Error::other(format!("{xml} {error}")))?;
+            crate::check_eq(presence.contains("IsTruncated"), truncated)
+                .map_err(|error| std::io::Error::other(format!("{xml} {error}")))?;
         }
         Ok(())
     }
@@ -406,7 +406,7 @@ mod tests {
             &runtime_components,
             &mut ConfigBag::base(),
         )?;
-        assert!(presence.contains("Tags"));
+        crate::check_eq(presence.contains("Tags"), true)?;
         Ok(())
     }
 }

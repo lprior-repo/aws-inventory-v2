@@ -326,10 +326,15 @@ pub(super) async fn ready(
     context: &RunContext,
     started: Instant,
 ) -> SuiteResult<Observation> {
-    let sweeps = write::seed_ready(shape, catalog, fixture).await?;
+    let (sweeps, write_breakdown) = write::seed_ready(shape, catalog, fixture).await?;
+    let analyze_started = Instant::now();
     fixture.state(State::Analyzed).await?;
+    let analyze_ns = elapsed(analyze_started)?;
+    let reader_open_started = Instant::now();
     let reader = Reader::open(&fixture.url, ReaderOptions::default()).await?;
+    let reader_open_ns = elapsed(reader_open_started)?;
     let query = reader.prepare(QuerySpec::default());
+    let first_read_started = Instant::now();
     let result: SuiteResult<_> = match query {
         Ok(query) => reader
             .live_page(&query, None, budget(256), &CancellationToken::new())
@@ -337,6 +342,7 @@ pub(super) async fn ready(
             .map_err(Into::into),
         Err(error) => Err(error.into()),
     };
+    let first_read_ns = elapsed(first_read_started)?;
     let measured_elapsed = elapsed(started);
     reader.close().await;
     let page = result?;
@@ -361,9 +367,20 @@ pub(super) async fn ready(
         latencies_ns: vec![elapsed_ns],
         counters: BTreeMap::from([
             ("resources".into(), u64::try_from(shape.resources()?)?),
-            ("schema_and_indexes_included".into(), 1),
             ("analyze_included".into(), 1),
             ("first_consumed_query_included".into(), 1),
+            ("work_seed_time_ns".into(), write_breakdown.work_seed_ns),
+            ("claim_time_ns".into(), write_breakdown.claim_ns),
+            ("decode_time_ns".into(), write_breakdown.decode_ns),
+            ("commit_ack_time_ns".into(), write_breakdown.commit_ack_ns),
+            ("writer_drain_time_ns".into(), write_breakdown.drain_ns),
+            (
+                "commit_transaction_calls".into(),
+                write_breakdown.commit_transaction_calls,
+            ),
+            ("analyze_time_ns".into(), analyze_ns),
+            ("reader_open_time_ns".into(), reader_open_ns),
+            ("first_read_time_ns".into(), first_read_ns),
         ]),
     })
 }

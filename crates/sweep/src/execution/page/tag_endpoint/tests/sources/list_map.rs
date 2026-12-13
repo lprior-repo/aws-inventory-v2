@@ -49,7 +49,9 @@ async fn given_reviewed_list_and_map_sources_when_consumed_then_only_trusted_par
             .chain(std::iter::once(source.operation))
             .collect::<Vec<_>>();
         let compiled = fixture::compile(source.service, source.version, &operations)?;
-        let catalog = RuntimeCatalog::from_bytes(&compiled.bytes)?;
+        let complete_catalog = RuntimeCatalog::from_bytes(&compiled.bytes)?;
+        let catalog = complete_catalog
+            .selected_services(&[format!("{}:{}", source.service, source.operation)])?;
         let tag_plan = catalog
             .lookup(source.service, source.operation)
             .ok_or("tag endpoint missing")?;
@@ -61,9 +63,23 @@ async fn given_reviewed_list_and_map_sources_when_consumed_then_only_trusted_par
         .await?;
         for (index, operation) in source.parents.iter().enumerate() {
             let sweep = SweepId::new(format!("{}-{index}", source.service))?;
-            let parent_plan = catalog
+            let parent_plan = complete_catalog
                 .lookup(source.service, operation)
                 .ok_or("reviewed parent missing")?;
+            let PlanPurpose::TagEndpoint(endpoint) = tag_plan.purpose() else {
+                return Err("tag endpoint purpose missing".into());
+            };
+            let parent_source = endpoint
+                .parents
+                .iter()
+                .find(|parent| parent.operation.as_ref() == *operation)
+                .ok_or("reviewed parent source missing")?;
+            assert!(parent_source.accepts_kind(parent_plan.kind()));
+            if let Some(classification) = parent_plan.classification() {
+                for (_, kind) in classification.variants.iter() {
+                    assert!(parent_source.accepts_kind(kind));
+                }
+            }
             let owner_id = format!(
                 "arn:aws:{}:us-east-1:123456789012:resource/parent-{index}",
                 source.service
@@ -115,7 +131,8 @@ async fn given_reviewed_list_and_map_sources_when_consumed_then_only_trusted_par
                 plan: tag_plan,
                 request: &request,
                 sweep: &sweep,
-                discovery: &[],
+                discovery: &bytes::Bytes::new(),
+                discovery_digest: inventory_core::record::ContentHash::from_bytes([0; 32]),
                 branch: None,
             };
             let mut budget = crate::execution::page::child::PageContextBudget::new(

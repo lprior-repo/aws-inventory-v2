@@ -36,7 +36,7 @@ QueueUrl = { from = "target_queue", path = "QueueUrl" }
 AttributeNames = ["QueueArn"]
 
 [[step]]
-id = "role"
+id = "setup_role"
 service = "iam"
 operation = "CreateRole"
 kind = ""
@@ -54,4 +54,4 @@ Name = "inventory-thin-pipe"
 DesiredState = "STOPPED"
 Source = { from = "source_queue_metadata", path = "Attributes.QueueArn" }
 Target = { from = "target_queue_metadata", path = "Attributes.QueueArn" }
-RoleArn = { from = "role", path = "Role.Arn" }
+RoleArn = { from = "setup_role", path = "Role.Arn" }

@@ -39,7 +39,7 @@ mod tags;
 pub(crate) mod trusted_arn;
 pub(crate) use identity_choice::foreign_owned;
 pub(crate) fn nested_foreign_owned(
-    row: &Record,
+    row: &dyn RecordRead,
     plan: &ItemPlan,
     account: &AccountId,
 ) -> Result<bool, SweepError> {
@@ -82,7 +82,9 @@ use std::{borrow::Cow, fmt::Write};
 use inventory_core::{
     catalog::runtime::{IdentityPart, IdentityPlan, ItemPlan},
     inventory::{AccountId, RegionId, ResourceId},
-    record::{FieldId, MapRef, Record, ValueRef, scalar_item, scalar_record},
+    record::{
+        FieldId, MapRef, Record, RecordRead, RecordView, ValueRef, scalar_item, scalar_record,
+    },
 };
 
 use super::SweepError;
@@ -138,16 +140,24 @@ pub(super) fn item_selection<'a>(
     ),
     SweepError,
 > {
-    selection::items(record, plan)
+    let (count, views) = item_views(record, plan)?;
+    Ok((count, views.map(|item| item.map(RecordView::into_record))))
 }
 
+pub(super) use selection::items as item_views;
+
+#[cfg(test)]
 fn item_record(value: ValueRef<'_>) -> Result<Record, SweepError> {
+    item_view(value).map(RecordView::into_record)
+}
+
+fn item_view(value: ValueRef<'_>) -> Result<RecordView<'_>, SweepError> {
     match value {
-        ValueRef::Map(_) => Ok(Record::encode(&value.to_value()?)?),
+        ValueRef::Map(map) => Ok(RecordView::from_map_ref(map)?),
         ValueRef::List(_) => Err(SweepError::Operation(
             "enumeration item is neither a structure nor a scalar",
         )),
-        scalar => Ok(scalar_record(scalar)?),
+        scalar => Ok(scalar_record(scalar)?.into()),
     }
 }
 
@@ -158,7 +168,7 @@ pub(super) struct IdentityContext<'a> {
 
 #[cfg(test)]
 pub(super) fn resource_id(
-    record: &Record,
+    record: &dyn RecordRead,
     plan: &IdentityPlan,
     context: Option<IdentityContext<'_>>,
 ) -> Result<ResourceId, SweepError> {
@@ -174,7 +184,7 @@ pub(super) fn resource_id(
 
 #[cfg(test)]
 pub(super) fn resource_id_with_context(
-    record: &Record,
+    record: &dyn RecordRead,
     plan: &IdentityPlan,
     trusted: Option<IdentityContext<'_>>,
     discovery: &inventory_core::inventory::DiscoveryContext,
@@ -191,7 +201,7 @@ pub(super) fn resource_id_with_context(
 }
 
 pub(super) fn resource_id_validated(
-    record: &Record,
+    record: &dyn RecordRead,
     plan: &IdentityPlan,
     trusted: Option<IdentityContext<'_>>,
     discovery: &inventory_core::inventory::DiscoveryContext,
@@ -209,7 +219,7 @@ pub(super) fn resource_id_validated(
 }
 
 fn identity(
-    record: &Record,
+    record: &dyn RecordRead,
     plan: &IdentityPlan,
     context: Option<&IdentityContext<'_>>,
     discovery: Option<&inventory_core::inventory::DiscoveryContext>,
@@ -235,7 +245,7 @@ fn identity(
 }
 
 fn validated_arn<'a>(
-    record: &'a Record,
+    record: &'a dyn RecordRead,
     path: &[FieldId],
     context: Option<&IdentityContext<'_>>,
 ) -> Result<Cow<'a, str>, SweepError> {
@@ -243,7 +253,10 @@ fn validated_arn<'a>(
     trusted_arn::validate_arn(&text, context)?;
     Ok(text)
 }
-fn required_text<'a>(record: &'a Record, path: &[FieldId]) -> Result<Cow<'a, str>, SweepError> {
+fn required_text<'a>(
+    record: &'a dyn RecordRead,
+    path: &[FieldId],
+) -> Result<Cow<'a, str>, SweepError> {
     path_value(record.root(), path)?
         .map(value_text)
         .transpose()?
@@ -251,7 +264,7 @@ fn required_text<'a>(record: &'a Record, path: &[FieldId]) -> Result<Cow<'a, str
 }
 
 fn template_text(
-    record: &Record,
+    record: &dyn RecordRead,
     parts: &[IdentityPart],
     context: Option<&IdentityContext<'_>>,
 ) -> Result<String, SweepError> {

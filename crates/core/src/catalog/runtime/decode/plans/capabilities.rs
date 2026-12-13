@@ -1,3 +1,4 @@
+use super::metadata::IndexedFields;
 use super::{RuntimeCatalogError, metadata, tags};
 use crate::{
     catalog::runtime::{ItemPlan, KindClassificationPlan, ResourceProjectionPlan},
@@ -18,9 +19,45 @@ pub(super) fn read(
     ),
     RuntimeCatalogError,
 > {
+    read_values(
+        fields.get_field(FieldId::new(17)?)?,
+        fields.get_field(FieldId::new(18)?)?,
+        service,
+        operation,
+        items,
+    )
+}
+
+pub(super) fn read_indexed(
+    fields: &IndexedFields<'_, 27>,
+    service: Service<'_>,
+    operation: Operation<'_>,
+    items: &ItemPlan,
+) -> Result<
+    (
+        Option<ResourceProjectionPlan>,
+        Option<KindClassificationPlan>,
+    ),
+    RuntimeCatalogError,
+> {
+    read_values(fields.get(17)?, fields.get(18)?, service, operation, items)
+}
+
+fn read_values(
+    projection_value: Option<ValueRef<'_>>,
+    classification_value: Option<ValueRef<'_>>,
+    service: Service<'_>,
+    operation: Operation<'_>,
+    items: &ItemPlan,
+) -> Result<
+    (
+        Option<ResourceProjectionPlan>,
+        Option<KindClassificationPlan>,
+    ),
+    RuntimeCatalogError,
+> {
     let item = tags::selected_item(service, operation, items)?;
-    let projection = fields
-        .get_field(FieldId::new(17)?)?
+    let projection = projection_value
         .map(|value| {
             let fields = super::super::map(value)?;
             let path = metadata::id_path(metadata::list(fields, 2)?)?;
@@ -55,8 +92,7 @@ pub(super) fn read(
             }
         })
         .transpose()?;
-    let classification = fields
-        .get_field(FieldId::new(18)?)?
+    let classification = classification_value
         .map(|value| {
             let fields = super::super::map(value)?;
             metadata::only_fields(fields, &[1, 2])?;

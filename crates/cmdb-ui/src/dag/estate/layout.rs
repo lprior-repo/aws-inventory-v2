@@ -6,7 +6,7 @@
 //! into one sunflower cluster per service at the periphery. The layout runs
 //! once per estate change; drawing only reads it.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap};
 
 /// Base dot radius in world units; hubs grow up to `HUB_GROWTH` beyond it.
 pub const DOT_RADIUS: f32 = 6.0;
@@ -23,6 +23,7 @@ pub const CAPTION_ROOM: f32 = 22.0;
 const LINK: f64 = 54.0;
 /// World gap between packed groups.
 const PACK_GAP: f64 = 34.0;
+const PACK_GRID_THRESHOLD: usize = 32;
 /// Pair evaluations one connected group may spend relaxing.
 const PAIR_BUDGET: usize = 6_000_000;
 const MIN_ITERATIONS: usize = 24;
@@ -34,6 +35,8 @@ const REPEL_REACH: f64 = LINK * 2.0;
 const GRID_CELLS_PER_POINT: usize = 4;
 const MAX_RINGS: u32 = 20_000;
 const MAX_SAMPLES: u32 = 4_096;
+const HIT_CELL_SIZE: f64 = 32.0;
+const MAX_HIT_QUERY_CELLS: usize = 4_096;
 /// Packing spirals are this much wider than tall, matching a landscape canvas.
 const ASPECT: f64 = 1.55;
 const GRAVITY: f64 = 0.012;
@@ -69,8 +72,91 @@ pub struct EstateLayout {
     dropped_nodes: usize,
     dropped_edges: usize,
     pair_checks: usize,
+    hit_grid: HitGrid,
     width: f32,
     height: f32,
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
+struct HitGrid {
+    cells: HashMap<(i32, i32), Vec<usize>>,
+    max_radius: f32,
+    valid: bool,
+}
+
+impl HitGrid {
+    fn build(points: &[[f32; 2]], radii: &[f32]) -> Self {
+        let mut grid = Self {
+            max_radius: 0.0,
+            valid: true,
+            ..Self::default()
+        };
+        for (node, point) in points.iter().enumerate() {
+            let radius = radii.get(node).copied().unwrap_or(DOT_RADIUS);
+            if !radius.is_finite() || !point[0].is_finite() || !point[1].is_finite() {
+                grid.valid = false;
+                grid.cells.clear();
+                return grid;
+            }
+            grid.max_radius = grid.max_radius.max(radius);
+            let Some(cell) = hit_cell(point[0], point[1]) else {
+                grid.valid = false;
+                grid.cells.clear();
+                return grid;
+            };
+            grid.cells.entry(cell).or_default().push(node);
+        }
+        grid
+    }
+}
+
+fn hit_cell(x: f32, y: f32) -> Option<(i32, i32)> {
+    Some((hit_axis_cell(x)?, hit_axis_cell(y)?))
+}
+
+fn hit_axis_cell(value: f32) -> Option<i32> {
+    hit_axis_cell_f64(f64::from(value))
+}
+
+fn hit_axis_cell_f64(value: f64) -> Option<i32> {
+    grid_axis_cell(value, HIT_CELL_SIZE)
+}
+
+fn grid_axis_cell(value: f64, cell_size: f64) -> Option<i32> {
+    let cell = (value / cell_size).floor();
+    if !cell.is_finite() || cell < f64::from(i32::MIN) || cell > f64::from(i32::MAX) {
+        return None;
+    }
+    let magnitude = i64::try_from(whole(cell.abs())).ok()?;
+    let signed = if cell.is_sign_negative() {
+        magnitude.checked_neg()?
+    } else {
+        magnitude
+    };
+    i32::try_from(signed).ok()
+}
+
+fn hit_cell_bounds(x: f32, y: f32, reach: f64) -> Option<(i32, i32, i32, i32)> {
+    if !reach.is_finite() || reach < 0.0 {
+        return None;
+    }
+    let min_x = hit_axis_cell_f64(f64::from(x) - reach)?;
+    let max_x = hit_axis_cell_f64(f64::from(x) + reach)?;
+    let min_y = hit_axis_cell_f64(f64::from(y) - reach)?;
+    let max_y = hit_axis_cell_f64(f64::from(y) + reach)?;
+    let width = usize::try_from(
+        i64::from(max_x)
+            .checked_sub(i64::from(min_x))?
+            .checked_add(1)?,
+    )
+    .ok()?;
+    let height = usize::try_from(
+        i64::from(max_y)
+            .checked_sub(i64::from(min_y))?
+            .checked_add(1)?,
+    )
+    .ok()?;
+    (width.saturating_mul(height) <= MAX_HIT_QUERY_CELLS).then_some((min_x, max_x, min_y, max_y))
 }
 
 /// One group before packing: members with their positions around the group
@@ -108,9 +194,19 @@ impl EstateLayout {
     /// Lay out `keys.len()` resources. `service_of[i]` groups standalone
     /// resources; `edges` are pairs of resource indexes, in either order.
     pub fn compute(keys: &[&str], service_of: &[usize], edges: &[(usize, usize)]) -> Self {
+        Self::compute_bounded(keys, keys.len(), service_of, edges)
+    }
+
+    /// Lay out a bounded prefix while retaining the full input's dropped count.
+    pub(super) fn compute_bounded(
+        keys: &[&str],
+        total_nodes: usize,
+        service_of: &[usize],
+        edges: &[(usize, usize)],
+    ) -> Self {
         let count = keys.len().min(MAX_ESTATE_NODES);
         let mut layout = Self {
-            dropped_nodes: keys.len().saturating_sub(count),
+            dropped_nodes: total_nodes.saturating_sub(count),
             ..Self::default()
         };
         let keys = keys.get(..count).unwrap_or_default();
@@ -142,6 +238,14 @@ impl EstateLayout {
         let mut alone: BTreeMap<usize, Vec<usize>> = BTreeMap::new();
         for &start in &order {
             if visited.get(start).copied().unwrap_or(true) {
+                continue;
+            }
+            if self.degree(start) == 0 {
+                if let Some(flag) = visited.get_mut(start) {
+                    *flag = true;
+                }
+                let service = service_of.get(start).copied().unwrap_or(usize::MAX);
+                alone.entry(service).or_default().push(start);
                 continue;
             }
             let (members, depth) = self.component(start, &mut visited);
@@ -180,7 +284,6 @@ impl EstateLayout {
             *flag = true;
         }
         let mut head = 0;
-        // Each node enters `members` once, so `head` passes at most n nodes.
         while let Some(&node) = members.get(head) {
             let level = depth.get(head).copied().unwrap_or(0).saturating_add(1);
             for &next in self.neighbours_of(node) {
@@ -298,6 +401,7 @@ impl EstateLayout {
             .iter()
             .map(|point| [to_f32(point[0] + shift[0]), to_f32(point[1] + shift[1])])
             .collect();
+        self.hit_grid = HitGrid::build(&self.points, &self.radii);
         self.groups = items
             .iter()
             .zip(&centres)
@@ -388,6 +492,48 @@ impl EstateLayout {
     /// The dot under world point `(x, y)`, allowing `slop` world units of
     /// tolerance; the nearest centre wins when dots are within reach.
     pub fn hit_test(&self, x: f32, y: f32, slop: f32) -> Option<usize> {
+        if !self.hit_grid.valid {
+            return self.hit_test_linear(x, y, slop);
+        }
+        let reach = self.hit_grid.max_radius + slop;
+        if reach < 0.0 {
+            return None;
+        }
+        if !reach.is_finite() {
+            return self.hit_test_linear(x, y, slop);
+        }
+        // Pad for the f32 subtraction and hypot used by the exact predicate.
+        let scale = f64::from(x.abs().max(y.abs()).max(reach.abs()).max(1.0));
+        let margin = f64::from(f32::EPSILON) * scale * 4.0;
+        let Some((min_x, max_x, min_y, max_y)) = hit_cell_bounds(x, y, f64::from(reach) + margin)
+        else {
+            return self.hit_test_linear(x, y, slop);
+        };
+        let mut best: Option<(usize, f32)> = None;
+        for cell_x in min_x..=max_x {
+            for cell_y in min_y..=max_y {
+                let Some(nodes) = self.hit_grid.cells.get(&(cell_x, cell_y)) else {
+                    continue;
+                };
+                for &node in nodes {
+                    let Some((point, radius)) = self.points.get(node).zip(self.radii.get(node))
+                    else {
+                        continue;
+                    };
+                    let distance = (point[0] - x).hypot(point[1] - y);
+                    let nearer = best.is_none_or(|(nearest_node, nearest)| {
+                        distance < nearest || (distance == nearest && node < nearest_node)
+                    });
+                    if distance <= *radius + slop && nearer {
+                        best = Some((node, distance));
+                    }
+                }
+            }
+        }
+        best.map(|(node, _)| node)
+    }
+
+    fn hit_test_linear(&self, x: f32, y: f32, slop: f32) -> Option<usize> {
         let mut best: Option<(usize, f32)> = None;
         for (node, (point, radius)) in self.points.iter().zip(&self.radii).enumerate() {
             let distance = (point[0] - x).hypot(point[1] - y);
@@ -524,7 +670,6 @@ fn repel(points: &[[f64; 2]], displacement: &mut [[f64; 2]], grid: &Grid) -> usi
                 return;
             }
             if distance2 < 1e-6 {
-                // Coincident dots split along a stable axis.
                 total[0] += if index < other_index { -LINK } else { LINK };
                 return;
             }
@@ -596,7 +741,6 @@ fn separate(points: &mut [[f64; 2]], radii: &[f64]) -> usize {
                 } else {
                     (1.0, 0.0)
                 };
-                // Slight over-push so the pass converges in few rounds.
                 let amount = (need - distance) * 0.52;
                 total[0] += ux * amount;
                 total[1] += uy * amount;
@@ -642,8 +786,6 @@ impl Grid {
             (min_x, min_y, max_x, max_y) = (0.0, 0.0, 0.0, 0.0);
         }
         let (span_x, span_y) = ((max_x - min_x).max(0.0), (max_y - min_y).max(0.0));
-        // Wider cells when the points are sparse, so the cell count stays
-        // within a few per point however far the group spreads.
         let budget = count_f64(points.len().saturating_mul(GRID_CELLS_PER_POINT).max(1));
         let sparse = ((span_x + reach) * (span_y + reach) / budget).sqrt();
         self.cell = reach.max(sparse).max(1e-6);
@@ -667,7 +809,6 @@ impl Grid {
             running = running.saturating_add(*start);
             *start = running;
         }
-        // Counting sort: `fill[c]` is the next free slot of cell `c`.
         self.members.clear();
         self.members.resize(points.len(), 0);
         let mut fill = self.starts.clone();
@@ -726,7 +867,6 @@ fn whole(value: f64) -> usize {
     let bits = value.to_bits();
     let exponent = (bits >> 52) & 0x7ff;
     let mantissa = (bits & 0x000f_ffff_ffff_ffff) | 0x0010_0000_0000_0000;
-    // 1 <= value < 2^32, so 1023 <= exponent < 1055 and the shift is < 52.
     let shift = 1075_u64.saturating_sub(exponent);
     usize::try_from(
         mantissa
@@ -761,7 +901,15 @@ fn recentre(points: &mut [[f64; 2]], radii: &[f64]) -> f64 {
 /// Place circles of the given radii without overlap: the first at the
 /// origin, each next one at the first free spot on a widening elliptical
 /// spiral, so large groups sit central and small ones ring the outside.
-fn pack(radii: impl Iterator<Item = f64>) -> Vec<[f64; 2]> {
+fn pack(radii: impl ExactSizeIterator<Item = f64>) -> Vec<[f64; 2]> {
+    if radii.len() <= PACK_GRID_THRESHOLD {
+        return pack_linear(radii);
+    }
+    let radii: Vec<f64> = radii.collect();
+    pack_spatial(&radii).unwrap_or_else(|| pack_linear(radii.iter().copied()))
+}
+
+fn pack_linear(radii: impl Iterator<Item = f64>) -> Vec<[f64; 2]> {
     let mut placed: Vec<([f64; 2], f64)> = Vec::new();
     for radius in radii {
         let centre = placed
@@ -773,6 +921,104 @@ fn pack(radii: impl Iterator<Item = f64>) -> Vec<[f64; 2]> {
         placed.push((centre, radius));
     }
     placed.into_iter().map(|(centre, _)| centre).collect()
+}
+
+fn pack_spatial(radii: &[f64]) -> Option<Vec<[f64; 2]>> {
+    if radii
+        .iter()
+        .any(|radius| !radius.is_finite() || *radius < 0.0)
+    {
+        return None;
+    }
+    let maximum = radii.iter().copied().fold(0.0_f64, f64::max);
+    let cell_size = maximum * 2.0 + PACK_GAP;
+    if !cell_size.is_finite() || cell_size <= 0.0 {
+        return None;
+    }
+    let mut placed = Vec::with_capacity(radii.len());
+    let mut cells: HashMap<(i32, i32), Vec<usize>> = HashMap::new();
+    for &radius in radii {
+        let centre = placed.first().map_or(Some([0.0, 0.0]), |&(_, first)| {
+            free_spot_spatial(&placed, &cells, cell_size, first, radius)
+        });
+        let centre = centre.unwrap_or_else(|| beyond(&placed, radius));
+        let cell = pack_cell(centre, cell_size)?;
+        cells.entry(cell).or_default().push(placed.len());
+        placed.push((centre, radius));
+    }
+    Some(placed.into_iter().map(|(centre, _)| centre).collect())
+}
+
+fn pack_cell(point: [f64; 2], cell_size: f64) -> Option<(i32, i32)> {
+    Some((
+        grid_axis_cell(point[0], cell_size)?,
+        grid_axis_cell(point[1], cell_size)?,
+    ))
+}
+
+fn free_spot_spatial(
+    placed: &[([f64; 2], f64)],
+    cells: &HashMap<(i32, i32), Vec<usize>>,
+    cell_size: f64,
+    first: f64,
+    radius: f64,
+) -> Option<[f64; 2]> {
+    let step = (radius * 0.5).max(LINK * 0.4);
+    let start = first + radius + PACK_GAP;
+    for ring in 0..MAX_RINGS {
+        let distance = start + f64::from(ring) * step;
+        let angle_step = (step / distance).min(TAU / 8.0);
+        let phase = f64::from(ring) * 0.61;
+        for sample in 0..MAX_SAMPLES {
+            let turn = f64::from(sample) * angle_step;
+            if turn >= TAU {
+                break;
+            }
+            let angle = phase + turn;
+            let candidate = [distance * angle.cos() * ASPECT, distance * angle.sin()];
+            if spatial_clear(placed, cells, cell_size, candidate, radius) {
+                return Some(candidate);
+            }
+        }
+    }
+    None
+}
+
+fn spatial_clear(
+    placed: &[([f64; 2], f64)],
+    cells: &HashMap<(i32, i32), Vec<usize>>,
+    cell_size: f64,
+    candidate: [f64; 2],
+    radius: f64,
+) -> bool {
+    let Some((cell_x, cell_y)) = pack_cell(candidate, cell_size) else {
+        return placed.iter().all(|(centre, other)| {
+            (candidate[0] - centre[0]).hypot(candidate[1] - centre[1]) >= radius + other + PACK_GAP
+        });
+    };
+    // Two cells cover the radius bound plus cell-boundary rounding; the exact
+    // circle test below rejects any extra candidates.
+    for dx in -2..=2 {
+        let Some(x) = cell_x.checked_add(dx) else {
+            continue;
+        };
+        for dy in -2..=2 {
+            let Some(y) = cell_y.checked_add(dy) else {
+                continue;
+            };
+            if let Some(indices) = cells.get(&(x, y)) {
+                for &index in indices {
+                    if let Some((centre, other)) = placed.get(index)
+                        && (candidate[0] - centre[0]).hypot(candidate[1] - centre[1])
+                            < radius + other + PACK_GAP
+                    {
+                        return false;
+                    }
+                }
+            }
+        }
+    }
+    true
 }
 
 fn free_spot(placed: &[([f64; 2], f64)], first: f64, radius: f64) -> Option<[f64; 2]> {
@@ -808,4 +1054,71 @@ fn beyond(placed: &[([f64; 2], f64)], radius: f64) -> [f64; 2] {
         .map(|(centre, other)| centre[0] + other)
         .fold(0.0_f64, f64::max);
     [right + radius + PACK_GAP, 0.0]
+}
+
+#[cfg(test)]
+mod hit_grid_tests {
+    use super::*;
+
+    fn layout(points: Vec<[f32; 2]>, radii: Vec<f32>) -> EstateLayout {
+        let hit_grid = HitGrid::build(&points, &radii);
+        EstateLayout {
+            points,
+            radii,
+            hit_grid,
+            ..EstateLayout::default()
+        }
+    }
+
+    #[test]
+    fn grid_hit_tests_match_the_linear_reference_across_cells_and_slop() {
+        let points: Vec<_> = (0..500)
+            .map(|node| {
+                [
+                    to_f32(count_f64(node % 37) * 31.75 - 200.0),
+                    to_f32(count_f64(node / 37) * 29.25 - 100.0),
+                ]
+            })
+            .collect();
+        let radii: Vec<_> = (0..points.len())
+            .map(|node| to_f32(f64::from(DOT_RADIUS) + count_f64(node % 6)))
+            .collect();
+        let layout = layout(points, radii);
+        for slop in [-5.0, 0.0, 4.0, 20.0, 400.0] {
+            for raw_x in (-256..=960).step_by(13) {
+                let x = to_f32(f64::from(raw_x) * 0.75);
+                for y in (-160..=400).step_by(37) {
+                    let y = to_f32(f64::from(y) * 0.75);
+                    assert_eq!(
+                        layout.hit_test(x, y, slop),
+                        layout.hit_test_linear(x, y, slop),
+                        "at ({x}, {y}) with slop {slop}"
+                    );
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn equal_distance_hits_keep_the_lower_node_index_across_cells() {
+        let layout = layout(vec![[33.0, 0.0], [31.0, 0.0]], vec![6.0, 6.0]);
+        assert_eq!(layout.hit_test(32.0, 0.0, 0.0), Some(0));
+        assert_eq!(
+            layout.hit_test(32.0, 0.0, 0.0),
+            layout.hit_test_linear(32.0, 0.0, 0.0)
+        );
+    }
+
+    #[test]
+    fn spatial_packing_matches_the_linear_reference_for_varied_group_sizes() {
+        let varied: Vec<_> = (0..96).map(|index| 6.0 + count_f64(index % 6)).collect();
+        let mut hubs = vec![400.0, 350.0, 120.0];
+        hubs.extend((0..48).map(|index| 6.0 + count_f64(index % 6)));
+        for radii in [vec![10.0; 96], varied, hubs] {
+            assert_eq!(
+                pack_spatial(&radii),
+                Some(pack_linear(radii.iter().copied()))
+            );
+        }
+    }
 }

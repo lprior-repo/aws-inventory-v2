@@ -5,7 +5,7 @@ use inventory_core::{
     inventory::{
         DiscoveryContext, Kind, Observation, Region, RegionId, ResourceKey, UnresolvedReference,
     },
-    record::{Record, ValueRef},
+    record::{Record, RecordRead, ValueRef},
 };
 
 use crate::{SweepError, record, resource_projection};
@@ -40,7 +40,7 @@ pub(super) fn identities(
     identity: record::IdentityContext<'_>,
     plan: &CallablePlan<'_>,
     region: &Region,
-    rows: &[Record],
+    rows: &[impl RecordRead],
     request: &Record,
     contexts: &[DiscoveryContext],
 ) -> Result<Vec<RowIdentity>, SweepError> {
@@ -88,7 +88,7 @@ pub(super) fn observations(
     Ok(observations)
 }
 
-fn check_rows(rows: &[Record], contexts: &[DiscoveryContext]) -> Result<(), SweepError> {
+fn check_rows(rows: &[impl RecordRead], contexts: &[DiscoveryContext]) -> Result<(), SweepError> {
     if rows.len() > MAX_PAGE_ROWS {
         return Err(SweepError::Operation(
             "page exceeds the atomic observation bound",
@@ -133,7 +133,7 @@ fn primary_key(
     identity: record::IdentityContext<'_>,
     plan: &CallablePlan<'_>,
     region: &Region,
-    row: &Record,
+    row: &dyn RecordRead,
     request: &Record,
     ancestry: &DiscoveryContext,
 ) -> Result<ResourceKey, SweepError> {
@@ -150,7 +150,7 @@ fn primary_key(
 }
 
 fn primary_id(
-    row: &Record,
+    row: &dyn RecordRead,
     plan: &CallablePlan<'_>,
     identity: record::IdentityContext<'_>,
     ancestry: &DiscoveryContext,
@@ -170,7 +170,7 @@ fn primary_id(
 fn resource_name(
     catalog: &RuntimeCatalog<'_>,
     kind: &inventory_core::inventory::Kind,
-    row: &Record,
+    row: &dyn RecordRead,
 ) -> Result<Option<Arc<str>>, SweepError> {
     let Some(path) = catalog.name_path(kind) else {
         return Ok(None);

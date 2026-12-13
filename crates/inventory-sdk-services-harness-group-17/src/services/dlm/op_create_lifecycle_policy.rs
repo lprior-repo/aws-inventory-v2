@@ -164,19 +164,16 @@ fn convert_variabletagslist_5661726961626c65546167734c697374_16(value: &inventor
 fn convert_volumetypevalues_566f6c756d655479706556616c756573_16(value: &inventory_core::record::Value) -> Result<String, inventory_sdk_runtime::SdkServiceError> { match value { inventory_core::record::Value::Text(value) => Ok(String::from(value.as_str())), _ => Err(input_value_error("VolumeTypeValues")) } }
 pub(super) fn convert_create_lifecycle_policy(output: &aws_sdk_dlm::operation::create_lifecycle_policy::CreateLifecyclePolicyOutput, exclusions: &inventory_core::record::MemberExclusions) -> Result<inventory_core::record::Record, inventory_sdk_runtime::SdkServiceError> {
     let excluded_fields: &[u32] = &[];
-    let mut fields = std::collections::BTreeMap::new();
-    let field_id = inventory_core::record::FieldId::new(19560).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?;
-    if let Some(member) = output.policy_id.as_ref().filter(|_| !exclusions.contains(field_id) && !excluded_fields.contains(&field_id.value())) {
-        fields.extend(std::iter::once((inventory_core::record::Key::Field(field_id), inventory_core::record::Value::Text(member.to_owned()))));
-    }
-    inventory_core::record::Record::encode(&inventory_core::record::Value::Map(fields)).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)
+    inventory_core::record::Record::encode_text_fields(&[
+        { let id = inventory_core::record::FieldId::new(19560).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?; (id, output.policy_id.as_deref().filter(|_| !exclusions.contains(id) && !excluded_fields.contains(&id.value()))) },
+    ]).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)
 }
 
 
 pub(super) async fn invoke(context: &Context, input: Value) -> Result<Page, SdkServiceError> {
     let client = super::client(context)?;
     let builder = client.create_lifecycle_policy();
-let fields = inventory_sdk_runtime::operation_input_fields(&input, &[5631, 5907, 6077, 7190, 7534, 9779, 9840, 10089, 19550, 22647, 26130, 27120])?;
+let fields = inventory_sdk_runtime::operation_input_fields_sorted(&input, &[5631, 5907, 6077, 7190, 7534, 9779, 9840, 10089, 19550, 22647, 26130, 27120])?;
 let builder = match fields.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(5631).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_copy_tags(Some(convert_copytagsnullable_436f7079546167734e756c6c61626c65_16(field_value)?)), None => builder, };
 let builder = match fields.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(5907).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_create_interval(Some(convert_createinterval_437265617465496e74657276616c_14(field_value)?)), None => builder, };
 let builder = match fields.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(6077).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_cross_region_copy_targets(Some(convert_crossregioncopytargetlist_43726f7373526567696f6e436f70795461726765744c697374_25(field_value)?)), None => builder, };

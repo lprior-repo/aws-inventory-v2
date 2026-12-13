@@ -377,36 +377,61 @@ TypeOK ==
     /\ state.ambiguousSeen \subseteq Items
     /\ state.accountOutstanding \in 0..Cardinality(Items)
 
-ResourceInvariants ==
-    /\ LaneUsage <= QueueCapacity
-    /\ ChannelUsed <= QueueCapacity
-    /\ Len(state.queue) <= QueueCapacity
-    /\ Cardinality(state.byteHeld) <= PayloadCapacity
-    /\ state.byteHeld = {iByte \in Items :
+LaneUsageBound == LaneUsage <= QueueCapacity
+ChannelBound == ChannelUsed <= QueueCapacity
+QueueBound == Len(state.queue) <= QueueCapacity
+PayloadBound == Cardinality(state.byteHeld) <= PayloadCapacity
+ByteOwnership == state.byteHeld = {iByte \in Items :
          state.loc[iByte] \in {"bytes", "slot", "accepted", "queued", "batch"}}
-    /\ Len(state.batch) <= BatchLimit
-    /\ BatchBytes(state.batch) <= BatchByteLimit
-    /\ Cardinality(BatchScopes(state.batch)) = Len(state.batch)
-    /\ \A iQueue \in Items : (state.loc[iQueue] = "queued") <=> (iQueue \in Range(state.queue))
-    /\ \A iBatch \in Items :
-         (state.loc[iBatch] = "batch") <=> (iBatch \in Range(state.batch))
-    /\ state.accountOutstanding = Cardinality({iOutstanding \in state.accepted : state.reported[iOutstanding] = NoOutcome})
-    /\ state.accepted \subseteq
+BatchLengthBound == Len(state.batch) <= BatchLimit
+BatchByteBound == BatchBytes(state.batch) <= BatchByteLimit
+BatchScopeUnique == Cardinality(BatchScopes(state.batch)) = Len(state.batch)
+QueueLocationConsistent == \A iQueue \in Items : (state.loc[iQueue] = "queued") <=> (iQueue \in Range(state.queue))
+PendingBatchItems ==
+    IF state.fallback
+    THEN {state.batch[index] : index \in state.fallbackIndex..Len(state.batch)}
+    ELSE Range(state.batch)
+BatchLocationConsistent ==
+    \A iBatch \in Items : (state.loc[iBatch] = "batch") <=> (iBatch \in PendingBatchItems)
+OutstandingConsistent == state.accountOutstanding = Cardinality({iOutstanding \in state.accepted : state.reported[iOutstanding] = NoOutcome})
+AcceptedAccounted == state.accepted \subseteq
          ({iReported \in Items : state.reported[iReported] # NoOutcome}
           \cup {iActive \in Items : state.loc[iActive] \in {"accepted", "queued", "batch"}})
-    /\ \A iReport \in Items :
+ReportConsistent == \A iReport \in Items :
          /\ state.reportCount[iReport] \in 0..1
          /\ ((state.reportCount[iReport] = 1) <=> (state.reported[iReport] # NoOutcome))
          /\ (state.reported[iReport] # NoOutcome) => iReport \in state.accepted
-    /\ \A iWrite \in state.durable :
+DurableFenced == \A iWrite \in state.durable :
          /\ state.writeCount[iWrite] \in 1..2
          /\ state.writeGeneration[iWrite] = 1
          /\ iWrite \in state.fenceChecked
-    /\ \A iOnce \in Items : state.writeCount[iOnce] <= 1
-    /\ \A iNoReplay \in state.ambiguousSeen : state.replayCount[iNoReplay] = 0
-    /\ \A iLocked \in state.txLocked :
+NoDuplicateWrites == \A iOnce \in Items : state.writeCount[iOnce] <= 1
+AmbiguousNotReplayed == \A iNoReplay \in state.ambiguousSeen : state.replayCount[iNoReplay] = 0
+LocksValid == \A iLocked \in state.txLocked :
          /\ iLocked \in Range(state.txItems)
          /\ state.phase \in {"locked", "committing"}
          /\ state.validatedGeneration[iLocked] = state.currentGeneration[iLocked]
+
+ResourceInvariantsExceptReplay ==
+    /\ LaneUsageBound
+    /\ ChannelBound
+    /\ QueueBound
+    /\ PayloadBound
+    /\ ByteOwnership
+    /\ BatchLengthBound
+    /\ BatchByteBound
+    /\ BatchScopeUnique
+    /\ QueueLocationConsistent
+    /\ BatchLocationConsistent
+    /\ OutstandingConsistent
+    /\ AcceptedAccounted
+    /\ ReportConsistent
+    /\ DurableFenced
+    /\ LocksValid
+
+ResourceInvariants ==
+    /\ ResourceInvariantsExceptReplay
+    /\ NoDuplicateWrites
+    /\ AmbiguousNotReplayed
 
 ====

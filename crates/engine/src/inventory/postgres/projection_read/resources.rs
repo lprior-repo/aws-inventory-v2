@@ -37,3 +37,41 @@ fn decode(row: PgRow) -> Result<ProjectionResource, StoreError> {
             .map_err(|_| StoreError::Invalid("resource content hash length"))?,
     })
 }
+
+/// The single statement observes resources, tags and both edge directions
+/// under one MVCC snapshot. WITH ORDINALITY keeps drain order independent of
+/// the planner's join strategy. Ineligible groups use normal paged delivery.
+pub(in crate::inventory::postgres) async fn isolated(
+    store: &super::PgStore,
+    keys: &[&ResourceKey],
+) -> Result<Vec<ProjectionResource>, StoreError> {
+    if keys.is_empty() || keys.len() > inventory_graph::MAX_ISOLATED_NODES {
+        return Err(StoreError::Invalid(
+            "isolated resource batch exceeds bounds",
+        ));
+    }
+    let rows = sqlx::query(
+        "SELECT r.account,r.region,r.kind,r.id,r.name,r.content_hash
+         FROM UNNEST($1::text[], $2::text[], $3::text[], $4::text[])
+              WITH ORDINALITY AS k(account,region,kind,id,ord)
+         JOIN resources r USING (account,region,kind,id)
+         WHERE octet_length(r.content_hash)=32
+           AND NOT EXISTS (SELECT 1 FROM tags t
+             WHERE (t.account,t.region,t.kind,t.id)=(r.account,r.region,r.kind,r.id))
+           AND NOT EXISTS (SELECT 1 FROM edges e
+             WHERE (e.from_account,e.from_region,e.from_kind,e.from_id)=(r.account,r.region,r.kind,r.id))
+           AND NOT EXISTS (SELECT 1 FROM edges e
+             WHERE (e.to_account,e.to_region,e.to_kind,e.to_id)=(r.account,r.region,r.kind,r.id))
+         ORDER BY k.ord",
+    )
+    .bind(keys.iter().map(|key| key.account.as_str()).collect::<Vec<_>>())
+    .bind(keys.iter().map(|key| key.region.as_str()).collect::<Vec<_>>())
+    .bind(keys.iter().map(|key| key.kind.as_str()).collect::<Vec<_>>())
+    .bind(keys.iter().map(|key| key.id.as_str()).collect::<Vec<_>>())
+    .fetch_all(&store.pool)
+    .await?;
+    if rows.len() != keys.len() {
+        return Ok(Vec::new());
+    }
+    rows.into_iter().map(decode).collect()
+}

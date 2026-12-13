@@ -29,19 +29,16 @@ fn convert_tagvalue_54616756616c7565_8(value: &inventory_core::record::Value) ->
 fn convert_validationmethod_56616c69646174696f6e4d6574686f64_16(value: &inventory_core::record::Value) -> Result<aws_sdk_acm::types::ValidationMethod, inventory_sdk_runtime::SdkServiceError> { match value { inventory_core::record::Value::Text(value) => Ok(aws_sdk_acm::types::ValidationMethod::from(value.as_str())), _ => Err(input_value_error("ValidationMethod")) } }
 pub(super) fn convert_request_certificate(output: &aws_sdk_acm::operation::request_certificate::RequestCertificateOutput, exclusions: &inventory_core::record::MemberExclusions) -> Result<inventory_core::record::Record, inventory_sdk_runtime::SdkServiceError> {
     let excluded_fields: &[u32] = &[];
-    let mut fields = std::collections::BTreeMap::new();
-    let field_id = inventory_core::record::FieldId::new(3881).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?;
-    if let Some(member) = output.certificate_arn.as_ref().filter(|_| !exclusions.contains(field_id) && !excluded_fields.contains(&field_id.value())) {
-        fields.extend(std::iter::once((inventory_core::record::Key::Field(field_id), inventory_core::record::Value::Text(member.to_owned()))));
-    }
-    inventory_core::record::Record::encode(&inventory_core::record::Value::Map(fields)).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)
+    inventory_core::record::Record::encode_text_fields(&[
+        { let id = inventory_core::record::FieldId::new(3881).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?; (id, output.certificate_arn.as_deref().filter(|_| !exclusions.contains(id) && !excluded_fields.contains(&id.value()))) },
+    ]).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)
 }
 
 
 pub(super) async fn invoke(context: &Context, input: Value) -> Result<Page, SdkServiceError> {
     let client = super::client(context)?;
     let builder = client.request_certificate();
-let fields = inventory_sdk_runtime::operation_input_fields(&input, &[3885, 8294, 8323, 12322, 14144, 15616, 18282, 26573, 27120, 29599, 49225, 49695])?;
+let fields = inventory_sdk_runtime::operation_input_fields_sorted(&input, &[3885, 8294, 8323, 12322, 14144, 15616, 18282, 26573, 27120, 29599, 49225, 49695])?;
 let builder = match fields.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(3885).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_certificate_authority_arn(Some(convert_pcaarn_50636141726e_6(field_value)?)), None => builder, };
 let builder = match fields.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(8294).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_domain_name(Some(convert_domainnamestring_446f6d61696e4e616d65537472696e67_16(field_value)?)), None => return Err(input_value_error("missing required field DomainName")), };
 let builder = match fields.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(8323).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_domain_validation_options(Some(convert_domainvalidationoptionlist_446f6d61696e56616c69646174696f6e4f7074696f6e4c697374_26(field_value)?)), None => builder, };

@@ -1,33 +1,35 @@
-use crate::data::{Graph as DataGraph, Row};
+use crate::data::{Edge, Graph as DataGraph, Row};
 use std::collections::BTreeSet;
 
 use super::graph::{DagGraph, NodeKind, truncate_label};
 
 pub fn from_data_graph(source: &DataGraph) -> DagGraph {
-    let mut dag = DagGraph::default();
-    let mut rows: Vec<&Row> = source.nodes.iter().collect();
-    rows.sort_by(|left, right| {
-        (&left.account, &left.region, &left.kind, &left.id).cmp(&(
-            &right.account,
-            &right.region,
-            &right.kind,
-            &right.id,
-        ))
-    });
-    for row in rows {
-        add_row(&mut dag, row);
-    }
-    add_resource_edges(&mut dag, source);
+    let mut dag = project(source.nodes.iter().collect(), source.edges.iter(), false);
     add_tag_affiliations(&mut dag, source);
     dag
 }
 
-/// Project a relationship subgraph without inserting account, region, or kind
-/// containment nodes. This keeps investigation overlays focused on real
-/// resource-to-resource edges.
+/// Project only the resource relationships in an investigation overlay.
 pub fn from_relationship_graph(source: &DataGraph) -> DagGraph {
+    let mut dag = project(source.nodes.iter().collect(), source.edges.iter(), true);
+    add_tag_affiliations(&mut dag, source);
+    dag
+}
+
+pub fn from_filtered(view: crate::data::FilteredGraph<'_>) -> (DagGraph, bool) {
+    let relationships = has_relationship(view.nodes.iter().copied(), view.edges.iter().copied());
+    (
+        project(view.nodes, view.edges.into_iter(), relationships),
+        relationships,
+    )
+}
+
+fn project<'a>(
+    mut rows: Vec<&Row>,
+    edges: impl Iterator<Item = &'a Edge>,
+    relationships: bool,
+) -> DagGraph {
     let mut dag = DagGraph::default();
-    let mut rows: Vec<&Row> = source.nodes.iter().collect();
     rows.sort_by(|left, right| {
         (&left.account, &left.region, &left.kind, &left.id).cmp(&(
             &right.account,
@@ -37,14 +39,25 @@ pub fn from_relationship_graph(source: &DataGraph) -> DagGraph {
         ))
     });
     for row in rows {
-        dag.add_node(
-            NodeKind::from_facet(&row.kind),
-            &row.key,
-            resource_card_label(row),
-        );
+        if relationships {
+            dag.add_node(
+                NodeKind::from_facet(&row.kind),
+                &row.key,
+                resource_card_label(row),
+            );
+        } else {
+            add_row(&mut dag, row);
+        }
     }
-    add_relationship_edges(&mut dag, source);
-    add_tag_affiliations(&mut dag, source);
+    for edge in edges {
+        if let (Some(from), Some(to)) = (dag.index_of(&edge.from), dag.index_of(&edge.to)) {
+            if relationships {
+                dag.add_relationship_edge(from, to, edge.label.clone(), edge.provenance.clone());
+            } else {
+                dag.add_overlay_edge(from, to, edge.label.clone(), edge.provenance.clone());
+            }
+        }
+    }
     dag
 }
 
@@ -77,15 +90,15 @@ fn resource_card_label(row: &Row) -> String {
 }
 
 pub fn relationship_first(source: &DataGraph) -> bool {
-    let keys = source
-        .nodes
-        .iter()
-        .map(|row| row.key.as_str())
-        .collect::<BTreeSet<_>>();
-    source
-        .edges
-        .iter()
-        .any(|edge| keys.contains(edge.from.as_str()) && keys.contains(edge.to.as_str()))
+    has_relationship(source.nodes.iter(), source.edges.iter())
+}
+
+fn has_relationship<'a>(
+    rows: impl Iterator<Item = &'a Row>,
+    mut edges: impl Iterator<Item = &'a Edge>,
+) -> bool {
+    let keys = rows.map(|row| row.key.as_str()).collect::<BTreeSet<_>>();
+    edges.any(|edge| keys.contains(edge.from.as_str()) && keys.contains(edge.to.as_str()))
 }
 
 fn add_row(dag: &mut DagGraph, row: &Row) {
@@ -118,26 +131,6 @@ fn add_containment(dag: &mut DagGraph, row: &Row) -> Option<(usize, usize, usize
     add_containment_edge(dag, account, region);
     add_containment_edge(dag, region, kind);
     Some((account, region, kind))
-}
-
-fn add_resource_edges(dag: &mut DagGraph, source: &DataGraph) {
-    for edge in &source.edges {
-        let from = dag.index_of(&edge.from);
-        let to = dag.index_of(&edge.to);
-        if let (Some(from), Some(to)) = (from, to) {
-            dag.add_overlay_edge(from, to, edge.label.clone(), edge.provenance.clone());
-        }
-    }
-}
-
-fn add_relationship_edges(dag: &mut DagGraph, source: &DataGraph) {
-    for edge in &source.edges {
-        let from = dag.index_of(&edge.from);
-        let to = dag.index_of(&edge.to);
-        if let (Some(from), Some(to)) = (from, to) {
-            dag.add_relationship_edge(from, to, edge.label.clone(), edge.provenance.clone());
-        }
-    }
 }
 
 fn add_containment_edge(dag: &mut DagGraph, from: usize, to: usize) {

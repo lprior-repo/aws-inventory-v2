@@ -136,8 +136,81 @@ fn page_size_at_either_bound_is_accepted() -> TestResult {
 fn default_idle_pool_size_is_independent_of_machine_connection_capacity() -> TestResult {
     let (idle_timeout, pool_idle_per_host) = pool_settings(&config())?;
     assert_eq!(idle_timeout, Duration::from_secs(90));
-    assert_eq!(pool_idle_per_host, DEFAULT_POOL_IDLE_PER_HOST);
+    assert_eq!(pool_idle_per_host, usize::MAX);
     Ok(())
+}
+
+#[test]
+fn standalone_setup_deadline_extends_only_the_default_stream_grace() -> TestResult {
+    use aws_types::{SdkConfig, sdk_config::StalledStreamProtectionConfig};
+    for timeout in [None, Some(Duration::from_secs(5))] {
+        let sdk = collection::standalone_sdk_config(SdkConfig::builder().build(), timeout);
+        assert!(sdk.stalled_stream_protection().is_none());
+    }
+    let timeout = Duration::from_millis(5_001);
+    let sdk = collection::standalone_sdk_config(SdkConfig::builder().build(), Some(timeout));
+    let policy = sdk
+        .stalled_stream_protection()
+        .ok_or("missing stall policy")?;
+    assert!(policy.upload_enabled() && policy.download_enabled());
+    assert_eq!(policy.grace_period(), timeout);
+    for custom in [
+        StalledStreamProtectionConfig::disabled(),
+        StalledStreamProtectionConfig::enabled()
+            .upload_enabled(false)
+            .grace_period(Duration::from_secs(2))
+            .build(),
+    ] {
+        let sdk = SdkConfig::builder()
+            .stalled_stream_protection(custom.clone())
+            .build();
+        let bound = collection::standalone_sdk_config(sdk, Some(timeout));
+        let policy = bound
+            .stalled_stream_protection()
+            .ok_or("lost custom policy")?;
+        assert_eq!(policy.upload_enabled(), custom.upload_enabled());
+        assert_eq!(policy.download_enabled(), custom.download_enabled());
+        assert_eq!(policy.grace_period(), custom.grace_period());
+    }
+    Ok(())
+}
+
+#[tokio::test]
+async fn standalone_setup_deadline_is_independent_of_idle_reuse_and_admission() -> TestResult {
+    let settings = SweepConfig {
+        idle_timeout: Some(Duration::from_millis(567)),
+        ..config()
+    };
+    for (requested, expected) in [
+        (None, 3_000),
+        (Some(1), 1),
+        (Some(10_000), 10_000),
+        (Some(30_000), 30_000),
+    ] {
+        let options = transport_options(&settings, requested.map(Duration::from_millis)).await?;
+        assert_eq!(options.connect_timeout, Duration::from_millis(expected));
+        assert_eq!(options.pool_idle_timeout, settings.idle_timeout);
+        assert_eq!(options.max_connections, None);
+        assert_eq!(options.max_idle_per_host, usize::MAX);
+    }
+    Ok(())
+}
+
+#[tokio::test]
+async fn standalone_setup_deadline_rejects_invalid_durations_before_loading_trust_roots() {
+    for timeout in [
+        Duration::ZERO,
+        Duration::from_nanos(999_999),
+        Duration::new(30, 1),
+        Duration::MAX,
+    ] {
+        assert!(matches!(
+            StandaloneTransport::with_connect_timeout(config(), Some(timeout)).await,
+            Err(SweepError::InvalidConfig(
+                "connection setup timeout must be between 1 ms and 30 seconds"
+            ))
+        ));
+    }
 }
 
 #[test]

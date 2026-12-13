@@ -24,7 +24,6 @@ fn op_code(path: &str) -> Option<(u8, &'static str)> {
     match path {
         "/ListViews" => Some((0, "ListViews")),
         "/ListResources" => Some((1, "ListResources")),
-        // awsQuery / ec2Query: POST / with the operation in the form body.
         "/" => Some((255, "query")),
         _ => None,
     }
@@ -68,7 +67,6 @@ async fn serve<S: AsyncRead + AsyncWrite + Unpin>(
 ) -> std::io::Result<()> {
     let mut buf: Vec<u8> = Vec::with_capacity(16 * 1024);
     loop {
-        // Read one full request (head + Content-Length body).
         let (code, head, len) = loop {
             if let Some(parsed) = {
                 let mut headers = [httparse::EMPTY_HEADER; 32];

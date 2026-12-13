@@ -71,8 +71,6 @@ impl ViewTransform {
         };
         let scale = f64::from(fit.clamp(min_scale.min(MAX_SCALE), MAX_SCALE));
         let content = dvec2(f64::from(width) * scale, f64::from(height) * scale);
-        // A graph too big even at MIN_SCALE starts at its top-left corner,
-        // inset by the same margin a fitting graph gets.
         let inset = f64::from(FIT_MARGIN);
         Self {
             scale: f32_of(scale),
@@ -199,7 +197,6 @@ mod tests {
 
     #[test]
     fn graph_flung_off_any_edge_keeps_a_visible_strip() {
-        // 1000 × 600 world at 0.5 is 500 × 300 on screen.
         let left_up = at(-5_000.0, -5_000.0).kept_in_view(CANVAS, 1000.0, 600.0, 48.0);
         assert_eq!(left_up.offset, dvec2(48.0 - 500.0, 48.0 - 300.0));
         let right_down = at(5_000.0, 5_000.0).kept_in_view(CANVAS, 1000.0, 600.0, 48.0);
@@ -214,7 +211,6 @@ mod tests {
 
     #[test]
     fn a_lower_floor_frames_a_world_the_shared_floor_cannot() {
-        // 20 000 world units wide needs ~0.045 to fit 960 px.
         let fit = ViewTransform::fit_scale(CANVAS, 20_000.0, 2_000.0).unwrap_or(1.0);
         assert!(fit < super::MIN_SCALE);
         assert_eq!(

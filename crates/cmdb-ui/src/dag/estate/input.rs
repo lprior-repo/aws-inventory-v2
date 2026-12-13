@@ -20,8 +20,6 @@ pub(super) fn handle_event(map: &mut EstateMap, cx: &mut Cx, event: &Event) {
     match event.hits_with_capture_overload(cx, area, true) {
         Hit::FingerDown(fe) if fe.is_primary_hit() => {
             map.camera.stop();
-            // A new press starts a new click; only its own first tap may be
-            // opened by a double-click.
             if fe.tap_count <= 1 {
                 map.tap_key = None;
             }
@@ -109,7 +107,6 @@ fn release(map: &mut EstateMap, cx: &mut Cx, fe: &FingerUpEvent) {
             map.tap_key = node.and_then(|node| map.model.key(node)).map(str::to_owned);
             select(map, cx, node);
         }
-        // The first tap's dot: a double-click opens what was just selected.
         2 => {
             if let Some(key) = map.tap_key.clone() {
                 cx.widget_action(

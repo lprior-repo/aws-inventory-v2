@@ -48,8 +48,6 @@ pub(super) async fn analyze(prepared: &Prepared, cancel: &CancellationToken) -> 
         }).await.context("statistics refresh exceeded client deadline")?
     })
     .await;
-    // A disconnected ANALYZE cannot delay report generation indefinitely even
-    // when the network fails during shutdown. Server statement_timeout remains.
     let closed = tokio::time::timeout(prepared.reader.acquire_timeout, connection.close()).await;
     result?;
     closed.context("closing statistics connection exceeded deadline")??;
@@ -85,9 +83,6 @@ pub(super) async fn verify_and_export(
     let width = usize::try_from(prepared.reader.max_connections)?;
     let digest = collected.catalog_digest.as_str();
     let phase = Instant::now();
-    // Owned account IDs and a concrete Send boundary avoid higher-ranked
-    // borrowed async-fn lifetimes in the dispatcher. Mapping stays lazy: at
-    // most `width` of these cold postprocessing jobs are allocated.
     let checks = stream::iter(collected.accounts.iter().cloned())
         .map(|account| -> BoxFuture<'_, Result<AccountCheck>> {
             Box::pin(async move { check(reader, &account, digest, cancel).await })
@@ -122,8 +117,6 @@ async fn export_all(
     super::files::create_directory(&prepared.directory.join("exports")).await?;
     let stop = cancel.child_token();
     let stopping = &stop;
-    // On one failure, cancel the other exporters and await their cleanup. Keep
-    // every successfully published receipt, including concurrent completions.
     let (exports, failure) = stream::iter(collected.accounts.iter().cloned())
         .map(|account| -> BoxFuture<'_, Result<AccountExport>> {
             Box::pin(async move { export(reader, &account, prepared, digest, stopping).await })

@@ -41,7 +41,7 @@ async fn memory_shadow_rejects_partial_and_existing_account_without_changing_pub
             assert_eq!(other.account().as_str(), OTHER_ACCOUNT);
             store.publish_memory_shadow(other).await?;
             let other_rows = snapshot(url, OTHER_ACCOUNT).await?;
-            assert_published(&other_rows, &other_sweep);
+            assert_published(&other_rows, &other_sweep, OTHER_ACCOUNT);
             assert_eq!(snapshot(url, ACCOUNT).await?, empty);
 
             let fresh_sweep = fresh.sweep().as_str().to_owned();
@@ -50,7 +50,7 @@ async fn memory_shadow_rejects_partial_and_existing_account_without_changing_pub
                 .await?;
             store.publish_memory_shadow(fresh).await?;
             let fresh_rows = snapshot(url, ACCOUNT).await?;
-            assert_published(&fresh_rows, &fresh_sweep);
+            assert_published(&fresh_rows, &fresh_sweep, ACCOUNT);
             assert!(matches!(
                 store
                     .validate_memory_shadow_account(duplicate.account())
@@ -190,7 +190,9 @@ async fn snapshot(url: &str, account: &str) -> TestResult<Vec<SnapshotRow>> {
     Ok(rows)
 }
 
-fn assert_published(rows: &[SnapshotRow], sweep: &str) {
+fn assert_published(rows: &[SnapshotRow], sweep: &str, account: &str) {
+    let one = format!("arn:aws:sqs:us-east-1:{account}:queue-one");
+    let two = format!("arn:aws:sqs:us-east-1:{account}:queue-two");
     let keys: Vec<_> = rows
         .iter()
         .map(|(kind, key, _)| (kind.as_str(), key.as_str()))
@@ -199,10 +201,10 @@ fn assert_published(rows: &[SnapshotRow], sweep: &str) {
         keys,
         [
             ("marker", sweep),
-            ("resource", "arn:aws:sqs:us-east-1:123456789012:queue-one"),
-            ("resource", "arn:aws:sqs:us-east-1:123456789012:queue-two"),
-            ("scope", "arn:aws:sqs:us-east-1:123456789012:queue-one"),
-            ("scope", "arn:aws:sqs:us-east-1:123456789012:queue-two"),
+            ("resource", one.as_str()),
+            ("resource", two.as_str()),
+            ("scope", one.as_str()),
+            ("scope", two.as_str()),
         ]
     );
 }

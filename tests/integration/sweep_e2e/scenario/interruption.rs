@@ -65,7 +65,16 @@ async fn crash_preserves_checkpoint(environment: &Environment) -> Result<()> {
         std::time::Duration::ZERO,
     )
     .await?;
-    let checkpoint = interrupt(&mut proxy, environment, &database, Stop::Crash).await?;
+    let live = interrupt(&mut proxy, environment, &database, Stop::Crash).await?;
+    // Other scopes can commit between observing the blocked page and SIGKILL.
+    // Isolate the effects of the rejected takeover using the post-crash state.
+    let checkpoint = state::active_checkpoint(&database).await?;
+    ensure!(
+        checkpoint.sweep_id == live.sweep_id
+            && checkpoint.resources_observed >= live.resources_observed
+            && checkpoint.work_pending > 0,
+        "crash lost committed progress or the pending sweep"
+    );
     let before = state::checkpoint_snapshot(&database).await?;
     run_cli_lease_blocked(environment, &sweep_args(environment, &database, 100, true)?).await?;
     ensure!(
@@ -132,11 +141,10 @@ async fn observe_checkpoint(
     database: &Database,
 ) -> Result<state::ActiveCheckpoint> {
     let observed = proxy.wait_for_continuation().await?;
-    ensure!(
-        (observed.action == "DescribeVpcs" || observed.action == "DescribeSubnets")
-            && !observed.token.is_empty(),
-        "barrier must observe a native AWS EC2 continuation token"
-    );
+    use sqlx::Connection;
+    let mut connection = sqlx::PgConnection::connect(database.url()).await?;
+    wait_for_page_commit(&mut connection, &observed).await?;
+    connection.close().await?;
     let active = state::active_checkpoint(database).await?;
     ensure!(
         active.resources_observed > 0 && active.work_pending > 0,

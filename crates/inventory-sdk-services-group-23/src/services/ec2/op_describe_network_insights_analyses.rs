@@ -33,7 +33,7 @@ pub(super) fn convert_describe_network_insights_analyses(output: &aws_sdk_ec2::o
 pub(super) async fn invoke(context: &Context, input: Value) -> Result<Page, SdkServiceError> {
     let client = super::client(context)?;
     let builder = client.describe_network_insights_analyses();
-let fields = inventory_sdk_runtime::operation_input_fields(&input, &[1178, 1193, 8393, 10655, 16053, 17294, 17297, 17477])?;
+let fields = inventory_sdk_runtime::operation_input_fields_sorted(&input, &[1178, 1193, 8393, 10655, 16053, 17294, 17297, 17477])?;
 let builder = match fields.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(1178).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_analysis_end_time(Some(convert_milliseconddatetime_4d696c6c697365636f6e644461746554696d65_19(field_value)?)), None => builder, };
 let builder = match fields.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(1193).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_analysis_start_time(Some(convert_milliseconddatetime_4d696c6c697365636f6e644461746554696d65_19(field_value)?)), None => builder, };
 let builder = match fields.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(8393).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_dry_run(Some(convert_boolean_426f6f6c65616e_7(field_value)?)), None => builder, };

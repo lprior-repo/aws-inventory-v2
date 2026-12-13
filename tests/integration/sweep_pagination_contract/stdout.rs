@@ -23,7 +23,7 @@ pub(super) fn assert(actual: &str, expected: &Summary) -> Result<()> {
         lines.next().is_none(),
         "unexpected stdout after diagnostics"
     );
-    assert_eq!(actual, golden);
+    check_eq!(actual, golden);
     ensure!(
         summary.starts_with("resource_writes_scope=invocation "),
         "summary scope missing"
@@ -133,10 +133,13 @@ fn write_metrics(golden: &mut String, actual: &str, expected: &Summary) -> Resul
             match text.parse::<u64>() {
                 Ok(value) => {
                     if let Some(expected_value) = expected_value {
-                        assert_eq!(value, expected_value, "{name}");
+                        check_eq!(value, expected_value, "{name}");
                     }
                     if name == "bytes_read" {
                         ensure!(value > 0, "TLS responses must contribute bytes_read");
+                    }
+                    if name == "handshake_p99_ns" {
+                        ensure!(value > 0, "loopback TLS must record a handshake");
                     }
                 }
                 Err(_)
@@ -156,7 +159,11 @@ fn write_metrics(golden: &mut String, actual: &str, expected: &Summary) -> Resul
         "invalid process_metrics status"
     );
     ensure!(
-        fields.len() == expectations(expected).len() + 1,
+        fields.len()
+            == expectations(expected)
+                .len()
+                .checked_add(1)
+                .context("metrics field count overflow")?,
         "unexpected metrics field"
     );
     writeln!(golden, " process_metrics={status}")?;
@@ -190,7 +197,7 @@ fn is_transport_metric(name: &str) -> bool {
     )
 }
 
-fn expectations(expected: &Summary) -> [Field; 24] {
+fn expectations(expected: &Summary) -> [Field; 30] {
     [
         ("bootstrap_ms", None),
         ("seed_ms", None),
@@ -205,6 +212,12 @@ fn expectations(expected: &Summary) -> [Field; 24] {
         ("bytes_read", None),
         ("handshake_ns", None),
         ("hosts", None),
+        ("network_timeouts", Some(0)),
+        ("dns_deadlines", Some(0)),
+        ("tcp_deadlines", Some(0)),
+        ("tls_deadlines", Some(0)),
+        ("connection_admission_wait_ns", Some(0)),
+        ("handshake_p99_ns", None),
         ("request_errors", Some(0)),
         ("pages", Some(expected.pages)),
         ("decode_ns", None),

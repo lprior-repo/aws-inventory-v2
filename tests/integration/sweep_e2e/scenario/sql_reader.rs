@@ -41,8 +41,14 @@ async fn read_committed(owner: &mut PgConnection, url: &str, role: &str) -> Resu
     )))
     .execute(&mut *owner)
     .await?;
+    // The proxy blocks HTTP, but a different EC2 page may still be committing.
+    // Keep one committed prefix stable across the owner, reader and SQL CLI.
+    let mut gate = owner.begin().await?;
+    sqlx::query("LOCK TABLE inventory.resources IN SHARE MODE")
+        .execute(&mut *gate)
+        .await?;
     let expected: i64 = sqlx::query_scalar("SELECT count(*) FROM inventory.resources")
-        .fetch_one(&mut *owner)
+        .fetch_one(&mut *gate)
         .await?;
     ensure!(
         expected > 0,
@@ -60,7 +66,9 @@ async fn read_committed(owner: &mut PgConnection, url: &str, role: &str) -> Resu
         rows.rows == vec![vec![SqlValue::Int(expected)]],
         "the reader must see all resources committed at the paused checkpoint"
     );
-    verify_cli(&reader_url, expected).await
+    verify_cli(&reader_url, expected).await?;
+    gate.rollback().await?;
+    Ok(())
 }
 
 pub(super) fn reader_url(url: &str, role: &str) -> Result<String> {

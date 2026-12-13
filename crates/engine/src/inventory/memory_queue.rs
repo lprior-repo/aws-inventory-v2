@@ -10,7 +10,8 @@ use std::{
 };
 
 type Key = Arc<[u8]>;
-type OrderKey = ([u8; 16], Key);
+type Priority = (std::cmp::Reverse<bool>, [u8; 16]);
+type OrderKey = (Priority, Key);
 
 fn scope_priority(scope: &[u8]) -> [u8; 16] {
     Md5::digest(scope).into()
@@ -34,7 +35,7 @@ pub(super) struct Queue {
 
 struct Entry {
     work: WorkSpec,
-    priority: [u8; 16],
+    priority: Priority,
     generation: i64,
     history: BTreeSet<[u8; 32]>,
     outcome: Option<ScopeOutcome>,
@@ -106,7 +107,10 @@ impl Queue {
             ]
             .into_iter()
             .try_fold(bytes, |total, count| self.add_bytes(total, count))?;
-            let priority = scope_priority(&encoded);
+            let priority = (
+                std::cmp::Reverse(work.early_start()),
+                scope_priority(&encoded),
+            );
             staged.insert(
                 Key::from(encoded),
                 Entry {
@@ -130,9 +134,9 @@ impl Queue {
         }
     }
 
-    // The durable queue prioritizes (last_complete, md5(scope_key)::uuid,
-    // scope_key). Fresh work has the same last_complete; due leases and ready
-    // work compete by that same stable digest order, then return typed order.
+    // The durable queue prioritizes (last_complete, early_start DESC, md5(scope_key)::uuid,
+    // scope_key). Within each priority, expired and ready work compete by
+    // the same stable digest order. Leases return in typed order.
     pub(super) fn claim(
         &mut self,
         sweep: &SweepId,
@@ -209,11 +213,13 @@ impl Queue {
                 key,
                 WorkLease {
                     sweep: self.sweep.clone(),
-                    scope: entry.work.scope().clone(),
+                    payload: super::work::LeasePayload::from_shared_context(
+                        entry.work.scope().clone(),
+                        entry.work.bindings.clone(),
+                        entry.work.context.clone(),
+                    ),
                     generation,
-                    token: entry.work.token.clone(),
-                    bindings: entry.work.bindings.clone(),
-                    context: entry.work.context.clone(),
+                    token: entry.work.token.as_deref().map(Arc::from),
                     lease_until_ms: until,
                     pending_work: depth,
                     coordinator: None,
@@ -309,7 +315,7 @@ impl Queue {
             let priority = self
                 .entries
                 .get(&key)
-                .map_or([0; 16], |entry| entry.priority);
+                .map_or_else(Priority::default, |entry| entry.priority);
             self.ready.insert((priority, key));
             None
         };
@@ -440,9 +446,9 @@ impl Queue {
         let current_until = self.leased.get(key).copied();
         if current_until.is_none()
             || entry.generation != lease.generation
-            || entry.work.token != lease.token
-            || entry.work.bindings != lease.bindings
-            || entry.work.context != lease.context
+            || entry.work.token.as_deref() != lease.token()
+            || entry.work.bindings != lease.bindings()
+            || entry.work.context != lease.context()
             || at.is_some_and(|at| current_until.is_some_and(|until| at >= until))
         {
             return Err(StoreError::StaleLease);
@@ -456,7 +462,7 @@ impl Queue {
         let priority = self
             .entries
             .get(key)
-            .map_or([0; 16], |entry| entry.priority);
+            .map_or_else(Priority::default, |entry| entry.priority);
         self.expired.remove(&(priority, Arc::clone(key)));
         if let Some(old) = self.leased.insert(Arc::clone(key), deadline) {
             self.by_expiry.remove(&(old, Arc::clone(key)));
@@ -468,7 +474,7 @@ impl Queue {
         let priority = self
             .entries
             .get(key)
-            .map_or([0; 16], |entry| entry.priority);
+            .map_or_else(Priority::default, |entry| entry.priority);
         self.expired.remove(&(priority, Arc::clone(key)));
         if let Some(deadline) = self.leased.remove(key) {
             self.by_expiry.remove(&(deadline, Arc::clone(key)));

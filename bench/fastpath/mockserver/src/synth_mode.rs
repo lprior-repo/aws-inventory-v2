@@ -579,8 +579,6 @@ fn route(st: &State, head: &Head, body: &[u8]) -> Routed {
     }
     let counter = st.requests.fetch_add(1, Ordering::Relaxed);
     let rid = request_id(counter);
-    // Every other error carries the namespace (awsJson `__type`), as real services do for
-    // some of them.
     let prefixed = rid.ends_with(['1', '3', '5', '7', '9', 'b', 'd', 'f']);
     let sig = match check_sigv4(head) {
         Ok(sig) => sig,
@@ -741,7 +739,6 @@ fn sharded_reply(st: &State, entry: &Op, scope: Scope, head: &Head, body: &[u8])
     let region = st.catalog.regions[i].as_str();
     let base = mix(st.seed, fnv(region) ^ fnv(entry.table) ^ fnv(&entry.name));
     let total = st.catalog.items(entry, scope);
-    // The item member, the value of each item, and the items the request selects.
     let (member, values, matched): (&str, Vec<String>, Vec<usize>) = match shard {
         fastpath::shard::Shard::Filter { name, prefix } => {
             let Some(member) = shard::id_member(name) else {
@@ -771,7 +768,6 @@ fn sharded_reply(st: &State, entry: &Op, scope: Scope, head: &Head, body: &[u8])
                     }
                 })
                 .collect();
-            // DescribeLogGroups lists in ASCII order of name, unless the mock is told otherwise.
             if !st.unsorted_log_groups {
                 matched.sort_by(|&a, &b| names[a].cmp(&names[b]));
             }
@@ -1437,7 +1433,6 @@ mod tests {
     fn route_table_ids(st: &State, request: &str) -> Vec<String> {
         let mut ids = Vec::new();
         let mut form = request.to_owned();
-        // The fixture fits comfortably within this many pages even without a filter.
         for _ in 0..16 {
             let head = signed_form_head(
                 "ec2.us-east-1.amazonaws.com",
@@ -1448,7 +1443,6 @@ mod tests {
             let answer = handle(st, &head, form.as_bytes());
             let text = std::str::from_utf8(&answer.body).expect("XML body");
             assert_eq!(answer.status, 200, "{text}");
-            // Associations also carry a routeTableId but are not themselves listed rows.
             let rows = text
                 .split("<associationSet>")
                 .enumerate()

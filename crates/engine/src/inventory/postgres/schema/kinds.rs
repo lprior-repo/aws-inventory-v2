@@ -4,13 +4,15 @@ use inventory_core::inventory::{KindSchema, ScalarType};
 use sqlx::{PgPool, Postgres, Transaction};
 use std::sync::Arc;
 
+pub(super) const BATCH_SIZE: usize = 500;
+
 pub(super) async fn create_batch(
     pool: &PgPool,
     schemas: &[Arc<KindSchema>],
 ) -> Result<(), StoreError> {
     let mut tx = pool.begin().await?;
     lock(&mut tx).await?;
-    let present: Vec<String> =
+    let mut present: Vec<String> =
         sqlx::query_scalar("SELECT kind FROM inventory.kind_schemas WHERE kind=ANY($1)")
             .bind(
                 schemas
@@ -20,14 +22,16 @@ pub(super) async fn create_batch(
             )
             .fetch_all(&mut *tx)
             .await?;
+    present.sort_unstable();
     let mut ddl = sqlx::QueryBuilder::new("");
     let mut kinds = Vec::new();
     let mut tables = Vec::new();
     let mut definitions = Vec::new();
-    for schema in schemas
-        .iter()
-        .filter(|schema| !present.iter().any(|kind| kind == schema.kind().as_str()))
-    {
+    for schema in schemas.iter().filter(|schema| {
+        present
+            .binary_search_by(|kind| kind.as_str().cmp(schema.kind().as_str()))
+            .is_err()
+    }) {
         append_definition(&mut ddl, schema)?;
         kinds.push(schema.kind().as_str());
         tables.push(schema.table().as_str());
@@ -35,12 +39,17 @@ pub(super) async fn create_batch(
     }
     if !kinds.is_empty() {
         sqlx::raw_sql(ddl.into_sql()).execute(&mut *tx).await?;
-        sqlx::query("INSERT INTO inventory.kinds(kind,table_name) SELECT * FROM UNNEST($1::text[],$2::text[])")
-            .bind(&kinds)
-            .bind(&tables)
-            .execute(&mut *tx)
-            .await?;
-        sqlx::query("INSERT INTO inventory.kind_schemas(kind,table_name,definition) SELECT * FROM UNNEST($1::text[],$2::text[],$3::bytea[])")
+        // Both catalogs consume exactly the same bounded batch. Keep kind
+        // membership as the dependency of the schema insert and bind the
+        // strings once. DDL and metadata still roll back together.
+        sqlx::query(
+            "WITH input AS MATERIALIZED (
+                SELECT * FROM UNNEST($1::text[],$2::text[],$3::bytea[]) i(kind,table_name,definition)
+             ), inserted AS (
+                INSERT INTO inventory.kinds(kind,table_name) SELECT kind,table_name FROM input RETURNING kind
+             ) INSERT INTO inventory.kind_schemas(kind,table_name,definition)
+             SELECT i.kind,i.table_name,i.definition FROM input i JOIN inserted USING(kind)",
+        )
             .bind(kinds)
             .bind(tables)
             .bind(definitions)
@@ -99,3 +108,6 @@ fn scalar_type(scalar: ScalarType) -> &'static str {
         ScalarType::Timestamp => "timestamptz",
     }
 }
+
+#[cfg(test)]
+mod probe;

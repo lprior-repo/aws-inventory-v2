@@ -27,7 +27,7 @@ QueueUrl = { from = "queue", path = "QueueUrl" }
 AttributeNames = ["QueueArn"]
 
 [[step]]
-id = "role"
+id = "setup_role"
 service = "iam"
 operation = "CreateRole"
 kind = ""
@@ -46,4 +46,4 @@ GroupName = "inventory-thin-scheduler"
 ScheduleExpression = "rate(1 day)"
 State = "DISABLED"
 FlexibleTimeWindow = { Mode = "OFF" }
-Target = { Arn = { from = "queue_metadata", path = "Attributes.QueueArn" }, RoleArn = { from = "role", path = "Role.Arn" } }
+Target = { Arn = { from = "queue_metadata", path = "Attributes.QueueArn" }, RoleArn = { from = "setup_role", path = "Role.Arn" } }

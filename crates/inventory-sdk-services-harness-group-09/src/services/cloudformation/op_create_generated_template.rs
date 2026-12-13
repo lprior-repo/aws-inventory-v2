@@ -20,12 +20,9 @@ fn convert_generatedtemplatedeletionpolicy_47656e65726174656454656d706c617465446
 fn convert_generatedtemplateupdatereplacepolicy_47656e65726174656454656d706c6174655570646174655265706c616365506f6c696379_36(value: &inventory_core::record::Value) -> Result<aws_sdk_cloudformation::types::GeneratedTemplateUpdateReplacePolicy, inventory_sdk_runtime::SdkServiceError> { match value { inventory_core::record::Value::Text(value) => Ok(aws_sdk_cloudformation::types::GeneratedTemplateUpdateReplacePolicy::from(value.as_str())), _ => Err(input_value_error("GeneratedTemplateUpdateReplacePolicy")) } }
 pub(super) fn convert_create_generated_template(output: &aws_sdk_cloudformation::operation::create_generated_template::CreateGeneratedTemplateOutput, exclusions: &inventory_core::record::MemberExclusions) -> Result<inventory_core::record::Record, inventory_sdk_runtime::SdkServiceError> {
     let excluded_fields: &[u32] = &[];
-    let mut fields = std::collections::BTreeMap::new();
-    let field_id = inventory_core::record::FieldId::new(11330).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?;
-    if let Some(member) = output.generated_template_id.as_ref().filter(|_| !exclusions.contains(field_id) && !excluded_fields.contains(&field_id.value())) {
-        fields.extend(std::iter::once((inventory_core::record::Key::Field(field_id), inventory_core::record::Value::Text(member.to_owned()))));
-    }
-    inventory_core::record::Record::encode(&inventory_core::record::Value::Map(fields)).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)
+    inventory_core::record::Record::encode_text_fields(&[
+        { let id = inventory_core::record::FieldId::new(11330).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?; (id, output.generated_template_id.as_deref().filter(|_| !exclusions.contains(id) && !excluded_fields.contains(&id.value()))) },
+    ]).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)
 }
 
 

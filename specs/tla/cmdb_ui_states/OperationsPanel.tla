@@ -8,7 +8,7 @@ Model of the Operations panel in crates/cmdb-ui/src/operations.rs.
   RetryDeferred = FALSE is a negative control that drops completion-triggered retry.
   Worker disconnect/panic and spawn/send failures are outside this model.
 
-Both channels are sync_channel(1) (operations.rs:434-435). The command channel
+Both channels are sync_channel(1) (operations.rs). The command channel
 has one buffer slot, modelled as `buf`. The results channel has one slot,
 modelled as the set `results`, which holds at most one element. The worker
 blocks on send while that slot is full (WorkerFinish is disabled until the
@@ -58,7 +58,7 @@ panel == <<st, tgt, active, loaded, loading, nextReq, inFlight, refreshAfter, de
            qv, rpt, stopped, users, refused>>
 vars  == <<panel, buf, running, results>>
 
-(* refresh() from operations.rs:570-612, parameterised by the values it reads
+(* refresh() from operations.rs, parameterised by the values it reads
    (target, view, loading, loaded, in_flight, refresh_after) because callers
    sometimes update those first (apply_result, set_database). It assigns every
    variable it may touch. *)
@@ -94,7 +94,7 @@ Refresh(t, v, ld, lo, ifl, ra) ==
               /\ nextReq' = r /\ buf' = c /\ refused' = refused
   /\ deferred' = (Fixed /\ t # "none" /\ ~ld /\ nextReq # MaxReq /\ buf.req # 0)
 
-(* set_database, operations.rs:539-558 (early return if unchanged: guard t # tgt) *)
+(* set_database, operations.rs (early return if unchanged: guard t # tgt) *)
 SetDatabase(t) ==
   /\ ~stopped /\ users < MaxUser /\ t # tgt
   /\ users' = users + 1
@@ -109,7 +109,7 @@ SetDatabase(t) ==
        /\ nextReq' = nextReq /\ buf' = buf /\ refused' = refused
   /\ UNCHANGED <<active, qv, stopped, running, results>>
 
-(* activate, operations.rs:560-565 (not a user event; no budget charge) *)
+(* activate, operations.rs (not a user event; no budget charge) *)
 Activate ==
   /\ ~stopped
   /\ active' = TRUE
@@ -118,14 +118,14 @@ Activate ==
      ELSE UNCHANGED <<st, loading, loaded, inFlight, refreshAfter, deferred, nextReq, buf, refused>>
   /\ UNCHANGED <<tgt, qv, rpt, stopped, users, running, results>>
 
-(* Refresh button, operations.rs:620-623 *)
+(* Refresh button, operations.rs *)
 ClickRefresh ==
   /\ ~stopped /\ users < MaxUser
   /\ users' = users + 1
   /\ Refresh(tgt, qv, loading, loaded, inFlight, refreshAfter)
   /\ UNCHANGED <<tgt, active, qv, rpt, stopped, running, results>>
 
-(* Outcome/search change, operations.rs:624-646, 662-668 (early return if unchanged) *)
+(* Outcome/search change, operations.rs, 662-668 (early return if unchanged) *)
 SetView(v) ==
   /\ ~stopped /\ users < MaxUser /\ v # qv
   /\ users' = users + 1
@@ -133,16 +133,16 @@ SetView(v) ==
   /\ Refresh(tgt, v, loading, loaded, inFlight, refreshAfter)
   /\ UNCHANGED <<tgt, active, rpt, stopped, running, results>>
 
-(* Worker thread: take the buffered command (operations.rs:438-446) *)
+(* Worker thread: take the buffered command (operations.rs) *)
 WorkerTake ==
   /\ running.req = 0 /\ buf.req # 0
   /\ running' = buf
   /\ buf' = NoCmd
   /\ UNCHANGED <<panel, results>>
 
-(* Worker thread: finish a load (operations.rs:447-462). The outcome (Ok or Err)
+(* Worker thread: finish a load (operations.rs). The outcome (Ok or Err)
    is nondeterministic; the result is tagged with the request id it served.
-   events.send (operations.rs:459) blocks while the one-slot results channel is
+   events.send (operations.rs) blocks while the one-slot results channel is
    full; once the panel is stopped the receiver is gone and send fails at once. *)
 WorkerFinish ==
   /\ running.req # 0
@@ -154,7 +154,7 @@ WorkerFinish ==
   /\ running' = NoCmd
   /\ UNCHANGED <<panel, buf>>
 
-(* apply_result, operations.rs:689-709, drained by drain_worker (670-687).
+(* apply_result, operations.rs, drained by drain_worker (670-687).
    The id check at 690-692 is the stale-response guard. *)
 Apply(res) ==
   /\ ~stopped
@@ -183,7 +183,7 @@ Apply(res) ==
        /\ UNCHANGED <<tgt, active, qv, stopped, users, refused, nextReq,
                       refreshAfter, deferred, buf, running>>
 
-(* Drop for OperationsWorker, operations.rs:498-508. After this, the panel never
+(* Drop for OperationsWorker, operations.rs. After this, the panel never
    changes again (every panel action is guarded by ~stopped). *)
 Stop ==
   /\ ~stopped

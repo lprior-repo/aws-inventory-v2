@@ -42,23 +42,17 @@ fn convert_mapof_string_5f5f6d61704f665f5f737472696e67_15(value: &inventory_core
 fn convert_string_5f5f737472696e67_8(value: &inventory_core::record::Value) -> Result<String, inventory_sdk_runtime::SdkServiceError> { match value { inventory_core::record::Value::Text(value) => Ok(String::from(value.as_str())), _ => Err(input_value_error("__string")) } }
 pub(super) fn convert_create_broker(output: &aws_sdk_mq::operation::create_broker::CreateBrokerOutput, exclusions: &inventory_core::record::MemberExclusions) -> Result<inventory_core::record::Record, inventory_sdk_runtime::SdkServiceError> {
     let excluded_fields: &[u32] = &[];
-    let mut fields = std::collections::BTreeMap::new();
-    let field_id = inventory_core::record::FieldId::new(3180).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?;
-    if let Some(member) = output.broker_arn.as_ref().filter(|_| !exclusions.contains(field_id) && !excluded_fields.contains(&field_id.value())) {
-        fields.extend(std::iter::once((inventory_core::record::Key::Field(field_id), inventory_core::record::Value::Text(member.to_owned()))));
-    }
-    let field_id = inventory_core::record::FieldId::new(3184).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?;
-    if let Some(member) = output.broker_id.as_ref().filter(|_| !exclusions.contains(field_id) && !excluded_fields.contains(&field_id.value())) {
-        fields.extend(std::iter::once((inventory_core::record::Key::Field(field_id), inventory_core::record::Value::Text(member.to_owned()))));
-    }
-    inventory_core::record::Record::encode(&inventory_core::record::Value::Map(fields)).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)
+    inventory_core::record::Record::encode_text_fields(&[
+        { let id = inventory_core::record::FieldId::new(3180).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?; (id, output.broker_arn.as_deref().filter(|_| !exclusions.contains(id) && !excluded_fields.contains(&id.value()))) },
+        { let id = inventory_core::record::FieldId::new(3184).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?; (id, output.broker_id.as_deref().filter(|_| !exclusions.contains(id) && !excluded_fields.contains(&id.value()))) },
+    ]).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)
 }
 
 
 pub(super) async fn invoke(context: &Context, input: Value) -> Result<Page, SdkServiceError> {
     let client = super::client(context)?;
     let builder = client.create_broker();
-let fields = inventory_sdk_runtime::operation_input_fields(&input, &[2171, 2292, 3189, 4957, 6011, 6723, 6724, 7491, 9053, 9245, 9246, 12006, 14871, 15429, 15591, 20586, 24142, 26371, 26376, 26617, 27120, 29508])?;
+let fields = inventory_sdk_runtime::operation_input_fields_sorted(&input, &[2171, 2292, 3189, 4957, 6011, 6723, 6724, 7491, 9053, 9245, 9246, 12006, 14871, 15429, 15591, 20586, 24142, 26371, 26376, 26617, 27120, 29508])?;
 let builder = match fields.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(2171).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_authentication_strategy(Some(convert_authenticationstrategy_41757468656e7469636174696f6e5374726174656779_22(field_value)?)), None => builder, };
 let builder = match fields.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(2292).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_auto_minor_version_upgrade(Some(convert_boolean_5f5f626f6f6c65616e_9(field_value)?)), None => builder, };
 let builder = match fields.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(3189).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_broker_name(Some(convert_string_5f5f737472696e67_8(field_value)?)), None => return Err(input_value_error("missing required field BrokerName")), };

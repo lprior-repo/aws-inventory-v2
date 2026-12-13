@@ -12,7 +12,6 @@ fn close_with(open: &[u8], close: &[u8]) -> Result<(), DecodeError> {
     let t = c.open(lt)?;
     let lt = c.lt()?;
     c.close_tag(lt, t)?;
-    // The next element must be the one after the close tag.
     let lt = c.lt()?;
     let z = c.open(lt)?;
     assert_eq!(c.name(z), b"z", "cursor resumes after the end tag");
@@ -29,7 +28,6 @@ fn every_name_length_matches_itself_and_nothing_else() {
         let open = name(len, b'a');
         let close = [b"</", open.as_slice(), b">"].concat();
         assert!(close_with(&open, &close).is_ok(), "len {len} matches");
-        // Flip one byte at each position: every such close must be rejected.
         for k in 0..len {
             let mut wrong = open.clone();
             wrong[k] = if wrong[k] == b'z' { b'y' } else { b'z' };
@@ -39,7 +37,6 @@ fn every_name_length_matches_itself_and_nothing_else() {
                 "len {len}, byte {k} differs"
             );
         }
-        // Same length, shifted: a prefix of the name followed by a different tail.
         let mut shifted = open.clone();
         shifted.rotate_left(1);
         if shifted != open {
@@ -82,13 +79,11 @@ fn trailing_junk_and_non_xml_whitespace_are_rejected() {
 
 #[test]
 fn scalar_text_checks_the_complete_end_tag_name() {
-    // Wrong length: rejected.
     let doc = b"<Name>value</Nme><z/>";
     let mut c: XmlCursor<'_, false> = XmlCursor::new(doc);
     let lt = c.lt().expect("start tag");
     let t = c.open(lt).expect("open");
     assert!(matches!(c.text(t), Err(DecodeError::Type(_))));
-    // Same length, other name: scalar values use the same name validation as containers.
     let doc = b"<Name>value</Namx><z/>";
     let mut c: XmlCursor<'_, false> = XmlCursor::new(doc);
     let lt = c.lt().expect("start tag");

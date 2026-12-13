@@ -8,7 +8,7 @@ pub struct NodeRow {
     pub content_hash: [u8; 32],
 }
 
-#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct Provenance(String);
 
 impl Provenance {
@@ -24,7 +24,7 @@ impl Provenance {
     }
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub struct EdgeRow {
     pub from: NodeKey,
     pub to: NodeKey,

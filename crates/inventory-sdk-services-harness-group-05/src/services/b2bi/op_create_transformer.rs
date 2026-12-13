@@ -132,7 +132,7 @@ pub(super) fn convert_create_transformer(output: &aws_sdk_b2bi::operation::creat
 pub(super) async fn invoke(context: &Context, input: Value) -> Result<Page, SdkServiceError> {
     let client = super::client(context)?;
     let builder = client.create_transformer();
-let fields = inventory_sdk_runtime::operation_input_fields(&input, &[33496, 36039, 37201, 38692, 40414, 40417, 41185, 41975, 44917, 44918, 46936])?;
+let fields = inventory_sdk_runtime::operation_input_fields_sorted(&input, &[33496, 36039, 37201, 38692, 40414, 40417, 41185, 41975, 44917, 44918, 46936])?;
 let builder = match fields.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(33496).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_client_token(Some(convert_string_537472696e67_6(field_value)?)), None => builder, };
 let builder = match fields.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(36039).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_edi_type(Some(convert_editype_45646954797065_7(field_value)?)), None => builder, };
 let builder = match fields.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(37201).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_file_format(Some(convert_fileformat_46696c65466f726d6174_10(field_value)?)), None => builder, };

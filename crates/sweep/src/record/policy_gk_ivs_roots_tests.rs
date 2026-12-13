@@ -18,6 +18,7 @@ use inventory_core::{
 };
 use scenario::Scenario;
 use serde_json::{Value as Json, json};
+use sqlx::{Connection, PgConnection};
 
 type TestResult<T = ()> = Result<T, Box<dyn std::error::Error>>;
 
@@ -36,7 +37,18 @@ async fn resume_root(case: &cases::Case) -> TestResult {
         .ok_or("empty page lost continuation")?
         .to_vec();
     let bindings = abandoned.bindings().to_vec();
+    let generation = abandoned.generation();
     drop(abandoned);
+    // Freeze the abandoned lease against PostgreSQL's clock so store reopen
+    // time cannot make the first reclaim check expire it by accident.
+    let mut connection = PgConnection::connect(scenario.database.url()).await?;
+    sqlx::query(
+        "UPDATE inventory.work_queue SET lease_until=(EXTRACT(EPOCH FROM clock_timestamp()) * 1000)::bigint + 60000 WHERE sweep_id=$1",
+    )
+    .bind(scenario.sweep.as_str())
+    .execute(&mut connection)
+    .await?;
+    connection.close().await?;
     scenario = scenario.reopen().await?;
     assert!(
         scenario
@@ -46,7 +58,12 @@ async fn resume_root(case: &cases::Case) -> TestResult {
             .is_none(),
         "unexpired lease must not be stolen"
     );
+    let reader = scenario.reader().await?;
+    crate::test_store::expire_single_lease(&reader, &scenario.sweep, generation, Some(&token))
+        .await?;
+    reader.close().await;
     let reclaimed = scenario.claim(case, 12).await?;
+    assert_eq!(reclaimed.generation(), generation + 1);
     assert_eq!(reclaimed.token(), Some(token.as_slice()));
     assert_eq!(reclaimed.bindings(), bindings);
     scenario
@@ -101,6 +118,7 @@ async fn given_valid_owned_row_before_hostile_arn_when_native_page_is_consumed_t
             let mut scenario = Scenario::new(&catalog, case).await?;
             scenario.seed(&catalog, case).await?;
             let lease = scenario.claim(case, 0).await?;
+            let generation = lease.generation();
             let mut foreign = case.row("later");
             foreign
                 .as_object_mut()
@@ -124,8 +142,11 @@ async fn given_valid_owned_row_before_hostile_arn_when_native_page_is_consumed_t
                 .fetch_all(&reader)
                 .await?;
             assert_eq!(queued, [(case.operation.to_owned(),)]);
+            crate::test_store::expire_single_lease(&reader, &scenario.sweep, generation, None)
+                .await?;
             reader.close().await;
             let retry = scenario.claim(case, 11).await?;
+            assert_eq!(retry.generation(), generation + 1);
             assert_eq!(retry.token(), None);
             scenario.finish().await?;
         }

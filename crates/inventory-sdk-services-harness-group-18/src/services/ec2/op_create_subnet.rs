@@ -20,7 +20,7 @@ pub(super) fn convert_create_subnet(output: &aws_sdk_ec2::operation::create_subn
     let mut fields = std::collections::BTreeMap::new();
     let field_id = inventory_core::record::FieldId::new(26599).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?;
     if let Some(member) = output.subnet.as_ref().filter(|_| !exclusions.contains(field_id) && !excluded_fields.contains(&field_id.value())) {
-        fields.extend(std::iter::once((inventory_core::record::Key::Field(field_id), super::shared::output_shapes_001::convert_shape_0053(member, 0, exclusions, excluded_fields)?)));
+        fields.extend(std::iter::once((inventory_core::record::Key::Field(field_id), super::shared::output_shapes_001::convert_shape_0075(member, 0, exclusions, excluded_fields)?)));
     }
     inventory_core::record::Record::encode(&inventory_core::record::Value::Map(fields)).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)
 }
@@ -29,7 +29,7 @@ pub(super) fn convert_create_subnet(output: &aws_sdk_ec2::operation::create_subn
 pub(super) async fn invoke(context: &Context, input: Value) -> Result<Page, SdkServiceError> {
     let client = super::client(context)?;
     let builder = client.create_subnet();
-let fields = inventory_sdk_runtime::operation_input_fields(&input, &[2406, 2414, 4155, 8393, 13693, 13694, 13707, 13716, 13717, 13718, 18521, 27109, 30111])?;
+let fields = inventory_sdk_runtime::operation_input_fields_sorted(&input, &[2406, 2414, 4155, 8393, 13693, 13694, 13707, 13716, 13717, 13718, 18521, 27109, 30111])?;
 let builder = match fields.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(2406).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_availability_zone(Some(convert_string_537472696e67_6(field_value)?)), None => builder, };
 let builder = match fields.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(2414).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_availability_zone_id(Some(convert_string_537472696e67_6(field_value)?)), None => builder, };
 let builder = match fields.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(4155).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_cidr_block(Some(convert_string_537472696e67_6(field_value)?)), None => builder, };

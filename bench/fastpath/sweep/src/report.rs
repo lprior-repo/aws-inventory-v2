@@ -446,10 +446,8 @@ pub fn human_bytes(n: u64) -> String {
 pub fn cpu_time() -> Option<(Duration, Duration)> {
     const USER_HZ: u64 = 100;
     let stat = std::fs::read_to_string("/proc/self/stat").ok()?;
-    // The command name is in parentheses and may contain spaces; fields follow the last ')'.
     let after = stat.rsplit_once(')')?.1;
     let fields: Vec<&str> = after.split_whitespace().collect();
-    // `fields[0]` is field 3 (state), so utime (14) is index 11 and stime (15) is index 12.
     let ticks = |i: usize| fields.get(i)?.parse::<u64>().ok();
     let user = ticks(11)?;
     let system = ticks(12)?;

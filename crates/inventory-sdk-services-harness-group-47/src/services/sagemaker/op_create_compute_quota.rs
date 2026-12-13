@@ -44,16 +44,10 @@ fn convert_tagvalue_54616756616c7565_8(value: &inventory_core::record::Value) ->
 fn convert_vcpuamount_56437075416d6f756e74_10(value: &inventory_core::record::Value) -> Result<f32, inventory_sdk_runtime::SdkServiceError> { match value { inventory_core::record::Value::Float(value) => inventory_sdk_runtime::narrow_f32(value.to_f64()).ok_or_else(|| input_value_error("VCpuAmount")), inventory_core::record::Value::Int(value) => inventory_sdk_runtime::exact_f32(*value).ok_or_else(|| input_value_error("VCpuAmount")), _ => Err(input_value_error("VCpuAmount")) } }
 pub(super) fn convert_create_compute_quota(output: &aws_sdk_sagemaker::operation::create_compute_quota::CreateComputeQuotaOutput, exclusions: &inventory_core::record::MemberExclusions) -> Result<inventory_core::record::Record, inventory_sdk_runtime::SdkServiceError> {
     let excluded_fields: &[u32] = &[];
-    let mut fields = std::collections::BTreeMap::new();
-    let field_id = inventory_core::record::FieldId::new(4878).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?;
-    if let Some(member) = output.compute_quota_arn.as_ref().filter(|_| !exclusions.contains(field_id) && !excluded_fields.contains(&field_id.value())) {
-        fields.extend(std::iter::once((inventory_core::record::Key::Field(field_id), inventory_core::record::Value::Text(member.to_owned()))));
-    }
-    let field_id = inventory_core::record::FieldId::new(4880).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?;
-    if let Some(member) = output.compute_quota_id.as_ref().filter(|_| !exclusions.contains(field_id) && !excluded_fields.contains(&field_id.value())) {
-        fields.extend(std::iter::once((inventory_core::record::Key::Field(field_id), inventory_core::record::Value::Text(member.to_owned()))));
-    }
-    inventory_core::record::Record::encode(&inventory_core::record::Value::Map(fields)).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)
+    inventory_core::record::Record::encode_text_fields(&[
+        { let id = inventory_core::record::FieldId::new(4878).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?; (id, output.compute_quota_arn.as_deref().filter(|_| !exclusions.contains(id) && !excluded_fields.contains(&id.value()))) },
+        { let id = inventory_core::record::FieldId::new(4880).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?; (id, output.compute_quota_id.as_deref().filter(|_| !exclusions.contains(id) && !excluded_fields.contains(&id.value()))) },
+    ]).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)
 }
 
 

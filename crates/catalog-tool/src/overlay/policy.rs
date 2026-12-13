@@ -28,28 +28,46 @@ pub(super) fn validate(
                 .try_for_each(|parent| validate_parent(*stage, parent, &stages))
         })
     })?;
-    let remaining = stages.keys().copied().collect::<BTreeSet<_>>();
-    let remaining = (0..stages.len()).try_fold(remaining, |mut remaining, _| {
-        let ready = remaining.iter().copied().find(|stage| {
-            stages.get(stage).is_some_and(|(plan, branch)| {
-                stage_bindings(plan, *branch).all(|binding| {
-                    binding_parents(binding).is_ok_and(|mut parents| {
-                        parents.all(|parent| {
-                            !remaining.iter().any(|stage| matches_parent(*stage, parent))
-                        })
-                    })
-                })
-            })
-        });
-        match ready {
-            Some(name) => {
-                remaining.remove(&name);
-                Ok(remaining)
+    // Each unqualified dependency waits for every branch of its parent.
+    // An unlisted unqualified operation is an external input as before.
+    let mut incoming = BTreeMap::new();
+    let mut children: BTreeMap<Stage<'_>, Vec<Stage<'_>>> = BTreeMap::new();
+    for (&stage, (plan, branch)) in &stages {
+        let mut count = 0_usize;
+        for binding in stage_bindings(plan, *branch) {
+            for parent in binding_parents(binding)? {
+                for (&source, _) in stages
+                    .range(parent..)
+                    .take_while(|(key, _)| matches_parent(**key, parent))
+                {
+                    children.entry(source).or_default().push(stage);
+                    count = count
+                        .checked_add(1)
+                        .ok_or_else(|| invalid("bind", "too many dependencies"))?;
+                }
             }
-            None => Err(invalid("bind", "cycle")),
         }
-    })?;
-    if !remaining.is_empty() {
+        incoming.insert(stage, count);
+    }
+    let mut ready = incoming
+        .iter()
+        .filter_map(|(&stage, &count)| (count == 0).then_some(stage))
+        .collect::<Vec<_>>();
+    while let Some(stage) = ready.pop() {
+        incoming.remove(&stage);
+        for child in children.get(&stage).into_iter().flatten() {
+            let count = incoming
+                .get_mut(child)
+                .ok_or_else(|| invalid("bind", "cycle"))?;
+            *count = count
+                .checked_sub(1)
+                .ok_or_else(|| invalid("bind", "cycle"))?;
+            if *count == 0 {
+                ready.push(*child);
+            }
+        }
+    }
+    if !incoming.is_empty() {
         return Err(invalid("bind", "cycle"));
     }
     Ok(())

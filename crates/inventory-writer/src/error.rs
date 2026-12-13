@@ -9,11 +9,12 @@ pub enum WriterError {
     #[error("the group writer requires an active Tokio runtime")]
     Runtime,
     #[error(
-        "group writer shutdown failed: deadline_exceeded={deadline_exceeded}, failed_workers={failed_workers}"
+        "group writer shutdown failed: deadline_exceeded={deadline_exceeded}, failed_workers={failed_workers}, unsettled_workers={unsettled_workers}"
     )]
     Shutdown {
         deadline_exceeded: bool,
         failed_workers: u8,
+        unsettled_workers: usize,
         statistics: Box<WriterStats>,
     },
 }

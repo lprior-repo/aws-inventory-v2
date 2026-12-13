@@ -87,7 +87,7 @@ fn page_projection_cache_is_reused_across_row_chunks_and_skips_empty_chunks() ->
     let mut empty_budget = PageContextBudget::new(&ancestry, 0)?;
     let empty_contexts = super::super::contexts_at_projected(
         plan,
-        std::iter::empty(),
+        std::iter::empty::<(usize, &Record)>(),
         (&empty, &empty, &ancestry, &scope),
         &mut empty_budget,
         &mut empty_cache,

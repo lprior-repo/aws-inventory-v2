@@ -493,7 +493,6 @@ impl<'r> Reader<'r> {
     }
 
     fn single_row(&self, out_shape: &str) -> Result<Vec<Row>> {
-        // With a payload member, the payload structure is the row.
         let (path, row_shape) = match self.model.payload_member(out_shape)? {
             Some((name, member)) => (vec![name], target_of(member)?.to_owned()),
             None => (Vec::new(), out_shape.to_owned()),

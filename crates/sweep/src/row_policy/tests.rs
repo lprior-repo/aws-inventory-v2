@@ -24,16 +24,26 @@ fn evaluate_from(
     selected: &Record,
     request: &Record,
 ) -> Result<bool, SweepError> {
-    evaluate(predicate, &|source, path| {
-        lookup(
-            if source == ContextSource::SelectedItem {
-                selected
-            } else {
-                request
-            },
-            path,
-        )
-    })
+    let borrowed = inventory_core::record::RecordView::from(selected);
+    let evaluate_row = |selected: &dyn RecordRead| {
+        evaluate(predicate, &|source, path| {
+            lookup(
+                if source == ContextSource::SelectedItem {
+                    selected
+                } else {
+                    request
+                },
+                path,
+            )
+        })
+    };
+    let owned = evaluate_row(selected);
+    let actual = evaluate_row(&borrowed);
+    assert_eq!(
+        actual.as_ref().map_err(ToString::to_string),
+        owned.as_ref().map_err(ToString::to_string),
+    );
+    actual
 }
 
 #[test]

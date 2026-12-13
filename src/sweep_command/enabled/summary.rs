@@ -36,6 +36,19 @@ fn write_summary(
         summary.work_remaining
     )?;
     write_metrics(output, &summary.metrics)?;
+    if summary.metrics.unavailable_root_scopes != 0 {
+        writeln!(
+            output,
+            "unavailable_root_scopes={} reason=reviewed_endpoint_availability",
+            summary.metrics.unavailable_root_scopes
+        )?;
+    }
+    for (service, roots) in &summary.metrics.retired_service_roots {
+        writeln!(
+            output,
+            "service_status=retired service={service} excluded_root_scopes={roots}"
+        )?;
+    }
     write_timing_diagnostics(output, &summary.metrics)?;
     write_aws_throttling(output, &summary.aws_limits)?;
     if let Some(value) = writer_synchronous_commit {
@@ -176,6 +189,16 @@ fn write_network(output: &mut impl Write, metrics: &SweepMetrics) -> Result<()> 
     write_transport_metric(output, "bytes_read", metrics.bytes_read)?;
     write_transport_metric(output, "handshake_ns", metrics.handshake_ns)?;
     write_transport_metric(output, "hosts", metrics.hosts)?;
+    write_transport_metric(output, "network_timeouts", metrics.network_timeouts)?;
+    write_transport_metric(output, "dns_deadlines", metrics.dns_deadlines)?;
+    write_transport_metric(output, "tcp_deadlines", metrics.tcp_deadlines)?;
+    write_transport_metric(output, "tls_deadlines", metrics.tls_deadlines)?;
+    write_transport_metric(
+        output,
+        "connection_admission_wait_ns",
+        metrics.connection_admission_wait_ns,
+    )?;
+    write_transport_metric(output, "handshake_p99_ns", metrics.handshake_p99_ns)?;
     write_transport_metric(output, "request_errors", metrics.request_errors)
 }
 

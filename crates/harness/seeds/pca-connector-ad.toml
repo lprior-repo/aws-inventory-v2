@@ -19,7 +19,7 @@ CertificateAuthorityType = "ROOT"
 CertificateAuthorityConfiguration = { KeyAlgorithm = "RSA_2048", SigningAlgorithm = "SHA256WITHRSA", Subject = { CommonName = "Inventory seed AD connector CA" } }
 
 [[step]]
-id = "vpc"
+id = "setup_vpc"
 service = "ec2"
 operation = "CreateVpc"
 kind = ""
@@ -27,14 +27,14 @@ kind = ""
 CidrBlock = "10.82.0.0/16"
 
 [[step]]
-id = "security_group"
+id = "setup_security_group"
 service = "ec2"
 operation = "CreateSecurityGroup"
 kind = ""
 [step.input]
 GroupName = "inventory-thin-ad-connector"
 Description = "Inventory seed AD connector"
-VpcId = { from = "vpc", path = "Vpc.VpcId" }
+VpcId = { from = "setup_vpc", path = "Vpc.VpcId" }
 
 [[step]]
 id = "connector"
@@ -44,7 +44,7 @@ identity = "ConnectorArn"
 [step.input]
 DirectoryId = "d-0123456789"
 CertificateAuthorityArn = { from = "ca", path = "CertificateAuthorityArn" }
-VpcInformation = { SecurityGroupIds = [{ from = "security_group", path = "GroupId" }] }
+VpcInformation = { SecurityGroupIds = [{ from = "setup_security_group", path = "GroupId" }] }
 
 [[step]]
 id = "template"

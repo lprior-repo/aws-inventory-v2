@@ -97,6 +97,8 @@ fn warm_job_limit_sampling_retains_zero_samples_while_cli_sampling_is_preserved(
         peak_in_flight: 2,
         in_flight_at_first_throttle: Some(2),
         concurrency_target: Some(1),
+        cooldown_remaining_ms: 0,
+        longest_retry_chain_ms: 0,
     };
     for _ in 0..1_000 {
         record_aws_limits(false, &retained, std::slice::from_ref(&sample))?;

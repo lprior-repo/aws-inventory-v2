@@ -45,6 +45,20 @@ pub(in super::super) async fn advance_terminal_run(
     advance(tx, run).await
 }
 
+pub(in super::super) async fn advance_pages(
+    tx: &mut Transaction<'_, Postgres>,
+    run: &[Input<'_>],
+) -> Result<(), StoreError> {
+    if run.len() < 2
+        || !run
+            .iter()
+            .all(|input| input.item.done() && input.can_group_page_writes(usize::MAX))
+    {
+        return Err(StoreError::Invalid("invalid grouped page run"));
+    }
+    pages::advance(tx, run).await
+}
+
 async fn advance(
     tx: &mut Transaction<'_, Postgres>,
     inputs: &[Input<'_>],

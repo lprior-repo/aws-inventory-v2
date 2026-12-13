@@ -55,7 +55,6 @@ fn every_operation_encodes_and_decodes_an_empty_page() {
         (entry.encode_request)(None, &mut first);
         assert_eq!(first.method, meta.method, "{}", meta.operation);
         assert_eq!(first.content_type, meta.content_type);
-        // GET carries no body; its members travel in the path's query string.
         assert_eq!(
             first.body.is_empty(),
             meta.method == "GET",
@@ -95,7 +94,6 @@ fn every_operation_encodes_and_decodes_an_empty_page() {
         let mut token = Vec::new();
         let page = (entry.decode_page)(empty_body(entry).as_bytes(), &mut out, &mut token, &prefix)
             .unwrap_or_else(|e| panic!("{}: empty page: {e}", meta.operation));
-        // GetCallerIdentity has no list: its single row is the result itself.
         let rows = if meta.operation == "GetCallerIdentity" {
             1
         } else {
@@ -221,7 +219,6 @@ fn jsonb(row: &pgcopy::Row, idx: usize) -> serde_json::Value {
 #[test]
 fn registry_holds_every_generated_operation() {
     assert_eq!(ops::ALL.len(), ops::COUNT);
-    // The spec's operation table: 42 from A1 and 7 from A2.
     assert_eq!(ops::COUNT, 49);
 }
 
@@ -245,9 +242,6 @@ fn non_paginated_operation_ignores_a_token_looking_key() {
 
 #[test]
 fn ec2_nested_members_use_lower_cased_element_names() {
-    // EbsBlockDevice.AvailabilityZoneId has no xmlName, so ec2Query sends it as
-    // `availabilityZoneId`; the member is found under that element and keyed by its
-    // model name in the jsonb.
     let entry = find("DescribeImages");
     let body = b"<DescribeImagesResponse xmlns=\"http://ec2.amazonaws.com/doc/2016-11-15/\"><requestId>r</requestId><imagesSet><item><imageId>ami-1</imageId><blockDeviceMapping><item><deviceName>/dev/xvda</deviceName><ebs><availabilityZoneId>usw2-az1</availabilityZoneId><volumeSize>8</volumeSize></ebs></item></blockDeviceMapping></item></imagesSet></DescribeImagesResponse>";
     let mut out = CopyBuf::with_capacity(1024);

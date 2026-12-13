@@ -28,19 +28,16 @@ fn convert_vectorbucketarn_566563746f724275636b657441726e_15(value: &inventory_c
 fn convert_vectorbucketname_566563746f724275636b65744e616d65_16(value: &inventory_core::record::Value) -> Result<String, inventory_sdk_runtime::SdkServiceError> { match value { inventory_core::record::Value::Text(value) => Ok(String::from(value.as_str())), _ => Err(input_value_error("VectorBucketName")) } }
 pub(super) fn convert_create_index(output: &aws_sdk_s3vectors::operation::create_index::CreateIndexOutput, exclusions: &inventory_core::record::MemberExclusions) -> Result<inventory_core::record::Record, inventory_sdk_runtime::SdkServiceError> {
     let excluded_fields: &[u32] = &[];
-    let mut fields = std::collections::BTreeMap::new();
-    let field_id = inventory_core::record::FieldId::new(38534).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?;
-    if let Some(member) = output.index_arn.as_ref().filter(|_| !exclusions.contains(field_id) && !excluded_fields.contains(&field_id.value())) {
-        fields.extend(std::iter::once((inventory_core::record::Key::Field(field_id), inventory_core::record::Value::Text(member.to_owned()))));
-    }
-    inventory_core::record::Record::encode(&inventory_core::record::Value::Map(fields)).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)
+    inventory_core::record::Record::encode_text_fields(&[
+        { let id = inventory_core::record::FieldId::new(38534).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?; (id, output.index_arn.as_deref().filter(|_| !exclusions.contains(id) && !excluded_fields.contains(&id.value()))) },
+    ]).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)
 }
 
 
 pub(super) async fn invoke(context: &Context, input: Value) -> Result<Page, SdkServiceError> {
     let client = super::client(context)?;
     let builder = client.create_index();
-let fields = inventory_sdk_runtime::operation_input_fields(&input, &[35015, 35641, 35752, 36245, 38539, 40815, 46936, 48543, 48544])?;
+let fields = inventory_sdk_runtime::operation_input_fields_sorted(&input, &[35015, 35641, 35752, 36245, 38539, 40815, 46936, 48543, 48544])?;
 let builder = match fields.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(35015).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_data_type(Some(convert_datatype_4461746154797065_8(field_value)?)), None => return Err(input_value_error("missing required field dataType")), };
 let builder = match fields.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(35641).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_dimension(Some(convert_dimension_44696d656e73696f6e_9(field_value)?)), None => return Err(input_value_error("missing required field dimension")), };
 let builder = match fields.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(35752).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_distance_metric(Some(convert_distancemetric_44697374616e63654d6574726963_14(field_value)?)), None => return Err(input_value_error("missing required field distanceMetric")), };

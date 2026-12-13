@@ -29,7 +29,7 @@ DomainName = "inventory-http.example.com"
 DomainNameConfigurations = [{ CertificateArn = { from = "domain_certificate", path = "CertificateArn" }, EndpointType = "REGIONAL", SecurityPolicy = "TLS_1_2" }]
 
 [[step]]
-id = "vpc"
+id = "setup_vpc"
 service = "ec2"
 operation = "CreateVpc"
 kind = ""
@@ -37,12 +37,12 @@ kind = ""
 CidrBlock = "10.94.0.0/16"
 
 [[step]]
-id = "subnet"
+id = "setup_subnet"
 service = "ec2"
 operation = "CreateSubnet"
 kind = ""
 [step.input]
-VpcId = { from = "vpc", path = "Vpc.VpcId" }
+VpcId = { from = "setup_vpc", path = "Vpc.VpcId" }
 CidrBlock = "10.94.0.0/24"
 AvailabilityZone = "us-east-1a"
 
@@ -53,7 +53,7 @@ kind = "AWS::ApiGatewayV2::VpcLink"
 identity = "VpcLinkId"
 [step.input]
 Name = "inventory-seed-http"
-SubnetIds = [{ from = "subnet", path = "Subnet.SubnetId" }]
+SubnetIds = [{ from = "setup_subnet", path = "Subnet.SubnetId" }]
 
 [[step]]
 id = "portal_product"

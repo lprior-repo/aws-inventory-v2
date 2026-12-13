@@ -1,6 +1,6 @@
 use super::*;
 pub(super) fn key_text<'a>(
-    record: &'a Record,
+    record: &'a dyn RecordRead,
     paths: &[Box<[FieldId]>],
 ) -> Result<Cow<'a, str>, SweepError> {
     match paths {

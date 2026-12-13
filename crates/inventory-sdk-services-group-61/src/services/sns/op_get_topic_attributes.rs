@@ -1,9 +1,7 @@
 use inventory_core::record::Value;
 use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 
-fn input_value_error(message: impl Into<String>) -> inventory_sdk_runtime::SdkServiceError { inventory_sdk_runtime::SdkServiceError::invalid_input(message) }
 
-fn convert_topicarn_746f70696341524e_8(value: &inventory_core::record::Value) -> Result<String, inventory_sdk_runtime::SdkServiceError> { match value { inventory_core::record::Value::Text(value) => Ok(String::from(value.as_str())), _ => Err(input_value_error("topicARN")) } }
 pub(super) fn convert_get_topic_attributes(output: &aws_sdk_sns::operation::get_topic_attributes::GetTopicAttributesOutput, exclusions: &inventory_core::record::MemberExclusions) -> Result<inventory_core::record::Record, inventory_sdk_runtime::SdkServiceError> {
     let excluded_fields: &[u32] = &[];
     let mut fields = std::collections::BTreeMap::new();
@@ -18,8 +16,7 @@ pub(super) fn convert_get_topic_attributes(output: &aws_sdk_sns::operation::get_
 pub(super) async fn invoke(context: &Context, input: Value) -> Result<Page, SdkServiceError> {
     let client = super::client(context)?;
     let builder = client.get_topic_attributes();
-let fields = inventory_sdk_runtime::operation_input_fields(&input, &[28051])?;
-let builder = match fields.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(28051).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_topic_arn(Some(convert_topicarn_746f70696341524e_8(field_value)?)), None => return Err(input_value_error("missing required field TopicArn")), };
+let builder = match inventory_sdk_runtime::operation_text_input(input, 28051, "topicARN")? { Some(value) => builder.set_topic_arn(Some(value)), None => return Err(inventory_sdk_runtime::SdkServiceError::invalid_input("missing required field TopicArn")), };
     let (capture, interceptor) = inventory_sdk_runtime::response_capture();
     let output = context.await_sdk(async {
         builder.customize().interceptor(interceptor).send().await

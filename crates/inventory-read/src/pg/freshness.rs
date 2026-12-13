@@ -3,8 +3,9 @@ use crate::model::{ScopeFreshnessQuery, ScopeOutcomeSelection};
 use inventory_core::inventory::{AccountId, OperationId, Region, ScopeOutcome, ServiceId};
 
 /// `$1` page limit, `$2` listed outcomes (`NULL` lists all), `$3` lowercase
-/// search needle (`NULL` matches all). Counts always cover every scope; the
-/// outcome and search filters run before the page is cut, so a narrow filter
+/// search needle and `$4` exclusive observation cutoff in milliseconds.
+/// Null filters match all. Counts cover every scope. Filters run before
+/// the page is cut, so a narrow filter
 /// lists matches from the whole store rather than from the oldest page.
 /// An omitted root ranks by the omitting sweep start but retains its last
 /// complete observation timestamp for displayed age.
@@ -23,7 +24,9 @@ const FRESHNESS: &str = r#"WITH RECURSIVE latest AS MATERIALIZED (
            count(*) FILTER (WHERE outcome='unobserved') AS unobserved
     FROM latest
 ), selected AS MATERIALIZED (
-    SELECT * FROM latest WHERE $2::text[] IS NULL OR outcome=ANY($2::text[])
+    SELECT * FROM latest
+    WHERE ($2::text[] IS NULL OR outcome=ANY($2::text[]))
+      AND ($4::bigint IS NULL OR observed_at < $4)
 ), candidates AS (
     (SELECT * FROM selected WHERE $3::text IS NULL ORDER BY observed_at FETCH FIRST $1 ROWS WITH TIES)
     UNION ALL
@@ -67,8 +70,6 @@ SELECT p.scope_key,p.sweep_id,p.outcome,p.observed_at,p.last_complete_at,
 FROM counts c CROSS JOIN matching m LEFT JOIN page p ON true
 ORDER BY p.observed_at,p.names COLLATE "C",p.scope_key"#;
 
-// A pending row is not an observation. In particular, its presence must not
-// overwrite the timestamp of a previous completed observation of that scope.
 const PENDING: &str = "SELECT count(*) FILTER (WHERE state=0) AS queued, \
     count(*) FILTER (WHERE state=1) AS leased FROM inventory.work_queue WHERE state IN (0,1)";
 
@@ -113,6 +114,19 @@ impl Snapshot {
         limit: usize,
         query: &ScopeFreshnessQuery,
     ) -> Result<ScopeFreshnessReport, StoreError> {
+        self.scope_freshness_matching_before(now_ms, limit, query, None)
+            .await
+    }
+
+    /// Restrict the latest observation of each scope before pagination.
+    /// A newer observation must never expose an older historical match.
+    pub async fn scope_freshness_matching_before(
+        &mut self,
+        now_ms: i64,
+        limit: usize,
+        query: &ScopeFreshnessQuery,
+        before_ms: Option<i64>,
+    ) -> Result<ScopeFreshnessReport, StoreError> {
         validate_page_limit(limit)?;
         let limit = i64::try_from(limit).map_err(|_| StoreError::PageLimit)?;
         let outcomes: Option<Vec<&str>> = match query.outcomes {
@@ -129,6 +143,7 @@ impl Snapshot {
             .bind(limit)
             .bind(outcomes)
             .bind(search)
+            .bind(before_ms)
             .fetch_all(&mut *self.tx)
             .await?;
         let mut scopes = Vec::with_capacity(rows.len());

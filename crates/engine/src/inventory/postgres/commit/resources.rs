@@ -1,7 +1,7 @@
 mod retained;
 
 pub(in crate::inventory::postgres) use retained::load as retained;
-pub(super) use retained::load_changed;
+pub(super) use retained::{load_changed, load_single};
 
 use super::facets::{self, Context, Facet};
 use super::keys::Keys;
@@ -67,17 +67,17 @@ pub(super) async fn load(
     if states.is_empty() {
         return Ok(());
     }
-    let ordered = states.keys().copied().collect::<Vec<_>>();
-    let keys = Keys::new(ordered.iter().copied());
+    // BTreeMap key and value iteration share the same order. Keep that order
+    // for SQL ordinals, then address mutable states directly by ordinal.
+    let mut ordered = states.values_mut().collect::<Vec<_>>();
+    let keys = Keys::new(ordered.iter().map(|state| state.key));
     let mut rows = select(&keys, context.page, &context.identity.source).fetch(&mut **tx);
     while let Some(row) = rows.try_next().await? {
         let index = ordinal(&row)?;
-        let key = ordered
-            .get(index)
+        let state = ordered
+            .get_mut(index)
+            .map(|state| &mut **state)
             .ok_or(StoreError::Invalid("resource index exceeds bounds"))?;
-        let state = states
-            .get_mut(key)
-            .ok_or(StoreError::Invalid("resource key is absent"))?;
         append(state, &row, Some(context))?;
     }
     Ok(())
@@ -165,4 +165,34 @@ fn select(
         .bind(parent.map(|key| key.id.as_str()))
         .bind(page.lease.scope().service().as_str())
         .bind(page.lease.scope().operation().as_str())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use inventory_core::inventory::{AccountId, Kind, Region, ResourceId};
+
+    #[test]
+    fn mutable_ordinal_states_follow_the_key_array_order() -> Result<(), Box<dyn std::error::Error>>
+    {
+        let account = AccountId::parse("123456789012")?;
+        let kind = Kind::parse("aws::svc::Resource")?;
+        let owned = ["c", "a", "b"].map(|id| ResourceKey {
+            account: account.clone(),
+            region: Region::Global,
+            kind: kind.clone(),
+            id: ResourceId::parse(id).expect("fixture resource id is valid"),
+        });
+        let mut states = BTreeMap::new();
+        for key in &owned {
+            states.insert(key, initial(key, 0));
+        }
+        let expected = states.keys().copied().collect::<Vec<_>>();
+        let actual = states
+            .values_mut()
+            .map(|state| state.key)
+            .collect::<Vec<_>>();
+        assert_eq!(actual, expected);
+        Ok(())
+    }
 }

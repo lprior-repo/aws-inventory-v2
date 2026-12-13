@@ -112,7 +112,9 @@ async fn ordered_index(pool: &PgPool) -> TestResult<i64> {
     )
     .fetch_one(pool)
     .await?;
-    assert!(definition.contains("(sweep_id, last_complete, ((md5(scope_key))::uuid), scope_key)"));
+    assert!(definition.contains(
+        "(sweep_id, last_complete, early_start DESC, ((md5(scope_key))::uuid), scope_key)"
+    ));
     // Pending-work consumers deliberately retain unknown legacy states too.
     assert_eq!(predicate, "(state <> 2)");
     // The previous binary's pending index stays so its queries keep their plan during rollout.
@@ -276,4 +278,32 @@ fn work(index: u32) -> TestResult<WorkSpec> {
         None,
         Vec::new(),
     )?)
+}
+
+#[tokio::test]
+#[ignore = "requires INVENTORY_POSTGRES_URL"]
+async fn upgrading_the_original_queue_preserves_pending_and_leased_work() -> TestResult {
+    with_database(upgrade_priority).await
+}
+
+async fn upgrade_priority(url: &str, pool: &PgPool) -> TestResult {
+    seed(url, pool).await?;
+    let before = snapshot(pool).await?;
+    sqlx::raw_sql(
+        "ALTER TABLE inventory.work_queue DROP COLUMN early_start;
+         CREATE INDEX work_queue_pending_dispersed ON inventory.work_queue
+         (sweep_id,last_complete,(md5(scope_key)::uuid),scope_key) WHERE state<>2",
+    )
+    .execute(pool)
+    .await?;
+    let upgraded = catalog_store::open_store(url, PgWriteConfig::default()).await?;
+    upgraded.close().await;
+    ordered_index(pool).await?;
+    assert_eq!(snapshot(pool).await?, before);
+    let flagged: i64 =
+        sqlx::query_scalar("SELECT count(*) FROM inventory.work_queue WHERE early_start")
+            .fetch_one(pool)
+            .await?;
+    assert_eq!(flagged, 0);
+    Ok(())
 }

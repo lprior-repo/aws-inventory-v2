@@ -51,6 +51,11 @@ pub struct BucketLimit {
     pub in_flight_at_first_throttle: Option<u64>,
     /// Current AIMD target; `None` means the bucket has never been throttled.
     pub concurrency_target: Option<u64>,
+    /// Time until this bucket's shared server cooldown elapses, at observation.
+    pub cooldown_remaining_ms: u64,
+    /// Longest observed wall time from a retryable failure to the end of its
+    /// request, including admission and later attempts. Overlapping waits count once.
+    pub longest_retry_chain_ms: u64,
 }
 
 pub(super) fn validate_key(key: &str) -> Result<(), ApiError> {

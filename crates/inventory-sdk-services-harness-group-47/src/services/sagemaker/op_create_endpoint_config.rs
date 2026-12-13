@@ -182,19 +182,16 @@ fn convert_vpcsecuritygroupids_567063536563757269747947726f7570496473_19(value: 
 fn convert_securitygroupid_536563757269747947726f75704964_15(value: &inventory_core::record::Value) -> Result<String, inventory_sdk_runtime::SdkServiceError> { match value { inventory_core::record::Value::Text(value) => Ok(String::from(value.as_str())), _ => Err(input_value_error("SecurityGroupId")) } }
 pub(super) fn convert_create_endpoint_config(output: &aws_sdk_sagemaker::operation::create_endpoint_config::CreateEndpointConfigOutput, exclusions: &inventory_core::record::MemberExclusions) -> Result<inventory_core::record::Record, inventory_sdk_runtime::SdkServiceError> {
     let excluded_fields: &[u32] = &[];
-    let mut fields = std::collections::BTreeMap::new();
-    let field_id = inventory_core::record::FieldId::new(9130).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?;
-    if let Some(member) = output.endpoint_config_arn.as_ref().filter(|_| !exclusions.contains(field_id) && !excluded_fields.contains(&field_id.value())) {
-        fields.extend(std::iter::once((inventory_core::record::Key::Field(field_id), inventory_core::record::Value::Text(member.to_owned()))));
-    }
-    inventory_core::record::Record::encode(&inventory_core::record::Value::Map(fields)).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)
+    inventory_core::record::Record::encode_text_fields(&[
+        { let id = inventory_core::record::FieldId::new(9130).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?; (id, output.endpoint_config_arn.as_deref().filter(|_| !exclusions.contains(id) && !excluded_fields.contains(&id.value()))) },
+    ]).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)
 }
 
 
 pub(super) async fn invoke(context: &Context, input: Value) -> Result<Page, SdkServiceError> {
     let client = super::client(context)?;
     let builder = client.create_endpoint_config();
-let fields = inventory_sdk_runtime::operation_input_fields(&input, &[1876, 6580, 8928, 9131, 9840, 9979, 14305, 16542, 20204, 24704, 27120, 30062, 49284])?;
+let fields = inventory_sdk_runtime::operation_input_fields_sorted(&input, &[1876, 6580, 8928, 9131, 9840, 9979, 14305, 16542, 20204, 24704, 27120, 30062, 49284])?;
 let builder = match fields.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(1876).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_async_inference_config(Some(convert_asyncinferenceconfig_4173796e63496e666572656e6365436f6e666967_20(field_value)?)), None => builder, };
 let builder = match fields.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(6580).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_data_capture_config(Some(convert_datacaptureconfig_4461746143617074757265436f6e666967_17(field_value)?)), None => builder, };
 let builder = match fields.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(8928).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_enable_network_isolation(Some(convert_boolean_426f6f6c65616e_7(field_value)?)), None => builder, };

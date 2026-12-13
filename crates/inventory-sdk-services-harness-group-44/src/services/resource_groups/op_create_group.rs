@@ -51,7 +51,7 @@ pub(super) fn convert_create_group(output: &aws_sdk_resourcegroups::operation::c
 pub(super) async fn invoke(context: &Context, input: Value) -> Result<Page, SdkServiceError> {
     let client = super::client(context)?;
     let builder = client.create_group();
-let fields = inventory_sdk_runtime::operation_input_fields(&input, &[4957, 6041, 7534, 8069, 17136, 18665, 22392, 27120])?;
+let fields = inventory_sdk_runtime::operation_input_fields_sorted(&input, &[4957, 6041, 7534, 8069, 17136, 18665, 22392, 27120])?;
 let builder = match fields.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(4957).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_configuration(Some(convert_groupconfigurationlist_47726f7570436f6e66696775726174696f6e4c697374_22(field_value)?)), None => builder, };
 let builder = match fields.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(6041).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_criticality(Some(convert_criticality_437269746963616c697479_11(field_value)?)), None => builder, };
 let builder = match fields.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(7534).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_description(Some(convert_description_4465736372697074696f6e_11(field_value)?)), None => builder, };

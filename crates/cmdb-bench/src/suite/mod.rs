@@ -8,6 +8,7 @@ mod cpu;
 mod database;
 mod manifest;
 mod network;
+mod postgres_settings;
 mod process;
 mod report;
 mod stats;
@@ -128,6 +129,7 @@ pub(crate) async fn run(command: Command) -> SuiteResult<ExitCode> {
         Command::List(options) => manifest::list(&options),
         Command::Run(options) => process::run(options).await,
         Command::Worker(options) => process::worker(options).await,
+        Command::PostgresSettings => postgres_settings::run().await,
         Command::PostgresFixture(arguments) => postgres_fixture(arguments).await,
         Command::Compare(options) => match comparison::run(&options) {
             Ok(code) => Ok(code),

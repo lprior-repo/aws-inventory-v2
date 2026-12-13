@@ -19,6 +19,18 @@ mod suite;
 #[cfg(feature = "collector")]
 mod sweep;
 
+// Exercise the acceptance policy and proxy accounting even on build agents
+// without the SDK service graph or an emulator.
+#[cfg(all(test, not(feature = "collector")))]
+mod sweep {
+    mod args;
+    mod gate;
+    mod proxy {
+        mod series;
+    }
+    mod summary;
+}
+
 mod pipeline;
 mod pipeline_fixture;
 mod pipeline_native;
@@ -26,7 +38,7 @@ mod pipeline_oracle;
 #[cfg(test)]
 mod tests;
 
-const USAGE: &str = "usage: cmdb-bench suite --help | generate <postgres-url> <catalog> <accounts> <resources-per-account> | measure <postgres-url> | pipeline <postgres-url> <compiled-catalog> <pages-per-scope> <rows-per-page:0..1000> <concurrency:1..64> [<loopback-redis-url> <fresh-cmdb_bench_graph>] | sql-batch <postgres-url> <compiled-catalog> <rows-per-page:1..97> <batches-per-size> <copy-min-rows> | sql-trickle <postgres-url> <compiled-catalog> <rows-per-page:1..97> <pages:1..256> <batch-pages:1..256> <arrival-us:1..1000000> <flush-us:1..1000000> | sweep --collector <path> --profile thin|full|proxy [--runs <1..100>] [--proxy latency_ms=<n>,rps=<n>] [--idle-timeout-ms <1..90000>] [--pool-idle-per-host <n>] [--out <file>] [--catalog <file>] [--work <empty-dir>] [--service <recipe>]... [--server container|native|managed] [--volume named|bind|native-disk] [--build release|debug] | layout <target-nodes:1..4000000> | open --catalog <file> | compare <before> <after>";
+const USAGE: &str = "usage: cmdb-bench suite --help | generate <postgres-url> <catalog> <accounts> <resources-per-account> | measure <postgres-url> | pipeline <postgres-url> <compiled-catalog> <pages-per-scope> <rows-per-page:0..1000> <concurrency:1..64> [<loopback-redis-url> <fresh-cmdb_bench_graph>] | sql-batch <postgres-url> <compiled-catalog> <rows-per-page:1..97> <batches-per-size> <copy-min-rows> | sql-trickle <postgres-url> <compiled-catalog> <rows-per-page:1..97> <pages:1..256> <batch-pages:1..256> <arrival-us:1..1000000> <flush-us:1..1000000> | sweep --collector <path> --profile thin|full|proxy [--runs <1..100>] [--gate performance] [--database-only] [--require-under-ms <positive-ms>] [--proxy latency_ms=<n>,rps=<n>] [--idle-timeout-ms <1..90000>] [--pool-idle-per-host <n>] [--out <file>] [--catalog <file>] [--work <empty-dir>] [--service <recipe>]... [--server container|native|managed] [--volume named|bind|native-disk] [--build release|debug] | layout <target-nodes:1..4000000> | open --catalog <file> | compare <before> <after>";
 const MAX_RESOURCES: usize = 10_000_000;
 
 #[derive(Debug)]
@@ -139,6 +151,8 @@ fn parse_pipeline(args: &mut impl Iterator<Item = String>) -> Result<Command, Bo
         pages,
         rows,
         concurrency,
+        same_account: false,
+        tagged: true,
         graph,
     };
     workload.validate().map_err(|error| error.to_string())?;

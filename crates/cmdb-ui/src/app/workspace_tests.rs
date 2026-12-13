@@ -71,6 +71,31 @@ fn label(app: &App, cx: &mut Cx, path: &[LiveId]) -> String {
     app.ui.label(cx, path).text()
 }
 
+fn label_ink(app: &App, cx: &mut Cx, path: &[LiveId]) -> Vec4f {
+    app.ui
+        .label(cx, path)
+        .borrow()
+        .map(|label| label.draw_text.color)
+        .expect("label is present")
+}
+
+fn contrast_ratio(foreground: Vec4f, background: Vec4f) -> f64 {
+    fn luminance(color: Vec4f) -> f64 {
+        let channel = |value: f32| {
+            let value = f64::from(value);
+            if value <= 0.04045 {
+                value / 12.92
+            } else {
+                ((value + 0.055) / 1.055).powf(2.4)
+            }
+        };
+        0.2126 * channel(color.x) + 0.7152 * channel(color.y) + 0.0722 * channel(color.z)
+    }
+
+    let (light, dark) = (luminance(foreground), luminance(background));
+    (light.max(dark) + 0.05) / (light.min(dark) + 0.05)
+}
+
 fn click(app: &mut App, cx: &mut Cx, path: &[LiveId]) {
     let button = app.ui.button(cx, path);
     let actions = cx.capture_actions(|cx| {
@@ -80,6 +105,18 @@ fn click(app: &mut App, cx: &mut Cx, path: &[LiveId]) {
         )
     });
     gated(app, |app| app.handle_event(cx, &Event::Actions(actions)));
+}
+
+#[test]
+fn graph_guidance_and_result_summary_have_operator_readable_contrast() -> TestResult {
+    let (mut cx, app) = app()?;
+    let background = vec4(7.0 / 255.0, 21.0 / 255.0, 34.0 / 255.0, 1.0);
+
+    for path in [ids!(map_gesture_hint), ids!(graph_counts)] {
+        let ratio = contrast_ratio(label_ink(&app, &mut cx, path), background);
+        assert!(ratio >= 7.0, "{path:?} contrast is {ratio:.2}:1");
+    }
+    Ok(())
 }
 
 fn load_estate(app: &mut App, mut cx: &mut Cx, estate: Estate, error: Option<String>) {
@@ -94,7 +131,8 @@ fn load_estate(app: &mut App, mut cx: &mut Cx, estate: Estate, error: Option<Str
 /// A path search against a database that cannot be opened completes with an
 /// error, which is the rejected-result case that needs no live database.
 fn rejected_path(app: &mut App, mut cx: &mut Cx) -> String {
-    app.topology_path.launch(ABSENT_DB, app.signal.clone());
+    app.topology_path
+        .launch(&mut app.topology_worker, ABSENT_DB, app.signal.clone());
     let mut waited = 0_u32;
     while !app.topology_path.poll() {
         assert!(waited < 4_000, "path search never completed");
@@ -135,7 +173,7 @@ fn given_no_estate_when_the_estate_tab_opens_then_it_shows_loading() -> TestResu
 fn given_an_estate_when_it_loads_then_the_status_counts_it() -> TestResult {
     let (mut cx, mut app) = app()?;
     let estate = Estate {
-        nodes: vec![row("a"), row("b")],
+        nodes: vec![row("a"), row("b")].into(),
         ..Estate::default()
     };
     load_estate(&mut app, &mut cx, estate, None);
@@ -172,7 +210,8 @@ fn given_a_stale_result_after_clear_then_the_path_is_ignored() -> TestResult {
     select(&mut app, &mut cx, "a");
     app.topology_path.update(endpoint("a"), true);
     app.topology_path.update(endpoint("b"), false);
-    app.topology_path.launch(ABSENT_DB, app.signal.clone());
+    app.topology_path
+        .launch(&mut app.topology_worker, ABSENT_DB, app.signal.clone());
     assert!(!app.topology_path.can_search());
     app.topology_path.clear();
     // The thread still replies; the reply must not resurrect the cleared path.
@@ -231,8 +270,12 @@ fn given_a_rejected_impact_result_then_its_root_and_error_are_kept() -> TestResu
     load(&mut app, &mut cx, vec![row("a")]);
     click(&mut app, &mut cx, ids!(open_resource_graph));
     select(&mut app, &mut cx, "a");
-    app.topology_impact
-        .launch(ABSENT_DB, endpoint("a"), app.signal.clone());
+    app.topology_impact.launch(
+        &mut app.topology_worker,
+        ABSENT_DB,
+        endpoint("a"),
+        app.signal.clone(),
+    );
     assert!(!app.topology_impact.available());
     let mut waited = 0_u32;
     while !app.topology_impact.poll() {
@@ -257,7 +300,8 @@ fn given_shutdown_while_a_search_is_pending_then_its_result_is_never_applied() -
     select(&mut app, &mut cx, "a");
     app.topology_path.update(endpoint("a"), true);
     app.topology_path.update(endpoint("b"), false);
-    app.topology_path.launch(ABSENT_DB, app.signal.clone());
+    app.topology_path
+        .launch(&mut app.topology_worker, ABSENT_DB, app.signal.clone());
     assert_eq!(
         app.topology_path.status(),
         "Searching directed relationships…"
@@ -286,7 +330,7 @@ fn given_shutdown_while_a_search_is_pending_then_its_result_is_never_applied() -
 fn given_an_estate_read_error_with_resources_then_the_map_still_draws_and_says_so() -> TestResult {
     let (mut cx, mut app) = app()?;
     let mut estate = Estate {
-        nodes: vec![row("a"), row("b")],
+        nodes: vec![row("a"), row("b")].into(),
         ..Estate::default()
     };
     estate.edges_truncated = true;
@@ -329,7 +373,7 @@ fn given_a_cleared_path_when_the_graph_shows_a_path_then_the_neighborhood_is_req
 fn given_the_estate_tab_when_a_dot_is_double_clicked_then_it_opens_in_the_graph() -> TestResult {
     let (mut cx, mut app) = app()?;
     let estate = Estate {
-        nodes: vec![row("a"), row("b")],
+        nodes: vec![row("a"), row("b")].into(),
         ..Estate::default()
     };
     load_estate(&mut app, &mut cx, estate, None);
@@ -358,7 +402,7 @@ fn given_the_estate_tab_when_a_dot_is_double_clicked_then_it_opens_in_the_graph(
 fn given_a_dot_single_click_on_the_estate_tab_then_it_only_selects() -> TestResult {
     let (mut cx, mut app) = app()?;
     let estate = Estate {
-        nodes: vec![row("a")],
+        nodes: vec![row("a")].into(),
         ..Estate::default()
     };
     load_estate(&mut app, &mut cx, estate, None);

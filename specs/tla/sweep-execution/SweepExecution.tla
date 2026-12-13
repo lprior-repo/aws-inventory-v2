@@ -198,6 +198,26 @@ ClaimEmpty(w) ==
                     staged, committedLocal, failedLocal, workerPhase, activityDone,
                     notifyVersion, seenVersion, graceLeft, crashedOnce, staleWrite>>
 
+ClaimGenerationOverflow(w) ==
+    /\ runState = "Draining"
+    /\ processState = "Up"
+    /\ ~cancelled
+    /\ workerPhase[w] = "Active"
+    /\ ~queueEmpty[w]
+    /\ reserved[w] > 0
+    /\ OutputTokens(w) = {}
+    /\ {s \in EligibleScopes : generation[s] >= GenerationLimit} # {}
+    /\ cancelled' = TRUE
+    /\ cancelIssued' = TRUE
+    /\ runState' = "Stopping"
+    /\ graceLeft' = ShutdownGrace
+    /\ UNCHANGED <<processState, sweepKind, queueState, expected, owner,
+                    generation, leaseUntil, remaining, terminalCount, clock,
+                    available, reserved, claimOut, localLeases, staged,
+                    committedLocal, failedLocal, queueEmpty, workerPhase,
+                    activityDone, notifyVersion, seenVersion, crashedOnce,
+                    staleWrite>>
+
 Admit(t) ==
     /\ t \in claimOut
     /\ reserved[t[1]] > 0
@@ -277,7 +297,7 @@ CommitPage(t) ==
                     claimOut, localLeases, failedLocal, queueEmpty,
                     workerPhase, activityDone, seenVersion, graceLeft,
                     crashedOnce>>
-    /\ staleWrite' = staleWrite \/ (FenceEnabled = FALSE /\ ~CurrentLease(t))
+    /\ staleWrite' = (staleWrite \/ (FenceEnabled = FALSE /\ ~CurrentLease(t)))
 
 FinishScope(t) ==
     /\ runState \in {"Draining", "Stopping"}
@@ -291,7 +311,7 @@ FinishScope(t) ==
           /\ owner' = [owner EXCEPT ![s] = NoWorker]
           /\ terminalCount' = [terminalCount EXCEPT ![s] = @ + 1]
           /\ committedLocal' = committedLocal \cup {t}
-          /\ staleWrite' = staleWrite \/ (FenceEnabled = FALSE /\ ~CurrentLease(t))
+          /\ staleWrite' = (staleWrite \/ (FenceEnabled = FALSE /\ ~CurrentLease(t)))
     /\ UNCHANGED <<runState, processState, sweepKind, cancelled, cancelIssued,
                     expected, generation, leaseUntil, remaining, clock, available,
                     reserved, claimOut, localLeases, failedLocal, queueEmpty,
@@ -557,6 +577,7 @@ Next ==
     \/ \E w \in Workers : Reserve(w)
     \/ \E w \in Workers : ClaimBatch(w)
     \/ \E w \in Workers : ClaimEmpty(w)
+    \/ \E w \in Workers : ClaimGenerationOverflow(w)
     \/ \E t \in LeaseTokens : Admit(t)
     \/ \E w \in Workers : DropUnused(w)
     \/ \E t \in LeaseTokens : Stage(t)
@@ -659,7 +680,7 @@ FairSpec == Spec
     /\ WF_vars(BeginDrain)
     /\ \A w \in Workers :
           /\ WF_vars(Reserve(w))
-          /\ WF_vars(ClaimBatch(w) \/ ClaimEmpty(w))
+          /\ WF_vars(ClaimBatch(w) \/ ClaimEmpty(w) \/ ClaimGenerationOverflow(w))
           /\ WF_vars(FinishPass(w))
           /\ WF_vars(Reenter(w))
           /\ WF_vars(WakeDone(w) \/ StopWaiting(w))

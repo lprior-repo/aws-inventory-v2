@@ -7,13 +7,13 @@ use inventory_core::{
         RowPredicatePlan, RowValueType,
     },
     inventory::DiscoveryContext,
-    record::{FieldId, MapRef, Record, ValueRef},
+    record::{FieldId, MapRef, Record, RecordRead, ValueRef},
 };
 
 pub(crate) fn selected(
     plan: &CallablePlan<'_>,
     branch: Option<&ExecutionBranch>,
-    row: &Record,
+    row: &dyn RecordRead,
     request: &Record,
     response: &Record,
 ) -> Result<bool, SweepError> {
@@ -66,7 +66,7 @@ pub(crate) fn child(
     plan: &CallablePlan<'_>,
     branch: Option<&ExecutionBranch>,
     parent: &CallablePlan<'_>,
-    row: &Record,
+    row: &dyn RecordRead,
     ancestry: &DiscoveryContext,
     parent_branch: Option<&str>,
 ) -> Result<bool, SweepError> {
@@ -218,7 +218,10 @@ fn equal(selected: ValueRef<'_>, request: ValueRef<'_>) -> Result<bool, SweepErr
     }
 }
 
-fn lookup<'a>(value: &'a Record, path: &[FieldId]) -> Result<Option<ValueRef<'a>>, SweepError> {
+fn lookup<'a>(
+    value: &'a dyn RecordRead,
+    path: &[FieldId],
+) -> Result<Option<ValueRef<'a>>, SweepError> {
     if path.is_empty() {
         return record::path_value(value.root(), path);
     }

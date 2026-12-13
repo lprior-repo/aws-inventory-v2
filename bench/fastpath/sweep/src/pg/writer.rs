@@ -131,7 +131,6 @@ async fn writer_loop(
     sweep_id: i64,
 ) -> Result<u64> {
     let mut written = 0_u64;
-    // A batch for another table that was taken while merging. It starts the next COPY.
     let mut carry: Option<Batch> = None;
     loop {
         let first = match carry.take() {
@@ -174,9 +173,6 @@ async fn copy_group(
     let table = table_name(first.entry);
     let statement = (first.entry.copy_statement)(&table);
     let expected: u64 = group.iter().map(|b| b.rows).sum();
-    // Keep a row-level lock in the same transaction as COPY. Failure marking and
-    // the next sweep's abandoned-row update both conflict with FOR SHARE, so they
-    // cannot race a backend that is still able to commit this COPY.
     client.batch_execute("BEGIN").await.map_err(db)?;
     client
         .query_one(
@@ -190,7 +186,6 @@ async fn copy_group(
         .await
         .map_err(db)?;
     let mut sink = std::pin::pin!(sink);
-    // Each batch's budget stays held until its bytes have been written and returned.
     let mut held = Vec::with_capacity(group.len());
     let mut parts = Vec::with_capacity(group.len());
     for (index, batch) in group.into_iter().enumerate() {

@@ -237,7 +237,6 @@ async fn scope_currency_follows_each_region_and_never_keeps_incomplete_rows() {
     let target = Target::new(&env_url()).await;
     target.reset().await;
 
-    // A run that reserved its id and died: the next reserve marks it abandoned.
     let stale = {
         let held = target.control().await;
         reserve(&held).await.expect("reserve")
@@ -251,7 +250,6 @@ async fn scope_currency_follows_each_region_and_never_keeps_incomplete_rows() {
     )
     .await;
     let check = target.reader().await;
-    // Abandoned by the next reserve, then pruned as unreferenced by the sweep's retention.
     assert_eq!(
         count(
             &check,
@@ -271,7 +269,6 @@ async fn scope_currency_follows_each_region_and_never_keeps_incomplete_rows() {
         6
     );
 
-    // Sweep 2: us-east-1 is denied after writing its rows; eu-west-1 completes.
     let s2 = sweep_with(
         &target,
         ACCOUNT,
@@ -304,7 +301,6 @@ async fn scope_currency_follows_each_region_and_never_keeps_incomplete_rows() {
         "the failed scope does not advance"
     );
 
-    // Sweep 3 with --keep 1 completes us-east-1 only. Retention drops sweep 1 for both scopes.
     let s3 = sweep_with(&target, ACCOUNT, 1, &[("us-east-1", Status::Ok)]).await;
     assert_eq!(
         count(
@@ -325,7 +321,6 @@ async fn scope_currency_follows_each_region_and_never_keeps_incomplete_rows() {
         "an omitted filtered scope keeps its prior observation cadence"
     );
 
-    // A failed sweep leaves nothing visible: its rows are deleted and it is marked failed.
     let control = target.control().await;
     let failing = reserve(&control).await.expect("reserve");
     prepare(&control, fastpath::ops::ALL, failing)
@@ -380,7 +375,6 @@ async fn a_failing_copy_leaves_no_visible_rows_and_the_failure_cleans_up() {
     prepare(&control, fastpath::ops::ALL, sweep_id)
         .await
         .expect("prepare");
-    // A tuple with one field where the table has many: the server rejects the COPY.
     let mut bad = Vec::from(HEADER);
     bad.extend_from_slice(&1_i16.to_be_bytes());
     bad.extend_from_slice(&(-1_i32).to_be_bytes());
@@ -434,7 +428,6 @@ async fn blocked_copy_cancelled_before_commit_cannot_write_after_cleanup() {
         .await
         .expect("prepare");
 
-    // Hold the table lock so the writer reaches COPY and waits in PostgreSQL.
     let blocker = target.reader().await;
     blocker
         .batch_execute(&format!(
@@ -475,8 +468,6 @@ async fn blocked_copy_cancelled_before_commit_cannot_write_after_cleanup() {
     .await;
     assert!(blocked.is_ok(), "writer never reached blocked COPY");
 
-    // Cancellation drops the client while COPY is blocked; releasing the blocker
-    // afterwards must not allow a late COPY commit or resurrected orphan rows.
     for task in &tasks {
         task.abort();
     }
@@ -500,7 +491,6 @@ async fn blocked_copy_cancelled_before_commit_cannot_write_after_cleanup() {
         .await,
         0
     );
-    // The advisory sweep lock is reusable only after all writer cleanup is done.
     drop(control);
     let next = tokio::time::timeout(Duration::from_secs(5), target.control())
         .await
@@ -521,7 +511,6 @@ async fn readers_see_the_previous_sweep_until_the_commit() {
     prepare(&control, fastpath::ops::ALL, during)
         .await
         .expect("prepare");
-    // Rows are written by autocommit COPYs, while the sweep is still running.
     target
         .write(vec![
             batch_for(during, "us-east-1", ECR_PAGE),
@@ -585,7 +574,6 @@ async fn orphans_of_an_interrupted_sweep_are_deleted_at_the_next_setup() {
     target.reset().await;
     let kept = sweep_with(&target, ACCOUNT, 2, &[("us-east-1", Status::Ok)]).await;
 
-    // A sweep writes rows, then dies without marking anything.
     let orphan = {
         let control = target.control().await;
         let id = reserve(&control).await.expect("reserve");
@@ -608,7 +596,6 @@ async fn orphans_of_an_interrupted_sweep_are_deleted_at_the_next_setup() {
         3
     );
 
-    // The next sweep's setup abandons the dead run and deletes its rows.
     let control = target.control().await;
     let next = reserve(&control).await.expect("reserve");
     prepare(&control, fastpath::ops::ALL, next)
@@ -663,7 +650,6 @@ async fn two_accounts_in_one_database_never_touch_each_others_current_rows() {
         "the view lists every account's current rows"
     );
 
-    // Account A sweeps again with --keep 1: its old sweep goes, B's rows stay untouched.
     let a2 = sweep_with(&target, ACCOUNT, 1, &[("us-east-1", Status::Error)]).await;
     assert_eq!(
         count(
@@ -702,8 +688,6 @@ async fn an_unavailable_region_keeps_its_previous_rows_current() {
         &[("us-east-1", Status::Ok), ("sa-east-2", Status::Ok)],
     )
     .await;
-    // The service is not offered in sa-east-2 this time: NXDOMAIN. The sweep is still
-    // complete, but the scope keeps the rows and the pointer of the last OK sweep.
     let second = sweep_with(
         &target,
         ACCOUNT,
@@ -769,7 +753,6 @@ async fn a_failure_racing_a_commit_never_deletes_a_committed_sweep() {
     )
     .await;
     assert!(written > 0);
-    // Another session holds the sweep row, as a commit in flight does.
     let holder = target.reader().await;
     holder.batch_execute("BEGIN").await.expect("begin");
     holder
@@ -779,7 +762,6 @@ async fn a_failure_racing_a_commit_never_deletes_a_committed_sweep() {
         )
         .await
         .expect("lock the sweep row");
-    // The final transaction queues for the row first.
     let committing = tokio::spawn(async move {
         let regions = vec!["us-east-1".to_owned()];
         let outcomes = vec![outcome("us-east-1", Status::Ok)];
@@ -798,7 +780,6 @@ async fn a_failure_racing_a_commit_never_deletes_a_committed_sweep() {
         finalize(&control, &finish).await
     });
     tokio::time::sleep(std::time::Duration::from_millis(300)).await;
-    // The grace-period failure path, on a fresh connection, queues behind the commit.
     let failing = target.reader().await;
     let failure = tokio::spawn(async move {
         let marked = mark_failed(&failing, sweep_id, "grace period")
@@ -859,8 +840,6 @@ async fn an_old_layout_database_is_upgraded_in_place() {
     let target = Target::new(&env_url()).await;
     target.reset().await;
     let control = target.control().await;
-    // The sweeps table comes from setup; the rest is the old layout: no account in the
-    // scope tables, and an operation table with only its first three columns.
     let fresh = reserve(&control).await.expect("reserve");
     let entry = ecr();
     let cols = entry.columns;
@@ -927,8 +906,6 @@ async fn an_old_layout_database_is_upgraded_in_place() {
         .iter()
         .map(|r| r.get(0))
         .collect();
-    // The old columns keep their place, scope_finished_at follows them, and the table's
-    // new columns are appended after it: no drop, so CREATE OR REPLACE applied.
     assert_eq!(
         names.iter().position(|n| n == "scope_finished_at"),
         Some(old_cols.len()),
@@ -951,8 +928,6 @@ async fn an_old_layout_database_is_upgraded_in_place() {
         1,
         "the legacy rows are still current after the upgrade"
     );
-    // The upgraded database takes a normal sweep. The server releases the lock only when
-    // it sees the dropped connection go, so wait for that before the next sweep takes it.
     drop(control);
     tokio::time::sleep(std::time::Duration::from_millis(500)).await;
     sweep_with(&target, ACCOUNT, 2, &[("us-east-1", Status::Ok)]).await;
@@ -1066,7 +1041,6 @@ async fn a_stored_schema_marker_matches_and_setup_is_repeatable() {
         .expect("marker")
         .get(0);
     assert_eq!(stored, schema_marker(fastpath::ops::ALL));
-    // A second setup with the marker in place runs no DDL and still works.
     sweep_with(&target, ACCOUNT, 2, &[("us-east-1", Status::Ok)]).await;
 }
 
@@ -1093,8 +1067,6 @@ fn shared_buf_yields_its_bytes_once() {
 
 #[test]
 fn a_merged_copy_is_one_header_then_tuples_then_one_trailer() {
-    // Two batches of one table, joined as the writer sends them: the second batch
-    // without its header, then the trailer. The result is one valid PGCOPY stream.
     let first = batch_for(7, "us-east-1", ECR_PAGE);
     let second = batch_for(7, "eu-west-1", ECR_PAGE);
     assert!(first.bytes.starts_with(HEADER));
@@ -1131,8 +1103,6 @@ fn identifiers_in_generated_sql_are_quoted_once() {
 async fn the_account_sweep_count_reaches_the_reconcile_interval_under_default_keep() {
     let target = Target::new(&env_url()).await;
     target.reset().await;
-    // Twelve complete sweeps with the default --keep 2. Prune trims the sweep rows, so the
-    // reconcile decision must read the account's ordinal instead of counting them.
     for _ in 0..12 {
         sweep_with(&target, ACCOUNT, 2, &[("us-east-1", Status::Ok)]).await;
     }
@@ -1153,8 +1123,6 @@ async fn a_sweep_at_the_reconcile_interval_takes_the_unsharded_name_lane() {
         sweep_with(&target, ACCOUNT, 2, &[("us-west-1", Status::Ok)]).await;
         sweep_with(&target, ACCOUNT, 2, &[("us-east-1", Status::Ok)]).await;
     }
-    // Alternate the selected region under retention. The account is at 18 sweeps, but the
-    // next west-region observation is its tenth.
     let mut learned = learned::load(
         &target.config,
         target.choice,
@@ -1177,7 +1145,6 @@ async fn a_sweep_at_the_reconcile_interval_takes_the_unsharded_name_lane() {
         learned.observations("ecr", "DescribeRepositories", "us-east-1"),
         9
     );
-    // Drive the Logs shard planner with the observation count read through the real loader.
     learned.insert_observations(
         "cloudwatch_logs",
         "DescribeLogGroups",
@@ -1242,8 +1209,6 @@ async fn a_throttled_scope_stays_whole_for_three_clean_sweeps_and_a_new_throttle
     target.reset().await;
     let ok = [("us-east-1", Status::Ok)];
     sweep_throttled(&target, ACCOUNT, 2, &ok, 1).await;
-    // Loads before the sweeps that follow: the hold is 3, then 2, then 1, and planning stays
-    // whole for each of them. At 0 the scope splits again.
     let mut seen = Vec::new();
     for _ in 0..3 {
         let learned = learned_of(&target).await;
@@ -1264,7 +1229,6 @@ async fn a_throttled_scope_stays_whole_for_three_clean_sweeps_and_a_new_throttle
         0
     );
 
-    // A throttle during the hold restarts it at 3.
     sweep_throttled(&target, ACCOUNT, 2, &ok, 1).await;
     sweep_with(&target, ACCOUNT, 2, &ok).await;
     let learned = learned_of(&target).await;
@@ -1287,7 +1251,6 @@ async fn a_layout_4_database_without_throttle_columns_loads_its_learned_plan() {
     target.reset().await;
     sweep_with(&target, ACCOUNT, 2, &[("us-east-1", Status::Ok)]).await;
     sweep_with(&target, ACCOUNT, 2, &[("us-east-1", Status::Ok)]).await;
-    // Layout 4 predates the throttles column and the hold counter.
     target
         .reader()
         .await
@@ -1332,8 +1295,6 @@ async fn a_scope_that_failed_while_throttled_arms_its_hold() {
     let target = Target::new(&env_url()).await;
     target.reset().await;
     sweep_with(&target, ACCOUNT, 2, &[("us-east-1", Status::Ok)]).await;
-    // The scope now fails with a rate limit on its chain. It is not whole, so it is not current,
-    // but its hold must still be armed for the planner's next load.
     sweep_throttled(&target, ACCOUNT, 2, &[("us-east-1", Status::Timeout)], 4).await;
     let learned = learned_of(&target).await;
     assert_eq!(
@@ -1357,7 +1318,6 @@ async fn a_failed_or_unavailable_scope_without_throttles_leaves_its_hold_alone()
             .throttle_hold_of(ECR_SCOPE.0, ECR_SCOPE.1, ECR_SCOPE.2),
         3
     );
-    // Neither a failure nor an unavailable result is a clean whole sweep: no count-down.
     sweep_with(&target, ACCOUNT, 2, &[("us-east-1", Status::Error)]).await;
     assert_eq!(
         learned_of(&target)

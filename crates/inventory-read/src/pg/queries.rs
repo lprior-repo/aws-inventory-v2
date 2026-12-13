@@ -1,4 +1,29 @@
 use super::*;
+use std::collections::HashMap;
+
+const MAX_LENGTH_KINDS_PER_QUERY: usize = 32;
+
+pub(super) struct KeyColumns<'a> {
+    accounts: Vec<&'a str>,
+    regions: Vec<&'a str>,
+    kinds: Vec<&'a str>,
+    ids: Vec<&'a str>,
+}
+
+impl<'a> KeyColumns<'a> {
+    pub(super) fn from_keys(keys: &'a [ResourceKey]) -> Self {
+        Self::from_iter(keys.iter())
+    }
+
+    fn from_iter(keys: impl Iterator<Item = &'a ResourceKey> + Clone) -> Self {
+        Self {
+            accounts: keys.clone().map(|key| key.account.as_str()).collect(),
+            regions: keys.clone().map(|key| key.region.as_str()).collect(),
+            kinds: keys.clone().map(|key| key.kind.as_str()).collect(),
+            ids: keys.map(|key| key.id.as_str()).collect(),
+        }
+    }
+}
 
 type Query<'q> = sqlx::query::Query<'q, Postgres, sqlx::postgres::PgArguments>;
 
@@ -44,12 +69,7 @@ pub(super) fn pattern(text: &str) -> String {
     pattern
 }
 
-// Keep the account equality visible to generic prepared plans. The optional
-// predicate still handles unscoped reads without changing bind positions.
 fn account_filter(filter: &ResourceFilter, c_seek: bool) -> &'static str {
-    // Account filters coming through QuerySpec are AccountId-validated (12 ASCII
-    // digits). Direct ResourceFilter users may supply arbitrary strings, for which
-    // changing collation could alter matching semantics; keep the old predicate then.
     let canonical = filter.account.as_deref().is_some_and(|account| {
         account.len() == 12 && account.bytes().all(|byte| byte.is_ascii_digit())
     });
@@ -79,7 +99,6 @@ pub(super) async fn count_filtered(
     let mut builder = sqlx::QueryBuilder::<Postgres>::new(
         "SELECT count(*) AS count FROM inventory.resources r WHERE ",
     );
-    // A bound equality lets generic plans use the existing kind index.
     let kind = if filter.kind.is_some() {
         " AND r.kind=$3"
     } else {
@@ -103,7 +122,6 @@ pub(super) async fn fetch_page(
     filter: &ResourceFilter,
     request: &PageRequest,
 ) -> Result<(Vec<PgRow>, bool), StoreError> {
-    // Cap the ordered page before its per-resource tag and observation lookups.
     let cursor = request.after.as_ref();
     let mut builder = sqlx::QueryBuilder::<Postgres>::new(METADATA_COLUMNS);
     builder
@@ -114,7 +132,6 @@ pub(super) async fn fetch_page(
         .push(REGION_FILTER)
         .push(FILTER_KIND_OPTIONAL)
         .push(TEXT_TAG_FILTER);
-    // A distinct continuation statement lets even a generic plan seek on the tuple.
     if cursor.is_some() {
         builder.push(RESOURCE_CURSOR);
     }
@@ -159,21 +176,21 @@ pub(super) async fn detail(
         .await?)
 }
 
-pub(super) fn key_join(query: &mut sqlx::QueryBuilder<Postgres>, keys: &[ResourceKey]) {
+pub(super) fn key_join(query: &mut sqlx::QueryBuilder<Postgres>, columns: &KeyColumns<'_>) {
     query.push(" JOIN unnest(")
-        .push_bind(keys.iter().map(|key| key.account.as_str()).collect::<Vec<_>>()).push("::text[],")
-        .push_bind(keys.iter().map(|key| key.region.as_str()).collect::<Vec<_>>()).push("::text[],")
-        .push_bind(keys.iter().map(|key| key.kind.as_str()).collect::<Vec<_>>()).push("::text[],")
-        .push_bind(keys.iter().map(|key| key.id.as_str()).collect::<Vec<_>>())
+        .push_bind(columns.accounts.as_slice()).push("::text[],")
+        .push_bind(columns.regions.as_slice()).push("::text[],")
+        .push_bind(columns.kinds.as_slice()).push("::text[],")
+        .push_bind(columns.ids.as_slice())
         .push("::text[]) WITH ORDINALITY AS p(account,region,kind,id,ordinal) ON (r.account,r.region,r.kind,r.id)=(p.account,p.region,p.kind,p.id)");
 }
 
 pub(super) async fn keyed_metadata(
     tx: &mut Transaction<'_, Postgres>,
-    keys: &[ResourceKey],
+    columns: &KeyColumns<'_>,
 ) -> Result<Vec<PgRow>, StoreError> {
     let mut query = metadata_query();
-    key_join(&mut query, keys);
+    key_join(&mut query, columns);
     query.push(" ORDER BY p.ordinal");
     #[cfg(test)]
     probes::query();
@@ -185,21 +202,90 @@ pub(super) async fn table_for<'a>(
     kind: &str,
 ) -> Result<&'a SqlName, StoreError> {
     if !snapshot.tables.contains_key(kind) {
-        #[cfg(test)]
-        probes::query();
-        let table: String =
-            sqlx::query_scalar("SELECT table_name FROM inventory.kinds WHERE kind=$1")
-                .bind(kind)
-                .fetch_optional(&mut *snapshot.tx)
-                .await?
-                .ok_or(StoreError::StoredRow)?;
-        if table.len() > 63 {
-            return Err(StoreError::SqlName);
-        }
-        let table = SqlName::parse(&table).map_err(|_| StoreError::SqlName)?;
-        snapshot.tables.insert(kind.to_owned(), table);
+        ensure_table_mappings(snapshot, &[kind.to_owned()]).await?;
     }
     snapshot.tables.get(kind).ok_or(StoreError::StoredRow)
+}
+
+/// Discover accepted resource kinds and their validated record tables in one
+/// snapshot query. Excluded kinds do not require a valid table mapping.
+pub(super) async fn included_kind_tables(
+    snapshot: &mut Snapshot,
+    include: impl Fn(&str) -> bool,
+) -> Result<Vec<String>, StoreError> {
+    #[cfg(test)]
+    probes::query();
+    let rows = sqlx::query(
+        "SELECT kinds.kind, mapped.table_name FROM (SELECT DISTINCT kind COLLATE \"C\" AS kind FROM inventory.resources) kinds LEFT JOIN inventory.kinds mapped ON mapped.kind=kinds.kind ORDER BY kinds.kind COLLATE \"C\", mapped.table_name COLLATE \"C\"",
+    )
+    .fetch_all(&mut *snapshot.tx)
+    .await?;
+    let mut accepted = Vec::new();
+    for row in rows {
+        let kind: String = row.try_get("kind")?;
+        if !include(&kind) {
+            continue;
+        }
+        if accepted.last().is_some_and(|last| last == &kind) {
+            return Err(StoreError::StoredRow);
+        }
+        let raw_table: Option<String> = row.try_get("table_name")?;
+        let table = parse_table_name(raw_table.as_deref().ok_or(StoreError::StoredRow)?)?;
+        if snapshot
+            .tables
+            .get(&kind)
+            .is_some_and(|cached| cached != &table)
+        {
+            return Err(StoreError::StoredRow);
+        }
+        snapshot.tables.entry(kind.clone()).or_insert(table);
+        accepted.push(kind);
+    }
+    Ok(accepted)
+}
+
+pub(super) async fn ensure_table_mappings(
+    snapshot: &mut Snapshot,
+    kinds: &[String],
+) -> Result<(), StoreError> {
+    let mut missing = kinds
+        .iter()
+        .filter(|kind| !snapshot.tables.contains_key(kind.as_str()))
+        .map(String::as_str)
+        .collect::<Vec<_>>();
+    missing.sort_unstable();
+    missing.dedup();
+    if missing.is_empty() {
+        return Ok(());
+    }
+    #[cfg(test)]
+    probes::query();
+    let rows = sqlx::query(
+        "SELECT requested.kind, mapped.table_name FROM unnest($1::text[]) WITH ORDINALITY AS requested(kind,ordinal) LEFT JOIN inventory.kinds mapped ON mapped.kind=requested.kind ORDER BY requested.ordinal",
+    )
+    .bind(missing.as_slice())
+    .fetch_all(&mut *snapshot.tx)
+    .await?;
+    if rows.len() != missing.len() {
+        return Err(StoreError::StoredRow);
+    }
+    for (expected_kind, row) in missing.into_iter().zip(rows) {
+        let kind: String = row.try_get("kind")?;
+        if kind != expected_kind {
+            return Err(StoreError::StoredRow);
+        }
+        let raw_table: Option<String> = row.try_get("table_name")?;
+        let table = parse_table_name(raw_table.as_deref().ok_or(StoreError::StoredRow)?)?;
+        snapshot.tables.insert(kind, table);
+    }
+    Ok(())
+}
+
+fn parse_table_name(value: &str) -> Result<SqlName, StoreError> {
+    if value.len() > 63 {
+        return Err(StoreError::SqlName);
+    }
+    SqlName::parse(value).map_err(|_| StoreError::SqlName)
 }
 
 pub(super) async fn read_detail(
@@ -224,38 +310,89 @@ pub(super) async fn read_detail(
 
 pub(super) async fn record_lengths(
     snapshot: &mut Snapshot,
-    rows: &[PgRow],
+    keys: &[ResourceKey],
+    columns: &KeyColumns<'_>,
 ) -> Result<BTreeMap<ResourceKey, usize>, StoreError> {
-    let groups = rows.iter().try_fold(
-        BTreeMap::<String, Vec<ResourceKey>>::new(),
-        |mut groups, row| {
-            let key = row_key(row)?;
-            groups
-                .entry(key.kind.as_str().to_owned())
-                .or_default()
-                .push(key);
-            Ok::<_, StoreError>(groups)
-        },
-    )?;
-    stream::iter(groups.into_iter().map(Ok))
-        .try_fold((snapshot, BTreeMap::new()), |(snapshot, mut lengths), (kind, keys)| async move {
-            let table = table_for(snapshot, &kind).await?;
-            let sql = format!("SELECT k.account,k.region,k.id,octet_length(k.record)::bigint AS bytes,octet_length(k.content_hash) AS hash_bytes FROM inventory.\"{}\" k JOIN unnest($1::text[],$2::text[],$3::text[]) AS p(account,region,id) USING(account,region,id)", table.as_str());
-            let accounts: Vec<&str> = keys.iter().map(|key| key.account.as_str()).collect();
-            let regions: Vec<&str> = keys.iter().map(|key| key.region.as_str()).collect();
-            let ids: Vec<&str> = keys.iter().map(|key| key.id.as_str()).collect();
-            #[cfg(test)]
-            probes::query();
-            let rows = sqlx::query(sqlx::AssertSqlSafe(sql.as_str())).bind(accounts).bind(regions).bind(ids).fetch_all(&mut *snapshot.tx).await?;
-            rows.into_iter().try_for_each(|row| {
-                let key = resource_key([row.try_get("account")?, row.try_get("region")?, &kind, row.try_get("id")?])?;
-                let bytes = usize::try_from(row.try_get::<i64, _>("bytes")?).map_err(|_| StoreError::StoredRow)?;
-                if row.try_get::<i32, _>("hash_bytes")? != 32 { return Err(StoreError::StoredRow); }
-                lengths.insert(key, bytes);
-                Ok::<_, StoreError>(())
-            })?;
-            Ok::<_, StoreError>((snapshot, lengths))
-        }).await.map(|(_, lengths)| lengths)
+    if keys.len() > crate::model::MAX_PAGE_LIMIT {
+        return Err(StoreError::PageLimit);
+    }
+    let mut by_kind = BTreeMap::<&str, Vec<&ResourceKey>>::new();
+    for key in keys {
+        by_kind.entry(key.kind.as_str()).or_default().push(key);
+    }
+    let kinds = by_kind
+        .keys()
+        .map(|kind| (*kind).to_owned())
+        .collect::<Vec<_>>();
+    ensure_table_mappings(snapshot, &kinds).await?;
+    let groups = by_kind.into_iter().collect::<Vec<_>>();
+    let mut lengths = BTreeMap::new();
+    for group_batch in groups.chunks(MAX_LENGTH_KINDS_PER_QUERY) {
+        let mut expected = HashMap::<&ResourceKey, usize>::new();
+        for (_, group) in group_batch {
+            for &key in group {
+                let count = expected.entry(key).or_default();
+                *count = count.checked_add(1).ok_or(StoreError::StoredRow)?;
+            }
+        }
+        // Reuse the header and metadata arrays unless SQL fan-out forces a split.
+        // Split batches bind only their own keys, keeping total input linear.
+        let subset;
+        let columns = if group_batch.len() == groups.len() {
+            columns
+        } else {
+            subset = KeyColumns::from_iter(
+                group_batch
+                    .iter()
+                    .flat_map(|(_, keys)| keys.iter().copied()),
+            );
+            &subset
+        };
+        let mut query =
+            sqlx::QueryBuilder::<Postgres>::new("WITH requested AS (SELECT * FROM unnest(");
+        query
+            .push_bind(columns.accounts.as_slice())
+            .push("::text[],")
+            .push_bind(columns.regions.as_slice())
+            .push("::text[],")
+            .push_bind(columns.kinds.as_slice())
+            .push("::text[],")
+            .push_bind(columns.ids.as_slice())
+            .push("::text[]) AS p(account,region,kind,id)) SELECT * FROM (");
+        for (index, (kind, _)) in group_batch.iter().enumerate() {
+            let table = snapshot.tables.get(*kind).ok_or(StoreError::StoredRow)?;
+            if index != 0 {
+                query.push(" UNION ALL ");
+            }
+            query
+                .push("SELECT k.account,k.region,p.kind,k.id,octet_length(k.record)::bigint AS bytes,octet_length(k.content_hash) AS hash_bytes FROM inventory.\"")
+                .push(table.as_str())
+                .push("\" k JOIN requested p USING(account,region,id) WHERE p.kind=")
+                .push_bind(*kind);
+        }
+        query.push(") lengths");
+        #[cfg(test)]
+        probes::query();
+        let rows = query.build().fetch_all(&mut *snapshot.tx).await?;
+        for row in rows {
+            let key = row_key(&row)?;
+            let remaining = expected.get_mut(&key).ok_or(StoreError::StoredRow)?;
+            *remaining = remaining.checked_sub(1).ok_or(StoreError::StoredRow)?;
+            let bytes = usize::try_from(row.try_get::<i64, _>("bytes")?)
+                .map_err(|_| StoreError::StoredRow)?;
+            if row.try_get::<i32, _>("hash_bytes")? != 32 {
+                return Err(StoreError::StoredRow);
+            }
+            if lengths.get(&key).is_some_and(|previous| *previous != bytes) {
+                return Err(StoreError::StoredRow);
+            }
+            lengths.insert(key, bytes);
+        }
+        if expected.values().any(|remaining| *remaining != 0) {
+            return Err(StoreError::StoredRow);
+        }
+    }
+    Ok(lengths)
 }
 
 fn bind_node<'q>(query: Query<'q>, node: &'q GraphNode) -> Query<'q> {
@@ -312,8 +449,6 @@ async fn fetch_node_edges_first(
     node: &GraphNode,
     limit: usize,
 ) -> Result<Vec<GraphEdge>, StoreError> {
-    // Bound each ordered direction before the final merge; a self-edge belongs
-    // to the outgoing leg only, including all its distinct provenance rows.
     let mut builder = sqlx::QueryBuilder::<Postgres>::new(EDGE_FIRST_OUT);
     builder
         .push(EDGE_FIRST_ORDER)
@@ -347,19 +482,21 @@ fn decode_edge(row: PgRow) -> Result<GraphEdge, StoreError> {
     })
 }
 
+const OUTGOING: (&str, &str) = (
+    "(from_account,from_region,from_kind,from_id)",
+    "to_account,to_region,to_kind,to_id,relation,source",
+);
+const INCOMING: (&str, &str) = (
+    "(to_account COLLATE \"C\",to_region COLLATE \"C\",to_kind COLLATE \"C\",to_id COLLATE \"C\")",
+    "from_account COLLATE \"C\",from_region COLLATE \"C\",from_kind COLLATE \"C\",from_id COLLATE \"C\",relation COLLATE \"C\",source COLLATE \"C\"",
+);
+
 pub(super) async fn fetch_outgoing_edges(
     tx: &mut Transaction<'_, Postgres>,
     node: &GraphNode,
     limit: usize,
 ) -> Result<(Vec<GraphEdge>, bool), StoreError> {
-    fetch_endpoint_edges(
-        tx,
-        node,
-        limit,
-        "(from_account,from_region,from_kind,from_id)",
-        "to_account,to_region,to_kind,to_id,relation,source",
-    )
-    .await
+    fetch_endpoint_edges(tx, node, limit, OUTGOING).await
 }
 
 pub(super) async fn fetch_incoming_edges(
@@ -367,22 +504,36 @@ pub(super) async fn fetch_incoming_edges(
     node: &GraphNode,
     limit: usize,
 ) -> Result<(Vec<GraphEdge>, bool), StoreError> {
-    fetch_endpoint_edges(
-        tx,
-        node,
-        limit,
-        "(to_account COLLATE \"C\",to_region COLLATE \"C\",to_kind COLLATE \"C\",to_id COLLATE \"C\")",
-        "from_account COLLATE \"C\",from_region COLLATE \"C\",from_kind COLLATE \"C\",from_id COLLATE \"C\",relation COLLATE \"C\",source COLLATE \"C\"",
-    )
-    .await
+    fetch_endpoint_edges(tx, node, limit, INCOMING).await
+}
+
+#[cfg(test)]
+mod key_column_tests {
+    use super::*;
+
+    #[test]
+    fn key_columns_preserve_input_order_and_duplicates() -> Result<(), StoreError> {
+        let first = resource_key(["111111111111", "us-east-1", "AWS::S3::Bucket", "one"])?;
+        let second = resource_key(["222222222222", "global", "AWS::S3::Bucket", "two"])?;
+        let keys = [first.clone(), second.clone(), first];
+        let columns = KeyColumns::from_keys(&keys);
+
+        assert_eq!(
+            columns.accounts,
+            ["111111111111", "222222222222", "111111111111"]
+        );
+        assert_eq!(columns.regions, ["us-east-1", "global", "us-east-1"]);
+        assert_eq!(columns.kinds, ["AWS::S3::Bucket"; 3]);
+        assert_eq!(columns.ids, ["one", "two", "one"]);
+        Ok(())
+    }
 }
 
 async fn fetch_endpoint_edges(
     tx: &mut Transaction<'_, Postgres>,
     node: &GraphNode,
     limit: usize,
-    endpoint: &str,
-    order: &str,
+    (endpoint, order): (&str, &str),
 ) -> Result<(Vec<GraphEdge>, bool), StoreError> {
     let mut builder = sqlx::QueryBuilder::<Postgres>::new("SELECT * FROM inventory.edges WHERE ");
     builder
@@ -400,6 +551,62 @@ async fn fetch_endpoint_edges(
             .collect::<Result<_, _>>()?,
         has_more,
     ))
+}
+
+// Limit each endpoint before combining results. The outer sort is required even
+// when the planner happens to keep nested-loop input and index order.
+pub(super) async fn fetch_frontier(
+    tx: &mut Transaction<'_, Postgres>,
+    nodes: &[GraphNode],
+    limit: usize,
+    direction: EdgeDirection,
+) -> Result<Vec<(Vec<GraphEdge>, bool)>, StoreError> {
+    let (endpoint, order) = match direction {
+        EdgeDirection::Outgoing => OUTGOING,
+        EdgeDirection::Incoming => INCOMING,
+    };
+    let mut pages = vec![(Vec::new(), false); nodes.len()];
+    if nodes.is_empty() {
+        return Ok(pages);
+    }
+    if let [node] = nodes {
+        return Ok(vec![
+            fetch_endpoint_edges(tx, node, limit, (endpoint, order)).await?,
+        ]);
+    }
+    let mut builder = sqlx::QueryBuilder::<Postgres>::new(
+        "SELECT n.ord, e.* FROM unnest($1::text[], $2::text[], $3::text[], $4::text[])
+         WITH ORDINALITY AS n(acct, region, kind, id, ord)
+         CROSS JOIN LATERAL (SELECT * FROM inventory.edges WHERE ",
+    );
+    builder
+        .push(endpoint)
+        .push("=(n.acct,n.region,n.kind,n.id) ORDER BY ")
+        .push(order)
+        .push(" LIMIT $5) e ORDER BY n.ord, ")
+        .push(order);
+    let rows = builder
+        .build()
+        .bind(nodes.iter().map(|n| n.account.as_str()).collect::<Vec<_>>())
+        .bind(nodes.iter().map(|n| n.region.as_str()).collect::<Vec<_>>())
+        .bind(nodes.iter().map(|n| n.kind.as_str()).collect::<Vec<_>>())
+        .bind(nodes.iter().map(|n| n.id.as_str()).collect::<Vec<_>>())
+        .bind(page_limit(limit)?)
+        .fetch_all(&mut **tx)
+        .await?;
+    for row in rows {
+        let index = usize::try_from(unsigned(&row, "ord")?)
+            .ok()
+            .and_then(|ordinal| ordinal.checked_sub(1))
+            .ok_or(StoreError::StoredRow)?;
+        let (edges, more) = pages.get_mut(index).ok_or(StoreError::StoredRow)?;
+        if edges.len() == limit {
+            *more = true;
+        } else {
+            edges.push(decode_edge(row)?);
+        }
+    }
+    Ok(pages)
 }
 
 pub(super) fn unsigned(row: &PgRow, column: &str) -> Result<u64, StoreError> {

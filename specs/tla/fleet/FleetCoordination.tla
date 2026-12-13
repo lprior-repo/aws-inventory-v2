@@ -189,7 +189,7 @@ ClaimWork(w) ==
     /\ w \in Workers
     /\ localPhase[w] = Running
     /\ (workOwner = NoOwner \/ workUntil <= now)
-    /\ (CurrentFence(w) \/ BrokenCoordinatorFence)
+    /\ (CurrentFence(w) \/ (BrokenCoordinatorFence /\ coordinatorEpoch > localEpoch[w]))
     /\ workEpoch < MaxEpoch
     /\ workOwner' = w
     /\ workEpoch' = workEpoch + 1
@@ -279,6 +279,7 @@ CommitStalePage(w) ==
     /\ (workOwner # w \/ pageGeneration[w] # workEpoch
         \/ pageObserved[w] >= workUntil \/ workUntil <= now)
     /\ pageWrites' = pageWrites + 1
+    /\ pageInFlight' = [pageInFlight EXCEPT ![w] = FALSE]
     /\ staleWrites' = staleWrites + 1
     /\ UNCHANGED <<now, coordinatorOwner, coordinatorEpoch, coordinatorUntil,
                     localPhase, localEpoch, localResult, parentCancelled,
@@ -315,7 +316,7 @@ ReleaseWorkLease(w) ==
 AbortStalePage(w) ==
     /\ w \in Workers
     /\ pageInFlight[w]
-    /\ (workOwner # w \/ pageGeneration[w] # workEpoch)
+    /\ (workOwner # w \/ pageGeneration[w] # workEpoch \/ workUntil <= now)
     /\ pageInFlight' = [pageInFlight EXCEPT ![w] = FALSE]
     /\ UNCHANGED <<now, coordinatorOwner, coordinatorEpoch, coordinatorUntil,
                     localPhase, localEpoch, localResult, parentCancelled,
@@ -470,6 +471,7 @@ AdvanceTime ==
                     refreshHolders, refreshAdmitted>>
 
 Next ==
+    \/ AdvanceTime
     \/ \E w \in Workers : TryAcquire(w)
     \/ \E w \in Workers : RetrySameOwner(w)
     \/ \E w \in Workers : Busy(w)
@@ -485,6 +487,7 @@ Next ==
     \/ \E w \in Workers : ApiResponse(w)
     \/ \E w \in Workers : CommitPage(w)
     \/ \E w \in Workers : CommitStalePage(w)
+    \/ \E w \in Workers : AbortStalePage(w)
     \/ TakeWorkLease
     \/ \E w \in Workers : ReleaseWorkLease(w)
     \/ \E w \in Workers : \E q \in QuotaKeys : ReserveQuota(w, q)
@@ -563,6 +566,8 @@ FairSpec ==
         /\ WF_vars(ObserveCancel(w))
         /\ WF_vars(ObserveLeaseLoss(w))
         /\ WF_vars(ClaimWork(w))
+        \* An outstanding HTTP attempt settles or times out and releases its permit.
+        /\ WF_vars(ApiResponse(w))
         /\ WF_vars(CommitPage(w))
         /\ WF_vars(AbortStalePage(w))
         /\ WF_vars(FinishRefresh(w))

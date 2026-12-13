@@ -33,7 +33,38 @@ pub fn expansion<'a>(
     deny: &DenyList<'_>,
 ) -> Result<Expansion<'a>, Error> {
     let members = model.members(id, "input")?;
-    let candidates = candidates(model, id, members)?;
+    let resources = model
+        .of_type("resource")
+        .filter(|(_, resource)| references(resource).any(|operation| operation == id));
+    select(model, deny, members, resources)
+}
+
+pub(super) fn indexed<'a>(
+    model: &Model<'a>,
+    id: &str,
+    deny: &DenyList<'_>,
+    resources: &std::cell::OnceCell<ResourceIndex<'a>>,
+) -> Result<Expansion<'a>, Error> {
+    let members = model.members(id, "input")?;
+    let index = resources.get_or_init(|| resource_index(model));
+    select(
+        model,
+        deny,
+        members,
+        index.get(id).into_iter().flatten().copied(),
+    )
+}
+
+fn select<'a>(
+    model: &Model<'a>,
+    deny: &DenyList<'_>,
+    members: Option<&'a serde_json::Map<String, Value>>,
+    mut resources: impl Iterator<Item = (&'a str, &'a Value)>,
+) -> Result<Expansion<'a>, Error> {
+    let candidates = resources.try_fold(Candidates::default(), |mut c, (rid, r)| {
+        c.record(rid, r, members)?;
+        Ok::<_, Error>(c)
+    })?;
     let Some((resource, shape)) = candidates.selected else {
         return Ok(Expansion::NeedsOverlay(candidates.reason()));
     };
@@ -44,20 +75,6 @@ pub fn expansion<'a>(
         list_source: list_source(model, shape, deny)?,
         ambiguous_resource: candidates.qualifying > 1,
     })
-}
-
-fn candidates<'a>(
-    model: &Model<'a>,
-    id: &str,
-    members: Option<&serde_json::Map<String, Value>>,
-) -> Result<Candidates<'a>, Error> {
-    model
-        .of_type("resource")
-        .filter(|(_, r)| references(r, id))
-        .try_fold(Candidates::default(), |mut c, (rid, r)| {
-            c.record(rid, r, members)?;
-            Ok(c)
-        })
 }
 
 #[derive(Default)]
@@ -107,19 +124,34 @@ fn bindings<'a>(
         .collect()
 }
 
-fn references(resource: &Value, id: &str) -> bool {
-    ["read", "list"]
+pub(super) type ResourceIndex<'a> = std::collections::HashMap<&'a str, Vec<(&'a str, &'a Value)>>;
+
+fn references(resource: &Value) -> impl Iterator<Item = &str> {
+    let singles = ["read", "list"]
         .into_iter()
-        .any(|key| resource.get(key).and_then(target) == Some(id))
-        || ["operations", "collectionOperations"]
-            .into_iter()
-            .any(|key| {
-                resource
-                    .get(key)
-                    .and_then(Value::as_array)
-                    .is_some_and(|ops| ops.iter().any(|op| target(op) == Some(id)))
-            })
+        .filter_map(|key| resource.get(key));
+    let many = ["operations", "collectionOperations"]
+        .into_iter()
+        .filter_map(|key| resource.get(key).and_then(Value::as_array))
+        .flatten();
+    singles.chain(many).filter_map(target)
 }
+
+fn resource_index<'a>(model: &Model<'a>) -> ResourceIndex<'a> {
+    let mut index = ResourceIndex::new();
+    for (id, resource) in model.of_type("resource") {
+        for operation in references(resource) {
+            let resources = index.entry(operation).or_default();
+            // All references from one resource arrive together. Count a
+            // repeated reference only once when deciding ambiguity.
+            if resources.last().is_none_or(|(previous, _)| *previous != id) {
+                resources.push((id, resource));
+            }
+        }
+    }
+    index
+}
+
 fn identifier<'a>(resource: &'a Value, member: &'a str, value: &Value) -> Option<&'a str> {
     let identifiers = resource.get("identifiers")?.as_object()?;
     if identifiers.contains_key(member) {

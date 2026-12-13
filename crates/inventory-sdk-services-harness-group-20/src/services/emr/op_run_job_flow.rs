@@ -210,23 +210,17 @@ fn convert_xmlstringmaxlen256_586d6c537472696e674d61784c656e323536_18(value: &in
 fn convert_xmlstringmaxlen256list_586d6c537472696e674d61784c656e3235364c697374_22(value: &inventory_core::record::Value) -> Result<Vec<String>, inventory_sdk_runtime::SdkServiceError> { match value { inventory_core::record::Value::List(values) => values.iter().map(convert_xmlstringmaxlen256_586d6c537472696e674d61784c656e323536_18).collect::<Result<Vec<String>, inventory_sdk_runtime::SdkServiceError>>(), _ => Err(input_value_error("XmlStringMaxLen256List")) } }
 pub(super) fn convert_run_job_flow(output: &aws_sdk_emr::operation::run_job_flow::RunJobFlowOutput, exclusions: &inventory_core::record::MemberExclusions) -> Result<inventory_core::record::Record, inventory_sdk_runtime::SdkServiceError> {
     let excluded_fields: &[u32] = &[];
-    let mut fields = std::collections::BTreeMap::new();
-    let field_id = inventory_core::record::FieldId::new(4413).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?;
-    if let Some(member) = output.cluster_arn.as_ref().filter(|_| !exclusions.contains(field_id) && !excluded_fields.contains(&field_id.value())) {
-        fields.extend(std::iter::once((inventory_core::record::Key::Field(field_id), inventory_core::record::Value::Text(member.to_owned()))));
-    }
-    let field_id = inventory_core::record::FieldId::new(13981).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?;
-    if let Some(member) = output.job_flow_id.as_ref().filter(|_| !exclusions.contains(field_id) && !excluded_fields.contains(&field_id.value())) {
-        fields.extend(std::iter::once((inventory_core::record::Key::Field(field_id), inventory_core::record::Value::Text(member.to_owned()))));
-    }
-    inventory_core::record::Record::encode(&inventory_core::record::Value::Map(fields)).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)
+    inventory_core::record::Record::encode_text_fields(&[
+        { let id = inventory_core::record::FieldId::new(4413).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?; (id, output.cluster_arn.as_deref().filter(|_| !exclusions.contains(id) && !excluded_fields.contains(&id.value()))) },
+        { let id = inventory_core::record::FieldId::new(13981).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?; (id, output.job_flow_id.as_deref().filter(|_| !exclusions.contains(id) && !excluded_fields.contains(&id.value()))) },
+    ]).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)
 }
 
 
 pub(super) async fn invoke(context: &Context, input: Value) -> Result<Page, SdkServiceError> {
     let client = super::client(context)?;
     let builder = client.run_job_flow();
-let fields = inventory_sdk_runtime::operation_input_fields(&input, &[620, 1158, 1525, 2328, 2332, 3088, 5026, 6203, 8586, 8587, 8588, 10101, 13311, 13983, 14127, 15323, 15376, 15656, 16947, 17136, 17420, 17899, 19433, 21561, 21867, 23670, 24105, 24551, 24607, 26274, 26281, 26303, 26842, 27120, 29915])?;
+let fields = inventory_sdk_runtime::operation_input_fields_sorted(&input, &[620, 1158, 1525, 2328, 2332, 3088, 5026, 6203, 8586, 8587, 8588, 10101, 13311, 13983, 14127, 15323, 15376, 15656, 16947, 17136, 17420, 17899, 19433, 21561, 21867, 23670, 24105, 24551, 24607, 26274, 26281, 26303, 26842, 27120, 29915])?;
 let builder = match fields.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(620).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_additional_info(Some(convert_xmlstring_586d6c537472696e67_9(field_value)?)), None => builder, };
 let builder = match fields.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(1158).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_ami_version(Some(convert_xmlstringmaxlen256_586d6c537472696e674d61784c656e323536_18(field_value)?)), None => builder, };
 let builder = match fields.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(1525).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_applications(Some(convert_applicationlist_4170706c69636174696f6e4c697374_15(field_value)?)), None => builder, };

@@ -28,7 +28,7 @@ pub(super) fn convert_describe_reserved_db_instances(output: &aws_sdk_rds::opera
 pub(super) async fn invoke(context: &Context, input: Value) -> Result<Page, SdkServiceError> {
     let client = super::client(context)?;
     let builder = client.describe_reserved_db_instances();
-let fields = inventory_sdk_runtime::operation_input_fields(&input, &[6437, 8427, 10655, 14879, 15756, 16047, 17036, 18012, 20166, 22149, 22151])?;
+let fields = inventory_sdk_runtime::operation_input_fields_sorted(&input, &[6437, 8427, 10655, 14879, 15756, 16047, 17036, 18012, 20166, 22149, 22151])?;
 let builder = match fields.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(6437).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_db_instance_class(Some(convert_string_537472696e67_6(field_value)?)), None => builder, };
 let builder = match fields.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(8427).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_duration(Some(convert_string_537472696e67_6(field_value)?)), None => builder, };
 let builder = match fields.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(10655).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_filters(Some(convert_filterlist_46696c7465724c697374_10(field_value)?)), None => builder, };

@@ -205,8 +205,6 @@ pub(crate) fn layer(
     if !valid || limit > MAX_EDGES.saturating_add(1) {
         return Err(GraphError::Limits);
     }
-    // A one-row layer only probes depth or exhausted edge capacity; its witness
-    // cannot be admitted. Preserve frontier order whenever rows can be admitted.
     let ordered = frontier.len() > 1 && limit > 1;
     let frontier = key_list(frontier)?;
     let expanded = key_list(expanded)?;
@@ -215,15 +213,10 @@ pub(crate) fn layer(
     query.push(&frontier)?;
     query.push(" excluded=")?;
     query.push(&expanded)?;
-    // Comparing a property to an UNWIND row prevents FalkorDB from using the key index.
     query.push(" MATCH (s:Resource) WHERE s.key IN $frontier")?;
     if ordered {
-        // Restore frontier order before expanding edges: the index returns its own order,
-        // which would otherwise change the edges admitted under LIMIT.
         query.push(" WITH s ORDER BY reduce(i=0,k IN $frontier | CASE WHEN k=s.key THEN 0 ELSE i+1 END) DESC")?;
     } else if matches!(direction, Direction::Incoming) {
-        // Keep the indexed lookup separate: FalkorDB otherwise plans the incoming
-        // expansion incorrectly when the preceding MATCH binds its target.
         query.push(" WITH s")?;
     }
     query.push(" MATCH ")?;

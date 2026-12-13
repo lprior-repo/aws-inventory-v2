@@ -29,7 +29,6 @@ pub(super) fn internet_gateway(
     let Some(ValueRef::List(attachments)) = field(root, "Attachments", catalog)? else {
         return Ok(Deployment::Unclassified);
     };
-    // AWS attaches the default VPC's gateway at creation; a detached one was made by the owner.
     let mut deployment = Deployment::Deployed;
     for attachment in attachments.iter()? {
         let ValueRef::Map(attachment) = attachment? else {

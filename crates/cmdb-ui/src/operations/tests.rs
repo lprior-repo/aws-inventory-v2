@@ -17,6 +17,7 @@ fn row(outcome: &'static str) -> FreshnessRow {
         has_parent: false,
         scope: "111111111111/us-east-1 ec2:DescribeVpcs".to_owned(),
         outcome,
+        age_ms: 60_000,
         age: "1m".to_owned(),
         last_complete: "never".to_owned(),
     }
@@ -42,6 +43,7 @@ fn view(filter: OutcomeFilter, search: &str) -> QueueView {
     QueueView {
         filter,
         search: search.to_owned(),
+        stale_only: false,
     }
 }
 
@@ -118,6 +120,40 @@ fn empty_search_names_the_loaded_outcome_and_needle() {
     );
     let unswept = report(view(OutcomeFilter::All, ""), 0, 0, 0);
     assert_eq!(empty_queue(&unswept), "No API check results saved");
+}
+
+#[test]
+fn stale_filter_uses_matching_count_across_all_pages() {
+    let view = QueueView {
+        stale_only: true,
+        ..view(OutcomeFilter::All, "")
+    };
+    let capped = report(view.clone(), 250, 350, 26902);
+    assert_eq!(
+        queue_status(&capped),
+        "Showing the oldest 250 of 350 checks older than 7 days"
+    );
+    assert_eq!(
+        queue_status(&report(view, 1, 1, 26902)),
+        "1 check older than 7 days · oldest first"
+    );
+}
+
+#[test]
+fn stale_filter_empty_state_explains_the_cutoff_and_search() {
+    let empty = report(
+        QueueView {
+            stale_only: true,
+            ..view(OutcomeFilter::All, "ec2")
+        },
+        0,
+        4,
+        26902,
+    );
+    assert_eq!(
+        empty_queue(&empty),
+        "No checks older than 7 days matching “ec2” · clear the search or pick another outcome"
+    );
 }
 
 #[test]

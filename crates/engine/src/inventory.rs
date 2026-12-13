@@ -60,6 +60,7 @@ pub use work::{
 const MAX_CATALOG_BYTES: usize = inventory_core::catalog::MAX_CATALOG_BYTES;
 const MAX_TOKEN_BYTES: usize = 65_536;
 const MAX_BINDING_BYTES: usize = 1_048_576;
+const MAX_PROJECTION_BATCH: u16 = 1_000;
 const MAX_PROJECTION_ROWS: i64 = 100_000;
 pub const MAX_OUTCOME_DETAIL_BYTES: usize = 1_024;
 

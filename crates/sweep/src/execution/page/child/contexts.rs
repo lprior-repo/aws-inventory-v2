@@ -74,9 +74,9 @@ pub(in crate::execution::page) fn contexts_at<'row>(
     )
 }
 
-pub(in crate::execution::page) fn contexts_at_projected<'row>(
+pub(in crate::execution::page) fn contexts_at_projected<'row, R: RecordRead + 'row>(
     plan: &CallablePlan<'_>,
-    rows: impl ExactSizeIterator<Item = (usize, &'row Record)>,
+    rows: impl ExactSizeIterator<Item = (usize, &'row R)>,
     sources: PageSources<'_>,
     budget: &mut PageContextBudget,
     projection: &mut Option<inventory_core::inventory::DiscoveryProjection>,
@@ -115,15 +115,11 @@ pub(in crate::execution::page) fn contexts_at_projected<'row>(
             };
             frame.map_err(|_| SweepError::Operation("reviewed discovery projection failed"))?
         };
-        let bytes = ancestry
-            .pushed_encoded_len(&frame)
+        let (context, bytes) = ancestry
+            .push_checked(frame)
             .map_err(|_| SweepError::Operation("discovery ancestry exceeds bounds"))?;
         budget.charge(bytes)?;
-        contexts.push(
-            ancestry
-                .push(frame)
-                .map_err(|_| SweepError::Operation("discovery ancestry exceeds bounds"))?,
-        );
+        contexts.push(context);
     }
     Ok(contexts)
 }
@@ -131,7 +127,7 @@ pub(in crate::execution::page) fn contexts_at_projected<'row>(
 pub(crate) fn project_frame(
     plan: &CallablePlan<'_>,
     ordinal: usize,
-    row: &Record,
+    row: &dyn RecordRead,
     request: &Record,
     response: &Record,
     source: (&ServiceId, &OperationId, Option<&str>),

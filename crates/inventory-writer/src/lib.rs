@@ -11,6 +11,7 @@ mod lane;
 mod options;
 mod owner;
 mod producer;
+mod standalone;
 mod stats;
 mod wrapper;
 

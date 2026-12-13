@@ -36,6 +36,28 @@ impl Input<'_> {
             Item::Finish(_) => self.tag_finish.is_none(),
         }
     }
+
+    /// Grouped pages may advance only their own already-locked cursor.
+    /// Overflow stays on the serial path, where a repeated cursor may still
+    /// settle successfully without retaining a lease.
+    pub fn can_group_page_writes(&self, copy_min_rows: usize) -> bool {
+        match self.item {
+            Item::Page(item) => {
+                let page = &item.page;
+                page.edges.is_empty()
+                    && page.unresolved.is_empty()
+                    && page.tags.is_empty()
+                    && page.children.is_empty()
+                    && (page.done
+                        || item
+                            .keep_ms
+                            .is_none_or(|ms| crate::inventory::work::kept_until(page, ms).is_ok()))
+                    && self.direct.is_empty()
+                    && page.observations.len() < copy_min_rows
+            }
+            Item::Finish(_) => false,
+        }
+    }
 }
 
 pub(super) struct Prepared<'a> {

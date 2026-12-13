@@ -108,7 +108,6 @@ mod tests {
     use super::*;
 
     fn hash(i: u64) -> u64 {
-        // SplitMix64, to spread the test IDs over both forms and every digit.
         let mut z = i.wrapping_add(0x9E37_79B9_7F4A_7C15);
         z = (z ^ (z >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
         z = (z ^ (z >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
@@ -165,7 +164,6 @@ mod tests {
         let body = b"Action=DescribeInstances&Filter.1.Name=tag%3Ax&Filter.1.Value.1=y\
             &Filter.2.Name=reservation-id&Filter.2.Value.2=r-0b*&Filter.2.Value.1=r-00%2A\
             &Filter.3.Name=reservation-id&Filter.3.Value.1=r-01%2A";
-        // Every filter with the name contributes its values; they match as one list.
         assert_eq!(
             filter_values(body, "reservation-id"),
             vec!["r-00*".to_owned(), "r-01*".to_owned(), "r-0b*".to_owned()]

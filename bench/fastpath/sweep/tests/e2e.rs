@@ -75,7 +75,6 @@ impl Postgres {
                 .stdout(Stdio::null()),
             "initdb",
         );
-        // Unix socket only: no address is listened on.
         let conf = format!(
             "\nlisten_addresses = ''\nunix_socket_directories = '{}'\nport = {PG_PORT}\n",
             sock.display()
@@ -507,7 +506,6 @@ fn e2e_single_account_all_regions() {
     let db_url = pg.url();
     let denied_table = "ec2_describe_volumes";
 
-    // 1. Clean sweep, with the opt-in operation: every table, region and outcome matches the mock's promise.
     let (mock_a, exp_a) = start_mock(&work, "clean", &["--seed", "1"]);
     let a = run_sweep(
         &work,
@@ -518,8 +516,6 @@ fn e2e_single_account_all_regions() {
     );
     assert!(a.status.success(), "clean sweep failed:\n{}", a.stderr);
     assert_eq!(a.report["status"], "complete");
-    // The mock framed responses the real way: ec2 and s3 chunked, and gzip for clients that
-    // asked for it. The rows below prove the client decoded every one of them.
     let framing = mock_stats(&mock_a)["framing"].clone();
     assert!(
         framing["chunked"].as_i64().unwrap_or(0) > 0,
@@ -550,11 +546,9 @@ fn e2e_single_account_all_regions() {
     });
     drop(mock_a);
 
-    // 2. Throttled sweep with different data: every page recovers, and currency moves to it.
     let (mock_b, exp_b) = start_mock(&work, "throttle", &["--seed", "2", "--throttle", "0.2"]);
     let b = run_sweep(&work, "throttle", &mock_b, &db_url, &[]);
     assert!(b.status.success(), "throttled sweep failed:\n{}", b.stderr);
-    // The opt-in table is not part of this sweep, so it keeps sweep A's rows.
     let exp_b = exp_b.keeping_table(OPT_IN, &exp_a);
     assert!(
         b.report["totals"]["retries"].as_i64().unwrap_or(0) > 0,
@@ -564,7 +558,6 @@ fn e2e_single_account_all_regions() {
         b.report["totals"]["failed"], 0,
         "throttled chains must all complete"
     );
-    // restJson1 throttling is a 429 with Retry-After: those chains must retry and finish.
     assert!(
         retries_of(&b.report, &["lambda", "eks"]) > 0,
         "restJson1 throttling produced no retries"
@@ -582,8 +575,6 @@ fn e2e_single_account_all_regions() {
     });
     drop(mock_b);
 
-    // 3. One operation denied in every region: its chains fail, so its scopes keep sweep B's
-    //    rows, and the sweep is partial.
     let (mock_c, exp_c) = start_mock(
         &work,
         "deny",
@@ -639,7 +630,6 @@ fn e2e_single_account_all_regions() {
                 "{o:?}"
             );
         }
-        // restJson1 denials carry the code in x-amzn-ErrorType only; it must still classify.
         for o in outs.iter().filter(|o| o.1 == "ListFunctions") {
             assert_eq!(o.4.as_deref(), Some("AccessDeniedException"), "{o:?}");
         }
@@ -700,7 +690,6 @@ fn e2e_single_account_all_regions() {
     });
     drop(mock_d);
 
-    // Retention: the newest sweeps survive; the sweep rows of this run are all present.
     block_on(async {
         let db = pg.client().await;
         let ids: Vec<i64> = db
@@ -810,7 +799,6 @@ fn e2e_second_sweep_shards_the_learned_listings() {
     let pg = Postgres::start();
     let db_url = pg.url();
 
-    // 1. Sharding off: every listing is one chain, and the rows are the mock's promise.
     let (mock_a, exp_a) = start_mock(&work, "unsharded", &["--seed", "11"]);
     let a = run_sweep(
         &work,
@@ -826,16 +814,12 @@ fn e2e_second_sweep_shards_the_learned_listings() {
         let id = latest_sweep_id(&db).await;
         assert!(shard_outcomes(&db, id).await.is_empty(), "sharding is off");
     });
-    // Keep the complete decoded payloads (including resource IDs) for exact comparison after
-    // the same listing is split into shards.
     let payloads_a = block_on(async {
         let db = pg.client().await;
         current_payloads(&db, SHARDED_TABLES).await
     });
     drop(mock_a);
 
-    // 2. The same data again. The first sweep's pages are learned, so every EC2 listing with
-    //    at least one page is split into 16 shard chains, and the rows still match exactly.
     let (mock_b, exp_b) = start_mock(&work, "sharded", &["--seed", "11"]);
     let b = run_sweep(
         &work,
@@ -873,7 +857,6 @@ fn e2e_second_sweep_shards_the_learned_listings() {
             exp_b.total(),
             "resources, sharded"
         );
-        // No name shards without --adaptive-name-shards, even at a one-page threshold.
         let shards = shard_outcomes(&db, id).await;
         let want: Vec<String> = (0..16).map(|i| i.to_string()).collect();
         for (table, region) in &scopes {
@@ -890,8 +873,6 @@ fn e2e_second_sweep_shards_the_learned_listings() {
     });
     drop(mock_b);
 
-    // 3. New data, and shard 3 of DescribeVolumes refused in every region. That scope loses
-    //    the rows of its other shards and keeps sweep B's rows; everything else moves on.
     let (mock_c, exp_c) = start_mock(
         &work,
         "denied-shard",
@@ -970,8 +951,6 @@ fn e2e_name_shards_list_a_name_equal_to_an_expanded_prefix() {
     let tables: Vec<&str> = NAME_TABLES.iter().map(|(t, _)| *t).collect();
     let services = "cloudwatch_logs,ssm";
 
-    // Region 0 holds 400 log groups and 400 parameters, so their names are heavy enough under
-    // `/aws/lambda/` and `/app/` for the learned tree to expand those prefixes.
     let hot = [
         "--hot-region",
         "0",
@@ -979,7 +958,6 @@ fn e2e_name_shards_list_a_name_equal_to_an_expanded_prefix() {
         "DescribeLogGroups=400,DescribeParameters=400",
     ];
 
-    // 1. Unsharded. The names of this sweep are what the next one learns its tree from.
     let mut plain = vec!["--seed", "21"];
     plain.extend(hot);
     let (mock_a, exp_a) = start_mock(&work, "names-plain", &plain);
@@ -1002,9 +980,6 @@ fn e2e_name_shards_list_a_name_equal_to_an_expanded_prefix() {
     });
     drop(mock_a);
 
-    // 2. The same resources, but the first log group and the first parameter are named exactly
-    //    `/aws/lambda/` and `/app/`. Neither name was in sweep 1, so the learned tree expands both
-    //    prefixes, and only their exact-name shards can list the names.
     let mut exact = vec!["--seed", "21", "--exact-names"];
     exact.extend(hot);
     let (mock_b, exp_b) = start_mock(&work, "names-exact", &exact);
@@ -1047,9 +1022,6 @@ fn e2e_name_shards_list_a_name_equal_to_an_expanded_prefix() {
             "both name listings were sharded: {shards:?}"
         );
         assert!(shards.iter().all(|s| s.3 == "ok"), "{shards:?}");
-        // Exact-name shards exist for the prefixes the tree expanded, and the tree expands only
-        // where the names are heavy: the hot region. Each name scope issued its exact-name shards
-        // there, one per expanded prefix (`/aws/lambda/` and `/app/` among them), and all are ok.
         let kinds = shard_kinds(&db, id).await;
         for (table, service, operation, exact_kind) in NAME_SCOPES {
             let (hot, _) = want_b.0[*table]
@@ -1066,7 +1038,6 @@ fn e2e_name_shards_list_a_name_equal_to_an_expanded_prefix() {
             );
             assert!(exact.iter().all(|k| k.5 == "ok"), "{table}: {exact:?}");
         }
-        // The exact name is listed once in every region that has names, and nowhere else.
         for (table, column) in NAME_TABLES {
             let exact = if *table == "ssm_describe_parameters" {
                 "/app/"
@@ -1132,7 +1103,6 @@ fn e2e_name_shards_fail_an_unsorted_or_case_variant_listing_and_keep_their_rows(
     let tables: Vec<&str> = NAME_TABLES.iter().map(|(t, _)| *t).collect();
     let log_table = NAME_TABLES[0].0;
 
-    // 1. The previous sweep: unsharded, plain names. Its rows are what a failed scope keeps.
     let mut plain = vec!["--seed", "21"];
     plain.extend(hot);
     let (mock_a, exp_a) = start_mock(&work, "bad-plain", &plain);
@@ -1146,10 +1116,6 @@ fn e2e_name_shards_fail_an_unsorted_or_case_variant_listing_and_keep_their_rows(
     assert!(a.status.success(), "unsharded sweep failed:\n{}", a.stderr);
     drop(mock_a);
 
-    // 2. The same names, from a service that breaks one assumption of the shard plan: its log
-    //    groups come back unsorted, or its prefixes match in any case. Only the log group shards
-    //    of the regions where the service broke fail; they keep sweep 1's rows. Every other shard
-    //    is ok and moves on. Sweep 2's exact names give the exact-name shards something to find.
     for (label, flag, code) in [
         ("unsorted", "--unsorted-log-groups", "ShardOrderViolation"),
         ("ci", "--ci-prefix", "ShardMismatch"),
@@ -1205,8 +1171,6 @@ fn e2e_name_shards_fail_an_unsorted_or_case_variant_listing_and_keep_their_rows(
                 ssm_failed, 0,
                 "{label}: the parameter listing is not broken"
             );
-            // The failed regions keep sweep 1's log groups. The others list sweep 2's, and so do
-            // all the parameters.
             let want = keeping_regions(
                 &only_tables(&exp_b, &tables),
                 log_table,
@@ -1226,9 +1190,6 @@ fn e2e_name_shards_fail_an_unsorted_or_case_variant_listing_and_keep_their_rows(
 #[ignore = "needs FASTPATH_MODELS, PostgreSQL 16 and a build of the mock; run with --ignored"]
 fn e2e_throttle_aws_bigaccount_completes_with_the_rows_of_an_unthrottled_sweep() {
     let work = work_dir("throttle");
-    // Keep the control and throttled runs in independent fresh databases.  Reusing one database
-    // would let the second run's current-view counts hide a missing/extra row, and would make the
-    // expected rows depend on sweep currency rather than on this run's seed.
     let plain_pg = Postgres::start();
     let adaptive_pg = Postgres::start();
     let hot = [
@@ -1342,7 +1303,6 @@ fn e2e_reconcile_lists_name_scopes_whole_on_every_nth_sweep() {
     let (mock, exp) = start_mock(&work, "reconcile", &flags);
     let want = only_tables(&exp, &tables);
 
-    // Sweep 1 has no earlier sweep to learn from, so it is unsharded.
     let first = run_sweep(
         &work,
         "reconcile-1",
@@ -1352,8 +1312,6 @@ fn e2e_reconcile_lists_name_scopes_whole_on_every_nth_sweep() {
     );
     assert!(first.status.success(), "{}", first.stderr);
 
-    // Sweep 2 is the second of the account, so with --shard-reconcile-every 2 its name scopes run
-    // whole, and each is marked as a reconcile chain.
     let second = run_sweep(
         &work,
         "reconcile-2",
@@ -1388,7 +1346,6 @@ fn e2e_reconcile_lists_name_scopes_whole_on_every_nth_sweep() {
         );
     });
 
-    // Sweep 3 is the third: not a reconcile sweep, so the name scopes are sharded again.
     let third = run_sweep(
         &work,
         "reconcile-3",

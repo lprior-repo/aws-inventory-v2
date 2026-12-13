@@ -1,10 +1,10 @@
-use std::io::Read as StdRead;
+use std::io::{self, Write};
 use std::sync::Arc;
 
 use aws_smithy_runtime_api::box_error::BoxError;
 use aws_smithy_runtime_api::client::orchestrator::HttpResponse;
 use aws_smithy_types::body::SdkBody;
-use bytes::Bytes;
+use bytes::{Buf, Bytes};
 use futures_util::stream;
 use http::header::{CONTENT_ENCODING, CONTENT_LENGTH};
 use http_body::Frame;
@@ -99,10 +99,8 @@ pub(crate) async fn prepare_response(
                 .split(',')
                 .any(|encoding| encoding.trim().eq_ignore_ascii_case("gzip"))
         });
-    // Gzip is collected eagerly, so leave body-read accounting to the connector's
-    // returned-error path. Streaming plain bodies keep their per-frame accounting.
     let mut response = bounded_response(response, limit, stats, http_error || is_gzip, activity)?;
-    if http_error {
+    if http_error && !is_gzip {
         let body = response.take_body().collect().await?.to_bytes();
         *response.body_mut() = SdkBody::from(body);
     }
@@ -124,18 +122,106 @@ pub(crate) async fn decode_gzip_response(
     if !is_gzip {
         return Ok(response);
     }
-    let compressed = response.take_body().collect().await?.to_bytes();
-    let decoder = flate2::read::MultiGzDecoder::new(compressed.as_ref());
-    let mut decoded = Vec::new();
-    decoder
-        .take(u64_or_max(limit).saturating_add(1))
-        .read_to_end(&mut decoded)
-        .map_err(BoxError::from)?;
-    if decoded.len() > limit {
-        return Err(Box::new(BodyLimitError::TooLarge { limit }));
-    }
+    let decoded = inflate(response.take_body(), limit).await?;
     response.headers_mut().remove(CONTENT_ENCODING);
     response.headers_mut().remove(CONTENT_LENGTH);
     *response.body_mut() = SdkBody::from(Bytes::from(decoded));
     Ok(response)
+}
+
+struct Decoded {
+    bytes: Vec<u8>,
+    limit: usize,
+}
+
+impl Write for Decoded {
+    fn write(&mut self, chunk: &[u8]) -> io::Result<usize> {
+        if chunk.len() > self.limit.saturating_sub(self.bytes.len()) {
+            return Err(io::Error::other(BodyLimitError::TooLarge {
+                limit: self.limit,
+            }));
+        }
+        // A partial first deflate block can otherwise double a nearly full
+        // buffer just before EOF. Keep geometric growth within the byte cap.
+        let needed = self.bytes.len().saturating_add(chunk.len());
+        if needed > self.bytes.capacity() {
+            let capacity = needed
+                .checked_next_power_of_two()
+                .unwrap_or(self.limit)
+                .min(self.limit);
+            self.bytes
+                .reserve_exact(capacity.saturating_sub(self.bytes.len()));
+        }
+        self.bytes.extend_from_slice(chunk);
+        Ok(chunk.len())
+    }
+
+    fn flush(&mut self) -> io::Result<()> {
+        Ok(())
+    }
+}
+
+fn decode_error(error: io::Error) -> BoxError {
+    // Dispatch classifies a body limit by its concrete error type.
+    if let Some(BodyLimitError::TooLarge { limit }) = error
+        .get_ref()
+        .and_then(|cause| cause.downcast_ref::<BodyLimitError>())
+    {
+        return Box::new(BodyLimitError::TooLarge { limit: *limit });
+    }
+    Box::new(error)
+}
+
+async fn inflate(mut body: SdkBody, limit: usize) -> Result<Vec<u8>, BoxError> {
+    let mut decoding = Ok(flate2::write::MultiGzDecoder::new(Decoded {
+        bytes: Vec::new(),
+        limit,
+    }));
+    let mut work = 0_usize;
+    let mut frames = 0_usize;
+    while let Some(frame) = body.frame().await {
+        let frame = frame?;
+        frames = frames.saturating_add(1);
+        if frames >= 128 {
+            tokio::task::yield_now().await;
+            frames = 0;
+        }
+        // Keep draining the bounded body on decode failure. A later framing
+        // error or compressed-size violation takes precedence, as with collect.
+        let Ok(decoder) = &mut decoding else {
+            continue;
+        };
+        let Ok(mut bytes) = frame.into_data() else {
+            continue;
+        };
+        // A small deflate block can expand by orders of magnitude. Check
+        // output progress between decoder writes, even within a single frame.
+        while !bytes.is_empty() {
+            let before = decoder.get_ref().bytes.len();
+            let block = bytes.get(..4096).unwrap_or(&bytes);
+            let consumed = match decoder.write(block) {
+                Ok(0) => {
+                    decoding = Err(io::ErrorKind::WriteZero.into());
+                    break;
+                }
+                Ok(n) => n,
+                Err(error) => {
+                    decoding = Err(error);
+                    break;
+                }
+            };
+            bytes.advance(consumed);
+            work = work
+                .saturating_add(consumed)
+                .saturating_add(decoder.get_ref().bytes.len().saturating_sub(before));
+            if work >= 64 * 1024 {
+                tokio::task::yield_now().await;
+                work = 0;
+            }
+        }
+    }
+    Ok(decoding
+        .and_then(|decoder| decoder.finish())
+        .map_err(decode_error)?
+        .bytes)
 }

@@ -9,7 +9,8 @@ use inventory_core::inventory::{
 use sqlx::{Postgres, QueryBuilder, Row as SqlRow, Transaction, postgres::PgRow};
 use std::collections::BTreeSet;
 
-const SELECT: &str = "SELECT u.* FROM unresolved_refs u JOIN inventory_reference_sources s ON (u.from_account,u.from_region,u.from_kind,u.from_id)=(s.account,s.region,s.kind,s.id) WHERE $1::text IS NULL OR (u.from_account,u.from_region,u.from_kind,u.from_id,u.target_scope,u.target_kind,u.target_path,u.target_value,u.relation,u.source)>($1,$2,$3,$4,$5::bytea,$6,$7::bytea,$8,$9,$10) ORDER BY u.from_account,u.from_region,u.from_kind,u.from_id,u.target_scope,u.target_kind,u.target_path,u.target_value,u.relation,u.source LIMIT 256";
+pub(super) const PAGE: u16 = 256;
+const SELECT: &str = "SELECT u.* FROM unresolved_refs u JOIN pg_temp.inventory_reference_sources s ON (u.from_account,u.from_region,u.from_kind,u.from_id)=(s.account,s.region,s.kind,s.id) WHERE $1::text IS NULL OR (u.from_account,u.from_region,u.from_kind,u.from_id,u.target_scope,u.target_kind,u.target_path,u.target_value,u.relation,u.source)>($1,$2,$3,$4,$5::bytea,$6,$7::bytea,$8,$9,$10) ORDER BY u.from_account,u.from_region,u.from_kind,u.from_id,u.target_scope,u.target_kind,u.target_path,u.target_value,u.relation,u.source LIMIT $11";
 
 pub(super) struct Reference {
     pub value: UnresolvedReference,
@@ -18,23 +19,44 @@ pub(super) struct Reference {
     pub grants: BTreeSet<Option<ResourceId>>,
 }
 
+// Catalog work (especially CREATE INDEX) used to run for every page
+// under the reference fence. The three relations are private to this
+// physical PostgreSQL session. All three are created in the same transaction.
+// The writer clears them between pages, including within a grouped commit.
+// Rollback discards uncommitted rows and ON COMMIT also clears all three.
+const CREATE_WORKSPACE: &str = "
+    CREATE TEMP TABLE inventory_reference_sources (
+        account text, region text, kind text, id text,
+        PRIMARY KEY (account,region,kind,id)
+    ) ON COMMIT DELETE ROWS;
+    CREATE TEMP TABLE inventory_reference_edges (
+        LIKE inventory.edges,
+        PRIMARY KEY (from_account,from_region,from_kind,from_id,
+                     to_account,to_region,to_kind,to_id,relation,source)
+    ) ON COMMIT DELETE ROWS;
+    CREATE TEMP TABLE inventory_reference_endpoints (
+        LIKE pg_temp.inventory_reference_sources INCLUDING INDEXES
+    ) ON COMMIT DELETE ROWS";
+
 pub(super) async fn begin(
     tx: &mut Transaction<'_, Postgres>,
     keys: &[&ResourceKey],
 ) -> Result<(), StoreError> {
+    let ready: bool =
+        sqlx::query_scalar("SELECT to_regclass('pg_temp.inventory_reference_sources') IS NOT NULL")
+            .fetch_one(&mut **tx)
+            .await?;
+    if !ready {
+        sqlx::raw_sql(CREATE_WORKSPACE).execute(&mut **tx).await?;
+    }
     let mut query = QueryBuilder::new(
-        "CREATE TEMP TABLE inventory_reference_sources ON COMMIT DROP AS WITH input AS (SELECT * FROM ",
+        "INSERT INTO pg_temp.inventory_reference_sources WITH input AS (SELECT * FROM ",
     );
     Keys::new(keys.iter().copied()).bind(&mut query);
     query.push(" u(account,region,kind,id)), targets AS (SELECT * FROM UNNEST(");
     targets(&mut query, keys)?;
     query.push(") u(scope,kind)) SELECT * FROM input UNION SELECT c.from_account,c.from_region,c.from_kind,c.from_id FROM targets t JOIN unresolved_ref_candidates c ON c.target_scope=t.scope AND c.candidate_kind=t.kind");
     query.build().execute(&mut **tx).await?;
-    sqlx::query("ALTER TABLE inventory_reference_sources ADD PRIMARY KEY(account,region,kind,id)")
-        .execute(&mut **tx)
-        .await?;
-    sqlx::query("CREATE TEMP TABLE inventory_reference_edges(LIKE inventory.edges INCLUDING DEFAULTS INCLUDING CONSTRAINTS INCLUDING INDEXES) ON COMMIT DROP")
-        .execute(&mut **tx).await?;
     Ok(())
 }
 
@@ -73,6 +95,7 @@ pub(super) async fn next(
         .bind(value.map(|value| value.target.value().as_str()))
         .bind(value.map(|value| value.relation.as_str()))
         .bind(value.map(|value| value.source.as_str()))
+        .bind(i64::from(PAGE))
         .fetch_all(&mut **tx)
         .await?;
     rows.iter().map(reference).collect()

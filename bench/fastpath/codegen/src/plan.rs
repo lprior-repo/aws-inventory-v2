@@ -396,9 +396,6 @@ pub(crate) fn plan_op(
                 .page_size
                 .filter(|(p, _)| *p == n.as_str())
                 .map(|(_, s)| s);
-            // An explicit size is the operation's documented maximum. It may sit below a range
-            // the model shares with other operations (KMS LimitType allows 1000, ListAliases
-            // allows 100), so it wins. Only a size above the model's maximum is clamped.
             let size = match (model_max, set) {
                 (Some(max), Some(s)) if s > max => {
                     warnings.push(format!(
@@ -436,8 +433,6 @@ pub(crate) fn plan_op(
     {
         return Err(format!("{id}: more than 8 httpHeader members"));
     }
-    // Labels: every URI label needs an httpLabel member of the same name, and every
-    // httpLabel member needs its label in the URI. Greediness comes from the URI.
     for part in &path_parts {
         if let PathPart::Label { name, .. } = part {
             if !inputs
@@ -831,7 +826,6 @@ pub(crate) fn resolve_path(
             .ok_or_else(|| format!("{id}: path `{path}` has no member `{seg}`"))?;
         let target = target_of(value).to_owned();
         steps.push(Step {
-            // Output paths: ec2Query lower-cases members without xmlName.
             wire: m.output_element(&name, value),
             member: name,
             target: target.clone(),
@@ -1015,7 +1009,6 @@ mod tests {
 
     #[test]
     fn explicit_page_size_below_the_model_range_wins() {
-        // ListAliases-like: the model allows up to 1000, the documented maximum is 100.
         let root = model(&NESTED.replace("\"max\":100}", "\"max\":1000}"));
         let m = Model::parse(&root).unwrap();
         let spec = OpSpec {

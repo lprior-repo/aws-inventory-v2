@@ -1,0 +1,50 @@
+# Additional checked SDK calls used by the native integration scenarios.
+# This directory is part of SDK generation and outside the top-level seed run.
+format = 1
+service = "ec2"
+
+[[step]]
+id = "zones"
+operation = "DescribeAvailabilityZones"
+kind = ""
+[step.input]
+
+[[step]]
+id = "vpc"
+operation = "CreateVpc"
+kind = "AWS::EC2::VPC"
+identity = "Vpc.VpcId"
+[step.input]
+CidrBlock = "10.89.0.0/16"
+
+[[step]]
+id = "route_table"
+operation = "CreateRouteTable"
+kind = "AWS::EC2::RouteTable"
+identity = "RouteTable.RouteTableId"
+[step.input]
+VpcId = { from = "vpc", path = "Vpc.VpcId" }
+[step.check]
+"RouteTable.VpcId" = "VpcId"
+
+[[step]]
+id = "composite_alarm"
+service = "cloudwatch"
+operation = "PutCompositeAlarm"
+kind = "AWS::CloudWatch::CompositeAlarm"
+identity = { input = "AlarmName", template = "arn:{partition}:cloudwatch:{region}:{account}:alarm:{value}" }
+[step.input]
+AlarmName = "inventory-native-composite"
+ActionsEnabled = false
+AlarmRule = "FALSE"
+
+[[step]]
+id = "parameter_group"
+service = "rds"
+operation = "CreateDBParameterGroup"
+kind = "AWS::RDS::DBParameterGroup"
+identity = "DBParameterGroup.DBParameterGroupArn"
+[step.input]
+DBParameterGroupName = "inventory-seed-db-parameters-a"
+DBParameterGroupFamily = "mysql8.0"
+Description = "Inventory seed parameter group"

@@ -30,7 +30,7 @@ pub(super) fn convert_create_space(output: &aws_sdk_cloudwatchomni::operation::c
 pub(super) async fn invoke(context: &Context, input: Value) -> Result<Page, SdkServiceError> {
     let client = super::client(context)?;
     let builder = client.create_space();
-let fields = inventory_sdk_runtime::operation_input_fields(&input, &[31193, 33496, 34895, 35863, 36245, 38173, 41185, 46936])?;
+let fields = inventory_sdk_runtime::operation_input_fields_sorted(&input, &[31193, 33496, 34895, 35863, 36245, 38173, 41185, 46936])?;
 let builder = match fields.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(31193).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_agent_core_evaluation_role_arn(Some(convert_arn_41726e_3(field_value)?)), None => builder, };
 let builder = match fields.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(33496).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_client_token(Some(convert_clienttoken_436c69656e74546f6b656e_11(field_value)?)), None => builder, };
 let builder = match fields.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(34895).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_data_access_role_arn(Some(convert_arn_41726e_3(field_value)?)), None => return Err(input_value_error("missing required field dataAccessRoleArn")), };

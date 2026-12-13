@@ -1,7 +1,7 @@
 #[path = "postgres_support/catalog_store.rs"]
 mod catalog_store;
 #[path = "postgres_support/pages.rs"]
-mod pages;
+pub(super) mod pages;
 mod postgres_support;
 
 #[path = "postgres_page/authority_pages.rs"]
@@ -12,6 +12,10 @@ mod exclusions;
 mod facet_load;
 #[path = "postgres_page/facets.rs"]
 mod facets;
+#[path = "postgres_page/grouped_persistence.rs"]
+mod grouped_persistence;
+#[path = "postgres_page/locking.rs"]
+mod locking;
 #[cfg(feature = "memory-shadow")]
 #[path = "postgres_page/memory_shadow.rs"]
 mod memory_shadow;
@@ -27,3 +31,13 @@ mod tags;
 mod transactions;
 
 use postgres_support::{TestResult, registry};
+
+#[path = "postgres_page/write_probe.rs"]
+mod write_probe;
+
+fn verify<T: std::fmt::Debug + PartialEq>(actual: T, expected: T) -> TestResult {
+    if actual != expected {
+        return Err(format!("expected {expected:?}, got {actual:?}").into());
+    }
+    Ok(())
+}

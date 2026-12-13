@@ -183,6 +183,9 @@ impl App {
 
     fn stop_worker(&mut self, cx: &mut Cx) {
         self.shutting_down = true;
+        self.topology_path.invalidate_result();
+        self.topology_impact.invalidate_result();
+        self.topology_worker.stop();
         cx.stop_timer(std::mem::take(&mut self.completion_poll));
         cx.stop_timer(std::mem::take(&mut self.copy_feedback));
         drop(self.worker.take());
@@ -200,8 +203,11 @@ impl App {
             != config.database.as_deref()
         {
             self.map_history.clear();
-            self.topology_path.clear();
-            self.topology_impact.clear();
+            self.topology_worker.stop();
+            // A stalled old connection cannot hold the new database's
+            // controls busy, even while the old worker is still stopping.
+            self.topology_path = Default::default();
+            self.topology_impact = Default::default();
             self.comparison_path_queued = false;
             self.investigation_override = None;
             self.set_workspace_database(cx, config.database.as_deref());
@@ -391,6 +397,15 @@ impl App {
     }
 
     fn prepare_event(&mut self, cx: &mut Cx, event: &Event) {
+        if let Event::WindowGeomChange(change) = event {
+            let compact =
+                change.new_geom.inner_size.x < crate::app::workspace::COMPACT_INSPECTOR_BREAKPOINT;
+            if compact != self.compact_layout {
+                self.compact_layout = compact;
+                self.workspace_chrome_state = None;
+                self.sync_workspace(cx);
+            }
+        }
         if matches!(event, Event::Startup) {
             self.start_frame_recorder();
             self.start_frame_harness(cx);

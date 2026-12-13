@@ -601,9 +601,6 @@ fn given_lod_at_the_smallest_allowed_values_when_parsing_then_limits_are_returne
 #[test]
 fn given_lod_outside_the_allowed_range_when_parsing_then_the_whole_message_is_returned()
 -> TestResult {
-    // Each row is (input, exact error). Rows that fail while reading a number
-    // pin the parse message; the others pin the range check and which field is
-    // reported first when several are wrong.
     for (config, expected) in [
         (
             "4:200:500",

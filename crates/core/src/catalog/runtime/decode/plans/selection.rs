@@ -1,5 +1,6 @@
 mod identity;
 mod validation;
+use super::metadata::IndexedFields;
 use super::{RuntimeCatalogError, metadata};
 use crate::{
     catalog::runtime::{
@@ -31,8 +32,8 @@ pub(super) fn item(version: i64, fields: MapRef<'_>) -> Result<ItemPlan, Runtime
     })
 }
 
-pub(super) fn emission(fields: MapRef<'_>) -> Result<Emission, RuntimeCatalogError> {
-    match fields.get_field(FieldId::new(19)?)? {
+pub(super) fn emission(fields: &IndexedFields<'_, 27>) -> Result<Emission, RuntimeCatalogError> {
+    match fields.get(19)? {
         None | Some(ValueRef::Int(0)) => Ok(Emission::EmitMetadata),
         Some(ValueRef::Int(1)) => Ok(Emission::DiscoveryOnly),
         Some(ValueRef::Int(2)) => Ok(Emission::WorkOnly),
@@ -40,8 +41,10 @@ pub(super) fn emission(fields: MapRef<'_>) -> Result<Emission, RuntimeCatalogErr
     }
 }
 
-pub(super) fn projection(fields: MapRef<'_>) -> Result<ContextProjectionPlan, RuntimeCatalogError> {
-    let Some(value) = fields.get_field(FieldId::new(20)?)? else {
+pub(super) fn projection(
+    fields: &IndexedFields<'_, 27>,
+) -> Result<ContextProjectionPlan, RuntimeCatalogError> {
+    let Some(value) = fields.get(20)? else {
         return Ok(ContextProjectionPlan::default());
     };
     let map = super::map(value)?;

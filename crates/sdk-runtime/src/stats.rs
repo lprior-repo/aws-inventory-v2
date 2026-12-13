@@ -1,9 +1,9 @@
 use aws_smithy_runtime_api::client::http::telemetry::ConnectionUsage;
 use http::Version;
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
-use std::sync::Mutex;
 use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Mutex, OnceLock, RwLock};
 
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 pub struct Statistics {
@@ -18,6 +18,9 @@ pub struct Statistics {
     pub handshake_p99_ns: u64,
     pub handshake_max_ns: u64,
     pub timeouts: u64,
+    pub dns_deadlines: u64,
+    pub tcp_deadlines: u64,
+    pub tls_deadlines: u64,
     pub idle_pool_evictions: u64,
     pub connection_admission_wait_ns: u64,
     pub http2_requests: u64,
@@ -25,12 +28,15 @@ pub struct Statistics {
 }
 
 #[derive(Default)]
-struct TelemetryTotals {
+struct SocketSnapshot {
     opened: u64,
     closed: u64,
     bytes_read: u64,
     bytes_written: u64,
     timeouts: u64,
+    dns_deadlines: u64,
+    tcp_deadlines: u64,
+    tls_deadlines: u64,
     evictions: u64,
     admission_wait_ns: u64,
     handshake_p99_ns: u64,
@@ -47,8 +53,9 @@ struct Inner {
     requests_reused: AtomicU64,
     handshake_ns: AtomicU64,
     http2_requests: AtomicU64,
-    socket_telemetry: Mutex<Vec<Arc<SocketTelemetry>>>,
-    hosts: Mutex<HashSet<Box<str>>>,
+    primary_socket: OnceLock<Arc<SocketTelemetry>>,
+    socket_telemetry: Mutex<HashMap<usize, Arc<SocketTelemetry>>>,
+    hosts: RwLock<HashSet<Box<str>>>,
     latency: crate::latency::ApiLatencyMetrics,
 }
 
@@ -59,6 +66,9 @@ pub(crate) struct SocketTelemetry {
     bytes_read: AtomicU64,
     bytes_written: AtomicU64,
     timeouts: AtomicU64,
+    dns_deadlines: AtomicU64,
+    tcp_deadlines: AtomicU64,
+    tls_deadlines: AtomicU64,
     idle_pool_evictions: AtomicU64,
     connection_admission_wait_ns: AtomicU64,
     handshake: crate::latency::Histogram,
@@ -84,6 +94,18 @@ impl SocketTelemetry {
         saturating_add(&self.timeouts, 1);
     }
 
+    pub(crate) fn dns_deadline(&self) {
+        saturating_add(&self.dns_deadlines, 1);
+    }
+
+    pub(crate) fn tcp_deadline(&self) {
+        saturating_add(&self.tcp_deadlines, 1);
+    }
+
+    pub(crate) fn tls_deadline(&self) {
+        saturating_add(&self.tls_deadlines, 1);
+    }
+
     pub(crate) fn evicted_idle_connection(&self) {
         saturating_add(&self.idle_pool_evictions, 1);
     }
@@ -96,19 +118,22 @@ impl SocketTelemetry {
         self.handshake.record(elapsed);
     }
 
-    fn snapshot(&self) -> (u64, u64, u64, u64, u64, u64, u64, u64, u64) {
+    fn snapshot(&self) -> SocketSnapshot {
         let handshake = self.handshake.summary();
-        (
-            self.opened.load(Ordering::Relaxed),
-            self.closed.load(Ordering::Relaxed),
-            self.bytes_read.load(Ordering::Relaxed),
-            self.bytes_written.load(Ordering::Relaxed),
-            self.timeouts.load(Ordering::Relaxed),
-            self.idle_pool_evictions.load(Ordering::Relaxed),
-            self.connection_admission_wait_ns.load(Ordering::Relaxed),
-            handshake.p99_ns,
-            handshake.max_ns,
-        )
+        SocketSnapshot {
+            opened: self.opened.load(Ordering::Relaxed),
+            closed: self.closed.load(Ordering::Relaxed),
+            bytes_read: self.bytes_read.load(Ordering::Relaxed),
+            bytes_written: self.bytes_written.load(Ordering::Relaxed),
+            timeouts: self.timeouts.load(Ordering::Relaxed),
+            dns_deadlines: self.dns_deadlines.load(Ordering::Relaxed),
+            tcp_deadlines: self.tcp_deadlines.load(Ordering::Relaxed),
+            tls_deadlines: self.tls_deadlines.load(Ordering::Relaxed),
+            evictions: self.idle_pool_evictions.load(Ordering::Relaxed),
+            admission_wait_ns: self.connection_admission_wait_ns.load(Ordering::Relaxed),
+            handshake_p99_ns: handshake.p99_ns,
+            handshake_max_ns: handshake.max_ns,
+        }
     }
 }
 
@@ -130,21 +155,34 @@ impl SharedStatistics {
         self.record_host(host);
     }
 
-    pub(crate) fn track_socket_telemetry(&self, telemetry: Arc<SocketTelemetry>) {
+    pub(crate) fn track_socket_telemetry(&self, telemetry: &Arc<SocketTelemetry>) {
+        // The usual case has one connector for the lifetime of this scope.
+        // Keep that registration lock-free after first use. Retained Arcs
+        // prevent address reuse in the additional-connectors table.
+        let primary = self.0.primary_socket.get_or_init(|| Arc::clone(telemetry));
+        if Arc::ptr_eq(primary, telemetry) {
+            return;
+        }
+        let identity = Arc::as_ptr(telemetry).addr();
         let mut tracked = match self.0.socket_telemetry.lock() {
             Ok(tracked) => tracked,
             Err(poisoned) => poisoned.into_inner(),
         };
-        if !tracked
-            .iter()
-            .any(|existing| Arc::ptr_eq(existing, &telemetry))
-        {
-            tracked.push(telemetry);
-        }
+        tracked
+            .entry(identity)
+            .or_insert_with(|| Arc::clone(telemetry));
     }
 
     pub(crate) fn record_host(&self, host: &str) {
-        let mut hosts = match self.0.hosts.lock() {
+        let hosts = match self.0.hosts.read() {
+            Ok(hosts) => hosts,
+            Err(poisoned) => poisoned.into_inner(),
+        };
+        if hosts.len() >= MAX_TRACKED_HOSTS || hosts.contains(host) {
+            return;
+        }
+        drop(hosts);
+        let mut hosts = match self.0.hosts.write() {
             Ok(hosts) => hosts,
             Err(poisoned) => poisoned.into_inner(),
         };
@@ -163,7 +201,7 @@ impl SharedStatistics {
     }
 
     pub(crate) fn snapshot(&self) -> Statistics {
-        let hosts = match self.0.hosts.lock() {
+        let hosts = match self.0.hosts.read() {
             Ok(hosts) => hosts.len(),
             Err(poisoned) => poisoned.into_inner().len(),
         };
@@ -171,19 +209,28 @@ impl SharedStatistics {
             Ok(telemetry) => telemetry,
             Err(poisoned) => poisoned.into_inner(),
         };
-        let totals = telemetry
-            .iter()
-            .fold(TelemetryTotals::default(), |mut totals, socket| {
+        let totals = self
+            .0
+            .primary_socket
+            .get()
+            .into_iter()
+            .chain(telemetry.values())
+            .fold(SocketSnapshot::default(), |mut totals, socket| {
                 let current = socket.snapshot();
-                totals.opened = totals.opened.saturating_add(current.0);
-                totals.closed = totals.closed.saturating_add(current.1);
-                totals.bytes_read = totals.bytes_read.saturating_add(current.2);
-                totals.bytes_written = totals.bytes_written.saturating_add(current.3);
-                totals.timeouts = totals.timeouts.saturating_add(current.4);
-                totals.evictions = totals.evictions.saturating_add(current.5);
-                totals.admission_wait_ns = totals.admission_wait_ns.saturating_add(current.6);
-                totals.handshake_p99_ns = totals.handshake_p99_ns.max(current.7);
-                totals.handshake_max_ns = totals.handshake_max_ns.max(current.8);
+                totals.opened = totals.opened.saturating_add(current.opened);
+                totals.closed = totals.closed.saturating_add(current.closed);
+                totals.bytes_read = totals.bytes_read.saturating_add(current.bytes_read);
+                totals.bytes_written = totals.bytes_written.saturating_add(current.bytes_written);
+                totals.timeouts = totals.timeouts.saturating_add(current.timeouts);
+                totals.dns_deadlines = totals.dns_deadlines.saturating_add(current.dns_deadlines);
+                totals.tcp_deadlines = totals.tcp_deadlines.saturating_add(current.tcp_deadlines);
+                totals.tls_deadlines = totals.tls_deadlines.saturating_add(current.tls_deadlines);
+                totals.evictions = totals.evictions.saturating_add(current.evictions);
+                totals.admission_wait_ns = totals
+                    .admission_wait_ns
+                    .saturating_add(current.admission_wait_ns);
+                totals.handshake_p99_ns = totals.handshake_p99_ns.max(current.handshake_p99_ns);
+                totals.handshake_max_ns = totals.handshake_max_ns.max(current.handshake_max_ns);
                 totals
             });
         Statistics {
@@ -198,6 +245,9 @@ impl SharedStatistics {
             handshake_p99_ns: totals.handshake_p99_ns,
             handshake_max_ns: totals.handshake_max_ns,
             timeouts: totals.timeouts,
+            dns_deadlines: totals.dns_deadlines,
+            tcp_deadlines: totals.tcp_deadlines,
+            tls_deadlines: totals.tls_deadlines,
             idle_pool_evictions: totals.evictions,
             connection_admission_wait_ns: totals.admission_wait_ns,
             http2_requests: self.0.http2_requests.load(Ordering::Relaxed),
@@ -261,7 +311,7 @@ mod tests {
         telemetry.timeout();
         telemetry.evicted_idle_connection();
         telemetry.record_admission_wait(5);
-        statistics.track_socket_telemetry(telemetry);
+        statistics.track_socket_telemetry(&telemetry);
         ensure_eq(
             statistics.snapshot(),
             Statistics {
@@ -279,6 +329,43 @@ mod tests {
                 ..Statistics::default()
             },
             "transport statistics",
+        )
+    }
+
+    #[test]
+    fn deadline_statistics_sum_shared_telemetries_once() -> TestResult {
+        let statistics = SharedStatistics::default();
+        let first = Arc::new(SocketTelemetry::default());
+        first.dns_deadline();
+        first.dns_deadline();
+        first.tcp_deadline();
+        for _ in 0..3 {
+            first.timeout();
+        }
+
+        let second = Arc::new(SocketTelemetry::default());
+        second.tcp_deadline();
+        second.tls_deadline();
+        second.tls_deadline();
+        second.tls_deadline();
+        for _ in 0..4 {
+            second.timeout();
+        }
+
+        statistics.track_socket_telemetry(&first);
+        statistics.track_socket_telemetry(&first);
+        statistics.track_socket_telemetry(&second);
+
+        ensure_eq(
+            statistics.snapshot(),
+            Statistics {
+                timeouts: 7,
+                dns_deadlines: 2,
+                tcp_deadlines: 2,
+                tls_deadlines: 3,
+                ..Statistics::default()
+            },
+            "deadline statistics",
         )
     }
 }

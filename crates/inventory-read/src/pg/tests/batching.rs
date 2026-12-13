@@ -158,10 +158,16 @@ async fn postgres_given_five_hundred_rows_over_three_kinds_when_paging_then_stat
     probes::reset_queries();
     let rows = snapshot.page_rows(&filter, request()).await?;
     assert_eq!(rows.rows.len(), 500);
+    assert_eq!(rows.total_matching, 500);
+    assert!(
+        rows.rows
+            .iter()
+            .all(|row| row.record_bytes == record.as_bytes().len())
+    );
     assert_eq!(
         probes::query_count(),
-        5,
-        "row-page lengths must reuse the same kind cache"
+        2,
+        "one metadata query and one bounded length query serve the page"
     );
     let first = snapshot
         .page_rows(
@@ -172,7 +178,20 @@ async fn postgres_given_five_hundred_rows_over_three_kinds_when_paging_then_stat
             },
         )
         .await?;
+    assert_eq!(first.total_matching, 500);
     let after = first.next.ok_or("missing keyset continuation")?;
+    let last = snapshot
+        .page_rows(
+            &filter,
+            PageRequest {
+                limit: 499,
+                after: Some(after.clone()),
+            },
+        )
+        .await?;
+    assert_eq!(last.rows.len(), 1);
+    assert_eq!(last.total_matching, 500);
+    assert_eq!(last.next, None);
     probes::reset_queries();
     let tail = snapshot
         .page_row_slice(
@@ -397,8 +416,8 @@ async fn postgres_given_five_hundred_records_over_three_kinds_when_visiting_then
     );
     assert_eq!(
         probes::query_count(),
-        15,
-        "one table lookup plus four 50-row batches per kind"
+        13,
+        "one validated mapping query plus four 50-row batches per kind"
     );
     assert!(matches!(
         snapshot.visit_records(0, |_| {}).await,
@@ -420,8 +439,6 @@ async fn postgres_given_relationships_and_links_when_visiting_then_each_edge_arr
     let empty = snapshot.revision().await?;
     snapshot.finish().await?;
     let writer = PgPool::connect(database.url()).await?;
-    // Two relations per pair, so batches split pairs that share endpoints, and
-    // three relationships from a resource to itself, which are never visited.
     sqlx::query(
         "INSERT INTO inventory.edges SELECT '111111111111','us-east-1','AWS::Example::Kind0','id-'||g::text,\
                 '111111111111','us-east-1',to_kind,'id-'||g::text,relation,'model' \
@@ -521,6 +538,128 @@ async fn postgres_given_a_kind_filter_when_visiting_records_then_only_accepted_k
     );
     snapshot.finish().await?;
     reader.pool.close().await;
+    database.finish().await?;
+    Ok(())
+}
+
+#[tokio::test]
+#[ignore = "requires INVENTORY_POSTGRES_URL"]
+async fn postgres_record_scan_filters_missing_mappings_and_rejects_included_missing_mappings()
+-> TestResult {
+    let (database, _) = populated_database().await?;
+    let writer = PgPool::connect(database.url()).await?;
+    sqlx::query("DELETE FROM inventory.kinds WHERE kind='AWS::Example::Kind0'")
+        .execute(&writer)
+        .await?;
+    let reader = Database::open(database.url()).await?;
+
+    let mut filtered = reader.snapshot().await?;
+    let mut visited = 0;
+    filtered
+        .visit_records_where(50, |kind| kind == "AWS::Example::Kind1", |_| visited += 1)
+        .await?;
+    assert_eq!(visited, 167);
+    filtered.finish().await?;
+
+    let mut all = reader.snapshot().await?;
+    assert!(matches!(
+        all.visit_records(50, |_| {}).await,
+        Err(StoreError::StoredRow)
+    ));
+    all.finish().await?;
+
+    reader.pool.close().await;
+    writer.close().await;
+    database.finish().await?;
+    Ok(())
+}
+
+#[tokio::test]
+#[ignore = "requires INVENTORY_POSTGRES_URL"]
+async fn postgres_cache_generation_tracks_snapshot_visibility_and_reconnects() -> TestResult {
+    async fn generation(reader: &Database) -> TestResult<SnapshotGeneration> {
+        let mut snapshot = reader.snapshot().await?;
+        let generation = snapshot
+            .cache_generation()
+            .await?
+            .ok_or("no cache generation")?;
+        snapshot.finish().await?;
+        Ok(generation)
+    }
+    let (database, _) = populated_database().await?;
+    let reader = Database::open_configured(database.url(), 1, Duration::from_secs(5)).await?;
+    let writer = PgPool::connect(database.url()).await?;
+    // An idle transaction keeps xmin fixed across these writes.
+    let mut idle = writer.begin().await?;
+    sqlx::query("SELECT pg_current_xact_id()")
+        .execute(&mut *idle)
+        .await?;
+    let mut old = writer.begin().await?;
+    sqlx::query("UPDATE inventory.resources SET name='updated' WHERE id='id-1'")
+        .execute(&mut *old)
+        .await?;
+    // Advance xmax beyond the still-open writer. Its later commit must be
+    // detected even when it leaves the upper transaction boundary unchanged.
+    sqlx::query("UPDATE inventory.resources SET name='second' WHERE id='id-2'")
+        .execute(&writer)
+        .await?;
+    let mut pinned = reader.snapshot().await?;
+    let before = pinned.cache_generation().await?.ok_or("no generation")?;
+    old.commit().await?;
+    assert_eq!(pinned.cache_generation().await?.as_ref(), Some(&before));
+    pinned.finish().await?;
+    let mut current = generation(&reader).await?;
+    assert_ne!(before, current);
+    idle.rollback().await?;
+    let mut aborted = writer.begin().await?;
+    sqlx::query("UPDATE inventory.resources SET name='rolled back'")
+        .execute(&mut *aborted)
+        .await?;
+    aborted.rollback().await?;
+    let mut read = reader.snapshot().await?;
+    let rows = read.rows_for_keys(&[graph_key(0, 1)?]).await?;
+    assert_eq!(
+        rows.first().and_then(|row| row.name.as_deref()),
+        Some("updated")
+    );
+    read.finish().await?;
+    current = generation(&reader).await?;
+    for statement in [
+        "INSERT INTO inventory.tag_observations(account,region,kind,id,coverage,observed_at)
+         SELECT account,region,kind,id,'complete',1 FROM inventory.resources",
+        "UPDATE inventory.tag_observations SET coverage='failed',observed_at=2",
+        "UPDATE inventory.kind_0 SET record=record || decode('01','hex')",
+        "CREATE TABLE inventory.backup AS TABLE inventory.tag_observations",
+        "REVOKE SELECT ON inventory.backup FROM CURRENT_USER",
+        "GRANT SELECT ON inventory.backup TO CURRENT_USER",
+        "TRUNCATE inventory.tag_observations",
+        "INSERT INTO inventory.tag_observations TABLE inventory.backup",
+        "UPDATE inventory.metadata SET value=decode('02','hex') WHERE key='reviewed_catalog'",
+    ] {
+        sqlx::query(statement).execute(&writer).await?;
+        let next = generation(&reader).await?;
+        assert_ne!(current, next, "{statement}");
+        current = next;
+    }
+    sqlx::raw_sql(
+        "ALTER TABLE inventory.kind_0 RENAME TO kind_old;
+                   CREATE TABLE inventory.kind_0 AS TABLE inventory.kind_old",
+    )
+    .execute(&writer)
+    .await?;
+    let replaced = generation(&reader).await?;
+    assert_ne!(current, replaced);
+    reader.pool.close().await;
+    let reopened = Database::open(database.url()).await?;
+    assert_ne!(replaced, generation(&reopened).await?);
+    sqlx::query("ALTER TABLE inventory.resources ENABLE ROW LEVEL SECURITY")
+        .execute(&writer)
+        .await?;
+    let mut uncached = reopened.snapshot().await?;
+    assert!(uncached.cache_generation().await?.is_none());
+    uncached.finish().await?;
+    reopened.pool.close().await;
+    writer.close().await;
     database.finish().await?;
     Ok(())
 }

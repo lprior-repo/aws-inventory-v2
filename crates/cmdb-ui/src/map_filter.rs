@@ -1,6 +1,6 @@
 use std::collections::HashSet;
 
-use crate::data::Graph;
+use crate::data::{FilteredGraph as Filtered, Graph};
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(crate) enum Direction {
@@ -28,12 +28,12 @@ impl Direction {
     }
 }
 
-pub(crate) fn filtered(
-    graph: &Graph,
+pub(crate) fn filtered<'a>(
+    graph: &'a Graph,
     selected: Option<&str>,
     direction: Direction,
     query: &str,
-) -> Option<Graph> {
+) -> Option<Filtered<'a>> {
     let query = query.trim().to_lowercase();
     if direction == Direction::All && query.is_empty() {
         return None;
@@ -49,7 +49,6 @@ pub(crate) fn filtered(
             };
             matches_direction && (query.is_empty() || edge.label.to_lowercase().contains(&query))
         })
-        .cloned()
         .collect();
     let endpoints: HashSet<_> = edges
         .iter()
@@ -59,23 +58,8 @@ pub(crate) fn filtered(
         .nodes
         .iter()
         .filter(|row| Some(row.key.as_str()) == selected || endpoints.contains(row.key.as_str()))
-        .map(|row| crate::data::Row {
-            key: row.key.clone(),
-            account: row.account.clone(),
-            region: row.region.clone(),
-            kind: row.kind.clone(),
-            id: row.id.clone(),
-            name: row.name.clone(),
-            ..Default::default()
-        })
         .collect();
-    Some(Graph {
-        nodes,
-        edges,
-        truncated: graph.truncated,
-        postgres_fallback: graph.postgres_fallback,
-        ..Graph::default()
-    })
+    Some(Filtered { nodes, edges })
 }
 
 #[cfg(test)]
@@ -101,7 +85,6 @@ mod tests {
         }
     }
 
-    // a --uses--> b --backs-up--> c, plus an unrelated d --watches--> e
     fn graph() -> Graph {
         Graph {
             nodes: vec![row("a"), row("b"), row("c"), row("d"), row("e")],
@@ -115,11 +98,11 @@ mod tests {
         }
     }
 
-    fn keys(graph: &Graph) -> Vec<&str> {
+    fn keys<'a>(graph: &Filtered<'a>) -> Vec<&'a str> {
         graph.nodes.iter().map(|row| row.key.as_str()).collect()
     }
 
-    fn labels(graph: &Graph) -> Vec<&str> {
+    fn labels<'a>(graph: &Filtered<'a>) -> Vec<&'a str> {
         graph.edges.iter().map(|edge| edge.label.as_str()).collect()
     }
 
@@ -149,7 +132,8 @@ mod tests {
 
     #[test]
     fn incoming_keeps_only_edges_pointing_at_the_selection() -> TestResult {
-        let filtered = filtered(&graph(), Some("b"), Direction::Incoming, "")
+        let source = graph();
+        let filtered = filtered(&source, Some("b"), Direction::Incoming, "")
             .ok_or("expected a filtered graph")?;
         assert_eq!(labels(&filtered), ["uses"]);
         assert_eq!(keys(&filtered), ["a", "b"]);
@@ -158,7 +142,8 @@ mod tests {
 
     #[test]
     fn outgoing_keeps_only_edges_leaving_the_selection() -> TestResult {
-        let filtered = filtered(&graph(), Some("b"), Direction::Outgoing, "")
+        let source = graph();
+        let filtered = filtered(&source, Some("b"), Direction::Outgoing, "")
             .ok_or("expected a filtered graph")?;
         assert_eq!(labels(&filtered), ["backs up"]);
         assert_eq!(keys(&filtered), ["b", "c"]);
@@ -167,7 +152,8 @@ mod tests {
 
     #[test]
     fn outgoing_on_a_leaf_keeps_the_selection_alone_with_no_edges() -> TestResult {
-        let filtered = filtered(&graph(), Some("c"), Direction::Outgoing, "")
+        let source = graph();
+        let filtered = filtered(&source, Some("c"), Direction::Outgoing, "")
             .ok_or("expected a filtered graph")?;
         assert!(filtered.edges.is_empty());
         assert_eq!(keys(&filtered), ["c"]);
@@ -176,8 +162,9 @@ mod tests {
 
     #[test]
     fn direction_with_no_selection_keeps_nothing() -> TestResult {
+        let source = graph();
         let filtered =
-            filtered(&graph(), None, Direction::Incoming, "").ok_or("expected a filtered graph")?;
+            filtered(&source, None, Direction::Incoming, "").ok_or("expected a filtered graph")?;
         assert!(filtered.edges.is_empty());
         assert!(filtered.nodes.is_empty());
         Ok(())
@@ -185,7 +172,8 @@ mod tests {
 
     #[test]
     fn relation_query_matches_case_insensitively_after_trimming() -> TestResult {
-        let filtered = filtered(&graph(), None, Direction::All, "  BACKS ")
+        let source = graph();
+        let filtered = filtered(&source, None, Direction::All, "  BACKS ")
             .ok_or("expected a filtered graph")?;
         assert_eq!(labels(&filtered), ["backs up"]);
         assert_eq!(keys(&filtered), ["b", "c"]);
@@ -194,7 +182,8 @@ mod tests {
 
     #[test]
     fn relation_query_and_direction_narrow_together() -> TestResult {
-        let filtered = filtered(&graph(), Some("b"), Direction::Outgoing, "uses")
+        let source = graph();
+        let filtered = filtered(&source, Some("b"), Direction::Outgoing, "uses")
             .ok_or("expected a filtered graph")?;
         assert!(filtered.edges.is_empty());
         assert_eq!(keys(&filtered), ["b"]);
@@ -203,7 +192,8 @@ mod tests {
 
     #[test]
     fn query_with_no_match_yields_an_empty_graph_not_none() -> TestResult {
-        let filtered = filtered(&graph(), None, Direction::All, "no such relation")
+        let source = graph();
+        let filtered = filtered(&source, None, Direction::All, "no such relation")
             .ok_or("expected a filtered graph")?;
         assert!(filtered.edges.is_empty());
         assert!(filtered.nodes.is_empty());
@@ -211,30 +201,38 @@ mod tests {
     }
 
     #[test]
-    fn filtered_rows_keep_identity_but_drop_per_row_detail() -> TestResult {
+    fn filtered_graph_borrows_rows_and_edges_until_dag_projection() -> TestResult {
         let mut source = graph();
-        if let Some(first) = source.nodes.first_mut() {
-            first.tags.push(inventory_read::model::ResourceTag {
-                key: "env".to_owned(),
-                value: "prod".to_owned(),
-            });
-            first.record_bytes = Some(4096);
-        }
-        let filtered = filtered(&source, Some("a"), Direction::Outgoing, "")
+        let first = source.nodes.first_mut().ok_or("missing node")?;
+        first.record_bytes = Some(4096);
+        first.tags.push(inventory_read::model::ResourceTag {
+            key: "env".to_owned(),
+            value: "prod".to_owned(),
+        });
+        let view = filtered(&source, Some("a"), Direction::Outgoing, "")
             .ok_or("expected a filtered graph")?;
-        let first = filtered.nodes.first().ok_or("missing first node")?;
-        assert_eq!(first.key, "a");
-        assert!(first.tags.is_empty());
-        assert_eq!(first.record_bytes, None);
-        Ok(())
-    }
-
-    #[test]
-    fn filtered_graph_preserves_truncation_and_fallback_flags() -> TestResult {
-        let filtered =
-            filtered(&graph(), None, Direction::All, "uses").ok_or("expected a filtered graph")?;
-        assert!(filtered.truncated);
-        assert!(!filtered.postgres_fallback);
+        assert!(std::ptr::eq(
+            *view.nodes.first().ok_or("missing row")?,
+            source.nodes.first().ok_or("missing source")?
+        ));
+        assert!(std::ptr::eq(
+            *view.edges.first().ok_or("missing edge")?,
+            source.edges.first().ok_or("missing source")?
+        ));
+        let (actual, relationships) = crate::dag::builder::from_filtered(view);
+        assert!(relationships);
+        let expected = Graph {
+            nodes: vec![row("a"), row("b")],
+            edges: vec![edge("a", "b", "uses")],
+            ..Graph::default()
+        };
+        assert_eq!(
+            actual,
+            crate::dag::builder::from_relationship_graph(&expected)
+        );
+        assert!(source.truncated);
+        assert!(!source.postgres_fallback);
+        assert!(filtered(&source, None, Direction::All, "").is_none());
         Ok(())
     }
 }

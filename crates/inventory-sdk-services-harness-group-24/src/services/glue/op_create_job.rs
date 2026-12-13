@@ -5,12 +5,9 @@ use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 use input_converters::*;
 pub(super) fn convert_create_job(output: &aws_sdk_glue::operation::create_job::CreateJobOutput, exclusions: &inventory_core::record::MemberExclusions) -> Result<inventory_core::record::Record, inventory_sdk_runtime::SdkServiceError> {
     let excluded_fields: &[u32] = &[];
-    let mut fields = std::collections::BTreeMap::new();
-    let field_id = inventory_core::record::FieldId::new(17136).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?;
-    if let Some(member) = output.name.as_ref().filter(|_| !exclusions.contains(field_id) && !excluded_fields.contains(&field_id.value())) {
-        fields.extend(std::iter::once((inventory_core::record::Key::Field(field_id), inventory_core::record::Value::Text(member.to_owned()))));
-    }
-    inventory_core::record::Record::encode(&inventory_core::record::Value::Map(fields)).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)
+    inventory_core::record::Record::encode_text_fields(&[
+        { let id = inventory_core::record::FieldId::new(17136).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?; (id, output.name.as_deref().filter(|_| !exclusions.contains(id) && !excluded_fields.contains(&id.value()))) },
+    ]).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)
 }
 
 
@@ -18,7 +15,7 @@ pub(super) fn convert_create_job(output: &aws_sdk_glue::operation::create_job::C
 pub(super) async fn invoke(context: &Context, input: Value) -> Result<Page, SdkServiceError> {
     let client = super::client(context)?;
     let builder = client.create_job();
-let fields = inventory_sdk_runtime::operation_input_fields(&input, &[976, 4521, 4683, 5197, 7110, 7534, 9809, 9836, 11485, 13992, 14009, 15376, 15589, 15899, 16055, 17136, 17588, 17683, 17846, 22842, 24105, 25472, 27120, 27907, 30450])?;
+let fields = inventory_sdk_runtime::operation_input_fields_sorted(&input, &[976, 4521, 4683, 5197, 7110, 7534, 9809, 9836, 11485, 13992, 14009, 15376, 15589, 15899, 16055, 17136, 17588, 17683, 17846, 22842, 24105, 25472, 27120, 27907, 30450])?;
 let builder = match fields.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(976).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_allocated_capacity(Some(convert_integervalue_496e746567657256616c7565_12(field_value)?)), None => builder, };
 let builder = match fields.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(4521).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_code_gen_configuration_nodes(Some(convert_codegenconfigurationnodes_436f646547656e436f6e66696775726174696f6e4e6f646573_25(field_value)?)), None => builder, };
 let builder = match fields.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(4683).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_command(Some(convert_jobcommand_4a6f62436f6d6d616e64_10(field_value)?)), None => return Err(input_value_error("missing required field Command")), };

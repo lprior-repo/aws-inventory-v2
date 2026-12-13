@@ -123,3 +123,53 @@ fn regional_inventory_keeps_sibling_features_and_supported_pairs_collectable()
     }
     Ok(())
 }
+
+#[test]
+fn registry_publishers_follow_the_registry_region_table() {
+    let service = "agent-registry-control";
+    for op in [
+        "ListRegistries",
+        "ListPublishers",
+        "ListPublisherAssociations",
+    ] {
+        for region in [
+            "ap-northeast-1",
+            "ap-southeast-2",
+            "ca-central-1",
+            "eu-central-1",
+            "eu-west-1",
+            "eu-west-2",
+            "us-east-1",
+            "us-east-2",
+            "us-gov-west-1",
+            "us-west-2",
+        ] {
+            assert!(
+                !feature_unavailable(service, op, region),
+                "{op} in {region}"
+            );
+        }
+        for region in [
+            "ap-northeast-2",
+            "ap-south-1",
+            "ap-southeast-1",
+            "eu-north-1",
+            "sa-east-1",
+            "eu-west-3",
+            "us-west-1",
+            "ap-northeast-3",
+        ] {
+            assert!(feature_unavailable(service, op, region), "{op} in {region}");
+        }
+    }
+    assert!(!feature_unavailable(
+        "unmapped-service",
+        "ListPublishers",
+        "sa-east-1"
+    ));
+    assert!(!feature_unavailable(
+        service,
+        "UnknownOperation",
+        "sa-east-1"
+    ));
+}

@@ -22,7 +22,7 @@ pub(super) const PENDING_ORDER_INDEX: &str = "CREATE INDEX IF NOT EXISTS work_qu
 // Within one age cohort, disperse the region-prefixed keys across claims.
 // The original key resolves hash collisions; the digest is never an identity.
 pub(super) const DISPERSED_INDEX: &str = "CREATE INDEX IF NOT EXISTS work_queue_pending_dispersed \
-     ON inventory.work_queue(sweep_id,last_complete,(md5(scope_key)::uuid),scope_key) WHERE state<>2";
+     ON inventory.work_queue(sweep_id,last_complete,early_start DESC,(md5(scope_key)::uuid),scope_key) WHERE state<>2";
 
 // The previous binary's DDL-free open requires this index, so it stays through
 // the rollback window. Removing it belongs in a later migration.
@@ -39,6 +39,11 @@ pub(super) const RESOURCE_CURSOR_INDEX: &str = "CREATE INDEX IF NOT EXISTS resou
 // ten endpoint/relation/source values as the edges primary key.
 pub(super) const EDGE_ENDPOINT_ORDER_INDEX: &str = "CREATE INDEX IF NOT EXISTS edges_to_ordered_endpoint \
      ON inventory.edges(to_account COLLATE \"C\",to_region COLLATE \"C\",to_kind COLLATE \"C\",to_id COLLATE \"C\",from_account COLLATE \"C\",from_region COLLATE \"C\",from_kind COLLATE \"C\",from_id COLLATE \"C\",relation COLLATE \"C\",source COLLATE \"C\")";
+
+// Rebuilds first, then revision order. Keep the potentially wide key out
+// of the index. PostgreSQL incrementally sorts ties by resource_key.
+pub(super) const OUTBOX_DRAIN_INDEX: &str = "CREATE INDEX IF NOT EXISTS projection_drain_order \
+     ON inventory.projection_outbox(full_rebuild DESC,revision)";
 
 // Inspect additive migrations in one round trip on normal opens. A missing or
 // invalid cursor index is not ready and is repaired with concurrent DDL below.
@@ -57,25 +62,52 @@ const READY: &str = "SELECT \
     AND a.attname='nested' AND NOT a.attisdropped)) AS legacy_ready, \
     EXISTS(SELECT 1 FROM pg_attribute a WHERE a.attrelid=to_regclass('inventory.tag_observations') \
     AND a.attname='dedicated_coverage' AND NOT a.attisdropped) AS tag_source_ready, \
-    to_regclass('inventory.work_queue_pending_dispersed') IS NOT NULL, \
+    (to_regclass('inventory.work_queue_pending_dispersed') IS NOT NULL \
+     AND EXISTS(SELECT 1 FROM pg_attribute WHERE attrelid=to_regclass('inventory.work_queue') \
+                AND attname='early_start' AND NOT attisdropped)), \
     COALESCE((SELECT indisvalid FROM pg_index \
     WHERE indexrelid=to_regclass('inventory.resources_cursor_order')),false), \
     COALESCE((SELECT indisvalid FROM pg_index \
-    WHERE indexrelid=to_regclass('inventory.edges_to_ordered_endpoint')),false)";
+    WHERE indexrelid=to_regclass('inventory.edges_to_ordered_endpoint')),false), \
+    COALESCE((SELECT indisvalid FROM pg_index \
+    WHERE indexrelid=to_regclass('inventory.projection_drain_order')),false), \
+    NOT EXISTS(SELECT 1 FROM inventory.kind_schemas s WHERE NOT EXISTS( \
+        SELECT 1 FROM pg_class c WHERE c.relnamespace='inventory'::regnamespace \
+        AND c.relname=s.table_name::name AND c.relkind='r')) AS kinds_ready, \
+    EXISTS(SELECT 1 FROM pg_attribute WHERE attrelid=to_regclass('inventory.work_queue') \
+    AND attname='authority_key' AND NOT attisdropped) AS authority_ready";
 
 /// Schema-14 additive upgrades keep established installations compatible.
 /// Kind tables only receive safe column removal for the unused, NULL-only JSONB.
 /// Existing databases install these once; later opens only inspect the catalog.
 pub(super) async fn ensure(pool: &PgPool) -> Result<(), StoreError> {
-    let (legacy_ready, tag_source_ready, dispersed_ready, cursor_ready, edge_order_ready): (
-        bool,
-        bool,
-        bool,
-        bool,
-        bool,
-    ) = sqlx::query_as(READY).fetch_one(pool).await?;
+    let (
+        legacy_ready,
+        tag_source_ready,
+        dispersed_ready,
+        cursor_ready,
+        edge_order_ready,
+        drain_ready,
+        kinds_ready,
+        authority_ready,
+    ): (bool, bool, bool, bool, bool, bool, bool, bool) =
+        sqlx::query_as(READY).fetch_one(pool).await?;
+    // A definition without its physical table may represent lost inventory.
+    // Never silently replace it with an empty table or publish this schema.
+    if !kinds_ready {
+        return Err(StoreError::Invalid("inventory kind table is missing"));
+    }
     if !legacy_ready {
         ensure_legacy(pool).await?;
+    }
+    if !authority_ready {
+        // No backfill or default. Old writers can still insert rows, which
+        // the completion compatibility path recognizes by their NULL key.
+        sqlx::query(
+            "ALTER TABLE inventory.work_queue ADD COLUMN IF NOT EXISTS authority_key bytea",
+        )
+        .execute(pool)
+        .await?;
     }
     if !tag_source_ready {
         ensure_tag_source(pool).await?;
@@ -98,6 +130,23 @@ pub(super) async fn ensure(pool: &PgPool) -> Result<(), StoreError> {
             "inventory.edges_to_ordered_endpoint",
             "CREATE INDEX CONCURRENTLY edges_to_ordered_endpoint ON inventory.edges(to_account COLLATE \"C\",to_region COLLATE \"C\",to_kind COLLATE \"C\",to_id COLLATE \"C\",from_account COLLATE \"C\",from_region COLLATE \"C\",from_kind COLLATE \"C\",from_id COLLATE \"C\",relation COLLATE \"C\",source COLLATE \"C\")",
             "DROP INDEX CONCURRENTLY inventory.edges_to_ordered_endpoint",
+        )
+        .await?;
+    }
+    if !drain_ready {
+        // Older batch acknowledgements could leave a plausible positive but
+        // inflated count. Reconcile before publishing the new index so that
+        // interruption retries safely. Writers use this same revision fence.
+        let mut tx = pool.begin().await?;
+        super::super::outbox::lock_revision(&mut tx).await?;
+        sqlx::query("UPDATE inventory.metadata SET value=convert_to(                     (SELECT count(*) FROM inventory.projection_outbox)::text,'UTF8')                      WHERE key='projection_outbox_pending_count'")
+            .execute(&mut *tx).await?;
+        tx.commit().await?;
+        ensure_concurrent_index(
+            pool,
+            "inventory.projection_drain_order",
+            "CREATE INDEX CONCURRENTLY projection_drain_order ON inventory.projection_outbox(full_rebuild DESC,revision)",
+            "DROP INDEX CONCURRENTLY inventory.projection_drain_order",
         )
         .await?;
     }
@@ -172,14 +221,29 @@ async fn ensure_concurrent_index(
 async fn ensure_dispersed(pool: &PgPool) -> Result<(), StoreError> {
     let mut tx = pool.begin().await?;
     super::kinds::lock(&mut tx).await?;
-    let (_, _, dispersed_ready): (bool, bool, bool) =
+    let (_, _, dispersed_ready, _, _, _): (bool, bool, bool, bool, bool, bool) =
         sqlx::query_as(READY).fetch_one(&mut *tx).await?;
     if !dispersed_ready {
-        // Do not queue a ShareLock request behind a writer: later claims would
-        // also wait behind this migration, even when touching different rows.
-        sqlx::query("LOCK TABLE inventory.work_queue IN SHARE MODE NOWAIT")
-            .execute(&mut *tx)
-            .await?;
+        // Replace the old ordering atomically. Never enqueue a blocking
+        // lock behind an active sweep. Index-only repairs still allow readers.
+        let has_priority: bool = sqlx::query_scalar(
+            "SELECT EXISTS (SELECT 1 FROM pg_attribute WHERE attrelid='inventory.work_queue'::regclass \
+             AND attname='early_start' AND NOT attisdropped)",
+        ).fetch_one(&mut *tx).await?;
+        if has_priority {
+            sqlx::query("LOCK TABLE inventory.work_queue IN SHARE MODE NOWAIT")
+                .execute(&mut *tx)
+                .await?;
+        } else {
+            sqlx::query("LOCK TABLE inventory.work_queue IN ACCESS EXCLUSIVE MODE NOWAIT")
+                .execute(&mut *tx)
+                .await?;
+            sqlx::query("ALTER TABLE inventory.work_queue ADD COLUMN early_start boolean NOT NULL DEFAULT false")
+                .execute(&mut *tx).await?;
+            sqlx::query("DROP INDEX IF EXISTS inventory.work_queue_pending_dispersed")
+                .execute(&mut *tx)
+                .await?;
+        }
         sqlx::query(DISPERSED_INDEX).execute(&mut *tx).await?;
     }
     tx.commit().await?;
@@ -190,7 +254,7 @@ async fn ensure_legacy(pool: &PgPool) -> Result<(), StoreError> {
     let mut tx = pool.begin().await?;
     super::kinds::lock(&mut tx).await?;
     // Another opener may have finished the migration while this one waited.
-    let (legacy_ready, _, _, _, _): (bool, bool, bool, bool, bool) =
+    let (legacy_ready, _, _, _, _, _): (bool, bool, bool, bool, bool, bool) =
         sqlx::query_as(READY).fetch_one(&mut *tx).await?;
     if legacy_ready {
         tx.commit().await?;

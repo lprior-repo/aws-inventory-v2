@@ -200,19 +200,16 @@ fn convert_s3datatype_53334461746154797065_10(value: &inventory_core::record::Va
 fn convert_url_55726c_3(value: &inventory_core::record::Value) -> Result<String, inventory_sdk_runtime::SdkServiceError> { match value { inventory_core::record::Value::Text(value) => Ok(String::from(value.as_str())), _ => Err(input_value_error("Url")) } }
 pub(super) fn convert_create_model_package(output: &aws_sdk_sagemaker::operation::create_model_package::CreateModelPackageOutput, exclusions: &inventory_core::record::MemberExclusions) -> Result<inventory_core::record::Record, inventory_sdk_runtime::SdkServiceError> {
     let excluded_fields: &[u32] = &[];
-    let mut fields = std::collections::BTreeMap::new();
-    let field_id = inventory_core::record::FieldId::new(16829).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?;
-    if let Some(member) = output.model_package_arn.as_ref().filter(|_| !exclusions.contains(field_id) && !excluded_fields.contains(&field_id.value())) {
-        fields.extend(std::iter::once((inventory_core::record::Key::Field(field_id), inventory_core::record::Value::Text(member.to_owned()))));
-    }
-    inventory_core::record::Record::encode(&inventory_core::record::Value::Map(fields)).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)
+    inventory_core::record::Record::encode_text_fields(&[
+        { let id = inventory_core::record::FieldId::new(16829).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?; (id, output.model_package_arn.as_deref().filter(|_| !exclusions.contains(id) && !excluded_fields.contains(&id.value()))) },
+    ]).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)
 }
 
 
 pub(super) async fn invoke(context: &Context, input: Value) -> Result<Page, SdkServiceError> {
     let client = super::client(context)?;
     let builder = client.create_model_package();
-let fields = inventory_sdk_runtime::operation_input_fields(&input, &[618, 3938, 4299, 6354, 8254, 8365, 12905, 15661, 16449, 16768, 16777, 16820, 16822, 16833, 16838, 16841, 16842, 23579, 24103, 25137, 25420, 25696, 27120, 27395, 29609])?;
+let fields = inventory_sdk_runtime::operation_input_fields_sorted(&input, &[618, 3938, 4299, 6354, 8254, 8365, 12905, 15661, 16449, 16768, 16777, 16820, 16822, 16833, 16838, 16841, 16842, 23579, 24103, 25137, 25420, 25696, 27120, 27395, 29609])?;
 let builder = match fields.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(618).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_additional_inference_specifications(Some(convert_additionalinferencespecifications_4164646974696f6e616c496e666572656e636553706563696669636174696f6e73_33(field_value)?)), None => builder, };
 let builder = match fields.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(3938).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_certify_for_marketplace(Some(convert_certifyformarketplace_43657274696679466f724d61726b6574706c616365_21(field_value)?)), None => builder, };
 let builder = match fields.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(4299).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_client_token(Some(convert_clienttoken_436c69656e74546f6b656e_11(field_value)?)), None => builder, };

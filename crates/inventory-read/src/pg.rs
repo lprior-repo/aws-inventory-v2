@@ -10,7 +10,7 @@ mod snapshot;
 #[cfg(test)]
 mod tests;
 
-pub use scan::{ParentLink, RecordRef, Revision};
+pub use scan::{ParentLink, RecordRef, Revision, SnapshotGeneration};
 
 use crate::error::StoreError;
 use crate::model::*;
@@ -41,20 +41,45 @@ impl Database {
         max_connections: u32,
         acquire_timeout: std::time::Duration,
     ) -> Result<Self, StoreError> {
+        Self::open_pool(target, max_connections, acquire_timeout, None).await
+    }
+
+    /// A single connection for a serial topology worker. Limit the server-side
+    /// lifetime of an interrupted statement even after the caller drops its future.
+    pub async fn open_topology(target: &str, timeout: Duration) -> Result<Self, StoreError> {
+        Self::open_pool(target, 1, timeout, Some(timeout)).await
+    }
+
+    async fn open_pool(
+        target: &str,
+        max_connections: u32,
+        acquire_timeout: Duration,
+        statement_timeout: Option<Duration>,
+    ) -> Result<Self, StoreError> {
         if !valid_pool_options(max_connections, acquire_timeout) {
             return Err(StoreError::PostgresOptions);
         }
         let pool = PgPoolOptions::new()
             .max_connections(max_connections)
             .acquire_timeout(acquire_timeout)
-            .after_connect(|connection, _| {
+            .after_connect(move |connection, _| {
                 Box::pin(async move {
-                    // These session settings are static and need no binds.
                     sqlx::raw_sql(
                         "SET search_path = inventory; SET default_transaction_read_only = on",
                     )
-                    .execute(connection)
+                    .execute(&mut *connection)
                     .await?;
+                    if let Some(limit) = statement_timeout {
+                        // Preserve a tighter timeout configured by the administrator.
+                        sqlx::query(
+                            "SELECT set_config('statement_timeout',$1,false)
+                            FROM pg_settings WHERE name='statement_timeout'
+                              AND (setting='0' OR setting::bigint > $1::text::bigint)",
+                        )
+                        .bind(limit.as_millis().to_string())
+                        .execute(connection)
+                        .await?;
+                    }
                     Ok(())
                 })
             })
@@ -84,9 +109,19 @@ impl Database {
 
     pub async fn snapshot(&self) -> Result<Snapshot, StoreError> {
         let mut snapshot = self.begin_read_snapshot().await?;
-        sqlx::query_scalar::<_, bool>("SELECT EXISTS(SELECT 1 FROM inventory.resources)")
-            .fetch_one(&mut *snapshot.tx)
-            .await?;
+        // A long-lived worker can outlive a database restore. Validate the
+        // schema inside each snapshot alongside the existing resources probe.
+        let supported = sqlx::query_scalar::<_, bool>(
+            "SELECT EXISTS(SELECT 1 FROM inventory.metadata
+                           WHERE key='schema_version' AND value=$1),
+                    EXISTS(SELECT 1 FROM inventory.resources)",
+        )
+        .bind(b"14".as_slice())
+        .fetch_one(&mut *snapshot.tx)
+        .await?;
+        if !supported {
+            return Err(StoreError::PostgresVersion);
+        }
         Ok(snapshot)
     }
 
@@ -210,7 +245,6 @@ async fn decode_resources(
 const ROW_PAGE_BYTES: usize = 10_485_760;
 
 fn row_payload_bytes(key: &ResourceKey, name: Option<&str>, tags: &[ResourceTag]) -> usize {
-    // The list returns the record length as a scalar, without fetching the body.
     let identity_bytes = [
         key.account.as_str(),
         key.region.as_str(),

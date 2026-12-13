@@ -19,7 +19,7 @@ scope = "region"
 "ModelPackageName" = "inventory-thin-package"
 
 [[step]]
-id = "role"
+id = "setup_role"
 service = "iam"
 operation = "CreateRole"
 kind = ""
@@ -28,7 +28,7 @@ RoleName = "inventory-seed-sagemaker"
 AssumeRolePolicyDocument = '{"Version":"2012-10-17","Statement":[{"Effect":"Allow","Principal":{"Service":"sagemaker.amazonaws.com"},"Action":"sts:AssumeRole"}]}'
 
 [[step]]
-id = "bucket"
+id = "setup_bucket"
 service = "s3"
 operation = "CreateBucket"
 kind = ""
@@ -47,7 +47,7 @@ Body = "MCwxLDIKMSwyLDMK"
 ContentType = "text/csv"
 
 [[step]]
-id = "vpc"
+id = "setup_vpc"
 service = "ec2"
 operation = "CreateVpc"
 kind = ""
@@ -55,12 +55,12 @@ kind = ""
 CidrBlock = "10.86.0.0/16"
 
 [[step]]
-id = "subnet"
+id = "setup_subnet"
 service = "ec2"
 operation = "CreateSubnet"
 kind = ""
 [step.input]
-VpcId = { from = "vpc", path = "Vpc.VpcId" }
+VpcId = { from = "setup_vpc", path = "Vpc.VpcId" }
 CidrBlock = "10.86.0.0/24"
 AvailabilityZone = "us-east-1a"
 
@@ -72,9 +72,9 @@ identity = "DomainArn"
 [step.input]
 DomainName = "inventory-seed-studio"
 AuthMode = "IAM"
-VpcId = { from = "vpc", path = "Vpc.VpcId" }
-SubnetIds = [{ from = "subnet", path = "Subnet.SubnetId" }]
-DefaultUserSettings = { ExecutionRole = { from = "role", path = "Role.Arn" } }
+VpcId = { from = "setup_vpc", path = "Vpc.VpcId" }
+SubnetIds = [{ from = "setup_subnet", path = "Subnet.SubnetId" }]
+DefaultUserSettings = { ExecutionRole = { from = "setup_role", path = "Role.Arn" } }
 
 [[step]]
 id = "model"
@@ -83,7 +83,7 @@ kind = "AWS::SageMaker::Model"
 identity = "ModelArn"
 [step.input]
 ModelName = "inventory-seed-model"
-ExecutionRoleArn = { from = "role", path = "Role.Arn" }
+ExecutionRoleArn = { from = "setup_role", path = "Role.Arn" }
 PrimaryContainer = { Image = "683313688378.dkr.ecr.us-east-1.amazonaws.com/sagemaker-xgboost:1.7-1" }
 
 [[step]]
@@ -110,7 +110,7 @@ kind = "AWS::SageMaker::Image"
 identity = "ImageArn"
 [step.input]
 ImageName = "inventory-seed-image"
-RoleArn = { from = "role", path = "Role.Arn" }
+RoleArn = { from = "setup_role", path = "Role.Arn" }
 
 [[step]]
 id = "image_version"
@@ -131,7 +131,7 @@ identity = "PipelineArn"
 [step.input]
 PipelineName = "inventory-seed-pipeline"
 ClientRequestToken = "72cbf5df-3cb2-44eb-84e0-fef03f805c70"
-RoleArn = { from = "role", path = "Role.Arn" }
+RoleArn = { from = "setup_role", path = "Role.Arn" }
 PipelineDefinition = '{"Version":"2020-12-01","Parameters":[],"Steps":[{"Name":"CheckInventoryInput","Type":"Fail","Arguments":{"ErrorMessage":"Inventory-only pipeline; do not execute"}}]}'
 
 [[step]]
@@ -210,7 +210,7 @@ identity = "JobArn"
 [step.input]
 JobName = "inventory-seed-inference"
 JobType = "Default"
-RoleArn = { from = "role", path = "Role.Arn" }
+RoleArn = { from = "setup_role", path = "Role.Arn" }
 InputConfig = { ModelName = "inventory-seed-model" }
 
 [[step]]

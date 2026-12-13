@@ -2,10 +2,93 @@ use super::*;
 use crate::execution::page::cursor;
 use inventory_core::{
     catalog::runtime::{IdentityChoicePlan, IdentityLeafPlan, SelectionKind},
-    record::{Key, Value},
+    record::{Float, Key, Value},
 };
+use proptest::prelude::*;
+use proptest::test_runner::{RngSeed, TestCaseError};
 use std::collections::BTreeMap;
 type TestResult = Result<(), Box<dyn std::error::Error>>;
+
+#[test]
+fn nested_map_extraction_matches_owned_encoding() -> TestResult {
+    let nested = Value::Map(BTreeMap::from([
+        (
+            Key::Name("list".to_owned()),
+            Value::List(vec![Value::Int(7)]),
+        ),
+        (
+            Key::Name("text".to_owned()),
+            Value::Text("value".to_owned()),
+        ),
+    ]));
+    let parent = Record::encode(&Value::Map(BTreeMap::from([(
+        Key::Name("child".to_owned()),
+        nested.clone(),
+    )])))?;
+    let reference = parent.root().get_name("child")?.ok_or("missing child")?;
+    let actual = item_record(reference)?;
+    assert_eq!(actual, Record::encode(&nested)?);
+    Ok(())
+}
+
+fn nested_values() -> impl Strategy<Value = Value> {
+    let scalar = prop_oneof![
+        Just(Value::Null),
+        any::<bool>().prop_map(Value::Bool),
+        any::<i64>().prop_map(Value::Int),
+        proptest::num::f64::ANY.prop_map(|value| Value::Float(Float::new(value))),
+        "[a-zA-Z0-9 ]{0,24}".prop_map(Value::Text),
+        prop::collection::vec(any::<u8>(), 0..24).prop_map(Value::Bytes),
+    ];
+    scalar.prop_recursive(4, 64, 8, |inner| {
+        prop_oneof![
+            prop::collection::vec(inner.clone(), 0..5).prop_map(Value::List),
+            prop::collection::btree_map("[a-zA-Z0-9_]{1,12}", inner, 0..5).prop_map(|entries| {
+                Value::Map(
+                    entries
+                        .into_iter()
+                        .map(|(name, value)| (Key::Name(name), value))
+                        .collect(),
+                )
+            }),
+        ]
+    })
+}
+
+fn nested_maps() -> impl Strategy<Value = Value> {
+    prop::collection::btree_map("[a-zA-Z0-9_]{1,12}", nested_values(), 0..6).prop_map(|entries| {
+        Value::Map(
+            entries
+                .into_iter()
+                .map(|(name, value)| (Key::Name(name), value))
+                .collect(),
+        )
+    })
+}
+
+proptest! {
+    #![proptest_config(ProptestConfig {
+        cases: 1024,
+        rng_seed: RngSeed::Fixed(0x10_9A_20),
+        ..ProptestConfig::default()
+    })]
+
+    #[test]
+    fn nested_map_fast_path_matches_encoder_for_generated_values(nested in nested_maps()) {
+        let parent_value = Value::Map(BTreeMap::from([(Key::Name("item".to_owned()), nested.clone())]));
+        let parent = Record::encode(&parent_value)
+            .map_err(|error| TestCaseError::fail(error.to_string()))?;
+        let child = parent.root().get_name("item")
+            .map_err(|error| TestCaseError::fail(error.to_string()))?
+            .ok_or_else(|| TestCaseError::fail("generated child map missing"))?;
+        let actual = item_record(child)
+            .map_err(|error| TestCaseError::fail(error.to_string()))?;
+        let expected = Record::encode(&nested)
+            .map_err(|error| TestCaseError::fail(error.to_string()))?;
+        prop_assert_eq!(actual.as_bytes(), expected.as_bytes());
+        prop_assert_eq!(actual.content_hash(&Default::default()), expected.content_hash(&Default::default()));
+    }
+}
 
 #[tokio::test]
 async fn compiled_ec2_query_xml_projects_instance_ids_and_reservation_owners() -> TestResult {

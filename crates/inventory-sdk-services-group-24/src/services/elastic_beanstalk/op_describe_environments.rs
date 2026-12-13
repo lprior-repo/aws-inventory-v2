@@ -31,7 +31,7 @@ pub(super) fn convert_describe_environments(output: &aws_sdk_elasticbeanstalk::o
 pub(super) async fn invoke(context: &Context, input: Value) -> Result<Page, SdkServiceError> {
     let client = super::client(context)?;
     let builder = client.describe_environments();
-let fields = inventory_sdk_runtime::operation_input_fields(&input, &[1464, 9339, 9344, 12690, 12789, 16047, 17477, 29796])?;
+let fields = inventory_sdk_runtime::operation_input_fields_sorted(&input, &[1464, 9339, 9344, 12690, 12789, 16047, 17477, 29796])?;
 let builder = match fields.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(1464).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_application_name(Some(convert_applicationname_4170706c69636174696f6e4e616d65_15(field_value)?)), None => builder, };
 let builder = match fields.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(9339).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_environment_ids(Some(convert_environmentidlist_456e7669726f6e6d656e7449644c697374_17(field_value)?)), None => builder, };
 let builder = match fields.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(9344).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_environment_names(Some(convert_environmentnameslist_456e7669726f6e6d656e744e616d65734c697374_20(field_value)?)), None => builder, };

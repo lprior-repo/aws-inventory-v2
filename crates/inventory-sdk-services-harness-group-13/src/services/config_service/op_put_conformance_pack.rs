@@ -28,19 +28,16 @@ fn convert_ssmdocumentname_53534d446f63756d656e744e616d65_15(value: &inventory_c
 fn convert_ssmdocumentversion_53534d446f63756d656e7456657273696f6e_18(value: &inventory_core::record::Value) -> Result<String, inventory_sdk_runtime::SdkServiceError> { match value { inventory_core::record::Value::Text(value) => Ok(String::from(value.as_str())), _ => Err(input_value_error("SSMDocumentVersion")) } }
 pub(super) fn convert_put_conformance_pack(output: &aws_sdk_config::operation::put_conformance_pack::PutConformancePackOutput, exclusions: &inventory_core::record::MemberExclusions) -> Result<inventory_core::record::Record, inventory_sdk_runtime::SdkServiceError> {
     let excluded_fields: &[u32] = &[];
-    let mut fields = std::collections::BTreeMap::new();
-    let field_id = inventory_core::record::FieldId::new(5055).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?;
-    if let Some(member) = output.conformance_pack_arn.as_ref().filter(|_| !exclusions.contains(field_id) && !excluded_fields.contains(&field_id.value())) {
-        fields.extend(std::iter::once((inventory_core::record::Key::Field(field_id), inventory_core::record::Value::Text(member.to_owned()))));
-    }
-    inventory_core::record::Record::encode(&inventory_core::record::Value::Map(fields)).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)
+    inventory_core::record::Record::encode_text_fields(&[
+        { let id = inventory_core::record::FieldId::new(5055).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?; (id, output.conformance_pack_arn.as_deref().filter(|_| !exclusions.contains(id) && !excluded_fields.contains(&id.value()))) },
+    ]).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)
 }
 
 
 pub(super) async fn invoke(context: &Context, input: Value) -> Result<Page, SdkServiceError> {
     let client = super::client(context)?;
     let builder = client.put_conformance_pack();
-let fields = inventory_sdk_runtime::operation_input_fields(&input, &[5061, 5062, 7415, 7416, 23879, 25410, 27120, 27513, 27529, 27530])?;
+let fields = inventory_sdk_runtime::operation_input_fields_sorted(&input, &[5061, 5062, 7415, 7416, 23879, 25410, 27120, 27513, 27529, 27530])?;
 let builder = match fields.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(5061).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_conformance_pack_input_parameters(Some(convert_conformancepackinputparameters_436f6e666f726d616e63655061636b496e707574506172616d6574657273_30(field_value)?)), None => builder, };
 let builder = match fields.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(5062).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_conformance_pack_name(Some(convert_conformancepackname_436f6e666f726d616e63655061636b4e616d65_19(field_value)?)), None => return Err(input_value_error("missing required field ConformancePackName")), };
 let builder = match fields.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(7415).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_delivery_s3_bucket(Some(convert_deliverys3bucket_44656c697665727953334275636b6574_16(field_value)?)), None => builder, };

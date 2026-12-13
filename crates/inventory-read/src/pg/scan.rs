@@ -1,8 +1,5 @@
 use super::*;
 
-// Use the existing primary key only if default comparisons are bytewise on
-// every edge key column. An ICU database can also report datcollate = 'C'.
-// The zero-row reference retains the usual relation lock through the snapshot.
 const EDGE_COLUMNS_ARE_BYTEWISE: &str = r#"
 SELECT coalesce((SELECT d.datlocprovider='c' AND d.datcollate='C'
     AND (SELECT count(*)=0 FROM (SELECT 1 FROM inventory.edges LIMIT 0) AS lock_target)
@@ -56,6 +53,43 @@ pub struct Revision {
     /// Row hash sums of the same tables, as PostgreSQL `numeric` text.
     hashes: [String; 4],
     catalog_digest: Option<Vec<u8>>,
+}
+
+/// Session-scoped proof that two repeatable-read transactions see the same
+/// committed inventory. Never persist this or use it across connections.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct SnapshotGeneration(String);
+
+impl Snapshot {
+    /// Compare the full MVCC visibility boundary, including in-progress XIDs.
+    /// A writer either advances xmax or leaves that set on commit. This covers
+    /// direct SQL, per-kind records, tag observations, TRUNCATE and catalog DDL
+    /// without triggers or a contended generation row on the write path.
+    /// Rollbacks and unrelated writes can conservatively invalidate the cache.
+    ///
+    /// A restart, restore or reconnect cannot inherit a previous session's
+    /// cache. Standbys and dynamic row-level policies always require a fresh
+    /// read. Use [`Self::revision`] for the independent content verification scan.
+    pub async fn cache_generation(&mut self) -> Result<Option<SnapshotGeneration>, StoreError> {
+        let generation: Option<String> = sqlx::query_scalar(
+            "SELECT CASE WHEN NOT pg_is_in_recovery()
+                    AND a.backend_start IS NOT NULL
+                    AND NOT EXISTS (SELECT FROM pg_class c
+                        WHERE c.relnamespace='inventory'::regnamespace
+                          AND (c.relrowsecurity OR c.relkind IN ('v','f') OR c.relhassubclass))
+                    AND NOT EXISTS (SELECT FROM inventory.metadata
+                        WHERE key='catalog_digest' AND octet_length(value)<>32)
+                THEN ROW(pg_postmaster_start_time(),a.backend_start,a.pid,a.datid,current_user,
+                         pg_current_snapshot(),
+                         (SELECT value FROM inventory.metadata WHERE key='catalog_digest'))::text
+                END
+             FROM pg_stat_activity a WHERE a.pid=pg_backend_pid()",
+        )
+        .fetch_optional(&mut *self.tx)
+        .await?
+        .flatten();
+        Ok(generation.map(SnapshotGeneration))
+    }
 }
 
 /// A stored containment link: `child` was listed within `parent`.
@@ -132,8 +166,6 @@ impl Snapshot {
         }
         let mut after: Option<ParentLink> = None;
         let mut continuation = LINKS;
-        // Each batch strictly advances the keyset cursor, so the scan ends after
-        // at most links/batch + 1 queries.
         loop {
             let mut query = sqlx::query(continuation);
             for node in [
@@ -161,8 +193,6 @@ impl Snapshot {
             if rows.len() < batch {
                 return Ok(());
             }
-            // The full first page already holds the relation lock for
-            // this snapshot. Single-page reads need no collation probe.
             if after.is_none()
                 && sqlx::query_scalar::<_, bool>(PARENT_KEYS_ARE_BYTEWISE)
                     .fetch_one(&mut *self.tx)
@@ -212,8 +242,6 @@ impl Snapshot {
             .fetch_one(&mut *self.tx)
             .await?;
         let mut after: Option<GraphEdge> = None;
-        // Each batch strictly advances the keyset cursor, so the scan ends after
-        // at most edges/batch + 1 queries.
         loop {
             #[cfg(test)]
             probes::query();
@@ -290,13 +318,9 @@ impl Snapshot {
         mut visit: impl FnMut(RecordRef<'_>),
     ) -> Result<u64, StoreError> {
         validate_page_limit(batch)?;
-        let kinds: Vec<String> = sqlx::query_scalar(
-            "SELECT DISTINCT kind COLLATE \"C\" AS kind FROM inventory.resources ORDER BY 1",
-        )
-        .fetch_all(&mut *self.tx)
-        .await?;
+        let kinds = queries::included_kind_tables(self, include).await?;
         let mut visited = 0_u64;
-        for kind in kinds.iter().filter(|kind| include(kind)) {
+        for kind in &kinds {
             visited = visited
                 .checked_add(self.visit_kind(kind, batch, &mut visit).await?)
                 .ok_or(StoreError::StoredRow)?;
@@ -318,8 +342,6 @@ impl Snapshot {
         let limit = i64::try_from(batch).map_err(|_| StoreError::PageLimit)?;
         let mut after: Option<(String, String, String)> = None;
         let mut visited = 0_u64;
-        // Each batch strictly advances the keyset cursor, so the scan ends after
-        // at most rows/batch + 1 queries.
         loop {
             #[cfg(test)]
             probes::query();
@@ -352,9 +374,6 @@ impl Snapshot {
     }
 }
 
-// Native byte order enables the existing child-key index. A database can
-// report datcollate = 'C' with a different locale provider, and individual
-// columns can override the database default.
 const PARENT_KEYS_ARE_BYTEWISE: &str = r#"
 SELECT coalesce((SELECT d.datlocprovider='c' AND d.datcollate='C'
     AND NOT pg_catalog.row_security_active('inventory.resource_parents'::regclass)

@@ -2,7 +2,7 @@ use super::{Profile, SuiteResult};
 use serde::{Deserialize, Serialize};
 use std::{collections::BTreeSet, path::PathBuf};
 
-pub(super) const USAGE: &str = "cmdb-bench suite list|run [--profile smoke|standard|full|soak] [--family cpu,network,database|all] [--filter TEXT] [--shard-index N --shard-count N] [--seed N] [--samples 1..100] [--warmup 0..10] [--workers 1..128] [--timeout-secs 1..3600] [--catalog PATH] [--out DIRECTORY] | suite compare --baseline REPORT --candidate REPORT [--max-regression-percent 0..1000] [--min-absolute-ns N] [--min-samples 3..100] [--advisory] [--out DIRECTORY] | suite postgres-fixture -- PROGRAM [ARG ...]";
+pub(super) const USAGE: &str = "cmdb-bench suite list|run [--profile smoke|standard|full|soak] [--family cpu,network,database|all] [--filter TEXT] [--shard-index N --shard-count N] [--seed N] [--samples 1..100] [--warmup 0..10] [--workers 1..128] [--timeout-secs 1..3600] [--catalog PATH] [--out DIRECTORY] | suite compare --baseline REPORT --candidate REPORT [--baseline-manifest PATH] [--max-regression-percent 0..1000] [--min-absolute-ns N] [--min-samples 3..100] [--advisory] [--out DIRECTORY] | suite postgres-settings | suite postgres-fixture -- PROGRAM [ARG ...]";
 
 #[derive(Debug)]
 pub(crate) enum Command {
@@ -11,6 +11,7 @@ pub(crate) enum Command {
     Run(Options),
     Worker(WorkerOptions),
     Compare(CompareOptions),
+    PostgresSettings,
     PostgresFixture(Vec<String>),
 }
 
@@ -59,6 +60,7 @@ pub(crate) struct WorkerOptions {
 #[derive(Clone, Debug)]
 pub(crate) struct CompareOptions {
     pub baseline: PathBuf,
+    pub baseline_manifest: Option<PathBuf>,
     pub candidate: PathBuf,
     pub percent: u64,
     pub min_absolute_ns: u64,
@@ -74,6 +76,7 @@ pub(crate) fn parse(mut args: impl Iterator<Item = String>) -> SuiteResult<Comma
         Some("run") => Ok(Command::Run(options(args)?)),
         Some("compare") => Ok(Command::Compare(compare(args)?)),
         Some("worker") => Ok(Command::Worker(worker(args)?)),
+        Some("postgres-settings") if args.next().is_none() => Ok(Command::PostgresSettings),
         Some("postgres-fixture") => {
             let values: Vec<_> = args.take(257).collect();
             if values.len() < 2
@@ -206,6 +209,7 @@ fn compare(args: impl Iterator<Item = String>) -> SuiteResult<CompareOptions> {
     values.retain(|word| word != "--advisory");
     let mut result = CompareOptions {
         baseline: PathBuf::new(),
+        baseline_manifest: None,
         candidate: PathBuf::new(),
         percent: 10,
         min_absolute_ns: 10_000,
@@ -216,6 +220,7 @@ fn compare(args: impl Iterator<Item = String>) -> SuiteResult<CompareOptions> {
     for (flag, value) in pairs(values.into_iter())? {
         match flag.as_str() {
             "--baseline" => result.baseline = value.into(),
+            "--baseline-manifest" => result.baseline_manifest = Some(value.into()),
             "--candidate" => result.candidate = value.into(),
             "--max-regression-percent" => result.percent = value.parse()?,
             "--min-absolute-ns" => result.min_absolute_ns = value.parse()?,

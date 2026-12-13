@@ -81,6 +81,10 @@ impl EstateModel {
     /// rest as not drawn, and nothing else (legend, index, captions)
     /// counts them.
     pub fn build(estate: &Estate) -> Self {
+        Self::build_with_fingerprint(estate, fingerprint(estate))
+    }
+
+    pub(super) fn build_with_fingerprint(estate: &Estate, fingerprint: u64) -> Self {
         let rows = estate
             .nodes
             .get(..MAX_ESTATE_NODES)
@@ -92,13 +96,14 @@ impl EstateModel {
             .map(|(node, row)| (row.key.clone(), node))
             .collect();
         let (ranked, service_rank) = rank_services(rows);
-        let keys: Vec<&str> = estate.nodes.iter().map(|row| row.key.as_str()).collect();
+        let keys: Vec<&str> = rows.iter().map(|row| row.key.as_str()).collect();
         let edges: Vec<(usize, usize)> = estate
             .edges
             .iter()
             .filter_map(|edge| Some((*index.get(&edge.from)?, *index.get(&edge.to)?)))
             .collect();
-        let layout = EstateLayout::compute(&keys, &service_rank, &edges);
+        let layout =
+            EstateLayout::compute_bounded(&keys, estate.nodes.len(), &service_rank, &edges);
         let captions = layout
             .groups()
             .iter()
@@ -126,7 +131,7 @@ impl EstateModel {
                 })
                 .collect(),
             index,
-            fingerprint: fingerprint(estate),
+            fingerprint,
             layout,
         }
     }
@@ -264,7 +269,5 @@ pub fn legend_width(model: &EstateModel) -> f64 {
         .map(|entry| entry.text.chars().count())
         .max()
         .unwrap_or(0);
-    // Legend text is 8.5pt (about 5.4px a character) plus dot, gaps and
-    // plate padding.
     (count_f64(longest) * 5.6 + 44.0).clamp(0.0, 200.0)
 }

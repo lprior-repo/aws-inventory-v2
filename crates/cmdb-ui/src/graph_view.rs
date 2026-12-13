@@ -22,7 +22,7 @@ pub(crate) fn sync(
         .set_text(cx, direction.label());
     let mut filter_status = String::new();
     let neighborhood;
-    let filtered;
+    let mut filtered = None;
     let (view, label) = match overlay {
         Some((graph, label)) => (graph, label.to_owned()),
         None => {
@@ -39,15 +39,23 @@ pub(crate) fn sync(
                 filter_status = format!(" · showing {count} matching {noun}");
             }
             (
-                filtered.as_ref().unwrap_or(&neighborhood),
+                neighborhood.as_ref(),
                 format!("{source} · {}", table.graph_status()),
             )
         }
     };
-    let (back, dropped) = update_dag(ui, cx, view, selected.as_deref());
+    let show_tags = filtered.is_none();
+    let (back, dropped) = update_dag(
+        ui,
+        cx,
+        view,
+        filtered,
+        selected.as_deref(),
+        overlay.is_some(),
+    );
     let mut text = label;
     text.push_str(&filter_status);
-    if let Some(affiliation) = view.tag_affiliations.first() {
+    if show_tags && let Some(affiliation) = view.tag_affiliations.first() {
         text.push_str(&format!(
             " · {} live tag affiliations · provenance: {}",
             view.tag_affiliations.len(),
@@ -67,13 +75,21 @@ fn update_dag(
     ui: &WidgetRef,
     cx: &mut Cx,
     graph: &Graph,
+    filtered: Option<crate::data::FilteredGraph<'_>>,
     selected: Option<&str>,
+    evidence: bool,
 ) -> (usize, usize) {
     let dag_ref = ui.widget(cx, ids!(dag));
     let Some(mut dag) = dag_ref.borrow_mut::<DagView>() else {
         return (0, 0);
     };
-    dag.set_graph(cx, graph);
+    if evidence {
+        dag.set_evidence(cx, graph);
+    } else if let Some(view) = filtered {
+        dag.set_filtered(cx, view);
+    } else {
+        dag.set_graph(cx, graph);
+    }
     if let Some(key) = selected {
         if !dag.select_id(cx, key) && dag.selected_id() != Some(key) {
             dag.clear_selection(cx);
@@ -320,9 +336,6 @@ mod tests {
                 counts(&ui, &mut cx),
                 "PostgreSQL · Graph offline · fixture outage"
             );
-            // The selected resource stays on screen and highlighted. It is the
-            // only resource left: the graph view shows it under its account,
-            // region and kind, with no relationship to any other resource.
             let (nodes, edges, selected) = dag(&ui, &mut cx, |dag| {
                 (
                     dag.node_count(),
@@ -412,9 +425,6 @@ mod tests {
                 counts(&ui, &mut cx),
                 "PostgreSQL · 3 nodes · 2 relationships · model(2) · showing 0 matching edges"
             );
-            // No relationship matches, so none is shown. The selected resource
-            // stays, so the user can see what was filtered: it is the only
-            // resource left, under its account, region and kind.
             let (nodes, edges, selected) = dag(&ui, &mut cx, |dag| {
                 (
                     dag.node_count(),

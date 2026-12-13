@@ -1,18 +1,22 @@
 use super::*;
-use inventory_core::catalog::runtime::{TagEndpointParentPlan, TagEndpointRequestPlan};
+use inventory_core::catalog::runtime::{
+    TagEndpointParentPlan, TagEndpointRequestPlan, TagEndpointSource,
+};
+use inventory_core::record::{ContentHash, RecordRead};
 
 pub(in crate::execution::page) struct ChildContext<'a, 'catalog> {
     pub parent_plan: &'a CallablePlan<'catalog>,
     pub plan: &'a CallablePlan<'catalog>,
     pub request: &'a Record,
     pub sweep: &'a SweepId,
-    pub discovery: &'a [u8],
+    pub discovery: &'a bytes::Bytes,
+    pub discovery_digest: ContentHash,
     pub branch: Option<&'a ExecutionBranch>,
 }
 
 pub(in crate::execution::page) fn child_work(
     context: &ChildContext<'_, '_>,
-    row: &Record,
+    row: &dyn RecordRead,
     observation: &impl AsRef<ResourceKey>,
     budget: &mut super::super::child::PageContextBudget,
 ) -> Result<Option<WorkSpec>, SweepError> {
@@ -37,7 +41,7 @@ pub(in crate::execution::page) fn child_work(
 
 fn request_field(
     context: &ChildContext<'_, '_>,
-    row: &Record,
+    row: &dyn RecordRead,
     observation: &ResourceKey,
     request: &TagEndpointRequestPlan,
 ) -> Result<Option<input::InputField>, SweepError> {
@@ -66,7 +70,7 @@ fn child_source<'a>(context: &'a ChildContext<'_, '_>) -> Option<&'a TagEndpoint
 
 fn validate_kind(
     plan: &CallablePlan<'_>,
-    row: &Record,
+    row: &dyn RecordRead,
     observation: &ResourceKey,
 ) -> Result<(), SweepError> {
     let kind = plan.classification().map_or_else(
@@ -83,7 +87,7 @@ fn validate_kind(
 
 fn request_value<'a>(
     context: &'a ChildContext<'_, '_>,
-    row: &'a Record,
+    row: &'a dyn RecordRead,
     observation: &'a ResourceKey,
     request: &TagEndpointRequestPlan,
 ) -> Result<Option<&'a str>, SweepError> {
@@ -115,7 +119,7 @@ fn make_child(
     let scope = child_scope(context, parent)?;
     let bindings = input::merge_input(&base, &fields)?.into_bytes();
     WorkSpec::new(context.sweep.clone(), scope, None, bindings)?
-        .with_context(context.discovery.to_vec())
+        .with_shared_context(context.discovery.clone())
         .map_err(SweepError::from)
 }
 
@@ -134,18 +138,16 @@ fn child_scope(
         Some(branch) => scope.with_branch(branch.discriminator.clone())?,
         None => scope,
     };
-    discovery_scope(scope, context.discovery)
+    discovery_scope(scope, context.discovery, context.discovery_digest)
 }
 
-fn discovery_scope(scope: ScopeKey, bytes: &[u8]) -> Result<ScopeKey, SweepError> {
+fn discovery_scope(
+    scope: ScopeKey,
+    bytes: &[u8],
+    digest: ContentHash,
+) -> Result<ScopeKey, SweepError> {
     if bytes.is_empty() {
         return Ok(scope);
     }
-    let discovery = DiscoveryContext::decode(bytes)
-        .map_err(|_| SweepError::Operation("tag work discovery context is invalid"))?;
-    Ok(scope.with_context(
-        discovery.discriminator().map_err(|_| {
-            SweepError::Operation("tag work discovery context cannot be identified")
-        })?,
-    ))
+    Ok(scope.with_context(digest))
 }

@@ -71,8 +71,6 @@ fn bezier_box(start: DVec2, control1: DVec2, control2: DVec2, end: DVec2) -> Lay
 
 impl DagView {
     pub(super) fn paint(&mut self, cx: &mut Cx2d) {
-        // Edge anchors and Bézier controls are screen-space; cull against the
-        // screen viewport rather than the world-space node envelope.
         let visible = self.visible_world();
         self.paint_edge_quads(cx, self.visible_screen());
         self.paint_node_quads(cx, visible);
@@ -105,21 +103,18 @@ impl DagView {
             || self.hover == Some(index)
     }
 
-    pub(super) fn edge_emphasized(&self, from: usize, to: usize) -> bool {
+    pub(super) fn edge_selected_or_hovered(&self, from: usize, to: usize) -> bool {
         self.selection
             .is_some_and(|selected| selected == from || selected == to)
             || self
                 .hover
                 .is_some_and(|hovered| hovered == from || hovered == to)
-            || self.edge_emphasis(from, to).1
     }
 
     fn focus_mix(&self) -> f32 {
         as_f32(self.focus_fade.value)
     }
 
-    // Bounded screen-space Bézier arithmetic is graphics geometry; all input
-    // coordinates have already passed viewport and layout bounds checks.
     #[allow(clippy::arithmetic_side_effects)]
     fn paint_edge_quads(&mut self, cx: &mut Cx2d, visible: LayoutRect) {
         self.draw_line.begin_many_instances(cx);
@@ -153,7 +148,7 @@ impl DagView {
                 .is_some_and(|node| node.kind() == crate::dag::graph::NodeKind::Tag);
             let color = if is_tag { 0x60bda5 } else { style };
             let (alpha, on_path) = self.edge_emphasis(edge.from, edge.to);
-            let emphasized = self.edge_emphasized(edge.from, edge.to);
+            let emphasized = on_path || self.edge_selected_or_hovered(edge.from, edge.to);
             let glow = if on_path { self.focus_mix() } else { 0.0 };
             let paint = if emphasized || on_path {
                 mix_rgb(color, 0xe8edf7, glow * 0.45)
@@ -171,9 +166,6 @@ impl DagView {
                 style_width + glow * 0.9
             };
             let color = vec4(paint[0], paint[1], paint[2], alpha);
-            // Cubic edges are represented by bounded, screen-space adaptive
-            // line quads. This retains the directional curve while avoiding
-            // per-edge vector tessellation and stroke submissions.
             let chord = (end - start).length();
             let complexity = chord + bend.abs() * 0.55;
             let steps = if overview && !emphasized {
@@ -281,7 +273,7 @@ impl DagView {
         let end = self.view.to_screen(self.rect, tx, ty);
         let end = dvec2(end.x + if forward { -ARROW_GAP } else { ARROW_GAP }, end.y);
         let bend = if same_tier {
-            let amount = if self.relationship_mode {
+            let amount = if self.presentation.relationships() {
                 RELATIONSHIP_SAME_TIER_BEND
             } else {
                 SAME_TIER_BEND

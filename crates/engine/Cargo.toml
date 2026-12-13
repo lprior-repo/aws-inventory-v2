@@ -11,6 +11,7 @@ name = "it"
 path = "tests/it.rs"
 
 [dependencies]
+bytes = "1.12.1"
 inventory-core.workspace = true
 inventory-graph.workspace = true
 serde.workspace = true
@@ -32,7 +33,7 @@ memory-shadow = []
 
 [dev-dependencies]
 inventory-graph = { workspace = true, features = ["test-fixtures"] }
-inventory-harness = { path = "../harness" }
+inventory-harness = { path = "../harness", default-features = false, features = ["postgres"] }
 tempfile = "3.27.0"
 proptest.workspace = true
 

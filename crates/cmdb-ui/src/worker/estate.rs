@@ -3,7 +3,7 @@
 //! these; AWS-provided catalog entries, settings and unrecognised records are
 //! counted but never listed.
 
-use super::projection::{graph_node_key, row_from_row};
+use super::projection::row_from_row;
 use crate::dag::estate::layout::MAX_ESTATE_NODES;
 use crate::data::{Counts, Edge, Estate, Filter, Row};
 use cmdb_view::DatabaseSnapshot;
@@ -11,7 +11,7 @@ use inventory_core::catalog::Catalog;
 use inventory_core::inventory::ResourceKey;
 use inventory_deployment::{ClassifyError, Deployment, Evidence, Stored};
 use inventory_read::model::{GraphNode, MAX_PAGE_LIMIT, resource_key};
-use inventory_read::pg::{RecordRef, Revision};
+use inventory_read::pg::{RecordRef, SnapshotGeneration};
 use std::collections::{BTreeSet, HashMap, HashSet};
 
 /// Account, Region, kind and id of one stored record.
@@ -40,7 +40,8 @@ pub(super) const UNREADABLE_CATALOG: &str =
 #[derive(Default)]
 pub(super) struct Deployed {
     /// Stored content the pass read; any other revision triggers a new pass.
-    revision: Option<Revision>,
+    generation: Option<SnapshotGeneration>,
+    counts: Counts,
     keys: Vec<ResourceKey>,
     excluded: u64,
     unclassified: u64,
@@ -49,20 +50,28 @@ pub(super) struct Deployed {
     /// Set when the rule cannot run at all, so nothing is shown (fail closed).
     unavailable: Option<&'static str>,
     /// Deployed rows as of the last refresh, in table order.
-    rows: Vec<Row>,
+    rows: std::sync::Arc<Vec<Row>>,
 }
 
 impl Deployed {
-    /// Whether the stored content at `revision` needs a new pass before listing rows.
-    pub(super) fn is_stale(&self, revision: &Revision) -> bool {
-        self.revision.as_ref() != Some(revision)
+    /// Whether the stored content at `generation` needs a new pass before listing rows.
+    pub(super) fn is_stale(&self, generation: &Option<SnapshotGeneration>) -> bool {
+        generation.is_none() || &self.generation != generation
+    }
+
+    pub(super) fn invalidate_generation(&mut self) {
+        self.generation = None;
     }
 
     pub(super) fn counts(&self) -> Counts {
+        self.counts.clone()
+    }
+
+    fn compute_counts(&self) -> Counts {
         let mut accounts = BTreeSet::new();
         let mut regions = BTreeSet::new();
         let mut services = BTreeSet::new();
-        for row in &self.rows {
+        for row in self.rows.iter() {
             accounts.insert(row.account.as_str());
             regions.insert(row.region.as_str());
             services.insert(row.kind.split("::").nth(1).unwrap_or_default());
@@ -85,10 +94,10 @@ impl Deployed {
     pub(super) async fn classify(
         snapshot: &mut DatabaseSnapshot,
         rule: DeploymentRule,
-        revision: Revision,
+        generation: Option<SnapshotGeneration>,
     ) -> Result<Self, String> {
         let unavailable = |reason| Self {
-            revision: Some(revision.clone()),
+            generation: generation.clone(),
             unavailable: Some(reason),
             ..Self::default()
         };
@@ -101,33 +110,41 @@ impl Deployed {
             return Ok(unavailable(UNREADABLE_CATALOG));
         };
         let mut evidence = Evidence::default();
-        // Records the evidence pass could not read; rare, so held by id.
-        let mut unobserved: HashSet<RecordId> = HashSet::new();
+        let mut unobserved: Vec<RecordId> = Vec::new();
         snapshot
             .visit_records_where(RECORD_BATCH, Evidence::observes, |record| {
                 let stored = stored(&record);
                 if evidence.observe(stored, catalog).is_err() {
-                    unobserved.insert(
+                    unobserved.push(
                         [record.account, record.region, record.kind, record.id].map(str::to_owned),
                     );
                 }
             })
             .await
             .map_err(|error| error.to_string())?;
+        unobserved.sort_unstable();
+        unobserved.dedup();
         let mut pass = Self {
-            revision: Some(revision),
+            generation,
             ..Self::default()
         };
         let mut invalid = None;
         snapshot
             .visit_records(RECORD_BATCH, |record| {
                 let parts = [record.account, record.region, record.kind, record.id];
-                let result =
-                    if !unobserved.is_empty() && unobserved.contains(&parts.map(str::to_owned)) {
-                        None
-                    } else {
-                        rule(stored(&record), catalog, &evidence).ok()
-                    };
+                let result = if unobserved
+                    .binary_search_by(|identity| {
+                        identity
+                            .iter()
+                            .map(String::as_str)
+                            .cmp(parts.iter().copied())
+                    })
+                    .is_ok()
+                {
+                    None
+                } else {
+                    rule(stored(&record), catalog, &evidence).ok()
+                };
                 pass.tally(result, parts, &mut invalid);
             })
             .await
@@ -169,23 +186,30 @@ impl Deployed {
                 .rows_for_keys(keys)
                 .await
                 .map_err(|error| error.to_string())?;
-            for row in &stored {
+            if stored.len() != keys.len() {
+                return Err("A deployed resource is missing from the inventory snapshot".to_owned());
+            }
+            for row in stored {
                 rows.push(row_from_row(row)?);
             }
         }
-        rows.sort_unstable_by(|left, right| {
+        let compare = |left: &Row, right: &Row| {
             (&left.account, &left.region, &left.kind, &left.id).cmp(&(
                 &right.account,
                 &right.region,
                 &right.kind,
                 &right.id,
             ))
-        });
+        };
+        if !rows.is_sorted_by(|a, b| !compare(a, b).is_gt()) {
+            rows.sort_unstable_by(compare);
+        }
         Ok(rows)
     }
 
     pub(super) fn replace_rows(&mut self, rows: Vec<Row>) {
-        self.rows = rows;
+        self.rows = std::sync::Arc::new(rows);
+        self.counts = self.compute_counts();
     }
 
     /// The deployed resources and the recorded connections between drawn dots.
@@ -195,7 +219,7 @@ impl Deployed {
             return (Estate::default(), Some(reason.to_owned()));
         }
         let mut estate = Estate {
-            nodes: self.rows.clone(),
+            nodes: std::sync::Arc::clone(&self.rows),
             edges: Vec::new(),
             excluded: self.excluded,
             unclassified: self.unclassified,
@@ -212,7 +236,6 @@ impl Deployed {
         estate: &mut Estate,
     ) -> Result<(), String> {
         let mut connections = Connections::new(&estate.nodes, &mut estate.edges);
-        // Prefer AWS relationships; containment fills gaps between other pairs.
         snapshot
             .visit_edges(MAX_PAGE_LIMIT, |edge| {
                 connections.record(&edge.from, &edge.to, &edge.relation, &edge.provenance)
@@ -237,17 +260,36 @@ impl Deployed {
     }
 
     /// Deployed rows matching `filter`, in table order.
+    #[cfg(test)]
     pub(super) fn matching<'a>(&'a self, filter: &'a Filter) -> impl Iterator<Item = &'a Row> {
-        // One buffer holds each row's searchable text in turn.
         let mut text = String::new();
+        let mut query = filter.query.clone();
+        query.make_ascii_lowercase();
         self.rows
             .iter()
-            .filter(move |row| matches(row, filter, &mut text))
+            .filter(move |row| matches(row, filter, &query, &mut text))
+    }
+
+    /// Matching rows and their original source positions, starting at `start`.
+    pub(super) fn matching_indexed<'a>(
+        &'a self,
+        filter: &'a Filter,
+        start: usize,
+    ) -> impl Iterator<Item = (usize, &'a Row)> {
+        let mut text = String::new();
+        let mut query = filter.query.clone();
+        query.make_ascii_lowercase();
+        self.rows
+            .iter()
+            .enumerate()
+            .skip(start)
+            .filter(move |(_, row)| matches(row, filter, &query, &mut text))
     }
 }
 
 struct Connections<'a> {
-    drawn: HashMap<&'a str, usize>,
+    drawn: HashMap<(&'a str, &'a str, &'a str, &'a str), usize>,
+    row_keys: Vec<&'a str>,
     seen: HashSet<(usize, usize)>,
     edges: &'a mut Vec<Edge>,
     truncated: bool,
@@ -261,7 +303,22 @@ impl<'a> Connections<'a> {
                 .iter()
                 .take(MAX_ESTATE_NODES)
                 .enumerate()
-                .map(|(index, row)| (row.key.as_str(), index))
+                .map(|(index, row)| {
+                    (
+                        (
+                            row.account.as_str(),
+                            row.region.as_str(),
+                            row.kind.as_str(),
+                            row.id.as_str(),
+                        ),
+                        index,
+                    )
+                })
+                .collect(),
+            row_keys: rows
+                .iter()
+                .take(MAX_ESTATE_NODES)
+                .map(|row| row.key.as_str())
                 .collect(),
             seen: HashSet::new(),
             edges,
@@ -271,15 +328,29 @@ impl<'a> Connections<'a> {
     }
 
     fn record(&mut self, from: &GraphNode, to: &GraphNode, label: &str, provenance: &str) -> bool {
-        let keys = graph_node_key(from).and_then(|from| graph_node_key(to).map(|to| (from, to)));
-        let (from, to) = match keys {
-            Ok(keys) => keys,
-            Err(error) => {
-                self.error = Some(error);
-                return false;
-            }
-        };
-        let (Some(&a), Some(&b)) = (self.drawn.get(from.as_str()), self.drawn.get(to.as_str()))
+        // Validate both identities before checking visibility so malformed
+        // undrawn endpoints keep producing the same error.
+        if let Err(error) = from.resource_key().map_err(|error| error.to_string()) {
+            self.error = Some(error);
+            return false;
+        }
+        if let Err(error) = to.resource_key().map_err(|error| error.to_string()) {
+            self.error = Some(error);
+            return false;
+        }
+        let from_identity = (
+            from.account.as_str(),
+            from.region.as_str(),
+            from.kind.as_str(),
+            from.id.as_str(),
+        );
+        let to_identity = (
+            to.account.as_str(),
+            to.region.as_str(),
+            to.kind.as_str(),
+            to.id.as_str(),
+        );
+        let (Some(&a), Some(&b)) = (self.drawn.get(&from_identity), self.drawn.get(&to_identity))
         else {
             return true;
         };
@@ -290,9 +361,13 @@ impl<'a> Connections<'a> {
             self.truncated = true;
             return false;
         }
+        let (Some(&from), Some(&to)) = (self.row_keys.get(a), self.row_keys.get(b)) else {
+            self.error = Some("Missing visible resource key".to_owned());
+            return false;
+        };
         self.edges.push(Edge {
-            from,
-            to,
+            from: from.to_owned(),
+            to: to.to_owned(),
             label: label.to_owned(),
             provenance: provenance.to_owned(),
         });
@@ -320,8 +395,8 @@ fn count(len: usize) -> u64 {
 
 /// The table filter: exact account, Region and kind; ASCII case-insensitive
 /// text anywhere in `name id kind`, as the stored-row search matched; exact
-/// tag key with an optional exact value. `text` is scratch space.
-fn matches(row: &Row, filter: &Filter, text: &mut String) -> bool {
+/// tag key with an optional exact value. `text` and `query` are lowercase ASCII.
+fn matches(row: &Row, filter: &Filter, query: &str, text: &mut String) -> bool {
     filter
         .account
         .as_ref()
@@ -331,7 +406,7 @@ fn matches(row: &Row, filter: &Filter, text: &mut String) -> bool {
             .as_ref()
             .is_none_or(|region| *region == row.region)
         && filter.kind.as_ref().is_none_or(|kind| *kind == row.kind)
-        && (filter.query.is_empty() || {
+        && (query.is_empty() || {
             text.clear();
             for (index, field) in [&row.name, &row.id, &row.kind].into_iter().enumerate() {
                 if index > 0 {
@@ -339,7 +414,8 @@ fn matches(row: &Row, filter: &Filter, text: &mut String) -> bool {
                 }
                 text.push_str(field);
             }
-            contains_ignore_ascii_case(text, &filter.query)
+            text.make_ascii_lowercase();
+            text.contains(query)
         })
         && filter.tag.as_ref().is_none_or(|tag| {
             row.tags.iter().any(|stored| {
@@ -350,13 +426,6 @@ fn matches(row: &Row, filter: &Filter, text: &mut String) -> bool {
                         .is_none_or(|value| *value == stored.value)
             })
         })
-}
-
-fn contains_ignore_ascii_case(haystack: &str, needle: &str) -> bool {
-    haystack
-        .as_bytes()
-        .windows(needle.len())
-        .any(|window| window.eq_ignore_ascii_case(needle.as_bytes()))
 }
 
 #[cfg(test)]

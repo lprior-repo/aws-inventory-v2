@@ -115,7 +115,7 @@ impl DagView {
         let labels = active_labels(
             self.focus.as_ref(),
             &self.relationship_labels,
-            self.relationship_mode,
+            self.presentation.relationships(),
         );
         for chip in &self.relation_chips {
             let Some(label) = labels.get(chip.label) else {
@@ -137,7 +137,7 @@ impl DagView {
         if self.view.scale < LABEL_MIN_SCALE {
             return 0.0;
         }
-        if self.relationship_mode {
+        if self.presentation.relationships() {
             1.0
         } else {
             f32_of(self.focus_fade.value)
@@ -161,13 +161,16 @@ impl DagView {
         let labels = active_labels(
             self.focus.as_ref(),
             &self.relationship_labels,
-            self.relationship_mode,
+            self.presentation.relationships(),
         );
         for (index, label) in labels.iter().enumerate() {
             if chips.len() >= MAX_EDGE_LABELS {
                 break;
             }
-            if overview && !self.edge_emphasized(label.from, label.to) {
+            if overview
+                && !self.edge_selected_or_hovered(label.from, label.to)
+                && !self.edge_emphasis(label.from, label.to).1
+            {
                 continue;
             }
             let (Some(from), Some(to)) = (self.dag.rect(label.from), self.dag.rect(label.to))
@@ -302,9 +305,6 @@ mod tests {
 
     #[test]
     fn fan_in_chips_spread_when_placed_towards_their_sources() {
-        // Two sources 20px apart converge on one target: at the midpoint
-        // their 12px chips sit 10px apart and crowd each other; nearer the
-        // sources (about 18px apart) they do not.
         let target = dvec2(300.0, 100.0);
         let chip = |t: f64, source_y: f64| {
             let start = dvec2(0.0, source_y);

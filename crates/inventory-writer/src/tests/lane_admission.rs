@@ -96,8 +96,6 @@ async fn drain_does_not_wait_for_an_unpolled_unaccepted_byte_waiter() -> TestRes
     assert!(futures_util::poll!(unaccepted.as_mut()).is_pending());
     backend.release(1);
     accepted.wait().await?;
-    // Intentionally retain, but never poll, the waiting producer during drain.
-    // A channel Permit held across the byte wait would keep recv() open here.
     let report = owner.drain(Duration::from_millis(10)).await?;
     assert_eq!((report.accepted_pages, report.committed_pages), (1, 1));
     assert_eq!(report.queued_commands, 0);

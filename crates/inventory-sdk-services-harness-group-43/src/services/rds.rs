@@ -4,6 +4,7 @@ use inventory_sdk_runtime::{Context, Page, SdkServiceError};
 mod shared;
 mod op_create_db_cluster;
 mod op_create_db_cluster_parameter_group;
+mod op_create_db_parameter_group;
 mod op_create_db_proxy;
 mod op_create_db_security_group;
 mod op_create_db_shard_group;
@@ -24,13 +25,14 @@ fn client(context: &Context) -> Result<aws_sdk_rds::Client, SdkServiceError> {
 }
 
 pub(crate) fn supports(operation: &str) -> bool {
-    matches!(operation, "CreateDBCluster" | "create_db_cluster" | "CreateDBClusterParameterGroup" | "create_db_cluster_parameter_group" | "CreateDBProxy" | "create_db_proxy" | "CreateDBSecurityGroup" | "create_db_security_group" | "CreateDBShardGroup" | "create_db_shard_group" | "CreateEventSubscription" | "create_event_subscription" | "CreateGlobalCluster" | "create_global_cluster" | "CreateIntegration" | "create_integration")
+    matches!(operation, "CreateDBCluster" | "create_db_cluster" | "CreateDBClusterParameterGroup" | "create_db_cluster_parameter_group" | "CreateDBParameterGroup" | "create_db_parameter_group" | "CreateDBProxy" | "create_db_proxy" | "CreateDBSecurityGroup" | "create_db_security_group" | "CreateDBShardGroup" | "create_db_shard_group" | "CreateEventSubscription" | "create_event_subscription" | "CreateGlobalCluster" | "create_global_cluster" | "CreateIntegration" | "create_integration")
 }
 
 pub(crate) async fn invoke(context: &Context, operation: &str, input: Value) -> Result<Page, SdkServiceError> {
     match operation {
         "CreateDBCluster" | "create_db_cluster" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_create_db_cluster::invoke(context, input)); future.await }
         "CreateDBClusterParameterGroup" | "create_db_cluster_parameter_group" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_create_db_cluster_parameter_group::invoke(context, input)); future.await }
+        "CreateDBParameterGroup" | "create_db_parameter_group" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_create_db_parameter_group::invoke(context, input)); future.await }
         "CreateDBProxy" | "create_db_proxy" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_create_db_proxy::invoke(context, input)); future.await }
         "CreateDBSecurityGroup" | "create_db_security_group" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_create_db_security_group::invoke(context, input)); future.await }
         "CreateDBShardGroup" | "create_db_shard_group" => { let future: inventory_sdk_runtime::InvokeFuture<'_> = Box::pin(op_create_db_shard_group::invoke(context, input)); future.await }

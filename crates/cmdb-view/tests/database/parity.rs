@@ -107,8 +107,6 @@ async fn postgres_given_oversized_first_row_when_paging_then_budget_failure_is_e
         .bind(hash.as_bytes().as_slice())
         .execute(&fixture.pool)
         .await?;
-    // Bypass the value index only in this private database to inject malformed
-    // persisted data and exercise the reader's budget check.
     sqlx::query("DROP INDEX IF EXISTS inventory.tags_key_value")
         .execute(&fixture.pool)
         .await?;

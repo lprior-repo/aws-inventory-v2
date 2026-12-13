@@ -1,4 +1,5 @@
 use super::validate;
+use anyhow::ensure;
 
 const CREDENTIALS: &str =
     "[default]\naws_access_key_id=fixture-key\naws_secret_access_key=fixture-secret\n";
@@ -12,12 +13,15 @@ fn static_credentials_accept_normalized_profile_headers() -> anyhow::Result<()> 
         "[profile default]",
         "[profile   default]",
     ] {
-        assert!(validate(
-            CREDENTIALS,
-            &format!("{heading}\nregion=us-east-1\nendpoint_url={ENDPOINT}\n"),
-            "default",
-            ENDPOINT
-        )?);
+        ensure!(
+            validate(
+                CREDENTIALS,
+                &format!("{heading}\nregion=us-east-1\nendpoint_url={ENDPOINT}\n"),
+                "default",
+                ENDPOINT
+            )?,
+            "normalized static profile was rejected: {heading}"
+        );
     }
     Ok(())
 }
@@ -34,18 +38,19 @@ fn provider_chains_cannot_hide_in_either_selected_profile_file() -> anyhow::Resu
         "web_identity_token_file",
     ] {
         let property = format!("{key}=forbidden\n");
-        assert!(!validate(
-            &format!("{CREDENTIALS}{property}"),
-            "",
-            "default",
-            ENDPOINT
-        )?);
-        assert!(!validate(
-            CREDENTIALS,
-            &format!("[profile   default]\n{property}"),
-            "default",
-            ENDPOINT
-        )?);
+        ensure!(
+            !validate(&format!("{CREDENTIALS}{property}"), "", "default", ENDPOINT)?,
+            "provider chain accepted from credentials: {property}"
+        );
+        ensure!(
+            !validate(
+                CREDENTIALS,
+                &format!("[profile   default]\n{property}"),
+                "default",
+                ENDPOINT
+            )?,
+            "provider chain accepted from config: {property}"
+        );
     }
     Ok(())
 }
@@ -64,18 +69,27 @@ fn ambiguous_or_malformed_profile_properties_fail_closed() {
 
 #[test]
 fn alternate_provider_or_endpoint_cannot_be_selected_accidentally() -> anyhow::Result<()> {
-    assert!(!validate(CREDENTIALS, "", "missing", ENDPOINT)?);
-    assert!(!validate(
-        CREDENTIALS,
-        "[default]\nendpoint_url=https://aws.amazon.com\n",
-        "default",
-        ENDPOINT
-    )?);
-    assert!(validate(
-        CREDENTIALS,
-        "[other]\ncredential_process=command\n",
-        "default",
-        ENDPOINT
-    )?);
+    ensure!(
+        !validate(CREDENTIALS, "", "missing", ENDPOINT)?,
+        "missing profile unexpectedly accepted"
+    );
+    ensure!(
+        !validate(
+            CREDENTIALS,
+            "[default]\nendpoint_url=https://aws.amazon.com\n",
+            "default",
+            ENDPOINT
+        )?,
+        "alternate endpoint unexpectedly accepted"
+    );
+    ensure!(
+        validate(
+            CREDENTIALS,
+            "[other]\ncredential_process=command\n",
+            "default",
+            ENDPOINT
+        )?,
+        "unselected profile affected selected profile"
+    );
     Ok(())
 }

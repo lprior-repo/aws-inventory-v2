@@ -591,9 +591,6 @@ async fn given_unit_response_when_request_identity_is_explicit_then_template_and
 #[tokio::test]
 async fn given_missing_or_empty_response_identity_when_executed_then_exact_errors_replace_no_facts()
 -> TestResult {
-    // The generated SDK output defaults an absent required `Group` to an empty
-    // structure, so a missing and an empty identity reach the same guard. Both
-    // are rejected as an empty resource identity and record no facts.
     for field in ["", "<Group><Arn></Arn></Group>"] {
         let reply = format!(
             "<CreateGroupResponse><CreateGroupResult>{field}</CreateGroupResult></CreateGroupResponse>"

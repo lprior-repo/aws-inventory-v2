@@ -75,6 +75,15 @@ async fn given_a_durable_firehose_marker_when_true_page_has_empty_or_missing_nam
         let resumed = reopen(scenario).await?;
         let reader = resumed.reader().await?;
         assert_eq!(state(&reader).await?, before);
+        let expired = sqlx::query(
+            "UPDATE inventory.work_queue SET lease_until=0 WHERE sweep_id=$1 AND token=$2 AND state=1",
+        )
+        .bind(resumed.sweep.as_str())
+        .bind(&saved_cursor)
+        .execute(&reader)
+        .await?
+        .rows_affected();
+        assert_eq!(expired, 1, "expected to expire the resumed Firehose lease");
         let lease = claim(&resumed, 12_000).await?;
         assert_eq!(lease.token(), Some(saved_cursor.as_slice()));
         assert_eq!(

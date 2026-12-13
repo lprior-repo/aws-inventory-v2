@@ -50,7 +50,7 @@ impl CredentialError {
         let Self::Provider(inner) = self else {
             return false;
         };
-        let mut current = Some(inner as &(dyn std::error::Error + 'static));
+        let mut current: Option<&(dyn std::error::Error + 'static)> = Some(inner);
         while let Some(cause) = current {
             if sts_operation_throttled(cause) {
                 return true;

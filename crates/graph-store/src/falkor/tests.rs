@@ -49,6 +49,10 @@ async fn mutations_without_claim_are_refused_before_contacting_the_server() -> T
         name: None,
         content_hash: [0; 32],
     };
+    assert!(matches!(
+        graph.try_create_isolated(std::slice::from_ref(&row)).await,
+        Err(GraphError::ProjectionNotClaimed)
+    ));
     let upsert = graph
         .upsert_node(&row)
         .await
@@ -272,7 +276,6 @@ async fn neighborhood_and_root_tags_use_the_same_read_connection() -> TestResult
         cypher::tag_affiliations(&root, 2)?,
     ];
     let tag_query = expected.last().ok_or("missing tag query")?.clone();
-    // Peer accepts only one connection. A second session cannot serve the tag read.
     let peer = peer::Peer::start(move |query| {
         if query == tag_query {
             return Ok(peer::rows(&[vec![

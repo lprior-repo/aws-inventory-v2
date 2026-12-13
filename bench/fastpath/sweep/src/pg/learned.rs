@@ -227,15 +227,8 @@ pub async fn load(
         .map_err(db)?
         .get(0);
     if !has_reconcile_count {
-        // A concurrent schema upgrade has not added the counter yet. Sharding is optional;
-        // returning an empty plan makes this sweep safely unsharded.
         return Ok(Learned::default());
     }
-    // Pick the newest successful measurement independently for every scope.  A filtered
-    // sweep may omit operations from a service, so choosing one latest sweep globally would
-    // erase their previous measurements.  Aggregate all shards of that selected sweep before
-    // removing their mandatory (possibly empty) first responses.
-    // Layout 4 has no throttles column yet: its scopes load their pages with no throttles.
     let throttles = if column_exists(&client, "outcomes", "throttles").await? {
         "sum(coalesce(o.throttles, 0))::int8"
     } else {
@@ -286,7 +279,6 @@ pub async fn load(
     let mut observations = HashMap::new();
     let mut holds = HashMap::new();
     if !scope_tables.is_empty() {
-        // A layout without the hold counter has no hold: every scope reads 0.
         let hold = if column_exists(&client, "scope_state", "throttle_hold").await? {
             "s.throttle_hold"
         } else {

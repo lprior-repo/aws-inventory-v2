@@ -15,6 +15,15 @@ pub(super) struct Fixture {
     pub url: String,
     pub name: String,
     pub version: u64,
+    pub setup: FixtureSetup,
+}
+
+#[derive(Clone, Copy, Debug, Default)]
+pub(super) struct FixtureSetup {
+    pub registry_ns: u64,
+    pub schema_ns: u64,
+    pub pool_open_ns: u64,
+    pub validation_ns: u64,
 }
 
 impl Fixture {
@@ -24,14 +33,25 @@ impl Fixture {
         database: &TestDatabase,
     ) -> SuiteResult<Self> {
         let config = match case {
-            Case::Write(case) => PgWriteConfig::new(case.strategy.pool())?.with_copy_min_rows(
+            Case::Write(case) => PgWriteConfig::new(u32::from(case.pool))?.with_copy_min_rows(
                 NonZeroUsize::new(usize::from(case.copy_min_rows)).ok_or("zero COPY threshold")?,
             ),
             _ => PgWriteConfig::default(),
         };
-        let registry = SchemaRegistry::new(catalog.raw_bytes(), catalog.schemas().to_vec())?;
-        let store =
-            PgStore::create_fresh(&DatabaseUrl::parse(database.url())?, registry, config).await?;
+        let url = DatabaseUrl::parse(database.url())?;
+        let (store, registry_ns, schema_ns) = if matches!(case, Case::ReadyCurrent(_)) {
+            let started = std::time::Instant::now();
+            let store = PgStore::open(&url, config, catalog).await?;
+            (store, 0, super::elapsed(started)?)
+        } else {
+            let registry_started = std::time::Instant::now();
+            let registry = SchemaRegistry::new(catalog.raw_bytes(), catalog.schemas().to_vec())?;
+            let registry_ns = super::elapsed(registry_started)?;
+            let schema_started = std::time::Instant::now();
+            let store = PgStore::create_fresh(&url, registry, config).await?;
+            (store, registry_ns, super::elapsed(schema_started)?)
+        };
+        let pool_started = std::time::Instant::now();
         let pool = match PgPoolOptions::new()
             .max_connections(1)
             .connect(database.url())
@@ -43,15 +63,30 @@ impl Fixture {
                 return Err(error.into());
             }
         };
+        let pool_open_ns = super::elapsed(pool_started)?;
         let fixture = Self {
             store: Arc::new(store),
             pool,
             url: database.url().into(),
             name: database.name().into(),
             version: 0,
+            setup: FixtureSetup {
+                registry_ns,
+                schema_ns,
+                pool_open_ns,
+                validation_ns: 0,
+            },
         };
+        let validation_started = std::time::Instant::now();
         match fixture.validate(case, catalog).await {
-            Ok(version) => Ok(Self { version, ..fixture }),
+            Ok(version) => Ok(Self {
+                version,
+                setup: FixtureSetup {
+                    validation_ns: super::elapsed(validation_started)?,
+                    ..fixture.setup
+                },
+                ..fixture
+            }),
             Err(error) => {
                 let cleanup = fixture.close().await;
                 match cleanup {
@@ -80,6 +115,23 @@ impl Fixture {
         Ok(settings.0.parse::<u64>()?)
     }
 
+    /// Cluster-wide WAL, including unrelated activity. Sample outside timed work.
+    pub async fn wal_position(&self) -> SuiteResult<u64> {
+        let position: i64 = sqlx::query_scalar(
+            "SELECT pg_wal_lsn_diff(pg_current_wal_insert_lsn(), '0/0')::bigint",
+        )
+        .fetch_one(&self.pool)
+        .await?;
+        Ok(u64::try_from(position)?)
+    }
+
+    pub async fn wal_delta(&self, start: u64) -> SuiteResult<u64> {
+        self.wal_position()
+            .await?
+            .checked_sub(start)
+            .ok_or_else(|| "WAL position regressed".into())
+    }
+
     pub async fn close(self) -> SuiteResult {
         self.pool.close().await;
         Arc::try_unwrap(self.store)
@@ -100,6 +152,8 @@ impl Fixture {
             pages: usize::from(shape.pages),
             rows: usize::from(shape.rows),
             concurrency: usize::from(shape.scopes),
+            same_account: false,
+            tagged: true,
             graph: None,
         })
     }

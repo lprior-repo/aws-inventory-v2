@@ -4,8 +4,6 @@ use inventory_engine::cadence::Shutdown;
 use crate::signal_watcher::{SignalWatcher, shutdown_watch};
 
 pub(super) fn watch(shutdown: &Shutdown) -> Result<SignalWatcher> {
-    // Register before collection starts; a signal received before the watcher
-    // first polls must still cancel profile admission and active collection.
     let signal = shutdown_watch().context("registering serve shutdown signals")?;
     Ok(SignalWatcher::spawn(&shutdown.token(), signal, |error| {
         tracing::warn!(%error, "serve signal watcher failed");
@@ -48,8 +46,6 @@ mod tests {
         Ok(())
     }
 
-    // Process-wide Unix handlers must be exercised in an isolated process so a
-    // missing registration fails this child, not the rest of the test suite.
     #[tokio::test]
     #[ignore = "isolated signal subprocess, invoked by the parent regression"]
     async fn unix_signal_child() -> Result<()> {
@@ -61,8 +57,6 @@ mod tests {
         anyhow::ensure!(matches!(signal.as_str(), "-INT" | "-TERM"));
         let shutdown = Shutdown::new();
         let watcher = watch(&shutdown)?;
-        // This current-thread runtime cannot poll the spawned watcher until the
-        // first await below; the OS signal therefore tests eager registration.
         let status = std::process::Command::new("kill")
             .args([signal.as_str(), "--", &std::process::id().to_string()])
             .status()?;

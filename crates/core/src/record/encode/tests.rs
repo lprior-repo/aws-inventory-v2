@@ -31,3 +31,68 @@ fn non_writer_encoder_failures_remain_distinct_from_size_failures() {
 
     assert_eq!(RecordError::from(fault), RecordError::Encode);
 }
+
+#[test]
+fn borrowed_text_fields_match_owned_records_and_hashes() -> TestResult {
+    use crate::record::{Exclusions, FieldId, Key, Record, Value};
+
+    let ids = [
+        FieldId::new(1)?,
+        FieldId::new(256)?,
+        FieldId::new(u32::MAX)?,
+    ];
+    for first in [None, Some(""), Some("☁")] {
+        for second in [None, Some("zero\0byte")] {
+            for third in [None, Some("third")] {
+                let fields = ids
+                    .into_iter()
+                    .zip([first, second, third])
+                    .collect::<Vec<_>>();
+                let owned = Record::encode(&Value::Map(
+                    fields
+                        .iter()
+                        .filter_map(|&(id, value)| {
+                            Some((Key::Field(id), Value::Text(value?.to_owned())))
+                        })
+                        .collect(),
+                ))?;
+                let borrowed = Record::encode_text_fields(&fields)?;
+                assert_eq!(borrowed.as_bytes(), owned.as_bytes());
+                let exclusions = Exclusions::none();
+                assert_eq!(
+                    borrowed.content_hash(&exclusions)?,
+                    owned.content_hash(&exclusions)?
+                );
+            }
+        }
+    }
+    let [first, second, _] = ids;
+    for (id, error) in [
+        (first, RecordError::KeyOutOfOrder { offset: 5 }),
+        (second, RecordError::DuplicateKey { offset: 5 }),
+    ] {
+        assert_eq!(
+            Record::encode_text_fields(&[(second, Some("")), (id, Some(""))]),
+            Err(error)
+        );
+    }
+    Ok(())
+}
+
+#[test]
+fn borrowed_text_honors_the_same_inclusive_record_limit() -> TestResult {
+    use crate::record::{FieldId, Key, Record, Value};
+
+    let id = FieldId::new(1)?;
+    // One-byte map, one-byte key, five-byte text header.
+    let mut value = "a".repeat(MAX_RECORD_BYTES - 7);
+    for _ in 0..2 {
+        let borrowed = Record::encode_text_fields(&[(id, Some(&value))]);
+        let owned = Record::encode(&Value::Map(
+            [(Key::Field(id), Value::Text(value.clone()))].into(),
+        ));
+        assert!(borrowed == owned);
+        value.push('b');
+    }
+    Ok(())
+}

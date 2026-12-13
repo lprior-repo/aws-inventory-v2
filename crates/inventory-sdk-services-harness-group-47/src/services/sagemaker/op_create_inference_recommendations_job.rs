@@ -110,19 +110,16 @@ fn convert_traffictype_5472616666696354797065_11(value: &inventory_core::record:
 fn convert_usersperstep_557365727350657253746570_12(value: &inventory_core::record::Value) -> Result<i32, inventory_sdk_runtime::SdkServiceError> { match value { inventory_core::record::Value::Int(value) => <i32>::try_from(*value).map_err(|_| input_value_error("UsersPerStep")), _ => Err(input_value_error("UsersPerStep")) } }
 pub(super) fn convert_create_inference_recommendations_job(output: &aws_sdk_sagemaker::operation::create_inference_recommendations_job::CreateInferenceRecommendationsJobOutput, exclusions: &inventory_core::record::MemberExclusions) -> Result<inventory_core::record::Record, inventory_sdk_runtime::SdkServiceError> {
     let excluded_fields: &[u32] = &[];
-    let mut fields = std::collections::BTreeMap::new();
-    let field_id = inventory_core::record::FieldId::new(13949).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?;
-    if let Some(member) = output.job_arn.as_ref().filter(|_| !exclusions.contains(field_id) && !excluded_fields.contains(&field_id.value())) {
-        fields.extend(std::iter::once((inventory_core::record::Key::Field(field_id), inventory_core::record::Value::Text(member.to_owned()))));
-    }
-    inventory_core::record::Record::encode(&inventory_core::record::Value::Map(fields)).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)
+    inventory_core::record::Record::encode_text_fields(&[
+        { let id = inventory_core::record::FieldId::new(13949).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?; (id, output.job_arn.as_deref().filter(|_| !exclusions.contains(id) && !excluded_fields.contains(&id.value()))) },
+    ]).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)
 }
 
 
 pub(super) async fn invoke(context: &Context, input: Value) -> Result<Page, SdkServiceError> {
     let client = super::client(context)?;
     let builder = client.create_inference_recommendations_job();
-let fields = inventory_sdk_runtime::operation_input_fields(&input, &[13036, 13970, 13993, 14028, 18550, 22845, 26327, 27120])?;
+let fields = inventory_sdk_runtime::operation_input_fields_sorted(&input, &[13036, 13970, 13993, 14028, 18550, 22845, 26327, 27120])?;
 let builder = match fields.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(13036).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_input_config(Some(convert_recommendationjobinputconfig_5265636f6d6d656e646174696f6e4a6f62496e707574436f6e666967_28(field_value)?)), None => return Err(input_value_error("missing required field InputConfig")), };
 let builder = match fields.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(13970).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_job_description(Some(convert_recommendationjobdescription_5265636f6d6d656e646174696f6e4a6f624465736372697074696f6e_28(field_value)?)), None => builder, };
 let builder = match fields.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(13993).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_job_name(Some(convert_recommendationjobname_5265636f6d6d656e646174696f6e4a6f624e616d65_21(field_value)?)), None => return Err(input_value_error("missing required field JobName")), };

@@ -38,7 +38,7 @@ pub(super) fn convert_create_budget(output: &aws_sdk_deadline::operation::create
 pub(super) async fn invoke(context: &Context, input: Value) -> Result<Page, SdkServiceError> {
     let client = super::client(context)?;
     let builder = client.create_budget();
-let fields = inventory_sdk_runtime::operation_input_fields(&input, &[30913, 31806, 33496, 35469, 35743, 37132, 45041, 46936, 48285])?;
+let fields = inventory_sdk_runtime::operation_input_fields_sorted(&input, &[30913, 31806, 33496, 35469, 35743, 37132, 45041, 46936, 48285])?;
 let builder = match fields.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(30913).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_actions(Some(convert_budgetactionstoadd_427564676574416374696f6e73546f416464_18(field_value)?)), None => return Err(input_value_error("missing required field actions")), };
 let builder = match fields.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(31806).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_approximate_dollar_limit(Some(convert_consumedusagelimit_436f6e73756d656455736167654c696d6974_18(field_value)?)), None => return Err(input_value_error("missing required field approximateDollarLimit")), };
 let builder = match fields.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(33496).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_client_token(Some(convert_clienttoken_436c69656e74546f6b656e_11(field_value)?)), None => builder, };

@@ -210,7 +210,7 @@ async fn sweep_resumes_the_durable_full_marker_tuple_without_replaying_committed
     interrupted.kill().await?;
     let interrupted_output =
         tokio::time::timeout(DEADLINE, interrupted.wait_with_output()).await??;
-    assert!(!interrupted_output.status.success());
+    anyhow::ensure!(!interrupted_output.status.success());
     assert_resources(
         &fixture.database,
         &[
@@ -222,13 +222,13 @@ async fn sweep_resumes_the_durable_full_marker_tuple_without_replaying_committed
     .await?;
     assert_queue(&fixture.database, 1, &[], 2).await?;
     let original_sweep_ids = state::sweep_ids(&fixture.database).await?;
-    assert_eq!(original_sweep_ids.len(), 1);
+    check_eq!(original_sweep_ids.len(), 1);
     release_tx
         .send(())
         .map_err(|_| anyhow::anyhow!("checkpoint gate stopped before release"))?;
     let refused = fixture.collect(&peer, true).await?;
-    assert!(!refused.status.success());
-    assert!(String::from_utf8_lossy(&refused.stderr).contains("sweep has live leases"));
+    anyhow::ensure!(!refused.status.success());
+    anyhow::ensure!(String::from_utf8_lossy(&refused.stderr).contains("sweep has live leases"));
     assert_queue(&fixture.database, 1, &[], 2).await?;
     expire_leases(&fixture.database).await?;
     let output = fixture.collect(&peer, true).await?;
@@ -261,7 +261,7 @@ async fn sweep_resumes_the_durable_full_marker_tuple_without_replaying_committed
     )
     .await?;
     assert_queue(&fixture.database, 0, &[("complete", 1)], 3).await?;
-    assert_eq!(
+    check_eq!(
         state::sweep_ids(&fixture.database).await?,
         original_sweep_ids
     );
@@ -277,7 +277,7 @@ async fn memory_shadow_publishes_complete_generated_sdk_inventory_and_reports_co
     let durable_fixture = Fixture::create().await?;
     let durable_peer = Peer::start(durable_fixture.root.path(), Pages::Advancing, None).await?;
     let durable_output = durable_fixture.collect(&durable_peer, false).await?;
-    assert_eq!(
+    check_eq!(
         durable_output.status.code(),
         Some(0),
         "{}",
@@ -312,7 +312,7 @@ async fn memory_shadow_publishes_complete_generated_sdk_inventory_and_reports_co
         .find(|line| line.starts_with("memory_shadow_publication=durable_complete publish_ms="))
         .context("durable publication did not report its elapsed time")?;
     eprintln!("{publication}");
-    assert!(
+    anyhow::ensure!(
         String::from_utf8_lossy(&output.stdout)
             .lines()
             .any(|line| line == "collector_writer_synchronous_commit=on")
@@ -331,7 +331,7 @@ async fn memory_shadow_publishes_complete_generated_sdk_inventory_and_reports_co
     .await?;
     assert_queue(&fixture.database, 0, &[("complete", 1)], 3).await?;
     state::assert_published_effect_counts(&fixture.database).await?;
-    assert_eq!(
+    check_eq!(
         state::effect_snapshot(&fixture.database, ACCOUNT).await?,
         durable_effects,
         "memory publication differed from the default durable writer",
@@ -363,7 +363,7 @@ async fn memory_shadow_keeps_interrupted_scan_volatile_then_durable_sweep_publis
     interrupted.kill().await?;
     let interrupted_output =
         tokio::time::timeout(DEADLINE, interrupted.wait_with_output()).await??;
-    assert!(!interrupted_output.status.success());
+    anyhow::ensure!(!interrupted_output.status.success());
     state::assert_no_publication(&fixture.database).await?;
     release_tx
         .send(())
@@ -373,7 +373,7 @@ async fn memory_shadow_keeps_interrupted_scan_volatile_then_durable_sweep_publis
     // same endpoint traversal after the volatile process is gone.
     let peer = Peer::start(fixture.root.path(), Pages::Advancing, None).await?;
     let output = fixture.collect(&peer, false).await?;
-    assert_eq!(
+    check_eq!(
         output.status.code(),
         Some(0),
         "{}",
@@ -481,7 +481,7 @@ async fn ctrl_c_during_blocked_memory_publication_aborts_before_commit_and_clean
     let unlocked: bool = sqlx::query_scalar("SELECT pg_advisory_unlock(935173, 432292)")
         .fetch_one(&mut blocker)
         .await?;
-    assert!(unlocked);
+    anyhow::ensure!(unlocked);
     blocker.close().await?;
     state::assert_no_publication(&fixture.database).await?;
     peer.stop().await?;

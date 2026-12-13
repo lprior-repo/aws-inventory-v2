@@ -153,26 +153,22 @@ fn validate_date(date: &str) -> Result<(), Error> {
 
 fn ssm_service_name(endpoint_prefix: &str) -> &str {
     match endpoint_prefix {
-        // Existing mappings
         "appstream2" => "appstream",
         "elasticfilesystem" => "efs",
         "elasticloadbalancing" => "elb",
 
-        // api. prefix services: strip the prefix
         "api.detective" => "detective",
         "api.iotdeviceadvisor" => "iotdeviceadvisor",
         "api.iotwireless" => "iotwireless",
         "api.mediatailor" => "mediatailor",
         "api.tunneling.iot" => "iotsecuretunneling",
 
-        // Hyphenated endpoints that become unhyphenated SSM names
         "app-integrations" => "appintegrations",
         "application-cost-profiler" => "applicationcostprofiler",
         "cloudwatch-omni" => "cloudwatchomni",
         "codeguru-profiler" => "codeguruprofiler",
         "memory-db" => "memorydb",
 
-        // Completely different endpoint names
         "media-pipelines-chime" => "chime-sdk-media-pipelines",
         "voice-chime" => "chime-sdk-voice",
         "cases" => "connectcases",
@@ -192,10 +188,8 @@ fn ssm_service_name(endpoint_prefix: &str) -> &str {
         "admin.wickr" => "wickr",
         "aidevops" => "devops-agent",
 
-        // api.iotmanagedintegrations is special: strip api. but keep hyphens
         "api.iotmanagedintegrations" => "iot-managed-integrations",
 
-        // Everything else uses the endpoint prefix as-is
         _ => endpoint_prefix,
     }
 }
@@ -347,14 +341,12 @@ mod tests {
         assert_eq!(ssm_service_name("appstream2"), "appstream");
         assert_eq!(ssm_service_name("ec2"), "ec2");
 
-        // api. prefix stripping
         assert_eq!(ssm_service_name("api.detective"), "detective");
         assert_eq!(ssm_service_name("api.iotdeviceadvisor"), "iotdeviceadvisor");
         assert_eq!(ssm_service_name("api.iotwireless"), "iotwireless");
         assert_eq!(ssm_service_name("api.mediatailor"), "mediatailor");
         assert_eq!(ssm_service_name("api.tunneling.iot"), "iotsecuretunneling");
 
-        // Hyphenated endpoints that become unhyphenated SSM names
         assert_eq!(ssm_service_name("app-integrations"), "appintegrations");
         assert_eq!(
             ssm_service_name("application-cost-profiler"),
@@ -364,7 +356,6 @@ mod tests {
         assert_eq!(ssm_service_name("codeguru-profiler"), "codeguruprofiler");
         assert_eq!(ssm_service_name("memory-db"), "memorydb");
 
-        // Completely different endpoint names
         assert_eq!(
             ssm_service_name("media-pipelines-chime"),
             "chime-sdk-media-pipelines"

@@ -24,7 +24,7 @@ pub(crate) fn convert_shape_0003(value: &[String], depth: usize) -> Result<inven
         return Err(inventory_sdk_runtime::SdkServiceError::invalid_input("output nesting exceeds record depth limit"));
     }
     let next_depth = depth.checked_add(1).ok_or_else(|| inventory_sdk_runtime::SdkServiceError::invalid_input("output nesting depth overflow"))?;
-    Ok(inventory_core::record::Value::List(value.iter().map(|item| super::output_shapes_002::convert_shape_0062(item, next_depth)).collect::<Result<Vec<_>, _>>()?))
+    Ok(inventory_core::record::Value::List(value.iter().map(|item| super::output_shapes_002::convert_shape_0063(item, next_depth)).collect::<Result<Vec<_>, _>>()?))
 }
 
 pub(crate) fn convert_shape_0004(value: &bool, depth: usize) -> Result<inventory_core::record::Value, inventory_sdk_runtime::SdkServiceError> {
@@ -53,7 +53,7 @@ pub(crate) fn convert_shape_0006(value: &aws_sdk_rds::types::CertificateDetails,
     }
     let field_id = inventory_core::record::FieldId::new(29564).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?;
     if let Some(member) = value.valid_till.as_ref().filter(|_| !exclusions.contains(field_id) && !excluded_fields.contains(&field_id.value())) {
-        fields.extend(std::iter::once((inventory_core::record::Key::Field(field_id), super::output_shapes_002::convert_shape_0064(member, next_depth)?)));
+        fields.extend(std::iter::once((inventory_core::record::Key::Field(field_id), super::output_shapes_002::convert_shape_0065(member, next_depth)?)));
     }
     Ok(inventory_core::record::Value::Map(fields))
 }
@@ -73,11 +73,11 @@ pub(crate) fn convert_shape_0008(value: &aws_sdk_rds::types::ClusterPendingModif
     let next_depth = depth.checked_add(1).ok_or_else(|| inventory_sdk_runtime::SdkServiceError::invalid_input("output nesting depth overflow"))?;
     let field_id = inventory_core::record::FieldId::new(979).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?;
     if let Some(member) = value.allocated_storage.as_ref().filter(|_| !exclusions.contains(field_id) && !excluded_fields.contains(&field_id.value())) {
-        fields.extend(std::iter::once((inventory_core::record::Key::Field(field_id), super::output_shapes_001::convert_shape_0043(member, next_depth)?)));
+        fields.extend(std::iter::once((inventory_core::record::Key::Field(field_id), super::output_shapes_001::convert_shape_0044(member, next_depth)?)));
     }
     let field_id = inventory_core::record::FieldId::new(2722).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?;
     if let Some(member) = value.backup_retention_period.as_ref().filter(|_| !exclusions.contains(field_id) && !excluded_fields.contains(&field_id.value())) {
-        fields.extend(std::iter::once((inventory_core::record::Key::Field(field_id), super::output_shapes_001::convert_shape_0043(member, next_depth)?)));
+        fields.extend(std::iter::once((inventory_core::record::Key::Field(field_id), super::output_shapes_001::convert_shape_0044(member, next_depth)?)));
     }
     let field_id = inventory_core::record::FieldId::new(3899).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?;
     if let Some(member) = value.certificate_details.as_ref().filter(|_| !exclusions.contains(field_id) && !excluded_fields.contains(&field_id.value())) {
@@ -101,7 +101,7 @@ pub(crate) fn convert_shape_0008(value: &aws_sdk_rds::types::ClusterPendingModif
     }
     let field_id = inventory_core::record::FieldId::new(13548).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?;
     if let Some(member) = value.iops.as_ref().filter(|_| !exclusions.contains(field_id) && !excluded_fields.contains(&field_id.value())) {
-        fields.extend(std::iter::once((inventory_core::record::Key::Field(field_id), super::output_shapes_001::convert_shape_0043(member, next_depth)?)));
+        fields.extend(std::iter::once((inventory_core::record::Key::Field(field_id), super::output_shapes_001::convert_shape_0044(member, next_depth)?)));
     }
     let field_id = inventory_core::record::FieldId::new(15808).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?;
     if let Some(member) = value.master_user_password.as_ref().filter(|_| !exclusions.contains(field_id) && !excluded_fields.contains(&field_id.value())) {
@@ -109,11 +109,11 @@ pub(crate) fn convert_shape_0008(value: &aws_sdk_rds::types::ClusterPendingModif
     }
     let field_id = inventory_core::record::FieldId::new(19107).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?;
     if let Some(member) = value.pending_cloudwatch_logs_exports.as_ref().filter(|_| !exclusions.contains(field_id) && !excluded_fields.contains(&field_id.value())) {
-        fields.extend(std::iter::once((inventory_core::record::Key::Field(field_id), super::output_shapes_002::convert_shape_0053(member, next_depth, exclusions, excluded_fields)?)));
+        fields.extend(std::iter::once((inventory_core::record::Key::Field(field_id), super::output_shapes_002::convert_shape_0054(member, next_depth, exclusions, excluded_fields)?)));
     }
     let field_id = inventory_core::record::FieldId::new(20962).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?;
     if let Some(member) = value.rds_custom_cluster_configuration.as_ref().filter(|_| !exclusions.contains(field_id) && !excluded_fields.contains(&field_id.value())) {
-        fields.extend(std::iter::once((inventory_core::record::Key::Field(field_id), super::output_shapes_002::convert_shape_0054(member, next_depth, exclusions, excluded_fields)?)));
+        fields.extend(std::iter::once((inventory_core::record::Key::Field(field_id), super::output_shapes_002::convert_shape_0055(member, next_depth, exclusions, excluded_fields)?)));
     }
     let field_id = inventory_core::record::FieldId::new(26376).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?;
     if let Some(member) = value.storage_type.as_ref().filter(|_| !exclusions.contains(field_id) && !excluded_fields.contains(&field_id.value())) {
@@ -157,7 +157,7 @@ pub(crate) fn convert_shape_0010(value: &aws_sdk_rds::types::DbCluster, depth: u
     }
     let field_id = inventory_core::record::FieldId::new(979).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?;
     if let Some(member) = value.allocated_storage.as_ref().filter(|_| !exclusions.contains(field_id) && !excluded_fields.contains(&field_id.value())) {
-        fields.extend(std::iter::once((inventory_core::record::Key::Field(field_id), super::output_shapes_001::convert_shape_0043(member, next_depth)?)));
+        fields.extend(std::iter::once((inventory_core::record::Key::Field(field_id), super::output_shapes_001::convert_shape_0044(member, next_depth)?)));
     }
     let field_id = inventory_core::record::FieldId::new(1822).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?;
     if let Some(member) = value.associated_roles.as_ref().filter(|_| !exclusions.contains(field_id) && !excluded_fields.contains(&field_id.value())) {
@@ -169,7 +169,7 @@ pub(crate) fn convert_shape_0010(value: &aws_sdk_rds::types::DbCluster, depth: u
     }
     let field_id = inventory_core::record::FieldId::new(2365).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?;
     if let Some(member) = value.automatic_restart_time.as_ref().filter(|_| !exclusions.contains(field_id) && !excluded_fields.contains(&field_id.value())) {
-        fields.extend(std::iter::once((inventory_core::record::Key::Field(field_id), super::output_shapes_002::convert_shape_0064(member, next_depth)?)));
+        fields.extend(std::iter::once((inventory_core::record::Key::Field(field_id), super::output_shapes_002::convert_shape_0065(member, next_depth)?)));
     }
     let field_id = inventory_core::record::FieldId::new(2423).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?;
     if let Some(member) = value.availability_zones.as_ref().filter(|_| !exclusions.contains(field_id) && !excluded_fields.contains(&field_id.value())) {
@@ -181,19 +181,19 @@ pub(crate) fn convert_shape_0010(value: &aws_sdk_rds::types::DbCluster, depth: u
     }
     let field_id = inventory_core::record::FieldId::new(2677).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?;
     if let Some(member) = value.backtrack_consumed_change_records.as_ref().filter(|_| !exclusions.contains(field_id) && !excluded_fields.contains(&field_id.value())) {
-        fields.extend(std::iter::once((inventory_core::record::Key::Field(field_id), super::output_shapes_002::convert_shape_0051(member, next_depth)?)));
+        fields.extend(std::iter::once((inventory_core::record::Key::Field(field_id), super::output_shapes_002::convert_shape_0052(member, next_depth)?)));
     }
     let field_id = inventory_core::record::FieldId::new(2681).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?;
     if let Some(member) = value.backtrack_window.as_ref().filter(|_| !exclusions.contains(field_id) && !excluded_fields.contains(&field_id.value())) {
-        fields.extend(std::iter::once((inventory_core::record::Key::Field(field_id), super::output_shapes_002::convert_shape_0051(member, next_depth)?)));
+        fields.extend(std::iter::once((inventory_core::record::Key::Field(field_id), super::output_shapes_002::convert_shape_0052(member, next_depth)?)));
     }
     let field_id = inventory_core::record::FieldId::new(2722).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?;
     if let Some(member) = value.backup_retention_period.as_ref().filter(|_| !exclusions.contains(field_id) && !excluded_fields.contains(&field_id.value())) {
-        fields.extend(std::iter::once((inventory_core::record::Key::Field(field_id), super::output_shapes_001::convert_shape_0043(member, next_depth)?)));
+        fields.extend(std::iter::once((inventory_core::record::Key::Field(field_id), super::output_shapes_001::convert_shape_0044(member, next_depth)?)));
     }
     let field_id = inventory_core::record::FieldId::new(3606).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?;
     if let Some(member) = value.capacity.as_ref().filter(|_| !exclusions.contains(field_id) && !excluded_fields.contains(&field_id.value())) {
-        fields.extend(std::iter::once((inventory_core::record::Key::Field(field_id), super::output_shapes_001::convert_shape_0043(member, next_depth)?)));
+        fields.extend(std::iter::once((inventory_core::record::Key::Field(field_id), super::output_shapes_001::convert_shape_0044(member, next_depth)?)));
     }
     let field_id = inventory_core::record::FieldId::new(3899).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?;
     if let Some(member) = value.certificate_details.as_ref().filter(|_| !exclusions.contains(field_id) && !excluded_fields.contains(&field_id.value())) {
@@ -209,7 +209,7 @@ pub(crate) fn convert_shape_0010(value: &aws_sdk_rds::types::DbCluster, depth: u
     }
     let field_id = inventory_core::record::FieldId::new(4418).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?;
     if let Some(member) = value.cluster_create_time.as_ref().filter(|_| !exclusions.contains(field_id) && !excluded_fields.contains(&field_id.value())) {
-        fields.extend(std::iter::once((inventory_core::record::Key::Field(field_id), super::output_shapes_002::convert_shape_0064(member, next_depth)?)));
+        fields.extend(std::iter::once((inventory_core::record::Key::Field(field_id), super::output_shapes_002::convert_shape_0065(member, next_depth)?)));
     }
     let field_id = inventory_core::record::FieldId::new(4460).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?;
     if let Some(member) = value.cluster_scalability_type.as_ref().filter(|_| !exclusions.contains(field_id) && !excluded_fields.contains(&field_id.value())) {
@@ -225,7 +225,7 @@ pub(crate) fn convert_shape_0010(value: &aws_sdk_rds::types::DbCluster, depth: u
     }
     let field_id = inventory_core::record::FieldId::new(6243).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?;
     if let Some(member) = value.custom_endpoints.as_ref().filter(|_| !exclusions.contains(field_id) && !excluded_fields.contains(&field_id.value())) {
-        fields.extend(std::iter::once((inventory_core::record::Key::Field(field_id), super::output_shapes_002::convert_shape_0063(member, next_depth)?)));
+        fields.extend(std::iter::once((inventory_core::record::Key::Field(field_id), super::output_shapes_002::convert_shape_0064(member, next_depth)?)));
     }
     let field_id = inventory_core::record::FieldId::new(6399).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?;
     if let Some(member) = value.db_cluster_arn.as_ref().filter(|_| !exclusions.contains(field_id) && !excluded_fields.contains(&field_id.value())) {
@@ -261,7 +261,7 @@ pub(crate) fn convert_shape_0010(value: &aws_sdk_rds::types::DbCluster, depth: u
     }
     let field_id = inventory_core::record::FieldId::new(6850).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?;
     if let Some(member) = value.database_insights_mode.as_ref().filter(|_| !exclusions.contains(field_id) && !excluded_fields.contains(&field_id.value())) {
-        fields.extend(std::iter::once((inventory_core::record::Key::Field(field_id), super::output_shapes_001::convert_shape_0023(member, next_depth)?)));
+        fields.extend(std::iter::once((inventory_core::record::Key::Field(field_id), super::output_shapes_001::convert_shape_0024(member, next_depth)?)));
     }
     let field_id = inventory_core::record::FieldId::new(6858).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?;
     if let Some(member) = value.database_name.as_ref().filter(|_| !exclusions.contains(field_id) && !excluded_fields.contains(&field_id.value())) {
@@ -277,19 +277,19 @@ pub(crate) fn convert_shape_0010(value: &aws_sdk_rds::types::DbCluster, depth: u
     }
     let field_id = inventory_core::record::FieldId::new(8293).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?;
     if let Some(member) = value.domain_memberships.as_ref().filter(|_| !exclusions.contains(field_id) && !excluded_fields.contains(&field_id.value())) {
-        fields.extend(std::iter::once((inventory_core::record::Key::Field(field_id), super::output_shapes_001::convert_shape_0025(member, next_depth, exclusions, excluded_fields)?)));
+        fields.extend(std::iter::once((inventory_core::record::Key::Field(field_id), super::output_shapes_001::convert_shape_0026(member, next_depth, exclusions, excluded_fields)?)));
     }
     let field_id = inventory_core::record::FieldId::new(8554).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?;
     if let Some(member) = value.earliest_backtrack_time.as_ref().filter(|_| !exclusions.contains(field_id) && !excluded_fields.contains(&field_id.value())) {
-        fields.extend(std::iter::once((inventory_core::record::Key::Field(field_id), super::output_shapes_002::convert_shape_0064(member, next_depth)?)));
+        fields.extend(std::iter::once((inventory_core::record::Key::Field(field_id), super::output_shapes_002::convert_shape_0065(member, next_depth)?)));
     }
     let field_id = inventory_core::record::FieldId::new(8557).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?;
     if let Some(member) = value.earliest_restorable_time.as_ref().filter(|_| !exclusions.contains(field_id) && !excluded_fields.contains(&field_id.value())) {
-        fields.extend(std::iter::once((inventory_core::record::Key::Field(field_id), super::output_shapes_002::convert_shape_0064(member, next_depth)?)));
+        fields.extend(std::iter::once((inventory_core::record::Key::Field(field_id), super::output_shapes_002::convert_shape_0065(member, next_depth)?)));
     }
     let field_id = inventory_core::record::FieldId::new(8979).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?;
     if let Some(member) = value.enabled_cloudwatch_logs_exports.as_ref().filter(|_| !exclusions.contains(field_id) && !excluded_fields.contains(&field_id.value())) {
-        fields.extend(std::iter::once((inventory_core::record::Key::Field(field_id), super::output_shapes_002::convert_shape_0050(member, next_depth)?)));
+        fields.extend(std::iter::once((inventory_core::record::Key::Field(field_id), super::output_shapes_002::convert_shape_0051(member, next_depth)?)));
     }
     let field_id = inventory_core::record::FieldId::new(9122).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?;
     if let Some(member) = value.endpoint.as_ref().filter(|_| !exclusions.contains(field_id) && !excluded_fields.contains(&field_id.value())) {
@@ -321,7 +321,7 @@ pub(crate) fn convert_shape_0010(value: &aws_sdk_rds::types::DbCluster, depth: u
     }
     let field_id = inventory_core::record::FieldId::new(11471).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?;
     if let Some(member) = value.global_write_forwarding_status.as_ref().filter(|_| !exclusions.contains(field_id) && !excluded_fields.contains(&field_id.value())) {
-        fields.extend(std::iter::once((inventory_core::record::Key::Field(field_id), super::output_shapes_002::convert_shape_0073(member, next_depth)?)));
+        fields.extend(std::iter::once((inventory_core::record::Key::Field(field_id), super::output_shapes_002::convert_shape_0074(member, next_depth)?)));
     }
     let field_id = inventory_core::record::FieldId::new(12037).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?;
     if let Some(member) = value.hosted_zone_id.as_ref().filter(|_| !exclusions.contains(field_id) && !excluded_fields.contains(&field_id.value())) {
@@ -337,7 +337,7 @@ pub(crate) fn convert_shape_0010(value: &aws_sdk_rds::types::DbCluster, depth: u
     }
     let field_id = inventory_core::record::FieldId::new(12232).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?;
     if let Some(member) = value.io_optimized_next_allowed_modification_time.as_ref().filter(|_| !exclusions.contains(field_id) && !excluded_fields.contains(&field_id.value())) {
-        fields.extend(std::iter::once((inventory_core::record::Key::Field(field_id), super::output_shapes_002::convert_shape_0064(member, next_depth)?)));
+        fields.extend(std::iter::once((inventory_core::record::Key::Field(field_id), super::output_shapes_002::convert_shape_0065(member, next_depth)?)));
     }
     let field_id = inventory_core::record::FieldId::new(13417).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?;
     if let Some(member) = value.internet_access_gateway_enabled.as_ref().filter(|_| !exclusions.contains(field_id) && !excluded_fields.contains(&field_id.value())) {
@@ -345,7 +345,7 @@ pub(crate) fn convert_shape_0010(value: &aws_sdk_rds::types::DbCluster, depth: u
     }
     let field_id = inventory_core::record::FieldId::new(13548).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?;
     if let Some(member) = value.iops.as_ref().filter(|_| !exclusions.contains(field_id) && !excluded_fields.contains(&field_id.value())) {
-        fields.extend(std::iter::once((inventory_core::record::Key::Field(field_id), super::output_shapes_001::convert_shape_0043(member, next_depth)?)));
+        fields.extend(std::iter::once((inventory_core::record::Key::Field(field_id), super::output_shapes_001::convert_shape_0044(member, next_depth)?)));
     }
     let field_id = inventory_core::record::FieldId::new(14305).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?;
     if let Some(member) = value.kms_key_id.as_ref().filter(|_| !exclusions.contains(field_id) && !excluded_fields.contains(&field_id.value())) {
@@ -353,19 +353,19 @@ pub(crate) fn convert_shape_0010(value: &aws_sdk_rds::types::DbCluster, depth: u
     }
     let field_id = inventory_core::record::FieldId::new(14784).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?;
     if let Some(member) = value.latest_restorable_time.as_ref().filter(|_| !exclusions.contains(field_id) && !excluded_fields.contains(&field_id.value())) {
-        fields.extend(std::iter::once((inventory_core::record::Key::Field(field_id), super::output_shapes_002::convert_shape_0064(member, next_depth)?)));
+        fields.extend(std::iter::once((inventory_core::record::Key::Field(field_id), super::output_shapes_002::convert_shape_0065(member, next_depth)?)));
     }
     let field_id = inventory_core::record::FieldId::new(15051).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?;
     if let Some(member) = value.limitless_database.as_ref().filter(|_| !exclusions.contains(field_id) && !excluded_fields.contains(&field_id.value())) {
-        fields.extend(std::iter::once((inventory_core::record::Key::Field(field_id), super::output_shapes_001::convert_shape_0047(member, next_depth, exclusions, excluded_fields)?)));
+        fields.extend(std::iter::once((inventory_core::record::Key::Field(field_id), super::output_shapes_002::convert_shape_0048(member, next_depth, exclusions, excluded_fields)?)));
     }
     let field_id = inventory_core::record::FieldId::new(15263).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?;
     if let Some(member) = value.local_write_forwarding_status.as_ref().filter(|_| !exclusions.contains(field_id) && !excluded_fields.contains(&field_id.value())) {
-        fields.extend(std::iter::once((inventory_core::record::Key::Field(field_id), super::output_shapes_001::convert_shape_0049(member, next_depth)?)));
+        fields.extend(std::iter::once((inventory_core::record::Key::Field(field_id), super::output_shapes_002::convert_shape_0050(member, next_depth)?)));
     }
     let field_id = inventory_core::record::FieldId::new(15809).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?;
     if let Some(member) = value.master_user_secret.as_ref().filter(|_| !exclusions.contains(field_id) && !excluded_fields.contains(&field_id.value())) {
-        fields.extend(std::iter::once((inventory_core::record::Key::Field(field_id), super::output_shapes_002::convert_shape_0052(member, next_depth, exclusions, excluded_fields)?)));
+        fields.extend(std::iter::once((inventory_core::record::Key::Field(field_id), super::output_shapes_002::convert_shape_0053(member, next_depth, exclusions, excluded_fields)?)));
     }
     let field_id = inventory_core::record::FieldId::new(15811).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?;
     if let Some(member) = value.master_username.as_ref().filter(|_| !exclusions.contains(field_id) && !excluded_fields.contains(&field_id.value())) {
@@ -373,7 +373,7 @@ pub(crate) fn convert_shape_0010(value: &aws_sdk_rds::types::DbCluster, depth: u
     }
     let field_id = inventory_core::record::FieldId::new(16953).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?;
     if let Some(member) = value.monitoring_interval.as_ref().filter(|_| !exclusions.contains(field_id) && !excluded_fields.contains(&field_id.value())) {
-        fields.extend(std::iter::once((inventory_core::record::Key::Field(field_id), super::output_shapes_001::convert_shape_0043(member, next_depth)?)));
+        fields.extend(std::iter::once((inventory_core::record::Key::Field(field_id), super::output_shapes_001::convert_shape_0044(member, next_depth)?)));
     }
     let field_id = inventory_core::record::FieldId::new(16960).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?;
     if let Some(member) = value.monitoring_role_arn.as_ref().filter(|_| !exclusions.contains(field_id) && !excluded_fields.contains(&field_id.value())) {
@@ -405,11 +405,11 @@ pub(crate) fn convert_shape_0010(value: &aws_sdk_rds::types::DbCluster, depth: u
     }
     let field_id = inventory_core::record::FieldId::new(19180).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?;
     if let Some(member) = value.performance_insights_retention_period.as_ref().filter(|_| !exclusions.contains(field_id) && !excluded_fields.contains(&field_id.value())) {
-        fields.extend(std::iter::once((inventory_core::record::Key::Field(field_id), super::output_shapes_001::convert_shape_0043(member, next_depth)?)));
+        fields.extend(std::iter::once((inventory_core::record::Key::Field(field_id), super::output_shapes_001::convert_shape_0044(member, next_depth)?)));
     }
     let field_id = inventory_core::record::FieldId::new(19641).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?;
     if let Some(member) = value.port.as_ref().filter(|_| !exclusions.contains(field_id) && !excluded_fields.contains(&field_id.value())) {
-        fields.extend(std::iter::once((inventory_core::record::Key::Field(field_id), super::output_shapes_001::convert_shape_0043(member, next_depth)?)));
+        fields.extend(std::iter::once((inventory_core::record::Key::Field(field_id), super::output_shapes_001::convert_shape_0044(member, next_depth)?)));
     }
     let field_id = inventory_core::record::FieldId::new(19812).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?;
     if let Some(member) = value.preferred_backup_window.as_ref().filter(|_| !exclusions.contains(field_id) && !excluded_fields.contains(&field_id.value())) {
@@ -425,11 +425,11 @@ pub(crate) fn convert_shape_0010(value: &aws_sdk_rds::types::DbCluster, depth: u
     }
     let field_id = inventory_core::record::FieldId::new(20962).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?;
     if let Some(member) = value.rds_custom_cluster_configuration.as_ref().filter(|_| !exclusions.contains(field_id) && !excluded_fields.contains(&field_id.value())) {
-        fields.extend(std::iter::once((inventory_core::record::Key::Field(field_id), super::output_shapes_002::convert_shape_0054(member, next_depth, exclusions, excluded_fields)?)));
+        fields.extend(std::iter::once((inventory_core::record::Key::Field(field_id), super::output_shapes_002::convert_shape_0055(member, next_depth, exclusions, excluded_fields)?)));
     }
     let field_id = inventory_core::record::FieldId::new(21010).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?;
     if let Some(member) = value.read_replica_identifiers.as_ref().filter(|_| !exclusions.contains(field_id) && !excluded_fields.contains(&field_id.value())) {
-        fields.extend(std::iter::once((inventory_core::record::Key::Field(field_id), super::output_shapes_002::convert_shape_0055(member, next_depth)?)));
+        fields.extend(std::iter::once((inventory_core::record::Key::Field(field_id), super::output_shapes_002::convert_shape_0056(member, next_depth)?)));
     }
     let field_id = inventory_core::record::FieldId::new(21019).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?;
     if let Some(member) = value.reader_endpoint.as_ref().filter(|_| !exclusions.contains(field_id) && !excluded_fields.contains(&field_id.value())) {
@@ -441,7 +441,7 @@ pub(crate) fn convert_shape_0010(value: &aws_sdk_rds::types::DbCluster, depth: u
     }
     let field_id = inventory_core::record::FieldId::new(23689).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?;
     if let Some(member) = value.scaling_configuration_info.as_ref().filter(|_| !exclusions.contains(field_id) && !excluded_fields.contains(&field_id.value())) {
-        fields.extend(std::iter::once((inventory_core::record::Key::Field(field_id), super::output_shapes_002::convert_shape_0058(member, next_depth, exclusions, excluded_fields)?)));
+        fields.extend(std::iter::once((inventory_core::record::Key::Field(field_id), super::output_shapes_002::convert_shape_0059(member, next_depth, exclusions, excluded_fields)?)));
     }
     let field_id = inventory_core::record::FieldId::new(24444).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?;
     if let Some(member) = value.serverless_v2_platform_version.as_ref().filter(|_| !exclusions.contains(field_id) && !excluded_fields.contains(&field_id.value())) {
@@ -449,7 +449,7 @@ pub(crate) fn convert_shape_0010(value: &aws_sdk_rds::types::DbCluster, depth: u
     }
     let field_id = inventory_core::record::FieldId::new(24447).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?;
     if let Some(member) = value.serverless_v2_scaling_configuration.as_ref().filter(|_| !exclusions.contains(field_id) && !excluded_fields.contains(&field_id.value())) {
-        fields.extend(std::iter::once((inventory_core::record::Key::Field(field_id), super::output_shapes_002::convert_shape_0059(member, next_depth, exclusions, excluded_fields)?)));
+        fields.extend(std::iter::once((inventory_core::record::Key::Field(field_id), super::output_shapes_002::convert_shape_0060(member, next_depth, exclusions, excluded_fields)?)));
     }
     let field_id = inventory_core::record::FieldId::new(26218).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?;
     if let Some(member) = value.status.as_ref().filter(|_| !exclusions.contains(field_id) && !excluded_fields.contains(&field_id.value())) {
@@ -465,11 +465,11 @@ pub(crate) fn convert_shape_0010(value: &aws_sdk_rds::types::DbCluster, depth: u
     }
     let field_id = inventory_core::record::FieldId::new(26348).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?;
     if let Some(member) = value.storage_encryption_type.as_ref().filter(|_| !exclusions.contains(field_id) && !excluded_fields.contains(&field_id.value())) {
-        fields.extend(std::iter::once((inventory_core::record::Key::Field(field_id), super::output_shapes_002::convert_shape_0061(member, next_depth)?)));
+        fields.extend(std::iter::once((inventory_core::record::Key::Field(field_id), super::output_shapes_002::convert_shape_0062(member, next_depth)?)));
     }
     let field_id = inventory_core::record::FieldId::new(26373).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?;
     if let Some(member) = value.storage_throughput.as_ref().filter(|_| !exclusions.contains(field_id) && !excluded_fields.contains(&field_id.value())) {
-        fields.extend(std::iter::once((inventory_core::record::Key::Field(field_id), super::output_shapes_001::convert_shape_0043(member, next_depth)?)));
+        fields.extend(std::iter::once((inventory_core::record::Key::Field(field_id), super::output_shapes_001::convert_shape_0044(member, next_depth)?)));
     }
     let field_id = inventory_core::record::FieldId::new(26376).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?;
     if let Some(member) = value.storage_type.as_ref().filter(|_| !exclusions.contains(field_id) && !excluded_fields.contains(&field_id.value())) {
@@ -477,11 +477,11 @@ pub(crate) fn convert_shape_0010(value: &aws_sdk_rds::types::DbCluster, depth: u
     }
     let field_id = inventory_core::record::FieldId::new(27092).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?;
     if let Some(member) = value.tag_list.as_ref().filter(|_| !exclusions.contains(field_id) && !excluded_fields.contains(&field_id.value())) {
-        fields.extend(std::iter::once((inventory_core::record::Key::Field(field_id), super::output_shapes_002::convert_shape_0066(member, next_depth, exclusions, excluded_fields)?)));
+        fields.extend(std::iter::once((inventory_core::record::Key::Field(field_id), super::output_shapes_002::convert_shape_0067(member, next_depth, exclusions, excluded_fields)?)));
     }
     let field_id = inventory_core::record::FieldId::new(29114).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?;
     if let Some(member) = value.upgrade_rollout_order.as_ref().filter(|_| !exclusions.contains(field_id) && !excluded_fields.contains(&field_id.value())) {
-        fields.extend(std::iter::once((inventory_core::record::Key::Field(field_id), super::output_shapes_002::convert_shape_0068(member, next_depth)?)));
+        fields.extend(std::iter::once((inventory_core::record::Key::Field(field_id), super::output_shapes_002::convert_shape_0069(member, next_depth)?)));
     }
     let field_id = inventory_core::record::FieldId::new(29543).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?;
     if let Some(member) = value.vpc_networking_enabled.as_ref().filter(|_| !exclusions.contains(field_id) && !excluded_fields.contains(&field_id.value())) {
@@ -489,7 +489,7 @@ pub(crate) fn convert_shape_0010(value: &aws_sdk_rds::types::DbCluster, depth: u
     }
     let field_id = inventory_core::record::FieldId::new(30153).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?;
     if let Some(member) = value.vpc_security_groups.as_ref().filter(|_| !exclusions.contains(field_id) && !excluded_fields.contains(&field_id.value())) {
-        fields.extend(std::iter::once((inventory_core::record::Key::Field(field_id), super::output_shapes_002::convert_shape_0072(member, next_depth, exclusions, excluded_fields)?)));
+        fields.extend(std::iter::once((inventory_core::record::Key::Field(field_id), super::output_shapes_002::convert_shape_0073(member, next_depth, exclusions, excluded_fields)?)));
     }
     Ok(inventory_core::record::Value::Map(fields))
 }
@@ -514,7 +514,7 @@ pub(crate) fn convert_shape_0011(value: &aws_sdk_rds::types::DbClusterMember, de
     }
     let field_id = inventory_core::record::FieldId::new(20320).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?;
     if let Some(member) = value.promotion_tier.as_ref().filter(|_| !exclusions.contains(field_id) && !excluded_fields.contains(&field_id.value())) {
-        fields.extend(std::iter::once((inventory_core::record::Key::Field(field_id), super::output_shapes_001::convert_shape_0043(member, next_depth)?)));
+        fields.extend(std::iter::once((inventory_core::record::Key::Field(field_id), super::output_shapes_001::convert_shape_0044(member, next_depth)?)));
     }
     Ok(inventory_core::record::Value::Map(fields))
 }

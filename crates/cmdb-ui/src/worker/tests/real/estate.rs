@@ -109,7 +109,7 @@ fn given_a_relationship_to_an_excluded_record_when_estate_is_built_then_only_edg
         let mut deployed: Vec<_> = rows.into_iter().filter(|row| row.id != "c").collect();
         deployed.sort_by(|left, right| left.id.cmp(&right.id));
         assert_eq!(listed, deployed);
-        assert_eq!(estate.nodes, deployed);
+        assert_eq!(estate.nodes.as_slice(), deployed.as_slice());
         assert_eq!((estate.excluded, estate.unclassified), (1, 0));
         let kept = ui_edge(&kept)?;
         assert!(!estate.edges.is_empty());
@@ -154,8 +154,6 @@ fn given_parallel_relationships_and_containment_when_estate_is_built_then_each_p
             )
             .await?;
         let pool = sqlx::PgPool::connect(fixture.url()).await?;
-        // Populate the persisted reverse relationship without changing the
-        // writer fixture's reviewed catalog for this reader-side regression.
         let inserted = sqlx::query(
             "INSERT INTO inventory.edges \
              SELECT to_account, to_region, to_kind, to_id, \
@@ -167,8 +165,6 @@ fn given_parallel_relationships_and_containment_when_estate_is_built_then_each_p
         .execute(&pool)
         .await?;
         assert_eq!(inserted.rows_affected(), 1, "reverse relationship fixture");
-        // d within b twice (two listing scopes); b within a, which a recorded
-        // relationship already joins; c is excluded; a within itself.
         for (child, parent, scope) in [
             (&d, &b, b"one".as_slice()),
             (&d, &b, b"two".as_slice()),

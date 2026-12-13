@@ -58,7 +58,7 @@ pub struct ServeArgs {
     #[arg(
         long,
         env = "INVENTORY_SWEEP_POOL_IDLE_PER_HOST",
-        help = "Idle connections per endpoint (default: the connection limit, up to 16)"
+        help = "Optional idle connection limit per endpoint (default unlimited)"
     )]
     pub pool_idle_per_host: Option<usize>,
 }

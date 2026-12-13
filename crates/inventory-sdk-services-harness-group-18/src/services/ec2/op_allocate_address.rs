@@ -37,7 +37,7 @@ pub(super) fn convert_allocate_address(output: &aws_sdk_ec2::operation::allocate
     }
     let field_id = inventory_core::record::FieldId::new(8254).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?;
     if let Some(member) = output.domain.as_ref().filter(|_| !exclusions.contains(field_id) && !excluded_fields.contains(&field_id.value())) {
-        fields.extend(std::iter::once((inventory_core::record::Key::Field(field_id), super::shared::output_shapes_000::convert_shape_0015(member, 0)?)));
+        fields.extend(std::iter::once((inventory_core::record::Key::Field(field_id), super::shared::output_shapes_000::convert_shape_0025(member, 0)?)));
     }
     let field_id = inventory_core::record::FieldId::new(17244).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?;
     if let Some(member) = output.network_border_group.as_ref().filter(|_| !exclusions.contains(field_id) && !excluded_fields.contains(&field_id.value())) {
@@ -58,7 +58,7 @@ pub(super) fn convert_allocate_address(output: &aws_sdk_ec2::operation::allocate
 pub(super) async fn invoke(context: &Context, input: Value) -> Result<Page, SdkServiceError> {
     let client = super::client(context)?;
     let builder = client.allocate_address();
-let fields = inventory_sdk_runtime::operation_input_fields(&input, &[668, 6364, 8254, 8393, 13641, 17244, 20557, 27109])?;
+let fields = inventory_sdk_runtime::operation_input_fields_sorted(&input, &[668, 6364, 8254, 8393, 13641, 17244, 20557, 27109])?;
 let builder = match fields.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(668).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_address(Some(convert_publicipaddress_5075626c6963497041646472657373_15(field_value)?)), None => builder, };
 let builder = match fields.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(6364).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_customer_owned_ipv4_pool(Some(convert_string_537472696e67_6(field_value)?)), None => builder, };
 let builder = match fields.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(8254).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_domain(Some(convert_domaintype_446f6d61696e54797065_10(field_value)?)), None => builder, };

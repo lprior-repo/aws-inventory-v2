@@ -26,4 +26,4 @@ pub use model::*;
 pub use options::{Options, OptionsSpec};
 pub use report::Report;
 pub use server::{Server, ServerSignals};
-pub use store::{Claim, ControlStore, Lease};
+pub use store::{Claim, ClaimProgress, ControlStore, Lease};

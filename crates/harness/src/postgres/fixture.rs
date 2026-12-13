@@ -69,7 +69,6 @@ pub(super) async fn run(program: &str, args: &[String]) -> Result<ExitCode, Harn
         .append_pair("sslmode", "verify-full")
         .append_pair("sslrootcert", ca);
 
-    // Do not cancel pg_ctl while it may be forking the postmaster.
     let start = checked(
         pg_ctl(&data)
             .arg("-l")
@@ -185,7 +184,9 @@ async fn initialize(
         "hostssl all all 127.0.0.1/32 scram-sha-256\n",
     )?;
     let preload = if statements {
-        "shared_preload_libraries = 'pg_stat_statements'\n"
+        // The synthetic 5,000-kind catalog generates a distinct DDL entry
+        // per table. Leave headroom for the setup and commit statements.
+        "shared_preload_libraries = 'pg_stat_statements'\npg_stat_statements.max = 20000\n"
     } else {
         ""
     };

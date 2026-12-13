@@ -70,6 +70,15 @@ pub(crate) fn write_aws_throttling(
         .iter()
         .filter(|limit| limit.throttles > 0)
         .try_for_each(|limit| write_bucket(output, limit))?;
+    for limit in limits {
+        if limit.cooldown_remaining_ms != 0 || limit.longest_retry_chain_ms != 0 {
+            writeln!(
+                output,
+                "bucket={} cooldown_remaining_ms={} longest_retry_chain_ms={}",
+                limit.bucket, limit.cooldown_remaining_ms, limit.longest_retry_chain_ms
+            )?;
+        }
+    }
     let never_throttled = limits.iter().filter(|limit| limit.throttles == 0).count();
     writeln!(output, "Never-throttled buckets: {never_throttled}")?;
     writeln!(

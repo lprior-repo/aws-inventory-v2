@@ -112,7 +112,6 @@ impl Config {
                 }
                 secs
             }
-            // Not given: 240 s, clamped to the deadline minus 10 s (at least 10 s).
             None => 240_u64.min(cli.deadline_secs.saturating_sub(10).max(10)),
         };
         if !(1..=64).contains(&cli.writers) {

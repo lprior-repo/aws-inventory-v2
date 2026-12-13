@@ -35,8 +35,17 @@ impl ProjectionStore for PgStore {
     async fn drain_projection(&self, limit: u16) -> Result<Vec<PendingProjection>, StoreError> {
         outbox::drain(self, limit).await
     }
+    async fn isolated_resources(
+        &self,
+        keys: &[&inventory_core::inventory::ResourceKey],
+    ) -> Result<Vec<crate::inventory::ProjectionResource>, StoreError> {
+        projection_read::isolated(self, keys).await
+    }
     async fn ack_projection(&self, ack: ProjectionAck) -> Result<u64, StoreError> {
         outbox::ack(self, ack, None).await
+    }
+    async fn ack_projection_batch(&self, acks: &[ProjectionAck]) -> Result<u64, StoreError> {
+        outbox::ack_batch(self, acks).await
     }
     async fn ack_projection_rebuild(
         &self,

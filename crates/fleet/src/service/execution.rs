@@ -1,5 +1,5 @@
 use inventory_control::{
-    Claim, ControlStore, Error, JobState, Lease, Report, Result, ServerSignals,
+    Claim, ClaimProgress, ControlStore, Error, JobState, Lease, Report, Result, ServerSignals,
 };
 use inventory_fleet_core::{FleetPlan, Shard};
 use serde::Serialize;
@@ -36,20 +36,24 @@ pub(super) async fn jobs(
         if abort.is_cancelled() || signals.draining.is_cancelled() {
             return Ok(summary);
         }
-        let claim = match monitor::bounded(store, store.claim(lease)).await {
+        let claim = match monitor::bounded(store, store.claim_progress(lease)).await {
             Ok(value) => value,
             Err(Error::Draining) => return Ok(summary),
             Err(error) => return Err(error),
         };
-        let Some(claim) = claim else {
-            tokio::select! {
-                biased;
-                ()=abort.cancelled()=>return Ok(summary),
-                ()=signals.draining.cancelled()=>return Ok(summary),
-                ()=signals.wake.notified()=>{},
-                ()=tokio::time::sleep(store.options().queue_poll_interval())=>{},
+        let claim = match claim {
+            ClaimProgress::Claimed(claim) => claim,
+            ClaimProgress::Retired => continue,
+            ClaimProgress::Idle => {
+                tokio::select! {
+                    biased;
+                    ()=abort.cancelled()=>return Ok(summary),
+                    ()=signals.draining.cancelled()=>return Ok(summary),
+                    ()=signals.wake.notified()=>{},
+                    ()=tokio::time::sleep(store.options().queue_poll_interval())=>{},
+                }
+                continue;
             }
-            continue;
         };
         let state = execute(plan, shard, runner, store, lease, &claim, abort).await?;
         summary.jobs_finished = increment(summary.jobs_finished)?;

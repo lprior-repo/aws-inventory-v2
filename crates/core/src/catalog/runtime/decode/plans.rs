@@ -72,14 +72,14 @@ fn plan<'a>(
     value: ValueRef<'_>,
     cache: &mut IdentityPatternCache<'a>,
 ) -> Result<CallablePlan<'a>, RuntimeCatalogError> {
-    let fields = map(value)?;
-    quota::fields(version, fields)?;
-    let service_name = metadata::text(fields, 1)?;
-    let operation_name = metadata::text(fields, 2)?;
+    let fields = metadata::IndexedFields::<27>::new(map(value)?)?;
+    quota::fields(version, &fields)?;
+    let service_name = fields.text(1)?;
+    let operation_name = fields.text(2)?;
     let (service, operation) = services.operation(&service_name, &operation_name)?;
     decode_plan(
         version,
-        fields,
+        &fields,
         service,
         operation,
         service_name,
@@ -89,26 +89,27 @@ fn plan<'a>(
 }
 fn decode_plan<'a>(
     version: i64,
-    fields: crate::record::MapRef<'_>,
+    fields: &metadata::IndexedFields<'_, 27>,
     service: crate::catalog::Service<'a>,
     operation: crate::catalog::Operation<'a>,
     service_name: String,
     operation_name: String,
     cache: &mut IdentityPatternCache<'a>,
 ) -> Result<CallablePlan<'a>, RuntimeCatalogError> {
-    let kind = Kind::parse(&metadata::text(fields, 3)?)?;
-    let items = selection::item(version, metadata::map_field(fields, 5)?)?;
-    let tags = tags::read(fields, service, operation, &items)?;
+    let kind = Kind::parse(&fields.text(3)?)?;
+    let items = selection::item(version, fields.map_field(5)?)?;
+    let tags = tags::read_indexed(fields, service, operation, &items)?;
     let emission = selection::emission(fields)?;
-    let effective_emission = match fields.get_field(FieldId::new(25)?)? {
+    let effective_emission = match fields.get(25)? {
         None | Some(ValueRef::Int(0)) => emission,
         Some(ValueRef::Int(1)) => super::super::Emission::WorkOnly,
         _ => return Err(RuntimeCatalogError::Capability),
     };
     let (purpose, identity, exclusions) =
         plan_base(fields, service, operation, &items, effective_emission)?;
-    let protocol = protocol(metadata::integer(fields, 13)?)?;
-    let (projection, classification) = capabilities::read(fields, service, operation, &items)?;
+    let protocol = protocol(fields.integer(13)?)?;
+    let (projection, classification) =
+        capabilities::read_indexed(fields, service, operation, &items)?;
     let resources = super::super::types::ResourceEmissions::new(
         super::super::types::ResourceEmissionPlan::primary(
             &kind,
@@ -129,21 +130,21 @@ fn decode_plan<'a>(
         service,
         operation,
         kind,
-        scope: scope(metadata::integer(fields, 4)?)?,
+        scope: scope(fields.integer(4)?)?,
         items,
         identity,
         tags,
-        bindings: bindings(metadata::list(fields, 7)?)?.into_boxed_slice(),
-        skips: skips::read(fields)?,
-        pagination: page(version, metadata::map_field(fields, 8)?)?,
+        bindings: bindings(fields.list(7)?)?.into_boxed_slice(),
+        skips: skips::read_indexed(fields)?,
+        pagination: page(version, fields.map_field(8)?)?,
         exclusions,
-        endpoint: endpoint(metadata::map_field(fields, 10)?)?,
-        review: review(metadata::map_field(fields, 11)?)?,
+        endpoint: endpoint(fields.map_field(10)?)?,
+        review: review(fields.map_field(11)?)?,
         purpose,
         protocol,
         facet_precedence: 0,
-        routing: routing::read(fields)?,
-        branches: routing::branches(fields)?,
+        routing: routing::read_indexed(fields)?,
+        branches: routing::branches_indexed(fields)?,
         projection,
         classification,
         identity_text: compiled_identity_text(service, operation, &resources, cache)?,
@@ -157,24 +158,24 @@ fn decode_plan<'a>(
 }
 
 fn plan_base(
-    fields: crate::record::MapRef<'_>,
+    fields: &metadata::IndexedFields<'_, 27>,
     service: crate::catalog::Service<'_>,
     operation: crate::catalog::Operation<'_>,
     items: &ItemPlan,
     emission: super::super::Emission,
 ) -> Result<(PlanPurpose, IdentityPlan, Exclusions), RuntimeCatalogError> {
     let purpose = plan_purpose(fields, service, operation)?;
-    let identity = identity_for(metadata::map_field(fields, 6)?, &purpose, emission)?;
+    let identity = identity_for(fields.map_field(6)?, &purpose, emission)?;
     let exclusions = plan_exclusions(fields, service, operation, items)?;
     Ok((purpose, identity, exclusions))
 }
 
 fn plan_purpose(
-    fields: crate::record::MapRef<'_>,
+    fields: &metadata::IndexedFields<'_, 27>,
     service: crate::catalog::Service<'_>,
     operation: crate::catalog::Operation<'_>,
 ) -> Result<PlanPurpose, RuntimeCatalogError> {
-    let fields = metadata::map_field(fields, 12)?;
+    let fields = fields.map_field(12)?;
     if metadata::integer(fields, 1)? == 3 {
         Ok(PlanPurpose::TagEndpoint(tag_endpoint::read(
             fields, service, operation,
@@ -185,18 +186,19 @@ fn plan_purpose(
 }
 
 fn plan_exclusions(
-    fields: crate::record::MapRef<'_>,
+    fields: &metadata::IndexedFields<'_, 27>,
     service: crate::catalog::Service<'_>,
     operation: crate::catalog::Operation<'_>,
     items: &ItemPlan,
 ) -> Result<Exclusions, RuntimeCatalogError> {
-    validation::exclusions(service, operation, items, metadata::list(fields, 9)?)?;
+    let exclusions_list = fields.list(9)?;
+    validation::exclusions(service, operation, items, exclusions_list)?;
     map_exclusions::read(
-        fields,
+        fields.map(),
         service,
         operation,
         items,
-        exclusions(metadata::list(fields, 9)?)?,
+        exclusions(exclusions_list)?,
     )
 }
 
@@ -235,8 +237,9 @@ fn identity_for(
         PlanPurpose::TagEndpoint(_) | PlanPurpose::EndpointDiscovery
     ) || emission == super::super::Emission::DiscoveryOnly
     {
-        metadata::only_fields(fields, &[1, 2])?;
-        if metadata::integer(fields, 1)? != 2 || metadata::list(fields, 2)?.count()? != 0 {
+        let fields = metadata::IndexedFields::<2>::new(fields)?;
+        fields.only_fields(&[1, 2])?;
+        if fields.integer(1)? != 2 || fields.list(2)?.count()? != 0 {
             return Err(RuntimeCatalogError::Capability);
         }
         return Ok(IdentityPlan::Key(Box::new([])));
@@ -257,29 +260,28 @@ fn item_plan(
     version: i64,
     map_value: crate::record::MapRef<'_>,
 ) -> Result<ItemPlan, RuntimeCatalogError> {
-    let tag = metadata::integer(map_value, 1)?;
-    metadata::only_fields(map_value, &[1, 2, 3, 4])?;
-    let path_absent = map_value.get_field(FieldId::new(2)?)?.is_none();
-    let item_absent = map_value.get_field(FieldId::new(3)?)?.is_none();
-    let owner_absent = map_value.get_field(FieldId::new(4)?)?.is_none();
+    let map_value = metadata::IndexedFields::<4>::new(map_value)?;
+    let tag = map_value.integer(1)?;
+    map_value.only_fields(&[1, 2, 3, 4])?;
+    let path_absent = map_value.get(2)?.is_none();
+    let item_absent = map_value.get(3)?.is_none();
+    let owner_absent = map_value.get(4)?.is_none();
     match tag {
         0 if path_absent && item_absent && owner_absent => Ok(ItemPlan::Root),
         1 if item_absent && owner_absent => {
-            metadata::only_fields(map_value, &[1, 2])?;
-            Ok(ItemPlan::Path(metadata::id_path(metadata::list(
-                map_value, 2,
-            )?)?))
+            map_value.only_fields(&[1, 2])?;
+            Ok(ItemPlan::Path(metadata::id_path(map_value.list(2)?)?))
         }
         8 if version >= 6 => {
-            metadata::only_fields(map_value, &[1, 2, 3, 4])?;
+            map_value.only_fields(&[1, 2, 3, 4])?;
             Ok(ItemPlan::Nested {
-                parents: metadata::id_path(metadata::list(map_value, 2)?)?,
-                items: FieldId::new(positive_u32(metadata::integer(map_value, 3)?)?)?,
-                owner: FieldId::new(positive_u32(metadata::integer(map_value, 4)?)?)?,
+                parents: metadata::id_path(map_value.list(2)?)?,
+                items: FieldId::new(positive_u32(map_value.integer(3)?)?)?,
+                owner: FieldId::new(positive_u32(map_value.integer(4)?)?)?,
             })
         }
         0 => {
-            metadata::only_fields(map_value, &[1])?;
+            map_value.only_fields(&[1])?;
             Ok(ItemPlan::Root)
         }
         _ => Err(RuntimeCatalogError::Capability),

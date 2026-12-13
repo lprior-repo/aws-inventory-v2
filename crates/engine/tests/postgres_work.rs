@@ -125,6 +125,25 @@ async fn concurrent_seed(store: &PgStore, _: &PgPool, url: &str) -> TestResult {
 
 #[tokio::test]
 #[ignore = "requires INVENTORY_POSTGRES_URL"]
+async fn postgres_work_given_fresh_seed_when_inserted_then_last_complete_uses_sentinel()
+-> TestResult {
+    run(fresh_seed_sentinel).await
+}
+
+async fn fresh_seed_sentinel(store: &PgStore, pool: &PgPool, _: &str) -> TestResult {
+    let item = work("fresh", "us-east-1")?;
+    store.seed_works(std::slice::from_ref(&item)).await?;
+    let last_complete: i64 =
+        sqlx::query_scalar("SELECT last_complete FROM inventory.work_queue WHERE sweep_id=$1")
+            .bind(item.sweep().as_str())
+            .fetch_one(pool)
+            .await?;
+    assert_eq!(last_complete, -1);
+    Ok(())
+}
+
+#[tokio::test]
+#[ignore = "requires INVENTORY_POSTGRES_URL"]
 async fn postgres_work_given_manifests_when_resumed_then_checked() -> TestResult {
     run(resume).await
 }
@@ -303,6 +322,14 @@ async fn check_expired(
             .await,
         Err(StoreError::StaleLease)
     ));
+    // The failed finish drops its SQLx transaction. Wait for its asynchronous
+    // rollback to release the row before the next SKIP LOCKED claim.
+    let state: i64 =
+        sqlx::query_scalar("SELECT state FROM inventory.work_queue WHERE sweep_id=$1 FOR UPDATE")
+            .bind(sweep.as_str())
+            .fetch_one(pool)
+            .await?;
+    assert_eq!(state, 0);
     Ok(())
 }
 
@@ -432,5 +459,179 @@ async fn unavailable_regions(store: &PgStore, pool: &PgPool, _: &str) -> TestRes
             ),
         ]
     );
+    Ok(())
+}
+
+#[tokio::test]
+#[ignore = "requires INVENTORY_POSTGRES_URL"]
+async fn authority_upgrade_keeps_legacy_rows_and_accepts_new_writes() -> TestResult {
+    run(upgrade_authority).await
+}
+
+async fn upgrade_authority(store: &PgStore, pool: &PgPool, url: &str) -> TestResult {
+    store.seed_works(&[work("upgrade", "us-east-1")?]).await?;
+    sqlx::query("ALTER TABLE inventory.work_queue DROP COLUMN authority_key")
+        .execute(pool)
+        .await?;
+    let reopened = catalog_store::open_store(url, PgWriteConfig::default()).await?;
+    reopened
+        .seed_works(&[work("upgrade", "us-east-2")?])
+        .await?;
+    let counts: (i64, i64) = sqlx::query_as(
+        "SELECT count(*) FILTER (WHERE authority_key IS NULL),
+                count(*) FILTER (WHERE authority_key=''::bytea)
+         FROM inventory.work_queue WHERE sweep_id='upgrade'",
+    )
+    .fetch_one(pool)
+    .await?;
+    assert_eq!(counts, (1, 1));
+    for _ in 0..2 {
+        let lease = claim(&reopened, "upgrade", 100).await?;
+        reopened
+            .finish_scope(lease, ScopeOutcome::Complete, 101, None)
+            .await?;
+    }
+    let summary = reopened
+        .sweep_summary(&SweepId::new("upgrade".to_owned())?)
+        .await?;
+    assert_eq!(summary.complete_scopes, 2);
+    reopened.close().await;
+    Ok(())
+}
+
+#[tokio::test]
+#[ignore = "requires INVENTORY_POSTGRES_URL"]
+async fn seed_priority_and_first_spec_survive_history_and_chunk_boundaries() -> TestResult {
+    run(async |store, pool, _| {
+        let previous = work("earlier", "us-east-1")?;
+        store.seed_works(&[previous]).await?;
+        let lease = claim(store, "earlier", 50).await?;
+        store.finish_scope(lease, ScopeOutcome::Complete, 77, None).await?;
+        let repeated = work("later","us-east-1")?;
+        let mut batch = vec![repeated.clone(); 5_000];
+        let mut excluded = repeated;
+        excluded.mark_region_unavailable();
+        batch.push(excluded);
+        batch.push(work("later","us-west-1")?);
+        store.seed_works(&batch).await?;
+        let priority: Vec<(i64,i64)> = sqlx::query_as(
+            "SELECT last_complete,state FROM inventory.work_queue WHERE sweep_id='later' ORDER BY last_complete",
+        ).fetch_all(pool).await?;
+        assert_eq!(priority, [(-1,0),(77,0)]);
+        let lease = claim(store, "later", 99).await?;
+        assert_eq!(lease.scope().region().as_str(),"us-west-1");
+        Ok(())
+    }).await
+}
+
+#[tokio::test]
+#[ignore = "requires INVENTORY_POSTGRES_URL"]
+async fn mixed_sweeps_cannot_seed_each_others_work() -> TestResult {
+    run(async |store, pool, _| {
+        let mixed = [work("one", "us-east-1")?, work("two", "us-west-1")?];
+        assert!(matches!(
+            store.seed_works(&mixed).await,
+            Err(StoreError::Invalid(
+                "batch work items must share one sweep and account"
+            ))
+        ));
+        let count: i64 = sqlx::query_scalar("SELECT count(*) FROM inventory.work_queue")
+            .fetch_one(pool)
+            .await?;
+        assert_eq!(count, 0);
+        Ok(())
+    })
+    .await
+}
+
+#[tokio::test]
+#[ignore = "requires INVENTORY_POSTGRES_URL and preloaded pg_stat_statements"]
+async fn standalone_claim_only_counts_depth_when_requested_and_work_is_returned() -> TestResult {
+    run(async |store, pool, _| {
+        sqlx::query("CREATE EXTENSION pg_stat_statements")
+            .execute(pool)
+            .await?;
+        let sweep = SweepId::new("count-claims".to_owned())?;
+        store
+            .seed_works(&[
+                work("count-claims", "us-east-1")?,
+                work("count-claims", "us-west-2")?,
+            ])
+            .await?;
+        let mut before = statement_count(pool).await?;
+        for (depth, expected_rows, expected_depth) in
+            [(false, 1, None), (true, 1, Some(2)), (true, 0, None)]
+        {
+            let claimed = if depth {
+                store.claim_batch_with_depth(&sweep, 100, 60_000, 1).await?
+            } else {
+                store.claim_batch(&sweep, 100, 60_000, 1).await?
+            };
+            let after = statement_count(pool).await?;
+            if claimed.len() != expected_rows
+                || claimed.first().and_then(|lease| lease.pending_work()) != expected_depth
+            {
+                return Err("claim row count or pending depth mismatch".into());
+            }
+            if after.checked_sub(before) != Some(1) {
+                return Err("standalone claim must issue exactly one statement".into());
+            }
+            before = after;
+        }
+        Ok(())
+    })
+    .await
+}
+
+async fn statement_count(pool: &PgPool) -> TestResult<i64> {
+    Ok(sqlx::query_scalar(
+        "SELECT COALESCE(sum(calls),0)::bigint FROM pg_stat_statements
+         WHERE dbid=(SELECT oid FROM pg_database WHERE datname=current_database())
+           AND query NOT IN ('BEGIN','BEGIN ISOLATION LEVEL READ COMMITTED','COMMIT','ROLLBACK')
+           AND query NOT LIKE '%pg_stat_statements%'",
+    )
+    .fetch_one(pool)
+    .await?)
+}
+
+#[tokio::test]
+#[ignore = "requires INVENTORY_POSTGRES_URL"]
+async fn cold_chain_priority_preserves_completion_history_and_scope_identity() -> TestResult {
+    run(cold_chain_order).await
+}
+
+async fn cold_chain_order(store: &PgStore, pool: &PgPool, _: &str) -> TestResult {
+    let mut previous = work("previous", "us-east-1")?;
+    previous.prioritize_cold_start();
+    store
+        .create_sweep_manifest(previous.sweep(), "123456789012")
+        .await?;
+    store.seed_works(&[previous]).await?;
+    store
+        .finish_scope(
+            claim(store, "previous", 1).await?,
+            ScopeOutcome::Complete,
+            42,
+            None,
+        )
+        .await?;
+
+    let mut prior = work("next", "us-east-1")?;
+    prior.prioritize_cold_start();
+    let ordinary = work("next", "us-west-1")?;
+    let mut chain = work("next", "us-west-2")?;
+    chain.prioritize_cold_start();
+    let roots = [prior.clone(), ordinary.clone(), chain.clone()];
+    store.seed_works(&roots).await?;
+    store.seed_works(&roots).await?;
+    let ages: Vec<(i64, bool)> = sqlx::query_as(
+        "SELECT last_complete,early_start FROM inventory.work_queue WHERE sweep_id='next' ORDER BY last_complete,early_start DESC",
+    )
+    .fetch_all(pool)
+    .await?;
+    assert_eq!(ages, [(-1, true), (-1, false), (42, false)]);
+    for expected in [chain, ordinary, prior] {
+        assert_eq!(claim(store, "next", 100).await?.scope(), expected.scope());
+    }
     Ok(())
 }

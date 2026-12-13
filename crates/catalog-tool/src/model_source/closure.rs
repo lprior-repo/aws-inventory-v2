@@ -1,5 +1,5 @@
 use serde::Deserialize;
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, HashSet};
 
 #[derive(Deserialize)]
 struct View {
@@ -79,9 +79,9 @@ pub(super) fn unbound_operations(bytes: &[u8]) -> Result<Vec<String>, serde_json
     let namespaces = pending
         .iter()
         .map(|id| namespace(id))
-        .collect::<BTreeSet<_>>();
-    let mut visited = BTreeSet::new();
-    let mut bound = BTreeSet::new();
+        .collect::<HashSet<_>>();
+    let mut visited = HashSet::new();
+    let mut bound = HashSet::new();
     while let Some(id) = pending.pop() {
         let Some(shape) = view.shapes.get(id).filter(|_| visited.insert(id)) else {
             continue;

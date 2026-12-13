@@ -1,13 +1,21 @@
 pub(super) type Sample = (u64, u64, u64);
 fn validate(samples: &[Sample]) -> Result<(), String> {
-    if samples.first().is_some_and(|sample| sample.0 != 0) {
-        return Err("proxy recording missing origin".into());
+    if samples
+        .first()
+        .is_some_and(|sample| sample.0 != 0 || sample.2 > sample.1)
+    {
+        return Err("invalid proxy recording origin".into());
     }
     samples.windows(2).try_for_each(|pair| {
         let mut pair = pair.iter();
         let a = pair.next().ok_or("missing sample")?;
         let b = pair.next().ok_or("missing sample")?;
-        if b.0 <= a.0 || b.1 < a.1 || b.2 < a.2 || b.2 > b.1 {
+        if b.0 <= a.0
+            || b.1 < a.1
+            || b.2 < a.2
+            || b.2 > b.1
+            || b.2.saturating_sub(a.2) > b.1.saturating_sub(a.1)
+        {
             return Err("nonmonotonic proxy recording".into());
         }
         Ok(())
@@ -83,10 +91,28 @@ pub(super) fn measurements(
             .then_some(end.0))
         })?;
     Ok(vec![
+        ("proxy.peak_admissions_10s", peak_admissions(samples)),
         ("proxy.steady_requests_per_second", steady),
         ("proxy.throttle_ppm_after_30s", share),
         ("proxy.ms_to_90_percent_of_limit", ramp),
     ])
+}
+// Count only complete sample intervals inside a trailing ten-second window.
+// Never interpolate a burst across the boundary to manufacture a pass.
+fn peak_admissions(samples: &[Sample]) -> Option<u64> {
+    if samples.last()?.0 < 10_000 {
+        return None;
+    }
+    samples
+        .iter()
+        .filter_map(|&end| {
+            // Include the measured initial prefix when a delayed tick crosses
+            // the boundary. It gives a lower bound for the complete window.
+            let lower = end.0.saturating_sub(10_000);
+            let index = samples.partition_point(|sample| sample.0 < lower);
+            samples.get(index).map(|&start| admitted(end, start))
+        })
+        .max()
 }
 fn admitted(end: Sample, start: Sample) -> u64 {
     end.1
@@ -97,10 +123,28 @@ fn admitted(end: Sample, start: Sample) -> u64 {
 mod tests {
     use super::*;
     #[test]
+    fn peak_counts_only_observed_admissions_in_a_complete_window() {
+        assert_eq!(peak_admissions(&[(0, 0, 0), (9_999, 30_000, 0)]), None);
+        assert_eq!(
+            peak_admissions(&[(0, 5, 1), (10_000, 24_520, 6)]),
+            Some(24_510)
+        );
+        assert_eq!(
+            peak_admissions(&[(0, 0, 0), (100, 30_000, 0), (10_001, 30_001, 0)]),
+            Some(30_000)
+        );
+        assert!(measurements(&[(0, 0, 1)], 10).is_err());
+        assert!(measurements(&[(0, 100, 0), (1, 101, 2)], 10).is_err());
+        assert_eq!(
+            peak_admissions(&[(0, 0, 0), (1_000, 2, 0), (2_000, 3, 0), (11_001, 30_000, 0)]),
+            Some(29_997)
+        );
+    }
+    #[test]
     fn recorded_log_excludes_early_traffic_and_uses_trailing_windows() -> Result<(), String> {
         let rows = measurements(&[(0, 0, 0), (30_000, 100, 90), (40_000, 103, 91)], 20)?;
         assert_eq!(
-            rows.get(1),
+            rows.get(2),
             Some(&("proxy.throttle_ppm_after_30s", Some(333_333)))
         );
         let rows = measurements(&[(0, 0, 0), (100, 1, 0), (1000, 17, 0), (1100, 19, 0)], 20)?;
@@ -110,10 +154,10 @@ mod tests {
         );
         let rows = measurements(&[(0, 100, 4), (1000, 140, 4), (2000, 150, 4)], 20)?;
         assert_eq!(
-            rows.first(),
+            rows.get(1),
             Some(&("proxy.steady_requests_per_second", Some(10)))
         );
-        assert_eq!(rows.get(1), Some(&("proxy.throttle_ppm_after_30s", None)));
+        assert_eq!(rows.get(2), Some(&("proxy.throttle_ppm_after_30s", None)));
         assert!(measurements(&[(0, 0, 0), (100, 5, 0), (50, 6, 0)], 20).is_err());
         Ok(())
     }
@@ -121,7 +165,7 @@ mod tests {
     fn throttled_replies_are_not_admitted_throughput_or_ramp() -> Result<(), String> {
         let rows = measurements(&[(0, 0, 0), (1000, 100, 100), (2000, 200, 200)], 20)?;
         assert_eq!(
-            rows.first(),
+            rows.get(1),
             Some(&("proxy.steady_requests_per_second", Some(0)))
         );
         assert_eq!(
@@ -134,17 +178,18 @@ mod tests {
     fn boundaries_and_interpolation_are_explicit() -> Result<(), String> {
         assert_eq!(at(&[(0, 0, 0), (2000, 20, 4)], 500)?, (500, 5, 1));
         assert_eq!(
-            measurements(&[(0, 0, 0), (30_000, 20, 1)], 20)?.get(1),
+            measurements(&[(0, 0, 0), (30_000, 20, 1)], 20)?.get(2),
             Some(&("proxy.throttle_ppm_after_30s", None))
         );
         assert_eq!(
-            measurements(&[(0, 0, 0), (31_000, 0, 0)], 20)?.get(1),
+            measurements(&[(0, 0, 0), (31_000, 0, 0)], 20)?.get(2),
             Some(&("proxy.throttle_ppm_after_30s", None))
         );
         assert!(measurements(&[(0, 0, 0), (31_000, 1, 2)], 20).is_err());
         assert_eq!(
             measurements(&[(0, 5, 1)], 20)?,
             vec![
+                ("proxy.peak_admissions_10s", None),
                 ("proxy.steady_requests_per_second", None),
                 ("proxy.throttle_ppm_after_30s", None),
                 ("proxy.ms_to_90_percent_of_limit", None),

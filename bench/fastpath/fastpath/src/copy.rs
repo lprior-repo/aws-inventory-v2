@@ -108,34 +108,12 @@ impl CopyBuf {
         let len = body + prefix.is_some() as usize;
         let wire = i32::try_from(len).map_err(|_| DecodeError::TooLarge)?;
         assert!(end <= src.len());
-        self.buf.reserve(4 + len + 64);
-        let at = self.buf.len();
-        // SAFETY: capacity >= at + 4 + len + 64 (reserved above), so every
-        // store below stays inside the allocation; the wild loads are taken only
-        // when start + chunks*32 <= src.len(); set_len covers exactly the bytes written.
-        unsafe {
-            let mut d = self.buf.as_mut_ptr().add(at);
-            (d as *mut [u8; 4]).write_unaligned(wire.to_be_bytes());
-            d = d.add(4);
-            if let Some(p) = prefix {
-                d.write(p);
-                d = d.add(1);
-            }
-            let s = src.as_ptr().add(start);
-            // Round up to whole 32-byte chunks; the overrun (< 32 bytes) lands in
-            // the reserved slack (+64) and is either overwritten or past set_len.
-            let chunks = body.div_ceil(32);
-            if body <= 256 && start + chunks * 32 <= src.len() {
-                for k in 0..chunks {
-                    let o = k * 32;
-                    let block = (s.add(o) as *const [u8; 32]).read_unaligned();
-                    (d.add(o) as *mut [u8; 32]).write_unaligned(block);
-                }
-            } else {
-                std::ptr::copy_nonoverlapping(s, d, body);
-            }
-            self.buf.set_len(at + 4 + len);
+        self.buf.reserve(4 + len);
+        self.buf.extend_from_slice(&wire.to_be_bytes());
+        if let Some(prefix) = prefix {
+            self.buf.push(prefix);
         }
+        self.buf.extend_from_slice(&src[start..end]);
         Ok(())
     }
 
@@ -775,6 +753,34 @@ mod tests {
         let mut torn = CopyBuf::with_capacity(64);
         torn.buf.extend_from_slice(&tuple(&[Some(b"abc")])[..5]);
         assert!(retain_tuples_where(&torn, 0, b"abc", &mut dst).is_err());
+    }
+
+    #[test]
+    fn safe_field_copy_matches_binary_copy_bytes_at_boundaries() {
+        for len in [0, 1, 31, 32, 33, 255, 256] {
+            let source: Vec<_> = (0..len).map(|index| (index % 251) as u8).collect();
+            let mut out = CopyBuf::with_capacity(HEADER.len() + len + 8);
+            out.field(Some(0x7f), &source, 0, source.len())
+                .expect("bounded field");
+
+            let mut expected = (i32::try_from(len + 1).expect("test bound"))
+                .to_be_bytes()
+                .to_vec();
+            expected.push(0x7f);
+            expected.extend_from_slice(&source);
+            assert_eq!(out.tuples(), expected.as_slice(), "field length {len}");
+        }
+
+        let source = b"prefix-payload-suffix";
+        let start = b"prefix-".len();
+        let end = source.len() - b"-suffix".len();
+        let mut out = CopyBuf::with_capacity(32);
+        out.field(None, source, start, end).expect("source slice");
+        let mut expected = (i32::try_from(end - start).expect("test bound"))
+            .to_be_bytes()
+            .to_vec();
+        expected.extend_from_slice(&source[start..end]);
+        assert_eq!(out.tuples(), expected.as_slice());
     }
 
     #[test]

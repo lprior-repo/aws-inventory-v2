@@ -22,8 +22,6 @@ pub(super) fn derive(
     let required = model
         .required_paths(operation, &BTreeSet::new())
         .map_err(str::to_owned)?;
-    // The reviewed ListDatasets expansion is itself bound to ListFlywheels.
-    // Ordinary name matching only considers enumerations.
     if service == "comprehend" && operation == "DescribeDataset" {
         let parent = "ListDatasets";
         return parents

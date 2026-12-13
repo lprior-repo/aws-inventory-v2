@@ -21,9 +21,11 @@ pub(super) async fn run(
         retained(case.shape, 1, &before, catalog, fixture).await?;
     }
     let sweeps = prepare(case.shape, 2, fixture).await?;
+    let wal = fixture.wal_position().await?;
     let started = Instant::now();
     let calls = complete(&sweeps, case.terminal, 3_000, fixture).await?;
     let elapsed_ns = elapsed(started)?;
+    let wal_bytes = fixture.wal_delta(wal).await?;
     let deleted = calls.iter().try_fold(0_u64, |sum, (stats, _)| {
         sum.checked_add(stats.resources_deleted)
             .ok_or("deletion counter overflow")
@@ -55,6 +57,11 @@ pub(super) async fn run(
             .saturating_add(u64::from(case.shape.scopes)),
         latencies_ns: calls.into_iter().map(|(_, latency)| latency).collect(),
         counters: BTreeMap::from([
+            ("cluster_wal_insert_bytes".into(), wal_bytes),
+            (
+                "commit_transaction_calls".into(),
+                u64::from(case.shape.scopes),
+            ),
             (
                 "initial_resources".into(),
                 u64::try_from(case.shape.resources()?)?,

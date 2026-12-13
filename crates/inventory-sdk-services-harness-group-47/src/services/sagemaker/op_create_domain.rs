@@ -219,20 +219,11 @@ fn convert_workspacesettings_576f726b737061636553657474696e6773_17(value: &inven
 let builder = match members.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(23378).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_s3_kms_key_id(Some(convert_kmskeyid_4b6d734b65794964_8(field_value)?)), None => builder, }; Ok(builder.build()) }, _ => Err(input_value_error("WorkspaceSettings")) } }
 pub(super) fn convert_create_domain(output: &aws_sdk_sagemaker::operation::create_domain::CreateDomainOutput, exclusions: &inventory_core::record::MemberExclusions) -> Result<inventory_core::record::Record, inventory_sdk_runtime::SdkServiceError> {
     let excluded_fields: &[u32] = &[];
-    let mut fields = std::collections::BTreeMap::new();
-    let field_id = inventory_core::record::FieldId::new(8257).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?;
-    if let Some(member) = output.domain_arn.as_ref().filter(|_| !exclusions.contains(field_id) && !excluded_fields.contains(&field_id.value())) {
-        fields.extend(std::iter::once((inventory_core::record::Key::Field(field_id), inventory_core::record::Value::Text(member.to_owned()))));
-    }
-    let field_id = inventory_core::record::FieldId::new(8283).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?;
-    if let Some(member) = output.domain_id.as_ref().filter(|_| !exclusions.contains(field_id) && !excluded_fields.contains(&field_id.value())) {
-        fields.extend(std::iter::once((inventory_core::record::Key::Field(field_id), inventory_core::record::Value::Text(member.to_owned()))));
-    }
-    let field_id = inventory_core::record::FieldId::new(29164).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?;
-    if let Some(member) = output.url.as_ref().filter(|_| !exclusions.contains(field_id) && !excluded_fields.contains(&field_id.value())) {
-        fields.extend(std::iter::once((inventory_core::record::Key::Field(field_id), inventory_core::record::Value::Text(member.to_owned()))));
-    }
-    inventory_core::record::Record::encode(&inventory_core::record::Value::Map(fields)).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)
+    inventory_core::record::Record::encode_text_fields(&[
+        { let id = inventory_core::record::FieldId::new(8257).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?; (id, output.domain_arn.as_deref().filter(|_| !exclusions.contains(id) && !excluded_fields.contains(&id.value()))) },
+        { let id = inventory_core::record::FieldId::new(8283).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?; (id, output.domain_id.as_deref().filter(|_| !exclusions.contains(id) && !excluded_fields.contains(&id.value()))) },
+        { let id = inventory_core::record::FieldId::new(29164).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?; (id, output.url.as_deref().filter(|_| !exclusions.contains(id) && !excluded_fields.contains(&id.value()))) },
+    ]).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)
 }
 
 
@@ -240,7 +231,7 @@ pub(super) fn convert_create_domain(output: &aws_sdk_sagemaker::operation::creat
 pub(super) async fn invoke(context: &Context, input: Value) -> Result<Page, SdkServiceError> {
     let client = super::client(context)?;
     let builder = client.create_domain();
-let fields = inventory_sdk_runtime::operation_input_fields(&input, &[1384, 1388, 2114, 7224, 7246, 8294, 8312, 11952, 11954, 14305, 26617, 27099, 27120, 30111])?;
+let fields = inventory_sdk_runtime::operation_input_fields_sorted(&input, &[1384, 1388, 2114, 7224, 7246, 8294, 8312, 11952, 11954, 14305, 26617, 27099, 27120, 30111])?;
 let builder = match fields.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(1384).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_app_network_access_type(Some(convert_appnetworkaccesstype_4170704e6574776f726b41636365737354797065_20(field_value)?)), None => builder, };
 let builder = match fields.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(1388).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_app_security_group_management(Some(convert_appsecuritygroupmanagement_417070536563757269747947726f75704d616e6167656d656e74_26(field_value)?)), None => builder, };
 let builder = match fields.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(2114).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_auth_mode(Some(convert_authmode_417574684d6f6465_8(field_value)?)), None => return Err(input_value_error("missing required field AuthMode")), };

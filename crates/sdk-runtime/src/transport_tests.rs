@@ -5,248 +5,148 @@ use aws_smithy_types::body::SdkBody;
 use bytes::Bytes;
 use http_body_util::{BodyExt, StreamBody};
 
-use super::{BodyLimitError, bounded_response, prepare_response};
+use super::*;
 use crate::stats::SharedStatistics;
 
 type TestResult<T = ()> = Result<T, Box<dyn Error>>;
 
-mod generations {
-    use std::sync::Arc;
-    use std::sync::atomic::Ordering;
-
-    use super::{TestResult, ensure};
-    use crate::transport::{
-        ConnectionState, HttpClientOptions, PoolGeneration, SdkHttpClient, build_sdk_client, lock,
-    };
-
-    const A: &str = "https://a.example:443";
-    const B: &str = "https://b.example:443";
-
-    fn client() -> TestResult<SdkHttpClient> {
-        Ok(build_sdk_client(HttpClientOptions {
-            native_roots: false,
-            max_connections: 2,
-            ..Default::default()
-        })?)
+#[test]
+fn capped_connector_host_tracking_keeps_custom_and_ipv6_hosts_without_port_keys() {
+    let stats = SharedStatistics::default();
+    for uri in [
+        "https://custom.example:8443/path",
+        "http://custom.example:80/other",
+        "https://[2001:db8::1]:9443/path",
+        "https://another.example/path",
+        "/relative/path",
+        "not a uri",
+    ] {
+        record_request_host(&stats, uri);
     }
 
-    fn generation(client: &SdkHttpClient, origin: &str) -> TestResult<Arc<PoolGeneration>> {
-        lock(&client.idle.state)
-            .clients
-            .get(origin)
-            .map(|client| Arc::clone(&client.pool))
-            .ok_or_else(|| "origin pool missing".into())
+    assert_eq!(stats.snapshot().hosts, 3);
+}
+
+#[derive(Clone)]
+enum FakeConnectPlan {
+    Http1,
+    Http2,
+    Fail(std::io::ErrorKind),
+    Delay(std::time::Duration),
+}
+
+#[derive(Clone)]
+struct FakeConnector(FakeConnectPlan);
+
+struct FakeConnection(bool);
+
+impl tower_service::Service<http::Uri> for FakeConnector {
+    type Response = FakeConnection;
+    type Error = std::io::Error;
+    type Future = std::pin::Pin<
+        Box<dyn std::future::Future<Output = std::io::Result<FakeConnection>> + Send>,
+    >;
+
+    fn poll_ready(
+        &mut self,
+        _context: &mut std::task::Context<'_>,
+    ) -> std::task::Poll<std::io::Result<()>> {
+        std::task::Poll::Ready(Ok(()))
     }
 
-    fn socket(client: &SdkHttpClient, origin: &str) -> TestResult<Arc<ConnectionState>> {
-        let connection = Arc::new(ConnectionState::in_pool(Some(generation(client, origin)?)));
-        client.idle.register_connection(origin.into(), &connection);
-        Ok(connection)
-    }
-
-    fn mark_http1(connection: &ConnectionState) {
-        connection.protocol.store(1, Ordering::Release);
-    }
-
-    fn mark_h2(connection: &ConnectionState) {
-        connection.protocol.store(2, Ordering::Release);
-    }
-
-    #[test]
-    fn eviction_replaces_only_victim_origin_before_next_admission() -> TestResult {
-        let client = client()?;
-        let (_first, first) = client.idle.client_for_request(A.into(), &client.factory);
-        let old = generation(&client, A)?;
-        let first_socket = socket(&client, A)?;
-        mark_h2(&first_socket);
-        first.finish();
-        let (_other, other) = client.idle.client_for_request(B.into(), &client.factory);
-        let other_pool = generation(&client, B)?;
-        let other_socket = socket(&client, B)?;
-        other.finish();
-        ensure(
-            client.idle.evict_one(None, None)?,
-            "idle origin was not evicted",
-        )?;
-        let (_next, _next_activity) = client.idle.client_for_request(A.into(), &client.factory);
-        ensure(old.retired(), "evicted origin pool remains current")?;
-        ensure(
-            !Arc::ptr_eq(&old, &generation(&client, A)?),
-            "new admission reused the evicted pool",
-        )?;
-        ensure(
-            Arc::ptr_eq(&other_pool, &generation(&client, B)?),
-            "unrelated origin pool changed",
-        )?;
-        ensure(
-            first_socket.closing.load(Ordering::Acquire),
-            "victim socket is not closing",
-        )?;
-        ensure(
-            !other_socket.closing.load(Ordering::Acquire),
-            "unrelated socket was closed",
-        )
-    }
-
-    #[test]
-    fn http1_idle_eviction_preserves_sibling_pool_connections() -> TestResult {
-        let client = client()?;
-        let (_request, activity) = client.idle.client_for_request(A.into(), &client.factory);
-        let first = socket(&client, A)?;
-        let sibling = socket(&client, A)?;
-        mark_http1(&first);
-        mark_http1(&sibling);
-        let pool = generation(&client, A)?;
-        activity.finish();
-
-        ensure(
-            client.idle.evict_one(None, None)?,
-            "HTTP/1.1 idle socket was not evicted",
-        )?;
-        ensure(
-            first.closing.load(Ordering::Acquire),
-            "selected HTTP/1.1 socket stayed open",
-        )?;
-        ensure(
-            !sibling.closing.load(Ordering::Acquire),
-            "HTTP/1.1 sibling was closed",
-        )?;
-        ensure(
-            !pool.retired(),
-            "HTTP/1.1 idle eviction retired the whole pool",
-        )?;
-        ensure(
-            Arc::ptr_eq(&pool, &generation(&client, A)?),
-            "HTTP/1.1 idle eviction replaced the origin pool",
-        )
-    }
-
-    #[tokio::test]
-    async fn retired_speculative_connect_cannot_claim_new_generation_demand() -> TestResult {
-        let client = client()?;
-        let (_first, first) = client.idle.client_for_request(A.into(), &client.factory);
-        let old = generation(&client, A)?;
-        let _socket = socket(&client, A)?;
-        first.finish();
-        ensure(
-            client.idle.evict_one(None, None)?,
-            "idle origin was not evicted",
-        )?;
-        let (_next, _next_activity) = client.idle.client_for_request(A.into(), &client.factory);
-        let evicted = client.idle.evict_one(Some(A), Some(&old));
-        ensure(
-            evicted.is_err_and(|error| error.kind() == std::io::ErrorKind::Interrupted),
-            "old speculative demand was revived by a new request",
-        )?;
-        let permit = crate::transport::acquire_permit(
-            Arc::clone(&client.factory.permits),
-            Arc::clone(&client.idle),
-            Arc::clone(&client.telemetry),
-            A,
-            Some(&old),
-        )
-        .await;
-        ensure(permit.is_err(), "retired connect acquired a spare permit")?;
-        let late = Arc::new(ConnectionState::in_pool(Some(old)));
-        client.idle.register_connection(A.into(), &late);
-        ensure(
-            late.closing.load(Ordering::Acquire),
-            "late retired socket joined the new pool",
-        )
-    }
-
-    #[test]
-    fn new_activity_does_not_protect_retired_sockets_or_lose_new_pool() -> TestResult {
-        let client = client()?;
-        let (_first, first) = client.idle.client_for_request(A.into(), &client.factory);
-        let first_socket = socket(&client, A)?;
-        let unused_socket = socket(&client, A)?;
-        first.finish();
-        ensure(
-            client.idle.evict_one(None, None)?,
-            "first socket was not evicted",
-        )?;
-        let (_next, _next_activity) = client.idle.client_for_request(A.into(), &client.factory);
-        let current = generation(&client, A)?;
-        ensure(
-            client.idle.evict_one(None, None)?,
-            "unused old socket was pinned by new activity",
-        )?;
-        ensure(
-            first_socket.closing.load(Ordering::Acquire),
-            "first socket still open",
-        )?;
-        ensure(
-            unused_socket.closing.load(Ordering::Acquire),
-            "old unused socket still open",
-        )?;
-        ensure(
-            !current.retired(),
-            "old socket eviction retired the replacement pool",
-        )?;
-        ensure(
-            Arc::ptr_eq(&current, &generation(&client, A)?),
-            "old socket eviction removed the replacement pool",
-        )
-    }
-
-    #[test]
-    fn dropping_client_does_not_leave_registry_owned_by_its_pools() -> TestResult {
-        let client = client()?;
-        let weak = Arc::downgrade(&client.idle);
-        let (_hyper, activity) = client.idle.client_for_request(A.into(), &client.factory);
-        let _socket = socket(&client, A)?;
-        activity.finish();
-        drop(activity);
-        drop(client);
-        ensure(
-            weak.upgrade().is_none(),
-            "origin pools created an Arc ownership cycle",
-        )
-    }
-
-    #[test]
-    fn cancellation_and_expired_origins_are_pruned_without_removing_active_origins() -> TestResult {
-        let client = client()?;
-        for index in 0..32 {
-            let (_hyper, activity) = client.idle.client_for_request(
-                format!("https://cancel-{index}.example:443").into(),
-                &client.factory,
-            );
-            drop(activity);
-        }
-        ensure(
-            lock(&client.idle.state).clients.is_empty(),
-            "cancelled origins accumulated pools",
-        )?;
-        ensure(
-            lock(&client.idle.state).active_requests.is_empty(),
-            "cancelled activity was retained",
-        )?;
-        let (_first, first) = client.idle.client_for_request(A.into(), &client.factory);
-        let connection = socket(&client, A)?;
-        first.finish();
-        drop(connection);
-        let (_other, other) = client.idle.client_for_request(B.into(), &client.factory);
-        let other_pool = generation(&client, B)?;
-        let (_third, third) = client
-            .idle
-            .client_for_request("https://c.example:443".into(), &client.factory);
-        ensure(
-            !lock(&client.idle.state).clients.contains_key(A),
-            "expired origin pool was retained",
-        )?;
-        ensure(
-            Arc::ptr_eq(&other_pool, &generation(&client, B)?),
-            "active origin without a socket was pruned",
-        )?;
-        drop((other, third));
-        ensure(
-            lock(&client.idle.state).clients.is_empty(),
-            "failed origins were retained",
-        )
+    fn call(&mut self, _uri: http::Uri) -> Self::Future {
+        let plan = self.0.clone();
+        Box::pin(async move {
+            match plan {
+                FakeConnectPlan::Http1 => Ok(FakeConnection(false)),
+                FakeConnectPlan::Http2 => Ok(FakeConnection(true)),
+                FakeConnectPlan::Fail(kind) => Err(std::io::Error::new(kind, "fake DNS failure")),
+                FakeConnectPlan::Delay(duration) => {
+                    tokio::time::sleep(duration).await;
+                    Ok(FakeConnection(false))
+                }
+            }
+        })
     }
 }
+
+impl hyper_util::client::legacy::connect::Connection for FakeConnection {
+    fn connected(&self) -> hyper_util::client::legacy::connect::Connected {
+        let connected = hyper_util::client::legacy::connect::Connected::new();
+        if self.0 {
+            connected.negotiated_h2()
+        } else {
+            connected
+        }
+    }
+}
+
+impl hyper::rt::Read for FakeConnection {
+    fn poll_read(
+        self: std::pin::Pin<&mut Self>,
+        _context: &mut std::task::Context<'_>,
+        _buffer: hyper::rt::ReadBufCursor<'_>,
+    ) -> std::task::Poll<std::io::Result<()>> {
+        std::task::Poll::Ready(Ok(()))
+    }
+}
+
+impl hyper::rt::Write for FakeConnection {
+    fn poll_write(
+        self: std::pin::Pin<&mut Self>,
+        _context: &mut std::task::Context<'_>,
+        buffer: &[u8],
+    ) -> std::task::Poll<std::io::Result<usize>> {
+        std::task::Poll::Ready(Ok(buffer.len()))
+    }
+
+    fn poll_flush(
+        self: std::pin::Pin<&mut Self>,
+        _context: &mut std::task::Context<'_>,
+    ) -> std::task::Poll<std::io::Result<()>> {
+        std::task::Poll::Ready(Ok(()))
+    }
+
+    fn poll_shutdown(
+        self: std::pin::Pin<&mut Self>,
+        _context: &mut std::task::Context<'_>,
+    ) -> std::task::Poll<std::io::Result<()>> {
+        std::task::Poll::Ready(Ok(()))
+    }
+}
+
+fn fake_metadata_connector(
+    plan: FakeConnectPlan,
+    admission_timeout: std::time::Duration,
+    connect_timeout: std::time::Duration,
+) -> (
+    super::MetadataConnector<FakeConnector>,
+    std::sync::Arc<super::IdleRegistry>,
+) {
+    use std::sync::Arc;
+    use tokio::sync::Semaphore;
+
+    let idle = Arc::new(super::IdleRegistry::default());
+    let connector = super::MetadataConnector {
+        inner: FakeConnector(plan),
+        permits: Some(Arc::new(Semaphore::new(1))),
+        idle: Arc::downgrade(&idle),
+        pool: Some(Arc::new(super::PoolGeneration::new(
+            "http://fake.test".into(),
+        ))),
+        admission_timeout,
+        connect_timeout,
+        telemetry: Arc::new(super::SocketTelemetry::default()),
+        origins: Arc::new(super::OriginCircuits::default()),
+    };
+    (connector, idle)
+}
+
+#[path = "transport_tests/registry_and_generations.rs"]
+mod registry_and_generations;
+
+#[path = "transport_tests/registry_checks.rs"]
+mod registry_checks;
 
 fn ensure(condition: bool, message: &str) -> TestResult {
     if condition {
@@ -263,27 +163,15 @@ fn response(body: SdkBody) -> TestResult<Response> {
 
 #[tokio::test]
 async fn idle_socket_holds_connection_permit_until_closed() -> TestResult {
-    use std::sync::Arc;
     use std::time::Duration;
 
     use tokio::net::TcpListener;
-    use tokio::sync::Semaphore;
     use tokio::time::timeout;
     use tower_service::Service;
 
     let listener = TcpListener::bind("127.0.0.1:0").await?;
     let address = listener.local_addr()?;
-    let mut inner = super::HyperTcpConnector::new();
-    inner.enforce_http(false);
-    let telemetry = Arc::new(super::SocketTelemetry::default());
-    let idle = Arc::new(super::IdleRegistry::default());
-    let mut connector = super::LimitedTcpConnector {
-        inner,
-        permits: Arc::new(Semaphore::new(1)),
-        telemetry,
-        idle: Arc::downgrade(&idle),
-        pool: None,
-    };
+    let (mut connector, idle) = loopback_metadata_connector(Duration::from_secs(3))?;
     let uri: http::Uri = format!("http://{address}/").parse()?;
     let _request = idle.begin_request(format!("http://{address}").into());
     let first = connector.clone().call(uri.clone()).await?;
@@ -340,8 +228,7 @@ async fn background_connection_registered_after_request_finishes_wakes_eviction(
     let host: Box<str> = "https://background.example:443".into();
     let activity = registry.begin_request(host.clone());
     activity.finish();
-    // Consume the request-completion notification before the late connection.
-    registry.wait_for_idle().await;
+    tokio::time::timeout(Duration::from_secs(1), registry.wait_for_idle()).await?;
     let connection = Arc::new(super::ConnectionState::new());
     registry.register_connection(host, &connection);
     tokio::time::timeout(Duration::from_secs(1), registry.wait_for_idle()).await?;
@@ -399,7 +286,7 @@ async fn transport_control_writes_do_not_revive_unused_connections() -> TestResu
     let mut stream = super::CountingStream {
         inner: socket,
         telemetry: Arc::new(super::SocketTelemetry::default()),
-        lifecycle,
+        lifecycle: Some(lifecycle),
         marker: None,
     };
     stream.write_all(b"control").await?;
@@ -425,8 +312,7 @@ async fn obsolete_connect_demand_preserves_idle_socket_and_wakes_other_waiters()
     let connection = Arc::new(super::ConnectionState::new());
     registry.register_connection(host.clone(), &connection);
     activity.finish();
-    // Model the obsolete waiter consuming the completion notification.
-    registry.wait_for_idle().await;
+    tokio::time::timeout(Duration::from_secs(1), registry.wait_for_idle()).await?;
     let rejection = registry.evict_one(Some(&host), None);
     ensure(
         rejection.is_err_and(|error| error.kind() == std::io::ErrorKind::Interrupted),
@@ -482,7 +368,6 @@ async fn idle_eviction_passes_on_to_remaining_waiter_when_permits_are_short() ->
         )));
     }
     tokio::time::sleep(Duration::from_millis(20)).await;
-    // Each evicted socket returns its permit once it has closed.
     let releaser = tokio::spawn(async move {
         loop {
             for (slot, connection) in held.iter_mut().zip(&connections) {
@@ -539,6 +424,134 @@ async fn connect_timeout_includes_tls_handshake_on_loopback() -> TestResult {
     Ok(())
 }
 
+#[tokio::test(start_paused = true)]
+async fn deterministic_connector_covers_protocol_and_network_outcomes() -> TestResult {
+    use std::sync::Arc;
+    use std::time::Duration;
+    use tower_service::Service;
+
+    for capacity in [1_usize, 8, 64, 256, 1_024, 4_096] {
+        for (plan, expected) in [
+            (FakeConnectPlan::Http1, http::Version::HTTP_11),
+            (FakeConnectPlan::Http2, http::Version::HTTP_2),
+        ] {
+            let (mut connector, _idle) =
+                fake_metadata_connector(plan, Duration::from_secs(1), Duration::from_secs(1));
+            connector.permits = Some(Arc::new(tokio::sync::Semaphore::new(capacity)));
+            let uri = "http://fake.test/".parse()?;
+            let connection = connector.call(uri).await?;
+            ensure(
+                connection.info.version == expected,
+                "fake connector reported the wrong negotiated protocol",
+            )?;
+            ensure(
+                connector.permits.as_ref().is_some_and(|permits| {
+                    permits.available_permits() == capacity.saturating_sub(1)
+                }),
+                "successful connection did not retain one permit",
+            )?;
+            drop(connection);
+            ensure(
+                connector
+                    .permits
+                    .as_ref()
+                    .is_some_and(|permits| permits.available_permits() == capacity),
+                "successful connection drop did not return its permit",
+            )?;
+        }
+    }
+
+    let (mut dns_connector, _idle) = fake_metadata_connector(
+        FakeConnectPlan::Fail(std::io::ErrorKind::NotFound),
+        Duration::from_secs(1),
+        Duration::from_secs(1),
+    );
+    let dns_error = dns_connector.call("http://fake.test/".parse()?).await;
+    let dns_error = dns_error
+        .err()
+        .ok_or("fake DNS failure unexpectedly succeeded")?;
+    ensure(
+        super::io_chain_any(&dns_error, &|error| {
+            error.kind() == std::io::ErrorKind::NotFound
+        }),
+        "fake DNS error kind was lost",
+    )?;
+    ensure(
+        dns_connector.origins.is_empty(),
+        "DNS failure opened an unreachable-origin circuit",
+    )?;
+    ensure(
+        dns_connector
+            .permits
+            .as_ref()
+            .is_some_and(|permits| permits.available_permits() == 1),
+        "failed connection did not return its permit",
+    )?;
+
+    let (mut stalled_connector, _idle) = fake_metadata_connector(
+        FakeConnectPlan::Delay(Duration::from_secs(1)),
+        Duration::from_secs(1),
+        Duration::from_millis(20),
+    );
+    let mut stalled = Box::pin(stalled_connector.call("http://fake.test/".parse()?));
+    tokio::select! {
+        biased;
+        _ = &mut stalled => return Err("stalled TCP unexpectedly completed".into()),
+        () = tokio::task::yield_now() => {}
+    }
+    tokio::time::advance(Duration::from_millis(21)).await;
+    let timeout_error = stalled.await.err().ok_or("stalled TCP did not time out")?;
+    let stats = SharedStatistics::default();
+    let telemetry = Arc::new(SocketTelemetry::default());
+    stats.track_socket_telemetry(&telemetry);
+    ensure(
+        timeout_error.kind() == std::io::ErrorKind::TimedOut,
+        "stalled TCP produced a non-timeout error",
+    )?;
+    let check_timeout = |error: std::io::Error| -> TestResult {
+        use inventory_engine::limiter::{RetryAfter, RetryKind};
+
+        let connector = connection_error(Box::new(error), &telemetry);
+        let mapped = crate::error::map_dispatch_error(connector);
+        crate::check_eq(mapped.kind, crate::SdkErrorKind::Timeout)?;
+        ensure(
+            matches!(
+                mapped.into_api_error(),
+                ApiError::RetryAfter {
+                    kind: RetryKind::Timeout,
+                    retry_after: RetryAfter::Delay(delay),
+                    ..
+                } if !delay.is_zero() && delay <= ORIGIN_FAILURE_COOLDOWN
+            ),
+            "timeout should defer retries until the origin can be probed",
+        )
+    };
+    check_timeout(timeout_error)?;
+    ensure(
+        stalled_connector
+            .permits
+            .as_ref()
+            .is_some_and(|permits| permits.available_permits() == 1),
+        "network timeout leaked its reserved permit",
+    )?;
+    let rejected = stalled_connector
+        .call("http://fake.test/".parse()?)
+        .await
+        .err()
+        .ok_or("a timed-out origin unexpectedly connected")?;
+    ensure(
+        super::is_origin_circuit_open(&rejected),
+        "network timeout did not open the circuit",
+    )?;
+    check_timeout(rejected)?;
+    let counts = stats.snapshot();
+    crate::check_eq(counts.timeouts, 1)?;
+    crate::check_eq(counts.tcp_deadlines, 1)?;
+    crate::check_eq(counts.dns_deadlines, 0)?;
+    crate::check_eq(counts.tls_deadlines, 0)?;
+    Ok(())
+}
+
 fn loopback_metadata_connector(
     connect_timeout: std::time::Duration,
 ) -> TestResult<(
@@ -549,14 +562,16 @@ fn loopback_metadata_connector(
 
     use tokio::sync::Semaphore;
 
-    let mut tcp = super::HyperTcpConnector::new();
+    let mut tcp = super::HyperTcpConnector::new_with_resolver(super::dns::SharedResolver::new(
+        hyper_util::client::legacy::connect::dns::GaiResolver::new(),
+    ));
     tcp.enforce_http(false);
     let idle = Arc::new(super::IdleRegistry::default());
+    let permits = Arc::new(Semaphore::new(1));
     let low_level = super::LimitedTcpConnector {
         inner: tcp,
-        permits: Arc::new(Semaphore::new(1)),
         telemetry: Arc::new(super::SocketTelemetry::default()),
-        idle: Arc::downgrade(&idle),
+        idle: Some(Arc::downgrade(&idle)),
         pool: None,
     };
     let https = super::HttpsConnectorBuilder::new()
@@ -571,6 +586,10 @@ fn loopback_metadata_connector(
     Ok((
         super::MetadataConnector {
             inner: https,
+            permits: Some(permits),
+            idle: Arc::downgrade(&idle),
+            pool: None,
+            admission_timeout: super::DEFAULT_ADMISSION_TIMEOUT,
             connect_timeout,
             telemetry: Arc::new(super::SocketTelemetry::default()),
             origins: Arc::new(super::OriginCircuits::default()),
@@ -580,7 +599,7 @@ fn loopback_metadata_connector(
 }
 
 #[tokio::test]
-async fn socket_budget_timeout_does_not_open_the_waiting_origins_circuit() -> TestResult {
+async fn admission_timeout_does_not_open_the_waiting_origins_circuit() -> TestResult {
     use std::time::Duration;
     use tokio::net::TcpListener;
     use tower_service::Service;
@@ -596,19 +615,194 @@ async fn socket_budget_timeout_does_not_open_the_waiting_origins_circuit() -> Te
         .call(format!("http://{first_address}/").parse()?)
         .await?;
     let waiting: http::Uri = format!("http://{second_address}/").parse()?;
-    connector.connect_timeout = Duration::from_millis(10);
+    connector.admission_timeout = Duration::from_millis(10);
     let blocked = connector
         .call(waiting.clone())
         .await
         .err()
         .ok_or("a second socket exceeded the connection budget")?;
     ensure(
-        blocked.kind() == std::io::ErrorKind::TimedOut,
-        "connection budget wait should time out",
+        super::is_admission_timeout(&blocked),
+        "local admission should use its own deadline marker",
+    )?;
+    ensure(
+        !super::is_network_timeout(&blocked),
+        "local admission timeout was classified as a network timeout",
     )?;
     drop(held);
-    connector.connect_timeout = Duration::from_secs(3);
+    connector.admission_timeout = Duration::from_secs(3);
     connector.call(waiting).await?;
+    Ok(())
+}
+
+#[tokio::test]
+async fn uncapped_transport_connects_without_admission_waiting() -> TestResult {
+    use std::time::Duration;
+    use tokio::net::TcpListener;
+    use tower_service::Service;
+
+    let first_listener = TcpListener::bind("127.0.0.1:0").await?;
+    let second_listener = TcpListener::bind("127.0.0.1:0").await?;
+    let first_address = first_listener.local_addr()?;
+    let second_address = second_listener.local_addr()?;
+    let (mut connector, idle) = loopback_metadata_connector(Duration::from_secs(1))?;
+    connector.permits = None;
+    connector.admission_timeout = Duration::ZERO;
+    connector.origins.seed_failure(
+        &format!("http://{first_address}"),
+        std::time::Instant::now(),
+    );
+    let _first_request = idle.begin_request(format!("http://{first_address}").into());
+    let _second_request = idle.begin_request(format!("http://{second_address}").into());
+
+    let first_connection = connector
+        .call(format!("http://{first_address}/").parse()?)
+        .await?;
+    let second_connection = connector
+        .call(format!("http://{second_address}/").parse()?)
+        .await?;
+    let (first_socket, _) = first_listener.accept().await?;
+    let (second_socket, _) = second_listener.accept().await?;
+    drop((
+        first_connection,
+        second_connection,
+        first_socket,
+        second_socket,
+    ));
+    Ok(())
+}
+
+#[test]
+fn connection_limit_is_optional_and_validated_when_set() -> TestResult {
+    use tokio::sync::Semaphore;
+
+    ensure(
+        super::HttpClientOptions::default()
+            .max_connections
+            .is_none(),
+        "default transport should not cap connections",
+    )?;
+    ensure(
+        super::HttpClientOptions::default().max_idle_per_host == usize::MAX,
+        "default transport should not cap idle connections per host",
+    )?;
+    let uncapped = super::build_sdk_client(super::HttpClientOptions {
+        native_roots: false,
+        ..Default::default()
+    })?;
+    ensure(
+        uncapped.factory.permits.is_none(),
+        "uncapped client created a connection semaphore",
+    )?;
+
+    for limit in [0, Semaphore::MAX_PERMITS.saturating_add(1)] {
+        let result = super::build_sdk_client(super::HttpClientOptions {
+            max_connections: Some(limit),
+            native_roots: false,
+            ..Default::default()
+        });
+        ensure(
+            result.is_err(),
+            "invalid explicit connection limit was accepted",
+        )?;
+    }
+    Ok(())
+}
+
+#[tokio::test(start_paused = true)]
+async fn delayed_local_admission_does_not_consume_connection_deadline() -> TestResult {
+    use std::time::Duration;
+
+    use tokio::net::TcpListener;
+    use tokio::time::timeout;
+    use tower_service::Service;
+
+    let listener = TcpListener::bind("127.0.0.1:0").await?;
+    let address = listener.local_addr()?;
+    let (mut connector, idle) = loopback_metadata_connector(Duration::from_millis(20))?;
+    connector.admission_timeout = Duration::from_secs(1);
+    let uri: http::Uri = format!("http://{address}/").parse()?;
+    let _request = idle.begin_request(format!("http://{address}").into());
+    let held = connector.call(uri.clone()).await?;
+    let waiting = connector.call(uri);
+    tokio::pin!(waiting);
+    tokio::select! {
+        biased;
+        _ = &mut waiting => return Err("connect bypassed the occupied socket budget".into()),
+        () = tokio::task::yield_now() => {}
+    }
+    tokio::time::advance(Duration::from_millis(40)).await;
+    drop(held);
+    let admitted = timeout(Duration::from_secs(1), &mut waiting).await??;
+    let (first, _) = timeout(Duration::from_secs(1), listener.accept()).await??;
+    let (second, _) = timeout(Duration::from_secs(1), listener.accept()).await??;
+    drop((admitted, first, second));
+    Ok(())
+}
+
+#[tokio::test(start_paused = true)]
+async fn cancelled_admission_releases_its_waiter_without_leaking_a_permit() -> TestResult {
+    use std::sync::Arc;
+    use tokio::sync::Semaphore;
+
+    let permits = Arc::new(Semaphore::new(1));
+    let held = permits.clone().try_acquire_owned()?;
+    let idle = Arc::new(super::IdleRegistry::default());
+    let telemetry = Arc::new(super::SocketTelemetry::default());
+    let _activity = idle.begin_request("https://cancel.example".into());
+    let mut pending = Box::pin(super::acquire_permit(
+        Arc::clone(&permits),
+        Arc::clone(&idle),
+        telemetry,
+        "https://cancel.example",
+        None,
+    ));
+    tokio::select! {
+        biased;
+        result = &mut pending => return Err(format!("admission unexpectedly completed: {result:?}").into()),
+        () = tokio::task::yield_now() => {}
+    }
+    drop(pending);
+    drop(held);
+    ensure(
+        permits.try_acquire().is_ok(),
+        "cancelling admission left the socket budget unavailable",
+    )
+}
+
+#[tokio::test]
+async fn admission_capacity_matrix_returns_each_permit_once() -> TestResult {
+    use std::sync::Arc;
+    use std::time::Duration;
+    use tokio::sync::Semaphore;
+
+    for capacity in [1, 8, 64, 256, 1_024, 4_096] {
+        let permits = Arc::new(Semaphore::new(capacity));
+        let idle = Arc::new(super::IdleRegistry::default());
+        let telemetry = Arc::new(super::SocketTelemetry::default());
+        let waiting_activity = idle.begin_request("https://capacity.example".into());
+        let mut held = Vec::with_capacity(capacity);
+        for _ in 0..capacity {
+            held.push(permits.clone().try_acquire_owned()?);
+        }
+        let waiter = tokio::spawn(super::acquire_permit(
+            Arc::clone(&permits),
+            Arc::clone(&idle),
+            telemetry,
+            "https://capacity.example",
+            None,
+        ));
+        tokio::task::yield_now().await;
+        drop(held.pop());
+        let admitted = tokio::time::timeout(Duration::from_secs(1), waiter).await??;
+        drop(admitted);
+        drop(held);
+        drop(waiting_activity);
+        ensure(
+            permits.available_permits() == capacity,
+            "capacity matrix leaked or duplicated an admission permit",
+        )?;
+    }
     Ok(())
 }
 
@@ -640,6 +834,10 @@ async fn refused_origin_fails_fast_while_its_circuit_is_open() -> TestResult {
         super::is_origin_circuit_open(&second),
         "second connect should fail on the open circuit",
     )?;
+    let rejected = connection_error(Box::new(second), &connector.telemetry);
+    let mapped = crate::error::map_dispatch_error(rejected);
+    crate::check_eq(mapped.kind, crate::SdkErrorKind::Permanent)?;
+    crate::check_eq(mapped.retry_after, None)?;
     ensure(
         started.elapsed() < Duration::from_millis(500),
         "open circuit should fail without connecting",
@@ -655,7 +853,7 @@ fn origin_circuit_admits_single_probe_after_cooldown() -> TestResult {
     let origin = "https://ec2.us-east-1.amazonaws.com";
     let start = Instant::now();
     let probe_lease = Duration::from_secs(3);
-    circuits.record_failure(origin, start);
+    circuits.seed_failure(origin, start);
     ensure(
         circuits
             .admit(origin, start + Duration::from_secs(1), probe_lease)
@@ -684,200 +882,8 @@ fn origin_circuit_admits_single_probe_after_cooldown() -> TestResult {
     Ok(())
 }
 
-#[tokio::test]
-async fn chunked_body_is_capped_while_sdk_consumes_it() -> TestResult {
-    let chunks = [
-        Ok::<_, std::convert::Infallible>(http_body::Frame::data(Bytes::from_static(b"ab"))),
-        Ok::<_, std::convert::Infallible>(http_body::Frame::data(Bytes::from_static(b"cd"))),
-    ];
-    let body = SdkBody::from_body_1_x(StreamBody::new(futures_util::stream::iter(chunks)));
-    ensure(
-        body.content_length().is_none(),
-        "stream content length should be unknown",
-    )?;
-    let statistics = SharedStatistics::default();
-    let mut response = bounded_response(response(body)?, 3, statistics.clone(), false, None)?;
-    let result = response.body_mut().collect().await;
-    ensure(
-        matches!(
-            result,
-            Err(error) if error
-                .downcast_ref::<BodyLimitError>()
-                .is_some_and(|limit| matches!(limit, BodyLimitError::TooLarge { limit: 3 }))
-        ),
-        "chunked response should exceed the body limit",
-    )?;
-    ensure(
-        statistics.snapshot().request_errors == 1,
-        "request errors should be one",
-    )?;
-    Ok(())
-}
-
-#[tokio::test]
-async fn body_at_limit_is_forwarded_without_a_second_buffer() -> TestResult {
-    let chunks = [Ok::<_, std::convert::Infallible>(http_body::Frame::data(
-        Bytes::from_static(b"abc"),
-    ))];
-    let body = SdkBody::from_body_1_x(StreamBody::new(futures_util::stream::iter(chunks)));
-    let statistics = SharedStatistics::default();
-    let mut response = bounded_response(response(body)?, 3, statistics.clone(), false, None)?;
-    let output = response
-        .body_mut()
-        .collect()
-        .await
-        .map_err(std::io::Error::other)?;
-    ensure(
-        output.to_bytes().as_ref() == b"abc",
-        "body bytes should be forwarded",
-    )?;
-    Ok(())
-}
-
-#[test]
-fn known_oversized_body_is_rejected_without_reading() -> TestResult {
-    let body = SdkBody::from(Bytes::from_static(b"abcd"));
-    let statistics = SharedStatistics::default();
-    ensure(
-        matches!(
-            bounded_response(response(body)?, 3, statistics.clone(), false, None),
-            Err(BodyLimitError::TooLarge { limit: 3 })
-        ),
-        "known oversized body should be rejected",
-    )?;
-    Ok(())
-}
-
-#[tokio::test]
-async fn gzip_response_is_decoded_with_both_size_limits() -> TestResult {
-    use std::io::Write;
-
-    use flate2::{Compression, write::GzEncoder};
-    use http::header::CONTENT_ENCODING;
-
-    let mut encoder = GzEncoder::new(Vec::new(), Compression::default());
-    encoder.write_all(&vec![b'a'; 1024])?;
-    let compressed = Bytes::from(encoder.finish()?);
-    let mut oversized = response(SdkBody::from(compressed.clone()))?;
-    oversized
-        .headers_mut()
-        .try_insert(CONTENT_ENCODING, "gzip")?;
-    let capped = bounded_response(oversized, 64, SharedStatistics::default(), false, None)?;
-    ensure(
-        matches!(
-            super::decode_gzip_response(capped, 64).await,
-            Err(error) if error
-                .downcast_ref::<BodyLimitError>()
-                .is_some_and(|limit| matches!(limit, BodyLimitError::TooLarge { limit: 64 }))
-        ),
-        "gzip expansion should be capped",
-    )?;
-
-    let mut valid = response(SdkBody::from(compressed))?;
-    valid.headers_mut().try_insert(CONTENT_ENCODING, "gzip")?;
-    let capped = bounded_response(valid, 2048, SharedStatistics::default(), false, None)?;
-    let mut decoded = super::decode_gzip_response(capped, 2048)
-        .await
-        .map_err(std::io::Error::other)?;
-    let body = decoded
-        .take_body()
-        .collect()
-        .await
-        .map_err(std::io::Error::other)?
-        .to_bytes();
-    ensure(body.as_ref() == vec![b'a'; 1024], "gzip body should decode")?;
-    Ok(())
-}
-
-#[tokio::test]
-async fn concatenated_gzip_members_are_all_decoded_and_bounded() -> TestResult {
-    use std::io::Write;
-
-    use flate2::{Compression, write::GzEncoder};
-    use http::header::CONTENT_ENCODING;
-
-    let mut first = GzEncoder::new(Vec::new(), Compression::default());
-    first.write_all(b"abc")?;
-    let mut second = GzEncoder::new(Vec::new(), Compression::default());
-    second.write_all(b"def")?;
-    let mut concatenated = first.finish()?;
-    concatenated.extend(second.finish()?);
-
-    let mut valid = response(SdkBody::from(Bytes::from(concatenated.clone())))?;
-    valid.headers_mut().try_insert(CONTENT_ENCODING, "gzip")?;
-    let decoded = super::decode_gzip_response(valid, 6)
-        .await
-        .map_err(std::io::Error::other)?
-        .take_body()
-        .collect()
-        .await
-        .map_err(std::io::Error::other)?
-        .to_bytes();
-    ensure(
-        decoded.as_ref() == b"abcdef",
-        "both gzip members must be decoded",
-    )?;
-
-    let mut too_large = response(SdkBody::from(Bytes::from(concatenated.clone())))?;
-    too_large
-        .headers_mut()
-        .try_insert(CONTENT_ENCODING, "gzip")?;
-    ensure(
-        matches!(
-            super::decode_gzip_response(too_large, 5).await,
-            Err(error) if error
-                .downcast_ref::<BodyLimitError>()
-                .is_some_and(|limit| matches!(limit, BodyLimitError::TooLarge { limit: 5 }))
-        ),
-        "the aggregate decompressed size must be capped across members",
-    )?;
-
-    let last = concatenated
-        .last_mut()
-        .ok_or_else(|| std::io::Error::other("gzip fixture is empty"))?;
-    *last ^= 1;
-    let mut corrupt = response(SdkBody::from(Bytes::from(concatenated)))?;
-    corrupt.headers_mut().try_insert(CONTENT_ENCODING, "gzip")?;
-    ensure(
-        super::decode_gzip_response(corrupt, 6).await.is_err(),
-        "a corrupt CRC in the second member must fail decoding",
-    )?;
-    Ok(())
-}
-
-#[tokio::test]
-async fn eager_gzip_body_limit_is_counted_once_by_connector_error_path() -> TestResult {
-    use http::header::CONTENT_ENCODING;
-
-    let body = SdkBody::from_body_1_x(StreamBody::new(futures_util::stream::iter([Ok::<
-        _,
-        std::convert::Infallible,
-    >(
-        http_body::Frame::data(Bytes::from_static(b"oversized")),
-    )])));
-    let mut response = response(body)?;
-    response
-        .headers_mut()
-        .try_insert(CONTENT_ENCODING, "gzip")?;
-    let stats = SharedStatistics::default();
-    ensure(
-        prepare_response(response, 3, stats.clone(), false, None)
-            .await
-            .is_err(),
-        "gzip compressed body beyond the streaming cap must fail",
-    )?;
-    ensure(
-        stats.snapshot().request_errors == 0,
-        "eager gzip preparation leaves returned-error accounting to its caller",
-    )?;
-    // This is the transport's returned-error branch for successful HTTP status.
-    stats.request_error();
-    ensure(
-        stats.snapshot().request_errors == 1,
-        "the connector path counts the failure exactly once",
-    )?;
-    Ok(())
-}
+#[path = "transport_tests/bodies.rs"]
+mod bodies;
 
 #[test]
 fn valid_extra_ca_is_accepted_by_https_client_builder() -> TestResult {
@@ -891,147 +897,35 @@ fn valid_extra_ca_is_accepted_by_https_client_builder() -> TestResult {
     Ok(())
 }
 
-mod reuse {
-    use std::net::SocketAddr;
-    use std::sync::Arc;
-    use std::sync::atomic::{AtomicUsize, Ordering};
+#[path = "transport_tests/reuse.rs"]
+mod reuse;
 
-    use aws_smithy_runtime_api::client::http::HttpConnector;
-    use aws_smithy_runtime_api::client::orchestrator::HttpRequest;
-    use http_body_util::BodyExt;
-    use tokio::io::{AsyncReadExt, AsyncWriteExt};
-    use tokio::net::TcpListener;
-
-    use super::super::{HttpClientOptions, SdkConnector, build_sdk_client};
-    use super::{TestResult, ensure};
-
-    const HEAD_END: &[u8] = b"\r\n\r\n";
-
-    /// Plain HTTP/1.1 keep-alive server that counts accepted TCP connections.
-    /// `/fail` answers 503 with a body so error responses exercise the same path.
-    async fn keepalive_server() -> TestResult<(SocketAddr, Arc<AtomicUsize>)> {
-        let listener = TcpListener::bind("127.0.0.1:0").await?;
-        let address = listener.local_addr()?;
-        let accepted = Arc::new(AtomicUsize::new(0));
-        let counter = Arc::clone(&accepted);
-        tokio::spawn(async move {
-            while let Ok((mut socket, _)) = listener.accept().await {
-                counter.fetch_add(1, Ordering::SeqCst);
-                tokio::spawn(async move {
-                    let mut pending = Vec::new();
-                    let mut chunk = [0_u8; 4096];
-                    loop {
-                        let end = loop {
-                            if let Some(start) =
-                                pending.windows(HEAD_END.len()).position(|w| w == HEAD_END)
-                            {
-                                break start.saturating_add(HEAD_END.len());
-                            }
-                            match socket.read(&mut chunk).await {
-                                Ok(0) | Err(_) => return,
-                                Ok(read) => match chunk.get(..read) {
-                                    Some(bytes) => pending.extend_from_slice(bytes),
-                                    None => return,
-                                },
-                            }
-                        };
-                        let head: Vec<u8> = pending.drain(..end).collect();
-                        let reply: &[u8] = if head.starts_with(b"GET /fail ") {
-                            b"HTTP/1.1 503 Service Unavailable\r\ncontent-length: 4\r\n\r\ndown"
-                        } else {
-                            b"HTTP/1.1 200 OK\r\ncontent-length: 2\r\n\r\nok"
-                        };
-                        if socket.write_all(reply).await.is_err() {
-                            return;
-                        }
-                    }
-                });
-            }
-        });
-        Ok((address, accepted))
-    }
-
-    fn connector() -> TestResult<SdkConnector> {
-        let client = build_sdk_client(HttpClientOptions {
-            native_roots: false,
-            ..HttpClientOptions::default()
-        })?;
-        Ok(client.connector())
-    }
-
-    async fn send(connector: &SdkConnector, address: SocketAddr, path: &str) -> TestResult<u16> {
-        let request = HttpRequest::get(format!("http://{address}{path}"))?;
-        let mut response = connector.call(request).await?;
-        let status = response.status().as_u16();
-        response
-            .body_mut()
-            .collect()
-            .await
-            .map_err(|error| error.to_string())?;
-        Ok(status)
-    }
-
-    #[tokio::test]
-    async fn sequential_requests_to_one_origin_reuse_one_connection() -> TestResult {
-        let (address, accepted) = keepalive_server().await?;
-        let connector = connector()?;
-        for _ in 0..10 {
-            ensure(send(&connector, address, "/ok").await? == 200, "ok status")?;
-        }
-        ensure(
-            accepted.load(Ordering::SeqCst) == 1,
-            "sequential requests should reuse one connection",
-        )?;
-        Ok(())
-    }
-
-    #[tokio::test]
-    async fn error_responses_return_connection_to_pool() -> TestResult {
-        let (address, accepted) = keepalive_server().await?;
-        let connector = connector()?;
-        for _ in 0..5 {
-            ensure(
-                send(&connector, address, "/fail").await? == 503,
-                "error status",
-            )?;
-        }
-        ensure(
-            accepted.load(Ordering::SeqCst) == 1,
-            "error responses should return their connection to the pool",
-        )?;
-        Ok(())
-    }
-
-    #[tokio::test]
-    async fn concurrent_requests_share_pooled_connections() -> TestResult {
-        let (address, accepted) = keepalive_server().await?;
-        let connector = Arc::new(connector()?);
-        for _ in 0..3 {
-            let mut tasks = Vec::new();
-            for _ in 0..8 {
-                let connector = Arc::clone(&connector);
-                tasks.push(tokio::spawn(async move {
-                    send(&connector, address, "/ok")
-                        .await
-                        .map_err(|error| error.to_string())
-                }));
-            }
-            for task in tasks {
-                ensure(task.await?? == 200, "ok status")?;
-            }
-        }
-        let before = accepted.load(Ordering::SeqCst);
-        ensure(
-            before <= 8,
-            "concurrent waves should share pooled connections",
-        )?;
-        for _ in 0..8 {
-            ensure(send(&connector, address, "/ok").await? == 200, "ok status")?;
-        }
-        ensure(
-            accepted.load(Ordering::SeqCst) == before,
-            "idle pooled connections should be reused",
-        )?;
-        Ok(())
-    }
+#[test]
+fn a_queued_prune_reserves_its_slot_until_the_token_is_consumed() -> TestResult {
+    let mut state = super::IdleRegistryState::default();
+    let old = super::ensure_origin(&mut state, "old");
+    super::enqueue_prune_candidate(&mut state, old);
+    super::remove_origin(&mut state, old);
+    ensure(
+        !state.origins.contains_key("old"),
+        "stale host in reverse lookup",
+    )?;
+    ensure(
+        state
+            .origin_states
+            .get(old)
+            .is_some_and(|entry| entry.prune_queued && entry.host.is_none()),
+        "prune token lost its reservation",
+    )?;
+    let current = super::ensure_origin(&mut state, "current");
+    ensure(old != current, "slot recycled while still queued")?;
+    drop(super::prune_one_client(&mut state));
+    let next = super::ensure_origin(&mut state, "next");
+    ensure(
+        old == next && state.origins.get("current") == Some(&current),
+        "stale prune token damaged new origin",
+    )
 }
+
+#[path = "transport_tests/measurements.rs"]
+mod measurements;

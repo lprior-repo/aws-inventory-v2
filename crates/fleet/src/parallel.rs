@@ -1,12 +1,11 @@
 //! CPU parallelism for a borrowed compiled catalog, without unsafe scopes,
 //! leaked backing buffers, or reparsing the catalog for every account.
+use std::sync::OnceLock;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::{Duration, Instant};
 
 use futures_util::{StreamExt, stream};
-use inventory_fleet_core::{
-    AccountOutcome, AccountReport, FleetPlan, FleetTotals, Shard, Target, TargetId,
-};
+use inventory_fleet_core::{AccountOutcome, AccountReport, FleetPlan, FleetTotals, Shard, Target};
 use tokio_util::sync::CancellationToken;
 
 use crate::{AccountRunner, FleetReport, orchestration::execute};
@@ -67,24 +66,25 @@ fn scoped(
     selected
         .try_reserve_exact(plan.selected_count(shard))
         .map_err(inventory_fleet_core::Error::from)?;
-    selected.extend(plan.selected(shard));
+    // Filtering a plan preserves account order. Each job owns exactly one
+    // output slot even when it finishes on a different worker.
+    selected.extend(plan.selected(shard).map(|target| Slot {
+        target,
+        report: OnceLock::new(),
+    }));
     let spec = plan.budget().spec();
     let workers = usize::from(spec.execution_workers.min(spec.active_accounts)).min(selected.len());
     if workers == 0 {
-        return finish(plan, shard, started, selected.len(), Vec::new());
+        return finish(plan, shard, started, selected);
     }
     let queue = Queue {
         targets: &selected,
         next: AtomicUsize::new(0),
     };
     let cancel = parent.child_token();
-    let groups = std::thread::scope(|scope| {
+    std::thread::scope(|scope| {
         let mut handles = Vec::new();
         handles
-            .try_reserve_exact(workers)
-            .map_err(inventory_fleet_core::Error::from)?;
-        let mut groups = Vec::new();
-        groups
             .try_reserve_exact(workers)
             .map_err(inventory_fleet_core::Error::from)?;
         let mut first = None;
@@ -127,11 +127,9 @@ fn scoped(
                 }
             }
         }
-        // The capacity is bounded by 64. The large result buffers are owned by
-        // workers and transferred here without cloning account reports.
         for worker in handles {
             match worker.join() {
-                Ok(Ok(rows)) => groups.push(rows),
+                Ok(Ok(())) => {}
                 Ok(Err(error)) => {
                     cancel.cancel();
                     if first.is_none() {
@@ -146,20 +144,25 @@ fn scoped(
                 }
             }
         }
-        first.map_or(Ok(groups), Err)
+        first.map_or(Ok(()), Err)
     })?;
-    finish(plan, shard, started, selected.len(), groups)
+    finish(plan, shard, started, selected)
+}
+
+struct Slot<'target> {
+    target: &'target Target,
+    report: OnceLock<AccountReport>,
 }
 
 struct Queue<'a, 'target> {
-    targets: &'a [&'target Target],
+    targets: &'a [Slot<'target>],
     next: AtomicUsize,
 }
 
-impl<'a, 'target> Queue<'a, 'target> {
-    fn next(&self) -> Option<&'target Target> {
+impl Queue<'_, '_> {
+    fn next(&self) -> Option<&Slot<'_>> {
         let index = self.next.fetch_add(1, Ordering::Relaxed);
-        self.targets.get(index).copied()
+        self.targets.get(index)
     }
 }
 
@@ -170,23 +173,23 @@ async fn worker(
     cancel: &CancellationToken,
     timeout: Duration,
     grace: Duration,
-) -> inventory_fleet_core::Result<Vec<(TargetId, AccountReport)>> {
+) -> inventory_fleet_core::Result<()> {
     let jobs = stream::iter(std::iter::from_fn(|| queue.next()))
-        .map(|target| execute(target, runner, cancel, timeout, grace, active > 1))
+        .map(|slot| async move {
+            let (_, report) = execute(slot.target, runner, cancel, timeout, grace, active > 1).await;
+            tracing::info!(account = report.account, outcome = ?report.outcome, "fleet account settled");
+            slot.report.set(report).map_err(|_| inventory_fleet_core::Error::DuplicateResult)
+        })
         .buffer_unordered(active);
     tokio::pin!(jobs);
-    let mut reports = Vec::new();
-    while let Some(report) = jobs.next().await {
-        if let Err(error) = reports.try_reserve(1) {
+    while let Some(result) = jobs.next().await {
+        if let Err(error) = result {
             cancel.cancel();
-            // Continue polling admitted work through cooperative cancellation.
             while jobs.next().await.is_some() {}
-            return Err(error.into());
+            return Err(error);
         }
-        tracing::info!(account = report.1.account, outcome = ?report.1.outcome, "fleet account settled");
-        reports.push(report);
     }
-    Ok(reports)
+    Ok(())
 }
 
 fn account_slots(
@@ -215,20 +218,24 @@ fn finish(
     plan: &FleetPlan,
     shard: Shard,
     started: Instant,
-    selected: usize,
-    groups: Vec<Vec<(TargetId, AccountReport)>>,
+    slots: Vec<Slot<'_>>,
 ) -> Result<FleetReport, ParallelError> {
+    let selected = slots.len();
     let mut totals = FleetTotals::default();
     let mut accounts = Vec::new();
     accounts
         .try_reserve_exact(selected)
         .map_err(inventory_fleet_core::Error::from)?;
-    for (id, report) in groups.into_iter().flatten() {
-        let outcome = AccountOutcome::new(plan, id, report)?;
+    for slot in slots {
+        let report = slot
+            .report
+            .into_inner()
+            .ok_or(inventory_fleet_core::Error::UnknownTarget)?;
+        let outcome = AccountOutcome::new(plan, slot.target.id(), report)?;
         totals.record(&outcome)?;
         accounts.push(outcome.into_report());
     }
-    Ok(FleetReport::from_settled_accounts(
+    Ok(FleetReport::from_ordered_accounts(
         plan, shard, selected, started, totals, accounts,
     ))
 }
@@ -262,6 +269,13 @@ mod tests {
             }
         }
         Ok(())
+    }
+
+    #[test]
+    fn ordered_slot_fits_previous_target_and_worker_storage() {
+        let old =
+            size_of::<&Target>() + size_of::<(inventory_fleet_core::TargetId, AccountReport)>();
+        assert!(size_of::<Slot<'_>>() <= old);
     }
 
     #[test]

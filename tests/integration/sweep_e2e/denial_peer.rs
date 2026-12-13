@@ -196,11 +196,8 @@ fn complete_body(bytes: &[u8]) -> Result<Option<Vec<u8>>> {
 }
 
 fn signal_stopped(sender: oneshot::Sender<()>) {
-    match sender.send(()) {
-        Ok(()) => {}
-        // A dropped receiver means the peer task already exited, so there is nothing left to stop.
-        Err(()) => {}
-    }
+    // A dropped receiver means the peer task already exited, so there is nothing left to stop.
+    let _already_stopped = sender.send(()).is_err();
 }
 
 fn content_length(line: &str) -> Result<Option<usize>> {

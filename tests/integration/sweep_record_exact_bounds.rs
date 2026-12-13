@@ -7,6 +7,17 @@ use std::collections::BTreeMap;
 
 type TestResult<T = ()> = Result<T, Box<dyn std::error::Error>>;
 
+// This file also compiles inside inventory-sweep, outside the CLI test crate.
+fn check_value<T: std::fmt::Debug>(
+    actual: impl PartialEq<T> + std::fmt::Debug,
+    expected: T,
+) -> TestResult {
+    if actual != expected {
+        return Err(format!("expected {expected:?}, got {actual:?}").into());
+    }
+    Ok(())
+}
+
 fn scalar_cases() -> TestResult<Vec<(ValueRef<'static>, Vec<u8>)>> {
     Ok(vec![
         (ValueRef::Null, vec![0xa1, 0x61, 0x24, 0xf6]),
@@ -54,7 +65,7 @@ fn scalar_decoder_preserves_each_native_scalar_in_an_independently_encoded_envel
         let actual = scalar_item(record.root())?
             .map(|value| value.to_value())
             .transpose()?;
-        assert_eq!(actual, Some(expected.to_value()?));
+        check_value(actual, Some(expected.to_value()?))?;
     }
     Ok(())
 }
@@ -63,11 +74,11 @@ fn scalar_decoder_preserves_each_native_scalar_in_an_independently_encoded_envel
 fn scalar_encoder_emits_exactly_one_dollar_entry_with_independently_expected_bytes() -> TestResult {
     for (value, expected) in scalar_cases()? {
         let record = scalar_record(value)?;
-        assert_eq!(record.as_bytes(), expected.as_slice());
-        assert_eq!(
+        check_value(record.as_bytes(), expected.as_slice())?;
+        check_value(
             record.root().iter()?.collect::<Result<Vec<_>, _>>()?.len(),
-            1
-        );
+            1_usize,
+        )?;
     }
     Ok(())
 }
@@ -96,13 +107,12 @@ fn scalar_decoder_refuses_extra_entries_containers_and_non_dollar_structures() -
     ];
     for (name, bytes) in cases {
         let record = Record::from_bytes(bytes.to_vec())?;
-        assert_eq!(
-            scalar_item(record.root())?
-                .map(|value| value.to_value())
-                .transpose()?,
-            None,
-            "{name}"
-        );
+        if let Some(actual) = scalar_item(record.root())?
+            .map(|value| value.to_value())
+            .transpose()?
+        {
+            return Err(format!("{name} unexpectedly decoded as {actual:?}").into());
+        }
     }
     Ok(())
 }
@@ -120,17 +130,18 @@ where
         .ok_or("compiled plan missing")?;
     let response = response(100_000)?;
     let rows = extract(&response, plan.items())?;
-    assert_eq!(rows.len(), 100_000);
+    check_value(rows.len(), 100_000_usize)?;
     for (index, row) in rows.iter().enumerate() {
         let actual = scalar_item(row.root())?
             .map(|value| value.to_value())
             .transpose()?;
-        assert_eq!(
-            actual,
-            Some(Value::Int(i64::try_from(index)?)),
-            "row {index}"
-        );
-        assert_eq!(row.root().iter()?.collect::<Result<Vec<_>, _>>()?.len(), 1);
+        if actual != Some(Value::Int(i64::try_from(index)?)) {
+            return Err(format!("row {index} held {actual:?}").into());
+        }
+        check_value(
+            row.root().iter()?.collect::<Result<Vec<_>, _>>()?.len(),
+            1_usize,
+        )?;
     }
     Ok(())
 }
@@ -149,14 +160,14 @@ where
     let response = response(100_001)?;
     match extract(&response, plan.items()) {
         Err(error) => {
-            assert_eq!(
+            check_value(
                 format!("{error:?}"),
-                "Operation(\"page exceeds the atomic observation bound\")"
-            );
-            assert_eq!(
+                "Operation(\"page exceeds the atomic observation bound\")",
+            )?;
+            check_value(
                 error.to_string(),
-                "sweep operation failed: page exceeds the atomic observation bound"
-            );
+                "sweep operation failed: page exceeds the atomic observation bound",
+            )?;
         }
         Ok(rows) => {
             return Err(format!(

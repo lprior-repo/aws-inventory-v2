@@ -139,7 +139,10 @@ fn tracked_sources(root: &Path, limits: Limits) -> io::Result<Option<Vec<PathBuf
     if paths.is_empty() && !root_prefix.as_os_str().is_empty() {
         return Ok(None);
     }
-    for generated in GENERATED_PACKAGE_FILES {
+    for generated in GENERATED_PACKAGE_FILES
+        .into_iter()
+        .chain(crate::manifest::REVIEWED_INPUTS.lines())
+    {
         add_checkout_file(
             root,
             &canonical_root,
@@ -213,34 +216,26 @@ fn manifest_sources(root: &Path, limits: Limits) -> io::Result<Option<Vec<PathBu
         Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(None),
         Err(error) => return Err(error),
     };
-    // Bootstrap also writes a catalog-only receipt with a comment header. That
-    // receipt is not a source archive manifest and must not truncate exports.
     if manifest.lines().any(|line| line.starts_with('#')) {
         return Ok(None);
     }
     let canonical_root = fs::canonicalize(root)?;
     let mut paths = Vec::new();
     let mut entries = 0usize;
-    let lines: Vec<_> = manifest
-        .lines()
-        .filter(|line| !line.starts_with('#') && !line.is_empty())
-        .collect();
-    if let Some(first) = lines.first() {
-        let Some((digest, name)) = first.split_once("  ") else {
-            return Ok(None);
+    for (index, line) in manifest.lines().filter(|line| !line.is_empty()).enumerate() {
+        let Some((digest, name)) = line.split_once("  ") else {
+            if index == 0 {
+                return Ok(None);
+            }
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidData,
+                "invalid package manifest line",
+            ));
         };
         if !valid_manifest_digest(digest) {
-            return Ok(None);
-        }
-        if !valid_manifest_path(Path::new(name)) {
-            return Err(invalid_manifest_path());
-        }
-    }
-    for line in lines {
-        let (digest, name) = line.split_once("  ").ok_or_else(|| {
-            io::Error::new(io::ErrorKind::InvalidData, "invalid package manifest line")
-        })?;
-        if !valid_manifest_digest(digest) {
+            if index == 0 {
+                return Ok(None);
+            }
             return Err(io::Error::new(
                 io::ErrorKind::InvalidData,
                 "invalid package manifest digest",

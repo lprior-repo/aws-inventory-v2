@@ -51,7 +51,6 @@ mod tests {
         if let (Some(b), Some(a)) = (before, after) {
             assert!(a >= b, "soft limit went from {b} to {a}");
         }
-        // Raising again is a no-op that reports the same limit.
         assert_eq!(raise_open_file_limit(), after);
     }
 }

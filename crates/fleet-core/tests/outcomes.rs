@@ -29,6 +29,11 @@ fn duplicate_and_cross_account_results_are_rejected() -> Result<(), Box<dyn std:
     let plan = plan()?;
     let id = plan.targets().first().ok_or("missing target")?.id();
     let outcome = AccountOutcome::new(&plan, id, report("111111111111"))?;
+    assert!(
+        serde_json::to_value(outcome.report())?
+            .get("target_id")
+            .is_none()
+    );
     let mut totals = FleetTotals::default();
     totals.record(&outcome)?;
     assert!(totals.record(&outcome).is_err());

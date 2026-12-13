@@ -13,9 +13,21 @@ pub(crate) struct Finished {
     pub lines: SweepLines,
 }
 pub(crate) async fn sweep(
+    command: Command,
+    log: &Path,
+    cancel: &CancellationToken,
+) -> Result<Finished, String> {
+    sweep_target(command, log, cancel, false).await
+}
+
+/// Time the whole child process. In database mode there is no graph
+/// connection. Process teardown is included, so the measurement is an
+/// upper bound on elapsed time to the final durable PostgreSQL commit.
+pub(crate) async fn sweep_target(
     mut command: Command,
     log: &Path,
     cancel: &CancellationToken,
+    database_only: bool,
 ) -> Result<Finished, String> {
     if cancel.is_cancelled() {
         return Err("collector cancelled before launch".into());
@@ -63,8 +75,12 @@ pub(crate) async fn sweep(
     }
     let text = super::bounded::read(log, super::bounded::REPORT_LIMIT).await?;
     let lines = summary::parse(&text).map_err(|error| format!("{error}; log {}", log.display()))?;
-    inventory_harness::e2e::validate_collector_outcome(Some(code), &text)
-        .map_err(|error| format!("{error}; log {}", log.display()))?;
+    if database_only {
+        inventory_harness::e2e::validate_database_outcome(Some(code), &text)
+    } else {
+        inventory_harness::e2e::validate_collector_outcome(Some(code), &text)
+    }
+    .map_err(|error| format!("{error}; log {}", log.display()))?;
     Ok(Finished {
         wall_ms,
         code,

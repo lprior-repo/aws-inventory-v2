@@ -28,7 +28,7 @@ pub(super) fn convert_describe_db_cluster_snapshots(output: &aws_sdk_rds::operat
 pub(super) async fn invoke(context: &Context, input: Value) -> Result<Page, SdkServiceError> {
     let client = super::client(context)?;
     let builder = client.describe_db_cluster_snapshots();
-let fields = inventory_sdk_runtime::operation_input_fields(&input, &[6408, 6423, 6998, 10655, 12753, 12765, 15756, 16047, 25303])?;
+let fields = inventory_sdk_runtime::operation_input_fields_sorted(&input, &[6408, 6423, 6998, 10655, 12753, 12765, 15756, 16047, 25303])?;
 let builder = match fields.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(6408).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_db_cluster_identifier(Some(convert_string_537472696e67_6(field_value)?)), None => builder, };
 let builder = match fields.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(6423).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_db_cluster_snapshot_identifier(Some(convert_string_537472696e67_6(field_value)?)), None => builder, };
 let builder = match fields.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(6998).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_db_cluster_resource_id(Some(convert_string_537472696e67_6(field_value)?)), None => builder, };

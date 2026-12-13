@@ -22,6 +22,17 @@ pub(super) fn scope(shard: usize) -> BenchResult<ScopeKey> {
     )?)
 }
 
+pub(super) fn scope_in_one_sweep(index: usize) -> BenchResult<ScopeKey> {
+    let region = index.checked_add(1).ok_or("region index overflow")?;
+    Ok(ScopeKey::new(
+        AccountId::parse("000000000001")?,
+        Region::parse(&format!("us-east-{region}"))?,
+        ServiceId::parse("dynamodb")?,
+        OperationId::parse("ListTables")?,
+        None,
+    )?)
+}
+
 pub(super) struct TablePage {
     pub start: usize,
     pub rows: usize,

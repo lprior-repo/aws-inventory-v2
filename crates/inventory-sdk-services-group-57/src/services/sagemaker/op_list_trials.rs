@@ -27,7 +27,7 @@ pub(super) fn convert_list_trials(output: &aws_sdk_sagemaker::operation::list_tr
 pub(super) async fn invoke(context: &Context, input: Value) -> Result<Page, SdkServiceError> {
     let client = super::client(context)?;
     let builder = client.list_trials();
-let fields = inventory_sdk_runtime::operation_input_fields(&input, &[5960, 5967, 9934, 16053, 17477, 25389, 25401, 28638])?;
+let fields = inventory_sdk_runtime::operation_input_fields_sorted(&input, &[5960, 5967, 9934, 16053, 17477, 25389, 25401, 28638])?;
 let builder = match fields.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(5960).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_created_after(Some(convert_timestamp_54696d657374616d70_9(field_value)?)), None => builder, };
 let builder = match fields.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(5967).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_created_before(Some(convert_timestamp_54696d657374616d70_9(field_value)?)), None => builder, };
 let builder = match fields.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(9934).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_experiment_name(Some(convert_experimententityname_4578706572696d656e74456e746974794e616d65_20(field_value)?)), None => builder, };

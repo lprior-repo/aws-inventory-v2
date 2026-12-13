@@ -301,3 +301,12 @@ pub struct GraphEdge {
     pub relation: String,
     pub provenance: String,
 }
+
+/// Maximum endpoints read together by a topology search.
+pub const FRONTIER_BATCH: usize = 16;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum EdgeDirection {
+    Incoming,
+    Outgoing,
+}

@@ -37,7 +37,7 @@ fn registry_accepts_reordered_schemas_and_rejects_changed_columns() -> TestResul
 
 #[tokio::test]
 #[ignore = "requires INVENTORY_POSTGRES_URL"]
-async fn given_201_kinds_when_initialized_then_registry_and_200_table_batches_round_trip()
+async fn given_501_kinds_when_initialized_then_registry_and_500_table_batches_round_trip()
 -> TestResult {
     let database = TestDatabase::create(&admin_url()?).await?;
     let pool = PgPool::connect(database.url()).await?;
@@ -48,7 +48,7 @@ async fn given_201_kinds_when_initialized_then_registry_and_200_table_batches_ro
 }
 
 async fn check_schema(pool: &PgPool) -> TestResult {
-    let (registry, bytes) = registry(201, None)?;
+    let (registry, bytes) = registry(501, None)?;
     let local_catalog = RuntimeCatalog::from_bytes(&bytes)?;
     let started = Instant::now();
     schema::initialize(pool, &registry).await?;
@@ -60,7 +60,7 @@ async fn check_schema(pool: &PgPool) -> TestResult {
     let groups: Vec<i64> = sqlx::query_scalar("SELECT count(*) FROM pg_class WHERE relnamespace='inventory'::regnamespace AND relkind='r' AND relname ~ '^kind_[0-9]+$' GROUP BY xmin::text ORDER BY count(*)")
         .fetch_all(pool)
         .await?;
-    assert_eq!(groups, [1, 200]);
+    assert_eq!(groups, [1, 500]);
     assert!(schema::initialize(pool, &registry).await.is_err());
     record_budget(pool, create_ms, reopen_ms).await?;
     round_trip_scalars(pool).await?;
@@ -105,7 +105,7 @@ async fn record_budget(pool: &PgPool, create_ms: u128, reopen_ms: u128) -> TestR
     let columns: i64 = row.try_get("columns")?;
     let bytes: i64 = row.try_get("bytes")?;
     println!(
-        "P11 synthetic_kinds=201 create_ms={create_ms} reopen_ms={reopen_ms} tables={tables} columns={columns} empty_database_bytes={bytes}"
+        "P11 synthetic_kinds=501 create_ms={create_ms} reopen_ms={reopen_ms} tables={tables} columns={columns} empty_database_bytes={bytes}"
     );
     Ok(())
 }

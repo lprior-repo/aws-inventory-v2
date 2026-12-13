@@ -6,6 +6,7 @@ pub(super) struct Bucket {
     pub(super) state: Mutex<PacingState>,
     pub(super) rejected: CancellationToken,
     requests: AtomicU64,
+    longest_retry_chain_ms: AtomicU64,
     throttles: AtomicU64,
     peak_in_flight: AtomicU64,
     in_flight_at_first_throttle: Mutex<Option<u64>>,
@@ -29,6 +30,7 @@ impl Bucket {
             self.rejected = CancellationToken::new();
         }
         self.requests.store(0, Ordering::Relaxed);
+        self.longest_retry_chain_ms.store(0, Ordering::Relaxed);
         self.throttles.store(0, Ordering::Relaxed);
         self.peak_in_flight.store(0, Ordering::Relaxed);
         *self
@@ -51,6 +53,11 @@ impl Bucket {
             state: Mutex::new(PacingState::default()),
             rejected: CancellationToken::new(),
             requests: AtomicU64::new(requests),
+            longest_retry_chain_ms: AtomicU64::new(
+                prior
+                    .as_ref()
+                    .map_or(0, |limit| limit.longest_retry_chain_ms),
+            ),
             throttles: AtomicU64::new(throttles),
             peak_in_flight: AtomicU64::new(peak_in_flight),
             in_flight_at_first_throttle: Mutex::new(first_throttle),
@@ -129,9 +136,23 @@ impl Bucket {
         outcome
     }
 
+    pub(super) fn record_retry_chain(&self, elapsed: Duration) {
+        self.longest_retry_chain_ms
+            .fetch_max(millis(elapsed), Ordering::Relaxed);
+    }
+
     pub(super) fn observation(&self, bucket: &str) -> BucketLimit {
         BucketLimit {
             bucket: bucket.to_owned(),
+            cooldown_remaining_ms: self
+                .state
+                .lock()
+                .ok()
+                .and_then(|state| state.cooldown_until)
+                .map_or(0, |until| {
+                    millis(until.saturating_duration_since(Instant::now()))
+                }),
+            longest_retry_chain_ms: self.longest_retry_chain_ms.load(Ordering::Relaxed),
             requests: self.requests.load(Ordering::Relaxed),
             throttles: self.throttles.load(Ordering::Relaxed),
             peak_in_flight: self.peak_in_flight.load(Ordering::Relaxed),
@@ -159,4 +180,8 @@ impl Bucket {
 
 pub(super) fn poisoned_pacing() -> ApiError {
     ApiError::Permanent("bucket pacing state poisoned".into())
+}
+
+pub(super) fn millis(delay: Duration) -> u64 {
+    u64::try_from(delay.as_millis()).unwrap_or(u64::MAX)
 }

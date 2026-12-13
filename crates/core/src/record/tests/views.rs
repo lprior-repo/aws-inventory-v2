@@ -1,6 +1,7 @@
 use super::{Record, RecordError, TestResult};
-use crate::record::{FieldId, ValueRef};
+use crate::record::{FieldId, Key, Value, ValueRef};
 use minicbor::data::Type;
+use std::collections::BTreeMap;
 
 fn target_after(payload: impl IntoIterator<Item = u8>) -> TestResult<Record> {
     let bytes = [0xA2, 1].into_iter().chain(payload).chain([2, 3]).collect();
@@ -12,6 +13,39 @@ fn assert_target(record: &Record) -> TestResult {
         Some(ValueRef::Int(value)) => assert_eq!(value, 3),
         other => return Err(format!("wrong sibling: {other:?}").into()),
     }
+    Ok(())
+}
+
+#[test]
+fn adding_a_text_field_splices_canonical_entries_in_key_order() -> TestResult {
+    let first = FieldId::new(1)?;
+    let middle = FieldId::new(3)?;
+    let last = FieldId::new(9)?;
+    let source = Record::encode(&Value::Map(BTreeMap::from([
+        (Key::Field(first), Value::Text("one".to_owned())),
+        (Key::Field(last), Value::Bytes(vec![1, 2, 3])),
+    ])))?;
+    let actual = Record::from_map_ref_with_text_field(source.root(), middle, "owner")?;
+    let expected = Record::encode(&Value::Map(BTreeMap::from([
+        (Key::Field(first), Value::Text("one".to_owned())),
+        (Key::Field(middle), Value::Text("owner".to_owned())),
+        (Key::Field(last), Value::Bytes(vec![1, 2, 3])),
+    ])))?;
+    assert_eq!(actual.as_bytes(), expected.as_bytes());
+    Ok(())
+}
+
+#[test]
+fn adding_a_text_field_rejects_an_existing_key() -> TestResult {
+    let field = FieldId::new(1)?;
+    let source = Record::encode(&Value::Map(BTreeMap::from([(
+        Key::Field(field),
+        Value::Text("existing".to_owned()),
+    )])))?;
+    assert!(matches!(
+        Record::from_map_ref_with_text_field(source.root(), field, "owner"),
+        Err(RecordError::DuplicateKey { .. })
+    ));
     Ok(())
 }
 
@@ -137,4 +171,107 @@ fn nested_map_view_excludes_following_sibling_bytes() -> TestResult {
     };
     assert_eq!(map.as_bytes()?, &[0xa1, 1, 2]);
     Ok(())
+}
+
+#[test]
+fn nested_map_record_copy_excludes_sibling_and_revalidates_payload() -> TestResult {
+    let parent = Record::from_bytes(vec![0xa2, 1, 0xa1, 1, 2, 2, 3])?;
+    let Some(ValueRef::Map(child)) = parent.root().get_field(FieldId::new(1)?)? else {
+        return Err("nested map absent".into());
+    };
+    let standalone = Record::from_map_ref(child)?;
+    assert_eq!(standalone.as_bytes(), &[0xa1, 1, 2]);
+    assert!(matches!(
+        standalone.root().get_field(FieldId::new(1)?)?,
+        Some(ValueRef::Int(2))
+    ));
+
+    for malformed in [vec![0xa1, 0], vec![0xa2, 2, 0, 1, 0], vec![0xa1, 1, 0xff]] {
+        assert!(super::super::Record::from_bytes(malformed.clone()).is_err());
+        assert!(super::super::MapRef::from_bytes(&malformed).is_err());
+    }
+    Ok(())
+}
+
+#[test]
+fn borrowed_map_encoder_canonicalizes_integer_width_and_rejects_unsupported_scalars() -> TestResult
+{
+    let noncanonical_int = [0xa1, 0x01, 0x18, 0x01];
+    let map = super::super::MapRef::from_container_bytes(&noncanonical_int, 32)?;
+    let canonical = Record::from_map_ref(map)?;
+    assert_eq!(canonical.as_bytes(), &[0xa1, 0x01, 0x01]);
+
+    let f32_value = [0xa1, 0x01, 0xfa, 0, 0, 0, 0];
+    let map = super::super::MapRef::from_container_bytes(&f32_value, 32)?;
+    assert!(Record::from_map_ref(map).is_err());
+
+    let unknown_tag = [0xa1, 0x01, 0xd8, 0x63, 0x00];
+    let map = super::super::MapRef::from_container_bytes(&unknown_tag, 32)?;
+    assert!(Record::from_map_ref(map).is_err());
+    Ok(())
+}
+
+#[test]
+fn borrowed_map_encoder_enforces_supported_depth() -> TestResult {
+    let mut encoder = minicbor::Encoder::new(Vec::new());
+    encoder.map(1)?.u8(1)?;
+    for _ in 0..=super::super::MAX_DEPTH {
+        encoder.map(1)?.u8(1)?;
+    }
+    encoder.null()?;
+    let parent = Record::from_bytes(encoder.into_writer())?;
+    let Some(ValueRef::Map(child)) = parent.root().get_field(FieldId::new(1)?)? else {
+        return Err("nested map absent".into());
+    };
+    assert!(matches!(
+        Record::from_map_ref(child),
+        Err(RecordError::DepthLimit)
+    ));
+    Ok(())
+}
+
+#[test]
+fn canonical_prefix_fast_path_covers_all_scalar_types() -> TestResult {
+    use crate::record::{Float, Key, Time, Value, extract::canonical_bytes};
+    use std::collections::BTreeMap;
+    let source = Record::encode(&Value::Map(BTreeMap::from([
+        (
+            Key::Field(FieldId::new(1000)?),
+            Value::List(vec![
+                Value::Null,
+                Value::Bool(true),
+                Value::Int(i64::MIN),
+                Value::Int(i64::MAX),
+                Value::Float(Float::new(f64::NAN)),
+                Value::Float(Float::new(-0.0)),
+                Value::Time(Time::new(-100, 999_999_999)?),
+                Value::Bytes(vec![1; 256]),
+            ]),
+        ),
+        (Key::Name("field".into()), Value::Text("snowman ☃".into())),
+    ])))?;
+    assert_eq!(canonical_bytes(source.root()), Some(source.as_bytes()));
+    let wide = [0xa1, 1, 0x18, 1];
+    assert_eq!(
+        canonical_bytes(crate::record::MapRef::from_container_bytes(&wide, 32)?),
+        None
+    );
+    Ok(())
+}
+
+#[test]
+fn fast_copy_refuses_ambiguous_map_keys_and_noncanonical_encodings() {
+    use crate::record::{MapRef, extract::canonical_bytes};
+
+    // Exercise the fast path's own guards independently of view construction.
+    for bytes in [
+        &[0xa2, 1, 0, 1, 0][..],
+        &[0xa2, 2, 0, 1, 0],
+        &[0xa1, 0x18, 1, 0],
+        &[0xb8, 1, 1, 0],
+        &[0xa1, 1, 0xfb, 0x7f, 0xf8, 0, 0, 0, 0, 0, 1],
+        &[0xa1, 1, 0x82, 0],
+    ] {
+        assert!(canonical_bytes(MapRef { bytes }).is_none(), "{bytes:?}");
+    }
 }

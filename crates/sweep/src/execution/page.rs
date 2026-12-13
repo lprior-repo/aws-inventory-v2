@@ -20,7 +20,7 @@ use inventory_engine::inventory::{InventoryStore, PageCommit, StoreError, WorkLe
 use settlement::{finalize, finish_error, summary};
 
 use super::{RuntimeContext, discovery, now_ms};
-use crate::{CredentialSource, ScopeOutcomes, SweepError, SweepSummary, call, input};
+use crate::{CredentialSource, ScopeOutcomes, SweepError, SweepSummary, call};
 
 pub(super) struct Paged {
     pub(super) summary: SweepSummary,
@@ -75,7 +75,14 @@ async fn process_owned(
     commit_stage(context, stage, lease).await
 }
 
-fn settled(result: Result<SweepSummary, SweepError>) -> Result<Paged, SweepError> {
+fn settled(
+    metrics: &crate::metrics::Accumulators,
+    result: Result<SweepSummary, SweepError>,
+) -> Result<Paged, SweepError> {
+    // A stale lease produces a zero-scope summary and no durable write.
+    if result.as_ref().is_ok_and(|summary| summary.scopes != 0) {
+        metrics.durable_acknowledgement();
+    }
     result.map(Paged::last)
 }
 
@@ -248,13 +255,12 @@ async fn execute_page(
     lease: &WorkLease,
     prepared: preparation::Prepared,
 ) -> Result<(call::DecodedResponse, PageRequest), SweepError> {
-    let request = input::merge_input(&prepared.base, &prepared.fields)?;
     let base = request_base(
         &prepared.endpoint,
         context.bootstrap.config.endpoint.as_deref(),
     );
     let identity = known_absence_identity(plan, base);
-    let response = match prepared.send(context, plan).await {
+    let (response, request) = match prepared.send(context, plan).await {
         Ok(response) => response,
         Err(error) => {
             if matches!(
@@ -464,13 +470,17 @@ pub(super) async fn commit_stage(
             commit.lease = lease;
             commit_page(context, *commit, keep, rows, skipped).await
         }
-        PageStage::Finalize { outcome, detail } => {
-            settled(finalize(context.store, lease, outcome, detail).await)
-        }
+        PageStage::Finalize { outcome, detail } => settled(
+            context.bootstrap.metrics,
+            finalize(context.store, lease, outcome, detail).await,
+        ),
         PageStage::Failure {
             error,
             output_shape,
-        } => settled(finish_error(context.store, lease, error, output_shape.as_deref()).await),
+        } => settled(
+            context.bootstrap.metrics,
+            finish_error(context.store, lease, error, output_shape.as_deref()).await,
+        ),
     }
 }
 

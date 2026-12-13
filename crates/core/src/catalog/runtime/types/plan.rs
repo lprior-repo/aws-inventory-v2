@@ -191,6 +191,23 @@ impl<'a> CallablePlan<'a> {
         self.parts.facet_precedence = precedence;
     }
 
+    pub(crate) fn set_tag_endpoint_parent_kinds(
+        &mut self,
+        operation: &str,
+        accepted_kinds: Box<[Kind]>,
+    ) -> Result<(), RuntimeCatalogError> {
+        let PlanPurpose::TagEndpoint(endpoint) = &mut self.parts.purpose else {
+            return Err(RuntimeCatalogError::Capability);
+        };
+        let parent = endpoint
+            .parents
+            .iter_mut()
+            .find(|parent| parent.operation.as_ref() == operation)
+            .ok_or(RuntimeCatalogError::Capability)?;
+        parent.accepted_kinds = accepted_kinds;
+        Ok(())
+    }
+
     pub fn routing(&self) -> &RequestRouting {
         &self.parts.routing
     }

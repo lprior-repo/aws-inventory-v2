@@ -10,9 +10,11 @@ use serde::{Deserialize, Serialize};
 )]
 pub(crate) enum Case {
     Write(WriteCase),
+    Grouped { rows: u16, barrier: Barrier },
     Read(ReadCase),
     Export(ExportCase),
     Ready(Shape),
+    ReadyCurrent(Shape),
     Retirement(RetirementCase),
     Overlap(OverlapCase),
 }
@@ -54,10 +56,34 @@ impl Shape {
 
 #[derive(Clone, Copy, Debug, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
+pub(crate) enum Barrier {
+    None,
+    Tags,
+    Fanout,
+}
+
+#[derive(Clone, Copy, Debug, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
 pub(crate) enum Phase {
     Insert,
     TagUpdate,
     Replay,
+}
+
+#[derive(Clone, Copy, Debug, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub(crate) enum SweepLayout {
+    PerScope,
+    OneSweep,
+}
+
+impl SweepLayout {
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::PerScope => "per-scope-sweeps",
+            Self::OneSweep => "one-sweep",
+        }
+    }
 }
 
 impl Phase {
@@ -92,6 +118,8 @@ pub(crate) enum Strategy {
         lanes: u8,
         batch_pages: u16,
         flush_us: u64,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        arrival_us: Option<u64>,
     },
 }
 
@@ -105,14 +133,18 @@ impl Strategy {
                 lanes,
                 batch_pages,
                 flush_us,
-            } => format!("buffered-c{concurrency}-l{lanes}-b{batch_pages}-f{flush_us}"),
+                arrival_us,
+            } => {
+                let id = format!("buffered-c{concurrency}-l{lanes}-b{batch_pages}-f{flush_us}");
+                arrival_us.map_or_else(|| id.clone(), |us| format!("{id}-scheduled{us}us"))
+            }
         }
     }
-    pub fn pool(self) -> u32 {
+    pub fn pool(self) -> u16 {
         match self {
-            Self::Direct { pool, .. } => u32::from(pool),
+            Self::Direct { pool, .. } => pool,
             Self::Batch { .. } => 1,
-            Self::Buffered { lanes, .. } => u32::from(lanes).saturating_add(2),
+            Self::Buffered { lanes, .. } => u16::from(lanes).saturating_add(2),
         }
     }
     pub fn validate(self, shape: Shape) -> SuiteResult {
@@ -126,11 +158,15 @@ impl Strategy {
                 lanes,
                 batch_pages,
                 flush_us,
+                arrival_us,
             } => {
                 (1..=shape.scopes).contains(&concurrency)
                     && (1..=4).contains(&lanes)
                     && valid_batch(batch_pages, shape)
                     && flush_us <= 1_000_000
+                    && arrival_us.is_none_or(|us| {
+                        us <= 100_000 && shape.pages == 1 && concurrency == shape.scopes
+                    })
             }
         };
         if !valid {
@@ -154,6 +190,9 @@ pub(crate) struct WriteCase {
     pub phase: Phase,
     pub strategy: Strategy,
     pub copy_min_rows: u16,
+    pub pool: u16,
+    pub layout: SweepLayout,
+    pub tagged: bool,
 }
 
 #[derive(Clone, Copy, Debug, Serialize, Deserialize, PartialEq, Eq)]
@@ -283,6 +322,7 @@ impl Case {
     pub(crate) fn max_latency_observations(&self) -> SuiteResult<usize> {
         self.validate()?;
         match self {
+            Self::Grouped { .. } => Ok(5),
             Self::Write(case) => {
                 let calls = match case.strategy {
                     Strategy::Batch { batch_pages } => {
@@ -298,7 +338,7 @@ impl Case {
                 .filter
                 .expected(case.shape)?
                 .div_ceil(usize::from(case.page_rows))),
-            Self::Read(_) | Self::Export(_) | Self::Ready(_) => Ok(1),
+            Self::Read(_) | Self::Export(_) | Self::Ready(_) | Self::ReadyCurrent(_) => Ok(1),
             Self::Retirement(case) => Ok(usize::from(case.shape.scopes)),
             Self::Overlap(case) => case
                 .shape
@@ -311,10 +351,15 @@ impl Case {
 
     pub(super) fn shape(&self) -> Shape {
         match self {
+            Self::Grouped { rows, .. } => Shape {
+                rows: rows.saturating_sub(170),
+                pages: 1,
+                scopes: 3,
+            },
             Self::Write(case) => case.shape,
             Self::Read(case) => case.shape,
             Self::Export(case) => case.shape,
-            Self::Ready(shape) => *shape,
+            Self::Ready(shape) | Self::ReadyCurrent(shape) => *shape,
             Self::Retirement(case) => case.shape,
             Self::Overlap(case) => case.shape,
         }
@@ -323,9 +368,17 @@ impl Case {
         let shape = self.shape();
         shape.validate()?;
         match self {
+            Self::Grouped { rows, .. } => {
+                if !(255..=257).contains(rows) {
+                    return Err("grouped fixture requires 255..257 observations".into());
+                }
+            }
             Self::Write(case) => {
-                if case.copy_min_rows == 0 {
-                    return Err("COPY threshold must be positive".into());
+                if case.copy_min_rows == 0 || !(1..=64).contains(&case.pool) {
+                    return Err("COPY threshold or PostgreSQL pool size is outside bounds".into());
+                }
+                if matches!(case.strategy, Strategy::Direct { pool, .. } if pool != case.pool) {
+                    return Err("direct writer and database pool sizes disagree".into());
                 }
                 if shape.resources()? == 0 && case.phase != Phase::Insert {
                     return Err("update/replay benchmark needs initial resources".into());
@@ -349,7 +402,7 @@ impl Case {
                     return Err("export benchmark needs at least one resource".into());
                 }
             }
-            Self::Ready(_) => {
+            Self::Ready(_) | Self::ReadyCurrent(_) => {
                 if shape.resources()? == 0 {
                     return Err("readiness benchmark needs at least one resource".into());
                 }
@@ -377,10 +430,18 @@ impl Case {
     }
     pub(crate) fn metadata(&self) -> CaseMetadata {
         let (id, description, timing) = match self {
+            Self::Grouped {rows, barrier} => (
+                format!("grouped-{rows}-{}", match barrier { Barrier::None => "untagged", Barrier::Tags => "mixed-tags", Barrier::Fanout => "tag-fanout" }),
+                "Three independent nested pages against single-page reference transactions. Kind upserts checked when pg_stat_statements is preloaded".to_owned(),
+                "Five atomic commit_pages calls for insert, change, replay and two misses. Fixtures, claims, WAL probes, SQL state checks and reference commits excluded"),
             Self::Write(case) => (
-                format!("write-{}-{}-{}-copy{}", case.phase.name(), case.shape.id(), case.strategy.id(), case.copy_min_rows),
+                format!("write-{}-{}-{}-pool{}-{}-{}-copy{}", case.phase.name(), case.shape.id(), case.strategy.id(), case.pool, case.layout.name(), if case.tagged { "tagged" } else { "untagged" }, case.copy_min_rows),
                 "Production claims, typed record decode, paginated durable commits and final scope completion; bytes count logical variable-length input payload".to_owned(),
-                "after work seeding through all acknowledgements and buffered-worker drain; schema/setup/oracles excluded; latency samples are page calls or atomic batch calls"),
+                if matches!(case.strategy, Strategy::Buffered { arrival_us: Some(_), .. }) {
+                    "after work seeding through writer drain including scheduled arrivals, claims and decode. Latencies measure enqueue acceptance to acknowledgement. Due-to-ack over 50ms counted separately"
+                } else {
+                    "after work seeding through all acknowledgements and buffered-worker drain; schema/setup/oracles excluded; claim, decode, commit and drain component times are reported; latency samples are page calls or atomic batch calls"
+                }),
             Self::Read(case) => (
                 format!("read-{}-{}-page{}-{}-{}", case.access.name(), case.shape.id(), case.page_rows, case.state.name(), case.filter.name()),
                 "Production reader with a bounded repeatable-read keyset cursor and exact ordered-content oracle".to_owned(),
@@ -393,6 +454,10 @@ impl Case {
                 format!("ready-{}", shape.id()),
                 "Full schema/index creation, paginated ingestion, ANALYZE and first queryable page".to_owned(),
                 "before schema registry/create_fresh through ingestion, final commits, explicit ANALYZE and first consumed reader page; database provisioning/catalog parse and final oracle excluded"),
+            Self::ReadyCurrent(shape) => (
+                format!("ready-current-{}", shape.id()),
+                "Open an empty current schema, ingest, ANALYZE and consume the first page".to_owned(),
+                "PgStore::open through first consumed page; preinstallation, provisioning, catalog parse and final oracle excluded"),
             Self::Retirement(case) => (
                 format!("retire-{}-{}", case.terminal.name(), case.shape.id()),
                 "Production empty/failed scope completion and two-miss retirement with tombstone and retained-state checks".to_owned(),
@@ -403,8 +468,8 @@ impl Case {
                 "simultaneous writer claims/decode/commits and bounded reader traversals through both sides settling; snapshots/seed/oracles excluded; latencies contain reader page calls only"),
         };
         let unit = match self {
-            Self::Write(_) => "pages",
-            Self::Ready(_) => "accounts",
+            Self::Write(_) | Self::Grouped { .. } => "pages",
+            Self::Ready(_) | Self::ReadyCurrent(_) => "accounts",
             Self::Retirement(_) => "scope_finishes",
             _ => "resources",
         };

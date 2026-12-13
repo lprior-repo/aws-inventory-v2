@@ -1,11 +1,19 @@
+use super::metadata::IndexedFields;
 use super::{RuntimeCatalogError, metadata};
 use crate::{
     catalog::runtime::{ExecutionBranch, RequestRouting},
     record::{FieldId, MapRef, ValueRef},
 };
 
+#[cfg(test)]
 pub(super) fn read(fields: MapRef<'_>) -> Result<RequestRouting, RuntimeCatalogError> {
-    let Some(value) = fields.get_field(FieldId::new(15)?)? else {
+    read_indexed(&IndexedFields::<27>::new(fields)?)
+}
+
+pub(super) fn read_indexed(
+    fields: &IndexedFields<'_, 27>,
+) -> Result<RequestRouting, RuntimeCatalogError> {
+    let Some(value) = fields.get(15)? else {
         return Ok(RequestRouting::Regional);
     };
     let map = super::map(value)?;
@@ -48,8 +56,15 @@ fn discovered(map: MapRef<'_>) -> Result<RequestRouting, RuntimeCatalogError> {
         trusted_dns_suffix,
     })
 }
+#[cfg(test)]
 pub(super) fn branches(fields: MapRef<'_>) -> Result<Box<[ExecutionBranch]>, RuntimeCatalogError> {
-    let Some(value) = fields.get_field(FieldId::new(16)?)? else {
+    branches_indexed(&IndexedFields::<27>::new(fields)?)
+}
+
+pub(super) fn branches_indexed(
+    fields: &IndexedFields<'_, 27>,
+) -> Result<Box<[ExecutionBranch]>, RuntimeCatalogError> {
+    let Some(value) = fields.get(16)? else {
         return Ok(Box::default());
     };
     let ValueRef::List(list) = value else {

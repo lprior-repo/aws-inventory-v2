@@ -44,7 +44,6 @@ fn estate() -> Estate {
         edges.push(edge(subnet, if n < 2 { &vpc_a } else { &vpc_b }));
     }
     edges.push(edge(&lambda, &role));
-    // Parallel, reverse, self, and dangling edges don't add visible lines.
     edges.push(edge(&lambda, &role));
     edges.push(edge(&role, &lambda));
     edges.push(edge(&lambda, &lambda));
@@ -58,7 +57,7 @@ fn estate() -> Estate {
     nodes.extend(subnets);
     nodes.extend(buckets);
     Estate {
-        nodes,
+        nodes: nodes.into(),
         edges,
         ..Estate::default()
     }
@@ -73,11 +72,11 @@ fn position(model: &EstateModel, key: &str) -> [f32; 2] {
 fn layout_ignores_input_order() {
     let forward = estate();
     let mut reversed = forward.clone();
-    reversed.nodes.reverse();
+    std::sync::Arc::make_mut(&mut reversed.nodes).reverse();
     reversed.edges.reverse();
     let a = EstateModel::build(&forward);
     let b = EstateModel::build(&reversed);
-    for row in &forward.nodes {
+    for row in forward.nodes.iter() {
         assert_eq!(
             position(&a, &row.key),
             position(&b, &row.key),
@@ -102,6 +101,17 @@ fn groups_count_components_and_standalone_resources() {
         .map(|caption| caption.text.as_str())
         .collect();
     assert_eq!(captions, ["S3 · 5", "SNS · 1"]);
+}
+
+#[test]
+fn zero_degree_nodes_are_grouped_as_standalone_even_when_only_self_edges_exist() {
+    let layout = EstateLayout::compute(&["only"], &[7], &[(0, 0)]);
+    assert_eq!(layout.connected_groups(), 0);
+    assert_eq!(layout.standalone(), 1);
+    assert_eq!(layout.groups().len(), 1);
+    assert_eq!(layout.groups()[0].size, 1);
+    assert_eq!(layout.groups()[0].service, Some(7));
+    assert_eq!(layout.dropped_edges(), 1);
 }
 
 #[test]
@@ -211,17 +221,13 @@ fn pointer_hits_the_dot_drawn_under_it_after_pan_and_zoom() {
     let abs = view.to_screen(map, x, y);
     let none = Rect::default();
     assert_eq!(hit_at(layout, view, map, none, abs), role);
-    // Under the untransformed position there is a different spot of map.
     let plain = ViewTransform::default().to_screen(map, x, y);
     assert_ne!(hit_at(layout, view, map, none, plain), role);
-    // An overlay (the legend) swallows the pointer.
     let legend = Rect {
         pos: dvec2(abs.x - 5.0, abs.y - 5.0),
         size: dvec2(10.0, 10.0),
     };
     assert_eq!(hit_at(layout, view, map, legend, abs), None);
-    // A dot panned left of the map origin (where a docked legend once sat)
-    // still answers the pointer.
     let panned = ViewTransform {
         offset: dvec2(-f64::from(x) * 2.5 - 50.0, 48.0),
         ..view
@@ -237,15 +243,22 @@ fn renamed_or_retyped_resources_change_the_fingerprint() {
     let base = estate();
     assert_eq!(fingerprint(&base), fingerprint(&estate()));
     let mut renamed = estate();
-    if let Some(row) = renamed.nodes.first_mut() {
+    if let Some(row) = std::sync::Arc::make_mut(&mut renamed.nodes).first_mut() {
         row.name = "prod-vpc".to_owned();
     }
     assert_ne!(fingerprint(&renamed), fingerprint(&base));
     let mut retyped = estate();
-    if let Some(row) = retyped.nodes.first_mut() {
+    if let Some(row) = std::sync::Arc::make_mut(&mut retyped.nodes).first_mut() {
         row.kind = "AWS::EC2::TransitGateway".to_owned();
     }
     assert_ne!(fingerprint(&retyped), fingerprint(&base));
+}
+
+#[test]
+fn estate_model_uses_the_fingerprint_already_computed_by_its_caller() {
+    let estate = estate();
+    let model = EstateModel::build_with_fingerprint(&estate, 17);
+    assert_eq!(model.fingerprint(), 17);
 }
 
 #[test]
@@ -266,7 +279,7 @@ fn estates_past_the_cap_draw_the_first_rows_and_count_the_rest() {
     let last_drawn = nodes.get(MAX_ESTATE_NODES - 1).map(|row| row.key.clone());
     let first_dropped = nodes.get(MAX_ESTATE_NODES).map(|row| row.key.clone());
     let estate = Estate {
-        nodes,
+        nodes: nodes.into(),
         ..Estate::default()
     };
     let model = EstateModel::build(&estate);
@@ -278,7 +291,6 @@ fn estates_past_the_cap_draw_the_first_rows_and_count_the_rest() {
     assert_eq!(model.key(MAX_ESTATE_NODES), None);
     let grouped: usize = layout.groups().iter().map(|group| group.size).sum();
     assert_eq!(grouped, MAX_ESTATE_NODES);
-    // The same estate is recognised as unchanged, so no relayout follows.
     assert_eq!(model.fingerprint(), fingerprint(&estate));
 }
 
@@ -297,9 +309,6 @@ fn layout_work_grows_linearly_with_the_estate() {
     let large = tree_layout(3_000);
     assert_eq!(large.node_count(), 3_000);
     assert_eq!(large.connected_groups(), 1);
-    // Three times the nodes: a little over three times the work (bigger
-    // neighbourhoods sit a little denser), far from the nine times an
-    // all-pairs pass costs.
     assert!(
         large.pair_checks() < small.pair_checks() * 6,
         "1000 nodes: {} checks, 3000 nodes: {}",
@@ -323,12 +332,11 @@ fn legend_ranks_services_by_size() {
 #[test]
 fn flat_api_only_kinds_join_their_service() {
     let mut estate = estate();
-    estate.nodes.push(row(
+    std::sync::Arc::make_mut(&mut estate.nodes).push(row(
         "AWS::ApiOnly::Ec2SecurityGroupVpcAssociation",
         "sg-assoc",
     ));
-    estate
-        .nodes
+    std::sync::Arc::make_mut(&mut estate.nodes)
         .push(row("AWS::ApiOnly::EventBridgeEventBusPolicy", "bus"));
     let model = EstateModel::build(&estate);
     let legend: Vec<&str> = model.legend().iter().map(|e| e.text.as_str()).collect();
@@ -354,7 +362,6 @@ fn empty_estate_lays_out_nothing() {
 
 #[test]
 fn legend_folds_services_beyond_the_palette_into_one_grey_row() {
-    // Service n holds 20 - n resources, so ranks follow n.
     let nodes: Vec<Row> = (0..14_usize)
         .flat_map(|service| {
             (0..20 - service)
@@ -362,7 +369,7 @@ fn legend_folds_services_beyond_the_palette_into_one_grey_row() {
         })
         .collect();
     let model = EstateModel::build(&Estate {
-        nodes,
+        nodes: nodes.into(),
         ..Estate::default()
     });
     let legend = model.legend();
@@ -390,7 +397,7 @@ fn dot_labels_use_the_short_name_not_the_arn() {
         )
     };
     let model = EstateModel::build(&Estate {
-        nodes: vec![task, row("AWS::EC2::VPC", "vpc-a")],
+        nodes: vec![task, row("AWS::EC2::VPC", "vpc-a")].into(),
         ..Estate::default()
     });
     assert_eq!(model.label(0), "backstage-portal-task");

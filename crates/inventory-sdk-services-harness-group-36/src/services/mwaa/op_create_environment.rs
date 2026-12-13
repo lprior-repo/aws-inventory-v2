@@ -50,19 +50,16 @@ fn convert_webserveraccessmode_5765627365727665724163636573734d6f6465_19(value: 
 fn convert_weeklymaintenancewindowstart_5765656b6c794d61696e74656e616e636557696e646f775374617274_28(value: &inventory_core::record::Value) -> Result<String, inventory_sdk_runtime::SdkServiceError> { match value { inventory_core::record::Value::Text(value) => Ok(String::from(value.as_str())), _ => Err(input_value_error("WeeklyMaintenanceWindowStart")) } }
 pub(super) fn convert_create_environment(output: &aws_sdk_mwaa::operation::create_environment::CreateEnvironmentOutput, exclusions: &inventory_core::record::MemberExclusions) -> Result<inventory_core::record::Record, inventory_sdk_runtime::SdkServiceError> {
     let excluded_fields: &[u32] = &[];
-    let mut fields = std::collections::BTreeMap::new();
-    let field_id = inventory_core::record::FieldId::new(1663).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?;
-    if let Some(member) = output.arn.as_ref().filter(|_| !exclusions.contains(field_id) && !excluded_fields.contains(&field_id.value())) {
-        fields.extend(std::iter::once((inventory_core::record::Key::Field(field_id), inventory_core::record::Value::Text(member.to_owned()))));
-    }
-    inventory_core::record::Record::encode(&inventory_core::record::Value::Map(fields)).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)
+    inventory_core::record::Record::encode_text_fields(&[
+        { let id = inventory_core::record::FieldId::new(1663).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?; (id, output.arn.as_deref().filter(|_| !exclusions.contains(id) && !excluded_fields.contains(&id.value()))) },
+    ]).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)
 }
 
 
 pub(super) async fn invoke(context: &Context, input: Value) -> Result<Page, SdkServiceError> {
     let client = super::client(context)?;
     let builder = client.create_environment();
-let fields = inventory_sdk_runtime::operation_input_fields(&input, &[885, 887, 6527, 9163, 9334, 9840, 12347, 14301, 15385, 16114, 16119, 16677, 16678, 17136, 17248, 19513, 19514, 22087, 22088, 23830, 25441, 26127, 26128, 27120, 27475, 30307, 30323])?;
+let fields = inventory_sdk_runtime::operation_input_fields_sorted(&input, &[885, 887, 6527, 9163, 9334, 9840, 12347, 14301, 15385, 16114, 16119, 16677, 16678, 17136, 17248, 19513, 19514, 22087, 22088, 23830, 25441, 26127, 26128, 27120, 27475, 30307, 30323])?;
 let builder = match fields.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(885).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_airflow_configuration_options(Some(convert_airflowconfigurationoptions_416972666c6f77436f6e66696775726174696f6e4f7074696f6e73_27(field_value)?)), None => builder, };
 let builder = match fields.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(887).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_airflow_version(Some(convert_airflowversion_416972666c6f7756657273696f6e_14(field_value)?)), None => builder, };
 let builder = match fields.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(6527).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_dag_s3_path(Some(convert_relativepath_52656c617469766550617468_12(field_value)?)), None => return Err(input_value_error("missing required field DagS3Path")), };

@@ -102,7 +102,6 @@ mod tests {
     fn known_instants() {
         assert_eq!(days_from_civil(1970, 1, 1), 0);
         assert_eq!(civil_from_days(0), (1970, 1, 1));
-        // 1709622489 is 2024-03-05T07:08:09Z.
         let micros = 1_709_622_489_000_000;
         assert_eq!(format_iso(micros), "2024-03-05T07:08:09Z");
         assert_eq!(format_imf(micros), "Tue, 05 Mar 2024 07:08:09 GMT");

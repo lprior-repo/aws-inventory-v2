@@ -1,23 +1,45 @@
 use super::*;
+#[path = "../../../../tests/support/base_catalog.rs"]
+mod base_catalog;
+mod fixture;
 type TestResult = Result<(), Box<dyn std::error::Error>>;
 
+fn mask(len: usize, roots: &[usize]) -> Vec<bool> {
+    let mut selected = vec![false; len];
+    for root in roots {
+        selected[*root] = true;
+    }
+    selected
+}
+
+fn indices(selected: &[bool]) -> Vec<usize> {
+    selected
+        .iter()
+        .enumerate()
+        .filter_map(|(index, selected)| selected.then_some(index))
+        .collect()
+}
+
 #[test]
-fn given_whole_and_qualified_services_when_selected_then_only_named_roots_match() -> TestResult {
+fn selectors_use_service_and_operation_indexes() -> TestResult {
     let names = [
         ("ec2", "DescribeVpcs"),
         ("ec2", "DescribeSubnets"),
         ("s3", "ListBuckets"),
     ];
-    assert_eq!(roots(&names, &["ec2".into()])?, BTreeSet::from([0, 1]));
+    assert_eq!(indices(&roots(&names, &["ec2".into()])?), [0, 1]);
     assert_eq!(
-        roots(&names, &["ec2:DescribeSubnets".into(), "s3".into()])?,
-        BTreeSet::from([1, 2])
+        indices(&roots(
+            &names,
+            &["ec2:DescribeSubnets".into(), "s3".into()]
+        )?),
+        [1, 2]
     );
     Ok(())
 }
 
 #[test]
-fn given_unknown_or_empty_selector_when_selected_then_no_broad_fallback_occurs() {
+fn unknown_or_empty_selectors_do_not_fall_back_to_all_plans() {
     let names = [("ec2", "DescribeVpcs")];
     for selector in [
         "",
@@ -35,45 +57,39 @@ fn given_unknown_or_empty_selector_when_selected_then_no_broad_fallback_occurs()
 }
 
 #[test]
-fn given_transitive_ancestors_when_selected_then_unselected_descendants_and_siblings_stay_disabled()
--> TestResult {
-    let mut graph = vec![Vec::new(); 6];
-    connect(&mut graph, 1, 0)?;
-    connect(&mut graph, 2, 1)?;
-    connect(&mut graph, 3, 0)?;
-    connect(&mut graph, 0, 4)?;
-    connect(&mut graph, 5, 4)?;
+fn closure_keeps_transitive_ancestors_and_excludes_siblings() -> TestResult {
+    let links = PlanLinks::from_rows(&[vec![4], vec![0], vec![1], vec![0], vec![], vec![4]])?;
+    assert_eq!(indices(&closure(&links, mask(6, &[1]))?), [0, 1, 4]);
+    assert_eq!(indices(&closure(&links, mask(6, &[4]))?), [4]);
     assert_eq!(
-        closure(&graph, BTreeSet::from([1]))?,
-        BTreeSet::from([0, 1, 4])
-    );
-    assert_eq!(closure(&graph, BTreeSet::from([4]))?, BTreeSet::from([4]));
-    assert_eq!(
-        closure(&graph, BTreeSet::from([2, 3]))?,
-        BTreeSet::from([0, 1, 2, 3, 4])
+        indices(&closure(&links, mask(6, &[2, 3]))?),
+        [0, 1, 2, 3, 4]
     );
     Ok(())
 }
 
 #[test]
-fn given_cyclic_bindings_when_selected_then_each_plan_is_visited_once() -> TestResult {
-    let graph = vec![vec![1], vec![2], vec![0], vec![]];
-    assert_eq!(
-        closure(&graph, BTreeSet::from([0]))?,
-        BTreeSet::from([0, 1, 2])
-    );
+fn closure_visits_cyclic_and_duplicate_links_once() -> TestResult {
+    let cyclic = PlanLinks::from_rows(&[vec![1, 1], vec![2], vec![0], vec![]])?;
+    assert_eq!(indices(&closure(&cyclic, mask(4, &[0]))?), [0, 1, 2]);
     Ok(())
 }
 
-#[path = "../../../../tests/support/base_catalog.rs"]
-mod base_catalog;
-mod fixture;
+#[test]
+fn closure_rejects_an_unknown_plan_ordinal() -> TestResult {
+    let links = PlanLinks::from_rows(&[vec![2]])?;
+    assert!(matches!(
+        closure(&links, mask(1, &[0])),
+        Err(RuntimeCatalogError::Capability)
+    ));
+    Ok(())
+}
 
 #[test]
-fn given_qualified_root_when_catalog_selected_then_all_bootstrap_plans_survive() -> TestResult {
+fn qualified_root_selection_retains_bootstrap_plans() -> TestResult {
     let bytes = base_catalog::base()?;
     let catalog = RuntimeCatalog::from_bytes(bytes)?;
-    let required: BTreeSet<_> = catalog
+    let required: std::collections::BTreeSet<_> = catalog
         .plans()
         .iter()
         .filter(|plan| {
@@ -88,39 +104,37 @@ fn given_qualified_root_when_catalog_selected_then_all_bootstrap_plans_survive()
         .collect();
     assert!(required.contains(&("sts", "GetCallerIdentity")));
     assert!(required.contains(&("ec2", "DescribeRegions")));
-    let selected =
-        RuntimeCatalog::from_bytes(bytes)?.select_services(&["ec2:DescribeVpcs".into()])?;
-    let actual: BTreeSet<_> = selected.plans().iter().map(name).collect();
+    let selected = catalog.selected_services(&["ec2:DescribeVpcs".into()])?;
+    let actual: std::collections::BTreeSet<_> = selected.plans().iter().map(name).collect();
     assert!(required.is_subset(&actual));
     assert!(actual.contains(&("ec2", "DescribeVpcs")));
     Ok(())
 }
 
 #[test]
-fn given_qualified_root_when_catalog_selected_then_unselected_siblings_are_removed() -> TestResult {
+fn selected_view_removes_siblings_and_keeps_original_catalog() -> TestResult {
     let catalog = RuntimeCatalog::from_bytes(base_catalog::base()?)?;
     assert!(catalog.lookup("ec2", "DescribeSubnets").is_some());
     assert!(catalog.lookup("s3", "ListBuckets").is_some());
-    let selected = catalog
-        .clone()
-        .select_services(&["ec2:DescribeVpcs".into()])?;
+    let selected = catalog.selected_services(&["ec2:DescribeVpcs".into()])?;
     assert!(catalog.lookup("ec2", "DescribeSubnets").is_some());
-    assert!(catalog.lookup("s3", "ListBuckets").is_some());
-    assert_eq!(selected.source_digest(), catalog.source_digest());
     assert!(selected.lookup("ec2", "DescribeVpcs").is_some());
     assert!(selected.lookup("ec2", "DescribeSubnets").is_none());
     assert!(selected.lookup("s3", "ListBuckets").is_none());
+    assert!(selected.catalog().service("s3")?.is_some());
+    assert_eq!(selected.source_digest(), catalog.source_digest());
+    assert_eq!(selected.raw_bytes(), catalog.raw_bytes());
+    assert_eq!(selected.schemas().len(), catalog.schemas().len());
+    assert_eq!(selected.decisions(), catalog.decisions());
     Ok(())
 }
 
 #[test]
-fn given_no_selectors_when_catalog_selected_then_plan_order_and_catalog_are_unchanged() -> TestResult
-{
+fn empty_selector_list_preserves_order_and_all_metadata() -> TestResult {
     let bytes = base_catalog::base()?;
     let catalog = RuntimeCatalog::from_bytes(bytes)?;
     let expected: Vec<_> = catalog.plans().iter().map(name).collect();
-    assert!(!expected.is_empty());
-    let selected = RuntimeCatalog::from_bytes(bytes)?.select_services(&[])?;
+    let selected = catalog.selected_services(&[])?;
     assert_eq!(
         selected.plans().iter().map(name).collect::<Vec<_>>(),
         expected
@@ -132,8 +146,7 @@ fn given_no_selectors_when_catalog_selected_then_plan_order_and_catalog_are_unch
 }
 
 #[test]
-fn given_duplicate_service_operation_when_catalog_decoded_then_ambiguous_names_are_rejected()
--> TestResult {
+fn duplicate_plan_names_are_rejected_before_selection() -> TestResult {
     let bytes = base_catalog::base()?;
     RuntimeCatalog::from_bytes(bytes)?;
     let duplicated = fixture::duplicate_plan(bytes)?;

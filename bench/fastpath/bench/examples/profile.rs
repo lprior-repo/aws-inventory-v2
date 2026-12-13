@@ -101,7 +101,6 @@ fn main() {
         ));
     });
     println!("request bytes: {}", wbuf.len());
-    // memcpy floor for the same output size
     let src = vec![7u8; copy.buf.len()];
     let mut dst = Vec::with_capacity(src.len());
     time("memcpy of output size", n, 1000, iters, || {

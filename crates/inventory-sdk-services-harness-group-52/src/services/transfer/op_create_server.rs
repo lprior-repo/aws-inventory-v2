@@ -88,7 +88,7 @@ pub(super) fn convert_create_server(output: &aws_sdk_transfer::operation::create
 pub(super) async fn invoke(context: &Context, input: Value) -> Result<Page, SdkServiceError> {
     let client = super::client(context)?;
     let builder = client.create_server();
-let fields = inventory_sdk_runtime::operation_input_fields(&input, &[3880, 8254, 9138, 9183, 12008, 12012, 12372, 12379, 13561, 15392, 19693, 19735, 20408, 20411, 23444, 24150, 26516, 27120, 30454])?;
+let fields = inventory_sdk_runtime::operation_input_fields_sorted(&input, &[3880, 8254, 9138, 9183, 12008, 12012, 12372, 12379, 13561, 15392, 19693, 19735, 20408, 20411, 23444, 24150, 26516, 27120, 30454])?;
 let builder = match fields.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(3880).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_certificate(Some(convert_certificate_4365727469666963617465_11(field_value)?)), None => builder, };
 let builder = match fields.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(8254).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_domain(Some(convert_domain_446f6d61696e_6(field_value)?)), None => builder, };
 let builder = match fields.get(&inventory_core::record::Key::Field(inventory_core::record::FieldId::new(9138).map_err(inventory_sdk_runtime::SdkServiceError::from_record_error)?)) { Some(field_value) => builder.set_endpoint_details(Some(convert_endpointdetails_456e64706f696e7444657461696c73_15(field_value)?)), None => builder, };

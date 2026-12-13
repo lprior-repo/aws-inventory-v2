@@ -12,7 +12,7 @@ use inventory_deployment::{Deployment, Evidence, Stored};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::{
-    collections::{BTreeMap, HashSet},
+    collections::BTreeMap,
     fs::File,
     io::{self, BufRead, BufReader, BufWriter, Read, Seek, Write},
     path::Path,
@@ -57,7 +57,7 @@ type RowId = [String; 4];
 #[derive(Default)]
 struct Observed {
     evidence: Evidence,
-    unreadable: HashSet<RowId>,
+    unreadable: Vec<RowId>,
 }
 
 pub(super) fn run(input: &Path, catalog_path: &Path) -> Result<Counts> {
@@ -79,25 +79,28 @@ fn open_export(input: &Path) -> Result<BufReader<File>> {
 /// second pass needs to tell AWS-created resources from the owner's.
 fn snapshot_evidence(input: impl BufRead, catalog: Catalog<'_>, digest: &str) -> Result<Observed> {
     let mut observed = Observed::default();
+    let mut unreadable = std::collections::BTreeSet::new();
+    let mut scratch = Vec::new();
     for_each_row(input, digest, |row, _| {
         if Evidence::observes(row.kind) {
-            let read = record_bytes(row.record_cbor_hex).ok().is_some_and(|bytes| {
-                observed
-                    .evidence
-                    .observe(row.stored(&bytes), catalog)
-                    .is_ok()
-            });
+            let read = record_bytes(row.record_cbor_hex, &mut scratch)
+                .ok()
+                .is_some_and(|bytes| {
+                    observed
+                        .evidence
+                        .observe(row.stored(bytes), catalog)
+                        .is_ok()
+                });
             if !read {
-                observed.unreadable.insert(row.id());
+                unreadable.insert(row.identity().map(str::to_owned));
             }
         }
         Ok(())
     })?;
+    observed.unreadable = unreadable.into_iter().collect();
     Ok(observed)
 }
 
-// Stage only selected rows. A fatal read must not publish a valid-looking
-// prefix; a write error on the final destination can still leave one.
 fn write_verified_export(
     input: impl BufRead,
     mut output: impl Write,
@@ -124,14 +127,18 @@ fn select(
     digest: &str,
 ) -> Result<Counts> {
     let mut counts = Counts::default();
+    let mut scratch = Vec::new();
     for_each_row(input, digest, |row, line| {
         let kind = row.kind;
-        let deployment =
-            if !observed.unreadable.is_empty() && observed.unreadable.contains(&row.id()) {
-                None
-            } else {
-                classify(row, catalog, &observed.evidence)
-            };
+        let deployment = if observed
+            .unreadable
+            .binary_search_by(|id| id.each_ref().map(String::as_str).cmp(&row.identity()))
+            .is_ok()
+        {
+            None
+        } else {
+            classify(row, catalog, &observed.evidence, &mut scratch)
+        };
         if deployment == Some(Deployment::Deployed) {
             output.write_all(line)?;
         }
@@ -206,8 +213,15 @@ fn read_line(input: &mut impl BufRead, line: &mut Vec<u8>) -> Result<bool> {
     Ok(true)
 }
 
-fn record_bytes(hex: &str) -> Result<Vec<u8>> {
-    base16ct::lower::decode_vec(hex).map_err(|_| anyhow!("invalid record CBOR hex"))
+// Both passes already enforce MAX_LINE. A single outlier can retain at most
+// half that limit, and smaller subsequent rows overwrite the prefix in place.
+fn record_bytes<'a>(hex: &str, scratch: &'a mut Vec<u8>) -> Result<&'a [u8]> {
+    let len = hex.len() / 2;
+    if len > scratch.len() {
+        scratch.try_reserve_exact(len.saturating_sub(scratch.len()))?;
+        scratch.resize(len, 0);
+    }
+    base16ct::lower::decode(hex, scratch).map_err(|_| anyhow!("invalid record CBOR hex"))
 }
 
 impl Row<'_> {
@@ -221,19 +235,24 @@ impl Row<'_> {
         }
     }
 
-    fn id(&self) -> RowId {
-        [self.account, self.region, self.kind, &self.id].map(str::to_owned)
+    fn identity(&self) -> [&str; 4] {
+        [self.account, self.region, self.kind, &self.id]
     }
 }
 
 /// Decodes the record only when the shared rule needs its fields; `None`
 /// when the record cannot be read.
-fn classify(row: Row<'_>, catalog: Catalog<'_>, evidence: &Evidence) -> Option<Deployment> {
+fn classify(
+    row: Row<'_>,
+    catalog: Catalog<'_>,
+    evidence: &Evidence,
+    scratch: &mut Vec<u8>,
+) -> Option<Deployment> {
     if let Some(deployment) = inventory_deployment::classify_kind(row.kind) {
         return Some(deployment);
     }
-    let bytes = record_bytes(row.record_cbor_hex).ok()?;
-    inventory_deployment::classify(row.stored(&bytes), catalog, evidence).ok()
+    let bytes = record_bytes(row.record_cbor_hex, scratch).ok()?;
+    inventory_deployment::classify(row.stored(bytes), catalog, evidence).ok()
 }
 
 #[cfg(test)]
@@ -241,6 +260,17 @@ mod tests {
     use super::*;
     use inventory_core::record::{Key, Record, Value};
     use serde_json::json;
+
+    #[test]
+    fn decode_reuses_the_buffer_without_exposing_prior_bytes() -> Result<()> {
+        let mut scratch = Vec::new();
+        assert_eq!(record_bytes("01020304", &mut scratch)?, [1, 2, 3, 4]);
+        let buffer = scratch.as_ptr();
+        assert!(record_bytes("ff0", &mut scratch).is_err());
+        assert_eq!(record_bytes("ff", &mut scratch)?, [255]);
+        assert_eq!(scratch.as_ptr(), buffer);
+        Ok(())
+    }
 
     fn map(entries: Vec<(&str, Value)>) -> Value {
         Value::Map(

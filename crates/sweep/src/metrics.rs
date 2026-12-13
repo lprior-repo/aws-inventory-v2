@@ -1,8 +1,9 @@
 mod process;
 #[cfg(test)]
 mod tests;
+use crate::lookup::{Key, Map, Owned};
 use std::cmp::{Ordering as Comparison, Reverse};
-use std::collections::{BinaryHeap, HashMap};
+use std::collections::BinaryHeap;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Mutex, MutexGuard, OnceLock};
 use std::time::Instant;
@@ -20,6 +21,13 @@ pub struct SweepMetrics {
     pub requests_sent: Option<u64>,
     pub bytes_read: Option<u64>,
     pub request_errors: Option<u64>,
+    /// Network timeouts returned by the connector, counted per attempt.
+    pub network_timeouts: Option<u64>,
+    pub dns_deadlines: Option<u64>,
+    pub tcp_deadlines: Option<u64>,
+    pub tls_deadlines: Option<u64>,
+    pub connection_admission_wait_ns: Option<u64>,
+    pub handshake_p99_ns: Option<u64>,
     pub connections_opened: Option<u64>,
     pub requests_reused: Option<u64>,
     pub http2_requests: Option<u64>,
@@ -41,6 +49,10 @@ pub struct SweepMetrics {
     pub progress_dropped: u64,
     pub child_requests_skipped: u64,
     pub endpoint_absent_scopes: u64,
+    /// All excluded roots, including retired services, before any collection attempts.
+    pub unavailable_root_scopes: u64,
+    /// Planned root scopes retained as unavailable after an AWS service shutdown.
+    pub retired_service_roots: std::collections::BTreeMap<&'static str, u64>,
 
     pub phase_timing: Option<SweepPhaseTiming>,
     pub slowest_scopes: Vec<SlowScopeMetric>,
@@ -72,6 +84,8 @@ struct ScopeTotals {
     retries: u64,
 }
 
+type ScopeCalls = [Mutex<Map<ScopeTotals>>; 16];
+
 const PHASE_NOT_RECORDED: u64 = u64::MAX;
 
 struct PhaseInstants {
@@ -86,7 +100,7 @@ struct PhaseInstants {
 #[derive(Eq, PartialEq)]
 struct HeapScope {
     wall_ns: u64,
-    key: String,
+    key: Owned,
     pages: u64,
     retries: u64,
 }
@@ -120,7 +134,7 @@ pub(crate) struct Accumulators {
     claim_reserve_ns: AtomicU64,
     claim_store_ns: AtomicU64,
     child_requests_skipped: AtomicU64,
-    scope_calls: Mutex<HashMap<String, ScopeTotals>>,
+    scope_calls: ScopeCalls,
     phases: OnceLock<PhaseInstants>,
     pub(crate) known_absent_endpoints: KnownAbsentEndpoints,
     pub(crate) attempts: Option<std::sync::Arc<crate::AttemptedOperations>>,
@@ -174,9 +188,21 @@ impl Accumulators {
         pages: u64,
         retries: u64,
     ) {
-        let key = format!("{service}\0{operation}\0{region}");
-        let mut calls = lock(&self.scope_calls);
-        let totals = calls.entry(key).or_default();
+        let key = Key(service, operation, region);
+        // Split by operation and region without allocating a composite key.
+        let shard = operation
+            .bytes()
+            .chain(region.bytes())
+            .fold(0_u8, |hash, byte| hash.rotate_left(1) ^ byte);
+        let index = usize::from(shard & 15);
+        #[expect(clippy::indexing_slicing, reason = "four bits select one of 16 shards")]
+        let mut calls = lock(&self.scope_calls[index]);
+        let totals = match calls.entry_ref(&key) {
+            hashbrown::hash_map::EntryRef::Occupied(entry) => entry.into_mut(),
+            hashbrown::hash_map::EntryRef::Vacant(entry) => {
+                entry.insert_with_key(Owned::from(&key), ScopeTotals::default())
+            }
+        };
         totals.wall_ns = totals.wall_ns.saturating_add(wall_ns);
         totals.pages = totals.pages.saturating_add(pages);
         totals.retries = totals.retries.saturating_add(retries);
@@ -190,9 +216,13 @@ impl Accumulators {
         add(&self.store_commit_ns, bounded(started.elapsed().as_nanos()));
         if succeeded {
             add(&self.store_commits, 1);
-            if let Some(phases) = self.phases.get() {
-                record_latest(&phases.final_commit_ms, phase_elapsed_ms(phases.started));
-            }
+            self.durable_acknowledgement();
+        }
+    }
+
+    pub(crate) fn durable_acknowledgement(&self) {
+        if let Some(phases) = self.phases.get() {
+            record_latest(&phases.final_commit_ms, phase_elapsed_ms(phases.started));
         }
     }
 
@@ -268,45 +298,44 @@ fn phase_elapsed_ms(started: Instant) -> u64 {
     bounded(started.elapsed().as_millis())
 }
 
-fn slowest_scopes(scope_calls: &Mutex<HashMap<String, ScopeTotals>>) -> Vec<SlowScopeMetric> {
-    let calls = lock(scope_calls);
+fn slowest_scopes(scope_calls: &ScopeCalls) -> Vec<SlowScopeMetric> {
     let mut heap: BinaryHeap<Reverse<HeapScope>> = BinaryHeap::with_capacity(SLOW_SCOPE_LIMIT);
-    calls.iter().for_each(|(key, totals)| {
-        let replace = heap.len() < SLOW_SCOPE_LIMIT
-            || match heap.peek() {
-                None => true,
-                Some(Reverse(slowest)) => {
-                    (totals.wall_ns, key.as_str()) > (slowest.wall_ns, slowest.key.as_str())
-                }
-            };
-        if replace {
-            let candidate = HeapScope {
-                wall_ns: totals.wall_ns,
-                key: key.clone(),
-                pages: totals.pages,
-                retries: totals.retries,
-            };
-            if heap.len() == SLOW_SCOPE_LIMIT {
-                if heap.pop().is_some() {
+    for shard in scope_calls {
+        let calls = lock(shard);
+        calls.iter().for_each(|(key, totals)| {
+            let replace = heap.len() < SLOW_SCOPE_LIMIT
+                || match heap.peek() {
+                    None => true,
+                    Some(Reverse(slowest)) => {
+                        (totals.wall_ns, key) > (slowest.wall_ns, &slowest.key)
+                    }
+                };
+            if replace {
+                let candidate = HeapScope {
+                    wall_ns: totals.wall_ns,
+                    key: key.clone(),
+                    pages: totals.pages,
+                    retries: totals.retries,
+                };
+                if heap.len() == SLOW_SCOPE_LIMIT {
+                    if heap.pop().is_some() {
+                        heap.push(Reverse(candidate));
+                    }
+                } else {
                     heap.push(Reverse(candidate));
                 }
-            } else {
-                heap.push(Reverse(candidate));
             }
-        }
-    });
+        });
+    }
     heap.into_sorted_vec()
         .into_iter()
-        .filter_map(|Reverse(scope)| {
-            let mut fields = scope.key.split('\0');
-            Some(SlowScopeMetric {
-                service: fields.next()?.to_owned(),
-                operation: fields.next()?.to_owned(),
-                region: fields.next()?.to_owned(),
-                wall_ns: scope.wall_ns,
-                pages: scope.pages,
-                retries: scope.retries,
-            })
+        .map(|Reverse(scope)| SlowScopeMetric {
+            service: scope.key.0,
+            operation: scope.key.1,
+            region: scope.key.2,
+            wall_ns: scope.wall_ns,
+            pages: scope.pages,
+            retries: scope.retries,
         })
         .collect()
 }
@@ -331,6 +360,12 @@ pub(crate) fn complete(
         metrics.requests_sent = Some(transport.requests_sent);
         metrics.bytes_read = Some(transport.bytes_read);
         metrics.request_errors = Some(transport.request_errors);
+        metrics.network_timeouts = Some(transport.timeouts);
+        metrics.dns_deadlines = Some(transport.dns_deadlines);
+        metrics.tcp_deadlines = Some(transport.tcp_deadlines);
+        metrics.tls_deadlines = Some(transport.tls_deadlines);
+        metrics.connection_admission_wait_ns = Some(transport.connection_admission_wait_ns);
+        metrics.handshake_p99_ns = Some(transport.handshake_p99_ns);
         metrics.connections_opened = Some(transport.connections_opened);
         metrics.requests_reused = Some(transport.requests_reused);
         metrics.http2_requests = Some(transport.http2_requests);

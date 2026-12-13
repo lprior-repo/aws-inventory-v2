@@ -1,6 +1,11 @@
-use std::collections::{HashSet, VecDeque};
+use crate::topology_worker::{Pending, Worker};
+use inventory_read::model::{EdgeDirection, FRONTIER_BATCH};
+use std::collections::HashSet;
 use std::fmt::Write;
-use std::sync::mpsc::{self, Receiver, TryRecvError};
+#[cfg(test)]
+use std::sync::mpsc;
+use std::sync::mpsc::TryRecvError;
+#[cfg(test)]
 use std::time::Duration;
 
 use cmdb_view::Database;
@@ -14,63 +19,37 @@ use crate::worker::projection::{apply_resource_row, graph_from_edges};
 const MAX_HOPS: usize = 3;
 const MAX_DEPENDENTS: usize = 120;
 const MAX_EDGES_PER_NODE: usize = 64;
-const TIMEOUT: Duration = Duration::from_secs(8);
 
-struct ImpactReport {
+pub(crate) struct ImpactReport {
     graph: Graph,
     status: String,
     evidence: String,
 }
 
-struct PendingImpact {
-    receiver: Receiver<Result<ImpactReport, String>>,
-    valid: bool,
-}
-
 #[derive(Default)]
 pub(crate) struct TopologyImpact {
     root: Option<Endpoint>,
-    pending: Option<PendingImpact>,
+    pending: Option<Pending<ImpactReport>>,
     report: Option<Result<ImpactReport, String>>,
 }
 
 impl TopologyImpact {
-    pub fn launch(&mut self, database: &str, root: Endpoint, wake: SignalToUI) {
+    pub fn launch(
+        &mut self,
+        worker: &mut Worker,
+        database: &str,
+        root: Endpoint,
+        wake: SignalToUI,
+    ) {
         if !self.available() {
             return;
         }
-        let database = database.to_owned();
-        let node = root.node.clone();
-        let (send, receive) = mpsc::sync_channel(1);
+        let request = worker.impact(database, root.node.clone(), wake);
         self.root = Some(root);
         self.report = None;
-        match std::thread::Builder::new()
-            .name("cmdb-topology-impact".to_owned())
-            .spawn(move || {
-                let report = tokio::runtime::Builder::new_current_thread()
-                    .enable_all()
-                    .build()
-                    .map_err(|error| error.to_string())
-                    .and_then(|runtime| {
-                        runtime.block_on(async {
-                            tokio::time::timeout(TIMEOUT, trace(&database, &node))
-                                .await
-                                .map_err(|_| "Impact search timed out after 8 seconds".to_owned())?
-                        })
-                    });
-                if send.send(report).is_ok() {
-                    wake.set();
-                }
-            }) {
-            Ok(_) => {
-                self.pending = Some(PendingImpact {
-                    receiver: receive,
-                    valid: true,
-                });
-            }
-            Err(error) => {
-                self.report = Some(Err(format!("Could not start impact search · {error}")))
-            }
+        match request {
+            Ok(pending) => self.pending = Some(pending),
+            Err(error) => self.report = Some(Err(error)),
         }
     }
 
@@ -84,7 +63,7 @@ impl TopologyImpact {
     pub fn invalidate_result(&mut self) {
         self.report = None;
         if let Some(pending) = &mut self.pending {
-            pending.valid = false;
+            pending.invalidate();
         }
     }
 
@@ -107,7 +86,7 @@ impl TopologyImpact {
                 Err("Impact search stopped before returning".to_owned())
             }
         };
-        if pending.valid && self.active() {
+        if pending.valid() && self.active() {
             self.report = Some(result);
         }
         self.pending = None;
@@ -136,7 +115,7 @@ impl TopologyImpact {
         let status = match &self.report {
             Some(Ok(report)) => report.status.as_str(),
             Some(Err(error)) => error.as_str(),
-            None if self.pending.as_ref().is_some_and(|pending| pending.valid) => {
+            None if self.pending.as_ref().is_some_and(Pending::valid) => {
                 "Tracing incoming relationships…"
             }
             None => "Ready to trace incoming relationships.",
@@ -145,10 +124,7 @@ impl TopologyImpact {
     }
 }
 
-async fn trace(database: &str, root: &GraphNode) -> Result<ImpactReport, String> {
-    let database = Database::open(database)
-        .await
-        .map_err(|error| error.to_string())?;
+pub(crate) async fn trace(database: &Database, root: &GraphNode) -> Result<ImpactReport, String> {
     let mut snapshot = database
         .snapshot()
         .await
@@ -163,37 +139,43 @@ async fn trace(database: &str, root: &GraphNode) -> Result<ImpactReport, String>
         return Err("The starting resource no longer exists in this inventory snapshot".to_owned());
     }
     let mut seen = HashSet::from([root_key]);
-    let mut frontier = VecDeque::from([(root.clone(), 0_usize)]);
+    let mut frontier = vec![root.clone()];
     let mut witnesses = Vec::new();
     let mut hops = [0_usize; MAX_HOPS];
     let mut limited = false;
-    'traverse: while let Some((node, depth)) = frontier.pop_front() {
-        let Some(layer) = hops.get_mut(depth) else {
-            continue;
-        };
-        let (edges, more) = snapshot
-            .incoming_edges(&node, MAX_EDGES_PER_NODE)
-            .await
-            .map_err(|error| error.to_string())?;
-        limited |= more;
-        for edge in edges {
-            let from = edge
-                .from
-                .resource_key()
-                .map_err(|error| error.to_string())?;
-            if seen.contains(&from) {
-                continue;
-            }
-            if witnesses.len() >= MAX_DEPENDENTS {
-                limited = true;
-                break 'traverse;
-            }
-            seen.insert(from);
-            *layer = layer.saturating_add(1);
-            let distance = depth.saturating_add(1);
-            frontier.push_back((edge.from.clone(), distance));
-            witnesses.push((distance, edge));
+    'traverse: for (depth, layer) in hops.iter_mut().enumerate() {
+        if frontier.is_empty() {
+            break;
         }
+        let mut next = Vec::new();
+        for group in frontier.chunks(FRONTIER_BATCH) {
+            let pages = snapshot
+                .edge_frontier(group, MAX_EDGES_PER_NODE, EdgeDirection::Incoming)
+                .await
+                .map_err(|error| error.to_string())?;
+            for (edges, more) in pages {
+                limited |= more;
+                for edge in edges {
+                    let from = edge
+                        .from
+                        .resource_key()
+                        .map_err(|error| error.to_string())?;
+                    if seen.contains(&from) {
+                        continue;
+                    }
+                    if witnesses.len() >= MAX_DEPENDENTS {
+                        limited = true;
+                        break 'traverse;
+                    }
+                    seen.insert(from);
+                    *layer = layer.saturating_add(1);
+                    let distance = depth.saturating_add(1);
+                    next.push(edge.from.clone());
+                    witnesses.push((distance, edge));
+                }
+            }
+        }
+        frontier = next;
     }
 
     let describe =
@@ -269,10 +251,7 @@ mod tests {
 
     fn pending(impact: &mut TopologyImpact) -> mpsc::SyncSender<Result<ImpactReport, String>> {
         let (send, receiver) = mpsc::sync_channel(1);
-        impact.pending = Some(PendingImpact {
-            receiver,
-            valid: true,
-        });
+        impact.pending = Some(Pending::fixture(receiver));
         send
     }
 
@@ -361,7 +340,8 @@ mod tests {
     }
 
     fn finished(impact: &mut TopologyImpact, database: &str, root: Endpoint) -> String {
-        impact.launch(database, root, SignalToUI::default());
+        let mut worker = Worker::default();
+        impact.launch(&mut worker, database, root, SignalToUI::default());
         assert!(settle(impact), "impact worker never replied");
         impact.status()
     }
@@ -382,7 +362,13 @@ mod tests {
     #[test]
     fn launch_shows_the_tracing_status_and_blocks_relaunch() {
         let mut impact = TopologyImpact::default();
-        impact.launch(MISSING_DB, endpoint("root"), SignalToUI::default());
+        let mut worker = Worker::default();
+        impact.launch(
+            &mut worker,
+            MISSING_DB,
+            endpoint("root"),
+            SignalToUI::default(),
+        );
         assert!(impact.active());
         assert!(!impact.available());
         assert_eq!(impact.status(), "root · Tracing incoming relationships…");
@@ -403,9 +389,20 @@ mod tests {
     #[test]
     fn launch_is_refused_while_a_trace_is_pending() {
         let mut impact = TopologyImpact::default();
-        impact.launch(MISSING_DB, endpoint("root"), SignalToUI::default());
+        let mut worker = Worker::default();
+        impact.launch(
+            &mut worker,
+            MISSING_DB,
+            endpoint("root"),
+            SignalToUI::default(),
+        );
         let before = impact.status();
-        impact.launch(MISSING_DB, endpoint("other"), SignalToUI::default());
+        impact.launch(
+            &mut worker,
+            MISSING_DB,
+            endpoint("other"),
+            SignalToUI::default(),
+        );
         assert_eq!(impact.status(), before);
         assert!(settle(&mut impact));
         // The refused launch left the pending trace's root in place.
@@ -415,7 +412,13 @@ mod tests {
     #[test]
     fn clear_forgets_the_root_and_report() {
         let mut impact = TopologyImpact::default();
-        impact.launch(MISSING_DB, endpoint("root"), SignalToUI::default());
+        let mut worker = Worker::default();
+        impact.launch(
+            &mut worker,
+            MISSING_DB,
+            endpoint("root"),
+            SignalToUI::default(),
+        );
         assert!(settle(&mut impact));
         impact.clear();
         assert!(!impact.active());
@@ -429,7 +432,13 @@ mod tests {
     #[test]
     fn invalidate_result_hides_the_report_but_keeps_the_root_for_a_rerun() {
         let mut impact = TopologyImpact::default();
-        impact.launch(MISSING_DB, endpoint("root"), SignalToUI::default());
+        let mut worker = Worker::default();
+        impact.launch(
+            &mut worker,
+            MISSING_DB,
+            endpoint("root"),
+            SignalToUI::default(),
+        );
         assert!(settle(&mut impact));
         impact.invalidate_result();
         assert!(impact.active());
@@ -446,7 +455,13 @@ mod tests {
     #[test]
     fn reply_arriving_after_clear_is_discarded() {
         let mut impact = TopologyImpact::default();
-        impact.launch(MISSING_DB, endpoint("root"), SignalToUI::default());
+        let mut worker = Worker::default();
+        impact.launch(
+            &mut worker,
+            MISSING_DB,
+            endpoint("root"),
+            SignalToUI::default(),
+        );
         impact.clear();
         assert!(settle(&mut impact));
         assert!(impact.graph().is_none());
