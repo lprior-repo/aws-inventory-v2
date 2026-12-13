@@ -104,6 +104,17 @@ fn groups_count_components_and_standalone_resources() {
 }
 
 #[test]
+fn zero_degree_nodes_are_grouped_as_standalone_even_when_only_self_edges_exist() {
+    let layout = EstateLayout::compute(&["only"], &[7], &[(0, 0)]);
+    assert_eq!(layout.connected_groups(), 0);
+    assert_eq!(layout.standalone(), 1);
+    assert_eq!(layout.groups().len(), 1);
+    assert_eq!(layout.groups()[0].size, 1);
+    assert_eq!(layout.groups()[0].service, Some(7));
+    assert_eq!(layout.dropped_edges(), 1);
+}
+
+#[test]
 fn dots_never_overlap_and_stay_in_bounds() {
     let model = EstateModel::build(&estate());
     let layout = model.layout();
@@ -241,6 +252,13 @@ fn renamed_or_retyped_resources_change_the_fingerprint() {
         row.kind = "AWS::EC2::TransitGateway".to_owned();
     }
     assert_ne!(fingerprint(&retyped), fingerprint(&base));
+}
+
+#[test]
+fn estate_model_uses_the_fingerprint_already_computed_by_its_caller() {
+    let estate = estate();
+    let model = EstateModel::build_with_fingerprint(&estate, 17);
+    assert_eq!(model.fingerprint(), 17);
 }
 
 #[test]

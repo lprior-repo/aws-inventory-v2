@@ -232,10 +232,14 @@ fn bookmark_title(b: &Bookmark) -> String {
     }
 }
 
-fn matching_indices(haystacks: impl Iterator<Item = String>, query: &str) -> Vec<usize> {
-    haystacks
+fn matching_indices<T>(items: &[T], query: &str, haystack: impl Fn(&T) -> String) -> Vec<usize> {
+    if query.is_empty() {
+        return (0..items.len()).collect();
+    }
+    items
+        .iter()
         .enumerate()
-        .filter_map(|(i, haystack)| haystack.to_lowercase().contains(query).then_some(i))
+        .filter_map(|(i, item)| haystack(item).to_lowercase().contains(query).then_some(i))
         .collect()
 }
 
@@ -250,23 +254,15 @@ fn keep_selection(matches: &[usize], selected: usize) -> usize {
 }
 
 fn view_matches(workspace: &Workspace, query: &str) -> Vec<usize> {
-    matching_indices(
-        workspace
-            .views
-            .iter()
-            .map(|v| format!("{} {}", v.name, filter_summary(&v.filter))),
-        query,
-    )
+    matching_indices(&workspace.views, query, |v| {
+        format!("{} {}", v.name, filter_summary(&v.filter))
+    })
 }
 
 fn bookmark_matches(workspace: &Workspace, query: &str) -> Vec<usize> {
-    matching_indices(
-        workspace
-            .bookmarks
-            .iter()
-            .map(|b| format!("{} {} {} {} {}", b.account, b.region, b.kind, b.id, b.name)),
-        query,
-    )
+    matching_indices(&workspace.bookmarks, query, |b| {
+        format!("{} {} {} {} {}", b.account, b.region, b.kind, b.id, b.name)
+    })
 }
 
 impl WorkflowPanel {
@@ -814,16 +810,38 @@ mod tests {
 
     #[test]
     fn matching_indices_finds_all_rows_containing_the_query() {
+        let items = ["apple", "apricot", "banana"];
         assert_eq!(
-            matching_indices(
-                ["apple", "apricot", "banana"].iter().map(|s| s.to_string()),
-                "ap"
-            ),
+            matching_indices(&items, "ap", |item| (*item).to_owned()),
             vec![0, 1]
         );
         assert_eq!(
-            matching_indices(["hello"].iter().map(|s| s.to_string()), "x"),
+            matching_indices(&items, "x", |item| (*item).to_owned()),
             Vec::<usize>::new()
+        );
+    }
+
+    #[test]
+    fn empty_matching_query_returns_all_ordered_indices_without_formatting() {
+        let items = [0, 1, 2, 3];
+        assert_eq!(
+            matching_indices(&items, "", |_| panic!("empty query formatted an item")),
+            vec![0, 1, 2, 3]
+        );
+        assert_eq!(keep_selection(&[0, 1, 2, 3], 2), 2);
+        assert_eq!(keep_selection(&[0, 1, 2, 3], usize::MAX), 0);
+    }
+
+    #[test]
+    fn matching_indices_preserves_unicode_case_folding() {
+        let items = ["Straße", "ÄPFEL", "banana"];
+        assert_eq!(
+            matching_indices(&items, "straße", |item| (*item).to_owned()),
+            vec![0]
+        );
+        assert_eq!(
+            matching_indices(&items, "äpfel", |item| (*item).to_owned()),
+            vec![1]
         );
     }
 

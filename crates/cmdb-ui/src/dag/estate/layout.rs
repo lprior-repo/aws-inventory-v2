@@ -144,6 +144,14 @@ impl EstateLayout {
             if visited.get(start).copied().unwrap_or(true) {
                 continue;
             }
+            if self.degree(start) == 0 {
+                if let Some(flag) = visited.get_mut(start) {
+                    *flag = true;
+                }
+                let service = service_of.get(start).copied().unwrap_or(usize::MAX);
+                alone.entry(service).or_default().push(start);
+                continue;
+            }
             let (members, depth) = self.component(start, &mut visited);
             if members.len() < 2 {
                 let service = service_of.get(start).copied().unwrap_or(usize::MAX);

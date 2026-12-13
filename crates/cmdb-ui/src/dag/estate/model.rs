@@ -81,6 +81,10 @@ impl EstateModel {
     /// rest as not drawn, and nothing else (legend, index, captions)
     /// counts them.
     pub fn build(estate: &Estate) -> Self {
+        Self::build_with_fingerprint(estate, fingerprint(estate))
+    }
+
+    pub(super) fn build_with_fingerprint(estate: &Estate, fingerprint: u64) -> Self {
         let rows = estate
             .nodes
             .get(..MAX_ESTATE_NODES)
@@ -126,7 +130,7 @@ impl EstateModel {
                 })
                 .collect(),
             index,
-            fingerprint: fingerprint(estate),
+            fingerprint,
             layout,
         }
     }

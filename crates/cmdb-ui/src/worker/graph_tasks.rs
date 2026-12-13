@@ -1,4 +1,5 @@
 use super::*;
+use inventory_read::model::GraphEdge;
 use std::collections::HashSet;
 
 enum GraphConfig {
@@ -233,8 +234,6 @@ async fn postgres_neighborhood(
         .await
         .map_err(|error| format!("PostgreSQL graph snapshot failed · {error}"))?;
     let result = async {
-        let mut edges = Vec::new();
-        let mut known_nodes = HashSet::from([projection::graph_node_key(root)?]);
         let endpoint_limit = limits.edges.saturating_mul(POSTGRES_MAX_EDGE_SCAN_FACTOR);
         let (outgoing, outgoing_more) = snapshot
             .outgoing_edges_bounded(root, endpoint_limit)
@@ -246,74 +245,14 @@ async fn postgres_neighborhood(
             .map_err(|error| format!("PostgreSQL graph edge read failed · {error}"))?;
         let mut candidates = outgoing;
         candidates.extend(incoming);
-        candidates.sort_by(|a, b| {
-            (
-                &a.from.account,
-                &a.from.region,
-                &a.from.kind,
-                &a.from.id,
-                &a.to.account,
-                &a.to.region,
-                &a.to.kind,
-                &a.to.id,
-                &a.relation,
-                &a.provenance,
-            )
-                .cmp(&(
-                    &b.from.account,
-                    &b.from.region,
-                    &b.from.kind,
-                    &b.from.id,
-                    &b.to.account,
-                    &b.to.region,
-                    &b.to.kind,
-                    &b.to.id,
-                    &b.relation,
-                    &b.provenance,
-                ))
-        });
-        let mut seen_edges = HashSet::new();
-        let mut truncated = outgoing_more || incoming_more;
-        let candidate_count = candidates.len();
-        for (candidate_index, edge) in candidates.into_iter().enumerate() {
-            let identity = (
-                edge.from.account.clone(),
-                edge.from.region.clone(),
-                edge.from.kind.clone(),
-                edge.from.id.clone(),
-                edge.to.account.clone(),
-                edge.to.region.clone(),
-                edge.to.kind.clone(),
-                edge.to.id.clone(),
-                edge.relation.clone(),
-                edge.provenance.clone(),
-            );
-            if !seen_edges.insert(identity) {
-                continue;
-            }
-            let neighbor = if edge.from == *root {
-                edge.to.clone()
-            } else if edge.to == *root {
-                edge.from.clone()
-            } else {
-                return Err("PostgreSQL returned a non-incident graph edge".to_owned());
-            };
-            let neighbor_key = projection::graph_node_key(&neighbor)?;
-            if !known_nodes.contains(&neighbor_key) && known_nodes.len() >= limits.nodes {
-                truncated = true;
-                continue;
-            }
-            known_nodes.insert(neighbor_key);
-            edges.push(edge);
-            if edges.len() >= limits.edges {
-                truncated |= outgoing_more
-                    || incoming_more
-                    || candidate_index.saturating_add(1) < candidate_count;
-                break;
-            }
-        }
-
-        let mut graph = graph_from_edges(root, edges)?;
+        let (selected, truncated) = select_incident_edges(
+            candidates,
+            root,
+            limits.nodes,
+            limits.edges,
+            outgoing_more || incoming_more,
+        )?;
+        let mut graph = graph_from_edges(root, selected)?;
         graph.truncated = truncated;
         graph.postgres_fallback = true;
         super::queries::enrich_graph(&mut snapshot, &mut graph)
@@ -326,6 +265,69 @@ async fn postgres_neighborhood(
     let graph = result?;
     finish.map_err(|error| format!("PostgreSQL graph snapshot finish failed · {error}"))?;
     Ok(graph)
+}
+
+fn select_incident_edges(
+    mut candidates: Vec<GraphEdge>,
+    root: &GraphNode,
+    node_limit: usize,
+    edge_limit: usize,
+    mut truncated: bool,
+) -> Result<(Vec<GraphEdge>, bool), String> {
+    candidates.sort_by(|a, b| {
+        (
+            &a.from.account,
+            &a.from.region,
+            &a.from.kind,
+            &a.from.id,
+            &a.to.account,
+            &a.to.region,
+            &a.to.kind,
+            &a.to.id,
+            &a.relation,
+            &a.provenance,
+        )
+            .cmp(&(
+                &b.from.account,
+                &b.from.region,
+                &b.from.kind,
+                &b.from.id,
+                &b.to.account,
+                &b.to.region,
+                &b.to.kind,
+                &b.to.id,
+                &b.relation,
+                &b.provenance,
+            ))
+    });
+    let candidate_count = candidates.len();
+    let mut candidates = candidates.into_iter().enumerate().peekable();
+    let mut known_nodes = HashSet::from([projection::graph_node_key(root)?]);
+    let mut edges = Vec::new();
+
+    while let Some((candidate_index, edge)) = candidates.next() {
+        while candidates.next_if(|(_, next)| next == &edge).is_some() {}
+        let neighbor = if &edge.from == root {
+            &edge.to
+        } else if &edge.to == root {
+            &edge.from
+        } else {
+            return Err("PostgreSQL returned a non-incident graph edge".to_owned());
+        };
+        let neighbor_key = projection::graph_node_key(neighbor)?;
+        if !known_nodes.contains(&neighbor_key) && known_nodes.len() >= node_limit {
+            truncated = true;
+            continue;
+        }
+        known_nodes.insert(neighbor_key);
+        edges.push(edge);
+        if edges.len() >= edge_limit {
+            truncated |= candidate_index.saturating_add(1) < candidate_count;
+            break;
+        }
+    }
+
+    Ok((edges, truncated))
 }
 
 fn graph_access_failure(error: &cmdb_view::ViewError) -> bool {
@@ -420,6 +422,59 @@ mod tests {
             Some("inventory".to_owned()),
             DEFAULT_GRAPH_LIMITS,
         )
+    }
+
+    #[test]
+    fn selection_sorts_and_deduplicates_before_applying_node_and_edge_limits() -> Result<(), String>
+    {
+        let root = GraphNode {
+            account: "111111111111".into(),
+            region: "us-east-1".into(),
+            kind: "AWS::EC2::VPC".into(),
+            id: "root".into(),
+        };
+        let neighbor = GraphNode {
+            id: "neighbor".into(),
+            ..root.clone()
+        };
+        let forward = GraphEdge {
+            from: root.clone(),
+            to: neighbor.clone(),
+            relation: "uses".into(),
+            provenance: "model".into(),
+        };
+        let reverse = GraphEdge {
+            from: neighbor,
+            to: root.clone(),
+            relation: "uses".into(),
+            provenance: "model".into(),
+        };
+        let candidates = vec![
+            forward.clone(),
+            forward.clone(),
+            reverse.clone(),
+            reverse.clone(),
+        ];
+        let (selected, truncated) = select_incident_edges(candidates, &root, 2, 3, false)?;
+        assert_eq!(selected, [reverse.clone(), forward.clone()]);
+        assert!(!truncated);
+
+        // The edge cap retains the original candidate index, so duplicate raw
+        // rows after the selected edge still report that the scan was cut short.
+        let (selected, truncated) = select_incident_edges(
+            vec![forward.clone(), forward.clone(), forward.clone()],
+            &root,
+            2,
+            1,
+            false,
+        )?;
+        assert_eq!(selected, [forward.clone()]);
+        assert!(truncated);
+
+        let (selected, truncated) = select_incident_edges(vec![forward], &root, 1, 2, false)?;
+        assert!(selected.is_empty());
+        assert!(truncated);
+        Ok(())
     }
 
     #[tokio::test]

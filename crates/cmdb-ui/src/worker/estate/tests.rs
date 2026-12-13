@@ -93,6 +93,15 @@ fn given_mixed_case_query_when_filtering_then_name_id_and_kind_match_ascii_case_
 }
 
 #[test]
+fn given_empty_query_when_filtering_then_all_rows_remain_visible() {
+    let estate = estate();
+    assert_eq!(
+        ids(&estate, &Filter::default()),
+        ["vpc-1", "logs", "subnet-9"]
+    );
+}
+
+#[test]
 fn given_tag_filters_when_filtering_then_key_only_and_exact_empty_value_differ() {
     let estate = estate();
     let tag = |value: Option<&str>| Filter {
