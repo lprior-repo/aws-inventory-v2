@@ -81,6 +81,18 @@ async fn given_concurrent_creators_when_database_is_empty_then_both_finish_ready
 #[tokio::test]
 #[ignore = "requires INVENTORY_POSTGRES_URL"]
 async fn given_5000_kinds_when_initialized_then_batch_sql_counts_are_bounded() -> TestResult {
+    // Forty 125-kind batches each take the shared schema lock and a lane
+    // lock. Initial creation and publication each take one exclusive lock.
+    check_batch_sql_counts(PgWriteConfig::default(), 40, 82).await
+}
+
+#[tokio::test]
+#[ignore = "requires INVENTORY_POSTGRES_URL"]
+async fn given_5000_kinds_when_serial_then_original_sql_budget_is_preserved() -> TestResult {
+    check_batch_sql_counts(PgWriteConfig::new(1)?, 10, 12).await
+}
+
+async fn check_batch_sql_counts(config: PgWriteConfig, batches: i64, locks: i64) -> TestResult {
     let database = TestDatabase::create(&admin_url()?).await?;
     let (registry, _) = registry(5_000, None)?;
     let pool = PgPool::connect(database.url()).await?;
@@ -89,12 +101,8 @@ async fn given_5000_kinds_when_initialized_then_batch_sql_counts_are_bounded() -
         .await?;
     let before = kind_sql_counts(&pool).await?;
     let url = DatabaseUrl::parse(database.url())?;
-    PgStore::create(&url, registry, PgWriteConfig::default())
-        .await?
-        .close()
-        .await;
+    PgStore::create(&url, registry, config).await?.close().await;
     let after = kind_sql_counts(&pool).await?;
-    let batches = i64::try_from(5_000_usize.div_ceil(500))?;
     for (label, actual, expected) in [
         (
             "state reads",
@@ -109,7 +117,7 @@ async fn given_5000_kinds_when_initialized_then_batch_sql_counts_are_bounded() -
         (
             "locks",
             after.kind_locks.checked_sub(before.kind_locks),
-            batches.saturating_add(2),
+            locks,
         ),
         (
             "tables",

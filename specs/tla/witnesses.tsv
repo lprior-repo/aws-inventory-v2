@@ -62,6 +62,13 @@ control_retry_restart/ReachQueued.cfg	12	Invariant NoQueuedExhaustedAfterLower i
 control_retry_restart/ReachRunningCancel.cfg	12	Invariant NoRunningCancel is violated.
 control_retry_restart/SkipRetire.cfg	13	Action property ClaimWithinBudget is violated.
 control_retry_restart/StaleRecovery.cfg	13	Action property RecoverWithNewBudget is violated.
+credentials-transport/RequestDemand.lost.expect-violation.cfg	12	Invariant WakeAll is violated.
+credentials-transport/RequestDemand.shared.expect-violation.cfg	12	Invariant NoForegroundFalseCancellation is violated.
+credentials-transport/RequestDemand.detached-old.expect-violation.cfg	12	Invariant DetachedNeverRepolled is violated.
+credentials-transport/RecoveryBudget.scope-bug.expect-violation.cfg	12	Invariant OutOfScopeImmediate is violated.
+credentials-transport/RecoveryBudget.reserve-bug.expect-violation.cfg	12	Invariant ReservePreserved is violated.
+credentials-transport/RecoveryBudget.repeat-bug.expect-violation.cfg	12	Invariant AtMostOneRecoveryDelay is violated.
+credentials-transport/RetryElection.reset-instant.expect-violation.cfg	12	Invariant RecoveryInstantPreserved is violated.
 credentials-transport/StandaloneDeadlines.early.expect-violation.cfg	12	Invariant NoEarlyDefaultStall is violated.
 credentials-transport/StandaloneDeadlines.replace.expect-violation.cfg	12	Invariant PreservePolicy is violated by the initial state:
 credentials-transport/TransportAdmission.pass-through-bug.expect-violation.cfg	12	Invariant NoStrandedWaiter is violated.
@@ -209,6 +216,7 @@ probe_child_frontier/premature_loop.cfg	12	Invariant NoUnexaminedLiveFrontier is
 probe_child_frontier/short_loop.cfg	12	Invariant NoUnexaminedLiveFrontier is violated.
 projection_outbox/ProjectionOutboxDest_mut_split_ack.cfg	13	Temporal property RebuildPersisted was violated.
 projection_outbox/ProjectionOutboxGroupAck.expect-violation.cfg	12	Invariant NoUnsentGroupAck is violated.
+projection_batch_accounting/BatchAccounting.legacy-no-debit.expect-violation.cfg	12	Invariant ExactAfterUpgrade is violated.
 projection_outbox_capacity/DoubleCount.cfg	12	Invariant ExactDecisionAndAck is violated.
 projection_outbox_capacity/Exact.cfg	12	Invariant NoExactCap is violated.
 projection_outbox_capacity/ExactCap.cfg	12	Invariant ExactDecisionAndAck is violated.
@@ -242,6 +250,8 @@ saved_workspace_receipt/OrdinaryEdit.cfg	12	Invariant NoOrdinaryErrorWithUnsaved
 saved_workspace_receipt/WholeSnapshot.cfg	12	Invariant NoSecondEditFlushesFirst is violated.
 schema_state/SchemaInstall_mut_overwrite.cfg	13	Action property NoOverwrite is violated.
 schema_state/SchemaInstall_mut_publishfirst.cfg	12	Invariant ReadyComplete is violated.
+schema_state/SchemaLanes_global_exclusive.expect-violation.cfg	12	Invariant GlobalExclusion is violated.
+schema_state/SchemaLanes_same_lane.expect-violation.cfg	12	Invariant LaneExclusion is violated.
 scope_coverage_reader/ScopeCoverage_empty.cfg	12	Invariant NoEmptyFilterWitness is violated.
 scope_coverage_reader/ScopeCoverage_new_snapshot.cfg	12	Invariant SameSnapshot is violated.
 scope_coverage_reader/ScopeCoverage_omitted.cfg	12	Invariant NoOmittedRowWitness is violated.

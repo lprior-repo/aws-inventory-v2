@@ -1,6 +1,6 @@
 use super::{TestResult, pages};
 use inventory_core::record::Value;
-use inventory_engine::inventory::{PgStore, SweepId};
+use inventory_engine::inventory::{PgStore, StoreError, SweepId};
 use sqlx::PgPool;
 
 const BATCHES: [usize; 6] = [1, 8, 32, 64, 128, 256];
@@ -27,6 +27,39 @@ async fn compatible_resource_pages_share_kind_table_upsert_statements() -> TestR
 async fn grouped_resource_writes_match_single_page_reference_and_duplicate_fallback() -> TestResult
 {
     pages::run(compare_grouped_and_reference).await
+}
+
+#[tokio::test]
+#[ignore = "requires INVENTORY_POSTGRES_URL"]
+async fn invalid_second_empty_page_leaves_both_parent_scopes_leased() -> TestResult {
+    pages::run(async |store, pool, _| {
+        let name = "empty-admission";
+        let works = [
+            pages::work(name, Some(pages::key("first")?))?,
+            pages::work(name, Some(pages::key("second")?))?,
+        ];
+        store.seed_works(&works).await?;
+        let first = pages::claim(store, name, 1).await?;
+        let second = pages::claim(store, name, 1).await?;
+        let batch = vec![
+            pages::terminal_page(first, Vec::new(), 2),
+            pages::terminal_page(second, Vec::new(), -1),
+        ];
+        assert!(matches!(
+            store.commit_pages(batch).await,
+            Err(StoreError::Invalid("page exceeds storage bounds"))
+        ));
+        let unchanged: (i64, i64) = sqlx::query_as(
+            "SELECT (SELECT count(*) FROM inventory.work_queue WHERE sweep_id=$1 AND state=1 AND generation=1),
+                    (SELECT count(*) FROM inventory.scope_outcomes WHERE sweep_id=$1)",
+        )
+        .bind(name)
+        .fetch_one(pool)
+        .await?;
+        assert_eq!(unchanged, (2, 0));
+        Ok(())
+    })
+    .await
 }
 
 async fn check(store: &PgStore, pool: &PgPool, _: &str) -> TestResult {

@@ -49,7 +49,7 @@ pub enum ApiError {
     Denied(String),
     #[error("permanent API failure: {0}")]
     Permanent(String),
-    #[error("AWS service endpoint does not exist in this Region (DNS NXDOMAIN)")]
+    #[error("The system resolver returned no address for the AWS service endpoint")]
     EndpointAbsent,
     #[error("provider does not support this type: {0}")]
     UnsupportedType(String),

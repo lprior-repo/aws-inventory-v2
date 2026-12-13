@@ -26,6 +26,47 @@ impl fmt::Debug for LimitedTcpConnector {
     }
 }
 
+// Hyper already tries all addresses it receives. A resolver can return
+// only an unroutable address family during a burst. For a named endpoint,
+// allow one fresh lookup and TCP attempt before any TLS or HTTP bytes are
+// sent. Both attempts share the same outer deadline, permit and cancellation.
+async fn connect_tcp<C>(inner: &mut C, uri: Uri) -> io::Result<C::Response>
+where
+    C: Service<Uri>,
+    C::Error: std::error::Error + Send + Sync + 'static,
+{
+    poll_fn(|cx| inner.poll_ready(cx))
+        .await
+        .map_err(io::Error::other)?;
+    let failure = match inner.call(uri.clone()).await {
+        Ok(stream) => return Ok(stream),
+        Err(error) => error,
+    };
+    if !io_chain_any(&failure, &|e| e.kind() == io::ErrorKind::NetworkUnreachable)
+        || !uri.host().is_some_and(|host| {
+            host.trim_matches(['[', ']'])
+                .parse::<std::net::IpAddr>()
+                .is_err()
+        })
+    {
+        return Err(io::Error::other(failure));
+    }
+    if let Some(host) = uri.host() {
+        deadline::before_retry(host).await;
+    }
+    poll_fn(|cx| inner.poll_ready(cx))
+        .await
+        .map_err(io::Error::other)?;
+    match inner.call(uri).await {
+        // We already obtained an address. A contradictory lookup during
+        // recovery cannot authorize skipping this endpoint for the sweep.
+        Err(error) if crate::error::is_name_resolution_error(&error) => {
+            Err(io::Error::other(failure))
+        }
+        result => result.map_err(io::Error::other),
+    }
+}
+
 impl Service<Uri> for LimitedTcpConnector {
     type Response = PermittedIo<TokioIo<CountingStream>>;
     type Error = io::Error;
@@ -59,14 +100,7 @@ impl Service<Uri> for LimitedTcpConnector {
             } else {
                 None
             };
-            poll_fn(|context| inner.poll_ready(context))
-                .await
-                .map_err(io::Error::other)?;
-            let stream = inner
-                .call(uri)
-                .await
-                .map_err(io::Error::other)?
-                .into_inner();
+            let stream = connect_tcp(&mut inner, uri).await?.into_inner();
             deadline::enter(deadline::Phase::Tls);
             telemetry.opened();
             let lifecycle = idle
@@ -574,13 +608,13 @@ where
             }
             let tls = uri.scheme_str() == Some("https");
             let started = Instant::now();
-            let attempt = deadline::connect(connect_timeout, async {
+            let setup = async {
                 poll_fn(|context| inner.poll_ready(context))
                     .await
                     .map_err(into_io_error)?;
                 inner.call(uri).await.map_err(into_io_error)
-            })
-            .await;
+            };
+            let attempt = deadline::connect(connect_timeout, demand::connect(setup)).await;
             let connection = match attempt
                 .unwrap_or_else(|phase| Err(io::Error::new(io::ErrorKind::TimedOut, phase)))
             {
@@ -701,3 +735,6 @@ impl<T: Write + Unpin> Write for ConnectionWithInfo<T> {
         Pin::new(&mut self.inner).poll_write_vectored(context, buffers)
     }
 }
+
+#[cfg(test)]
+mod route_tests;

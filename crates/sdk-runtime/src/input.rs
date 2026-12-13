@@ -153,7 +153,10 @@ mod tests {
         let known: &[u32] = &[41];
         let other: &[u32] = &[42];
         let unsorted_known: &[u32] = &[99, 41, 7];
-        crate::check_eq(operation_input_fields(&input, unsorted_known).is_ok(), true)?;
+        crate::check_eq(
+            std::ptr::eq(operation_input_fields(&input, unsorted_known)?, original),
+            true,
+        )?;
         for (input, allowed, message) in [
             (&Value::Null, known, "operation input must be a record map"),
             (&input, other, "operation input contains an unknown field"),
@@ -189,8 +192,10 @@ mod tests {
         ]));
         crate::check_eq(operation_input_fields_sorted(&sparse, &allowed)?.len(), 2)?;
         crate::check_eq(
-            operation_input_fields_sorted(&sparse, &[4, 12, 20]).is_err(),
-            true,
+            operation_input_fields_sorted(&sparse, &[4, 12, 20]).err(),
+            Some(SdkServiceError::invalid_input(
+                "operation input contains an unknown field",
+            )),
         )?;
 
         let tiny = [41, 7, 12];
@@ -198,10 +203,7 @@ mod tests {
             Key::Field(FieldId::new(7)?),
             Value::Null,
         )]));
-        crate::check_eq(
-            operation_input_fields_sorted(&tiny_input, &tiny).is_ok(),
-            true,
-        )?;
+        crate::check_eq(operation_input_fields_sorted(&tiny_input, &tiny)?.len(), 1)?;
         Ok(())
     }
 }

@@ -1,7 +1,7 @@
 -- Stop old writers before upgrading. They do not maintain the counter.
--- Before downgrading, stop all writers and remove only the metadata key
--- projection_outbox_pending_count. Its absence forces a fenced recount on
--- the next upgrade. A plausible stale nonzero count cannot be detected
+-- Before downgrading, stop all writers and remove both metadata keys
+-- projection_outbox_pending_count and projection_batch_accounting. Their absence
+-- forces a fenced recount on upgrade. A plausible stale nonzero count cannot be detected
 -- without a physical count. Never clear pending revisions for this repair.
 stored AS MATERIALIZED (
     SELECT (SELECT value FROM metadata

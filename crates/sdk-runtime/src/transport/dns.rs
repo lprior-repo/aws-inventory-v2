@@ -21,6 +21,7 @@ type SharedResult = Result<Arc<[SocketAddr]>, SharedError>;
 
 struct Flight {
     result: OnceCell<SharedResult>,
+    recovery_at: std::sync::OnceLock<tokio::time::Instant>,
     flights: Weak<Mutex<HashMap<Name, Weak<Flight>>>>,
     name: Name,
 }
@@ -86,6 +87,16 @@ impl<R> SharedResolver<R> {
     }
 }
 
+async fn lookup<R>(resolver: &mut R, name: &Name) -> io::Result<Arc<[SocketAddr]>>
+where
+    R: Service<Name, Error = io::Error>,
+    R::Response: IntoIterator<Item = SocketAddr>,
+{
+    poll_fn(|cx| resolver.poll_ready(cx)).await?;
+    let addrs = resolver.call(name.clone()).await?;
+    Ok(addrs.into_iter().collect::<Vec<_>>().into())
+}
+
 impl<R> Service<Name> for SharedResolver<R>
 where
     R: Service<Name, Error = io::Error> + Clone + Send + 'static,
@@ -115,6 +126,7 @@ where
             } else {
                 let flight = Arc::new(Flight {
                     result: OnceCell::new(),
+                    recovery_at: std::sync::OnceLock::new(),
                     flights: Arc::downgrade(&self.flights),
                     name: name.clone(),
                 });
@@ -126,18 +138,22 @@ where
 
         Box::pin(async move {
             super::deadline::enter(super::deadline::Phase::Dns);
+            let recovery_at = &flight.recovery_at;
             let result = flight
                 .result
                 .get_or_init(|| async move {
                     let mut resolver = inner;
-                    let resolved = poll_fn(|context| resolver.poll_ready(context))
-                        .await
-                        .map(|()| resolver.call(name.clone()));
+                    let resolved = lookup(&mut resolver, &name).await;
+                    // A single negative OS lookup can suppress every remaining
+                    // scope for this endpoint. Confirm it within the original
+                    // shared flight and setup deadline. A transient second
+                    // failure must not be reported as an absent endpoint.
                     let resolved = match resolved {
-                        Ok(future) => future.await.map(|addrs| {
-                            Arc::<[SocketAddr]>::from(addrs.into_iter().collect::<Vec<_>>())
-                        }),
-                        Err(error) => Err(error),
+                        Err(error) if crate::error::is_name_resolution_error(&error) => {
+                            super::deadline::before_confirmation(name.as_str(), recovery_at).await;
+                            lookup(&mut resolver, &name).await
+                        }
+                        result => result,
                     };
                     let result = resolved.map_err(|error| SharedError {
                         kind: error.kind(),

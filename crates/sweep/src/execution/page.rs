@@ -660,7 +660,7 @@ mod endpoint_absence_tests {
             endpoint_absent_skip(&known, &scope("ec2", "DescribeVpcs")?, Some(identity)).await,
             Some((
                 StoredOutcome::Unobserved,
-                super::super::availability::ENDPOINT_ABSENT_DETAIL,
+                "Skipped after an earlier lookup returned no address for this AWS service endpoint",
             ))
         );
         assert_eq!(known.skipped_scopes(), 1);

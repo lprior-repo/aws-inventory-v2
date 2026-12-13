@@ -410,3 +410,107 @@ async fn check_isolated_scale(
     assert_eq!(unchanged, expected);
     Ok(())
 }
+
+#[tokio::test]
+#[ignore = "requires INVENTORY_POSTGRES_URL"]
+async fn batch_ack_keeps_projection_outbox_count_exact_and_repairs_missing_ledger() -> TestResult {
+    pages::run(async |store, pool, _| {
+        commit_sweep(
+            store,
+            "batch-ack-ledger-initial",
+            vec![
+                observation("ledger-a", [], Default::default())?,
+                observation("ledger-b", [], Default::default())?,
+                observation("ledger-c", [], Default::default())?,
+            ],
+            101,
+        )
+        .await?;
+        let delivered = store.drain_projection(10).await?;
+        if delivered.len() != 3 {
+            return Err(format!("expected three delivered keys, got {}", delivered.len()).into());
+        }
+        let receipt = |id: &str| -> TestResult<(ProjectionAck, i64)> {
+            let expected = key(id)?;
+            let entry = delivered.iter().find(|entry| entry.key.as_ref() == Some(&expected))
+                .ok_or("missing original delivery")?;
+            Ok((ProjectionAck::new(expected, entry.revision)?, entry.revision))
+        };
+        let (stale_a, old_revision) = receipt("ledger-a")?;
+        let (b, _) = receipt("ledger-b")?;
+        let (c, _) = receipt("ledger-c")?;
+        commit_sweep(store, "batch-ack-ledger-update", vec![
+            observation("ledger-a", [(2, Value::Int(2))], Default::default())?,
+            observation("ledger-b", [], Default::default())?,
+            observation("ledger-c", [], Default::default())?,
+        ], 201).await?;
+        check_backlog(store, pool, 3).await?;
+        let mixed = [stale_a.clone(), b.clone(), b, c];
+        if store.ack_projection_batch(&mixed).await? != 2 {
+            return Err("mixed receipts must remove exactly B and C".into());
+        }
+        check_backlog(store, pool, 1).await?;
+        if store.ack_projection_batch(&mixed).await? != 0 {
+            return Err("repeated receipts removed a queued revision".into());
+        }
+        check_backlog(store, pool, 1).await?;
+        sqlx::query("DELETE FROM inventory.metadata WHERE key='projection_outbox_pending_count'")
+            .execute(pool).await?;
+        if store.ack_projection_batch(&[stale_a]).await? != 0 {
+            return Err("stale receipt removed the newer A revision".into());
+        }
+        check_backlog(store, pool, 1).await?;
+        let pending = store.drain_projection(10).await?;
+        let expected = key("ledger-a")?;
+        if !matches!(pending.as_slice(), [a] if a.key.as_ref()==Some(&expected) && a.revision > old_revision) {
+            return Err("newer ledger-a revision did not survive acknowledgement".into());
+        }
+        Ok(())
+    }).await
+}
+
+async fn check_backlog(store: &PgStore, pool: &sqlx::PgPool, expected: i64) -> TestResult {
+    // Read the ledger before projection_state can repair a missing counter.
+    let (rows, ledger): (i64, Option<Vec<u8>>) = sqlx::query_as(
+        "SELECT count(*), (SELECT value FROM inventory.metadata WHERE key='projection_outbox_pending_count') FROM inventory.projection_outbox"
+    ).fetch_one(pool).await?;
+    if rows != expected || ledger != Some(expected.to_string().into_bytes()) {
+        return Err(
+            format!("expected {expected} pending, got {rows} rows and ledger {ledger:?}").into(),
+        );
+    }
+    if store.projection_state().await?.pending != u64::try_from(expected)? {
+        return Err("projection_state reported the wrong pending count".into());
+    }
+    Ok(())
+}
+
+#[tokio::test]
+#[ignore = "requires INVENTORY_POSTGRES_URL"]
+async fn upgrade_repairs_plausible_overcount_once_without_changing_pending_revisions() -> TestResult
+{
+    use inventory_core::catalog::runtime::RuntimeCatalog;
+    use inventory_engine::inventory::{DatabaseUrl, PgWriteConfig};
+    pages::run(async |store, pool, url| {
+        commit_sweep(store, "upgrade-count", vec![observation("upgrade", [], Default::default())?],101).await?;
+        let before = store.drain_projection(10).await?;
+        sqlx::raw_sql("DELETE FROM inventory.metadata WHERE key='projection_batch_accounting';
+            UPDATE inventory.metadata SET value=convert_to('32','UTF8') WHERE key='projection_outbox_pending_count'")
+            .execute(pool).await?;
+        let (_, bytes) = registry(1, None)?;
+        let catalog = RuntimeCatalog::from_bytes(&bytes)?;
+        let url = DatabaseUrl::parse(url)?;
+        let (first, second) = tokio::try_join!(
+            PgStore::open(&url, PgWriteConfig::default(), &catalog),
+            PgStore::open(&url, PgWriteConfig::default(), &catalog)
+        )?;
+        check_backlog(&first, pool, 1).await?;
+        let versions: i64 = sqlx::query_scalar("SELECT count(*) FROM inventory.metadata WHERE key='projection_batch_accounting' AND value=convert_to('1','UTF8')").fetch_one(pool).await?;
+        if versions != 1 || second.drain_projection(10).await? != before {
+            return Err("upgrade failed to mark completion or changed the queued revision".into());
+        }
+        first.close().await;
+        second.close().await;
+        Ok(())
+    }).await
+}

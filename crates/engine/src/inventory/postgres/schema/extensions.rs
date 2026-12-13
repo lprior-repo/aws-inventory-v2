@@ -1,5 +1,7 @@
 use crate::inventory::StoreError;
-use sqlx::PgPool;
+use sqlx::{Connection, PgConnection, PgPool};
+
+const DRAIN_INDEX_NAME: &str = "inventory.projection_drain_order";
 
 // Dedicated tag-endpoint coverage is tracked per resource so that, within one
 // sweep, a complete dedicated read outranks the owner's inline tags regardless of
@@ -75,7 +77,9 @@ const READY: &str = "SELECT \
         SELECT 1 FROM pg_class c WHERE c.relnamespace='inventory'::regnamespace \
         AND c.relname=s.table_name::name AND c.relkind='r')) AS kinds_ready, \
     EXISTS(SELECT 1 FROM pg_attribute WHERE attrelid=to_regclass('inventory.work_queue') \
-    AND attname='authority_key' AND NOT attisdropped) AS authority_ready";
+    AND attname='authority_key' AND NOT attisdropped) AS authority_ready, \
+    EXISTS(SELECT 1 FROM inventory.metadata WHERE key='projection_batch_accounting' \
+           AND value=convert_to('1','UTF8')) AS batch_accounting_ready";
 
 /// Schema-14 additive upgrades keep established installations compatible.
 /// Kind tables only receive safe column removal for the unused, NULL-only JSONB.
@@ -90,12 +94,17 @@ pub(super) async fn ensure(pool: &PgPool) -> Result<(), StoreError> {
         drain_ready,
         kinds_ready,
         authority_ready,
-    ): (bool, bool, bool, bool, bool, bool, bool, bool) =
+        batch_accounting_ready,
+    ): (bool, bool, bool, bool, bool, bool, bool, bool, bool) =
         sqlx::query_as(READY).fetch_one(pool).await?;
     // A definition without its physical table may represent lost inventory.
     // Never silently replace it with an empty table or publish this schema.
     if !kinds_ready {
         return Err(StoreError::Invalid("inventory kind table is missing"));
+    }
+    if drain_ready && !batch_accounting_ready {
+        let mut connection = pool.acquire().await?;
+        reconcile_batch_accounting(&mut connection, false).await?;
     }
     if !legacy_ready {
         ensure_legacy(pool).await?;
@@ -134,17 +143,9 @@ pub(super) async fn ensure(pool: &PgPool) -> Result<(), StoreError> {
         .await?;
     }
     if !drain_ready {
-        // Older batch acknowledgements could leave a plausible positive but
-        // inflated count. Reconcile before publishing the new index so that
-        // interruption retries safely. Writers use this same revision fence.
-        let mut tx = pool.begin().await?;
-        super::super::outbox::lock_revision(&mut tx).await?;
-        sqlx::query("UPDATE inventory.metadata SET value=convert_to(                     (SELECT count(*) FROM inventory.projection_outbox)::text,'UTF8')                      WHERE key='projection_outbox_pending_count'")
-            .execute(&mut *tx).await?;
-        tx.commit().await?;
         ensure_concurrent_index(
             pool,
-            "inventory.projection_drain_order",
+            DRAIN_INDEX_NAME,
             "CREATE INDEX CONCURRENTLY projection_drain_order ON inventory.projection_outbox(full_rebuild DESC,revision)",
             "DROP INDEX CONCURRENTLY inventory.projection_drain_order",
         )
@@ -189,6 +190,12 @@ async fn ensure_concurrent_index(
             .fetch_one(&mut *connection)
             .await?;
         if !ready {
+            // Recount under the same fence as writers, once per index repair.
+            // Use the existing connection so a one-slot pool cannot deadlock.
+            // Commit the repair before publishing a valid index.
+            if index_name == DRAIN_INDEX_NAME {
+                reconcile_batch_accounting(&mut connection, true).await?;
+            }
             let exists: bool = sqlx::query_scalar("SELECT to_regclass($1) IS NOT NULL")
                 .bind(index_name)
                 .fetch_one(&mut *connection)
@@ -202,7 +209,7 @@ async fn ensure_concurrent_index(
                 .execute(&mut *connection)
                 .await?;
         }
-        Ok::<(), sqlx::Error>(())
+        Ok::<(), StoreError>(())
     }
     .await;
 
@@ -290,6 +297,37 @@ async fn ensure_legacy(pool: &PgPool) -> Result<(), StoreError> {
 async fn ensure_tag_source(pool: &PgPool) -> Result<(), StoreError> {
     let mut tx = pool.begin().await?;
     sqlx::query(TAG_SOURCE_COLUMNS).execute(&mut *tx).await?;
+    tx.commit().await?;
+    Ok(())
+}
+
+/// Before batch acknowledgements accounted for rows actually deleted, a
+/// plausible ledger value could be inflated. Recount once under the writer
+/// fence and record the upgrade marker in the same transaction.
+async fn reconcile_batch_accounting(
+    connection: &mut PgConnection,
+    rebuilding_index: bool,
+) -> Result<(), StoreError> {
+    let mut tx = connection.begin().await?;
+    super::super::outbox::lock_revision(&mut tx).await?;
+    sqlx::query(
+        "WITH upgraded AS (
+            INSERT INTO inventory.metadata(key,value)
+            VALUES('projection_batch_accounting',convert_to('1','UTF8'))
+            ON CONFLICT(key) DO UPDATE SET value=EXCLUDED.value
+            WHERE $1 OR metadata.value IS DISTINCT FROM EXCLUDED.value
+            RETURNING 1
+         )
+         INSERT INTO inventory.metadata(key,value)
+         SELECT 'projection_outbox_pending_count',
+                convert_to((SELECT count(*) FROM inventory.projection_outbox)::text,'UTF8')
+         FROM upgraded
+         ON CONFLICT(key) DO UPDATE SET value=EXCLUDED.value
+         WHERE metadata.value IS DISTINCT FROM EXCLUDED.value",
+    )
+    .bind(rebuilding_index)
+    .execute(&mut *tx)
+    .await?;
     tx.commit().await?;
     Ok(())
 }

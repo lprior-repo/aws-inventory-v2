@@ -293,7 +293,7 @@ async fn persist_batch(
             .iter()
             .all(|input| matches!(input.item, batching::Item::Page(_)))
     {
-        return persist_empty_terminal_pages(store, tx, prepared).await;
+        return persist_empty_terminal_pages(tx, prepared).await;
     }
     let mixed_durable = matches!(mode, TerminalMode::Durable) && !empty_terminal;
     let minimum = store.config.copy_min_rows();
@@ -349,7 +349,6 @@ async fn persist_batch(
 }
 
 async fn persist_empty_terminal_pages(
-    store: &PgStore,
     tx: &mut Transaction<'_, Postgres>,
     prepared: &batching::Prepared<'_>,
 ) -> Result<Option<Vec<batching::Outcome>>, StoreError> {
@@ -360,14 +359,13 @@ async fn persist_empty_terminal_pages(
                 "empty terminal page batch contains a finish",
             ));
         };
-        // The normal persistence path checks page authority even when there
-        // are no observations. Keep that validation while skipping the empty
-        // resource maps, projection maps, and per-page write orchestration.
+        // Item::prepare checked the catalog stage and bindings for every
+        // page. No source needs an authority digest here. Still validate
+        // the owner encoding, which can add context to a parent scope.
         crate::inventory::work::ownership_scope_bytes(
             item.page.lease.scope(),
             item.page.lease.bindings(),
         )?;
-        let _authority = page_authority(&store.registry, &item.page.lease)?;
         outcomes.push(batching::Outcome {
             stats: ChangeStats::default(),
             repeated_token: false,
@@ -487,7 +485,7 @@ async fn persist(
     }
     write(tx, &context, &states, &grants, store.config.copy_min_rows()).await?;
     let tags = tags::persist(tx, page).await?;
-    scope_members::persist(tx, page).await?;
+    scope_members::persist(tx, page, &context.identity.source).await?;
     pending.enqueue(&projection(&states, tags));
     let changed: Vec<_> = states
         .values()
@@ -503,7 +501,11 @@ fn apply<'a>(
     context: &Context<'a>,
     states: &mut BTreeMap<&'a ResourceKey, State<'a>>,
 ) -> Result<Vec<Grant<'a>>, StoreError> {
-    let authority = page_authority(context.registry, &context.page.lease)?;
+    let authority = page_authority(
+        context.registry,
+        &context.page.lease,
+        &context.identity.source,
+    )?;
     let mut grants = Vec::new();
     for observation in &context.page.observations {
         let source = authority

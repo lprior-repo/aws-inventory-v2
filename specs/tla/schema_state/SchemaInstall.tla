@@ -18,7 +18,8 @@ Digests    == {"d1", "d2"}
 \* A given binary always carries the same digest, so restarts reuse it.
 Dig(i) == IF Mode = "mismatch" /\ i = "i2" THEN "d2" ELSE "d1"
 
-\* Kind batches; each batch commits atomically (kinds.rs:7-52). Rust chunks by 500.
+\* Each batch commits atomically. Rust groups up to four 125-kind chunks
+\* in one serial transaction or commits one per parallel transaction.
 Batches  == {{"k1", "k2"}, {"k3"}}
 Kinds    == UNION Batches
 
@@ -86,9 +87,9 @@ FreshCommit(i) ==
             /\ phase' = [phase EXCEPT ![i] = "refused"]
     /\ UNCHANGED <<kinds, ext, published, crashes>>
 
-\* schema.rs:106-109 populate -> kinds.rs:7-52 create_batch. Under the
-\* schema_init xact lock, one batch commits atomically; batches already present
-\* are skipped (the present check at kinds.rs:13-22).
+\* schema/kinds.rs create_all and create_batch. The lane lock model in
+\* SchemaLanes covers admission. Disjoint chunks may commit in either order.
+\* Larger serial commits refine several abstract chunks without interleaving.
 Populate(i) ==
     /\ phase[i] = "populate"
     /\ \E b \in Batches :

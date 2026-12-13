@@ -15,6 +15,7 @@ const UPSERT: &str = "WITH input AS (\
 pub(super) async fn persist(
     tx: &mut Transaction<'_, Postgres>,
     page: &PageCommit,
+    source_key: &[u8],
 ) -> Result<(), StoreError> {
     let mut child_keys = Vec::new();
     let mut members = Vec::new();
@@ -28,12 +29,10 @@ pub(super) async fn persist(
     if members.is_empty() {
         return Ok(());
     }
-    let source = page.lease.scope();
-    let source_key = ownership_scope_bytes(source, page.lease.bindings())?;
     sqlx::query(UPSERT)
-        .bind(source.account().as_str())
-        .bind(source.region().as_str())
-        .bind(&source_key)
+        .bind(page.lease.scope().account().as_str())
+        .bind(page.lease.scope().region().as_str())
+        .bind(source_key)
         .bind(page.lease.sweep().as_str())
         .bind(child_keys)
         .bind(members)

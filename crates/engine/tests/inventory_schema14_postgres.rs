@@ -179,3 +179,107 @@ async fn restore_reviewed_catalog(pool: &PgPool, catalog: &[u8]) -> TestResult {
         .await?;
     Ok(())
 }
+
+#[tokio::test]
+#[ignore = "requires INVENTORY_POSTGRES_URL"]
+async fn blocked_lane_allows_partial_ddl_then_two_installers_resume_after_cancellation()
+-> TestResult {
+    let database = TestDatabase::create(&admin_url()?).await?;
+    let pool = PgPool::connect(database.url()).await?;
+    let result = check_lane_resume(&pool).await;
+    pool.close().await;
+    database.finish().await?;
+    result
+}
+
+async fn check_lane_resume(pool: &PgPool) -> TestResult {
+    use std::time::Duration;
+    let (registry, bytes) = registry(1_501, None)?;
+    let mut blocker = pool.begin().await?;
+    sqlx::query("SELECT pg_advisory_xact_lock(hashtext('inventory.schema_kind_lane'), $1)")
+        .bind(0_i32)
+        .execute(&mut *blocker)
+        .await?;
+
+    // Drop the initializer while its first lane is blocked. Partial progress
+    // must be visible from another connection without advertising readiness.
+    tokio::select! {
+        finished = schema::initialize(pool, &registry) => {
+            finished?;
+            return Err("initializer published with lane zero locked".into());
+        }
+        partial = tokio::time::timeout(Duration::from_secs(30), wait_for_partial_batch(pool)) => partial??,
+    }
+    blocker.rollback().await?;
+    tokio::time::timeout(Duration::from_secs(60), async {
+        tokio::try_join!(
+            schema::initialize(pool, &registry),
+            schema::initialize(pool, &registry)
+        )
+    })
+    .await??;
+    assert_eq!(schema::state(pool).await?, schema::SchemaState::Ready);
+    let catalog = RuntimeCatalog::from_bytes(&bytes)?;
+    assert_registry(&schema::load_registry(pool, &catalog).await?, &registry);
+    let groups = physical_batch_sizes(pool).await?;
+    assert_eq!(
+        groups,
+        [
+            1, 125, 125, 125, 125, 125, 125, 125, 125, 125, 125, 125, 125
+        ]
+    );
+    Ok(())
+}
+
+async fn wait_for_partial_batch(pool: &PgPool) -> TestResult {
+    loop {
+        match schema::state(pool).await? {
+            schema::SchemaState::Absent => {}
+            schema::SchemaState::Ready => {
+                return Err("published before all batches committed".into());
+            }
+            schema::SchemaState::Incomplete => {
+                let count: i64 = sqlx::query_scalar("SELECT count(*) FROM inventory.kind_schemas")
+                    .fetch_one(pool)
+                    .await?;
+                if count > 0 {
+                    assert!(count < 1_501);
+                    assert_eq!(schema::state(pool).await?, schema::SchemaState::Incomplete);
+                    return Ok(());
+                }
+            }
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+    }
+}
+
+async fn physical_batch_sizes(pool: &PgPool) -> TestResult<Vec<i64>> {
+    Ok(sqlx::query_scalar(
+        "SELECT count(*) FROM inventory.kind_schemas s JOIN pg_class c \
+         ON c.relname=s.table_name AND c.relnamespace='inventory'::regnamespace \
+         AND c.relkind='r' AND c.xmin=s.xmin GROUP BY c.xmin::text ORDER BY count(*)",
+    )
+    .fetch_all(pool)
+    .await?)
+}
+
+#[tokio::test]
+#[ignore = "requires INVENTORY_POSTGRES_URL"]
+async fn large_registry_with_one_connection_retains_serial_batches() -> TestResult {
+    let (registry, _) = registry(1_501, None)?;
+    let database = TestDatabase::create(&admin_url()?).await?;
+    let pool = sqlx::postgres::PgPoolOptions::new()
+        .max_connections(1)
+        .connect(database.url())
+        .await?;
+    let result = schema::initialize(&pool, &registry).await;
+    let groups = physical_batch_sizes(&pool).await;
+    pool.close().await;
+    database.finish().await?;
+    result?;
+    let sizes = groups?;
+    if sizes != [1, 500, 500, 500] {
+        return Err(format!("unexpected single-connection transaction sizes {sizes:?}").into());
+    }
+    Ok(())
+}

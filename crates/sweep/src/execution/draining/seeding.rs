@@ -189,8 +189,9 @@ fn priority_root(
 }
 
 // Start producers early so dependent calls can overlap independent work.
-// The explicit leaf hint is a scheduling hypothesis from the saved sweeps:
-// this paged operation finished last in four of five full-account attempts.
+// These paginated roots repeatedly settled near the end of account sweeps.
+// Give their page chains and provider retries the same cold-start head start
+// as producers. The queue still orders completion history before this hint.
 fn starts_serial_chain(
     plan: &CallablePlan<'_>,
     branch: Option<&str>,
@@ -198,9 +199,13 @@ fn starts_serial_chain(
 ) -> bool {
     let service = plan.service_name();
     let operation = plan.operation_name();
-    (service == "ec2"
-        && operation == "DescribeReplaceRootVolumeTasks"
-        && !plan.pagination().tokens.is_empty())
+    (matches!(
+        (service, operation),
+        (
+            "ec2",
+            "DescribeReplaceRootVolumeTasks" | "DescribeSecurityGroupVpcAssociations"
+        ) | ("sagemaker", "ListCapacityReservations" | "ListPartnerApps")
+    ) && !plan.pagination().tokens.is_empty())
         || index
             .stage_id(service, operation, branch)
             .is_some_and(|stage| !index.dependents(stage).is_empty())
@@ -434,6 +439,46 @@ mod tests {
                     "{operation}"
                 );
             }
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn release_catalog_prioritizes_only_reviewed_paged_leaves_beyond_producers() -> TestResult {
+        let bytes = std::fs::read(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../../catalog/aws-api.catalog"
+        ))?;
+        let catalog = RuntimeCatalog::from_bytes(&bytes)?;
+        let index = page::consumer_index::ConsumerIndex::build(&catalog)?;
+        let mut leaves = std::collections::BTreeSet::new();
+        for plan in catalog
+            .plans()
+            .iter()
+            .filter(|plan| matches!(plan.purpose(), PlanPurpose::Enumeration))
+        {
+            let service = plan.service_name();
+            let operation = plan.operation_name();
+            let producer = index
+                .stage_id(service, operation, None)
+                .is_some_and(|stage| !index.dependents(stage).is_empty());
+            if starts_serial_chain(plan, None, &index) && !producer {
+                if plan.pagination().tokens.is_empty() {
+                    return Err(
+                        format!("unpaged leaf {service}/{operation} was prioritized").into(),
+                    );
+                }
+                leaves.insert((service, operation));
+            }
+        }
+        let expected = std::collections::BTreeSet::from([
+            ("ec2", "DescribeReplaceRootVolumeTasks"),
+            ("ec2", "DescribeSecurityGroupVpcAssociations"),
+            ("sagemaker", "ListCapacityReservations"),
+            ("sagemaker", "ListPartnerApps"),
+        ]);
+        if leaves != expected {
+            return Err(format!("unexpected paged leaf priorities {leaves:?}").into());
         }
         Ok(())
     }
