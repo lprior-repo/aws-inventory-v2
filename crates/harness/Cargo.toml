@@ -57,6 +57,10 @@ ec2-benchmark = ["dep:tokio", "dep:aws-config", "aws-config/credentials-login"]
 name = "ec2_group_shards"
 required-features = ["ec2-benchmark"]
 
+[[example]]
+name = "ec2_root_task_shards"
+required-features = ["ec2-benchmark"]
+
 [[test]]
 name = "integration"
 path = "tests/integration/main.rs"

@@ -7,29 +7,9 @@
 
 use std::collections::{BTreeSet, HashSet};
 
-/// With two shards, one takes leading zeroes and the other takes nonzero digits.
-pub const MIN_SHARDS: usize = 2;
-pub const MAX_SHARDS: usize = 16;
-
-/// The filter values of `count` shards for IDs `<prefix>-<hex digit>...`, one list per shard.
-/// The first `count - 1` shards divide second digits into contiguous groups
-/// (`<prefix>-0<d>*`). The last shard takes all nonzero initial digits
-/// (`<prefix>-1*` to `<prefix>-f*`). `None` when `count` is out of range.
-pub fn partition(prefix: &str, count: usize) -> Option<Vec<Vec<String>>> {
-    if !(MIN_SHARDS..=MAX_SHARDS).contains(&count) {
-        return None;
-    }
-    let groups = count - 1;
-    let mut shards: Vec<Vec<String>> = vec![Vec::new(); count];
-    for digit in 0..16_usize {
-        let group = digit * groups / 16;
-        shards[group].push(format!("{prefix}-0{digit:x}*"));
-    }
-    shards[count - 1] = (1..16_usize)
-        .map(|digit| format!("{prefix}-{digit:x}*"))
-        .collect();
-    Some(shards)
-}
+#[path = "ec2_partition.rs"]
+mod ec2_partition;
+pub use ec2_partition::{MAX_SHARDS, MIN_SHARDS, partition};
 
 /// How a sharded operation narrows each request to one shard. `OpMeta::shard` holds one.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
