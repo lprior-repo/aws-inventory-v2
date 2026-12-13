@@ -139,6 +139,18 @@ pub struct LodSummary {
     pub isolated_resources: u64,
 }
 
+/// Reviewed operator hints. Never include free-form provider messages.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ScopeIssue {
+    ServiceError,
+    NotFound,
+    Throttled,
+    Timeout,
+    AccessDenied,
+    NoEndpoint,
+    Dns,
+}
+
 #[derive(Clone, Debug, PartialEq, Eq, serde::Serialize)]
 pub struct ScopeFreshness {
     pub account: String,
@@ -149,6 +161,9 @@ pub struct ScopeFreshness {
     pub sweep_id: String,
     #[serde(serialize_with = "serialize_outcome")]
     pub outcome: inventory_core::inventory::ScopeOutcome,
+    /// Local display only. Keep the exported history format stable.
+    #[serde(skip)]
+    pub issue: Option<ScopeIssue>,
     pub observed_at_ms: i64,
     pub last_complete_at_ms: Option<i64>,
     pub age_ms: u64,

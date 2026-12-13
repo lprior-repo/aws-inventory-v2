@@ -1,5 +1,5 @@
 use cmdb_view::{Database, ViewError};
-use inventory_read::model::{ScopeFreshness, ScopeFreshnessReport, ScopeOutcomeCounts};
+use inventory_read::model::{ScopeFreshness, ScopeFreshnessReport, ScopeIssue, ScopeOutcomeCounts};
 use std::time::Duration;
 
 const SECONDS_PER_MINUTE: u64 = 60;
@@ -16,6 +16,7 @@ pub struct FreshnessRow {
     pub has_parent: bool,
     pub scope: String,
     pub outcome: &'static str,
+    pub issue: Option<&'static str>,
     pub age_ms: u64,
     pub age: String,
     pub last_complete: String,
@@ -67,11 +68,24 @@ fn row(scope: &ScopeFreshness) -> FreshnessRow {
             scope.account, scope.region, scope.service, scope.operation
         ),
         outcome: scope.outcome.as_str(),
+        issue: scope.issue.map(issue_copy),
         age_ms: scope.age_ms,
         age: format_age(scope.age_ms),
         last_complete: scope
             .complete_age_ms
             .map_or_else(|| "never".to_owned(), format_age),
+    }
+}
+
+fn issue_copy(issue: ScopeIssue) -> &'static str {
+    match issue {
+        ScopeIssue::ServiceError => "AWS internal error",
+        ScopeIssue::NotFound => "HTTP 404",
+        ScopeIssue::Throttled => "Throttled",
+        ScopeIssue::Timeout => "Timed out",
+        ScopeIssue::AccessDenied => "Access denied",
+        ScopeIssue::NoEndpoint => "No reviewed endpoint",
+        ScopeIssue::Dns => "DNS lookup failed",
     }
 }
 
@@ -119,6 +133,7 @@ mod tests {
             has_parent: false,
             sweep_id: "sweep-1".to_owned(),
             outcome,
+            issue: None,
             observed_at_ms: 0,
             last_complete_at_ms: None,
             age_ms,
@@ -167,6 +182,7 @@ mod tests {
                     has_parent: false,
                     scope: "111111111111/us-east-1 ec2:DescribeVpcs".to_owned(),
                     outcome: "partial",
+                    issue: None,
                     age_ms: 120_000,
                     age: "2m".to_owned(),
                     last_complete: "1h 00m".to_owned(),
@@ -180,6 +196,7 @@ mod tests {
                     has_parent: false,
                     scope: "111111111111/us-east-1 ec2:DescribeVpcs".to_owned(),
                     outcome: "failed",
+                    issue: None,
                     age_ms: 1_000,
                     age: "1s".to_owned(),
                     last_complete: "never".to_owned(),
@@ -191,6 +208,26 @@ mod tests {
             "2 scopes: 0 complete, 1 partial, 0 inaccessible, 0 unsupported, 1 failed, 0 unobserved"
         );
         assert!(!panel.truncated);
+    }
+
+    #[test]
+    fn issue_display_uses_only_reviewed_fixed_copy() {
+        for (issue, expected) in [
+            (ScopeIssue::ServiceError, "AWS internal error"),
+            (ScopeIssue::NotFound, "HTTP 404"),
+            (ScopeIssue::Throttled, "Throttled"),
+            (ScopeIssue::Timeout, "Timed out"),
+            (ScopeIssue::AccessDenied, "Access denied"),
+            (ScopeIssue::NoEndpoint, "No reviewed endpoint"),
+            (ScopeIssue::Dns, "DNS lookup failed"),
+        ] {
+            assert_eq!(issue_copy(issue), expected);
+        }
+        let mut failed = scope(ScopeOutcome::Failed, 1_000, None);
+        failed.issue = Some(ScopeIssue::NotFound);
+        let row = row(&failed);
+        assert_eq!(row.issue, Some("HTTP 404"));
+        assert!(!row.issue.expect("known issue").contains("hidden-sentinel"));
     }
 
     #[test]

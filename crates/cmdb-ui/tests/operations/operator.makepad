@@ -28,6 +28,7 @@ click path=ops_stale
 expect_text path=ops_status "6 checks · oldest first"
 click path=ops_outcome_failures
 expect_text path=ops_status "2 failed or partial checks · oldest first"
+expect_text path=issue_label "HTTP 404"
 snapshot fleet-operations
 click path=outcome_partial
 expect_text path=ops_status "1 partial check · oldest first"
@@ -145,6 +146,9 @@ expect_text path=impact_status "i-000100 · at least 64 reachable within 3 hops 
 resize 1100 760
 click path=collection_status
 expect_text path=ops_resources "1,201"
+click path=ops_outcome_failures
+expect_text path=ops_status "2 failed or partial checks · oldest first"
+expect_text path=issue_label "HTTP 404"
 snapshot fleet-compact
 resize 955 519
 click path=ops_outcome_all

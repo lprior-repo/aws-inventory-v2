@@ -464,3 +464,104 @@ async fn postgres_given_non_login_role_when_opening_then_authentication_diagnost
     assert_eq!(format!("{error:?}"), "PostgresAuthentication");
     Ok(())
 }
+
+#[tokio::test]
+#[ignore = "requires INVENTORY_POSTGRES_URL"]
+async fn postgres_limits_operator_hints_to_recognized_latest_observations() -> TestResult {
+    use crate::model::ScopeIssue;
+    let database = database().await?;
+    let writer = PgPool::connect(database.url()).await?;
+    sqlx::query("INSERT INTO inventory.sweeps(sweep_id,account,started_at) VALUES ('a','111111111111',1),('b','111111111111',2)")
+        .execute(&writer).await?;
+    let cases = [
+        (
+            "failed",
+            "transport: API executor error: API execution budget exhausted: transient: AWS service failure: Retryable (InternalFailure)",
+            Some(ScopeIssue::ServiceError),
+        ),
+        (
+            "failed",
+            "other: API executor error: permanent API failure: HTTP 404 Not Found: secret-detail",
+            Some(ScopeIssue::NotFound),
+        ),
+        (
+            "failed",
+            "other: API executor error: permanent API failure: HTTP 404 Not Found",
+            Some(ScopeIssue::NotFound),
+        ),
+        (
+            "failed",
+            "throttled: secret-detail",
+            Some(ScopeIssue::Throttled),
+        ),
+        (
+            "failed",
+            "transport: API executor error: API execution budget exhausted: attempt timeout",
+            Some(ScopeIssue::Timeout),
+        ),
+        (
+            "failed",
+            "transport: API executor error: API attempt timed out",
+            Some(ScopeIssue::Timeout),
+        ),
+        (
+            "inaccessible",
+            "denied: secret-detail",
+            Some(ScopeIssue::AccessDenied),
+        ),
+        (
+            "unobserved",
+            "AWS service has no reviewed endpoint in this Region",
+            Some(ScopeIssue::NoEndpoint),
+        ),
+        (
+            "unobserved",
+            "The system resolver returned no address for the AWS service endpoint",
+            Some(ScopeIssue::Dns),
+        ),
+        (
+            "unobserved",
+            "Skipped after an earlier lookup returned no address for this AWS service endpoint",
+            Some(ScopeIssue::Dns),
+        ),
+        ("complete", "throttled: secret-detail", None),
+        ("failed", "secret-detail: throttled: secret-detail", None),
+        ("inaccessible", "setup: secret-detail", None),
+        ("failed", "", None),
+    ];
+    for (index, (outcome, detail, _)) in cases.iter().enumerate() {
+        let mut key = Vec::new();
+        let operation = format!("DescribeItems{index}");
+        for field in ["111111111111", "us-east-1", "ec2", &operation] {
+            key.extend(u32::try_from(field.len())?.to_be_bytes());
+            key.extend(field.as_bytes());
+        }
+        key.push(0);
+        sqlx::query(
+            "INSERT INTO inventory.scope_outcomes(sweep_id,scope_key,outcome,observed_at,detail)
+            VALUES ('a',$1,'failed',10,'throttled: previous'),('b',$1,$2,$3,nullif($4,''))",
+        )
+        .bind(key)
+        .bind(outcome)
+        .bind(20 + i64::try_from(index)?)
+        .bind(detail)
+        .execute(&writer)
+        .await?;
+    }
+    let reader = Database::open(database.url()).await?;
+    let mut snapshot = reader.snapshot().await?;
+    let report = snapshot.scope_freshness(100, cases.len()).await?;
+    assert_eq!(report.scopes.len(), cases.len());
+    for (scope, (_, _, expected)) in report.scopes.iter().zip(cases) {
+        assert_eq!(scope.sweep_id, "b");
+        assert_eq!(scope.issue, expected, "{}", scope.operation);
+        let wire = serde_json::to_value(scope)?;
+        assert!(wire.get("issue").is_none());
+        assert!(!wire.to_string().contains("secret-detail"));
+    }
+    snapshot.finish().await?;
+    reader.pool.close().await;
+    writer.close().await;
+    database.finish().await?;
+    Ok(())
+}

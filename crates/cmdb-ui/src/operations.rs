@@ -628,6 +628,9 @@ impl OperationsPanel {
                 )
             };
             item.label(cx, ids!(scope_meta)).set_text(cx, &meta);
+            let issue = item.widget(cx, ids!(issue_label));
+            issue.set_text(cx, row.issue.unwrap_or_default());
+            issue.set_visible(cx, row.issue.is_some());
             let outcome = item.label(cx, ids!(outcome_label));
             outcome.set_text(cx, &sentence_case(row.outcome));
             outcome.set_text_color(

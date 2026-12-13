@@ -95,7 +95,22 @@ def verify(path: Path, expected_size: tuple[int, int]) -> None:
                 and first.y < second.bottom and second.y < first.bottom):
             fail(path, "collection metric buttons overlap")
 
-    print(f"{path.name}: all six collection metrics fit with readable spacing")
+    if any("hidden-sentinel" in line for line in lines):
+        fail(path, "raw provider detail leaked into the operations snapshot")
+
+    def visible_text(value: str) -> Box:
+        matches = [box for label, box in texts if label == value and viewport.contains(box)]
+        if len(matches) != 1:
+            fail(path, f"expected one visible {value!r} label, found {len(matches)}")
+        return matches[0]
+
+    title = visible_text("222222222222/eu-west-1 ec2:DescribeInstances")
+    issue = visible_text("HTTP 404")
+    meta = visible_text("sweep-24 · Never completed")
+    if title.bottom > issue.y or abs(issue.y - meta.y) > 2 or issue.right >= meta.x:
+        fail(path, "failure hint must sit beside the sweep details below the check name")
+
+    print(f"{path.name}: all six collection metrics and the inline failure hint fit")
 
 
 def main() -> int:

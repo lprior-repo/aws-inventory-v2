@@ -17,6 +17,7 @@ fn row(outcome: &'static str) -> FreshnessRow {
         has_parent: false,
         scope: "111111111111/us-east-1 ec2:DescribeVpcs".to_owned(),
         outcome,
+        issue: None,
         age_ms: 60_000,
         age: "1m".to_owned(),
         last_complete: "never".to_owned(),
@@ -290,6 +291,18 @@ mod native_frame {
             (name, rect.pos + rect.size * 0.5)
         }
 
+        fn shown_status(&mut self) -> (String, String, String, String) {
+            let panel = self.root.borrow_mut::<OperationsPanel>().expect("panel");
+            let list = panel.view.portal_list(&mut self.cx, ids!(queue));
+            let (_, item) = list.get_item(0).expect("drawn slot 0");
+            (
+                item.label(&mut self.cx, ids!(issue_label)).text(),
+                item.label(&mut self.cx, ids!(outcome_label)).text(),
+                item.label(&mut self.cx, ids!(age_label)).text(),
+                item.label(&mut self.cx, ids!(scope_meta)).text(),
+            )
+        }
+
         fn key(&mut self, down: bool) -> Option<OperationsAction> {
             let key = KeyEvent {
                 key_code: KeyCode::Space,
@@ -424,6 +437,41 @@ mod native_frame {
         let (shown, center) = ui.shown();
         assert_eq!(shown, B_LABEL);
         assert_eq!(ui.click(center), Some(open_b));
+    }
+
+    #[test]
+    fn issue_copy_is_safe_and_keeps_outcome_age_and_completion_visible() {
+        let mut value = report(QueueView::default(), 1, 1, 1);
+        let row = value.freshness.rows.first_mut().expect("one test row");
+        row.outcome = "failed";
+        row.issue = Some("HTTP 404");
+        let mut ui = Scene::new();
+        ui.apply(1, Ok(value));
+        ui.draw();
+
+        assert_eq!(
+            ui.shown_status(),
+            (
+                "HTTP 404".to_owned(),
+                "Failed".to_owned(),
+                "1m ago".to_owned(),
+                "sweep-1 · Never completed".to_owned(),
+            )
+        );
+        // Rebind the same portal slot without a hint. It must lose the previous reason.
+        ui.apply(2, Ok(report(QueueView::default(), 1, 1, 1)));
+        ui.draw();
+        let (issue, outcome, _, _) = ui.shown_status();
+        assert_eq!(outcome, "Inaccessible");
+        assert!(issue.is_empty());
+    }
+
+    #[test]
+    fn issue_label_is_empty_when_there_is_no_safe_issue() {
+        let mut ui = Scene::new();
+        ui.apply(1, Ok(report(QueueView::default(), 1, 1, 1)));
+        ui.draw();
+        assert_eq!(ui.shown_status().0, "");
     }
 
     #[test]

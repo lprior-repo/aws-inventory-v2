@@ -64,7 +64,8 @@ SELECT sweep_id, int4send(length(account)) || convert_to(account,'UTF8')
               || int4send(length(region)) || convert_to(region,'UTF8')
               || int4send(length(service)) || convert_to(service,'UTF8')
               || int4send(length(operation)) || convert_to(operation,'UTF8') || decode('00','hex'),
-       outcome, extract(epoch from transaction_timestamp())::bigint*1000 - age_offset, NULL
+       outcome, extract(epoch from transaction_timestamp())::bigint*1000 - age_offset,
+       CASE WHEN outcome='failed' THEN 'other: API executor error: permanent API failure: HTTP 404 Not Found: hidden-sentinel' ELSE NULL END
 FROM sample;
 INSERT INTO inventory.edges
 SELECT a.account,a.region,a.kind,a.id,b.account,b.region,b.kind,b.id,'routes_to','fixture'

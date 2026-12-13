@@ -81,11 +81,21 @@ script_mod! {
                     draw_text.color: #e4eff0
                     draw_text.text_style: theme.font_body_s
                 }
-                scope_meta := Label{
-                    width: Fill height: Fit max_lines: 1 text_overflow: Ellipsis
-                    text: ""
-                    draw_text.color: #a0b5bc
-                    draw_text.text_style: theme.font_body_s
+                View{
+                    width: Fill height: Fit
+                    flow: Right spacing: 8
+                    issue_label := Label{
+                        width: Fit height: Fit max_lines: 1
+                        text: ""
+                        draw_text.color: #e6c48f
+                        draw_text.text_style: theme.font_body_s
+                    }
+                    scope_meta := Label{
+                        width: Fill height: Fit max_lines: 1 text_overflow: Ellipsis
+                        text: ""
+                        draw_text.color: #a0b5bc
+                        draw_text.text_style: theme.font_body_s
+                    }
                 }
             }
             View{

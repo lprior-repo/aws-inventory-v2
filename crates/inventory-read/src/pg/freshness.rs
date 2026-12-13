@@ -1,5 +1,5 @@
 use super::*;
-use crate::model::{ScopeFreshnessQuery, ScopeOutcomeSelection};
+use crate::model::{ScopeFreshnessQuery, ScopeIssue, ScopeOutcomeSelection};
 use inventory_core::inventory::{AccountId, OperationId, Region, ScopeOutcome, ServiceId};
 
 /// `$1` page limit, `$2` listed outcomes (`NULL` lists all), `$3` lowercase
@@ -66,7 +66,28 @@ const FRESHNESS: &str = r#"WITH RECURSIVE latest AS MATERIALIZED (
 )
 SELECT p.scope_key,p.sweep_id,p.outcome,p.observed_at,p.last_complete_at,
        c.total_scopes,c.complete,c.partial,c.inaccessible,c.unsupported,c.failed,c.unobserved,
-       m.matching_scopes
+       m.matching_scopes,
+       -- Restrict detail lookups to visible rows. Only fixed codes cross the wire.
+       CASE WHEN p.outcome IN ('failed','inaccessible','unobserved') THEN (
+           SELECT CASE
+               WHEN p.outcome='failed' THEN CASE
+                   WHEN starts_with(detail,'throttled: ') THEN 'throttled'
+                   WHEN starts_with(detail,'transport: API executor error: API execution budget exhausted: transient: AWS service failure: Retryable (InternalFailure)') THEN 'service'
+                   WHEN detail IN ('transport: API executor error: API attempt timed out',
+                                   'transport: API executor error: API execution budget exhausted: attempt timeout')
+                     OR starts_with(detail,'transport: API executor error: API execution budget exhausted: timeout: ') THEN 'timeout'
+                   WHEN detail='other: API executor error: permanent API failure: HTTP 404 Not Found'
+                     OR starts_with(detail,'other: API executor error: permanent API failure: HTTP 404 Not Found: ') THEN 'missing'
+               END
+               WHEN p.outcome='inaccessible' AND starts_with(detail,'denied: ') THEN 'denied'
+               WHEN p.outcome='unobserved' THEN CASE
+                   WHEN detail='AWS service has no reviewed endpoint in this Region' THEN 'endpoint'
+                   WHEN detail IN ('The system resolver returned no address for the AWS service endpoint',
+                                   'Skipped after an earlier lookup returned no address for this AWS service endpoint') THEN 'dns'
+               END
+           END FROM inventory.scope_outcomes o
+           WHERE o.scope_key=p.scope_key AND o.sweep_id=p.sweep_id
+       ) END AS issue
 FROM counts c CROSS JOIN matching m LEFT JOIN page p ON true
 ORDER BY p.observed_at,p.names COLLATE "C",p.scope_key"#;
 
@@ -223,6 +244,17 @@ fn decode(row: PgRow, now_ms: i64) -> Result<ScopeFreshness, StoreError> {
         has_parent,
         sweep_id: row.try_get("sweep_id")?,
         outcome: outcome(row.try_get("outcome")?)?,
+        issue: match row.try_get::<Option<&str>, _>("issue")? {
+            None => None,
+            Some("service") => Some(ScopeIssue::ServiceError),
+            Some("missing") => Some(ScopeIssue::NotFound),
+            Some("throttled") => Some(ScopeIssue::Throttled),
+            Some("timeout") => Some(ScopeIssue::Timeout),
+            Some("denied") => Some(ScopeIssue::AccessDenied),
+            Some("endpoint") => Some(ScopeIssue::NoEndpoint),
+            Some("dns") => Some(ScopeIssue::Dns),
+            Some(_) => return Err(StoreError::StoredRow),
+        },
         observed_at_ms,
         last_complete_at_ms,
         age_ms: age(now_ms, observed_at_ms),
