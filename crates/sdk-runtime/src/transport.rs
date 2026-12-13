@@ -425,13 +425,7 @@ impl HttpConnector for CappedConnector {
         self.stats.request_sent();
         let stats = self.stats.clone();
         let max_body_bytes = self.max_body_bytes;
-        let host = match Uri::try_from(request.uri()) {
-            Ok(uri) => uri.host().map(str::to_owned),
-            Err(_) => None,
-        };
-        if let Some(host) = host.as_deref() {
-            stats.record_host(host);
-        }
+        record_request_host(&stats, request.uri());
         request.add_extension(stats.clone());
         let inner = self.inner.call(request);
         HttpConnectorFuture::new(async move {
@@ -476,6 +470,14 @@ impl HttpConnector for CappedConnector {
                 }
             }
         })
+    }
+}
+
+fn record_request_host(stats: &SharedStatistics, request_uri: &str) {
+    if let Ok(uri) = Uri::try_from(request_uri)
+        && let Some(host) = uri.host()
+    {
+        stats.record_host(host);
     }
 }
 

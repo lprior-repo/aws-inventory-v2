@@ -46,18 +46,20 @@ pub struct ResponseMetadata {
 }
 
 #[derive(Clone, Debug, Default)]
+struct CapturedResponseState {
+    metadata: Option<ResponseMetadata>,
+    decode_started: Option<Instant>,
+    decode_ns: Option<u64>,
+}
+
+#[derive(Clone, Debug, Default)]
 pub struct ResponseCapture {
-    metadata: Arc<Mutex<Option<ResponseMetadata>>>,
-    decode_started: Arc<Mutex<Option<Instant>>>,
-    decode_ns: Arc<Mutex<Option<u64>>>,
+    state: Arc<Mutex<CapturedResponseState>>,
 }
 
 impl ResponseCapture {
     pub fn take(&self) -> Result<ResponseMetadata, SdkServiceError> {
-        let metadata = match self.metadata.lock() {
-            Ok(mut metadata) => metadata.take(),
-            Err(poisoned) => poisoned.into_inner().take(),
-        };
+        let metadata = lock_capture_state(&self.state).metadata.take();
         metadata.ok_or_else(|| {
             SdkServiceError::internal("successful SDK response metadata was not captured")
         })
@@ -82,42 +84,35 @@ impl ResponseCapture {
     }
 
     pub fn decode_started(&self) -> Option<Instant> {
-        match self.decode_started.lock() {
-            Ok(started) => *started,
-            Err(poisoned) => *poisoned.into_inner(),
-        }
+        lock_capture_state(&self.state).decode_started
     }
 
     pub fn decode_ns(&self) -> Option<u64> {
-        match self.decode_ns.lock() {
-            Ok(decode_ns) => *decode_ns,
-            Err(poisoned) => *poisoned.into_inner(),
-        }
+        lock_capture_state(&self.state).decode_ns
+    }
+}
+
+fn lock_capture_state(
+    state: &Mutex<CapturedResponseState>,
+) -> std::sync::MutexGuard<'_, CapturedResponseState> {
+    match state.lock() {
+        Ok(state) => state,
+        Err(poisoned) => poisoned.into_inner(),
     }
 }
 
 #[derive(Debug)]
 pub struct ResponseCaptureInterceptor {
-    metadata: Arc<Mutex<Option<ResponseMetadata>>>,
-    decode_started: Arc<Mutex<Option<Instant>>>,
-    decode_ns: Arc<Mutex<Option<u64>>>,
+    state: Arc<Mutex<CapturedResponseState>>,
 }
 
 pub fn response_capture() -> (ResponseCapture, ResponseCaptureInterceptor) {
-    let metadata = Arc::new(Mutex::new(None));
-    let decode_started = Arc::new(Mutex::new(None));
-    let decode_ns = Arc::new(Mutex::new(None));
+    let state = Arc::new(Mutex::new(CapturedResponseState::default()));
     (
         ResponseCapture {
-            metadata: Arc::clone(&metadata),
-            decode_started: Arc::clone(&decode_started),
-            decode_ns: Arc::clone(&decode_ns),
+            state: Arc::clone(&state),
         },
-        ResponseCaptureInterceptor {
-            metadata,
-            decode_started,
-            decode_ns,
-        },
+        ResponseCaptureInterceptor { state },
     )
 }
 fn loopback_https_override(endpoint: &str) -> bool {
@@ -247,14 +242,9 @@ impl Intercept for ResponseCaptureInterceptor {
         };
         let decode_started = body_eof;
         let elapsed = crate::latency::duration_ns(body_eof.elapsed());
-        match self.decode_started.lock() {
-            Ok(mut started) => *started = Some(decode_started),
-            Err(poisoned) => *poisoned.into_inner() = Some(decode_started),
-        }
-        match self.decode_ns.lock() {
-            Ok(mut decode_ns) => *decode_ns = Some(elapsed),
-            Err(poisoned) => *poisoned.into_inner() = Some(elapsed),
-        }
+        let mut state = lock_capture_state(&self.state);
+        state.decode_started = Some(decode_started);
+        state.decode_ns = Some(elapsed);
         Ok(())
     }
     fn read_after_execution(
@@ -273,10 +263,7 @@ impl Intercept for ResponseCaptureInterceptor {
             headers: capture_headers(response.headers())?,
             http_version: response.extension::<Version>().copied(),
         };
-        match self.metadata.lock() {
-            Ok(mut metadata) => *metadata = Some(captured),
-            Err(poisoned) => *poisoned.into_inner() = Some(captured),
-        }
+        lock_capture_state(&self.state).metadata = Some(captured);
         Ok(())
     }
 }
@@ -311,7 +298,9 @@ mod tests {
     use http::{HeaderMap, HeaderValue, Version};
     use inventory_core::record::{Record, Value};
 
-    use super::{ResponseBodyEof, ResponseCapture, ResponseMetadata, response_capture};
+    use super::{
+        CapturedResponseState, ResponseBodyEof, ResponseCapture, ResponseMetadata, response_capture,
+    };
     use crate::error::SdkServiceError;
     use std::fmt::Debug;
     use std::{
@@ -345,9 +334,11 @@ mod tests {
                 http_version: Some(Version::HTTP_2),
             };
             let capture = ResponseCapture {
-                metadata: Arc::new(Mutex::new(Some(metadata))),
-                decode_ns: Arc::new(Mutex::new(sdk_ns)),
-                ..ResponseCapture::default()
+                state: Arc::new(Mutex::new(CapturedResponseState {
+                    metadata: Some(metadata),
+                    decode_ns: sdk_ns,
+                    ..CapturedResponseState::default()
+                })),
             };
             let page = capture.finish_page(|| {
                 if capture.take().is_ok() {
@@ -376,8 +367,10 @@ mod tests {
     #[test]
     fn finish_page_reports_missing_metadata_without_converting() -> Result<(), BoxError> {
         let capture = ResponseCapture {
-            decode_ns: Arc::new(Mutex::new(Some(7))),
-            ..ResponseCapture::default()
+            state: Arc::new(Mutex::new(CapturedResponseState {
+                decode_ns: Some(7),
+                ..CapturedResponseState::default()
+            })),
         };
         let converted = Cell::new(false);
         let failure = capture.finish_page(|| {
@@ -403,12 +396,14 @@ mod tests {
     #[test]
     fn finish_page_keeps_converter_error_with_saturated_decode_timing() -> Result<(), BoxError> {
         let capture = ResponseCapture {
-            metadata: Arc::new(Mutex::new(Some(ResponseMetadata {
-                headers: HeaderMap::new(),
-                http_version: None,
-            }))),
-            decode_ns: Arc::new(Mutex::new(Some(u64::MAX))),
-            ..ResponseCapture::default()
+            state: Arc::new(Mutex::new(CapturedResponseState {
+                metadata: Some(ResponseMetadata {
+                    headers: HeaderMap::new(),
+                    http_version: None,
+                }),
+                decode_ns: Some(u64::MAX),
+                ..CapturedResponseState::default()
+            })),
         };
         let converter_error = SdkServiceError::internal("converter failure");
         let failure = capture.finish_page(|| Err(converter_error.clone()));
@@ -479,6 +474,37 @@ mod tests {
             "decode duration captured",
         )?;
         Ok(())
+    }
+
+    #[test]
+    fn capture_take_is_once_and_poisoned_state_remains_readable() -> Result<(), BoxError> {
+        let (capture, _) = response_capture();
+        {
+            let mut state = capture
+                .state
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner());
+            state.metadata = Some(ResponseMetadata {
+                headers: HeaderMap::new(),
+                http_version: None,
+            });
+            state.decode_started = Some(std::time::Instant::now());
+            state.decode_ns = Some(23);
+        }
+        capture.take()?;
+        ensure_eq(capture.take().is_err(), true, "metadata is taken once")?;
+
+        let poisoned = Arc::clone(&capture.state);
+        let _ = std::panic::catch_unwind(move || {
+            let _guard = poisoned.lock().expect("capture mutex is healthy");
+            panic!("poison test state");
+        });
+        ensure_eq(capture.decode_ns(), Some(23), "poisoned state recovers")?;
+        ensure_eq(
+            capture.decode_started().is_some(),
+            true,
+            "decode timestamp retained",
+        )
     }
 }
 

@@ -10,6 +10,23 @@ use crate::stats::SharedStatistics;
 
 type TestResult<T = ()> = Result<T, Box<dyn Error>>;
 
+#[test]
+fn capped_connector_host_tracking_keeps_custom_and_ipv6_hosts_without_port_keys() {
+    let stats = SharedStatistics::default();
+    for uri in [
+        "https://custom.example:8443/path",
+        "http://custom.example:80/other",
+        "https://[2001:db8::1]:9443/path",
+        "https://another.example/path",
+        "/relative/path",
+        "not a uri",
+    ] {
+        record_request_host(&stats, uri);
+    }
+
+    assert_eq!(stats.snapshot().hosts, 3);
+}
+
 #[derive(Clone)]
 enum FakeConnectPlan {
     Http1,
