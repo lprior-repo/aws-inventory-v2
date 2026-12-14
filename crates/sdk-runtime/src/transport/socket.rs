@@ -13,6 +13,7 @@ pub(super) struct ConnInfo {
 #[derive(Clone)]
 pub(super) struct LimitedTcpConnector {
     pub(super) inner: HyperTcpConnector,
+    pub(super) dials: Option<Arc<dial::DialGate>>,
     pub(super) telemetry: Arc<SocketTelemetry>,
     pub(super) idle: Option<Weak<IdleRegistry>>,
     pub(super) pool: Option<Arc<PoolGeneration>>,
@@ -82,6 +83,7 @@ impl Service<Uri> for LimitedTcpConnector {
 
     fn call(&mut self, uri: Uri) -> Self::Future {
         let mut inner = self.inner.clone();
+        let dials = self.dials.as_ref().map(Arc::clone);
         let telemetry = Arc::clone(&self.telemetry);
         let idle = self.idle.clone();
         let pool = self.pool.clone();
@@ -100,7 +102,11 @@ impl Service<Uri> for LimitedTcpConnector {
             } else {
                 None
             };
+            let dialing = tokio::time::Instant::now();
             let stream = connect_tcp(&mut inner, uri).await?.into_inner();
+            if let Some(dials) = &dials {
+                dials.sample(dialing.elapsed() >= dial::SLOW_CONNECT);
+            }
             deadline::enter(deadline::Phase::Tls);
             telemetry.opened();
             let lifecycle = idle
@@ -535,6 +541,8 @@ fn failed_origin_churn_is_bounded_and_preserves_live_probes() -> io::Result<()> 
 pub(super) struct MetadataConnector<C> {
     pub(super) inner: C,
     pub(super) permits: Option<Arc<Semaphore>>,
+    /// Present on the uncapped transport, which has no connection permits.
+    pub(super) dials: Option<Arc<dial::DialGate>>,
     pub(super) idle: Weak<IdleRegistry>,
     pub(super) pool: Option<Arc<PoolGeneration>>,
     pub(super) admission_timeout: Duration,
@@ -570,6 +578,7 @@ where
     fn call(&mut self, uri: Uri) -> Self::Future {
         let mut inner = self.inner.clone();
         let permits = self.permits.as_ref().map(Arc::clone);
+        let dials = self.dials.as_ref().map(Arc::clone);
         let idle = self.idle.clone();
         let pool = self.pool.clone();
         let admission_timeout = self.admission_timeout;
@@ -607,17 +616,40 @@ where
                 origins.admit(origin, Instant::now(), connect_timeout)?;
             }
             let tls = uri.scheme_str() == Some("https");
-            let started = Instant::now();
+            let gated = dials
+                .as_deref()
+                .and_then(|dials| Some((dials, origin_key(&uri)?)));
+            let mut started = Instant::now();
             let setup = async {
                 poll_fn(|context| inner.poll_ready(context))
                     .await
                     .map_err(into_io_error)?;
                 inner.call(uri).await.map_err(into_io_error)
             };
-            let attempt = deadline::connect(connect_timeout, demand::connect(setup)).await;
-            let connection = match attempt
-                .unwrap_or_else(|phase| Err(io::Error::new(io::ErrorKind::TimedOut, phase)))
-            {
+            let timed_out = |phase| io::Error::new(io::ErrorKind::TimedOut, phase);
+            let attempt = if let Some((dials, name)) = gated.as_ref() {
+                // Queue inside the request's demand scope, so a request that
+                // the pool serves first withdraws its dial. Queue outside the
+                // connect budget, which measures network work only.
+                demand::connect(async {
+                    let slot = dials.enter(name).await;
+                    started = Instant::now();
+                    match deadline::connect(connect_timeout, setup).await {
+                        Ok(result) => result.map(|connection| (connection, Some(slot))),
+                        Err(phase) => {
+                            dials.sample(true);
+                            Err(timed_out(phase))
+                        }
+                    }
+                })
+                .await
+            } else {
+                deadline::connect(connect_timeout, demand::connect(setup))
+                    .await
+                    .unwrap_or_else(|phase| Err(timed_out(phase)))
+                    .map(|connection| (connection, None))
+            };
+            let (connection, slot) = match attempt {
                 Ok(connection) => {
                     if let Some(origin) = origin.as_deref() {
                         origins.record_success(origin);
@@ -634,6 +666,9 @@ where
                 }
             };
             let connected = connection.connected();
+            if let Some(slot) = slot {
+                slot.connected(connected.is_negotiated_h2());
+            }
             let mut extras = Extensions::new();
             connected.get_extras(&mut extras);
             if let Some(marker) = extras.get::<ConnectionMarker>() {

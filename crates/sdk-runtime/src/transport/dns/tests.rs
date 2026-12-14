@@ -212,6 +212,7 @@ async fn stalled_shared_lookup_reaches_hyper_as_a_dns_deadline() -> TestResult {
     let connector = MetadataConnector {
         inner: HttpConnector::new_with_resolver(SharedResolver::new(inner.clone())),
         permits: None,
+        dials: None,
         idle: Default::default(),
         pool: None,
         admission_timeout: Duration::from_secs(30),

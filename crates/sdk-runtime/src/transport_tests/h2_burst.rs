@@ -188,6 +188,10 @@ async fn cold_http2_burst_multiplexes_then_warm_burst_reuses_the_connection() ->
         "cold burst used more than one H2 connection",
     )?;
     ensure(
+        accepted_tcp == 1 && cold_connections == 1,
+        "cold burst dialed sockets it could not use",
+    )?;
+    ensure(
         warm_ids.len() == 1,
         "warm burst moved to another H2 connection",
     )?;

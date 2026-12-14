@@ -50,12 +50,19 @@ const H2_CONNECTION_WINDOW_BYTES: u32 = 16 * 1024 * 1024;
 const H2_KEEPALIVE_INTERVAL: Duration = Duration::from_secs(30);
 const H2_KEEPALIVE_TIMEOUT: Duration = Duration::from_secs(10);
 const TLS_SESSION_CACHE_ENTRIES: usize = 16_384;
+/// Abort a connection whose sent bytes stay unacknowledged this long. A lost
+/// peer or path otherwise holds its request for the whole attempt timeout
+/// while the kernel backs off. This never fires while a request has been
+/// delivered and its answer is still being computed.
+#[cfg(target_os = "linux")]
+const TCP_USER_TIMEOUT: Duration = Duration::from_secs(6);
 pub const IDLE_TIMEOUT_RANGE: std::ops::RangeInclusive<Duration> =
     Duration::from_millis(1)..=Duration::from_secs(90);
 static NEXT_CONNECTION_ID: AtomicU64 = AtomicU64::new(1);
 
 mod deadline;
 mod demand;
+mod dial;
 mod dns;
 mod socket;
 type HyperTcpConnector = hyper_util::client::legacy::connect::HttpConnector<
@@ -165,6 +172,11 @@ fn build_sdk_client(options: HttpClientOptions) -> Result<SdkHttpClient, ApiErro
         connect_timeout: options.connect_timeout,
         admission_timeout: DEFAULT_ADMISSION_TIMEOUT,
         dns: dns::SharedResolver::new(hyper_util::client::legacy::connect::dns::GaiResolver::new()),
+        // The capped transport already admits dials through its permits.
+        dials: options
+            .max_connections
+            .is_none()
+            .then(|| Arc::new(dial::DialGate::new())),
     });
     Ok(SdkHttpClient {
         factory,
@@ -186,6 +198,7 @@ struct ClientFactory {
     connect_timeout: Duration,
     admission_timeout: Duration,
     dns: dns::SharedResolver<hyper_util::client::legacy::connect::dns::GaiResolver>,
+    dials: Option<Arc<dial::DialGate>>,
 }
 
 impl ClientFactory {
@@ -194,8 +207,11 @@ impl ClientFactory {
         let mut inner = HyperTcpConnector::new_with_resolver(self.dns.clone());
         inner.set_nodelay(true);
         inner.enforce_http(false);
+        #[cfg(target_os = "linux")]
+        inner.set_tcp_user_timeout(Some(TCP_USER_TIMEOUT));
         let tcp = LimitedTcpConnector {
             inner,
+            dials: self.dials.as_ref().map(Arc::clone),
             telemetry: Arc::clone(&self.telemetry),
             idle: idle.clone(),
             pool: pool.clone(),
@@ -209,6 +225,7 @@ impl ClientFactory {
         let connector = MetadataConnector {
             inner: connector,
             permits: self.permits.as_ref().map(Arc::clone),
+            dials: self.dials.as_ref().map(Arc::clone),
             idle: idle.unwrap_or_default(),
             pool,
             connect_timeout: self.connect_timeout,

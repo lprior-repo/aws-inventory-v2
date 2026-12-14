@@ -130,6 +130,7 @@ fn fake_metadata_connector(
     let connector = super::MetadataConnector {
         inner: FakeConnector(plan),
         permits: Some(Arc::new(Semaphore::new(1))),
+        dials: None,
         idle: Arc::downgrade(&idle),
         pool: Some(Arc::new(super::PoolGeneration::new(
             "http://fake.test".into(),
@@ -570,6 +571,7 @@ fn loopback_metadata_connector(
     let permits = Arc::new(Semaphore::new(1));
     let low_level = super::LimitedTcpConnector {
         inner: tcp,
+        dials: None,
         telemetry: Arc::new(super::SocketTelemetry::default()),
         idle: Some(Arc::downgrade(&idle)),
         pool: None,
@@ -587,6 +589,7 @@ fn loopback_metadata_connector(
         super::MetadataConnector {
             inner: https,
             permits: Some(permits),
+            dials: None,
             idle: Arc::downgrade(&idle),
             pool: None,
             admission_timeout: super::DEFAULT_ADMISSION_TIMEOUT,

@@ -99,6 +99,11 @@ ignores this target, so read it with grep.
   not request retention. `true` means the store did not grant it.
 - `lane_commit` gives one writer batch: items, the linger spent gathering and
   the transaction. A page's own commit span also covers its wait in the lane.
+- `dial_rate` is written when the uncapped transport changes its pace for new
+  connections: the new and previous rate per second, and the connects and slow
+  connects in the window that caused the change. No event means the pace stayed
+  at its starting value. Set `INVENTORY_DIAL_RATE` to start from a measured
+  rate.
 Startup splits transport creation, provider setup, credential resolution,
 catalog preparation, the database probe and store opening. Commits record store API duration and
 can overlap successor calls. Their keys identify operation and region only.
