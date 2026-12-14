@@ -9813,6 +9813,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "crossbeam-skiplist"
+version = "0.1.3"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "df29de440c58ca2cc6e587ec3d22347551a32435fbde9d2bff64e78a9ffa151b"
+dependencies = [
+ "crossbeam-epoch",
+ "crossbeam-utils",
+]
+
+[[package]]
 name = "crossbeam-utils"
 version = "0.8.23"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -12828,6 +12838,7 @@ dependencies = [
  "aws-types",
  "bytes",
  "catalog-tool",
+ "crossbeam-skiplist",
  "futures-util",
  "hashbrown 0.17.1",
  "http",

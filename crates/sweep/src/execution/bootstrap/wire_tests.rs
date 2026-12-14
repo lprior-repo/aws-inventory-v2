@@ -42,7 +42,7 @@ async fn given_bootstrap_home_differs_from_config_when_executed_then_wire_url_an
     })
     .await??;
     assert_eq!(
-        context.resolved_endpoints.keys().await,
+        context.resolved_endpoints.keys(),
         vec![(
             catalog
                 .plan_index("sts", "GetCallerIdentity")

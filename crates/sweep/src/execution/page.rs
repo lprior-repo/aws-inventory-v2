@@ -157,9 +157,7 @@ async fn stage_lease(
         &context.bootstrap.metrics.known_absent_endpoints,
         lease.scope(),
         known_absence_identity(plan, base),
-    )
-    .await
-    {
+    ) {
         return PageStage::Finalize {
             outcome,
             detail: Some(detail),
@@ -210,13 +208,13 @@ fn known_absence_identity<'a>(plan: &CallablePlan<'_>, base: &'a str) -> Option<
     }
 }
 
-async fn endpoint_absent_skip(
+fn endpoint_absent_skip(
     known: &super::availability::KnownAbsentEndpoints,
     scope: &ScopeKey,
     endpoint: Option<&str>,
 ) -> Option<(StoredOutcome, &'static str)> {
     let endpoint = endpoint?;
-    if known.contains(scope, endpoint).await {
+    if known.contains(scope, endpoint) {
         known.skipped_scope();
         Some((
             StoredOutcome::Unobserved,
@@ -285,8 +283,7 @@ async fn execute_page(
                     .bootstrap
                     .metrics
                     .known_absent_endpoints
-                    .insert(lease.scope(), identity)
-                    .await;
+                    .insert(lease.scope(), identity);
             }
             return Err(error);
         }
@@ -651,8 +648,8 @@ mod endpoint_absence_tests {
         Ok(())
     }
 
-    #[tokio::test]
-    async fn unprefixed_absence_settles_sibling_and_prefixed_identity_settles_nothing()
+    #[test]
+    fn unprefixed_absence_settles_sibling_and_prefixed_identity_settles_nothing()
     -> Result<(), Box<dyn std::error::Error>> {
         let ec2_bytes = test_catalog::compile(
             "ec2",
@@ -676,11 +673,9 @@ mod endpoint_absence_tests {
             .lookup("ec2", "DescribeInstances")
             .ok_or("plan absent")?;
         let identity = known_absence_identity(describe, EC2_BASE).ok_or("ec2 identity")?;
-        known
-            .insert(&scope("ec2", "DescribeInstances")?, identity)
-            .await;
+        known.insert(&scope("ec2", "DescribeInstances")?, identity);
         assert_eq!(
-            endpoint_absent_skip(&known, &scope("ec2", "DescribeVpcs")?, Some(identity)).await,
+            endpoint_absent_skip(&known, &scope("ec2", "DescribeVpcs")?, Some(identity)),
             Some((
                 StoredOutcome::Unobserved,
                 "Skipped after an earlier lookup returned no address for this AWS service endpoint",
@@ -694,7 +689,7 @@ mod endpoint_absence_tests {
         let omics_identity = known_absence_identity(list, OMICS_BASE);
         assert_eq!(omics_identity, None);
         assert_eq!(
-            endpoint_absent_skip(&known, &scope("omics", "ListRunGroups")?, omics_identity).await,
+            endpoint_absent_skip(&known, &scope("omics", "ListRunGroups")?, omics_identity),
             None
         );
         assert_eq!(known.skipped_scopes(), 1);

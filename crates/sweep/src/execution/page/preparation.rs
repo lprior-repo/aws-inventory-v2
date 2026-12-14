@@ -46,11 +46,11 @@ async fn endpoint(
         context.bootstrap.home,
         lease.scope().branch(),
     )?;
-    let endpoint = context
-        .bootstrap
-        .resolved_endpoints
-        .resolve(context.bootstrap.catalog, plan, &region)
-        .await?;
+    let endpoint =
+        context
+            .bootstrap
+            .resolved_endpoints
+            .resolve(context.bootstrap.catalog, plan, &region)?;
     let endpoint = super::super::discovery::resolve(context, plan, endpoint).await?;
     Ok((endpoint, region))
 }

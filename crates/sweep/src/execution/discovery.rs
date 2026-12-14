@@ -67,8 +67,7 @@ async fn discover(
         discovery,
         &region,
         context.bootstrap.resolved_endpoints,
-    )
-    .await?;
+    )?;
     discovery_call(context, discovery, &endpoint, region).await
 }
 
@@ -84,13 +83,13 @@ pub(crate) fn lookup<'a, 'catalog>(
         ))
 }
 
-pub(super) async fn resolve_endpoint(
+pub(super) fn resolve_endpoint(
     catalog: &inventory_core::catalog::runtime::RuntimeCatalog<'_>,
     plan: &CallablePlan<'_>,
     region: &inventory_core::inventory::RegionId,
     endpoints: &super::resolved_endpoints::ResolvedEndpoints,
 ) -> Result<Arc<ResolvedEndpoint>, SweepError> {
-    endpoints.resolve(catalog, plan, region).await
+    endpoints.resolve(catalog, plan, region)
 }
 
 async fn discovery_call(

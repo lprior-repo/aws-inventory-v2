@@ -1,13 +1,12 @@
 use std::{
-    collections::{BTreeMap, BTreeSet, HashMap, HashSet},
+    collections::{BTreeMap, BTreeSet},
     sync::{
         LazyLock,
         atomic::{AtomicU64, Ordering},
     },
 };
 
-use tokio::sync::Mutex;
-
+use crossbeam_skiplist::{SkipMap, SkipSet};
 use inventory_core::{
     catalog::runtime::{CallablePlan, EndpointClass, PlanScope, RequestRouting},
     inventory::{Region, ScopeKey},
@@ -28,39 +27,36 @@ static SERVICE_REGIONS: LazyLock<BTreeMap<&'static str, BTreeSet<&'static str>>>
 pub(super) const ENDPOINT_ABSENT_DETAIL: &str =
     "Skipped after an earlier lookup returned no address for this AWS service endpoint";
 
+type AbsentByRegion = SkipMap<String, SkipSet<String>>;
+type AbsentByService = SkipMap<String, AbsentByRegion>;
+
 #[derive(Default)]
 pub(crate) struct KnownAbsentEndpoints {
-    entries: Mutex<HashMap<String, HashMap<String, HashSet<String>>>>,
+    entries: AbsentByService,
     skipped_scopes: AtomicU64,
 }
 
 impl KnownAbsentEndpoints {
-    pub(crate) async fn contains(&self, scope: &ScopeKey, endpoint: &str) -> bool {
+    pub(crate) fn contains(&self, scope: &ScopeKey, endpoint: &str) -> bool {
         self.entries
-            .lock()
-            .await
             .get(scope.service().as_str())
-            .and_then(|regions| regions.get(scope.region().as_str()))
-            .is_some_and(|endpoints| endpoints.contains(endpoint))
+            .is_some_and(|regions| {
+                regions
+                    .value()
+                    .get(scope.region().as_str())
+                    .is_some_and(|endpoints| endpoints.value().contains(endpoint))
+            })
     }
 
-    pub(crate) async fn insert(&self, scope: &ScopeKey, endpoint: &str) {
+    pub(crate) fn insert(&self, scope: &ScopeKey, endpoint: &str) {
         let service = scope.service().as_str();
         let region = scope.region().as_str();
-        let mut entries = self.entries.lock().await;
-        if let Some(endpoints) = entries
-            .get_mut(service)
-            .and_then(|regions| regions.get_mut(region))
-        {
-            endpoints.insert(endpoint.to_owned());
-            return;
-        }
-        entries
-            .entry(service.to_owned())
-            .or_default()
-            .entry(region.to_owned())
-            .or_default()
-            .insert(endpoint.to_owned());
+        self.entries
+            .get_or_insert_with(service.to_owned(), AbsentByRegion::new)
+            .value()
+            .get_or_insert_with(region.to_owned(), SkipSet::new)
+            .value()
+            .get_or_insert(endpoint.to_owned());
     }
 
     pub(crate) fn skipped_scope(&self) {
@@ -599,6 +595,60 @@ fn unavailable(service: &str, region: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+    async fn concurrent_absences_remain_visible_only_for_matching_service_region_and_url()
+    -> Result<(), Box<dyn std::error::Error>> {
+        use inventory_core::inventory::{AccountId, OperationId, RegionId, ServiceId};
+        use std::sync::Arc;
+
+        let make_scope =
+            |service: &str, region: &str| -> Result<ScopeKey, Box<dyn std::error::Error>> {
+                Ok(ScopeKey::new(
+                    AccountId::parse("123456789012")?,
+                    Region::Regional(RegionId::parse(region)?),
+                    ServiceId::parse(service)?,
+                    OperationId::parse("ListThings")?,
+                    None,
+                )?)
+            };
+        let scope = make_scope("ec2", "us-east-1")?;
+        let other_service = make_scope("s3", "us-east-1")?;
+        let other_region = make_scope("ec2", "us-west-2")?;
+        let absent = Arc::new(KnownAbsentEndpoints::default());
+        if absent.contains(&scope, "https://unknown.example") || !absent.entries.is_empty() {
+            return Err("a cold miss must leave the cache empty".into());
+        }
+
+        let writes = 32;
+        let barrier = Arc::new(tokio::sync::Barrier::new(writes));
+        let mut tasks = tokio::task::JoinSet::new();
+        for ordinal in 0..writes {
+            let absent = Arc::clone(&absent);
+            let barrier = Arc::clone(&barrier);
+            let scope = scope.clone();
+            tasks.spawn(async move {
+                let endpoint = format!("https://endpoint-{ordinal}.example");
+                barrier.wait().await;
+                let was_absent = absent.contains(&scope, &endpoint);
+                absent.insert(&scope, &endpoint);
+                let now_absent = absent.contains(&scope, &endpoint);
+                (endpoint, was_absent, now_absent)
+            });
+        }
+        while let Some(result) = tasks.join_next().await {
+            let (endpoint, before, after) = result?;
+            if before
+                || !after
+                || !absent.contains(&scope, &endpoint)
+                || absent.contains(&other_service, &endpoint)
+                || absent.contains(&other_region, &endpoint)
+            {
+                return Err(format!("incorrect absence for {endpoint}").into());
+            }
+        }
+        Ok(())
+    }
 
     #[test]
     fn published_region_gaps_exclude_only_mapped_services() {

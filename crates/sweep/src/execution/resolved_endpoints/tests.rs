@@ -3,31 +3,31 @@ use crate::record::policy_dfgk_tests::fixture;
 
 type TestResult = Result<(), Box<dyn std::error::Error>>;
 
-#[tokio::test]
-async fn given_plan_and_region_when_resolved_again_then_endpoint_storage_is_shared() -> TestResult {
+#[test]
+fn given_plan_and_region_when_resolved_again_then_endpoint_storage_is_shared() -> TestResult {
     let catalog = fixture::catalog()?;
     let plan = fixture::plan(&catalog, "iottwinmaker", "ListWorkspaces")?;
     let region = RegionId::parse("us-east-1")?;
     let cache = ResolvedEndpoints::default();
-    let first = cache.resolve(&catalog, plan, &region).await?;
-    let again = cache.resolve(&catalog, plan, &region).await?;
+    let first = cache.resolve(&catalog, plan, &region)?;
+    let again = cache.resolve(&catalog, plan, &region)?;
     assert!(Arc::ptr_eq(&first, &again));
     assert_eq!(*first, super::super::routing::resolve(plan, &region)?);
     let other_region = RegionId::parse("us-west-2")?;
-    let regional = cache.resolve(&catalog, plan, &other_region).await?;
+    let regional = cache.resolve(&catalog, plan, &other_region)?;
     assert!(!Arc::ptr_eq(&first, &regional));
     assert_eq!(
         *regional,
         super::super::routing::resolve(plan, &other_region)?
     );
     let other_plan = fixture::plan(&catalog, "iam", "ListRoles")?;
-    let other = cache.resolve(&catalog, other_plan, &region).await?;
+    let other = cache.resolve(&catalog, other_plan, &region)?;
     assert!(!Arc::ptr_eq(&first, &other));
     assert_eq!(
         *other,
         other_plan.endpoint(&region, &inventory_core::inventory::Region::Global)?
     );
-    assert_eq!(cache.0.lock().await.len(), 3);
+    assert_eq!(cache.entries.len(), 3);
     let index = catalog
         .plan_index(plan.service_name(), plan.operation_name())
         .ok_or("plan index absent")?;
@@ -39,33 +39,33 @@ async fn given_plan_and_region_when_resolved_again_then_endpoint_storage_is_shar
     Ok(())
 }
 
-#[tokio::test]
-async fn given_endpoint_cache_when_filled_past_capacity_then_exact_bound_and_hits_survive()
--> TestResult {
+#[test]
+fn given_endpoint_cache_when_filled_past_capacity_then_exact_bound_and_hits_survive() -> TestResult
+{
     let catalog = fixture::catalog()?;
     let plan = fixture::plan(&catalog, "iottwinmaker", "ListWorkspaces")?;
     let cache = ResolvedEndpoints::default();
     for ordinal in 0..MAX_ENDPOINTS {
         let region = RegionId::parse(&format!("us-east-{ordinal}"))?;
-        cache.resolve(&catalog, plan, &region).await?;
+        cache.resolve(&catalog, plan, &region)?;
     }
-    assert_eq!(cache.0.lock().await.len(), 65_536);
+    assert_eq!(cache.entries.len(), 65_536);
     let overflow = RegionId::parse("us-east-65536")?;
-    let miss = cache.resolve(&catalog, plan, &overflow).await?;
-    let repeated = cache.resolve(&catalog, plan, &overflow).await?;
+    let miss = cache.resolve(&catalog, plan, &overflow)?;
+    let repeated = cache.resolve(&catalog, plan, &overflow)?;
     assert_eq!(*miss, *repeated);
     assert!(!Arc::ptr_eq(&miss, &repeated));
     assert_eq!(*miss, super::super::routing::resolve(plan, &overflow)?);
-    assert_eq!(cache.0.lock().await.len(), 65_536);
+    assert_eq!(cache.entries.len(), 65_536);
     let retained = RegionId::parse("us-east-0")?;
-    let first = cache.resolve(&catalog, plan, &retained).await?;
-    let hit = cache.resolve(&catalog, plan, &retained).await?;
+    let first = cache.resolve(&catalog, plan, &retained)?;
+    let hit = cache.resolve(&catalog, plan, &retained)?;
     assert!(Arc::ptr_eq(&first, &hit));
     Ok(())
 }
 
-#[tokio::test]
-async fn given_bootstrap_plans_when_cached_then_resolution_uses_regional_scope() -> TestResult {
+#[test]
+fn given_bootstrap_plans_when_cached_then_resolution_uses_regional_scope() -> TestResult {
     for (service, date, operation, operations) in [
         (
             "sts",
@@ -86,12 +86,12 @@ async fn given_bootstrap_plans_when_cached_then_resolution_uses_regional_scope()
             ["DescribeEndpoints", "ListDatabases"].as_slice(),
         ),
     ] {
-        assert_bootstrap_scope(service, date, operation, operations).await?;
+        assert_bootstrap_scope(service, date, operation, operations)?;
     }
     Ok(())
 }
 
-async fn assert_bootstrap_scope(
+fn assert_bootstrap_scope(
     service: &str,
     date: &str,
     operation: &str,
@@ -120,12 +120,12 @@ async fn assert_bootstrap_scope(
     ));
     let actual = match plan.purpose() {
         PlanPurpose::EndpointDiscovery => {
-            super::super::discovery::resolve_endpoint(&catalog, plan, &region, &cache).await?
+            super::super::discovery::resolve_endpoint(&catalog, plan, &region, &cache)?
         }
-        _ => super::super::bootstrap::resolve_endpoint(&catalog, plan, &region, &cache).await?,
+        _ => super::super::bootstrap::resolve_endpoint(&catalog, plan, &region, &cache)?,
     };
     assert_eq!(*actual, plan.endpoint(&region, &scope)?);
-    assert_eq!(cache.0.lock().await.len(), 1);
+    assert_eq!(cache.entries.len(), 1);
     assert_ne!(
         plan.endpoint(&region, &scope)?,
         plan.endpoint(&region, &Region::Global)?
@@ -133,8 +133,8 @@ async fn assert_bootstrap_scope(
     Ok(())
 }
 
-#[tokio::test]
-async fn given_plan_absent_from_run_catalog_when_endpoint_resolved_then_exact_error_is_returned()
+#[test]
+fn given_plan_absent_from_run_catalog_when_endpoint_resolved_then_exact_error_is_returned()
 -> TestResult {
     let bytes = super::super::test_catalog::compile(
         "sts",
@@ -151,13 +151,48 @@ async fn given_plan_absent_from_run_catalog_when_endpoint_resolved_then_exact_er
     let cache = ResolvedEndpoints::default();
     let error = cache
         .resolve(&catalog, plan, &region)
-        .await
         .err()
         .ok_or("expected an error")?;
     assert_eq!(
         error.to_string(),
         "sweep operation failed: endpoint plan is absent from run catalog"
     );
-    assert_eq!(cache.0.lock().await.len(), 0);
+    assert_eq!(cache.entries.len(), 0);
+    Ok(())
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn racing_misses_share_one_endpoint_and_return_duplicate_reservations() -> TestResult {
+    let catalog = Arc::new(fixture::catalog()?);
+    let cache = Arc::new(ResolvedEndpoints::default());
+    let barrier = Arc::new(tokio::sync::Barrier::new(32));
+    let mut tasks = tokio::task::JoinSet::new();
+    for _ in 0..32 {
+        let cache = Arc::clone(&cache);
+        let catalog = Arc::clone(&catalog);
+        let barrier = Arc::clone(&barrier);
+        let region = RegionId::parse("us-east-1")?;
+        tasks.spawn(async move {
+            barrier.wait().await;
+            let plan = fixture::plan(&catalog, "iottwinmaker", "ListWorkspaces")
+                .map_err(|error| std::io::Error::other(error.to_string()))?;
+            cache
+                .resolve(&catalog, plan, &region)
+                .map_err(|error| std::io::Error::other(error.to_string()))
+        });
+    }
+    let mut first = None;
+    while let Some(result) = tasks.join_next().await {
+        let endpoint = result??;
+        if !Arc::ptr_eq(
+            first.get_or_insert_with(|| Arc::clone(&endpoint)),
+            &endpoint,
+        ) {
+            return Err("concurrent callers received different cache entries".into());
+        }
+    }
+    if cache.entries.len() != 1 || cache.slots.load(Ordering::Relaxed) != 1 {
+        return Err("a duplicate publisher leaked a slot".into());
+    }
     Ok(())
 }

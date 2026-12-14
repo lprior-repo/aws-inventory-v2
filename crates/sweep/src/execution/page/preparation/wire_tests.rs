@@ -111,7 +111,7 @@ async fn given_discovered_scope_differs_from_home_when_prepared_then_discovery_w
     })
     .await?;
     let prepared = prepared?;
-    assert_discovery_cache_entries(&catalog, context.bootstrap.resolved_endpoints).await?;
+    assert_discovery_cache_entries(&catalog, context.bootstrap.resolved_endpoints)?;
     captured?.assert_route(address, "us-west-2", "timestream")?;
     assert_eq!(prepared.region, RegionId::parse("us-west-2")?);
     assert_eq!(
@@ -221,7 +221,7 @@ async fn assert_regional_observation(
     Ok(())
 }
 
-async fn assert_discovery_cache_entries(
+fn assert_discovery_cache_entries(
     catalog: &RuntimeCatalog<'_>,
     cache: &crate::execution::resolved_endpoints::ResolvedEndpoints,
 ) -> TestResult {
@@ -237,6 +237,6 @@ async fn assert_discovery_cache_entries(
         })
         .collect::<TestResult<Vec<_>>>()?;
     expected.sort();
-    assert_eq!(cache.keys().await, expected);
+    assert_eq!(cache.keys(), expected);
     Ok(())
 }

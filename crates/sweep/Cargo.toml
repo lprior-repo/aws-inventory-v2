@@ -6,6 +6,7 @@ license.workspace = true
 rust-version.workspace = true
 
 [dependencies]
+crossbeam-skiplist = "0.1.3"
 hashbrown.workspace = true
 inventory-core.workspace = true
 inventory-engine.workspace = true

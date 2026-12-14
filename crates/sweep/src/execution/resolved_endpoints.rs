@@ -1,43 +1,36 @@
-use std::{collections::BTreeMap, sync::Arc};
+use std::sync::{
+    Arc,
+    atomic::{AtomicUsize, Ordering},
+};
+
+use crossbeam_skiplist::SkipMap;
 
 use inventory_core::{
     catalog::runtime::{CallablePlan, ResolvedEndpoint, RuntimeCatalog},
     inventory::RegionId,
 };
-use tokio::sync::Mutex;
 
 use crate::SweepError;
 
 const MAX_ENDPOINTS: usize = 65_536;
 
 #[derive(Default)]
-pub(crate) struct ResolvedEndpoints(Mutex<Entries>);
-
-#[derive(Default)]
-struct Entries {
-    by_plan: BTreeMap<usize, BTreeMap<RegionId, Arc<ResolvedEndpoint>>>,
-    len: usize,
-}
-
-impl Entries {
-    fn len(&self) -> usize {
-        self.len
-    }
+pub(crate) struct ResolvedEndpoints {
+    entries: SkipMap<(usize, RegionId), Arc<ResolvedEndpoint>>,
+    // Includes reservations in flight. A losing publisher returns its slot.
+    slots: AtomicUsize,
 }
 
 impl ResolvedEndpoints {
     #[cfg(test)]
-    pub(super) async fn keys(&self) -> Vec<(usize, RegionId)> {
-        self.0
-            .lock()
-            .await
-            .by_plan
+    pub(super) fn keys(&self) -> Vec<(usize, RegionId)> {
+        self.entries
             .iter()
-            .flat_map(|(index, regions)| regions.keys().map(move |region| (*index, region.clone())))
+            .map(|entry| entry.key().clone())
             .collect()
     }
 
-    pub(super) async fn resolve(
+    pub(super) fn resolve(
         &self,
         catalog: &RuntimeCatalog<'_>,
         plan: &CallablePlan<'_>,
@@ -48,13 +41,9 @@ impl ResolvedEndpoints {
             .ok_or(SweepError::Operation(
                 "endpoint plan is absent from run catalog",
             ))?;
-        let mut entries = self.0.lock().await;
-        if let Some(endpoint) = entries
-            .by_plan
-            .get(&index)
-            .and_then(|regions| regions.get(region))
-        {
-            return Ok(Arc::clone(endpoint));
+        let key = (index, region.clone());
+        if let Some(entry) = self.entries.get(&key) {
+            return Ok(Arc::clone(entry.value()));
         }
         let endpoint = match plan.purpose() {
             inventory_core::catalog::runtime::PlanPurpose::AccountIdentity { .. }
@@ -66,15 +55,25 @@ impl ResolvedEndpoints {
             _ => super::routing::resolve(plan, region)?,
         };
         let endpoint = Arc::new(endpoint);
-        if entries.len() < MAX_ENDPOINTS {
-            entries
-                .by_plan
-                .entry(index)
-                .or_default()
-                .insert(region.clone(), Arc::clone(&endpoint));
-            entries.len = entries.len.saturating_add(1);
+        // Enforce the exact cache bound even when multiple regions miss at once.
+        // At capacity, routing still succeeds without retaining a new entry.
+        if self
+            .slots
+            .try_update(Ordering::Relaxed, Ordering::Relaxed, |used| {
+                used.checked_add(1).filter(|next| *next <= MAX_ENDPOINTS)
+            })
+            .is_err()
+        {
+            return Ok(self
+                .entries
+                .get(&key)
+                .map_or(endpoint, |entry| Arc::clone(entry.value())));
         }
-        Ok(endpoint)
+        let winner = self.entries.get_or_insert(key, Arc::clone(&endpoint));
+        if !Arc::ptr_eq(winner.value(), &endpoint) {
+            self.slots.fetch_sub(1, Ordering::Relaxed);
+        }
+        Ok(Arc::clone(winner.value()))
     }
 }
 

@@ -115,8 +115,7 @@ async fn execute(
         plan,
         context.home,
         context.resolved_endpoints,
-    )
-    .await?;
+    )?;
     let base = input::root_bindings(plan, account, Some(&region))?;
     call::Call {
         context: context.client,
@@ -135,13 +134,13 @@ async fn execute(
     .await
 }
 
-pub(super) async fn resolve_endpoint(
+pub(super) fn resolve_endpoint(
     catalog: &RuntimeCatalog<'_>,
     plan: &CallablePlan<'_>,
     region: &RegionId,
     endpoints: &resolved_endpoints::ResolvedEndpoints,
 ) -> Result<std::sync::Arc<inventory_core::catalog::runtime::ResolvedEndpoint>, SweepError> {
-    endpoints.resolve(catalog, plan, region).await
+    endpoints.resolve(catalog, plan, region)
 }
 
 #[cfg(test)]
