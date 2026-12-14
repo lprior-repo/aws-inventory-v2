@@ -3,6 +3,9 @@ taskOptions:
   shell: false
 
 tasks:
+  perf-profile-otel-test:
+    command: [cargo, test, --locked, --offline, --manifest-path, bench/fastpath/profile-otel/Cargo.toml]
+    inputs: [bench/fastpath/profile-otel/**/*]
   perf-check:
     command: [cargo, clippy, --locked, -p, cmdb-bench, --no-default-features, --bin, cmdb-bench, --, -D, warnings]
   perf-test:
