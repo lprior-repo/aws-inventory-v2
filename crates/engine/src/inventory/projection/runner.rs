@@ -19,6 +19,9 @@ use tags::project_tags;
 use thiserror::Error;
 
 const MAX_REBUILD_PAGES: usize = 10_000;
+/// In-flight resource deliveries. FalkorDB admits 16 concurrent commands;
+/// delivering one resource at a time made a 25k-row outbox a serial round trip.
+const PROJECTION_FANOUT: usize = 16;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct ProjectionReport {
@@ -179,8 +182,28 @@ async fn deliver_groups<S: ProjectionStore, G: GraphBackend>(
                 sent.push(ProjectionAck::new(key, entry.revision)?);
             }
         } else {
-            for entry in group.iter().filter(|entry| !entry.full_rebuild) {
-                sent.push(deliver_entry(store, client, entry.clone(), batch_limit).await?);
+            // Deliver each resource concurrently so a large outbox is not a
+            // serial round trip; results are restored to graph order before
+            // acknowledgement so a failed entry and its suffix stay replayable.
+            let mut targets = Vec::with_capacity(group.len());
+            for (index, entry) in group.iter().enumerate() {
+                if !entry.full_rebuild {
+                    targets.push((index, entry.clone()));
+                }
+            }
+            let mut deliveries = stream::iter(targets)
+                .map(|(index, entry)| async move {
+                    (
+                        index,
+                        deliver_entry(store, client, entry, batch_limit).await,
+                    )
+                })
+                .buffer_unordered(PROJECTION_FANOUT)
+                .collect::<Vec<_>>()
+                .await;
+            deliveries.sort_by_key(|(index, _)| *index);
+            for (_, delivery) in deliveries {
+                sent.push(delivery?);
             }
         }
     }
