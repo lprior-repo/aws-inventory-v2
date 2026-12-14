@@ -29,6 +29,30 @@ cargo run --release -p inventory-harness --no-default-features --features ec2-be
 - A rejected request, duplicate, token cycle, or changed result invalidates a
   comparison. Review each row of the matrix, including inconclusive samples.
 
+## Token replay
+
+Two traced sweeps on different days walked the same number of empty pages in
+each of 17 regions: six in us-east-1, four in us-west-2, eu-west-2 and
+ap-northeast-2, two in us-west-1 and three elsewhere. The page boundaries are
+fixed positions. A single page took 0.3 to 11.6 seconds on a quiet network.
+In us-east-1 the slow pages were different ones in each sweep, which suggests
+the delay belongs to the request and not to the position.
+
+`scripts/ec2_root_token_replay.py` tests whether those positions can be
+requested at once. It walks a region twice and compares the tokens, then
+requests every page concurrently with the first walk's tokens, immediately and
+again after a hold. It prints digests and timings only.
+
+```sh
+bench/fastpath/scripts/ec2_root_token_replay.py --profile "$PROFILE" "$REGION_A" "$REGION_B"
+```
+
+A parallel walk stays exhaustive only under one rule: accept a page when the
+page before it returned exactly the token that was used to request it. Any
+other answer discards the speculative pages after it and resumes the serial
+walk from the fresh token. Do not build on tokens that differ between two
+walks or stop working after the hold.
+
 ## Empty-page read-ahead
 
 Build the control and candidate separately so both binaries are available.

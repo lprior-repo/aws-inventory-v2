@@ -8,6 +8,7 @@ import samply_stacks
 
 import call_trace
 import cold_trace
+import ec2_root_token_replay as token_replay
 import flamegraph
 
 
@@ -92,6 +93,42 @@ class ProfilingTests(unittest.TestCase):
                        [rows[0] + ' secret="hidden"', *rows[1:]]):
             with self.assertRaises(ValueError):
                 call_trace.events(broken)
+
+    def test_token_replay_verdicts(self):
+        def chain(tokens, expires=False):
+            """Three empty pages. `tokens` names the continuation of a page."""
+            state = {'calls': 0, 'held': False}
+
+            def call(region, token):
+                state['calls'] += 1
+                page = 0 if token is None else int(token.split(':')[1])
+                if expires and state['held'] and token is not None:
+                    raise RuntimeError('InvalidNextToken')
+                following = tokens(page + 1, state['calls']) if page < 2 else None
+                return {'ReplaceRootVolumeTasks': [], **({'NextToken': following} if following else {})}
+            return call, state
+
+        stable, _ = chain(lambda page, _: f'p:{page}')
+        result = token_replay.study(stable, 'us-east-1', 1, sleep=lambda _: None)
+        self.assertEqual((result['pages'], result['rows'], result['deterministic']), (3, 0, True))
+        self.assertTrue(result['replay_now']['same'] and result['replay_after_hold']['same'])
+        self.assertEqual(result['verdict'], 'parallel walk is sound here')
+        self.assertNotIn('p:1', str(result))
+
+        fresh, _ = chain(lambda page, calls: f'p:{page}:{calls}')
+        result = token_replay.study(fresh, 'us-east-1', 0)
+        self.assertFalse(result['deterministic'])
+        self.assertEqual(result['verdict'], 'keep the serial walk')
+
+        expiring, state = chain(lambda page, _: f'p:{page}', expires=True)
+        result = token_replay.study(expiring, 'us-east-1', 1,
+                                    sleep=lambda _: state.update(held=True))
+        self.assertTrue(result['replay_now']['same'])
+        self.assertEqual(len(result['replay_after_hold']['rejected']), 2)
+        self.assertEqual(result['verdict'], 'keep the serial walk')
+
+        with self.assertRaises(RuntimeError):
+            token_replay.walk(lambda region, token: {'NextToken': 'loop'}, 'us-east-1')
 
 
 if __name__ == '__main__':

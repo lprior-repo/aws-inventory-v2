@@ -104,6 +104,10 @@ ignores this target, so read it with grep.
   connects in the window that caused the change. No event means the pace stayed
   at its starting value. Set `INVENTORY_DIAL_RATE` to start from a measured
   rate.
+- `dial` is written once per quarter second in which the uncapped transport
+  dialed: the pace, the dials that left, finished connects, slow connects and
+  dials abandoned while they waited for a departure. `http1` and `http2` are
+  running totals of hosts by the protocol their first connection negotiated.
 Startup splits transport creation, provider setup, credential resolution,
 catalog preparation, the database probe and store opening. Commits record store API duration and
 can overlap successor calls. Their keys identify operation and region only.

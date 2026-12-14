@@ -219,3 +219,79 @@ async fn one_slow_connect_among_many_is_tolerated_and_bounds_hold() -> TestResul
         "the starting rate exceeded its ceiling",
     )
 }
+
+#[tokio::test(start_paused = true)]
+async fn abandoned_dial_hands_its_departure_to_the_next_one() -> TestResult {
+    let gate = Arc::new(DialGate::with_rate(MIN_RATE));
+    for index in 0..=BURST {
+        gate.enter(&format!("https://burst-{index}.test")).await;
+    }
+    let interval = Duration::from_secs(1)
+        .checked_div(MIN_RATE)
+        .ok_or("zero rate")?;
+    let started = Instant::now();
+    let queue = |name: &'static str| {
+        let gate = Arc::clone(&gate);
+        tokio::spawn(async move { gate.enter(name).await })
+    };
+    let abandoned = queue("https://abandoned.test");
+    settled().await;
+    let later: Vec<_> = ["https://second.test", "https://third.test"]
+        .into_iter()
+        .map(queue)
+        .collect();
+    settled().await;
+    abandoned.abort();
+    settled().await;
+    // Three departures are reserved and the first was given up. A new dial
+    // takes that one, ahead of the two that are still waiting.
+    gate.enter("https://heir.test").await;
+    ensure(
+        started.elapsed() <= interval,
+        "the abandoned departure was lost",
+    )?;
+    ensure(
+        later.iter().all(|dial| !dial.is_finished()),
+        "a queued dial left before its own departure",
+    )?;
+    for dial in later {
+        dial.await?;
+    }
+    ensure(
+        started.elapsed() <= interval.saturating_mul(3),
+        "queued dials were delayed by the reuse",
+    )
+}
+
+#[tokio::test(start_paused = true)]
+async fn departure_abandoned_long_ago_is_not_reused() -> TestResult {
+    let gate = Arc::new(DialGate::with_rate(MIN_RATE));
+    for index in 0..=BURST {
+        gate.enter(&format!("https://burst-{index}.test")).await;
+    }
+    let abandoned = {
+        let gate = Arc::clone(&gate);
+        tokio::spawn(async move { gate.enter("https://abandoned.test").await })
+    };
+    settled().await;
+    abandoned.abort();
+    settled().await;
+    // After a long idle spell the burst allowance alone decides. A stale
+    // departure adds no extra dial on top of it.
+    tokio::time::sleep(Duration::from_secs(5)).await;
+    let started = Instant::now();
+    for index in 0..BURST {
+        gate.enter(&format!("https://fresh-{index}.test")).await;
+    }
+    ensure(
+        started.elapsed() == Duration::ZERO,
+        "an idle pace did not restore the burst",
+    )?;
+    // One more dial may leave at the present instant. The next must wait.
+    gate.enter("https://edge.test").await;
+    gate.enter("https://beyond.test").await;
+    ensure(
+        started.elapsed() > Duration::ZERO,
+        "a stale departure let a dial exceed the burst",
+    )
+}
