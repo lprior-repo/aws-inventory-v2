@@ -1,4 +1,5 @@
 #![forbid(unsafe_code)]
+mod collector;
 use std::{
     env,
     ffi::OsString,
@@ -214,7 +215,18 @@ fn run(args: Args) -> io::Result<u8> {
         .map_err(io::Error::other)
         .and_then(|elapsed| trace.json(args.mode, wall, elapsed, outcome));
     if span
-        .and_then(|json| publish(&args.path, &trace.trace, json.as_bytes()))
+        .and_then(|json| {
+            publish(&args.path, &trace.trace, json.as_bytes())?;
+            let port = env::var_os(collector::PORT_ENV);
+            let sent = collector::port(port.as_deref()).and_then(|port| match port {
+                Some(port) => collector::submit(port, json.as_bytes()),
+                None => Ok(()),
+            });
+            if sent.is_err() {
+                eprintln!("profile trace collector delivery failed");
+            }
+            Ok(())
+        })
         .is_err()
     {
         eprintln!("profile trace publication failed");

@@ -28,6 +28,7 @@ impl Drop for Temp {
 
 fn invoke(temp: &Temp, mode: &str, program: &str, arg: &str) -> io::Result<Output> {
     Command::new(env!("CARGO_BIN_EXE_inventory-profile-otel"))
+        .env_remove("AWS_INVENTORY_PROFILE_OTLP_PORT")
         .arg(mode)
         .arg(temp.0.join("span.json"))
         .arg("--")
@@ -111,6 +112,7 @@ fn child_exit_wins_when_publication_fails_after_launch() -> io::Result<()> {
     let temp = Temp::create()?;
     let output = temp.0.join("missing-parent").join("span.json");
     let out = Command::new(env!("CARGO_BIN_EXE_inventory-profile-otel"))
+        .env_remove("AWS_INVENTORY_PROFILE_OTLP_PORT")
         .arg("cold")
         .arg(&output)
         .args(["--", "/bin/false"])
@@ -125,11 +127,28 @@ fn child_exit_wins_when_publication_fails_after_launch() -> io::Result<()> {
 fn terminated_fixture_child_maps_to_shell_style_status() -> io::Result<()> {
     let temp = Temp::create()?;
     let out = Command::new(env!("CARGO_BIN_EXE_inventory-profile-otel"))
+        .env_remove("AWS_INVENTORY_PROFILE_OTLP_PORT")
         .arg("cpu")
         .arg(temp.0.join("span.json"))
         .args(["--", "/bin/sh", "-c", "kill -TERM $$"])
         .output()?;
     assert_eq!(out.status.code(), Some(143));
     assert!(fs::read_to_string(temp.0.join("span.json"))?.contains("\"stringValue\":\"signal\""));
+    Ok(())
+}
+
+#[test]
+fn invalid_collector_opt_in_is_diagnostic_and_keeps_child_result_and_file() -> io::Result<()> {
+    let temp = Temp::create()?;
+    let out = Command::new(env!("CARGO_BIN_EXE_inventory-profile-otel"))
+        .env_remove("AWS_INVENTORY_PROFILE_OTLP_PORT")
+        .env("AWS_INVENTORY_PROFILE_OTLP_PORT", "invalid-private-fixture")
+        .arg("cpu")
+        .arg(temp.0.join("span.json"))
+        .args(["--", "/bin/false"])
+        .output()?;
+    assert_eq!(out.status.code(), Some(1));
+    assert_eq!(out.stderr, b"profile trace collector delivery failed\n");
+    assert!(temp.0.join("span.json").is_file());
     Ok(())
 }
