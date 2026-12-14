@@ -48,13 +48,14 @@ processing. Choose separate databases for cold runs. The CPU viewer uses
 available to perf. Inspect unresolved leaves in cpu.json and consult perf
 warnings about lost samples. The script checks stack headers against the
 parsed count. If perf leaves empty stacks it tries an offline Samply import
-and addr2line. Preserve the converter diagnostics for omitted frames and
+and GNU `timeout` plus `addr2line`. The Rust converter needs cached Cargo dependencies for its locked offline build. Preserve the converter diagnostics for omitted frames and
 samples. For an existing recording, rerun without calling AWS again.
 
 ```bash
 samply import --save-only -o "$out/cpu/import.json.gz" "$out/cpu/perf.data"
 mkdir -m 700 "$out/cpu-render"
-python3 "$scripts/samply_stacks.py" "$out/cpu/import.json.gz" --binary "$bin" |
+cargo build --locked --offline --manifest-path "$scripts/samply-stacks/Cargo.toml" --target-dir "$out/cpu/samply-stacks-build"
+"$out/cpu/samply-stacks-build/debug/samply-stacks" "$out/cpu/import.json.gz" --binary "$bin" |
   cargo run --quiet --offline --locked --manifest-path "$scripts/perf-flamegraph/Cargo.toml" -- "$out/cpu-render" --require-complete
 ```
 
@@ -74,7 +75,7 @@ Use scheduler samples below to examine runnable delay.
 ```bash
 RUST_LOG=inventory_timing=trace NO_COLOR=1 "$bin" sweep --profile "$AWS_PROFILE" \
   >"$out/sweep.log" 2>&1
-cargo run --offline --locked --manifest-path bench/fastpath/trace-export/Cargo.toml -- "$out/sweep.log" "$out/events"
+python3 "$scripts/call_trace.py" "$out/sweep.log" "$out/events"
 ```
 
 Open events/timeline.html or analyze events/events.csv. Times use a monotonic
@@ -86,32 +87,6 @@ on timeout, cancellation or bucket rejection. The event alone cannot
 distinguish those causes.
 Call IDs pair attempts to logical calls. Page readiness measures successful
 preparation up to dispatch, including endpoint resolution and absence checks.
-Attempts and calls carry a class from a fixed list: ok, absent, throttled,
-transient, timeout, denied, permanent, endpoint_absent, unsupported,
-prerequisite, exhausted, retry_after, retry_after_rejected, cancelled, config,
-dropped or other. It never contains error text. A call that ends in a reviewed
-absence is ok at the call and absent at its last attempt.
-
-Add `inventory_sched=trace` to RUST_LOG for scheduler probes. The exporter
-ignores this target, so read it with grep.
-
-- `workers` is written once per drain with the effective page worker count.
-- `claim` names the claiming thread and gives leases wanted and returned, the
-  wait for a page reservation and the store round trip.
-- `requeued` marks a committed page that has a successor but kept no lease. It
-  goes back to the durable queue. `asked_to_keep=false` means the page loop did
-  not request retention. `true` means the store did not grant it.
-- `lane_commit` gives one writer batch: items, the linger spent gathering and
-  the transaction. A page's own commit span also covers its wait in the lane.
-- `dial_rate` is written when the uncapped transport changes its pace for new
-  connections: the new and previous rate per second, and the connects and slow
-  connects in the window that caused the change. No event means the pace stayed
-  at its starting value. Set `INVENTORY_DIAL_RATE` to fix the pace at a
-  measured rate; it then never changes.
-- `dial` is written once per quarter second in which the uncapped transport
-  dialed: the pace, the dials that left, finished connects, slow connects and
-  dials abandoned while they waited for a departure. `http1` and `http2` are
-  running totals of hosts by the protocol their first connection negotiated.
 Startup splits transport creation, provider setup, credential resolution,
 catalog preparation, the database probe and store opening. Commits record store API duration and
 can overlap successor calls. Their keys identify operation and region only.
@@ -120,7 +95,6 @@ durability. The exporter checks the final attempt and store commit counts,
 rejects unpaired attempts, and excludes unrelated output. It requires a
 finished standalone sweep with a metrics line. Use the standalone PostgreSQL
 path and disable other logging targets.
-The offline exporter rejects logs above 256 MiB or 500,000 timing events.
 
 ## TCP and scheduler samples
 
