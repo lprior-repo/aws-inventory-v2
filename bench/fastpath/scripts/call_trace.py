@@ -14,8 +14,8 @@ COMMON = 'kind start_us elapsed_us ok'.split()
 OP = 'service operation region'.split()
 SCHEMA = {
     'startup': COMMON + ['stage'],
-    'attempt': COMMON + OP + ['trace_id', 'attempt', 'dropped'],
-    'call': COMMON + OP + ['trace_id', 'attempts'],
+    'attempt': COMMON + OP + ['trace_id', 'attempt', 'dropped', 'class'],
+    'call': COMMON + OP + ['trace_id', 'attempts', 'class'],
     'page_ready': COMMON + OP + ['generation', 'prepare_us', 'cache_check_us'],
     'page_commit': COMMON + OP + ['generation', 'rows', 'done'],
 }
@@ -41,6 +41,11 @@ def events(lines):
             dropped = event.setdefault('dropped', 'false')
             if dropped not in ('true', 'false') or (dropped == 'true' and event.get('ok') != 'false'):
                 raise ValueError('invalid dropped attempt')
+        if kind in ('attempt', 'call'):
+            # Captures made before the class field carry only the ok flag.
+            event.setdefault('class', 'ok' if event.get('ok') == 'true' else 'unclassified')
+            if (event['class'] == 'ok') != (event.get('ok') == 'true'):
+                raise ValueError('class disagrees with ok')
         if kind not in SCHEMA or set(event) != set(SCHEMA[kind]) or FIELDS.sub('', payload).strip():
             raise ValueError('unexpected timing event format')
         for key in ('start_us', 'elapsed_us', 'attempts', 'trace_id', 'attempt', 'generation', 'rows',

@@ -84,17 +84,47 @@ impl<'a> AttemptInputs<'a> {
 
 // The executor may drop an in-flight SDK future on timeout before retrying.
 // Keep that attempt in the trace without reporting a response we never saw.
-struct AttemptTrace<F: FnOnce(Option<bool>)>(Option<F>);
+//
+// A finished attempt reports the raw SDK result and a fixed class name. The
+// class is one of a closed set of static strings, never error text.
+struct AttemptTrace<F: FnOnce(Option<(bool, &'static str)>)>(Option<F>);
 
-impl<F: FnOnce(Option<bool>)> AttemptTrace<F> {
-    fn finish(mut self, ok: bool) {
+impl<F: FnOnce(Option<(bool, &'static str)>)> AttemptTrace<F> {
+    fn finish(mut self, ok: bool, class: &'static str) {
         if let Some(emit) = self.0.take() {
-            emit(Some(ok));
+            emit(Some((ok, class)));
         }
     }
 }
 
-impl<F: FnOnce(Option<bool>)> Drop for AttemptTrace<F> {
+/// Closed vocabulary for the timing trace. Messages, codes and hosts stay out.
+fn api_class(error: &ApiError) -> &'static str {
+    match error {
+        ApiError::Throttled(_) => "throttled",
+        ApiError::Transient(_) => "transient",
+        ApiError::Denied(_) => "denied",
+        ApiError::Permanent(_) => "permanent",
+        ApiError::EndpointAbsent => "endpoint_absent",
+        ApiError::UnsupportedType(_) => "unsupported",
+        ApiError::Timeout => "timeout",
+        ApiError::Cancelled => "cancelled",
+        ApiError::Exhausted(_) | ApiError::RetryExhausted { .. } => "exhausted",
+        ApiError::Prerequisite(_) => "prerequisite",
+        ApiError::InvalidConfig(_) => "config",
+        ApiError::RetryAfter { .. } => "retry_after",
+        ApiError::RetryAfterRejected(_) => "retry_after_rejected",
+    }
+}
+
+fn call_class<T>(result: &Result<T, SweepError>) -> &'static str {
+    match result {
+        Ok(_) => "ok",
+        Err(SweepError::Api(error)) => api_class(error),
+        Err(_) => "other",
+    }
+}
+
+impl<F: FnOnce(Option<(bool, &'static str)>)> Drop for AttemptTrace<F> {
     fn drop(&mut self) {
         if let Some(emit) = self.0.take() {
             emit(None);
@@ -181,7 +211,8 @@ impl Call<'_, '_> {
         tracing::trace!(target: "inventory_timing", kind = "call", trace_id,
             service = self.plan.service_name(), operation = self.plan.operation_name(),
             region = self.scope.as_str(), start_us = self.metrics.offset_us(started),
-            elapsed_us = started.elapsed().as_micros(), attempts, ok = result.is_ok());
+            elapsed_us = started.elapsed().as_micros(), attempts, ok = result.is_ok(),
+            class = call_class(&result));
         result
     }
 
@@ -220,18 +251,22 @@ impl Call<'_, '_> {
         attempt: u64,
     ) -> Result<ValidatedResponse, ApiError> {
         let started = Instant::now();
-        let trace = AttemptTrace((trace_id != 0).then_some(|result: Option<bool>| {
-            tracing::trace!(target: "inventory_timing", kind = "attempt", trace_id, attempt,
-                service = self.plan.service_name(), operation = self.plan.operation_name(),
-                region = self.scope.as_str(), start_us = self.metrics.offset_us(started),
-                elapsed_us = started.elapsed().as_micros(), ok = result.unwrap_or(false),
-                dropped = result.is_none());
-        }));
+        let trace = AttemptTrace((trace_id != 0).then_some(
+            |result: Option<(bool, &'static str)>| {
+                tracing::trace!(target: "inventory_timing", kind = "attempt", trace_id, attempt,
+                    service = self.plan.service_name(), operation = self.plan.operation_name(),
+                    region = self.scope.as_str(), start_us = self.metrics.offset_us(started),
+                    elapsed_us = started.elapsed().as_micros(),
+                    ok = result.is_some_and(|(ok, _)| ok),
+                    dropped = result.is_none(),
+                    class = result.map_or("dropped", |(_, class)| class));
+            },
+        ));
         if let Some(attempts) = &self.metrics.attempts {
             if let Err(error) =
                 attempts.record(self.plan.service_name(), self.plan.operation_name())
             {
-                trace.finish(false);
+                trace.finish(false, "permanent");
                 return Err(ApiError::Permanent(error.to_string()));
             }
         }
@@ -245,8 +280,8 @@ impl Call<'_, '_> {
         )
         .await;
         self.metrics.aws_response();
-        trace.finish(response.is_ok());
-        match response {
+        let raw_ok = response.is_ok();
+        let result = match response {
             Ok(page) => {
                 context.record_successful_api_latency(self.plan.service_name(), started.elapsed());
                 Ok(ValidatedResponse::Page(page))
@@ -263,7 +298,16 @@ impl Call<'_, '_> {
                     Err(error) => Err(error),
                 }
             }
-        }
+        };
+        // `ok` stays the raw SDK result. The class is read after absence
+        // classification, so a reviewed "not present" answer is not a failure.
+        let class = match &result {
+            Ok(_) if raw_ok => "ok",
+            Ok(_) => "absent",
+            Err(error) => api_class(error),
+        };
+        trace.finish(raw_ok, class);
+        result
     }
 }
 
@@ -278,14 +322,23 @@ mod tests {
             let pending = async {
                 let trace = AttemptTrace(Some(|result| events.push(result)));
                 std::future::pending::<()>().await;
-                trace.finish(true);
+                trace.finish(true, "ok");
             };
             tokio::pin!(pending);
             assert!(futures_util::poll!(&mut pending).is_pending());
         }
-        AttemptTrace(Some(|result| events.push(result))).finish(true);
-        AttemptTrace(Some(|result| events.push(result))).finish(false);
-        assert_eq!(events, [None, Some(true), Some(false)]);
+        AttemptTrace(Some(|result| events.push(result))).finish(true, "ok");
+        AttemptTrace(Some(|result| events.push(result))).finish(false, "absent");
+        AttemptTrace(Some(|result| events.push(result))).finish(false, "throttled");
+        assert_eq!(
+            events,
+            [
+                None,
+                Some((true, "ok")),
+                Some((false, "absent")),
+                Some((false, "throttled"))
+            ]
+        );
     }
     use crate::credentials::{CredentialSource, TestCredentials};
     use inventory_core::record::{FieldId, Key, Value};

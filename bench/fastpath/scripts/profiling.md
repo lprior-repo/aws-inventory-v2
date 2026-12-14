@@ -82,6 +82,23 @@ on timeout, cancellation or bucket rejection. The event alone cannot
 distinguish those causes.
 Call IDs pair attempts to logical calls. Page readiness measures successful
 preparation up to dispatch, including endpoint resolution and absence checks.
+Attempts and calls carry a class from a fixed list: ok, absent, throttled,
+transient, timeout, denied, permanent, endpoint_absent, unsupported,
+prerequisite, exhausted, retry_after, retry_after_rejected, cancelled, config,
+dropped or other. It never contains error text. A call that ends in a reviewed
+absence is ok at the call and absent at its last attempt.
+
+Add `inventory_sched=trace` to RUST_LOG for scheduler probes. The exporter
+ignores this target, so read it with grep.
+
+- `workers` is written once per drain with the effective page worker count.
+- `claim` names the claiming thread and gives leases wanted and returned, the
+  wait for a page reservation and the store round trip.
+- `requeued` marks a committed page that has a successor but kept no lease. It
+  goes back to the durable queue. `asked_to_keep=false` means the page loop did
+  not request retention. `true` means the store did not grant it.
+- `lane_commit` gives one writer batch: items, the linger spent gathering and
+  the transaction. A page's own commit span also covers its wait in the lane.
 Startup splits transport creation, provider setup, credential resolution,
 catalog preparation, the database probe and store opening. Commits record store API duration and
 can overlap successor calls. Their keys identify operation and region only.

@@ -44,6 +44,11 @@ pub(super) async fn drain_work(
         .config
         .account_execution_workers
         .min(max_in_flight);
+    // One line per drain: a sweep that dispatches in a single file shows up
+    // here as `workers = 1` before any claim is made.
+    tracing::trace!(target: "inventory_sched", kind = "workers", workers,
+        configured = context.bootstrap.config.account_execution_workers,
+        bounded = context.page_slots.is_some());
     let mut summary = if workers == 1 {
         let owned = admission::Owned::default();
         run_worker(
@@ -212,6 +217,13 @@ async fn claim(
     let metrics = &context.bootstrap.metrics;
     metrics.claim_timed(waiting, claiming, leases.is_empty());
     metrics.claimed(leases.len());
+    // Names only the claiming thread and counts. Scope keys stay out.
+    let thread = std::thread::current();
+    tracing::trace!(target: "inventory_sched", kind = "claim",
+        thread = thread.name().unwrap_or("main"),
+        wanted = reservation.count, got = leases.len(),
+        reserve_us = claiming.saturating_duration_since(waiting).as_micros(),
+        store_us = claiming.elapsed().as_micros());
     if context.progress.enabled() {
         let (depth, in_flight) = admission::queue_report(
             leases.first().and_then(|lease| lease.pending_work()),

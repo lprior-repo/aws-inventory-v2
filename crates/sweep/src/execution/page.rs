@@ -525,7 +525,22 @@ async fn commit_page(
     let started = std::time::Instant::now();
     let traced = tracing::enabled!(target: "inventory_timing", tracing::Level::TRACE)
         .then(|| commit.lease.clone());
+    let scheduled = tracing::enabled!(target: "inventory_sched", tracing::Level::TRACE)
+        .then(|| commit.lease.clone());
     let result = store_commit(context, commit, keep).await;
+    // A page that has a successor but comes back without a retained lease
+    // returns to the durable queue and waits for a later claim. Record whether
+    // this side asked to keep it, so a lost continuation can be told apart
+    // from one that was never requested.
+    if let (Some(lease), Ok((committed, None))) = (&scheduled, &result)
+        && !done
+    {
+        let scope = lease.scope();
+        tracing::trace!(target: "inventory_sched", kind = "requeued",
+            service = scope.service().as_str(), operation = scope.operation().as_str(),
+            region = scope.region().as_str(), generation = lease.generation(),
+            asked_to_keep = keep, repeated_token = committed.repeated_token);
+    }
     context.bootstrap.metrics.committed(started, result.is_ok());
     if let Some(lease) = traced {
         let scope = lease.scope();

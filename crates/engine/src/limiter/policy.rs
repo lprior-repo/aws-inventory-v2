@@ -8,7 +8,14 @@ pub struct ExecutorConfig {
 }
 
 /// Throttle retries use a short client backoff; server Retry-After pacing is separate.
-pub(super) const MAX_THROTTLE_BACKOFF_MS: u64 = 3_000;
+///
+/// Full jitter draws each sleep from `0..=min(100 << attempt, cap)`. With the
+/// eight throttle retries a chain that AWS throttles on every call sleeps at
+/// most 100+200+400+800+4*cap. A 3 s cap let one such chain hold a sweep open
+/// for 12 s of sleeping alone; 1.2 s bounds it at 6.3 s. Admission still
+/// honors bucket cooldowns and the AIMD target, so this only shortens the
+/// client's own guess between attempts.
+pub(super) const MAX_THROTTLE_BACKOFF_MS: u64 = 1_200;
 
 impl Default for ExecutorConfig {
     fn default() -> Self {

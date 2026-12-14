@@ -80,6 +80,14 @@ class ProfilingTests(unittest.TestCase):
         self.assertEqual([r['dropped'] for r in retry if r['kind'] == 'attempt'], ['true', 'false'])
         with self.assertRaisesRegex(ValueError, 'invalid dropped attempt'):
             call_trace.events([rows[0], rows[1] + ' dropped=true', *rows[2:]])
+        self.assertEqual([r['class'] for r in actual if r['kind'] == 'attempt'], ['unclassified', 'ok'])
+        classed = call_trace.events([rows[0] + ' class="throttled"', rows[1] + ' class="ok"',
+                                     rows[2] + ' class="ok"', *rows[3:]])
+        self.assertEqual([r['class'] for r in classed if r['kind'] != 'page_commit'], ['ok', 'throttled', 'ok'])
+        with self.assertRaisesRegex(ValueError, 'class disagrees with ok'):
+            call_trace.events([rows[0] + ' class="ok"', *rows[1:]])
+        # Scheduler probes share the log but not the timing target.
+        self.assertEqual(len(call_trace.events(['t TRACE inventory_sched: kind="claim" got=256', *rows])), 4)
         for broken in ([rows[0].replace('ec2', 'sts'), *rows[1:]], rows[1:], [rows[0], rows[0], *rows[2:]], rows[:-1], rows + [rows[2]],
                        [rows[0] + ' secret="hidden"', *rows[1:]]):
             with self.assertRaises(ValueError):

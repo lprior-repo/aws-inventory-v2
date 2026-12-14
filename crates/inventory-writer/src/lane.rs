@@ -49,8 +49,17 @@ pub(crate) async fn run<B: Backend>(
                     );
                     continue;
                 }
+                let gathering = Instant::now();
                 pending = gather(&mut batch, &mut receiver, &shared, &mut draining).await?;
+                let items = batch.items.len();
+                let committing = Instant::now();
                 commit::commit(backend.as_ref(), batch, &shared).await?;
+                // A page's own commit timer also covers its wait in this
+                // lane's queue. These two spans separate the linger from the
+                // transaction, so queueing is not mistaken for database time.
+                tracing::trace!(target: "inventory_sched", kind = "lane_commit", items,
+                    gather_us = committing.saturating_duration_since(gathering).as_micros(),
+                    commit_us = committing.elapsed().as_micros());
             }
         }
     }
