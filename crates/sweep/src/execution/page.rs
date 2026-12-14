@@ -111,6 +111,8 @@ async fn stage_lease(
     lease: WorkLease,
     keep: bool,
 ) -> PageStage {
+    let trace_start = tracing::enabled!(target: "inventory_timing", tracing::Level::TRACE)
+        .then(std::time::Instant::now);
     let setup = match preflight(context, &lease) {
         Ok(setup) => setup,
         Err(error) => {
@@ -136,6 +138,7 @@ async fn stage_lease(
             detail: None,
         };
     }
+    let prepare_start = trace_start.map(|_| std::time::Instant::now());
     let prepared = match preparation::prepare(context, &lease, plan, cursor).await {
         Ok(prepared) => prepared,
         Err(error) => {
@@ -145,6 +148,7 @@ async fn stage_lease(
             };
         }
     };
+    let prepared_at = trace_start.map(|_| std::time::Instant::now());
     let base = request_base(
         &prepared.endpoint,
         context.bootstrap.config.endpoint.as_deref(),
@@ -160,6 +164,15 @@ async fn stage_lease(
             outcome,
             detail: Some(detail),
         };
+    }
+    if let (Some(start), Some(prepare), Some(ready)) = (trace_start, prepare_start, prepared_at) {
+        tracing::trace!(target: "inventory_timing", kind = "page_ready",
+            service = plan.service_name(), operation = plan.operation_name(),
+            region = lease.scope().region().as_str(), generation = lease.generation(),
+            start_us = context.bootstrap.metrics.offset_us(start),
+            elapsed_us = start.elapsed().as_micros(),
+            prepare_us = ready.saturating_duration_since(prepare).as_micros(),
+            cache_check_us = ready.elapsed().as_micros(), ok = true);
     }
     let (response, request) = match execute_page(context, plan, &lease, prepared).await {
         Ok(response) => response,
@@ -513,8 +526,18 @@ async fn commit_page(
     let done = commit.done;
     let children = !commit.children.is_empty();
     let started = std::time::Instant::now();
+    let traced = tracing::enabled!(target: "inventory_timing", tracing::Level::TRACE)
+        .then(|| commit.lease.clone());
     let result = store_commit(context, commit, keep).await;
     context.bootstrap.metrics.committed(started, result.is_ok());
+    if let Some(lease) = traced {
+        let scope = lease.scope();
+        tracing::trace!(target: "inventory_timing", kind = "page_commit",
+            service = scope.service().as_str(), operation = scope.operation().as_str(),
+            region = scope.region().as_str(), generation = lease.generation(),
+            start_us = context.bootstrap.metrics.offset_us(started),
+            elapsed_us = started.elapsed().as_micros(), rows, done, ok = result.is_ok());
+    }
     match result {
         Ok((result, next)) => {
             context.bootstrap.metrics.skipped_children(skipped);

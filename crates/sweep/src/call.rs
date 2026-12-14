@@ -82,6 +82,26 @@ impl<'a> AttemptInputs<'a> {
     }
 }
 
+// The executor may drop an in-flight SDK future on timeout before retrying.
+// Keep that attempt in the trace without reporting a response we never saw.
+struct AttemptTrace<F: FnOnce(Option<bool>)>(Option<F>);
+
+impl<F: FnOnce(Option<bool>)> AttemptTrace<F> {
+    fn finish(mut self, ok: bool) {
+        if let Some(emit) = self.0.take() {
+            emit(Some(ok));
+        }
+    }
+}
+
+impl<F: FnOnce(Option<bool>)> Drop for AttemptTrace<F> {
+    fn drop(&mut self) {
+        if let Some(emit) = self.0.take() {
+            emit(None);
+        }
+    }
+}
+
 impl Call<'_, '_> {
     pub(super) async fn run(&self) -> Result<DecodedResponse, SweepError> {
         self.run_prepared(
@@ -125,28 +145,44 @@ impl Call<'_, '_> {
         )?;
         let scoped = &scoped;
         let bucket = crate::bucket::plan_key(self.account, self.scope, self.plan);
+        // Allocate an opaque process-local ID only when diagnostics are enabled.
+        // Never log account, binding, endpoint, token, payload or error text.
+        let trace_id = if tracing::enabled!(target: "inventory_timing", tracing::Level::TRACE) {
+            static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
+            NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
+        } else {
+            0
+        };
         let started = Instant::now();
         let mut attempts = 0_u64;
         let response = self
             .executor
             .execute(&bucket, || {
-                attempts = attempts.saturating_add(1);
                 let attempt_input = inputs.next_attempt();
+                if attempt_input.is_ok() {
+                    attempts = attempts.saturating_add(1);
+                }
+                let attempt = attempts;
                 async move {
                     match attempt_input {
-                        Ok(input) => self.send_attempt(scoped, input).await,
+                        Ok(input) => self.send_attempt(scoped, input, trace_id, attempt).await,
                         Err(error) => Err(error),
                     }
                 }
             })
             .await;
-        match response {
+        let result = match response {
             Ok(response) => self.decode_and_record(response, started, attempts),
             Err(error) => {
                 self.record_call(started, attempts, 0);
                 Err(error.into())
             }
-        }
+        };
+        tracing::trace!(target: "inventory_timing", kind = "call", trace_id,
+            service = self.plan.service_name(), operation = self.plan.operation_name(),
+            region = self.scope.as_str(), start_us = self.metrics.offset_us(started),
+            elapsed_us = started.elapsed().as_micros(), attempts, ok = result.is_ok());
+        result
     }
 
     fn decode_and_record(
@@ -180,13 +216,25 @@ impl Call<'_, '_> {
         &self,
         context: &Context,
         input: inventory_core::record::Value,
+        trace_id: u64,
+        attempt: u64,
     ) -> Result<ValidatedResponse, ApiError> {
-        if let Some(attempts) = &self.metrics.attempts {
-            attempts
-                .record(self.plan.service_name(), self.plan.operation_name())
-                .map_err(|error| ApiError::Permanent(error.to_string()))?;
-        }
         let started = Instant::now();
+        let trace = AttemptTrace((trace_id != 0).then_some(|result: Option<bool>| {
+            tracing::trace!(target: "inventory_timing", kind = "attempt", trace_id, attempt,
+                service = self.plan.service_name(), operation = self.plan.operation_name(),
+                region = self.scope.as_str(), start_us = self.metrics.offset_us(started),
+                elapsed_us = started.elapsed().as_micros(), ok = result.unwrap_or(false),
+                dropped = result.is_none());
+        }));
+        if let Some(attempts) = &self.metrics.attempts {
+            if let Err(error) =
+                attempts.record(self.plan.service_name(), self.plan.operation_name())
+            {
+                trace.finish(false);
+                return Err(ApiError::Permanent(error.to_string()));
+            }
+        }
         self.metrics.first_aws_request();
 
         let response = invoke(
@@ -197,6 +245,7 @@ impl Call<'_, '_> {
         )
         .await;
         self.metrics.aws_response();
+        trace.finish(response.is_ok());
         match response {
             Ok(page) => {
                 context.record_successful_api_latency(self.plan.service_name(), started.elapsed());
@@ -221,6 +270,23 @@ impl Call<'_, '_> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test]
+    async fn attempt_trace_records_dropped_future_then_retry_exactly_once() {
+        let mut events = Vec::new();
+        {
+            let pending = async {
+                let trace = AttemptTrace(Some(|result| events.push(result)));
+                std::future::pending::<()>().await;
+                trace.finish(true);
+            };
+            tokio::pin!(pending);
+            assert!(futures_util::poll!(&mut pending).is_pending());
+        }
+        AttemptTrace(Some(|result| events.push(result))).finish(true);
+        AttemptTrace(Some(|result| events.push(result))).finish(false);
+        assert_eq!(events, [None, Some(true), Some(false)]);
+    }
     use crate::credentials::{CredentialSource, TestCredentials};
     use inventory_core::record::{FieldId, Key, Value};
     use inventory_sdk_runtime::{ContextOptions, HttpClientOptions, shared_http_client};

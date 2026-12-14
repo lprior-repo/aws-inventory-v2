@@ -1,0 +1,59 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8"><title>Inventory · Request timeline</title>
+<style>
+body{background:#f6f7fa;color:#16243d;font:14px system-ui,sans-serif;margin:0 24px}
+header{position:sticky;top:0;padding:22px 0 14px;z-index:1;background:#f6f7fa}
+h1{margin:0 0 8px;font-size:22px}p{color:#415771}button,input,select{padding:8px 10px;border-radius:5px;border:1px solid #bfccda;background:white;font:inherit}
+button{cursor:pointer}input{width:265px}#status{margin-left:12px}
+table{border-collapse:collapse;background:white;width:100%;font-size:13px;font-variant-numeric:tabular-nums}
+td,th{border-bottom:1px solid #e4e8ef;padding:8px 10px;text-align:left}th{color:#56627b}
+.track{width:36%;background:repeating-linear-gradient(to right,#edf0f5 0 1px,transparent 1px 10%)}
+b{display:block;min-width:2px;height:13px;border-radius:3px;background:#4369cc}
+.attempt{background:#5f9bdb}.page_ready{background:#8996aa}.page_commit{background:#149986}.startup{background:#8b65ce}.failed{background:#c84935}
+</style>
+<header><h1>Inventory · Request timeline</h1>
+<p>Seconds from CLI startup. Calls include their attempts. Page commits can overlap the next request. Red indicates an error at that layer.</p>
+<input type="search" id="filter" aria-label="Filter events" placeholder="Service, operation, region or call ID">
+<select id="kind" aria-label="Event type"><option value="">All events</option><option>startup</option><option>call</option><option>attempt</option><option>page_ready</option><option>page_commit</option></select>
+<button id="critical">Root task chain</button> <button id="boot">Startup</button>
+<button id="reset">All</button> <button id="prev">Previous</button> <button id="next">Next</button>
+<span id="status"></span></header>
+<table><thead><tr><th>Operation / stage</th><th>Region</th><th>Event</th><th>Start (s)</th><th>Duration (ms)</th><th id="scale"></th><th>Call ID</th></tr></thead><tbody id="rows"></tbody></table>
+<script>
+"use strict";
+const [keys,records]=__EVENTS__;
+const el=id=>document.getElementById(id), rows=records.map(values=>Object.fromEntries(keys.map((k,i)=>[k,values[i]])));
+const end=rows.reduce((n,r)=>Math.max(n,r.start_us+r.elapsed_us),0)||1;
+el('scale').textContent='0 – '+(end/1e6).toFixed(3)+' s';
+let page=0,boot=false;
+const size=150;
+function show(){
+  const words=el('filter').value.trim().toLowerCase().split(/\s+/), kind=el('kind').value;
+  const chosen=rows.filter(r=>{
+    if(boot)return r.kind==='startup'||r.operation==='GetCallerIdentity'||r.operation==='DescribeRegions';
+    if(kind&&r.kind!==kind)return false;
+    const s=[r.service,r.operation,r.region,r.stage,r.trace_id].join(' ').toLowerCase();
+    return words.every(w=>s.includes(w));
+  });
+  const first=page*size,last=Math.min(first+size,chosen.length);
+  el('status').textContent=(chosen.length?first+1:0)+'–'+last+' of '+chosen.length;
+  el('prev').disabled=first===0;el('next').disabled=last===chosen.length;
+  el('rows').replaceChildren();
+  for(const r of chosen.slice(first,last)){
+    const row=el('rows').insertRow();
+    for(const x of [r.stage||r.service+' · '+r.operation,r.region||'',r.dropped==='true'?'attempt (dropped)':r.kind,(r.start_us/1e6).toFixed(4),(r.elapsed_us/1000).toFixed(3)]){
+      row.insertCell().textContent=x;
+    }
+    const t=row.insertCell(),b=document.createElement('b');t.className='track';
+    b.className=r.ok==='true'?r.kind:'failed';b.style.marginLeft=(100*r.start_us/end)+'%';b.style.width=(100*r.elapsed_us/end)+'%';t.append(b);
+    row.insertCell().textContent=r.trace_id||'';row.title=JSON.stringify(r);
+  }
+  window.scrollTo(0,0);
+}
+function select(q='',startup=false){el('filter').value=q;el('kind').value='';page=0;boot=startup;show();}
+el('critical').onclick=()=>select('DescribeReplaceRootVolumeTasks us-west-2');
+el('boot').onclick=()=>select('',true);el('reset').onclick=()=>select();
+el('filter').oninput=el('kind').onchange=()=>{page=0;boot=false;show();};
+el('next').onclick=()=>{page++;show();};el('prev').onclick=()=>{page--;show();};
+el('critical').click();
+</script></html>

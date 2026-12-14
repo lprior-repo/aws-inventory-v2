@@ -1,0 +1,73 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8"><title>Inventory · CPU flame graph</title>
+<style>
+body{margin:22px;background:#101923;color:#e6edf3;font:15px system-ui,sans-serif}
+header{position:sticky;top:0;background:#101923;padding:10px 0;z-index:1}
+h1{font-size:21px;margin:0 0 12px}button,input{padding:7px 12px;border:none;border-radius:5px;margin-right:8px}
+input{min-width:260px}button{cursor:pointer;background:#a4dce4}
+p{color:#b8cad6}#info{height:44px;overflow:auto;overflow-wrap:anywhere;font:13px monospace}
+canvas{display:block;cursor:pointer;width:100%}
+</style>
+<header><h1>Inventory · User CPU samples</h1>
+<button id="reset">Reset zoom</button><button id="back">Back</button>
+<input id="query" type="search" aria-label="Search symbols" placeholder="Find a function or crate">
+<span id="count"></span>
+<p>Click a frame to zoom. Width shows samples including callees. The bottom frame is the root. Waiting time is excluded.</p>
+<div id="info" aria-live="polite"></div></header>
+<canvas id="chart"></canvas>
+<script>
+"use strict";
+const {names,paths}=__PROFILE__;
+const node=id=>({id,n:0,children:new Map()});
+const root=node(-1);
+for(const [n,stack] of paths){
+  let current=root; current.n+=n;
+  for(const id of stack){
+    if(!current.children.has(id))current.children.set(id,node(id));
+    current=current.children.get(id);current.n+=n;
+  }
+}
+const el=id=>document.getElementById(id), chart=el('chart'), ctx=chart.getContext('2d');
+const height=21, historyStack=[root], label=f=>names[f.id]??'All user CPU samples';
+const pct=n=>(100*n/root.n).toFixed(2)+'%';
+let boxes=[];
+function describe(f){
+  el('info').textContent=f?f.n+' samples · '+pct(f.n)+' of total · '+label(f):'';
+}
+function draw(){
+  const current=historyStack.at(-1), width=chart.clientWidth, q=el('query').value.toLowerCase();
+  boxes=[]; let matched=0;
+  function place(f,x,level,ancestor){
+    const w=width*f.n/current.n, hit=!!q&&label(f).toLowerCase().includes(q);
+    if(hit&&!ancestor)matched+=f.n;
+    if(w>=0.5)(boxes[level]??=[]).push({f,x,w,hit});
+    for(const c of [...f.children.values()].sort((a,b)=>b.n-a.n)){
+      place(c,x,level+1,ancestor||hit);x+=width*c.n/current.n;
+    }
+  }
+  place(current,0,0,false);
+  const h=height*boxes.length, scale=window.devicePixelRatio||1;
+  chart.width=width*scale;chart.height=h*scale;chart.style.height=h+'px';
+  ctx.scale(scale,scale);ctx.font='12px monospace';
+  boxes.forEach((row,i)=>row.forEach(({f,x,w,hit})=>{
+    const y=h-(i+1)*height;
+    ctx.fillStyle=hit?'#6de4dc':'hsl('+(15+Math.abs(f.id*73)%31)+' 89% '+(63+Math.abs(f.id*17)%15)+'%)';
+    ctx.fillRect(x,y,Math.max(.45,w-.6),height-1);
+    if(w>19){
+      ctx.save();ctx.beginPath();ctx.rect(x,y,w-1,height);ctx.clip();
+      ctx.fillStyle='#241f23';ctx.fillText(label(f),x+4,y+14);ctx.restore();
+    }
+  }));
+  el('count').textContent=current.n+' / '+root.n+' samples'+(q?' · '+pct(matched)+' of total matched in view':'');
+  describe(current);
+}
+function pick(e){
+  const level=boxes.length-1-Math.floor(e.offsetY/height);
+  return boxes[level]?.find(b=>e.offsetX>=b.x&&e.offsetX<b.x+b.w)?.f;
+}
+chart.onmousemove=e=>describe(pick(e));
+chart.onclick=e=>{const f=pick(e);if(f&&f!==historyStack.at(-1)){historyStack.push(f);draw();}};
+el('back').onclick=()=>{if(historyStack.length>1)historyStack.pop();draw();};
+el('reset').onclick=()=>{historyStack.length=1;draw();};
+el('query').oninput=draw;window.onresize=draw;draw();
+</script></html>

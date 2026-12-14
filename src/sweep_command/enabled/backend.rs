@@ -34,15 +34,22 @@ pub(super) async fn run(options: &SweepArgs) -> Result<std::process::ExitCode> {
     let region = options.region.clone();
     // Defer reporting local database configuration errors until after selector
     // validation, but never start a signed request with invalid settings.
-    let probe = probe_postgres(options);
+    let probe = probe_postgres(options, cli_started);
     let profile = start_input(async move {
-        Ok(ProfileCredentials::load(profile.as_deref(), region.as_deref()).await?)
+        let started = std::time::Instant::now();
+        let result = ProfileCredentials::load(profile.as_deref(), region.as_deref()).await;
+        trace_startup("profile", cli_started, started, result.is_ok());
+        Ok(result?)
     });
     let settings = config(options, 0, cli_started);
     let connect_timeout = options.connect_timeout_ms.map(Duration::from_millis);
     let transport = start_input(async move {
-        Ok(StandaloneTransport::with_connect_timeout(settings, connect_timeout).await?)
+        let started = std::time::Instant::now();
+        let result = StandaloneTransport::with_connect_timeout(settings, connect_timeout).await;
+        trace_startup("transport", cli_started, started, result.is_ok());
+        Ok(result?)
     });
+    let decode = std::time::Instant::now();
     let full = Arc::new(OwnedCatalog::try_new(
         read_catalog(&options.catalog)?,
         |bytes| CompleteCatalog::from_bytes(bytes),
@@ -64,6 +71,7 @@ pub(super) async fn run(options: &SweepArgs) -> Result<std::process::ExitCode> {
         None => full_catalog,
     };
     let catalog = BootstrapCatalog::validate(catalog, elapsed_millis(cli_started))?;
+    trace_startup("catalog", cli_started, decode, true);
     let store_catalog = Arc::clone(&full);
     crate::sweep_command::control::run(async |control| {
         let cancel = control.cancel.clone();
@@ -72,9 +80,12 @@ pub(super) async fn run(options: &SweepArgs) -> Result<std::process::ExitCode> {
             profile,
             options.resume,
             transport,
-            async |credentials| {
+            async move |credentials| {
                 // Warm the same expiring, single-flight cache used by SDK signing.
-                credentials.resolve().await?;
+                let started = std::time::Instant::now();
+                let result = credentials.resolve().await;
+                trace_startup("credentials", cli_started, started, result.is_ok());
+                result?;
                 Ok(credentials)
             },
         );
@@ -82,6 +93,7 @@ pub(super) async fn run(options: &SweepArgs) -> Result<std::process::ExitCode> {
             .run_until_cancelled(inputs)
             .await
             .ok_or_else(cancelled)??;
+        let store_origin = cli_started;
         let (prepared, store) = startup(
             &cancel,
             async {
@@ -90,7 +102,13 @@ pub(super) async fn run(options: &SweepArgs) -> Result<std::process::ExitCode> {
                         .await?,
                 )
             },
-            async move { open_postgres(probe.await?, store_catalog.borrow_dependent()).await },
+            async move {
+                let probe = probe.await?;
+                let started = std::time::Instant::now();
+                let result = open_postgres(probe, store_catalog.borrow_dependent()).await;
+                trace_startup("store_open", store_origin, started, result.is_ok());
+                result
+            },
         )
         .await?;
         let store = Arc::new(store);
@@ -100,6 +118,17 @@ pub(super) async fn run(options: &SweepArgs) -> Result<std::process::ExitCode> {
         result
     })
     .await
+}
+
+fn trace_startup(
+    stage: &'static str,
+    origin: std::time::Instant,
+    started: std::time::Instant,
+    ok: bool,
+) {
+    tracing::trace!(target: "inventory_timing", kind = "startup", stage,
+        start_us = started.saturating_duration_since(origin).as_micros(),
+        elapsed_us = started.elapsed().as_micros(), ok);
 }
 
 fn release_store<S, T>(store: Arc<S>, result: Result<T>) -> Result<(S, Result<T>)> {
@@ -335,12 +364,18 @@ fn memory_shadow_limits(options: &SweepArgs) -> Result<MemorySweepLimits> {
     })
 }
 
-fn probe_postgres(options: &SweepArgs) -> Result<Input<PgStoreProbe>> {
+fn probe_postgres(
+    options: &SweepArgs,
+    cli_started: std::time::Instant,
+) -> Result<Input<PgStoreProbe>> {
     let url = DatabaseUrl::parse(&options.database)?;
     let config = write_sweep_config_from_env(options.database_max_connections)?;
     let resume = options.resume;
     Ok(start_input(async move {
-        let probe = PgStore::probe(&url, config).await?;
+        let started = std::time::Instant::now();
+        let result = PgStore::probe(&url, config).await;
+        trace_startup("store_probe", cli_started, started, result.is_ok());
+        let probe = result?;
         ensure!(
             !resume || probe.is_ready(),
             "cannot resume a missing inventory schema"

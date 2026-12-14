@@ -200,7 +200,7 @@ async fn given_full_catalog_when_native_cli_store_is_created_and_resumed_then_sc
 }
 
 async fn open_test_store(options: &SweepArgs, catalog: &CompleteCatalog<'_>) -> Result<PgStore> {
-    let probe = probe_postgres(options)?.await??;
+    let probe = probe_postgres(options, std::time::Instant::now())?.await??;
     open_postgres(probe, catalog).await
 }
 

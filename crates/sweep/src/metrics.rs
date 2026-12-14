@@ -154,6 +154,12 @@ impl Accumulators {
         });
     }
 
+    /// Diagnostic events and CLI startup share one monotonic origin.
+    pub(crate) fn offset_us(&self, at: Instant) -> Option<u64> {
+        let elapsed = at.checked_duration_since(self.phases.get()?.started)?;
+        u64::try_from(elapsed.as_micros()).ok()
+    }
+
     pub(crate) fn first_aws_request(&self) {
         if let Some(phases) = self.phases.get() {
             phases
