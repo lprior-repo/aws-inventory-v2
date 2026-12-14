@@ -78,8 +78,7 @@ impl<'a, 'catalog, C: CredentialSource> PreparedSweep<'a, 'catalog, C> {
             catalog.plans().iter().map(|plan| plan.service_name()),
         );
         let bootstrap = resources.bootstrap(catalog, &config, credentials);
-        let account = bootstrap_account(&bootstrap).await?;
-        let regions = bootstrap::discover_account_regions(&bootstrap, &account).await?;
+        let (account, regions) = bootstrap::standalone_discovery(&bootstrap).await?;
         Ok(Self {
             catalog,
             config,

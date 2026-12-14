@@ -11,9 +11,13 @@ pub(super) struct Services<'a>(Vec<Entry<'a>>);
 
 impl<'a> Services<'a> {
     pub(super) fn open(catalog: Catalog<'a>) -> Result<Self, RuntimeCatalogError> {
-        let mut entries = catalog
-            .map_services(fused_entry)?
-            .collect::<Result<Vec<_>, _>>()?;
+        let count = catalog.services.count().map_err(CatalogError::from)?;
+        let mut entries = if (64..=4096).contains(&count) {
+            let workers = std::thread::available_parallelism().map_or(1, |n| n.get().min(8));
+            parallel_entries(catalog, workers)?
+        } else {
+            serial_entries(catalog)?
+        };
         entries.sort_unstable_by_key(|entry| entry.name);
         Ok(Self(entries))
     }
@@ -33,6 +37,51 @@ impl<'a> Services<'a> {
             _ => Err(RuntimeCatalogError::Capability),
         }
     }
+}
+
+fn serial_entries(catalog: Catalog<'_>) -> Result<Vec<Entry<'_>>, CatalogError> {
+    catalog.map_services(fused_entry)?.collect()
+}
+
+// Each model is validated against the same immutable field registry. Assign
+// one at a time because model sizes vary widely. Collect in catalog order so
+// the first error and the input to the name sort match sequential decoding.
+fn parallel_entries(catalog: Catalog<'_>, workers: usize) -> Result<Vec<Entry<'_>>, CatalogError> {
+    use std::sync::{
+        OnceLock,
+        atomic::{AtomicUsize, Ordering},
+    };
+    if workers <= 1 {
+        return serial_entries(catalog);
+    }
+    let jobs = catalog
+        .map_services(|bytes, _, _| Ok((bytes, OnceLock::new())))?
+        .collect::<Result<Vec<_>, _>>()?;
+    let next = AtomicUsize::new(0);
+    let run = || {
+        while let Some((bytes, slot)) = jobs.get(next.fetch_add(1, Ordering::Relaxed)) {
+            let result =
+                slot.get_or_init(|| fused_entry(bytes, catalog.field_names, catalog.field_offsets));
+            if result.is_err() {
+                break;
+            }
+        }
+    };
+    std::thread::scope(|scope| {
+        for _ in 1..workers {
+            // The caller drains the same queue if a helper cannot be started.
+            if std::thread::Builder::new()
+                .spawn_scoped(scope, run)
+                .is_err()
+            {
+                break;
+            }
+        }
+        run();
+    });
+    jobs.into_iter()
+        .map(|(_, slot)| slot.into_inner().ok_or(CatalogError::Reference)?)
+        .collect()
 }
 
 // Bound cache growth before successful validation; unusually large services
@@ -123,6 +172,78 @@ mod index_fusion {
             .err()
             .ok_or("expected fused decoder to fail")?;
         Ok((format!("{old:?}"), format!("{new:?}")))
+    }
+
+    fn many_services(models: Vec<Value>) -> Result<Vec<u8>, Box<dyn std::error::Error>> {
+        let fixture = Record::from_bytes(root(service()?, CATALOG_VERSION)?)?;
+        let mut value = crate::record::ValueRef::Map(fixture.root()).to_value()?;
+        let models = models
+            .iter()
+            .map(|item| Record::encode(item).map(|record| Value::Bytes(record.into_bytes())))
+            .collect::<Result<Vec<_>, _>>()?;
+        change(&mut value, CatalogKey::Services, Value::List(models))?;
+        Ok(Record::encode(&value)?.into_bytes())
+    }
+
+    #[test]
+    fn parallel_validation_keeps_all_services_and_operation_names_in_source_order() -> TestResult {
+        for count in [63, 64, 65] {
+            let mut models = Vec::new();
+            for ordinal in (0..count).rev() {
+                let mut model = service()?;
+                change(
+                    &mut model,
+                    CatalogKey::Name,
+                    Value::Text(format!("Example{ordinal}")),
+                )?;
+                models.push(model);
+            }
+            let bytes = many_services(models)?;
+            let catalog = Catalog::borrow(&bytes)?;
+            let expected = serial_entries(catalog)?;
+            if expected.len() != count || Services::open(catalog)?.0.len() != count {
+                return Err("service count changed at parallel threshold".into());
+            }
+            for workers in [1, 2, 8] {
+                let actual = parallel_entries(catalog, workers)?;
+                if actual.len() != count {
+                    return Err(format!(
+                        "{workers} workers returned {} of {count} services",
+                        actual.len()
+                    )
+                    .into());
+                }
+                for (a, b) in actual.iter().zip(&expected) {
+                    if a.name != b.name || !matches!(a.operations.as_slice(), [("ListThings", _)]) {
+                        return Err(format!("{workers} workers changed service {}", b.name).into());
+                    }
+                }
+            }
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn parallel_validation_reports_first_invalid_service_in_source_order() -> TestResult {
+        let mut first = service()?;
+        let mut second = service()?;
+        change(&mut first, CatalogKey::Name, Value::Int(1))?;
+        change(&mut second, CatalogKey::Operations, Value::Int(1))?;
+        let mut models = vec![service()?; 64];
+        models.extend([first, second]);
+        let bytes = many_services(models)?;
+        let catalog = Catalog::borrow(&bytes)?;
+        for workers in [1, 2, 8] {
+            if !matches!(
+                parallel_entries(catalog, workers),
+                Err(CatalogError::Field(CatalogKey::Name))
+            ) {
+                return Err(
+                    format!("{workers} workers failed to report the first invalid name").into(),
+                );
+            }
+        }
+        Ok(())
     }
 
     #[test]

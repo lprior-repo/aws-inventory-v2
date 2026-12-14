@@ -194,7 +194,7 @@ async fn assert_cancelled_queue(fixture: &Fixture) -> Result<()> {
 }
 
 async fn assert_resume_completes(fixture: &Fixture) -> Result<()> {
-    let (resume_stalled, _resume_arrivals) = mpsc::channel(2);
+    let (resume_stalled, mut resume_arrivals) = mpsc::channel(8);
     let peer = Peer::start(fixture.root.path(), resume_stalled, PeerBehavior::Respond).await?;
     let resumed = fixture.spawn(&peer, true)?;
     let output = tokio::time::timeout(DEADLINE, resumed.wait_with_output())
@@ -210,22 +210,25 @@ async fn assert_resume_completes(fixture: &Fixture) -> Result<()> {
         pending == 0 && leases == 0 && instance_records == 0,
         "resume did not settle pending work without orphaned leases or writes; found pending={pending}, leases={leases}, instances={instance_records}"
     );
-    peer.stop().await
+    peer.stop().await?;
+    startup::ensure_resume_order(&mut resume_arrivals).await
 }
 
-// Speaks the production STS AWS Query and EC2 Query protocols over TLS. Only
-// DescribeInstances is held open, leaving both regional operations in-flight.
+// Speaks production STS/EC2 Query over TLS; modes can hold discovery replies or
+// regional DescribeInstances requests at deterministic synchronization points.
 struct Peer {
     endpoint: String,
     ca: PathBuf,
     shutdown: Option<oneshot::Sender<()>>,
     task: Option<JoinHandle<Result<()>>>,
+    readiness_gate: Option<Arc<tokio::sync::Semaphore>>,
 }
 
 #[derive(Clone, Copy)]
 enum PeerBehavior {
     Observe,
     SlowHandshake,
+    BlockedReadiness,
     Stall,
     Respond,
 }
@@ -240,13 +243,34 @@ impl Peer {
         let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).await?;
         let endpoint = format!("https://{}", listener.local_addr()?);
         let (shutdown, receiver) = oneshot::channel();
-        let task = tokio::spawn(serve(listener, acceptor, stalled, behavior, receiver));
+        let readiness_barrier = matches!(behavior, PeerBehavior::BlockedReadiness)
+            .then(|| Arc::new(tokio::sync::Barrier::new(2)));
+        let readiness_gate = matches!(behavior, PeerBehavior::BlockedReadiness)
+            .then(|| Arc::new(tokio::sync::Semaphore::new(0)));
+        let task = tokio::spawn(serve(
+            listener,
+            acceptor,
+            stalled,
+            behavior,
+            readiness_barrier,
+            readiness_gate.clone(),
+            receiver,
+        ));
         Ok(Self {
             endpoint,
             ca,
             shutdown: Some(shutdown),
             task: Some(task),
+            readiness_gate,
         })
+    }
+
+    fn release_readiness(&self) -> Result<()> {
+        self.readiness_gate
+            .as_ref()
+            .context("peer has no blocked-readiness gate")?
+            .add_permits(2);
+        Ok(())
     }
 
     async fn stop(mut self) -> Result<()> {
@@ -283,6 +307,8 @@ async fn serve(
     acceptor: TlsAcceptor,
     stalled: mpsc::Sender<String>,
     behavior: PeerBehavior,
+    readiness_barrier: Option<Arc<tokio::sync::Barrier>>,
+    readiness_gate: Option<Arc<tokio::sync::Semaphore>>,
     mut shutdown: oneshot::Receiver<()>,
 ) -> Result<()> {
     let mut connections = JoinSet::new();
@@ -296,6 +322,8 @@ async fn serve(
                     acceptor.clone(),
                     stalled.clone(),
                     behavior,
+                    readiness_barrier.clone(),
+                    readiness_gate.clone(),
                 ));
             }
             Some(finished) = connections.join_next(), if !connections.is_empty() => {
@@ -378,6 +406,8 @@ async fn serve_connection(
     acceptor: TlsAcceptor,
     stalled: mpsc::Sender<String>,
     behavior: PeerBehavior,
+    readiness_barrier: Option<Arc<tokio::sync::Barrier>>,
+    readiness_gate: Option<Arc<tokio::sync::Semaphore>>,
 ) -> Result<()> {
     if matches!(behavior, PeerBehavior::SlowHandshake) {
         // Start the stall only once the client has begun TLS. Each response
@@ -390,15 +420,35 @@ async fn serve_connection(
     }
     let mut tls = acceptor.accept(stream).await?;
     let request = read_request(&mut tls).await?;
+    let action = request.action()?.to_owned();
     if matches!(
         behavior,
-        PeerBehavior::Observe | PeerBehavior::SlowHandshake
+        PeerBehavior::Observe
+            | PeerBehavior::SlowHandshake
+            | PeerBehavior::BlockedReadiness
+            | PeerBehavior::Respond
     ) {
         stalled
-            .try_send(request.action()?.to_owned())
+            .try_send(action.clone())
             .context("startup observer full or closed")?;
     }
-    match request.action()? {
+    if matches!(behavior, PeerBehavior::BlockedReadiness)
+        && matches!(action.as_str(), "GetCallerIdentity" | "DescribeRegions")
+    {
+        readiness_barrier
+            .as_ref()
+            .context("blocked readiness barrier missing")?
+            .wait()
+            .await;
+        readiness_gate
+            .as_ref()
+            .context("blocked readiness gate missing")?
+            .acquire()
+            .await
+            .context("blocked readiness gate closed")?
+            .forget();
+    }
+    match action.as_str() {
         "GetCallerIdentity" => {
             ensure!(
                 request.signing_scope()? == ("us-east-1", "sts"),
@@ -427,7 +477,10 @@ async fn serve_connection(
                         .context("stall observer dropped")?;
                     std::future::pending::<Result<()>>().await
                 }
-                PeerBehavior::Respond | PeerBehavior::Observe | PeerBehavior::SlowHandshake => {
+                PeerBehavior::Respond
+                | PeerBehavior::Observe
+                | PeerBehavior::SlowHandshake
+                | PeerBehavior::BlockedReadiness => {
                     respond(&mut tls, empty_instances()).await
                 }
             }

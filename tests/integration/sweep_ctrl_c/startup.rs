@@ -62,21 +62,7 @@ async fn connect_timeout_override_covers_discovery_and_both_regional_handshakes(
         String::from_utf8_lossy(&output.stderr),
         String::from_utf8_lossy(&output.stdout)
     );
-    for action in [
-        "GetCallerIdentity",
-        "DescribeRegions",
-        "DescribeInstances",
-        "DescribeInstances",
-    ] {
-        ensure!(
-            arrivals.recv().await.as_deref() == Some(action),
-            "unexpected action while exercising timeout override: {action}"
-        );
-    }
-    ensure!(
-        arrivals.recv().await.is_none(),
-        "unexpected extra AWS action"
-    );
+    ensure_fresh_order(&mut arrivals).await?;
     let stdout = String::from_utf8(output.stdout)?;
     for metric in [
         "api_attempts=4",
@@ -116,15 +102,15 @@ async fn blocked_readiness(fixture: &Fixture, args: &[&str]) -> Result<()> {
         .execute(&mut *gate)
         .await?;
     let (events, mut arrivals) = mpsc::channel(8);
-    let peer = Peer::start(fixture.root.path(), events, PeerBehavior::Observe).await?;
+    let peer = Peer::start(fixture.root.path(), events, PeerBehavior::BlockedReadiness).await?;
     let child = fixture.spawn_with(&peer, args)?;
-    for expected in ["GetCallerIdentity", "DescribeRegions"] {
-        let action = tokio::time::timeout(DEADLINE, arrivals.recv()).await?;
-        ensure!(
-            action.as_deref() == Some(expected),
-            "expected {expected}, got {action:?}"
-        );
-    }
+    let first = tokio::time::timeout(DEADLINE, arrivals.recv())
+        .await?
+        .context("no first fresh readiness request")?;
+    let second = tokio::time::timeout(DEADLINE, arrivals.recv())
+        .await?
+        .context("second fresh readiness request did not arrive")?;
+    ensure_discovery_pair(&first, &second)?;
     tokio::time::timeout(DEADLINE, async {
         loop {
             let blocked: bool = sqlx::query_scalar(
@@ -148,7 +134,14 @@ async fn blocked_readiness(fixture: &Fixture, args: &[&str]) -> Result<()> {
     ensure!(manifests == 0, "expected no manifests, got {manifests}");
     ensure!(
         arrivals.try_recv().is_err(),
-        "AWS action arrived before readiness"
+        "unexpected third AWS request while readiness responses were held"
+    );
+    peer.release_readiness()?;
+    ensure!(
+        tokio::time::timeout(Duration::from_millis(100), arrivals.recv())
+            .await
+            .is_err(),
+        "regional collection began while PostgreSQL readiness remained blocked"
     );
     gate.rollback().await?;
     let output = tokio::time::timeout(DEADLINE, child.wait_with_output()).await??;
@@ -158,16 +151,7 @@ async fn blocked_readiness(fixture: &Fixture, args: &[&str]) -> Result<()> {
         "sweep failed: {}",
         String::from_utf8_lossy(&output.stderr)
     );
-    for _ in REGIONS {
-        ensure!(
-            arrivals.recv().await.as_deref() == Some("DescribeInstances"),
-            "expected regional instance collection"
-        );
-    }
-    ensure!(
-        arrivals.recv().await.is_none(),
-        "unexpected extra AWS action"
-    );
+    ensure_instance_collection(&mut arrivals).await?;
     ensure!(
         std::fs::read_to_string(calls)? == "called\n",
         "credential provider call count changed"
@@ -204,6 +188,56 @@ async fn blocked_readiness(fixture: &Fixture, args: &[&str]) -> Result<()> {
     );
     pool.close().await;
     Ok(())
+}
+
+fn ensure_discovery_pair(first: &str, second: &str) -> Result<()> {
+    ensure!(
+        (first == "GetCallerIdentity" && second == "DescribeRegions")
+            || (first == "DescribeRegions" && second == "GetCallerIdentity"),
+        "fresh identity and region discovery must each arrive once before either reply: {first}, {second}"
+    );
+    Ok(())
+}
+
+async fn next_action(arrivals: &mut mpsc::Receiver<String>) -> Result<String> {
+    Ok(tokio::time::timeout(DEADLINE, arrivals.recv())
+        .await?
+        .context("peer stopped before expected AWS action")?)
+}
+
+async fn ensure_instance_collection(arrivals: &mut mpsc::Receiver<String>) -> Result<()> {
+    let first = next_action(arrivals).await?;
+    let second = next_action(arrivals).await?;
+    ensure!(
+        first == "DescribeInstances" && second == "DescribeInstances",
+        "collection must start after identity and region discovery: {first}, {second}"
+    );
+    ensure!(
+        arrivals.try_recv().is_err(),
+        "unexpected extra AWS action after collection"
+    );
+    Ok(())
+}
+
+async fn ensure_fresh_order(arrivals: &mut mpsc::Receiver<String>) -> Result<()> {
+    let first = next_action(arrivals).await?;
+    let second = next_action(arrivals).await?;
+    ensure_discovery_pair(&first, &second)?;
+    ensure_instance_collection(arrivals).await
+}
+
+pub(super) async fn ensure_resume_order(
+    arrivals: &mut mpsc::Receiver<String>,
+) -> Result<()> {
+    ensure!(
+        next_action(arrivals).await? == "GetCallerIdentity",
+        "resume must call identity before region discovery"
+    );
+    ensure!(
+        next_action(arrivals).await? == "DescribeRegions",
+        "resume must discover regions after identity"
+    );
+    ensure_instance_collection(arrivals).await
 }
 
 #[tokio::test]

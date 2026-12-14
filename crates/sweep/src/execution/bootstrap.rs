@@ -40,12 +40,51 @@ pub(super) async fn discover_account_regions(
     context: &BootstrapContext<'_, '_, impl CredentialSource>,
     account: &AccountId,
 ) -> Result<Vec<Region>, SweepError> {
-    let requested = context.config.requested_region()?;
-    let plan = unique_purpose(context.catalog, |purpose| {
+    let plan = region_plan(context.catalog)?;
+    regions_for_plan(context, plan, Some(account)).await
+}
+
+fn region_plan<'a, 'b>(
+    catalog: &'a RuntimeCatalog<'b>,
+) -> Result<&'a CallablePlan<'b>, SweepError> {
+    unique_purpose(catalog, |purpose| {
         matches!(purpose, PlanPurpose::RegionDiscovery { .. })
-    })?;
+    })
+}
+
+/// A fresh standalone sweep has a private executor. Like STS, account-independent
+/// discovery can use its bootstrap bucket before the account ID is available.
+/// Keep resume and account-bound discovery on the identity-first path.
+pub(super) async fn standalone_discovery(
+    context: &BootstrapContext<'_, '_, impl CredentialSource>,
+) -> Result<(AccountId, Vec<Region>), SweepError> {
+    use inventory_core::catalog::runtime::BindingSource;
+    let plan = region_plan(context.catalog)?;
+    let independent = plan.effective_bindings(None).all(|binding| {
+        matches!(
+            binding.source,
+            BindingSource::Fixed(_) | BindingSource::Region | BindingSource::RegionList
+        )
+    });
+    if context.config.resume || !independent {
+        let account = bootstrap_account(context).await?;
+        let regions = regions_for_plan(context, plan, Some(&account)).await?;
+        return Ok((account, regions));
+    }
+    tokio::try_join!(biased;
+        bootstrap_account(context),
+        regions_for_plan(context, plan, None),
+    )
+}
+
+async fn regions_for_plan(
+    context: &BootstrapContext<'_, '_, impl CredentialSource>,
+    plan: &CallablePlan<'_>,
+    account: Option<&AccountId>,
+) -> Result<Vec<Region>, SweepError> {
+    let requested = context.config.requested_region()?;
     let (regions_path, region_name_path) = region_paths(plan)?;
-    let response = execute(context, plan, Some(account)).await?;
+    let response = execute(context, plan, account).await?;
     let rows = record::item_records(&response.record, &ItemPlan::Path(regions_path.into()))?;
     narrow_regions(parse_regions(&rows, region_name_path)?, requested)
 }
