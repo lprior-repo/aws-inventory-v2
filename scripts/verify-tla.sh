@@ -12,7 +12,7 @@ else
     run_tlc=(tlc)
 fi
 if [[ ${1:-} == --bounded ]]; then
-    set -- specs/tla/{credentials-transport,cold_start_priority,sweep_scheduler,commit-locking,postgres_commit_receipt,postgres_sweep_completion,schema_state,writer_owner,endpoint_lease_cache,projection_batch_accounting,projection_outbox_capacity} \
+    set -- specs/tla/{credentials-transport,cold_start_priority,sweep_scheduler,sparse_pagination,commit-locking,postgres_commit_receipt,postgres_sweep_completion,schema_state,writer_owner,endpoint_lease_cache,projection_batch_accounting,projection_outbox_capacity} \
         specs/tla/inventory-writer/WriterRouting*.cfg \
         specs/tla/sweep_page_slots/SweepPageSlots_small{,_WF}.cfg \
         specs/tla/commit_lifecycle/CommitLifecycle_{small,batch}.cfg
