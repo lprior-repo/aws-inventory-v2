@@ -1,4 +1,6 @@
-use super::super::{chain, compare_sample, sharded, trace_chain};
+use super::super::{
+    chain, compare_sample, replay, replay_region, sharded, token_walk, trace_chain,
+};
 use super::peer;
 use std::error::Error;
 
@@ -165,7 +167,10 @@ async fn trace_walk_is_unfiltered_sequential_and_reports_only_page_aggregates() 
         || walk.requests != 3
         || walk.rows.len() != 1
         || pages.len() != 3
-        || pages.iter().map(|row| (row.0, row.2, row.3)).collect::<Vec<_>>()
+        || pages
+            .iter()
+            .map(|row| (row.0, row.2, row.3))
+            .collect::<Vec<_>>()
             != [(1, 0, true), (2, 1, true), (3, 0, false)]
     {
         return Err("trace did not report the three page aggregates".into());
@@ -200,6 +205,100 @@ async fn trace_walk_rejects_a_repeated_continuation() -> TestResult {
         || pages.len() != 2
     {
         return Err("trace accepted a repeated continuation".into());
+    }
+    Ok(())
+}
+
+#[tokio::test]
+async fn replay_sends_every_recorded_token_at_once_and_compares_each_page() -> TestResult {
+    let (api, mut peer) = peer::start().await?;
+    let walk = tokio::spawn({
+        let api = api.clone();
+        async move { token_walk(&api).await }
+    });
+    let first = peer.next().await?;
+    if first.body.contains("NextToken=") || !first.body.contains("MaxResults=50") {
+        return Err("walk did not start with an unfiltered size-50 request".into());
+    }
+    first.respond(&page("", Some("walk-a"))).await?;
+    let second = peer.next().await?;
+    if !second.body.contains("NextToken=walk-a") {
+        return Err("walk did not follow the first continuation".into());
+    }
+    second.respond(&page(MODERN, Some("walk-b"))).await?;
+    let third = peer.next().await?;
+    if !third.body.contains("NextToken=walk-b") {
+        return Err("walk did not follow the second continuation".into());
+    }
+    third.respond(&page("", None)).await?;
+    let pages = std::sync::Arc::new(peer::finish(walk).await??);
+    if pages.len() != 3 {
+        return Err("walk did not record three pages".into());
+    }
+
+    // No page is answered until all three requests are waiting. A serial
+    // replay cannot pass this.
+    for moved in [None, Some("walk-z")] {
+        let job = tokio::spawn({
+            let (api, pages) = (api.clone(), std::sync::Arc::clone(&pages));
+            async move { replay(&api, &pages).await }
+        });
+        let mut waiting = Vec::new();
+        for _ in 0..3 {
+            waiting.push(peer.next().await?);
+        }
+        let mut tokens = Vec::new();
+        for request in waiting {
+            let (token, body) = if request.body.contains("NextToken=walk-a") {
+                ("walk-a", page(MODERN, Some("walk-b")))
+            } else if request.body.contains("NextToken=walk-b") {
+                ("walk-b", page("", None))
+            } else {
+                ("", page("", Some(moved.unwrap_or("walk-a"))))
+            };
+            tokens.push(token);
+            request.respond(&body).await?;
+        }
+        tokens.sort_unstable();
+        if tokens != ["", "walk-a", "walk-b"] {
+            return Err("replay did not request each recorded page once".into());
+        }
+        let sample = peer::finish(job).await?;
+        if sample.rejection.is_some() || sample.same != moved.is_none() {
+            return Err("replay comparison did not follow the returned continuation".into());
+        }
+    }
+    Ok(())
+}
+
+#[tokio::test]
+async fn region_is_parallel_only_when_both_walks_return_the_same_tokens() -> TestResult {
+    // Two walks of two pages, then two replays of two pages: eight requests.
+    for (stable, expected) in [(true, true), (false, false)] {
+        let (api, mut peer) = peer::start().await?;
+        let job =
+            tokio::spawn(
+                async move { replay_region("fixture", &api, std::time::Duration::ZERO).await },
+            );
+        let mut starts = 0_u8;
+        for _ in 0..8 {
+            let request = peer.next().await?;
+            let body = if request.body.contains("NextToken=") {
+                page("", None)
+            } else {
+                starts = starts.saturating_add(1);
+                let token = if stable || starts != 2 {
+                    "first"
+                } else {
+                    "second"
+                };
+                page("", Some(token))
+            };
+            request.respond(&body).await?;
+        }
+        if peer::finish(job).await? != expected {
+            return Err("region verdict did not follow the token comparison".into());
+        }
     }
     Ok(())
 }

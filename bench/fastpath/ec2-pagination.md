@@ -38,14 +38,18 @@ fixed positions. A single page took 0.3 to 11.6 seconds on a quiet network.
 In us-east-1 the slow pages were different ones in each sweep, which suggests
 the delay belongs to the request and not to the position.
 
-`scripts/ec2_root_token_replay.py` tests whether those positions can be
-requested at once. It walks a region twice and compares the tokens, then
-requests every page concurrently with the first walk's tokens, immediately and
-again after a hold. It prints digests and timings only.
+The root-task harness tests whether those positions can be requested at once.
+`--replay` walks a region twice and compares the tokens, then requests every
+page concurrently with the first walk's tokens, immediately and again after a
+60 second hold. It prints page counts and timings only.
 
 ```sh
-bench/fastpath/scripts/ec2_root_token_replay.py --profile "$PROFILE" "$REGION_A" "$REGION_B"
+cargo run -p inventory-harness --no-default-features --features ec2-benchmark \
+  --example ec2_root_task_shards -- --live --replay "$PROFILE" "$REGION_A" "$REGION_B"
 ```
+
+The `verdict` row reads `parallel` when both walks returned identical tokens
+and every replayed page returned the rows and continuation of the serial walk.
 
 A parallel walk stays exhaustive only under one rule: accept a page when the
 page before it returned exactly the token that was used to request it. Any

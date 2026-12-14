@@ -1,4 +1,4 @@
-use super::{Walk, compare_sample, page_next, safe_error_code};
+use super::{Page, Replay, Walk, compare_sample, page_next, replay_verdict, safe_error_code};
 use aws_sdk_ec2::types::{ReplaceRootVolumeTask, ReplaceRootVolumeTaskState};
 use std::collections::HashSet;
 
@@ -221,6 +221,51 @@ fn a_fast_error_or_a_slow_match_cannot_win() {
     assert_eq!(
         super::verdict(&before, &failed, &after),
         Err("walk rejected")
+    );
+}
+
+fn recorded(request: Option<&str>, next: Option<&str>) -> Page {
+    Page {
+        request: request.map(str::to_owned),
+        ids: Vec::new(),
+        next: next.map(str::to_owned),
+        micros: 0,
+    }
+}
+
+fn replayed(same: bool) -> Replay {
+    Replay {
+        micros: 0,
+        slowest: 0,
+        same,
+        rejection: None,
+    }
+}
+
+#[test]
+fn parallel_walk_needs_identical_tokens_and_matching_replays() {
+    let walk = |token| vec![recorded(None, Some(token)), recorded(Some(token), None)];
+    let (first, same) = (walk("a"), walk("a"));
+    assert_eq!(
+        replay_verdict(&first, &same, &replayed(true), &replayed(true)),
+        Ok(())
+    );
+    assert_eq!(
+        replay_verdict(&first, &walk("b"), &replayed(true), &replayed(true)),
+        Err("tokens differ between walks")
+    );
+    assert_eq!(
+        replay_verdict(&first, &same, &replayed(false), &replayed(true)),
+        Err("replayed pages differ")
+    );
+    assert_eq!(
+        replay_verdict(&first, &same, &replayed(true), &replayed(false)),
+        Err("tokens stopped matching after the hold")
+    );
+    let single = vec![recorded(None, None)];
+    assert_eq!(
+        replay_verdict(&single, &single, &replayed(true), &replayed(true)),
+        Err("single page")
     );
 }
 

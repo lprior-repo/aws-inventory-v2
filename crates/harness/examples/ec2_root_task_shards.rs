@@ -3,6 +3,10 @@
 //! `--example ec2_root_task_shards -- --live PROFILE REGION [REGION ...]`
 //! Add `--sizes` after `--live` to compare unfiltered sizes 1, 25, and omitted.
 //! Use `--trace` after `--live` for per-page timing of unfiltered MaxResults=50 walks.
+//! Use `--replay` after `--live` to test a parallel walk: two serial walks are compared
+//! token by token, then every page is requested at once with the first walk's tokens,
+//! immediately and again after a hold. `parallel` means each replayed page returned the
+//! rows and the continuation it returned in the serial walk.
 //! The candidate matrix is bracketed by unfiltered MaxResults=50 references.
 //! Regions and their shards run independently. A match requires parity and a lower elapsed time than both references.
 //! Tokens, task IDs, credentials, and row payloads are never printed.
@@ -273,11 +277,208 @@ fn verdict(before: &Sample, candidate: &Sample, after: &Sample) -> Check<()> {
     Ok(())
 }
 
+/// One page of an unfiltered walk and the token that requested it.
+struct Page {
+    request: Option<String>,
+    ids: Vec<String>,
+    next: Option<String>,
+    micros: u128,
+}
+
+const REPLAY_PAGE_BUDGET: usize = 64;
+const REPLAY_HOLD: Duration = Duration::from_secs(60);
+
+async fn page(api: &Client, token: Option<String>) -> Result<Page, String> {
+    let started = Instant::now();
+    let response = api
+        .describe_replace_root_volume_tasks()
+        .set_max_results(Some(50))
+        .set_next_token(token.clone())
+        .send()
+        .await
+        .map_err(|error| {
+            safe_error_code(error.as_service_error().and_then(|service| service.code()))
+        })?;
+    let mut ids: Vec<String> = response
+        .replace_root_volume_tasks
+        .unwrap_or_default()
+        .iter()
+        .map(|row| {
+            row.replace_root_volume_task_id()
+                .unwrap_or_default()
+                .to_owned()
+        })
+        .collect();
+    ids.sort_unstable();
+    Ok(Page {
+        request: token,
+        ids,
+        next: response.next_token.filter(|next| !next.is_empty()),
+        micros: started.elapsed().as_micros(),
+    })
+}
+
+async fn token_walk(api: &Client) -> Result<Vec<Page>, String> {
+    let mut pages = Vec::new();
+    let mut seen = HashSet::new();
+    let mut token = None;
+    while pages.len() < REPLAY_PAGE_BUDGET {
+        let fetched = page(api, token.take()).await?;
+        let next = fetched.next.clone();
+        pages.push(fetched);
+        let Some(next) = next else {
+            return Ok(pages);
+        };
+        if !seen.insert(next.clone()) {
+            return Err("repeated continuation token".to_owned());
+        }
+        token = Some(next);
+    }
+    Err("page budget exceeded".to_owned())
+}
+
+struct Replay {
+    micros: u128,
+    slowest: u128,
+    same: bool,
+    rejection: Option<String>,
+}
+
+/// Request every page of a finished walk at once with the tokens it used.
+async fn replay(api: &Client, reference: &[Page]) -> Replay {
+    let started = Instant::now();
+    let mut jobs = JoinSet::new();
+    for (index, known) in reference.iter().enumerate() {
+        let client = api.clone();
+        let token = known.request.clone();
+        jobs.spawn(async move { (index, page(&client, token).await) });
+    }
+    let mut result = Replay {
+        micros: 0,
+        slowest: 0,
+        same: true,
+        rejection: None,
+    };
+    while let Some(job) = jobs.join_next().await {
+        match job {
+            Ok((index, Ok(fetched))) => {
+                result.slowest = result.slowest.max(fetched.micros);
+                result.same &= reference
+                    .get(index)
+                    .is_some_and(|known| known.ids == fetched.ids && known.next == fetched.next);
+            }
+            Ok((_, Err(code))) => {
+                result.rejection.get_or_insert(code);
+            }
+            Err(_) => {
+                result
+                    .rejection
+                    .get_or_insert_with(|| "replay task failed".to_owned());
+            }
+        }
+    }
+    result.same &= result.rejection.is_none();
+    result.micros = started.elapsed().as_micros();
+    result
+}
+
+// A parallel walk is exhaustive only when each replayed page returns the
+// continuation that requested its successor. Tokens that differ between two
+// serial walks cannot be checked that way, even if AWS still accepts them.
+fn replay_verdict(first: &[Page], second: &[Page], now: &Replay, held: &Replay) -> Check<()> {
+    if first.len() < 2 {
+        return Err("single page");
+    }
+    if !first
+        .iter()
+        .map(|page| &page.next)
+        .eq(second.iter().map(|page| &page.next))
+    {
+        return Err("tokens differ between walks");
+    }
+    if !first
+        .iter()
+        .map(|page| &page.ids)
+        .eq(second.iter().map(|page| &page.ids))
+    {
+        return Err("rows changed between walks");
+    }
+    if !now.same {
+        return Err("replayed pages differ");
+    }
+    if !held.same {
+        return Err("tokens stopped matching after the hold");
+    }
+    Ok(())
+}
+
+fn replay_row(region: &str, step: &str, micros: u128, pages: &[Page], slowest: u128, note: &str) {
+    let rows: usize = pages.iter().map(|page| page.ids.len()).sum();
+    println!(
+        "{region},{step},{micros},{},{rows},{slowest},{note}",
+        pages.len()
+    );
+}
+
+async fn replay_region(name: &str, api: &Client, hold: Duration) -> bool {
+    let limit = Duration::from_secs(120);
+    let mut walks = Vec::new();
+    for step in ["walk_1", "walk_2"] {
+        let started = Instant::now();
+        let pages = match tokio::time::timeout(limit, token_walk(api)).await {
+            Ok(Ok(pages)) => pages,
+            Ok(Err(reason)) => {
+                println!("{name},{step},,,,,{reason}");
+                return false;
+            }
+            Err(_) => {
+                println!("{name},{step},,,,,timeout");
+                return false;
+            }
+        };
+        let slowest = pages.iter().map(|page| page.micros).max().unwrap_or(0);
+        replay_row(
+            name,
+            step,
+            started.elapsed().as_micros(),
+            &pages,
+            slowest,
+            "",
+        );
+        walks.push(pages);
+    }
+    let (Some(first), Some(second)) = (walks.first(), walks.get(1)) else {
+        return false;
+    };
+    let mut replays = Vec::new();
+    for (step, wait) in [("replay_now", Duration::ZERO), ("replay_held", hold)] {
+        tokio::time::sleep(wait).await;
+        let Ok(sample) = tokio::time::timeout(limit, replay(api, first)).await else {
+            println!("{name},{step},,,,,timeout");
+            return false;
+        };
+        let note =
+            sample
+                .rejection
+                .as_deref()
+                .unwrap_or(if sample.same { "matched" } else { "differs" });
+        replay_row(name, step, sample.micros, first, sample.slowest, note);
+        replays.push(sample);
+    }
+    let (Some(now), Some(held)) = (replays.first(), replays.get(1)) else {
+        return false;
+    };
+    let verdict = replay_verdict(first, second, now, held);
+    println!("{name},verdict,,,,,{}", verdict.err().unwrap_or("parallel"));
+    verdict.is_ok()
+}
+
 #[derive(Clone, Copy)]
 enum Mode {
     Shards,
     Sizes,
     Trace,
+    Replay,
 }
 
 fn report(region: &str, label: &str, sample: &Sample, comparison: Check<()>) {
@@ -309,6 +510,9 @@ fn report(region: &str, label: &str, sample: &Sample, comparison: Check<()>) {
 // Hold one pair of references around the complete matrix. Printing their times is
 // essential: a quick rejection must never look like a sharding speedup.
 async fn region(name: String, api: Client, mode: Mode) -> bool {
+    if matches!(mode, Mode::Replay) {
+        return replay_region(&name, &api, REPLAY_HOLD).await;
+    }
     if matches!(mode, Mode::Trace) {
         let mut trace = |page, elapsed_us, rows, has_next| {
             println!("{name},{page},{elapsed_us},{rows},{has_next}");
@@ -341,7 +545,7 @@ async fn region(name: String, api: Client, mode: Mode) -> bool {
                 ));
             }
         }
-        Mode::Trace => return true,
+        Mode::Trace | Mode::Replay => return true,
     }
     let after = measure(chain(api, None, Some(50))).await;
     let mut accepted = true;
@@ -358,7 +562,9 @@ async fn region(name: String, api: Client, mode: Mode) -> bool {
 async fn main() -> Result<(), String> {
     let mut raw_args = std::env::args().skip(1);
     if raw_args.next().as_deref() != Some("--live") {
-        return Err("usage: --live [--sizes|--trace] PROFILE REGION [REGION ...]".to_owned());
+        return Err(
+            "usage: --live [--sizes|--trace|--replay] PROFILE REGION [REGION ...]".to_owned(),
+        );
     }
     let mut remaining: Vec<_> = raw_args.collect();
     let mode = match remaining.first().map(String::as_str) {
@@ -369,6 +575,10 @@ async fn main() -> Result<(), String> {
         Some("--trace") => {
             remaining.remove(0);
             Mode::Trace
+        }
+        Some("--replay") => {
+            remaining.remove(0);
+            Mode::Replay
         }
         _ => Mode::Shards,
     };
@@ -399,6 +609,8 @@ async fn main() -> Result<(), String> {
         .await;
     if matches!(mode, Mode::Trace) {
         println!("region,page,elapsed_us,rows,has_next");
+    } else if matches!(mode, Mode::Replay) {
+        println!("region,step,microseconds,pages,rows,slowest_page_us,result");
     } else {
         println!(
             "region,setting,microseconds,requests,chains,empty_continuations,rows,comparison,rejection"
@@ -420,6 +632,8 @@ async fn main() -> Result<(), String> {
     if failed {
         Err(if matches!(mode, Mode::Trace) {
             "one or more trace walks failed".to_owned()
+        } else if matches!(mode, Mode::Replay) {
+            "one or more regions must keep the serial walk".to_owned()
         } else {
             "one or more comparisons were rejected".to_owned()
         })
