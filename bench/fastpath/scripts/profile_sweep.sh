@@ -17,6 +17,16 @@ if [[ $mode == counters ]]; then
         -- "$@"
 fi
 scripts=$(dirname "$0")
+renderer_manifest="$scripts/perf-flamegraph/Cargo.toml"
+renderer_target="$scripts/perf-flamegraph/target"
+cargo build --quiet --offline --locked --manifest-path "$renderer_manifest" --target-dir "$renderer_target"
+renderer="$renderer_target/debug/perf-flamegraph"
+stage=$(mktemp -d "$out/.flamegraph.XXXXXXXX")
+cleanup_render_stage() {
+    rm -f -- "$stage/cpu.json" "$stage/cpu.html"
+    rmdir -- "$stage"
+}
+trap cleanup_render_stage EXIT
 rc=0
 perf record --all-user --user-callchains -o "$out/perf.data" \
     -e cycles:u -F 99 --call-graph dwarf,16384 -- "$@" || rc=$?
@@ -24,14 +34,16 @@ perf record --all-user --user-callchains -o "$out/perf.data" \
 # On some PIE binaries libdw reports overlapping mappings and silently emits
 # empty stacks. Detect that before interpreting the surviving subset.
 if ! perf script --no-inline -i "$out/perf.data" -F comm,ip,sym,dso |
-    python3 "$scripts/flamegraph.py" "$out" --require-complete; then
+    "$renderer" "$stage" --require-complete; then
     if ! command -v samply >/dev/null || ! command -v addr2line >/dev/null; then
         echo "Incomplete stacks. Install samply and addr2line to reprocess perf.data." >&2
         exit 1
     fi
+    rm -f -- "$stage/cpu.json" "$stage/cpu.html"
     binary=$(command -v -- "$1")
     samply import --save-only -o "$out/import.json.gz" "$out/perf.data"
     python3 "$scripts/samply_stacks.py" "$out/import.json.gz" --binary "$binary" |
-        python3 "$scripts/flamegraph.py" "$out" --require-complete
+        "$renderer" "$stage" --require-complete
 fi
+mv -- "$stage/cpu.json" "$stage/cpu.html" "$out/"
 exit "$rc"

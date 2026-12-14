@@ -142,6 +142,10 @@ tasks:
     command: [cargo, run, --offline, --locked, --manifest-path, specs/checks/Cargo.toml, --target-dir, target/formal-checks, --bin, closed-sweep-seed]
     options:
       cache: false
+  perf-flamegraph-test:
+    command: [cargo, test, --offline, --locked, --manifest-path, bench/fastpath/scripts/perf-flamegraph/Cargo.toml]
+    options:
+      cache: false
   formal-no-python:
     command: [cargo, run, --offline, --locked, --manifest-path, specs/checks/Cargo.toml, --target-dir, target/formal-checks, --bin, no-python]
   formal-export-checkpoint-shape:
