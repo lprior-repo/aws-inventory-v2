@@ -60,6 +60,10 @@ async fn http_endpoint_override_is_rejected_before_any_request() -> TestResult {
 }
 
 impl Resources {
+    pub(super) fn set_max_pages(&mut self, max_pages: u32) {
+        self.config.max_pages = max_pages;
+    }
+
     pub(super) async fn new(home: &str) -> TestResult<Self> {
         Self::with_endpoint_options(home, None, None).await
     }

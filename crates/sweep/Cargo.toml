@@ -27,6 +27,7 @@ uuid = { version = "1.29.2", features = ["v4"] }
 [features]
 default = []
 memory-shadow = ["inventory-engine/memory-shadow"]
+experimental-ec2-read-ahead = []
 
 [dev-dependencies]
 proptest.workspace = true

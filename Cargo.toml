@@ -72,6 +72,8 @@ default = []
 sweep = ["dep:inventory-aws", "dep:inventory-sweep", "dep:inventory-writer", "dep:self_cell", "inventory-aws/sweep-credentials"]
 fleet = ["sweep", "dep:inventory-fleet"]
 memory-shadow = ["sweep", "inventory-sweep/memory-shadow"]
+# Benchmark only. Keep ordinary sweeps on the exhaustive control path.
+experimental-ec2-read-ahead = ["sweep", "inventory-sweep/experimental-ec2-read-ahead"]
 
 [dependencies]
 inventory-core.workspace = true
