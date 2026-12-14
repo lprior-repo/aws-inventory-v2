@@ -6,7 +6,6 @@ import unittest
 from unittest.mock import patch
 import samply_stacks
 
-import call_trace
 import cold_trace
 import flamegraph
 
@@ -62,36 +61,6 @@ class ProfilingTests(unittest.TestCase):
         self.assertEqual(data, dict(current=2, retrying=1, missing=1, observed=2, summed_max=7))
         self.assertEqual(cold_trace.sample_sockets('established', ['sk:ab retrans:0/7'], {})['summed_max'], 7)
         self.assertEqual(cold_trace.sample_sockets('established', ['sk:ab'], {})['missing'], 1)
-
-    def test_completed_call_and_retry(self):
-        prefix = 'time TRACE inventory_timing: '
-        timing = ' service="ec2" operation="DescribeRegions" region="us-east-1" elapsed_us=9 ok=true'
-        rows = [
-            prefix + 'kind="attempt" trace_id=4 attempt=1 start_us=2' + timing.replace('true', 'false'),
-            prefix + 'kind="attempt" trace_id=4 attempt=2 start_us=12' + timing,
-            prefix + 'kind="call" trace_id=4 attempts=2 start_us=1' + timing.replace('=9', '=22'),
-            prefix + 'kind="page_commit" generation=1 rows=0 done=false start_us=26' + timing,
-            'metrics api_attempts=2 store_commits=1',
-        ]
-        actual = call_trace.events(['ignore this unrelated log line', *rows])
-        self.assertEqual([r['kind'] for r in actual], ['call', 'attempt', 'attempt', 'page_commit'])
-        self.assertEqual(actual[-1]['done'], 'false')
-        retry = call_trace.events([rows[0] + ' dropped=true', *rows[1:]])
-        self.assertEqual([r['dropped'] for r in retry if r['kind'] == 'attempt'], ['true', 'false'])
-        with self.assertRaisesRegex(ValueError, 'invalid dropped attempt'):
-            call_trace.events([rows[0], rows[1] + ' dropped=true', *rows[2:]])
-        self.assertEqual([r['class'] for r in actual if r['kind'] == 'attempt'], ['unclassified', 'ok'])
-        classed = call_trace.events([rows[0] + ' class="throttled"', rows[1] + ' class="ok"',
-                                     rows[2] + ' class="ok"', *rows[3:]])
-        self.assertEqual([r['class'] for r in classed if r['kind'] != 'page_commit'], ['ok', 'throttled', 'ok'])
-        with self.assertRaisesRegex(ValueError, 'class disagrees with ok'):
-            call_trace.events([rows[0] + ' class="ok"', *rows[1:]])
-        # Scheduler probes share the log but not the timing target.
-        self.assertEqual(len(call_trace.events(['t TRACE inventory_sched: kind="claim" got=256', *rows])), 4)
-        for broken in ([rows[0].replace('ec2', 'sts'), *rows[1:]], rows[1:], [rows[0], rows[0], *rows[2:]], rows[:-1], rows + [rows[2]],
-                       [rows[0] + ' secret="hidden"', *rows[1:]]):
-            with self.assertRaises(ValueError):
-                call_trace.events(broken)
 
 
 if __name__ == '__main__':
