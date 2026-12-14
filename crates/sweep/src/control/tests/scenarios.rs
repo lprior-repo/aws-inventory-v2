@@ -426,20 +426,24 @@ async fn control_unread_capacity_one_never_blocks_collection() -> TestResult {
     .await??;
     assert_eq!(summary.rows, 2);
     assert_eq!(summary.outcomes.complete, 3);
-    // Started occupies the only slot. All pages, scopes, Finished and
-    // both admissions must be dropped, plus at most one report per empty
-    // probe. The exact per-send counter is exercised in the unit test.
-    assert_eq!(summary.metrics.pages, 4);
-    assert_eq!(
-        summary
-            .metrics
-            .claim_calls
-            .checked_sub(summary.metrics.claim_empty),
-        Some(2)
-    );
-    const MANDATORY: u64 = 4 + 3 + 1 + 2;
-    let possible = MANDATORY.saturating_add(summary.metrics.claim_empty);
-    assert!((MANDATORY..=possible).contains(&summary.metrics.progress_dropped));
+    // The first child can be claimed while the parent is still paging.
+    // Exactly three leases are admitted, in either two or three batches.
+    let metrics = &summary.metrics;
+    if (metrics.pages, metrics.store_commits, metrics.claims) != (4, 4, 3) {
+        return Err("expected four durable pages across one parent and two children".into());
+    }
+    let batches = metrics
+        .claim_calls
+        .checked_sub(metrics.claim_empty)
+        .filter(|count| matches!(count, 2 | 3))
+        .ok_or("invalid admission count for one parent and two children")?;
+    // Started occupies the only slot. Every page, scope, Finished and
+    // nonempty admission is dropped. Empty probes report at most once each.
+    let mandatory = (4_u64 + 3 + 1).saturating_add(batches);
+    let possible = mandatory.saturating_add(metrics.claim_empty);
+    if !(mandatory..=possible).contains(&metrics.progress_dropped) {
+        return Err("dropped progress count does not match admitted batches".into());
+    }
     started(&receiver.try_recv()?);
     store.close().await;
     database.finish().await?;
