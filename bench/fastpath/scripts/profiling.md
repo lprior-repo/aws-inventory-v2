@@ -48,13 +48,14 @@ processing. Choose separate databases for cold runs. The CPU viewer uses
 available to perf. Inspect unresolved leaves in cpu.json and consult perf
 warnings about lost samples. The script checks stack headers against the
 parsed count. If perf leaves empty stacks it tries an offline Samply import
-and addr2line. Preserve the converter diagnostics for omitted frames and
+and GNU `timeout` plus `addr2line`. The Rust converter needs cached Cargo dependencies for its locked offline build. Preserve the converter diagnostics for omitted frames and
 samples. For an existing recording, rerun without calling AWS again.
 
 ```bash
 samply import --save-only -o "$out/cpu/import.json.gz" "$out/cpu/perf.data"
 mkdir -m 700 "$out/cpu-render"
-python3 "$scripts/samply_stacks.py" "$out/cpu/import.json.gz" --binary "$bin" |
+cargo build --locked --offline --manifest-path "$scripts/samply-stacks/Cargo.toml" --target-dir "$out/cpu/samply-stacks-build"
+"$out/cpu/samply-stacks-build/debug/samply-stacks" "$out/cpu/import.json.gz" --binary "$bin" |
   cargo run --quiet --offline --locked --manifest-path "$scripts/perf-flamegraph/Cargo.toml" -- "$out/cpu-render" --require-complete
 ```
 

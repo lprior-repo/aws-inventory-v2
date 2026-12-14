@@ -35,14 +35,18 @@ perf record --all-user --user-callchains -o "$out/perf.data" \
 # empty stacks. Detect that before interpreting the surviving subset.
 if ! perf script --no-inline -i "$out/perf.data" -F comm,ip,sym,dso |
     "$renderer" "$stage" --require-complete; then
-    if ! command -v samply >/dev/null || ! command -v addr2line >/dev/null; then
-        echo "Incomplete stacks. Install samply and addr2line to reprocess perf.data." >&2
+    if ! command -v samply >/dev/null || ! command -v addr2line >/dev/null ||
+        ! command -v timeout >/dev/null; then
+        echo "Incomplete stacks. Install samply, addr2line and timeout to reprocess perf.data." >&2
         exit 1
     fi
     rm -f -- "$stage/cpu.json" "$stage/cpu.html"
     binary=$(command -v -- "$1")
     samply import --save-only -o "$out/import.json.gz" "$out/perf.data"
-    python3 "$scripts/samply_stacks.py" "$out/import.json.gz" --binary "$binary" |
+    converter_manifest="$scripts/samply-stacks/Cargo.toml"
+    converter_target="$scripts/samply-stacks/target"
+    cargo build --quiet --offline --locked --manifest-path "$converter_manifest" --target-dir "$converter_target"
+    "$converter_target/debug/samply-stacks" "$out/import.json.gz" --binary "$binary" |
         "$renderer" "$stage" --require-complete
 fi
 mv -- "$stage/cpu.json" "$stage/cpu.html" "$out/"
