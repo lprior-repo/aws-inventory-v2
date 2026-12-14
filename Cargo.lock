@@ -10795,6 +10795,7 @@ dependencies = [
  "aws-smithy-types",
  "aws-types",
  "bytes",
+ "criterion",
  "flate2",
  "futures-util",
  "http",

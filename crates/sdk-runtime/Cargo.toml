@@ -39,12 +39,22 @@ tokio-util = { workspace = true, features = ["io"] }
 xmlparser = "0.13.6"
 
 [dev-dependencies]
+criterion = "=0.8.2"
+hyper = { version = "1.12.0", features = ["server", "http1", "http2"] }
 tokio-rustls = "0.26.6"
 rcgen = { version = "0.14.10", default-features = false, features = ["aws_lc_rs", "pem"] }
 loom = "0.7.2"
 proptest.workspace = true
 aws-smithy-async = "1.3.1"
 aws-smithy-runtime-api = { version = "1.21.0", features = ["test-util"] }
+
+[[bench]]
+name = "critical_path"
+harness = false
+
+[[bench]]
+name = "transport"
+harness = false
 
 [lints]
 workspace = true

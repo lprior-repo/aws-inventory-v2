@@ -1,4 +1,4 @@
-use super::super::{chain, compare_sample, sharded};
+use super::super::{chain, compare_sample, sharded, trace_chain};
 use super::peer;
 use std::error::Error;
 
@@ -116,6 +116,90 @@ async fn two_shards_dispatch_concurrently_and_match_unfiltered_payloads() -> Tes
     }
     if let Err(reason) = compare_sample(&baseline, &candidate, &baseline) {
         return Err(format!("sharded payload comparison failed: {reason}").into());
+    }
+    Ok(())
+}
+
+#[tokio::test]
+async fn trace_walk_is_unfiltered_sequential_and_reports_only_page_aggregates() -> TestResult {
+    let (api, mut peer) = peer::start().await?;
+    let job = tokio::spawn(async move {
+        let mut pages = Vec::new();
+        let mut record = |page, elapsed_us, rows, has_next| {
+            pages.push((page, elapsed_us, rows, has_next));
+        };
+        let walk = trace_chain(api, Some(50), &mut record).await;
+        (walk, pages)
+    });
+
+    let first = peer.next().await?;
+    if !first.body.contains("Action=DescribeReplaceRootVolumeTasks")
+        || !first.body.contains("MaxResults=50")
+        || first.body.contains("Filter.")
+        || first.body.contains("NextToken=")
+    {
+        return Err("trace first page was not an unfiltered size-50 request".into());
+    }
+    first.respond(&page("", Some("trace-token-a"))).await?;
+
+    let second = peer.next().await?;
+    if !second.body.contains("MaxResults=50")
+        || second.body.contains("Filter.")
+        || !second.body.contains("NextToken=trace-token-a")
+    {
+        return Err("trace did not request the next page sequentially".into());
+    }
+    second.respond(&page(MODERN, Some("trace-token-b"))).await?;
+
+    let third = peer.next().await?;
+    if !third.body.contains("MaxResults=50")
+        || third.body.contains("Filter.")
+        || !third.body.contains("NextToken=trace-token-b")
+    {
+        return Err("trace did not preserve the second continuation".into());
+    }
+    third.respond(&page("", None)).await?;
+
+    let (walk, pages) = peer::finish(job).await?;
+    if walk.rejection.is_some()
+        || walk.requests != 3
+        || walk.rows.len() != 1
+        || pages.len() != 3
+        || pages.iter().map(|row| (row.0, row.2, row.3)).collect::<Vec<_>>()
+            != [(1, 0, true), (2, 1, true), (3, 0, false)]
+    {
+        return Err("trace did not report the three page aggregates".into());
+    }
+    Ok(())
+}
+
+#[tokio::test]
+async fn trace_walk_rejects_a_repeated_continuation() -> TestResult {
+    let (api, mut peer) = peer::start().await?;
+    let job = tokio::spawn(async move {
+        let mut pages = Vec::new();
+        let walk = trace_chain(api, Some(50), &mut |page, elapsed_us, rows, has_next| {
+            pages.push((page, elapsed_us, rows, has_next));
+        })
+        .await;
+        (walk, pages)
+    });
+    let first = peer.next().await?;
+    if first.body.contains("Filter.") || !first.body.contains("MaxResults=50") {
+        return Err("trace repeated-token first request was not unfiltered".into());
+    }
+    first.respond(&page("", Some("same-token"))).await?;
+    let second = peer.next().await?;
+    if !second.body.contains("NextToken=same-token") {
+        return Err("trace did not send the first continuation".into());
+    }
+    second.respond(&page("", Some("same-token"))).await?;
+    let (walk, pages) = peer::finish(job).await?;
+    if walk.rejection.as_deref() != Some("repeated continuation token")
+        || walk.requests != 2
+        || pages.len() != 2
+    {
+        return Err("trace accepted a repeated continuation".into());
     }
     Ok(())
 }

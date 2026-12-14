@@ -2,6 +2,7 @@
 //! `cargo run -p inventory-harness --no-default-features --features ec2-benchmark`
 //! `--example ec2_root_task_shards -- --live PROFILE REGION [REGION ...]`
 //! Add `--sizes` after `--live` to compare unfiltered sizes 1, 25, and omitted.
+//! Use `--trace` after `--live` for per-page timing of unfiltered MaxResults=50 walks.
 //! The candidate matrix is bracketed by unfiltered MaxResults=50 references.
 //! Regions and their shards run independently. A match requires parity and a lower elapsed time than both references.
 //! Tokens, task IDs, credentials, and row payloads are never printed.
@@ -115,6 +116,23 @@ fn matches_filter(filter: &Filter, instance_id: Option<&str>) -> bool {
 }
 
 async fn chain(api: Client, filter: Option<Filter>, max_results: Option<i32>) -> Walk {
+    chain_inner(api, filter, max_results, None).await
+}
+
+async fn trace_chain(
+    api: Client,
+    max_results: Option<i32>,
+    trace: &mut (impl FnMut(usize, u128, usize, bool) + Send),
+) -> Walk {
+    chain_inner(api, None, max_results, Some(trace)).await
+}
+
+async fn chain_inner(
+    api: Client,
+    filter: Option<Filter>,
+    max_results: Option<i32>,
+    mut trace: Option<&mut (dyn FnMut(usize, u128, usize, bool) + Send)>,
+) -> Walk {
     let mut walk = Walk {
         chains: 1,
         ..Walk::default()
@@ -123,6 +141,7 @@ async fn chain(api: Client, filter: Option<Filter>, max_results: Option<i32>) ->
     let mut token = None;
     loop {
         walk.requests = walk.requests.saturating_add(1);
+        let page_started = trace.as_ref().map(|_| Instant::now());
         let response = match api
             .describe_replace_root_volume_tasks()
             .set_max_results(max_results)
@@ -140,6 +159,15 @@ async fn chain(api: Client, filter: Option<Filter>, max_results: Option<i32>) ->
             }
         };
         let rows = response.replace_root_volume_tasks.unwrap_or_default();
+        if let Some(trace) = trace.as_deref_mut() {
+            let elapsed = page_started.map_or(0, |started| started.elapsed().as_micros());
+            trace(
+                walk.requests,
+                elapsed,
+                rows.len(),
+                response.next_token.is_some(),
+            );
+        }
         let empty = rows.is_empty();
         for row in rows {
             if let Some(filter) = &filter
@@ -249,6 +277,7 @@ fn verdict(before: &Sample, candidate: &Sample, after: &Sample) -> Check<()> {
 enum Mode {
     Shards,
     Sizes,
+    Trace,
 }
 
 fn report(region: &str, label: &str, sample: &Sample, comparison: Check<()>) {
@@ -280,6 +309,17 @@ fn report(region: &str, label: &str, sample: &Sample, comparison: Check<()>) {
 // Hold one pair of references around the complete matrix. Printing their times is
 // essential: a quick rejection must never look like a sharding speedup.
 async fn region(name: String, api: Client, mode: Mode) -> bool {
+    if matches!(mode, Mode::Trace) {
+        let mut trace = |page, elapsed_us, rows, has_next| {
+            println!("{name},{page},{elapsed_us},{rows},{has_next}");
+        };
+        let sample = measure(trace_chain(api, Some(50), &mut trace)).await;
+        if let Some(reason) = sample.walk.rejection {
+            eprintln!("trace rejected for {name}: {reason}");
+            return false;
+        }
+        return true;
+    }
     let before = measure(chain(api.clone(), None, Some(50))).await;
     report(&name, "reference", &before, Ok(()));
     let mut samples = Vec::new();
@@ -301,6 +341,7 @@ async fn region(name: String, api: Client, mode: Mode) -> bool {
                 ));
             }
         }
+        Mode::Trace => return true,
     }
     let after = measure(chain(api, None, Some(50))).await;
     let mut accepted = true;
@@ -317,14 +358,19 @@ async fn region(name: String, api: Client, mode: Mode) -> bool {
 async fn main() -> Result<(), String> {
     let mut raw_args = std::env::args().skip(1);
     if raw_args.next().as_deref() != Some("--live") {
-        return Err("usage: --live [--sizes] PROFILE REGION [REGION ...]".to_owned());
+        return Err("usage: --live [--sizes|--trace] PROFILE REGION [REGION ...]".to_owned());
     }
     let mut remaining: Vec<_> = raw_args.collect();
-    let mode = if remaining.first().is_some_and(|arg| arg == "--sizes") {
-        remaining.remove(0);
-        Mode::Sizes
-    } else {
-        Mode::Shards
+    let mode = match remaining.first().map(String::as_str) {
+        Some("--sizes") => {
+            remaining.remove(0);
+            Mode::Sizes
+        }
+        Some("--trace") => {
+            remaining.remove(0);
+            Mode::Trace
+        }
+        _ => Mode::Shards,
     };
     let mut args = remaining.into_iter();
     let profile = args
@@ -351,9 +397,13 @@ async fn main() -> Result<(), String> {
         .retry_config(RetryConfig::standard().with_max_attempts(1))
         .load()
         .await;
-    println!(
-        "region,setting,microseconds,requests,chains,empty_continuations,rows,comparison,rejection"
-    );
+    if matches!(mode, Mode::Trace) {
+        println!("region,page,elapsed_us,rows,has_next");
+    } else {
+        println!(
+            "region,setting,microseconds,requests,chains,empty_continuations,rows,comparison,rejection"
+        );
+    }
     let mut jobs = JoinSet::new();
     for name in regions {
         let client = Client::from_conf(
@@ -368,7 +418,11 @@ async fn main() -> Result<(), String> {
         failed |= !matches!(job, Ok(true));
     }
     if failed {
-        Err("one or more comparisons were rejected".to_owned())
+        Err(if matches!(mode, Mode::Trace) {
+            "one or more trace walks failed".to_owned()
+        } else {
+            "one or more comparisons were rejected".to_owned()
+        })
     } else {
         Ok(())
     }
