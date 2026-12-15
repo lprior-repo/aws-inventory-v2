@@ -30,6 +30,29 @@ async fn fill_pace(gate: &DialGate) {
     }
 }
 
+#[tokio::test(start_paused = true)]
+async fn cancelled_head_and_tail_leave_the_oldest_survivor_after_origin_reuse() -> TestResult {
+    let turn = Arc::new(super::Turnstile::default());
+    let owner = turn.enqueue("released".into()).await;
+    owner.wait().await;
+    let head = turn.enqueue("busy".into()).await;
+    let other = turn.enqueue("other".into()).await;
+    let survivor = turn.enqueue("busy".into()).await;
+    let tail = turn.enqueue("busy".into()).await;
+    let last = turn.enqueue("busy".into()).await;
+    drop(tail);
+    drop(head);
+    drop(owner);
+    for ticket in [other, survivor, last] {
+        tokio::time::timeout(Duration::from_secs(1), ticket.wait()).await?;
+        ticket.finish();
+    }
+    ensure(
+        turn.waiting() == 0,
+        "cancelled turns consumed queue capacity",
+    )
+}
+
 #[tokio::test]
 async fn ordered_index_dispatches_eight_thousand_tickets_across_four_thousand_origins() -> TestResult
 {
@@ -203,7 +226,7 @@ async fn dropping_queued_dials_removes_all_turnstile_demand() -> TestResult {
     )?;
     let state = super::lock(&gate.turn.state);
     ensure(
-        state.locations.is_empty(),
+        state.queued == 0 && state.order.is_empty(),
         "cancelled dials remained queued",
     )?;
     ensure(state.demand_total == 0, "cancelled dials left stale demand")?;
