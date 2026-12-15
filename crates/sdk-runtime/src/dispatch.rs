@@ -65,13 +65,48 @@ struct Entry {
     release: oneshot::Sender<bool>,
 }
 
+#[derive(Default)]
+struct Queue {
+    lanes: BTreeMap<u8, BTreeMap<(Class, u64), Entry>>,
+    len: usize,
+}
+
+impl Queue {
+    fn insert(&mut self, (class, lane, sequence): Slot, entry: Entry) {
+        let old = self
+            .lanes
+            .entry(lane)
+            .or_default()
+            .insert((class, sequence), entry);
+        self.len = self.len.saturating_add(usize::from(old.is_none()));
+    }
+
+    fn remove(&mut self, &(class, lane, sequence): &Slot) -> Option<Entry> {
+        let entries = self.lanes.get_mut(&lane)?;
+        let entry = entries.remove(&(class, sequence))?;
+        self.len = self.len.saturating_sub(1);
+        if entries.is_empty() {
+            self.lanes.remove(&lane);
+        }
+        Some(entry)
+    }
+
+    fn is_empty(&self) -> bool {
+        self.lanes.is_empty()
+    }
+
+    fn len(&self) -> usize {
+        self.len
+    }
+}
+
 struct State {
     families: Vec<Family>,
     interned: HashMap<u64, u32>,
     located: HashMap<u64, u8>,
     next_region: u8,
     activity: [u32; REGIONS],
-    queue: BTreeMap<Slot, Entry>,
+    queue: Queue,
     next_sequence: u64,
     next_departure: Instant,
     driving: bool,
@@ -176,7 +211,7 @@ impl Gate {
                     located: HashMap::new(),
                     next_region: 0,
                     activity: [0; REGIONS],
-                    queue: BTreeMap::new(),
+                    queue: Queue::default(),
                     next_sequence: 0,
                     next_departure: now,
                     driving: false,
@@ -333,28 +368,23 @@ impl State {
     }
 
     fn next_slot(&self) -> Option<Slot> {
-        let (first, _) = self.queue.first_key_value()?;
-        if first.0 != Class::Empty {
-            return Some(*first);
-        }
         let mut best: Option<(u32, Slot)> = None;
-        for region in 0..=self.next_region.min(SHARED_REGION) {
-            let from = (Class::Empty, region, u64::MIN);
-            let to = (Class::Empty, region, u64::MAX);
-            let Some((held, _)) = self.queue.range(from..=to).next() else {
-                continue;
-            };
+        for (&region, entries) in &self.queue.lanes {
+            let (&(class, sequence), _) = entries.first_key_value()?;
+            let held = (class, region, sequence);
+            if class != Class::Empty {
+                return Some(held);
+            }
             let score = self.activity.get(usize::from(region)).copied().unwrap_or(0);
-            if best.is_none_or(|(top, slot)| score > top || (score == top && held.2 < slot.2)) {
-                best = Some((score, *held));
+            if best.is_none_or(|(top, slot)| score > top || (score == top && sequence < slot.2)) {
+                best = Some((score, held));
             }
         }
         best.map(|(_, slot)| slot)
     }
 
     fn family_mut(&mut self, id: Option<u32>) -> Option<&mut Family> {
-        let index = usize::try_from(id?).ok()?;
-        self.families.get_mut(index)
+        self.family_queue(id).map(|(family, _)| family)
     }
 
     fn depart(&mut self, now: Instant) {
@@ -438,8 +468,7 @@ impl State {
     }
 
     fn promote(&mut self, id: Option<u32>) {
-        let mut moved = Vec::new();
-        if let Some(family) = self.family_mut(id) {
+        if let Some((family, queue)) = self.family_queue(id) {
             if family.standing != Standing::Unknown {
                 return;
             }
@@ -450,26 +479,25 @@ impl State {
                 if *class == Class::Unknown {
                     *class = Class::Probe;
                     family.probes = family.probes.saturating_add(1);
-                    moved.push((*region, *sequence));
+                    Self::requeue(queue, Class::Unknown, Class::Probe, *region, *sequence);
                 }
             }
         }
-        for (region, sequence) in moved {
-            self.requeue(Class::Unknown, Class::Probe, region, sequence);
-        }
     }
 
-    fn requeue(&mut self, from: Class, to: Class, region: u8, sequence: u64) {
-        if from != to
-            && let Some(entry) = self.queue.remove(&slot(from, region, sequence))
-        {
-            self.queue.insert(slot(to, region, sequence), entry);
+    fn family_queue(&mut self, id: Option<u32>) -> Option<(&mut Family, &mut Queue)> {
+        let index = usize::try_from(id?).ok()?;
+        Some((self.families.get_mut(index)?, &mut self.queue))
+    }
+
+    fn requeue(queue: &mut Queue, from: Class, to: Class, region: u8, sequence: u64) {
+        if let Some(entry) = queue.remove(&slot(from, region, sequence)) {
+            queue.insert(slot(to, region, sequence), entry);
         }
     }
 
     fn reclass(&mut self, id: Option<u32>, standing: Standing) {
-        let mut moves = Vec::new();
-        if let Some(family) = self.family_mut(id) {
+        if let Some((family, queue)) = self.family_queue(id) {
             family.standing = standing;
             family.probes = 0;
             for (sequence, (class, lane, region)) in &mut family.waiting {
@@ -481,13 +509,10 @@ impl State {
                     (Standing::Unknown, Lane::Normal) => *class,
                 };
                 if target != *class {
-                    moves.push((*class, target, *region, *sequence));
+                    Self::requeue(queue, *class, target, *region, *sequence);
                     *class = target;
                 }
             }
-        }
-        for (from, to, region, sequence) in moves {
-            self.requeue(from, to, region, sequence);
         }
     }
 
