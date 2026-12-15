@@ -1,0 +1,356 @@
+mod bodies;
+mod model;
+
+use std::collections::BTreeMap;
+use std::fmt::Write as _;
+use std::sync::OnceLock;
+
+use inventory_core::catalog::Catalog;
+use inventory_core::catalog::runtime::RuntimeProtocol;
+use inventory_core::record::{FieldId, Key, MemberExclusions, Value};
+
+use super::{decode_payload, decode_root};
+use crate::Services;
+use crate::decode::DecodeContext;
+use crate::ir::{ServiceIr, ShapeIr, ShapeKind};
+
+type TestResult<T> = Result<T, Box<dyn std::error::Error>>;
+
+type Case = (&'static str, &'static str, &'static str);
+
+#[derive(Default)]
+struct Report(usize);
+
+impl Report {
+    fn check(&mut self, label: &str, actual: &str, expected: &str) {
+        if actual != expected {
+            self.0 = self.0.saturating_add(1);
+            eprintln!("MISMATCH {label}\n  actual:   {actual}\n  expected: {expected}");
+        }
+    }
+
+    fn contains(&mut self, label: &str, actual: &str, fragment: &str) {
+        if !actual.contains(fragment) {
+            self.0 = self.0.saturating_add(1);
+            eprintln!("MISSING {label}\n  actual:   {actual}\n  fragment: {fragment}");
+        }
+    }
+
+    fn finish(self) -> TestResult<()> {
+        if self.0 == 0 {
+            return Ok(());
+        }
+        Err(format!("{} mismatched cases", self.0).into())
+    }
+}
+
+fn render(
+    service: &ServiceIr,
+    shape: &ShapeIr,
+    value: &Value,
+    out: &mut String,
+) -> TestResult<()> {
+    match (&shape.kind, value) {
+        (ShapeKind::Structure | ShapeKind::Union, Value::Map(fields)) => {
+            render_fields(service, shape, fields, out)?;
+        }
+        (ShapeKind::List(list), Value::List(items)) => {
+            let target = service.shape(list.element.target)?;
+            out.push('[');
+            for (index, item) in items.iter().enumerate() {
+                if index > 0 {
+                    out.push(',');
+                }
+                render(service, target, item, out)?;
+            }
+            out.push(']');
+        }
+        (ShapeKind::Map(map), Value::Map(entries)) => {
+            let target = service.shape(map.value.target)?;
+            out.push('<');
+            for (index, (key, item)) in entries.iter().enumerate() {
+                let Key::Name(name) = key else {
+                    return Err("field key inside a map".into());
+                };
+                if index > 0 {
+                    out.push(',');
+                }
+                write!(out, "{name}:")?;
+                render(service, target, item, out)?;
+            }
+            out.push('>');
+        }
+        _ => render_scalar(shape, value, out)?,
+    }
+    Ok(())
+}
+
+fn render_scalar(shape: &ShapeIr, value: &Value, out: &mut String) -> TestResult<()> {
+    match value {
+        Value::Null => out.push_str("null"),
+        Value::Bool(flag) => write!(out, "{flag}")?,
+        Value::Int(number) => write!(out, "{number}")?,
+        Value::Float(number) => write!(out, "f{}", number.to_f64())?,
+        Value::Text(text) => write!(out, "{text:?}")?,
+        Value::Bytes(bytes) => write!(out, "b{bytes:?}")?,
+        Value::Time(time) => write!(out, "t{}.{}", time.seconds(), time.nanoseconds())?,
+        _ => return Err(format!("{} holds {value:?}", shape.name).into()),
+    }
+    Ok(())
+}
+
+fn render_fields(
+    service: &ServiceIr,
+    shape: &ShapeIr,
+    fields: &BTreeMap<Key, Value>,
+    out: &mut String,
+) -> TestResult<()> {
+    let mut named = Vec::new();
+    for (key, value) in fields {
+        let Key::Field(field) = key else {
+            return Err("name key inside a structure".into());
+        };
+        let (_, member) = shape
+            .member_by_field(*field)
+            .ok_or("field outside the shape")?;
+        let mut text = String::new();
+        render(service, service.shape(member.target)?, value, &mut text)?;
+        named.push((member.name.as_ref(), text));
+    }
+    named.sort_unstable();
+    out.push('{');
+    for (index, (name, text)) in named.iter().enumerate() {
+        if index > 0 {
+            out.push(',');
+        }
+        write!(out, "{name}={text}")?;
+    }
+    out.push('}');
+    Ok(())
+}
+
+fn find_shape<'a>(service: &'a ServiceIr, name: &str) -> TestResult<&'a ShapeIr> {
+    let qualified = format!("#{name}");
+    service
+        .shapes
+        .iter()
+        .find(|shape| shape.name.as_ref() == name || shape.name.ends_with(&qualified))
+        .ok_or_else(|| format!("shape {name} absent").into())
+}
+
+fn root(context: &DecodeContext<'_>, operation: &str, body: &str) -> TestResult<String> {
+    let operation = context
+        .service
+        .operation(operation)
+        .ok_or_else(|| format!("operation {operation} absent"))?;
+    let shape = context.service.shape(operation.output)?;
+    match decode_root(context, operation, body.as_bytes()) {
+        Ok(fields) => {
+            let mut out = String::new();
+            render_fields(context.service, shape, &fields, &mut out)?;
+            Ok(out)
+        }
+        Err(error) => Ok(format!("ERR {error}")),
+    }
+}
+
+fn payload(
+    context: &DecodeContext<'_>,
+    holder: &str,
+    member: &str,
+    body: &str,
+) -> TestResult<String> {
+    let holder = find_shape(context.service, holder)?;
+    let (_, member) = holder
+        .member_by_name(member)
+        .ok_or_else(|| format!("member {member} absent"))?;
+    let target = context.service.shape(member.target)?;
+    Ok(match decode_payload(context, member, body.as_bytes()) {
+        Ok(Some(value)) => {
+            let mut out = String::new();
+            render(context.service, target, &value, &mut out)?;
+            out
+        }
+        Ok(None) => "NONE".to_owned(),
+        Err(error) => format!("ERR {error}"),
+    })
+}
+
+fn excluding(fields: &[u32]) -> TestResult<MemberExclusions> {
+    let mut excluded = Vec::new();
+    for field in fields {
+        excluded.push(FieldId::new(*field)?);
+    }
+    Ok(MemberExclusions::new(excluded)?)
+}
+
+fn run(service: &ServiceIr, excluded: &[u32], cases: &[Case]) -> TestResult<()> {
+    let context = DecodeContext::new(service, excluding(excluded)?);
+    let mut report = Report::default();
+    for (operation, body, expected) in cases {
+        report.check(body, &root(&context, operation, body)?, expected);
+    }
+    report.finish()
+}
+
+fn run_payload(service: &ServiceIr, excluded: &[u32], cases: &[Case]) -> TestResult<()> {
+    let context = DecodeContext::new(service, excluding(excluded)?);
+    let mut report = Report::default();
+    for (member, body, expected) in cases {
+        report.check(body, &payload(&context, "Holder", member, body)?, expected);
+    }
+    report.finish()
+}
+
+#[test]
+fn rest_xml_decodes_every_shape_kind() -> TestResult<()> {
+    let service = model::service("example", RuntimeProtocol::RestXml)?;
+    run(&service, &[], bodies::SCALAR_CASES)?;
+    run(&service, &[], bodies::COLLECTION_CASES)?;
+    run(&service, &[], bodies::STRUCTURE_CASES)?;
+    run(&service, &[], bodies::UNION_CASES)
+}
+
+#[test]
+fn rest_xml_reports_reference_error_texts() -> TestResult<()> {
+    let service = model::service("example", RuntimeProtocol::RestXml)?;
+    run(&service, &[], bodies::ERROR_CASES)
+}
+
+#[test]
+fn exclusions_skip_members_at_every_depth() -> TestResult<()> {
+    let service = model::service("example", RuntimeProtocol::RestXml)?;
+    run(&service, &[212, 202, 101, 111, 102, 207], bodies::EXCLUSION_CASES)?;
+    run_payload(&service, &[301], &[("Body", "<Leaf><Name>n</Name></Leaf>", "NONE")])
+}
+
+#[test]
+fn nesting_is_bounded_by_the_record_depth_limit() -> TestResult<()> {
+    let service = model::service("example", RuntimeProtocol::RestXml)?;
+    let context = DecodeContext::new(&service, MemberExclusions::default());
+    let chain = |links: usize| {
+        format!(
+            "<Result><Node>{}<Label>x</Label>{}</Node></Result>",
+            "<Next>".repeat(links),
+            "</Next>".repeat(links)
+        )
+    };
+    let deepest = format!(
+        "{{Node={}{{Label=\"x\"}}{}}}",
+        "{Next=".repeat(32),
+        "}".repeat(32)
+    );
+    let mut report = Report::default();
+    report.check("32 links", &root(&context, "Everything", &chain(32))?, &deepest);
+    report.check(
+        "33 links",
+        &root(&context, "Everything", &chain(33))?,
+        "ERR output nesting exceeds record depth limit",
+    );
+    report.finish()
+}
+
+#[test]
+fn query_protocols_unwrap_their_response_elements() -> TestResult<()> {
+    let query = model::service("example", RuntimeProtocol::AwsQuery)?;
+    run(&query, &[], bodies::AWS_QUERY_CASES)?;
+    let ec2 = model::service("example", RuntimeProtocol::Ec2Query)?;
+    run(&ec2, &[], bodies::EC2_QUERY_CASES)
+}
+
+#[test]
+fn rest_xml_roots_follow_the_generated_deserializers() -> TestResult<()> {
+    let service = model::service("example", RuntimeProtocol::RestXml)?;
+    run(&service, &[], bodies::ROOT_CASES)?;
+    let s3 = model::service("s3", RuntimeProtocol::RestXml)?;
+    run(&s3, &[], bodies::S3_ROOT_CASES)?;
+    let json = model::service("example", RuntimeProtocol::RestJson1)?;
+    run(&json, &[], bodies::FOREIGN_CASES)
+}
+
+#[test]
+fn payload_members_decode_the_document_element() -> TestResult<()> {
+    let service = model::service("example", RuntimeProtocol::RestXml)?;
+    run_payload(&service, &[], bodies::PAYLOAD_CASES)
+}
+
+#[test]
+fn cloudfront_follows_the_schema_deserializer() -> TestResult<()> {
+    let service = model::service("cloudfront", RuntimeProtocol::RestXml)?;
+    run(&service, &[], bodies::SCHEMA_CASES)?;
+    run_payload(&service, &[], bodies::SCHEMA_PAYLOAD_CASES)
+}
+
+static CATALOG: OnceLock<Vec<u8>> = OnceLock::new();
+
+fn services() -> TestResult<Services> {
+    let bytes = match CATALOG.get() {
+        Some(bytes) => bytes,
+        None => {
+            let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+                .join("../../catalog/aws-api.catalog");
+            let read = std::fs::read(path)?;
+            CATALOG.get_or_init(|| read)
+        }
+    };
+    Ok(Services::new(Catalog::open(bytes)?)?)
+}
+
+fn real_context<'a>(
+    services: &'a Services,
+    service: &str,
+    excluded: &[(&str, &str)],
+) -> TestResult<DecodeContext<'a>> {
+    let service = services.get(service)?;
+    let mut fields = Vec::new();
+    for (shape, member) in excluded {
+        let (_, member) = find_shape(service, shape)?
+            .member_by_name(member)
+            .ok_or_else(|| format!("member {member} absent"))?;
+        fields.push(member.field);
+    }
+    Ok(DecodeContext::new(service, MemberExclusions::new(fields)?))
+}
+
+#[test]
+fn real_query_response_bodies_decode() -> TestResult<()> {
+    let services = services()?;
+    let mut report = Report::default();
+    for (service, operation, body, expected) in bodies::REAL_CASES {
+        let context = real_context(&services, service, &[])?;
+        report.check(operation, &root(&context, operation, body)?, expected);
+    }
+    let excluded = [
+        ("DescribeInstancesResult", "NextToken"),
+        ("Instance", "Tags"),
+    ];
+    let context = real_context(&services, "ec2", &excluded)?;
+    let expected = bodies::EC2_INSTANCES
+        .replace(bodies::EC2_NEXT_TOKEN, "")
+        .replace(bodies::EC2_TAGS, "");
+    report.check(
+        "DescribeInstances with exclusions",
+        &root(&context, "DescribeInstances", bodies::EC2_INSTANCES_BODY)?,
+        &expected,
+    );
+    report.finish()
+}
+
+#[test]
+fn real_cloudfront_payload_decodes() -> TestResult<()> {
+    let services = services()?;
+    let context = real_context(&services, "cloudfront", &[])?;
+    let actual = payload(
+        &context,
+        "ListDistributionsResult",
+        "DistributionList",
+        bodies::CLOUDFRONT_BODY,
+    )?;
+    let mut report = Report::default();
+    for fragment in bodies::CLOUDFRONT_FRAGMENTS {
+        report.contains("ListDistributions", &actual, fragment);
+    }
+    let empty = payload(&context, "ListDistributionsResult", "DistributionList", "")?;
+    report.check("empty payload", &empty, "NONE");
+    report.finish()
+}
