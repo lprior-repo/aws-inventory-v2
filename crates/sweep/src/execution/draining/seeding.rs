@@ -14,14 +14,9 @@ pub(in crate::execution) async fn seed_enumerations(
     regions: &[Region],
     resolve_ahead: impl FnOnce(std::collections::BTreeSet<String>),
 ) -> Result<RootCounts, SweepError> {
-    let work = enumeration_work(context, sweep, regions)?;
+    let (work, hosts) = enumeration_work(context, sweep, regions)?;
     if context.bootstrap.config.endpoint.is_none() {
-        resolve_ahead(endpoint_hosts(
-            context.bootstrap.catalog,
-            context.bootstrap.resolved_endpoints,
-            context.bootstrap.home,
-            &work,
-        ));
+        resolve_ahead(hosts);
     }
     let mut counts = RootCounts::default();
     for root in &work {
@@ -49,48 +44,46 @@ pub(in crate::execution) async fn seed_enumerations(
     Ok(counts)
 }
 
-fn endpoint_hosts(
+fn add_endpoint_host(
+    hosts: &mut std::collections::BTreeSet<String>,
     catalog: &RuntimeCatalog<'_>,
     endpoints: &super::super::resolved_endpoints::ResolvedEndpoints,
     home: &RegionId,
-    work: &[WorkSpec],
-) -> std::collections::BTreeSet<String> {
-    let mut hosts = std::collections::BTreeSet::new();
-    for root in work.iter().filter(|root| !root.is_region_unavailable()) {
-        let scope = root.scope();
-        let Some(plan) = catalog.lookup(scope.service().as_str(), scope.operation().as_str())
-        else {
-            continue;
-        };
-        let Ok(region) =
-            super::super::routing::request_region(plan, scope.region(), home, scope.branch())
-        else {
-            continue;
-        };
-        let Ok(endpoint) = endpoints.resolve(catalog, plan, &region) else {
-            continue;
-        };
-        let host = endpoint
-            .url
-            .strip_prefix("https://")
-            .and_then(|rest| rest.split(['/', ':']).next())
-            .filter(|host| !host.is_empty());
-        if let Some(host) = host
-            && !hosts.contains(host)
-        {
-            hosts.insert(host.to_owned());
-        }
+    plan: &CallablePlan<'_>,
+    root: &WorkSpec,
+) {
+    if root.is_region_unavailable() {
+        return;
     }
-    hosts
+    let scope = root.scope();
+    let Ok(region) =
+        super::super::routing::request_region(plan, scope.region(), home, scope.branch())
+    else {
+        return;
+    };
+    let Ok(endpoint) = endpoints.resolve(catalog, plan, &region) else {
+        return;
+    };
+    let host = endpoint
+        .url
+        .strip_prefix("https://")
+        .and_then(|rest| rest.split(['/', ':']).next())
+        .filter(|host| !host.is_empty());
+    if let Some(host) = host
+        && !hosts.contains(host)
+    {
+        hosts.insert(host.to_owned());
+    }
 }
 
 fn enumeration_work(
     context: &RuntimeContext<'_, '_, impl CredentialSource, impl InventoryStore>,
     sweep: &SweepId,
     regions: &[Region],
-) -> Result<Vec<WorkSpec>, SweepError> {
+) -> Result<(Vec<WorkSpec>, std::collections::BTreeSet<String>), SweepError> {
     let mut work = Vec::new();
     let mut priorities = Vec::new();
+    let mut hosts = std::collections::BTreeSet::new();
     let standalone = context.page_slots.is_none_or(|slots| slots.standalone);
     let cooling = context.bootstrap.executor.cooling_buckets()?;
     let aws_endpoint = context.bootstrap.config.endpoint.is_none();
@@ -114,6 +107,14 @@ fn enumeration_work(
         for root in work.iter_mut().skip(start) {
             if aws_endpoint {
                 mark_work_availability(root, plan)?;
+                add_endpoint_host(
+                    &mut hosts,
+                    context.bootstrap.catalog,
+                    context.bootstrap.resolved_endpoints,
+                    context.bootstrap.home,
+                    plan,
+                    root,
+                );
             }
             let priority = if root.is_region_unavailable()
                 || !priority_root(plan, root.scope(), &context.consumers, standalone, &cooling)
@@ -133,7 +134,7 @@ fn enumeration_work(
             root.prioritize_cold_start();
         }
     }
-    Ok(work)
+    Ok((work, hosts))
 }
 
 #[derive(Clone, Copy, Eq, PartialEq)]
@@ -453,20 +454,31 @@ mod tests {
         let sweep = SweepId::new("resolve-ahead".to_owned())?;
         let regions = [Region::parse("us-east-1")?, Region::parse("us-west-2")?];
         let mut work = Vec::new();
+        let endpoints = Default::default();
+        let mut hosts = std::collections::BTreeSet::new();
+        let mut unavailable_hosts = std::collections::BTreeSet::new();
         for plan in catalog.plans() {
+            let start = work.len();
             append_plan_work(&account, &home, &sweep, plan, &regions, &mut work)?;
+            for root in work.iter_mut().skip(start) {
+                add_endpoint_host(&mut hosts, &catalog, &endpoints, &home, plan, root);
+                root.mark_region_unavailable();
+                add_endpoint_host(
+                    &mut unavailable_hosts,
+                    &catalog,
+                    &endpoints,
+                    &home,
+                    plan,
+                    root,
+                );
+            }
         }
         assert!(work.len() > 1);
-        let endpoints = Default::default();
-        let hosts = endpoint_hosts(&catalog, &endpoints, &home, &work);
         assert_eq!(
             hosts.iter().map(String::as_str).collect::<Vec<_>>(),
             ["regional.example.test"]
         );
-        for root in &mut work {
-            root.mark_region_unavailable();
-        }
-        assert!(endpoint_hosts(&catalog, &endpoints, &home, &work).is_empty());
+        assert!(unavailable_hosts.is_empty());
         Ok(())
     }
 
