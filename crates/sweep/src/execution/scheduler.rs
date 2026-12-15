@@ -7,10 +7,40 @@ mod claim_capacity;
 pub(super) use claim_capacity::MAX_CLAIM;
 use claim_capacity::{claim_limit, has_claim_capacity};
 
+const EMPTY_CLAIM_RECHECK_INTERVAL: std::time::Duration = std::time::Duration::from_millis(250);
+
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum ClaimAvailability {
     MayHaveWork,
-    Empty,
+    Empty {
+        generation: u64,
+        claimed_at: tokio::time::Instant,
+    },
+}
+
+pub(super) trait PageOutcome {
+    fn into_parts(self) -> (SweepSummary, bool);
+    fn work_available(&self) -> bool;
+}
+
+impl PageOutcome for SweepSummary {
+    fn into_parts(self) -> (SweepSummary, bool) {
+        (self, false)
+    }
+
+    fn work_available(&self) -> bool {
+        false
+    }
+}
+
+impl PageOutcome for (SweepSummary, bool) {
+    fn into_parts(self) -> (SweepSummary, bool) {
+        self
+    }
+
+    fn work_available(&self) -> bool {
+        self.1
+    }
 }
 
 enum ScheduleOutcome {
@@ -22,6 +52,7 @@ struct ScheduleState {
     availability: ClaimAvailability,
     outcome: ScheduleOutcome,
     summary: SweepSummary,
+    work_version: u64,
 }
 
 impl Default for ScheduleState {
@@ -30,6 +61,7 @@ impl Default for ScheduleState {
             availability: ClaimAvailability::MayHaveWork,
             outcome: ScheduleOutcome::Running,
             summary: SweepSummary::default(),
+            work_version: 0,
         }
     }
 }
@@ -40,22 +72,67 @@ impl ScheduleState {
             && self.availability == ClaimAvailability::MayHaveWork
     }
 
-    fn failed(&self) -> bool {
-        matches!(&self.outcome, ScheduleOutcome::Failed(_))
+    fn refresh_generation(&mut self, generation: u64) {
+        if matches!(
+            self.availability,
+            ClaimAvailability::Empty {
+                generation: claimed_generation,
+                ..
+            } if claimed_generation != generation
+        ) {
+            self.availability = ClaimAvailability::MayHaveWork;
+        }
     }
 
-    fn record_page(&mut self, result: Result<SweepSummary, SweepError>) {
-        self.availability = ClaimAvailability::MayHaveWork;
+    fn record_page(
+        &mut self,
+        result: Result<impl PageOutcome, SweepError>,
+        generation: u64,
+        now: tokio::time::Instant,
+        pages_remain: bool,
+    ) {
+        self.refresh_generation(generation);
+        if let Ok(page) = result.as_ref() {
+            if page.work_available() {
+                self.work_version = self.work_version.saturating_add(1);
+                self.availability = ClaimAvailability::MayHaveWork;
+            } else if pages_remain
+                && matches!(
+                    self.availability,
+                    ClaimAvailability::Empty { claimed_at, .. }
+                        if now.saturating_duration_since(claimed_at)
+                            >= EMPTY_CLAIM_RECHECK_INTERVAL
+                )
+            {
+                self.availability = ClaimAvailability::MayHaveWork;
+            }
+        }
         if matches!(&self.outcome, ScheduleOutcome::Running)
-            && let Err(error) = result.and_then(|page| add_writes(&mut self.summary, page))
+            && let Err(error) = result
+                .map(PageOutcome::into_parts)
+                .and_then(|(page, _)| add_writes(&mut self.summary, page))
         {
             self.outcome = ScheduleOutcome::Failed(error);
         }
     }
 
-    fn record_claim(&mut self, empty: bool) {
-        self.availability = if empty {
-            ClaimAvailability::Empty
+    fn failed(&self) -> bool {
+        matches!(&self.outcome, ScheduleOutcome::Failed(_))
+    }
+
+
+    fn record_claim(
+        &mut self,
+        empty: bool,
+        generation: u64,
+        work_version: u64,
+        now: tokio::time::Instant,
+    ) {
+        self.availability = if empty && self.work_version == work_version {
+            ClaimAvailability::Empty {
+                generation,
+                claimed_at: now,
+            }
         } else {
             ClaimAvailability::MayHaveWork
         };
@@ -75,38 +152,55 @@ impl ScheduleState {
     }
 }
 
-fn drain_ready<PageFut>(
+fn drain_ready<PageFut, Page>(
     in_flight: &mut FuturesUnordered<PageFut>,
     state: &mut ScheduleState,
+    generation: &mut impl FnMut() -> u64,
+    now: &mut impl FnMut() -> tokio::time::Instant,
     completed: &mut impl FnMut(usize),
 ) where
-    PageFut: Future<Output = Result<SweepSummary, SweepError>>,
+    PageFut: Future<Output = Result<Page, SweepError>>,
+    Page: PageOutcome,
 {
-    // Free the currently ready slots before sizing the next claim. Each probe
-    // retains pending pages; the starting length bounds the work in this pass.
     for _ in 0..in_flight.len() {
         let Some(Some(result)) = in_flight.next().now_or_never() else {
             break;
         };
-        state.record_page(result);
+        let pages_remain = in_flight.len() > 0;
+        state.record_page(result, generation(), now(), pages_remain);
         completed(in_flight.len());
     }
 }
 
-async fn try_claim<L, ClaimFut, PageFut>(
+async fn try_claim<L, ClaimFut, PageFut, Page>(
     in_flight: &mut FuturesUnordered<PageFut>,
     concurrency: usize,
     state: &mut ScheduleState,
     may_claim: &mut impl FnMut() -> bool,
+    generation: &mut impl FnMut() -> u64,
+    now: &mut impl FnMut() -> tokio::time::Instant,
+    force_final: bool,
     claim: &mut impl FnMut(u16) -> ClaimFut,
     process: &mut impl FnMut(L) -> PageFut,
     completed: &mut impl FnMut(usize),
 ) where
     ClaimFut: Future<Output = Result<Vec<L>, SweepError>>,
-    PageFut: Future<Output = Result<SweepSummary, SweepError>>,
+    PageFut: Future<Output = Result<Page, SweepError>>,
+    Page: PageOutcome,
 {
-    while state.can_claim() && has_claim_capacity(concurrency, in_flight.len()) && may_claim() {
+    let mut final_claimed = false;
+    loop {
+        state.refresh_generation(generation());
+        let final_probe = force_final && !final_claimed && !state.failed();
+        if !(state.can_claim() || final_probe)
+            || !has_claim_capacity(concurrency, in_flight.len())
+            || !may_claim()
+        {
+            break;
+        }
         let before = in_flight.len();
+        let claim_generation = generation();
+        let work_version = state.work_version;
         let want = claim_limit(concurrency, before);
         let claim = claim(want);
         tokio::pin!(claim);
@@ -115,7 +209,8 @@ async fn try_claim<L, ClaimFut, PageFut>(
                 biased;
                 result = &mut claim => break result,
                 Some(result) = in_flight.next(), if !in_flight.is_empty() => {
-                    state.record_page(result);
+                    let pages_remain = in_flight.len() > 0;
+                    state.record_page(result, generation(), now(), pages_remain);
                     completed(in_flight.len());
                 }
             }
@@ -125,42 +220,52 @@ async fn try_claim<L, ClaimFut, PageFut>(
             Ok(_) if state.failed() => break,
             Ok(leases) => {
                 let no_completion = in_flight.len() == before;
-                state.record_claim(leases.is_empty() && no_completion);
-                // Start the next store request alongside the first batch. If a
-                // ready claim keeps winning select, give those pages (including
-                // woken continuations) a turn before claiming yet another batch.
+                state.record_claim(
+                    leases.is_empty() && no_completion,
+                    claim_generation,
+                    work_version,
+                    now(),
+                );
+                final_claimed = final_probe;
                 let poll_pages = before > 0 && no_completion && !leases.is_empty();
                 for lease in leases {
                     in_flight.push(process(lease));
                 }
                 if poll_pages {
-                    drain_ready(in_flight, state, completed);
+                    drain_ready(in_flight, state, generation, now, completed);
                 }
             }
         }
     }
 }
 
-pub(super) async fn run<L, ClaimFut, PageFut>(
+pub(super) async fn run<L, ClaimFut, PageFut, Page>(
     concurrency: usize,
     mut may_claim: impl FnMut() -> bool,
+    mut generation: impl FnMut() -> u64,
+    mut now: impl FnMut() -> tokio::time::Instant,
     mut claim: impl FnMut(u16) -> ClaimFut,
     mut process: impl FnMut(L) -> PageFut,
     mut completed: impl FnMut(usize),
 ) -> Result<SweepSummary, SweepError>
 where
     ClaimFut: Future<Output = Result<Vec<L>, SweepError>>,
-    PageFut: Future<Output = Result<SweepSummary, SweepError>>,
+    PageFut: Future<Output = Result<Page, SweepError>>,
+    Page: PageOutcome,
 {
     let mut in_flight = FuturesUnordered::new();
     let mut state = ScheduleState::default();
 
     loop {
+        let force_final = in_flight.is_empty();
         try_claim(
             &mut in_flight,
             concurrency,
             &mut state,
             &mut may_claim,
+            &mut generation,
+            &mut now,
+            force_final,
             &mut claim,
             &mut process,
             &mut completed,
@@ -172,15 +277,19 @@ where
         }
 
         if let Some(result) = in_flight.next().await {
-            state.record_page(result);
+            let pages_remain = in_flight.len() > 0;
+            state.record_page(result, generation(), now(), pages_remain);
             completed(in_flight.len());
-            drain_ready(&mut in_flight, &mut state, &mut completed);
+            drain_ready(&mut in_flight, &mut state, &mut generation, &mut now, &mut completed);
         }
     }
 
     state.into_result()
 }
 
+#[cfg(test)]
+#[path = "scheduler/latch.rs"]
+mod latch;
 #[cfg(test)]
 #[path = "scheduler/benchmarks.rs"]
 mod benchmarks;

@@ -20,6 +20,8 @@ async fn workload(concurrency: usize, stagger: u32) -> Result<Measurement, Sweep
     let summary = run(
         concurrency,
         || true,
+        || 0,
+        tokio::time::Instant::now,
         |limit| async move {
             claims.set(claims.get().saturating_add(1));
             singles.set(singles.get().saturating_add(usize::from(limit == 1)));

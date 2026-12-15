@@ -1,4 +1,5 @@
 use super::{ApiExecutor, SweepError, SweepSummary};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Mutex;
 use tokio::sync::Notify;
 
@@ -11,6 +12,7 @@ enum State {
 pub(in crate::execution::draining) struct Activity {
     state: Mutex<State>,
     changed: Notify,
+    generation: AtomicU64,
     capacity: usize,
 }
 
@@ -23,12 +25,18 @@ impl Activity {
                 State::Running { active: workers }
             }),
             changed: Notify::new(),
+            generation: AtomicU64::new(0),
             capacity: workers,
         }
     }
 
     pub(in crate::execution::draining) fn page_committed(&self) {
+        self.generation.fetch_add(1, Ordering::Release);
         self.changed.notify_waiters();
+    }
+
+    pub(in crate::execution::draining) fn work_generation(&self) -> u64 {
+        self.generation.load(Ordering::Acquire)
     }
 
     pub(super) async fn settle(
@@ -103,6 +111,16 @@ mod tests {
     use super::*;
     use inventory_engine::limiter::ExecutorConfig;
     use std::task::Poll;
+
+    #[test]
+    fn page_commit_increments_work_generation() {
+        let activity = Activity::new(1);
+        assert_eq!(activity.work_generation(), 0);
+        activity.page_committed();
+        assert_eq!(activity.work_generation(), 1);
+        activity.page_committed();
+        assert_eq!(activity.work_generation(), 2);
+    }
 
     #[tokio::test]
     async fn idle_workers_rejoin_when_one_parent_releases_children()

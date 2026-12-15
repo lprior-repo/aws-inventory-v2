@@ -9,6 +9,8 @@ async fn ready_pages_refill_with_one_batched_claim() {
     let summary = run(
         8,
         || true,
+        || 0,
+        tokio::time::Instant::now,
         |limit| {
             claims.borrow_mut().push(limit);
             let end = next.get().saturating_add(limit).min(16);
@@ -42,6 +44,8 @@ async fn ready_page_is_polled_before_immediate_claims_exhaust_the_queue() {
     let summary = run(
         8,
         || true,
+        || 0,
+        tokio::time::Instant::now,
         |_| {
             let call = claims.get();
             claims.set(call.saturating_add(1));
@@ -91,6 +95,8 @@ async fn continuation_woken_by_next_claim_is_polled_before_queue_exhaustion() {
         run(
             8,
             || true,
+            || 0,
+            tokio::time::Instant::now,
             |_| {
                 let call = claims.get();
                 claims.set(call.saturating_add(1));
@@ -187,6 +193,8 @@ async fn cancellation_during_ready_drain_stops_refill() {
     let summary = run(
         8,
         || !cancelled.get(),
+        || 0,
+        tokio::time::Instant::now,
         |limit| {
             claims.set(claims.get().saturating_add(1));
             let end = next.get().saturating_add(limit).min(16);
@@ -226,6 +234,8 @@ async fn ready_error_stops_refill_and_all_admitted_pages_drain() {
     let result = run(
         8,
         || true,
+        || 0,
+        tokio::time::Instant::now,
         |limit| {
             claims.set(claims.get().saturating_add(1));
             let end = next.get().saturating_add(limit).min(16);
@@ -280,6 +290,8 @@ async fn verify_failed_refill(initial: &[u8]) -> Result<(), SweepError> {
         run(
             2,
             || true,
+            || 0,
+            tokio::time::Instant::now,
             |limit| {
                 let call = claims.get();
                 claims.set(call.saturating_add(1));
@@ -344,6 +356,8 @@ async fn standalone_admits_all_ready_work_across_claim_batches() {
         run(
             width,
             || true,
+            || 0,
+            tokio::time::Instant::now,
             |limit| {
                 assert_eq!(limit, 256);
                 let start = issued.get();

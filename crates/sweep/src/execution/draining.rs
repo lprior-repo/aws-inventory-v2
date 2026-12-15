@@ -110,6 +110,8 @@ async fn run_worker(
     let work = scheduler::run(
         worker.concurrency,
         || may_claim(executor, budget, slice_exhausted),
+        || activity.map_or(0, parallel::Activity::work_generation),
+        tokio::time::Instant::now,
         |limit| {
             claim(
                 context,
@@ -122,6 +124,7 @@ async fn run_worker(
             )
         },
         |admitted: Admitted| async move {
+            let availability = std::sync::atomic::AtomicBool::new(false);
             let permit = admitted.permit;
             let lease = admitted.lease;
             let id = admitted.id;
@@ -140,6 +143,9 @@ async fn run_worker(
                         let result = page::commit_stage(context, stage, lease).await;
                         if let Ok(paged) = &result {
                             context.progress.scope(&paged.summary);
+                            if paged.work_available {
+                                availability.store(true, std::sync::atomic::Ordering::Relaxed);
+                            }
                         }
                         if let Some(activity) = activity
                             && result.as_ref().is_ok_and(|page| page.work_available)
@@ -156,6 +162,12 @@ async fn run_worker(
                     },
                 )
                 .await
+                .map(|summary| {
+                    (
+                        summary,
+                        availability.load(std::sync::atomic::Ordering::Relaxed),
+                    )
+                })
         },
         |in_flight| owned.set_in_flight(in_flight),
     );

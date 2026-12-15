@@ -14,6 +14,8 @@ async fn given_an_in_flight_page_owns_the_writer_when_a_claim_waits_then_both_co
         run(
             2,
             || true,
+            || 0,
+            tokio::time::Instant::now,
             |_| {
                 let call = next_claim.get();
                 next_claim.set(call.saturating_add(1));
