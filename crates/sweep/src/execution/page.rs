@@ -150,6 +150,11 @@ async fn stage_lease(
         }
     };
     let prepared_at = trace_start.map(|_| std::time::Instant::now());
+    let ticket = match context.bootstrap.config.endpoint {
+        Some(_) => None,
+        None => Some(admit(context, plan, &lease).await),
+    };
+    let cache_start = trace_start.map(|_| std::time::Instant::now());
     let base = request_base(
         &prepared.endpoint,
         context.bootstrap.config.endpoint.as_deref(),
@@ -164,19 +169,17 @@ async fn stage_lease(
             detail: Some(detail),
         };
     }
-    if let (Some(start), Some(prepare), Some(ready)) = (trace_start, prepare_start, prepared_at) {
+    if let (Some(start), Some(prepare), Some(ready), Some(cache)) =
+        (trace_start, prepare_start, prepared_at, cache_start)
+    {
         tracing::trace!(target: "inventory_timing", kind = "page_ready",
             service = plan.service_name(), operation = plan.operation_name(),
             region = lease.scope().region().as_str(), generation = lease.generation(),
             start_us = context.bootstrap.metrics.offset_us(start),
-            elapsed_us = start.elapsed().as_micros(),
+            elapsed_us = ready.saturating_duration_since(start).as_micros(),
             prepare_us = ready.saturating_duration_since(prepare).as_micros(),
-            cache_check_us = ready.elapsed().as_micros(), ok = true);
+            cache_check_us = cache.elapsed().as_micros(), ok = true);
     }
-    let ticket = match context.bootstrap.config.endpoint {
-        Some(_) => None,
-        None => Some(admit(context, plan, &lease).await),
-    };
     let (response, request) = match execute_page(context, plan, &lease, prepared).await {
         Ok(response) => response,
         Err(error) => {
@@ -304,18 +307,19 @@ async fn execute_page(
     lease: &WorkLease,
     prepared: preparation::Prepared,
 ) -> Result<(call::DecodedResponse, PageRequest), SweepError> {
-    let base = request_base(
-        &prepared.endpoint,
-        context.bootstrap.config.endpoint.as_deref(),
-    );
-    let identity = known_absence_identity(plan, base);
     let (response, request) = match prepared.send(context, plan).await {
         Ok(response) => response,
         Err(error) => {
             if matches!(
                 &error,
                 SweepError::Api(inventory_engine::limiter::ApiError::EndpointAbsent)
-            ) && let Some(identity) = identity
+            ) && let Some(identity) = known_absence_identity(
+                plan,
+                request_base(
+                    &prepared.endpoint,
+                    context.bootstrap.config.endpoint.as_deref(),
+                ),
+            )
             {
                 context
                     .bootstrap
