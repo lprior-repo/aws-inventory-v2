@@ -2,7 +2,7 @@ mod model;
 
 use inventory_core::catalog::{
     CATALOG_VERSION, CatalogKey,
-    runtime::{RuntimeCatalog, compiled_inputs_sha256},
+    runtime::{RUNTIME_METADATA_VERSION, RuntimeCatalog, compiled_inputs_sha256},
 };
 use inventory_core::record::{FieldId, Key, Record, Value};
 use inventory_engine::inventory::SchemaRegistry;
@@ -176,7 +176,7 @@ fn extension(
     plan: impl Fn(u32) -> TestResult<Value>,
 ) -> TestResult<Value> {
     wire([
-        (1, Value::Int(4)),
+        (1, Value::Int(RUNTIME_METADATA_VERSION)),
         (2, values(count, plan)?),
         (3, values(count, |index| schema(index, first_table))?),
         (4, Value::List(Vec::new())),

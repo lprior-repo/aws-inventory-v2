@@ -117,9 +117,31 @@ pub(super) async fn ensure_extensions(pool: &PgPool) -> Result<(), StoreError> {
 }
 
 async fn populate(pool: &PgPool, registry: &SchemaRegistry) -> Result<(), StoreError> {
-    kinds::create_all(pool, registry.schemas()).await?;
+    let (reviewed, created) = tokio::join!(
+        persist_reviewed_catalog(pool, registry),
+        kinds::create_all(pool, registry.schemas()),
+    );
+    reviewed?;
+    created?;
     ensure_extensions(pool).await?;
     publish(pool).await
+}
+
+async fn persist_reviewed_catalog(
+    pool: &PgPool,
+    registry: &SchemaRegistry,
+) -> Result<(), StoreError> {
+    let inserted = sqlx::query(
+        "INSERT INTO inventory.metadata(key,value) VALUES('reviewed_catalog',$1) \
+         ON CONFLICT(key) DO NOTHING",
+    )
+    .bind(registry.permissions.catalog())
+    .execute(pool)
+    .await?;
+    if inserted.rows_affected() == 0 && !catalog_open_state(pool, registry.digest()).await?.1 {
+        return Err(StoreError::CatalogMismatch);
+    }
+    Ok(())
 }
 
 async fn publish(pool: &PgPool) -> Result<(), StoreError> {
@@ -186,10 +208,8 @@ async fn persist_registry(
     tx: &mut Transaction<'_, Postgres>,
     registry: &SchemaRegistry,
 ) -> Result<(), StoreError> {
-    let catalog = registry.permissions.catalog();
-    sqlx::query("INSERT INTO inventory.metadata(key,value) VALUES('catalog_digest',$1),('reviewed_catalog',$2)")
+    sqlx::query("INSERT INTO inventory.metadata(key,value) VALUES('catalog_digest',$1)")
         .bind(registry.digest().as_slice())
-        .bind(catalog)
         .execute(&mut **tx)
         .await?;
     persist_operations(tx, registry).await
@@ -513,6 +533,53 @@ mod tests {
             Ok::<_, Box<dyn std::error::Error>>(())
         }
         .await;
+        let cleanup = database.finish().await;
+        result?;
+        cleanup?;
+        Ok(())
+    }
+
+    #[tokio::test]
+    #[ignore = "requires INVENTORY_POSTGRES_URL and the generated catalog"]
+    async fn initialize_recovers_an_incomplete_schema_with_missing_reviewed_catalog() -> TestResult {
+        let database = TestDatabase::create(&admin_url()?).await?;
+        let pool = PgPoolOptions::new()
+            .max_connections(4)
+            .connect(database.url())
+            .await?;
+        let result = async {
+            let registry = startup_registry()?;
+            initialize_shared(&pool, &registry, false).await?;
+            assert_eq!(state(&pool).await?, SchemaState::Incomplete);
+            sqlx::query("INSERT INTO inventory.metadata(key,value) VALUES('reviewed_catalog',$1)")
+                .bind(b"wrong catalog".as_slice())
+                .execute(&pool)
+                .await?;
+            assert!(matches!(
+                initialize(&pool, &registry).await,
+                Err(StoreError::CatalogMismatch)
+            ));
+            assert_eq!(state(&pool).await?, SchemaState::Incomplete);
+            sqlx::query("DELETE FROM inventory.metadata WHERE key='reviewed_catalog'")
+                .execute(&pool)
+                .await?;
+            initialize(&pool, &registry).await?;
+            assert_eq!(state(&pool).await?, SchemaState::Ready);
+            let local = inventory_core::catalog::runtime::RuntimeCatalog::from_bytes(
+                registry.permissions.catalog(),
+            )?;
+            load_registry(&pool, &local).await?;
+            sqlx::query("DELETE FROM inventory.metadata WHERE key='reviewed_catalog'")
+                .execute(&pool)
+                .await?;
+            assert!(matches!(
+                load_registry(&pool, &local).await,
+                Err(StoreError::CatalogMismatch)
+            ));
+            Ok::<_, Box<dyn std::error::Error>>(())
+        }
+        .await;
+        pool.close().await;
         let cleanup = database.finish().await;
         result?;
         cleanup?;
