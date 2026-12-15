@@ -653,15 +653,15 @@ impl Pace {
         host: &str,
         mix: &Mix,
         waiting: usize,
-        tcp: Duration,
-        tls: Duration,
+        failure: super::deadline::SetupFailure,
         bytes: u64,
     ) {
+        let super::deadline::Timing { tcp, tls, .. } = failure.timing;
         self.waiting = waiting;
         self.add_bytes(bytes);
         self.roll(now, mix);
         self.connected = self.connected.saturating_add(1);
-        if !tcp.is_zero() {
+        if failure.phase == super::deadline::Phase::Tls && !tcp.is_zero() {
             self.region_sample(host, tcp);
         }
         if tcp >= Duration::from_secs(1) || tls >= Duration::from_secs(1) {
@@ -795,10 +795,10 @@ impl DialGate {
         self.sample_tcp("", Duration::ZERO, Duration::ZERO, slow);
     }
 
-    pub(super) fn failed(&self, host: &str, tcp: Duration, tls: Duration) {
+    pub(super) fn failed(&self, host: &str, failure: super::deadline::SetupFailure) {
         let waiting = self.turn.waiting();
         let bytes = self.bytes_written.swap(0, Ordering::Relaxed);
-        lock(&self.pace).stalled(Instant::now(), host, &self.mix, waiting, tcp, tls, bytes);
+        lock(&self.pace).stalled(Instant::now(), host, &self.mix, waiting, failure, bytes);
     }
 
     pub(super) fn sample_tcp(&self, host: &str, tcp: Duration, tls: Duration, slow: bool) {

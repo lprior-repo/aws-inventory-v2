@@ -536,6 +536,34 @@ async fn a_lower_rate_reaches_dials_that_are_already_queued() -> TestResult {
 }
 
 #[tokio::test(start_paused = true)]
+async fn incomplete_connect_cannot_lower_the_regional_baseline() -> TestResult {
+    use super::super::deadline::{Phase, SetupFailure, Timing};
+    let host = "service.us-east-1.amazonaws.com";
+    let gate = DialGate::with_rate(1_000);
+    gate.failed(
+        host,
+        SetupFailure {
+            phase: Phase::Tcp,
+            timing: Timing {
+                dns: Duration::from_millis(2990),
+                tcp: Duration::from_millis(10),
+                tls: Duration::ZERO,
+                cached_dns: false,
+            },
+        },
+    );
+    for _ in 0..4 {
+        gate.sample_tcp(host, Duration::from_millis(150), Duration::ZERO, false);
+    }
+    let pace = super::lock(&gate.pace);
+    ensure(pace.slow == 1, "timeout did not count as a failure")?;
+    ensure(
+        pace.worst_region_delay() == Some(Duration::ZERO),
+        "unfinished TCP connect lowered the latency floor",
+    )
+}
+
+#[tokio::test(start_paused = true)]
 async fn measured_tcp_minimums_drive_congestion_and_recovery() -> TestResult {
     let gate = DialGate::with_rate(1_000);
     gate.enter("https://warm.us-east-1.amazonaws.com").await;

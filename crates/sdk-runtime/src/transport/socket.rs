@@ -688,7 +688,7 @@ where
                         }
                         Err(failure) => {
                             trace_dial(slot.wait_duration(), failure.timing, false, false);
-                            dials.failed(&host, failure.timing.tcp, failure.timing.tls);
+                            dials.failed(&host, failure);
                             Err(timed_out(failure.phase))
                         }
                     }
