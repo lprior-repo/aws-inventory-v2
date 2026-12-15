@@ -33,18 +33,18 @@ pub(super) const PENDING_INDEX: &str = "CREATE INDEX IF NOT EXISTS work_queue_pe
 
 // Matches the C-collated resource keyset ordering. The primary key uses the
 // database default collation and cannot satisfy this order on non-C databases.
-pub(super) const RESOURCE_CURSOR_INDEX: &str = "CREATE INDEX IF NOT EXISTS resources_cursor_order \
+pub(super) const RESOURCE_CURSOR_INDEX: &str = "CREATE INDEX resources_cursor_order \
      ON inventory.resources(account COLLATE \"C\",region COLLATE \"C\",kind COLLATE \"C\",id COLLATE \"C\")";
 
 // The target prefix narrows incoming edges to one endpoint. The remaining
 // columns match the edge page's C-collated order; the complete key is the same
 // ten endpoint/relation/source values as the edges primary key.
-pub(super) const EDGE_ENDPOINT_ORDER_INDEX: &str = "CREATE INDEX IF NOT EXISTS edges_to_ordered_endpoint \
+pub(super) const EDGE_ENDPOINT_ORDER_INDEX: &str = "CREATE INDEX edges_to_ordered_endpoint \
      ON inventory.edges(to_account COLLATE \"C\",to_region COLLATE \"C\",to_kind COLLATE \"C\",to_id COLLATE \"C\",from_account COLLATE \"C\",from_region COLLATE \"C\",from_kind COLLATE \"C\",from_id COLLATE \"C\",relation COLLATE \"C\",source COLLATE \"C\")";
 
 // Rebuilds first, then revision order. Keep the potentially wide key out
 // of the index. PostgreSQL incrementally sorts ties by resource_key.
-pub(super) const OUTBOX_DRAIN_INDEX: &str = "CREATE INDEX IF NOT EXISTS projection_drain_order \
+pub(super) const OUTBOX_DRAIN_INDEX: &str = "CREATE INDEX projection_drain_order \
      ON inventory.projection_outbox(full_rebuild DESC,revision)";
 
 // Inspect additive migrations in one round trip on normal opens. A missing or

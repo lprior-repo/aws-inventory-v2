@@ -166,6 +166,47 @@ async fn assert_idempotent_reopen(
 }
 
 #[tokio::test]
+async fn fresh_open_creates_ordering_indexes_valid() -> TestResult {
+    let database = TestDatabase::create(&admin_url()?).await?;
+    let url = DatabaseUrl::parse(database.url())?;
+    let (registry, _) = registry(1, None)?;
+    let store = PgStore::create(&url, registry, PgWriteConfig::default()).await?;
+    store.close().await;
+    let pool = PgPool::connect(database.url()).await?;
+    let valid_indexes: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM pg_index i JOIN pg_class c ON c.oid=i.indexrelid \
+         WHERE c.relnamespace='inventory'::regnamespace AND c.relname=ANY($1) AND i.indisvalid",
+    )
+    .bind(vec![
+        "resources_cursor_order",
+        "edges_to_ordered_endpoint",
+        "projection_drain_order",
+    ])
+    .fetch_one(&pool)
+    .await?;
+    pool.close().await;
+    database.finish().await?;
+    assert_eq!(valid_indexes, 3);
+    Ok(())
+}
+
+#[tokio::test]
+async fn concurrent_fresh_openers_both_succeed() -> TestResult {
+    let database = TestDatabase::create(&admin_url()?).await?;
+    let url = DatabaseUrl::parse(database.url())?;
+    let (first_registry, _) = registry(1, None)?;
+    let (second_registry, _) = registry(1, None)?;
+    let (first, second) = tokio::try_join!(
+        PgStore::create(&url, first_registry, PgWriteConfig::default()),
+        PgStore::create(&url, second_registry, PgWriteConfig::default()),
+    )?;
+    first.close().await;
+    second.close().await;
+    database.finish().await?;
+    Ok(())
+}
+
+#[tokio::test]
 async fn missing_lookup_index_is_restored_without_changing_valid_data() -> TestResult {
     run(async |pool, url, expected| {
         sqlx::query("DROP INDEX inventory.resources_kind")
