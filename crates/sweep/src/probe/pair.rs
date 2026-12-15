@@ -33,8 +33,7 @@ impl<'a, 'catalog> ProbeSession<'a, 'catalog> {
     ) -> Result<Self, SweepError> {
         crate::execution::validate_sdk_plan(catalog, plan)?;
         #[cfg(not(feature = "sdk-clients"))]
-        let services = inventory_wire::Services::from_runtime(catalog)
-            .map_err(|_| SweepError::Operation("wire service catalog could not be initialized"))?;
+        let services = probe_services(catalog)?;
         Ok(Self {
             probe: Probe {
                 catalog,

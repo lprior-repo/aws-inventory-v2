@@ -86,10 +86,14 @@ pub async fn probe_children<'a, 'catalog>(
     }
     parents.sort_unstable_by_key(|(plan, _)| key(plan));
     let mut wave = Wave::new(catalog, plans, scope, samples)?;
+    #[cfg(not(feature = "sdk-clients"))]
+    let services = &probe_services(catalog)?;
     let send = |task: Bound<'a, 'catalog>| async move {
         let plan = task.plan;
         let probe = Probe {
             catalog,
+            #[cfg(not(feature = "sdk-clients"))]
+            services: std::sync::Arc::clone(services),
             context,
             executor,
             plan,
