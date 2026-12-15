@@ -2,7 +2,11 @@ use super::*;
 use inventory_core::record::Key;
 use serde_json::json;
 
-async fn sdk_decode(plan: &CallablePlan<'_>, body: &str) -> TestResult<Record> {
+async fn sdk_decode(
+    catalog: &RuntimeCatalog<'_>,
+    plan: &CallablePlan<'_>,
+    body: &str,
+) -> TestResult<Record> {
     let fields = crate::sdk_test_support::production_fields()?;
     let role_name = fields.id("RoleName").ok_or("RoleName field missing")?;
     let input = Record::encode(&Value::Map(std::collections::BTreeMap::from([(
@@ -25,6 +29,7 @@ async fn sdk_decode(plan: &CallablePlan<'_>, body: &str) -> TestResult<Record> {
         .context("us-east-1", plan.service_name(), plan.operation_name())
         .await?;
     Ok(crate::sdk_test_support::invoke(
+        catalog,
         &context,
         plan.service_name(),
         plan.operation_name(),
@@ -48,10 +53,11 @@ async fn given_required_tag_collection_when_sdk_decodes_absent_tags_then_wire_ab
         .id("IsTruncated")
         .ok_or("IsTruncated field missing")?;
     let absent = "<ListRoleTagsResponse><ListRoleTagsResult/></ListRoleTagsResponse>";
-    let sdk = sdk_decode(plan, absent).await?;
+    let sdk = sdk_decode(&catalog, plan, absent).await?;
     assert!(matches!(sdk.root().get_field(tags)?, None));
     assert!(matches!(sdk.root().get_field(truncated)?, None));
     let present = sdk_decode(
+        &catalog,
         plan,
         "<ListRoleTagsResponse><ListRoleTagsResult><Tags/><IsTruncated>false</IsTruncated></ListRoleTagsResult></ListRoleTagsResponse>",
     )
@@ -114,6 +120,7 @@ async fn given_invalid_tag_pairs_or_missing_completion_when_decoded_then_known_s
     let (database, store, owner, sweep) = seeded(&compiled, "missing-completion").await?;
     let lease = claim(&store, &sweep, 2).await?;
     let missing_completion = sdk_decode(
+        &catalog,
         plan,
         "<ListRoleTagsResponse><ListRoleTagsResult><Tags/><Marker>resume</Marker></ListRoleTagsResult></ListRoleTagsResponse>",
     )
@@ -143,6 +150,7 @@ async fn given_invalid_tag_pairs_or_missing_completion_when_decoded_then_known_s
     let (database, store, owner, sweep) = seeded(&compiled, "explicit-false-completion").await?;
     let lease = claim(&store, &sweep, 2).await?;
     let record = sdk_decode(
+        &catalog,
         plan,
         "<ListRoleTagsResponse><ListRoleTagsResult><Tags/><Marker>resume</Marker><IsTruncated>false</IsTruncated></ListRoleTagsResult></ListRoleTagsResponse>",
     )

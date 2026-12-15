@@ -196,6 +196,7 @@ impl<'a, 'c> Scenario<'a, 'c> {
             lease.scope().branch(),
         )?;
         let (sdk_page, wire) = crate::sdk_test_support::invoke_replay_result(
+            catalog,
             plan,
             region.as_str(),
             request,

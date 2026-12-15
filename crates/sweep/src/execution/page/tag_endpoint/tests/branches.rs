@@ -179,6 +179,7 @@ async fn durable_tag_route(
         )
         .await?;
     crate::sdk_test_support::invoke(
+        &catalog,
         &context,
         plan.service_name(),
         plan.operation_name(),

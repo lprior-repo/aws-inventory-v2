@@ -185,25 +185,62 @@ pub(crate) fn value_from_record(record: &Record) -> TestResult<Value> {
 }
 
 pub(crate) async fn invoke(
+    catalog: &inventory_core::catalog::runtime::RuntimeCatalog<'_>,
     context: &Context,
     service: &str,
     operation: &str,
     input: Value,
 ) -> Result<Page, inventory_sdk_runtime::SdkServiceError> {
-    inventory_sdk_services::invoke(context, service, operation, input).await
+    invoke_with_signing_name(catalog, context, service, operation, input, None).await
+}
+
+async fn invoke_with_signing_name(
+    catalog: &inventory_core::catalog::runtime::RuntimeCatalog<'_>,
+    context: &Context,
+    service: &str,
+    operation: &str,
+    input: Value,
+    endpoint_signing_name: Option<&str>,
+) -> Result<Page, inventory_sdk_runtime::SdkServiceError> {
+    #[cfg(feature = "sdk-clients")]
+    {
+        let _ = (catalog, endpoint_signing_name);
+        inventory_sdk_services::invoke(context, service, operation, input).await
+    }
+    #[cfg(not(feature = "sdk-clients"))]
+    {
+        let services = inventory_wire::Services::from_runtime(catalog)
+            .map_err(inventory_sdk_runtime::SdkServiceError::from)?;
+        match endpoint_signing_name {
+            Some(signing_name) => {
+                inventory_wire::invoke_at(
+                    &services,
+                    context,
+                    service,
+                    operation,
+                    input,
+                    signing_name,
+                )
+                .await
+            }
+            None => inventory_wire::invoke(&services, context, service, operation, input).await,
+        }
+    }
 }
 
 pub(crate) async fn invoke_replay(
+    catalog: &inventory_core::catalog::runtime::RuntimeCatalog<'_>,
     plan: &inventory_core::catalog::runtime::CallablePlan<'_>,
     region: &str,
     input: &Record,
     body: Vec<u8>,
 ) -> TestResult<(Page, CapturedRequest)> {
-    let (page, request) = invoke_replay_result(plan, region, input, body).await?;
+    let (page, request) = invoke_replay_result(catalog, plan, region, input, body).await?;
     Ok((page?, request))
 }
 
 pub(crate) async fn invoke_replay_result(
+    catalog: &inventory_core::catalog::runtime::RuntimeCatalog<'_>,
     plan: &inventory_core::catalog::runtime::CallablePlan<'_>,
     region: &str,
     input: &Record,
@@ -233,11 +270,17 @@ pub(crate) async fn invoke_replay_result(
         .context(region, plan.service_name(), plan.operation_name())
         .await?
         .with_exclusions(plan.excluded_members());
-    let page = invoke(
+    let endpoint_signing_name = inventory_core::inventory::RegionId::parse(region)
+        .ok()
+        .and_then(|region| crate::execution::routing::resolve(plan, &region).ok())
+        .map(|endpoint| endpoint.signing_name);
+    let page = invoke_with_signing_name(
+        catalog,
         &context,
         plan.service_name(),
         plan.operation_name(),
         value_from_record(input)?,
+        endpoint_signing_name.as_deref(),
     )
     .await;
     let replay_result = replay.finish().await;

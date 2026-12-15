@@ -65,6 +65,7 @@ async fn wire_request(
         .context(region.as_str(), plan.service_name(), plan.operation_name())
         .await?;
     crate::sdk_test_support::invoke(
+        catalog,
         &context,
         plan.service_name(),
         plan.operation_name(),

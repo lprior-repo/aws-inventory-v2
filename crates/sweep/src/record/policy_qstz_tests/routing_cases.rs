@@ -144,8 +144,9 @@ async fn decode_async(
     bindings: &Record,
     body: &[u8],
 ) -> TestResult<Record> {
+    let catalog = RuntimeCatalog::from_bytes(bytes()?)?;
     let (page, _) =
-        crate::sdk_test_support::invoke_replay(plan, "us-east-1", bindings, body.to_vec()).await?;
+        crate::sdk_test_support::invoke_replay(&catalog, plan, "us-east-1", bindings, body.to_vec()).await?;
     Ok(page.record)
 }
 

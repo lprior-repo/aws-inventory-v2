@@ -138,9 +138,13 @@ impl Resources {
     pub(super) fn bootstrap<'a, 'catalog>(
         &'a self,
         catalog: &'a RuntimeCatalog<'catalog>,
-    ) -> BootstrapContext<'a, 'catalog, TestCredentials> {
-        BootstrapContext {
+    ) -> TestResult<BootstrapContext<'a, 'catalog, TestCredentials>> {
+        #[cfg(not(feature = "sdk-clients"))]
+        let services = std::sync::Arc::new(inventory_wire::Services::from_runtime(catalog)?);
+        Ok(BootstrapContext {
             catalog,
+            #[cfg(not(feature = "sdk-clients"))]
+            services,
             client: &self.client,
             executor: &self.executor,
             home: &self.home,
@@ -150,7 +154,7 @@ impl Resources {
             shutdown_grace: std::time::Duration::from_secs(30),
             _credential_source: std::marker::PhantomData,
             cooperative_pages: false,
-        }
+        })
     }
 
     pub(super) fn runtime<'a, 'catalog>(
@@ -160,7 +164,7 @@ impl Resources {
         progress: &'a crate::control::Progress,
     ) -> TestResult<RuntimeContext<'a, 'catalog, TestCredentials, PgStore>> {
         Ok(RuntimeContext {
-            bootstrap: self.bootstrap(catalog),
+            bootstrap: self.bootstrap(catalog)?,
             store,
             account: AccountId::parse("123456789012")?,
             lease_ms: 60_000,

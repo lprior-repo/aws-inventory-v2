@@ -116,6 +116,7 @@ async fn exercise(mode: Mode) -> TestResult {
             }
         };
         let (sdk_result, wire) = crate::sdk_test_support::invoke_replay_result(
+            &catalog,
             plan,
             "us-east-1",
             &actual,

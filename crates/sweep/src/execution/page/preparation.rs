@@ -88,6 +88,8 @@ impl Prepared {
         plan: &CallablePlan<'_>,
     ) -> Result<(crate::call::DecodedResponse, Record), SweepError> {
         crate::call::Call {
+            #[cfg(not(feature = "sdk-clients"))]
+            services: context.bootstrap.services.as_ref(),
             context: context.bootstrap.client,
             executor: context.bootstrap.executor,
             plan,

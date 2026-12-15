@@ -2,7 +2,7 @@ use super::*;
 use crate::consumer_fixture as fixture;
 use fixture::TestResult;
 use inventory_core::{
-    catalog::runtime::TagEndpointPlan,
+    catalog::runtime::{RuntimeCatalog, TagEndpointPlan},
     inventory::{Region, ResourceId, Tag},
     record::Record,
 };
@@ -12,12 +12,17 @@ const SERVICE: &str = "resource-explorer-2";
 const INDEX: &str = "arn:aws:resource-explorer-2:us-east-1:123456789012:index/abcdefgh";
 const VIEW: &str = "arn:aws:resource-explorer-2:us-east-1:123456789012:view/test/abcdefgh";
 
-async fn decode(plan: &CallablePlan<'_>, body: &serde_json::Value) -> TestResult<Record> {
+async fn decode(
+    catalog: &RuntimeCatalog<'_>,
+    plan: &CallablePlan<'_>,
+    body: &serde_json::Value,
+) -> TestResult<Record> {
     let input = crate::input::root_bindings(plan, None, None)?;
-    decode_input(plan, &input, body).await
+    decode_input(catalog, plan, &input, body).await
 }
 
 async fn decode_parent(
+    catalog: &RuntimeCatalog<'_>,
     plan: &CallablePlan<'_>,
     parent_arn: &str,
     body: &serde_json::Value,
@@ -30,16 +35,23 @@ async fn decode_parent(
             inventory_core::record::Value::Text(parent_arn.to_owned()),
         )]),
     ))?;
-    decode_input(plan, &input, body).await
+    decode_input(catalog, plan, &input, body).await
 }
 
 async fn decode_input(
+    catalog: &RuntimeCatalog<'_>,
     plan: &CallablePlan<'_>,
     input: &Record,
     body: &serde_json::Value,
 ) -> TestResult<Record> {
     let (page, _) =
-        crate::sdk_test_support::invoke_replay(plan, "us-east-1", input, serde_json::to_vec(body)?)
+        crate::sdk_test_support::invoke_replay(
+            catalog,
+            plan,
+            "us-east-1",
+            input,
+            serde_json::to_vec(body)?,
+        )
             .await?;
     Ok(page.record)
 }
@@ -113,6 +125,7 @@ async fn complete_resource_explorer_index_tags_remove_one_call_but_keep_fallback
         ),
     ] {
         verify_case(
+            &catalog,
             index,
             endpoint,
             &view_child,
@@ -124,6 +137,7 @@ async fn complete_resource_explorer_index_tags_remove_one_call_but_keep_fallback
 }
 
 async fn verify_case(
+    catalog: &RuntimeCatalog<'_>,
     index: &CallablePlan<'_>,
     endpoint: &CallablePlan<'_>,
     view_child: &WorkSpec,
@@ -139,7 +153,7 @@ async fn verify_case(
         Some(tags) => serde_json::json!({"Arn": INDEX, "Tags": tags}),
         None => serde_json::json!({"Arn": INDEX}),
     };
-    let row = decode(index, &body).await?;
+    let row = decode(catalog, index, &body).await?;
     let snapshots = rows::tags(
         index,
         std::slice::from_ref(&row),
@@ -159,7 +173,7 @@ async fn verify_case(
             return Err("tag endpoint plan purpose absent".into());
         };
         let endpoint_record =
-            decode_parent(endpoint, INDEX, &serde_json::json!({"Tags": tags})).await?;
+            decode_parent(catalog, endpoint, INDEX, &serde_json::json!({"Tags": tags})).await?;
         let separate = record::tag_observation(&endpoint_record, &owner_index, endpoint_tags)?;
         assert_eq!(inline, &separate, "skipping the call must not change tags");
     }

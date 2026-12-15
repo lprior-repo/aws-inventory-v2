@@ -189,7 +189,7 @@ async fn given_real_timestream_discovery_wire_when_lease_is_applied_then_query_a
         let RequestRouting::Discovered { endpoints_path, address_path, cache_minutes_path, trusted_dns_suffix, .. } = plan.routing() else { return Err("Timestream did not require discovered routing".into()); };
         let wire = serde_json::to_vec(&serde_json::json!({ "Endpoints": [{ "Address": host, "CachePeriodInMinutes": 1 }] }))?;
         let discovery_input = request_bindings(discovery, &[])?;
-        let response_lease = decode_async(discovery, &discovery_input, &wire).await?;
+        let response_lease = decode_async(&catalog, discovery, &discovery_input, &wire).await?;
         let (url, ttl) = super::super::super::execution::discovery::lease(&response_lease, endpoints_path, address_path, cache_minutes_path, &trusted_dns_suffix.replace("{region}", "us-east-1"))?;
         assert_eq!(url, format!("https://{host}"));
         assert_eq!(
@@ -201,6 +201,7 @@ async fn given_real_timestream_discovery_wire_when_lease_is_applied_then_query_a
         let scope = Region::Regional(RegionId::parse("us-east-1")?);
         let base = input::root_bindings(plan, Some(&account), Some(&scope))?;
         let (_, wire) = crate::sdk_test_support::invoke_replay(
+            &catalog,
             plan,
             "us-east-1",
             &base,
@@ -214,7 +215,7 @@ async fn given_real_timestream_discovery_wire_when_lease_is_applied_then_query_a
             .ok_or("Timestream request was not SigV4 signed")?
             .to_str()?;
         assert!(authorization.contains("/us-east-1/timestream/aws4_request,"));
-        let decoded = decode_async(plan, &base, response).await?;
+        let decoded = decode_async(&catalog, plan, &base, response).await?;
         let observations = observations_with_request(plan, item_records(&decoded, plan.items())?, &base)?;
         let (persisted, _) = persist(plan, vec![(plan, None, base, observations)]).await?;
         assert_eq!(persisted.len(), 1);
@@ -223,12 +224,13 @@ async fn given_real_timestream_discovery_wire_when_lease_is_applied_then_query_a
     Ok(())
 }
 async fn decode_async(
+    catalog: &RuntimeCatalog<'_>,
     plan: &CallablePlan<'_>,
     bindings: &Record,
     body: &[u8],
 ) -> TestResult<Record> {
     let (page, _) =
-        crate::sdk_test_support::invoke_replay(plan, "us-east-1", bindings, body.to_vec()).await?;
+        crate::sdk_test_support::invoke_replay(catalog, plan, "us-east-1", bindings, body.to_vec()).await?;
     Ok(page.record)
 }
 

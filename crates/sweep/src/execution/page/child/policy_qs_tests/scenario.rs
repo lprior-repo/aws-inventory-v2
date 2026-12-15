@@ -9,6 +9,7 @@ impl<'a, 'c> Scenario<'a, 'c> {
         let registry = SchemaRegistry::new(catalog.raw_bytes(), catalog.schemas().to_vec())?;
         let (database, store) = crate::test_store::create(registry).await?;
         Ok(Self {
+            catalog,
             database,
             store,
             sweep: SweepId::new(name.to_owned())?,
@@ -21,6 +22,7 @@ impl<'a, 'c> Scenario<'a, 'c> {
 
     pub(super) async fn reopen(self, catalog: &RuntimeCatalog<'_>) -> TestResult<Self> {
         let Self {
+            catalog: scenario_catalog,
             database,
             store,
             sweep,
@@ -32,6 +34,7 @@ impl<'a, 'c> Scenario<'a, 'c> {
         drop(store);
         let store = crate::test_store::open_with_catalog(&database, catalog.raw_bytes()).await?;
         Ok(Self {
+            catalog: scenario_catalog,
             database,
             store,
             sweep,
@@ -126,6 +129,7 @@ impl<'a, 'c> Scenario<'a, 'c> {
             )
             .await?;
         if let Err(error) = crate::sdk_test_support::invoke(
+            self.catalog,
             &context,
             plan.service_name(),
             plan.operation_name(),

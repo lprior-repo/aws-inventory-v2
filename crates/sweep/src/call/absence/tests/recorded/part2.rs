@@ -230,6 +230,7 @@ async fn given_retryable_sdk_response_when_request_is_retried_then_signed_bodies
                 let input = input.clone();
                 async {
                     crate::sdk_test_support::invoke(
+                        &catalog,
                         &context,
                         "firehose",
                         "ListDeliveryStreams",
@@ -279,6 +280,7 @@ async fn given_apigatewayv2_json_tags_when_present_empty_or_populated_then_wire_
         ),
     ] {
         let (result, _) = crate::sdk_test_support::invoke_replay_result(
+            &catalog,
             plan,
             "us-east-1",
             &input,
@@ -324,6 +326,7 @@ async fn given_cloudfront_http_payload_collection_when_empty_or_populated_then_p
     ] {
         let input = Record::encode(&Value::Map(std::collections::BTreeMap::new()))?;
         let (result, _) = crate::sdk_test_support::invoke_replay_result(
+            &catalog,
             plan,
             "us-east-1",
             &input,

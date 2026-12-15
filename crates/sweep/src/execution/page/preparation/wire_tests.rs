@@ -144,7 +144,7 @@ async fn given_discovered_inventory_when_probe_lease_is_invalid_then_data_call_i
         .lookup(service, "ListDatabases")
         .ok_or("plan absent")?;
     let resources = Resources::new("us-east-1").await?;
-    let bootstrap = resources.bootstrap(&catalog);
+    let bootstrap = resources.bootstrap(&catalog)?;
     let account = AccountId::parse("123456789012")?;
     let scope = crate::ProbeScope {
         region: bootstrap.home,

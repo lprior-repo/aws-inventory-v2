@@ -76,6 +76,7 @@ pub(super) async fn wire(
         )
         .await?;
     crate::sdk_test_support::invoke(
+        catalog,
         &context,
         plan.service_name(),
         plan.operation_name(),

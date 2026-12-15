@@ -202,6 +202,7 @@ async fn consume(
         .with_exclusions(plan.excluded_members());
     let projection_context = child::Context::new(plan, sweep, account, home, consumers);
     let sdk_page = crate::sdk_test_support::invoke(
+        catalog,
         &context,
         case.service,
         case.operation,

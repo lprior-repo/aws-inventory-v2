@@ -66,8 +66,13 @@ pub async fn call_once(
     scope: ProbeScope<'_>,
 ) -> Result<ProbeAnswer, SweepError> {
     crate::execution::validate_sdk_plan(catalog, plan)?;
+    #[cfg(not(feature = "sdk-clients"))]
+    let services = inventory_wire::Services::from_runtime(catalog)
+        .map_err(|_| SweepError::Operation("wire service catalog could not be initialized"))?;
     Probe {
         catalog,
+        #[cfg(not(feature = "sdk-clients"))]
+        services,
         context,
         executor,
         plan,
@@ -79,6 +84,8 @@ pub async fn call_once(
 
 struct Probe<'a, 'catalog> {
     catalog: &'a RuntimeCatalog<'catalog>,
+    #[cfg(not(feature = "sdk-clients"))]
+    services: inventory_wire::Services<'catalog>,
     context: &'a Context,
     executor: &'a ApiExecutor,
     plan: &'a CallablePlan<'catalog>,
@@ -216,6 +223,8 @@ impl Probe<'_, '_> {
     ) -> Result<call::DecodedResponse, SweepError> {
         let metrics = metrics::Accumulators::default();
         call::Call {
+            #[cfg(not(feature = "sdk-clients"))]
+            services: &self.services,
             context: self.context,
             executor: self.executor,
             plan,

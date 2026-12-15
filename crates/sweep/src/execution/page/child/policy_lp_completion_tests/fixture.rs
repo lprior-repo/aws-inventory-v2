@@ -48,6 +48,7 @@ pub(super) fn plan<'a, 'catalog>(
 }
 
 pub(super) struct Scenario<'a, 'catalog> {
+    pub catalog: &'a RuntimeCatalog<'catalog>,
     pub database: TestDatabase,
     pub store: PgStore,
     pub sweep: SweepId,
