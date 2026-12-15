@@ -204,7 +204,7 @@ fn run_payload(service: &ServiceIr, excluded: &[u32], cases: &[Case]) -> TestRes
 
 #[test]
 fn rest_xml_decodes_every_shape_kind() -> TestResult<()> {
-    let service = model::service("example", RuntimeProtocol::RestXml)?;
+    let service = model::service("example", RuntimeProtocol::RestXml, true)?;
     run(&service, &[], bodies::SCALAR_CASES)?;
     run(&service, &[], bodies::COLLECTION_CASES)?;
     run(&service, &[], bodies::STRUCTURE_CASES)?;
@@ -213,20 +213,20 @@ fn rest_xml_decodes_every_shape_kind() -> TestResult<()> {
 
 #[test]
 fn rest_xml_reports_reference_error_texts() -> TestResult<()> {
-    let service = model::service("example", RuntimeProtocol::RestXml)?;
+    let service = model::service("example", RuntimeProtocol::RestXml, true)?;
     run(&service, &[], bodies::ERROR_CASES)
 }
 
 #[test]
 fn exclusions_skip_members_at_every_depth() -> TestResult<()> {
-    let service = model::service("example", RuntimeProtocol::RestXml)?;
+    let service = model::service("example", RuntimeProtocol::RestXml, true)?;
     run(&service, &[212, 202, 101, 111, 102, 207], bodies::EXCLUSION_CASES)?;
     run_payload(&service, &[301], &[("Body", "<Leaf><Name>n</Name></Leaf>", "NONE")])
 }
 
 #[test]
 fn nesting_is_bounded_by_the_record_depth_limit() -> TestResult<()> {
-    let service = model::service("example", RuntimeProtocol::RestXml)?;
+    let service = model::service("example", RuntimeProtocol::RestXml, true)?;
     let context = DecodeContext::new(&service, MemberExclusions::default());
     let chain = |links: usize| {
         format!(
@@ -252,31 +252,31 @@ fn nesting_is_bounded_by_the_record_depth_limit() -> TestResult<()> {
 
 #[test]
 fn query_protocols_unwrap_their_response_elements() -> TestResult<()> {
-    let query = model::service("example", RuntimeProtocol::AwsQuery)?;
+    let query = model::service("example", RuntimeProtocol::AwsQuery, true)?;
     run(&query, &[], bodies::AWS_QUERY_CASES)?;
-    let ec2 = model::service("example", RuntimeProtocol::Ec2Query)?;
+    let ec2 = model::service("example", RuntimeProtocol::Ec2Query, true)?;
     run(&ec2, &[], bodies::EC2_QUERY_CASES)
 }
 
 #[test]
 fn rest_xml_roots_follow_the_generated_deserializers() -> TestResult<()> {
-    let service = model::service("example", RuntimeProtocol::RestXml)?;
+    let service = model::service("example", RuntimeProtocol::RestXml, true)?;
     run(&service, &[], bodies::ROOT_CASES)?;
-    let s3 = model::service("s3", RuntimeProtocol::RestXml)?;
+    let s3 = model::service("s3", RuntimeProtocol::RestXml, true)?;
     run(&s3, &[], bodies::S3_ROOT_CASES)?;
-    let json = model::service("example", RuntimeProtocol::RestJson1)?;
+    let json = model::service("example", RuntimeProtocol::RestJson1, true)?;
     run(&json, &[], bodies::FOREIGN_CASES)
 }
 
 #[test]
 fn payload_members_decode_the_document_element() -> TestResult<()> {
-    let service = model::service("example", RuntimeProtocol::RestXml)?;
+    let service = model::service("example", RuntimeProtocol::RestXml, true)?;
     run_payload(&service, &[], bodies::PAYLOAD_CASES)
 }
 
 #[test]
 fn cloudfront_follows_the_schema_deserializer() -> TestResult<()> {
-    let service = model::service("cloudfront", RuntimeProtocol::RestXml)?;
+    let service = model::service("example", RuntimeProtocol::RestXml, false)?;
     run(&service, &[], bodies::SCHEMA_CASES)?;
     run_payload(&service, &[], bodies::SCHEMA_PAYLOAD_CASES)
 }

@@ -20,7 +20,6 @@ use crate::ir::{
     Binding, ElementIr, ListIr, MapIr, MemberIr, OperationIr, ServiceIr, ShapeIr, ShapeKind,
 };
 
-const SCHEMA_CODEC_SERVICE: &str = "cloudfront";
 const UNCHECKED_ROOT_SERVICE: &str = "s3";
 const UNCHECKED_ROOT_OPERATIONS: [&str; 3] = [
     "CreateSession",
@@ -115,7 +114,7 @@ impl<'c, 'a> Xml<'c, 'a> {
     fn new(context: &'c DecodeContext<'a>) -> Self {
         Self {
             context,
-            lenient: context.service.name.as_ref() == SCHEMA_CODEC_SERVICE,
+            lenient: !context.service.legacy,
         }
     }
 

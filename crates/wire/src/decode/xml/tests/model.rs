@@ -332,7 +332,7 @@ fn operation(name: &str, output: u32, unwrapped: bool) -> OperationIr {
     }
 }
 
-pub fn service(name: &str, protocol: RuntimeProtocol) -> TestResult<ServiceIr> {
+pub fn service(name: &str, protocol: RuntimeProtocol, legacy: bool) -> TestResult<ServiceIr> {
     let mut shapes = primitives();
     shapes.extend(collections());
     shapes.extend(structures()?);
@@ -350,6 +350,8 @@ pub fn service(name: &str, protocol: RuntimeProtocol) -> TestResult<ServiceIr> {
         target_prefix: Box::default(),
         signing_name: None,
         endpoint_prefix: None,
+        sdk_id: None,
+        legacy,
         xml_namespace: None,
         aws_query_compatible: false,
         no_error_wrapping: false,
