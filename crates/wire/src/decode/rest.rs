@@ -389,7 +389,10 @@ fn payload(
     }
     let target = context.shape(member.target)?;
     if member.streaming || target.streaming {
-        return Err(DecodeError::unsupported(target));
+        return match target.kind {
+            ShapeKind::Blob => Ok(Some(Value::Bytes(body.to_vec()))),
+            _ => Err(DecodeError::unsupported(target)),
+        };
     }
     if body.is_empty() {
         return Ok(None);

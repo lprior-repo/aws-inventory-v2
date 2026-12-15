@@ -357,6 +357,7 @@ fn rest_numeric_headers_distinguish_empty_values_and_duplicate_items() -> TestRe
     let call = services()?.call("medialive", "DescribeInputDeviceThumbnail")?;
     let output = call.service.shape(call.operation.output)?;
     let length = key(output, "ContentLength")?;
+    let payload = key(output, "Body")?;
     let decoder = DecodeContext::new(call.service, MemberExclusions::default());
     let decode = |first, second| {
         let mut headers = http::HeaderMap::new();
@@ -372,10 +373,15 @@ fn rest_numeric_headers_distinguish_empty_values_and_duplicate_items() -> TestRe
             &rest::Response {
                 status: 200,
                 headers: &headers,
-                body: b"",
+                body: b"preview",
             },
         )
     };
+    same(
+        &decode("", "7")?.get(&payload),
+        &Some(&Value::Bytes(b"preview".to_vec())),
+        "bounded streaming blob",
+    )?;
     same(
         &decode("", "7")?.get(&length),
         &Some(&Value::Int(7)),
