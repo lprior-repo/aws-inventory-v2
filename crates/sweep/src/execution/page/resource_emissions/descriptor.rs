@@ -47,8 +47,11 @@ impl<'a, 'catalog> Descriptor<'a, 'catalog> {
             .map(Ok::<_, SweepError>)
             .try_fold(
                 (PageParts::default(), 0, selected),
-                |(mut parts, mut tags, mut selected), _| async move {
-                    assembly::checkpoint(self.context.executor).await?;
+                |(mut parts, mut tags, mut selected), chunk_index| async move {
+                    assembly::checkpoint(self.context.executor)?;
+                    if chunk_index > 0 {
+                        tokio::task::yield_now().await;
+                    }
                     let raw = selected
                         .by_ref()
                         .take(assembly::ROWS_PER_CHECKPOINT)

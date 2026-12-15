@@ -429,7 +429,7 @@ async fn stage_parts(
     keep: bool,
     mut parts: PageParts,
 ) -> PageStage {
-    if let Err(error) = assembly::checkpoint(context.bootstrap.executor).await {
+    if let Err(error) = assembly::checkpoint(context.bootstrap.executor) {
         return PageStage::Failure {
             error,
             output_shape: None,
