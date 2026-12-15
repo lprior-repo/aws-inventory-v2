@@ -283,8 +283,8 @@ async fn unknown_origin_admits_one_probe_then_http1_dials_in_parallel() -> TestR
         "a second dial left before the probe finished",
     )?;
     probe.connected(false, Duration::from_millis(100));
-    for _ in 0..PARALLEL_DIALS.saturating_add(1) {
-        tokio::time::advance(Duration::from_millis(1)).await;
+    for _ in 0..16 {
+        tokio::time::advance(Duration::from_millis(30)).await;
         settled().await;
     }
     let admitted = queued.iter().filter(|dial| dial.is_finished()).count();
@@ -332,6 +332,73 @@ async fn sparse_http1_demand_can_reuse_the_probe_without_blocking_other_hosts() 
         (Duration::from_millis(40)..Duration::from_millis(50)).contains(&next.elapsed()),
         "nearby hosts paid the maximum reuse delay",
     )
+}
+
+#[tokio::test(start_paused = true)]
+async fn http1_burst_dials_wait_the_reuse_grace_instead_of_dialing_again() -> TestResult {
+    let gate = Arc::new(DialGate::with_rate(MAX_RATE));
+    let name = "https://burst.test";
+    let probe = gate.enter(name).await;
+    let queued: Vec<_> = (0..3)
+        .map(|_| {
+            let gate = Arc::clone(&gate);
+            tokio::spawn(async move { gate.enter(name).await })
+        })
+        .collect();
+    settled().await;
+    ensure(
+        queued.iter().all(|dial| !dial.is_finished()),
+        "a dial to a pending probe left before it settled",
+    )?;
+    probe.connected(false, Duration::from_millis(100));
+    tokio::time::advance(Duration::from_millis(1)).await;
+    settled().await;
+    let left = queued.iter().filter(|dial| dial.is_finished()).count();
+    ensure(
+        left == 1,
+        "a burst HTTP/1 should start exactly one overflow dial while the rest wait for reuse",
+    )?;
+    for _ in 0..9 {
+        tokio::time::advance(Duration::from_millis(30)).await;
+        settled().await;
+    }
+    let admitted = queued.iter().filter(|dial| dial.is_finished()).count();
+    ensure(
+        admitted == 3,
+        "queued HTTP/1 dials did not depart after the reuse grace",
+    )?;
+    for dial in queued {
+        dial.abort();
+    }
+    Ok(())
+}
+
+#[tokio::test(start_paused = true)]
+async fn http1_fanout_dials_in_parallel_instead_of_waiting_the_reuse_grace() -> TestResult {
+    let gate = Arc::new(DialGate::with_rate(MAX_RATE));
+    let name = "https://fanout.test";
+    let probe = gate.enter(name).await;
+    let queued: Vec<_> = (0..16)
+        .map(|_| {
+            let gate = Arc::clone(&gate);
+            tokio::spawn(async move { gate.enter(name).await })
+        })
+        .collect();
+    settled().await;
+    probe.connected(false, Duration::from_millis(200));
+    for _ in 0..6 {
+        tokio::time::advance(Duration::from_millis(25)).await;
+        settled().await;
+    }
+    let departed = queued.iter().filter(|dial| dial.is_finished()).count();
+    ensure(
+        departed >= PARALLEL_DIALS,
+        "an HTTP/1 fan-out beyond reuse capacity waited the grace instead of dialing",
+    )?;
+    for dial in queued {
+        dial.abort();
+    }
+    Ok(())
 }
 
 #[tokio::test(start_paused = true)]
