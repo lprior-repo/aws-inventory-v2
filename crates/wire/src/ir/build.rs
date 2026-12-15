@@ -63,6 +63,7 @@ pub fn legacy_dialect(service: &str) -> bool {
 struct Scope {
     overrides: Vec<LayoutOverride>,
     protocol: RuntimeProtocol,
+    legacy: bool,
     shape_count: usize,
 }
 
@@ -99,6 +100,7 @@ impl ServiceIr {
         let scope = Scope {
             overrides: layout_overrides(name),
             protocol,
+            legacy: legacy_dialect(name),
             shape_count: service.shape_count(),
         };
         let shapes = shapes(service, &scope)?;
@@ -113,7 +115,7 @@ impl ServiceIr {
             version: service.version()?.into(),
             target_prefix: target_prefix(service.shape_id()?).into(),
             sdk_id: service.sdk_id()?.map(Into::into),
-            legacy: legacy_dialect(name),
+            legacy: scope.legacy,
             signing_name: service.signing_name()?.map(Into::into),
             endpoint_prefix: service.endpoint_prefix()?.map(Into::into),
             xml_namespace: namespace(service.wire()?.xml_namespace()?),
@@ -333,7 +335,7 @@ fn compile_member(member: Member<'_>, shape: &str, scope: &Scope) -> Result<Memb
             .iter()
             .find(|entry| entry.shape == shape && entry.member == name)
             .map_or(
-                (member.required || default.is_some()) && !client_optional,
+                member.required || (default.is_some() && !client_optional),
                 |entry| entry.always,
             ),
         default,
@@ -397,10 +399,14 @@ fn compile_operation(
     let (method, uri, success_code) = match http {
         Some(http) => (
             Method::from_bytes(http.method.as_bytes()).map_err(|_| uri_error(name, http.method))?,
-            uri_pattern(http.uri, input_shape, name)?,
+            uri_pattern(http.uri, input_shape, name, scope.legacy)?,
             http.code,
         ),
-        None => (Method::POST, uri_pattern("/", input_shape, name)?, 200),
+        None => (
+            Method::POST,
+            uri_pattern("/", input_shape, name, scope.legacy)?,
+            200,
+        ),
     };
     Ok(OperationIr {
         name: name.into(),
@@ -410,6 +416,7 @@ fn compile_operation(
         uri,
         success_code,
         host_prefix: host_prefix(operation.host_prefix()?, input_shape, name)?,
+        http_bound: http.is_some(),
         checksum_required: operation.checksum_required()?,
         s3_unwrapped_xml_output: operation.s3_unwrapped_xml_output()?,
         request_compression_gzip: matches!(
@@ -461,10 +468,20 @@ fn label_member(shape: &ShapeIr, label: &str, operation: &str) -> Result<u32, Wi
         .ok_or_else(|| uri_error(operation, label))
 }
 
-fn uri_pattern(pattern: &str, input: &ShapeIr, operation: &str) -> Result<UriPattern, WireError> {
+fn uri_pattern(
+    pattern: &str,
+    input: &ShapeIr,
+    operation: &str,
+    legacy: bool,
+) -> Result<UriPattern, WireError> {
     let (path, query) = pattern
         .split_once('?')
         .map_or((pattern, None), |(path, query)| (path, Some(query)));
+    let path = if legacy && path.len() > 1 {
+        path.strip_suffix('/').unwrap_or(path)
+    } else {
+        path
+    };
     let segments = pieces(path, operation)?
         .into_iter()
         .map(|piece| match piece {

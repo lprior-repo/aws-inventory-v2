@@ -80,7 +80,7 @@ pub fn decode_root(
                 owned = true;
                 payload(context, member, response.body)?
             }
-            Binding::Document => {
+            Binding::Document | Binding::Query(_) | Binding::QueryParams => {
                 document = true;
                 continue;
             }

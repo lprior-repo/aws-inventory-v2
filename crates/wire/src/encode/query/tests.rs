@@ -176,6 +176,7 @@ fn service(protocol: RuntimeProtocol) -> TestResult<ServiceIr> {
         uri: UriPattern::default(),
         success_code: 200,
         host_prefix: Box::default(),
+        http_bound: false,
         checksum_required: false,
         s3_unwrapped_xml_output: false,
         request_compression_gzip: false,

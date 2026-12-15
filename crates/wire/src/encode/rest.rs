@@ -1,3 +1,6 @@
+#[cfg(test)]
+mod tests;
+
 use std::borrow::Cow;
 
 use aws_smithy_runtime_api::http::header_parse::quote_header_value;

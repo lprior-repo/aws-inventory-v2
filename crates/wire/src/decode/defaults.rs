@@ -3,7 +3,7 @@ use std::collections::BTreeMap;
 use inventory_core::record::{FieldId, Float, Key, Time, Value};
 
 use super::{DecodeContext, DecodeError};
-use crate::ir::{MemberIr, ShapeIr, ShapeKind};
+use crate::ir::{ShapeIr, ShapeKind};
 
 pub const UNSET_ENUM: &str = "no value was set";
 
@@ -13,7 +13,14 @@ pub fn fill(
     fields: &mut BTreeMap<Key, Value>,
     member_depth: usize,
 ) -> Result<(), DecodeError> {
-    fill_except(context, shape, fields, member_depth, &[])
+    fill_missing(
+        context,
+        shape,
+        fields,
+        member_depth,
+        &[],
+        context.service.legacy,
+    )
 }
 
 pub fn fill_except(
@@ -22,6 +29,17 @@ pub fn fill_except(
     fields: &mut BTreeMap<Key, Value>,
     member_depth: usize,
     skipped: &[FieldId],
+) -> Result<(), DecodeError> {
+    fill_missing(context, shape, fields, member_depth, skipped, true)
+}
+
+fn fill_missing(
+    context: &DecodeContext<'_>,
+    shape: &ShapeIr,
+    fields: &mut BTreeMap<Key, Value>,
+    member_depth: usize,
+    skipped: &[FieldId],
+    correct: bool,
 ) -> Result<(), DecodeError> {
     for position in &shape.always_emitted {
         let Some(member) = shape.member(*position) else {
@@ -32,22 +50,21 @@ pub fn fill_except(
         {
             continue;
         }
-        fields.insert(key, member_default(context, member, member_depth)?);
+        let target = context.shape(member.target)?;
+        if !correct
+            && (member.client_optional
+                || matches!(target.kind, ShapeKind::Structure | ShapeKind::Union))
+        {
+            continue;
+        }
+        context.enter_member(target, member_depth)?;
+        let value = match &member.default {
+            Some(default) if !correct || !member.required => modeled(target, default),
+            _ => zero(context, target, member_depth)?,
+        };
+        fields.insert(key, value);
     }
     Ok(())
-}
-
-pub fn member_default(
-    context: &DecodeContext<'_>,
-    member: &MemberIr,
-    depth: usize,
-) -> Result<Value, DecodeError> {
-    let target = context.shape(member.target)?;
-    context.enter_member(target, depth)?;
-    match &member.default {
-        Some(default) => Ok(modeled(target, default)),
-        None => zero(context, target, depth),
-    }
 }
 
 fn modeled(target: &ShapeIr, default: &Value) -> Value {
@@ -80,7 +97,7 @@ fn zero(context: &DecodeContext<'_>, target: &ShapeIr, depth: usize) -> Result<V
         ShapeKind::Map(_) => Value::Map(BTreeMap::new()),
         ShapeKind::Structure => {
             let mut fields = BTreeMap::new();
-            fill(context, target, &mut fields, context.deeper(depth)?)?;
+            fill_except(context, target, &mut fields, context.deeper(depth)?, &[])?;
             Value::Map(fields)
         }
         ShapeKind::Union => return Err(DecodeError::UnknownUnion(target.name.clone())),

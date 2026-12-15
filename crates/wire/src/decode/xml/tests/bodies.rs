@@ -672,6 +672,5 @@ pub const CLOUDFRONT_FRAGMENTS: &[&str] = &[
     "Enabled=true",
     r#"Id="EDFDVBD6EXAMPLE""#,
     "LastModifiedTime=t1575502541.433000000",
-    "Origins={Items=[],Quantity=0}",
     r#"Status="Deployed""#,
 ];

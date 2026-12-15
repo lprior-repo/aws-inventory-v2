@@ -245,7 +245,13 @@ impl<'a, 'b> Decoder<'a, 'b> {
             let dropped = !self.legacy && matches!(token, Token::ValueNull { .. });
             let member = self
                 .find(shape, &name)
-                .filter(|member| !body_only || member.binding == Binding::Document)
+                .filter(|member| {
+                    !body_only
+                        || matches!(
+                            member.binding,
+                            Binding::Document | Binding::Query(_) | Binding::QueryParams
+                        )
+                })
                 .filter(|member| !dropped && !self.context.excluded(member));
             let Some(member) = member else {
                 self.skip(&token, depth)?;

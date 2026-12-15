@@ -5,6 +5,7 @@ use http::{HeaderMap, HeaderName, HeaderValue, Method, Request, Uri};
 use inventory_core::catalog::runtime::RuntimeProtocol;
 use inventory_core::record::Value;
 use inventory_sdk_runtime::{drops_endpoint_prefix, local_control_uri};
+use md5::{Digest, Md5};
 
 use crate::WireError;
 use crate::encode::rest::{self, RestParts};
@@ -16,6 +17,11 @@ const TARGET: &str = "x-amz-target";
 const QUERY_MODE: &str = "x-amzn-query-mode";
 const SMITHY_PROTOCOL: &str = "smithy-protocol";
 const ACCOUNT: &str = "x-amz-account-id";
+const API_GATEWAY: &str = "API Gateway";
+const GLACIER: &str = "Glacier";
+const GLACIER_VERSION: &str = "x-amz-glacier-version";
+const GLACIER_API_VERSION: &str = "2012-06-01";
+const EMPTY_MD5_BASE64: &str = "1B2M2Y8AsgTpgAmY7PhCfg==";
 const JSON_10: &str = "application/x-amz-json-1.0";
 const JSON_11: &str = "application/x-amz-json-1.1";
 const FORM: &str = "application/x-www-form-urlencoded";
@@ -44,6 +50,15 @@ pub fn build(
         }
         RuntimeProtocol::RpcV2Cbor => (Method::POST, cbor(service, operation, members)?),
     };
+    if service.sdk_id.as_deref() == Some(API_GATEWAY) {
+        put(&mut parts, ACCEPT.as_str(), "application/json");
+    }
+    if service.sdk_id.as_deref() == Some(GLACIER) {
+        put(&mut parts, GLACIER_VERSION, GLACIER_API_VERSION);
+    }
+    if operation.checksum_required && service.sdk_id.as_deref() == Some(S3_CONTROL) {
+        content_md5(&mut parts, operation)?;
+    }
     let uri = uri(service, operation, members, &mut parts, endpoint)?;
     let mut request = Request::new(Bytes::from(parts.body));
     *request.method_mut() = method;
@@ -73,6 +88,24 @@ fn length(parts: &mut RestParts) {
         .headers
         .insert(CONTENT_LENGTH, HeaderValue::from(parts.body.len()));
 }
+fn content_md5(parts: &mut RestParts, operation: &OperationIr) -> Result<(), EncodeError> {
+    if parts.body.is_empty() {
+        parts
+            .headers
+            .insert("content-md5", HeaderValue::from_static(EMPTY_MD5_BASE64));
+        return Ok(());
+    }
+    let digest = Md5::digest(&parts.body);
+    let encoded = aws_smithy_types::base64::encode(&digest);
+    let value = HeaderValue::from_maybe_shared(Bytes::from(encoded)).map_err(|error| {
+        WireError::Request {
+            operation: operation.name.clone(),
+            detail: error.to_string().into(),
+        }
+    })?;
+    parts.headers.insert("content-md5", value);
+    Ok(())
+}
 
 fn json(
     service: &ServiceIr,
@@ -93,17 +126,10 @@ fn json(
         .headers
         .insert(HeaderName::from_static(TARGET), target);
     encode::json::encode_root(service, operation, members, &mut parts.body)?;
-    if service.legacy {
-        if members.iter().any(|(member, _)| {
-            matches!(
-                member.binding,
-                crate::Binding::Query(_) | crate::Binding::QueryParams
-            )
-        }) {
-            parts.target.push('/');
-            rest::append_query(service, operation, members, &mut parts.target)?;
-        }
-    } else if service.aws_query_compatible {
+    if service.legacy && operation.http_bound {
+        parts.target.push('/');
+        rest::append_query(service, operation, members, &mut parts.target)?;
+    } else if !service.legacy && service.aws_query_compatible {
         put(&mut parts, QUERY_MODE, TRUE);
     }
     length(&mut parts);
@@ -232,10 +258,10 @@ fn uri(
     base.scheme().ok_or_else(unusable)?;
     let sdk_id = service.sdk_id.as_deref().unwrap_or_default();
     let regional_control = sdk_id == S3_CONTROL
-        && matches!(
-            operation.name.as_ref(),
-            "ListAccessPointsForDirectoryBuckets" | "ListRegionalBuckets"
-        );
+        && (operation.name.as_ref() == "ListAccessPointsForDirectoryBuckets"
+            || (operation.name.as_ref() == "ListRegionalBuckets"
+                && (parts.headers.contains_key("x-amz-outpost-id")
+                    || authority.host().starts_with("s3-outposts."))));
     let mut prefix = if regional_control {
         String::new()
     } else {

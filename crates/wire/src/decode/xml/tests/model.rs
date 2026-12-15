@@ -328,6 +328,7 @@ fn operation(name: &str, output: u32, unwrapped: bool) -> OperationIr {
         uri: UriPattern::default(),
         success_code: 200,
         host_prefix: Box::default(),
+        http_bound: true,
         checksum_required: false,
         s3_unwrapped_xml_output: unwrapped,
         request_compression_gzip: false,

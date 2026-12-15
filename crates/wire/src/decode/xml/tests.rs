@@ -392,6 +392,9 @@ fn real_cloudfront_payload_decodes() -> TestResult<()> {
     for fragment in bodies::CLOUDFRONT_FRAGMENTS {
         report.contains("ListDistributions", &actual, fragment);
     }
+    if actual.contains("Origins=") {
+        return Err("absent nested Origins should not produce a distribution origin".into());
+    }
     let empty = payload(&context, "ListDistributionsResult", "DistributionList", "")?;
     report.check("empty payload", &empty, "NONE");
     report.finish()

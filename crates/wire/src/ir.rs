@@ -73,6 +73,7 @@ pub struct OperationIr {
     pub uri: UriPattern,
     pub success_code: u16,
     pub host_prefix: Box<[HostSegment]>,
+    pub http_bound: bool,
     pub checksum_required: bool,
     pub s3_unwrapped_xml_output: bool,
     pub request_compression_gzip: bool,
