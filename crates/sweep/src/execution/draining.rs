@@ -124,7 +124,7 @@ async fn run_worker(
             )
         },
         |admitted: Admitted| async move {
-            let availability = std::sync::atomic::AtomicBool::new(false);
+            let availability = &std::sync::atomic::AtomicBool::new(false);
             let permit = admitted.permit;
             let lease = admitted.lease;
             let id = admitted.id;

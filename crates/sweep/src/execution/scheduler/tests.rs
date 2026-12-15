@@ -598,6 +598,8 @@ async fn disabled_admission_never_invokes_the_claim_callback() {
     let result = run(
         257,
         || false,
+        || 0,
+        tokio::time::Instant::now,
         |_| {
             called.set(true);
             std::future::ready(Ok(Vec::<u8>::new()))

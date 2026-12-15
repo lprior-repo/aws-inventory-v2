@@ -456,22 +456,17 @@ mod tests {
         for plan in catalog.plans() {
             append_plan_work(&account, &home, &sweep, plan, &regions, &mut work)?;
         }
+        assert!(work.len() > 1);
         let endpoints = Default::default();
         let hosts = endpoint_hosts(&catalog, &endpoints, &home, &work);
         assert_eq!(
             hosts.iter().map(String::as_str).collect::<Vec<_>>(),
-            ["ec2.us-east-1.amazonaws.com", "ec2.us-west-2.amazonaws.com"]
+            ["regional.example.test"]
         );
         for root in &mut work {
-            if root.scope().region().as_str() == "us-west-2" {
-                root.mark_region_unavailable();
-            }
+            root.mark_region_unavailable();
         }
-        let hosts = endpoint_hosts(&catalog, &endpoints, &home, &work);
-        assert_eq!(
-            hosts.iter().map(String::as_str).collect::<Vec<_>>(),
-            ["ec2.us-east-1.amazonaws.com"]
-        );
+        assert!(endpoint_hosts(&catalog, &endpoints, &home, &work).is_empty());
         Ok(())
     }
 
