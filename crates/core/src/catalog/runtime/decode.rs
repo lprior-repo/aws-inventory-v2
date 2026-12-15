@@ -58,6 +58,7 @@ impl FieldPositions {
 }
 
 pub(crate) struct Decoded<'a> {
+    pub(super) services: Arc<[(&'a str, crate::catalog::Service<'a>)]>,
     pub(crate) plans: Vec<CallablePlan<'a>>,
     pub(crate) schemas: Vec<Arc<KindSchema>>,
     pub(crate) name_paths: Vec<super::KindNamePath>,
@@ -110,6 +111,7 @@ pub(crate) fn read<'a>(
         &coverage,
     )?;
     Ok(Decoded {
+        services: services.into_views(),
         plans,
         schemas,
         provenance,

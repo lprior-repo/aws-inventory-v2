@@ -114,7 +114,7 @@ impl WireResponse {
     }
 
     pub fn headers(&self) -> HeaderMap {
-        let mut headers = HeaderMap::new();
+        let mut headers = HeaderMap::with_capacity(self.response.headers().len());
         self.response
             .headers()
             .iter_bytes()

@@ -80,7 +80,7 @@ fn json(
     members: &Members<'_>,
     content_type: &'static str,
 ) -> Result<RestParts, EncodeError> {
-    let mut parts = rpc_parts("/".to_owned());
+    let mut parts = rpc_parts(String::new());
     let target = format!("{}.{}", service.target_prefix, operation.name);
     let target = HeaderValue::from_maybe_shared(Bytes::from(target)).map_err(|error| {
         WireError::Request {
@@ -94,7 +94,15 @@ fn json(
         .insert(HeaderName::from_static(TARGET), target);
     encode::json::encode_root(service, operation, members, &mut parts.body)?;
     if service.legacy {
-        rest::append_query(service, operation, members, &mut parts.target)?;
+        if members.iter().any(|(member, _)| {
+            matches!(
+                member.binding,
+                crate::Binding::Query(_) | crate::Binding::QueryParams
+            )
+        }) {
+            parts.target.push('/');
+            rest::append_query(service, operation, members, &mut parts.target)?;
+        }
     } else if service.aws_query_compatible {
         put(&mut parts, QUERY_MODE, TRUE);
     }
@@ -107,7 +115,7 @@ fn query(
     operation: &OperationIr,
     members: &Members<'_>,
 ) -> Result<RestParts, EncodeError> {
-    let mut parts = rpc_parts("/".to_owned());
+    let mut parts = rpc_parts(String::new());
     put(&mut parts, CONTENT_TYPE.as_str(), FORM);
     encode::query::encode_root(service, operation, members, &mut parts.body)?;
     length(&mut parts);
@@ -144,6 +152,9 @@ fn host_prefix(
     operation: &OperationIr,
     members: &Members<'_>,
 ) -> Result<String, EncodeError> {
+    if operation.host_prefix.is_empty() {
+        return Ok(String::new());
+    }
     let shape = service.shape(operation.input)?;
     let mut prefix = String::new();
     for segment in &operation.host_prefix {
@@ -241,12 +252,19 @@ fn uri(
         prefix.push_str(authority.as_str());
         Some(Authority::from_maybe_shared(Bytes::from(prefix)).map_err(invalid)?)
     };
-    let path = path(
-        base.path(),
-        parts.bucket.as_deref(),
-        std::mem::take(&mut parts.target),
-    )?;
-    let path = PathAndQuery::from_maybe_shared(Bytes::from(path)).map_err(invalid)?;
+    let path = if parts.target.is_empty() && parts.bucket.is_none() && base.path() == "/" {
+        PathAndQuery::from_static("/")
+    } else {
+        if parts.target.is_empty() {
+            parts.target.push('/');
+        }
+        let path = path(
+            base.path(),
+            parts.bucket.as_deref(),
+            std::mem::take(&mut parts.target),
+        )?;
+        PathAndQuery::from_maybe_shared(Bytes::from(path)).map_err(invalid)?
+    };
     let mut target = base.into_parts();
     if let Some(authority) = prefixed {
         target.authority = Some(authority);

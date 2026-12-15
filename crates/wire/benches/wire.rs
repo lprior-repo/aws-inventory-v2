@@ -32,6 +32,10 @@ fn run(c: &mut Criterion) -> BenchResult<()> {
     let bytes = catalog_bytes()?;
     let catalog = Catalog::borrow(&bytes)?;
     let services = Services::new(catalog)?;
+    let runtime = inventory_core::catalog::runtime::RuntimeCatalog::from_bytes(&bytes)?;
+    c.bench_function("services/index_validated_catalog", |b| {
+        b.iter(|| std::hint::black_box(Services::from_runtime(&runtime)))
+    });
     let warm = services.call("dynamodb", "ListTables")?;
     if warm.service.name.as_ref() != "dynamodb" || warm.operation.name.as_ref() != "ListTables" {
         return Err("warmed service lookup returned a different operation".into());

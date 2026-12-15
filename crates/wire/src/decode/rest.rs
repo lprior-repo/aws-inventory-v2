@@ -68,6 +68,7 @@ pub fn decode_root(
     let shape = context.shape(operation.output)?;
     let mut fields = BTreeMap::new();
     let mut owned = false;
+    let mut document = false;
     for member in &shape.members {
         let value = match &member.binding {
             Binding::Header(name) => header(context, member, name.as_str(), response.headers)?,
@@ -79,6 +80,10 @@ pub fn decode_root(
                 owned = true;
                 payload(context, member, response.body)?
             }
+            Binding::Document => {
+                document = true;
+                continue;
+            }
             _ => continue,
         };
         if let Some(value) = value
@@ -87,17 +92,13 @@ pub fn decode_root(
             fields.insert(Key::Field(member.field), value);
         }
     }
-    let document = shape
-        .members
-        .iter()
-        .any(|member| member.binding == Binding::Document);
     if !owned && document {
-        let body = match context.service.protocol {
+        let mut body = match context.service.protocol {
             RuntimeProtocol::RestJson1 => json::decode_root(context, operation, response.body)?,
             RuntimeProtocol::RestXml => xml::decode_root(context, operation, response.body)?,
             _ => return Err(DecodeError::unsupported(shape)),
         };
-        fields.extend(body);
+        fields.append(&mut body);
     }
     Ok(fields)
 }
@@ -147,19 +148,25 @@ fn header(
     headers: &HeaderMap,
 ) -> Result<Option<Value>, DecodeError> {
     let target = context.shape(member.target)?;
-    if values(headers, name).next().is_none() {
+    let mut found = values(headers, name);
+    let Some(first) = found.next() else {
         return Ok(None);
-    }
+    };
     let bound = Bound {
         legacy: context.service.legacy,
         member,
         name,
     };
-    if !bound.legacy && !whole(target) && values(headers, name).all(<[u8]>::is_empty) {
-        return Ok(None);
+    if !bound.legacy && !whole(target) && first.is_empty() {
+        if found.all(<[u8]>::is_empty) {
+            return Ok(None);
+        }
+        return bound
+            .value(context, target, values(headers, name))
+            .map_err(|fault| wrap(member, HEADER, name, fault));
     }
     bound
-        .value(context, target, values(headers, name))
+        .value(context, target, std::iter::once(first).chain(found))
         .map_err(|fault| wrap(member, HEADER, name, fault))
 }
 

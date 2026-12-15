@@ -9,10 +9,15 @@ mod support;
 use super::*;
 
 #[test]
-fn missing_dispatch_reports_the_exact_catalog_operation() -> Result<(), SweepError> {
-    validate_sdk_operation("ec2", "DescribeInstances")?;
+fn missing_dispatch_reports_the_exact_catalog_operation() -> Result<(), Box<dyn std::error::Error>>
+{
+    let bytes = std::fs::read(
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../catalog/aws-api.catalog"),
+    )?;
+    let catalog = RuntimeCatalog::from_bytes(&bytes)?;
+    validate_sdk_operation(&catalog, "ec2", "DescribeInstances")?;
     assert!(matches!(
-        validate_sdk_operation("ec2", "MissingOperation"),
+        validate_sdk_operation(&catalog, "ec2", "MissingOperation"),
         Err(SweepError::MissingSdkOperation { service, operation })
             if service == "ec2" && operation == "MissingOperation"
     ));

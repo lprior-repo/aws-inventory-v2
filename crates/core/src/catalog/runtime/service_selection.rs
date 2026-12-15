@@ -51,6 +51,7 @@ impl RuntimeCatalog<'_> {
             bytes: self.bytes,
             source_digest: self.source_digest.clone(),
             catalog: self.catalog,
+            services: std::sync::Arc::clone(&self.services),
             plans,
             schemas: self.schemas.clone(),
             name_paths: self.name_paths.clone(),

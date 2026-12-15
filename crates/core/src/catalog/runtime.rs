@@ -79,6 +79,7 @@ pub struct RuntimeCatalog<'a> {
     bytes: &'a [u8],
     source_digest: OnceLock<[u8; 32]>,
     catalog: Catalog<'a>,
+    services: Arc<[(&'a str, crate::catalog::Service<'a>)]>,
     plans: Box<[CallablePlan<'a>]>,
     schemas: Box<[Arc<KindSchema>]>,
     name_paths: Box<[KindNamePath]>,
@@ -103,6 +104,7 @@ impl<'a> RuntimeCatalog<'a> {
             bytes,
             source_digest: OnceLock::new(),
             catalog,
+            services: decoded.services,
             plans,
             schemas: decoded.schemas.into_boxed_slice(),
             name_paths,
@@ -116,6 +118,10 @@ impl<'a> RuntimeCatalog<'a> {
 
     pub fn catalog(&self) -> Catalog<'a> {
         self.catalog
+    }
+
+    pub fn service_views(&self) -> &[(&'a str, crate::catalog::Service<'a>)] {
+        &self.services
     }
 
     pub fn source_provenance(&self) -> &CatalogSourceProvenance {

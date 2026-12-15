@@ -99,7 +99,7 @@ fn validate_sdk_operation(
     #[cfg(feature = "sdk-clients")]
     let supported = inventory_sdk_services::supports(service, operation);
     #[cfg(not(feature = "sdk-clients"))]
-    let supported = inventory_wire::supports(catalog.catalog(), service, operation);
+    let supported = catalog.lookup(service, operation).is_some();
     if !supported {
         return Err(SweepError::MissingSdkOperation {
             service: service.to_owned(),

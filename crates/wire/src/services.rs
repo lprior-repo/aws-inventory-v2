@@ -48,7 +48,7 @@ struct CompiledGate {
 struct Slot<'catalog> {
     name: &'catalog str,
     service: Service<'catalog>,
-    gates: Vec<(Box<str>, Gate)>,
+    gates: Vec<(&'catalog str, Gate)>,
     compiled: OnceLock<Result<Compiled, WireError>>,
 }
 
@@ -139,17 +139,26 @@ fn root(tags: &TagPlan) -> Option<FieldId> {
     }
 }
 
-impl Slot<'_> {
+impl<'catalog> Slot<'catalog> {
+    fn new(name: &'catalog str, service: Service<'catalog>) -> Self {
+        Self {
+            name,
+            service,
+            gates: Vec::new(),
+            compiled: OnceLock::new(),
+        }
+    }
+
     fn compile(&self) -> Result<Compiled, WireError> {
         let service = ServiceIr::compile(self.service)?;
         let mut plans = self.gates.iter().enumerate().peekable();
         let mut gates = Vec::with_capacity(service.operations.len());
         for operation in &service.operations {
             while plans
-                .next_if(|(_, (name, _))| name < &operation.name)
+                .next_if(|(_, (name, _))| *name < operation.name.as_ref())
                 .is_some()
             {}
-            let gate = match plans.next_if(|(_, (name, _))| name == &operation.name) {
+            let gate = match plans.next_if(|(_, (name, _))| *name == operation.name.as_ref()) {
                 Some((index, (_, gate))) => Some(CompiledGate {
                     index,
                     presence: gate.presence(&service, operation)?,
@@ -178,12 +187,7 @@ impl<'catalog> Services<'catalog> {
             .services()?
             .map(|service| {
                 let service = service?;
-                Ok(Slot {
-                    name: service.name()?,
-                    service,
-                    gates: Vec::new(),
-                    compiled: OnceLock::new(),
-                })
+                Ok(Slot::new(service.name()?, service))
             })
             .collect::<Result<Vec<_>, WireError>>()?;
         slots.sort_unstable_by_key(|slot| slot.name);
@@ -193,23 +197,30 @@ impl<'catalog> Services<'catalog> {
     }
 
     pub fn from_runtime(runtime: &RuntimeCatalog<'catalog>) -> Result<Self, WireError> {
-        let mut services = Self::new(runtime.catalog())?;
+        let mut slots: Box<[_]> = runtime
+            .service_views()
+            .iter()
+            .map(|&(name, service)| Slot::new(name, service))
+            .collect();
+        let mut previous = None;
         for plan in runtime.plans() {
-            let found = services
-                .slots
-                .binary_search_by(|slot| slot.name.cmp(plan.service_name()))
-                .ok()
-                .and_then(|index| services.slots.get_mut(index));
-            if let Some(slot) = found {
-                slot.gates
-                    .push((plan.operation_name().into(), Gate::of(plan)));
-            }
+            let name = plan.service_name();
+            let index = match previous {
+                Some((prior, index)) if prior == name => index,
+                _ => slots
+                    .binary_search_by(|slot| slot.name.cmp(name))
+                    .map_err(|_| WireError::UnknownService {
+                        service: name.into(),
+                    })?,
+            };
+            previous = Some((name, index));
+            let slot = slots.get_mut(index).ok_or(WireError::Capacity)?;
+            slot.gates.push((plan.operation().name()?, Gate::of(plan)));
         }
-        for slot in &mut services.slots {
-            slot.gates
-                .sort_by(|left, right| left.0.as_ref().cmp(right.0.as_ref()));
+        for slot in &mut slots {
+            slot.gates.sort_unstable_by_key(|(name, _)| *name);
         }
-        Ok(services)
+        Ok(Self { slots })
     }
 
     pub fn len(&self) -> usize {

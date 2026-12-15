@@ -1,6 +1,6 @@
 use super::{
-    BTreeMap, MemberExclusions, Page, Record, RuntimeCatalog, Services, TestResult, Value,
-    catalog_bytes, context, invoke, key as field, ok, record, replay,
+    MemberExclusions, Page, Record, RuntimeCatalog, Services, TestResult, Value, catalog_bytes,
+    context, invoke, key as field, ok, record, replay,
 };
 
 async fn invoke_xml(
@@ -24,31 +24,33 @@ fn test_services() -> TestResult<(RuntimeCatalog<'static>, Services<'static>)> {
 async fn query_xml_defaults_follow_converter_correction_and_presence_gates() -> TestResult {
     let (_runtime, services) = test_services()?;
     let iam = services.get("iam")?;
-    let operation = iam
-        .operation("GetAccountAuthorizationDetails")
-        .ok_or("GetAccountAuthorizationDetails absent")?;
+    let operation = iam.operation("ListRoles").ok_or("ListRoles absent")?;
     let output = iam.shape(operation.output)?;
     let truncated = field(output, "IsTruncated")?;
     let ungated = Services::new(_runtime.catalog())?;
     let defaulted = invoke_xml(
         &ungated,
         "iam",
-        "GetAccountAuthorizationDetails",
-        b"<GetAccountAuthorizationDetailsResponse><GetAccountAuthorizationDetailsResult/></GetAccountAuthorizationDetailsResponse>",
+        "ListRoles",
+        b"<ListRolesResponse><ListRolesResult/></ListRolesResponse>",
     )
     .await?;
-    let expected = Record::encode(&record([(truncated, Value::Bool(false))]))?;
+    let roles = field(output, "Roles")?;
+    let expected = Record::encode(&record([
+        (roles.clone(), Value::List(Vec::new())),
+        (truncated, Value::Bool(false)),
+    ]))?;
     if defaulted.record != expected {
         return Err(format!("root SDK default was not filled: {:?}", defaulted.record).into());
     }
     let absent = invoke_xml(
         &services,
         "iam",
-        "GetAccountAuthorizationDetails",
-        b"<GetAccountAuthorizationDetailsResponse><GetAccountAuthorizationDetailsResult/></GetAccountAuthorizationDetailsResponse>",
+        "ListRoles",
+        b"<ListRolesResponse><ListRolesResult/></ListRolesResponse>",
     )
     .await?;
-    if absent.record != Record::encode(&Value::Map(BTreeMap::new()))? {
+    if absent.record != Record::encode(&record([(roles, Value::List(Vec::new()))]))? {
         return Err(format!(
             "absent pagination completion field was not gated: {:?}",
             absent.record
@@ -58,8 +60,8 @@ async fn query_xml_defaults_follow_converter_correction_and_presence_gates() -> 
     let present = invoke_xml(
         &services,
         "iam",
-        "GetAccountAuthorizationDetails",
-        b"<GetAccountAuthorizationDetailsResponse><GetAccountAuthorizationDetailsResult><IsTruncated>false</IsTruncated></GetAccountAuthorizationDetailsResult></GetAccountAuthorizationDetailsResponse>",
+        "ListRoles",
+        b"<ListRolesResponse><ListRolesResult><IsTruncated>false</IsTruncated></ListRolesResult></ListRolesResponse>",
     )
     .await?;
     if present.record != expected {

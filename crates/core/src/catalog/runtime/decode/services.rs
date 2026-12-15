@@ -22,6 +22,13 @@ impl<'a> Services<'a> {
         Ok(Self(entries))
     }
 
+    pub(super) fn into_views(self) -> std::sync::Arc<[(&'a str, Service<'a>)]> {
+        self.0
+            .into_iter()
+            .map(|entry| (entry.name, entry.service))
+            .collect()
+    }
+
     pub(super) fn operation(
         &self,
         service_name: &str,

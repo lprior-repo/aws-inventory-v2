@@ -685,14 +685,13 @@ impl DriverState {
                 self.counters
                     .bytes_received
                     .fetch_add(sent as u64, Ordering::Relaxed);
-                let (waker, paused) = {
+                let waker = {
                     let mut io = lock_conn_io(&dc.shared.io);
                     io.rx.extend_from_slice(received);
-                    let paused = io.rx.len() >= self.read_high_water;
-                    if paused {
+                    if io.rx.len() >= self.read_high_water {
                         io.rx_paused = true;
                     }
-                    (io.read_waker.take(), paused)
+                    io.read_waker.take()
                 };
                 wake_optional(waker);
                 dc.recv_armed = false;

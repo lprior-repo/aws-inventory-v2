@@ -1,3 +1,5 @@
+use std::borrow::Cow;
+
 use aws_smithy_runtime_api::http::header_parse::quote_header_value;
 use aws_smithy_types::date_time::Format;
 use aws_smithy_types::primitive::Encoder;
@@ -27,7 +29,29 @@ const BUCKET: &str = "Bucket";
 const OCTET_STREAM: &str = "application/octet-stream";
 const TEXT_PLAIN: &str = "text/plain";
 
-type Pairs = Vec<(String, Option<String>)>;
+struct Query<'a> {
+    target: &'a mut String,
+    separator: char,
+}
+
+impl Query<'_> {
+    fn key(&mut self, key: &str, encode: bool) {
+        self.target.push(self.separator);
+        self.separator = '&';
+        if encode {
+            self.target.extend(utf8_percent_encode(key, STRICT));
+        } else {
+            self.target.push_str(key);
+        }
+    }
+
+    fn pair(&mut self, key: &str, encode_key: bool, value: &str) {
+        self.key(key, encode_key);
+        self.target.push('=');
+        self.target.extend(utf8_percent_encode(value, STRICT));
+    }
+}
+
 type Members<'a> = [(&'a MemberIr, &'a Value)];
 
 #[derive(Debug, Default)]
@@ -151,7 +175,7 @@ impl Dialect<'_> {
                 if parts.target.ends_with('/') {
                     parts.target.pop();
                 }
-                parts.bucket = Some(text);
+                parts.bucket = Some(text.into_owned());
                 continue;
             }
             let set = if greedy { GREEDY } else { STRICT };
@@ -170,41 +194,28 @@ impl Dialect<'_> {
         members: &Members<'_>,
         target: &mut String,
     ) -> Result<(), EncodeError> {
-        let mut pairs: Pairs = literals
-            .iter()
-            .map(|literal| {
-                (
-                    literal.key.to_string(),
-                    literal.value.as_deref().map(str::to_owned),
-                )
-            })
-            .collect();
+        if literals.is_empty() && members.is_empty() {
+            return Ok(());
+        }
+        let mut query = Query {
+            separator: if target.contains('?') { '&' } else { '?' },
+            target,
+        };
+        for literal in literals {
+            query.key(&literal.key, false);
+            if let Some(value) = &literal.value {
+                query.target.push('=');
+                query.target.push_str(value);
+            }
+        }
         for (member, value) in members {
             match &member.binding {
-                Binding::Query(name) => self.query_member(member, name, value, &mut pairs)?,
-                Binding::QueryParams => self.query_params(shape, member, value, &mut pairs)?,
+                Binding::Query(name) => self.query_member(member, name, value, &mut query)?,
+                Binding::QueryParams => self.query_params(shape, member, value, &mut query)?,
                 _ => {}
             }
         }
-        let mut separator = if target.contains('?') { '&' } else { '?' };
-        for (key, value) in pairs {
-            target.push(separator);
-            target.push_str(&key);
-            if let Some(value) = value {
-                target.push('=');
-                target.push_str(&value);
-            }
-            separator = '&';
-        }
         Ok(())
-    }
-
-    fn query_key(&self, name: &str) -> String {
-        if self.schema {
-            strict(name)
-        } else {
-            name.to_owned()
-        }
     }
 
     fn query_member(
@@ -212,7 +223,7 @@ impl Dialect<'_> {
         member: &MemberIr,
         name: &str,
         value: &Value,
-        pairs: &mut Pairs,
+        query: &mut Query<'_>,
     ) -> Result<(), EncodeError> {
         let target = self.shape(member.target)?;
         let ShapeKind::List(list) = &target.kind else {
@@ -220,7 +231,7 @@ impl Dialect<'_> {
             if member.required && textual(&target.kind) && text.is_empty() {
                 return Err(missing(member));
             }
-            pairs.push((self.query_key(name), Some(strict(&text))));
+            query.pair(name, self.schema, &text);
             return Ok(());
         };
         for item in super::list(target, value)? {
@@ -230,7 +241,7 @@ impl Dialect<'_> {
                 item,
                 Slot::Query,
             )?;
-            pairs.push((self.query_key(name), Some(strict(&text))));
+            query.pair(name, self.schema, &text);
         }
         Ok(())
     }
@@ -240,7 +251,7 @@ impl Dialect<'_> {
         shape: &ShapeIr,
         member: &MemberIr,
         value: &Value,
-        pairs: &mut Pairs,
+        query: &mut Query<'_>,
     ) -> Result<(), EncodeError> {
         let target = self.shape(member.target)?;
         let ShapeKind::Map(map) = &target.kind else {
@@ -258,42 +269,46 @@ impl Dialect<'_> {
                 continue;
             }
             let ShapeKind::List(list) = &element.kind else {
-                pairs.push((strict(key), Some(strict(super::text(element, item)?))));
+                query.pair(key, true, super::text(element, item)?);
                 continue;
             };
             let inner = self.shape(list.element.target)?;
             for entry in super::list(element, item)? {
-                pairs.push((strict(key), Some(strict(super::text(inner, entry)?))));
+                query.pair(key, true, super::text(inner, entry)?);
             }
         }
         Ok(())
     }
 
-    fn scalar(
+    fn scalar<'v>(
         &self,
         format: Option<TimestampFormat>,
         target: ShapeId,
-        value: &Value,
+        value: &'v Value,
         slot: Slot,
-    ) -> Result<String, EncodeError> {
+    ) -> Result<Cow<'v, str>, EncodeError> {
         let target = self.shape(target)?;
         Ok(match &target.kind {
             ShapeKind::String | ShapeKind::Enum => {
                 let text = super::text(target, value)?;
                 if slot == Slot::Header && target.media_type.is_some() {
-                    aws_smithy_types::base64::encode(text)
+                    Cow::Owned(aws_smithy_types::base64::encode(text))
                 } else {
-                    text.to_owned()
+                    Cow::Borrowed(text)
                 }
             }
-            ShapeKind::Boolean => super::boolean(target, value)?.to_string(),
+            ShapeKind::Boolean => Cow::Borrowed(if super::boolean(target, value)? {
+                "true"
+            } else {
+                "false"
+            }),
             ShapeKind::Byte
             | ShapeKind::Short
             | ShapeKind::Integer
             | ShapeKind::Long
-            | ShapeKind::IntEnum => super::integer(target, value)?.to_string(),
-            ShapeKind::Float => self.float32(super::float32(target, value)?),
-            ShapeKind::Double => self.float64(super::float64(target, value)?),
+            | ShapeKind::IntEnum => Cow::Owned(super::integer(target, value)?.to_string()),
+            ShapeKind::Float => Cow::Owned(self.float32(super::float32(target, value)?)),
+            ShapeKind::Double => Cow::Owned(self.float64(super::float64(target, value)?)),
             ShapeKind::Timestamp => {
                 let fallback = match slot {
                     Slot::Header => Format::HttpDate,
@@ -305,10 +320,11 @@ impl Dialect<'_> {
                 super::timestamp(target, value)?
                     .fmt(format)
                     .map_err(|error| EncodeError::invalid(error.to_string()))?
+                    .into()
             }
-            ShapeKind::Blob if slot == Slot::Header => {
-                aws_smithy_types::base64::encode(super::blob(target, value)?)
-            }
+            ShapeKind::Blob if slot == Slot::Header => Cow::Owned(
+                aws_smithy_types::base64::encode(super::blob(target, value)?),
+            ),
             _ => return Err(unsupported(target)),
         })
     }
@@ -399,7 +415,7 @@ impl Dialect<'_> {
                     Slot::Header,
                 )?;
                 Ok(if quoted {
-                    quote_header_value(text).into_owned()
+                    quote_header_value(text)
                 } else {
                     text
                 })
@@ -474,12 +490,19 @@ impl Dialect<'_> {
         let (content_type, always_length) = match payload {
             Some(member) => self.payload(member, value_of(members, member), &mut parts.body)?,
             None if modeled => {
-                let document: Vec<(&MemberIr, &Value)> = members
+                if members
                     .iter()
-                    .filter(|(member, _)| member.binding == Binding::Document)
-                    .copied()
-                    .collect();
-                self.document(operation, &document, &mut parts.body)?;
+                    .all(|(member, _)| member.binding == Binding::Document)
+                {
+                    self.document(operation, members, &mut parts.body)?;
+                } else {
+                    let document: Vec<_> = members
+                        .iter()
+                        .filter(|(member, _)| member.binding == Binding::Document)
+                        .copied()
+                        .collect();
+                    self.document(operation, &document, &mut parts.body)?;
+                }
                 (Some(self.structured()), true)
             }
             None => (None, false),

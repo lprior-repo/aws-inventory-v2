@@ -351,6 +351,46 @@ async fn rest_json_round_trip() -> TestResult {
     page(outcome, &record([(key(output, "NextMarker")?, text("m"))]))
 }
 
+#[test]
+fn rest_numeric_headers_distinguish_empty_values_and_duplicate_items() -> TestResult {
+    use inventory_wire::decode::{DecodeContext, DecodeError, rest};
+    let call = services()?.call("medialive", "DescribeInputDeviceThumbnail")?;
+    let output = call.service.shape(call.operation.output)?;
+    let length = key(output, "ContentLength")?;
+    let decoder = DecodeContext::new(call.service, MemberExclusions::default());
+    let decode = |first, second| {
+        let mut headers = http::HeaderMap::new();
+        for text in [first, second] {
+            headers.append(
+                http::header::CONTENT_LENGTH,
+                http::HeaderValue::from_static(text),
+            );
+        }
+        rest::decode_root(
+            &decoder,
+            call.operation,
+            &rest::Response {
+                status: 200,
+                headers: &headers,
+                body: b"",
+            },
+        )
+    };
+    same(
+        &decode("", "7")?.get(&length),
+        &Some(&Value::Int(7)),
+        "second header",
+    )?;
+    ensure(
+        !decode("", "")?.contains_key(&length),
+        "empty length was materialized",
+    )?;
+    ensure(
+        matches!(decode("7", "8"), Err(DecodeError::Malformed(detail)) if detail.contains("expected one item but found 2")),
+        "duplicate lengths were not rejected",
+    )
+}
+
 #[tokio::test]
 async fn rest_xml_round_trip_honours_call_exclusions() -> TestResult {
     let ir = services()?.get("s3")?;
