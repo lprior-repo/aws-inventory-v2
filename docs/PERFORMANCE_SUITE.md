@@ -18,14 +18,46 @@ discovery, retries and writer drain. Record the external launch-to-exit clock
 alongside the internal commit clock. A run that skips coverage, times out or
 leaves pending work cannot establish the target.
 
+### Live PostgreSQL timing on Linux
+
+Use an authenticated, read-only AWS profile. This **contacts real AWS
+services** across the account's enabled regions. Run on a quiet system with
+CPU IDs 0–3 available, a systemd user manager, PostgreSQL 18 tools and
+contrib modules, iproute2, GNU time and util-linux. Use a short, private
+directory path without spaces and a new label for each run.
+
+```sh
+scripts/bench-cold-linux.sh target/release/aws-inventory .local/live-runs run1 "$AWS_PROFILE"
+scripts/bench-cleanup.sh .local/live-runs
+```
+
+The runner creates a fresh Unix-socket-only PostgreSQL cluster. PostgreSQL
+and the collector share four CPUs and a 16 GiB memory limit with swap off.
+It does not flush the host DNS cache. Set `INVENTORY_DIAL_RATE` to pin new
+connections per second, not requests per second. Set `INVENTORY_URING=1`
+to exercise the Linux io_uring transport.
+
+Compare the final row versions committed by 12 seconds, last resource and
+scope commit timestamps, exit status and failures in `summary.txt`. The
+sampled row count can stabilize before an update commits. Compare counts
+and identity hashes in `kinds.txt` before comparing speed. A matching count
+after a read-only restart demonstrates persistence, not coverage.
+
+The cleanup command previews eligible data directories. After saving any
+database evidence you need, `scripts/bench-cleanup.sh --apply .local/live-runs`
+removes only stopped benchmark clusters with matching restart counts. It
+leaves logs and reports, skips incomplete runs and refuses a busy root.
+Keep all outputs private.
+
 ### Resource model
 
 * CPU work uses the configured account workers, defaulting to available
   parallelism. Eight cores supply at most 96 core-seconds over 12 seconds,
   including kernel work and PostgreSQL if they share those cores.
 * The standalone sweep creates no connection semaphore and sets no
-  descriptor, local-port or memory-based admission ceiling. Connections
-  open on demand. The kernel can still reject a connect or exhaust file
+  descriptor, local-port or memory-based admission ceiling. New connections
+  are paced using measured setup latency. Pooled requests do not wait for a
+  new connection slot. The kernel can still reject a connect or exhaust file
   descriptors. The idle pool retains reusable connections per origin.
 * Standalone workers request up to 256 leases per database transaction and
   continue claiming as long as work is visible. Many batches can be active
