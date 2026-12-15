@@ -1,6 +1,6 @@
 //! Saved investigations panel: saved filters, bookmarked resources, and their
 //! selection, navigation and empty states.
-use super::{Bookmark, SavedView, Workspace, compare};
+use super::{Bookmark, SaveOutcome, SavedView, Workspace, compare};
 use crate::data::{Filter, Row};
 use makepad_widgets::*;
 
@@ -267,9 +267,15 @@ fn bookmark_matches(workspace: &Workspace, query: &str) -> Vec<usize> {
 
 impl WorkflowPanel {
     pub fn sync(&mut self, cx: &mut Cx, filter: &Filter, current: Option<&Row>) {
-        if !self.initialized {
+        // A blocked store is loaded again on each sync, so a repaired file or
+        // another instance's write is picked up without restarting the app.
+        if !self.initialized || self.workspace.is_blocked() {
             self.workspace = Workspace::load();
             self.initialized = true;
+            self.status_text.clear();
+            // A reloaded workspace can share a generation with the one that was
+            // matched, so force the matches to be recomputed.
+            self.matches_generation = None;
         }
         self.current_filter = filter.clone();
         self.current = current.cloned();
@@ -407,7 +413,15 @@ impl WorkflowPanel {
         comparison.set_text(cx, &comparison_text(selected, self.current.as_ref()));
     }
     fn render_status(&mut self, cx: &mut Cx) {
-        let status = if let Some(error) = &self.workspace.storage_error {
+        let status = if self.workspace.is_blocked() {
+            format!(
+                "Saved views are read-only · {}",
+                self.workspace
+                    .storage_error
+                    .as_deref()
+                    .unwrap_or("reload to retry")
+            )
+        } else if let Some(error) = &self.workspace.storage_error {
             format!("Could not save local workspace: {error}")
         } else if self.status_text.is_empty() {
             "Saved on this device only.".to_owned()
@@ -576,21 +590,30 @@ impl WorkflowPanel {
         if name.is_empty() {
             return;
         }
-        self.workspace
-            .save_view(name.as_str(), self.current_filter.clone());
+        // A failed save leaves the name typed and shows the reason in the status line.
+        let Ok(outcome) = self
+            .workspace
+            .save_view(name.as_str(), self.current_filter.clone())
+        else {
+            return;
+        };
         if let Some(index) = self.workspace.views.iter().position(|v| v.name == name) {
             self.view_index = index;
         }
-        if self.workspace.storage_error.is_none() {
-            self.view.text_input(cx, ids!(save_name)).set_text(cx, "");
-            self.status_text = format!("Saved filter “{name}”.");
-        }
+        self.view.text_input(cx, ids!(save_name)).set_text(cx, "");
+        self.status_text = match outcome {
+            SaveOutcome::Created => format!("Saved filter “{name}”."),
+            SaveOutcome::Updated => format!("Updated filter “{name}”."),
+        };
     }
     fn bookmark_current(&mut self) {
         let Some(row) = self.current.as_ref() else {
             return;
         };
-        let added = self.workspace.bookmark(row);
+        // A failed bookmark shows its reason in the status line.
+        let Ok(added) = self.workspace.bookmark(row) else {
+            return;
+        };
         let Some(index) = self
             .workspace
             .bookmarks
@@ -615,7 +638,7 @@ impl WorkflowPanel {
         let Ok(position) = self.view_matches.binary_search(&self.view_index) else {
             return;
         };
-        if self.workspace.delete_view(&name) {
+        if let Ok(true) = self.workspace.delete_view(&name) {
             self.view_index =
                 selection_after_delete(&self.view_matches, position).unwrap_or(usize::MAX);
             self.status_text = format!("Deleted filter “{name}”.");
@@ -626,13 +649,16 @@ impl WorkflowPanel {
             return;
         };
         let new = self.input_text(cx, ids!(rename_name));
-        if !self.workspace.rename_view(&old, new.as_str()) {
-            self.status_text = format!("Choose a new name; “{new}” is empty or already used.");
-            return;
-        }
-        if self.workspace.storage_error.is_none() {
-            self.view.text_input(cx, ids!(rename_name)).set_text(cx, "");
-            self.status_text = format!("Renamed “{old}” to “{new}”.");
+        match self.workspace.rename_view(&old, new.as_str()) {
+            Ok(true) => {
+                self.view.text_input(cx, ids!(rename_name)).set_text(cx, "");
+                self.status_text = format!("Renamed “{old}” to “{new}”.");
+            }
+            Ok(false) => {
+                self.status_text = format!("Choose a new name; “{new}” is empty or already used.");
+            }
+            // The storage reason is shown by the status line.
+            Err(_) => {}
         }
     }
     fn delete_selected_bookmark(&mut self) {
@@ -642,7 +668,7 @@ impl WorkflowPanel {
         let Ok(position) = self.bookmark_matches.binary_search(&self.bookmark_index) else {
             return;
         };
-        if self.workspace.unbookmark(&bookmark) {
+        if let Ok(true) = self.workspace.unbookmark(&bookmark) {
             self.bookmark_index =
                 selection_after_delete(&self.bookmark_matches, position).unwrap_or(usize::MAX);
             self.status_text = format!("Removed bookmark {}.", bookmark_title(&bookmark));
