@@ -65,6 +65,7 @@ enum Protocol {
 
 struct OriginState {
     dialing: usize,
+    recent: usize,
     protocol: Protocol,
     /// A dial has finished or failed, so the single probe is no longer needed.
     probed: bool,
@@ -382,12 +383,12 @@ impl TurnWaiter {
 }
 
 impl DemandWaiter {
-    fn sparse(&self) -> bool {
+    fn can_reuse(&self, capacity: usize) -> bool {
         lock(&self.turn.state)
             .origins
             .get(self.origin_id)
             .and_then(Option::as_ref)
-            .is_some_and(|queue| queue.demand <= 2)
+            .is_some_and(|queue| queue.demand < PARALLEL_DIALS && queue.demand <= capacity)
     }
 
     fn finish(mut self) {
@@ -743,6 +744,7 @@ impl DialGate {
             name: Arc::clone(&name),
             state: Mutex::new(OriginState {
                 dialing: 0,
+                recent: 0,
                 protocol: Protocol::Unknown,
                 probed: false,
                 counted: false,
@@ -762,7 +764,7 @@ impl DialGate {
         let queued = Instant::now();
         let origin = self.origin(name);
         let demand = self.turn.register(Arc::clone(&origin.name)).await;
-        let protocol = loop {
+        let (protocol, capacity) = loop {
             let changed = origin.changed.notified();
             tokio::pin!(changed);
             // Register before checking so a release between the check and
@@ -772,13 +774,14 @@ impl DialGate {
                 let mut state = lock(&origin.state);
                 if state.dialing < state.limit() {
                     state.dialing = state.dialing.saturating_add(1);
-                    Some(state.protocol)
+                    let capacity = state.recent.saturating_add(state.dialing);
+                    Some((state.protocol, capacity))
                 } else {
                     None
                 }
             };
-            if let Some(protocol) = admitted {
-                break protocol;
+            if let Some(admitted) = admitted {
+                break admitted;
             }
             changed.await;
         };
@@ -790,7 +793,9 @@ impl DialGate {
         };
         match protocol {
             Protocol::Http2 => tokio::time::sleep(HTTP2_HANDOFF).await,
-            Protocol::Http1 { reuse_until } if reuse_until > Instant::now() && demand.sparse() => {
+            Protocol::Http1 { reuse_until }
+                if reuse_until > Instant::now() && demand.can_reuse(capacity) =>
+            {
                 tokio::time::sleep_until(reuse_until).await;
             }
             Protocol::Unknown | Protocol::Http1 { .. } => {}
@@ -902,6 +907,18 @@ impl DialSlot {
             state.dialing = state.dialing.saturating_sub(1);
             if let Some(protocol) = outcome {
                 state.probed = true;
+                if matches!(protocol, Protocol::Http1 { .. }) {
+                    let now = Instant::now();
+                    let joining = matches!(
+                        state.protocol,
+                        Protocol::Http1 { reuse_until } if reuse_until > now
+                    );
+                    state.recent = if joining {
+                        state.recent.saturating_add(1).min(PARALLEL_DIALS)
+                    } else {
+                        1
+                    };
+                }
                 state.protocol = protocol;
                 if !state.counted {
                     let total = match protocol {
