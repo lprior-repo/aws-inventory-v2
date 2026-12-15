@@ -158,11 +158,7 @@ impl<'a> Writer<'a, '_> {
             }
             ShapeKind::List(list) => self.list(slot, list, target, value, deeper),
             ShapeKind::Map(map) => self.map(slot, map, target, value, deeper),
-            _ => {
-                let text = self.scalar(slot.format, target, value)?;
-                self.param(&text);
-                Ok(())
-            }
+            _ => self.write_scalar(slot.format, target, value),
         }
     }
 
@@ -248,38 +244,50 @@ impl<'a> Writer<'a, '_> {
         Ok(())
     }
 
-    fn scalar(
-        &self,
+    fn write_scalar(
+        &mut self,
         format: Option<TimestampFormat>,
         target: &ShapeIr,
         value: &Value,
-    ) -> Result<String, EncodeError> {
-        Ok(match &target.kind {
-            ShapeKind::String | ShapeKind::Enum => super::text(target, value)?.to_owned(),
-            ShapeKind::Boolean => super::boolean(target, value)?.to_string(),
+    ) -> Result<(), EncodeError> {
+        match &target.kind {
+            ShapeKind::String | ShapeKind::Enum => self.param(super::text(target, value)?),
+            ShapeKind::Boolean => self.param(if super::boolean(target, value)? {
+                "true"
+            } else {
+                "false"
+            }),
             ShapeKind::Byte
             | ShapeKind::Short
             | ShapeKind::Integer
             | ShapeKind::Long
-            | ShapeKind::IntEnum => Encoder::from(super::integer(target, value)?)
-                .encode()
-                .to_owned(),
-            ShapeKind::Float => Encoder::from(f64::from(super::float32(target, value)?))
-                .encode()
-                .to_owned(),
-            ShapeKind::Double => Encoder::from(super::float64(target, value)?)
-                .encode()
-                .to_owned(),
-            ShapeKind::Blob => aws_smithy_types::base64::encode(super::blob(target, value)?),
+            | ShapeKind::IntEnum => {
+                let mut encoder = Encoder::from(super::integer(target, value)?);
+                self.param(encoder.encode());
+            }
+            ShapeKind::Float => {
+                let mut encoder = Encoder::from(f64::from(super::float32(target, value)?));
+                self.param(encoder.encode());
+            }
+            ShapeKind::Double => {
+                let mut encoder = Encoder::from(super::float64(target, value)?);
+                self.param(encoder.encode());
+            }
+            ShapeKind::Blob => {
+                let encoded = aws_smithy_types::base64::encode(super::blob(target, value)?);
+                self.param(&encoded);
+            }
             ShapeKind::Timestamp => {
                 let format = format
                     .or(target.timestamp_format)
                     .map_or(Format::DateTime, smithy_format);
-                super::timestamp(target, value)?
+                let encoded = super::timestamp(target, value)?
                     .fmt(format)
-                    .map_err(|error| EncodeError::invalid(error.to_string()))?
+                    .map_err(|error| EncodeError::invalid(error.to_string()))?;
+                self.param(&encoded);
             }
             _ => return Err(unsupported(target)),
-        })
+        }
+        Ok(())
     }
 }
