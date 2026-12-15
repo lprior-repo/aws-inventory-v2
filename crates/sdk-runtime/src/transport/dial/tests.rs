@@ -644,7 +644,9 @@ async fn incomplete_connect_cannot_lower_the_regional_baseline() -> TestResult {
     let pace = super::lock(&gate.pace);
     ensure(pace.slow == 1, "timeout did not count as a failure")?;
     ensure(
-        pace.worst_region_delay() == Some(Duration::ZERO),
+        pace.regions.get("us-east-1").is_some_and(|region| {
+            region.base == Duration::from_millis(150) && region.current == Some(region.base)
+        }) && pace.regional_pressure().is_lt(),
         "unfinished TCP connect lowered the latency floor",
     )
 }
@@ -771,6 +773,38 @@ async fn mixed_regions_keep_independent_minima_and_unknown_hosts_are_sparse() ->
         unknown.rate() == 1_000,
         "unknown-host samples fabricated regional congestion",
     )
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_single_slow_region_does_not_pin_clean_backlogged_regions_at_the_floor() -> TestResult {
+    let gate = DialGate::with_rate(MIN_RATE);
+    let hosts = [
+        "service.us-east-1.amazonaws.com",
+        "service.us-west-2.amazonaws.com",
+        "service.eu-west-1.amazonaws.com",
+    ];
+    for remote_ms in [40, 190] {
+        gate.enter("https://queued.test").await;
+        gate.enter("https://queued.test").await;
+        for host in hosts {
+            let millis = if host.contains("eu-west-1") {
+                remote_ms
+            } else {
+                40
+            };
+            for _ in 0..4 {
+                gate.sample_tcp(host, Duration::from_millis(millis), Duration::ZERO, false);
+            }
+        }
+        let prior = gate.rate();
+        tokio::time::advance(EPOCH).await;
+        gate.sample(false);
+        ensure(
+            gate.rate() > prior,
+            "a minority path stalled the global queue",
+        )?;
+    }
+    Ok(())
 }
 
 #[tokio::test(start_paused = true)]

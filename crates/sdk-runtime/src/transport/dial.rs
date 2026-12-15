@@ -564,16 +564,28 @@ impl Pace {
         );
     }
 
-    fn worst_region_delay(&self) -> Option<Duration> {
-        self.regions
-            .values()
-            .filter(|region| region.samples >= MIN_WINDOW_SAMPLES)
-            .filter_map(|region| {
-                region
-                    .current
-                    .map(|current| current.saturating_sub(region.base))
-            })
-            .max()
+    fn regional_pressure(&self) -> std::cmp::Ordering {
+        let mut sampled = 0_u32;
+        let mut clear = 0_u32;
+        let mut congested = 0_u32;
+        for region in self.regions.values() {
+            if region.samples < MIN_WINDOW_SAMPLES {
+                continue;
+            }
+            if let Some(current) = region.current {
+                let delay = current.saturating_sub(region.base);
+                sampled = sampled.saturating_add(1);
+                clear = clear.saturating_add(u32::from(delay < QUEUE_LOW));
+                congested = congested.saturating_add(u32::from(delay > QUEUE_HIGH));
+            }
+        }
+        if congested > sampled / 2 {
+            std::cmp::Ordering::Greater
+        } else if clear > sampled / 2 {
+            std::cmp::Ordering::Less
+        } else {
+            std::cmp::Ordering::Equal
+        }
     }
 
     fn reduce_for_stall(&mut self, now: Instant) {
@@ -589,13 +601,11 @@ impl Pace {
             return;
         }
         let tolerated = self.connected.checked_div(32).unwrap_or(0).max(2);
-        let delay = self.worst_region_delay();
         if self.slow >= tolerated {
             self.reduce_for_stall(now);
-        } else if self.limited
-            && let Some(delay) = delay
-        {
-            if delay > QUEUE_HIGH {
+        } else if self.limited {
+            let pressure = self.regional_pressure();
+            if pressure.is_gt() {
                 self.rate = self
                     .rate
                     .checked_mul(4)
@@ -603,8 +613,8 @@ impl Pace {
                     .unwrap_or(MIN_RATE)
                     .max(MIN_RATE);
                 self.hold_until = now.checked_add(CONGESTION_HOLD).unwrap_or(now);
-            } else if delay < QUEUE_LOW && self.slow == 0 {
-                let step = (self.rate / 16).min(self.connected);
+            } else if pressure.is_lt() && self.slow == 0 {
+                let step = (self.rate / 32).min(self.connected);
                 self.rate = self.rate.saturating_add(step).min(MAX_RATE);
             }
         }
