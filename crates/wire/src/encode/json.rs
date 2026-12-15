@@ -138,6 +138,7 @@ fn write_union_value(
     out: &mut Vec<u8>,
 ) -> Result<(), EncodeError> {
     let (member, inner) = encode::union(target, value)?;
+    out.push(b'{');
     write_member_key(member, service, out);
     let variant = service.shape(member.target)?;
     match &variant.kind {
@@ -147,6 +148,7 @@ fn write_union_value(
         },
         _ => write_value(service, variant, member.timestamp_format, inner, out)?,
     }
+    out.push(b'}');
     Ok(())
 }
 
