@@ -12864,6 +12864,27 @@ dependencies = [
 ]
 
 [[package]]
+name = "inventory-wire"
+version = "0.6.0"
+dependencies = [
+ "aws-credential-types",
+ "aws-sigv4",
+ "aws-smithy-json",
+ "aws-smithy-types",
+ "aws-smithy-xml",
+ "bytes",
+ "catalog-tool",
+ "http",
+ "inventory-core",
+ "inventory-sdk-runtime",
+ "minicbor",
+ "serde_json",
+ "tempfile",
+ "thiserror",
+ "tokio",
+]
+
+[[package]]
 name = "inventory-writer"
 version = "0.6.0"
 dependencies = [

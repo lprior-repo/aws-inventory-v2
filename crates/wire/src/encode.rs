@@ -1,0 +1,188 @@
+use std::collections::BTreeMap;
+
+use aws_smithy_types::DateTime;
+use inventory_core::record::{Key, Value};
+use inventory_sdk_runtime::{SdkServiceError, exact_f32, exact_f64, narrow_f32};
+
+use crate::WireError;
+use crate::ir::{MemberIr, ShapeIr, ShapeKind};
+
+pub const UNKNOWN_MEMBER: &str = "structure contains an unknown member";
+pub const UNIT_VARIANT: &str = "unit union variant must be null";
+
+#[derive(Clone, Debug, thiserror::Error)]
+#[non_exhaustive]
+pub enum EncodeError {
+    #[error("{0}")]
+    Invalid(String),
+    #[error(transparent)]
+    Wire(#[from] WireError),
+}
+
+impl EncodeError {
+    pub fn invalid(message: impl Into<String>) -> Self {
+        Self::Invalid(message.into())
+    }
+
+    pub fn shape(shape: &ShapeIr) -> Self {
+        Self::Invalid(shape.name.to_string())
+    }
+
+    pub fn missing(member: &MemberIr) -> Self {
+        Self::Invalid(format!("missing required field {}", member.name))
+    }
+
+    pub fn into_service_error(self) -> SdkServiceError {
+        match self {
+            Self::Invalid(message) => SdkServiceError::invalid_input(message),
+            Self::Wire(error) => SdkServiceError::from(error),
+        }
+    }
+}
+
+pub fn text<'v>(shape: &ShapeIr, value: &'v Value) -> Result<&'v str, EncodeError> {
+    match value {
+        Value::Text(text) => Ok(text),
+        _ => Err(EncodeError::shape(shape)),
+    }
+}
+
+pub fn boolean(shape: &ShapeIr, value: &Value) -> Result<bool, EncodeError> {
+    match value {
+        Value::Bool(flag) => Ok(*flag),
+        _ => Err(EncodeError::shape(shape)),
+    }
+}
+
+pub fn integer(shape: &ShapeIr, value: &Value) -> Result<i64, EncodeError> {
+    let Value::Int(number) = value else {
+        return Err(EncodeError::shape(shape));
+    };
+    let fits = match shape.kind {
+        ShapeKind::Byte => i8::try_from(*number).is_ok(),
+        ShapeKind::Short => i16::try_from(*number).is_ok(),
+        ShapeKind::Integer | ShapeKind::IntEnum => i32::try_from(*number).is_ok(),
+        _ => true,
+    };
+    if fits {
+        Ok(*number)
+    } else {
+        Err(EncodeError::shape(shape))
+    }
+}
+
+pub fn float32(shape: &ShapeIr, value: &Value) -> Result<f32, EncodeError> {
+    let converted = match value {
+        Value::Float(number) => narrow_f32(number.to_f64()),
+        Value::Int(number) => exact_f32(*number),
+        _ => None,
+    };
+    converted.ok_or_else(|| EncodeError::shape(shape))
+}
+
+pub fn float64(shape: &ShapeIr, value: &Value) -> Result<f64, EncodeError> {
+    let converted = match value {
+        Value::Float(number) => Some(number.to_f64()).filter(|number| number.is_finite()),
+        Value::Int(number) => exact_f64(*number),
+        _ => None,
+    };
+    converted.ok_or_else(|| EncodeError::shape(shape))
+}
+
+pub fn blob<'v>(shape: &ShapeIr, value: &'v Value) -> Result<&'v [u8], EncodeError> {
+    match value {
+        Value::Bytes(bytes) => Ok(bytes),
+        _ => Err(EncodeError::shape(shape)),
+    }
+}
+
+pub fn timestamp(shape: &ShapeIr, value: &Value) -> Result<DateTime, EncodeError> {
+    match value {
+        Value::Time(time) => Ok(DateTime::from_secs_and_nanos(
+            time.seconds(),
+            time.nanoseconds(),
+        )),
+        _ => Err(EncodeError::shape(shape)),
+    }
+}
+
+pub fn unit(shape: &ShapeIr, value: &Value) -> Result<(), EncodeError> {
+    match value {
+        Value::Null => Ok(()),
+        _ => Err(EncodeError::shape(shape)),
+    }
+}
+
+pub fn list<'v>(shape: &ShapeIr, value: &'v Value) -> Result<&'v [Value], EncodeError> {
+    match value {
+        Value::List(items) => Ok(items),
+        _ => Err(EncodeError::shape(shape)),
+    }
+}
+
+pub fn map<'v>(
+    shape: &ShapeIr,
+    value: &'v Value,
+) -> Result<Vec<(&'v str, &'v Value)>, EncodeError> {
+    let Value::Map(entries) = value else {
+        return Err(EncodeError::shape(shape));
+    };
+    entries
+        .iter()
+        .map(|(key, value)| match key {
+            Key::Name(name) => Ok((name.as_str(), value)),
+            Key::Field(_) => Err(EncodeError::shape(shape)),
+        })
+        .collect()
+}
+
+pub fn structure<'s, 'v>(
+    shape: &'s ShapeIr,
+    value: &'v Value,
+) -> Result<Vec<(&'s MemberIr, &'v Value)>, EncodeError> {
+    let Value::Map(fields) = value else {
+        return Err(EncodeError::shape(shape));
+    };
+    members(shape, fields, UNKNOWN_MEMBER)
+}
+
+pub fn members<'s, 'v>(
+    shape: &'s ShapeIr,
+    fields: &'v BTreeMap<Key, Value>,
+    unknown: &str,
+) -> Result<Vec<(&'s MemberIr, &'v Value)>, EncodeError> {
+    let present = fields
+        .iter()
+        .map(|(key, value)| match key {
+            Key::Field(field) => shape
+                .member_by_field(*field)
+                .map(|(_, member)| (member, value))
+                .ok_or_else(|| EncodeError::invalid(unknown)),
+            Key::Name(_) => Err(EncodeError::invalid(unknown)),
+        })
+        .collect::<Result<Vec<_>, EncodeError>>()?;
+    let absent = shape.members.iter().find(|member| {
+        member.required && !fields.contains_key(&Key::Field(member.field))
+    });
+    match absent {
+        Some(member) => Err(EncodeError::missing(member)),
+        None => Ok(present),
+    }
+}
+
+pub fn union<'s, 'v>(
+    shape: &'s ShapeIr,
+    value: &'v Value,
+) -> Result<(&'s MemberIr, &'v Value), EncodeError> {
+    let Value::Map(fields) = value else {
+        return Err(EncodeError::shape(shape));
+    };
+    let mut entries = fields.iter();
+    match (entries.next(), entries.next()) {
+        (Some((Key::Field(field), value)), None) => shape
+            .member_by_field(*field)
+            .map(|(_, member)| (member, value))
+            .ok_or_else(|| EncodeError::shape(shape)),
+        _ => Err(EncodeError::shape(shape)),
+    }
+}

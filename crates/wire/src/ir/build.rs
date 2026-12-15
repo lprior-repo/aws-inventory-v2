@@ -1,0 +1,495 @@
+use http::{HeaderName, Method};
+use inventory_core::catalog::runtime::RuntimeProtocol;
+use inventory_core::catalog::{
+    CompressionAlgorithm, HttpBinding, Member, Operation, SHAPE_KINDS, Service, Shape, Target,
+    WireTraits, XmlNamespace, kind_code,
+};
+use inventory_core::record::Value;
+
+use super::{
+    Binding, ElementIr, ErrorIr, HostSegment, ListIr, MapIr, MemberIr, OperationIr, QueryLiteral,
+    ServiceIr, ShapeId, ShapeIr, ShapeKind, UriPattern, UriSegment, XmlNamespaceIr,
+};
+use crate::WireError;
+
+const PRELUDE_KINDS: usize = 14;
+
+const PROTOCOLS: [(&str, RuntimeProtocol); 7] = [
+    ("smithy.protocols#rpcv2Cbor", RuntimeProtocol::RpcV2Cbor),
+    ("aws.protocols#awsJson1_1", RuntimeProtocol::AwsJson11),
+    ("aws.protocols#awsJson1_0", RuntimeProtocol::AwsJson10),
+    ("aws.protocols#awsQuery", RuntimeProtocol::AwsQuery),
+    ("aws.protocols#ec2Query", RuntimeProtocol::Ec2Query),
+    ("aws.protocols#restJson1", RuntimeProtocol::RestJson1),
+    ("aws.protocols#restXml", RuntimeProtocol::RestXml),
+];
+
+pub struct AlwaysEmitted<'a> {
+    pub service: &'a str,
+    pub shape: &'a str,
+    pub member: &'a str,
+    pub required: bool,
+    pub has_default: bool,
+    pub client_optional: bool,
+}
+
+pub fn always_emitted(input: &AlwaysEmitted<'_>) -> bool {
+    (input.required || input.has_default) && !input.client_optional
+}
+
+struct Scope<'a> {
+    service: &'a str,
+    protocol: RuntimeProtocol,
+    shape_count: usize,
+}
+
+impl Scope<'_> {
+    fn target(&self, target: Target) -> Result<ShapeId, WireError> {
+        let index = match target {
+            Target::Shape(index) => Some(index),
+            Target::Prelude(kind) => kind_code(kind)
+                .filter(|code| *code < PRELUDE_KINDS)
+                .and_then(|code| self.shape_count.checked_add(code)),
+            _ => None,
+        };
+        index
+            .and_then(|index| u32::try_from(index).ok())
+            .map(ShapeId::new)
+            .ok_or(WireError::Capacity)
+    }
+}
+
+impl ServiceIr {
+    pub fn compile(service: Service<'_>) -> Result<Self, WireError> {
+        let name = service.name()?;
+        let (protocol_text, protocol) = protocol(service, name)?;
+        let scope = Scope {
+            service: name,
+            protocol,
+            shape_count: service.shape_count(),
+        };
+        let shapes = shapes(service, &scope)?;
+        let mut operations = service
+            .operations()?
+            .map(|operation| compile_operation(operation?, &scope, &shapes))
+            .collect::<Result<Vec<_>, WireError>>()?;
+        operations.sort_by(|left, right| left.name.cmp(&right.name));
+        Ok(Self {
+            name: name.into(),
+            protocol,
+            version: service.version()?.into(),
+            target_prefix: target_prefix(service.shape_id()?).into(),
+            signing_name: service.signing_name()?.map(Into::into),
+            endpoint_prefix: service.endpoint_prefix()?.map(Into::into),
+            xml_namespace: namespace(service.wire()?.xml_namespace()?),
+            aws_query_compatible: service.aws_query_compatible()?,
+            no_error_wrapping: service.no_error_wrapping(protocol_text)?,
+            operations: operations.into_boxed_slice(),
+            shapes,
+        })
+    }
+}
+
+fn protocol(
+    service: Service<'_>,
+    name: &str,
+) -> Result<(&'static str, RuntimeProtocol), WireError> {
+    let declared = service.protocols()?.collect::<Result<Vec<_>, _>>()?;
+    PROTOCOLS
+        .into_iter()
+        .find(|(text, _)| declared.contains(text))
+        .ok_or_else(|| WireError::Protocol {
+            service: name.into(),
+        })
+}
+
+fn target_prefix(shape_id: &str) -> &str {
+    shape_id
+        .split_once('#')
+        .map_or(shape_id, |(_, local)| local)
+}
+
+fn namespace(namespace: Option<XmlNamespace<'_>>) -> Option<XmlNamespaceIr> {
+    namespace.map(|namespace| XmlNamespaceIr {
+        uri: namespace.uri.into(),
+        prefix: namespace.prefix.map(Into::into),
+    })
+}
+
+fn shapes(service: Service<'_>, scope: &Scope<'_>) -> Result<Box<[ShapeIr]>, WireError> {
+    let capacity = scope
+        .shape_count
+        .checked_add(PRELUDE_KINDS)
+        .ok_or(WireError::Capacity)?;
+    let mut compiled = Vec::with_capacity(capacity);
+    for shape in service.shapes()? {
+        compiled.push(compile_shape(shape?, scope)?);
+    }
+    if compiled.len() != scope.shape_count {
+        return Err(WireError::Capacity);
+    }
+    for kind in SHAPE_KINDS.iter().take(PRELUDE_KINDS) {
+        compiled.push(prelude_shape(kind));
+    }
+    Ok(compiled.into_boxed_slice())
+}
+
+fn prelude_shape(kind: &'static str) -> ShapeIr {
+    ShapeIr {
+        name: kind.into(),
+        kind: scalar_kind(kind),
+        xml_name: None,
+        xml_namespace: None,
+        timestamp_format: None,
+        media_type: None,
+        streaming: false,
+        members: Box::default(),
+        error: None,
+        always_emitted: Box::default(),
+        by_name: Box::default(),
+        by_json_name: Box::default(),
+        by_xml_name: Box::default(),
+    }
+}
+
+fn scalar_kind(kind: &str) -> ShapeKind {
+    match kind {
+        "blob" => ShapeKind::Blob,
+        "boolean" => ShapeKind::Boolean,
+        "string" => ShapeKind::String,
+        "byte" => ShapeKind::Byte,
+        "short" => ShapeKind::Short,
+        "integer" => ShapeKind::Integer,
+        "long" => ShapeKind::Long,
+        "float" => ShapeKind::Float,
+        "double" => ShapeKind::Double,
+        "bigInteger" => ShapeKind::BigInteger,
+        "bigDecimal" => ShapeKind::BigDecimal,
+        "timestamp" => ShapeKind::Timestamp,
+        "document" => ShapeKind::Document,
+        "unit" => ShapeKind::Unit,
+        "structure" => ShapeKind::Structure,
+        "union" => ShapeKind::Union,
+        "enum" => ShapeKind::Enum,
+        "intEnum" => ShapeKind::IntEnum,
+        _ => ShapeKind::Other,
+    }
+}
+
+fn compile_shape(shape: Shape<'_>, scope: &Scope<'_>) -> Result<ShapeIr, WireError> {
+    let name = shape.name()?;
+    let wire = shape.wire()?;
+    let members = shape
+        .members()?
+        .map(|member| compile_member(member?, name, scope))
+        .collect::<Result<Vec<_>, WireError>>()?
+        .into_boxed_slice();
+    Ok(ShapeIr {
+        name: name.into(),
+        kind: shape_kind(shape, scope)?,
+        xml_name: wire.xml_name()?.map(Into::into),
+        xml_namespace: namespace(wire.xml_namespace()?),
+        timestamp_format: wire.timestamp_format()?,
+        media_type: wire.media_type()?.map(Into::into),
+        streaming: wire.streaming()?,
+        error: shape.error()?.map(|error| ErrorIr {
+            kind: error.kind,
+            code: error.code.map(Into::into),
+            http_status: error.http_status,
+            aws_query_status: error.aws_query_status,
+            retryable: error.retryable,
+            throttling: error.throttling,
+        }),
+        always_emitted: defaulted(&members)?,
+        by_name: order(&members, |member| member.name.as_ref())?,
+        by_json_name: order(&members, MemberIr::json_name)?,
+        by_xml_name: order(&members, MemberIr::xml_name)?,
+        members,
+    })
+}
+
+fn order<'a>(
+    members: &'a [MemberIr],
+    key: impl Fn(&'a MemberIr) -> &'a str,
+) -> Result<Box<[u32]>, WireError> {
+    let mut keyed = members
+        .iter()
+        .enumerate()
+        .map(|(position, member)| {
+            u32::try_from(position)
+                .map(|position| (key(member), position))
+                .map_err(|_| WireError::Capacity)
+        })
+        .collect::<Result<Vec<_>, WireError>>()?;
+    keyed.sort_unstable();
+    Ok(keyed.into_iter().map(|(_, position)| position).collect())
+}
+
+fn shape_kind(shape: Shape<'_>, scope: &Scope<'_>) -> Result<ShapeKind, WireError> {
+    match shape.kind()? {
+        "list" => {
+            let element = shape.element()?.ok_or(WireError::Capacity)?;
+            Ok(ShapeKind::List(Box::new(ListIr {
+                element: element_ir(element, shape.element_wire()?, scope)?,
+                sparse: shape.wire()?.sparse()?,
+            })))
+        }
+        "map" => {
+            let key = shape.map_key()?.ok_or(WireError::Capacity)?;
+            let value = shape.map_value()?.ok_or(WireError::Capacity)?;
+            Ok(ShapeKind::Map(Box::new(MapIr {
+                key: element_ir(key, shape.map_key_wire()?, scope)?,
+                value: element_ir(value, shape.map_value_wire()?, scope)?,
+                sparse: shape.wire()?.sparse()?,
+            })))
+        }
+        kind => Ok(scalar_kind(kind)),
+    }
+}
+
+fn element_ir(
+    target: Target,
+    wire: WireTraits<'_>,
+    scope: &Scope<'_>,
+) -> Result<ElementIr, WireError> {
+    Ok(ElementIr {
+        target: scope.target(target)?,
+        xml_name: wire.xml_name()?.map(Into::into),
+        xml_namespace: namespace(wire.xml_namespace()?),
+        timestamp_format: wire.timestamp_format()?,
+    })
+}
+
+fn compile_member(
+    member: Member<'_>,
+    shape: &str,
+    scope: &Scope<'_>,
+) -> Result<MemberIr, WireError> {
+    let name = member.name()?;
+    let wire = member.wire()?;
+    let default = member
+        .default_value()?
+        .map(|value| value.to_value())
+        .transpose()
+        .map_err(|_| WireError::Default {
+            shape: shape.into(),
+            member: name.into(),
+        })?
+        .filter(|value| !matches!(value, Value::Null));
+    let client_optional = member.client_optional()?;
+    let xml_name = wire.xml_name()?;
+    Ok(MemberIr {
+        field: member.id,
+        target: scope.target(member.target)?,
+        name: name.into(),
+        json_name: wire.json_name()?.map(Into::into),
+        xml_name: xml_name.map(Into::into),
+        query_name: query_name(scope.protocol, wire.ec2_query_name()?, xml_name, name),
+        binding: binding(wire.binding()?, shape, name)?,
+        xml_namespace: namespace(wire.xml_namespace()?),
+        timestamp_format: wire.timestamp_format()?,
+        xml_flattened: wire.xml_flattened()?,
+        xml_attribute: wire.xml_attribute()?,
+        host_label: wire.host_label()?,
+        streaming: wire.streaming()?,
+        required: member.required,
+        client_optional,
+        idempotency_token: wire.idempotency_token()?,
+        always_emitted: always_emitted(&AlwaysEmitted {
+            service: scope.service,
+            shape,
+            member: name,
+            required: member.required,
+            has_default: default.is_some(),
+            client_optional,
+        }),
+        default,
+    })
+}
+
+fn query_name(
+    protocol: RuntimeProtocol,
+    ec2_name: Option<&str>,
+    xml_name: Option<&str>,
+    name: &str,
+) -> Option<Box<str>> {
+    if protocol != RuntimeProtocol::Ec2Query {
+        return None;
+    }
+    if let Some(ec2_name) = ec2_name {
+        return Some(ec2_name.into());
+    }
+    let base = xml_name.unwrap_or(name);
+    let mut characters = base.chars();
+    let capitalized = match characters.next() {
+        Some(first) => first
+            .to_uppercase()
+            .chain(characters)
+            .collect::<String>(),
+        None => String::new(),
+    };
+    Some(capitalized.into_boxed_str())
+}
+
+fn binding(binding: HttpBinding<'_>, shape: &str, member: &str) -> Result<Binding, WireError> {
+    Ok(match binding {
+        HttpBinding::Document => Binding::Document,
+        HttpBinding::Label => Binding::Label,
+        HttpBinding::Query(name) => Binding::Query(name.into()),
+        HttpBinding::QueryParams => Binding::QueryParams,
+        HttpBinding::Header(name) => Binding::Header(
+            HeaderName::from_bytes(name.as_bytes()).map_err(|_| WireError::Header {
+                shape: shape.into(),
+                member: member.into(),
+            })?,
+        ),
+        HttpBinding::PrefixHeaders(prefix) => {
+            Binding::PrefixHeaders(prefix.to_ascii_lowercase().into_boxed_str())
+        }
+        HttpBinding::Payload => Binding::Payload,
+        HttpBinding::ResponseCode => Binding::ResponseCode,
+    })
+}
+
+fn compile_operation(
+    operation: Operation<'_>,
+    scope: &Scope<'_>,
+    shapes: &[ShapeIr],
+) -> Result<OperationIr, WireError> {
+    let name = operation.name()?;
+    let input = scope.target(operation.input()?)?;
+    let input_shape = shapes.get(input.index()).ok_or(WireError::ShapeReference {
+        shape: input.value(),
+    })?;
+    let http = operation.http()?;
+    let (method, uri, success_code) = match http {
+        Some(http) => (
+            Method::from_bytes(http.method.as_bytes()).map_err(|_| uri_error(name, http.method))?,
+            uri_pattern(http.uri, input_shape, name)?,
+            http.code,
+        ),
+        None => (Method::POST, uri_pattern("/", input_shape, name)?, 200),
+    };
+    Ok(OperationIr {
+        name: name.into(),
+        input,
+        output: scope.target(operation.output()?)?,
+        method,
+        uri,
+        success_code,
+        host_prefix: host_prefix(operation.host_prefix()?, input_shape, name)?,
+        checksum_required: operation.checksum_required()?,
+        s3_unwrapped_xml_output: operation.s3_unwrapped_xml_output()?,
+        request_compression_gzip: matches!(
+            operation.request_compression()?,
+            Some(CompressionAlgorithm::Gzip)
+        ),
+        errors: operation
+            .errors()?
+            .map(|target| scope.target(target?))
+            .collect::<Result<Box<[_]>, WireError>>()?,
+    })
+}
+
+fn uri_error(operation: &str, detail: &str) -> WireError {
+    WireError::Uri {
+        operation: operation.into(),
+        detail: detail.into(),
+    }
+}
+
+enum Piece<'a> {
+    Literal(&'a str),
+    Label(&'a str),
+}
+
+fn pieces<'a>(pattern: &'a str, operation: &str) -> Result<Vec<Piece<'a>>, WireError> {
+    let mut found = Vec::new();
+    let mut rest = pattern;
+    while let Some((literal, tail)) = rest.split_once('{') {
+        let (label, after) = tail
+            .split_once('}')
+            .ok_or_else(|| uri_error(operation, pattern))?;
+        if !literal.is_empty() {
+            found.push(Piece::Literal(literal));
+        }
+        found.push(Piece::Label(label));
+        rest = after;
+    }
+    if !rest.is_empty() {
+        found.push(Piece::Literal(rest));
+    }
+    Ok(found)
+}
+
+fn label_member(shape: &ShapeIr, label: &str, operation: &str) -> Result<u32, WireError> {
+    shape
+        .member_by_name(label)
+        .map(|(position, _)| position)
+        .ok_or_else(|| uri_error(operation, label))
+}
+
+fn uri_pattern(pattern: &str, input: &ShapeIr, operation: &str) -> Result<UriPattern, WireError> {
+    let (path, query) = pattern
+        .split_once('?')
+        .map_or((pattern, None), |(path, query)| (path, Some(query)));
+    let segments = pieces(path, operation)?
+        .into_iter()
+        .map(|piece| match piece {
+            Piece::Literal(literal) => Ok(UriSegment::Literal(literal.into())),
+            Piece::Label(label) => {
+                let (name, greedy) = label
+                    .strip_suffix('+')
+                    .map_or((label, false), |name| (name, true));
+                Ok(UriSegment::Label {
+                    member: label_member(input, name, operation)?,
+                    greedy,
+                })
+            }
+        })
+        .collect::<Result<Box<[_]>, WireError>>()?;
+    let query = query
+        .into_iter()
+        .flat_map(|query| query.split('&'))
+        .filter(|pair| !pair.is_empty())
+        .map(|pair| match pair.split_once('=') {
+            Some((key, value)) => QueryLiteral {
+                key: key.into(),
+                value: Some(value.into()),
+            },
+            None => QueryLiteral {
+                key: pair.into(),
+                value: None,
+            },
+        })
+        .collect();
+    Ok(UriPattern { segments, query })
+}
+
+fn host_prefix(
+    prefix: Option<&str>,
+    input: &ShapeIr,
+    operation: &str,
+) -> Result<Box<[HostSegment]>, WireError> {
+    let Some(prefix) = prefix else {
+        return Ok(Box::default());
+    };
+    pieces(prefix, operation)?
+        .into_iter()
+        .map(|piece| match piece {
+            Piece::Literal(literal) => Ok(HostSegment::Literal(literal.into())),
+            Piece::Label(label) => Ok(HostSegment::Label {
+                member: label_member(input, label, operation)?,
+            }),
+        })
+        .collect()
+}
+
+fn defaulted(members: &[MemberIr]) -> Result<Box<[u32]>, WireError> {
+    members
+        .iter()
+        .enumerate()
+        .filter(|(_, member)| member.always_emitted)
+        .map(|(position, _)| u32::try_from(position).map_err(|_| WireError::Capacity))
+        .collect()
+}
