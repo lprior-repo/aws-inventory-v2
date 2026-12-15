@@ -1,3 +1,6 @@
+#[cfg(test)]
+mod tests;
+
 use std::borrow::Cow;
 
 use aws_smithy_runtime_api::http::header_parse::quote_header_value;
@@ -183,6 +186,14 @@ impl Dialect<'_> {
         }
         if !parts.target.starts_with('/') {
             parts.target.insert(0, '/');
+        }
+        if parts.target.len() > 1
+            && matches!(
+                operation.uri.segments.last(),
+                Some(UriSegment::Literal(text)) if text.ends_with('/')
+            )
+        {
+            parts.target.pop();
         }
         Ok(())
     }
