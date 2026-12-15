@@ -154,7 +154,7 @@ impl Resources {
         let lease_ms = lease_budget(settings)?;
         let executor = match executor {
             Some(executor) => executor,
-            None => ApiExecutor::new(settings)?,
+            None => ApiExecutor::new(settings)?.with_hedging(),
         };
         let home = RegionId::parse(credentials.region())
             .map_err(|_| SweepError::InvalidConfig("profile region is invalid"))?;

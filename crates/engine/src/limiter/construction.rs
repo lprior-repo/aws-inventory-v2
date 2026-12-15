@@ -15,6 +15,12 @@ impl ApiExecutor {
         ))
     }
 
+    #[must_use]
+    pub fn with_hedging(mut self) -> Self {
+        self.hedging = true;
+        self
+    }
+
     pub(super) fn from_validated(
         config: ExecutorConfig,
         registry: Registry,
@@ -31,6 +37,8 @@ impl ApiExecutor {
             jitter_seed,
             nonce: AtomicU64::new(0),
             retained,
+            hedging: false,
+            p99_ms: AtomicU64::new(HEDGE_P99_START_MS),
         }
     }
 }
