@@ -68,6 +68,7 @@ pub fn decode_root(
     let shape = context.shape(operation.output)?;
     let mut fields = BTreeMap::new();
     let mut owned = false;
+    let mut document = false;
     for member in &shape.members {
         let value = match &member.binding {
             Binding::Header(name) => header(context, member, name.as_str(), response.headers)?,
@@ -79,6 +80,10 @@ pub fn decode_root(
                 owned = true;
                 payload(context, member, response.body)?
             }
+            Binding::Document => {
+                document = true;
+                continue;
+            }
             _ => continue,
         };
         if let Some(value) = value
@@ -87,17 +92,13 @@ pub fn decode_root(
             fields.insert(Key::Field(member.field), value);
         }
     }
-    let document = shape
-        .members
-        .iter()
-        .any(|member| member.binding == Binding::Document);
     if !owned && document {
-        let body = match context.service.protocol {
+        let mut body = match context.service.protocol {
             RuntimeProtocol::RestJson1 => json::decode_root(context, operation, response.body)?,
             RuntimeProtocol::RestXml => xml::decode_root(context, operation, response.body)?,
             _ => return Err(DecodeError::unsupported(shape)),
         };
-        fields.extend(body);
+        fields.append(&mut body);
     }
     Ok(fields)
 }
@@ -147,19 +148,25 @@ fn header(
     headers: &HeaderMap,
 ) -> Result<Option<Value>, DecodeError> {
     let target = context.shape(member.target)?;
-    if values(headers, name).next().is_none() {
+    let mut found = values(headers, name);
+    let Some(first) = found.next() else {
         return Ok(None);
-    }
+    };
     let bound = Bound {
         legacy: context.service.legacy,
         member,
         name,
     };
-    if !bound.legacy && !whole(target) && values(headers, name).all(<[u8]>::is_empty) {
-        return Ok(None);
+    if !bound.legacy && !whole(target) && first.is_empty() {
+        if found.all(<[u8]>::is_empty) {
+            return Ok(None);
+        }
+        return bound
+            .value(context, target, values(headers, name))
+            .map_err(|fault| wrap(member, HEADER, name, fault));
     }
     bound
-        .value(context, target, values(headers, name))
+        .value(context, target, std::iter::once(first).chain(found))
         .map_err(|fault| wrap(member, HEADER, name, fault))
 }
 
@@ -402,4 +409,152 @@ fn payload(
             _ => Err(DecodeError::unsupported(target)),
         },
     }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Response, decode_root};
+    use crate::decode::{DecodeContext, DecodeError};
+    use crate::ir::{Binding, OperationIr, ServiceIr, ShapeId, ShapeIr, ShapeKind, UriPattern};
+    use http::{HeaderMap, HeaderValue, Method};
+    use inventory_core::catalog::runtime::RuntimeProtocol;
+    use inventory_core::record::{FieldId, Key, Value};
+
+    fn service() -> Result<ServiceIr, Box<dyn std::error::Error>> {
+        let member = crate::ir::MemberIr {
+            field: FieldId::new(1)?,
+            target: ShapeId::new(1),
+            name: "count".into(),
+            json_name: None,
+            xml_name: None,
+            query_name: None,
+            binding: Binding::Header(http::HeaderName::from_static("x-count")),
+            xml_namespace: None,
+            default: None,
+            timestamp_format: None,
+            xml_flattened: false,
+            xml_attribute: false,
+            host_label: false,
+            streaming: false,
+            required: false,
+            client_optional: false,
+            idempotency_token: false,
+            always_emitted: false,
+        };
+        let root = ShapeIr {
+            name: "Output".into(),
+            kind: ShapeKind::Structure,
+            xml_name: None,
+            xml_namespace: None,
+            timestamp_format: None,
+            media_type: None,
+            streaming: false,
+            members: vec![member].into_boxed_slice(),
+            error: None,
+            always_emitted: Box::default(),
+            by_name: Box::default(),
+            by_json_name: Box::default(),
+            by_xml_name: Box::default(),
+        };
+        let integer = ShapeIr {
+            name: "Count".into(),
+            kind: ShapeKind::Integer,
+            xml_name: None,
+            xml_namespace: None,
+            timestamp_format: None,
+            media_type: None,
+            streaming: false,
+            members: Box::default(),
+            error: None,
+            always_emitted: Box::default(),
+            by_name: Box::default(),
+            by_json_name: Box::default(),
+            by_xml_name: Box::default(),
+        };
+        let operation = OperationIr {
+            name: "Get".into(),
+            input: ShapeId::new(0),
+            output: ShapeId::new(0),
+            method: Method::GET,
+            uri: UriPattern::default(),
+            success_code: 200,
+            host_prefix: Box::default(),
+            checksum_required: false,
+            s3_unwrapped_xml_output: false,
+            request_compression_gzip: false,
+            errors: Box::default(),
+        };
+        Ok(ServiceIr {
+            name: "test".into(),
+            protocol: RuntimeProtocol::RestJson1,
+            version: "1".into(),
+            target_prefix: "test".into(),
+            sdk_id: None,
+            legacy: false,
+            signing_name: None,
+            endpoint_prefix: None,
+            xml_namespace: None,
+            aws_query_compatible: false,
+            no_error_wrapping: false,
+            operations: vec![operation].into_boxed_slice(),
+            shapes: vec![root, integer].into_boxed_slice(),
+        })
+    }
+
+    fn decode(
+        headers: &HeaderMap,
+    ) -> Result<std::collections::BTreeMap<Key, Value>, DecodeError> {
+        let service = service().map_err(|_| DecodeError::malformed("test service setup failed"))?;
+        let context = DecodeContext::new(&service, Default::default());
+        let operation = service
+            .operation("Get")
+            .ok_or_else(|| DecodeError::malformed("test operation absent"))?;
+        decode_root(
+            &context,
+            operation,
+            &Response {
+                status: 200,
+                headers,
+                body: b"",
+            },
+        )
+    }
+
+    fn add_header(headers: &mut HeaderMap, value: &'static str) {
+        match headers.append("x-count", HeaderValue::from_static(value)) {
+            None => {}
+            Some(_) => {}
+        }
+    }
+
+    #[test]
+    fn empty_then_nonempty_header_decodes_the_nonempty_value(
+    ) -> Result<(), Box<dyn std::error::Error>> {
+        let mut headers = HeaderMap::new();
+        add_header(&mut headers, "");
+        add_header(&mut headers, "7");
+        let decoded = decode(&headers).map_err(|error| error.to_string())?;
+        let field = FieldId::new(1)?;
+        assert_eq!(decoded.get(&Key::Field(field)), Some(&Value::Int(7)));
+        Ok(())
+    }
+
+    #[test]
+    fn entirely_empty_header_values_remain_absent() {
+        let mut headers = HeaderMap::new();
+        add_header(&mut headers, "");
+        add_header(&mut headers, "");
+        let decoded = decode(&headers);
+        assert!(matches!(decoded, Ok(fields) if fields.is_empty()));
+    }
+
+    #[test]
+    fn multiple_header_items_remain_malformed() {
+        let mut headers = HeaderMap::new();
+        add_header(&mut headers, "7");
+        add_header(&mut headers, "8");
+        let decoded = decode(&headers);
+        assert!(matches!(decoded, Err(DecodeError::Malformed(detail)) if detail.contains("expected one item but found 2")));
+    }
+}
 }
