@@ -32,6 +32,7 @@ pub(super) async fn run(options: &SweepArgs) -> Result<std::process::ExitCode> {
     // An invalid catalog or selector drops the workers before any schema writes.
     let profile = options.profile.clone();
     let region = options.region.clone();
+    let resume = options.resume;
     // Defer reporting local database configuration errors until after selector
     // validation, but never start a signed request with invalid settings.
     let probe = probe_postgres(options, cli_started);
@@ -39,7 +40,14 @@ pub(super) async fn run(options: &SweepArgs) -> Result<std::process::ExitCode> {
         let started = std::time::Instant::now();
         let result = ProfileCredentials::load(profile.as_deref(), region.as_deref()).await;
         trace_startup("profile", cli_started, started, result.is_ok());
-        Ok(result?)
+        let credentials = result?;
+        if !resume {
+            let started = std::time::Instant::now();
+            let result = credentials.resolve().await;
+            trace_startup("credentials", cli_started, started, result.is_ok());
+            result?;
+        }
+        Ok(credentials)
     });
     let settings = config(options, 0, cli_started);
     let connect_timeout = options.connect_timeout_ms.map(Duration::from_millis);
@@ -75,25 +83,34 @@ pub(super) async fn run(options: &SweepArgs) -> Result<std::process::ExitCode> {
     let store_catalog = Arc::clone(&full);
     crate::sweep_command::control::run(async |control| {
         let cancel = control.cancel.clone();
-        let inputs = await_inputs(
+        let inputs = await_inputs_starting_store(
             probe?,
             profile,
             options.resume,
             transport,
+            move |probe| {
+                let catalog = Arc::clone(&store_catalog);
+                start_input(async move {
+                    let started = std::time::Instant::now();
+                    let result = open_postgres(probe, catalog.borrow_dependent()).await;
+                    trace_startup("store_open", cli_started, started, result.is_ok());
+                    result
+                })
+            },
             async move |credentials| {
-                // Warm the same expiring, single-flight cache used by SDK signing.
-                let started = std::time::Instant::now();
-                let result = credentials.resolve().await;
-                trace_startup("credentials", cli_started, started, result.is_ok());
-                result?;
+                if resume {
+                    let started = std::time::Instant::now();
+                    let result = credentials.resolve().await;
+                    trace_startup("credentials", cli_started, started, result.is_ok());
+                    result?;
+                }
                 Ok(credentials)
             },
         );
-        let ((credentials, transport), probe) = cancel
+        let ((credentials, transport), store) = cancel
             .run_until_cancelled(inputs)
             .await
             .ok_or_else(cancelled)??;
-        let store_origin = cli_started;
         let (prepared, store) = startup(
             &cancel,
             async {
@@ -102,13 +119,7 @@ pub(super) async fn run(options: &SweepArgs) -> Result<std::process::ExitCode> {
                         .await?,
                 )
             },
-            async move {
-                let probe = probe.await?;
-                let started = std::time::Instant::now();
-                let result = open_postgres(probe, store_catalog.borrow_dependent()).await;
-                trace_startup("store_open", store_origin, started, result.is_ok());
-                result
-            },
+            async move { store.await? },
         )
         .await?;
         let store = Arc::new(store);
@@ -155,45 +166,92 @@ fn start_input<T: Send + 'static>(
 /// A fresh run may carry a pending read-only probe into store startup.
 /// Resume requires a ready schema before even invoking a credential provider.
 async fn await_inputs<P, C, T>(
-    mut probe: Input<P>,
+    probe: Input<P>,
     profile: Input<C>,
     resume: bool,
     transport: Input<T>,
     resolve: impl AsyncFnOnce(C) -> Result<C>,
-) -> Result<((C, T), impl Future<Output = Result<P>>)> {
+) -> Result<((C, T), impl Future<Output = Result<P>>)> 
+where
+    P: Send + 'static,
+    C: Send + 'static,
+    T: Send + 'static,
+{
+    let ((credentials, client), probe) =
+        await_inputs_starting_store(probe, profile, resume, transport, |value| {
+            start_input(async move { Ok(value) })
+        }, resolve)
+        .await?;
+    Ok(((credentials, client), async move { probe.await? }))
+}
+
+async fn await_inputs_starting_store<P, C, T, S>(
+    mut probe: Input<P>,
+    profile: Input<C>,
+    resume: bool,
+    transport: Input<T>,
+    start_store: impl FnOnce(P) -> Input<S>,
+    resolve: impl AsyncFnOnce(C) -> Result<C>,
+) -> Result<((C, T), Input<S>)>
+where
+    P: Send + 'static,
+    C: Send + 'static,
+    T: Send + 'static,
+    S: Send + 'static,
+{
+    let mut start_store = Some(start_store);
     let transport = async { transport.await? };
-    let (inputs, ready) = if resume {
+    if resume {
         let credentials = async {
-            let (value, configured) =
-                tokio::try_join!(async { (&mut probe).await? }, async { profile.await? },)?;
-            Ok((resolve(configured).await?, value))
+            let (store, configured) = tokio::try_join!(
+                async {
+                    let value = (&mut probe).await??;
+                    let start = start_store
+                        .take()
+                        .ok_or_else(|| anyhow::anyhow!("store starter was already consumed"))?;
+                    Ok::<_, anyhow::Error>(start(value))
+                },
+                async { profile.await? },
+            )?;
+            Ok::<_, anyhow::Error>((resolve(configured).await?, store))
         };
-        let (client, (credentials, value)) = tokio::try_join!(biased; transport, credentials)?;
-        ((credentials, client), Some(value))
-    } else {
-        // Fail fast even when the profile or provider is stalled. A known
-        // probe failure takes precedence over starting credential resolution.
-        let inputs = async {
-            let credentials = async { resolve(profile.await??).await };
-            let (client, credentials) = tokio::try_join!(biased; transport, credentials)?;
-            Ok::<_, anyhow::Error>((credentials, client))
-        };
-        tokio::pin!(inputs);
-        tokio::select! {
-            biased;
-            result = &mut probe => {
-                let value = result??;
-                (inputs.await?, Some(value))
-            }
-            result = &mut inputs => (result?, None),
-        }
+        let (client, (credentials, store)) =
+            tokio::try_join!(biased; transport, credentials)?;
+        return Ok(((credentials, client), store));
+    }
+
+    let inputs = async {
+        let credentials = async { resolve(profile.await??).await };
+        let (client, credentials) = tokio::try_join!(biased; transport, credentials)?;
+        Ok::<_, anyhow::Error>((credentials, client))
     };
-    Ok((inputs, async move {
-        match ready {
-            Some(value) => Ok(value),
-            None => probe.await?,
-        }
-    }))
+    tokio::pin!(inputs);
+    let (probe_ready, probe_observed) = tokio::sync::oneshot::channel();
+    let start = start_store
+        .take()
+        .ok_or_else(|| anyhow::anyhow!("store starter was already consumed"))?;
+    let store = start_input(async move {
+        let value = probe.await??;
+        probe_ready
+            .send(())
+            .map_err(|_| anyhow::anyhow!("probe readiness observer was dropped"))?;
+        start(value).await?
+    });
+    let values = tokio::select! {
+        biased;
+        result = probe_observed => match result {
+            Ok(()) => inputs.await?,
+            Err(_) => {
+                return match store.await {
+                    Ok(Err(error)) => Err(error),
+                    Ok(Ok(_)) => Err(anyhow::anyhow!("probe readiness observer closed")),
+                    Err(error) => Err(error.into()),
+                };
+            }
+        },
+        result = &mut inputs => result?,
+    };
+    Ok((values, store))
 }
 
 fn cancelled() -> inventory_sweep::SweepError {

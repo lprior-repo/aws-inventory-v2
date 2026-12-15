@@ -47,6 +47,12 @@ pub(super) const EDGE_ENDPOINT_ORDER_INDEX: &str = "CREATE INDEX edges_to_ordere
 pub(super) const OUTBOX_DRAIN_INDEX: &str = "CREATE INDEX projection_drain_order \
      ON inventory.projection_outbox(full_rebuild DESC,revision)";
 
+pub(super) const FRESH_INDEXES: [&str; 3] = [
+    RESOURCE_CURSOR_INDEX,
+    EDGE_ENDPOINT_ORDER_INDEX,
+    OUTBOX_DRAIN_INDEX,
+];
+
 // Inspect additive migrations in one round trip on normal opens. A missing or
 // invalid cursor index is not ready and is repaired with concurrent DDL below.
 const READY: &str = "SELECT \
@@ -150,6 +156,15 @@ pub(super) async fn ensure(pool: &PgPool) -> Result<(), StoreError> {
             "DROP INDEX CONCURRENTLY inventory.projection_drain_order",
         )
         .await?;
+    }
+    Ok(())
+}
+
+pub(super) async fn create_fresh_indexes(
+    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+) -> Result<(), StoreError> {
+    for statement in FRESH_INDEXES {
+        sqlx::query(statement).execute(&mut **tx).await?;
     }
     Ok(())
 }

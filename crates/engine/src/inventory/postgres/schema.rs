@@ -177,6 +177,7 @@ async fn initialize_shared(
         ddl.push(*statement).push(";\n");
     }
     sqlx::raw_sql(ddl.into_sql()).execute(&mut *tx).await?;
+    extensions::create_fresh_indexes(&mut tx).await?;
     persist_registry(&mut tx, registry).await?;
     tx.commit().await?;
     Ok(())
@@ -302,6 +303,94 @@ mod tests {
     use sqlx::postgres::PgPoolOptions;
 
     const DIGEST: [u8; 32] = [7; 32];
+    type TestResult<T = ()> = Result<T, Box<dyn std::error::Error>>;
+
+    fn startup_registry() -> TestResult<SchemaRegistry> {
+        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../catalog/aws-api.catalog");
+        let bytes = std::fs::read(path)?;
+        let catalog = crate::inventory::CompleteCatalog::from_bytes(&bytes)?;
+        Ok(SchemaRegistry::from_complete(&catalog)?)
+    }
+
+    async fn index_definition(pool: &PgPool, name: &str) -> TestResult<String> {
+        let (definition, valid): (String, bool) = sqlx::query_as(
+            "SELECT pg_get_indexdef(i.indexrelid),i.indisvalid FROM pg_index i \
+             WHERE i.indexrelid=to_regclass($1)",
+        )
+        .bind(name)
+        .fetch_one(pool)
+        .await?;
+        if !valid {
+            return Err(format!("index {name} is invalid").into());
+        }
+        Ok(definition)
+    }
+
+    async fn cursor_edge_drain_definitions(pool: &PgPool) -> TestResult<[String; 3]> {
+        Ok([
+            index_definition(pool, "inventory.resources_cursor_order").await?,
+            index_definition(pool, "inventory.edges_to_ordered_endpoint").await?,
+            index_definition(pool, "inventory.projection_drain_order").await?,
+        ])
+    }
+
+    #[tokio::test]
+    #[ignore = "requires INVENTORY_POSTGRES_URL and the generated catalog"]
+    async fn fresh_indexes_match_concurrent_repairs_and_missing_existing_index_is_repaired()
+    -> TestResult {
+        let database = TestDatabase::create(&admin_url()?).await?;
+        let pool = PgPoolOptions::new()
+            .max_connections(4)
+            .connect(database.url())
+            .await?;
+        let result = async {
+            let registry = startup_registry()?;
+            create_fresh(&pool, &registry).await?;
+            let fresh_definitions = cursor_edge_drain_definitions(&pool).await?;
+
+            sqlx::raw_sql(
+                "DROP INDEX inventory.resources_cursor_order; \
+                 DROP INDEX inventory.edges_to_ordered_endpoint; \
+                 DROP INDEX inventory.projection_drain_order",
+            )
+            .execute(&pool)
+            .await?;
+            ensure_extensions(&pool).await?;
+            let concurrent_definitions = cursor_edge_drain_definitions(&pool).await?;
+            if fresh_definitions != concurrent_definitions {
+                return Err("fresh and concurrent index definitions differ".into());
+            }
+
+            sqlx::query("DROP INDEX inventory.resources_cursor_order")
+                .execute(&pool)
+                .await?;
+            let missing = sqlx::query_scalar::<_, bool>(
+                "SELECT to_regclass('inventory.resources_cursor_order') IS NULL",
+            )
+            .fetch_one(&pool)
+            .await?;
+            if !missing {
+                return Err("existing index was not removed for the repair check".into());
+            }
+            ensure_extensions(&pool).await?;
+            let fresh_cursor = fresh_definitions
+                .first()
+                .cloned()
+                .ok_or("missing fresh cursor index definition")?;
+            if index_definition(&pool, "inventory.resources_cursor_order").await? != fresh_cursor {
+                return Err("concurrent repair changed the existing index definition".into());
+            }
+            Ok::<_, Box<dyn std::error::Error>>(())
+        }
+        .await;
+        pool.close().await;
+        let cleanup = database.finish().await;
+        result?;
+        cleanup?;
+        Ok(())
+    }
+
 
     proptest::proptest! {
         #![proptest_config(proptest::test_runner::Config::with_cases(1024))]
