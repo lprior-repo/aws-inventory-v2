@@ -11,6 +11,31 @@ use crate::ir::{MemberIr, ServiceIr, ShapeIr, ShapeKind};
 
 type TestResult<T> = Result<T, Box<dyn std::error::Error>>;
 
+type Expected = Result<Json, &'static str>;
+type ServiceCase = (&'static str, &'static str, &'static str, &'static str, Expected);
+
+macro_rules! same {
+    ($left:expr, $right:expr $(,)?) => {
+        same!($left, $right, "values differ")
+    };
+    ($left:expr, $right:expr, $($note:tt)+) => {
+        if $left != $right {
+            return Err(format!("{:?} != {:?}: {}", $left, $right, format!($($note)+)).into());
+        }
+    };
+}
+
+macro_rules! holds {
+    ($condition:expr $(,)?) => {
+        holds!($condition, "condition failed")
+    };
+    ($condition:expr, $($note:tt)+) => {
+        if !$condition {
+            return Err(format!($($note)+).into());
+        }
+    };
+}
+
 static CATALOG: std::sync::LazyLock<Result<Vec<u8>, String>> = std::sync::LazyLock::new(|| {
     let path =
         std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../catalog/aws-api.catalog");
@@ -156,18 +181,18 @@ fn dynamodb_list_tables_decodes_names_and_token() -> TestResult<()> {
     let services = services()?;
     let dynamodb = services.get("dynamodb")?;
     let body = r#"{"TableNames":["orders","caf\u00e9"],"LastEvaluatedTableName":"caf\u00e9"}"#;
-    assert_eq!(
+    same!(
         root(dynamodb, "ListTables", body)?,
         json!({"TableNames": ["orders", "café"], "LastEvaluatedTableName": "café"})
     );
-    assert_eq!(root(dynamodb, "ListTables", "")?, json!({}));
-    assert_eq!(root(dynamodb, "ListTables", " \r\n\t")?, json!({}));
-    assert_eq!(root(dynamodb, "ListTables", "{}")?, json!({}));
-    assert_eq!(
+    same!(root(dynamodb, "ListTables", "")?, json!({}));
+    same!(root(dynamodb, "ListTables", " \r\n\t")?, json!({}));
+    same!(root(dynamodb, "ListTables", "{}")?, json!({}));
+    same!(
         root(dynamodb, "ListTables", r#"{"TableNames":[],"__type":"x"}"#)?,
         json!({"TableNames": []})
     );
-    assert_eq!(
+    same!(
         root(dynamodb, "ListTables", r#"{"TableNames":["a"],"TableNames":["b"]}"#)?,
         json!({"TableNames": ["b"]})
     );
@@ -182,7 +207,7 @@ fn dynamodb_describe_table_decodes_nested_numbers_and_timestamps() -> TestResult
     let expected = [
         ("/Table/TableName", json!("orders")),
         ("/Table/TableStatus", json!("ACTIVE")),
-        ("/Table/CreationDateTime", json!("1700000000:123000144")),
+        ("/Table/CreationDateTime", json!("1700000000:122999906")),
         ("/Table/TableSizeBytes", json!(9_007_199_254_740_993_i64)),
         ("/Table/ItemCount", json!(42)),
         (
@@ -202,10 +227,10 @@ fn dynamodb_describe_table_decodes_nested_numbers_and_timestamps() -> TestResult
         ("/Table/ProvisionedThroughput/WriteCapacityUnits", json!(7)),
     ];
     for (pointer, value) in expected {
-        assert_eq!(at(&decoded, pointer)?, &value, "{pointer}");
+        same!(at(&decoded, pointer)?, &value, "{pointer}");
     }
     for absent in ["/Table/BillingModeSummary", "/Table/FutureMember"] {
-        assert!(decoded.pointer(absent).is_none(), "{absent}");
+        holds!(decoded.pointer(absent).is_none(), "{absent}");
     }
     Ok(())
 }
@@ -233,7 +258,7 @@ fn ecs_describe_clusters_decodes_aws_json_1_1() -> TestResult<()> {
         ("/failures/0/reason", json!("MISSING")),
     ];
     for (pointer, value) in expected {
-        assert_eq!(at(&decoded, pointer)?, &value, "{pointer}");
+        same!(at(&decoded, pointer)?, &value, "{pointer}");
     }
     Ok(())
 }
@@ -249,12 +274,12 @@ fn nested_always_emitted_members_absent_on_the_wire_are_filled() -> TestResult<(
         .filter_map(|position| cluster.member(*position))
         .map(|member| member.name.as_ref())
         .collect::<Vec<_>>();
-    assert!(emitted.contains(&"runningTasksCount"), "{emitted:?}");
+    holds!(emitted.contains(&"runningTasksCount"), "{emitted:?}");
     let decoded = root(ecs, "DescribeClusters", r#"{"clusters":[{"clusterName":"main"}]}"#)?;
     for name in ["runningTasksCount", "pendingTasksCount", "activeServicesCount"] {
-        assert_eq!(at(&decoded, &format!("/clusters/0/{name}"))?, &json!(0), "{name}");
+        same!(at(&decoded, &format!("/clusters/0/{name}"))?, &json!(0), "{name}");
     }
-    assert!(decoded.pointer("/clusters/0/status").is_none());
+    holds!(decoded.pointer("/clusters/0/status").is_none());
     let field = member(ecs, "Cluster", "runningTasksCount")?.field;
     let excluded = root_with(
         ecs,
@@ -262,8 +287,8 @@ fn nested_always_emitted_members_absent_on_the_wire_are_filled() -> TestResult<(
         MemberExclusions::new([field])?,
         r#"{"clusters":[{"clusterName":"main","runningTasksCount":4}]}"#,
     )??;
-    assert!(excluded.pointer("/clusters/0/runningTasksCount").is_none());
-    assert_eq!(at(&excluded, "/clusters/0/pendingTasksCount")?, &json!(0));
+    holds!(excluded.pointer("/clusters/0/runningTasksCount").is_none());
+    same!(at(&excluded, "/clusters/0/pendingTasksCount")?, &json!(0));
     Ok(())
 }
 
@@ -299,7 +324,7 @@ fn lambda_list_functions_uses_rest_json_names_and_nested_maps() -> TestResult<()
         ("/Functions/0/EphemeralStorage/Size", json!(512)),
     ];
     for (pointer, value) in expected {
-        assert_eq!(at(&decoded, pointer)?, &value, "{pointer}");
+        same!(at(&decoded, pointer)?, &value, "{pointer}");
     }
     Ok(())
 }
@@ -322,7 +347,7 @@ fn rest_json_matches_json_names_and_epoch_or_string_timestamps() -> TestResult<(
         ("/Queues/0/ReservationPlan/PurchasedAt", json!("-2:500000000")),
     ];
     for (pointer, value) in expected {
-        assert_eq!(at(&decoded, pointer)?, &value, "{pointer}");
+        same!(at(&decoded, pointer)?, &value, "{pointer}");
     }
     Ok(())
 }
@@ -352,7 +377,7 @@ fn dynamodb_get_item_decodes_every_attribute_value_variant() -> TestResult<()> {
         ("/ConsumedCapacity/Table/CapacityUnits", json!(1.0)),
     ];
     for (pointer, value) in expected {
-        assert_eq!(at(&decoded, pointer)?, &value, "{pointer}");
+        same!(at(&decoded, pointer)?, &value, "{pointer}");
     }
     Ok(())
 }
@@ -380,7 +405,7 @@ fn union_errors_follow_the_reference() -> TestResult<()> {
     ];
     for (body, expected) in cases {
         let error = root_error(dynamodb, "GetItem", body)?;
-        assert!(error.starts_with(expected), "{body}: {error}");
+        holds!(error.starts_with(expected), "{body}: {error}");
     }
     let unknown = root_with(
         dynamodb,
@@ -388,7 +413,7 @@ fn union_errors_follow_the_reference() -> TestResult<()> {
         MemberExclusions::default(),
         r#"{"Item":{"a":{"Future":{"x":[1]}}}}"#,
     )?;
-    assert!(
+    holds!(
         matches!(&unknown, Err(DecodeError::UnknownUnion(name)) if name.ends_with("AttributeValue")),
         "{unknown:?}"
     );
@@ -399,7 +424,7 @@ fn union_errors_follow_the_reference() -> TestResult<()> {
         MemberExclusions::new([field])?,
         r#"{"Item":{"a":{"S":"x"},"b":{"N":"1"}}}"#,
     )??;
-    assert_eq!(at(&excluded, "/Item")?, &json!({"a": {}, "b": {"N": "1"}}));
+    same!(at(&excluded, "/Item")?, &json!({"a": {}, "b": {"N": "1"}}));
     Ok(())
 }
 
@@ -431,21 +456,21 @@ fn bedrock_agent_get_prompt_decodes_documents_and_unions() -> TestResult<()> {
         ("/variants/1/additionalModelRequestFields", json!("scalar")),
     ];
     for (pointer, value) in expected {
-        assert_eq!(at(&decoded, pointer)?, &value, "{pointer}");
+        same!(at(&decoded, pointer)?, &value, "{pointer}");
     }
     let null = root(
         bedrock,
         "GetPrompt",
-        r#"{"variants":[{"name":"v","additionalModelRequestFields":null}]}"#,
+        r#"{"variants":[{"templateConfiguration":{"text":{"text":"t"}},"additionalModelRequestFields":null}]}"#,
     )?;
-    assert!(null.pointer("/variants/0/additionalModelRequestFields").is_none());
+    holds!(null.pointer("/variants/0/additionalModelRequestFields").is_none());
     let large = root_with(
         bedrock,
         "GetPrompt",
         MemberExclusions::default(),
-        r#"{"variants":[{"additionalModelRequestFields":[9223372036854775808]}]}"#,
+        r#"{"variants":[{"templateConfiguration":{"text":{"text":"t"}},"additionalModelRequestFields":[9223372036854775808]}]}"#,
     )?;
-    assert!(matches!(large, Err(DecodeError::DocumentInteger)), "{large:?}");
+    holds!(matches!(large, Err(DecodeError::DocumentInteger)), "{large:?}");
     Ok(())
 }
 
@@ -469,18 +494,18 @@ fn sparse_collections_keep_nulls_and_dense_collections_reject_them() -> TestResu
         ("/auditEvents/1/fields/3/newValue", json!({"booleanValue": true})),
     ];
     for (pointer, value) in expected {
-        assert_eq!(at(&decoded, pointer)?, &value, "{pointer}");
+        same!(at(&decoded, pointer)?, &value, "{pointer}");
     }
-    assert_eq!(
+    same!(
         root(cases, "ListTagsForResource", r#"{"tags":{"a":null,"b":"c"}}"#)?,
         json!({"tags": {"a": null, "b": "c"}})
     );
     let lambda = services.get("lambda")?;
-    assert_eq!(
+    same!(
         root_error(lambda, "ListTags", r#"{"Tags":{"a":null}}"#)?,
         "type mismatch: expected string"
     );
-    assert_eq!(
+    same!(
         root_error(lambda, "ListFunctions", r#"{"Functions":[null]}"#)?,
         "type mismatch: expected object"
     );
@@ -498,7 +523,7 @@ fn excluded_members_are_skipped_at_root_and_nested() -> TestResult<()> {
         MemberExclusions::new([token])?,
         r#"{"TableNames":["a"],"LastEvaluatedTableName":{"wrong":["type"]}}"#,
     )??;
-    assert_eq!(decoded, json!({"TableNames": ["a"]}));
+    same!(decoded, json!({"TableNames": ["a"]}));
     let arn = member(dynamodb, "TableDescription", "TableArn")?.field;
     let schema = member(dynamodb, "TableDescription", "KeySchema")?.field;
     let decoded = root_with(
@@ -507,9 +532,9 @@ fn excluded_members_are_skipped_at_root_and_nested() -> TestResult<()> {
         MemberExclusions::new([arn, schema])?,
         DESCRIBE_TABLE,
     )??;
-    assert!(decoded.pointer("/Table/TableArn").is_none());
-    assert!(decoded.pointer("/Table/KeySchema").is_none());
-    assert_eq!(at(&decoded, "/Table/TableName")?, &json!("orders"));
+    holds!(decoded.pointer("/Table/TableArn").is_none());
+    holds!(decoded.pointer("/Table/KeySchema").is_none());
+    same!(at(&decoded, "/Table/TableName")?, &json!("orders"));
     Ok(())
 }
 
@@ -535,20 +560,20 @@ fn nesting_beyond_the_limits_is_rejected() -> TestResult<()> {
     let services = services()?;
     let dynamodb = services.get("dynamodb")?;
     let shallow = root(dynamodb, "GetItem", &nested_list(8))?;
-    assert!(shallow.pointer("/Item/a/L/0/L/0/L/0").is_some());
+    holds!(shallow.pointer("/Item/a/L/0/L/0/L/0").is_some());
     let deep = root_with(dynamodb, "GetItem", MemberExclusions::default(), &nested_list(40))?;
-    assert!(matches!(deep, Err(DecodeError::Depth)), "{deep:?}");
+    holds!(matches!(deep, Err(DecodeError::Depth)), "{deep:?}");
     let bedrock = services.get("bedrock-agent")?;
-    let prefix = r#"{"variants":[{"additionalModelRequestFields":"#;
+    let prefix = r#"{"variants":[{"templateConfiguration":{"text":{"text":"t"}},"additionalModelRequestFields":"#;
     let document = nested_arrays(prefix, 8, "}]}");
-    assert!(root(bedrock, "GetPrompt", &document).is_ok());
+    holds!(root(bedrock, "GetPrompt", &document).is_ok());
     let document = nested_arrays(prefix, 40, "}]}");
     let deep = root_with(bedrock, "GetPrompt", MemberExclusions::default(), &document)?;
-    assert!(matches!(deep, Err(DecodeError::DocumentDepth)), "{deep:?}");
+    holds!(matches!(deep, Err(DecodeError::DocumentDepth)), "{deep:?}");
     let unknown = nested_arrays(r#"{"Future":"#, 127, "}");
-    assert_eq!(root(dynamodb, "ListTables", &unknown)?, json!({}));
+    same!(root(dynamodb, "ListTables", &unknown)?, json!({}));
     let unknown = nested_arrays(r#"{"Future":"#, 128, "}");
-    assert_eq!(
+    same!(
         root_error(dynamodb, "ListTables", &unknown)?,
         "maximum nesting depth exceeded"
     );
@@ -558,7 +583,7 @@ fn nesting_beyond_the_limits_is_rejected() -> TestResult<()> {
 #[test]
 fn scalar_values_and_error_texts_follow_the_reference() -> TestResult<()> {
     let services = services()?;
-    let cases: [(&str, &str, &str, &str, Result<Json, &str>); 30] = [
+    let cases: [ServiceCase; 30] = [
         ("ecs", "Cluster", "runningTasksCount", "2147483647", Ok(json!(2_147_483_647))),
         ("ecs", "Cluster", "runningTasksCount", "-2147483648", Ok(json!(-2_147_483_648_i64))),
         ("ecs", "Cluster", "runningTasksCount", "2147483648", Err("invalid input: value out of range for integer")),
@@ -593,10 +618,10 @@ fn scalar_values_and_error_texts_follow_the_reference() -> TestResult<()> {
     for (service, owner, name, body, expected) in cases {
         let decoded = payload(services.get(service)?, owner, name, body)?;
         match (decoded, expected) {
-            (Ok(Some(value)), Ok(expected)) => assert_eq!(value, expected, "{owner}.{name} {body}"),
+            (Ok(Some(value)), Ok(expected)) => same!(value, expected, "{owner}.{name} {body}"),
             (Err(error), Err(expected)) => {
                 let text = error.to_string();
-                assert!(text.starts_with(expected), "{owner}.{name} {body}: {text}");
+                holds!(text.starts_with(expected), "{owner}.{name} {body}: {text}");
             }
             (decoded, expected) => {
                 return Err(format!("{owner}.{name} {body}: {decoded:?} vs {expected:?}").into());
@@ -612,11 +637,11 @@ fn single_precision_members_round_through_f32() -> TestResult<()> {
     let bedrock = services.get("bedrock-agent")?;
     let owner = "PromptModelInferenceConfiguration";
     let narrowed = payload(bedrock, owner, "temperature", "0.3")??;
-    assert_eq!(narrowed, Some(json!(f64::from(0.3_f32))));
+    same!(narrowed, Some(json!(f64::from(0.3_f32))));
     let overflow = payload(bedrock, owner, "temperature", "1e39")??;
-    assert_eq!(overflow, Some(json!("inf")));
+    same!(overflow, Some(json!("inf")));
     let named = payload(bedrock, owner, "temperature", "\"NaN\"")??;
-    assert_eq!(named, Some(json!("NaN")));
+    same!(named, Some(json!("NaN")));
     Ok(())
 }
 
@@ -624,24 +649,24 @@ fn single_precision_members_round_through_f32() -> TestResult<()> {
 fn payload_decodes_structures_unions_and_documents() -> TestResult<()> {
     let services = services()?;
     let dynamodb = services.get("dynamodb")?;
-    assert_eq!(payload(dynamodb, "DescribeTableOutput", "Table", "")??, None);
-    assert_eq!(payload(dynamodb, "DescribeTableOutput", "Table", " \n")??, None);
+    holds!(payload(dynamodb, "DescribeTableOutput", "Table", "")??.is_none());
+    holds!(payload(dynamodb, "DescribeTableOutput", "Table", " \n")??.is_none());
     let table = payload(dynamodb, "DescribeTableOutput", "Table", r#"{"TableName":"t","ItemCount":1}"#)??
         .ok_or("payload absent")?;
-    assert_eq!(at(&table, "/TableName")?, &json!("t"));
-    assert_eq!(at(&table, "/ItemCount")?, &json!(1));
+    same!(at(&table, "/TableName")?, &json!("t"));
+    same!(at(&table, "/ItemCount")?, &json!(1));
     let ecs = services.get("ecs")?;
     let cluster = payload(ecs, "Clusters", "member", "{}");
-    assert!(cluster.is_err());
+    holds!(cluster.is_err());
     let filled = decode_payload_value(ecs, "{}")?;
-    assert_eq!(at(&filled, "/runningTasksCount")?, &json!(0));
+    same!(at(&filled, "/runningTasksCount")?, &json!(0));
     let item = payload(dynamodb, "AttributeValue", "M", r#"{"k":{"NULL":true}}"#)??;
-    assert_eq!(item, Some(json!({"k": {"NULL": true}})));
+    same!(item, Some(json!({"k": {"NULL": true}})));
     let bedrock = services.get("bedrock-agent")?;
     let document = payload(bedrock, "PromptVariant", "additionalModelRequestFields", "null")??;
-    assert_eq!(document, Some(Json::Null));
+    same!(document, Some(Json::Null));
     let document = payload(bedrock, "PromptVariant", "additionalModelRequestFields", "[1,{\"a\":2.5}]")??;
-    assert_eq!(document, Some(json!([1, {"a": 2.5}])));
+    same!(document, Some(json!([1, {"a": 2.5}])));
     Ok(())
 }
 
@@ -655,7 +680,7 @@ fn decode_payload_value(ecs: &ServiceIr, body: &str) -> TestResult<Json> {
     let context = DecodeContext::new(ecs, MemberExclusions::default());
     let mut decoder = super::Decoder::new(&context, body.as_bytes(), 0);
     let first = decoder.next()?;
-    let value = decoder.value(cluster, None, &first, 0)?;
+    let value = decoder.value(cluster, None, &first, 0)?.ok_or("null value")?;
     decoder.finish()?;
     render(ecs, Some(cluster), &value)
 }
@@ -669,15 +694,182 @@ fn malformed_bodies_report_reference_texts() -> TestResult<()> {
         ("5", "type mismatch: expected object"),
         ("null", "type mismatch: expected object"),
         ("{} {}", "invalid input: unexpected trailing characters after the JSON value"),
-        ("{}]", "Error at offset 2: unexpected token ']'"),
-        (r#"{"TableNames":"#, "invalid input: unexpected end of input"),
-        (r#"{"TableNames":["a""#, "Error at offset 18: unexpected end of stream"),
+        ("{}]", "Error at offset 2: unexpected token ']'. Expected one of '{', '[', '\"', 'null', 'true', 'false', <number>"),
+        (r#"{"TableNames":"#, "Error at offset 14: unexpected end of stream"),
+        (r#"{"TableNames":["a""#, "invalid input: unexpected end of input"),
         (r#"{"TableNames":{"a":1}}"#, "type mismatch: expected array"),
         (r#"{"TableNames":[1]}"#, "type mismatch: expected string"),
         (r#"{"TableNames":[nul]}"#, "Error at offset 15: expected literal: null"),
     ];
     for (body, expected) in cases {
-        assert_eq!(root_error(dynamodb, "ListTables", body)?, expected, "{body}");
+        same!(root_error(dynamodb, "ListTables", body)?, expected, "{body}");
     }
+    Ok(())
+}
+
+type Case = (&'static str, &'static str, &'static str, Result<Json, &'static str>);
+
+fn check(service: &ServiceIr, cases: &[Case]) -> TestResult<()> {
+    for (owner, name, body, expected) in cases {
+        let decoded = payload(service, owner, name, body)?;
+        match (decoded, expected) {
+            (Ok(Some(value)), Ok(expected)) => {
+                same!(&value, expected, "{owner}.{name} {body}");
+            }
+            (Err(error), Err(expected)) => {
+                same!(&error.to_string(), expected, "{owner}.{name} {body}");
+            }
+            (decoded, expected) => {
+                return Err(format!("{owner}.{name} {body}: {decoded:?} vs {expected:?}").into());
+            }
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn legacy_dialect_scalars_follow_the_generated_token_deserializers() -> TestResult<()> {
+    let services = services()?;
+    let sitewise = services.get("iotsitewise")?;
+    holds!(sitewise.legacy);
+    holds!(!services.get("dynamodb")?.legacy);
+    let string_number = "Error at offset 0: failed to parse JSON: only `Infinity`, `-Infinity`, `NaN` can represent a float as a string but found `1`";
+    let cases: [Case; 27] = [
+        ("Variant", "integerValue", "5", Ok(json!(5))),
+        ("Variant", "integerValue", "5.0", Ok(json!(5))),
+        ("Variant", "integerValue", "-1e2", Ok(json!(-100))),
+        ("Variant", "integerValue", "1.5", Err("invalid number")),
+        ("Variant", "integerValue", "2147483648", Err("invalid number")),
+        ("Variant", "integerValue", "\"NaN\"", Err("invalid number")),
+        ("Variant", "integerValue", "\"1\"", Err(string_number)),
+        ("Variant", "integerValue", "true", Err("failed to parse JSON: expected ValueString, ValueNumber, or ValueNull")),
+        ("GetInterpolatedAssetPropertyValuesRequest", "intervalInSeconds", "9223372036854775807", Ok(json!(i64::MAX))),
+        ("GetInterpolatedAssetPropertyValuesRequest", "intervalInSeconds", "9223372036854775808", Err("invalid number")),
+        ("GetInterpolatedAssetPropertyValuesRequest", "intervalInSeconds", "9223372036854775808.0", Ok(json!(i64::MAX))),
+        ("Variant", "doubleValue", "2", Ok(json!(2.0))),
+        ("Variant", "doubleValue", "\"Infinity\"", Ok(json!("inf"))),
+        ("Variant", "doubleValue", "1e400", Err("Error at offset 0: failed to parse JSON: number must be finite")),
+        ("Variant", "booleanValue", "true", Ok(json!(true))),
+        ("Variant", "booleanValue", "1", Err("failed to parse JSON: expected ValueBool or ValueNull")),
+        ("Variant", "stringValue", "\"a\\nb\"", Ok(json!("a\nb"))),
+        ("Variant", "stringValue", "5", Err("failed to parse JSON: expected ValueString or ValueNull")),
+        ("Variant", "stringValue", "\"\\ud83d\"", Err("failed to unescape JSON string")),
+        ("AssetSummary", "creationDate", "1700000000.5", Ok(json!("1700000000:500000000"))),
+        ("AssetSummary", "creationDate", "1700000000", Ok(json!("1700000000:0"))),
+        ("AssetSummary", "creationDate", "\"NaN\"", Err("failed to parse JSON: NaN is not a valid epoch")),
+        ("AssetSummary", "creationDate", "\"-Infinity\"", Err("failed to parse JSON: infinity is not a valid epoch")),
+        ("AssetSummary", "creationDate", "true", Err("failed to parse JSON: expected ValueString, ValueNumber, or ValueNull")),
+        ("ImageFile", "data", "\"aGk=\"", Ok(json!({"$bytes": [104, 105]}))),
+        ("ImageFile", "data", "\"aGk\\u003d\"", Err("failed to parse JSON: failed to decode base64")),
+        ("ImageFile", "data", "7", Err("failed to parse JSON: expected ValueString or ValueNull")),
+    ];
+    check(sitewise, &cases)?;
+    let control = services.get("bedrock-agentcore-control")?;
+    holds!(control.legacy);
+    let cases: [Case; 3] = [
+        ("AgentRuntimeEndpoint", "createdAt", "\"2024-05-01T10:00:00Z\"", Ok(json!("1714557600:0"))),
+        ("AgentRuntimeEndpoint", "createdAt", "1700000000", Err("failed to parse JSON: expected ValueString or ValueNull")),
+        ("AgentRuntimeEndpoint", "createdAt", "\"nope\"", Err("failed to parse JSON: failed to parse timestamp")),
+    ];
+    check(control, &cases)
+}
+
+#[test]
+fn legacy_dialect_containers_nulls_and_unions() -> TestResult<()> {
+    let services = services()?;
+    let sitewise = services.get("iotsitewise")?;
+    let cases: [Case; 6] = [
+        ("AssetSummary", "hierarchies", "[{\"name\":\"n\",\"id\":null}]", Ok(json!([{"name": "n"}]))),
+        ("AssetSummary", "hierarchies", "[null]", Err("failed to parse JSON: dense list cannot contain null values")),
+        ("AssetSummary", "hierarchies", "{}", Err("failed to parse JSON: expected start array or null")),
+        ("AssetSummary", "hierarchies", "[5]", Err("failed to parse JSON: expected start object or null")),
+        ("AssetSummary", "hierarchies", "null", Err("failed to parse JSON: expected payload member value")),
+        ("AssetSummary", "hierarchies", " ", Err("failed to parse JSON: expected start array or null")),
+    ];
+    check(sitewise, &cases)?;
+    holds!(payload(sitewise, "AssetSummary", "hierarchies", "")??.is_none());
+    let control = services.get("bedrock-agentcore-control")?;
+    let owner = "LlmAsAJudgeEvaluatorConfig";
+    let cases: [Case; 6] = [
+        (owner, "modelConfig", "{}", Err("failed to parse JSON: Union did not contain a valid variant.")),
+        (owner, "modelConfig", "{\"bedrockEvaluatorModelConfig\":null}", Err("failed to parse JSON: Union did not contain a valid variant.")),
+        (owner, "modelConfig", "{\"bedrockEvaluatorModelConfig\":{\"modelId\":\"m\"},\"x\":1}", Err("failed to parse JSON: encountered mixed variants in union")),
+        (owner, "modelConfig", "[]", Err("failed to parse JSON: expected start object or null")),
+        (
+            owner,
+            "modelConfig",
+            "{\"x\":null,\"__type\":{\"a\":1},\"bedrockEvaluatorModelConfig\":{\"modelId\":\"m\",\"inferenceConfig\":null,\"additionalModelRequestFields\":null}}",
+            Ok(json!({"bedrockEvaluatorModelConfig": {"modelId": "m", "additionalModelRequestFields": null}})),
+        ),
+        (
+            owner,
+            "modelConfig",
+            "{\"bedrockEvaluatorModelConfig\":{\"modelId\":\"m\",\"additionalModelRequestFields\":{\"k\":[1,1.5]}}}",
+            Ok(json!({"bedrockEvaluatorModelConfig": {"modelId": "m", "additionalModelRequestFields": {"k": [1, 1.5]}}})),
+        ),
+    ];
+    check(control, &cases)?;
+    let unknown = payload(control, owner, "modelConfig", "{\"future\":[1]}")?;
+    holds!(matches!(unknown, Err(DecodeError::UnknownUnion(_))), "{unknown:?}");
+    Ok(())
+}
+
+#[test]
+fn legacy_dialect_root_bodies_and_error_texts() -> TestResult<()> {
+    let services = services()?;
+    let sitewise = services.get("iotsitewise")?;
+    same!(root(sitewise, "ListAssets", "")?, json!({}));
+    same!(
+        root(sitewise, "ListAssets", r#"{"assetSummaries":null,"nextToken":null,"future":{"a":[1]}}"#)?,
+        json!({})
+    );
+    same!(
+        root(sitewise, "ListAssets", r#"{"assetSummaries":[],"nextToken":"n","NextToken":"x"}"#)?,
+        json!({"assetSummaries": [], "nextToken": "n"})
+    );
+    let cases = [
+        (" ", "failed to parse JSON: expected StartObject"),
+        (" []", "Error at offset 1: failed to parse JSON: expected StartObject"),
+        ("null", "Error at offset 0: failed to parse JSON: expected StartObject"),
+        ("{} {}", "failed to parse JSON: found more JSON tokens after completing parsing"),
+        ("{}]", "failed to parse JSON: found more JSON tokens after completing parsing"),
+        (r#"{"nextToken":"#, "Error at offset 13: unexpected end of stream"),
+        (r#"{"future":"#, "Error at offset 10: unexpected end of stream"),
+        (r#"{"assetSummaries":[{"name":"n"}"#, "failed to parse JSON: expected start object or null"),
+        (r#"{"future":[1"#, "failed to parse JSON: expected value"),
+        (r#"{"nextToken":5}"#, "failed to parse JSON: expected ValueString or ValueNull"),
+        (r#"{"assetSummaries":[nul]}"#, "Error at offset 19: expected literal: null"),
+    ];
+    for (body, expected) in cases {
+        same!(root_error(sitewise, "ListAssets", body)?, expected, "{body}");
+    }
+    let shallow = nested_arrays(r#"{"future":"#, 512, "}");
+    same!(root(sitewise, "ListAssets", &shallow)?, json!({}));
+    let deep = nested_arrays(r#"{"future":"#, 513, "}");
+    same!(
+        root_error(sitewise, "ListAssets", &deep)?,
+        "failed to parse JSON: exceeded max recursion depth while skipping value"
+    );
+    Ok(())
+}
+
+#[test]
+fn integral_floats_convert_like_the_legacy_number_conversion() -> TestResult<()> {
+    let cases = [
+        (0.0, Some(0)),
+        (-0.0, Some(0)),
+        (42.0, Some(42)),
+        (-9_223_372_036_854_775_808.0, Some(i64::MIN)),
+        (9_223_372_036_854_775_808.0, Some(i64::MAX)),
+        (1.8e19, None),
+        (-1.8e19, None),
+        (0.5, None),
+        (f64::NAN, None),
+        (f64::INFINITY, None),
+    ];
+    for (value, expected) in cases {
+        same!(super::lossless(value, i64::MAX), expected, "{value}");
+    }
+    holds!(super::lossless(9_223_372_036_854_775_808.0, i64::from(i32::MAX)).is_none());
     Ok(())
 }

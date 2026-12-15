@@ -2,7 +2,7 @@ use std::borrow::Cow;
 use std::collections::BTreeMap;
 
 use aws_smithy_json::deserialize::error::DeserializeError;
-use aws_smithy_json::deserialize::{EscapedStr, JsonTokenIterator, Token, json_token_iter};
+use aws_smithy_json::deserialize::{EscapedStr, JsonTokenIterator, Offset, Token, json_token_iter};
 use aws_smithy_types::date_time::Format;
 use aws_smithy_types::{DateTime, Number, base64};
 use inventory_core::catalog::TimestampFormat;
@@ -10,17 +10,26 @@ use inventory_core::catalog::runtime::RuntimeProtocol;
 use inventory_core::record::{Float, Key, Time, Value};
 
 use super::{DecodeContext, DecodeError, defaults, single};
-use crate::ir::{Binding, ListIr, MapIr, MemberIr, OperationIr, ShapeIr, ShapeKind};
+use crate::ir::{Binding, ElementIr, ListIr, MapIr, MemberIr, OperationIr, ShapeIr, ShapeKind};
 
 #[cfg(test)]
 mod tests;
 
 const MAX_NESTING: usize = 128;
+const MAX_LEGACY_SKIP: usize = 512;
+const I64_LIMIT: f64 = 9_223_372_036_854_775_808.0;
 const NESTING: &str = "maximum nesting depth exceeded";
+const LEGACY_SKIP: &str = "exceeded max recursion depth while skipping value";
 const MIXED: &str = "encountered mixed variants in union";
 const NO_VARIANT: &str = "expected a union variant";
+const LEGACY_NO_VARIANT: &str = "Union did not contain a valid variant.";
 const TRAILING: &str = "unexpected trailing characters after the JSON value";
+const LEGACY_TRAILING: &str = "found more JSON tokens after completing parsing";
+const END_OF_INPUT: &str = "unexpected end of input";
+const STRING_OR_NULL: &str = "expected ValueString or ValueNull";
+const OBJECT_OR_NULL: &str = "expected start object or null";
 const TYPE_KEY: &str = "__type";
+const END: Token<'static> = Token::EndObject { offset: Offset(0) };
 
 pub fn decode_root(
     context: &DecodeContext<'_>,
@@ -28,11 +37,19 @@ pub fn decode_root(
     body: &[u8],
 ) -> Result<BTreeMap<Key, Value>, DecodeError> {
     let shape = context.shape(operation.output)?;
-    if matches!(shape.kind, ShapeKind::Unit) || blank(body) {
+    let legacy = context.service.legacy;
+    if matches!(shape.kind, ShapeKind::Unit) || absent(body, legacy) {
         return Ok(BTreeMap::new());
     }
     let mut decoder = Decoder::new(context, body, 1);
-    let first = decoder.next()?;
+    let first = match decoder.raw()? {
+        Some(token) => token,
+        None if legacy => return Err(parse("expected StartObject")),
+        None => return Err(invalid(END_OF_INPUT)),
+    };
+    if legacy && !matches!(first, Token::StartObject { .. }) {
+        return Err(located(first.offset().0, "expected StartObject"));
+    }
     let fields = decoder.members(shape, &first, 0, true)?;
     decoder.finish()?;
     Ok(fields)
@@ -43,7 +60,8 @@ pub fn decode_payload(
     member: &MemberIr,
     body: &[u8],
 ) -> Result<Option<Value>, DecodeError> {
-    if blank(body) {
+    let legacy = context.service.legacy;
+    if absent(body, legacy) {
         return Ok(None);
     }
     let target = context.shape(member.target)?;
@@ -53,10 +71,16 @@ pub fn decode_payload(
     let format = member.timestamp_format.or(target.timestamp_format);
     let value = decoder.value(target, format, &first, 0)?;
     decoder.finish()?;
-    Ok(Some(value))
+    match value {
+        None => Err(parse("expected payload member value")),
+        value => Ok(value),
+    }
 }
 
-fn blank(body: &[u8]) -> bool {
+fn absent(body: &[u8], legacy: bool) -> bool {
+    if legacy {
+        return body.is_empty();
+    }
     body.iter()
         .all(|byte| matches!(byte, b' ' | b'\t' | b'\n' | b'\r'))
 }
@@ -71,6 +95,7 @@ struct Decoder<'a, 'b> {
     context: DecodeContext<'a>,
     tokens: JsonTokenIterator<'b>,
     json_names: bool,
+    legacy: bool,
     base: usize,
 }
 
@@ -80,30 +105,43 @@ impl<'a, 'b> Decoder<'a, 'b> {
             context: *context,
             tokens: json_token_iter(body),
             json_names: matches!(context.service.protocol, RuntimeProtocol::RestJson1),
+            legacy: context.service.legacy,
             base,
         }
     }
 
-    fn next(&mut self) -> Result<Token<'b>, DecodeError> {
+    fn raw(&mut self) -> Result<Option<Token<'b>>, DecodeError> {
         match self.tokens.next() {
-            Some(Ok(token)) => Ok(token),
+            Some(Ok(token)) => Ok(Some(token)),
             Some(Err(error)) => Err(syntax(&error)),
-            None => Err(invalid("unexpected end of input")),
+            None => Ok(None),
+        }
+    }
+
+    fn next(&mut self) -> Result<Token<'b>, DecodeError> {
+        match self.raw()? {
+            Some(token) => Ok(token),
+            None if self.legacy => Ok(END),
+            None => Err(invalid(END_OF_INPUT)),
         }
     }
 
     fn finish(&mut self) -> Result<(), DecodeError> {
         match self.tokens.next() {
             None => Ok(()),
+            Some(_) if self.legacy => Err(parse(LEGACY_TRAILING)),
             Some(Err(error)) => Err(syntax(&error)),
             Some(Ok(_)) => Err(invalid(TRAILING)),
         }
     }
 
     fn key(&mut self) -> Result<Option<EscapedStr<'b>>, DecodeError> {
-        match self.next()? {
-            Token::EndObject { .. } => Ok(None),
-            Token::ObjectKey { key, .. } => Ok(Some(key)),
+        match self.raw()? {
+            Some(Token::EndObject { .. }) => Ok(None),
+            Some(Token::ObjectKey { key, .. }) => Ok(Some(key)),
+            other if self.legacy => Err(parse(&format!(
+                "expected object key or end object, found: {other:?}"
+            ))),
             _ => Err(invalid("expected object key")),
         }
     }
@@ -123,29 +161,40 @@ impl<'a, 'b> Decoder<'a, 'b> {
         format: Option<TimestampFormat>,
         token: &Token<'b>,
         depth: usize,
-    ) -> Result<Value, DecodeError> {
-        match &target.kind {
-            ShapeKind::String | ShapeKind::Enum => text(token).map(Value::Text),
-            ShapeKind::Boolean => boolean(token).map(Value::Bool),
+    ) -> Result<Option<Value>, DecodeError> {
+        let legacy = self.legacy;
+        let null = matches!(token, Token::ValueNull { .. });
+        if legacy && null && !matches!(target.kind, ShapeKind::Document) {
+            return Ok(None);
+        }
+        let value = match &target.kind {
+            ShapeKind::String | ShapeKind::Enum => {
+                Value::Text(string(token, legacy)?.into_owned())
+            }
+            ShapeKind::Boolean => Value::Bool(boolean(token, legacy)?),
             ShapeKind::Byte
             | ShapeKind::Short
             | ShapeKind::Integer
             | ShapeKind::Long
-            | ShapeKind::IntEnum => integer(&target.kind, token).map(Value::Int),
-            ShapeKind::Float => float(token).map(|value| Value::Float(Float::new(single(value)))),
-            ShapeKind::Double => float(token).map(|value| Value::Float(Float::new(value))),
-            ShapeKind::Blob => blob(token).map(Value::Bytes),
-            ShapeKind::Timestamp => timestamp(format, token),
-            ShapeKind::Document => self.document(token, depth),
-            ShapeKind::Unit => self.skip(token, depth).map(|()| Value::Null),
-            ShapeKind::Structure => self.structure(target, token, depth),
-            ShapeKind::Union => self.union(target, token, depth),
-            ShapeKind::List(list) => self.list(list, token, depth),
-            ShapeKind::Map(map) => self.map(map, token, depth),
-            ShapeKind::BigInteger | ShapeKind::BigDecimal | ShapeKind::Other => {
-                Err(DecodeError::unsupported(target))
+            | ShapeKind::IntEnum => Value::Int(integer(&target.kind, token, legacy)?),
+            ShapeKind::Float => Value::Float(Float::new(single(float(token, legacy)?))),
+            ShapeKind::Double => Value::Float(Float::new(float(token, legacy)?)),
+            ShapeKind::Blob => Value::Bytes(blob(token, legacy)?),
+            ShapeKind::Timestamp => timestamp(format, token, legacy)?,
+            ShapeKind::Document => self.document(token, depth)?,
+            ShapeKind::Unit => {
+                self.skip(token, depth)?;
+                Value::Null
             }
-        }
+            ShapeKind::Structure => self.structure(target, token, depth)?,
+            ShapeKind::Union => self.union(target, token, depth)?,
+            ShapeKind::List(list) => self.list(list, token, depth)?,
+            ShapeKind::Map(map) => self.map(map, token, depth)?,
+            ShapeKind::BigInteger | ShapeKind::BigDecimal | ShapeKind::Other => {
+                return Err(DecodeError::unsupported(target));
+            }
+        };
+        Ok(Some(value))
     }
 
     fn member_value(
@@ -153,11 +202,23 @@ impl<'a, 'b> Decoder<'a, 'b> {
         member: &'a MemberIr,
         token: &Token<'b>,
         depth: usize,
-    ) -> Result<Value, DecodeError> {
+    ) -> Result<Option<Value>, DecodeError> {
         let target = self.context.shape(member.target)?;
         self.context.enter_member(target, depth)?;
         let format = member.timestamp_format.or(target.timestamp_format);
         self.value(target, format, token, depth)
+    }
+
+    fn element_format(
+        &self,
+        element: &ElementIr,
+        target: &ShapeIr,
+    ) -> Option<TimestampFormat> {
+        if self.legacy {
+            element.timestamp_format.or(target.timestamp_format)
+        } else {
+            None
+        }
     }
 
     fn structure(
@@ -180,23 +241,24 @@ impl<'a, 'b> Decoder<'a, 'b> {
         root: bool,
     ) -> Result<BTreeMap<Key, Value>, DecodeError> {
         if !matches!(token, Token::StartObject { .. }) {
-            return Err(mismatch("expected object"));
+            return Err(expected(self.legacy, OBJECT_OR_NULL, "expected object"));
         }
         let body_only = root && self.json_names;
         let mut fields = BTreeMap::new();
         while let Some(key) = self.key()? {
+            let name = unescape(key, self.legacy)?;
             let token = self.next()?;
-            let name = unescape(key)?;
+            let dropped = !self.legacy && matches!(token, Token::ValueNull { .. });
             let member = self
                 .find(shape, &name)
                 .filter(|member| !body_only || member.binding == Binding::Document)
-                .filter(|member| !self.context.excluded(member));
-            match member {
-                Some(member) if !matches!(token, Token::ValueNull { .. }) => {
-                    let value = self.member_value(member, &token, depth)?;
-                    fields.insert(Key::Field(member.field), value);
-                }
-                _ => self.skip(&token, depth)?,
+                .filter(|member| !dropped && !self.context.excluded(member));
+            let Some(member) = member else {
+                self.skip(&token, depth)?;
+                continue;
+            };
+            if let Some(value) = self.member_value(member, &token, depth)? {
+                fields.insert(Key::Field(member.field), value);
             }
         }
         Ok(fields)
@@ -209,27 +271,33 @@ impl<'a, 'b> Decoder<'a, 'b> {
         depth: usize,
     ) -> Result<Value, DecodeError> {
         if !matches!(token, Token::StartObject { .. }) {
-            return Err(mismatch("expected object"));
+            return Err(expected(self.legacy, OBJECT_OR_NULL, "expected object"));
         }
+        let legacy = self.legacy;
         let inner = self.context.deeper(depth)?;
         let mut variant = Variant::Absent;
         while let Some(key) = self.key()? {
             let token = self.next()?;
-            let name = unescape(key)?;
-            let member = self.find(shape, &name);
-            if matches!(token, Token::ValueNull { .. }) && !self.document_member(member)? {
+            let null = matches!(token, Token::ValueNull { .. });
+            if legacy && null {
                 continue;
             }
-            if member.is_none() && name == TYPE_KEY {
+            let name = unescape(key, legacy)?;
+            let member = self.find(shape, &name);
+            if null && !self.document_member(member)? {
+                continue;
+            }
+            if name == TYPE_KEY && (legacy || member.is_none()) {
                 self.skip(&token, inner)?;
                 continue;
             }
             if !matches!(variant, Variant::Absent) {
-                return Err(invalid(MIXED));
+                return Err(if legacy { parse(MIXED) } else { invalid(MIXED) });
             }
             variant = self.variant(member, &token, inner)?;
         }
         match variant {
+            Variant::Absent if legacy => Err(parse(LEGACY_NO_VARIANT)),
             Variant::Absent => Err(DecodeError::malformed(NO_VARIANT)),
             Variant::Unknown => Err(DecodeError::UnknownUnion(shape.name.clone())),
             Variant::Known(fields) => Ok(Value::Map(fields)),
@@ -260,7 +328,16 @@ impl<'a, 'b> Decoder<'a, 'b> {
             self.skip(token, depth)?;
             return Ok(Variant::Known(BTreeMap::new()));
         }
-        let value = self.member_value(member, token, depth)?;
+        let value = self.member_value(member, token, depth)?.ok_or_else(|| {
+            parse(&format!(
+                "value for '{}' cannot be null",
+                if self.json_names {
+                    member.json_name()
+                } else {
+                    &member.name
+                }
+            ))
+        })?;
         Ok(Variant::Known(BTreeMap::from([(
             Key::Field(member.field),
             value,
@@ -274,10 +351,15 @@ impl<'a, 'b> Decoder<'a, 'b> {
         depth: usize,
     ) -> Result<Value, DecodeError> {
         if !matches!(token, Token::StartArray { .. }) {
-            return Err(mismatch("expected array"));
+            return Err(expected(
+                self.legacy,
+                "expected start array or null",
+                "expected array",
+            ));
         }
         let inner = self.context.deeper(depth)?;
         let target = self.context.shape(list.element.target)?;
+        let format = self.element_format(&list.element, target);
         let mut items = Vec::new();
         loop {
             let token = self.next()?;
@@ -285,11 +367,13 @@ impl<'a, 'b> Decoder<'a, 'b> {
                 break;
             }
             self.context.enter(inner)?;
-            if list.sparse && matches!(token, Token::ValueNull { .. }) {
-                items.push(Value::Null);
+            let value = if list.sparse && matches!(token, Token::ValueNull { .. }) {
+                Value::Null
             } else {
-                items.push(self.value(target, None, &token, inner)?);
-            }
+                self.value(target, format, &token, inner)?
+                    .ok_or_else(|| parse("dense list cannot contain null values"))?
+            };
+            items.push(value);
         }
         Ok(Value::List(items))
     }
@@ -301,19 +385,21 @@ impl<'a, 'b> Decoder<'a, 'b> {
         depth: usize,
     ) -> Result<Value, DecodeError> {
         if !matches!(token, Token::StartObject { .. }) {
-            return Err(mismatch("expected object"));
+            return Err(expected(self.legacy, OBJECT_OR_NULL, "expected object"));
         }
         let inner = self.context.deeper(depth)?;
         let target = self.context.shape(map.value.target)?;
+        let format = self.element_format(&map.value, target);
         let mut entries = BTreeMap::new();
         while let Some(key) = self.key()? {
+            let name = unescape(key, self.legacy)?.into_owned();
             let token = self.next()?;
-            let name = unescape(key)?.into_owned();
             self.context.enter(inner)?;
             let value = if map.sparse && matches!(token, Token::ValueNull { .. }) {
                 Value::Null
             } else {
-                self.value(target, None, &token, inner)?
+                self.value(target, format, &token, inner)?
+                    .ok_or_else(|| parse("dense map cannot contain null values"))?
             };
             entries.insert(Key::Name(name), value);
         }
@@ -326,12 +412,22 @@ impl<'a, 'b> Decoder<'a, 'b> {
             Token::ValueNull { .. } => Ok(Value::Null),
             Token::ValueBool { value, .. } => Ok(Value::Bool(*value)),
             Token::ValueNumber { value, .. } => document_number(*value),
-            Token::ValueString { value, .. } => Ok(Value::Text(unescape(*value)?.into_owned())),
+            Token::ValueString { value, .. } => {
+                Ok(Value::Text(unescape(*value, self.legacy)?.into_owned()))
+            }
             Token::StartArray { .. } => self.document_array(depth),
             Token::StartObject { .. } => self.document_object(depth),
             Token::EndArray { .. } | Token::EndObject { .. } | Token::ObjectKey { .. } => {
-                Err(invalid("unexpected token in document"))
+                Err(self.misplaced())
             }
+        }
+    }
+
+    fn misplaced(&self) -> DecodeError {
+        if self.legacy {
+            parse("expected value")
+        } else {
+            invalid("unexpected token")
         }
     }
 
@@ -352,7 +448,7 @@ impl<'a, 'b> Decoder<'a, 'b> {
         let inner = self.context.deeper_document(depth)?;
         let mut entries = BTreeMap::new();
         while let Some(key) = self.key()? {
-            let name = unescape(key)?.into_owned();
+            let name = unescape(key, self.legacy)?.into_owned();
             let token = self.next()?;
             let value = self.document(&token, inner)?;
             entries.insert(Key::Name(name), value);
@@ -364,23 +460,33 @@ impl<'a, 'b> Decoder<'a, 'b> {
         let mut open = match token {
             Token::StartObject { .. } | Token::StartArray { .. } => 1_usize,
             Token::EndObject { .. } | Token::EndArray { .. } | Token::ObjectKey { .. } => {
-                return Err(invalid("unexpected token in skip_value"));
+                return Err(self.misplaced());
             }
             _ => return Ok(()),
         };
-        let limit = MAX_NESTING.saturating_sub(depth.saturating_add(self.base));
+        let limit = if self.legacy {
+            MAX_LEGACY_SKIP
+        } else {
+            MAX_NESTING.saturating_sub(depth.saturating_add(self.base))
+        };
         while open > 0 {
             if open > limit {
-                return Err(DecodeError::malformed(NESTING));
+                return Err(if self.legacy {
+                    parse(LEGACY_SKIP)
+                } else {
+                    DecodeError::malformed(NESTING)
+                });
             }
-            match self.next()? {
-                Token::StartObject { .. } | Token::StartArray { .. } => {
+            match self.raw()? {
+                Some(Token::StartObject { .. } | Token::StartArray { .. }) => {
                     open = open.saturating_add(1);
                 }
-                Token::EndObject { .. } | Token::EndArray { .. } => {
+                Some(Token::EndObject { .. } | Token::EndArray { .. }) => {
                     open = open.saturating_sub(1);
                 }
-                _ => {}
+                Some(_) => {}
+                None if self.legacy => return Err(parse("expected value")),
+                None => return Err(invalid(END_OF_INPUT)),
             }
         }
         Ok(())
@@ -399,29 +505,71 @@ fn invalid(detail: impl std::fmt::Display) -> DecodeError {
     DecodeError::malformed(format!("invalid input: {detail}"))
 }
 
-fn unescape(value: EscapedStr<'_>) -> Result<Cow<'_, str>, DecodeError> {
-    value.to_unescaped().map_err(invalid)
+fn parse(detail: &str) -> DecodeError {
+    DecodeError::malformed(format!("failed to parse JSON: {detail}"))
 }
 
-fn string<'b>(token: &Token<'b>) -> Result<Cow<'b, str>, DecodeError> {
+fn located(offset: usize, detail: &str) -> DecodeError {
+    DecodeError::malformed(format!(
+        "Error at offset {offset}: failed to parse JSON: {detail}"
+    ))
+}
+
+fn expected(legacy: bool, old: &str, new: &str) -> DecodeError {
+    if legacy { parse(old) } else { mismatch(new) }
+}
+
+fn unescape(value: EscapedStr<'_>, legacy: bool) -> Result<Cow<'_, str>, DecodeError> {
+    value.to_unescaped().map_err(|error| {
+        if legacy {
+            DecodeError::malformed("failed to unescape JSON string")
+        } else {
+            invalid(error)
+        }
+    })
+}
+
+fn string<'b>(token: &Token<'b>, legacy: bool) -> Result<Cow<'b, str>, DecodeError> {
     match token {
-        Token::ValueString { value, .. } => unescape(*value),
-        _ => Err(mismatch("expected string")),
+        Token::ValueString { value, .. } => unescape(*value, legacy),
+        _ => Err(expected(legacy, STRING_OR_NULL, "expected string")),
     }
 }
 
-fn text(token: &Token<'_>) -> Result<String, DecodeError> {
-    string(token).map(Cow::into_owned)
-}
-
-fn boolean(token: &Token<'_>) -> Result<bool, DecodeError> {
+fn boolean(token: &Token<'_>, legacy: bool) -> Result<bool, DecodeError> {
     match token {
         Token::ValueBool { value, .. } => Ok(*value),
-        _ => Err(mismatch("expected boolean")),
+        _ => Err(expected(
+            legacy,
+            "expected ValueBool or ValueNull",
+            "expected boolean",
+        )),
     }
 }
 
-fn integer(kind: &ShapeKind, token: &Token<'_>) -> Result<i64, DecodeError> {
+fn bounds(kind: &ShapeKind) -> (i64, i64, &'static str) {
+    match kind {
+        ShapeKind::Byte => (i64::from(i8::MIN), i64::from(i8::MAX), "byte"),
+        ShapeKind::Short => (i64::from(i16::MIN), i64::from(i16::MAX), "short"),
+        ShapeKind::Integer | ShapeKind::IntEnum => {
+            (i64::from(i32::MIN), i64::from(i32::MAX), "integer")
+        }
+        _ => (i64::MIN, i64::MAX, "long"),
+    }
+}
+
+fn integer(kind: &ShapeKind, token: &Token<'_>, legacy: bool) -> Result<i64, DecodeError> {
+    let (min, max, name) = bounds(kind);
+    if legacy {
+        let wide = match legacy_number(token)? {
+            Number::PosInt(value) => i64::try_from(value).ok(),
+            Number::NegInt(value) => Some(value),
+            Number::Float(value) => lossless(value, max),
+        };
+        return wide
+            .filter(|wide| (min..=max).contains(wide))
+            .ok_or_else(|| DecodeError::malformed("invalid number"));
+    }
     let Token::ValueNumber { value, .. } = token else {
         return Err(mismatch("expected integer"));
     };
@@ -433,39 +581,70 @@ fn integer(kind: &ShapeKind, token: &Token<'_>) -> Result<i64, DecodeError> {
             return Err(mismatch("expected integer, found floating-point number"));
         }
     };
-    let fits = match kind {
-        ShapeKind::Byte => i8::try_from(wide).is_ok(),
-        ShapeKind::Short => i16::try_from(wide).is_ok(),
-        ShapeKind::Integer | ShapeKind::IntEnum => i32::try_from(wide).is_ok(),
-        _ => true,
-    };
-    if fits {
+    if (min..=max).contains(&wide) {
         Ok(wide)
     } else {
-        let name = if matches!(kind, ShapeKind::IntEnum) {
-            "integer"
-        } else {
-            kind.name()
-        };
         Err(invalid(format!("value out of range for {name}")))
     }
 }
 
-fn float(token: &Token<'_>) -> Result<f64, DecodeError> {
+fn lossless(value: f64, max: i64) -> Option<i64> {
+    if !value.is_finite() || value.fract() != 0.0 {
+        return None;
+    }
+    if value >= I64_LIMIT {
+        return (value <= I64_LIMIT && max == i64::MAX).then_some(i64::MAX);
+    }
+    format!("{value:.0}").parse::<i64>().ok()
+}
+
+fn parse_float(text: &str) -> Result<f64, std::num::ParseFloatError> {
+    match text {
+        "NaN" => Ok(f64::NAN),
+        "Infinity" => Ok(f64::INFINITY),
+        "-Infinity" => Ok(f64::NEG_INFINITY),
+        other => other.parse::<f64>(),
+    }
+}
+
+fn finite_string(text: &str) -> String {
+    format!(
+        "only `Infinity`, `-Infinity`, `NaN` can represent a float as a string but found `{text}`"
+    )
+}
+
+fn legacy_number(token: &Token<'_>) -> Result<Number, DecodeError> {
+    match token {
+        Token::ValueNumber {
+            value: Number::Float(value),
+            offset,
+        } if !value.is_finite() => Err(located(offset.0, "number must be finite")),
+        Token::ValueNumber { value, .. } => Ok(*value),
+        Token::ValueString { value, offset } => {
+            let text = value.to_unescaped().map_err(|_| {
+                located(offset.0, "expected a valid string, escape was invalid")
+            })?;
+            parse_float(&text)
+                .ok()
+                .filter(|parsed| !parsed.is_finite())
+                .map(Number::Float)
+                .ok_or_else(|| located(offset.0, &finite_string(&text)))
+        }
+        _ => Err(parse("expected ValueString, ValueNumber, or ValueNull")),
+    }
+}
+
+fn float(token: &Token<'_>, legacy: bool) -> Result<f64, DecodeError> {
+    if legacy {
+        return legacy_number(token).map(Number::to_f64_lossy);
+    }
     match token {
         Token::ValueNumber { value, .. } => Ok(value.to_f64_lossy()),
         Token::ValueString { value, .. } => {
-            let text = unescape(*value)?;
-            let parsed = match text.as_ref() {
-                "NaN" => f64::NAN,
-                "Infinity" => f64::INFINITY,
-                "-Infinity" => f64::NEG_INFINITY,
-                other => other.parse::<f64>().map_err(invalid)?,
-            };
+            let text = unescape(*value, false)?;
+            let parsed = parse_float(&text).map_err(invalid)?;
             if parsed.is_finite() {
-                return Err(mismatch(&format!(
-                    "only `Infinity`, `-Infinity`, `NaN` can represent a float as a string but found `{text}`"
-                )));
+                return Err(mismatch(&finite_string(&text)));
             }
             Ok(parsed)
         }
@@ -473,16 +652,39 @@ fn float(token: &Token<'_>) -> Result<f64, DecodeError> {
     }
 }
 
-fn blob(token: &Token<'_>) -> Result<Vec<u8>, DecodeError> {
-    let encoded = string(token)?;
+fn blob(token: &Token<'_>, legacy: bool) -> Result<Vec<u8>, DecodeError> {
+    if legacy {
+        let Token::ValueString { value, .. } = token else {
+            return Err(parse(STRING_OR_NULL));
+        };
+        return base64::decode(value.as_escaped_str())
+            .map_err(|_| parse("failed to decode base64"));
+    }
+    let encoded = string(token, false)?;
     base64::decode(encoded.as_ref()).map_err(|error| invalid(format!("invalid base64: {error}")))
 }
 
-fn timestamp(format: Option<TimestampFormat>, token: &Token<'_>) -> Result<Value, DecodeError> {
-    let stamp = match token {
-        Token::ValueNumber { value, .. } => epoch(*value)?,
+fn timestamp(
+    format: Option<TimestampFormat>,
+    token: &Token<'_>,
+    legacy: bool,
+) -> Result<Value, DecodeError> {
+    let stamp = if legacy {
+        legacy_timestamp(format, token)?
+    } else {
+        schema_timestamp(format, token)?
+    };
+    Ok(Value::Time(Time::new(stamp.secs(), stamp.subsec_nanos())?))
+}
+
+fn schema_timestamp(
+    format: Option<TimestampFormat>,
+    token: &Token<'_>,
+) -> Result<DateTime, DecodeError> {
+    match token {
+        Token::ValueNumber { value, .. } => epoch(*value),
         Token::ValueString { value, .. } => {
-            let text = unescape(*value)?;
+            let text = unescape(*value, false)?;
             let format = match format {
                 Some(TimestampFormat::HttpDate) => Format::HttpDate,
                 Some(TimestampFormat::EpochSeconds) => Format::EpochSeconds,
@@ -490,11 +692,35 @@ fn timestamp(format: Option<TimestampFormat>, token: &Token<'_>) -> Result<Value
             };
             DateTime::from_str(&text, format).map_err(|error| {
                 DecodeError::malformed(format!("invalid timestamp string: {error}"))
-            })?
+            })
         }
-        _ => return Err(mismatch("expected timestamp")),
+        _ => Err(mismatch("expected timestamp")),
+    }
+}
+
+fn legacy_timestamp(
+    format: Option<TimestampFormat>,
+    token: &Token<'_>,
+) -> Result<DateTime, DecodeError> {
+    let format = match format {
+        Some(TimestampFormat::DateTime) => Format::DateTimeWithOffset,
+        Some(TimestampFormat::HttpDate) => Format::HttpDate,
+        Some(TimestampFormat::EpochSeconds) | None => {
+            let seconds = legacy_number(token)?.to_f64_lossy();
+            if seconds.is_nan() {
+                return Err(parse("NaN is not a valid epoch"));
+            }
+            if seconds.is_infinite() {
+                return Err(parse("infinity is not a valid epoch"));
+            }
+            return Ok(DateTime::from_secs_f64(seconds));
+        }
     };
-    Ok(Value::Time(Time::new(stamp.secs(), stamp.subsec_nanos())?))
+    let Token::ValueString { value, .. } = token else {
+        return Err(parse(STRING_OR_NULL));
+    };
+    DateTime::from_str(value.as_escaped_str(), format)
+        .map_err(|_| parse("failed to parse timestamp"))
 }
 
 fn epoch(number: Number) -> Result<DateTime, DecodeError> {
