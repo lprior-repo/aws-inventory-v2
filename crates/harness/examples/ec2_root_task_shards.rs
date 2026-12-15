@@ -7,11 +7,6 @@
 //! token by token, then every page is requested at once with the first walk's tokens,
 //! immediately and again after a hold. `parallel` means each replayed page returned the
 //! rows and the continuation it returned in the serial walk.
-//! Use `--probe <spec>` after `--live` (repeatable) for single-setting walks that print
-//! per-page CSV: `size:<n>` with `0` meaning omitted MaxResults, `tokens` for an
-//! unfiltered MaxResults=50 walk that prints full NextTokens, and
-//! `filter:<name>=<v1,v2,...>` for a filtered walk. `--endpoint <url>` overrides the
-//! endpoint for every client.
 //! The candidate matrix is bracketed by unfiltered MaxResults=50 references.
 //! Regions and their shards run independently. A match requires parity and a lower elapsed time than both references.
 //! Tokens, task IDs, credentials, and row payloads are never printed.
