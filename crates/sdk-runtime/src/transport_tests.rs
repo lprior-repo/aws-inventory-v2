@@ -303,6 +303,50 @@ async fn transport_control_writes_do_not_revive_unused_connections() -> TestResu
 }
 
 #[tokio::test]
+async fn handshake_flights_leave_in_one_vectored_write() -> TestResult {
+    use std::io::IoSlice;
+    use std::sync::Arc;
+    use std::sync::atomic::Ordering;
+    use tokio::io::{AsyncReadExt, AsyncWrite, AsyncWriteExt};
+    use tokio::net::{TcpListener, TcpStream};
+
+    let listener = TcpListener::bind("127.0.0.1:0").await?;
+    let address = listener.local_addr()?;
+    let (connected, accepted) = tokio::join!(TcpStream::connect(address), listener.accept());
+    let (mut peer, _) = accepted?;
+    let lifecycle = Arc::new(super::ConnectionState::new());
+    let mut stream = super::CountingStream {
+        dials: None,
+        inner: connected?,
+        telemetry: Arc::new(super::SocketTelemetry::default()),
+        lifecycle: Some(Arc::clone(&lifecycle)),
+        marker: None,
+    };
+    ensure(
+        stream.is_write_vectored(),
+        "TLS records must be offered to the socket together",
+    )?;
+    let flight = [
+        IoSlice::new(b"hello "),
+        IoSlice::new(b"change "),
+        IoSlice::new(b"request"),
+    ];
+    let written = stream.write_vectored(&flight).await?;
+    ensure(written == 20, "one write must carry every record")?;
+    let mut received = [0_u8; 20];
+    peer.read_exact(&mut received).await?;
+    ensure(
+        &received == b"hello change request",
+        "records must arrive in order",
+    )?;
+    lifecycle.closing.store(true, Ordering::Release);
+    ensure(
+        stream.write_vectored(&flight).await.is_err(),
+        "an evicted socket must refuse vectored writes too",
+    )
+}
+
+#[tokio::test]
 async fn obsolete_connect_demand_preserves_idle_socket_and_wakes_other_waiters() -> TestResult {
     use std::sync::Arc;
     use std::sync::atomic::Ordering;

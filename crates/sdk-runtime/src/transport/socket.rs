@@ -192,6 +192,27 @@ fn ensure_connection_open(state: &ConnectionState) -> io::Result<()> {
     }
 }
 
+impl CountingStream {
+    fn write_with(
+        &mut self,
+        write: impl FnOnce(Pin<&mut TcpStream>) -> Poll<io::Result<usize>>,
+    ) -> Poll<io::Result<usize>> {
+        if let Some(state) = self.lifecycle.as_ref()
+            && let Err(error) = ensure_connection_open(state)
+        {
+            return Poll::Ready(Err(error));
+        }
+        let result = write(Pin::new(&mut self.inner));
+        if let Poll::Ready(Ok(written)) = &result {
+            self.telemetry.bytes_written(u64_or_max(*written));
+            if let Some(dials) = &self.dials {
+                dials.record_bytes(*written);
+            }
+        }
+        result
+    }
+}
+
 impl AsyncWrite for CountingStream {
     fn poll_write(
         self: Pin<&mut Self>,
@@ -203,25 +224,22 @@ impl AsyncWrite for CountingStream {
         // HTTP/2 control writes may occur on unused speculative/idle sockets.
         // begin_request protects existing sockets; registration protects new
         // sockets when their origin still has an outstanding request.
-        let result = match this
-            .lifecycle
-            .as_ref()
-            .map_or(Ok(()), |state| ensure_connection_open(state))
-        {
-            Ok(()) => Pin::new(&mut this.inner).poll_write(context, buffer),
-            Err(error) => Poll::Ready(Err(error)),
-        };
-        match result {
-            Poll::Ready(Ok(written)) => {
-                this.telemetry.bytes_written(u64_or_max(written));
-                if let Some(dials) = &this.dials {
-                    dials.record_bytes(written);
-                }
-                Poll::Ready(Ok(written))
-            }
-            result => result,
-        }
+        this.write_with(|inner| inner.poll_write(context, buffer))
     }
+
+    fn is_write_vectored(&self) -> bool {
+        self.inner.is_write_vectored()
+    }
+
+    fn poll_write_vectored(
+        self: Pin<&mut Self>,
+        context: &mut TaskContext<'_>,
+        buffers: &[io::IoSlice<'_>],
+    ) -> Poll<io::Result<usize>> {
+        self.get_mut()
+            .write_with(|inner| inner.poll_write_vectored(context, buffers))
+    }
+
     fn poll_flush(self: Pin<&mut Self>, context: &mut TaskContext<'_>) -> Poll<io::Result<()>> {
         Pin::new(&mut self.get_mut().inner).poll_flush(context)
     }

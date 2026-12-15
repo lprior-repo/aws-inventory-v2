@@ -58,7 +58,7 @@ async fn retired_roots_stay_durable_and_only_custom_endpoints_can_claim_them() -
         let pool = crate::test_store::reader(&database).await?;
         let context = resources.runtime(&catalog, &store, &progress)?;
         let sweep = SweepId::new(name.to_owned())?;
-        let counts = seed_enumerations(&context, &sweep, &regions).await?;
+        let counts = seed_enumerations(&context, &sweep, &regions, drop).await?;
         assert_eq!(counts.scheduled, expected);
         let excluded: i64 = sqlx::query_scalar(
             "SELECT count(*) FROM scope_outcomes WHERE sweep_id=$1 AND outcome='unobserved' AND detail=$2",
@@ -186,7 +186,7 @@ async fn supply_chain_records_all_regions_but_only_claims_supported_instance_roo
         let sweep = SweepId::new(name.to_owned())?;
         // Re-seeding the same sweep must not duplicate or reopen exclusions.
         for _ in 0..2 {
-            let counts = seed_enumerations(&context, &sweep, &regions).await?;
+            let counts = seed_enumerations(&context, &sweep, &regions, drop).await?;
             assert_eq!(counts.scheduled, if excluded == 0 { 17 } else { 5 });
             assert_eq!(counts.unavailable, excluded);
             assert!(counts.retired.is_empty());

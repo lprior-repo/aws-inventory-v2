@@ -12,8 +12,17 @@ pub(in crate::execution) async fn seed_enumerations(
     context: &RuntimeContext<'_, '_, impl CredentialSource, impl InventoryStore>,
     sweep: &SweepId,
     regions: &[Region],
+    resolve_ahead: impl FnOnce(std::collections::BTreeSet<String>),
 ) -> Result<RootCounts, SweepError> {
     let work = enumeration_work(context, sweep, regions)?;
+    if context.bootstrap.config.endpoint.is_none() {
+        resolve_ahead(endpoint_hosts(
+            context.bootstrap.catalog,
+            context.bootstrap.resolved_endpoints,
+            context.bootstrap.home,
+            &work,
+        ));
+    }
     let mut counts = RootCounts::default();
     for root in &work {
         let counter = if !root.is_region_unavailable() {
@@ -38,6 +47,41 @@ pub(in crate::execution) async fn seed_enumerations(
     // Persist excluded scopes too. They never grant deletion authority.
     context.store.seed_works(&work).await?;
     Ok(counts)
+}
+
+fn endpoint_hosts(
+    catalog: &RuntimeCatalog<'_>,
+    endpoints: &super::super::resolved_endpoints::ResolvedEndpoints,
+    home: &RegionId,
+    work: &[WorkSpec],
+) -> std::collections::BTreeSet<String> {
+    let mut hosts = std::collections::BTreeSet::new();
+    for root in work.iter().filter(|root| !root.is_region_unavailable()) {
+        let scope = root.scope();
+        let Some(plan) = catalog.lookup(scope.service().as_str(), scope.operation().as_str())
+        else {
+            continue;
+        };
+        let Ok(region) =
+            super::super::routing::request_region(plan, scope.region(), home, scope.branch())
+        else {
+            continue;
+        };
+        let Ok(endpoint) = endpoints.resolve(catalog, plan, &region) else {
+            continue;
+        };
+        let host = endpoint
+            .url
+            .strip_prefix("https://")
+            .and_then(|rest| rest.split(['/', ':']).next())
+            .filter(|host| !host.is_empty());
+        if let Some(host) = host
+            && !hosts.contains(host)
+        {
+            hosts.insert(host.to_owned());
+        }
+    }
+    hosts
 }
 
 fn enumeration_work(
@@ -401,6 +445,37 @@ mod tests {
     }
 
     #[test]
+    fn resolve_ahead_names_each_scheduled_endpoint_once() -> TestResult {
+        let bytes = cold_catalog()?;
+        let catalog = RuntimeCatalog::from_bytes(&bytes)?;
+        let account = AccountId::parse("111111111111")?;
+        let home = RegionId::parse("us-east-1")?;
+        let sweep = SweepId::new("resolve-ahead".to_owned())?;
+        let regions = [Region::parse("us-east-1")?, Region::parse("us-west-2")?];
+        let mut work = Vec::new();
+        for plan in catalog.plans() {
+            append_plan_work(&account, &home, &sweep, plan, &regions, &mut work)?;
+        }
+        let endpoints = Default::default();
+        let hosts = endpoint_hosts(&catalog, &endpoints, &home, &work);
+        assert_eq!(
+            hosts.iter().map(String::as_str).collect::<Vec<_>>(),
+            ["ec2.us-east-1.amazonaws.com", "ec2.us-west-2.amazonaws.com"]
+        );
+        for root in &mut work {
+            if root.scope().region().as_str() == "us-west-2" {
+                root.mark_region_unavailable();
+            }
+        }
+        let hosts = endpoint_hosts(&catalog, &endpoints, &home, &work);
+        assert_eq!(
+            hosts.iter().map(String::as_str).collect::<Vec<_>>(),
+            ["ec2.us-east-1.amazonaws.com"]
+        );
+        Ok(())
+    }
+
+    #[test]
     fn cold_starts_include_dependency_producers_and_paged_tail() -> TestResult {
         let bytes = cold_catalog()?;
         let catalog = RuntimeCatalog::from_bytes(&bytes)?;
@@ -544,7 +619,7 @@ mod tests {
             let mut context = resources.runtime(&catalog, &store, &progress)?;
             context.page_slots = pages;
             let sweep = SweepId::new(name.to_owned())?;
-            let counts = seed_enumerations(&context, &sweep, &regions).await?;
+            let counts = seed_enumerations(&context, &sweep, &regions, drop).await?;
             assert_eq!(counts.scheduled, 3);
             assert_eq!(counts.unavailable, 0);
             assert!(counts.retired.is_empty());
@@ -641,7 +716,7 @@ mod tests {
             let mut context = resources.runtime(&catalog, &store, &progress)?;
             context.page_slots = slots;
             let sweep = SweepId::new(name.to_owned())?;
-            let counts = seed_enumerations(&context, &sweep, &regions).await?;
+            let counts = seed_enumerations(&context, &sweep, &regions, drop).await?;
             let roots: Vec<(Vec<u8>, bool)> = sqlx::query_as(
                 "SELECT scope_key,state=0 FROM work_queue WHERE sweep_id=$1 ORDER BY scope_key",
             )

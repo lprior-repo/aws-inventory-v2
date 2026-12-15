@@ -307,7 +307,10 @@ async fn seed_and_drain(
 ) -> Result<SweepSummary, SweepError> {
     let started = Instant::now();
     let regions = discover.await?;
-    let roots = seed_enumerations(context, sweep, &regions).await?;
+    let roots = seed_enumerations(context, sweep, &regions, |hosts| {
+        drop(inventory_sdk_runtime::prefetch_dns(hosts));
+    })
+    .await?;
     let root_scopes = roots.scheduled;
     metrics.unavailable_root_scopes = roots.unavailable;
     metrics.retired_service_roots = roots.retired;
