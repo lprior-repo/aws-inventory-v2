@@ -33,6 +33,11 @@ pub use transport::{
 };
 pub use wire_presence::{WirePresence, WirePresenceInterceptor, WireProtocol, wire_presence};
 
+#[cfg(feature = "turnstile-bench")]
+pub async fn benchmark_turnstile_8000() -> u64 {
+    transport::benchmark_turnstile_8000().await
+}
+
 #[cfg(test)]
 #[track_caller]
 fn check_eq<T: std::fmt::Debug + PartialEq>(actual: T, expected: T) -> std::io::Result<()> {

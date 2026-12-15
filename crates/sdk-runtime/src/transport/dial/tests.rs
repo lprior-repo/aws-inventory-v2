@@ -50,6 +50,41 @@ async fn ordered_index_dispatches_eight_thousand_tickets_across_four_thousand_or
     ensure(observed == expected, "tickets were not ordered by backlog, FIFO and arrival")
 }
 
+#[tokio::test]
+async fn cancellation_preserves_registration_accounting_and_reuses_origin_slots() -> TestResult {
+    let turn = Arc::new(super::Turnstile::default());
+    let blocker = turn.enqueue(Arc::<str>::from("blocker")).await;
+    let demand = turn.register(Arc::<str>::from("cancelled")).await;
+    let queued = turn.enqueue(Arc::<str>::from("cancelled")).await;
+    drop(queued);
+    ensure(
+        super::lock(&turn.state).demand_total == 1,
+        "ticket cancellation changed live registration accounting",
+    )?;
+    demand.finish();
+    blocker.finish();
+    let live = turn.register(Arc::<str>::from("live")).await;
+    let served = turn.enqueue(Arc::<str>::from("live")).await;
+    served.wait().await;
+    ensure(
+        super::lock(&turn.state).demand_total == 1,
+        "dispatch changed live registration accounting",
+    )?;
+    served.finish();
+    live.finish();
+    for index in 0..4_000 {
+        let demand = turn
+            .register(Arc::<str>::from(format!("churn-{index}")))
+            .await;
+        demand.finish();
+    }
+    let state = super::lock(&turn.state);
+    ensure(state.demand_total == 0, "registration accounting did not return to zero")?;
+    ensure(state.interned.is_empty(), "completed origins remained interned")?;
+    ensure(state.origins.len() == 1, "origin slots grew with historical churn")?;
+    ensure(state.vacant.len() == 1, "released origin slots were not reusable")
+}
+
 #[tokio::test(start_paused = true)]
 async fn deep_origin_backlog_precedes_a_single_waiting_origin() -> TestResult {
     let gate = Arc::new(DialGate::with_rate(MIN_RATE));

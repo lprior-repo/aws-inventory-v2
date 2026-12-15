@@ -87,39 +87,34 @@ struct Origin {
     mix: Arc<Mix>,
 }
 
-struct Ticket {
-    sequence: u64,
-    token: Arc<()>,
-    notify: Arc<Notify>,
-}
-
 struct OriginQueue {
-    tickets: BTreeMap<u64, Ticket>,
+    name: Arc<str>,
+    tickets: BTreeMap<u64, Arc<Notify>>,
     demand: usize,
     first_sequence: u64,
 }
 
 #[derive(Default)]
 struct TurnState {
-    origins: Vec<OriginQueue>,
+    origins: Vec<Option<OriginQueue>>,
     interned: HashMap<Arc<str>, usize>,
+    vacant: Vec<usize>,
     order: BTreeSet<(Reverse<usize>, u64, usize)>,
     indexed: Vec<Option<(Reverse<usize>, u64, usize)>>,
     locations: HashMap<u64, usize>,
     next_sequence: u64,
     demand_total: usize,
-    owner: Option<Arc<()>>,
+    owner: Option<Arc<Notify>>,
 }
 
 #[derive(Default)]
-struct Turnstile {
+pub(super) struct Turnstile {
     state: Mutex<TurnState>,
     space: Notify,
 }
 
 struct TurnWaiter {
     turn: Arc<Turnstile>,
-    token: Arc<()>,
     notify: Arc<Notify>,
     sequence: u64,
     active: bool,
@@ -135,13 +130,11 @@ impl Turnstile {
     async fn register(self: &Arc<Self>, origin: Arc<str>) -> DemandWaiter {
         loop {
             let space = self.space.notified();
-            tokio::pin!(space);
-            space.as_mut().enable();
             let registered = {
                 let mut state = lock(&self.state);
                 if state.demand_total < MAX_TURN_QUEUE {
                     let id = Self::origin_id(&mut state, Arc::clone(&origin));
-                    if let Some(origin_queue) = state.origins.get_mut(id) {
+                    if let Some(origin_queue) = state.origins.get_mut(id).and_then(Option::as_mut) {
                         origin_queue.demand = origin_queue.demand.saturating_add(1);
                         state.demand_total = state.demand_total.saturating_add(1);
                         Self::update_order(&mut state, id);
@@ -154,7 +147,11 @@ impl Turnstile {
                 }
             };
             if let Some(origin_id) = registered {
-                return DemandWaiter { turn: Arc::clone(self), origin_id, active: true };
+                return DemandWaiter {
+                    turn: Arc::clone(self),
+                    origin_id,
+                    active: true,
+                };
             }
             space.await;
         }
@@ -164,14 +161,23 @@ impl Turnstile {
         if let Some(id) = state.interned.get(&name) {
             return *id;
         }
-        let id = state.origins.len();
+        let id = match state.vacant.pop() {
+            Some(id) => id,
+            None => {
+                state.origins.push(None);
+                state.indexed.push(None);
+                state.origins.len().saturating_sub(1)
+            }
+        };
         state.interned.insert(Arc::clone(&name), id);
-        state.origins.push(OriginQueue {
-            tickets: BTreeMap::new(),
-            demand: 0,
-            first_sequence: 0,
-        });
-        state.indexed.push(None);
+        if let Some(origin) = state.origins.get_mut(id) {
+            *origin = Some(OriginQueue {
+                name,
+                tickets: BTreeMap::new(),
+                demand: 0,
+                first_sequence: 0,
+            });
+        }
         id
     }
 
@@ -180,7 +186,7 @@ impl Turnstile {
         if let Some(previous) = indexed.take() {
             state.order.remove(&previous);
         }
-        let Some(queue) = state.origins.get(id) else { return };
+        let Some(queue) = state.origins.get(id).and_then(Option::as_ref) else { return };
         if !queue.tickets.is_empty() {
             let key = (Reverse(queue.demand), queue.first_sequence, id);
             state.order.insert(key);
@@ -192,37 +198,70 @@ impl Turnstile {
 
     fn remove_demand(&self, id: usize) {
         let mut state = lock(&self.state);
-        let Some(queue) = state.origins.get_mut(id) else { return };
+        let Some(queue) = state.origins.get_mut(id).and_then(Option::as_mut) else { return };
         queue.demand = queue.demand.saturating_sub(1);
         state.demand_total = state.demand_total.saturating_sub(1);
         Self::update_order(&mut state, id);
+        Self::release_origin(&mut state, id);
         Self::dispatch(&mut state);
         self.space.notify_waiters();
     }
 
+    fn release_origin(state: &mut TurnState, id: usize) {
+        let is_empty = state.origins.get(id).and_then(Option::as_ref).is_some_and(|queue| {
+            queue.demand == 0 && queue.tickets.is_empty()
+        });
+        if !is_empty {
+            return;
+        }
+        if let Some(indexed) = state.indexed.get_mut(id)
+            && let Some(previous) = indexed.take()
+        {
+            state.order.remove(&previous);
+        }
+        if let Some(Some(queue)) = state.origins.get_mut(id) {
+            state.interned.remove(&queue.name);
+        }
+        if let Some(origin) = state.origins.get_mut(id) {
+            *origin = None;
+        }
+        state.vacant.push(id);
+    }
+
+    #[cfg(feature = "turnstile-bench")]
+    pub(super) async fn benchmark_8000_tickets() -> u64 {
+        let turn = Arc::new(Self::default());
+        let mut tickets = Vec::with_capacity(8_000);
+        for sequence in 0..8_000_u64 {
+            let origin = Arc::<str>::from(format!("bench-origin-{}", sequence % 4_000));
+            let demand = turn.register(Arc::clone(&origin)).await;
+            tickets.push(turn.enqueue(origin).await);
+            demand.finish();
+        }
+        let mut checksum = 0_u64;
+        for ticket in tickets {
+            ticket.wait().await;
+            checksum = checksum.wrapping_add(ticket.sequence);
+            ticket.finish();
+        }
+        checksum
+    }
+
     async fn enqueue(self: &Arc<Self>, origin: Arc<str>) -> TurnWaiter {
-        let token = Arc::new(());
         let notify = Arc::new(Notify::new());
         loop {
             let space = self.space.notified();
-            tokio::pin!(space);
-            space.as_mut().enable();
             let enqueued = {
                 let mut state = lock(&self.state);
                 if state.locations.len() < MAX_TURN_QUEUE {
                     let id = Self::origin_id(&mut state, Arc::clone(&origin));
                     let sequence = state.next_sequence;
                     state.next_sequence = state.next_sequence.saturating_add(1);
-                    if let Some(queue) = state.origins.get_mut(id) {
+                    if let Some(Some(queue)) = state.origins.get_mut(id) {
                         if queue.tickets.is_empty() {
                             queue.first_sequence = sequence;
                         }
-                        queue.tickets.insert(sequence, Ticket {
-                            sequence,
-                            token: Arc::clone(&token),
-                            notify: Arc::clone(&notify),
-                        });
-                        queue.demand = queue.demand.saturating_add(1);
+                        queue.tickets.insert(sequence, Arc::clone(&notify));
                         state.locations.insert(sequence, id);
                         Self::update_order(&mut state, id);
                         Self::dispatch(&mut state);
@@ -237,7 +276,6 @@ impl Turnstile {
             if let Some(sequence) = enqueued {
                 return TurnWaiter {
                     turn: Arc::clone(self),
-                    token,
                     notify,
                     sequence,
                     active: true,
@@ -252,26 +290,25 @@ impl Turnstile {
             return;
         }
         let Some((_, _, id)) = state.order.iter().next().copied() else { return };
-        let Some(queue) = state.origins.get_mut(id) else { return };
+        let Some(queue) = state.origins.get_mut(id).and_then(Option::as_mut) else { return };
         let Some((sequence, ticket)) = queue.tickets.pop_first() else { return };
-        state.locations.remove(&ticket.sequence);
-        queue.demand = queue.demand.saturating_sub(1);
+        state.locations.remove(&sequence);
         queue.first_sequence = queue
             .tickets
             .first_key_value()
             .map(|(key, _)| *key)
             .unwrap_or(sequence);
-        state.demand_total = state.demand_total.saturating_sub(1);
-        state.owner = Some(Arc::clone(&ticket.token));
         Self::update_order(state, id);
-        ticket.notify.notify_one();
+        Self::release_origin(state, id);
+        ticket.notify_one();
+        state.owner = Some(ticket);
     }
 
     fn waiting(&self) -> usize {
         lock(&self.state).locations.len()
     }
 
-    fn finish(&self, token: &Arc<()>) {
+    fn finish(&self, token: &Arc<Notify>) {
         let mut state = lock(&self.state);
         if state.owner.as_ref().is_some_and(|owner| Arc::ptr_eq(owner, token)) {
             state.owner = None;
@@ -280,18 +317,16 @@ impl Turnstile {
         }
     }
 
-    fn cancel(&self, token: &Arc<()>, sequence: u64) {
+    fn cancel(&self, token: &Arc<Notify>, sequence: u64) {
         let mut state = lock(&self.state);
         if state.owner.as_ref().is_some_and(|owner| Arc::ptr_eq(owner, token)) {
             state.owner = None;
         } else {
             if let Some(id) = state.locations.remove(&sequence) {
-                let Some(queue) = state.origins.get_mut(id) else { return };
+                let Some(queue) = state.origins.get_mut(id).and_then(Option::as_mut) else { return };
                 queue.tickets.remove(&sequence);
-                queue.demand = queue.demand.saturating_sub(1);
                 let is_empty = queue.tickets.is_empty();
                 let first = queue.tickets.first_key_value().map(|(key, _)| *key);
-                state.demand_total = state.demand_total.saturating_sub(1);
                 if is_empty {
                     if let Some(indexed) = state.indexed.get_mut(id)
                         && let Some(previous) = indexed.take()
@@ -299,11 +334,12 @@ impl Turnstile {
                         state.order.remove(&previous);
                     }
                 } else {
-                    if let Some(queue) = state.origins.get_mut(id) {
+                    if let Some(Some(queue)) = state.origins.get_mut(id) {
                         queue.first_sequence = first.unwrap_or(sequence);
                     }
                     Self::update_order(&mut state, id);
                 }
+                Self::release_origin(&mut state, id);
             }
         }
         Self::dispatch(&mut state);
@@ -313,23 +349,11 @@ impl Turnstile {
 
 impl TurnWaiter {
     async fn wait(&self) {
-        loop {
-            let notified = self.notify.notified();
-            tokio::pin!(notified);
-            notified.as_mut().enable();
-            let owns_turn = lock(&self.turn.state)
-                .owner
-                .as_ref()
-                .is_some_and(|owner| Arc::ptr_eq(owner, &self.token));
-            if owns_turn {
-                return;
-            }
-            notified.await;
-        }
+        self.notify.notified().await;
     }
 
     fn finish(mut self) {
-        self.turn.finish(&self.token);
+        self.turn.finish(&self.notify);
         self.active = false;
     }
 }
@@ -352,7 +376,7 @@ impl Drop for DemandWaiter {
 impl Drop for TurnWaiter {
     fn drop(&mut self) {
         if self.active {
-            self.turn.cancel(&self.token, self.sequence);
+            self.turn.cancel(&self.notify, self.sequence);
         }
     }
 }

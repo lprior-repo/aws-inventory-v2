@@ -603,6 +603,11 @@ pub(crate) fn preserve<T>(value: T) -> T {
     value
 }
 
+#[cfg(feature = "turnstile-bench")]
+pub(crate) async fn benchmark_turnstile_8000() -> u64 {
+    dial::Turnstile::benchmark_8000_tickets().await
+}
+
 #[cfg(test)]
 #[path = "transport_tests.rs"]
 mod tests;
