@@ -8,6 +8,7 @@ use std::task::Poll;
 use std::time::Duration;
 
 use futures_util::StreamExt;
+use hashlink::LinkedHashMap;
 use hyper_util::client::legacy::connect::dns::Name;
 use tokio::sync::{OnceCell, Semaphore};
 use tokio::time::Instant;
@@ -78,7 +79,7 @@ struct Cached {
 pub(super) struct SharedResolver<R> {
     inner: R,
     flights: Arc<Mutex<HashMap<Name, Weak<Flight>>>>,
-    cache: Arc<Mutex<HashMap<Name, Cached>>>,
+    cache: Arc<Mutex<LinkedHashMap<Name, Cached>>>,
     lookups: Arc<Semaphore>,
 }
 
@@ -98,7 +99,7 @@ impl<R> SharedResolver<R> {
         Self {
             inner,
             flights: Arc::new(Mutex::new(HashMap::new())),
-            cache: Arc::new(Mutex::new(HashMap::new())),
+            cache: Arc::default(),
             lookups: Arc::new(Semaphore::new(LOOKUPS_IN_FLIGHT)),
         }
     }
@@ -128,29 +129,18 @@ impl<R> SharedResolver<R> {
     }
 }
 
-fn cache_success(
-    cache: &Mutex<HashMap<Name, Cached>>,
-    name: Name,
-    addrs: Arc<[SocketAddr]>,
-) {
+fn cache_success(cache: &Mutex<LinkedHashMap<Name, Cached>>, name: Name, addrs: Arc<[SocketAddr]>) {
+    let mut cache = cache
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
     let now = Instant::now();
     let Some(expires) = now.checked_add(CACHE_TTL) else {
         return;
     };
-    let mut cache = cache
-        .lock()
-        .unwrap_or_else(|poisoned| poisoned.into_inner());
-    cache.retain(|_, entry| entry.expires > now);
-    if cache.len() >= MAX_NAMES
-        && !cache.contains_key(&name)
-        && let Some(oldest) = cache
-            .iter()
-            .min_by_key(|(_, entry)| entry.expires)
-            .map(|(name, _)| name.clone())
-    {
-        cache.remove(&oldest);
-    }
     cache.insert(name, Cached { addrs, expires });
+    if cache.len() > MAX_NAMES || cache.front().is_some_and(|(_, entry)| entry.expires <= now) {
+        cache.pop_front();
+    }
 }
 
 async fn lookup<R>(resolver: &mut R, name: &Name) -> io::Result<Arc<[SocketAddr]>>
@@ -181,35 +171,27 @@ where
     }
 
     fn call(&mut self, name: Name) -> Self::Future {
-        let cached = {
-            let mut cache = self
+        let flight = {
+            let cache = self
                 .cache
                 .lock()
                 .unwrap_or_else(|poisoned| poisoned.into_inner());
-            match cache.get(&name) {
-                Some(entry) if entry.expires > Instant::now() => Some(Arc::clone(&entry.addrs)),
-                Some(_) => {
-                    cache.remove(&name);
-                    None
-                }
-                None => None,
+            if let Some(entry) = cache.get(&name)
+                && entry.expires > Instant::now()
+            {
+                let addrs = Arc::clone(&entry.addrs);
+                drop(cache);
+                return Box::pin(async move {
+                    super::deadline::dns_result(Duration::ZERO, true);
+                    super::deadline::enter(super::deadline::Phase::Tcp);
+                    Ok(SharedAddrs { addrs, index: 0 })
+                });
             }
-        };
-        if let Some(addrs) = cached {
-            return Box::pin(async move {
-                super::deadline::dns_result(Duration::ZERO, true);
-                super::deadline::enter(super::deadline::Phase::Tcp);
-                Ok(SharedAddrs { addrs, index: 0 })
-            });
-        }
-        let inner = self.inner.clone();
-        let flights = Arc::clone(&self.flights);
-        let cache = Arc::clone(&self.cache);
-        let lookups = Arc::clone(&self.lookups);
-        let flight = {
-            let mut flights = flights
+            let mut flights = self
+                .flights
                 .lock()
                 .unwrap_or_else(|poisoned| poisoned.into_inner());
+            drop(cache);
             if let Some(flight) = flights.get(&name).and_then(Weak::upgrade) {
                 flight
             } else {
@@ -224,7 +206,10 @@ where
                 flight
             }
         };
-        let flight_weak = Arc::downgrade(&flight);
+        let inner = self.inner.clone();
+        let flights = Arc::clone(&self.flights);
+        let cache = Arc::clone(&self.cache);
+        let lookups = Arc::clone(&self.lookups);
         let timed_flight = Arc::clone(&flight);
 
         Box::pin(async move {
@@ -261,26 +246,21 @@ where
                     timed_flight.elapsed.get_or_init(|| elapsed);
 
                     if let Ok(addrs) = &result {
-                        cache_success(&cache, name.clone(), Arc::clone(addrs));
+                        cache_success(&cache, name, Arc::clone(addrs));
                     }
                     let mut flights = flights
                         .lock()
                         .unwrap_or_else(|poisoned| poisoned.into_inner());
-                    if flights
-                        .get(&name)
-                        .is_some_and(|current| current.ptr_eq(&flight_weak))
-                    {
-                        flights.remove(&name);
+                    if flights.get(&timed_flight.name).is_some_and(|current| {
+                        std::ptr::eq(current.as_ptr(), Arc::as_ptr(&timed_flight))
+                    }) {
+                        flights.remove(&timed_flight.name);
                     }
                     result
                 })
                 .await;
 
-            let elapsed = flight
-                .elapsed
-                .get()
-                .copied()
-                .unwrap_or(Duration::ZERO);
+            let elapsed = flight.elapsed.get().copied().unwrap_or(Duration::ZERO);
             super::deadline::dns_result(elapsed, false);
             super::deadline::enter(super::deadline::Phase::Tcp);
             match result {

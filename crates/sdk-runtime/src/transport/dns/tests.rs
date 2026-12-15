@@ -1,4 +1,4 @@
-use std::collections::HashMap;
+use hashlink::LinkedHashMap;
 use std::future::Future;
 use std::io;
 use std::net::{Ipv4Addr, Ipv6Addr, SocketAddr};
@@ -118,18 +118,34 @@ async fn prefetch_populates_the_same_cache_used_by_later_dials() -> TestResult {
 
 #[tokio::test]
 async fn cache_insertions_remain_within_the_explicit_entry_cap() -> TestResult {
-    let cache = std::sync::Mutex::new(HashMap::new());
-    let entries = (0..super::MAX_NAMES)
-        .map(|index| {
-            let name = format!("entry-{index}.cache.test").parse::<Name>()?;
-            Ok((name, super::Cached { addrs: addresses().into(), expires: tokio::time::Instant::now() + Duration::from_secs(60) }))
-        })
-        .collect::<Result<HashMap<_, _>, hyper_util::client::legacy::connect::dns::InvalidNameError>>()?;
+    let cache = std::sync::Mutex::new(LinkedHashMap::new());
+    let entries =
+        (0..super::MAX_NAMES)
+            .map(|index| {
+                let name = format!("entry-{index}.cache.test").parse::<Name>()?;
+                Ok((
+                    name,
+                    super::Cached {
+                        addrs: addresses().into(),
+                        expires: tokio::time::Instant::now() + Duration::from_secs(60),
+                    },
+                ))
+            })
+            .collect::<Result<
+                LinkedHashMap<_, _>,
+                hyper_util::client::legacy::connect::dns::InvalidNameError,
+            >>()?;
     *cache.lock().map_err(|_| "poisoned cache")? = entries;
+    let refreshed: Name = "entry-0.cache.test".parse()?;
+    let oldest: Name = "entry-1.cache.test".parse()?;
+    super::cache_success(&cache, refreshed.clone(), addresses().into());
     let name: Name = "one-more.cache.test".parse()?;
     super::cache_success(&cache, name.clone(), addresses().into());
-    check(cache.lock().map_err(|_| "poisoned cache")?.len(), super::MAX_NAMES)?;
-    check(cache.lock().map_err(|_| "poisoned cache")?.contains_key(&name), true)
+    let cache = cache.lock().map_err(|_| "poisoned cache")?;
+    check(cache.len(), super::MAX_NAMES)?;
+    check(cache.contains_key(&name), true)?;
+    check(cache.contains_key(&refreshed), true)?;
+    check(cache.contains_key(&oldest), false)
 }
 
 #[tokio::test(start_paused = true)]
@@ -172,7 +188,10 @@ async fn overlapping_names_share_only_identical_lookups_and_preserve_order() -> 
         addresses(),
     )?;
     let next = resolver.call(name);
-    check(timeout(DEADLINE, next).await??.collect::<Vec<_>>(), addresses())?;
+    check(
+        timeout(DEADLINE, next).await??.collect::<Vec<_>>(),
+        addresses(),
+    )?;
     check(inner.calls(), 2)?;
     for pending in [second, other] {
         check(
