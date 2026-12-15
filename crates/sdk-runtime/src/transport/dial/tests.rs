@@ -4,7 +4,8 @@ use std::time::Duration;
 use tokio::time::Instant;
 
 use super::{
-    BURST, CONGESTION_HOLD, DialGate, EPOCH, HOLD, HTTP2_HANDOFF, MAX_RATE, MIN_RATE, PARALLEL_DIALS,
+    BURST, CONGESTION_HOLD, DialGate, EPOCH, HOLD, HTTP2_HANDOFF, MAX_RATE, MIN_RATE,
+    PARALLEL_DIALS,
 };
 
 type TestResult<T = ()> = Result<T, Box<dyn std::error::Error>>;
@@ -29,9 +30,9 @@ async fn fill_pace(gate: &DialGate) {
     }
 }
 
-
 #[tokio::test]
-async fn ordered_index_dispatches_eight_thousand_tickets_across_four_thousand_origins() -> TestResult {
+async fn ordered_index_dispatches_eight_thousand_tickets_across_four_thousand_origins() -> TestResult
+{
     let turn = Arc::new(super::Turnstile::default());
     let mut tickets = Vec::with_capacity(8_000);
     for sequence in 0..8_000_u64 {
@@ -47,7 +48,10 @@ async fn ordered_index_dispatches_eight_thousand_tickets_across_four_thousand_or
         ticket.finish();
     }
     let expected = (0..8_000_u64).collect::<Vec<_>>();
-    ensure(observed == expected, "tickets were not ordered by backlog, FIFO and arrival")
+    ensure(
+        observed == expected,
+        "tickets were not ordered by backlog, FIFO and arrival",
+    )
 }
 
 #[tokio::test]
@@ -79,10 +83,22 @@ async fn cancellation_preserves_registration_accounting_and_reuses_origin_slots(
         demand.finish();
     }
     let state = super::lock(&turn.state);
-    ensure(state.demand_total == 0, "registration accounting did not return to zero")?;
-    ensure(state.interned.is_empty(), "completed origins remained interned")?;
-    ensure(state.origins.len() == 1, "origin slots grew with historical churn")?;
-    ensure(state.vacant.len() == 1, "released origin slots were not reusable")
+    ensure(
+        state.demand_total == 0,
+        "registration accounting did not return to zero",
+    )?;
+    ensure(
+        state.interned.is_empty(),
+        "completed origins remained interned",
+    )?;
+    ensure(
+        state.origins.len() == 1,
+        "origin slots grew with historical churn",
+    )?;
+    ensure(
+        state.vacant.len() == 1,
+        "released origin slots were not reusable",
+    )
 }
 
 #[tokio::test(start_paused = true)]
@@ -129,13 +145,22 @@ async fn deep_origin_backlog_precedes_a_single_waiting_origin() -> TestResult {
     while let Ok(origin) = receiver.try_recv() {
         order.push(origin);
     }
-    ensure(order.len() == 21, "not every waiting dial left the turnstile")?;
     ensure(
-        order.iter().take(PARALLEL_DIALS).all(|origin| *origin == 'B'),
+        order.len() == 21,
+        "not every waiting dial left the turnstile",
+    )?;
+    ensure(
+        order
+            .iter()
+            .take(PARALLEL_DIALS)
+            .all(|origin| *origin == 'B'),
         "single-request origin took a departure before the deep backlog",
     )?;
     ensure(
-        a_sent && b_results.iter().all(|result| result.as_ref().is_ok_and(|sent| *sent)),
+        a_sent
+            && b_results
+                .iter()
+                .all(|result| result.as_ref().is_ok_and(|sent| *sent)),
         "a waiting dial failed to report departure",
     )
 }
@@ -164,7 +189,10 @@ async fn dropping_queued_dials_removes_all_turnstile_demand() -> TestResult {
         })
         .collect::<Vec<_>>();
     settled().await;
-    queued.iter().take(4).for_each(tokio::task::JoinHandle::abort);
+    queued
+        .iter()
+        .take(4)
+        .for_each(tokio::task::JoinHandle::abort);
     settled().await;
     blocker.await?;
     tokio::time::advance(Duration::from_secs(1)).await;
@@ -174,7 +202,10 @@ async fn dropping_queued_dials_removes_all_turnstile_demand() -> TestResult {
         "a surviving queued dial failed to finish",
     )?;
     let state = super::lock(&gate.turn.state);
-    ensure(state.locations.is_empty(), "cancelled dials remained queued")?;
+    ensure(
+        state.locations.is_empty(),
+        "cancelled dials remained queued",
+    )?;
     ensure(state.demand_total == 0, "cancelled dials left stale demand")?;
     ensure(state.owner.is_none(), "a departure slot remained occupied")
 }
@@ -192,11 +223,11 @@ async fn dial_queue_wait_is_outside_the_connection_timeout() -> TestResult {
         let gate = Arc::clone(&gate);
         tokio::spawn(async move {
             let slot = gate.enter("https://queued.test").await;
-            let result = crate::transport::deadline::connect_timed(
-                Duration::from_millis(1),
-                async { Ok::<(), std::io::Error>(()) },
-            )
-            .await;
+            let result =
+                crate::transport::deadline::connect_timed(Duration::from_millis(1), async {
+                    Ok::<(), std::io::Error>(())
+                })
+                .await;
             drop(slot);
             result.is_ok()
         })
@@ -379,7 +410,12 @@ async fn slow_connects_halve_the_rate_and_clean_demand_restores_it() -> TestResu
     tokio::time::advance(HOLD).await;
     for index in 0..4_000_u32 {
         gate.enter(&format!("https://b-{index}.test")).await;
-        gate.sample_tcp("service.us-east-1.amazonaws.com", Duration::from_millis(20), Duration::ZERO, false);
+        gate.sample_tcp(
+            "service.us-east-1.amazonaws.com",
+            Duration::from_millis(20),
+            Duration::ZERO,
+            false,
+        );
     }
     ensure(
         gate.rate() > 1_000,
@@ -508,7 +544,10 @@ async fn measured_tcp_minimums_drive_congestion_and_recovery() -> TestResult {
     }
     tokio::time::advance(EPOCH).await;
     gate.sample_tcp(host, Duration::from_millis(50), Duration::ZERO, false);
-    ensure(gate.rate() > reduced, "a recovered regional minimum did not raise the rate")
+    ensure(
+        gate.rate() > reduced,
+        "a recovered regional minimum did not raise the rate",
+    )
 }
 
 #[tokio::test(start_paused = true)]
@@ -537,7 +576,10 @@ async fn mixed_regions_keep_independent_minima_and_unknown_hosts_are_sparse() ->
         Duration::ZERO,
         false,
     );
-    ensure(gate.rate() >= 1_000, "a region change was mistaken for added delay")?;
+    ensure(
+        gate.rate() >= 1_000,
+        "a region change was mistaken for added delay",
+    )?;
     let baseline_rate = gate.rate();
 
     tokio::time::advance(EPOCH).await;
@@ -574,10 +616,20 @@ async fn mixed_regions_keep_independent_minima_and_unknown_hosts_are_sparse() ->
     unknown.enter("https://unknown.example").await;
     unknown.enter("https://unknown.example").await;
     for _ in 0..8 {
-        unknown.sample_tcp("unknown.example", Duration::from_millis(400), Duration::ZERO, false);
+        unknown.sample_tcp(
+            "unknown.example",
+            Duration::from_millis(400),
+            Duration::ZERO,
+            false,
+        );
     }
     tokio::time::advance(EPOCH).await;
-    unknown.sample_tcp("unknown.example", Duration::from_millis(400), Duration::ZERO, false);
+    unknown.sample_tcp(
+        "unknown.example",
+        Duration::from_millis(400),
+        Duration::ZERO,
+        false,
+    );
     ensure(
         unknown.rate() == 1_000,
         "unknown-host samples fabricated regional congestion",
@@ -647,7 +699,10 @@ async fn one_retransmit_sample_halves_once_during_the_congestion_hold() -> TestR
             true,
         );
     }
-    ensure(gate.rate() == 1_000, "slow samples halved the rate repeatedly")?;
+    ensure(
+        gate.rate() == 1_000,
+        "slow samples halved the rate repeatedly",
+    )?;
     tokio::time::advance(HOLD).await;
     gate.sample_tcp(
         "service.us-east-1.amazonaws.com",
@@ -655,7 +710,10 @@ async fn one_retransmit_sample_halves_once_during_the_congestion_hold() -> TestR
         Duration::ZERO,
         true,
     );
-    ensure(gate.rate() == 500, "a new slow sample after hold did not halve the rate")
+    ensure(
+        gate.rate() == 500,
+        "a new slow sample after hold did not halve the rate",
+    )
 }
 
 #[tokio::test(start_paused = true)]
