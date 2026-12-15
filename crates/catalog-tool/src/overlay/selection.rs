@@ -194,6 +194,7 @@ fn valid_text(text: &str, bound: usize) -> Result<(), NameError> {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum BindingTransform {
     StripPrefix(String),
+    FilterList(String),
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]

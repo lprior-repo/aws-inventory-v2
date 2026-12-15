@@ -300,6 +300,25 @@ fn binding_parents(binding: &Binding) -> Result<impl Iterator<Item = Stage<'_>>,
             }
             binding.as_ref()
         }
+        Binding::Transformed {
+            binding,
+            transform: super::BindingTransform::FilterList(filter_name),
+        } => {
+            if filter_name.is_empty()
+                || filter_name.len() > 256
+                || filter_name.chars().any(char::is_control)
+                || !matches!(
+                    binding.as_ref(),
+                    Binding::From { .. }
+                        | Binding::FromArn { .. }
+                        | Binding::FromService { .. }
+                        | Binding::Context { .. }
+                )
+            {
+                return Err(invalid("bind.transform", "invalid filter name or source"));
+            }
+            binding.as_ref()
+        }
         binding => binding,
     };
     let (parent, alternatives) = match binding {

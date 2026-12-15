@@ -1,7 +1,8 @@
 use super::super::{empty, lowering::denied, path};
 use crate::classes::DenyReason;
 use crate::overlay::{
-    Identity, ItemSelector, NameError, OperationOverlay, OverlayClass, Paginator, Scope,
+    Binding, BindingTransform, Identity, ItemSelector, NameError, OperationName, OperationOverlay,
+    OverlayClass, Paginator, Scope,
 };
 
 pub(super) fn operations() -> Result<Vec<(&'static str, OperationOverlay)>, NameError> {
@@ -56,6 +57,18 @@ pub(super) fn operations() -> Result<Vec<(&'static str, OperationOverlay)>, Name
         items: Some(ItemSelector::parse("ReplaceRootVolumeTasks")?),
         tags: Some(path("Tags")?),
         identity: Some(Identity::Key(vec![path("ReplaceRootVolumeTaskId")?])),
+        bind: [(
+            path("Filters")?,
+            Binding::Transformed {
+                binding: Box::new(Binding::From {
+                    operation: OperationName::new("DescribeInstances")?,
+                    path: path("InstanceId")?,
+                }),
+                transform: BindingTransform::FilterList("instance-id".to_owned()),
+            },
+        )]
+        .into_iter()
+        .collect(),
         paginator: Some(super::required_next_token()?),
         ..empty()
     }),

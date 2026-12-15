@@ -4,6 +4,11 @@ use std::sync::LazyLock;
 
 const SERVICES: &[(&str, &str, &[&str])] = &[
     (
+        "ec2",
+        "2016-11-15",
+        &["DescribeInstances", "DescribeReplaceRootVolumeTasks"],
+    ),
+    (
         "quicksight",
         "2018-04-01",
         &[

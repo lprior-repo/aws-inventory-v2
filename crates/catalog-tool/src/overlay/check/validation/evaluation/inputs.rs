@@ -139,6 +139,93 @@ fn validate_binding(context: &mut InputContext<'_, '_>, path: &MemberPath, bindi
     check_binding_target(context, path, binding, target);
 }
 
+fn transformed_filter_list_valid(
+    context: &InputContext<'_, '_>,
+    filter_name: &str,
+    target: &crate::plans::model::ShapeRef<'_>,
+    binding: &Binding,
+) -> bool {
+    if filter_name.is_empty()
+        || filter_name.len() > 256
+        || filter_name.chars().any(char::is_control)
+        || !source_binding_valid_for_string(context, binding)
+    {
+        return false;
+    }
+    let Some(list_member) = target.value.get("member") else {
+        return false;
+    };
+    if crate::plans::model::shape_type(target.value) != Some("list") {
+        return false;
+    }
+    let Some(list_shape_id) = crate::plans::model::target(list_member) else {
+        return false;
+    };
+    let Some(list_shape) = context.model.shape(list_shape_id) else {
+        return false;
+    };
+    if crate::plans::model::shape_type(list_shape.value) != Some("structure") {
+        return false;
+    }
+    let Some(members) = list_shape
+        .value
+        .get("members")
+        .and_then(serde_json::Value::as_object)
+    else {
+        return false;
+    };
+    member_is_string(context, members.get("Name"))
+        && member_is_string_list(context, members.get("Values"))
+}
+
+fn member_is_string(context: &InputContext<'_, '_>, member: Option<&serde_json::Value>) -> bool {
+    member
+        .and_then(crate::plans::model::target)
+        .and_then(|id| context.model.shape(id))
+        .is_some_and(|shape| crate::plans::model::shape_type(shape.value) == Some("string"))
+}
+
+fn member_is_string_list(
+    context: &InputContext<'_, '_>,
+    member: Option<&serde_json::Value>,
+) -> bool {
+    let Some(shape_id) = member.and_then(crate::plans::model::target) else {
+        return false;
+    };
+    let Some(shape) = context.model.shape(shape_id) else {
+        return false;
+    };
+    if crate::plans::model::shape_type(shape.value) != Some("list") {
+        return false;
+    }
+    let Some(value_member) = shape.value.get("member") else {
+        return false;
+    };
+    value_member
+        .get("target")
+        .and_then(serde_json::Value::as_str)
+        .and_then(|id| context.model.shape(id))
+        .is_some_and(|shape| crate::plans::model::shape_type(shape.value) == Some("string"))
+}
+
+fn source_binding_valid_for_string(context: &InputContext<'_, '_>, binding: &Binding) -> bool {
+    let Some(string_shape) = context.model.shape("smithy.api#String") else {
+        return false;
+    };
+    match binding {
+        Binding::From { operation, path }
+        | Binding::FromArn {
+            operation, path, ..
+        } => source_operation_binding_valid(context, operation, path, &string_shape),
+        Binding::FromService { service, .. } => from_service_valid(service, &string_shape),
+        Binding::Context {
+            operation,
+            source,
+            path,
+        } => context_binding_valid(context, operation, source, path, &string_shape),
+        _ => false,
+    }
+}
 fn report_binding_path(context: &mut InputContext<'_, '_>, value: &str) {
     push(
         context.service,
@@ -185,6 +272,10 @@ fn binding_valid(
             }
             binding.as_ref()
         }
+        Binding::Transformed {
+            binding,
+            transform: crate::overlay::BindingTransform::FilterList(filter_name),
+        } => return transformed_filter_list_valid(context, filter_name, target, binding),
         binding => binding,
     };
     match binding {
@@ -359,5 +450,81 @@ fn mark_page_size(state: &mut State<'_, '_, '_>) {
     }) = state.pagination.as_ref()
     {
         paths::mark_provided(&mut state.provided, path);
+    }
+}
+#[cfg(test)]
+mod filter_binding_tests {
+    use super::*;
+    use crate::overlay::{BindingTransform, ContextSource};
+    use crate::plans::{Model, Vocabulary};
+    use serde_json::{Value, json};
+
+    fn filter_binding_valid(
+        filter_shape: Value,
+        filter_name: &str,
+    ) -> Result<bool, Box<dyn std::error::Error>> {
+        let value = json!({
+            "smithy": "2.0",
+            "shapes": {
+                "n#Service": {"type": "service", "operations": [
+                    {"target": "n#DescribeInstances"},
+                    {"target": "n#DescribeTasks"}
+                ]},
+                "n#DescribeInstances": {"type": "operation", "output": {"target": "n#InstancesOutput"}},
+                "n#InstancesOutput": {"type": "structure", "members": {
+                    "InstanceId": {"target": "smithy.api#String"}
+                }},
+                "n#DescribeTasks": {"type": "operation", "input": {"target": "n#TasksInput"}},
+                "n#TasksInput": {"type": "structure", "members": {
+                    "Filters": {"target": "n#Filters"}
+                }},
+                "n#Filters": filter_shape,
+                "n#Filter": {"type": "structure", "members": {
+                    "Name": {"target": "smithy.api#String"},
+                    "Values": {"target": "n#Strings"}
+                }},
+                "n#Strings": {"type": "list", "member": {"target": "smithy.api#String"}}
+            }
+        });
+        let model = Model::parse(&value, "sample")?;
+        let (_, target) = model
+            .resolve_member("DescribeTasks", "input", "Filters")?
+            .ok_or("Filters target absent")?;
+        let overlays = BTreeMap::new();
+        let vocabulary = Vocabulary::default();
+        let mut provided = BTreeSet::new();
+        let mut violations = Vec::new();
+        let context = InputContext {
+            service: "sample",
+            name: "DescribeTasks",
+            model: &model,
+            overlays: &overlays,
+            vocabulary: &vocabulary,
+            provided: &mut provided,
+            violations: &mut violations,
+        };
+        let binding = Binding::Transformed {
+            binding: Box::new(Binding::Context {
+                operation: crate::overlay::OperationName::new("DescribeInstances")?,
+                source: ContextSource::Response,
+                path: MemberPath::new("InstanceId")?,
+            }),
+            transform: BindingTransform::FilterList(filter_name.to_owned()),
+        };
+        Ok(binding_valid(&context, &binding, &target))
+    }
+
+    #[test]
+    fn filter_binding_requires_list_of_named_string_filter()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let correct = json!({"type": "list", "member": {"target": "n#Filter"}});
+        assert!(filter_binding_valid(correct, "instance-id")?);
+        let wrong = json!({"type": "list", "member": {"target": "smithy.api#String"}});
+        assert!(!filter_binding_valid(wrong, "instance-id")?);
+        assert!(!filter_binding_valid(
+            json!({"type": "list", "member": {"target": "n#Filter"}}),
+            "invalid\nname"
+        )?);
+        Ok(())
     }
 }

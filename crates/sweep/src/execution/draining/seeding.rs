@@ -245,10 +245,7 @@ fn is_long_chain(plan: &CallablePlan<'_>) -> bool {
         (plan.service_name(), plan.operation_name()),
         (
             "ec2",
-            "DescribeReplaceRootVolumeTasks"
-                | "DescribeSecurityGroupVpcAssociations"
-                | "DescribeSecurityGroupRules"
-                | "DescribeVpcs"
+            "DescribeSecurityGroupVpcAssociations" | "DescribeSecurityGroupRules" | "DescribeVpcs"
         ) | ("sagemaker", "ListCapacityReservations" | "ListPartnerApps")
     ) && !plan.pagination().tokens.is_empty()
 }
@@ -365,7 +362,7 @@ mod tests {
         let operations = [
             "DescribeVpcs",
             "GetVpcResourcesBlockingEncryptionEnforcement",
-            "DescribeReplaceRootVolumeTasks",
+            "DescribeSecurityGroupRules",
             "DescribeCoipPools",
         ];
         let bytes = crate::execution::test_catalog::compile(
@@ -410,7 +407,7 @@ mod tests {
         let index = page::consumer_index::ConsumerIndex::build(&catalog)?;
         for (operation, early) in [
             ("DescribeVpcs", true),
-            ("DescribeReplaceRootVolumeTasks", true),
+            ("DescribeSecurityGroupRules", true),
             ("DescribeCoipPools", false),
         ] {
             let plan = catalog.lookup("ec2", operation).ok_or(operation)?;
@@ -460,7 +457,7 @@ mod tests {
         let account = AccountId::parse("111111111111")?;
         let region = Region::parse("us-east-1")?;
         let cooled = catalog
-            .lookup("ec2", "DescribeReplaceRootVolumeTasks")
+            .lookup("ec2", "DescribeSecurityGroupRules")
             .ok_or("missing paged root")?;
         let cooling = std::collections::HashSet::from([crate::bucket::plan_key(
             account.as_str(),
@@ -469,7 +466,7 @@ mod tests {
         )]);
         for (operation, early) in [
             ("DescribeVpcs", true),
-            ("DescribeReplaceRootVolumeTasks", false),
+            ("DescribeSecurityGroupRules", false),
             ("DescribeCoipPools", false),
         ] {
             let plan = catalog.lookup("ec2", operation).ok_or(operation)?;
@@ -514,7 +511,6 @@ mod tests {
             }
         }
         let expected = std::collections::BTreeSet::from([
-            ("ec2", "DescribeReplaceRootVolumeTasks"),
             ("ec2", "DescribeSecurityGroupVpcAssociations"),
             ("ec2", "DescribeSecurityGroupRules"),
             ("sagemaker", "ListCapacityReservations"),
@@ -570,7 +566,7 @@ mod tests {
                 }
                 assert_eq!(claimed.pop().as_deref(), Some("DescribeCoipPools"));
                 claimed.sort();
-                assert_eq!(claimed, ["DescribeReplaceRootVolumeTasks", "DescribeVpcs"]);
+                assert_eq!(claimed, ["DescribeSecurityGroupRules", "DescribeVpcs"]);
             }
             pool.close().await;
             store.close().await;
@@ -684,7 +680,6 @@ mod tests {
                 }
                 for region in &regions {
                     for (service, operation) in [
-                        ("ec2", "DescribeReplaceRootVolumeTasks"),
                         ("ec2", "DescribeVpcs"),
                         ("ec2", "DescribeSecurityGroupRules"),
                         ("ec2", "DescribeSecurityGroupVpcAssociations"),

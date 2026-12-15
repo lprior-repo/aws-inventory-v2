@@ -164,14 +164,31 @@ pub(crate) fn transform_value(
             if text.starts_with(prefix.as_ref()) {
                 text.drain(..prefix.len());
             }
+            if text.is_empty() || text.contains('/') {
+                return Err(SweepError::Operation(
+                    "reviewed binding transform requires a nonempty bare identifier",
+                ));
+            }
+            Ok(Value::Text(text))
+        }
+        BindingTransform::FilterList {
+            name,
+            name_field,
+            values_field,
+        } => {
+            if text.is_empty() {
+                return Ok(Value::Text(text));
+            }
+            let filter = std::collections::BTreeMap::from([
+                (Key::Field(*name_field), Value::Text(name.to_string())),
+                (
+                    Key::Field(*values_field),
+                    Value::List(vec![Value::Text(text)]),
+                ),
+            ]);
+            Ok(Value::List(vec![Value::Map(filter)]))
         }
     }
-    if text.is_empty() || text.contains('/') {
-        return Err(SweepError::Operation(
-            "reviewed binding transform requires a nonempty bare identifier",
-        ));
-    }
-    Ok(Value::Text(text))
 }
 
 pub(super) fn merge_input(base: &Record, fields: &[InputField]) -> Result<Record, SweepError> {

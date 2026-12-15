@@ -80,10 +80,10 @@ pub(crate) fn read<'a>(
     };
     let fields = FieldPositions::read(extension)?;
     let version = integer_value(fields.value(extension, 1)?)?;
-    if !(4..=super::RUNTIME_METADATA_VERSION).contains(&version) {
-        return Err(RuntimeCatalogError::ExtensionVersion(version));
-    }
+    validate_version(version)?;
+
     let services = services::Services::open(catalog)?;
+
     let plans = plans::read(version, &services, list_value(fields.value(extension, 2)?)?)?;
     let schema_data = schemas::read(list_value(fields.value(extension, 3)?)?)?;
     let relations = metadata::relations(list_value(fields.value(extension, 4)?)?)?;
@@ -118,6 +118,29 @@ pub(crate) fn read<'a>(
         coverage,
         decisions,
     })
+}
+
+fn validate_version(version: i64) -> Result<(), RuntimeCatalogError> {
+    if version == super::RUNTIME_METADATA_VERSION {
+        Ok(())
+    } else {
+        Err(RuntimeCatalogError::ExtensionVersion(version))
+    }
+}
+
+#[cfg(test)]
+mod version_tests {
+    use super::*;
+
+    #[test]
+    fn catalog_before_filter_binding_version_is_rejected_clearly() {
+        let error = validate_version(7).err();
+        assert!(matches!(error, Some(RuntimeCatalogError::ExtensionVersion(7))));
+        assert_eq!(
+            error.map(|error| error.to_string()),
+            Some("unsupported runtime capability metadata version 7".to_owned())
+        );
+    }
 }
 
 fn validate_links(

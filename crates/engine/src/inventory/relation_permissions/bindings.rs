@@ -67,6 +67,7 @@ fn fixed_value(source: &BindingSource) -> Result<Option<BindingValue>, StoreErro
                         value.drain(..prefix.len());
                     }
                 }
+                BindingTransform::FilterList { .. } => return Err(unreviewed()),
             }
             if value.is_empty() || value.contains('/') {
                 return Err(unreviewed());
