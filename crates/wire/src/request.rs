@@ -231,12 +231,22 @@ fn uri(
     let authority = base.authority().ok_or_else(unusable)?;
     base.scheme().ok_or_else(unusable)?;
     let sdk_id = service.sdk_id.as_deref().unwrap_or_default();
-    let mut prefix = host_prefix(service, operation, members)?;
+    let regional_control = sdk_id == S3_CONTROL
+        && matches!(
+            operation.name.as_ref(),
+            "ListAccessPointsForDirectoryBuckets" | "ListRegionalBuckets"
+        );
+    let mut prefix = if regional_control {
+        String::new()
+    } else {
+        host_prefix(service, operation, members)?
+    };
     let account = parts
         .headers
         .get(ACCOUNT)
         .and_then(|value| value.to_str().ok());
     if sdk_id == S3_CONTROL
+        && !regional_control
         && prefix.is_empty()
         && let Some(account) = account
     {

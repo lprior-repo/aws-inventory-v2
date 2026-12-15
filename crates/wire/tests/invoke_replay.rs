@@ -544,17 +544,28 @@ async fn resolved_signing_scope_and_base_path_reach_the_transport() -> TestResul
 
 #[test]
 fn s3_control_accounts_prefix_real_hosts_but_not_local_https() -> TestResult {
-    let call = services()?.call("s3-control", "ListAccessPoints")?;
-    let input = call.service.shape(call.operation.input)?;
-    let (_, member) = input.member_by_name("AccountId").ok_or("missing account")?;
     let account = text("123456789012");
-    for (endpoint, expected) in [
+    for (operation, endpoint, expected) in [
         (
+            "ListAccessPoints",
             "https://s3-control.us-east-1.amazonaws.com",
             "123456789012.s3-control.us-east-1.amazonaws.com",
         ),
-        ("https://127.0.0.1:8443", "127.0.0.1"),
+        ("ListAccessPoints", "https://127.0.0.1:8443", "127.0.0.1"),
+        (
+            "ListAccessPointsForDirectoryBuckets",
+            "https://s3express-control.us-east-1.amazonaws.com",
+            "s3express-control.us-east-1.amazonaws.com",
+        ),
+        (
+            "ListRegionalBuckets",
+            "https://s3-outposts.us-east-2.amazonaws.com",
+            "s3-outposts.us-east-2.amazonaws.com",
+        ),
     ] {
+        let call = services()?.call("s3-control", operation)?;
+        let input = call.service.shape(call.operation.input)?;
+        let (_, member) = input.member_by_name("AccountId").ok_or("missing account")?;
         let request = inventory_wire::request::build(
             call.service,
             call.operation,
