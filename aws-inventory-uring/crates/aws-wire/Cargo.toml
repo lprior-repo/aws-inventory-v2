@@ -28,6 +28,10 @@ hmac.workspace = true
 base16ct.workspace = true
 xmlparser.workspace = true
 
+[dev-dependencies]
+rustls.workspace = true
+rcgen = "0.13"
+
 [lints]
 workspace = true
 

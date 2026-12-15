@@ -1,6 +1,7 @@
 #![forbid(unsafe_code)]
 
 pub mod cbor;
+pub mod client;
 pub mod creds;
 pub mod endpoints;
 pub mod error;
