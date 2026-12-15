@@ -17,6 +17,7 @@ use inventory_core::{
     record::Record,
 };
 use inventory_engine::inventory::{InventoryStore, PageCommit, StoreError, WorkLease, WorkSpec};
+use inventory_sdk_runtime::dispatch;
 use settlement::{finalize, finish_error, summary};
 
 use super::{RuntimeContext, discovery, now_ms};
@@ -172,6 +173,10 @@ async fn stage_lease(
             prepare_us = ready.saturating_duration_since(prepare).as_micros(),
             cache_check_us = ready.elapsed().as_micros(), ok = true);
     }
+    let ticket = match context.bootstrap.config.endpoint {
+        Some(_) => None,
+        None => Some(admit(context, plan, &lease).await),
+    };
     let (response, request) = match execute_page(context, plan, &lease, prepared).await {
         Ok(response) => response,
         Err(error) => {
@@ -181,7 +186,37 @@ async fn stage_lease(
             };
         }
     };
-    stage_response(context, lease, keep, setup, response, request).await
+    let stage = stage_response(context, lease, keep, setup, response, request).await;
+    if let (Some(ticket), PageStage::Commit { commit, rows, .. }) = (ticket, &stage) {
+        ticket.settle(if *rows > 0 || !commit.children.is_empty() {
+            dispatch::Outcome::Yielded
+        } else {
+            dispatch::Outcome::Empty
+        });
+    }
+    stage
+}
+
+async fn admit<'gate>(
+    context: &RuntimeContext<'gate, '_, impl CredentialSource, impl InventoryStore>,
+    plan: &CallablePlan<'_>,
+    lease: &WorkLease,
+) -> dispatch::Ticket<'gate> {
+    let lane = if lease.token().is_some() || !lease.context().is_empty() {
+        dispatch::Lane::Lead
+    } else if lease.scope().region().as_str() == context.bootstrap.home.as_str() {
+        dispatch::Lane::Home
+    } else {
+        dispatch::Lane::Normal
+    };
+    context
+        .bootstrap
+        .dispatch
+        .admit(
+            dispatch::family(plan.service_name(), plan.operation_name()),
+            lane,
+        )
+        .await
 }
 
 fn request_base<'a>(

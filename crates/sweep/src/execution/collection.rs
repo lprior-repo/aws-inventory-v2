@@ -19,6 +19,7 @@ pub(super) struct Resources {
     home: RegionId,
     lease_ms: i64,
     metrics: Accumulators,
+    dispatch: inventory_sdk_runtime::dispatch::Gate,
     resolved_endpoints: super::resolved_endpoints::ResolvedEndpoints,
     pub(super) cooperative_pages: bool,
     shutdown_grace: Duration,
@@ -30,6 +31,7 @@ pub(super) struct ResourcesOptions {
     pub statistics: StatisticsHandle,
     pub report_transport_statistics: bool,
     pub executor: Option<ApiExecutor>,
+    pub dispatch: inventory_sdk_runtime::dispatch::Gate,
 }
 
 /// Local-only setup. Keep the exact options with the client so discovery
@@ -37,6 +39,7 @@ pub(super) struct ResourcesOptions {
 pub struct StandaloneTransport {
     config: SweepConfig,
     http_client: SharedHttpClient,
+    dispatch: inventory_sdk_runtime::dispatch::Gate,
     connect_timeout: Option<Duration>,
 }
 
@@ -70,11 +73,14 @@ impl StandaloneTransport {
         connect_timeout: Option<Duration>,
     ) -> Result<Self, SweepError> {
         config.validate()?;
-        let http_options = transport_options(&config, connect_timeout).await?;
+        let dispatch = inventory_sdk_runtime::dispatch::Gate::new();
+        let mut http_options = transport_options(&config, connect_timeout).await?;
+        http_options.upstream = dispatch.pressure().filter(|_| config.endpoint.is_none());
         let http_client = shared_http_client(http_options).map_err(SweepError::Api)?;
         Ok(Self {
             config,
             http_client,
+            dispatch,
             connect_timeout,
         })
     }
@@ -87,6 +93,7 @@ impl StandaloneTransport {
         let Self {
             config,
             http_client,
+            dispatch,
             connect_timeout,
         } = self;
         let resources = Resources::build(
@@ -100,6 +107,7 @@ impl StandaloneTransport {
                 statistics: StatisticsHandle::default(),
                 report_transport_statistics: true,
                 executor: None,
+                dispatch,
             },
         )
         .await?;
@@ -140,6 +148,7 @@ impl Resources {
             statistics,
             report_transport_statistics,
             executor,
+            dispatch,
         } = options;
         let settings = executor_config();
         let lease_ms = lease_budget(settings)?;
@@ -177,6 +186,7 @@ impl Resources {
             home,
             lease_ms,
             metrics: Accumulators::default(),
+            dispatch,
             resolved_endpoints: Default::default(),
             cooperative_pages: false,
             shutdown_grace: Duration::from_millis(LEASE_MARGIN_MS),
@@ -271,6 +281,7 @@ impl Resources {
             home: &self.home,
             config,
             metrics: &self.metrics,
+            dispatch: &self.dispatch,
             resolved_endpoints: &self.resolved_endpoints,
             shutdown_grace: self.shutdown_grace,
             _credential_source: std::marker::PhantomData,

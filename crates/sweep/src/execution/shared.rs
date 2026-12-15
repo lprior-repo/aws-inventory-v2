@@ -94,6 +94,7 @@ pub struct SharedSweep<'a, 'catalog> {
     pub(super) services: Arc<inventory_wire::Services<'catalog>>,
     pub(super) index: ExecutionIndex<'a, 'catalog>,
     pub(super) client: SharedHttpClient,
+    dispatch: inventory_sdk_runtime::dispatch::Gate,
     statistics: StatisticsHandle,
     response_body_limit: usize,
     report_aws_limits: bool,
@@ -121,12 +122,14 @@ impl<'a, 'catalog> SharedSweep<'a, 'catalog> {
             options.idle_timeout,
             options.idle_per_host,
         )?;
-        let http_options = http_client_options(
+        let dispatch = inventory_sdk_runtime::dispatch::Gate::new();
+        let mut http_options = http_client_options(
             options.idle_timeout,
             options.idle_per_host,
             options.ca_bundle.as_deref(),
         )
         .await?;
+        http_options.upstream = dispatch.pressure();
         let client = shared_http_client(http_options).map_err(SweepError::Api)?;
         let index = ExecutionIndex::build(catalog).map_err(|error| {
             tracing::error!(%error, "fleet execution index construction failed");
@@ -157,6 +160,7 @@ impl<'a, 'catalog> SharedSweep<'a, 'catalog> {
             services,
             index,
             client,
+            dispatch,
             statistics,
             response_body_limit: options.response_body_limit,
             report_aws_limits: options.report_aws_limits,
@@ -199,6 +203,7 @@ impl<'a, 'catalog> SharedSweep<'a, 'catalog> {
                 statistics: self.statistics.clone(),
                 report_transport_statistics: false,
                 executor: None,
+                dispatch: self.dispatch.clone(),
             },
         )
         .await?;
@@ -243,6 +248,7 @@ impl<'a, 'catalog> SharedSweep<'a, 'catalog> {
                 statistics: self.statistics.clone(),
                 report_transport_statistics: false,
                 executor: Some(executor),
+                dispatch: self.dispatch.clone(),
             },
         )
         .await?;

@@ -43,7 +43,12 @@ impl ExecutorConfig {
     }
 }
 
-/// Observed request behavior for a quota bucket, not an AWS-enforced quota.
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize)]
+pub struct ServiceWindowLimit {
+    pub concurrency_target: usize,
+    pub in_flight: usize,
+}
+
 #[derive(Clone, Debug, Eq, PartialEq, Serialize)]
 pub struct BucketLimit {
     /// Quota bucket key as passed to `ApiExecutor::execute`.

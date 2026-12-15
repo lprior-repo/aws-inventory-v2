@@ -58,6 +58,7 @@ async fn never_throttled_bucket_admits_all_concurrent_calls() -> TestResult {
     let observed = is_bucket(&limits, "bucket").ok_or("bucket observation missing")?;
     assert_eq!(observed.peak_in_flight, u64::try_from(count)?);
     assert_eq!(observed.concurrency_target, None);
+    assert_eq!(executor.service_window("bucket"), None);
     Ok(())
 }
 
@@ -208,6 +209,177 @@ async fn throttle_burst_in_one_window_cuts_target_once() -> TestResult {
     for result in results {
         assert!(matches!(result, Err(ApiError::Cancelled)));
     }
+    Ok(())
+}
+
+#[tokio::test(start_paused = true)]
+async fn service_window_is_shared_across_six_buckets_and_slow_starts() -> TestResult {
+    let executor = ApiExecutor::new(config(1))?;
+    let active = Arc::new(AtomicUsize::new(0));
+    let peak = Arc::new(AtomicUsize::new(0));
+    let first_wave_peak = Arc::new(AtomicUsize::new(0));
+    let successes = Arc::new(AtomicUsize::new(0));
+    let keys = [
+        "acct/us-east-1/svc/group-0",
+        "acct/us-east-1/svc/group-1",
+        "acct/us-east-1/svc/group-2",
+        "acct/us-east-1/svc/group-3",
+        "acct/us-east-1/svc/group-4",
+        "acct/us-east-1/svc/group-5",
+    ];
+    let calls = keys.iter().cycle().take(60).map(|key| {
+        let active = Arc::clone(&active);
+        let peak = Arc::clone(&peak);
+        let first_wave_peak = Arc::clone(&first_wave_peak);
+        let successes = Arc::clone(&successes);
+        executor.execute(key, move || {
+            let active = Arc::clone(&active);
+            let peak = Arc::clone(&peak);
+            let first_wave_peak = Arc::clone(&first_wave_peak);
+            let successes = Arc::clone(&successes);
+            async move {
+                let current = active.fetch_add(1, Ordering::Relaxed).saturating_add(1);
+                peak.fetch_max(current, Ordering::Relaxed);
+                if successes.load(Ordering::Relaxed) < 16 {
+                    first_wave_peak.fetch_max(current, Ordering::Relaxed);
+                }
+                sleep(Duration::from_millis(10)).await;
+                successes.fetch_add(1, Ordering::Relaxed);
+                active.fetch_sub(1, Ordering::Relaxed);
+                Ok::<(), ApiError>(())
+            }
+        })
+    });
+    for result in join_all(calls).await {
+        result?;
+    }
+    assert_eq!(peak.load(Ordering::Relaxed), 32);
+    assert_eq!(first_wave_peak.load(Ordering::Relaxed), 16);
+    let window = executor
+        .service_window("acct/us-east-1/svc")
+        .ok_or("service window observation missing")?;
+    assert_eq!(window.concurrency_target, 64);
+    assert_eq!(window.in_flight, 0);
+    Ok(())
+}
+
+#[tokio::test(start_paused = true)]
+async fn service_throttle_cuts_shared_window_and_stops_new_admission() -> TestResult {
+    let executor = ApiExecutor::new(config(1))?;
+    let barrier = Arc::new(Barrier::new(17));
+    let calls = (0..16).map(|index| {
+        let barrier = Arc::clone(&barrier);
+        executor.execute(
+            if index % 2 == 0 {
+                "acct/us-east-1/svc/group-a"
+            } else {
+                "acct/us-east-1/svc/group-b"
+            },
+            move || {
+                let barrier = Arc::clone(&barrier);
+                async move {
+                    barrier.wait().await;
+                    if index == 0 {
+                        Err(ApiError::Throttled("shared cutoff".into()))
+                    } else {
+                        pending::<Result<(), ApiError>>().await
+                    }
+                }
+            },
+        )
+    });
+    let run = join_all(calls);
+    let inspect = async {
+        barrier.wait().await;
+        loop {
+            if let Some(window) = executor.service_window("acct/us-east-1/svc")
+                && window.concurrency_target < 16
+            {
+                assert!(window.concurrency_target <= 12);
+                assert_eq!(window.in_flight, 15);
+                assert_eq!(executor.stats().attempts, 16);
+                executor.cancel();
+                return;
+            }
+            tokio::task::yield_now().await;
+        }
+    };
+    let (results, ()) = timeout(Duration::from_secs(2), async { tokio::join!(run, inspect) })
+        .await
+        .map_err(|_| "service throttle cut timed out")?;
+    for result in results {
+        assert!(matches!(result, Err(ApiError::Cancelled)));
+    }
+    Ok(())
+}
+
+#[tokio::test(start_paused = true)]
+async fn dropping_admitted_future_releases_service_and_bucket_permits() -> TestResult {
+    let executor = ApiExecutor::new(config(1))?;
+    let started = Arc::new(tokio::sync::Notify::new());
+    let mut call = Box::pin(executor.execute("acct/us-east-1/svc/group", {
+        let started = Arc::clone(&started);
+        move || {
+            let started = Arc::clone(&started);
+            async move {
+                started.notify_one();
+                pending::<Result<(), ApiError>>().await
+            }
+        }
+    }));
+    tokio::select! {
+        result = &mut call => return Err(format!("unexpected completion: {result:?}").into()),
+        _ = started.notified() => {}
+    }
+    assert_eq!(
+        executor
+            .service_window("acct/us-east-1/svc")
+            .map(|window| window.in_flight),
+        Some(1)
+    );
+    drop(call);
+    assert_eq!(
+        executor
+            .service_window("acct/us-east-1/svc")
+            .map(|window| window.in_flight),
+        Some(0)
+    );
+    executor
+        .execute("acct/us-east-1/svc/group", || async { Ok(()) })
+        .await?;
+    Ok(())
+}
+
+#[tokio::test(start_paused = true)]
+async fn service_throttle_is_shared_only_with_same_account_region_service() -> TestResult {
+    let executor = ApiExecutor::new(config(1))?;
+    let result = executor
+        .execute("acct/us-east-1/svc/group-a", || async {
+            Err::<(), _>(ApiError::Throttled("throttle".into()))
+        })
+        .await;
+    assert!(matches!(result, Err(ApiError::RetryExhausted { .. })));
+    executor
+        .execute("acct/us-east-1/other/group", || async { Ok(()) })
+        .await?;
+    executor
+        .execute("acct/us-west-2/svc/group", || async { Ok(()) })
+        .await?;
+    let other_service = executor
+        .service_window("acct/us-east-1/other")
+        .ok_or("other service window missing")?;
+    let other_region = executor
+        .service_window("acct/us-west-2/svc")
+        .ok_or("other region window missing")?;
+    let same_service = executor
+        .service_window("acct/us-east-1/svc")
+        .ok_or("service window missing")?;
+    executor
+        .execute("acct/us-east-1/svc/group-b", || async { Ok(()) })
+        .await?;
+    assert!(same_service.concurrency_target <= 11);
+    assert_eq!(other_service.concurrency_target, 16);
+    assert_eq!(other_region.concurrency_target, 16);
     Ok(())
 }
 

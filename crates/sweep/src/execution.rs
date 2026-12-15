@@ -120,6 +120,7 @@ pub(super) struct BootstrapContext<'a, 'catalog, C: CredentialSource> {
     pub home: &'a RegionId,
     pub config: &'a SweepConfig,
     pub metrics: &'a crate::metrics::Accumulators,
+    pub dispatch: &'a inventory_sdk_runtime::dispatch::Gate,
     pub resolved_endpoints: &'a resolved_endpoints::ResolvedEndpoints,
     pub shutdown_grace: Duration,
     pub _credential_source: std::marker::PhantomData<&'a C>,
@@ -271,6 +272,7 @@ pub(super) async fn http_client_options(
         connect_timeout: inventory_sdk_runtime::DEFAULT_CONNECT_TIMEOUT,
         native_roots: true,
         extra_ca_pem,
+        upstream: None,
     })
 }
 

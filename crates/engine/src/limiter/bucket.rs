@@ -3,6 +3,7 @@ use super::*;
 #[derive(Debug)]
 pub(super) struct Bucket {
     pub(super) concurrency: AdaptiveConcurrency,
+    pub(super) service_concurrency: Option<Arc<AdaptiveConcurrency>>,
     pub(super) state: Mutex<PacingState>,
     pub(super) rejected: CancellationToken,
     requests: AtomicU64,
@@ -41,7 +42,11 @@ impl Bucket {
         Ok(())
     }
 
-    pub(super) fn new(target: Option<usize>, prior: Option<BucketLimit>) -> Self {
+    pub(super) fn new(
+        target: Option<usize>,
+        prior: Option<BucketLimit>,
+        service_concurrency: Option<Arc<AdaptiveConcurrency>>,
+    ) -> Self {
         let requests = prior.as_ref().map_or(0, |limit| limit.requests);
         let throttles = prior.as_ref().map_or(0, |limit| limit.throttles);
         let peak_in_flight = prior.as_ref().map_or(0, |limit| limit.peak_in_flight);
@@ -50,6 +55,7 @@ impl Bucket {
             .and_then(|limit| limit.in_flight_at_first_throttle);
         Self {
             concurrency: AdaptiveConcurrency::new(target),
+            service_concurrency,
             state: Mutex::new(PacingState::default()),
             rejected: CancellationToken::new(),
             requests: AtomicU64::new(requests),

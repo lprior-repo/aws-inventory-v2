@@ -140,6 +140,7 @@ pub struct HttpClientOptions {
     pub connect_timeout: Duration,
     pub native_roots: bool,
     pub extra_ca_pem: Option<Vec<u8>>,
+    pub upstream: Option<Arc<crate::dispatch::Pressure>>,
 }
 
 impl Default for HttpClientOptions {
@@ -151,6 +152,7 @@ impl Default for HttpClientOptions {
             connect_timeout: DEFAULT_CONNECT_TIMEOUT,
             native_roots: true,
             extra_ca_pem: None,
+            upstream: None,
         }
     }
 }
@@ -196,7 +198,7 @@ fn build_sdk_client(options: HttpClientOptions) -> Result<SdkHttpClient, ApiErro
         dials: options
             .max_connections
             .is_none()
-            .then(|| Arc::new(dial::DialGate::new())),
+            .then(|| Arc::new(dial::DialGate::new(options.upstream))),
     });
     Ok(SdkHttpClient {
         factory,

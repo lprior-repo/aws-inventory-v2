@@ -7,8 +7,11 @@ pub(super) struct AdaptiveConcurrency {
     active: AtomicUsize,
     successes: AtomicU64,
     epoch: AtomicU64,
+    slow_start: bool,
     pub(super) changed: Notify,
 }
+
+pub(super) const SERVICE_COLD_WINDOW: usize = 16;
 
 pub(super) struct ConcurrencyPermit<'a> {
     controller: &'a AdaptiveConcurrency,
@@ -17,14 +20,27 @@ pub(super) struct ConcurrencyPermit<'a> {
 
 impl AdaptiveConcurrency {
     pub(super) fn new(target: Option<usize>) -> Self {
+        Self::with_slow_start(target, false)
+    }
+
+    pub(super) fn service_window() -> Self {
+        Self::with_slow_start(Some(SERVICE_COLD_WINDOW), true)
+    }
+
+    fn with_slow_start(target: Option<usize>, slow_start: bool) -> Self {
         Self {
-            target: AtomicUsize::new(target.into_iter().sum()),
+            target: AtomicUsize::new(target.unwrap_or(0)),
             learned: AtomicBool::new(target.is_some()),
             active: AtomicUsize::new(0),
             successes: AtomicU64::new(0),
             epoch: AtomicU64::new(0),
+            slow_start,
             changed: Notify::new(),
         }
+    }
+
+    pub(super) fn throttled(&self) -> bool {
+        self.epoch.load(Ordering::Acquire) > 0
     }
 
     pub(super) fn target(&self) -> Option<usize> {
@@ -76,7 +92,6 @@ impl AdaptiveConcurrency {
             .store(throttle_target(target), Ordering::Relaxed);
         self.learned.store(true, Ordering::Relaxed);
         self.successes.store(0, Ordering::Relaxed);
-        self.changed.notify_waiters();
     }
 
     pub(super) fn success(&self) {
@@ -96,7 +111,11 @@ impl AdaptiveConcurrency {
         if successes.saturating_add(1) >= threshold {
             self.target
                 .update(Ordering::Relaxed, Ordering::Relaxed, |target| {
-                    target.saturating_add(1)
+                    if self.slow_start && !self.throttled() {
+                        target.saturating_mul(2)
+                    } else {
+                        target.saturating_add(1)
+                    }
                 });
             self.changed.notify_waiters();
         }

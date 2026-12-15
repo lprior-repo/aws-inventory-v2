@@ -2,6 +2,7 @@
 #![deny(unused_must_use)]
 
 mod context;
+pub mod dispatch;
 mod error;
 mod input;
 mod latency;

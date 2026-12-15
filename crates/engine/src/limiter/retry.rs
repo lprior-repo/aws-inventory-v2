@@ -13,6 +13,7 @@ impl ApiExecutor {
     {
         let permit = self.admit(bucket).await?;
         let epoch = permit.epoch();
+        let service_epoch = permit.service_epoch();
         increment(&self.counters.attempts);
         if attempt > 0 {
             increment(&self.counters.retries);
@@ -29,7 +30,7 @@ impl ApiExecutor {
             },
         };
 
-        self.feedback(bucket, &result, epoch)?;
+        self.feedback(bucket, &result, epoch, service_epoch)?;
         result
     }
 
@@ -38,6 +39,7 @@ impl ApiExecutor {
         bucket: &Bucket,
         result: &Result<T, ApiError>,
         epoch: u64,
+        service_epoch: Option<u64>,
     ) -> Result<(), ApiError> {
         match result.as_ref().err().and_then(retry_kind) {
             Some(RetryKind::Throttled) => {
@@ -47,6 +49,15 @@ impl ApiExecutor {
                 increment(&self.counters.timeouts);
             }
             Some(RetryKind::Transient) | None => {}
+        }
+        if let (Some(window), Some(service_epoch)) =
+            (bucket.service_concurrency.as_deref(), service_epoch)
+        {
+            match result.as_ref().err().and_then(retry_kind) {
+                Some(RetryKind::Throttled) => window.throttle(service_epoch),
+                _ if result.is_ok() => window.success(),
+                _ => window.reset_successes(),
+            }
         }
         let outcome = bucket.feedback(result, &self.counters, epoch);
         if matches!(outcome, Err(ApiError::RetryAfterRejected(_))) {

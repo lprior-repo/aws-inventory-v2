@@ -1,0 +1,350 @@
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+
+use tokio::sync::oneshot;
+use tokio::task::JoinHandle;
+use tokio::time::Instant;
+
+use super::{Gate, Lane, Outcome, TcpCounters, family};
+
+type TestResult = Result<(), Box<dyn std::error::Error>>;
+type Order = Arc<Mutex<Vec<&'static str>>>;
+
+const STEP: Duration = Duration::from_millis(10);
+
+#[track_caller]
+fn check<T: std::fmt::Debug + PartialEq>(actual: T, expected: T) -> TestResult {
+    Ok(crate::check_eq(actual, expected)?)
+}
+
+struct Queued {
+    task: JoinHandle<()>,
+    admitted: oneshot::Receiver<()>,
+    verdict: oneshot::Sender<Outcome>,
+}
+
+impl Queued {
+    async fn settle(self, outcome: Outcome) -> TestResult {
+        self.admitted.await?;
+        self.verdict
+            .send(outcome)
+            .map_err(|_| "ticket holder left")?;
+        Ok(self.task.await?)
+    }
+
+    async fn release(self) -> TestResult {
+        self.admitted.await?;
+        drop(self.verdict);
+        Ok(self.task.await?)
+    }
+}
+
+fn paced() -> Gate {
+    Gate::with_signals(100, true, Arc::default(), Box::new(|| None))
+}
+
+fn key(name: &str) -> u64 {
+    family(name, "List")
+}
+
+async fn queue(
+    gate: &Gate,
+    order: &Order,
+    label: &'static str,
+    name: &str,
+    lane: Lane,
+    outcome: Option<Outcome>,
+) -> Queued {
+    let gate = gate.clone();
+    let order = Arc::clone(order);
+    let family = key(name);
+    let (announce, admitted) = oneshot::channel();
+    let (verdict, decided) = oneshot::channel();
+    let task = tokio::spawn(async move {
+        let ticket = gate.admit(family, lane).await;
+        if let Ok(mut order) = order.lock() {
+            order.push(label);
+        }
+        if announce.send(()).is_err() {
+            return;
+        }
+        match outcome {
+            Some(outcome) => ticket.settle(outcome),
+            None => match decided.await {
+                Ok(outcome) => ticket.settle(outcome),
+                Err(_) => drop(ticket),
+            },
+        }
+    });
+    tokio::task::yield_now().await;
+    Queued {
+        task,
+        admitted,
+        verdict,
+    }
+}
+
+fn seen(order: &Order) -> Vec<&'static str> {
+    order.lock().map(|order| order.clone()).unwrap_or_default()
+}
+
+type Held = (JoinHandle<()>, oneshot::Sender<Outcome>);
+
+async fn drain(handles: Vec<Queued>) -> Result<Vec<Held>, oneshot::error::RecvError> {
+    let mut held = Vec::with_capacity(handles.len());
+    for handle in handles {
+        handle.admitted.await?;
+        held.push((handle.task, handle.verdict));
+    }
+    Ok(held)
+}
+
+#[tokio::test(start_paused = true)]
+async fn unpaced_gate_admits_everything_at_once() -> TestResult {
+    let gate = Gate::unpaced();
+    let started = Instant::now();
+    for _ in 0..10_000 {
+        gate.admit(key("a"), Lane::Normal)
+            .await
+            .settle(Outcome::Empty);
+    }
+    check(started.elapsed(), Duration::ZERO)?;
+    check(gate.paces(), false)?;
+    check(gate.rate(), None)
+}
+
+#[tokio::test(start_paused = true)]
+async fn departures_are_spaced_by_the_rate_after_the_first() -> TestResult {
+    let gate = paced();
+    let order = Order::default();
+    let started = Instant::now();
+    let mut handles = Vec::new();
+    for label in ["0", "1", "2", "3", "4"] {
+        handles.push(
+            queue(
+                &gate,
+                &order,
+                label,
+                "a",
+                Lane::Normal,
+                Some(Outcome::Unknown),
+            )
+            .await,
+        );
+    }
+    check(seen(&order), vec!["0"])?;
+    drain(handles).await?;
+    check(started.elapsed(), STEP * 4)?;
+    check(seen(&order), vec!["0", "1", "2", "3", "4"])
+}
+
+#[tokio::test(start_paused = true)]
+async fn idle_time_earns_no_more_than_the_burst_allowance() -> TestResult {
+    let gate = Gate::with_signals(1_000, true, Arc::default(), Box::new(|| None));
+    gate.admit(key("a"), Lane::Normal)
+        .await
+        .settle(Outcome::Unknown);
+    tokio::time::sleep(Duration::from_secs(5)).await;
+    let order = Order::default();
+    let started = Instant::now();
+    let mut handles = Vec::new();
+    for _ in 0..26 {
+        handles.push(
+            queue(
+                &gate,
+                &order,
+                "x",
+                "a",
+                Lane::Normal,
+                Some(Outcome::Unknown),
+            )
+            .await,
+        );
+    }
+    check(seen(&order).len(), 6)?;
+    drain(handles).await?;
+    check(started.elapsed(), Duration::from_millis(20))
+}
+
+#[tokio::test(start_paused = true)]
+async fn continuations_then_probes_leave_before_the_unknown_backlog() -> TestResult {
+    let gate = paced();
+    let order = Order::default();
+    let handles = vec![
+        queue(&gate, &order, "a0", "a", Lane::Normal, None).await,
+        queue(&gate, &order, "a1", "a", Lane::Normal, None).await,
+        queue(&gate, &order, "a2", "a", Lane::Normal, None).await,
+        queue(&gate, &order, "b0", "b", Lane::Normal, None).await,
+        queue(&gate, &order, "lead", "c", Lane::Lead, None).await,
+        queue(&gate, &order, "home", "a", Lane::Home, None).await,
+    ];
+    let held = drain(handles).await?;
+    check(held.len(), 6)?;
+    check(seen(&order), vec!["a0", "lead", "a1", "b0", "home", "a2"])
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_yield_moves_the_family_backlog_ahead_of_other_probes() -> TestResult {
+    let gate = paced();
+    let order = Order::default();
+    let first = queue(&gate, &order, "a0", "a", Lane::Normal, None).await;
+    let handles = vec![
+        queue(&gate, &order, "u1", "b", Lane::Normal, None).await,
+        queue(&gate, &order, "u2", "b", Lane::Normal, None).await,
+        queue(&gate, &order, "a1", "a", Lane::Normal, None).await,
+        queue(&gate, &order, "a2", "a", Lane::Normal, None).await,
+        queue(&gate, &order, "a3", "a", Lane::Normal, None).await,
+        queue(&gate, &order, "b3", "b", Lane::Normal, None).await,
+    ];
+    first.settle(Outcome::Yielded).await?;
+    drain(handles).await?;
+    check(seen(&order), vec!["a0", "a1", "a2", "a3", "u1", "u2", "b3"])
+}
+
+#[tokio::test(start_paused = true)]
+async fn two_empty_answers_send_the_family_last_except_in_the_home_region() -> TestResult {
+    let gate = paced();
+    let order = Order::default();
+    let first = queue(&gate, &order, "e0", "e", Lane::Normal, None).await;
+    let handles = vec![
+        queue(&gate, &order, "e1", "e", Lane::Normal, Some(Outcome::Empty)).await,
+        queue(&gate, &order, "x1", "x", Lane::Normal, None).await,
+        queue(&gate, &order, "e2", "e", Lane::Normal, None).await,
+        queue(&gate, &order, "e-home", "e", Lane::Home, None).await,
+        queue(&gate, &order, "x2", "x", Lane::Normal, None).await,
+        queue(&gate, &order, "x3", "x", Lane::Normal, None).await,
+        queue(&gate, &order, "e3", "e", Lane::Normal, None).await,
+    ];
+    first.settle(Outcome::Empty).await?;
+    drain(handles).await?;
+    check(
+        seen(&order),
+        vec!["e0", "e1", "x1", "e-home", "x2", "x3", "e2", "e3"],
+    )
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_late_yield_rescues_a_family_already_judged_empty() -> TestResult {
+    let gate = paced();
+    let order = Order::default();
+    for label in ["f0", "f1"] {
+        queue(
+            &gate,
+            &order,
+            label,
+            "f",
+            Lane::Normal,
+            Some(Outcome::Empty),
+        )
+        .await
+        .release()
+        .await?;
+        tokio::time::sleep(STEP).await;
+    }
+    let home = queue(&gate, &order, "home", "f", Lane::Home, None).await;
+    let handles = vec![
+        queue(&gate, &order, "y1", "y", Lane::Normal, None).await,
+        queue(&gate, &order, "f2", "f", Lane::Normal, None).await,
+        queue(&gate, &order, "f3", "f", Lane::Normal, None).await,
+    ];
+    home.settle(Outcome::Yielded).await?;
+    drain(handles).await?;
+    check(seen(&order), vec!["f0", "f1", "home", "f2", "f3", "y1"])
+}
+
+#[tokio::test(start_paused = true)]
+async fn an_abandoned_waiter_spends_no_departure_and_frees_its_probe() -> TestResult {
+    let gate = paced();
+    let order = Order::default();
+    let started = Instant::now();
+    let first = queue(&gate, &order, "a0", "a", Lane::Normal, None).await;
+    let abandoned = queue(&gate, &order, "q1", "q", Lane::Normal, None).await;
+    let handles = vec![
+        first,
+        queue(&gate, &order, "q2", "q", Lane::Normal, None).await,
+        queue(&gate, &order, "z1", "z", Lane::Normal, None).await,
+        queue(&gate, &order, "z2", "z", Lane::Normal, None).await,
+        queue(&gate, &order, "z3", "z", Lane::Normal, None).await,
+        queue(&gate, &order, "q3", "q", Lane::Normal, None).await,
+    ];
+    abandoned.task.abort();
+    check(abandoned.task.await.is_err(), true)?;
+    drain(handles).await?;
+    check(started.elapsed(), STEP * 5)?;
+    check(seen(&order), vec!["a0", "q2", "z1", "z2", "q3", "z3"])
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_dropped_ticket_passes_its_probe_to_the_next_waiter() -> TestResult {
+    let gate = paced();
+    let order = Order::default();
+    let first = queue(&gate, &order, "p0", "p", Lane::Normal, None).await;
+    let handles = vec![
+        queue(&gate, &order, "p1", "p", Lane::Normal, None).await,
+        queue(&gate, &order, "z1", "z", Lane::Normal, None).await,
+        queue(&gate, &order, "z2", "z", Lane::Normal, None).await,
+        queue(&gate, &order, "z3", "z", Lane::Normal, None).await,
+        queue(&gate, &order, "p2", "p", Lane::Normal, None).await,
+    ];
+    first.release().await?;
+    drain(handles).await?;
+    check(seen(&order), vec!["p0", "p1", "z1", "z2", "p2", "z3"])
+}
+
+fn counting(out_step: u64, retransmit_step: u64) -> super::Feedback {
+    let calls = AtomicU64::new(0);
+    Box::new(move || {
+        let call = calls.fetch_add(1, Ordering::Relaxed);
+        Some(TcpCounters {
+            out_segments: call.saturating_mul(out_step),
+            retransmitted: call.saturating_mul(retransmit_step),
+        })
+    })
+}
+
+async fn flood(gate: &Gate, requests: usize) -> Result<Duration, oneshot::error::RecvError> {
+    let order = Order::default();
+    let started = Instant::now();
+    let mut handles = Vec::with_capacity(requests);
+    for _ in 0..requests {
+        handles.push(queue(gate, &order, "x", "a", Lane::Normal, Some(Outcome::Empty)).await);
+    }
+    drain(handles).await?;
+    Ok(started.elapsed())
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_clean_backlog_raises_the_rate_and_finishes_sooner() -> TestResult {
+    let gate = Gate::with_signals(1_000, false, Arc::default(), Box::new(|| None));
+    let elapsed = flood(&gate, 2_000).await?;
+    check(gate.rate().is_some_and(|rate| rate >= 1_351), true)?;
+    check(elapsed < Duration::from_millis(1_800), true)?;
+    check(elapsed > Duration::from_millis(1_500), true)
+}
+
+#[tokio::test(start_paused = true)]
+async fn stalled_connection_setups_lower_the_rate_under_a_backlog() -> TestResult {
+    let pressure = Arc::new(super::Pressure::default());
+    let reported = Arc::clone(&pressure);
+    let gate = Gate::with_signals(
+        1_000,
+        false,
+        pressure,
+        Box::new(move || {
+            (0..4).for_each(|_| reported.stalled());
+            None
+        }),
+    );
+    let elapsed = flood(&gate, 900).await?;
+    check(gate.rate(), Some(700))?;
+    check(elapsed > Duration::from_millis(1_100), true)
+}
+
+#[tokio::test(start_paused = true)]
+async fn retransmissions_lower_the_rate_under_a_backlog() -> TestResult {
+    let gate = Gate::with_signals(1_000, false, Arc::default(), counting(1_000, 400));
+    let elapsed = flood(&gate, 1_200).await?;
+    check(gate.rate(), Some(640))?;
+    check(elapsed > Duration::from_millis(1_400), true)
+}

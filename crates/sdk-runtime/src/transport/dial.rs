@@ -21,6 +21,8 @@ use std::sync::atomic::{AtomicU32, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
+use crate::dispatch::Pressure;
+
 use tokio::sync::Notify;
 use tokio::time::Instant;
 
@@ -644,9 +646,7 @@ impl Pace {
         tls: Duration,
         slow: bool,
         mix: &Mix,
-        bytes: u64,
     ) {
-        self.add_bytes(bytes);
         self.roll(now, mix);
         self.connected = self.connected.saturating_add(1);
         self.region_sample(host, tcp);
@@ -699,28 +699,34 @@ pub(super) struct DialGate {
     bytes_written: AtomicU64,
     turn: Arc<Turnstile>,
     mix: Arc<Mix>,
+    upstream: Option<Arc<Pressure>>,
 }
 
 impl DialGate {
-    pub(super) fn new() -> Self {
+    pub(super) fn new(upstream: Option<Arc<Pressure>>) -> Self {
         let pinned = std::env::var(RATE_VARIABLE)
             .ok()
             .and_then(|value| value.trim().parse::<u32>().ok());
-        Self::with_pace(pinned.unwrap_or(INITIAL_RATE), pinned.is_some())
+        match pinned {
+            Some(rate) => Self::with_pace(rate, true, upstream),
+            None if upstream.is_some() => Self::with_pace(MAX_RATE, true, upstream),
+            None => Self::with_pace(INITIAL_RATE, false, None),
+        }
     }
 
     #[cfg(test)]
     pub(super) fn with_rate(rate: u32) -> Self {
-        Self::with_pace(rate, false)
+        Self::with_pace(rate, false, None)
     }
 
-    fn with_pace(rate: u32, pinned: bool) -> Self {
+    fn with_pace(rate: u32, pinned: bool, upstream: Option<Arc<Pressure>>) -> Self {
         Self {
             origins: Mutex::default(),
             pace: Mutex::new(Pace::new(rate, pinned, Instant::now())),
             bytes_written: AtomicU64::new(0),
             turn: Arc::default(),
             mix: Arc::default(),
+            upstream,
         }
     }
 
@@ -815,24 +821,28 @@ impl DialGate {
         let waiting = self.turn.waiting();
         let bytes = self.bytes_written.swap(0, Ordering::Relaxed);
         lock(&self.pace).stalled(Instant::now(), host, &self.mix, waiting, failure, bytes);
+        if let Some(upstream) = &self.upstream {
+            upstream.stalled();
+        }
     }
 
     pub(super) fn sample_tcp(&self, host: &str, tcp: Duration, tls: Duration, slow: bool) {
         let waiting = self.turn.waiting();
         let bytes = self.bytes_written.swap(0, Ordering::Relaxed);
-        let mut pace = lock(&self.pace);
-        pace.waiting = waiting;
-        let stalled =
-            tls >= Duration::from_secs(1) || tls >= tcp.saturating_mul(2).saturating_add(TLS_STALL);
-        pace.sample(
-            Instant::now(),
-            host,
-            tcp,
-            tls,
-            slow || stalled,
-            &self.mix,
-            bytes,
-        );
+        let stalled = slow
+            || tls >= Duration::from_secs(1)
+            || tls >= tcp.saturating_mul(2).saturating_add(TLS_STALL);
+        {
+            let mut pace = lock(&self.pace);
+            pace.waiting = waiting;
+            pace.add_bytes(bytes);
+            pace.sample(Instant::now(), host, tcp, tls, stalled, &self.mix);
+        }
+        if (stalled || tcp >= Duration::from_secs(1))
+            && let Some(upstream) = &self.upstream
+        {
+            upstream.stalled();
+        }
     }
 
     pub(super) fn record_bytes(&self, bytes: usize) {
@@ -851,7 +861,7 @@ impl DialGate {
 
     #[cfg(test)]
     pub(super) fn pinned(rate: u32) -> Self {
-        Self::with_pace(rate, true)
+        Self::with_pace(rate, true, None)
     }
 
     #[cfg(test)]

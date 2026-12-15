@@ -13,16 +13,32 @@ impl ApiExecutor {
         &self,
         bucket: &'a Bucket,
     ) -> Result<ConcurrencyPermit<'a>, ApiError> {
+        self.acquire_window(&bucket.concurrency, bucket).await
+    }
+
+    pub(super) async fn acquire_service<'a>(
+        &self,
+        bucket: &'a Bucket,
+    ) -> Result<Option<ConcurrencyPermit<'a>>, ApiError> {
+        match bucket.service_concurrency.as_deref() {
+            Some(window) => self.acquire_window(window, bucket).await.map(Some),
+            None => Ok(None),
+        }
+    }
+
+    async fn acquire_window<'a>(
+        &self,
+        window: &'a AdaptiveConcurrency,
+        bucket: &Bucket,
+    ) -> Result<ConcurrencyPermit<'a>, ApiError> {
         loop {
-            if let Some(permit) = bucket.concurrency.try_acquire() {
+            if let Some(permit) = window.try_acquire() {
                 return Ok(permit);
             }
-            // Register for wakeups before the re-check so a release between the failed attempt
-            // and `enable` is not lost. The uncontended path above never takes the waiter lock.
-            let notified = bucket.concurrency.changed.notified();
+            let notified = window.changed.notified();
             tokio::pin!(notified);
             notified.as_mut().enable();
-            if let Some(permit) = bucket.concurrency.try_acquire() {
+            if let Some(permit) = window.try_acquire() {
                 return Ok(permit);
             }
             tokio::select! {
@@ -56,11 +72,15 @@ impl ApiExecutor {
     ) -> Result<AttemptPermit<'a>, ApiError> {
         loop {
             self.wait_until(bucket.due_at()?, bucket).await?;
+            let service = self.acquire_service(bucket).await?;
             let local = self.acquire_local(bucket).await?;
             self.ensure_running()?;
             match bucket.start(Instant::now()) {
-                Ok(()) => return Ok(AttemptPermit::new(local, &self.counters)),
-                Err(ApiError::Exhausted(_)) => drop(local),
+                Ok(()) => return Ok(AttemptPermit::new(local, service, &self.counters)),
+                Err(ApiError::Exhausted(_)) => {
+                    drop(local);
+                    drop(service);
+                }
                 Err(error) => return Err(error),
             }
         }
@@ -69,23 +89,32 @@ impl ApiExecutor {
 
 pub(super) struct AttemptPermit<'a> {
     pub(super) _local: ConcurrencyPermit<'a>,
+    pub(super) _service: Option<ConcurrencyPermit<'a>>,
     counters: &'a Counters,
 }
 
 impl<'a> AttemptPermit<'a> {
-    pub(super) fn new(local: ConcurrencyPermit<'a>, counters: &'a Counters) -> Self {
+    pub(super) fn new(
+        local: ConcurrencyPermit<'a>,
+        service: Option<ConcurrencyPermit<'a>>,
+        counters: &'a Counters,
+    ) -> Self {
         let current = increment(&counters.in_flight);
         counters
             .peak_in_flight
             .fetch_max(current, Ordering::Relaxed);
         Self {
             _local: local,
+            _service: service,
             counters,
         }
     }
 
     pub(super) fn epoch(&self) -> u64 {
         self._local.epoch
+    }
+    pub(super) fn service_epoch(&self) -> Option<u64> {
+        self._service.as_ref().map(|permit| permit.epoch)
     }
 }
 

@@ -10,6 +10,7 @@ const EVICT_BATCH: usize = 1_024;
 #[derive(Debug, Default)]
 pub(super) struct Registry {
     buckets: HashMap<String, Arc<Bucket>>,
+    service_windows: HashMap<String, Arc<AdaptiveConcurrency>>,
     learned: HashMap<String, usize>,
     retired: HashMap<String, BucketLimit>,
     budget: Option<QuotaBudget>,
@@ -22,6 +23,15 @@ struct Evicted {
 }
 
 impl ApiExecutor {
+    pub fn service_window(&self, service: &str) -> Option<ServiceWindowLimit> {
+        let registry = self.registry.lock().ok()?;
+        let window = registry.service_windows.get(service)?;
+        Some(ServiceWindowLimit {
+            concurrency_target: window.target()?,
+            in_flight: window.in_flight(),
+        })
+    }
+
     /// One snapshot for root prioritization, without adding buckets or holding
     /// locks while building work. Actual requests always recheck admission.
     pub fn cooling_buckets(&self) -> Result<std::collections::HashSet<String>, ApiError> {
@@ -102,7 +112,11 @@ impl Registry {
                 .and_then(|observation| observation.concurrency_target)
                 .and_then(|target| usize::try_from(target).ok())
         });
-        let bucket = Arc::new(Bucket::new(target, prior));
+        let service_concurrency = match service_key(key) {
+            Some(service) => Some(self.shared_window(service)?),
+            None => None,
+        };
+        let bucket = Arc::new(Bucket::new(target, prior, service_concurrency));
         if self
             .buckets
             .insert(key.to_owned(), Arc::clone(&bucket))
@@ -149,7 +163,16 @@ impl Registry {
         };
         let observation = bucket.observation(&key);
         let target = bucket.concurrency.target();
+        let service_key = service_key(&key);
         drop(bucket);
+        if let Some(service) = service_key
+            && self
+                .service_windows
+                .get(service)
+                .is_some_and(|window| Arc::strong_count(window) == 1)
+        {
+            self.service_windows.remove(service);
+        }
         self.retired
             .entry(key.clone())
             .and_modify(|retired| merge_observation(retired, &observation))
@@ -163,6 +186,27 @@ impl Registry {
             buckets: evicted.buckets.saturating_add(1),
         })
     }
+}
+
+impl Registry {
+    fn shared_window(&mut self, service: &str) -> Result<Arc<AdaptiveConcurrency>, ApiError> {
+        if let Some(window) = self.service_windows.get(service) {
+            return Ok(Arc::clone(window));
+        }
+        self.service_windows
+            .try_reserve(1)
+            .map_err(|_| ApiError::Exhausted("service window allocation failed".into()))?;
+        let window = Arc::new(AdaptiveConcurrency::service_window());
+        self.service_windows
+            .insert(service.to_owned(), Arc::clone(&window));
+        Ok(window)
+    }
+}
+
+fn service_key(key: &str) -> Option<&str> {
+    let mut slashes = key.match_indices('/').map(|(index, _)| index);
+    slashes.nth(1)?;
+    slashes.next().map_or(Some(key), |end| key.get(..end))
 }
 
 fn merge_observation(retired: &mut BucketLimit, current: &BucketLimit) {

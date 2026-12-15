@@ -16,6 +16,7 @@ pub(super) struct Resources {
     executor: ApiExecutor,
     config: SweepConfig,
     metrics: crate::metrics::Accumulators,
+    dispatch: inventory_sdk_runtime::dispatch::Gate,
     resolved: resolved_endpoints::ResolvedEndpoints,
     /// Holds the replay CA file that `config.ca_bundle` names for this value's lifetime.
     _ca_bundle: Option<tempfile::NamedTempFile>,
@@ -47,6 +48,7 @@ async fn http_endpoint_override_is_rejected_before_any_request() -> TestResult {
             statistics: StatisticsHandle::default(),
             report_transport_statistics: false,
             executor: None,
+            dispatch: inventory_sdk_runtime::dispatch::Gate::unpaced(),
         },
     )
     .await;
@@ -111,6 +113,7 @@ impl Resources {
         Ok(Self {
             home: RegionId::parse(home)?,
             client,
+            dispatch: inventory_sdk_runtime::dispatch::Gate::unpaced(),
             executor: ApiExecutor::new(ExecutorConfig {
                 max_attempts: 1,
                 ..ExecutorConfig::default()
@@ -150,6 +153,7 @@ impl Resources {
             home: &self.home,
             config: &self.config,
             metrics: &self.metrics,
+            dispatch: &self.dispatch,
             resolved_endpoints: &self.resolved,
             shutdown_grace: std::time::Duration::from_secs(30),
             _credential_source: std::marker::PhantomData,
