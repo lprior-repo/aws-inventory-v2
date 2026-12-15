@@ -127,8 +127,12 @@ async fn cancellation_preserves_registration_accounting_and_reuses_origin_slots(
 #[tokio::test(start_paused = true)]
 async fn deep_origin_backlog_precedes_a_single_waiting_origin() -> TestResult {
     let gate = Arc::new(DialGate::with_rate(MIN_RATE));
-    gate.enter("https://origin-a.test").await.connected(false);
-    gate.enter("https://origin-b.test").await.connected(false);
+    gate.enter("https://origin-a.test")
+        .await
+        .connected(false, Duration::ZERO);
+    gate.enter("https://origin-b.test")
+        .await
+        .connected(false, Duration::ZERO);
     fill_pace(&gate).await;
     let blocker = {
         let gate = Arc::clone(&gate);
@@ -142,7 +146,7 @@ async fn deep_origin_backlog_precedes_a_single_waiting_origin() -> TestResult {
         tokio::spawn(async move {
             let slot = gate.enter("https://origin-a.test").await;
             let sent = sender.send('A').is_ok();
-            slot.connected(false);
+            slot.connected(false, Duration::ZERO);
             sent
         })
     };
@@ -153,7 +157,7 @@ async fn deep_origin_backlog_precedes_a_single_waiting_origin() -> TestResult {
             tokio::spawn(async move {
                 let slot = gate.enter("https://origin-b.test").await;
                 let sent = sender.send('B').is_ok();
-                slot.connected(false);
+                slot.connected(false, Duration::ZERO);
                 sent
             })
         })
@@ -191,7 +195,9 @@ async fn deep_origin_backlog_precedes_a_single_waiting_origin() -> TestResult {
 #[tokio::test(start_paused = true)]
 async fn dropping_queued_dials_removes_all_turnstile_demand() -> TestResult {
     let gate = Arc::new(DialGate::with_rate(MIN_RATE));
-    gate.enter("https://origin-a.test").await.connected(false);
+    gate.enter("https://origin-a.test")
+        .await
+        .connected(false, Duration::ZERO);
     fill_pace(&gate).await;
     let blocker = {
         let gate = Arc::clone(&gate);
@@ -207,7 +213,7 @@ async fn dropping_queued_dials_removes_all_turnstile_demand() -> TestResult {
                 } else {
                     "https://origin-b.test"
                 };
-                gate.enter(name).await.connected(false);
+                gate.enter(name).await.connected(false, Duration::ZERO);
             })
         })
         .collect::<Vec<_>>();
@@ -275,7 +281,7 @@ async fn unknown_origin_admits_one_probe_then_http1_dials_in_parallel() -> TestR
         queued.iter().all(|dial| !dial.is_finished()),
         "a second dial left before the probe finished",
     )?;
-    probe.connected(false);
+    probe.connected(false, Duration::from_millis(100));
     for _ in 0..PARALLEL_DIALS.saturating_add(1) {
         tokio::time::advance(Duration::from_millis(1)).await;
         settled().await;
@@ -289,6 +295,42 @@ async fn unknown_origin_admits_one_probe_then_http1_dials_in_parallel() -> TestR
         dial.abort();
     }
     Ok(())
+}
+
+#[tokio::test(start_paused = true)]
+async fn sparse_http1_demand_can_reuse_the_probe_without_blocking_other_hosts() -> TestResult {
+    let gate = DialGate::with_rate(MAX_RATE);
+    let name = "https://sparse.test";
+    gate.enter(name)
+        .await
+        .connected(false, Duration::from_secs(1));
+    let start = Instant::now();
+    {
+        let replacement = gate.enter(name);
+        tokio::pin!(replacement);
+        tokio::select! {
+            biased;
+            _ = &mut replacement => return Err("spare socket left before reuse".into()),
+            other = gate.enter("https://other.test") => drop(other),
+        }
+        ensure(
+            start.elapsed() < Duration::from_millis(10),
+            "handoff took the global turn",
+        )?;
+    }
+    tokio::time::advance(Duration::from_millis(300)).await;
+    let replacement = gate.enter(name).await;
+    ensure(
+        (Duration::from_millis(400)..Duration::from_millis(410)).contains(&start.elapsed()),
+        "replacement did not use the original bounded reuse deadline",
+    )?;
+    replacement.connected(false, Duration::from_millis(20));
+    let next = Instant::now();
+    let _slot = gate.enter(name).await;
+    ensure(
+        (Duration::from_millis(40)..Duration::from_millis(50)).contains(&next.elapsed()),
+        "nearby hosts paid the maximum reuse delay",
+    )
 }
 
 #[tokio::test(start_paused = true)]
@@ -306,7 +348,9 @@ async fn other_origins_are_not_held_by_a_pending_probe() -> TestResult {
 #[tokio::test(start_paused = true)]
 async fn http2_origin_holds_queued_dials_for_the_pool_handoff() -> TestResult {
     let gate = Arc::new(DialGate::with_rate(MAX_RATE));
-    gate.enter("https://two.test").await.connected(true);
+    gate.enter("https://two.test")
+        .await
+        .connected(true, Duration::ZERO);
     let started = Instant::now();
     let waiter = {
         let gate = Arc::clone(&gate);
@@ -382,7 +426,7 @@ async fn abandoning_a_queued_dial_keeps_the_probe_exclusive() -> TestResult {
         !waiting.is_finished(),
         "dropping a queued dial released the probe's place",
     )?;
-    probe.connected(true);
+    probe.connected(true, Duration::ZERO);
     waiting.abort();
     Ok(())
 }

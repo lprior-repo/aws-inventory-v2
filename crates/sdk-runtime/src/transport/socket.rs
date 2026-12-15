@@ -668,17 +668,20 @@ where
                                 Err(error) => {
                                     trace_dial(
                                         slot.wait_duration(),
-                                        handshake.map_or(deadline::Timing {
-                                            dns: Duration::ZERO,
-                                            tcp: Duration::ZERO,
-                                            tls: Duration::ZERO,
-                                            cached_dns: false,
-                                        }, |handshake| deadline::Timing {
-                                            dns: handshake.dns,
-                                            tcp: handshake.tcp,
-                                            tls: handshake.tls,
-                                            cached_dns: handshake.cached_dns,
-                                        }),
+                                        handshake.map_or(
+                                            deadline::Timing {
+                                                dns: Duration::ZERO,
+                                                tcp: Duration::ZERO,
+                                                tls: Duration::ZERO,
+                                                cached_dns: false,
+                                            },
+                                            |handshake| deadline::Timing {
+                                                dns: handshake.dns,
+                                                tcp: handshake.tcp,
+                                                tls: handshake.tls,
+                                                cached_dns: handshake.cached_dns,
+                                            },
+                                        ),
                                         false,
                                         false,
                                     );
@@ -718,24 +721,27 @@ where
             };
             let connected = connection.connected();
             if let Some(slot) = slot {
-                let timing = handshake.map_or(deadline::Timing {
-                    dns: Duration::ZERO,
-                    tcp: Duration::ZERO,
-                    tls: Duration::ZERO,
-                    cached_dns: false,
-                }, |handshake| deadline::Timing {
-                    dns: handshake.dns,
-                    tcp: handshake.tcp,
-                    tls: handshake.tls,
-                    cached_dns: handshake.cached_dns,
-                });
+                let timing = handshake.map_or(
+                    deadline::Timing {
+                        dns: Duration::ZERO,
+                        tcp: Duration::ZERO,
+                        tls: Duration::ZERO,
+                        cached_dns: false,
+                    },
+                    |handshake| deadline::Timing {
+                        dns: handshake.dns,
+                        tcp: handshake.tcp,
+                        tls: handshake.tls,
+                        cached_dns: handshake.cached_dns,
+                    },
+                );
                 trace_dial(
                     slot.wait_duration(),
                     timing,
                     connected.is_negotiated_h2(),
                     true,
                 );
-                slot.connected(connected.is_negotiated_h2());
+                slot.connected(connected.is_negotiated_h2(), timing.tcp);
             }
             let mut extras = Extensions::new();
             connected.get_extras(&mut extras);

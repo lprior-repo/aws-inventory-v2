@@ -32,6 +32,7 @@ const PARALLEL_DIALS: usize = 8;
 /// connector returns. A queued dial waits this long for that hand-off. It is
 /// dropped if the pool serves its request first.
 const HTTP2_HANDOFF: Duration = Duration::from_millis(100);
+const MAX_HTTP1_HANDOFF: Duration = Duration::from_millis(400);
 /// The kernel retransmits an unanswered SYN after one second. A TCP connect
 /// that takes this long lost at least one.
 pub(super) const SLOW_CONNECT: Duration = Duration::from_millis(900);
@@ -56,7 +57,7 @@ pub(super) const RATE_VARIABLE: &str = "INVENTORY_DIAL_RATE";
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 enum Protocol {
     Unknown,
-    Http1,
+    Http1 { reuse_until: Instant },
     Http2,
 }
 
@@ -73,7 +74,7 @@ impl OriginState {
     fn limit(&self) -> usize {
         match self.protocol {
             Protocol::Http2 => 1,
-            Protocol::Http1 => PARALLEL_DIALS,
+            Protocol::Http1 { .. } => PARALLEL_DIALS,
             Protocol::Unknown if self.probed => PARALLEL_DIALS,
             Protocol::Unknown => 1,
         }
@@ -375,6 +376,14 @@ impl TurnWaiter {
 }
 
 impl DemandWaiter {
+    fn sparse(&self) -> bool {
+        lock(&self.turn.state)
+            .origins
+            .get(self.origin_id)
+            .and_then(Option::as_ref)
+            .is_some_and(|queue| queue.demand <= 2)
+    }
+
     fn finish(mut self) {
         self.turn.remove_demand(self.origin_id);
         self.active = false;
@@ -742,7 +751,7 @@ impl DialGate {
         let queued = Instant::now();
         let origin = self.origin(name);
         let demand = self.turn.register(Arc::clone(&origin.name)).await;
-        let multiplexed = loop {
+        let protocol = loop {
             let changed = origin.changed.notified();
             tokio::pin!(changed);
             // Register before checking so a release between the check and
@@ -752,13 +761,13 @@ impl DialGate {
                 let mut state = lock(&origin.state);
                 if state.dialing < state.limit() {
                     state.dialing = state.dialing.saturating_add(1);
-                    Some(state.protocol == Protocol::Http2)
+                    Some(state.protocol)
                 } else {
                     None
                 }
             };
-            if let Some(multiplexed) = admitted {
-                break multiplexed;
+            if let Some(protocol) = admitted {
+                break protocol;
             }
             changed.await;
         };
@@ -769,8 +778,12 @@ impl DialGate {
             settled: false,
             wait: Duration::ZERO,
         };
-        if multiplexed {
-            tokio::time::sleep(HTTP2_HANDOFF).await;
+        match protocol {
+            Protocol::Http2 => tokio::time::sleep(HTTP2_HANDOFF).await,
+            Protocol::Http1 { reuse_until } if reuse_until > Instant::now() && demand.sparse() => {
+                tokio::time::sleep_until(reuse_until).await;
+            }
+            Protocol::Unknown | Protocol::Http1 { .. } => {}
         }
         let turn = self.turn.enqueue(Arc::clone(&origin.name)).await;
         turn.wait().await;
@@ -857,11 +870,15 @@ impl DialSlot {
     }
 
     /// The dial produced a usable connection.
-    pub(super) fn connected(mut self, http2: bool) {
+    pub(super) fn connected(mut self, http2: bool, tcp: Duration) {
         self.settle(Some(if http2 {
             Protocol::Http2
         } else {
-            Protocol::Http1
+            let now = Instant::now();
+            let grace = tcp.saturating_mul(2).min(MAX_HTTP1_HANDOFF);
+            Protocol::Http1 {
+                reuse_until: now.checked_add(grace).unwrap_or(now),
+            }
         }));
     }
 
@@ -881,7 +898,7 @@ impl DialSlot {
                         state.counted = true;
                         let total = match protocol {
                             Protocol::Http2 => &self.origin.mix.http2,
-                            Protocol::Http1 | Protocol::Unknown => &self.origin.mix.http1,
+                            Protocol::Http1 { .. } | Protocol::Unknown => &self.origin.mix.http1,
                         };
                         total.fetch_add(1, Ordering::Relaxed);
                     }
