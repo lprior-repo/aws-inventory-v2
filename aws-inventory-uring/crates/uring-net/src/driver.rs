@@ -10,12 +10,14 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::task::{Context, Poll, Waker};
 use std::thread;
 
-use bytes::BytesMut;
+use bytes::{Buf, Bytes, BytesMut};
 use tokio::io::{AsyncRead, AsyncWrite, ReadBuf};
 use tokio::sync::oneshot;
 
 use crate::bufpool::{BufPoolConfig, OwnedBuf};
-use crate::reactor::{Completion, CompletionKind, ConnId, IoError, ReactorConfig, UringReactor};
+use crate::reactor::{
+    Completion, CompletionKind, ConnId, IoError, OpId, ReactorConfig, UringReactor,
+};
 
 const WAKE_PEER: SocketAddr = SocketAddr::V4(SocketAddrV4::new(Ipv4Addr::LOCALHOST, 0));
 const CONN_ERROR: &str = "uring connection error";
@@ -59,7 +61,10 @@ impl Counters {
     }
 }
 
-type ConnectReply = oneshot::Sender<Result<(ConnId, Arc<ConnShared>), IoError>>;
+struct ConnectReply {
+    sender: oneshot::Sender<Result<UringTcp, IoError>>,
+    driver: UringDriver,
+}
 
 enum Command {
     Connect {
@@ -113,15 +118,24 @@ fn lock_conn_io(lock: &Mutex<ConnIo>) -> MutexGuard<'_, ConnIo> {
 }
 
 struct ConnSend {
-    data: Vec<u8>,
-    in_ring: usize,
+    data: Bytes,
+    op: Option<OpId>,
+    queued: bool,
+}
+
+#[derive(Default)]
+enum ReadState {
+    #[default]
+    Idle,
+    Queued,
+    Armed(OpId),
 }
 
 struct DriverConn {
     shared: Arc<ConnShared>,
     tx_queue: VecDeque<Vec<u8>>,
     send: Option<ConnSend>,
-    recv_armed: bool,
+    read: ReadState,
 }
 
 impl DriverConn {
@@ -130,7 +144,7 @@ impl DriverConn {
             shared,
             tx_queue: VecDeque::new(),
             send: None,
-            recv_armed: false,
+            read: ReadState::Idle,
         }
     }
 }
@@ -145,12 +159,15 @@ struct DriverShared {
 }
 
 impl DriverShared {
-    fn dispatch(&self, command: Command) {
-        let _ = self.cmd_tx.send(command);
+    fn dispatch(&self, command: Command) -> io::Result<()> {
+        self.cmd_tx
+            .send(command)
+            .map_err(|_| io::ErrorKind::BrokenPipe)?;
         if self.sleeping.swap(false, Ordering::AcqRel) {
             let mut wake = self.wake_tx.lock().unwrap_or_else(PoisonError::into_inner);
-            let _ = wake.write(&[1]);
+            wake.write_all(&[1])?;
         }
+        Ok(())
     }
 }
 
@@ -224,10 +241,12 @@ impl UringDriver {
         let (reply_tx, reply_rx) = oneshot::channel();
         self.shared.dispatch(Command::Connect {
             addr,
-            reply: reply_tx,
-        });
-        let (conn, conn_shared) = reply_rx.await.map_err(driver_gone)??;
-        Ok(self.build_tcp(conn, conn_shared))
+            reply: ConnectReply {
+                sender: reply_tx,
+                driver: self.clone(),
+            },
+        })?;
+        reply_rx.await.map_err(driver_gone)?
     }
 
     pub async fn adopt(&self, stream: TcpStream) -> Result<UringTcp, IoError> {
@@ -237,10 +256,12 @@ impl UringDriver {
         self.shared.dispatch(Command::Adopt {
             fd,
             peer_addr,
-            reply: reply_tx,
-        });
-        let (conn, conn_shared) = reply_rx.await.map_err(driver_gone)??;
-        Ok(self.build_tcp(conn, conn_shared))
+            reply: ConnectReply {
+                sender: reply_tx,
+                driver: self.clone(),
+            },
+        })?;
+        reply_rx.await.map_err(driver_gone)?
     }
 
     fn build_tcp(&self, conn: ConnId, conn_shared: Arc<ConnShared>) -> UringTcp {
@@ -250,7 +271,7 @@ impl UringDriver {
             conn_shared,
             read_high_water: self.shared.read_high_water,
             write_high_water: self.shared.write_high_water,
-            close_sent: AtomicBool::new(false),
+            closed: false,
         }
     }
 }
@@ -275,7 +296,7 @@ pub struct UringTcp {
     conn_shared: Arc<ConnShared>,
     read_high_water: usize,
     write_high_water: usize,
-    close_sent: AtomicBool,
+    closed: bool,
 }
 
 impl UringTcp {
@@ -284,8 +305,18 @@ impl UringTcp {
         self.conn_shared.peer_addr
     }
 
-    fn queue_write(&self, cx: &mut Context<'_>, data: Vec<u8>) -> Poll<io::Result<usize>> {
-        let len = data.len();
+    fn queue_write(
+        &self,
+        cx: &mut Context<'_>,
+        len: usize,
+        copy: impl FnOnce(usize) -> Vec<u8>,
+    ) -> Poll<io::Result<usize>> {
+        if self.closed {
+            return Poll::Ready(Err(io::ErrorKind::BrokenPipe.into()));
+        }
+        if len == 0 {
+            return Poll::Ready(Ok(0));
+        }
         let mut guard = lock_conn_io(&self.conn_shared.io);
         if let Some(kind) = guard.error {
             return Poll::Ready(Err(io::Error::new(kind, CONN_ERROR)));
@@ -294,21 +325,28 @@ impl UringTcp {
             guard.write_waker = Some(cx.waker().clone());
             return Poll::Pending;
         }
+        let len = len.min(self.write_high_water.saturating_sub(guard.tx_queued));
         guard.tx_queued = guard.tx_queued.saturating_add(len);
         drop(guard);
         self.driver.dispatch(Command::Send {
             conn: self.conn,
-            data,
-        });
+            data: copy(len),
+        })?;
         Poll::Ready(Ok(len))
+    }
+
+    fn close(&mut self) -> io::Result<()> {
+        if !self.closed {
+            self.closed = true;
+            self.driver.dispatch(Command::Close { conn: self.conn })?;
+        }
+        Ok(())
     }
 }
 
 impl Drop for UringTcp {
     fn drop(&mut self) {
-        if !self.close_sent.swap(true, Ordering::AcqRel) {
-            self.driver.dispatch(Command::Close { conn: self.conn });
-        }
+        let _ = self.close();
     }
 }
 
@@ -319,6 +357,9 @@ impl AsyncRead for UringTcp {
         buf: &mut ReadBuf<'_>,
     ) -> Poll<io::Result<()>> {
         let this = self.get_mut();
+        if buf.remaining() == 0 || this.closed {
+            return Poll::Ready(Ok(()));
+        }
         let mut guard = lock_conn_io(&this.conn_shared.io);
         let take = buf.remaining().min(guard.rx.len());
         if take == 0 {
@@ -331,7 +372,7 @@ impl AsyncRead for UringTcp {
             guard.read_waker = Some(cx.waker().clone());
             drop(guard);
             this.driver
-                .dispatch(Command::ResumeRead { conn: this.conn });
+                .dispatch(Command::ResumeRead { conn: this.conn })?;
             return Poll::Pending;
         }
         let chunk = guard.rx.split_to(take);
@@ -342,7 +383,7 @@ impl AsyncRead for UringTcp {
         drop(guard);
         if resume {
             this.driver
-                .dispatch(Command::ResumeRead { conn: this.conn });
+                .dispatch(Command::ResumeRead { conn: this.conn })?;
         }
         buf.put_slice(&chunk);
         Poll::Ready(Ok(()))
@@ -355,7 +396,8 @@ impl AsyncWrite for UringTcp {
         cx: &mut Context<'_>,
         data: &[u8],
     ) -> Poll<io::Result<usize>> {
-        self.get_mut().queue_write(cx, data.to_vec())
+        self.get_mut()
+            .queue_write(cx, data.len(), |len| data[..len].to_vec())
     }
 
     fn poll_write_vectored(
@@ -364,27 +406,41 @@ impl AsyncWrite for UringTcp {
         buffers: &[IoSlice<'_>],
     ) -> Poll<io::Result<usize>> {
         let this = self.get_mut();
-        let mut data = Vec::new();
-        for buffer in buffers {
-            data.extend_from_slice(buffer);
-        }
-        this.queue_write(cx, data)
+        let len = buffers
+            .iter()
+            .fold(0usize, |n, b| n.saturating_add(b.len()));
+        this.queue_write(cx, len, |limit| {
+            let mut data = Vec::with_capacity(limit);
+            for buffer in buffers {
+                let left = limit.saturating_sub(data.len());
+                if left == 0 {
+                    break;
+                }
+                data.extend_from_slice(&buffer[..left.min(buffer.len())]);
+            }
+            data
+        })
     }
 
     fn is_write_vectored(&self) -> bool {
         true
     }
 
-    fn poll_flush(self: Pin<&mut Self>, _cx: &mut Context<'_>) -> Poll<io::Result<()>> {
-        Poll::Ready(Ok(()))
+    fn poll_flush(self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<io::Result<()>> {
+        let mut guard = lock_conn_io(&self.conn_shared.io);
+        if let Some(kind) = guard.error {
+            return Poll::Ready(Err(io::Error::new(kind, CONN_ERROR)));
+        }
+        if guard.tx_queued == 0 {
+            return Poll::Ready(Ok(()));
+        }
+        guard.write_waker = Some(cx.waker().clone());
+        Poll::Pending
     }
 
-    fn poll_shutdown(self: Pin<&mut Self>, _cx: &mut Context<'_>) -> Poll<io::Result<()>> {
-        let this = self.get_mut();
-        if !this.close_sent.swap(true, Ordering::AcqRel) {
-            this.driver.dispatch(Command::Close { conn: this.conn });
-        }
-        Poll::Ready(Ok(()))
+    fn poll_shutdown(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<io::Result<()>> {
+        std::task::ready!(self.as_mut().poll_flush(cx))?;
+        Poll::Ready(self.get_mut().close())
     }
 }
 
@@ -400,8 +456,7 @@ struct DriverState {
     starved_sends: VecDeque<ConnId>,
     counters: Arc<Counters>,
     sleeping: Arc<AtomicBool>,
-    disconnected: bool,
-    data_conns: usize,
+    fatal: Option<io::ErrorKind>,
 }
 
 fn driver_loop(
@@ -432,9 +487,18 @@ fn build_driver_state(
 ) -> Result<DriverState, IoError> {
     let read_high_water = config.read_high_water;
     let write_high_water = config.write_high_water;
+    if config.reactor.buf_pool.num_buffers < 3 || read_high_water == 0 || write_high_water == 0 {
+        return Err(IoError::InvalidConfig(
+            "driver needs wake, read and write buffers and positive watermarks".into(),
+        ));
+    }
     let mut reactor = UringReactor::new(config.reactor)?;
     let wake_conn = reactor.adopt_stream(wake_fd, WAKE_PEER)?;
-    let mut state = DriverState {
+    let wake = reactor.acquire_buf()?;
+    reactor
+        .submit_recv(wake_conn, wake)
+        .map_err(|(_, err)| err)?;
+    Ok(DriverState {
         reactor,
         read_high_water,
         write_high_water,
@@ -446,31 +510,45 @@ fn build_driver_state(
         starved_sends: VecDeque::new(),
         counters,
         sleeping,
-        disconnected: false,
-        data_conns: 0,
-    };
-    state.conns.insert(
-        wake_conn,
-        DriverConn::new(Arc::new(ConnShared::new(WAKE_PEER))),
-    );
-    state.arm_recv(wake_conn);
-    Ok(state)
+        fatal: None,
+    })
 }
 
 fn run_driver(state: &mut DriverState) {
     let mut completions: Vec<Completion> = Vec::new();
     loop {
         state.sleeping.store(true, Ordering::Release);
-        if state.drain_commands() {
+        if state.fatal.is_some() || state.drain_commands() {
             break;
         }
-        if state.reactor.run_once(1, &mut completions).is_err() {
-            break;
+        match state.reactor.run_once(1, &mut completions) {
+            Ok(_) => {}
+            Err(IoError::Os(err)) if err.kind() == io::ErrorKind::Interrupted => continue,
+            Err(err) => {
+                state.fatal = Some(io_error_kind(&err));
+                break;
+            }
         }
         state.sleeping.store(false, Ordering::Release);
         state.handle_completions(&mut completions);
         state.retry_starved();
     }
+    state.sleeping.store(false, Ordering::Release);
+    if let Some(kind) = state.fatal {
+        for dc in state.conns.values() {
+            fail(&dc.shared, kind);
+        }
+    }
+}
+
+fn fail(shared: &ConnShared, kind: io::ErrorKind) {
+    let (read, write) = {
+        let mut io = lock_conn_io(&shared.io);
+        io.error = Some(kind);
+        (io.read_waker.take(), io.write_waker.take())
+    };
+    wake_optional(read);
+    wake_optional(write);
 }
 
 impl DriverState {
@@ -478,24 +556,25 @@ impl DriverState {
         loop {
             match self.cmd_rx.try_recv() {
                 Ok(command) => self.handle_command(command),
-                Err(TryRecvError::Empty) => break,
-                Err(TryRecvError::Disconnected) => {
-                    self.disconnected = true;
-                    break;
-                }
+                Err(TryRecvError::Empty) => return false,
+                Err(TryRecvError::Disconnected) => return true,
+            }
+            if self.fatal.is_some() {
+                return true;
             }
         }
-        self.disconnected && self.data_conns == 0
     }
 
     fn handle_command(&mut self, command: Command) {
         match command {
+            Command::Connect { ref reply, .. } | Command::Adopt { ref reply, .. }
+                if reply.sender.is_closed() => {}
             Command::Connect { addr, reply } => match self.reactor.submit_connect(addr) {
                 Ok((conn, _op_id)) => {
                     self.pending_replies.insert(conn, reply);
                 }
                 Err(err) => {
-                    let _ = reply.send(Err(err));
+                    let _ = reply.sender.send(Err(err));
                 }
             },
             Command::Adopt {
@@ -504,11 +583,10 @@ impl DriverState {
                 reply,
             } => match self.reactor.adopt_stream(fd, peer_addr) {
                 Ok(conn) => {
-                    let shared = self.register_conn(conn, peer_addr);
-                    let _ = reply.send(Ok((conn, shared)));
+                    self.register_conn(conn, peer_addr, reply);
                 }
                 Err(err) => {
-                    let _ = reply.send(Err(err));
+                    let _ = reply.sender.send(Err(err));
                 }
             },
             Command::Send { conn, data } => {
@@ -517,54 +595,67 @@ impl DriverState {
                 }
                 self.pump_send(conn);
             }
-            Command::ResumeRead { conn } => {
-                let needs_arm = self.conns.get(&conn).is_some_and(|dc| !dc.recv_armed);
-                if needs_arm {
-                    self.arm_recv(conn);
-                }
-            }
-            Command::Close { conn } => {
-                let _ = self.reactor.submit_close(conn);
-                if self.conns.remove(&conn).is_some() {
-                    self.data_conns = self.data_conns.saturating_sub(1);
-                }
-            }
+            Command::ResumeRead { conn } => self.arm_recv(conn),
+            Command::Close { conn } => self.close_conn(conn),
         }
     }
 
-    fn register_conn(&mut self, conn: ConnId, peer_addr: SocketAddr) -> Arc<ConnShared> {
+    fn close_conn(&mut self, conn: ConnId) {
+        let Some(dc) = self.conns.remove(&conn) else {
+            return;
+        };
+        let receive = match dc.read {
+            ReadState::Armed(op) => Some(op),
+            _ => None,
+        };
+        for op in [receive, dc.send.and_then(|send| send.op)]
+            .into_iter()
+            .flatten()
+        {
+            if let Err(err) = self.reactor.submit_cancel(op) {
+                self.fatal = Some(io_error_kind(&err));
+            }
+        }
+        if let Err(err) = self.reactor.submit_close(conn) {
+            self.fatal = Some(io_error_kind(&err));
+        }
+    }
+
+    fn register_conn(&mut self, conn: ConnId, peer_addr: SocketAddr, reply: ConnectReply) {
         self.counters.connects.fetch_add(1, Ordering::Relaxed);
         let shared = Arc::new(ConnShared::new(peer_addr));
         self.conns
             .insert(conn, DriverConn::new(Arc::clone(&shared)));
-        self.data_conns = self.data_conns.saturating_add(1);
-        self.arm_recv(conn);
-        shared
+        let tcp = reply.driver.build_tcp(conn, shared);
+        let _ = reply.sender.send(Ok(tcp));
     }
 
-    fn arm_recv(&mut self, conn: ConnId) -> bool {
-        if self.reactor.buf_pool().available() < 2 {
-            self.starved_reads.push_back(conn);
-            return false;
+    fn arm_recv(&mut self, conn: ConnId) {
+        let Some(dc) = self.conns.get_mut(&conn) else {
+            return;
+        };
+        if !matches!(dc.read, ReadState::Idle) {
+            return;
         }
-        match self.reactor.acquire_buf() {
-            Err(_) => {
-                self.starved_reads.push_back(conn);
-                false
+        if self.reactor.buf_pool().available() >= 2 {
+            match self
+                .reactor
+                .acquire_buf()
+                .and_then(|buf| self.reactor.submit_recv(conn, buf).map_err(|(_, err)| err))
+            {
+                Ok(op) => {
+                    dc.read = ReadState::Armed(op);
+                    return;
+                }
+                Err(IoError::RingFull) => {}
+                Err(err) => {
+                    fail(&dc.shared, io_error_kind(&err));
+                    return;
+                }
             }
-            Ok(buf) => match self.reactor.submit_recv(conn, buf) {
-                Ok(_) => {
-                    if let Some(dc) = self.conns.get_mut(&conn) {
-                        dc.recv_armed = true;
-                    }
-                    true
-                }
-                Err((_, _)) => {
-                    self.starved_reads.push_back(conn);
-                    false
-                }
-            },
         }
+        dc.read = ReadState::Queued;
+        self.starved_reads.push_back(conn);
     }
 
     fn pump_send(&mut self, conn: ConnId) {
@@ -572,7 +663,11 @@ impl DriverState {
             && dc.send.is_none()
             && let Some(data) = dc.tx_queue.pop_front()
         {
-            dc.send = Some(ConnSend { data, in_ring: 0 });
+            dc.send = Some(ConnSend {
+                data: data.into(),
+                op: None,
+                queued: false,
+            });
         }
         self.submit_send_chunk(conn);
     }
@@ -580,7 +675,7 @@ impl DriverState {
     fn idle_chunk_len(&self, conn: ConnId) -> Option<usize> {
         let dc = self.conns.get(&conn)?;
         let send = dc.send.as_ref()?;
-        if send.in_ring != 0 || send.data.is_empty() {
+        if send.op.is_some() || send.queued || send.data.is_empty() {
             return None;
         }
         Some(send.data.len().min(self.reactor.buf_pool().buf_size()))
@@ -590,35 +685,33 @@ impl DriverState {
         let Some(chunk_len) = self.idle_chunk_len(conn) else {
             return;
         };
-        let Ok(mut buf) = self.reactor.acquire_buf() else {
-            self.starved_sends.push_back(conn);
+        let Some(dc) = self.conns.get_mut(&conn) else {
             return;
         };
-        let Some(send) = self.conns.get_mut(&conn).and_then(|dc| dc.send.as_mut()) else {
-            return;
-        };
-        if send.data.len() < chunk_len {
-            return;
-        }
-        if buf.extend_from_slice(&send.data[..chunk_len]).is_err() {
-            self.starved_sends.push_back(conn);
-            return;
-        }
-        send.in_ring = chunk_len;
-        match self.reactor.submit_send(conn, buf) {
-            Ok(_) => {}
-            Err((_, IoError::RingFull)) => {
-                send.in_ring = 0;
-                self.starved_sends.push_back(conn);
+        let Some(send) = dc.send.as_mut() else { return };
+        if let Ok(mut buf) = self.reactor.acquire_buf() {
+            if buf.extend_from_slice(&send.data[..chunk_len]).is_err() {
+                fail(&dc.shared, io::ErrorKind::InvalidData);
+                return;
             }
-            Err((_, _)) => {
-                send.in_ring = 0;
+            match self.reactor.submit_send(conn, buf) {
+                Ok(op) => {
+                    send.op = Some(op);
+                    return;
+                }
+                Err((_, IoError::RingFull)) => {}
+                Err((_, err)) => {
+                    fail(&dc.shared, io_error_kind(&err));
+                    return;
+                }
             }
         }
+        send.queued = true;
+        self.starved_sends.push_back(conn);
     }
 
     fn handle_completions(&mut self, completions: &mut Vec<Completion>) {
-        while let Some(completion) = completions.pop() {
+        for completion in completions.drain(..) {
             self.handle_completion(completion);
         }
     }
@@ -630,7 +723,10 @@ impl DriverState {
             CompletionKind::Send { conn, buf, result } => self.finish_send(conn, buf, result),
             CompletionKind::Close { .. } => {}
             CompletionKind::Timeout { .. } => {}
-            CompletionKind::Cancel { .. } => {}
+            CompletionKind::Cancel {
+                result: Err(err), ..
+            } => self.fatal = Some(io_error_kind(&err)),
+            CompletionKind::Cancel { result: Ok(()), .. } => {}
         }
     }
 
@@ -644,32 +740,32 @@ impl DriverState {
                     .reactor
                     .peer_addr(conn)
                     .unwrap_or_else(|| SocketAddr::from(([0, 0, 0, 1], 0)));
-                let shared = self.register_conn(conn, peer_addr);
-                let _ = reply.send(Ok((conn, shared)));
+                self.register_conn(conn, peer_addr, reply);
             }
             Err(err) => {
-                let _ = reply.send(Err(err));
+                let _ = reply.sender.send(Err(err));
             }
         }
     }
 
     fn finish_recv(&mut self, conn: ConnId, buf: OwnedBuf, result: Result<usize, IoError>) {
         if conn == self.wake_conn {
-            let woke = matches!(result, Ok(sent) if sent > 0);
-            drop(buf);
-            if woke {
-                self.counters.wakes.fetch_add(1, Ordering::Relaxed);
+            if !matches!(result, Ok(n) if n > 0) {
+                self.fatal = Some(io::ErrorKind::BrokenPipe);
+                return;
             }
-            if let Some(dc) = self.conns.get_mut(&conn) {
-                dc.recv_armed = false;
+            self.counters.wakes.fetch_add(1, Ordering::Relaxed);
+            let mut wake = buf;
+            wake.clear();
+            if let Err((_, err)) = self.reactor.submit_recv(conn, wake) {
+                self.fatal = Some(io_error_kind(&err));
             }
-            self.arm_recv(conn);
             return;
         }
         let Some(dc) = self.conns.get_mut(&conn) else {
-            drop(buf);
             return;
         };
+        dc.read = ReadState::Idle;
         match result {
             Ok(0) => {
                 let waker = {
@@ -678,7 +774,6 @@ impl DriverState {
                     io.read_waker.take()
                 };
                 wake_optional(waker);
-                dc.recv_armed = false;
             }
             Ok(sent) => {
                 let received = buf.readable();
@@ -694,18 +789,9 @@ impl DriverState {
                     io.read_waker.take()
                 };
                 wake_optional(waker);
-                dc.recv_armed = false;
             }
             Err(err) => {
-                let kind = io_error_kind(&err);
-                let wakers = {
-                    let mut io = lock_conn_io(&dc.shared.io);
-                    io.error = Some(kind);
-                    (io.read_waker.take(), io.write_waker.take())
-                };
-                wake_optional(wakers.0);
-                wake_optional(wakers.1);
-                dc.recv_armed = false;
+                fail(&dc.shared, io_error_kind(&err));
             }
         }
     }
@@ -714,6 +800,11 @@ impl DriverState {
         drop(buf);
         if let Some(dc) = self.conns.get_mut(&conn) {
             match result {
+                Ok(0) => {
+                    fail(&dc.shared, io::ErrorKind::WriteZero);
+                    dc.send = None;
+                    dc.tx_queue.clear();
+                }
                 Ok(sent) => {
                     self.counters
                         .bytes_sent
@@ -730,22 +821,15 @@ impl DriverState {
                     wake_optional(waker);
                     if let Some(send) = dc.send.as_mut() {
                         let cut = sent.min(send.data.len());
-                        send.data.drain(..cut);
-                        send.in_ring = 0;
+                        send.data.advance(cut);
+                        send.op = None;
                         if send.data.is_empty() {
                             dc.send = None;
                         }
                     }
                 }
                 Err(err) => {
-                    let kind = io_error_kind(&err);
-                    let wakers = {
-                        let mut io = lock_conn_io(&dc.shared.io);
-                        io.error = Some(kind);
-                        (io.read_waker.take(), io.write_waker.take())
-                    };
-                    wake_optional(wakers.0);
-                    wake_optional(wakers.1);
+                    fail(&dc.shared, io_error_kind(&err));
                     dc.send = None;
                     dc.tx_queue.clear();
                 }
@@ -755,14 +839,30 @@ impl DriverState {
     }
 
     fn retry_starved(&mut self) {
-        let reads: Vec<ConnId> = self.starved_reads.drain(..).collect();
-        for conn in reads {
-            self.arm_recv(conn);
+        for _ in 0..self.starved_reads.len() {
+            if self.reactor.buf_pool().available() < 2 {
+                break;
+            }
+            let Some(conn) = self.starved_reads.pop_front() else {
+                break;
+            };
+            if let Some(dc) = self.conns.get_mut(&conn)
+                && matches!(dc.read, ReadState::Queued)
+            {
+                dc.read = ReadState::Idle;
+                self.arm_recv(conn);
+            }
         }
-        let sends: Vec<ConnId> = self.starved_sends.drain(..).collect();
-        for conn in sends {
-            if self.conns.contains_key(&conn) {
-                self.pump_send(conn);
+        for _ in 0..self.starved_sends.len() {
+            if self.reactor.buf_pool().available() == 0 {
+                break;
+            }
+            let Some(conn) = self.starved_sends.pop_front() else {
+                break;
+            };
+            if let Some(send) = self.conns.get_mut(&conn).and_then(|dc| dc.send.as_mut()) {
+                send.queued = false;
+                self.submit_send_chunk(conn);
             }
         }
     }
@@ -781,226 +881,4 @@ fn io_error_kind(err: &IoError) -> io::ErrorKind {
     }
 }
 #[cfg(test)]
-mod tests {
-    use std::io::{Read, Write};
-    use std::net::{TcpListener, TcpStream};
-
-    use tokio::io::{AsyncReadExt, AsyncWriteExt};
-
-    use super::*;
-
-    const ECHO_BUF: usize = 16 * 1024;
-
-    fn io_error(err: IoError) -> io::Error {
-        match err {
-            IoError::Os(io_err) => io_err,
-            _ => io::Error::other(err.to_string()),
-        }
-    }
-
-    fn pattern(len: usize) -> Vec<u8> {
-        let mut data = Vec::with_capacity(len);
-        for i in 0..len {
-            let mixed = (((i as u64).wrapping_mul(2_654_435_761) >> 24) as u8) ^ (i as u8);
-            data.push(mixed);
-        }
-        data
-    }
-
-    fn spawn_echo_server(listener: TcpListener) {
-        thread::spawn(move || {
-            for accepted in listener.incoming() {
-                let Ok(mut stream) = accepted else {
-                    continue;
-                };
-                thread::spawn(move || {
-                    let mut buf = [0u8; ECHO_BUF];
-                    loop {
-                        match stream.read(&mut buf) {
-                            Ok(0) => break,
-                            Ok(n) => {
-                                if stream.write_all(&buf[..n]).is_err() {
-                                    break;
-                                }
-                            }
-                            Err(err) if err.kind() == io::ErrorKind::Interrupted => continue,
-                            Err(_) => break,
-                        }
-                    }
-                });
-            }
-        });
-    }
-
-    async fn echo_round_trip(
-        driver: &UringDriver,
-        addr: SocketAddr,
-        payload: &[u8],
-    ) -> Result<bool, io::Error> {
-        let mut tcp = driver.connect(addr).await.map_err(io_error)?;
-        let (mut reader, mut writer) = tokio::io::split(&mut tcp);
-        let mut echoed = vec![0u8; payload.len()];
-        let (read_result, write_result) =
-            tokio::join!(reader.read_exact(&mut echoed), writer.write_all(payload));
-        read_result?;
-        write_result?;
-        Ok(echoed == payload)
-    }
-
-    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-    async fn echo_round_trips_one_mebibyte() -> Result<(), Box<dyn std::error::Error>> {
-        let listener = TcpListener::bind("127.0.0.1:0")?;
-        let addr = listener.local_addr()?;
-        spawn_echo_server(listener);
-
-        let driver = UringDriver::start(DriverConfig::default())?;
-        let mut tcp = driver.connect(addr).await?;
-        assert_eq!(tcp.peer_addr(), addr);
-
-        let payload = pattern(1024 * 1024);
-        let (mut reader, mut writer) = tokio::io::split(&mut tcp);
-        let mut echoed = vec![0u8; payload.len()];
-        let (read_result, write_result) =
-            tokio::join!(reader.read_exact(&mut echoed), writer.write_all(&payload));
-        read_result?;
-        write_result?;
-        assert_eq!(echoed, payload);
-        Ok(())
-    }
-
-    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-    async fn peer_close_reads_end_of_stream() -> Result<(), Box<dyn std::error::Error>> {
-        let listener = TcpListener::bind("127.0.0.1:0")?;
-        let addr = listener.local_addr()?;
-        thread::spawn(move || {
-            if let Ok((mut stream, _peer)) = listener.accept() {
-                let _ = stream.write_all(b"hello");
-                let _ = stream.shutdown(std::net::Shutdown::Write);
-            }
-        });
-
-        let driver = UringDriver::start(DriverConfig::default())?;
-        let mut tcp = driver.connect(addr).await?;
-        let mut head = [0u8; 5];
-        tcp.read_exact(&mut head).await?;
-        assert_eq!(&head, b"hello");
-        let mut tail = [0u8; 16];
-        let tail_len = tcp.read(&mut tail).await?;
-        assert_eq!(tail_len, 0);
-        Ok(())
-    }
-
-    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-    async fn refused_connect_reports_error() -> Result<(), Box<dyn std::error::Error>> {
-        let listener = TcpListener::bind("127.0.0.1:0")?;
-        let addr = listener.local_addr()?;
-        drop(listener);
-
-        let driver = UringDriver::start(DriverConfig::default())?;
-        let result = driver.connect(addr).await;
-        assert!(result.is_err());
-        Ok(())
-    }
-
-    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-    async fn two_hundred_connections_echo_concurrently() -> Result<(), Box<dyn std::error::Error>> {
-        let listener = TcpListener::bind("127.0.0.1:0")?;
-        let addr = listener.local_addr()?;
-        spawn_echo_server(listener);
-
-        let driver = UringDriver::start(DriverConfig::default())?;
-        let mut tasks = Vec::with_capacity(200);
-        for index in 0..200usize {
-            let driver = driver.clone();
-            tasks.push(tokio::spawn(async move {
-                let mut payload = pattern(4096);
-                payload.rotate_left(index % 4096);
-                echo_round_trip(&driver, addr, &payload).await
-            }));
-        }
-        for task in tasks {
-            assert!(task.await??);
-        }
-        Ok(())
-    }
-
-    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-    async fn slow_reader_applies_backpressure_without_loss()
-    -> Result<(), Box<dyn std::error::Error>> {
-        let listener = TcpListener::bind("127.0.0.1:0")?;
-        let addr = listener.local_addr()?;
-        let payload = pattern(4 * 1024 * 1024);
-        let server_payload = payload.clone();
-        thread::spawn(move || {
-            if let Ok((mut stream, _peer)) = listener.accept() {
-                let _ = stream.write_all(&server_payload);
-                let _ = stream.shutdown(std::net::Shutdown::Write);
-            }
-        });
-
-        let config = DriverConfig {
-            reactor: DriverConfig::default().reactor,
-            read_high_water: 65_536,
-            write_high_water: 262_144,
-        };
-        let driver = UringDriver::start(config)?;
-        let mut tcp = driver.connect(addr).await?;
-        tokio::time::sleep(std::time::Duration::from_millis(200)).await;
-        let mut received = Vec::with_capacity(payload.len());
-        tcp.read_to_end(&mut received).await?;
-        assert_eq!(received, payload);
-        Ok(())
-    }
-
-    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-    async fn small_pool_still_serves_many_connections() -> Result<(), Box<dyn std::error::Error>> {
-        let listener = TcpListener::bind("127.0.0.1:0")?;
-        let addr = listener.local_addr()?;
-        spawn_echo_server(listener);
-
-        let config = DriverConfig {
-            reactor: ReactorConfig {
-                buf_pool: BufPoolConfig::new(8, 16_384),
-                register_buffers: false,
-                ..ReactorConfig::default()
-            },
-            read_high_water: 262_144,
-            write_high_water: 262_144,
-        };
-        let driver = UringDriver::start(config)?;
-        let mut tasks = Vec::with_capacity(64);
-        for _ in 0..64usize {
-            let driver = driver.clone();
-            tasks.push(tokio::spawn(async move {
-                echo_round_trip(&driver, addr, &pattern(64 * 1024)).await
-            }));
-        }
-        for task in tasks {
-            assert!(task.await??);
-        }
-        Ok(())
-    }
-
-    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-    async fn adopted_std_stream_echoes() -> Result<(), Box<dyn std::error::Error>> {
-        let listener = TcpListener::bind("127.0.0.1:0")?;
-        let addr = listener.local_addr()?;
-        spawn_echo_server(listener);
-
-        let driver = UringDriver::start(DriverConfig::default())?;
-        let stream = TcpStream::connect(addr)?;
-        stream.set_nonblocking(true)?;
-        let mut tcp = driver.adopt(stream).await?;
-        assert_eq!(tcp.peer_addr(), addr);
-
-        let payload = pattern(64 * 1024);
-        let (mut reader, mut writer) = tokio::io::split(&mut tcp);
-        let mut echoed = vec![0u8; payload.len()];
-        let (read_result, write_result) =
-            tokio::join!(reader.read_exact(&mut echoed), writer.write_all(&payload));
-        read_result?;
-        write_result?;
-        assert_eq!(echoed, payload);
-        Ok(())
-    }
-}
+mod tests;

@@ -324,6 +324,7 @@ pub struct UringReactor {
     #[cfg(target_os = "linux")]
     ops: HashMap<OpId, InFlightOp>,
     ready_queue: VecDeque<Completion>,
+    raw_cqes: Vec<(u64, i32)>,
     next_conn_id: u64,
     next_op_id: u64,
     pending_sqes: usize,
@@ -376,6 +377,7 @@ impl UringReactor {
             conns: HashMap::new(),
             ops: HashMap::new(),
             ready_queue: VecDeque::new(),
+            raw_cqes: Vec::new(),
             next_conn_id: 1,
             next_op_id: 1,
             pending_sqes: 0,
@@ -880,8 +882,13 @@ impl UringReactor {
         if self.pending_sqes == 0 {
             return Ok(0);
         }
-        let n = self.ring.submit()?;
-        self.pending_sqes = 0;
+        let n = loop {
+            match self.ring.submit() {
+                Err(err) if err.kind() == io::ErrorKind::Interrupted => continue,
+                result => break result?,
+            }
+        };
+        self.pending_sqes = self.pending_sqes.saturating_sub(n);
         self.sq_flushes = self.sq_flushes.saturating_add(1);
         Ok(n)
     }
@@ -907,7 +914,7 @@ impl UringReactor {
             count = count.saturating_add(1);
         }
 
-        let mut raw_cqes: Vec<(u64, i32)> = Vec::new();
+        let mut raw_cqes = std::mem::take(&mut self.raw_cqes);
         {
             let mut cq = self.ring.completion();
             let cq_bound = cq.len();
@@ -919,7 +926,7 @@ impl UringReactor {
 
         let mut callbacks: Vec<(CompletionCallback, Completion)> = Vec::new();
 
-        for (user_data, res) in raw_cqes {
+        for (user_data, res) in raw_cqes.drain(..) {
             let op_id = OpId(user_data);
             self.completed_total = self.completed_total.saturating_add(1);
             if let Some(in_flight) = self.ops.remove(&op_id) {
@@ -935,6 +942,7 @@ impl UringReactor {
             }
         }
 
+        self.raw_cqes = raw_cqes;
         for (cb, completion) in callbacks {
             cb(completion);
         }
@@ -1055,6 +1063,9 @@ impl UringReactor {
 
     #[cfg(target_os = "linux")]
     fn push_sqe(&mut self, sqe: squeue::Entry) -> Result<(), IoError> {
+        if self.pending_sqes >= self.config.sq_batch_threshold {
+            self.flush()?;
+        }
         let pushed = unsafe { self.ring.submission().push(&sqe) };
         if pushed.is_err() {
             self.flush()?;
@@ -1067,9 +1078,6 @@ impl UringReactor {
         }
         self.pending_sqes = self.pending_sqes.saturating_add(1);
         self.submitted_total = self.submitted_total.saturating_add(1);
-        if self.pending_sqes >= self.config.sq_batch_threshold {
-            self.flush()?;
-        }
         Ok(())
     }
 
