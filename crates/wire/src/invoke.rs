@@ -30,22 +30,49 @@ fn declared(catalog: Catalog<'_>, service: &str, operation: &str) -> Result<bool
     if !ServiceIr::speaks(service)? {
         return Ok(false);
     }
-    let mut operations = service.operations()?;
-    operations.try_fold(false, |found, candidate| {
-        Ok::<_, CatalogError>(found || candidate?.name()? == operation)
-    })
+    for candidate in service.operations()? {
+        if candidate?.name()? == operation {
+            return Ok(true);
+        }
+    }
+    Ok(false)
 }
 
 pub async fn invoke(
-    services: &Services,
+    services: &Services<'_>,
     context: &Context,
     service: &str,
     operation: &str,
     input: Value,
 ) -> Result<Page, SdkServiceError> {
     let call = services.call(service, operation).map_err(unsupported)?;
+    let signing_name = call.signing_name.ok_or_else(|| WireError::SigningName {
+        service: call.service.name.clone(),
+    })?;
+    dispatch(call, context, input, signing_name).await
+}
+
+pub async fn invoke_at(
+    services: &Services<'_>,
+    context: &Context,
+    service: &str,
+    operation: &str,
+    input: Value,
+    signing_name: &str,
+) -> Result<Page, SdkServiceError> {
+    let call = services.call(service, operation).map_err(unsupported)?;
+    dispatch(call, context, input, signing_name).await
+}
+
+async fn dispatch(
+    call: Call<'_>,
+    context: &Context,
+    input: Value,
+    signing_name: &str,
+) -> Result<Page, SdkServiceError> {
     let request = prepare(&call, context, &input)?;
-    let region = context.region().as_ref().to_owned();
+    drop(input);
+    let region = context.region().as_ref();
     let provider = context.credentials_provider();
     let signed = async {
         let credentials = provider
@@ -53,8 +80,14 @@ pub async fn invoke(
             .await
             .map_err(|error| SdkServiceError::dispatch_failure(Box::new(error)))?;
         let mut request = request;
-        sign::sign(call.service, &region, credentials, &mut request)
-            .map_err(SdkServiceError::dispatch_failure)?;
+        sign::sign(
+            call.service,
+            signing_name,
+            region,
+            credentials,
+            &mut request,
+        )
+        .map_err(SdkServiceError::dispatch_failure)?;
         Ok(request)
     };
     let response = context.send_signed(signed).await?;

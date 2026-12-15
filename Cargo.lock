@@ -12837,10 +12837,13 @@ name = "inventory-sweep"
 version = "0.6.0"
 dependencies = [
  "aws-credential-types",
+ "aws-smithy-runtime-api",
+ "aws-smithy-types",
  "aws-types",
  "bytes",
  "catalog-tool",
  "crossbeam-skiplist",
+ "form_urlencoded",
  "futures-util",
  "hashbrown 0.17.1",
  "http",
@@ -12849,6 +12852,7 @@ dependencies = [
  "inventory-harness",
  "inventory-sdk-runtime",
  "inventory-sdk-services",
+ "inventory-wire",
  "minicbor",
  "proptest",
  "rcgen",
@@ -12870,6 +12874,7 @@ version = "0.6.0"
 dependencies = [
  "aws-credential-types",
  "aws-sigv4",
+ "aws-smithy-cbor",
  "aws-smithy-json",
  "aws-smithy-runtime-api",
  "aws-smithy-types",
@@ -12877,6 +12882,7 @@ dependencies = [
  "aws-types",
  "bytes",
  "catalog-tool",
+ "criterion",
  "http",
  "inventory-core",
  "inventory-sdk-runtime",

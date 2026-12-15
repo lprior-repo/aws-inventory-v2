@@ -1,5 +1,6 @@
 [workspace]
 members = ["crates/core", "crates/engine", "crates/aws", "crates/sdk-codegen", "crates/sdk-runtime", "crates/wire", "crates/harness", "crates/catalog-tool", "crates/cmdb-bench", "crates/cmdb-ui", "crates/cmdb-view", "crates/sweep", "crates/graph-store", "crates/fleet-core", "crates/fleet", "crates/inventory-read", "crates/control", "crates/inventory-writer", "crates/deployment"]
+exclude = ["aws-inventory-uring"]
 resolver = "3"
 
 [workspace.package]
@@ -71,6 +72,7 @@ path = "tests/integration/main.rs"
 default = []
 sweep = ["dep:inventory-aws", "dep:inventory-sweep", "dep:inventory-writer", "dep:self_cell", "inventory-aws/sweep-credentials"]
 fleet = ["sweep", "dep:inventory-fleet"]
+sdk-clients = ["sweep", "inventory-sweep/sdk-clients"]
 memory-shadow = ["sweep", "inventory-sweep/memory-shadow"]
 
 [dependencies]

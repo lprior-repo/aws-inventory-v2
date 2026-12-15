@@ -12,7 +12,13 @@ use crate::ir::{MemberIr, ServiceIr, ShapeIr, ShapeKind};
 type TestResult<T> = Result<T, Box<dyn std::error::Error>>;
 
 type Expected = Result<Json, &'static str>;
-type ServiceCase = (&'static str, &'static str, &'static str, &'static str, Expected);
+type ServiceCase = (
+    &'static str,
+    &'static str,
+    &'static str,
+    &'static str,
+    Expected,
+);
 
 macro_rules! same {
     ($left:expr, $right:expr $(,)?) => {
@@ -42,7 +48,7 @@ static CATALOG: std::sync::LazyLock<Result<Vec<u8>, String>> = std::sync::LazyLo
     std::fs::read(path).map_err(|error| error.to_string())
 });
 
-fn services() -> TestResult<Services> {
+fn services() -> TestResult<Services<'static>> {
     let bytes = CATALOG.as_ref().map_err(String::as_str)?;
     Ok(Services::new(Catalog::open(bytes)?)?)
 }
@@ -193,7 +199,11 @@ fn dynamodb_list_tables_decodes_names_and_token() -> TestResult<()> {
         json!({"TableNames": []})
     );
     same!(
-        root(dynamodb, "ListTables", r#"{"TableNames":["a"],"TableNames":["b"]}"#)?,
+        root(
+            dynamodb,
+            "ListTables",
+            r#"{"TableNames":["a"],"TableNames":["b"]}"#
+        )?,
         json!({"TableNames": ["b"]})
     );
     Ok(())
@@ -222,7 +232,10 @@ fn dynamodb_describe_table_decodes_nested_numbers_and_timestamps() -> TestResult
             "/Table/ProvisionedThroughput/LastIncreaseDateTime",
             json!("1700000100:0"),
         ),
-        ("/Table/ProvisionedThroughput/NumberOfDecreasesToday", json!(0)),
+        (
+            "/Table/ProvisionedThroughput/NumberOfDecreasesToday",
+            json!(0),
+        ),
         ("/Table/ProvisionedThroughput/ReadCapacityUnits", json!(5)),
         ("/Table/ProvisionedThroughput/WriteCapacityUnits", json!(7)),
     ];
@@ -254,7 +267,10 @@ fn ecs_describe_clusters_decodes_aws_json_1_1() -> TestResult<()> {
         ("/clusters/0/statistics/0/value", json!("4")),
         ("/clusters/0/tags/0/key", json!("team")),
         ("/clusters/0/settings/0/name", json!("containerInsights")),
-        ("/clusters/0/capacityProviders", json!(["FARGATE", "FARGATE_SPOT"])),
+        (
+            "/clusters/0/capacityProviders",
+            json!(["FARGATE", "FARGATE_SPOT"]),
+        ),
         ("/failures/0/reason", json!("MISSING")),
     ];
     for (pointer, value) in expected {
@@ -275,9 +291,21 @@ fn nested_always_emitted_members_absent_on_the_wire_are_filled() -> TestResult<(
         .map(|member| member.name.as_ref())
         .collect::<Vec<_>>();
     holds!(emitted.contains(&"runningTasksCount"), "{emitted:?}");
-    let decoded = root(ecs, "DescribeClusters", r#"{"clusters":[{"clusterName":"main"}]}"#)?;
-    for name in ["runningTasksCount", "pendingTasksCount", "activeServicesCount"] {
-        same!(at(&decoded, &format!("/clusters/0/{name}"))?, &json!(0), "{name}");
+    let decoded = root(
+        ecs,
+        "DescribeClusters",
+        r#"{"clusters":[{"clusterName":"main"}]}"#,
+    )?;
+    for name in [
+        "runningTasksCount",
+        "pendingTasksCount",
+        "activeServicesCount",
+    ] {
+        same!(
+            at(&decoded, &format!("/clusters/0/{name}"))?,
+            &json!(0),
+            "{name}"
+        );
     }
     holds!(decoded.pointer("/clusters/0/status").is_none());
     let field = member(ecs, "Cluster", "runningTasksCount")?.field;
@@ -310,14 +338,20 @@ fn lambda_list_functions_uses_rest_json_names_and_nested_maps() -> TestResult<()
         ("/Functions/0/FunctionName", json!("resize")),
         ("/Functions/0/CodeSize", json!(1_048_576)),
         ("/Functions/0/Timeout", json!(30)),
-        ("/Functions/0/LastModified", json!("2024-05-01T10:00:00.000+0000")),
+        (
+            "/Functions/0/LastModified",
+            json!("2024-05-01T10:00:00.000+0000"),
+        ),
         (
             "/Functions/0/Environment/Variables",
             json!({"STAGE": "prod", "EMPTY": "", "quo\"te": "line\nbreak"}),
         ),
         ("/Functions/0/VpcConfig/SubnetIds", json!(["subnet-1"])),
         ("/Functions/0/VpcConfig/SecurityGroupIds", json!([])),
-        ("/Functions/0/VpcConfig/Ipv6AllowedForDualStack", json!(false)),
+        (
+            "/Functions/0/VpcConfig/Ipv6AllowedForDualStack",
+            json!(false),
+        ),
         ("/Functions/0/Layers/0/CodeSize", json!(77)),
         ("/Functions/0/TracingConfig/Mode", json!("PassThrough")),
         ("/Functions/0/Architectures", json!(["arm64"])),
@@ -344,7 +378,10 @@ fn rest_json_matches_json_names_and_epoch_or_string_timestamps() -> TestResult<(
         ("/Queues/0/CreatedAt", json!("1700000000:0")),
         ("/Queues/0/LastUpdated", json!("1700000001:500000000")),
         ("/Queues/0/ReservationPlan/ReservedSlots", json!(2)),
-        ("/Queues/0/ReservationPlan/PurchasedAt", json!("-2:500000000")),
+        (
+            "/Queues/0/ReservationPlan/PurchasedAt",
+            json!("-2:500000000"),
+        ),
     ];
     for (pointer, value) in expected {
         same!(at(&decoded, pointer)?, &value, "{pointer}");
@@ -364,9 +401,15 @@ fn dynamodb_get_item_decodes_every_attribute_value_variant() -> TestResult<()> {
     let expected = [
         ("/Item/s", json!({"S": "text"})),
         ("/Item/n", json!({"N": "12.50"})),
-        ("/Item/b", json!({"B": {"$bytes": [104, 101, 108, 108, 111]}})),
+        (
+            "/Item/b",
+            json!({"B": {"$bytes": [104, 101, 108, 108, 111]}}),
+        ),
         ("/Item/ss", json!({"SS": ["a", "b"]})),
-        ("/Item/bs", json!({"BS": [{"$bytes": [1, 2]}, {"$bytes": []}]})),
+        (
+            "/Item/bs",
+            json!({"BS": [{"$bytes": [1, 2]}, {"$bytes": []}]}),
+        ),
         ("/Item/null", json!({"NULL": true})),
         ("/Item/bool", json!({"BOOL": false})),
         (
@@ -399,9 +442,18 @@ fn union_errors_follow_the_reference() -> TestResult<()> {
         ),
         (r#"{"Item":{"a":[]}}"#, "type mismatch: expected object"),
         (r#"{"Item":{"a":null}}"#, "type mismatch: expected object"),
-        (r#"{"Item":{"a":{"SS":["x",null]}}}"#, "type mismatch: expected string"),
-        (r#"{"Item":{"a":{"B":"!!!"}}}"#, "invalid input: invalid base64: "),
-        (r#"{"Item":{"a":{"BOOL":"true"}}}"#, "type mismatch: expected boolean"),
+        (
+            r#"{"Item":{"a":{"SS":["x",null]}}}"#,
+            "type mismatch: expected string",
+        ),
+        (
+            r#"{"Item":{"a":{"B":"!!!"}}}"#,
+            "invalid input: invalid base64: ",
+        ),
+        (
+            r#"{"Item":{"a":{"BOOL":"true"}}}"#,
+            "type mismatch: expected boolean",
+        ),
     ];
     for (body, expected) in cases {
         let error = root_error(dynamodb, "GetItem", body)?;
@@ -445,10 +497,19 @@ fn bedrock_agent_get_prompt_decodes_documents_and_unions() -> TestResult<()> {
     let expected = [
         ("/createdAt", json!("1714557600:250000000")),
         ("/updatedAt", json!("1714557600:0")),
-        ("/variants/0/templateConfiguration/text/text", json!("hello")),
-        ("/variants/0/inferenceConfiguration/text/temperature", json!(tenth)),
+        (
+            "/variants/0/templateConfiguration/text/text",
+            json!("hello"),
+        ),
+        (
+            "/variants/0/inferenceConfiguration/text/temperature",
+            json!(tenth),
+        ),
         ("/variants/0/inferenceConfiguration/text/topP", json!(1.0)),
-        ("/variants/0/inferenceConfiguration/text/maxTokens", json!(256)),
+        (
+            "/variants/0/inferenceConfiguration/text/maxTokens",
+            json!(256),
+        ),
         (
             "/variants/0/additionalModelRequestFields",
             json!({"k": [1, -2, 1.5, true, null, "s", {"n": {}}], "big": 18_446_744_073_709_551_616.0_f64}),
@@ -463,14 +524,20 @@ fn bedrock_agent_get_prompt_decodes_documents_and_unions() -> TestResult<()> {
         "GetPrompt",
         r#"{"variants":[{"templateConfiguration":{"text":{"text":"t"}},"additionalModelRequestFields":null}]}"#,
     )?;
-    holds!(null.pointer("/variants/0/additionalModelRequestFields").is_none());
+    holds!(
+        null.pointer("/variants/0/additionalModelRequestFields")
+            .is_none()
+    );
     let large = root_with(
         bedrock,
         "GetPrompt",
         MemberExclusions::default(),
         r#"{"variants":[{"templateConfiguration":{"text":{"text":"t"}},"additionalModelRequestFields":[9223372036854775808]}]}"#,
     )?;
-    holds!(matches!(large, Err(DecodeError::DocumentInteger)), "{large:?}");
+    holds!(
+        matches!(large, Err(DecodeError::DocumentInteger)),
+        "{large:?}"
+    );
     Ok(())
 }
 
@@ -488,16 +555,32 @@ fn sparse_collections_keep_nulls_and_dense_collections_reject_them() -> TestResu
         ("/auditEvents/0", Json::Null),
         ("/auditEvents/1/performedTime", json!("1714557600:0")),
         ("/auditEvents/1/fields/0", Json::Null),
-        ("/auditEvents/1/fields/1/oldValue", json!({"emptyValue": {}})),
-        ("/auditEvents/1/fields/1/newValue", json!({"doubleValue": "NaN"})),
-        ("/auditEvents/1/fields/2/newValue", json!({"doubleValue": 2.0})),
-        ("/auditEvents/1/fields/3/newValue", json!({"booleanValue": true})),
+        (
+            "/auditEvents/1/fields/1/oldValue",
+            json!({"emptyValue": {}}),
+        ),
+        (
+            "/auditEvents/1/fields/1/newValue",
+            json!({"doubleValue": "NaN"}),
+        ),
+        (
+            "/auditEvents/1/fields/2/newValue",
+            json!({"doubleValue": 2.0}),
+        ),
+        (
+            "/auditEvents/1/fields/3/newValue",
+            json!({"booleanValue": true}),
+        ),
     ];
     for (pointer, value) in expected {
         same!(at(&decoded, pointer)?, &value, "{pointer}");
     }
     same!(
-        root(cases, "ListTagsForResource", r#"{"tags":{"a":null,"b":"c"}}"#)?,
+        root(
+            cases,
+            "ListTagsForResource",
+            r#"{"tags":{"a":null,"b":"c"}}"#
+        )?,
         json!({"tags": {"a": null, "b": "c"}})
     );
     let lambda = services.get("lambda")?;
@@ -552,7 +635,11 @@ fn nested_list(levels: usize) -> String {
 }
 
 fn nested_arrays(prefix: &str, levels: usize, suffix: &str) -> String {
-    format!("{prefix}{}{}{suffix}", "[".repeat(levels), "]".repeat(levels))
+    format!(
+        "{prefix}{}{}{suffix}",
+        "[".repeat(levels),
+        "]".repeat(levels)
+    )
 }
 
 #[test]
@@ -561,7 +648,12 @@ fn nesting_beyond_the_limits_is_rejected() -> TestResult<()> {
     let dynamodb = services.get("dynamodb")?;
     let shallow = root(dynamodb, "GetItem", &nested_list(8))?;
     holds!(shallow.pointer("/Item/a/L/0/L/0/L/0").is_some());
-    let deep = root_with(dynamodb, "GetItem", MemberExclusions::default(), &nested_list(40))?;
+    let deep = root_with(
+        dynamodb,
+        "GetItem",
+        MemberExclusions::default(),
+        &nested_list(40),
+    )?;
     holds!(matches!(deep, Err(DecodeError::Depth)), "{deep:?}");
     let bedrock = services.get("bedrock-agent")?;
     let prefix = r#"{"variants":[{"templateConfiguration":{"text":{"text":"t"}},"additionalModelRequestFields":"#;
@@ -584,36 +676,220 @@ fn nesting_beyond_the_limits_is_rejected() -> TestResult<()> {
 fn scalar_values_and_error_texts_follow_the_reference() -> TestResult<()> {
     let services = services()?;
     let cases: [ServiceCase; 30] = [
-        ("ecs", "Cluster", "runningTasksCount", "2147483647", Ok(json!(2_147_483_647))),
-        ("ecs", "Cluster", "runningTasksCount", "-2147483648", Ok(json!(-2_147_483_648_i64))),
-        ("ecs", "Cluster", "runningTasksCount", "2147483648", Err("invalid input: value out of range for integer")),
-        ("ecs", "Cluster", "runningTasksCount", "1.0", Err("type mismatch: expected integer, found floating-point number")),
-        ("ecs", "Cluster", "runningTasksCount", "1e2", Err("type mismatch: expected integer, found floating-point number")),
-        ("ecs", "Cluster", "runningTasksCount", "\"1\"", Err("type mismatch: expected integer")),
-        ("ecs", "Cluster", "runningTasksCount", "null", Err("type mismatch: expected integer")),
-        ("dynamodb", "TableDescription", "ItemCount", "9223372036854775807", Ok(json!(i64::MAX))),
-        ("dynamodb", "TableDescription", "ItemCount", "-9223372036854775808", Ok(json!(i64::MIN))),
-        ("dynamodb", "TableDescription", "ItemCount", "9223372036854775808", Err("invalid input: number too large to fit in target type")),
-        ("dynamodb", "TableDescription", "ItemCount", "18446744073709551616", Err("type mismatch: expected integer, found floating-point number")),
-        ("dynamodb", "TableDescription", "TableName", "\"a\\u00e9\\ud83d\\ude00\\/\"", Ok(json!("aé😀/"))),
-        ("dynamodb", "TableDescription", "TableName", "5", Err("type mismatch: expected string")),
-        ("dynamodb", "TableDescription", "TableName", "\"\\ud83d\"", Err("invalid input: ")),
-        ("dynamodb", "TableDescription", "TableStatus", "\"FUTURE\"", Ok(json!("FUTURE"))),
-        ("dynamodb", "TableDescription", "TableStatus", "true", Err("type mismatch: expected string")),
-        ("dynamodb", "TableDescription", "DeletionProtectionEnabled", "true", Ok(json!(true))),
-        ("dynamodb", "TableDescription", "DeletionProtectionEnabled", "0", Err("type mismatch: expected boolean")),
-        ("dynamodb", "ConsumedCapacity", "CapacityUnits", "1e400", Ok(json!("inf"))),
-        ("dynamodb", "ConsumedCapacity", "CapacityUnits", "\"-Infinity\"", Ok(json!("-inf"))),
-        ("dynamodb", "ConsumedCapacity", "CapacityUnits", "\"1.5\"", Err("type mismatch: only `Infinity`, `-Infinity`, `NaN` can represent a float as a string but found `1.5`")),
-        ("dynamodb", "ConsumedCapacity", "CapacityUnits", "\"abc\"", Err("invalid input: invalid float literal")),
-        ("dynamodb", "ConsumedCapacity", "CapacityUnits", "true", Err("type mismatch: expected number")),
-        ("dynamodb", "TableDescription", "CreationDateTime", "-1", Ok(json!("-1:0"))),
-        ("dynamodb", "TableDescription", "CreationDateTime", "\"2024-05-01T10:00:00Z\"", Ok(json!("1714557600:0"))),
-        ("dynamodb", "TableDescription", "CreationDateTime", "18446744073709551615", Err("invalid input: epoch-seconds value 18446744073709551615 overflows i64; cannot construct DateTime")),
-        ("dynamodb", "TableDescription", "CreationDateTime", "\"yesterday\"", Err("invalid timestamp string: ")),
-        ("dynamodb", "TableDescription", "CreationDateTime", "true", Err("type mismatch: expected timestamp")),
-        ("mediaconvert", "Queue", "CreatedAt", "\"2024-05-01T10:00:00Z\"", Err("invalid timestamp string: ")),
-        ("dynamodb", "TableDescription", "KeySchema", "{}", Err("type mismatch: expected array")),
+        (
+            "ecs",
+            "Cluster",
+            "runningTasksCount",
+            "2147483647",
+            Ok(json!(2_147_483_647)),
+        ),
+        (
+            "ecs",
+            "Cluster",
+            "runningTasksCount",
+            "-2147483648",
+            Ok(json!(-2_147_483_648_i64)),
+        ),
+        (
+            "ecs",
+            "Cluster",
+            "runningTasksCount",
+            "2147483648",
+            Err("invalid input: value out of range for integer"),
+        ),
+        (
+            "ecs",
+            "Cluster",
+            "runningTasksCount",
+            "1.0",
+            Err("type mismatch: expected integer, found floating-point number"),
+        ),
+        (
+            "ecs",
+            "Cluster",
+            "runningTasksCount",
+            "1e2",
+            Err("type mismatch: expected integer, found floating-point number"),
+        ),
+        (
+            "ecs",
+            "Cluster",
+            "runningTasksCount",
+            "\"1\"",
+            Err("type mismatch: expected integer"),
+        ),
+        (
+            "ecs",
+            "Cluster",
+            "runningTasksCount",
+            "null",
+            Err("type mismatch: expected integer"),
+        ),
+        (
+            "dynamodb",
+            "TableDescription",
+            "ItemCount",
+            "9223372036854775807",
+            Ok(json!(i64::MAX)),
+        ),
+        (
+            "dynamodb",
+            "TableDescription",
+            "ItemCount",
+            "-9223372036854775808",
+            Ok(json!(i64::MIN)),
+        ),
+        (
+            "dynamodb",
+            "TableDescription",
+            "ItemCount",
+            "9223372036854775808",
+            Err("invalid input: number too large to fit in target type"),
+        ),
+        (
+            "dynamodb",
+            "TableDescription",
+            "ItemCount",
+            "18446744073709551616",
+            Err("type mismatch: expected integer, found floating-point number"),
+        ),
+        (
+            "dynamodb",
+            "TableDescription",
+            "TableName",
+            "\"a\\u00e9\\ud83d\\ude00\\/\"",
+            Ok(json!("aé😀/")),
+        ),
+        (
+            "dynamodb",
+            "TableDescription",
+            "TableName",
+            "5",
+            Err("type mismatch: expected string"),
+        ),
+        (
+            "dynamodb",
+            "TableDescription",
+            "TableName",
+            "\"\\ud83d\"",
+            Err("invalid input: "),
+        ),
+        (
+            "dynamodb",
+            "TableDescription",
+            "TableStatus",
+            "\"FUTURE\"",
+            Ok(json!("FUTURE")),
+        ),
+        (
+            "dynamodb",
+            "TableDescription",
+            "TableStatus",
+            "true",
+            Err("type mismatch: expected string"),
+        ),
+        (
+            "dynamodb",
+            "TableDescription",
+            "DeletionProtectionEnabled",
+            "true",
+            Ok(json!(true)),
+        ),
+        (
+            "dynamodb",
+            "TableDescription",
+            "DeletionProtectionEnabled",
+            "0",
+            Err("type mismatch: expected boolean"),
+        ),
+        (
+            "dynamodb",
+            "ConsumedCapacity",
+            "CapacityUnits",
+            "1e400",
+            Ok(json!("inf")),
+        ),
+        (
+            "dynamodb",
+            "ConsumedCapacity",
+            "CapacityUnits",
+            "\"-Infinity\"",
+            Ok(json!("-inf")),
+        ),
+        (
+            "dynamodb",
+            "ConsumedCapacity",
+            "CapacityUnits",
+            "\"1.5\"",
+            Err(
+                "type mismatch: only `Infinity`, `-Infinity`, `NaN` can represent a float as a string but found `1.5`",
+            ),
+        ),
+        (
+            "dynamodb",
+            "ConsumedCapacity",
+            "CapacityUnits",
+            "\"abc\"",
+            Err("invalid input: invalid float literal"),
+        ),
+        (
+            "dynamodb",
+            "ConsumedCapacity",
+            "CapacityUnits",
+            "true",
+            Err("type mismatch: expected number"),
+        ),
+        (
+            "dynamodb",
+            "TableDescription",
+            "CreationDateTime",
+            "-1",
+            Ok(json!("-1:0")),
+        ),
+        (
+            "dynamodb",
+            "TableDescription",
+            "CreationDateTime",
+            "\"2024-05-01T10:00:00Z\"",
+            Ok(json!("1714557600:0")),
+        ),
+        (
+            "dynamodb",
+            "TableDescription",
+            "CreationDateTime",
+            "18446744073709551615",
+            Err(
+                "invalid input: epoch-seconds value 18446744073709551615 overflows i64; cannot construct DateTime",
+            ),
+        ),
+        (
+            "dynamodb",
+            "TableDescription",
+            "CreationDateTime",
+            "\"yesterday\"",
+            Err("invalid timestamp string: "),
+        ),
+        (
+            "dynamodb",
+            "TableDescription",
+            "CreationDateTime",
+            "true",
+            Err("type mismatch: expected timestamp"),
+        ),
+        (
+            "mediaconvert",
+            "Queue",
+            "CreatedAt",
+            "\"2024-05-01T10:00:00Z\"",
+            Err("invalid timestamp string: "),
+        ),
+        (
+            "dynamodb",
+            "TableDescription",
+            "KeySchema",
+            "{}",
+            Err("type mismatch: expected array"),
+        ),
     ];
     for (service, owner, name, body, expected) in cases {
         let decoded = payload(services.get(service)?, owner, name, body)?;
@@ -651,8 +927,13 @@ fn payload_decodes_structures_unions_and_documents() -> TestResult<()> {
     let dynamodb = services.get("dynamodb")?;
     holds!(payload(dynamodb, "DescribeTableOutput", "Table", "")??.is_none());
     holds!(payload(dynamodb, "DescribeTableOutput", "Table", " \n")??.is_none());
-    let table = payload(dynamodb, "DescribeTableOutput", "Table", r#"{"TableName":"t","ItemCount":1}"#)??
-        .ok_or("payload absent")?;
+    let table = payload(
+        dynamodb,
+        "DescribeTableOutput",
+        "Table",
+        r#"{"TableName":"t","ItemCount":1}"#,
+    )??
+    .ok_or("payload absent")?;
     same!(at(&table, "/TableName")?, &json!("t"));
     same!(at(&table, "/ItemCount")?, &json!(1));
     let ecs = services.get("ecs")?;
@@ -663,16 +944,28 @@ fn payload_decodes_structures_unions_and_documents() -> TestResult<()> {
     let item = payload(dynamodb, "AttributeValue", "M", r#"{"k":{"NULL":true}}"#)??;
     same!(item, Some(json!({"k": {"NULL": true}})));
     let bedrock = services.get("bedrock-agent")?;
-    let document = payload(bedrock, "PromptVariant", "additionalModelRequestFields", "null")??;
+    let document = payload(
+        bedrock,
+        "PromptVariant",
+        "additionalModelRequestFields",
+        "null",
+    )??;
     same!(document, Some(Json::Null));
-    let document = payload(bedrock, "PromptVariant", "additionalModelRequestFields", "[1,{\"a\":2.5}]")??;
+    let document = payload(
+        bedrock,
+        "PromptVariant",
+        "additionalModelRequestFields",
+        "[1,{\"a\":2.5}]",
+    )??;
     same!(document, Some(json!([1, {"a": 2.5}])));
     Ok(())
 }
 
 fn decode_payload_value(ecs: &ServiceIr, body: &str) -> TestResult<Json> {
     let clusters = shape(ecs, "DescribeClustersResponse")?;
-    let (_, list) = clusters.member_by_name("clusters").ok_or("clusters absent")?;
+    let (_, list) = clusters
+        .member_by_name("clusters")
+        .ok_or("clusters absent")?;
     let ShapeKind::List(list) = &ecs.shape(list.target)?.kind else {
         return Err("clusters is not a list".into());
     };
@@ -680,7 +973,9 @@ fn decode_payload_value(ecs: &ServiceIr, body: &str) -> TestResult<Json> {
     let context = DecodeContext::new(ecs, MemberExclusions::default());
     let mut decoder = super::Decoder::new(&context, body.as_bytes(), 0);
     let first = decoder.next()?;
-    let value = decoder.value(cluster, None, &first, 0)?.ok_or("null value")?;
+    let value = decoder
+        .value(cluster, None, &first, 0)?
+        .ok_or("null value")?;
     decoder.finish()?;
     render(ecs, Some(cluster), &value)
 }
@@ -693,21 +988,45 @@ fn malformed_bodies_report_reference_texts() -> TestResult<()> {
         ("[]", "type mismatch: expected object"),
         ("5", "type mismatch: expected object"),
         ("null", "type mismatch: expected object"),
-        ("{} {}", "invalid input: unexpected trailing characters after the JSON value"),
-        ("{}]", "Error at offset 2: unexpected token ']'. Expected one of '{', '[', '\"', 'null', 'true', 'false', <number>"),
-        (r#"{"TableNames":"#, "Error at offset 14: unexpected end of stream"),
-        (r#"{"TableNames":["a""#, "invalid input: unexpected end of input"),
+        (
+            "{} {}",
+            "invalid input: unexpected trailing characters after the JSON value",
+        ),
+        (
+            "{}]",
+            "Error at offset 2: unexpected token ']'. Expected one of '{', '[', '\"', 'null', 'true', 'false', <number>",
+        ),
+        (
+            r#"{"TableNames":"#,
+            "Error at offset 14: unexpected end of stream",
+        ),
+        (
+            r#"{"TableNames":["a""#,
+            "invalid input: unexpected end of input",
+        ),
         (r#"{"TableNames":{"a":1}}"#, "type mismatch: expected array"),
         (r#"{"TableNames":[1]}"#, "type mismatch: expected string"),
-        (r#"{"TableNames":[nul]}"#, "Error at offset 15: expected literal: null"),
+        (
+            r#"{"TableNames":[nul]}"#,
+            "Error at offset 15: expected literal: null",
+        ),
     ];
     for (body, expected) in cases {
-        same!(root_error(dynamodb, "ListTables", body)?, expected, "{body}");
+        same!(
+            root_error(dynamodb, "ListTables", body)?,
+            expected,
+            "{body}"
+        );
     }
     Ok(())
 }
 
-type Case = (&'static str, &'static str, &'static str, Result<Json, &'static str>);
+type Case = (
+    &'static str,
+    &'static str,
+    &'static str,
+    Result<Json, &'static str>,
+);
 
 fn check(service: &ServiceIr, cases: &[Case]) -> TestResult<()> {
     for (owner, name, body, expected) in cases {
@@ -739,37 +1058,137 @@ fn legacy_dialect_scalars_follow_the_generated_token_deserializers() -> TestResu
         ("Variant", "integerValue", "5.0", Ok(json!(5))),
         ("Variant", "integerValue", "-1e2", Ok(json!(-100))),
         ("Variant", "integerValue", "1.5", Err("invalid number")),
-        ("Variant", "integerValue", "2147483648", Err("invalid number")),
+        (
+            "Variant",
+            "integerValue",
+            "2147483648",
+            Err("invalid number"),
+        ),
         ("Variant", "integerValue", "\"NaN\"", Err("invalid number")),
         ("Variant", "integerValue", "\"1\"", Err(string_number)),
-        ("Variant", "integerValue", "true", Err("failed to parse JSON: expected ValueString, ValueNumber, or ValueNull")),
-        ("GetInterpolatedAssetPropertyValuesRequest", "intervalInSeconds", "9223372036854775807", Ok(json!(i64::MAX))),
-        ("GetInterpolatedAssetPropertyValuesRequest", "intervalInSeconds", "9223372036854775808", Err("invalid number")),
-        ("GetInterpolatedAssetPropertyValuesRequest", "intervalInSeconds", "9223372036854775808.0", Ok(json!(i64::MAX))),
+        (
+            "Variant",
+            "integerValue",
+            "true",
+            Err("failed to parse JSON: expected ValueString, ValueNumber, or ValueNull"),
+        ),
+        (
+            "GetInterpolatedAssetPropertyValuesRequest",
+            "intervalInSeconds",
+            "9223372036854775807",
+            Ok(json!(i64::MAX)),
+        ),
+        (
+            "GetInterpolatedAssetPropertyValuesRequest",
+            "intervalInSeconds",
+            "9223372036854775808",
+            Err("invalid number"),
+        ),
+        (
+            "GetInterpolatedAssetPropertyValuesRequest",
+            "intervalInSeconds",
+            "9223372036854775808.0",
+            Ok(json!(i64::MAX)),
+        ),
         ("Variant", "doubleValue", "2", Ok(json!(2.0))),
         ("Variant", "doubleValue", "\"Infinity\"", Ok(json!("inf"))),
-        ("Variant", "doubleValue", "1e400", Err("Error at offset 0: failed to parse JSON: number must be finite")),
+        (
+            "Variant",
+            "doubleValue",
+            "1e400",
+            Err("Error at offset 0: failed to parse JSON: number must be finite"),
+        ),
         ("Variant", "booleanValue", "true", Ok(json!(true))),
-        ("Variant", "booleanValue", "1", Err("failed to parse JSON: expected ValueBool or ValueNull")),
+        (
+            "Variant",
+            "booleanValue",
+            "1",
+            Err("failed to parse JSON: expected ValueBool or ValueNull"),
+        ),
         ("Variant", "stringValue", "\"a\\nb\"", Ok(json!("a\nb"))),
-        ("Variant", "stringValue", "5", Err("failed to parse JSON: expected ValueString or ValueNull")),
-        ("Variant", "stringValue", "\"\\ud83d\"", Err("failed to unescape JSON string")),
-        ("AssetSummary", "creationDate", "1700000000.5", Ok(json!("1700000000:500000000"))),
-        ("AssetSummary", "creationDate", "1700000000", Ok(json!("1700000000:0"))),
-        ("AssetSummary", "creationDate", "\"NaN\"", Err("failed to parse JSON: NaN is not a valid epoch")),
-        ("AssetSummary", "creationDate", "\"-Infinity\"", Err("failed to parse JSON: infinity is not a valid epoch")),
-        ("AssetSummary", "creationDate", "true", Err("failed to parse JSON: expected ValueString, ValueNumber, or ValueNull")),
-        ("ImageFile", "data", "\"aGk=\"", Ok(json!({"$bytes": [104, 105]}))),
-        ("ImageFile", "data", "\"aGk\\u003d\"", Err("failed to parse JSON: failed to decode base64")),
-        ("ImageFile", "data", "7", Err("failed to parse JSON: expected ValueString or ValueNull")),
+        (
+            "Variant",
+            "stringValue",
+            "5",
+            Err("failed to parse JSON: expected ValueString or ValueNull"),
+        ),
+        (
+            "Variant",
+            "stringValue",
+            "\"\\ud83d\"",
+            Err("failed to unescape JSON string"),
+        ),
+        (
+            "AssetSummary",
+            "creationDate",
+            "1700000000.5",
+            Ok(json!("1700000000:500000000")),
+        ),
+        (
+            "AssetSummary",
+            "creationDate",
+            "1700000000",
+            Ok(json!("1700000000:0")),
+        ),
+        (
+            "AssetSummary",
+            "creationDate",
+            "\"NaN\"",
+            Err("failed to parse JSON: NaN is not a valid epoch"),
+        ),
+        (
+            "AssetSummary",
+            "creationDate",
+            "\"-Infinity\"",
+            Err("failed to parse JSON: infinity is not a valid epoch"),
+        ),
+        (
+            "AssetSummary",
+            "creationDate",
+            "true",
+            Err("failed to parse JSON: expected ValueString, ValueNumber, or ValueNull"),
+        ),
+        (
+            "ImageFile",
+            "data",
+            "\"aGk=\"",
+            Ok(json!({"$bytes": [104, 105]})),
+        ),
+        (
+            "ImageFile",
+            "data",
+            "\"aGk\\u003d\"",
+            Err("failed to parse JSON: failed to decode base64"),
+        ),
+        (
+            "ImageFile",
+            "data",
+            "7",
+            Err("failed to parse JSON: expected ValueString or ValueNull"),
+        ),
     ];
     check(sitewise, &cases)?;
     let control = services.get("bedrock-agentcore-control")?;
     holds!(control.legacy);
     let cases: [Case; 3] = [
-        ("AgentRuntimeEndpoint", "createdAt", "\"2024-05-01T10:00:00Z\"", Ok(json!("1714557600:0"))),
-        ("AgentRuntimeEndpoint", "createdAt", "1700000000", Err("failed to parse JSON: expected ValueString or ValueNull")),
-        ("AgentRuntimeEndpoint", "createdAt", "\"nope\"", Err("failed to parse JSON: failed to parse timestamp")),
+        (
+            "AgentRuntimeEndpoint",
+            "createdAt",
+            "\"2024-05-01T10:00:00Z\"",
+            Ok(json!("1714557600:0")),
+        ),
+        (
+            "AgentRuntimeEndpoint",
+            "createdAt",
+            "1700000000",
+            Err("failed to parse JSON: expected ValueString or ValueNull"),
+        ),
+        (
+            "AgentRuntimeEndpoint",
+            "createdAt",
+            "\"nope\"",
+            Err("failed to parse JSON: failed to parse timestamp"),
+        ),
     ];
     check(control, &cases)
 }
@@ -779,38 +1198,95 @@ fn legacy_dialect_containers_nulls_and_unions() -> TestResult<()> {
     let services = services()?;
     let sitewise = services.get("iotsitewise")?;
     let cases: [Case; 6] = [
-        ("AssetSummary", "hierarchies", "[{\"name\":\"n\",\"id\":null}]", Ok(json!([{"name": "n"}]))),
-        ("AssetSummary", "hierarchies", "[null]", Err("failed to parse JSON: dense list cannot contain null values")),
-        ("AssetSummary", "hierarchies", "{}", Err("failed to parse JSON: expected start array or null")),
-        ("AssetSummary", "hierarchies", "[5]", Err("failed to parse JSON: expected start object or null")),
-        ("AssetSummary", "hierarchies", "null", Err("failed to parse JSON: expected payload member value")),
-        ("AssetSummary", "hierarchies", " ", Err("failed to parse JSON: expected start array or null")),
+        (
+            "AssetSummary",
+            "hierarchies",
+            "[{\"name\":\"n\",\"id\":null}]",
+            Ok(json!([{"name": "n"}])),
+        ),
+        (
+            "AssetSummary",
+            "hierarchies",
+            "[null]",
+            Err("failed to parse JSON: dense list cannot contain null values"),
+        ),
+        (
+            "AssetSummary",
+            "hierarchies",
+            "{}",
+            Err("failed to parse JSON: expected start array or null"),
+        ),
+        (
+            "AssetSummary",
+            "hierarchies",
+            "[5]",
+            Err("failed to parse JSON: expected start object or null"),
+        ),
+        (
+            "AssetSummary",
+            "hierarchies",
+            "null",
+            Err("failed to parse JSON: expected payload member value"),
+        ),
+        (
+            "AssetSummary",
+            "hierarchies",
+            " ",
+            Err("failed to parse JSON: expected start array or null"),
+        ),
     ];
     check(sitewise, &cases)?;
     holds!(payload(sitewise, "AssetSummary", "hierarchies", "")??.is_none());
     let control = services.get("bedrock-agentcore-control")?;
     let owner = "LlmAsAJudgeEvaluatorConfig";
     let cases: [Case; 6] = [
-        (owner, "modelConfig", "{}", Err("failed to parse JSON: Union did not contain a valid variant.")),
-        (owner, "modelConfig", "{\"bedrockEvaluatorModelConfig\":null}", Err("failed to parse JSON: Union did not contain a valid variant.")),
-        (owner, "modelConfig", "{\"bedrockEvaluatorModelConfig\":{\"modelId\":\"m\"},\"x\":1}", Err("failed to parse JSON: encountered mixed variants in union")),
-        (owner, "modelConfig", "[]", Err("failed to parse JSON: expected start object or null")),
+        (
+            owner,
+            "modelConfig",
+            "{}",
+            Err("failed to parse JSON: Union did not contain a valid variant."),
+        ),
+        (
+            owner,
+            "modelConfig",
+            "{\"bedrockEvaluatorModelConfig\":null}",
+            Err("failed to parse JSON: Union did not contain a valid variant."),
+        ),
+        (
+            owner,
+            "modelConfig",
+            "{\"bedrockEvaluatorModelConfig\":{\"modelId\":\"m\"},\"x\":1}",
+            Err("failed to parse JSON: encountered mixed variants in union"),
+        ),
+        (
+            owner,
+            "modelConfig",
+            "[]",
+            Err("failed to parse JSON: expected start object or null"),
+        ),
         (
             owner,
             "modelConfig",
             "{\"x\":null,\"__type\":{\"a\":1},\"bedrockEvaluatorModelConfig\":{\"modelId\":\"m\",\"inferenceConfig\":null,\"additionalModelRequestFields\":null}}",
-            Ok(json!({"bedrockEvaluatorModelConfig": {"modelId": "m", "additionalModelRequestFields": null}})),
+            Ok(
+                json!({"bedrockEvaluatorModelConfig": {"modelId": "m", "additionalModelRequestFields": null}}),
+            ),
         ),
         (
             owner,
             "modelConfig",
             "{\"bedrockEvaluatorModelConfig\":{\"modelId\":\"m\",\"additionalModelRequestFields\":{\"k\":[1,1.5]}}}",
-            Ok(json!({"bedrockEvaluatorModelConfig": {"modelId": "m", "additionalModelRequestFields": {"k": [1, 1.5]}}})),
+            Ok(
+                json!({"bedrockEvaluatorModelConfig": {"modelId": "m", "additionalModelRequestFields": {"k": [1, 1.5]}}}),
+            ),
         ),
     ];
     check(control, &cases)?;
     let unknown = payload(control, owner, "modelConfig", "{\"future\":[1]}")?;
-    holds!(matches!(unknown, Err(DecodeError::UnknownUnion(_))), "{unknown:?}");
+    holds!(
+        matches!(unknown, Err(DecodeError::UnknownUnion(_))),
+        "{unknown:?}"
+    );
     Ok(())
 }
 
@@ -820,28 +1296,67 @@ fn legacy_dialect_root_bodies_and_error_texts() -> TestResult<()> {
     let sitewise = services.get("iotsitewise")?;
     same!(root(sitewise, "ListAssets", "")?, json!({}));
     same!(
-        root(sitewise, "ListAssets", r#"{"assetSummaries":null,"nextToken":null,"future":{"a":[1]}}"#)?,
+        root(
+            sitewise,
+            "ListAssets",
+            r#"{"assetSummaries":null,"nextToken":null,"future":{"a":[1]}}"#
+        )?,
         json!({})
     );
     same!(
-        root(sitewise, "ListAssets", r#"{"assetSummaries":[],"nextToken":"n","NextToken":"x"}"#)?,
+        root(
+            sitewise,
+            "ListAssets",
+            r#"{"assetSummaries":[],"nextToken":"n","NextToken":"x"}"#
+        )?,
         json!({"assetSummaries": [], "nextToken": "n"})
     );
     let cases = [
         (" ", "failed to parse JSON: expected StartObject"),
-        (" []", "Error at offset 1: failed to parse JSON: expected StartObject"),
-        ("null", "Error at offset 0: failed to parse JSON: expected StartObject"),
-        ("{} {}", "failed to parse JSON: found more JSON tokens after completing parsing"),
-        ("{}]", "failed to parse JSON: found more JSON tokens after completing parsing"),
-        (r#"{"nextToken":"#, "Error at offset 13: unexpected end of stream"),
-        (r#"{"future":"#, "Error at offset 10: unexpected end of stream"),
-        (r#"{"assetSummaries":[{"name":"n"}"#, "failed to parse JSON: expected start object or null"),
+        (
+            " []",
+            "Error at offset 1: failed to parse JSON: expected StartObject",
+        ),
+        (
+            "null",
+            "Error at offset 0: failed to parse JSON: expected StartObject",
+        ),
+        (
+            "{} {}",
+            "failed to parse JSON: found more JSON tokens after completing parsing",
+        ),
+        (
+            "{}]",
+            "failed to parse JSON: found more JSON tokens after completing parsing",
+        ),
+        (
+            r#"{"nextToken":"#,
+            "Error at offset 13: unexpected end of stream",
+        ),
+        (
+            r#"{"future":"#,
+            "Error at offset 10: unexpected end of stream",
+        ),
+        (
+            r#"{"assetSummaries":[{"name":"n"}"#,
+            "failed to parse JSON: expected start object or null",
+        ),
         (r#"{"future":[1"#, "failed to parse JSON: expected value"),
-        (r#"{"nextToken":5}"#, "failed to parse JSON: expected ValueString or ValueNull"),
-        (r#"{"assetSummaries":[nul]}"#, "Error at offset 19: expected literal: null"),
+        (
+            r#"{"nextToken":5}"#,
+            "failed to parse JSON: expected ValueString or ValueNull",
+        ),
+        (
+            r#"{"assetSummaries":[nul]}"#,
+            "Error at offset 19: expected literal: null",
+        ),
     ];
     for (body, expected) in cases {
-        same!(root_error(sitewise, "ListAssets", body)?, expected, "{body}");
+        same!(
+            root_error(sitewise, "ListAssets", body)?,
+            expected,
+            "{body}"
+        );
     }
     let shallow = nested_arrays(r#"{"future":"#, 512, "}");
     same!(root(sitewise, "ListAssets", &shallow)?, json!({}));

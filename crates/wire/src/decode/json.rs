@@ -168,9 +168,7 @@ impl<'a, 'b> Decoder<'a, 'b> {
             return Ok(None);
         }
         let value = match &target.kind {
-            ShapeKind::String | ShapeKind::Enum => {
-                Value::Text(string(token, legacy)?.into_owned())
-            }
+            ShapeKind::String | ShapeKind::Enum => Value::Text(string(token, legacy)?.into_owned()),
             ShapeKind::Boolean => Value::Bool(boolean(token, legacy)?),
             ShapeKind::Byte
             | ShapeKind::Short
@@ -209,11 +207,7 @@ impl<'a, 'b> Decoder<'a, 'b> {
         self.value(target, format, token, depth)
     }
 
-    fn element_format(
-        &self,
-        element: &ElementIr,
-        target: &ShapeIr,
-    ) -> Option<TimestampFormat> {
+    fn element_format(&self, element: &ElementIr, target: &ShapeIr) -> Option<TimestampFormat> {
         if self.legacy {
             element.timestamp_format.or(target.timestamp_format)
         } else {
@@ -574,8 +568,9 @@ fn integer(kind: &ShapeKind, token: &Token<'_>, legacy: bool) -> Result<i64, Dec
         return Err(mismatch("expected integer"));
     };
     let wide = match value {
-        Number::PosInt(value) => i64::try_from(*value)
-            .map_err(|_| invalid("number too large to fit in target type"))?,
+        Number::PosInt(value) => {
+            i64::try_from(*value).map_err(|_| invalid("number too large to fit in target type"))?
+        }
         Number::NegInt(value) => *value,
         Number::Float(_) => {
             return Err(mismatch("expected integer, found floating-point number"));
@@ -621,9 +616,9 @@ fn legacy_number(token: &Token<'_>) -> Result<Number, DecodeError> {
         } if !value.is_finite() => Err(located(offset.0, "number must be finite")),
         Token::ValueNumber { value, .. } => Ok(*value),
         Token::ValueString { value, offset } => {
-            let text = value.to_unescaped().map_err(|_| {
-                located(offset.0, "expected a valid string, escape was invalid")
-            })?;
+            let text = value
+                .to_unescaped()
+                .map_err(|_| located(offset.0, "expected a valid string, escape was invalid"))?;
             parse_float(&text)
                 .ok()
                 .filter(|parsed| !parsed.is_finite())

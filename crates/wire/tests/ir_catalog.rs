@@ -21,15 +21,12 @@ fn same<T: PartialEq + std::fmt::Debug>(left: &T, right: &T, label: &str) -> Tes
 }
 
 fn catalog() -> TestResult<Catalog<'static>> {
-    static BYTES: std::sync::OnceLock<Result<Vec<u8>, String>> = std::sync::OnceLock::new();
-    let bytes = BYTES
-        .get_or_init(|| {
-            let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-                .join("../../catalog/aws-api.catalog");
-            std::fs::read(path).map_err(|error| error.to_string())
-        })
-        .as_ref()
-        .map_err(Clone::clone)?;
+    static BYTES: std::sync::LazyLock<std::io::Result<Vec<u8>>> = std::sync::LazyLock::new(|| {
+        std::fs::read(
+            std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../catalog/aws-api.catalog"),
+        )
+    });
+    let bytes = BYTES.as_ref().map_err(std::io::Error::to_string)?;
     Ok(Catalog::open(bytes)?)
 }
 

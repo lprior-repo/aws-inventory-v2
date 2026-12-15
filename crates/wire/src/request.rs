@@ -1,5 +1,6 @@
 use bytes::Bytes;
 use http::header::{ACCEPT, CONTENT_LENGTH, CONTENT_TYPE};
+use http::uri::{Authority, PathAndQuery};
 use http::{HeaderMap, HeaderName, HeaderValue, Method, Request, Uri};
 use inventory_core::catalog::runtime::RuntimeProtocol;
 use inventory_core::record::Value;
@@ -31,7 +32,7 @@ pub fn build(
     members: &Members<'_>,
     endpoint: &str,
 ) -> Result<Request<Bytes>, EncodeError> {
-    let (method, parts) = match service.protocol {
+    let (method, mut parts) = match service.protocol {
         RuntimeProtocol::RestJson1 | RuntimeProtocol::RestXml => (
             operation.method.clone(),
             rest::encode(service, operation, members)?,
@@ -43,13 +44,10 @@ pub fn build(
         }
         RuntimeProtocol::RpcV2Cbor => (Method::POST, cbor(service, operation, members)?),
     };
-    let uri = uri(service, operation, members, &parts, endpoint)?;
+    let uri = uri(service, operation, members, &mut parts, endpoint)?;
     let mut request = Request::new(Bytes::from(parts.body));
     *request.method_mut() = method;
-    *request.uri_mut() = uri.parse::<Uri>().map_err(|error| WireError::Request {
-        operation: operation.name.clone(),
-        detail: error.to_string().into(),
-    })?;
+    *request.uri_mut() = uri;
     *request.headers_mut() = parts.headers;
     Ok(request)
 }
@@ -84,9 +82,11 @@ fn json(
 ) -> Result<RestParts, EncodeError> {
     let mut parts = rpc_parts("/".to_owned());
     let target = format!("{}.{}", service.target_prefix, operation.name);
-    let target = HeaderValue::from_str(&target).map_err(|error| WireError::Request {
-        operation: operation.name.clone(),
-        detail: error.to_string().into(),
+    let target = HeaderValue::from_maybe_shared(Bytes::from(target)).map_err(|error| {
+        WireError::Request {
+            operation: operation.name.clone(),
+            detail: error.to_string().into(),
+        }
     })?;
     put(&mut parts, CONTENT_TYPE.as_str(), content_type);
     parts
@@ -162,7 +162,20 @@ fn host_prefix(
             .find(|(candidate, _)| candidate.field == label.field)
             .map(|(_, value)| *value);
         match value {
-            Some(Value::Text(text)) if !text.is_empty() => prefix.push_str(text),
+            Some(Value::Text(text))
+                if !text.is_empty()
+                    && text
+                        .bytes()
+                        .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'.')) =>
+            {
+                prefix.push_str(text)
+            }
+            Some(Value::Text(text)) if !text.is_empty() => {
+                return Err(EncodeError::invalid(format!(
+                    "invalid endpoint label {}",
+                    label.name
+                )));
+            }
             _ => {
                 return Err(EncodeError::invalid(format!(
                     "{} was unset or empty but must be set as part of the endpoint prefix",
@@ -189,49 +202,77 @@ fn bucket_path(base: &str, bucket: &str) -> Result<String, EncodeError> {
     Ok(format!("{base}/{}", rest::strict(bucket)))
 }
 
-fn merge(endpoint_path: &str, target: &str) -> String {
-    if endpoint_path.is_empty() {
-        return target.to_owned();
-    }
-    let endpoint_path = endpoint_path.strip_suffix('/').unwrap_or(endpoint_path);
-    let target = target.strip_prefix('/').unwrap_or(target);
-    format!("{endpoint_path}/{target}")
-}
-
 fn uri(
     service: &ServiceIr,
     operation: &OperationIr,
     members: &Members<'_>,
-    parts: &RestParts,
+    parts: &mut RestParts,
     endpoint: &str,
-) -> Result<String, EncodeError> {
+) -> Result<Uri, EncodeError> {
     let unusable = || WireError::Endpoint {
         endpoint: endpoint.into(),
     };
+    let invalid = |error: http::uri::InvalidUri| WireError::Request {
+        operation: operation.name.clone(),
+        detail: error.to_string().into(),
+    };
     let base = endpoint.parse::<Uri>().map_err(|_| unusable())?;
-    let scheme = base.scheme_str().ok_or_else(unusable)?;
     let authority = base.authority().ok_or_else(unusable)?;
+    base.scheme().ok_or_else(unusable)?;
     let sdk_id = service.sdk_id.as_deref().unwrap_or_default();
     let mut prefix = host_prefix(service, operation, members)?;
-    if drops_endpoint_prefix(sdk_id, &prefix, endpoint) {
-        prefix.clear();
-    }
-    let path = match &parts.bucket {
-        Some(bucket) => bucket_path(base.path(), bucket)?,
-        None => base.path().to_owned(),
-    };
-    let uri = format!(
-        "{scheme}://{prefix}{authority}{}",
-        merge(&path, &parts.target)
-    );
     let account = parts
         .headers
         .get(ACCOUNT)
         .and_then(|value| value.to_str().ok());
-    Ok(match account {
-        Some(account) if sdk_id == S3_CONTROL => {
-            local_control_uri(endpoint, &uri, account).unwrap_or(uri)
+    if sdk_id == S3_CONTROL
+        && prefix.is_empty()
+        && let Some(account) = account
+    {
+        if account.len() != 12 || !account.bytes().all(|b| b.is_ascii_digit()) {
+            return Err(EncodeError::invalid("invalid S3 Control account ID"));
         }
-        _ => uri,
-    })
+        prefix.push_str(account);
+        prefix.push('.');
+    }
+    let prefixed = if prefix.is_empty() || drops_endpoint_prefix(sdk_id, &prefix, endpoint) {
+        None
+    } else {
+        prefix.push_str(authority.as_str());
+        Some(Authority::from_maybe_shared(Bytes::from(prefix)).map_err(invalid)?)
+    };
+    let path = path(
+        base.path(),
+        parts.bucket.as_deref(),
+        std::mem::take(&mut parts.target),
+    )?;
+    let path = PathAndQuery::from_maybe_shared(Bytes::from(path)).map_err(invalid)?;
+    let mut target = base.into_parts();
+    if let Some(authority) = prefixed {
+        target.authority = Some(authority);
+    }
+    target.path_and_query = Some(path);
+    let result = Uri::from_parts(target).map_err(|_| unusable())?;
+    if sdk_id == S3_CONTROL
+        && result.scheme_str() == Some("https")
+        && let Some(account) = account
+        && let Some(local) = local_control_uri(endpoint, &result.to_string(), account)
+    {
+        return Ok(local.parse().map_err(invalid)?);
+    }
+    Ok(result)
+}
+
+fn path(base: &str, bucket: Option<&str>, target: String) -> Result<String, EncodeError> {
+    let mut path = match bucket {
+        Some(bucket) => bucket_path(base, bucket)?,
+        None if base.is_empty() || base == "/" => return Ok(target),
+        None => {
+            let mut path = String::with_capacity(base.len().saturating_add(target.len()));
+            path.push_str(base.strip_suffix('/').unwrap_or(base));
+            path
+        }
+    };
+    path.push_str(&target);
+    Ok(path)
 }

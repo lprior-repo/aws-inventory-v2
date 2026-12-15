@@ -27,13 +27,30 @@ const PROTOCOLS: [(&str, RuntimeProtocol); 7] = [
     ("aws.protocols#restXml", RuntimeProtocol::RestXml),
 ];
 
-pub struct AlwaysEmitted<'a> {
-    pub service: &'a str,
-    pub shape: &'a str,
-    pub member: &'a str,
-    pub required: bool,
-    pub has_default: bool,
-    pub client_optional: bool,
+struct LayoutOverride {
+    shape: &'static str,
+    member: &'static str,
+    always: bool,
+}
+
+fn layout_overrides(service: &str) -> Vec<LayoutOverride> {
+    include_str!("../../data/always-emitted-exceptions.tsv")
+        .lines()
+        .skip(1)
+        .filter_map(|row| {
+            let (owner, fields) = row.split_once('\t')?;
+            if owner != service {
+                return None;
+            }
+            let (shape, fields) = fields.split_once('\t')?;
+            let (member, direction) = fields.split_once('\t')?;
+            Some(LayoutOverride {
+                shape,
+                member,
+                always: direction == "always",
+            })
+        })
+        .collect()
 }
 
 pub fn legacy_dialect(service: &str) -> bool {
@@ -43,17 +60,13 @@ pub fn legacy_dialect(service: &str) -> bool {
         .any(|(name, dialect)| name == service && dialect == LEGACY)
 }
 
-pub fn always_emitted(input: &AlwaysEmitted<'_>) -> bool {
-    (input.required || input.has_default) && !input.client_optional
-}
-
-struct Scope<'a> {
-    service: &'a str,
+struct Scope {
+    overrides: Vec<LayoutOverride>,
     protocol: RuntimeProtocol,
     shape_count: usize,
 }
 
-impl Scope<'_> {
+impl Scope {
     fn target(&self, target: Target) -> Result<ShapeId, WireError> {
         let index = match target {
             Target::Shape(index) => Some(index),
@@ -71,15 +84,20 @@ impl Scope<'_> {
 
 impl ServiceIr {
     pub fn speaks(service: Service<'_>) -> Result<bool, CatalogError> {
-        let declared = service.protocols()?.collect::<Result<Vec<_>, _>>()?;
-        Ok(PROTOCOLS.iter().any(|(text, _)| declared.contains(text)))
+        for protocol in service.protocols()? {
+            let protocol = protocol?;
+            if PROTOCOLS.iter().any(|(text, _)| *text == protocol) {
+                return Ok(true);
+            }
+        }
+        Ok(false)
     }
 
     pub fn compile(service: Service<'_>) -> Result<Self, WireError> {
         let name = service.name()?;
         let (protocol_text, protocol) = protocol(service, name)?;
         let scope = Scope {
-            service: name,
+            overrides: layout_overrides(name),
             protocol,
             shape_count: service.shape_count(),
         };
@@ -133,7 +151,7 @@ fn namespace(namespace: Option<XmlNamespace<'_>>) -> Option<XmlNamespaceIr> {
     })
 }
 
-fn shapes(service: Service<'_>, scope: &Scope<'_>) -> Result<Box<[ShapeIr]>, WireError> {
+fn shapes(service: Service<'_>, scope: &Scope) -> Result<Box<[ShapeIr]>, WireError> {
     let capacity = scope
         .shape_count
         .checked_add(PRELUDE_KINDS)
@@ -193,7 +211,7 @@ fn scalar_kind(kind: &str) -> ShapeKind {
     }
 }
 
-fn compile_shape(shape: Shape<'_>, scope: &Scope<'_>) -> Result<ShapeIr, WireError> {
+fn compile_shape(shape: Shape<'_>, scope: &Scope) -> Result<ShapeIr, WireError> {
     let name = shape.name()?;
     let wire = shape.wire()?;
     let members = shape
@@ -219,8 +237,16 @@ fn compile_shape(shape: Shape<'_>, scope: &Scope<'_>) -> Result<ShapeIr, WireErr
         }),
         always_emitted: defaulted(&members)?,
         by_name: order(&members, |member| member.name.as_ref())?,
-        by_json_name: order(&members, MemberIr::json_name)?,
-        by_xml_name: order(&members, MemberIr::xml_name)?,
+        by_json_name: if members.iter().any(|member| member.json_name.is_some()) {
+            order(&members, MemberIr::json_name)?
+        } else {
+            Box::default()
+        },
+        by_xml_name: if members.iter().any(|member| member.xml_name.is_some()) {
+            order(&members, MemberIr::xml_name)?
+        } else {
+            Box::default()
+        },
         members,
     })
 }
@@ -242,7 +268,7 @@ fn order<'a>(
     Ok(keyed.into_iter().map(|(_, position)| position).collect())
 }
 
-fn shape_kind(shape: Shape<'_>, scope: &Scope<'_>) -> Result<ShapeKind, WireError> {
+fn shape_kind(shape: Shape<'_>, scope: &Scope) -> Result<ShapeKind, WireError> {
     match shape.kind()? {
         "list" => {
             let element = shape.element()?.ok_or(WireError::Capacity)?;
@@ -264,11 +290,7 @@ fn shape_kind(shape: Shape<'_>, scope: &Scope<'_>) -> Result<ShapeKind, WireErro
     }
 }
 
-fn element_ir(
-    target: Target,
-    wire: WireTraits<'_>,
-    scope: &Scope<'_>,
-) -> Result<ElementIr, WireError> {
+fn element_ir(target: Target, wire: WireTraits<'_>, scope: &Scope) -> Result<ElementIr, WireError> {
     Ok(ElementIr {
         target: scope.target(target)?,
         xml_name: wire.xml_name()?.map(Into::into),
@@ -277,11 +299,7 @@ fn element_ir(
     })
 }
 
-fn compile_member(
-    member: Member<'_>,
-    shape: &str,
-    scope: &Scope<'_>,
-) -> Result<MemberIr, WireError> {
+fn compile_member(member: Member<'_>, shape: &str, scope: &Scope) -> Result<MemberIr, WireError> {
     let name = member.name()?;
     let wire = member.wire()?;
     let default = member
@@ -312,14 +330,14 @@ fn compile_member(
         required: member.required,
         client_optional,
         idempotency_token: wire.idempotency_token()?,
-        always_emitted: always_emitted(&AlwaysEmitted {
-            service: scope.service,
-            shape,
-            member: name,
-            required: member.required,
-            has_default: default.is_some(),
-            client_optional,
-        }),
+        always_emitted: scope
+            .overrides
+            .iter()
+            .find(|entry| entry.shape == shape && entry.member == name)
+            .map_or(
+                (member.required || default.is_some()) && !client_optional,
+                |entry| entry.always,
+            ),
         default,
     })
 }
@@ -369,7 +387,7 @@ fn binding(binding: HttpBinding<'_>, shape: &str, member: &str) -> Result<Bindin
 
 fn compile_operation(
     operation: Operation<'_>,
-    scope: &Scope<'_>,
+    scope: &Scope,
     shapes: &[ShapeIr],
 ) -> Result<OperationIr, WireError> {
     let name = operation.name()?;

@@ -299,7 +299,10 @@ fn structures() -> TestResult<Vec<ShapeIr>> {
     let node = vec![member(121, "Next", NODE)?, member(122, "Label", STRING)?];
     let holder = vec![
         bound(Binding::Payload, member(301, "Body", LEAF)?),
-        bound(Binding::Payload, named("Picked", member(302, "Pick", CHOICE)?)),
+        bound(
+            Binding::Payload,
+            named("Picked", member(302, "Pick", CHOICE)?),
+        ),
         bound(Binding::Payload, member(303, "Raw", STRING)?),
     ];
     let empty = vec![bound(header, member(311, "Header", STRING)?)];

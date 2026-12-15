@@ -174,9 +174,10 @@ pub fn members<'s, 'v>(
             Key::Name(_) => Err(EncodeError::invalid(unknown)),
         })
         .collect::<Result<Vec<_>, EncodeError>>()?;
-    let absent = shape.members.iter().find(|member| {
-        member.required && !fields.contains_key(&Key::Field(member.field))
-    });
+    let absent = shape
+        .members
+        .iter()
+        .find(|member| member.required && !fields.contains_key(&Key::Field(member.field)));
     match absent {
         Some(member) => Err(EncodeError::missing(member)),
         None => Ok(present),

@@ -629,11 +629,21 @@ const ROUTE53_ZONES_BODY: &str = r#"<?xml version="1.0" encoding="UTF-8"?>
 const ROUTE53_ZONES: &str = r#"{HostedZones=[{CallerReference="ref-1",Config={Comment="primary <zone>",PrivateZone=true},Id="/hostedzone/Z111111QQQQQQQ",Name="example.com.",ResourceRecordSetCount=42},{CallerReference="ref-2",Config={PrivateZone=false},Id="/hostedzone/Z222222QQQQQQQ",Name="internal.example."}],IsTruncated=false,MaxItems=100}"#;
 
 pub const REAL_CASES: &[(&str, &str, &str, &str)] = &[
-    ("ec2", "DescribeInstances", EC2_INSTANCES_BODY, EC2_INSTANCES),
+    (
+        "ec2",
+        "DescribeInstances",
+        EC2_INSTANCES_BODY,
+        EC2_INSTANCES,
+    ),
     ("ec2", "DescribeVpcs", EC2_VPCS_BODY, EC2_VPCS),
     ("iam", "ListRoles", IAM_ROLES_BODY, IAM_ROLES),
     ("sts", "GetCallerIdentity", STS_IDENTITY_BODY, STS_IDENTITY),
-    ("rds", "DescribeDBInstances", RDS_INSTANCES_BODY, RDS_INSTANCES),
+    (
+        "rds",
+        "DescribeDBInstances",
+        RDS_INSTANCES_BODY,
+        RDS_INSTANCES,
+    ),
     ("s3", "ListBuckets", S3_BUCKETS_BODY, S3_BUCKETS),
     (
         "s3",
@@ -641,7 +651,12 @@ pub const REAL_CASES: &[(&str, &str, &str, &str)] = &[
         S3_LOCATION_BODY,
         r#"{LocationConstraint="eu-west-1"}"#,
     ),
-    ("route-53", "ListHostedZones", ROUTE53_ZONES_BODY, ROUTE53_ZONES),
+    (
+        "route-53",
+        "ListHostedZones",
+        ROUTE53_ZONES_BODY,
+        ROUTE53_ZONES,
+    ),
 ];
 
 pub const CLOUDFRONT_BODY: &str = r#"<?xml version="1.0" encoding="UTF-8"?>

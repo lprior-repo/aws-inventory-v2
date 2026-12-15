@@ -12,7 +12,6 @@ use aws_smithy_runtime_api::client::identity::Identity;
 use bytes::Bytes;
 use http::Request;
 
-use crate::WireError;
 use crate::ir::ServiceIr;
 
 pub const S3: &str = "S3";
@@ -23,7 +22,7 @@ fn settings(service: &ServiceIr) -> SigningSettings {
     let object_store = sdk_id == Some(S3);
     let hashed = object_store || sdk_id == Some(S3_CONTROL);
     let mut settings = SigningSettings::default();
-    settings.percent_encoding_mode = if object_store {
+    settings.percent_encoding_mode = if hashed {
         PercentEncodingMode::Single
     } else {
         PercentEncodingMode::Double
@@ -45,22 +44,17 @@ fn settings(service: &ServiceIr) -> SigningSettings {
 
 pub fn sign(
     service: &ServiceIr,
+    signing_name: &str,
     region: &str,
     credentials: Credentials,
     request: &mut Request<Bytes>,
 ) -> Result<(), BoxError> {
-    let name = service
-        .signing_name
-        .as_deref()
-        .ok_or_else(|| WireError::SigningName {
-            service: service.name.clone(),
-        })?;
     let identity = Identity::from(credentials);
     let params = SigningParams::V4(
         v4::SigningParams::builder()
             .identity(&identity)
             .region(region)
-            .name(name)
+            .name(signing_name)
             .time(SystemTime::now())
             .settings(settings(service))
             .build()?,

@@ -2,7 +2,7 @@ use std::collections::BTreeSet;
 use std::sync::OnceLock;
 
 use inventory_core::catalog::runtime::{
-    CallablePlan, PlanPurpose, RuntimeCatalog, RuntimeProtocol, TagPlan,
+    CallablePlan, PlanPurpose, RequestRouting, RuntimeCatalog, RuntimeProtocol, TagPlan,
 };
 use inventory_core::catalog::{Catalog, Service};
 use inventory_core::record::{FieldId, MemberExclusions};
@@ -13,6 +13,7 @@ use crate::ir::{Binding, MemberIr, OperationIr, ServiceIr};
 
 #[derive(Clone, Debug, Default)]
 pub struct Gate {
+    signing_override: Option<&'static str>,
     exclusions: MemberExclusions,
     snapshots: Box<[FieldId]>,
     completion: Option<FieldId>,
@@ -29,24 +30,30 @@ pub struct Presence {
 pub struct Call<'a> {
     pub service: &'a ServiceIr,
     pub operation: &'a OperationIr,
+    pub signing_name: Option<&'a str>,
     pub exclusions: MemberExclusions,
     pub presence: Option<&'a Presence>,
 }
 
 struct Compiled {
     service: ServiceIr,
-    presence: Box<[Option<Presence>]>,
+    gates: Box<[Option<CompiledGate>]>,
 }
 
-struct Slot {
-    name: &'static str,
-    service: Service<'static>,
+struct CompiledGate {
+    index: usize,
+    presence: Option<Presence>,
+}
+
+struct Slot<'catalog> {
+    name: &'catalog str,
+    service: Service<'catalog>,
     gates: Vec<(Box<str>, Gate)>,
     compiled: OnceLock<Result<Compiled, WireError>>,
 }
 
-pub struct Services {
-    slots: Box<[Slot]>,
+pub struct Services<'catalog> {
+    slots: Box<[Slot<'catalog>]>,
 }
 
 impl Gate {
@@ -62,6 +69,11 @@ impl Gate {
             .chain(endpoint)
             .collect::<BTreeSet<_>>();
         Self {
+            signing_override: match plan.routing() {
+                RequestRouting::S3ExpressControl => Some("s3express"),
+                RequestRouting::S3Outposts => Some("s3-outposts"),
+                _ => None,
+            },
             exclusions: plan.excluded_members(),
             snapshots: snapshots.into_iter().collect(),
             completion: plan
@@ -127,26 +139,29 @@ fn root(tags: &TagPlan) -> Option<FieldId> {
     }
 }
 
-impl Slot {
-    fn gate(&self, operation: &str) -> Option<&Gate> {
-        self.gates
-            .binary_search_by(|(name, _)| name.as_ref().cmp(operation))
-            .ok()
-            .and_then(|index| self.gates.get(index))
-            .map(|(_, gate)| gate)
-    }
-
+impl Slot<'_> {
     fn compile(&self) -> Result<Compiled, WireError> {
         let service = ServiceIr::compile(self.service)?;
-        let presence = service
-            .operations
-            .iter()
-            .map(|operation| match self.gate(&operation.name) {
-                Some(gate) => gate.presence(&service, operation),
-                None => Ok(None),
-            })
-            .collect::<Result<Box<[_]>, WireError>>()?;
-        Ok(Compiled { service, presence })
+        let mut plans = self.gates.iter().enumerate().peekable();
+        let mut gates = Vec::with_capacity(service.operations.len());
+        for operation in &service.operations {
+            while plans
+                .next_if(|(_, (name, _))| name < &operation.name)
+                .is_some()
+            {}
+            let gate = match plans.next_if(|(_, (name, _))| name == &operation.name) {
+                Some((index, (_, gate))) => Some(CompiledGate {
+                    index,
+                    presence: gate.presence(&service, operation)?,
+                }),
+                None => None,
+            };
+            gates.push(gate);
+        }
+        Ok(Compiled {
+            service,
+            gates: gates.into_boxed_slice(),
+        })
     }
 
     fn compiled(&self) -> Result<&Compiled, WireError> {
@@ -157,8 +172,8 @@ impl Slot {
     }
 }
 
-impl Services {
-    pub fn new(catalog: Catalog<'static>) -> Result<Self, WireError> {
+impl<'catalog> Services<'catalog> {
+    pub fn new(catalog: Catalog<'catalog>) -> Result<Self, WireError> {
         let mut slots = catalog
             .services()?
             .map(|service| {
@@ -177,7 +192,7 @@ impl Services {
         })
     }
 
-    pub fn from_runtime(runtime: &RuntimeCatalog<'static>) -> Result<Self, WireError> {
+    pub fn from_runtime(runtime: &RuntimeCatalog<'catalog>) -> Result<Self, WireError> {
         let mut services = Self::new(runtime.catalog())?;
         for plan in runtime.plans() {
             let found = services
@@ -228,26 +243,30 @@ impl Services {
                 operation: operation.into(),
             });
         };
+        let metadata = index
+            .and_then(|index| compiled.gates.get(index))
+            .and_then(Option::as_ref);
+        let gate = metadata
+            .and_then(|entry| slot.gates.get(entry.index))
+            .map(|(_, gate)| gate);
         Ok(Call {
             service: &compiled.service,
             operation: found,
-            exclusions: slot
-                .gate(operation)
-                .map(|gate| gate.exclusions)
-                .unwrap_or_default(),
-            presence: index
-                .and_then(|index| compiled.presence.get(index))
-                .and_then(Option::as_ref),
+            signing_name: gate
+                .and_then(|gate| gate.signing_override)
+                .or(compiled.service.signing_name.as_deref()),
+            exclusions: gate.map(|gate| gate.exclusions).unwrap_or_default(),
+            presence: metadata.and_then(|entry| entry.presence.as_ref()),
         })
     }
 
-    fn found(&self, service: &str) -> Result<&Slot, WireError> {
+    fn found(&self, service: &str) -> Result<&Slot<'catalog>, WireError> {
         self.slot(service).ok_or_else(|| WireError::UnknownService {
             service: service.into(),
         })
     }
 
-    fn slot(&self, service: &str) -> Option<&Slot> {
+    fn slot(&self, service: &str) -> Option<&Slot<'catalog>> {
         self.slots
             .binary_search_by(|slot| slot.name.cmp(service))
             .ok()
@@ -255,7 +274,7 @@ impl Services {
     }
 }
 
-impl std::fmt::Debug for Services {
+impl std::fmt::Debug for Services<'_> {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         formatter
             .debug_struct("Services")

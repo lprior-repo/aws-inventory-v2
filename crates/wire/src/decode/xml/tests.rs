@@ -3,7 +3,7 @@ mod model;
 
 use std::collections::BTreeMap;
 use std::fmt::Write as _;
-use std::sync::OnceLock;
+use std::sync::LazyLock;
 
 use inventory_core::catalog::Catalog;
 use inventory_core::catalog::runtime::RuntimeProtocol;
@@ -44,12 +44,7 @@ impl Report {
     }
 }
 
-fn render(
-    service: &ServiceIr,
-    shape: &ShapeIr,
-    value: &Value,
-    out: &mut String,
-) -> TestResult<()> {
+fn render(service: &ServiceIr, shape: &ShapeIr, value: &Value, out: &mut String) -> TestResult<()> {
     match (&shape.kind, value) {
         (ShapeKind::Structure | ShapeKind::Union, Value::Map(fields)) => {
             render_fields(service, shape, fields, out)?;
@@ -220,8 +215,16 @@ fn rest_xml_reports_reference_error_texts() -> TestResult<()> {
 #[test]
 fn exclusions_skip_members_at_every_depth() -> TestResult<()> {
     let service = model::service("example", RuntimeProtocol::RestXml, true)?;
-    run(&service, &[212, 202, 101, 111, 102, 207], bodies::EXCLUSION_CASES)?;
-    run_payload(&service, &[301], &[("Body", "<Leaf><Name>n</Name></Leaf>", "NONE")])
+    run(
+        &service,
+        &[212, 202, 101, 111, 102, 207],
+        bodies::EXCLUSION_CASES,
+    )?;
+    run_payload(
+        &service,
+        &[301],
+        &[("Body", "<Leaf><Name>n</Name></Leaf>", "NONE")],
+    )
 }
 
 #[test]
@@ -241,7 +244,11 @@ fn nesting_is_bounded_by_the_record_depth_limit() -> TestResult<()> {
         "}".repeat(32)
     );
     let mut report = Report::default();
-    report.check("32 links", &root(&context, "Everything", &chain(32))?, &deepest);
+    report.check(
+        "32 links",
+        &root(&context, "Everything", &chain(32))?,
+        &deepest,
+    );
     report.check(
         "33 links",
         &root(&context, "Everything", &chain(33))?,
@@ -275,29 +282,64 @@ fn payload_members_decode_the_document_element() -> TestResult<()> {
 }
 
 #[test]
+fn schema_xml_duplicate_member_names_select_the_first_modeled_member() -> TestResult<()> {
+    let mut service = model::service("example", RuntimeProtocol::RestXml, false)?;
+    let scalars = service
+        .shapes
+        .iter_mut()
+        .find(|shape| shape.name.as_ref() == "Scalars")
+        .ok_or("Scalars absent")?;
+    let flag = scalars
+        .members
+        .iter_mut()
+        .find(|member| member.name.as_ref() == "Flag")
+        .ok_or("Flag absent")?;
+    flag.xml_name = Some("Text".into());
+    let mut names = scalars
+        .members
+        .iter()
+        .enumerate()
+        .map(|(position, member)| Ok((member.xml_name().to_owned(), u32::try_from(position)?)))
+        .collect::<TestResult<Vec<_>>>()?;
+    names.sort_unstable();
+    scalars.by_xml_name = names
+        .into_iter()
+        .map(|(_, position)| position)
+        .collect::<Vec<_>>()
+        .into_boxed_slice();
+    let context = DecodeContext::new(&service, MemberExclusions::default());
+    let mut report = Report::default();
+    report.check(
+        "duplicate XML member name",
+        &root(
+            &context,
+            "Everything",
+            "<Result><Scalars><Text>word</Text></Scalars></Result>",
+        )?,
+        "{Scalars={Text=\"word\"}}",
+    );
+    report.finish()
+}
+
+#[test]
 fn cloudfront_follows_the_schema_deserializer() -> TestResult<()> {
     let service = model::service("example", RuntimeProtocol::RestXml, false)?;
     run(&service, &[], bodies::SCHEMA_CASES)?;
     run_payload(&service, &[], bodies::SCHEMA_PAYLOAD_CASES)
 }
 
-static CATALOG: OnceLock<Vec<u8>> = OnceLock::new();
-
-fn services() -> TestResult<Services> {
-    let bytes = match CATALOG.get() {
-        Some(bytes) => bytes,
-        None => {
-            let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-                .join("../../catalog/aws-api.catalog");
-            let read = std::fs::read(path)?;
-            CATALOG.get_or_init(|| read)
-        }
-    };
+fn services() -> TestResult<Services<'static>> {
+    static CATALOG: LazyLock<std::io::Result<Vec<u8>>> = LazyLock::new(|| {
+        std::fs::read(
+            std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../catalog/aws-api.catalog"),
+        )
+    });
+    let bytes = CATALOG.as_ref().map_err(std::io::Error::to_string)?;
     Ok(Services::new(Catalog::open(bytes)?)?)
 }
 
 fn real_context<'a>(
-    services: &'a Services,
+    services: &'a Services<'_>,
     service: &str,
     excluded: &[(&str, &str)],
 ) -> TestResult<DecodeContext<'a>> {

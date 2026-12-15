@@ -1,7 +1,10 @@
+#[path = "invoke_replay/xml_parity.rs"]
+mod xml_parity;
+
 use std::collections::BTreeMap;
 use std::error::Error;
 use std::net::SocketAddr;
-use std::sync::{Arc, Mutex, OnceLock};
+use std::sync::{Arc, LazyLock, Mutex};
 use std::time::Duration;
 
 use aws_credential_types::Credentials;
@@ -53,28 +56,24 @@ fn same<T: PartialEq + std::fmt::Debug>(left: &T, right: &T, label: &str) -> Tes
 }
 
 fn catalog_bytes() -> TestResult<&'static [u8]> {
-    static BYTES: OnceLock<Result<Vec<u8>, String>> = OnceLock::new();
+    static BYTES: LazyLock<Result<Vec<u8>, String>> = LazyLock::new(|| {
+        let path =
+            std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../catalog/aws-api.catalog");
+        std::fs::read(path).map_err(|error| error.to_string())
+    });
     BYTES
-        .get_or_init(|| {
-            let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-                .join("../../catalog/aws-api.catalog");
-            std::fs::read(path).map_err(|error| error.to_string())
-        })
         .as_ref()
         .map(Vec::as_slice)
         .map_err(|error| error.clone().into())
 }
 
-fn services() -> TestResult<&'static Services> {
-    static SERVICES: OnceLock<Result<Services, String>> = OnceLock::new();
-    SERVICES
-        .get_or_init(|| {
-            let bytes = catalog_bytes().map_err(|error| error.to_string())?;
-            let runtime = RuntimeCatalog::from_bytes(bytes).map_err(|error| error.to_string())?;
-            Services::from_runtime(&runtime).map_err(|error| error.to_string())
-        })
-        .as_ref()
-        .map_err(|error| error.clone().into())
+fn services() -> TestResult<&'static Services<'static>> {
+    static SERVICES: LazyLock<Result<Services<'static>, String>> = LazyLock::new(|| {
+        let bytes = catalog_bytes().map_err(|error| error.to_string())?;
+        let runtime = RuntimeCatalog::from_bytes(bytes).map_err(|error| error.to_string())?;
+        Services::from_runtime(&runtime).map_err(|error| error.to_string())
+    });
+    SERVICES.as_ref().map_err(|error| error.clone().into())
 }
 
 fn root(service: &str, operation: &str, output: bool) -> TestResult<&'static ShapeIr> {
@@ -466,6 +465,91 @@ async fn rpc_v2_cbor_round_trip() -> TestResult {
     )?;
     ensure(head.contains("smithy-protocol: rpc-v2-cbor\r\n"), head)?;
     page(outcome, &record([(key(output, "NextToken")?, text("t"))]))
+}
+
+#[tokio::test]
+async fn resolved_signing_scope_and_base_path_reach_the_transport() -> TestResult {
+    let (address, seen) = replay(ok("content-type: application/x-amz-json-1.0\r\n", b"{}")).await?;
+    let context = context(
+        &format!("http://{address}/prefix/"),
+        MemberExclusions::default(),
+    )
+    .await?;
+    inventory_wire::invoke_at(
+        services()?,
+        &context,
+        "dynamodb",
+        "ListTables",
+        record([]),
+        "resolved",
+    )
+    .await?;
+    let requests = seen.lock().map_err(|_| "exchange log poisoned")?;
+    let (head, _) = requests.first().ok_or("request missing")?;
+    ensure(
+        head.starts_with("POST /prefix/ HTTP/1.1\r\n"),
+        "endpoint path was not preserved",
+    )?;
+    ensure(
+        head.contains("/us-east-1/resolved/aws4_request"),
+        "wrong signing scope",
+    )
+}
+
+#[test]
+fn s3_control_accounts_prefix_real_hosts_but_not_local_https() -> TestResult {
+    let call = services()?.call("s3-control", "ListAccessPoints")?;
+    let input = call.service.shape(call.operation.input)?;
+    let (_, member) = input.member_by_name("AccountId").ok_or("missing account")?;
+    let account = text("123456789012");
+    for (endpoint, expected) in [
+        (
+            "https://s3-control.us-east-1.amazonaws.com",
+            "123456789012.s3-control.us-east-1.amazonaws.com",
+        ),
+        ("https://127.0.0.1:8443", "127.0.0.1"),
+    ] {
+        let request = inventory_wire::request::build(
+            call.service,
+            call.operation,
+            &[(member, &account)],
+            endpoint,
+        )?;
+        same(&request.uri().host(), &Some(expected), "S3 Control host")?;
+        let header = request
+            .headers()
+            .get("x-amz-account-id")
+            .ok_or("account header missing")?;
+        same(&header.to_str()?, &"123456789012", "account header")?;
+    }
+    Ok(())
+}
+
+#[test]
+fn cbor_indefinite_keys_values_and_timestamp_rounding() -> TestResult {
+    let call = services()?.call("cloudwatch", "GetMetricStatistics")?;
+    let context =
+        inventory_wire::decode::DecodeContext::new(call.service, MemberExclusions::default());
+    let output = call.service.shape(call.operation.output)?;
+    let point = child(call.service, output, "Datapoints")?;
+    let mut body = b"\xbf\x7f\x64Data\x66points\xff\x9f\xa1\x69Timestamp\xc1\xfb".to_vec();
+    body.extend_from_slice(&1.123_000_025_f64.to_be_bytes());
+    body.extend_from_slice(b"\xff\x65Label\x7f\xff\xff");
+    let decoded = inventory_wire::decode::cbor::decode_root(&context, call.operation, &body)?;
+    let time = Value::Time(inventory_core::record::Time::new(1, 123_000_000)?);
+    let expected = record([
+        (
+            key(output, "Datapoints")?,
+            Value::List(vec![record([(key(point, "Timestamp")?, time)])]),
+        ),
+        (key(output, "Label")?, text("")),
+    ]);
+    same(&Value::Map(decoded), &expected, "indefinite CBOR")?;
+    body.pop();
+    ensure(
+        inventory_wire::decode::cbor::decode_root(&context, call.operation, &body).is_err(),
+        "unterminated CBOR map accepted",
+    )
 }
 
 #[tokio::test]

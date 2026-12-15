@@ -7,7 +7,7 @@ use inventory_core::record::{FieldId, Value};
 
 use crate::WireError;
 
-pub use build::{AlwaysEmitted, always_emitted, legacy_dialect};
+pub use build::legacy_dialect;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct ShapeId(u32);
@@ -200,11 +200,23 @@ impl ShapeIr {
     }
 
     pub fn member_by_json_name(&self, name: &str) -> Option<(u32, &MemberIr)> {
-        self.lookup(&self.by_json_name, name, MemberIr::json_name)
+        if self.by_json_name.is_empty() {
+            self.member_by_name(name)
+        } else {
+            self.lookup(&self.by_json_name, name, MemberIr::json_name)
+        }
     }
 
     pub fn member_by_xml_name(&self, name: &str) -> Option<(u32, &MemberIr)> {
-        self.lookup(&self.by_xml_name, name, MemberIr::xml_name)
+        self.lookup(self.xml_order(), name, MemberIr::xml_name)
+    }
+
+    pub(crate) fn xml_order(&self) -> &[u32] {
+        if self.by_xml_name.is_empty() {
+            &self.by_name
+        } else {
+            &self.by_xml_name
+        }
     }
 
     pub fn xml_name(&self) -> &str {
@@ -217,7 +229,8 @@ impl ShapeIr {
         name: &str,
         key: impl Fn(&'a MemberIr) -> &'a str,
     ) -> Option<(u32, &'a MemberIr)> {
-        let found = order.partition_point(|position| self.member(*position).map_or("", &key) < name);
+        let found =
+            order.partition_point(|position| self.member(*position).map_or("", &key) < name);
         let position = *order.get(found)?;
         let member = self.member(position)?;
         (key(member) == name).then_some((position, member))

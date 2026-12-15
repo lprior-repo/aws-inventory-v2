@@ -11,11 +11,11 @@ pub mod sign;
 use inventory_core::catalog::CatalogError;
 use inventory_sdk_runtime::SdkServiceError;
 
+pub use invoke::{invoke, invoke_at, supports};
 pub use ir::{
     Binding, ElementIr, ErrorIr, HostSegment, ListIr, MapIr, MemberIr, OperationIr, QueryLiteral,
     ServiceIr, ShapeId, ShapeIr, ShapeKind, UriPattern, UriSegment, XmlNamespaceIr,
 };
-pub use invoke::{invoke, supports};
 pub use services::{Gate, Services};
 
 pub const MAX_DEPTH: usize = 32;
@@ -32,7 +32,10 @@ pub enum WireError {
     #[error("shape reference {shape} is outside the service shape table")]
     ShapeReference { shape: u32 },
     #[error("operation {operation} has an unusable HTTP pattern: {detail}")]
-    Uri { operation: Box<str>, detail: Box<str> },
+    Uri {
+        operation: Box<str>,
+        detail: Box<str>,
+    },
     #[error("member {shape}.{member} binds an invalid HTTP header name")]
     Header { shape: Box<str>, member: Box<str> },
     #[error("member {shape}.{member} carries an unreadable default value")]
@@ -40,7 +43,10 @@ pub enum WireError {
     #[error("service shape table exceeds the wire index capacity")]
     Capacity,
     #[error("operation {operation} produced an unusable request: {detail}")]
-    Request { operation: Box<str>, detail: Box<str> },
+    Request {
+        operation: Box<str>,
+        detail: Box<str>,
+    },
     #[error("endpoint {endpoint} is not an absolute URI")]
     Endpoint { endpoint: Box<str> },
     #[error("bucket {bucket} needs endpoint rules that path-style addressing cannot express")]
