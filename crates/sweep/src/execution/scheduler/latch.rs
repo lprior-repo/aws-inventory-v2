@@ -14,12 +14,7 @@ async fn thousand_unproductive_completions_stay_latched_until_final_probe() {
     let mut state = ScheduleState::default();
     record_empty(&mut state, 7, instant());
     for _ in 0..1_000 {
-        state.record_page(
-            Ok((SweepSummary::default(), false)),
-            7,
-            instant(),
-            true,
-        );
+        state.record_page(Ok((SweepSummary::default(), false)), 7, instant(), true);
         assert!(!state.can_claim());
     }
     assert!(!state.can_claim());
@@ -29,12 +24,7 @@ async fn thousand_unproductive_completions_stay_latched_until_final_probe() {
 async fn work_available_completion_reopens_claiming() {
     let mut state = ScheduleState::default();
     record_empty(&mut state, 0, instant());
-    state.record_page(
-        Ok((SweepSummary::default(), true)),
-        0,
-        instant(),
-        true,
-    );
+    state.record_page(Ok((SweepSummary::default(), true)), 0, instant(), true);
     assert!(state.can_claim());
 }
 
@@ -76,6 +66,62 @@ async fn expiry_probe_reopens_once_per_interval() {
         true,
     );
     assert!(!state.can_claim());
+}
+
+#[tokio::test(start_paused = true)]
+async fn overlapping_empty_claim_only_refills_for_new_work_before_the_last_page() {
+    for produces_child in [false, true] {
+        let claims = &std::cell::Cell::new(0_u32);
+        let parent_done = &tokio::sync::Notify::new();
+        let last_done = &std::cell::Cell::new(false);
+        let early_refill = &std::cell::Cell::new(false);
+        let result = run(
+            3,
+            || true,
+            || 0,
+            instant,
+            |_| async move {
+                claims.set(claims.get().saturating_add(1));
+                match claims.get() {
+                    1 => Ok(vec![1, 2]),
+                    2 => {
+                        parent_done.notified().await;
+                        Ok(Vec::new())
+                    }
+                    3 => {
+                        early_refill.set(!last_done.get());
+                        Ok(if produces_child { vec![3] } else { Vec::new() })
+                    }
+                    _ => Ok(Vec::new()),
+                }
+            },
+            |page| async move {
+                if page == 1 {
+                    parent_done.notify_one();
+                } else if page == 2 {
+                    tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+                    last_done.set(true);
+                }
+                Ok((
+                    SweepSummary {
+                        resource_writes: 1,
+                        ..SweepSummary::default()
+                    },
+                    page == 1 && produces_child,
+                ))
+            },
+            |_| {},
+        )
+        .await;
+        assert_eq!(early_refill.get(), produces_child);
+        assert_eq!(
+            result.map(|summary| summary.resource_writes).ok(),
+            Some(2 + u64::from(produces_child))
+        );
+        if !produces_child {
+            assert_eq!(claims.get(), 3);
+        }
+    }
 }
 
 #[tokio::test(start_paused = true)]

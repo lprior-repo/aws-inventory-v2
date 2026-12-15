@@ -221,7 +221,7 @@ async fn try_claim<L, ClaimFut, PageFut, Page>(
             Ok(leases) => {
                 let no_completion = in_flight.len() == before;
                 state.record_claim(
-                    leases.is_empty() && no_completion,
+                    leases.is_empty() && (no_completion || !in_flight.is_empty()),
                     claim_generation,
                     work_version,
                     now(),
