@@ -102,11 +102,7 @@ impl Service<Uri> for LimitedTcpConnector {
             } else {
                 None
             };
-            let dialing = tokio::time::Instant::now();
             let stream = connect_tcp(&mut inner, uri).await?.into_inner();
-            if let Some(dials) = &dials {
-                dials.sample(dialing.elapsed() >= dial::SLOW_CONNECT);
-            }
             deadline::enter(deadline::Phase::Tls);
             telemetry.opened();
             let lifecycle = idle
@@ -124,6 +120,7 @@ impl Service<Uri> for LimitedTcpConnector {
                     telemetry: Arc::clone(&telemetry),
                     lifecycle: lifecycle.clone(),
                     marker,
+                    dials: dials.clone(),
                 }),
                 telemetry,
             };
@@ -140,6 +137,7 @@ pub(super) struct CountingStream {
     pub(super) telemetry: Arc<SocketTelemetry>,
     pub(super) lifecycle: Option<Arc<ConnectionState>>,
     pub(super) marker: Option<ConnectionMarker>,
+    pub(super) dials: Option<Arc<dial::DialGate>>,
 }
 
 impl Connection for CountingStream {
@@ -216,6 +214,9 @@ impl AsyncWrite for CountingStream {
         match result {
             Poll::Ready(Ok(written)) => {
                 this.telemetry.bytes_written(u64_or_max(written));
+                if let Some(dials) = &this.dials {
+                    dials.record_bytes(written);
+                }
                 Poll::Ready(Ok(written))
             }
             result => result,
@@ -636,14 +637,41 @@ where
                     started = Instant::now();
                     match deadline::connect_timed(connect_timeout, setup).await {
                         Ok((result, handshake)) => {
-                            if let (Ok(_), Some(handshake)) = (&result, handshake) {
+                            if let Some(handshake) = handshake {
+                                dials.sample_tcp(
+                                    handshake.tcp,
+                                    handshake.tls,
+                                    handshake.tcp >= dial::SLOW_CONNECT,
+                                );
                                 dials.handshake(handshake.tcp, handshake.tls);
                             }
-                            result.map(|connection| (connection, Some(slot)))
+                            match result {
+                                Ok(connection) => Ok((connection, Some(slot), handshake)),
+                                Err(error) => {
+                                    trace_dial(
+                                        slot.wait_duration(),
+                                        handshake.map_or(deadline::Timing {
+                                            dns: Duration::ZERO,
+                                            tcp: Duration::ZERO,
+                                            tls: Duration::ZERO,
+                                            cached_dns: false,
+                                        }, |handshake| deadline::Timing {
+                                            dns: handshake.dns,
+                                            tcp: handshake.tcp,
+                                            tls: handshake.tls,
+                                            cached_dns: handshake.cached_dns,
+                                        }),
+                                        false,
+                                        false,
+                                    );
+                                    Err(error)
+                                }
+                            }
                         }
-                        Err(phase) => {
-                            dials.sample(true);
-                            Err(timed_out(phase))
+                        Err(failure) => {
+                            trace_dial(slot.wait_duration(), failure.timing, false, false);
+                            dials.failed(failure.timing.tcp, failure.timing.tls);
+                            Err(timed_out(failure.phase))
                         }
                     }
                 })
@@ -652,9 +680,9 @@ where
                 deadline::connect(connect_timeout, demand::connect(setup))
                     .await
                     .unwrap_or_else(|phase| Err(timed_out(phase)))
-                    .map(|connection| (connection, None))
+                    .map(|connection| (connection, None, None))
             };
-            let (connection, slot) = match attempt {
+            let (connection, slot, handshake) = match attempt {
                 Ok(connection) => {
                     if let Some(origin) = origin.as_deref() {
                         origins.record_success(origin);
@@ -672,6 +700,23 @@ where
             };
             let connected = connection.connected();
             if let Some(slot) = slot {
+                let timing = handshake.map_or(deadline::Timing {
+                    dns: Duration::ZERO,
+                    tcp: Duration::ZERO,
+                    tls: Duration::ZERO,
+                    cached_dns: false,
+                }, |handshake| deadline::Timing {
+                    dns: handshake.dns,
+                    tcp: handshake.tcp,
+                    tls: handshake.tls,
+                    cached_dns: handshake.cached_dns,
+                });
+                trace_dial(
+                    slot.wait_duration(),
+                    timing,
+                    connected.is_negotiated_h2(),
+                    true,
+                );
                 slot.connected(connected.is_negotiated_h2());
             }
             let mut extras = Extensions::new();
@@ -707,6 +752,17 @@ where
             })
         })
     }
+}
+
+fn duration_us(duration: Duration) -> u64 {
+    u64::try_from(duration.as_micros()).map_or(u64::MAX, |value| value)
+}
+
+fn trace_dial(wait: Duration, timing: deadline::Timing, http2: bool, ok: bool) {
+    tracing::trace!(target: "inventory_timing", kind = "connect",
+        wait_us = duration_us(wait), dns_us = duration_us(timing.dns),
+        tcp_us = duration_us(timing.tcp), tls_us = duration_us(timing.tls),
+        http2, cached_dns = timing.cached_dns, ok);
 }
 
 pub(super) fn next_connection_id() -> io::Result<u64> {

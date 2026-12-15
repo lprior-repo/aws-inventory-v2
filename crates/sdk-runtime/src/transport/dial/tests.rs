@@ -3,7 +3,9 @@ use std::time::Duration;
 
 use tokio::time::Instant;
 
-use super::{BURST, DialGate, EPOCH, HOLD, HTTP2_HANDOFF, MAX_RATE, MIN_RATE, PARALLEL_DIALS};
+use super::{
+    BURST, CONGESTION_HOLD, DialGate, EPOCH, HOLD, HTTP2_HANDOFF, MAX_RATE, MIN_RATE, PARALLEL_DIALS,
+};
 
 type TestResult<T = ()> = Result<T, Box<dyn std::error::Error>>;
 
@@ -19,6 +21,135 @@ async fn settled() {
     for _ in 0..8 {
         tokio::task::yield_now().await;
     }
+}
+
+async fn fill_pace(gate: &DialGate) {
+    for index in 0..=BURST {
+        gate.enter(&format!("https://prefill-{index}.test")).await;
+    }
+}
+
+
+#[tokio::test(start_paused = true)]
+async fn deep_origin_backlog_precedes_a_single_waiting_origin() -> TestResult {
+    let gate = Arc::new(DialGate::with_rate(MIN_RATE));
+    gate.enter("https://origin-a.test").await.connected(false);
+    gate.enter("https://origin-b.test").await.connected(false);
+    fill_pace(&gate).await;
+    let blocker = {
+        let gate = Arc::clone(&gate);
+        tokio::spawn(async move { gate.enter("https://blocker.test").await })
+    };
+    settled().await;
+    let (sender, mut receiver) = tokio::sync::mpsc::unbounded_channel();
+    let a = {
+        let gate = Arc::clone(&gate);
+        let sender = sender.clone();
+        tokio::spawn(async move {
+            let slot = gate.enter("https://origin-a.test").await;
+            let sent = sender.send('A').is_ok();
+            slot.connected(false);
+            sent
+        })
+    };
+    let b = (0..20)
+        .map(|_| {
+            let gate = Arc::clone(&gate);
+            let sender = sender.clone();
+            tokio::spawn(async move {
+                let slot = gate.enter("https://origin-b.test").await;
+                let sent = sender.send('B').is_ok();
+                slot.connected(false);
+                sent
+            })
+        })
+        .collect::<Vec<_>>();
+    drop(sender);
+    settled().await;
+    blocker.await?;
+    tokio::time::advance(Duration::from_secs(1)).await;
+    settled().await;
+    let mut order = Vec::new();
+    while let Ok(origin) = receiver.try_recv() {
+        order.push(origin);
+    }
+    ensure(order.len() == 21, "not every waiting dial left the turnstile")?;
+    ensure(
+        order.iter().take(PARALLEL_DIALS).all(|origin| *origin == 'B'),
+        "single-request origin took a departure before the deep backlog",
+    )?;
+    let a_sent = a.await?;
+    let b_results = futures_util::future::join_all(b).await;
+    ensure(
+        a_sent && b_results.iter().all(|result| result.as_ref().is_ok_and(|sent| *sent)),
+        "a waiting dial failed to report departure",
+    )
+}
+
+#[tokio::test(start_paused = true)]
+async fn dropping_queued_dials_removes_all_turnstile_demand() -> TestResult {
+    let gate = Arc::new(DialGate::with_rate(MIN_RATE));
+    gate.enter("https://origin-a.test").await.connected(false);
+    fill_pace(&gate).await;
+    let blocker = {
+        let gate = Arc::clone(&gate);
+        tokio::spawn(async move { gate.enter("https://blocker.test").await })
+    };
+    settled().await;
+    let queued = (0..12)
+        .map(|index| {
+            let gate = Arc::clone(&gate);
+            tokio::spawn(async move {
+                let name = if index < 4 {
+                    "https://origin-a.test"
+                } else {
+                    "https://origin-b.test"
+                };
+                gate.enter(name).await.connected(false);
+            })
+        })
+        .collect::<Vec<_>>();
+    settled().await;
+    queued.iter().take(4).for_each(tokio::task::JoinHandle::abort);
+    settled().await;
+    blocker.await?;
+    tokio::time::advance(Duration::from_secs(1)).await;
+    let completed = futures_util::future::join_all(queued.into_iter().skip(4)).await;
+    ensure(
+        completed.iter().all(Result::is_ok),
+        "a surviving queued dial failed to finish",
+    )?;
+    let state = super::lock(&gate.turn.state);
+    ensure(state.queue.is_empty(), "cancelled dials remained queued")?;
+    ensure(state.waiting.is_empty(), "cancelled dials left stale demand")?;
+    ensure(state.owner.is_none(), "a departure slot remained occupied")
+}
+
+#[tokio::test(start_paused = true)]
+async fn dial_queue_wait_is_outside_the_connection_timeout() -> TestResult {
+    let gate = Arc::new(DialGate::with_rate(MIN_RATE));
+    fill_pace(&gate).await;
+    let blocker = {
+        let gate = Arc::clone(&gate);
+        tokio::spawn(async move { gate.enter("https://blocker.test").await })
+    };
+    settled().await;
+    let queued = {
+        let gate = Arc::clone(&gate);
+        tokio::spawn(async move {
+            let slot = gate.enter("https://queued.test").await;
+            let result = crate::transport::deadline::connect_timed(
+                Duration::from_millis(1),
+                async { Ok::<(), std::io::Error>(()) },
+            )
+            .await;
+            drop(slot);
+            result.is_ok()
+        })
+    };
+    tokio::time::advance(Duration::from_secs(1)).await;
+    blocker.await?;
+    ensure(queued.await?, "queue time consumed the connection timeout")
 }
 
 #[tokio::test(start_paused = true)]
@@ -282,6 +413,43 @@ async fn a_lower_rate_reaches_dials_that_are_already_queued() -> TestResult {
         started.elapsed() >= Duration::from_secs(3),
         "queued dials left at the rate in force when they queued",
     )
+}
+
+#[tokio::test(start_paused = true)]
+async fn measured_tcp_minimums_drive_congestion_and_recovery() -> TestResult {
+    let gate = DialGate::with_rate(1_000);
+    {
+        let mut pace = super::super::lock(&gate.pace);
+        pace.base = Some(Duration::from_millis(50));
+        pace.current = Some(Duration::from_millis(200));
+        pace.samples = 4;
+        pace.limited = true;
+    }
+    tokio::time::advance(EPOCH).await;
+    gate.sample_tcp(Duration::from_millis(200), Duration::ZERO, false);
+    ensure(gate.rate() == 800, "a 150 ms minimum increase did not cut the rate")?;
+    tokio::time::advance(CONGESTION_HOLD).await;
+    {
+        let mut pace = super::super::lock(&gate.pace);
+        pace.current = Some(Duration::from_millis(50));
+        pace.samples = 4;
+        pace.limited = true;
+    }
+    tokio::time::advance(EPOCH).await;
+    gate.sample_tcp(Duration::from_millis(50), Duration::ZERO, false);
+    ensure(gate.rate() == 850, "a recovered minimum did not raise the rate")?;
+
+    let sparse = DialGate::with_rate(1_000);
+    {
+        let mut pace = super::super::lock(&sparse.pace);
+        pace.base = Some(Duration::from_millis(50));
+        pace.current = Some(Duration::from_millis(200));
+        pace.samples = 3;
+        pace.limited = true;
+    }
+    tokio::time::advance(EPOCH).await;
+    sparse.sample_tcp(Duration::from_millis(200), Duration::ZERO, false);
+    ensure(sparse.rate() == 1_000, "a three-sample window changed the rate")
 }
 
 #[tokio::test(start_paused = true)]
