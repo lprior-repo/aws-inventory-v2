@@ -1,4 +1,3 @@
-
 use std::collections::{HashMap, VecDeque};
 use std::io;
 use std::net::SocketAddr;
@@ -240,7 +239,9 @@ pub enum CompletionKind {
         conn: ConnId,
         result: Result<(), IoError>,
     },
-    Timeout { result: Result<(), IoError> },
+    Timeout {
+        result: Result<(), IoError>,
+    },
     Cancel {
         target: OpId,
         result: Result<(), IoError>,
@@ -453,8 +454,31 @@ impl UringReactor {
 
     #[cfg(not(target_os = "linux"))]
     #[must_use]
-    pub fn is_connected(&self, _conn: ConnId) -> bool {
+    pub fn is_connected(&mut self, _conn: ConnId) -> bool {
         false
+    }
+
+    #[cfg(target_os = "linux")]
+    pub fn adopt_stream(&mut self, fd: OwnedFd, peer_addr: SocketAddr) -> Result<ConnId, IoError> {
+        let conn_id = self.alloc_conn_id();
+        self.conns.insert(
+            conn_id,
+            ConnEntry {
+                fd: Some(fd),
+                peer_addr,
+                connected: true,
+            },
+        );
+        Ok(conn_id)
+    }
+
+    #[cfg(not(target_os = "linux"))]
+    pub fn adopt_stream(
+        &mut self,
+        _fd: std::os::fd::OwnedFd,
+        _peer_addr: SocketAddr,
+    ) -> Result<ConnId, IoError> {
+        Err(IoError::UnsupportedPlatform)
     }
 
     fn alloc_conn_id(&mut self) -> ConnId {
@@ -1246,22 +1270,20 @@ impl UringSocket {
             let op_id = reactor.submit_send(self.conn_id, buf)?;
             let completion = match reactor.wait_for_op(op_id) {
                 Ok(c) => c,
-                Err(err) => {
-                    match reactor.acquire_buf() {
-                        Ok(b) => return Err((b, err)),
-                        Err(_) => {
-                            return Err((
-                                match reactor.buf_pool().try_acquire() {
-                                    Some(b) => b,
-                                    None => {
-                                        return self.send_all_err_fallback(reactor, err);
-                                    }
-                                },
-                                err,
-                            ));
-                        }
+                Err(err) => match reactor.acquire_buf() {
+                    Ok(b) => return Err((b, err)),
+                    Err(_) => {
+                        return Err((
+                            match reactor.buf_pool().try_acquire() {
+                                Some(b) => b,
+                                None => {
+                                    return self.send_all_err_fallback(reactor, err);
+                                }
+                            },
+                            err,
+                        ));
                     }
-                }
+                },
             };
 
             match completion.kind {
