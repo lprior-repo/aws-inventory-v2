@@ -1,4 +1,5 @@
 mod discovery;
+pub mod exceptions;
 pub mod model;
 mod sdk_names;
 mod sdk_source;

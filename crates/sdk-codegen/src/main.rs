@@ -1,6 +1,6 @@
 use inventory_core::catalog::runtime::RuntimeCatalog;
 use inventory_sdk_codegen::model::discover_all;
-use inventory_sdk_codegen::{CodegenError, GeneratedFile, dispatch};
+use inventory_sdk_codegen::{CodegenError, GeneratedFile, dispatch, exceptions};
 use std::env;
 use std::error::Error;
 use std::fs;
@@ -19,18 +19,25 @@ fn main() -> ExitCode {
 
 fn run() -> Result<(), Box<dyn Error>> {
     let args = Arguments::parse(env::args().skip(1))?;
+    if let Some(path) = &args.layout_exceptions {
+        let registry = args.registry.as_deref().ok_or("--registry is required")?;
+        exceptions::emit(&args.catalog, &args.models, registry, path)?;
+        return Ok(());
+    }
     if args.manifest_only {
         let bytes = fs::read(&args.catalog)?;
         let catalog = RuntimeCatalog::from_bytes(&bytes)?;
-        write_files(&args.output, vec![coverage_file(&catalog)])?;
+        let output = args.output.ok_or("--out is required")?;
+        write_files(&output, vec![coverage_file(&catalog)])?;
         return Ok(());
     }
     let registry = args.registry.as_deref().ok_or("--registry is required")?;
+    let output = args.output.ok_or("--out is required")?;
     let (digest, inventory, harness) = discover_all(&args.catalog, &args.models, registry)?;
     let inventory = dispatch::generate(&inventory, digest)?;
     let harness = dispatch::generate_harness(&harness, digest)?;
-    write_files(&args.output, inventory)?;
-    write_files(&args.output, harness)?;
+    write_files(&output, inventory)?;
+    write_files(&output, harness)?;
     Ok(())
 }
 
@@ -38,8 +45,9 @@ struct Arguments {
     catalog: PathBuf,
     models: PathBuf,
     registry: Option<PathBuf>,
-    output: PathBuf,
+    output: Option<PathBuf>,
     manifest_only: bool,
+    layout_exceptions: Option<PathBuf>,
 }
 
 impl Arguments {
@@ -49,6 +57,7 @@ impl Arguments {
         let mut registry = None;
         let mut output = None;
         let mut manifest_only = false;
+        let mut layout_exceptions = None;
         let mut args = args;
         while let Some(argument) = args.next() {
             match argument.as_str() {
@@ -57,6 +66,9 @@ impl Arguments {
                 "--registry" => registry = Some(next_path(&mut args, "--registry")?),
                 "--out" => output = Some(next_path(&mut args, "--out")?),
                 "--manifest-only" => manifest_only = true,
+                "--layout-exceptions" => {
+                    layout_exceptions = Some(next_path(&mut args, "--layout-exceptions")?)
+                }
                 _ => return Err(format!("unknown argument {argument}").into()),
             }
         }
@@ -64,8 +76,9 @@ impl Arguments {
             catalog: catalog.ok_or("--catalog is required")?,
             models: models.ok_or("--models is required")?,
             registry,
-            output: output.ok_or("--out is required")?,
+            output,
             manifest_only,
+            layout_exceptions,
         })
     }
 }
