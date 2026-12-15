@@ -39,14 +39,14 @@ async fn given_mixed_search_engines_when_real_requests_are_encoded_then_domains_
         ),
     ] {
         let plan = plan(&catalog, service, "ListDomainNames")?;
-        let request = request(plan, &[])?;
+        let request = request(&catalog, plan, &[])?;
         assert_eq!(request.uri.query(), expected_query);
         let body =
             serde_json::to_vec(&json!({"DomainNames":[{"DomainName":name,"EngineType":engine}]}))?;
         let saved = persist(
             catalog.raw_bytes(),
             plan,
-            observations(plan, rows(plan, &body)?)?,
+            observations(plan, rows(&catalog, plan, &body)?)?,
         )
         .await?;
         assert_eq!(saved.len(), 1);
@@ -92,7 +92,7 @@ async fn given_databrew_rows_without_optional_arns_when_collected_then_required_
         let saved = persist(
             catalog.raw_bytes(),
             plan,
-            observations(plan, rows(plan, &body)?)?,
+            observations(plan, rows(&catalog, plan, &body)?)?,
         )
         .await?;
         let ids = saved
@@ -128,7 +128,7 @@ fn given_datazone_environment_without_id_when_identity_is_extracted_then_failure
         ],
     )?;
     let body = br#"{"items":[{"domainId":"dzd_12345678901234","projectId":"project-a","name":"environment-a","createdBy":"user-a","provider":"Amazon Web Services"}]}"#;
-    let response = fixture::decode_with_request(plan, &request, body)?;
+    let response = fixture::decode_with_request(&catalog, plan, &request, body)?;
     let rows = item_records(&response, plan.items())?;
     let row = rows.first().ok_or("environment row absent")?;
     assert!(matches!(
@@ -145,7 +145,7 @@ async fn given_iot_security_profile_pages_when_wire_cursor_is_replayed_then_ever
     let catalog = catalog()?;
     let plan = plan(&catalog, "iot", "ListSecurityProfiles")?;
     let first = br#"{"securityProfileIdentifiers":[{"name":"profile-a","arn":"arn:aws:iot:us-east-1:123456789012:securityprofile/profile-a"}],"nextToken":"page-2"}"#;
-    let response = decode(plan, first)?;
+    let response = decode(&catalog, plan, first)?;
     let token = plan
         .pagination()
         .tokens
@@ -155,6 +155,7 @@ async fn given_iot_security_profile_pages_when_wire_cursor_is_replayed_then_ever
         .ok_or("wire cursor absent")?
         .to_value()?;
     let next = request(
+        &catalog,
         plan,
         &[input::InputField {
             path: token.request_path.clone(),
@@ -164,7 +165,7 @@ async fn given_iot_security_profile_pages_when_wire_cursor_is_replayed_then_ever
     assert_eq!(next.uri.query(), Some("nextToken=page-2"));
     let second = br#"{"securityProfileIdentifiers":[{"name":"profile-b","arn":"arn:aws:iot:us-east-1:123456789012:securityprofile/profile-b"}]}"#;
     let mut selected = item_records(&response, plan.items())?;
-    selected.extend(rows(plan, second)?);
+    selected.extend(rows(&catalog, plan, second)?);
     let saved = persist(catalog.raw_bytes(), plan, observations(plan, selected)?).await?;
     assert_eq!(
         saved
@@ -194,11 +195,11 @@ async fn given_distinct_workspaces_when_entities_are_bound_then_workspace_paths_
     for workspace in ["workspace-a", "workspace-b"] {
         let body = serde_json::to_vec(&json!({"workspaceSummaries":[{"workspaceId":workspace,
             "arn":format!("arn:aws:iottwinmaker:us-east-1:123456789012:workspace/{workspace}"),"creationDateTime":0,"updateDateTime":0}]}))?;
-        let parents = rows(parent, &body)?;
+        let parents = rows(&catalog, parent, &body)?;
         let fields = parent_fields(child, parent, parents.first().ok_or("workspace absent")?)?;
         let request_record =
             input::merge_input(&Record::encode(&Value::Map(BTreeMap::new()))?, &fields)?;
-        let captured = request(child, &fields)?;
+        let captured = request(&catalog, child, &fields)?;
         assert_eq!(
             captured.uri.path(),
             format!("/workspaces/{workspace}/entities-list")
@@ -208,7 +209,7 @@ async fn given_distinct_workspaces_when_entities_are_bound_then_workspace_paths_
             "arn":format!("arn:aws:iottwinmaker:us-east-1:123456789012:workspace/{workspace}/entity/same-local-id"),
             "status":{"state":"ACTIVE"},"creationDateTime":0,"updateDateTime":0}]}),
         )?;
-        let decoded = fixture::decode_with_request(child, &request_record, &response)?;
+        let decoded = fixture::decode_with_request(&catalog, child, &request_record, &response)?;
         selected.extend(item_records(&decoded, child.items())?);
     }
     let observed = observations(child, selected)?;
@@ -230,9 +231,10 @@ fn given_greengrass_history_when_real_request_is_encoded_then_superseded_deploym
 -> TestResult {
     let catalog = catalog()?;
     let plan = plan(&catalog, "greengrassv2", "ListDeployments")?;
-    let request = request(plan, &[])?;
+    let request = request(&catalog, plan, &[])?;
     assert_eq!(request.uri.query(), Some("historyFilter=ALL"));
     let selected = rows(
+        &catalog,
         plan,
         br#"{"deployments":[{"deploymentId":"old"},{"deploymentId":"current"}]}"#,
     )?;
@@ -267,7 +269,7 @@ fn given_global_accelerator_called_from_another_home_region_then_control_plane_i
         assert_eq!(endpoint.signing_region, "us-west-2");
     }
     let body = br#"{"Accelerators":[{"AcceleratorArn":"arn:aws:globalaccelerator::123456789012:accelerator/abc"}]}"#;
-    let observed = observations(plan, rows(plan, body)?)?;
+    let observed = observations(plan, rows(&catalog, plan, body)?)?;
     let key = observed.first().ok_or("accelerator absent")?.key();
     assert_eq!(key.region, Region::Global);
     assert_eq!(
@@ -282,7 +284,7 @@ fn given_docdb_root_when_query_is_encoded_then_engine_filter_is_a_real_structure
 -> TestResult {
     let catalog = catalog()?;
     let plan = plan(&catalog, "docdb", "DescribeDBClusters")?;
-    let request = request(plan, &[])?;
+    let request = request(&catalog, plan, &[])?;
     let body = std::str::from_utf8(&request.body)?;
     assert!(
         body.split('&')

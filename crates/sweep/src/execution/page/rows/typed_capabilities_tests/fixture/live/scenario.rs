@@ -92,7 +92,7 @@ impl Scenario {
                 .context(routed.as_str(), plan.service_name(), plan.operation_name())
                 .await?;
             crate::sdk_test_support::invoke(
-                self.catalog,
+                &self.catalog,
                 &context,
                 plan.service_name(),
                 plan.operation_name(),

@@ -76,7 +76,7 @@ fn endpoint(service: &str) -> TestResult<endpoints::VerifiedEndpoint> {
 }
 
 pub(super) fn loopback_endpoint(
-    service: &str,
+    signing_name: &str,
     address: std::net::SocketAddr,
 ) -> TestResult<endpoints::VerifiedEndpoint> {
     use serde_json::json;
@@ -84,7 +84,7 @@ pub(super) fn loopback_endpoint(
     let global = format!("http://{address}/global");
     let auth = |region| {
         json!({"authSchemes":[{
-            "name":"sigv4", "signingName":service, "signingRegion":region
+            "name":"sigv4", "signingName":signing_name, "signingRegion":region
         }]})
     };
     let document = json!({"version":"1.0", "parameters":{"Region":{"type":"string"}},
@@ -104,6 +104,6 @@ pub(super) fn loopback_endpoint(
     ]))?;
     rules
         .run_cases(&cases)?
-        .verified_endpoint(Some(service))
+        .verified_endpoint(Some(signing_name))
         .map_err(|error| format!("loopback endpoint evidence failed: {error:?}").into())
 }

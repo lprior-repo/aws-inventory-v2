@@ -51,6 +51,7 @@ impl<'a, 'catalog> Scenario<'a, 'catalog> {
             account,
             home,
             consumers,
+            catalog: scenario_catalog,
         } = self;
         drop(store);
         let store = crate::test_store::open_with_catalog(&database, catalog.raw_bytes()).await?;
@@ -61,6 +62,7 @@ impl<'a, 'catalog> Scenario<'a, 'catalog> {
             account,
             home,
             consumers,
+            catalog: scenario_catalog,
         })
     }
 

@@ -298,6 +298,7 @@ fn given_same_project_id_when_parent_request_changes_then_identity_is_parent_qua
         }],
     )?;
     let response = crate::record::policy_dfgk_tests::fixture::decode_with_request(
+        &catalog,
         plan,
         &request,
         &serde_json::to_vec(

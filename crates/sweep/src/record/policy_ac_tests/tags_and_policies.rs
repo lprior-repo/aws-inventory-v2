@@ -111,7 +111,7 @@ async fn given_certificate_tag_only_response_when_extracted_then_tags_keep_the_t
         }],
     )?;
     let response_body = json!({"Tags":[{"Key":"Owner","Value":"inventory"}]});
-    let request = sdk_request(child, &request_input, &response_body).await?;
+    let request = sdk_request(&catalog, child, &request_input, &response_body).await?;
     assert_eq!(
         serde_json::from_slice::<Json>(&request.body)?.get("CertificateArn"),
         Some(&json!(arn))
@@ -184,7 +184,7 @@ async fn given_account_and_resource_log_policies_when_branched_then_scoped_keys_
             json!({"policyName":"shared","policyScope":scope,"resourceArn":arn})
         };
         let response_body = json!({"resourcePolicies":[row],"nextToken":format!("{scope}-cursor")});
-        let wire = sdk_request(plan, &request, &response_body)
+        let wire = sdk_request(&catalog, plan, &request, &response_body)
             .await
             .map_err(|error| format!("{scope} request {request:?}: {error}"))?;
         assert_eq!(
@@ -239,7 +239,7 @@ async fn given_account_and_resource_log_policies_when_branched_then_scoped_keys_
         let resumed = cursor::Cursor::decode(Some(next.cursor.as_bytes()))?;
         let fields = resumed.request_fields(plan.pagination())?;
         let resumed_input = crate::input::merge_input(&request, &fields)?;
-        let wire = sdk_request(plan, &resumed_input, &response_body).await?;
+        let wire = sdk_request(&catalog, plan, &resumed_input, &response_body).await?;
         let body: Json = serde_json::from_slice(&wire.body)?;
         assert_eq!(body.get("policyScope"), Some(&json!(scope)));
         assert_eq!(

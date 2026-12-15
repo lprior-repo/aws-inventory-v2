@@ -91,7 +91,7 @@ async fn given_two_apis_with_empty_first_and_terminal_pages_when_position_cursor
                 json!({"item":[],"position":format!("middle-{api}")})
             }
         };
-        let wire = super::super::sdk_request(plan, &actual, &body).await?;
+        let wire = super::super::sdk_request(&catalog, plan, &actual, &body).await?;
         assert_eq!(wire.method, http::Method::GET);
         assert!(wire.body.is_empty());
         let expected_path = if plan.operation_name() == "GetRestApis" {

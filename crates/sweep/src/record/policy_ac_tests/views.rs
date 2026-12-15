@@ -91,7 +91,7 @@ async fn given_child_baselines_and_application_profiles_when_requested_then_the_
             .lookup(service, operation)
             .ok_or("filtered plan missing")?;
         let base = crate::input::root_bindings(plan, None, None)?;
-        let request = sdk_request(plan, &base, &response).await?;
+        let request = sdk_request(&catalog, plan, &base, &response).await?;
         let actual: Json = if request.body.is_empty() {
             let query = request.uri.query().ok_or("fixed query filter absent")?;
             let expected_pair = format!(

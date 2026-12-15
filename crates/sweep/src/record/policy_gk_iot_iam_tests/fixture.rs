@@ -133,7 +133,3 @@ pub(super) fn plan<'a, 'catalog>(
         .lookup(service, operation)
         .ok_or_else(|| format!("missing production plan {service}.{operation}").into())
 }
-
-pub(super) fn decode(plan: &CallablePlan<'_>, body: &[u8]) -> TestResult<Record> {
-    crate::record::policy_dfgk_tests::fixture::decode(plan, body)
-}

@@ -74,7 +74,7 @@ impl PageContext<'_, '_> {
             let cursor = Cursor::decode(lease.token())?;
             let fields = cursor.request_fields(plan.pagination())?;
             let actual_request = input::merge_input(&base, &fields)?;
-            let wire = sdk_request(plan, &actual_request, &page.body).await?;
+            let wire = sdk_request(catalog, plan, &actual_request, &page.body).await?;
             if service == "cognito-identity-provider" {
                 let target = format!("AWSCognitoIdentityProviderService.{}", case.operation);
                 assert_eq!(

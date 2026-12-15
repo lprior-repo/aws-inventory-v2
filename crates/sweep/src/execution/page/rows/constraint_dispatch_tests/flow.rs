@@ -23,6 +23,7 @@ pub(super) fn decode(
 }
 
 async fn wire_request(
+    catalog: &RuntimeCatalog<'_>,
     plan: &CallablePlan<'_>,
     lease: &WorkLease,
 ) -> TestResult<(PageRequest, serde_json::Value)> {
@@ -96,7 +97,8 @@ pub(super) async fn prepare(
             lease.scope().operation().as_str(),
         )
         .ok_or("claimed production plan absent")?;
-    let (request, wire) = wire_request(plan, lease).await?;
+    let (request, wire) = wire_request(catalog, plan, lease).await?;
+
     let ancestry = preparation::ancestry(lease.context(), lease.scope().context())?;
     if plan.operation_name() == OPERATION {
         assert_eq!(

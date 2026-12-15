@@ -1,7 +1,7 @@
 use super::*;
 use crate::execution::page::cursor;
 use inventory_core::{
-    catalog::runtime::{IdentityChoicePlan, IdentityLeafPlan, SelectionKind},
+    catalog::runtime::{IdentityChoicePlan, IdentityLeafPlan, RuntimeCatalog, SelectionKind},
     record::{Float, Key, Value},
 };
 use proptest::prelude::*;
@@ -107,7 +107,7 @@ async fn compiled_ec2_query_xml_projects_instance_ids_and_reservation_owners() -
       <item><ownerId>123456789012</ownerId><instancesSet><item><instanceId>i-one</instanceId></item><item><instanceId>i-two</instanceId></item></instancesSet></item>
       <item><ownerId>999999999999</ownerId><instancesSet><item><instanceId>i-other</instanceId></item></instancesSet></item>
       </reservationSet><nextToken>page-two</nextToken></DescribeInstancesResponse>"#;
-    let (record, request) = ec2_page(plan, xml).await?;
+    let (record, request) = ec2_page(&catalog, plan, xml).await?;
     use crate::execution::page::cursor::Cursor;
     let next = Cursor::default()
         .next(plan.pagination(), &record, &http::HeaderMap::new(), 10)?
@@ -139,6 +139,7 @@ async fn compiled_ec2_query_xml_projects_instance_ids_and_reservation_owners() -
 }
 
 async fn ec2_page(
+    catalog: &RuntimeCatalog<'_>,
     plan: &inventory_core::catalog::runtime::CallablePlan<'_>,
     xml: &[u8],
 ) -> Result<(Record, crate::sdk_test_support::CapturedRequest), Box<dyn std::error::Error>> {
@@ -164,6 +165,7 @@ async fn ec2_page(
         .with_exclusions(plan.excluded_members());
     let base = crate::input::root_bindings(plan, None, None)?;
     let first = invoke(
+        catalog,
         &context,
         "ec2",
         "DescribeInstances",
@@ -182,6 +184,7 @@ async fn ec2_page(
     let fields = cursor.request_fields(plan.pagination())?;
     let resumed = crate::input::merge_input(&base, &fields)?;
     invoke(
+        catalog,
         &context,
         "ec2",
         "DescribeInstances",
@@ -432,7 +435,7 @@ async fn compiled_apprunner_round_trips_list_services_pagination() -> TestResult
         .ok_or("ListServices absent")?;
     assert_eq!(plan.kind().as_str(), "AWS::AppRunner::Service");
     assert_eq!(plan.protocol(), RuntimeProtocol::AwsJson10);
-    let (first, second, request) = apprunner_pages(plan).await?;
+    let (first, second, request) = apprunner_pages(&catalog, plan).await?;
     assert_eq!(request.method, http::Method::POST);
     assert_eq!(
         request
@@ -465,6 +468,7 @@ async fn compiled_apprunner_round_trips_list_services_pagination() -> TestResult
 }
 
 async fn apprunner_pages(
+    catalog: &RuntimeCatalog<'_>,
     plan: &inventory_core::catalog::runtime::CallablePlan<'_>,
 ) -> Result<(Record, Record, crate::sdk_test_support::CapturedRequest), Box<dyn std::error::Error>>
 {
@@ -485,6 +489,7 @@ async fn apprunner_pages(
         .with_exclusions(plan.excluded_members());
     let base = crate::input::root_bindings(plan, None, None)?;
     let first = invoke(
+        catalog,
         &context,
         "apprunner",
         "ListServices",
@@ -493,6 +498,7 @@ async fn apprunner_pages(
     .await?;
     let resumed = apprunner_resumed_input(plan, &first.record)?;
     let second = invoke(
+        catalog,
         &context,
         "apprunner",
         "ListServices",

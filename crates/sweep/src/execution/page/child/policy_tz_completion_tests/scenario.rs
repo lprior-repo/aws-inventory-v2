@@ -77,7 +77,9 @@ impl<'a, 'catalog> Scenario<'a, 'catalog> {
             });
         }
         let request = input::merge_input(&base, &fields)?;
-        let captured = Self::capture_request(plan, region.as_str(), &request).await?;
+        let captured = self
+            .capture_request(plan, region.as_str(), &request)
+            .await?;
         let mut wire = http::Request::new(captured.body);
         *wire.method_mut() = captured.method;
         *wire.uri_mut() = captured.uri;
@@ -86,7 +88,9 @@ impl<'a, 'catalog> Scenario<'a, 'catalog> {
     }
 
     async fn capture_request(
+        &self,
         plan: &CallablePlan<'_>,
+
         region: &str,
         request: &Record,
     ) -> TestResult<crate::sdk_test_support::CapturedRequest> {
@@ -107,8 +111,8 @@ impl<'a, 'catalog> Scenario<'a, 'catalog> {
             .await?
             .with_exclusions(plan.excluded_members());
         crate::sdk_test_support::invoke(
-                self.catalog,
-                &context,
+            self.catalog,
+            &context,
             plan.service_name(),
             plan.operation_name(),
             value_from_record(request)?,

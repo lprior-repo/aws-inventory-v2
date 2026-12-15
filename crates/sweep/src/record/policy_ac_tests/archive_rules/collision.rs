@@ -138,7 +138,8 @@ async fn given_two_analyzers_with_identical_rule_names_when_later_pages_and_deta
             }
             _ => return Err("unexpected archive child operation".into()),
         };
-        let wire = super::super::sdk_request(plan, &actual_request, &response_body).await?;
+        let wire =
+            super::super::sdk_request(&catalog, plan, &actual_request, &response_body).await?;
         let response = &wire.record;
         assert!(
             wire.uri

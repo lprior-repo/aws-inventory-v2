@@ -58,10 +58,12 @@ async fn decoy_page(
 }
 
 async fn sink_record(
+    catalog: &RuntimeCatalog<'_>,
     plan: &inventory_core::catalog::runtime::CallablePlan<'_>,
     arn: &str,
 ) -> TestResult<Record> {
     oam_fixture::invoke_rows(
+        catalog,
         plan,
         json!({}),
         json!({"Items":[{"Arn":arn,"Id":"00000000-0000-0000-0000-000000000001"}]}),
@@ -106,8 +108,8 @@ async fn given_foreign_oam_sink_reference_when_equal_value_wrong_owner_or_region
         };
         let other = SINK.replace("000000000001", "000000000003");
         let values = [
-            Some(sink_record(plan, SINK).await?),
-            Some(sink_record(plan, &other).await?),
+            Some(sink_record(&catalog, plan, SINK).await?),
+            Some(sink_record(&catalog, plan, &other).await?),
             None,
             None,
         ];

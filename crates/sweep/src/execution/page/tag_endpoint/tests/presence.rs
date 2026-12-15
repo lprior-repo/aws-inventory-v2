@@ -233,7 +233,7 @@ async fn failed_tag_refresh_preserves_last_complete_snapshot_until_recovery() ->
 
     store.seed_works(&[work]).await?;
     let lease = claim(&store, &recovery, 4).await?;
-    let response = xml(plan, Some(&[]), None).await?;
+    let response = xml(&catalog, plan, Some(&[]), None).await?;
     let parts = consume(&catalog, &lease, response, 10)?;
     commit(&store, lease, parts, 5).await?;
     assert_eq!(

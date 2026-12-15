@@ -149,7 +149,8 @@ pub(super) async fn consume(
             "{} parent",
             page.operation
         );
-        let wire = super::super::sdk_request(plan, &actual_request, &page.response).await?;
+        let wire =
+            super::super::sdk_request(&catalog, plan, &actual_request, &page.response).await?;
         assert_wire(&page, &wire)?;
         let response = &wire.record;
         assert_rows(&page, plan, response, &compiled.fields)?;

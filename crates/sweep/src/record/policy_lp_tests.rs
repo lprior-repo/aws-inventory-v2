@@ -28,12 +28,14 @@ fn given_pinpoint_configuration_name_when_list_and_detail_decode_then_key_and_in
         .lookup("pinpoint-email", "GetConfigurationSet")
         .ok_or("detail absent")?;
     let listed = rows(
+        &runtime,
         list,
         json!({"ConfigurationSets":["release:blue", "release|green"]}),
     )?;
     assert_eq!(listed.len(), 2);
     for (listed, name) in listed.iter().zip(["release:blue", "release|green"]) {
         let described = rows_with_request(
+            &runtime,
             detail,
             json!({"ConfigurationSetName":name}),
             json!({"ConfigurationSetName":name,"Tags":[{"Key":"environment","Value":"nightly"},{"Key":"empty","Value":""}]}),
@@ -77,6 +79,7 @@ fn given_license_summary_when_detail_decodes_then_exact_arn_owns_populated_empty
         .lookup("license-manager", "GetLicenseConfiguration")
         .ok_or("detail absent")?;
     let listed = rows(
+        &runtime,
         list,
         json!({"LicenseConfigurations":[{"LicenseConfigurationArn":arn}]}),
     )?;
@@ -93,8 +96,12 @@ fn given_license_summary_when_detail_decodes_then_exact_arn_owns_populated_empty
         (empty, TagCoverage::Complete, vec![]),
         (missing, TagCoverage::Unobserved, vec![]),
     ] {
-        let described =
-            rows_with_request(detail, json!({"LicenseConfigurationArn":arn}), response)?;
+        let described = rows_with_request(
+            &runtime,
+            detail,
+            json!({"LicenseConfigurationArn":arn}),
+            response,
+        )?;
         assert_eq!(described.len(), 1);
         let row = described.first().ok_or("detail row absent")?;
         let detail_key = key(detail, row, "us-east-1")?;
@@ -144,6 +151,7 @@ async fn given_neptune_shared_cluster_api_when_sdk_request_is_sent_then_engine_f
         .await?
         .with_exclusions(plan.excluded_members());
     invoke(
+        &runtime,
         &context,
         "neptune",
         "DescribeDBClusters",
@@ -173,6 +181,7 @@ async fn given_neptune_shared_cluster_api_when_sdk_request_is_sent_then_engine_f
 }
 
 async fn assert_license_sdk_request(
+    catalog: &RuntimeCatalog<'_>,
     detail: &inventory_core::catalog::runtime::CallablePlan<'_>,
     input: &inventory_core::record::Record,
     arn: &str,
@@ -196,6 +205,7 @@ async fn assert_license_sdk_request(
         .await?
         .with_exclusions(detail.excluded_members());
     invoke(
+        catalog,
         &context,
         "license-manager",
         "GetLicenseConfiguration",
@@ -234,6 +244,7 @@ async fn given_persisted_license_summary_when_discovered_detail_tags_become_empt
         .lookup("license-manager", "GetLicenseConfiguration")
         .ok_or("detail absent")?;
     let summary = fixture::invoke_rows(
+        &runtime,
         list,
         json!({}),
         json!({"LicenseConfigurations":[{"LicenseConfigurationArn":arn}]}),
@@ -243,9 +254,10 @@ async fn given_persisted_license_summary_when_discovered_detail_tags_become_empt
     .next()
     .ok_or("summary absent")?;
     let input = fixture::discovered_input(detail, &summary)?;
-    assert_license_sdk_request(detail, &input, arn).await?;
+    assert_license_sdk_request(&runtime, detail, &input, arn).await?;
     let (database, store) = fixture::listed_store(&bytes, &runtime, list, summary).await?;
     fixture::assert_snapshot(
+        &runtime,
         &store,
         &database,
         detail,
@@ -260,6 +272,7 @@ async fn given_persisted_license_summary_when_discovered_detail_tags_become_empt
     )
     .await?;
     fixture::assert_snapshot(
+        &runtime,
         &store,
         &database,
         detail,
@@ -299,7 +312,7 @@ fn given_crossaccount_oam_link_when_builtin_relation_projects_owner_then_sink_ac
         .find(|relation| relation.relation.as_str() == "TARGETS_SINK")
         .ok_or("builtin sink relation absent")?;
     let sink = "arn:aws:oam:us-east-1:210987654321:sink/00000000-0000-0000-0000-000000000001";
-    let row = rows(plan, json!({"Items":[{"Arn":"arn:aws:oam:us-east-1:123456789012:link/00000000-0000-0000-0000-000000000002","SinkArn":sink}]}))?
+    let row = rows(&runtime, plan, json!({"Items":[{"Arn":"arn:aws:oam:us-east-1:123456789012:link/00000000-0000-0000-0000-000000000002","SinkArn":sink}]}))?
         .into_iter().next().ok_or("link row absent")?;
     let owner = key(plan, &row, "us-east-1")?;
     let observation = Observation::new(owner, row, &Exclusions::none(), None)?;

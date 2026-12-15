@@ -17,7 +17,7 @@ fn given_invalid_recognized_principal_arns_when_list_roles_produces_trust_refere
         let document = serde_json::to_string(&json!({"Statement":[{
             "Effect":"Allow", "Action":"sts:AssumeRole", "Principal":principal
         }]}))?;
-        let observed = observations(plan, rows(plan, &listed_role(&document))?)?;
+        let observed = observations(plan, rows(&catalog, plan, &listed_role(&document))?)?;
         let observation = observed.first().ok_or("projected role absent")?;
         assert!(
             matches!(
@@ -51,7 +51,7 @@ fn given_punctuated_iam_paths_when_list_roles_produces_trust_references_then_con
         let document = serde_json::to_string(&json!({"Statement":[{
             "Effect":"Allow", "Action":"sts:AssumeRole", "Principal":{"AWS":arn}
         }]}))?;
-        let observed = observations(plan, rows(plan, &listed_role(&document))?)?;
+        let observed = observations(plan, rows(&catalog, plan, &listed_role(&document))?)?;
         let observation = observed.first().ok_or("projected role absent")?;
         let references = crate::resource_projection::trust_references(
             &catalog,

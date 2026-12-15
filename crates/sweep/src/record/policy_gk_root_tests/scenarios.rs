@@ -149,7 +149,7 @@ fn given_trusted_root_scope_when_an_arn_is_malformed_or_foreign_then_no_observat
         let context = child::Context::new(plan, &sweep, &account, &home, &consumers);
         let row = case.rows.first().ok_or("ARN fixture row absent")?;
         let valid = cbor::response(plan, &json!({case.items:[row]}))?;
-        let valid = record::policy_dfgk_tests::fixture::decode(plan, &valid)?;
+        let valid = record::policy_dfgk_tests::fixture::decode(&catalog, plan, &valid)?;
         let (observations, children) = child::policy_dfgk_tests::project_children(
             &catalog,
             &context,
@@ -195,7 +195,7 @@ fn given_trusted_root_scope_when_an_arn_is_malformed_or_foreign_then_no_observat
                 .ok_or("row is not an object")?
                 .insert(identity.to_owned(), json!(forged));
             let response = cbor::response(plan, &json!({case.items:[forged_row]}))?;
-            let response = record::policy_dfgk_tests::fixture::decode(plan, &response)?;
+            let response = record::policy_dfgk_tests::fixture::decode(&catalog, plan, &response)?;
             let error = child::policy_dfgk_tests::project_children(
                 &catalog,
                 &context,

@@ -24,6 +24,7 @@ const MAX_ARN: &str = concat!(
     "zzzzzzzz",
     "zzzzzzzz"
 );
+
 static CATALOG: LazyLock<Result<Vec<u8>, String>> =
     LazyLock::new(|| compile().map_err(|error| error.to_string()));
 
@@ -207,9 +208,10 @@ async fn reopen<'a, 'catalog>(
         account,
         home,
         consumers,
+        catalog,
     } = scenario;
     store.close().await;
-    let store = crate::test_store::open_with_catalog(&database, catalog()?.raw_bytes()).await?;
+    let store = crate::test_store::open_with_catalog(&database, catalog.raw_bytes()).await?;
     Ok(Scenario {
         database,
         store,
@@ -217,6 +219,7 @@ async fn reopen<'a, 'catalog>(
         account,
         home,
         consumers,
+        catalog,
     })
 }
 

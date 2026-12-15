@@ -58,6 +58,7 @@ pub(super) fn build_page_request(
 }
 
 pub(super) async fn wire(
+    catalog: &RuntimeCatalog<'_>,
     plan: &CallablePlan<'_>,
     request: &PageRequest,
 ) -> TestResult<http::Request<bytes::Bytes>> {

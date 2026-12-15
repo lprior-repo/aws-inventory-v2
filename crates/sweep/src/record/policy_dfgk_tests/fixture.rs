@@ -142,7 +142,11 @@ pub(crate) fn plan<'r, 'a>(
         .ok_or_else(|| format!("missing production plan {service}.{operation}").into())
 }
 
-pub(crate) fn decode(plan: &CallablePlan<'_>, body: &[u8]) -> TestResult<Record> {
+pub(crate) fn decode(
+    catalog: &RuntimeCatalog<'_>,
+    plan: &CallablePlan<'_>,
+    body: &[u8],
+) -> TestResult<Record> {
     let account = AccountId::parse("123456789012")?;
     let region = Region::Regional(RegionId::parse("us-east-1")?);
     let request = if input::requires_parent(plan) {
@@ -150,15 +154,15 @@ pub(crate) fn decode(plan: &CallablePlan<'_>, body: &[u8]) -> TestResult<Record>
     } else {
         input::root_bindings(plan, Some(&account), Some(&region))?
     };
-    decode_with_request(plan, &request, body)
+    decode_with_request(catalog, plan, &request, body)
 }
 
 pub(crate) fn decode_with_request(
+    catalog: &RuntimeCatalog<'_>,
     plan: &CallablePlan<'_>,
     request: &Record,
     body: &[u8],
 ) -> TestResult<Record> {
-    let catalog = catalog()?;
     std::thread::scope(|scope| {
         let worker = scope.spawn(|| {
             let runtime = tokio::runtime::Builder::new_current_thread()
@@ -167,7 +171,7 @@ pub(crate) fn decode_with_request(
                 .map_err(|error| error.to_string())?;
             let (page, _) = runtime
                 .block_on(crate::sdk_test_support::invoke_replay(
-                    &catalog,
+                    catalog,
                     plan,
                     "us-east-1",
                     request,
@@ -184,20 +188,26 @@ pub(crate) fn decode_with_request(
     })
 }
 
-pub(crate) fn rows(plan: &CallablePlan<'_>, body: &[u8]) -> TestResult<Vec<Record>> {
-    Ok(item_records(&decode(plan, body)?, plan.items())?)
+pub(crate) fn rows(
+    catalog: &RuntimeCatalog<'_>,
+    plan: &CallablePlan<'_>,
+    body: &[u8],
+) -> TestResult<Vec<Record>> {
+    Ok(item_records(&decode(catalog, plan, body)?, plan.items())?)
 }
 pub(crate) fn rows_with_request(
+    catalog: &RuntimeCatalog<'_>,
     plan: &CallablePlan<'_>,
     request: &Record,
     body: &[u8],
 ) -> TestResult<Vec<Record>> {
     Ok(item_records(
-        &decode_with_request(plan, request, body)?,
+        &decode_with_request(catalog, plan, request, body)?,
         plan.items(),
     )?)
 }
 pub(super) fn request(
+    catalog: &RuntimeCatalog<'_>,
     plan: &CallablePlan<'_>,
     fields: &[input::InputField],
 ) -> TestResult<crate::sdk_test_support::CapturedRequest> {
@@ -228,7 +238,7 @@ pub(super) fn request(
                 .map_err(|error| error.to_string())?;
             runtime
                 .block_on(crate::sdk_test_support::invoke_replay(
-                    &catalog,
+                    catalog,
                     plan,
                     "us-east-1",
                     &request,

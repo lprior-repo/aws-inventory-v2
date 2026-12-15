@@ -84,7 +84,7 @@ async fn invoke_rows(
         .context("us-east-1", service, operation)
         .await?
         .with_exclusions(plan.excluded_members());
-    let page = invoke(&context, service, operation, input).await?;
+    let page = invoke(&catalog, &context, service, operation, input).await?;
     if replay.captured_requests()?.len() != 1 {
         return Err("SDK did not make exactly one replay request".into());
     }

@@ -60,13 +60,19 @@ impl std::ops::Deref for SdkPage {
     }
 }
 
-async fn sdk_request(plan: &CallablePlan<'_>, input: &Record, body: &Json) -> TestResult<SdkPage> {
+async fn sdk_request(
+    catalog: &RuntimeCatalog<'_>,
+    plan: &CallablePlan<'_>,
+    input: &Record,
+    body: &Json,
+) -> TestResult<SdkPage> {
     let mut replay = SdkReplay::new([replay_response(plan, body)?]).await?;
     let context = replay
         .context("us-east-1", plan.service_name(), plan.operation_name())
         .await?
         .with_exclusions(plan.excluded_members());
     let page = invoke(
+        catalog,
         &context,
         plan.service_name(),
         plan.operation_name(),
@@ -179,30 +185,22 @@ async fn paged_roots() -> TestResult {
             let plan = catalog
                 .lookup(service, operation)
                 .ok_or("paged plan missing")?;
-            consume_root_case(
-                service,
-                operation,
-                items,
-                identity,
-                token,
-                plan,
-                &compiled.fields,
-            )
-            .await?;
+            consume_root_case(&catalog, items, identity, token, plan, &compiled.fields).await?;
         }
     }
     Ok(())
 }
 
 async fn consume_root_case(
-    service: &str,
-    operation: &str,
+    catalog: &RuntimeCatalog<'_>,
     items: &str,
     identity: &str,
     token: &str,
     plan: &CallablePlan<'_>,
     fields: &catalog_tool::smithy::Registry,
 ) -> TestResult {
+    let service = plan.service_name();
+    let operation = plan.operation_name();
     let first_id = "arn:aws:fixture:us-east-1:123456789012:resource/first";
     let last_id = "arn:aws:fixture:us-east-1:123456789012:resource/last";
     let first_item = root_item(service, operation, identity, first_id, "first");
@@ -221,11 +219,15 @@ async fn consume_root_case(
         .await?
         .with_exclusions(plan.excluded_members());
     let base = crate::input::root_bindings(plan, None, None)?;
-    let first_page = invoke(&context, service, operation, value_from_record(&base)?)
-        .await
-        .map_err(|error| {
-            std::io::Error::other(format!("{service}.{operation} first page: {error}"))
-        })?;
+    let first_page = invoke(
+        catalog,
+        &context,
+        service,
+        operation,
+        value_from_record(&base)?,
+    )
+    .await
+    .map_err(|error| std::io::Error::other(format!("{service}.{operation} first page: {error}")))?;
     assert_eq!(
         only_id(&first_page.record, plan)?.as_str(),
         first_id,
@@ -256,6 +258,7 @@ async fn consume_root_case(
     );
     let resumed_input = crate::input::merge_input(&base, &cursor_fields)?;
     let last_page = invoke(
+        catalog,
         &context,
         service,
         operation,
@@ -282,6 +285,7 @@ async fn consume_root_case(
     );
     assert!(
         invoke(
+            catalog,
             &context,
             service,
             operation,

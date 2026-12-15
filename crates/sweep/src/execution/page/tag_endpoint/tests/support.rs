@@ -127,7 +127,9 @@ pub(super) async fn claim(store: &PgStore, sweep: &SweepId, now: i64) -> TestRes
 }
 
 pub(super) async fn xml(
+    catalog: &RuntimeCatalog<'_>,
     plan: &CallablePlan<'_>,
+
     tags: Option<&[(&str, &str)]>,
     marker: Option<&str>,
 ) -> TestResult<call::DecodedResponse> {

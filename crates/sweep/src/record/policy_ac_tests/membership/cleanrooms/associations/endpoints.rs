@@ -156,14 +156,14 @@ async fn given_two_memberships_tables_models_and_namespaces_when_association_pag
         let response = match plan.operation_name() {
             "ListMemberships" => {
                 let body = json!({"membershipSummaries":OWNERS.map(membership)});
-                let wire = sdk_request(plan, &actual, &body).await?;
+                let wire = sdk_request(&catalog, plan, &actual, &body).await?;
                 NativeRequest::get("/memberships".to_owned(), &[]).assert_matches(&wire)?;
                 wire.record
             }
             "ListConfiguredTables" => {
                 let body = json!({"configuredTableSummaries":TABLES.map(|id| json!({"id":id,"arn":table_arn(id),"name":"same",
                     "createTime":1767225600,"updateTime":1767312000,"analysisRuleTypes":["AGGREGATION"],"analysisMethod":"DIRECT_QUERY"}))});
-                let wire = sdk_request(plan, &actual, &body).await?;
+                let wire = sdk_request(&catalog, plan, &actual, &body).await?;
                 NativeRequest::get("/configuredTables".to_owned(), &[]).assert_matches(&wire)?;
                 wire.record
             }
@@ -172,7 +172,7 @@ async fn given_two_memberships_tables_models_and_namespaces_when_association_pag
                     "createTime":"2026-01-01T00:00:00Z","updateTime":"2026-01-02T00:00:00Z",
                     "audienceModelArn":"arn:aws:cleanrooms-ml:us-east-1:123456789012:audience-model/trained",
                     "outputConfig":{"roleArn":"arn:aws:iam::123456789012:role/metadata-output","destination":{"s3Destination":{"s3Uri":"s3://metadata-output/prefix"}}}}))});
-                let wire = sdk_request(plan, &actual, &body).await?;
+                let wire = sdk_request(&catalog, plan, &actual, &body).await?;
                 NativeRequest::get("/configured-audience-model".to_owned(), &[])
                     .assert_matches(&wire)?;
                 wire.record
@@ -180,7 +180,7 @@ async fn given_two_memberships_tables_models_and_namespaces_when_association_pag
             "ListIdNamespaces" => {
                 let body = json!({"idNamespaceSummaries":NAMESPACES.into_iter().zip(["namespace-a", "namespace-b"]).map(|(arn, name)| json!({
                     "idNamespaceName":name,"idNamespaceArn":arn,"type":"SOURCE","createdAt":1767225600,"updatedAt":1767312000})).collect::<Vec<_>>()});
-                let wire = sdk_request(plan, &actual, &body).await?;
+                let wire = sdk_request(&catalog, plan, &actual, &body).await?;
                 NativeRequest::get("/idnamespaces".to_owned(), &[]).assert_matches(&wire)?;
                 wire.record
             }
@@ -204,7 +204,7 @@ async fn given_two_memberships_tables_models_and_namespaces_when_association_pag
                     .get(usize::from(lease.token().is_some()))
                     .ok_or("association page fixture absent")?;
                 let body = page.body.clone();
-                let wire = sdk_request(plan, &actual, &body).await?;
+                let wire = sdk_request(&catalog, plan, &actual, &body).await?;
                 page.wire.assert_matches(&wire)?;
                 wire.record
             }

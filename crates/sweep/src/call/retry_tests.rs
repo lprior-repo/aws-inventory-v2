@@ -114,6 +114,7 @@ async fn context_for(
 /// Drives one `ListDeliveryStreams` invocation through the same executor path
 /// the sweep uses, so retry, cooldown and cancellation apply to the real SDK call.
 async fn list_delivery_streams(
+    catalog: &RuntimeCatalog<'_>,
     context: &Context,
     executor: &ApiExecutor,
     input: inventory_core::record::Value,
@@ -125,7 +126,7 @@ async fn list_delivery_streams(
             let input = inputs.next_attempt();
             async move {
                 let input = input?;
-                invoke(context, "firehose", "ListDeliveryStreams", input)
+                invoke(catalog, context, "firehose", "ListDeliveryStreams", input)
                     .await
                     .map(drop)
                     .map_err(SdkServiceError::into_api_error)
@@ -137,9 +138,11 @@ async fn list_delivery_streams(
 /// Build the real catalog-derived input before timing the executor. This keeps fixture
 /// compilation from satisfying the Retry-After assertion while the invocation still crosses
 /// the production SDK signing boundary through `invoke`.
-fn firehose_input() -> TestResult<inventory_core::record::Value> {
-    let compiled = fixture::compile("firehose", "2015-08-04", &["ListDeliveryStreams"])?;
-    let catalog = RuntimeCatalog::from_bytes(&compiled.bytes)?;
+fn firehose_catalog() -> TestResult<Vec<u8>> {
+    Ok(fixture::compile("firehose", "2015-08-04", &["ListDeliveryStreams"])?.bytes)
+}
+
+fn firehose_input(catalog: &RuntimeCatalog<'_>) -> TestResult<inventory_core::record::Value> {
     let plan = catalog
         .lookup("firehose", "ListDeliveryStreams")
         .ok_or("Firehose plan absent")?;
@@ -172,11 +175,13 @@ async fn given_retry_after_directive_when_retried_then_second_attempt_waits_for_
     ));
     let context = context_for(&replay, credentials).await?;
     let executor = executor(2)?;
-    let input = firehose_input()?;
+    let catalog_bytes = firehose_catalog()?;
+    let catalog = RuntimeCatalog::from_bytes(&catalog_bytes)?;
+    let input = firehose_input(&catalog)?;
     let started = Instant::now();
     tokio::time::timeout(
         Duration::from_secs(10),
-        list_delivery_streams(&context, &executor, input),
+        list_delivery_streams(&catalog, &context, &executor, input),
     )
     .await???;
     let elapsed = started.elapsed();
@@ -220,14 +225,19 @@ async fn given_retry_after_cooldown_when_cancelled_then_no_further_request_is_se
     ));
     let context = context_for(&replay, credentials).await?;
     let executor = executor(2)?;
-    let input = firehose_input()?;
+    let catalog_bytes = firehose_catalog()?;
+    let catalog = RuntimeCatalog::from_bytes(&catalog_bytes)?;
+    let input = firehose_input(&catalog)?;
     let (result, ()) = tokio::time::timeout(Duration::from_secs(10), async {
-        tokio::join!(list_delivery_streams(&context, &executor, input), async {
-            while executor.stats().server_delays == 0 {
-                tokio::task::yield_now().await;
+        tokio::join!(
+            list_delivery_streams(&catalog, &context, &executor, input),
+            async {
+                while executor.stats().server_delays == 0 {
+                    tokio::task::yield_now().await;
+                }
+                executor.cancel();
             }
-            executor.cancel();
-        })
+        )
     })
     .await?;
     assert_eq!(
@@ -276,10 +286,12 @@ async fn given_pre_cancelled_executor_when_executed_then_no_connection_is_opened
     )
     .await?;
     let executor = executor(2)?;
-    let input = firehose_input()?;
+    let catalog_bytes = firehose_catalog()?;
+    let catalog = RuntimeCatalog::from_bytes(&catalog_bytes)?;
+    let input = firehose_input(&catalog)?;
     executor.cancel();
     assert_eq!(
-        list_delivery_streams(&context, &executor, input)
+        list_delivery_streams(&catalog, &context, &executor, input)
             .await?
             .err(),
         Some(inventory_engine::limiter::ApiError::Cancelled)
@@ -312,10 +324,12 @@ async fn given_503_then_success_when_credentials_rotate_then_each_attempt_is_sig
     });
     let context = context_for(&replay, credentials).await?;
     let executor = executor(2)?;
-    let input = firehose_input()?;
+    let catalog_bytes = firehose_catalog()?;
+    let catalog = RuntimeCatalog::from_bytes(&catalog_bytes)?;
+    let input = firehose_input(&catalog)?;
     tokio::time::timeout(
         Duration::from_secs(10),
-        list_delivery_streams(&context, &executor, input),
+        list_delivery_streams(&catalog, &context, &executor, input),
     )
     .await???;
     let requests = replay.finish().await?;

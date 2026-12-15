@@ -91,13 +91,15 @@ fn endpoint(service: &str) -> TestResult<endpoints::VerifiedEndpoint> {
 }
 
 pub(crate) fn rows(
+    catalog: &RuntimeCatalog<'_>,
     plan: &CallablePlan<'_>,
     response: serde_json::Value,
 ) -> TestResult<Vec<Record>> {
-    rows_with_request(plan, serde_json::json!({}), response)
+    rows_with_request(catalog, plan, serde_json::json!({}), response)
 }
 
 pub(crate) fn rows_with_request(
+    catalog: &RuntimeCatalog<'_>,
     plan: &CallablePlan<'_>,
     request: serde_json::Value,
     response: serde_json::Value,
@@ -105,10 +107,11 @@ pub(crate) fn rows_with_request(
     tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()?
-        .block_on(invoke_rows(plan, request, response))
+        .block_on(invoke_rows(catalog, plan, request, response))
 }
 
 pub(crate) async fn invoke_rows(
+    catalog: &RuntimeCatalog<'_>,
     plan: &CallablePlan<'_>,
     request: serde_json::Value,
     response: serde_json::Value,
@@ -139,6 +142,7 @@ pub(crate) async fn invoke_rows(
     let fields = crate::sdk_test_support::production_fields()?;
     let input = record_from_json(&fields, &request)?;
     let page = invoke(
+        catalog,
         &context,
         plan.service_name(),
         plan.operation_name(),
@@ -269,6 +273,7 @@ async fn durable_snapshot(database: &TestDatabase) -> TestResult<(i64, Option<St
 
 #[tracing::instrument(skip_all)]
 pub(super) async fn assert_snapshot(
+    catalog: &RuntimeCatalog<'_>,
     store: &PgStore,
     database: &TestDatabase,
     plan: &CallablePlan<'_>,
@@ -277,7 +282,7 @@ pub(super) async fn assert_snapshot(
     snapshot: (&str, i64, serde_json::Value, Option<&str>),
 ) -> TestResult {
     let (sweep, at, response, expected) = snapshot;
-    let row = invoke_rows(plan, request, response)
+    let row = invoke_rows(catalog, plan, request, response)
         .await?
         .into_iter()
         .next()

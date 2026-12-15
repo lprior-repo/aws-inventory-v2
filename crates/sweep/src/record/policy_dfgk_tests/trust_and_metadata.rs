@@ -9,7 +9,7 @@ async fn given_mixed_msk_cluster_types_when_persisted_then_both_canonical_cfn_ki
     let saved = persist(
         catalog.raw_bytes(),
         plan,
-        observations(plan, rows(plan, body)?)?,
+        observations(plan, rows(&catalog, plan, body)?)?,
     )
     .await?;
     assert_eq!(
@@ -19,13 +19,13 @@ async fn given_mixed_msk_cluster_types_when_persisted_then_both_canonical_cfn_ki
             .collect::<Vec<_>>(),
         ["AWS::MSK::Cluster", "AWS::MSK::ServerlessCluster"]
     );
-    let unknown = rows(plan, br#"{"clusterInfoList":[{"clusterArn":"arn:aws:kafka:us-east-1:123456789012:cluster/unknown/3","clusterType":"FUTURE"}]}"#)?
+    let unknown = rows(&catalog, plan, br#"{"clusterInfoList":[{"clusterArn":"arn:aws:kafka:us-east-1:123456789012:cluster/unknown/3","clusterType":"FUTURE"}]}"#)?
         .into_iter().next().ok_or("unknown cluster row absent")?;
     assert!(
         matches!(crate::resource_projection::classify(plan, &unknown),
         Err(SweepError::Catalog(inventory_core::catalog::runtime::RuntimeCatalogError::UnclassifiedKind { discriminator })) if discriminator == "FUTURE")
     );
-    let missing = rows(plan, br#"{"clusterInfoList":[{"clusterArn":"arn:aws:kafka:us-east-1:123456789012:cluster/missing/4"}]}"#)?
+    let missing = rows(&catalog, plan, br#"{"clusterInfoList":[{"clusterArn":"arn:aws:kafka:us-east-1:123456789012:cluster/missing/4"}]}"#)?
         .into_iter().next().ok_or("missing cluster row absent")?;
     assert!(matches!(
         crate::resource_projection::classify(plan, &missing),
@@ -75,9 +75,9 @@ async fn given_iam_list_and_detail_when_projected_and_stored_then_trust_values_n
                     value: Value::Text("collector".to_owned()),
                 }],
             )?;
-            fixture::rows_with_request(plan, &request, response.as_bytes())?
+            fixture::rows_with_request(&catalog, plan, &request, response.as_bytes())?
         } else {
-            rows(plan, response.as_bytes())?
+            rows(&catalog, plan, response.as_bytes())?
         };
         let saved = persist(catalog.raw_bytes(), plan, observations(plan, rows)?).await?;
         let (kind, id, record) = saved.first().ok_or("IAM role absent from Postgres")?;
@@ -136,7 +136,7 @@ async fn given_allow_and_deny_trust_principals_when_projected_then_only_register
     let catalog = catalog()?;
     let plan = plan(&catalog, "iam", "ListRoles")?;
     let document = r#"{"Statement":[{"Effect":"Allow","Action":"sts:AssumeRole","Principal":{"AWS":["arn:aws:iam::210987654321:role/external","arn:aws:iam::210987654321:root","*"],"Service":"ec2.amazonaws.com"},"Condition":{"StringEquals":{"sts:ExternalId":"private-value"}}},{"Effect":"Deny","Action":"sts:AssumeRole","Principal":{"AWS":"arn:aws:iam::210987654321:role/denied"}}]}"#;
-    let observed = observations(plan, rows(plan, &listed_role(document))?)?;
+    let observed = observations(plan, rows(&catalog, plan, &listed_role(document))?)?;
     let observation = observed.first().ok_or("projected role absent")?;
     let references = crate::resource_projection::trust_references(
         &catalog,
@@ -175,7 +175,7 @@ fn given_malformed_or_overbound_iam_documents_when_projected_then_the_page_fails
     let catalog = catalog()?;
     let plan = plan(&catalog, "iam", "ListRoles")?;
     for document in ["not-json".to_owned(), "x".repeat(65_537)] {
-        let selected = rows(plan, &listed_role(&document))?;
+        let selected = rows(&catalog, plan, &listed_role(&document))?;
         let row = selected.first().ok_or("role row absent")?;
         assert!(matches!(
             crate::resource_projection::project(plan, row),
@@ -204,7 +204,7 @@ async fn given_dms_recursive_file_body_when_catalog_is_compiled_then_that_call_i
     let saved = persist(
         catalog.raw_bytes(),
         plan,
-        observations(plan, rows(plan, body)?)?,
+        observations(plan, rows(&catalog, plan, body)?)?,
     )
     .await?;
     assert_eq!(saved.len(), 1);

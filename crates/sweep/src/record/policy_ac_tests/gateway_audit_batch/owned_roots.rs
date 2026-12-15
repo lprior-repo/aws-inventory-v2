@@ -108,7 +108,7 @@ pub(super) async fn filtered_roots(
                 .ok_or("owned roots body is not an object")?
                 .insert("nextToken".to_owned(), json!("later"));
         }
-        let wire = super::super::sdk_request(plan, &actual, &body).await?;
+        let wire = super::super::sdk_request(&catalog, plan, &actual, &body).await?;
         if service == "auditmanager" {
             assert!(
                 wire.uri

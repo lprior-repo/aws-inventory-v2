@@ -20,10 +20,7 @@ async fn given_scope_region_differs_from_home_when_page_prepared_then_wire_url_a
         "cognito-identity-provider",
         "2016-04-18",
         &["ListUserPools"],
-        Some(test_catalog::loopback_endpoint(
-            "cognito-identity-provider",
-            address,
-        )?),
+        Some(test_catalog::loopback_endpoint("cognito-idp", address)?),
         |_, _| Ok(()),
     )?;
     let catalog = RuntimeCatalog::from_bytes(&bytes)?;
@@ -80,10 +77,7 @@ async fn given_discovered_scope_differs_from_home_when_prepared_then_discovery_w
         "timestream-write",
         "2018-11-01",
         &["DescribeEndpoints", "ListDatabases"],
-        Some(test_catalog::loopback_endpoint(
-            "timestream-write",
-            address,
-        )?),
+        Some(test_catalog::loopback_endpoint("timestream", address)?),
         |name, policy| {
             if name == "DescribeEndpoints" {
                 policy.scope = Some(catalog_tool::overlay::Scope::Account);
@@ -136,7 +130,7 @@ async fn given_discovered_inventory_when_probe_lease_is_invalid_then_data_call_i
         service,
         "2018-11-01",
         &["DescribeEndpoints", "ListDatabases"],
-        Some(test_catalog::loopback_endpoint(service, address)?),
+        Some(test_catalog::loopback_endpoint("timestream", address)?),
         |_, _| Ok(()),
     )?;
     let catalog = RuntimeCatalog::from_bytes(&bytes)?;

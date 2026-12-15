@@ -155,7 +155,8 @@ fn given_foreign_iot_summary_arns_when_actual_scope_is_checked_then_partition_ac
         "arn:aws-cn:iot:us-east-1:123456789012:command/x",
         "arn:aws:iot:eu-west-1:123456789012:command/x",
     ] {
-        let response = fixture::decode(
+        let response = crate::record::policy_dfgk_tests::fixture::decode(
+            &catalog,
             plan,
             &serde_json::to_vec(&json!({"commands":[{"commandArn":arn,"commandId":"x"}]}))?,
         )?;

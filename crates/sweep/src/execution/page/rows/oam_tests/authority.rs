@@ -42,6 +42,7 @@ async fn given_reviewed_oam_owner_when_source_partition_or_concrete_target_gramm
             let account = AccountId::parse("123456789012")?;
             let request = Record::encode(&Value::Map(BTreeMap::new()))?;
             let rows = oam_fixture::invoke_rows(
+                &catalog,
                 plan,
                 json!({}),
                 json!({"Items":[{"Arn":LINK,"SinkArn":SINK}]}),
@@ -94,6 +95,7 @@ async fn given_reviewed_oam_owner_when_source_partition_or_concrete_target_gramm
                 .lookup("oam", "ListLinks")
                 .ok_or("OAM plan absent")?;
             let rows = oam_fixture::invoke_rows(
+                &catalog,
                 plan,
                 json!({}),
                 json!({"Items":[{"Arn":link,"SinkArn":forged}]}),

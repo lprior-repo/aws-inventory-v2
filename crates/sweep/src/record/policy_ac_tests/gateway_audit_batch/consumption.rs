@@ -161,7 +161,7 @@ pub(super) async fn consume_family(family: &Family) -> TestResult {
         let actual = input::merge_input(&base, &fields)?;
         let resumed = lease.token().is_some();
         let native = child_body(family, case, &parent_value, resumed)?;
-        let wire = super::super::sdk_request(plan, &actual, &native).await?;
+        let wire = super::super::sdk_request(&catalog, plan, &actual, &native).await?;
         assert_wire(family, case, &wire, &parent_value, resumed)?;
         if resumed {
             assert_eq!(

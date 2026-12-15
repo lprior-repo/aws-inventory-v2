@@ -738,24 +738,25 @@ mod tests {
                 }
                 baseline = Some(roots);
             } else {
-                if baseline.as_ref() != Some(&roots) || early != 12 {
-                    return Err(format!(
-                        "root set or states changed, or expected 12 early roots, got {early}"
-                    )
-                    .into());
+                if baseline.as_ref() != Some(&roots) {
+                    return Err("root set or states changed".into());
+                }
+                let priority = [
+                    ("ec2", "DescribeVpcs"),
+                    ("ec2", "DescribeSecurityGroupRules"),
+                    ("ec2", "DescribeSecurityGroupVpcAssociations"),
+                    ("sagemaker", "ListCapacityReservations"),
+                    ("sagemaker", "ListPartnerApps"),
+                ];
+                if usize::try_from(early)? != priority.len().saturating_mul(regions.len()) {
+                    return Err(format!("unexpected number of early roots: {early}").into());
                 }
                 let first = store.claim_batch(&sweep, 1, 60_000, 256).await?;
                 if first.len() != 256 {
                     return Err("first claim left room for more independent work".into());
                 }
                 for region in &regions {
-                    for (service, operation) in [
-                        ("ec2", "DescribeVpcs"),
-                        ("ec2", "DescribeSecurityGroupRules"),
-                        ("ec2", "DescribeSecurityGroupVpcAssociations"),
-                        ("sagemaker", "ListCapacityReservations"),
-                        ("sagemaker", "ListPartnerApps"),
-                    ] {
+                    for (service, operation) in priority {
                         if !first.iter().any(|lease| {
                             let scope = lease.scope();
                             scope.region() == region

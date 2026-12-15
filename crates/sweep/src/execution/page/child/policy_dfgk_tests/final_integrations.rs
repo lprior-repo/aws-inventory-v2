@@ -6,9 +6,7 @@ mod compiled;
 mod healthlake;
 mod roots;
 
-fn catalog() -> TestResult<RuntimeCatalog<'static>> {
-    compiled::catalog()
-}
+use compiled::catalog;
 
 async fn reopen<'a, 'catalog>(
     scenario: Scenario<'a, 'catalog>,
@@ -20,9 +18,10 @@ async fn reopen<'a, 'catalog>(
         account,
         home,
         consumers,
+        catalog,
     } = scenario;
     drop(store);
-    let store = crate::test_store::open_with_catalog(&database, catalog()?.raw_bytes()).await?;
+    let store = crate::test_store::open_with_catalog(&database, catalog.raw_bytes()).await?;
     Ok(Scenario {
         database,
         store,
@@ -30,6 +29,7 @@ async fn reopen<'a, 'catalog>(
         account,
         home,
         consumers,
+        catalog,
     })
 }
 

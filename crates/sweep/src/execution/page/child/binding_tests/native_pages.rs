@@ -68,7 +68,8 @@ async fn pages(
             )
             .ok_or("native plan absent")?;
         let page_request = build_page_request(plan, &lease)?;
-        let wire = wire(plan, &page_request).await?;
+        let wire = wire(catalog, plan, &page_request).await?;
+
         let signature = format!(
             "{}|{}|{}|{}",
             plan.operation_name(),
