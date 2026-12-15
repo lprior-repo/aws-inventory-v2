@@ -1,0 +1,68 @@
+KIND                                                 OPS (n, send[min,max], el_med_ms, retries, late>3s, classes)
+AWS::SNS::Topic                                     
+  sns|GetTopicAttributes                        n=4 send=[10.480,10.549] elmed=231ms ret=0 late=4 ok:4 
+  sns|GetDataProtectionPolicy                   n=4 send=[10.477,10.548] elmed=183ms ret=0 late=4 ok:4 
+AWS::SNS::Subscription                              
+  sns|GetSubscriptionAttributes                 n=4 send=[9.005,9.138] elmed=147ms ret=0 late=4 ok:4 
+  sns|ListSubscriptionsByTopic                  n=4 send=[10.480,10.549] elmed=160ms ret=0 late=4 ok:4 
+  sns|ListSubscriptions                         n=34 send=[1.719,9.743] elmed=311ms ret=0 late=32 ok:34 
+AWS::CodeDeploy::DeploymentConfig                   
+  codedeploy|GetDeploymentConfig                n=289 send=[5.482,7.658] elmed=616ms ret=0 late=289 ok:289 
+AWS::IAM::ManagedPolicy                             
+  iam|GetPolicy                                 n=11 send=[8.223,8.232] elmed=69ms ret=0 late=11 ok:11 
+  iam|ListPolicies                              n=1 send=[7.823,7.823] elmed=380ms ret=0 late=1 ok:1 
+AWS::ApiOnly::IAMPolicyVersion                      
+  iam|ListPolicyVersions                        n=11 send=[8.233,8.243] elmed=61ms ret=0 late=11 ok:11 
+AWS::IAM::RolePolicy                                
+  iam|ListRolePolicies                          n=56 send=[7.407,7.599] elmed=447ms ret=0 late=56 ok:56 
+AWS::ApiOnly::OrganizationsCreateAccountRequest     
+  organizations|DescribeCreateAccountStatus     n=6 send=[8.056,8.061] elmed=136ms ret=0 late=6 ok:6 
+  organizations|ListCreateAccountStatus         n=1 send=[7.930,7.930] elmed=105ms ret=0 late=1 ok:1 
+AWS::IAM::SAMLProvider                              
+  iam|ListSAMLProviders                         n=1 send=[7.867,7.867] elmed=152ms ret=0 late=1 ok:1 
+AWS::ApiOnly::AccountAccountInformation             
+  account|GetAccountInformation                 n=1 send=[7.867,7.867] elmed=143ms ret=0 late=1 ok:1 
+AWS::IAM::Role                                      
+  iam|ListRoles                                 n=1 send=[7.213,7.213] elmed=140ms ret=0 late=1 ok:1 
+  iam|GetRole                                   n=56 send=[7.397,7.519] elmed=322ms ret=0 late=56 ok:56 
+AWS::Scheduler::ScheduleGroup                       
+  scheduler|ListScheduleGroups                  n=17 send=[2.422,4.119] elmed=1784ms ret=1 late=15 ok:17 
+AWS::ApiOnly::BedrockGetTrustedAccessProgramResponse
+  bedrock|GetTrustedAccessProgram               n=68 send=[2.828,5.951] elmed=932ms ret=0 late=64 ok:68 
+AWS::DAX::ParameterGroup                            
+  dax|DescribeParameterGroups                   n=17 send=[2.315,3.878] elmed=1850ms ret=2 late=16 ok:17 
+AWS::ApiOnly::IdentityStore                         
+  identitystore|DescribeIdentityStore           n=1 send=[7.637,7.637] elmed=70ms ret=0 late=1 ok:1 
+AWS::Route53Resolver::ResolverRuleAssociation       
+  route53resolver|ListResolverRuleAssociations  n=17 send=[4.289,4.685] elmed=763ms ret=0 late=17 ok:17 
+AWS::ApiOnly::TimestreamInfluxDBParameterGroup      
+  timestream-influxdb|GetDbParameterGroup       n=336 send=[3.724,6.160] elmed=658ms ret=0 late=336 ok:336 
+AWS::ApiOnly::ManagedNotificationChannelAssociation 
+  notifications|ListManagedNotificationChannelAssociations n=17 send=[6.138,6.163] elmed=559ms ret=0 late=17 ok:17 
+AWS::ApiOnly::EventBridgeEventBus                   
+  eventbridge|DescribeEventBus                  n=18 send=[3.938,6.558] elmed=593ms ret=0 late=18 ok:18 
+AWS::CloudTrail::Channel                            
+  cloudtrail|GetChannel                         n=17 send=[4.778,6.874] elmed=297ms ret=0 late=17 ok:17 
+AWS::KMS::Alias                                     
+  kms|ListAliases                               n=17 send=[3.547,3.925] elmed=1743ms ret=0 late=17 ok:17 
+AWS::Config::ConfigRule                             
+  config-service|DescribeConfigRules            n=31 send=[2.040,7.072] elmed=475ms ret=0 late=29 ok:31 
+AWS::SMSVOICE::OptOutList                           
+  pinpoint-sms-voice-v2|DescribeOptOutLists     n=6 send=[4.171,5.959] elmed=869ms ret=0 late=6 ok:6 
+AWS::ApiOnly::CloudWatchOmniIntelligenceConfiguration
+  cloudwatchomni|GetIntelligenceConfiguration   n=12 send=[1.557,2.485] elmed=2229ms ret=0 late=0 ok:12 
+AWS::ApiOnly::CloudWatchOmniView                    
+  cloudwatchomni|ListViews                      n=12 send=[2.167,5.118] elmed=872ms ret=0 late=11 ok:12 
+AWS::DynamoDB::Table                                
+  dynamodb|DescribeTable                        n=1 send=[6.451,6.451] elmed=104ms ret=0 late=1 ok:1 
+AWS::ApiOnly::ConfigRuleEvaluationStatus            
+  config-service|DescribeConfigRuleEvaluationStatus n=24 send=[1.424,6.463] elmed=378ms ret=0 late=23 ok:24 
+AWS::MediaLive::CloudWatchAlarmTemplate             
+  medialive|ListCloudWatchAlarmTemplates        n=16 send=[1.989,3.566] elmed=1168ms ret=0 late=15 ok:16 
+AWS::ApiOnly::DynamoDBKinesisStreamingDestination   
+  dynamodb|DescribeKinesisStreamingDestination  n=1 send=[6.450,6.450] elmed=59ms ret=0 late=1 ok:1 
+AWS::StepFunctions::Activity                        
+  sfn|ListActivities                            n=17 send=[1.766,6.208] elmed=370ms ret=0 late=15 ok:17 
+  sfn|DescribeActivity                          n=3 send=[6.282,6.283] elmed=124ms ret=0 late=3 ok:3 
+AWS::ResourceExplorer2::View                        
+  resource-explorer-2|ListViews                 n=17 send=[2.178,6.412] elmed=288ms ret=0 late=15 ok:17 
