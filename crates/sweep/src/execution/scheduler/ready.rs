@@ -157,6 +157,8 @@ async fn cancellation_during_claim_drain_settles_both_batches_without_refilling(
     let summary = run(
         crate::execution::shared::scheduler_width(None),
         || settled.borrow().is_empty(),
+        || 0,
+        tokio::time::Instant::now,
         |_| {
             let batch = claims.get();
             claims.set(batch.saturating_add(1));
