@@ -344,6 +344,7 @@ async fn slow_connects_halve_the_rate_and_clean_demand_restores_it() -> TestResu
     tokio::time::advance(HOLD).await;
     for index in 0..4_000_u32 {
         gate.enter(&format!("https://b-{index}.test")).await;
+        gate.sample_tcp("service.us-east-1.amazonaws.com", Duration::from_millis(20), Duration::ZERO, false);
     }
     ensure(
         gate.rate() > 1_000,
@@ -443,46 +444,154 @@ async fn a_lower_rate_reaches_dials_that_are_already_queued() -> TestResult {
 #[tokio::test(start_paused = true)]
 async fn measured_tcp_minimums_drive_congestion_and_recovery() -> TestResult {
     let gate = DialGate::with_rate(1_000);
-    {
-        let mut pace = super::super::lock(&gate.pace);
-        pace.base = Some(Duration::from_millis(50));
-        pace.current = Some(Duration::from_millis(200));
-        pace.samples = 4;
-        pace.limited = true;
+    gate.enter("https://warm.us-east-1.amazonaws.com").await;
+    gate.enter("https://warm.us-east-1.amazonaws.com").await;
+    let host = "service.us-east-1.amazonaws.com";
+    for _ in 0..4 {
+        gate.sample_tcp(host, Duration::from_millis(50), Duration::ZERO, false);
     }
     tokio::time::advance(EPOCH).await;
-    gate.sample_tcp(Duration::from_millis(200), Duration::ZERO, false);
-    ensure(gate.rate() == 800, "a 150 ms minimum increase did not cut the rate")?;
-    tokio::time::advance(CONGESTION_HOLD).await;
-    {
-        let mut pace = super::super::lock(&gate.pace);
-        pace.current = Some(Duration::from_millis(50));
-        pace.samples = 4;
-        pace.limited = true;
+    gate.enter("https://warm.us-east-1.amazonaws.com").await;
+    gate.enter("https://warm.us-east-1.amazonaws.com").await;
+    let baseline_rate = gate.rate();
+    for _ in 0..4 {
+        gate.sample_tcp(host, Duration::from_millis(200), Duration::ZERO, false);
     }
     tokio::time::advance(EPOCH).await;
-    gate.sample_tcp(Duration::from_millis(50), Duration::ZERO, false);
-    ensure(gate.rate() == 850, "a recovered minimum did not raise the rate")?;
+    gate.sample_tcp(host, Duration::from_millis(200), Duration::ZERO, false);
+    let reduced = gate.rate();
+    ensure(
+        reduced < baseline_rate,
+        "a 150 ms regional minimum increase did not cut the rate",
+    )?;
 
-    let sparse = DialGate::with_rate(1_000);
-    {
-        let mut pace = super::super::lock(&sparse.pace);
-        pace.base = Some(Duration::from_millis(50));
-        pace.current = Some(Duration::from_millis(200));
-        pace.samples = 3;
-        pace.limited = true;
+    tokio::time::advance(CONGESTION_HOLD + EPOCH).await;
+    gate.enter("https://warm.us-east-1.amazonaws.com").await;
+    gate.enter("https://warm.us-east-1.amazonaws.com").await;
+    for _ in 0..4 {
+        gate.sample_tcp(host, Duration::from_millis(50), Duration::ZERO, false);
     }
     tokio::time::advance(EPOCH).await;
-    sparse.sample_tcp(Duration::from_millis(200), Duration::ZERO, false);
-    ensure(sparse.rate() == 1_000, "a three-sample window changed the rate")
+    gate.sample_tcp(host, Duration::from_millis(50), Duration::ZERO, false);
+    ensure(gate.rate() > reduced, "a recovered regional minimum did not raise the rate")
+}
+
+#[tokio::test(start_paused = true)]
+async fn mixed_regions_keep_independent_minima_and_unknown_hosts_are_sparse() -> TestResult {
+    let gate = DialGate::with_rate(1_000);
+    gate.enter("https://warm.us-east-1.amazonaws.com").await;
+    gate.enter("https://warm.us-east-1.amazonaws.com").await;
+    for _ in 0..4 {
+        gate.sample_tcp(
+            "service.us-east-1.amazonaws.com",
+            Duration::from_millis(50),
+            Duration::ZERO,
+            false,
+        );
+        gate.sample_tcp(
+            "service.eu-west-1.amazonaws.com",
+            Duration::from_millis(200),
+            Duration::ZERO,
+            false,
+        );
+    }
+    tokio::time::advance(EPOCH).await;
+    gate.sample_tcp(
+        "service.eu-west-1.amazonaws.com",
+        Duration::from_millis(200),
+        Duration::ZERO,
+        false,
+    );
+    ensure(gate.rate() >= 1_000, "a region change was mistaken for added delay")?;
+    let baseline_rate = gate.rate();
+
+    tokio::time::advance(EPOCH).await;
+    gate.enter("https://warm.us-east-1.amazonaws.com").await;
+    gate.enter("https://warm.us-east-1.amazonaws.com").await;
+    for _ in 0..4 {
+        gate.sample_tcp(
+            "service.us-east-1.amazonaws.com",
+            Duration::from_millis(200),
+            Duration::ZERO,
+            false,
+        );
+        gate.sample_tcp(
+            "service.eu-west-1.amazonaws.com",
+            Duration::from_millis(350),
+            Duration::ZERO,
+            false,
+        );
+    }
+    tokio::time::advance(EPOCH).await;
+    gate.sample_tcp(
+        "service.us-east-1.amazonaws.com",
+        Duration::from_millis(200),
+        Duration::ZERO,
+        false,
+    );
+    let reduced = gate.rate();
+    ensure(
+        reduced < baseline_rate,
+        "regional queueing hid sustained delay",
+    )?;
+
+    let unknown = DialGate::with_rate(1_000);
+    unknown.enter("https://unknown.example").await;
+    unknown.enter("https://unknown.example").await;
+    for _ in 0..8 {
+        unknown.sample_tcp("unknown.example", Duration::from_millis(400), Duration::ZERO, false);
+    }
+    tokio::time::advance(EPOCH).await;
+    unknown.sample_tcp("unknown.example", Duration::from_millis(400), Duration::ZERO, false);
+    ensure(
+        unknown.rate() == 1_000,
+        "unknown-host samples fabricated regional congestion",
+    )
+}
+
+#[tokio::test(start_paused = true)]
+async fn sparse_regional_samples_do_not_drive_rate_adjustment() -> TestResult {
+    let gate = DialGate::with_rate(1_000);
+    gate.enter("https://warm.us-east-1.amazonaws.com").await;
+    gate.enter("https://warm.us-east-1.amazonaws.com").await;
+    let host = "service.us-east-1.amazonaws.com";
+    for _ in 0..4 {
+        gate.sample_tcp(host, Duration::from_millis(50), Duration::ZERO, false);
+    }
+    tokio::time::advance(EPOCH).await;
+    gate.sample_tcp(host, Duration::from_millis(50), Duration::ZERO, false);
+    let baseline_rate = gate.rate();
+
+    gate.enter("https://warm.us-east-1.amazonaws.com").await;
+    gate.enter("https://warm.us-east-1.amazonaws.com").await;
+    for _ in 0..2 {
+        gate.sample_tcp(host, Duration::from_millis(200), Duration::ZERO, false);
+    }
+    tokio::time::advance(EPOCH).await;
+    gate.sample_tcp(host, Duration::from_millis(200), Duration::ZERO, false);
+    ensure(
+        gate.rate() == baseline_rate,
+        "a sparse regional window changed the rate",
+    )
 }
 
 #[tokio::test(start_paused = true)]
 async fn pinned_rate_neither_falls_nor_climbs() -> TestResult {
     let gate = DialGate::pinned(1_000);
     for _ in 0..8 {
-        gate.sample(true);
+        gate.sample_tcp(
+            "service.us-east-1.amazonaws.com",
+            Duration::from_secs(1),
+            Duration::ZERO,
+            true,
+        );
     }
+    gate.sample_tcp(
+        "service.us-east-1.amazonaws.com",
+        Duration::from_millis(50),
+        Duration::from_secs(1),
+        false,
+    );
     tokio::time::advance(EPOCH).await;
     gate.sample(false);
     ensure(gate.rate() == 1_000, "slow connects cut a pinned rate")?;
@@ -493,12 +602,35 @@ async fn pinned_rate_neither_falls_nor_climbs() -> TestResult {
 }
 
 #[tokio::test(start_paused = true)]
+async fn one_retransmit_sample_halves_once_during_the_congestion_hold() -> TestResult {
+    let gate = DialGate::with_rate(2_000);
+    for _ in 0..8 {
+        gate.sample_tcp(
+            "service.us-east-1.amazonaws.com",
+            Duration::from_secs(1),
+            Duration::ZERO,
+            true,
+        );
+    }
+    ensure(gate.rate() == 1_000, "slow samples halved the rate repeatedly")?;
+    tokio::time::advance(HOLD).await;
+    gate.sample_tcp(
+        "service.us-east-1.amazonaws.com",
+        Duration::from_secs(1),
+        Duration::ZERO,
+        true,
+    );
+    ensure(gate.rate() == 500, "a new slow sample after hold did not halve the rate")
+}
+
+#[tokio::test(start_paused = true)]
 async fn stalled_handshakes_cut_the_rate_and_slow_paths_do_not() -> TestResult {
     let gate = DialGate::with_rate(2_000);
+    let host = "service.us-east-1.amazonaws.com";
     let tcp = Duration::from_millis(50);
     for _ in 0..40 {
         gate.sample(false);
-        gate.handshake(tcp, Duration::from_millis(249));
+        gate.sample_tcp(host, tcp, Duration::from_millis(249), false);
     }
     tokio::time::advance(EPOCH).await;
     gate.sample(false);
@@ -506,8 +638,8 @@ async fn stalled_handshakes_cut_the_rate_and_slow_paths_do_not() -> TestResult {
         gate.rate() == 2_000,
         "a handshake of two round trips cut the rate",
     )?;
-    gate.handshake(tcp, Duration::from_millis(250));
-    gate.handshake(tcp, Duration::from_millis(900));
+    gate.sample_tcp(host, tcp, Duration::from_millis(250), false);
+    gate.sample_tcp(host, tcp, Duration::from_millis(900), false);
     tokio::time::advance(EPOCH).await;
     gate.sample(false);
     ensure(

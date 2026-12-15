@@ -364,6 +364,27 @@ struct Mix {
     http2: AtomicU32,
 }
 
+const MAX_REGIONS: usize = 256;
+
+struct RegionPace {
+    base: Duration,
+    current: Option<Duration>,
+    samples: u32,
+}
+
+fn region_label(host: &str) -> Option<&str> {
+    host.split('.').find(|label| {
+        let mut parts = label.split('-');
+        let (Some(first), Some(last)) = (parts.next(), parts.next_back()) else { return false };
+        (2..=3).contains(&first.len())
+            && first.bytes().all(|b| b.is_ascii_lowercase())
+            && !last.is_empty()
+            && last.bytes().all(|b| b.is_ascii_digit())
+            && parts.clone().next().is_some()
+            && parts.all(|part| !part.is_empty() && part.bytes().all(|b| b.is_ascii_lowercase()))
+    })
+}
+
 struct Pace {
     rate: u32,
     pinned: bool,
@@ -374,7 +395,7 @@ struct Pace {
     slow: u32,
     base: Option<Duration>,
     current: Option<Duration>,
-    samples: u32,
+    regions: HashMap<Box<str>, RegionPace>,
     limited: bool,
     hold_until: Instant,
     left: u32,
@@ -399,7 +420,7 @@ impl Pace {
             slow: 0,
             base: None,
             current: None,
-            samples: 0,
+            regions: HashMap::new(),
             limited: false,
             hold_until: now,
             left: 0,
@@ -455,7 +476,10 @@ impl Pace {
         self.connected = 0;
         self.slow = 0;
         self.current = None;
-        self.samples = 0;
+        self.regions.values_mut().for_each(|region| {
+            region.current = None;
+            region.samples = 0;
+        });
         self.limited = false;
         self.left = 0;
         self.abandoned = 0;
@@ -463,22 +487,58 @@ impl Pace {
         self.over_one_second = 0;
     }
 
+    fn region_sample(&mut self, host: &str, tcp: Duration) {
+        let Some(label) = region_label(host) else {
+            return;
+        };
+        if let Some(region) = self.regions.get_mut(label) {
+            region.base = region.base.min(tcp);
+            region.current = Some(region.current.map_or(tcp, |current| current.min(tcp)));
+            region.samples = region.samples.saturating_add(1);
+            return;
+        }
+        if self.regions.len() >= MAX_REGIONS {
+            return;
+        }
+        self.regions.insert(
+            Box::<str>::from(label),
+            RegionPace {
+                base: tcp,
+                current: Some(tcp),
+                samples: 1,
+            },
+        );
+    }
+
+    fn worst_region_delay(&self) -> Option<Duration> {
+        self.regions
+            .values()
+            .filter(|region| region.samples >= MIN_WINDOW_SAMPLES)
+            .filter_map(|region| region.current.map(|current| current.saturating_sub(region.base)))
+            .max()
+    }
+
+    fn reduce_for_stall(&mut self, now: Instant) {
+        if self.pinned || now < self.hold_until {
+            return;
+        }
+        self.rate = self.rate.checked_div(2).unwrap_or(MIN_RATE).max(MIN_RATE);
+        self.hold_until = now.checked_add(HOLD).unwrap_or(now);
+        self.probing = false;
+    }
+
     fn adjust(&mut self, now: Instant) {
         if self.pinned || now < self.hold_until {
             return;
         }
         let tolerated = self.connected.checked_div(32).unwrap_or(0).max(2);
-        if self.over_one_second > 0 || self.slow >= tolerated {
-            self.rate = self.rate.checked_div(2).unwrap_or(MIN_RATE).max(MIN_RATE);
-            self.hold_until = now.checked_add(HOLD).unwrap_or(now);
-            self.probing = false;
-        } else if self.limited {
-            let delay = self
-                .base
-                .zip(self.current)
-                .map(|(base, current)| current.saturating_sub(base))
-                .unwrap_or(Duration::ZERO);
-            if delay > QUEUE_HIGH && self.samples >= MIN_WINDOW_SAMPLES {
+        let delay = self.worst_region_delay();
+        if self.slow >= tolerated {
+            self.reduce_for_stall(now);
+        } else if self.limited
+            && let Some(delay) = delay
+        {
+            if delay > QUEUE_HIGH {
                 self.rate = self
                     .rate
                     .checked_mul(4)
@@ -517,29 +577,26 @@ impl Pace {
         self.next = at.checked_add(self.interval()).unwrap_or(at);
     }
 
-    fn sample(&mut self, now: Instant, tcp: Duration, tls: Duration, slow: bool, mix: &Mix, bytes: u64) {
+    fn sample(&mut self, now: Instant, host: &str, tcp: Duration, tls: Duration, slow: bool, mix: &Mix, bytes: u64) {
         self.add_bytes(bytes);
         self.roll(now, mix);
         self.connected = self.connected.saturating_add(1);
-        self.samples = self.samples.saturating_add(1);
+        self.region_sample(host, tcp);
         if tcp >= Duration::from_secs(1) || tls >= Duration::from_secs(1) {
             self.over_one_second = self.over_one_second.saturating_add(1);
+            self.reduce_for_stall(now);
         }
         self.base = Some(self.base.map_or(tcp, |base| base.min(tcp)));
         self.current = Some(self.current.map_or(tcp, |current| current.min(tcp)));
         if slow {
             self.slow = self.slow.saturating_add(1);
         }
-        if tcp >= Duration::from_secs(1) || tls >= Duration::from_secs(1) {
-            self.rate = self.rate.checked_div(2).unwrap_or(MIN_RATE).max(MIN_RATE);
-            self.hold_until = now.checked_add(HOLD).unwrap_or(now);
-            self.probing = false;
-        }
     }
 
     fn stalled(
         &mut self,
         now: Instant,
+        host: &str,
         mix: &Mix,
         waiting: usize,
         tcp: Duration,
@@ -549,8 +606,11 @@ impl Pace {
         self.waiting = waiting;
         self.add_bytes(bytes);
         self.roll(now, mix);
+        self.connected = self.connected.saturating_add(1);
+        if !tcp.is_zero() { self.region_sample(host, tcp); }
         if tcp >= Duration::from_secs(1) || tls >= Duration::from_secs(1) {
             self.over_one_second = self.over_one_second.saturating_add(1);
+            self.reduce_for_stall(now);
         }
         self.slow = self.slow.saturating_add(1);
     }
@@ -676,21 +736,23 @@ impl DialGate {
     /// Record one finished TCP connect, or one dial that outlived its budget.
     #[cfg(test)]
     pub(super) fn sample(&self, slow: bool) {
-        self.sample_tcp(Duration::ZERO, Duration::ZERO, slow);
+        self.sample_tcp("", Duration::ZERO, Duration::ZERO, slow);
     }
 
-    pub(super) fn failed(&self, tcp: Duration, tls: Duration) {
+    pub(super) fn failed(&self, host: &str, tcp: Duration, tls: Duration) {
         let waiting = self.turn.waiting();
         let bytes = self.bytes_written.swap(0, Ordering::Relaxed);
-        lock(&self.pace).stalled(Instant::now(), &self.mix, waiting, tcp, tls, bytes);
+        lock(&self.pace).stalled(Instant::now(), host, &self.mix, waiting, tcp, tls, bytes);
     }
 
-    pub(super) fn sample_tcp(&self, tcp: Duration, tls: Duration, slow: bool) {
+    pub(super) fn sample_tcp(&self, host: &str, tcp: Duration, tls: Duration, slow: bool) {
         let waiting = self.turn.waiting();
         let bytes = self.bytes_written.swap(0, Ordering::Relaxed);
         let mut pace = lock(&self.pace);
         pace.waiting = waiting;
-        pace.sample(Instant::now(), tcp, tls, slow, &self.mix, bytes);
+        let stalled = tls >= Duration::from_secs(1)
+            || tls >= tcp.saturating_mul(2).saturating_add(TLS_STALL);
+        pace.sample(Instant::now(), host, tcp, tls, slow || stalled, &self.mix, bytes);
     }
 
     pub(super) fn record_bytes(&self, bytes: usize) {
@@ -708,15 +770,6 @@ impl DialGate {
         }
     }
 
-    pub(super) fn handshake(&self, tcp: Duration, tls: Duration) {
-        if tls >= Duration::from_secs(1)
-            || tls >= tcp.saturating_mul(2).saturating_add(TLS_STALL)
-        {
-            let waiting = self.turn.waiting();
-            let bytes = self.bytes_written.swap(0, Ordering::Relaxed);
-            lock(&self.pace).stalled(Instant::now(), &self.mix, waiting, tcp, tls, bytes);
-        }
-    }
 
     #[cfg(test)]
     pub(super) fn pinned(rate: u32) -> Self {
