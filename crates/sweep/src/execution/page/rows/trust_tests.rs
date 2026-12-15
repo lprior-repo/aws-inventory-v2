@@ -30,7 +30,7 @@ fn trust_rows(
     let body = format!(
         "<ListRolesResponse><ListRolesResult><Roles><member><Path>/</Path><RoleName>{role}</RoleName><RoleId>AROA12345678901234567</RoleId><Arn>{arn}</Arn><CreateDate>2020-01-01T00:00:00Z</CreateDate><AssumeRolePolicyDocument>{document}</AssumeRolePolicyDocument></member></Roles><IsTruncated>false</IsTruncated></ListRolesResult></ListRolesResponse>"
     );
-    let rows = fixture::rows(plan, body.as_bytes())?
+    let rows = fixture::rows(catalog, plan, body.as_bytes())?
         .iter()
         .map(|row| resource_projection::project(plan, row))
         .collect::<Result<Vec<_>, _>>()?;

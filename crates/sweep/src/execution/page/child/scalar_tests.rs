@@ -55,7 +55,7 @@ fn given_discovery_intermediary_when_child_work_is_built_then_nearest_resource_p
     let catalog = fixture::catalog()?;
     let producer = fixture::plan(&catalog, "iottwinmaker", "ListWorkspaces")?;
     let consumer = fixture::plan(&catalog, "iottwinmaker", "ListEntities")?;
-    let rows = fixture::rows(producer,br#"{"workspaceSummaries":[{"workspaceId":"workspace-a","arn":"arn:aws:iottwinmaker:us-east-1:123456789012:workspace/workspace-a","creationDateTime":0,"updateDateTime":0}]}"#)?;
+    let rows = fixture::rows(&catalog,producer,br#"{"workspaceSummaries":[{"workspaceId":"workspace-a","arn":"arn:aws:iottwinmaker:us-east-1:123456789012:workspace/workspace-a","creationDateTime":0,"updateDateTime":0}]}"#)?;
     let row = rows.first().ok_or("workspace source row absent")?;
     let account = AccountId::parse("123456789012")?;
     let home = RegionId::parse("us-east-1")?;
@@ -107,7 +107,7 @@ fn check_child_for_row(json: &[u8], expect_child: bool, expect_skipped: u64) -> 
     let catalog = fixture::catalog()?;
     let producer = fixture::plan(&catalog, "iottwinmaker", "ListWorkspaces")?;
     let consumer = fixture::plan(&catalog, "iottwinmaker", "ListEntities")?;
-    let rows = fixture::rows(producer, json)?;
+    let rows = fixture::rows(&catalog, producer, json)?;
     let row = rows.first().ok_or("source row absent")?;
     let account = AccountId::parse("123456789012")?;
     let home = RegionId::parse("us-east-1")?;
