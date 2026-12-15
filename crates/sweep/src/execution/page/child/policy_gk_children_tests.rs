@@ -37,6 +37,7 @@ struct Case {
 }
 
 struct Scenario<'a, 'catalog> {
+    catalog: &'a RuntimeCatalog<'catalog>,
     database: TestDatabase,
     store: PgStore,
     sweep: SweepId,

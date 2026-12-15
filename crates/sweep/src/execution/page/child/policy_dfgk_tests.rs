@@ -130,6 +130,7 @@ fn projected_items(plan: &CallablePlan<'_>, response: &Record) -> TestResult<Vec
 }
 
 struct Scenario<'a, 'catalog> {
+    catalog: &'a RuntimeCatalog<'catalog>,
     database: TestDatabase,
     store: PgStore,
     sweep: SweepId,

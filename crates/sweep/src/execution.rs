@@ -66,7 +66,7 @@ where
 {
     validate_field_registry(catalog)?;
     for plan in plans {
-        validate_sdk_operation(plan.service_name(), plan.operation_name())?;
+        validate_sdk_operation(catalog, plan.service_name(), plan.operation_name())?;
     }
     Ok(())
 }
@@ -76,30 +76,45 @@ pub(crate) fn validate_sdk_plan(
     plan: &CallablePlan<'_>,
 ) -> Result<(), SweepError> {
     validate_field_registry(catalog)?;
-    validate_sdk_operation(plan.service_name(), plan.operation_name())
+    validate_sdk_operation(catalog, plan.service_name(), plan.operation_name())
 }
 
 fn validate_field_registry(catalog: &RuntimeCatalog<'_>) -> Result<(), SweepError> {
+    #[cfg(feature = "sdk-clients")]
     if catalog.catalog().field_registry_digest() != inventory_sdk_services::FIELD_REGISTRY_DIGEST {
         return Err(SweepError::InvalidConfig(
             "runtime catalog and generated AWS SDK field registries do not match",
         ));
     }
+    #[cfg(not(feature = "sdk-clients"))]
+    let _ = catalog;
     Ok(())
 }
 
-fn validate_sdk_operation(service: &str, operation: &str) -> Result<(), SweepError> {
-    if !inventory_sdk_services::supports(service, operation) {
+fn validate_sdk_operation(
+    catalog: &RuntimeCatalog<'_>,
+    service: &str,
+    operation: &str,
+) -> Result<(), SweepError> {
+    #[cfg(feature = "sdk-clients")]
+    let supported = inventory_sdk_services::supports(service, operation);
+    #[cfg(not(feature = "sdk-clients"))]
+    let supported = inventory_wire::supports(catalog.catalog(), service, operation);
+    if !supported {
         return Err(SweepError::MissingSdkOperation {
             service: service.to_owned(),
             operation: operation.to_owned(),
         });
     }
+    #[cfg(feature = "sdk-clients")]
+    let _ = catalog;
     Ok(())
 }
 
 pub(super) struct BootstrapContext<'a, 'catalog, C: CredentialSource> {
     pub catalog: &'a RuntimeCatalog<'catalog>,
+    #[cfg(not(feature = "sdk-clients"))]
+    pub services: std::sync::Arc<inventory_wire::Services<'catalog>>,
     pub client: &'a Context,
     pub executor: &'a ApiExecutor,
     pub home: &'a RegionId,
@@ -168,13 +183,22 @@ pub async fn resolve_account(
     credentials: &impl CredentialSource,
 ) -> Result<AccountId, SweepError> {
     validate_sdk_catalog(catalog)?;
+    #[cfg(not(feature = "sdk-clients"))]
+    let services = std::sync::Arc::new(
+        inventory_wire::Services::from_runtime(catalog)
+            .map_err(|_| SweepError::Operation("wire service catalog could not be initialized"))?,
+    );
     let runtime = collection::Resources::new(
         config,
         credentials,
         tokio_util::sync::CancellationToken::new(),
     )
     .await?;
-    bootstrap_account(&runtime.bootstrap(catalog, config, credentials)).await
+    #[cfg(not(feature = "sdk-clients"))]
+    let bootstrap = runtime.bootstrap(catalog, config, credentials, &services);
+    #[cfg(feature = "sdk-clients")]
+    let bootstrap = runtime.bootstrap(catalog, config, credentials);
+    bootstrap_account(&bootstrap).await
 }
 
 fn _run_is_send<'a, S, C>(

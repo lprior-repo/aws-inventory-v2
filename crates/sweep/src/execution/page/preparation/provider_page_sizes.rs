@@ -9,19 +9,22 @@ use inventory_core::catalog::runtime::{CallablePlan, RuntimeCatalog};
 use serde_json::{Value, json};
 
 async fn first_request(
+    catalog: &RuntimeCatalog<'_>,
     plan: &CallablePlan<'_>,
 ) -> TestResult<crate::sdk_test_support::CapturedRequest> {
-    request_with_cursor(plan, &cursor::Cursor::default()).await
+    request_with_cursor(catalog, plan, &cursor::Cursor::default()).await
 }
 
 async fn request_with_cursor(
+    catalog: &RuntimeCatalog<'_>,
     plan: &CallablePlan<'_>,
     cursor: &cursor::Cursor,
 ) -> TestResult<crate::sdk_test_support::CapturedRequest> {
-    request_with_page_limit(plan, cursor, None).await
+    request_with_page_limit(catalog, plan, cursor, None).await
 }
 
 async fn request_with_page_limit(
+    catalog: &RuntimeCatalog<'_>,
     plan: &CallablePlan<'_>,
     cursor: &cursor::Cursor,
     max_page_size: Option<u32>,
@@ -39,7 +42,7 @@ async fn request_with_page_limit(
         .context("us-east-1", plan.service_name(), plan.operation_name())
         .await?;
     let value = value_from_record(&record)?;
-    crate::sdk_test_support::invoke(&context, plan.service_name(), plan.operation_name(), value)
+    crate::sdk_test_support::invoke(catalog, &context, plan.service_name(), plan.operation_name(), value)
         .await?;
     let mut captured = replay.captured_requests()?.into_iter();
     let request = captured.next().ok_or("SDK issued no page-size request")?;
@@ -102,7 +105,7 @@ async fn given_imagebuilder_lists_when_sdk_calls_are_captured_then_all_eleven_as
     let catalog = RuntimeCatalog::from_bytes(&compiled.bytes)?;
     for (operation, expected) in cases {
         let plan = catalog.lookup("imagebuilder", operation).ok_or(operation)?;
-        let request = first_request(plan).await?;
+        let request = first_request(&catalog, plan).await?;
         assert_eq!(
             serde_json::from_slice::<Value>(&request.body)?,
             expected,
@@ -121,7 +124,7 @@ async fn given_chime_voice_phone_numbers_when_sdk_calls_are_captured_then_query_
     let plan = catalog
         .lookup("chime-sdk-voice", "ListPhoneNumbers")
         .ok_or("phone number plan missing")?;
-    let request = first_request(plan).await?;
+    let request = first_request(&catalog, plan).await?;
     assert_eq!(
         request
             .uri
@@ -141,7 +144,7 @@ async fn given_mediapackage_origin_endpoints_when_sdk_calls_are_captured_then_qu
     let plan = catalog
         .lookup("mediapackage", "ListOriginEndpoints")
         .ok_or("origin endpoint plan missing")?;
-    let request = first_request(plan).await?;
+    let request = first_request(&catalog, plan).await?;
     assert_eq!(
         request
             .uri
@@ -170,7 +173,7 @@ async fn given_cloudfront_string_page_size_when_sdk_calls_use_lower_equal_and_hi
         (Some(100), "100"),
         (Some(150), "100"),
     ] {
-        let request = request_with_page_limit(plan, &cursor::Cursor::default(), configured).await?;
+        let request = request_with_page_limit(&catalog, plan, &cursor::Cursor::default(), configured).await?;
         let query = request
             .uri
             .query()
@@ -185,8 +188,12 @@ async fn given_cloudfront_string_page_size_when_sdk_calls_use_lower_equal_and_hi
     Ok(())
 }
 
-async fn assert_ec2_cap_and_token(plan: &CallablePlan<'_>, cap: u32) -> TestResult {
-    let first = request_with_cursor(plan, &cursor::Cursor::default()).await?;
+async fn assert_ec2_cap_and_token(
+    catalog: &RuntimeCatalog<'_>,
+    plan: &CallablePlan<'_>,
+    cap: u32,
+) -> TestResult {
+    let first = request_with_cursor(catalog, plan, &cursor::Cursor::default()).await?;
     let first_body = String::from_utf8_lossy(&first.body);
     let expected_cap = format!("MaxResults={cap}");
     let check_cap = |body: &str| -> TestResult {
@@ -233,7 +240,7 @@ async fn assert_ec2_cap_and_token(plan: &CallablePlan<'_>, cap: u32) -> TestResu
         .next(plan.pagination(), &response, &http::HeaderMap::new(), 10)?
         .ok_or("expected EC2 continuation")?;
     let resumed = cursor::Cursor::decode(Some(next.cursor.as_bytes()))?;
-    let continuation = request_with_cursor(plan, &resumed).await?;
+    let continuation = request_with_cursor(catalog, plan, &resumed).await?;
     let continuation_body = String::from_utf8_lossy(&continuation.body);
     check_cap(&continuation_body)?;
     let mut tokens = continuation_body
@@ -275,7 +282,7 @@ async fn given_ec2_page_caps_when_sdk_requests_are_captured_then_caps_and_next_t
     let catalog = RuntimeCatalog::from_bytes(&compiled)?;
     for (operation, cap) in cases {
         let plan = catalog.lookup("ec2", operation).ok_or(operation)?;
-        assert_ec2_cap_and_token(plan, cap).await?;
+        assert_ec2_cap_and_token(&catalog, plan, cap).await?;
     }
     Ok(())
 }
@@ -297,6 +304,7 @@ async fn glue_requests_respect_provider_limits_and_resume_with_the_returned_toke
         let base = input::root_bindings(plan, None, None)?;
         let fields = request_fields(&start, plan, Some(1000))?;
         let (page, first) = crate::sdk_test_support::invoke_replay(
+            &catalog,
             plan,
             "us-east-1",
             &input::merge_input(&base, &fields)?,
@@ -312,7 +320,7 @@ async fn glue_requests_respect_provider_limits_and_resume_with_the_returned_toke
             .next(plan.pagination(), &page.record, &page.headers, 10)?
             .ok_or(name)?;
         let cursor = cursor::Cursor::decode(Some(next.cursor.as_bytes()))?;
-        let resumed = request_with_cursor(plan, &cursor).await?;
+        let resumed = request_with_cursor(&catalog, plan, &cursor).await?;
         assert_eq!(
             serde_json::from_slice::<Value>(&resumed.body)?,
             json!({"MaxResults":max,"NextToken":"page-two"}),
@@ -349,6 +357,7 @@ async fn allow_lists_and_voice_connector_groups_resume_with_provider_limits() ->
         let fields = request_fields(&start, plan, Some(1000))?;
         let base = input::root_bindings(plan, None, None)?;
         let (page, first) = crate::sdk_test_support::invoke_replay(
+            &catalog,
             plan,
             "us-east-1",
             &input::merge_input(&base, &fields)?,
@@ -360,7 +369,7 @@ async fn allow_lists_and_voice_connector_groups_resume_with_provider_limits() ->
             .next(plan.pagination(), &page.record, &page.headers, 10)?
             .ok_or(op)?;
         let resumed =
-            request_with_cursor(plan, &cursor::Cursor::decode(Some(next.cursor.as_bytes()))?)
+            request_with_cursor(&catalog, plan, &cursor::Cursor::decode(Some(next.cursor.as_bytes()))?)
                 .await?;
         let mut query: Vec<_> = resumed.uri.query().ok_or(op)?.split('&').collect();
         let mut expected = [size_query, token_query];

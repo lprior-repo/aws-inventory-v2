@@ -140,6 +140,7 @@ impl Scenario {
         )?;
         let endpoint = routing::resolve(plan, &region)?;
         let (sdk_page, wire) = crate::sdk_test_support::invoke_replay_result(
+            &catalog,
             plan,
             &endpoint.signing_region,
             request,

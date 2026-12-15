@@ -34,6 +34,7 @@ static FIELDS: LazyLock<Result<catalog_tool::smithy::Registry, String>> = LazyLo
 });
 
 struct Scenario<'a, 'catalog> {
+    catalog: &'a RuntimeCatalog<'catalog>,
     database: TestDatabase,
     store: PgStore,
     sweep: SweepId,

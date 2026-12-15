@@ -4,6 +4,7 @@ use inventory_core::catalog::runtime::{CallablePlan, ResolvedEndpoint};
 use inventory_core::record::{Record, Value};
 use inventory_engine::limiter::{ApiError, ApiExecutor};
 use inventory_sdk_runtime::Context;
+#[cfg(feature = "sdk-clients")]
 use inventory_sdk_services::invoke;
 
 use super::{
@@ -17,6 +18,8 @@ mod retry_tests;
 use absence::ValidatedResponse;
 
 pub(super) struct Call<'a, 'catalog> {
+    #[cfg(not(feature = "sdk-clients"))]
+    pub services: &'a inventory_wire::Services<'catalog>,
     pub context: &'a Context,
     pub executor: &'a ApiExecutor,
     pub plan: &'a CallablePlan<'catalog>,
@@ -272,11 +275,22 @@ impl Call<'_, '_> {
         }
         self.metrics.first_aws_request();
 
+        #[cfg(feature = "sdk-clients")]
         let response = invoke(
             context,
             self.plan.service_name(),
             self.plan.operation_name(),
             input,
+        )
+        .await;
+        #[cfg(not(feature = "sdk-clients"))]
+        let response = inventory_wire::invoke_at(
+            self.services,
+            context,
+            self.plan.service_name(),
+            self.plan.operation_name(),
+            input,
+            &self.endpoint.signing_name,
         )
         .await;
         self.metrics.aws_response();

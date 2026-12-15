@@ -158,6 +158,7 @@ pub(crate) fn decode_with_request(
     request: &Record,
     body: &[u8],
 ) -> TestResult<Record> {
+    let catalog = catalog()?;
     std::thread::scope(|scope| {
         let worker = scope.spawn(|| {
             let runtime = tokio::runtime::Builder::new_current_thread()
@@ -166,6 +167,7 @@ pub(crate) fn decode_with_request(
                 .map_err(|error| error.to_string())?;
             let (page, _) = runtime
                 .block_on(crate::sdk_test_support::invoke_replay(
+                    &catalog,
                     plan,
                     "us-east-1",
                     request,
@@ -226,6 +228,7 @@ pub(super) fn request(
                 .map_err(|error| error.to_string())?;
             runtime
                 .block_on(crate::sdk_test_support::invoke_replay(
+                    &catalog,
                     plan,
                     "us-east-1",
                     &request,

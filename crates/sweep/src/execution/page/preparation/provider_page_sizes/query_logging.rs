@@ -14,29 +14,33 @@ async fn larger_query_logging_pages_keep_account_scope_and_exact_rows() -> TestR
         .ok_or("logging plan missing")?;
     assert_eq!(plan.scope(), PlanScope::Account);
     assert_eq!(
-        first_request(plan).await?.uri.query(),
+        first_request(&catalog, plan).await?.uri.query(),
         Some("maxresults=50")
     );
-    let (old, old_calls) = harvest(plan, Some(5)).await?;
-    let (new, new_calls) = harvest(plan, None).await?;
+    let (old, old_calls) = harvest(&catalog, plan, Some(5)).await?;
+    let (new, new_calls) = harvest(&catalog, plan, None).await?;
     assert_eq!(new.len(), TOTAL);
     assert_eq!(new, old);
     assert_eq!((old_calls, new_calls), (11, 2));
     Ok(())
 }
 
-async fn harvest(plan: &CallablePlan<'_>, cap: Option<u32>) -> TestResult<(Vec<Record>, usize)> {
+async fn harvest(
+    catalog: &RuntimeCatalog<'_>,
+    plan: &CallablePlan<'_>,
+    cap: Option<u32>,
+) -> TestResult<(Vec<Record>, usize)> {
     let base = input::root_bindings(plan, None, None)?;
     let mut cursor = cursor::Cursor::default();
     let mut rows = Vec::new();
     for calls in 1..=TOTAL {
-        let wire = request_with_page_limit(plan, &cursor, cap).await?;
+        let wire = request_with_page_limit(catalog, plan, &cursor, cap).await?;
         let query = wire.uri.query().ok_or("missing query logging query")?;
         let body = response(query, rows.len())?;
         let fields = request_fields(&cursor, plan, cap)?;
         let request = input::merge_input(&base, &fields)?;
         let (page, captured) =
-            crate::sdk_test_support::invoke_replay(plan, "us-east-1", &request, body.into_bytes())
+            crate::sdk_test_support::invoke_replay(catalog, plan, "us-east-1", &request, body.into_bytes())
                 .await?;
         assert_eq!(captured.uri.query(), Some(query));
         rows.extend(crate::record::item_records(&page.record, plan.items())?);

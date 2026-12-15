@@ -6,6 +6,7 @@ impl<'a, 'catalog> Scenario<'a, 'catalog> {
         let registry = SchemaRegistry::new(catalog.raw_bytes(), catalog.schemas().to_vec())?;
         let (database, store) = crate::test_store::create(registry).await?;
         Ok(Self {
+            catalog,
             database,
             store,
             sweep: SweepId::new(name.to_owned())?,
@@ -106,7 +107,8 @@ impl<'a, 'catalog> Scenario<'a, 'catalog> {
             .await?
             .with_exclusions(plan.excluded_members());
         crate::sdk_test_support::invoke(
-            &context,
+                self.catalog,
+                &context,
             plan.service_name(),
             plan.operation_name(),
             value_from_record(request)?,

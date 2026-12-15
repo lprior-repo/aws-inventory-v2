@@ -10,6 +10,14 @@ pub(in crate::execution) async fn collect_shared(
     target: SweepTarget<'_>,
     progress: &Progress,
 ) -> Result<SweepSummary, SweepError> {
+    #[cfg(not(feature = "sdk-clients"))]
+    let bootstrap = resources.bootstrap(
+        shared.catalog(),
+        config,
+        credentials,
+        &shared.services,
+    );
+    #[cfg(feature = "sdk-clients")]
     let bootstrap = resources.bootstrap(shared.catalog(), config, credentials);
     store.validate_runtime_catalog(shared.catalog()).await?;
     let started = Instant::now();

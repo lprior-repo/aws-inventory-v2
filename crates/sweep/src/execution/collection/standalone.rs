@@ -5,6 +5,8 @@ use tokio_util::sync::CancellationToken;
 /// dispatching discovery. The proof borrows the selected catalog itself.
 pub struct BootstrapCatalog<'a, 'catalog> {
     catalog: &'a RuntimeCatalog<'catalog>,
+    #[cfg(not(feature = "sdk-clients"))]
+    services: std::sync::Arc<inventory_wire::Services<'catalog>>,
     catalog_loaded_ms: u64,
     started: Instant,
 }
@@ -16,8 +18,15 @@ impl<'a, 'catalog> BootstrapCatalog<'a, 'catalog> {
     ) -> Result<Self, SweepError> {
         let started = Instant::now();
         validate_sdk_catalog(catalog)?;
+        #[cfg(not(feature = "sdk-clients"))]
+        let services = std::sync::Arc::new(
+            inventory_wire::Services::from_runtime(catalog)
+                .map_err(|_| SweepError::Operation("wire service catalog could not be initialized"))?,
+        );
         Ok(Self {
             catalog,
+            #[cfg(not(feature = "sdk-clients"))]
+            services,
             catalog_loaded_ms,
             started,
         })
@@ -28,6 +37,8 @@ impl<'a, 'catalog> BootstrapCatalog<'a, 'catalog> {
 /// cancellation token used for discovery. Consumed when collection starts.
 pub struct PreparedSweep<'a, 'catalog, C: CredentialSource> {
     catalog: &'a RuntimeCatalog<'catalog>,
+    #[cfg(not(feature = "sdk-clients"))]
+    services: std::sync::Arc<inventory_wire::Services<'catalog>>,
     config: SweepConfig,
     credentials: &'a C,
     resources: Box<Resources>,
@@ -61,6 +72,8 @@ impl<'a, 'catalog, C: CredentialSource> PreparedSweep<'a, 'catalog, C> {
     ) -> Result<Self, SweepError> {
         let BootstrapCatalog {
             catalog,
+            #[cfg(not(feature = "sdk-clients"))]
+            services,
             catalog_loaded_ms,
             started,
         } = checked;
@@ -77,10 +90,15 @@ impl<'a, 'catalog, C: CredentialSource> PreparedSweep<'a, 'catalog, C> {
         resources.context.register_successful_api_latency_services(
             catalog.plans().iter().map(|plan| plan.service_name()),
         );
+        #[cfg(not(feature = "sdk-clients"))]
+        let bootstrap = resources.bootstrap(catalog, &config, credentials, &services);
+        #[cfg(feature = "sdk-clients")]
         let bootstrap = resources.bootstrap(catalog, &config, credentials);
         let (account, regions) = bootstrap::standalone_discovery(&bootstrap).await?;
         Ok(Self {
             catalog,
+            #[cfg(not(feature = "sdk-clients"))]
+            services,
             config,
             credentials,
             resources,
@@ -169,6 +187,14 @@ impl<'a, 'catalog, C: CredentialSource> PreparedSweep<'a, 'catalog, C> {
                 bootstrap_ms: elapsed_ms(self.started),
                 ..Default::default()
             };
+            #[cfg(not(feature = "sdk-clients"))]
+            let bootstrap = resources.bootstrap(
+                self.catalog,
+                &self.config,
+                self.credentials,
+                &self.services,
+            );
+            #[cfg(feature = "sdk-clients")]
             let bootstrap = resources.bootstrap(self.catalog, &self.config, self.credentials);
             let mut context = context(bootstrap, store, self.account, resources, &self.progress)?;
             context.page_slots = self.page_slots.as_ref();

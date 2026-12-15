@@ -26,6 +26,7 @@ type TestResult<T = ()> = Result<T, Box<dyn std::error::Error>>;
 type Wire = http::Request<bytes::Bytes>;
 
 struct Scenario<'a, 'c> {
+    catalog: &'a RuntimeCatalog<'c>,
     database: TestDatabase,
     store: PgStore,
     sweep: SweepId,

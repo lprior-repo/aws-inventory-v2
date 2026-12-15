@@ -154,6 +154,7 @@ impl Scenario {
             "IVS root must resolve to the expected regional endpoint"
         );
         let (sdk_page, wire) = crate::sdk_test_support::invoke_replay(
+            &catalog,
             plan,
             region.as_str(),
             &request,

@@ -172,6 +172,7 @@ pub(super) async fn xml(
         .context("us-east-1", plan.service_name(), plan.operation_name())
         .await?;
     let page = crate::sdk_test_support::invoke(
+        catalog,
         &context,
         plan.service_name(),
         plan.operation_name(),

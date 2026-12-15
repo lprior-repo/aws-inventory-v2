@@ -13,20 +13,24 @@ async fn route_53_maximizes_hosted_zone_pages_without_changing_rows_or_cursors()
     let plan = catalog
         .lookup("route-53", "ListHostedZones")
         .ok_or("missing hosted-zone plan")?;
-    let (large, large_calls) = harvest(plan, None).await?;
-    let (small, small_calls) = harvest(plan, Some(5)).await?;
+    let (large, large_calls) = harvest(&catalog, plan, None).await?;
+    let (small, small_calls) = harvest(&catalog, plan, Some(5)).await?;
     assert_eq!(large.len(), ZONES);
     assert_eq!(large, small);
     assert_eq!((small_calls, large_calls), (21, 2));
     Ok(())
 }
 
-async fn harvest(plan: &CallablePlan<'_>, cap: Option<u32>) -> TestResult<(Vec<Record>, usize)> {
+async fn harvest(
+    catalog: &RuntimeCatalog<'_>,
+    plan: &CallablePlan<'_>,
+    cap: Option<u32>,
+) -> TestResult<(Vec<Record>, usize)> {
     let base = input::root_bindings(plan, None, None)?;
     let mut cursor = cursor::Cursor::default();
     let mut rows = Vec::new();
     for count in 1..=ZONES {
-        let wire = request_with_page_limit(plan, &cursor, cap).await?;
+        let wire = request_with_page_limit(catalog, plan, &cursor, cap).await?;
         let body = simulate(
             wire.uri.query().ok_or("missing hosted-zone query")?,
             rows.len(),
@@ -34,7 +38,7 @@ async fn harvest(plan: &CallablePlan<'_>, cap: Option<u32>) -> TestResult<(Vec<R
         let fields = request_fields(&cursor, plan, cap)?;
         let request = input::merge_input(&base, &fields)?;
         let (page, _) =
-            crate::sdk_test_support::invoke_replay(plan, "us-east-1", &request, body.into_bytes())
+            crate::sdk_test_support::invoke_replay(catalog, plan, "us-east-1", &request, body.into_bytes())
                 .await?;
         rows.extend(crate::record::item_records(&page.record, plan.items())?);
         let Some(next) = cursor.next(plan.pagination(), &page.record, &page.headers, 200)? else {

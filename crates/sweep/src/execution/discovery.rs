@@ -102,6 +102,8 @@ async fn discovery_call(
     let region = inventory_core::inventory::Region::Regional(region);
     let base = input::root_bindings(plan, Some(&context.account), Some(&region))?;
     call::Call {
+        #[cfg(not(feature = "sdk-clients"))]
+        services: bootstrap.services.as_ref(),
         context: bootstrap.client,
         executor: bootstrap.executor,
         plan,

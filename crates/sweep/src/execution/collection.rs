@@ -253,6 +253,30 @@ impl Resources {
         complete(metrics, &self.metrics, self.executor.stats(), transport);
     }
 
+    #[cfg(not(feature = "sdk-clients"))]
+    pub(super) fn bootstrap<'a, 'catalog, C: CredentialSource>(
+        &'a self,
+        catalog: &'a RuntimeCatalog<'catalog>,
+        config: &'a SweepConfig,
+        _credentials: &'a C,
+        services: &std::sync::Arc<inventory_wire::Services<'catalog>>,
+    ) -> BootstrapContext<'a, 'catalog, C> {
+        BootstrapContext {
+            catalog,
+            services: std::sync::Arc::clone(services),
+            client: &self.context,
+            executor: &self.executor,
+            home: &self.home,
+            config,
+            metrics: &self.metrics,
+            resolved_endpoints: &self.resolved_endpoints,
+            shutdown_grace: self.shutdown_grace,
+            _credential_source: std::marker::PhantomData,
+            cooperative_pages: self.cooperative_pages,
+        }
+    }
+
+    #[cfg(feature = "sdk-clients")]
     pub(super) fn bootstrap<'a, 'catalog, C: CredentialSource>(
         &'a self,
         catalog: &'a RuntimeCatalog<'catalog>,
