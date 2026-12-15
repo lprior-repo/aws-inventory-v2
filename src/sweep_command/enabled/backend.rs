@@ -200,17 +200,13 @@ where
     T: Send + 'static,
     S: Send + 'static,
 {
-    let mut start_store = Some(start_store);
     let transport = async { transport.await? };
     if resume {
         let credentials = async {
             let (store, configured) = tokio::try_join!(
                 async {
                     let value = (&mut probe).await??;
-                    let start = start_store
-                        .take()
-                        .ok_or_else(|| anyhow::anyhow!("store starter was already consumed"))?;
-                    Ok::<_, anyhow::Error>(start(value))
+                    Ok::<_, anyhow::Error>(start_store(value))
                 },
                 async { profile.await? },
             )?;
@@ -227,32 +223,18 @@ where
         Ok::<_, anyhow::Error>((credentials, client))
     };
     tokio::pin!(inputs);
-    let (probe_ready, probe_observed) = tokio::sync::oneshot::channel();
-    let start = start_store
-        .take()
-        .ok_or_else(|| anyhow::anyhow!("store starter was already consumed"))?;
-    let store = start_input(async move {
-        let value = probe.await??;
-        probe_ready
-            .send(())
-            .map_err(|_| anyhow::anyhow!("probe readiness observer was dropped"))?;
-        start(value).await?
-    });
-    let values = tokio::select! {
+    tokio::select! {
         biased;
-        result = probe_observed => match result {
-            Ok(()) => inputs.await?,
-            Err(_) => {
-                return match store.await {
-                    Ok(Err(error)) => Err(error),
-                    Ok(Ok(_)) => Err(anyhow::anyhow!("probe readiness observer closed")),
-                    Err(error) => Err(error.into()),
-                };
-            }
-        },
-        result = &mut inputs => result?,
-    };
-    Ok((values, store))
+        result = &mut probe => {
+            let store = start_store(result??);
+            Ok((inputs.await?, store))
+        }
+        result = &mut inputs => {
+            let values = result?;
+            let store = start_input(async move { start_store(probe.await??).await? });
+            Ok((values, store))
+        }
+    }
 }
 
 fn cancelled() -> inventory_sweep::SweepError {
