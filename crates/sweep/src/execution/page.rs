@@ -13,7 +13,7 @@ use inventory_core::{
         Target,
         runtime::{CallablePlan, PlanPurpose},
     },
-    inventory::{DiscoveryContext, ScopeKey, ScopeOutcome as StoredOutcome},
+    inventory::{DiscoveryContext, Region, ScopeKey, ScopeOutcome as StoredOutcome},
     record::Record,
 };
 use inventory_engine::inventory::{InventoryStore, PageCommit, StoreError, WorkLease, WorkSpec};
@@ -202,9 +202,11 @@ async fn admit<'gate>(
     plan: &CallablePlan<'_>,
     lease: &WorkLease,
 ) -> dispatch::Ticket<'gate> {
+    let region = lease.scope().region();
     let lane = if lease.token().is_some() || !lease.context().is_empty() {
         dispatch::Lane::Lead
-    } else if lease.scope().region().as_str() == context.bootstrap.home.as_str() {
+    } else if matches!(region, Region::Global) || region.as_str() == context.bootstrap.home.as_str()
+    {
         dispatch::Lane::Home
     } else {
         dispatch::Lane::Normal
@@ -214,6 +216,7 @@ async fn admit<'gate>(
         .dispatch
         .admit(
             dispatch::family(plan.service_name(), plan.operation_name()),
+            dispatch::region(region.as_str()),
             lane,
         )
         .await

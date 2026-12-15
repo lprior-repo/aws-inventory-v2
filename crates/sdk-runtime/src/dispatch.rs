@@ -15,6 +15,8 @@ const PROBE_WIDTH: u8 = 2;
 const EMPTY_CONFIRM: u8 = 2;
 const MAX_FAMILIES: usize = 65_536;
 const MAX_WAITING: usize = 1 << 20;
+const REGIONS: usize = 64;
+const SHARED_REGION: u8 = 63;
 const BURST: Duration = Duration::from_millis(5);
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -34,6 +36,7 @@ pub enum Outcome {
 #[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd)]
 enum Class {
     Lead,
+    Home,
     Yielding,
     Probe,
     Unknown,
@@ -51,8 +54,11 @@ struct Family {
     standing: Standing,
     probes: u8,
     empties: u8,
-    waiting: BTreeMap<u64, (Class, Lane)>,
+    yielded: u64,
+    waiting: BTreeMap<u64, (Class, Lane, u8)>,
 }
+
+type Slot = (Class, u8, u64);
 
 struct Entry {
     family: Option<u32>,
@@ -62,7 +68,10 @@ struct Entry {
 struct State {
     families: Vec<Family>,
     interned: HashMap<u64, u32>,
-    queue: BTreeMap<(Class, u64), Entry>,
+    located: HashMap<u64, u8>,
+    next_region: u8,
+    activity: [u32; REGIONS],
+    queue: BTreeMap<Slot, Entry>,
     next_sequence: u64,
     next_departure: Instant,
     driving: bool,
@@ -85,6 +94,8 @@ pub struct Gate {
 pub struct Ticket<'a> {
     inner: Option<&'a Inner>,
     family: Option<u32>,
+    region: u8,
+    lane: Lane,
     probe: bool,
 }
 
@@ -94,6 +105,18 @@ pub fn family(service: &str, operation: &str) -> u64 {
     service.hash(&mut hasher);
     operation.hash(&mut hasher);
     hasher.finish()
+}
+
+#[must_use]
+pub fn region(name: &str) -> u64 {
+    let mut hasher = std::collections::hash_map::DefaultHasher::new();
+    name.hash(&mut hasher);
+    hasher.finish()
+}
+
+fn slot(class: Class, region: u8, sequence: u64) -> Slot {
+    let lane = if class == Class::Empty { region } else { 0 };
+    (class, lane, sequence)
 }
 
 fn pinned_rate() -> Option<u32> {
@@ -150,6 +173,9 @@ impl Gate {
                 state: Mutex::new(State {
                     families: Vec::new(),
                     interned: HashMap::new(),
+                    located: HashMap::new(),
+                    next_region: 0,
+                    activity: [0; REGIONS],
                     queue: BTreeMap::new(),
                     next_sequence: 0,
                     next_departure: now,
@@ -179,7 +205,7 @@ impl Gate {
             .map(|inner| lock(&inner.state).control.rate())
     }
 
-    pub async fn admit(&self, family: u64, lane: Lane) -> Ticket<'_> {
+    pub async fn admit(&self, family: u64, region: u64, lane: Lane) -> Ticket<'_> {
         let Some(inner) = self.inner.as_ref() else {
             return Ticket::inert();
         };
@@ -190,6 +216,7 @@ impl Gate {
             let mut state = lock(&inner.state);
             let now = Instant::now();
             let family = state.family_id(family);
+            let region = state.region_id(region);
             if state.queue.is_empty() && !state.driving && state.next_departure <= now {
                 state.depart(now);
                 state.control.released();
@@ -197,6 +224,8 @@ impl Gate {
                 return Ticket {
                     inner: Some(inner),
                     family,
+                    region,
+                    lane,
                     probe,
                 };
             }
@@ -205,19 +234,21 @@ impl Gate {
             }
             state.control.limited();
             let (sender, receiver) = oneshot::channel();
-            state.enqueue(family, lane, sender);
+            state.enqueue(family, region, lane, sender);
             if !state.driving {
                 state.driving = true;
                 state.control.resume(now);
                 drop(runtime.spawn(drive(Arc::clone(inner))));
             }
-            (family, receiver)
+            (family, region, receiver)
         };
-        let (family, receiver) = waiting;
+        let (family, region, receiver) = waiting;
         match receiver.await {
             Ok(probe) => Ticket {
                 inner: Some(inner),
                 family,
+                region,
+                lane,
                 probe,
             },
             Err(_) => Ticket::inert(),
@@ -230,6 +261,8 @@ impl Ticket<'_> {
         Self {
             inner: None,
             family: None,
+            region: SHARED_REGION,
+            lane: Lane::Normal,
             probe: false,
         }
     }
@@ -242,7 +275,7 @@ impl Ticket<'_> {
         let Some(inner) = self.inner.take() else {
             return;
         };
-        lock(&inner.state).settle(self.family, self.probe, outcome);
+        lock(&inner.state).settle(self.family, self.region, self.lane, self.probe, outcome);
     }
 }
 
@@ -265,10 +298,58 @@ impl State {
             standing: Standing::Unknown,
             probes: 0,
             empties: 0,
+            yielded: 0,
             waiting: BTreeMap::new(),
         });
         self.interned.insert(key, id);
         Some(id)
+    }
+
+    fn region_id(&mut self, key: u64) -> u8 {
+        if let Some(id) = self.located.get(&key) {
+            return *id;
+        }
+        if self.next_region >= SHARED_REGION {
+            return SHARED_REGION;
+        }
+        let id = self.next_region;
+        self.next_region = id.saturating_add(1);
+        self.located.insert(key, id);
+        id
+    }
+
+    fn credit(&mut self, regions: u64) {
+        let mut pending = regions;
+        while pending != 0 {
+            let region = pending.trailing_zeros();
+            pending &= pending.wrapping_sub(1);
+            if let Some(score) = usize::try_from(region)
+                .ok()
+                .and_then(|index| self.activity.get_mut(index))
+            {
+                *score = score.saturating_add(1);
+            }
+        }
+    }
+
+    fn next_slot(&self) -> Option<Slot> {
+        let (first, _) = self.queue.first_key_value()?;
+        if first.0 != Class::Empty {
+            return Some(*first);
+        }
+        let mut best: Option<(u32, Slot)> = None;
+        for region in 0..=self.next_region.min(SHARED_REGION) {
+            let from = (Class::Empty, region, u64::MIN);
+            let to = (Class::Empty, region, u64::MAX);
+            let Some((held, _)) = self.queue.range(from..=to).next() else {
+                continue;
+            };
+            let score = self.activity.get(usize::from(region)).copied().unwrap_or(0);
+            if best.is_none_or(|(top, slot)| score > top || (score == top && held.2 < slot.2)) {
+                best = Some((score, *held));
+            }
+        }
+        best.map(|(_, slot)| slot)
     }
 
     fn family_mut(&mut self, id: Option<u32>) -> Option<&mut Family> {
@@ -282,20 +363,21 @@ impl State {
         self.next_departure = from.checked_add(self.control.interval()).unwrap_or(from);
     }
 
-    fn enqueue(&mut self, id: Option<u32>, lane: Lane, release: oneshot::Sender<bool>) {
+    fn enqueue(&mut self, id: Option<u32>, region: u8, lane: Lane, release: oneshot::Sender<bool>) {
         let sequence = self.next_sequence;
         self.next_sequence = self.next_sequence.saturating_add(1);
         let class = match self.family_mut(id) {
             Some(family) => {
                 let class = family.entry_class(lane);
-                family.waiting.insert(sequence, (class, lane));
+                family.waiting.insert(sequence, (class, lane, region));
                 class
             }
             None if lane == Lane::Lead => Class::Lead,
+            None if lane == Lane::Home => Class::Home,
             None => Class::Unknown,
         };
         self.queue.insert(
-            (class, sequence),
+            slot(class, region, sequence),
             Entry {
                 family: id,
                 release,
@@ -313,7 +395,7 @@ impl State {
         if family.standing != Standing::Unknown {
             return false;
         }
-        if queued.is_none_or(|(class, _)| class != Class::Probe) {
+        if queued.is_none_or(|(class, _)| !class.probing()) {
             family.probes = family.probes.saturating_add(1);
         }
         true
@@ -324,7 +406,7 @@ impl State {
             return;
         };
         family.waiting.remove(&sequence);
-        if class == Class::Probe && family.standing == Standing::Unknown {
+        if class.probing() && family.standing == Standing::Unknown {
             family.probes = family.probes.saturating_sub(1);
             self.promote(id);
         }
@@ -332,9 +414,13 @@ impl State {
 
     fn release_due(&mut self, now: Instant) {
         while self.next_departure <= now {
-            let Some(((class, sequence), entry)) = self.queue.pop_first() else {
+            let Some(held) = self.next_slot() else {
                 return;
             };
+            let Some(entry) = self.queue.remove(&held) else {
+                return;
+            };
+            let (class, _, sequence) = held;
             let standing_unknown = self
                 .family_mut(entry.family)
                 .is_some_and(|family| family.standing == Standing::Unknown);
@@ -357,27 +443,27 @@ impl State {
             if family.standing != Standing::Unknown {
                 return;
             }
-            for (sequence, (class, _)) in &mut family.waiting {
+            for (sequence, (class, _, region)) in &mut family.waiting {
                 if family.probes >= PROBE_WIDTH {
                     break;
                 }
                 if *class == Class::Unknown {
                     *class = Class::Probe;
                     family.probes = family.probes.saturating_add(1);
-                    moved.push(*sequence);
+                    moved.push((*region, *sequence));
                 }
             }
         }
-        for sequence in moved {
-            self.requeue(Class::Unknown, Class::Probe, sequence);
+        for (region, sequence) in moved {
+            self.requeue(Class::Unknown, Class::Probe, region, sequence);
         }
     }
 
-    fn requeue(&mut self, from: Class, to: Class, sequence: u64) {
+    fn requeue(&mut self, from: Class, to: Class, region: u8, sequence: u64) {
         if from != to
-            && let Some(entry) = self.queue.remove(&(from, sequence))
+            && let Some(entry) = self.queue.remove(&slot(from, region, sequence))
         {
-            self.queue.insert((to, sequence), entry);
+            self.queue.insert(slot(to, region, sequence), entry);
         }
     }
 
@@ -386,26 +472,26 @@ impl State {
         if let Some(family) = self.family_mut(id) {
             family.standing = standing;
             family.probes = 0;
-            for (sequence, (class, lane)) in &mut family.waiting {
+            for (sequence, (class, lane, region)) in &mut family.waiting {
                 let target = match (standing, *lane) {
                     (_, Lane::Lead) => Class::Lead,
-                    (Standing::Yielding, _) => Class::Yielding,
-                    (Standing::Empty, Lane::Home) => Class::Probe,
+                    (_, Lane::Home) => Class::Home,
+                    (Standing::Yielding, Lane::Normal) => Class::Yielding,
                     (Standing::Empty, Lane::Normal) => Class::Empty,
-                    (Standing::Unknown, _) => *class,
+                    (Standing::Unknown, Lane::Normal) => *class,
                 };
                 if target != *class {
-                    moves.push((*class, target, *sequence));
+                    moves.push((*class, target, *region, *sequence));
                     *class = target;
                 }
             }
         }
-        for (from, to, sequence) in moves {
-            self.requeue(from, to, sequence);
+        for (from, to, region, sequence) in moves {
+            self.requeue(from, to, region, sequence);
         }
     }
 
-    fn settle(&mut self, id: Option<u32>, probe: bool, outcome: Outcome) {
+    fn settle(&mut self, id: Option<u32>, region: u8, lane: Lane, probe: bool, outcome: Outcome) {
         self.control.settled();
         let Some(family) = self.family_mut(id) else {
             return;
@@ -413,21 +499,39 @@ impl State {
         if probe && family.standing == Standing::Unknown {
             family.probes = family.probes.saturating_sub(1);
         }
-        match (outcome, family.standing) {
+        let place = 1_u64.checked_shl(u32::from(region)).unwrap_or(0);
+        let earned = match outcome {
+            Outcome::Yielded => {
+                let fresh = family.yielded & place == 0 && family.empties > 0;
+                family.yielded |= place;
+                if fresh { place } else { 0 }
+            }
+            Outcome::Empty => {
+                let first = family.empties == 0;
+                family.empties = family.empties.saturating_add(1);
+                if first { family.yielded } else { 0 }
+            }
+            Outcome::Unknown => 0,
+        };
+        let standing = family.standing;
+        let confirmed = lane == Lane::Home || family.empties >= EMPTY_CONFIRM;
+        self.credit(earned);
+        match (outcome, standing) {
             (Outcome::Yielded, Standing::Unknown | Standing::Empty) => {
                 self.reclass(id, Standing::Yielding);
             }
-            (Outcome::Empty, Standing::Unknown) => {
-                family.empties = family.empties.saturating_add(1);
-                if family.empties >= EMPTY_CONFIRM {
-                    self.reclass(id, Standing::Empty);
-                } else {
-                    self.promote(id);
-                }
+            (Outcome::Empty, Standing::Unknown) if confirmed => {
+                self.reclass(id, Standing::Empty);
             }
-            (Outcome::Unknown, Standing::Unknown) => self.promote(id),
+            (Outcome::Empty | Outcome::Unknown, Standing::Unknown) => self.promote(id),
             _ => {}
         }
+    }
+}
+
+impl Class {
+    fn probing(self) -> bool {
+        matches!(self, Self::Home | Self::Probe)
     }
 }
 
@@ -435,13 +539,13 @@ impl Family {
     fn entry_class(&mut self, lane: Lane) -> Class {
         match (lane, self.standing) {
             (Lane::Lead, _) => Class::Lead,
-            (_, Standing::Yielding) => Class::Yielding,
-            (Lane::Home, Standing::Empty) => Class::Probe,
-            (Lane::Normal, Standing::Empty) => Class::Empty,
             (Lane::Home, Standing::Unknown) => {
                 self.probes = self.probes.saturating_add(1);
-                Class::Probe
+                Class::Home
             }
+            (Lane::Home, _) => Class::Home,
+            (Lane::Normal, Standing::Yielding) => Class::Yielding,
+            (Lane::Normal, Standing::Empty) => Class::Empty,
             (Lane::Normal, Standing::Unknown) if self.probes < PROBE_WIDTH => {
                 self.probes = self.probes.saturating_add(1);
                 Class::Probe

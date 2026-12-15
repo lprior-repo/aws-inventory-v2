@@ -6,7 +6,7 @@ use tokio::sync::oneshot;
 use tokio::task::JoinHandle;
 use tokio::time::Instant;
 
-use super::{Gate, Lane, Outcome, TcpCounters, family};
+use super::{Gate, Lane, Outcome, TcpCounters, family, region};
 
 type TestResult = Result<(), Box<dyn std::error::Error>>;
 type Order = Arc<Mutex<Vec<&'static str>>>;
@@ -56,13 +56,25 @@ async fn queue(
     lane: Lane,
     outcome: Option<Outcome>,
 ) -> Queued {
+    queue_in(gate, order, label, (name, "here"), lane, outcome).await
+}
+
+async fn queue_in(
+    gate: &Gate,
+    order: &Order,
+    label: &'static str,
+    (name, place): (&str, &str),
+    lane: Lane,
+    outcome: Option<Outcome>,
+) -> Queued {
     let gate = gate.clone();
     let order = Arc::clone(order);
     let family = key(name);
+    let place = region(place);
     let (announce, admitted) = oneshot::channel();
     let (verdict, decided) = oneshot::channel();
     let task = tokio::spawn(async move {
-        let ticket = gate.admit(family, lane).await;
+        let ticket = gate.admit(family, place, lane).await;
         if let Ok(mut order) = order.lock() {
             order.push(label);
         }
@@ -105,7 +117,7 @@ async fn unpaced_gate_admits_everything_at_once() -> TestResult {
     let gate = Gate::unpaced();
     let started = Instant::now();
     for _ in 0..10_000 {
-        gate.admit(key("a"), Lane::Normal)
+        gate.admit(key("a"), region("here"), Lane::Normal)
             .await
             .settle(Outcome::Empty);
     }
@@ -142,7 +154,7 @@ async fn departures_are_spaced_by_the_rate_after_the_first() -> TestResult {
 #[tokio::test(start_paused = true)]
 async fn idle_time_earns_no_more_than_the_burst_allowance() -> TestResult {
     let gate = Gate::with_signals(1_000, true, Arc::default(), Box::new(|| None));
-    gate.admit(key("a"), Lane::Normal)
+    gate.admit(key("a"), region("here"), Lane::Normal)
         .await
         .settle(Outcome::Unknown);
     tokio::time::sleep(Duration::from_secs(5)).await;
@@ -168,7 +180,7 @@ async fn idle_time_earns_no_more_than_the_burst_allowance() -> TestResult {
 }
 
 #[tokio::test(start_paused = true)]
-async fn continuations_then_probes_leave_before_the_unknown_backlog() -> TestResult {
+async fn continuations_then_home_then_probes_leave_before_the_backlog() -> TestResult {
     let gate = paced();
     let order = Order::default();
     let handles = vec![
@@ -181,7 +193,7 @@ async fn continuations_then_probes_leave_before_the_unknown_backlog() -> TestRes
     ];
     let held = drain(handles).await?;
     check(held.len(), 6)?;
-    check(seen(&order), vec!["a0", "lead", "a1", "b0", "home", "a2"])
+    check(seen(&order), vec!["a0", "lead", "home", "a1", "b0", "a2"])
 }
 
 #[tokio::test(start_paused = true)]
@@ -220,7 +232,7 @@ async fn two_empty_answers_send_the_family_last_except_in_the_home_region() -> T
     drain(handles).await?;
     check(
         seen(&order),
-        vec!["e0", "e1", "x1", "e-home", "x2", "x3", "e2", "e3"],
+        vec!["e0", "e-home", "e1", "x1", "x2", "x3", "e2", "e3"],
     )
 }
 
@@ -290,6 +302,136 @@ async fn a_dropped_ticket_passes_its_probe_to_the_next_waiter() -> TestResult {
     first.release().await?;
     drain(handles).await?;
     check(seen(&order), vec!["p0", "p1", "z1", "z2", "p2", "z3"])
+}
+
+#[tokio::test(start_paused = true)]
+async fn one_empty_answer_from_the_home_region_sends_the_family_last() -> TestResult {
+    let gate = paced();
+    let order = Order::default();
+    let home = queue(&gate, &order, "e-home", "e", Lane::Home, None).await;
+    let handles = vec![
+        queue(&gate, &order, "e1", "e", Lane::Normal, None).await,
+        queue(&gate, &order, "x1", "x", Lane::Normal, None).await,
+        queue(&gate, &order, "e2", "e", Lane::Normal, None).await,
+        queue(&gate, &order, "x2", "x", Lane::Normal, None).await,
+        queue(&gate, &order, "x3", "x", Lane::Normal, None).await,
+    ];
+    home.settle(Outcome::Empty).await?;
+    drain(handles).await?;
+    check(seen(&order), vec!["e-home", "x1", "x2", "x3", "e1", "e2"])
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_region_where_a_selective_family_yields_leads_the_empty_backlog() -> TestResult {
+    let gate = paced();
+    let order = Order::default();
+    let yielded = Some(Outcome::Yielded);
+    let empty = Some(Outcome::Empty);
+    let handles = vec![
+        queue_in(
+            &gate,
+            &order,
+            "m-west",
+            ("m", "west"),
+            Lane::Normal,
+            yielded,
+        )
+        .await,
+        queue_in(&gate, &order, "m-east", ("m", "east"), Lane::Normal, empty).await,
+        queue_in(&gate, &order, "e-home", ("e", "home"), Lane::Home, empty).await,
+        queue_in(&gate, &order, "e-east", ("e", "east"), Lane::Normal, None).await,
+        queue_in(&gate, &order, "e-north", ("e", "north"), Lane::Normal, None).await,
+        queue_in(&gate, &order, "e-west", ("e", "west"), Lane::Normal, None).await,
+    ];
+    drain(handles).await?;
+    check(
+        seen(&order),
+        vec!["m-west", "e-home", "m-east", "e-west", "e-east", "e-north"],
+    )
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_yield_from_a_family_judged_empty_promotes_its_region() -> TestResult {
+    let gate = paced();
+    let order = Order::default();
+    let yielded = Some(Outcome::Yielded);
+    let empty = Some(Outcome::Empty);
+    let handles = vec![
+        queue_in(&gate, &order, "f-home", ("f", "home"), Lane::Home, empty).await,
+        queue_in(&gate, &order, "g-home", ("g", "home"), Lane::Home, empty).await,
+        queue_in(
+            &gate,
+            &order,
+            "f-west",
+            ("f", "west"),
+            Lane::Normal,
+            yielded,
+        )
+        .await,
+        queue_in(&gate, &order, "g-east", ("g", "east"), Lane::Normal, None).await,
+        queue_in(&gate, &order, "g-west", ("g", "west"), Lane::Normal, None).await,
+    ];
+    drain(handles).await?;
+    check(
+        seen(&order),
+        vec!["f-home", "g-home", "f-west", "g-west", "g-east"],
+    )
+}
+
+#[tokio::test(start_paused = true)]
+async fn repeated_pages_of_one_family_credit_a_region_once() -> TestResult {
+    let gate = paced();
+    let order = Order::default();
+    let yielded = Some(Outcome::Yielded);
+    let empty = Some(Outcome::Empty);
+    let handles = vec![
+        queue_in(&gate, &order, "m-east", ("m", "east"), Lane::Normal, empty).await,
+        queue_in(
+            &gate,
+            &order,
+            "m-west",
+            ("m", "west"),
+            Lane::Normal,
+            yielded,
+        )
+        .await,
+        queue_in(
+            &gate,
+            &order,
+            "m-west-2",
+            ("m", "west"),
+            Lane::Lead,
+            yielded,
+        )
+        .await,
+        queue_in(&gate, &order, "n-east", ("n", "east"), Lane::Normal, empty).await,
+        queue_in(
+            &gate,
+            &order,
+            "n-north",
+            ("n", "north"),
+            Lane::Normal,
+            yielded,
+        )
+        .await,
+        queue_in(
+            &gate,
+            &order,
+            "o-north",
+            ("o", "north"),
+            Lane::Normal,
+            yielded,
+        )
+        .await,
+        queue_in(&gate, &order, "o-east", ("o", "east"), Lane::Normal, empty).await,
+        queue_in(&gate, &order, "e-home", ("e", "home"), Lane::Home, empty).await,
+        queue_in(&gate, &order, "e-west", ("e", "west"), Lane::Normal, None).await,
+        queue_in(&gate, &order, "e-north", ("e", "north"), Lane::Normal, None).await,
+    ];
+    drain(handles).await?;
+    let seen = seen(&order);
+    check(seen.last().copied(), Some("e-west"))?;
+    check(seen.iter().rev().nth(1).copied(), Some("e-north"))
 }
 
 fn counting(out_step: u64, retransmit_step: u64) -> super::Feedback {
