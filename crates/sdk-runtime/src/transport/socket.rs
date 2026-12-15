@@ -657,11 +657,11 @@ where
                         Ok((result, handshake)) => {
                             if let Some(handshake) = handshake {
                                 dials.sample_tcp(
+                                    &host,
                                     handshake.tcp,
                                     handshake.tls,
                                     handshake.tcp >= dial::SLOW_CONNECT,
                                 );
-                                dials.handshake(handshake.tcp, handshake.tls);
                             }
                             match result {
                                 Ok(connection) => Ok((connection, Some(slot), handshake)),
@@ -688,7 +688,7 @@ where
                         }
                         Err(failure) => {
                             trace_dial(slot.wait_duration(), failure.timing, false, false);
-                            dials.failed(failure.timing.tcp, failure.timing.tls);
+                            dials.failed(&host, failure.timing.tcp, failure.timing.tls);
                             Err(timed_out(failure.phase))
                         }
                     }
