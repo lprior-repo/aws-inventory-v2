@@ -1,0 +1,11 @@
+wait_frame
+wait_gpu
+expect_text path=table_status "1,206 deployed"
+key k ctrl
+sleep_frames 4
+click path=search_input @ 8 12
+text "zzzz-no-such"
+expect_text path=table_empty_title "No resources match"
+snapshot polish-empty
+click path=clear_filters_empty
+expect_text path=table_status "1,206 deployed"

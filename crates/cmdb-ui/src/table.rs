@@ -8,7 +8,7 @@ use state::{
     apply_filter_enqueue_result, apply_graph_data, apply_selection_enqueue_result,
     apply_snapshot_data,
 };
-use widget::draw_empty;
+use widget::{draw_empty, item_count};
 
 use makepad_widgets::*;
 
@@ -67,14 +67,34 @@ script_mod! {
         SolidView{width: Fill height: 1 draw_bg.color: theme.color_u_1}
     }
 
+    // The single empty item (see table/widget.rs). While loading it shows only
+    // the loading text; otherwise the empty block.
     let TableEmpty = View{
-        width: Fill height: 96
-        align: Center
+        width: Fill height: Fill
+        flow: Down align: Align{x: 0.5 y: 0.5}
+        loading_block := View{
+            width: Fit height: Fit
             empty_text := Label{
                 text: "Loading inventory…"
                 draw_text.color: theme.color_text_meta
                 draw_text.text_style: theme.font_body_s
             }
+        }
+        empty_block := View{
+            width: Fit height: Fit
+            flow: Down spacing: 10 align: Align{x: 0.5 y: 0.5}
+            table_empty_title := Label{
+                text: "No resources match"
+                draw_text.color: #eff6fc
+                draw_text.text_style: theme.font_title_s
+            }
+            table_empty_detail := Label{
+                text: ""
+                draw_text.color: theme.color_text_meta
+                draw_text.text_style: theme.font_body_s
+            }
+            clear_filters_empty := mod.widgets.FilterChip{width: Fit text: "Clear filters"}
+        }
     }
 
     mod.widgets.ResourceTableBase = #(ResourceTable::register_widget(vm))
@@ -85,7 +105,7 @@ script_mod! {
             spacing: 0
             scroll_bar: ScrollBar{}
             Row := CachedView{TableRow{}}
-            Empty := CachedView{TableEmpty{}}
+            Empty := TableEmpty{}
         }
     }
 }
@@ -136,6 +156,16 @@ impl ResourceTable {
             .selected_row()
             .is_some_and(|selected| selected.key == row.key))
         .then(|| row.clone())
+    }
+
+    /// True when the empty state's "Clear filters" button was clicked.
+    pub fn empty_clear_clicked(&mut self, cx: &mut Cx, actions: &Actions) -> bool {
+        let list = self.view.portal_list(cx, ids!(list));
+        let mut clicked = false;
+        for (_, item) in list.items_with_actions(actions) {
+            clicked |= item.button(cx, ids!(clear_filters_empty)).clicked(actions);
+        }
+        clicked
     }
 
     fn click_index(&mut self, cx: &mut Cx, actions: &Actions) -> Option<usize> {
@@ -419,15 +449,16 @@ impl ResourceTable {
     }
 
     fn draw_list(&mut self, cx: &mut Cx2d, list: &mut PortalList) {
-        if self.data.visible_len() == 0 {
-            draw_empty(cx, list, &self.data.status_line());
+        let visible = self.data.visible_len();
+        list.set_item_range(cx, 0, item_count(visible));
+        if visible == 0 {
+            draw_empty(cx, list, &self.data.status_line(), self.data.is_loading());
         } else {
             self.draw_rows(cx, list);
         }
     }
 
     fn draw_rows(&self, cx: &mut Cx2d, list: &mut PortalList) {
-        list.set_item_range(cx, 0, self.data.visible_len());
         let accounts = self.data.counts().accounts > 1;
         let mut kind = String::new();
         while let Some(item_id) = list.next_visible_item(cx) {

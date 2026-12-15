@@ -227,7 +227,13 @@ impl App {
 
     pub(super) fn handle_tabs(&mut self, cx: &mut Cx, actions: &Actions) {
         self.handle_workspace_navigation(cx, actions);
-        if self.ui.button(cx, ids!(all_button)).clicked(actions) {
+        let cleared_from_empty =
+            if let Some(mut table) = self.table(cx).borrow_mut::<ResourceTable>() {
+                table.empty_clear_clicked(cx, actions)
+            } else {
+                false
+            };
+        if self.ui.button(cx, ids!(all_button)).clicked(actions) || cleared_from_empty {
             self.reset_filters(cx);
         }
         if self.ui.button(cx, ids!(refresh_button)).clicked(actions) {
@@ -318,9 +324,9 @@ impl App {
 impl AppMain for App {
     fn script_mod(vm: &mut ScriptVm) -> ScriptValue {
         crate::makepad_widgets::script_mod(vm);
+        crate::templates::script_mod(vm);
         crate::table::script_mod(vm);
         crate::dag::script_mod(vm);
-        crate::templates::script_mod(vm);
         crate::operations::script_mod(vm);
         crate::investigate::script_mod(vm);
         crate::workflows::script_mod(vm);
