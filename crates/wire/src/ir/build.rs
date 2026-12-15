@@ -14,6 +14,9 @@ use crate::WireError;
 
 const PRELUDE_KINDS: usize = 14;
 
+const DIALECTS: &str = include_str!("../../data/serde-dialects.tsv");
+const LEGACY: &str = "legacy";
+
 const PROTOCOLS: [(&str, RuntimeProtocol); 7] = [
     ("smithy.protocols#rpcv2Cbor", RuntimeProtocol::RpcV2Cbor),
     ("aws.protocols#awsJson1_1", RuntimeProtocol::AwsJson11),
@@ -31,6 +34,13 @@ pub struct AlwaysEmitted<'a> {
     pub required: bool,
     pub has_default: bool,
     pub client_optional: bool,
+}
+
+pub fn legacy_dialect(service: &str) -> bool {
+    DIALECTS
+        .lines()
+        .filter_map(|line| line.split_once('\t'))
+        .any(|(name, dialect)| name == service && dialect == LEGACY)
 }
 
 pub fn always_emitted(input: &AlwaysEmitted<'_>) -> bool {
@@ -79,6 +89,8 @@ impl ServiceIr {
             protocol,
             version: service.version()?.into(),
             target_prefix: target_prefix(service.shape_id()?).into(),
+            sdk_id: service.sdk_id()?.map(Into::into),
+            legacy: legacy_dialect(name),
             signing_name: service.signing_name()?.map(Into::into),
             endpoint_prefix: service.endpoint_prefix()?.map(Into::into),
             xml_namespace: namespace(service.wire()?.xml_namespace()?),
