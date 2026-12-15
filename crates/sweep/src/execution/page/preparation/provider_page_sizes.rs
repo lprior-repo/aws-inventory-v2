@@ -263,7 +263,6 @@ async fn given_ec2_page_caps_when_sdk_requests_are_captured_then_caps_and_next_t
         ("DescribeIpamScopes", 100),
         ("DescribeIpams", 100),
         ("DescribeIpv6Pools", 10),
-        ("DescribeReplaceRootVolumeTasks", 50),
         ("DescribeSecurityGroupRules", 1000),
         ("DescribeVerifiedAccessEndpoints", 200),
         ("DescribeVerifiedAccessGroups", 200),

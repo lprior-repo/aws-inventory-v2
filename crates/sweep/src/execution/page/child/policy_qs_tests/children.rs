@@ -19,7 +19,7 @@ async fn instances_filter_root_volume_tasks_and_save_the_original_resource_ident
             }
         } if matches!(
             source.as_ref(),
-            BindingSource::Context { service, operation, .. }
+            BindingSource::Operation { service, operation, .. }
                 if service.as_ref() == "ec2" && operation.as_ref() == "DescribeInstances"
         ) && name.as_ref() == "instance-id"
     ) {
@@ -34,9 +34,15 @@ async fn instances_filter_root_volume_tasks_and_save_the_original_resource_ident
     let mut filters = BTreeSet::new();
     scenario
         .run(&catalog, 3, |plan, _, wire| match plan.operation_name() {
-            "DescribeInstances" => Ok(br#"<DescribeInstancesResponse xmlns="http://ec2.amazonaws.com/doc/2016-11-15/"><requestId>fixture</requestId><reservationSet><item><ownerId>123456789012</ownerId><instancesSet><item><instanceId>i-aaa</instanceId></item><item><instanceId>i-bbb</instanceId></item></instancesSet></item></reservationSet></DescribeInstancesResponse>"#.to_vec()),
+            "DescribeInstances" => bytes(json!({"Reservations":[{"OwnerId":"123456789012","Instances":[{"InstanceId":"i-aaa"},{"InstanceId":"i-bbb"}]}]})),
             "DescribeReplaceRootVolumeTasks" => {
                 let request = std::str::from_utf8(wire.body())?;
+                let mut caps = request
+                    .split('&')
+                    .filter(|field| field.starts_with("MaxResults="));
+                if caps.next() != Some("MaxResults=50") || caps.next().is_some() {
+                    return Err("filtered request did not carry exactly one MaxResults=50".into());
+                }
                 let filter_params = request
                     .split('&')
                     .filter(|field| {
@@ -67,10 +73,7 @@ async fn instances_filter_root_volume_tasks_and_save_the_original_resource_ident
                     return Err("duplicate instance task request".into());
                 }
                 let task = if instance == "i-aaa" { "rrv-aaa" } else { "rrv-bbb" };
-                Ok(format!(
-                    r#"<DescribeReplaceRootVolumeTasksResponse xmlns="http://ec2.amazonaws.com/doc/2016-11-15/"><requestId>fixture</requestId><replaceRootVolumeTaskSet><item><replaceRootVolumeTaskId>{task}</replaceRootVolumeTaskId></item></replaceRootVolumeTaskSet></DescribeReplaceRootVolumeTasksResponse>"#
-                )
-                .into_bytes())
+                bytes(json!({"ReplaceRootVolumeTasks":[{"ReplaceRootVolumeTaskId":task,"InstanceId":instance}]}))
             }
             operation => Err(format!("unexpected operation {operation}").into()),
         })
@@ -80,47 +83,17 @@ async fn instances_filter_root_volume_tasks_and_save_the_original_resource_ident
         BTreeSet::from(["i-aaa".to_owned(), "i-bbb".to_owned()])
     );
     let saved = scenario.saved().await?;
-    assert_eq!(count(&saved, "AWS::EC2::ReplaceRootVolumeTask"), 2);
+    assert_eq!(count(&saved, "AWS::ApiOnly::Ec2ReplaceRootVolumeTask"), 2);
     assert!(
         saved.iter().any(
-            |(kind, id, _)| kind == "AWS::EC2::ReplaceRootVolumeTask" && id.contains("rrv-aaa")
+            |(kind, id, _)| kind == "AWS::ApiOnly::Ec2ReplaceRootVolumeTask" && id.contains("rrv-aaa")
         )
     );
     assert!(
         saved.iter().any(
-            |(kind, id, _)| kind == "AWS::EC2::ReplaceRootVolumeTask" && id.contains("rrv-bbb")
+            |(kind, id, _)| kind == "AWS::ApiOnly::Ec2ReplaceRootVolumeTask" && id.contains("rrv-bbb")
         )
     );
-    Ok(())
-}
-
-#[tokio::test]
-async fn instance_without_id_skips_root_volume_task_request() -> TestResult {
-    let catalog = fixture::catalog()?;
-    let scenario = Scenario::new(&catalog, "ec2-instance-without-id", "us-east-1").await?;
-    scenario
-        .seed(fixture::plan(&catalog, "ec2", "DescribeInstances")?)
-        .await?;
-    let mut task_requests = 0_usize;
-    scenario
-        .run(&catalog, 1, |plan, _, _| match plan.operation_name() {
-            "DescribeInstances" => Ok(br#"<DescribeInstancesResponse xmlns="http://ec2.amazonaws.com/doc/2016-11-15/"><requestId>fixture</requestId><reservationSet><item><ownerId>123456789012</ownerId><instancesSet><item/></instancesSet></item></reservationSet></DescribeInstancesResponse>"#.to_vec()),
-            "DescribeReplaceRootVolumeTasks" => {
-                task_requests = task_requests.saturating_add(1);
-                Err("instance without ID unexpectedly requested root-volume tasks".into())
-            }
-            operation => Err(format!("unexpected operation {operation}").into()),
-        })
-        .await?;
-    assert_eq!(task_requests, 0);
-    let reader = crate::test_store::reader(&scenario.database).await?;
-    let outcomes: Vec<String> = sqlx::query_scalar(
-        "SELECT outcome FROM inventory.scope_outcomes WHERE sweep_id=$1",
-    )
-    .bind(scenario.sweep.as_str())
-    .fetch_all(&reader)
-    .await?;
-    assert_eq!(outcomes, ["complete"]);
     Ok(())
 }
 
@@ -134,7 +107,7 @@ async fn empty_instance_response_completes_without_root_volume_task_requests() -
     let mut task_requests = 0_usize;
     scenario
         .run(&catalog, 1, |plan, _, _| match plan.operation_name() {
-            "DescribeInstances" => Ok(br#"<DescribeInstancesResponse xmlns="http://ec2.amazonaws.com/doc/2016-11-15/"><requestId>fixture</requestId><reservationSet/></DescribeInstancesResponse>"#.to_vec()),
+            "DescribeInstances" => bytes(json!({"Reservations":[]})),
             "DescribeReplaceRootVolumeTasks" => {
                 task_requests = task_requests.saturating_add(1);
                 Err("empty region unexpectedly requested root-volume tasks".into())

@@ -226,7 +226,7 @@ async fn try_claim<L, ClaimFut, PageFut, Page>(
                     work_version,
                     now(),
                 );
-                final_claimed = final_probe;
+                final_claimed |= final_probe;
                 let poll_pages = before > 0 && no_completion && !leases.is_empty();
                 for lease in leases {
                     in_flight.push(process(lease));

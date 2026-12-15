@@ -177,7 +177,6 @@ async fn initialize_shared(
         ddl.push(*statement).push(";\n");
     }
     sqlx::raw_sql(ddl.into_sql()).execute(&mut *tx).await?;
-    extensions::create_fresh_indexes(&mut tx).await?;
     persist_registry(&mut tx, registry).await?;
     tx.commit().await?;
     Ok(())

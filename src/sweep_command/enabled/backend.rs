@@ -165,6 +165,7 @@ fn start_input<T: Send + 'static>(
 
 /// A fresh run may carry a pending read-only probe into store startup.
 /// Resume requires a ready schema before even invoking a credential provider.
+#[cfg(test)]
 async fn await_inputs<P, C, T>(
     probe: Input<P>,
     profile: Input<C>,
@@ -190,7 +191,7 @@ async fn await_inputs_starting_store<P, C, T, S>(
     profile: Input<C>,
     resume: bool,
     transport: Input<T>,
-    start_store: impl FnOnce(P) -> Input<S>,
+    start_store: impl FnOnce(P) -> Input<S> + Send + 'static,
     resolve: impl AsyncFnOnce(C) -> Result<C>,
 ) -> Result<((C, T), Input<S>)>
 where

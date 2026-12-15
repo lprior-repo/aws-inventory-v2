@@ -144,6 +144,7 @@ impl Turnstile {
                     if let Some(origin_queue) = state.origins.get_mut(id) {
                         origin_queue.demand = origin_queue.demand.saturating_add(1);
                         state.demand_total = state.demand_total.saturating_add(1);
+                        Self::update_order(&mut state, id);
                         Some(id)
                     } else {
                         None

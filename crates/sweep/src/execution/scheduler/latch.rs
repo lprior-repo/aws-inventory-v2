@@ -80,9 +80,9 @@ async fn expiry_probe_reopens_once_per_interval() {
 
 #[tokio::test(start_paused = true)]
 async fn empty_in_flight_set_gets_a_final_claim() {
-    let claims = std::cell::Cell::new(0);
+    let claims = std::cell::Cell::new(0_u32);
     let result = run(
-        1,
+        2,
         || true,
         || 0,
         tokio::time::Instant::now,
