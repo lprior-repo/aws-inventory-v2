@@ -485,6 +485,102 @@ async fn cancellation_after_discovery_does_not_enter_collection() -> Result<()> 
 }
 
 #[tokio::test(start_paused = true)]
+async fn fresh_probe_starts_store_while_credentials_are_resolving() -> Result<()> {
+    let (started, store_started) = tokio::sync::oneshot::channel();
+    let (release, credentials_gate) = tokio::sync::oneshot::channel();
+    let input = start_input(await_inputs_starting_store(
+        start_input(async { Ok(()) }),
+        start_input(async { Ok(()) }),
+        false,
+        start_input(async { Ok(()) }),
+        move |_| {
+            start_input(async move {
+                started
+                    .send(())
+                    .map_err(|_| anyhow::anyhow!("store-start observer was dropped"))?;
+                Ok(())
+            })
+        },
+        async move |()| {
+            credentials_gate.await?;
+            Ok(())
+        },
+    ));
+    tokio::time::timeout(Duration::from_secs(1), store_started).await??;
+    ensure!(release.send(()).is_ok(), "credential resolver was dropped");
+    let (((), ()), store) = input.await??;
+    store.await??;
+    Ok(())
+}
+#[tokio::test(start_paused = true)]
+async fn credentials_transport_and_store_stages_overlap() -> Result<()> {
+    use tokio::time::{sleep, Instant};
+
+    let started = Instant::now();
+    let (((), ()), store) = await_inputs_starting_store(
+        start_input(async { Ok(()) }),
+        start_input(async {
+            sleep(Duration::from_secs(5)).await;
+            Ok(())
+        }),
+        false,
+        start_input(async {
+            sleep(Duration::from_secs(4)).await;
+            Ok(())
+        }),
+        |_| {
+            start_input(async {
+                sleep(Duration::from_secs(7)).await;
+                Ok(())
+            })
+        },
+        async |()| Ok(()),
+    )
+    .await?;
+    store.await??;
+    assert_eq!(started.elapsed(), Duration::from_secs(7));
+    Ok(())
+}
+
+#[tokio::test(start_paused = true)]
+async fn simultaneous_probe_and_credentials_failures_preserve_probe_precedence() -> Result<()> {
+    let result = await_inputs_starting_store(
+        start_input(async { Err::<(), _>(anyhow::anyhow!("probe failed")) }),
+        start_input(async { Err::<(), _>(anyhow::anyhow!("profile failed")) }),
+        false,
+        start_input(async { Ok(()) }),
+        |_| start_input(async { Ok(()) }),
+        async |()| Err(anyhow::anyhow!("credentials failed")),
+    )
+    .await;
+    assert_eq!(
+        result.err().context("expected startup failure")?.to_string(),
+        "probe failed"
+    );
+    Ok(())
+}
+
+#[tokio::test(start_paused = true)]
+async fn simultaneous_transport_and_credentials_failures_preserve_transport_precedence()
+-> Result<()> {
+    let result = await_inputs_starting_store(
+        start_input(async { Ok(()) }),
+        start_input(async { Ok(()) }),
+        false,
+        start_input(async { Err::<(), _>(anyhow::anyhow!("transport failed")) }),
+        |_| start_input(async { Ok(()) }),
+        async |()| Err(anyhow::anyhow!("credentials failed")),
+    )
+    .await;
+    assert_eq!(
+        result.err().context("expected startup failure")?.to_string(),
+        "transport failed"
+    );
+    Ok(())
+}
+
+
+#[tokio::test(start_paused = true)]
 async fn credentials_resolve_while_transport_and_fresh_probe_are_pending() -> Result<()> {
     let (resolved, resolving) = tokio::sync::oneshot::channel();
     let transport = start_input(async move {
