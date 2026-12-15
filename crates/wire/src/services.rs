@@ -1,4 +1,3 @@
-use std::collections::BTreeSet;
 use std::sync::OnceLock;
 
 use inventory_core::catalog::runtime::{
@@ -62,12 +61,14 @@ impl Gate {
             PlanPurpose::TagEndpoint(endpoint) => root(&endpoint.tags),
             _ => None,
         };
-        let snapshots = plan
+        let mut snapshots = plan
             .resource_emissions()
             .iter()
             .filter_map(|emission| emission.tags().and_then(root))
             .chain(endpoint)
-            .collect::<BTreeSet<_>>();
+            .collect::<Vec<_>>();
+        snapshots.sort_unstable();
+        snapshots.dedup();
         Self {
             signing_override: match plan.routing() {
                 RequestRouting::S3ExpressControl => Some("s3express"),
@@ -75,7 +76,7 @@ impl Gate {
                 _ => None,
             },
             exclusions: plan.excluded_members(),
-            snapshots: snapshots.into_iter().collect(),
+            snapshots: snapshots.into_boxed_slice(),
             completion: plan
                 .pagination()
                 .truncated_path

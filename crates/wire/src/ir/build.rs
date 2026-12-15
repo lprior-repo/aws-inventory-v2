@@ -106,7 +106,7 @@ impl ServiceIr {
             .operations()?
             .map(|operation| compile_operation(operation?, &scope, &shapes))
             .collect::<Result<Vec<_>, WireError>>()?;
-        operations.sort_by(|left, right| left.name.cmp(&right.name));
+        operations.sort_unstable_by(|left, right| left.name.cmp(&right.name));
         Ok(Self {
             name: name.into(),
             protocol,
@@ -255,17 +255,15 @@ fn order<'a>(
     members: &'a [MemberIr],
     key: impl Fn(&'a MemberIr) -> &'a str,
 ) -> Result<Box<[u32]>, WireError> {
-    let mut keyed = members
-        .iter()
-        .enumerate()
-        .map(|(position, member)| {
-            u32::try_from(position)
-                .map(|position| (key(member), position))
-                .map_err(|_| WireError::Capacity)
-        })
-        .collect::<Result<Vec<_>, WireError>>()?;
-    keyed.sort_unstable();
-    Ok(keyed.into_iter().map(|(_, position)| position).collect())
+    let count = u32::try_from(members.len()).map_err(|_| WireError::Capacity)?;
+    let mut positions: Box<[u32]> = (0..count).collect();
+    positions.sort_unstable_by_key(|&position| {
+        let member = usize::try_from(position)
+            .ok()
+            .and_then(|index| members.get(index));
+        (member.map(&key), position)
+    });
+    Ok(positions)
 }
 
 fn shape_kind(shape: Shape<'_>, scope: &Scope) -> Result<ShapeKind, WireError> {

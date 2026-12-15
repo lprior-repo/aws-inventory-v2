@@ -36,6 +36,13 @@ fn run(c: &mut Criterion) -> BenchResult<()> {
     c.bench_function("services/index_validated_catalog", |b| {
         b.iter(|| std::hint::black_box(Services::from_runtime(&runtime)))
     });
+    c.bench_function("services/compile_validated_ec2_dynamodb_s3", |b| {
+        b.iter(|| {
+            if let Err(error) = compile_representative(&runtime) {
+                fail(error);
+            }
+        })
+    });
     let warm = services.call("dynamodb", "ListTables")?;
     if warm.service.name.as_ref() != "dynamodb" || warm.operation.name.as_ref() != "ListTables" {
         return Err("warmed service lookup returned a different operation".into());
@@ -49,6 +56,16 @@ fn run(c: &mut Criterion) -> BenchResult<()> {
     });
     bench_requests(c, &services)?;
     bench_decoders(c, &services)?;
+    Ok(())
+}
+
+fn compile_representative(
+    runtime: &inventory_core::catalog::runtime::RuntimeCatalog<'_>,
+) -> BenchResult<()> {
+    let services = Services::from_runtime(runtime)?;
+    for name in ["ec2", "dynamodb", "s3"] {
+        std::hint::black_box(services.get(name)?);
+    }
     Ok(())
 }
 
