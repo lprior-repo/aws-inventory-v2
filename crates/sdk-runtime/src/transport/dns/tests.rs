@@ -116,6 +116,29 @@ async fn prefetch_populates_the_same_cache_used_by_later_dials() -> TestResult {
     check(inner.calls(), 1)
 }
 
+#[tokio::test(start_paused = true)]
+async fn stalled_prefetch_leaves_capacity_for_a_live_request() -> TestResult {
+    let inner = ControlledResolver::new(false);
+    let mut resolver = SharedResolver::new(inner.clone());
+    let names = (0..super::LOOKUPS_IN_FLIGHT)
+        .map(|index| format!("background-{index}.example.test").parse::<Name>())
+        .collect::<Result<Vec<_>, _>>()?;
+    let count = names.len();
+    let prefetch = resolver.prefetch(names);
+    tokio::time::sleep(Duration::from_millis(1)).await;
+    let waiting = inner.calls();
+    let live = resolver.call("live.example.test".parse()?);
+    tokio::pin!(live);
+    check(futures_util::poll!(&mut live).is_pending(), true)?;
+    let admitted = inner.calls();
+    inner.release.add_permits(count + 1);
+    check(timeout(DEADLINE, live).await??.count(), 2)?;
+    timeout(DEADLINE, prefetch).await??;
+    check(waiting > 0, true)?;
+    check(admitted, waiting + 1)?;
+    check(inner.calls(), count + 1)
+}
+
 #[tokio::test]
 async fn cache_insertions_remain_within_the_explicit_entry_cap() -> TestResult {
     let cache = std::sync::Mutex::new(LinkedHashMap::new());

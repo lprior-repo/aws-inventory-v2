@@ -17,6 +17,7 @@ use tower_service::Service;
 const CACHE_TTL: Duration = Duration::from_secs(60);
 const MAX_NAMES: usize = 65_536;
 const LOOKUPS_IN_FLIGHT: usize = 64;
+const PREFETCH_IN_FLIGHT: usize = LOOKUPS_IN_FLIGHT / 4;
 
 #[derive(Debug)]
 struct SharedError {
@@ -115,7 +116,7 @@ impl<R> SharedResolver<R> {
         let resolver = self.clone();
         tokio::spawn(async move {
             futures_util::stream::iter(names)
-                .for_each_concurrent(LOOKUPS_IN_FLIGHT, move |name| {
+                .for_each_concurrent(PREFETCH_IN_FLIGHT, move |name| {
                     let mut resolver = resolver.clone();
                     async move {
                         if let Err(error) = resolver.call(name).await {
