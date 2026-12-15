@@ -1,0 +1,40 @@
+[package]
+name = "aws-wire"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+publish = false
+
+[lib]
+name = "aws_wire"
+path = "src/lib.rs"
+
+[dependencies]
+uring-net.workspace = true
+httparse.workspace = true
+flate2.workspace = true
+memchr.workspace = true
+minicbor.workspace = true
+thiserror.workspace = true
+http.workspace = true
+bytes.workspace = true
+tokio.workspace = true
+tracing.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+sha2.workspace = true
+hmac.workspace = true
+base16ct.workspace = true
+xmlparser.workspace = true
+
+[dev-dependencies]
+rustls.workspace = true
+rcgen = "0.13"
+
+[lints]
+workspace = true
+
+[features]
+default = []
+simd = []

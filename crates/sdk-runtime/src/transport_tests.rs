@@ -286,7 +286,7 @@ async fn transport_control_writes_do_not_revive_unused_connections() -> TestResu
     registry.register_connection("https://control.example:443".into(), &lifecycle);
     let mut stream = super::CountingStream {
         dials: None,
-        inner: socket,
+        inner: socket.into(),
         telemetry: Arc::new(super::SocketTelemetry::default()),
         lifecycle: Some(lifecycle),
         marker: None,
@@ -317,7 +317,7 @@ async fn handshake_flights_leave_in_one_vectored_write() -> TestResult {
     let lifecycle = Arc::new(super::ConnectionState::new());
     let mut stream = super::CountingStream {
         dials: None,
-        inner: connected?,
+        inner: connected?.into(),
         telemetry: Arc::new(super::SocketTelemetry::default()),
         lifecycle: Some(Arc::clone(&lifecycle)),
         marker: None,

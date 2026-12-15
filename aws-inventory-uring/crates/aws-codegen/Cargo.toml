@@ -1,0 +1,10 @@
+[package]
+name = "aws-codegen"
+version = "0.1.0"
+edition = "2024"
+license = "MIT"
+publish = false
+description = "Zero-SDK Smithy JSON to aws-wire Rust code generator for aws-inventory-uring"
+
+[dependencies]
+serde_json = { version = "1.0", features = ["preserve_order"] }

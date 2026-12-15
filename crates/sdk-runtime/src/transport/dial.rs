@@ -87,39 +87,34 @@ struct Origin {
     mix: Arc<Mix>,
 }
 
-struct Ticket {
-    sequence: u64,
-    token: Arc<()>,
-    notify: Arc<Notify>,
-}
-
 struct OriginQueue {
-    tickets: BTreeMap<u64, Ticket>,
+    name: Arc<str>,
+    tickets: BTreeMap<u64, Arc<Notify>>,
     demand: usize,
     first_sequence: u64,
 }
 
 #[derive(Default)]
 struct TurnState {
-    origins: Vec<OriginQueue>,
+    origins: Vec<Option<OriginQueue>>,
     interned: HashMap<Arc<str>, usize>,
+    vacant: Vec<usize>,
     order: BTreeSet<(Reverse<usize>, u64, usize)>,
     indexed: Vec<Option<(Reverse<usize>, u64, usize)>>,
     locations: HashMap<u64, usize>,
     next_sequence: u64,
     demand_total: usize,
-    owner: Option<Arc<()>>,
+    owner: Option<Arc<Notify>>,
 }
 
 #[derive(Default)]
-struct Turnstile {
+pub(super) struct Turnstile {
     state: Mutex<TurnState>,
     space: Notify,
 }
 
 struct TurnWaiter {
     turn: Arc<Turnstile>,
-    token: Arc<()>,
     notify: Arc<Notify>,
     sequence: u64,
     active: bool,
@@ -135,13 +130,11 @@ impl Turnstile {
     async fn register(self: &Arc<Self>, origin: Arc<str>) -> DemandWaiter {
         loop {
             let space = self.space.notified();
-            tokio::pin!(space);
-            space.as_mut().enable();
             let registered = {
                 let mut state = lock(&self.state);
                 if state.demand_total < MAX_TURN_QUEUE {
                     let id = Self::origin_id(&mut state, Arc::clone(&origin));
-                    if let Some(origin_queue) = state.origins.get_mut(id) {
+                    if let Some(origin_queue) = state.origins.get_mut(id).and_then(Option::as_mut) {
                         origin_queue.demand = origin_queue.demand.saturating_add(1);
                         state.demand_total = state.demand_total.saturating_add(1);
                         Self::update_order(&mut state, id);
@@ -154,7 +147,11 @@ impl Turnstile {
                 }
             };
             if let Some(origin_id) = registered {
-                return DemandWaiter { turn: Arc::clone(self), origin_id, active: true };
+                return DemandWaiter {
+                    turn: Arc::clone(self),
+                    origin_id,
+                    active: true,
+                };
             }
             space.await;
         }
@@ -164,23 +161,36 @@ impl Turnstile {
         if let Some(id) = state.interned.get(&name) {
             return *id;
         }
-        let id = state.origins.len();
+        let id = match state.vacant.pop() {
+            Some(id) => id,
+            None => {
+                state.origins.push(None);
+                state.indexed.push(None);
+                state.origins.len().saturating_sub(1)
+            }
+        };
         state.interned.insert(Arc::clone(&name), id);
-        state.origins.push(OriginQueue {
-            tickets: BTreeMap::new(),
-            demand: 0,
-            first_sequence: 0,
-        });
-        state.indexed.push(None);
+        if let Some(origin) = state.origins.get_mut(id) {
+            *origin = Some(OriginQueue {
+                name,
+                tickets: BTreeMap::new(),
+                demand: 0,
+                first_sequence: 0,
+            });
+        }
         id
     }
 
     fn update_order(state: &mut TurnState, id: usize) {
-        let Some(indexed) = state.indexed.get_mut(id) else { return };
+        let Some(indexed) = state.indexed.get_mut(id) else {
+            return;
+        };
         if let Some(previous) = indexed.take() {
             state.order.remove(&previous);
         }
-        let Some(queue) = state.origins.get(id) else { return };
+        let Some(queue) = state.origins.get(id).and_then(Option::as_ref) else {
+            return;
+        };
         if !queue.tickets.is_empty() {
             let key = (Reverse(queue.demand), queue.first_sequence, id);
             state.order.insert(key);
@@ -192,37 +202,74 @@ impl Turnstile {
 
     fn remove_demand(&self, id: usize) {
         let mut state = lock(&self.state);
-        let Some(queue) = state.origins.get_mut(id) else { return };
+        let Some(queue) = state.origins.get_mut(id).and_then(Option::as_mut) else {
+            return;
+        };
         queue.demand = queue.demand.saturating_sub(1);
         state.demand_total = state.demand_total.saturating_sub(1);
         Self::update_order(&mut state, id);
+        Self::release_origin(&mut state, id);
         Self::dispatch(&mut state);
         self.space.notify_waiters();
     }
 
+    fn release_origin(state: &mut TurnState, id: usize) {
+        let is_empty = state
+            .origins
+            .get(id)
+            .and_then(Option::as_ref)
+            .is_some_and(|queue| queue.demand == 0 && queue.tickets.is_empty());
+        if !is_empty {
+            return;
+        }
+        if let Some(indexed) = state.indexed.get_mut(id)
+            && let Some(previous) = indexed.take()
+        {
+            state.order.remove(&previous);
+        }
+        if let Some(Some(queue)) = state.origins.get_mut(id) {
+            state.interned.remove(&queue.name);
+        }
+        if let Some(origin) = state.origins.get_mut(id) {
+            *origin = None;
+        }
+        state.vacant.push(id);
+    }
+
+    #[cfg(feature = "turnstile-bench")]
+    pub(super) async fn benchmark_8000_tickets() -> u64 {
+        let turn = Arc::new(Self::default());
+        let mut tickets = Vec::with_capacity(8_000);
+        for sequence in 0..8_000_u64 {
+            let origin = Arc::<str>::from(format!("bench-origin-{}", sequence % 4_000));
+            let demand = turn.register(Arc::clone(&origin)).await;
+            tickets.push(turn.enqueue(origin).await);
+            demand.finish();
+        }
+        let mut checksum = 0_u64;
+        for ticket in tickets {
+            ticket.wait().await;
+            checksum = checksum.wrapping_add(ticket.sequence);
+            ticket.finish();
+        }
+        checksum
+    }
+
     async fn enqueue(self: &Arc<Self>, origin: Arc<str>) -> TurnWaiter {
-        let token = Arc::new(());
         let notify = Arc::new(Notify::new());
         loop {
             let space = self.space.notified();
-            tokio::pin!(space);
-            space.as_mut().enable();
             let enqueued = {
                 let mut state = lock(&self.state);
                 if state.locations.len() < MAX_TURN_QUEUE {
                     let id = Self::origin_id(&mut state, Arc::clone(&origin));
                     let sequence = state.next_sequence;
                     state.next_sequence = state.next_sequence.saturating_add(1);
-                    if let Some(queue) = state.origins.get_mut(id) {
+                    if let Some(Some(queue)) = state.origins.get_mut(id) {
                         if queue.tickets.is_empty() {
                             queue.first_sequence = sequence;
                         }
-                        queue.tickets.insert(sequence, Ticket {
-                            sequence,
-                            token: Arc::clone(&token),
-                            notify: Arc::clone(&notify),
-                        });
-                        queue.demand = queue.demand.saturating_add(1);
+                        queue.tickets.insert(sequence, Arc::clone(&notify));
                         state.locations.insert(sequence, id);
                         Self::update_order(&mut state, id);
                         Self::dispatch(&mut state);
@@ -237,7 +284,6 @@ impl Turnstile {
             if let Some(sequence) = enqueued {
                 return TurnWaiter {
                     turn: Arc::clone(self),
-                    token,
                     notify,
                     sequence,
                     active: true,
@@ -251,47 +297,60 @@ impl Turnstile {
         if state.owner.is_some() {
             return;
         }
-        let Some((_, _, id)) = state.order.iter().next().copied() else { return };
-        let Some(queue) = state.origins.get_mut(id) else { return };
-        let Some((sequence, ticket)) = queue.tickets.pop_first() else { return };
-        state.locations.remove(&ticket.sequence);
-        queue.demand = queue.demand.saturating_sub(1);
+        let Some((_, _, id)) = state.order.iter().next().copied() else {
+            return;
+        };
+        let Some(queue) = state.origins.get_mut(id).and_then(Option::as_mut) else {
+            return;
+        };
+        let Some((sequence, ticket)) = queue.tickets.pop_first() else {
+            return;
+        };
+        state.locations.remove(&sequence);
         queue.first_sequence = queue
             .tickets
             .first_key_value()
             .map(|(key, _)| *key)
             .unwrap_or(sequence);
-        state.demand_total = state.demand_total.saturating_sub(1);
-        state.owner = Some(Arc::clone(&ticket.token));
         Self::update_order(state, id);
-        ticket.notify.notify_one();
+        Self::release_origin(state, id);
+        ticket.notify_one();
+        state.owner = Some(ticket);
     }
 
     fn waiting(&self) -> usize {
         lock(&self.state).locations.len()
     }
 
-    fn finish(&self, token: &Arc<()>) {
+    fn finish(&self, token: &Arc<Notify>) {
         let mut state = lock(&self.state);
-        if state.owner.as_ref().is_some_and(|owner| Arc::ptr_eq(owner, token)) {
+        if state
+            .owner
+            .as_ref()
+            .is_some_and(|owner| Arc::ptr_eq(owner, token))
+        {
             state.owner = None;
             Self::dispatch(&mut state);
             self.space.notify_waiters();
         }
     }
 
-    fn cancel(&self, token: &Arc<()>, sequence: u64) {
+    fn cancel(&self, token: &Arc<Notify>, sequence: u64) {
         let mut state = lock(&self.state);
-        if state.owner.as_ref().is_some_and(|owner| Arc::ptr_eq(owner, token)) {
+        if state
+            .owner
+            .as_ref()
+            .is_some_and(|owner| Arc::ptr_eq(owner, token))
+        {
             state.owner = None;
         } else {
             if let Some(id) = state.locations.remove(&sequence) {
-                let Some(queue) = state.origins.get_mut(id) else { return };
+                let Some(queue) = state.origins.get_mut(id).and_then(Option::as_mut) else {
+                    return;
+                };
                 queue.tickets.remove(&sequence);
-                queue.demand = queue.demand.saturating_sub(1);
                 let is_empty = queue.tickets.is_empty();
                 let first = queue.tickets.first_key_value().map(|(key, _)| *key);
-                state.demand_total = state.demand_total.saturating_sub(1);
                 if is_empty {
                     if let Some(indexed) = state.indexed.get_mut(id)
                         && let Some(previous) = indexed.take()
@@ -299,11 +358,12 @@ impl Turnstile {
                         state.order.remove(&previous);
                     }
                 } else {
-                    if let Some(queue) = state.origins.get_mut(id) {
+                    if let Some(Some(queue)) = state.origins.get_mut(id) {
                         queue.first_sequence = first.unwrap_or(sequence);
                     }
                     Self::update_order(&mut state, id);
                 }
+                Self::release_origin(&mut state, id);
             }
         }
         Self::dispatch(&mut state);
@@ -313,23 +373,11 @@ impl Turnstile {
 
 impl TurnWaiter {
     async fn wait(&self) {
-        loop {
-            let notified = self.notify.notified();
-            tokio::pin!(notified);
-            notified.as_mut().enable();
-            let owns_turn = lock(&self.turn.state)
-                .owner
-                .as_ref()
-                .is_some_and(|owner| Arc::ptr_eq(owner, &self.token));
-            if owns_turn {
-                return;
-            }
-            notified.await;
-        }
+        self.notify.notified().await;
     }
 
     fn finish(mut self) {
-        self.turn.finish(&self.token);
+        self.turn.finish(&self.notify);
         self.active = false;
     }
 }
@@ -352,7 +400,7 @@ impl Drop for DemandWaiter {
 impl Drop for TurnWaiter {
     fn drop(&mut self) {
         if self.active {
-            self.turn.cancel(&self.token, self.sequence);
+            self.turn.cancel(&self.notify, self.sequence);
         }
     }
 }
@@ -362,6 +410,29 @@ impl Drop for TurnWaiter {
 struct Mix {
     http1: AtomicU32,
     http2: AtomicU32,
+}
+
+const MAX_REGIONS: usize = 256;
+
+struct RegionPace {
+    base: Duration,
+    current: Option<Duration>,
+    samples: u32,
+}
+
+fn region_label(host: &str) -> Option<&str> {
+    host.split('.').find(|label| {
+        let mut parts = label.split('-');
+        let (Some(first), Some(last)) = (parts.next(), parts.next_back()) else {
+            return false;
+        };
+        (2..=3).contains(&first.len())
+            && first.bytes().all(|b| b.is_ascii_lowercase())
+            && !last.is_empty()
+            && last.bytes().all(|b| b.is_ascii_digit())
+            && parts.clone().next().is_some()
+            && parts.all(|part| !part.is_empty() && part.bytes().all(|b| b.is_ascii_lowercase()))
+    })
 }
 
 struct Pace {
@@ -374,7 +445,7 @@ struct Pace {
     slow: u32,
     base: Option<Duration>,
     current: Option<Duration>,
-    samples: u32,
+    regions: HashMap<Box<str>, RegionPace>,
     limited: bool,
     hold_until: Instant,
     left: u32,
@@ -399,7 +470,7 @@ impl Pace {
             slow: 0,
             base: None,
             current: None,
-            samples: 0,
+            regions: HashMap::new(),
             limited: false,
             hold_until: now,
             left: 0,
@@ -455,7 +526,10 @@ impl Pace {
         self.connected = 0;
         self.slow = 0;
         self.current = None;
-        self.samples = 0;
+        self.regions.values_mut().for_each(|region| {
+            region.current = None;
+            region.samples = 0;
+        });
         self.limited = false;
         self.left = 0;
         self.abandoned = 0;
@@ -463,31 +537,69 @@ impl Pace {
         self.over_one_second = 0;
     }
 
+    fn region_sample(&mut self, host: &str, tcp: Duration) {
+        let Some(label) = region_label(host) else {
+            return;
+        };
+        if let Some(region) = self.regions.get_mut(label) {
+            region.base = region.base.min(tcp);
+            region.current = Some(region.current.map_or(tcp, |current| current.min(tcp)));
+            region.samples = region.samples.saturating_add(1);
+            return;
+        }
+        if self.regions.len() >= MAX_REGIONS {
+            return;
+        }
+        self.regions.insert(
+            Box::<str>::from(label),
+            RegionPace {
+                base: tcp,
+                current: Some(tcp),
+                samples: 1,
+            },
+        );
+    }
+
+    fn worst_region_delay(&self) -> Option<Duration> {
+        self.regions
+            .values()
+            .filter(|region| region.samples >= MIN_WINDOW_SAMPLES)
+            .filter_map(|region| {
+                region
+                    .current
+                    .map(|current| current.saturating_sub(region.base))
+            })
+            .max()
+    }
+
+    fn reduce_for_stall(&mut self, now: Instant) {
+        if self.pinned || now < self.hold_until {
+            return;
+        }
+        self.rate = self.rate.checked_div(2).unwrap_or(MIN_RATE).max(MIN_RATE);
+        self.hold_until = now.checked_add(HOLD).unwrap_or(now);
+        self.probing = false;
+    }
+
     fn adjust(&mut self, now: Instant) {
         if self.pinned || now < self.hold_until {
             return;
         }
         let tolerated = self.connected.checked_div(32).unwrap_or(0).max(2);
-        if self.over_one_second > 0 || self.slow >= tolerated {
-            self.rate = self.rate.checked_div(2).unwrap_or(MIN_RATE).max(MIN_RATE);
-            self.hold_until = now.checked_add(HOLD).unwrap_or(now);
-            self.probing = false;
-        } else if self.limited {
-            let delay = self
-                .base
-                .zip(self.current)
-                .map(|(base, current)| current.saturating_sub(base))
-                .unwrap_or(Duration::ZERO);
-            if delay > QUEUE_HIGH && self.samples >= MIN_WINDOW_SAMPLES {
+        let delay = self.worst_region_delay();
+        if self.slow >= tolerated {
+            self.reduce_for_stall(now);
+        } else if self.limited
+            && let Some(delay) = delay
+        {
+            if delay > QUEUE_HIGH {
                 self.rate = self
                     .rate
                     .checked_mul(4)
                     .and_then(|rate| rate.checked_div(5))
                     .unwrap_or(MIN_RATE)
                     .max(MIN_RATE);
-                self.hold_until = now
-                    .checked_add(CONGESTION_HOLD)
-                    .unwrap_or(now);
+                self.hold_until = now.checked_add(CONGESTION_HOLD).unwrap_or(now);
                 self.probing = false;
             } else if delay < QUEUE_LOW {
                 let divisor = if self.probing { 2 } else { 16 };
@@ -517,29 +629,35 @@ impl Pace {
         self.next = at.checked_add(self.interval()).unwrap_or(at);
     }
 
-    fn sample(&mut self, now: Instant, tcp: Duration, tls: Duration, slow: bool, mix: &Mix, bytes: u64) {
+    fn sample(
+        &mut self,
+        now: Instant,
+        host: &str,
+        tcp: Duration,
+        tls: Duration,
+        slow: bool,
+        mix: &Mix,
+        bytes: u64,
+    ) {
         self.add_bytes(bytes);
         self.roll(now, mix);
         self.connected = self.connected.saturating_add(1);
-        self.samples = self.samples.saturating_add(1);
+        self.region_sample(host, tcp);
         if tcp >= Duration::from_secs(1) || tls >= Duration::from_secs(1) {
             self.over_one_second = self.over_one_second.saturating_add(1);
+            self.reduce_for_stall(now);
         }
         self.base = Some(self.base.map_or(tcp, |base| base.min(tcp)));
         self.current = Some(self.current.map_or(tcp, |current| current.min(tcp)));
         if slow {
             self.slow = self.slow.saturating_add(1);
         }
-        if tcp >= Duration::from_secs(1) || tls >= Duration::from_secs(1) {
-            self.rate = self.rate.checked_div(2).unwrap_or(MIN_RATE).max(MIN_RATE);
-            self.hold_until = now.checked_add(HOLD).unwrap_or(now);
-            self.probing = false;
-        }
     }
 
     fn stalled(
         &mut self,
         now: Instant,
+        host: &str,
         mix: &Mix,
         waiting: usize,
         tcp: Duration,
@@ -549,8 +667,13 @@ impl Pace {
         self.waiting = waiting;
         self.add_bytes(bytes);
         self.roll(now, mix);
+        self.connected = self.connected.saturating_add(1);
+        if !tcp.is_zero() {
+            self.region_sample(host, tcp);
+        }
         if tcp >= Duration::from_secs(1) || tls >= Duration::from_secs(1) {
             self.over_one_second = self.over_one_second.saturating_add(1);
+            self.reduce_for_stall(now);
         }
         self.slow = self.slow.saturating_add(1);
     }
@@ -676,45 +799,44 @@ impl DialGate {
     /// Record one finished TCP connect, or one dial that outlived its budget.
     #[cfg(test)]
     pub(super) fn sample(&self, slow: bool) {
-        self.sample_tcp(Duration::ZERO, Duration::ZERO, slow);
+        self.sample_tcp("", Duration::ZERO, Duration::ZERO, slow);
     }
 
-    pub(super) fn failed(&self, tcp: Duration, tls: Duration) {
+    pub(super) fn failed(&self, host: &str, tcp: Duration, tls: Duration) {
         let waiting = self.turn.waiting();
         let bytes = self.bytes_written.swap(0, Ordering::Relaxed);
-        lock(&self.pace).stalled(Instant::now(), &self.mix, waiting, tcp, tls, bytes);
+        lock(&self.pace).stalled(Instant::now(), host, &self.mix, waiting, tcp, tls, bytes);
     }
 
-    pub(super) fn sample_tcp(&self, tcp: Duration, tls: Duration, slow: bool) {
+    pub(super) fn sample_tcp(&self, host: &str, tcp: Duration, tls: Duration, slow: bool) {
         let waiting = self.turn.waiting();
         let bytes = self.bytes_written.swap(0, Ordering::Relaxed);
         let mut pace = lock(&self.pace);
         pace.waiting = waiting;
-        pace.sample(Instant::now(), tcp, tls, slow, &self.mix, bytes);
+        let stalled =
+            tls >= Duration::from_secs(1) || tls >= tcp.saturating_mul(2).saturating_add(TLS_STALL);
+        pace.sample(
+            Instant::now(),
+            host,
+            tcp,
+            tls,
+            slow || stalled,
+            &self.mix,
+            bytes,
+        );
     }
 
     pub(super) fn record_bytes(&self, bytes: usize) {
         let bytes = u64::try_from(bytes).unwrap_or(u64::MAX);
-        match self.bytes_written.try_update(
-            Ordering::Relaxed,
-            Ordering::Relaxed,
-            |current| Some(current.saturating_add(bytes)),
-        ) {
+        match self
+            .bytes_written
+            .try_update(Ordering::Relaxed, Ordering::Relaxed, |current| {
+                Some(current.saturating_add(bytes))
+            }) {
             Ok(_) => {}
-            Err(current) => self.bytes_written.store(
-                current.saturating_add(bytes),
-                Ordering::Relaxed,
-            ),
-        }
-    }
-
-    pub(super) fn handshake(&self, tcp: Duration, tls: Duration) {
-        if tls >= Duration::from_secs(1)
-            || tls >= tcp.saturating_mul(2).saturating_add(TLS_STALL)
-        {
-            let waiting = self.turn.waiting();
-            let bytes = self.bytes_written.swap(0, Ordering::Relaxed);
-            lock(&self.pace).stalled(Instant::now(), &self.mix, waiting, tcp, tls, bytes);
+            Err(current) => self
+                .bytes_written
+                .store(current.saturating_add(bytes), Ordering::Relaxed),
         }
     }
 
