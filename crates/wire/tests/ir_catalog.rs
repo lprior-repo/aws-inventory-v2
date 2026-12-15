@@ -98,3 +98,23 @@ fn protocol_selection_and_operation_shape_follow_the_runtime_catalog() -> TestRe
     assert!(services.get("absent-service").is_err());
     Ok(())
 }
+
+#[test]
+fn serde_dialect_table_names_catalog_services() -> TestResult<()> {
+    let services = Services::new(catalog()?)?;
+    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("data/serde-dialects.tsv");
+    let table = std::fs::read_to_string(path)?;
+    let mut rows = 0_usize;
+    for line in table.lines() {
+        let (service, dialect) = line.split_once('\t').ok_or("dialect row without a tab")?;
+        assert!(matches!(dialect, "legacy" | "schema"), "{line}");
+        assert!(services.contains(service), "{service}");
+        assert_eq!(services.get(service)?.legacy, dialect == "legacy", "{service}");
+        rows = rows.checked_add(1).ok_or("count overflow")?;
+    }
+    assert!(rows > 300, "dialect table holds {rows} services");
+    assert!(services.get("s3")?.legacy);
+    assert!(!services.get("lambda")?.legacy);
+    assert!(!services.get("cloudfront")?.legacy);
+    Ok(())
+}

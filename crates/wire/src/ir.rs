@@ -7,7 +7,7 @@ use inventory_core::record::{FieldId, Value};
 
 use crate::WireError;
 
-pub use build::{AlwaysEmitted, always_emitted};
+pub use build::{AlwaysEmitted, always_emitted, legacy_dialect};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct ShapeId(u32);
@@ -38,6 +38,8 @@ pub struct ServiceIr {
     pub protocol: RuntimeProtocol,
     pub version: Box<str>,
     pub target_prefix: Box<str>,
+    pub sdk_id: Option<Box<str>>,
+    pub legacy: bool,
     pub signing_name: Option<Box<str>>,
     pub endpoint_prefix: Option<Box<str>>,
     pub xml_namespace: Option<XmlNamespaceIr>,
