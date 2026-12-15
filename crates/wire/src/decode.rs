@@ -1,4 +1,5 @@
 pub mod defaults;
+pub mod json;
 
 use inventory_core::record::{MemberExclusions, RecordError};
 use inventory_sdk_runtime::SdkServiceError;
