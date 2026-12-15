@@ -10,7 +10,8 @@ pub use counts::Counts;
 pub use keys::{CatalogKey, SHAPE_KINDS, kind_code};
 pub use views::{
     CompressionAlgorithm, ErrorKind, HttpBinding, HttpOperation, Member, ModeledError, Operation,
-    Paginator, Service, Shape, Target, TimestampFormat, ValueConstraints, WireTraits, XmlNamespace,
+    Paginator, Service, ServiceWire, Shape, ShapeWire, Target, TimestampFormat, ValueConstraints,
+    WireTraits, XmlNamespace,
 };
 
 pub const CATALOG_VERSION: i64 = 4;

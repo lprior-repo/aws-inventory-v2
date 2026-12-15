@@ -526,28 +526,30 @@ fn indexed_find<'s>(
     document_only: bool,
     lenient: bool,
 ) -> Option<&'s MemberIr> {
+    let eligible = |member: &&MemberIr| {
+        (!document_only || member.binding == Binding::Document)
+            && (lenient || !member.xml_attribute)
+    };
     let order = shape.xml_order();
+    if order.is_empty() {
+        let start = shape
+            .members
+            .partition_point(|member| member.xml_name() < name);
+        return shape
+            .members
+            .get(start..)?
+            .iter()
+            .take_while(|member| member.xml_name() == name)
+            .find(eligible);
+    }
     let start = order
         .partition_point(|position| shape.member(*position).map_or("", MemberIr::xml_name) < name);
     order
         .get(start..)?
         .iter()
-        .take_while(|position| {
-            shape
-                .member(**position)
-                .map_or(false, |member| member.xml_name() == name)
-        })
-        .filter_map(|position| {
-            let member = shape.member(*position)?;
-            let eligible = if lenient {
-                !document_only || member.binding == Binding::Document
-            } else {
-                element_member(member, document_only)
-            };
-            eligible.then_some((*position, member))
-        })
-        .min_by_key(|(position, _)| *position)
-        .map(|(_, member)| member)
+        .filter_map(|position| shape.member(*position))
+        .take_while(|member| member.xml_name() == name)
+        .find(eligible)
 }
 
 fn element_member(member: &MemberIr, document_only: bool) -> bool {

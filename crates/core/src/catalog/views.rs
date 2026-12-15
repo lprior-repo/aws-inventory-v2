@@ -6,7 +6,8 @@ mod wire;
 use super::{CatalogError, CatalogKey, integer, list, map_value, text};
 use crate::record::{ListRef, MapRef, ValueRef, read_one};
 pub use operation::{CompressionAlgorithm, HttpOperation, Operation, Paginator};
-pub use shape::{ErrorKind, Member, ModeledError, Shape, Target, ValueConstraints};
+pub use service::ServiceWire;
+pub use shape::{ErrorKind, Member, ModeledError, Shape, ShapeWire, Target, ValueConstraints};
 pub(super) use wire::field_name;
 pub use wire::{HttpBinding, TimestampFormat, WireTraits, XmlNamespace};
 
@@ -106,12 +107,10 @@ impl<'a> Service<'a> {
         bool_field(self.map, CatalogKey::AwsQueryCompatible)
     }
     pub fn no_error_wrapping(self, protocol: &str) -> Result<bool, CatalogError> {
-        let values = match self.map.get_field(CatalogKey::NoErrorWrapping.field()?)? {
-            None => return Ok(false),
-            Some(ValueRef::List(values)) => values,
-            _ => return Err(CatalogError::Field(CatalogKey::NoErrorWrapping)),
-        };
-        texts(values)?.try_fold(false, |found, value| Ok(found || value? == protocol))
+        service::no_error_wrapping(
+            self.map.get_field(CatalogKey::NoErrorWrapping.field()?)?,
+            protocol,
+        )
     }
     pub fn field_name(self, id: crate::record::FieldId) -> Result<&'a str, CatalogError> {
         field_name(self.field_names, self.field_offsets, id)

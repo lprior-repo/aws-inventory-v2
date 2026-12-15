@@ -97,6 +97,7 @@ impl ServiceIr {
     pub fn compile(service: Service<'_>) -> Result<Self, WireError> {
         let name = service.name()?;
         let (protocol_text, protocol) = protocol(service, name)?;
+        let metadata = service.wire_metadata(protocol_text)?;
         let scope = Scope {
             overrides: layout_overrides(name),
             protocol,
@@ -112,15 +113,15 @@ impl ServiceIr {
         Ok(Self {
             name: name.into(),
             protocol,
-            version: service.version()?.into(),
-            target_prefix: target_prefix(service.shape_id()?).into(),
-            sdk_id: service.sdk_id()?.map(Into::into),
+            version: metadata.version.into(),
+            target_prefix: target_prefix(metadata.shape_id).into(),
+            sdk_id: metadata.sdk_id.map(Into::into),
             legacy: scope.legacy,
-            signing_name: service.signing_name()?.map(Into::into),
-            endpoint_prefix: service.endpoint_prefix()?.map(Into::into),
-            xml_namespace: namespace(service.wire()?.xml_namespace()?),
-            aws_query_compatible: service.aws_query_compatible()?,
-            no_error_wrapping: service.no_error_wrapping(protocol_text)?,
+            signing_name: metadata.signing_name.map(Into::into),
+            endpoint_prefix: metadata.endpoint_prefix.map(Into::into),
+            xml_namespace: namespace(metadata.xml_namespace),
+            aws_query_compatible: metadata.aws_query_compatible,
+            no_error_wrapping: metadata.no_error_wrapping,
             operations: operations.into_boxed_slice(),
             shapes,
         })
@@ -215,7 +216,7 @@ fn scalar_kind(kind: &str) -> ShapeKind {
 
 fn compile_shape(shape: Shape<'_>, scope: &Scope) -> Result<ShapeIr, WireError> {
     let name = shape.name()?;
-    let wire = shape.wire()?;
+    let wire = shape.wire_metadata()?;
     let members = shape
         .members()?
         .map(|member| compile_member(member?, name, scope))
@@ -224,12 +225,12 @@ fn compile_shape(shape: Shape<'_>, scope: &Scope) -> Result<ShapeIr, WireError> 
     Ok(ShapeIr {
         name: name.into(),
         kind: shape_kind(shape, scope)?,
-        xml_name: wire.xml_name()?.map(Into::into),
-        xml_namespace: namespace(wire.xml_namespace()?),
-        timestamp_format: wire.timestamp_format()?,
-        media_type: wire.media_type()?.map(Into::into),
-        streaming: wire.streaming()?,
-        error: shape.error()?.map(|error| ErrorIr {
+        xml_name: wire.xml_name.map(Into::into),
+        xml_namespace: namespace(wire.xml_namespace),
+        timestamp_format: wire.timestamp_format,
+        media_type: wire.media_type.map(Into::into),
+        streaming: wire.streaming,
+        error: wire.error.map(|error| ErrorIr {
             kind: error.kind,
             code: error.code.map(Into::into),
             http_status: error.http_status,
@@ -238,7 +239,7 @@ fn compile_shape(shape: Shape<'_>, scope: &Scope) -> Result<ShapeIr, WireError> 
             throttling: error.throttling,
         }),
         always_emitted: defaulted(&members)?,
-        by_name: order(&members, |member| member.name.as_ref())?,
+        by_name: name_order(&members)?,
         by_json_name: if members.iter().any(|member| member.json_name.is_some()) {
             order(&members, MemberIr::json_name)?
         } else {
@@ -251,6 +252,13 @@ fn compile_shape(shape: Shape<'_>, scope: &Scope) -> Result<ShapeIr, WireError> 
         },
         members,
     })
+}
+
+fn name_order(members: &[MemberIr]) -> Result<Box<[u32]>, WireError> {
+    if members.is_sorted_by(|a, b| a.name <= b.name) {
+        return Ok(Box::default());
+    }
+    order(members, |member| member.name.as_ref())
 }
 
 fn order<'a>(
@@ -351,16 +359,21 @@ fn query_name(
     if protocol != RuntimeProtocol::Ec2Query {
         return None;
     }
-    if let Some(ec2_name) = ec2_name {
-        return Some(ec2_name.into());
-    }
     let base = xml_name.unwrap_or(name);
+    if let Some(ec2_name) = ec2_name {
+        return (ec2_name != base).then(|| ec2_name.into());
+    }
     let mut characters = base.chars();
-    let capitalized = match characters.next() {
-        Some(first) => first.to_uppercase().chain(characters).collect::<String>(),
-        None => String::new(),
-    };
-    Some(capitalized.into_boxed_str())
+    let first = characters.next()?;
+    if first.is_ascii() {
+        if !first.is_ascii_lowercase() {
+            return None;
+        }
+        let mut capitalized = Box::<str>::from(base);
+        capitalized.get_mut(..1)?.make_ascii_uppercase();
+        return Some(capitalized);
+    }
+    Some(first.to_uppercase().chain(characters).collect())
 }
 
 fn binding(binding: HttpBinding<'_>, shape: &str, member: &str) -> Result<Binding, WireError> {

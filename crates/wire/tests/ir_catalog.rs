@@ -36,8 +36,35 @@ fn every_catalog_service_compiles_and_resolves_its_references() -> TestResult<()
     let services = Services::new(catalog)?;
     let mut compiled = 0_usize;
     for service in catalog.services()? {
-        let name = service?.name()?;
+        let service = service?;
+        let name = service.name()?;
         let ir = services.get(name)?;
+        same(&ir.version.as_ref(), &service.version()?, name)?;
+        same(&ir.sdk_id.as_deref(), &service.sdk_id()?, name)?;
+        same(&ir.signing_name.as_deref(), &service.signing_name()?, name)?;
+        same(
+            &ir.endpoint_prefix.as_deref(),
+            &service.endpoint_prefix()?,
+            name,
+        )?;
+        same(
+            &ir.aws_query_compatible,
+            &service.aws_query_compatible()?,
+            name,
+        )?;
+        for (raw, compiled) in service.shapes()?.zip(&ir.shapes) {
+            let raw = raw?;
+            let wire = raw.wire()?;
+            same(&compiled.xml_name.as_deref(), &wire.xml_name()?, name)?;
+            same(&compiled.timestamp_format, &wire.timestamp_format()?, name)?;
+            same(&compiled.media_type.as_deref(), &wire.media_type()?, name)?;
+            same(&compiled.streaming, &wire.streaming()?, name)?;
+            same(
+                &compiled.error.as_ref().map(|e| e.kind),
+                &raw.error()?.map(|e| e.kind),
+                name,
+            )?;
+        }
         for operation in &ir.operations {
             ir.shape(operation.input)?;
             ir.shape(operation.output)?;
@@ -59,6 +86,18 @@ fn every_catalog_service_compiles_and_resolves_its_references() -> TestResult<()
                 same(&found.name, &member.name, name)?;
                 let (_, found) = shape.member_by_name(&member.name).ok_or("name index")?;
                 same(&found.field, &member.field, name)?;
+                let (_, xml) = shape
+                    .member_by_xml_name(member.xml_name())
+                    .ok_or("XML index")?;
+                let (_, json) = shape
+                    .member_by_json_name(member.json_name())
+                    .ok_or("JSON index")?;
+                same(&xml.xml_name(), &member.xml_name(), name)?;
+                same(&json.json_name(), &member.json_name(), name)?;
+                ensure(
+                    xml.field <= member.field && json.field <= member.field,
+                    "first matching member",
+                )?;
             }
             match &shape.kind {
                 ShapeKind::List(list) => {

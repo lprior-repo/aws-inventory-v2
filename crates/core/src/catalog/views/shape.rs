@@ -3,7 +3,12 @@ mod error;
 mod validation;
 mod value_constraints;
 use super::super::{CatalogError, CatalogKey, SHAPE_KINDS, integer, number, text};
-use super::{optional_list, wire::WireTraits};
+use super::{
+    TimestampFormat, XmlNamespace,
+    fields::Fields,
+    optional_list,
+    wire::{self, WireTraits},
+};
 use crate::record::{FieldId, MapRef, ValueRef};
 pub use error::{ErrorKind, ModeledError};
 pub use value_constraints::ValueConstraints;
@@ -42,6 +47,16 @@ pub struct Shape<'a> {
     field_names: &'a [u8],
     field_offsets: &'a [u8],
 }
+
+pub struct ShapeWire<'a> {
+    pub xml_name: Option<&'a str>,
+    pub xml_namespace: Option<XmlNamespace<'a>>,
+    pub timestamp_format: Option<TimestampFormat>,
+    pub media_type: Option<&'a str>,
+    pub streaming: bool,
+    pub error: Option<ModeledError<'a>>,
+}
+
 impl<'a> Shape<'a> {
     pub(super) fn new(
         map: MapRef<'a>,
@@ -95,6 +110,25 @@ impl<'a> Shape<'a> {
     }
     pub fn wire(self) -> Result<WireTraits<'a>, CatalogError> {
         Ok(WireTraits::shape(self.map))
+    }
+    pub fn wire_metadata(self) -> Result<ShapeWire<'a>, CatalogError> {
+        let fields = Fields::new(self.map)?;
+        let xml_namespace = match fields.optional_text(CatalogKey::ShapeXmlNamespace)? {
+            Some(uri) => Some(XmlNamespace {
+                uri,
+                prefix: fields.optional_text(CatalogKey::ShapeXmlPrefix)?,
+            }),
+            None => None,
+        };
+        let timestamp = CatalogKey::ShapeTimestampFormat;
+        Ok(ShapeWire {
+            xml_name: fields.optional_text(CatalogKey::ShapeXmlName)?,
+            xml_namespace,
+            timestamp_format: wire::timestamp(fields.get(timestamp)?, timestamp)?,
+            media_type: fields.optional_text(CatalogKey::MediaType)?,
+            streaming: fields.flag(CatalogKey::Streaming)?,
+            error: error::read_fields(|key| fields.get(key))?,
+        })
     }
     pub fn element_wire(self) -> Result<WireTraits<'a>, CatalogError> {
         WireTraits::nested(self.map, CatalogKey::ElementWire)

@@ -44,6 +44,32 @@ enum WireRole {
     Empty,
 }
 
+pub(super) fn service_namespace(
+    value: Option<ValueRef<'_>>,
+) -> Result<Option<XmlNamespace<'_>>, CatalogError> {
+    match value {
+        None => Ok(None),
+        Some(ValueRef::Map(map)) => Ok(Some(XmlNamespace {
+            uri: super::text(map, CatalogKey::XmlUri)?,
+            prefix: super::optional_text(map, CatalogKey::XmlPrefix)?,
+        })),
+        _ => Err(CatalogError::Field(CatalogKey::XmlNamespace)),
+    }
+}
+
+pub(super) fn timestamp(
+    value: Option<ValueRef<'_>>,
+    key: CatalogKey,
+) -> Result<Option<TimestampFormat>, CatalogError> {
+    match value {
+        None => Ok(None),
+        Some(ValueRef::Text("date-time")) => Ok(Some(TimestampFormat::DateTime)),
+        Some(ValueRef::Text("http-date")) => Ok(Some(TimestampFormat::HttpDate)),
+        Some(ValueRef::Text("epoch-seconds")) => Ok(Some(TimestampFormat::EpochSeconds)),
+        _ => Err(CatalogError::Field(key)),
+    }
+}
+
 impl<'a> WireTraits<'a> {
     pub(super) const fn empty() -> Self {
         Self {
@@ -138,32 +164,12 @@ impl<'a> WireTraits<'a> {
     pub fn xml_namespace(self) -> Result<Option<XmlNamespace<'a>>, CatalogError> {
         match self.role {
             WireRole::Empty => Ok(None),
-            WireRole::Service => self.service_namespace(),
+            WireRole::Service => service_namespace(
+                self.map
+                    .ok_or(CatalogError::Reference)?
+                    .get_field(CatalogKey::XmlNamespace.field()?)?,
+            ),
             WireRole::Shape | WireRole::Member => self.shape_or_member_namespace(),
-        }
-    }
-
-    fn service_namespace(self) -> Result<Option<XmlNamespace<'a>>, CatalogError> {
-        let key = CatalogKey::XmlNamespace;
-        match self
-            .map
-            .ok_or(CatalogError::Reference)?
-            .get_field(key.field()?)?
-        {
-            None => Ok(None),
-            Some(ValueRef::Map(map)) => {
-                let uri = match map.get_field(CatalogKey::XmlUri.field()?)? {
-                    Some(ValueRef::Text(uri)) => uri,
-                    _ => return Err(CatalogError::Field(CatalogKey::XmlUri)),
-                };
-                let prefix = match map.get_field(CatalogKey::XmlPrefix.field()?)? {
-                    None => None,
-                    Some(ValueRef::Text(prefix)) => Some(prefix),
-                    _ => return Err(CatalogError::Field(CatalogKey::XmlPrefix)),
-                };
-                Ok(Some(XmlNamespace { uri, prefix }))
-            }
-            _ => Err(CatalogError::Field(key)),
         }
     }
 
@@ -192,17 +198,12 @@ impl<'a> WireTraits<'a> {
             WireRole::Member => CatalogKey::TimestampFormat,
             WireRole::Service | WireRole::Empty => return Ok(None),
         };
-        match self
-            .map
-            .ok_or(CatalogError::Reference)?
-            .get_field(key.field()?)?
-        {
-            None => Ok(None),
-            Some(ValueRef::Text("date-time")) => Ok(Some(TimestampFormat::DateTime)),
-            Some(ValueRef::Text("http-date")) => Ok(Some(TimestampFormat::HttpDate)),
-            Some(ValueRef::Text("epoch-seconds")) => Ok(Some(TimestampFormat::EpochSeconds)),
-            _ => Err(CatalogError::Field(key)),
-        }
+        timestamp(
+            self.map
+                .ok_or(CatalogError::Reference)?
+                .get_field(key.field()?)?,
+            key,
+        )
     }
     pub fn binding(self) -> Result<HttpBinding<'a>, CatalogError> {
         let Some(map) = self.map else {

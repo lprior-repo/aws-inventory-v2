@@ -224,12 +224,18 @@ impl ShapeIr {
         self.xml_name.as_deref().unwrap_or(&self.name)
     }
 
-    fn lookup<'a>(
-        &'a self,
+    fn lookup(
+        &self,
         order: &[u32],
         name: &str,
-        key: impl Fn(&'a MemberIr) -> &'a str,
-    ) -> Option<(u32, &'a MemberIr)> {
+        key: impl Fn(&MemberIr) -> &str,
+    ) -> Option<(u32, &MemberIr)> {
+        if order.is_empty() {
+            let index = self.members.partition_point(|member| key(member) < name);
+            let member = self.members.get(index)?;
+            let position = u32::try_from(index).ok()?;
+            return (key(member) == name).then_some((position, member));
+        }
         let found =
             order.partition_point(|position| self.member(*position).map_or("", &key) < name);
         let position = *order.get(found)?;
