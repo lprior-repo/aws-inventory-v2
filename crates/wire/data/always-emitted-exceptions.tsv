@@ -1,0 +1,5 @@
+service	shape	member	actual
+s3-control	PublicAccessBlockConfiguration	BlockPublicAcls	optional
+s3-control	PublicAccessBlockConfiguration	BlockPublicPolicy	optional
+s3-control	PublicAccessBlockConfiguration	IgnorePublicAcls	optional
+s3-control	PublicAccessBlockConfiguration	RestrictPublicBuckets	optional
