@@ -40,8 +40,6 @@ pub struct StandaloneTransport {
     connect_timeout: Option<Duration>,
 }
 
-// Smithy starts monitoring the upload *before* the connector finishes TLS.
-// Preserve caller-specified policies, including opt-outs.
 pub(super) fn standalone_sdk_config(
     sdk: aws_types::SdkConfig,
     connect_timeout: Option<Duration>,

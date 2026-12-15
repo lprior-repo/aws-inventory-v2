@@ -46,7 +46,6 @@ const EPOCH: Duration = Duration::from_millis(250);
 const HOLD: Duration = Duration::from_secs(2);
 const MAX_ORIGINS: usize = 65_536;
 const TIMER_TICK: Duration = Duration::from_millis(1);
-/// Optional fixed rate in dials per second, for a measured network.
 pub(super) const RATE_VARIABLE: &str = "INVENTORY_DIAL_RATE";
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
