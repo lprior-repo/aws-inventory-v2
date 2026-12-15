@@ -233,6 +233,11 @@ fn sent(outcome: &Outcome) -> TestResult<(&str, &[u8])> {
             .contains("authorization: aws4-hmac-sha256 credential=access/"),
         "request carries a SigV4 authorization header",
     )?;
+    ensure(
+        head.lines()
+            .any(|line| line.eq_ignore_ascii_case("user-agent: aws-inventory")),
+        "signed request reached the server without a client identity",
+    )?;
     Ok((head.as_str(), body.as_slice()))
 }
 

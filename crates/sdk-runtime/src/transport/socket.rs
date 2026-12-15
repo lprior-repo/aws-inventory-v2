@@ -685,6 +685,7 @@ where
                                         false,
                                         false,
                                     );
+                                    slot.failed();
                                     Err(error)
                                 }
                             }
@@ -692,6 +693,7 @@ where
                         Err(failure) => {
                             trace_dial(slot.wait_duration(), failure.timing, false, false);
                             dials.failed(&host, failure);
+                            slot.failed();
                             Err(timed_out(failure.phase))
                         }
                     }

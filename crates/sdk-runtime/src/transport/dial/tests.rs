@@ -378,8 +378,7 @@ async fn http2_origin_holds_queued_dials_for_the_pool_handoff() -> TestResult {
         started.elapsed() >= HTTP2_HANDOFF,
         "a replacement dial left before the hand-off wait ended",
     )?;
-    // A replacement that fails must not leave later requests in single file.
-    drop(slot);
+    slot.failed();
     let first = gate.enter("https://two.test").await;
     let second = gate.enter("https://two.test").await;
     drop((first, second));
@@ -397,7 +396,7 @@ async fn failed_probe_lets_the_remaining_requests_dial_together() -> TestResult 
         })
         .collect();
     settled().await;
-    drop(probe);
+    probe.failed();
     for _ in 0..3 {
         tokio::time::advance(Duration::from_millis(1)).await;
         settled().await;
@@ -451,6 +450,48 @@ async fn departures_are_spaced_after_the_burst() -> TestResult {
     ensure(
         started.elapsed() <= interval.saturating_mul(60),
         "pacing delayed dials far beyond the configured rate",
+    )
+}
+
+#[tokio::test(start_paused = true)]
+async fn delayed_feedback_does_not_multiply_cold_origin_starts() -> TestResult {
+    let gate = DialGate::with_rate(500);
+    let start = Instant::now();
+    let mut starts = 0_u32;
+    for index in 0..1_000_u32 {
+        if start.elapsed() >= Duration::from_secs(1) {
+            break;
+        }
+        let host = format!("service-{index}.us-east-1.amazonaws.com");
+        let slot = gate.enter(&host).await;
+        starts = starts.saturating_add(1);
+        if start.elapsed() >= Duration::from_millis(100) {
+            gate.sample_tcp(
+                &host,
+                Duration::from_millis(50),
+                Duration::from_millis(50),
+                false,
+            );
+        }
+        slot.connected(false, Duration::from_millis(50));
+    }
+    ensure(
+        starts <= 560 && gate.rate() > 500,
+        "initial clean samples amplified the backlog before a stalled dial could report back",
+    )
+}
+
+#[tokio::test(start_paused = true)]
+async fn cancelled_replacement_preserves_the_negotiated_http2_handoff() -> TestResult {
+    let gate = DialGate::with_rate(MAX_RATE);
+    let host = "https://multiplexed.test";
+    gate.enter(host).await.connected(true, Duration::ZERO);
+    drop(gate.enter(host).await);
+    let start = Instant::now();
+    let _slot = gate.enter(host).await;
+    ensure(
+        start.elapsed() >= HTTP2_HANDOFF,
+        "a cancelled replacement let a new dial bypass HTTP/2 reuse",
     )
 }
 

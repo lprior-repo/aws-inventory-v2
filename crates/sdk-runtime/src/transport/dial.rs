@@ -444,7 +444,6 @@ fn region_label(host: &str) -> Option<&str> {
 struct Pace {
     rate: u32,
     pinned: bool,
-    probing: bool,
     next: Instant,
     epoch: Instant,
     connected: u32,
@@ -469,7 +468,6 @@ impl Pace {
         let mut pace = Self {
             rate: rate.clamp(MIN_RATE, MAX_RATE),
             pinned,
-            probing: true,
             next: now,
             epoch: now,
             connected: 0,
@@ -584,7 +582,6 @@ impl Pace {
         }
         self.rate = self.rate.checked_div(2).unwrap_or(MIN_RATE).max(MIN_RATE);
         self.hold_until = now.checked_add(HOLD).unwrap_or(now);
-        self.probing = false;
     }
 
     fn adjust(&mut self, now: Instant) {
@@ -606,15 +603,9 @@ impl Pace {
                     .unwrap_or(MIN_RATE)
                     .max(MIN_RATE);
                 self.hold_until = now.checked_add(CONGESTION_HOLD).unwrap_or(now);
-                self.probing = false;
-            } else if delay < QUEUE_LOW {
-                let divisor = if self.probing { 2 } else { 16 };
-                let step = self.rate.checked_div(divisor).unwrap_or(0);
-                self.rate = self
-                    .rate
-                    .checked_add(step)
-                    .unwrap_or(MAX_RATE)
-                    .min(MAX_RATE);
+            } else if delay < QUEUE_LOW && self.slow == 0 {
+                let step = (self.rate / 16).min(self.connected);
+                self.rate = self.rate.saturating_add(step).min(MAX_RATE);
             }
         }
     }
@@ -778,7 +769,6 @@ impl DialGate {
         // From here the slot releases its place if this future is dropped.
         let mut slot = DialSlot {
             origin,
-            started: false,
             settled: false,
             wait: Duration::ZERO,
         };
@@ -802,7 +792,6 @@ impl DialGate {
         demand.finish();
         turn.finish();
         slot.wait = queued.elapsed();
-        slot.started = true;
         slot
     }
 
@@ -863,7 +852,6 @@ impl DialGate {
 
 pub(super) struct DialSlot {
     origin: Arc<Origin>,
-    started: bool,
     settled: bool,
     wait: Duration,
 }
@@ -886,6 +874,10 @@ impl DialSlot {
         }));
     }
 
+    pub(super) fn failed(mut self) {
+        self.settle(Some(Protocol::Unknown));
+    }
+
     fn settle(&mut self, outcome: Option<Protocol>) {
         if self.settled {
             return;
@@ -894,27 +886,20 @@ impl DialSlot {
         {
             let mut state = lock(&self.origin.state);
             state.dialing = state.dialing.saturating_sub(1);
-            match outcome {
-                Some(protocol) => {
-                    state.probed = true;
-                    state.protocol = protocol;
-                    if !state.counted {
+            if let Some(protocol) = outcome {
+                state.probed = true;
+                state.protocol = protocol;
+                if !state.counted {
+                    let total = match protocol {
+                        Protocol::Http2 => Some(&self.origin.mix.http2),
+                        Protocol::Http1 { .. } => Some(&self.origin.mix.http1),
+                        Protocol::Unknown => None,
+                    };
+                    if let Some(total) = total {
                         state.counted = true;
-                        let total = match protocol {
-                            Protocol::Http2 => &self.origin.mix.http2,
-                            Protocol::Http1 { .. } | Protocol::Unknown => &self.origin.mix.http1,
-                        };
                         total.fetch_add(1, Ordering::Relaxed);
                     }
                 }
-                // A dial that left and did not connect ends the probe. Later
-                // requests then fail or succeed in parallel, not one by one.
-                None if self.started => {
-                    state.probed = true;
-                    state.protocol = Protocol::Unknown;
-                }
-                // Dropped while queued. The origin's knowledge is unchanged.
-                None => {}
             }
         }
         self.origin.changed.notify_waiters();
