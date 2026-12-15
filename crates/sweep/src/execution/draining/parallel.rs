@@ -15,6 +15,8 @@ pub(super) async fn run(
     sweep: &SweepId,
     budget: SliceBudget,
     exhausted: &std::sync::atomic::AtomicBool,
+    producer_complete: &std::sync::atomic::AtomicBool,
+    seed_duration_ms: &std::sync::atomic::AtomicI64,
     max_in_flight: usize,
     workers: usize,
 ) -> Result<SweepSummary, SweepError> {
@@ -31,12 +33,29 @@ pub(super) async fn run(
     owned.resize_with(widths.len(), admission::Owned::default);
     let result = if context.bootstrap.cooperative_pages {
         Box::pin(cooperative(
-            context, sweep, budget, exhausted, &owned, &widths,
+            context,
+            sweep,
+            budget,
+            exhausted,
+            producer_complete,
+            seed_duration_ms,
+            &owned,
+            &widths,
         ))
         .await
     } else {
         tokio::task::block_in_place(|| {
-            scoped(context, sweep, budget, exhausted, &owned, &widths, &handle)
+            scoped(
+                context,
+                sweep,
+                budget,
+                exhausted,
+                producer_complete,
+                seed_duration_ms,
+                &owned,
+                &widths,
+                &handle,
+            )
         })
     };
     // A panic can bypass the worker's async finalizer. All workers have joined,
@@ -63,6 +82,7 @@ async fn cooperative(
     sweep: &SweepId,
     budget: SliceBudget,
     exhausted: &std::sync::atomic::AtomicBool,
+    producer_complete: &std::sync::atomic::AtomicBool,
     owned: &[admission::Owned],
     widths: &[usize],
 ) -> Result<SweepSummary, SweepError> {
@@ -77,6 +97,8 @@ async fn cooperative(
                 sweep,
                 budget,
                 exhausted,
+                producer_complete,
+                seed_duration_ms,
                 Worker {
                     ledger,
                     all: owned,
@@ -136,6 +158,8 @@ fn scoped(
     sweep: &SweepId,
     budget: SliceBudget,
     exhausted: &std::sync::atomic::AtomicBool,
+    producer_complete: &std::sync::atomic::AtomicBool,
+    seed_duration_ms: &std::sync::atomic::AtomicI64,
     owned: &[admission::Owned],
     widths: &[usize],
     handle: &tokio::runtime::Handle,
@@ -158,6 +182,8 @@ fn scoped(
                     sweep,
                     budget,
                     exhausted,
+                    producer_complete,
+                    seed_duration_ms,
                     Worker {
                         ledger,
                         all: owned,
@@ -218,6 +244,8 @@ async fn run_active(
     sweep: &SweepId,
     budget: SliceBudget,
     exhausted: &std::sync::atomic::AtomicBool,
+    producer_complete: &std::sync::atomic::AtomicBool,
+    seed_duration_ms: &std::sync::atomic::AtomicI64,
     worker: Worker<'_>,
 ) -> Result<SweepSummary, SweepError> {
     let activity = worker
@@ -228,7 +256,15 @@ async fn run_active(
         let (next, again) = activity
             .settle(
                 context.bootstrap.executor,
-                run_worker(context, sweep, budget, exhausted, worker),
+                run_worker(
+                    context,
+                    sweep,
+                    budget,
+                    exhausted,
+                    producer_complete,
+                    seed_duration_ms,
+                    worker,
+                ),
             )
             .await?;
         add_writes(&mut summary, next)?;

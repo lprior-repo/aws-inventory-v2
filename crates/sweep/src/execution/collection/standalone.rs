@@ -20,8 +20,9 @@ impl<'a, 'catalog> BootstrapCatalog<'a, 'catalog> {
         validate_sdk_catalog(catalog)?;
         #[cfg(not(feature = "sdk-clients"))]
         let services = std::sync::Arc::new(
-            inventory_wire::Services::from_runtime(catalog)
-                .map_err(|_| SweepError::Operation("wire service catalog could not be initialized"))?,
+            inventory_wire::Services::from_runtime(catalog).map_err(|_| {
+                SweepError::Operation("wire service catalog could not be initialized")
+            })?,
         );
         Ok(Self {
             catalog,
@@ -188,12 +189,8 @@ impl<'a, 'catalog, C: CredentialSource> PreparedSweep<'a, 'catalog, C> {
                 ..Default::default()
             };
             #[cfg(not(feature = "sdk-clients"))]
-            let bootstrap = resources.bootstrap(
-                self.catalog,
-                &self.config,
-                self.credentials,
-                &self.services,
-            );
+            let bootstrap =
+                resources.bootstrap(self.catalog, &self.config, self.credentials, &self.services);
             #[cfg(feature = "sdk-clients")]
             let bootstrap = resources.bootstrap(self.catalog, &self.config, self.credentials);
             let mut context = context(bootstrap, store, self.account, resources, &self.progress)?;

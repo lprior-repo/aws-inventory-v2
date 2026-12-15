@@ -23,6 +23,13 @@ impl InventoryStore for WriterHandle {
     async fn seed_works(&self, works: &[WorkSpec]) -> Result<(), StoreError> {
         self.store.seed_works(works).await
     }
+    async fn seed_work_batch(
+        &self,
+        works: &[WorkSpec],
+        refresh_statistics: bool,
+    ) -> Result<(), StoreError> {
+        self.store.seed_work_batch(works, refresh_statistics).await
+    }
     async fn claim(
         &self,
         sweep: &SweepId,

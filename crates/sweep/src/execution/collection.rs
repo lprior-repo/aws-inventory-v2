@@ -321,30 +321,49 @@ async fn seed_and_drain(
     discover: impl Future<Output = Result<Vec<Region>, SweepError>>,
     region_overflow: &'static str,
 ) -> Result<SweepSummary, SweepError> {
-    let started = Instant::now();
     let regions = discover.await?;
-    let roots = seed_enumerations(context, sweep, &regions, |hosts| {
-        drop(inventory_sdk_runtime::prefetch_dns(hosts));
-    })
-    .await?;
-    let root_scopes = roots.scheduled;
-    metrics.unavailable_root_scopes = roots.unavailable;
-    metrics.retired_service_roots = roots.retired;
     let region_count =
         u32::try_from(regions.len()).map_err(|_| SweepError::Operation(region_overflow))?;
-    context.progress.emit(|| ProgressEvent::Started {
-        sweep: sweep.as_str().to_owned(),
-        account: context.account.as_str().to_owned(),
-        regions: region_count,
-        root_scopes,
-    });
-    metrics.seed_ms = elapsed_ms(started);
+    let producer_complete = std::sync::atomic::AtomicBool::new(false);
+    let seed_duration_ms = std::sync::atomic::AtomicI64::new(0);
+    let seed_started = Instant::now();
     let budget = match context.bootstrap.config.slice_timeout_secs {
         Some(seconds) => SliceBudget::starting_at(now_ms()?, seconds),
         None => SliceBudget::unbounded(),
     };
-    let started = Instant::now();
-    let summary = drain_work(context, sweep, budget).await;
-    metrics.drain_ms = elapsed_ms(started);
+    let seed = async {
+        let roots = seed_enumerations(
+            context,
+            sweep,
+            &regions,
+            &producer_complete,
+            seed_started,
+            &seed_duration_ms,
+            |roots| {
+                context.progress.emit(|| ProgressEvent::Started {
+                    sweep: sweep.as_str().to_owned(),
+                    account: context.account.as_str().to_owned(),
+                    regions: region_count,
+                    root_scopes: roots.scheduled,
+                })
+            },
+            |hosts| drop(inventory_sdk_runtime::prefetch_dns(hosts)),
+        )
+        .await?;
+        Ok::<_, SweepError>((roots, elapsed_ms(seed_started)))
+    };
+    let drain_started = Instant::now();
+    let drain = drain_work(
+        context,
+        sweep,
+        budget,
+        &producer_complete,
+        &seed_duration_ms,
+    );
+    let ((roots, seed_ms), summary) = tokio::try_join!(seed, drain)?;
+    metrics.drain_ms = elapsed_ms(drain_started);
+    metrics.unavailable_root_scopes = roots.unavailable;
+    metrics.retired_service_roots = roots.retired;
+    metrics.seed_ms = seed_ms;
     summary
 }

@@ -3,6 +3,66 @@ use super::*;
 fn instant() -> tokio::time::Instant {
     tokio::time::Instant::now()
 }
+#[tokio::test(start_paused = true)]
+async fn producer_completion_prevents_drain_from_finishing_between_seed_batches() {
+    use std::sync::Arc;
+    use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+
+    let complete = Arc::new(AtomicBool::new(false));
+    let empty_claims = Arc::new(AtomicUsize::new(0));
+    let task = tokio::spawn(run_with_producer(
+        1,
+        || true,
+        || 0,
+        tokio::time::Instant::now,
+        {
+            let empty_claims = Arc::clone(&empty_claims);
+            move |_limit| {
+                empty_claims.fetch_add(1, Ordering::Relaxed);
+                async { Ok(Vec::<u32>::new()) }
+            }
+        },
+        |_lease| async { Ok(SweepSummary::default()) },
+        |_remaining| {},
+        {
+            let complete = Arc::clone(&complete);
+            move || complete.load(Ordering::Acquire)
+        },
+    ));
+    tokio::task::yield_now().await;
+    assert!(!task.is_finished());
+    assert!(empty_claims.load(Ordering::Relaxed) > 0);
+    complete.store(true, Ordering::Release);
+    tokio::time::advance(EMPTY_CLAIM_RECHECK_INTERVAL).await;
+    assert!(matches!(task.await, Ok(Ok(_))));
+}
+
+#[tokio::test(start_paused = true)]
+async fn second_seed_batch_failure_is_propagated_instead_of_reporting_drain_success() {
+    use std::sync::atomic::{AtomicBool, Ordering};
+
+    let producer_complete = AtomicBool::new(false);
+    let seed = async {
+        tokio::task::yield_now().await;
+        tokio::task::yield_now().await;
+        Err::<(), _>(SweepError::Operation("second seed batch failed"))
+    };
+    let drain = run_with_producer(
+        1,
+        || true,
+        || 0,
+        tokio::time::Instant::now,
+        |_limit| async { Ok(Vec::<u32>::new()) },
+        |_lease| async { Ok(SweepSummary::default()) },
+        |_remaining| {},
+        || producer_complete.load(Ordering::Acquire),
+    );
+    let result = tokio::try_join!(seed, drain);
+    assert!(matches!(
+        result,
+        Err(SweepError::Operation("second seed batch failed"))
+    ));
+}
 
 fn record_empty(state: &mut ScheduleState, generation: u64, now: tokio::time::Instant) {
     let version = state.work_version;

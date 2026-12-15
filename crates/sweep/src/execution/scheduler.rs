@@ -8,6 +8,7 @@ pub(super) use claim_capacity::MAX_CLAIM;
 use claim_capacity::{claim_limit, has_claim_capacity};
 
 const EMPTY_CLAIM_RECHECK_INTERVAL: std::time::Duration = std::time::Duration::from_millis(250);
+const SEED_PRODUCER_RECHECK_INTERVAL: std::time::Duration = std::time::Duration::from_millis(10);
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum ClaimAvailability {
@@ -119,7 +120,6 @@ impl ScheduleState {
     fn failed(&self) -> bool {
         matches!(&self.outcome, ScheduleOutcome::Failed(_))
     }
-
 
     fn record_claim(
         &mut self,
@@ -241,12 +241,40 @@ async fn try_claim<L, ClaimFut, PageFut, Page>(
 
 pub(super) async fn run<L, ClaimFut, PageFut, Page>(
     concurrency: usize,
+    may_claim: impl FnMut() -> bool,
+    generation: impl FnMut() -> u64,
+    now: impl FnMut() -> tokio::time::Instant,
+    claim: impl FnMut(u16) -> ClaimFut,
+    process: impl FnMut(L) -> PageFut,
+    completed: impl FnMut(usize),
+) -> Result<SweepSummary, SweepError>
+where
+    ClaimFut: Future<Output = Result<Vec<L>, SweepError>>,
+    PageFut: Future<Output = Result<Page, SweepError>>,
+    Page: PageOutcome,
+{
+    run_with_producer(
+        concurrency,
+        may_claim,
+        generation,
+        now,
+        claim,
+        process,
+        completed,
+        || true,
+    )
+    .await
+}
+
+pub(super) async fn run_with_producer<L, ClaimFut, PageFut, Page>(
+    concurrency: usize,
     mut may_claim: impl FnMut() -> bool,
     mut generation: impl FnMut() -> u64,
     mut now: impl FnMut() -> tokio::time::Instant,
     mut claim: impl FnMut(u16) -> ClaimFut,
     mut process: impl FnMut(L) -> PageFut,
     mut completed: impl FnMut(usize),
+    producer_complete: impl Fn() -> bool,
 ) -> Result<SweepSummary, SweepError>
 where
     ClaimFut: Future<Output = Result<Vec<L>, SweepError>>,
@@ -273,14 +301,24 @@ where
         .await;
 
         if in_flight.is_empty() {
-            break;
+            if producer_complete() || !may_claim() {
+                break;
+            }
+            tokio::time::sleep(SEED_PRODUCER_RECHECK_INTERVAL).await;
+            continue;
         }
 
         if let Some(result) = in_flight.next().await {
             let pages_remain = in_flight.len() > 0;
             state.record_page(result, generation(), now(), pages_remain);
             completed(in_flight.len());
-            drain_ready(&mut in_flight, &mut state, &mut generation, &mut now, &mut completed);
+            drain_ready(
+                &mut in_flight,
+                &mut state,
+                &mut generation,
+                &mut now,
+                &mut completed,
+            );
         }
     }
 
@@ -288,11 +326,11 @@ where
 }
 
 #[cfg(test)]
-#[path = "scheduler/latch.rs"]
-mod latch;
-#[cfg(test)]
 #[path = "scheduler/benchmarks.rs"]
 mod benchmarks;
+#[cfg(test)]
+#[path = "scheduler/latch.rs"]
+mod latch;
 #[cfg(test)]
 #[path = "scheduler/ready.rs"]
 mod ready;

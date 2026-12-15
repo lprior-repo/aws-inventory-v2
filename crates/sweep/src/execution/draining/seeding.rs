@@ -1,5 +1,6 @@
 use super::*;
 use inventory_core::catalog::runtime::ExecutionBranch;
+use std::time::Instant;
 
 #[derive(Default)]
 pub(in crate::execution) struct RootCounts {
@@ -12,9 +13,13 @@ pub(in crate::execution) async fn seed_enumerations(
     context: &RuntimeContext<'_, '_, impl CredentialSource, impl InventoryStore>,
     sweep: &SweepId,
     regions: &[Region],
+    producer_complete: &std::sync::atomic::AtomicBool,
+    seed_started: Instant,
+    seed_duration_ms: &std::sync::atomic::AtomicI64,
+    on_planned: impl FnOnce(&RootCounts),
     resolve_ahead: impl FnOnce(std::collections::BTreeSet<String>),
 ) -> Result<RootCounts, SweepError> {
-    let (work, hosts) = enumeration_work(context, sweep, regions)?;
+    let (mut work, hosts) = enumeration_work(context, sweep, regions)?;
     if context.bootstrap.config.endpoint.is_none() {
         resolve_ahead(hosts);
     }
@@ -39,9 +44,65 @@ pub(in crate::execution) async fn seed_enumerations(
         .ok_or(SweepError::Operation(
             "scheduled roots exceed planned roots",
         ))?;
-    // Persist excluded scopes too. They never grant deletion authority.
-    context.store.seed_works(&work).await?;
+    on_planned(&counts);
+    prioritize_seed_work(&mut work);
+    persist_seed_batches(
+        context.store,
+        &work,
+        producer_complete,
+        seed_started,
+        seed_duration_ms,
+    )
+    .await?;
     Ok(counts)
+}
+
+trait SeedBatchStore {
+    fn persist_seed_batch(
+        &self,
+        batch: &[WorkSpec],
+        refresh_statistics: bool,
+    ) -> impl Future<Output = Result<(), SweepError>> + Send;
+}
+
+impl<S: InventoryStore> SeedBatchStore for S {
+    fn persist_seed_batch(
+        &self,
+        batch: &[WorkSpec],
+        refresh_statistics: bool,
+    ) -> impl Future<Output = Result<(), SweepError>> + Send {
+        async move {
+            self.seed_work_batch(batch, refresh_statistics)
+                .await
+                .map_err(SweepError::from)
+        }
+    }
+}
+
+async fn persist_seed_batches(
+    store: &impl SeedBatchStore,
+    work: &[WorkSpec],
+    producer_complete: &std::sync::atomic::AtomicBool,
+    seed_started: Instant,
+    seed_duration_ms: &std::sync::atomic::AtomicI64,
+) -> Result<(), SweepError> {
+    const SEED_BATCH_SIZE: usize = 1_000;
+    let batches = work.chunks(SEED_BATCH_SIZE);
+    let batch_count = batches.len();
+    for (index, batch) in batches.enumerate() {
+        store
+            .persist_seed_batch(batch, index.saturating_add(1) == batch_count)
+            .await?;
+    }
+    let elapsed = i64::try_from(seed_started.elapsed().as_millis())
+        .map_err(|_| SweepError::Operation("seed duration exceeds millisecond range"))?;
+    seed_duration_ms.store(elapsed, std::sync::atomic::Ordering::Relaxed);
+    producer_complete.store(true, std::sync::atomic::Ordering::Release);
+    Ok(())
+}
+
+fn prioritize_seed_work(work: &mut [WorkSpec]) {
+    work.sort_by_key(|root| !root.early_start());
 }
 
 fn add_endpoint_host(
@@ -82,7 +143,7 @@ fn enumeration_work(
     regions: &[Region],
 ) -> Result<(Vec<WorkSpec>, std::collections::BTreeSet<String>), SweepError> {
     let mut work = Vec::new();
-    let mut priorities = Vec::new();
+    let mut ordinary = Vec::new();
     let mut hosts = std::collections::BTreeSet::new();
     let standalone = context.page_slots.is_none_or(|slots| slots.standalone);
     let cooling = context.bootstrap.executor.cooling_buckets()?;
@@ -94,46 +155,47 @@ fn enumeration_work(
         .iter()
         .filter(|plan| matches!(plan.purpose(), PlanPurpose::Enumeration))
     {
-        let start = work.len();
+        let mut roots = Vec::new();
         append_plan_work(
             &context.account,
             context.bootstrap.home,
             sweep,
             plan,
             regions,
-            &mut work,
+            &mut roots,
         )?;
-        priorities.try_reserve(work.len().saturating_sub(start))?;
-        for root in work.iter_mut().skip(start) {
+        work.try_reserve(roots.len())?;
+        ordinary.try_reserve(roots.len())?;
+        for mut root in roots {
             if aws_endpoint {
-                mark_work_availability(root, plan)?;
+                mark_work_availability(&mut root, plan)?;
                 add_endpoint_host(
                     &mut hosts,
                     context.bootstrap.catalog,
                     context.bootstrap.resolved_endpoints,
                     context.bootstrap.home,
                     plan,
-                    root,
+                    &root,
                 );
             }
             let priority = if root.is_region_unavailable()
                 || !priority_root(plan, root.scope(), &context.consumers, standalone, &cooling)
             {
                 ColdStart::Ordinary
-            } else if is_long_chain(plan) {
+            } else if is_long_chain(plan, root.scope().branch(), &context.consumers) {
                 ColdStart::LongChain
             } else {
                 ColdStart::Producer
             };
-            priorities.push(priority);
+            if priority == ColdStart::Ordinary {
+                ordinary.push(root);
+            } else {
+                root.prioritize_cold_start();
+                work.push(root);
+            }
         }
     }
-    let focus = focus_long_chains(context.page_slots.is_none(), &priorities);
-    for (root, priority) in work.iter_mut().zip(priorities) {
-        if priority == ColdStart::LongChain || (!focus && priority == ColdStart::Producer) {
-            root.prioritize_cold_start();
-        }
-    }
+    work.extend(ordinary);
     Ok((work, hosts))
 }
 
@@ -142,20 +204,6 @@ enum ColdStart {
     Ordinary,
     Producer,
     LongChain,
-}
-
-// There is one scheduling hint in the durable queue. When thousands of
-// producers share it, a long serial chain can land many claims into a cold
-// start. Reserve the hint for those chains in oversubscribed standalone
-// sweeps. All roots remain eligible and completion history still sorts first.
-fn focus_long_chains(unbounded: bool, priorities: &[ColdStart]) -> bool {
-    unbounded
-        && priorities.contains(&ColdStart::LongChain)
-        && priorities
-            .iter()
-            .filter(|p| **p != ColdStart::Ordinary)
-            .count()
-            > scheduler::MAX_CLAIM
 }
 
 fn mark_work_availability(work: &mut WorkSpec, plan: &CallablePlan<'_>) -> Result<(), SweepError> {
@@ -255,17 +303,11 @@ fn priority_root(
     {
         return false;
     }
-    // Fleet accounts normally share capacity evenly. Only advance producers
-    // with at least two downstream stages along a single dependency path.
     standalone
+        || !plan.pagination().tokens.is_empty()
         || index
             .stage_id(plan.service_name(), plan.operation_name(), scope.branch())
-            .is_some_and(|stage| {
-                index
-                    .dependents(stage)
-                    .iter()
-                    .any(|child| !index.dependents(*child).is_empty())
-            })
+            .is_some_and(|stage| !index.dependents(stage).is_empty())
 }
 
 // Start producers early so dependent calls can overlap independent work.
@@ -277,22 +319,28 @@ fn starts_serial_chain(
     branch: Option<&str>,
     index: &page::consumer_index::ConsumerIndex<'_, '_>,
 ) -> bool {
-    let service = plan.service_name();
-    let operation = plan.operation_name();
-    is_long_chain(plan)
+    !plan.pagination().tokens.is_empty()
         || index
-            .stage_id(service, operation, branch)
+            .stage_id(plan.service_name(), plan.operation_name(), branch)
             .is_some_and(|stage| !index.dependents(stage).is_empty())
 }
 
-fn is_long_chain(plan: &CallablePlan<'_>) -> bool {
-    matches!(
-        (plan.service_name(), plan.operation_name()),
-        (
-            "ec2",
-            "DescribeSecurityGroupVpcAssociations" | "DescribeSecurityGroupRules" | "DescribeVpcs"
-        ) | ("sagemaker", "ListCapacityReservations" | "ListPartnerApps")
-    ) && !plan.pagination().tokens.is_empty()
+fn is_long_chain(
+    plan: &CallablePlan<'_>,
+    branch: Option<&str>,
+    index: &page::consumer_index::ConsumerIndex<'_, '_>,
+) -> bool {
+    if !plan.pagination().tokens.is_empty() {
+        return true;
+    }
+    index
+        .stage_id(plan.service_name(), plan.operation_name(), branch)
+        .is_some_and(|stage| {
+            index
+                .dependents(stage)
+                .iter()
+                .any(|child| !index.dependents(*child).is_empty())
+        })
 }
 
 fn root_input(
@@ -421,6 +469,76 @@ mod tests {
     }
 
     #[test]
+    fn seed_batches_begin_with_the_complete_priority_set() -> TestResult {
+        let bytes = cold_catalog()?;
+        let catalog = RuntimeCatalog::from_bytes(&bytes)?;
+        let account = AccountId::parse("111111111111")?;
+        let sweep = SweepId::new("priority-seed".to_owned())?;
+        let ordinary_plan = catalog
+            .lookup("ec2", "DescribeCoipPools")
+            .ok_or("ordinary")?;
+        let priority_plan = catalog.lookup("ec2", "DescribeVpcs").ok_or("priority")?;
+        let ordinary_scope = scope_key(ordinary_plan, &account, Region::parse("us-east-1")?)?;
+        let priority_scope = scope_key(priority_plan, &account, Region::parse("us-east-1")?)?;
+        let ordinary = WorkSpec::new(sweep.clone(), ordinary_scope, None, Vec::new())?;
+        let mut priority = WorkSpec::new(sweep, priority_scope.clone(), None, Vec::new())?;
+        priority.prioritize_cold_start();
+        let mut work = vec![ordinary, priority];
+        prioritize_seed_work(&mut work);
+        assert_eq!(work.first().map(WorkSpec::scope), Some(&priority_scope));
+        Ok(())
+    }
+    struct FailingSeedBatchStore(std::sync::atomic::AtomicUsize);
+
+    impl SeedBatchStore for FailingSeedBatchStore {
+        fn persist_seed_batch(
+            &self,
+            _batch: &[WorkSpec],
+            _refresh_statistics: bool,
+        ) -> impl Future<Output = Result<(), SweepError>> + Send {
+            let batch = self
+                .0
+                .fetch_add(1, std::sync::atomic::Ordering::Relaxed)
+                .saturating_add(1);
+            async move {
+                if batch == 2 {
+                    Err(SweepError::Operation("second batch failed"))
+                } else {
+                    Ok(())
+                }
+            }
+        }
+    }
+
+    #[tokio::test]
+    async fn failure_in_second_seed_batch_keeps_producer_incomplete() -> TestResult {
+        use std::sync::atomic::{AtomicBool, AtomicI64, Ordering};
+
+        let bytes = cold_catalog()?;
+        let catalog = RuntimeCatalog::from_bytes(&bytes)?;
+        let account = AccountId::parse("111111111111")?;
+        let plan = catalog.lookup("ec2", "DescribeVpcs").ok_or("priority")?;
+        let scope = scope_key(plan, &account, Region::parse("us-east-1")?)?;
+        let sweep = SweepId::new("seed-failure".to_owned())?;
+        let root = WorkSpec::new(sweep, scope, None, Vec::new())?;
+        let work = vec![root; 1_001];
+        let store = FailingSeedBatchStore(std::sync::atomic::AtomicUsize::new(0));
+        let complete = AtomicBool::new(false);
+        let duration = AtomicI64::new(0);
+        let result = tokio::try_join!(
+            persist_seed_batches(&store, &work, &complete, Instant::now(), &duration,),
+            async { Ok::<(), SweepError>(()) },
+        );
+        assert!(matches!(
+            result,
+            Err(SweepError::Operation("second batch failed"))
+        ));
+        assert_eq!(store.0.load(Ordering::Relaxed), 2);
+        assert!(!complete.load(Ordering::Acquire));
+        Ok(())
+    }
+
+    #[test]
     fn planned_regions_preserve_order_and_scope_routing() -> TestResult {
         let regions = [Region::parse("us-east-1")?, Region::parse("us-west-2")?];
         let home = RegionId::parse("us-east-1")?;
@@ -495,7 +613,20 @@ mod tests {
             let plan = catalog.lookup("ec2", operation).ok_or(operation)?;
             assert_eq!(
                 starts_serial_chain(plan, None, &index),
-                early,
+                early || !plan.pagination().tokens.is_empty(),
+                "{operation}"
+            );
+            let account = AccountId::parse("111111111111")?;
+            let scope = scope_key(plan, &account, Region::parse("us-east-1")?)?;
+            assert_eq!(
+                priority_root(
+                    plan,
+                    &scope,
+                    &index,
+                    false,
+                    &std::collections::HashSet::new(),
+                ),
+                early || !plan.pagination().tokens.is_empty(),
                 "{operation}"
             );
         }
@@ -556,7 +687,11 @@ mod tests {
             for standalone in [false, true] {
                 assert_eq!(
                     priority_root(plan, &scope, &index, standalone, &cooling),
-                    early && standalone,
+                    if operation == "DescribeSecurityGroupRules" {
+                        false
+                    } else {
+                        early || !plan.pagination().tokens.is_empty()
+                    },
                     "{operation}"
                 );
             }
@@ -565,7 +700,7 @@ mod tests {
     }
 
     #[test]
-    fn release_catalog_prioritizes_only_reviewed_paged_leaves_beyond_producers() -> TestResult {
+    fn release_catalog_prioritizes_pagination_and_dependency_producers() -> TestResult {
         let bytes = std::fs::read(concat!(
             env!("CARGO_MANIFEST_DIR"),
             "/../../catalog/aws-api.catalog"
@@ -583,24 +718,12 @@ mod tests {
             let producer = index
                 .stage_id(service, operation, None)
                 .is_some_and(|stage| !index.dependents(stage).is_empty());
-            if starts_serial_chain(plan, None, &index) && !producer {
-                if plan.pagination().tokens.is_empty() {
-                    return Err(
-                        format!("unpaged leaf {service}/{operation} was prioritized").into(),
-                    );
-                }
-                leaves.insert((service, operation));
+            let has_page_chain = !plan.pagination().tokens.is_empty();
+            if (producer || has_page_chain) && !starts_serial_chain(plan, None, &index) {
+                return Err(format!("missing priority for {service}/{operation}").into());
             }
         }
-        let expected = std::collections::BTreeSet::from([
-            ("ec2", "DescribeSecurityGroupVpcAssociations"),
-            ("ec2", "DescribeSecurityGroupRules"),
-            ("sagemaker", "ListCapacityReservations"),
-            ("sagemaker", "ListPartnerApps"),
-        ]);
-        if leaves != expected {
-            return Err(format!("unexpected paged leaf priorities {leaves:?}").into());
-        }
+
         Ok(())
     }
 
@@ -617,7 +740,7 @@ mod tests {
         for (name, pages, expected) in [
             ("standalone", None, 2_i64),
             ("bounded", Some(&bounded), 2),
-            ("shared", Some(&slots), 0),
+            ("shared", Some(&slots), 2),
         ] {
             // Each mode must start with a fresh queue and no active sweep.
             let registry = SchemaRegistry::new(catalog.raw_bytes(), catalog.schemas().to_vec())?;
@@ -658,49 +781,29 @@ mod tests {
     }
 
     #[test]
-    fn first_claim_focus_requires_overflow_and_a_ready_long_chain() -> TestResult {
-        use ColdStart::{LongChain, Ordinary, Producer};
-        for (producers, other, long, unbounded, expected) in [
-            (255, 1000, 1, true, false),
-            (256, 0, 1, true, true),
-            (257, 1000, 0, true, false),
-            (256, 0, 1, false, false),
-            (0, 0, 257, true, true),
-            (0, 0, 0, true, false),
-        ] {
-            let priorities: Vec<_> = std::iter::repeat_n(Ordinary, other)
-                .chain(std::iter::repeat_n(Producer, producers))
-                .chain(std::iter::repeat_n(LongChain, long))
-                .collect();
-            if focus_long_chains(unbounded, &priorities) != expected {
-                return Err(format!(
-                    "unexpected first-claim policy for {producers} producers, {other} ordinary, {long} chains, unbounded={unbounded}"
-                ).into());
-            }
-        }
+    fn sparse_dependency_producer_is_prioritized() -> TestResult {
+        let bytes = crate::execution::test_catalog::compile(
+            "qconnect",
+            "2020-10-19",
+            &["ListAssistants", "ListAIPrompts"],
+            None,
+            |_, _| Ok(()),
+        )?;
+        let catalog = RuntimeCatalog::from_bytes(&bytes)?;
+        let index = page::consumer_index::ConsumerIndex::build(&catalog)?;
+        let producer = catalog
+            .lookup("qconnect", "ListAssistants")
+            .ok_or("missing producer")?;
+        let account = AccountId::parse("111111111111")?;
+        let scope = scope_key(producer, &account, Region::parse("us-east-1")?)?;
+        assert!(priority_root(
+            producer,
+            &scope,
+            &index,
+            false,
+            &std::collections::HashSet::new(),
+        ));
         Ok(())
-    }
-
-    proptest::proptest! {
-        #[test]
-        fn cold_focus_is_independent_of_catalog_order(
-            ordinary in 0_usize..512,
-            producers in 0_usize..512,
-            long in 0_usize..32,
-            unbounded in proptest::bool::ANY,
-            rotation in 0_usize..1024,
-        ) {
-            let mut choices: Vec<_> = std::iter::repeat_n(ColdStart::Ordinary, ordinary)
-                .chain(std::iter::repeat_n(ColdStart::Producer, producers))
-                .chain(std::iter::repeat_n(ColdStart::LongChain, long))
-                .collect();
-            let expected = unbounded && long > 0 && producers.saturating_add(long) > 256;
-            proptest::prop_assert_eq!(focus_long_chains(unbounded, &choices), expected);
-            if let Some(shift) = rotation.checked_rem(choices.len()) {
-                choices.rotate_left(shift);
-                proptest::prop_assert_eq!(focus_long_chains(unbounded, &choices), expected);
-            }
-        }
     }
 
     #[tokio::test]

@@ -34,6 +34,8 @@ pub(super) async fn drain_work(
     context: &RuntimeContext<'_, '_, impl CredentialSource, impl InventoryStore>,
     sweep: &SweepId,
     budget: SliceBudget,
+    producer_complete: &std::sync::atomic::AtomicBool,
+    seed_duration_ms: &std::sync::atomic::AtomicI64,
 ) -> Result<SweepSummary, SweepError> {
     let executor = context.bootstrap.executor;
     let slice_exhausted = std::sync::atomic::AtomicBool::new(false);
@@ -56,6 +58,8 @@ pub(super) async fn drain_work(
             sweep,
             budget,
             &slice_exhausted,
+            producer_complete,
+            seed_duration_ms,
             Worker {
                 ledger: &owned,
                 all: std::slice::from_ref(&owned),
@@ -70,6 +74,8 @@ pub(super) async fn drain_work(
             sweep,
             budget,
             &slice_exhausted,
+            producer_complete,
+            seed_duration_ms,
             max_in_flight,
             workers,
         )
@@ -96,6 +102,8 @@ async fn run_worker(
     sweep: &SweepId,
     budget: SliceBudget,
     slice_exhausted: &std::sync::atomic::AtomicBool,
+    producer_complete: &std::sync::atomic::AtomicBool,
+    seed_duration_ms: &std::sync::atomic::AtomicI64,
     worker: Worker<'_>,
 ) -> Result<SweepSummary, SweepError> {
     let executor = context.bootstrap.executor;
@@ -107,7 +115,7 @@ async fn run_worker(
         .map_err(|_| SweepError::Operation("invalid lease heartbeat interval"))?
         .max(1);
     let heartbeat = Duration::from_millis(delay_ms);
-    let work = scheduler::run(
+    let work = scheduler::run_with_producer(
         worker.concurrency,
         || may_claim(executor, budget, slice_exhausted),
         || activity.map_or(0, parallel::Activity::work_generation),
@@ -121,6 +129,8 @@ async fn run_worker(
                 limit,
                 budget,
                 slice_exhausted,
+                producer_complete,
+                seed_duration_ms,
             )
         },
         |admitted: Admitted| async move {
@@ -137,7 +147,15 @@ async fn run_worker(
                         permit,
                         page_slots: context.page_slots.map(|slots| slots.permit_pools()),
                     },
-                    || may_claim(executor, budget, slice_exhausted),
+                    || {
+                        may_claim(
+                            executor,
+                            budget,
+                            slice_exhausted,
+                            producer_complete,
+                            seed_duration_ms,
+                        )
+                    },
                     |lease, keep| page::stage_page(context, lease, keep),
                     |stage, lease| async move {
                         let result = page::commit_stage(context, stage, lease).await;
@@ -170,6 +188,7 @@ async fn run_worker(
                 })
         },
         |in_flight| owned.set_in_flight(in_flight),
+        || producer_complete.load(std::sync::atomic::Ordering::Acquire),
     );
     settle_batch(
         context.store,
@@ -191,11 +210,20 @@ fn may_claim(
     executor: &ApiExecutor,
     budget: SliceBudget,
     slice_exhausted: &std::sync::atomic::AtomicBool,
+    producer_complete: &std::sync::atomic::AtomicBool,
+    seed_duration_ms: &std::sync::atomic::AtomicI64,
 ) -> bool {
     slice_latch::may_claim(
         slice_exhausted,
         || executor.is_cancelled(),
-        || now_ms().is_ok_and(|now| budget.exhausted(now)),
+        || {
+            producer_complete.load(std::sync::atomic::Ordering::Acquire)
+                && now_ms().is_ok_and(|now| {
+                    budget.exhausted(now.saturating_sub(
+                        seed_duration_ms.load(std::sync::atomic::Ordering::Relaxed),
+                    ))
+                })
+        },
     )
 }
 
@@ -207,12 +235,20 @@ async fn claim(
     limit: u16,
     budget: SliceBudget,
     slice_exhausted: &std::sync::atomic::AtomicBool,
+    producer_complete: &std::sync::atomic::AtomicBool,
+    seed_duration_ms: &std::sync::atomic::AtomicI64,
 ) -> Result<Vec<Admitted>, SweepError> {
     let waiting = std::time::Instant::now();
     let mut reservation =
         super::shared::reserve(context.page_slots, limit, context.bootstrap.executor).await?;
     // The slice may have ended while another worker held the last slot.
-    if !may_claim(context.bootstrap.executor, budget, slice_exhausted) {
+    if !may_claim(
+        context.bootstrap.executor,
+        budget,
+        slice_exhausted,
+        producer_complete,
+        seed_duration_ms,
+    ) {
         return Ok(Vec::new());
     }
     let claiming = std::time::Instant::now();
