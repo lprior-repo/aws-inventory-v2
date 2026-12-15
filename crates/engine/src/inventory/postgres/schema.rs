@@ -117,9 +117,25 @@ pub(super) async fn ensure_extensions(pool: &PgPool) -> Result<(), StoreError> {
 }
 
 async fn populate(pool: &PgPool, registry: &SchemaRegistry) -> Result<(), StoreError> {
-    kinds::create_all(pool, registry.schemas()).await?;
+    let (reviewed, created) = tokio::join!(
+        persist_reviewed_catalog(pool, registry),
+        kinds::create_all(pool, registry.schemas()),
+    );
+    reviewed?;
+    created?;
     ensure_extensions(pool).await?;
     publish(pool).await
+}
+
+async fn persist_reviewed_catalog(
+    pool: &PgPool,
+    registry: &SchemaRegistry,
+) -> Result<(), StoreError> {
+    sqlx::query("INSERT INTO inventory.metadata(key,value) VALUES('reviewed_catalog',$1) ON CONFLICT(key) DO UPDATE SET value=EXCLUDED.value WHERE inventory.metadata.value IS DISTINCT FROM EXCLUDED.value")
+        .bind(registry.permissions.catalog())
+        .execute(pool)
+        .await?;
+    Ok(())
 }
 
 async fn publish(pool: &PgPool) -> Result<(), StoreError> {
@@ -186,10 +202,8 @@ async fn persist_registry(
     tx: &mut Transaction<'_, Postgres>,
     registry: &SchemaRegistry,
 ) -> Result<(), StoreError> {
-    let catalog = registry.permissions.catalog();
-    sqlx::query("INSERT INTO inventory.metadata(key,value) VALUES('catalog_digest',$1),('reviewed_catalog',$2)")
+    sqlx::query("INSERT INTO inventory.metadata(key,value) VALUES('catalog_digest',$1)")
         .bind(registry.digest().as_slice())
-        .bind(catalog)
         .execute(&mut **tx)
         .await?;
     persist_operations(tx, registry).await
@@ -488,6 +502,17 @@ mod tests {
             assert_eq!(digest.as_slice(), expected.as_slice());
             assert!(matches);
 
+            sqlx::query("DELETE FROM inventory.metadata WHERE key='reviewed_catalog'")
+                .execute(&pool)
+                .await?;
+            let (_, matches) = catalog_open_state(&pool, &expected).await?;
+            assert!(!matches);
+
+            sqlx::query("INSERT INTO inventory.metadata(key,value) VALUES('reviewed_catalog',$1) ON CONFLICT(key) DO UPDATE SET value=EXCLUDED.value")
+                .bind(reviewed.as_slice())
+                .execute(&pool)
+                .await?;
+
             sqlx::query("UPDATE inventory.metadata SET value=$1 WHERE key='reviewed_catalog'")
                 .bind(b"corrupted catalog".as_slice())
                 .execute(&pool)
@@ -509,6 +534,126 @@ mod tests {
                 .execute(&pool)
                 .await?;
             assert!(catalog_open_state(&pool, &expected).await.is_err());
+            pool.close().await;
+            Ok::<_, Box<dyn std::error::Error>>(())
+        }
+        .await;
+        let cleanup = database.finish().await;
+        result?;
+        cleanup?;
+        Ok(())
+    }
+
+    #[tokio::test]
+    #[ignore = "requires INVENTORY_POSTGRES_URL and the generated catalog"]
+    async fn populate_persists_reviewed_catalog_and_resume_recreates_it() -> TestResult {
+        let database = TestDatabase::create(&admin_url()?).await?;
+        let pool = PgPoolOptions::new()
+            .max_connections(4)
+            .connect(database.url())
+            .await?;
+        let result = async {
+            let registry = startup_registry()?;
+            create_fresh(&pool, &registry).await?;
+            let stored: Vec<u8> = sqlx::query_scalar("SELECT value FROM inventory.metadata WHERE key='reviewed_catalog'")
+                .fetch_one(&pool)
+                .await?;
+            assert_eq!(stored.as_slice(), registry.permissions.catalog());
+            let digest: Vec<u8> = sqlx::query_scalar("SELECT value FROM inventory.metadata WHERE key='catalog_digest'")
+                .fetch_one(&pool)
+                .await?;
+            assert_eq!(digest.as_slice(), registry.digest().as_slice());
+
+            sqlx::query("DELETE FROM inventory.metadata WHERE key='reviewed_catalog'")
+                .execute(&pool)
+                .await?;
+            let (open_digest, matches) = catalog_open_state(&pool, registry.digest()).await?;
+            assert_eq!(open_digest.as_slice(), registry.digest().as_slice());
+            assert!(!matches);
+
+            populate(&pool, &registry).await?;
+            let stored: Vec<u8> = sqlx::query_scalar("SELECT value FROM inventory.metadata WHERE key='reviewed_catalog'")
+                .fetch_one(&pool)
+                .await?;
+            assert_eq!(stored.as_slice(), registry.permissions.catalog());
+            let (_, matches) = catalog_open_state(&pool, registry.digest()).await?;
+            assert!(matches);
+
+            pool.close().await;
+            Ok::<_, Box<dyn std::error::Error>>(())
+        }
+        .await;
+        let cleanup = database.finish().await;
+        result?;
+        cleanup?;
+        Ok(())
+    }
+
+    #[tokio::test]
+    #[ignore = "requires INVENTORY_POSTGRES_URL and the generated catalog"]
+    async fn published_reviewed_catalog_deletion_is_rejected_through_reopen() -> TestResult {
+        let database = TestDatabase::create(&admin_url()?).await?;
+        let pool = PgPoolOptions::new()
+            .max_connections(4)
+            .connect(database.url())
+            .await?;
+        let result = async {
+            let registry = startup_registry()?;
+            create_fresh(&pool, &registry).await?;
+            let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+                .join("../../catalog/aws-api.catalog");
+            let bytes = std::fs::read(path)?;
+            let local = inventory_core::catalog::runtime::RuntimeCatalog::from_bytes(&bytes)?;
+            load_registry(&pool, &local).await?;
+            sqlx::query("DELETE FROM inventory.metadata WHERE key='reviewed_catalog'")
+                .execute(&pool)
+                .await?;
+            if !matches!(
+                load_registry(&pool, &local).await,
+                Err(StoreError::CatalogMismatch)
+            ) {
+                return Err("reopen did not reject the deleted reviewed catalog".into());
+            }
+            pool.close().await;
+            Ok::<_, Box<dyn std::error::Error>>(())
+        }
+        .await;
+        let cleanup = database.finish().await;
+        result?;
+        cleanup?;
+        Ok(())
+    }
+
+    #[tokio::test]
+    #[ignore = "requires INVENTORY_POSTGRES_URL and the generated catalog"]
+    async fn initialize_recovers_an_incomplete_schema_with_missing_reviewed_catalog() -> TestResult {
+        let database = TestDatabase::create(&admin_url()?).await?;
+        let pool = PgPoolOptions::new()
+            .max_connections(4)
+            .connect(database.url())
+            .await?;
+        let result = async {
+            let registry = startup_registry()?;
+            create_fresh(&pool, &registry).await?;
+            sqlx::query("DELETE FROM inventory.metadata WHERE key IN ('reviewed_catalog','schema_version')")
+                .execute(&pool)
+                .await?;
+            let state = state(&pool).await?;
+            if state != SchemaState::Incomplete {
+                return Err("simulated crash did not leave the schema incomplete".into());
+            }
+            initialize(&pool, &registry).await?;
+            let stored: Vec<u8> = sqlx::query_scalar("SELECT value FROM inventory.metadata WHERE key='reviewed_catalog'")
+                .fetch_one(&pool)
+                .await?;
+            if stored.as_slice() != registry.permissions.catalog() {
+                return Err("initialize did not recreate the reviewed catalog".into());
+            }
+            let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+                .join("../../catalog/aws-api.catalog");
+            let bytes = std::fs::read(path)?;
+            let local = inventory_core::catalog::runtime::RuntimeCatalog::from_bytes(&bytes)?;
+            load_registry(&pool, &local).await?;
             pool.close().await;
             Ok::<_, Box<dyn std::error::Error>>(())
         }
