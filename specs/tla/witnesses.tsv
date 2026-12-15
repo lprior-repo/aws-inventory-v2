@@ -358,3 +358,7 @@ schema_state/ReviewedCatalogJoin.skip-join.cfg	12	Invariant ReadyVerified is vio
 schema_state/ReviewedCatalogJoin.catalog-first.cfg	12	Invariant NoCatalogFirstRestart is violated.
 schema_state/ReviewedCatalogJoin.kinds-first.cfg	12	Invariant NoKindsFirstRestart is violated.
 schema_state/ReviewedCatalogJoin.refusal.cfg	12	Invariant NoRefusalAfterKinds is violated.
+sweep_scheduler/ClaimLatch.return-generation.expect-violation.cfg	12	Invariant StaleReceiptReopens is violated.
+sweep_scheduler/ClaimLatch.no-final-probe.expect-violation.cfg	12	Invariant NoExitWithoutProbe is violated.
+sweep_scheduler/ClaimLatch.skips-expired-lease.expect-violation.cfg	12	Invariant NoExitWithReady is violated.
+sweep_scheduler/ClaimLatch.reopens-unproductive-overlap.expect-violation.cfg	12	Invariant OverlapRespectsWorkVersion is violated.
