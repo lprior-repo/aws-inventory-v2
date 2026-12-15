@@ -29,6 +29,8 @@ async fn in_flight_stays_at_the_configured_number_until_the_queue_empties() -> R
         run(
             3,
             || true,
+            || 0,
+            tokio::time::Instant::now,
             {
                 let claim_limits = Rc::clone(&claim_limits_for_claim);
                 move |limit: u16| {
@@ -89,6 +91,8 @@ async fn one_stalled_page_does_not_stop_the_others() -> Result<(), SweepError> {
         run(
             3,
             || true,
+            || 0,
+            tokio::time::Instant::now,
             {
                 move |limit: u16| {
                     let queue = Rc::clone(&queue);
@@ -151,6 +155,8 @@ async fn child_work_added_by_a_late_page_is_picked_up() -> Result<(), SweepError
         run(
             2,
             || true,
+            || 0,
+            tokio::time::Instant::now,
             {
                 move |limit: u16| {
                     let leases = claim_from_queue(&queue_claim, limit);
@@ -169,7 +175,7 @@ async fn child_work_added_by_a_late_page_is_picked_up() -> Result<(), SweepError
                             queue.borrow_mut().push_back(2);
                         }
                         order.borrow_mut().push(lease);
-                        Ok(SweepSummary::default())
+                        Ok((SweepSummary::default(), lease == 1))
                     }
                 }
             },
@@ -199,6 +205,8 @@ async fn cancellation_stops_new_claims() -> Result<(), SweepError> {
                 let cancelled = &cancelled;
                 move || !cancelled.get()
             },
+            || 0,
+            tokio::time::Instant::now,
             {
                 move |limit: u16| {
                     let leases = claim_from_queue(&queue_claim, limit);
@@ -245,6 +253,8 @@ async fn a_page_error_is_returned_after_the_in_flight_set_drains() -> Result<(),
         run(
             3,
             || true,
+            || 0,
+            tokio::time::Instant::now,
             {
                 move |limit: u16| {
                     let leases = claim_from_queue(&queue_claim, limit);
@@ -295,6 +305,8 @@ async fn a_claim_error_is_returned_after_the_in_flight_set_drains() -> Result<()
         run(
             2,
             || true,
+            || 0,
+            tokio::time::Instant::now,
             {
                 let claim_count = &claim_count;
                 move |_limit: u16| {
@@ -346,6 +358,8 @@ async fn one_claim_never_asks_for_more_than_256() -> Result<(), SweepError> {
         run(
             1_000,
             || true,
+            || 0,
+            tokio::time::Instant::now,
             {
                 let claim_limits = Rc::clone(&claim_limits_for_claim);
                 move |limit: u16| {
@@ -374,6 +388,8 @@ async fn writes_are_summed_across_pages() -> Result<(), SweepError> {
         run(
             2,
             || true,
+            || 0,
+            tokio::time::Instant::now,
             {
                 move |limit: u16| {
                     let queue = Rc::clone(&queue);
@@ -416,6 +432,8 @@ async fn zero_concurrency_claims_nothing() -> Result<(), SweepError> {
         run(
             0,
             || true,
+            || 0,
+            tokio::time::Instant::now,
             {
                 let claim_count = &claim_count;
                 move |_limit: u16| {
@@ -445,6 +463,8 @@ async fn a_write_counter_overflow_wins_and_later_pages_still_finish() -> Result<
         run(
             3,
             || true,
+            || 0,
+            tokio::time::Instant::now,
             move |limit: u16| {
                 let leases = claim_from_queue(&queue, limit);
                 async move { Ok(leases) }
@@ -491,6 +511,8 @@ async fn exact_requested_claim_caps_through_scheduler() {
         let result = run(
             concurrency,
             || true,
+            || 0,
+            tokio::time::Instant::now,
             |limit| {
                 calls.borrow_mut().push(limit);
                 std::future::ready(Ok(Vec::<u8>::new()))
@@ -520,6 +542,8 @@ async fn full_admission_never_claims_then_one_free_slot_refills_once_and_cancel_
     let mut run = std::pin::pin!(run(
         2,
         || !cancel.get(),
+        || 0,
+        tokio::time::Instant::now,
         |limit| {
             let mut calls = calls.borrow_mut();
             calls.push(limit);
@@ -536,7 +560,7 @@ async fn full_admission_never_claims_then_one_free_slot_refills_once_and_cancel_
                 let rx = rx.ok_or(SweepError::Operation("missing fixture page"))?;
                 rx.await
                     .map_err(|_| SweepError::Operation("fixture completion lost"))?;
-                Ok(SweepSummary::default())
+                Ok((SweepSummary::default(), false))
             }
         },
         |active| completed.borrow_mut().push(active)
