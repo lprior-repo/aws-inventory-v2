@@ -509,19 +509,48 @@ fn find<'s>(
     document_only: bool,
     lenient: bool,
 ) -> Option<&'s MemberIr> {
-    if lenient {
-        return shape
-            .member_by_xml_name(element.local())
-            .map(|(_, member)| member)
-            .filter(|member| !document_only || member.binding == Binding::Document);
+    let local = element.local();
+    let exact = indexed_find(shape, local, document_only, lenient);
+    if exact.is_some() || lenient || element.prefix().is_empty() {
+        return exact;
     }
-    match shape.member_by_xml_name(element.local()) {
-        Some((_, member)) if element_member(member, document_only) => Some(member),
-        None if element.prefix().is_empty() => None,
-        _ => shape.members.iter().find(|member| {
-            element_member(member, document_only) && element.matches(member.xml_name())
-        }),
-    }
+    shape.members.iter().find(|member| {
+        element_member(member, document_only) && element.matches(member.xml_name())
+    })
+}
+
+fn indexed_find<'s>(
+    shape: &'s ShapeIr,
+    name: &str,
+    document_only: bool,
+    lenient: bool,
+) -> Option<&'s MemberIr> {
+    let start = shape.by_xml_name.partition_point(|position| {
+        shape
+            .member(*position)
+            .map_or("", MemberIr::xml_name)
+            < name
+    });
+    shape
+        .by_xml_name
+        .get(start..)?
+        .iter()
+        .take_while(|position| {
+            shape
+                .member(**position)
+                .map_or(false, |member| member.xml_name() == name)
+        })
+        .filter_map(|position| {
+            let member = shape.member(*position)?;
+            let eligible = if lenient {
+                !document_only || member.binding == Binding::Document
+            } else {
+                element_member(member, document_only)
+            };
+            eligible.then_some((*position, member))
+        })
+        .min_by_key(|(position, _)| *position)
+        .map(|(_, member)| member)
 }
 
 fn element_member(member: &MemberIr, document_only: bool) -> bool {

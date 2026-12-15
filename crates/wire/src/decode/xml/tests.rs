@@ -275,6 +275,47 @@ fn payload_members_decode_the_document_element() -> TestResult<()> {
 }
 
 #[test]
+fn schema_xml_duplicate_member_names_select_the_first_modeled_member() -> TestResult<()> {
+    let mut service = model::service("example", RuntimeProtocol::RestXml, false)?;
+    let scalars = service
+        .shapes
+        .iter_mut()
+        .find(|shape| shape.name.as_ref() == "Scalars")
+        .ok_or("Scalars absent")?;
+    let flag = scalars
+        .members
+        .iter_mut()
+        .find(|member| member.name.as_ref() == "Flag")
+        .ok_or("Flag absent")?;
+    flag.xml_name = Some("Text".into());
+    let mut names = scalars
+        .members
+        .iter()
+        .enumerate()
+        .map(|(position, member)| {
+            Ok((
+                member.xml_name().to_owned(),
+                u32::try_from(position)?,
+            ))
+        })
+        .collect::<TestResult<Vec<_>>>()?;
+    names.sort_unstable();
+    scalars.by_xml_name = names
+        .into_iter()
+        .map(|(_, position)| position)
+        .collect::<Vec<_>>()
+        .into_boxed_slice();
+    let context = DecodeContext::new(&service, MemberExclusions::default());
+    let mut report = Report::default();
+    report.check(
+        "duplicate XML member name",
+        &root(&context, "Everything", "<Result><Scalars><Text>word</Text></Scalars></Result>")?,
+        "{Scalars={Text=\"word\"}}",
+    );
+    report.finish()
+}
+
+#[test]
 fn cloudfront_follows_the_schema_deserializer() -> TestResult<()> {
     let service = model::service("example", RuntimeProtocol::RestXml, false)?;
     run(&service, &[], bodies::SCHEMA_CASES)?;
@@ -283,7 +324,7 @@ fn cloudfront_follows_the_schema_deserializer() -> TestResult<()> {
 
 static CATALOG: OnceLock<Vec<u8>> = OnceLock::new();
 
-fn services() -> TestResult<Services> {
+fn services() -> TestResult<Services<'static>> {
     let bytes = match CATALOG.get() {
         Some(bytes) => bytes,
         None => {
@@ -297,7 +338,7 @@ fn services() -> TestResult<Services> {
 }
 
 fn real_context<'a>(
-    services: &'a Services,
+    services: &'a Services<'_>,
     service: &str,
     excluded: &[(&str, &str)],
 ) -> TestResult<DecodeContext<'a>> {
