@@ -58,7 +58,7 @@ async fn overlapping_callers_share_confirmation_and_get_all_recovered_addresses(
     }
     inner.release.add_permits(1);
     check(timeout(DEADLINE, resolver.call(name)).await??.count(), 2)?;
-    check(inner.calls(), 3)
+    check(inner.calls(), 2)
 }
 
 #[tokio::test]

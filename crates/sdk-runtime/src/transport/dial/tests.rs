@@ -18,7 +18,7 @@ fn ensure(condition: bool, message: &str) -> TestResult {
 }
 
 async fn settled() {
-    for _ in 0..8 {
+    for _ in 0..64 {
         tokio::task::yield_now().await;
     }
 }
@@ -29,6 +29,26 @@ async fn fill_pace(gate: &DialGate) {
     }
 }
 
+
+#[tokio::test]
+async fn ordered_index_dispatches_eight_thousand_tickets_across_four_thousand_origins() -> TestResult {
+    let turn = Arc::new(super::Turnstile::default());
+    let mut tickets = Vec::with_capacity(8_000);
+    for sequence in 0..8_000_u64 {
+        let origin = Arc::<str>::from(format!("origin-{}", sequence % 4_000));
+        let demand = turn.register(Arc::clone(&origin)).await;
+        tickets.push(turn.enqueue(origin).await);
+        demand.finish();
+    }
+    let mut observed = Vec::with_capacity(8_000);
+    for ticket in tickets {
+        ticket.wait().await;
+        observed.push(ticket.sequence);
+        ticket.finish();
+    }
+    let expected = (0..8_000_u64).collect::<Vec<_>>();
+    ensure(observed == expected, "tickets were not ordered by backlog, FIFO and arrival")
+}
 
 #[tokio::test(start_paused = true)]
 async fn deep_origin_backlog_precedes_a_single_waiting_origin() -> TestResult {
@@ -67,8 +87,9 @@ async fn deep_origin_backlog_precedes_a_single_waiting_origin() -> TestResult {
     drop(sender);
     settled().await;
     blocker.await?;
-    tokio::time::advance(Duration::from_secs(1)).await;
-    settled().await;
+    tokio::time::advance(Duration::from_secs(5)).await;
+    let a_sent = a.await?;
+    let b_results = futures_util::future::join_all(b).await;
     let mut order = Vec::new();
     while let Ok(origin) = receiver.try_recv() {
         order.push(origin);
@@ -78,8 +99,6 @@ async fn deep_origin_backlog_precedes_a_single_waiting_origin() -> TestResult {
         order.iter().take(PARALLEL_DIALS).all(|origin| *origin == 'B'),
         "single-request origin took a departure before the deep backlog",
     )?;
-    let a_sent = a.await?;
-    let b_results = futures_util::future::join_all(b).await;
     ensure(
         a_sent && b_results.iter().all(|result| result.as_ref().is_ok_and(|sent| *sent)),
         "a waiting dial failed to report departure",
@@ -120,8 +139,8 @@ async fn dropping_queued_dials_removes_all_turnstile_demand() -> TestResult {
         "a surviving queued dial failed to finish",
     )?;
     let state = super::lock(&gate.turn.state);
-    ensure(state.queue.is_empty(), "cancelled dials remained queued")?;
-    ensure(state.waiting.is_empty(), "cancelled dials left stale demand")?;
+    ensure(state.locations.is_empty(), "cancelled dials remained queued")?;
+    ensure(state.demand_total == 0, "cancelled dials left stale demand")?;
     ensure(state.owner.is_none(), "a departure slot remained occupied")
 }
 
@@ -168,7 +187,10 @@ async fn unknown_origin_admits_one_probe_then_http1_dials_in_parallel() -> TestR
         "a second dial left before the probe finished",
     )?;
     probe.connected(false);
-    settled().await;
+    for _ in 0..PARALLEL_DIALS.saturating_add(1) {
+        tokio::time::advance(Duration::from_millis(1)).await;
+        settled().await;
+    }
     let admitted = queued.iter().filter(|dial| dial.is_finished()).count();
     ensure(
         admitted == PARALLEL_DIALS,
@@ -242,7 +264,10 @@ async fn failed_probe_lets_the_remaining_requests_dial_together() -> TestResult 
         .collect();
     settled().await;
     drop(probe);
-    settled().await;
+    for _ in 0..3 {
+        tokio::time::advance(Duration::from_millis(1)).await;
+        settled().await;
+    }
     ensure(
         queued.iter().all(tokio::task::JoinHandle::is_finished),
         "requests behind a failed probe still dialed one at a time",
@@ -508,7 +533,8 @@ async fn departure_abandoned_long_ago_is_not_reused() -> TestResult {
     // departure adds no extra dial on top of it.
     tokio::time::sleep(Duration::from_secs(5)).await;
     let started = Instant::now();
-    for index in 0..BURST {
+    let burst = usize::try_from(BURST).unwrap_or(0);
+    for (index, ()) in std::iter::repeat_n((), burst).enumerate() {
         gate.enter(&format!("https://fresh-{index}.test")).await;
     }
     ensure(

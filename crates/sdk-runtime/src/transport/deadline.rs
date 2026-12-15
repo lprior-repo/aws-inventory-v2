@@ -18,18 +18,43 @@ struct Setup {
     retry_until: Cell<Option<tokio::time::Instant>>,
     tcp_at: Cell<Option<tokio::time::Instant>>,
     tls_at: Cell<Option<tokio::time::Instant>>,
+    dns: Cell<Duration>,
+    cached_dns: Cell<bool>,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(super) struct Handshake {
+    pub(super) dns: Duration,
     pub(super) tcp: Duration,
     pub(super) tls: Duration,
+    pub(super) cached_dns: bool,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(super) struct Timing {
+    pub(super) dns: Duration,
+    pub(super) tcp: Duration,
+    pub(super) tls: Duration,
+    pub(super) cached_dns: bool,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(super) struct SetupFailure {
+    pub(super) phase: Phase,
+    pub(super) timing: Timing,
 }
 
 tokio::task_local! {
     // Each connector future owns a cell, even when several lookups share one
     // DNS result or Hyper polls several connections on the same task.
     static SETUP: Setup;
+}
+
+pub(super) fn dns_result(elapsed: Duration, cached: bool) {
+    if let Ok(()) = SETUP.try_with(|state| {
+        state.dns.set(elapsed);
+        state.cached_dns.set(cached);
+    }) {}
 }
 
 pub(super) fn enter(phase: Phase) {
@@ -93,6 +118,15 @@ pub(super) async fn connect_timed<T>(
     budget: Duration,
     attempt: impl Future<Output = T>,
 ) -> Result<(T, Option<Handshake>), Phase> {
+    connect_timed_report(budget, attempt)
+        .await
+        .map_err(|failure| failure.phase)
+}
+
+pub(super) async fn connect_timed_report<T>(
+    budget: Duration,
+    attempt: impl Future<Output = T>,
+) -> Result<(T, Option<Handshake>), SetupFailure> {
     let retry_until = budget
         .checked_sub(RECOVERY_DELAY.saturating_add(super::DEFAULT_CONNECT_TIMEOUT))
         .and_then(|spare| tokio::time::Instant::now().checked_add(spare));
@@ -101,24 +135,53 @@ pub(super) async fn connect_timed<T>(
         retry_until: Cell::new(retry_until),
         tcp_at: Cell::new(None),
         tls_at: Cell::new(None),
+        dns: Cell::new(Duration::ZERO),
+        cached_dns: Cell::new(false),
     };
     SETUP
         .scope(setup, async {
-            let output = tokio::time::timeout(budget, attempt)
-                .await
-                .map_err(|_| SETUP.with(|state| state.phase.get()))?;
-            let handshake = SETUP.try_with(handshake).ok().flatten();
-            Ok((output, handshake))
+            match tokio::time::timeout(budget, attempt).await {
+                Ok(output) => {
+                    let handshake = SETUP.try_with(handshake).ok().flatten();
+                    Ok((output, handshake))
+                }
+                Err(_) => Err(SETUP.with(|state| SetupFailure {
+                    phase: state.phase.get(),
+                    timing: timing(state),
+                })),
+            }
         })
         .await
 }
 
+fn timing(state: &Setup) -> Timing {
+    let tcp = match (state.tcp_at.get(), state.tls_at.get()) {
+        (Some(start), Some(tls)) => tls.saturating_duration_since(start),
+        (Some(start), None) => start.elapsed(),
+        (None, _) => Duration::ZERO,
+    };
+    let tls = state
+        .tls_at
+        .get()
+        .map_or(Duration::ZERO, |tls| tls.elapsed());
+    Timing {
+        dns: state.dns.get(),
+        tcp,
+        tls,
+        cached_dns: state.cached_dns.get(),
+    }
+}
+
 fn handshake(state: &Setup) -> Option<Handshake> {
-    let tcp_at = state.tcp_at.get()?;
-    let tls_at = state.tls_at.get()?;
+    let timing = timing(state);
+    if state.tcp_at.get().is_none() || state.tls_at.get().is_none() {
+        return None;
+    }
     Some(Handshake {
-        tcp: tls_at.saturating_duration_since(tcp_at),
-        tls: tls_at.elapsed(),
+        dns: timing.dns,
+        tcp: timing.tcp,
+        tls: timing.tls,
+        cached_dns: timing.cached_dns,
     })
 }
 

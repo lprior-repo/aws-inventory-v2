@@ -15,7 +15,8 @@
 //!
 //! Nothing here delays a request that can use a pooled connection. Hyper
 //! polls the pool before it polls the connector.
-use std::collections::{HashMap, VecDeque};
+use std::cmp::Reverse;
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::sync::atomic::{AtomicU32, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -87,15 +88,25 @@ struct Origin {
 }
 
 struct Ticket {
+    sequence: u64,
     token: Arc<()>,
-    origin: Arc<str>,
     notify: Arc<Notify>,
+}
+
+struct OriginQueue {
+    tickets: BTreeMap<u64, Ticket>,
+    demand: usize,
+    first_sequence: u64,
 }
 
 #[derive(Default)]
 struct TurnState {
-    queue: VecDeque<Ticket>,
-    waiting: HashMap<Arc<str>, usize>,
+    origins: Vec<OriginQueue>,
+    interned: HashMap<Arc<str>, usize>,
+    order: BTreeSet<(Reverse<usize>, u64, usize)>,
+    indexed: Vec<Option<(Reverse<usize>, u64, usize)>>,
+    locations: HashMap<u64, usize>,
+    next_sequence: u64,
     demand_total: usize,
     owner: Option<Arc<()>>,
 }
@@ -110,12 +121,13 @@ struct TurnWaiter {
     turn: Arc<Turnstile>,
     token: Arc<()>,
     notify: Arc<Notify>,
+    sequence: u64,
     active: bool,
 }
 
 struct DemandWaiter {
     turn: Arc<Turnstile>,
-    origin: Arc<str>,
+    origin_id: usize,
     active: bool,
 }
 
@@ -125,26 +137,64 @@ impl Turnstile {
             let space = self.space.notified();
             tokio::pin!(space);
             space.as_mut().enable();
-            let mut state = lock(&self.state);
-            if state.demand_total < MAX_TURN_QUEUE {
-                let count = state.waiting.entry(Arc::clone(&origin)).or_default();
-                *count = count.saturating_add(1);
-                state.demand_total = state.demand_total.saturating_add(1);
-                return DemandWaiter {
-                    turn: Arc::clone(self),
-                    origin,
-                    active: true,
-                };
+            let registered = {
+                let mut state = lock(&self.state);
+                if state.demand_total < MAX_TURN_QUEUE {
+                    let id = Self::origin_id(&mut state, Arc::clone(&origin));
+                    if let Some(origin_queue) = state.origins.get_mut(id) {
+                        origin_queue.demand = origin_queue.demand.saturating_add(1);
+                        state.demand_total = state.demand_total.saturating_add(1);
+                        Some(id)
+                    } else {
+                        None
+                    }
+                } else {
+                    None
+                }
+            };
+            if let Some(origin_id) = registered {
+                return DemandWaiter { turn: Arc::clone(self), origin_id, active: true };
             }
-            drop(state);
             space.await;
         }
     }
 
-    fn remove_demand(&self, origin: &Arc<str>) {
+    fn origin_id(state: &mut TurnState, name: Arc<str>) -> usize {
+        if let Some(id) = state.interned.get(&name) {
+            return *id;
+        }
+        let id = state.origins.len();
+        state.interned.insert(Arc::clone(&name), id);
+        state.origins.push(OriginQueue {
+            tickets: BTreeMap::new(),
+            demand: 0,
+            first_sequence: 0,
+        });
+        state.indexed.push(None);
+        id
+    }
+
+    fn update_order(state: &mut TurnState, id: usize) {
+        let Some(indexed) = state.indexed.get_mut(id) else { return };
+        if let Some(previous) = indexed.take() {
+            state.order.remove(&previous);
+        }
+        let Some(queue) = state.origins.get(id) else { return };
+        if !queue.tickets.is_empty() {
+            let key = (Reverse(queue.demand), queue.first_sequence, id);
+            state.order.insert(key);
+            if let Some(indexed) = state.indexed.get_mut(id) {
+                *indexed = Some(key);
+            }
+        }
+    }
+
+    fn remove_demand(&self, id: usize) {
         let mut state = lock(&self.state);
-        Self::decrement(&mut state, origin);
+        let Some(queue) = state.origins.get_mut(id) else { return };
+        queue.demand = queue.demand.saturating_sub(1);
         state.demand_total = state.demand_total.saturating_sub(1);
+        Self::update_order(&mut state, id);
         Self::dispatch(&mut state);
         self.space.notify_waiters();
     }
@@ -156,22 +206,42 @@ impl Turnstile {
             let space = self.space.notified();
             tokio::pin!(space);
             space.as_mut().enable();
-            let mut state = lock(&self.state);
-            if state.queue.len() < MAX_TURN_QUEUE {
-                state.queue.push_back(Ticket {
-                    token: Arc::clone(&token),
-                    origin: Arc::clone(&origin),
-                    notify: Arc::clone(&notify),
-                });
-                Self::dispatch(&mut state);
+            let enqueued = {
+                let mut state = lock(&self.state);
+                if state.locations.len() < MAX_TURN_QUEUE {
+                    let id = Self::origin_id(&mut state, Arc::clone(&origin));
+                    let sequence = state.next_sequence;
+                    state.next_sequence = state.next_sequence.saturating_add(1);
+                    if let Some(queue) = state.origins.get_mut(id) {
+                        if queue.tickets.is_empty() {
+                            queue.first_sequence = sequence;
+                        }
+                        queue.tickets.insert(sequence, Ticket {
+                            sequence,
+                            token: Arc::clone(&token),
+                            notify: Arc::clone(&notify),
+                        });
+                        queue.demand = queue.demand.saturating_add(1);
+                        state.locations.insert(sequence, id);
+                        Self::update_order(&mut state, id);
+                        Self::dispatch(&mut state);
+                        Some(sequence)
+                    } else {
+                        None
+                    }
+                } else {
+                    None
+                }
+            };
+            if let Some(sequence) = enqueued {
                 return TurnWaiter {
                     turn: Arc::clone(self),
                     token,
                     notify,
+                    sequence,
                     active: true,
                 };
             }
-            drop(state);
             space.await;
         }
     }
@@ -180,42 +250,24 @@ impl Turnstile {
         if state.owner.is_some() {
             return;
         }
-        let largest = state
-            .queue
-            .iter()
-            .filter_map(|ticket| state.waiting.get(&ticket.origin).copied())
-            .max();
-        let Some(largest) = largest else {
-            return;
-        };
-        let position = state.queue.iter().position(|ticket| {
-            state.waiting.get(&ticket.origin).copied() == Some(largest)
-        });
-        let Some(position) = position else {
-            return;
-        };
-        let Some(ticket) = state.queue.remove(position) else {
-            return;
-        };
-        Self::decrement(state, &ticket.origin);
+        let Some((_, _, id)) = state.order.iter().next().copied() else { return };
+        let Some(queue) = state.origins.get_mut(id) else { return };
+        let Some((sequence, ticket)) = queue.tickets.pop_first() else { return };
+        state.locations.remove(&ticket.sequence);
+        queue.demand = queue.demand.saturating_sub(1);
+        queue.first_sequence = queue
+            .tickets
+            .first_key_value()
+            .map(|(key, _)| *key)
+            .unwrap_or(sequence);
+        state.demand_total = state.demand_total.saturating_sub(1);
         state.owner = Some(Arc::clone(&ticket.token));
+        Self::update_order(state, id);
         ticket.notify.notify_one();
     }
 
-    fn decrement(state: &mut TurnState, origin: &Arc<str>) {
-        let remove = if let Some(count) = state.waiting.get_mut(origin) {
-            *count = count.saturating_sub(1);
-            *count == 0
-        } else {
-            false
-        };
-        if remove {
-            state.waiting.remove(origin);
-        }
-    }
-
     fn waiting(&self) -> usize {
-        lock(&self.state).queue.len()
+        lock(&self.state).locations.len()
     }
 
     fn finish(&self, token: &Arc<()>) {
@@ -227,16 +279,31 @@ impl Turnstile {
         }
     }
 
-    fn cancel(&self, token: &Arc<()>) {
+    fn cancel(&self, token: &Arc<()>, sequence: u64) {
         let mut state = lock(&self.state);
         if state.owner.as_ref().is_some_and(|owner| Arc::ptr_eq(owner, token)) {
             state.owner = None;
-        } else if let Some(position) = state
-            .queue
-            .iter()
-            .position(|ticket| Arc::ptr_eq(&ticket.token, token))
-        {
-            state.queue.remove(position);
+        } else {
+            if let Some(id) = state.locations.remove(&sequence) {
+                let Some(queue) = state.origins.get_mut(id) else { return };
+                queue.tickets.remove(&sequence);
+                queue.demand = queue.demand.saturating_sub(1);
+                let is_empty = queue.tickets.is_empty();
+                let first = queue.tickets.first_key_value().map(|(key, _)| *key);
+                state.demand_total = state.demand_total.saturating_sub(1);
+                if is_empty {
+                    if let Some(indexed) = state.indexed.get_mut(id)
+                        && let Some(previous) = indexed.take()
+                    {
+                        state.order.remove(&previous);
+                    }
+                } else {
+                    if let Some(queue) = state.origins.get_mut(id) {
+                        queue.first_sequence = first.unwrap_or(sequence);
+                    }
+                    Self::update_order(&mut state, id);
+                }
+            }
         }
         Self::dispatch(&mut state);
         self.space.notify_waiters();
@@ -268,7 +335,7 @@ impl TurnWaiter {
 
 impl DemandWaiter {
     fn finish(mut self) {
-        self.turn.remove_demand(&self.origin);
+        self.turn.remove_demand(self.origin_id);
         self.active = false;
     }
 }
@@ -276,7 +343,7 @@ impl DemandWaiter {
 impl Drop for DemandWaiter {
     fn drop(&mut self) {
         if self.active {
-            self.turn.remove_demand(&self.origin);
+            self.turn.remove_demand(self.origin_id);
         }
     }
 }
@@ -284,7 +351,7 @@ impl Drop for DemandWaiter {
 impl Drop for TurnWaiter {
     fn drop(&mut self) {
         if self.active {
-            self.turn.cancel(&self.token);
+            self.turn.cancel(&self.token, self.sequence);
         }
     }
 }
@@ -399,39 +466,36 @@ impl Pace {
         if self.pinned || now < self.hold_until {
             return;
         }
-        let tolerated = self.connected.checked_div(32).map_or(0, |count| count).max(2);
-        if self.slow >= tolerated {
-            self.rate = self.rate.checked_div(2).map_or(MIN_RATE, |rate| rate).max(MIN_RATE);
-            self.hold_until = now.checked_add(HOLD).map_or(now, |until| until);
+        let tolerated = self.connected.checked_div(32).unwrap_or(0).max(2);
+        if self.over_one_second > 0 || self.slow >= tolerated {
+            self.rate = self.rate.checked_div(2).unwrap_or(MIN_RATE).max(MIN_RATE);
+            self.hold_until = now.checked_add(HOLD).unwrap_or(now);
             self.probing = false;
-        } else if self.limited && self.samples >= MIN_WINDOW_SAMPLES {
+        } else if self.limited {
             let delay = self
                 .base
                 .zip(self.current)
-                .map(|(base, current)| current.saturating_sub(base));
-            match delay {
-                Some(delay) if delay > QUEUE_HIGH => {
-                    self.rate = self
-                        .rate
-                        .checked_mul(4)
-                        .and_then(|rate| rate.checked_div(5))
-                        .map_or(MIN_RATE, |rate| rate)
-                        .max(MIN_RATE);
-                    self.hold_until = now
-                        .checked_add(CONGESTION_HOLD)
-                        .map_or(now, |until| until);
-                    self.probing = false;
-                }
-                Some(delay) if delay < QUEUE_LOW => {
-                    let divisor = if self.probing { 4 } else { 16 };
-                    let step = self.rate.checked_div(divisor).map_or(0, |step| step);
-                    self.rate = self
-                        .rate
-                        .checked_add(step)
-                        .map_or(MAX_RATE, |rate| rate)
-                        .min(MAX_RATE);
-                }
-                _ => {}
+                .map(|(base, current)| current.saturating_sub(base))
+                .unwrap_or(Duration::ZERO);
+            if delay > QUEUE_HIGH && self.samples >= MIN_WINDOW_SAMPLES {
+                self.rate = self
+                    .rate
+                    .checked_mul(4)
+                    .and_then(|rate| rate.checked_div(5))
+                    .unwrap_or(MIN_RATE)
+                    .max(MIN_RATE);
+                self.hold_until = now
+                    .checked_add(CONGESTION_HOLD)
+                    .unwrap_or(now);
+                self.probing = false;
+            } else if delay < QUEUE_LOW {
+                let divisor = if self.probing { 2 } else { 16 };
+                let step = self.rate.checked_div(divisor).unwrap_or(0);
+                self.rate = self
+                    .rate
+                    .checked_add(step)
+                    .unwrap_or(MAX_RATE)
+                    .min(MAX_RATE);
             }
         }
     }
@@ -465,6 +529,11 @@ impl Pace {
         if slow {
             self.slow = self.slow.saturating_add(1);
         }
+        if tcp >= Duration::from_secs(1) || tls >= Duration::from_secs(1) {
+            self.rate = self.rate.checked_div(2).unwrap_or(MIN_RATE).max(MIN_RATE);
+            self.hold_until = now.checked_add(HOLD).unwrap_or(now);
+            self.probing = false;
+        }
     }
 
     fn stalled(
@@ -490,7 +559,7 @@ fn duration_us(duration: Option<Duration>) -> u64 {
     duration
         .map(|duration| duration.as_micros())
         .and_then(|micros| u64::try_from(micros).ok())
-        .map_or(u64::MAX, |micros| micros)
+        .unwrap_or(u64::MAX)
 }
 
 pub(super) struct DialGate {
@@ -555,7 +624,7 @@ impl DialGate {
     pub(super) async fn enter(&self, name: &str) -> DialSlot {
         let queued = Instant::now();
         let origin = self.origin(name);
-        let mut demand = self.turn.register(Arc::clone(&origin.name)).await;
+        let demand = self.turn.register(Arc::clone(&origin.name)).await;
         let multiplexed = loop {
             let changed = origin.changed.notified();
             tokio::pin!(changed);
@@ -586,7 +655,7 @@ impl DialGate {
         if multiplexed {
             tokio::time::sleep(HTTP2_HANDOFF).await;
         }
-        let mut turn = self.turn.enqueue(Arc::clone(&origin.name)).await;
+        let turn = self.turn.enqueue(Arc::clone(&origin.name)).await;
         turn.wait().await;
         let now = Instant::now();
         let waiting = self.turn.waiting();
@@ -604,6 +673,7 @@ impl DialGate {
     }
 
     /// Record one finished TCP connect, or one dial that outlived its budget.
+    #[cfg(test)]
     pub(super) fn sample(&self, slow: bool) {
         self.sample_tcp(Duration::ZERO, Duration::ZERO, slow);
     }
@@ -623,8 +693,8 @@ impl DialGate {
     }
 
     pub(super) fn record_bytes(&self, bytes: usize) {
-        let bytes = u64::try_from(bytes).map_or(u64::MAX, |bytes| bytes);
-        match self.bytes_written.fetch_update(
+        let bytes = u64::try_from(bytes).unwrap_or(u64::MAX);
+        match self.bytes_written.try_update(
             Ordering::Relaxed,
             Ordering::Relaxed,
             |current| Some(current.saturating_add(bytes)),

@@ -285,6 +285,7 @@ async fn transport_control_writes_do_not_revive_unused_connections() -> TestResu
     let lifecycle = Arc::new(super::ConnectionState::new());
     registry.register_connection("https://control.example:443".into(), &lifecycle);
     let mut stream = super::CountingStream {
+        dials: None,
         inner: socket,
         telemetry: Arc::new(super::SocketTelemetry::default()),
         lifecycle: Some(lifecycle),

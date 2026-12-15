@@ -1,8 +1,6 @@
 use http::header::{AUTHORIZATION, HOST, USER_AGENT};
 use http::{HeaderMap, HeaderValue};
-use rustls::{NamedGroup, RootCertStore};
-
-use super::{tls_builder, trim};
+use super::trim;
 
 type TestResult<T = ()> = Result<T, Box<dyn std::error::Error>>;
 
@@ -12,18 +10,6 @@ fn ensure(condition: bool, message: &str) -> TestResult {
     } else {
         Err(message.into())
     }
-}
-
-fn groups(choice: Option<&str>) -> TestResult<Vec<NamedGroup>> {
-    let config = tls_builder(choice)?
-        .with_root_certificates(RootCertStore::empty())
-        .with_no_client_auth();
-    Ok(config
-        .crypto_provider()
-        .kx_groups
-        .iter()
-        .map(|group| group.name())
-        .collect())
 }
 
 #[test]
@@ -58,8 +44,8 @@ fn trimming_leaves_every_signed_header_as_it_was_signed() -> TestResult {
     ensure(
         headers
             .get("x-amz-security-token")
-            .is_some_and(|token| !token.is_sensitive()),
-        "the session token cannot enter the HTTP/2 header table",
+            .is_some_and(HeaderValue::is_sensitive),
+        "the session token lost its signer-provided sensitivity",
     )?;
     ensure(
         headers
@@ -69,29 +55,4 @@ fn trimming_leaves_every_signed_header_as_it_was_signed() -> TestResult {
     )
 }
 
-#[test]
-fn classical_key_exchange_drops_only_the_hybrid_groups() -> TestResult {
-    let default = groups(None)?;
-    let classical = groups(Some(" classical "))?;
-    ensure(groups(Some("default"))? == default, "default changed the groups")?;
-    ensure(
-        classical.contains(&NamedGroup::X25519),
-        "classical key exchange lost X25519",
-    )?;
-    ensure(
-        !classical.contains(&NamedGroup::X25519MLKEM768),
-        "classical key exchange still offers a hybrid group",
-    )?;
-    ensure(
-        classical.iter().all(|group| default.contains(group)),
-        "classical key exchange added a group",
-    )
-}
 
-#[test]
-fn unknown_key_exchange_choice_is_rejected() -> TestResult {
-    ensure(
-        tls_builder(Some("fast")).is_err(),
-        "an unknown key exchange choice was accepted",
-    )
-}

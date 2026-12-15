@@ -50,6 +50,8 @@ async fn finished_dial_reports_its_tcp_and_tls_time() {
     })
     .await;
     let expected = Handshake {
+        dns: Duration::ZERO,
+        cached_dns: false,
         tcp: Duration::from_millis(40),
         tls: Duration::from_millis(300),
     };

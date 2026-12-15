@@ -4,7 +4,7 @@ use std::future::{Future, poll_fn};
 use std::io;
 use std::pin::Pin;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
-use std::sync::{Arc, Mutex, MutexGuard, OnceLock, Weak};
+use std::sync::{Arc, LazyLock, Mutex, MutexGuard, OnceLock, Weak};
 use std::task::{Context as TaskContext, Poll, Waker};
 use std::time::{Duration, Instant};
 
@@ -69,6 +69,10 @@ mod wire;
 type HyperTcpConnector = hyper_util::client::legacy::connect::HttpConnector<
     dns::SharedResolver<hyper_util::client::legacy::connect::dns::GaiResolver>,
 >;
+type SystemResolver = dns::SharedResolver<hyper_util::client::legacy::connect::dns::GaiResolver>;
+static SYSTEM_RESOLVER: LazyLock<SystemResolver> = LazyLock::new(|| {
+    dns::SharedResolver::new(hyper_util::client::legacy::connect::dns::GaiResolver::new())
+});
 pub(crate) use socket::origin_retry_delay;
 use socket::{
     ConnInfo, LimitedTcpConnector, MetadataConnector, OriginCircuits, is_network_timeout,
@@ -155,6 +159,21 @@ pub fn shared_http_client(options: HttpClientOptions) -> Result<SharedHttpClient
     Ok(SharedHttpClient::new(build_sdk_client(options)?))
 }
 
+pub fn prefetch_dns<I>(hostnames: I) -> tokio::task::JoinHandle<()>
+where
+    I: IntoIterator<Item = String> + Send + 'static,
+    I::IntoIter: Send,
+{
+    let names = hostnames.into_iter().filter_map(|hostname| {
+        hostname.parse::<hyper_util::client::legacy::connect::dns::Name>().ok()
+    });
+    shared_resolver().prefetch(names)
+}
+
+fn shared_resolver() -> &'static SystemResolver {
+    &SYSTEM_RESOLVER
+}
+
 fn build_sdk_client(options: HttpClientOptions) -> Result<SdkHttpClient, ApiError> {
     validate_client_options(&options)?;
     let tls_config = tls_config(&options)?;
@@ -172,7 +191,7 @@ fn build_sdk_client(options: HttpClientOptions) -> Result<SdkHttpClient, ApiErro
         max_idle_per_host: options.max_idle_per_host,
         connect_timeout: options.connect_timeout,
         admission_timeout: DEFAULT_ADMISSION_TIMEOUT,
-        dns: dns::SharedResolver::new(hyper_util::client::legacy::connect::dns::GaiResolver::new()),
+        dns: shared_resolver().clone(),
         // The capped transport already admits dials through its permits.
         dials: options
             .max_connections
@@ -294,8 +313,7 @@ fn tls_config(options: &HttpClientOptions) -> Result<rustls::ClientConfig, ApiEr
             ));
         }
     }
-    let key_exchange = std::env::var(wire::KEY_EXCHANGE_VARIABLE).ok();
-    let mut config = wire::tls_builder(key_exchange.as_deref())?
+    let mut config = rustls::ClientConfig::builder()
         .with_root_certificates(roots)
         .with_no_client_auth();
     config.resumption = rustls::client::Resumption::in_memory_sessions(TLS_SESSION_CACHE_ENTRIES);

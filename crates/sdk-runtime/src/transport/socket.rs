@@ -635,7 +635,7 @@ where
                 demand::connect(async {
                     let slot = dials.enter(name).await;
                     started = Instant::now();
-                    match deadline::connect_timed(connect_timeout, setup).await {
+                    match deadline::connect_timed_report(connect_timeout, setup).await {
                         Ok((result, handshake)) => {
                             if let Some(handshake) = handshake {
                                 dials.sample_tcp(
@@ -755,7 +755,7 @@ where
 }
 
 fn duration_us(duration: Duration) -> u64 {
-    u64::try_from(duration.as_micros()).map_or(u64::MAX, |value| value)
+    u64::try_from(duration.as_micros()).unwrap_or(u64::MAX)
 }
 
 fn trace_dial(wait: Duration, timing: deadline::Timing, http2: bool, ok: bool) {

@@ -104,9 +104,6 @@ ignores this target, so read it with grep.
   connects in the window that caused the change. No event means the pace stayed
   at its starting value. Set `INVENTORY_DIAL_RATE` to fix the pace at a
   measured rate; it then never changes.
-- Set `INVENTORY_TLS_KEY_EXCHANGE=classical` to offer only the elliptic-curve
-  key exchange groups. The default also offers the post-quantum hybrid group,
-  whose larger ClientHello adds about 1.2 kB of upload to every new connection.
 - `dial` is written once per quarter second in which the uncapped transport
   dialed: the pace, the dials that left, finished connects, slow connects and
   dials abandoned while they waited for a departure. `http1` and `http2` are

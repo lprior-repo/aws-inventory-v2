@@ -29,7 +29,7 @@ pub use response_metadata::{
 pub use stats::Statistics;
 pub use transport::{
     BodyLimitError, DEFAULT_CONNECT_TIMEOUT, HttpClientOptions, IDLE_TIMEOUT_RANGE,
-    shared_http_client,
+    prefetch_dns, shared_http_client,
 };
 pub use wire_presence::{WirePresence, WirePresenceInterceptor, WireProtocol, wire_presence};
 
