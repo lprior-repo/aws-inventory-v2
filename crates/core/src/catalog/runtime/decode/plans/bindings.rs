@@ -32,6 +32,7 @@ pub(super) fn binding(value: ValueRef<'_>) -> Result<BindingPlan, RuntimeCatalog
             metadata::only_fields(fields, &[1, 2])?;
             BindingSource::AccountList
         }
+        15 => selection::filter_transformed(fields)?,
         _ => return Err(RuntimeCatalogError::Capability),
     };
     Ok(BindingPlan { path, source })

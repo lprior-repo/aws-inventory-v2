@@ -335,6 +335,12 @@ fn sdk_response_body(plan: &CallablePlan<'_>) -> TestResult<bytes::Bytes> {
         "ListDirectoryBuckets" => {
             "<ListDirectoryBucketsOutput xmlns='http://s3.amazonaws.com/doc/2006-03-01/'><Buckets/></ListDirectoryBucketsOutput>"
         }
+        "DescribeInstances" => {
+            "<DescribeInstancesResponse xmlns='http://ec2.amazonaws.com/doc/2016-11-15/'><requestId>fixture</requestId><reservationSet/></DescribeInstancesResponse>"
+        }
+        "DescribeReplaceRootVolumeTasks" => {
+            "<DescribeReplaceRootVolumeTasksResponse xmlns='http://ec2.amazonaws.com/doc/2016-11-15/'><requestId>fixture</requestId><replaceRootVolumeTaskSet/></DescribeReplaceRootVolumeTasksResponse>"
+        }
         _ => "{}",
     };
     Ok(bytes::Bytes::from(body))

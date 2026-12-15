@@ -45,7 +45,43 @@ pub(super) fn binding_value(
             (4, Value::Text(prefix.clone())),
         ]);
     }
+    if let Binding::Transformed {
+        binding,
+        transform: BindingTransform::FilterList(filter_name),
+    } = binding
+    {
+        if !valid_filter_transform(binding, filter_name) {
+            return Err(path_error(path));
+        }
+        return encode::map([
+            (1, encode::path(services, path.as_str())?),
+            (2, Value::Int(15)),
+            (3, plain_binding_value(service, path, binding, services)?),
+            (4, Value::Text(filter_name.clone())),
+            (5, Value::Int(i64::from(services.field_id("Name")?.value()))),
+            (
+                6,
+                Value::Int(i64::from(services.field_id("Values")?.value())),
+            ),
+        ]);
+    }
     plain_binding_value(service, path, binding, services)
+}
+
+pub(in crate::runtime_catalog) fn valid_filter_transform(
+    binding: &Binding,
+    filter_name: &str,
+) -> bool {
+    !filter_name.is_empty()
+        && filter_name.len() <= 256
+        && !filter_name.chars().any(char::is_control)
+        && matches!(
+            binding,
+            Binding::From { .. }
+                | Binding::Context { .. }
+                | Binding::FromArn { .. }
+                | Binding::FromService { .. }
+        )
 }
 
 pub(in crate::runtime_catalog) fn valid_transform(binding: &Binding, prefix: &str) -> bool {

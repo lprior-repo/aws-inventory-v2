@@ -39,8 +39,7 @@ pub use types::{
 
 const MAX_PLANS: usize = 65_536;
 
-/// Current compiler output. Readers retain explicit support for metadata versions 4–6.
-pub const RUNTIME_METADATA_VERSION: i64 = 7;
+pub const RUNTIME_METADATA_VERSION: i64 = 8;
 
 pub fn compiled_inputs_sha256(
     extension: crate::record::MapRef<'_>,

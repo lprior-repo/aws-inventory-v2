@@ -1,6 +1,152 @@
 use super::*;
 
 #[tokio::test]
+async fn instances_filter_root_volume_tasks_and_save_the_original_resource_identity() -> TestResult
+{
+    let catalog = fixture::catalog()?;
+    let task_plan = fixture::plan(&catalog, "ec2", "DescribeReplaceRootVolumeTasks")?;
+    let binding = task_plan
+        .bindings()
+        .first()
+        .ok_or("root task filter binding missing after catalog decoding")?;
+    if !matches!(
+        &binding.source,
+        BindingSource::Transformed {
+            source,
+            transform: inventory_core::catalog::runtime::BindingTransform::FilterList {
+                name,
+                ..
+            }
+        } if matches!(
+            source.as_ref(),
+            BindingSource::Context { service, operation, .. }
+                if service.as_ref() == "ec2" && operation.as_ref() == "DescribeInstances"
+        ) && name.as_ref() == "instance-id"
+    ) {
+        return Err(
+            "root task filter binding did not round-trip through the runtime catalog".into(),
+        );
+    }
+    let scenario = Scenario::new(&catalog, "ec2-instance-root-task-filter", "us-east-1").await?;
+    scenario
+        .seed(fixture::plan(&catalog, "ec2", "DescribeInstances")?)
+        .await?;
+    let mut filters = BTreeSet::new();
+    scenario
+        .run(&catalog, 3, |plan, _, wire| match plan.operation_name() {
+            "DescribeInstances" => Ok(br#"<DescribeInstancesResponse xmlns="http://ec2.amazonaws.com/doc/2016-11-15/"><requestId>fixture</requestId><reservationSet><item><ownerId>123456789012</ownerId><instancesSet><item><instanceId>i-aaa</instanceId></item><item><instanceId>i-bbb</instanceId></item></instancesSet></item></reservationSet></DescribeInstancesResponse>"#.to_vec()),
+            "DescribeReplaceRootVolumeTasks" => {
+                let request = std::str::from_utf8(wire.body())?;
+                let filter_params = request
+                    .split('&')
+                    .filter(|field| {
+                        field.starts_with("Filter.") || field.starts_with("NextToken=")
+                    })
+                    .collect::<BTreeSet<_>>();
+                let instance = if filter_params.contains("Filter.1.Value.1=i-aaa") {
+                    "i-aaa"
+                } else if filter_params.contains("Filter.1.Value.1=i-bbb") {
+                    "i-bbb"
+                } else {
+                    return Err("filtered request omitted its instance ID".into());
+                };
+                let expected = BTreeSet::from([
+                    "Filter.1.Name=instance-id",
+                    if instance == "i-aaa" {
+                        "Filter.1.Value.1=i-aaa"
+                    } else {
+                        "Filter.1.Value.1=i-bbb"
+                    },
+                ]);
+                if filter_params != expected {
+                    return Err(
+                        "filtered request has unexpected filter or pagination parameters".into(),
+                    );
+                }
+                if !filters.insert(instance.to_owned()) {
+                    return Err("duplicate instance task request".into());
+                }
+                let task = if instance == "i-aaa" { "rrv-aaa" } else { "rrv-bbb" };
+                Ok(format!(
+                    r#"<DescribeReplaceRootVolumeTasksResponse xmlns="http://ec2.amazonaws.com/doc/2016-11-15/"><requestId>fixture</requestId><replaceRootVolumeTaskSet><item><replaceRootVolumeTaskId>{task}</replaceRootVolumeTaskId></item></replaceRootVolumeTaskSet></DescribeReplaceRootVolumeTasksResponse>"#
+                )
+                .into_bytes())
+            }
+            operation => Err(format!("unexpected operation {operation}").into()),
+        })
+        .await?;
+    assert_eq!(
+        filters,
+        BTreeSet::from(["i-aaa".to_owned(), "i-bbb".to_owned()])
+    );
+    let saved = scenario.saved().await?;
+    assert_eq!(count(&saved, "AWS::EC2::ReplaceRootVolumeTask"), 2);
+    assert!(
+        saved.iter().any(
+            |(kind, id, _)| kind == "AWS::EC2::ReplaceRootVolumeTask" && id.contains("rrv-aaa")
+        )
+    );
+    assert!(
+        saved.iter().any(
+            |(kind, id, _)| kind == "AWS::EC2::ReplaceRootVolumeTask" && id.contains("rrv-bbb")
+        )
+    );
+    Ok(())
+}
+
+#[tokio::test]
+async fn instance_without_id_skips_root_volume_task_request() -> TestResult {
+    let catalog = fixture::catalog()?;
+    let scenario = Scenario::new(&catalog, "ec2-instance-without-id", "us-east-1").await?;
+    scenario
+        .seed(fixture::plan(&catalog, "ec2", "DescribeInstances")?)
+        .await?;
+    let mut task_requests = 0_usize;
+    scenario
+        .run(&catalog, 1, |plan, _, _| match plan.operation_name() {
+            "DescribeInstances" => Ok(br#"<DescribeInstancesResponse xmlns="http://ec2.amazonaws.com/doc/2016-11-15/"><requestId>fixture</requestId><reservationSet><item><ownerId>123456789012</ownerId><instancesSet><item/></instancesSet></item></reservationSet></DescribeInstancesResponse>"#.to_vec()),
+            "DescribeReplaceRootVolumeTasks" => {
+                task_requests = task_requests.saturating_add(1);
+                Err("instance without ID unexpectedly requested root-volume tasks".into())
+            }
+            operation => Err(format!("unexpected operation {operation}").into()),
+        })
+        .await?;
+    assert_eq!(task_requests, 0);
+    let reader = crate::test_store::reader(&scenario.database).await?;
+    let outcomes: Vec<String> = sqlx::query_scalar(
+        "SELECT outcome FROM inventory.scope_outcomes WHERE sweep_id=$1",
+    )
+    .bind(scenario.sweep.as_str())
+    .fetch_all(&reader)
+    .await?;
+    assert_eq!(outcomes, ["complete"]);
+    Ok(())
+}
+
+#[tokio::test]
+async fn empty_instance_response_completes_without_root_volume_task_requests() -> TestResult {
+    let catalog = fixture::catalog()?;
+    let scenario = Scenario::new(&catalog, "ec2-no-instance-root-task-filter", "us-east-1").await?;
+    scenario
+        .seed(fixture::plan(&catalog, "ec2", "DescribeInstances")?)
+        .await?;
+    let mut task_requests = 0_usize;
+    scenario
+        .run(&catalog, 1, |plan, _, _| match plan.operation_name() {
+            "DescribeInstances" => Ok(br#"<DescribeInstancesResponse xmlns="http://ec2.amazonaws.com/doc/2016-11-15/"><requestId>fixture</requestId><reservationSet/></DescribeInstancesResponse>"#.to_vec()),
+            "DescribeReplaceRootVolumeTasks" => {
+                task_requests = task_requests.saturating_add(1);
+                Err("empty region unexpectedly requested root-volume tasks".into())
+            }
+            operation => Err(format!("unexpected operation {operation}").into()),
+        })
+        .await?;
+    assert_eq!(task_requests, 0);
+    Ok(())
+}
+
+#[tokio::test]
 async fn given_two_applications_when_index_and_datasource_fanout_resumes_then_matching_parent_pairs_and_all_children_persist()
 -> TestResult {
     let catalog = fixture::catalog()?;

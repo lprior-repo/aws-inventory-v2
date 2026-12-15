@@ -110,6 +110,39 @@ pub(super) fn transformed(fields: MapRef<'_>) -> Result<BindingSource, RuntimeCa
     })
 }
 
+pub(super) fn filter_transformed(fields: MapRef<'_>) -> Result<BindingSource, RuntimeCatalogError> {
+    metadata::only_fields(fields, &[1, 2, 3, 4, 5, 6])?;
+    let value = metadata::field(fields, 3)?;
+    let inner = super::map(value)?;
+    if !matches!(metadata::integer(inner, 2)?, 4..=8) {
+        return Err(RuntimeCatalogError::Capability);
+    }
+    let nested = super::binding(value)?;
+    if nested.path != metadata::id_path(metadata::list(fields, 1)?)? {
+        return Err(RuntimeCatalogError::Capability);
+    }
+    let name = metadata::text(fields, 4)?;
+    if name.is_empty() || name.len() > 256 || name.chars().any(char::is_control) {
+        return Err(RuntimeCatalogError::Bounds);
+    }
+    let name_field = field_id(fields, 5)?;
+    let values_field = field_id(fields, 6)?;
+    Ok(BindingSource::Transformed {
+        source: Box::new(nested.source),
+        transform: crate::catalog::runtime::BindingTransform::FilterList {
+            name: name.into_boxed_str(),
+            name_field,
+            values_field,
+        },
+    })
+}
+
+fn field_id(fields: MapRef<'_>, field: u32) -> Result<crate::record::FieldId, RuntimeCatalogError> {
+    let value = metadata::integer(fields, field)?;
+    let value = u32::try_from(value).map_err(|_| RuntimeCatalogError::Bounds)?;
+    crate::record::FieldId::new(value).map_err(Into::into)
+}
+
 pub(super) fn url_binding(fields: MapRef<'_>) -> Result<BindingSource, RuntimeCatalogError> {
     metadata::only_fields(fields, &[1, 2, 3, 4, 5, 6])?;
     let service = metadata::text(fields, 3)?;
@@ -137,5 +170,24 @@ pub(super) fn arn_kind(
         1 => Ok(ArnResourceKind::SqsQueue),
         2 => Ok(ArnResourceKind::SnsTopic),
         _ => Err(RuntimeCatalogError::Capability),
+    }
+}
+#[cfg(test)]
+mod filter_decode_tests {
+    use super::*;
+    use crate::record::{FieldId, Key, Record, Value};
+    use std::collections::BTreeMap;
+
+    #[test]
+    fn filter_member_field_ids_reject_negative_catalog_values()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let field = FieldId::new(5)?;
+        let value = Value::Map(BTreeMap::from([(Key::Field(field), Value::Int(-1))]));
+        let record = Record::encode(&value)?;
+        assert!(matches!(
+            field_id(record.root(), 5),
+            Err(RuntimeCatalogError::Bounds)
+        ));
+        Ok(())
     }
 }

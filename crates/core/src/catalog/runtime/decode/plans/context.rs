@@ -122,16 +122,33 @@ pub(super) fn validate(plans: &[CallablePlan<'_>]) -> Result<(), RuntimeCatalogE
             let destination =
                 tags::resolve(child.service(), child.operation().input()?, &binding.path)?;
             let destination_kind = tags::target_kind(child.service(), destination)?;
-            if !compatible(source_kind, destination_kind) {
+            let transformed_filter = matches!(
+                binding.source,
+                BindingSource::Transformed {
+                    transform: crate::catalog::runtime::BindingTransform::FilterList { .. },
+                    ..
+                }
+            );
+            if !compatible(source_kind, destination_kind) && !transformed_filter {
                 return Err(RuntimeCatalogError::Capability);
             }
+            let transformed_text = matches!(
+                binding.source,
+                BindingSource::Transformed {
+                    transform: crate::catalog::runtime::BindingTransform::StripPrefix(_),
+                    ..
+                }
+            );
             if (matches!(
                 base(&binding.source),
                 BindingSource::OperationArn { .. } | BindingSource::OperationUrl { .. }
-            ) || matches!(binding.source, BindingSource::Transformed { .. }))
+            ) || transformed_text)
                 && (!matches!(source_kind, "string" | "enum")
                     || !matches!(destination_kind, "string" | "enum"))
             {
+                return Err(RuntimeCatalogError::Capability);
+            }
+            if transformed_filter && !matches!(source_kind, "string" | "enum") {
                 return Err(RuntimeCatalogError::Capability);
             }
         }

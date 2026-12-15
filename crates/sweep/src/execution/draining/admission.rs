@@ -1,7 +1,3 @@
-#[cfg(any(test, feature = "experimental-ec2-read-ahead"))]
-#[path = "admission/sparse.rs"]
-mod sparse;
-
 use super::*;
 use crate::execution::shared::PagePermitPools;
 use inventory_engine::inventory::WorkLease;
@@ -168,19 +164,6 @@ impl Owned {
         RenewFut: Future<Output = Result<(), SweepError>>,
     {
         let start = 1;
-        #[cfg(any(test, feature = "experimental-ec2-read-ahead"))]
-        let start = if sparse::eligible(&state, actions.page_slots) {
-            // Keep the multi-page window off all other page futures.
-            let Some((page, next)) =
-                Box::pin(sparse::advance(self, id, state, may_keep, actions)).await?
-            else {
-                return Ok(());
-            };
-            state = next;
-            page
-        } else {
-            start
-        };
         for fetched in start..=MAX_PAGES_PER_CLAIM {
             let Some(provisional) = state.stage.provisional_next(&state.lease) else {
                 let paged = (actions.commit_page)(state.stage, state.lease.clone()).await?;

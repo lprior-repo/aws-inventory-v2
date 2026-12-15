@@ -257,6 +257,11 @@ pub enum UrlResourceKind {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum BindingTransform {
     StripPrefix(Box<str>),
+    FilterList {
+        name: Box<str>,
+        name_field: FieldId,
+        values_field: FieldId,
+    },
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]

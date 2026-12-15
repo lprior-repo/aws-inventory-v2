@@ -43,6 +43,17 @@ fn validate_binding(
             binding,
             transform: crate::overlay::BindingTransform::StripPrefix(prefix),
         } => validate_transform(service, target, path, binding, prefix),
+        Binding::Transformed {
+            binding,
+            transform: crate::overlay::BindingTransform::FilterList(filter_name),
+        } => {
+            if !super::super::plans::bindings::valid_filter_transform(binding, filter_name) {
+                return Err(RuntimeCatalogCompileError::Path {
+                    path: path.as_str().to_owned(),
+                });
+            }
+            Ok(())
+        }
         Binding::From { .. }
         | Binding::Context { .. }
         | Binding::FromArn { .. }

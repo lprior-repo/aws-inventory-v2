@@ -3,7 +3,7 @@ use super::{
     RuntimeCatalogError, RuntimeProtocol, TokenPlacement, TokenType, tags,
 };
 use crate::{
-    catalog::{HttpBinding, Member, Service, Target},
+    catalog::{HttpBinding, Member, Service, Target, runtime::BindingTransform},
     record::FieldId,
 };
 
@@ -46,7 +46,9 @@ pub(super) fn validate(parts: &PlanParts<'_>) -> Result<(), RuntimeCatalogError>
                     )
                 }
                 BindingSource::Fixed(value) => fixed(parts.service, target, value),
-                BindingSource::Transformed { .. } => text(parts.service, target),
+                BindingSource::Transformed { transform, .. } => {
+                    transformed(parts.service, target, transform)
+                }
                 BindingSource::ParentIdentity { .. }
                 | BindingSource::Operation { .. }
                 | BindingSource::OperationArn { .. }
@@ -83,6 +85,41 @@ pub(super) fn text(service: Service<'_>, target: Target) -> Result<(), RuntimeCa
         Ok(())
     } else {
         Err(RuntimeCatalogError::Capability)
+    }
+}
+fn transformed(
+    service: Service<'_>,
+    target: Target,
+    transform: &BindingTransform,
+) -> Result<(), RuntimeCatalogError> {
+    match transform {
+        BindingTransform::StripPrefix(_) => text(service, target),
+        BindingTransform::FilterList {
+            name: _,
+            name_field,
+            values_field,
+        } => {
+            let list = tags::shape(service, target)?;
+            if list.kind()? != "list" {
+                return Err(RuntimeCatalogError::Capability);
+            }
+            let element = tags::shape(
+                service,
+                list.element()?.ok_or(RuntimeCatalogError::Capability)?,
+            )?;
+            if element.kind()? != "structure" {
+                return Err(RuntimeCatalogError::Capability);
+            }
+            text(service, tags::member(element, *name_field)?.target)?;
+            let values = tags::shape(service, tags::member(element, *values_field)?.target)?;
+            if values.kind()? != "list" {
+                return Err(RuntimeCatalogError::Capability);
+            }
+            text(
+                service,
+                values.element()?.ok_or(RuntimeCatalogError::Capability)?,
+            )
+        }
     }
 }
 
