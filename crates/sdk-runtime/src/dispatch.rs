@@ -561,6 +561,7 @@ async fn drive(inner: Arc<Inner>) {
         let sample = due.then(|| Sample {
             tcp: (inner.feedback)(),
             stalled: inner.pressure.take(),
+            written: inner.pressure.take_written(),
         });
         let wake = {
             let mut state = lock(&inner.state);

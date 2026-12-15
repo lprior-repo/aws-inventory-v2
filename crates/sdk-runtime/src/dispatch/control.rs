@@ -1,4 +1,4 @@
-use std::sync::atomic::{AtomicU32, Ordering};
+use std::sync::atomic::{AtomicU32, AtomicU64, Ordering};
 use std::time::Duration;
 
 use tokio::time::Instant;
@@ -11,6 +11,7 @@ const RECOVERY: Duration = Duration::from_secs(1);
 const STALL_FLOOR: u32 = 4;
 const LOSS_FLOOR: u64 = 32;
 const LOSS_PERMILLE: u64 = 8;
+const LOSS_EPOCHS: u8 = 2;
 const LAG_FLOOR: u32 = 32;
 const SOJOURN_EPOCHS: u32 = 5;
 const LAG_EPOCHS: u8 = 2;
@@ -18,9 +19,14 @@ const PLATEAU_SHARE: u64 = 16;
 const PLATEAU_EPOCHS: u8 = 2;
 const STARTUP_SHARE: u32 = 16;
 const PROBE_SHARE: u32 = 32;
-const REGAIN_SHARE: u32 = 8;
-const SLACK_PERCENT: u64 = 75;
 const STEP_FLOOR: u32 = 10;
+const PROBE_EPOCHS: u8 = 4;
+const OPEN_SHARE: u64 = 16;
+const REGAIN_SHARE: u64 = 32;
+const NEAR_SHARE: u64 = 64;
+const WALL_BAND: u64 = 16;
+const CLIMB_SHARE: u32 = 32;
+const DROP_SHARE: u32 = 8;
 const SNMP_PATH: &str = "/proc/net/snmp";
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -32,12 +38,14 @@ pub struct TcpCounters {
 #[derive(Debug, Default)]
 pub struct Pressure {
     stalled: AtomicU32,
+    written: AtomicU64,
 }
 
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 pub(super) struct Sample {
     pub(super) tcp: Option<TcpCounters>,
     pub(super) stalled: u32,
+    pub(super) written: u64,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -61,9 +69,14 @@ pub(super) struct Control {
     settled: u32,
     outstanding: u32,
     lagging: u8,
+    lossy: u8,
     peak: u64,
     peak_rate: u32,
     flat: u8,
+    written: u64,
+    goal: u64,
+    wall: u64,
+    calm: u8,
 }
 
 impl Pressure {
@@ -71,8 +84,16 @@ impl Pressure {
         self.stalled.fetch_add(1, Ordering::Relaxed);
     }
 
+    pub(crate) fn wrote(&self, bytes: u64) {
+        self.written.fetch_add(bytes, Ordering::Relaxed);
+    }
+
     pub(super) fn take(&self) -> u32 {
         self.stalled.swap(0, Ordering::Relaxed)
+    }
+
+    pub(super) fn take_written(&self) -> u64 {
+        self.written.swap(0, Ordering::Relaxed)
     }
 }
 
@@ -114,9 +135,14 @@ impl Control {
             settled: 0,
             outstanding: 0,
             lagging: 0,
+            lossy: 0,
             peak: 0,
             peak_rate: 0,
             flat: 0,
+            written: 0,
+            goal: 0,
+            wall: 0,
+            calm: 0,
         }
     }
 
@@ -153,39 +179,77 @@ impl Control {
         self.released = 0;
         self.settled = 0;
         self.lagging = 0;
+        self.lossy = 0;
+        self.written = 0;
+        self.calm = 0;
     }
 
     pub(super) fn due(&self, now: Instant) -> bool {
         !self.primed || now.saturating_duration_since(self.epoch_at) >= EPOCH
     }
 
-    fn cut(&mut self, now: Instant, numerator: u32, denominator: u32) {
+    fn cut(&mut self, now: Instant, flow: u64, numerator: u32, denominator: u32) {
         let floor = (self.peak_rate / 2).max(MIN_RATE).min(self.rate);
         self.rate = scale(self.rate, numerator, denominator).max(floor);
+        let reached = if self.goal == 0 { flow } else { self.goal };
+        self.wall = reached;
+        self.goal = share(reached, numerator, denominator);
+        self.calm = 0;
         self.startup = false;
         self.hold_until = now.checked_add(RECOVERY).unwrap_or(now);
     }
 
-    fn grow(&mut self, slack: bool) {
+    fn grow(&mut self) {
         let step = if self.startup {
             self.rate / STARTUP_SHARE
-        } else if slack {
-            self.rate / REGAIN_SHARE
         } else {
             self.rate / PROBE_SHARE
         };
         self.rate = self.rate.saturating_add(step.max(STEP_FLOOR)).min(MAX_RATE);
     }
 
-    fn slack(&mut self, delta: Option<TcpCounters>) -> bool {
-        let Some(delta) = delta else {
-            return false;
-        };
-        let sent = delta.out_segments.saturating_sub(delta.retransmitted);
-        if !self.startup {
-            self.peak = self.peak.max(sent);
+    fn observe(&mut self, written: u64) -> u64 {
+        let flow = written.saturating_add(self.written) / 2;
+        self.written = written;
+        flow
+    }
+
+    fn probe(&mut self, flow: u64) {
+        self.calm = self.calm.saturating_add(1);
+        if self.calm < PROBE_EPOCHS || flow.saturating_mul(8) < self.goal.saturating_mul(7) {
+            return;
         }
-        sent.saturating_mul(100) < self.peak.saturating_mul(SLACK_PERCENT)
+        self.calm = 0;
+        let band = self.wall / WALL_BAND;
+        let step = if self.wall == 0 || self.goal > self.wall.saturating_add(band) {
+            self.goal / OPEN_SHARE
+        } else if self.goal < self.wall.saturating_sub(band) {
+            self.goal / REGAIN_SHARE
+        } else {
+            self.goal / NEAR_SHARE
+        };
+        self.goal = self.goal.saturating_add(step.max(1));
+    }
+
+    fn steer(&mut self, flow: u64) {
+        if self.goal == 0 {
+            self.goal = flow;
+        }
+        self.probe(flow);
+        let target = u64::from(self.rate)
+            .saturating_mul(self.goal)
+            .checked_div(flow)
+            .and_then(|target| u32::try_from(target).ok())
+            .unwrap_or(MAX_RATE);
+        let correction = target.abs_diff(self.rate) / 2;
+        let rate = if target > self.rate {
+            self.rate
+                .saturating_add(correction.min(self.rate / CLIMB_SHARE))
+        } else {
+            self.rate
+                .saturating_sub(correction.min(self.rate / DROP_SHARE))
+        };
+        self.rate = rate.clamp(MIN_RATE.min(self.rate), MAX_RATE);
     }
 
     fn saturated(&mut self, delta: Option<TcpCounters>) -> bool {
@@ -211,9 +275,14 @@ impl Control {
         } else {
             0
         };
+        self.lossy = if lossy {
+            self.lossy.saturating_add(1)
+        } else {
+            0
+        };
         if stalled >= STALL_FLOOR {
             Verdict::Stalled
-        } else if lossy {
+        } else if self.lossy >= LOSS_EPOCHS {
             Verdict::Lossy
         } else if self.lagging >= LAG_EPOCHS {
             Verdict::Behind
@@ -238,8 +307,10 @@ impl Control {
         if first {
             self.released = 0;
             self.settled = 0;
+            self.written = sample.written;
             return;
         }
+        let flow = self.observe(sample.written);
         let lossy = delta.is_some_and(|delta| {
             delta.retransmitted >= LOSS_FLOOR
                 && delta.retransmitted.saturating_mul(1_000)
@@ -249,16 +320,19 @@ impl Control {
         let recovered = now >= self.hold_until;
         if !self.pinned {
             match verdict {
-                Verdict::Stalled if recovered => self.cut(now, 7, 10),
-                Verdict::Lossy if recovered => self.cut(now, 4, 5),
+                Verdict::Stalled if recovered => self.cut(now, flow, 4, 5),
+                Verdict::Lossy if recovered => self.cut(now, flow, 7, 8),
                 Verdict::Behind => self.startup = false,
                 Verdict::Clear if recovered && self.limited => {
                     if self.startup && self.saturated(delta) {
+                        let reached = self.peak_rate.max(MIN_RATE.min(self.rate));
+                        self.goal = share(flow, reached, self.rate);
                         self.startup = false;
-                        self.rate = self.peak_rate.max(MIN_RATE.min(self.rate));
+                        self.rate = reached;
+                    } else if self.startup || flow == 0 {
+                        self.grow();
                     } else {
-                        let slack = self.slack(delta);
-                        self.grow(slack);
+                        self.steer(flow);
                     }
                 }
                 Verdict::Stalled | Verdict::Lossy | Verdict::Clear => {}
@@ -269,12 +343,21 @@ impl Control {
             released = self.released, settled = self.settled,
             outstanding = self.outstanding, waiting, stalled = sample.stalled,
             peak = self.peak, peak_rate = self.peak_rate,
+            flow, goal = self.goal, wall = self.wall,
             out_segments = delta.map_or(0, |delta| delta.out_segments),
             retransmitted = delta.map_or(0, |delta| delta.retransmitted));
         self.limited = false;
         self.released = 0;
         self.settled = 0;
     }
+}
+
+fn share(amount: u64, numerator: u32, denominator: u32) -> u64 {
+    let scaled = u128::from(amount)
+        .saturating_mul(u128::from(numerator))
+        .checked_div(u128::from(denominator))
+        .unwrap_or(0);
+    u64::try_from(scaled).unwrap_or(u64::MAX)
 }
 
 fn scale(rate: u32, numerator: u32, denominator: u32) -> u32 {
@@ -294,6 +377,7 @@ mod tests {
         released: u32,
         settled: u32,
         stalled: u32,
+        written: u64,
         tcp: Option<TcpCounters>,
     }
 
@@ -328,6 +412,7 @@ mod tests {
             Sample {
                 tcp: epoch.tcp,
                 stalled: epoch.stalled,
+                written: epoch.written,
             },
             1,
         );
@@ -345,12 +430,16 @@ mod tests {
     }
 
     #[test]
-    fn pressure_counts_stalls_and_empties_on_reading() {
+    fn pressure_counts_stalls_and_written_bytes_and_empties_on_reading() {
         let pressure = Pressure::default();
         pressure.stalled();
         pressure.stalled();
+        pressure.wrote(700);
+        pressure.wrote(300);
         assert_eq!(pressure.take(), 2);
         assert_eq!(pressure.take(), 0);
+        assert_eq!(pressure.take_written(), 1_000);
+        assert_eq!(pressure.take_written(), 0);
     }
 
     #[tokio::test(start_paused = true)]
@@ -362,7 +451,7 @@ mod tests {
     }
 
     #[tokio::test(start_paused = true)]
-    async fn loss_cuts_a_fifth_once_per_recovery_then_probes_by_a_thirty_second() {
+    async fn loss_in_two_epochs_running_cuts_an_eighth_once_per_recovery() {
         let (mut control, start) = primed(2_000, false);
         let lossy = |out, retransmitted| Epoch {
             tcp: counters(out, retransmitted),
@@ -375,31 +464,45 @@ mod tests {
         );
         assert_eq!(
             step(&mut control, start + EPOCH * 3, lossy(8_000, 63)),
-            1_805
+            2_398
         );
         assert_eq!(
             step(&mut control, start + EPOCH * 4, lossy(12_000, 147)),
-            1_805
+            2_098
         );
         assert_eq!(
-            step(&mut control, start + EPOCH * 5, lossy(16_000, 147)),
-            1_805
-        );
-        assert_eq!(
-            step(
-                &mut control,
-                start + EPOCH * 3 + RECOVERY,
-                lossy(20_000, 147)
-            ),
-            1_861
+            step(&mut control, start + EPOCH * 5, lossy(16_000, 247)),
+            2_098
         );
         assert_eq!(
             step(
                 &mut control,
                 start + EPOCH * 4 + RECOVERY,
-                lossy(24_000, 247)
+                lossy(20_000, 347)
             ),
-            1_488
+            1_835
+        );
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn one_lossy_epoch_between_clean_ones_is_not_a_cut() {
+        let (mut control, start) = primed(2_000, false);
+        let sent = |out, retransmitted| Epoch {
+            tcp: counters(out, retransmitted),
+            ..keeping_up()
+        };
+        assert_eq!(step(&mut control, start + EPOCH, sent(0, 0)), 2_125);
+        assert_eq!(
+            step(&mut control, start + EPOCH * 2, sent(4_000, 400)),
+            2_257
+        );
+        assert_eq!(
+            step(&mut control, start + EPOCH * 3, sent(9_000, 400)),
+            2_398
+        );
+        assert_eq!(
+            step(&mut control, start + EPOCH * 4, sent(13_000, 800)),
+            2_547
         );
     }
 
@@ -417,7 +520,73 @@ mod tests {
             ..keeping_up()
         };
         assert_eq!(step(&mut control, start + EPOCH, few), 1_062);
-        assert_eq!(step(&mut control, start + EPOCH * 2, many), 743);
+        assert_eq!(step(&mut control, start + EPOCH * 2, many), 849);
+    }
+
+    fn cruising(written: u64) -> Epoch {
+        Epoch {
+            written,
+            ..keeping_up()
+        }
+    }
+
+    fn settled_at(rate: u32, written: u64) -> (Control, Instant) {
+        let (mut control, start) = primed(rate, false);
+        control.startup = false;
+        control.written = written;
+        (control, start)
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn after_startup_the_rate_follows_the_bytes_each_request_costs() {
+        let (mut control, at) = settled_at(1_600, 1_000_000);
+        let rate = control.rate();
+        assert_eq!(step(&mut control, at + EPOCH, cruising(1_000_000)), rate);
+        let heavier = step(&mut control, at + EPOCH * 2, cruising(1_500_000));
+        assert_eq!(heavier, rate - rate / 10);
+        let lighter = step(&mut control, at + EPOCH * 3, cruising(500_000));
+        assert_eq!(lighter, heavier);
+        let lightest = step(&mut control, at + EPOCH * 4, cruising(500_000));
+        assert_eq!(lightest, lighter + lighter / 32);
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_clean_second_at_the_goal_raises_it_a_sixteenth_until_loss_marks_a_wall() {
+        let (mut control, at) = settled_at(1_600, 1_000_000);
+        let rate = control.rate();
+        (1..=3).for_each(|epoch| {
+            assert_eq!(
+                step(&mut control, at + EPOCH * epoch, cruising(1_000_000)),
+                rate
+            );
+        });
+        let probed = step(&mut control, at + EPOCH * 4, cruising(1_000_000));
+        assert_eq!(probed, rate + rate / 32);
+        assert_eq!(control.goal, 1_062_500);
+        let stalled = Epoch {
+            stalled: 4,
+            ..cruising(1_062_500)
+        };
+        let cut = step(&mut control, at + EPOCH * 5, stalled);
+        assert_eq!(cut, scale(probed, 4, 5));
+        assert_eq!((control.wall, control.goal), (1_062_500, 850_000));
+        let after = at + EPOCH * 5 + RECOVERY;
+        (0..4).for_each(|epoch| {
+            step(&mut control, after + EPOCH * epoch, cruising(850_000));
+        });
+        assert_eq!(control.goal, 850_000 + 850_000 / 32);
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn the_goal_holds_while_fewer_bytes_than_seven_eighths_of_it_are_sent() {
+        let (mut control, at) = settled_at(1_600, 1_000_000);
+        (1..=3).for_each(|epoch| {
+            step(&mut control, at + EPOCH * epoch, cruising(1_000_000));
+        });
+        (4..=12).for_each(|epoch| {
+            step(&mut control, at + EPOCH * epoch, cruising(700_000));
+        });
+        assert_eq!(control.goal, 1_000_000);
     }
 
     #[tokio::test(start_paused = true)]
@@ -464,26 +633,28 @@ mod tests {
         assert_eq!(step(&mut control, start + EPOCH * 4, sent(12_200)), 1_700);
         assert_eq!(step(&mut control, start + EPOCH * 5, sent(16_300)), 1_753);
         let cut = start + EPOCH * 6;
-        assert_eq!(step(&mut control, cut, stalled(20_400)), 1_227);
-        assert_eq!(step(&mut control, cut + RECOVERY, stalled(24_500)), 858);
-        assert_eq!(step(&mut control, cut + RECOVERY * 2, stalled(28_600)), 850);
+        assert_eq!(step(&mut control, cut, stalled(20_400)), 1_402);
+        assert_eq!(step(&mut control, cut + RECOVERY, stalled(24_500)), 1_121);
+        assert_eq!(step(&mut control, cut + RECOVERY * 2, stalled(28_600)), 896);
+        assert_eq!(step(&mut control, cut + RECOVERY * 3, stalled(32_700)), 850);
     }
 
     #[tokio::test(start_paused = true)]
-    async fn a_link_sending_under_three_quarters_of_its_peak_regains_by_an_eighth() {
+    async fn a_send_plateau_sets_the_goal_to_the_bytes_the_reaching_rate_sent() {
         let (mut control, start) = primed(1_600, false);
-        let sent = |out| Epoch {
+        let sent = |out, written| Epoch {
             tcp: counters(out, 0),
+            written,
             ..keeping_up()
         };
-        assert_eq!(step(&mut control, start + EPOCH, sent(0)), 1_700);
-        assert_eq!(step(&mut control, start + EPOCH * 2, sent(4_000)), 1_806);
-        assert_eq!(step(&mut control, start + EPOCH * 3, sent(8_000)), 1_918);
-        assert_eq!(step(&mut control, start + EPOCH * 4, sent(12_000)), 1_700);
-        assert_eq!(step(&mut control, start + EPOCH * 5, sent(14_999)), 1_912);
-        assert_eq!(step(&mut control, start + EPOCH * 6, sent(17_999)), 1_971);
-        assert_eq!(step(&mut control, start + EPOCH * 7, sent(22_999)), 2_032);
-        assert_eq!(step(&mut control, start + EPOCH * 8, sent(26_748)), 2_286);
+        step(&mut control, start + EPOCH, sent(0, 900_000));
+        step(&mut control, start + EPOCH * 2, sent(4_000, 1_000_000));
+        step(&mut control, start + EPOCH * 3, sent(8_100, 1_000_000));
+        assert_eq!(
+            step(&mut control, start + EPOCH * 4, sent(12_200, 1_000_000)),
+            1_700
+        );
+        assert_eq!(control.goal, share(1_000_000, 1_700, 1_918));
     }
 
     #[tokio::test(start_paused = true)]
@@ -505,6 +676,7 @@ mod tests {
             released: 400,
             settled: 0,
             stalled: 9,
+            written: 1_000_000,
             tcp: None,
         };
         assert_eq!(step(&mut control, start + EPOCH, keeping_up()), 750);
@@ -526,6 +698,7 @@ mod tests {
             Sample {
                 tcp: None,
                 stalled: 9,
+                written: 1_000_000,
             },
             3,
         );

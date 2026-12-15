@@ -847,16 +847,10 @@ impl DialGate {
 
     pub(super) fn record_bytes(&self, bytes: usize) {
         let bytes = u64::try_from(bytes).unwrap_or(u64::MAX);
-        match self
-            .bytes_written
-            .try_update(Ordering::Relaxed, Ordering::Relaxed, |current| {
-                Some(current.saturating_add(bytes))
-            }) {
-            Ok(_) => {}
-            Err(current) => self
-                .bytes_written
-                .store(current.saturating_add(bytes), Ordering::Relaxed),
+        if let Some(upstream) = &self.upstream {
+            upstream.wrote(bytes);
         }
+        self.bytes_written.fetch_add(bytes, Ordering::Relaxed);
     }
 
     #[cfg(test)]
