@@ -1,6 +1,6 @@
 use std::collections::BTreeMap;
 
-use inventory_core::record::{Float, Key, Time, Value};
+use inventory_core::record::{FieldId, Float, Key, Time, Value};
 
 use super::{DecodeContext, DecodeError};
 use crate::ir::{MemberIr, ShapeIr, ShapeKind};
@@ -13,12 +13,23 @@ pub fn fill(
     fields: &mut BTreeMap<Key, Value>,
     member_depth: usize,
 ) -> Result<(), DecodeError> {
+    fill_except(context, shape, fields, member_depth, &[])
+}
+
+pub fn fill_except(
+    context: &DecodeContext<'_>,
+    shape: &ShapeIr,
+    fields: &mut BTreeMap<Key, Value>,
+    member_depth: usize,
+    skipped: &[FieldId],
+) -> Result<(), DecodeError> {
     for position in &shape.always_emitted {
         let Some(member) = shape.member(*position) else {
             continue;
         };
         let key = Key::Field(member.field);
-        if context.excluded(member) || fields.contains_key(&key) {
+        if context.excluded(member) || skipped.contains(&member.field) || fields.contains_key(&key)
+        {
             continue;
         }
         fields.insert(key, member_default(context, member, member_depth)?);
@@ -51,11 +62,7 @@ fn modeled(target: &ShapeIr, default: &Value) -> Value {
     }
 }
 
-fn zero(
-    context: &DecodeContext<'_>,
-    target: &ShapeIr,
-    depth: usize,
-) -> Result<Value, DecodeError> {
+fn zero(context: &DecodeContext<'_>, target: &ShapeIr, depth: usize) -> Result<Value, DecodeError> {
     Ok(match &target.kind {
         ShapeKind::Boolean => Value::Bool(false),
         ShapeKind::Byte

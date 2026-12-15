@@ -115,6 +115,10 @@ pub fn response_capture() -> (ResponseCapture, ResponseCaptureInterceptor) {
         ResponseCaptureInterceptor { state },
     )
 }
+pub fn drops_endpoint_prefix(service: &str, prefix: &str, endpoint: &str) -> bool {
+    fixed_prefix(service, prefix) && loopback_https_override(endpoint)
+}
+
 fn loopback_https_override(endpoint: &str) -> bool {
     let Ok(uri) = endpoint.parse::<Uri>() else {
         return false;
@@ -163,7 +167,7 @@ fn fixed_prefix(service: &str, prefix: &str) -> bool {
 
 // S3 Control resolves the account subdomain itself, outside EndpointPrefix.
 // The signed account header still identifies the account on the emulator.
-fn local_control_uri(endpoint: &str, request: &str, account: &str) -> Option<String> {
+pub fn local_control_uri(endpoint: &str, request: &str, account: &str) -> Option<String> {
     if account.len() != 12
         || !account.bytes().all(|byte| byte.is_ascii_digit())
         || !loopback_https_override(endpoint)

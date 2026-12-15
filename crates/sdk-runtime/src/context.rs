@@ -1,7 +1,9 @@
 use std::any::{Any, TypeId};
 use std::collections::{HashMap, HashSet};
 mod client;
+mod send;
 use client::{Claim, ClientCell};
+pub use send::WireResponse;
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::Duration;
 
@@ -9,7 +11,7 @@ use aws_config::{
     BehaviorVersion, identity::IdentityCache, retry::RetryConfig, timeout::TimeoutConfig,
 };
 use aws_credential_types::provider::SharedCredentialsProvider;
-use aws_smithy_runtime_api::client::http::SharedHttpClient;
+use aws_smithy_runtime_api::client::http::{SharedHttpClient, SharedHttpConnector};
 use aws_types::{SdkConfig, region::Region};
 use inventory_core::record::MemberExclusions;
 use inventory_engine::limiter::ApiError;
@@ -34,6 +36,7 @@ type RegionalConfigs = HashMap<usize, Arc<OnceLock<Regional>>>;
 struct Regional {
     region: Arc<Region>,
     config: Arc<SdkConfig>,
+    connector: SharedHttpConnector,
 }
 
 #[derive(Default)]
@@ -46,6 +49,7 @@ struct CallScope {
     config: Arc<SdkConfig>,
     region: Arc<Region>,
     endpoint: Arc<str>,
+    connector: SharedHttpConnector,
 }
 
 pub struct ContextOptions {
@@ -94,6 +98,7 @@ struct Shared {
 pub struct Context {
     shared: Arc<Shared>,
     sdk_config: Arc<SdkConfig>,
+    connector: SharedHttpConnector,
     region: Arc<Region>,
     base_endpoint_url: Option<Arc<str>>,
     scoped_endpoint_url: Option<Arc<str>>,
@@ -143,6 +148,7 @@ impl Context {
             options.max_body_bytes,
             stats.clone(),
         );
+        let connector = send::connector(&sdk_config)?;
         let shared = Arc::new(Shared {
             base_http_client,
             stats,
@@ -155,6 +161,7 @@ impl Context {
         Ok(Self {
             shared,
             sdk_config: Arc::new(sdk_config),
+            connector,
             region: Arc::new(options.region),
             base_endpoint_url: configured_endpoint,
             scoped_endpoint_url: None,
@@ -303,6 +310,7 @@ impl Context {
         Self {
             shared: self.shared.clone(),
             sdk_config: Arc::new(sdk_config),
+            connector: self.connector.clone(),
             region: Arc::new(region),
             base_endpoint_url: self.base_endpoint_url.clone(),
             scoped_endpoint_url: endpoint_url.map(Arc::from),
@@ -328,6 +336,7 @@ impl Context {
         Ok(Self {
             shared: self.shared.clone(),
             sdk_config: scope.config,
+            connector: scope.connector,
             region: scope.region,
             base_endpoint_url: self.base_endpoint_url.clone(),
             scoped_endpoint_url: Some(scope.endpoint),
@@ -367,30 +376,30 @@ impl Context {
                 Arc::clone(limits.entry(max_body_bytes).or_default()),
             )
         };
-        let configured = cell.get_or_init(|| {
-            let region = Region::new(region.to_owned());
-            let regional = self
-                .sdk_config
-                .to_builder()
-                .region(region.clone())
-                .use_fips(false)
-                .use_dual_stack(false)
-                .build();
-            Regional {
-                region: Arc::new(region),
-                config: Arc::new(configure_transport(
-                    &regional,
-                    self.shared.base_http_client.clone(),
-                    max_body_bytes,
-                    self.shared.stats.clone(),
-                )),
-            }
+        if let Some(configured) = cell.get() {
+            return Ok(CallScope::new(configured, endpoint));
+        }
+        let region = Region::new(region.to_owned());
+        let regional = self
+            .sdk_config
+            .to_builder()
+            .region(region.clone())
+            .use_fips(false)
+            .use_dual_stack(false)
+            .build();
+        let config = configure_transport(
+            &regional,
+            self.shared.base_http_client.clone(),
+            max_body_bytes,
+            self.shared.stats.clone(),
+        );
+        let connector = send::connector(&config)?;
+        let configured = cell.get_or_init(|| Regional {
+            region: Arc::new(region),
+            config: Arc::new(config),
+            connector,
         });
-        Ok(CallScope {
-            config: Arc::clone(&configured.config),
-            region: Arc::clone(&configured.region),
-            endpoint,
-        })
+        Ok(CallScope::new(configured, endpoint))
     }
 
     pub fn with_max_body_bytes(&self, max_body_bytes: usize) -> Result<Self, ApiError> {
@@ -405,9 +414,11 @@ impl Context {
             max_body_bytes,
             self.shared.stats.clone(),
         );
+        let connector = send::connector(&sdk_config)?;
         Ok(Self {
             shared: self.shared.clone(),
             sdk_config: Arc::new(sdk_config),
+            connector,
             region: self.region.clone(),
             base_endpoint_url: self.base_endpoint_url.clone(),
             scoped_endpoint_url: self.scoped_endpoint_url.clone(),
@@ -449,6 +460,17 @@ impl Context {
                     Err(_) => Err(SdkServiceError::from_api_error(ApiError::Timeout)),
                 }
             }
+        }
+    }
+}
+
+impl CallScope {
+    fn new(configured: &Regional, endpoint: Arc<str>) -> Self {
+        Self {
+            config: Arc::clone(&configured.config),
+            region: Arc::clone(&configured.region),
+            endpoint,
+            connector: configured.connector.clone(),
         }
     }
 }

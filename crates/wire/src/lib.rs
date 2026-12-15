@@ -1,7 +1,12 @@
 pub mod decode;
 pub mod encode;
+pub mod error;
+mod invoke;
 pub mod ir;
+pub mod mirror;
+pub mod request;
 pub mod services;
+pub mod sign;
 
 use inventory_core::catalog::CatalogError;
 use inventory_sdk_runtime::SdkServiceError;
@@ -10,7 +15,8 @@ pub use ir::{
     Binding, ElementIr, ErrorIr, HostSegment, ListIr, MapIr, MemberIr, OperationIr, QueryLiteral,
     ServiceIr, ShapeId, ShapeIr, ShapeKind, UriPattern, UriSegment, XmlNamespaceIr,
 };
-pub use services::Services;
+pub use invoke::{invoke, supports};
+pub use services::{Gate, Services};
 
 pub const MAX_DEPTH: usize = 32;
 
@@ -33,6 +39,21 @@ pub enum WireError {
     Default { shape: Box<str>, member: Box<str> },
     #[error("service shape table exceeds the wire index capacity")]
     Capacity,
+    #[error("operation {operation} produced an unusable request: {detail}")]
+    Request { operation: Box<str>, detail: Box<str> },
+    #[error("endpoint {endpoint} is not an absolute URI")]
+    Endpoint { endpoint: Box<str> },
+    #[error("bucket {bucket} needs endpoint rules that path-style addressing cannot express")]
+    BucketAddressing { bucket: Box<str> },
+    #[error("service {service} declares no SigV4 signing name")]
+    SigningName { service: Box<str> },
+    #[error("call scope carries no endpoint URL")]
+    MissingEndpoint,
+    #[error("operation {operation} is absent from service {service}")]
+    UnknownOperation {
+        service: Box<str>,
+        operation: Box<str>,
+    },
 }
 
 impl From<WireError> for SdkServiceError {

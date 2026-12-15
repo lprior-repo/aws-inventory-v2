@@ -1,0 +1,285 @@
+#[cfg(test)]
+mod tests;
+
+use aws_smithy_types::date_time::Format;
+use aws_smithy_types::primitive::Encoder;
+use inventory_core::catalog::TimestampFormat;
+use inventory_core::catalog::runtime::RuntimeProtocol;
+use inventory_core::record::Value;
+use percent_encoding::{AsciiSet, NON_ALPHANUMERIC, utf8_percent_encode};
+
+use super::EncodeError;
+use crate::MAX_DEPTH;
+use crate::ir::{
+    ElementIr, ListIr, MapIr, MemberIr, OperationIr, ServiceIr, ShapeId, ShapeIr, ShapeKind,
+};
+
+const LIST_ITEM: &str = "member";
+const MAP_ENTRY: &str = ".entry";
+const MAP_KEY: &str = "key";
+const MAP_VALUE: &str = "value";
+const DEPTH: &str = "input nesting exceeds record depth limit";
+const RESERVED: &AsciiSet = &NON_ALPHANUMERIC
+    .remove(b'-')
+    .remove(b'_')
+    .remove(b'.')
+    .remove(b'~');
+
+type Members<'a> = [(&'a MemberIr, &'a Value)];
+
+struct Slot<'a> {
+    name: &'a str,
+    target: ShapeId,
+    format: Option<TimestampFormat>,
+    flattened: bool,
+    element: bool,
+}
+
+impl<'a> Slot<'a> {
+    fn member(member: &'a MemberIr) -> Self {
+        Self {
+            name: member.query_name(),
+            target: member.target,
+            format: member.timestamp_format,
+            flattened: member.xml_flattened,
+            element: false,
+        }
+    }
+
+    fn element(element: &'a ElementIr, fallback: &'a str) -> Self {
+        Self {
+            name: element.xml_name_or(fallback),
+            target: element.target,
+            format: element.timestamp_format,
+            flattened: false,
+            element: true,
+        }
+    }
+}
+
+struct Writer<'a, 'o> {
+    service: &'a ServiceIr,
+    ec2: bool,
+    out: &'o mut Vec<u8>,
+    prefix: String,
+}
+
+pub fn encode_root(
+    service: &ServiceIr,
+    operation: &OperationIr,
+    members: &Members<'_>,
+    out: &mut Vec<u8>,
+) -> Result<(), EncodeError> {
+    out.extend_from_slice(b"Action=");
+    escape(&operation.name, out);
+    out.extend_from_slice(b"&Version=");
+    escape(&service.version, out);
+    let mut writer = Writer {
+        service,
+        ec2: service.protocol == RuntimeProtocol::Ec2Query,
+        out,
+        prefix: String::new(),
+    };
+    writer.fields(members, 0)
+}
+
+fn escape(text: &str, out: &mut Vec<u8>) {
+    for chunk in utf8_percent_encode(text, RESERVED) {
+        out.extend_from_slice(chunk.as_bytes());
+    }
+}
+
+fn unsupported(target: &ShapeIr) -> EncodeError {
+    EncodeError::invalid(format!("unsupported input shape {}", target.name))
+}
+
+fn smithy_format(format: TimestampFormat) -> Format {
+    match format {
+        TimestampFormat::DateTime => Format::DateTime,
+        TimestampFormat::HttpDate => Format::HttpDate,
+        TimestampFormat::EpochSeconds => Format::EpochSeconds,
+    }
+}
+
+fn ordinal(index: usize) -> Encoder {
+    Encoder::from(u64::try_from(index).map_or(u64::MAX, |index| index.saturating_add(1)))
+}
+
+impl<'a> Writer<'a, '_> {
+    fn shape(&self, id: ShapeId) -> Result<&'a ShapeIr, EncodeError> {
+        Ok(self.service.shape(id)?)
+    }
+
+    fn descend(&mut self, name: &str, capitalize: bool) -> usize {
+        let mark = self.prefix.len();
+        if mark != 0 {
+            self.prefix.push('.');
+        }
+        let mut letters = name.chars();
+        match letters.next() {
+            Some(first) if capitalize => self.prefix.extend(first.to_uppercase()),
+            Some(first) => self.prefix.push(first),
+            None => {}
+        }
+        self.prefix.push_str(letters.as_str());
+        mark
+    }
+
+    fn param(&mut self, text: &str) {
+        self.out.push(b'&');
+        self.out.extend_from_slice(self.prefix.as_bytes());
+        self.out.push(b'=');
+        escape(text, self.out);
+    }
+
+    fn fields(&mut self, members: &Members<'_>, depth: usize) -> Result<(), EncodeError> {
+        if depth > MAX_DEPTH {
+            return Err(EncodeError::invalid(DEPTH));
+        }
+        for (member, value) in members {
+            let mark = self.descend(member.query_name(), false);
+            let written = self.value(&Slot::member(member), value, depth);
+            self.prefix.truncate(mark);
+            written?;
+        }
+        Ok(())
+    }
+
+    fn value(&mut self, slot: &Slot<'_>, value: &Value, depth: usize) -> Result<(), EncodeError> {
+        let target = self.shape(slot.target)?;
+        let deeper = depth.saturating_add(1);
+        match &target.kind {
+            ShapeKind::Structure => self.fields(&super::structure(target, value)?, deeper),
+            ShapeKind::Union => {
+                let mark = self.descend(slot.name, self.ec2 && slot.element);
+                let written = self.union(target, value, deeper);
+                self.prefix.truncate(mark);
+                written
+            }
+            ShapeKind::List(list) => self.list(slot, list, target, value, deeper),
+            ShapeKind::Map(map) => self.map(slot, map, target, value, deeper),
+            _ => {
+                let text = self.scalar(slot.format, target, value)?;
+                self.param(&text);
+                Ok(())
+            }
+        }
+    }
+
+    fn union(&mut self, shape: &ShapeIr, value: &Value, depth: usize) -> Result<(), EncodeError> {
+        if depth > MAX_DEPTH {
+            return Err(EncodeError::invalid(DEPTH));
+        }
+        let (member, value) = super::union(shape, value)?;
+        self.value(&Slot::member(member), value, depth)
+    }
+
+    fn list(
+        &mut self,
+        slot: &Slot<'_>,
+        list: &ListIr,
+        target: &ShapeIr,
+        value: &Value,
+        depth: usize,
+    ) -> Result<(), EncodeError> {
+        let items = super::list(target, value)?;
+        if items.is_empty() {
+            if !self.ec2 {
+                self.param("");
+            }
+            return Ok(());
+        }
+        let flat = self.ec2 || slot.flattened;
+        let item = Slot::element(&list.element, LIST_ITEM);
+        for (index, entry) in items.iter().enumerate() {
+            let mark = self.prefix.len();
+            if !flat {
+                self.prefix.push('.');
+                self.prefix.push_str(item.name);
+            }
+            self.prefix.push('.');
+            self.prefix.push_str(ordinal(index).encode());
+            let written = self.value(&item, entry, depth);
+            self.prefix.truncate(mark);
+            written?;
+        }
+        Ok(())
+    }
+
+    fn map(
+        &mut self,
+        slot: &Slot<'_>,
+        map: &MapIr,
+        target: &ShapeIr,
+        value: &Value,
+        depth: usize,
+    ) -> Result<(), EncodeError> {
+        let flat = self.ec2 || slot.flattened;
+        let key_name = if self.ec2 {
+            MAP_KEY
+        } else {
+            map.key.xml_name_or(MAP_KEY)
+        };
+        let item = if self.ec2 {
+            Slot {
+                name: MAP_VALUE,
+                ..Slot::element(&map.value, MAP_VALUE)
+            }
+        } else {
+            Slot::element(&map.value, MAP_VALUE)
+        };
+        for (index, (key, entry)) in super::map(target, value)?.into_iter().enumerate() {
+            let mark = self.prefix.len();
+            if !flat {
+                self.prefix.push_str(MAP_ENTRY);
+            }
+            self.prefix.push('.');
+            self.prefix.push_str(ordinal(index).encode());
+            self.prefix.push('.');
+            let stem = self.prefix.len();
+            self.prefix.push_str(key_name);
+            self.param(key);
+            self.prefix.truncate(stem);
+            self.prefix.push_str(item.name);
+            let written = self.value(&item, entry, depth);
+            self.prefix.truncate(mark);
+            written?;
+        }
+        Ok(())
+    }
+
+    fn scalar(
+        &self,
+        format: Option<TimestampFormat>,
+        target: &ShapeIr,
+        value: &Value,
+    ) -> Result<String, EncodeError> {
+        Ok(match &target.kind {
+            ShapeKind::String | ShapeKind::Enum => super::text(target, value)?.to_owned(),
+            ShapeKind::Boolean => super::boolean(target, value)?.to_string(),
+            ShapeKind::Byte
+            | ShapeKind::Short
+            | ShapeKind::Integer
+            | ShapeKind::Long
+            | ShapeKind::IntEnum => Encoder::from(super::integer(target, value)?)
+                .encode()
+                .to_owned(),
+            ShapeKind::Float => Encoder::from(f64::from(super::float32(target, value)?))
+                .encode()
+                .to_owned(),
+            ShapeKind::Double => Encoder::from(super::float64(target, value)?)
+                .encode()
+                .to_owned(),
+            ShapeKind::Blob => aws_smithy_types::base64::encode(super::blob(target, value)?),
+            ShapeKind::Timestamp => {
+                let format = format
+                    .or(target.timestamp_format)
+                    .map_or(Format::DateTime, smithy_format);
+                super::timestamp(target, value)?
+                    .fmt(format)
+                    .map_err(|error| EncodeError::invalid(error.to_string()))?
+            }
+            _ => return Err(unsupported(target)),
+        })
+    }
+}

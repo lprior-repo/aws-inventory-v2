@@ -1,18 +1,160 @@
+use std::collections::BTreeSet;
 use std::sync::OnceLock;
 
+use inventory_core::catalog::runtime::{
+    CallablePlan, PlanPurpose, RuntimeCatalog, RuntimeProtocol, TagPlan,
+};
 use inventory_core::catalog::{Catalog, Service};
+use inventory_core::record::{FieldId, MemberExclusions};
+use inventory_sdk_runtime::WireProtocol;
 
 use crate::WireError;
-use crate::ir::ServiceIr;
+use crate::ir::{Binding, MemberIr, OperationIr, ServiceIr};
+
+#[derive(Clone, Debug, Default)]
+pub struct Gate {
+    exclusions: MemberExclusions,
+    snapshots: Box<[FieldId]>,
+    completion: Option<FieldId>,
+}
+
+#[derive(Debug)]
+pub struct Presence {
+    pub protocol: WireProtocol,
+    pub names: Box<[String]>,
+    pub members: Box<[(FieldId, usize)]>,
+}
+
+#[derive(Clone, Copy, Debug)]
+pub struct Call<'a> {
+    pub service: &'a ServiceIr,
+    pub operation: &'a OperationIr,
+    pub exclusions: MemberExclusions,
+    pub presence: Option<&'a Presence>,
+}
+
+struct Compiled {
+    service: ServiceIr,
+    presence: Box<[Option<Presence>]>,
+}
 
 struct Slot {
     name: &'static str,
     service: Service<'static>,
-    compiled: OnceLock<Result<ServiceIr, WireError>>,
+    gates: Vec<(Box<str>, Gate)>,
+    compiled: OnceLock<Result<Compiled, WireError>>,
 }
 
 pub struct Services {
     slots: Box<[Slot]>,
+}
+
+impl Gate {
+    fn of(plan: &CallablePlan<'_>) -> Self {
+        let endpoint = match plan.purpose() {
+            PlanPurpose::TagEndpoint(endpoint) => root(&endpoint.tags),
+            _ => None,
+        };
+        let snapshots = plan
+            .resource_emissions()
+            .iter()
+            .filter_map(|emission| emission.tags().and_then(root))
+            .chain(endpoint)
+            .collect::<BTreeSet<_>>();
+        Self {
+            exclusions: plan.excluded_members(),
+            snapshots: snapshots.into_iter().collect(),
+            completion: plan
+                .pagination()
+                .truncated_path
+                .as_ref()
+                .and_then(|path| path.first().copied()),
+        }
+    }
+
+    fn presence(
+        &self,
+        service: &ServiceIr,
+        operation: &OperationIr,
+    ) -> Result<Option<Presence>, WireError> {
+        let protocol = match service.protocol {
+            RuntimeProtocol::AwsJson10
+            | RuntimeProtocol::AwsJson11
+            | RuntimeProtocol::RestJson1 => WireProtocol::Json,
+            RuntimeProtocol::AwsQuery | RuntimeProtocol::Ec2Query => WireProtocol::QueryXml,
+            RuntimeProtocol::RestXml => WireProtocol::Xml,
+            RuntimeProtocol::RpcV2Cbor => return Ok(None),
+        };
+        let shape = service.shape(operation.output)?;
+        let body = |field: &FieldId| {
+            shape
+                .member_by_field(*field)
+                .map(|(_, member)| member)
+                .filter(|member| member.binding != Binding::Payload)
+        };
+        let wire = |member: &MemberIr| match protocol {
+            WireProtocol::Json => member.json_name().to_owned(),
+            WireProtocol::Xml | WireProtocol::QueryXml => member.xml_name().to_owned(),
+        };
+        let mut names = Vec::new();
+        let mut members = Vec::new();
+        for member in self.snapshots.iter().filter_map(body) {
+            members.push((member.field, names.len()));
+            names.push(wire(member));
+        }
+        if let Some(member) = self.completion.as_ref().and_then(body) {
+            let name = wire(member);
+            let known = names.iter().position(|candidate| *candidate == name);
+            let index = known.unwrap_or(names.len());
+            if known.is_none() {
+                names.push(name);
+            }
+            members.retain(|(field, _)| *field != member.field);
+            members.push((member.field, index));
+        }
+        Ok((!names.is_empty()).then(|| Presence {
+            protocol,
+            names: names.into_boxed_slice(),
+            members: members.into_boxed_slice(),
+        }))
+    }
+}
+
+fn root(tags: &TagPlan) -> Option<FieldId> {
+    match tags {
+        TagPlan::List { path, .. } | TagPlan::Map { path } => path.first().copied(),
+        _ => None,
+    }
+}
+
+impl Slot {
+    fn gate(&self, operation: &str) -> Option<&Gate> {
+        self.gates
+            .binary_search_by(|(name, _)| name.as_ref().cmp(operation))
+            .ok()
+            .and_then(|index| self.gates.get(index))
+            .map(|(_, gate)| gate)
+    }
+
+    fn compile(&self) -> Result<Compiled, WireError> {
+        let service = ServiceIr::compile(self.service)?;
+        let presence = service
+            .operations
+            .iter()
+            .map(|operation| match self.gate(&operation.name) {
+                Some(gate) => gate.presence(&service, operation),
+                None => Ok(None),
+            })
+            .collect::<Result<Box<[_]>, WireError>>()?;
+        Ok(Compiled { service, presence })
+    }
+
+    fn compiled(&self) -> Result<&Compiled, WireError> {
+        self.compiled
+            .get_or_init(|| self.compile())
+            .as_ref()
+            .map_err(Clone::clone)
+    }
 }
 
 impl Services {
@@ -24,6 +166,7 @@ impl Services {
                 Ok(Slot {
                     name: service.name()?,
                     service,
+                    gates: Vec::new(),
                     compiled: OnceLock::new(),
                 })
             })
@@ -32,6 +175,26 @@ impl Services {
         Ok(Self {
             slots: slots.into_boxed_slice(),
         })
+    }
+
+    pub fn from_runtime(runtime: &RuntimeCatalog<'static>) -> Result<Self, WireError> {
+        let mut services = Self::new(runtime.catalog())?;
+        for plan in runtime.plans() {
+            let found = services
+                .slots
+                .binary_search_by(|slot| slot.name.cmp(plan.service_name()))
+                .ok()
+                .and_then(|index| services.slots.get_mut(index));
+            if let Some(slot) = found {
+                slot.gates
+                    .push((plan.operation_name().into(), Gate::of(plan)));
+            }
+        }
+        for slot in &mut services.slots {
+            slot.gates
+                .sort_by(|left, right| left.0.as_ref().cmp(right.0.as_ref()));
+        }
+        Ok(services)
     }
 
     pub fn len(&self) -> usize {
@@ -47,13 +210,41 @@ impl Services {
     }
 
     pub fn get(&self, service: &str) -> Result<&ServiceIr, WireError> {
-        let slot = self.slot(service).ok_or_else(|| WireError::UnknownService {
+        Ok(&self.found(service)?.compiled()?.service)
+    }
+
+    pub fn call(&self, service: &str, operation: &str) -> Result<Call<'_>, WireError> {
+        let slot = self.found(service)?;
+        let compiled = slot.compiled()?;
+        let index = compiled
+            .service
+            .operations
+            .binary_search_by(|candidate| candidate.name.as_ref().cmp(operation))
+            .ok();
+        let found = index.and_then(|index| compiled.service.operations.get(index));
+        let Some(found) = found else {
+            return Err(WireError::UnknownOperation {
+                service: service.into(),
+                operation: operation.into(),
+            });
+        };
+        Ok(Call {
+            service: &compiled.service,
+            operation: found,
+            exclusions: slot
+                .gate(operation)
+                .map(|gate| gate.exclusions)
+                .unwrap_or_default(),
+            presence: index
+                .and_then(|index| compiled.presence.get(index))
+                .and_then(Option::as_ref),
+        })
+    }
+
+    fn found(&self, service: &str) -> Result<&Slot, WireError> {
+        self.slot(service).ok_or_else(|| WireError::UnknownService {
             service: service.into(),
-        })?;
-        slot.compiled
-            .get_or_init(|| ServiceIr::compile(slot.service))
-            .as_ref()
-            .map_err(Clone::clone)
+        })
     }
 
     fn slot(&self, service: &str) -> Option<&Slot> {

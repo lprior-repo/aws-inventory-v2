@@ -1,3 +1,9 @@
+pub mod cbor;
+pub mod json;
+pub mod query;
+pub mod rest;
+pub mod xml;
+
 use std::collections::BTreeMap;
 
 use aws_smithy_types::DateTime;
@@ -6,6 +12,7 @@ use inventory_sdk_runtime::{SdkServiceError, exact_f32, exact_f64, narrow_f32};
 
 use crate::WireError;
 use crate::ir::{MemberIr, ShapeIr, ShapeKind};
+use crate::mirror::{BuildError, SerdeError};
 
 pub const UNKNOWN_MEMBER: &str = "structure contains an unknown member";
 pub const UNIT_VARIANT: &str = "unit union variant must be null";
@@ -15,6 +22,10 @@ pub const UNIT_VARIANT: &str = "unit union variant must be null";
 pub enum EncodeError {
     #[error("{0}")]
     Invalid(String),
+    #[error("{0}")]
+    Build(BuildError),
+    #[error("{0}")]
+    Serde(SerdeError),
     #[error(transparent)]
     Wire(#[from] WireError),
 }
@@ -35,6 +46,8 @@ impl EncodeError {
     pub fn into_service_error(self) -> SdkServiceError {
         match self {
             Self::Invalid(message) => SdkServiceError::invalid_input(message),
+            Self::Build(error) => SdkServiceError::construction_failure(Box::new(error)),
+            Self::Serde(error) => SdkServiceError::construction_failure(Box::new(error)),
             Self::Wire(error) => SdkServiceError::from(error),
         }
     }

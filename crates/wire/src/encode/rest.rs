@@ -1,0 +1,549 @@
+use aws_smithy_runtime_api::http::header_parse::quote_header_value;
+use aws_smithy_types::date_time::Format;
+use aws_smithy_types::primitive::Encoder;
+use http::header::{CONTENT_LENGTH, CONTENT_TYPE};
+use http::{HeaderMap, HeaderName, HeaderValue};
+use inventory_core::catalog::TimestampFormat;
+use inventory_core::catalog::runtime::RuntimeProtocol;
+use inventory_core::record::Value;
+use percent_encoding::{AsciiSet, NON_ALPHANUMERIC, utf8_percent_encode};
+
+use super::EncodeError;
+use crate::ir::{
+    Binding, MemberIr, OperationIr, QueryLiteral, ServiceIr, ShapeId, ShapeIr, ShapeKind,
+    UriSegment,
+};
+use crate::mirror::{BuildError, SerdeError, snake_case};
+
+const STRICT: &AsciiSet = &NON_ALPHANUMERIC
+    .remove(b'-')
+    .remove(b'.')
+    .remove(b'_')
+    .remove(b'~');
+const GREEDY: &AsciiSet = &STRICT.remove(b'/');
+
+const S3: &str = "S3";
+const BUCKET: &str = "Bucket";
+const OCTET_STREAM: &str = "application/octet-stream";
+const TEXT_PLAIN: &str = "text/plain";
+
+type Pairs = Vec<(String, Option<String>)>;
+type Members<'a> = [(&'a MemberIr, &'a Value)];
+
+#[derive(Debug, Default)]
+pub struct RestParts {
+    pub target: String,
+    pub headers: HeaderMap,
+    pub body: Vec<u8>,
+    pub bucket: Option<String>,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Slot {
+    Label,
+    Query,
+    Header,
+}
+
+struct Dialect<'a> {
+    service: &'a ServiceIr,
+    schema: bool,
+}
+
+pub fn strict(text: &str) -> String {
+    utf8_percent_encode(text, STRICT).to_string()
+}
+
+pub fn encode(
+    service: &ServiceIr,
+    operation: &OperationIr,
+    members: &Members<'_>,
+) -> Result<RestParts, EncodeError> {
+    let dialect = Dialect {
+        service,
+        schema: !service.legacy,
+    };
+    let shape = service.shape(operation.input)?;
+    let mut parts = RestParts::default();
+    dialect.path(operation, shape, members, &mut parts)?;
+    dialect.query(&operation.uri.query, shape, members, &mut parts.target)?;
+    for (member, value) in members {
+        dialect.header(member, value, &mut parts.headers)?;
+    }
+    dialect.body(operation, shape, members, &mut parts)?;
+    Ok(parts)
+}
+
+pub fn append_query(
+    service: &ServiceIr,
+    operation: &OperationIr,
+    members: &Members<'_>,
+    target: &mut String,
+) -> Result<(), EncodeError> {
+    let dialect = Dialect {
+        service,
+        schema: !service.legacy,
+    };
+    let shape = service.shape(operation.input)?;
+    dialect.query(&[], shape, members, target)
+}
+
+fn value_of<'v>(members: &[(&MemberIr, &'v Value)], wanted: &MemberIr) -> Option<&'v Value> {
+    members
+        .iter()
+        .find(|(member, _)| member.field == wanted.field)
+        .map(|(_, value)| *value)
+}
+
+fn unsupported(target: &ShapeIr) -> EncodeError {
+    EncodeError::invalid(format!(
+        "unsupported HTTP binding for input shape {}",
+        target.name
+    ))
+}
+
+fn missing(member: &MemberIr) -> EncodeError {
+    EncodeError::Build(BuildError::missing_field(snake_case(&member.name)))
+}
+
+fn smithy_format(format: TimestampFormat) -> Format {
+    match format {
+        TimestampFormat::DateTime => Format::DateTime,
+        TimestampFormat::HttpDate => Format::HttpDate,
+        TimestampFormat::EpochSeconds => Format::EpochSeconds,
+    }
+}
+
+fn textual(kind: &ShapeKind) -> bool {
+    matches!(kind, ShapeKind::String | ShapeKind::Enum)
+}
+
+impl Dialect<'_> {
+    fn shape(&self, id: ShapeId) -> Result<&ShapeIr, EncodeError> {
+        Ok(self.service.shape(id)?)
+    }
+
+    fn path(
+        &self,
+        operation: &OperationIr,
+        shape: &ShapeIr,
+        members: &Members<'_>,
+        parts: &mut RestParts,
+    ) -> Result<(), EncodeError> {
+        let strip_bucket = self.service.sdk_id.as_deref() == Some(S3);
+        for segment in &operation.uri.segments {
+            let (position, greedy) = match segment {
+                UriSegment::Literal(text) => {
+                    parts.target.push_str(text);
+                    continue;
+                }
+                UriSegment::Label { member, greedy } => (*member, *greedy),
+            };
+            let member = shape
+                .member(position)
+                .ok_or_else(|| EncodeError::shape(shape))?;
+            let value = value_of(members, member).ok_or_else(|| EncodeError::missing(member))?;
+            let text = self.scalar(member.timestamp_format, member.target, value, Slot::Label)?;
+            if text.is_empty() {
+                return Err(missing(member));
+            }
+            if strip_bucket && member.name.as_ref() == BUCKET {
+                if parts.target.ends_with('/') {
+                    parts.target.pop();
+                }
+                parts.bucket = Some(text);
+                continue;
+            }
+            let set = if greedy { GREEDY } else { STRICT };
+            parts.target.extend(utf8_percent_encode(&text, set));
+        }
+        if !parts.target.starts_with('/') {
+            parts.target.insert(0, '/');
+        }
+        Ok(())
+    }
+
+    fn query(
+        &self,
+        literals: &[QueryLiteral],
+        shape: &ShapeIr,
+        members: &Members<'_>,
+        target: &mut String,
+    ) -> Result<(), EncodeError> {
+        let mut pairs: Pairs = literals
+            .iter()
+            .map(|literal| {
+                (
+                    literal.key.to_string(),
+                    literal.value.as_deref().map(str::to_owned),
+                )
+            })
+            .collect();
+        for (member, value) in members {
+            match &member.binding {
+                Binding::Query(name) => self.query_member(member, name, value, &mut pairs)?,
+                Binding::QueryParams => self.query_params(shape, member, value, &mut pairs)?,
+                _ => {}
+            }
+        }
+        let mut separator = if target.contains('?') { '&' } else { '?' };
+        for (key, value) in pairs {
+            target.push(separator);
+            target.push_str(&key);
+            if let Some(value) = value {
+                target.push('=');
+                target.push_str(&value);
+            }
+            separator = '&';
+        }
+        Ok(())
+    }
+
+    fn query_key(&self, name: &str) -> String {
+        if self.schema {
+            strict(name)
+        } else {
+            name.to_owned()
+        }
+    }
+
+    fn query_member(
+        &self,
+        member: &MemberIr,
+        name: &str,
+        value: &Value,
+        pairs: &mut Pairs,
+    ) -> Result<(), EncodeError> {
+        let target = self.shape(member.target)?;
+        let ShapeKind::List(list) = &target.kind else {
+            let text = self.scalar(member.timestamp_format, member.target, value, Slot::Query)?;
+            if member.required && textual(&target.kind) && text.is_empty() {
+                return Err(missing(member));
+            }
+            pairs.push((self.query_key(name), Some(strict(&text))));
+            return Ok(());
+        };
+        for item in super::list(target, value)? {
+            let text = self.scalar(
+                list.element.timestamp_format,
+                list.element.target,
+                item,
+                Slot::Query,
+            )?;
+            pairs.push((self.query_key(name), Some(strict(&text))));
+        }
+        Ok(())
+    }
+
+    fn query_params(
+        &self,
+        shape: &ShapeIr,
+        member: &MemberIr,
+        value: &Value,
+        pairs: &mut Pairs,
+    ) -> Result<(), EncodeError> {
+        let target = self.shape(member.target)?;
+        let ShapeKind::Map(map) = &target.kind else {
+            return Err(unsupported(target));
+        };
+        let element = self.shape(map.value.target)?;
+        let explicit = |key: &str| {
+            shape
+                .members
+                .iter()
+                .any(|other| matches!(&other.binding, Binding::Query(name) if name.as_ref() == key))
+        };
+        for (key, item) in super::map(target, value)? {
+            if explicit(key) {
+                continue;
+            }
+            let ShapeKind::List(list) = &element.kind else {
+                pairs.push((strict(key), Some(strict(super::text(element, item)?))));
+                continue;
+            };
+            let inner = self.shape(list.element.target)?;
+            for entry in super::list(element, item)? {
+                pairs.push((strict(key), Some(strict(super::text(inner, entry)?))));
+            }
+        }
+        Ok(())
+    }
+
+    fn scalar(
+        &self,
+        format: Option<TimestampFormat>,
+        target: ShapeId,
+        value: &Value,
+        slot: Slot,
+    ) -> Result<String, EncodeError> {
+        let target = self.shape(target)?;
+        Ok(match &target.kind {
+            ShapeKind::String | ShapeKind::Enum => {
+                let text = super::text(target, value)?;
+                if slot == Slot::Header && target.media_type.is_some() {
+                    aws_smithy_types::base64::encode(text)
+                } else {
+                    text.to_owned()
+                }
+            }
+            ShapeKind::Boolean => super::boolean(target, value)?.to_string(),
+            ShapeKind::Byte
+            | ShapeKind::Short
+            | ShapeKind::Integer
+            | ShapeKind::Long
+            | ShapeKind::IntEnum => super::integer(target, value)?.to_string(),
+            ShapeKind::Float => self.float32(super::float32(target, value)?),
+            ShapeKind::Double => self.float64(super::float64(target, value)?),
+            ShapeKind::Timestamp => {
+                let fallback = match slot {
+                    Slot::Header => Format::HttpDate,
+                    Slot::Label | Slot::Query => Format::DateTime,
+                };
+                let format = format
+                    .or(target.timestamp_format)
+                    .map_or(fallback, smithy_format);
+                super::timestamp(target, value)?
+                    .fmt(format)
+                    .map_err(|error| EncodeError::invalid(error.to_string()))?
+            }
+            ShapeKind::Blob if slot == Slot::Header => {
+                aws_smithy_types::base64::encode(super::blob(target, value)?)
+            }
+            _ => return Err(unsupported(target)),
+        })
+    }
+
+    fn float32(&self, value: f32) -> String {
+        if self.schema && value.is_finite() {
+            value.to_string()
+        } else {
+            Encoder::from(value).encode().to_owned()
+        }
+    }
+
+    fn float64(&self, value: f64) -> String {
+        if self.schema && value.is_finite() {
+            value.to_string()
+        } else {
+            Encoder::from(value).encode().to_owned()
+        }
+    }
+
+    fn header(
+        &self,
+        member: &MemberIr,
+        value: &Value,
+        headers: &mut HeaderMap,
+    ) -> Result<(), EncodeError> {
+        match &member.binding {
+            Binding::Header(name) => self.header_member(member, name, value, headers),
+            Binding::PrefixHeaders(prefix) => self.prefix_headers(member, prefix, value, headers),
+            _ => Ok(()),
+        }
+    }
+
+    fn value_error(&self, member: &MemberIr, place: &str, text: &str) -> EncodeError {
+        if self.schema {
+            EncodeError::Serde(SerdeError::invalid_input(format!(
+                "cannot serialize {} to {place}: invalid header value",
+                member.name
+            )))
+        } else {
+            EncodeError::Build(BuildError::invalid_field(
+                snake_case(&member.name),
+                format!("`{text}` cannot be used as a header value: failed to parse header value"),
+            ))
+        }
+    }
+
+    fn put(
+        &self,
+        member: &MemberIr,
+        place: &str,
+        name: HeaderName,
+        text: &str,
+        headers: &mut HeaderMap,
+    ) -> Result<(), EncodeError> {
+        let parsed =
+            HeaderValue::from_str(text).map_err(|_| self.value_error(member, place, text))?;
+        if self.schema {
+            headers.insert(name, parsed);
+        } else {
+            headers.append(name, parsed);
+        }
+        Ok(())
+    }
+
+    fn header_member(
+        &self,
+        member: &MemberIr,
+        name: &HeaderName,
+        value: &Value,
+        headers: &mut HeaderMap,
+    ) -> Result<(), EncodeError> {
+        let place = format!("header `{name}`");
+        let target = self.shape(member.target)?;
+        let ShapeKind::List(list) = &target.kind else {
+            let text = self.scalar(member.timestamp_format, member.target, value, Slot::Header)?;
+            return self.put(member, &place, name.clone(), &text, headers);
+        };
+        let element = self.shape(list.element.target)?;
+        let quoted = !matches!(element.kind, ShapeKind::Timestamp);
+        let texts = super::list(target, value)?
+            .iter()
+            .map(|item| {
+                let text = self.scalar(
+                    list.element.timestamp_format,
+                    list.element.target,
+                    item,
+                    Slot::Header,
+                )?;
+                Ok(if quoted {
+                    quote_header_value(text).into_owned()
+                } else {
+                    text
+                })
+            })
+            .collect::<Result<Vec<_>, EncodeError>>()?;
+        if self.schema || texts.is_empty() {
+            return self.put(member, &place, name.clone(), &texts.join(", "), headers);
+        }
+        texts
+            .iter()
+            .try_for_each(|text| self.put(member, &place, name.clone(), text, headers))
+    }
+
+    fn name_error(&self, member: &MemberIr, place: &str, key: &str) -> EncodeError {
+        if self.schema {
+            EncodeError::Serde(SerdeError::invalid_input(format!(
+                "cannot serialize {} to {place}: invalid header name",
+                member.name
+            )))
+        } else {
+            EncodeError::Build(BuildError::invalid_field(
+                snake_case(&member.name),
+                format!("`{key}` cannot be used as a header name: invalid HTTP header name"),
+            ))
+        }
+    }
+
+    fn prefix_headers(
+        &self,
+        member: &MemberIr,
+        prefix: &str,
+        value: &Value,
+        headers: &mut HeaderMap,
+    ) -> Result<(), EncodeError> {
+        let place = format!("headers with prefix `{prefix}`");
+        let target = self.shape(member.target)?;
+        let ShapeKind::Map(map) = &target.kind else {
+            return Err(unsupported(target));
+        };
+        let element = self.shape(map.value.target)?;
+        for (key, item) in super::map(target, value)? {
+            let name = HeaderName::try_from(format!("{prefix}{key}"))
+                .map_err(|_| self.name_error(member, &place, key))?;
+            self.put(member, &place, name, super::text(element, item)?, headers)?;
+        }
+        Ok(())
+    }
+
+    fn structured(&self) -> &'static str {
+        if self.service.protocol == RuntimeProtocol::RestXml {
+            "application/xml"
+        } else {
+            "application/json"
+        }
+    }
+
+    fn body(
+        &self,
+        operation: &OperationIr,
+        shape: &ShapeIr,
+        members: &Members<'_>,
+        parts: &mut RestParts,
+    ) -> Result<(), EncodeError> {
+        let payload = shape
+            .members
+            .iter()
+            .find(|member| member.binding == Binding::Payload);
+        let modeled = shape
+            .members
+            .iter()
+            .any(|member| member.binding == Binding::Document);
+        let (content_type, always_length) = match payload {
+            Some(member) => self.payload(member, value_of(members, member), &mut parts.body)?,
+            None if modeled => {
+                let document: Vec<(&MemberIr, &Value)> = members
+                    .iter()
+                    .filter(|(member, _)| member.binding == Binding::Document)
+                    .copied()
+                    .collect();
+                self.document(operation, &document, &mut parts.body)?;
+                (Some(self.structured()), true)
+            }
+            None => (None, false),
+        };
+        if let Some(content_type) = content_type
+            && !parts.headers.contains_key(CONTENT_TYPE)
+        {
+            parts
+                .headers
+                .insert(CONTENT_TYPE, HeaderValue::from_static(content_type));
+        }
+        if (always_length || !parts.body.is_empty()) && !parts.headers.contains_key(CONTENT_LENGTH)
+        {
+            parts
+                .headers
+                .insert(CONTENT_LENGTH, HeaderValue::from(parts.body.len()));
+        }
+        Ok(())
+    }
+
+    fn document(
+        &self,
+        operation: &OperationIr,
+        members: &Members<'_>,
+        body: &mut Vec<u8>,
+    ) -> Result<(), EncodeError> {
+        if self.service.protocol == RuntimeProtocol::RestXml {
+            super::xml::encode_root(self.service, operation, members, body)
+        } else {
+            super::json::encode_root(self.service, operation, members, body)
+        }
+    }
+
+    fn payload(
+        &self,
+        member: &MemberIr,
+        value: Option<&Value>,
+        body: &mut Vec<u8>,
+    ) -> Result<(Option<&'static str>, bool), EncodeError> {
+        let target = self.shape(member.target)?;
+        if matches!(target.kind, ShapeKind::Blob) {
+            if let Some(value) = value {
+                body.extend_from_slice(super::blob(target, value)?);
+            }
+            let sent = !self.schema || value.is_some();
+            return Ok((sent.then_some(OCTET_STREAM), sent));
+        }
+        if textual(&target.kind) {
+            if let Some(value) = value {
+                body.extend_from_slice(super::text(target, value)?.as_bytes());
+            }
+            return Ok(((!self.schema).then_some(TEXT_PLAIN), !self.schema));
+        }
+        let json = self.service.protocol != RuntimeProtocol::RestXml;
+        match value {
+            Some(value) if json => {
+                super::json::encode_payload(self.service, member, value, body)?;
+            }
+            Some(value) => super::xml::encode_payload(self.service, member, value, body)?,
+            None if json && !self.schema && matches!(target.kind, ShapeKind::Structure) => {
+                body.extend_from_slice(b"{}");
+            }
+            None => {}
+        }
+        Ok((Some(self.structured()), true))
+    }
+}

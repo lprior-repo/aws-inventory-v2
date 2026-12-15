@@ -4,9 +4,32 @@ use inventory_wire::{Binding, Services, ShapeKind, UriSegment};
 
 type TestResult<T> = Result<T, Box<dyn std::error::Error>>;
 
+fn ensure(condition: bool, label: &str) -> TestResult<()> {
+    if condition {
+        Ok(())
+    } else {
+        Err(format!("check failed: {label}").into())
+    }
+}
+
+fn same<T: PartialEq + std::fmt::Debug>(left: &T, right: &T, label: &str) -> TestResult<()> {
+    if left == right {
+        Ok(())
+    } else {
+        Err(format!("{label}: {left:?} != {right:?}").into())
+    }
+}
+
 fn catalog() -> TestResult<Catalog<'static>> {
-    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../catalog/aws-api.catalog");
-    let bytes: &'static [u8] = Box::leak(std::fs::read(path)?.into_boxed_slice());
+    static BYTES: std::sync::OnceLock<Result<Vec<u8>, String>> = std::sync::OnceLock::new();
+    let bytes = BYTES
+        .get_or_init(|| {
+            let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+                .join("../../catalog/aws-api.catalog");
+            std::fs::read(path).map_err(|error| error.to_string())
+        })
+        .as_ref()
+        .map_err(Clone::clone)?;
     Ok(Catalog::open(bytes)?)
 }
 
@@ -28,7 +51,7 @@ fn every_catalog_service_compiles_and_resolves_its_references() -> TestResult<()
             for segment in &operation.uri.segments {
                 if let UriSegment::Label { member, .. } = segment {
                     let member = input.member(*member).ok_or("label member absent")?;
-                    assert_eq!(member.binding, Binding::Label, "{name}.{}", operation.name);
+                    same(&member.binding, &Binding::Label, name)?;
                 }
             }
         }
@@ -36,9 +59,9 @@ fn every_catalog_service_compiles_and_resolves_its_references() -> TestResult<()
             for member in &shape.members {
                 ir.shape(member.target)?;
                 let (_, found) = shape.member_by_field(member.field).ok_or("field index")?;
-                assert_eq!(found.name, member.name);
+                same(&found.name, &member.name, name)?;
                 let (_, found) = shape.member_by_name(&member.name).ok_or("name index")?;
-                assert_eq!(found.field, member.field);
+                same(&found.field, &member.field, name)?;
             }
             match &shape.kind {
                 ShapeKind::List(list) => {
@@ -53,8 +76,8 @@ fn every_catalog_service_compiles_and_resolves_its_references() -> TestResult<()
         }
         compiled = compiled.checked_add(1).ok_or("count overflow")?;
     }
-    assert_eq!(compiled, services.len());
-    assert!(compiled > 300, "catalog holds {compiled} services");
+    same(&compiled, &services.len(), "compiled services")?;
+    ensure(compiled > 300, "catalog holds too few services")?;
     Ok(())
 }
 
@@ -71,12 +94,14 @@ fn protocol_selection_and_operation_shape_follow_the_runtime_catalog() -> TestRe
         ("s3", RuntimeProtocol::RestXml),
     ];
     for (service, protocol) in expected {
-        assert_eq!(services.get(service)?.protocol, protocol, "{service}");
+        same(&services.get(service)?.protocol, &protocol, service)?;
     }
     let lambda = services.get("lambda")?;
-    let operation = lambda.operation("GetFunction").ok_or("GetFunction absent")?;
-    assert_eq!(operation.method, http::Method::GET);
-    assert_eq!(operation.success_code, 200);
+    let operation = lambda
+        .operation("GetFunction")
+        .ok_or("GetFunction absent")?;
+    same(&operation.method, &http::Method::GET, "method")?;
+    same(&operation.success_code, &200, "success code")?;
     let input = lambda.shape(operation.input)?;
     let rendered = operation
         .uri
@@ -90,12 +115,29 @@ fn protocol_selection_and_operation_shape_follow_the_runtime_catalog() -> TestRe
                 .ok_or("label member absent"),
         })
         .collect::<Result<String, _>>()?;
-    assert_eq!(rendered, "/2015-03-31/functions/<FunctionName>");
-    let (_, qualifier) = input.member_by_name("Qualifier").ok_or("Qualifier absent")?;
-    assert_eq!(qualifier.binding, Binding::Query("Qualifier".into()));
+    same(
+        &rendered.as_str(),
+        &"/2015-03-31/functions/<FunctionName>",
+        "uri",
+    )?;
+    let (_, qualifier) = input
+        .member_by_name("Qualifier")
+        .ok_or("Qualifier absent")?;
+    same(
+        &qualifier.binding,
+        &Binding::Query("Qualifier".into()),
+        "Qualifier",
+    )?;
     let dynamodb = services.get("dynamodb")?;
-    assert_eq!(dynamodb.target_prefix.as_ref(), "DynamoDB_20120810");
-    assert!(services.get("absent-service").is_err());
+    same(
+        &dynamodb.target_prefix.as_ref(),
+        &"DynamoDB_20120810",
+        "target prefix",
+    )?;
+    ensure(
+        services.get("absent-service").is_err(),
+        "absent service resolved",
+    )?;
     Ok(())
 }
 
@@ -107,14 +149,18 @@ fn serde_dialect_table_names_catalog_services() -> TestResult<()> {
     let mut rows = 0_usize;
     for line in table.lines() {
         let (service, dialect) = line.split_once('\t').ok_or("dialect row without a tab")?;
-        assert!(matches!(dialect, "legacy" | "schema"), "{line}");
-        assert!(services.contains(service), "{service}");
-        assert_eq!(services.get(service)?.legacy, dialect == "legacy", "{service}");
+        ensure(matches!(dialect, "legacy" | "schema"), line)?;
+        ensure(services.contains(service), service)?;
+        same(
+            &services.get(service)?.legacy,
+            &(dialect == "legacy"),
+            service,
+        )?;
         rows = rows.checked_add(1).ok_or("count overflow")?;
     }
-    assert!(rows > 300, "dialect table holds {rows} services");
-    assert!(services.get("s3")?.legacy);
-    assert!(!services.get("lambda")?.legacy);
-    assert!(!services.get("cloudfront")?.legacy);
+    ensure(rows > 300, "dialect table holds too few services")?;
+    ensure(services.get("s3")?.legacy, "s3")?;
+    ensure(!services.get("lambda")?.legacy, "lambda")?;
+    ensure(!services.get("cloudfront")?.legacy, "cloudfront")?;
     Ok(())
 }

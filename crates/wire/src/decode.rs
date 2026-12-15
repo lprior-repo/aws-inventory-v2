@@ -1,11 +1,14 @@
+pub mod cbor;
 pub mod defaults;
 pub mod json;
+pub mod rest;
 pub mod xml;
 
 use inventory_core::record::{MemberExclusions, RecordError};
-use inventory_sdk_runtime::SdkServiceError;
+use inventory_sdk_runtime::{SdkServiceError, WireResponse};
 
 use crate::ir::{MemberIr, ServiceIr, ShapeId, ShapeIr, ShapeKind};
+use crate::mirror::Detail;
 use crate::{MAX_DEPTH, WireError};
 
 #[derive(Clone, Debug, thiserror::Error)]
@@ -45,11 +48,10 @@ impl DecodeError {
         }
     }
 
-    pub fn into_service_error(self) -> SdkServiceError {
+    pub fn into_service_error(self, response: WireResponse, legacy: bool) -> SdkServiceError {
         match self {
-            Self::Malformed(detail) => {
-                SdkServiceError::invalid_input(format!("response decode failure: {detail}"))
-            }
+            Self::Malformed(_) if legacy => response.undecodable(),
+            Self::Malformed(detail) => response.malformed(Box::new(Detail(detail))),
             Self::Record(error) => SdkServiceError::from_record_error(error),
             Self::Wire(error) => SdkServiceError::from(error),
             other => SdkServiceError::invalid_input(other.to_string()),
@@ -61,6 +63,7 @@ impl DecodeError {
 pub struct DecodeContext<'a> {
     pub service: &'a ServiceIr,
     pub exclusions: MemberExclusions,
+    pub plan: MemberExclusions,
 }
 
 impl<'a> DecodeContext<'a> {
@@ -68,7 +71,12 @@ impl<'a> DecodeContext<'a> {
         Self {
             service,
             exclusions,
+            plan: MemberExclusions::default(),
         }
+    }
+
+    pub fn with_plan(self, plan: MemberExclusions) -> Self {
+        Self { plan, ..self }
     }
 
     pub fn shape(&self, id: ShapeId) -> Result<&'a ShapeIr, DecodeError> {
@@ -76,7 +84,7 @@ impl<'a> DecodeContext<'a> {
     }
 
     pub fn excluded(&self, member: &MemberIr) -> bool {
-        self.exclusions.contains(member.field)
+        self.exclusions.contains(member.field) || self.plan.contains(member.field)
     }
 
     pub fn enter(&self, depth: usize) -> Result<(), DecodeError> {

@@ -60,9 +60,35 @@ pub fn wire_presence(
     )
 }
 
+pub(crate) const PRESENCE_INTERCEPTOR: &str = "inventory-wire-member-presence";
+
+pub(crate) fn scan(
+    protocol: WireProtocol,
+    names: &[String],
+    body: &[u8],
+    success: bool,
+) -> Result<Vec<bool>, BoxError> {
+    let mut present = match protocol {
+        WireProtocol::Json => json_members(body, names),
+        WireProtocol::Xml => xml_members(body, names, false),
+        WireProtocol::QueryXml => xml_members(body, names, true),
+    };
+    if protocol == WireProtocol::QueryXml && success && names.iter().any(|name| name == "Tags") {
+        let evidence = query_tags::scan(body)?;
+        for (name, found) in names.iter().zip(&mut present) {
+            match name.as_str() {
+                "Tags" => *found = evidence.tags,
+                "IsTruncated" => *found = evidence.truncated,
+                _ => {}
+            }
+        }
+    }
+    Ok(present)
+}
+
 impl Intercept for WirePresenceInterceptor {
     fn name(&self) -> &'static str {
-        "inventory-wire-member-presence"
+        PRESENCE_INTERCEPTOR
     }
 
     fn read_after_deserialization(
@@ -76,24 +102,12 @@ impl Intercept for WirePresenceInterceptor {
             .body()
             .bytes()
             .map_or(&[][..], |bytes| bytes);
-        let mut present = match self.protocol {
-            WireProtocol::Json => json_members(body, &self.names),
-            WireProtocol::Xml => xml_members(body, &self.names, false),
-            WireProtocol::QueryXml => xml_members(body, &self.names, true),
-        };
-        if self.protocol == WireProtocol::QueryXml
-            && self.names.iter().any(|name| name == "Tags")
-            && context.output_or_error().is_ok()
-        {
-            let evidence = query_tags::scan(body)?;
-            for (name, found) in self.names.iter().zip(&mut present) {
-                match name.as_str() {
-                    "Tags" => *found = evidence.tags,
-                    "IsTruncated" => *found = evidence.truncated,
-                    _ => {}
-                }
-            }
-        }
+        let present = scan(
+            self.protocol,
+            &self.names,
+            body,
+            context.output_or_error().is_ok(),
+        )?;
         match self.present.lock() {
             Ok(mut captured) => *captured = present,
             Err(poisoned) => *poisoned.into_inner() = present,

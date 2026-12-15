@@ -1,8 +1,8 @@
 use http::{HeaderName, Method};
 use inventory_core::catalog::runtime::RuntimeProtocol;
 use inventory_core::catalog::{
-    CompressionAlgorithm, HttpBinding, Member, Operation, SHAPE_KINDS, Service, Shape, Target,
-    WireTraits, XmlNamespace, kind_code,
+    CatalogError, CompressionAlgorithm, HttpBinding, Member, Operation, SHAPE_KINDS, Service,
+    Shape, Target, WireTraits, XmlNamespace, kind_code,
 };
 use inventory_core::record::Value;
 
@@ -70,6 +70,11 @@ impl Scope<'_> {
 }
 
 impl ServiceIr {
+    pub fn speaks(service: Service<'_>) -> Result<bool, CatalogError> {
+        let declared = service.protocols()?.collect::<Result<Vec<_>, _>>()?;
+        Ok(PROTOCOLS.iter().any(|(text, _)| declared.contains(text)))
+    }
+
     pub fn compile(service: Service<'_>) -> Result<Self, WireError> {
         let name = service.name()?;
         let (protocol_text, protocol) = protocol(service, name)?;
@@ -334,10 +339,7 @@ fn query_name(
     let base = xml_name.unwrap_or(name);
     let mut characters = base.chars();
     let capitalized = match characters.next() {
-        Some(first) => first
-            .to_uppercase()
-            .chain(characters)
-            .collect::<String>(),
+        Some(first) => first.to_uppercase().chain(characters).collect::<String>(),
         None => String::new(),
     };
     Some(capitalized.into_boxed_str())
@@ -349,12 +351,14 @@ fn binding(binding: HttpBinding<'_>, shape: &str, member: &str) -> Result<Bindin
         HttpBinding::Label => Binding::Label,
         HttpBinding::Query(name) => Binding::Query(name.into()),
         HttpBinding::QueryParams => Binding::QueryParams,
-        HttpBinding::Header(name) => Binding::Header(
-            HeaderName::from_bytes(name.as_bytes()).map_err(|_| WireError::Header {
-                shape: shape.into(),
-                member: member.into(),
-            })?,
-        ),
+        HttpBinding::Header(name) => {
+            Binding::Header(HeaderName::from_bytes(name.as_bytes()).map_err(|_| {
+                WireError::Header {
+                    shape: shape.into(),
+                    member: member.into(),
+                }
+            })?)
+        }
         HttpBinding::PrefixHeaders(prefix) => {
             Binding::PrefixHeaders(prefix.to_ascii_lowercase().into_boxed_str())
         }

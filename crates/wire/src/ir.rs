@@ -217,11 +217,10 @@ impl ShapeIr {
         name: &str,
         key: impl Fn(&'a MemberIr) -> &'a str,
     ) -> Option<(u32, &'a MemberIr)> {
-        let found = order
-            .binary_search_by(|position| self.member(*position).map_or("", &key).cmp(name))
-            .ok()?;
+        let found = order.partition_point(|position| self.member(*position).map_or("", &key) < name);
         let position = *order.get(found)?;
-        Some((position, self.member(position)?))
+        let member = self.member(position)?;
+        (key(member) == name).then_some((position, member))
     }
 }
 

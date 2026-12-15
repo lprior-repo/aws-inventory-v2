@@ -1,0 +1,191 @@
+use std::collections::BTreeMap;
+use std::time::Instant;
+
+use aws_credential_types::provider::ProvideCredentials;
+use bytes::Bytes;
+use http::{HeaderMap, Request};
+use inventory_core::catalog::runtime::RuntimeProtocol;
+use inventory_core::catalog::{Catalog, CatalogError};
+use inventory_core::record::{FieldId, Key, Record, Value};
+use inventory_sdk_runtime::{Context, Page, SdkServiceError, WireResponse, duration_ns};
+
+use crate::decode::rest::Response;
+use crate::decode::{DecodeContext, DecodeError, cbor, defaults, json, rest, xml};
+use crate::encode::{self, EncodeError};
+use crate::ir::{OperationIr, ServiceIr};
+use crate::services::{Call, Presence, Services};
+use crate::{WireError, error, request, sign};
+
+pub const INPUT_MAP: &str = "operation input must be a record map";
+pub const UNKNOWN_FIELD: &str = "operation input contains an unknown field";
+
+pub fn supports(catalog: Catalog<'_>, service: &str, operation: &str) -> bool {
+    declared(catalog, service, operation).unwrap_or(false)
+}
+
+fn declared(catalog: Catalog<'_>, service: &str, operation: &str) -> Result<bool, CatalogError> {
+    let Some(service) = catalog.service(service)? else {
+        return Ok(false);
+    };
+    if !ServiceIr::speaks(service)? {
+        return Ok(false);
+    }
+    let mut operations = service.operations()?;
+    operations.try_fold(false, |found, candidate| {
+        Ok::<_, CatalogError>(found || candidate?.name()? == operation)
+    })
+}
+
+pub async fn invoke(
+    services: &Services,
+    context: &Context,
+    service: &str,
+    operation: &str,
+    input: Value,
+) -> Result<Page, SdkServiceError> {
+    let call = services.call(service, operation).map_err(unsupported)?;
+    let request = prepare(&call, context, &input)?;
+    let region = context.region().as_ref().to_owned();
+    let provider = context.credentials_provider();
+    let signed = async {
+        let credentials = provider
+            .provide_credentials()
+            .await
+            .map_err(|error| SdkServiceError::dispatch_failure(Box::new(error)))?;
+        let mut request = request;
+        sign::sign(call.service, &region, credentials, &mut request)
+            .map_err(SdkServiceError::dispatch_failure)?;
+        Ok(request)
+    };
+    let response = context.send_signed(signed).await?;
+    finish(&call, context, response)
+}
+
+fn unsupported(failure: WireError) -> SdkServiceError {
+    match failure {
+        WireError::UnknownService { service } | WireError::Protocol { service } => {
+            SdkServiceError::invalid_input(format!("unsupported AWS SDK service {service}"))
+        }
+        WireError::UnknownOperation { service, operation } => SdkServiceError::invalid_input(
+            format!("unsupported operation {operation} for {service}"),
+        ),
+        other => SdkServiceError::from(other),
+    }
+}
+
+fn prepare(
+    call: &Call<'_>,
+    context: &Context,
+    input: &Value,
+) -> Result<Request<Bytes>, SdkServiceError> {
+    let Value::Map(fields) = input else {
+        return Err(SdkServiceError::invalid_input(INPUT_MAP));
+    };
+    let shape = call.service.shape(call.operation.input)?;
+    let members =
+        encode::members(shape, fields, UNKNOWN_FIELD).map_err(EncodeError::into_service_error)?;
+    let endpoint = context.endpoint_url().ok_or(WireError::MissingEndpoint)?;
+    request::build(call.service, call.operation, &members, endpoint)
+        .map_err(EncodeError::into_service_error)
+}
+
+fn finish(
+    call: &Call<'_>,
+    context: &Context,
+    response: WireResponse,
+) -> Result<Page, SdkServiceError> {
+    let complete = response.body_complete();
+    let status = response.status();
+    if (!(200..300).contains(&status) && status != call.operation.success_code)
+        || error::forced(call.service, response.body())
+    {
+        let failure = error::service_error(call.service, call.operation, response);
+        return Err(failure.with_decode_ns(elapsed(complete)));
+    }
+    let headers = response.headers();
+    let decoder = DecodeContext::new(call.service, context.exclusions()).with_plan(call.exclusions);
+    let legacy = call.service.legacy;
+    let decoded = match decode(&decoder, call.operation, status, &headers, response.body()) {
+        Err(failure @ DecodeError::Malformed(_)) => {
+            let failure = failure.into_service_error(response, legacy);
+            return Err(failure.with_decode_ns(elapsed(complete)));
+        }
+        other => other,
+    };
+    let version = response.http_version();
+    let (response, absent) = match call.presence {
+        Some(presence) => {
+            let (response, present) = response
+                .presence(presence.protocol, &presence.names)
+                .map_err(|failure| failure.with_decode_ns(elapsed(complete)))?;
+            (response, missing(presence, &present))
+        }
+        None => (response, Vec::new()),
+    };
+    let record = decoded
+        .map_err(|failure| failure.into_service_error(response, legacy))
+        .and_then(|fields| convert(&decoder, call.operation, fields, &absent))
+        .map_err(|failure| failure.with_decode_ns(elapsed(complete)))?;
+    Ok(Page::new(record, headers, version).with_decode_ns(elapsed(complete)))
+}
+
+fn missing(presence: &Presence, present: &[bool]) -> Vec<FieldId> {
+    presence
+        .members
+        .iter()
+        .filter(|(_, index)| !present.get(*index).copied().unwrap_or(false))
+        .map(|(field, _)| *field)
+        .collect()
+}
+
+fn convert(
+    decoder: &DecodeContext<'_>,
+    operation: &OperationIr,
+    mut fields: BTreeMap<Key, Value>,
+    absent: &[FieldId],
+) -> Result<Record, SdkServiceError> {
+    for field in absent {
+        fields.remove(&Key::Field(*field));
+    }
+    let shape = decoder
+        .shape(operation.output)
+        .map_err(|failure| SdkServiceError::internal(failure.to_string()))?;
+    defaults::fill_except(decoder, shape, &mut fields, 0, absent).map_err(
+        |failure| match failure {
+            DecodeError::Record(failure) => SdkServiceError::from_record_error(failure),
+            DecodeError::Wire(failure) => SdkServiceError::from(failure),
+            other => SdkServiceError::invalid_input(other.to_string()),
+        },
+    )?;
+    Record::encode(&Value::Map(fields)).map_err(SdkServiceError::from_record_error)
+}
+
+fn decode(
+    decoder: &DecodeContext<'_>,
+    operation: &OperationIr,
+    status: u16,
+    headers: &HeaderMap,
+    body: &[u8],
+) -> Result<BTreeMap<Key, Value>, DecodeError> {
+    match decoder.service.protocol {
+        RuntimeProtocol::RestJson1 | RuntimeProtocol::RestXml => {
+            let response = Response {
+                status,
+                headers,
+                body,
+            };
+            rest::decode_root(decoder, operation, &response)
+        }
+        RuntimeProtocol::AwsJson10 | RuntimeProtocol::AwsJson11 => {
+            json::decode_root(decoder, operation, body)
+        }
+        RuntimeProtocol::AwsQuery | RuntimeProtocol::Ec2Query => {
+            xml::decode_root(decoder, operation, body)
+        }
+        RuntimeProtocol::RpcV2Cbor => cbor::decode_root(decoder, operation, body),
+    }
+}
+
+fn elapsed(complete: Option<Instant>) -> Option<u64> {
+    complete.map(|at| duration_ns(at.elapsed()))
+}
