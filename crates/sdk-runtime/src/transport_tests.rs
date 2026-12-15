@@ -757,7 +757,7 @@ fn connection_limit_is_optional_and_validated_when_set() -> TestResult {
     Ok(())
 }
 
-#[tokio::test(start_paused = true)]
+#[tokio::test]
 async fn delayed_local_admission_does_not_consume_connection_deadline() -> TestResult {
     use std::time::Duration;
 
@@ -772,6 +772,7 @@ async fn delayed_local_admission_does_not_consume_connection_deadline() -> TestR
     let uri: http::Uri = format!("http://{address}/").parse()?;
     let _request = idle.begin_request(format!("http://{address}").into());
     let held = connector.call(uri.clone()).await?;
+    tokio::time::pause();
     let waiting = connector.call(uri);
     tokio::pin!(waiting);
     tokio::select! {
@@ -780,6 +781,7 @@ async fn delayed_local_admission_does_not_consume_connection_deadline() -> TestR
         () = tokio::task::yield_now() => {}
     }
     tokio::time::advance(Duration::from_millis(40)).await;
+    tokio::time::resume();
     drop(held);
     let admitted = timeout(Duration::from_secs(1), &mut waiting).await??;
     let (first, _) = timeout(Duration::from_secs(1), listener.accept()).await??;
