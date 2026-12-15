@@ -102,7 +102,7 @@ impl Service<Uri> for LimitedTcpConnector {
             } else {
                 None
             };
-            let stream = connect_tcp(&mut inner, uri).await?.into_inner();
+            let stream = Socket::adopt(connect_tcp(&mut inner, uri).await?.into_inner()).await?;
             deadline::enter(deadline::Phase::Tls);
             telemetry.opened();
             let lifecycle = idle
@@ -133,7 +133,7 @@ impl Service<Uri> for LimitedTcpConnector {
 }
 
 pub(super) struct CountingStream {
-    pub(super) inner: TcpStream,
+    pub(super) inner: Socket,
     pub(super) telemetry: Arc<SocketTelemetry>,
     pub(super) lifecycle: Option<Arc<ConnectionState>>,
     pub(super) marker: Option<ConnectionMarker>,
@@ -195,7 +195,7 @@ fn ensure_connection_open(state: &ConnectionState) -> io::Result<()> {
 impl CountingStream {
     fn write_with(
         &mut self,
-        write: impl FnOnce(Pin<&mut TcpStream>) -> Poll<io::Result<usize>>,
+        write: impl FnOnce(Pin<&mut Socket>) -> Poll<io::Result<usize>>,
     ) -> Poll<io::Result<usize>> {
         if let Some(state) = self.lifecycle.as_ref()
             && let Err(error) = ensure_connection_open(state)
@@ -852,3 +852,5 @@ impl<T: Write + Unpin> Write for ConnectionWithInfo<T> {
 
 #[cfg(test)]
 mod route_tests;
+mod stream;
+pub(super) use stream::Socket;

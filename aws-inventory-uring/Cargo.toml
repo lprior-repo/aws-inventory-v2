@@ -24,7 +24,7 @@ rustix = { version = "1", features = ["fs", "net", "param", "thread", "time"] }
 libc = "0.2"
 socket2 = "0.6"
 
-rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
+rustls = { version = "0.23", default-features = false, features = ["aws_lc_rs", "std", "tls12"] }
 rustls-native-certs = "0.8"
 rustls-pki-types = { version = "1", features = ["std"] }
 webpki-roots = "1"

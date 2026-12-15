@@ -181,31 +181,15 @@ fn parse_classical_tls_env(value: Option<&str>) -> bool {
 }
 
 fn build_crypto_provider(classical_tls: bool) -> CryptoProvider {
-    #[cfg(feature = "aws-lc-rs")]
-    {
-        let mut provider = rustls::crypto::aws_lc_rs::default_provider();
-        if classical_tls {
-            provider.kx_groups = vec![
-                rustls::crypto::aws_lc_rs::kx_group::X25519,
-                rustls::crypto::aws_lc_rs::kx_group::SECP256R1,
-                rustls::crypto::aws_lc_rs::kx_group::SECP384R1,
-            ];
-        }
-        provider
+    let mut provider = rustls::crypto::aws_lc_rs::default_provider();
+    if classical_tls {
+        provider.kx_groups = vec![
+            rustls::crypto::aws_lc_rs::kx_group::X25519,
+            rustls::crypto::aws_lc_rs::kx_group::SECP256R1,
+            rustls::crypto::aws_lc_rs::kx_group::SECP384R1,
+        ];
     }
-    #[cfg(not(feature = "aws-lc-rs"))]
-    {
-        #[allow(deprecated)]
-        let mut provider = rustls::crypto::ring::default_provider();
-        if classical_tls {
-            provider.kx_groups = vec![
-                rustls::crypto::ring::kx_group::X25519,
-                rustls::crypto::ring::kx_group::SECP256R1,
-                rustls::crypto::ring::kx_group::SECP384R1,
-            ];
-        }
-        provider
-    }
+    provider
 }
 
 fn build_root_store(options: &TlsConfigOptions) -> Result<RootCertStore, TlsError> {
