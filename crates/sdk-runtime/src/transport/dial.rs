@@ -148,7 +148,7 @@ impl Turnstile {
             let registered = {
                 let mut state = lock(&self.state);
                 if state.demand_total < MAX_TURN_QUEUE {
-                    let id = Self::origin_id(&mut state, Arc::clone(&origin));
+                    let id = Self::origin_id(&mut state, &origin);
                     if Self::adjust_demand(&mut state, id, true) {
                         state.demand_total = state.demand_total.saturating_add(1);
                         Some(id)
@@ -170,8 +170,8 @@ impl Turnstile {
         }
     }
 
-    fn origin_id(state: &mut TurnState, name: Arc<str>) -> usize {
-        if let Some(id) = state.interned.get(&name) {
+    fn origin_id(state: &mut TurnState, name: &Arc<str>) -> usize {
+        if let Some(id) = state.interned.get(name) {
             return *id;
         }
         let id = match state.vacant.pop() {
@@ -181,10 +181,10 @@ impl Turnstile {
                 state.origins.len().saturating_sub(1)
             }
         };
-        state.interned.insert(Arc::clone(&name), id);
+        state.interned.insert(Arc::clone(name), id);
         if let Some(origin) = state.origins.get_mut(id) {
             *origin = Some(OriginQueue {
-                name,
+                name: Arc::clone(name),
                 head: None,
                 tail: BTreeMap::new(),
                 demand: 0,
@@ -245,8 +245,8 @@ impl Turnstile {
         let mut tickets = Vec::with_capacity(8_000);
         for sequence in 0..8_000_u64 {
             let origin = Arc::<str>::from(format!("bench-origin-{}", sequence % 4_000));
-            let demand = turn.register(Arc::clone(&origin)).await;
-            tickets.push(turn.enqueue(origin).await);
+            let demand = turn.register(origin).await;
+            tickets.push(demand.enqueue().await);
             demand.finish();
         }
         let mut checksum = 0_u64;
@@ -257,15 +257,17 @@ impl Turnstile {
         }
         checksum
     }
+}
 
-    async fn enqueue(self: &Arc<Self>, origin: Arc<str>) -> TurnWaiter {
+impl DemandWaiter {
+    async fn enqueue(&self) -> TurnWaiter {
         let notify = Arc::new(Notify::new());
+        let id = self.origin_id;
         loop {
-            let space = self.space.notified();
+            let space = self.turn.space.notified();
             let enqueued = {
-                let mut state = lock(&self.state);
+                let mut state = lock(&self.turn.state);
                 if state.queued < MAX_TURN_QUEUE {
-                    let id = Self::origin_id(&mut state, Arc::clone(&origin));
                     let sequence = state.next_sequence;
                     state.next_sequence = state.next_sequence.saturating_add(1);
                     if let Some(Some(queue)) = state.origins.get_mut(id) {
@@ -277,8 +279,8 @@ impl Turnstile {
                             queue.tail.insert(sequence, Arc::clone(&notify));
                         }
                         state.queued = state.queued.saturating_add(1);
-                        Self::dispatch(&mut state);
-                        Some((id, sequence))
+                        Turnstile::dispatch(&mut state);
+                        Some(sequence)
                     } else {
                         None
                     }
@@ -286,11 +288,11 @@ impl Turnstile {
                     None
                 }
             };
-            if let Some((origin_id, sequence)) = enqueued {
+            if let Some(sequence) = enqueued {
                 return TurnWaiter {
-                    turn: Arc::clone(self),
+                    turn: Arc::clone(&self.turn),
                     notify,
-                    origin_id,
+                    origin_id: id,
                     sequence,
                     active: true,
                 };
@@ -298,7 +300,9 @@ impl Turnstile {
             space.await;
         }
     }
+}
 
+impl Turnstile {
     fn dispatch(state: &mut TurnState) {
         if state.owner.is_some() {
             return;
@@ -773,7 +777,7 @@ impl DialGate {
         };
         // From here the slot releases its place if this future is dropped.
         let mut slot = DialSlot {
-            origin: Arc::clone(&origin),
+            origin,
             started: false,
             settled: false,
             wait: Duration::ZERO,
@@ -785,7 +789,7 @@ impl DialGate {
             }
             Protocol::Unknown | Protocol::Http1 { .. } => {}
         }
-        let turn = self.turn.enqueue(Arc::clone(&origin.name)).await;
+        let turn = demand.enqueue().await;
         turn.wait().await;
         let now = Instant::now();
         let waiting = self.turn.waiting();

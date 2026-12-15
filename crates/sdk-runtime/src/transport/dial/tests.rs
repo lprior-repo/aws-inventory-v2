@@ -33,13 +33,14 @@ async fn fill_pace(gate: &DialGate) {
 #[tokio::test(start_paused = true)]
 async fn cancelled_head_and_tail_leave_the_oldest_survivor_after_origin_reuse() -> TestResult {
     let turn = Arc::new(super::Turnstile::default());
-    let owner = turn.enqueue("released".into()).await;
+    let ticket = async |name: &'static str| turn.register(name.into()).await.enqueue().await;
+    let owner = ticket("released").await;
     owner.wait().await;
-    let head = turn.enqueue("busy".into()).await;
-    let other = turn.enqueue("other".into()).await;
-    let survivor = turn.enqueue("busy".into()).await;
-    let tail = turn.enqueue("busy".into()).await;
-    let last = turn.enqueue("busy".into()).await;
+    let head = ticket("busy").await;
+    let other = ticket("other").await;
+    let survivor = ticket("busy").await;
+    let tail = ticket("busy").await;
+    let last = ticket("busy").await;
     drop(tail);
     drop(head);
     drop(owner);
@@ -60,8 +61,8 @@ async fn ordered_index_dispatches_eight_thousand_tickets_across_four_thousand_or
     let mut tickets = Vec::with_capacity(8_000);
     for sequence in 0..8_000_u64 {
         let origin = Arc::<str>::from(format!("origin-{}", sequence % 4_000));
-        let demand = turn.register(Arc::clone(&origin)).await;
-        tickets.push(turn.enqueue(origin).await);
+        let demand = turn.register(origin).await;
+        tickets.push(demand.enqueue().await);
         demand.finish();
     }
     let mut observed = Vec::with_capacity(8_000);
@@ -80,9 +81,9 @@ async fn ordered_index_dispatches_eight_thousand_tickets_across_four_thousand_or
 #[tokio::test]
 async fn cancellation_preserves_registration_accounting_and_reuses_origin_slots() -> TestResult {
     let turn = Arc::new(super::Turnstile::default());
-    let blocker = turn.enqueue(Arc::<str>::from("blocker")).await;
+    let blocker = turn.register("blocker".into()).await.enqueue().await;
     let demand = turn.register(Arc::<str>::from("cancelled")).await;
-    let queued = turn.enqueue(Arc::<str>::from("cancelled")).await;
+    let queued = demand.enqueue().await;
     drop(queued);
     ensure(
         super::lock(&turn.state).demand_total == 1,
@@ -91,7 +92,7 @@ async fn cancellation_preserves_registration_accounting_and_reuses_origin_slots(
     demand.finish();
     blocker.finish();
     let live = turn.register(Arc::<str>::from("live")).await;
-    let served = turn.enqueue(Arc::<str>::from("live")).await;
+    let served = live.enqueue().await;
     served.wait().await;
     ensure(
         super::lock(&turn.state).demand_total == 1,
