@@ -1,4 +1,4 @@
-use super::{Phase, connect, enter, record};
+use super::{Handshake, Phase, connect, connect_timed, enter, record};
 use crate::stats::{SharedStatistics, SocketTelemetry};
 use crate::transport::{HttpClientOptions, build_sdk_client};
 use aws_smithy_runtime_api::client::http::HttpConnector;
@@ -35,6 +35,31 @@ async fn concurrent_attempts_keep_independent_phases_and_one_deadline() {
     assert_eq!(tcp, Err(Phase::Tcp));
     assert_eq!(tls, Err(Phase::Tls));
     assert_eq!(start.elapsed(), budget);
+}
+
+#[tokio::test(start_paused = true)]
+async fn finished_dial_reports_its_tcp_and_tls_time() {
+    let budget = Duration::from_secs(3);
+    let dialed = connect_timed(budget, async {
+        enter(Phase::Dns);
+        sleep(Duration::from_millis(100)).await;
+        enter(Phase::Tcp);
+        sleep(Duration::from_millis(40)).await;
+        enter(Phase::Tls);
+        sleep(Duration::from_millis(300)).await;
+    })
+    .await;
+    let expected = Handshake {
+        tcp: Duration::from_millis(40),
+        tls: Duration::from_millis(300),
+    };
+    assert_eq!(dialed, Ok(((), Some(expected))));
+    let plain = connect_timed(budget, async {
+        enter(Phase::Tcp);
+        sleep(Duration::from_millis(40)).await;
+    })
+    .await;
+    assert_eq!(plain, Ok(((), None)));
 }
 
 #[test]

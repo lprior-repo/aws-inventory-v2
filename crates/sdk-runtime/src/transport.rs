@@ -65,6 +65,7 @@ mod demand;
 mod dial;
 mod dns;
 mod socket;
+mod wire;
 type HyperTcpConnector = hyper_util::client::legacy::connect::HttpConnector<
     dns::SharedResolver<hyper_util::client::legacy::connect::dns::GaiResolver>,
 >;
@@ -293,7 +294,8 @@ fn tls_config(options: &HttpClientOptions) -> Result<rustls::ClientConfig, ApiEr
             ));
         }
     }
-    let mut config = rustls::ClientConfig::builder()
+    let key_exchange = std::env::var(wire::KEY_EXCHANGE_VARIABLE).ok();
+    let mut config = wire::tls_builder(key_exchange.as_deref())?
         .with_root_certificates(roots)
         .with_no_client_auth();
     config.resumption = rustls::client::Resumption::in_memory_sessions(TLS_SESSION_CACHE_ENTRIES);
@@ -386,6 +388,7 @@ impl HttpConnector for SdkConnector {
                 let client = factory.shared.get_or_init(|| factory.build(None));
                 (std::borrow::Cow::Borrowed(client), None)
             };
+            wire::trim(request.headers_mut());
             request
                 .headers_mut()
                 .entry(ACCEPT_ENCODING)

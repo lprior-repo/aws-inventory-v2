@@ -15,13 +15,12 @@
 //!
 //! Nothing here delays a request that can use a pooled connection. Hyper
 //! polls the pool before it polls the connector.
-use std::cmp::Reverse;
-use std::collections::{BinaryHeap, HashMap};
+use std::collections::HashMap;
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use tokio::sync::Notify;
+use tokio::sync::{Notify, Semaphore};
 use tokio::time::Instant;
 
 use super::lock;
@@ -35,9 +34,8 @@ const HTTP2_HANDOFF: Duration = Duration::from_millis(100);
 /// The kernel retransmits an unanswered SYN after one second. A TCP connect
 /// that takes this long lost at least one.
 pub(super) const SLOW_CONNECT: Duration = Duration::from_millis(900);
-/// Two traced sweeps sustained about 2,600 new connections per second before
-/// any SYN was retransmitted.
-const INITIAL_RATE: u32 = 2_000;
+const TLS_STALL: Duration = Duration::from_millis(150);
+const INITIAL_RATE: u32 = 500;
 const MIN_RATE: u32 = 250;
 const MAX_RATE: u32 = 32_000;
 /// Dials that may leave together after an idle spell.
@@ -47,9 +45,8 @@ const EPOCH: Duration = Duration::from_millis(250);
 /// enough for dials sent at that rate to report back.
 const HOLD: Duration = Duration::from_secs(2);
 const MAX_ORIGINS: usize = 65_536;
-/// Departures handed back by abandoned dials that the pace still remembers.
-const MAX_RETURNED: usize = 4_096;
-/// Optional starting rate in dials per second, for a measured network.
+const TIMER_TICK: Duration = Duration::from_millis(1);
+/// Optional fixed rate in dials per second, for a measured network.
 pub(super) const RATE_VARIABLE: &str = "INVENTORY_DIAL_RATE";
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -94,31 +91,30 @@ struct Mix {
 
 struct Pace {
     rate: u32,
+    pinned: bool,
+    probing: bool,
     next: Instant,
     epoch: Instant,
     connected: u32,
     slow: u32,
     limited: bool,
     hold_until: Instant,
-    /// Reserved departures whose dials were dropped while they waited. The
-    /// path tolerates a fixed number of new connections per second, so an
-    /// unused departure goes to the next dial instead of being lost.
-    returned: BinaryHeap<Reverse<Instant>>,
     left: u32,
     abandoned: u32,
 }
 
 impl Pace {
-    fn new(rate: u32, now: Instant) -> Self {
+    fn new(rate: u32, pinned: bool, now: Instant) -> Self {
         let mut pace = Self {
             rate: rate.clamp(MIN_RATE, MAX_RATE),
+            pinned,
+            probing: true,
             next: now,
             epoch: now,
             connected: 0,
             slow: 0,
             limited: false,
             hold_until: now,
-            returned: BinaryHeap::new(),
             left: 0,
             abandoned: 0,
         };
@@ -146,15 +142,8 @@ impl Pace {
         if now.saturating_duration_since(self.epoch) < EPOCH {
             return;
         }
-        let tolerated = self.connected.checked_div(32).unwrap_or(0).max(2);
         let before = self.rate;
-        if self.slow >= tolerated {
-            self.rate = self.rate.checked_div(2).unwrap_or(MIN_RATE).max(MIN_RATE);
-            self.hold_until = now.checked_add(HOLD).unwrap_or(now);
-        } else if self.limited && now >= self.hold_until {
-            let step = self.rate.checked_div(8).unwrap_or(0);
-            self.rate = self.rate.saturating_add(step).min(MAX_RATE);
-        }
+        self.adjust(now);
         if self.rate != before {
             tracing::trace!(target: "inventory_sched", kind = "dial_rate", rate = self.rate,
                 previous = before, connected = self.connected, slow = self.slow);
@@ -174,31 +163,34 @@ impl Pace {
         self.abandoned = 0;
     }
 
-    fn reserve(&mut self, now: Instant, mix: &Mix) -> Instant {
-        self.roll(now, mix);
-        self.left = self.left.saturating_add(1);
-        // A returned departure that has already passed is spent capacity.
-        while let Some(Reverse(slot)) = self.returned.pop() {
-            if slot >= now {
-                self.limited = true;
-                return slot;
-            }
+    fn adjust(&mut self, now: Instant) {
+        if self.pinned || now < self.hold_until {
+            return;
         }
-        let slot = self.next.max(self.earliest(now));
-        self.next = slot.checked_add(self.interval()).unwrap_or(slot);
-        if slot > now {
-            self.limited = true;
+        let tolerated = self.connected.checked_div(32).unwrap_or(0).max(2);
+        if self.slow >= tolerated {
+            self.rate = self.rate.checked_div(2).unwrap_or(MIN_RATE).max(MIN_RATE);
+            self.hold_until = now.checked_add(HOLD).unwrap_or(now);
+            self.probing = false;
+        } else if self.limited {
+            let divisor = if self.probing { 4 } else { 8 };
+            let step = self.rate.checked_div(divisor).unwrap_or(0);
+            self.rate = self.rate.saturating_add(step).min(MAX_RATE);
         }
-        slot
     }
 
-    /// Take back the departure of a dial that was dropped before it left.
-    fn give_back(&mut self, slot: Instant) {
-        self.left = self.left.saturating_sub(1);
-        self.abandoned = self.abandoned.saturating_add(1);
-        if self.returned.len() < MAX_RETURNED {
-            self.returned.push(Reverse(slot));
+    fn departure(&mut self, now: Instant, mix: &Mix) -> Instant {
+        self.roll(now, mix);
+        let at = self.next.max(self.earliest(now));
+        if at > now {
+            self.limited = true;
         }
+        at
+    }
+
+    fn depart(&mut self, at: Instant) {
+        self.left = self.left.saturating_add(1);
+        self.next = at.checked_add(self.interval()).unwrap_or(at);
     }
 
     fn sample(&mut self, now: Instant, slow: bool, mix: &Mix) {
@@ -208,41 +200,52 @@ impl Pace {
             self.slow = self.slow.saturating_add(1);
         }
     }
+
+    fn stalled(&mut self, now: Instant, mix: &Mix) {
+        self.roll(now, mix);
+        self.slow = self.slow.saturating_add(1);
+    }
 }
 
 pub(super) struct DialGate {
     origins: Mutex<HashMap<Box<str>, Arc<Origin>>>,
     pace: Mutex<Pace>,
+    turn: Semaphore,
     mix: Arc<Mix>,
 }
 
-/// Returns a reserved departure to the pace unless the dial leaves on it.
-struct Departure<'a> {
+struct Waiting<'a> {
     pace: &'a Mutex<Pace>,
-    slot: Option<Instant>,
+    left: bool,
 }
 
-impl Drop for Departure<'_> {
+impl Drop for Waiting<'_> {
     fn drop(&mut self) {
-        if let Some(slot) = self.slot.take() {
-            lock(self.pace).give_back(slot);
+        if !self.left {
+            let mut pace = lock(self.pace);
+            pace.abandoned = pace.abandoned.saturating_add(1);
         }
     }
 }
 
 impl DialGate {
     pub(super) fn new() -> Self {
-        let rate = std::env::var(RATE_VARIABLE)
+        let pinned = std::env::var(RATE_VARIABLE)
             .ok()
-            .and_then(|value| value.trim().parse::<u32>().ok())
-            .unwrap_or(INITIAL_RATE);
-        Self::with_rate(rate)
+            .and_then(|value| value.trim().parse::<u32>().ok());
+        Self::with_pace(pinned.unwrap_or(INITIAL_RATE), pinned.is_some())
     }
 
+    #[cfg(test)]
     pub(super) fn with_rate(rate: u32) -> Self {
+        Self::with_pace(rate, false)
+    }
+
+    fn with_pace(rate: u32, pinned: bool) -> Self {
         Self {
             origins: Mutex::default(),
-            pace: Mutex::new(Pace::new(rate, Instant::now())),
+            pace: Mutex::new(Pace::new(rate, pinned, Instant::now())),
+            turn: Semaphore::new(1),
             mix: Arc::default(),
         }
     }
@@ -306,16 +309,19 @@ impl DialGate {
         if multiplexed {
             tokio::time::sleep(HTTP2_HANDOFF).await;
         }
+        let mut waiting = Waiting {
+            pace: &self.pace,
+            left: false,
+        };
+        let turn = self.turn.acquire().await;
         let now = Instant::now();
-        let departure = lock(&self.pace).reserve(now, &self.mix);
-        if departure > now {
-            let mut reserved = Departure {
-                pace: &self.pace,
-                slot: Some(departure),
-            };
-            tokio::time::sleep_until(departure).await;
-            reserved.slot = None;
+        let at = lock(&self.pace).departure(now, &self.mix);
+        if at.saturating_duration_since(now) >= TIMER_TICK {
+            tokio::time::sleep_until(at).await;
         }
+        lock(&self.pace).depart(at);
+        waiting.left = true;
+        drop(turn);
         slot.started = true;
         slot
     }
@@ -323,6 +329,17 @@ impl DialGate {
     /// Record one finished TCP connect, or one dial that outlived its budget.
     pub(super) fn sample(&self, slow: bool) {
         lock(&self.pace).sample(Instant::now(), slow, &self.mix);
+    }
+
+    pub(super) fn handshake(&self, tcp: Duration, tls: Duration) {
+        if tls >= tcp.saturating_mul(2).saturating_add(TLS_STALL) {
+            lock(&self.pace).stalled(Instant::now(), &self.mix);
+        }
+    }
+
+    #[cfg(test)]
+    pub(super) fn pinned(rate: u32) -> Self {
+        Self::with_pace(rate, true)
     }
 
     #[cfg(test)]

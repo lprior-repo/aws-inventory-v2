@@ -16,6 +16,14 @@ pub(super) enum Phase {
 struct Setup {
     phase: Cell<Phase>,
     retry_until: Cell<Option<tokio::time::Instant>>,
+    tcp_at: Cell<Option<tokio::time::Instant>>,
+    tls_at: Cell<Option<tokio::time::Instant>>,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(super) struct Handshake {
+    pub(super) tcp: Duration,
+    pub(super) tls: Duration,
 }
 
 tokio::task_local! {
@@ -27,7 +35,15 @@ tokio::task_local! {
 pub(super) fn enter(phase: Phase) {
     // The resolver and TCP connector also run independently in tests.
     SETUP
-        .try_with(|state| state.phase.set(phase))
+        .try_with(|state| {
+            state.phase.set(phase);
+            let now = Some(tokio::time::Instant::now());
+            match phase {
+                Phase::Dns => {}
+                Phase::Tcp => state.tcp_at.set(now),
+                Phase::Tls => state.tls_at.set(now),
+            }
+        })
         .unwrap_or_default();
 }
 
@@ -68,20 +84,42 @@ pub(super) async fn connect<T>(
     budget: Duration,
     attempt: impl Future<Output = T>,
 ) -> Result<T, Phase> {
+    connect_timed(budget, attempt)
+        .await
+        .map(|(output, _)| output)
+}
+
+pub(super) async fn connect_timed<T>(
+    budget: Duration,
+    attempt: impl Future<Output = T>,
+) -> Result<(T, Option<Handshake>), Phase> {
     let retry_until = budget
         .checked_sub(RECOVERY_DELAY.saturating_add(super::DEFAULT_CONNECT_TIMEOUT))
         .and_then(|spare| tokio::time::Instant::now().checked_add(spare));
     let setup = Setup {
         phase: Cell::new(Phase::Tcp),
         retry_until: Cell::new(retry_until),
+        tcp_at: Cell::new(None),
+        tls_at: Cell::new(None),
     };
     SETUP
         .scope(setup, async {
-            tokio::time::timeout(budget, attempt)
+            let output = tokio::time::timeout(budget, attempt)
                 .await
-                .map_err(|_| SETUP.with(|state| state.phase.get()))
+                .map_err(|_| SETUP.with(|state| state.phase.get()))?;
+            let handshake = SETUP.try_with(handshake).ok().flatten();
+            Ok((output, handshake))
         })
         .await
+}
+
+fn handshake(state: &Setup) -> Option<Handshake> {
+    let tcp_at = state.tcp_at.get()?;
+    let tls_at = state.tls_at.get()?;
+    Some(Handshake {
+        tcp: tls_at.saturating_duration_since(tcp_at),
+        tls: tls_at.elapsed(),
+    })
 }
 
 /// Count only errors returned to the SDK. Hyper can drop a connect attempt

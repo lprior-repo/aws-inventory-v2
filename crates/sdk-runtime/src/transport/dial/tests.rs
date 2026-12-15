@@ -243,23 +243,83 @@ async fn abandoned_dial_hands_its_departure_to_the_next_one() -> TestResult {
     settled().await;
     abandoned.abort();
     settled().await;
-    // Three departures are reserved and the first was given up. A new dial
-    // takes that one, ahead of the two that are still waiting.
-    gate.enter("https://heir.test").await;
-    ensure(
-        started.elapsed() <= interval,
-        "the abandoned departure was lost",
-    )?;
     ensure(
         later.iter().all(|dial| !dial.is_finished()),
-        "a queued dial left before its own departure",
+        "a queued dial left before a departure was due",
     )?;
+    let mut left = Vec::new();
     for dial in later {
+        dial.await?;
+        left.push(started.elapsed());
+    }
+    ensure(
+        left == [interval, interval.saturating_mul(2)],
+        "the abandoned departure did not pass to the next dial in line",
+    )
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_lower_rate_reaches_dials_that_are_already_queued() -> TestResult {
+    let gate = Arc::new(DialGate::with_rate(1_000));
+    for index in 0..=BURST {
+        gate.enter(&format!("https://burst-{index}.test")).await;
+    }
+    let started = Instant::now();
+    let queued: Vec<_> = (0..2_000_u32)
+        .map(|index| {
+            let gate = Arc::clone(&gate);
+            tokio::spawn(async move { gate.enter(&format!("https://q-{index}.test")).await })
+        })
+        .collect();
+    settled().await;
+    for _ in 0..8 {
+        gate.sample(true);
+    }
+    for dial in queued {
         dial.await?;
     }
     ensure(
-        started.elapsed() <= interval.saturating_mul(3),
-        "queued dials were delayed by the reuse",
+        started.elapsed() >= Duration::from_secs(3),
+        "queued dials left at the rate in force when they queued",
+    )
+}
+
+#[tokio::test(start_paused = true)]
+async fn pinned_rate_neither_falls_nor_climbs() -> TestResult {
+    let gate = DialGate::pinned(1_000);
+    for _ in 0..8 {
+        gate.sample(true);
+    }
+    tokio::time::advance(EPOCH).await;
+    gate.sample(false);
+    ensure(gate.rate() == 1_000, "slow connects cut a pinned rate")?;
+    for index in 0..3_000_u32 {
+        gate.enter(&format!("https://p-{index}.test")).await;
+    }
+    ensure(gate.rate() == 1_000, "demand raised a pinned rate")
+}
+
+#[tokio::test(start_paused = true)]
+async fn stalled_handshakes_cut_the_rate_and_slow_paths_do_not() -> TestResult {
+    let gate = DialGate::with_rate(2_000);
+    let tcp = Duration::from_millis(50);
+    for _ in 0..40 {
+        gate.sample(false);
+        gate.handshake(tcp, Duration::from_millis(249));
+    }
+    tokio::time::advance(EPOCH).await;
+    gate.sample(false);
+    ensure(
+        gate.rate() == 2_000,
+        "a handshake of two round trips cut the rate",
+    )?;
+    gate.handshake(tcp, Duration::from_millis(250));
+    gate.handshake(tcp, Duration::from_millis(900));
+    tokio::time::advance(EPOCH).await;
+    gate.sample(false);
+    ensure(
+        gate.rate() == 1_000,
+        "stalled handshakes did not halve the rate",
     )
 }
 

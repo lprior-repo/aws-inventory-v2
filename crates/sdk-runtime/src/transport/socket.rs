@@ -634,8 +634,13 @@ where
                 demand::connect(async {
                     let slot = dials.enter(name).await;
                     started = Instant::now();
-                    match deadline::connect(connect_timeout, setup).await {
-                        Ok(result) => result.map(|connection| (connection, Some(slot))),
+                    match deadline::connect_timed(connect_timeout, setup).await {
+                        Ok((result, handshake)) => {
+                            if let (Ok(_), Some(handshake)) = (&result, handshake) {
+                                dials.handshake(handshake.tcp, handshake.tls);
+                            }
+                            result.map(|connection| (connection, Some(slot)))
+                        }
                         Err(phase) => {
                             dials.sample(true);
                             Err(timed_out(phase))

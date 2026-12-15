@@ -141,19 +141,24 @@ fn default_idle_pool_size_is_independent_of_machine_connection_capacity() -> Tes
 }
 
 #[test]
-fn standalone_setup_deadline_extends_only_the_default_stream_grace() -> TestResult {
+fn standalone_sweep_watches_only_responses_and_keeps_a_custom_stall_policy() -> TestResult {
     use aws_types::{SdkConfig, sdk_config::StalledStreamProtectionConfig};
-    for timeout in [None, Some(Duration::from_secs(5))] {
-        let sdk = collection::standalone_sdk_config(SdkConfig::builder().build(), timeout);
-        assert!(sdk.stalled_stream_protection().is_none());
-    }
+    let default_grace = StalledStreamProtectionConfig::enabled()
+        .build()
+        .grace_period();
     let timeout = Duration::from_millis(5_001);
-    let sdk = collection::standalone_sdk_config(SdkConfig::builder().build(), Some(timeout));
-    let policy = sdk
-        .stalled_stream_protection()
-        .ok_or("missing stall policy")?;
-    assert!(policy.upload_enabled() && policy.download_enabled());
-    assert_eq!(policy.grace_period(), timeout);
+    for (setup, grace) in [
+        (None, default_grace),
+        (Some(Duration::from_secs(5)), default_grace),
+        (Some(timeout), timeout),
+    ] {
+        let sdk = collection::standalone_sdk_config(SdkConfig::builder().build(), setup);
+        let policy = sdk
+            .stalled_stream_protection()
+            .ok_or("missing stall policy")?;
+        assert!(!policy.upload_enabled() && policy.download_enabled());
+        assert_eq!(policy.grace_period(), grace);
+    }
     for custom in [
         StalledStreamProtectionConfig::disabled(),
         StalledStreamProtectionConfig::enabled()

@@ -41,24 +41,22 @@ pub struct StandaloneTransport {
 }
 
 // Smithy starts monitoring the upload *before* the connector finishes TLS.
-// Its default five-second grace can otherwise expire inside an explicitly
-// longer setup window. Preserve caller-specified policies, including opt-outs.
+// Preserve caller-specified policies, including opt-outs.
 pub(super) fn standalone_sdk_config(
     sdk: aws_types::SdkConfig,
     connect_timeout: Option<Duration>,
 ) -> aws_types::SdkConfig {
     use aws_types::sdk_config::StalledStreamProtectionConfig;
-    let Some(timeout) = connect_timeout.filter(|t| *t > Duration::from_secs(5)) else {
-        return sdk;
-    };
     if sdk.stalled_stream_protection().is_some() {
         return sdk;
     }
-    let protection = StalledStreamProtectionConfig::enabled()
-        .grace_period(timeout)
-        .build();
+    let protection = StalledStreamProtectionConfig::enabled().upload_enabled(false);
+    let protection = match connect_timeout.filter(|t| *t > Duration::from_secs(5)) {
+        Some(timeout) => protection.grace_period(timeout),
+        None => protection,
+    };
     sdk.to_builder()
-        .stalled_stream_protection(protection)
+        .stalled_stream_protection(protection.build())
         .build()
 }
 
