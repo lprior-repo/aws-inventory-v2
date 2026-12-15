@@ -59,7 +59,7 @@ impl<'a, 'catalog> Page<'a, 'catalog> {
             ));
         }
         let (mut parts, mut tag_pairs) = self.collect(&mut selected, total_rows).await?;
-        checkpoint(self.context.executor).await?;
+        checkpoint(self.context.executor)?;
         let additional = self.additional().await?;
         append(&mut parts, additional, &mut tag_pairs)?;
         parts.next = cursor.next(
@@ -95,7 +95,7 @@ impl<'a, 'catalog> Page<'a, 'catalog> {
         let mut context_projection = None;
         let cache_context_projection = total_rows > 1;
         loop {
-            checkpoint(self.context.executor).await?;
+            checkpoint(self.context.executor)?;
             let chunk = selection::select(self, selected, collected.offset)?;
             if chunk.raw_count == 0 {
                 break;
@@ -104,6 +104,7 @@ impl<'a, 'catalog> Page<'a, 'catalog> {
             if chunk.items.is_empty() {
                 continue;
             }
+            let processed_rows = chunk.items.len();
             let next = self.parts(
                 &child_context,
                 chunk,
@@ -112,6 +113,7 @@ impl<'a, 'catalog> Page<'a, 'catalog> {
                 cache_context_projection,
             )?;
             append(&mut collected.parts, next, &mut collected.tag_pairs)?;
+            yield_after_rows(&mut collected.yield_budget, processed_rows).await;
         }
         collected.parts.skipped_child_requests = collected.budget.skipped_requests();
         Ok((collected.parts, collected.tag_pairs))
@@ -132,6 +134,7 @@ struct Collection {
     parts: PageParts,
     tag_pairs: usize,
     budget: child::PageContextBudget,
+    yield_budget: YieldBudget,
     offset: usize,
 }
 
@@ -142,6 +145,7 @@ impl Collection {
             parts: PageParts::default(),
             tag_pairs: 0,
             budget,
+            yield_budget: YieldBudget::default(),
             offset: 0,
         })
     }

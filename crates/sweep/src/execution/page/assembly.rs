@@ -27,14 +27,26 @@ pub(super) struct Context<'a, 'catalog> {
     pub max_pages: u32,
 }
 
-pub(super) async fn checkpoint(
+pub(super) fn checkpoint(
     executor: &inventory_engine::limiter::ApiExecutor,
 ) -> Result<(), SweepError> {
-    tokio::task::yield_now().await;
     if executor.is_cancelled() {
         return Err(inventory_engine::limiter::ApiError::Cancelled.into());
     }
     Ok(())
+}
+
+#[derive(Default)]
+pub(super) struct YieldBudget {
+    rows: usize,
+}
+
+pub(super) async fn yield_after_rows(budget: &mut YieldBudget, rows: usize) {
+    budget.rows = budget.rows.saturating_add(rows);
+    if budget.rows >= ROWS_PER_CHECKPOINT {
+        budget.rows %= ROWS_PER_CHECKPOINT;
+        tokio::task::yield_now().await;
+    }
 }
 
 pub(super) async fn prepare(
@@ -46,7 +58,7 @@ pub(super) async fn prepare(
     request: &PageRequest,
     ancestry: &DiscoveryContext,
 ) -> Result<PageParts, SweepError> {
-    checkpoint(context.executor).await?;
+    checkpoint(context.executor)?;
     page::Page::new(context, lease, plan, response, request, ancestry)?
         .prepare(cursor)
         .await
@@ -115,6 +127,9 @@ fn append_rows(parts: &mut PageParts, next: PageParts) -> Result<(), SweepError>
 
 #[cfg(test)]
 mod tests;
+
+#[cfg(test)]
+mod cooperative_tests;
 
 #[cfg(test)]
 mod emit_scope_members;
