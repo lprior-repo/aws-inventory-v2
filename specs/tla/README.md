@@ -1,0 +1,78 @@
+# TLA+ models of aws-inventory-v2 state machines
+
+Each subdirectory models one state machine (or a small family) found in the Rust
+code, with a `.tla` spec, a `.cfg` TLC model, and a `README.md` describing the
+states, the transitions (with source `file:line`), the invariants checked, and
+the TLC result.
+
+## Tooling
+
+- JDK 21+ (e.g. Eclipse Temurin)
+- `tla2tools.jar` (TLA+ tools v1.8.0+): https://github.com/tlaplus/tlaplus/releases
+
+Run a model from its directory:
+
+```sh
+java -XX:+UseParallelGC -cp tla2tools.jar tlc2.TLC -workers auto -config Spec.cfg Spec.tla
+```
+
+### Repository checks
+
+Run `scripts/verify-tla.sh` for the entire collection or pass area paths or
+individual configuration files. Set `TLC_WORKERS=1` for reproducible witness
+searches. Each invocation records TLC output and traces under
+`target/tla/<area>/`. Constants, fairness assumptions and state bounds are
+local to each module and configuration.
+
+The runner resolves same-name modules, unique prefixes, single-module
+directories and explicit historical names. It ignores generated TTrace
+modules. Positive cases require successful, exhaustive TLC completion.
+[The witness manifest](witnesses.tsv) specifies the TLC exit code and exact
+first diagnostic for historical regressions, negative controls and
+reachability probes. Every `.expect-violation.cfg` needs an explicit entry.
+An unrelated exception, parse failure,
+timeout or unexpectedly passing witness fails the run.
+
+Reproducing a documented failure mode establishes that the model exposes
+it. Check the corresponding Rust behavior and the area's refinement notes
+before using the result as release evidence.
+
+## Quick regression checks
+
+Run these while changing claim, recovery, progress or cancellation code.
+The original configurations remain part of the full run.
+
+```sh
+scripts/verify-tla.sh specs/tla/{fleet/FleetService,work-queue/WorkQueue,sweep-execution/{MetricsControl,SweepExecution}}.smoke.cfg
+```
+
+| Model | What the quick run covers | What needs the larger run |
+|---|---|---|
+| FleetService | Two owners, expiry and shutdown in one epoch | Reacquisition across epochs |
+| WorkQueue | Two workers, parent and child, one clock tick and two generations | Repeated expiry and later generations |
+| MetricsControl | Saturation, one ordinary counter, commit counter and finish delivery | Independent counter interleavings and different timestamps |
+| SweepExecution | Two workers, a single root and child, two permits, generation overflow and shutdown | Multiple roots, wider batches and longer shutdown grace |
+
+## Index
+
+| Directory | State machine | Primary source |
+|---|---|---|
+| [fleet_page_admission](fleet_page_admission/) | Shared capacity and account-local cancellation | `crates/sweep/src/execution/shared.rs` |
+| [sweep_page_slots](sweep_page_slots/) | Reservation, claim coalescing and permit return | `crates/sweep/src/execution/draining.rs` |
+| `control_job_lifecycle/` | Fleet control job lifecycle + service lease fencing | `crates/control/src/store/` |
+| `work_queue_lease/` | Postgres work_queue claim / lease / resume | `crates/engine/src/inventory/postgres/lease.rs`, `work/` |
+| `commit_lifecycle/` | Group-commit writer lifecycle (Decided/Deferred/Contended) | `crates/engine/src/inventory/postgres/commit/` |
+| `writer_owner/` | In-process writer task ownership and shutdown | `crates/inventory-writer/src/owner.rs` |
+| `memory_queue/` | In-memory work queue backend | `crates/engine/src/inventory/memory_queue.rs` |
+| `cadence_scheduler/` | Cadence scheduler (Idle/Pass/Stopped) | `crates/engine/src/cadence/scheduler.rs` |
+| `schema_state/` | Schema install (Absent/Incomplete/Ready) | `crates/engine/src/inventory/postgres/schema.rs` |
+| `sql_policy_lexer/` | SQL policy lexer | `crates/engine/src/sql/policy.rs` |
+| `credentials_cache/` | Credentials cache (Empty/Ready/Failed) | `crates/aws/src/model_credentials/cache.rs` |
+| `endpoint_template/` | Endpoint template expander | `crates/catalog-tool/src/endpoints/template.rs` |
+| `fleet_lease/` | Fleet runner lease acquisition/renewal/fencing | `crates/fleet/src/runner/lease*`, `crates/engine/src/inventory/postgres/fleet/` |
+| `proxy_owner/` | Harness proxy listener/session lifecycle | `crates/harness/src/proxy/` |
+| `sweep_page/` | Sweep pagination cursor + PageStage | `crates/sweep/src/execution/page*` |
+| `cmdb_ui_states/` | UI Operations/Panel/Estate states | `crates/cmdb-ui/src/` |
+| `pipeline_stages/` | E2E workflow / bench phases / child process | `crates/harness/src/e2e/`, `crates/cmdb-bench/src/` |
+| `resource_observation/` | Resource observation / missing-deletion lifecycle | `crates/engine/src/inventory/postgres/completion/` |
+| `projection_outbox/` | Projection outbox delivery to graph store | `crates/engine/src/inventory/postgres/projection_*.rs` |
