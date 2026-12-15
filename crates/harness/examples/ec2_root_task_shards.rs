@@ -7,6 +7,11 @@
 //! token by token, then every page is requested at once with the first walk's tokens,
 //! immediately and again after a hold. `parallel` means each replayed page returned the
 //! rows and the continuation it returned in the serial walk.
+//! Use `--probe <spec>` after `--live` (repeatable) for single-setting walks that print
+//! per-page CSV: `size:<n>` with `0` meaning omitted MaxResults, `tokens` for an
+//! unfiltered MaxResults=50 walk that prints full NextTokens, and
+//! `filter:<name>=<v1,v2,...>` for a filtered walk. `--endpoint <url>` overrides the
+//! endpoint for every client.
 //! The candidate matrix is bracketed by unfiltered MaxResults=50 references.
 //! Regions and their shards run independently. A match requires parity and a lower elapsed time than both references.
 //! Tokens, task IDs, credentials, and row payloads are never printed.
@@ -479,6 +484,137 @@ enum Mode {
     Sizes,
     Trace,
     Replay,
+    Probe,
+}
+
+#[derive(Clone)]
+struct Probe {
+    label: String,
+    max_results: Option<i32>,
+    filter: Option<Filter>,
+    print_tokens: bool,
+}
+
+fn probe_count(value: &str) -> Result<Option<i32>, String> {
+    let count: i32 = value
+        .parse()
+        .map_err(|_| format!("bad probe size {value}"))?;
+    if count > 50 {
+        return Err(format!("probe size out of range {value}"));
+    }
+    if count == 0 {
+        return Ok(None);
+    }
+    Ok(Some(count))
+}
+
+fn parse_probe(spec: &str) -> Result<Probe, String> {
+    if let Some(value) = spec.strip_prefix("size:") {
+        let max_results = probe_count(value)?;
+        return Ok(Probe {
+            label: spec.to_owned(),
+            max_results,
+            filter: None,
+            print_tokens: false,
+        });
+    }
+    if spec == "tokens" {
+        return Ok(Probe {
+            label: spec.to_owned(),
+            max_results: Some(50),
+            filter: None,
+            print_tokens: true,
+        });
+    }
+    if let Some(value) = spec.strip_prefix("filter:") {
+        let Some((name, values)) = value.split_once('=') else {
+            return Err("filter spec needs name=values".to_owned());
+        };
+        if name.is_empty() {
+            return Err("empty filter name".to_owned());
+        }
+        let list: Vec<String> = values
+            .split(',')
+            .filter(|value| !value.is_empty())
+            .map(str::to_owned)
+            .collect();
+        let filter = Filter::builder()
+            .name(name.to_owned())
+            .set_values(Some(list))
+            .build();
+        return Ok(Probe {
+            label: spec.to_owned(),
+            max_results: Some(50),
+            filter: Some(filter),
+            print_tokens: false,
+        });
+    }
+    Err(format!("unknown probe spec {spec}"))
+}
+
+async fn probe_chain(api: &Client, probe: &Probe, name: &str) -> bool {
+    let mut seen = HashSet::new();
+    let mut token: Option<String> = None;
+    let mut page = 0usize;
+    loop {
+        let started = Instant::now();
+        let mut request = api
+            .describe_replace_root_volume_tasks()
+            .set_max_results(probe.max_results);
+        if let Some(filter) = &probe.filter {
+            request = request.set_filters(Some(vec![filter.clone()]));
+        }
+        let response = match request.set_next_token(token.take()).send().await {
+            Ok(response) => response,
+            Err(error) => {
+                let code =
+                    safe_error_code(error.as_service_error().and_then(|service| service.code()));
+                println!("{},{},{},error,{code},,", name, probe.label, page);
+                return false;
+            }
+        };
+        let elapsed = started.elapsed().as_micros();
+        let rows = response.replace_root_volume_tasks.unwrap_or_default().len();
+        let next = response.next_token.filter(|next| !next.is_empty());
+        let token_len = next.as_ref().map_or(0, |next| next.len());
+        let shown = if probe.print_tokens {
+            next.clone().unwrap_or_default()
+        } else {
+            String::new()
+        };
+        println!(
+            "{},{},{},{},{},{},{},{}",
+            name,
+            probe.label,
+            page,
+            elapsed,
+            rows,
+            next.is_some(),
+            token_len,
+            shown
+        );
+        page += 1;
+        let Some(next) = next else {
+            return true;
+        };
+        if page >= 128 {
+            println!("{},{},,,,,,page-budget", name, probe.label);
+            return false;
+        }
+        if !seen.insert(next.clone()) {
+            println!("{},{},,,,,,repeated-token", name, probe.label);
+            return false;
+        }
+        token = Some(next);
+    }
+}
+
+async fn probe_region(name: &str, api: &Client, probes: &[Probe]) -> bool {
+    let mut accepted = true;
+    for probe in probes {
+        accepted &= probe_chain(api, probe, name).await;
+    }
+    accepted
 }
 
 fn report(region: &str, label: &str, sample: &Sample, comparison: Check<()>) {
@@ -509,7 +645,10 @@ fn report(region: &str, label: &str, sample: &Sample, comparison: Check<()>) {
 
 // Hold one pair of references around the complete matrix. Printing their times is
 // essential: a quick rejection must never look like a sharding speedup.
-async fn region(name: String, api: Client, mode: Mode) -> bool {
+async fn region(name: String, api: Client, mode: Mode, probes: Vec<Probe>) -> bool {
+    if matches!(mode, Mode::Probe) {
+        return probe_region(&name, &api, &probes).await;
+    }
     if matches!(mode, Mode::Replay) {
         return replay_region(&name, &api, REPLAY_HOLD).await;
     }
@@ -545,7 +684,7 @@ async fn region(name: String, api: Client, mode: Mode) -> bool {
                 ));
             }
         }
-        Mode::Trace | Mode::Replay => return true,
+        Mode::Trace | Mode::Replay | Mode::Probe => return true,
     }
     let after = measure(chain(api, None, Some(50))).await;
     let mut accepted = true;
@@ -563,25 +702,54 @@ async fn main() -> Result<(), String> {
     let mut raw_args = std::env::args().skip(1);
     if raw_args.next().as_deref() != Some("--live") {
         return Err(
-            "usage: --live [--sizes|--trace|--replay] PROFILE REGION [REGION ...]".to_owned(),
+            "usage: --live [--sizes|--trace|--replay|--probe <spec>|--endpoint <url>] PROFILE REGION [REGION ...]"
+                .to_owned(),
         );
     }
     let mut remaining: Vec<_> = raw_args.collect();
-    let mode = match remaining.first().map(String::as_str) {
-        Some("--sizes") => {
-            remaining.remove(0);
-            Mode::Sizes
+    let mut probes: Vec<Probe> = Vec::new();
+    let mut endpoint: Option<String> = None;
+    let mut mode = Mode::Shards;
+    let mut cursor = 0;
+    while let Some(token) = remaining.get(cursor).cloned() {
+        match token.as_str() {
+            "--sizes" => {
+                mode = Mode::Sizes;
+                remaining.remove(cursor);
+            }
+            "--trace" => {
+                mode = Mode::Trace;
+                remaining.remove(cursor);
+            }
+            "--replay" => {
+                mode = Mode::Replay;
+                remaining.remove(cursor);
+            }
+            "--probe" => {
+                let spec = remaining
+                    .get(cursor + 1)
+                    .cloned()
+                    .ok_or_else(|| "missing probe spec".to_owned())?;
+                probes.push(parse_probe(&spec)?);
+                remaining.remove(cursor + 1);
+                remaining.remove(cursor);
+            }
+            "--endpoint" => {
+                endpoint = Some(
+                    remaining
+                        .get(cursor + 1)
+                        .cloned()
+                        .ok_or_else(|| "missing endpoint".to_owned())?,
+                );
+                remaining.remove(cursor + 1);
+                remaining.remove(cursor);
+            }
+            _ => cursor += 1,
         }
-        Some("--trace") => {
-            remaining.remove(0);
-            Mode::Trace
-        }
-        Some("--replay") => {
-            remaining.remove(0);
-            Mode::Replay
-        }
-        _ => Mode::Shards,
-    };
+    }
+    if !probes.is_empty() {
+        mode = Mode::Probe;
+    }
     let mut args = remaining.into_iter();
     let profile = args
         .next()
@@ -609,6 +777,8 @@ async fn main() -> Result<(), String> {
         .await;
     if matches!(mode, Mode::Trace) {
         println!("region,page,elapsed_us,rows,has_next");
+    } else if matches!(mode, Mode::Probe) {
+        println!("region,spec,page,elapsed_us,rows,has_next,token_len,next_token");
     } else if matches!(mode, Mode::Replay) {
         println!("region,step,microseconds,pages,rows,slowest_page_us,result");
     } else {
@@ -618,12 +788,13 @@ async fn main() -> Result<(), String> {
     }
     let mut jobs = JoinSet::new();
     for name in regions {
-        let client = Client::from_conf(
-            aws_sdk_ec2::config::Builder::from(&config)
-                .region(Region::new(name.clone()))
-                .build(),
-        );
-        jobs.spawn(region(name, client, mode));
+        let mut builder =
+            aws_sdk_ec2::config::Builder::from(&config).region(Region::new(name.clone()));
+        if let Some(url) = &endpoint {
+            builder = builder.endpoint_url(url.clone());
+        }
+        let client = Client::from_conf(builder.build());
+        jobs.spawn(region(name, client, mode, probes.clone()));
     }
     let mut failed = false;
     while let Some(job) = jobs.join_next().await {
@@ -634,6 +805,8 @@ async fn main() -> Result<(), String> {
             "one or more trace walks failed".to_owned()
         } else if matches!(mode, Mode::Replay) {
             "one or more regions must keep the serial walk".to_owned()
+        } else if matches!(mode, Mode::Probe) {
+            "one or more probe walks failed".to_owned()
         } else {
             "one or more comparisons were rejected".to_owned()
         })
