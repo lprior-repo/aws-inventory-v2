@@ -3,40 +3,38 @@
 //!
 //! A row whose record body cannot be decoded, or that the evidence pass or
 //! the rule cannot read, is counted `unreadable` and never exported, exactly
-//! as the desktop estate counts it; only a damaged export file (header, line
-//! framing or row JSON) aborts the run.
+//! as the desktop estate counts it; only a damaged export file (header, item
+//! framing or row CBOR) aborts the run.
 
 use anyhow::{Context, Result, anyhow, ensure};
 use inventory_core::catalog::Catalog;
 use inventory_deployment::{Deployment, Evidence, Stored};
-use serde::{Deserialize, Serialize};
+use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use sha2::{Digest, Sha256};
 use std::{
     collections::BTreeMap,
     fs::File,
-    io::{self, BufRead, BufReader, BufWriter, Read, Seek, Write},
+    io::{self, BufReader, BufWriter, Read, Seek, Write},
     path::Path,
 };
 
-const MAX_LINE: u64 = 67_108_864;
+const MAX_ITEM: usize = 67_174_400;
 
 #[derive(Deserialize)]
-struct Header<'a> {
-    artifact: &'a str,
+struct Header {
+    artifact: String,
     version: u8,
-    projection: &'a str,
-    catalog_digest: &'a str,
+    projection: String,
+    catalog_digest: String,
 }
 
 #[derive(Deserialize)]
-struct Row<'a> {
-    account: &'a str,
-    region: &'a str,
-    kind: &'a str,
-    /// Owned only when the export escaped a character of the id.
-    #[serde(borrow)]
-    id: std::borrow::Cow<'a, str>,
-    record_cbor_hex: &'a str,
+struct Row {
+    account: String,
+    region: String,
+    kind: String,
+    id: String,
+    record_cbor_hex: String,
 }
 
 #[derive(Default, Debug, PartialEq, Eq, Serialize)]
@@ -75,191 +73,50 @@ fn open_export(input: &Path) -> Result<BufReader<File>> {
     Ok(BufReader::new(file))
 }
 
-/// First pass: the VPCs, security groups, roles and key aliases the
-/// second pass needs to tell AWS-created resources from the owner's.
-fn snapshot_evidence(input: impl BufRead, catalog: Catalog<'_>, digest: &str) -> Result<Observed> {
-    let mut observed = Observed::default();
-    let mut unreadable = std::collections::BTreeSet::new();
-    let mut scratch = Vec::new();
-    for_each_row(input, digest, |row, _| {
-        if Evidence::observes(row.kind) {
-            let read = record_bytes(row.record_cbor_hex, &mut scratch)
-                .ok()
-                .is_some_and(|bytes| {
-                    observed
-                        .evidence
-                        .observe(row.stored(bytes), catalog)
-                        .is_ok()
-                });
-            if !read {
-                unreadable.insert(row.identity().map(str::to_owned));
-            }
-        }
-        Ok(())
-    })?;
-    observed.unreadable = unreadable.into_iter().collect();
-    Ok(observed)
+struct Framed<R> {
+    inner: R,
+    bytes: Vec<u8>,
+    limit: usize,
+    exceeded: bool,
 }
 
-fn write_verified_export(
-    input: impl BufRead,
-    mut output: impl Write,
-    catalog: Catalog<'_>,
-    observed: &Observed,
-    digest: &str,
-) -> Result<Counts> {
-    let mut spool = tempfile::tempfile().context("opening deployed export staging file")?;
-    let mut staged = BufWriter::new(&mut spool);
-    let counts = select(input, &mut staged, catalog, observed, digest)?;
-    staged.flush()?;
-    drop(staged);
-    spool.rewind()?;
-    io::copy(&mut spool, &mut output)?;
-    output.flush()?;
-    Ok(counts)
-}
-
-fn select(
-    input: impl BufRead,
-    mut output: impl Write,
-    catalog: Catalog<'_>,
-    observed: &Observed,
-    digest: &str,
-) -> Result<Counts> {
-    let mut counts = Counts::default();
-    let mut scratch = Vec::new();
-    for_each_row(input, digest, |row, line| {
-        let kind = row.kind;
-        let deployment = if observed
-            .unreadable
-            .binary_search_by(|id| id.each_ref().map(String::as_str).cmp(&row.identity()))
-            .is_ok()
-        {
-            None
-        } else {
-            classify(row, catalog, &observed.evidence, &mut scratch)
-        };
-        if deployment == Some(Deployment::Deployed) {
-            output.write_all(line)?;
-        }
-        counts.record(kind, deployment)
-    })?;
-    Ok(counts)
-}
-
-impl Counts {
-    /// Counts one row; `None` means it could not be read.
-    fn record(&mut self, kind: &str, deployment: Option<Deployment>) -> Result<()> {
-        let (total, kinds) = match deployment {
-            Some(Deployment::Deployed) => return bump(&mut self.deployed),
-            Some(Deployment::Excluded) => return bump(&mut self.excluded),
-            Some(Deployment::Unclassified) => {
-                (&mut self.unclassified, &mut self.unclassified_kinds)
-            }
-            None => (&mut self.unreadable, &mut self.unreadable_kinds),
-        };
-        if let Some(count) = kinds.get_mut(kind) {
-            bump(count)?;
-        } else {
-            kinds.insert(kind.to_owned(), 1);
-        }
-        bump(total)
-    }
-}
-
-fn bump(count: &mut u64) -> Result<()> {
-    *count = count
-        .checked_add(1)
-        .context("inventory row count overflow")?;
-    Ok(())
-}
-
-fn for_each_row(
-    mut input: impl BufRead,
-    digest: &str,
-    mut each: impl FnMut(Row<'_>, &[u8]) -> Result<()>,
-) -> Result<()> {
-    let mut line = Vec::new();
-    ensure!(read_line(&mut input, &mut line)?, "missing export header");
-    check_header(&line, digest)?;
-    while read_line(&mut input, &mut line)? {
-        let row: Row<'_> = serde_json::from_slice(&line)?;
-        each(row, &line)?;
-    }
-    Ok(())
-}
-
-fn check_header(line: &[u8], digest: &str) -> Result<()> {
-    let header: Header<'_> = serde_json::from_slice(line)?;
-    ensure!(
-        header.artifact == "aws-inventory.native-export"
-            && header.version == 1
-            && header.projection == "records",
-        "expected a native version 1 records export"
-    );
-    ensure!(
-        header.catalog_digest == digest,
-        "export catalog does not match"
-    );
-    Ok(())
-}
-
-fn read_line(input: &mut impl BufRead, line: &mut Vec<u8>) -> Result<bool> {
-    line.clear();
-    if input.take(MAX_LINE).read_until(b'\n', line)? == 0 {
-        return Ok(false);
-    }
-    ensure!(line.ends_with(b"\n"), "truncated or oversized export line");
-    Ok(true)
-}
-
-// Both passes already enforce MAX_LINE. A single outlier can retain at most
-// half that limit, and smaller subsequent rows overwrite the prefix in place.
-fn record_bytes<'a>(hex: &str, scratch: &'a mut Vec<u8>) -> Result<&'a [u8]> {
-    let len = hex.len() / 2;
-    if len > scratch.len() {
-        scratch.try_reserve_exact(len.saturating_sub(scratch.len()))?;
-        scratch.resize(len, 0);
-    }
-    base16ct::lower::decode(hex, scratch).map_err(|_| anyhow!("invalid record CBOR hex"))
-}
-
-impl Row<'_> {
-    fn stored<'a>(&'a self, record: &'a [u8]) -> Stored<'a> {
-        Stored {
-            account: self.account,
-            region: self.region,
-            kind: self.kind,
-            id: &self.id,
-            record,
+impl<R: Read> Framed<R> {
+    fn new(inner: R) -> Self {
+        Self {
+            inner,
+            bytes: Vec::new(),
+            limit: MAX_ITEM,
+            exceeded: false,
         }
     }
 
-    fn identity(&self) -> [&str; 4] {
-        [self.account, self.region, self.kind, &self.id]
-    }
-}
-
-/// Decodes the record only when the shared rule needs its fields; `None`
-/// when the record cannot be read.
-fn classify(
-    row: Row<'_>,
-    catalog: Catalog<'_>,
-    evidence: &Evidence,
-    scratch: &mut Vec<u8>,
-) -> Option<Deployment> {
-    if let Some(deployment) = inventory_deployment::classify_kind(row.kind) {
-        return Some(deployment);
-    }
-    let bytes = record_bytes(row.record_cbor_hex, scratch).ok()?;
-    inventory_deployment::classify(row.stored(bytes), catalog, evidence).ok()
-}
-
-#[cfg(test)]
+    #[cfg(test)]
 mod tests {
     use super::*;
     use inventory_core::record::{Key, Record, Value};
     use serde_json::json;
+    use std::io::Cursor;
+
+    fn encode<T: Serialize>(value: &T) -> Result<Vec<u8>> {
+        let mut bytes = Vec::new();
+        ciborium::ser::into_writer(value, &mut bytes).map_err(|error| anyhow!("encode: {error}"))?;
+        Ok(bytes)
+    }
+
+    fn header(version: u8) -> Vec<u8> {
+        encode(&json!({
+            "artifact": "aws-inventory.native-export",
+            "version": version,
+            "mode": "snapshot",
+            "projection": "records",
+            "consistency": "snapshot",
+            "contract": "contract",
+            "catalog_digest": "test",
+            "query": {},
+            "record_format": "inventory-cbor-v1-hex"
+        }))
+        .expect("header encodes")
+    }
 
     #[test]
     fn decode_reuses_the_buffer_without_exposing_prior_bytes() -> Result<()> {
@@ -281,17 +138,49 @@ mod tests {
         )
     }
 
-    fn export(rows: &[(&str, &str, Value)]) -> Result<Vec<u8>> {
-        let header = json!({"artifact":"aws-inventory.native-export","version":1,
-            "projection":"records","catalog_digest":"test"});
-        let mut source = format!("{header}\n");
+    fn row_item(
+        kind: &str,
+        id: &str,
+        record_cbor_hex: &str,
+        extra: Option<(&str, &str)>,
+    ) -> Result<Vec<u8>> {
+        let mut row = json!({
+            "account": "000000000000",
+            "region": "us-east-1",
+            "kind": kind,
+            "id": id,
+            "record_cbor_hex": record_cbor_hex,
+        });
+        if let Some((key, value)) = extra {
+            row[key] = json!(value);
+        }
+        encode(&row)
+    }
+
+    fn export(rows: &[(&str, &str, Value)]) -> Result<(Vec<u8>, Vec<Vec<u8>>)> {
+        let mut source = header(2);
+        let mut items = Vec::with_capacity(rows.len());
         for (kind, id, value) in rows {
             let record = Record::encode(value)?;
-            let row = json!({"account":"000000000000","region":"us-east-1","kind":kind,"id":id,"record_cbor_hex":base16ct::lower::encode_string(record.as_bytes())});
-            source.push_str(&row.to_string());
-            source.push('\n');
+            let item = row_item(
+                kind,
+                id,
+                &base16ct::lower::encode_string(record.as_bytes()),
+                None,
+            )?;
+            source.extend_from_slice(&item);
+            items.push(item);
         }
-        Ok(source.into_bytes())
+        Ok((source, items))
+    }
+
+    fn selected(items: &[Vec<u8>], indices: &[usize]) -> Vec<u8> {
+        indices
+            .iter()
+            .filter_map(|index| items.get(*index))
+            .flatten()
+            .copied()
+            .collect()
     }
 
     fn run_export(source: &[u8], digest: &str) -> Result<(Counts, Vec<u8>)> {
@@ -305,21 +194,39 @@ mod tests {
     #[test]
     fn late_fatal_row_never_publishes_valid_prefix() -> Result<()> {
         let catalog = Catalog::open(include_bytes!("../catalog/aws-api.catalog"))?;
-        let source = export(&[("AWS::S3::Bucket", "early-bucket", map(vec![]))])?;
-        let row = source
-            .split_inclusive(|byte| *byte == b'\n')
-            .nth(1)
-            .context("fixture has no resource row")?;
-        let mut input = source.clone();
-        (0..128).for_each(|_| input.extend_from_slice(row));
-        assert!(input.len() > 8 * 1024);
-        let evidence = snapshot_evidence(input.as_slice(), catalog, "test")?;
-        input.extend_from_slice(b"{malformed}\n");
+        let (mut source, _) = export(&[("AWS::S3::Bucket", "early-bucket", map(vec![]))])?;
+        for _ in 0..128 {
+            let row = row_item("AWS::S3::Bucket", "early-bucket", "00", None)?;
+            source.extend_from_slice(&row);
+        }
+        assert!(source.len() > 8 * 1024);
+        let evidence = snapshot_evidence(source.as_slice(), catalog, "test")?;
+        source.push(0xf5);
         let mut output = Vec::new();
         let result =
-            write_verified_export(input.as_slice(), &mut output, catalog, &evidence, "test");
+            write_verified_export(source.as_slice(), &mut output, catalog, &evidence, "test");
         assert!(result.is_err());
         assert!(output.is_empty(), "fatal export leaked selected bytes");
+        Ok(())
+    }
+
+    #[test]
+    fn rejects_wrong_versions_malformed_and_oversize_items() -> Result<()> {
+        let (rows, _) = export(&[("AWS::S3::Bucket", "bucket", map(vec![]))])?;
+        let row = row_item("AWS::S3::Bucket", "bucket", "00", None)?;
+        assert!(run_export(&[], "test").is_err());
+        let mut old = header(1);
+        old.extend_from_slice(&row);
+        assert!(run_export(&old, "test").is_err());
+        let mut truncated = header(2);
+        truncated.extend_from_slice(&rows[header(2).len()..header(2).len() + 1]);
+        assert!(run_export(&truncated, "test").is_err());
+        let mut trailing = rows.clone();
+        trailing.push(0xff);
+        assert!(run_export(&trailing, "test").is_err());
+        let big = encode(&json!({"artifact": "a".repeat(100)}))?;
+        let mut framed = Framed::with_limit(Cursor::new(big), 4);
+        assert!(framed.item::<serde_json::Value>().is_err());
         Ok(())
     }
 
@@ -329,7 +236,7 @@ mod tests {
         let second = "arn:aws:ecr:us-east-1:000000000000:repository/a-last";
         let kind = "AWS::ECR::Repository";
         let row = |id: &str| map(vec![("RepositoryArn", Value::Text(id.to_owned()))]);
-        let source = export(&[
+        let (source, items) = export(&[
             (kind, first, row(first)),
             (
                 "AWS::ECR::RepositoryCreationTemplate",
@@ -338,18 +245,8 @@ mod tests {
             ),
             (kind, second, row(second)),
         ])?;
-        let mut input = Vec::new();
-        let mut expected = Vec::new();
-        for (index, line) in source.split_inclusive(|byte| *byte == b'\n').enumerate() {
-            if index == 1 || index == 3 {
-                input.extend_from_slice(b"  ");
-                expected.extend_from_slice(b"  ");
-                expected.extend_from_slice(line);
-            }
-            input.extend_from_slice(line);
-        }
-        let (counts, output) = run_export(&input, "test")?;
-        assert_eq!(output, expected);
+        let (counts, output) = run_export(&source, "test")?;
+        assert_eq!(output, selected(&items, &[0, 2]));
         assert_eq!(counts.deployed, 2);
         assert_eq!(
             counts
@@ -374,7 +271,7 @@ mod tests {
                 ("IsDefault", Value::Bool(default)),
             ])
         };
-        let source = export(&[
+        let (source, items) = export(&[
             (
                 "AWS::EC2::InternetGateway",
                 "igw-default",
@@ -386,19 +283,13 @@ mod tests {
         ])?;
         let (counts, output) = run_export(&source, "test")?;
         assert_eq!((counts.deployed, counts.excluded), (2, 2));
-        let lines: Vec<&[u8]> = source.split_inclusive(|byte| *byte == b'\n').collect();
-        let expected = [lines.get(2), lines.get(4)]
-            .into_iter()
-            .flatten()
-            .flat_map(|line| line.iter().copied())
-            .collect::<Vec<u8>>();
-        assert_eq!(output, expected);
+        assert_eq!(output, selected(&items, &[1, 3]));
         Ok(())
     }
 
     #[test]
     fn exports_deployed_rows_verbatim_and_counts_the_rest() -> Result<()> {
-        let source = export(&[
+        let (mut source, items) = export(&[
             (
                 "AWS::EC2::VPC",
                 "vpc-created",
@@ -412,6 +303,16 @@ mod tests {
             ("AWS::Fictional::Resource", "unknown-kind", map(vec![])),
             ("AWS::S3::Bucket", "bucket-created", map(vec![])),
         ])?;
+        let record = Record::encode(&map(vec![]))?;
+        let extra = row_item(
+            "AWS::S3::Bucket",
+            "bucket-created",
+            &base16ct::lower::encode_string(record.as_bytes()),
+            Some(("unknown_future_field", "preserved")),
+        )?;
+        assert!(extra.len() > items[3].len());
+        source.truncate(source.len() - items[3].len());
+        source.extend_from_slice(&extra);
         let (counts, output) = run_export(&source, "test")?;
         assert_eq!(
             counts,
@@ -423,35 +324,60 @@ mod tests {
                 ..Counts::default()
             }
         );
-        let lines: Vec<&[u8]> = source.split_inclusive(|byte| *byte == b'\n').collect();
-        let expected = [lines.get(1), lines.get(4)]
-            .into_iter()
-            .flatten()
-            .flat_map(|line| line.iter().copied())
-            .collect::<Vec<u8>>();
+        let mut expected = items[0].clone();
+        expected.extend_from_slice(&extra);
         assert_eq!(output, expected);
         Ok(())
     }
 
     #[test]
+    fn reads_the_producer_cbor_wire_shape() -> Result<()> {
+        use inventory_core::inventory::{AccountId, Kind, Region, ResourceId, ResourceKey};
+        use inventory_read::StoredResource;
+        let record = Record::encode(&map(vec![]))?;
+        let resource = StoredResource {
+            key: ResourceKey {
+                account: AccountId::parse("000000000000")?,
+                region: Region::parse("us-east-1")?,
+                kind: Kind::parse("AWS::S3::Bucket")?,
+                id: ResourceId::parse("bucket-created")?,
+            },
+            name: Some("bucket-created".into()),
+            content_hash: record.content_hash(&inventory_core::record::Exclusions::none())?,
+            record,
+            first_seen_ms: 1,
+            last_changed_ms: 1,
+            tags: Vec::new(),
+            tags_truncated: false,
+            tag_observation: None,
+        };
+        let mut source = header(2);
+        let item = encode(&resource)?;
+        source.extend_from_slice(&item);
+        let (counts, output) = run_export(&source, "test")?;
+        assert_eq!(counts.deployed, 1);
+        assert_eq!(output, item);
+        Ok(())
+    }
+
+    #[test]
     fn rejects_an_export_written_with_another_catalog() -> Result<()> {
-        let source = export(&[("AWS::S3::Bucket", "bucket-created", map(vec![]))])?;
+        let (source, _) = export(&[("AWS::S3::Bucket", "bucket-created", map(vec![]))])?;
         assert!(run_export(&source, "wrong-catalog").is_err());
         Ok(())
     }
 
     #[test]
     fn unreadable_records_are_counted_and_never_exported() -> Result<()> {
-        let header = json!({"artifact":"aws-inventory.native-export","version":1,
-            "projection":"records","catalog_digest":"test"});
-        let row = |kind: &str, id: &str| json!({"account":"000000000000","region":"us-east-1","kind":kind,"id":id,"record_cbor_hex":"zz"});
-        let unknown = row("AWS::Fictional::Resource", "x");
-        let bucket = row("AWS::S3::Bucket", "y");
-        let vpc = row("AWS::EC2::VPC", "vpc-broken");
-        let (counts, output) = run_export(
-            format!("{header}\n{unknown}\n{bucket}\n{vpc}\n").as_bytes(),
-            "test",
-        )?;
+        let mut source = header(2);
+        for (kind, id) in [
+            ("AWS::Fictional::Resource", "x"),
+            ("AWS::S3::Bucket", "y"),
+            ("AWS::EC2::VPC", "vpc-broken"),
+        ] {
+            source.extend_from_slice(&row_item(kind, id, "zz", None)?);
+        }
+        let (counts, output) = run_export(&source, "test")?;
         assert_eq!(
             counts,
             Counts {

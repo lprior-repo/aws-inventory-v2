@@ -3,7 +3,7 @@ use inventory_core::record::{Exclusions, Record, ValueRef, scalar_record};
 use inventory_read::{ExportMode, ExportProjection, ExportSummary, ResourceHeader};
 use sha2::{Digest, Sha256};
 use std::{
-    io::{BufRead, BufReader, Read},
+    io::Read,
     path::Path,
 };
 
@@ -79,33 +79,85 @@ pub(super) fn export(path: &Path, case: &ExportCase, summary: &ExportSummary) ->
     {
         return Err("export metadata/row/byte count mismatch".into());
     }
-    let mut reader = BufReader::new(std::fs::File::open(path)?);
-    let mut line = String::new();
+    let mut input = Framed::new(std::fs::File::open(path)?);
     let mut digest = Sha256::new();
     let mut lines = 0_u64;
     for index in 0..expected_rows.saturating_add(2) {
-        line.clear();
-        if reader.by_ref().take(131_073).read_line(&mut line)? == 0 {
+        let value: Option<serde_json::Value> = input.item()?;
+        let Some(value) = value else {
             break;
-        }
-        if line.len() > 131_072 || !line.ends_with('\n') {
-            return Err("unbounded or unterminated export line".into());
-        }
-        digest.update(line.as_bytes());
-        let value: serde_json::Value = serde_json::from_str(&line)?;
+        };
+        digest.update(&input.bytes);
         if index == 0 {
             header(&value, case, summary)?;
         } else {
             row(&value, case, usize::try_from(index.saturating_sub(1))?)?;
         }
-        lines = lines.checked_add(1).ok_or("export line count overflow")?;
+        lines = lines.checked_add(1).ok_or("export item count overflow")?;
     }
     if lines != expected_rows.saturating_add(1)
         || base16ct::lower::encode_string(&digest.finalize()) != summary.sha256
     {
-        return Err("export line count or complete-file SHA-256 mismatch".into());
+        return Err("export item count or complete-file SHA-256 mismatch".into());
     }
     Ok(())
+}
+
+struct Framed {
+    inner: std::fs::File,
+    bytes: Vec<u8>,
+    exceeded: bool,
+}
+
+const MAX_ITEM: usize = 67_174_400;
+
+impl Framed {
+    fn new(inner: std::fs::File) -> Self {
+        Self {
+            inner,
+            bytes: Vec::new(),
+            exceeded: false,
+        }
+    }
+
+    fn item<T: serde::de::DeserializeOwned>(&mut self) -> SuiteResult<Option<T>> {
+        self.bytes.clear();
+        self.exceeded = false;
+        let result = ciborium::de::from_reader::<T, _>(&mut *self);
+        if self.exceeded {
+            return Err("oversized export item".into());
+        }
+        match result {
+            Ok(value) => Ok(Some(value)),
+            Err(ciborium::de::Error::Io(error))
+                if self.bytes.is_empty()
+                    && error.kind() == std::io::ErrorKind::UnexpectedEof =>
+            {
+                Ok(None)
+            }
+            Err(error) => Err(format!("invalid export CBOR item: {error}").into()),
+        }
+    }
+}
+
+impl Read for Framed {
+    fn read(&mut self, buffer: &mut [u8]) -> std::io::Result<usize> {
+        if buffer.is_empty() {
+            return Ok(0);
+        }
+        let remaining = MAX_ITEM
+            .checked_sub(self.bytes.len())
+            .filter(|remaining| *remaining > 0)
+            .ok_or_else(|| {
+                self.exceeded = true;
+                std::io::Error::other("export item exceeds its byte bound")
+            })?;
+        let want = buffer.len().min(remaining);
+        let read = self.inner.read(&mut buffer[..want])?;
+        self.bytes.try_reserve(read).map_err(std::io::Error::other)?;
+        self.bytes.extend_from_slice(&buffer[..read]);
+        Ok(read)
+    }
 }
 
 fn header(value: &serde_json::Value, case: &ExportCase, summary: &ExportSummary) -> SuiteResult {
@@ -114,7 +166,7 @@ fn header(value: &serde_json::Value, case: &ExportCase, summary: &ExportSummary)
         || text(value, "mode")? != if case.live { "live" } else { "snapshot" }
         || text(value, "contract")? != summary.contract
         || text(value, "catalog_digest")? != summary.catalog_digest
-        || value.get("version").and_then(serde_json::Value::as_u64) != Some(1)
+        || value.get("version").and_then(serde_json::Value::as_u64) != Some(2)
     {
         return Err("export header contract mismatch".into());
     }

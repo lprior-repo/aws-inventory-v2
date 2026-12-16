@@ -11,6 +11,7 @@ collector = ["inventory-harness/runtime"]
 desktop = ["dep:cmdb-ui"]
 
 [dependencies]
+ciborium = "=0.2.2"
 cmdb-ui = { path = "../cmdb-ui", optional = true }
 cmdb-view = { path = "../cmdb-view" }
 inventory-read.workspace = true
