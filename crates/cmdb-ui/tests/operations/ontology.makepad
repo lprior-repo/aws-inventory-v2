@@ -109,3 +109,6 @@ sleep_frames 30
 snapshot ontology-panel-closed
 click path=explore_panel_toggle
 sleep_frames 30
+resize 1440 700
+sleep_frames 90
+snapshot ontology-panel-short

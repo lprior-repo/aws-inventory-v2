@@ -118,7 +118,7 @@ impl DagView {
         self.draw_text.text_style.font_size = self.relation_font();
         self.draw_text.color = vec4(0.91, 0.93, 0.97, alpha);
         let labels = active_labels(
-            self.focus.as_ref(),
+            label_focus(self.focus.as_ref(), self.graph.grid_layout()),
             &self.relationship_labels,
             self.presentation.relationships(),
         );
@@ -166,7 +166,7 @@ impl DagView {
         let overview = self.overview_mode() && self.focus.is_none();
         let mut chips = std::mem::take(&mut self.relation_chips);
         let labels = active_labels(
-            self.focus.as_ref(),
+            label_focus(self.focus.as_ref(), self.graph.grid_layout()),
             &self.relationship_labels,
             self.presentation.relationships(),
         );
@@ -179,9 +179,20 @@ impl DagView {
                 .count()
                 <= SELECTED_LABEL_EDGES
         });
+        let grid = self.graph.grid_layout();
         for (index, label) in labels.iter().enumerate() {
             if chips.len() >= MAX_EDGE_LABELS {
                 break;
+            }
+            // A schema grid names only the highlighted relation and the hovered node's edges.
+            if grid {
+                let on_pair = self.highlight_pair == Some((label.from, label.to));
+                let on_hover = self
+                    .hover
+                    .is_some_and(|hover| label.from == hover || label.to == hover);
+                if !on_pair && !on_hover {
+                    continue;
+                }
             }
             // On a quiet graph only the hovered, selected or highlighted edges are labelled.
             if self.graph.quiet_edges()
@@ -287,6 +298,12 @@ impl DagView {
             })
         })
     }
+}
+
+/// The focus whose lineage labels the canvas shows. A schema grid never shows
+/// lineage labels, so it always uses its own relation list.
+fn label_focus(focus: Option<&Focus>, grid: bool) -> Option<&Focus> {
+    if grid { None } else { focus }
 }
 
 /// The relation labels on screen: the focused lineage's, else a relationship

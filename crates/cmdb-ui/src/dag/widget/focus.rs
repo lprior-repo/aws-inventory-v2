@@ -207,7 +207,26 @@ impl DagView {
             .selection
             .and_then(|index| self.dag.rect(index))
             .map(|rect| (rect.x + rect.width * 0.5, rect.y + rect.height * 0.5));
-        ViewTransform::label_fit_at(self.rect, width, height, focus, floor)
+        let extent = self.drawn_extent().unwrap_or([0.0, 0.0, width, height]);
+        ViewTransform::label_fit_extent(self.rect, width, height, extent, focus, floor)
+    }
+
+    /// `[min x, min y, max x, max y]` over the drawn node boxes, in layout space.
+    fn drawn_extent(&self) -> Option<[f32; 4]> {
+        self.dag
+            .order()
+            .iter()
+            .filter_map(|&node| self.dag.rect(node))
+            .fold(None, |extent, rect| {
+                let [min_x, min_y, max_x, max_y] =
+                    extent.unwrap_or([f32::MAX, f32::MAX, f32::MIN, f32::MIN]);
+                Some([
+                    min_x.min(rect.x),
+                    min_y.min(rect.y),
+                    max_x.max(rect.x + rect.width),
+                    max_y.max(rect.y + rect.height),
+                ])
+            })
     }
 
     pub(super) fn glide_home(&mut self, cx: &mut Cx) {
