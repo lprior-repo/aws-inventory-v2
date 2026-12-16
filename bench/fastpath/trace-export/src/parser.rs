@@ -3,9 +3,9 @@ use std::collections::BTreeMap;
 
 pub struct Event<'a> {
     pub kind: &'a str,
-    pub start_us: u64,
-    pub elapsed_us: u64,
-    pub ok: bool,
+    pub start_us: Option<u64>,
+    pub elapsed_us: Option<u64>,
+    pub ok: Option<bool>,
     pub fields: BTreeMap<&'a str, &'a str>,
 }
 pub struct Trace<'a> {
@@ -13,7 +13,6 @@ pub struct Trace<'a> {
     pub metrics: BTreeMap<&'a str, &'a str>,
 }
 const PREFIX: &str = "TRACE inventory_timing: ";
-const COMMON: &[&str] = &["kind", "start_us", "elapsed_us", "ok"];
 const OP: &[&str] = &["service", "operation", "region"];
 
 pub fn strip_ansi(input: &str) -> String {
@@ -53,6 +52,15 @@ fn key_is_valid(s: &str) -> bool {
     !s.is_empty() && s.chars().all(|c| c.is_alphanumeric() || c == '_')
 }
 
+struct Spec<'a> {
+    /// Fields required alongside `kind` for this timing kind.
+    required: &'a [&'a str],
+    /// Required fields that must hold an unsigned integer.
+    integers: &'a [&'a str],
+    /// Required fields that must hold a boolean.
+    bools: &'a [&'a str],
+}
+
 fn event(payload: &str) -> Result<Event<'_>, String> {
     let mut fields = BTreeMap::new();
     for token in payload.split_whitespace() {
@@ -81,51 +89,127 @@ fn event(payload: &str) -> Result<Event<'_>, String> {
         }
     }
     let kind = fields.get("kind").copied().ok_or("missing timing kind")?;
-    let (scoped, extra, integers): (_, &[_], &[_]) = match kind {
-        "startup" => (false, &["stage"], &[]),
+    if matches!(kind, "attempt" | "call") {
+        let ok = boolean(fields.get("ok").copied().ok_or("missing timing field")?)?;
+        let class = fields
+            .entry("class")
+            .or_insert(if ok { "ok" } else { "unclassified" });
+        if (*class == "ok") != ok {
+            return Err("class disagrees with ok".into());
+        }
+    }
+    let spec = match kind {
+        "startup" => Spec {
+            required: &["stage", "start_us", "elapsed_us", "ok"],
+            integers: &[],
+            bools: &[],
+        },
         "attempt" => {
             fields.entry("dropped").or_insert("false");
-            (
-                true,
-                &["trace_id", "attempt", "dropped"],
-                &["trace_id", "attempt"],
-            )
+            Spec {
+                required: &[
+                    "service",
+                    "operation",
+                    "region",
+                    "trace_id",
+                    "attempt",
+                    "dropped",
+                    "class",
+                    "start_us",
+                    "elapsed_us",
+                    "ok",
+                ],
+                integers: &["trace_id", "attempt"],
+                bools: &["dropped"],
+            }
         }
-        "call" => (true, &["trace_id", "attempts"], &["trace_id", "attempts"]),
-        "page_ready" => (
-            true,
-            &["generation", "prepare_us", "cache_check_us"],
-            &["generation", "prepare_us", "cache_check_us"],
-        ),
-        "page_commit" => (
-            true,
-            &["generation", "rows", "done"],
-            &["generation", "rows"],
-        ),
+        "call" => Spec {
+            required: &[
+                "service",
+                "operation",
+                "region",
+                "trace_id",
+                "attempts",
+                "class",
+                "start_us",
+                "elapsed_us",
+                "ok",
+            ],
+            integers: &["trace_id", "attempts"],
+            bools: &[],
+        },
+        "page_ready" => Spec {
+            required: &[
+                "service",
+                "operation",
+                "region",
+                "generation",
+                "prepare_us",
+                "cache_check_us",
+                "start_us",
+                "elapsed_us",
+                "ok",
+            ],
+            integers: &["generation", "prepare_us", "cache_check_us"],
+            bools: &[],
+        },
+        "page_commit" => Spec {
+            required: &[
+                "service",
+                "operation",
+                "region",
+                "generation",
+                "rows",
+                "done",
+                "start_us",
+                "elapsed_us",
+                "ok",
+            ],
+            integers: &["generation", "rows"],
+            bools: &["done"],
+        },
+        "connect" => Spec {
+            required: &[
+                "wait_us",
+                "dns_us",
+                "tcp_us",
+                "tls_us",
+                "http2",
+                "cached_dns",
+                "ok",
+            ],
+            integers: &["wait_us", "dns_us", "tcp_us", "tls_us"],
+            bools: &["http2", "cached_dns"],
+        },
+        "derived_empty" => Spec {
+            required: &["service", "operation", "region", "reason"],
+            integers: &[],
+            bools: &[],
+        },
+        "listed_batch" => Spec {
+            required: &["service", "operation", "region"],
+            integers: &[],
+            bools: &[],
+        },
         _ => return Err("unexpected timing kind".into()),
     };
-    let scope = if scoped { OP } else { &[] };
-    if fields.len() != COMMON.len() + scope.len() + extra.len()
-        || COMMON
-            .iter()
-            .chain(scope)
-            .chain(extra)
-            .any(|k| !fields.contains_key(k))
+    if fields.len() != spec.required.len() + 1
+        || spec.required.iter().any(|key| !fields.contains_key(key))
     {
         return Err("unexpected timing event format".into());
     }
     let get = |k: &str| fields.get(k).copied().ok_or("missing timing field");
-    for key in integers {
+    for key in spec.integers {
         number(get(key)?)?;
     }
-    let start_us = number(get("start_us")?)?;
-    let elapsed_us = number(get("elapsed_us")?)?;
-    let ok = boolean(get("ok")?)?;
-    if kind == "attempt" && boolean(get("dropped")?)? && ok {
-        return Err("invalid dropped attempt".into());
+    for key in spec.bools {
+        boolean(get(key)?)?;
     }
-    if kind == "page_commit" {
-        boolean(get("done")?)?;
+    let start_us = fields.get("start_us").copied().map(number).transpose()?;
+    let elapsed_us = fields.get("elapsed_us").copied().map(number).transpose()?;
+    let ok = fields.get("ok").copied().map(boolean).transpose()?;
+    if kind == "attempt" && boolean(get("dropped")?)? && ok == Some(true) {
+        return Err("invalid dropped attempt".into());
     }
     Ok(Event {
         kind,
@@ -211,7 +295,7 @@ pub fn parse_trace(input: &str) -> Result<Trace<'_>, String> {
             return Err("missing or duplicate attempt".into());
         }
     }
-    events.sort_by_key(|e| e.start_us);
+    events.sort_by_key(|e| e.start_us.unwrap_or(u64::MAX));
     Ok(Trace { events, metrics })
 }
 
@@ -283,5 +367,76 @@ mod tests {
             .map(|line| format!("{TRACE}{line}"))
             .unwrap_or_default();
         assert!(parse_trace(&duplicate).is_err());
+    }
+
+    #[test]
+    fn connect_kind_parses_without_start_and_elapsed() -> Result<(), String> {
+        let trace = parse_trace(concat!(
+            "t TRACE inventory_timing: kind=\"connect\" wait_us=150 dns_us=20 tcp_us=60 tls_us=70 http2=false cached_dns=true ok=true\n",
+            "metrics api_attempts=0 store_commits=0 elapsed=0\n",
+        ))?;
+        assert_eq!(trace.events.len(), 1);
+        let connect = &trace.events[0];
+        assert_eq!(connect.kind, "connect");
+        assert_eq!(connect.start_us, None);
+        assert_eq!(connect.elapsed_us, None);
+        assert_eq!(connect.ok, Some(true));
+        assert_eq!(connect.fields.get("wait_us"), Some(&"150"));
+        assert_eq!(connect.fields.get("dns_us"), Some(&"20"));
+        assert_eq!(connect.fields.get("tcp_us"), Some(&"60"));
+        assert_eq!(connect.fields.get("tls_us"), Some(&"70"));
+        assert_eq!(connect.fields.get("http2"), Some(&"false"));
+        assert_eq!(connect.fields.get("cached_dns"), Some(&"true"));
+        Ok(())
+    }
+    #[test]
+    fn derived_empty_kind_parses_without_common_timing_fields() -> Result<(), String> {
+        let trace = parse_trace(concat!(
+            "t TRACE inventory_timing: kind=\"derived_empty\" service=\"sfn\" operation=\"ListStateMachineVersions\" region=\"us-east-1\" reason=\"no_state_machine_version\"\n",
+            "metrics api_attempts=0 store_commits=0 elapsed=0\n",
+        ))?;
+        assert_eq!(trace.events.len(), 1);
+        let event = &trace.events[0];
+        assert_eq!(event.kind, "derived_empty");
+        assert_eq!(event.start_us, None);
+        assert_eq!(event.elapsed_us, None);
+        assert_eq!(event.ok, None);
+        assert_eq!(event.fields.get("service"), Some(&"sfn"));
+        assert_eq!(
+            event.fields.get("operation"),
+            Some(&"ListStateMachineVersions")
+        );
+        assert_eq!(event.fields.get("region"), Some(&"us-east-1"));
+        assert_eq!(
+            event.fields.get("reason"),
+            Some(&"no_state_machine_version")
+        );
+        Ok(())
+    }
+    #[test]
+    fn listed_batch_kind_parses_without_common_timing_fields() -> Result<(), String> {
+        let trace = parse_trace(concat!(
+            "t TRACE inventory_timing: kind=\"listed_batch\" service=\"ec2\" operation=\"DescribeInstances\" region=\"us-east-1\"\n",
+            "metrics api_attempts=0 store_commits=0 elapsed=0\n",
+        ))?;
+        assert_eq!(trace.events.len(), 1);
+        let event = &trace.events[0];
+        assert_eq!(event.kind, "listed_batch");
+        assert_eq!(event.start_us, None);
+        assert_eq!(event.elapsed_us, None);
+        assert_eq!(event.ok, None);
+        assert_eq!(event.fields.get("service"), Some(&"ec2"));
+        assert_eq!(event.fields.get("operation"), Some(&"DescribeInstances"));
+        assert_eq!(event.fields.get("region"), Some(&"us-east-1"));
+        Ok(())
+    }
+    #[test]
+    fn unknown_timing_kind_is_rejected() {
+        let log = "t TRACE inventory_timing: kind=\"mystery\" service=\"ec2\" operation=\"DescribeInstances\" region=\"us-east-1\" start_us=1 elapsed_us=2 ok=true\nmetrics api_attempts=0 store_commits=0\n";
+        let error = match parse_trace(log) {
+            Err(error) => error,
+            Ok(_) => String::from("unknown timing kind was accepted"),
+        };
+        assert!(error.contains("unexpected timing kind"), "{error}");
     }
 }

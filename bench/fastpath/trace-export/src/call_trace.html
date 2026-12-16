@@ -14,7 +14,7 @@ b{display:block;min-width:2px;height:13px;border-radius:3px;background:#4369cc}
 <header><h1>Inventory · Request timeline</h1>
 <p>Seconds from CLI startup. Calls include their attempts. Page commits can overlap the next request. Red indicates an error at that layer.</p>
 <input type="search" id="filter" aria-label="Filter events" placeholder="Service, operation, region or call ID">
-<select id="kind" aria-label="Event type"><option value="">All events</option><option>startup</option><option>call</option><option>attempt</option><option>page_ready</option><option>page_commit</option></select>
+<select id="kind" aria-label="Event type"><option value="">All events</option><option>startup</option><option>call</option><option>attempt</option><option>page_ready</option><option>page_commit</option><option>connect</option><option>derived_empty</option><option>listed_batch</option></select>
 <button id="critical">Root task chain</button> <button id="boot">Startup</button>
 <button id="reset">All</button> <button id="prev">Previous</button> <button id="next">Next</button>
 <span id="status"></span></header>

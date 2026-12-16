@@ -1,6 +1,6 @@
 use std::io::{self, Write};
 
-pub const COLUMNS: [&str; 17] = [
+pub const COLUMNS: [&str; 18] = [
     "kind",
     "start_us",
     "elapsed_us",
@@ -12,6 +12,7 @@ pub const COLUMNS: [&str; 17] = [
     "trace_id",
     "attempt",
     "dropped",
+    "class",
     "attempts",
     "generation",
     "prepare_us",
@@ -131,14 +132,14 @@ mod tests {
         let mut row = [Cell::Missing; COLUMNS.len()];
         row[0] = Cell::Text("attempt");
         row[1] = Cell::Number(8);
-        row[15] = Cell::Number(0);
-        row[16] = Cell::Text("false");
+        row[16] = Cell::Number(0);
+        row[17] = Cell::Text("false");
         let mut bytes = Vec::new();
         csv(&mut bytes, [Ok::<_, io::Error>(row)])?;
         assert_eq!(
             bytes,
             format!(
-                "{}\r\nattempt,8,,,,,,,,,,,,,,0,false\r\n",
+                "{}\r\nattempt,8,,,,,,,,,,,,,,,0,false\r\n",
                 COLUMNS.join(",")
             )
             .into_bytes()

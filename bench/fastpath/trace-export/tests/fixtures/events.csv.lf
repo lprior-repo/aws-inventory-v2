@@ -1,5 +1,8 @@
-kind,start_us,elapsed_us,ok,stage,service,operation,region,trace_id,attempt,dropped,attempts,generation,prepare_us,cache_check_us,rows,done
-call,1,22,true,,ec2,DescribeRegions,us-east-1,4,,,2,,,,,
-attempt,2,9,false,,ec2,DescribeRegions,us-east-1,4,1,false,,,,,,
-attempt,12,9,true,,ec2,DescribeRegions,us-east-1,4,2,false,,,,,,
-page_commit,26,9,true,,ec2,DescribeRegions,us-east-1,,,,,1,,,0,false
+kind,start_us,elapsed_us,ok,stage,service,operation,region,trace_id,attempt,dropped,class,attempts,generation,prepare_us,cache_check_us,rows,done
+call,1,22,true,,ec2,DescribeRegions,us-east-1,4,,,ok,2,,,,,
+attempt,2,9,false,,ec2,DescribeRegions,us-east-1,4,1,false,unclassified,,,,,,
+attempt,12,9,true,,ec2,DescribeRegions,us-east-1,4,2,false,ok,,,,,,
+page_commit,26,9,true,,ec2,DescribeRegions,us-east-1,,,,,,1,,,0,false
+connect,,,true,,,,,,,,,,,,,,
+derived_empty,,,,,sfn,ListStateMachineVersions,us-east-1,,,,,,,,,,
+listed_batch,,,,,ec2,DescribeInstances,us-east-1,,,,,,,,,,

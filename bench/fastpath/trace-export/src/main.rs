@@ -22,10 +22,20 @@ fn row<'a>(event: &Event<'a>) -> Result<Row<'a>, Box<dyn Error>> {
     let mut cells = [Cell::Missing; COLUMNS.len()];
     for (slot, name) in cells.iter_mut().zip(COLUMNS) {
         *slot = match name {
-            "start_us" => Cell::Number(event.start_us),
-            "elapsed_us" => Cell::Number(event.elapsed_us),
+            "start_us" => match event.start_us {
+                Some(value) => Cell::Number(value),
+                None => Cell::Missing,
+            },
+            "elapsed_us" => match event.elapsed_us {
+                Some(value) => Cell::Number(value),
+                None => Cell::Missing,
+            },
             "kind" => Cell::Text(event.kind),
-            "ok" => Cell::Text(if event.ok { "true" } else { "false" }),
+            "ok" => match event.ok {
+                Some(true) => Cell::Text("true"),
+                Some(false) => Cell::Text("false"),
+                None => Cell::Missing,
+            },
             "trace_id" | "attempt" | "attempts" | "generation" | "prepare_us"
             | "cache_check_us" | "rows" => match event.fields.get(name) {
                 Some(value) => Cell::Number(value.parse()?),

@@ -37,7 +37,7 @@ fn exports_exact_rows_and_rejects_incomplete_capture() -> Result<(), Box<dyn std
         include_str!("fixtures/events.csv.lf").replace('\n', "\r\n")
     );
     let page = fs::read_to_string(out.join("timeline.html"))?;
-    assert!(page.contains("[\"attempt\",2,9,\"false\",null,\"ec2\",\"DescribeRegions\",\"us-east-1\",4,1,\"false\",null,null,null,null,null,null]"));
+    assert!(page.contains("[\"attempt\",2,9,\"false\",null,\"ec2\",\"DescribeRegions\",\"us-east-1\",4,1,\"false\",\"unclassified\",null,null,null,null,null,null]"));
     assert!(!page.contains("ancillary text"));
     for (path, mode) in [
         (out.clone(), 0o700),
