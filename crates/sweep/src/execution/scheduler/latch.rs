@@ -151,3 +151,60 @@ async fn empty_in_flight_set_gets_a_final_claim() {
     assert!(result.is_ok());
     assert_eq!(claims.get(), 3);
 }
+
+#[tokio::test(start_paused = true)]
+async fn last_completion_while_empty_claim_is_pending_does_not_hide_new_work() {
+    let calls = &std::cell::Cell::new(0_u8);
+    let third_ran = &std::cell::Cell::new(false);
+    let refill_started = &tokio::sync::Notify::new();
+    let drained = &tokio::sync::Notify::new();
+    let result = tokio::time::timeout(
+        std::time::Duration::from_secs(1),
+        run(
+            2,
+            || true,
+            || 0,
+            instant,
+            |_| async move {
+                let claim = calls.get();
+                calls.set(claim.saturating_add(1));
+                match claim {
+                    0 => Ok(vec![0]),
+                    1 => {
+                        refill_started.notify_one();
+                        drained.notified().await;
+                        Ok(Vec::new())
+                    }
+                    2 => Ok(vec![1]),
+                    3 | 4 => Ok(Vec::new()),
+                    _ => Err(SweepError::Operation("unbounded final probe")),
+                }
+            },
+            |lease| async move {
+                if lease == 0 {
+                    refill_started.notified().await;
+                } else {
+                    third_ran.set(true);
+                }
+                Ok((
+                    SweepSummary {
+                        resource_writes: 1,
+                        ..SweepSummary::default()
+                    },
+                    false,
+                ))
+            },
+            |remaining| {
+                if remaining == 0 {
+                    drained.notify_one();
+                }
+            },
+        ),
+    )
+    .await;
+    assert!(
+        third_ran.get(),
+        "an empty reply that overlapped the final page hid a new lease"
+    );
+    assert!(matches!(result, Ok(Ok(summary)) if summary.resource_writes == 2));
+}
