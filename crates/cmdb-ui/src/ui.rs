@@ -107,16 +107,103 @@ script_mod! {
                         visible: false
                         saved_panel := mod.widgets.WorkflowPanel{}
                     }
-                    // Task 8 fills this with the schema map and the resource explorer.
+                    // The schema map: one node per kind, one labelled edge per relation type.
                     ontology_workspace := View{
                         width: Fill height: Fill
                         visible: false
-                        align: Align{x: 0.5 y: 0.5}
-                        ontology_placeholder := Label{
-                            width: Fit height: Fit
-                            text: "Ontology loads here"
-                            draw_text.color: mod.tokens.text_secondary
-                            draw_text.text_style: theme.font_body_s
+                        flow: Down spacing: 0
+                        ontology_toolbar := View{
+                            width: Fill height: Fit flow: Right spacing: 8
+                            align: Align{y: 0.5}
+                            padding: Inset{left: theme.space_6, right: theme.space_6, top: theme.space_2, bottom: theme.space_2}
+                            ontology_status := Label{
+                                width: Fill height: Fit
+                                text_overflow: Ellipsis
+                                draw_text.color: mod.tokens.text_secondary
+                                draw_text.text_style: theme.font_body_s
+                            }
+                            ontology_find := mod.widgets.FilterInput{width: 200 height: 30 empty_text: "Find kind"}
+                            ontology_fit := ViewTab{text: "Fit"}
+                        }
+                        ontology_body := View{
+                            width: Fill height: Fill flow: Right spacing: 0
+                            View{
+                                width: Fill height: Fill new_batch: true
+                                ontology_canvas := mod.widgets.DagView{width: Fill height: Fill}
+                            }
+                            ontology_panel := RoundedView{
+                                width: 320 height: Fill flow: Down spacing: theme.space_2
+                                padding: Inset{left: theme.space_3, right: theme.space_3, top: theme.space_3, bottom: theme.space_3}
+                                draw_bg.color: mod.tokens.surface
+                                draw_bg.border_color: mod.tokens.border
+                                draw_bg.border_size: 1.0
+                                ontology_kind_title := Label{
+                                    width: Fill height: Fit
+                                    text_overflow: Ellipsis
+                                    draw_text.color: mod.tokens.text
+                                    draw_text.text_style: theme.font_bold{font_size: 12}
+                                }
+                                ontology_relation_title := Label{
+                                    width: Fill height: Fit
+                                    draw_text.color: mod.tokens.text_secondary
+                                    draw_text.text_style: theme.font_body_s
+                                }
+                                ontology_relation_next := ViewTab{visible: false text: "Next relation"}
+                                ontology_show_inventory := ViewTab{visible: false text: "Show in Inventory"}
+                                ontology_rows := View{
+                                    width: Fill height: Fit flow: Down spacing: theme.space_1
+                                    ontology_row_0 := View{
+                                        width: Fill height: Fit flow: Right spacing: 6 align: Align{y: 0.5} visible: false
+                                        ontology_text_0 := Label{width: Fill height: Fit text_overflow: Ellipsis draw_text.color: mod.tokens.text draw_text.text_style: theme.font_body_s}
+                                        ontology_explore_0 := ViewTab{visible: false text: "Explore"}
+                                    }
+                                    ontology_row_1 := View{
+                                        width: Fill height: Fit flow: Right spacing: 6 align: Align{y: 0.5} visible: false
+                                        ontology_text_1 := Label{width: Fill height: Fit text_overflow: Ellipsis draw_text.color: mod.tokens.text draw_text.text_style: theme.font_body_s}
+                                        ontology_explore_1 := ViewTab{visible: false text: "Explore"}
+                                    }
+                                    ontology_row_2 := View{
+                                        width: Fill height: Fit flow: Right spacing: 6 align: Align{y: 0.5} visible: false
+                                        ontology_text_2 := Label{width: Fill height: Fit text_overflow: Ellipsis draw_text.color: mod.tokens.text draw_text.text_style: theme.font_body_s}
+                                        ontology_explore_2 := ViewTab{visible: false text: "Explore"}
+                                    }
+                                    ontology_row_3 := View{
+                                        width: Fill height: Fit flow: Right spacing: 6 align: Align{y: 0.5} visible: false
+                                        ontology_text_3 := Label{width: Fill height: Fit text_overflow: Ellipsis draw_text.color: mod.tokens.text draw_text.text_style: theme.font_body_s}
+                                        ontology_explore_3 := ViewTab{visible: false text: "Explore"}
+                                    }
+                                    ontology_row_4 := View{
+                                        width: Fill height: Fit flow: Right spacing: 6 align: Align{y: 0.5} visible: false
+                                        ontology_text_4 := Label{width: Fill height: Fit text_overflow: Ellipsis draw_text.color: mod.tokens.text draw_text.text_style: theme.font_body_s}
+                                        ontology_explore_4 := ViewTab{visible: false text: "Explore"}
+                                    }
+                                    ontology_row_5 := View{
+                                        width: Fill height: Fit flow: Right spacing: 6 align: Align{y: 0.5} visible: false
+                                        ontology_text_5 := Label{width: Fill height: Fit text_overflow: Ellipsis draw_text.color: mod.tokens.text draw_text.text_style: theme.font_body_s}
+                                        ontology_explore_5 := ViewTab{visible: false text: "Explore"}
+                                    }
+                                    ontology_row_6 := View{
+                                        width: Fill height: Fit flow: Right spacing: 6 align: Align{y: 0.5} visible: false
+                                        ontology_text_6 := Label{width: Fill height: Fit text_overflow: Ellipsis draw_text.color: mod.tokens.text draw_text.text_style: theme.font_body_s}
+                                        ontology_explore_6 := ViewTab{visible: false text: "Explore"}
+                                    }
+                                    ontology_row_7 := View{
+                                        width: Fill height: Fit flow: Right spacing: 6 align: Align{y: 0.5} visible: false
+                                        ontology_text_7 := Label{width: Fill height: Fit text_overflow: Ellipsis draw_text.color: mod.tokens.text draw_text.text_style: theme.font_body_s}
+                                        ontology_explore_7 := ViewTab{visible: false text: "Explore"}
+                                    }
+                                    ontology_row_8 := View{
+                                        width: Fill height: Fit flow: Right spacing: 6 align: Align{y: 0.5} visible: false
+                                        ontology_text_8 := Label{width: Fill height: Fit text_overflow: Ellipsis draw_text.color: mod.tokens.text draw_text.text_style: theme.font_body_s}
+                                        ontology_explore_8 := ViewTab{visible: false text: "Explore"}
+                                    }
+                                    ontology_row_9 := View{
+                                        width: Fill height: Fit flow: Right spacing: 6 align: Align{y: 0.5} visible: false
+                                        ontology_text_9 := Label{width: Fill height: Fit text_overflow: Ellipsis draw_text.color: mod.tokens.text draw_text.text_style: theme.font_body_s}
+                                        ontology_explore_9 := ViewTab{visible: false text: "Explore"}
+                                    }
+                                }
+                            }
                         }
                     }
                     inventory_workspace := View{

@@ -35,6 +35,21 @@ pub(crate) struct OntologyModel {
     pub truncated: bool,
 }
 
+/// A few real endpoint pairs of one relation type, for the side panel.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct RelationSample {
+    pub from_kind: String,
+    pub relation: String,
+    pub to_kind: String,
+    /// `(from id, to id)` in scan order.
+    pub pairs: Vec<(String, String)>,
+}
+
+/// A relation type: `(from_kind, relation, to_kind)`.
+type RelationKey = (String, String, String);
+/// Edges carrying one relation type: their total, and their count per source.
+type SourceCounts = (usize, BTreeMap<String, usize>);
+
 /// Folds `(from_kind, relation, to_kind, source)` edges into kind-level counts.
 /// `kind_counts` supplies resources per kind; a kind with resources or in a
 /// relation appears once. The scan stops after `cap` edges and sets
@@ -50,12 +65,10 @@ pub(crate) fn fold_ontology(
         *total = total.saturating_add(*resources);
     }
 
-    let mut triples: BTreeMap<(String, String, String), (usize, BTreeMap<String, usize>)> =
-        BTreeMap::new();
+    let mut triples: BTreeMap<RelationKey, SourceCounts> = BTreeMap::new();
     let mut edges_scanned = 0_usize;
     let mut truncated = false;
-    let mut edges = edges;
-    while let Some((from, relation, to, source)) = edges.next() {
+    for (from, relation, to, source) in edges {
         if edges_scanned >= cap {
             truncated = true;
             break;
@@ -117,7 +130,12 @@ fn service_of(kind: &str) -> &str {
 mod tests {
     use super::*;
 
-    fn edge(from: &str, relation: &str, to: &str, source: &str) -> (String, String, String, String) {
+    fn edge(
+        from: &str,
+        relation: &str,
+        to: &str,
+        source: &str,
+    ) -> (String, String, String, String) {
         (from.into(), relation.into(), to.into(), source.into())
     }
 
@@ -135,7 +153,12 @@ mod tests {
         let edges = vec![
             edge("AWS::EC2::Subnet", "IN_VPC", "AWS::EC2::Vpc", "model"),
             edge("AWS::EC2::Subnet", "IN_VPC", "AWS::EC2::Vpc", "model"),
-            edge("AWS::EC2::Subnet", "IN_VPC", "AWS::EC2::Vpc", "inferred-exact"),
+            edge(
+                "AWS::EC2::Subnet",
+                "IN_VPC",
+                "AWS::EC2::Vpc",
+                "inferred-exact",
+            ),
         ];
         let model = fold_ontology(edges.into_iter(), &[], MAX_EDGES_SCANNED);
         assert_eq!(model.relations.len(), 1);
@@ -187,7 +210,12 @@ mod tests {
 
     #[test]
     fn given_self_relation_when_folded_then_kept_as_one_kind_and_one_edge() {
-        let edges = vec![edge("AWS::EC2::Instance", "PARENT", "AWS::EC2::Instance", "model")];
+        let edges = vec![edge(
+            "AWS::EC2::Instance",
+            "PARENT",
+            "AWS::EC2::Instance",
+            "model",
+        )];
         let model = fold_ontology(edges.into_iter(), &[], MAX_EDGES_SCANNED);
         assert_eq!(model.kinds.len(), 1);
         assert_eq!(model.relations.len(), 1);

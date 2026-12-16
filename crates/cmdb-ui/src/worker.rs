@@ -2,6 +2,7 @@ mod estate;
 mod frame_harness;
 mod graph_tasks;
 mod lifecycle;
+mod ontology;
 pub(crate) mod projection;
 mod protocol;
 mod queries;
@@ -192,6 +193,12 @@ pub enum WorkerEvent {
         estate: crate::data::Estate,
         error: Option<String>,
     },
+    /// The folded schema of stored relationships, with a few real pairs per relation.
+    Ontology {
+        model: crate::ontology::model::OntologyModel,
+        samples: Vec<crate::ontology::model::RelationSample>,
+        error: Option<String>,
+    },
 }
 
 pub struct DataWorker {
@@ -271,6 +278,18 @@ impl DataWorker {
         self.revisions.expand()?;
         #[cfg(test)]
         self.pending_test_events.borrow_mut().cancel_graph();
+        Ok(())
+    }
+
+    /// Starts one bounded read of stored relationships; `kind_counts` are the
+    /// resources per kind the caller already holds.
+    pub fn ontology(&self, kind_counts: Vec<(String, usize)>) -> Result<(), String> {
+        let permit = self.commands.try_reserve().map_err(command_error)?;
+        let revision = self.revisions.ontology()?;
+        permit.send(Command::Ontology {
+            revision,
+            kind_counts,
+        });
         Ok(())
     }
 

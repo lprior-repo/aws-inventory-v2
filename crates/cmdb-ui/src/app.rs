@@ -4,6 +4,7 @@ mod actions;
 mod command_palette;
 #[path = "app/frame_harness.rs"]
 mod frame_harness;
+mod ontology;
 #[path = "app/requests.rs"]
 mod requests;
 #[path = "app/workspace.rs"]
@@ -111,6 +112,9 @@ pub struct App {
     /// Draws left to give the palette's input the keyboard after it opens.
     #[rust]
     focus_palette_attempts: u8,
+    /// The Ontology tab's schema read and its selection.
+    #[rust]
+    ontology: crate::ontology::ui::OntologyScreen,
 }
 
 impl App {
@@ -301,6 +305,14 @@ impl App {
                 }
                 self.sync_estate_map(cx);
                 crate::chrome::sync_chrome(&self.ui, cx, self.expanded_tags.as_deref());
+                return;
+            }
+            WorkerEvent::Ontology {
+                model,
+                samples,
+                error,
+            } => {
+                self.apply_ontology_event(cx, model, samples, error);
                 return;
             }
         }

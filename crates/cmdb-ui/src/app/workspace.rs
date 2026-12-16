@@ -482,7 +482,8 @@ impl App {
             }
             ViewMode::Estate => self.sync_estate_map(cx),
             ViewMode::Overview => self.activate_overview(cx),
-            ViewMode::Graph | ViewMode::Table | ViewMode::Ontology => {}
+            ViewMode::Ontology => self.activate_ontology(cx),
+            ViewMode::Graph | ViewMode::Table => {}
         }
     }
 
@@ -565,7 +566,7 @@ impl App {
             ViewMode::Estate => self.handle_estate_actions(cx, actions),
             ViewMode::Overview => self.handle_overview_actions(cx, actions),
             ViewMode::Table => self.handle_table_export(cx, actions),
-            ViewMode::Ontology => {}
+            ViewMode::Ontology => self.handle_ontology_actions(cx, actions),
         }
     }
 

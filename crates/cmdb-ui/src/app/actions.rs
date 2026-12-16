@@ -81,7 +81,7 @@ impl App {
     /// Opens Relationships around the selected resource. Explore is an explicit
     /// return to its neighborhood: path and impact endpoints stay available for a
     /// deliberate rerun, but their old graph overlay is hidden first.
-    fn open_relationships(&mut self, cx: &mut Cx) {
+    pub(super) fn open_relationships(&mut self, cx: &mut Cx) {
         self.topology_path.invalidate_result();
         self.topology_impact.invalidate_result();
         self.topology_overlay_hidden = true;
@@ -315,6 +315,7 @@ impl App {
         }
         if self.ui.button(cx, ids!(refresh_button)).clicked(actions) {
             self.request_page(cx);
+            self.refresh_ontology(cx);
         }
     }
 
