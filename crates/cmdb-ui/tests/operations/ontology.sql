@@ -1,11 +1,11 @@
 -- Ontology demo fixture. Load after fixture.sql with -v items=60 -v dense_map=off.
--- Adds 39 kinds in 23 services across 2 accounts and 3 Regions. Each kind is
+-- Adds 38 kinds in 23 services across 2 accounts and 3 Regions. Each kind is
 -- registered in inventory.kinds with its own kind_N table. Records carry only
 -- the fields the deployment rule (crates/deployment/src/rules.rs) reads, so the
 -- rows classify as deployed. Relation labels and (from_kind, relation, to_kind)
--- triples come from catalog/relations.generated.tsv. Hub: vpc-hub (111111111111,
+-- triples are authored in crates/catalog-tool/src/kind_map/. Hub: vpc-hub (111111111111,
 -- us-east-1) is the target of IN_VPC from every resource in its cell. Cycle:
--- role-a <-> role-b (REFERENCES). Self-relation: the Role kind REFERENCES Role.
+-- role-a <-> role-b (ASSUMES_ROLE). Self-relation: the Role kind ASSUMES_ROLE Role.
 
 CREATE FUNCTION pg_temp.cbor_text(s text) RETURNS bytea LANGUAGE sql IMMUTABLE AS $$
 SELECT CASE WHEN octet_length(s) < 24 THEN decode(to_hex(96 + octet_length(s)), 'hex')
@@ -150,33 +150,83 @@ INSERT INTO inventory.tag_observations(account, region, kind, id, coverage, obse
 SELECT account, region, kind, id, 'complete', 1764709000000, 1764709000000 FROM ont_res;
 
 -- Source label rotates over exactly model, reviewed-rule and inferred-exact.
+-- Labels are the uppercase relation names authored in crates/catalog-tool/src/kind_map/.
+-- LogGroups take no part in any triple: they are the 40 edge-less resources.
 CREATE TEMP TABLE ont_triples(src text, rel text, tgt text);
 INSERT INTO ont_triples VALUES
     ('AWS::EC2::Instance', 'IN_SUBNET', 'AWS::EC2::Subnet'),
     ('AWS::EC2::Instance', 'IN_VPC', 'AWS::EC2::VPC'),
     ('AWS::EC2::Instance', 'USES_NETWORK_INTERFACE', 'AWS::EC2::NetworkInterface'),
+    ('AWS::EC2::Instance', 'USES_SECURITY_GROUP', 'AWS::EC2::SecurityGroup'),
+    ('AWS::EC2::Instance', 'USES_INSTANCE_PROFILE', 'AWS::IAM::InstanceProfile'),
     ('AWS::EC2::NetworkInterface', 'IN_SUBNET', 'AWS::EC2::Subnet'),
     ('AWS::EC2::NetworkInterface', 'IN_VPC', 'AWS::EC2::VPC'),
+    ('AWS::EC2::NetworkInterface', 'USES_SECURITY_GROUP', 'AWS::EC2::SecurityGroup'),
     ('AWS::EC2::Subnet', 'IN_VPC', 'AWS::EC2::VPC'),
     ('AWS::EC2::SecurityGroup', 'IN_VPC', 'AWS::EC2::VPC'),
     ('AWS::EC2::Volume', 'ENCRYPTED_BY', 'AWS::KMS::Key'),
+    ('AWS::EC2::Volume', 'ATTACHED_TO', 'AWS::EC2::Instance'),
     ('AWS::EC2::NatGateway', 'IN_SUBNET', 'AWS::EC2::Subnet'),
     ('AWS::EC2::NatGateway', 'IN_VPC', 'AWS::EC2::VPC'),
-    ('AWS::EC2::EIP', 'USES_INSTANCE', 'AWS::EC2::Instance'),
+    ('AWS::EC2::EIP', 'ATTACHED_TO', 'AWS::EC2::NetworkInterface'),
     ('AWS::ElasticLoadBalancingV2::LoadBalancer', 'USES_SECURITY_GROUP', 'AWS::EC2::SecurityGroup'),
+    ('AWS::ElasticLoadBalancingV2::LoadBalancer', 'IN_VPC', 'AWS::EC2::VPC'),
     ('AWS::ElasticLoadBalancingV2::TargetGroup', 'IN_VPC', 'AWS::EC2::VPC'),
-    ('AWS::ElasticLoadBalancingV2::TargetGroup', 'TARGET_GROUP_OF', 'AWS::ElasticLoadBalancingV2::LoadBalancer'),
-    ('AWS::ElasticLoadBalancingV2::Listener', 'REFERENCES', 'AWS::CertificateManager::Certificate'),
-    ('AWS::ElasticLoadBalancingV2::Listener', 'USES_LOAD_BALANCER', 'AWS::ElasticLoadBalancingV2::LoadBalancer'),
+    ('AWS::ElasticLoadBalancingV2::TargetGroup', 'USES_INSTANCE', 'AWS::EC2::Instance'),
+    ('AWS::ElasticLoadBalancingV2::Listener', 'IN_LOAD_BALANCER', 'AWS::ElasticLoadBalancingV2::LoadBalancer'),
     ('AWS::ElasticLoadBalancingV2::Listener', 'USES_TARGET_GROUP', 'AWS::ElasticLoadBalancingV2::TargetGroup'),
-    ('AWS::Lambda::Function', 'ENCRYPTED_BY', 'AWS::KMS::Key'),
+    ('AWS::ElasticLoadBalancingV2::Listener', 'USES_CERTIFICATE', 'AWS::CertificateManager::Certificate'),
+    ('AWS::Lambda::Function', 'ASSUMES_ROLE', 'AWS::IAM::Role'),
+    ('AWS::Lambda::Function', 'IN_SUBNET', 'AWS::EC2::Subnet'),
+    ('AWS::Lambda::Function', 'IN_VPC', 'AWS::EC2::VPC'),
     ('AWS::Lambda::Function', 'USES_SECURITY_GROUP', 'AWS::EC2::SecurityGroup'),
-    ('AWS::Lambda::Function', 'USES_SUBNET', 'AWS::EC2::Subnet'),
+    ('AWS::Lambda::Function', 'ENCRYPTED_BY', 'AWS::KMS::Key'),
+    ('AWS::Lambda::Function', 'IN_TARGET_GROUP', 'AWS::ElasticLoadBalancingV2::TargetGroup'),
+    ('AWS::RDS::DBInstance', 'USES_SECURITY_GROUP', 'AWS::EC2::SecurityGroup'),
+    ('AWS::RDS::DBInstance', 'IN_VPC', 'AWS::EC2::VPC'),
     ('AWS::RDS::DBInstance', 'ENCRYPTED_BY', 'AWS::KMS::Key'),
     ('AWS::RDS::DBInstance', 'USES_SECRET', 'AWS::SecretsManager::Secret'),
+    ('AWS::RDS::DBInstance', 'IN_CLUSTER', 'AWS::RDS::DBCluster'),
     ('AWS::RDS::DBCluster', 'ENCRYPTED_BY', 'AWS::KMS::Key'),
     ('AWS::RDS::DBCluster', 'USES_SECRET', 'AWS::SecretsManager::Secret'),
-    ('AWS::Cognito::UserPool', 'ENCRYPTED_BY', 'AWS::KMS::Key');
+    ('AWS::RDS::DBCluster', 'USES_SECURITY_GROUP', 'AWS::EC2::SecurityGroup'),
+    ('AWS::SNS::Topic', 'ENCRYPTED_BY', 'AWS::KMS::Key'),
+    ('AWS::SNS::Topic', 'DELIVERS_TO', 'AWS::SQS::Queue'),
+    ('AWS::SecretsManager::Secret', 'USES_KEY', 'AWS::KMS::Key'),
+    ('AWS::Cognito::UserPool', 'ENCRYPTED_BY', 'AWS::KMS::Key'),
+    ('AWS::Cognito::UserPool', 'ASSUMES_ROLE', 'AWS::IAM::Role'),
+    ('AWS::SQS::Queue', 'ENCRYPTED_BY', 'AWS::KMS::Key'),
+    ('AWS::IAM::Role', 'USES_POLICY', 'AWS::IAM::ManagedPolicy'),
+    ('AWS::IAM::Role', 'ASSUMES_ROLE', 'AWS::IAM::Role'),
+    ('AWS::IAM::ManagedPolicy', 'POLICY_OF', 'AWS::IAM::Role'),
+    ('AWS::IAM::InstanceProfile', 'USES_ROLE', 'AWS::IAM::Role'),
+    ('AWS::IAM::User', 'MEMBER_OF', 'AWS::IAM::Group'),
+    ('AWS::IAM::User', 'IN_GROUP', 'AWS::IAM::Group'),
+    ('AWS::IAM::Group', 'USES_POLICY', 'AWS::IAM::ManagedPolicy'),
+    ('AWS::DynamoDB::Table', 'ENCRYPTED_BY', 'AWS::KMS::Key'),
+    ('AWS::S3::Bucket', 'ENCRYPTED_BY', 'AWS::KMS::Key'),
+    ('AWS::S3::Bucket', 'LOGS_TO', 'AWS::S3::Bucket'),
+    ('AWS::S3::Bucket', 'NOTIFIES_TOPIC', 'AWS::SNS::Topic'),
+    ('AWS::ECS::Cluster', 'IN_VPC', 'AWS::EC2::VPC'),
+    ('AWS::ECS::Service', 'IN_CLUSTER', 'AWS::ECS::Cluster'),
+    ('AWS::ECS::Service', 'USES_LOAD_BALANCER', 'AWS::ElasticLoadBalancingV2::LoadBalancer'),
+    ('AWS::ECS::Service', 'USES_SECURITY_GROUP', 'AWS::EC2::SecurityGroup'),
+    ('AWS::ECS::Service', 'USES_SUBNET', 'AWS::EC2::Subnet'),
+    ('AWS::ECS::Service', 'CONFIGURES', 'AWS::ECS::TaskDefinition'),
+    ('AWS::ECS::TaskDefinition', 'ASSUMES_ROLE', 'AWS::IAM::Role'),
+    ('AWS::ECS::TaskDefinition', 'USES_SECRET', 'AWS::SecretsManager::Secret'),
+    ('AWS::CloudFront::Distribution', 'USES_CERTIFICATE', 'AWS::CertificateManager::Certificate'),
+    ('AWS::CloudFront::Distribution', 'FOR_WEB_ACL', 'AWS::WAFv2::WebACL'),
+    ('AWS::CloudFront::Distribution', 'CONNECTS_TO', 'AWS::S3::Bucket'),
+    ('AWS::CertificateManager::Certificate', 'FOR_HOSTED_ZONE', 'AWS::Route53::HostedZone'),
+    ('AWS::Route53::HostedZone', 'IN_VPC', 'AWS::EC2::VPC'),
+    ('AWS::ECR::Repository', 'ENCRYPTED_BY', 'AWS::KMS::Key'),
+    ('AWS::CloudWatch::Alarm', 'USES_TOPIC', 'AWS::SNS::Topic'),
+    ('AWS::StepFunctions::StateMachine', 'USES_ROLE', 'AWS::IAM::Role'),
+    ('AWS::StepFunctions::StateMachine', 'CONNECTS_TO', 'AWS::Lambda::Function'),
+    ('AWS::SSM::Parameter', 'ENCRYPTED_BY', 'AWS::KMS::Key'),
+    ('AWS::Scheduler::Schedule', 'USES_ROLE', 'AWS::IAM::Role'),
+    ('AWS::Scheduler::Schedule', 'CONNECTS_TO', 'AWS::StepFunctions::StateMachine');
 
 INSERT INTO inventory.edges(from_account, from_region, from_kind, from_id, to_account, to_region, to_kind, to_id, relation, source)
 SELECT a.account, a.region, a.kind, a.id, b.account, b.region, b.kind, b.id, t.rel,
@@ -186,22 +236,44 @@ JOIN ont_res a ON a.kind = t.src
 JOIN ont_res b ON b.kind = t.tgt AND b.account = a.account AND b.region = a.region
               AND b.ord = 1 + (a.ord - 1) % b.cnt;
 
--- Role cycle (role-a <-> role-b) and a kind related to itself (Role chain).
+-- Role cycle (role-a <-> role-b) and a self-related kind (Role chain), both ASSUMES_ROLE.
 INSERT INTO inventory.edges(from_account, from_region, from_kind, from_id, to_account, to_region, to_kind, to_id, relation, source)
-SELECT a.account, a.region, a.kind, a.id, b.account, b.region, b.kind, b.id, 'REFERENCES', 'model'
+SELECT a.account, a.region, a.kind, a.id, b.account, b.region, b.kind, b.id, 'ASSUMES_ROLE', 'model'
 FROM ont_res a JOIN ont_res b ON b.kind = a.kind
 WHERE a.kind = 'AWS::IAM::Role'
   AND ((a.id = 'role-a' AND b.id = 'role-b') OR (a.id = 'role-b' AND b.id = 'role-a')
        OR (a.n BETWEEN 3 AND 89 AND b.n = a.n + 1));
 
-DROP TABLE ont_triples, ont_res, ont_stage, ont_base, ont_kinds;
+-- Fixture instances with no edge yet (all but the few fixture.sql wires) get a
+-- subnet and VPC in their own account and Region, so the fixture's 60 rows are
+-- connected too. Only the fixture's rows (ids i-0000xx) are touched.
+CREATE TEMP TABLE ont_fixture_free AS
+SELECT r.account, r.region, r.id, row_number() OVER (PARTITION BY r.account, r.region ORDER BY r.id) AS ord
+FROM inventory.resources r
+WHERE r.kind = 'AWS::EC2::Instance' AND r.id LIKE 'i-0000%'
+  AND NOT EXISTS (SELECT 1 FROM inventory.edges e
+                  WHERE (e.from_account, e.from_region, e.from_kind, e.from_id) = (r.account, r.region, r.kind, r.id)
+                     OR (e.to_account, e.to_region, e.to_kind, e.to_id) = (r.account, r.region, r.kind, r.id));
+INSERT INTO inventory.edges(from_account, from_region, from_kind, from_id, to_account, to_region, to_kind, to_id, relation, source)
+SELECT f.account, f.region, 'AWS::EC2::Instance', f.id, b.account, b.region, b.kind, b.id, 'IN_SUBNET', 'model'
+FROM ont_fixture_free f
+JOIN ont_res b ON b.kind = 'AWS::EC2::Subnet' AND b.account = f.account AND b.region = f.region
+              AND b.ord = 1 + (f.ord - 1) % b.cnt;
+INSERT INTO inventory.edges(from_account, from_region, from_kind, from_id, to_account, to_region, to_kind, to_id, relation, source)
+SELECT f.account, f.region, 'AWS::EC2::Instance', f.id, b.account, b.region, b.kind, b.id, 'IN_VPC', 'reviewed-rule'
+FROM ont_fixture_free f
+JOIN ont_res b ON b.kind = 'AWS::EC2::VPC' AND b.account = f.account AND b.region = f.region
+              AND b.ord = 1 + (f.ord - 1) % b.cnt;
 
--- Totals produced by this script (checked with psql after loading onto fixture.sql):
---   resources: 2,848 added, 2,908 in the database (all deployed)
---   kinds: 39 registered (fixture's EC2 Instance plus 38 added), 23 services
---   edges: 4,787 added (model 1,613, reviewed-rule 1,632, inferred-exact 1,542)
---   relation labels: 12 distinct
---   (from_kind, relation, to_kind) triples: 26 distinct, one of them Role REFERENCES Role
---   edge-less resources: 565 added (40 LogGroups plus kinds with no catalogued label)
---   hub: vpc-hub has 694 IN_VPC neighbours; tags on 71.5% of resources;
---   129 resources changed within the past 3 days; 6 non-ASCII names.
+DROP TABLE ont_fixture_free, ont_triples, ont_res, ont_stage, ont_base, ont_kinds;
+
+-- Totals (psql after loading onto fixture.sql, fixture rows included in resources and edges):
+--   resources: 2,908 (60 from fixture.sql, 2,848 added); all deployed
+--   kinds: 39 (fixture's EC2 Instance plus 38 added); 23 services
+--   edges: 8,863 in total; 8,859 added here (model 2,905, reviewed-rule 3,116, inferred-exact 2,838, all three
+--     from this script; the 4 fixture edges keep fixture.sql's labels)
+--   relation labels added: 31 distinct, all uppercase names from crates/catalog-tool/src/kind_map/
+--   (from_kind, relation, to_kind) triples added: 73 distinct, one of them the Role ASSUMES_ROLE Role self-relation
+--   edge-less resources: 40 (exactly the LogGroups, which take part in no triple)
+--   hub: vpc-hub is the IN_VPC target of 754 resources (600 instances plus the rest of its cell)
+--   tags on about 71% of resources; 129 resources changed within the past 3 days; 6 non-ASCII names
