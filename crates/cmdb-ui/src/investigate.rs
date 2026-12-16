@@ -786,6 +786,8 @@ struct RowPaint {
     label_width: f64,
     search_hit: bool,
     head: HeadTone,
+    /// The value kind, which colours the kind caption; a slot reused for another value repaints.
+    kind: &'static str,
 }
 
 /// The row's head fill: the selected row, the hovered or pressed row, or the resting face.
@@ -821,6 +823,7 @@ fn row_paint(row: &VisibleNode, search_hit: bool, selected: bool, hovered: bool)
         label_width: TREE_NAME_COLUMN - indent,
         search_hit,
         head,
+        kind: row.kind,
     }
 }
 
@@ -981,6 +984,25 @@ fn reveal_difference(
 mod tests {
     use super::*;
     use crate::investigate::fields::FieldLabels;
+
+    #[test]
+    fn given_a_slot_reused_for_another_value_kind_when_painted_then_the_cache_key_differs() {
+        let node = |kind: &'static str| VisibleNode {
+            path: "$.a".to_owned(),
+            label: "a".to_owned(),
+            kind,
+            preview: String::new(),
+            depth: 1,
+            expandable: false,
+            expanded: false,
+            last_sibling: true,
+            rails: 0,
+        };
+        let text = row_paint(&node("string"), false, false, false);
+        let number = row_paint(&node("number"), false, false, false);
+        assert_ne!(text, number);
+        assert_eq!(text, row_paint(&node("string"), false, false, false));
+    }
 
     #[test]
     fn given_a_panel_state_when_its_status_is_shown_then_the_role_follows_the_state() {
