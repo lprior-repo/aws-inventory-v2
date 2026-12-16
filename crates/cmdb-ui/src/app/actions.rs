@@ -422,6 +422,9 @@ impl AppMain for App {
             return;
         }
         self.prepare_event(cx, event);
+        if let Event::TextInput(text) = event {
+            self.buffer_palette_text(cx, &text.input);
+        }
         self.animate_scene(cx, event);
         self.handle_keyboard_navigation(cx, event);
         self.step_frame_harness(cx, event);

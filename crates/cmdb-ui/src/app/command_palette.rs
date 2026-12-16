@@ -4,7 +4,10 @@
 use super::*;
 use crate::dag::estate::EstateMap;
 use crate::dag::widget::DagView;
-use crate::palette::{MAX_ITEMS, PaletteAction, PaletteItem, palette_matches};
+use crate::palette::{
+    MAX_ITEMS, PaletteAction, PaletteItem, app_applies_typing, palette_matches,
+    retake_palette_focus,
+};
 
 /// Draws given to the palette's input to take the keyboard after it opens.
 const PALETTE_FOCUS_ATTEMPTS: u8 = 8;
@@ -117,6 +120,7 @@ impl App {
             KeyCode::Escape => self.close_command_palette(cx),
             KeyCode::ArrowDown => self.step_palette_cursor(cx, true),
             KeyCode::ArrowUp => self.step_palette_cursor(cx, false),
+            KeyCode::Backspace => self.backspace_palette_query(cx),
             KeyCode::ReturnKey | KeyCode::NumpadEnter => {
                 if let Some(item) = self.palette_items.get(self.palette_cursor).cloned() {
                     self.run_palette_item(cx, item);
@@ -235,18 +239,54 @@ impl App {
             .and_then(|table| table.display_position(key))
     }
 
-    /// Gives the palette's input the keyboard. The modal hands its content the
-    /// keyboard on the draw that first shows it, which can come after an earlier
-    /// attempt, so the attempt is retried on the next draws until the input holds it.
-    pub(super) fn settle_palette_focus(&mut self, cx: &mut Cx) {
-        if self.focus_palette_attempts == 0 {
+    fn palette_input_focused(&self, cx: &mut Cx) -> bool {
+        self.ui.widget(cx, ids!(palette_input)).key_focus(cx)
+    }
+
+    /// Appends typed text while the palette is open and its input lacks the
+    /// keyboard, so keystrokes sent right after it opens are not lost. Once the
+    /// input has focus it takes the text itself and this does nothing.
+    pub(super) fn buffer_palette_text(&mut self, cx: &mut Cx, typed: &str) {
+        if !app_applies_typing(self.palette_open(cx), self.palette_input_focused(cx)) {
             return;
         }
-        self.focus_palette_attempts = self.focus_palette_attempts.saturating_sub(1);
-        if self.ui.widget(cx, ids!(palette_input)).key_focus(cx) {
+        let mut query = self.ui.text_input(cx, ids!(palette_input)).text();
+        query.push_str(typed);
+        self.set_palette_query(cx, &query);
+    }
+
+    /// Removes the last character while the app owns typing (see `buffer_palette_text`).
+    fn backspace_palette_query(&mut self, cx: &mut Cx) {
+        if !app_applies_typing(self.palette_open(cx), self.palette_input_focused(cx)) {
+            return;
+        }
+        let mut query = self.ui.text_input(cx, ids!(palette_input)).text();
+        query.pop();
+        self.set_palette_query(cx, &query);
+    }
+
+    fn set_palette_query(&mut self, cx: &mut Cx, query: &str) {
+        self.ui
+            .text_input(cx, ids!(palette_input))
+            .set_text(cx, query);
+        self.sync_palette_query(cx, query);
+    }
+
+    /// Gives the palette's input the keyboard. The modal hands its content the
+    /// keyboard on the draw that first shows it, which can come after an earlier
+    /// attempt, so the attempt is retried on the next draws until the input holds
+    /// it. Nothing is retaken once the palette has closed.
+    pub(super) fn settle_palette_focus(&mut self, cx: &mut Cx) {
+        let open = self.palette_open(cx);
+        if !retake_palette_focus(
+            open,
+            self.focus_palette_attempts,
+            self.palette_input_focused(cx),
+        ) {
             self.focus_palette_attempts = 0;
             return;
         }
+        self.focus_palette_attempts = self.focus_palette_attempts.saturating_sub(1);
         if let Some(mut input) = self.ui.text_input(cx, ids!(palette_input)).borrow_mut() {
             input.take_key_focus(cx);
         }

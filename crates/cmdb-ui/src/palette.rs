@@ -72,3 +72,44 @@ impl PaletteItem {
         }
     }
 }
+
+/// Whether the app, rather than the palette's input, applies typed text and
+/// Backspace: the palette is open and its input does not hold the keyboard yet.
+/// Once the input has focus it receives the keys itself, so each is applied once.
+pub(crate) fn app_applies_typing(open: bool, input_focused: bool) -> bool {
+    open && !input_focused
+}
+
+/// Whether the palette should give its input the keyboard again. Only while it
+/// is open, the input lacks focus and attempts remain.
+pub(crate) fn retake_palette_focus(open: bool, attempts: u8, input_focused: bool) -> bool {
+    open && attempts > 0 && !input_focused
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn given_the_palette_just_opened_without_input_focus_then_the_app_buffers_the_character() {
+        assert!(app_applies_typing(true, false));
+    }
+
+    #[test]
+    fn given_the_input_has_focus_then_the_app_does_not_also_apply_it() {
+        assert!(!app_applies_typing(true, true));
+    }
+
+    #[test]
+    fn given_the_palette_is_closed_then_focus_is_not_retaken() {
+        assert!(!retake_palette_focus(false, 8, false));
+        assert!(!app_applies_typing(false, false));
+    }
+
+    #[test]
+    fn given_the_palette_is_open_without_focus_then_focus_is_retaken_while_attempts_remain() {
+        assert!(retake_palette_focus(true, 1, false));
+        assert!(!retake_palette_focus(true, 0, false));
+        assert!(!retake_palette_focus(true, 8, true));
+    }
+}
