@@ -1,3 +1,4 @@
+mod age;
 mod badge;
 mod csv;
 mod facet_rank;
@@ -6,11 +7,13 @@ mod sort;
 mod state;
 mod widget;
 
+pub(crate) use age::{ChangedWithin, now_ms, relative_age};
 pub(crate) use csv::rows_to_csv;
 pub(crate) use sort::{SortDir, SortKey, header_label, next_sort};
 
 use facet_rank::FacetRank;
 
+use age::{AgeBucket, changed_positions, row_bucket};
 use state::{
     apply_filter_enqueue_result, apply_graph_data, apply_selection_enqueue_result,
     apply_snapshot_data,
@@ -107,11 +110,20 @@ script_mod! {
             // A 3px gutter the table's selection bar is drawn over, so the cells
             // keep the header's columns whatever the row state.
             View{width: 3 height: 36}
+            // The change-age dot sits in a fixed 14px slot so the name column keeps
+            // its place under the header (3 gutter + 14 slot + 7 padding = 24).
+            View{width: 14 height: 36 flow: Right spacing: 0 align: Align{y: 0.5}
+                padding: Inset{left: 4 right: 0 top: 0 bottom: 0}
+                age_dot := RoundedView{width: 6 height: 6
+                    draw_bg.color: theme.color_u_hidden
+                    draw_bg.border_radius: 3.0
+                }
+            }
             View{
                 width: Fill height: Fill
                 flow: Right spacing: 0
                 align: Align{y: 0.5}
-                padding: Inset{left: 21 right: 24 top: 0 bottom: 0}
+                padding: Inset{left: 7 right: 24 top: 0 bottom: 0}
                 // Every cell is a Fill-width label inside a sized View: Makepad lays
                 // out Fill-width and fixed-width labels with different line boxes, so
                 // mixing them put the ID/NAME text 2px above ACCOUNT/REGION/KIND.
@@ -262,6 +274,10 @@ pub struct ResourceTable {
     /// Feedback that stands in for the status line until the sort or the page changes.
     #[rust]
     status_note: Option<String>,
+    /// The CHANGED rail's window. Applied in memory to the loaded rows; kept
+    /// beside the filter so it is never saved with a view.
+    #[rust]
+    changed: ChangedWithin,
 }
 
 impl ResourceTable {
@@ -287,11 +303,29 @@ impl ResourceTable {
             .and_then(|&index| self.data.visible_row(index))
     }
 
-    /// Recomputes the display order for the current rows and sort, and keeps
-    /// the selection's position in step with it.
+    /// Recomputes the display order for the current rows, window and sort, and
+    /// keeps the selection's position in step with it.
     fn rebuild_order(&mut self) {
-        self.order = sorted_order(self.data.loaded_rows(), self.sort);
+        let rows = self.data.loaded_rows();
+        let kept = changed_positions(rows, self.changed, now_ms());
+        self.order = sorted_order(rows, kept, self.sort);
         self.selected_index = self.selected_position();
+    }
+
+    pub(crate) fn changed_within(&self) -> ChangedWithin {
+        self.changed
+    }
+
+    /// Applies a CHANGED window to the loaded rows, composed with the sort.
+    pub(crate) fn set_changed_within(&mut self, cx: &mut Cx, window: ChangedWithin) {
+        if self.changed == window {
+            return;
+        }
+        self.changed = window;
+        self.pressed = None;
+        self.clear_hover();
+        self.rebuild_order();
+        self.view.redraw(cx);
     }
 
     /// Where the selected row sits in display order, if it is loaded.
@@ -477,7 +511,16 @@ impl ResourceTable {
     pub fn status_line(&self) -> String {
         self.status_note
             .clone()
-            .unwrap_or_else(|| self.data.status_line())
+            .unwrap_or_else(|| self.scoped_status())
+    }
+
+    /// The store's status, with the CHANGED window named while one is active.
+    fn scoped_status(&self) -> String {
+        let line = self.data.status_line();
+        match self.changed.label() {
+            Some(label) => format!("{line} · {label}"),
+            None => line,
+        }
     }
 
     pub fn estate(&self) -> &crate::data::Estate {
@@ -562,7 +605,7 @@ impl ResourceTable {
 
     /// Re-learns the facet order only from the unfiltered inventory.
     fn learn_facet_rank(&mut self) {
-        if *self.data.filter() == Filter::default() {
+        if *self.data.filter() == Filter::default() && self.changed == ChangedWithin::Any {
             self.facet_rank.learn(self.data.loaded_rows());
         }
     }
@@ -678,7 +721,7 @@ impl ResourceTable {
             self.list_scroll = scroll;
             self.clear_hover();
         }
-        let visible = self.data.visible_len();
+        let visible = self.order.len();
         list.set_item_range(cx, 0, item_count(visible));
         if visible == 0 {
             self.bar_target = None;
@@ -688,7 +731,7 @@ impl ResourceTable {
             draw_empty(
                 cx,
                 list,
-                &self.data.status_line(),
+                &self.scoped_status(),
                 self.data.is_loading(),
                 table_height,
             );
@@ -700,6 +743,7 @@ impl ResourceTable {
     fn draw_rows(&mut self, cx: &mut Cx2d, list: &mut PortalList) {
         let accounts = self.data.counts().accounts > 1;
         let selected_key = self.selected_key();
+        let now = now_ms();
         let mut kind = String::new();
         let mut selected_rect = None;
         let mut hovered_rect = None;
@@ -709,7 +753,7 @@ impl ResourceTable {
             };
             let item = list.item(cx, item_id, id!(Row));
             cmdb_ui::naming::write_friendly_kind(&row.kind, &mut kind);
-            Self::fill_row(cx, &item, row, &kind, accounts);
+            Self::fill_row(cx, &item, row, &kind, accounts, row_bucket(row, now));
             item.draw_all_unscoped(cx);
             let rect = item.area().rect(cx);
             if selected_key.as_deref() == Some(row.key.as_str()) {
@@ -755,7 +799,14 @@ impl ResourceTable {
         }
     }
 
-    fn fill_row(cx: &mut Cx2d, item: &WidgetRef, row: &Row, kind: &str, accounts: bool) {
+    fn fill_row(
+        cx: &mut Cx2d,
+        item: &WidgetRef,
+        row: &Row,
+        kind: &str,
+        accounts: bool,
+        bucket: Option<AgeBucket>,
+    ) {
         let name = cmdb_ui::naming::short_name(&row.name, &row.id);
         item.label(cx, ids!(name)).set_text(cx, name);
         item.label(cx, ids!(res_id))
@@ -777,6 +828,16 @@ impl ResourceTable {
         let fill = badge::pill_fill(&row.kind);
         let border = badge::pill_border(&row.kind);
         script_apply_eval!(cx, pill, { draw_bg +: { color: #(fill), border_color: #(border) } });
+
+        let mut dot = item.view(cx, ids!(age_dot));
+        match bucket.and_then(AgeBucket::dot_rgb) {
+            Some(rgb) => {
+                let colour = badge::hex(rgb);
+                dot.set_visible(cx, true);
+                script_apply_eval!(cx, dot, { draw_bg +: { color: #(colour) } });
+            }
+            None => dot.set_visible(cx, false),
+        }
     }
 }
 

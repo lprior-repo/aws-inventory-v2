@@ -38,10 +38,14 @@ pub(crate) fn header_label(label: &str, key: SortKey, sort: Option<(SortKey, Sor
     }
 }
 
-/// Positions into `rows` in display order. Stable: rows that compare equal keep
-/// their loaded order in both directions. `None` keeps the loaded order.
-pub(crate) fn sorted_order(rows: &[Row], sort: Option<(SortKey, SortDir)>) -> Vec<usize> {
-    let mut order: Vec<usize> = (0..rows.len()).collect();
+/// The positions in `order` (indices into `rows`) arranged in display order.
+/// Stable: rows that compare equal keep their order in both directions. `None`
+/// keeps `order` as given.
+pub(crate) fn sorted_order(
+    rows: &[Row],
+    mut order: Vec<usize>,
+    sort: Option<(SortKey, SortDir)>,
+) -> Vec<usize> {
     let Some((key, dir)) = sort else {
         return order;
     };
@@ -89,18 +93,29 @@ mod tests {
             named("c", "i2"),
             named("a", "i3"),
         ];
-        let order = sorted_order(&rows, Some((SortKey::Name, SortDir::Desc)));
+        let order = sorted_order(
+            &rows,
+            (0..rows.len()).collect(),
+            Some((SortKey::Name, SortDir::Desc)),
+        );
         // c, b, then the two "a" rows in their loaded order (i1 before i3).
         assert_eq!(order, vec![2, 0, 1, 3]);
-        let ascending = sorted_order(&rows, Some((SortKey::Name, SortDir::Asc)));
+        let ascending = sorted_order(
+            &rows,
+            (0..rows.len()).collect(),
+            Some((SortKey::Name, SortDir::Asc)),
+        );
         assert_eq!(ascending, vec![1, 3, 0, 2]);
     }
 
     #[test]
     fn given_no_sort_then_order_is_identity() {
         let rows = vec![named("b", "i0"), named("a", "i1"), named("c", "i2")];
-        assert_eq!(sorted_order(&rows, None), vec![0, 1, 2]);
-        assert!(sorted_order(&[], None).is_empty());
+        assert_eq!(
+            sorted_order(&rows, (0..rows.len()).collect(), None),
+            vec![0, 1, 2]
+        );
+        assert!(sorted_order(&[], Vec::new(), None).is_empty());
     }
 
     #[test]
@@ -124,5 +139,18 @@ mod tests {
         let desc = Some((SortKey::Name, SortDir::Desc));
         assert_eq!(header_label("NAME", SortKey::Name, desc), "NAME ▼");
         assert_eq!(header_label("NAME", SortKey::Name, None), "NAME");
+    }
+
+    #[test]
+    fn given_a_filtered_subset_when_sorted_then_only_the_kept_rows_appear_in_sort_order() {
+        let rows = vec![
+            named("b", "i0"),
+            named("a", "i1"),
+            named("c", "i2"),
+            named("a", "i3"),
+        ];
+        let kept = vec![0, 1, 3];
+        let order = sorted_order(&rows, kept, Some((SortKey::Name, SortDir::Asc)));
+        assert_eq!(order, vec![1, 3, 0]);
     }
 }

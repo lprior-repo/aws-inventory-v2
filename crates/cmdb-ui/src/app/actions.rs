@@ -1,5 +1,5 @@
 use super::*;
-use crate::chrome::FACET_CONTROLS;
+use crate::chrome::{CHANGED_CHIPS, FACET_CONTROLS};
 use crate::frame_time::FrameTimeRecorder;
 use crate::table::{SelectionStep, SortKey, header_label};
 
@@ -310,6 +310,11 @@ impl App {
         }
         if let Some(text) = self.ui.text_input(cx, ids!(search_input)).changed(actions) {
             self.set_query(cx, &text);
+        }
+        for &(button, _, window) in &CHANGED_CHIPS {
+            if self.ui.button(cx, button).clicked(actions) {
+                self.set_changed_within(cx, window);
+            }
         }
         for controls in &FACET_CONTROLS {
             if let Some(text) = self.ui.text_input(cx, controls.input).changed(actions) {

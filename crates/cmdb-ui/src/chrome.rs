@@ -1,7 +1,7 @@
 use makepad_widgets::*;
 
 use crate::data::{Counts, Facet, Filter, Row};
-use crate::table::ResourceTable;
+use crate::table::{ChangedWithin, ResourceTable, now_ms, relative_age};
 
 type WidgetPath = &'static [LiveId];
 
@@ -69,6 +69,26 @@ pub(crate) const FACET_CONTROLS: [FacetControls; 3] = [
     },
 ];
 
+/// The CHANGED rail chips in rail order: the chip, its mark and the window it applies.
+pub(crate) const CHANGED_CHIPS: [(WidgetPath, WidgetPath, ChangedWithin); 4] = [
+    (
+        ids!(changed_any),
+        ids!(changed_any_mark),
+        ChangedWithin::Any,
+    ),
+    (
+        ids!(changed_24h),
+        ids!(changed_24h_mark),
+        ChangedWithin::Day,
+    ),
+    (ids!(changed_7d), ids!(changed_7d_mark), ChangedWithin::Week),
+    (
+        ids!(changed_30d),
+        ids!(changed_30d_mark),
+        ChangedWithin::Month,
+    ),
+];
+
 impl FacetControls {
     pub fn value<'a>(&self, filter: &'a Filter) -> Option<&'a str> {
         match self.facet {
@@ -94,6 +114,7 @@ struct ChromeState {
     visible_len: usize,
     filter: Filter,
     selected: Option<Row>,
+    changed: ChangedWithin,
     facets: [FacetRows; FACET_CONTROLS.len()],
 }
 
@@ -134,6 +155,7 @@ fn read_state(ui: &WidgetRef, cx: &mut Cx) -> Option<ChromeState> {
         visible_len: table.visible_len(),
         filter,
         selected: table.selected_row(),
+        changed: table.changed_within(),
         facets,
     })
 }
@@ -163,6 +185,14 @@ pub(crate) fn sync_chrome(ui: &WidgetRef, cx: &mut Cx, expanded_tags: Option<&st
                 active,
             );
         }
+    }
+    for &(button, mark, window) in &CHANGED_CHIPS {
+        set_chip_selection(
+            ui.widget(cx, button),
+            ui.widget(cx, mark),
+            cx,
+            state.changed == window,
+        );
     }
     write_details(ui, cx, state.selected, expanded_tags);
     script_eval!(cx, { mod.state.visible_count = #(state.visible_len) });
@@ -194,7 +224,7 @@ fn write_summary(ui: &WidgetRef, cx: &mut Cx, state: &ChromeState) {
     ui.label(cx, ids!(table_status)).set_text(cx, &state.status);
     ui.view(cx, ids!(account_head))
         .set_visible(cx, state.counts.accounts > 1);
-    let unfiltered = state.filter == Filter::default();
+    let unfiltered = state.filter == Filter::default() && state.changed == ChangedWithin::Any;
     let reset = ui.widget(cx, ids!(all_button));
     reset.set_text(
         cx,
@@ -318,11 +348,9 @@ fn show_details(ui: &WidgetRef, cx: &mut Cx, row: Row, expanded: bool) {
         &row.first_seen_ms
             .map_or_else(|| "not recorded".to_owned(), format_utc_millis),
     );
-    detail.label(cx, ids!(detail_last_changed)).set_text(
-        cx,
-        &row.last_changed_ms
-            .map_or_else(|| "not recorded".to_owned(), format_utc_millis),
-    );
+    detail
+        .label(cx, ids!(detail_last_changed))
+        .set_text(cx, &last_changed_text(row.last_changed_ms, now_ms()));
     detail.label(cx, ids!(detail_hash)).set_text(cx, &hash);
     ui.label(cx, ids!(detail_tags))
         .set_text(cx, &tag_summary(&row, expanded));
@@ -336,6 +364,18 @@ fn show_details(ui: &WidgetRef, cx: &mut Cx, row: Row, expanded: bool) {
             "Show all tags"
         },
     );
+}
+
+/// The inspector's last-changed line: the UTC instant, then how long ago.
+fn last_changed_text(last_changed_ms: Option<i64>, now_ms: i64) -> String {
+    match last_changed_ms {
+        Some(changed) => format!(
+            "{} · {}",
+            format_utc_millis(changed),
+            relative_age(now_ms, changed)
+        ),
+        None => "not recorded".to_owned(),
+    }
 }
 
 pub(crate) fn format_utc_millis(milliseconds: i64) -> String {
@@ -415,7 +455,7 @@ fn tag_observation_summary(row: &Row) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::{chip_text, displayed_options, format_utc_millis};
+    use super::{chip_text, displayed_options, format_utc_millis, last_changed_text};
     use crate::data::Facet;
 
     fn options() -> Vec<String> {
@@ -443,6 +483,16 @@ mod tests {
             format_utc_millis(1_709_164_800_123),
             "2024-02-29T00:00:00.123Z"
         );
+    }
+
+    #[test]
+    fn given_a_recorded_change_when_the_inspector_shows_it_then_the_age_follows_the_instant() {
+        let now = 1_709_164_800_123 + 3 * 3_600_000;
+        assert_eq!(
+            last_changed_text(Some(1_709_164_800_123), now),
+            "2024-02-29T00:00:00.123Z · 3 hours ago"
+        );
+        assert_eq!(last_changed_text(None, now), "not recorded");
     }
 
     #[test]

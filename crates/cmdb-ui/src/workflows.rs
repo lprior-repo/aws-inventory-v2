@@ -751,6 +751,29 @@ mod tests {
     }
 
     #[test]
+    fn given_a_saved_view_when_round_tripped_then_its_filter_comes_back_unchanged() -> io::Result<()>
+    {
+        let dir = tempfile::tempdir()?;
+        let path = dir.path().join("local/workspace.tsv");
+        let filter = Filter {
+            account: Some("123".into()),
+            region: Some("us-east-1".into()),
+            kind: Some("AWS::EC2::Instance".into()),
+            query: "checkout".into(),
+            tag: None,
+        };
+        let mut workspace = Workspace::default();
+        workspace.views.push(SavedView {
+            name: "checkout".into(),
+            filter: filter.clone(),
+        });
+        workspace.persist_to(&path)?;
+        let loaded = Workspace::load_from(&path);
+        assert_eq!(loaded.views, workspace.views);
+        Ok(())
+    }
+
+    #[test]
     fn compare_reports_no_changes_for_identical_complete_observations() {
         let row = row_with_id("bucket/a");
         // Both sides must have seen every tag. Otherwise the comparison says

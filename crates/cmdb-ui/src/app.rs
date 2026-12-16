@@ -12,7 +12,7 @@ use makepad_widgets::*;
 
 use crate::data::Filter;
 use crate::frame_time::FrameTimeRecorder;
-use crate::table::ResourceTable;
+use crate::table::{ChangedWithin, ResourceTable};
 use crate::worker::{DataWorker, WorkerConfig, WorkerEvent};
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -200,6 +200,15 @@ impl App {
         let filter = Filter::default();
         self.sync_filter_inputs(cx, &filter);
         self.request_filter(cx, filter);
+        self.set_changed_within(cx, ChangedWithin::Any);
+    }
+
+    /// Applies a CHANGED rail window to the loaded rows and redraws the rail.
+    fn set_changed_within(&mut self, cx: &mut Cx, window: ChangedWithin) {
+        if let Some(mut table) = self.table(cx).borrow_mut::<ResourceTable>() {
+            table.set_changed_within(cx, window);
+        }
+        self.refresh(cx);
     }
     fn start_worker(&mut self, cx: &mut Cx) {
         let config = self

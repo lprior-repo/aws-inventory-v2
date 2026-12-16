@@ -155,6 +155,24 @@ script_mod! {
                                 lambda_button := FilterChip{text: "lambda"}
                             }
                             View{width: Fill height: theme.space_3}
+                            changed_heading := SectionLabel{text: "CHANGED"}
+                            View{width: Fill height: 26 flow: Right spacing: 4 align: Align{y: 0.5}
+                                View{width: 3 height: 18 changed_any_mark := RailMark{}}
+                                changed_any := FilterChip{text: "Any time"}
+                            }
+                            View{width: Fill height: 26 flow: Right spacing: 4 align: Align{y: 0.5}
+                                View{width: 3 height: 18 changed_24h_mark := RailMark{}}
+                                changed_24h := FilterChip{text: "Last 24 hours"}
+                            }
+                            View{width: Fill height: 26 flow: Right spacing: 4 align: Align{y: 0.5}
+                                View{width: 3 height: 18 changed_7d_mark := RailMark{}}
+                                changed_7d := FilterChip{text: "Last 7 days"}
+                            }
+                            View{width: Fill height: 26 flow: Right spacing: 4 align: Align{y: 0.5}
+                                View{width: 3 height: 18 changed_30d_mark := RailMark{}}
+                                changed_30d := FilterChip{text: "Last 30 days"}
+                            }
+                            View{width: Fill height: theme.space_3}
                             SectionLabel{text: "EXACT FILTERS"}
                             account_filter_input := mod.widgets.FilterInput{empty_text: "Account ID"}
                             region_filter_input := mod.widgets.FilterInput{empty_text: "Region"}

@@ -27,3 +27,8 @@ click path=export_csv
 expect_text path=table_status "Copied 1,206 rows as CSV"
 click path=sort_name
 expect_text path=table_status "1,206 deployed"
+click path=changed_24h
+expect_text path=table_empty_title "No resources match"
+snapshot polish-changed
+click path=changed_any
+expect_text path=table_status "1,206 deployed"

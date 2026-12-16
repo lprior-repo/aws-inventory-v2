@@ -283,7 +283,8 @@ script_mod! {
         View{
             width: Fill height: Fit flow: Down spacing: 1
             mod.widgets.FieldKey{text: "LAST CHANGED · UTC"}
-            detail_last_changed := mod.widgets.FieldValue{text: ""}
+            // Two lines, so the relative age after the instant is not ellipsized away.
+            detail_last_changed := mod.widgets.FieldValue{text: "" max_lines: 2}
         }
         View{
             width: Fill height: Fit flow: Down spacing: 1

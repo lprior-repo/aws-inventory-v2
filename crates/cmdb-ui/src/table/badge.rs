@@ -53,7 +53,7 @@ fn with_alpha(colour: Vec4f, alpha: f32) -> Vec4f {
 }
 
 /// Opaque colour from a packed `0xRRGGBB` value.
-fn hex(rgb: u32) -> Vec4f {
+pub(crate) fn hex(rgb: u32) -> Vec4f {
     let channel = |shift: u32| f32::from(u8::try_from((rgb >> shift) & 0xff).unwrap_or(0)) / 255.0;
     vec4(channel(16), channel(8), channel(0), 1.0)
 }
