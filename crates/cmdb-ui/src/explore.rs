@@ -1,0 +1,66 @@
+//! Explorer model behind the Relationships view: a pure accumulator that merges
+//! the neighbourhoods the graph loader returns, folds crowded neighbours into
+//! stack nodes, and answers what the canvas, legend and search need. Nothing
+//! here touches widgets or the database.
+
+mod fold;
+mod model;
+
+pub use model::{
+    ExploreGraph, Hood, HoodEdge, HoodNode, Legend, LegendRow, Merge, NeighbourGroup, View,
+    ViewEdge, ViewNode, source_words,
+};
+
+/// Most resources one explorer stores, folded or shown; stack nodes count too.
+pub const MAX_NODES: usize = 600;
+/// An expansion that adds more new neighbours than this, sharing kind, relation
+/// and direction, folds them into one stack node.
+pub const FOLD_OVER: usize = 12;
+/// Neighbours of a folded group that stay visible, first by name.
+pub const FOLD_KEEP: usize = 8;
+/// Members moved out of a stack by one unfold step.
+pub const UNFOLD_STEP: usize = 24;
+
+#[cfg(test)]
+mod support {
+    use super::{Hood, HoodEdge, HoodNode};
+
+    pub fn node(id: &str, kind: &str) -> HoodNode {
+        HoodNode {
+            id: id.to_owned(),
+            name: id.to_owned(),
+            kind: kind.to_owned(),
+        }
+    }
+
+    pub fn link(from: &str, to: &str, relation: &str) -> HoodEdge {
+        HoodEdge {
+            from: from.to_owned(),
+            to: to.to_owned(),
+            relation: relation.to_owned(),
+            source: "model".to_owned(),
+        }
+    }
+
+    pub fn neighbourhood(root: &str, nodes: Vec<HoodNode>, edges: Vec<HoodEdge>) -> Hood {
+        Hood {
+            root: root.to_owned(),
+            nodes,
+            edges,
+            truncated: false,
+        }
+    }
+
+    /// A root of kind `Root` with `count` neighbours of `kind`, each linked by
+    /// `uses` outgoing; ids sort by index so name order is predictable.
+    pub fn fan(root: &str, prefix: &str, kind: &str, count: usize) -> Hood {
+        let mut nodes = vec![node(root, "Root")];
+        let mut edges = Vec::new();
+        for index in 0..count {
+            let id = format!("{prefix}{index:03}");
+            edges.push(link(root, &id, "uses"));
+            nodes.push(node(&id, kind));
+        }
+        neighbourhood(root, nodes, edges)
+    }
+}
