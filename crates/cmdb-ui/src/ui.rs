@@ -211,6 +211,7 @@ script_mod! {
                                 estate_open := mod.widgets.InspectorAction{visible: false text: "View relationships"}
                                 estate_fit := mod.widgets.InspectorAction{visible: false text: "Fit"}
                                 details_toggle := ViewTab{visible: false text: "Details"}
+                                export_csv := ViewTab{visible: false text: "Export CSV"}
                                 refresh_button := ViewTab{text: "Refresh"}
                                 search_input := mod.widgets.FilterInput{width: 220 height: 30 empty_text: "Find name or ID · Ctrl K"}
                             }
@@ -228,19 +229,19 @@ script_mod! {
                                 // Same cell structure as the table rows (sized View around a
                                 // Fill-width label) so header text and row text share columns.
                                 View{width: Fill height: Fit padding: Inset{right: 16}
-                                    ColumnHead{width: Fill text: "NAME"}
+                                    sort_name := mod.widgets.ColumnSort{width: Fill text: "NAME"}
                                 }
                                 View{width: Fill height: Fit padding: Inset{right: 16}
-                                    ColumnHead{width: Fill text: "ID"}
+                                    sort_id := mod.widgets.ColumnSort{width: Fill text: "ID"}
                                 }
                                 View{width: mod.widgets.cmdb_col_kind height: Fit padding: Inset{right: 16}
-                                    ColumnHead{width: Fill text: "KIND"}
+                                    sort_kind := mod.widgets.ColumnSort{width: Fill text: "KIND"}
                                 }
                                 View{width: mod.widgets.cmdb_col_region height: Fit
-                                    ColumnHead{width: Fill text: "REGION"}
+                                    sort_region := mod.widgets.ColumnSort{width: Fill text: "REGION"}
                                 }
                                 account_head := View{width: mod.widgets.cmdb_col_account height: Fit
-                                    ColumnHead{width: Fill text: "ACCOUNT"}
+                                    sort_account := mod.widgets.ColumnSort{width: Fill text: "ACCOUNT"}
                                 }
                             }
                             SolidView{width: Fill height: 1 draw_bg.color: #214454}

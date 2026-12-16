@@ -1,8 +1,13 @@
 mod badge;
+mod csv;
 mod facet_rank;
 mod glide;
+mod sort;
 mod state;
 mod widget;
+
+pub(crate) use csv::rows_to_csv;
+pub(crate) use sort::{SortDir, SortKey, header_label, next_sort};
 
 use facet_rank::FacetRank;
 
@@ -18,6 +23,42 @@ use crate::dag::motion::{Fade, MAX_STEP};
 use crate::dag::view::f32_of;
 use crate::data::{Data, Filter, Row};
 use glide::glide;
+use sort::sorted_order;
+
+/// A keyboard move through the loaded rows, in display order.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum SelectionStep {
+    /// Forward (positive) or back (negative) by this many rows.
+    By(isize),
+    First,
+    Last,
+}
+
+/// The display position that `step` lands on from `current`, clamped to the
+/// `len` rows. `None` when nothing is loaded, the step is empty, or the
+/// selection would not move.
+pub(crate) fn step_position(
+    current: Option<usize>,
+    step: SelectionStep,
+    len: usize,
+) -> Option<usize> {
+    let last = len.checked_sub(1)?;
+    let target = match step {
+        SelectionStep::First => 0,
+        SelectionStep::Last => last,
+        SelectionStep::By(0) => return None,
+        SelectionStep::By(delta) => {
+            let distance = delta.unsigned_abs();
+            match current.map(|index| index.min(last)) {
+                None if delta > 0 => 0,
+                None => last,
+                Some(index) if delta > 0 => index.saturating_add(distance).min(last),
+                Some(index) => index.saturating_sub(distance),
+            }
+        }
+    };
+    (current != Some(target)).then_some(target)
+}
 
 /// Approach rate (1/s) of the hover sheen fade.
 const HOVER_RATE: f64 = 12.0;
@@ -211,11 +252,85 @@ pub struct ResourceTable {
     next_frame: NextFrame,
     #[rust]
     last_tick: Option<f64>,
+    /// The column the loaded rows are sorted by; `None` keeps the store's order.
+    #[rust]
+    sort: Option<(SortKey, SortDir)>,
+    /// Display position → index into the loaded rows. Rebuilt only when the rows
+    /// or the sort change; the store itself is never reordered.
+    #[rust]
+    order: Vec<usize>,
+    /// Feedback that stands in for the status line until the sort or the page changes.
+    #[rust]
+    status_note: Option<String>,
 }
 
 impl ResourceTable {
     pub(crate) fn loaded_rows(&self) -> &[Row] {
         self.data.loaded_rows()
+    }
+
+    /// The loaded rows in display order.
+    pub(crate) fn display_rows(&self) -> impl Iterator<Item = &Row> + '_ {
+        self.order
+            .iter()
+            .filter_map(|&index| self.data.visible_row(index))
+    }
+
+    pub(crate) fn sort(&self) -> Option<(SortKey, SortDir)> {
+        self.sort
+    }
+
+    /// The row at a display position.
+    fn display_row(&self, position: usize) -> Option<&Row> {
+        self.order
+            .get(position)
+            .and_then(|&index| self.data.visible_row(index))
+    }
+
+    /// Recomputes the display order for the current rows and sort, and keeps
+    /// the selection's position in step with it.
+    fn rebuild_order(&mut self) {
+        self.order = sorted_order(self.data.loaded_rows(), self.sort);
+        self.selected_index = self.selected_position();
+    }
+
+    /// Where the selected row sits in display order, if it is loaded.
+    fn selected_position(&self) -> Option<usize> {
+        let selected = self.data.selected_row()?;
+        let is_selected = |position: usize| {
+            self.display_row(position)
+                .is_some_and(|row| row.key == selected.key)
+        };
+        self.selected_index
+            .filter(|&position| is_selected(position))
+            .or_else(|| (0..self.order.len()).find(|&position| is_selected(position)))
+    }
+
+    /// Steps the selection through the display order. Returns the position and
+    /// row it lands on, or `None` when it would not move.
+    pub fn move_selection(&mut self, step: SelectionStep) -> Option<(usize, Row)> {
+        let target = step_position(self.selected_position(), step, self.order.len())?;
+        let row = self.display_row(target)?.clone();
+        Some((target, row))
+    }
+
+    /// Cycles the sort for `key` (ascending, descending, off), keeps the
+    /// selection in view and redraws. The caller refreshes the status line.
+    pub(crate) fn cycle_sort(&mut self, cx: &mut Cx, key: SortKey) {
+        self.sort = next_sort(self.sort, key);
+        self.status_note = None;
+        self.pressed = None;
+        self.clear_hover();
+        self.rebuild_order();
+        if let Some(position) = self.selected_index {
+            self.scroll_selection_into_view(cx, position, self.reduced_motion);
+        }
+        self.view.redraw(cx);
+    }
+
+    /// Replaces the status line with `note` until the sort or the page changes.
+    pub(crate) fn set_status_note(&mut self, note: Option<String>) {
+        self.status_note = note;
     }
 
     pub fn apply_filter_result(
@@ -225,6 +340,9 @@ impl ResourceTable {
         result: Result<(), String>,
     ) -> bool {
         let accepted = apply_filter_enqueue_result(&mut self.data, filter, result);
+        if accepted {
+            self.status_note = None;
+        }
         self.view.redraw(cx);
         accepted
     }
@@ -233,7 +351,7 @@ impl ResourceTable {
         self.track_hover(cx, actions);
         let index = self.click_index(cx, actions)?;
         self.selected_index = Some(index);
-        let row = self.data.visible_row(index)?;
+        let row = self.display_row(index)?;
         (!self
             .data
             .selected_row()
@@ -357,7 +475,9 @@ impl ResourceTable {
     }
 
     pub fn status_line(&self) -> String {
-        self.data.status_line()
+        self.status_note
+            .clone()
+            .unwrap_or_else(|| self.data.status_line())
     }
 
     pub fn estate(&self) -> &crate::data::Estate {
@@ -394,46 +514,15 @@ impl ResourceTable {
         self.data.visible_len()
     }
 
-    pub fn adjacent_visible_row(&mut self, direction: i32) -> Option<(usize, Row)> {
-        let len = self.data.visible_len();
-        let last = len.checked_sub(1)?;
-        if direction == 0 {
-            return None;
-        }
-        let selected = self.data.selected_row().and_then(|selected| {
-            self.selected_index
-                .filter(|&index| {
-                    self.data
-                        .visible_row(index)
-                        .is_some_and(|row| row.key == selected.key)
-                })
-                .or_else(|| {
-                    (0..len).find(|&index| {
-                        self.data
-                            .visible_row(index)
-                            .is_some_and(|row| row.key == selected.key)
-                    })
-                })
-        });
-        let index = match (selected, direction.signum()) {
-            (Some(index), 1) => index.saturating_add(1).min(last),
-            (Some(index), -1) => index.saturating_sub(1),
-            (None, 1) => 0,
-            (None, -1) => last,
-            _ => return None,
-        };
-        if selected == Some(index) {
-            return None;
-        }
-        self.data
-            .visible_row(index)
-            .cloned()
-            .map(|row| (index, row))
+    /// The neighbouring row `direction` steps away (`0` moves nothing).
+    #[cfg(test)]
+    pub fn adjacent_visible_row(&mut self, direction: isize) -> Option<(usize, Row)> {
+        self.move_selection(SelectionStep::By(direction))
     }
 
-    pub fn record_selected_visible_index(&mut self, index: usize) {
-        if self.data.visible_row(index).is_some() {
-            self.selected_index = Some(index);
+    pub fn record_selected_visible_index(&mut self, position: usize) {
+        if self.display_row(position).is_some() {
+            self.selected_index = Some(position);
         }
     }
 
@@ -508,13 +597,8 @@ impl ResourceTable {
             has_more,
             error,
         );
-        self.selected_index = self.data.selected_row().and_then(|selected| {
-            (0..self.data.visible_len()).find(|&index| {
-                self.data
-                    .visible_row(index)
-                    .is_some_and(|row| row.key == selected.key)
-            })
-        });
+        self.status_note = None;
+        self.rebuild_order();
         self.learn_facet_rank();
         self.pressed = None;
         self.clear_hover();
@@ -535,6 +619,7 @@ impl ResourceTable {
     ) -> bool {
         let accepted = self.data.apply_more(filter, rows, has_more, error);
         if accepted {
+            self.rebuild_order();
             self.learn_facet_rank();
             self.view.redraw(cx);
         }
@@ -619,7 +704,7 @@ impl ResourceTable {
         let mut selected_rect = None;
         let mut hovered_rect = None;
         while let Some(item_id) = list.next_visible_item(cx) {
-            let Some(row) = self.data.visible_row(item_id) else {
+            let Some(row) = self.display_row(item_id) else {
                 continue;
             };
             let item = list.item(cx, item_id, id!(Row));
@@ -684,5 +769,40 @@ impl ResourceTable {
         let fill = badge::pill_fill(&row.kind);
         let border = badge::pill_border(&row.kind);
         script_apply_eval!(cx, pill, { draw_bg +: { color: #(fill), border_color: #(border) } });
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn given_a_selection_when_paged_then_it_moves_ten_and_stops_at_the_ends() {
+        assert_eq!(step_position(Some(3), SelectionStep::By(10), 25), Some(13));
+        assert_eq!(step_position(Some(20), SelectionStep::By(10), 25), Some(24));
+        assert_eq!(step_position(Some(4), SelectionStep::By(-10), 25), Some(0));
+        assert_eq!(step_position(Some(24), SelectionStep::By(10), 25), None);
+    }
+
+    #[test]
+    fn given_no_selection_when_stepped_then_forward_starts_first_and_back_starts_last() {
+        assert_eq!(step_position(None, SelectionStep::By(1), 5), Some(0));
+        assert_eq!(step_position(None, SelectionStep::By(-1), 5), Some(4));
+        assert_eq!(step_position(None, SelectionStep::By(10), 5), Some(0));
+    }
+
+    #[test]
+    fn given_home_or_end_then_the_first_or_last_loaded_row_is_chosen() {
+        assert_eq!(step_position(Some(7), SelectionStep::First, 9), Some(0));
+        assert_eq!(step_position(Some(2), SelectionStep::Last, 9), Some(8));
+        assert_eq!(step_position(Some(0), SelectionStep::First, 9), None);
+        assert_eq!(step_position(None, SelectionStep::Last, 9), Some(8));
+    }
+
+    #[test]
+    fn given_no_rows_or_a_zero_step_then_nothing_moves() {
+        assert_eq!(step_position(None, SelectionStep::By(1), 0), None);
+        assert_eq!(step_position(None, SelectionStep::Last, 0), None);
+        assert_eq!(step_position(Some(2), SelectionStep::By(0), 9), None);
     }
 }

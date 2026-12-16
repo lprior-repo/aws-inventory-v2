@@ -1,12 +1,23 @@
 use super::*;
 use crate::chrome::FACET_CONTROLS;
 use crate::frame_time::FrameTimeRecorder;
+use crate::table::{SelectionStep, SortKey, header_label};
+
+/// Sortable header buttons, with their column and the caption they keep.
+const SORT_HEADS: [(&[LiveId], SortKey, &str); 5] = [
+    (ids!(sort_name), SortKey::Name, "NAME"),
+    (ids!(sort_id), SortKey::Id, "ID"),
+    (ids!(sort_kind), SortKey::Kind, "KIND"),
+    (ids!(sort_region), SortKey::Region, "REGION"),
+    (ids!(sort_account), SortKey::Account, "ACCOUNT"),
+];
 
 impl MatchEvent for App {
     fn handle_actions(&mut self, cx: &mut Cx, actions: &Actions) {
         self.handle_tabs(cx, actions);
         self.handle_filters(cx, actions);
         self.handle_row_clicks(cx, actions);
+        self.handle_sort_heads(cx, actions);
         self.handle_detail_links(cx, actions);
         self.handle_inspector_actions(cx, actions);
         self.handle_graph_controls(cx, actions);
@@ -66,6 +77,43 @@ impl App {
         }
     }
 
+    /// Opens Relationships around the selected resource. Explore is an explicit
+    /// return to its neighborhood: path and impact endpoints stay available for a
+    /// deliberate rerun, but their old graph overlay is hidden first.
+    fn open_relationships(&mut self, cx: &mut Cx) {
+        self.topology_path.invalidate_result();
+        self.topology_impact.invalidate_result();
+        self.topology_overlay_hidden = true;
+        self.comparison_path_queued = false;
+        self.set_view_mode(cx, ViewMode::Graph);
+        self.sync_view(cx);
+        self.request_expansion(cx);
+    }
+
+    /// A header click cycles that column's sort and captions every sortable header.
+    fn handle_sort_heads(&mut self, cx: &mut Cx, actions: &Actions) {
+        let Some(key) = SORT_HEADS
+            .iter()
+            .find_map(|&(id, key, _)| self.ui.button(cx, id).clicked(actions).then_some(key))
+        else {
+            return;
+        };
+        let sort = {
+            let table = self.table(cx);
+            let Some(mut table) = table.borrow_mut::<ResourceTable>() else {
+                return;
+            };
+            table.cycle_sort(cx, key);
+            table.sort()
+        };
+        for &(id, column, label) in &SORT_HEADS {
+            self.ui
+                .button(cx, id)
+                .set_text(cx, &header_label(label, column, sort));
+        }
+        self.refresh(cx);
+    }
+
     fn handle_inspector_actions(&mut self, cx: &mut Cx, actions: &Actions) {
         if let Some(reduced) = self.ui.check_box(cx, ids!(motion_toggle)).changed(actions) {
             self.reduced_motion = reduced;
@@ -99,16 +147,7 @@ impl App {
             .button(cx, ids!(open_resource_graph))
             .clicked(actions)
         {
-            // Explore is an explicit return to the selected resource's
-            // neighborhood. Keep path/impact endpoints/root available for a
-            // deliberate rerun, but hide their old graph overlay first.
-            self.topology_path.invalidate_result();
-            self.topology_impact.invalidate_result();
-            self.topology_overlay_hidden = true;
-            self.comparison_path_queued = false;
-            self.set_view_mode(cx, ViewMode::Graph);
-            self.sync_view(cx);
-            self.request_expansion(cx);
+            self.open_relationships(cx);
         }
         let copy = self.ui.button(cx, ids!(copy_resource_id));
         let show_tags = self.ui.button(cx, ids!(detail_all_tags)).clicked(actions);
@@ -376,32 +415,63 @@ impl App {
             self.focus_resource_search(cx);
             return;
         }
+        if self.view_mode != ViewMode::Table || key.modifiers.control || key.modifiers.logo {
+            return;
+        }
         // Alt+↑/↓ is the advertised way to step through results while typing a
         // filter, so the resource search keeps it; other text inputs own their keys.
-        if cx.key_focus_takes_text() && !self.ui.widget(cx, ids!(search_input)).key_focus(cx) {
+        if key.modifiers.alt {
+            if cx.key_focus_takes_text() && !self.ui.widget(cx, ids!(search_input)).key_focus(cx) {
+                return;
+            }
+            let step = match key.key_code {
+                KeyCode::ArrowDown => SelectionStep::By(1),
+                KeyCode::ArrowUp => SelectionStep::By(-1),
+                _ => return,
+            };
+            self.step_table_selection(cx, step);
             return;
         }
-        if !key.modifiers.alt || key.modifiers.control || key.modifiers.logo {
+        // Plain keys move the table only while no text input has the keyboard.
+        if cx.key_focus_takes_text() {
             return;
         }
-        let direction = match key.key_code {
-            KeyCode::ArrowDown => 1,
-            KeyCode::ArrowUp => -1,
+        let step = match key.key_code {
+            KeyCode::ArrowDown => SelectionStep::By(1),
+            KeyCode::ArrowUp => SelectionStep::By(-1),
+            KeyCode::PageDown => SelectionStep::By(10),
+            KeyCode::PageUp => SelectionStep::By(-10),
+            KeyCode::Home => SelectionStep::First,
+            KeyCode::End => SelectionStep::Last,
+            KeyCode::ReturnKey | KeyCode::NumpadEnter => {
+                let selected = self
+                    .table(cx)
+                    .borrow::<ResourceTable>()
+                    .and_then(|table| table.selected_row())
+                    .is_some();
+                if selected {
+                    self.open_relationships(cx);
+                }
+                return;
+            }
             _ => return,
         };
-        if self.view_mode != ViewMode::Table {
-            return;
-        }
+        self.step_table_selection(cx, step);
+    }
+
+    /// Moves the selection through the table, keeps the new row in view and
+    /// asks for its selection.
+    fn step_table_selection(&mut self, cx: &mut Cx, step: SelectionStep) {
         let target = self
             .table(cx)
             .borrow_mut::<ResourceTable>()
-            .and_then(|mut table| table.adjacent_visible_row(direction));
-        if let Some((index, row)) = target
+            .and_then(|mut table| table.move_selection(step));
+        if let Some((position, row)) = target
             && self.request_selection(cx, row)
             && let Some(mut table) = self.table(cx).borrow_mut::<ResourceTable>()
         {
-            table.record_selected_visible_index(index);
-            table.scroll_selection_into_view(cx, index, self.reduced_motion);
+            table.record_selected_visible_index(position);
+            table.scroll_selection_into_view(cx, position, self.reduced_motion);
         }
     }
 

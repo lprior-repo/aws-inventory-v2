@@ -18,3 +18,12 @@ sleep_frames 4
 snapshot polish-tabs-fleet
 click path=table_tab
 expect_text path=table_status "1,206 deployed"
+click path=sort_name
+click path=sort_name
+expect_text path=detail_name "Checkout worker 6"
+sleep_frames 240
+snapshot polish-sorted
+click path=export_csv
+expect_text path=table_status "Copied 1,206 rows as CSV"
+click path=sort_name
+expect_text path=table_status "1,206 deployed"

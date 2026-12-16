@@ -47,6 +47,33 @@ script_mod! {
         draw_text.text_style: theme.font_bold{font_size: theme.type_label_s_size}
     }
 
+    // Sortable column headings: the column-head type on a flat button. The active
+    // column carries its direction caret in the text (see table/sort.rs).
+    mod.widgets.ColumnSort = InventoryButton{
+        height: Fit
+        margin: 0
+        padding: Inset{left: 0 right: 0 top: 0 bottom: 0}
+        align: Align{x: 0.0 y: 0.5}
+        label_align: Align{x: 0.0 y: 0.5}
+        draw_bg +: {
+            color: #00000000
+            color_hover: #00000000
+            color_down: #00000000
+            color_focus: #00000000
+            border_color: #00000000
+            border_color_hover: #00000000
+            border_color_down: #00000000
+            border_size: 0.0
+            border_radius: 0.0
+        }
+        draw_text +: {
+            color: #a9bdcd
+            color_hover: #eff6fc
+            color_down: #ffffff
+            text_style: theme.font_bold{font_size: theme.type_label_s_size}
+        }
+    }
+
     mod.widgets.FieldKey = Label{
         height: Fit
         draw_text.color: #a6b8c8

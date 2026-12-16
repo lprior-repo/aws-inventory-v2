@@ -93,6 +93,11 @@ impl App {
         self.ui
             .widget(cx, ids!(saved_views))
             .set_visible(cx, self.view_mode == ViewMode::Table);
+        // Export sits beside Refresh only where the table is shown in full.
+        self.ui.button(cx, ids!(export_csv)).set_visible(
+            cx,
+            self.view_mode == ViewMode::Table && !self.compact_layout,
+        );
         for (control, _, id) in TOP_CONTROLS {
             let tab = self.ui.button(cx, id);
             if is_active(control, self.view_mode) {
@@ -338,8 +343,46 @@ impl App {
             }
             ViewMode::Investigation => self.open_comparison_path(cx, actions),
             ViewMode::Estate => self.handle_estate_actions(cx, actions),
-            ViewMode::Table => {}
+            ViewMode::Table => self.handle_table_export(cx, actions),
         }
+    }
+
+    fn handle_table_export(&mut self, cx: &mut Cx, actions: &Actions) {
+        if self.ui.button(cx, ids!(export_csv)).clicked(actions) {
+            self.export_table_csv(cx);
+        }
+    }
+
+    /// Copies the loaded rows, filtered and in display order, as CSV, bounded
+    /// like the TSV export: at most 5,000 rows and 2 MiB.
+    fn export_table_csv(&mut self, cx: &mut Cx) {
+        const MAX_CSV_ROWS: usize = 5_000;
+        const MAX_CSV_BYTES: usize = 2_097_152;
+        let table = self.table(cx);
+        let Some(mut table) = table.borrow_mut::<ResourceTable>() else {
+            return;
+        };
+        let total = table.visible_len();
+        let (csv, count) =
+            crate::table::rows_to_csv(table.display_rows(), MAX_CSV_ROWS, MAX_CSV_BYTES);
+        let grouped = |n: usize| cmdb_ui::naming::grouped(u64::try_from(n).unwrap_or(u64::MAX));
+        let message = if count == 0 {
+            "There are no loaded resources to copy".to_owned()
+        } else {
+            cx.copy_to_clipboard(&csv);
+            if count == total {
+                format!("Copied {} rows as CSV", grouped(count))
+            } else {
+                format!(
+                    "Copied the first {} of {} rows as CSV",
+                    grouped(count),
+                    grouped(total)
+                )
+            }
+        };
+        table.set_status_note(Some(message));
+        drop(table);
+        self.refresh(cx);
     }
 
     /// Title and pane of the inventory workspace for the current mode: the

@@ -338,7 +338,7 @@ fn show_details(ui: &WidgetRef, cx: &mut Cx, row: Row, expanded: bool) {
     );
 }
 
-fn format_utc_millis(milliseconds: i64) -> String {
+pub(crate) fn format_utc_millis(milliseconds: i64) -> String {
     let nanoseconds = i128::from(milliseconds).saturating_mul(1_000_000);
     time::OffsetDateTime::from_unix_timestamp_nanos(nanoseconds)
         .ok()
