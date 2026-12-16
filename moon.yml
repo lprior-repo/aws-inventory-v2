@@ -6,6 +6,8 @@ tasks:
   perf-profile-otel-test:
     command: [cargo, test, --locked, --offline, --manifest-path, bench/fastpath/profile-otel/Cargo.toml]
     inputs: [bench/fastpath/profile-otel/**/*]
+  samply-stacks-test:
+    command: [cargo, test, --offline, --locked, --manifest-path, bench/fastpath/scripts/samply-stacks/Cargo.toml]
   perf-check:
     command: [cargo, clippy, --locked, -p, cmdb-bench, --no-default-features, --bin, cmdb-bench, --, -D, warnings]
   perf-test:
