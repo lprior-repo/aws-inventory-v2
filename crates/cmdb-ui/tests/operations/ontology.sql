@@ -1,11 +1,11 @@
 -- Ontology demo fixture. Load after fixture.sql with -v items=60 -v dense_map=off.
--- Adds 38 kinds in 23 services across 2 accounts and 3 Regions. Each kind is
+-- Adds 40 kinds in 23 services across 2 accounts and 3 Regions. Each kind is
 -- registered in inventory.kinds with its own kind_N table. Records carry only
 -- the fields the deployment rule (crates/deployment/src/rules.rs) reads, so the
 -- rows classify as deployed. Relation labels and (from_kind, relation, to_kind)
 -- triples are authored in crates/catalog-tool/src/kind_map/. Hub: vpc-hub (111111111111,
 -- us-east-1) is the target of IN_VPC from every resource in its cell. Cycle:
--- role-a <-> role-b (ASSUMES_ROLE). Self-relation: the Role kind ASSUMES_ROLE Role.
+-- role-a <-> role-b (ASSUMES_ROLE); a handful of other role-to-role links. Record keys are written in sorted order: the reader rejects other orders.
 
 CREATE FUNCTION pg_temp.cbor_text(s text) RETURNS bytea LANGUAGE sql IMMUTABLE AS $$
 SELECT CASE WHEN octet_length(s) < 24 THEN decode(to_hex(96 + octet_length(s)), 'hex')
@@ -21,7 +21,7 @@ INSERT INTO ont_kinds VALUES
     ('AWS::EC2::Instance', 900, 'i-', 'checkout-worker', 'kind_0'),
     ('AWS::EC2::NetworkInterface', 240, 'eni-', 'checkout-eni', 'kind_1'),
     ('AWS::EC2::Subnet', 72, 'subnet-', 'checkout-private', 'kind_2'),
-    ('AWS::EC2::VPC', 6, 'vpc-', 'checkout-vpc', 'kind_3'),
+    ('AWS::EC2::VPC', 24, 'vpc-', 'checkout-vpc', 'kind_3'),
     ('AWS::EC2::SecurityGroup', 180, 'sg-', 'checkout-sg', 'kind_4'),
     ('AWS::EC2::Volume', 240, 'vol-', 'checkout-data', 'kind_5'),
     ('AWS::EC2::NatGateway', 24, 'nat-', 'checkout-nat', 'kind_6'),
@@ -56,7 +56,9 @@ INSERT INTO ont_kinds VALUES
     ('AWS::SSM::Parameter', 60, 'param-', '/checkout/config', 'kind_36'),
     ('AWS::Scheduler::Schedule', 24, 'sched-', 'checkout-nightly', 'kind_37'),
     ('AWS::IAM::Group', 6, 'group-', 'checkout-ops', 'kind_38'),
-    ('AWS::IAM::User', 6, 'user-', 'checkout-deploy', 'kind_39');
+    ('AWS::IAM::User', 6, 'user-', 'checkout-deploy', 'kind_39'),
+    ('AWS::EC2::RouteTable', 36, 'rtb-', 'checkout-routes', 'kind_40'),
+    ('AWS::EC2::InternetGateway', 24, 'igw-', 'checkout-igw', 'kind_41');
 
 -- Cells are the 6 (account, Region) pairs; instances 1-600 fill cell 0 so the
 -- hub VPC there gets 600 IN_VPC neighbours. Each cell holds one VPC.
@@ -64,6 +66,7 @@ CREATE TEMP TABLE ont_base AS
 SELECT k.kind, k.idp, k.nprefix, n::int AS n,
        CASE WHEN k.kind = 'AWS::EC2::Instance' AND n <= 600 THEN 0
             WHEN k.kind = 'AWS::EC2::Instance' THEN 1 + (n - 601) % 5
+            WHEN k.kind IN ('AWS::EC2::VPC', 'AWS::EC2::InternetGateway') THEN CASE WHEN n = 1 THEN 0 ELSE 1 + (n - 2) % 5 END
             ELSE (n - 1) % 6 END AS cell
 FROM ont_kinds k CROSS JOIN LATERAL generate_series(1, k.cnt) AS n;
 
@@ -91,7 +94,13 @@ WITH named AS (
                WHEN kind = 'AWS::IAM::Role' AND n <= 2 THEN id
                WHEN kind = 'AWS::EC2::Instance' AND n % 150 = 7 THEN '製品 · Göteborg ' || n::text
                ELSE nprefix || '-' || n::text
-           END AS name
+           END AS name,
+           CASE
+               WHEN kind = 'AWS::EC2::RouteTable' AND cell = 0 THEN 'vpc-hub'
+               WHEN kind = 'AWS::EC2::RouteTable' THEN 'vpc-' || lpad((2 + (cell - 1) + 5 * (((n - 1) / 6) % 4))::text, 8, '0')
+               WHEN kind = 'AWS::EC2::InternetGateway' AND n = 1 THEN 'vpc-hub'
+               WHEN kind = 'AWS::EC2::InternetGateway' THEN 'vpc-' || lpad(n::text, 8, '0')
+           END AS parent_vpc
     FROM keyed y
 )
 SELECT z.*,
@@ -99,7 +108,9 @@ SELECT z.*,
            WHEN kind = 'AWS::EC2::Instance' THEN decode('a1655374617465a1644e616d656772756e6e696e67', 'hex')
            WHEN kind = 'AWS::EC2::NetworkInterface' THEN decode('a1705265717565737465724d616e61676564f4', 'hex')
            WHEN kind = 'AWS::EC2::Subnet' THEN decode('a16c44656661756c74466f72417af4', 'hex')
-           WHEN kind = 'AWS::EC2::VPC' THEN decode('a169497344656661756c74f4', 'hex')
+           WHEN kind = 'AWS::EC2::VPC' THEN decode('a269497344656661756c74f4', 'hex') || pg_temp.cbor_text('VpcId') || pg_temp.cbor_text(id)
+           WHEN kind = 'AWS::EC2::InternetGateway' THEN decode('a1', 'hex') || pg_temp.cbor_text('Attachments') || decode('81', 'hex') || decode('a1', 'hex') || pg_temp.cbor_text('VpcId') || pg_temp.cbor_text(parent_vpc)
+           WHEN kind = 'AWS::EC2::RouteTable' THEN decode('a2', 'hex') || pg_temp.cbor_text('Associations') || decode('81a1', 'hex') || pg_temp.cbor_text('Main') || decode('f4', 'hex') || pg_temp.cbor_text('VpcId') || pg_temp.cbor_text(parent_vpc)
            WHEN kind = 'AWS::EC2::SecurityGroup' THEN decode('a1', 'hex') || pg_temp.cbor_text('GroupName') || pg_temp.cbor_text(name)
            WHEN kind = 'AWS::EC2::NatGateway' THEN decode('a1', 'hex') || pg_temp.cbor_text('State') || pg_temp.cbor_text('available')
            WHEN kind = 'AWS::KMS::Key' THEN decode('a1', 'hex') || pg_temp.cbor_text('KeyManager') || pg_temp.cbor_text('CUSTOMER')
@@ -197,7 +208,6 @@ INSERT INTO ont_triples VALUES
     ('AWS::Cognito::UserPool', 'ASSUMES_ROLE', 'AWS::IAM::Role'),
     ('AWS::SQS::Queue', 'ENCRYPTED_BY', 'AWS::KMS::Key'),
     ('AWS::IAM::Role', 'USES_POLICY', 'AWS::IAM::ManagedPolicy'),
-    ('AWS::IAM::Role', 'ASSUMES_ROLE', 'AWS::IAM::Role'),
     ('AWS::IAM::ManagedPolicy', 'POLICY_OF', 'AWS::IAM::Role'),
     ('AWS::IAM::InstanceProfile', 'USES_ROLE', 'AWS::IAM::Role'),
     ('AWS::IAM::User', 'MEMBER_OF', 'AWS::IAM::Group'),
@@ -226,7 +236,8 @@ INSERT INTO ont_triples VALUES
     ('AWS::StepFunctions::StateMachine', 'CONNECTS_TO', 'AWS::Lambda::Function'),
     ('AWS::SSM::Parameter', 'ENCRYPTED_BY', 'AWS::KMS::Key'),
     ('AWS::Scheduler::Schedule', 'USES_ROLE', 'AWS::IAM::Role'),
-    ('AWS::Scheduler::Schedule', 'CONNECTS_TO', 'AWS::StepFunctions::StateMachine');
+    ('AWS::Scheduler::Schedule', 'CONNECTS_TO', 'AWS::StepFunctions::StateMachine'),
+    ('AWS::EC2::Subnet', 'USES_ROUTE_TABLE', 'AWS::EC2::RouteTable');
 
 INSERT INTO inventory.edges(from_account, from_region, from_kind, from_id, to_account, to_region, to_kind, to_id, relation, source)
 SELECT a.account, a.region, a.kind, a.id, b.account, b.region, b.kind, b.id, t.rel,
@@ -234,15 +245,25 @@ SELECT a.account, a.region, a.kind, a.id, b.account, b.region, b.kind, b.id, t.r
 FROM ont_triples t
 JOIN ont_res a ON a.kind = t.src
 JOIN ont_res b ON b.kind = t.tgt AND b.account = a.account AND b.region = a.region
-              AND b.ord = 1 + (a.ord - 1) % b.cnt;
+              AND b.ord = 1 + (a.ord - 1 + CASE WHEN a.kind = b.kind THEN 1 ELSE 0 END) % b.cnt
+WHERE NOT (a.kind = b.kind AND a.id = b.id);
 
--- Role cycle (role-a <-> role-b) and a self-related kind (Role chain), both ASSUMES_ROLE.
+-- Each internet gateway is attached to the VPC its record names; each route table sits in its VPC.
+INSERT INTO inventory.edges(from_account, from_region, from_kind, from_id, to_account, to_region, to_kind, to_id, relation, source)
+SELECT a.account, a.region, a.kind, a.id, b.account, b.region, b.kind, b.id,
+       CASE a.kind WHEN 'AWS::EC2::InternetGateway' THEN 'ATTACHED_TO' ELSE 'IN_VPC' END,
+       CASE a.ord % 3 WHEN 0 THEN 'model' WHEN 1 THEN 'reviewed-rule' ELSE 'inferred-exact' END
+FROM ont_res a JOIN ont_res b ON b.kind = 'AWS::EC2::VPC' AND b.account = a.account AND b.region = a.region
+                             AND b.id = a.parent_vpc
+WHERE a.kind IN ('AWS::EC2::InternetGateway', 'AWS::EC2::RouteTable');
+
+-- Role cycle (role-a <-> role-b) and a handful of role-to-role links (Role chain), both ASSUMES_ROLE.
 INSERT INTO inventory.edges(from_account, from_region, from_kind, from_id, to_account, to_region, to_kind, to_id, relation, source)
 SELECT a.account, a.region, a.kind, a.id, b.account, b.region, b.kind, b.id, 'ASSUMES_ROLE', 'model'
 FROM ont_res a JOIN ont_res b ON b.kind = a.kind
 WHERE a.kind = 'AWS::IAM::Role'
   AND ((a.id = 'role-a' AND b.id = 'role-b') OR (a.id = 'role-b' AND b.id = 'role-a')
-       OR (a.n BETWEEN 3 AND 89 AND b.n = a.n + 1));
+       OR (a.n BETWEEN 3 AND 7 AND b.n = a.n + 1));
 
 -- Fixture instances with no edge yet (all but the few fixture.sql wires) get a
 -- subnet and VPC in their own account and Region, so the fixture's 60 rows are
@@ -267,13 +288,29 @@ JOIN ont_res b ON b.kind = 'AWS::EC2::VPC' AND b.account = f.account AND b.regio
 
 DROP TABLE ont_fixture_free, ont_triples, ont_res, ont_stage, ont_base, ont_kinds;
 
--- Totals (psql after loading onto fixture.sql, fixture rows included in resources and edges):
---   resources: 2,908 (60 from fixture.sql, 2,848 added); all deployed
---   kinds: 39 (fixture's EC2 Instance plus 38 added); 23 services
---   edges: 8,863 in total; 8,859 added here (model 2,905, reviewed-rule 3,116, inferred-exact 2,838, all three
---     from this script; the 4 fixture edges keep fixture.sql's labels)
---   relation labels added: 31 distinct, all uppercase names from crates/catalog-tool/src/kind_map/
---   (from_kind, relation, to_kind) triples added: 73 distinct, one of them the Role ASSUMES_ROLE Role self-relation
+-- Sanity: no edge may join a resource to itself, and every endpoint must be a stored resource.
+DO $$
+DECLARE bad bigint;
+BEGIN
+    SELECT count(*) INTO bad FROM inventory.edges
+    WHERE (from_account, from_region, from_kind, from_id) = (to_account, to_region, to_kind, to_id);
+    IF bad > 0 THEN RAISE EXCEPTION 'ontology.sql: % self-loop edges', bad; END IF;
+    SELECT count(*) INTO bad FROM inventory.edges e
+    WHERE NOT EXISTS (SELECT 1 FROM inventory.resources r
+                      WHERE (r.account, r.region, r.kind, r.id) = (e.from_account, e.from_region, e.from_kind, e.from_id))
+       OR NOT EXISTS (SELECT 1 FROM inventory.resources r
+                      WHERE (r.account, r.region, r.kind, r.id) = (e.to_account, e.to_region, e.to_kind, e.to_id));
+    IF bad > 0 THEN RAISE EXCEPTION 'ontology.sql: % edges with a missing endpoint', bad; END IF;
+END
+$$;
+
+-- Totals (psql after loading onto fixture.sql; fixture rows included in resources and edges):
+--   resources: 2,986 (60 from fixture.sql, 2,926 added); all deployed
+--   kinds: 41 (fixture's EC2 Instance plus 40 added, including EC2 RouteTable and InternetGateway); 23 services
+--   edges: 8,819 added here (model, reviewed-rule and inferred-exact, rotated by row), plus 4 fixture edges
+--   relation labels added: 32 distinct, all uppercase names from crates/catalog-tool/src/kind_map/
+--   (from_kind, relation, to_kind) triples added: 76 distinct, one of them the Role ASSUMES_ROLE Role link
+--   self-loops: 0 (checked by the final statement, which raises if any edge joins a resource to itself)
 --   edge-less resources: 40 (exactly the LogGroups, which take part in no triple)
---   hub: vpc-hub is the IN_VPC target of 754 resources (600 instances plus the rest of its cell)
---   tags on about 71% of resources; 129 resources changed within the past 3 days; 6 non-ASCII names
+--   hub: vpc-hub is the IN_VPC target of 760 resources (600 instances plus the rest of its cell)
+--   tags on about 71% of resources; about 5% of resources changed within the past 3 days; 6 non-ASCII names
