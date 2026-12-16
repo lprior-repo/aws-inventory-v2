@@ -1,6 +1,7 @@
 //! The estate map: deployed resources as dots and one line per connected pair,
 //! laid out once per estate change and drawn with culling.
 
+pub mod chip_window;
 mod input;
 pub mod layout;
 pub mod model;
@@ -177,6 +178,9 @@ pub struct EstateMap {
     /// pointer moves to another dot.
     #[rust]
     tip_held: bool,
+    /// The chip page the service chips show, from zero; clamped to the last page when read.
+    #[rust]
+    chip_page: usize,
 }
 
 impl EstateMap {
@@ -213,7 +217,7 @@ impl EstateMap {
         self.scope = self
             .scope
             .take()
-            .filter(|name| scope::is_chipped(self.model.services(), name));
+            .filter(|name| scope::is_service(self.model.services(), name));
         self.camera.stop();
         self.needs_fit = true;
         self.tip_changed(cx);
@@ -235,11 +239,34 @@ impl EstateMap {
         self.scope.as_deref()
     }
 
+    /// The chip page shown, clamped to the last page of services.
+    pub fn chip_page(&self) -> usize {
+        scope::clamp_page(self.model.services().len(), self.chip_page)
+    }
+
+    /// Show chip page `page` (clamped when read).
+    pub fn set_chip_page(&mut self, page: usize) {
+        self.chip_page = page;
+    }
+
+    /// Move the chip page to the one holding the scoped service, if there is a scope.
+    pub fn reveal_scope(&mut self) {
+        let index = self.scope.as_deref().and_then(|name| {
+            self.model
+                .services()
+                .iter()
+                .position(|service| service.name == name)
+        });
+        if let Some(index) = index {
+            self.chip_page = chip_window::page_of(index);
+        }
+    }
+
     /// Scope the map to the service called `name`, or to every service with
-    /// `None`. A name without a chip leaves the scope clear.
+    /// `None`. A name without a service leaves the scope clear.
     pub fn set_scope(&mut self, cx: &mut Cx, name: Option<&str>) {
         let scope = name
-            .filter(|name| scope::is_chipped(self.model.services(), name))
+            .filter(|name| scope::is_service(self.model.services(), name))
             .map(str::to_owned);
         if scope == self.scope {
             return;

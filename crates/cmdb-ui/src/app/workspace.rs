@@ -1,5 +1,8 @@
 use super::*;
-use crate::dag::estate::scope::{CHIP_LIMIT, more_text, scope_line, service_chips, swatch, toggle};
+use crate::dag::estate::scope::{
+    CHIP_SLOTS, clamp_page, page_count, page_label, page_services, scope_line, service_chips,
+    swatch, toggle,
+};
 use crate::dag::estate::{EstateMap, EstateMapAction, EstateState, EstateTipAction};
 use crate::data::Row;
 use crate::investigate::InvestigationPanel;
@@ -75,7 +78,7 @@ const OVERVIEW_KIND_TIPS: [(&[LiveId], &[LiveId]); 8] = [
 
 /// The estate's service chips and their colour swatches, in rank order: chip `n` scopes the
 /// map to the `n`th service by size.
-const ESTATE_CHIPS: [(&[LiveId], &[LiveId]); CHIP_LIMIT] = [
+const ESTATE_CHIPS: [(&[LiveId], &[LiveId]); CHIP_SLOTS] = [
     (ids!(estate_service_0), ids!(estate_swatch_0)),
     (ids!(estate_service_1), ids!(estate_swatch_1)),
     (ids!(estate_service_2), ids!(estate_swatch_2)),
@@ -713,6 +716,8 @@ impl App {
         };
         let ready = state == EstateState::Ready;
         map.set_estate(cx, table.estate(), state);
+        // After a refresh the row shows the page holding the scoped service.
+        map.reveal_scope();
         let selected = table.selected_row().map(|row| row.key);
         map.select_key(cx, selected.as_deref());
         let mut status = if ready {
@@ -747,8 +752,8 @@ impl App {
         self.sync_estate_scope(cx);
     }
 
-    /// The scope line, the service chips (name, count, swatch, scoped face) and the overflow
-    /// count, from the map's services and its scope.
+    /// The scope line, the service chips of the shown page (name, count, swatch, scoped face)
+    /// and the pager, from the map's services, its scope and its chip page.
     fn sync_estate_scope(&mut self, cx: &mut Cx) {
         let canvas = self.ui.widget(cx, ids!(estate_canvas));
         let Some(map) = canvas.borrow::<EstateMap>() else {
@@ -756,8 +761,10 @@ impl App {
         };
         let services = map.services().to_vec();
         let scope = map.scope().map(str::to_owned);
+        let page = map.chip_page();
         drop(map);
-        let chips = service_chips(&services);
+        let shown = page_services(&services, page);
+        let chips = service_chips(shown);
         self.ui
             .label(cx, ids!(estate_scope))
             .set_text(cx, &scope_line(scope.as_deref()));
@@ -774,14 +781,28 @@ impl App {
             button.set_visible(cx, chip.is_some());
             if let Some(chip) = chip {
                 button.set_text(cx, &chip.text);
-                let active = scope.as_deref() == services.get(index).map(|s| s.name.as_str());
+                let active = scope.as_deref() == shown.get(index).map(|s| s.name.as_str());
                 style_scope_chip(cx, button, active);
             }
         }
-        let more = more_text(services.len()).unwrap_or_default();
-        let more_label = self.ui.label(cx, ids!(estate_service_more));
-        more_label.set_visible(cx, !more.is_empty());
-        more_label.set_text(cx, &more);
+        self.sync_estate_pager(cx, services.len(), page);
+    }
+
+    /// The pager under the chips: hidden when everything fits on one page, otherwise the page
+    /// label and the previous and next buttons, disabled at the ends.
+    fn sync_estate_pager(&mut self, cx: &mut Cx, total: usize, page: usize) {
+        let pages = page_count(total);
+        let page = clamp_page(total, page);
+        let paged = pages > 1;
+        let label = self.ui.label(cx, ids!(estate_service_page));
+        label.set_visible(cx, paged);
+        label.set_text(cx, &page_label(total, page));
+        let prev = self.ui.button(cx, ids!(estate_service_prev));
+        prev.set_visible(cx, paged);
+        prev.set_enabled(cx, page > 0);
+        let next = self.ui.button(cx, ids!(estate_service_next));
+        next.set_visible(cx, paged);
+        next.set_enabled(cx, page.saturating_add(1) < pages);
     }
 
     fn handle_estate_actions(&mut self, cx: &mut Cx, actions: &Actions) {
@@ -847,8 +868,31 @@ impl App {
         }
     }
 
-    /// Clicking a service chip scopes the map to that service; clicking the scoped chip clears it.
+    /// Clicking a service chip scopes the map to that service; clicking the scoped chip clears
+    /// it. The pager moves the chip page, which does not change the scope.
     fn handle_estate_scope(&mut self, cx: &mut Cx, actions: &Actions) {
+        let forward = self
+            .ui
+            .button(cx, ids!(estate_service_next))
+            .clicked(actions);
+        let backward = self
+            .ui
+            .button(cx, ids!(estate_service_prev))
+            .clicked(actions);
+        if forward || backward {
+            let canvas = self.ui.widget(cx, ids!(estate_canvas));
+            if let Some(mut map) = canvas.borrow_mut::<EstateMap>() {
+                let page = map.chip_page();
+                let page = if forward {
+                    page.saturating_add(1)
+                } else {
+                    page.saturating_sub(1)
+                };
+                map.set_chip_page(page);
+            }
+            self.sync_estate_scope(cx);
+            return;
+        }
         let mut clicked = None;
         for (index, (chip_id, _)) in ESTATE_CHIPS.iter().enumerate() {
             if self.ui.button(cx, chip_id).clicked(actions) {
@@ -864,7 +908,8 @@ impl App {
             let Some(map) = canvas.borrow::<EstateMap>() else {
                 return;
             };
-            let Some(service) = map.services().get(index) else {
+            let shown = page_services(map.services(), map.chip_page());
+            let Some(service) = shown.get(index) else {
                 return;
             };
             toggle(map.scope(), &service.name)
