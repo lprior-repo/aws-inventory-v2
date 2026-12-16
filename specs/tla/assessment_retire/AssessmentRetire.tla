@@ -48,4 +48,9 @@ ReachedFailure ==
   /\ Len(history) = 2 /\ ~retired
   /\ \E s \in Sources : history[1][s] = Miss /\ history[2][s] = Denied /\ count[s] = 1
 ReachedEdge == replayed /\ Len(history) = 1 /\ (\A s \in Sources : count[s] = 1) /\ ~retired
+
+NotReachedHappy == ~ReachedHappy
+NotReachedFailure == ~ReachedFailure
+NotReachedEdge == ~ReachedEdge
+
 ====

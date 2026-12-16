@@ -103,4 +103,9 @@ DefinitiveEdgeNeedsCompleteScope == edge # "none" => observed = Tgt /\ ~scopeFai
 ReachedHappy == edge # "none"
 ReachedFailure == log = <<"ambiguous">> /\ edge = "none"
 ReachedEdge == scopeFail /\ observed = Tgt /\ log = <<"unresolved">> /\ ~absence
+
+NotReachedHappy == ~ReachedHappy
+NotReachedFailure == ~ReachedFailure
+NotReachedEdge == ~ReachedEdge
+
 ====
