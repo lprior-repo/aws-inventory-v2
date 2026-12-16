@@ -1,0 +1,13 @@
+# Ontology demo: the table, the estate map and the overview over fixture.sql + ontology.sql.
+wait_frame
+wait_gpu
+expect_text path=table_status "2,908 deployed"
+sleep_frames 20
+snapshot ontology-inventory
+click path=estate_tab
+sleep_frames 90
+snapshot ontology-estate
+click path=overview_tab
+sleep_frames 60
+snapshot ontology-overview
+click path=table_tab
