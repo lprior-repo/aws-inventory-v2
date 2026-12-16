@@ -479,7 +479,7 @@ mod native_frame {
         let mut value = report(QueueView::default(), 1, 1, 1);
         let row = value.freshness.rows.first_mut().expect("one test row");
         row.outcome = "failed";
-        row.issue = Some("HTTP 404");
+        row.issue = Some("HTTP 404".to_owned());
         let mut ui = Scene::new();
         ui.apply(1, Ok(value));
         ui.draw();

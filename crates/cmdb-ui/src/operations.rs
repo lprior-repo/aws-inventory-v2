@@ -775,7 +775,8 @@ impl OperationsPanel {
             };
             item.label(cx, ids!(scope_meta)).set_text(cx, &meta);
             let issue = item.widget(cx, ids!(issue_label));
-            issue.set_text(cx, row.issue.unwrap_or_default());
+            let issue_text = row.issue.as_deref().unwrap_or_default();
+            issue.set_text(cx, issue_text);
             issue.set_visible(cx, row.issue.is_some());
             let outcome = item.label(cx, ids!(outcome_label));
             outcome.set_text(cx, &sentence_case(row.outcome));

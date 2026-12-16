@@ -1,5 +1,8 @@
 use cmdb_view::{Database, ViewError};
-use inventory_read::model::{ScopeFreshness, ScopeFreshnessReport, ScopeIssue, ScopeOutcomeCounts};
+use inventory_read::model::{
+    ScopeFailureReason, ScopeFreshness, ScopeFreshnessReport, ScopeIssue, ScopeOutcomeCounts,
+    ScopeProviderCode,
+};
 use std::time::Duration;
 
 const SECONDS_PER_MINUTE: u64 = 60;
@@ -16,7 +19,7 @@ pub struct FreshnessRow {
     pub has_parent: bool,
     pub scope: String,
     pub outcome: &'static str,
-    pub issue: Option<&'static str>,
+    pub issue: Option<String>,
     pub age_ms: u64,
     pub age: String,
     pub last_complete: String,
@@ -68,7 +71,15 @@ fn row(scope: &ScopeFreshness) -> FreshnessRow {
             scope.account, scope.region, scope.service, scope.operation
         ),
         outcome: scope.outcome.as_str(),
-        issue: scope.issue.map(issue_copy),
+        issue: match (scope.failure_reason, scope.provider_code, scope.issue) {
+            (
+                None | Some(ScopeFailureReason::Unknown | ScopeFailureReason::Transport),
+                None,
+                Some(issue),
+            ) => Some(issue_copy(issue).to_owned()),
+            (Some(reason), code, _) => Some(failure_copy(reason, code)),
+            (None, _, _) => None,
+        },
         age_ms: scope.age_ms,
         age: format_age(scope.age_ms),
         last_complete: scope
@@ -86,6 +97,48 @@ fn issue_copy(issue: ScopeIssue) -> &'static str {
         ScopeIssue::AccessDenied => "Access denied",
         ScopeIssue::NoEndpoint => "No reviewed endpoint",
         ScopeIssue::Dns => "DNS lookup failed",
+    }
+}
+
+fn failure_copy(reason: ScopeFailureReason, code: Option<ScopeProviderCode>) -> String {
+    let label = match reason {
+        ScopeFailureReason::ConfirmedDisabled => "Service disabled",
+        ScopeFailureReason::Denied => "Access denied",
+        ScopeFailureReason::Prerequisite => "Setup prerequisite not met",
+        ScopeFailureReason::Absent => "Provider reported absence during pagination",
+        ScopeFailureReason::Throttled => "Throttled",
+        ScopeFailureReason::Timeout => "Timed out",
+        ScopeFailureReason::Transport => "Transport failure",
+        ScopeFailureReason::Decode => "Response decode failure",
+        ScopeFailureReason::InputShape => "Provider rejected request shape",
+        ScopeFailureReason::Unknown => "Unknown scope failure",
+    };
+    match code {
+        Some(code) => format!("{label} ({})", provider_code_copy(code)),
+        None => label.to_owned(),
+    }
+}
+
+fn provider_code_copy(code: ScopeProviderCode) -> &'static str {
+    match code {
+        ScopeProviderCode::OptInRequired => "OptInRequired",
+        ScopeProviderCode::OptInRequiredException => "OptInRequiredException",
+        ScopeProviderCode::AwsServiceNotEnabledException => "AWSServiceNotEnabledException",
+        ScopeProviderCode::ServiceNotEnabledException => "ServiceNotEnabledException",
+        ScopeProviderCode::SubscriptionRequiredException => "SubscriptionRequiredException",
+        ScopeProviderCode::AccessDenied => "AccessDenied",
+        ScopeProviderCode::AccessDeniedException => "AccessDeniedException",
+        ScopeProviderCode::Unauthorized => "Unauthorized",
+        ScopeProviderCode::UnauthorizedException => "UnauthorizedException",
+        ScopeProviderCode::UnauthorizedOperation => "UnauthorizedOperation",
+        ScopeProviderCode::UnrecognizedClient => "UnrecognizedClient",
+        ScopeProviderCode::UnrecognizedClientException => "UnrecognizedClientException",
+        ScopeProviderCode::InvalidClientTokenId => "InvalidClientTokenId",
+        ScopeProviderCode::ValidationException => "ValidationException",
+        ScopeProviderCode::InvalidParameter => "InvalidParameter",
+        ScopeProviderCode::InvalidParameterException => "InvalidParameterException",
+        ScopeProviderCode::InvalidParameterValue => "InvalidParameterValue",
+        ScopeProviderCode::MalformedQueryString => "MalformedQueryString",
     }
 }
 
@@ -134,6 +187,8 @@ mod tests {
             sweep_id: "sweep-1".to_owned(),
             outcome,
             issue: None,
+            failure_reason: None,
+            provider_code: None,
             observed_at_ms: 0,
             last_complete_at_ms: None,
             age_ms,
@@ -224,10 +279,68 @@ mod tests {
             assert_eq!(issue_copy(issue), expected);
         }
         let mut failed = scope(ScopeOutcome::Failed, 1_000, None);
+        failed.issue = Some(ScopeIssue::ServiceError);
+        failed.failure_reason = Some(ScopeFailureReason::Transport);
+        assert_eq!(row(&failed).issue.as_deref(), Some("AWS internal error"));
         failed.issue = Some(ScopeIssue::NotFound);
+        failed.failure_reason = Some(ScopeFailureReason::Unknown);
         let row = row(&failed);
-        assert_eq!(row.issue, Some("HTTP 404"));
-        assert!(!row.issue.expect("known issue").contains("hidden-sentinel"));
+        assert_eq!(row.issue.as_deref(), Some("HTTP 404"));
+        assert!(
+            !row.issue
+                .as_deref()
+                .unwrap_or_default()
+                .contains("hidden-sentinel")
+        );
+    }
+
+    #[test]
+    fn typed_failure_rows_show_only_fixed_reason_and_allowlisted_code() {
+        let mut disabled = scope(ScopeOutcome::Inaccessible, 1_000, None);
+        disabled.failure_reason = Some(ScopeFailureReason::ConfirmedDisabled);
+        disabled.provider_code = Some(ScopeProviderCode::OptInRequired);
+        disabled.issue = Some(ScopeIssue::AccessDenied);
+        let mut unknown = scope(ScopeOutcome::Failed, 2_000, None);
+        unknown.failure_reason = Some(ScopeFailureReason::Unknown);
+        let mut prerequisite = scope(ScopeOutcome::Inaccessible, 1_500, None);
+        prerequisite.failure_reason = Some(ScopeFailureReason::Prerequisite);
+        let mut absent = scope(ScopeOutcome::Partial, 1_750, None);
+        absent.failure_reason = Some(ScopeFailureReason::Absent);
+
+        let report = ScopeFreshnessReport {
+            now_ms: 0,
+            scopes: vec![disabled, prerequisite, absent, unknown],
+            total_scopes: 4,
+            matching_scopes: 4,
+            counts: ScopeOutcomeCounts {
+                inaccessible: 2,
+                partial: 1,
+                failed: 1,
+                ..ScopeOutcomeCounts::default()
+            },
+        };
+        let panel = FreshnessPanel::from_report(&report);
+        assert_eq!(
+            panel.rows[0].issue.as_deref(),
+            Some("Service disabled (OptInRequired)")
+        );
+        assert_eq!(
+            panel.rows[1].issue.as_deref(),
+            Some("Setup prerequisite not met")
+        );
+        assert_eq!(
+            panel.rows[2].issue.as_deref(),
+            Some("Provider reported absence during pagination")
+        );
+        assert_eq!(
+            panel.rows[3].issue.as_deref(),
+            Some("Unknown scope failure")
+        );
+        assert!(!panel.rows.iter().any(|row| {
+            row.issue
+                .as_deref()
+                .is_some_and(|text| text.contains("secret"))
+        }));
     }
 
     #[test]

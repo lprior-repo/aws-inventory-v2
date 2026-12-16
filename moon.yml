@@ -86,6 +86,9 @@ tasks:
     inputs: ['@group(workspace)']
   test:
     command: [cargo, run, --locked, -p, inventory-harness, --bin, inventory-harness, --, postgres, fixture, --, cargo, test, --locked, --workspace]
+  test-scope-failures:
+    deps: [catalog-models]
+    command: [cargo, run, --locked, -p, inventory-harness, --bin, inventory-harness, --, postgres, fixture, --, cargo, test, --locked, -p, inventory-sweep, -p, inventory-read, --lib, --, --ignored, --test-threads=2, 'page::settlement::', postgres_roundtrips_only_allowlisted_scope_failure_reasons_and_legacy_details, postgres_filters_excluded_and_dns_failures_by_latest_canonical_details, postgres_limits_operator_hints_to_recognized_latest_observations]
   test-fleet-e2e:
     command: [cargo, run, --locked, -p, inventory-harness, --bin, inventory-harness, --, postgres, fixture, --, cargo, test, --locked, --features, fleet, --test, integration, 'fleet_e2e::', --, --ignored, --test-threads=1]
   formal-harness-keep-receipts:

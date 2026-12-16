@@ -64,6 +64,27 @@ fn reviewed_absence_only_proves_empty_before_a_continuation() {
     assert_eq!(absence_outcome(false), StoredOutcome::Complete);
     assert_eq!(absence_outcome(true), StoredOutcome::Partial);
 }
+#[test]
+fn continued_scope_failures_remain_partial_and_non_authoritative() {
+    let errors = [
+        SweepError::Api(inventory_engine::limiter::ApiError::Permanent(
+            "AWS service failure: Fatal (OptInRequired): secret".to_owned(),
+        )),
+        SweepError::Api(inventory_engine::limiter::ApiError::Denied("denied".to_owned())),
+        SweepError::Api(inventory_engine::limiter::ApiError::EndpointAbsent),
+        SweepError::Api(inventory_engine::limiter::ApiError::UnsupportedType(
+            "unsupported".to_owned(),
+        )),
+        SweepError::Api(inventory_engine::limiter::ApiError::Transient(
+            "transport".to_owned(),
+        )),
+    ];
+    assert!(
+        errors
+            .iter()
+            .all(|error| failure_outcome(error, true) == StoredOutcome::Partial)
+    );
+}
 
 #[tokio::test]
 #[ignore = "requires INVENTORY_POSTGRES_URL and pinned AWS models"]
@@ -94,9 +115,8 @@ async fn given_committed_prefix_when_service_becomes_absent_then_no_complete_fre
         .ok_or("no persisted continuation")?;
     assert_eq!(continued.token(), Some(checkpoint.as_slice()));
 
-    let reason = "AWSOrganizationsNotInUseException";
-    let error = SweepError::Absent(reason.into());
-    let detail = format!("other: {error}");
+    let error = SweepError::Absent("AWSOrganizationsNotInUseException".into());
+    let detail = "scope-failure:v1:absent".to_owned();
     let summary = finish_error(&store, continued, error, None).await?;
     assert_eq!(summary.outcomes.partial, 1);
     assert_eq!(summary.outcomes.complete, 0);
@@ -104,6 +124,23 @@ async fn given_committed_prefix_when_service_becomes_absent_then_no_complete_fre
     assert_eq!(persisted.complete_scopes, 0);
     assert_eq!(persisted.partial_scopes, 1);
     assert_eq!(persisted.work_pending, 0);
+    let reader = inventory_read::Reader::open(
+        database.url(),
+        inventory_read::ReaderOptions::default(),
+    )
+    .await?;
+    let cancel = tokio_util::sync::CancellationToken::new();
+    let report = reader
+        .scope_freshness(now_ms()?, 10, &cancel)
+        .await?;
+    assert_eq!(report.scopes.len(), 1);
+    assert_eq!(
+        report.scopes[0].failure_reason,
+        Some(inventory_read::model::ScopeFailureReason::Absent)
+    );
+    assert_eq!(report.scopes[0].outcome, ScopeOutcome::Partial);
+    reader.close().await;
+
     assert_eq!(stored_reasons(database.url()).await?, [Some(detail)]);
 
     let mut connection = PgConnection::connect(database.url()).await?;
@@ -151,6 +188,7 @@ async fn given_absent_feature_when_settled_then_durable_scope_completes_without_
     let stored = store.sweep_summary(&sweep).await?;
     assert_eq!(stored.complete_scopes, 1);
     assert_eq!(stored.work_pending, 0);
+    assert_eq!(stored_reasons(database.url()).await?, [None]);
     store.close().await;
     Ok(database.finish().await?)
 }
@@ -174,12 +212,31 @@ async fn given_negative_lookup_when_settled_then_scope_is_unobserved_without_cla
         .into());
     }
     let reasons = stored_reasons(database.url()).await?;
-    let expected = [Some(
-        "The system resolver returned no address for the AWS service endpoint".to_owned(),
-    )];
+    let expected = [Some("scope-failure:v1:dns".to_owned())];
     if reasons != expected {
         return Err(format!("expected stored reason {expected:?}, got {reasons:?}").into());
     }
+    store.close().await;
+    Ok(database.finish().await?)
+}
+
+#[tokio::test]
+#[ignore = "requires INVENTORY_POSTGRES_URL"]
+async fn given_confirmed_disabled_service_when_settled_then_scope_stays_inaccessible()
+-> TestResult {
+    let (database, store, _, lease) = fixture().await?;
+    let error = SweepError::Api(inventory_engine::limiter::ApiError::Permanent(
+        "AWS service failure: Fatal (OptInRequired): secret-value".to_owned(),
+    ));
+
+    let result = finish_error(&store, lease, error, None).await?;
+
+    assert_eq!(result.outcomes.inaccessible, 1);
+    assert_eq!(result.outcomes.complete, 0);
+    assert_eq!(
+        stored_reasons(database.url()).await?,
+        [Some("scope-failure:v1:disabled:OptInRequired".to_owned())]
+    );
     store.close().await;
     Ok(database.finish().await?)
 }
@@ -205,9 +262,7 @@ async fn given_access_denied_when_settled_then_scope_is_not_reported_as_empty() 
     assert_eq!(stored.work_pending, 0);
     assert_eq!(
         stored_reasons(database.url()).await?,
-        [Some(
-            "denied: API executor error: access denied: AccessDeniedException".to_owned()
-        )]
+        [Some("scope-failure:v1:denied".to_owned())]
     );
     store.close().await;
     Ok(database.finish().await?)
@@ -286,17 +341,17 @@ async fn given_an_invalid_sdk_success_response_when_settled_then_scope_failure_i
     let result = finish_error(&store, lease, error, Some("ListAccountsResponse")).await?;
 
     assert_eq!(result.outcomes.failed, 1);
-    assert!(matches!(
-        stored_reasons(database.url()).await?.as_slice(),
-        [Some(_)]
-    ));
+    assert_eq!(
+        stored_reasons(database.url()).await?,
+        [Some("scope-failure:v1:decode".to_owned())]
+    );
     store.close().await;
     Ok(database.finish().await?)
 }
 
 #[tokio::test]
 #[ignore = "requires INVENTORY_POSTGRES_URL and pinned AWS models"]
-async fn given_audit_manager_setup_denial_when_replayed_then_durable_scope_stays_inaccessible()
+async fn given_audit_manager_setup_prerequisite_when_replayed_then_durable_scope_stays_inaccessible()
 -> TestResult {
     use crate::{
         execution::test_transport::{Resources, lease},
@@ -338,9 +393,63 @@ async fn given_audit_manager_setup_denial_when_replayed_then_durable_scope_stays
     assert_eq!(result.outcomes.inaccessible, 1);
     assert_eq!(result.outcomes.complete, 0);
     let reasons = stored_reasons(database.url()).await?;
-    assert!(
-        matches!(reasons.as_slice(), [Some(reason)] if reason.starts_with("setup: ") && reason.ends_with(message))
+    assert_eq!(
+        reasons.as_slice(),
+        [Some("scope-failure:v1:prerequisite".to_owned())]
     );
+    let reader = inventory_read::Reader::open(
+        database.url(),
+        inventory_read::ReaderOptions::default(),
+    )
+    .await?;
+    let cancel = tokio_util::sync::CancellationToken::new();
+    let report = reader
+        .scope_freshness(now_ms()?, 10, &cancel)
+        .await?;
+    assert_eq!(report.scopes.len(), 1);
+    assert_eq!(
+        report.scopes[0].failure_reason,
+        Some(inventory_read::model::ScopeFailureReason::Prerequisite)
+    );
+    assert_eq!(report.scopes[0].provider_code, None);
+    assert!(!serde_json::to_string(&report)?.contains("AWS Audit Manager setup"));
+    reader.close().await;
+    store.close().await;
+    Ok(database.finish().await?)
+}
+
+#[tokio::test]
+#[ignore = "requires INVENTORY_POSTGRES_URL"]
+async fn given_denied_disabled_provider_code_when_settled_then_freshness_keeps_its_class()
+-> TestResult {
+    let (database, store, _sweep, lease) = fixture().await?;
+    let error = SweepError::Api(inventory_engine::limiter::ApiError::Denied(
+        "AWS service failure: Fatal (OptInRequired): private account".to_owned(),
+    ));
+    let result = finish_error(&store, lease, error, None).await?;
+    assert_eq!(result.outcomes.inaccessible, 1);
+    assert_eq!(result.outcomes.complete, 0);
+
+    let reader = inventory_read::Reader::open(
+        database.url(),
+        inventory_read::ReaderOptions::default(),
+    )
+    .await?;
+    let cancel = tokio_util::sync::CancellationToken::new();
+    let report = reader
+        .scope_freshness(now_ms()?, 10, &cancel)
+        .await?;
+    assert_eq!(report.scopes.len(), 1);
+    assert_eq!(
+        report.scopes[0].failure_reason,
+        Some(inventory_read::model::ScopeFailureReason::ConfirmedDisabled)
+    );
+    assert_eq!(
+        report.scopes[0].provider_code,
+        Some(inventory_read::model::ScopeProviderCode::OptInRequired)
+    );
+    assert!(!serde_json::to_string(&report)?.contains("private account"));
+    reader.close().await;
     store.close().await;
     Ok(database.finish().await?)
 }
@@ -355,7 +464,7 @@ async fn stored_reasons(url: &str) -> TestResult<Vec<Option<String>>> {
 }
 
 #[test]
-fn failed_and_stale_settlements_do_not_mark_durable_progress() -> TestResult {
+fn failed_settlements_do_not_mark_final_commit_timing() -> TestResult {
     let counters = crate::metrics::Accumulators::default();
     counters.begin_collection(0, None);
     assert!(super::super::settled(&counters, Err(SweepError::Operation("failure"))).is_err());

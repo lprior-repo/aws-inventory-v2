@@ -1,5 +1,7 @@
 use super::*;
-use crate::model::{ScopeFreshnessQuery, ScopeIssue, ScopeOutcomeSelection};
+use crate::model::{
+    ScopeFailureReason, ScopeFreshnessQuery, ScopeIssue, ScopeOutcomeSelection, ScopeProviderCode,
+};
 use inventory_core::inventory::{AccountId, OperationId, Region, ScopeOutcome, ServiceId};
 
 /// `$1` page limit, `$2` listed outcomes (`NULL` lists all), `$3` lowercase
@@ -10,9 +12,29 @@ use inventory_core::inventory::{AccountId, OperationId, Region, ScopeOutcome, Se
 /// lists matches from the whole store rather than from the oldest page.
 /// An omitted root ranks by the omitting sweep start but retains its last
 /// complete observation timestamp for displayed age.
-const FRESHNESS: &str = r#"WITH RECURSIVE unobserved_issues(detail,issue) AS (
+const FRESHNESS: &str = r#"WITH RECURSIVE provider_codes(code,class) AS (
+    VALUES ('OptInRequired','disabled'),
+           ('OptInRequiredException','disabled'),
+           ('AWSServiceNotEnabledException','disabled'),
+           ('ServiceNotEnabledException','disabled'),
+           ('SubscriptionRequiredException','disabled'),
+           ('AccessDenied','denied'),
+           ('AccessDeniedException','denied'),
+           ('Unauthorized','denied'),
+           ('UnauthorizedException','denied'),
+           ('UnauthorizedOperation','denied'),
+           ('UnrecognizedClient','denied'),
+           ('UnrecognizedClientException','denied'),
+           ('InvalidClientTokenId','denied'),
+           ('ValidationException','input_shape'),
+           ('InvalidParameter','input_shape'),
+           ('InvalidParameterException','input_shape'),
+           ('InvalidParameterValue','input_shape'),
+           ('MalformedQueryString','input_shape')
+), unobserved_issues(detail,issue) AS (
     VALUES ('AWS service has no reviewed endpoint in this Region','endpoint'),
            ('The system resolver returned no address for the AWS service endpoint','dns'),
+           ('scope-failure:v1:dns','dns'),
            ('Skipped after an earlier lookup returned no address for this AWS service endpoint','dns')
 ), latest AS MATERIALIZED (
     SELECT DISTINCT ON(o.scope_key) o.scope_key,o.sweep_id,o.outcome,o.observed_at
@@ -74,29 +96,80 @@ const FRESHNESS: &str = r#"WITH RECURSIVE unobserved_issues(detail,issue) AS (
     FROM matched m
     ORDER BY observed_at,names COLLATE "C",scope_key
     LIMIT $1
+), page_detail AS (
+    SELECT p.*,
+           d.detail,
+           (regexp_match(
+               d.detail,
+               '^(?:denied: (?:API executor error: access denied: )?|other: (?:API executor error: permanent API failure: )?|transport: API executor error: API execution budget exhausted: transient: )AWS service failure: [A-Za-z]+ [(]([A-Za-z0-9_-]+)[)](?::|$)'
+           ))[1] AS legacy_provider_code,
+           CASE WHEN starts_with(d.detail,'scope-failure:v1:')
+                THEN split_part(d.detail,':',3) END AS canonical_reason,
+           CASE WHEN starts_with(d.detail,'scope-failure:v1:')
+                THEN array_length(string_to_array(d.detail,':'),1) END AS canonical_components,
+           CASE WHEN starts_with(d.detail,'scope-failure:v1:')
+                THEN nullif(split_part(d.detail,':',4),'') END AS canonical_provider_code
+    FROM page p
+    LEFT JOIN LATERAL (
+        SELECT o.detail
+        FROM inventory.scope_outcomes o
+        WHERE o.scope_key=p.scope_key AND o.sweep_id=p.sweep_id
+    ) d ON true
 )
 SELECT p.scope_key,p.sweep_id,p.outcome,p.observed_at,p.last_complete_at,
        c.total_scopes,c.complete,c.partial,c.inaccessible,c.unsupported,c.failed,c.unobserved,
        m.matching_scopes,
-       -- Only fixed codes cross the wire. Unfiltered reads inspect detail only on the page.
-       CASE WHEN p.outcome IN ('failed','inaccessible','unobserved') THEN (
-           SELECT CASE
-               WHEN p.outcome='failed' THEN CASE
-                   WHEN starts_with(detail,'throttled: ') THEN 'throttled'
-                   WHEN starts_with(detail,'transport: API executor error: API execution budget exhausted: transient: AWS service failure: Retryable (InternalFailure)') THEN 'service'
-                   WHEN detail IN ('transport: API executor error: API attempt timed out',
-                                   'transport: API executor error: API execution budget exhausted: attempt timeout')
-                     OR starts_with(detail,'transport: API executor error: API execution budget exhausted: timeout: ') THEN 'timeout'
-                   WHEN detail='other: API executor error: permanent API failure: HTTP 404 Not Found'
-                     OR starts_with(detail,'other: API executor error: permanent API failure: HTTP 404 Not Found: ') THEN 'missing'
-               END
-               WHEN p.outcome='inaccessible' AND starts_with(detail,'denied: ') THEN 'denied'
-               WHEN p.outcome='unobserved' THEN
-                   (SELECT u.issue FROM unobserved_issues u WHERE u.detail=o.detail)
-           END FROM inventory.scope_outcomes o
-           WHERE o.scope_key=p.scope_key AND o.sweep_id=p.sweep_id
-       ) END AS issue
-FROM counts c CROSS JOIN matching m LEFT JOIN page p ON true
+       CASE
+           WHEN p.outcome='failed' AND starts_with(p.detail,'throttled: ') THEN 'throttled'
+           WHEN p.outcome='failed' AND starts_with(p.detail,'transport: API executor error: API execution budget exhausted: transient: AWS service failure: Retryable (InternalFailure)') THEN 'service'
+           WHEN p.outcome='failed' AND (
+               p.detail IN ('transport: API executor error: API attempt timed out',
+                            'transport: API executor error: API execution budget exhausted: attempt timeout')
+               OR starts_with(p.detail,'transport: API executor error: API execution budget exhausted: timeout: ')
+           ) THEN 'timeout'
+           WHEN p.outcome='failed' AND (
+               p.detail='other: API executor error: permanent API failure: HTTP 404 Not Found'
+               OR starts_with(p.detail,'other: API executor error: permanent API failure: HTTP 404 Not Found: ')
+           ) THEN 'missing'
+           WHEN p.outcome='inaccessible' AND starts_with(p.detail,'denied: ') THEN 'denied'
+           WHEN p.outcome='unobserved' THEN
+               (SELECT u.issue FROM unobserved_issues u WHERE u.detail=p.detail)
+       END AS issue,
+       CASE WHEN p.outcome IN ('failed','inaccessible','partial') THEN CASE
+           WHEN starts_with(p.detail,'scope-failure:v1:') THEN CASE
+               WHEN p.canonical_components=4 AND canonical_codes.class IS NOT NULL
+                   THEN CASE canonical_codes.class
+                       WHEN 'disabled' THEN 'confirmed_disabled'
+                       ELSE canonical_codes.class
+                   END
+               WHEN p.canonical_components=3 AND p.canonical_reason IN (
+                   'denied','prerequisite','absent','throttled','timeout','transport','dns','decode','unknown'
+               ) THEN CASE p.canonical_reason WHEN 'dns' THEN 'transport' ELSE p.canonical_reason END
+               ELSE 'unknown'
+           END
+           WHEN legacy_codes.class='disabled' THEN 'confirmed_disabled'
+           WHEN legacy_codes.class IS NOT NULL THEN legacy_codes.class
+           WHEN starts_with(p.detail,'denied: ') THEN 'denied'
+           WHEN starts_with(p.detail,'setup: ') THEN 'prerequisite'
+           WHEN starts_with(p.detail,'throttled: ') THEN 'throttled'
+           WHEN p.detail IN ('transport: API executor error: API attempt timed out',
+                             'transport: API executor error: API execution budget exhausted: attempt timeout')
+             OR starts_with(p.detail,'transport: API executor error: API execution budget exhausted: timeout: ') THEN 'timeout'
+           WHEN starts_with(p.detail,'transport: ') THEN 'transport'
+           WHEN starts_with(p.detail,'decode: ') THEN 'decode'
+           WHEN p.detail='scope-failure:v1:unknown'
+             OR (p.detail IS NOT NULL AND p.detail<>'') THEN 'unknown'
+       END END AS failure_reason,
+       CASE WHEN p.outcome IN ('failed','inaccessible','partial') THEN CASE
+           WHEN p.canonical_components=4 AND canonical_codes.class IS NOT NULL
+               THEN p.canonical_provider_code
+           WHEN legacy_codes.class IS NOT NULL THEN p.legacy_provider_code
+       END END AS provider_code
+FROM counts c CROSS JOIN matching m LEFT JOIN page_detail p ON true
+LEFT JOIN provider_codes legacy_codes ON legacy_codes.code=p.legacy_provider_code
+LEFT JOIN provider_codes canonical_codes
+    ON canonical_codes.code=p.canonical_provider_code
+   AND canonical_codes.class=p.canonical_reason
 ORDER BY p.observed_at,p.names COLLATE "C",p.scope_key"#;
 
 const PENDING: &str = "SELECT count(*) FILTER (WHERE state=0) AS queued, \
@@ -274,11 +347,65 @@ fn decode(row: PgRow, now_ms: i64) -> Result<ScopeFreshness, StoreError> {
             Some("dns") => Some(ScopeIssue::Dns),
             Some(_) => return Err(StoreError::StoredRow),
         },
+        failure_reason: failure_reason(row.try_get("failure_reason")?)?,
+        provider_code: provider_code(row.try_get("provider_code")?)?,
         observed_at_ms,
         last_complete_at_ms,
         age_ms: age(now_ms, observed_at_ms),
         complete_age_ms: last_complete_at_ms.map(|at| age(now_ms, at)),
     })
+}
+
+fn failure_reason(value: Option<&str>) -> Result<Option<ScopeFailureReason>, StoreError> {
+    match value {
+        None => Ok(None),
+        Some("confirmed_disabled") => Ok(Some(ScopeFailureReason::ConfirmedDisabled)),
+        Some("denied") => Ok(Some(ScopeFailureReason::Denied)),
+        Some("prerequisite") => Ok(Some(ScopeFailureReason::Prerequisite)),
+        Some("absent") => Ok(Some(ScopeFailureReason::Absent)),
+        Some("throttled") => Ok(Some(ScopeFailureReason::Throttled)),
+        Some("timeout") => Ok(Some(ScopeFailureReason::Timeout)),
+        Some("transport") => Ok(Some(ScopeFailureReason::Transport)),
+        Some("decode") => Ok(Some(ScopeFailureReason::Decode)),
+        Some("input_shape") => Ok(Some(ScopeFailureReason::InputShape)),
+        Some("unknown") => Ok(Some(ScopeFailureReason::Unknown)),
+        Some(_) => Err(StoreError::StoredRow),
+    }
+}
+
+fn provider_code(value: Option<&str>) -> Result<Option<ScopeProviderCode>, StoreError> {
+    match value {
+        None => Ok(None),
+        Some("OptInRequired") => Ok(Some(ScopeProviderCode::OptInRequired)),
+        Some("OptInRequiredException") => Ok(Some(ScopeProviderCode::OptInRequiredException)),
+        Some("AWSServiceNotEnabledException") => {
+            Ok(Some(ScopeProviderCode::AwsServiceNotEnabledException))
+        }
+        Some("ServiceNotEnabledException") => {
+            Ok(Some(ScopeProviderCode::ServiceNotEnabledException))
+        }
+        Some("SubscriptionRequiredException") => {
+            Ok(Some(ScopeProviderCode::SubscriptionRequiredException))
+        }
+        Some("AccessDenied") => Ok(Some(ScopeProviderCode::AccessDenied)),
+        Some("AccessDeniedException") => Ok(Some(ScopeProviderCode::AccessDeniedException)),
+        Some("Unauthorized") => Ok(Some(ScopeProviderCode::Unauthorized)),
+        Some("UnauthorizedException") => Ok(Some(ScopeProviderCode::UnauthorizedException)),
+        Some("UnauthorizedOperation") => Ok(Some(ScopeProviderCode::UnauthorizedOperation)),
+        Some("UnrecognizedClient") => Ok(Some(ScopeProviderCode::UnrecognizedClient)),
+        Some("UnrecognizedClientException") => {
+            Ok(Some(ScopeProviderCode::UnrecognizedClientException))
+        }
+        Some("InvalidClientTokenId") => Ok(Some(ScopeProviderCode::InvalidClientTokenId)),
+        Some("ValidationException") => Ok(Some(ScopeProviderCode::ValidationException)),
+        Some("InvalidParameter") => Ok(Some(ScopeProviderCode::InvalidParameter)),
+        Some("InvalidParameterException") => {
+            Ok(Some(ScopeProviderCode::InvalidParameterException))
+        }
+        Some("InvalidParameterValue") => Ok(Some(ScopeProviderCode::InvalidParameterValue)),
+        Some("MalformedQueryString") => Ok(Some(ScopeProviderCode::MalformedQueryString)),
+        Some(_) => Err(StoreError::StoredRow),
+    }
 }
 
 fn text(bytes: &[u8]) -> Result<(&str, &[u8]), StoreError> {

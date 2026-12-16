@@ -151,6 +151,61 @@ pub enum ScopeIssue {
     Dns,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ScopeFailureReason {
+    ConfirmedDisabled,
+    Denied,
+    Prerequisite,
+    Absent,
+    Throttled,
+    Timeout,
+    Transport,
+    Decode,
+    InputShape,
+    Unknown,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize)]
+pub enum ScopeProviderCode {
+    #[serde(rename = "OptInRequired")]
+    OptInRequired,
+    #[serde(rename = "OptInRequiredException")]
+    OptInRequiredException,
+    #[serde(rename = "AWSServiceNotEnabledException")]
+    AwsServiceNotEnabledException,
+    #[serde(rename = "ServiceNotEnabledException")]
+    ServiceNotEnabledException,
+    #[serde(rename = "SubscriptionRequiredException")]
+    SubscriptionRequiredException,
+    #[serde(rename = "AccessDenied")]
+    AccessDenied,
+    #[serde(rename = "AccessDeniedException")]
+    AccessDeniedException,
+    #[serde(rename = "Unauthorized")]
+    Unauthorized,
+    #[serde(rename = "UnauthorizedException")]
+    UnauthorizedException,
+    #[serde(rename = "UnauthorizedOperation")]
+    UnauthorizedOperation,
+    #[serde(rename = "UnrecognizedClient")]
+    UnrecognizedClient,
+    #[serde(rename = "UnrecognizedClientException")]
+    UnrecognizedClientException,
+    #[serde(rename = "InvalidClientTokenId")]
+    InvalidClientTokenId,
+    #[serde(rename = "ValidationException")]
+    ValidationException,
+    #[serde(rename = "InvalidParameter")]
+    InvalidParameter,
+    #[serde(rename = "InvalidParameterException")]
+    InvalidParameterException,
+    #[serde(rename = "InvalidParameterValue")]
+    InvalidParameterValue,
+    #[serde(rename = "MalformedQueryString")]
+    MalformedQueryString,
+}
+
 #[derive(Clone, Debug, PartialEq, Eq, serde::Serialize)]
 pub struct ScopeFreshness {
     pub account: String,
@@ -164,6 +219,8 @@ pub struct ScopeFreshness {
     /// Local display only. Keep the exported history format stable.
     #[serde(skip)]
     pub issue: Option<ScopeIssue>,
+    pub failure_reason: Option<ScopeFailureReason>,
+    pub provider_code: Option<ScopeProviderCode>,
     pub observed_at_ms: i64,
     pub last_complete_at_ms: Option<i64>,
     pub age_ms: u64,

@@ -134,6 +134,9 @@ fn failed_code(detail: Option<&str>) -> &str {
     let Some(detail) = detail else {
         return "unknown";
     };
+    if let Some(failure) = detail.strip_prefix("scope-failure:v1:") {
+        return scope_failure_code(failure);
+    }
     if let Some((_, failure)) = detail.split_once("AWS service failure: ") {
         let code = failure
             .split_once(" (")
@@ -145,6 +148,70 @@ fn failed_code(detail: Option<&str>) -> &str {
         .split_once(':')
         .and_then(|(category, _)| error_code(category))
         .map_or("unknown", |code| code)
+}
+
+fn scope_failure_code(failure: &str) -> &str {
+    let (reason, code) = failure
+        .split_once(':')
+        .map_or((failure, None), |(reason, code)| (reason, Some(code)));
+    match (reason, code) {
+        ("disabled", Some(code))
+            if matches!(
+                code,
+                "OptInRequired"
+                    | "OptInRequiredException"
+                    | "AWSServiceNotEnabledException"
+                    | "ServiceNotEnabledException"
+                    | "SubscriptionRequiredException"
+            ) =>
+        {
+            code
+        }
+        ("denied", Some(code))
+            if matches!(
+                code,
+                "AccessDenied"
+                    | "AccessDeniedException"
+                    | "Unauthorized"
+                    | "UnauthorizedException"
+                    | "UnauthorizedOperation"
+                    | "UnrecognizedClient"
+                    | "UnrecognizedClientException"
+                    | "InvalidClientTokenId"
+            ) =>
+        {
+            code
+        }
+        ("input_shape", Some(code))
+            if matches!(
+                code,
+                "ValidationException"
+                    | "InvalidParameter"
+                    | "InvalidParameterException"
+                    | "InvalidParameterValue"
+                    | "MalformedQueryString"
+            ) =>
+        {
+            code
+        }
+        (reason, None)
+            if matches!(
+                reason,
+                "prerequisite"
+                    | "denied"
+                    | "absent"
+                    | "throttled"
+                    | "timeout"
+                    | "transport"
+                    | "dns"
+                    | "decode"
+                    | "unknown"
+            ) =>
+        {
+            reason
+        }
+        _ => "unknown",
+    }
 }
 
 fn error_code(code: &str) -> Option<&str> {

@@ -1,184 +1,222 @@
 use crate::SweepError;
-use inventory_engine::limiter::ApiError;
+use inventory_engine::limiter::{ApiError, RetryKind};
 
-pub(crate) const MAX_DETAIL_BYTES: usize = inventory_engine::inventory::MAX_OUTCOME_DETAIL_BYTES;
-
-pub(crate) fn detail(error: &SweepError, output_shape: Option<&str>) -> String {
-    let class = class(error);
-    let message = error.to_string();
-    let mut text = match (class, output_shape) {
-        ("decode", Some(shape)) => format!("decode: {shape}: {message}"),
-        (_, _) => format!("{class}: {message}"),
-    };
-    if text.len() > MAX_DETAIL_BYTES {
-        let mut end = MAX_DETAIL_BYTES;
-        while !text.is_char_boundary(end) {
-            end = end.saturating_sub(1);
-        }
-        text.truncate(end);
+pub(crate) fn detail(error: &SweepError) -> String {
+    let (reason, code) = classification(error);
+    match code {
+        Some(code) => format!("scope-failure:v1:{reason}:{code}"),
+        None => format!("scope-failure:v1:{reason}"),
     }
-    text
 }
 
-fn class(error: &SweepError) -> &'static str {
+pub(crate) fn is_confirmed_disabled(error: &SweepError) -> bool {
+    matches!(classification(error), ("disabled", Some(_)))
+}
+
+const PROVIDER_CODES: &[(&str, &str)] = &[
+    ("disabled", "OptInRequired"),
+    ("disabled", "OptInRequiredException"),
+    ("disabled", "AWSServiceNotEnabledException"),
+    ("disabled", "ServiceNotEnabledException"),
+    ("disabled", "SubscriptionRequiredException"),
+    ("denied", "AccessDenied"),
+    ("denied", "AccessDeniedException"),
+    ("denied", "Unauthorized"),
+    ("denied", "UnauthorizedException"),
+    ("denied", "UnauthorizedOperation"),
+    ("denied", "UnrecognizedClient"),
+    ("denied", "UnrecognizedClientException"),
+    ("denied", "InvalidClientTokenId"),
+    ("input_shape", "ValidationException"),
+    ("input_shape", "InvalidParameter"),
+    ("input_shape", "InvalidParameterException"),
+    ("input_shape", "InvalidParameterValue"),
+    ("input_shape", "MalformedQueryString"),
+];
+
+fn classification(error: &SweepError) -> (&'static str, Option<&'static str>) {
     match error {
-        SweepError::Api(ApiError::Permanent(message))
-            if message.starts_with("response decode failure:") =>
-        {
-            "decode"
-        }
-        SweepError::Api(ApiError::Timeout | ApiError::Transient(_)) => "transport",
-        SweepError::Api(ApiError::Denied(_)) => "denied",
-        SweepError::Api(ApiError::Prerequisite(_)) => "setup",
-        SweepError::Api(ApiError::UnsupportedType(_)) => "unsupported",
-        SweepError::Api(ApiError::EndpointAbsent) => "unobserved",
-        SweepError::Api(ApiError::Throttled(_)) => "throttled",
-        SweepError::Api(
-            ApiError::RetryAfter { kind, .. } | ApiError::RetryExhausted { kind, .. },
-        ) => match kind {
-            inventory_engine::limiter::RetryKind::Throttled => "throttled",
-            _ => "transport",
+        SweepError::Api(ApiError::EndpointAbsent) => ("dns", None),
+        SweepError::Api(ApiError::Timeout) => ("timeout", None),
+        SweepError::Api(ApiError::RetryAfter {
+            kind: RetryKind::Timeout,
+            ..
+        })
+        | SweepError::Api(ApiError::RetryExhausted {
+            kind: RetryKind::Timeout,
+            ..
+        }) => ("timeout", None),
+        SweepError::Api(ApiError::Throttled(_))
+        | SweepError::Api(ApiError::RetryAfter {
+            kind: RetryKind::Throttled,
+            ..
+        })
+        | SweepError::Api(ApiError::RetryExhausted {
+            kind: RetryKind::Throttled,
+            ..
+        }) => ("throttled", None),
+        SweepError::Api(ApiError::Transient(_))
+        | SweepError::Api(ApiError::RetryAfter { .. })
+        | SweepError::Api(ApiError::RetryExhausted { .. }) => ("transport", None),
+        SweepError::Api(ApiError::Denied(message)) => provider_code(message, "denied"),
+        SweepError::Api(ApiError::Permanent(message)) => match message.as_str() {
+            value if value.starts_with("response decode failure:") => ("decode", None),
+            value => provider_code(value, "unknown"),
         },
-        SweepError::Store(_) => "store",
-        _ => "other",
+        SweepError::Api(ApiError::Prerequisite(_)) => ("prerequisite", None),
+        SweepError::Absent(_) => ("absent", None),
+        _ => ("unknown", None),
     }
+}
+
+fn provider_code(message: &str, fallback: &'static str) -> (&'static str, Option<&'static str>) {
+    let Some((code, _)) = message
+        .strip_prefix("AWS service failure: ")
+        .and_then(|metadata| metadata.split_once('('))
+        .and_then(|(_, rest)| rest.split_once(')'))
+    else {
+        return (fallback, None);
+    };
+    PROVIDER_CODES
+        .iter()
+        .find(|(_, allowed)| code == *allowed)
+        .map_or((fallback, None), |&(reason, code)| (reason, Some(code)))
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use inventory_engine::inventory::StoreError;
 
     #[test]
-    fn given_api_timeout_when_detail_then_class_is_transport() {
-        let error = SweepError::Api(ApiError::Timeout);
-        let detail = detail(&error, None);
-        assert!(detail.starts_with("transport: "));
-    }
-
-    #[test]
-    fn given_api_transient_when_detail_then_class_is_transport() {
-        let error = SweepError::Api(ApiError::Transient("temp".to_owned()));
-        let detail = detail(&error, None);
-        assert!(detail.starts_with("transport: "));
-    }
-
-    #[test]
-    fn given_api_denied_when_detail_then_class_is_denied() {
-        let error = SweepError::Api(ApiError::Denied("no".to_owned()));
-        let detail = detail(&error, None);
-        assert!(detail.starts_with("denied: "));
-    }
-
-    #[test]
-    fn given_api_unsupported_type_when_detail_then_class_is_unsupported() {
-        let error = SweepError::Api(ApiError::UnsupportedType("type".to_owned()));
-        let detail = detail(&error, None);
-        assert!(detail.starts_with("unsupported: "));
-    }
-
-    #[test]
-    fn given_api_throttled_when_detail_then_class_is_throttled() {
-        let error = SweepError::Api(ApiError::Throttled("slow".to_owned()));
-        let detail = detail(&error, None);
-        assert!(detail.starts_with("throttled: "));
-    }
-
-    #[test]
-    fn given_retry_after_throttled_when_detail_then_class_is_throttled() {
-        let error = SweepError::Api(ApiError::RetryAfter {
-            kind: inventory_engine::limiter::RetryKind::Throttled,
-            message: "slow".to_owned(),
-            retry_after: inventory_engine::limiter::RetryAfter::Invalid,
-        });
-        let detail = detail(&error, None);
-        assert!(detail.starts_with("throttled: "));
-    }
-
-    #[test]
-    fn given_retry_after_transient_when_detail_then_class_is_transport() {
-        let error = SweepError::Api(ApiError::RetryAfter {
-            kind: inventory_engine::limiter::RetryKind::Transient,
-            message: "temp".to_owned(),
-            retry_after: inventory_engine::limiter::RetryAfter::Invalid,
-        });
-        let detail = detail(&error, None);
-        assert!(detail.starts_with("transport: "));
-    }
-
-    #[test]
-    fn given_exhausted_provider_retries_when_reported_then_the_last_cause_is_preserved() {
-        use inventory_engine::limiter::RetryKind;
-        for (kind, message, class) in [
-            (
-                RetryKind::Throttled,
-                "throttled: Rate exceeded",
-                "throttled",
-            ),
-            (
-                RetryKind::Transient,
-                "transient: InternalFailure",
-                "transport",
-            ),
-            (RetryKind::Timeout, "attempt timeout", "transport"),
-        ] {
-            let error = SweepError::Api(ApiError::RetryExhausted {
-                kind,
-                message: message.to_owned(),
-            });
-            let reported = detail(&error, None);
-            assert_eq!(
-                reported.split_once(": ").map(|(label, _)| label),
-                Some(class)
-            );
-            assert!(reported.ends_with(message), "{reported}");
-        }
-    }
-
-    #[test]
-    fn given_store_error_when_detail_then_class_is_store() {
-        let error = SweepError::Store(StoreError::StaleLease);
-        let detail = detail(&error, None);
-        assert!(detail.starts_with("store: "));
-    }
-
-    #[test]
-    fn given_operation_error_when_detail_then_class_is_other() {
-        let error = SweepError::Operation("x");
-        let detail = detail(&error, None);
-        assert!(detail.starts_with("other: "));
-    }
-
-    #[test]
-    fn given_long_ascii_message_when_detail_then_truncated_to_max_bytes() {
-        let error = SweepError::Api(ApiError::Permanent("a".repeat(5_000)));
-        let detail = detail(&error, None);
-        assert_eq!(detail.len(), MAX_DETAIL_BYTES);
-    }
-
-    #[test]
-    fn given_long_multibyte_message_when_detail_then_ends_on_char_boundary() {
-        let error = SweepError::Api(ApiError::Permanent("\u{20ac}".repeat(5_000)));
-        let detail = detail(&error, None);
-        assert!(detail.len() <= MAX_DETAIL_BYTES);
-        assert!(detail.len() >= 1_022);
-        let last = detail.chars().last();
-        assert_eq!(last, Some('\u{20ac}'));
-    }
-
-    #[test]
-    fn given_short_message_when_detail_then_not_padded() {
-        let error = SweepError::Operation("short");
-        let detail = detail(&error, None);
-        assert_eq!(detail, "other: sweep operation failed: short");
-    }
-
-    #[test]
-    fn given_sdk_response_decode_error_when_detail_then_class_is_decode() {
+    fn confirmed_disabled_provider_code_is_allowlisted_and_redacted() {
         let error = SweepError::Api(ApiError::Permanent(
-            "response decode failure: response error".to_owned(),
+            "AWS service failure: Fatal (OptInRequired): secret value".to_owned(),
         ));
-        let detail = detail(&error, Some("output"));
-        assert!(detail.starts_with("decode: output: "));
+        assert_eq!(detail(&error), "scope-failure:v1:disabled:OptInRequired");
+        assert!(is_confirmed_disabled(&error));
+        assert!(!detail(&error).contains("secret value"));
+    }
+
+    #[test]
+    fn denied_prerequisites_and_provider_input_shape_are_typed_without_messages() {
+        let denied = SweepError::Api(ApiError::Denied(
+            "AWS service failure: AccessDenied (AccessDenied): private resource".to_owned(),
+        ));
+        let prerequisite = SweepError::Api(ApiError::Prerequisite(
+            "Please complete AWS Audit Manager setup from home page to enable this action in this account."
+                .to_owned(),
+        ));
+        let shape = SweepError::Api(ApiError::Permanent(
+            "AWS service failure: Fatal (ValidationException): private parameter".to_owned(),
+        ));
+        let disabled = SweepError::Api(ApiError::Denied(
+            "AWS service failure: Fatal (OptInRequired): private account".to_owned(),
+        ));
+        let denied_shape = SweepError::Api(ApiError::Denied(
+            "AWS service failure: Fatal (ValidationException): private parameter".to_owned(),
+        ));
+        let embedded_code = SweepError::Api(ApiError::Denied(
+            "provider message: AWS service failure: Fatal (OptInRequired)".to_owned(),
+        ));
+        assert_eq!(detail(&denied), "scope-failure:v1:denied:AccessDenied");
+        assert_eq!(detail(&disabled), "scope-failure:v1:disabled:OptInRequired");
+        assert!(is_confirmed_disabled(&disabled));
+        assert_eq!(
+            detail(&denied_shape),
+            "scope-failure:v1:input_shape:ValidationException"
+        );
+        assert_eq!(detail(&embedded_code), "scope-failure:v1:denied");
+        assert_eq!(detail(&prerequisite), "scope-failure:v1:prerequisite");
+        assert_eq!(
+            detail(&shape),
+            "scope-failure:v1:input_shape:ValidationException"
+        );
+        assert!(!detail(&denied).contains("private resource"));
+        assert!(!detail(&disabled).contains("private account"));
+        assert!(!detail(&denied_shape).contains("private parameter"));
+        assert!(!detail(&prerequisite).contains("Audit Manager"));
+        assert!(!detail(&shape).contains("private parameter"));
+    }
+
+    #[test]
+    fn timeouts_transport_decode_and_unknown_failures_are_distinguished() {
+        let timeout = SweepError::Api(ApiError::Timeout);
+        let transport = SweepError::Api(ApiError::Transient("secret endpoint".to_owned()));
+        let decode = SweepError::Api(ApiError::Permanent(
+            "response decode failure: secret payload".to_owned(),
+        ));
+        let throttled = SweepError::Api(ApiError::Throttled("secret throttle detail".to_owned()));
+        let unknown = SweepError::Api(ApiError::Permanent(
+            "AWS service failure: Fatal (UnknownPrivateCode): secret payload".to_owned(),
+        ));
+        let endpoint_absent = SweepError::Api(ApiError::EndpointAbsent);
+        let retry_after = SweepError::Api(ApiError::RetryAfter {
+            kind: RetryKind::Transient,
+            message: "secret retry reason".to_owned(),
+            retry_after: inventory_engine::limiter::RetryAfter::Delay(
+                std::time::Duration::from_secs(1),
+            ),
+        });
+        let retry_exhausted = SweepError::Api(ApiError::RetryExhausted {
+            kind: RetryKind::Timeout,
+            message: "secret budget message".to_owned(),
+        });
+        let retry_after_timeout = SweepError::Api(ApiError::RetryAfter {
+            kind: RetryKind::Timeout,
+            message: "secret timeout retry".to_owned(),
+            retry_after: inventory_engine::limiter::RetryAfter::Delay(
+                std::time::Duration::from_secs(1),
+            ),
+        });
+        let retry_after_throttled = SweepError::Api(ApiError::RetryAfter {
+            kind: RetryKind::Throttled,
+            message: "secret throttle retry".to_owned(),
+            retry_after: inventory_engine::limiter::RetryAfter::Delay(
+                std::time::Duration::from_secs(1),
+            ),
+        });
+        let retry_exhausted_throttled = SweepError::Api(ApiError::RetryExhausted {
+            kind: RetryKind::Throttled,
+            message: "secret throttle budget".to_owned(),
+        });
+        let absent = SweepError::Absent("AWSOrganizationsNotInUseException".to_owned());
+        assert_eq!(detail(&timeout), "scope-failure:v1:timeout");
+        assert_eq!(detail(&transport), "scope-failure:v1:transport");
+        assert_eq!(detail(&decode), "scope-failure:v1:decode");
+        assert_eq!(detail(&throttled), "scope-failure:v1:throttled");
+        assert_eq!(detail(&unknown), "scope-failure:v1:unknown");
+        assert_eq!(detail(&endpoint_absent), "scope-failure:v1:dns");
+        assert_eq!(detail(&retry_after), "scope-failure:v1:transport");
+        assert_eq!(detail(&retry_exhausted), "scope-failure:v1:timeout");
+        assert_eq!(detail(&retry_after_timeout), "scope-failure:v1:timeout");
+        assert_eq!(detail(&retry_after_throttled), "scope-failure:v1:throttled");
+        assert_eq!(
+            detail(&retry_exhausted_throttled),
+            "scope-failure:v1:throttled"
+        );
+        assert_eq!(detail(&absent), "scope-failure:v1:absent");
+        assert!(!detail(&transport).contains("secret endpoint"));
+        assert!(!detail(&decode).contains("secret payload"));
+        assert!(!detail(&unknown).contains("UnknownPrivateCode"));
+        assert!(!detail(&retry_after).contains("secret retry reason"));
+        assert!(!detail(&retry_exhausted).contains("secret budget message"));
+        assert!(!detail(&absent).contains("AWSOrganizationsNotInUseException"));
+    }
+
+    #[test]
+    fn only_allowlisted_disabled_provider_codes_can_authorize_disabled_class() {
+        let disabled = SweepError::Api(ApiError::Permanent(
+            "AWS service failure: Fatal (AWSServiceNotEnabledException): secret".to_owned(),
+        ));
+        let forged = SweepError::Api(ApiError::Permanent(
+            "AWS service failure: Fatal (SecretCode): secret".to_owned(),
+        ));
+        assert!(is_confirmed_disabled(&disabled));
+        assert_eq!(
+            detail(&disabled),
+            "scope-failure:v1:disabled:AWSServiceNotEnabledException"
+        );
+        assert!(!is_confirmed_disabled(&forged));
+        assert_eq!(detail(&forged), "scope-failure:v1:unknown");
     }
 }

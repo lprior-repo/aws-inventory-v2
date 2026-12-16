@@ -568,6 +568,176 @@ async fn postgres_limits_operator_hints_to_recognized_latest_observations() -> T
 
 #[tokio::test]
 #[ignore = "requires INVENTORY_POSTGRES_URL"]
+async fn postgres_roundtrips_only_allowlisted_scope_failure_reasons_and_legacy_details()
+-> TestResult {
+    use crate::model::{ScopeFailureReason, ScopeProviderCode};
+
+    let database = database().await?;
+    let writer = PgPool::connect(database.url()).await?;
+    sqlx::query("INSERT INTO inventory.sweeps(sweep_id,account,started_at) VALUES ('failures','111111111111',1)")
+        .execute(&writer).await?;
+    let cases = [
+        (
+            "inaccessible",
+            "scope-failure:v1:disabled:OptInRequired",
+            Some(ScopeFailureReason::ConfirmedDisabled),
+            Some(ScopeProviderCode::OptInRequired),
+        ),
+        (
+            "inaccessible",
+            "scope-failure:v1:denied:AccessDeniedException",
+            Some(ScopeFailureReason::Denied),
+            Some(ScopeProviderCode::AccessDeniedException),
+        ),
+        (
+            "inaccessible",
+            "scope-failure:v1:prerequisite",
+            Some(ScopeFailureReason::Prerequisite),
+            None,
+        ),
+        (
+            "inaccessible",
+            "denied: API executor error: access denied: AWS service failure: Fatal (OptInRequired): secret-value",
+            Some(ScopeFailureReason::ConfirmedDisabled),
+            Some(ScopeProviderCode::OptInRequired),
+        ),
+        (
+            "inaccessible",
+            "denied: API executor error: access denied: AWS service failure: AccessDenied (AccessDenied): secret-value",
+            Some(ScopeFailureReason::Denied),
+            Some(ScopeProviderCode::AccessDenied),
+        ),
+        (
+            "inaccessible",
+            "setup: API executor error: service prerequisite not met: secret-value",
+            Some(ScopeFailureReason::Prerequisite),
+            None,
+        ),
+        (
+            "partial",
+            "scope-failure:v1:absent",
+            Some(ScopeFailureReason::Absent),
+            None,
+        ),
+        (
+            "failed",
+            "scope-failure:v1:denied:OptInRequired",
+            Some(ScopeFailureReason::Unknown),
+            None,
+        ),
+        (
+            "failed",
+            "other: API executor error: permanent API failure: provider text (OptInRequired)",
+            Some(ScopeFailureReason::Unknown),
+            None,
+        ),
+        (
+            "failed",
+            "other: AWS service failure: Fatal (UnknownCode): provider message (OptInRequired)",
+            Some(ScopeFailureReason::Unknown),
+            None,
+        ),
+        (
+            "failed",
+            "other: AWS service failure: Fatal (UnknownCode): provider message (AccessDenied)",
+            Some(ScopeFailureReason::Unknown),
+            None,
+        ),
+        (
+            "failed",
+            "scope-failure:v1:throttled",
+            Some(ScopeFailureReason::Throttled),
+            None,
+        ),
+        (
+            "failed",
+            "scope-failure:v1:timeout",
+            Some(ScopeFailureReason::Timeout),
+            None,
+        ),
+        (
+            "failed",
+            "scope-failure:v1:transport",
+            Some(ScopeFailureReason::Transport),
+            None,
+        ),
+        (
+            "failed",
+            "scope-failure:v1:decode",
+            Some(ScopeFailureReason::Decode),
+            None,
+        ),
+        (
+            "failed",
+            "scope-failure:v1:input_shape:ValidationException",
+            Some(ScopeFailureReason::InputShape),
+            Some(ScopeProviderCode::ValidationException),
+        ),
+        (
+            "failed",
+            "scope-failure:v1:unknown",
+            Some(ScopeFailureReason::Unknown),
+            None,
+        ),
+        (
+            "failed",
+            "other: API executor error: permanent API failure: secret-value",
+            Some(ScopeFailureReason::Unknown),
+            None,
+        ),
+        (
+            "failed",
+            "other: AWS service failure: Fatal (OptInRequired): secret-value",
+            Some(ScopeFailureReason::ConfirmedDisabled),
+            Some(ScopeProviderCode::OptInRequired),
+        ),
+        (
+            "failed",
+            "scope-failure:v1:disabled:UnreviewedProviderCode",
+            Some(ScopeFailureReason::Unknown),
+            None,
+        ),
+    ];
+    for (index, (outcome, detail, _, _)) in cases.iter().enumerate() {
+        let mut key = Vec::new();
+        let operation = format!("DescribeFailure{index}");
+        for field in ["111111111111", "us-east-1", "ec2", &operation] {
+            key.extend(u32::try_from(field.len())?.to_be_bytes());
+            key.extend(field.as_bytes());
+        }
+        key.push(0);
+        sqlx::query(
+            "INSERT INTO inventory.scope_outcomes(sweep_id,scope_key,outcome,observed_at,detail)
+            VALUES ('failures',$1,$2,$3,$4)",
+        )
+        .bind(key)
+        .bind(outcome)
+        .bind(10 + i64::try_from(index)?)
+        .bind(detail)
+        .execute(&writer)
+        .await?;
+    }
+    let reader = Database::open(database.url()).await?;
+    let mut snapshot = reader.snapshot().await?;
+    let report = snapshot.scope_freshness(100, cases.len()).await?;
+    assert_eq!(report.scopes.len(), cases.len());
+    for (scope, (_, _, expected_reason, expected_code)) in report.scopes.iter().zip(cases) {
+        assert_eq!(scope.failure_reason, expected_reason, "{}", scope.operation);
+        assert_eq!(scope.provider_code, expected_code, "{}", scope.operation);
+        let wire = serde_json::to_value(scope)?;
+        assert!(wire.get("issue").is_none());
+        assert!(!wire.to_string().contains("secret-value"));
+        assert!(!wire.to_string().contains("UnreviewedProviderCode"));
+    }
+    snapshot.finish().await?;
+    reader.pool.close().await;
+    writer.close().await;
+    database.finish().await?;
+    Ok(())
+}
+
+#[tokio::test]
+#[ignore = "requires INVENTORY_POSTGRES_URL"]
 async fn postgres_filters_excluded_and_dns_failures_by_latest_canonical_details() -> TestResult {
     use crate::model::{ScopeFreshnessQuery, ScopeIssue, ScopeOutcomeSelection};
     use inventory_engine::inventory::WorkSpec;

@@ -4,25 +4,53 @@ pub(super) async fn finish_error(
     store: &impl InventoryStore,
     lease: WorkLease,
     error: SweepError,
-    output_shape: Option<&str>,
+    _output_shape: Option<&str>,
 ) -> Result<SweepSummary, SweepError> {
-    let outcome = match &error {
-        SweepError::Absent(reason) => {
-            let outcome = absence_outcome(lease.token().is_some());
-            if outcome == StoredOutcome::Complete {
-                tracing::debug!(reason, "inventory scope is empty");
-                return finalize(store, lease, outcome, None).await;
-            }
-            tracing::debug!(reason, "inventory scope became absent during pagination");
-            let detail = crate::error_detail::detail(&error, output_shape);
-            return finalize(store, lease, outcome, Some(&detail)).await;
-        }
-        SweepError::Api(inventory_engine::limiter::ApiError::Cancelled) => {
-            release(store, lease).await?;
-            return Err(error);
-        }
+    if matches!(&error, SweepError::Absent(_)) {
+        return finish_absent(store, lease, error).await;
+    }
+    if matches!(
+        &error,
+        SweepError::Api(inventory_engine::limiter::ApiError::Cancelled)
+    ) {
+        release(store, lease).await?;
+        return Err(error);
+    }
+    let outcome = failure_outcome(&error, lease.token().is_some());
+    let detail = crate::error_detail::detail(&error);
+    if outcome == StoredOutcome::Failed {
+        warn_failed(&lease, &detail);
+    }
+    finalize(store, lease, outcome, Some(&detail)).await
+}
+
+async fn finish_absent(
+    store: &impl InventoryStore,
+    lease: WorkLease,
+    error: SweepError,
+) -> Result<SweepSummary, SweepError> {
+    let outcome = absence_outcome(lease.token().is_some());
+    if outcome == StoredOutcome::Complete {
+        tracing::debug!("inventory scope is empty");
+        return finalize(store, lease, outcome, None).await;
+    }
+    tracing::debug!("inventory scope became absent during pagination");
+    let detail = crate::error_detail::detail(&error);
+    finalize(store, lease, outcome, Some(&detail)).await
+}
+
+fn failure_outcome(error: &SweepError, continued: bool) -> StoredOutcome {
+    if continued {
+        return StoredOutcome::Partial;
+    }
+    match error {
         SweepError::Api(inventory_engine::limiter::ApiError::EndpointAbsent) => {
             StoredOutcome::Unobserved
+        }
+        SweepError::Api(inventory_engine::limiter::ApiError::Permanent(_))
+            if crate::error_detail::is_confirmed_disabled(error) =>
+        {
+            StoredOutcome::Inaccessible
         }
         SweepError::Api(
             inventory_engine::limiter::ApiError::Denied(_)
@@ -32,37 +60,23 @@ pub(super) async fn finish_error(
             StoredOutcome::Unsupported
         }
         _ => StoredOutcome::Failed,
-    };
-    let detail = if matches!(
-        &error,
-        SweepError::Api(inventory_engine::limiter::ApiError::EndpointAbsent)
-    ) {
-        inventory_engine::limiter::ApiError::EndpointAbsent.to_string()
-    } else {
-        crate::error_detail::detail(&error, output_shape)
-    };
-    if matches!(outcome, StoredOutcome::Failed) {
-        warn_failed(&lease, &error, &detail);
     }
-    finalize(store, lease, outcome, Some(&detail)).await
 }
 
 fn absence_outcome(continued: bool) -> StoredOutcome {
     if continued {
-        // A committed prefix cannot prove that unobserved pages were empty.
         StoredOutcome::Partial
     } else {
         StoredOutcome::Complete
     }
 }
 
-fn warn_failed(lease: &WorkLease, error: &SweepError, detail: &str) {
+fn warn_failed(lease: &WorkLease, detail: &str) {
     tracing::warn!(
         service = lease.scope().service().as_str(),
         operation = lease.scope().operation().as_str(),
         region = lease.scope().region().as_str(),
         detail,
-        %error,
         "inventory scope failed"
     );
 }

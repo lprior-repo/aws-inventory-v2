@@ -2427,6 +2427,7 @@ dependencies = [
  "inventory-core",
  "inventory-engine",
  "inventory-harness",
+ "inventory-read",
  "inventory-sdk-runtime",
  "inventory-wire",
  "minicbor",
