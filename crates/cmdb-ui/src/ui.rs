@@ -98,17 +98,17 @@ script_mod! {
                         facet_rail := SolidView{
                             width: 192 height: Fill
                             flow: Down spacing: theme.space_1
-                            padding: Inset{left: 20, right: 16, top: 26, bottom: 18}
+                            padding: Inset{left: 20, right: 16, top: 18, bottom: 18}
                             draw_bg.color: #0c1c29
                             ScrollYView{
                             width: Fill height: Fill
-                            flow: Down spacing: theme.space_1
+                            flow: Down spacing: 2
                             View{
                                 width: Fill height: 26 flow: Right spacing: 4 align: Align{y: 0.5}
                                 View{width: 3 height: 18 all_mark := RailMark{}}
                                 all_button := FilterChip{text: "All resources"}
                             }
-                            View{width: Fill height: theme.space_4}
+                            View{width: Fill height: theme.space_2}
                             account_heading := SectionLabel{text: "ACCOUNTS"}
                             account_option_0_row := View{
                                 width: Fill height: 26 flow: Right spacing: 4 align: Align{y: 0.5}
@@ -126,7 +126,7 @@ script_mod! {
                                 sandbox_button := FilterChip{text: "sandbox"}
                             }
 
-                            View{width: Fill height: theme.space_3}
+                            View{width: Fill height: theme.space_2}
                             region_heading := SectionLabel{text: "REGIONS"}
                             region_option_0_row := View{
                                 width: Fill height: 26 flow: Right spacing: 4 align: Align{y: 0.5}
@@ -139,7 +139,7 @@ script_mod! {
                                 euwest_button := FilterChip{text: "eu-west-1"}
                             }
 
-                            View{width: Fill height: theme.space_3}
+                            View{width: Fill height: theme.space_2}
                             kind_heading := SectionLabel{text: "KINDS"}
                             kind_option_0_row := View{
                                 width: Fill height: 26 flow: Right spacing: 4 align: Align{y: 0.5}
@@ -161,33 +161,38 @@ script_mod! {
                                 View{width: 3 height: 18 lambda_mark := RailMark{}}
                                 lambda_button := FilterChip{text: "lambda"}
                             }
-                            View{width: Fill height: theme.space_3}
+                            View{width: Fill height: theme.space_2}
                             changed_heading := SectionLabel{text: "CHANGED"}
-                            View{width: Fill height: 26 flow: Right spacing: 4 align: Align{y: 0.5}
-                                View{width: 3 height: 18 changed_any_mark := RailMark{}}
-                                changed_any := FilterChip{text: "Any time"}
+                            // One row of four segments; the active one shows a teal underline.
+                            View{width: Fill height: Fit flow: Right spacing: 3
+                                View{width: Fill height: Fit flow: Down spacing: 1
+                                    changed_any := FilterChip{width: Fill height: 24 align: Align{x: 0.5 y: 0.5} label_align: Align{x: 0.5 y: 0.5} padding: Inset{left: 2 right: 2 top: 0 bottom: 0} text: "Any"}
+                                    changed_any_mark := mod.widgets.RailMark{width: Fill height: 2}
+                                }
+                                View{width: Fill height: Fit flow: Down spacing: 1
+                                    changed_24h := FilterChip{width: Fill height: 24 align: Align{x: 0.5 y: 0.5} label_align: Align{x: 0.5 y: 0.5} padding: Inset{left: 2 right: 2 top: 0 bottom: 0} text: "24h"}
+                                    changed_24h_mark := mod.widgets.RailMark{width: Fill height: 2}
+                                }
+                                View{width: Fill height: Fit flow: Down spacing: 1
+                                    changed_7d := FilterChip{width: Fill height: 24 align: Align{x: 0.5 y: 0.5} label_align: Align{x: 0.5 y: 0.5} padding: Inset{left: 2 right: 2 top: 0 bottom: 0} text: "7d"}
+                                    changed_7d_mark := mod.widgets.RailMark{width: Fill height: 2}
+                                }
+                                View{width: Fill height: Fit flow: Down spacing: 1
+                                    changed_30d := FilterChip{width: Fill height: 24 align: Align{x: 0.5 y: 0.5} label_align: Align{x: 0.5 y: 0.5} padding: Inset{left: 2 right: 2 top: 0 bottom: 0} text: "30d"}
+                                    changed_30d_mark := mod.widgets.RailMark{width: Fill height: 2}
+                                }
                             }
-                            View{width: Fill height: 26 flow: Right spacing: 4 align: Align{y: 0.5}
-                                View{width: 3 height: 18 changed_24h_mark := RailMark{}}
-                                changed_24h := FilterChip{text: "Last 24 hours"}
-                            }
-                            View{width: Fill height: 26 flow: Right spacing: 4 align: Align{y: 0.5}
-                                View{width: 3 height: 18 changed_7d_mark := RailMark{}}
-                                changed_7d := FilterChip{text: "Last 7 days"}
-                            }
-                            View{width: Fill height: 26 flow: Right spacing: 4 align: Align{y: 0.5}
-                                View{width: 3 height: 18 changed_30d_mark := RailMark{}}
-                                changed_30d := FilterChip{text: "Last 30 days"}
-                            }
-                            View{width: Fill height: theme.space_3}
+                            View{width: Fill height: theme.space_2}
                             SectionLabel{text: "EXACT FILTERS"}
-                            account_filter_input := mod.widgets.FilterInput{empty_text: "Account ID"}
-                            region_filter_input := mod.widgets.FilterInput{empty_text: "Region"}
-                            kind_filter_input := mod.widgets.FilterInput{empty_text: "Resource kind"}
+                            account_filter_input := mod.widgets.FilterInput{height: 28 empty_text: "Account ID"}
+                            region_filter_input := mod.widgets.FilterInput{height: 28 empty_text: "Region"}
+                            kind_filter_input := mod.widgets.FilterInput{height: 28 empty_text: "Resource kind"}
                             SectionLabel{text: "EXACT TAG FILTER"}
-                            tag_key_input := mod.widgets.FilterInput{empty_text: "Tag key"}
-                            tag_value_input := mod.widgets.FilterInput{empty_text: "Tag value · blank ok"}
+                            tag_key_input := mod.widgets.FilterInput{height: 28 empty_text: "Tag key"}
+                            tag_value_input := mod.widgets.FilterInput{height: 28 empty_text: "Tag value · blank ok"}
                             tag_value_exact := mod.widgets.RailCheck{text: "Match value"}
+                            // Clear space so the scroll area ends above Saved views.
+                            View{width: Fill height: 8}
                             }
                             saved_views := mod.widgets.InspectorAction{text: "Saved views"}
                             motion_toggle := mod.widgets.RailCheck{text: "Reduce motion"}
