@@ -14,6 +14,26 @@ const PRIMARY_TABS: [(ViewMode, &[LiveId]); 2] = [
     (ViewMode::Estate, ids!(estate_tab)),
 ];
 
+/// The top-bar control that marks where the operator is.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum TopControl {
+    Inventory,
+    Estate,
+    CollectionStatus,
+}
+
+/// Graph, Investigation and Saved are reached from inside the inventory, so
+/// they keep the Inventory control marked.
+pub(super) fn active_top_control(mode: ViewMode) -> TopControl {
+    match mode {
+        ViewMode::Table | ViewMode::Graph | ViewMode::Investigation | ViewMode::Saved => {
+            TopControl::Inventory
+        }
+        ViewMode::Estate => TopControl::Estate,
+        ViewMode::Fleet => TopControl::CollectionStatus,
+    }
+}
+
 impl App {
     pub(super) fn topology_graph(&self) -> Option<&crate::data::Graph> {
         if self.topology_overlay_hidden {
@@ -57,14 +77,22 @@ impl App {
         self.ui
             .widget(cx, ids!(saved_views))
             .set_visible(cx, self.view_mode == ViewMode::Table);
-        for (mode, id) in PRIMARY_TABS {
+        let active = active_top_control(self.view_mode);
+        for (control, id) in [
+            (TopControl::Inventory, ids!(table_tab)),
+            (TopControl::Estate, ids!(estate_tab)),
+            (TopControl::CollectionStatus, ids!(collection_status)),
+        ] {
             let tab = self.ui.button(cx, id);
-            if mode == self.view_mode {
+            if control == active {
                 highlight_tab(cx, tab);
             } else {
                 dim_tab(cx, tab);
             }
         }
+        self.ui
+            .widget(cx, ids!(key_hint))
+            .set_visible(cx, self.view_mode == ViewMode::Table);
         self.ui.button(cx, ids!(map_focus)).set_text(
             cx,
             if focused {

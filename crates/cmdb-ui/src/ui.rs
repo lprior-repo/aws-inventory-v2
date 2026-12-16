@@ -166,7 +166,7 @@ script_mod! {
                             }
                             saved_views := mod.widgets.InspectorAction{text: "Saved views"}
                             motion_toggle := mod.widgets.RailCheck{text: "Reduce motion"}
-                            Label{
+                            key_hint := Label{
                                 width: Fill height: Fit
                                 text: "Alt ↑ / ↓ · Select resource"
                                 draw_text.color: #91a9ba
@@ -283,7 +283,7 @@ script_mod! {
                                             map_focus := mod.widgets.InspectorAction{text: "Map focus"}
                                             map_gesture_hint := Label{
                                                 width: Fit height: Fit
-                                                text: "Drag to pan · Scroll to zoom · Double-click to trace"
+                                                text: "Drag to pan · Scroll to zoom · Double-click to focus"
                                                 draw_text.color: #a4b7cc
                                                 draw_text.text_style: theme.font_body_s
                                             }

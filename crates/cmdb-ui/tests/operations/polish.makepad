@@ -9,3 +9,9 @@ expect_text path=table_empty_title "No resources match"
 snapshot polish-empty
 click path=clear_filters_empty
 expect_text path=table_status "1,206 deployed"
+click path=collection_status
+expect_text path=collection_title "Collection status"
+sleep_frames 4
+snapshot polish-tabs-fleet
+click path=table_tab
+expect_text path=table_status "1,206 deployed"

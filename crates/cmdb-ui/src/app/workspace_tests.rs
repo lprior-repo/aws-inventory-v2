@@ -1,4 +1,5 @@
 use super::super::*;
+use super::{TopControl, active_top_control};
 use crate::data::{Counts, Estate, Row};
 use crate::topology_path::Endpoint;
 use crate::worker::tests::support::QueuedWorker;
@@ -477,4 +478,29 @@ fn given_no_loaded_rows_when_they_are_exported_then_the_panel_says_so() -> TestR
         .text();
     assert_eq!(status, "There are no loaded resources to copy");
     Ok(())
+}
+
+#[test]
+fn given_each_view_mode_when_tabs_are_styled_then_exactly_one_top_control_is_active() {
+    const TOP_CONTROLS: [TopControl; 3] = [
+        TopControl::Inventory,
+        TopControl::Estate,
+        TopControl::CollectionStatus,
+    ];
+    let expected = [
+        (ViewMode::Table, TopControl::Inventory),
+        (ViewMode::Graph, TopControl::Inventory),
+        (ViewMode::Investigation, TopControl::Inventory),
+        (ViewMode::Saved, TopControl::Inventory),
+        (ViewMode::Estate, TopControl::Estate),
+        (ViewMode::Fleet, TopControl::CollectionStatus),
+    ];
+    for (mode, control) in expected {
+        assert_eq!(active_top_control(mode), control, "{mode:?}");
+        let active = TOP_CONTROLS
+            .into_iter()
+            .filter(|candidate| *candidate == active_top_control(mode))
+            .count();
+        assert_eq!(active, 1, "{mode:?} activates one control");
+    }
 }
