@@ -314,13 +314,12 @@ impl Call<'_, '_> {
                     class = result.map_or("dropped", |(_, class)| class));
             },
         ));
-        if let Some(attempts) = &self.metrics.attempts {
-            if let Err(error) =
+        if let Some(attempts) = &self.metrics.attempts
+            && let Err(error) =
                 attempts.record(self.plan.service_name(), self.plan.operation_name())
-            {
-                trace.finish(false, "permanent");
-                return Err(ApiError::Permanent(error.to_string()));
-            }
+        {
+            trace.finish(false, "permanent");
+            return Err(ApiError::Permanent(error.to_string()));
         }
         self.metrics.first_aws_request();
 

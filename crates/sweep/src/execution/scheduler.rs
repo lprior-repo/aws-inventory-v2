@@ -43,14 +43,9 @@ impl PageOutcome for (SweepSummary, bool) {
     }
 }
 
-enum ScheduleOutcome {
-    Running,
-    Failed(SweepError),
-}
-
 struct ScheduleState {
     availability: ClaimAvailability,
-    outcome: ScheduleOutcome,
+    first_error: Option<SweepError>,
     summary: SweepSummary,
     work_version: u64,
 }
@@ -59,7 +54,7 @@ impl Default for ScheduleState {
     fn default() -> Self {
         Self {
             availability: ClaimAvailability::MayHaveWork,
-            outcome: ScheduleOutcome::Running,
+            first_error: None,
             summary: SweepSummary::default(),
             work_version: 0,
         }
@@ -68,8 +63,7 @@ impl Default for ScheduleState {
 
 impl ScheduleState {
     fn can_claim(&self) -> bool {
-        matches!(&self.outcome, ScheduleOutcome::Running)
-            && self.availability == ClaimAvailability::MayHaveWork
+        self.first_error.is_none() && self.availability == ClaimAvailability::MayHaveWork
     }
 
     fn refresh_generation(&mut self, generation: u64) {
@@ -107,19 +101,18 @@ impl ScheduleState {
                 self.availability = ClaimAvailability::MayHaveWork;
             }
         }
-        if matches!(&self.outcome, ScheduleOutcome::Running)
+        if self.first_error.is_none()
             && let Err(error) = result
                 .map(PageOutcome::into_parts)
                 .and_then(|(page, _)| add_writes(&mut self.summary, page))
         {
-            self.outcome = ScheduleOutcome::Failed(error);
+            self.first_error = Some(error);
         }
     }
 
     fn failed(&self) -> bool {
-        matches!(&self.outcome, ScheduleOutcome::Failed(_))
+        self.first_error.is_some()
     }
-
 
     fn record_claim(
         &mut self,
@@ -139,15 +132,15 @@ impl ScheduleState {
     }
 
     fn fail(&mut self, error: SweepError) {
-        if matches!(&self.outcome, ScheduleOutcome::Running) {
-            self.outcome = ScheduleOutcome::Failed(error);
+        if self.first_error.is_none() {
+            self.first_error = Some(error);
         }
     }
 
     fn into_result(self) -> Result<SweepSummary, SweepError> {
-        match self.outcome {
-            ScheduleOutcome::Running => Ok(self.summary),
-            ScheduleOutcome::Failed(error) => Err(error),
+        match self.first_error {
+            None => Ok(self.summary),
+            Some(error) => Err(error),
         }
     }
 }
@@ -166,36 +159,57 @@ fn drain_ready<PageFut, Page>(
         let Some(Some(result)) = in_flight.next().now_or_never() else {
             break;
         };
-        let pages_remain = in_flight.len() > 0;
+        let pages_remain = !in_flight.is_empty();
         state.record_page(result, generation(), now(), pages_remain);
         completed(in_flight.len());
     }
 }
 
-async fn try_claim<L, ClaimFut, PageFut, Page>(
-    in_flight: &mut FuturesUnordered<PageFut>,
+struct ClaimLoop<'a, MayClaim, Gen, Clock, ClaimF, ProcessF, CompletedF> {
     concurrency: usize,
-    state: &mut ScheduleState,
-    may_claim: &mut impl FnMut() -> bool,
-    generation: &mut impl FnMut() -> u64,
-    now: &mut impl FnMut() -> tokio::time::Instant,
+    state: &'a mut ScheduleState,
+    may_claim: &'a mut MayClaim,
+    generation: &'a mut Gen,
+    now: &'a mut Clock,
     force_final: bool,
-    claim: &mut impl FnMut(u16) -> ClaimFut,
-    process: &mut impl FnMut(L) -> PageFut,
-    completed: &mut impl FnMut(usize),
+    claim: &'a mut ClaimF,
+    process: &'a mut ProcessF,
+    completed: &'a mut CompletedF,
+}
+
+async fn try_claim<L, ClaimFut, PageFut, Page, MayClaim, Gen, Clock, ClaimF, ProcessF, CompletedF>(
+    in_flight: &mut FuturesUnordered<PageFut>,
+    ctx: ClaimLoop<'_, MayClaim, Gen, Clock, ClaimF, ProcessF, CompletedF>,
 ) where
     ClaimFut: Future<Output = Result<Vec<L>, SweepError>>,
     PageFut: Future<Output = Result<Page, SweepError>>,
     Page: PageOutcome,
+    MayClaim: FnMut() -> bool,
+    Gen: FnMut() -> u64,
+    Clock: FnMut() -> tokio::time::Instant,
+    ClaimF: FnMut(u16) -> ClaimFut,
+    ProcessF: FnMut(L) -> PageFut,
+    CompletedF: FnMut(usize),
 {
+    let ClaimLoop {
+        concurrency,
+        state,
+        may_claim,
+        generation,
+        now,
+        force_final,
+        claim,
+        process,
+        completed,
+    } = ctx;
     let mut final_claimed = false;
     loop {
         state.refresh_generation(generation());
         let final_probe = force_final && !final_claimed && !state.failed();
-        if !(state.can_claim() || final_probe)
-            || !has_claim_capacity(concurrency, in_flight.len())
-            || !may_claim()
-        {
+        let claim_ok = (state.can_claim() || final_probe)
+            && has_claim_capacity(concurrency, in_flight.len())
+            && may_claim();
+        if !claim_ok {
             break;
         }
         let before = in_flight.len();
@@ -209,7 +223,7 @@ async fn try_claim<L, ClaimFut, PageFut, Page>(
                 biased;
                 result = &mut claim => break result,
                 Some(result) = in_flight.next(), if !in_flight.is_empty() => {
-                    let pages_remain = in_flight.len() > 0;
+                    let pages_remain = !in_flight.is_empty();
                     state.record_page(result, generation(), now(), pages_remain);
                     completed(in_flight.len());
                 }
@@ -217,7 +231,7 @@ async fn try_claim<L, ClaimFut, PageFut, Page>(
         };
         match claimed {
             Err(error) => state.fail(error),
-            Ok(_) if state.failed() => break,
+            Ok(_) if state.first_error.is_some() => break,
             Ok(leases) => {
                 let no_completion = in_flight.len() == before;
                 state.record_claim(
@@ -260,15 +274,17 @@ where
         let force_final = in_flight.is_empty();
         try_claim(
             &mut in_flight,
-            concurrency,
-            &mut state,
-            &mut may_claim,
-            &mut generation,
-            &mut now,
-            force_final,
-            &mut claim,
-            &mut process,
-            &mut completed,
+            ClaimLoop {
+                concurrency,
+                state: &mut state,
+                may_claim: &mut may_claim,
+                generation: &mut generation,
+                now: &mut now,
+                force_final,
+                claim: &mut claim,
+                process: &mut process,
+                completed: &mut completed,
+            },
         )
         .await;
 
@@ -277,10 +293,16 @@ where
         }
 
         if let Some(result) = in_flight.next().await {
-            let pages_remain = in_flight.len() > 0;
+            let pages_remain = !in_flight.is_empty();
             state.record_page(result, generation(), now(), pages_remain);
             completed(in_flight.len());
-            drain_ready(&mut in_flight, &mut state, &mut generation, &mut now, &mut completed);
+            drain_ready(
+                &mut in_flight,
+                &mut state,
+                &mut generation,
+                &mut now,
+                &mut completed,
+            );
         }
     }
 
@@ -288,11 +310,11 @@ where
 }
 
 #[cfg(test)]
-#[path = "scheduler/latch.rs"]
-mod latch;
-#[cfg(test)]
 #[path = "scheduler/benchmarks.rs"]
 mod benchmarks;
+#[cfg(test)]
+#[path = "scheduler/latch.rs"]
+mod latch;
 #[cfg(test)]
 #[path = "scheduler/ready.rs"]
 mod ready;
