@@ -153,9 +153,7 @@ impl InvestigationPanel {
                         _ => "Metadata ready · value too large",
                     };
                     self.record = Some(record);
-                    self.view
-                        .label(cx, ids!(record_action_status))
-                        .set_text(cx, status);
+                    self.set_record_status(cx, status);
                     self.refresh_comparison();
                     self.rebuild_rows();
                 }
@@ -163,9 +161,7 @@ impl InvestigationPanel {
                     self.state = PanelState::Missing;
                     self.record = None;
                     self.rows.clear();
-                    self.view
-                        .label(cx, ids!(record_action_status))
-                        .set_text(cx, "Record not found");
+                    self.set_record_status(cx, "Record not found");
                 }
                 ReaderEvent::Failed { error, .. } => {
                     self.read_failed(cx, error);
@@ -236,9 +232,17 @@ impl InvestigationPanel {
         self.error = error;
         self.record = None;
         self.rows.clear();
+        self.set_record_status(cx, "Record unavailable");
+    }
+
+    /// Sets the record status message, and shows its pill only while there is text.
+    fn set_record_status(&self, cx: &mut Cx, text: &str) {
         self.view
             .label(cx, ids!(record_action_status))
-            .set_text(cx, "Record unavailable");
+            .set_text(cx, text);
+        self.view
+            .widget(cx, ids!(record_status_pill))
+            .set_visible(cx, !text.is_empty());
     }
 
     fn request_read(&mut self, cx: &mut Cx) {
@@ -263,9 +267,7 @@ impl InvestigationPanel {
         }
         if self.node.is_some() && self.database_url.is_some() {
             self.state = PanelState::Loading;
-            self.view
-                .label(cx, ids!(record_action_status))
-                .set_text(cx, "Loading…");
+            self.set_record_status(cx, "Loading…");
         }
     }
 
@@ -350,42 +352,40 @@ impl InvestigationPanel {
             },
         };
         view.label(cx, ids!(record_title)).set_text(cx, title);
-        let identity = self.record.as_ref().map_or_else(
-            || "Typed PostgreSQL record · nested maps and arrays".to_owned(),
-            |record| {
-                format!(
-                    "{} · {} · {} · {}",
-                    record.kind, record.account, record.region, record.id
-                )
-            },
-        );
-        view.label(cx, ids!(record_identity))
-            .set_text(cx, &identity);
-        let lifecycle = self.record.as_ref().map_or_else(String::new, |record| {
-            format!(
-                "FIRST SEEN  {}\nLAST CHANGE  {}",
-                format_utc(record.first_seen_ms),
-                format_utc(record.last_changed_ms)
-            )
-        });
-        view.label(cx, ids!(record_lifecycle))
-            .set_text(cx, &lifecycle);
-        let facts = self.record.as_ref().map_or_else(
+        // Fact chips: one value label per chip, shown only while a record is loaded.
+        view.widget(cx, ids!(record_chips))
+            .set_visible(cx, self.record.is_some());
+        if let Some(record) = self.record.as_ref() {
+            view.label(cx, ids!(chip_kind_value))
+                .set_text(cx, &record.kind.to_string());
+            view.label(cx, ids!(chip_account_value))
+                .set_text(cx, &record.account.to_string());
+            view.label(cx, ids!(chip_region_value))
+                .set_text(cx, &record.region.to_string());
+            view.label(cx, ids!(chip_id_value))
+                .set_text(cx, &record.id.to_string());
+            view.label(cx, ids!(chip_first_value))
+                .set_text(cx, &format_utc(record.first_seen_ms));
+            view.label(cx, ids!(chip_last_value))
+                .set_text(cx, &format_utc(record.last_changed_ms));
+            view.label(cx, ids!(chip_size_value))
+                .set_text(cx, &format!("{} bytes", record.record_bytes));
+        }
+        // Limits on the record, or the load error when there is no record.
+        let notes = self.record.as_ref().map_or_else(
             || self.error.clone(),
             |record| {
-                let facts = format!("{} bytes", record.record_bytes);
-                let facts = if record.value.is_none() {
-                    format!("{facts}  ·  Value detail limited to 256 KiB")
-                } else {
-                    facts
-                };
-                match record.fields.unavailable_reason() {
-                    Some(reason) => format!("{facts}  ·  Field names unavailable: {reason}"),
-                    None => facts,
+                let mut notes = Vec::new();
+                if record.value.is_none() {
+                    notes.push("Value detail limited to 256 KiB".to_owned());
                 }
+                if let Some(reason) = record.fields.unavailable_reason() {
+                    notes.push(format!("Field names unavailable: {reason}"));
+                }
+                notes.join("  ·  ")
             },
         );
-        view.label(cx, ids!(record_facts)).set_text(cx, &facts);
+        view.label(cx, ids!(record_facts)).set_text(cx, &notes);
         view.label(cx, ids!(tree_count))
             .set_text(cx, &format!("{} visible entries", self.rows.len()));
         view.label(cx, ids!(search_status)).set_text(
@@ -473,6 +473,28 @@ impl InvestigationPanel {
         };
         view.label(cx, ids!(comparison_summary))
             .set_text(cx, &comparison);
+        // The count pills show only for a finished comparison of two values.
+        let counts = match (pinned, current) {
+            (Some(pin), Some(now))
+                if self.comparison_complete
+                    && pin.value.is_some()
+                    && now.value.is_some()
+                    && !same_identity(pin, now) =>
+            {
+                Some(difference_counts(&self.differences))
+            }
+            _ => None,
+        };
+        view.widget(cx, ids!(comparison_counts))
+            .set_visible(cx, counts.is_some());
+        if let Some([added, removed, changed]) = counts {
+            view.label(cx, ids!(pill_added))
+                .set_text(cx, &format!("{added} added"));
+            view.label(cx, ids!(pill_removed))
+                .set_text(cx, &format!("{removed} removed"));
+            view.label(cx, ids!(pill_changed))
+                .set_text(cx, &format!("{changed} changed"));
+        }
         if let Some(diff) = difference {
             let kind = match diff.kind {
                 DiffKind::Added => "Added",
@@ -551,9 +573,7 @@ impl InvestigationPanel {
             } else {
                 "Value unavailable or too large"
             };
-            self.view
-                .label(cx, ids!(record_action_status))
-                .set_text(cx, message);
+            self.set_record_status(cx, message);
         }
         if self.view.button(cx, ids!(copy_record)).clicked(actions) {
             let message = if self.copy_full_record(cx) {
@@ -561,9 +581,7 @@ impl InvestigationPanel {
             } else {
                 "Record exceeds the 2 MiB JSON copy limit"
             };
-            self.view
-                .label(cx, ids!(record_action_status))
-                .set_text(cx, message);
+            self.set_record_status(cx, message);
         }
         if self.view.button(cx, ids!(pin_comparison)).clicked(actions) {
             if let Some(record) = self.record.as_ref().filter(|record| record.value.is_some()) {
@@ -572,9 +590,7 @@ impl InvestigationPanel {
                 self.sync_labels(cx);
                 self.view.redraw(cx);
             } else {
-                self.view
-                    .label(cx, ids!(record_action_status))
-                    .set_text(cx, "Load a record value before pinning");
+                self.set_record_status(cx, "Load a record value before pinning");
             }
         }
         if self
@@ -675,6 +691,7 @@ impl InvestigationPanel {
             return;
         }
         list.set_item_range(cx, 0, self.rows.len());
+        let needle = self.search.trim().to_lowercase();
         while let Some(index) = list.next_visible_item(cx) {
             let Some(row) = self.rows.get(index) else {
                 continue;
@@ -700,6 +717,13 @@ impl InvestigationPanel {
             let mut label = item.label(cx, ids!(node_label));
             script_apply_eval!(cx, label, { width: #(label_width) });
             label.set_text(cx, &row.label);
+            // Rows the search matches take the accent colour; the rest keep the label colour.
+            let label_colour = if search_hit(row, &needle) {
+                Vec4f::from_u32(0x55d9cbff)
+            } else {
+                Vec4f::from_u32(0xd8e3e8ff)
+            };
+            label.set_text_color(cx, label_colour);
             let kind = item.label(cx, ids!(node_kind));
             kind.set_text(cx, row.kind);
             kind.set_text_color(cx, value_kind_colour(row.kind));
@@ -760,6 +784,29 @@ fn value_kind_colour(kind: &str) -> Vec4f {
         "null" => 0x7d8696ff,
         _ => 0x9acaffff,
     })
+}
+
+/// Added, removed and changed counts of a comparison, in that order.
+fn difference_counts(differences: &[FieldDiff]) -> [usize; 3] {
+    let count = |kind: DiffKind| differences.iter().filter(|diff| diff.kind == kind).count();
+    [
+        count(DiffKind::Added),
+        count(DiffKind::Removed),
+        count(DiffKind::Changed),
+    ]
+}
+
+/// Whether a visible row matches the search, in the same fields the tree searches.
+fn search_hit(row: &VisibleNode, needle: &str) -> bool {
+    !needle.is_empty()
+        && [
+            row.label.as_str(),
+            row.path.as_str(),
+            row.preview.as_str(),
+            row.kind,
+        ]
+        .iter()
+        .any(|field| field.to_lowercase().contains(needle))
 }
 
 fn reveal_difference(

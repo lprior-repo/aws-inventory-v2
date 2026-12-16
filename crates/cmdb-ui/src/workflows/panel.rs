@@ -36,12 +36,12 @@ script_mod! {
     }
     let SavedInvestigationRow = View{
         width: Fill height: 64 flow: Down spacing: 0
-        row_head := RoundedView{width: Fill height: 63 flow: Right spacing: 9 padding: Inset{left: 9 right: 8 top: 8 bottom: 8} align: Align{y: 0.5}
+        row_head := RoundedView{width: Fill height: 63 flow: Right spacing: 9 padding: Inset{left: 9 right: 8 top: 8 bottom: 8} align: Align{y: 0.5} cursor: MouseCursor.Default
             draw_bg.color: mod.tokens.surface draw_bg.border_color: mod.tokens.surface_hover draw_bg.border_radius: theme.radius_s
             View{width: 3 height: 40 selected_mark := SolidView{width: 3 height: 40 draw_bg.color: mod.tokens.accent visible: false}}
             mod.widgets.IconStack{}
             View{width: Fill height: Fit flow: Down spacing: 3
-                row_name :=Label{width: Fill height: Fit max_lines: 1 text_overflow: Ellipsis text: "" draw_text.color: mod.tokens.text draw_text.text_style: theme.font_body_m}
+                row_name := Label{width: Fill height: Fit max_lines: 1 text_overflow: Ellipsis text: "" draw_text.color: mod.tokens.text draw_text.text_style: theme.font_body_m}
                 row_filter := Label{width: Fill height: Fit max_lines: 1 text_overflow: Ellipsis text: "" draw_text.color: mod.tokens.text_muted draw_text.text_style: theme.font_body_s}
             }
             select_row := PanelAction{text: "Select"}
@@ -50,12 +50,12 @@ script_mod! {
     }
     let BookmarkInvestigationRow = View{
         width: Fill height: 64 flow: Down spacing: 0
-        row_head := RoundedView{width: Fill height: 63 flow: Right spacing: 9 padding: Inset{left: 9 right: 8 top: 8 bottom: 8} align: Align{y: 0.5}
+        row_head := RoundedView{width: Fill height: 63 flow: Right spacing: 9 padding: Inset{left: 9 right: 8 top: 8 bottom: 8} align: Align{y: 0.5} cursor: MouseCursor.Default
             draw_bg.color: mod.tokens.surface draw_bg.border_color: mod.tokens.surface_hover draw_bg.border_radius: theme.radius_s
             View{width: 3 height: 40 selected_mark := SolidView{width: 3 height: 40 draw_bg.color: mod.tokens.accent visible: false}}
             mod.widgets.IconPin{}
             View{width: Fill height: Fit flow: Down spacing: 3
-                row_resource :=Label{width: Fill height: Fit max_lines: 1 text_overflow: Ellipsis text: "" draw_text.color: mod.tokens.text draw_text.text_style: theme.font_body_m}
+                row_resource := Label{width: Fill height: Fit max_lines: 1 text_overflow: Ellipsis text: "" draw_text.color: mod.tokens.text draw_text.text_style: theme.font_body_m}
                 row_scope := Label{width: Fill height: Fit max_lines: 1 text_overflow: Ellipsis text: "" draw_text.color: mod.tokens.text_muted draw_text.text_style: theme.font_body_s}
             }
             select_row := PanelAction{text: "Select"}
@@ -168,6 +168,11 @@ pub struct WorkflowPanel {
     /// Row counts last applied to the saved-filter and bookmark list heights.
     #[rust]
     list_rows: [Option<u32>; 2],
+    /// Saved-filter and bookmark rows under the pointer, by list position.
+    #[rust]
+    view_hover: Option<usize>,
+    #[rust]
+    bookmark_hover: Option<usize>,
 }
 impl Widget for WorkflowPanel {
     fn draw_walk(&mut self, cx: &mut Cx2d, scope: &mut Scope, walk: Walk) -> DrawStep {
@@ -201,6 +206,33 @@ fn draw_list_empty(cx: &mut Cx2d, list: &mut PortalList, message: &str) {
         item.label(cx, ids!(empty_label)).set_text(cx, message);
         item.draw_all_unscoped(cx);
     }
+}
+
+/// The list position whose row the pointer is over after this frame's actions,
+/// starting from `current`. A row under the pointer keeps the hover fill.
+fn hovered_row(
+    cx: &mut Cx,
+    view: &View,
+    actions: &Actions,
+    path: &[LiveId],
+    current: Option<usize>,
+) -> Option<usize> {
+    let mut hover = current;
+    for (position, item) in view.portal_list(cx, path).items_with_actions(actions) {
+        let head = item.view(cx, ids!(row_head));
+        if head.finger_hover_in(actions).is_some() {
+            hover = Some(position);
+        }
+        if head.finger_hover_out(actions).is_some() && hover == Some(position) {
+            hover = None;
+        }
+    }
+    hover
+}
+
+/// Fill of a saved or bookmark row: the panel surface, or the raised surface under the pointer.
+fn row_fill(hovered: bool) -> Vec4f {
+    Vec4f::from_u32(if hovered { 0x122e3dff } else { 0x0b1d2bff })
 }
 
 /// Rows a list shows for `entries` matches: one empty-state row when nothing
@@ -475,6 +507,9 @@ impl WorkflowPanel {
                 .set_text(cx, &filter_summary(&entry.filter));
             item.view(cx, ids!(selected_mark))
                 .set_visible(cx, index == self.view_index);
+            let fill = row_fill(self.view_hover == Some(position));
+            let mut head = item.view(cx, ids!(row_head));
+            script_apply_eval!(cx, head, {draw_bg +: {color: #(fill)}});
             item.draw_all_unscoped(cx);
         }
     }
@@ -506,6 +541,9 @@ impl WorkflowPanel {
             );
             item.view(cx, ids!(selected_mark))
                 .set_visible(cx, index == self.bookmark_index);
+            let fill = row_fill(self.bookmark_hover == Some(position));
+            let mut head = item.view(cx, ids!(row_head));
+            script_apply_eval!(cx, head, {draw_bg +: {color: #(fill)}});
             item.draw_all_unscoped(cx);
         }
     }
@@ -540,6 +578,19 @@ impl WorkflowPanel {
             })
     }
     fn select_clicked_rows(&mut self, cx: &mut Cx, actions: &Actions) {
+        let view_hover = hovered_row(cx, &self.view, actions, ids!(saved_rows), self.view_hover);
+        let bookmark_hover = hovered_row(
+            cx,
+            &self.view,
+            actions,
+            ids!(bookmark_rows),
+            self.bookmark_hover,
+        );
+        if (view_hover, bookmark_hover) != (self.view_hover, self.bookmark_hover) {
+            self.view_hover = view_hover;
+            self.bookmark_hover = bookmark_hover;
+            self.view.redraw(cx);
+        }
         let mut pressed = self.view_pressed;
         let view_click = self.clicked_position(cx, actions, ids!(saved_rows), &mut pressed);
         self.view_pressed = pressed;

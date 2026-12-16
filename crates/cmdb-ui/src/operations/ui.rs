@@ -66,6 +66,7 @@ script_mod! {
         width: Fill height: 72
         flow: Down spacing: 0
         scope_card := RoundedView{
+            cursor: MouseCursor.Default
             width: Fill height: 71
             flow: Right spacing: 12
             align: Align{y: 0.5}

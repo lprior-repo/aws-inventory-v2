@@ -73,6 +73,21 @@ const OVERVIEW_KIND_TIPS: [(&[LiveId], &[LiveId]); 8] = [
 ];
 
 /// The request for a hovered row: its text beside the row when the text is cut short.
+/// The full scope and meta line of a collection status row when either is cut short.
+fn operations_row_tip(cx: &mut Cx, item: &WidgetRef) -> Option<String> {
+    let labels = [
+        item.label(cx, ids!(scope_title)),
+        item.label(cx, ids!(scope_meta)),
+    ];
+    let mut any_cut = false;
+    for label in &labels {
+        any_cut |= crate::tips::label_is_cut_short(cx, label);
+    }
+    let texts: Vec<String> = labels.iter().map(|label| label.text()).collect();
+    let lines: Vec<&str> = texts.iter().map(String::as_str).collect();
+    crate::tips::group_tip(any_cut, &lines)
+}
+
 fn tip_for(cx: &Cx, row: &ViewRef, text: &str, cut: bool, side: TooltipPosition) -> TipRequest {
     match crate::tips::group_tip(cut, &[text]) {
         Some(tip) => TipRequest::Show {
@@ -321,8 +336,34 @@ impl App {
         }
     }
 
+    /// Hover tips for collection status rows: a row whose scope or meta line is cut short
+    /// shows both lines while the pointer is over it.
+    fn handle_operations_tips(&mut self, cx: &mut Cx, actions: &Actions) {
+        let list = self.ui.portal_list(cx, ids!(queue));
+        let mut requests = Vec::new();
+        for (_, item) in list.items_with_actions(actions) {
+            let card = item.view(cx, ids!(scope_card));
+            if card.finger_hover_in(actions).is_some() {
+                requests.push(match operations_row_tip(cx, &item) {
+                    Some(text) => TipRequest::Show {
+                        rect: card.area().rect(cx),
+                        text,
+                        side: TooltipPosition::Bottom,
+                    },
+                    None => TipRequest::Hide,
+                });
+            } else if card.finger_hover_out(actions).is_some() {
+                requests.push(TipRequest::Hide);
+            }
+        }
+        for request in requests {
+            self.apply_tip(cx, request);
+        }
+    }
+
     pub(super) fn handle_workspace_navigation(&mut self, cx: &mut Cx, actions: &Actions) {
         self.handle_hover_tips(cx, actions);
+        self.handle_operations_tips(cx, actions);
         self.hold_pane_widths(cx);
         if self.ui.button(cx, ids!(details_toggle)).clicked(actions) {
             self.compact_inspector_open = !self.compact_inspector_open;
