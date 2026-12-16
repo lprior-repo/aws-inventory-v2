@@ -571,8 +571,8 @@ script_mod! {
                                 export_csv := ViewTab{visible: false text: "Export CSV"}
                                 refresh_button := mod.widgets.RefreshTab{text: "Refresh"}
                                 search_box := View{width: 220 height: 30 flow: Overlay align: Align{x: 0.0 y: 0.5}
-                                    mod.widgets.IconSearch{margin: Inset{left: 9}}
-                                    search_input := mod.widgets.FilterInput{width: Fill height: 30 padding: Inset{left: 30 right: 8 top: 6 bottom: 0} empty_text: "Find name or ID · Ctrl K"}
+                                    search_input := mod.widgets.FilterInput{width: Fill height: 30 padding: Inset{left: 30 right: 8 top: 0 bottom: 0} empty_text: "Find name or ID · Ctrl K"}
+                                    search_icon := mod.widgets.IconSearch{margin: Inset{left: 9}}
                                 }
                             }
 
@@ -797,112 +797,172 @@ script_mod! {
                                                 neighbour_note := Label{width: Fill height: Fit max_lines: 2 text_overflow: Ellipsis text: "" draw_text.color: mod.tokens.text_muted draw_text.text_style: theme.font_body_s}
                                                 neighbour_expand := mod.widgets.InspectorAction{text: "Expand" visible: false}
                                                 neighbour_row_0 := View{
-                                                    width: Fill height: Fit visible: false flow: Right spacing: 6 align: Align{y: 0.5}
-                                                    neighbour_relation_0 := RoundedView{width: 88 height: Fit padding: Inset{left: 5 right: 5 top: 1 bottom: 1} draw_bg.color: mod.tokens.surface_raised draw_bg.border_radius: 4.0
-                                                        neighbour_relation_text_0 := Label{width: Fill height: Fit max_lines: 1 text_overflow: Ellipsis text: "" draw_text.color: mod.tokens.text_secondary draw_text.text_style: theme.font_code}
+                                                    width: Fill height: Fit visible: false flow: Down spacing: 2 align: Align{y: 0.5}
+                                                    View{width: Fill height: Fit flow: Right spacing: 6 align: Align{y: 0.5}
+                                                        neighbour_kind_0 := Label{width: Fill height: Fit max_lines: 1 text_overflow: Ellipsis text: "" draw_text.color: mod.tokens.text_secondary draw_text.text_style: theme.font_body_s}
+                                                        neighbour_count_0 := Label{width: Fit height: Fit text: "" draw_text.color: mod.tokens.text_muted draw_text.text_style: theme.font_body_s}
                                                     }
-                                                    neighbour_kind_0 := Label{width: Fill height: Fit max_lines: 1 text_overflow: Ellipsis text: "" draw_text.color: mod.tokens.text_secondary draw_text.text_style: theme.font_body_s}
-                                                    neighbour_count_0 := Label{width: Fit height: Fit text: "" draw_text.color: mod.tokens.text_muted draw_text.text_style: theme.font_body_s}
-                                                    neighbour_add_0 := ButtonFlatter{width: Fit height: 22 text: "Add" visible: false draw_text +: {color: mod.tokens.text_link color_hover: mod.tokens.text_strong}}
+                                                    View{width: Fill height: Fit flow: Right spacing: 6 align: Align{y: 0.5}
+                                                        neighbour_relation_0 := RoundedView{width: 88 height: Fit padding: Inset{left: 5 right: 5 top: 1 bottom: 1} draw_bg.color: mod.tokens.surface_raised draw_bg.border_radius: 4.0
+                                                            neighbour_relation_text_0 := Label{width: Fill height: Fit max_lines: 1 text_overflow: Ellipsis text: "" draw_text.color: mod.tokens.text_secondary draw_text.text_style: theme.font_code}
+                                                        }
+                                                        Filler{}
+                                                        neighbour_add_0 := ButtonFlatter{width: Fit height: 22 text: "Add" visible: false draw_text +: {color: mod.tokens.text_link color_hover: mod.tokens.text_strong}}
+                                                    }
                                                 }
                                                 neighbour_row_1 := View{
-                                                    width: Fill height: Fit visible: false flow: Right spacing: 6 align: Align{y: 0.5}
-                                                    neighbour_relation_1 := RoundedView{width: 88 height: Fit padding: Inset{left: 5 right: 5 top: 1 bottom: 1} draw_bg.color: mod.tokens.surface_raised draw_bg.border_radius: 4.0
-                                                        neighbour_relation_text_1 := Label{width: Fill height: Fit max_lines: 1 text_overflow: Ellipsis text: "" draw_text.color: mod.tokens.text_secondary draw_text.text_style: theme.font_code}
+                                                    width: Fill height: Fit visible: false flow: Down spacing: 2 align: Align{y: 0.5}
+                                                    View{width: Fill height: Fit flow: Right spacing: 6 align: Align{y: 0.5}
+                                                        neighbour_kind_1 := Label{width: Fill height: Fit max_lines: 1 text_overflow: Ellipsis text: "" draw_text.color: mod.tokens.text_secondary draw_text.text_style: theme.font_body_s}
+                                                        neighbour_count_1 := Label{width: Fit height: Fit text: "" draw_text.color: mod.tokens.text_muted draw_text.text_style: theme.font_body_s}
                                                     }
-                                                    neighbour_kind_1 := Label{width: Fill height: Fit max_lines: 1 text_overflow: Ellipsis text: "" draw_text.color: mod.tokens.text_secondary draw_text.text_style: theme.font_body_s}
-                                                    neighbour_count_1 := Label{width: Fit height: Fit text: "" draw_text.color: mod.tokens.text_muted draw_text.text_style: theme.font_body_s}
-                                                    neighbour_add_1 := ButtonFlatter{width: Fit height: 22 text: "Add" visible: false draw_text +: {color: mod.tokens.text_link color_hover: mod.tokens.text_strong}}
+                                                    View{width: Fill height: Fit flow: Right spacing: 6 align: Align{y: 0.5}
+                                                        neighbour_relation_1 := RoundedView{width: 88 height: Fit padding: Inset{left: 5 right: 5 top: 1 bottom: 1} draw_bg.color: mod.tokens.surface_raised draw_bg.border_radius: 4.0
+                                                            neighbour_relation_text_1 := Label{width: Fill height: Fit max_lines: 1 text_overflow: Ellipsis text: "" draw_text.color: mod.tokens.text_secondary draw_text.text_style: theme.font_code}
+                                                        }
+                                                        Filler{}
+                                                        neighbour_add_1 := ButtonFlatter{width: Fit height: 22 text: "Add" visible: false draw_text +: {color: mod.tokens.text_link color_hover: mod.tokens.text_strong}}
+                                                    }
                                                 }
                                                 neighbour_row_2 := View{
-                                                    width: Fill height: Fit visible: false flow: Right spacing: 6 align: Align{y: 0.5}
-                                                    neighbour_relation_2 := RoundedView{width: 88 height: Fit padding: Inset{left: 5 right: 5 top: 1 bottom: 1} draw_bg.color: mod.tokens.surface_raised draw_bg.border_radius: 4.0
-                                                        neighbour_relation_text_2 := Label{width: Fill height: Fit max_lines: 1 text_overflow: Ellipsis text: "" draw_text.color: mod.tokens.text_secondary draw_text.text_style: theme.font_code}
+                                                    width: Fill height: Fit visible: false flow: Down spacing: 2 align: Align{y: 0.5}
+                                                    View{width: Fill height: Fit flow: Right spacing: 6 align: Align{y: 0.5}
+                                                        neighbour_kind_2 := Label{width: Fill height: Fit max_lines: 1 text_overflow: Ellipsis text: "" draw_text.color: mod.tokens.text_secondary draw_text.text_style: theme.font_body_s}
+                                                        neighbour_count_2 := Label{width: Fit height: Fit text: "" draw_text.color: mod.tokens.text_muted draw_text.text_style: theme.font_body_s}
                                                     }
-                                                    neighbour_kind_2 := Label{width: Fill height: Fit max_lines: 1 text_overflow: Ellipsis text: "" draw_text.color: mod.tokens.text_secondary draw_text.text_style: theme.font_body_s}
-                                                    neighbour_count_2 := Label{width: Fit height: Fit text: "" draw_text.color: mod.tokens.text_muted draw_text.text_style: theme.font_body_s}
-                                                    neighbour_add_2 := ButtonFlatter{width: Fit height: 22 text: "Add" visible: false draw_text +: {color: mod.tokens.text_link color_hover: mod.tokens.text_strong}}
+                                                    View{width: Fill height: Fit flow: Right spacing: 6 align: Align{y: 0.5}
+                                                        neighbour_relation_2 := RoundedView{width: 88 height: Fit padding: Inset{left: 5 right: 5 top: 1 bottom: 1} draw_bg.color: mod.tokens.surface_raised draw_bg.border_radius: 4.0
+                                                            neighbour_relation_text_2 := Label{width: Fill height: Fit max_lines: 1 text_overflow: Ellipsis text: "" draw_text.color: mod.tokens.text_secondary draw_text.text_style: theme.font_code}
+                                                        }
+                                                        Filler{}
+                                                        neighbour_add_2 := ButtonFlatter{width: Fit height: 22 text: "Add" visible: false draw_text +: {color: mod.tokens.text_link color_hover: mod.tokens.text_strong}}
+                                                    }
                                                 }
                                                 neighbour_row_3 := View{
-                                                    width: Fill height: Fit visible: false flow: Right spacing: 6 align: Align{y: 0.5}
-                                                    neighbour_relation_3 := RoundedView{width: 88 height: Fit padding: Inset{left: 5 right: 5 top: 1 bottom: 1} draw_bg.color: mod.tokens.surface_raised draw_bg.border_radius: 4.0
-                                                        neighbour_relation_text_3 := Label{width: Fill height: Fit max_lines: 1 text_overflow: Ellipsis text: "" draw_text.color: mod.tokens.text_secondary draw_text.text_style: theme.font_code}
+                                                    width: Fill height: Fit visible: false flow: Down spacing: 2 align: Align{y: 0.5}
+                                                    View{width: Fill height: Fit flow: Right spacing: 6 align: Align{y: 0.5}
+                                                        neighbour_kind_3 := Label{width: Fill height: Fit max_lines: 1 text_overflow: Ellipsis text: "" draw_text.color: mod.tokens.text_secondary draw_text.text_style: theme.font_body_s}
+                                                        neighbour_count_3 := Label{width: Fit height: Fit text: "" draw_text.color: mod.tokens.text_muted draw_text.text_style: theme.font_body_s}
                                                     }
-                                                    neighbour_kind_3 := Label{width: Fill height: Fit max_lines: 1 text_overflow: Ellipsis text: "" draw_text.color: mod.tokens.text_secondary draw_text.text_style: theme.font_body_s}
-                                                    neighbour_count_3 := Label{width: Fit height: Fit text: "" draw_text.color: mod.tokens.text_muted draw_text.text_style: theme.font_body_s}
-                                                    neighbour_add_3 := ButtonFlatter{width: Fit height: 22 text: "Add" visible: false draw_text +: {color: mod.tokens.text_link color_hover: mod.tokens.text_strong}}
+                                                    View{width: Fill height: Fit flow: Right spacing: 6 align: Align{y: 0.5}
+                                                        neighbour_relation_3 := RoundedView{width: 88 height: Fit padding: Inset{left: 5 right: 5 top: 1 bottom: 1} draw_bg.color: mod.tokens.surface_raised draw_bg.border_radius: 4.0
+                                                            neighbour_relation_text_3 := Label{width: Fill height: Fit max_lines: 1 text_overflow: Ellipsis text: "" draw_text.color: mod.tokens.text_secondary draw_text.text_style: theme.font_code}
+                                                        }
+                                                        Filler{}
+                                                        neighbour_add_3 := ButtonFlatter{width: Fit height: 22 text: "Add" visible: false draw_text +: {color: mod.tokens.text_link color_hover: mod.tokens.text_strong}}
+                                                    }
                                                 }
                                                 neighbour_row_4 := View{
-                                                    width: Fill height: Fit visible: false flow: Right spacing: 6 align: Align{y: 0.5}
-                                                    neighbour_relation_4 := RoundedView{width: 88 height: Fit padding: Inset{left: 5 right: 5 top: 1 bottom: 1} draw_bg.color: mod.tokens.surface_raised draw_bg.border_radius: 4.0
-                                                        neighbour_relation_text_4 := Label{width: Fill height: Fit max_lines: 1 text_overflow: Ellipsis text: "" draw_text.color: mod.tokens.text_secondary draw_text.text_style: theme.font_code}
+                                                    width: Fill height: Fit visible: false flow: Down spacing: 2 align: Align{y: 0.5}
+                                                    View{width: Fill height: Fit flow: Right spacing: 6 align: Align{y: 0.5}
+                                                        neighbour_kind_4 := Label{width: Fill height: Fit max_lines: 1 text_overflow: Ellipsis text: "" draw_text.color: mod.tokens.text_secondary draw_text.text_style: theme.font_body_s}
+                                                        neighbour_count_4 := Label{width: Fit height: Fit text: "" draw_text.color: mod.tokens.text_muted draw_text.text_style: theme.font_body_s}
                                                     }
-                                                    neighbour_kind_4 := Label{width: Fill height: Fit max_lines: 1 text_overflow: Ellipsis text: "" draw_text.color: mod.tokens.text_secondary draw_text.text_style: theme.font_body_s}
-                                                    neighbour_count_4 := Label{width: Fit height: Fit text: "" draw_text.color: mod.tokens.text_muted draw_text.text_style: theme.font_body_s}
-                                                    neighbour_add_4 := ButtonFlatter{width: Fit height: 22 text: "Add" visible: false draw_text +: {color: mod.tokens.text_link color_hover: mod.tokens.text_strong}}
+                                                    View{width: Fill height: Fit flow: Right spacing: 6 align: Align{y: 0.5}
+                                                        neighbour_relation_4 := RoundedView{width: 88 height: Fit padding: Inset{left: 5 right: 5 top: 1 bottom: 1} draw_bg.color: mod.tokens.surface_raised draw_bg.border_radius: 4.0
+                                                            neighbour_relation_text_4 := Label{width: Fill height: Fit max_lines: 1 text_overflow: Ellipsis text: "" draw_text.color: mod.tokens.text_secondary draw_text.text_style: theme.font_code}
+                                                        }
+                                                        Filler{}
+                                                        neighbour_add_4 := ButtonFlatter{width: Fit height: 22 text: "Add" visible: false draw_text +: {color: mod.tokens.text_link color_hover: mod.tokens.text_strong}}
+                                                    }
                                                 }
                                                 neighbour_row_5 := View{
-                                                    width: Fill height: Fit visible: false flow: Right spacing: 6 align: Align{y: 0.5}
-                                                    neighbour_relation_5 := RoundedView{width: 88 height: Fit padding: Inset{left: 5 right: 5 top: 1 bottom: 1} draw_bg.color: mod.tokens.surface_raised draw_bg.border_radius: 4.0
-                                                        neighbour_relation_text_5 := Label{width: Fill height: Fit max_lines: 1 text_overflow: Ellipsis text: "" draw_text.color: mod.tokens.text_secondary draw_text.text_style: theme.font_code}
+                                                    width: Fill height: Fit visible: false flow: Down spacing: 2 align: Align{y: 0.5}
+                                                    View{width: Fill height: Fit flow: Right spacing: 6 align: Align{y: 0.5}
+                                                        neighbour_kind_5 := Label{width: Fill height: Fit max_lines: 1 text_overflow: Ellipsis text: "" draw_text.color: mod.tokens.text_secondary draw_text.text_style: theme.font_body_s}
+                                                        neighbour_count_5 := Label{width: Fit height: Fit text: "" draw_text.color: mod.tokens.text_muted draw_text.text_style: theme.font_body_s}
                                                     }
-                                                    neighbour_kind_5 := Label{width: Fill height: Fit max_lines: 1 text_overflow: Ellipsis text: "" draw_text.color: mod.tokens.text_secondary draw_text.text_style: theme.font_body_s}
-                                                    neighbour_count_5 := Label{width: Fit height: Fit text: "" draw_text.color: mod.tokens.text_muted draw_text.text_style: theme.font_body_s}
-                                                    neighbour_add_5 := ButtonFlatter{width: Fit height: 22 text: "Add" visible: false draw_text +: {color: mod.tokens.text_link color_hover: mod.tokens.text_strong}}
+                                                    View{width: Fill height: Fit flow: Right spacing: 6 align: Align{y: 0.5}
+                                                        neighbour_relation_5 := RoundedView{width: 88 height: Fit padding: Inset{left: 5 right: 5 top: 1 bottom: 1} draw_bg.color: mod.tokens.surface_raised draw_bg.border_radius: 4.0
+                                                            neighbour_relation_text_5 := Label{width: Fill height: Fit max_lines: 1 text_overflow: Ellipsis text: "" draw_text.color: mod.tokens.text_secondary draw_text.text_style: theme.font_code}
+                                                        }
+                                                        Filler{}
+                                                        neighbour_add_5 := ButtonFlatter{width: Fit height: 22 text: "Add" visible: false draw_text +: {color: mod.tokens.text_link color_hover: mod.tokens.text_strong}}
+                                                    }
                                                 }
                                                 neighbour_row_6 := View{
-                                                    width: Fill height: Fit visible: false flow: Right spacing: 6 align: Align{y: 0.5}
-                                                    neighbour_relation_6 := RoundedView{width: 88 height: Fit padding: Inset{left: 5 right: 5 top: 1 bottom: 1} draw_bg.color: mod.tokens.surface_raised draw_bg.border_radius: 4.0
-                                                        neighbour_relation_text_6 := Label{width: Fill height: Fit max_lines: 1 text_overflow: Ellipsis text: "" draw_text.color: mod.tokens.text_secondary draw_text.text_style: theme.font_code}
+                                                    width: Fill height: Fit visible: false flow: Down spacing: 2 align: Align{y: 0.5}
+                                                    View{width: Fill height: Fit flow: Right spacing: 6 align: Align{y: 0.5}
+                                                        neighbour_kind_6 := Label{width: Fill height: Fit max_lines: 1 text_overflow: Ellipsis text: "" draw_text.color: mod.tokens.text_secondary draw_text.text_style: theme.font_body_s}
+                                                        neighbour_count_6 := Label{width: Fit height: Fit text: "" draw_text.color: mod.tokens.text_muted draw_text.text_style: theme.font_body_s}
                                                     }
-                                                    neighbour_kind_6 := Label{width: Fill height: Fit max_lines: 1 text_overflow: Ellipsis text: "" draw_text.color: mod.tokens.text_secondary draw_text.text_style: theme.font_body_s}
-                                                    neighbour_count_6 := Label{width: Fit height: Fit text: "" draw_text.color: mod.tokens.text_muted draw_text.text_style: theme.font_body_s}
-                                                    neighbour_add_6 := ButtonFlatter{width: Fit height: 22 text: "Add" visible: false draw_text +: {color: mod.tokens.text_link color_hover: mod.tokens.text_strong}}
+                                                    View{width: Fill height: Fit flow: Right spacing: 6 align: Align{y: 0.5}
+                                                        neighbour_relation_6 := RoundedView{width: 88 height: Fit padding: Inset{left: 5 right: 5 top: 1 bottom: 1} draw_bg.color: mod.tokens.surface_raised draw_bg.border_radius: 4.0
+                                                            neighbour_relation_text_6 := Label{width: Fill height: Fit max_lines: 1 text_overflow: Ellipsis text: "" draw_text.color: mod.tokens.text_secondary draw_text.text_style: theme.font_code}
+                                                        }
+                                                        Filler{}
+                                                        neighbour_add_6 := ButtonFlatter{width: Fit height: 22 text: "Add" visible: false draw_text +: {color: mod.tokens.text_link color_hover: mod.tokens.text_strong}}
+                                                    }
                                                 }
                                                 neighbour_row_7 := View{
-                                                    width: Fill height: Fit visible: false flow: Right spacing: 6 align: Align{y: 0.5}
-                                                    neighbour_relation_7 := RoundedView{width: 88 height: Fit padding: Inset{left: 5 right: 5 top: 1 bottom: 1} draw_bg.color: mod.tokens.surface_raised draw_bg.border_radius: 4.0
-                                                        neighbour_relation_text_7 := Label{width: Fill height: Fit max_lines: 1 text_overflow: Ellipsis text: "" draw_text.color: mod.tokens.text_secondary draw_text.text_style: theme.font_code}
+                                                    width: Fill height: Fit visible: false flow: Down spacing: 2 align: Align{y: 0.5}
+                                                    View{width: Fill height: Fit flow: Right spacing: 6 align: Align{y: 0.5}
+                                                        neighbour_kind_7 := Label{width: Fill height: Fit max_lines: 1 text_overflow: Ellipsis text: "" draw_text.color: mod.tokens.text_secondary draw_text.text_style: theme.font_body_s}
+                                                        neighbour_count_7 := Label{width: Fit height: Fit text: "" draw_text.color: mod.tokens.text_muted draw_text.text_style: theme.font_body_s}
                                                     }
-                                                    neighbour_kind_7 := Label{width: Fill height: Fit max_lines: 1 text_overflow: Ellipsis text: "" draw_text.color: mod.tokens.text_secondary draw_text.text_style: theme.font_body_s}
-                                                    neighbour_count_7 := Label{width: Fit height: Fit text: "" draw_text.color: mod.tokens.text_muted draw_text.text_style: theme.font_body_s}
-                                                    neighbour_add_7 := ButtonFlatter{width: Fit height: 22 text: "Add" visible: false draw_text +: {color: mod.tokens.text_link color_hover: mod.tokens.text_strong}}
+                                                    View{width: Fill height: Fit flow: Right spacing: 6 align: Align{y: 0.5}
+                                                        neighbour_relation_7 := RoundedView{width: 88 height: Fit padding: Inset{left: 5 right: 5 top: 1 bottom: 1} draw_bg.color: mod.tokens.surface_raised draw_bg.border_radius: 4.0
+                                                            neighbour_relation_text_7 := Label{width: Fill height: Fit max_lines: 1 text_overflow: Ellipsis text: "" draw_text.color: mod.tokens.text_secondary draw_text.text_style: theme.font_code}
+                                                        }
+                                                        Filler{}
+                                                        neighbour_add_7 := ButtonFlatter{width: Fit height: 22 text: "Add" visible: false draw_text +: {color: mod.tokens.text_link color_hover: mod.tokens.text_strong}}
+                                                    }
                                                 }
                                                 neighbour_row_8 := View{
-                                                    width: Fill height: Fit visible: false flow: Right spacing: 6 align: Align{y: 0.5}
-                                                    neighbour_relation_8 := RoundedView{width: 88 height: Fit padding: Inset{left: 5 right: 5 top: 1 bottom: 1} draw_bg.color: mod.tokens.surface_raised draw_bg.border_radius: 4.0
-                                                        neighbour_relation_text_8 := Label{width: Fill height: Fit max_lines: 1 text_overflow: Ellipsis text: "" draw_text.color: mod.tokens.text_secondary draw_text.text_style: theme.font_code}
+                                                    width: Fill height: Fit visible: false flow: Down spacing: 2 align: Align{y: 0.5}
+                                                    View{width: Fill height: Fit flow: Right spacing: 6 align: Align{y: 0.5}
+                                                        neighbour_kind_8 := Label{width: Fill height: Fit max_lines: 1 text_overflow: Ellipsis text: "" draw_text.color: mod.tokens.text_secondary draw_text.text_style: theme.font_body_s}
+                                                        neighbour_count_8 := Label{width: Fit height: Fit text: "" draw_text.color: mod.tokens.text_muted draw_text.text_style: theme.font_body_s}
                                                     }
-                                                    neighbour_kind_8 := Label{width: Fill height: Fit max_lines: 1 text_overflow: Ellipsis text: "" draw_text.color: mod.tokens.text_secondary draw_text.text_style: theme.font_body_s}
-                                                    neighbour_count_8 := Label{width: Fit height: Fit text: "" draw_text.color: mod.tokens.text_muted draw_text.text_style: theme.font_body_s}
-                                                    neighbour_add_8 := ButtonFlatter{width: Fit height: 22 text: "Add" visible: false draw_text +: {color: mod.tokens.text_link color_hover: mod.tokens.text_strong}}
+                                                    View{width: Fill height: Fit flow: Right spacing: 6 align: Align{y: 0.5}
+                                                        neighbour_relation_8 := RoundedView{width: 88 height: Fit padding: Inset{left: 5 right: 5 top: 1 bottom: 1} draw_bg.color: mod.tokens.surface_raised draw_bg.border_radius: 4.0
+                                                            neighbour_relation_text_8 := Label{width: Fill height: Fit max_lines: 1 text_overflow: Ellipsis text: "" draw_text.color: mod.tokens.text_secondary draw_text.text_style: theme.font_code}
+                                                        }
+                                                        Filler{}
+                                                        neighbour_add_8 := ButtonFlatter{width: Fit height: 22 text: "Add" visible: false draw_text +: {color: mod.tokens.text_link color_hover: mod.tokens.text_strong}}
+                                                    }
                                                 }
                                                 neighbour_row_9 := View{
-                                                    width: Fill height: Fit visible: false flow: Right spacing: 6 align: Align{y: 0.5}
-                                                    neighbour_relation_9 := RoundedView{width: 88 height: Fit padding: Inset{left: 5 right: 5 top: 1 bottom: 1} draw_bg.color: mod.tokens.surface_raised draw_bg.border_radius: 4.0
-                                                        neighbour_relation_text_9 := Label{width: Fill height: Fit max_lines: 1 text_overflow: Ellipsis text: "" draw_text.color: mod.tokens.text_secondary draw_text.text_style: theme.font_code}
+                                                    width: Fill height: Fit visible: false flow: Down spacing: 2 align: Align{y: 0.5}
+                                                    View{width: Fill height: Fit flow: Right spacing: 6 align: Align{y: 0.5}
+                                                        neighbour_kind_9 := Label{width: Fill height: Fit max_lines: 1 text_overflow: Ellipsis text: "" draw_text.color: mod.tokens.text_secondary draw_text.text_style: theme.font_body_s}
+                                                        neighbour_count_9 := Label{width: Fit height: Fit text: "" draw_text.color: mod.tokens.text_muted draw_text.text_style: theme.font_body_s}
                                                     }
-                                                    neighbour_kind_9 := Label{width: Fill height: Fit max_lines: 1 text_overflow: Ellipsis text: "" draw_text.color: mod.tokens.text_secondary draw_text.text_style: theme.font_body_s}
-                                                    neighbour_count_9 := Label{width: Fit height: Fit text: "" draw_text.color: mod.tokens.text_muted draw_text.text_style: theme.font_body_s}
-                                                    neighbour_add_9 := ButtonFlatter{width: Fit height: 22 text: "Add" visible: false draw_text +: {color: mod.tokens.text_link color_hover: mod.tokens.text_strong}}
+                                                    View{width: Fill height: Fit flow: Right spacing: 6 align: Align{y: 0.5}
+                                                        neighbour_relation_9 := RoundedView{width: 88 height: Fit padding: Inset{left: 5 right: 5 top: 1 bottom: 1} draw_bg.color: mod.tokens.surface_raised draw_bg.border_radius: 4.0
+                                                            neighbour_relation_text_9 := Label{width: Fill height: Fit max_lines: 1 text_overflow: Ellipsis text: "" draw_text.color: mod.tokens.text_secondary draw_text.text_style: theme.font_code}
+                                                        }
+                                                        Filler{}
+                                                        neighbour_add_9 := ButtonFlatter{width: Fit height: 22 text: "Add" visible: false draw_text +: {color: mod.tokens.text_link color_hover: mod.tokens.text_strong}}
+                                                    }
                                                 }
                                                 neighbour_row_10 := View{
-                                                    width: Fill height: Fit visible: false flow: Right spacing: 6 align: Align{y: 0.5}
-                                                    neighbour_relation_10 := RoundedView{width: 88 height: Fit padding: Inset{left: 5 right: 5 top: 1 bottom: 1} draw_bg.color: mod.tokens.surface_raised draw_bg.border_radius: 4.0
-                                                        neighbour_relation_text_10 := Label{width: Fill height: Fit max_lines: 1 text_overflow: Ellipsis text: "" draw_text.color: mod.tokens.text_secondary draw_text.text_style: theme.font_code}
+                                                    width: Fill height: Fit visible: false flow: Down spacing: 2 align: Align{y: 0.5}
+                                                    View{width: Fill height: Fit flow: Right spacing: 6 align: Align{y: 0.5}
+                                                        neighbour_kind_10 := Label{width: Fill height: Fit max_lines: 1 text_overflow: Ellipsis text: "" draw_text.color: mod.tokens.text_secondary draw_text.text_style: theme.font_body_s}
+                                                        neighbour_count_10 := Label{width: Fit height: Fit text: "" draw_text.color: mod.tokens.text_muted draw_text.text_style: theme.font_body_s}
                                                     }
-                                                    neighbour_kind_10 := Label{width: Fill height: Fit max_lines: 1 text_overflow: Ellipsis text: "" draw_text.color: mod.tokens.text_secondary draw_text.text_style: theme.font_body_s}
-                                                    neighbour_count_10 := Label{width: Fit height: Fit text: "" draw_text.color: mod.tokens.text_muted draw_text.text_style: theme.font_body_s}
-                                                    neighbour_add_10 := ButtonFlatter{width: Fit height: 22 text: "Add" visible: false draw_text +: {color: mod.tokens.text_link color_hover: mod.tokens.text_strong}}
+                                                    View{width: Fill height: Fit flow: Right spacing: 6 align: Align{y: 0.5}
+                                                        neighbour_relation_10 := RoundedView{width: 88 height: Fit padding: Inset{left: 5 right: 5 top: 1 bottom: 1} draw_bg.color: mod.tokens.surface_raised draw_bg.border_radius: 4.0
+                                                            neighbour_relation_text_10 := Label{width: Fill height: Fit max_lines: 1 text_overflow: Ellipsis text: "" draw_text.color: mod.tokens.text_secondary draw_text.text_style: theme.font_code}
+                                                        }
+                                                        Filler{}
+                                                        neighbour_add_10 := ButtonFlatter{width: Fit height: 22 text: "Add" visible: false draw_text +: {color: mod.tokens.text_link color_hover: mod.tokens.text_strong}}
+                                                    }
                                                 }
                                                 neighbour_row_11 := View{
-                                                    width: Fill height: Fit visible: false flow: Right spacing: 6 align: Align{y: 0.5}
-                                                    neighbour_relation_11 := RoundedView{width: 88 height: Fit padding: Inset{left: 5 right: 5 top: 1 bottom: 1} draw_bg.color: mod.tokens.surface_raised draw_bg.border_radius: 4.0
-                                                        neighbour_relation_text_11 := Label{width: Fill height: Fit max_lines: 1 text_overflow: Ellipsis text: "" draw_text.color: mod.tokens.text_secondary draw_text.text_style: theme.font_code}
+                                                    width: Fill height: Fit visible: false flow: Down spacing: 2 align: Align{y: 0.5}
+                                                    View{width: Fill height: Fit flow: Right spacing: 6 align: Align{y: 0.5}
+                                                        neighbour_kind_11 := Label{width: Fill height: Fit max_lines: 1 text_overflow: Ellipsis text: "" draw_text.color: mod.tokens.text_secondary draw_text.text_style: theme.font_body_s}
+                                                        neighbour_count_11 := Label{width: Fit height: Fit text: "" draw_text.color: mod.tokens.text_muted draw_text.text_style: theme.font_body_s}
                                                     }
-                                                    neighbour_kind_11 := Label{width: Fill height: Fit max_lines: 1 text_overflow: Ellipsis text: "" draw_text.color: mod.tokens.text_secondary draw_text.text_style: theme.font_body_s}
-                                                    neighbour_count_11 := Label{width: Fit height: Fit text: "" draw_text.color: mod.tokens.text_muted draw_text.text_style: theme.font_body_s}
-                                                    neighbour_add_11 := ButtonFlatter{width: Fit height: 22 text: "Add" visible: false draw_text +: {color: mod.tokens.text_link color_hover: mod.tokens.text_strong}}
+                                                    View{width: Fill height: Fit flow: Right spacing: 6 align: Align{y: 0.5}
+                                                        neighbour_relation_11 := RoundedView{width: 88 height: Fit padding: Inset{left: 5 right: 5 top: 1 bottom: 1} draw_bg.color: mod.tokens.surface_raised draw_bg.border_radius: 4.0
+                                                            neighbour_relation_text_11 := Label{width: Fill height: Fit max_lines: 1 text_overflow: Ellipsis text: "" draw_text.color: mod.tokens.text_secondary draw_text.text_style: theme.font_code}
+                                                        }
+                                                        Filler{}
+                                                        neighbour_add_11 := ButtonFlatter{width: Fit height: 22 text: "Add" visible: false draw_text +: {color: mod.tokens.text_link color_hover: mod.tokens.text_strong}}
+                                                    }
                                                 }
                                                 neighbour_more := Label{width: Fill height: Fit visible: false text: "" draw_text.color: mod.tokens.text_muted draw_text.text_style: theme.font_body_s}
                                                 neighbour_add_all := ButtonFlatter{width: Fit height: 22 text: "Add one page of each" draw_text +: {color: mod.tokens.text_link color_hover: mod.tokens.text_strong}}

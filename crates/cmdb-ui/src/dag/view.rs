@@ -13,6 +13,8 @@ pub const FIT_MARGIN: f32 = 24.0;
 pub const LABEL_MIN_SCALE: f32 = 0.45;
 /// Lowest zoom a small relationship graph is framed at, so every label stays readable.
 pub const LABEL_FIT_SCALE: f32 = 0.7;
+/// Fit floor for relationship graphs too large for [`LABEL_FIT_SCALE`]; labels still draw here.
+pub const LARGE_LABEL_FIT_SCALE: f32 = 0.6;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct ViewTransform {
@@ -86,17 +88,32 @@ impl ViewTransform {
     /// [`Self::fit_within`] at no less than [`LABEL_FIT_SCALE`]. When the content then
     /// overflows an axis, that axis is centred on `focus` (a world point) instead.
     pub fn label_fit(rect: Rect, width: f32, height: f32, focus: Option<(f32, f32)>) -> Self {
-        let mut view = Self::fit_within(rect, width, height, LABEL_FIT_SCALE);
+        Self::label_fit_at(rect, width, height, focus, LABEL_FIT_SCALE)
+    }
+
+    /// [`Self::label_fit`] with a caller-chosen label floor.
+    pub fn label_fit_at(
+        rect: Rect,
+        width: f32,
+        height: f32,
+        focus: Option<(f32, f32)>,
+        floor: f32,
+    ) -> Self {
+        let mut view = Self::fit_within(rect, width, height, floor);
         let Some((focus_x, focus_y)) = focus else {
             return view;
         };
         let scale = f64::from(view.scale);
         let content = dvec2(f64::from(width) * scale, f64::from(height) * scale);
+        let inset = f64::from(FIT_MARGIN);
+        // Centre on the focus, but never leave an empty margin at the content's edges.
         if content.x > rect.size.x {
-            view.offset.x = rect.size.x * 0.5 - f64::from(focus_x) * scale;
+            let centred = rect.size.x * 0.5 - f64::from(focus_x) * scale;
+            view.offset.x = centred.clamp(rect.size.x - content.x - inset, inset);
         }
         if content.y > rect.size.y {
-            view.offset.y = rect.size.y * 0.5 - f64::from(focus_y) * scale;
+            let centred = rect.size.y * 0.5 - f64::from(focus_y) * scale;
+            view.offset.y = centred.clamp(rect.size.y - content.y - inset, inset);
         }
         view
     }

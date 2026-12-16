@@ -4,7 +4,7 @@ use super::DagView;
 use super::paint::{RELATIONSHIP_SAME_TIER_BEND, SAME_TIER_BEND};
 use crate::dag::motion::Fade;
 use crate::dag::relations::{EdgeLabel, lineage, relation_labels};
-use crate::dag::view::{MIN_SCALE, ViewTransform};
+use crate::dag::view::{LABEL_FIT_SCALE, LARGE_LABEL_FIT_SCALE, MIN_SCALE, ViewTransform};
 
 /// Relationship graphs up to this many nodes fit with labels readable.
 const LABEL_FIT_NODES: usize = 40;
@@ -189,20 +189,25 @@ impl DagView {
         }
     }
 
-    /// Framing of the whole graph. Small relationship graphs never frame below the
-    /// label-fit zoom; when they overflow, the view centres on the selected node.
+    /// Framing of the whole graph. Relationship graphs never frame below a label-fit
+    /// zoom (0.7 when small, 0.6 when large); when they overflow, the view centres on
+    /// the selected node.
     fn fit_home(&self, edge_room: f32) -> ViewTransform {
         let width = self.dag.width() + edge_room;
         let height = self.dag.height();
-        let small = self.presentation.relationships() && self.node_count() <= LABEL_FIT_NODES;
-        if !small {
+        if !self.presentation.relationships() {
             return ViewTransform::fit_within(self.rect, width, height, MIN_SCALE);
         }
+        let floor = if self.node_count() <= LABEL_FIT_NODES {
+            LABEL_FIT_SCALE
+        } else {
+            LARGE_LABEL_FIT_SCALE
+        };
         let focus = self
             .selection
             .and_then(|index| self.dag.rect(index))
             .map(|rect| (rect.x + rect.width * 0.5, rect.y + rect.height * 0.5));
-        ViewTransform::label_fit(self.rect, width, height, focus)
+        ViewTransform::label_fit_at(self.rect, width, height, focus, floor)
     }
 
     pub(super) fn glide_home(&mut self, cx: &mut Cx) {

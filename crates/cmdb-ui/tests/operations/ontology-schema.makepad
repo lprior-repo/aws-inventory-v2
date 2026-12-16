@@ -12,6 +12,11 @@ text "Subnet"
 sleep_frames 60
 expect_text path=ontology_find_count "1 of 1"
 snapshot ontology-schema-kind
+resize 955 600
+sleep_frames 120
+snapshot ontology-schema-compact
+resize 1440 900
+sleep_frames 60
 click path=ontology_explore_0
 sleep_frames 120
 expect_text path=inventory_workspace_title "Relationships"

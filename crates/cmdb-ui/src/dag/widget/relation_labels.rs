@@ -142,7 +142,9 @@ impl DagView {
         if self.view.scale < LABEL_MIN_SCALE {
             return 0.0;
         }
-        if self.presentation.relationships() {
+        // A quiet map (the schema grid) labels a selected kind's edges without a focus lineage.
+        let selected_on_quiet_map = self.graph.quiet_edges() && self.selection.is_some();
+        if self.presentation.relationships() || selected_on_quiet_map {
             1.0
         } else {
             f32_of(self.focus_fade.value)
@@ -225,10 +227,12 @@ impl DagView {
                 continue;
             }
             let (start, end, _, bend) = self.edge_anchors(from, to);
+            // Grid gaps are too narrow for a chip, so a selected grid map's chips may sit over nodes.
+            let over_nodes_ok = self.graph.grid_layout() && self.selection.is_some();
             let spot = placements(label.anchor).iter().find_map(|&t| {
                 let centre = self.inside_viewport(curve_point(start, end, bend, t), width, height);
                 let screen = ScreenBox::centred(centre, width, height);
-                let free = !self.crowds_node(screen)
+                let free = (over_nodes_ok || !self.crowds_node(screen))
                     && !chips
                         .iter()
                         .any(|chip| chip.screen.crowds(screen, CHIP_GAP));

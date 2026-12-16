@@ -342,7 +342,10 @@ impl DagView {
     }
 
     pub fn set_dag(&mut self, cx: &mut Cx, graph: DagGraph) {
-        let mode = if graph.edges().iter().any(|edge| edge.layout && edge.overlay) {
+        // A grid map (the schema) draws its relation labels like a relationship map.
+        let mode = if graph.grid_layout()
+            || graph.edges().iter().any(|edge| edge.layout && edge.overlay)
+        {
             Presentation::Relationships
         } else {
             Presentation::Hierarchy
@@ -602,7 +605,10 @@ impl Widget for DagView {
     fn draw_walk(&mut self, cx: &mut Cx2d, _scope: &mut Scope, walk: Walk) -> DrawStep {
         let previous_rect = self.rect;
         let next_rect = cx.walk_turtle(walk);
-        if self.presentation == Presentation::Evidence
+        // Evidence and grid maps keep their whole-graph framing on resize.
+        let refit_on_resize =
+            self.presentation == Presentation::Evidence || self.graph.grid_layout();
+        if refit_on_resize
             && previous_rect.size != next_rect.size
             && !self.needs_fit
             && self.view == self.home_view()
