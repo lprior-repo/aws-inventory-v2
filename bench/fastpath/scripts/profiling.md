@@ -74,7 +74,7 @@ Use scheduler samples below to examine runnable delay.
 ```bash
 RUST_LOG=inventory_timing=trace NO_COLOR=1 "$bin" sweep --profile "$AWS_PROFILE" \
   >"$out/sweep.log" 2>&1
-python3 "$scripts/call_trace.py" "$out/sweep.log" "$out/events"
+cargo run --offline --locked --manifest-path bench/fastpath/trace-export/Cargo.toml -- "$out/sweep.log" "$out/events"
 ```
 
 Open events/timeline.html or analyze events/events.csv. Times use a monotonic
@@ -120,6 +120,7 @@ durability. The exporter checks the final attempt and store commit counts,
 rejects unpaired attempts, and excludes unrelated output. It requires a
 finished standalone sweep with a metrics line. Use the standalone PostgreSQL
 path and disable other logging targets.
+The offline exporter rejects logs above 256 MiB or 500,000 timing events.
 
 ## TCP and scheduler samples
 

@@ -1,0 +1,9 @@
+ancillary text that must not appear in the output
+time TRACE inventory_timing: kind="attempt" trace_id=4 attempt=1 start_us=2 service="ec2" operation="DescribeRegions" region="us-east-1" elapsed_us=9 ok=false
+time TRACE inventory_timing: kind="attempt" trace_id=4 attempt=2 start_us=12 service="ec2" operation="DescribeRegions" region="us-east-1" elapsed_us=9 ok=true dropped=false
+time TRACE inventory_timing: kind="call" trace_id=4 attempts=2 start_us=1 service="ec2" operation="DescribeRegions" region="us-east-1" elapsed_us=22 ok=true
+time TRACE inventory_timing: kind="page_commit" generation=1 rows=0 done=false start_us=26 service="ec2" operation="DescribeRegions" region="us-east-1" elapsed_us=9 ok=true
+time TRACE inventory_timing: kind="connect" wait_us=150 dns_us=20 tcp_us=60 tls_us=70 http2=false cached_dns=true ok=true
+time TRACE inventory_timing: kind="derived_empty" service="sfn" operation="ListStateMachineVersions" region="us-east-1" reason="no_state_machine_version"
+time TRACE inventory_timing: kind="listed_batch" service="ec2" operation="DescribeInstances" region="us-east-1"
+metrics api_attempts=2 store_commits=1
