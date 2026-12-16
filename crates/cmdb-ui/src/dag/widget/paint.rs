@@ -20,6 +20,7 @@ struct ExploreMark {
     stack: bool,
     expanded: bool,
     pinned: bool,
+    found: bool,
 }
 const NODE_FILL_HOVER: u32 = 0x222736;
 const NODE_FILL_SELECTED: u32 = 0x2b3142;
@@ -101,6 +102,9 @@ fn bezier_box(start: DVec2, control1: DVec2, control2: DVec2, end: DVec2) -> Lay
     }
 }
 
+/// Amber for the relationship the user selected; the palette's amber accent.
+const EDGE_CHOSEN: u32 = 0xf0b429;
+
 impl DagView {
     pub(super) fn paint(&mut self, cx: &mut Cx2d) {
         let visible = self.visible_world();
@@ -178,9 +182,16 @@ impl DagView {
                 .graph
                 .node(edge.to)
                 .is_some_and(|node| node.kind() == crate::dag::graph::NodeKind::Tag);
-            let color = if is_tag { 0x60bda5 } else { style };
+            let chosen = self.selected_edge == Some(slot);
+            let color = if chosen {
+                EDGE_CHOSEN
+            } else if is_tag {
+                0x60bda5
+            } else {
+                style
+            };
             let (alpha, on_path) = self.edge_emphasis(edge.from, edge.to);
-            let emphasized = on_path || self.edge_selected_or_hovered(edge.from, edge.to);
+            let emphasized = chosen || on_path || self.edge_selected_or_hovered(edge.from, edge.to);
             let glow = if on_path { self.focus_mix() } else { 0.0 };
             let paint = if emphasized || on_path {
                 mix_rgb(color, 0xe8edf7, glow * 0.45)
@@ -194,6 +205,8 @@ impl DagView {
             };
             let line_width = if overview && !emphasized {
                 0.8
+            } else if chosen {
+                style_width + 1.6 + glow * 0.9
             } else {
                 style_width + glow * 0.9
             };
@@ -336,6 +349,7 @@ impl DagView {
             stack: self.marks.stacks.contains_key(id),
             expanded: self.marks.expanded.contains(id),
             pinned: self.marks.pinned.contains(id),
+            found: self.marks.found.contains(id),
         }
     }
 
@@ -370,6 +384,25 @@ impl DagView {
         let left = f64::from(geometry.x);
         let top = f64::from(geometry.y);
         let right = left + f64::from(geometry.width);
+        if mark.found {
+            // A ring just outside the node: the find box's match.
+            let [r, g, b] = rgb(EXPANDED_MARK);
+            let rect = Rect {
+                pos: dvec2(left - 4.0, top - 4.0),
+                size: dvec2(
+                    f64::from(geometry.width) + 8.0,
+                    f64::from(geometry.height) + 8.0,
+                ),
+            };
+            self.draw_shape(
+                cx,
+                rect,
+                vec4(0.0, 0.0, 0.0, 0.0),
+                vec4(r, g, b, 1.0),
+                1.5,
+                6.0,
+            );
+        }
         if mark.expanded {
             let [r, g, b] = rgb(EXPANDED_MARK);
             let rect = Rect {

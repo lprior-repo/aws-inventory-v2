@@ -4,11 +4,12 @@
 //! double-click and Enter map onto the explorer's own operations here.
 
 use super::*;
-use crate::dag::widget::DagView;
+use crate::dag::widget::{DagEdgeAction, DagView};
 use crate::data::{Graph, Row};
 use crate::explore::canvas::{self, Marks, NodeAction, Totals};
+use crate::explore::panel::{self, LEGEND_ROWS, NEIGHBOUR_ROWS};
 use crate::explore::pending::Purpose;
-use crate::explore::{ExploreGraph, Hood, PageRequest};
+use crate::explore::{ExploreGraph, Hood, LegendRow, NeighbourRow, PageRequest, source_words};
 
 /// Trail crumbs the bar shows, most recent last.
 const CRUMBS: usize = 8;
@@ -16,6 +17,88 @@ const CRUMBS: usize = 8;
 const CRUMB_CHARS: usize = 18;
 /// Most selections the Back history keeps.
 const HISTORY_CAP: usize = 32;
+
+/// Window width from which the explorer panel opens by default.
+const EXPLORE_PANEL_BREAKPOINT: f64 = 1_280.0;
+
+const LEGEND_KIND_IDS: [&[LiveId]; LEGEND_ROWS] = [
+    ids!(legend_kind_0),
+    ids!(legend_kind_1),
+    ids!(legend_kind_2),
+    ids!(legend_kind_3),
+    ids!(legend_kind_4),
+    ids!(legend_kind_5),
+    ids!(legend_kind_6),
+    ids!(legend_kind_7),
+    ids!(legend_kind_8),
+    ids!(legend_kind_9),
+    ids!(legend_kind_10),
+    ids!(legend_kind_11),
+    ids!(legend_kind_12),
+    ids!(legend_kind_13),
+    ids!(legend_kind_14),
+    ids!(legend_kind_15),
+];
+const LEGEND_RELATION_IDS: [&[LiveId]; LEGEND_ROWS] = [
+    ids!(legend_relation_0),
+    ids!(legend_relation_1),
+    ids!(legend_relation_2),
+    ids!(legend_relation_3),
+    ids!(legend_relation_4),
+    ids!(legend_relation_5),
+    ids!(legend_relation_6),
+    ids!(legend_relation_7),
+    ids!(legend_relation_8),
+    ids!(legend_relation_9),
+    ids!(legend_relation_10),
+    ids!(legend_relation_11),
+    ids!(legend_relation_12),
+    ids!(legend_relation_13),
+    ids!(legend_relation_14),
+    ids!(legend_relation_15),
+];
+const NEIGHBOUR_ROW_IDS: [&[LiveId]; NEIGHBOUR_ROWS] = [
+    ids!(neighbour_row_0),
+    ids!(neighbour_row_1),
+    ids!(neighbour_row_2),
+    ids!(neighbour_row_3),
+    ids!(neighbour_row_4),
+    ids!(neighbour_row_5),
+    ids!(neighbour_row_6),
+    ids!(neighbour_row_7),
+    ids!(neighbour_row_8),
+    ids!(neighbour_row_9),
+    ids!(neighbour_row_10),
+    ids!(neighbour_row_11),
+];
+const NEIGHBOUR_LABEL_IDS: [&[LiveId]; NEIGHBOUR_ROWS] = [
+    ids!(neighbour_label_0),
+    ids!(neighbour_label_1),
+    ids!(neighbour_label_2),
+    ids!(neighbour_label_3),
+    ids!(neighbour_label_4),
+    ids!(neighbour_label_5),
+    ids!(neighbour_label_6),
+    ids!(neighbour_label_7),
+    ids!(neighbour_label_8),
+    ids!(neighbour_label_9),
+    ids!(neighbour_label_10),
+    ids!(neighbour_label_11),
+];
+const NEIGHBOUR_ADD_IDS: [&[LiveId]; NEIGHBOUR_ROWS] = [
+    ids!(neighbour_add_0),
+    ids!(neighbour_add_1),
+    ids!(neighbour_add_2),
+    ids!(neighbour_add_3),
+    ids!(neighbour_add_4),
+    ids!(neighbour_add_5),
+    ids!(neighbour_add_6),
+    ids!(neighbour_add_7),
+    ids!(neighbour_add_8),
+    ids!(neighbour_add_9),
+    ids!(neighbour_add_10),
+    ids!(neighbour_add_11),
+];
 
 const CRUMB_IDS: [&[LiveId]; CRUMBS] = [
     ids!(explore_crumb_0),
@@ -53,8 +136,194 @@ impl App {
 
     /// The drawn graph and its marks, while the explorer owns the canvas.
     pub(super) fn explore_drawn(&self) -> Option<(Graph, Marks)> {
-        self.explore_active()
-            .then(|| canvas::drawn(&self.explore.visible()))
+        self.explore_active().then(|| {
+            let (graph, mut marks) = canvas::drawn(&self.explore.visible());
+            marks.found = self.explore_find_matches().into_iter().collect();
+            (graph, marks)
+        })
+    }
+
+    /// Whether the side panel is open: the user's choice, else open from the
+    /// breakpoint width up.
+    pub(super) fn explore_panel_open(&self) -> bool {
+        self.explore_panel_pref
+            .unwrap_or(self.window_width >= EXPLORE_PANEL_BREAKPOINT)
+    }
+
+    /// Drawn resources the find box matches, in id order; empty while the box is empty.
+    fn explore_find_matches(&self) -> Vec<String> {
+        let query = self.explore_find_query.trim();
+        if query.is_empty() {
+            return Vec::new();
+        }
+        self.explore.find(query)
+    }
+
+    /// The edge the canvas has selected: its endpoints, relation and source.
+    fn explore_edge_detail(&self, cx: &mut Cx) -> Option<(String, String, String, String)> {
+        let widget = self.ui.widget(cx, ids!(dag));
+        let dag = widget.borrow::<DagView>()?;
+        let slot = dag.selected_edge()?;
+        dag.edge_detail(slot)
+    }
+
+    /// A resource's name, or its id when the explorer has no name for it.
+    fn explore_label(&self, id: &str) -> String {
+        let name = self.explore.name(id);
+        if name.is_empty() {
+            id.to_owned()
+        } else {
+            name.to_owned()
+        }
+    }
+
+    fn clear_explore_edge(&mut self, cx: &mut Cx) {
+        let widget = self.ui.widget(cx, ids!(dag));
+        if let Some(mut dag) = widget.borrow_mut::<DagView>() {
+            dag.select_edge(cx, None);
+        }
+    }
+
+    /// Drops the canvas and table selection; the inspector follows the table.
+    fn clear_explore_selection(&mut self, cx: &mut Cx) {
+        let widget = self.ui.widget(cx, ids!(dag));
+        if let Some(mut dag) = widget.borrow_mut::<DagView>() {
+            dag.clear_selection(cx);
+        }
+        if let Some(mut table) = self.table(cx).borrow_mut::<ResourceTable>() {
+            table.deselect_keeping_graph(cx);
+        }
+    }
+
+    /// After a legend press: the edge selection is dropped, and so is the node
+    /// selection when its kind is now hidden.
+    fn after_legend_toggle(&mut self, cx: &mut Cx) {
+        self.clear_explore_edge(cx);
+        if let Some(row) = self.selected_row(cx)
+            && !self.explore.selection_shown(&row.key)
+        {
+            self.clear_explore_selection(cx);
+        }
+        self.refresh(cx);
+    }
+
+    /// The side panel's actions: toggle, legend, neighbours, find and the edge card.
+    fn handle_explore_panel(&mut self, cx: &mut Cx, actions: &Actions) {
+        if self
+            .ui
+            .button(cx, ids!(explore_panel_toggle))
+            .clicked(actions)
+        {
+            self.explore_panel_pref = Some(!self.explore_panel_open());
+            self.refresh(cx);
+        }
+        if self
+            .ui
+            .button(cx, ids!(explore_neighbours_toggle))
+            .clicked(actions)
+        {
+            self.explore_neighbours_closed = !self.explore_neighbours_closed;
+            self.refresh(cx);
+        }
+        if self
+            .ui
+            .button(cx, ids!(explore_legend_toggle))
+            .clicked(actions)
+        {
+            self.explore_legend_closed = !self.explore_legend_closed;
+            self.refresh(cx);
+        }
+        if !self.explore_active() {
+            return;
+        }
+        let edge_clicked = self
+            .ui
+            .widget(cx, ids!(dag))
+            .filter_actions(actions)
+            .any(|item| item.cast::<DagEdgeAction>().slot.is_some());
+        if edge_clicked {
+            self.refresh(cx);
+        }
+        for (index, id) in LEGEND_KIND_IDS.iter().enumerate() {
+            if self.ui.button(cx, id).clicked(actions)
+                && let Some(row) = self.explore.legend().kinds.get(index).cloned()
+            {
+                self.explore.set_kind_hidden(&row.name, !row.hidden);
+                self.after_legend_toggle(cx);
+            }
+        }
+        for (index, id) in LEGEND_RELATION_IDS.iter().enumerate() {
+            if self.ui.button(cx, id).clicked(actions)
+                && let Some(row) = self.explore.legend().relations.get(index).cloned()
+            {
+                self.explore.set_relation_hidden(&row.name, !row.hidden);
+                self.after_legend_toggle(cx);
+            }
+        }
+        let selected = self.selected_row(cx);
+        let rows = selected
+            .as_ref()
+            .map(|row| self.explore.neighbour_rows(&row.key))
+            .unwrap_or_default();
+        for (index, id) in NEIGHBOUR_ADD_IDS.iter().enumerate() {
+            if self.ui.button(cx, id).clicked(actions)
+                && let Some(stack) = rows.get(index).and_then(|row| row.stack.clone())
+            {
+                self.explore_unfold(cx, &stack);
+            }
+        }
+        if self.ui.button(cx, ids!(neighbour_add_all)).clicked(actions) {
+            for stack in rows.iter().filter_map(|row| row.stack.clone()) {
+                if self.explore.at_limit() {
+                    break;
+                }
+                self.explore_unfold(cx, &stack);
+            }
+        }
+        if self.ui.button(cx, ids!(neighbour_expand)).clicked(actions)
+            && let Some(row) = selected
+        {
+            self.explore_expand(cx, row);
+        }
+        if let Some(text) = self.ui.text_input(cx, ids!(explore_find)).changed(actions) {
+            self.explore_find_query = text;
+            self.explore_find_at = None;
+            self.refresh(cx);
+        }
+        if self
+            .ui
+            .text_input(cx, ids!(explore_find))
+            .returned(actions)
+            .is_some()
+        {
+            let matches = self.explore_find_matches();
+            if let Some(index) = panel::next_match(matches.len(), self.explore_find_at) {
+                self.explore_find_at = Some(index);
+                if let Some(id) = matches.get(index).cloned() {
+                    self.clear_explore_edge(cx);
+                    self.explore_select(cx, &id);
+                    self.explore_centre_selected(cx);
+                }
+            }
+        }
+        if let Some((from, to, _, _)) = self.explore_edge_detail(cx) {
+            if self
+                .ui
+                .button(cx, ids!(edge_card_explore_from))
+                .clicked(actions)
+            {
+                self.clear_explore_edge(cx);
+                self.explore_select(cx, &from);
+            }
+            if self
+                .ui
+                .button(cx, ids!(edge_card_explore_to))
+                .clicked(actions)
+            {
+                self.clear_explore_edge(cx);
+                self.explore_select(cx, &to);
+            }
+        }
     }
 
     /// Opening Relationships. A resource the explorer already holds as its root keeps
@@ -389,6 +658,7 @@ impl App {
         {
             self.explore_open(cx, &id);
         }
+        self.handle_explore_panel(cx, actions);
         if !self.explore_active() {
             return;
         }
@@ -459,5 +729,157 @@ impl App {
         self.ui
             .label(cx, ids!(explore_trail_more))
             .set_visible(cx, more);
+        self.sync_explore_panel(cx, marks);
+    }
+
+    /// Fills the side panel: neighbour rows, legend rows, the edge card and the find
+    /// count. The panel itself shows only while the explorer owns the canvas.
+    fn sync_explore_panel(&mut self, cx: &mut Cx, marks: Option<&Marks>) {
+        let active = self.explore_active();
+        let shown = active && self.explore_panel_open() && !self.map_focus && !self.compact_layout;
+        self.ui
+            .widget(cx, ids!(explore_panel))
+            .set_visible(cx, shown);
+        if !active {
+            return;
+        }
+        let selected = self.selected_row(cx).map(|row| row.key);
+        let expanded = match (marks, selected.as_deref()) {
+            (Some(marks), Some(key)) => marks.expanded.contains(key),
+            _ => false,
+        };
+        let rows: Vec<NeighbourRow> = selected
+            .as_deref()
+            .map(|key| self.explore.neighbour_rows(key))
+            .unwrap_or_default();
+        let note = match (selected.is_some(), expanded, rows.is_empty()) {
+            (false, _, _) => "Select a resource to list its neighbours.".to_owned(),
+            (true, false, _) => "Not expanded yet. Expand it to load its neighbours.".to_owned(),
+            (true, true, true) => "No neighbours are loaded for this resource.".to_owned(),
+            (true, true, false) => format!("{} groups around this resource.", rows.len()),
+        };
+        self.ui.label(cx, ids!(neighbour_note)).set_text(cx, &note);
+        self.ui
+            .widget(cx, ids!(explore_neighbours))
+            .set_visible(cx, !self.explore_neighbours_closed);
+        self.ui
+            .widget(cx, ids!(explore_legend))
+            .set_visible(cx, !self.explore_legend_closed);
+        self.ui
+            .button(cx, ids!(neighbour_expand))
+            .set_visible(cx, selected.is_some() && !expanded);
+        self.ui
+            .button(cx, ids!(neighbour_add_all))
+            .set_visible(cx, !rows.is_empty());
+        for (index, row_id) in NEIGHBOUR_ROW_IDS.iter().enumerate() {
+            let row = rows.get(index);
+            self.ui.widget(cx, row_id).set_visible(cx, row.is_some());
+            if let Some(row) = row {
+                let partial = if row.partial { "+" } else { "" };
+                let text = format!(
+                    "{} {} · {}   {} of {}{partial}",
+                    row.arrow(),
+                    row.relation,
+                    panel::kind_label(&row.kind),
+                    row.shown,
+                    row.total
+                );
+                self.ui
+                    .label(cx, NEIGHBOUR_LABEL_IDS.get(index).copied().unwrap_or(&[]))
+                    .set_text(cx, &text);
+                let add = if row.stack.is_some() {
+                    "Add"
+                } else {
+                    "All shown"
+                };
+                self.ui
+                    .button(cx, NEIGHBOUR_ADD_IDS.get(index).copied().unwrap_or(&[]))
+                    .set_text(cx, add);
+                self.ui
+                    .button(cx, NEIGHBOUR_ADD_IDS.get(index).copied().unwrap_or(&[]))
+                    .set_visible(cx, true);
+            }
+        }
+        let more_groups = rows.len().saturating_sub(NEIGHBOUR_ROWS);
+        self.ui
+            .label(cx, ids!(neighbour_more))
+            .set_visible(cx, more_groups > 0);
+        if more_groups > 0 {
+            self.ui
+                .label(cx, ids!(neighbour_more))
+                .set_text(cx, &format!("+ {more_groups} more groups"));
+        }
+        let legend = self.explore.legend();
+        let kinds: Vec<LegendRow> = legend.kinds;
+        let relations: Vec<LegendRow> = legend.relations;
+        let extra_kinds = self.sync_legend_rows(cx, &kinds, &LEGEND_KIND_IDS, true);
+        let extra_relations = self.sync_legend_rows(cx, &relations, &LEGEND_RELATION_IDS, false);
+        let extra = extra_kinds.saturating_add(extra_relations);
+        self.ui
+            .label(cx, ids!(legend_more))
+            .set_visible(cx, extra > 0);
+        if extra > 0 {
+            self.ui
+                .label(cx, ids!(legend_more))
+                .set_text(cx, &format!("+ {extra} more"));
+        }
+        let detail = self.explore_edge_detail(cx);
+        self.ui
+            .widget(cx, ids!(edge_card))
+            .set_visible(cx, detail.is_some());
+        if let Some((from, to, relation, source)) = detail {
+            let text = format!(
+                "{} — {} → {}",
+                self.explore_label(&from),
+                relation,
+                self.explore_label(&to)
+            );
+            self.ui
+                .label(cx, ids!(edge_card_relation))
+                .set_text(cx, &text);
+            self.ui
+                .label(cx, ids!(edge_card_source))
+                .set_text(cx, source_words(&source));
+        }
+        let query = self.explore_find_query.trim().to_owned();
+        let count = if query.is_empty() {
+            String::new()
+        } else {
+            match self.explore_find_matches().len() {
+                0 => "No matches".to_owned(),
+                1 => "1 match".to_owned(),
+                n => format!("{n} matches · Enter to cycle"),
+            }
+        };
+        self.ui
+            .label(cx, ids!(explore_find_count))
+            .set_text(cx, &count);
+    }
+
+    /// Writes one legend section's rows; returns how many rows did not fit.
+    fn sync_legend_rows(
+        &mut self,
+        cx: &mut Cx,
+        rows: &[LegendRow],
+        ids: &[&[LiveId]],
+        kinds: bool,
+    ) -> usize {
+        for (index, id) in ids.iter().enumerate() {
+            let button = self.ui.button(cx, id);
+            match rows.get(index) {
+                Some(row) => {
+                    let name = if kinds {
+                        panel::kind_label(&row.name)
+                    } else {
+                        row.name.clone()
+                    };
+                    let hidden = if row.hidden { " · hidden" } else { "" };
+                    button.set_text(cx, &format!("{name} · {}{hidden}", row.count));
+                    button.set_visible(cx, true);
+                }
+                None => button.set_visible(cx, false),
+            }
+        }
+        rows.len().saturating_sub(ids.len())
     }
 }

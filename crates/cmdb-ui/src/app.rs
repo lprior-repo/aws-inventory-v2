@@ -50,6 +50,19 @@ pub struct App {
     compact_inspector_open: bool,
     #[rust]
     map_focus: bool,
+    /// The explorer panel's open state; `None` follows the window width.
+    #[rust]
+    explore_panel_pref: Option<bool>,
+    /// The find box's text and the match Enter last landed on.
+    #[rust]
+    explore_find_query: String,
+    #[rust]
+    explore_find_at: Option<usize>,
+    /// Whether the panel's Neighbours and Legend bodies are collapsed.
+    #[rust]
+    explore_neighbours_closed: bool,
+    #[rust]
+    explore_legend_closed: bool,
     #[rust]
     focus_search_after_draw: bool,
     #[rust]

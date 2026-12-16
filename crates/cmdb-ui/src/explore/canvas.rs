@@ -17,6 +17,8 @@ pub struct Marks {
     pub pinned: BTreeSet<String>,
     /// Folded member count of each stack node.
     pub stacks: BTreeMap<String, usize>,
+    /// Drawn nodes the find box matches; they get a ring.
+    pub found: BTreeSet<String>,
 }
 
 /// What a click, double-click or Enter on a drawn node asks for.

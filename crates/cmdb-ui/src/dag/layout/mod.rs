@@ -65,6 +65,8 @@ pub struct LayoutEdge {
     pub to: usize,
     pub back: bool,
     pub overlay: bool,
+    /// Index of this edge in the graph's edge list.
+    pub source: usize,
 }
 
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -235,6 +237,7 @@ fn collect_edges(graph: &DagGraph, node_count: usize, kept: &[bool]) -> (Vec<Lay
                 to: edge.to,
                 back: !keep,
                 overlay: edge.overlay,
+                source: index,
             });
         }
     }

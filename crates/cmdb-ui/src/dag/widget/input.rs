@@ -1,7 +1,7 @@
 use makepad_widgets::event::DigitId;
 use makepad_widgets::*;
 
-use super::{DagOpenAction, DagSelectAction, DagView, DragState};
+use super::{DagEdgeAction, DagOpenAction, DagSelectAction, DagView, DragState};
 use crate::dag::view::{ViewTransform, f32_of};
 
 const CLICK_SLOP: f64 = 4.0;
@@ -109,6 +109,14 @@ fn emit_open(view: &mut DagView, cx: &mut Cx) {
 
 fn select_single_tap(view: &mut DagView, cx: &mut Cx, abs: DVec2) {
     let node = hit_node(view, abs);
+    // A node wins over an edge; an edge click leaves the node selection as it is.
+    if node.is_none()
+        && let Some(slot) = view.edge_at(abs)
+    {
+        view.select_edge(cx, Some(slot));
+        cx.widget_action(view.uid, DagEdgeAction { slot: Some(slot) });
+        return;
+    }
     view.tap_id = node
         .and_then(|index| view.graph.node(index))
         .map(|node| node.id().to_owned());
@@ -150,6 +158,7 @@ fn update_hover(view: &mut DagView, cx: &mut Cx, abs: DVec2) {
 }
 
 fn select_node(view: &mut DagView, cx: &mut Cx, node: Option<usize>) {
+    view.select_edge(cx, None);
     if view.selection == node {
         return;
     }

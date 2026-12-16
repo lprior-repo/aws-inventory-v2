@@ -1,4 +1,5 @@
 mod anim;
+mod edge_hit;
 mod focus;
 mod frame_harness;
 #[cfg(test)]
@@ -99,6 +100,12 @@ pub struct DagSelectAction {
 }
 
 /// A double-click on a node: the explorer expands it or unfolds its stack.
+/// A click on a relationship curve: the drawn edge's index, see `DagView::edge_detail`.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct DagEdgeAction {
+    pub slot: Option<usize>,
+}
+
 #[derive(Clone, Debug, Default)]
 pub struct DagOpenAction {
     pub id: Option<String>,
@@ -147,6 +154,9 @@ pub struct DagView {
     view: ViewTransform,
     #[rust]
     selection: Option<usize>,
+    /// Index into the drawn edges of the selected relationship, if any.
+    #[rust]
+    selected_edge: Option<usize>,
     #[rust]
     hover: Option<usize>,
     #[rust]
@@ -384,6 +394,59 @@ impl DagView {
 
     pub fn selected_id(&self) -> Option<&str> {
         self.selected_node().map(DagNode::id)
+    }
+
+    /// The selected relationship's drawn index.
+    pub fn selected_edge(&self) -> Option<usize> {
+        self.selected_edge
+    }
+
+    /// Selects or clears a relationship; redraws only when it changes.
+    pub fn select_edge(&mut self, cx: &mut Cx, slot: Option<usize>) {
+        if self.selected_edge != slot {
+            self.selected_edge = slot;
+            self.redraw(cx);
+        }
+    }
+
+    /// From and to resource ids, relation and provenance of the drawn edge `slot`.
+    pub fn edge_detail(&self, slot: usize) -> Option<(String, String, String, String)> {
+        let layout = self.dag.edges().get(slot)?;
+        let edge = self.graph.edges().get(layout.source)?;
+        let from = self.graph.node(edge.from)?.id().to_owned();
+        let to = self.graph.node(edge.to)?.id().to_owned();
+        Some((from, to, edge.relation.clone(), edge.provenance.clone()))
+    }
+
+    /// The drawn edge under the window point `abs`, within six pixels of its curve.
+    pub fn edge_at(&self, abs: DVec2) -> Option<usize> {
+        let mut curves = Vec::new();
+        let mut slots = Vec::new();
+        for (slot, edge) in self.dag.edges().iter().enumerate() {
+            let (Some(from), Some(to)) = (self.dag.rect(edge.from), self.dag.rect(edge.to)) else {
+                continue;
+            };
+            let (start, end, _, bend) = self.edge_anchors(from, to);
+            let same_tier = (end.x - start.x).abs() < 1.0;
+            let control1 = dvec2(start.x + bend, start.y);
+            let control2 = dvec2(
+                if same_tier {
+                    end.x + bend
+                } else {
+                    end.x - bend
+                },
+                end.y,
+            );
+            // The anchors are already in window coordinates, as the painter draws them.
+            curves.push(edge_hit::EdgeCurve {
+                start,
+                control1,
+                control2,
+                end,
+            });
+            slots.push(slot);
+        }
+        edge_hit::nearest_edge(abs, &curves, 6.0).and_then(|index| slots.get(index).copied())
     }
 
     pub fn select_id(&mut self, cx: &mut Cx, id: &str) -> bool {

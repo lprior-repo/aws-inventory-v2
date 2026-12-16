@@ -7,12 +7,14 @@ pub mod canvas;
 mod fold;
 mod model;
 mod paging;
+pub mod panel;
 pub mod pending;
 
 pub use model::{
     ExploreGraph, GroupTotal, Hood, HoodEdge, HoodNode, Legend, LegendRow, Merge, NeighbourGroup,
     PageRequest, View, ViewEdge, ViewNode, source_words,
 };
+pub use panel::NeighbourRow;
 
 /// Most resources one explorer stores, folded or shown; stack nodes count too.
 pub const MAX_NODES: usize = 600;

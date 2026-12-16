@@ -397,6 +397,7 @@ script_mod! {
                                             explore_collapse := mod.widgets.InspectorAction{text: "Collapse"}
                                             explore_pin := mod.widgets.InspectorAction{text: "Pin"}
                                             explore_reset := mod.widgets.InspectorAction{text: "Start over"}
+                                            explore_panel_toggle := mod.widgets.InspectorAction{text: "Panel"}
                                         }
                                         explore_bar := View{
                                             width: Fill height: Fit
@@ -477,6 +478,10 @@ script_mod! {
                                             }
                                         }
                                     }
+                                    // The canvas and the explorer panel beside it.
+                                    explore_work := View{
+                                        width: Fill height: Fill
+                                        flow: Right spacing: 10
                                     // The canvas; the gesture hint sits over its bottom-left corner.
                                     View{
                                         width: Fill height: Fill new_batch: true
@@ -494,6 +499,254 @@ script_mod! {
                                                 draw_text.text_style: theme.font_body_s
                                             }
                                         }
+                                    }
+                                    // Side panel: neighbours of the selected node, then the legend,
+                                    // then find. Hidden in map focus, compact layout and when closed.
+                                    explore_panel := View{
+                                        width: 260 height: Fill
+                                        visible: false
+                                        flow: Down
+                                        padding: Inset{left: 10 right: 10 top: 8 bottom: 8}
+                                        show_bg: true
+                                        draw_bg.color: mod.tokens.surface_raised
+                                        ScrollYView{
+                                            width: Fill height: Fill
+                                            flow: Down spacing: 8
+                                            edge_card := View{
+                                                width: Fill height: Fit visible: false
+                                                flow: Down spacing: 4
+                                                edge_card_relation := Label{
+                                                    width: Fill height: Fit max_lines: 2 text_overflow: Ellipsis
+                                                    text: ""
+                                                    draw_text.color: mod.tokens.info
+                                                    draw_text.text_style: theme.font_bold
+                                                }
+                                                edge_card_source := Label{
+                                                    width: Fill height: Fit max_lines: 2 text_overflow: Ellipsis
+                                                    text: ""
+                                                    draw_text.color: mod.tokens.text_muted
+                                                    draw_text.text_style: theme.font_body_s
+                                                }
+                                                View{
+                                                    width: Fill height: Fit flow: Flow.Right{wrap: true} spacing: 6
+                                                    edge_card_explore_from := mod.widgets.InspectorAction{text: "Explore from"}
+                                                    edge_card_explore_to := mod.widgets.InspectorAction{text: "Explore to"}
+                                                }
+                                            }
+                                            explore_neighbours_toggle := mod.widgets.InspectorAction{text: "Neighbours"}
+                                            explore_neighbours := View{
+                                                width: Fill height: Fit flow: Down spacing: 4
+                                                neighbour_note := Label{
+                                                    width: Fill height: Fit max_lines: 2 text_overflow: Ellipsis
+                                                    text: ""
+                                                    draw_text.color: mod.tokens.text_muted
+                                                    draw_text.text_style: theme.font_body_s
+                                                }
+                                                neighbour_expand := mod.widgets.InspectorAction{text: "Expand" visible: false}
+                                                neighbour_row_0 := View{
+                                                    width: Fill height: Fit visible: false
+                                                    flow: Right spacing: 6
+                                                    align: Align{y: 0.5}
+                                                    neighbour_label_0 := Label{
+                                                        width: Fill height: Fit max_lines: 1 text_overflow: Ellipsis
+                                                        text: ""
+                                                        draw_text.color: mod.tokens.text_secondary
+                                                        draw_text.text_style: theme.font_body_s
+                                                    }
+                                                    neighbour_add_0 := mod.widgets.InspectorAction{text: "Add" visible: false}
+                                                }
+                                                neighbour_row_1 := View{
+                                                    width: Fill height: Fit visible: false
+                                                    flow: Right spacing: 6
+                                                    align: Align{y: 0.5}
+                                                    neighbour_label_1 := Label{
+                                                        width: Fill height: Fit max_lines: 1 text_overflow: Ellipsis
+                                                        text: ""
+                                                        draw_text.color: mod.tokens.text_secondary
+                                                        draw_text.text_style: theme.font_body_s
+                                                    }
+                                                    neighbour_add_1 := mod.widgets.InspectorAction{text: "Add" visible: false}
+                                                }
+                                                neighbour_row_2 := View{
+                                                    width: Fill height: Fit visible: false
+                                                    flow: Right spacing: 6
+                                                    align: Align{y: 0.5}
+                                                    neighbour_label_2 := Label{
+                                                        width: Fill height: Fit max_lines: 1 text_overflow: Ellipsis
+                                                        text: ""
+                                                        draw_text.color: mod.tokens.text_secondary
+                                                        draw_text.text_style: theme.font_body_s
+                                                    }
+                                                    neighbour_add_2 := mod.widgets.InspectorAction{text: "Add" visible: false}
+                                                }
+                                                neighbour_row_3 := View{
+                                                    width: Fill height: Fit visible: false
+                                                    flow: Right spacing: 6
+                                                    align: Align{y: 0.5}
+                                                    neighbour_label_3 := Label{
+                                                        width: Fill height: Fit max_lines: 1 text_overflow: Ellipsis
+                                                        text: ""
+                                                        draw_text.color: mod.tokens.text_secondary
+                                                        draw_text.text_style: theme.font_body_s
+                                                    }
+                                                    neighbour_add_3 := mod.widgets.InspectorAction{text: "Add" visible: false}
+                                                }
+                                                neighbour_row_4 := View{
+                                                    width: Fill height: Fit visible: false
+                                                    flow: Right spacing: 6
+                                                    align: Align{y: 0.5}
+                                                    neighbour_label_4 := Label{
+                                                        width: Fill height: Fit max_lines: 1 text_overflow: Ellipsis
+                                                        text: ""
+                                                        draw_text.color: mod.tokens.text_secondary
+                                                        draw_text.text_style: theme.font_body_s
+                                                    }
+                                                    neighbour_add_4 := mod.widgets.InspectorAction{text: "Add" visible: false}
+                                                }
+                                                neighbour_row_5 := View{
+                                                    width: Fill height: Fit visible: false
+                                                    flow: Right spacing: 6
+                                                    align: Align{y: 0.5}
+                                                    neighbour_label_5 := Label{
+                                                        width: Fill height: Fit max_lines: 1 text_overflow: Ellipsis
+                                                        text: ""
+                                                        draw_text.color: mod.tokens.text_secondary
+                                                        draw_text.text_style: theme.font_body_s
+                                                    }
+                                                    neighbour_add_5 := mod.widgets.InspectorAction{text: "Add" visible: false}
+                                                }
+                                                neighbour_row_6 := View{
+                                                    width: Fill height: Fit visible: false
+                                                    flow: Right spacing: 6
+                                                    align: Align{y: 0.5}
+                                                    neighbour_label_6 := Label{
+                                                        width: Fill height: Fit max_lines: 1 text_overflow: Ellipsis
+                                                        text: ""
+                                                        draw_text.color: mod.tokens.text_secondary
+                                                        draw_text.text_style: theme.font_body_s
+                                                    }
+                                                    neighbour_add_6 := mod.widgets.InspectorAction{text: "Add" visible: false}
+                                                }
+                                                neighbour_row_7 := View{
+                                                    width: Fill height: Fit visible: false
+                                                    flow: Right spacing: 6
+                                                    align: Align{y: 0.5}
+                                                    neighbour_label_7 := Label{
+                                                        width: Fill height: Fit max_lines: 1 text_overflow: Ellipsis
+                                                        text: ""
+                                                        draw_text.color: mod.tokens.text_secondary
+                                                        draw_text.text_style: theme.font_body_s
+                                                    }
+                                                    neighbour_add_7 := mod.widgets.InspectorAction{text: "Add" visible: false}
+                                                }
+                                                neighbour_row_8 := View{
+                                                    width: Fill height: Fit visible: false
+                                                    flow: Right spacing: 6
+                                                    align: Align{y: 0.5}
+                                                    neighbour_label_8 := Label{
+                                                        width: Fill height: Fit max_lines: 1 text_overflow: Ellipsis
+                                                        text: ""
+                                                        draw_text.color: mod.tokens.text_secondary
+                                                        draw_text.text_style: theme.font_body_s
+                                                    }
+                                                    neighbour_add_8 := mod.widgets.InspectorAction{text: "Add" visible: false}
+                                                }
+                                                neighbour_row_9 := View{
+                                                    width: Fill height: Fit visible: false
+                                                    flow: Right spacing: 6
+                                                    align: Align{y: 0.5}
+                                                    neighbour_label_9 := Label{
+                                                        width: Fill height: Fit max_lines: 1 text_overflow: Ellipsis
+                                                        text: ""
+                                                        draw_text.color: mod.tokens.text_secondary
+                                                        draw_text.text_style: theme.font_body_s
+                                                    }
+                                                    neighbour_add_9 := mod.widgets.InspectorAction{text: "Add" visible: false}
+                                                }
+                                                neighbour_row_10 := View{
+                                                    width: Fill height: Fit visible: false
+                                                    flow: Right spacing: 6
+                                                    align: Align{y: 0.5}
+                                                    neighbour_label_10 := Label{
+                                                        width: Fill height: Fit max_lines: 1 text_overflow: Ellipsis
+                                                        text: ""
+                                                        draw_text.color: mod.tokens.text_secondary
+                                                        draw_text.text_style: theme.font_body_s
+                                                    }
+                                                    neighbour_add_10 := mod.widgets.InspectorAction{text: "Add" visible: false}
+                                                }
+                                                neighbour_row_11 := View{
+                                                    width: Fill height: Fit visible: false
+                                                    flow: Right spacing: 6
+                                                    align: Align{y: 0.5}
+                                                    neighbour_label_11 := Label{
+                                                        width: Fill height: Fit max_lines: 1 text_overflow: Ellipsis
+                                                        text: ""
+                                                        draw_text.color: mod.tokens.text_secondary
+                                                        draw_text.text_style: theme.font_body_s
+                                                    }
+                                                    neighbour_add_11 := mod.widgets.InspectorAction{text: "Add" visible: false}
+                                                }
+                                                neighbour_more := Label{
+                                                    width: Fill height: Fit visible: false
+                                                    text: ""
+                                                    draw_text.color: mod.tokens.text_muted
+                                                    draw_text.text_style: theme.font_body_s
+                                                }
+                                                neighbour_add_all := mod.widgets.InspectorAction{text: "Add one page of each"}
+                                            }
+                                            explore_legend_toggle := mod.widgets.InspectorAction{text: "Legend"}
+                                            explore_legend := View{
+                                                width: Fill height: Fit flow: Down spacing: 4
+                                                legend_kind_0 := mod.widgets.InspectorAction{text: "" visible: false}
+                                                legend_kind_1 := mod.widgets.InspectorAction{text: "" visible: false}
+                                                legend_kind_2 := mod.widgets.InspectorAction{text: "" visible: false}
+                                                legend_kind_3 := mod.widgets.InspectorAction{text: "" visible: false}
+                                                legend_kind_4 := mod.widgets.InspectorAction{text: "" visible: false}
+                                                legend_kind_5 := mod.widgets.InspectorAction{text: "" visible: false}
+                                                legend_kind_6 := mod.widgets.InspectorAction{text: "" visible: false}
+                                                legend_kind_7 := mod.widgets.InspectorAction{text: "" visible: false}
+                                                legend_kind_8 := mod.widgets.InspectorAction{text: "" visible: false}
+                                                legend_kind_9 := mod.widgets.InspectorAction{text: "" visible: false}
+                                                legend_kind_10 := mod.widgets.InspectorAction{text: "" visible: false}
+                                                legend_kind_11 := mod.widgets.InspectorAction{text: "" visible: false}
+                                                legend_kind_12 := mod.widgets.InspectorAction{text: "" visible: false}
+                                                legend_kind_13 := mod.widgets.InspectorAction{text: "" visible: false}
+                                                legend_kind_14 := mod.widgets.InspectorAction{text: "" visible: false}
+                                                legend_kind_15 := mod.widgets.InspectorAction{text: "" visible: false}
+                                                legend_relation_0 := mod.widgets.InspectorAction{text: "" visible: false}
+                                                legend_relation_1 := mod.widgets.InspectorAction{text: "" visible: false}
+                                                legend_relation_2 := mod.widgets.InspectorAction{text: "" visible: false}
+                                                legend_relation_3 := mod.widgets.InspectorAction{text: "" visible: false}
+                                                legend_relation_4 := mod.widgets.InspectorAction{text: "" visible: false}
+                                                legend_relation_5 := mod.widgets.InspectorAction{text: "" visible: false}
+                                                legend_relation_6 := mod.widgets.InspectorAction{text: "" visible: false}
+                                                legend_relation_7 := mod.widgets.InspectorAction{text: "" visible: false}
+                                                legend_relation_8 := mod.widgets.InspectorAction{text: "" visible: false}
+                                                legend_relation_9 := mod.widgets.InspectorAction{text: "" visible: false}
+                                                legend_relation_10 := mod.widgets.InspectorAction{text: "" visible: false}
+                                                legend_relation_11 := mod.widgets.InspectorAction{text: "" visible: false}
+                                                legend_relation_12 := mod.widgets.InspectorAction{text: "" visible: false}
+                                                legend_relation_13 := mod.widgets.InspectorAction{text: "" visible: false}
+                                                legend_relation_14 := mod.widgets.InspectorAction{text: "" visible: false}
+                                                legend_relation_15 := mod.widgets.InspectorAction{text: "" visible: false}
+                                                legend_more := Label{
+                                                    width: Fill height: Fit visible: false
+                                                    text: ""
+                                                    draw_text.color: mod.tokens.text_muted
+                                                    draw_text.text_style: theme.font_body_s
+                                                }
+                                            }
+                                            Label{text: "Find" draw_text.color: mod.tokens.text draw_text.text_style: theme.font_bold}
+                                            explore_find := mod.widgets.FilterInput{width: Fill height: 30 empty_text: "Find a resource in the graph"}
+                                            explore_find_count := Label{
+                                                width: Fill height: Fit
+                                                text: ""
+                                                draw_text.color: mod.tokens.text_muted
+                                                draw_text.text_style: theme.font_body_s
+                                            }
+                                        }
+                                    }
                                     }
                                     // Status of the most recent load, dim, under the canvas.
                                     graph_counts := Label{

@@ -257,7 +257,7 @@ impl ExploreGraph {
         }
     }
 
-    fn drawn(&self, id: &str) -> bool {
+    pub(super) fn drawn(&self, id: &str) -> bool {
         self.shown_kind(id)
             .is_some_and(|kind| !self.hidden_kinds.contains(kind))
     }

@@ -1,0 +1,271 @@
+//! The explorer side panel's pure parts: one row per neighbour group with its true
+//! total, the rule that keeps a selection only while its kind is shown, and the
+//! wrap-around step of the find box.
+
+use super::model::{ExploreGraph, NeighbourGroup};
+
+/// Neighbour rows the panel shows; more groups read as a `+ n more groups` line.
+pub const NEIGHBOUR_ROWS: usize = 12;
+/// Legend rows per section; more kinds or relations read as a `+ n more` line.
+pub const LEGEND_ROWS: usize = 16;
+
+/// One neighbour group of the selected node, as the panel lists it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct NeighbourRow {
+    pub relation: String,
+    pub outgoing: bool,
+    pub kind: String,
+    /// The group's true size: the loader's total when a stack holds the group,
+    /// otherwise the members held.
+    pub total: usize,
+    /// Members of the group already drawn on the canvas.
+    pub shown: usize,
+    /// The total is a lower bound (the store's edge window was reached).
+    pub partial: bool,
+    /// The folded stack that holds the rest of the group, when there is one.
+    pub stack: Option<String>,
+}
+
+impl NeighbourRow {
+    /// The arrow for the group's direction from the selected node.
+    pub fn arrow(&self) -> &'static str {
+        if self.outgoing { "→" } else { "←" }
+    }
+
+    /// Members of the group that are not on the canvas.
+    pub fn off_canvas(&self) -> usize {
+        self.total.saturating_sub(self.shown)
+    }
+}
+
+impl ExploreGraph {
+    /// The selected node's neighbour groups with totals. Groups with the most members
+    /// off the canvas come first, so the rows that can grow lead; then relation and kind.
+    pub fn neighbour_rows(&self, id: &str) -> Vec<NeighbourRow> {
+        let mut rows: Vec<NeighbourRow> = self
+            .neighbours(id)
+            .into_iter()
+            .map(|group| self.neighbour_row(id, group))
+            .collect();
+        rows.sort_by(|a, b| {
+            b.off_canvas()
+                .cmp(&a.off_canvas())
+                .then_with(|| a.relation.cmp(&b.relation))
+                .then_with(|| a.kind.cmp(&b.kind))
+        });
+        rows
+    }
+
+    fn neighbour_row(&self, id: &str, group: NeighbourGroup) -> NeighbourRow {
+        let stack = self.stacks.iter().find(|(_, stack)| {
+            stack.root == id
+                && stack.relation == group.relation
+                && stack.outgoing == group.outgoing
+                && stack.kind == group.kind
+        });
+        let held = group.members.len();
+        let shown = group
+            .members
+            .iter()
+            .filter(|member| self.drawn(member.as_str()))
+            .count();
+        let (total, partial) = match stack {
+            Some((_, stack)) => (stack.total.unwrap_or(held).max(held), stack.partial),
+            None => (held, false),
+        };
+        NeighbourRow {
+            relation: group.relation,
+            outgoing: group.outgoing,
+            kind: group.kind,
+            total,
+            shown,
+            partial,
+            stack: stack.map(|(key, _)| key.clone()),
+        }
+    }
+
+    /// Whether the node `id` stays selected: it is drawn and its kind is not hidden.
+    pub fn selection_shown(&self, id: &str) -> bool {
+        self.nodes
+            .get(id)
+            .is_some_and(|node| !self.hidden_kinds.contains(&node.kind))
+    }
+}
+
+/// The kind's short friendly name, as the panel and the canvas label it.
+pub fn kind_label(kind: &str) -> String {
+    super::model::short_kind(kind)
+}
+
+/// The index the find box moves to on Enter: the next match, wrapping to the first.
+/// `None` when there are no matches.
+pub fn next_match(count: usize, current: Option<usize>) -> Option<usize> {
+    if count == 0 {
+        return None;
+    }
+    let next = current.map_or(0, |index| index.saturating_add(1));
+    next.checked_rem(count)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::data::GroupTotal;
+    use crate::explore::Hood;
+    use crate::explore::support::{fan, link, neighbourhood, node};
+
+    fn explored(hood: &Hood) -> ExploreGraph {
+        let mut graph = ExploreGraph::default();
+        graph.seed(hood);
+        graph
+    }
+
+    #[test]
+    fn given_group_folded_under_stack_when_rows_built_then_total_is_the_loader_total()
+    -> Result<(), String> {
+        let mut hood = fan("root", "n", "Instance", 2);
+        hood.totals = vec![GroupTotal {
+            relation: "uses".to_owned(),
+            outgoing: true,
+            kind: "Instance".to_owned(),
+            total: 30,
+        }];
+        let graph = explored(&hood);
+        let rows = graph.neighbour_rows("root");
+        let row = rows
+            .iter()
+            .find(|row| row.kind == "Instance")
+            .ok_or("no Instance group")?;
+        if row.total != 30 {
+            return Err(format!("total {} is not the loader total 30", row.total));
+        }
+        if row.stack.is_none() {
+            return Err("a folded group has no stack id".to_owned());
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn given_every_member_drawn_when_rows_built_then_total_is_held_and_shown_is_all()
+    -> Result<(), String> {
+        let hood = fan("root", "n", "Subnet", 3);
+        let graph = explored(&hood);
+        let row = graph
+            .neighbour_rows("root")
+            .into_iter()
+            .find(|row| row.kind == "Subnet")
+            .ok_or("no Subnet group")?;
+        if (row.total, row.shown, row.partial) != (3, 3, false) {
+            return Err(format!(
+                "got total {} shown {} partial {}",
+                row.total, row.shown, row.partial
+            ));
+        }
+        if row.arrow() != "→" {
+            return Err("an outgoing group should point right".to_owned());
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn given_groups_with_members_off_canvas_when_rows_built_then_the_largest_gap_leads()
+    -> Result<(), String> {
+        let mut hood = fan("root", "n", "Subnet", 2);
+        hood.nodes.push(node("i0", "Instance"));
+        hood.edges.push(link("root", "i0", "uses"));
+        hood.totals = vec![GroupTotal {
+            relation: "uses".to_owned(),
+            outgoing: true,
+            kind: "Instance".to_owned(),
+            total: 40,
+        }];
+        let graph = explored(&hood);
+        let rows = graph.neighbour_rows("root");
+        let first = rows.first().ok_or("no rows")?;
+        if first.kind != "Instance" || first.off_canvas() != 39 {
+            return Err(format!(
+                "first row is {} with {} off canvas",
+                first.kind,
+                first.off_canvas()
+            ));
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn given_hidden_kind_when_selection_checked_then_selection_is_not_shown() -> Result<(), String>
+    {
+        let hood = neighbourhood(
+            "root",
+            vec![node("root", "Root"), node("n0", "Subnet")],
+            vec![link("root", "n0", "uses")],
+        );
+        let mut graph = explored(&hood);
+        if !graph.selection_shown("n0") {
+            return Err("a shown node should stay selected".to_owned());
+        }
+        graph.set_kind_hidden("Subnet", true);
+        if graph.selection_shown("n0") {
+            return Err("a node of a hidden kind should lose its selection".to_owned());
+        }
+        if !graph.selection_shown("root") {
+            return Err("the root's kind is still shown".to_owned());
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn given_legend_toggles_when_read_then_rows_report_the_hidden_state() -> Result<(), String> {
+        let hood = neighbourhood(
+            "root",
+            vec![node("root", "Root"), node("n0", "Subnet")],
+            vec![link("root", "n0", "uses")],
+        );
+        let mut graph = explored(&hood);
+        graph.set_kind_hidden("Subnet", true);
+        graph.set_relation_hidden("uses", true);
+        let legend = graph.legend();
+        let kind = legend
+            .kinds
+            .iter()
+            .find(|row| row.name == "Subnet")
+            .ok_or("no Subnet row")?;
+        let relation = legend
+            .relations
+            .iter()
+            .find(|row| row.name == "uses")
+            .ok_or("no uses row")?;
+        if !(kind.hidden && relation.hidden) {
+            return Err("hidden kind and relation should read as hidden".to_owned());
+        }
+        graph.set_kind_hidden("Subnet", false);
+        graph.set_relation_hidden("uses", false);
+        let legend = graph.legend();
+        if legend
+            .kinds
+            .iter()
+            .chain(legend.relations.iter())
+            .any(|row| row.hidden)
+        {
+            return Err("shown again should clear the hidden state".to_owned());
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn given_matches_when_stepped_then_wraps_to_the_first() -> Result<(), String> {
+        if next_match(0, None).is_some() {
+            return Err("no matches should give no index".to_owned());
+        }
+        if next_match(3, None) != Some(0) {
+            return Err("the first Enter should land on the first match".to_owned());
+        }
+        if next_match(3, Some(1)) != Some(2) {
+            return Err("Enter should step to the next match".to_owned());
+        }
+        if next_match(3, Some(2)) != Some(0) {
+            return Err("Enter past the last match should wrap to the first".to_owned());
+        }
+        Ok(())
+    }
+}
