@@ -43,7 +43,7 @@ const QUEUE_TOGGLES: [(OutcomeFilter, &[LiveId]); 4] = [
 
 mod ring;
 mod ui;
-use ring::{OutcomeRing, Reveal, ring_fractions};
+use ring::{OutcomeRing, Reveal, compact_count, frame_needed, ring_fractions};
 pub use ui::script_mod;
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum OutcomeFilter {
@@ -639,7 +639,7 @@ impl OperationsPanel {
         let total = shown.map_or_else(
             || NO_FIGURE.to_owned(),
             |counts| {
-                grouped(
+                compact_count(
                     counts
                         .iter()
                         .fold(0, |sum, &count| sum.saturating_add(count)),
@@ -772,6 +772,11 @@ impl Widget for OperationsPanel {
             if let Some(mut list) = step.as_portal_list().borrow_mut() {
                 self.draw_queue(cx, &mut list);
             }
+        }
+        // Drawing only happens while the panel is on screen, so a reveal that
+        // started while hidden resumes here instead of waiting on a lost frame.
+        if frame_needed(self.reveal.is_some()) {
+            self.next_frame = cx.new_next_frame();
         }
         DrawStep::done()
     }

@@ -679,6 +679,34 @@ mod native_frame {
     }
 
     #[test]
+    fn given_an_active_animation_with_no_pending_frame_when_drawn_then_a_frame_is_requested() {
+        let mut ui = Scene::new();
+        ui.apply(1, Ok(report_with_outcomes(1, 2)));
+        {
+            let mut panel = ui.root.borrow_mut::<OperationsPanel>().expect("panel");
+            panel.next_frame = NextFrame::default();
+        }
+        ui.draw();
+        let panel = ui.root.borrow_mut::<OperationsPanel>().expect("panel");
+        assert!(panel.reveal.is_some());
+        assert_ne!(panel.next_frame, NextFrame::default());
+    }
+
+    #[test]
+    fn given_a_report_before_the_panel_is_drawn_then_the_clock_starts_at_the_first_frame() {
+        let mut ui = Scene::new();
+        ui.apply(1, Ok(report_with_outcomes(1, 2)));
+        {
+            let mut panel = ui.root.borrow_mut::<OperationsPanel>().expect("panel");
+            panel.tick(&mut ui.cx, 100.0);
+            assert_eq!(panel.displayed, Some([0; 6]), "no time has passed yet");
+            panel.tick(&mut ui.cx, 101.0);
+            assert!(panel.reveal.is_none());
+            assert_eq!(panel.displayed, Some([1, 2, 0, 0, 0, 0]));
+        }
+    }
+
+    #[test]
     fn given_a_refresh_with_unchanged_counts_then_no_reveal_runs() {
         let mut ui = Scene::new();
         ui.apply(1, Ok(report_with_outcomes(3, 0)));
