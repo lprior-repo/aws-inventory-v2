@@ -51,7 +51,10 @@ CONSTANTS
     MaxThrottleRetries, (* MAX_THROTTLE_RETRIES analogue (code: 8) *)
     MaxBackoff,         (* backoff sleep bound, ticks *)
     MaxAttempts,        (* max_attempts analogue *)
-    MaxTimeouts,        (* timeout exhaustion bound (code: 2) *)
+    MaxTimeouts,        (* timeouts budget before exhaustion.  The shipped
+                          cfg sets 1, so the model exhausts on the FIRST
+                          timeout; the code exhausts on the SECOND, at
+                          timeouts >= 2 (execution.rs:120). *)
     FenceOn,            (* FALSE: throttle skips the epoch fence *)
     SampleEpoch,        (* "BeforeCas" | "Atomic" *)
     CutStoreMode,       (* "Store" | "Update" *)
@@ -503,8 +506,10 @@ AttemptTransientEnd(w) ==
                    outcome, pending_throttle, fenced, cut_candidate, cut_inflight, throttles_left,
                    timeouts_left, pace_left, dropped>>
 
-(** Timeout: attempts and timeouts budgets (test_timeout_retries_are_bounded:
-    exhausted after 2 timeouts even when attempts remain). **)
+(** Timeout: attempts and timeouts budgets.  The code exhausts after 2
+    timeouts even when attempts remain (test_timeout_retries_are_bounded,
+    execution.rs:120); the shipped cfg's MaxTimeouts = 1 exhausts one
+    timeout earlier. **)
 AttemptTimeoutEnd(w) ==
     /\ phase[w] = "Fly"
     /\ outcome[w] = "Timeout"
@@ -633,6 +638,15 @@ AdmissionTagAligned ==
     SampleEpoch = "Atomic" =>
         \A w \in WORKERS : phase[w] = "Fly" => wtag[w] = admit_gen[w]
 
+(** Under "BeforeCas" a request can sample the epoch before a cut and still
+    be admitted after it, carrying a stale tag.  Its throttle then fails the
+    fence CAS (ThrottleStale) and the cut it witnessed is lost: the stale
+    permit is never fenced.  Falsifiable only under "BeforeCas"; vacuous
+    under "Atomic", where AdmitCas re-samples wtag to the admission epoch. **)
+StaleTagFenced ==
+    SampleEpoch = "BeforeCas" =>
+        \A w \in WORKERS : (wtag[w] # admit_gen[w]) => fenced[w]
+
 (**** Liveness. ****)
 
 AllRequestsDone == \A w \in WORKERS : <>(phase[w] = "Done")
@@ -683,7 +697,7 @@ THEOREM spec_invariants ==
 THEOREM spec_fencing ==
     SPECIFICATION =>
         []( CutsFenced /\ OneCutPerGeneration /\ CutMonotone
-            /\ AdmissionTagAligned )
+            /\ AdmissionTagAligned /\ StaleTagFenced )
 
 THEOREM spec_liveness == SPECIFICATION =>
     (AllRequestsDone /\ WaitersAdmitted /\ ThrottleChainProgress)
