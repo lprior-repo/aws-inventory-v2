@@ -280,8 +280,12 @@ mod tests {
         let mut graph = DagGraph::default();
         let styled = graph.add_node_styled(NodeKind::Other, "a", "Subnet\nAWS::EC2", 0x55d9cb);
         let plain = graph.add_node(NodeKind::Ec2, "b", "Instance");
-        let styled_accent = styled.and_then(|index| graph.node(index)).map(|node| node.accent());
-        let plain_accent = plain.and_then(|index| graph.node(index)).map(|node| node.accent());
+        let styled_accent = styled
+            .and_then(|index| graph.node(index))
+            .map(|node| node.accent());
+        let plain_accent = plain
+            .and_then(|index| graph.node(index))
+            .map(|node| node.accent());
         assert_eq!(styled_accent, Some(0x55d9cb));
         assert_eq!(plain_accent, Some(NodeKind::Ec2.accent()));
     }
