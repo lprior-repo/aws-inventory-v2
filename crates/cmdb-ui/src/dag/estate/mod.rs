@@ -12,13 +12,16 @@ mod tests;
 use makepad_widgets::*;
 
 use self::model::EstateModel;
-use crate::dag::motion::{Camera, MAX_STEP};
+use crate::dag::motion::{Camera, Fade, MAX_STEP};
 use crate::dag::view::{MIN_SCALE, ViewTransform};
-use crate::dag::widget::{DrawDagLine, DrawDagNode};
+use crate::dag::widget::paint_style::advance_phase;
+use crate::dag::widget::{DrawDagGrid, DrawDagLine, DrawDagNode};
 use crate::data::Estate;
 
 /// Screen pixels of the estate a drag or zoom always leaves visible.
 const PAN_KEEP: f64 = 64.0;
+/// Hover highlight fade-in rate (1/s), as in the relationship graph.
+const HOVER_RATE: f64 = 18.0;
 
 script_mod! {
     use mod.prelude.widgets.*
@@ -28,7 +31,7 @@ script_mod! {
     mod.widgets.EstateMap = set_type_default() do mod.widgets.EstateMapBase{
         width: Fill
         height: Fill
-        draw_bg +: { color: #071522 }
+        draw_bg: mod.draw.DrawDagGrid{ color: #071522 }
         draw_dot: mod.draw.DrawDagNode{ draw_depth: 2.1 }
         draw_line: mod.draw.DrawDagLine{ draw_depth: 1.9 }
         draw_dot +: { draw_depth: 2.1 }
@@ -75,7 +78,7 @@ pub struct EstateMap {
     layout: Layout,
     #[redraw]
     #[live]
-    draw_bg: DrawColor,
+    draw_bg: DrawDagGrid,
     #[live]
     draw_dot: DrawDagNode,
     #[live]
@@ -112,8 +115,12 @@ pub struct EstateMap {
     /// change only.
     #[rust]
     lit: Vec<bool>,
+    /// Hover highlight fade, 0 (no hover) to 1 (fully lit).
     #[rust]
-    tap_key: Option<String>,
+    hover_fade: Fade,
+    /// Wrapping flow phase shared by every lit edge, stepped by the tick.
+    #[rust]
+    flow_phase: f32,
     /// The view still frames the whole estate (no pan or zoom since the last
     /// fit), so a resize re-fits instead of keeping a stale crop.
     #[rust]
@@ -161,6 +168,7 @@ impl EstateMap {
         self.model = EstateModel::build_with_fingerprint(estate, fingerprint);
         self.lit = vec![false; self.model.layout().node_count()];
         self.hover = None;
+        self.hover_fade = Fade::default();
         self.drag = None;
         self.selected = selected.and_then(|key| self.model.index_of(&key));
         self.camera.stop();
@@ -205,6 +213,7 @@ impl EstateMap {
         self.reduced_motion = reduced;
         if reduced {
             self.camera.stop();
+            self.hover_fade.value = self.hover_fade.target;
             self.next_frame = NextFrame::default();
             self.last_tick = None;
             self.redraw(cx);
@@ -248,17 +257,36 @@ impl EstateMap {
             .last_tick
             .map_or(1.0 / 60.0, |last| (time - last).clamp(0.0, MAX_STEP));
         self.last_tick = Some(time);
-        if self.camera.is_active() {
+        let moving = self.camera.is_active();
+        if moving {
             let stepped = self.camera.step(self.view, self.map_rect, dt);
             self.view = self.bounded(stepped);
             self.hover_at_pointer();
+        }
+        let flowing = self.flow_active();
+        if flowing {
+            self.flow_phase = advance_phase(self.flow_phase, dt);
+        }
+        self.hover_fade.step(HOVER_RATE, dt);
+        let fading = !self.hover_fade.settled();
+        if moving || flowing || fading {
             self.redraw(cx);
         }
-        if self.camera.is_active() {
+        if self.camera.is_active() || flowing || fading {
             self.kick(cx);
         } else {
             self.last_tick = None;
         }
+    }
+
+    /// Whether a lit dot has edges to carry flow. Only then does the tick run
+    /// the flow phase; reduced motion never flows.
+    fn flow_active(&self) -> bool {
+        !self.reduced_motion
+            && [self.selected, self.hover]
+                .into_iter()
+                .flatten()
+                .any(|node| self.model.layout().degree(node) > 0)
     }
 
     fn set_hover(&mut self, cx: &mut Cx, node: Option<usize>) {
@@ -271,6 +299,9 @@ impl EstateMap {
             MouseCursor::Grab
         });
         self.redraw(cx);
+        if !self.hover_fade.settled() {
+            self.kick(cx);
+        }
     }
 
     /// Hover `node` and light its neighbourhood; returns whether it changed.
@@ -280,6 +311,13 @@ impl EstateMap {
         }
         relight(&mut self.lit, self.model.layout(), self.hover, node);
         self.hover = node;
+        self.hover_fade = match node {
+            None => Fade::default(),
+            Some(_) => Fade {
+                value: if self.reduced_motion { 1.0 } else { 0.0 },
+                target: 1.0,
+            },
+        };
         true
     }
 

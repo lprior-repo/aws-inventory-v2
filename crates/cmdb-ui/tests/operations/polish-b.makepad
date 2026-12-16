@@ -9,3 +9,7 @@ sleep_frames 8
 click path=open_resource_graph
 sleep_frames 60
 snapshot polish-graph
+click path=estate_tab
+sleep_frames 90
+snapshot polish-estate
+click path=table_tab
