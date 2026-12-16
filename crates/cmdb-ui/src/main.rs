@@ -1,6 +1,6 @@
 pub use makepad_widgets;
 
-use cmdb_ui::{dag, data, frame_harness, investigate, operations};
+use cmdb_ui::{dag, data, explore, frame_harness, investigate, operations};
 use makepad_widgets::*;
 
 mod app;

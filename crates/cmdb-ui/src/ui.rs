@@ -391,7 +391,7 @@ script_mod! {
                                             map_focus := mod.widgets.InspectorAction{text: "Map focus"}
                                             map_gesture_hint := Label{
                                                 width: Fit height: Fit
-                                                text: "Drag to pan · Scroll to zoom · Double-click to focus"
+                                                text: "Drag to pan · Scroll to zoom · Double-click to expand · Shift double-click to focus"
                                                 draw_text.color: mod.tokens.text_muted
                                                 draw_text.text_style: theme.font_body_s
                                             }
@@ -403,6 +403,42 @@ script_mod! {
                                             text: ""
                                             draw_text.color: mod.tokens.text_secondary
                                             draw_text.text_style: theme.font_body_s
+                                        }
+                                        explore_bar := View{
+                                            width: Fill height: Fit
+                                            flow: Flow.Right{wrap: true} spacing: 6
+                                            align: Align{y: 0.5}
+                                            explore_expand := mod.widgets.InspectorAction{text: "Expand"}
+                                            explore_collapse := mod.widgets.InspectorAction{text: "Collapse"}
+                                            explore_pin := mod.widgets.InspectorAction{text: "Pin"}
+                                            explore_reset := mod.widgets.InspectorAction{text: "Start over"}
+                                            explore_status := Label{
+                                                width: Fit height: Fit
+                                                max_lines: 1
+                                                text_overflow: Ellipsis
+                                                text: ""
+                                                draw_text.color: mod.tokens.text_secondary
+                                                draw_text.text_style: theme.font_body_s
+                                            }
+                                            explore_trail := View{
+                                                width: Fit height: Fit
+                                                flow: Flow.Right{wrap: true} spacing: 4
+                                                align: Align{y: 0.5}
+                                                explore_back := mod.widgets.InspectorAction{text: "Step back"}
+                                                explore_trail_more := Label{
+                                                    width: Fit height: Fit
+                                                    text: "…" visible: false
+                                                    draw_text.color: mod.tokens.text_muted
+                                                }
+                                                explore_crumb_0 := mod.widgets.InspectorAction{text: "" visible: false}
+                                                explore_crumb_1 := mod.widgets.InspectorAction{text: "" visible: false}
+                                                explore_crumb_2 := mod.widgets.InspectorAction{text: "" visible: false}
+                                                explore_crumb_3 := mod.widgets.InspectorAction{text: "" visible: false}
+                                                explore_crumb_4 := mod.widgets.InspectorAction{text: "" visible: false}
+                                                explore_crumb_5 := mod.widgets.InspectorAction{text: "" visible: false}
+                                                explore_crumb_6 := mod.widgets.InspectorAction{text: "" visible: false}
+                                                explore_crumb_7 := mod.widgets.InspectorAction{text: "" visible: false}
+                                            }
                                         }
                                         analysis_strip := RoundedView{
                                             width: Fill height: Fit

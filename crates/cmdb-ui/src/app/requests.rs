@@ -91,6 +91,13 @@ impl App {
         if self.shutting_down {
             return false;
         }
+        // The explorer owns the canvas: selecting inside it moves the inspector
+        // and leaves the graph where it is.
+        if self.explore_active() {
+            let changed = self.explore_select_row(cx, row);
+            self.refresh(cx);
+            return changed;
+        }
         let result = if self.view_mode == ViewMode::Graph && self.topology_graph().is_some() {
             Ok(())
         } else {
@@ -129,7 +136,7 @@ impl App {
         changed
     }
 
-    fn enqueue_expansion(&self, row: &crate::data::Row) -> Result<(), String> {
+    pub(super) fn enqueue_expansion(&self, row: &crate::data::Row) -> Result<(), String> {
         let request = inventory_read::model::GraphNode {
             account: row.account.clone(),
             region: row.region.clone(),

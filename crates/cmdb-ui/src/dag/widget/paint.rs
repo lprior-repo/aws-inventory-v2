@@ -9,6 +9,18 @@ use crate::dag::view::{LABEL_MIN_SCALE, f32_of};
 use makepad_widgets::*;
 
 const NODE_FILL: u32 = 0x1b1e27;
+/// Teal dot on an expanded node; the rail's accent.
+const EXPANDED_MARK: u32 = 0x55d9cb;
+/// Amber pin on a pinned node.
+const PIN_MARK: u32 = 0xf0b429;
+
+/// The explorer marks one drawn node carries.
+#[derive(Clone, Copy, Debug, Default)]
+struct ExploreMark {
+    stack: bool,
+    expanded: bool,
+    pinned: bool,
+}
 const NODE_FILL_HOVER: u32 = 0x222736;
 const NODE_FILL_SELECTED: u32 = 0x2b3142;
 const FALLBACK_ACCENT: u32 = 0x8f98a8;
@@ -271,6 +283,10 @@ impl DagView {
                 if halo > 0.0 {
                     self.paint_halo(cx, geometry, style.stroke, halo);
                 }
+                let mark = self.explore_mark(index);
+                if mark.stack {
+                    self.paint_stack_cards(cx, geometry, style.stroke);
+                }
                 let (fill, border, border_size, radius) =
                     if overview && !self.node_emphasized(index) {
                         let accent = self
@@ -305,9 +321,97 @@ impl DagView {
                         size: dvec2(f64::from(geometry.width), f64::from(geometry.height)),
                     },
                 );
+                self.paint_explore_marks(cx, geometry, mark);
             }
         }
         self.draw_node.end_many_instances(cx);
+    }
+
+    /// The explorer marks of the node at `index`; a node with no mark gets none.
+    fn explore_mark(&self, index: usize) -> ExploreMark {
+        let Some(id) = self.graph.node(index).map(|node| node.id()) else {
+            return ExploreMark::default();
+        };
+        ExploreMark {
+            stack: self.marks.stacks.contains_key(id),
+            expanded: self.marks.expanded.contains(id),
+            pinned: self.marks.pinned.contains(id),
+        }
+    }
+
+    /// Two outline cards behind a folded stack, stepping up and right, so a
+    /// stack reads as more than one node.
+    fn paint_stack_cards(&mut self, cx: &mut Cx2d, geometry: NodeGeometry, stroke: u32) {
+        let [sr, sg, sb] = rgb(stroke);
+        let [fr, fg, fb] = rgb(NODE_FILL);
+        for step in [2.0_f32, 1.0] {
+            let offset = 4.0 * step;
+            let rect = Rect {
+                pos: dvec2(
+                    f64::from(geometry.x + offset),
+                    f64::from(geometry.y - offset),
+                ),
+                size: dvec2(f64::from(geometry.width), f64::from(geometry.height)),
+            };
+            self.draw_shape(
+                cx,
+                rect,
+                vec4(fr, fg, fb, 1.0),
+                vec4(sr, sg, sb, 0.55),
+                1.0,
+                geometry.radius,
+            );
+        }
+    }
+
+    /// A 5px teal dot for an expanded node and an amber pin for a pinned one, both in
+    /// the node's top-right corner.
+    fn paint_explore_marks(&mut self, cx: &mut Cx2d, geometry: NodeGeometry, mark: ExploreMark) {
+        let left = f64::from(geometry.x);
+        let top = f64::from(geometry.y);
+        let right = left + f64::from(geometry.width);
+        if mark.expanded {
+            let [r, g, b] = rgb(EXPANDED_MARK);
+            let rect = Rect {
+                pos: dvec2(right - 9.0, top + 5.0),
+                size: dvec2(5.0, 5.0),
+            };
+            self.draw_shape(
+                cx,
+                rect,
+                vec4(r, g, b, 1.0),
+                vec4(0.0, 0.0, 0.0, 0.0),
+                0.0,
+                2.5,
+            );
+        }
+        if mark.pinned {
+            let [r, g, b] = rgb(PIN_MARK);
+            let head = Rect {
+                pos: dvec2(right - 15.0, top + 3.0),
+                size: dvec2(7.0, 3.0),
+            };
+            let stem = Rect {
+                pos: dvec2(right - 13.0, top + 6.0),
+                size: dvec2(3.0, 8.0),
+            };
+            self.draw_shape(
+                cx,
+                head,
+                vec4(r, g, b, 1.0),
+                vec4(0.0, 0.0, 0.0, 0.0),
+                0.0,
+                1.0,
+            );
+            self.draw_shape(
+                cx,
+                stem,
+                vec4(r, g, b, 1.0),
+                vec4(0.0, 0.0, 0.0, 0.0),
+                0.0,
+                1.0,
+            );
+        }
     }
 
     /// Glow strength of a node: the selection at full strength, a hovered

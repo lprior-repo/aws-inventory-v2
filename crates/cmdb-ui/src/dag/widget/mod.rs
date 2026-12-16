@@ -13,6 +13,7 @@ pub(crate) mod text_fit;
 use makepad_widgets::*;
 
 use crate::data::Graph as DataGraph;
+use crate::explore::canvas::Marks;
 
 use super::builder;
 use super::graph::{DagGraph, DagNode};
@@ -94,6 +95,12 @@ script_mod! {
 
 #[derive(Clone, Debug, Default)]
 pub struct DagSelectAction {
+    pub id: Option<String>,
+}
+
+/// A double-click on a node: the explorer expands it or unfolds its stack.
+#[derive(Clone, Debug, Default)]
+pub struct DagOpenAction {
     pub id: Option<String>,
 }
 
@@ -179,6 +186,9 @@ pub struct DagView {
     /// that flow has ended.
     #[rust]
     burst_age: Option<f64>,
+    /// Explorer marks painted on top of the nodes: expanded, pinned, folded counts.
+    #[rust]
+    marks: Marks,
 }
 
 #[derive(Script, ScriptHook, Debug)]
@@ -258,6 +268,24 @@ impl DagView {
         self.apply_dag(cx, dag, mode);
     }
 
+    /// The explorer's drawn graph. `keep_camera` leaves the view where it is
+    /// after a merge; a new seed reframes the graph.
+    pub fn set_explored(
+        &mut self,
+        cx: &mut Cx,
+        source: &DataGraph,
+        marks: Marks,
+        keep_camera: bool,
+    ) {
+        self.apply_dag_with(
+            cx,
+            builder::from_relationship_graph(source),
+            Presentation::Relationships,
+            marks,
+            keep_camera,
+        );
+    }
+
     pub fn set_graph(&mut self, cx: &mut Cx, source: &DataGraph) {
         if builder::relationship_first(source) {
             self.apply_dag(
@@ -294,10 +322,22 @@ impl DagView {
     }
 
     fn apply_dag(&mut self, cx: &mut Cx, graph: DagGraph, mode: Presentation) {
-        if self.presentation == mode && self.graph == graph {
+        self.apply_dag_with(cx, graph, mode, Marks::default(), false);
+    }
+
+    fn apply_dag_with(
+        &mut self,
+        cx: &mut Cx,
+        graph: DagGraph,
+        mode: Presentation,
+        marks: Marks,
+        keep_camera: bool,
+    ) {
+        if self.presentation == mode && self.graph == graph && self.marks == marks {
             return;
         }
         self.presentation = mode;
+        self.marks = marks;
         self.relationship_labels = if mode.relationships() {
             relation_labels(&graph, &vec![true; graph.nodes().len()])
         } else {
@@ -326,7 +366,9 @@ impl DagView {
         } else {
             self.resolve_focus();
         }
-        if reframe && self.dag.node_count() > 0 {
+        if keep_camera && reframe && self.dag.node_count() > 0 {
+            // A merge keeps the camera; the layout moved, the view did not.
+        } else if reframe && self.dag.node_count() > 0 {
             self.glide_home(cx);
         } else {
             self.camera.stop();

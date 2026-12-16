@@ -22,6 +22,7 @@ impl MatchEvent for App {
         self.handle_detail_links(cx, actions);
         self.handle_inspector_actions(cx, actions);
         self.handle_graph_controls(cx, actions);
+        self.handle_explore_actions(cx, actions);
         if self.view_mode == ViewMode::Graph && self.topology_graph().is_none() {
             if self.ui.button(cx, ids!(map_back)).clicked(actions)
                 && let Some(previous) = self.map_history.pop_back()
@@ -88,7 +89,7 @@ impl App {
         self.comparison_path_queued = false;
         self.set_view_mode(cx, ViewMode::Graph);
         self.sync_view(cx);
-        self.request_expansion(cx);
+        self.explore_seed_selected(cx);
     }
 
     /// A header click cycles that column's sort and captions every sortable header.
@@ -375,6 +376,14 @@ impl App {
         };
         if let Some(id) = id {
             self.select_graph_resource(cx, &id);
+        } else if self.explore_active() {
+            let changed = self
+                .table(cx)
+                .borrow_mut::<ResourceTable>()
+                .is_some_and(|mut table| table.deselect_keeping_graph(cx));
+            if changed {
+                self.refresh(cx);
+            }
         } else if self.topology_graph().is_none() {
             let changed = self
                 .table(cx)
@@ -470,6 +479,18 @@ impl App {
         // Escape leaves the resource search, so the table takes the plain keys next.
         if key.key_code == KeyCode::Escape && self.ui.widget(cx, ids!(search_input)).key_focus(cx) {
             cx.set_key_focus(Area::Empty);
+            return;
+        }
+        // Enter on a node the canvas has selected expands it (or unfolds a stack).
+        if self.view_mode == ViewMode::Graph
+            && matches!(key.key_code, KeyCode::ReturnKey | KeyCode::NumpadEnter)
+            && !key.modifiers.control
+            && !key.modifiers.logo
+            && !cx.key_focus_takes_text()
+        {
+            if let Some(id) = self.explore_selected_id(cx) {
+                self.explore_open(cx, &id);
+            }
             return;
         }
         if self.view_mode != ViewMode::Table || key.modifiers.control || key.modifiers.logo {

@@ -368,6 +368,31 @@ impl ExploreGraph {
         &self.trail
     }
 
+    /// Drops the newest trail entry and returns the one now newest, which the
+    /// caller selects. Nothing is dropped below one entry.
+    pub fn step_back(&mut self) -> Option<String> {
+        if self.trail.len() < 2 {
+            return None;
+        }
+        self.trail.pop();
+        self.trail.last().cloned()
+    }
+
+    /// Whether `id` is a stored resource or stack, folded or drawn.
+    pub fn contains(&self, id: &str) -> bool {
+        self.stored(id)
+    }
+
+    /// The resource the explorer was seeded from.
+    pub fn root(&self) -> Option<&str> {
+        self.root.as_deref()
+    }
+
+    /// Name of a stored resource; empty when it is not stored.
+    pub fn name(&self, id: &str) -> &str {
+        self.name_of(id)
+    }
+
     pub fn set_kind_hidden(&mut self, kind: &str, hidden: bool) {
         if hidden {
             self.hidden_kinds.insert(kind.to_owned());

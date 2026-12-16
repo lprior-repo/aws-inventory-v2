@@ -1,0 +1,373 @@
+//! The explorer in the Relationships view. It holds the accumulated graph: a
+//! resource's neighbourhood is seeded when Relationships opens, and each expand
+//! merges the loader's answer in place. Plain clicks only select; the controls,
+//! double-click and Enter map onto the explorer's own operations here.
+
+use super::*;
+use crate::dag::widget::DagView;
+use crate::data::{Graph, Row};
+use crate::explore::canvas::{self, Marks, NodeAction, Totals};
+use crate::explore::{ExploreGraph, Hood};
+
+/// Trail crumbs the bar shows, most recent last.
+const CRUMBS: usize = 8;
+/// Characters a crumb keeps before it is cut with an ellipsis.
+const CRUMB_CHARS: usize = 18;
+/// Most selections the Back history keeps.
+const HISTORY_CAP: usize = 32;
+
+const CRUMB_IDS: [&[LiveId]; CRUMBS] = [
+    ids!(explore_crumb_0),
+    ids!(explore_crumb_1),
+    ids!(explore_crumb_2),
+    ids!(explore_crumb_3),
+    ids!(explore_crumb_4),
+    ids!(explore_crumb_5),
+    ids!(explore_crumb_6),
+    ids!(explore_crumb_7),
+];
+
+/// A graph load the explorer asked for, and what it does with the answer.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(super) enum ExploreRequest {
+    /// Opening Relationships: the answer replaces the explorer.
+    Seed(String),
+    /// An explicit expand: the answer merges into the explorer.
+    Expand(String),
+}
+
+impl ExploreRequest {
+    fn root(&self) -> &str {
+        match self {
+            Self::Seed(root) | Self::Expand(root) => root,
+        }
+    }
+}
+
+/// An answer the explorer takes: the neighbourhood and the resources it names.
+pub(super) struct ExploreAnswer {
+    request: ExploreRequest,
+    hood: Hood,
+    rows: Vec<Row>,
+    root_row: Row,
+}
+
+impl App {
+    /// Whether the explorer owns the canvas: Relationships is open, no path or
+    /// impact overlay is shown, and the explorer holds a resource.
+    pub(super) fn explore_active(&self) -> bool {
+        self.view_mode == ViewMode::Graph
+            && self.topology_graph().is_none()
+            && !self.explore.is_empty()
+    }
+
+    /// The drawn graph and its marks, while the explorer owns the canvas.
+    pub(super) fn explore_drawn(&self) -> Option<(Graph, Marks)> {
+        self.explore_active()
+            .then(|| canvas::drawn(&self.explore.visible()))
+    }
+
+    /// Opening Relationships. A resource the explorer already holds as its root keeps
+    /// its accumulated graph; any other selection re-seeds from the loader.
+    pub(super) fn explore_seed_selected(&mut self, cx: &mut Cx) {
+        let Some(row) = self.selected_row(cx) else {
+            return;
+        };
+        if self.explore.root() == Some(row.key.as_str()) {
+            return;
+        }
+        self.explore = ExploreGraph::default();
+        self.explore_rows.clear();
+        self.explore_seed = None;
+        self.explore_limit_hit = false;
+        self.explore_pending = Some(ExploreRequest::Seed(row.key));
+        self.request_expansion(cx);
+    }
+
+    /// Selects `row` inside the explorer. The loaded graph is kept and nothing is
+    /// requested, so a plain click never reloads the canvas.
+    pub(super) fn explore_select_row(&mut self, cx: &mut Cx, row: Row) -> bool {
+        let changed = self
+            .table(cx)
+            .borrow_mut::<ResourceTable>()
+            .is_some_and(|mut table| table.apply_explore_selection(cx, row));
+        if changed {
+            self.investigation_override = None;
+            self.reset_copy_feedback(cx);
+        }
+        changed
+    }
+
+    /// A plain click on a drawn node: selects it, keeps the previous selection for
+    /// Back, and puts the node on the trail.
+    pub(super) fn explore_select(&mut self, cx: &mut Cx, id: &str) {
+        let Some(row) = self.explore_rows.get(id).cloned() else {
+            return;
+        };
+        let previous = self.selected_row(cx).filter(|old| old.key != row.key);
+        if self.explore_select_row(cx, row) {
+            if let Some(previous) = previous {
+                if self.map_history.len() == HISTORY_CAP {
+                    self.map_history.pop_front();
+                }
+                self.map_history.push_back(previous);
+            }
+            self.explore.visit(id);
+        }
+        self.refresh(cx);
+    }
+
+    /// Asks the loader for `row`'s neighbourhood; the answer merges in place.
+    pub(super) fn explore_expand(&mut self, cx: &mut Cx, row: Row) {
+        let id = row.key.clone();
+        self.explore_select_row(cx, row.clone());
+        self.explore_pending = Some(ExploreRequest::Expand(id.clone()));
+        if let Err(error) = self.enqueue_expansion(&row) {
+            self.explore_pending = None;
+            if let Some(mut table) = self.table(cx).borrow_mut::<ResourceTable>() {
+                table.graph_request_failed(cx, error);
+            }
+        }
+        self.explore.visit(&id);
+        self.refresh(cx);
+    }
+
+    /// Double-click or Enter on a drawn node: a resource expands, a stack unfolds.
+    pub(super) fn explore_open(&mut self, cx: &mut Cx, id: &str) {
+        match canvas::open_action(id) {
+            NodeAction::Expand(id) => {
+                if let Some(row) = self.explore_rows.get(&id).cloned() {
+                    self.explore_expand(cx, row);
+                }
+            }
+            NodeAction::Unfold(id) => self.explore_unfold(cx, &id),
+            NodeAction::Select(id) => self.explore_select(cx, &id),
+        }
+    }
+
+    /// Takes the explorer's answer to the graph load that just arrived, when that
+    /// load is the one it asked for and the selection still matches it.
+    pub(super) fn explore_answer(
+        &mut self,
+        cx: &mut Cx,
+        graph: &Graph,
+        successful: bool,
+    ) -> Option<ExploreAnswer> {
+        let root = graph.tag_root.as_deref()?;
+        if self
+            .explore_pending
+            .as_ref()
+            .is_none_or(|pending| pending.root() != root)
+        {
+            return None;
+        }
+        let request = self.explore_pending.take()?;
+        let row = self.selected_row(cx)?;
+        if row.key != root {
+            return None;
+        }
+        let empty = Graph::default();
+        let source = if successful { graph } else { &empty };
+        Some(ExploreAnswer {
+            request,
+            hood: canvas::seed_hood(source, &row),
+            rows: source.nodes.clone(),
+            root_row: row,
+        })
+    }
+
+    pub(super) fn apply_explore_answer(&mut self, answer: ExploreAnswer) {
+        let ExploreAnswer {
+            request,
+            hood,
+            rows,
+            root_row,
+        } = answer;
+        match request {
+            ExploreRequest::Seed(_) => {
+                self.explore_rows.clear();
+                self.explore.seed(&hood);
+                self.explore_seed = Some(hood);
+                self.explore_limit_hit = false;
+                self.explore_reframe = true;
+            }
+            ExploreRequest::Expand(root) => {
+                let merge = self.explore.merge(&hood);
+                self.explore_limit_hit |= merge.limit_reached;
+                self.explore.visit(&root);
+            }
+        }
+        for row in std::iter::once(root_row).chain(rows) {
+            self.explore_rows.insert(row.key.clone(), row);
+        }
+        self.prune_explore_rows();
+    }
+
+    /// Collapses an expanded node; the resources only it introduced leave too.
+    pub(super) fn explore_collapse(&mut self, cx: &mut Cx, id: &str) {
+        self.explore.collapse(id);
+        self.prune_explore_rows();
+        self.deselect_if_gone(cx);
+        self.refresh(cx);
+    }
+
+    pub(super) fn explore_pin(&mut self, cx: &mut Cx, id: &str) {
+        self.explore.toggle_pin(id);
+        self.refresh(cx);
+    }
+
+    /// Brings the next members out of a folded stack.
+    pub(super) fn explore_unfold(&mut self, cx: &mut Cx, id: &str) {
+        self.explore.unfold(id);
+        self.explore_limit_hit |= self.explore.at_limit();
+        self.refresh(cx);
+    }
+
+    /// Back to the seed alone: the explorer is re-seeded from the first answer.
+    pub(super) fn explore_reset(&mut self, cx: &mut Cx) {
+        let Some(seed) = self.explore_seed.clone() else {
+            return;
+        };
+        self.explore.seed(&seed);
+        self.explore_limit_hit = false;
+        self.explore_reframe = true;
+        self.prune_explore_rows();
+        if let Some(row) = self.explore_rows.get(&seed.root).cloned() {
+            self.explore_select_row(cx, row);
+        }
+        self.refresh(cx);
+    }
+
+    /// Steps the trail back one entry and selects the entry that is now newest.
+    pub(super) fn explore_back(&mut self, cx: &mut Cx) {
+        let Some(previous) = self.explore.step_back() else {
+            return;
+        };
+        if let Some(row) = self.explore_rows.get(&previous).cloned() {
+            self.explore_select_row(cx, row);
+        }
+        self.refresh(cx);
+    }
+
+    /// The trail entries the bar shows: the most recent `CRUMBS`, oldest first.
+    fn crumb_window(&self) -> Vec<String> {
+        let trail = self.explore.trail();
+        let start = trail.len().saturating_sub(CRUMBS);
+        trail.iter().skip(start).cloned().collect()
+    }
+
+    pub(super) fn explore_crumb(&mut self, cx: &mut Cx, index: usize) {
+        let window = self.crumb_window();
+        if let Some(id) = window.get(index).cloned() {
+            self.explore_select(cx, &id);
+        }
+    }
+
+    fn prune_explore_rows(&mut self) {
+        let explore = &self.explore;
+        self.explore_rows.retain(|key, _| explore.contains(key));
+    }
+
+    fn deselect_if_gone(&mut self, cx: &mut Cx) {
+        let Some(selected) = self.selected_row(cx) else {
+            return;
+        };
+        if !self.explore.contains(&selected.key)
+            && let Some(mut table) = self.table(cx).borrow_mut::<ResourceTable>()
+        {
+            table.deselect_keeping_graph(cx);
+        }
+    }
+
+    /// The node the canvas has selected, when the explorer owns the canvas.
+    pub(super) fn explore_selected_id(&self, cx: &mut Cx) -> Option<String> {
+        if !self.explore_active() {
+            return None;
+        }
+        let widget = self.ui.widget(cx, ids!(dag));
+        let dag = widget.borrow::<DagView>()?;
+        dag.selected_id().map(str::to_owned)
+    }
+
+    /// Button, trail and keyboard actions for the explorer.
+    pub(super) fn handle_explore_actions(&mut self, cx: &mut Cx, actions: &Actions) {
+        if let Some(id) = crate::graph_view::open_id(&self.ui, cx, actions)
+            && self.explore_active()
+        {
+            self.explore_open(cx, &id);
+        }
+        if !self.explore_active() {
+            return;
+        }
+        let selected = self.selected_row(cx);
+        if self.ui.button(cx, ids!(explore_expand)).clicked(actions)
+            && let Some(row) = selected.clone()
+        {
+            self.explore_expand(cx, row);
+        }
+        if self.ui.button(cx, ids!(explore_collapse)).clicked(actions)
+            && let Some(row) = selected.clone()
+        {
+            self.explore_collapse(cx, &row.key);
+        }
+        if self.ui.button(cx, ids!(explore_pin)).clicked(actions)
+            && let Some(row) = selected
+        {
+            self.explore_pin(cx, &row.key);
+        }
+        if self.ui.button(cx, ids!(explore_reset)).clicked(actions) {
+            self.explore_reset(cx);
+        }
+        if self.ui.button(cx, ids!(explore_back)).clicked(actions) {
+            self.explore_back(cx);
+        }
+        for (index, id) in CRUMB_IDS.iter().enumerate() {
+            if self.ui.button(cx, id).clicked(actions) {
+                self.explore_crumb(cx, index);
+            }
+        }
+    }
+
+    /// Writes the explorer's status line, pin label and trail bar.
+    pub(super) fn sync_explore_controls(&mut self, cx: &mut Cx, marks: Option<&Marks>) {
+        let status = if self.explore.is_empty() {
+            String::new()
+        } else {
+            let totals: Totals = canvas::totals(&self.explore);
+            let limit = self.explore_limit_hit || self.explore.node_count() >= canvas::NODE_LIMIT;
+            canvas::status_text(totals, self.explore.any_truncated(), limit)
+        };
+        self.ui
+            .label(cx, ids!(explore_status))
+            .set_text(cx, &status);
+        let selected = self.selected_row(cx).map(|row| row.key);
+        let pinned = match (marks, selected.as_deref()) {
+            (Some(marks), Some(key)) => marks.pinned.contains(key),
+            _ => false,
+        };
+        self.ui
+            .button(cx, ids!(explore_pin))
+            .set_text(cx, if pinned { "Unpin" } else { "Pin" });
+        let window = self.crumb_window();
+        for (index, id) in CRUMB_IDS.iter().enumerate() {
+            let button = self.ui.button(cx, id);
+            match window.get(index) {
+                Some(entry) => {
+                    let name = self.explore.name(entry);
+                    let label = if name.is_empty() {
+                        entry.as_str()
+                    } else {
+                        name
+                    };
+                    button.set_text(cx, &canvas::crumb_text(label, CRUMB_CHARS));
+                    button.set_visible(cx, true);
+                }
+                None => button.set_visible(cx, false),
+            }
+        }
+        let more = self.explore.trail().len() > CRUMBS;
+        self.ui
+            .label(cx, ids!(explore_trail_more))
+            .set_visible(cx, more);
+    }
+}

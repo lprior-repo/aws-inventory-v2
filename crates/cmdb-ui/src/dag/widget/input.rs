@@ -1,7 +1,7 @@
 use makepad_widgets::event::DigitId;
 use makepad_widgets::*;
 
-use super::{DagSelectAction, DagView, DragState};
+use super::{DagOpenAction, DagSelectAction, DagView, DragState};
 use crate::dag::view::{ViewTransform, f32_of};
 
 const CLICK_SLOP: f64 = 4.0;
@@ -92,9 +92,19 @@ fn release(view: &mut DagView, cx: &mut Cx, fe: &FingerUpEvent) {
     }
     match fe.tap_count {
         1 => select_single_tap(view, cx, fe.abs),
-        2 => view.toggle_focus(cx, view.tap_id.clone()),
+        // Double-click opens the node (the explorer expands it); Shift
+        // double-click keeps the older focus toggle.
+        2 if fe.modifiers.shift => view.toggle_focus(cx, view.tap_id.clone()),
+        2 => emit_open(view, cx),
         _ => {}
     }
+}
+
+fn emit_open(view: &mut DagView, cx: &mut Cx) {
+    let Some(id) = view.tap_id.clone() else {
+        return;
+    };
+    cx.widget_action(view.uid, DagOpenAction { id: Some(id) });
 }
 
 fn select_single_tap(view: &mut DagView, cx: &mut Cx, abs: DVec2) {

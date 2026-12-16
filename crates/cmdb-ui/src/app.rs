@@ -2,6 +2,8 @@
 mod actions;
 #[path = "app/command_palette.rs"]
 mod command_palette;
+#[path = "app/exploration.rs"]
+mod exploration;
 #[path = "app/frame_harness.rs"]
 mod frame_harness;
 #[path = "app/requests.rs"]
@@ -111,6 +113,24 @@ pub struct App {
     /// Draws left to give the palette's input the keyboard after it opens.
     #[rust]
     focus_palette_attempts: u8,
+    /// The explorer's accumulated graph for the Relationships canvas.
+    #[rust]
+    explore: crate::explore::ExploreGraph,
+    /// The load the explorer waits for: a seed or an expand of its root.
+    #[rust]
+    explore_pending: Option<exploration::ExploreRequest>,
+    /// The first answer the explorer was seeded with; Start over returns to it.
+    #[rust]
+    explore_seed: Option<crate::explore::Hood>,
+    /// Rows the explorer has seen, by key, for selection and expansion.
+    #[rust]
+    explore_rows: std::collections::BTreeMap<String, crate::data::Row>,
+    /// Set by a seed so the next draw reframes the graph instead of keeping the camera.
+    #[rust]
+    explore_reframe: bool,
+    /// Whether a merge or unfold stopped at the node limit since the last seed.
+    #[rust]
+    explore_limit_hit: bool,
 }
 
 impl App {
@@ -191,6 +211,9 @@ impl App {
         let graph = self.view_mode == ViewMode::Graph;
         self.sync_panes(cx);
         if graph {
+            let drawn = self.explore_drawn();
+            let keep_camera = !self.explore_reframe;
+            self.explore_reframe = false;
             let source = match self.worker_config.as_ref() {
                 Some(config) if config.graph_url.is_some() && config.graph_name.is_some() => {
                     "FalkorDB"
@@ -208,7 +231,17 @@ impl App {
                 };
                 (graph, label)
             });
-            crate::graph_view::sync(&self.ui, cx, source, overlay, self.map_direction);
+            let explored = match (&drawn, overlay.is_none()) {
+                (Some((graph, marks)), true) => Some(crate::graph_view::Explored {
+                    graph,
+                    marks,
+                    keep_camera,
+                }),
+                _ => None,
+            };
+            let marks = drawn.as_ref().map(|(_, marks)| marks.clone());
+            crate::graph_view::sync(&self.ui, cx, source, overlay, self.map_direction, explored);
+            self.sync_explore_controls(cx, marks.as_ref());
             self.ui
                 .button(cx, ids!(map_back))
                 .set_enabled(cx, !self.map_history.is_empty());
@@ -286,7 +319,12 @@ impl App {
             WorkerEvent::GraphStatus { error } => self.apply_worker_graph_status(cx, error),
             WorkerEvent::Graph { graph, error } => {
                 let successful = error.is_none();
-                if self.apply_graph_event(cx, graph, error) && successful {
+                let answer = self.explore_answer(cx, &graph, successful);
+                let accepted = self.apply_graph_event(cx, graph, error);
+                if let Some(answer) = answer.filter(|_| accepted) {
+                    self.apply_explore_answer(answer);
+                }
+                if accepted && successful {
                     self.graph_access_error = None;
                 }
             }

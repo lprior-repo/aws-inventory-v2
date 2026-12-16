@@ -788,6 +788,20 @@ impl ResourceTable {
         changed
     }
 
+    /// Selects `row` for the explorer, keeping the loaded graph.
+    pub fn apply_explore_selection(&mut self, cx: &mut Cx, row: Row) -> bool {
+        let changed = self.data.select_row_keeping_graph(row);
+        self.view.redraw(cx);
+        changed
+    }
+
+    /// Clears the selection for the explorer, keeping the loaded graph.
+    pub fn deselect_keeping_graph(&mut self, cx: &mut Cx) -> bool {
+        let changed = self.data.deselect_keeping_graph();
+        self.view.redraw(cx);
+        changed
+    }
+
     pub fn graph_request_failed(&mut self, cx: &mut Cx, error: String) {
         self.data.set_graph_error(Some(error));
         self.view.redraw(cx);

@@ -351,7 +351,7 @@ impl App {
         }
     }
 
-    fn selected_row(&self, cx: &mut Cx) -> Option<Row> {
+    pub(super) fn selected_row(&self, cx: &mut Cx) -> Option<Row> {
         self.table(cx).borrow::<ResourceTable>()?.selected_row()
     }
 

@@ -1,5 +1,5 @@
 use super::*;
-use inventory_read::model::GraphEdge;
+use inventory_read::model::{EdgeDirection, FRONTIER_BATCH, GraphEdge};
 use std::collections::HashSet;
 
 enum GraphConfig {
@@ -255,6 +255,8 @@ async fn postgres_neighborhood(
         let mut graph = graph_from_edges(root, selected)?;
         graph.truncated = truncated;
         graph.postgres_fallback = true;
+        let wired = wire_neighbours(&mut snapshot, &mut graph).await?;
+        graph.truncated |= wired;
         super::queries::enrich_graph(&mut snapshot, &mut graph)
             .await
             .map_err(|error| format!("PostgreSQL graph detail read failed · {error}"))?;
@@ -265,6 +267,87 @@ async fn postgres_neighborhood(
     let graph = result?;
     finish.map_err(|error| format!("PostgreSQL graph snapshot finish failed · {error}"))?;
     Ok(graph)
+}
+
+/// Most `edge_frontier` calls one expansion makes to wire its neighbours together.
+const WIRING_CALLS: usize = 20;
+/// Outgoing edges read per node by one wiring call.
+const WIRING_EDGE_LIMIT: usize = 100;
+
+/// Adds the edges between nodes the neighbourhood already holds: each node's
+/// outgoing edges are read in batches of `FRONTIER_BATCH`, at most `WIRING_CALLS`
+/// batches, and only edges whose both ends are in `graph` are kept. Returns whether
+/// the read was cut short by the bound or by a node's edge page.
+async fn wire_neighbours(
+    snapshot: &mut cmdb_view::DatabaseSnapshot,
+    graph: &mut Graph,
+) -> Result<bool, String> {
+    let nodes: Vec<GraphNode> = graph
+        .nodes
+        .iter()
+        .map(|row| GraphNode {
+            account: row.account.clone(),
+            region: row.region.clone(),
+            kind: row.kind.clone(),
+            id: row.id.clone(),
+        })
+        .collect();
+    let (batches, cut_short) = wiring_batches(&nodes);
+    let mut pages = Vec::new();
+    for batch in batches {
+        let page = snapshot
+            .edge_frontier(batch, WIRING_EDGE_LIMIT, EdgeDirection::Outgoing)
+            .await
+            .map_err(|error| format!("PostgreSQL graph wiring read failed · {error}"))?;
+        pages.extend(page);
+    }
+    let keys: HashSet<String> = graph.nodes.iter().map(|row| row.key.clone()).collect();
+    let (edges, page_cut) = wired_edges(&pages, &keys, &graph.edges)?;
+    graph.edges.extend(edges);
+    Ok(cut_short || page_cut)
+}
+
+/// The batches of nodes one wiring pass asks about, and whether some nodes were left out.
+fn wiring_batches(nodes: &[GraphNode]) -> (Vec<&[GraphNode]>, bool) {
+    let mut batches: Vec<&[GraphNode]> = nodes.chunks(FRONTIER_BATCH).collect();
+    let cut_short = batches.len() > WIRING_CALLS;
+    batches.truncate(WIRING_CALLS);
+    (batches, cut_short)
+}
+
+/// Keeps the pages' edges whose both ends are in `keys` and that `known` does not
+/// already hold. Returns the kept edges and whether any page was cut short.
+fn wired_edges(
+    pages: &[(Vec<GraphEdge>, bool)],
+    keys: &HashSet<String>,
+    known: &[crate::data::Edge],
+) -> Result<(Vec<crate::data::Edge>, bool), String> {
+    let mut seen: HashSet<(String, String, String)> = known
+        .iter()
+        .map(|edge| (edge.from.clone(), edge.to.clone(), edge.label.clone()))
+        .collect();
+    let mut edges = Vec::new();
+    let mut cut = false;
+    for (page, more) in pages {
+        cut |= *more;
+        for edge in page {
+            let from = projection::graph_node_key(&edge.from)?;
+            let to = projection::graph_node_key(&edge.to)?;
+            if !keys.contains(&from) || !keys.contains(&to) {
+                continue;
+            }
+            if !seen.insert((from.clone(), to.clone(), edge.relation.clone())) {
+                continue;
+            }
+            edges.push(crate::data::Edge {
+                from,
+                to,
+                label: edge.relation.clone(),
+                provenance: edge.provenance.clone(),
+            });
+        }
+    }
+    Ok((edges, cut))
 }
 
 fn select_incident_edges(
@@ -852,5 +935,100 @@ mod tests {
             )),
             "connection/query unavailable · graph name is invalid"
         );
+    }
+}
+
+#[cfg(test)]
+mod wiring_tests {
+    use super::*;
+
+    fn node(id: &str) -> GraphNode {
+        GraphNode {
+            account: "111111111111".to_owned(),
+            region: "us-east-1".to_owned(),
+            kind: "AWS::Example::Thing".to_owned(),
+            id: id.to_owned(),
+        }
+    }
+
+    fn edge(from: &str, to: &str, relation: &str) -> GraphEdge {
+        GraphEdge {
+            from: node(from),
+            to: node(to),
+            relation: relation.to_owned(),
+            provenance: "model".to_owned(),
+        }
+    }
+
+    fn key(id: &str) -> String {
+        projection::graph_node_key(&node(id)).unwrap_or_default()
+    }
+
+    #[test]
+    fn given_three_hundred_forty_nodes_when_batched_then_twenty_calls_of_sixteen_and_a_cut() {
+        let nodes: Vec<GraphNode> = (0..340).map(|index| node(&format!("n{index}"))).collect();
+
+        let (batches, cut_short) = wiring_batches(&nodes);
+
+        assert_eq!(batches.len(), WIRING_CALLS);
+        assert!(batches.iter().all(|batch| batch.len() == FRONTIER_BATCH));
+        assert!(cut_short);
+    }
+
+    #[test]
+    fn given_a_small_neighbourhood_when_batched_then_one_call_and_no_cut() {
+        let nodes: Vec<GraphNode> = (0..5).map(|index| node(&format!("n{index}"))).collect();
+
+        let (batches, cut_short) = wiring_batches(&nodes);
+
+        assert_eq!(batches.len(), 1);
+        assert_eq!(batches.first().map(|batch| batch.len()), Some(5));
+        assert!(!cut_short);
+    }
+
+    #[test]
+    fn given_edges_inside_and_outside_the_graph_when_wired_then_only_inside_new_edges_are_kept()
+    -> Result<(), String> {
+        let keys: HashSet<String> = [key("a"), key("b")].into_iter().collect();
+        let pages = vec![(
+            vec![
+                edge("a", "b", "uses"),
+                edge("a", "c", "uses"),
+                edge("b", "a", "backs up"),
+            ],
+            false,
+        )];
+        let known = vec![crate::data::Edge {
+            from: key("a"),
+            to: key("b"),
+            label: "uses".to_owned(),
+            provenance: "model".to_owned(),
+        }];
+
+        let (edges, cut) = wired_edges(&pages, &keys, &known)?;
+
+        assert!(!cut);
+        assert_eq!(edges.len(), 1);
+        assert_eq!(
+            edges.first().map(|edge| edge.label.as_str()),
+            Some("backs up")
+        );
+        assert_eq!(
+            edges.first().map(|edge| edge.from.as_str()),
+            Some(key("b").as_str())
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn given_a_page_cut_short_when_wired_then_the_cut_is_reported() -> Result<(), String> {
+        let keys: HashSet<String> = [key("a"), key("b")].into_iter().collect();
+        let pages = vec![(vec![edge("a", "b", "uses")], true)];
+
+        let (edges, cut) = wired_edges(&pages, &keys, &[])?;
+
+        assert_eq!(edges.len(), 1);
+        assert!(cut);
+        Ok(())
     }
 }

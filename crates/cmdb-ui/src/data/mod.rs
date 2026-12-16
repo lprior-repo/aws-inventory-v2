@@ -357,6 +357,25 @@ impl Data {
         true
     }
 
+    /// Selects `row` but keeps the loaded graph: the explorer draws its own
+    /// accumulated graph, so a plain click in it must not drop the last load.
+    pub fn select_row_keeping_graph(&mut self, row: Row) -> bool {
+        if self
+            .selected
+            .as_ref()
+            .is_some_and(|selected| selected.key == row.key)
+        {
+            return false;
+        }
+        self.selected = Some(row);
+        true
+    }
+
+    /// Clears the selection and keeps the loaded graph.
+    pub fn deselect_keeping_graph(&mut self) -> bool {
+        self.selected.take().is_some()
+    }
+
     pub fn clear_selection(&mut self) -> bool {
         let changed = self.selected.take().is_some();
         self.graph = Graph::default();

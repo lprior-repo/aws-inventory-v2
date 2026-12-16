@@ -3,6 +3,7 @@
 //! stack nodes, and answers what the canvas, legend and search need. Nothing
 //! here touches widgets or the database.
 
+pub mod canvas;
 mod fold;
 mod model;
 
