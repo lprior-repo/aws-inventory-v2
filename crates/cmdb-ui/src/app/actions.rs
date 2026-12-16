@@ -467,6 +467,11 @@ impl App {
             self.handle_palette_key(cx, key.key_code);
             return;
         }
+        // Escape leaves the resource search, so the table takes the plain keys next.
+        if key.key_code == KeyCode::Escape && self.ui.widget(cx, ids!(search_input)).key_focus(cx) {
+            cx.set_key_focus(Area::Empty);
+            return;
+        }
         if self.view_mode != ViewMode::Table || key.modifiers.control || key.modifiers.logo {
             return;
         }

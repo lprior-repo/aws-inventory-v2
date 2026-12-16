@@ -52,6 +52,7 @@ impl App {
     /// when the palette is already closed.
     pub(super) fn close_command_palette(&mut self, cx: &mut Cx) {
         self.focus_palette_attempts = 0;
+        cx.set_key_focus(Area::Empty);
         self.ui.modal(cx, ids!(palette)).close(cx);
     }
 

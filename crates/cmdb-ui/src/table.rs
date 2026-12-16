@@ -402,6 +402,9 @@ impl ResourceTable {
     pub fn clicked_row(&mut self, cx: &mut Cx, actions: &Actions) -> Option<Row> {
         self.track_hover(cx, actions);
         let index = self.click_index(cx, actions)?;
+        // A row click hands the keyboard to the table, so plain keys move it again
+        // rather than the button or header that held focus.
+        cx.set_key_focus(Area::Empty);
         self.selected_index = Some(index);
         let row = self.display_row(index)?;
         (!self

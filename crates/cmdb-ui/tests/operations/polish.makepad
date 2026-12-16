@@ -51,3 +51,16 @@ key p ctrl
 text "i-000004"
 key enter
 expect_text path=detail_id "i-000004"
+click path=all_button
+expect_text path=table_status "1,206 deployed"
+click path=sort_region
+click path=sort_region
+click path=sort_region
+sleep_frames 120
+snapshot polish-d5-rows
+click path=list @ 300 54
+expect_text path=detail_name "Checkout worker 8"
+key ArrowDown
+expect_text path=detail_name "Checkout worker 10"
+key Home
+expect_text path=detail_name "Checkout worker 6"
