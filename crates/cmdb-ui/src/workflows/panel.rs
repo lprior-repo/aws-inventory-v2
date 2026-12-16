@@ -585,23 +585,22 @@ impl WorkflowPanel {
     /// Saves the current inventory filter under the typed name; the name is
     /// cleared only once the filter is stored on disk.
     fn save_current_filter(&mut self, cx: &mut Cx) {
-        let name = self.input_text(cx, ids!(save_name));
+        let name = save_name(&self.input_text(cx, ids!(save_name)));
         if name.is_empty() {
             self.status_text = EMPTY_NAME_REASON.to_owned();
             return;
         }
-        // A failed save leaves the name typed and shows the reason in the status line.
-        let Ok(outcome) = self
+        let result = self
             .workspace
-            .save_view(name.as_str(), self.current_filter.clone())
-        else {
-            return;
-        };
-        if let Some(index) = self.workspace.views.iter().position(|v| v.name == name) {
-            self.view_index = index;
+            .save_view(name.as_str(), self.current_filter.clone());
+        self.status_text = save_outcome_status(&result, &name);
+        // A failed save leaves the name typed; the status line shows the reason.
+        if result.is_ok() {
+            if let Some(index) = view_named(&self.workspace.views, &name) {
+                self.view_index = index;
+            }
+            self.view.text_input(cx, ids!(save_name)).set_text(cx, "");
         }
-        self.view.text_input(cx, ids!(save_name)).set_text(cx, "");
-        self.status_text = saved_status(outcome, &name);
     }
     fn bookmark_current(&mut self) {
         let Some(row) = self.current.as_ref() else {
@@ -733,6 +732,25 @@ fn saved_status(outcome: SaveOutcome, name: &str) -> String {
     match outcome {
         SaveOutcome::Created => format!("Saved filter “{name}”."),
         SaveOutcome::Updated => format!("Updated filter “{name}”."),
+    }
+}
+
+/// The name a filter is saved under: surrounding whitespace is not part of it.
+fn save_name(typed: &str) -> String {
+    typed.trim().to_owned()
+}
+
+/// Index of the saved view called `name`, comparing trimmed names only.
+fn view_named(views: &[SavedView], name: &str) -> Option<usize> {
+    views.iter().position(|v| v.name == name)
+}
+
+/// Status line for the result of a save: the saved or updated message, or the
+/// reason the store gave. Every result sets a status.
+fn save_outcome_status(result: &Result<SaveOutcome, String>, name: &str) -> String {
+    match result {
+        Ok(outcome) => saved_status(*outcome, name),
+        Err(reason) => reason.clone(),
     }
 }
 
@@ -977,5 +995,34 @@ mod tests {
         let blocked = Workspace::load_from(&path);
         assert!(should_reload(true, &blocked));
         Ok(())
+    }
+
+    #[test]
+    fn given_a_whitespace_only_name_when_saved_then_it_is_treated_as_empty() {
+        assert_eq!(save_name("  \t "), "");
+        assert_eq!(save_name("  East  "), "East");
+    }
+
+    #[test]
+    fn given_a_padded_name_when_saved_then_its_trimmed_view_is_selected() {
+        let views = vec![SavedView {
+            name: "East".into(),
+            filter: Filter::default(),
+        }];
+        assert_eq!(view_named(&views, &save_name("  East  ")), Some(0));
+        assert_eq!(view_named(&views, &save_name("West")), None);
+    }
+
+    #[test]
+    fn given_a_failed_save_when_its_result_is_shown_then_the_reason_is_the_status() {
+        let failed: Result<SaveOutcome, String> = Err("Name the filter before saving.".into());
+        assert_eq!(
+            save_outcome_status(&failed, "East"),
+            "Name the filter before saving."
+        );
+        assert_eq!(
+            save_outcome_status(&Ok(SaveOutcome::Created), "East"),
+            "Saved filter “East”."
+        );
     }
 }
