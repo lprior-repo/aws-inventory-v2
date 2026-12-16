@@ -234,6 +234,9 @@ pub struct OperationsPanel {
     worker: Option<OperationsWorker>,
     #[rust]
     report: Option<OperationsReport>,
+    /// The outcome each queue row slot last painted, so a kept row skips its colour evaluations.
+    #[rust]
+    painted_outcome: Vec<Option<&'static str>>,
     #[rust]
     state: OperationsState,
     #[rust]
@@ -726,7 +729,7 @@ impl OperationsPanel {
             .set_text(cx, &isolated);
     }
 
-    fn draw_queue(&self, cx: &mut Cx2d, list: &mut PortalList) {
+    fn draw_queue(&mut self, cx: &mut Cx2d, list: &mut PortalList) {
         let rows = self
             .report
             .as_ref()
@@ -756,7 +759,7 @@ impl OperationsPanel {
             let Some(row) = rows.get(item_id) else {
                 continue;
             };
-            let item = list.item(cx, item_id, id!(ScopeRow));
+            let (item, existed) = list.item_with_existed(cx, item_id, id!(ScopeRow));
             item.widget(cx, ids!(open_scope))
                 .set_action_data(epoch.map(|epoch| ScopeClick {
                     epoch,
@@ -782,8 +785,13 @@ impl OperationsPanel {
             issue.set_visible(cx, row.issue.is_some());
             let outcome = item.label(cx, ids!(outcome_label));
             outcome.set_text(cx, &sentence_case(row.outcome));
-            let pill = item.view(cx, ids!(outcome_pill));
-            style_outcome(cx, outcome, pill, row.outcome);
+            // The colour depends only on the outcome, so a kept row that already shows it is left alone.
+            let painted = self.painted_outcome.get(item_id).copied().flatten();
+            if !existed || painted != Some(row.outcome) {
+                let pill = item.view(cx, ids!(outcome_pill));
+                style_outcome(cx, outcome, pill, row.outcome);
+                crate::investigate::remember_slot(&mut self.painted_outcome, item_id, row.outcome);
+            }
             item.label(cx, ids!(age_label))
                 .set_text(cx, &format!("{} ago", row.age));
             item.draw_all_unscoped(cx);
@@ -952,7 +960,7 @@ fn style_choice(cx: &mut Cx, mut button: ButtonRef, selected: bool) {
         script_apply_eval!(cx, button, {
             draw_bg +: {
                 color: #102735, color_hover: #153342, color_focus: #102735,
-                border_color: #25414d, border_color_hover: #3e777b, border_color_focus: #25414d
+                border_color: #25414d, border_color_hover: #x3e777b, border_color_focus: #25414d
             }
             draw_text +: {color: #c9d8dc, color_focus: #c9d8dc}
         });

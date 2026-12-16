@@ -8,9 +8,9 @@ use crate::data::Row;
 use crate::ontology::model::{OntologyModel, RelationSample};
 use crate::ontology::ui::{
     ExploreDecision, NOT_LOADED_NOTE, PANEL_ROWS, RELATION_ROWS, Selection, count, ellipsize,
-    explore_decision, find_kinds, friendly_kind, kind_title, list_note, pair_lines,
-    relation_choice, relation_sources, relation_title, relations_of, sample_for, schema_graph,
-    status_text,
+    explore_decision, find_kinds, friendly_kind, is_selected, kind_title, list_note, pair_lines,
+    relation_choice, relation_key, relation_sources, relation_title, relations_of, sample_for,
+    schema_graph, selected_relation, status_text,
 };
 use crate::table::badge_colour;
 use std::collections::BTreeMap;
@@ -238,6 +238,12 @@ impl App {
     }
 
     pub(super) fn sync_ontology(&mut self, cx: &mut Cx) {
+        let schema = self
+            .ontology
+            .model
+            .as_ref()
+            .map(schema_graph)
+            .unwrap_or_default();
         let status = match (
             &self.ontology.error,
             self.ontology.loading,
@@ -245,18 +251,22 @@ impl App {
         ) {
             (Some(error), _, _) => error.clone(),
             (None, true, _) => String::from("Reading relationships…"),
-            (None, false, Some(model)) => status_text(model),
+            (None, false, Some(model)) => {
+                let mut text = status_text(model);
+                if schema.undrawn_relations > 0 {
+                    text.push_str(&format!(
+                        " · {} relationship types not drawn",
+                        count(schema.undrawn_relations)
+                    ));
+                }
+                text
+            }
             (None, false, None) => String::new(),
         };
         self.ui
             .label(cx, ids!(ontology_status))
             .set_text(cx, &status);
-        let graph = self
-            .ontology
-            .model
-            .as_ref()
-            .map(schema_graph)
-            .unwrap_or_default();
+        let graph = schema.graph;
         let selected = self.ontology.selection.kind.clone();
         let pair = self.ontology_highlight_pair(&graph);
         let marks: Vec<usize> = self
@@ -283,7 +293,7 @@ impl App {
     /// The `(from, to)` node pair of the selected relation, as the canvas indexes it.
     fn ontology_highlight_pair(&self, graph: &DagGraph) -> Option<(usize, usize)> {
         let model = self.ontology.model.as_ref()?;
-        let relation = model.relations.get(self.ontology.selection.relation?)?;
+        let relation = selected_relation(model, &self.ontology.selection)?;
         let from = graph.index_of(&relation.from_kind)?;
         let to = graph.index_of(&relation.to_kind)?;
         Some((from, to))
@@ -342,12 +352,7 @@ impl App {
             .take(RELATION_ROWS)
             .collect();
         self.set_ontology_relations(cx, Some((&model, &kind)), &related);
-        match self
-            .ontology
-            .selection
-            .relation
-            .and_then(|index| model.relations.get(index))
-        {
+        match selected_relation(&model, &self.ontology.selection) {
             Some(relation) => {
                 let mut text = relation_title(relation);
                 for line in relation_sources(relation) {
@@ -447,6 +452,9 @@ impl App {
                     .and_then(|&index| model.relations.get(index))
             });
             self.ui.widget(cx, row).set_visible(cx, relation.is_some());
+            let selected =
+                relation.is_some_and(|relation| is_selected(relation, &self.ontology.selection));
+            style_relation_row(cx, self.ui.button(cx, button), selected);
             if let (Some(relation), Some((_, kind))) = (relation, context) {
                 self.ui.label(cx, name).set_text(cx, &relation.relation);
                 self.ui
@@ -568,9 +576,17 @@ impl App {
                 kind = Some(select.id.clone());
             }
         }
-        // Schema edges are added in `model.relations` order, so an edge slot is a relation index.
+        // The canvas edge slot is not the relation index once a relation goes undrawn,
+        // so the slot is mapped back through the same graph the canvas holds.
         if let Some(slot) = edge_slot {
-            self.select_relation(cx, slot);
+            let index = self
+                .ontology
+                .model
+                .as_ref()
+                .and_then(|model| schema_graph(model).relation_of_edge.get(slot).copied());
+            if let Some(index) = index {
+                self.select_relation(cx, index);
+            }
             return;
         }
         if let Some(id) = kind {
@@ -614,7 +630,7 @@ impl App {
         };
         self.ontology.selection = Selection {
             kind: Some(relation.from_kind.clone()),
-            relation: Some(index),
+            relation: Some(relation_key(relation)),
         };
         self.sync_ontology(cx);
     }
@@ -630,7 +646,10 @@ impl App {
         let Some(&index) = relations_of(model, &kind).get(slot) else {
             return;
         };
-        self.ontology.selection.relation = Some(index);
+        let Some(relation) = model.relations.get(index) else {
+            return;
+        };
+        self.ontology.selection.relation = Some(relation_key(relation));
         self.sync_ontology(cx);
     }
 
@@ -753,5 +772,36 @@ impl App {
             *total = total.saturating_add(1);
         }
         counts.into_iter().collect()
+    }
+}
+
+/// Paints one relation row. The selected relation fills with the selection token and
+/// dark text, so its label stays readable; the other rows take the ordinary tab face.
+/// Called when the panel is filled or the selection changes, never on a draw.
+fn style_relation_row(cx: &mut Cx, mut button: ButtonRef, selected: bool) {
+    if selected {
+        script_apply_eval!(cx, button, {
+            draw_bg +: {
+                color: mod.tokens.selection, color_hover: mod.tokens.selection,
+                color_focus: mod.tokens.selection, color_down: mod.tokens.selection,
+                border_color_hover: mod.tokens.selection, border_color_focus: mod.tokens.selection
+            }
+            draw_text +: {
+                color: mod.tokens.bg, color_hover: mod.tokens.bg,
+                color_focus: mod.tokens.bg, color_down: mod.tokens.bg
+            }
+        });
+    } else {
+        script_apply_eval!(cx, button, {
+            draw_bg +: {
+                color: mod.tokens.surface, color_hover: mod.tokens.surface_raised,
+                color_focus: mod.tokens.surface, color_down: mod.tokens.surface_hover,
+                border_color_hover: mod.tokens.border_strong, border_color_focus: mod.tokens.border
+            }
+            draw_text +: {
+                color: mod.tokens.text_secondary, color_hover: mod.tokens.text_strong,
+                color_focus: mod.tokens.text, color_down: mod.tokens.text_strong
+            }
+        });
     }
 }

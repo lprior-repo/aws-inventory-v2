@@ -208,10 +208,12 @@ impl EstateMap {
         self.hover_fade = Fade::default();
         self.drag = None;
         self.selected = selected.and_then(|key| self.model.index_of(&key));
+        // A scope whose service fell out of the chips (or out of the estate) clears, so the
+        // dimming never outlives the chip the user would click to clear it.
         self.scope = self
             .scope
             .take()
-            .filter(|name| self.model.rank_of_service(name).is_some());
+            .filter(|name| scope::is_chipped(self.model.services(), name));
         self.camera.stop();
         self.needs_fit = true;
         self.tip_changed(cx);
@@ -234,10 +236,10 @@ impl EstateMap {
     }
 
     /// Scope the map to the service called `name`, or to every service with
-    /// `None`. A name the estate does not hold leaves the scope clear.
+    /// `None`. A name without a chip leaves the scope clear.
     pub fn set_scope(&mut self, cx: &mut Cx, name: Option<&str>) {
         let scope = name
-            .filter(|name| self.model.rank_of_service(name).is_some())
+            .filter(|name| scope::is_chipped(self.model.services(), name))
             .map(str::to_owned);
         if scope == self.scope {
             return;
@@ -357,7 +359,9 @@ impl EstateMap {
         }
         self.hover_fade.step(HOVER_RATE, dt);
         let fading = !self.hover_fade.settled();
-        let resting = self.tip_step(cx, time, moving);
+        // The clock reads the camera after this frame's step: the glide's last frame has
+        // settled, so a pointer still over a dot starts its rest now.
+        let resting = self.tip_step(cx, time, self.camera.is_active());
         if moving || flowing || fading {
             self.redraw(cx);
         }
@@ -385,22 +389,18 @@ impl EstateMap {
     /// and restarts the rest; a rest past the delay shows it. Returns whether
     /// the clock still needs frames.
     fn tip_step(&mut self, cx: &mut Cx, time: f64, moving: bool) -> bool {
-        if self.tip_dirty || moving {
+        let reset = self.tip_dirty || moving;
+        if reset {
             self.tip_dirty = false;
-            self.tip_rest_from = None;
             self.hide_tip(cx);
         }
         let resting = self.hover.is_some() && self.drag.is_none() && !moving && !self.tip_held;
-        if !resting || self.tip_shown {
-            return false;
-        }
-        let since = *self.tip_rest_from.get_or_insert(time);
-        if tip::tip_due(since, time) {
+        let step = tip::rest_step(self.tip_rest_from, reset, resting, self.tip_shown, time);
+        self.tip_rest_from = step.rest_from;
+        if step.show {
             self.show_tip(cx);
-            false
-        } else {
-            true
         }
+        step.keeps_frames
     }
 
     /// Show the hovered dot's tip beside its screen box.

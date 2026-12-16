@@ -2,6 +2,7 @@
 //! selection, navigation and empty states.
 use super::{Bookmark, EMPTY_NAME_REASON, SaveOutcome, SavedView, Workspace, compare};
 use crate::data::{Filter, Row};
+use cmdb_ui::investigate::remember_slot;
 use makepad_widgets::*;
 
 /// Height of one saved-filter or bookmark row, and of a list's empty-state row.
@@ -36,7 +37,7 @@ script_mod! {
     }
     let SavedInvestigationRow = View{
         width: Fill height: 64 flow: Down spacing: 0
-        row_head := RoundedView{width: Fill height: 63 flow: Right spacing: 9 padding: Inset{left: 9 right: 8 top: 8 bottom: 8} align: Align{y: 0.5} cursor: MouseCursor.Default
+        row_head := RoundedView{width: Fill height: 63 new_batch: true flow: Right spacing: 9 padding: Inset{left: 9 right: 8 top: 8 bottom: 8} align: Align{y: 0.5} cursor: MouseCursor.Default
             draw_bg.color: mod.tokens.surface draw_bg.border_color: mod.tokens.surface_hover draw_bg.border_radius: theme.radius_s
             View{width: 3 height: 40 selected_mark := SolidView{width: 3 height: 40 draw_bg.color: mod.tokens.accent visible: false}}
             mod.widgets.IconStack{}
@@ -50,7 +51,7 @@ script_mod! {
     }
     let BookmarkInvestigationRow = View{
         width: Fill height: 64 flow: Down spacing: 0
-        row_head := RoundedView{width: Fill height: 63 flow: Right spacing: 9 padding: Inset{left: 9 right: 8 top: 8 bottom: 8} align: Align{y: 0.5} cursor: MouseCursor.Default
+        row_head := RoundedView{width: Fill height: 63 new_batch: true flow: Right spacing: 9 padding: Inset{left: 9 right: 8 top: 8 bottom: 8} align: Align{y: 0.5} cursor: MouseCursor.Default
             draw_bg.color: mod.tokens.surface draw_bg.border_color: mod.tokens.surface_hover draw_bg.border_radius: theme.radius_s
             View{width: 3 height: 40 selected_mark := SolidView{width: 3 height: 40 draw_bg.color: mod.tokens.accent visible: false}}
             mod.widgets.IconPin{}
@@ -171,8 +172,14 @@ pub struct WorkflowPanel {
     /// Saved-filter and bookmark entries under the pointer, by storage index.
     #[rust]
     view_hover: Option<usize>,
+    /// The hover state each saved-filter row slot last painted.
+    #[rust]
+    view_painted: Vec<Option<bool>>,
     #[rust]
     bookmark_hover: Option<usize>,
+    /// The hover state each bookmark row slot last painted.
+    #[rust]
+    bookmark_painted: Vec<Option<bool>>,
 }
 impl Widget for WorkflowPanel {
     fn draw_walk(&mut self, cx: &mut Cx2d, scope: &mut Scope, walk: Walk) -> DrawStep {
@@ -501,17 +508,17 @@ impl WorkflowPanel {
             else {
                 continue;
             };
-            let item = list.item(cx, position, id!(Row));
+            let (item, existed) = list.item_with_existed(cx, position, id!(Row));
             item.label(cx, ids!(row_name)).set_text(cx, &entry.name);
             item.label(cx, ids!(row_filter))
                 .set_text(cx, &filter_summary(&entry.filter));
             item.view(cx, ids!(selected_mark))
                 .set_visible(cx, index == self.view_index);
-            let mut head = item.view(cx, ids!(row_head));
-            if self.view_hover == Some(index) {
-                script_apply_eval!(cx, head, { draw_bg +: { color: mod.tokens.surface_raised } });
-            } else {
-                script_apply_eval!(cx, head, { draw_bg +: { color: mod.tokens.surface } });
+            let hovered = self.view_hover == Some(index);
+            if !existed || self.view_painted.get(position).copied().flatten() != Some(hovered) {
+                let head = item.view(cx, ids!(row_head));
+                style_row_head(cx, head, hovered);
+                remember_slot(&mut self.view_painted, position, hovered);
             }
             item.draw_all_unscoped(cx);
         }
@@ -535,7 +542,7 @@ impl WorkflowPanel {
             else {
                 continue;
             };
-            let item = list.item(cx, position, id!(Row));
+            let (item, existed) = list.item_with_existed(cx, position, id!(Row));
             item.label(cx, ids!(row_resource))
                 .set_text(cx, &bookmark_title(entry));
             item.label(cx, ids!(row_scope)).set_text(
@@ -544,11 +551,11 @@ impl WorkflowPanel {
             );
             item.view(cx, ids!(selected_mark))
                 .set_visible(cx, index == self.bookmark_index);
-            let mut head = item.view(cx, ids!(row_head));
-            if self.bookmark_hover == Some(index) {
-                script_apply_eval!(cx, head, { draw_bg +: { color: mod.tokens.surface_raised } });
-            } else {
-                script_apply_eval!(cx, head, { draw_bg +: { color: mod.tokens.surface } });
+            let hovered = self.bookmark_hover == Some(index);
+            if !existed || self.bookmark_painted.get(position).copied().flatten() != Some(hovered) {
+                let head = item.view(cx, ids!(row_head));
+                style_row_head(cx, head, hovered);
+                remember_slot(&mut self.bookmark_painted, position, hovered);
             }
             item.draw_all_unscoped(cx);
         }
@@ -1110,5 +1117,14 @@ mod tests {
             save_outcome_status(&Ok(SaveOutcome::Created), "East"),
             "Saved filter “East”."
         );
+    }
+}
+
+/// Paints a saved row's head: the hovered row takes the raised face, the others the surface.
+fn style_row_head(cx: &mut Cx, mut head: ViewRef, hovered: bool) {
+    if hovered {
+        script_apply_eval!(cx, head, { draw_bg +: { color: mod.tokens.surface_raised } });
+    } else {
+        script_apply_eval!(cx, head, { draw_bg +: { color: mod.tokens.surface } });
     }
 }

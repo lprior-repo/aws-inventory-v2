@@ -2,62 +2,76 @@
 
 use super::WorkerEvent;
 use super::WorkerState;
-use crate::ontology::model::{MAX_EDGES_SCANNED, RelationSample, fold_ontology};
+use crate::ontology::model::{
+    MAX_EDGES_SCANNED, OntologyModel, RelationSample, SCAN_BUDGET, SchemaFold, fold_ontology,
+};
 use inventory_read::model::{GraphEdge, MAX_PAGE_LIMIT};
 use std::collections::BTreeMap;
+use std::time::{Duration, Instant};
 
 /// Real endpoint pairs kept per relation type for the side panel.
 const PAIRS_PER_RELATION: usize = 10;
 
 type Triple = (String, String, String);
-/// `(from_kind, relation, to_kind, source)` as the fold reads it.
-type Scanned = (String, String, String, String);
 
-/// Collects stored edges up to `cap`, keeping a few real pairs per relation.
-/// One edge past the cap is kept as well, so the fold can report truncation;
-/// it adds no pair, and the next edge stops the read.
+/// Folds stored edges as they arrive, up to `cap` edges and `budget` of time, keeping a
+/// few real pairs per relation. Nothing else is held: the edges are never buffered.
 pub(super) struct EdgeScan {
     cap: usize,
-    edges: Vec<Scanned>,
+    budget: Duration,
+    fold: SchemaFold,
     pairs: BTreeMap<Triple, Vec<(String, String)>>,
+    truncated: bool,
+    stopped_after_secs: Option<u64>,
 }
 
 impl EdgeScan {
-    pub(super) fn new(cap: usize) -> Self {
+    pub(super) fn new(kind_counts: &[(String, usize)], cap: usize, budget: Duration) -> Self {
         Self {
             cap,
-            edges: Vec::new(),
+            budget,
+            fold: SchemaFold::new(kind_counts),
             pairs: BTreeMap::new(),
+            truncated: false,
+            stopped_after_secs: None,
         }
     }
 
-    /// Takes one edge. Returns `false` to stop the read once the cap and the edge past it are held.
-    pub(super) fn accept(&mut self, edge: &GraphEdge) -> bool {
-        if self.edges.len() > self.cap {
+    /// Folds one edge. `elapsed` is the time since the pass started. Returns `false`
+    /// to stop the read, once the edge cap or the time budget is reached; the edge
+    /// that stops it is not folded, and `truncated` says so.
+    pub(super) fn accept(&mut self, edge: &GraphEdge, elapsed: Duration) -> bool {
+        if self.fold.edges_scanned() >= self.cap {
+            self.truncated = true;
             return false;
         }
-        let within = self.edges.len() < self.cap;
-        let triple = (
-            edge.from.kind.clone(),
-            edge.relation.clone(),
-            edge.to.kind.clone(),
+        if let Some(seconds) = budget_stop(elapsed, self.budget) {
+            self.truncated = true;
+            self.stopped_after_secs = Some(seconds);
+            return false;
+        }
+        self.fold.add(
+            &edge.from.kind,
+            &edge.relation,
+            &edge.to.kind,
+            &edge.provenance,
         );
-        self.edges.push((
-            triple.0.clone(),
-            triple.1.clone(),
-            triple.2.clone(),
-            edge.provenance.clone(),
-        ));
-        if within {
-            let sample = self.pairs.entry(triple).or_default();
-            if sample.len() < PAIRS_PER_RELATION {
-                sample.push((edge.from.id.clone(), edge.to.id.clone()));
-            }
+        let sample = self
+            .pairs
+            .entry((
+                edge.from.kind.clone(),
+                edge.relation.clone(),
+                edge.to.kind.clone(),
+            ))
+            .or_default();
+        if sample.len() < PAIRS_PER_RELATION {
+            sample.push((edge.from.id.clone(), edge.to.id.clone()));
         }
         true
     }
 
-    pub(super) fn into_parts(self) -> (Vec<Scanned>, Vec<RelationSample>) {
+    pub(super) fn into_parts(self) -> (OntologyModel, Vec<RelationSample>) {
+        let model = self.fold.finish(self.truncated, self.stopped_after_secs);
         let samples = self
             .pairs
             .into_iter()
@@ -68,8 +82,13 @@ impl EdgeScan {
                 pairs,
             })
             .collect();
-        (self.edges, samples)
+        (model, samples)
     }
+}
+
+/// Whole seconds to report once `elapsed` has reached `budget`; `None` while it holds.
+fn budget_stop(elapsed: Duration, budget: Duration) -> Option<u64> {
+    (elapsed >= budget).then_some(elapsed.as_secs())
 }
 
 /// Reads stored relationships in batches on the worker thread, folds them into
@@ -82,9 +101,10 @@ pub(super) async fn ontology_pass(
         Ok(snapshot) => snapshot,
         Err(error) => return failed(&format!("Couldn't read relationships · {error}")),
     };
-    let mut scan = EdgeScan::new(MAX_EDGES_SCANNED);
+    let started = Instant::now();
+    let mut scan = EdgeScan::new(kind_counts, MAX_EDGES_SCANNED, SCAN_BUDGET);
     let read = snapshot
-        .visit_edges(MAX_PAGE_LIMIT, |edge| scan.accept(edge))
+        .visit_edges(MAX_PAGE_LIMIT, |edge| scan.accept(edge, started.elapsed()))
         .await;
     if let Err(error) = snapshot.finish().await {
         tracing::debug!(error = %error, "CMDB ontology snapshot did not finish cleanly");
@@ -92,8 +112,7 @@ pub(super) async fn ontology_pass(
     if let Err(error) = read {
         return failed(&format!("Couldn't read relationships · {error}"));
     }
-    let (edges, samples) = scan.into_parts();
-    let model = fold_ontology(edges.into_iter(), kind_counts, MAX_EDGES_SCANNED);
+    let (model, samples) = scan.into_parts();
     WorkerEvent::Ontology {
         model,
         samples,
@@ -134,20 +153,20 @@ mod tests {
     }
 
     #[test]
-    fn given_more_edges_than_the_cap_when_scanned_then_fold_reports_truncation_and_status_names_the_cap()
+    fn given_more_edges_than_the_cap_when_scanned_then_scan_stops_at_the_cap_and_status_names_it()
     -> Result<(), Box<dyn std::error::Error>> {
-        let mut scan = EdgeScan::new(MAX_EDGES_SCANNED);
+        let mut scan = EdgeScan::new(&[], MAX_EDGES_SCANNED, SCAN_BUDGET);
         let mut accepted = 0_usize;
         for index in 0..MAX_EDGES_SCANNED.saturating_add(5) {
-            if !scan.accept(&edge(index)) {
+            if !scan.accept(&edge(index), Duration::ZERO) {
                 break;
             }
             accepted = accepted.saturating_add(1);
         }
-        assert_eq!(accepted, MAX_EDGES_SCANNED.saturating_add(1));
-        let (edges, samples) = scan.into_parts();
-        let model = fold_ontology(edges.into_iter(), &[], MAX_EDGES_SCANNED);
+        assert_eq!(accepted, MAX_EDGES_SCANNED);
+        let (model, samples) = scan.into_parts();
         assert!(model.truncated);
+        assert_eq!(model.stopped_after_secs, None);
         assert_eq!(model.edges_scanned, MAX_EDGES_SCANNED);
         assert!(status_text(&model).ends_with(" · scan stopped at 200,000"));
         let Some(sample) = samples.first() else {
@@ -159,13 +178,37 @@ mod tests {
 
     #[test]
     fn given_edges_within_the_cap_when_scanned_then_nothing_is_truncated() {
-        let mut scan = EdgeScan::new(3);
+        let mut scan = EdgeScan::new(&[], 3, SCAN_BUDGET);
         for index in 0..3 {
-            assert!(scan.accept(&edge(index)));
+            assert!(scan.accept(&edge(index), Duration::from_secs(1)));
         }
-        let (edges, _) = scan.into_parts();
-        let model = fold_ontology(edges.into_iter(), &[], 3);
+        let (model, _) = scan.into_parts();
         assert!(!model.truncated);
         assert_eq!(model.edges_scanned, 3);
+    }
+
+    #[test]
+    fn given_the_time_budget_spent_when_next_edge_arrives_then_scan_stops_and_status_names_the_seconds()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let mut scan = EdgeScan::new(&[], MAX_EDGES_SCANNED, SCAN_BUDGET);
+        assert!(scan.accept(&edge(0), Duration::from_secs(19)));
+        assert!(!scan.accept(&edge(1), Duration::from_secs(20)));
+        let (model, _) = scan.into_parts();
+        assert!(model.truncated);
+        assert_eq!(model.stopped_after_secs, Some(20));
+        assert_eq!(model.edges_scanned, 1);
+        if !status_text(&model).ends_with(" · scan stopped after 20 s") {
+            return Err(format!("status was {}", status_text(&model)).into());
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn given_elapsed_below_the_budget_when_checked_then_the_scan_continues() {
+        assert_eq!(
+            budget_stop(Duration::from_millis(19_999), SCAN_BUDGET),
+            None
+        );
+        assert_eq!(budget_stop(SCAN_BUDGET, SCAN_BUDGET), Some(20));
     }
 }

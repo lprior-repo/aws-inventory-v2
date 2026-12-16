@@ -2,9 +2,14 @@
 //! edge per relation type between two kinds, with counts.
 
 use std::collections::BTreeMap;
+use std::time::Duration;
 
 /// Most stored edges one schema pass reads before it stops and says so.
 pub(crate) const MAX_EDGES_SCANNED: usize = 200_000;
+
+/// Wall-clock budget for one schema pass. The pass stops at the first edge that
+/// arrives after the budget is spent, and says so.
+pub(crate) const SCAN_BUDGET: Duration = Duration::from_secs(20);
 
 /// One resource kind on the schema map.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -26,13 +31,16 @@ pub(crate) struct KindRelation {
 }
 
 /// The folded schema: every kind, every relation type, and whether the scan
-/// stopped at the cap.
+/// stopped before the end of the edges.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct OntologyModel {
     pub kinds: Vec<KindNode>,
     pub relations: Vec<KindRelation>,
     pub edges_scanned: usize,
     pub truncated: bool,
+    /// Whole seconds the pass ran before the time budget stopped it; `None` when
+    /// the edge cap, or the end of the edges, ended the pass.
+    pub stopped_after_secs: Option<u64>,
 }
 
 /// A few real endpoint pairs of one relation type, for the side panel.
@@ -50,75 +58,114 @@ type RelationKey = (String, String, String);
 /// Edges carrying one relation type: their total, and their count per source.
 type SourceCounts = (usize, BTreeMap<String, usize>);
 
+/// Kind-level counts built one edge at a time, so a pass never holds its edges.
+/// Memory grows with the kinds and relation types seen, not with the edges read.
+#[derive(Debug, Default)]
+pub(crate) struct SchemaFold {
+    kinds: BTreeMap<String, usize>,
+    triples: BTreeMap<RelationKey, SourceCounts>,
+    edges_scanned: usize,
+}
+
+impl SchemaFold {
+    /// Starts a fold with resources per kind; a kind with resources or in a
+    /// relation appears once.
+    pub(crate) fn new(kind_counts: &[(String, usize)]) -> Self {
+        let mut kinds: BTreeMap<String, usize> = BTreeMap::new();
+        for (kind, resources) in kind_counts {
+            let total = kinds.entry(kind.clone()).or_insert(0);
+            *total = total.saturating_add(*resources);
+        }
+        Self {
+            kinds,
+            triples: BTreeMap::new(),
+            edges_scanned: 0,
+        }
+    }
+
+    /// Edges folded so far.
+    pub(crate) fn edges_scanned(&self) -> usize {
+        self.edges_scanned
+    }
+
+    /// Counts one stored edge.
+    pub(crate) fn add(&mut self, from: &str, relation: &str, to: &str, source: &str) {
+        self.edges_scanned = self.edges_scanned.saturating_add(1);
+        for kind in [from, to] {
+            if !self.kinds.contains_key(kind) {
+                self.kinds.insert(kind.to_owned(), 0);
+            }
+        }
+        let key = (from.to_owned(), relation.to_owned(), to.to_owned());
+        let (count, sources) = self.triples.entry(key).or_default();
+        *count = count.saturating_add(1);
+        let by_source = sources.entry(source.to_owned()).or_insert(0);
+        *by_source = by_source.saturating_add(1);
+    }
+
+    /// The finished model. `truncated` says the pass stopped before the last edge;
+    /// `stopped_after_secs` is set when the time budget was the reason.
+    pub(crate) fn finish(self, truncated: bool, stopped_after_secs: Option<u64>) -> OntologyModel {
+        let mut relations: Vec<KindRelation> = self
+            .triples
+            .into_iter()
+            .map(|((from_kind, relation, to_kind), (count, sources))| {
+                let mut by_source: Vec<(String, usize)> = sources.into_iter().collect();
+                by_source.sort_by(|a, b| b.1.cmp(&a.1).then_with(|| a.0.cmp(&b.0)));
+                KindRelation {
+                    from_kind,
+                    relation,
+                    to_kind,
+                    count,
+                    by_source,
+                }
+            })
+            .collect();
+        relations.sort_by(|a, b| {
+            b.count
+                .cmp(&a.count)
+                .then_with(|| a.from_kind.cmp(&b.from_kind))
+                .then_with(|| a.relation.cmp(&b.relation))
+                .then_with(|| a.to_kind.cmp(&b.to_kind))
+        });
+
+        let kinds = self
+            .kinds
+            .into_iter()
+            .map(|(kind, resources)| KindNode {
+                service: service_of(&kind).to_string(),
+                kind,
+                resources,
+            })
+            .collect();
+
+        OntologyModel {
+            kinds,
+            relations,
+            edges_scanned: self.edges_scanned,
+            truncated: truncated || stopped_after_secs.is_some(),
+            stopped_after_secs,
+        }
+    }
+}
+
 /// Folds `(from_kind, relation, to_kind, source)` edges into kind-level counts.
-/// `kind_counts` supplies resources per kind; a kind with resources or in a
-/// relation appears once. The scan stops after `cap` edges and sets
-/// `truncated` when more edges followed.
+/// The scan stops after `cap` edges and sets `truncated` when more edges followed.
 pub(crate) fn fold_ontology(
     edges: impl Iterator<Item = (String, String, String, String)>,
     kind_counts: &[(String, usize)],
     cap: usize,
 ) -> OntologyModel {
-    let mut kinds: BTreeMap<String, usize> = BTreeMap::new();
-    for (kind, resources) in kind_counts {
-        let total = kinds.entry(kind.clone()).or_insert(0);
-        *total = total.saturating_add(*resources);
-    }
-
-    let mut triples: BTreeMap<RelationKey, SourceCounts> = BTreeMap::new();
-    let mut edges_scanned = 0_usize;
+    let mut fold = SchemaFold::new(kind_counts);
     let mut truncated = false;
     for (from, relation, to, source) in edges {
-        if edges_scanned >= cap {
+        if fold.edges_scanned() >= cap {
             truncated = true;
             break;
         }
-        edges_scanned = edges_scanned.saturating_add(1);
-        kinds.entry(from.clone()).or_insert(0);
-        kinds.entry(to.clone()).or_insert(0);
-        let (count, sources) = triples.entry((from, relation, to)).or_default();
-        *count = count.saturating_add(1);
-        let by_source = sources.entry(source).or_insert(0);
-        *by_source = by_source.saturating_add(1);
+        fold.add(&from, &relation, &to, &source);
     }
-
-    let mut relations: Vec<KindRelation> = triples
-        .into_iter()
-        .map(|((from_kind, relation, to_kind), (count, sources))| {
-            let mut by_source: Vec<(String, usize)> = sources.into_iter().collect();
-            by_source.sort_by(|a, b| b.1.cmp(&a.1).then_with(|| a.0.cmp(&b.0)));
-            KindRelation {
-                from_kind,
-                relation,
-                to_kind,
-                count,
-                by_source,
-            }
-        })
-        .collect();
-    relations.sort_by(|a, b| {
-        b.count
-            .cmp(&a.count)
-            .then_with(|| a.from_kind.cmp(&b.from_kind))
-            .then_with(|| a.relation.cmp(&b.relation))
-            .then_with(|| a.to_kind.cmp(&b.to_kind))
-    });
-
-    let kinds = kinds
-        .into_iter()
-        .map(|(kind, resources)| KindNode {
-            service: service_of(&kind).to_string(),
-            kind,
-            resources,
-        })
-        .collect();
-
-    OntologyModel {
-        kinds,
-        relations,
-        edges_scanned,
-        truncated,
-    }
+    fold.finish(truncated, None)
 }
 
 /// The service part of an `AWS::<Service>::<Type>` kind; empty for any other shape.
@@ -146,6 +193,7 @@ mod tests {
         assert!(model.relations.is_empty());
         assert_eq!(model.edges_scanned, 0);
         assert!(!model.truncated);
+        assert_eq!(model.stopped_after_secs, None);
     }
 
     #[test]
@@ -197,6 +245,7 @@ mod tests {
         let model = fold_ontology(edges, &[], 3);
         assert_eq!(model.edges_scanned, 3);
         assert!(model.truncated);
+        assert_eq!(model.stopped_after_secs, None);
         assert_eq!(model.relations[0].count, 3);
     }
 
@@ -206,6 +255,33 @@ mod tests {
         let model = fold_ontology(edges, &[], 3);
         assert_eq!(model.edges_scanned, 3);
         assert!(!model.truncated);
+    }
+
+    #[test]
+    fn given_edges_folded_one_at_a_time_when_finished_then_same_model_as_folding_a_list() {
+        let counts = vec![("AWS::EC2::Subnet".to_string(), 2)];
+        let rows = [
+            edge("AWS::EC2::Subnet", "IN_VPC", "AWS::EC2::Vpc", "model"),
+            edge("AWS::EC2::Vpc", "OWNS", "AWS::EC2::Subnet", "model"),
+        ];
+        let mut fold = SchemaFold::new(&counts);
+        for (from, relation, to, source) in &rows {
+            fold.add(from, relation, to, source);
+        }
+        assert_eq!(fold.edges_scanned(), 2);
+        let incremental = fold.finish(false, None);
+        let whole = fold_ontology(rows.into_iter(), &counts, MAX_EDGES_SCANNED);
+        assert_eq!(incremental, whole);
+    }
+
+    #[test]
+    fn given_time_budget_stop_when_finished_then_model_says_how_long_the_pass_ran() {
+        let mut fold = SchemaFold::new(&[]);
+        fold.add("A::B::C", "R", "A::B::D", "model");
+        let model = fold.finish(false, Some(20));
+        assert!(model.truncated);
+        assert_eq!(model.stopped_after_secs, Some(20));
+        assert_eq!(model.edges_scanned, 1);
     }
 
     #[test]
