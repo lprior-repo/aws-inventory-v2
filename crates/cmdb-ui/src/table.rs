@@ -16,8 +16,8 @@ pub(crate) use badge::badge_colour;
 use cmdb_ui::age::changed_positions;
 pub(crate) use cmdb_ui::age::{AgeBucket, row_bucket};
 use state::{
-    apply_filter_enqueue_result, apply_graph_data, apply_selection_enqueue_result,
-    apply_snapshot_data,
+    DisplayChange, apply_filter_enqueue_result, apply_graph_data, apply_selection_enqueue_result,
+    apply_snapshot_data, display_change,
 };
 use widget::{draw_empty, item_count, kind_pill_hugs};
 
@@ -305,11 +305,29 @@ impl ResourceTable {
     }
 
     /// Recomputes the display order for the current rows, window and sort, and
-    /// keeps the selection's position in step with it.
+    /// keeps the selection's position in step with it. When the display empties
+    /// the selection clears, and when rows return the first one is selected.
     fn rebuild_order(&mut self) {
+        let was_empty = self.order.is_empty();
         let rows = self.data.loaded_rows();
         let kept = changed_positions(rows, self.changed, now_ms());
         self.order = sorted_order(rows, kept, self.sort);
+        let change = display_change(
+            was_empty,
+            self.order.is_empty(),
+            self.data.selected_row().is_some(),
+        );
+        match change {
+            DisplayChange::Clear => {
+                self.data.clear_selection();
+            }
+            DisplayChange::SelectFirst => {
+                if let Some(row) = self.display_row(0).cloned() {
+                    self.data.select_row(row);
+                }
+            }
+            DisplayChange::Keep => {}
+        }
         self.selected_index = self.selected_position();
     }
 
