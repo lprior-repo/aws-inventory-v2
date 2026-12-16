@@ -1,4 +1,5 @@
 mod adjacency;
+mod grid;
 mod order;
 mod place;
 

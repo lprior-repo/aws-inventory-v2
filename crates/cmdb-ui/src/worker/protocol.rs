@@ -26,6 +26,11 @@ pub(super) enum Command {
         group: GroupPageRequest,
     },
     Stop,
+    /// One bounded read of stored relationships for the ontology tab.
+    Ontology {
+        revision: u64,
+        kind_counts: Vec<(String, usize)>,
+    },
 }
 
 pub(super) struct Output {
@@ -38,6 +43,7 @@ pub(super) struct Revisions {
     serial: AtomicU64,
     page: AtomicU64,
     graph: AtomicU64,
+    ontology: AtomicU64,
 }
 
 impl Revisions {
@@ -45,6 +51,13 @@ impl Revisions {
         let revision = self.next()?;
         self.page.store(revision, Ordering::Release);
         self.graph.store(revision, Ordering::Release);
+        Ok(revision)
+    }
+
+    /// A new schema read supersedes any earlier one still running.
+    pub fn ontology(&self) -> Result<u64, String> {
+        let revision = self.next()?;
+        self.ontology.store(revision, Ordering::Release);
         Ok(revision)
     }
 
@@ -78,6 +91,7 @@ impl Revisions {
             WorkerEvent::GraphStatus { .. }
             | WorkerEvent::Graph { .. }
             | WorkerEvent::HarnessGraph { .. } => &self.graph,
+            WorkerEvent::Ontology { .. } => &self.ontology,
         };
         latest.load(Ordering::Acquire) == revision
     }
@@ -91,6 +105,9 @@ impl Revisions {
                 self.graph.load(Ordering::Acquire) == *revision
             }
             Command::Stop => false,
+            Command::Ontology { revision, .. } => {
+                self.ontology.load(Ordering::Acquire) == *revision
+            }
         }
     }
 }
@@ -99,21 +116,30 @@ pub(super) fn current_events(
     outputs: impl Iterator<Item = Output>,
     revisions: &Revisions,
 ) -> Vec<WorkerEvent> {
-    let (status, graph, page, appended, estate) = outputs
+    let (status, graph, page, appended, estate, ontology) = outputs
         .take(EVENT_CAPACITY)
         .filter(|output| revisions.accepts(output))
         .fold(
-            (None, None, None, None, None),
-            |(status, graph, page, appended, estate), output| match output.event {
+            (None, None, None, None, None, None),
+            |(status, graph, page, appended, estate, ontology), output| match output.event {
                 event @ WorkerEvent::GraphStatus { .. } => {
-                    (Some(event), graph, page, appended, estate)
+                    (Some(event), graph, page, appended, estate, ontology)
                 }
                 event @ (WorkerEvent::Graph { .. } | WorkerEvent::HarnessGraph { .. }) => {
-                    (status, Some(event), page, appended, estate)
+                    (status, Some(event), page, appended, estate, ontology)
                 }
-                event @ WorkerEvent::Snapshot { .. } => (status, graph, Some(event), None, estate),
-                event @ WorkerEvent::PageMore { .. } => (status, graph, page, Some(event), estate),
-                event @ WorkerEvent::Estate { .. } => (status, graph, page, appended, Some(event)),
+                event @ WorkerEvent::Snapshot { .. } => {
+                    (status, graph, Some(event), None, estate, ontology)
+                }
+                event @ WorkerEvent::PageMore { .. } => {
+                    (status, graph, page, Some(event), estate, ontology)
+                }
+                event @ WorkerEvent::Estate { .. } => {
+                    (status, graph, page, appended, Some(event), ontology)
+                }
+                event @ WorkerEvent::Ontology { .. } => {
+                    (status, graph, page, appended, estate, Some(event))
+                }
             },
         );
     status
@@ -122,6 +148,7 @@ pub(super) fn current_events(
         .chain(page)
         .chain(appended)
         .chain(estate)
+        .chain(ontology)
         .collect()
 }
 

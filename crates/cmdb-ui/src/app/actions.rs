@@ -1,7 +1,7 @@
 use super::*;
 use crate::chrome::{CHANGED_CHIPS, FACET_CONTROLS};
 use crate::frame_time::FrameTimeRecorder;
-use crate::table::{SelectionStep, SortKey, header_label};
+use crate::table::{SelectionStep, SortKey, caret_pose};
 
 /// Sortable header buttons, with their column and the caption they keep.
 const SORT_HEADS: [(&[LiveId], SortKey, &str); 5] = [
@@ -83,7 +83,7 @@ impl App {
     /// Opens Relationships around the selected resource. Explore is an explicit
     /// return to its neighborhood: path and impact endpoints stay available for a
     /// deliberate rerun, but their old graph overlay is hidden first.
-    fn open_relationships(&mut self, cx: &mut Cx) {
+    pub(super) fn open_relationships(&mut self, cx: &mut Cx) {
         self.topology_path.invalidate_result();
         self.topology_impact.invalidate_result();
         self.topology_overlay_hidden = true;
@@ -110,9 +110,18 @@ impl App {
             table.sort()
         };
         for &(id, column, label) in &SORT_HEADS {
-            self.ui
-                .button(cx, id)
-                .set_text(cx, &header_label(label, column, sort));
+            let mut head = self.ui.button(cx, id);
+            head.set_text(cx, label);
+            let pose = caret_pose(column, sort);
+            if pose.shown {
+                script_apply_eval!(cx, head, {
+                    draw_icon_end +: { color: mod.tokens.accent rotation_angle: #(pose.turn) }
+                });
+            } else {
+                script_apply_eval!(cx, head, {
+                    draw_icon_end +: { color: mod.tokens.transparent }
+                });
+            }
         }
         self.refresh(cx);
     }
@@ -308,6 +317,7 @@ impl App {
         }
         if self.ui.button(cx, ids!(refresh_button)).clicked(actions) {
             self.request_page(cx);
+            self.refresh_ontology(cx);
         }
     }
 

@@ -71,7 +71,8 @@ script_mod! {
         }
     }
 
-    let OverviewRow = View{width: Fill height: 36 flow: Overlay}
+    // The pointer cursor lets the row report hover, which opens the full-kind tip.
+    let OverviewRow = View{width: Fill height: 36 flow: Overlay cursor: MouseCursor.Hand}
     let OverviewRowFace = View{
         width: Fill height: Fill
         flow: Down spacing: 5
@@ -121,6 +122,12 @@ script_mod! {
         draw_text.color: mod.tokens.text_subtle
         draw_text.text_style: theme.font_bold{font_size: theme.type_label_s_size}
     }
+    // A card's caption with its glyph: the glyph sits before the caption.
+    let OverviewCardHead = View{
+        width: Fill height: Fit
+        flow: Right spacing: 6
+        align: Align{y: 0.5}
+    }
     let OverviewCardValue = Label{
         width: Fill height: Fit max_lines: 1
         text: "0"
@@ -164,12 +171,12 @@ script_mod! {
             View{
                 width: Fill height: Fit
                 flow: Right spacing: 10
-                OverviewCard{OverviewCardCaption{text: "RESOURCES"} overview_total := OverviewCardValue{}}
-                OverviewCard{OverviewCardCaption{text: "ACCOUNTS"} overview_accounts := OverviewCardValue{}}
-                OverviewCard{OverviewCardCaption{text: "REGIONS"} overview_regions := OverviewCardValue{}}
-                OverviewCard{OverviewCardCaption{text: "KINDS"} overview_kinds := OverviewCardValue{}}
-                OverviewCard{OverviewCardCaption{text: "UNTAGGED"} overview_untagged := OverviewCardValue{}}
-                OverviewCard{OverviewCardCaption{text: "ISOLATED"} overview_isolated := OverviewCardValue{text: "—"}}
+                OverviewCard{OverviewCardHead{mod.widgets.IconCube{} OverviewCardCaption{text: "RESOURCES"}} overview_total := OverviewCardValue{}}
+                OverviewCard{OverviewCardHead{mod.widgets.IconStack{} OverviewCardCaption{text: "ACCOUNTS"}} overview_accounts := OverviewCardValue{}}
+                OverviewCard{OverviewCardHead{mod.widgets.IconPin{} OverviewCardCaption{text: "REGIONS"}} overview_regions := OverviewCardValue{}}
+                OverviewCard{OverviewCardHead{mod.widgets.IconGrid{} OverviewCardCaption{text: "KINDS"}} overview_kinds := OverviewCardValue{}}
+                OverviewCard{OverviewCardHead{mod.widgets.IconTag{} OverviewCardCaption{text: "UNTAGGED"}} overview_untagged := OverviewCardValue{}}
+                OverviewCard{OverviewCardHead{mod.widgets.IconUnlink{} OverviewCardCaption{text: "ISOLATED"}} overview_isolated := OverviewCardValue{text: "—"}}
             }
             overview_empty := Label{
                 width: Fill height: Fit visible: false

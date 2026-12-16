@@ -66,6 +66,7 @@ script_mod! {
         width: Fill height: 72
         flow: Down spacing: 0
         scope_card := RoundedView{
+            cursor: MouseCursor.Default
             width: Fill height: 71
             flow: Right spacing: 12
             align: Align{y: 0.5}
@@ -102,11 +103,19 @@ script_mod! {
             View{
                 width: 108 height: Fit
                 flow: Down spacing: 4
-                outcome_label := Label{
-                    width: Fill height: Fit max_lines: 1
-                    text: ""
-                    draw_text.color: mod.tokens.warning
-                    draw_text.text_style: theme.font_body_s
+                outcome_pill := RoundedView{
+                    width: Fit height: 20
+                    padding: Inset{left: 8 right: 8 top: 0 bottom: 0}
+                    align: Align{y: 0.5}
+                    draw_bg.color: mod.tokens.surface_raised
+                    draw_bg.border_color: mod.tokens.border
+                    draw_bg.border_radius: 10
+                    outcome_label := Label{
+                        width: Fit height: Fit max_lines: 1
+                        text: ""
+                        draw_text.color: mod.tokens.warning
+                        draw_text.text_style: theme.font_body_s
+                    }
                 }
                 age_label := Label{
                     width: Fill height: Fit max_lines: 1
@@ -227,7 +236,23 @@ script_mod! {
                     draw_text.text_style: theme.font_body_s
                 }
             }
-            refresh_ops := ButtonFlatter{
+            // Shown while a refresh is in flight. Static on purpose: no frame requests.
+            refresh_busy := RoundedView{
+                width: Fit height: 24 visible: false
+                flow: Right align: Align{y: 0.5}
+                padding: Inset{left: 9 right: 9 top: 0 bottom: 0}
+                margin: Inset{right: 8}
+                draw_bg.color: mod.tokens.surface_raised
+                draw_bg.border_color: mod.tokens.info
+                draw_bg.border_radius: 12
+                Label{
+                    width: Fit height: Fit max_lines: 1
+                    text: "Refreshing…"
+                    draw_text.color: mod.tokens.info
+                    draw_text.text_style: theme.font_body_s
+                }
+            }
+            refresh_ops := mod.widgets.RefreshTab{
                 width: 116 height: 34
                 text: "Refresh"
                 align: Align{x: 0.5 y: 0.5}
@@ -314,8 +339,16 @@ script_mod! {
                             draw_text.color: mod.tokens.text
                             draw_text.text_style: theme.font_title_s
                         }
-                        ops_outcome_excluded := mod.widgets.OperationsToggle{text: "No endpoint"}
-                        ops_outcome_dns := mod.widgets.OperationsToggle{text: "DNS failures"}
+                        RoundedView{
+                            width: Fit height: Fit
+                            flow: Right spacing: 3
+                            padding: Inset{left: 3 right: 3 top: 3 bottom: 3}
+                            draw_bg.color: mod.tokens.surface
+                            draw_bg.border_color: mod.tokens.border
+                            draw_bg.border_radius: theme.radius_s
+                            ops_outcome_excluded := mod.widgets.OperationsToggle{text: "No endpoint"}
+                            ops_outcome_dns := mod.widgets.OperationsToggle{text: "DNS failures"}
+                        }
                     }
                     ops_status := Label{
                         width: Fill height: Fit
@@ -328,30 +361,21 @@ script_mod! {
                     width: Fill height: Fit
                     flow: Right spacing: 8
                     align: Align{y: 0.5}
-                    ops_search := TextInput{
+                    ops_search := mod.widgets.FilterInput{
                         width: Fill height: 34
                         empty_text: "Search checks and sweeps"
-                        padding: Inset{left: 10 right: 8 top: 6 bottom: 0}
-                        draw_bg +: {
-                            color: mod.tokens.surface
-                            color_hover: mod.tokens.surface_raised
-                            color_focus: mod.tokens.surface
-                            color_empty: mod.tokens.surface
-                            border_color: mod.tokens.border
-                            border_color_hover: mod.tokens.border_strong
-                            border_color_focus: mod.tokens.accent
-                            border_color_empty: mod.tokens.border
-                            border_radius: theme.radius_s
-                        }
-                        draw_text +: {
-                            color: mod.tokens.text_bright
-                            color_empty: mod.tokens.text_subtle
-                            text_style: theme.font_body_s
-                        }
                     }
-                    ops_outcome_all := mod.widgets.OperationsToggle{text: "All checks"}
-                    ops_outcome_failures := mod.widgets.OperationsToggle{text: "Failed or partial"}
-                    ops_stale := mod.widgets.OperationsToggle{text: "Older than 7 days"}
+                    RoundedView{
+                        width: Fit height: Fit
+                        flow: Right spacing: 3
+                        padding: Inset{left: 3 right: 3 top: 3 bottom: 3}
+                        draw_bg.color: mod.tokens.surface
+                        draw_bg.border_color: mod.tokens.border
+                        draw_bg.border_radius: theme.radius_s
+                        ops_outcome_all := mod.widgets.OperationsToggle{text: "All checks"}
+                        ops_outcome_failures := mod.widgets.OperationsToggle{text: "Failed or partial"}
+                        ops_stale := mod.widgets.OperationsToggle{text: "Older than 7 days"}
+                    }
                 }
                 View{
                     width: Fill height: 23

@@ -9,6 +9,7 @@ mod cli;
 mod frame_time;
 mod graph_view;
 mod map_filter;
+mod ontology;
 mod overview;
 mod palette;
 mod table;

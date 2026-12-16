@@ -140,6 +140,16 @@ impl WorkerContext {
                 self.emit(revision, event)
             }
             Command::Stop => false,
+            Command::Ontology {
+                revision,
+                kind_counts,
+            } => {
+                let event = runtime.block_on(
+                    self.cancellation
+                        .run(super::ontology::ontology_pass(state, &kind_counts)),
+                );
+                event.is_some_and(|event| self.emit(revision, event))
+            }
         }
     }
 

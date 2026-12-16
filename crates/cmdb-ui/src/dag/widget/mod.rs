@@ -199,6 +199,12 @@ pub struct DagView {
     /// Explorer marks painted on top of the nodes: expanded, pinned, folded counts.
     #[rust]
     marks: Marks,
+    /// The edge drawn at full strength and labelled, as `(from, to)` node indices.
+    #[rust]
+    highlight_pair: Option<(usize, usize)>,
+    /// Nodes drawn with a ring, as a find marks them; empty when none.
+    #[rust]
+    marked: Vec<bool>,
 }
 
 #[derive(Script, ScriptHook, Debug)]
@@ -357,12 +363,16 @@ impl DagView {
             && !self.needs_fit
             && self.rect.size.x >= 1.0
             && self.dag.node_count() > 0;
-        self.dag = if self.presentation.relationships() {
+        self.dag = if graph.grid_layout() {
+            DagLayout::grid(&graph)
+        } else if self.presentation.relationships() {
             DagLayout::compute_relationship(&graph)
         } else {
             DagLayout::compute(&graph)
         };
         self.graph = graph;
+        self.highlight_pair = None;
+        self.marked.clear();
         self.selection = None;
         self.burst_age = None;
         self.hover = None;
@@ -466,6 +476,28 @@ impl DagView {
     pub fn clear_selection(&mut self, cx: &mut Cx) {
         if self.selection.take().is_some() {
             self.flow_changed(cx);
+            self.redraw(cx);
+        }
+    }
+
+    /// Draws the edge between two node indices at full strength, with its label.
+    pub fn set_highlight_pair(&mut self, cx: &mut Cx, pair: Option<(usize, usize)>) {
+        if self.highlight_pair != pair {
+            self.highlight_pair = pair;
+            self.redraw(cx);
+        }
+    }
+
+    /// Rings the nodes at `indices`; an empty slice clears the rings.
+    pub fn set_marked(&mut self, cx: &mut Cx, indices: &[usize]) {
+        let mut marked = vec![false; self.graph.nodes().len()];
+        for &index in indices {
+            if let Some(slot) = marked.get_mut(index) {
+                *slot = true;
+            }
+        }
+        if self.marked != marked {
+            self.marked = marked;
             self.redraw(cx);
         }
     }

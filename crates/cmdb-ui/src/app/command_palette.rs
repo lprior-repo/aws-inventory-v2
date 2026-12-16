@@ -12,16 +12,73 @@ use crate::palette::{
 /// Draws given to the palette's input to take the keyboard after it opens.
 const PALETTE_FOCUS_ATTEMPTS: u8 = 8;
 
-/// The result rows, top to bottom.
-const PALETTE_ROWS: [&[LiveId]; MAX_ITEMS] = [
-    ids!(palette_row_0),
-    ids!(palette_row_1),
-    ids!(palette_row_2),
-    ids!(palette_row_3),
-    ids!(palette_row_4),
-    ids!(palette_row_5),
-    ids!(palette_row_6),
-    ids!(palette_row_7),
+/// One result slot, top to bottom: its wrapper, its row button and the glyph for each kind
+/// of result.
+struct PaletteSlotIds {
+    slot: &'static [LiveId],
+    row: &'static [LiveId],
+    action_icon: &'static [LiveId],
+    resource_icon: &'static [LiveId],
+    category: &'static [LiveId],
+}
+
+const PALETTE_SLOTS: [PaletteSlotIds; MAX_ITEMS] = [
+    PaletteSlotIds {
+        slot: ids!(palette_slot_0),
+        row: ids!(palette_row_0),
+        action_icon: ids!(palette_row_0_action),
+        resource_icon: ids!(palette_row_0_resource),
+        category: ids!(palette_row_0_category),
+    },
+    PaletteSlotIds {
+        slot: ids!(palette_slot_1),
+        row: ids!(palette_row_1),
+        action_icon: ids!(palette_row_1_action),
+        resource_icon: ids!(palette_row_1_resource),
+        category: ids!(palette_row_1_category),
+    },
+    PaletteSlotIds {
+        slot: ids!(palette_slot_2),
+        row: ids!(palette_row_2),
+        action_icon: ids!(palette_row_2_action),
+        resource_icon: ids!(palette_row_2_resource),
+        category: ids!(palette_row_2_category),
+    },
+    PaletteSlotIds {
+        slot: ids!(palette_slot_3),
+        row: ids!(palette_row_3),
+        action_icon: ids!(palette_row_3_action),
+        resource_icon: ids!(palette_row_3_resource),
+        category: ids!(palette_row_3_category),
+    },
+    PaletteSlotIds {
+        slot: ids!(palette_slot_4),
+        row: ids!(palette_row_4),
+        action_icon: ids!(palette_row_4_action),
+        resource_icon: ids!(palette_row_4_resource),
+        category: ids!(palette_row_4_category),
+    },
+    PaletteSlotIds {
+        slot: ids!(palette_slot_5),
+        row: ids!(palette_row_5),
+        action_icon: ids!(palette_row_5_action),
+        resource_icon: ids!(palette_row_5_resource),
+        category: ids!(palette_row_5_category),
+    },
+    PaletteSlotIds {
+        slot: ids!(palette_slot_6),
+        row: ids!(palette_row_6),
+        action_icon: ids!(palette_row_6_action),
+        resource_icon: ids!(palette_row_6_resource),
+        category: ids!(palette_row_6_category),
+    },
+    PaletteSlotIds {
+        slot: ids!(palette_slot_7),
+        row: ids!(palette_row_7),
+        action_icon: ids!(palette_row_7_action),
+        resource_icon: ids!(palette_row_7_resource),
+        category: ids!(palette_row_7_category),
+    },
 ];
 
 impl App {
@@ -70,10 +127,10 @@ impl App {
         if let Some(text) = self.ui.text_input(cx, ids!(palette_input)).changed(actions) {
             self.sync_palette_query(cx, &text);
         }
-        let clicked = PALETTE_ROWS
+        let clicked = PALETTE_SLOTS
             .iter()
             .enumerate()
-            .find_map(|(slot, &ids)| self.ui.button(cx, ids).clicked(actions).then_some(slot));
+            .find_map(|(slot, ids)| self.ui.button(cx, ids.row).clicked(actions).then_some(slot));
         if let Some(slot) = clicked
             && let Some(item) = self.palette_items.get(slot).cloned()
         {
@@ -93,15 +150,36 @@ impl App {
         self.render_palette(cx);
     }
 
-    /// Writes the results into the rows, hides the spare rows and highlights the cursor.
+    /// Writes the results into the rows, hides the spare slots, picks each row's glyph by its
+    /// kind and highlights the cursor.
     fn render_palette(&self, cx: &mut Cx) {
-        for (slot, &ids) in PALETTE_ROWS.iter().enumerate() {
+        for (slot, ids) in PALETTE_SLOTS.iter().enumerate() {
             let item = self.palette_items.get(slot);
-            self.ui.widget(cx, ids).set_visible(cx, item.is_some());
+            self.ui.widget(cx, ids.slot).set_visible(cx, item.is_some());
             if let Some(item) = item {
-                let button = self.ui.button(cx, ids);
+                let button = self.ui.button(cx, ids.row);
                 button.set_text(cx, &item.label());
                 paint_row(cx, button, slot == self.palette_cursor);
+                self.ui
+                    .label(cx, ids.category)
+                    .set_text(cx, item.category());
+                let is_action = matches!(item, PaletteItem::Action(_));
+                let action_icon = self.ui.widget(cx, ids.action_icon);
+                let resource_icon = self.ui.widget(cx, ids.resource_icon);
+                action_icon.set_visible(cx, is_action);
+                resource_icon.set_visible(cx, !is_action);
+                // The glyph is muted, or accent on the highlighted row.
+                let selected = slot == self.palette_cursor;
+                let mut glyph = if is_action {
+                    action_icon
+                } else {
+                    resource_icon
+                };
+                if selected {
+                    script_apply_eval!(cx, glyph, {draw_icon +: {color: mod.tokens.accent}});
+                } else {
+                    script_apply_eval!(cx, glyph, {draw_icon +: {color: mod.tokens.text_muted}});
+                }
             }
         }
         let hint = if self.palette_items.is_empty() {

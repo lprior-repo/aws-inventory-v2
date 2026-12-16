@@ -29,12 +29,28 @@ pub(crate) fn next_sort(
     }
 }
 
-/// The header caption: the label, with a caret when `key` is the active sort.
-pub(crate) fn header_label(label: &str, key: SortKey, sort: Option<(SortKey, SortDir)>) -> String {
+/// How a header's caret shows: `shown` only on the active column, and `turn` in radians
+/// so an ascending caret points up.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct CaretPose {
+    pub(crate) shown: bool,
+    pub(crate) turn: f32,
+}
+
+pub(crate) fn caret_pose(key: SortKey, sort: Option<(SortKey, SortDir)>) -> CaretPose {
     match sort {
-        Some((active, SortDir::Asc)) if active == key => format!("{label} ▲"),
-        Some((active, SortDir::Desc)) if active == key => format!("{label} ▼"),
-        _ => label.to_owned(),
+        Some((active, SortDir::Asc)) if active == key => CaretPose {
+            shown: true,
+            turn: std::f32::consts::PI,
+        },
+        Some((active, SortDir::Desc)) if active == key => CaretPose {
+            shown: true,
+            turn: 0.0,
+        },
+        _ => CaretPose {
+            shown: false,
+            turn: 0.0,
+        },
     }
 }
 
@@ -132,13 +148,21 @@ mod tests {
     }
 
     #[test]
-    fn given_an_active_sort_then_only_its_header_shows_a_caret() {
-        let sort = Some((SortKey::Name, SortDir::Asc));
-        assert_eq!(header_label("NAME", SortKey::Name, sort), "NAME ▲");
-        assert_eq!(header_label("ID", SortKey::Id, sort), "ID");
+    fn given_an_active_sort_then_only_its_header_shows_a_caret_pointing_its_way() {
+        let asc = Some((SortKey::Name, SortDir::Asc));
+        let up = caret_pose(SortKey::Name, asc);
+        assert!(up.shown);
+        assert_eq!(up.turn, std::f32::consts::PI);
+        assert!(!caret_pose(SortKey::Id, asc).shown);
         let desc = Some((SortKey::Name, SortDir::Desc));
-        assert_eq!(header_label("NAME", SortKey::Name, desc), "NAME ▼");
-        assert_eq!(header_label("NAME", SortKey::Name, None), "NAME");
+        assert_eq!(
+            caret_pose(SortKey::Name, desc),
+            CaretPose {
+                shown: true,
+                turn: 0.0
+            }
+        );
+        assert!(!caret_pose(SortKey::Name, None).shown);
     }
 
     #[test]

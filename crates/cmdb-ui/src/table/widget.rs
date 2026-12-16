@@ -17,8 +17,9 @@ pub(super) fn kind_pill_hugs(friendly: &str) -> bool {
     friendly.chars().count() <= KIND_HUG_MAX_CHARS
 }
 
-/// Content height of the empty block: title, detail and the Clear filters button.
-const EMPTY_BLOCK_HEIGHT: f64 = 92.0;
+/// Content height of the empty block: the search glyph (16), title, detail and the Clear
+/// filters button, with the 10-point gaps between them.
+const EMPTY_BLOCK_HEIGHT: f64 = 118.0;
 /// Content height of the loading line.
 const LOADING_BLOCK_HEIGHT: f64 = 20.0;
 
