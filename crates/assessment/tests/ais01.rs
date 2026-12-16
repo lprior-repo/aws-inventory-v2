@@ -1,0 +1,729 @@
+use inventory_assessment::snapshot::s01::{
+    DirectoryError, MAX_FILE_BYTES, MAX_RECORDS, MAX_SECTION_BYTES, MAX_SECTIONS, SectionCodec,
+    SectionDirectory, SectionFrame, SectionKind,
+};
+use proptest::prelude::*;
+use sha2::{Digest, Sha256};
+use std::error::Error;
+use std::fmt::{Display, Formatter};
+use std::num::TryFromIntError;
+
+#[derive(Debug)]
+enum FixtureError {
+    Encoding,
+    Allocation,
+    Integer,
+    UnexpectedDirectory(DirectoryError),
+    Assertion(&'static str),
+}
+
+impl Display for FixtureError {
+    fn fmt(&self, formatter: &mut Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Encoding => formatter.write_str("fixture CBOR encoding failed"),
+            Self::Allocation => formatter.write_str("fixture allocation failed"),
+            Self::Integer => formatter.write_str("fixture integer conversion failed"),
+            Self::UnexpectedDirectory(error) => {
+                write!(formatter, "unexpected directory result: {error}")
+            }
+            Self::Assertion(message) => formatter.write_str(message),
+        }
+    }
+}
+
+impl Error for FixtureError {}
+
+impl From<DirectoryError> for FixtureError {
+    fn from(error: DirectoryError) -> Self {
+        Self::UnexpectedDirectory(error)
+    }
+}
+
+impl From<TryFromIntError> for FixtureError {
+    fn from(_: TryFromIntError) -> Self {
+        Self::Integer
+    }
+}
+
+fn check(condition: bool, message: &'static str) -> Result<(), FixtureError> {
+    if condition {
+        Ok(())
+    } else {
+        Err(FixtureError::Assertion(message))
+    }
+}
+
+fn check_eq<T: PartialEq>(
+    actual: T,
+    expected: T,
+    message: &'static str,
+) -> Result<(), FixtureError> {
+    check(actual == expected, message)
+}
+
+fn kind_code(kind: SectionKind) -> u8 {
+    match kind {
+        SectionKind::Identity => 0,
+        SectionKind::Sweep => 1,
+        SectionKind::History => 2,
+        SectionKind::Tags => 3,
+        SectionKind::Edges => 4,
+        SectionKind::Authority => 5,
+        SectionKind::Records => 6,
+        SectionKind::Reserved => 7,
+    }
+}
+
+fn wire(required: u8, frames: &[SectionFrame]) -> Result<Vec<u8>, FixtureError> {
+    let mut output = Vec::new();
+    let mut encoder = minicbor::Encoder::new(&mut output);
+    encoder.array(4).map_err(|_| FixtureError::Encoding)?;
+    encoder.u8(1).map_err(|_| FixtureError::Encoding)?;
+    encoder.u8(required).map_err(|_| FixtureError::Encoding)?;
+    encoder
+        .u8(u8::try_from(frames.len())?)
+        .map_err(|_| FixtureError::Encoding)?;
+    encoder
+        .array(u64::try_from(frames.len())?)
+        .map_err(|_| FixtureError::Encoding)?;
+    for frame in frames {
+        encoder.array(7).map_err(|_| FixtureError::Encoding)?;
+        encoder
+            .u8(kind_code(frame.kind))
+            .map_err(|_| FixtureError::Encoding)?;
+        encoder
+            .u8(frame.version)
+            .map_err(|_| FixtureError::Encoding)?;
+        encoder.u8(1).map_err(|_| FixtureError::Encoding)?;
+        encoder
+            .u32(frame.count)
+            .map_err(|_| FixtureError::Encoding)?;
+        encoder
+            .u64(frame.offset)
+            .map_err(|_| FixtureError::Encoding)?;
+        encoder
+            .u64(frame.length)
+            .map_err(|_| FixtureError::Encoding)?;
+        encoder
+            .bytes(&frame.digest)
+            .map_err(|_| FixtureError::Encoding)?;
+    }
+    Ok(output)
+}
+
+fn frame(kind: SectionKind, offset: u64, length: u64) -> SectionFrame {
+    SectionFrame {
+        kind,
+        version: 1,
+        codec: SectionCodec::Cbor,
+        count: 0,
+        offset,
+        length,
+        digest: [0; 32],
+    }
+}
+
+fn empty_frame(kind: SectionKind, offset: u64) -> SectionFrame {
+    SectionFrame {
+        digest: Sha256::digest([]).into(),
+        ..frame(kind, offset, 0)
+    }
+}
+
+fn set_wire_byte(encoded: &mut [u8], offset: usize, value: u8) -> Result<(), FixtureError> {
+    let byte = encoded.get_mut(offset).ok_or(FixtureError::Integer)?;
+    *byte = value;
+    Ok(())
+}
+
+fn canonical_wire(required: u8, frames: &mut [SectionFrame]) -> Result<Vec<u8>, FixtureError> {
+    for _ in 0..4 {
+        let encoded = wire(required, frames)?;
+        let directory_length = u64::try_from(encoded.len())?;
+        if frames.iter().all(|frame| frame.offset == directory_length) {
+            return Ok(encoded);
+        }
+        frames
+            .iter_mut()
+            .for_each(|frame| frame.offset = directory_length);
+    }
+    Err(FixtureError::Assertion("wire length did not stabilize"))
+}
+
+fn check_build_matches_wire(
+    required: u8,
+    mut frames: Vec<SectionFrame>,
+) -> Result<(), FixtureError> {
+    let encoded = canonical_wire(required, &mut frames)?;
+    let file_length = u64::try_from(encoded.len())?;
+    let first = frames
+        .first()
+        .ok_or(FixtureError::Assertion("directory has no first frame"))?;
+    check(
+        first.offset >= file_length,
+        "wire length exceeds first frame offset",
+    )?;
+    let decoded = SectionDirectory::decode(&encoded, file_length)?;
+    let one_byte_under = file_length.checked_sub(1).ok_or(FixtureError::Integer)?;
+    let under_frames = frames
+        .iter()
+        .copied()
+        .map(|frame| SectionFrame {
+            offset: one_byte_under,
+            ..frame
+        })
+        .collect();
+    let built = SectionDirectory::build(required, frames, file_length)?;
+    check_eq(
+        built.frames(),
+        decoded.frames(),
+        "build differs from independent wire decode",
+    )?;
+    check_eq(
+        built.encode()?,
+        encoded,
+        "builder encoding differs from independent wire",
+    )?;
+    check_eq(
+        SectionDirectory::build(required, under_frames, file_length),
+        Err(DirectoryError::Overlap),
+        "builder accepted an offset one byte before directory end",
+    )
+}
+
+fn canonical_gapped_wire(
+    first_length: u64,
+    gap: u64,
+    second_length: u64,
+) -> Result<(Vec<u8>, [SectionFrame; 2]), FixtureError> {
+    let mut first = empty_frame(SectionKind::Identity, 0);
+    let mut second = empty_frame(SectionKind::Sweep, 0);
+    first.length = first_length;
+    second.length = second_length;
+    for _ in 0..4 {
+        let encoded = wire(3, &[first, second])?;
+        let directory_length = u64::try_from(encoded.len())?;
+        let first_end = directory_length
+            .checked_add(first_length)
+            .ok_or(FixtureError::Integer)?;
+        let second_start = first_end.checked_add(gap).ok_or(FixtureError::Integer)?;
+        if first.offset == directory_length && second.offset == second_start {
+            return Ok((encoded, [first, second]));
+        }
+        first.offset = directory_length;
+        second.offset = second_start;
+    }
+    Err(FixtureError::Assertion(
+        "gapped wire length did not stabilize",
+    ))
+}
+
+fn payload_frame(
+    kind: SectionKind,
+    offset: u64,
+    bytes: &[u8],
+) -> Result<SectionFrame, FixtureError> {
+    Ok(SectionFrame {
+        kind,
+        version: 1,
+        codec: SectionCodec::Cbor,
+        count: 1,
+        offset,
+        length: u64::try_from(bytes.len())?,
+        digest: Sha256::digest(bytes).into(),
+    })
+}
+
+fn blank_file(length: usize) -> Result<Vec<u8>, FixtureError> {
+    let mut file = Vec::new();
+    file.try_reserve_exact(length)
+        .map_err(|_| FixtureError::Allocation)?;
+    file.resize(length, 0);
+    Ok(file)
+}
+
+fn put(file: &mut [u8], offset: usize, bytes: &[u8]) -> Result<(), FixtureError> {
+    let end = offset
+        .checked_add(bytes.len())
+        .ok_or(FixtureError::Integer)?;
+    let destination = file.get_mut(offset..end).ok_or(FixtureError::Integer)?;
+    destination.copy_from_slice(bytes);
+    Ok(())
+}
+
+fn range_oracle(
+    frames: &[SectionFrame],
+    file_length: u64,
+    directory_length: u64,
+) -> Result<(), DirectoryError> {
+    if file_length > MAX_FILE_BYTES || frames.len() > MAX_SECTIONS {
+        return Err(DirectoryError::SizeLimit);
+    }
+    for frame in frames {
+        if frame.version != 1 {
+            return Err(DirectoryError::Version(frame.version));
+        }
+        if frame.count > MAX_RECORDS {
+            return Err(DirectoryError::InvalidCount);
+        }
+        if frame.length > MAX_SECTION_BYTES {
+            return Err(DirectoryError::SizeLimit);
+        }
+    }
+    if directory_length > file_length {
+        return Err(DirectoryError::OutOfBounds);
+    }
+    let mut previous_end = directory_length;
+    for frame in frames {
+        let end = frame
+            .offset
+            .checked_add(frame.length)
+            .ok_or(DirectoryError::ArithmeticOverflow)?;
+        if frame.offset < previous_end {
+            return Err(DirectoryError::Overlap);
+        }
+        if frame.offset > file_length || end > file_length {
+            return Err(DirectoryError::OutOfBounds);
+        }
+        previous_end = end;
+    }
+    Ok(())
+}
+
+#[test]
+fn accepts_and_consumes_two_adjacent_digest_verified_frames() -> Result<(), FixtureError> {
+    let first = b"identity";
+    let second = b"scope";
+    let frames = [
+        payload_frame(SectionKind::Identity, 100, first)?,
+        payload_frame(SectionKind::Sweep, 108, second)?,
+    ];
+    let encoded = wire(3, &frames)?;
+    let mut file = blank_file(113)?;
+    put(&mut file, 100, first)?;
+    put(&mut file, 108, second)?;
+
+    let directory = SectionDirectory::decode(&encoded, 113)?;
+    let (decoded_first, decoded_second) =
+        directory.decode_adjacent(SectionKind::Identity, SectionKind::Sweep, &file)?;
+    check_eq(
+        decoded_first.bytes,
+        first.as_slice(),
+        "first adjacent frame differs",
+    )?;
+    check_eq(
+        decoded_second.bytes,
+        second.as_slice(),
+        "second adjacent frame differs",
+    )?;
+    check_eq(decoded_first.frame.count, 1, "first frame count differs")?;
+    check_eq(
+        decoded_second.frame.offset,
+        108,
+        "second frame offset differs",
+    )
+}
+
+#[test]
+fn valid_adjacent_decode_then_overlap_is_rejected() -> Result<(), FixtureError> {
+    let payload = b"abc";
+    let valid_frames = [
+        payload_frame(SectionKind::Identity, 100, payload)?,
+        payload_frame(SectionKind::Sweep, 103, payload)?,
+    ];
+    let valid_bytes = wire(3, &valid_frames)?;
+    let valid = SectionDirectory::decode(&valid_bytes, 106)?;
+    let mut file = blank_file(106)?;
+    put(&mut file, 100, payload)?;
+    put(&mut file, 103, payload)?;
+    let adjacent = valid.decode_adjacent(SectionKind::Identity, SectionKind::Sweep, &file)?;
+    check_eq(
+        adjacent.0.bytes,
+        payload.as_slice(),
+        "first successful frame differs",
+    )?;
+    check_eq(
+        adjacent.1.bytes,
+        payload.as_slice(),
+        "second successful frame differs",
+    )?;
+
+    let overlapping_frames = [
+        frame(SectionKind::Identity, 100, 3),
+        frame(SectionKind::Sweep, 102, 3),
+    ];
+    let overlapping = wire(3, &overlapping_frames)?;
+    check_eq(
+        SectionDirectory::decode(&overlapping, 106),
+        Err(DirectoryError::Overlap),
+        "overlap was accepted after a valid directory",
+    )
+}
+
+#[test]
+fn rejects_u64_offset_overflow_at_the_public_decode_boundary() -> Result<(), FixtureError> {
+    let encoded = wire(1, &[frame(SectionKind::Identity, u64::MAX, 1)])?;
+    check_eq(
+        SectionDirectory::decode(&encoded, MAX_FILE_BYTES),
+        Err(DirectoryError::ArithmeticOverflow),
+        "u64 offset overflow was accepted",
+    )
+}
+
+#[test]
+fn present_empty_observation_is_distinct_from_absent_required_section() -> Result<(), FixtureError>
+{
+    let empty_observed = [empty_frame(SectionKind::Records, 100)];
+    let encoded = wire(64, &empty_observed)?;
+    let directory = SectionDirectory::decode(&encoded, 100)?;
+    let file = blank_file(100)?;
+    let observed = directory.verify(SectionKind::Records, &file)?;
+    check_eq(observed.frame.count, 0, "empty section count is not zero")?;
+    check(observed.bytes.is_empty(), "present empty section has bytes")?;
+
+    let absent = wire(64, &[])?;
+    check_eq(
+        SectionDirectory::decode(&absent, 100),
+        Err(DirectoryError::InvalidBitmap),
+        "required absent section was accepted",
+    )
+}
+
+#[test]
+fn rejects_digest_mismatch_trailing_bytes_and_unknown_frame_version() -> Result<(), FixtureError> {
+    let payload = b"known";
+    let bad_digest = [SectionFrame {
+        digest: [0; 32],
+        ..payload_frame(SectionKind::Identity, 100, payload)?
+    }];
+    let encoded = wire(1, &bad_digest)?;
+    let mut file = blank_file(105)?;
+    put(&mut file, 100, payload)?;
+    let directory = SectionDirectory::decode(&encoded, 105)?;
+    check_eq(
+        directory.verify(SectionKind::Identity, &file),
+        Err(DirectoryError::DigestMismatch),
+        "digest mismatch was accepted",
+    )?;
+    let mut trailing = encoded;
+    trailing
+        .try_reserve(1)
+        .map_err(|_| FixtureError::Allocation)?;
+    trailing.push(0);
+    check_eq(
+        SectionDirectory::decode(&trailing, 105),
+        Err(DirectoryError::TrailingBytes),
+        "trailing bytes were accepted",
+    )?;
+
+    let unknown_version = [SectionFrame {
+        version: 2,
+        ..frame(SectionKind::Identity, 100, 5)
+    }];
+    check_eq(
+        SectionDirectory::decode(&wire(1, &unknown_version)?, 105),
+        Err(DirectoryError::Version(2)),
+        "unknown frame version was accepted",
+    )
+}
+
+#[test]
+fn build_length_matches_wire_count_and_bitmap_integer_transitions() -> Result<(), FixtureError> {
+    for count in [23, 24, 255, 256, 65_535, 65_536] {
+        check_build_matches_wire(
+            1,
+            vec![SectionFrame {
+                count,
+                ..frame(SectionKind::Identity, 0, 0)
+            }],
+        )?;
+    }
+
+    let bitmap_23 = vec![
+        frame(SectionKind::Identity, 0, 0),
+        frame(SectionKind::Sweep, 0, 0),
+        frame(SectionKind::History, 0, 0),
+        frame(SectionKind::Edges, 0, 0),
+    ];
+    check_build_matches_wire(23, bitmap_23)?;
+    check_build_matches_wire(
+        24,
+        vec![
+            frame(SectionKind::Tags, 0, 0),
+            frame(SectionKind::Edges, 0, 0),
+        ],
+    )?;
+    check_build_matches_wire(128, vec![frame(SectionKind::Reserved, 0, 0)])
+}
+
+#[test]
+fn decoder_reports_each_structural_error_variant() -> Result<(), FixtureError> {
+    check_eq(
+        SectionDirectory::decode(&[0xff], 1),
+        Err(DirectoryError::Malformed),
+        "malformed CBOR was not rejected",
+    )?;
+
+    let one = [frame(SectionKind::Identity, 0, 0)];
+    let mut unknown_kind = wire(1, &one)?;
+    set_wire_byte(&mut unknown_kind, 6, 8)?;
+    check_eq(
+        SectionDirectory::decode(&unknown_kind, u64::try_from(unknown_kind.len())?),
+        Err(DirectoryError::UnknownKind(8)),
+        "unknown kind did not report its variant",
+    )?;
+
+    let mut unknown_codec = wire(1, &one)?;
+    set_wire_byte(&mut unknown_codec, 8, 2)?;
+    check_eq(
+        SectionDirectory::decode(&unknown_codec, u64::try_from(unknown_codec.len())?),
+        Err(DirectoryError::UnknownCodec(2)),
+        "unknown codec did not report its variant",
+    )?;
+
+    let too_many = vec![frame(SectionKind::Identity, 0, 0); MAX_SECTIONS + 1];
+    let too_many_wire = wire(0, &too_many)?;
+    check_eq(
+        SectionDirectory::decode(&too_many_wire, u64::try_from(too_many_wire.len())?),
+        Err(DirectoryError::TooManySections),
+        "section limit did not report its variant",
+    )?;
+
+    let duplicates = [
+        frame(SectionKind::Identity, 0, 0),
+        frame(SectionKind::Identity, 0, 0),
+    ];
+    let duplicate_wire = wire(1, &duplicates)?;
+    check_eq(
+        SectionDirectory::decode(&duplicate_wire, u64::try_from(duplicate_wire.len())?),
+        Err(DirectoryError::DuplicateKind),
+        "duplicate kind did not report its variant",
+    )
+}
+
+#[test]
+fn section_verification_reports_missing_length_and_nonadjacent_errors() -> Result<(), FixtureError>
+{
+    let empty_directory = wire(0, &[])?;
+    let empty_length = u64::try_from(empty_directory.len())?;
+    let directory = SectionDirectory::decode(&empty_directory, empty_length)?;
+    check_eq(
+        directory.verify(SectionKind::Records, &[]),
+        Err(DirectoryError::MissingSection),
+        "missing section did not report its variant",
+    )?;
+
+    let mut one_frame = [empty_frame(SectionKind::Identity, 0)];
+    let one_wire = canonical_wire(1, &mut one_frame)?;
+    let one_length = u64::try_from(one_wire.len())?;
+    let directory = SectionDirectory::decode(&one_wire, one_length)?;
+    let wrong_file_length = usize::try_from(one_length)?
+        .checked_add(1)
+        .ok_or(FixtureError::Integer)?;
+    let wrong_length = blank_file(wrong_file_length)?;
+    check_eq(
+        directory.verify(SectionKind::Identity, &wrong_length),
+        Err(DirectoryError::LengthMismatch),
+        "file length mismatch did not report its variant",
+    )?;
+
+    let (gapped, frames) = canonical_gapped_wire(0, 1, 0)?;
+    let last = frames
+        .get(1)
+        .ok_or(FixtureError::Assertion("second frame missing"))?;
+    let file_length = last
+        .offset
+        .checked_add(last.length)
+        .ok_or(FixtureError::Integer)?;
+    let directory = SectionDirectory::decode(&gapped, file_length)?;
+    let file = blank_file(usize::try_from(file_length)?)?;
+    check_eq(
+        directory.decode_adjacent(SectionKind::Identity, SectionKind::Sweep, &file),
+        Err(DirectoryError::NotAdjacent),
+        "gapped frames did not report NotAdjacent",
+    )
+}
+
+#[test]
+fn numeric_limits_accept_exact_bounds_and_reject_one_over() -> Result<(), FixtureError> {
+    check_build_matches_wire(
+        1,
+        vec![SectionFrame {
+            count: MAX_RECORDS,
+            ..frame(SectionKind::Identity, 0, 0)
+        }],
+    )?;
+    let over_records = MAX_RECORDS.checked_add(1).ok_or(FixtureError::Integer)?;
+    let too_many_records = wire(
+        1,
+        &[SectionFrame {
+            count: over_records,
+            ..frame(SectionKind::Identity, 0, 0)
+        }],
+    )?;
+    check_eq(
+        SectionDirectory::decode(&too_many_records, MAX_FILE_BYTES),
+        Err(DirectoryError::InvalidCount),
+        "MAX_RECORDS plus one was accepted",
+    )?;
+
+    let mut maximum_section = vec![frame(SectionKind::Identity, 0, MAX_SECTION_BYTES)];
+    let maximum_wire = canonical_wire(1, &mut maximum_section)?;
+    let maximum_metadata_length = u64::try_from(maximum_wire.len())?;
+    let maximum_frame = maximum_section
+        .first()
+        .ok_or(FixtureError::Assertion("maximum section frame missing"))?;
+    let maximum_offset = maximum_frame.offset;
+    let maximum_file_length = maximum_metadata_length
+        .checked_add(MAX_SECTION_BYTES)
+        .ok_or(FixtureError::Integer)?;
+    let decoded = SectionDirectory::decode(&maximum_wire, maximum_file_length)?;
+    let built = SectionDirectory::build(1, maximum_section, maximum_file_length)?;
+    check_eq(
+        built.frames(),
+        decoded.frames(),
+        "MAX_SECTION_BYTES differs between build and wire decode",
+    )?;
+
+    let over_section = MAX_SECTION_BYTES
+        .checked_add(1)
+        .ok_or(FixtureError::Integer)?;
+    let too_large = wire(
+        1,
+        &[frame(SectionKind::Identity, maximum_offset, over_section)],
+    )?;
+    check_eq(
+        SectionDirectory::decode(&too_large, maximum_file_length),
+        Err(DirectoryError::SizeLimit),
+        "MAX_SECTION_BYTES plus one was accepted",
+    )?;
+    check_eq(
+        SectionDirectory::build(
+            1,
+            vec![frame(SectionKind::Identity, maximum_offset, over_section)],
+            maximum_file_length,
+        ),
+        Err(DirectoryError::SizeLimit),
+        "builder accepted MAX_SECTION_BYTES plus one",
+    )?;
+
+    let empty_wire = wire(0, &[])?;
+    check(
+        SectionDirectory::decode(&empty_wire, MAX_FILE_BYTES).is_ok(),
+        "MAX_FILE_BYTES was rejected",
+    )?;
+    let over_file = MAX_FILE_BYTES.checked_add(1).ok_or(FixtureError::Integer)?;
+    check_eq(
+        SectionDirectory::decode(&empty_wire, over_file),
+        Err(DirectoryError::SizeLimit),
+        "MAX_FILE_BYTES plus one was accepted",
+    )?;
+    check(
+        SectionDirectory::build(0, Vec::new(), MAX_FILE_BYTES).is_ok(),
+        "builder rejected MAX_FILE_BYTES",
+    )?;
+    check_eq(
+        SectionDirectory::build(0, Vec::new(), over_file),
+        Err(DirectoryError::SizeLimit),
+        "builder accepted MAX_FILE_BYTES plus one",
+    )
+}
+
+proptest! {
+    #![proptest_config(ProptestConfig {
+        rng_seed: proptest::test_runner::RngSeed::Fixed(7319),
+        ..ProptestConfig::default()
+    })]
+
+    #[test]
+    fn arbitrary_ranges_match_independent_checked_arithmetic_oracle(
+        first_offset in prop_oneof![
+            8 => 0_u64..=512,
+            3 => 0_u64..=MAX_FILE_BYTES,
+            1 => Just(u64::MAX),
+        ],
+        first_length in prop_oneof![
+            8 => 0_u64..=1024,
+            2 => 0_u64..=MAX_SECTION_BYTES,
+            1 => Just(67_108_865_u64),
+            1 => Just(u64::MAX),
+        ],
+        second_offset in prop_oneof![
+            8 => 0_u64..=512,
+            3 => 0_u64..=MAX_FILE_BYTES,
+            1 => Just(u64::MAX),
+        ],
+        second_length in prop_oneof![
+            8 => 0_u64..=1024,
+            2 => 0_u64..=MAX_SECTION_BYTES,
+            1 => Just(67_108_865_u64),
+            1 => Just(u64::MAX),
+        ],
+        file_length in prop_oneof![
+            8 => 0_u64..=1024,
+            2 => 0_u64..=MAX_FILE_BYTES,
+        ],
+        truncation in 0_usize..256,
+    ) {
+        let frames = [
+            frame(SectionKind::Identity, first_offset, first_length),
+            frame(SectionKind::Sweep, second_offset, second_length),
+        ];
+        let encoded = match wire(3, &frames) {
+            Ok(encoded) => encoded,
+            Err(error) => return Err(TestCaseError::fail(error.to_string())),
+        };
+        let directory_length = match u64::try_from(encoded.len()) {
+            Ok(length) => length,
+            Err(error) => return Err(TestCaseError::fail(error.to_string())),
+        };
+        let expected = range_oracle(&frames, file_length, directory_length);
+        let actual = SectionDirectory::decode(&encoded, file_length).map(|_| ());
+        prop_assert_eq!(actual, expected);
+
+        let mut malformed = match wire(3, &frames) {
+            Ok(bytes) => bytes,
+            Err(error) => return Err(TestCaseError::fail(error.to_string())),
+        };
+        let version_byte = malformed.get_mut(1).ok_or_else(|| TestCaseError::fail("version byte missing"))?;
+        *version_byte = 2;
+        prop_assert_eq!(
+            SectionDirectory::decode(&malformed, file_length),
+            Err(DirectoryError::Version(2))
+        );
+
+        let complete_first = wire(3, frames.get(..1).ok_or_else(|| TestCaseError::fail("missing first frame"))?)
+            .map_err(|error| TestCaseError::fail(error.to_string()))?;
+        let prefix_length = truncation.min(encoded.len());
+        let prefix = encoded.get(..prefix_length).ok_or_else(|| TestCaseError::fail("bounded prefix missing"))?;
+        if prefix_length < encoded.len() {
+            let expected = if prefix_length >= complete_first.len() && first_length > MAX_SECTION_BYTES {
+                DirectoryError::SizeLimit
+            } else {
+                DirectoryError::Malformed
+            };
+            prop_assert_eq!(SectionDirectory::decode(prefix, file_length), Err(expected));
+        }
+    }
+
+    #[test]
+    fn arbitrary_gap_and_exact_file_end_match_independent_oracle(
+        first_length in 0_u64..64,
+        gap in 1_u64..64,
+        second_length in 0_u64..64,
+    ) {
+        let (encoded, frames) = match canonical_gapped_wire(first_length, gap, second_length) {
+            Ok(layout) => layout,
+            Err(error) => return Err(TestCaseError::fail(error.to_string())),
+        };
+        let second = frames.get(1).ok_or_else(|| TestCaseError::fail("second frame missing"))?;
+        let file_length = second.offset.checked_add(second.length)
+            .ok_or_else(|| TestCaseError::fail("bounded end overflow"))?;
+        let directory_length = u64::try_from(encoded.len())
+            .map_err(|error| TestCaseError::fail(error.to_string()))?;
+        let expected = range_oracle(&frames, file_length, directory_length);
+        let actual = SectionDirectory::decode(&encoded, file_length).map(|_| ());
+        prop_assert_eq!(&actual, &expected);
+        prop_assert_eq!(expected, Ok(()));
+    }
+}

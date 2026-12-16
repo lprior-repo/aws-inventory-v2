@@ -13,6 +13,14 @@ resolver = "3"
 [dependencies]
 inventory-assessment = { path = ".." }
 libfuzzer-sys = "0.4.13"
+sha2 = "0.11.1"
+
+[[bin]]
+name = "snapshot"
+path = "fuzz_targets/snapshot.rs"
+test = false
+doc = false
+bench = false
 
 [[bin]]
 name = "tags"

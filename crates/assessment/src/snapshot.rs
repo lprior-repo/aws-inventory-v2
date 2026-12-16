@@ -1,5 +1,7 @@
 mod base;
 mod compatibility;
+pub mod s01;
 pub mod s04;
+pub mod s06;
 
 pub use base::{IdentityMismatch, SnapshotIdentity};
