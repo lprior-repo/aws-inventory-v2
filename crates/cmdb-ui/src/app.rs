@@ -1,5 +1,7 @@
 #[path = "app/actions.rs"]
 mod actions;
+#[path = "app/command_palette.rs"]
+mod command_palette;
 #[path = "app/frame_harness.rs"]
 mod frame_harness;
 #[path = "app/requests.rs"]
@@ -89,6 +91,17 @@ pub struct App {
     frame_time_recorder: Option<FrameTimeRecorder>,
     #[rust]
     frame_harness: Option<crate::frame_harness::FrameHarness>,
+    /// The text the palette last matched, so matches are computed only on change.
+    #[rust]
+    palette_query: String,
+    #[rust]
+    palette_items: Vec<crate::palette::PaletteItem>,
+    /// The highlighted result row.
+    #[rust]
+    palette_cursor: usize,
+    /// Draws left to give the palette's input the keyboard after it opens.
+    #[rust]
+    focus_palette_attempts: u8,
 }
 
 impl App {

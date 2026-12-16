@@ -64,6 +64,7 @@ script_mod! {
                         }
                     }
                     scene_motion := SolidView{width: Fill height: 2 draw_bg.color: #233044}
+                    palette := mod.widgets.CommandPalette{}
 
                     ops_workspace := View{
                         width: Fill height: Fill
