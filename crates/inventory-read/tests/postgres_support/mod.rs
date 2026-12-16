@@ -133,6 +133,61 @@ impl Fixture {
         Ok(())
     }
 
+    pub async fn commit_with_padding(
+        &self,
+        sweep: &str,
+        account: &str,
+        region: &str,
+        kind: u32,
+        ids: &[&str],
+        at: i64,
+        padding: usize,
+    ) -> TestResult {
+        let scope = ScopeKey::new(
+            AccountId::parse(account)?,
+            Region::parse(region)?,
+            ServiceId::parse("example")?,
+            OperationId::parse(&format!("ListThings{kind}"))?,
+            None,
+        )?;
+        let sweep = SweepId::new(sweep.to_owned())?;
+        self.store
+            .seed_works(&[WorkSpec::new(sweep.clone(), scope, None, Vec::new())?])
+            .await?;
+        let lease = self
+            .store
+            .claim(&sweep, at, 10_000)
+            .await?
+            .ok_or("missing fixture lease")?;
+        let observations = ids
+            .iter()
+            .map(|id| {
+                let key = key(account, region, kind, id)?;
+                Ok(Observation::new(
+                    key,
+                    record_with_padding(id, at, padding)?,
+                    &Exclusions::none(),
+                    None,
+                )?)
+            })
+            .collect::<TestResult<Vec<_>>>()?;
+        self.store
+            .commit_page(PageCommit {
+                lease,
+                observations,
+                edges: Vec::new(),
+                unresolved: Vec::new(),
+                tags: Vec::new(),
+                next_token: None,
+                continuation_digest: None,
+                children: Vec::new(),
+                done: true,
+                observed_at_ms: at,
+            })
+            .await?;
+        Ok(())
+    }
+
     pub async fn edge(&self, edge: &GraphEdge) -> TestResult {
         sqlx::query("INSERT INTO inventory.edges VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)")
             .bind(&edge.from.account)
@@ -180,6 +235,18 @@ pub fn edge(from: &GraphNode, to: &GraphNode, relation: &str, provenance: &str) 
         relation: relation.to_owned(),
         provenance: provenance.to_owned(),
     }
+}
+
+pub fn record_with_padding(id: &str, at: i64, padding: usize) -> TestResult<Record> {
+    let fields = [
+        (2, Value::Int(at)),
+        (4, Value::Text(id.to_owned())),
+        (10, Value::Text("x".repeat(padding))),
+    ]
+    .into_iter()
+    .map(|(id, value)| Ok((Key::Field(FieldId::new(id)?), value)))
+    .collect::<TestResult<BTreeMap<_, _>>>()?;
+    Ok(Record::encode(&Value::Map(fields))?)
 }
 
 pub fn record(id: &str, at: i64) -> TestResult<Record> {

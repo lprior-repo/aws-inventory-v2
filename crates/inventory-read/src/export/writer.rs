@@ -128,33 +128,41 @@ impl Writer {
             .max_bytes
             .checked_sub(self.bytes)
             .ok_or(ReadError::ExportBudget("byte"))?;
-        let item_cap = self
+        let detail_page_cap = self
             .options
             .max_record_bytes
-            .max(self.options.page.max_bytes)
-            .saturating_mul(8)
+            .saturating_mul(2)
+            .min(67_108_864);
+        let item_cap = self
+            .options
+            .page
+            .max_bytes
+            .max(detail_page_cap)
             .saturating_add(65_536);
         let limit = usize::try_from(
             remaining.min(u64::try_from(item_cap).map_err(|_| ReadError::ExportBudget("byte"))?),
         )
         .map_err(|_| ReadError::ExportBudget("byte"))?;
         self.buffer.clear();
-        let mut buffer = Bounded {
-            bytes: &mut self.buffer,
-            limit,
-            exceeded: false,
+        let item_bytes = {
+            let mut buffer = Bounded {
+                bytes: &mut self.buffer,
+                limit,
+                exceeded: false,
+            };
+            ciborium::ser::into_writer(value, &mut buffer).map_err(|error| {
+                if buffer.exceeded {
+                    ReadError::ExportBudget("byte")
+                } else {
+                    ReadError::Io(std::io::Error::other(error))
+                }
+            })?;
+            let item_bytes =
+                u64::try_from(buffer.bytes.len()).map_err(|_| ReadError::ExportBudget("byte"))?;
+            self.file.write_all(buffer.bytes).await?;
+            self.hash.update(&*buffer.bytes);
+            item_bytes
         };
-        ciborium::ser::into_writer(value, &mut buffer).map_err(|error| {
-            if buffer.exceeded {
-                ReadError::ExportBudget("byte")
-            } else {
-                ReadError::Io(std::io::Error::other(error))
-            }
-        })?;
-        let item_bytes = u64::try_from(buffer.bytes.len())
-            .map_err(|_| ReadError::ExportBudget("byte"))?;
-        self.file.write_all(buffer.bytes).await?;
-        self.hash.update(&*buffer.bytes);
         self.bytes = self
             .bytes
             .checked_add(item_bytes)
@@ -165,6 +173,7 @@ impl Writer {
                 .checked_add(1)
                 .ok_or(ReadError::ExportBudget("row"))?;
         }
+        self.buffer.shrink_to(65_536);
         Ok(())
     }
 

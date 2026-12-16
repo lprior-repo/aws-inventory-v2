@@ -53,7 +53,6 @@ impl Paths {
 
     pub(super) async fn create_snapshot_partial(&mut self) -> Result<File, ReadError> {
         let directory = self.directory.clone();
-        // Start with different characters even on case-insensitive volumes.
         let prefix = if self
             .output
             .file_name()
@@ -63,8 +62,6 @@ impl Paths {
         } else {
             ".inventory-snapshot-"
         };
-        // The blocking task owns the temporary file until it hands it back.
-        // Dropping the caller during creation therefore also removes the file.
         let temporary = tokio::task::spawn_blocking(move || {
             tempfile::Builder::new()
                 .prefix(prefix)
@@ -92,16 +89,12 @@ impl Paths {
     }
 
     pub async fn lock_unpublished(&self) -> Result<Lock, ReadError> {
-        // Another publisher can make the output visible before releasing
-        // this lock. Observe absence only while holding the returned lock.
         let lock = self.lock().await?;
         require_absent(&self.output).await?;
         Ok(lock)
     }
 
     pub async fn publish(self, lock: Lock) -> Result<(), ReadError> {
-        // Once publication begins, neither dropping the caller nor a new
-        // export can interrupt the link, durability barrier, and cleanup.
         tokio::task::spawn_blocking(move || self.publish_locked(lock))
             .await
             .map_err(std::io::Error::other)?

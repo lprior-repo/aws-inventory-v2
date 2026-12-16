@@ -59,6 +59,47 @@ async fn native_snapshot_export_is_atomic_sorted_and_content_verified() -> TestR
             .and_then(serde_json::Value::as_str),
         Some("snapshot")
     );
+    let expected_rows = [
+        ("111111111111", "global", "AWS::Example::Kind0", 10_i64),
+        ("111111111111", "us-east-1", "AWS::Example::Kind0", 20),
+        ("222222222222", "eu-west-1", "AWS::Example::Kind0", 30),
+        ("222222222222", "us-west-2", "AWS::Example::Kind1", 40),
+    ];
+    for (row, (account, region, kind, observed_at)) in values.iter().skip(1).zip(expected_rows) {
+        assert_eq!(
+            row.get("account").and_then(serde_json::Value::as_str),
+            Some(account)
+        );
+        assert_eq!(
+            row.get("region").and_then(serde_json::Value::as_str),
+            Some(region)
+        );
+        assert_eq!(
+            row.get("kind").and_then(serde_json::Value::as_str),
+            Some(kind)
+        );
+        assert_eq!(
+            row.get("id").and_then(serde_json::Value::as_str),
+            Some("shared")
+        );
+        assert_eq!(row.get("name"), Some(&serde_json::Value::Null));
+        assert_eq!(
+            row.get("first_seen_ms").and_then(serde_json::Value::as_i64),
+            Some(observed_at)
+        );
+        assert_eq!(
+            row.get("last_changed_ms")
+                .and_then(serde_json::Value::as_i64),
+            Some(observed_at)
+        );
+        let record = support::record("shared", observed_at)?;
+        let expected_hash = record.content_hash(&inventory_core::record::Exclusions::none())?;
+        let expected_hash = base16ct::lower::encode_string(expected_hash.as_bytes());
+        assert_eq!(
+            row.get("content_hash").and_then(serde_json::Value::as_str),
+            Some(expected_hash.as_str())
+        );
+    }
     assert!(
         values
             .iter()
@@ -175,6 +216,12 @@ async fn native_live_export_resumes_a_durable_checkpoint_and_observes_later_chan
         .await?;
     assert!(summary.resumed);
     assert_eq!(summary.rows, 5);
+    let raw = tokio::fs::read(&output).await?;
+    assert_eq!(summary.bytes, u64::try_from(raw.len())?);
+    assert_eq!(
+        summary.sha256,
+        base16ct::lower::encode_string(&Sha256::digest(&raw))
+    );
     let records = sequence(&output).await?;
     assert_eq!(records.len(), 6);
     assert_eq!(

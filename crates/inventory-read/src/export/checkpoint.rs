@@ -20,6 +20,10 @@ use crate::{Cursor, Query, ReadError};
 
 const MAX_CHECKPOINT_BYTES: u64 = 65_536;
 
+fn checkpoint_size_allowed(bytes: u64) -> bool {
+    bytes <= MAX_CHECKPOINT_BYTES
+}
+
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(super) struct Checkpoint {
@@ -39,7 +43,7 @@ pub(super) struct Checkpoint {
 impl Checkpoint {
     pub async fn read(paths: &Paths) -> Result<Self, ReadError> {
         let metadata = tokio::fs::symlink_metadata(&paths.checkpoint).await?;
-        if !metadata.is_file() || metadata.len() > MAX_CHECKPOINT_BYTES {
+        if !metadata.is_file() || !checkpoint_size_allowed(metadata.len()) {
             return Err(ReadError::Checkpoint);
         }
         let file = File::open(&paths.checkpoint).await?;
@@ -47,13 +51,16 @@ impl Checkpoint {
         file.take(MAX_CHECKPOINT_BYTES.saturating_add(1))
             .read_to_end(&mut bytes)
             .await?;
-        if u64::try_from(bytes.len()).map_err(|_| ReadError::Checkpoint)? > MAX_CHECKPOINT_BYTES {
+        if !checkpoint_size_allowed(u64::try_from(bytes.len()).map_err(|_| ReadError::Checkpoint)?)
+        {
             return Err(ReadError::Checkpoint);
         }
         let mut input = IoCursor::new(bytes.as_slice());
         let checkpoint: Self =
             ciborium::de::from_reader(&mut input).map_err(|_| ReadError::Checkpoint)?;
-        if input.position() != u64::try_from(bytes.len()).map_err(|_| ReadError::Checkpoint)? {
+        if input.position() != u64::try_from(bytes.len()).map_err(|_| ReadError::Checkpoint)?
+            || encode_checkpoint(&checkpoint)?.as_slice() != bytes
+        {
             return Err(ReadError::Checkpoint);
         }
         Ok(checkpoint)
@@ -86,15 +93,7 @@ impl Checkpoint {
     }
 
     pub async fn persist(&self, paths: &Paths) -> Result<(), ReadError> {
-        let mut bytes = Vec::with_capacity(512);
-        let mut bounded = CheckpointBuffer {
-            bytes: &mut bytes,
-            exceeded: false,
-        };
-        ciborium::ser::into_writer(self, &mut bounded).map_err(|_| ReadError::Checkpoint)?;
-        if bounded.exceeded {
-            return Err(ReadError::Checkpoint);
-        }
+        let bytes = encode_checkpoint(self)?;
         let temporary = suffix(&paths.checkpoint, &format!(".{}.tmp", uuid::Uuid::new_v4()));
         let mut options = File::options();
         options.write(true).create_new(true);
@@ -113,6 +112,19 @@ impl Checkpoint {
         }
         result.map_err(ReadError::from)
     }
+}
+
+fn encode_checkpoint(checkpoint: &Checkpoint) -> Result<Vec<u8>, ReadError> {
+    let mut bytes = Vec::with_capacity(512);
+    let mut bounded = CheckpointBuffer {
+        bytes: &mut bytes,
+        exceeded: false,
+    };
+    ciborium::ser::into_writer(checkpoint, &mut bounded).map_err(|_| ReadError::Checkpoint)?;
+    if bounded.exceeded {
+        return Err(ReadError::Checkpoint);
+    }
+    Ok(bytes)
 }
 
 struct CheckpointBuffer<'a> {
@@ -144,9 +156,21 @@ impl Write for CheckpointBuffer<'_> {
 
 async fn write_durable(file: &mut File, bytes: &[u8]) -> Result<(), std::io::Error> {
     file.write_all(bytes).await?;
-    // Tokio File defers writes; sync_all alone does not surface their errors.
     file.flush().await?;
     file.sync_all().await
+}
+
+#[cfg(test)]
+mod checkpoint_size_tests {
+    use super::*;
+
+    #[test]
+    fn checkpoint_size_limit_accepts_exact_raw_boundary() {
+        assert!(checkpoint_size_allowed(MAX_CHECKPOINT_BYTES));
+        assert!(!checkpoint_size_allowed(
+            MAX_CHECKPOINT_BYTES.saturating_add(1)
+        ));
+    }
 }
 
 #[cfg(all(test, target_os = "linux"))]

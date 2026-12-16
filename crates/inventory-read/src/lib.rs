@@ -1,6 +1,14 @@
 #![forbid(unsafe_code)]
 #![deny(unused_must_use)]
 
+#[cfg(test)]
+extern crate self as inventory_read;
+
+#[cfg(test)]
+#[allow(dead_code)]
+#[path = "../tests/postgres_support/mod.rs"]
+mod postgres_support;
+
 mod cursor;
 mod error;
 mod export;

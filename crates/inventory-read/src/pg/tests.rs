@@ -1,7 +1,6 @@
 mod batching;
 
-#[path = "../../../engine/tests/postgres_support/mod.rs"]
-mod catalog;
+use crate::postgres_support::catalog;
 
 use super::*;
 use inventory_engine::inventory::{DatabaseUrl, PgStore, PgWriteConfig};
