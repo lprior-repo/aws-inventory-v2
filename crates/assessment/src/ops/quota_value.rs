@@ -1,0 +1,184 @@
+use inventory_core::inventory::{AccountId, Region};
+use thiserror::Error;
+
+mod decision;
+#[cfg(kani)]
+mod proofs;
+
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub struct QuotaCode(String);
+
+impl QuotaCode {
+    pub fn parse(value: &str) -> Result<Self, QuotaInputError> {
+        if !valid_code(value) {
+            return Err(QuotaInputError::InvalidCode);
+        }
+        Ok(Self(value.to_owned()))
+    }
+
+    pub fn as_str(&self) -> &str {
+        &self.0
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub struct QuotaUnit(String);
+
+impl QuotaUnit {
+    pub fn parse(value: &str) -> Result<Self, QuotaInputError> {
+        if !valid_unit(value) {
+            return Err(QuotaInputError::InvalidUnit);
+        }
+        Ok(Self(value.to_owned()))
+    }
+
+    pub fn as_str(&self) -> &str {
+        &self.0
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub struct QuotaQuantity {
+    coefficient: u128,
+    scale: u8,
+}
+
+impl QuotaQuantity {
+    pub fn parse(text: &str) -> Result<Self, QuotaInputError> {
+        if !decision::within_input_bound(text.len()) {
+            return Err(QuotaInputError::InvalidQuantity);
+        }
+        let mut coefficient = 0_u128;
+        let mut digits = 0_u32;
+        let mut scale = 0_u32;
+        let mut fractional = false;
+        let mut saw_point = false;
+        for byte in text.bytes() {
+            if decision::is_ascii_digit(byte) {
+                if !decision::within_digit_limit(digits) {
+                    return Err(QuotaInputError::InvalidQuantity);
+                }
+                if fractional && !decision::within_scale_limit(scale) {
+                    return Err(QuotaInputError::InvalidQuantity);
+                }
+                let digit = u128::from(
+                    byte.checked_sub(b'0')
+                        .ok_or(QuotaInputError::InvalidQuantity)?,
+                );
+                coefficient = coefficient
+                    .checked_mul(10)
+                    .and_then(|shifted| shifted.checked_add(digit))
+                    .ok_or(QuotaInputError::InvalidQuantity)?;
+                digits = digits
+                    .checked_add(1)
+                    .ok_or(QuotaInputError::InvalidQuantity)?;
+                if fractional {
+                    scale = scale
+                        .checked_add(1)
+                        .ok_or(QuotaInputError::InvalidQuantity)?;
+                }
+            } else if decision::is_decimal_point(byte) {
+                if saw_point || digits == 0 {
+                    return Err(QuotaInputError::InvalidQuantity);
+                }
+                saw_point = true;
+                fractional = true;
+            } else {
+                return Err(QuotaInputError::InvalidQuantity);
+            }
+        }
+        if digits == 0 || (saw_point && scale == 0) {
+            return Err(QuotaInputError::InvalidQuantity);
+        }
+        let scale = u8::try_from(scale).map_err(|_| QuotaInputError::InvalidQuantity)?;
+        Ok(Self { coefficient, scale })
+    }
+
+    pub fn coefficient(&self) -> u128 {
+        self.coefficient
+    }
+
+    pub fn scale(&self) -> u8 {
+        self.scale
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum QuotaUsage {
+    Known(QuotaQuantity),
+    Unknown,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct QuotaSnapshotRecord<'a> {
+    pub code: &'a str,
+    pub account: &'a str,
+    pub region: &'a str,
+    pub limit: &'a str,
+    pub usage: Option<&'a str>,
+    pub unit: &'a str,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct QuotaValue {
+    pub code: QuotaCode,
+    pub account: AccountId,
+    pub region: Region,
+    pub limit: QuotaQuantity,
+    pub usage: QuotaUsage,
+    pub unit: QuotaUnit,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Error)]
+pub enum QuotaInputError {
+    #[error("quota code is malformed")]
+    InvalidCode,
+    #[error("quota account is malformed")]
+    InvalidAccount,
+    #[error("quota region is malformed")]
+    InvalidRegion,
+    #[error("quota unit is malformed")]
+    InvalidUnit,
+    #[error("quota quantity is negative, nonnumeric, or outside exact bounds")]
+    InvalidQuantity,
+}
+
+pub fn parse_quota_value(input: &QuotaSnapshotRecord<'_>) -> Result<QuotaValue, QuotaInputError> {
+    let code = QuotaCode::parse(input.code)?;
+    let account = AccountId::parse(input.account).map_err(|_| QuotaInputError::InvalidAccount)?;
+    let region = Region::parse(input.region).map_err(|_| QuotaInputError::InvalidRegion)?;
+    let unit = QuotaUnit::parse(input.unit)?;
+    let limit = QuotaQuantity::parse(input.limit)?;
+    let present = input.usage.is_some();
+    let usage = if decision::usage_is_known(present) {
+        QuotaUsage::Known(QuotaQuantity::parse(
+            input.usage.ok_or(QuotaInputError::InvalidQuantity)?,
+        )?)
+    } else {
+        QuotaUsage::Unknown
+    };
+    Ok(QuotaValue {
+        code,
+        account,
+        region,
+        limit,
+        usage,
+        unit,
+    })
+}
+
+fn valid_code(value: &str) -> bool {
+    !value.is_empty()
+        && value.len() <= 64
+        && value
+            .as_bytes()
+            .first()
+            .is_some_and(u8::is_ascii_alphanumeric)
+        && value
+            .bytes()
+            .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_' | b'.'))
+}
+
+fn valid_unit(value: &str) -> bool {
+    !value.is_empty() && value.len() <= 64 && value.bytes().all(|byte| (33..=126).contains(&byte))
+}
