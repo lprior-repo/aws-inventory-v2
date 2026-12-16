@@ -1,5 +1,8 @@
 use super::super::*;
-use super::{TopControl, active_top_control, is_active, key_hint_visible};
+use super::{
+    INSPECTOR_MIN_WIDTH, RAIL_MIN_WIDTH, TopControl, active_top_control, is_active,
+    key_hint_visible,
+};
 use crate::data::{Counts, Estate, Row};
 use crate::topology_path::Endpoint;
 use crate::worker::tests::support::QueuedWorker;
@@ -482,10 +485,11 @@ fn given_no_loaded_rows_when_they_are_exported_then_the_panel_says_so() -> TestR
 
 #[test]
 fn given_each_view_mode_when_tabs_are_styled_then_exactly_one_top_control_is_active() {
-    const CONTROLS: [TopControl; 4] = [
+    const CONTROLS: [TopControl; 5] = [
         TopControl::Inventory,
         TopControl::Estate,
         TopControl::Overview,
+        TopControl::Ontology,
         TopControl::CollectionStatus,
     ];
     let expected = [
@@ -495,6 +499,7 @@ fn given_each_view_mode_when_tabs_are_styled_then_exactly_one_top_control_is_act
         (ViewMode::Saved, TopControl::Inventory),
         (ViewMode::Estate, TopControl::Estate),
         (ViewMode::Overview, TopControl::Overview),
+        (ViewMode::Ontology, TopControl::Ontology),
         (ViewMode::Fleet, TopControl::CollectionStatus),
     ];
     for (mode, control) in expected {
@@ -519,4 +524,41 @@ fn given_each_view_mode_when_the_key_hint_is_placed_then_only_the_table_shows_it
     ] {
         assert_eq!(key_hint_visible(mode), mode == ViewMode::Table, "{mode:?}");
     }
+}
+
+#[test]
+fn given_a_rail_wider_than_forty_percent_of_the_window_then_it_is_held_at_forty_percent() {
+    assert_eq!(
+        super::clamp_pane_width(1_000.0, 1_440.0, RAIL_MIN_WIDTH),
+        576.0
+    );
+    assert_eq!(
+        super::clamp_pane_width(400.0, 1_440.0, RAIL_MIN_WIDTH),
+        400.0
+    );
+}
+
+#[test]
+fn given_a_pane_narrower_than_its_minimum_then_it_is_held_at_the_minimum() {
+    assert_eq!(
+        super::clamp_pane_width(40.0, 1_440.0, RAIL_MIN_WIDTH),
+        150.0
+    );
+    assert_eq!(
+        super::clamp_pane_width(0.0, 1_440.0, INSPECTOR_MIN_WIDTH),
+        220.0
+    );
+}
+
+#[test]
+fn given_a_window_too_narrow_for_the_minimum_then_the_minimum_wins_over_forty_percent() {
+    // Forty percent of 400 is 160, below the inspector's 220 minimum.
+    assert_eq!(
+        super::clamp_pane_width(300.0, 400.0, INSPECTOR_MIN_WIDTH),
+        220.0
+    );
+    assert_eq!(
+        super::clamp_pane_width(120.0, 400.0, INSPECTOR_MIN_WIDTH),
+        220.0
+    );
 }

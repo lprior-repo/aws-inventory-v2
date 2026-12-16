@@ -4,6 +4,51 @@ script_mod! {
     use mod.prelude.widgets.*
     use mod.widgets.*
 
+    // App palette: one role-named entry per colour the DSL uses. Change a value here and
+    // every screen that paints that role follows. Read as mod.tokens.<name>.
+    mod.tokens = {
+        // surfaces
+        bg: #071522
+        surface: #0b1d2b
+        surface_raised: #122e3d
+        surface_hover: #244150
+        surface_selected: #245d69
+        surface_muted: #56717d
+        scrim: #0000008c
+        transparent: #00000000
+        // lines
+        border: #25414d
+        border_strong: #315968
+        border_subtle: #0b1d29
+        border_hover: #9fc3cb
+        // text
+        text_strong: #ffffff
+        text: #eaf5f5
+        text_secondary: #c1d0dc
+        text_muted: #a6b8c8
+        text_subtle: #8ca4ad
+        text_faint: #78919a
+        text_link: #67d7c9
+        text_bright: #d8e3e8
+        // intent
+        accent: #55d9cb
+        accent_strong: #71dcdb
+        selection: #42d6c4
+        warning: #e6c48f
+        info: #9acaff
+        success: #a4e3dc
+        danger: #ff7a90
+        // service hues
+        hue_1: #55d9cb
+        hue_2: #f0b429
+        hue_3: #c792ea
+        hue_4: #ff7a90
+        hue_5: #7bd88f
+        hue_6: #ffa261
+        hue_7: #9aa7ff
+        hue_neutral: #7d8696
+    }
+
     // Inventory controls use a flat face. A single distance evaluation preserves
     // their rounded border and animated states at desktop scale.
     let InventoryButton = ButtonFlatter{
@@ -44,13 +89,13 @@ script_mod! {
 
     mod.widgets.SectionLabel = Label{
         height: Fit
-        draw_text.color: #a6b8c8
+        draw_text.color: mod.tokens.text_muted
         draw_text.text_style: theme.font_bold{font_size: theme.type_label_s_size}
     }
 
     mod.widgets.ColumnHead = Label{
         height: Fit
-        draw_text.color: #a9bdcd
+        draw_text.color: mod.tokens.text_muted
         draw_text.text_style: theme.font_bold{font_size: theme.type_label_s_size}
     }
 
@@ -69,17 +114,17 @@ script_mod! {
             }
         }
         draw_text +: {
-            color: #a9bdcd
-            color_hover: #eff6fc
-            color_down: #ffffff
-            color_focus: #eff6fc
+            color: mod.tokens.text_muted
+            color_hover: mod.tokens.text
+            color_down: mod.tokens.text_strong
+            color_focus: mod.tokens.text
             text_style: theme.font_bold{font_size: theme.type_label_s_size}
         }
     }
 
     mod.widgets.FieldKey = Label{
         height: Fit
-        draw_text.color: #a6b8c8
+        draw_text.color: mod.tokens.text_muted
         draw_text.text_style: theme.font_bold{font_size: theme.type_label_s_size}
     }
 
@@ -103,7 +148,7 @@ script_mod! {
         draw_text +: {
             max_lines: 1
             text_overflow: Ellipsis
-            color: #55d9cb
+            color: mod.tokens.accent
             color_hover: theme.color_white
             color_down: theme.color_white
             text_style +: {font_size: theme.font_size_p}
@@ -115,18 +160,18 @@ script_mod! {
         padding: Inset{left: 10 right: 10 top: 0 bottom: 0}
         align: Align{x: 0.5 y: 0.5}
         draw_bg +: {
-            color: #102b3b
-            color_hover: #1b4352
-            color_down: #245d69
-            border_color: #214454
-            border_color_hover: #42d6c4
-            border_color_down: #55d9cb
+            color: mod.tokens.surface_raised
+            color_hover: mod.tokens.surface_hover
+            color_down: mod.tokens.surface_selected
+            border_color: mod.tokens.border
+            border_color_hover: mod.tokens.selection
+            border_color_down: mod.tokens.accent
             border_radius: theme.radius_s
         }
         draw_text +: {
-            color: #c5d6dc
-            color_hover: #f3fbfa
-            color_down: #ffffff
+            color: mod.tokens.text_secondary
+            color_hover: mod.tokens.text
+            color_down: mod.tokens.text_strong
             text_style +: {font_size: theme.font_size_p}
         }
     }
@@ -134,7 +179,7 @@ script_mod! {
     mod.widgets.RailMark = SolidView{
         width: 3 height: 18
         visible: false
-        draw_bg.color: #42d6c4
+        draw_bg.color: mod.tokens.selection
     }
 
     // Rail facet chips fill their row exactly (no vertical margin, which used to
@@ -148,21 +193,21 @@ script_mod! {
         draw_text +: {
             max_lines: 1
             text_overflow: Ellipsis
-            color: #c6d6e0
+            color: mod.tokens.text_secondary
             color_hover: theme.color_white
             color_down: theme.color_white
             text_style +: {font_size: theme.font_size_p}
         }
         draw_bg +: {
-            color: #0c1c29
-            color_hover: #122e3d
-            color_focus: #0d2431
-            color_down: #1a3e4b
-            color_empty: #0d2431
-            border_color: #0c1c29
-            border_color_hover: #2d5663
-            border_color_focus: #55d9cb
-            border_color_empty: #203d4c
+            color: mod.tokens.surface
+            color_hover: mod.tokens.surface_raised
+            color_focus: mod.tokens.surface
+            color_down: mod.tokens.surface_hover
+            color_empty: mod.tokens.surface
+            border_color: mod.tokens.border_subtle
+            border_color_hover: mod.tokens.border_strong
+            border_color_focus: mod.tokens.accent
+            border_color_empty: mod.tokens.border
             border_radius: 6
         }
     }
@@ -177,19 +222,19 @@ script_mod! {
             size: 15.0
             border_size: 1.0
             border_radius: 3.0
-            color: #0d2431
-            color_hover: #122e3d
-            color_down: #1a3e4b
-            color_active: #1a4a52
-            color_focus: #0d2431
-            border_color: #6f8f9c
-            border_color_hover: #9fc3cb
-            border_color_down: #55d9cb
-            border_color_active: #55d9cb
-            border_color_focus: #55d9cb
-            mark_color_active: #e8fffb
-            mark_color_active_hover: #ffffff
-            mark_color_focus: #e8fffb
+            color: mod.tokens.surface
+            color_hover: mod.tokens.surface_raised
+            color_down: mod.tokens.surface_hover
+            color_active: mod.tokens.surface_hover
+            color_focus: mod.tokens.surface
+            border_color: mod.tokens.border_hover
+            border_color_hover: mod.tokens.border_hover
+            border_color_down: mod.tokens.accent
+            border_color_active: mod.tokens.accent
+            border_color_focus: mod.tokens.accent
+            mark_color_active: mod.tokens.text
+            mark_color_active_hover: mod.tokens.text_strong
+            mark_color_focus: mod.tokens.text
             mark_color_disabled: theme.color_text_meta
             border_color_disabled: theme.color_u_3
         }
@@ -205,24 +250,24 @@ script_mod! {
         padding: Inset{left: 9 right: 8 top: 6 bottom: 0}
         label_align: Align{y: 0.5}
         draw_bg +: {
-            color: #0d2431
-            color_hover: #122e3d
-            color_focus: #0b1d2b
-            color_empty: #0d2431
-            border_color: #203d4c
-            border_color_hover: #2d5663
-            border_color_focus: #55d9cb
-            border_color_empty: #203d4c
+            color: mod.tokens.surface
+            color_hover: mod.tokens.surface_raised
+            color_focus: mod.tokens.surface
+            color_empty: mod.tokens.surface
+            border_color: mod.tokens.border
+            border_color_hover: mod.tokens.border_strong
+            border_color_focus: mod.tokens.accent
+            border_color_empty: mod.tokens.border
             border_radius: theme.radius_s
         }
         draw_text +: {
-            color: #d2e0e3
-            color_hover: #edf6f6
-            color_focus: #edf6f6
-            color_empty: #849aa3
-            color_empty_hover: #aabdc2
+            color: mod.tokens.text_bright
+            color_hover: mod.tokens.text
+            color_focus: mod.tokens.text
+            color_empty: mod.tokens.text_subtle
+            color_empty_hover: mod.tokens.text_muted
         }
-        draw_cursor +: {color: #55d9cb}
+        draw_cursor +: {color: mod.tokens.accent}
     }
 
     mod.widgets.ViewTab = InventoryButton{
@@ -230,15 +275,15 @@ script_mod! {
         padding: Inset{left: 8 right: 8 top: 0 bottom: 0}
         align: Align{x: 0.5 y: 0.5}
         draw_text +: {
-            color: #c1d0dc
+            color: mod.tokens.text_secondary
             color_hover: theme.color_white
             color_down: theme.color_white
             text_style +: {font_size: theme.font_size_p}
         }
         draw_bg +: {
-            color: #0b1d2b
-            color_hover: #122e3d
-            color_down: #1a3e4b
+            color: mod.tokens.surface
+            color_hover: mod.tokens.surface_raised
+            color_down: mod.tokens.surface_hover
             border_radius: theme.radius_s
         }
     }
@@ -247,11 +292,19 @@ script_mod! {
         width: Fill height: Fit
         flow: Down spacing: theme.space_2
         padding: Inset{top: theme.space_2}
-        detail_name := Label{width: Fill height: Fit max_lines: 2 text_overflow: Ellipsis text: "" draw_text.color: theme.color_white draw_text.text_style: theme.font_title_s}
+        // The block takes the pointer so a long name can show its full text in a tip.
+        detail_name_block := View{
+            width: Fill height: Fit cursor: MouseCursor.Default
+            detail_name := Label{width: Fill height: Fit max_lines: 2 text_overflow: Ellipsis text: "" draw_text.color: theme.color_white draw_text.text_style: theme.font_title_s}
+        }
         View{
             width: Fill height: Fit flow: Right spacing: 8
             copy_resource_id := mod.widgets.InspectorAction{text: "Copy ID"}
-            open_resource_graph := mod.widgets.InspectorAction{text: "Relationships"}
+            open_resource_graph := mod.widgets.InspectorAction{
+                text: "Relationships"
+                icon_walk: Walk{width: 12. height: 12.}
+                draw_icon +: {svg: crate_resource("makepad_widgets:resources/icons/tab_tree.svg")}
+            }
         }
         View{
             width: Fill height: Fit flow: Down spacing: 1
@@ -289,8 +342,8 @@ script_mod! {
             // Two lines, so the relative age after the instant is not ellipsized away.
             detail_last_changed := mod.widgets.FieldValue{text: "" max_lines: 2}
         }
-        View{
-            width: Fill height: Fit flow: Down spacing: 1
+        detail_hash_block := View{
+            width: Fill height: Fit flow: Down spacing: 1 cursor: MouseCursor.Default
             mod.widgets.FieldKey{text: "CONTENT HASH"}
             detail_hash := mod.widgets.FieldValue{text: ""}
         }

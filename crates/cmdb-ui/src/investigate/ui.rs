@@ -13,7 +13,7 @@ script_mod! {
             flow: Right spacing: 0
             align: Align{y: 0.5}
             padding: Inset{left: 0 right: 8 top: 0 bottom: 0}
-            draw_bg.color: #00000000
+            draw_bg.color: mod.tokens.transparent
             // A View reports finger/hover actions only when it has a cursor;
             // without one, row selection and hover never fired.
             cursor: MouseCursor.Hand
@@ -40,12 +40,12 @@ script_mod! {
                             let on_stem = on_guide && p.y < stem_end
                             let on_branch = p.x >= x && p.y >= mid && p.y < mid + 1.0
                             if on_stem || on_branch {
-                                return #4b6f7d
+                                return mod.tokens.surface_muted
                             }
                         } else {
                             let bit = fract(floor(self.rails / pow(2.0, column)) * 0.5)
                             if on_guide && bit > 0.25 {
-                                return #2b4653
+                                return mod.tokens.surface_hover
                             }
                         }
                         return vec4(0.0, 0.0, 0.0, 0.0)
@@ -66,7 +66,7 @@ script_mod! {
                         let cy = self.rect_size.y * 0.5
                         if self.leaf > 0.5 {
                             sdf.circle(cx, cy, 1.75)
-                            sdf.fill(#56717d)
+                            sdf.fill(mod.tokens.surface_muted)
                         } else {
                             let s = 3.5
                             if self.open > 0.5 {
@@ -78,7 +78,7 @@ script_mod! {
                                 sdf.line_to(cx + s * 0.5, cy)
                                 sdf.line_to(cx - s * 0.5, cy + s)
                             }
-                            sdf.stroke(mix(#8fa9b5, #eaf5f5, self.hover), 1.5)
+                            sdf.stroke(mix(mod.tokens.text_subtle, mod.tokens.text, self.hover), 1.5)
                         }
                         return sdf.result
                     }
@@ -89,63 +89,63 @@ script_mod! {
                 margin: Inset{left: 4}
                 max_lines: 1 text_overflow: Ellipsis
                 text: ""
-                draw_text.color: #d8e3e8
+                draw_text.color: mod.tokens.text_bright
                 draw_text.text_style: theme.font_body_s
             }
             node_kind := Label{
                 width: 76 height: Fit
                 max_lines: 1 text_overflow: Ellipsis
                 text: ""
-                draw_text.color: #75a5b2
+                draw_text.color: mod.tokens.text_subtle
                 draw_text.text_style: theme.font_code
             }
             node_preview := Label{
                 width: Fill height: Fit
                 max_lines: 1 text_overflow: Ellipsis
                 text: ""
-                draw_text.color: #91a5ae
+                draw_text.color: mod.tokens.text_subtle
                 draw_text.text_style: theme.font_code
             }
         }
-        SolidView{width: Fill height: 1 draw_bg.color: #172b37}
+        SolidView{width: Fill height: 1 draw_bg.color: mod.tokens.surface_raised}
     }
 
     mod.widgets.InvestigationPanelBase = #(InvestigationPanel::register_widget(vm))
     mod.widgets.InvestigationPanel = set_type_default() do mod.widgets.InvestigationPanelBase{
         width: Fill height: Fill
         flow: Down spacing: 0
-        draw_bg.color: #071522
+        draw_bg.color: mod.tokens.bg
         View{
             width: Fill height: Fit
             flow: Right spacing: 20
             padding: Inset{left: 24 right: 24 top: 14 bottom: 14}
             align: Align{y: 0.0}
-            draw_bg.color: #102330
+            draw_bg.color: mod.tokens.surface
             View{
                 width: Fill height: Fit
                 flow: Down spacing: 5
                 Label{
                     height: Fit
                     text: "RESOURCE INVESTIGATION"
-                    draw_text.color: #67d7c9
+                    draw_text.color: mod.tokens.text_link
                     draw_text.text_style: theme.font_bold{font_size: theme.type_label_s_size}
                 }
                 record_title := Label{
                     width: Fill height: Fit max_lines: 1 text_overflow: Ellipsis
                     text: "Select a resource"
-                    draw_text.color: #f2f7f7
+                    draw_text.color: mod.tokens.text
                     draw_text.text_style: theme.font_title_m
                 }
                 record_identity := Label{
                     width: Fill height: Fit max_lines: 1 text_overflow: Ellipsis
                     text: "Typed PostgreSQL record · nested maps and arrays"
-                    draw_text.color: #91a5ae
+                    draw_text.color: mod.tokens.text_subtle
                     draw_text.text_style: theme.font_body_s
                 }
                 baseline_delta := Label{
                     width: Fill height: Fit max_lines: 2 text_overflow: Ellipsis
                     text: ""
-                    draw_text.color: #67d7c9
+                    draw_text.color: mod.tokens.text_link
                     draw_text.text_style: theme.font_body_s
                 }
             }
@@ -155,13 +155,13 @@ script_mod! {
                 record_lifecycle := Label{
                     width: 285 height: Fit max_lines: 2 text_overflow: Ellipsis
                     text: ""
-                    draw_text.color: #b3c4ca
+                    draw_text.color: mod.tokens.text_muted
                     draw_text.text_style: theme.font_code
                 }
                 record_facts := Label{
                     width: 285 height: Fit max_lines: 2 text_overflow: Ellipsis
                     text: ""
-                    draw_text.color: #78929f
+                    draw_text.color: mod.tokens.text_faint
                     draw_text.text_style: theme.font_body_s
                 }
             }
@@ -170,36 +170,36 @@ script_mod! {
                 copy_record := ButtonFlatter{
                     width: Fit height: 28 text: "Copy record"
                     padding: Inset{left: 11 right: 11 top: 0 bottom: 0}
-                    draw_bg +: {color: #153343 color_hover: #1d4a59 color_down: #286271 border_radius: theme.radius_s}
-                    draw_text +: {color: #d4e6e8 color_hover: #ffffff}
+                    draw_bg +: {color: mod.tokens.surface_raised color_hover: mod.tokens.surface_hover color_down: mod.tokens.surface_selected border_radius: theme.radius_s}
+                    draw_text +: {color: mod.tokens.text_bright color_hover: mod.tokens.text_strong}
                 }
                 record_action_status := Label{
                     width: Fit height: Fit text: ""
-                    draw_text.color: #67d7c9
+                    draw_text.color: mod.tokens.text_link
                     draw_text.text_style: theme.font_body_s
                 }
             }
         }
-        SolidView{width: Fill height: 1 draw_bg.color: #244150}
+        SolidView{width: Fill height: 1 draw_bg.color: mod.tokens.surface_hover}
         View{
             width: Fill height: Fit
             flow: Down spacing: 5
             padding: Inset{left: 24 right: 24 top: 8 bottom: 9}
-            draw_bg.color: #0b1d29
+            draw_bg.color: mod.tokens.border_subtle
             View{width: Fill height: Fit flow: Right spacing: 10 align: Align{y: 0.5}
-                pin_comparison := ButtonFlatter{width: Fit height: 27 text: "Pin current" padding: Inset{left: 10 right: 10 top: 0 bottom: 0} draw_text +: {color: #67d7c9 color_hover: #ffffff}}
-                clear_comparison := ButtonFlatter{visible: false width: Fit height: 27 text: "Clear pin" padding: Inset{left: 10 right: 10 top: 0 bottom: 0} draw_text +: {color: #8ba5af color_hover: #e9f3f4}}
-                trace_comparison := ButtonFlatter{visible: false width: Fit height: 27 text: "Find path A → B" enabled: false padding: Inset{left: 9 right: 9 top: 0 bottom: 0} draw_text +: {color: #67d7c9 color_hover: #ffffff color_disabled: theme.color_text_meta}}
+                pin_comparison := ButtonFlatter{width: Fit height: 27 text: "Pin current" padding: Inset{left: 10 right: 10 top: 0 bottom: 0} draw_text +: {color: mod.tokens.text_link color_hover: mod.tokens.text_strong}}
+                clear_comparison := ButtonFlatter{visible: false width: Fit height: 27 text: "Clear pin" padding: Inset{left: 10 right: 10 top: 0 bottom: 0} draw_text +: {color: mod.tokens.text_subtle color_hover: mod.tokens.text}}
+                trace_comparison := ButtonFlatter{visible: false width: Fit height: 27 text: "Find path A → B" enabled: false padding: Inset{left: 9 right: 9 top: 0 bottom: 0} draw_text +: {color: mod.tokens.text_link color_hover: mod.tokens.text_strong color_disabled: theme.color_text_meta}}
                 View{width: Fill height: 1}
-                diff_previous := ButtonFlatter{visible: false width: Fit height: 27 text: "‹" draw_text +: {color: #8ba5af color_hover: #ffffff}}
-                diff_next := ButtonFlatter{visible: false width: Fit height: 27 text: "›" draw_text +: {color: #8ba5af color_hover: #ffffff}}
+                diff_previous := ButtonFlatter{visible: false width: Fit height: 27 text: "‹" draw_text +: {color: mod.tokens.text_subtle color_hover: mod.tokens.text_strong}}
+                diff_next := ButtonFlatter{visible: false width: Fit height: 27 text: "›" draw_text +: {color: mod.tokens.text_subtle color_hover: mod.tokens.text_strong}}
             }
-            comparison_identity := Label{visible: false width: Fill height: Fit max_lines: 2 text_overflow: Ellipsis text: "" draw_text.color: #91a5ae draw_text.text_style: theme.font_body_s}
-            comparison_summary := Label{width: Fill height: Fit max_lines: 1 text_overflow: Ellipsis text: "Pin a resource to compare" draw_text.color: #78909a draw_text.text_style: theme.font_body_s}
-            diff_position := Label{visible: false width: Fill height: Fit max_lines: 2 text_overflow: Ellipsis text: "" draw_text.color: #67d7c9 draw_text.text_style: theme.font_code}
+            comparison_identity := Label{visible: false width: Fill height: Fit max_lines: 2 text_overflow: Ellipsis text: "" draw_text.color: mod.tokens.text_subtle draw_text.text_style: theme.font_body_s}
+            comparison_summary := Label{width: Fill height: Fit max_lines: 1 text_overflow: Ellipsis text: "Pin a resource to compare" draw_text.color: mod.tokens.text_faint draw_text.text_style: theme.font_body_s}
+            diff_position := Label{visible: false width: Fill height: Fit max_lines: 2 text_overflow: Ellipsis text: "" draw_text.color: mod.tokens.text_link draw_text.text_style: theme.font_code}
             comparison_values := View{visible: false width: Fill height: Fit flow: Right spacing: 12
-                comparison_before := Label{width: Fill height: Fit max_lines: 2 text_overflow: Ellipsis text: "" draw_text.color: #c4d5da draw_text.text_style: theme.font_code}
-                comparison_after := Label{width: Fill height: Fit max_lines: 2 text_overflow: Ellipsis text: "" draw_text.color: #c4d5da draw_text.text_style: theme.font_code}
+                comparison_before := Label{width: Fill height: Fit max_lines: 2 text_overflow: Ellipsis text: "" draw_text.color: mod.tokens.text_secondary draw_text.text_style: theme.font_code}
+                comparison_after := Label{width: Fill height: Fit max_lines: 2 text_overflow: Ellipsis text: "" draw_text.color: mod.tokens.text_secondary draw_text.text_style: theme.font_code}
             }
         }
         View{
@@ -212,22 +212,22 @@ script_mod! {
                 empty_text: "Search field names, paths, values…"
                 padding: Inset{left: 10 right: 10 top: 5 bottom: 0}
                 draw_bg +: {
-                    color: #0c1e2a color_hover: #102b3b color_focus: #0c1e2a
-                    border_color: #203c49 border_color_hover: #315968
-                    border_color_focus: #50c9bb border_radius: theme.radius_s
+                    color: mod.tokens.surface color_hover: mod.tokens.surface_raised color_focus: mod.tokens.surface
+                    border_color: mod.tokens.border border_color_hover: mod.tokens.border_strong
+                    border_color_focus: mod.tokens.selection border_radius: theme.radius_s
                 }
-                draw_text +: {color: #d9e5e8 color_empty: #78909a}
-                draw_cursor +: {color: #57d6c7}
+                draw_text +: {color: mod.tokens.text_bright color_empty: mod.tokens.text_faint}
+                draw_cursor +: {color: mod.tokens.accent}
             }
             search_status := Label{
                 width: Fill height: Fit max_lines: 1 text_overflow: Ellipsis
                 text: "Expand a map or array to browse its children"
-                draw_text.color: #718b96
+                draw_text.color: mod.tokens.text_faint
                 draw_text.text_style: theme.font_body_s
             }
             clear_search := ButtonFlatter{
                 width: Fit height: 26 text: "Clear"
-                draw_text +: {color: #8ba5af color_hover: #e9f3f4}
+                draw_text +: {color: mod.tokens.text_subtle color_hover: mod.tokens.text}
             }
         }
         View{
@@ -236,15 +236,15 @@ script_mod! {
             SolidView{
                 width: Fill height: Fill
                 flow: Down spacing: 0
-                draw_bg.color: #081824
+                draw_bg.color: mod.tokens.bg
                 View{
                     width: Fill height: 36
                     flow: Right spacing: 8
                     padding: Inset{left: 19 right: 18 top: 0 bottom: 0}
                     align: Align{y: 0.5}
-                    draw_bg.color: #0e202c
-                    Label{text: "STRUCTURE" draw_text.color: #8ca4ad draw_text.text_style: theme.font_bold{font_size: theme.type_label_s_size}}
-                    tree_count := Label{width: Fill height: Fit text: "" draw_text.color: #587784 draw_text.text_style: theme.font_body_s}
+                    draw_bg.color: mod.tokens.surface
+                    Label{text: "STRUCTURE" draw_text.color: mod.tokens.text_subtle draw_text.text_style: theme.font_bold{font_size: theme.type_label_s_size}}
+                    tree_count := Label{width: Fill height: Fit text: "" draw_text.color: mod.tokens.text_faint draw_text.text_style: theme.font_body_s}
                 }
                 tree_list := PortalList{
                     width: Fill height: Fill
@@ -258,28 +258,28 @@ script_mod! {
                         empty_tree := Label{
                             width: Fill height: Fit
                             text: "Choose a resource to inspect its record."
-                            draw_text.color: #8ca4ad
+                            draw_text.color: mod.tokens.text_subtle
                             draw_text.text_style: theme.font_body_s
                         }
                     }}
                 }
             }
-            SolidView{width: 1 height: Fill draw_bg.color: #203946}
+            SolidView{width: 1 height: Fill draw_bg.color: mod.tokens.surface_hover}
             SolidView{
                 width: 440 height: Fill
                 flow: Down spacing: 0
-                draw_bg.color: #0b1d29
+                draw_bg.color: mod.tokens.border_subtle
                 View{
                     width: Fill height: 36
                     flow: Right spacing: 8
                     padding: Inset{left: 20 right: 16 top: 0 bottom: 0}
                     align: Align{y: 0.5}
-                    draw_bg.color: #0e202c
-                    Label{text: "FIELD DETAIL" draw_text.color: #8ca4ad draw_text.text_style: theme.font_bold{font_size: theme.type_label_s_size}}
+                    draw_bg.color: mod.tokens.surface
+                    Label{text: "FIELD DETAIL" draw_text.color: mod.tokens.text_subtle draw_text.text_style: theme.font_bold{font_size: theme.type_label_s_size}}
                     copy_value := ButtonFlatter{
                         width: Fit height: 25 text: "Copy value"
                         padding: Inset{left: 8 right: 8 top: 0 bottom: 0}
-                        draw_text +: {color: #67d7c9 color_hover: #ffffff}
+                        draw_text +: {color: mod.tokens.text_link color_hover: mod.tokens.text_strong}
                     }
                 }
                 ScrollYView{
@@ -289,19 +289,19 @@ script_mod! {
                     selected_path := Label{
                         width: Fill height: Fit
                         text: "$"
-                        draw_text.color: #52d5c6
+                        draw_text.color: mod.tokens.accent
                         draw_text.text_style: theme.font_code
                     }
                     selected_type := Label{
                         width: Fill height: Fit
                         text: "Waiting for resource"
-                        draw_text.color: #79939d
+                        draw_text.color: mod.tokens.text_faint
                         draw_text.text_style: theme.font_body_s
                     }
                     selected_value := Label{
                         width: Fill height: Fit
                         text: ""
-                        draw_text.color: #d8e4e7
+                        draw_text.color: mod.tokens.text_bright
                         draw_text.text_style: theme.font_code
                     }
                 }

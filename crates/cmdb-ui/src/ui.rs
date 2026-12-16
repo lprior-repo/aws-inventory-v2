@@ -6,17 +6,19 @@ script_mod! {
     use mod.prelude.widgets.*
     use mod.widgets.*
 
+    // A view tab is a segment of the one segmented group in the top bar: flat until it
+    // is the view in use (highlight_tab fills it), so the four read as one control.
     let WorkspaceTab = ViewTab{
-        height: 34
+        height: 28
         padding: Inset{left: 12 right: 12 top: 0 bottom: 0}
         draw_bg +: {
-            color: #182438
-            color_hover: #223653
-            color_down: #2a4669
-            border_color: #2b3a52
-            border_radius: 8
+            color: mod.tokens.transparent
+            color_hover: mod.tokens.surface_hover
+            color_down: mod.tokens.surface_selected
+            border_color: mod.tokens.transparent
+            border_radius: 7
         }
-        draw_text.color: #abbcce
+        draw_text.color: mod.tokens.text_muted
     }
 
     startup() do #(App::script_component(vm)){
@@ -24,7 +26,7 @@ script_mod! {
             main_window := Window{
                 window.title: "Inventory Operations"
                 window.inner_size: vec2(1440, 900)
-                pass.clear_color: #071522
+                pass.clear_color: mod.tokens.bg
                 body +: {
                     width: Fill height: Fill
                     flow: Down spacing: 0
@@ -33,37 +35,56 @@ script_mod! {
 
 
                     CachedView{width: Fill height: 68
-                        SolidView{
-                            width: Fill height: 68
-                            flow: Right spacing: 16
-                            align: Align{y: 0.5}
-                            padding: Inset{left: 26 right: 26}
-                            draw_bg.color: #101b2a
-                            RoundedView{
-                                width: 34 height: 34 align: Align{x: 0.5 y: 0.5}
-                                draw_bg.color: #1e3b54
-                                draw_bg.border_radius: 10
-                                Label{text: "A" draw_text.color: #dff8f3 draw_text.text_style: theme.font_bold}
+                        // The top bar is a Toolbar: brand at the leading edge, the view
+                        // tabs in the middle, the fleet status at the trailing edge.
+                        AppBar{
+                            width: Fill height: 68 bar_height: 68
+                            padding: Inset{left: 26 right: 26 top: 0 bottom: 0}
+                            gap: 16
+                            draw_bg +: {
+                                color: mod.tokens.surface
+                                color_raised: mod.tokens.surface
                             }
-                            Label{
+                            leading: View{
                                 width: Fit height: Fit
-                                text: "AWS Inventory"
-                                draw_text.color: #eef5ff
-                                draw_text.text_style: theme.font_bold{font_size: 15}
+                                flow: Right spacing: 16
+                                align: Align{y: 0.5}
+                                RoundedView{
+                                    width: 34 height: 34 align: Align{x: 0.5 y: 0.5}
+                                    draw_bg.color: mod.tokens.surface_hover
+                                    draw_bg.border_radius: 10
+                                    Label{text: "A" draw_text.color: mod.tokens.text draw_text.text_style: theme.font_bold}
+                                }
+                                Label{
+                                    width: Fit height: Fit
+                                    text: "AWS Inventory"
+                                    draw_text.color: mod.tokens.text
+                                    draw_text.text_style: theme.font_bold{font_size: 15}
+                                }
+                                View{width: 1 height: 24 show_bg: true draw_bg.color: mod.tokens.surface_hover}
                             }
-                            View{width: 1 height: 24 show_bg: true draw_bg.color: #263849}
-                            View{
-                                width: Fit height: Fit flow: Right spacing: 4
+                            center: RoundedView{
+                                width: Fit height: Fit flow: Right spacing: 2
+                                align: Align{y: 0.5}
+                                padding: Inset{left: 3 right: 3 top: 3 bottom: 3}
+                                draw_bg.color: mod.tokens.surface
+                                draw_bg.border_color: mod.tokens.border
+                                draw_bg.border_size: 1.0
+                                draw_bg.border_radius: 10
                                 table_tab := WorkspaceTab{text: "Inventory"}
                                 estate_tab := WorkspaceTab{text: "Estate"}
                                 overview_tab := WorkspaceTab{text: "Overview"}
+                                ontology_tab := WorkspaceTab{text: "Ontology"}
                             }
-                            Filler{}
-                            collection_status := ViewTab{text: "Collection status"}
-                            summary := Label{visible: false text: ""}
+                            trailing: View{
+                                width: Fit height: Fit flow: Right spacing: 4
+                                align: Align{y: 0.5}
+                                collection_status := ViewTab{text: "Collection status"}
+                                summary := Label{visible: false text: ""}
+                            }
                         }
                     }
-                    scene_motion := SolidView{width: Fill height: 2 draw_bg.color: #233044}
+                    scene_motion := SolidView{width: Fill height: 2 draw_bg.color: mod.tokens.surface_hover}
                     palette := mod.widgets.CommandPalette{}
 
                     ops_workspace := View{
@@ -86,6 +107,18 @@ script_mod! {
                         visible: false
                         saved_panel := mod.widgets.WorkflowPanel{}
                     }
+                    // Task 8 fills this with the schema map and the resource explorer.
+                    ontology_workspace := View{
+                        width: Fill height: Fill
+                        visible: false
+                        align: Align{x: 0.5 y: 0.5}
+                        ontology_placeholder := Label{
+                            width: Fit height: Fit
+                            text: "Ontology loads here"
+                            draw_text.color: mod.tokens.text_secondary
+                            draw_text.text_style: theme.font_body_s
+                        }
+                    }
                     inventory_workspace := View{
                         width: Fill height: Fill
                         flow: Down spacing: 0
@@ -95,11 +128,30 @@ script_mod! {
                         flow: Right spacing: 0
 
 
+                        // Two nested splits: the facet rail | (centre | inspector). Each pane
+                        // keeps its floor as a law; the rails fold through set_collapse.
+                        rail_split := mod.widgets.Sash{
+                        width: Fill height: Fill
+                        align: FromA(192.)
+                        exact_floors: true
+                        bar_reopens: false
+                        size: 6.0
+                        min_vertical: 150.
+                        max_vertical: 540.
+                        draw_bg +: {
+                            color: mod.tokens.surface_hover
+                            color_hover: mod.tokens.surface_selected
+                            color_drag: mod.tokens.accent
+                            color_focus: mod.tokens.accent
+                            color_bg: mod.tokens.bg
+                        }
+                        a: View{
+                        width: Fill height: Fill
                         facet_rail := SolidView{
-                            width: 192 height: Fill
+                            width: Fill height: Fill
                             flow: Down spacing: theme.space_1
                             padding: Inset{left: 20, right: 16, top: 18, bottom: 18}
-                            draw_bg.color: #0c1c29
+                            draw_bg.color: mod.tokens.surface
                             ScrollYView{
                             width: Fill height: Fill
                             flow: Down spacing: 2
@@ -111,17 +163,17 @@ script_mod! {
                             View{width: Fill height: theme.space_2}
                             account_heading := SectionLabel{text: "ACCOUNTS"}
                             account_option_0_row := View{
-                                width: Fill height: 26 flow: Right spacing: 4 align: Align{y: 0.5}
+                                width: Fill height: 26 flow: Right spacing: 4 align: Align{y: 0.5} cursor: MouseCursor.Hand
                                 View{width: 3 height: 18 prod_mark := RailMark{}}
                                 prod_button := FilterChip{text: "prod"}
                             }
                             account_option_1_row := View{
-                                width: Fill height: 26 flow: Right spacing: 4 align: Align{y: 0.5}
+                                width: Fill height: 26 flow: Right spacing: 4 align: Align{y: 0.5} cursor: MouseCursor.Hand
                                 View{width: 3 height: 18 staging_mark := RailMark{}}
                                 staging_button := FilterChip{text: "staging"}
                             }
                             account_option_2_row := View{
-                                width: Fill height: 26 flow: Right spacing: 4 align: Align{y: 0.5}
+                                width: Fill height: 26 flow: Right spacing: 4 align: Align{y: 0.5} cursor: MouseCursor.Hand
                                 View{width: 3 height: 18 sandbox_mark := RailMark{}}
                                 sandbox_button := FilterChip{text: "sandbox"}
                             }
@@ -129,12 +181,12 @@ script_mod! {
                             View{width: Fill height: theme.space_2}
                             region_heading := SectionLabel{text: "REGIONS"}
                             region_option_0_row := View{
-                                width: Fill height: 26 flow: Right spacing: 4 align: Align{y: 0.5}
+                                width: Fill height: 26 flow: Right spacing: 4 align: Align{y: 0.5} cursor: MouseCursor.Hand
                                 View{width: 3 height: 18 useast_mark := RailMark{}}
                                 useast_button := FilterChip{text: "us-east-1"}
                             }
                             region_option_1_row := View{
-                                width: Fill height: 26 flow: Right spacing: 4 align: Align{y: 0.5}
+                                width: Fill height: 26 flow: Right spacing: 4 align: Align{y: 0.5} cursor: MouseCursor.Hand
                                 View{width: 3 height: 18 euwest_mark := RailMark{}}
                                 euwest_button := FilterChip{text: "eu-west-1"}
                             }
@@ -142,22 +194,22 @@ script_mod! {
                             View{width: Fill height: theme.space_2}
                             kind_heading := SectionLabel{text: "KINDS"}
                             kind_option_0_row := View{
-                                width: Fill height: 26 flow: Right spacing: 4 align: Align{y: 0.5}
+                                width: Fill height: 26 flow: Right spacing: 4 align: Align{y: 0.5} cursor: MouseCursor.Hand
                                 View{width: 3 height: 18 ec2_mark := RailMark{}}
                                 ec2_button := FilterChip{text: "ec2"}
                             }
                             kind_option_1_row := View{
-                                width: Fill height: 26 flow: Right spacing: 4 align: Align{y: 0.5}
+                                width: Fill height: 26 flow: Right spacing: 4 align: Align{y: 0.5} cursor: MouseCursor.Hand
                                 View{width: 3 height: 18 s3_mark := RailMark{}}
                                 s3_button := FilterChip{text: "s3"}
                             }
                             kind_option_2_row := View{
-                                width: Fill height: 26 flow: Right spacing: 4 align: Align{y: 0.5}
+                                width: Fill height: 26 flow: Right spacing: 4 align: Align{y: 0.5} cursor: MouseCursor.Hand
                                 View{width: 3 height: 18 rds_mark := RailMark{}}
                                 rds_button := FilterChip{text: "rds"}
                             }
                             kind_option_3_row := View{
-                                width: Fill height: 26 flow: Right spacing: 4 align: Align{y: 0.5}
+                                width: Fill height: 26 flow: Right spacing: 4 align: Align{y: 0.5} cursor: MouseCursor.Hand
                                 View{width: 3 height: 18 lambda_mark := RailMark{}}
                                 lambda_button := FilterChip{text: "lambda"}
                             }
@@ -194,21 +246,39 @@ script_mod! {
                             // Clear space so the scroll area ends above Saved views.
                             View{width: Fill height: 8}
                             }
+                            // Clear space between the scrolling facets and the pinned controls.
+                            View{width: Fill height: 8}
                             saved_views := mod.widgets.InspectorAction{text: "Saved views"}
                             motion_toggle := mod.widgets.RailCheck{text: "Reduce motion"}
                             key_hint := Label{
                                 width: Fill height: Fit
                                 text: "Alt ↑ / ↓ · Select resource"
-                                draw_text.color: #91a9ba
+                                draw_text.color: mod.tokens.text_subtle
                                 draw_text.text_style: theme.font_body_s
                             }
                         }
-
-
-                        SolidView{
+                        }
+                        b: View{
+                        width: Fill height: Fill
+                        inspector_split := mod.widgets.Sash{
+                        width: Fill height: Fill
+                        align: FromB(260.)
+                        exact_floors: true
+                        bar_reopens: false
+                        size: 6.0
+                        min_vertical: 320.
+                        max_vertical: 220.
+                        draw_bg +: {
+                            color: mod.tokens.surface_hover
+                            color_hover: mod.tokens.surface_selected
+                            color_drag: mod.tokens.accent
+                            color_focus: mod.tokens.accent
+                            color_bg: mod.tokens.bg
+                        }
+                        a: SolidView{
                             width: Fill height: Fill
                             flow: Down spacing: 0
-                            draw_bg.color: #071522
+                            draw_bg.color: mod.tokens.bg
 
                             View{
                                 width: Fill height: 60
@@ -218,7 +288,7 @@ script_mod! {
                                 inventory_workspace_title := Label{
                                     height: Fit
                                     text: "Inventory"
-                                    draw_text.color: #eff6fc
+                                    draw_text.color: mod.tokens.text
                                     draw_text.text_style: theme.font_title_s
                                 }
                                 table_status := Label{
@@ -255,7 +325,7 @@ script_mod! {
                                 flow: Right spacing: 0
                                 padding: Inset{left: theme.space_6, right: theme.space_6, top: 0 bottom: 0}
                                 align: Align{y: 0.5}
-                                draw_bg.color: #0e2332
+                                draw_bg.color: mod.tokens.surface
                                 // Same cell structure as the table rows (sized View around a
                                 // Fill-width label) so header text and row text share columns.
                                 View{width: Fill height: Fit padding: Inset{right: 16}
@@ -274,7 +344,7 @@ script_mod! {
                                     sort_account := mod.widgets.ColumnSort{width: Fill text: "ACCOUNT"}
                                 }
                             }
-                            SolidView{width: Fill height: 1 draw_bg.color: #214454}
+                            SolidView{width: Fill height: 1 draw_bg.color: mod.tokens.surface_hover}
 
                             View{
                                 width: Fill height: Fill
@@ -305,8 +375,15 @@ script_mod! {
                                                 width: Fit height: Fit
                                                 flow: Right spacing: 8
                                                 align: Align{y: 0.5}
-                                                map_back := mod.widgets.InspectorAction{text: "Back"}
-                                                map_direction := mod.widgets.InspectorAction{text: "All directions"}
+                                                map_back := mod.widgets.InspectorAction{
+                                    text: "Back"
+                                    icon_walk: Walk{width: 12. height: 12.}
+                                    draw_icon +: {svg: crate_resource("makepad_widgets:resources/icons/back.svg")}
+                                }
+                                                map_direction := mod.widgets.Select{
+                                                    options: ["All directions", "Incoming", "Outgoing"]
+                                                    placeholder: "All directions"
+                                                }
                                                 map_relation := mod.widgets.FilterInput{width: 220 height: 30 empty_text: "Filter relationship"}
                                             }
                                             fit_graph := mod.widgets.InspectorAction{text: "Fit"}
@@ -315,7 +392,7 @@ script_mod! {
                                             map_gesture_hint := Label{
                                                 width: Fit height: Fit
                                                 text: "Drag to pan · Scroll to zoom · Double-click to focus"
-                                                draw_text.color: #a4b7cc
+                                                draw_text.color: mod.tokens.text_muted
                                                 draw_text.text_style: theme.font_body_s
                                             }
                                         }
@@ -324,27 +401,27 @@ script_mod! {
                                             max_lines: 2
                                             text_overflow: Ellipsis
                                             text: ""
-                                            draw_text.color: #b8c9d6
+                                            draw_text.color: mod.tokens.text_secondary
                                             draw_text.text_style: theme.font_body_s
                                         }
                                         analysis_strip := RoundedView{
                                             width: Fill height: Fit
                                             flow: Down spacing: 6
                                             padding: Inset{left: 10 right: 10 top: 6 bottom: 6}
-                                            draw_bg.color: #12263a
+                                            draw_bg.color: mod.tokens.surface_raised
                                             draw_bg.border_radius: 9
                                             View{
                                                 width: Fill height: Fit
                                                 flow: Flow.Right{wrap: true} spacing: 6
                                                 align: Align{y: 0.5}
-                                                Label{text: "Path" draw_text.color: #eef4ff draw_text.text_style: theme.font_bold}
+                                                Label{text: "Path" draw_text.color: mod.tokens.text draw_text.text_style: theme.font_bold}
                                                 path_start := mod.widgets.InspectorAction{text: "Set start"}
                                                 path_target := mod.widgets.InspectorAction{text: "Set target"}
                                                 path_run := mod.widgets.InspectorAction{text: "Find path"}
                                                 path_clear := mod.widgets.InspectorAction{text: "Clear"}
                                                 path_copy := mod.widgets.InspectorAction{text: "Copy path"}
                                                 View{width: 12 height: 1}
-                                                Label{text: "Impact" draw_text.color: #e1f6f2 draw_text.text_style: theme.font_bold}
+                                                Label{text: "Impact" draw_text.color: mod.tokens.text draw_text.text_style: theme.font_bold}
                                                 impact_run := mod.widgets.InspectorAction{text: "Trace incoming"}
                                                 impact_copy := mod.widgets.InspectorAction{text: "Copy evidence"}
                                                 impact_clear := mod.widgets.InspectorAction{text: "Clear"}
@@ -353,15 +430,15 @@ script_mod! {
                                                 width: Fill height: Fit visible: false
                                                 flow: Down spacing: 4
                                                 View{width: Fill height: Fit flow: Right spacing: 10
-                                                    path_from_label := Label{width: Fill height: Fit max_lines: 1 text: "Start · not set" text_overflow: Ellipsis draw_text.color: #9acaff}
-                                                    path_to_label := Label{width: Fill height: Fit max_lines: 1 text: "Target · not set" text_overflow: Ellipsis draw_text.color: #9acaff}
+                                                    path_from_label := Label{width: Fill height: Fit max_lines: 1 text: "Start · not set" text_overflow: Ellipsis draw_text.color: mod.tokens.info}
+                                                    path_to_label := Label{width: Fill height: Fit max_lines: 1 text: "Target · not set" text_overflow: Ellipsis draw_text.color: mod.tokens.info}
                                                 }
-                                                path_status := Label{width: Fill height: Fit max_lines: 2 text_overflow: Ellipsis text: "" draw_text.color: #a4b7cc}
+                                                path_status := Label{width: Fill height: Fit max_lines: 2 text_overflow: Ellipsis text: "" draw_text.color: mod.tokens.text_muted}
                                                 path_chain := Label{
                                                     width: Fill height: Fit visible: false
                                                     max_lines: 2
                                                     text_overflow: Ellipsis text: ""
-                                                    draw_text.color: #a4e3dc
+                                                    draw_text.color: mod.tokens.success
                                                     draw_text.text_style: theme.font_code
                                                 }
                                             }
@@ -369,7 +446,7 @@ script_mod! {
                                                 width: Fill height: Fit visible: false
                                                 impact_status := Label{
                                                     width: Fill height: Fit max_lines: 2 text_overflow: Ellipsis
-                                                    text: "" draw_text.color: #a4e3dc
+                                                    text: "" draw_text.color: mod.tokens.success
                                                     draw_text.text_style: theme.font_body_s
                                                 }
                                             }
@@ -392,13 +469,13 @@ script_mod! {
                                 }
                             }
                         }
-
-
+                        b: View{
+                        width: Fill height: Fill
                         inspector_rail := SolidView{
-                            width: 260 height: Fill
+                            width: Fill height: Fill
                             flow: Down spacing: theme.space_2
                             padding: Inset{left: 22, right: 22, top: 26, bottom: 18}
-                            draw_bg.color: #0c1c29
+                            draw_bg.color: mod.tokens.surface
 
                             View{
                                 width: Fill height: Fit flow: Right spacing: 4 align: Align{y: 0.5}
@@ -432,7 +509,21 @@ script_mod! {
                                 }
                             }
                         }
+                        }
+                        }
+                        }
+                        }
                     }
+                    }
+                    // The floating layers, last in the body so they draw over every pane. The
+                    // host takes no room in the body's layout.
+                    overlays := mod.widgets.OverlayLayers{
+                        menus := mod.widgets.MenuLayer{}
+                        // The one hover tip for ellipsized text; it hides itself on scroll and click.
+                        hover_tip := mod.widgets.CalloutTooltip{
+                            text_color: mod.tokens.text_strong
+                            bg_color: mod.tokens.surface_hover
+                        }
                     }
                 }
             }

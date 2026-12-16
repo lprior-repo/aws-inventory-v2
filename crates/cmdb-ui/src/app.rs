@@ -15,6 +15,7 @@ use makepad_widgets::*;
 use crate::data::Filter;
 use crate::frame_time::FrameTimeRecorder;
 use crate::table::{ChangedWithin, ResourceTable};
+use crate::tips::TipRequest;
 use crate::worker::{DataWorker, WorkerConfig, WorkerEvent};
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -27,6 +28,7 @@ enum ViewMode {
     Investigation,
     Saved,
     Overview,
+    Ontology,
 }
 
 #[derive(Script, ScriptHook)]
@@ -35,6 +37,9 @@ pub struct App {
     ui: WidgetRef,
     #[rust]
     view_mode: ViewMode,
+    /// The window's width in points at the last geometry change; 0 until one arrives.
+    #[rust]
+    window_width: f64,
     #[rust]
     workspace_chrome_state: Option<(ViewMode, bool, bool, bool)>,
     #[rust]
@@ -350,12 +355,42 @@ impl App {
     }
 
     fn handle_row_clicks(&mut self, cx: &mut Cx, actions: &Actions) {
+        let mut tip = None;
         let row = self
             .table(cx)
             .borrow_mut::<ResourceTable>()
-            .and_then(|mut table| table.clicked_row(cx, actions));
+            .and_then(|mut table| {
+                let row = table.clicked_row(cx, actions);
+                tip = table.take_tip();
+                row
+            });
+        if let Some(request) = tip {
+            self.apply_tip(cx, request);
+        }
         if let Some(row) = row {
             self.request_selection(cx, row);
+        }
+    }
+
+    /// Shows or hides the one shared hover tip.
+    pub(crate) fn apply_tip(&mut self, cx: &mut Cx, request: TipRequest) {
+        if let Some(mut tip) = self
+            .ui
+            .widget(cx, ids!(hover_tip))
+            .borrow_mut::<CalloutTooltip>()
+        {
+            match request {
+                TipRequest::Show { rect, text, side } => tip.show_with_options(
+                    cx,
+                    &text,
+                    rect,
+                    CalloutTooltipOptions {
+                        position: side,
+                        ..CalloutTooltipOptions::default()
+                    },
+                ),
+                TipRequest::Hide => tip.hide(cx),
+            }
         }
     }
 }

@@ -26,6 +26,24 @@ use makepad_widgets::*;
 use crate::dag::motion::{Fade, MAX_STEP};
 use crate::dag::view::f32_of;
 use crate::data::{Data, Filter, Row};
+use crate::tips::{TipRequest, group_tip, label_is_cut_short};
+
+/// The full name, id and kind of a row when the column cuts one of them short: each label's
+/// laid-out text is measured against the width its column leaves it.
+fn row_tip(cx: &mut Cx, item: &WidgetRef) -> Option<String> {
+    let labels = [
+        item.label(cx, ids!(name)),
+        item.label(cx, ids!(res_id)),
+        item.label(cx, ids!(kind)),
+    ];
+    let mut any_cut = false;
+    for label in &labels {
+        any_cut |= label_is_cut_short(cx, label);
+    }
+    let texts: Vec<String> = labels.iter().map(|label| label.text()).collect();
+    let lines: Vec<&str> = texts.iter().map(String::as_str).collect();
+    group_tip(any_cut, &lines)
+}
 use glide::{glide, place_bar};
 use sort::sorted_order;
 
@@ -73,7 +91,7 @@ script_mod! {
 
     // Drawn over the rows: the selection bar and its faint tint, and the hover
     // sheen. Both are their own quads, so they move without touching the
-    // cached row textures. Colours are the accent teal #42d6c4 in premultiplied
+    // cached row textures. Colours are the selection token in premultiplied
     // form.
     mod.draw.DrawTableBar = mod.std.set_type_default() do #(DrawTableBar::script_shader(vm)){
         ..mod.draw.DrawQuad
@@ -129,10 +147,10 @@ script_mod! {
                 // out Fill-width and fixed-width labels with different line boxes, so
                 // mixing them put the ID/NAME text 2px above ACCOUNT/REGION/KIND.
                 View{width: Fill height: Fit padding: Inset{right: 16}
-                    name := Label{width: Fill height: Fit max_lines: 1 text_overflow: Ellipsis text: "" draw_text.color: #e0ebf5 draw_text.text_style: theme.font_body_s}
+                    name := Label{width: Fill height: Fit max_lines: 1 text_overflow: Ellipsis text: "" draw_text.color: mod.tokens.text draw_text.text_style: theme.font_body_s}
                 }
                 View{width: Fill height: Fit padding: Inset{right: 16}
-                    res_id := Label{width: Fill height: Fit max_lines: 1 text_overflow: Ellipsis text: "" draw_text.color: #b8c9d6 draw_text.text_style: theme.font_code}
+                    res_id := Label{width: Fill height: Fit max_lines: 1 text_overflow: Ellipsis text: "" draw_text.color: mod.tokens.text_secondary draw_text.text_style: theme.font_code}
                 }
                 View{width: mod.widgets.cmdb_col_kind height: Fit padding: Inset{right: 16}
                     // The pill's fill and border are set per row from the kind's badge hue.
@@ -147,10 +165,10 @@ script_mod! {
                     }
                 }
                 View{width: mod.widgets.cmdb_col_region height: Fit
-                    region := Label{width: Fill height: Fit max_lines: 1 text_overflow: Ellipsis text: "" draw_text.color: #b8c9d6 draw_text.text_style: theme.font_body_s}
+                    region := Label{width: Fill height: Fit max_lines: 1 text_overflow: Ellipsis text: "" draw_text.color: mod.tokens.text_secondary draw_text.text_style: theme.font_body_s}
                 }
                 account_cell := View{width: mod.widgets.cmdb_col_account height: Fit
-                    account := Label{width: Fill height: Fit max_lines: 1 text_overflow: Ellipsis text: "" draw_text.color: #b8c9d6 draw_text.text_style: theme.font_body_s}
+                    account := Label{width: Fill height: Fit max_lines: 1 text_overflow: Ellipsis text: "" draw_text.color: mod.tokens.text_secondary draw_text.text_style: theme.font_body_s}
                 }
             }
         }
@@ -178,7 +196,7 @@ script_mod! {
             flow: Down spacing: 10 align: Align{x: 0.5 y: 0.5}
             table_empty_title := Label{
                 text: "No resources match"
-                draw_text.color: #eff6fc
+                draw_text.color: mod.tokens.text
                 draw_text.text_style: theme.font_title_s
             }
             table_empty_detail := Label{
@@ -261,6 +279,9 @@ pub struct ResourceTable {
     hover_rect: Option<Rect>,
     #[rust]
     hover_fade: Fade,
+    /// A tip change from the last hover, for the app to apply once it reads the actions.
+    #[rust]
+    pending_tip: Option<TipRequest>,
     #[rust]
     next_frame: NextFrame,
     #[rust]
@@ -451,16 +472,30 @@ impl ResourceTable {
             let head = item.view(cx, ids!(row_head));
             if head.finger_hover_in(actions).is_some() && self.hover != Some(index) {
                 self.set_hover(Some(index));
+                self.pending_tip = Some(match row_tip(cx, &item) {
+                    Some(text) => TipRequest::Show {
+                        rect: head.area().rect(cx),
+                        text,
+                        side: TooltipPosition::Bottom,
+                    },
+                    None => TipRequest::Hide,
+                });
                 changed = true;
             }
             if head.finger_hover_out(actions).is_some() && self.hover == Some(index) {
                 self.set_hover(None);
+                self.pending_tip = Some(TipRequest::Hide);
                 changed = true;
             }
         }
         if changed {
             self.view.redraw(cx);
         }
+    }
+
+    /// The tip the last hover asked for, if any; the app applies it once.
+    pub(crate) fn take_tip(&mut self) -> Option<TipRequest> {
+        self.pending_tip.take()
     }
 
     /// Sets the hovered row; the sheen fades toward it (snapping under reduced motion).

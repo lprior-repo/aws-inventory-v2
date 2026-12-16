@@ -39,11 +39,11 @@ impl MatchEvent for App {
                 }
                 self.sync_view(cx);
             }
-            let cycle = self.ui.button(cx, ids!(map_direction)).clicked(actions);
-            if cycle {
-                self.map_direction = self.map_direction.next();
+            let direction = self.ui.select(cx, ids!(map_direction)).changed(actions);
+            if let Some(index) = direction {
+                self.map_direction = crate::map_filter::Direction::from_index(index);
             }
-            if cycle
+            if direction.is_some()
                 || self
                     .ui
                     .text_input(cx, ids!(map_relation))
@@ -536,6 +536,8 @@ impl App {
 
     fn prepare_event(&mut self, cx: &mut Cx, event: &Event) {
         if let Event::WindowGeomChange(change) = event {
+            self.window_width = change.new_geom.inner_size.x;
+            self.hold_pane_widths(cx);
             let compact =
                 change.new_geom.inner_size.x < crate::app::workspace::COMPACT_INSPECTOR_BREAKPOINT;
             if compact != self.compact_layout {

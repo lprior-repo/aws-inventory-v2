@@ -47,6 +47,7 @@ fn evidence_frames_both_endpoints_on_first_draw_and_keeps_user_pan_on_refresh()
 -> Result<(), Box<dyn std::error::Error>> {
     let mut cx = checkout_test_cx(|vm| {
         makepad_widgets::script_mod(vm);
+        crate::templates::script_mod(vm);
         crate::dag::script_mod(vm);
     });
     let root = cx.with_vm(|vm| {

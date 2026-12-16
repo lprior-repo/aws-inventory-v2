@@ -11,19 +11,22 @@ pub(crate) enum Direction {
 }
 
 impl Direction {
-    pub fn next(self) -> Self {
-        match self {
-            Self::All => Self::Incoming,
-            Self::Incoming => Self::Outgoing,
-            Self::Outgoing => Self::All,
+    /// The direction chosen at `index` in the direction select's options (All directions,
+    /// Incoming, Outgoing); an index past the list is `All`.
+    pub(crate) fn from_index(index: usize) -> Self {
+        match index {
+            1 => Self::Incoming,
+            2 => Self::Outgoing,
+            _ => Self::All,
         }
     }
 
+    /// The option the direction select shows for this direction.
     pub fn label(self) -> &'static str {
         match self {
             Self::All => "All directions",
-            Self::Incoming => "Incoming to selection",
-            Self::Outgoing => "Outgoing from selection",
+            Self::Incoming => "Incoming",
+            Self::Outgoing => "Outgoing",
         }
     }
 }
@@ -107,19 +110,20 @@ mod tests {
     }
 
     #[test]
-    fn direction_cycles_all_incoming_outgoing_and_back() -> TestResult {
+    fn given_the_select_option_indices_when_chosen_then_they_map_to_the_directions() -> TestResult {
         assert_eq!(Direction::default(), Direction::All);
-        assert_eq!(Direction::All.next(), Direction::Incoming);
-        assert_eq!(Direction::Incoming.next(), Direction::Outgoing);
-        assert_eq!(Direction::Outgoing.next(), Direction::All);
+        assert_eq!(Direction::from_index(0), Direction::All);
+        assert_eq!(Direction::from_index(1), Direction::Incoming);
+        assert_eq!(Direction::from_index(2), Direction::Outgoing);
+        assert_eq!(Direction::from_index(99), Direction::All);
         Ok(())
     }
 
     #[test]
-    fn direction_labels_name_the_filter() -> TestResult {
+    fn given_each_direction_when_its_label_is_read_then_it_names_the_option() -> TestResult {
         assert_eq!(Direction::All.label(), "All directions");
-        assert_eq!(Direction::Incoming.label(), "Incoming to selection");
-        assert_eq!(Direction::Outgoing.label(), "Outgoing from selection");
+        assert_eq!(Direction::Incoming.label(), "Incoming");
+        assert_eq!(Direction::Outgoing.label(), "Outgoing");
         Ok(())
     }
 

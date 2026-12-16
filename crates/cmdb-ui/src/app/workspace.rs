@@ -10,11 +10,27 @@ use inventory_read::model::GraphNode;
 
 pub(super) const COMPACT_INSPECTOR_BREAKPOINT: f64 = 1_100.0;
 
+/// Minimum widths of the facet rail and the inspector. These match the `min_vertical` floors
+/// in the shell's splits (ui.rs).
+pub(super) const RAIL_MIN_WIDTH: f64 = 150.0;
+pub(super) const INSPECTOR_MIN_WIDTH: f64 = 220.0;
+
+/// The most a side pane may take of the window's width.
+pub(super) const PANE_MAX_SHARE: f64 = 0.4;
+
+/// `width` held between a pane's minimum and its share of the window. Where the minimum is
+/// larger than the share (a narrow window), the minimum wins.
+pub(super) fn clamp_pane_width(width: f64, window: f64, minimum: f64) -> f64 {
+    let ceiling = (window * PANE_MAX_SHARE).max(minimum);
+    width.max(minimum).min(ceiling)
+}
+
 /// Each top-bar control with the view it opens and its widget path.
-const TOP_CONTROLS: [(TopControl, ViewMode, &[LiveId]); 4] = [
+const TOP_CONTROLS: [(TopControl, ViewMode, &[LiveId]); 5] = [
     (TopControl::Inventory, ViewMode::Table, ids!(table_tab)),
     (TopControl::Estate, ViewMode::Estate, ids!(estate_tab)),
     (TopControl::Overview, ViewMode::Overview, ids!(overview_tab)),
+    (TopControl::Ontology, ViewMode::Ontology, ids!(ontology_tab)),
     (
         TopControl::CollectionStatus,
         ViewMode::Fleet,
@@ -22,12 +38,46 @@ const TOP_CONTROLS: [(TopControl, ViewMode, &[LiveId]); 4] = [
     ),
 ];
 
+/// Rail rows whose chip text the column may cut short, with the chip each row holds. A tip
+/// opens on the right of the row.
+const RAIL_TIPS: [(&[LiveId], &[LiveId]); 9] = [
+    (ids!(account_option_0_row), ids!(prod_button)),
+    (ids!(account_option_1_row), ids!(staging_button)),
+    (ids!(account_option_2_row), ids!(sandbox_button)),
+    (ids!(region_option_0_row), ids!(useast_button)),
+    (ids!(region_option_1_row), ids!(euwest_button)),
+    (ids!(kind_option_0_row), ids!(ec2_button)),
+    (ids!(kind_option_1_row), ids!(s3_button)),
+    (ids!(kind_option_2_row), ids!(rds_button)),
+    (ids!(kind_option_3_row), ids!(lambda_button)),
+];
+
+/// Inspector values that the panel may cut short, each with the label that holds the text. A
+/// tip opens on the left of the panel, which sits at the window's edge.
+const INSPECTOR_TIPS: [(&[LiveId], &[LiveId]); 2] = [
+    (ids!(detail_name_block), ids!(detail_name)),
+    (ids!(detail_hash_block), ids!(detail_hash)),
+];
+
+/// The request for a hovered row: its text beside the row when the text is cut short.
+fn tip_for(cx: &Cx, row: &ViewRef, text: &str, cut: bool, side: TooltipPosition) -> TipRequest {
+    match crate::tips::group_tip(cut, &[text]) {
+        Some(tip) => TipRequest::Show {
+            rect: row.area().rect(cx),
+            text: tip,
+            side,
+        },
+        None => TipRequest::Hide,
+    }
+}
+
 /// The top-bar control that marks where the operator is.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum TopControl {
     Inventory,
     Estate,
     Overview,
+    Ontology,
     CollectionStatus,
 }
 
@@ -40,6 +90,7 @@ pub(super) fn active_top_control(mode: ViewMode) -> TopControl {
         }
         ViewMode::Estate => TopControl::Estate,
         ViewMode::Overview => TopControl::Overview,
+        ViewMode::Ontology => TopControl::Ontology,
         ViewMode::Fleet => TopControl::CollectionStatus,
     }
 }
@@ -95,6 +146,10 @@ impl App {
                 self.view_mode == ViewMode::Investigation,
             ),
             (ids!(saved_workspace), self.view_mode == ViewMode::Saved),
+            (
+                ids!(ontology_workspace),
+                self.view_mode == ViewMode::Ontology,
+            ),
         ] {
             self.ui.widget(cx, pane).set_visible(cx, visible);
         }
@@ -129,16 +184,19 @@ impl App {
             self.view_mode,
             ViewMode::Table | ViewMode::Graph | ViewMode::Estate
         );
-        self.ui.widget(cx, ids!(facet_rail)).set_visible(
-            cx,
-            !focused
-                && self.view_mode != ViewMode::Estate
-                && !(self.compact_layout && self.compact_inspector_open),
-        );
-        self.ui.widget(cx, ids!(inspector_rail)).set_visible(
-            cx,
-            !focused && (!self.compact_layout || self.compact_inspector_open),
-        );
+        let rail_shown = !focused
+            && self.view_mode != ViewMode::Estate
+            && !(self.compact_layout && self.compact_inspector_open);
+        let inspector_shown = !focused && (!self.compact_layout || self.compact_inspector_open);
+        self.ui
+            .widget(cx, ids!(facet_rail))
+            .set_visible(cx, rail_shown);
+        self.ui
+            .widget(cx, ids!(inspector_rail))
+            .set_visible(cx, inspector_shown);
+        // A hidden rail folds its split pane away, so the centre takes the room and the
+        // bar does not keep a gap for it.
+        self.fold_rail_panes(cx, rail_shown, inspector_shown);
         let details_toggle = self.ui.button(cx, ids!(details_toggle));
         details_toggle.set_visible(cx, inventory_view && self.compact_layout && !focused);
         details_toggle.set_text(
@@ -154,7 +212,92 @@ impl App {
             .set_visible(cx, !focused);
     }
 
+    /// Holds the facet rail and the inspector between their minimums and 40 per cent of the
+    /// window, after a bar moves or the window is resized. Nothing is written when the width
+    /// is already inside the range, so the bar is never pushed while it is at rest.
+    pub(super) fn hold_pane_widths(&self, cx: &mut Cx) {
+        if self.window_width <= 0.0 {
+            return;
+        }
+        let rail = self.ui.splitter(cx, ids!(rail_split));
+        if let Some(SplitterAlign::FromA(width)) = rail.align() {
+            let held = clamp_pane_width(width, self.window_width, RAIL_MIN_WIDTH);
+            if held != width {
+                rail.set_align(cx, SplitterAlign::FromA(held));
+            }
+        }
+        let inspector = self.ui.splitter(cx, ids!(inspector_split));
+        if let Some(SplitterAlign::FromB(width)) = inspector.align() {
+            let held = clamp_pane_width(width, self.window_width, INSPECTOR_MIN_WIDTH);
+            if held != width {
+                inspector.set_align(cx, SplitterAlign::FromB(held));
+            }
+        }
+    }
+
+    /// Folds the facet rail's split pane (A) or the inspector's (B) when that rail is
+    /// hidden, and opens them again when it is shown.
+    fn fold_rail_panes(&self, cx: &mut Cx, rail_shown: bool, inspector_shown: bool) {
+        let rail_fold = if rail_shown {
+            SplitterCollapse::None
+        } else {
+            SplitterCollapse::A
+        };
+        let inspector_fold = if inspector_shown {
+            SplitterCollapse::None
+        } else {
+            SplitterCollapse::B
+        };
+        if let Some(mut split) = self
+            .ui
+            .widget(cx, ids!(rail_split))
+            .borrow_mut::<Splitter>()
+        {
+            split.set_collapse(cx, rail_fold);
+        }
+        if let Some(mut split) = self
+            .ui
+            .widget(cx, ids!(inspector_split))
+            .borrow_mut::<Splitter>()
+        {
+            split.set_collapse(cx, inspector_fold);
+        }
+    }
+
+    /// Opens the shared tip over a rail row or an inspector value whose text may be cut short,
+    /// and closes it when the pointer leaves.
+    fn handle_hover_tips(&mut self, cx: &mut Cx, actions: &Actions) {
+        for (row_id, chip_id) in RAIL_TIPS {
+            let row = self.ui.view(cx, row_id);
+            let request = if row.finger_hover_in(actions).is_some() {
+                let chip = self.ui.button(cx, chip_id);
+                let cut = crate::tips::chip_is_cut_short(cx, &chip);
+                tip_for(cx, &row, &chip.text(), cut, TooltipPosition::Right)
+            } else if row.finger_hover_out(actions).is_some() {
+                TipRequest::Hide
+            } else {
+                continue;
+            };
+            self.apply_tip(cx, request);
+        }
+        for (row_id, label_id) in INSPECTOR_TIPS {
+            let row = self.ui.view(cx, row_id);
+            let request = if row.finger_hover_in(actions).is_some() {
+                let label = self.ui.label(cx, label_id);
+                let cut = crate::tips::label_is_cut_short(cx, &label);
+                tip_for(cx, &row, &label.text(), cut, TooltipPosition::Left)
+            } else if row.finger_hover_out(actions).is_some() {
+                TipRequest::Hide
+            } else {
+                continue;
+            };
+            self.apply_tip(cx, request);
+        }
+    }
+
     pub(super) fn handle_workspace_navigation(&mut self, cx: &mut Cx, actions: &Actions) {
+        self.handle_hover_tips(cx, actions);
+        self.hold_pane_widths(cx);
         if self.ui.button(cx, ids!(details_toggle)).clicked(actions) {
             self.compact_inspector_open = !self.compact_inspector_open;
             self.workspace_chrome_state = None;
@@ -272,7 +415,7 @@ impl App {
             }
             ViewMode::Estate => self.sync_estate_map(cx),
             ViewMode::Overview => self.activate_overview(cx),
-            ViewMode::Graph | ViewMode::Table => {}
+            ViewMode::Graph | ViewMode::Table | ViewMode::Ontology => {}
         }
     }
 
@@ -355,6 +498,7 @@ impl App {
             ViewMode::Estate => self.handle_estate_actions(cx, actions),
             ViewMode::Overview => self.handle_overview_actions(cx, actions),
             ViewMode::Table => self.handle_table_export(cx, actions),
+            ViewMode::Ontology => {}
         }
     }
 

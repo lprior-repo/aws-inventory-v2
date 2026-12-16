@@ -240,6 +240,7 @@ mod native_frame {
         fn new() -> Self {
             let mut cx = checkout_test_cx(|vm| {
                 makepad_widgets::script_mod(vm);
+                crate::templates::script_mod(vm);
                 super::super::script_mod(vm);
             });
             cx.with_vm(|vm| vm.capture_errors());

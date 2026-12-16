@@ -11,16 +11,16 @@ script_mod! {
         align: Align{x: 0.0 y: 0.5}
         padding: Inset{left: 12 right: 12 top: 0 bottom: 0}
         draw_bg +: {
-            color: #0e2332
-            color_hover: #1b4352
-            color_down: #245d69
-            border_color: #0e2332
-            border_color_hover: #42d6c4
+            color: mod.tokens.surface
+            color_hover: mod.tokens.surface_hover
+            color_down: mod.tokens.surface_selected
+            border_color: mod.tokens.border_subtle
+            border_color_hover: mod.tokens.selection
             border_radius: theme.radius_s
         }
         draw_text +: {
-            color: #c5d6dc
-            color_hover: #f3fbfa
+            color: mod.tokens.text_secondary
+            color_hover: mod.tokens.text
             max_lines: 1
             text_overflow: Ellipsis
         }
@@ -31,8 +31,8 @@ script_mod! {
         flow: Down spacing: 6
         padding: Inset{left: 12 right: 12 top: 12 bottom: 10}
         draw_bg +: {
-            color: #0c1c29
-            border_color: #2b5566
+            color: mod.tokens.surface
+            border_color: mod.tokens.border_strong
             border_size: 1.0
             border_radius: 12.0
         }
@@ -48,7 +48,7 @@ script_mod! {
         palette_hint := Label{
             width: Fill height: Fit
             padding: Inset{left: 4 right: 4 top: 2 bottom: 0}
-            draw_text.color: #91a9ba
+            draw_text.color: mod.tokens.text_subtle
             draw_text.text_style: theme.font_body_s
         }
     }
@@ -57,7 +57,7 @@ script_mod! {
     // takes no room in the layout. Escape and a press on the dimmed ground close it.
     mod.widgets.CommandPalette = mod.widgets.Modal{
         fade_ms: 120
-        bg_view +: {draw_bg +: {color: #0000008c}}
+        bg_view +: {draw_bg +: {color: mod.tokens.scrim}}
         content: PaletteCard
     }
 }

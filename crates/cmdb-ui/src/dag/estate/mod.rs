@@ -33,7 +33,7 @@ script_mod! {
     mod.widgets.EstateMap = set_type_default() do mod.widgets.EstateMapBase{
         width: Fill
         height: Fill
-        draw_bg: mod.draw.DrawDagGrid{ color: #071522 }
+        draw_bg: mod.draw.DrawDagGrid{ color: mod.tokens.bg }
         draw_dot: mod.draw.DrawDagNode{ draw_depth: 2.1 }
         draw_line: mod.draw.DrawDagLine{ draw_depth: 1.9 }
         draw_dot +: { draw_depth: 2.1 }

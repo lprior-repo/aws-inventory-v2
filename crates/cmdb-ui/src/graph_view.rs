@@ -18,7 +18,7 @@ pub(crate) fn sync(
     let selected = table.selected_key();
     ui.view(cx, ids!(map_filters))
         .set_visible(cx, overlay.is_none());
-    ui.button(cx, ids!(map_direction))
+    ui.widget(cx, ids!(map_direction))
         .set_text(cx, direction.label());
     let mut filter_status = String::new();
     let neighborhood;
@@ -407,10 +407,7 @@ mod tests {
             );
             assert_eq!(dag(&ui, &mut cx, |dag| dag.node_count())?, 2);
             assert_eq!(dag(&ui, &mut cx, |dag| dag.edge_count())?, 1);
-            assert_eq!(
-                ui.button(&cx, ids!(map_direction)).text(),
-                "Outgoing from selection"
-            );
+            assert_eq!(ui.widget(&cx, ids!(map_direction)).text(), "Outgoing");
             Ok(())
         })
     }
