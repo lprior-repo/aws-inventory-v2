@@ -11,16 +11,16 @@ script_mod! {
         align: Align{x: 0.0 y: 0.5}
         padding: Inset{left: 12 right: 12 top: 0 bottom: 0}
         draw_bg +: {
-            color: mod.tokens.surface_11
-            color_hover: mod.tokens.surface_36
-            color_down: mod.tokens.surface_44
-            border_color: mod.tokens.border_02
+            color: mod.tokens.surface
+            color_hover: mod.tokens.surface_hover
+            color_down: mod.tokens.surface_selected
+            border_color: mod.tokens.border_subtle
             border_color_hover: mod.tokens.selection
             border_radius: theme.radius_s
         }
         draw_text +: {
-            color: mod.tokens.surface_55
-            color_hover: mod.tokens.surface_63
+            color: mod.tokens.text_secondary
+            color_hover: mod.tokens.text
             max_lines: 1
             text_overflow: Ellipsis
         }
@@ -31,8 +31,8 @@ script_mod! {
         flow: Down spacing: 6
         padding: Inset{left: 12 right: 12 top: 12 bottom: 10}
         draw_bg +: {
-            color: mod.tokens.surface_rail
-            border_color: mod.tokens.border_14
+            color: mod.tokens.surface
+            border_color: mod.tokens.border_strong
             border_size: 1.0
             border_radius: 12.0
         }
@@ -48,7 +48,7 @@ script_mod! {
         palette_hint := Label{
             width: Fill height: Fit
             padding: Inset{left: 4 right: 4 top: 2 bottom: 0}
-            draw_text.color: mod.tokens.text_16
+            draw_text.color: mod.tokens.text_subtle
             draw_text.text_style: theme.font_body_s
         }
     }

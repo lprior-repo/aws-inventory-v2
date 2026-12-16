@@ -52,21 +52,21 @@ script_mod! {
         width: Fill height: Fill
         text: ""
         draw_bg +: {
-            color: mod.tokens.surface_04
-            color_hover: mod.tokens.surface_22
-            color_down: mod.tokens.surface_35
-            color_focus: mod.tokens.surface_04
-            border_color: mod.tokens.border_01
-            border_color_hover: mod.tokens.border_15
+            color: mod.tokens.border_subtle
+            color_hover: mod.tokens.surface_raised
+            color_down: mod.tokens.surface_hover
+            color_focus: mod.tokens.border_subtle
+            border_color: mod.tokens.border_subtle
+            border_color_hover: mod.tokens.border_strong
             border_color_down: mod.tokens.accent
-            border_color_focus: mod.tokens.border_01
+            border_color_focus: mod.tokens.border_subtle
             border_radius: theme.radius_s
         }
         draw_text +: {
-            color: mod.tokens.surface_57
-            color_hover: mod.tokens.white
-            color_down: mod.tokens.white
-            color_focus: mod.tokens.surface_57
+            color: mod.tokens.text_secondary
+            color_hover: mod.tokens.text_strong
+            color_down: mod.tokens.text_strong
+            color_focus: mod.tokens.text_secondary
             text_style: theme.font_body_s
         }
     }
@@ -86,19 +86,19 @@ script_mod! {
     let OverviewName = Label{
         width: Fill height: Fit max_lines: 1 text_overflow: Ellipsis
         text: ""
-        draw_text.color: mod.tokens.text_34
+        draw_text.color: mod.tokens.text_bright
         draw_text.text_style: theme.font_body_s
     }
     let OverviewCount = Label{
         width: Fit height: Fit max_lines: 1
         text: ""
-        draw_text.color: mod.tokens.text_51
+        draw_text.color: mod.tokens.text
         draw_text.text_style: theme.font_bold
     }
     let OverviewCaption = Label{
         width: Fit height: Fit max_lines: 1
         text: ""
-        draw_text.color: mod.tokens.text_14
+        draw_text.color: mod.tokens.text_subtle
         draw_text.text_style: theme.font_body_s
     }
     let OverviewColumn = View{
@@ -111,28 +111,28 @@ script_mod! {
         width: Fill height: Fit
         flow: Down spacing: 6
         padding: Inset{left: 14 right: 12 top: 11 bottom: 11}
-        draw_bg.color: mod.tokens.surface_07
-        draw_bg.border_color: mod.tokens.border_04
+        draw_bg.color: mod.tokens.surface
+        draw_bg.border_color: mod.tokens.surface_hover
         draw_bg.border_radius: theme.radius_s
     }
     let OverviewCardCaption = Label{
         width: Fill height: Fit max_lines: 1 text_overflow: Ellipsis
         text: ""
-        draw_text.color: mod.tokens.text_08
+        draw_text.color: mod.tokens.text_subtle
         draw_text.text_style: theme.font_bold{font_size: theme.type_label_s_size}
     }
     let OverviewCardValue = Label{
         width: Fill height: Fit max_lines: 1
         text: "0"
-        draw_text.color: mod.tokens.text_51
+        draw_text.color: mod.tokens.text
         draw_text.text_style: theme.font_title_s
     }
     let OverviewList = RoundedView{
         width: Fill height: Fit
         flow: Down spacing: 6
         padding: Inset{left: 12 right: 12 top: 12 bottom: 12}
-        draw_bg.color: mod.tokens.surface_04
-        draw_bg.border_color: mod.tokens.border_03
+        draw_bg.color: mod.tokens.border_subtle
+        draw_bg.border_color: mod.tokens.surface_raised
         draw_bg.border_radius: theme.radius_s
     }
 
@@ -141,20 +141,20 @@ script_mod! {
         width: Fill height: Fill
         flow: Down spacing: 14
         padding: Inset{left: 24 right: 24 top: 22 bottom: 20}
-        draw_bg.color: mod.tokens.surface_02
+        draw_bg.color: mod.tokens.bg
         View{
             width: Fill height: Fit
             flow: Down spacing: 4
             Label{
                 width: Fill height: Fit
                 text: "Overview"
-                draw_text.color: mod.tokens.text_46
+                draw_text.color: mod.tokens.text
                 draw_text.text_style: theme.font_title_m
             }
             Label{
                 width: Fill height: Fit
                 text: "Loaded resources by account, region and kind. Select a row to open it in Inventory."
-                draw_text.color: mod.tokens.text_12
+                draw_text.color: mod.tokens.text_subtle
                 draw_text.text_style: theme.font_body_s
             }
         }
@@ -174,7 +174,7 @@ script_mod! {
             overview_empty := Label{
                 width: Fill height: Fit visible: false
                 text: "No resources loaded yet"
-                draw_text.color: mod.tokens.text_15
+                draw_text.color: mod.tokens.text_subtle
                 draw_text.text_style: theme.font_body_s
             }
             View{
@@ -182,7 +182,7 @@ script_mod! {
                 flow: Right spacing: 14
                 align: Align{y: 0.0}
                 OverviewList{
-                    Label{width: Fill height: Fit text: "KINDS" draw_text.color: mod.tokens.text_08 draw_text.text_style: theme.font_bold{font_size: theme.type_label_s_size}}
+                    Label{width: Fill height: Fit text: "KINDS" draw_text.color: mod.tokens.text_subtle draw_text.text_style: theme.font_bold{font_size: theme.type_label_s_size}}
                     overview_kind_0_row := OverviewRow{
                         overview_kind_0 := mod.widgets.OverviewRowButton{}
                         OverviewRowFace{
@@ -265,7 +265,7 @@ script_mod! {
                     }
                 }
                 OverviewList{
-                    Label{width: Fill height: Fit text: "ACCOUNTS" draw_text.color: mod.tokens.text_08 draw_text.text_style: theme.font_bold{font_size: theme.type_label_s_size}}
+                    Label{width: Fill height: Fit text: "ACCOUNTS" draw_text.color: mod.tokens.text_subtle draw_text.text_style: theme.font_bold{font_size: theme.type_label_s_size}}
                     overview_account_0_row := OverviewRow{
                         overview_account_0 := mod.widgets.OverviewRowButton{}
                         OverviewRowFace{
@@ -348,7 +348,7 @@ script_mod! {
                     }
                 }
                 OverviewList{
-                    Label{width: Fill height: Fit text: "REGIONS" draw_text.color: mod.tokens.text_08 draw_text.text_style: theme.font_bold{font_size: theme.type_label_s_size}}
+                    Label{width: Fill height: Fit text: "REGIONS" draw_text.color: mod.tokens.text_subtle draw_text.text_style: theme.font_bold{font_size: theme.type_label_s_size}}
                     overview_region_0_row := OverviewRow{
                         overview_region_0 := mod.widgets.OverviewRowButton{}
                         OverviewRowFace{
@@ -436,7 +436,7 @@ script_mod! {
                 flow: Right spacing: 14
                 OverviewCard{
                     width: 260 height: Fit flow: Down spacing: 10
-                    Label{width: Fill height: Fit text: "TAG COVERAGE" draw_text.color: mod.tokens.text_08 draw_text.text_style: theme.font_bold{font_size: theme.type_label_s_size}}
+                    Label{width: Fill height: Fit text: "TAG COVERAGE" draw_text.color: mod.tokens.text_subtle draw_text.text_style: theme.font_bold{font_size: theme.type_label_s_size}}
                     View{
                         width: Fill height: 96
                         flow: Overlay
@@ -448,13 +448,13 @@ script_mod! {
                     overview_coverage_note := Label{
                         width: Fill height: Fit max_lines: 2
                         text: ""
-                        draw_text.color: mod.tokens.text_19
+                        draw_text.color: mod.tokens.text_muted
                         draw_text.text_style: theme.font_body_s
                     }
                 }
                 OverviewCard{
                     width: Fill height: Fit flow: Down spacing: 10
-                    Label{width: Fill height: Fit text: "FIRST SEEN" draw_text.color: mod.tokens.text_08 draw_text.text_style: theme.font_bold{font_size: theme.type_label_s_size}}
+                    Label{width: Fill height: Fit text: "FIRST SEEN" draw_text.color: mod.tokens.text_subtle draw_text.text_style: theme.font_bold{font_size: theme.type_label_s_size}}
                     View{
                         width: Fill height: Fit flow: Right spacing: 6
                         align: Align{y: 1.0}
@@ -488,7 +488,7 @@ script_mod! {
                 }
                 OverviewCard{
                     width: Fill height: Fit flow: Down spacing: 10
-                    Label{width: Fill height: Fit text: "LAST CHANGED" draw_text.color: mod.tokens.text_08 draw_text.text_style: theme.font_bold{font_size: theme.type_label_s_size}}
+                    Label{width: Fill height: Fit text: "LAST CHANGED" draw_text.color: mod.tokens.text_subtle draw_text.text_style: theme.font_bold{font_size: theme.type_label_s_size}}
                     View{
                         width: Fill height: Fit flow: Right spacing: 6
                         align: Align{y: 1.0}

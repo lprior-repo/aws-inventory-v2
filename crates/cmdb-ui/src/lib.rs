@@ -14,3 +14,7 @@ pub mod operations;
 pub mod age;
 #[path = "dag/hierarchy.rs"]
 pub mod hierarchy;
+/// The shared theme tokens (`mod.tokens`). The DSL tests load it before the
+/// operations and dag scripts, which read those tokens.
+#[path = "templates.rs"]
+pub mod templates;

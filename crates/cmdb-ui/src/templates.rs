@@ -4,160 +4,49 @@ script_mod! {
     use mod.prelude.widgets.*
     use mod.widgets.*
 
-    // App palette: every colour the DSL uses, named by the role it plays. Values are the
-    // former literals, so a value changes here and nowhere else. Read as mod.tokens.<name>.
+    // App palette: one role-named entry per colour the DSL uses. Change a value here and
+    // every screen that paints that role follows. Read as mod.tokens.<name>.
     mod.tokens = {
-        // named
-        accent: #55d9cb
-        clear: #00000000
+        // surfaces
+        bg: #071522
+        surface: #0b1d2b
+        surface_raised: #122e3d
+        surface_hover: #244150
+        surface_selected: #245d69
+        surface_muted: #56717d
         scrim: #0000008c
-        selection: #42d6c4
-        surface_app: #071522
-        surface_rail: #0c1c29
-        white: #ffffff
-        // surface
-        surface_01: #081824
-        surface_02: #091923
-        surface_03: #101b2a
-        surface_04: #0b1d29
-        surface_05: #0b1d2b
-        surface_06: #0c1e2a
-        surface_07: #0d202d
-        surface_08: #0d202e
-        surface_09: #0e202c
-        surface_10: #0e2330
-        surface_11: #0e2332
-        surface_12: #102330
-        surface_13: #0d2431
-        surface_14: #102534
-        surface_15: #182438
-        surface_16: #102735
-        surface_17: #12263a
-        surface_18: #102b3b
-        surface_19: #172b37
-        surface_20: #122e3c
-        surface_21: #122e3d
-        surface_22: #12303d
-        surface_23: #153342
-        surface_24: #153343
-        surface_25: #233044
-        surface_26: #153742
-        surface_27: #203746
-        surface_28: #223653
-        surface_29: #203946
-        surface_30: #263849
-        surface_31: #203a47
-        surface_32: #1e3b54
-        surface_33: #1a3e4b
-        surface_34: #19404b
-        surface_35: #194352
-        surface_36: #1b4352
-        surface_37: #244150
-        surface_38: #214454
-        surface_39: #1a4a52
-        surface_40: #2b4653
-        surface_41: #1d4a59
-        surface_42: #1d4b55
-        surface_43: #2a4669
-        surface_44: #245d69
-        surface_45: #235f66
-        surface_46: #286271
-        surface_47: #4b6f7d
-        surface_48: #56717d
-        surface_49: #849aa3
-        surface_50: #8fa9b5
-        surface_51: #aabdc2
-        surface_52: #a9bdcd
-        surface_53: #c1d0dc
-        surface_54: #c2d5d9
-        surface_55: #c5d6dc
-        surface_56: #c6d6e0
-        surface_57: #c9d8dc
-        surface_58: #d2e0e3
-        surface_59: #ddf8f2
-        surface_60: #eaf5f5
-        surface_61: #edf6f6
-        surface_62: #eff6fc
-        surface_63: #f3fbfa
-        surface_64: #e8fffb
-        // border
-        border_01: #0b1d29
-        border_02: #0e2332
-        border_03: #1b3644
-        border_04: #1d3947
-        border_05: #1e3947
-        border_06: #203b49
-        border_07: #203c49
-        border_08: #203d4c
-        border_09: #2b3a52
-        border_10: #25414d
-        border_11: #234252
-        border_12: #214454
-        border_13: #274957
-        border_14: #2b5566
-        border_15: #2d5663
-        border_16: #315968
-        border_17: #32616a
-        border_18: #3e777b
-        border_19: #6f8f9c
-        border_20: #50c9bb
-        border_21: #9fc3cb
-        border_22: #71dcdb
+        transparent: #00000000
+        // lines
+        border: #25414d
+        border_strong: #315968
+        border_subtle: #0b1d29
+        border_hover: #9fc3cb
         // text
-        text_01: #587784
-        text_02: #718b96
-        text_03: #78909a
-        text_04: #78919a
-        text_05: #78929f
-        text_06: #79939d
-        text_07: #849ca6
-        text_08: #83a0aa
-        text_09: #75a5b2
-        text_10: #8ca4ad
-        text_11: #8ba5af
-        text_12: #8da5af
-        text_13: #91a5ae
-        text_14: #8fa6af
-        text_15: #91a8b1
-        text_16: #91a9ba
-        text_17: #9db3c1
-        text_18: #a0b5bc
-        text_19: #a4b7cc
-        text_20: #a6b8c8
-        text_21: #52d5c6
-        text_22: #abbcce
-        text_23: #a9bdcd
-        text_24: #67d7c9
-        text_25: #b3c4ca
-        text_26: #b1c6ce
-        text_27: #b6c6cb
-        text_28: #9acaff
-        text_29: #b8c9d6
-        text_30: #e6c48f
-        text_31: #c1d1dc
-        text_32: #c4d5da
-        text_33: #a4e3dc
-        text_34: #d3e3e6
-        text_35: #d8e3e8
-        text_36: #d8e4e7
-        text_37: #d4e6e8
-        text_38: #d9e5e8
-        text_39: #e0ebf5
-        text_40: #e2eded
-        text_41: #e4eff0
-        text_42: #e9f3f4
-        text_43: #e1f6f2
-        text_44: #dff8f3
-        text_45: #eef4ff
-        text_46: #edf6f5
-        text_47: #eef5ff
-        text_48: #eff6f5
-        text_49: #ecf7f6
-        text_50: #eff6fc
-        text_51: #f0f7f7
-        text_52: #f2f7f7
-        // caret
-        caret_01: #57d6c7
+        text_strong: #ffffff
+        text: #eaf5f5
+        text_secondary: #c1d0dc
+        text_muted: #a6b8c8
+        text_subtle: #8ca4ad
+        text_faint: #78919a
+        text_link: #67d7c9
+        text_bright: #d8e3e8
+        // intent
+        accent: #55d9cb
+        accent_strong: #71dcdb
+        selection: #42d6c4
+        warning: #e6c48f
+        info: #9acaff
+        success: #a4e3dc
+        danger: #ff7a90
+        // service hues
+        hue_1: #55d9cb
+        hue_2: #f0b429
+        hue_3: #c792ea
+        hue_4: #ff7a90
+        hue_5: #7bd88f
+        hue_6: #ffa261
+        hue_7: #9aa7ff
+        hue_neutral: #7d8696
     }
 
     // Inventory controls use a flat face. A single distance evaluation preserves
@@ -200,13 +89,13 @@ script_mod! {
 
     mod.widgets.SectionLabel = Label{
         height: Fit
-        draw_text.color: mod.tokens.text_20
+        draw_text.color: mod.tokens.text_muted
         draw_text.text_style: theme.font_bold{font_size: theme.type_label_s_size}
     }
 
     mod.widgets.ColumnHead = Label{
         height: Fit
-        draw_text.color: mod.tokens.text_23
+        draw_text.color: mod.tokens.text_muted
         draw_text.text_style: theme.font_bold{font_size: theme.type_label_s_size}
     }
 
@@ -225,17 +114,17 @@ script_mod! {
             }
         }
         draw_text +: {
-            color: mod.tokens.surface_52
-            color_hover: mod.tokens.surface_62
-            color_down: mod.tokens.white
-            color_focus: mod.tokens.surface_62
+            color: mod.tokens.text_muted
+            color_hover: mod.tokens.text
+            color_down: mod.tokens.text_strong
+            color_focus: mod.tokens.text
             text_style: theme.font_bold{font_size: theme.type_label_s_size}
         }
     }
 
     mod.widgets.FieldKey = Label{
         height: Fit
-        draw_text.color: mod.tokens.text_20
+        draw_text.color: mod.tokens.text_muted
         draw_text.text_style: theme.font_bold{font_size: theme.type_label_s_size}
     }
 
@@ -271,18 +160,18 @@ script_mod! {
         padding: Inset{left: 10 right: 10 top: 0 bottom: 0}
         align: Align{x: 0.5 y: 0.5}
         draw_bg +: {
-            color: mod.tokens.surface_18
-            color_hover: mod.tokens.surface_36
-            color_down: mod.tokens.surface_44
-            border_color: mod.tokens.border_12
+            color: mod.tokens.surface_raised
+            color_hover: mod.tokens.surface_hover
+            color_down: mod.tokens.surface_selected
+            border_color: mod.tokens.border
             border_color_hover: mod.tokens.selection
             border_color_down: mod.tokens.accent
             border_radius: theme.radius_s
         }
         draw_text +: {
-            color: mod.tokens.surface_55
-            color_hover: mod.tokens.surface_63
-            color_down: mod.tokens.white
+            color: mod.tokens.text_secondary
+            color_hover: mod.tokens.text
+            color_down: mod.tokens.text_strong
             text_style +: {font_size: theme.font_size_p}
         }
     }
@@ -304,21 +193,21 @@ script_mod! {
         draw_text +: {
             max_lines: 1
             text_overflow: Ellipsis
-            color: mod.tokens.surface_56
+            color: mod.tokens.text_secondary
             color_hover: theme.color_white
             color_down: theme.color_white
             text_style +: {font_size: theme.font_size_p}
         }
         draw_bg +: {
-            color: mod.tokens.surface_rail
-            color_hover: mod.tokens.surface_21
-            color_focus: mod.tokens.surface_13
-            color_down: mod.tokens.surface_33
-            color_empty: mod.tokens.surface_13
-            border_color: mod.tokens.surface_rail
-            border_color_hover: mod.tokens.border_15
+            color: mod.tokens.surface
+            color_hover: mod.tokens.surface_raised
+            color_focus: mod.tokens.surface
+            color_down: mod.tokens.surface_hover
+            color_empty: mod.tokens.surface
+            border_color: mod.tokens.border_subtle
+            border_color_hover: mod.tokens.border_strong
             border_color_focus: mod.tokens.accent
-            border_color_empty: mod.tokens.border_08
+            border_color_empty: mod.tokens.border
             border_radius: 6
         }
     }
@@ -333,19 +222,19 @@ script_mod! {
             size: 15.0
             border_size: 1.0
             border_radius: 3.0
-            color: mod.tokens.surface_13
-            color_hover: mod.tokens.surface_21
-            color_down: mod.tokens.surface_33
-            color_active: mod.tokens.surface_39
-            color_focus: mod.tokens.surface_13
-            border_color: mod.tokens.border_19
-            border_color_hover: mod.tokens.border_21
+            color: mod.tokens.surface
+            color_hover: mod.tokens.surface_raised
+            color_down: mod.tokens.surface_hover
+            color_active: mod.tokens.surface_hover
+            color_focus: mod.tokens.surface
+            border_color: mod.tokens.border_hover
+            border_color_hover: mod.tokens.border_hover
             border_color_down: mod.tokens.accent
             border_color_active: mod.tokens.accent
             border_color_focus: mod.tokens.accent
-            mark_color_active: mod.tokens.surface_64
-            mark_color_active_hover: mod.tokens.white
-            mark_color_focus: mod.tokens.surface_64
+            mark_color_active: mod.tokens.text
+            mark_color_active_hover: mod.tokens.text_strong
+            mark_color_focus: mod.tokens.text
             mark_color_disabled: theme.color_text_meta
             border_color_disabled: theme.color_u_3
         }
@@ -361,22 +250,22 @@ script_mod! {
         padding: Inset{left: 9 right: 8 top: 6 bottom: 0}
         label_align: Align{y: 0.5}
         draw_bg +: {
-            color: mod.tokens.surface_13
-            color_hover: mod.tokens.surface_21
-            color_focus: mod.tokens.surface_05
-            color_empty: mod.tokens.surface_13
-            border_color: mod.tokens.border_08
-            border_color_hover: mod.tokens.border_15
+            color: mod.tokens.surface
+            color_hover: mod.tokens.surface_raised
+            color_focus: mod.tokens.surface
+            color_empty: mod.tokens.surface
+            border_color: mod.tokens.border
+            border_color_hover: mod.tokens.border_strong
             border_color_focus: mod.tokens.accent
-            border_color_empty: mod.tokens.border_08
+            border_color_empty: mod.tokens.border
             border_radius: theme.radius_s
         }
         draw_text +: {
-            color: mod.tokens.surface_58
-            color_hover: mod.tokens.surface_61
-            color_focus: mod.tokens.surface_61
-            color_empty: mod.tokens.surface_49
-            color_empty_hover: mod.tokens.surface_51
+            color: mod.tokens.text_bright
+            color_hover: mod.tokens.text
+            color_focus: mod.tokens.text
+            color_empty: mod.tokens.text_subtle
+            color_empty_hover: mod.tokens.text_muted
         }
         draw_cursor +: {color: mod.tokens.accent}
     }
@@ -386,15 +275,15 @@ script_mod! {
         padding: Inset{left: 8 right: 8 top: 0 bottom: 0}
         align: Align{x: 0.5 y: 0.5}
         draw_text +: {
-            color: mod.tokens.surface_53
+            color: mod.tokens.text_secondary
             color_hover: theme.color_white
             color_down: theme.color_white
             text_style +: {font_size: theme.font_size_p}
         }
         draw_bg +: {
-            color: mod.tokens.surface_05
-            color_hover: mod.tokens.surface_21
-            color_down: mod.tokens.surface_33
+            color: mod.tokens.surface
+            color_hover: mod.tokens.surface_raised
+            color_down: mod.tokens.surface_hover
             border_radius: theme.radius_s
         }
     }
