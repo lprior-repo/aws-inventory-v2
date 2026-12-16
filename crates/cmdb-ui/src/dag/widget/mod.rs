@@ -19,7 +19,7 @@ use super::graph::{DagGraph, DagNode};
 use super::layout::DagLayout;
 use super::motion::{Camera, Fade, Pulse};
 use super::relations::{EdgeLabel, relation_labels};
-use super::view::ViewTransform;
+use super::view::{ViewTransform, f32_of};
 use focus::Focus;
 
 /// Screen pixels of the graph a drag, fling or zoom always leaves visible.
@@ -32,6 +32,16 @@ script_mod! {
     mod.draw.DrawDagNode = mod.std.set_type_default() do #(DrawDagNode::script_shader(vm)){
         ..mod.draw.DrawQuad
         pixel: fn(){
+            // A halo is drawn on a quad inflated by 18px; its glow falls off
+            // from the rounded node edge inside that quad.
+            if self.halo > 0.0 {
+                let centre = self.rect_size * 0.5
+                let half = centre - vec2(18.0 + self.radius)
+                let q = abs(self.pos * self.rect_size - centre) - half
+                let outside = length(max(q, vec2(0.0))) + min(max(q.x, q.y), 0.0) - self.radius
+                let glow = self.halo * exp(-max(outside, 0.0) / 6.0) * smoothstep(-0.5, 0.5, outside) * (1.0 - smoothstep(12.0, 18.0, outside))
+                return vec4(self.fill.rgb * glow, glow)
+            }
             let sdf = Sdf2d.viewport(self.pos * self.rect_size)
             sdf.box(0.0, 0.0, self.rect_size.x, self.rect_size.y, self.radius)
             sdf.fill_keep(self.fill)
@@ -39,15 +49,41 @@ script_mod! {
             return sdf.result
         }
     }
+    // `pos.x` runs along the segment and `pos.y` across its width, so a dash
+    // at `along + pos.x * span` is placed on the whole edge.
     mod.draw.DrawDagLine = mod.std.set_type_default() do #(DrawDagLine::script_shader(vm)){
         ..mod.draw.DrawAffineQuad
-        pixel: fn(){ return self.color; }
+        pixel: fn(){
+            let across = abs(self.pos.y - 0.5) * self.affine_size.y
+            let edge = clamp(self.affine_size.y * 0.5 - across + 0.5, 0.0, 1.0)
+            let t = fract((self.along + self.pos.x * self.span) * 6.0 - self.phase)
+            let dash = smoothstep(0.0, 0.2, t) * (1.0 - smoothstep(0.2, 0.5, t))
+            let lit = 0.6 * self.flow * dash
+            let rgb = mix(self.color.rgb, vec3(self.color.a), lit)
+            return vec4(rgb * edge, self.color.a * edge)
+        }
+    }
+    // Dots on a 28px world pitch, panned and zoomed with the camera, over the
+    // background colour. The second layer moves at 0.35 of the camera offset.
+    mod.draw.DrawDagGrid = mod.std.set_type_default() do #(DrawDagGrid::script_shader(vm)){
+        ..mod.draw.DrawQuad
+        pixel: fn(){
+            let pitch = max(28.0 * self.scale, 1.0)
+            let near = self.pos * self.rect_size - self.offset
+            let far = self.pos * self.rect_size - self.offset * 0.35
+            let d_near = length((fract(near / pitch + vec2(0.5)) - vec2(0.5)) * pitch)
+            let d_far = length((fract(far / pitch + vec2(0.5)) - vec2(0.5)) * pitch)
+            let ink = (1.0 - smoothstep(0.5, 1.5, d_near)) * 0.10 + (1.0 - smoothstep(0.5, 1.5, d_far)) * 0.05
+            let fade = smoothstep(0.25, 0.45, self.scale)
+            let accent = vec3(0.333, 0.851, 0.796)
+            return vec4(mix(self.color.rgb, accent, ink * fade), 1.0)
+        }
     }
     mod.widgets.DagViewBase = #(DagView::register_widget(vm))
     mod.widgets.DagView = set_type_default() do mod.widgets.DagViewBase{
         width: Fill
         height: Fill
-        draw_bg +: { color: #071522 }
+        draw_bg: mod.draw.DrawDagGrid{ color: #071522 }
         draw_node: mod.draw.DrawDagNode{ draw_depth: 2.1 }
         draw_line: mod.draw.DrawDagLine{ draw_depth: 1.9 }
         draw_node +: { draw_depth: 2.1 }
@@ -87,7 +123,7 @@ pub struct DagView {
     layout: Layout,
     #[redraw]
     #[live]
-    draw_bg: DrawColor,
+    draw_bg: DrawDagGrid,
     #[live]
     draw_node: DrawDagNode,
     #[live]
@@ -136,6 +172,8 @@ pub struct DagView {
     last_tick: Option<f64>,
     #[rust]
     tap_id: Option<String>,
+    #[rust]
+    flow_phase: f32,
 }
 
 #[derive(Script, ScriptHook, Debug)]
@@ -151,6 +189,9 @@ pub struct DrawDagNode {
     pub radius: f32,
     #[live]
     pub border_size: f32,
+    /// 0 for a normal node; above 0 the quad is drawn as a soft glow of this strength.
+    #[live]
+    pub halo: f32,
 }
 
 #[derive(Script, ScriptHook, Debug)]
@@ -160,6 +201,31 @@ pub struct DrawDagLine {
     pub draw_super: DrawAffineQuad,
     #[live]
     pub color: Vec4f,
+    /// Fraction of the edge (0..1) where this segment starts.
+    #[live]
+    pub along: f32,
+    /// Fraction of the edge this segment covers.
+    #[live]
+    pub span: f32,
+    /// 0 for a solid line, 1 for full flow energy.
+    #[live]
+    pub flow: f32,
+    /// Wrapping flow phase in 0..1.
+    #[live]
+    pub phase: f32,
+}
+
+#[derive(Script, ScriptHook, Debug)]
+#[repr(C)]
+pub struct DrawDagGrid {
+    #[deref]
+    pub draw_super: DrawQuad,
+    #[live]
+    pub color: Vec4f,
+    #[live]
+    pub offset: Vec2f,
+    #[live]
+    pub scale: f32,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -276,6 +342,7 @@ impl DagView {
             return false;
         }
         self.selection = Some(node);
+        self.kick_flow(cx);
         self.redraw(cx);
         true
     }
@@ -378,6 +445,8 @@ impl Widget for DagView {
             };
         }
         self.fit_once();
+        self.draw_bg.offset = vec2(f32_of(self.view.offset.x), f32_of(self.view.offset.y));
+        self.draw_bg.scale = self.view.scale;
         self.draw_bg.draw_abs(cx, self.rect);
         self.begin_canvas(cx);
         self.paint(cx);

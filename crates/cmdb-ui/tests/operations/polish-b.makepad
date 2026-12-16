@@ -1,0 +1,11 @@
+wait_frame
+wait_gpu
+expect_text path=table_status "1,206 deployed"
+click path=table_tab
+click path=search_input @ 12 12
+key a ctrl
+text "i-000004"
+sleep_frames 8
+click path=open_resource_graph
+sleep_frames 60
+snapshot polish-graph
