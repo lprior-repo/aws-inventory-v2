@@ -574,6 +574,14 @@ impl App {
         if let Event::WindowGeomChange(change) = event {
             let open = self.explore_panel_open();
             self.window_width = change.new_geom.inner_size.x;
+            self.window_height = change.new_geom.inner_size.y;
+            let small = super::exploration::compact(self.window_width, self.window_height);
+            self.ui
+                .widget(cx, ids!(map_gesture_hint))
+                .set_visible(cx, !small);
+            self.ui
+                .widget(cx, ids!(map_gesture_footer))
+                .set_visible(cx, small);
             if Self::panel_closes_on_resize(open, self.window_width) {
                 self.explore_panel_pref = Some(false);
             }

@@ -1310,6 +1310,36 @@ impl App {
     }
 }
 
+/// Below this width or height the window is compact: the canvas hint moves to the footer.
+pub(crate) fn compact(width: f64, height: f64) -> bool {
+    width < 1100.0 || height < 700.0
+}
+
+#[cfg(test)]
+mod compact_tests {
+    use super::compact;
+
+    #[test]
+    fn given_a_wide_and_tall_window_when_checked_then_it_is_not_compact() {
+        assert!(!compact(1440.0, 900.0));
+    }
+
+    #[test]
+    fn given_a_narrow_window_when_checked_then_it_is_compact() {
+        assert!(compact(1099.0, 900.0));
+    }
+
+    #[test]
+    fn given_a_short_window_when_checked_then_it_is_compact() {
+        assert!(compact(1440.0, 699.0));
+    }
+
+    #[test]
+    fn given_exactly_the_thresholds_when_checked_then_it_is_not_compact() {
+        assert!(!compact(1100.0, 700.0));
+    }
+}
+
 #[cfg(test)]
 mod panel_resize_tests {
     use super::App;

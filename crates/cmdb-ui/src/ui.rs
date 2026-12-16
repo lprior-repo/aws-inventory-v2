@@ -1254,6 +1254,14 @@ script_mod! {
                                         }
                                     }
                                     }
+                                    // The gesture hint in the footer, shown instead of the canvas overlay on a compact window.
+                                    map_gesture_footer := Label{
+                                        width: Fill height: Fit visible: false
+                                        max_lines: 1
+                                        text: "Drag to pan · Scroll to zoom · Double-click to expand · Shift double-click to focus"
+                                        draw_text.color: mod.tokens.text_muted
+                                        draw_text.text_style: theme.font_body_s
+                                    }
                                     // Status of the most recent load, dim, under the canvas.
                                     graph_counts := Label{
                                         width: Fill height: Fit

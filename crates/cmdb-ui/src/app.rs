@@ -43,6 +43,9 @@ pub struct App {
     /// The window's width in points at the last geometry change; 0 until one arrives.
     #[rust]
     window_width: f64,
+    /// The window's height in points at the last geometry change; 0 until one arrives.
+    #[rust]
+    window_height: f64,
     #[rust]
     workspace_chrome_state: Option<(ViewMode, bool, bool, bool)>,
     #[rust]
