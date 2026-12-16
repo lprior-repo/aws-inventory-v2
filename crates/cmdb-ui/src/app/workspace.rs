@@ -355,7 +355,7 @@ impl App {
 
     /// Copies the loaded rows, filtered and in display order, as CSV, bounded
     /// like the TSV export: at most 5,000 rows and 2 MiB.
-    fn export_table_csv(&mut self, cx: &mut Cx) {
+    pub(super) fn export_table_csv(&mut self, cx: &mut Cx) {
         const MAX_CSV_ROWS: usize = 5_000;
         const MAX_CSV_BYTES: usize = 2_097_152;
         let table = self.table(cx);
@@ -646,7 +646,7 @@ impl App {
         }
     }
 
-    fn open_inventory_filter(&mut self, cx: &mut Cx, filter: Filter) {
+    pub(super) fn open_inventory_filter(&mut self, cx: &mut Cx, filter: Filter) {
         self.set_view_mode(cx, ViewMode::Table);
         if self.request_filter(cx, filter.clone()) {
             self.sync_filter_inputs(cx, &filter);

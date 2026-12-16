@@ -1,5 +1,7 @@
 use super::*;
-use crate::data::{Counts, Facet};
+use crate::data::{Counts, Facet, Filter};
+use crate::table::{ChangedWithin, now_ms};
+use crate::workflows::{SavedView, Workspace};
 
 fn row(id: &str, kind: &str) -> Row {
     Row {
@@ -413,5 +415,102 @@ fn given_loaded_rows_when_reading_facets_then_options_are_ranked_and_counted() -
         ]),
         "an appended page is re-ranked: buckets now outnumber instances"
     );
+    Ok(())
+}
+
+const HOUR_MS: i64 = 3_600_000;
+const SIXTY_DAYS_MS: i64 = 60 * 24 * HOUR_MS;
+
+/// A VPC row changed `age_ms` before the wall clock, or never when `None`.
+fn changed_row(id: &str, age_ms: Option<i64>) -> Row {
+    let mut row = row(id, "AWS::EC2::VPC");
+    row.last_changed_ms = age_ms.map(|age| now_ms().saturating_sub(age));
+    row
+}
+
+/// One row changed an hour ago, one sixty days ago and one never.
+fn three_changes() -> Vec<Row> {
+    vec![
+        changed_row("fresh", Some(HOUR_MS)),
+        changed_row("old", Some(SIXTY_DAYS_MS)),
+        changed_row("never", None),
+    ]
+}
+
+fn snapshot_rows(app: &App, cx: &mut Cx, rows: Vec<Row>) -> TestResult {
+    let total = u64::try_from(rows.len()).map_err(|_| "row count does not fit")?;
+    with_table(app, cx, |table, cx| {
+        table.apply_snapshot(cx, Counts::default(), rows, total, false, None)
+    })
+}
+
+fn set_window(app: &App, cx: &mut Cx, window: ChangedWithin) -> TestResult {
+    with_table(app, cx, |table, cx| table.set_changed_within(cx, window))
+}
+
+#[test]
+fn given_a_changed_window_when_the_table_is_exported_then_the_copy_counts_the_rows_shown()
+-> TestResult {
+    let (mut cx, mut app) = app()?;
+    snapshot_rows(&app, &mut cx, three_changes())?;
+    set_window(&app, &mut cx, ChangedWithin::Day)?;
+    app.export_table_csv(&mut cx);
+    let status = with_table(&app, &mut cx, |table, _| table.status_line())?;
+    assert_eq!(status, "Copied 1 rows as CSV");
+
+    set_window(&app, &mut cx, ChangedWithin::Any)?;
+    app.export_table_csv(&mut cx);
+    let status = with_table(&app, &mut cx, |table, _| table.status_line())?;
+    assert_eq!(status, "Copied 3 rows as CSV");
+    Ok(())
+}
+
+#[test]
+fn given_a_changed_window_when_facet_counts_are_read_then_they_count_only_the_rows_shown()
+-> TestResult {
+    let (mut cx, app) = app()?;
+    snapshot_rows(&app, &mut cx, three_changes())?;
+    let kind = "AWS::EC2::VPC";
+    let count = |cx: &mut Cx| with_table(&app, cx, |table, _| table.facet_count(Facet::Kind, kind));
+    assert_eq!(count(&mut cx)?, Some(3));
+    set_window(&app, &mut cx, ChangedWithin::Day)?;
+    assert_eq!(count(&mut cx)?, Some(1));
+    Ok(())
+}
+
+#[test]
+fn given_a_changed_window_when_a_view_is_saved_then_the_file_has_no_trace_of_it_and_applying_it_keeps_the_window()
+-> TestResult {
+    let (mut cx, mut app) = app()?;
+    snapshot_rows(&app, &mut cx, three_changes())?;
+    set_window(&app, &mut cx, ChangedWithin::Day)?;
+    let filter = Filter {
+        kind: Some("AWS::EC2::VPC".into()),
+        ..Filter::default()
+    };
+    // A saved view is written from the filter alone; the window is not an input.
+    let dir = tempfile::tempdir()?;
+    let path = dir.path().join("views.tsv");
+    let mut workspace = Workspace::default();
+    workspace.views.push(SavedView {
+        name: "vpcs".into(),
+        filter: filter.clone(),
+    });
+    workspace.persist_to(&path)?;
+    let text = std::fs::read_to_string(&path)?;
+    assert!(
+        text.contains("view\tvpcs\t"),
+        "the view was not written: {text}"
+    );
+    for trace in ["changed", "Day", "Week", "Month"] {
+        assert!(!text.contains(trace), "saved view mentions {trace}: {text}");
+    }
+    // Applying a saved view (the Apply filter action) changes the filter and
+    // leaves the CHANGED window as it was.
+    with_gated_worker(&mut app, |app| {
+        app.open_inventory_filter(&mut cx, filter.clone());
+    });
+    let window = with_table(&app, &mut cx, |table, _| table.changed_within())?;
+    assert_eq!(window, ChangedWithin::Day);
     Ok(())
 }

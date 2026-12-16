@@ -518,7 +518,10 @@ impl ResourceTable {
     fn scoped_status(&self) -> String {
         let line = self.data.status_line();
         match self.changed.label() {
-            Some(label) => format!("{line} · {label}"),
+            Some(label) => {
+                let shown = u64::try_from(self.order.len()).unwrap_or(u64::MAX);
+                format!("{line} · {} {label}", cmdb_ui::naming::grouped(shown))
+            }
             None => line,
         }
     }
@@ -553,8 +556,9 @@ impl ResourceTable {
         self.data.graph_status()
     }
 
+    /// Rows the table shows: the loaded rows after the CHANGED window, in display order.
     pub fn visible_len(&self) -> usize {
-        self.data.visible_len()
+        self.order.len()
     }
 
     /// The neighbouring row `direction` steps away (`0` moves nothing).
@@ -599,8 +603,21 @@ impl ResourceTable {
     }
 
     /// Loaded rows that carry `value` under `facet`; `None` if never observed.
+    /// With a CHANGED window active, counts only the rows the table shows.
     pub fn facet_count(&self, facet: crate::data::Facet, value: &str) -> Option<u64> {
-        self.data.facet_count(facet, value)
+        let loaded = self.data.facet_count(facet, value)?;
+        if self.changed == ChangedWithin::Any {
+            return Some(loaded);
+        }
+        let shown = self
+            .display_rows()
+            .filter(|row| match facet {
+                crate::data::Facet::Account => row.account == value,
+                crate::data::Facet::Region => row.region == value,
+                crate::data::Facet::Kind => row.kind == value,
+            })
+            .count();
+        u64::try_from(shown).ok()
     }
 
     /// Re-learns the facet order only from the unfiltered inventory.
