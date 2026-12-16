@@ -32,14 +32,14 @@ script_mod! {
     mod.draw.DrawDagNode = mod.std.set_type_default() do #(DrawDagNode::script_shader(vm)){
         ..mod.draw.DrawQuad
         pixel: fn(){
-            // A halo is drawn on a quad inflated by 18px; its glow falls off
-            // from the rounded node edge inside that quad.
+            // A halo is drawn on a quad inflated by halo_reach px on every side;
+            // its glow falls off from the rounded node edge inside that quad.
             if self.halo > 0.0 {
                 let centre = self.rect_size * 0.5
-                let half = centre - vec2(18.0 + self.radius)
+                let half = centre - vec2(self.halo_reach + self.radius)
                 let q = abs(self.pos * self.rect_size - centre) - half
                 let outside = length(max(q, vec2(0.0))) + min(max(q.x, q.y), 0.0) - self.radius
-                let glow = self.halo * exp(-max(outside, 0.0) / 6.0) * smoothstep(-0.5, 0.5, outside) * (1.0 - smoothstep(12.0, 18.0, outside))
+                let glow = self.halo * exp(-max(outside, 0.0) / 6.0) * smoothstep(-0.5, 0.5, outside) * (1.0 - smoothstep(self.halo_reach - 6.0, self.halo_reach, outside))
                 return vec4(self.fill.rgb * glow, glow)
             }
             let sdf = Sdf2d.viewport(self.pos * self.rect_size)
@@ -197,6 +197,10 @@ pub struct DrawDagNode {
     /// 0 for a normal node; above 0 the quad is drawn as a soft glow of this strength.
     #[live]
     pub halo: f32,
+    /// How many px the halo quad is inflated past the node on each side. Each
+    /// caller sets it to the same number it inflates the quad by.
+    #[live]
+    pub halo_reach: f32,
 }
 
 #[derive(Script, ScriptHook, Debug)]

@@ -30,7 +30,7 @@ const ARROW_GAP: f64 = 2.5;
 /// Inner horizontal padding of node labels, each side, in screen pixels.
 const LABEL_PAD_X: f64 = 8.0;
 /// How far a node's glow reaches past its edge, in screen pixels.
-const HALO_REACH: f64 = 18.0;
+const HALO_REACH: f32 = 18.0;
 /// Glow strength of the selected node, and of a hovered node at full fade-in.
 const HALO_SELECTED: f32 = 0.9;
 const HALO_HOVER: f32 = 0.55;
@@ -355,16 +355,15 @@ impl DagView {
         self.draw_node.border_size = 0.0;
         self.draw_node.radius = geometry.radius;
         self.draw_node.halo = strength;
+        self.draw_node.halo_reach = HALO_REACH;
+        let reach = f64::from(HALO_REACH);
         self.draw_node.draw_abs(
             cx,
             Rect {
-                pos: dvec2(
-                    f64::from(geometry.x) - HALO_REACH,
-                    f64::from(geometry.y) - HALO_REACH,
-                ),
+                pos: dvec2(f64::from(geometry.x) - reach, f64::from(geometry.y) - reach),
                 size: dvec2(
-                    f64::from(geometry.width) + HALO_REACH * 2.0,
-                    f64::from(geometry.height) + HALO_REACH * 2.0,
+                    f64::from(geometry.width) + reach * 2.0,
+                    f64::from(geometry.height) + reach * 2.0,
                 ),
             },
         );

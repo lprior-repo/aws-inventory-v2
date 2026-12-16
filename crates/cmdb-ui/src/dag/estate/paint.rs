@@ -17,7 +17,7 @@ use crate::dag::widget::{segment, text_fit};
 
 /// Glow reach past a dot's outer edge, and the glow strength of the hovered
 /// (scaled by its fade) and selected dots.
-const HALO_REACH: f64 = 14.0;
+const HALO_REACH: f32 = 14.0;
 const HALO_HOVER: f32 = 0.55;
 const HALO_SELECTED: f32 = 0.9;
 
@@ -215,12 +215,13 @@ impl EstateMap {
             } else {
                 screen
             };
-            let reach = outer + HALO_REACH;
+            let reach = outer + f64::from(HALO_REACH);
             self.draw_dot.fill = color(self.model.color(node), 1.0);
             self.draw_dot.border = vec4(0.0, 0.0, 0.0, 0.0);
             self.draw_dot.border_size = 0.0;
             self.draw_dot.radius = f32_of(outer);
             self.draw_dot.halo = strength;
+            self.draw_dot.halo_reach = HALO_REACH;
             self.draw_dot.draw_abs(
                 cx,
                 Rect {
