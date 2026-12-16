@@ -430,6 +430,60 @@ fn given_a_dot_single_click_on_the_estate_tab_then_it_only_selects() -> TestResu
 }
 
 #[test]
+fn given_a_service_chip_when_clicked_then_the_map_scopes_to_it_and_clicking_it_again_clears_it()
+-> TestResult {
+    let (mut cx, mut app) = app()?;
+    let estate = Estate {
+        nodes: vec![row("a"), row("b")].into(),
+        ..Estate::default()
+    };
+    load_estate(&mut app, &mut cx, estate, None);
+    click(&mut app, &mut cx, ids!(estate_tab));
+    assert_eq!(label(&app, &mut cx, ids!(estate_scope)), "All services");
+    click(&mut app, &mut cx, ids!(estate_service_0));
+    assert_eq!(
+        label(&app, &mut cx, ids!(estate_scope)),
+        "All services › Example"
+    );
+    click(&mut app, &mut cx, ids!(estate_service_0));
+    assert_eq!(label(&app, &mut cx, ids!(estate_scope)), "All services");
+    Ok(())
+}
+
+#[test]
+fn given_a_selected_dot_when_view_relationships_is_clicked_then_the_explorer_opens_on_that_resource()
+-> TestResult {
+    let (mut cx, mut app) = app()?;
+    let estate = Estate {
+        nodes: vec![row("a"), row("b")].into(),
+        ..Estate::default()
+    };
+    load_estate(&mut app, &mut cx, estate, None);
+    click(&mut app, &mut cx, ids!(estate_tab));
+    let canvas = app.ui.widget(&mut cx, ids!(estate_canvas));
+    let pick = crate::dag::estate::EstateMapAction {
+        key: Some("key-a".to_owned()),
+        open: false,
+    };
+    let actions = cx.capture_actions(|cx| cx.widget_action(canvas.widget_uid(), pick));
+    gated(&mut app, |app| {
+        app.handle_workspace_actions(&mut cx, &actions)
+    });
+    click(&mut app, &mut cx, ids!(estate_open));
+    assert_eq!(app.view_mode, ViewMode::Graph);
+    assert_eq!(
+        label(&app, &mut cx, ids!(inventory_workspace_title)),
+        "Relationships"
+    );
+    let selected = app
+        .table(&mut cx)
+        .borrow::<ResourceTable>()
+        .and_then(|table| table.selected_row().map(|row| row.id));
+    assert_eq!(selected.as_deref(), Some("a"));
+    Ok(())
+}
+
+#[test]
 fn given_map_focus_when_it_is_toggled_then_the_rails_hide_and_the_button_offers_exit() -> TestResult
 {
     let (mut cx, mut app) = app()?;

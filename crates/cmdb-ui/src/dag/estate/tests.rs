@@ -198,7 +198,7 @@ fn given_a_double_click_whose_second_tap_lands_on_another_dot_then_the_dot_under
     };
     let view = ViewTransform::default();
     let abs = view.to_screen(map, x, y);
-    let second_tap = hit_at(layout, view, map, Rect::default(), abs);
+    let second_tap = hit_at(layout, view, map, abs);
     assert_eq!(second_tap, bucket);
     assert_eq!(
         opened_key(&model, second_tap).as_deref(),
@@ -245,21 +245,15 @@ fn pointer_hits_the_dot_drawn_under_it_after_pan_and_zoom() {
         offset: dvec2(-35.0, 48.0),
     };
     let abs = view.to_screen(map, x, y);
-    let none = Rect::default();
-    assert_eq!(hit_at(layout, view, map, none, abs), role);
+    assert_eq!(hit_at(layout, view, map, abs), role);
     let plain = ViewTransform::default().to_screen(map, x, y);
-    assert_ne!(hit_at(layout, view, map, none, plain), role);
-    let legend = Rect {
-        pos: dvec2(abs.x - 5.0, abs.y - 5.0),
-        size: dvec2(10.0, 10.0),
-    };
-    assert_eq!(hit_at(layout, view, map, legend, abs), None);
+    assert_ne!(hit_at(layout, view, map, plain), role);
     let panned = ViewTransform {
         offset: dvec2(-f64::from(x) * 2.5 - 50.0, 48.0),
         ..view
     };
     assert_eq!(
-        hit_at(layout, panned, map, none, panned.to_screen(map, x, y)),
+        hit_at(layout, panned, map, panned.to_screen(map, x, y)),
         role
     );
 }
@@ -366,13 +360,18 @@ fn layout_work_grows_linearly_with_the_estate() {
 }
 
 #[test]
-fn legend_ranks_services_by_size() {
+fn services_rank_by_size() {
     let model = EstateModel::build(&estate());
-    let legend: Vec<&str> = model.legend().iter().map(|e| e.text.as_str()).collect();
+    let services: Vec<String> = model
+        .services()
+        .iter()
+        .map(|service| format!("{} · {}", service.name, service.count))
+        .collect();
     assert_eq!(
-        legend,
+        services,
         ["EC2 · 6", "S3 · 5", "IAM · 1", "Lambda · 1", "SNS · 1"]
     );
+    assert_eq!(model.rank_of_service("S3"), Some(1));
     assert_eq!(service_of("AWS::EC2::VPC"), "EC2");
     assert_eq!(service_of("AWS::ApiOnly::Bedrock::Agent"), "Bedrock");
 }
@@ -387,9 +386,13 @@ fn flat_api_only_kinds_join_their_service() {
     std::sync::Arc::make_mut(&mut estate.nodes)
         .push(row("AWS::ApiOnly::EventBridgeEventBusPolicy", "bus"));
     let model = EstateModel::build(&estate);
-    let legend: Vec<&str> = model.legend().iter().map(|e| e.text.as_str()).collect();
+    let services: Vec<String> = model
+        .services()
+        .iter()
+        .map(|service| format!("{} · {}", service.name, service.count))
+        .collect();
     assert_eq!(
-        legend,
+        services,
         [
             "EC2 · 7",
             "S3 · 5",
@@ -409,7 +412,7 @@ fn empty_estate_lays_out_nothing() {
 }
 
 #[test]
-fn legend_folds_services_beyond_the_palette_into_one_grey_row() {
+fn services_beyond_the_palette_share_one_grey_colour() {
     let nodes: Vec<Row> = (0..14_usize)
         .flat_map(|service| {
             (0..20 - service)
@@ -420,19 +423,17 @@ fn legend_folds_services_beyond_the_palette_into_one_grey_row() {
         nodes: nodes.into(),
         ..Estate::default()
     });
-    let legend = model.legend();
-    assert_eq!(legend.len(), 12);
-    assert_eq!(legend.first().map(|e| e.text.as_str()), Some("Svc00 · 20"));
-    assert_eq!(legend.get(10).map(|e| e.text.as_str()), Some("Svc10 · 10"));
-    let rest = legend.last();
-    assert_eq!(rest.map(|e| e.text.as_str()), Some("3 more services · 24"));
-    assert_eq!(rest.map(|e| e.color), Some(super::model::OTHER));
+    let services = model.services();
+    assert_eq!(services.len(), 14);
+    assert_eq!(services.first().map(|e| e.name.as_str()), Some("Svc00"));
+    assert_eq!(services.get(10).map(|e| e.name.as_str()), Some("Svc10"));
     assert!(
-        legend
+        services
             .iter()
             .take(11)
             .all(|e| e.color != super::model::OTHER)
     );
+    assert_eq!(services.last().map(|e| e.color), Some(super::model::OTHER));
 }
 
 #[test]

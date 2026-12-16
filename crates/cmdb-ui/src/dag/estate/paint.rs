@@ -43,11 +43,6 @@ const CAPTION_SCALE: f32 = 0.35;
 /// Gap between a dot and its name, and the padding of the plate behind it.
 const LABEL_GAP: f64 = 6.0;
 const PLATE_PAD: f64 = 3.0;
-/// Legend inset from the canvas corner, its padding and row pitch.
-const LEGEND_INSET: f64 = 12.0;
-const LEGEND_PAD: f64 = 8.0;
-const LEGEND_ROW: f64 = 18.0;
-const LEGEND_DOT: f64 = 7.0;
 
 fn color(hex: u32, alpha: f32) -> Vec4f {
     let [r, g, b] = rgb(hex);
@@ -100,22 +95,6 @@ fn within_x(outer: Rect, inner: Rect) -> bool {
 #[allow(clippy::arithmetic_side_effects)]
 fn text_line(font: f32) -> f64 {
     f64::from(font) * 1.45
-}
-
-/// The legend's plate over the top-left of the canvas: `column` wide (zero
-/// when the canvas is too narrow for a legend) and tall enough for `rows`.
-#[allow(clippy::arithmetic_side_effects)]
-pub(super) fn legend_rect(canvas: Rect, column: f64, rows: usize) -> Rect {
-    if column < 1.0 || rows == 0 {
-        return Rect::default();
-    }
-    Rect {
-        pos: dvec2(canvas.pos.x + LEGEND_INSET, canvas.pos.y + LEGEND_INSET),
-        size: dvec2(
-            (column - LEGEND_INSET).max(0.0),
-            count(rows) * LEGEND_ROW + LEGEND_PAD * 2.0,
-        ),
-    }
 }
 
 /// One dot in label order (best connected first) and where its name was
@@ -171,7 +150,6 @@ impl EstateMap {
             self.place_labels(cx, bounds, dots);
             self.paint_labels(cx);
             self.paint_featured(cx, bounds);
-            self.paint_legend(cx);
         } else {
             self.paint_message(cx);
         }
@@ -238,13 +216,10 @@ impl EstateMap {
         self.hover.is_some()
     }
 
-    /// Nothing else is drawn under the legend or the selected and hovered
-    /// dots' labels: they claim their space first.
+    /// Nothing else is drawn under the selected and hovered dots' labels:
+    /// they claim their space first.
     fn reserve_featured(&mut self, cx: &mut Cx2d, bounds: [f32; 4]) {
         self.placed.clear();
-        if self.legend_rect.size.x > 0.0 {
-            self.placed.push(self.legend_rect);
-        }
         for node in [self.selected, self.hover].into_iter().flatten() {
             if let Some(label) = self.featured_box(cx, node, bounds) {
                 self.placed.push(label.plate);
@@ -255,6 +230,7 @@ impl EstateMap {
     fn paint_lines(&mut self, cx: &mut Cx2d, bounds: [f32; 4]) {
         let width = (1.1 * self.view.scale).clamp(1.0, 1.6);
         let hovering = self.focus_active();
+        let scope = self.scope_rank();
         self.draw_line.begin_many_instances(cx);
         for edge in self.model.layout().edges() {
             let (Some(a), Some(b)) = (
@@ -268,11 +244,15 @@ impl EstateMap {
             }
             let touches =
                 |node: Option<usize>| node.is_some_and(|node| node == edge.from || node == edge.to);
+            // A line stays lit while either end is in the scoped service.
+            let out_of_scope = scope.is_some_and(|rank| {
+                self.model.rank(edge.from) != rank && self.model.rank(edge.to) != rank
+            });
             let (hex, alpha, line_width) = if touches(self.selected) {
                 (ACCENT, 0.85, width + 0.6)
             } else if touches(self.hover) {
                 (TEXT, 0.7, width + 0.4)
-            } else if hovering {
+            } else if hovering || out_of_scope {
                 (LINE, LINE_ALPHA * DIM, width)
             } else {
                 (LINE, LINE_ALPHA, width)
@@ -309,6 +289,7 @@ impl EstateMap {
     fn paint_dots(&mut self, cx: &mut Cx2d, bounds: [f32; 4]) -> Range<usize> {
         let scale = f64::from(self.view.scale);
         let hovering = self.focus_active();
+        let scope = self.scope_rank();
         let first = self.placed.len();
         self.draw_dot.begin_many_instances(cx);
         for node in 0..self.model.layout().node_count() {
@@ -321,7 +302,8 @@ impl EstateMap {
             }
             let centre = self.view.to_screen(self.map_rect, point[0], point[1]);
             let screen = (f64::from(radius) * scale).max(2.0);
-            let alpha = if hovering && !self.is_lit(node) {
+            let out_of_scope = scope.is_some_and(|rank| self.model.rank(node) != rank);
+            let alpha = if (hovering && !self.is_lit(node)) || out_of_scope {
                 DIM
             } else {
                 0.95
@@ -389,13 +371,19 @@ impl EstateMap {
         if self.view.scale < CAPTION_SCALE {
             return;
         }
-        let alpha = if self.focus_active() { 0.35 } else { 0.9 };
+        let base = if self.focus_active() { 0.35 } else { 0.9 };
+        let scope = self.scope_rank();
         self.draw_text.text_style.font_size = META_FONT;
-        self.draw_text.color = color(TEXT_META, alpha);
         for caption in self.model.captions() {
             if !inside(bounds, [caption.x, caption.y], 40.0) {
                 continue;
             }
+            let alpha = if scope.is_some_and(|rank| caption.rank != rank) {
+                DIM
+            } else {
+                base
+            };
+            self.draw_text.color = color(TEXT_META, alpha);
             let anchor = self.view.to_screen(self.map_rect, caption.x, caption.y);
             let fitted = text_fit::measure(&self.draw_text, cx, &caption.text, LABEL_WIDTH);
             let pos = dvec2(anchor.x - fitted.width * 0.5, anchor.y);
@@ -438,7 +426,7 @@ impl EstateMap {
     /// Chooses which names to draw. The best-connected dots within the zoom's
     /// allowance and the hovered neighbourhood may sit over other dots on a
     /// plate; from [`LABEL_SCALE`] the rest follow wherever they clear every
-    /// dot. No name overlaps another, a caption or the legend.
+    /// dot. No name overlaps another or a caption.
     #[allow(clippy::arithmetic_side_effects)]
     fn place_labels(&mut self, cx: &mut Cx2d, bounds: [f32; 4], dots: Range<usize>) {
         self.order_labels();
@@ -448,6 +436,7 @@ impl EstateMap {
         let everyone = self.view.scale >= LABEL_SCALE;
         let focus = self.focus_active();
         let featured = [self.selected, self.hover];
+        let scope = self.scope_rank();
         let none = 0..0;
         let mut drawn = 0_usize;
         for slot in 0..self.labels.len() {
@@ -456,7 +445,8 @@ impl EstateMap {
             };
             let lit = focus && self.is_lit(node);
             let hub = count(drawn) < allowance;
-            let wanted = drawn < MAX_LABELS && !featured.contains(&Some(node));
+            let in_scope = scope.is_none_or(|rank| self.model.rank(node) == rank);
+            let wanted = drawn < MAX_LABELS && !featured.contains(&Some(node)) && (in_scope || lit);
             let fits = if wanted && (hub || lit || everyone) {
                 let skip = if hub || lit { &dots } else { &none };
                 self.place_name(cx, node, bounds, skip, lit || !focus)
@@ -612,50 +602,6 @@ impl EstateMap {
                 self.model.kind(node),
                 label.kind,
             );
-        }
-    }
-
-    /// The service legend: a compact plate over the map's top-left corner.
-    #[allow(clippy::arithmetic_side_effects)]
-    fn paint_legend(&mut self, cx: &mut Cx2d) {
-        let plate = self.legend_rect;
-        if plate.size.x < 1.0 {
-            return;
-        }
-        let dot_left = plate.pos.x + LEGEND_PAD;
-        let text_left = dot_left + LEGEND_DOT + 8.0;
-        let width = (plate.pos.x + plate.size.x - LEGEND_PAD - text_left).max(0.0);
-        let first = plate.pos.y + LEGEND_PAD;
-        self.draw_dot.begin_many_instances(cx);
-        self.rounded(cx, plate, 8.0, color(BACKGROUND, 0.9));
-        let mut y = first;
-        for index in 0..self.model.legend().len() {
-            let Some(hex) = self.model.legend().get(index).map(|entry| entry.color) else {
-                continue;
-            };
-            self.circle(
-                cx,
-                dvec2(dot_left + LEGEND_DOT * 0.5, y + LEGEND_ROW * 0.5),
-                LEGEND_DOT * 0.5,
-                color(hex, 0.95),
-            );
-            y += LEGEND_ROW;
-        }
-        self.draw_dot.end_many_instances(cx);
-        self.draw_text.text_style.font_size = META_FONT;
-        self.draw_text.color = color(TEXT_META, 1.0);
-        let mut y = first;
-        for entry in self.model.legend() {
-            let fitted = text_fit::measure(&self.draw_text, cx, &entry.text, width);
-            let top = y + (LEGEND_ROW - text_line(META_FONT)) * 0.5;
-            text_fit::draw(
-                &mut self.draw_text,
-                cx,
-                dvec2(text_left, top),
-                &entry.text,
-                fitted,
-            );
-            y += LEGEND_ROW;
         }
     }
 

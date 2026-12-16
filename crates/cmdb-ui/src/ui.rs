@@ -1114,7 +1114,90 @@ script_mod! {
                             estate_pane := View{
                                 width: Fill height: Fill
                                 visible: false
+                                flow: Down spacing: theme.space_1
                                 padding: Inset{left: theme.space_6, right: theme.space_6, top: theme.space_1, bottom: theme.space_6}
+                                // The scope line names the service the chips below scope the map to.
+                                estate_scope := Label{
+                                    width: Fill height: Fit
+                                    max_lines: 1
+                                    text_overflow: Ellipsis
+                                    text: "All services"
+                                    draw_text.color: mod.tokens.text_secondary
+                                    draw_text.text_style: theme.font_body_s
+                                }
+                                // One chip per service by size, with its colour swatch; more than
+                                // twelve services fold into a plain count.
+                                estate_chips := View{
+                                    width: Fill height: Fit
+                                    flow: Flow.Right{wrap: true} spacing: 10
+                                    align: Align{y: 0.5}
+                                    View{
+                                        width: Fit height: 26 flow: Right spacing: 5 align: Align{y: 0.5}
+                                        estate_swatch_0 := RoundedView{width: 8 height: 8 visible: false draw_bg.border_radius: 4}
+                                        estate_service_0 := mod.widgets.FilterChip{width: Fit visible: false text: ""}
+                                    }
+                                    View{
+                                        width: Fit height: 26 flow: Right spacing: 5 align: Align{y: 0.5}
+                                        estate_swatch_1 := RoundedView{width: 8 height: 8 visible: false draw_bg.border_radius: 4}
+                                        estate_service_1 := mod.widgets.FilterChip{width: Fit visible: false text: ""}
+                                    }
+                                    View{
+                                        width: Fit height: 26 flow: Right spacing: 5 align: Align{y: 0.5}
+                                        estate_swatch_2 := RoundedView{width: 8 height: 8 visible: false draw_bg.border_radius: 4}
+                                        estate_service_2 := mod.widgets.FilterChip{width: Fit visible: false text: ""}
+                                    }
+                                    View{
+                                        width: Fit height: 26 flow: Right spacing: 5 align: Align{y: 0.5}
+                                        estate_swatch_3 := RoundedView{width: 8 height: 8 visible: false draw_bg.border_radius: 4}
+                                        estate_service_3 := mod.widgets.FilterChip{width: Fit visible: false text: ""}
+                                    }
+                                    View{
+                                        width: Fit height: 26 flow: Right spacing: 5 align: Align{y: 0.5}
+                                        estate_swatch_4 := RoundedView{width: 8 height: 8 visible: false draw_bg.border_radius: 4}
+                                        estate_service_4 := mod.widgets.FilterChip{width: Fit visible: false text: ""}
+                                    }
+                                    View{
+                                        width: Fit height: 26 flow: Right spacing: 5 align: Align{y: 0.5}
+                                        estate_swatch_5 := RoundedView{width: 8 height: 8 visible: false draw_bg.border_radius: 4}
+                                        estate_service_5 := mod.widgets.FilterChip{width: Fit visible: false text: ""}
+                                    }
+                                    View{
+                                        width: Fit height: 26 flow: Right spacing: 5 align: Align{y: 0.5}
+                                        estate_swatch_6 := RoundedView{width: 8 height: 8 visible: false draw_bg.border_radius: 4}
+                                        estate_service_6 := mod.widgets.FilterChip{width: Fit visible: false text: ""}
+                                    }
+                                    View{
+                                        width: Fit height: 26 flow: Right spacing: 5 align: Align{y: 0.5}
+                                        estate_swatch_7 := RoundedView{width: 8 height: 8 visible: false draw_bg.border_radius: 4}
+                                        estate_service_7 := mod.widgets.FilterChip{width: Fit visible: false text: ""}
+                                    }
+                                    View{
+                                        width: Fit height: 26 flow: Right spacing: 5 align: Align{y: 0.5}
+                                        estate_swatch_8 := RoundedView{width: 8 height: 8 visible: false draw_bg.border_radius: 4}
+                                        estate_service_8 := mod.widgets.FilterChip{width: Fit visible: false text: ""}
+                                    }
+                                    View{
+                                        width: Fit height: 26 flow: Right spacing: 5 align: Align{y: 0.5}
+                                        estate_swatch_9 := RoundedView{width: 8 height: 8 visible: false draw_bg.border_radius: 4}
+                                        estate_service_9 := mod.widgets.FilterChip{width: Fit visible: false text: ""}
+                                    }
+                                    View{
+                                        width: Fit height: 26 flow: Right spacing: 5 align: Align{y: 0.5}
+                                        estate_swatch_10 := RoundedView{width: 8 height: 8 visible: false draw_bg.border_radius: 4}
+                                        estate_service_10 := mod.widgets.FilterChip{width: Fit visible: false text: ""}
+                                    }
+                                    View{
+                                        width: Fit height: 26 flow: Right spacing: 5 align: Align{y: 0.5}
+                                        estate_swatch_11 := RoundedView{width: 8 height: 8 visible: false draw_bg.border_radius: 4}
+                                        estate_service_11 := mod.widgets.FilterChip{width: Fit visible: false text: ""}
+                                    }
+                                    estate_service_more := Label{
+                                        width: Fit height: Fit visible: false
+                                        text: ""
+                                        draw_text.color: mod.tokens.text_muted
+                                        draw_text.text_style: theme.font_body_s
+                                    }
+                                }
                                 View{
                                     width: Fill height: Fill new_batch: true
                                     estate_canvas := mod.widgets.EstateMap{width: Fill height: Fill}
