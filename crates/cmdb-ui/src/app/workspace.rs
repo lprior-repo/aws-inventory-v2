@@ -376,20 +376,11 @@ impl App {
         let total = table.visible_len();
         let (csv, count) =
             crate::table::rows_to_csv(table.display_rows(), MAX_CSV_ROWS, MAX_CSV_BYTES);
-        let grouped = |n: usize| cmdb_ui::naming::grouped(u64::try_from(n).unwrap_or(u64::MAX));
         let message = if count == 0 {
             "There are no loaded resources to copy".to_owned()
         } else {
             cx.copy_to_clipboard(&csv);
-            if count == total {
-                format!("Copied {} rows as CSV", grouped(count))
-            } else {
-                format!(
-                    "Copied the first {} of {} rows as CSV",
-                    grouped(count),
-                    grouped(total)
-                )
-            }
+            crate::table::copy_status(count, total)
         };
         table.set_status_note(Some(message));
         drop(table);
@@ -694,12 +685,23 @@ impl App {
         let Some(action) = action else {
             return;
         };
+        let value = match &action {
+            OverviewAction::Account(value)
+            | OverviewAction::Region(value)
+            | OverviewAction::Kind(value) => value,
+        };
+        if value.is_empty() {
+            return;
+        }
         let mut filter = self.filter(cx);
         match action {
             OverviewAction::Account(value) => filter.account = Some(value),
             OverviewAction::Region(value) => filter.region = Some(value),
             OverviewAction::Kind(value) => filter.kind = Some(value),
         }
+        // The Overview counts every loaded row, so the table it opens must show
+        // them all too: a drill-down widens the CHANGED window back to Any time.
+        self.set_changed_within(cx, ChangedWithin::Any);
         self.open_inventory_filter(cx, filter);
     }
 

@@ -21,9 +21,35 @@ pub(crate) fn glide(current: f64, target: f64, dt: f64) -> f64 {
     }
 }
 
+/// Where the selection bar sits this draw. A scroll snaps it to its row, so it
+/// stays locked to the row while the wheel moves the list. A selection change
+/// keeps it where it was, so `glide` carries it over; a bar with no place yet
+/// lands on its row.
+pub(crate) fn place_bar(current: Option<f64>, target: f64, snap: bool) -> f64 {
+    match current {
+        Some(current) if !snap => current,
+        _ => target,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn given_a_scroll_when_the_bar_is_placed_then_it_snaps() {
+        assert_eq!(place_bar(Some(40.0), 120.0, true), 120.0);
+    }
+
+    #[test]
+    fn given_a_selection_change_when_the_bar_is_placed_then_it_keeps_gliding_from_where_it_was() {
+        assert_eq!(place_bar(Some(40.0), 120.0, false), 40.0);
+    }
+
+    #[test]
+    fn given_no_bar_yet_when_placed_then_it_lands_on_its_row() {
+        assert_eq!(place_bar(None, 120.0, false), 120.0);
+    }
 
     #[test]
     fn given_a_distant_target_when_glided_then_it_moves_toward_it_without_overshoot() {

@@ -99,6 +99,10 @@ pub struct App {
     /// The highlighted result row.
     #[rust]
     palette_cursor: usize,
+    /// Whether the palette's open and close fade snaps, as Reduce motion sets
+    /// it. Off until the toggle is turned on, when the palette fades for 120ms.
+    #[rust]
+    palette_fade_snaps: bool,
     /// Draws left to give the palette's input the keyboard after it opens.
     #[rust]
     focus_palette_attempts: u8,

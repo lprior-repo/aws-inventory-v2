@@ -402,6 +402,11 @@ impl OperationsPanel {
         self.sync(cx);
     }
 
+    /// Whether Reduce motion is on for this panel.
+    pub fn reduced_motion(&self) -> bool {
+        self.reduced_motion
+    }
+
     /// Reduce motion snaps every reveal to its final counts and stops its frames.
     pub fn set_reduced_motion(&mut self, cx: &mut Cx, reduced: bool) {
         self.reduced_motion = reduced;

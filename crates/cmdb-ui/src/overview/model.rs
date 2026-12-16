@@ -120,6 +120,12 @@ pub(crate) fn is_folded_entry(list_folded: bool, index: usize, len: usize) -> bo
     list_folded && index.saturating_add(1) == len
 }
 
+/// Whether a bar row can drill down. The folded `Other` entry has no single
+/// value, and an empty value would filter on `""`, so neither may open the table.
+pub(crate) fn can_drill(value: &str, folded: bool) -> bool {
+    !folded && !value.is_empty()
+}
+
 /// The tagged share as the Overview's coverage label. It is truncated, never
 /// rounded, to one decimal, so only exact 0 and 100 read as `0%` and `100%`.
 pub(crate) fn coverage_label(tagged: usize, total: usize) -> String {
@@ -174,6 +180,14 @@ pub(crate) fn share(part: usize, whole: usize) -> f32 {
 mod tests {
     use super::*;
     use inventory_read::model::ResourceTag;
+
+    #[test]
+    fn given_an_empty_value_or_the_folded_entry_when_drill_is_asked_then_the_row_cannot_drill() {
+        assert!(!can_drill("", false));
+        assert!(!can_drill("eu-north-1", true));
+        assert!(!can_drill("", true));
+        assert!(can_drill("eu-north-1", false));
+    }
 
     const NOW: i64 = 10_000 * DAY_MS;
 

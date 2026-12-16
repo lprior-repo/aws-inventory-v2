@@ -7,7 +7,7 @@ mod state;
 mod widget;
 
 pub(crate) use cmdb_ui::age::{ChangedWithin, now_ms, relative_age};
-pub(crate) use csv::rows_to_csv;
+pub(crate) use csv::{copy_status, rows_to_csv};
 pub(crate) use sort::{SortDir, SortKey, header_label, next_sort};
 
 use facet_rank::FacetRank;
@@ -26,7 +26,7 @@ use makepad_widgets::*;
 use crate::dag::motion::{Fade, MAX_STEP};
 use crate::dag::view::f32_of;
 use crate::data::{Data, Filter, Row};
-use glide::glide;
+use glide::{glide, place_bar};
 use sort::sorted_order;
 
 /// A keyboard move through the loaded rows, in display order.
@@ -323,6 +323,7 @@ impl ResourceTable {
             return;
         }
         self.changed = window;
+        clear_note_on_view_change(&mut self.status_note, true);
         self.pressed = None;
         self.clear_hover();
         self.rebuild_order();
@@ -353,7 +354,7 @@ impl ResourceTable {
     /// selection in view and redraws. The caller refreshes the status line.
     pub(crate) fn cycle_sort(&mut self, cx: &mut Cx, key: SortKey) {
         self.sort = next_sort(self.sort, key);
-        self.status_note = None;
+        clear_note_on_view_change(&mut self.status_note, true);
         self.pressed = None;
         self.clear_hover();
         self.rebuild_order();
@@ -375,9 +376,7 @@ impl ResourceTable {
         result: Result<(), String>,
     ) -> bool {
         let accepted = apply_filter_enqueue_result(&mut self.data, filter, result);
-        if accepted {
-            self.status_note = None;
-        }
+        clear_note_on_view_change(&mut self.status_note, accepted);
         self.view.redraw(cx);
         accepted
     }
@@ -457,6 +456,12 @@ impl ResourceTable {
         self.hover = None;
         self.hover_fade = Fade::default();
         self.hover_rect = None;
+    }
+
+    /// Read back by the integration tests to prove the toggle reached this panel.
+    #[cfg(test)]
+    pub fn reduced_motion(&self) -> bool {
+        self.reduced_motion
     }
 
     /// Mirrors the inspector's motion toggle. Turning it on snaps every motion
@@ -664,7 +669,7 @@ impl ResourceTable {
             has_more,
             error,
         );
-        self.status_note = None;
+        clear_note_on_view_change(&mut self.status_note, true);
         self.rebuild_order();
         self.learn_facet_rank();
         self.pressed = None;
@@ -686,6 +691,8 @@ impl ResourceTable {
     ) -> bool {
         let accepted = self.data.apply_more(filter, rows, has_more, error);
         if accepted {
+            clear_note_on_view_change(&mut self.status_note, true);
+            self.clear_hover();
             self.rebuild_order();
             self.learn_facet_rank();
             self.view.redraw(cx);
@@ -741,7 +748,8 @@ impl ResourceTable {
     fn draw_list(&mut self, cx: &mut Cx2d, list: &mut PortalList) {
         // Any scroll, whole-row or sub-row, moves the rows under the pointer.
         let scroll = (list.first_id(), list.first_scroll());
-        if scroll != self.list_scroll {
+        let scrolled = scroll != self.list_scroll;
+        if scrolled {
             self.list_scroll = scroll;
             self.clear_hover();
         }
@@ -760,11 +768,11 @@ impl ResourceTable {
                 table_height,
             );
         } else {
-            self.draw_rows(cx, list);
+            self.draw_rows(cx, list, scrolled);
         }
     }
 
-    fn draw_rows(&mut self, cx: &mut Cx2d, list: &mut PortalList) {
+    fn draw_rows(&mut self, cx: &mut Cx2d, list: &mut PortalList, scrolled: bool) {
         let accounts = self.data.counts().accounts > 1;
         let selected_key = self.selected_key();
         let now = now_ms();
@@ -788,12 +796,15 @@ impl ResourceTable {
             }
         }
         self.bar_target = selected_rect;
-        // A bar that has just come into view, or any bar under reduced motion,
-        // lands on its row; otherwise it keeps gliding from where it was.
+        // Scrolling, reduced motion and a bar with no place yet all land on the
+        // row; only a selection change glides.
         self.bar_y = match selected_rect {
             None => None,
-            Some(target) if self.reduced_motion => Some(target.pos.y),
-            Some(target) => Some(self.bar_y.unwrap_or(target.pos.y)),
+            Some(target) => Some(place_bar(
+                self.bar_y,
+                target.pos.y,
+                scrolled || self.reduced_motion,
+            )),
         };
         if hovered_rect.is_some() {
             self.hover_rect = hovered_rect;
@@ -865,9 +876,31 @@ impl ResourceTable {
     }
 }
 
+/// Feedback such as "Copied … as CSV" describes the rows the table showed when
+/// it was made. It is dropped as soon as the table shows different rows.
+pub(crate) fn clear_note_on_view_change(note: &mut Option<String>, view_changed: bool) {
+    if view_changed {
+        *note = None;
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn given_a_status_note_when_the_shown_view_changes_then_the_note_is_cleared() {
+        let mut note = Some("Copied 1,206 rows as CSV".to_owned());
+        clear_note_on_view_change(&mut note, true);
+        assert_eq!(note, None);
+    }
+
+    #[test]
+    fn given_a_status_note_when_the_shown_view_is_unchanged_then_the_note_stays() {
+        let mut note = Some("Copied 1 row as CSV".to_owned());
+        clear_note_on_view_change(&mut note, false);
+        assert_eq!(note.as_deref(), Some("Copied 1 row as CSV"));
+    }
 
     #[test]
     fn given_a_selection_when_paged_then_it_moves_ten_and_stops_at_the_ends() {

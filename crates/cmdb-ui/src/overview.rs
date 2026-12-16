@@ -13,8 +13,8 @@ use crate::dag::view::f32_of;
 use crate::data::Row;
 use crate::table::badge_colour;
 use model::{
-    LIST_SLOTS, NO_FIGURE, OTHER, OverviewModel, coverage_label, is_folded_entry, overview_model,
-    share,
+    LIST_SLOTS, NO_FIGURE, OTHER, OverviewModel, can_drill, coverage_label, is_folded_entry,
+    overview_model, share,
 };
 pub use ui::script_mod;
 
@@ -428,6 +428,12 @@ impl OverviewPanel {
         self.view.redraw(cx);
     }
 
+    /// Read back by the integration tests to prove the toggle reached this panel.
+    #[cfg(test)]
+    pub fn reduced_motion(&self) -> bool {
+        self.reduced_motion
+    }
+
     /// Reduce motion snaps every bar to its target and stops the frames.
     pub fn set_reduced_motion(&mut self, cx: &mut Cx, reduced: bool) {
         self.reduced_motion = reduced;
@@ -483,7 +489,7 @@ impl OverviewPanel {
             .zip(slots)
             .enumerate()
             .find_map(|(index, ((value, _), slot))| {
-                let clickable = !is_folded_entry(folded, index, len);
+                let clickable = can_drill(value, is_folded_entry(folded, index, len));
                 (clickable && self.view.button(cx, slot.button).clicked(actions))
                     .then(|| value.clone())
             })
@@ -636,7 +642,9 @@ impl OverviewPanel {
             self.view
                 .label(cx, slot.count)
                 .set_text(cx, &count_text(*count));
-            self.view.button(cx, slot.button).set_enabled(cx, !folded);
+            self.view
+                .button(cx, slot.button)
+                .set_enabled(cx, can_drill(value, folded));
         }
     }
 

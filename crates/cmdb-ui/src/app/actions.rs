@@ -195,6 +195,7 @@ impl App {
             overview.set_reduced_motion(cx, reduced);
         }
         // The palette's fade is its one animation; under Reduce motion it snaps.
+        self.palette_fade_snaps = reduced;
         let fade_ms = if reduced { 0.0 } else { 120.0 };
         let mut palette = self.ui.widget(cx, ids!(palette));
         script_apply_eval!(cx, palette, { fade_ms: #(fade_ms) });
@@ -483,8 +484,10 @@ impl App {
             self.step_table_selection(cx, step);
             return;
         }
-        // Plain keys move the table only while no text input has the keyboard.
-        if cx.key_focus_takes_text() {
+        // Plain keys move the table only while nothing else holds the keyboard.
+        let focus_is_empty = matches!(cx.key_focus(), Area::Empty);
+        let focus_is_table = self.table(cx).key_focus(cx);
+        if !plain_keys_drive_table(focus_is_empty, focus_is_table, cx.key_focus_takes_text()) {
             return;
         }
         let step = match key.key_code {
@@ -606,10 +609,44 @@ pub(super) fn dim_tab(cx: &mut Cx, mut button: ButtonRef) {
     });
 }
 
+/// Whether a plain key (no Ctrl, Cmd or Alt) should drive the table. Only an
+/// empty key focus or the table itself may take it: a focused button, chip,
+/// tab, sort header or checkbox keeps its own Enter and arrows, and a text
+/// input keeps every key it is typing into.
+pub(crate) fn plain_keys_drive_table(
+    focus_is_empty: bool,
+    focus_is_table: bool,
+    takes_text: bool,
+) -> bool {
+    !takes_text && (focus_is_empty || focus_is_table)
+}
+
 #[cfg(test)]
 mod tests {
-    use super::tag_filter;
+    use super::{plain_keys_drive_table, tag_filter};
     use inventory_read::model::TagFilter;
+
+    #[test]
+    fn given_empty_key_focus_when_a_plain_key_arrives_then_the_table_takes_it() {
+        assert!(plain_keys_drive_table(true, false, false));
+    }
+
+    #[test]
+    fn given_the_table_holds_key_focus_when_a_plain_key_arrives_then_the_table_takes_it() {
+        assert!(plain_keys_drive_table(false, true, false));
+    }
+
+    #[test]
+    fn given_a_focused_sort_header_or_chip_when_enter_arrives_then_the_table_ignores_it() {
+        // A button or chip holding focus is neither empty focus nor the table.
+        assert!(!plain_keys_drive_table(false, false, false));
+    }
+
+    #[test]
+    fn given_a_text_input_with_focus_when_a_plain_key_arrives_then_the_table_ignores_it() {
+        assert!(!plain_keys_drive_table(true, false, true));
+        assert!(!plain_keys_drive_table(false, true, true));
+    }
 
     #[test]
     fn given_tag_value_mode_when_filtering_then_empty_exact_values_and_key_only_are_distinct() {

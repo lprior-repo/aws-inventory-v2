@@ -35,13 +35,37 @@ pub(crate) fn rows_to_csv<'a>(
     (out, written)
 }
 
-/// A field as CSV needs it: quoted when it holds a comma, a quote or a line
-/// break, with each inner quote doubled.
+/// The status line after a copy of `count` rows out of `total` loaded rows.
+/// Only a single row takes the singular noun.
+pub(crate) fn copy_status(count: usize, total: usize) -> String {
+    let grouped = |n: usize| cmdb_ui::naming::grouped(u64::try_from(n).unwrap_or(u64::MAX));
+    let noun = |n: usize| if n == 1 { "row" } else { "rows" };
+    if count == total {
+        format!("Copied {} {} as CSV", grouped(count), noun(count))
+    } else {
+        format!(
+            "Copied the first {} {} of {} rows as CSV",
+            grouped(count),
+            noun(count),
+            grouped(total)
+        )
+    }
+}
+
+/// A field as CSV needs it. A field that a spreadsheet would run as a formula
+/// (leading `=`, `+`, `-`, `@`, tab or carriage return) gets a leading
+/// apostrophe first. The field is then quoted when it holds a comma, a quote or
+/// a line break, with each inner quote doubled.
 fn quote(value: &str) -> String {
-    if value.contains([',', '"', '\r', '\n']) {
-        format!("\"{}\"", value.replace('"', "\"\""))
+    let guarded = if value.starts_with(['=', '+', '-', '@', '\t', '\r']) {
+        format!("'{value}")
     } else {
         value.to_owned()
+    };
+    if guarded.contains([',', '"', '\r', '\n']) {
+        format!("\"{}\"", guarded.replace('"', "\"\""))
+    } else {
+        guarded
     }
 }
 
@@ -101,6 +125,52 @@ mod tests {
         assert_eq!(count, 2);
         assert_eq!(text.lines().count(), 3, "header plus two rows: {text}");
         assert!(!text.contains(",c,") && !text.contains("\nc,"));
+    }
+
+    #[test]
+    fn given_a_field_starting_with_a_formula_character_when_quoted_then_an_apostrophe_is_prefixed()
+    {
+        for lead in ['=', '+', '-', '@', '\t', '\r'] {
+            let value = format!("{lead}HYPERLINK(\"x\")");
+            let text = quote(&value);
+            let expected = format!("\"'{}\"", value.replace('"', "\"\""));
+            assert_eq!(text, expected, "leading {lead:?}");
+        }
+    }
+
+    #[test]
+    fn given_exactly_one_row_copied_when_status_is_written_then_it_reads_singular() {
+        assert_eq!(copy_status(1, 1), "Copied 1 row as CSV");
+    }
+
+    #[test]
+    fn given_many_rows_copied_when_status_is_written_then_it_reads_plural() {
+        assert_eq!(copy_status(1206, 1206), "Copied 1,206 rows as CSV");
+        assert_eq!(copy_status(2, 2), "Copied 2 rows as CSV");
+    }
+
+    #[test]
+    fn given_one_of_many_rows_copied_when_status_is_written_then_first_one_row_is_singular() {
+        assert_eq!(
+            copy_status(1, 1206),
+            "Copied the first 1 row of 1,206 rows as CSV"
+        );
+    }
+
+    #[test]
+    fn given_some_of_many_rows_copied_when_status_is_written_then_first_n_rows_is_plural() {
+        assert_eq!(
+            copy_status(5000, 6000),
+            "Copied the first 5,000 rows of 6,000 rows as CSV"
+        );
+    }
+
+    #[test]
+    fn given_a_plain_field_when_quoted_then_it_is_unchanged() {
+        assert_eq!(quote("i-000004"), "i-000004");
+        assert_eq!(quote("製品 · Göteborg"), "製品 · Göteborg");
+        assert_eq!(quote(""), "");
+        assert_eq!(quote("a=b-c"), "a=b-c");
     }
 
     #[test]

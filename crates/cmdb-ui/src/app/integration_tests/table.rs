@@ -456,7 +456,7 @@ fn given_a_changed_window_when_the_table_is_exported_then_the_copy_counts_the_ro
     set_window(&app, &mut cx, ChangedWithin::Day)?;
     app.export_table_csv(&mut cx);
     let status = with_table(&app, &mut cx, |table, _| table.status_line())?;
-    assert_eq!(status, "Copied 1 rows as CSV");
+    assert_eq!(status, "Copied 1 row as CSV");
 
     set_window(&app, &mut cx, ChangedWithin::Any)?;
     app.export_table_csv(&mut cx);
