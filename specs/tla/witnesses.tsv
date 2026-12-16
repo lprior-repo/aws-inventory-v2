@@ -5,6 +5,9 @@ assessment_delivery/AssessmentDelivery.happy.expect-violation.cfg	12	Invariant N
 assessment_edges/AssessmentEdges.edge.expect-violation.cfg	12	Invariant NotReachedEdge is violated.
 assessment_edges/AssessmentEdges.failure.expect-violation.cfg	12	Invariant NotReachedFailure is violated.
 assessment_edges/AssessmentEdges.happy.expect-violation.cfg	12	Invariant NotReachedHappy is violated.
+assessment_identity/AssessmentIdentity.edge.expect-violation.cfg	12	Invariant NotReachedEdge is violated.
+assessment_identity/AssessmentIdentity.failure.expect-violation.cfg	12	Invariant NotReachedFailure is violated.
+assessment_identity/AssessmentIdentity.happy.expect-violation.cfg	12	Invariant NotReachedHappy is violated.
 assessment_intake/AssessmentIntake.edge.expect-violation.cfg	12	Invariant NotReachedEdge is violated.
 assessment_intake/AssessmentIntake.failure.expect-violation.cfg	12	Invariant NotReachedFailure is violated.
 assessment_intake/AssessmentIntake.happy.expect-violation.cfg	12	Invariant NotReachedHappy is violated.
