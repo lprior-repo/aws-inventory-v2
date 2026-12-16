@@ -15,6 +15,112 @@ fn claim_from_queue(queue: &Rc<RefCell<VecDeque<u32>>>, limit: u16) -> Vec<u32> 
 }
 
 #[tokio::test]
+async fn sealing_during_empty_claim_requires_a_fresh_snapshot() -> Result<(), SweepError> {
+    let barrier = super::super::draining::ProducerBarrier::new();
+    let executor = ApiExecutor::new(Default::default())?;
+    let mut claims = 0_u8;
+    let processed = Cell::new(None);
+    run_with_producer(
+        1,
+        || true,
+        || 0,
+        tokio::time::Instant::now,
+        |_| {
+            claims = claims.saturating_add(1);
+            let visible = match claims {
+                1 => {
+                    barrier.finish();
+                    Vec::new()
+                }
+                2 => vec![7_u32],
+                _ => Vec::new(),
+            };
+            std::future::ready(Ok(visible))
+        },
+        |lease| {
+            assert_eq!(processed.replace(Some(lease)), None);
+            std::future::ready(Ok(SweepSummary::default()))
+        },
+        |_| {},
+        &barrier,
+        &executor,
+    )
+    .await?;
+    assert_eq!(processed.get(), Some(7));
+    Ok(())
+}
+
+#[tokio::test]
+async fn pending_producer_is_a_completion_barrier_until_final_claim() -> Result<(), SweepError> {
+    let barrier = super::super::draining::ProducerBarrier::new();
+    let executor = inventory_engine::limiter::ApiExecutor::new(Default::default())
+        .map_err(SweepError::from)?;
+    let claims = Cell::new(0_usize);
+    let work = run_with_producer(
+        1,
+        || true,
+        || 0,
+        tokio::time::Instant::now,
+        |_| {
+            claims.set(claims.get().saturating_add(1));
+            async { Ok::<Vec<u32>, SweepError>(Vec::new()) }
+        },
+        |_lease: u32| async { Ok::<SweepSummary, SweepError>(SweepSummary::default()) },
+        |_| {},
+        &barrier,
+        &executor,
+    );
+    tokio::pin!(work);
+    for _ in 0..8 {
+        tokio::select! {
+            biased;
+            result = &mut work => {
+                result?;
+                return Err(SweepError::Operation("scheduler ended before producer sealed"));
+            }
+            () = tokio::task::yield_now() => {}
+        }
+    }
+    assert!(!barrier.is_complete());
+    assert!(claims.get() > 0);
+    barrier.finish();
+    work.await?;
+    assert!(claims.get() > 1);
+    Ok(())
+}
+
+#[tokio::test]
+async fn cancellation_while_waiting_for_seed_completion_is_reported() {
+    let barrier = super::super::draining::ProducerBarrier::new();
+    let executor = match inventory_engine::limiter::ApiExecutor::new(Default::default()) {
+        Ok(executor) => executor,
+        Err(error) => panic!("executor config should be valid: {error}"),
+    };
+    let work = run_with_producer(
+        1,
+        || true,
+        || 0,
+        tokio::time::Instant::now,
+        |_| async { Ok::<Vec<u32>, SweepError>(Vec::new()) },
+        |_lease: u32| async { Ok::<SweepSummary, SweepError>(SweepSummary::default()) },
+        |_| {},
+        &barrier,
+        &executor,
+    );
+    tokio::pin!(work);
+    for _ in 0..8 {
+        tokio::select! {
+            biased;
+            result = &mut work => panic!("scheduler completed before producer: {result:?}"),
+            () = tokio::task::yield_now() => {}
+        }
+    }
+    executor.cancel();
+    let result = work.await;
+    assert!(matches!(result, Err(error) if error.is_cancelled()));
+}
+
+#[tokio::test]
 async fn in_flight_stays_at_the_configured_number_until_the_queue_empties() -> Result<(), SweepError>
 {
     let queue = fake_queue(0..10);

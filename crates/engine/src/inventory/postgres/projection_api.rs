@@ -75,6 +75,13 @@ impl InventoryStore for PgStore {
     async fn seed_works(&self, works: &[WorkSpec]) -> Result<(), StoreError> {
         PgStore::seed_works(self, works).await
     }
+    async fn seed_work_batch(
+        &self,
+        works: &[WorkSpec],
+        refresh_statistics: bool,
+    ) -> Result<(), StoreError> {
+        PgStore::seed_work_batch(self, works, refresh_statistics).await
+    }
     async fn claim(
         &self,
         sweep: &SweepId,

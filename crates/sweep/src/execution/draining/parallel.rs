@@ -82,6 +82,7 @@ async fn cooperative(
                     all: owned,
                     concurrency: *width,
                     activity: Some(activity),
+                    producer: None,
                 },
             ));
             let result = std::panic::AssertUnwindSafe(task)
@@ -163,6 +164,7 @@ fn scoped(
                         all: owned,
                         concurrency: *width,
                         activity: Some(activity),
+                        producer: None,
                     },
                 ));
                 if result.is_err() {

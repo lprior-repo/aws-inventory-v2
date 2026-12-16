@@ -44,6 +44,13 @@ impl InventoryStore for BufferedFleetStore<'_> {
     async fn seed_works(&self, works: &[WorkSpec]) -> Result<(), StoreError> {
         self.inner.seed_works(works).await
     }
+    async fn seed_work_batch(
+        &self,
+        works: &[WorkSpec],
+        refresh_statistics: bool,
+    ) -> Result<(), StoreError> {
+        self.inner.seed_work_batch(works, refresh_statistics).await
+    }
     async fn claim(
         &self,
         sweep: &SweepId,

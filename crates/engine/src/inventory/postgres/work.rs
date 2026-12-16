@@ -9,18 +9,29 @@ use crate::inventory::{StoreError, SweepId, WorkLease, WorkSpec};
 use inventory_core::inventory::ScopeOutcome;
 use sqlx::{Postgres, Transaction};
 
-const ANALYZE_SEED_ROWS: usize = 1_000;
+pub(super) const ANALYZE_SEED_ROWS: usize = 1_000;
 const SEED_CHUNK: usize = 5_000;
 
 impl PgStore {
     pub async fn seed_works(&self, works: &[WorkSpec]) -> Result<(), StoreError> {
-        self.seed_works_guarded(works, None).await
+        self.seed_works_guarded(works, None, works.len() >= ANALYZE_SEED_ROWS)
+            .await
+    }
+
+    pub async fn seed_work_batch(
+        &self,
+        works: &[WorkSpec],
+        refresh_statistics: bool,
+    ) -> Result<(), StoreError> {
+        self.seed_works_guarded(works, None, refresh_statistics)
+            .await
     }
 
     pub(super) async fn seed_works_guarded(
         &self,
         works: &[WorkSpec],
         guard: Option<&fleet::FleetLease>,
+        refresh_statistics: bool,
     ) -> Result<(), StoreError> {
         let Some(first) = works.first() else {
             return Ok(());
@@ -68,7 +79,7 @@ impl PgStore {
         // and claims planned without them made the lock the sweep's bottleneck.
         // Seeding is already durable, so a failed statistics refresh only
         // costs claim speed and must not fail the sweep.
-        if works.len() >= ANALYZE_SEED_ROWS
+        if refresh_statistics
             && let Err(error) = self
                 .statistics
                 .refresh(async {

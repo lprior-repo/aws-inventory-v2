@@ -323,28 +323,53 @@ async fn seed_and_drain(
 ) -> Result<SweepSummary, SweepError> {
     let started = Instant::now();
     let regions = discover.await?;
-    let roots = seed_enumerations(context, sweep, &regions, |hosts| {
-        drop(inventory_sdk_runtime::prefetch_dns(hosts));
-    })
-    .await?;
-    let root_scopes = roots.scheduled;
-    metrics.unavailable_root_scopes = roots.unavailable;
-    metrics.retired_service_roots = roots.retired;
+    let producer = ProducerBarrier::new();
+    let seed_started = started;
     let region_count =
         u32::try_from(regions.len()).map_err(|_| SweepError::Operation(region_overflow))?;
-    context.progress.emit(|| ProgressEvent::Started {
-        sweep: sweep.as_str().to_owned(),
-        account: context.account.as_str().to_owned(),
-        regions: region_count,
-        root_scopes,
-    });
-    metrics.seed_ms = elapsed_ms(started);
+    let seed_producer = async {
+        let result = seed_enumerations(
+            context,
+            sweep,
+            &regions,
+            &producer,
+            |roots| {
+                context.progress.emit(|| ProgressEvent::Started {
+                    sweep: sweep.as_str().to_owned(),
+                    account: context.account.as_str().to_owned(),
+                    regions: region_count,
+                    root_scopes: roots.scheduled,
+                })
+            },
+            |hosts| drop(inventory_sdk_runtime::prefetch_dns(hosts)),
+        )
+        .await;
+        if result.is_err() {
+            context.bootstrap.executor.cancel();
+        }
+        producer.finish();
+        result.map(|roots| (roots, elapsed_ms(seed_started)))
+    };
     let budget = match context.bootstrap.config.slice_timeout_secs {
         Some(seconds) => SliceBudget::starting_at(now_ms()?, seconds),
         None => SliceBudget::unbounded(),
     };
-    let started = Instant::now();
-    let summary = drain_work(context, sweep, budget).await;
-    metrics.drain_ms = elapsed_ms(started);
-    summary
+    let drain_started = Instant::now();
+    let drain = drain_work(context, sweep, budget, Some(&producer));
+    let (roots_result, summary_result) = tokio::join!(seed_producer, drain);
+    let (roots, seed_ms) = match roots_result {
+        Ok(roots) => roots,
+        Err(error) => {
+            if let Err(drain_error) = summary_result {
+                tracing::error!(%drain_error, "drain failed while seed producer was incomplete");
+            }
+            return Err(error);
+        }
+    };
+    let summary = summary_result?;
+    metrics.seed_ms = seed_ms;
+    metrics.drain_ms = elapsed_ms(drain_started);
+    metrics.unavailable_root_scopes = roots.unavailable;
+    metrics.retired_service_roots = roots.retired;
+    Ok(summary)
 }

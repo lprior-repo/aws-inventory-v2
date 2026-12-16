@@ -47,7 +47,21 @@ impl InventoryStore for PgFleetStore<'_> {
 
     async fn seed_works(&self, works: &[WorkSpec]) -> Result<(), StoreError> {
         self.store
-            .seed_works_guarded(works, Some(&self.lease))
+            .seed_works_guarded(
+                works,
+                Some(&self.lease),
+                works.len() >= super::super::work::ANALYZE_SEED_ROWS,
+            )
+            .await
+    }
+
+    async fn seed_work_batch(
+        &self,
+        works: &[WorkSpec],
+        refresh_statistics: bool,
+    ) -> Result<(), StoreError> {
+        self.store
+            .seed_works_guarded(works, Some(&self.lease), refresh_statistics)
             .await
     }
 

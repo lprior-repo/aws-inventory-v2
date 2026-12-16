@@ -22,6 +22,13 @@ pub trait InventoryStore: Send + Sync {
     }
     fn seed_works(&self, works: &[WorkSpec])
     -> impl Future<Output = Result<(), StoreError>> + Send;
+    fn seed_work_batch(
+        &self,
+        works: &[WorkSpec],
+        _refresh_statistics: bool,
+    ) -> impl Future<Output = Result<(), StoreError>> + Send {
+        self.seed_works(works)
+    }
     fn claim(
         &self,
         sweep: &SweepId,

@@ -2,6 +2,7 @@ use futures_util::{FutureExt, StreamExt, stream::FuturesUnordered};
 use std::future::Future;
 
 use super::{SweepError, SweepSummary, add_writes};
+use inventory_engine::limiter::ApiExecutor;
 
 mod claim_capacity;
 pub(super) use claim_capacity::MAX_CLAIM;
@@ -119,7 +120,6 @@ impl ScheduleState {
     fn failed(&self) -> bool {
         matches!(&self.outcome, ScheduleOutcome::Failed(_))
     }
-
 
     fn record_claim(
         &mut self,
@@ -241,12 +241,69 @@ async fn try_claim<L, ClaimFut, PageFut, Page>(
 
 pub(super) async fn run<L, ClaimFut, PageFut, Page>(
     concurrency: usize,
+    may_claim: impl FnMut() -> bool,
+    generation: impl FnMut() -> u64,
+    now: impl FnMut() -> tokio::time::Instant,
+    claim: impl FnMut(u16) -> ClaimFut,
+    process: impl FnMut(L) -> PageFut,
+    completed: impl FnMut(usize),
+) -> Result<SweepSummary, SweepError>
+where
+    ClaimFut: Future<Output = Result<Vec<L>, SweepError>>,
+    PageFut: Future<Output = Result<Page, SweepError>>,
+    Page: PageOutcome,
+{
+    run_inner(
+        concurrency,
+        may_claim,
+        generation,
+        now,
+        claim,
+        process,
+        completed,
+        None,
+    )
+    .await
+}
+
+pub(super) async fn run_with_producer<L, ClaimFut, PageFut, Page>(
+    concurrency: usize,
+    may_claim: impl FnMut() -> bool,
+    generation: impl FnMut() -> u64,
+    now: impl FnMut() -> tokio::time::Instant,
+    claim: impl FnMut(u16) -> ClaimFut,
+    process: impl FnMut(L) -> PageFut,
+    completed: impl FnMut(usize),
+    producer: &super::draining::ProducerBarrier,
+    executor: &ApiExecutor,
+) -> Result<SweepSummary, SweepError>
+where
+    ClaimFut: Future<Output = Result<Vec<L>, SweepError>>,
+    PageFut: Future<Output = Result<Page, SweepError>>,
+    Page: PageOutcome,
+{
+    run_inner(
+        concurrency,
+        may_claim,
+        generation,
+        now,
+        claim,
+        process,
+        completed,
+        Some((producer, executor)),
+    )
+    .await
+}
+
+async fn run_inner<L, ClaimFut, PageFut, Page>(
+    concurrency: usize,
     mut may_claim: impl FnMut() -> bool,
     mut generation: impl FnMut() -> u64,
     mut now: impl FnMut() -> tokio::time::Instant,
     mut claim: impl FnMut(u16) -> ClaimFut,
     mut process: impl FnMut(L) -> PageFut,
     mut completed: impl FnMut(usize),
+    producer: Option<(&super::draining::ProducerBarrier, &ApiExecutor)>,
 ) -> Result<SweepSummary, SweepError>
 where
     ClaimFut: Future<Output = Result<Vec<L>, SweepError>>,
@@ -257,6 +314,7 @@ where
     let mut state = ScheduleState::default();
 
     loop {
+        let pending_at_claim = producer.filter(|(barrier, _)| !barrier.is_complete());
         let force_final = in_flight.is_empty();
         try_claim(
             &mut in_flight,
@@ -273,6 +331,12 @@ where
         .await;
 
         if in_flight.is_empty() {
+            if let Some((producer, executor)) = pending_at_claim
+                && !state.failed()
+            {
+                producer.wait(executor).await?;
+                continue;
+            }
             break;
         }
 
@@ -280,7 +344,13 @@ where
             let pages_remain = in_flight.len() > 0;
             state.record_page(result, generation(), now(), pages_remain);
             completed(in_flight.len());
-            drain_ready(&mut in_flight, &mut state, &mut generation, &mut now, &mut completed);
+            drain_ready(
+                &mut in_flight,
+                &mut state,
+                &mut generation,
+                &mut now,
+                &mut completed,
+            );
         }
     }
 
@@ -288,11 +358,11 @@ where
 }
 
 #[cfg(test)]
-#[path = "scheduler/latch.rs"]
-mod latch;
-#[cfg(test)]
 #[path = "scheduler/benchmarks.rs"]
 mod benchmarks;
+#[cfg(test)]
+#[path = "scheduler/latch.rs"]
+mod latch;
 #[cfg(test)]
 #[path = "scheduler/ready.rs"]
 mod ready;

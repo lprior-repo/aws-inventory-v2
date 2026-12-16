@@ -34,16 +34,21 @@ pub(super) async fn drain_work(
     context: &RuntimeContext<'_, '_, impl CredentialSource, impl InventoryStore>,
     sweep: &SweepId,
     budget: SliceBudget,
+    producer: Option<&ProducerBarrier>,
 ) -> Result<SweepSummary, SweepError> {
     let executor = context.bootstrap.executor;
     let slice_exhausted = std::sync::atomic::AtomicBool::new(false);
     // Both worker count and any configured shared page budget apply.
     let max_in_flight = shared::scheduler_width(context.page_slots);
-    let workers = context
-        .bootstrap
-        .config
-        .account_execution_workers
-        .min(max_in_flight);
+    let workers = if producer.is_some() {
+        1
+    } else {
+        context
+            .bootstrap
+            .config
+            .account_execution_workers
+            .min(max_in_flight)
+    };
     // One line per drain: a sweep that dispatches in a single file shows up
     // here as `workers = 1` before any claim is made.
     tracing::trace!(target: "inventory_sched", kind = "workers", workers,
@@ -61,6 +66,7 @@ pub(super) async fn drain_work(
                 all: std::slice::from_ref(&owned),
                 concurrency: max_in_flight,
                 activity: None,
+                producer,
             },
         )
         .await?
@@ -89,6 +95,7 @@ struct Worker<'a> {
     all: &'a [admission::Owned],
     concurrency: usize,
     activity: Option<&'a parallel::Activity>,
+    producer: Option<&'a ProducerBarrier>,
 }
 
 async fn run_worker(
@@ -107,70 +114,95 @@ async fn run_worker(
         .map_err(|_| SweepError::Operation("invalid lease heartbeat interval"))?
         .max(1);
     let heartbeat = Duration::from_millis(delay_ms);
-    let work = scheduler::run(
-        worker.concurrency,
-        || may_claim(executor, budget, slice_exhausted),
-        || activity.map_or(0, parallel::Activity::work_generation),
-        tokio::time::Instant::now,
-        |limit| {
-            claim(
-                context,
-                sweep,
-                owned,
-                worker.all,
-                limit,
-                budget,
-                slice_exhausted,
+    let claim = |limit| {
+        claim(
+            context,
+            sweep,
+            owned,
+            worker.all,
+            limit,
+            budget,
+            slice_exhausted,
+        )
+    };
+    let process = |admitted: Admitted| async move {
+        let availability = &std::sync::atomic::AtomicBool::new(false);
+        let permit = admitted.permit;
+        let lease = admitted.lease;
+        let id = admitted.id;
+        owned
+            .settle(
+                admission::SettleRequest {
+                    id,
+                    lease,
+                    heartbeat,
+                    permit,
+                    page_slots: context.page_slots.map(|slots| slots.permit_pools()),
+                },
+                || may_claim(executor, budget, slice_exhausted),
+                |lease, keep| page::stage_page(context, lease, keep),
+                |stage, lease| async move {
+                    let result = page::commit_stage(context, stage, lease).await;
+                    if let Ok(paged) = &result {
+                        context.progress.scope(&paged.summary);
+                        if paged.work_available {
+                            availability.store(true, std::sync::atomic::Ordering::Relaxed);
+                        }
+                    }
+                    if let Some(activity) = activity
+                        && result.as_ref().is_ok_and(|page| page.work_available)
+                    {
+                        activity.page_committed();
+                    }
+                    result
+                },
+                |lease| async move {
+                    store
+                        .renew_lease(&lease, lease_ms)
+                        .await
+                        .map_err(SweepError::Store)
+                },
             )
-        },
-        |admitted: Admitted| async move {
-            let availability = &std::sync::atomic::AtomicBool::new(false);
-            let permit = admitted.permit;
-            let lease = admitted.lease;
-            let id = admitted.id;
-            owned
-                .settle(
-                    admission::SettleRequest {
-                        id,
-                        lease,
-                        heartbeat,
-                        permit,
-                        page_slots: context.page_slots.map(|slots| slots.permit_pools()),
-                    },
+            .await
+            .map(|summary| {
+                (
+                    summary,
+                    availability.load(std::sync::atomic::Ordering::Relaxed),
+                )
+            })
+    };
+    let completed = |in_flight| owned.set_in_flight(in_flight);
+    let work = async {
+        match worker.producer {
+            Some(producer) => {
+                scheduler::run_with_producer(
+                    worker.concurrency,
                     || may_claim(executor, budget, slice_exhausted),
-                    |lease, keep| page::stage_page(context, lease, keep),
-                    |stage, lease| async move {
-                        let result = page::commit_stage(context, stage, lease).await;
-                        if let Ok(paged) = &result {
-                            context.progress.scope(&paged.summary);
-                            if paged.work_available {
-                                availability.store(true, std::sync::atomic::Ordering::Relaxed);
-                            }
-                        }
-                        if let Some(activity) = activity
-                            && result.as_ref().is_ok_and(|page| page.work_available)
-                        {
-                            activity.page_committed();
-                        }
-                        result
-                    },
-                    |lease| async move {
-                        store
-                            .renew_lease(&lease, lease_ms)
-                            .await
-                            .map_err(SweepError::Store)
-                    },
+                    || activity.map_or(0, parallel::Activity::work_generation),
+                    tokio::time::Instant::now,
+                    claim,
+                    process,
+                    completed,
+                    producer,
+                    executor,
                 )
                 .await
-                .map(|summary| {
-                    (
-                        summary,
-                        availability.load(std::sync::atomic::Ordering::Relaxed),
-                    )
-                })
-        },
-        |in_flight| owned.set_in_flight(in_flight),
-    );
+            }
+            None => {
+                scheduler::run(
+                    worker.concurrency,
+                    || may_claim(executor, budget, slice_exhausted),
+                    || activity.map_or(0, parallel::Activity::work_generation),
+                    tokio::time::Instant::now,
+                    claim,
+                    process,
+                    completed,
+                )
+                .await
+            }
+        }
+    };
+
     settle_batch(
         context.store,
         executor,

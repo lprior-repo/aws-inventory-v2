@@ -1,5 +1,50 @@
 use super::*;
 use inventory_core::catalog::runtime::ExecutionBranch;
+use std::sync::atomic::{AtomicBool, Ordering};
+use tokio::sync::Notify;
+
+pub(in crate::execution) struct ProducerBarrier {
+    complete: AtomicBool,
+    changed: Notify,
+}
+
+impl ProducerBarrier {
+    pub(in crate::execution) fn new() -> Self {
+        Self {
+            complete: AtomicBool::new(false),
+            changed: Notify::new(),
+        }
+    }
+
+    pub(in crate::execution) fn is_complete(&self) -> bool {
+        self.complete.load(Ordering::Acquire)
+    }
+
+    pub(in crate::execution) fn finish(&self) {
+        if !self.complete.swap(true, Ordering::AcqRel) {
+            self.changed.notify_one();
+        }
+    }
+
+    pub(in crate::execution) async fn wait(
+        &self,
+        executor: &inventory_engine::limiter::ApiExecutor,
+    ) -> Result<(), SweepError> {
+        loop {
+            let changed = self.changed.notified();
+            if self.is_complete() {
+                return Ok(());
+            }
+            tokio::select! {
+                biased;
+                () = executor.cancelled() => {
+                    return Err(inventory_engine::limiter::ApiError::Cancelled.into());
+                }
+                () = changed => {}
+            }
+        }
+    }
+}
 
 #[derive(Default)]
 pub(in crate::execution) struct RootCounts {
@@ -12,6 +57,8 @@ pub(in crate::execution) async fn seed_enumerations(
     context: &RuntimeContext<'_, '_, impl CredentialSource, impl InventoryStore>,
     sweep: &SweepId,
     regions: &[Region],
+    producer: &ProducerBarrier,
+    on_planned: impl FnOnce(&RootCounts),
     resolve_ahead: impl FnOnce(std::collections::BTreeSet<String>),
 ) -> Result<RootCounts, SweepError> {
     let (work, hosts) = enumeration_work(context, sweep, regions)?;
@@ -39,9 +86,38 @@ pub(in crate::execution) async fn seed_enumerations(
         .ok_or(SweepError::Operation(
             "scheduled roots exceed planned roots",
         ))?;
-    // Persist excluded scopes too. They never grant deletion authority.
-    context.store.seed_works(&work).await?;
+    on_planned(&counts);
+    persist_seed_batches(context, &work, producer).await?;
     Ok(counts)
+}
+
+async fn persist_seed_batches(
+    context: &RuntimeContext<'_, '_, impl CredentialSource, impl InventoryStore>,
+    work: &[WorkSpec],
+    producer: &ProducerBarrier,
+) -> Result<(), SweepError> {
+    const BATCH_SIZE: usize = 1_000;
+    let batches = work.chunks(BATCH_SIZE);
+    let batch_count = batches.len();
+    for (index, batch) in batches.enumerate() {
+        let refresh_statistics = index == 0 && batch.len() >= 1_000;
+        tokio::select! {
+            biased;
+            () = context.bootstrap.executor.cancelled() => {
+                return Err(inventory_engine::limiter::ApiError::Cancelled.into());
+            }
+            result = context.store.seed_work_batch(batch, refresh_statistics) => {
+                result.map_err(SweepError::from)?;
+            }
+        }
+        if index.saturating_add(1) == batch_count {
+            producer.finish();
+        }
+    }
+    if batch_count == 0 {
+        producer.finish();
+    }
+    Ok(())
 }
 
 fn add_endpoint_host(
@@ -367,6 +443,10 @@ pub(in crate::execution) fn scope_key(
 mod retired;
 
 #[cfg(test)]
+#[path = "seeding/seeding_tests.rs"]
+mod seeding_tests;
+
+#[cfg(test)]
 mod tests {
     use super::*;
 
@@ -561,7 +641,15 @@ mod tests {
             let mut context = resources.runtime(&catalog, &store, &progress)?;
             context.page_slots = pages;
             let sweep = SweepId::new(name.to_owned())?;
-            let counts = seed_enumerations(&context, &sweep, &regions, drop).await?;
+            let counts = seed_enumerations(
+                &context,
+                &sweep,
+                &regions,
+                &ProducerBarrier::new(),
+                |_| {},
+                drop,
+            )
+            .await?;
             assert_eq!(counts.scheduled, 4);
             assert_eq!(counts.unavailable, 0);
             assert!(counts.retired.is_empty());
@@ -619,7 +707,15 @@ mod tests {
             let mut context = resources.runtime(&catalog, &store, &progress)?;
             context.page_slots = slots;
             let sweep = SweepId::new(name.to_owned())?;
-            let counts = seed_enumerations(&context, &sweep, &regions, drop).await?;
+            let counts = seed_enumerations(
+                &context,
+                &sweep,
+                &regions,
+                &ProducerBarrier::new(),
+                |_| {},
+                drop,
+            )
+            .await?;
             let roots: Vec<(Vec<u8>, bool)> = sqlx::query_as(
                 "SELECT scope_key,state=0 FROM work_queue WHERE sweep_id=$1 ORDER BY scope_key",
             )
