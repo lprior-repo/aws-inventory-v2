@@ -348,6 +348,8 @@ writer_account_barrier/reach_after_timeout.cfg	12	Invariant NotReachedBackendAft
 writer_account_barrier/reach_other.cfg	12	Invariant NotReachedNonTarget is violated.
 writer_account_barrier/reach_precedence.cfg	12	Invariant NotReachedFlushBeatsCollectError is violated.
 writer_owner/WriterOwner_mut_skip_join.cfg	12	Invariant ReturnedImpliesJoined is violated.
+limiter/Adaptive.BeforeCas_Store.cfg	12	Invariant CutMonotone is violated.
+limiter/Adaptive.BeforeCas_Update.cfg	12	Invariant StaleTagFenced is violated.
 limiter_receipt_accounting/LimiterReceipt.cancelled.expect-violation.cfg	12	Invariant NoCancelledAdmittedWithoutInvocation is violated.
 limiter_receipt_accounting/LimiterReceipt.leak.expect-violation.cfg	12	Invariant PermitAccounting is violated.
 limiter_receipt_accounting/LimiterReceipt.nosplit.expect-violation.cfg	12	Invariant ReceiptAccounting is violated.
