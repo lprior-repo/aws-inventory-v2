@@ -49,6 +49,9 @@ impl ExploreGraph {
         self.truncated |= hood.truncated;
         self.expanded.insert(hood.root.clone());
         self.release(root);
+        // Budget is counted once here and decremented per promotion, not rescanned per member.
+        let mut room = MAX_NODES.saturating_sub(self.node_count());
+        let mut promoted = false;
         for node in &hood.nodes {
             let folded = self
                 .nodes
@@ -57,11 +60,16 @@ impl ExploreGraph {
             if !folded {
                 continue;
             }
-            if self.node_count() < MAX_NODES {
-                self.release(&node.id);
-            } else {
+            if room == 0 {
                 result.limit_reached = true;
+                continue;
             }
+            self.detach(&node.id);
+            room = room.saturating_sub(1);
+            promoted = true;
+        }
+        if promoted {
+            self.tidy();
         }
         for node in &hood.nodes {
             if let Some(stored) = self.nodes.get_mut(&node.id) {
@@ -228,42 +236,43 @@ impl ExploreGraph {
 
     /// Un-expands `id` and removes the resources that lose their last introducer.
     ///
-    /// Only nodes that listed `id` as an introducer are candidates, so a collapse never
-    /// removes something it did not introduce. A candidate goes only when no introducer is
-    /// left and it is not the seed, pinned, expanded, last on the trail, or `id` itself.
-    /// Returns the number of resources removed.
+    /// After every collapse, sweeps for orphans: stored resources that no still-expanded node
+    /// introduced. An orphan goes with its edges, and stacks it belonged to shrink or vanish,
+    /// unless it is the seed, pinned, expanded, last on the trail, or `id` itself. `id` stays
+    /// for this call and becomes collectable on a later collapse. The sweep repeats until
+    /// nothing changes. Returns the number of resources removed, sweep included.
     pub fn collapse(&mut self, id: &str) -> usize {
-        if !self.expanded.remove(id) {
-            return 0;
+        self.expanded.remove(id);
+        for node in self.nodes.values_mut() {
+            node.seen_from.remove(id);
         }
-        let introduced: Vec<String> = self
-            .nodes
-            .iter()
-            .filter(|(_, node)| node.seen_from.contains(id))
-            .map(|(node_id, _)| node_id.clone())
-            .collect();
-        for node_id in &introduced {
-            if let Some(node) = self.nodes.get_mut(node_id) {
-                node.seen_from.remove(id);
+        let focus = self.trail.last().cloned();
+        let mut removed = 0_usize;
+        loop {
+            let orphans: Vec<String> = self
+                .nodes
+                .iter()
+                .filter(|(node_id, node)| {
+                    node_id.as_str() != id
+                        && !self.live(node)
+                        && !self.protected(node_id.as_str(), focus.as_deref())
+                })
+                .map(|(node_id, _)| node_id.clone())
+                .collect();
+            if orphans.is_empty() {
+                return removed;
             }
+            for node_id in &orphans {
+                self.nodes.remove(node_id);
+            }
+            removed = removed.saturating_add(orphans.len());
+            self.tidy();
         }
-        let focus = self.trail.last().map(String::as_str);
-        let doomed: Vec<String> = introduced
-            .into_iter()
-            .filter(|node_id| {
-                node_id.as_str() != id
-                    && self
-                        .nodes
-                        .get(node_id)
-                        .is_some_and(|node| node.seen_from.is_empty())
-                    && !self.protected(node_id.as_str(), focus)
-            })
-            .collect();
-        for node_id in &doomed {
-            self.nodes.remove(node_id);
-        }
-        self.tidy();
-        doomed.len()
+    }
+
+    /// Whether some still-expanded node introduced `node`.
+    fn live(&self, node: &Node) -> bool {
+        node.seen_from.iter().any(|id| self.expanded.contains(id))
     }
 
     fn protected(&self, id: &str, focus: Option<&str>) -> bool {
@@ -285,14 +294,19 @@ impl ExploreGraph {
         );
     }
 
-    /// Brings a folded resource back out of its stack.
-    fn release(&mut self, id: &str) {
+    /// Brings a folded resource back out of its stack, without tidying.
+    fn detach(&mut self, id: &str) {
         let Some(stack_id) = self.nodes.get_mut(id).and_then(|node| node.stack.take()) else {
             return;
         };
         if let Some(stack) = self.stacks.get_mut(&stack_id) {
             stack.members.retain(|member| member.as_str() != id);
         }
+    }
+
+    /// Brings a folded resource back out of its stack and tidies.
+    fn release(&mut self, id: &str) {
+        self.detach(id);
         self.tidy();
     }
 
@@ -638,12 +652,63 @@ mod tests {
             vec![link("z", "w", "uses")],
         ));
 
+        assert!(view_ids(&graph).contains(&"a".to_owned()));
+
+        let removed = graph.collapse("z");
+
+        let ids = view_ids(&graph);
+        assert_eq!(removed, 2);
+        assert!(!ids.contains(&"a".to_owned()));
+        assert!(!ids.contains(&"c".to_owned()));
+        assert!(!ids.contains(&"w".to_owned()));
+        assert!(ids.contains(&"root".to_owned()));
+    }
+
+    #[test]
+    fn given_pinned_orphan_when_unrelated_collapse_runs_then_it_stays() {
+        let mut graph = seeded(&neighbourhood(
+            "root",
+            vec![node("root", "Root"), node("a", "Svc")],
+            vec![link("root", "a", "uses")],
+        ));
+        graph.merge(&neighbourhood(
+            "a",
+            vec![node("a", "Svc"), node("c", "Svc")],
+            vec![link("a", "c", "uses")],
+        ));
+        graph.toggle_pin("c");
+        graph.collapse("a");
+        graph.merge(&neighbourhood(
+            "z",
+            vec![node("z", "Root"), node("w", "Svc")],
+            vec![link("z", "w", "uses")],
+        ));
+
         graph.collapse("z");
 
         let ids = view_ids(&graph);
-        assert!(ids.contains(&"a".to_owned()));
-        assert!(!ids.contains(&"c".to_owned()));
+        assert!(ids.contains(&"c".to_owned()));
         assert!(!ids.contains(&"w".to_owned()));
+    }
+
+    #[test]
+    fn given_seed_when_every_expansion_collapses_then_seed_is_never_removed() {
+        let mut graph = seeded(&neighbourhood(
+            "root",
+            vec![node("root", "Root"), node("a", "Svc")],
+            vec![link("root", "a", "uses")],
+        ));
+        graph.merge(&neighbourhood(
+            "a",
+            vec![node("a", "Svc"), node("c", "Svc")],
+            vec![link("a", "c", "uses")],
+        ));
+
+        graph.collapse("root");
+        graph.collapse("a");
+        graph.collapse("never-expanded");
+
+        assert!(view_ids(&graph).contains(&"root".to_owned()));
     }
 
     #[test]
@@ -794,6 +859,17 @@ mod tests {
         Ok(())
     }
 
+    /// After a collapse of `just`, no unprotected orphan may remain except `just` itself.
+    fn assert_no_stray_orphan(graph: &ExploreGraph, just: &str) {
+        let focus = graph.trail.last().map(String::as_str);
+        for (id, node) in &graph.nodes {
+            assert!(
+                id.as_str() == just || graph.live(node) || graph.protected(id, focus),
+                "orphan {id} survived a collapse of {just}"
+            );
+        }
+    }
+
     #[test]
     fn given_random_sequences_when_applied_then_visible_graph_stays_consistent() {
         let mut rng = Lcg(7);
@@ -806,7 +882,9 @@ mod tests {
                         graph.merge(&random_hood(&mut rng));
                     }
                     3 => {
-                        graph.collapse(&pool_id(rng.below(POOL)));
+                        let id = pool_id(rng.below(POOL));
+                        graph.collapse(&id);
+                        assert_no_stray_orphan(&graph, &id);
                     }
                     4 => {
                         let stacks: Vec<String> = graph.stacks.keys().cloned().collect();
