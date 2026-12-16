@@ -12,7 +12,7 @@ use std::{
 use futures_util::future::join_all;
 use inventory_engine::limiter::{
     AdmissionPolicy, ApiError, ApiExecutor, BucketLimit, ExecutorConfig, MAX_BUCKETS,
-    MAX_THROTTLE_RETRIES, RetryAfter, RetryKind,
+    MAX_THROTTLE_RETRIES, RequestClass, RetryAfter, RetryKind,
 };
 use tokio::sync::Barrier;
 use tokio::time::{Instant, sleep, timeout};
@@ -134,6 +134,72 @@ async fn throttles_retry_beyond_max_attempts_until_success() -> TestResult {
     .map_err(|_| "throttle retry loop did not complete")??;
     assert_eq!(result, 4);
     assert_eq!(calls.load(Ordering::Relaxed), 5);
+    Ok(())
+}
+
+#[tokio::test(start_paused = true)]
+async fn paced_details_wait_outside_dispatch_while_discovery_uses_the_next_slot() -> TestResult {
+    let executor = ApiExecutor::new(config(1))?;
+    let detail = AdmissionPolicy {
+        throttle_spacing: Some(Duration::from_millis(100)),
+        pace_from_start: true,
+        ..AdmissionPolicy::default()
+    };
+    let discovery = AdmissionPolicy {
+        class: RequestClass::Discovery,
+        ..detail
+    };
+    let start = Instant::now();
+    let first = executor
+        .dispatch_turn("shared", detail)
+        .await?
+        .ok_or("missing turn")?;
+    let waiting = executor.dispatch_turn("shared", detail);
+    tokio::pin!(waiting);
+    assert!(futures_util::poll!(&mut waiting).is_pending());
+    executor
+        .execute_scheduled("shared", detail, || async { Ok(()) })
+        .await?;
+    drop(first);
+    assert!(futures_util::poll!(&mut waiting).is_pending());
+    assert!(executor.dispatch_turn("shared", discovery).await?.is_none());
+    let next = executor.execute_scheduled("shared", discovery, || async { Ok(start.elapsed()) });
+    let (listed, second) = tokio::join!(biased; next, waiting);
+    assert_eq!(listed?, Duration::from_millis(100));
+    let mut second = second?;
+    let sent = executor
+        .execute_scheduled("shared", detail, || {
+            drop(second.take());
+            async { Ok(start.elapsed()) }
+        })
+        .await?;
+    assert_eq!(sent, Duration::from_millis(200));
+    Ok(())
+}
+
+#[tokio::test(start_paused = true)]
+async fn cancellation_releases_queued_details_without_blocking_other_buckets() -> TestResult {
+    let executor = ApiExecutor::new(config(1))?;
+    let policy = AdmissionPolicy {
+        throttle_spacing: Some(Duration::from_secs(1)),
+        pace_from_start: true,
+        ..AdmissionPolicy::default()
+    };
+    let _held = executor
+        .dispatch_turn("slow", policy)
+        .await?
+        .ok_or("missing turn")?;
+    let pending = executor.dispatch_turn("slow", policy);
+    tokio::pin!(pending);
+    assert!(futures_util::poll!(&mut pending).is_pending());
+    let start = Instant::now();
+    let _other = executor
+        .dispatch_turn("other", policy)
+        .await?
+        .ok_or("blocked peer")?;
+    assert!(start.elapsed().is_zero());
+    executor.cancel();
+    assert!(matches!(pending.await, Err(ApiError::Cancelled)));
     Ok(())
 }
 

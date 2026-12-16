@@ -1,7 +1,4 @@
-
-use crate::http1::{
-    self, Http1Decoder, Http1Error, Http1Request, ResponseMeta,
-};
+use crate::http1::{self, Http1Decoder, Http1Error, Http1Request, ResponseMeta};
 use crate::http2::{H2Connection, H2Error, H2Stream};
 use std::collections::{HashMap, VecDeque};
 use std::fmt;
@@ -595,9 +592,7 @@ mod tests {
 
     fn test_pool() -> OriginPool {
         let gate = Arc::new(DialGate::new());
-        let tls = Arc::new(
-            TlsConfig::new(&uring_net::tls::TlsConfigOptions::default()).unwrap(),
-        );
+        let tls = Arc::new(TlsConfig::new(&uring_net::tls::TlsConfigOptions::default()).unwrap());
         OriginPool::new(gate, tls)
     }
 

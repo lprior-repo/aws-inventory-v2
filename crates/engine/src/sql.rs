@@ -10,7 +10,7 @@ mod test_peer;
 pub use bounds::{Bounds, Budget};
 pub use policy::validate;
 pub use reader::ReaderUrl;
-pub use run::{SqlResult, run};
+pub use run::{SqlResult, run, run_until_cancelled};
 pub use value::SqlValue;
 
 pub const MAX_SQL_BYTES: usize = 65_536;
@@ -36,6 +36,8 @@ pub enum SqlError {
     UnsupportedServerVersion,
     #[error("SQL bounds must be positive and no greater than the defaults")]
     InvalidBounds,
+    #[error("SQL query cancelled")]
+    Cancelled,
     #[error("SQL connection or transaction step exceeded time bound")]
     Timeout,
     #[error("SQL query exceeded time bound")]

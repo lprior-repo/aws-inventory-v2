@@ -1,4 +1,3 @@
-
 use crate::protocol::{
     CodegenError, InputBinding, InputMember, OperationPlan, OutputMember, Protocol, ServiceModel,
     WireType, emit_presence_constants, emit_uri_query_headers, rust_byte_literal,
@@ -20,7 +19,10 @@ pub fn emit_operation(
 
     let _ = writeln!(out, "    pub mod {} {{", op.module_name);
     let _ = writeln!(out, "        use aws_wire::xml::XmlCursor;");
-    let _ = writeln!(out, "        use aws_wire::{{WireError, WireInput, WirePage, WirePresenceMask, WireRequest}};");
+    let _ = writeln!(
+        out,
+        "        use aws_wire::{{WireError, WireInput, WirePage, WirePresenceMask, WireRequest}};"
+    );
     let _ = writeln!(out);
     let _ = writeln!(
         out,
@@ -186,12 +188,18 @@ fn emit_rest_xml_body(op: &OperationPlan, out: &mut String) {
             out,
             "            if let Some(val) = input.get_str({key_lit}) {{"
         );
-        let _ = writeln!(out, "                req.body.extend_from_slice({open_lit});");
+        let _ = writeln!(
+            out,
+            "                req.body.extend_from_slice({open_lit});"
+        );
         let _ = writeln!(
             out,
             "                aws_wire::encode::push_xml_escaped(&mut req.body, val);"
         );
-        let _ = writeln!(out, "                req.body.extend_from_slice({close_lit});");
+        let _ = writeln!(
+            out,
+            "                req.body.extend_from_slice({close_lit});"
+        );
         let _ = writeln!(out, "            }}");
     }
     let _ = writeln!(
@@ -276,21 +284,27 @@ fn emit_response_decoder(service: &ServiceModel, op: &OperationPlan, out: &mut S
 
     if n > 0 {
         let table_len = n.saturating_add(1);
-        let _ = writeln!(
-            out,
-            "            let mut order = [0u8; {table_len}];"
-        );
+        let _ = writeln!(out, "            let mut order = [0u8; {table_len}];");
         let _ = writeln!(out, "            let mut prev = {n}usize;");
         let _ = writeln!(out, "            loop {{");
-        let _ = writeln!(out, "                let Some(lt) = cursor.next_child_lt()? else {{ break; }};");
-        let _ = writeln!(out, "                let predicted = usize::from(order[prev]);");
+        let _ = writeln!(
+            out,
+            "                let Some(lt) = cursor.next_child_lt()? else {{ break; }};"
+        );
+        let _ = writeln!(
+            out,
+            "                let predicted = usize::from(order[prev]);"
+        );
         let _ = writeln!(
             out,
             "                let (slot, tag) = if let Some(t) = match_fixed(&mut cursor, lt, predicted) {{"
         );
         let _ = writeln!(out, "                    (predicted, t)");
         let _ = writeln!(out, "                }} else {{");
-        let _ = writeln!(out, "                    let (name, t) = cursor.open_any(lt)?;");
+        let _ = writeln!(
+            out,
+            "                    let (name, t) = cursor.open_any(lt)?;"
+        );
         let _ = writeln!(out, "                    let idx = match name {{");
         for (idx, m) in op.outputs.iter().enumerate() {
             let _ = writeln!(
@@ -346,7 +360,8 @@ fn emit_xml_field_arm(
             if m.flattened {
                 let _ = writeln!(
                     out,
-                    "                        let item = cursor.read_element_value(tag)?;");
+                    "                        let item = cursor.read_element_value(tag)?;"
+                );
                 let _ = writeln!(
                     out,
                     "                        page.push_list_item({field_lit}, item);"

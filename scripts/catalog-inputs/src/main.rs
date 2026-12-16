@@ -24,8 +24,23 @@ const DIR_FLAGS: OFlags = OFlags::RDONLY
     .union(OFlags::NOFOLLOW)
     .union(OFlags::CLOEXEC);
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Operation {
+    Prepare,
+    Check,
+}
+
+fn operation(mut args: impl Iterator<Item = std::ffi::OsString>) -> Result<Operation> {
+    match (args.next(), args.next()) {
+        (None, None) => Ok(Operation::Prepare),
+        (Some(flag), None) if flag == "--check-inputs" => Ok(Operation::Check),
+        _ => Err(invalid("Usage: prepare-catalog-inputs [--check-inputs]")),
+    }
+}
+
 fn main() -> ExitCode {
-    if let Err(error) = prepare(REVISION, TREE) {
+    let result = operation(std::env::args_os().skip(1)).and_then(|op| prepare(REVISION, TREE, op));
+    if let Err(error) = result {
         if let Err(print_error) = writeln!(io::stderr().lock(), "prepare-catalog-inputs: {error}") {
             drop(print_error);
         }
@@ -38,11 +53,18 @@ fn invalid(message: impl Into<String>) -> Box<dyn Error> {
     io::Error::new(io::ErrorKind::InvalidData, message.into()).into()
 }
 
-fn git(args: &[&str]) -> Result<Vec<u8>> {
-    let output = Command::new("git")
-        .arg("--no-replace-objects")
-        .args(args)
-        .output()?;
+fn git_command(args: &[&str], op: Operation) -> Command {
+    let mut git = Command::new("git");
+    git.arg("--no-replace-objects");
+    if op == Operation::Check {
+        git.arg("--no-lazy-fetch").env("GIT_TERMINAL_PROMPT", "0");
+    }
+    git.args(args);
+    git
+}
+
+fn git(args: &[&str], op: Operation) -> Result<Vec<u8>> {
+    let output = git_command(args, op).output()?;
     if !output.status.success() {
         return Err(invalid(String::from_utf8_lossy(&output.stderr)));
     }
@@ -75,6 +97,7 @@ fn reviewed_entries(
     tree: &str,
     revision: &str,
     root: &OwnedFd,
+    op: Operation,
 ) -> Result<BTreeMap<String, String>> {
     let source =
         read_local(root, MANIFEST, 8192)?.ok_or_else(|| invalid("Missing input manifest"))?;
@@ -91,7 +114,14 @@ fn reviewed_entries(
         ));
     }
 
-    let listing = git(&["ls-tree", "-rz", tree]).map_err(|error| {
+    if op == Operation::Check {
+        git(&["--version"], op).map_err(|error| {
+            invalid(format!(
+                "--check-inputs requires Git with --no-lazy-fetch support (upstream 2.45 or newer): {error}"
+            ))
+        })?;
+    }
+    let listing = git(&["ls-tree", "-rz", tree], op).map_err(|error| {
         invalid(format!(
             "Missing reviewed sources. Run git fetch --no-tags origin {revision}: {error}"
         ))
@@ -199,8 +229,8 @@ fn read_local(root: &OwnedFd, path: &str, limit: u64) -> Result<Option<Vec<u8>>>
     Ok(Some(data))
 }
 
-fn blob(oid: &str) -> Result<Vec<u8>> {
-    let data = git(&["cat-file", "blob", oid])?;
+fn blob(oid: &str, op: Operation) -> Result<Vec<u8>> {
+    let data = git(&["cat-file", "blob", oid], op)?;
     let mut hash = Sha1::new();
     hash.update(format!("blob {}\0", data.len()));
     hash.update(&data);
@@ -272,11 +302,23 @@ fn smudge(path: &str, data: &[u8], limit: u64) -> Result<Vec<u8>> {
     Ok(raw)
 }
 
-fn input(root: &OwnedFd, path: &str, oid: &str, revision: &str) -> Result<Option<Vec<u8>>> {
-    let data = blob(oid)?;
+fn missing_local(path: &str) -> Box<dyn Error> {
+    invalid(format!(
+        "Missing local input at {path}. Run moon run :catalog-bootstrap"
+    ))
+}
+
+fn input(
+    root: &OwnedFd,
+    path: &str,
+    data: Vec<u8>,
+    revision: &str,
+    op: Operation,
+) -> Result<Option<Vec<u8>>> {
     if let Some((digest, size)) = lfs_pointer(&data)? {
         let (value, missing) = match read_local(root, path, size)? {
             Some(existing) => (existing, false),
+            None if op == Operation::Check => return Err(missing_local(path)),
             None => (smudge(path, &data, size)?, true),
         };
         if u64::try_from(value.len())? != size || hex(&Sha256::digest(&value))? != digest {
@@ -291,20 +333,29 @@ fn input(root: &OwnedFd, path: &str, oid: &str, revision: &str) -> Result<Option
         Some(_) => Err(invalid(format!(
             "Local source differs from reviewed input at {path}"
         ))),
+        None if op == Operation::Check => Err(missing_local(path)),
         None => Ok(Some(data)),
     }
 }
 
-fn prepare(revision: &str, tree: &str) -> Result<()> {
+fn prepare(revision: &str, tree: &str, op: Operation) -> Result<()> {
     let root = rustix::fs::open(".", DIR_FLAGS, Mode::empty())?;
-    let entries = reviewed_entries(tree, revision, &root)?;
+    let entries = reviewed_entries(tree, revision, &root, op)?;
     let mut pending = Vec::new();
     for (path, oid) in entries {
-        let candidate = input(&root, &path, &oid, revision)
+        let candidate = blob(&oid, op)
+            .and_then(|data| input(&root, &path, data, revision, op))
             .map_err(|error| invalid(format!("{path}: {error}")))?;
         if let Some(data) = candidate {
             pending.push((path, data));
         }
+    }
+    if op == Operation::Check {
+        writeln!(
+            io::stdout().lock(),
+            "Verified local inputs for catalog tree {tree}"
+        )?;
+        return Ok(());
     }
     let count = pending.len();
     for (path, data) in pending {
@@ -320,4 +371,100 @@ fn prepare(revision: &str, tree: &str) -> Result<()> {
         "Verified catalog tree {tree}, restored {count} files"
     )?;
     Ok(())
+}
+
+#[cfg(test)]
+mod local_check_tests {
+    use super::*;
+    use std::fs;
+    use std::os::unix::fs::symlink;
+    use std::path::PathBuf;
+    use std::time::{SystemTime, UNIX_EPOCH};
+
+    struct Fixture(PathBuf);
+
+    impl Fixture {
+        fn new() -> Result<Self> {
+            let now = SystemTime::now().duration_since(UNIX_EPOCH)?.as_nanos();
+            let path = std::env::temp_dir()
+                .join(format!("catalog-read-check-{}-{now}", std::process::id()));
+            fs::create_dir(&path)?;
+            Ok(Self(path))
+        }
+    }
+
+    impl Drop for Fixture {
+        fn drop(&mut self) {
+            let _ = fs::remove_dir_all(&self.0);
+        }
+    }
+
+    #[test]
+    fn only_check_mode_requires_git_to_parse_the_no_fetch_option() {
+        for (op, expected) in [
+            (
+                Operation::Check,
+                [
+                    "--no-replace-objects",
+                    "--no-lazy-fetch",
+                    "cat-file",
+                    "blob",
+                ]
+                .as_slice(),
+            ),
+            (
+                Operation::Prepare,
+                ["--no-replace-objects", "cat-file", "blob"].as_slice(),
+            ),
+        ] {
+            let command = git_command(&["cat-file", "blob"], op);
+            assert!(command.get_args().eq(expected.iter().copied()));
+        }
+    }
+
+    #[test]
+    fn check_accepts_exact_local_plain_and_lfs_inputs() -> Result<()> {
+        let work = Fixture::new()?;
+        let root = rustix::fs::open(&work.0, DIR_FLAGS, Mode::empty())?;
+        let bytes = b"catalog input";
+        fs::write(work.0.join("plain"), bytes)?;
+        fs::write(work.0.join("hydrated"), bytes)?;
+        let pointer = format!(
+            "{LFS_PREFIX}\noid sha256:{}\nsize {}\n",
+            hex(&Sha256::digest(bytes))?,
+            bytes.len()
+        );
+        assert!(input(&root, "plain", bytes.to_vec(), REVISION, Operation::Check)?.is_none());
+        assert!(
+            input(
+                &root,
+                "hydrated",
+                pointer.into_bytes(),
+                REVISION,
+                Operation::Check
+            )?
+            .is_none()
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn missing_inputs_are_not_restored_and_symlinks_are_not_followed() -> Result<()> {
+        let work = Fixture::new()?;
+        let root = rustix::fs::open(&work.0, DIR_FLAGS, Mode::empty())?;
+        let pointer = format!("{LFS_PREFIX}\noid sha256:{}\nsize 1\n", "0".repeat(64));
+        for (path, data) in [("plain", vec![0]), ("lfs", pointer.into_bytes())] {
+            let err = input(&root, path, data, REVISION, Operation::Check)
+                .err()
+                .ok_or_else(|| invalid("missing input passed"))?;
+            assert!(err.to_string().contains("moon run :catalog-bootstrap"));
+            assert!(!work.0.join(path).exists());
+        }
+        fs::write(work.0.join("target"), b"x")?;
+        symlink("target", work.0.join("link"))?;
+        assert!(input(&root, "link", b"x".to_vec(), REVISION, Operation::Check).is_err());
+        assert_eq!(fs::read(work.0.join("target"))?, b"x");
+        assert!(work.0.join("link").is_symlink());
+        Ok(())
+    }
 }

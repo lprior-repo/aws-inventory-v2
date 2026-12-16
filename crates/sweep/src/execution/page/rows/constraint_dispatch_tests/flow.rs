@@ -62,8 +62,7 @@ async fn wire_request(
         _ => bytes::Bytes::from(serde_json::to_vec(&serde_json::json!({}))?),
     };
     let replay = SdkReplay::new([ReplayResponse::new(http::StatusCode::OK, headers, body)]).await?;
-    let context = replay.context(region.as_str())
-        .await?;
+    let context = replay.context(region.as_str()).await?;
     crate::sdk_test_support::invoke(
         catalog,
         &context,

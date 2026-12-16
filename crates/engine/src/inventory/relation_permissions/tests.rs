@@ -1,7 +1,5 @@
 use super::*;
-use inventory_core::inventory::{
-    AccountId, Relation, ResourceId, UnresolvedReference,
-};
+use inventory_core::inventory::{AccountId, Relation, ResourceId, UnresolvedReference};
 
 type TestResult<T = ()> = Result<T, Box<dyn std::error::Error>>;
 

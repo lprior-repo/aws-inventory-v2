@@ -1,4 +1,6 @@
 mod bytes;
+#[cfg(test)]
+mod tests;
 mod work;
 
 pub use work::{ScopeFinish, WorkBatchFailure, WorkCommit, WorkCommitResult};

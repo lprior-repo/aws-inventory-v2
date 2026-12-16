@@ -146,7 +146,8 @@ async fn given_neptune_shared_cluster_api_when_sdk_request_is_sent_then_engine_f
         br#"<DescribeDBClustersResponse><DescribeDBClustersResult><DBClusters/></DescribeDBClustersResult></DescribeDBClustersResponse>"#.as_slice(),
     );
     let mut replay = SdkReplay::new([response]).await?;
-    let context = replay.context("us-east-1")
+    let context = replay
+        .context("us-east-1")
         .await?
         .with_exclusions(plan.excluded_members());
     invoke(
@@ -199,7 +200,8 @@ async fn assert_license_sdk_request(
             .to_string(),
     );
     let mut replay = SdkReplay::new([response]).await?;
-    let context = replay.context("us-east-1")
+    let context = replay
+        .context("us-east-1")
         .await?
         .with_exclusions(detail.excluded_members());
     invoke(

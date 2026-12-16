@@ -18,8 +18,24 @@ struct Measured {
     committed_rows: u64,
     throttles: u64,
     derived: u64,
-    last_response_us: u64,
+    last_response_us: Option<u64>,
     commit_us_sum: u64,
+    first_attempt_us: Option<u64>,
+    first_row_commit_us: Option<u64>,
+    last_row_commit_us: Option<u64>,
+    last_page_commit_us: Option<u64>,
+    rows_by_12s: u64,
+}
+
+#[derive(Clone, Default)]
+struct ServiceMeasured {
+    callable_operations: u64,
+    metrics: Measured,
+}
+
+struct TraceMetrics<'a> {
+    operations: Vec<Measured>,
+    services: std::collections::BTreeMap<&'a str, ServiceMeasured>,
 }
 
 pub(crate) fn report(trace: Option<&Path>) -> Result<Value> {
@@ -31,15 +47,46 @@ pub(crate) fn report(trace: Option<&Path>) -> Result<Value> {
         .plans()
         .iter()
         .enumerate()
-        .map(|(i, plan)| operation(&index, plan, measured.as_ref().and_then(|v| v.get(i))))
+        .map(|(i, plan)| {
+            operation(
+                &index,
+                plan,
+                measured.as_ref().and_then(|trace| trace.operations.get(i)),
+            )
+        })
         .collect::<Result<Vec<_>>>()?;
+    let services = measured.as_ref().map_or(Value::Null, |trace| {
+        Value::Array(
+            trace
+                .services
+                .iter()
+                .map(|(service, measured)| {
+                    let metrics = &measured.metrics;
+                    json!({
+                        "service": service,
+                        "callable_operations": measured.callable_operations,
+                        "attempts": metrics.attempts,
+                        "throttles": metrics.throttles,
+                        "committed_rows": metrics.committed_rows,
+                        "first_attempt_us": metrics.first_attempt_us,
+                        "last_response_us": metrics.last_response_us,
+                        "first_row_commit_us": metrics.first_row_commit_us,
+                        "last_row_commit_us": metrics.last_row_commit_us,
+                        "last_page_commit_us": metrics.last_page_commit_us,
+                        "rows_by_12s": metrics.rows_by_12s,
+                    })
+                })
+                .collect(),
+        )
+    });
     Ok(json!({
         "callable_operations": operations.len(), "scales": SCALE,
         "model": "Per account, applicable region and branch. N distinct eligible child bindings (first page each), or N root items at full page size. Unknown size is null. Excludes retries, extra child pages and conditional savings. Trace counts cover all regions.",
         "direct_requests": "Direct enumeration, before listed-identity optimizations (sweep --details).",
         "listed_requests": "Best case for a fresh, unfiltered standalone sweep with complete list evidence. Fallback requests are not included.",
         "cost": "Scheduling weight, not a request count or duration. Uses the operation's scope and modeled pagination plus branch dependencies and quota policy.",
-        "operations": operations
+        "operations": operations,
+        "services": services
     }))
 }
 
@@ -63,6 +110,13 @@ fn operation(
         _ if skipped => "listed_identity",
         _ => "direct",
     };
+    let measured = measured.map(|metric| {
+        let mut metric = metric.clone();
+        if metric.attempts == 0 {
+            metric.last_response_us = Some(0);
+        }
+        metric
+    });
     let page = plan.pagination();
     let requested = page.page_size.as_ref().map(|size| size.max);
     let limit = requested.or(page.max_page_size).filter(|n| *n > 0);
@@ -123,7 +177,7 @@ fn estimate(
     limit.map(|size| n.div_ceil(u64::from(size)))
 }
 
-fn read_trace(catalog: &RuntimeCatalog<'_>, path: &Path) -> Result<Vec<Measured>> {
+fn read_trace<'a>(catalog: &'a RuntimeCatalog<'_>, path: &Path) -> Result<TraceMetrics<'a>> {
     let mut metrics = vec![Measured::default(); catalog.plans().len()];
     let mut input = BufReader::new(File::open(path)?);
     let mut line = String::new();
@@ -146,51 +200,268 @@ fn read_trace(catalog: &RuntimeCatalog<'_>, path: &Path) -> Result<Vec<Measured>
         metrics.iter().any(|m| m.attempts > 0),
         "no catalog attempts in inventory_timing trace"
     );
-    Ok(metrics)
+    let mut services = std::collections::BTreeMap::<&str, ServiceMeasured>::new();
+    catalog
+        .plans()
+        .iter()
+        .zip(&metrics)
+        .for_each(|(plan, metric)| {
+            let service = services.entry(plan.service_name()).or_default();
+            service.callable_operations = service.callable_operations.saturating_add(1);
+            merge_metrics(&mut service.metrics, metric);
+        });
+    Ok(TraceMetrics {
+        operations: metrics,
+        services,
+    })
+}
+
+fn merge_metrics(target: &mut Measured, source: &Measured) {
+    target.attempts = target.attempts.saturating_add(source.attempts);
+    target.throttles = target.throttles.saturating_add(source.throttles);
+    target.committed_rows = target.committed_rows.saturating_add(source.committed_rows);
+    target.rows_by_12s = target.rows_by_12s.saturating_add(source.rows_by_12s);
+    target.first_attempt_us = minimum(target.first_attempt_us, source.first_attempt_us);
+    target.last_response_us = maximum(target.last_response_us, source.last_response_us);
+    target.first_row_commit_us = minimum(target.first_row_commit_us, source.first_row_commit_us);
+    target.last_row_commit_us = maximum(target.last_row_commit_us, source.last_row_commit_us);
+    target.last_page_commit_us = maximum(target.last_page_commit_us, source.last_page_commit_us);
+}
+
+fn minimum(left: Option<u64>, right: Option<u64>) -> Option<u64> {
+    match (left, right) {
+        (Some(left), Some(right)) => Some(left.min(right)),
+        (Some(value), None) | (None, Some(value)) => Some(value),
+        (None, None) => None,
+    }
+}
+
+fn maximum(left: Option<u64>, right: Option<u64>) -> Option<u64> {
+    match (left, right) {
+        (Some(left), Some(right)) => Some(left.max(right)),
+        (Some(value), None) | (None, Some(value)) => Some(value),
+        (None, None) => None,
+    }
+}
+
+#[derive(Default)]
+struct TraceFields<'a> {
+    kind: Option<&'a str>,
+    service: Option<&'a str>,
+    operation: Option<&'a str>,
+    class: Option<&'a str>,
+    start_us: Option<&'a str>,
+    elapsed_us: Option<&'a str>,
+    rows: Option<&'a str>,
+    ok: Option<&'a str>,
 }
 
 fn observe(catalog: &RuntimeCatalog<'_>, metrics: &mut [Measured], line: &str) -> Result<()> {
     let Some((_, fields)) = line.split_once("inventory_timing: ") else {
         return Ok(());
     };
-    let field = |name: &str| {
-        fields
-            .split_ascii_whitespace()
-            .find_map(|part| part.strip_prefix(name))
-            .map(|v| v.trim_matches('"'))
-    };
-    let Some(kind @ ("attempt" | "derived_empty" | "listed_batch" | "page_commit")) =
-        field("kind=")
+    let fields = fields
+        .split_ascii_whitespace()
+        .filter_map(|part| part.split_once('='))
+        .fold(TraceFields::default(), |mut fields, (name, value)| {
+            let value = value.trim_matches('"');
+            match name {
+                "kind" if fields.kind.is_none() => fields.kind = Some(value),
+                "service" if fields.service.is_none() => fields.service = Some(value),
+                "operation" if fields.operation.is_none() => fields.operation = Some(value),
+                "class" if fields.class.is_none() => fields.class = Some(value),
+                "start_us" if fields.start_us.is_none() => fields.start_us = Some(value),
+                "elapsed_us" if fields.elapsed_us.is_none() => fields.elapsed_us = Some(value),
+                "rows" if fields.rows.is_none() => fields.rows = Some(value),
+                "ok" if fields.ok.is_none() => fields.ok = Some(value),
+                _ => {}
+            }
+            fields
+        });
+    let Some(kind @ ("attempt" | "derived_empty" | "listed_batch" | "page_commit")) = fields.kind
     else {
         return Ok(());
     };
-    let service = field("service=").context("missing trace service")?;
-    let operation = field("operation=").context("missing trace operation")?;
+    let service = fields.service.context("missing trace service")?;
+    let operation = fields.operation.context("missing trace operation")?;
     let Some(i) = catalog.plan_index(service, operation) else {
         return Ok(());
     };
     let sample = metrics.get_mut(i).context("unknown trace index")?;
-    let number =
-        |name| -> Result<u64> { Ok(field(name).context("missing timing field")?.parse()?) };
+    let number = |value: Option<&str>| -> Result<u64> {
+        Ok(value.context("missing timing field")?.parse()?)
+    };
     match kind {
         "attempt" => {
             sample.attempts = sample.attempts.saturating_add(1);
             sample.throttles = sample
                 .throttles
-                .saturating_add(u64::from(field("class=") == Some("throttled")));
-            let elapsed = number("elapsed_us=")?;
+                .saturating_add(u64::from(fields.class == Some("throttled")));
+            let elapsed = number(fields.elapsed_us)?;
             sample.attempt_us_sum = sample.attempt_us_sum.saturating_add(elapsed);
-            let end = number("start_us=")?
+            let start = number(fields.start_us)?;
+            let end = start
                 .checked_add(elapsed)
                 .context("invalid attempt timing")?;
-            sample.last_response_us = sample.last_response_us.max(end);
+            sample.first_attempt_us = minimum(sample.first_attempt_us, Some(start));
+            sample.last_response_us = maximum(sample.last_response_us, Some(end));
         }
-        "page_commit" if field("ok=") == Some("true") => {
-            sample.commit_us_sum = sample.commit_us_sum.saturating_add(number("elapsed_us=")?);
-            sample.committed_rows = sample.committed_rows.saturating_add(number("rows=")?);
+        "page_commit" if fields.ok == Some("true") => {
+            let elapsed = number(fields.elapsed_us)?;
+            let end = number(fields.start_us)?
+                .checked_add(elapsed)
+                .context("invalid page commit timing")?;
+            let rows = number(fields.rows)?;
+            sample.commit_us_sum = sample.commit_us_sum.saturating_add(elapsed);
+            sample.committed_rows = sample.committed_rows.saturating_add(rows);
+            sample.last_page_commit_us = maximum(sample.last_page_commit_us, Some(end));
+            if rows != 0 {
+                sample.first_row_commit_us = minimum(sample.first_row_commit_us, Some(end));
+                sample.last_row_commit_us = maximum(sample.last_row_commit_us, Some(end));
+                if end <= 12_000_000 {
+                    sample.rows_by_12s = sample.rows_by_12s.saturating_add(rows);
+                }
+            }
         }
         "page_commit" => {}
         _ => sample.derived = sample.derived.saturating_add(1),
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::io::Write;
+
+    fn trace_metrics<'a>(
+        catalog: &'a RuntimeCatalog<'_>,
+        lines: &[&str],
+    ) -> Result<TraceMetrics<'a>> {
+        let mut file = tempfile::NamedTempFile::new()?;
+        lines.iter().try_for_each(|line| writeln!(file, "{line}"))?;
+        read_trace(catalog, file.path())
+    }
+
+    fn metric<'a>(
+        trace: &'a TraceMetrics<'_>,
+        service: &str,
+        operation: &str,
+    ) -> Result<&'a Measured> {
+        let catalog = RuntimeCatalog::from_bytes(EMBEDDED)?;
+        let index = catalog
+            .plan_index(service, operation)
+            .context("missing test plan")?;
+        trace.operations.get(index).context("missing test metric")
+    }
+
+    #[test]
+    fn empty_success_and_failed_pages_count_only_acknowledged_rows() -> Result<()> {
+        let catalog = RuntimeCatalog::from_bytes(EMBEDDED)?;
+        let trace = trace_metrics(
+            &catalog,
+            &[
+                "inventory_timing: kind=\"attempt\" service=\"ec2\" operation=\"DescribeInstances\" start_us=100 elapsed_us=10 class=\"success\"",
+                "inventory_timing: kind=\"page_commit\" service=\"ec2\" operation=\"DescribeInstances\" start_us=200 elapsed_us=5 rows=0 ok=true",
+                "inventory_timing: kind=\"page_commit\" service=\"ec2\" operation=\"DescribeInstances\" start_us=300 elapsed_us=7 rows=8 ok=false",
+                "inventory_timing: kind=\"page_commit\" service=\"ec2\" operation=\"DescribeInstances\" start_us=400 elapsed_us=6 rows=3 ok=true",
+            ],
+        )?;
+        let measured = metric(&trace, "ec2", "DescribeInstances")?;
+        assert_eq!(measured.committed_rows, 3);
+        assert_eq!(measured.rows_by_12s, 3);
+        assert_eq!(measured.first_row_commit_us, Some(406));
+        assert_eq!(measured.last_row_commit_us, Some(406));
+        assert_eq!(measured.last_page_commit_us, Some(406));
+        Ok(())
+    }
+
+    #[test]
+    fn service_summary_merges_multiple_operations_without_changing_operation_metrics() -> Result<()>
+    {
+        let catalog = RuntimeCatalog::from_bytes(EMBEDDED)?;
+        let trace = trace_metrics(
+            &catalog,
+            &[
+                "inventory_timing: kind=\"attempt\" service=\"ec2\" operation=\"DescribeInstances\" start_us=100 elapsed_us=10 class=\"success\"",
+                "inventory_timing: kind=\"attempt\" service=\"ec2\" operation=\"DescribeVolumes\" start_us=300 elapsed_us=20 class=\"success\"",
+            ],
+        )?;
+        let service = trace.services.get("ec2").context("missing ec2 summary")?;
+        let ec2_operations = catalog
+            .plans()
+            .iter()
+            .filter(|plan| plan.service_name() == "ec2")
+            .count();
+        assert_eq!(service.callable_operations, u64::try_from(ec2_operations)?);
+        assert_eq!(service.metrics.attempts, 2);
+        assert_eq!(service.metrics.last_response_us, Some(320));
+        assert_eq!(
+            metric(&trace, "ec2", "DescribeInstances")?.last_response_us,
+            Some(110)
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn measured_unattempted_operations_have_zero_response_time() -> Result<()> {
+        let catalog = RuntimeCatalog::from_bytes(EMBEDDED)?;
+        let trace = trace_metrics(
+            &catalog,
+            &[
+                "inventory_timing: kind=\"attempt\" service=\"ec2\" operation=\"DescribeInstances\" start_us=100 elapsed_us=10 class=\"success\"",
+            ],
+        )?;
+        let plan = catalog
+            .lookup("ec2", "DescribeVolumes")
+            .context("missing plan")?;
+        let index = ExecutionIndex::build(&catalog)?;
+        let report = operation(
+            &index,
+            plan,
+            Some(metric(&trace, "ec2", "DescribeVolumes")?),
+        )?;
+        assert_eq!(
+            report
+                .get("measured")
+                .and_then(|value| value.get("last_response_us")),
+            Some(&Value::from(0))
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn summaries_use_offsets_not_trace_line_order_and_include_unattempted_services() -> Result<()> {
+        let catalog = RuntimeCatalog::from_bytes(EMBEDDED)?;
+        let trace = trace_metrics(
+            &catalog,
+            &[
+                "inventory_timing: kind=\"attempt\" service=\"ec2\" operation=\"DescribeInstances\" start_us=900 elapsed_us=20 class=\"success\"",
+                "inventory_timing: kind=\"attempt\" service=\"ec2\" operation=\"DescribeInstances\" start_us=100 elapsed_us=10 class=\"throttled\"",
+                "inventory_timing: kind=\"page_commit\" service=\"ec2\" operation=\"DescribeInstances\" start_us=12000000 elapsed_us=1 rows=4 ok=true",
+            ],
+        )?;
+        let ec2 = trace.services.get("ec2").context("missing ec2 summary")?;
+        assert_eq!(ec2.metrics.first_attempt_us, Some(100));
+        assert_eq!(ec2.metrics.last_response_us, Some(920));
+        assert_eq!(ec2.metrics.rows_by_12s, 0);
+        assert!(trace.services.iter().any(|(name, summary)| *name != "ec2"
+            && summary.callable_operations > 0
+            && summary.metrics.attempts == 0
+            && summary.metrics.last_response_us.is_none()));
+        Ok(())
+    }
+
+    #[test]
+    fn report_without_trace_marks_service_measurement_unavailable() -> Result<()> {
+        let report = report(None)?;
+        assert_eq!(report.get("services"), Some(&Value::Null));
+        let operation = report
+            .get("operations")
+            .and_then(Value::as_array)
+            .and_then(|items| items.first())
+            .context("missing operation")?;
+        assert_eq!(operation.get("measured"), Some(&Value::Null));
+        Ok(())
+    }
 }

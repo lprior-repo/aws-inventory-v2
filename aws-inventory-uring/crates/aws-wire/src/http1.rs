@@ -1,4 +1,3 @@
-
 use flate2::{Decompress, FlushDecompress, Status};
 use std::fmt;
 use std::io;
@@ -151,7 +150,10 @@ pub fn serialize_request_head(req: &Http1Request<'_>, out: &mut Vec<u8>) -> Resu
         } else if k.eq_ignore_ascii_case("content-length") {
             has_content_length = true;
         }
-        est = est.saturating_add(k.len()).saturating_add(v.len()).saturating_add(4);
+        est = est
+            .saturating_add(k.len())
+            .saturating_add(v.len())
+            .saturating_add(4);
     }
 
     try_reserve(out, est)?;
@@ -598,7 +600,9 @@ impl ChunkDecoder {
                 }
                 ChunkState::TrailerLf => {
                     if b != b'\n' {
-                        return Err(Http1Error::InvalidChunk("expected LF ending chunk trailers"));
+                        return Err(Http1Error::InvalidChunk(
+                            "expected LF ending chunk trailers",
+                        ));
                     }
                     self.state = ChunkState::Done;
                     break;
@@ -728,9 +732,7 @@ pub fn decompress_gzip(input: &[u8], out: &mut Vec<u8>) -> Result<(), Http1Error
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum DecodeProgress {
     NeedMore,
-    Complete {
-        consumed: usize,
-    },
+    Complete { consumed: usize },
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -882,10 +884,12 @@ impl Http1Decoder {
         match head.framing {
             BodyFraming::CloseDelimited => {
                 let end = self.read_buf.len();
-                let wire_body = self
-                    .read_buf
-                    .get(head.head_len..end)
-                    .ok_or(Http1Error::MalformedResponse("close-delimited slice invalid"))?;
+                let wire_body =
+                    self.read_buf
+                        .get(head.head_len..end)
+                        .ok_or(Http1Error::MalformedResponse(
+                            "close-delimited slice invalid",
+                        ))?;
                 if head.gzip && !wire_body.is_empty() {
                     self.gzip_decoder
                         .decompress_into(wire_body, &mut self.inflate_buf)?;
@@ -1001,7 +1005,9 @@ mod tests {
         serialize_request(&req, &mut buf).unwrap();
         let text = std::str::from_utf8(&buf).unwrap();
 
-        assert!(text.starts_with("POST /?Action=DescribeInstances&Version=2016-11-15 HTTP/1.1\r\n"));
+        assert!(
+            text.starts_with("POST /?Action=DescribeInstances&Version=2016-11-15 HTTP/1.1\r\n")
+        );
         assert!(text.contains("host: ec2.us-east-1.amazonaws.com\r\n"));
         assert!(text.contains("user-agent: aws-inv/2\r\n"));
         assert!(text.contains("accept-encoding: gzip\r\n"));
@@ -1063,7 +1069,12 @@ mod tests {
 
         let mut dec = Http1Decoder::new();
         let progress = dec.feed(&wire).unwrap();
-        assert_eq!(progress, DecodeProgress::Complete { consumed: wire.len() });
+        assert_eq!(
+            progress,
+            DecodeProgress::Complete {
+                consumed: wire.len()
+            }
+        );
         assert_eq!(dec.status(), 200);
         assert!(dec.keep_alive());
         assert_eq!(dec.meta().content_encoding(), Some("gzip"));
@@ -1080,7 +1091,12 @@ mod tests {
         wire2.extend_from_slice(&gz2);
 
         let progress2 = dec.feed(&wire2).unwrap();
-        assert_eq!(progress2, DecodeProgress::Complete { consumed: wire2.len() });
+        assert_eq!(
+            progress2,
+            DecodeProgress::Complete {
+                consumed: wire2.len()
+            }
+        );
         assert_eq!(dec.body(), payload2);
         assert_eq!(dec.meta().error_type(), Some("ThrottlingException"));
         assert_eq!(dec.meta().retry_after(), Some(3));

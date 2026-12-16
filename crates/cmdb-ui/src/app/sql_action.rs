@@ -1,0 +1,212 @@
+use super::*;
+use inventory_engine::sql::{
+    Bounds, MAX_SQL_BYTES, ReaderUrl, SqlResult, SqlValue, run_until_cancelled,
+};
+use std::thread::JoinHandle;
+use tokio::sync::oneshot;
+
+const DISPLAY_ROWS: usize = 24;
+const DISPLAY_COLUMNS: usize = 12;
+const DISPLAY_BYTES: usize = 16_384;
+
+#[derive(Default)]
+pub(super) struct SqlAction {
+    open: bool,
+    status: String,
+    output: String,
+    cancel: Option<oneshot::Sender<()>>,
+    task: Option<JoinHandle<Result<String, String>>>,
+}
+
+impl SqlAction {
+    pub(super) fn toggle(&mut self, cx: &mut Cx, ui: &WidgetRef) {
+        self.open = !self.open;
+        ui.view(cx, ids!(sql_panel)).set_visible(cx, self.open);
+        ui.view(cx, ids!(table_pane)).set_visible(cx, !self.open);
+        ui.button(cx, ids!(sql_toggle))
+            .set_text(cx, if self.open { "Close SQL" } else { "SQL" });
+    }
+
+    pub(super) fn start(&mut self, database: Option<&str>, sql: &str) {
+        if self.task.is_some() {
+            self.status = "A read is already running".to_owned();
+            return;
+        }
+        let Some(database) = database else {
+            self.status = "Configure an inventory database first".to_owned();
+            self.output.clear();
+            return;
+        };
+        if sql.trim().is_empty() {
+            self.status = "Enter a read-only query".to_owned();
+            self.output.clear();
+            return;
+        }
+        if sql.len() > MAX_SQL_BYTES {
+            self.status = "Query exceeds the 65,536-byte limit".to_owned();
+            self.output.clear();
+            return;
+        }
+        let (cancel, cancelled) = oneshot::channel();
+        let database = database.to_owned();
+        let sql = sql.to_owned();
+        self.output.clear();
+        match std::thread::Builder::new()
+            .name("cmdb-inventory-sql".to_owned())
+            .spawn(move || execute_query(&database, &sql, cancelled))
+        {
+            Ok(task) => {
+                self.status = "Checking reader access and running query…".to_owned();
+                self.cancel = Some(cancel);
+                self.task = Some(task);
+            }
+            Err(_) => self.status = "Could not start the SQL reader".to_owned(),
+        }
+    }
+
+    pub(super) fn is_open(&self) -> bool {
+        self.open
+    }
+    #[cfg(test)]
+    pub(super) fn is_idle(&self) -> bool {
+        self.task.is_none()
+    }
+
+    pub(super) fn sync(&self, cx: &mut Cx, ui: &WidgetRef) {
+        sync_sql_labels(cx, ui, &self.status, &self.output);
+    }
+
+    pub(super) fn invalidate(&mut self) {
+        self.cancel = None;
+        if self.task.is_some() || !self.output.is_empty() {
+            self.status = "Database changed · previous query discarded".to_owned();
+        } else {
+            self.status.clear();
+        }
+        self.output.clear();
+    }
+
+    pub(super) fn shutdown(&mut self) {
+        self.invalidate();
+        if let Some(task) = self.task.take()
+            && task.join().is_err()
+        {
+            tracing::warn!("SQL reader failed during shutdown");
+        }
+    }
+
+    pub(super) fn drain(&mut self, cx: &mut Cx, ui: &WidgetRef) {
+        let Some(task) = self.task.take_if(|task| task.is_finished()) else {
+            return;
+        };
+        let result = task.join();
+        if self.cancel.take().is_none() {
+            return;
+        }
+        let outcome =
+            result.unwrap_or_else(|_| Err("The SQL reader stopped without a result".to_owned()));
+        match outcome {
+            Ok(output) => {
+                self.status = "Read complete · results are read-only".to_owned();
+                self.output = output;
+            }
+            Err(error) => {
+                self.status = error;
+                self.output.clear();
+            }
+        }
+        sync_sql_labels(cx, ui, &self.status, &self.output);
+    }
+}
+
+fn execute_query(
+    database: &str,
+    sql: &str,
+    mut cancelled: oneshot::Receiver<()>,
+) -> Result<String, String> {
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .map_err(|_| "Could not start the SQL reader runtime".to_owned())?;
+    runtime.block_on(async {
+        let reader = tokio::select! {
+            biased;
+            _ = &mut cancelled => return Err("Query cancelled".to_owned()),
+            result = ReaderUrl::establish(database) => result.map_err(|error| error.to_string())?,
+        };
+        let result = run_until_cancelled(&reader, sql, Bounds::default(), async {
+            cancelled.await.unwrap_or_default()
+        })
+        .await;
+        reader.drain_cleanup().await;
+        result
+            .map(|rows| format_result(&rows))
+            .map_err(|error| error.to_string())
+    })
+}
+
+fn sync_sql_labels(cx: &mut Cx, ui: &WidgetRef, status: &str, output: &str) {
+    ui.label(cx, ids!(sql_status)).set_text(cx, status);
+    ui.label(cx, ids!(sql_results)).set_text(cx, output);
+}
+
+fn format_result(result: &SqlResult) -> String {
+    if result.rows.is_empty() {
+        return "No rows returned".to_owned();
+    }
+    let header = result
+        .columns
+        .iter()
+        .take(DISPLAY_COLUMNS)
+        .map(|column| bounded_text(column, 128))
+        .collect::<Vec<_>>()
+        .join(" | ");
+    let summary = format!(
+        "{} rows · {} columns · showing at most {DISPLAY_ROWS} rows and {DISPLAY_COLUMNS} columns",
+        result.rows.len(),
+        result.columns.len()
+    );
+    let mut output = result
+        .rows
+        .iter()
+        .take(DISPLAY_ROWS)
+        .map(|row| {
+            row.iter()
+                .take(DISPLAY_COLUMNS)
+                .map(display_value)
+                .collect::<Vec<_>>()
+                .join(" | ")
+        })
+        .fold(format!("{summary}\n{header}"), |mut output, row| {
+            output.push('\n');
+            output.push_str(&row);
+            output
+        });
+    if output.len() > DISPLAY_BYTES {
+        const PREFIX_BYTES: usize = DISPLAY_BYTES - '…'.len_utf8();
+        let end = output.floor_char_boundary(PREFIX_BYTES);
+        output.truncate(end);
+        output.push('…');
+    }
+    output
+}
+
+fn display_value(value: &SqlValue) -> String {
+    match value {
+        SqlValue::Null => "NULL".to_owned(),
+        SqlValue::Bool(value) => value.to_string(),
+        SqlValue::Int(value) => value.to_string(),
+        SqlValue::Real(value) => value.to_string(),
+        SqlValue::Text(value) | SqlValue::Json(value) => bounded_text(value, 128),
+        SqlValue::Bytes(value) => format!("<{} bytes>", value.len()),
+        SqlValue::Timestamp { seconds, micros } => format!("{seconds}.{micros:06}"),
+    }
+}
+
+fn bounded_text(value: &str, characters: usize) -> String {
+    let mut text = value.chars().take(characters).collect::<String>();
+    if value.chars().nth(characters).is_some() {
+        text.push('…');
+    }
+    text
+}

@@ -157,10 +157,11 @@ fn run_flux(
     fs::write(
         &wrapper,
         format!(
-            "#[path = {source:?}]\nmod claim_capacity;\n\
+            "pub mod execution {{\n\
+             #[path = {source:?}]\nmod claim_capacity;\n\
              pub fn guarded(concurrency: usize, before: usize) -> Option<u16> {{\n\
                  if {guard} {{ Some(claim_capacity::claim_limit(concurrency, before)) }} else {{ None }}\n\
-             }}\n"
+             }}\n}}\n"
         ),
     )?;
     let mut paths = vec![sysroot.join("bin")];

@@ -58,9 +58,14 @@ async fn harvest(
         let body = response(query, rows.len())?;
         let fields = request_fields(&cursor, plan, cap)?;
         let request = input::merge_input(&base, &fields)?;
-        let (page, _) =
-            crate::sdk_test_support::invoke_replay(catalog, plan, "us-east-1", &request, body.into_bytes())
-                .await?;
+        let (page, _) = crate::sdk_test_support::invoke_replay(
+            catalog,
+            plan,
+            "us-east-1",
+            &request,
+            body.into_bytes(),
+        )
+        .await?;
         rows.extend(crate::record::item_records(&page.record, plan.items())?);
         let Some(next) = cursor.next(plan.pagination(), &page.record, &page.headers, 200)? else {
             return Ok((rows, calls));

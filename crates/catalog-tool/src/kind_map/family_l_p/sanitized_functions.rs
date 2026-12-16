@@ -46,6 +46,13 @@ pub(super) const SOURCE: MappingSource<'static> = MappingSource {
             guard: None,
         },
         RelationMapping::selected_account_region(
+            "AWS::Lambda::Version",
+            "FunctionName",
+            "AWS::Lambda::Function",
+            "FunctionName",
+            "VERSION_OF",
+        ),
+        RelationMapping::selected_account_region(
             "AWS::ApiOnly::LambdaFunctionEventInvokeConfig",
             "FunctionArn",
             "AWS::Lambda::Function",

@@ -106,7 +106,8 @@ impl<'a, 'catalog> Scenario<'a, 'catalog> {
             Self::replay_body(plan)?,
         )])
         .await?;
-        let context = replay.context(region)
+        let context = replay
+            .context(region)
             .await?
             .with_exclusions(plan.excluded_members());
         crate::sdk_test_support::invoke(

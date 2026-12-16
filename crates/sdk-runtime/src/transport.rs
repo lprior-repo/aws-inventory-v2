@@ -167,7 +167,9 @@ where
     I::IntoIter: Send,
 {
     let names = hostnames.into_iter().filter_map(|hostname| {
-        hostname.parse::<hyper_util::client::legacy::connect::dns::Name>().ok()
+        hostname
+            .parse::<hyper_util::client::legacy::connect::dns::Name>()
+            .ok()
     });
     shared_resolver().prefetch(names)
 }

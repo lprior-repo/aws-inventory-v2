@@ -1,4 +1,3 @@
-
 #![forbid(unsafe_code)]
 #![deny(
     clippy::unwrap_used,
@@ -98,7 +97,10 @@ pub fn generate_service_module(service: &ServiceModel) -> Result<String, Codegen
         let op_lit = rust_string_literal(&op.name);
         let mod_name = &op.module_name;
         let _ = writeln!(out, "        {op_lit} => {{");
-        let _ = writeln!(out, "            let req = ops::{mod_name}::encode_request(input)?;");
+        let _ = writeln!(
+            out,
+            "            let req = ops::{mod_name}::encode_request(input)?;"
+        );
         let _ = writeln!(
             out,
             "            let body = ctx.execute(ENDPOINT_PREFIX, SIGNING_NAME, PROTOCOL, &req)?;"
@@ -139,10 +141,7 @@ pub fn generate_dispatch(
     );
     let _ = writeln!(out);
 
-    let _ = writeln!(
-        out,
-        "pub fn supports(service: &str, op: &str) -> bool {{"
-    );
+    let _ = writeln!(out, "pub fn supports(service: &str, op: &str) -> bool {{");
     let _ = writeln!(out, "    match service {{");
     for svc in services {
         let _ = writeln!(
@@ -216,9 +215,16 @@ pub fn generate_workspace(
     }
 
     parsed_services.sort_by(|a, b| {
-        let oa = published_order.get(a.catalog_name.as_str()).copied().unwrap_or(usize::MAX);
-        let ob = published_order.get(b.catalog_name.as_str()).copied().unwrap_or(usize::MAX);
-        oa.cmp(&ob).then_with(|| a.catalog_name.cmp(&b.catalog_name))
+        let oa = published_order
+            .get(a.catalog_name.as_str())
+            .copied()
+            .unwrap_or(usize::MAX);
+        let ob = published_order
+            .get(b.catalog_name.as_str())
+            .copied()
+            .unwrap_or(usize::MAX);
+        oa.cmp(&ob)
+            .then_with(|| a.catalog_name.cmp(&b.catalog_name))
     });
 
     let mut files = Vec::with_capacity(parsed_services.len().saturating_add(2));
@@ -638,7 +644,9 @@ mod tests {
         assert!(code.contains("use aws_wire::json::JsonCursor;"));
         assert!(code.contains("req.path.push_str(\"/2015-03-31/functions/\")"));
         assert!(code.contains("push_uri_segment(&mut req.path, label_val)"));
-        assert!(code.contains("push_query_pair(&mut req.query, &mut has_query, \"Qualifier\", val)"));
+        assert!(
+            code.contains("push_query_pair(&mut req.query, &mut has_query, \"Qualifier\", val)")
+        );
         assert!(code.contains("req.push_header(\"x-amz-request-tag\", val)"));
         assert!(code.contains("cursor.open_fixed(b\"{\")?"));
         assert!(code.contains("cursor.close_fixed(b\"}\")?"));
@@ -655,7 +663,9 @@ mod tests {
 
         assert!(code.contains("pub mod describe_log_groups"));
         assert!(code.contains("X_AMZ_TARGET: &str = \"Logs_20140328.DescribeLogGroups\""));
-        assert!(code.contains("req.push_header(\"x-amz-target\", \"Logs_20140328.DescribeLogGroups\")"));
+        assert!(
+            code.contains("req.push_header(\"x-amz-target\", \"Logs_20140328.DescribeLogGroups\")")
+        );
         assert!(code.contains("req.push_header(\"content-type\", \"application/x-amz-json-1.1\")"));
         assert!(code.contains("aws_wire::json::write_str(&mut req.body, val)"));
         assert!(code.contains("aws_wire::json::write_i64(&mut req.body, val)"));
@@ -696,8 +706,13 @@ mod tests {
         assert_eq!(s3.protocol, Protocol::RestXml);
         let s3_code = generate_service_module(&s3)?;
         assert!(s3_code.contains("push_uri_segment(&mut req.path, label_val)"));
-        assert!(s3_code.contains("push_query_pair(&mut req.query, &mut has_query, \"list-type\", \"2\")"));
-        assert!(s3_code.contains("push_query_pair(&mut req.query, &mut has_query, \"prefix\", val)"));
+        assert!(
+            s3_code
+                .contains("push_query_pair(&mut req.query, &mut has_query, \"list-type\", \"2\")")
+        );
+        assert!(
+            s3_code.contains("push_query_pair(&mut req.query, &mut has_query, \"prefix\", val)")
+        );
         Ok(())
     }
 
@@ -728,14 +743,42 @@ cloudwatch\taws-sdk-cloudwatch\t1.129.0
             .find(|f| f.path == std::path::Path::new("dispatch.rs"))
             .ok_or_else(|| CodegenError::EmitError("missing dispatch.rs".to_owned()))?;
 
-        assert!(dispatch.contents.contains("pub fn supports(service: &str, op: &str) -> bool"));
+        assert!(
+            dispatch
+                .contents
+                .contains("pub fn supports(service: &str, op: &str) -> bool")
+        );
         assert!(dispatch.contents.contains("pub fn invoke("));
-        assert!(dispatch.contents.contains("\"ec2\" => services::ec2::supports(op)"));
-        assert!(dispatch.contents.contains("\"lambda\" => services::lambda::supports(op)"));
-        assert!(dispatch.contents.contains("\"logs\" => services::logs::supports(op)"));
-        assert!(dispatch.contents.contains("\"cloudwatch\" => services::cloudwatch::supports(op)"));
-        assert!(dispatch.contents.contains("pub const SERVICE_COUNT: usize = 4;"));
-        assert!(dispatch.contents.contains("pub const OPERATION_COUNT: usize = 4;"));
+        assert!(
+            dispatch
+                .contents
+                .contains("\"ec2\" => services::ec2::supports(op)")
+        );
+        assert!(
+            dispatch
+                .contents
+                .contains("\"lambda\" => services::lambda::supports(op)")
+        );
+        assert!(
+            dispatch
+                .contents
+                .contains("\"logs\" => services::logs::supports(op)")
+        );
+        assert!(
+            dispatch
+                .contents
+                .contains("\"cloudwatch\" => services::cloudwatch::supports(op)")
+        );
+        assert!(
+            dispatch
+                .contents
+                .contains("pub const SERVICE_COUNT: usize = 4;")
+        );
+        assert!(
+            dispatch
+                .contents
+                .contains("pub const OPERATION_COUNT: usize = 4;")
+        );
         assert!(!dispatch.contents.contains("aws-sdk-"));
         assert!(!dispatch.contents.contains("aws_sdk_"));
         Ok(())

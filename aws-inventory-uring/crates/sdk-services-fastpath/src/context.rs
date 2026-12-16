@@ -233,7 +233,8 @@ impl FastContext {
         let idx = shard_index_for_host(host, self.shared.shards.len());
         match self.shared.shards.get(idx) {
             Some(shard) => shard,
-            None => {
+            None =>
+            {
                 #[allow(clippy::indexing_slicing)]
                 &self.shared.shards[0]
             }
@@ -301,9 +302,7 @@ impl FastContext {
 
     pub fn record_successful_api_latency(&self, _service: &str, elapsed: Duration) {
         let elapsed_ns = u64::try_from(elapsed.as_nanos()).unwrap_or(u64::MAX);
-        self.shared
-            .successful_calls
-            .fetch_add(1, Ordering::Relaxed);
+        self.shared.successful_calls.fetch_add(1, Ordering::Relaxed);
         self.shared
             .total_successful_latency_ns
             .fetch_add(elapsed_ns, Ordering::Relaxed);

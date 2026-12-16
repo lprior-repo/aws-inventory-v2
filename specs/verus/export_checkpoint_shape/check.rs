@@ -119,7 +119,7 @@ fn main() {
     let mut count = 0;
     for (complete, has_next, outcomes) in [
         (false, false, [true, false, false]),
-        (false, true, [true, true, true]),
+        (false, true, [false, true, true]),
         (true, false, [true, true, true]),
         (true, true, [false, false, false]),
     ] {
@@ -223,23 +223,26 @@ fn check(repo: &Path) -> Checked<()> {
         return Err(format!("actual checkpoint shape guard was not verified\n{v}\n{f}").into());
     }
     println!("12 native shape cases; Verus and Flux verified the actual source");
-    for (name, old, new) in [
+    const BODY: &str = "    has_next == (!complete && rows > 0)\n}";
+    for (name, replacement) in [
         (
             "missing_next",
-            "&& (complete || rows == 0 || has_next)",
-            "&& (complete || rows == 0 || has_next || !has_next)",
+            "    !has_next || (!complete && rows > 0)\n}",
         ),
         (
             "complete_with_next",
-            "!(complete && has_next) &&",
-            "(complete || !complete) &&",
+            "    complete || has_next == (rows > 0)\n}",
+        ),
+        (
+            "header_with_next",
+            "    has_next == (!complete && rows > 0) || (!complete && rows == 0)\n}",
         ),
     ] {
-        if original.matches(old).count() != 1 {
+        if original.matches(BODY).count() != 1 {
             return Err(format!("exact mutation site changed: {name}").into());
         }
         let mutant = work.join(format!("{name}.rs"));
-        fs::write(&mutant, original.replacen(old, new, 1))?;
+        fs::write(&mutant, original.replacen(BODY, replacement, 1))?;
         let (v, f) = tools.verify(work, &mutant, 1)?;
         if !v.contains("postcondition not satisfied")
             || !f.contains("a postcondition cannot be proved")

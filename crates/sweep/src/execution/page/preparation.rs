@@ -90,10 +90,25 @@ fn request_fields(
 }
 
 impl Prepared {
+    pub(super) fn schedule(
+        &self,
+        context: &RuntimeContext<'_, '_, impl CredentialSource, impl InventoryStore>,
+        plan: &CallablePlan<'_>,
+    ) -> crate::call::Schedule {
+        crate::call::Schedule::new(
+            context.account.as_str(),
+            &self.scope,
+            plan,
+            self.class,
+            context.bootstrap.config.endpoint.is_none(),
+        )
+    }
+
     pub(super) async fn send(
         &self,
         context: &RuntimeContext<'_, '_, impl CredentialSource, impl InventoryStore>,
         plan: &CallablePlan<'_>,
+        schedule: crate::call::Schedule,
     ) -> Result<(crate::call::DecodedResponse, Record), SweepError> {
         crate::call::Call {
             services: context.bootstrap.services.as_ref(),
@@ -109,7 +124,7 @@ impl Prepared {
             account: context.account.as_str(),
             scope: &self.scope,
         }
-        .run_page(self.class)
+        .run_page(schedule)
         .await
     }
 }

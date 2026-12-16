@@ -60,7 +60,9 @@ async fn sdk_response(
     let context = resources.runtime(catalog, &scenario.store, &progress)?;
     let prepared =
         page::preparation::prepare(&context, lease, plan, &cursor::Cursor::default()).await?;
-    let (response, _) = prepared.send(&context, plan).await?;
+    let (response, _) = prepared
+        .send(&context, plan, prepared.schedule(&context, plan))
+        .await?;
     Ok(response)
 }
 

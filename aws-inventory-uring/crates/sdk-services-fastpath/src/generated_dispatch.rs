@@ -1,4 +1,3 @@
-
 use aws_wire::error::AwsProtocol;
 
 pub const GENERATED_OP_COUNT: usize = 2417;

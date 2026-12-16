@@ -662,7 +662,10 @@ impl App {
         );
         self.ui
             .view(cx, ids!(table_pane))
-            .set_visible(cx, mode == ViewMode::Table);
+            .set_visible(cx, mode == ViewMode::Table && !self.sql_action.is_open());
+        self.ui
+            .view(cx, ids!(sql_panel))
+            .set_visible(cx, mode == ViewMode::Table && self.sql_action.is_open());
         self.ui
             .view(cx, ids!(graph_pane))
             .set_visible(cx, mode == ViewMode::Graph);

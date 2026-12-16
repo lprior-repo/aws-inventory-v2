@@ -436,7 +436,6 @@ fn canonical_status_reason(status: u16) -> Option<&'static str> {
     }
 }
 
-
 struct HeaderInfo {
     error_types: [Option<String>; 2],
     amz_retry_after_ms: Option<u64>,
@@ -507,7 +506,6 @@ where
     info
 }
 
-
 #[derive(Default)]
 struct ParsedBody {
     code: Option<String>,
@@ -544,7 +542,6 @@ fn unmodeled_route_error(status: u16, body: &[u8]) -> Option<(&'static str, &'st
     }
 }
 
-
 const MAX_NESTING_DEPTH: usize = 64;
 
 fn parse_json_error_body(status: u16, body: &[u8]) -> ParsedBody {
@@ -562,7 +559,10 @@ fn parse_json_error_body(status: u16, body: &[u8]) -> ParsedBody {
 }
 
 fn parse_json_object_fields(status: u16, input: &[u8]) -> Option<ParsedBody> {
-    let mut cursor = JsonCursor { data: input, pos: 0 };
+    let mut cursor = JsonCursor {
+        data: input,
+        pos: 0,
+    };
     cursor.skip_ws();
     if cursor.peek() != Some(b'{') {
         return None;
@@ -849,7 +849,6 @@ impl<'a> JsonCursor<'a> {
     }
 }
 
-
 fn parse_xml_error_body(status: u16, body: &[u8]) -> ParsedBody {
     if let Some((code, message)) = unmodeled_route_error(status, body.trim_ascii()) {
         return ParsedBody {
@@ -1010,7 +1009,6 @@ fn decode_xml_entity(entity: &str) -> Option<char> {
     }
 }
 
-
 fn parse_cbor_error_body(status: u16, body: &[u8]) -> ParsedBody {
     if let Some(parsed) = parse_cbor_map_fields(body) {
         return parsed;
@@ -1029,7 +1027,10 @@ fn parse_cbor_error_body(status: u16, body: &[u8]) -> ParsedBody {
 }
 
 fn parse_cbor_map_fields(input: &[u8]) -> Option<ParsedBody> {
-    let mut cursor = CborCursor { data: input, pos: 0 };
+    let mut cursor = CborCursor {
+        data: input,
+        pos: 0,
+    };
     let initial = cursor.next_byte()?;
     let major = initial >> 5;
     let ai = initial & 0x1f;
@@ -1266,7 +1267,6 @@ impl<'a> CborCursor<'a> {
     }
 }
 
-
 fn parse_imf_fixdate(s: &str) -> Option<SystemTime> {
     let (_dow, rest) = s.split_once(',')?;
     let mut parts = rest.split_ascii_whitespace();
@@ -1403,7 +1403,6 @@ fn datetime_to_system_time(
     UNIX_EPOCH.checked_add(Duration::from_secs(secs))
 }
 
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1462,13 +1461,19 @@ mod tests {
             Some("com.amazonaws.dynamodb.v20120810#ProvisionedThroughputExceededException")
         );
         assert!(!header_body_codes_disagree(&err));
-        assert!(err.to_string().starts_with("AWS service failure: Throttle ("));
+        assert!(
+            err.to_string()
+                .starts_with("AWS service failure: Throttle (")
+        );
     }
 
     #[test]
     fn x_amzn_errortype_header_fallback_and_disagreement_detection() {
         let body = br#"{"message": "Rate exceeded"}"#;
-        let headers = [("x-amzn-errortype", "ThrottlingException:http://internal.amazon.com/")];
+        let headers = [(
+            "x-amzn-errortype",
+            "ThrottlingException:http://internal.amazon.com/",
+        )];
         let err = classify_http_error(429, &headers, body, AwsProtocol::RestJson1);
         assert_eq!(err.kind, WireErrorKind::Throttled);
         assert_eq!(
@@ -1477,16 +1482,22 @@ mod tests {
         );
         assert!(!err.header_body_codes_disagree());
 
-        let body_match = br#"{"__type": "com.amazonaws.kms#AccessDeniedException", "Message": "no"}"#;
+        let body_match =
+            br#"{"__type": "com.amazonaws.kms#AccessDeniedException", "Message": "no"}"#;
         let headers_match = [("X-Amzn-ErrorType", "AccessDeniedException:details")];
-        let err_match = classify_http_error(400, &headers_match, body_match, AwsProtocol::AwsJson1_1);
+        let err_match =
+            classify_http_error(400, &headers_match, body_match, AwsProtocol::AwsJson1_1);
         assert_eq!(err_match.kind, WireErrorKind::Denied);
         assert!(!err_match.header_body_codes_disagree());
 
         let body_mismatch = br#"{"code": "InternalFailure", "message": "boom"}"#;
         let headers_mismatch = [("x-amzn-errortype", "ThrottlingException")];
-        let err_mismatch =
-            classify_http_error(500, &headers_mismatch, body_mismatch, AwsProtocol::RestJson1);
+        let err_mismatch = classify_http_error(
+            500,
+            &headers_mismatch,
+            body_mismatch,
+            AwsProtocol::RestJson1,
+        );
         assert!(err_mismatch.header_body_codes_disagree());
         assert!(header_body_codes_disagree(&err_mismatch));
         assert_eq!(err_mismatch.service_code(), Some("InternalFailure"));
@@ -1602,7 +1613,9 @@ mod tests {
         assert_eq!(err.kind, WireErrorKind::UnsupportedType);
         assert_eq!(err.service_code(), Some("UnknownOperationException"));
 
-        assert!(is_name_resolution_message("failed to lookup address: NXDOMAIN"));
+        assert!(is_name_resolution_message(
+            "failed to lookup address: NXDOMAIN"
+        ));
         assert!(!is_name_resolution_message("connection reset by peer"));
     }
 

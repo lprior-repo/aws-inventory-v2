@@ -146,6 +146,11 @@ when resuming.
 `listed_requests` for a fresh standalone sweep. The latter assumes the listing
 supplies all eligible rows. Use `--trace PATH` with an `inventory_timing` text
 trace to see actual attempts, throttles and committed rows alongside estimates.
+The `services` array includes every catalog service, even those with zero
+attempts. Times are microseconds from the trace origin. `rows_by_12s` counts
+acknowledged row writes, including updates, not distinct resources. An empty
+page can advance `last_page_commit_us` without changing `last_row_commit_us`.
+Without a trace, `services` is null.
 
 A fresh sweep can reuse EventBridge rule and bus listings instead of fetching
 each detail record. It skips Step Functions alias discovery only after a

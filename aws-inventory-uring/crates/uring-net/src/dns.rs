@@ -1,4 +1,3 @@
-
 use std::collections::HashMap;
 use std::fmt;
 use std::io;
@@ -131,9 +130,10 @@ impl DnsError {
         match self {
             Self::Io { kind, message } => io::Error::new(kind, message),
             Self::Timeout => io::Error::new(io::ErrorKind::TimedOut, "DNS query timed out"),
-            Self::InvalidName(name) => {
-                io::Error::new(io::ErrorKind::InvalidInput, format!("invalid DNS name: {name}"))
-            }
+            Self::InvalidName(name) => io::Error::new(
+                io::ErrorKind::InvalidInput,
+                format!("invalid DNS name: {name}"),
+            ),
             other => io::Error::other(other.to_string()),
         }
     }
@@ -212,11 +212,7 @@ impl ResolvConfig {
         let mut attempts = DEFAULT_ATTEMPTS;
 
         for raw_line in contents.lines() {
-            let line = raw_line
-                .split(['#', ';'])
-                .next()
-                .unwrap_or("")
-                .trim();
+            let line = raw_line.split(['#', ';']).next().unwrap_or("").trim();
             if line.is_empty() {
                 continue;
             }
@@ -265,9 +261,8 @@ impl ResolvConfig {
                             .strip_prefix("timeout:")
                             .and_then(|val| val.parse::<u64>().ok())
                         {
-                            timeout = Duration::from_secs(
-                                secs.clamp(MIN_TIMEOUT_SECS, MAX_TIMEOUT_SECS),
-                            );
+                            timeout =
+                                Duration::from_secs(secs.clamp(MIN_TIMEOUT_SECS, MAX_TIMEOUT_SECS));
                         } else if let Some(parsed) = opt
                             .strip_prefix("attempts:")
                             .and_then(|val| val.parse::<usize>().ok())
@@ -428,7 +423,9 @@ fn skip_name(packet: &[u8], start: usize) -> Result<usize, DnsError> {
             }
             let ptr = usize::from(u16::from_be_bytes([len_byte & 0x3F, next_byte]));
             if ptr >= packet.len() {
-                return Err(DnsError::MalformedPacket("compression pointer out of bounds"));
+                return Err(DnsError::MalformedPacket(
+                    "compression pointer out of bounds",
+                ));
             }
             pos = ptr;
             jumps = jumps.saturating_add(1);
@@ -459,7 +456,9 @@ fn parse_soa_minimum(packet: &[u8], rdata_start: usize, rdata_end: usize) -> Opt
 
 pub fn parse_response(packet: &[u8], expected_id: u16) -> Result<ParsedResponse, DnsError> {
     if packet.len() < HEADER_LEN {
-        return Err(DnsError::MalformedPacket("packet shorter than 12-byte header"));
+        return Err(DnsError::MalformedPacket(
+            "packet shorter than 12-byte header",
+        ));
     }
     let id = read_u16(packet, 0)?;
     if id != expected_id {
@@ -467,7 +466,9 @@ pub fn parse_response(packet: &[u8], expected_id: u16) -> Result<ParsedResponse,
     }
     let flags = read_u16(packet, 2)?;
     if (flags & 0x8000) == 0 {
-        return Err(DnsError::MalformedPacket("packet is a query, not a response"));
+        return Err(DnsError::MalformedPacket(
+            "packet is a query, not a response",
+        ));
     }
     let truncated = (flags & 0x0200) != 0;
     let rcode = u8::try_from(flags & 0x000F).unwrap_or(RCODE_SERVFAIL);
@@ -961,10 +962,7 @@ impl DnsResolver {
         list
     }
 
-    async fn query_both(
-        &self,
-        name: &str,
-    ) -> Result<(Arc<[IpAddr]>, Duration), QueryOutcome> {
+    async fn query_both(&self, name: &str) -> Result<(Arc<[IpAddr]>, Duration), QueryOutcome> {
         let (a_res, aaaa_res) = tokio::join!(
             self.query_single_type(name, TYPE_A),
             self.query_single_type(name, TYPE_AAAA),
@@ -1034,11 +1032,7 @@ impl DnsResolver {
         ))
     }
 
-    async fn query_single_type(
-        &self,
-        name: &str,
-        qtype: u16,
-    ) -> Result<ParsedResponse, DnsError> {
+    async fn query_single_type(&self, name: &str, qtype: u16) -> Result<ParsedResponse, DnsError> {
         let mut last_err = DnsError::Timeout;
         for _attempt in 0..self.config.attempts {
             for &nameserver in &self.config.nameservers {
@@ -1310,7 +1304,10 @@ mod tests {
                 addr.ips().len() == 2,
                 "expected both IPv4 and IPv6 addresses",
             )?;
-            ensure(addr.ttl() == Duration::from_secs(30), "TTL should be min(30, 60)")?;
+            ensure(
+                addr.ttl() == Duration::from_secs(30),
+                "TTL should be min(30, 60)",
+            )?;
         }
 
         let count_after_burst = query_count.load(Ordering::Relaxed);
@@ -1432,16 +1429,31 @@ mod tests {
         );
         let _ = cache.insert_negative("neg.test", true, Some(Duration::from_secs(3)), now);
 
-        ensure(cache.get("pos.test", now).is_some(), "positive hit expected")?;
-        ensure(cache.get("neg.test", now).is_some(), "negative hit expected")?;
+        ensure(
+            cache.get("pos.test", now).is_some(),
+            "positive hit expected",
+        )?;
+        ensure(
+            cache.get("neg.test", now).is_some(),
+            "negative hit expected",
+        )?;
 
         tokio::time::advance(Duration::from_secs(4)).await;
         let t4 = Instant::now();
-        ensure(cache.get("pos.test", t4).is_some(), "positive should still be live")?;
-        ensure(cache.get("neg.test", t4).is_none(), "negative should be expired")?;
+        ensure(
+            cache.get("pos.test", t4).is_some(),
+            "positive should still be live",
+        )?;
+        ensure(
+            cache.get("neg.test", t4).is_none(),
+            "negative should be expired",
+        )?;
 
         tokio::time::advance(Duration::from_secs(2)).await;
         let t6 = Instant::now();
-        ensure(cache.get("pos.test", t6).is_none(), "positive should be expired")
+        ensure(
+            cache.get("pos.test", t6).is_none(),
+            "positive should be expired",
+        )
     }
 }

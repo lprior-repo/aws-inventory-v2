@@ -2159,6 +2159,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "inventory-assessment"
+version = "0.6.0"
+dependencies = [
+ "inventory-core",
+ "inventory-fleet-core",
+ "minicbor",
+ "proptest",
+ "sha2 0.11.1",
+ "thiserror",
+]
+
+[[package]]
 name = "inventory-aws"
 version = "0.6.0"
 dependencies = [

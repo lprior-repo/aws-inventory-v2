@@ -14,27 +14,39 @@ pub struct SqlResult {
 
 #[tracing::instrument(skip_all)]
 pub async fn run(reader: &ReaderUrl, sql: &str, bounds: Bounds) -> Result<SqlResult, SqlError> {
+    run_until_cancelled(reader, sql, bounds, std::future::pending()).await
+}
+
+#[tracing::instrument(skip_all)]
+pub async fn run_until_cancelled(
+    reader: &ReaderUrl,
+    sql: &str,
+    bounds: Bounds,
+    cancelled: impl Future<Output = ()>,
+) -> Result<SqlResult, SqlError> {
     validate(sql)?;
     bounds.validate()?;
-    let (mut connection, backend) = reader.connect().await?;
+    tokio::pin!(cancelled);
+    let (mut connection, backend) = tokio::select! {
+        biased;
+        () = &mut cancelled => return Err(SqlError::Cancelled),
+        connected = reader.connect() => connected?,
+    };
     let mut guard = TerminateOnDrop {
         reader,
-        runtime: tokio::runtime::Handle::current(),
         backend,
+        runtime: tokio::runtime::Handle::current(),
         armed: true,
     };
     let server_millis = bounds.millis;
     #[cfg(test)]
     let server_millis = reader.server_millis.unwrap_or(server_millis);
-    let result = execute(
-        &mut connection,
-        sql,
-        bounds,
-        server_millis,
-        reader.namespace.schema(),
-    )
-    .await;
-    if matches!(result, Err(SqlError::Timeout)) {
+    let result = tokio::select! {
+        biased;
+        () = &mut cancelled => Err(SqlError::Cancelled),
+        result = execute(&mut connection, sql, bounds, server_millis, reader.namespace.schema()) => result,
+    };
+    if matches!(result, Err(SqlError::Cancelled | SqlError::Timeout)) {
         reader.terminate(&backend).await?;
         guard.armed = false;
         return result;
@@ -47,23 +59,16 @@ pub async fn run(reader: &ReaderUrl, sql: &str, bounds: Bounds) -> Result<SqlRes
 
 struct TerminateOnDrop<'a> {
     reader: &'a ReaderUrl,
-    runtime: tokio::runtime::Handle,
     backend: Backend,
+    runtime: tokio::runtime::Handle,
     armed: bool,
 }
 
 impl Drop for TerminateOnDrop<'_> {
     fn drop(&mut self) {
-        if !self.armed {
-            return;
+        if self.armed {
+            self.reader.abandon(self.backend, &self.runtime);
         }
-        let reader = self.reader.clone();
-        let backend = self.backend;
-        self.runtime.spawn(async move {
-            if let Err(error) = reader.terminate(&backend).await {
-                tracing::warn!(pid = backend.pid, %error, "failed to terminate abandoned reader backend");
-            }
-        });
     }
 }
 

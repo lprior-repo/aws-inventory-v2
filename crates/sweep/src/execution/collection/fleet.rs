@@ -30,7 +30,7 @@ pub(in crate::execution) async fn collect_shared(
         bulk_lambda: None,
         lambda_versions: None,
         evidence: evidence::Evidence::default(),
-        lead_floor: Default::default(),
+        lead_roots: Default::default(),
         page_slots: Some(&shared.pages),
         progress,
     };

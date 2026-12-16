@@ -159,7 +159,8 @@ async fn ec2_page(
         ReplayResponse::new(http::StatusCode::OK, headers, terminal.as_slice()),
     ];
     let mut replay = SdkReplay::new(responses).await?;
-    let context = replay.context("us-east-1")
+    let context = replay
+        .context("us-east-1")
         .await?
         .with_exclusions(plan.excluded_members());
     let base = crate::input::root_bindings(plan, None, None)?;
@@ -482,7 +483,8 @@ async fn apprunner_pages(
         )?,
     ];
     let mut replay = SdkReplay::new(responses).await?;
-    let context = replay.context("us-east-1")
+    let context = replay
+        .context("us-east-1")
         .await?
         .with_exclusions(plan.excluded_members());
     let base = crate::input::root_bindings(plan, None, None)?;

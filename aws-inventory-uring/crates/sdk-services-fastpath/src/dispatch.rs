@@ -256,7 +256,11 @@ pub fn encode_request(op: HotPathOp, input: &Value) -> Result<EncodedRequest, Sd
             if method == Method::GET {
                 let query = encode_rest_query_params(input)?;
                 if !query.is_empty() {
-                    let sep = if path_and_query.contains('?') { '&' } else { '?' };
+                    let sep = if path_and_query.contains('?') {
+                        '&'
+                    } else {
+                        '?'
+                    };
                     path_and_query.push(sep);
                     path_and_query.push_str(&query);
                 }
@@ -277,7 +281,11 @@ pub fn encode_request(op: HotPathOp, input: &Value) -> Result<EncodedRequest, Sd
             if method == Method::GET {
                 let query = encode_rest_query_params(input)?;
                 if !query.is_empty() {
-                    let sep = if path_and_query.contains('?') { '&' } else { '?' };
+                    let sep = if path_and_query.contains('?') {
+                        '&'
+                    } else {
+                        '?'
+                    };
                     path_and_query.push(sep);
                     path_and_query.push_str(&query);
                 }
@@ -367,7 +375,11 @@ fn resolve_endpoint(
 fn collect_header_pairs(headers: &HeaderMap) -> Vec<(String, String)> {
     headers
         .iter()
-        .filter_map(|(k, v)| v.to_str().ok().map(|s| (k.as_str().to_owned(), s.to_owned())))
+        .filter_map(|(k, v)| {
+            v.to_str()
+                .ok()
+                .map(|s| (k.as_str().to_owned(), s.to_owned()))
+        })
         .collect()
 }
 
@@ -442,8 +454,8 @@ fn decode_hot_response(
     protocol: WireProtocol,
     wire_response: aws_wire::pool::WireResponse,
 ) -> Result<FastPage, SdkServiceError> {
-    let status = StatusCode::from_u16(wire_response.status)
-        .unwrap_or(StatusCode::INTERNAL_SERVER_ERROR);
+    let status =
+        StatusCode::from_u16(wire_response.status).unwrap_or(StatusCode::INTERNAL_SERVER_ERROR);
     let mut resp_headers = HeaderMap::new();
     for (name, value) in &wire_response.headers {
         if let (Ok(hn), Ok(hv)) = (
@@ -537,10 +549,13 @@ pub fn decode_wire_response(
     let decode_started = Instant::now();
     if !status.is_success() {
         let decode_ns = u64::try_from(decode_started.elapsed().as_nanos()).unwrap_or(u64::MAX);
-        return Err(
-            SdkServiceError::from_http_response(status, headers, body, AwsProtocol::from(protocol))
-                .with_decode_ns(Some(decode_ns)),
-        );
+        return Err(SdkServiceError::from_http_response(
+            status,
+            headers,
+            body,
+            AwsProtocol::from(protocol),
+        )
+        .with_decode_ns(Some(decode_ns)));
     }
 
     let record = match protocol {
@@ -566,10 +581,7 @@ pub fn decode_wire_response(
     Ok(FastPage::new(record, headers, http_version).with_decode_ns(Some(decode_ns)))
 }
 
-pub fn decode_json_to_jsonb_into(
-    body: &[u8],
-    out: &mut Vec<u8>,
-) -> Result<usize, SdkServiceError> {
+pub fn decode_json_to_jsonb_into(body: &[u8], out: &mut Vec<u8>) -> Result<usize, SdkServiceError> {
     if body.len() > DEFAULT_MAX_BODY_BYTES {
         return Err(SdkServiceError::internal(
             "response decode failure: JSON body exceeds maximum size",
@@ -596,10 +608,7 @@ pub fn decode_json_to_jsonb_into(
     Ok(out.len())
 }
 
-pub fn decode_xml_to_jsonb_into(
-    body: &[u8],
-    out: &mut Vec<u8>,
-) -> Result<usize, SdkServiceError> {
+pub fn decode_xml_to_jsonb_into(body: &[u8], out: &mut Vec<u8>) -> Result<usize, SdkServiceError> {
     if body.len() > DEFAULT_MAX_BODY_BYTES {
         return Err(SdkServiceError::internal(
             "response decode failure: XML body exceeds maximum size",
@@ -1168,7 +1177,14 @@ fn step_xml_emit(
             next_child,
             wrote_any,
         } => {
-            emit_object_field_step(next_child, wrote_any, nodes, out, unescape_scratch, emit_stack)?;
+            emit_object_field_step(
+                next_child,
+                wrote_any,
+                nodes,
+                out,
+                unescape_scratch,
+                emit_stack,
+            )?;
         }
         EmitFrame::ArrayItems {
             name_node,
@@ -1406,8 +1422,8 @@ fn encode_rest_query_params(input: &Value) -> Result<String, SdkServiceError> {
 fn percent_encode_into(input: &str, out: &mut String) {
     const HEX: &[u8; 16] = b"0123456789ABCDEF";
     for byte in input.bytes() {
-        let is_unreserved = byte.is_ascii_alphanumeric()
-            || matches!(byte, b'-' | b'_' | b'.' | b'~');
+        let is_unreserved =
+            byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_' | b'.' | b'~');
         if is_unreserved {
             out.push(char::from(byte));
         } else {
@@ -1538,7 +1554,10 @@ mod tests {
             ("sagemaker", "ListEndpoints"),
         ];
         for (service, op) in expected {
-            assert!(supports(service, op), "expected {service}:{op} to be supported");
+            assert!(
+                supports(service, op),
+                "expected {service}:{op} to be supported"
+            );
         }
         assert!(!supports("ec2", "NonExistentOp"));
         assert!(!supports("unknown-service", "ListThings"));
@@ -1571,7 +1590,9 @@ mod tests {
             assert!(encoded.is_ok());
             if let Ok(req) = encoded {
                 assert_eq!(
-                    req.headers.get("x-amz-target").and_then(|v| v.to_str().ok()),
+                    req.headers
+                        .get("x-amz-target")
+                        .and_then(|v| v.to_str().ok()),
                     Some("SageMaker.ListEndpoints")
                 );
                 assert_eq!(
@@ -1655,13 +1676,17 @@ mod tests {
 
     #[test]
     fn decode_json_to_jsonb_into_sanitizes_and_reuses_buffer() {
-        let raw = br#"  {"Endpoints":[{"Name":"ep-\u0000-1","Count":42,"Active":true,"Meta":null}]}  "#;
+        let raw =
+            br#"  {"Endpoints":[{"Name":"ep-\u0000-1","Count":42,"Active":true,"Meta":null}]}  "#;
         let mut out = Vec::new();
         let written = decode_json_to_jsonb_into(raw, &mut out).expect("decode json to jsonb");
         assert_eq!(written, out.len());
 
         let text = std::str::from_utf8(&out).expect("utf-8 jsonb");
-        assert!(!text.contains("\\u0000"), "NUL escape must be sanitized for PostgreSQL JSONB");
+        assert!(
+            !text.contains("\\u0000"),
+            "NUL escape must be sanitized for PostgreSQL JSONB"
+        );
         assert!(text.contains('\u{FFFD}'));
         let parsed: Value = serde_json::from_slice(&out).expect("valid JSONB");
         assert_eq!(parsed["Endpoints"][0]["Count"], serde_json::json!(42));

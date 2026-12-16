@@ -1,4 +1,3 @@
-
 #![forbid(unsafe_code)]
 #![allow(
     clippy::unwrap_used,
@@ -28,7 +27,6 @@ use sdk_services_fastpath::{
 };
 use uring_net::pacer::{DialGate, EPOCH, MIN_RATE};
 
-
 #[test]
 fn xml_decode_and_presence_parity_scalar_vs_simd() {
     let payload = br#"<?xml version="1.0" encoding="UTF-8"?>
@@ -43,7 +41,12 @@ fn xml_decode_and_presence_parity_scalar_vs_simd() {
     <nextToken>page&amp;token=&lt;2&gt;</nextToken>
 </DescribeInstancesResponse>"#;
 
-    let members: &[&[u8]] = &[b"requestId", b"reservationSet", b"nextToken", b"absentField"];
+    let members: &[&[u8]] = &[
+        b"requestId",
+        b"reservationSet",
+        b"nextToken",
+        b"absentField",
+    ];
 
     let scanned_mask = xml::scan_presence(payload, members, false).expect("xml scan_presence");
     assert!(scanned_mask.is_present(0), "requestId present");
@@ -160,7 +163,10 @@ fn json_decode_and_presence_parity_scalar_vs_simd() {
     assert_eq!(fns_s, reference["Functions"]);
     assert_eq!(marker_s, "marker-\"quoted\"-1");
     assert_eq!(fns_s, fns_v, "scalar and SIMD JSON arrays must match");
-    assert_eq!(marker_s, marker_v, "scalar and SIMD JSON strings must match");
+    assert_eq!(
+        marker_s, marker_v,
+        "scalar and SIMD JSON strings must match"
+    );
     assert_eq!(mask_s, scanned_mask);
     assert_eq!(mask_v, scanned_mask);
 }
@@ -223,7 +229,6 @@ fn cbor_decode_and_presence_parity_with_json_reference() {
     assert!(mask_a.is_present(2));
     assert!(!mask_a.is_present(3));
 }
-
 
 #[test]
 fn sigv4_signing_and_hpack_security_token_dynamic_indexing() {
@@ -364,7 +369,6 @@ fn sigv4_signing_and_hpack_security_token_dynamic_indexing() {
     );
 }
 
-
 #[test]
 fn dial_gate_halves_rate_on_slow_tcp_and_slow_tls_signals() {
     let wait_past_epoch = EPOCH + Duration::from_millis(30);
@@ -426,7 +430,6 @@ fn dial_gate_halves_rate_on_slow_tcp_and_slow_tls_signals() {
     );
 }
 
-
 #[test]
 fn wire_error_classification_parity_across_protocols_and_fastpath() {
     let now = UNIX_EPOCH + Duration::from_secs(1_765_700_000);
@@ -443,7 +446,11 @@ fn wire_error_classification_parity_across_protocols_and_fastpath() {
     );
     assert_eq!(json_throttled.kind, WireErrorKind::Throttled);
     assert!(json_throttled.is_retryable());
-    assert!(json_throttled.service_code().is_some_and(|c| c.ends_with("ThrottlingException")));
+    assert!(
+        json_throttled
+            .service_code()
+            .is_some_and(|c| c.ends_with("ThrottlingException"))
+    );
     assert_eq!(json_throttled.retry_after, Some(Duration::from_secs(5)));
     assert_eq!(json_throttled.request_id.as_deref(), Some("req-json-1"));
 
@@ -469,12 +476,19 @@ fn wire_error_classification_parity_across_protocols_and_fastpath() {
 
     let disagree = classify_http_error(
         429,
-        [("x-amzn-errortype", "ThrottlingException:http://internal.amazon.com/coral/")],
+        [(
+            "x-amzn-errortype",
+            "ThrottlingException:http://internal.amazon.com/coral/",
+        )],
         br#"{"code":"AccessDeniedException","message":"mismatched"}"#,
         AwsProtocol::RestJson1,
     );
     assert!(header_body_codes_disagree(&disagree));
-    assert!(disagree.header_code().is_some_and(|c| c.starts_with("ThrottlingException")));
+    assert!(
+        disagree
+            .header_code()
+            .is_some_and(|c| c.starts_with("ThrottlingException"))
+    );
     assert_eq!(disagree.kind, WireErrorKind::Throttled);
 
     assert_eq!(

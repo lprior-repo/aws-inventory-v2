@@ -83,7 +83,10 @@ async fn existing_output_is_checked_under_the_output_lock() -> TestResult {
         paths.lock_unpublished().await,
         Err(ReadError::OutputExists)
     ));
-    assert!(lock_path.is_file(), "export must acquire before checking output");
+    assert!(
+        lock_path.is_file(),
+        "export must acquire before checking output"
+    );
     let _fresh_lock = paths.lock().await?;
     assert_eq!(tokio::fs::read(&paths.output).await?, b"existing artifact");
     assert!(!paths.partial().exists() && !paths.checkpoint.exists());

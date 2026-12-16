@@ -7,7 +7,9 @@ pub mod generated_dispatch;
 
 use std::time::Duration;
 
-use aws_wire::error::{AwsProtocol, WireError, WireErrorKind, classify_http_error, normalized_code};
+use aws_wire::error::{
+    AwsProtocol, WireError, WireErrorKind, classify_http_error, normalized_code,
+};
 use http::{HeaderMap, StatusCode, Version};
 
 pub use context::{DEFAULT_MAX_BODY_BYTES, DEFAULT_TIMEOUT, FastContext, FastContextOptions};
@@ -161,7 +163,9 @@ impl SdkServiceError {
     }
 
     pub fn from_wire_error_with_headers(error: WireError, headers: HeaderMap) -> Self {
-        let status = error.status.and_then(|code| StatusCode::from_u16(code).ok());
+        let status = error
+            .status
+            .and_then(|code| StatusCode::from_u16(code).ok());
         let raw_service_msg = error.service_message().to_owned();
         let service_message = if raw_service_msg == error.message.as_ref() {
             None

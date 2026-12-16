@@ -137,7 +137,10 @@ mod version_tests {
     #[test]
     fn catalog_before_filter_binding_version_is_rejected_clearly() {
         let error = validate_version(7).err();
-        assert!(matches!(error, Some(RuntimeCatalogError::ExtensionVersion(7))));
+        assert!(matches!(
+            error,
+            Some(RuntimeCatalogError::ExtensionVersion(7))
+        ));
         assert_eq!(
             error.map(|error| error.to_string()),
             Some("unsupported runtime capability metadata version 7".to_owned())

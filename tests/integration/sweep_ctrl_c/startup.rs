@@ -226,9 +226,7 @@ async fn ensure_fresh_order(arrivals: &mut mpsc::Receiver<String>) -> Result<()>
     ensure_instance_collection(arrivals).await
 }
 
-pub(super) async fn ensure_resume_order(
-    arrivals: &mut mpsc::Receiver<String>,
-) -> Result<()> {
+pub(super) async fn ensure_resume_order(arrivals: &mut mpsc::Receiver<String>) -> Result<()> {
     ensure!(
         next_action(arrivals).await? == "GetCallerIdentity",
         "resume must call identity before region discovery"

@@ -1,6 +1,7 @@
 use super::SqlError;
 use sqlx::{Connection, PgConnection, postgres::PgConnectOptions};
 use std::{str::FromStr, time::Duration};
+use tokio_util::task::TaskTracker;
 
 const PRODUCT_SCHEMAS: [&str; 2] = ["inventory", "native_scan"];
 
@@ -59,6 +60,7 @@ impl Namespace {
 #[derive(Clone)]
 pub struct ReaderUrl {
     options: PgConnectOptions,
+    cleanup: TaskTracker,
     pub(super) namespace: Namespace,
     #[cfg(test)]
     pub(super) server_millis: Option<u64>,
@@ -83,6 +85,7 @@ impl ReaderUrl {
         let options = PgConnectOptions::from_str(url).map_err(|_| SqlError::InvalidUrl)?;
         let reader = Self {
             options,
+            cleanup: TaskTracker::new(),
             namespace,
             #[cfg(test)]
             server_millis: None,
@@ -137,6 +140,23 @@ impl ReaderUrl {
                 started_us: started,
             },
         ))
+    }
+
+    pub async fn drain_cleanup(&self) {
+        self.cleanup.close();
+        self.cleanup.wait().await;
+    }
+
+    pub(super) fn abandon(&self, backend: Backend, runtime: &tokio::runtime::Handle) {
+        let reader = self.clone();
+        self.cleanup.spawn_on(
+            async move {
+                if let Err(error) = reader.terminate(&backend).await {
+                    tracing::warn!(pid = backend.pid, %error, "failed to terminate abandoned reader backend");
+                }
+            },
+            runtime,
+        );
     }
 
     pub(super) async fn terminate(&self, backend: &Backend) -> Result<(), SqlError> {
