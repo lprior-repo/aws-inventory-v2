@@ -16,17 +16,24 @@ script_mod! {
                 let aa = max(abs(dFdx(distance)) + abs(dFdy(distance)), 0.001)
                 let coverage = clamp(0.5 - distance / aa, 0.0, 1.0)
                 let interior = clamp(0.5 - (distance + self.border_size) / aa, 0.0, 1.0)
-                let fill = Pal.premul(self.color)
+                let base_fill = Pal.premul(self.color)
                     .mix(Pal.premul(self.color_focus), self.focus)
                     .mix(Pal.premul(self.color_hover), self.hover)
                     .mix(Pal.premul(self.color_down), self.down)
                     .mix(Pal.premul(self.color_disabled), self.disabled)
+                // Hover light: white at 6% alpha at the top edge, fading to nothing at 60% height.
+                let sheen = vec4(1.0) * (0.06 * self.hover * (1.0 - clamp(self.pos.y / 0.6, 0.0, 1.0)))
+                let fill = sheen + base_fill * (1.0 - sheen.w)
                 let border = Pal.premul(self.border_color)
                     .mix(Pal.premul(self.border_color_focus), self.focus)
                     .mix(Pal.premul(self.border_color_hover), self.hover)
                     .mix(Pal.premul(self.border_color_down), self.down)
                     .mix(Pal.premul(self.border_color_disabled), self.disabled)
-                return fill * interior + border * (coverage - interior)
+                // Focus: a 1px brighter ring drawn inside the border, so the quad and the text never move.
+                let ring = clamp(0.5 - abs(distance + 1.5) / aa, 0.0, 1.0) * self.focus
+                let ring_colour = Pal.premul(mix(self.border_color_focus, vec4(1.0), 0.35)) * 0.7
+                let body = fill * interior + border * (coverage - interior)
+                return body + ring_colour * ring * interior * (1.0 - body.w)
             }
             border_color_focus: theme.color_focus
         }
