@@ -6,6 +6,7 @@
 pub mod budget;
 pub mod canvas;
 mod fold;
+pub mod history;
 mod model;
 mod paging;
 pub mod panel;

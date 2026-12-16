@@ -859,12 +859,26 @@ impl App {
     /// The next Back target. Once the explorer is shown, entries no longer drawn are
     /// skipped, so Back never selects a resource that is not on the canvas.
     pub(super) fn back_target(&mut self) -> Option<Row> {
-        while let Some(previous) = self.map_history.pop_back() {
-            if !self.explore_active() || self.explore.contains(&previous.key) {
-                return Some(previous);
-            }
-        }
-        None
+        // An entry is drawn when its node is on the canvas now: a folded member is not.
+        let drawn: Vec<bool> = if self.explore_active() {
+            let shown: std::collections::HashSet<String> = self
+                .explore
+                .visible()
+                .nodes
+                .into_iter()
+                .map(|node| node.id)
+                .collect();
+            self.map_history
+                .iter()
+                .map(|row| shown.contains(&row.key))
+                .collect()
+        } else {
+            vec![true; self.map_history.len()]
+        };
+        let index = crate::explore::history::back_index(&drawn)?;
+        let target = self.map_history.get(index).cloned();
+        self.map_history.truncate(index);
+        target
     }
 
     /// Forgets the explorer and its loads when the worker or database changes. A seed
@@ -892,6 +906,7 @@ impl App {
         self.explore_outbox.clear();
         self.explore_stack = None;
         self.explore.seed(&seed);
+        self.map_history.clear();
         self.explore_reframe = true;
         self.prune_explore_rows();
         if let Some(row) = self.explore_rows.get(&seed.root).cloned() {
