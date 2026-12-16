@@ -229,6 +229,36 @@ The viewer has these views: Inventory, Estate, Overview, Collection status, Rela
 
 Keys: Ctrl+K (or the logo key with K) focuses resource search, and Ctrl+P opens the command palette. In Inventory, the arrow keys, PageUp, PageDown, Home and End move the selection, and Alt+Up and Alt+Down also move it. Enter opens Relationships for the selected row.
 
+### Ontology
+
+The Ontology tab draws the estate's schema as a map. Each node is a resource kind, such as EC2 · Subnet, with its resource count. Each edge is a relationship type, such as IN_SUBNET. The status line gives the number of kinds, relationship types and relationships scanned. If the scan reaches its limit of 200,000 relationships, the status line says where it stopped.
+
+Find kind takes a kind name, and Enter cycles through the matches with a count beside the box. Fit centres the map. Selecting a kind shows its resource count, the relationship types that touch it and its first resources. Selecting a relationship type lists the real pairs behind it. The "How this estate wires up" list shows the largest relationship types, and clicking a row there shows its pairs. Explore on a row opens the Relationships explorer on that row's resource.
+
+### Relationships explorer
+
+Relationships opens on one resource and maps its neighbours. Expand adds the selected resource's neighbours to the map in place. Collapse removes the resources that only that expansion brought in. Pin keeps a resource on the map through collapses, and Start over returns to the first resource. Double-click or Enter on a resource expands it.
+
+Neighbours that share a kind, a relation and a direction fold into one stack. A stack reads `+615 · Instance`, which means 615 Instance neighbours are folded into it. A second `+` after the number means the store holds more than the explorer has loaded. Double-click or Enter on a stack unfolds its next members.
+
+Panel shows or hides the side panel. It has three parts:
+
+- Neighbours lists each group of neighbours around the selected resource. Add unfolds the next members of a group, and All shown appears once every member is on the map.
+- Legend lists the kinds and relationship types on the map with their counts. Clicking one hides it, and its row reads "hidden" until it is clicked again.
+- Find matches names and IDs on the map, shows the number of matches, and Enter moves to the next match.
+
+Selecting an edge shows an edge card with the relationship and its two resources. The card also says where the relationship came from: "Stated by the AWS API model", "Inferred from an exact identifier match" or "From a reviewed reference rule". Any other source reads "Recorded by the collector".
+
+The explorer keeps at most 600 resources, and stacks count towards that limit. The status line gives the resources, relationships and expanded resources, for example "145 resources · 341 relationships · 1 expanded". If a neighbourhood load was cut short, the status line adds "some neighbours not loaded". When the explorer reaches 600, it adds "limit of 600 reached", and further expansions add nothing.
+
+### Estate services and panes
+
+The Estate tab has a chip for each service, showing its resource count. Clicking a chip scopes the map to that service, and the scope line reads "All services › EC2". Clicking the chip again returns to "All services". Services that do not fit as chips are counted as "+ N more". View relationships opens the Relationships explorer on the selected resource.
+
+The facet rail on the left and the inspector on the right can be resized by dragging their splitters. The rail keeps at least 150 points and the inspector at least 220, and neither takes more than 40 per cent of the window. In a narrow window, the minimum wins.
+
+When a label, chip or table value is cut short, hovering over it shows the full text in a small tip. The tip hides when the view scrolls, or when you click or drag. Dots on the Estate map show their own tip when hovered.
+
 The "Reduce motion" switch turns off the viewer's animations. Counts and rings then show their final values at once.
 
 ## License

@@ -177,14 +177,14 @@ impl DagView {
                 .node(edge.to)
                 .is_some_and(|node| node.kind() == crate::dag::graph::NodeKind::Tag);
             let chosen = self.selected_edge == Some(slot);
-            let color = if chosen {
+            let highlighted = self.highlight_pair == Some((edge.from, edge.to));
+            let color = if chosen || highlighted {
                 AMBER
             } else if is_tag {
                 0x60bda5
             } else {
                 style
             };
-            let highlighted = self.highlight_pair == Some((edge.from, edge.to));
             let (alpha, on_path) = self.edge_emphasis(edge.from, edge.to);
             let emphasized = chosen
                 || on_path

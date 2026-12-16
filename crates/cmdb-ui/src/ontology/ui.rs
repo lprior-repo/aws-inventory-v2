@@ -242,6 +242,52 @@ fn packed(colour: Vec4f) -> u32 {
         .saturating_add(channel(colour.z))
 }
 
+/// What Explore does for one row: open Relationships on its resource, or say the resource is not loaded.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum ExploreDecision {
+    Open,
+    NotLoaded,
+}
+
+/// Explore opens Relationships only for the row's own resource. Without one, it never opens another row's.
+pub(crate) fn explore_decision(has_target: bool) -> ExploreDecision {
+    if has_target {
+        ExploreDecision::Open
+    } else {
+        ExploreDecision::NotLoaded
+    }
+}
+
+/// The line the panel shows when Explore has no loaded resource to select.
+pub(crate) const NOT_LOADED_NOTE: &str =
+    "Not in the loaded inventory — clear filters to explore it";
+
+/// `10 of 72 resources` when a list shows fewer than it holds; `None` when it shows all.
+pub(crate) fn list_note(shown: usize, total: usize, noun: &str) -> Option<String> {
+    (shown < total).then(|| format!("{} of {} {noun}", count(shown), count(total)))
+}
+
+/// `text` cut to `max_chars` characters with an ellipsis. Never splits a character,
+/// and breaks at the last space when that keeps at least half the room, so a word is not cut.
+pub(crate) fn ellipsize(text: &str, max_chars: usize) -> String {
+    if text.chars().count() <= max_chars {
+        return text.to_owned();
+    }
+    let keep = max_chars.saturating_sub(1);
+    let head: Vec<char> = text.chars().take(keep).collect();
+    let word_end = head
+        .iter()
+        .rposition(|c| c.is_whitespace())
+        .filter(|&space| space.saturating_mul(2) >= keep);
+    let mut out: String = match word_end {
+        Some(space) => head.iter().take(space).collect(),
+        None => head.iter().collect(),
+    };
+    out.truncate(out.trim_end().len());
+    out.push('…');
+    out
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -422,6 +468,41 @@ mod tests {
         let relation = &graph_model.relations[0];
         assert_eq!(relation_choice(relation, "AWS::EC2::Subnet"), "→ EC2 · Vpc");
         assert_eq!(relation_choice(relation, "AWS::EC2::Vpc"), "← EC2 · Subnet");
+    }
+
+    #[test]
+    fn given_a_row_without_a_loaded_resource_when_explored_then_it_is_not_opened() {
+        assert_eq!(explore_decision(false), ExploreDecision::NotLoaded);
+        assert_eq!(explore_decision(true), ExploreDecision::Open);
+    }
+
+    #[test]
+    fn given_a_list_cut_short_when_noted_then_it_says_how_many_are_shown() {
+        assert_eq!(
+            list_note(10, 72, "resources").as_deref(),
+            Some("10 of 72 resources")
+        );
+        assert_eq!(
+            list_note(12, 23, "relationship types").as_deref(),
+            Some("12 of 23 relationship types")
+        );
+        assert_eq!(list_note(72, 72, "resources"), None);
+    }
+
+    #[test]
+    fn given_a_line_with_spaces_when_ellipsized_then_it_breaks_at_a_word() {
+        assert_eq!(
+            ellipsize("EC2 Security Group → Subnet", 18),
+            "EC2 Security…"
+        );
+        assert_eq!(ellipsize("EC2 · Subnet", 40), "EC2 · Subnet");
+    }
+
+    #[test]
+    fn given_long_non_ascii_text_when_ellipsized_then_it_cuts_on_characters() {
+        assert_eq!(ellipsize("short", 10), "short");
+        assert_eq!(ellipsize("ÉlasticLoadBalancing·Listener", 8), "Élastic…");
+        assert_eq!(ellipsize("abc", 1), "…");
     }
 
     #[test]

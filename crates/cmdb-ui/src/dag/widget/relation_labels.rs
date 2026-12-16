@@ -142,9 +142,8 @@ impl DagView {
         if self.view.scale < LABEL_MIN_SCALE {
             return 0.0;
         }
-        // A quiet map (the schema grid) labels a selected kind's edges without a focus lineage.
-        let selected_on_quiet_map = self.graph.quiet_edges() && self.selection.is_some();
-        if self.presentation.relationships() || selected_on_quiet_map {
+        // A quiet graph labels only its selected edges, which are drawn at full strength.
+        if self.presentation.relationships() || self.graph.quiet_edges() {
             1.0
         } else {
             f32_of(self.focus_fade.value)

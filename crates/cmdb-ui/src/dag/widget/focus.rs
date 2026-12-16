@@ -195,6 +195,15 @@ impl DagView {
     fn fit_home(&self, edge_room: f32) -> ViewTransform {
         let width = self.dag.width() + edge_room;
         let height = self.dag.height();
+        if self.graph.grid_layout() {
+            // A grid has no edge loops to leave room for, so it fits its own extent.
+            return ViewTransform::fit_capped(
+                self.rect,
+                self.dag.width(),
+                self.dag.height(),
+                crate::dag::view::GRID_FIT_MAX_SCALE,
+            );
+        }
         if !self.presentation.relationships() {
             return ViewTransform::fit_within(self.rect, width, height, MIN_SCALE);
         }

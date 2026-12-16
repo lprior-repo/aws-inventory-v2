@@ -1,5 +1,6 @@
 use super::*;
-use crate::dag::estate::{EstateMap, EstateMapAction, EstateState};
+use crate::dag::estate::scope::{CHIP_LIMIT, more_text, scope_line, service_chips, swatch, toggle};
+use crate::dag::estate::{EstateMap, EstateMapAction, EstateState, EstateTipAction};
 use crate::data::Row;
 use crate::investigate::InvestigationPanel;
 use crate::operations::{OperationsAction, OperationsPanel};
@@ -71,6 +72,49 @@ const OVERVIEW_KIND_TIPS: [(&[LiveId], &[LiveId]); 8] = [
     (ids!(overview_kind_6_row), ids!(overview_kind_6_name)),
     (ids!(overview_kind_7_row), ids!(overview_kind_7_name)),
 ];
+
+/// The estate's service chips and their colour swatches, in rank order: chip `n` scopes the
+/// map to the `n`th service by size.
+const ESTATE_CHIPS: [(&[LiveId], &[LiveId]); CHIP_LIMIT] = [
+    (ids!(estate_service_0), ids!(estate_swatch_0)),
+    (ids!(estate_service_1), ids!(estate_swatch_1)),
+    (ids!(estate_service_2), ids!(estate_swatch_2)),
+    (ids!(estate_service_3), ids!(estate_swatch_3)),
+    (ids!(estate_service_4), ids!(estate_swatch_4)),
+    (ids!(estate_service_5), ids!(estate_swatch_5)),
+    (ids!(estate_service_6), ids!(estate_swatch_6)),
+    (ids!(estate_service_7), ids!(estate_swatch_7)),
+    (ids!(estate_service_8), ids!(estate_swatch_8)),
+    (ids!(estate_service_9), ids!(estate_swatch_9)),
+    (ids!(estate_service_10), ids!(estate_swatch_10)),
+    (ids!(estate_service_11), ids!(estate_swatch_11)),
+];
+
+/// A service chip's face: the selection token marks the scoped service, the resting face
+/// marks every other one.
+fn style_scope_chip(cx: &mut Cx, mut chip: ButtonRef, active: bool) {
+    if active {
+        script_apply_eval!(cx, chip, {
+            draw_bg +: {
+                color: mod.tokens.surface_selected, color_hover: mod.tokens.surface_selected,
+                color_focus: mod.tokens.surface_selected,
+                border_color: mod.tokens.selection, border_color_hover: mod.tokens.selection,
+                border_color_focus: mod.tokens.selection
+            }
+            draw_text +: {color: mod.tokens.text_strong, color_focus: mod.tokens.text_strong}
+        });
+    } else {
+        script_apply_eval!(cx, chip, {
+            draw_bg +: {
+                color: mod.tokens.surface, color_hover: mod.tokens.surface_raised,
+                color_focus: mod.tokens.surface,
+                border_color: mod.tokens.border_subtle, border_color_hover: mod.tokens.border_strong,
+                border_color_focus: mod.tokens.border_subtle
+            }
+            draw_text +: {color: mod.tokens.text_secondary, color_focus: mod.tokens.text_secondary}
+        });
+    }
+}
 
 /// The full scope and meta line of a collection status row when either is cut short.
 fn operations_row_tip(cx: &mut Cx, item: &WidgetRef) -> Option<String> {
@@ -619,7 +663,12 @@ impl App {
         self.ui
             .view(cx, ids!(graph_pane))
             .set_visible(cx, mode == ViewMode::Graph);
+        // Leaving the map takes its tip down with it.
+        let leaving_estate = self.ui.view(cx, ids!(estate_pane)).visible() && !estate;
         self.ui.view(cx, ids!(estate_pane)).set_visible(cx, estate);
+        if leaving_estate {
+            self.apply_tip(cx, TipRequest::Hide);
+        }
         for (id, visible) in [
             (ids!(table_status), !estate),
             (ids!(inventory_header_spacer), !estate),
@@ -695,6 +744,44 @@ impl App {
             .button(cx, ids!(estate_open))
             .set_enabled(cx, has_selection);
         self.ui.button(cx, ids!(estate_fit)).set_enabled(cx, ready);
+        self.sync_estate_scope(cx);
+    }
+
+    /// The scope line, the service chips (name, count, swatch, scoped face) and the overflow
+    /// count, from the map's services and its scope.
+    fn sync_estate_scope(&mut self, cx: &mut Cx) {
+        let canvas = self.ui.widget(cx, ids!(estate_canvas));
+        let Some(map) = canvas.borrow::<EstateMap>() else {
+            return;
+        };
+        let services = map.services().to_vec();
+        let scope = map.scope().map(str::to_owned);
+        drop(map);
+        let chips = service_chips(&services);
+        self.ui
+            .label(cx, ids!(estate_scope))
+            .set_text(cx, &scope_line(scope.as_deref()));
+        for (index, (chip_id, swatch_id)) in ESTATE_CHIPS.iter().enumerate() {
+            let chip = chips.get(index);
+            let mut dot = self.ui.view(cx, swatch_id);
+            dot.set_visible(cx, chip.is_some());
+            if let Some(chip) = chip {
+                let [r, g, b] = swatch(chip.color);
+                let fill = vec4(r, g, b, 1.0);
+                script_apply_eval!(cx, dot, {draw_bg +: {color: #(fill)}});
+            }
+            let button = self.ui.button(cx, chip_id);
+            button.set_visible(cx, chip.is_some());
+            if let Some(chip) = chip {
+                button.set_text(cx, &chip.text);
+                let active = scope.as_deref() == services.get(index).map(|s| s.name.as_str());
+                style_scope_chip(cx, button, active);
+            }
+        }
+        let more = more_text(services.len()).unwrap_or_default();
+        let more_label = self.ui.label(cx, ids!(estate_service_more));
+        more_label.set_visible(cx, !more.is_empty());
+        more_label.set_text(cx, &more);
     }
 
     fn handle_estate_actions(&mut self, cx: &mut Cx, actions: &Actions) {
@@ -704,19 +791,22 @@ impl App {
         {
             map.fit(cx);
         }
+        self.handle_estate_scope(cx, actions);
+        self.handle_estate_tips(cx, actions, canvas.widget_uid());
+        if self.ui.button(cx, ids!(estate_open)).clicked(actions) {
+            // The same path as the inspector's Relationships button: select the
+            // resource, then open the explorer seeded from the selection.
+            let selected = canvas
+                .borrow::<EstateMap>()
+                .and_then(|map| map.selected_key().map(str::to_owned));
+            self.open_estate_relationships(cx, selected);
+            return;
+        }
         let picked = actions
-            .find_widget_action(canvas.widget_uid())
-            .map(|action| action.cast::<EstateMapAction>());
-        let open_clicked = self.ui.button(cx, ids!(estate_open)).clicked(actions);
-        let (key, open) = match picked {
-            Some(EstateMapAction { key, open }) => (key, open || open_clicked),
-            None if open_clicked => (
-                canvas
-                    .borrow::<EstateMap>()
-                    .and_then(|map| map.selected_key().map(str::to_owned)),
-                true,
-            ),
-            None => return,
+            .filter_widget_actions(canvas.widget_uid())
+            .find_map(|action| action.action.downcast_ref::<EstateMapAction>().cloned());
+        let Some(EstateMapAction { key, open }) = picked else {
+            return;
         };
         let Some(key) = key else {
             // Clear both selections so the map ring and resource action follow.
@@ -740,14 +830,7 @@ impl App {
             }
             return;
         };
-        let row = self.table(cx).borrow::<ResourceTable>().and_then(|table| {
-            table
-                .estate()
-                .nodes
-                .iter()
-                .find(|row| row.key == key)
-                .cloned()
-        });
+        let row = self.estate_row(cx, &key);
         let Some(row) = row else {
             return;
         };
@@ -762,6 +845,74 @@ impl App {
         } else {
             self.request_selection(cx, row);
         }
+    }
+
+    /// Clicking a service chip scopes the map to that service; clicking the scoped chip clears it.
+    fn handle_estate_scope(&mut self, cx: &mut Cx, actions: &Actions) {
+        let mut clicked = None;
+        for (index, (chip_id, _)) in ESTATE_CHIPS.iter().enumerate() {
+            if self.ui.button(cx, chip_id).clicked(actions) {
+                clicked = Some(index);
+                break;
+            }
+        }
+        let Some(index) = clicked else {
+            return;
+        };
+        let canvas = self.ui.widget(cx, ids!(estate_canvas));
+        let next = {
+            let Some(map) = canvas.borrow::<EstateMap>() else {
+                return;
+            };
+            let Some(service) = map.services().get(index) else {
+                return;
+            };
+            toggle(map.scope(), &service.name)
+        };
+        if let Some(mut map) = canvas.borrow_mut::<EstateMap>() {
+            map.set_scope(cx, next.as_deref());
+        }
+        self.sync_estate_scope(cx);
+    }
+
+    /// Shows or hides the map's dot tip in the shared callout.
+    fn handle_estate_tips(&mut self, cx: &mut Cx, actions: &Actions, canvas: WidgetUid) {
+        let requests: Vec<TipRequest> = actions
+            .filter_widget_actions(canvas)
+            .filter_map(|action| action.action.downcast_ref::<EstateTipAction>().cloned())
+            .map(|action| match action {
+                EstateTipAction::Show { rect, text } => TipRequest::Show {
+                    rect,
+                    text,
+                    side: TooltipPosition::Right,
+                },
+                EstateTipAction::Hide => TipRequest::Hide,
+            })
+            .collect();
+        for request in requests {
+            self.apply_tip(cx, request);
+        }
+    }
+
+    /// Selects the estate resource `key` in the inventory and opens the explorer from it.
+    fn open_estate_relationships(&mut self, cx: &mut Cx, key: Option<String>) {
+        let Some(row) = key.and_then(|key| self.estate_row(cx, &key)) else {
+            return;
+        };
+        self.request_selection(cx, row);
+        self.open_relationships(cx);
+    }
+
+    /// The estate resource with `key`, if the estate holds it.
+    fn estate_row(&mut self, cx: &mut Cx, key: &str) -> Option<Row> {
+        self.table(cx).borrow::<ResourceTable>().and_then(|table| {
+            table
+                .estate()
+                .nodes
+                .iter()
+                .find(|row| row.key == key)
+                .cloned()
+        })
     }
 }
 

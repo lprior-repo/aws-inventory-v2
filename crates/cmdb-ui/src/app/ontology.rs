@@ -3,11 +3,12 @@
 
 use super::*;
 use crate::dag::graph::DagGraph;
-use crate::dag::widget::{DagSelectAction, DagView};
+use crate::dag::widget::{DagEdgeAction, DagSelectAction, DagView};
 use crate::data::Row;
 use crate::ontology::model::{OntologyModel, RelationSample};
 use crate::ontology::ui::{
-    PANEL_ROWS, RELATION_ROWS, Selection, count, find_kinds, friendly_kind, kind_title, pair_lines,
+    ExploreDecision, NOT_LOADED_NOTE, PANEL_ROWS, RELATION_ROWS, Selection, count, ellipsize,
+    explore_decision, find_kinds, friendly_kind, kind_title, list_note, pair_lines,
     relation_choice, relation_sources, relation_title, relations_of, sample_for, schema_graph,
     status_text,
 };
@@ -105,6 +106,23 @@ const TOP_COUNT: [&[LiveId]; RELATION_ROWS] = paths![
     ontology_top_count_11,
 ];
 
+/// Characters a top-list line may show before it is cut with an ellipsis.
+const TOP_LINE_CHARS: usize = 34;
+
+const TOP_NAME: [&[LiveId]; RELATION_ROWS] = paths![
+    ontology_top_name_0,
+    ontology_top_name_1,
+    ontology_top_name_2,
+    ontology_top_name_3,
+    ontology_top_name_4,
+    ontology_top_name_5,
+    ontology_top_name_6,
+    ontology_top_name_7,
+    ontology_top_name_8,
+    ontology_top_name_9,
+    ontology_top_name_10,
+    ontology_top_name_11,
+];
 const REL_BOX: [&[LiveId]; RELATION_ROWS] = paths![
     ontology_relation_row_0_box,
     ontology_relation_row_1_box,
@@ -274,6 +292,10 @@ impl App {
     /// Fills the side panel: the estate summary with nothing selected; with a
     /// kind selected, its relations and resources; with a relation selected, its pairs.
     fn sync_ontology_panel(&mut self, cx: &mut Cx) {
+        self.ui
+            .widget(cx, ids!(ontology_note))
+            .set_visible(cx, false);
+        self.set_list_note(cx, None);
         let Some(model) = self.ontology.model.clone() else {
             self.set_ontology_summary(cx, None);
             self.set_ontology_relations(cx, None, &[]);
@@ -337,19 +359,23 @@ impl App {
                     .set_text(cx, &text);
                 let sample = sample_for(&self.ontology.samples, relation);
                 let lines = pair_lines(sample);
+                let note = list_note(lines.len(), relation.count, "pairs");
                 let targets = self.ontology_pair_targets(cx, sample);
                 self.set_ontology_rows(cx, &lines, targets);
+                self.set_list_note(cx, note);
             }
             None => {
                 self.ui
                     .label(cx, ids!(ontology_relation_title))
                     .set_text(cx, "Click a relation to see the real pairs behind it.");
-                let resources = self.ontology_resources(cx, &kind);
+                let (resources, total) = self.ontology_resources(cx, &kind);
                 let lines: Vec<String> = resources
                     .iter()
                     .map(|row| format!("{} · {}", row.name, row.id))
                     .collect();
+                let note = list_note(lines.len(), total, "resources");
                 self.set_ontology_rows(cx, &lines, resources.into_iter().map(Some).collect());
+                self.set_list_note(cx, note);
             }
         }
     }
@@ -360,9 +386,10 @@ impl App {
         self.ui
             .widget(cx, ids!(ontology_top))
             .set_visible(cx, visible);
-        for (slot, ((row, button), count_label)) in TOP_ROW
+        for (slot, (((row, button), name), count_label)) in TOP_ROW
             .iter()
             .zip(TOP_BUTTON.iter())
+            .zip(TOP_NAME.iter())
             .zip(TOP_COUNT.iter())
             .enumerate()
         {
@@ -373,18 +400,28 @@ impl App {
             };
             self.ui.widget(cx, row).set_visible(cx, relation.is_some());
             if let Some(relation) = relation {
-                let text = format!(
-                    "{} — {} → {}",
+                let line = format!(
+                    "{} → {}",
                     friendly_kind(&relation.from_kind),
-                    relation.relation,
                     friendly_kind(&relation.to_kind)
                 );
-                self.ui.button(cx, button).set_text(cx, &text);
+                self.ui
+                    .button(cx, button)
+                    .set_text(cx, &ellipsize(&line, TOP_LINE_CHARS));
+                self.ui.label(cx, name).set_text(cx, &relation.relation);
                 self.ui
                     .label(cx, count_label)
                     .set_text(cx, &count(relation.count));
             }
         }
+        let total = model.map_or(0, |model| model.relations.len());
+        let shown = total.min(RELATION_ROWS);
+        let note = if visible {
+            list_note(shown, total, "relationship types")
+        } else {
+            None
+        };
+        self.set_note_label(cx, ids!(ontology_top_note), note);
     }
 
     /// The relation rows of the selected kind: the pill, the other kind, and the count.
@@ -420,22 +457,44 @@ impl App {
                     .set_text(cx, &count(relation.count));
             }
         }
+        let note = context.and_then(|(model, kind)| {
+            list_note(
+                shown.len(),
+                relations_of(model, kind).len(),
+                "relationship types",
+            )
+        });
+        self.set_note_label(cx, ids!(ontology_relations_note), note);
     }
 
-    /// The loaded resources of a kind, in table order.
-    fn ontology_resources(&self, cx: &mut Cx, kind: &str) -> Vec<Row> {
+    /// The loaded resources of a kind in table order, and how many the kind has in all.
+    fn ontology_resources(&self, cx: &mut Cx, kind: &str) -> (Vec<Row>, usize) {
         let table = self.table(cx);
         let Some(table) = table.borrow::<ResourceTable>() else {
-            return Vec::new();
+            return (Vec::new(), 0);
         };
-        table
+        let matching: Vec<&Row> = table
             .estate()
             .nodes
             .iter()
             .filter(|row| row.kind == kind)
-            .take(PANEL_ROWS)
-            .cloned()
-            .collect()
+            .collect();
+        let total = matching.len();
+        let shown = matching.into_iter().take(PANEL_ROWS).cloned().collect();
+        (shown, total)
+    }
+
+    /// Shows `note` under the pairs or resources list; hides the label when there is none.
+    fn set_list_note(&mut self, cx: &mut Cx, note: Option<String>) {
+        self.set_note_label(cx, ids!(ontology_list_note), note);
+    }
+
+    /// Sets a note label's text, and shows it only when there is a note.
+    fn set_note_label(&mut self, cx: &mut Cx, id: &[LiveId], note: Option<String>) {
+        self.ui
+            .label(cx, id)
+            .set_text(cx, note.as_deref().unwrap_or(""));
+        self.ui.widget(cx, id).set_visible(cx, note.is_some());
     }
 
     /// Loaded rows for the endpoints of the shown pairs, so Explore can select them.
@@ -496,9 +555,25 @@ impl App {
         {
             self.cycle_ontology_match(cx);
         }
-        let uid = self.ui.widget(cx, ids!(ontology_canvas)).widget_uid();
-        if let Some(action) = actions.find_widget_action(uid) {
-            let id = action.cast::<DagSelectAction>().id;
+        let canvas = self.ui.widget(cx, ids!(ontology_canvas));
+        let mut edge_slot = None;
+        let mut kind = None;
+        for item in canvas.filter_actions(actions) {
+            if let Some(edge) = item.action.downcast_ref::<DagEdgeAction>()
+                && let Some(slot) = edge.slot
+            {
+                edge_slot = Some(slot);
+            }
+            if let Some(select) = item.action.downcast_ref::<DagSelectAction>() {
+                kind = Some(select.id.clone());
+            }
+        }
+        // Schema edges are added in `model.relations` order, so an edge slot is a relation index.
+        if let Some(slot) = edge_slot {
+            self.select_relation(cx, slot);
+            return;
+        }
+        if let Some(id) = kind {
             self.select_ontology_kind(cx, id);
         }
         if self
@@ -510,7 +585,7 @@ impl App {
         }
         for (slot, button) in TOP_BUTTON.iter().enumerate() {
             if self.ui.button(cx, button).clicked(actions) {
-                self.select_top_relation(cx, slot);
+                self.select_relation(cx, slot);
                 return;
             }
         }
@@ -528,17 +603,18 @@ impl App {
         }
     }
 
-    /// Selects a relation from the estate summary, together with the kind it starts from.
-    fn select_top_relation(&mut self, cx: &mut Cx, slot: usize) {
+    /// Selects relation `index` of the model, together with the kind it starts from.
+    /// Used by the summary list and by a click on a schema edge.
+    fn select_relation(&mut self, cx: &mut Cx, index: usize) {
         let Some(model) = self.ontology.model.as_ref() else {
             return;
         };
-        let Some(relation) = model.relations.get(slot) else {
+        let Some(relation) = model.relations.get(index) else {
             return;
         };
         self.ontology.selection = Selection {
             kind: Some(relation.from_kind.clone()),
-            relation: Some(slot),
+            relation: Some(index),
         };
         self.sync_ontology(cx);
     }
@@ -559,12 +635,23 @@ impl App {
     }
 
     /// Selects the resource on row `slot` in the table, then opens its Relationships.
+    /// A row whose resource is not loaded opens nothing and says so in the panel.
     fn explore_row(&mut self, cx: &mut Cx, slot: usize) {
         let target = self.ontology.targets.get(slot).cloned().flatten();
-        if let Some(row) = target {
-            self.request_selection(cx, row);
+        match (explore_decision(target.is_some()), target) {
+            (ExploreDecision::Open, Some(row)) => {
+                self.request_selection(cx, row);
+                self.open_relationships(cx);
+            }
+            _ => {
+                self.ui
+                    .label(cx, ids!(ontology_note))
+                    .set_text(cx, NOT_LOADED_NOTE);
+                self.ui
+                    .widget(cx, ids!(ontology_note))
+                    .set_visible(cx, true);
+            }
         }
-        self.open_relationships(cx);
     }
 
     fn select_ontology_kind(&mut self, cx: &mut Cx, kind: Option<String>) {

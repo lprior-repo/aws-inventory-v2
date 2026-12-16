@@ -1,0 +1,27 @@
+# Estate scope and relationships: a service chip scopes the map, and View relationships opens the explorer on the selected resource. Run against fixture.sql + topology.sql.
+wait_frame
+wait_gpu
+expect_text path=table_status "1,206 deployed"
+click path=table_tab
+click path=search_input @ 12 12
+text "subnet-0bb002"
+expect_text path=detail_id "subnet-0bb002"
+click path=estate_tab
+sleep_frames 90
+expect_text path=estate_scope "All services"
+click path=estate_service_0
+sleep_frames 60
+expect_text path=estate_scope "All services › EC2"
+snapshot estate-scoped
+click path=estate_service_0
+sleep_frames 30
+expect_text path=estate_scope "All services"
+resize 960 600
+sleep_frames 60
+snapshot estate-compact
+resize 1440 900
+sleep_frames 60
+click path=estate_open
+expect_text path=inventory_workspace_title "Relationships"
+expect_text path=explore_status "4 resources · 3 relationships · 1 expanded"
+snapshot estate-relationships
