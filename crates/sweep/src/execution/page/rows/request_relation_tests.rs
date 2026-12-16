@@ -3,6 +3,8 @@ use super::*;
 mod accelerator;
 #[path = "request_relation_tests/declared.rs"]
 mod declared;
+#[path = "request_relation_tests/lambda.rs"]
+mod lambda;
 #[path = "request_relation_tests/typed.rs"]
 mod typed;
 use crate::execution::page::consumer_index::ConsumerIndex;
