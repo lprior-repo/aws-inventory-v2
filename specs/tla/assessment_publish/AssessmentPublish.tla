@@ -79,4 +79,7 @@ DigestFailKeepsPreviousGood ==
 ReachedHappy == phase = "replaced"
 ReachedFailure == phase = "digestfail" /\ digest = "mismatch"
 ReachedEdge == phase = "crash-postseal" /\ current = "old"
+NotReachedHappy == ~ReachedHappy
+NotReachedFailure == ~ReachedFailure
+NotReachedEdge == ~ReachedEdge
 ====

@@ -48,4 +48,7 @@ VerifiedOnly ==
 ReachedHappy == verified > 0 /\ verified # proposed
 ReachedFailure == phase = "done" /\ basis = "missing" /\ before > after /\ verified = 0
 ReachedEdge == offers = Options /\ Cardinality(selected) = 3 /\ addressed = 7 /\ proposed = 7 /\ phase = "done"
+NotReachedHappy == ~ReachedHappy
+NotReachedFailure == ~ReachedFailure
+NotReachedEdge == ~ReachedEdge
 ====

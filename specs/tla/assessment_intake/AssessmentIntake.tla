@@ -212,4 +212,8 @@ ReachedFailure == report = "failed" /\ failed # {}
 
 ReachedEdge == report = "cancelled" /\ cancelledPending /\ pending = {} /\ drained # {}
 
+NotReachedHappy == ~ReachedHappy
+NotReachedFailure == ~ReachedFailure
+NotReachedEdge == ~ReachedEdge
+
 ====

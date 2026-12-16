@@ -125,4 +125,9 @@ ReachedEdge ==
   /\ message_id = "r1"
   /\ ~ack_lost_seen
   /\ ~duplicate_received
+
+NotReachedHappy == ~ReachedHappy
+NotReachedFailure == ~ReachedFailure
+NotReachedEdge == ~ReachedEdge
+
 ====
