@@ -106,6 +106,10 @@ pub struct ExploreGraph {
     pub(super) trail: Vec<String>,
     pub(super) hidden_kinds: BTreeSet<String>,
     pub(super) hidden_relations: BTreeSet<String>,
+    /// Whether any merged neighbourhood was cut short by the loader's query limits.
+    pub(super) truncated: bool,
+    /// Whether the last unfold stopped short because the node budget was full.
+    pub(super) at_limit: bool,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -156,13 +160,28 @@ pub struct NeighbourGroup {
 }
 
 impl ExploreGraph {
-    /// Stored resources plus stack nodes; this is what `MAX_NODES` bounds.
+    /// Drawn resources plus stack nodes; this is what `MAX_NODES` bounds. Folded
+    /// members count as zero until they are unfolded.
     pub fn node_count(&self) -> usize {
-        self.nodes.len().saturating_add(self.stacks.len())
+        self.nodes
+            .values()
+            .filter(|node| node.stack.is_none())
+            .count()
+            .saturating_add(self.stacks.len())
     }
 
     pub fn is_empty(&self) -> bool {
         self.node_count() == 0
+    }
+
+    /// Whether any merged neighbourhood reported truncation.
+    pub fn any_truncated(&self) -> bool {
+        self.truncated
+    }
+
+    /// Whether the last `unfold` stopped short because the node budget was full.
+    pub fn at_limit(&self) -> bool {
+        self.at_limit
     }
 
     /// Whether `id` is a stored resource (folded or not) or a stack node.
@@ -236,7 +255,12 @@ impl ExploreGraph {
     }
 
     /// Kinds and relations with counts, hidden ones included so they can be
-    /// switched back on. Relation counts cover edges between stored resources.
+    /// switched back on.
+    ///
+    /// Counting rule: a relation's count is the number of stored edges between two
+    /// stored resources. A folded member's own edge is stored, so each folded member
+    /// is counted once, and the drawn stack edge (one per stack) stands for those
+    /// edges and is not counted again. Kind counts include folded members.
     pub fn legend(&self) -> Legend {
         let kinds = tally(self.nodes.values().map(|node| node.kind.as_str()))
             .into_iter()
@@ -573,6 +597,31 @@ mod tests {
                 .first()
                 .is_some_and(|group| group.outgoing && group.kind == "Node")
         );
+    }
+
+    #[test]
+    fn given_thirteen_neighbours_with_five_folded_when_legend_counted_then_every_member_counts() {
+        let mut graph = ExploreGraph::default();
+        graph.seed(&fan("hub", "n", "Node", 13));
+
+        let legend = graph.legend();
+
+        let uses = legend.relations.iter().find(|row| row.name == "uses");
+        assert_eq!(uses.map(|row| row.count), Some(13));
+        let node = legend.kinds.iter().find(|row| row.name == "Node");
+        assert_eq!(node.map(|row| row.count), Some(13));
+    }
+
+    #[test]
+    fn given_truncated_merge_when_reported_then_any_truncated_is_set_until_reseeded() {
+        let mut graph = ExploreGraph::default();
+        let mut cut = fan("hub", "n", "Node", 2);
+        cut.truncated = true;
+
+        graph.seed(&cut);
+        assert!(graph.any_truncated());
+        graph.seed(&fan("other", "m", "Node", 2));
+        assert!(!graph.any_truncated());
     }
 
     #[test]

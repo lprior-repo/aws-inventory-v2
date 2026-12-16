@@ -28,19 +28,41 @@ impl ExploreGraph {
         self.expanded.clear();
         self.pinned.clear();
         self.trail.clear();
+        self.truncated = false;
+        self.at_limit = false;
         self.root = Some(hood.root.clone());
         self.merge(hood);
         self.trail.push(hood.root.clone());
     }
 
-    /// Merges one expansion. Stored resources and edges are not duplicated; a root that
-    /// is currently folded is brought out first. Groups of more than `FOLD_OVER` new
-    /// neighbours sharing relation, direction and kind fold into one stack.
+    /// Merges one expansion. Stored resources and edges are not duplicated.
+    ///
+    /// Before the budget is applied: a root that is folded is brought out, and so is any
+    /// neighbour this hood names that is only a folded stack member. A group of more than
+    /// `FOLD_OVER` new neighbours sharing relation, direction and kind always folds: its
+    /// first `FOLD_KEEP` by name are shown and every other member goes into one stack.
+    /// The budget then decides only what is shown: a stack costs one node and its members
+    /// cost none until unfolded.
     pub fn merge(&mut self, hood: &Hood) -> Merge {
         let root = hood.root.as_str();
         let mut result = Merge::default();
+        self.truncated |= hood.truncated;
         self.expanded.insert(hood.root.clone());
         self.release(root);
+        for node in &hood.nodes {
+            let folded = self
+                .nodes
+                .get(&node.id)
+                .is_some_and(|stored| stored.stack.is_some());
+            if !folded {
+                continue;
+            }
+            if self.node_count() < MAX_NODES {
+                self.release(&node.id);
+            } else {
+                result.limit_reached = true;
+            }
+        }
         for node in &hood.nodes {
             if let Some(stored) = self.nodes.get_mut(&node.id) {
                 stored.seen_from.insert(hood.root.clone());
@@ -105,50 +127,7 @@ impl ExploreGraph {
             let id = stack_id(root, &relation, outgoing, &kind);
             let existing = self.stacks.contains_key(&id);
             let folds = existing || members.len() > FOLD_OVER;
-            let needed = if existing {
-                members.len()
-            } else {
-                members.len().saturating_add(1)
-            };
-            if folds && budget >= needed {
-                let keep = if existing {
-                    0
-                } else {
-                    FOLD_KEEP.min(members.len())
-                };
-                if !existing {
-                    let (from, to) = if outgoing {
-                        (root.to_owned(), id.clone())
-                    } else {
-                        (id.clone(), root.to_owned())
-                    };
-                    if self.edges.insert(HoodEdge {
-                        from,
-                        to,
-                        relation: relation.clone(),
-                        source: group.source,
-                    }) {
-                        result.added_edges = result.added_edges.saturating_add(1);
-                    }
-                }
-                let mut folded_ids = Vec::new();
-                for (index, node) in members.iter().enumerate() {
-                    if index < keep {
-                        self.admit(node, root, None);
-                    } else {
-                        self.admit(node, root, Some(id.clone()));
-                        folded_ids.push(node.id.clone());
-                    }
-                }
-                let stack = self.stacks.entry(id.clone()).or_insert_with(|| Stack {
-                    kind: kind.clone(),
-                    members: Vec::new(),
-                });
-                stack.members.extend(folded_ids.iter().cloned());
-                budget = budget.saturating_sub(needed);
-                result.added_nodes = result.added_nodes.saturating_add(members.len());
-                result.folded = result.folded.saturating_add(folded_ids.len());
-            } else {
+            if !folds {
                 for node in members {
                     if budget == 0 {
                         result.limit_reached = true;
@@ -158,7 +137,63 @@ impl ExploreGraph {
                     budget = budget.saturating_sub(1);
                     result.added_nodes = result.added_nodes.saturating_add(1);
                 }
+                continue;
             }
+
+            let reserve = usize::from(!existing);
+            if budget < reserve {
+                result.limit_reached = true;
+                continue;
+            }
+            budget = budget.saturating_sub(reserve);
+            if !existing {
+                self.stacks.insert(
+                    id.clone(),
+                    Stack {
+                        kind: kind.clone(),
+                        members: Vec::new(),
+                    },
+                );
+                let (from, to) = if outgoing {
+                    (root.to_owned(), id.clone())
+                } else {
+                    (id.clone(), root.to_owned())
+                };
+                if self.edges.insert(HoodEdge {
+                    from,
+                    to,
+                    relation: relation.clone(),
+                    source: group.source,
+                }) {
+                    result.added_edges = result.added_edges.saturating_add(1);
+                }
+            }
+
+            let keep = if existing {
+                0
+            } else {
+                FOLD_KEEP.min(members.len())
+            };
+            let mut folded_ids = Vec::new();
+            for (index, node) in members.iter().enumerate() {
+                if index < keep && budget > 0 {
+                    self.admit(node, root, None);
+                    budget = budget.saturating_sub(1);
+                } else {
+                    if index < keep {
+                        result.limit_reached = true;
+                    }
+                    self.admit(node, root, Some(id.clone()));
+                    folded_ids.push(node.id.clone());
+                }
+            }
+            let stack = self.stacks.entry(id.clone()).or_insert_with(|| Stack {
+                kind: kind.clone(),
+                members: Vec::new(),
+            });
+            stack.members.extend(folded_ids.iter().cloned());
+            result.added_nodes = result.added_nodes.saturating_add(members.len());
+            result.folded = result.folded.saturating_add(folded_ids.len());
         }
 
         for edge in &hood.edges {
@@ -169,13 +204,18 @@ impl ExploreGraph {
         result
     }
 
-    /// Moves up to `UNFOLD_STEP` members out of a stack; the stack goes when it empties.
-    /// Returns how many members moved.
+    /// Moves up to `UNFOLD_STEP` members out of a stack, stopping early when the node budget
+    /// is full; the stack goes when it empties. Returns how many members moved. When the step
+    /// was cut short by the budget, `at_limit` reports it.
     pub fn unfold(&mut self, stack_id: &str) -> usize {
+        self.at_limit = false;
+        let room = MAX_NODES.saturating_sub(self.node_count());
         let Some(stack) = self.stacks.get_mut(stack_id) else {
             return 0;
         };
-        let take = stack.members.len().min(UNFOLD_STEP);
+        let wanted = stack.members.len().min(UNFOLD_STEP);
+        let take = wanted.min(room);
+        self.at_limit = take < wanted;
         let moved: Vec<String> = stack.members.drain(..take).collect();
         for member in &moved {
             if let Some(node) = self.nodes.get_mut(member) {
@@ -186,26 +226,38 @@ impl ExploreGraph {
         moved.len()
     }
 
-    /// Un-expands `id` and removes the resources only its expansion introduced. The
-    /// seed, the collapsed node itself, pinned, expanded and the trail's last entry
-    /// are kept. Returns the number of resources removed.
+    /// Un-expands `id` and removes the resources that lose their last introducer.
+    ///
+    /// Only nodes that listed `id` as an introducer are candidates, so a collapse never
+    /// removes something it did not introduce. A candidate goes only when no introducer is
+    /// left and it is not the seed, pinned, expanded, last on the trail, or `id` itself.
+    /// Returns the number of resources removed.
     pub fn collapse(&mut self, id: &str) -> usize {
         if !self.expanded.remove(id) {
             return 0;
         }
-        for node in self.nodes.values_mut() {
-            node.seen_from.remove(id);
-        }
-        let focus = self.trail.last().map(String::as_str);
-        let doomed: Vec<String> = self
+        let introduced: Vec<String> = self
             .nodes
             .iter()
-            .filter(|(node_id, node)| {
-                node.seen_from.is_empty()
-                    && node_id.as_str() != id
+            .filter(|(_, node)| node.seen_from.contains(id))
+            .map(|(node_id, _)| node_id.clone())
+            .collect();
+        for node_id in &introduced {
+            if let Some(node) = self.nodes.get_mut(node_id) {
+                node.seen_from.remove(id);
+            }
+        }
+        let focus = self.trail.last().map(String::as_str);
+        let doomed: Vec<String> = introduced
+            .into_iter()
+            .filter(|node_id| {
+                node_id.as_str() != id
+                    && self
+                        .nodes
+                        .get(node_id)
+                        .is_some_and(|node| node.seen_from.is_empty())
                     && !self.protected(node_id.as_str(), focus)
             })
-            .map(|(node_id, _)| node_id.clone())
             .collect();
         for node_id in &doomed {
             self.nodes.remove(node_id);
@@ -285,6 +337,81 @@ mod tests {
             .into_iter()
             .map(|node| node.id)
             .collect()
+    }
+
+    /// Small deterministic generator so the property test needs no new dependency.
+    struct Lcg(u64);
+
+    impl Lcg {
+        fn below(&mut self, bound: usize) -> usize {
+            self.0 = self
+                .0
+                .wrapping_mul(6_364_136_223_846_793_005)
+                .wrapping_add(1_442_695_040_888_963_407);
+            usize::try_from(self.0 >> 33).unwrap_or(0) % bound.max(1)
+        }
+
+        fn chance(&mut self, percent: usize) -> bool {
+            self.below(100) < percent
+        }
+    }
+
+    const POOL: usize = 30;
+
+    fn pool_id(index: usize) -> String {
+        format!("p{index:03}")
+    }
+
+    fn pool_kind(index: usize) -> &'static str {
+        if index % 3 == 0 { "Db" } else { "Node" }
+    }
+
+    fn random_hood(rng: &mut Lcg) -> Hood {
+        let root = rng.below(POOL);
+        let mut nodes = vec![node(&pool_id(root), pool_kind(root))];
+        let mut edges = Vec::new();
+        for index in 0..POOL {
+            if index == root || !rng.chance(60) {
+                continue;
+            }
+            nodes.push(node(&pool_id(index), pool_kind(index)));
+            let relation = if rng.chance(70) { "uses" } else { "reads" };
+            if rng.chance(50) {
+                edges.push(link(&pool_id(root), &pool_id(index), relation));
+            } else {
+                edges.push(link(&pool_id(index), &pool_id(root), relation));
+            }
+        }
+        for _ in 0..3 {
+            if let (Some(from), Some(to)) = (
+                nodes.get(rng.below(nodes.len())),
+                nodes.get(rng.below(nodes.len())),
+            ) {
+                edges.push(link(&from.id, &to.id, "uses"));
+            }
+        }
+        neighbourhood(&pool_id(root), nodes, edges)
+    }
+
+    fn assert_consistent(graph: &ExploreGraph) {
+        let view = graph.visible();
+        let drawn: BTreeSet<&str> = view.nodes.iter().map(|node| node.id.as_str()).collect();
+        assert_eq!(drawn.len(), view.nodes.len(), "a node id is drawn twice");
+        for edge in &view.edges {
+            assert!(
+                drawn.contains(edge.from.as_str()) && drawn.contains(edge.to.as_str()),
+                "edge {edge:?} has an undrawn endpoint"
+            );
+        }
+        for stack in graph.stacks.values() {
+            for member in &stack.members {
+                assert!(
+                    !drawn.contains(member.as_str()),
+                    "folded member {member} is also drawn"
+                );
+            }
+        }
+        assert!(graph.node_count() <= MAX_NODES);
     }
 
     #[test]
@@ -375,7 +502,8 @@ mod tests {
 
         assert_eq!(merge.folded, 492);
         assert!(!merge.limit_reached);
-        assert_eq!(graph.node_count(), 502);
+        // Folded members count as zero: the hub, eight shown and one stack.
+        assert_eq!(graph.node_count(), 10);
         let view = graph.visible();
         assert_eq!(view.nodes.len(), 10);
         let stack = view
@@ -388,6 +516,27 @@ mod tests {
     }
 
     #[test]
+    fn given_hub_of_seven_hundred_when_merged_then_one_stack_holds_all_but_eight()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let mut graph = ExploreGraph::default();
+
+        let merge = graph.merge(&fan("hub", "n", "Node", 700));
+
+        assert_eq!(merge.folded, 692);
+        assert!(!merge.limit_reached);
+        assert_eq!(graph.node_count(), 10);
+        let view = graph.visible();
+        assert_eq!(view.nodes.len(), 10);
+        let stack = view
+            .nodes
+            .iter()
+            .find(|node| node.id == HUB_STACK)
+            .ok_or("stack not drawn")?;
+        assert_eq!(stack.stack, Some(692));
+        Ok(())
+    }
+
+    #[test]
     fn given_stack_of_thirty_when_unfolded_then_twenty_four_move_and_stack_remains() {
         let mut graph = ExploreGraph::default();
         graph.merge(&fan("hub", "n", "Node", 38));
@@ -395,6 +544,7 @@ mod tests {
         let moved = graph.unfold(HUB_STACK);
 
         assert_eq!(moved, UNFOLD_STEP);
+        assert!(!graph.at_limit());
         let view = graph.visible();
         assert_eq!(view.nodes.len(), 1 + 8 + 24 + 1);
         assert!(view.nodes.iter().any(|node| node.id == HUB_STACK));
@@ -426,6 +576,27 @@ mod tests {
     }
 
     #[test]
+    fn given_full_budget_when_unfolded_then_nothing_moves_and_at_limit_is_set() {
+        let mut graph = ExploreGraph::default();
+        graph.merge(&fan("hub", "n", "Node", 38));
+        let mut nodes = vec![node("hub", "Root")];
+        let mut edges = Vec::new();
+        for index in 0..590 {
+            let id = format!("k{index:03}");
+            edges.push(link("hub", &id, "uses"));
+            nodes.push(node(&id, &format!("K{index:03}")));
+        }
+        graph.merge(&neighbourhood("hub", nodes, edges));
+        assert_eq!(graph.node_count(), MAX_NODES);
+
+        let moved = graph.unfold(HUB_STACK);
+
+        assert_eq!(moved, 0);
+        assert!(graph.at_limit());
+        assert_eq!(graph.node_count(), MAX_NODES);
+    }
+
+    #[test]
     fn given_expansion_when_collapsed_then_only_nodes_it_introduced_go() {
         let mut graph = seeded(&neighbourhood(
             "root",
@@ -445,6 +616,34 @@ mod tests {
         assert!(ids.contains(&"a".to_owned()));
         assert!(ids.contains(&"b".to_owned()));
         assert!(!ids.contains(&"c".to_owned()));
+    }
+
+    #[test]
+    fn given_chain_of_collapses_when_unrelated_collapse_runs_then_still_drawn_node_stays() {
+        let mut graph = seeded(&neighbourhood(
+            "root",
+            vec![node("root", "Root"), node("a", "Svc")],
+            vec![link("root", "a", "uses")],
+        ));
+        graph.merge(&neighbourhood(
+            "a",
+            vec![node("a", "Svc"), node("c", "Svc")],
+            vec![link("a", "c", "uses")],
+        ));
+        graph.collapse("root");
+        graph.collapse("a");
+        graph.merge(&neighbourhood(
+            "z",
+            vec![node("z", "Root"), node("w", "Svc")],
+            vec![link("z", "w", "uses")],
+        ));
+
+        graph.collapse("z");
+
+        let ids = view_ids(&graph);
+        assert!(ids.contains(&"a".to_owned()));
+        assert!(!ids.contains(&"c".to_owned()));
+        assert!(!ids.contains(&"w".to_owned()));
     }
 
     #[test]
@@ -490,6 +689,39 @@ mod tests {
         let view = graph.visible();
         assert!(view.nodes.iter().any(|node| node.id == "c"));
         assert_eq!(view.edges.len(), 2);
+        Ok(())
+    }
+
+    #[test]
+    fn given_folded_neighbour_when_later_expansion_names_it_then_promoted_and_edge_drawn()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let mut graph = ExploreGraph::default();
+        graph.merge(&fan("hub", "n", "Node", 13));
+
+        graph.merge(&neighbourhood(
+            "other",
+            vec![node("other", "Other"), node("n008", "Node")],
+            vec![link("other", "n008", "uses")],
+        ));
+
+        let view = graph.visible();
+        let promoted = view
+            .nodes
+            .iter()
+            .find(|node| node.id == "n008")
+            .ok_or("n008 not drawn")?;
+        assert_eq!(promoted.stack, None);
+        assert!(
+            view.edges
+                .iter()
+                .any(|edge| edge.from == "other" && edge.to == "n008")
+        );
+        let stack = view
+            .nodes
+            .iter()
+            .find(|node| node.id == HUB_STACK)
+            .ok_or("stack not drawn")?;
+        assert_eq!(stack.stack, Some(4));
         Ok(())
     }
 
@@ -560,5 +792,39 @@ mod tests {
         assert!(folded.expanded);
         assert!(view.nodes.iter().any(|node| node.id == "leaf"));
         Ok(())
+    }
+
+    #[test]
+    fn given_random_sequences_when_applied_then_visible_graph_stays_consistent() {
+        let mut rng = Lcg(7);
+        for _sequence in 0..200 {
+            let mut graph = ExploreGraph::default();
+            for _step in 0..40 {
+                match rng.below(6) {
+                    0 => graph.seed(&random_hood(&mut rng)),
+                    1 | 2 => {
+                        graph.merge(&random_hood(&mut rng));
+                    }
+                    3 => {
+                        graph.collapse(&pool_id(rng.below(POOL)));
+                    }
+                    4 => {
+                        let stacks: Vec<String> = graph.stacks.keys().cloned().collect();
+                        if let Some(stack) = stacks.get(rng.below(stacks.len())) {
+                            graph.unfold(stack);
+                        }
+                    }
+                    _ => {
+                        let id = pool_id(rng.below(POOL));
+                        if rng.chance(50) {
+                            graph.toggle_pin(&id);
+                        } else {
+                            graph.visit(&id);
+                        }
+                    }
+                }
+                assert_consistent(&graph);
+            }
+        }
     }
 }
