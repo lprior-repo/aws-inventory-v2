@@ -120,6 +120,10 @@ async fn deadline_cancels_and_drains_every_account() -> Result<(), Box<dyn std::
         inventory_fleet::run(&plan, Shard::default(), &runner, CancellationToken::new()).await?;
     assert!(!report.complete);
     assert_eq!(report.totals.accounts_timed_out, 20);
+    assert!(report.accounts.iter().all(|account| {
+        account.outcome == Outcome::TimedOut
+            && account.error_code.as_deref() == Some("account_deadline")
+    }));
     assert_eq!(runner.active.load(Ordering::SeqCst), 0);
     Ok(())
 }
@@ -172,6 +176,94 @@ async fn a_cancelled_fleet_never_starts_credentials_or_collection()
 }
 
 struct Immediate<'a>(&'a AtomicUsize);
+
+struct NeverCompletes<'a>(&'a AtomicUsize);
+
+impl AccountRunner for NeverCompletes<'_> {
+    async fn run(&self, _: &Target, _: CancellationToken) -> Result<AccountReport, RunFailure> {
+        self.0.fetch_add(1, Ordering::SeqCst);
+        std::future::pending().await
+    }
+}
+
+#[tokio::test(start_paused = true)]
+async fn drain_grace_expiry_reports_that_leases_may_remain()
+-> Result<(), Box<dyn std::error::Error>> {
+    let plan = plan(1, 1, 1)?;
+    let started = AtomicUsize::new(0);
+    let runner = NeverCompletes(&started);
+    let run = inventory_fleet::run(&plan, Shard::default(), &runner, CancellationToken::new());
+    tokio::pin!(run);
+
+    assert!(futures_util::poll!(&mut run).is_pending());
+    assert_eq!(started.load(Ordering::SeqCst), 1);
+    tokio::time::advance(Duration::from_secs(1)).await;
+    tokio::task::yield_now().await;
+    assert!(futures_util::poll!(&mut run).is_pending());
+    tokio::time::advance(Duration::from_secs(1)).await;
+    let report = run.await?;
+
+    assert!(!report.complete);
+    assert_eq!(report.totals.accounts_timed_out, 1);
+    let account = report.accounts.first();
+    assert_eq!(
+        account.map(|account| account.outcome),
+        Some(Outcome::TimedOut)
+    );
+    assert_eq!(
+        account.and_then(|account| account.error_code.as_deref()),
+        Some("shutdown_deadline_leases_may_remain")
+    );
+    Ok(())
+}
+
+struct ProgressThenWait<'a>(&'a AtomicUsize);
+
+impl AccountRunner for ProgressThenWait<'_> {
+    async fn run(
+        &self,
+        _: &Target,
+        cancel: CancellationToken,
+    ) -> Result<AccountReport, RunFailure> {
+        tokio::time::sleep(Duration::from_millis(750)).await;
+        self.0.store(1, Ordering::SeqCst);
+        cancel.cancelled().await;
+        Err(RunFailure {
+            outcome: Outcome::Cancelled,
+            code: "runner_cancelled",
+        })
+    }
+}
+
+#[tokio::test(start_paused = true)]
+async fn runner_progress_does_not_reset_the_absolute_account_deadline()
+-> Result<(), Box<dyn std::error::Error>> {
+    let plan = plan(1, 1, 1)?;
+    let progressed = AtomicUsize::new(0);
+    let runner = ProgressThenWait(&progressed);
+    let run = inventory_fleet::run(&plan, Shard::default(), &runner, CancellationToken::new());
+    tokio::pin!(run);
+
+    assert!(futures_util::poll!(&mut run).is_pending());
+    assert_eq!(progressed.load(Ordering::SeqCst), 0);
+    tokio::time::advance(Duration::from_millis(750)).await;
+    tokio::task::yield_now().await;
+    assert!(futures_util::poll!(&mut run).is_pending());
+    assert_eq!(progressed.load(Ordering::SeqCst), 1);
+    tokio::time::advance(Duration::from_millis(250)).await;
+    let report = tokio::time::timeout(Duration::from_millis(10), &mut run).await??;
+
+    assert!(!report.complete);
+    assert_eq!(report.totals.accounts_timed_out, 1);
+    assert_eq!(
+        report
+            .accounts
+            .first()
+            .and_then(|account| account.error_code.as_deref()),
+        Some("account_deadline")
+    );
+    Ok(())
+}
 
 impl AccountRunner for Immediate<'_> {
     async fn run(
