@@ -426,6 +426,14 @@ impl OperationsPanel {
             .map(|report| report.lod.isolated_resources)
     }
 
+    /// Reads the stored-records report when the Overview opens and none is
+    /// loaded, through the same refresh that Collection status uses.
+    pub fn ensure_report_for_overview(&mut self, cx: &mut Cx) {
+        if overview_requests_report(self.report.is_some(), self.loading) {
+            self.refresh(cx);
+        }
+    }
+
     /// Drain a completed background report. Call from the app's timer poll as
     /// well as the widget signal handler so hidden workspace panels can finish.
     pub fn poll(&mut self, cx: &mut Cx) {
@@ -838,6 +846,12 @@ impl OutcomeFilter {
 }
 
 /// "unobserved" → "Unobserved".
+/// Whether opening the Overview starts a stored-records read: only when no
+/// report is loaded and none is already on its way.
+pub(crate) fn overview_requests_report(has_report: bool, loading: bool) -> bool {
+    !has_report && !loading
+}
+
 fn sentence_case(text: &str) -> String {
     let mut chars = text.chars();
     chars.next().map_or_else(String::new, |first| {

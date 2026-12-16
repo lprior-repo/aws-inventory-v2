@@ -3,6 +3,19 @@ use cmdb_ui::freshness::FreshnessRow;
 
 type TestResult<T = ()> = Result<T, Box<dyn std::error::Error>>;
 
+#[test]
+fn given_no_report_when_overview_opens_then_a_report_is_requested() -> TestResult {
+    assert!(overview_requests_report(false, false));
+    Ok(())
+}
+
+#[test]
+fn given_a_report_already_loaded_then_no_request_is_made() -> TestResult {
+    assert!(!overview_requests_report(true, false));
+    assert!(!overview_requests_report(true, true));
+    Ok(())
+}
+
 /// A database address rejected before any connection is opened, so a report
 /// against it fails at once.
 const UNREACHABLE_DB: &str = "postgres://nobody@127.0.0.1:1/absent?sslmode=invalid";

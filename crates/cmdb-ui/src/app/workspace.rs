@@ -639,6 +639,13 @@ impl App {
         ) {
             panel.show(cx, table.loaded_rows(), now);
         }
+        if let Some(mut ops) = self
+            .ui
+            .widget(cx, ids!(ops_panel))
+            .borrow_mut::<OperationsPanel>()
+        {
+            ops.ensure_report_for_overview(cx);
+        }
         self.sync_overview_isolated(cx);
     }
 
