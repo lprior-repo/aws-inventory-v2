@@ -168,7 +168,7 @@ pub struct WorkflowPanel {
     /// Row counts last applied to the saved-filter and bookmark list heights.
     #[rust]
     list_rows: [Option<u32>; 2],
-    /// Saved-filter and bookmark rows under the pointer, by list position.
+    /// Saved-filter and bookmark entries under the pointer, by storage index.
     #[rust]
     view_hover: Option<usize>,
     #[rust]
@@ -208,31 +208,31 @@ fn draw_list_empty(cx: &mut Cx2d, list: &mut PortalList, message: &str) {
     }
 }
 
-/// The list position whose row the pointer is over after this frame's actions,
-/// starting from `current`. A row under the pointer keeps the hover fill.
+/// The storage index of the entry whose row the pointer is over after this frame's
+/// actions, starting from `current`. Rows are keyed by entry, not list position, so the
+/// highlight follows the entry when the list is filtered or scrolled.
 fn hovered_row(
     cx: &mut Cx,
     view: &View,
     actions: &Actions,
     path: &[LiveId],
+    matches: &[usize],
     current: Option<usize>,
 ) -> Option<usize> {
     let mut hover = current;
     for (position, item) in view.portal_list(cx, path).items_with_actions(actions) {
+        let Some(&index) = matches.get(position) else {
+            continue;
+        };
         let head = item.view(cx, ids!(row_head));
         if head.finger_hover_in(actions).is_some() {
-            hover = Some(position);
+            hover = Some(index);
         }
-        if head.finger_hover_out(actions).is_some() && hover == Some(position) {
+        if head.finger_hover_out(actions).is_some() && hover == Some(index) {
             hover = None;
         }
     }
     hover
-}
-
-/// Fill of a saved or bookmark row: the panel surface, or the raised surface under the pointer.
-fn row_fill(hovered: bool) -> Vec4f {
-    Vec4f::from_u32(if hovered { 0x122e3dff } else { 0x0b1d2bff })
 }
 
 /// Rows a list shows for `entries` matches: one empty-state row when nothing
@@ -507,9 +507,12 @@ impl WorkflowPanel {
                 .set_text(cx, &filter_summary(&entry.filter));
             item.view(cx, ids!(selected_mark))
                 .set_visible(cx, index == self.view_index);
-            let fill = row_fill(self.view_hover == Some(position));
             let mut head = item.view(cx, ids!(row_head));
-            script_apply_eval!(cx, head, {draw_bg +: {color: #(fill)}});
+            if self.view_hover == Some(index) {
+                script_apply_eval!(cx, head, { draw_bg +: { color: mod.tokens.surface_raised } });
+            } else {
+                script_apply_eval!(cx, head, { draw_bg +: { color: mod.tokens.surface } });
+            }
             item.draw_all_unscoped(cx);
         }
     }
@@ -541,9 +544,12 @@ impl WorkflowPanel {
             );
             item.view(cx, ids!(selected_mark))
                 .set_visible(cx, index == self.bookmark_index);
-            let fill = row_fill(self.bookmark_hover == Some(position));
             let mut head = item.view(cx, ids!(row_head));
-            script_apply_eval!(cx, head, {draw_bg +: {color: #(fill)}});
+            if self.bookmark_hover == Some(index) {
+                script_apply_eval!(cx, head, { draw_bg +: { color: mod.tokens.surface_raised } });
+            } else {
+                script_apply_eval!(cx, head, { draw_bg +: { color: mod.tokens.surface } });
+            }
             item.draw_all_unscoped(cx);
         }
     }
@@ -578,12 +584,20 @@ impl WorkflowPanel {
             })
     }
     fn select_clicked_rows(&mut self, cx: &mut Cx, actions: &Actions) {
-        let view_hover = hovered_row(cx, &self.view, actions, ids!(saved_rows), self.view_hover);
+        let view_hover = hovered_row(
+            cx,
+            &self.view,
+            actions,
+            ids!(saved_rows),
+            &self.view_matches,
+            self.view_hover,
+        );
         let bookmark_hover = hovered_row(
             cx,
             &self.view,
             actions,
             ids!(bookmark_rows),
+            &self.bookmark_matches,
             self.bookmark_hover,
         );
         if (view_hover, bookmark_hover) != (self.view_hover, self.bookmark_hover) {

@@ -72,7 +72,6 @@ const OVERVIEW_KIND_TIPS: [(&[LiveId], &[LiveId]); 8] = [
     (ids!(overview_kind_7_row), ids!(overview_kind_7_name)),
 ];
 
-/// The request for a hovered row: its text beside the row when the text is cut short.
 /// The full scope and meta line of a collection status row when either is cut short.
 fn operations_row_tip(cx: &mut Cx, item: &WidgetRef) -> Option<String> {
     let labels = [
@@ -88,6 +87,7 @@ fn operations_row_tip(cx: &mut Cx, item: &WidgetRef) -> Option<String> {
     crate::tips::group_tip(any_cut, &lines)
 }
 
+/// The request for a hovered row: its text beside the row when the text is cut short.
 fn tip_for(cx: &Cx, row: &ViewRef, text: &str, cut: bool, side: TooltipPosition) -> TipRequest {
     match crate::tips::group_tip(cut, &[text]) {
         Some(tip) => TipRequest::Show {

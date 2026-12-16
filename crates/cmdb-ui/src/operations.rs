@@ -782,15 +782,8 @@ impl OperationsPanel {
             issue.set_visible(cx, row.issue.is_some());
             let outcome = item.label(cx, ids!(outcome_label));
             outcome.set_text(cx, &sentence_case(row.outcome));
-            let tone = Vec4f::from_u32(outcome_tone(row.outcome));
-            outcome.set_text_color(cx, tone);
-            // The pill is the tone at low alpha, with a firmer edge in the same hue.
-            let fill = vec4(tone.x, tone.y, tone.z, OUTCOME_PILL_FILL);
-            let edge = vec4(tone.x, tone.y, tone.z, OUTCOME_PILL_EDGE);
-            let mut pill = item.view(cx, ids!(outcome_pill));
-            script_apply_eval!(cx, pill, {
-                draw_bg +: {color: #(fill) border_color: #(edge)}
-            });
+            let pill = item.view(cx, ids!(outcome_pill));
+            style_outcome(cx, outcome, pill, row.outcome);
             item.label(cx, ids!(age_label))
                 .set_text(cx, &format!("{} ago", row.age));
             item.draw_all_unscoped(cx);
@@ -864,18 +857,26 @@ pub(crate) fn overview_requests_report(has_report: bool, loading: bool) -> bool 
     !has_report && !loading
 }
 
-/// Alpha of an outcome pill's fill over the row.
-const OUTCOME_PILL_FILL: f32 = 0.16;
-/// Alpha of an outcome pill's edge.
-const OUTCOME_PILL_EDGE: f32 = 0.5;
-
-/// Packed RGBA text colour for an outcome: the pill and its label share this hue.
-fn outcome_tone(outcome: &str) -> u32 {
+/// Paints an outcome's label and its pill in the app token for that outcome: success for
+/// complete, danger for failed, warning for partial or inaccessible, muted otherwise.
+fn style_outcome(cx: &mut Cx, mut label: LabelRef, mut pill: ViewRef, outcome: &str) {
     match outcome {
-        "complete" => 0x82e1caff,
-        "failed" => 0xff9a98ff,
-        "partial" | "inaccessible" => 0xf1c587ff,
-        _ => 0xb4c4d1ff,
+        "complete" => {
+            script_apply_eval!(cx, label, { draw_text +: { color: mod.tokens.success } });
+            script_apply_eval!(cx, pill, { draw_bg +: { border_color: mod.tokens.success } });
+        }
+        "failed" => {
+            script_apply_eval!(cx, label, { draw_text +: { color: mod.tokens.danger } });
+            script_apply_eval!(cx, pill, { draw_bg +: { border_color: mod.tokens.danger } });
+        }
+        "partial" | "inaccessible" => {
+            script_apply_eval!(cx, label, { draw_text +: { color: mod.tokens.warning } });
+            script_apply_eval!(cx, pill, { draw_bg +: { border_color: mod.tokens.warning } });
+        }
+        _ => {
+            script_apply_eval!(cx, label, { draw_text +: { color: mod.tokens.text_muted } });
+            script_apply_eval!(cx, pill, { draw_bg +: { border_color: mod.tokens.text_muted } });
+        }
     }
 }
 

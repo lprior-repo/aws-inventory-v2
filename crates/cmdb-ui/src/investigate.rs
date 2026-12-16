@@ -21,6 +21,26 @@ const TREE_NAME_COLUMN: f64 = 242.0;
 
 mod ui;
 pub use ui::script_mod;
+/// The tone of the record status line: a ready state, a pending one, a limit that still
+/// leaves the record usable, or a failure.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum StatusRole {
+    Success,
+    Info,
+    Warning,
+    Danger,
+}
+
+/// The tone of the record status line for a panel state.
+fn status_role(state: PanelState) -> StatusRole {
+    match state {
+        PanelState::Ready => StatusRole::Success,
+        PanelState::Empty | PanelState::Loading => StatusRole::Info,
+        PanelState::Oversized => StatusRole::Warning,
+        PanelState::Missing | PanelState::Failed => StatusRole::Danger,
+    }
+}
+
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(super) enum PanelState {
     #[default]
@@ -54,6 +74,9 @@ pub struct InvestigationPanel {
     baseline_delta_text: String,
     #[rust]
     search: String,
+    /// `search` trimmed and lowercased, kept current by `set_search` for the tree's hit test.
+    #[rust]
+    search_needle: String,
     #[rust]
     expanded: BTreeSet<String>,
     #[rust]
@@ -110,7 +133,7 @@ impl InvestigationPanel {
         self.expanded.clear();
         self.selected_path = "$".to_owned();
         self.error.clear();
-        self.search.clear();
+        self.set_search(String::new());
         self.view
             .text_input(cx, ids!(record_search))
             .set_text(cx, "");
@@ -153,7 +176,7 @@ impl InvestigationPanel {
                         _ => "Metadata ready · value too large",
                     };
                     self.record = Some(record);
-                    self.set_record_status(cx, status);
+                    self.set_record_status(cx, status, status_role(self.state));
                     self.refresh_comparison();
                     self.rebuild_rows();
                 }
@@ -161,7 +184,7 @@ impl InvestigationPanel {
                     self.state = PanelState::Missing;
                     self.record = None;
                     self.rows.clear();
-                    self.set_record_status(cx, "Record not found");
+                    self.set_record_status(cx, "Record not found", status_role(self.state));
                 }
                 ReaderEvent::Failed { error, .. } => {
                     self.read_failed(cx, error);
@@ -232,14 +255,39 @@ impl InvestigationPanel {
         self.error = error;
         self.record = None;
         self.rows.clear();
-        self.set_record_status(cx, "Record unavailable");
+        self.set_record_status(cx, "Record unavailable", status_role(self.state));
     }
 
-    /// Sets the record status message, and shows its pill only while there is text.
-    fn set_record_status(&self, cx: &mut Cx, text: &str) {
-        self.view
-            .label(cx, ids!(record_action_status))
-            .set_text(cx, text);
+    /// Keeps the search text and its trimmed, lowercased form together.
+    fn set_search(&mut self, text: String) {
+        self.search_needle = text.trim().to_lowercase();
+        self.search = text;
+    }
+
+    /// Sets the record status message in its role's token, and shows the pill only while
+    /// there is text.
+    fn set_record_status(&self, cx: &mut Cx, text: &str, role: StatusRole) {
+        let mut label = self.view.label(cx, ids!(record_action_status));
+        label.set_text(cx, text);
+        let mut pill = self.view.view(cx, ids!(record_status_pill));
+        match role {
+            StatusRole::Success => {
+                script_apply_eval!(cx, label, { draw_text +: { color: mod.tokens.success } });
+                script_apply_eval!(cx, pill, { draw_bg +: { border_color: mod.tokens.success } });
+            }
+            StatusRole::Info => {
+                script_apply_eval!(cx, label, { draw_text +: { color: mod.tokens.info } });
+                script_apply_eval!(cx, pill, { draw_bg +: { border_color: mod.tokens.info } });
+            }
+            StatusRole::Warning => {
+                script_apply_eval!(cx, label, { draw_text +: { color: mod.tokens.warning } });
+                script_apply_eval!(cx, pill, { draw_bg +: { border_color: mod.tokens.warning } });
+            }
+            StatusRole::Danger => {
+                script_apply_eval!(cx, label, { draw_text +: { color: mod.tokens.danger } });
+                script_apply_eval!(cx, pill, { draw_bg +: { border_color: mod.tokens.danger } });
+            }
+        }
         self.view
             .widget(cx, ids!(record_status_pill))
             .set_visible(cx, !text.is_empty());
@@ -267,7 +315,7 @@ impl InvestigationPanel {
         }
         if self.node.is_some() && self.database_url.is_some() {
             self.state = PanelState::Loading;
-            self.set_record_status(cx, "Loading…");
+            self.set_record_status(cx, "Loading…", status_role(self.state));
         }
     }
 
@@ -323,7 +371,7 @@ impl InvestigationPanel {
                 .text_input(cx, ids!(record_search))
                 .set_text(cx, &search);
         }
-        self.search = search;
+        self.set_search(search);
         self.selected_path = selected;
         self.rebuild_rows();
         self.sync_labels(cx);
@@ -553,13 +601,13 @@ impl InvestigationPanel {
             .text_input(cx, ids!(record_search))
             .changed(actions)
         {
-            self.search = text;
+            self.set_search(text);
             self.rebuild_rows();
             self.sync_labels(cx);
             self.view.redraw(cx);
         }
         if self.view.button(cx, ids!(clear_search)).clicked(actions) {
-            self.search.clear();
+            self.set_search(String::new());
             self.view
                 .text_input(cx, ids!(record_search))
                 .set_text(cx, "");
@@ -568,20 +616,23 @@ impl InvestigationPanel {
             self.view.redraw(cx);
         }
         if self.view.button(cx, ids!(copy_value)).clicked(actions) {
-            let message = if self.copy_selected_value(cx) {
-                "Field copied"
+            let (message, role) = if self.copy_selected_value(cx) {
+                ("Field copied", StatusRole::Success)
             } else {
-                "Value unavailable or too large"
+                ("Value unavailable or too large", StatusRole::Danger)
             };
-            self.set_record_status(cx, message);
+            self.set_record_status(cx, message, role);
         }
         if self.view.button(cx, ids!(copy_record)).clicked(actions) {
-            let message = if self.copy_full_record(cx) {
-                "Record copied"
+            let (message, role) = if self.copy_full_record(cx) {
+                ("Record copied", StatusRole::Success)
             } else {
-                "Record exceeds the 2 MiB JSON copy limit"
+                (
+                    "Record exceeds the 2 MiB JSON copy limit",
+                    StatusRole::Danger,
+                )
             };
-            self.set_record_status(cx, message);
+            self.set_record_status(cx, message, role);
         }
         if self.view.button(cx, ids!(pin_comparison)).clicked(actions) {
             if let Some(record) = self.record.as_ref().filter(|record| record.value.is_some()) {
@@ -590,7 +641,11 @@ impl InvestigationPanel {
                 self.sync_labels(cx);
                 self.view.redraw(cx);
             } else {
-                self.set_record_status(cx, "Load a record value before pinning");
+                self.set_record_status(
+                    cx,
+                    "Load a record value before pinning",
+                    StatusRole::Warning,
+                );
             }
         }
         if self
@@ -691,7 +746,7 @@ impl InvestigationPanel {
             return;
         }
         list.set_item_range(cx, 0, self.rows.len());
-        let needle = self.search.trim().to_lowercase();
+        let needle = self.search_needle.as_str();
         while let Some(index) = list.next_visible_item(cx) {
             let Some(row) = self.rows.get(index) else {
                 continue;
@@ -718,15 +773,14 @@ impl InvestigationPanel {
             script_apply_eval!(cx, label, { width: #(label_width) });
             label.set_text(cx, &row.label);
             // Rows the search matches take the accent colour; the rest keep the label colour.
-            let label_colour = if search_hit(row, &needle) {
-                Vec4f::from_u32(0x55d9cbff)
+            if search_hit(row, needle) {
+                script_apply_eval!(cx, label, { draw_text +: { color: mod.tokens.accent } });
             } else {
-                Vec4f::from_u32(0xd8e3e8ff)
-            };
-            label.set_text_color(cx, label_colour);
+                script_apply_eval!(cx, label, { draw_text +: { color: mod.tokens.text_bright } });
+            }
             let kind = item.label(cx, ids!(node_kind));
             kind.set_text(cx, row.kind);
-            kind.set_text_color(cx, value_kind_colour(row.kind));
+            style_value_kind(cx, kind, row.kind);
             item.label(cx, ids!(node_preview))
                 .set_text(cx, &row.preview);
             let selected = row.path == self.selected_path;
@@ -769,23 +823,6 @@ impl Widget for InvestigationPanel {
     }
 }
 
-/// Expands the ancestors of the difference at `path` and returns the search
-/// and selected path to show. An active search that hides that row is cleared,
-/// so the difference stays selected.
-/// Text colour of a value's kind in the structure tree: one quiet hue per kind, so the
-/// column reads as type badges. Kinds not listed here (for example `string`) take the
-/// blue used for plain text.
-fn value_kind_colour(kind: &str) -> Vec4f {
-    Vec4f::from_u32(match kind {
-        "object" => 0x55d9cbff,
-        "array" => 0x7bd88fff,
-        "number" => 0xf0b429ff,
-        "boolean" => 0xc792eaff,
-        "null" => 0x7d8696ff,
-        _ => 0x9acaffff,
-    })
-}
-
 /// Added, removed and changed counts of a comparison, in that order.
 fn difference_counts(differences: &[FieldDiff]) -> [usize; 3] {
     let count = |kind: DiffKind| differences.iter().filter(|diff| diff.kind == kind).count();
@@ -794,6 +831,31 @@ fn difference_counts(differences: &[FieldDiff]) -> [usize; 3] {
         count(DiffKind::Removed),
         count(DiffKind::Changed),
     ]
+}
+
+/// Paints a value's kind in the structure tree: one quiet app token per kind, so the column
+/// reads as type badges. Kinds not listed (for example `string`) take the info token.
+fn style_value_kind(cx: &mut Cx, mut kind: LabelRef, value_kind: &str) {
+    match value_kind {
+        "object" => {
+            script_apply_eval!(cx, kind, { draw_text +: { color: mod.tokens.accent } });
+        }
+        "array" => {
+            script_apply_eval!(cx, kind, { draw_text +: { color: mod.tokens.hue_5 } });
+        }
+        "number" => {
+            script_apply_eval!(cx, kind, { draw_text +: { color: mod.tokens.hue_2 } });
+        }
+        "boolean" => {
+            script_apply_eval!(cx, kind, { draw_text +: { color: mod.tokens.hue_3 } });
+        }
+        "null" => {
+            script_apply_eval!(cx, kind, { draw_text +: { color: mod.tokens.hue_neutral } });
+        }
+        _ => {
+            script_apply_eval!(cx, kind, { draw_text +: { color: mod.tokens.info } });
+        }
+    }
 }
 
 /// Whether a visible row matches the search, in the same fields the tree searches.
@@ -809,6 +871,9 @@ fn search_hit(row: &VisibleNode, needle: &str) -> bool {
         .any(|field| field.to_lowercase().contains(needle))
 }
 
+/// Expands the ancestors of the difference at `path` and returns the search
+/// and selected path to show. An active search that hides that row is cleared,
+/// so the difference stays selected.
 fn reveal_difference(
     record: Option<&InvestigationRecord>,
     search: &str,
@@ -841,6 +906,16 @@ fn reveal_difference(
 mod tests {
     use super::*;
     use crate::investigate::fields::FieldLabels;
+
+    #[test]
+    fn given_a_panel_state_when_its_status_is_shown_then_the_role_follows_the_state() {
+        assert_eq!(status_role(PanelState::Ready), StatusRole::Success);
+        assert_eq!(status_role(PanelState::Loading), StatusRole::Info);
+        assert_eq!(status_role(PanelState::Empty), StatusRole::Info);
+        assert_eq!(status_role(PanelState::Oversized), StatusRole::Warning);
+        assert_eq!(status_role(PanelState::Missing), StatusRole::Danger);
+        assert_eq!(status_role(PanelState::Failed), StatusRole::Danger);
+    }
     use inventory_core::record::{Key, Value};
     use std::collections::BTreeMap;
     use std::sync::Arc;

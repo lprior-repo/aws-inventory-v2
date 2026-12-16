@@ -187,9 +187,13 @@ script_mod! {
             }
             record_chips := View{
                 width: Fill height: Fit
+                flow: Down spacing: 8
+                visible: false
+                // Identity facts: kind, account, region and id.
+                record_identity := View{
+                width: Fill height: Fit
                 flow: Flow.Right{wrap: true}
                 spacing: 8
-                visible: false
                 RoundedView{
                     width: Fit height: 24
                     flow: Right spacing: 6
@@ -234,6 +238,12 @@ script_mod! {
                     Label{width: Fit height: Fit text: "ID" draw_text.color: mod.tokens.text_subtle draw_text.text_style: theme.font_bold{font_size: theme.type_label_s_size}}
                     chip_id_value := Label{width: Fit height: Fit max_lines: 1 text: "" draw_text.color: mod.tokens.text_bright draw_text.text_style: theme.font_code}
                 }
+            }
+            // Lifecycle facts: first seen, last change and size.
+            record_lifecycle := View{
+                width: Fill height: Fit
+                flow: Flow.Right{wrap: true}
+                spacing: 8
                 RoundedView{
                     width: Fit height: 24
                     flow: Right spacing: 6
@@ -267,6 +277,7 @@ script_mod! {
                     Label{width: Fit height: Fit text: "SIZE" draw_text.color: mod.tokens.text_subtle draw_text.text_style: theme.font_bold{font_size: theme.type_label_s_size}}
                     chip_size_value := Label{width: Fit height: Fit max_lines: 1 text: "" draw_text.color: mod.tokens.text_bright draw_text.text_style: theme.font_body_s}
                 }
+            }
             }
             // Limits on the record (value too large, field names unavailable) or the
             // load error when there is no record; empty otherwise.
