@@ -14,7 +14,9 @@ use makepad_widgets::*;
 use self::model::EstateModel;
 use crate::dag::motion::{Camera, Fade, MAX_STEP};
 use crate::dag::view::{MIN_SCALE, ViewTransform};
-use crate::dag::widget::paint_style::{advance_phase, flow_live, keeps_frames, selection_flow};
+use crate::dag::widget::paint_style::{
+    advance_phase, change_requests_frame, flow_live, keeps_frames, selection_flow,
+};
 use crate::dag::widget::{DrawDagGrid, DrawDagLine, DrawDagNode};
 use crate::data::Estate;
 
@@ -194,8 +196,17 @@ impl EstateMap {
         let node = key.and_then(|key| self.model.index_of(key));
         if node != self.selected {
             self.selected = node;
-            self.selection_age = node.map(|_| 0.0);
+            self.selection_changed(cx);
             self.redraw(cx);
+        }
+    }
+
+    /// Restart the selection's flow after it changed, from the app or the
+    /// pointer, and request the frame that runs it unless motion is reduced.
+    fn selection_changed(&mut self, cx: &mut Cx) {
+        self.selection_age = self.selected.map(|_| 0.0);
+        if change_requests_frame(self.reduced_motion, self.selected.is_some()) {
+            self.kick(cx);
         }
     }
 

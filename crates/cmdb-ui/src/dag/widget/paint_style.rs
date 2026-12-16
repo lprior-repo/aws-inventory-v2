@@ -59,16 +59,16 @@ pub(crate) fn selection_flow(seconds_since_selection: f64) -> f32 {
 pub(crate) fn flow_strength(
     hovered_edge: bool,
     on_overlay_path: bool,
-    selected_edge: bool,
-    selection_age: Option<f64>,
+    bursting_edge: bool,
+    burst_age: Option<f64>,
     reduced_motion: bool,
 ) -> f32 {
     if reduced_motion {
         0.0
     } else if hovered_edge || on_overlay_path {
         1.0
-    } else if selected_edge {
-        selection_age.map_or(0.0, selection_flow)
+    } else if bursting_edge {
+        burst_age.map_or(0.0, selection_flow)
     } else {
         0.0
     }
@@ -80,11 +80,18 @@ pub(crate) fn flow_strength(
 pub(crate) fn flow_live(
     hovering: bool,
     overlay: bool,
-    selection_age: Option<f64>,
+    burst_age: Option<f64>,
     reduced_motion: bool,
 ) -> bool {
     !reduced_motion
-        && (hovering || overlay || selection_age.is_some_and(|age| selection_flow(age) > 0.0))
+        && (hovering || overlay || burst_age.is_some_and(|age| selection_flow(age) > 0.0))
+}
+
+/// Whether a change to the selection or relationship focus must start the
+/// frame loop so its burst runs: only when something is selected or focused
+/// and motion is on.
+pub(crate) fn change_requests_frame(reduced_motion: bool, bursting: bool) -> bool {
+    !reduced_motion && bursting
 }
 
 /// Whether a widget requests another frame after a tick: only while edges
@@ -171,13 +178,13 @@ mod tests {
     }
 
     #[test]
-    fn given_a_hovered_or_overlay_edge_then_flow_is_one_whatever_the_selection_age() {
+    fn given_a_hovered_or_overlay_edge_then_flow_is_one_whatever_the_burst_age() {
         assert_eq!(flow_strength(true, false, false, None, false), 1.0);
         assert_eq!(flow_strength(false, true, false, Some(9.0), false), 1.0);
     }
 
     #[test]
-    fn given_a_selected_edge_then_flow_follows_the_selection_age() {
+    fn given_a_selected_edge_then_flow_follows_the_burst_age() {
         assert_eq!(flow_strength(false, false, true, Some(0.0), false), 1.0);
         assert_eq!(flow_strength(false, false, true, Some(3.0), false), 0.0);
         assert_eq!(flow_strength(false, false, true, None, false), 0.0);

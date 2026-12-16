@@ -5,7 +5,7 @@ use super::layout::{EstateLayout, MAX_ESTATE_NODES};
 use super::model::{EstateModel, fingerprint, service_of};
 use super::relight;
 use crate::dag::view::ViewTransform;
-use crate::dag::widget::paint_style::{flow_live, keeps_frames};
+use crate::dag::widget::paint_style::{change_requests_frame, flow_live, keeps_frames};
 use crate::data::{Edge, Estate, Row};
 
 fn row(kind: &str, id: &str) -> Row {
@@ -465,4 +465,10 @@ fn given_no_hover_and_a_selection_older_than_three_seconds_when_the_camera_settl
         flow_live(false, false, selected, false),
         false
     ));
+}
+
+#[test]
+fn given_an_app_driven_selection_when_motion_is_on_then_a_frame_is_requested() {
+    assert!(change_requests_frame(false, true));
+    assert!(!change_requests_frame(true, true));
 }

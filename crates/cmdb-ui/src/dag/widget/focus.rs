@@ -52,6 +52,7 @@ impl DagView {
         };
         self.focus = Some(Focus::new(&self.graph, id.to_owned(), node));
         self.focus_fade.target = 1.0;
+        self.flow_changed(cx);
         self.start_pulse(cx, node);
         self.glide_home(cx);
         true
@@ -62,6 +63,7 @@ impl DagView {
             return;
         }
         self.focus_fade.target = 0.0;
+        self.flow_changed(cx);
         self.glide_home(cx);
     }
 
