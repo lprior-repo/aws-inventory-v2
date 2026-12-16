@@ -1,6 +1,6 @@
 //! Saved investigations panel: saved filters, bookmarked resources, and their
 //! selection, navigation and empty states.
-use super::{Bookmark, SaveOutcome, SavedView, Workspace, compare};
+use super::{Bookmark, EMPTY_NAME_REASON, SaveOutcome, SavedView, Workspace, compare};
 use crate::data::{Filter, Row};
 use makepad_widgets::*;
 
@@ -269,8 +269,8 @@ impl WorkflowPanel {
     pub fn sync(&mut self, cx: &mut Cx, filter: &Filter, current: Option<&Row>) {
         // A blocked store is loaded again on each sync, so a repaired file or
         // another instance's write is picked up without restarting the app.
-        if !self.initialized || self.workspace.is_blocked() {
-            self.workspace = Workspace::load();
+        if should_reload(self.initialized, &self.workspace) {
+            self.workspace.reload();
             self.initialized = true;
             self.status_text.clear();
             // A reloaded workspace can share a generation with the one that was
@@ -414,12 +414,11 @@ impl WorkflowPanel {
     }
     fn render_status(&mut self, cx: &mut Cx) {
         let status = if self.workspace.is_blocked() {
-            format!(
-                "Saved views are read-only · {}",
+            read_only_status(
                 self.workspace
                     .storage_error
                     .as_deref()
-                    .unwrap_or("reload to retry")
+                    .unwrap_or("reload to retry"),
             )
         } else if let Some(error) = &self.workspace.storage_error {
             format!("Could not save local workspace: {error}")
@@ -588,6 +587,7 @@ impl WorkflowPanel {
     fn save_current_filter(&mut self, cx: &mut Cx) {
         let name = self.input_text(cx, ids!(save_name));
         if name.is_empty() {
+            self.status_text = EMPTY_NAME_REASON.to_owned();
             return;
         }
         // A failed save leaves the name typed and shows the reason in the status line.
@@ -601,10 +601,7 @@ impl WorkflowPanel {
             self.view_index = index;
         }
         self.view.text_input(cx, ids!(save_name)).set_text(cx, "");
-        self.status_text = match outcome {
-            SaveOutcome::Created => format!("Saved filter “{name}”."),
-            SaveOutcome::Updated => format!("Updated filter “{name}”."),
-        };
+        self.status_text = saved_status(outcome, &name);
     }
     fn bookmark_current(&mut self) {
         let Some(row) = self.current.as_ref() else {
@@ -729,6 +726,25 @@ fn comparison_text(selected: Option<&Bookmark>, current: Option<&Row>) -> String
         _ => "Select a bookmarked identity and a current row to compare lifecycle and tag changes."
             .into(),
     }
+}
+
+/// Status line after a filter is saved under `name`.
+fn saved_status(outcome: SaveOutcome, name: &str) -> String {
+    match outcome {
+        SaveOutcome::Created => format!("Saved filter “{name}”."),
+        SaveOutcome::Updated => format!("Updated filter “{name}”."),
+    }
+}
+
+/// Status line while the store refuses changes, with the reason it gave.
+fn read_only_status(reason: &str) -> String {
+    format!("Saved views are read-only · {reason}")
+}
+
+/// Whether the panel must load the workspace again: on first use, and while the
+/// store is blocked, so a repaired file is picked up without a restart.
+fn should_reload(initialized: bool, workspace: &Workspace) -> bool {
+    !initialized || workspace.is_blocked()
 }
 
 fn filter_summary(f: &Filter) -> String {
@@ -923,5 +939,43 @@ mod tests {
             ..Filter::default()
         });
         assert_eq!(multi, "account 222 · AWS::EC2::Instance · query ‘running’");
+    }
+
+    #[test]
+    fn given_a_new_name_when_saved_then_the_status_says_saved() {
+        assert_eq!(
+            saved_status(SaveOutcome::Created, "East"),
+            "Saved filter “East”."
+        );
+    }
+
+    #[test]
+    fn given_an_existing_name_when_saved_then_the_status_says_updated() {
+        assert_eq!(
+            saved_status(SaveOutcome::Updated, "East"),
+            "Updated filter “East”."
+        );
+    }
+
+    #[test]
+    fn given_a_blocked_store_when_the_status_is_drawn_then_it_names_the_reason() {
+        assert_eq!(
+            read_only_status("workspace changed in another app instance; reload before saving"),
+            "Saved views are read-only · workspace changed in another app instance; reload before saving"
+        );
+    }
+
+    #[test]
+    fn given_a_blocked_or_unloaded_panel_when_synced_then_it_reloads_and_a_healthy_one_does_not()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let healthy = Workspace::default();
+        assert!(should_reload(false, &healthy));
+        assert!(!should_reload(true, &healthy));
+        let dir = tempfile::tempdir()?;
+        let path = dir.path().join("workspace.tsv");
+        std::fs::write(&path, "not a workspace\n")?;
+        let blocked = Workspace::load_from(&path);
+        assert!(should_reload(true, &blocked));
+        Ok(())
     }
 }

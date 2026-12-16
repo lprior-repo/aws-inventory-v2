@@ -29,6 +29,9 @@ pub struct SavedView {
     pub filter: Filter,
 }
 
+/// Why a filter cannot be saved under a blank name.
+pub const EMPTY_NAME_REASON: &str = "Name the filter before saving.";
+
 /// What saving a filter under a name did.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum SaveOutcome {
@@ -97,8 +100,12 @@ pub struct Workspace {
 }
 
 impl Workspace {
-    pub fn load() -> Self {
-        Self::load_from(&state_path())
+    /// Replaces this workspace with the state file as it is now.
+    pub fn reload(&mut self) {
+        self.reload_from(&state_path());
+    }
+    pub fn reload_from(&mut self, path: &Path) {
+        *self = Self::load_from(path);
     }
     pub fn load_from(path: &Path) -> Self {
         if fs::metadata(path)
@@ -317,7 +324,7 @@ impl Workspace {
         }
         let name = name.into().trim().to_owned();
         if name.is_empty() {
-            return Err("Name the filter before saving.".into());
+            return Err(EMPTY_NAME_REASON.into());
         }
         let existing = self.views.iter().position(|v| v.name == name);
         if existing
@@ -1073,6 +1080,54 @@ mod tests {
         assert_eq!(reloaded.views.len(), 1);
         reloaded.save_view_at(&path, "East", Filter::default())?;
         assert_eq!(reloaded.views.len(), 2);
+        Ok(())
+    }
+
+    #[test]
+    fn given_a_blocked_store_when_reloaded_after_the_file_is_fixed_then_it_is_no_longer_blocked()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let dir = tempfile::tempdir()?;
+        let path = dir.path().join("workspace.tsv");
+        fs::write(&path, "not a workspace\n")?;
+        let mut workspace = Workspace::load_from(&path);
+        assert!(workspace.is_blocked());
+        fs::write(&path, "# local CMDB investigation state v2\n")?;
+        workspace.reload_from(&path);
+        assert!(!workspace.is_blocked());
+        assert!(workspace.storage_error.is_none());
+        assert_eq!(
+            workspace.save_view_at(&path, "East", Filter::default())?,
+            SaveOutcome::Created
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn given_a_padded_name_when_saved_then_the_stored_name_is_trimmed()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let dir = tempfile::tempdir()?;
+        let path = dir.path().join("workspace.tsv");
+        let mut workspace = Workspace::default();
+        workspace.save_view_at(&path, "  East  ", Filter::default())?;
+        assert_eq!(
+            workspace.views.first().map(|v| v.name.as_str()),
+            Some("East")
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn given_a_blank_name_when_saved_then_the_empty_name_reason_is_returned()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let dir = tempfile::tempdir()?;
+        let path = dir.path().join("workspace.tsv");
+        let mut workspace = Workspace::default();
+        let reason = workspace
+            .save_view_at(&path, "   ", Filter::default())
+            .err()
+            .ok_or_else(|| io::Error::other("a blank name was saved"))?;
+        assert_eq!(reason, EMPTY_NAME_REASON);
+        assert!(workspace.views.is_empty());
         Ok(())
     }
 }
