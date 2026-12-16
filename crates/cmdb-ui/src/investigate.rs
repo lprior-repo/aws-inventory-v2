@@ -441,7 +441,9 @@ impl InvestigationPanel {
                 notes.join("  ·  ")
             },
         );
-        view.label(cx, ids!(record_facts)).set_text(cx, &notes);
+        let facts = view.label(cx, ids!(record_facts));
+        facts.set_visible(cx, !notes.is_empty());
+        facts.set_text(cx, &notes);
         view.label(cx, ids!(tree_count))
             .set_text(cx, &format!("{} visible entries", self.rows.len()));
         view.label(cx, ids!(search_status)).set_text(
