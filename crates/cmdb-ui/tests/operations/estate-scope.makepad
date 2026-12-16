@@ -16,6 +16,8 @@ snapshot estate-scoped
 click path=estate_service_0
 sleep_frames 30
 expect_text path=estate_scope "All services"
+// Two services fit on one chip page, so the pager reads empty.
+expect_text path=estate_service_page ""
 resize 960 600
 sleep_frames 60
 snapshot estate-compact

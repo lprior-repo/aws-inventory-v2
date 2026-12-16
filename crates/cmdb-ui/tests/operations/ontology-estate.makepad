@@ -1,0 +1,18 @@
+# Estate pager: the demo database has more services than one chip page, so the pager pages through them and a chip on page 2 scopes its service. Run over fixture.sql + ontology.sql.
+wait_frame
+wait_gpu
+expect_text path=table_status "2,986 deployed"
+click path=estate_tab
+sleep_frames 90
+expect_text path=estate_service_page "1–12 of 23"
+click path=estate_service_next
+sleep_frames 30
+expect_text path=estate_service_page "13–23 of 23"
+click path=estate_service_0
+sleep_frames 60
+expect_text path=estate_scope "All services › SNS"
+snapshot estate-page-2
+click path=estate_service_prev
+sleep_frames 30
+expect_text path=estate_service_page "1–12 of 23"
+expect_text path=estate_scope "All services › SNS"

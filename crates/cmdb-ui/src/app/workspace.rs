@@ -796,7 +796,15 @@ impl App {
         let paged = pages > 1;
         let label = self.ui.label(cx, ids!(estate_service_page));
         label.set_visible(cx, paged);
-        label.set_text(cx, &page_label(total, page));
+        // The label is empty on one page, so the hidden pager reads as no text.
+        label.set_text(
+            cx,
+            &if paged {
+                page_label(total, page)
+            } else {
+                String::new()
+            },
+        );
         let prev = self.ui.button(cx, ids!(estate_service_prev));
         prev.set_visible(cx, paged);
         prev.set_enabled(cx, page > 0);
