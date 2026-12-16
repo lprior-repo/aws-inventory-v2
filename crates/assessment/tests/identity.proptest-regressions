@@ -1,0 +1,9 @@
+# Seeds for failure cases proptest has generated in the past. It is
+# automatically read and these particular cases re-run before any
+# novel cases are generated.
+#
+# It is recommended to check this file in to source control so that
+# everyone who runs the test benefits from these saved cases.
+cc 588f0591315892ae49e4a960c036528f22248898a4cd271373b5e5323251bdf9 # shrinks to major = 2, bytes = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0], same_partition = true, same_digest = true
+cc 76e9931b1ba846d94dee62d6d5abe6db05899903d5a5cf67a290a1f0c285bf61 # shrinks to major = 1, bytes = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0], same_partition = false, same_digest = true
+cc 28ca3ffdaf354b1ce29ba7075e4584d7703806896977cb000fb22bb3d185a818 # shrinks to major = 1, bytes = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0], same_partition = true, same_digest = false

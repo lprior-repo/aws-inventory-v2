@@ -1,5 +1,5 @@
 [workspace]
-members = ["crates/core", "crates/engine", "crates/aws", "crates/sdk-runtime", "crates/wire", "crates/harness", "crates/catalog-tool", "crates/cmdb-bench", "crates/cmdb-ui", "crates/cmdb-view", "crates/sweep", "crates/graph-store", "crates/fleet-core", "crates/fleet", "crates/inventory-read", "crates/control", "crates/inventory-writer", "crates/deployment"]
+members = ["crates/core", "crates/assessment", "crates/engine", "crates/aws", "crates/sdk-runtime", "crates/wire", "crates/harness", "crates/catalog-tool", "crates/cmdb-bench", "crates/cmdb-ui", "crates/cmdb-view", "crates/sweep", "crates/graph-store", "crates/fleet-core", "crates/fleet", "crates/inventory-read", "crates/control", "crates/inventory-writer", "crates/deployment"]
 exclude = ["aws-inventory-uring"]
 resolver = "3"
 
@@ -37,7 +37,7 @@ blake3 = "1.8.7"
 
 [workspace.lints.rust]
 unsafe_code = "forbid"
-unexpected_cfgs = { level = "warn", check-cfg = ["cfg(inventory_verus)", "cfg(flux)"] }
+unexpected_cfgs = { level = "warn", check-cfg = ["cfg(inventory_verus)", "cfg(flux)", "cfg(kani)"] }
 unused_must_use = "deny"
 
 [workspace.lints.clippy]
