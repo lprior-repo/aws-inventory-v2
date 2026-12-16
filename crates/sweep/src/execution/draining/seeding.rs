@@ -133,20 +133,23 @@ fn enumeration_work(
         }
     }
     if priorities.len() > scheduler::MAX_CLAIM {
-        let (_, (std::cmp::Reverse(displaced), _), _) =
-            priorities.select_nth_unstable(scheduler::MAX_CLAIM);
-        context
-            .lead_floor
-            .get_or_init(|| displaced.saturating_add(1));
+        priorities.select_nth_unstable(scheduler::MAX_CLAIM);
         priorities.truncate(scheduler::MAX_CLAIM);
     }
-    for (_, index) in priorities {
-        work.get_mut(index)
-            .ok_or(SweepError::Operation(
-                "priority root index exceeds planned work",
-            ))?
-            .prioritize_cold_start();
+    let mut leads = std::collections::HashSet::new();
+    if context.page_slots.is_none() {
+        leads.try_reserve(priorities.len())?;
     }
+    for (_, index) in priorities {
+        let root = work.get_mut(index).ok_or(SweepError::Operation(
+            "priority root index exceeds planned work",
+        ))?;
+        root.prioritize_cold_start();
+        if context.page_slots.is_none() {
+            leads.insert(root.scope().clone());
+        }
+    }
+    context.lead_roots.get_or_init(|| leads);
     Ok((work, hosts))
 }
 
@@ -651,6 +654,12 @@ mod tests {
                 if first.len() != 256 {
                     return Err("first claim left room for more independent work".into());
                 }
+                let leads = context
+                    .lead_roots
+                    .get()
+                    .ok_or("missing dispatch priorities")?;
+                assert_eq!(leads.len(), usize::try_from(early)?);
+                assert!(first.iter().all(|lease| leads.contains(lease.scope())));
             }
             pool.close().await;
             store.close().await;

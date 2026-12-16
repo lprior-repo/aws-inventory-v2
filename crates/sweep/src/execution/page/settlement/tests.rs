@@ -272,7 +272,10 @@ async fn given_an_invalid_sdk_success_response_when_settled_then_scope_failure_i
     let progress = crate::control::Progress::new(None);
     let context = resources.runtime(&catalog, &store, &progress)?;
     let prepared = preparation::prepare(&context, &lease, plan, &cursor::Cursor::default()).await?;
-    let Err(error) = prepared.send(&context, plan).await else {
+    let Err(error) = prepared
+        .send(&context, plan, prepared.schedule(&context, plan))
+        .await
+    else {
         return Err("invalid SDK response unexpectedly succeeded".into());
     };
     assert!(matches!(
@@ -324,7 +327,10 @@ async fn given_audit_manager_setup_denial_when_replayed_then_durable_scope_stays
     let progress = crate::control::Progress::new(None);
     let context = resources.runtime(&catalog, &store, &progress)?;
     let prepared = preparation::prepare(&context, &lease, plan, &cursor::Cursor::default()).await?;
-    let Err(error) = prepared.send(&context, plan).await else {
+    let Err(error) = prepared
+        .send(&context, plan, prepared.schedule(&context, plan))
+        .await
+    else {
         return Err("setup denial unexpectedly succeeded".into());
     };
     let result = finish_error(&store, lease, error, None).await?;

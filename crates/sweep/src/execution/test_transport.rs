@@ -170,7 +170,7 @@ impl Resources {
             bulk_lambda: None,
             lambda_versions: None,
             evidence: evidence::Evidence::default(),
-            lead_floor: Default::default(),
+            lead_roots: Default::default(),
             page_slots: None,
             progress,
         })

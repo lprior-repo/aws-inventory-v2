@@ -79,7 +79,7 @@ pub(super) struct RuntimeContext<'a, 'catalog, C: CredentialSource, S: Inventory
     bulk_lambda: Option<inventory_core::record::FieldId>,
     lambda_versions: Option<lambda::Versions>,
     evidence: evidence::Evidence,
-    lead_floor: std::sync::OnceLock<u64>,
+    lead_roots: std::sync::OnceLock<std::collections::HashSet<ScopeKey>>,
     page_slots: Option<&'a shared::PageSlots>,
     pub progress: &'a crate::control::Progress,
 }

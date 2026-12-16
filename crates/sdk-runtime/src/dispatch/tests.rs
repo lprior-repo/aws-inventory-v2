@@ -326,6 +326,28 @@ async fn one_empty_answer_from_the_home_region_sends_the_family_last() -> TestRe
 }
 
 #[tokio::test(start_paused = true)]
+async fn an_empty_home_preserves_one_probe_in_a_known_productive_region() -> TestResult {
+    let gate = paced();
+    let order = Order::default();
+    gate.admit(key("prior"), region("west"), Lane::Normal)
+        .await
+        .settle(Outcome::Yielded);
+    gate.admit(key("prior"), region("home"), Lane::Home)
+        .await
+        .settle(Outcome::Empty);
+    let home = queue_in(&gate, &order, "home", ("new", "home"), Lane::Home, None).await;
+    let handles = vec![
+        queue_in(&gate, &order, "north", ("new", "north"), Lane::Normal, None).await,
+        queue_in(&gate, &order, "west", ("new", "west"), Lane::Normal, None).await,
+        queue_in(&gate, &order, "east", ("new", "east"), Lane::Normal, None).await,
+        queue(&gate, &order, "peer", "other", Lane::Normal, None).await,
+    ];
+    home.settle(Outcome::Empty).await?;
+    drain(handles).await?;
+    check(seen(&order), vec!["home", "west", "peer", "north", "east"])
+}
+
+#[tokio::test(start_paused = true)]
 async fn a_region_where_a_selective_family_yields_leads_the_empty_backlog() -> TestResult {
     let gate = paced();
     let order = Order::default();

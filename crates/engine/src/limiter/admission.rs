@@ -1,6 +1,42 @@
 use super::*;
 
+#[must_use]
+pub struct DispatchTurn {
+    _turn: tokio::sync::OwnedMutexGuard<()>,
+    _bucket: Arc<Bucket>,
+}
+
 impl ApiExecutor {
+    pub async fn dispatch_turn(
+        &self,
+        key: &str,
+        policy: AdmissionPolicy,
+    ) -> Result<Option<DispatchTurn>, ApiError> {
+        self.ensure_running()?;
+        if policy.class == RequestClass::Discovery {
+            return Ok(None);
+        }
+        let bucket = self.bucket(key)?;
+        if !policy.pace_from_start
+            && !bucket.concurrency.throttled()
+            && bucket.cooldown_elapsed(Instant::now())
+        {
+            return Ok(None);
+        }
+        let queue = bucket.dispatch.get_or_init(Arc::default);
+        let turn = tokio::select! {
+            biased;
+            () = self.cancellation.cancelled() => return Err(ApiError::Cancelled),
+            () = bucket.rejected.cancelled() => return Err(bucket.rejection_error()),
+            turn = Arc::clone(queue).lock_owned() => turn,
+        };
+        self.wait_until(bucket.next_start(policy)?, &bucket).await?;
+        Ok(Some(DispatchTurn {
+            _turn: turn,
+            _bucket: bucket,
+        }))
+    }
+
     pub(super) fn ensure_running(&self) -> Result<(), ApiError> {
         if self.cancellation.is_cancelled() {
             Err(ApiError::Cancelled)

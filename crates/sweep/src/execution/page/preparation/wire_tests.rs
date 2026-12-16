@@ -45,7 +45,7 @@ async fn given_scope_region_differs_from_home_when_page_prepared_then_wire_url_a
     ));
     let (response, captured) = tokio::time::timeout(Duration::from_secs(5), async {
         tokio::join!(
-            prepared.send(&context, plan),
+            prepared.send(&context, plan, prepared.schedule(&context, plan)),
             serve(
                 listener,
                 r#"{"UserPools":[{"Id":"us-west-2_pool","Name":"customer"}]}"#

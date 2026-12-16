@@ -132,12 +132,53 @@ impl<F: FnOnce(Option<(bool, &'static str)>)> Drop for AttemptTrace<F> {
     }
 }
 
+pub(super) struct Schedule {
+    bucket: String,
+    policy: AdmissionPolicy,
+    turn: Option<inventory_engine::limiter::DispatchTurn>,
+}
+
+impl Schedule {
+    pub(super) fn new(
+        account: &str,
+        region: &inventory_core::inventory::Region,
+        plan: &CallablePlan<'_>,
+        class: RequestClass,
+        live: bool,
+    ) -> Self {
+        Self {
+            bucket: crate::bucket::plan_key(account, region, plan),
+            policy: AdmissionPolicy {
+                class,
+                throttle_spacing: crate::bucket::throttle_spacing(plan),
+                pace_from_start: live && plan.service_name() == "lambda",
+            },
+            turn: None,
+        }
+    }
+
+    pub(super) async fn queue(&mut self, executor: &ApiExecutor) -> Result<(), ApiError> {
+        self.turn = executor.dispatch_turn(&self.bucket, self.policy).await?;
+        Ok(())
+    }
+}
+
 impl Call<'_, '_> {
+    fn discovery(&self) -> Schedule {
+        Schedule::new(
+            self.account,
+            self.scope,
+            self.plan,
+            RequestClass::Discovery,
+            self.endpoint_override.is_none(),
+        )
+    }
+
     pub(super) async fn run(&self) -> Result<DecodedResponse, SweepError> {
         self.run_prepared(
             self.context.max_body_bytes(),
             AttemptInputs::prepare(self.base, self.fields)?,
-            RequestClass::Discovery,
+            self.discovery(),
         )
         .await
     }
@@ -146,18 +187,18 @@ impl Call<'_, '_> {
         self.run_prepared(
             self.context.max_body_bytes().min(MAX_RAW_RESPONSE_BYTES),
             AttemptInputs::prepare(self.base, self.fields)?,
-            RequestClass::Discovery,
+            self.discovery(),
         )
         .await
     }
 
     pub(super) async fn run_page(
         &self,
-        class: RequestClass,
+        schedule: Schedule,
     ) -> Result<(DecodedResponse, Record), SweepError> {
         let (canonical, inputs) = AttemptInputs::page(self.base, self.fields)?;
         let response = self
-            .run_prepared(self.context.max_body_bytes(), inputs, class)
+            .run_prepared(self.context.max_body_bytes(), inputs, schedule)
             .await?;
         Ok((response, canonical))
     }
@@ -166,7 +207,7 @@ impl Call<'_, '_> {
         &self,
         max_body_bytes: usize,
         mut inputs: AttemptInputs<'_>,
-        class: RequestClass,
+        schedule: Schedule,
     ) -> Result<DecodedResponse, SweepError> {
         let endpoint_url = endpoint_url(
             self.endpoint_override,
@@ -180,7 +221,11 @@ impl Call<'_, '_> {
             max_body_bytes,
         )?;
         let scoped = &scoped;
-        let bucket = crate::bucket::plan_key(self.account, self.scope, self.plan);
+        let Schedule {
+            bucket,
+            policy,
+            mut turn,
+        } = schedule;
         // Allocate an opaque process-local ID only when diagnostics are enabled.
         // Never log account, binding, endpoint, token, payload or error text.
         let trace_id = if tracing::enabled!(target: "inventory_timing", tracing::Level::TRACE) {
@@ -191,15 +236,10 @@ impl Call<'_, '_> {
         };
         let started = Instant::now();
         let mut attempts = 0_u64;
-        let policy = AdmissionPolicy {
-            class,
-            throttle_spacing: crate::bucket::throttle_spacing(self.plan),
-            pace_from_start: self.endpoint_override.is_none()
-                && self.plan.service_name() == "lambda",
-        };
         let response = self
             .executor
             .execute_scheduled(&bucket, policy, || {
+                drop(turn.take());
                 let attempt_input = inputs.next_attempt();
                 if attempt_input.is_ok() {
                     attempts = attempts.saturating_add(1);

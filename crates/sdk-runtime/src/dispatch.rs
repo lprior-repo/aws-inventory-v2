@@ -445,15 +445,50 @@ impl State {
         }
     }
 
+    fn refresh_probe(&mut self, id: Option<u32>, sequence: u64) -> bool {
+        let Some(family) = id.and_then(|id| self.families.get_mut(usize::try_from(id).ok()?))
+        else {
+            return false;
+        };
+        if family.standing != Standing::Empty {
+            return false;
+        }
+        let target = family.regional_probe(&self.activity);
+        if target == Some(sequence) {
+            return false;
+        }
+        if let Some((class, _, region)) = family.waiting.get_mut(&sequence) {
+            Self::requeue(&mut self.queue, *class, Class::Empty, *region, sequence);
+            *class = Class::Empty;
+        }
+        if let Some(next) = target
+            && let Some((class, _, region)) = family.waiting.get_mut(&next)
+        {
+            Self::requeue(&mut self.queue, *class, Class::Probe, *region, next);
+            *class = Class::Probe;
+        }
+        true
+    }
+
     fn release_due(&mut self, now: Instant) {
         while self.next_departure <= now {
             let Some(held) = self.next_slot() else {
                 return;
             };
+            let (class, lane, sequence) = held;
+            if class == Class::Probe
+                && let Some(entry) = self
+                    .queue
+                    .lanes
+                    .get(&lane)
+                    .and_then(|entries| entries.get(&(class, sequence)))
+                && self.refresh_probe(entry.family, sequence)
+            {
+                continue;
+            }
             let Some(entry) = self.queue.remove(&held) else {
                 return;
             };
-            let (class, _, sequence) = held;
             let standing_unknown = self
                 .family_mut(entry.family)
                 .is_some_and(|family| family.standing == Standing::Unknown);
@@ -500,8 +535,13 @@ impl State {
     }
 
     fn reclass(&mut self, id: Option<u32>, standing: Standing) {
-        if let Some((family, queue)) = self.family_queue(id) {
+        let Some(index) = id.and_then(|value| usize::try_from(value).ok()) else {
+            return;
+        };
+        if let Some(family) = self.families.get_mut(index) {
+            let queue = &mut self.queue;
             family.standing = standing;
+            let regional_probe = family.regional_probe(&self.activity);
             family.probes = 0;
             for (sequence, (class, lane, region)) in &mut family.waiting {
                 let target = match (standing, *lane) {
@@ -509,6 +549,9 @@ impl State {
                     (_, Lane::Lead) => Class::Lead,
                     (_, Lane::Home) => Class::Home,
                     (Standing::Yielding, Lane::Normal) => Class::Yielding,
+                    (Standing::Empty, Lane::Normal) if regional_probe == Some(*sequence) => {
+                        Class::Probe
+                    }
                     (Standing::Empty, Lane::Normal) => Class::Empty,
                     (Standing::Unknown, Lane::Normal) => *class,
                 };
@@ -565,6 +608,20 @@ impl Class {
 }
 
 impl Family {
+    fn regional_probe(&self, activity: &[u32; REGIONS]) -> Option<u64> {
+        if self.standing != Standing::Empty || self.empties != 1 {
+            return None;
+        }
+        self.waiting
+            .iter()
+            .filter_map(|(&seq, &(_, lane, region))| {
+                let score = *activity.get(usize::from(region))?;
+                (lane == Lane::Normal && score > 0).then_some((score, std::cmp::Reverse(seq)))
+            })
+            .max()
+            .map(|(_, seq)| seq.0)
+    }
+
     fn entry_class(&mut self, lane: Lane) -> Class {
         match (lane, self.standing) {
             (Lane::Continuation, _) => Class::Continuation,

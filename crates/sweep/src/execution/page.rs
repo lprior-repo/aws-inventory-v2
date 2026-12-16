@@ -212,9 +212,18 @@ async fn stage_lease(
         setup
     };
     let prepared_at = trace_start.map(|_| std::time::Instant::now());
-    let ticket = match context.bootstrap.config.endpoint {
-        Some(_) => None,
-        None => Some(admit(context, plan, &lease).await),
+    let live = context.bootstrap.config.endpoint.is_none();
+    let mut schedule = prepared.schedule(context, plan);
+    let ticket = if live && context.bootstrap.dispatch.paces() {
+        if let Err(error) = schedule.queue(context.bootstrap.executor).await {
+            return PageStage::Failure {
+                error: error.into(),
+                output_shape: output_shape(plan).map(str::to_owned),
+            };
+        }
+        Some(admit(context, plan, &lease).await)
+    } else {
+        None
     };
     let cache_start = trace_start.map(|_| std::time::Instant::now());
     let base = request_base(
@@ -242,7 +251,7 @@ async fn stage_lease(
             prepare_us = ready.saturating_duration_since(prepare).as_micros(),
             cache_check_us = cache.elapsed().as_micros(), ok = true);
     }
-    let (response, request) = match execute_page(context, plan, &lease, prepared).await {
+    let (response, request) = match execute_page(context, plan, &lease, prepared, schedule).await {
         Ok(response) => response,
         Err(error) => {
             return PageStage::Failure {
@@ -271,15 +280,10 @@ async fn admit<'gate>(
     let lane = if lease.token().is_some() {
         dispatch::Lane::Continuation
     } else if !lease.context().is_empty()
-        || (context.page_slots.is_none()
-            && crate::cold_start_cost(
-                plan,
-                super::downstream_count(plan, lease.scope().branch(), &context.consumers),
-            ) >= context
-                .lead_floor
-                .get()
-                .copied()
-                .unwrap_or(crate::cold_start::COLD_START_PRIORITY_THRESHOLD))
+        || context
+            .lead_roots
+            .get()
+            .is_some_and(|leads| leads.contains(lease.scope()))
     {
         dispatch::Lane::Lead
     } else if matches!(region, Region::Global) || region.as_str() == context.bootstrap.home.as_str()
@@ -380,8 +384,9 @@ async fn execute_page(
     plan: &CallablePlan<'_>,
     lease: &WorkLease,
     prepared: preparation::Prepared,
+    schedule: call::Schedule,
 ) -> Result<(call::DecodedResponse, PageRequest), SweepError> {
-    let (response, request) = match prepared.send(context, plan).await {
+    let (response, request) = match prepared.send(context, plan, schedule).await {
         Ok(response) => response,
         Err(error) => {
             if matches!(
