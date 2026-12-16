@@ -67,6 +67,9 @@ fn grown_rect(geometry: NodeGeometry, by: f64) -> Rect {
     }
 }
 
+/// Opacity of edges that are not hovered, selected or highlighted on a quiet graph.
+const QUIET_EDGE_ALPHA: f32 = 0.25;
+
 fn label_color(selected: bool, alpha: f32) -> Vec4f {
     if selected {
         vec4(1.0, 1.0, 1.0, alpha)
@@ -167,20 +170,25 @@ impl DagView {
                 .node(edge.to)
                 .is_some_and(|node| node.kind() == crate::dag::graph::NodeKind::Tag);
             let color = if is_tag { 0x60bda5 } else { style };
+            let highlighted = self.highlight_pair == Some((edge.from, edge.to));
             let (alpha, on_path) = self.edge_emphasis(edge.from, edge.to);
-            let emphasized = on_path || self.edge_selected_or_hovered(edge.from, edge.to);
+            let emphasized =
+                on_path || highlighted || self.edge_selected_or_hovered(edge.from, edge.to);
+            let quiet = self.graph.quiet_edges() && !emphasized;
             let glow = if on_path { self.focus_mix() } else { 0.0 };
             let paint = if emphasized || on_path {
                 mix_rgb(color, 0xe8edf7, glow * 0.45)
             } else {
                 rgb(color)
             };
-            let alpha = if overview && !emphasized {
+            let alpha = if quiet {
+                alpha * QUIET_EDGE_ALPHA
+            } else if overview && !emphasized {
                 alpha * 0.42
             } else {
                 alpha
             };
-            let line_width = if overview && !emphasized {
+            let line_width = if (overview || quiet) && !emphasized {
                 0.8
             } else {
                 style_width + glow * 0.9
@@ -317,6 +325,8 @@ impl DagView {
             HALO_SELECTED
         } else if self.hover == Some(index) {
             HALO_HOVER * as_f32(self.hover_fade.value)
+        } else if self.marked.get(index).copied().unwrap_or(false) {
+            HALO_HOVER
         } else {
             0.0
         }

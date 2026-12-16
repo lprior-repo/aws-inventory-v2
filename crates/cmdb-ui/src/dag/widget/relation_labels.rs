@@ -167,6 +167,14 @@ impl DagView {
             if chips.len() >= MAX_EDGE_LABELS {
                 break;
             }
+            // On a quiet graph only the hovered, selected or highlighted edges are labelled.
+            if self.graph.quiet_edges()
+                && !self.edge_selected_or_hovered(label.from, label.to)
+                && self.highlight_pair != Some((label.from, label.to))
+                && !self.edge_emphasis(label.from, label.to).1
+            {
+                continue;
+            }
             if overview
                 && !self.edge_selected_or_hovered(label.from, label.to)
                 && !self.edge_emphasis(label.from, label.to).1

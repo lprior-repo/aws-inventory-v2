@@ -122,7 +122,12 @@ script_mod! {
                                 draw_text.color: mod.tokens.text_secondary
                                 draw_text.text_style: theme.font_body_s
                             }
-                            ontology_find := mod.widgets.FilterInput{width: 200 height: 30 empty_text: "Find kind"}
+                            ontology_find_count := Label{
+                                width: Fit height: Fit visible: false
+                                draw_text.color: mod.tokens.text_muted
+                                draw_text.text_style: theme.font_body_s
+                            }
+                            ontology_find := mod.widgets.FilterInput{width: 200 height: 30 empty_text: "Find kind · Enter cycles"}
                             ontology_fit := ViewTab{text: "Fit"}
                         }
                         ontology_body := View{
@@ -137,19 +142,184 @@ script_mod! {
                                 draw_bg.color: mod.tokens.surface
                                 draw_bg.border_color: mod.tokens.border
                                 draw_bg.border_size: 1.0
-                                ontology_kind_title := Label{
-                                    width: Fill height: Fit
-                                    text_overflow: Ellipsis
-                                    draw_text.color: mod.tokens.text
-                                    draw_text.text_style: theme.font_bold{font_size: 12}
+                                ontology_kind_row := View{
+                                    width: Fill height: Fit flow: Right spacing: 8 align: Align{y: 0.5}
+                                    ontology_swatch := RoundedView{width: 12 height: 12 visible: false draw_bg.border_radius: 3.0 draw_bg.color: mod.tokens.surface_hover}
+                                    ontology_kind_title := Label{
+                                        width: Fill height: Fit
+                                        text_overflow: Ellipsis
+                                        draw_text.color: mod.tokens.text
+                                        draw_text.text_style: theme.font_bold{font_size: 12}
+                                    }
                                 }
                                 ontology_relation_title := Label{
                                     width: Fill height: Fit
                                     draw_text.color: mod.tokens.text_secondary
                                     draw_text.text_style: theme.font_body_s
                                 }
-                                ontology_relation_next := ViewTab{visible: false text: "Next relation"}
                                 ontology_show_inventory := ViewTab{visible: false text: "Show in Inventory"}
+                                ontology_top := View{
+                                    width: Fill height: Fit flow: Down spacing: 4
+                                    ontology_top_row_0 := View{
+                                        width: Fill height: Fit flow: Right spacing: 6 align: Align{y: 0.5} visible: false
+                                        ontology_top_0 := ViewTab{width: Fill height: Fit text: ""}
+                                        ontology_top_count_0 := Label{width: Fit height: Fit draw_text.color: mod.tokens.text_secondary draw_text.text_style: theme.font_body_s}
+                                    }
+                                    ontology_top_row_1 := View{
+                                        width: Fill height: Fit flow: Right spacing: 6 align: Align{y: 0.5} visible: false
+                                        ontology_top_1 := ViewTab{width: Fill height: Fit text: ""}
+                                        ontology_top_count_1 := Label{width: Fit height: Fit draw_text.color: mod.tokens.text_secondary draw_text.text_style: theme.font_body_s}
+                                    }
+                                    ontology_top_row_2 := View{
+                                        width: Fill height: Fit flow: Right spacing: 6 align: Align{y: 0.5} visible: false
+                                        ontology_top_2 := ViewTab{width: Fill height: Fit text: ""}
+                                        ontology_top_count_2 := Label{width: Fit height: Fit draw_text.color: mod.tokens.text_secondary draw_text.text_style: theme.font_body_s}
+                                    }
+                                    ontology_top_row_3 := View{
+                                        width: Fill height: Fit flow: Right spacing: 6 align: Align{y: 0.5} visible: false
+                                        ontology_top_3 := ViewTab{width: Fill height: Fit text: ""}
+                                        ontology_top_count_3 := Label{width: Fit height: Fit draw_text.color: mod.tokens.text_secondary draw_text.text_style: theme.font_body_s}
+                                    }
+                                    ontology_top_row_4 := View{
+                                        width: Fill height: Fit flow: Right spacing: 6 align: Align{y: 0.5} visible: false
+                                        ontology_top_4 := ViewTab{width: Fill height: Fit text: ""}
+                                        ontology_top_count_4 := Label{width: Fit height: Fit draw_text.color: mod.tokens.text_secondary draw_text.text_style: theme.font_body_s}
+                                    }
+                                    ontology_top_row_5 := View{
+                                        width: Fill height: Fit flow: Right spacing: 6 align: Align{y: 0.5} visible: false
+                                        ontology_top_5 := ViewTab{width: Fill height: Fit text: ""}
+                                        ontology_top_count_5 := Label{width: Fit height: Fit draw_text.color: mod.tokens.text_secondary draw_text.text_style: theme.font_body_s}
+                                    }
+                                    ontology_top_row_6 := View{
+                                        width: Fill height: Fit flow: Right spacing: 6 align: Align{y: 0.5} visible: false
+                                        ontology_top_6 := ViewTab{width: Fill height: Fit text: ""}
+                                        ontology_top_count_6 := Label{width: Fit height: Fit draw_text.color: mod.tokens.text_secondary draw_text.text_style: theme.font_body_s}
+                                    }
+                                    ontology_top_row_7 := View{
+                                        width: Fill height: Fit flow: Right spacing: 6 align: Align{y: 0.5} visible: false
+                                        ontology_top_7 := ViewTab{width: Fill height: Fit text: ""}
+                                        ontology_top_count_7 := Label{width: Fit height: Fit draw_text.color: mod.tokens.text_secondary draw_text.text_style: theme.font_body_s}
+                                    }
+                                    ontology_top_row_8 := View{
+                                        width: Fill height: Fit flow: Right spacing: 6 align: Align{y: 0.5} visible: false
+                                        ontology_top_8 := ViewTab{width: Fill height: Fit text: ""}
+                                        ontology_top_count_8 := Label{width: Fit height: Fit draw_text.color: mod.tokens.text_secondary draw_text.text_style: theme.font_body_s}
+                                    }
+                                    ontology_top_row_9 := View{
+                                        width: Fill height: Fit flow: Right spacing: 6 align: Align{y: 0.5} visible: false
+                                        ontology_top_9 := ViewTab{width: Fill height: Fit text: ""}
+                                        ontology_top_count_9 := Label{width: Fit height: Fit draw_text.color: mod.tokens.text_secondary draw_text.text_style: theme.font_body_s}
+                                    }
+                                    ontology_top_row_10 := View{
+                                        width: Fill height: Fit flow: Right spacing: 6 align: Align{y: 0.5} visible: false
+                                        ontology_top_10 := ViewTab{width: Fill height: Fit text: ""}
+                                        ontology_top_count_10 := Label{width: Fit height: Fit draw_text.color: mod.tokens.text_secondary draw_text.text_style: theme.font_body_s}
+                                    }
+                                    ontology_top_row_11 := View{
+                                        width: Fill height: Fit flow: Right spacing: 6 align: Align{y: 0.5} visible: false
+                                        ontology_top_11 := ViewTab{width: Fill height: Fit text: ""}
+                                        ontology_top_count_11 := Label{width: Fit height: Fit draw_text.color: mod.tokens.text_secondary draw_text.text_style: theme.font_body_s}
+                                    }
+                                }
+                                ontology_relations := View{
+                                    width: Fill height: Fit flow: Down spacing: 4 visible: false
+                                    ontology_relation_row_0_box := View{
+                                        width: Fill height: Fit flow: Right spacing: 6 align: Align{y: 0.5} visible: false
+                                        ontology_relation_pill_0 := RoundedView{width: Fit height: Fit padding: Inset{left: 5, right: 5, top: 1, bottom: 1} draw_bg.color: mod.tokens.surface_selected draw_bg.border_radius: 4.0
+                                            ontology_relation_name_0 := Label{width: Fit height: Fit draw_text.color: mod.tokens.text draw_text.text_style: theme.font_body_s}
+                                        }
+                                        ontology_relation_row_0 := ViewTab{width: Fill height: Fit text: ""}
+                                        ontology_relation_count_0 := Label{width: Fit height: Fit draw_text.color: mod.tokens.text_secondary draw_text.text_style: theme.font_body_s}
+                                    }
+                                    ontology_relation_row_1_box := View{
+                                        width: Fill height: Fit flow: Right spacing: 6 align: Align{y: 0.5} visible: false
+                                        ontology_relation_pill_1 := RoundedView{width: Fit height: Fit padding: Inset{left: 5, right: 5, top: 1, bottom: 1} draw_bg.color: mod.tokens.surface_selected draw_bg.border_radius: 4.0
+                                            ontology_relation_name_1 := Label{width: Fit height: Fit draw_text.color: mod.tokens.text draw_text.text_style: theme.font_body_s}
+                                        }
+                                        ontology_relation_row_1 := ViewTab{width: Fill height: Fit text: ""}
+                                        ontology_relation_count_1 := Label{width: Fit height: Fit draw_text.color: mod.tokens.text_secondary draw_text.text_style: theme.font_body_s}
+                                    }
+                                    ontology_relation_row_2_box := View{
+                                        width: Fill height: Fit flow: Right spacing: 6 align: Align{y: 0.5} visible: false
+                                        ontology_relation_pill_2 := RoundedView{width: Fit height: Fit padding: Inset{left: 5, right: 5, top: 1, bottom: 1} draw_bg.color: mod.tokens.surface_selected draw_bg.border_radius: 4.0
+                                            ontology_relation_name_2 := Label{width: Fit height: Fit draw_text.color: mod.tokens.text draw_text.text_style: theme.font_body_s}
+                                        }
+                                        ontology_relation_row_2 := ViewTab{width: Fill height: Fit text: ""}
+                                        ontology_relation_count_2 := Label{width: Fit height: Fit draw_text.color: mod.tokens.text_secondary draw_text.text_style: theme.font_body_s}
+                                    }
+                                    ontology_relation_row_3_box := View{
+                                        width: Fill height: Fit flow: Right spacing: 6 align: Align{y: 0.5} visible: false
+                                        ontology_relation_pill_3 := RoundedView{width: Fit height: Fit padding: Inset{left: 5, right: 5, top: 1, bottom: 1} draw_bg.color: mod.tokens.surface_selected draw_bg.border_radius: 4.0
+                                            ontology_relation_name_3 := Label{width: Fit height: Fit draw_text.color: mod.tokens.text draw_text.text_style: theme.font_body_s}
+                                        }
+                                        ontology_relation_row_3 := ViewTab{width: Fill height: Fit text: ""}
+                                        ontology_relation_count_3 := Label{width: Fit height: Fit draw_text.color: mod.tokens.text_secondary draw_text.text_style: theme.font_body_s}
+                                    }
+                                    ontology_relation_row_4_box := View{
+                                        width: Fill height: Fit flow: Right spacing: 6 align: Align{y: 0.5} visible: false
+                                        ontology_relation_pill_4 := RoundedView{width: Fit height: Fit padding: Inset{left: 5, right: 5, top: 1, bottom: 1} draw_bg.color: mod.tokens.surface_selected draw_bg.border_radius: 4.0
+                                            ontology_relation_name_4 := Label{width: Fit height: Fit draw_text.color: mod.tokens.text draw_text.text_style: theme.font_body_s}
+                                        }
+                                        ontology_relation_row_4 := ViewTab{width: Fill height: Fit text: ""}
+                                        ontology_relation_count_4 := Label{width: Fit height: Fit draw_text.color: mod.tokens.text_secondary draw_text.text_style: theme.font_body_s}
+                                    }
+                                    ontology_relation_row_5_box := View{
+                                        width: Fill height: Fit flow: Right spacing: 6 align: Align{y: 0.5} visible: false
+                                        ontology_relation_pill_5 := RoundedView{width: Fit height: Fit padding: Inset{left: 5, right: 5, top: 1, bottom: 1} draw_bg.color: mod.tokens.surface_selected draw_bg.border_radius: 4.0
+                                            ontology_relation_name_5 := Label{width: Fit height: Fit draw_text.color: mod.tokens.text draw_text.text_style: theme.font_body_s}
+                                        }
+                                        ontology_relation_row_5 := ViewTab{width: Fill height: Fit text: ""}
+                                        ontology_relation_count_5 := Label{width: Fit height: Fit draw_text.color: mod.tokens.text_secondary draw_text.text_style: theme.font_body_s}
+                                    }
+                                    ontology_relation_row_6_box := View{
+                                        width: Fill height: Fit flow: Right spacing: 6 align: Align{y: 0.5} visible: false
+                                        ontology_relation_pill_6 := RoundedView{width: Fit height: Fit padding: Inset{left: 5, right: 5, top: 1, bottom: 1} draw_bg.color: mod.tokens.surface_selected draw_bg.border_radius: 4.0
+                                            ontology_relation_name_6 := Label{width: Fit height: Fit draw_text.color: mod.tokens.text draw_text.text_style: theme.font_body_s}
+                                        }
+                                        ontology_relation_row_6 := ViewTab{width: Fill height: Fit text: ""}
+                                        ontology_relation_count_6 := Label{width: Fit height: Fit draw_text.color: mod.tokens.text_secondary draw_text.text_style: theme.font_body_s}
+                                    }
+                                    ontology_relation_row_7_box := View{
+                                        width: Fill height: Fit flow: Right spacing: 6 align: Align{y: 0.5} visible: false
+                                        ontology_relation_pill_7 := RoundedView{width: Fit height: Fit padding: Inset{left: 5, right: 5, top: 1, bottom: 1} draw_bg.color: mod.tokens.surface_selected draw_bg.border_radius: 4.0
+                                            ontology_relation_name_7 := Label{width: Fit height: Fit draw_text.color: mod.tokens.text draw_text.text_style: theme.font_body_s}
+                                        }
+                                        ontology_relation_row_7 := ViewTab{width: Fill height: Fit text: ""}
+                                        ontology_relation_count_7 := Label{width: Fit height: Fit draw_text.color: mod.tokens.text_secondary draw_text.text_style: theme.font_body_s}
+                                    }
+                                    ontology_relation_row_8_box := View{
+                                        width: Fill height: Fit flow: Right spacing: 6 align: Align{y: 0.5} visible: false
+                                        ontology_relation_pill_8 := RoundedView{width: Fit height: Fit padding: Inset{left: 5, right: 5, top: 1, bottom: 1} draw_bg.color: mod.tokens.surface_selected draw_bg.border_radius: 4.0
+                                            ontology_relation_name_8 := Label{width: Fit height: Fit draw_text.color: mod.tokens.text draw_text.text_style: theme.font_body_s}
+                                        }
+                                        ontology_relation_row_8 := ViewTab{width: Fill height: Fit text: ""}
+                                        ontology_relation_count_8 := Label{width: Fit height: Fit draw_text.color: mod.tokens.text_secondary draw_text.text_style: theme.font_body_s}
+                                    }
+                                    ontology_relation_row_9_box := View{
+                                        width: Fill height: Fit flow: Right spacing: 6 align: Align{y: 0.5} visible: false
+                                        ontology_relation_pill_9 := RoundedView{width: Fit height: Fit padding: Inset{left: 5, right: 5, top: 1, bottom: 1} draw_bg.color: mod.tokens.surface_selected draw_bg.border_radius: 4.0
+                                            ontology_relation_name_9 := Label{width: Fit height: Fit draw_text.color: mod.tokens.text draw_text.text_style: theme.font_body_s}
+                                        }
+                                        ontology_relation_row_9 := ViewTab{width: Fill height: Fit text: ""}
+                                        ontology_relation_count_9 := Label{width: Fit height: Fit draw_text.color: mod.tokens.text_secondary draw_text.text_style: theme.font_body_s}
+                                    }
+                                    ontology_relation_row_10_box := View{
+                                        width: Fill height: Fit flow: Right spacing: 6 align: Align{y: 0.5} visible: false
+                                        ontology_relation_pill_10 := RoundedView{width: Fit height: Fit padding: Inset{left: 5, right: 5, top: 1, bottom: 1} draw_bg.color: mod.tokens.surface_selected draw_bg.border_radius: 4.0
+                                            ontology_relation_name_10 := Label{width: Fit height: Fit draw_text.color: mod.tokens.text draw_text.text_style: theme.font_body_s}
+                                        }
+                                        ontology_relation_row_10 := ViewTab{width: Fill height: Fit text: ""}
+                                        ontology_relation_count_10 := Label{width: Fit height: Fit draw_text.color: mod.tokens.text_secondary draw_text.text_style: theme.font_body_s}
+                                    }
+                                    ontology_relation_row_11_box := View{
+                                        width: Fill height: Fit flow: Right spacing: 6 align: Align{y: 0.5} visible: false
+                                        ontology_relation_pill_11 := RoundedView{width: Fit height: Fit padding: Inset{left: 5, right: 5, top: 1, bottom: 1} draw_bg.color: mod.tokens.surface_selected draw_bg.border_radius: 4.0
+                                            ontology_relation_name_11 := Label{width: Fit height: Fit draw_text.color: mod.tokens.text draw_text.text_style: theme.font_body_s}
+                                        }
+                                        ontology_relation_row_11 := ViewTab{width: Fill height: Fit text: ""}
+                                        ontology_relation_count_11 := Label{width: Fit height: Fit draw_text.color: mod.tokens.text_secondary draw_text.text_style: theme.font_body_s}
+                                    }
+                                }
                                 ontology_rows := View{
                                     width: Fill height: Fit flow: Down spacing: theme.space_1
                                     ontology_row_0 := View{

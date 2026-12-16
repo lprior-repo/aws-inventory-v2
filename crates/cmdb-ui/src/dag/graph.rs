@@ -106,9 +106,31 @@ pub struct DagGraph {
     pairs: BTreeSet<(usize, usize, String, String)>,
     dropped_nodes: usize,
     dropped_edges: usize,
+    /// Place nodes in a fixed-size grid in insertion order instead of by layers.
+    grid_layout: bool,
+    /// Draw edges faint unless a node or edge is hovered or selected, and label only those.
+    quiet_edges: bool,
 }
 
 impl DagGraph {
+    /// Switches this graph to the grid placement; the default is the layered one.
+    pub fn set_grid_layout(&mut self, grid: bool) {
+        self.grid_layout = grid;
+    }
+
+    pub fn grid_layout(&self) -> bool {
+        self.grid_layout
+    }
+
+    /// Switches edges to the quiet style (faint, labelled only when hovered or selected).
+    pub fn set_quiet_edges(&mut self, quiet: bool) {
+        self.quiet_edges = quiet;
+    }
+
+    pub fn quiet_edges(&self) -> bool {
+        self.quiet_edges
+    }
+
     pub fn add_node(
         &mut self,
         kind: NodeKind,

@@ -2,6 +2,7 @@
 //! side panel text. Everything here is pure so the widget code only places text.
 
 use crate::dag::graph::{DagGraph, NodeKind};
+use crate::data::Row;
 use crate::ontology::model::{
     KindNode, KindRelation, MAX_EDGES_SCANNED, OntologyModel, RelationSample,
 };
@@ -10,8 +11,10 @@ use cmdb_ui::explore::source_words;
 use cmdb_ui::naming::{grouped, write_friendly_kind};
 use makepad_widgets::Vec4f;
 
-/// Rows in the side panel; the first ones show resources or relations.
+/// Rows in the side panel that show resources or endpoint pairs.
 pub(crate) const PANEL_ROWS: usize = 10;
+/// Relation rows in the side panel, both for the estate summary and for a kind.
+pub(crate) const RELATION_ROWS: usize = 12;
 
 /// Which kind and relation the panel describes.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -31,6 +34,12 @@ pub(crate) struct OntologyScreen {
     pub samples: Vec<RelationSample>,
     pub error: Option<String>,
     pub selection: Selection,
+    /// Kinds that the find box matches, in map order.
+    pub find_matches: Vec<String>,
+    /// The match Enter last moved to.
+    pub find_cursor: usize,
+    /// The loaded resource (or pair endpoint) each Explore button selects.
+    pub targets: Vec<Option<Row>>,
 }
 
 impl OntologyScreen {
@@ -60,7 +69,7 @@ pub(crate) fn friendly_kind(kind: &str) -> String {
     out
 }
 
-fn count(value: usize) -> String {
+pub(crate) fn count(value: usize) -> String {
     grouped(u64::try_from(value).unwrap_or(u64::MAX))
 }
 
@@ -84,9 +93,20 @@ pub(crate) fn status_text(model: &OntologyModel) -> String {
 }
 
 /// The canvas graph: one node per kind, one labelled edge per relation type.
+/// Kinds are laid out as a grid by service, then by resource count, so one
+/// service's kinds sit together; edges are drawn quiet.
 pub(crate) fn schema_graph(model: &OntologyModel) -> DagGraph {
     let mut graph = DagGraph::default();
-    for node in &model.kinds {
+    graph.set_grid_layout(true);
+    graph.set_quiet_edges(true);
+    let mut ordered: Vec<&KindNode> = model.kinds.iter().collect();
+    ordered.sort_by(|a, b| {
+        a.service
+            .cmp(&b.service)
+            .then_with(|| b.resources.cmp(&a.resources))
+            .then_with(|| a.kind.cmp(&b.kind))
+    });
+    for node in ordered {
         let accent = packed(badge_colour(&node.kind));
         graph.add_node_styled(
             NodeKind::Other,
@@ -175,22 +195,13 @@ pub(crate) fn relation_sources(relation: &KindRelation) -> Vec<String> {
         .collect()
 }
 
-/// One line of the relation list for `kind`: direction, the other kind, and the count.
+/// The other end of a relation as seen from `kind`: `→` towards a kind it points
+/// at, `←` from a kind that points at it. The pill beside it names the relation.
 pub(crate) fn relation_choice(relation: &KindRelation, kind: &str) -> String {
     if relation.from_kind == kind {
-        format!(
-            "→ {} {} · {}",
-            relation.relation,
-            friendly_kind(&relation.to_kind),
-            count(relation.count)
-        )
+        format!("→ {}", friendly_kind(&relation.to_kind))
     } else {
-        format!(
-            "← {} {} · {}",
-            relation.relation,
-            friendly_kind(&relation.from_kind),
-            count(relation.count)
-        )
+        format!("← {}", friendly_kind(&relation.from_kind))
     }
 }
 
@@ -235,6 +246,32 @@ fn packed(colour: Vec4f) -> u32 {
 mod tests {
     use super::*;
     use crate::ontology::model::fold_ontology;
+
+    #[test]
+    fn given_kinds_of_two_services_when_graphed_then_each_service_is_contiguous_and_largest_first()
+    {
+        let graph = schema_graph(&model(
+            &[],
+            &[
+                ("AWS::S3::Bucket", 3),
+                ("AWS::EC2::Vpc", 1),
+                ("AWS::EC2::Subnet", 9),
+                ("AWS::S3::Object", 7),
+            ],
+        ));
+        let order: Vec<&str> = graph.nodes().iter().map(|node| node.id()).collect();
+        assert_eq!(
+            order,
+            vec![
+                "AWS::EC2::Subnet",
+                "AWS::EC2::Vpc",
+                "AWS::S3::Object",
+                "AWS::S3::Bucket"
+            ]
+        );
+        assert!(graph.grid_layout());
+        assert!(graph.quiet_edges());
+    }
 
     fn model(edges: &[(&str, &str, &str, &str)], counts: &[(&str, usize)]) -> OntologyModel {
         let edges = edges.iter().map(|(from, relation, to, source)| {
@@ -374,6 +411,17 @@ mod tests {
             relation_title(relation),
             "EC2 · Subnet — IN_VPC → EC2 · Vpc"
         );
+    }
+
+    #[test]
+    fn given_relation_seen_from_either_end_when_described_then_arrow_points_to_the_other_kind() {
+        let graph_model = model(
+            &[("AWS::EC2::Subnet", "IN_VPC", "AWS::EC2::Vpc", "model")],
+            &[],
+        );
+        let relation = &graph_model.relations[0];
+        assert_eq!(relation_choice(relation, "AWS::EC2::Subnet"), "→ EC2 · Vpc");
+        assert_eq!(relation_choice(relation, "AWS::EC2::Vpc"), "← EC2 · Subnet");
     }
 
     #[test]
