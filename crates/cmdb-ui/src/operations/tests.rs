@@ -627,6 +627,74 @@ mod native_frame {
         }
     }
 
+    fn report_with_outcomes(complete: u64, partial: u64) -> OperationsReport {
+        let mut value = report(QueueView::default(), 1, 1, 1);
+        value.freshness.counts.complete = complete;
+        value.freshness.counts.partial = partial;
+        value
+    }
+
+    fn tile_counts(ui: &mut Scene) -> [String; 6] {
+        let panel = ui.root.borrow_mut::<OperationsPanel>().expect("panel");
+        OUTCOME_COUNTS.map(|id| panel.view.label(&mut ui.cx, id).text())
+    }
+
+    #[test]
+    fn given_reduced_motion_when_a_report_arrives_then_counts_show_their_final_values_at_once() {
+        let mut ui = Scene::new();
+        ui.root
+            .borrow_mut::<OperationsPanel>()
+            .expect("panel")
+            .set_reduced_motion(&mut ui.cx, true);
+        ui.apply(1, Ok(report_with_outcomes(1, 2)));
+        ui.draw();
+        let [complete, partial, ..] = tile_counts(&mut ui);
+        assert_eq!(complete, "1");
+        assert_eq!(partial, "2");
+        let panel = ui.root.borrow_mut::<OperationsPanel>().expect("panel");
+        assert!(panel.reveal.is_none());
+    }
+
+    #[test]
+    fn given_a_first_report_when_the_clock_runs_then_counts_climb_from_zero_to_exact_values_and_frames_stop()
+     {
+        let mut ui = Scene::new();
+        ui.apply(1, Ok(report_with_outcomes(1, 2)));
+        ui.draw();
+        let [complete, partial, ..] = tile_counts(&mut ui);
+        assert_eq!((complete.as_str(), partial.as_str()), ("0", "0"));
+        {
+            let mut panel = ui.root.borrow_mut::<OperationsPanel>().expect("panel");
+            assert_eq!(panel.reveal.map(|reveal| reveal.sweep()), Some(0.0));
+            panel.tick(&mut ui.cx, 10.0);
+            panel.tick(&mut ui.cx, 10.2);
+            assert!(panel.reveal.is_some(), "still short of 0.6s");
+            panel.tick(&mut ui.cx, 11.0);
+            assert!(panel.reveal.is_none(), "finished reveals request no frame");
+            assert_eq!(panel.displayed, Some([1, 2, 0, 0, 0, 0]));
+        }
+        ui.draw();
+        let [complete, partial, ..] = tile_counts(&mut ui);
+        assert_eq!((complete.as_str(), partial.as_str()), ("1", "2"));
+    }
+
+    #[test]
+    fn given_a_refresh_with_unchanged_counts_then_no_reveal_runs() {
+        let mut ui = Scene::new();
+        ui.apply(1, Ok(report_with_outcomes(3, 0)));
+        {
+            let mut panel = ui.root.borrow_mut::<OperationsPanel>().expect("panel");
+            panel.tick(&mut ui.cx, 10.0);
+            panel.tick(&mut ui.cx, 11.0);
+            assert!(panel.reveal.is_none(), "first reveal finishes");
+        }
+        ui.apply(2, Ok(report_with_outcomes(3, 0)));
+        ui.draw();
+        let panel = ui.root.borrow_mut::<OperationsPanel>().expect("panel");
+        assert!(panel.reveal.is_none());
+        assert_eq!(panel.displayed, Some([3, 0, 0, 0, 0, 0]));
+    }
+
     #[test]
     fn held_pointer_does_not_open_replacement_row() {
         let (a, _) = styled_row(A);
