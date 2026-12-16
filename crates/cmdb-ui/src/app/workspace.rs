@@ -9,9 +9,15 @@ use inventory_read::model::GraphNode;
 
 pub(super) const COMPACT_INSPECTOR_BREAKPOINT: f64 = 1_100.0;
 
-const PRIMARY_TABS: [(ViewMode, &[LiveId]); 2] = [
-    (ViewMode::Table, ids!(table_tab)),
-    (ViewMode::Estate, ids!(estate_tab)),
+/// Each top-bar control with the view it opens and its widget path.
+const TOP_CONTROLS: [(TopControl, ViewMode, &[LiveId]); 3] = [
+    (TopControl::Inventory, ViewMode::Table, ids!(table_tab)),
+    (TopControl::Estate, ViewMode::Estate, ids!(estate_tab)),
+    (
+        TopControl::CollectionStatus,
+        ViewMode::Fleet,
+        ids!(collection_status),
+    ),
 ];
 
 /// The top-bar control that marks where the operator is.
@@ -32,6 +38,16 @@ pub(super) fn active_top_control(mode: ViewMode) -> TopControl {
         ViewMode::Estate => TopControl::Estate,
         ViewMode::Fleet => TopControl::CollectionStatus,
     }
+}
+
+/// Whether `control` is the marked control for `mode`; the styling loop uses this.
+pub(super) fn is_active(control: TopControl, mode: ViewMode) -> bool {
+    active_top_control(mode) == control
+}
+
+/// The key hints belong to the inventory table, where Alt arrows move the selection.
+pub(super) fn key_hint_visible(mode: ViewMode) -> bool {
+    mode == ViewMode::Table
 }
 
 impl App {
@@ -77,14 +93,9 @@ impl App {
         self.ui
             .widget(cx, ids!(saved_views))
             .set_visible(cx, self.view_mode == ViewMode::Table);
-        let active = active_top_control(self.view_mode);
-        for (control, id) in [
-            (TopControl::Inventory, ids!(table_tab)),
-            (TopControl::Estate, ids!(estate_tab)),
-            (TopControl::CollectionStatus, ids!(collection_status)),
-        ] {
+        for (control, _, id) in TOP_CONTROLS {
             let tab = self.ui.button(cx, id);
-            if control == active {
+            if is_active(control, self.view_mode) {
                 highlight_tab(cx, tab);
             } else {
                 dim_tab(cx, tab);
@@ -92,7 +103,7 @@ impl App {
         }
         self.ui
             .widget(cx, ids!(key_hint))
-            .set_visible(cx, self.view_mode == ViewMode::Table);
+            .set_visible(cx, key_hint_visible(self.view_mode));
         self.ui.button(cx, ids!(map_focus)).set_text(
             cx,
             if focused {
@@ -136,16 +147,13 @@ impl App {
             self.workspace_chrome_state = None;
             self.sync_workspace(cx);
         }
-        let secondary: [(ViewMode, &[LiveId]); 2] = [
-            (ViewMode::Fleet, ids!(collection_status)),
-            (ViewMode::Saved, ids!(saved_views)),
-        ];
-        if let Some((mode, _)) = PRIMARY_TABS
+        if let Some((_, mode, _)) = TOP_CONTROLS
             .into_iter()
-            .chain(secondary)
-            .find(|(_, id)| self.ui.button(cx, id).clicked(actions))
+            .find(|(_, _, id)| self.ui.button(cx, id).clicked(actions))
         {
             self.set_view_mode(cx, mode);
+        } else if self.ui.button(cx, ids!(saved_views)).clicked(actions) {
+            self.set_view_mode(cx, ViewMode::Saved);
         }
         if self.view_mode == ViewMode::Graph && self.ui.button(cx, ids!(map_focus)).clicked(actions)
         {
