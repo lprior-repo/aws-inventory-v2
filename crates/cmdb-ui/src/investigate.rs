@@ -310,20 +310,19 @@ impl InvestigationPanel {
         else {
             return;
         };
-        self.selected_path.clone_from(&path);
-        let mut offset = 1;
-        while let Some(pos) = path.get(offset..).and_then(|tail| tail.find('/')) {
-            offset = offset.saturating_add(pos).saturating_add(1);
-            if let Some(prefix) = path.get(..offset.saturating_sub(1)) {
-                self.expanded.insert(prefix.to_owned());
-            }
-        }
-        if search_hides_path(self.record.as_ref(), &self.search, &self.expanded, &path) {
-            self.search.clear();
+        let (search, selected) = reveal_difference(
+            self.record.as_ref(),
+            &self.search,
+            &mut self.expanded,
+            &path,
+        );
+        if search != self.search {
             self.view
                 .text_input(cx, ids!(record_search))
-                .set_text(cx, "");
+                .set_text(cx, &search);
         }
+        self.search = search;
+        self.selected_path = selected;
         self.rebuild_rows();
         self.sync_labels(cx);
         self.view.redraw(cx);
@@ -747,23 +746,35 @@ impl Widget for InvestigationPanel {
     }
 }
 
-/// Whether the active search hides the row at `path`. Revealing a difference
-/// clears the search in that case, so the difference stays selected.
-fn search_hides_path(
+/// Expands the ancestors of the difference at `path` and returns the search
+/// and selected path to show. An active search that hides that row is cleared,
+/// so the difference stays selected.
+fn reveal_difference(
     record: Option<&InvestigationRecord>,
     search: &str,
-    expanded: &BTreeSet<String>,
+    expanded: &mut BTreeSet<String>,
     path: &str,
-) -> bool {
-    if search.trim().is_empty() {
-        return false;
+) -> (String, String) {
+    let mut offset = 1;
+    while let Some(pos) = path.get(offset..).and_then(|tail| tail.find('/')) {
+        offset = offset.saturating_add(pos).saturating_add(1);
+        if let Some(prefix) = path.get(..offset.saturating_sub(1)) {
+            expanded.insert(prefix.to_owned());
+        }
     }
-    record.is_some_and(|record| {
-        !record
-            .visible_nodes(search, expanded)
-            .iter()
-            .any(|row| row.path == path)
-    })
+    let hidden = !search.trim().is_empty()
+        && record.is_some_and(|record| {
+            !record
+                .visible_nodes(search, expanded)
+                .iter()
+                .any(|row| row.path == path)
+        });
+    let search = if hidden {
+        String::new()
+    } else {
+        search.to_owned()
+    };
+    (search, path.to_owned())
 }
 
 #[cfg(test)]
@@ -795,27 +806,42 @@ mod tests {
         }
     }
 
-    #[test]
-    fn given_an_active_search_when_a_hidden_difference_is_selected_then_the_search_is_cleared_and_the_difference_stays_selected()
-    -> TestResult {
-        let record = record();
+    fn gone_path(record: &InvestigationRecord) -> TestResult<String> {
         let expanded = BTreeSet::from(["$".to_owned()]);
-        let path = record
+        record
             .visible_nodes("", &expanded)
             .iter()
             .find(|row| row.path.ends_with("gone"))
             .map(|row| row.path.clone())
-            .ok_or("the record has no gone row")?;
+            .ok_or_else(|| "the record has no gone row".into())
+    }
 
-        assert!(search_hides_path(Some(&record), "count", &expanded, &path));
-        assert!(!search_hides_path(Some(&record), "", &expanded, &path));
-        assert!(!search_hides_path(Some(&record), "gone", &expanded, &path));
+    #[test]
+    fn given_an_active_search_when_a_hidden_difference_is_selected_then_the_search_is_cleared_and_the_difference_stays_selected()
+    -> TestResult {
+        let record = record();
+        let path = gone_path(&record)?;
+        let mut expanded = BTreeSet::new();
+        let (search, selected) = reveal_difference(Some(&record), "count", &mut expanded, &path);
+        assert_eq!(search, "");
+        assert_eq!(selected, path);
         assert!(
             record
-                .visible_nodes("", &expanded)
+                .visible_nodes(&search, &expanded)
                 .iter()
-                .any(|row| row.path == path)
+                .any(|row| row.path == selected)
         );
+        Ok(())
+    }
+
+    #[test]
+    fn given_a_visible_difference_when_selected_then_the_search_is_left_alone() -> TestResult {
+        let record = record();
+        let path = gone_path(&record)?;
+        let mut expanded = BTreeSet::new();
+        let (search, selected) = reveal_difference(Some(&record), "gone", &mut expanded, &path);
+        assert_eq!(search, "gone");
+        assert_eq!(selected, path);
         Ok(())
     }
 }
