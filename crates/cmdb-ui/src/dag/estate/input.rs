@@ -129,6 +129,7 @@ pub(super) fn select(map: &mut EstateMap, cx: &mut Cx, node: Option<usize>) {
         return;
     }
     map.selected = node;
+    map.selection_age = node.map(|_| 0.0);
     map.redraw(cx);
     let key = opened_key(&map.model, node);
     cx.widget_action(map.uid, EstateMapAction { key, open: false });

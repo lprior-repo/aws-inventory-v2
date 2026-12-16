@@ -5,6 +5,7 @@ use super::layout::{EstateLayout, MAX_ESTATE_NODES};
 use super::model::{EstateModel, fingerprint, service_of};
 use super::relight;
 use crate::dag::view::ViewTransform;
+use crate::dag::widget::paint_style::{flow_live, keeps_frames};
 use crate::data::{Edge, Estate, Row};
 
 fn row(kind: &str, id: &str) -> Row {
@@ -427,4 +428,19 @@ fn dot_labels_use_the_short_name_not_the_arn() {
     });
     assert_eq!(model.label(0), "backstage-portal-task");
     assert_eq!(model.label(1), "vpc-a");
+}
+
+#[test]
+fn given_no_hover_and_a_selection_older_than_three_seconds_when_the_camera_settles_then_no_frame_is_requested()
+ {
+    let model = EstateModel::build(&estate());
+    let layout = model.layout();
+    let selected = model
+        .index_of("AWS::IAM::Role/role")
+        .filter(|node| layout.degree(*node) > 0)
+        .and(Some(3.0));
+    assert!(!keeps_frames(
+        flow_live(false, false, selected, false),
+        false
+    ));
 }

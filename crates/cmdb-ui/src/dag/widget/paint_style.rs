@@ -24,19 +24,67 @@ pub(crate) fn mix_rgb(from: u32, to: u32, t: f32) -> [f32; 3] {
     ]
 }
 
-/// Energy of the travelling dashes on one edge: full when it touches the
-/// hovered or selected node or lies on the evidence path, and always zero
-/// under reduced motion.
-pub(crate) fn flow_strength(
-    touches_emphasis: bool,
-    on_evidence_path: bool,
-    reduced_motion: bool,
-) -> f32 {
-    if reduced_motion || !(touches_emphasis || on_evidence_path) {
+/// A selection's edge flow is full this long after the selection changed,
+/// then eases out linearly until it ends at `SELECTION_FLOW_END`.
+const SELECTION_FLOW_FULL: f64 = 2.5;
+const SELECTION_FLOW_END: f64 = 3.0;
+
+/// Strength of a selection's edge flow `seconds_since_selection` seconds
+/// after the selection changed: full until 2.5 s, linear to zero at 3.0 s,
+/// zero after. A negative or NaN age gives zero.
+pub(crate) fn selection_flow(seconds_since_selection: f64) -> f32 {
+    if seconds_since_selection.is_nan() || seconds_since_selection < 0.0 {
+        0.0
+    } else if seconds_since_selection <= SELECTION_FLOW_FULL {
+        1.0
+    } else if seconds_since_selection >= SELECTION_FLOW_END {
         0.0
     } else {
-        1.0
+        f32_of(
+            (SELECTION_FLOW_END - seconds_since_selection)
+                / (SELECTION_FLOW_END - SELECTION_FLOW_FULL),
+        )
     }
+}
+
+/// Energy of the travelling dashes on one edge: full while the hovered node
+/// is one of its ends or the edge lies on the shown evidence overlay; for a
+/// selected end, the selection's fading flow; zero under reduced motion.
+pub(crate) fn flow_strength(
+    hovered_edge: bool,
+    on_overlay_path: bool,
+    selected_edge: bool,
+    selection_age: Option<f64>,
+    reduced_motion: bool,
+) -> f32 {
+    if reduced_motion {
+        0.0
+    } else if hovered_edge || on_overlay_path {
+        1.0
+    } else if selected_edge {
+        selection_age.map_or(0.0, selection_flow)
+    } else {
+        0.0
+    }
+}
+
+/// Whether any edge can flow for this state. Hover and the overlay keep flow
+/// on while they are shown; a selection only while its flow is still above
+/// zero. Reduced motion never flows.
+pub(crate) fn flow_live(
+    hovering: bool,
+    overlay: bool,
+    selection_age: Option<f64>,
+    reduced_motion: bool,
+) -> bool {
+    !reduced_motion
+        && (hovering || overlay || selection_age.is_some_and(|age| selection_flow(age) > 0.0))
+}
+
+/// Whether a widget requests another frame after a tick: only while edges
+/// still flow or an animation is running.
+pub(crate) fn keeps_frames(flowing: bool, animating: bool) -> bool {
+    flowing || animating
 }
 
 /// Advance a flow phase by `dt` seconds, wrapped into `[0, 1)`. A non-finite
@@ -81,23 +129,72 @@ pub(super) fn edge_style(edge: LayoutEdge, selection: Option<usize>) -> (u32, f3
 
 #[cfg(test)]
 mod tests {
-    use super::{advance_phase, flow_strength};
+    use super::{advance_phase, flow_live, flow_strength, keeps_frames, selection_flow};
 
     #[test]
-    fn given_reduced_motion_when_flow_strength_is_asked_then_it_is_zero() {
-        assert_eq!(flow_strength(true, true, true), 0.0);
-        assert_eq!(flow_strength(true, false, true), 0.0);
+    fn given_a_fresh_selection_then_flow_is_full() {
+        assert_eq!(selection_flow(0.0), 1.0);
+        assert_eq!(selection_flow(2.5), 1.0);
     }
 
     #[test]
-    fn given_an_edge_touching_the_hovered_or_selected_node_then_flow_is_one() {
-        assert_eq!(flow_strength(true, false, false), 1.0);
-        assert_eq!(flow_strength(false, true, false), 1.0);
+    fn given_the_last_half_second_then_flow_eases_out() {
+        assert!((selection_flow(2.75) - 0.5).abs() < 1e-6);
+        let earlier = selection_flow(2.6);
+        let later = selection_flow(2.9);
+        assert!(earlier > later && later > 0.0);
+    }
+
+    #[test]
+    fn given_three_seconds_or_more_then_flow_is_zero() {
+        assert_eq!(selection_flow(3.0), 0.0);
+        assert_eq!(selection_flow(42.0), 0.0);
+        assert_eq!(selection_flow(f64::INFINITY), 0.0);
+    }
+
+    #[test]
+    fn given_a_negative_or_nan_age_then_flow_is_zero() {
+        assert_eq!(selection_flow(-1.0), 0.0);
+        assert_eq!(selection_flow(f64::NAN), 0.0);
+    }
+
+    #[test]
+    fn given_reduced_motion_when_flow_strength_is_asked_then_it_is_zero() {
+        assert_eq!(flow_strength(true, true, true, Some(0.0), true), 0.0);
+        assert_eq!(flow_strength(true, false, false, None, true), 0.0);
+    }
+
+    #[test]
+    fn given_a_hovered_or_overlay_edge_then_flow_is_one_whatever_the_selection_age() {
+        assert_eq!(flow_strength(true, false, false, None, false), 1.0);
+        assert_eq!(flow_strength(false, true, false, Some(9.0), false), 1.0);
+    }
+
+    #[test]
+    fn given_a_selected_edge_then_flow_follows_the_selection_age() {
+        assert_eq!(flow_strength(false, false, true, Some(0.0), false), 1.0);
+        assert_eq!(flow_strength(false, false, true, Some(3.0), false), 0.0);
+        assert_eq!(flow_strength(false, false, true, None, false), 0.0);
     }
 
     #[test]
     fn given_an_unrelated_edge_then_flow_is_zero() {
-        assert_eq!(flow_strength(false, false, false), 0.0);
+        assert_eq!(flow_strength(false, false, false, Some(0.0), false), 0.0);
+    }
+
+    #[test]
+    fn given_no_hover_no_overlay_and_a_selection_older_than_three_seconds_then_no_frame_is_requested()
+     {
+        let flowing = flow_live(false, false, Some(3.0), false);
+        assert!(!flowing);
+        assert!(!keeps_frames(flowing, false));
+    }
+
+    #[test]
+    fn given_a_live_hover_or_overlay_then_flow_is_live() {
+        assert!(flow_live(true, false, None, false));
+        assert!(flow_live(false, true, None, false));
+        assert!(!flow_live(true, true, Some(0.0), true));
     }
 
     #[test]

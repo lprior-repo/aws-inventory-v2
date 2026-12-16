@@ -144,6 +144,7 @@ fn select_node(view: &mut DagView, cx: &mut Cx, node: Option<usize>) {
         return;
     }
     view.selection = node;
+    view.selection_changed();
     if let Some(node) = node {
         view.start_pulse(cx, node);
     }

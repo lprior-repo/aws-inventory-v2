@@ -178,12 +178,12 @@ impl EstateMap {
 
     /// The dot grid behind the map: the canvas origin sits where the map's
     /// world origin does, so the grid pans and zooms with the dots.
-    #[allow(clippy::arithmetic_side_effects)]
     fn paint_background(&mut self, cx: &mut Cx2d) {
-        let origin = self.map_rect.pos - self.rect.pos;
+        let origin_x = self.map_rect.pos.x - self.rect.pos.x;
+        let origin_y = self.map_rect.pos.y - self.rect.pos.y;
         self.draw_bg.offset = vec2(
-            f32_of(self.view.offset.x + origin.x),
-            f32_of(self.view.offset.y + origin.y),
+            f32_of(self.view.offset.x + origin_x),
+            f32_of(self.view.offset.y + origin_y),
         );
         self.draw_bg.scale = self.view.scale;
         self.draw_bg.draw_abs(cx, self.rect);
@@ -191,7 +191,6 @@ impl EstateMap {
 
     /// Soft glows behind the selected and hovered dots, drawn over the lines
     /// and under every dot.
-    #[allow(clippy::arithmetic_side_effects)]
     fn paint_halos(&mut self, cx: &mut Cx2d) {
         let scale = f64::from(self.view.scale);
         let selected = self.selected.map(|node| (node, HALO_SELECTED));
@@ -283,8 +282,10 @@ impl EstateMap {
             self.draw_line.span = 1.0;
             self.draw_line.phase = self.flow_phase;
             self.draw_line.flow = flow_strength(
-                touches(self.selected) || touches(self.hover),
+                touches(self.hover),
                 false,
+                touches(self.selected),
+                self.selection_age,
                 self.reduced_motion,
             );
             segment::draw_segment(
