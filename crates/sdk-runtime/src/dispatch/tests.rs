@@ -573,15 +573,20 @@ async fn cancelled_regional_candidate_does_not_spend_the_only_probe() -> TestRes
     let home = queue_in(&gate, &order, "home", ("new", "home"), Lane::Home, None).await;
     home.settle(Outcome::Empty).await?;
 
-    let cancelled = queue_in(
-        &gate,
-        &order,
-        "cancelled",
-        ("new", "west"),
-        Lane::Normal,
-        None,
-    )
-    .await;
+    let mut cancelled = Vec::with_capacity(8);
+    for _ in 0..8 {
+        cancelled.push(
+            queue_in(
+                &gate,
+                &order,
+                "cancelled",
+                ("new", "west"),
+                Lane::Normal,
+                None,
+            )
+            .await,
+        );
+    }
     let replacement = queue_in(
         &gate,
         &order,
@@ -592,13 +597,25 @@ async fn cancelled_regional_candidate_does_not_spend_the_only_probe() -> TestRes
     )
     .await;
     let peer = queue(&gate, &order, "peer", "other", Lane::Normal, None).await;
-    cancelled.task.abort();
-    assert!(
-        cancelled
-            .task
-            .await
-            .is_err_and(|error| error.is_cancelled())
-    );
+    for handle in &cancelled {
+        handle.task.abort();
+    }
+    for handle in cancelled {
+        assert!(handle.task.await.is_err_and(|error| error.is_cancelled()));
+    }
+    {
+        let inner = gate.inner.as_ref().ok_or("missing paced gate")?;
+        let mut state = super::lock(&inner.state);
+        let id = state.interned.get(&key("new")).copied();
+        let waiting = &state.family_mut(id).ok_or("missing family")?.waiting;
+        let first = *waiting.keys().next().ok_or("missing cancelled probe")?;
+        let last = *waiting.keys().next_back().ok_or("missing replacement")?;
+        assert!(state.refresh_probe(id, first));
+        check(
+            state.family_mut(id).ok_or("missing family")?.regional_probe,
+            super::RegionalProbe::Queued(last),
+        )?;
+    }
     let held = drain(vec![peer, replacement]).await?;
     check(seen(&order), vec!["home", "replacement", "peer"])?;
     drop(held);
