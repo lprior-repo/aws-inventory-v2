@@ -600,7 +600,8 @@ impl DagView {
 
     fn paint_labels(&mut self, cx: &mut Cx2d, visible: LayoutRect) {
         self.drawn_node_labels = 0;
-        if self.view.scale < LABEL_MIN_SCALE {
+        let full = self.view.scale >= LABEL_MIN_SCALE;
+        if !full && self.selection.is_none() && self.marks.expanded.is_empty() {
             return;
         }
         let font = (10.0 * self.view.scale).clamp(6.5, 10.0);
@@ -612,6 +613,7 @@ impl DagView {
                     break 'columns;
                 }
                 if let Some((index, rect)) = self.node_at_slot(slot)
+                    && (full || self.label_kept_zoomed_out(index))
                     && self.paint_label(cx, index, rect, font)
                 {
                     drawn = drawn.saturating_add(1);
@@ -619,6 +621,16 @@ impl DagView {
             }
         }
         self.drawn_node_labels = drawn;
+    }
+
+    /// Below the label threshold only the selected node and expanded nodes keep labels.
+    fn label_kept_zoomed_out(&self, index: usize) -> bool {
+        if self.selection == Some(index) {
+            return true;
+        }
+        self.graph
+            .node(index)
+            .is_some_and(|node| self.marks.expanded.contains(node.id()))
     }
 
     fn paint_label(&mut self, cx: &mut Cx2d, index: usize, rect: LayoutRect, font: f32) -> bool {

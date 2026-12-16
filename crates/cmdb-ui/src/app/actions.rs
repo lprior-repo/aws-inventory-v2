@@ -39,6 +39,7 @@ impl MatchEvent for App {
                     }
                 }
                 self.sync_view(cx);
+                self.explore_centre_selected(cx);
             }
             let direction = self.ui.select(cx, ids!(map_direction)).changed(actions);
             if let Some(index) = direction {

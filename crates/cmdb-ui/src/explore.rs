@@ -6,6 +6,7 @@
 pub mod canvas;
 mod fold;
 mod model;
+pub mod pending;
 
 pub use model::{
     ExploreGraph, Hood, HoodEdge, HoodNode, Legend, LegendRow, Merge, NeighbourGroup, View,

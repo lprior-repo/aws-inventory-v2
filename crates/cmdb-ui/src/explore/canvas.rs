@@ -2,6 +2,7 @@
 //! canvas reads, the marks the canvas paints on top, the status wording, and the
 //! action each click, double-click or Enter asks for. Nothing here touches widgets.
 
+use crate::dag::builder::kind_label;
 use std::collections::{BTreeMap, BTreeSet};
 
 use super::{ExploreGraph, Hood, HoodNode, View};
@@ -76,10 +77,15 @@ pub fn drawn(view: &View) -> (Graph, Marks) {
             if let Some(count) = node.stack {
                 marks.stacks.insert(node.id.clone(), count);
             }
+            // A stack reads `+<n> more · <kind>`, with the kind as cards show it.
+            let name = match node.stack {
+                Some(count) => format!("+{count} more · {}", kind_label(&node.kind)),
+                None => node.name.clone(),
+            };
             Row {
                 key: node.id.clone(),
                 id: node.id.clone(),
-                name: node.name.clone(),
+                name,
                 kind: node.kind.clone(),
                 ..Row::default()
             }

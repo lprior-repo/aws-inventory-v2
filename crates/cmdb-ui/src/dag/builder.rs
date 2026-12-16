@@ -73,7 +73,17 @@ fn resource_card_label(row: &Row) -> String {
         &row.name
     };
     let title = title.replace(['\n', '\r'], " ");
-    let kind = row.kind.rsplit("::").next().unwrap_or(&row.kind);
+    // A stack's title already carries its kind (`+3 more · Subnet`).
+    if row.key.starts_with(crate::explore::canvas::STACK_PREFIX) {
+        return format!("{title}\n");
+    }
+    format!("{title}\n{}", kind_label(&row.kind))
+}
+
+/// The short kind under a card: the last `::` segment, humanised (`SecurityGroup`
+/// becomes `SECURITY GROUP`).
+pub fn kind_label(kind: &str) -> String {
+    let kind = kind.rsplit("::").next().unwrap_or(kind);
     let kind = kind.replace(['\n', '\r'], " ");
     let chars: Vec<char> = kind.chars().collect();
     let mut subtitle = String::new();
@@ -91,7 +101,7 @@ fn resource_card_label(row: &Row) -> String {
         }
         subtitle.extend(ch.to_uppercase());
     }
-    format!("{title}\n{subtitle}")
+    subtitle
 }
 
 pub fn relationship_first(source: &DataGraph) -> bool {

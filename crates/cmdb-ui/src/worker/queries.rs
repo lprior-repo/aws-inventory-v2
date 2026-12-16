@@ -237,12 +237,16 @@ pub(super) fn load_more(state: &mut WorkerState, filter: Filter) -> WorkerEvent 
     }
 }
 
-pub(super) async fn query_graph(state: &mut WorkerState, node: Option<GraphNode>) -> WorkerEvent {
+pub(super) async fn query_graph(
+    state: &mut WorkerState,
+    node: Option<GraphNode>,
+    wiring: bool,
+) -> WorkerEvent {
     let event = match node {
         Some(node) => {
             state
                 .graph
-                .expand_with_database(&state.database, node)
+                .expand_with_database(&state.database, node, wiring)
                 .await
         }
         None => state.graph.refresh_with_database(&state.database).await,
@@ -438,7 +442,7 @@ mod tests {
                     ..
                 }
             ));
-            let graph = query_graph(&mut state, Some(root())).await;
+            let graph = query_graph(&mut state, Some(root()), false).await;
             assert!(matches!(graph, WorkerEvent::Graph { error: None, .. }));
             // Only terminate the same test reader that was blocked above.
             let terminated = sqlx::query_scalar::<_, bool>(

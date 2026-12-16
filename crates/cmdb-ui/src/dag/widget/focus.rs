@@ -4,8 +4,10 @@ use super::DagView;
 use super::paint::{RELATIONSHIP_SAME_TIER_BEND, SAME_TIER_BEND};
 use crate::dag::motion::Fade;
 use crate::dag::relations::{EdgeLabel, lineage, relation_labels};
-use crate::dag::view::ViewTransform;
+use crate::dag::view::{LABEL_MIN_SCALE, MIN_SCALE, ViewTransform};
 
+/// Relationship graphs up to this many nodes fit with labels readable.
+const LABEL_FIT_NODES: usize = 40;
 /// Closest zoom a focus glide will use, so one isolated node is not blown up.
 const FOCUS_MAX_SCALE: f32 = 1.6;
 /// Opacity unrelated nodes and edges fade down to while focused.
@@ -55,6 +57,35 @@ impl DagView {
         self.flow_changed(cx);
         self.start_pulse(cx, node);
         self.glide_home(cx);
+        true
+    }
+
+    /// Snaps the camera so the node with `id` sits at the centre of the canvas, keeping
+    /// the zoom. Returns `false` when the node is not in the graph or nothing is drawn.
+    pub fn centre_id(&mut self, cx: &mut Cx, id: &str) -> bool {
+        let Some(index) = self.graph.index_of(id) else {
+            return false;
+        };
+        let Some(rect) = self.dag.rect(index) else {
+            return false;
+        };
+        if self.rect.size.x < 1.0 || self.rect.size.y < 1.0 {
+            return false;
+        }
+        let here = self.view.to_screen(
+            self.rect,
+            rect.x + rect.width * 0.5,
+            rect.y + rect.height * 0.5,
+        );
+        let centre = makepad_widgets::dvec2(
+            self.rect.pos.x + self.rect.size.x * 0.5,
+            self.rect.pos.y + self.rect.size.y * 0.5,
+        );
+        self.camera.stop();
+        let (dx, dy) = (centre.x - here.x, centre.y - here.y);
+        let moved = self.view.panned(makepad_widgets::dvec2(dx, dy));
+        self.view = self.bounded(moved);
+        self.redraw(cx);
         true
     }
 
@@ -154,8 +185,29 @@ impl DagView {
                 [x, y, width + edge_room, height],
                 FOCUS_MAX_SCALE,
             ),
-            None => ViewTransform::fit(self.rect, self.dag.width() + edge_room, self.dag.height()),
+            None => self.fit_home(edge_room),
         }
+    }
+
+    /// Framing of the whole graph. Small relationship graphs never fit below the
+    /// label threshold; when they then overflow, the selected node is centred.
+    fn fit_home(&self, edge_room: f32) -> ViewTransform {
+        let width = self.dag.width() + edge_room;
+        let height = self.dag.height();
+        let small = self.presentation.relationships() && self.node_count() <= LABEL_FIT_NODES;
+        if !small {
+            return ViewTransform::fit_within(self.rect, width, height, MIN_SCALE);
+        }
+        let mut view = ViewTransform::fit_within(self.rect, width, height, LABEL_MIN_SCALE);
+        let scale = f64::from(view.scale);
+        if f64::from(width) * scale <= self.rect.size.x {
+            return view;
+        }
+        if let Some(rect) = self.selection.and_then(|index| self.dag.rect(index)) {
+            let centre = f64::from(rect.x + rect.width * 0.5) * scale;
+            view.offset.x = self.rect.size.x * 0.5 - centre;
+        }
+        view
     }
 
     pub(super) fn glide_home(&mut self, cx: &mut Cx) {

@@ -104,15 +104,24 @@ impl WorkerContext {
                 if self.revisions.page() != revision {
                     return true;
                 }
-                let status = runtime.block_on(self.cancellation.run(query_graph(state, None)));
+                let status =
+                    runtime.block_on(self.cancellation.run(query_graph(state, None, false)));
                 status.is_some_and(|event| {
                     (matches!(event, WorkerEvent::GraphStatus { .. })
                         || self.emit(revision, state.graph.status()))
                         && self.emit(revision, event)
                 })
             }
-            Command::Expand { revision, node } => {
-                let event = runtime.block_on(self.cancellation.run(query_graph(state, Some(node))));
+            Command::Expand {
+                revision,
+                node,
+                wiring,
+            } => {
+                let event = runtime.block_on(self.cancellation.run(query_graph(
+                    state,
+                    Some(node),
+                    wiring,
+                )));
                 event.is_some_and(|event| {
                     self.emit(revision, state.graph.status()) && self.emit(revision, event)
                 })

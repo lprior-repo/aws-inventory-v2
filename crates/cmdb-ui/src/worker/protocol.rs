@@ -5,9 +5,19 @@ pub(super) const COMMAND_CAPACITY: usize = 32;
 pub(super) const EVENT_CAPACITY: usize = 64;
 
 pub(super) enum Command {
-    Refresh { revision: u64, filter: Filter },
-    Expand { revision: u64, node: GraphNode },
-    PageMore { revision: u64, filter: Filter },
+    Refresh {
+        revision: u64,
+        filter: Filter,
+    },
+    Expand {
+        revision: u64,
+        node: GraphNode,
+        wiring: bool,
+    },
+    PageMore {
+        revision: u64,
+        filter: Filter,
+    },
     Stop,
 }
 

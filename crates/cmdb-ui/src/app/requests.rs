@@ -101,7 +101,7 @@ impl App {
         let result = if self.view_mode == ViewMode::Graph && self.topology_graph().is_some() {
             Ok(())
         } else {
-            self.enqueue_expansion(&row)
+            self.enqueue_expansion(&row, false)
         };
         let changed = self
             .table(cx)
@@ -123,7 +123,7 @@ impl App {
         if self.shutting_down {
             return false;
         }
-        let result = self.enqueue_expansion(&row);
+        let result = self.enqueue_expansion(&row, false);
         let changed = self
             .table(cx)
             .borrow_mut::<ResourceTable>()
@@ -136,7 +136,13 @@ impl App {
         changed
     }
 
-    pub(super) fn enqueue_expansion(&self, row: &crate::data::Row) -> Result<(), String> {
+    /// `wiring` asks the loader for the edges among the returned neighbours; only
+    /// the Relationships view does, a plain table selection does not.
+    pub(super) fn enqueue_expansion(
+        &self,
+        row: &crate::data::Row,
+        wiring: bool,
+    ) -> Result<(), String> {
         let request = inventory_read::model::GraphNode {
             account: row.account.clone(),
             region: row.region.clone(),
@@ -145,7 +151,7 @@ impl App {
         };
         self.worker.as_ref().map_or_else(
             || Err("inventory worker is not running".to_owned()),
-            |worker| worker.expand(request),
+            |worker| worker.expand_wired(request, wiring),
         )
     }
     pub(super) fn request_expansion(&mut self, cx: &mut Cx) {
@@ -156,7 +162,16 @@ impl App {
         else {
             return;
         };
-        if let Err(error) = self.enqueue_expansion(&row)
+        if let Err(error) = self.enqueue_expansion(&row, false)
+            && let Some(mut table) = self.table(cx).borrow_mut::<ResourceTable>()
+        {
+            table.graph_request_failed(cx, error);
+        }
+    }
+
+    /// Asks for the Relationships neighbourhood of `row`, with the wiring pass.
+    pub(super) fn request_relationships(&mut self, cx: &mut Cx, row: &crate::data::Row) {
+        if let Err(error) = self.enqueue_expansion(row, true)
             && let Some(mut table) = self.table(cx).borrow_mut::<ResourceTable>()
         {
             table.graph_request_failed(cx, error);

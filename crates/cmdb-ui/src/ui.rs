@@ -360,9 +360,8 @@ script_mod! {
                             graph_host := View{
                                     width: Fill height: Fill
                                     flow: Down spacing: theme.space_2
-                                    // Controls stay compact so the relationship canvas keeps
-                                    // most of the pane; path/impact detail rows appear only
-                                    // while a path endpoint or impact root is set.
+                                    // Three control rows: one toolbar, one status row with the
+                                    // trail, and the path/impact strip while an overlay is set.
                                     CachedView{
                                         width: Fill height: Fit flow: Down spacing: theme.space_1
                                         View{
@@ -389,31 +388,22 @@ script_mod! {
                                             fit_graph := mod.widgets.InspectorAction{text: "Fit"}
                                             trace_graph := mod.widgets.InspectorAction{text: "Trace"}
                                             map_focus := mod.widgets.InspectorAction{text: "Map focus"}
-                                            map_gesture_hint := Label{
-                                                width: Fit height: Fit
-                                                text: "Drag to pan · Scroll to zoom · Double-click to expand · Shift double-click to focus"
-                                                draw_text.color: mod.tokens.text_muted
-                                                draw_text.text_style: theme.font_body_s
+                                            explore_divider := View{
+                                                width: 1 height: 22
+                                                show_bg: true
+                                                draw_bg.color: mod.tokens.surface_raised
                                             }
-                                        }
-                                        graph_counts := Label{
-                                            width: Fill height: Fit
-                                            max_lines: 2
-                                            text_overflow: Ellipsis
-                                            text: ""
-                                            draw_text.color: mod.tokens.text_secondary
-                                            draw_text.text_style: theme.font_body_s
-                                        }
-                                        explore_bar := View{
-                                            width: Fill height: Fit
-                                            flow: Flow.Right{wrap: true} spacing: 6
-                                            align: Align{y: 0.5}
                                             explore_expand := mod.widgets.InspectorAction{text: "Expand"}
                                             explore_collapse := mod.widgets.InspectorAction{text: "Collapse"}
                                             explore_pin := mod.widgets.InspectorAction{text: "Pin"}
                                             explore_reset := mod.widgets.InspectorAction{text: "Start over"}
+                                        }
+                                        explore_bar := View{
+                                            width: Fill height: Fit
+                                            flow: Flow.Right{wrap: true} spacing: 8
+                                            align: Align{y: 0.5}
                                             explore_status := Label{
-                                                width: Fit height: Fit
+                                                width: Fill height: Fit
                                                 max_lines: 1
                                                 text_overflow: Ellipsis
                                                 text: ""
@@ -424,20 +414,19 @@ script_mod! {
                                                 width: Fit height: Fit
                                                 flow: Flow.Right{wrap: true} spacing: 4
                                                 align: Align{y: 0.5}
-                                                explore_back := mod.widgets.InspectorAction{text: "Step back"}
                                                 explore_trail_more := Label{
                                                     width: Fit height: Fit
                                                     text: "…" visible: false
                                                     draw_text.color: mod.tokens.text_muted
                                                 }
-                                                explore_crumb_0 := mod.widgets.InspectorAction{text: "" visible: false}
-                                                explore_crumb_1 := mod.widgets.InspectorAction{text: "" visible: false}
-                                                explore_crumb_2 := mod.widgets.InspectorAction{text: "" visible: false}
-                                                explore_crumb_3 := mod.widgets.InspectorAction{text: "" visible: false}
-                                                explore_crumb_4 := mod.widgets.InspectorAction{text: "" visible: false}
-                                                explore_crumb_5 := mod.widgets.InspectorAction{text: "" visible: false}
-                                                explore_crumb_6 := mod.widgets.InspectorAction{text: "" visible: false}
-                                                explore_crumb_7 := mod.widgets.InspectorAction{text: "" visible: false}
+                                            explore_crumb_0 := mod.widgets.InspectorAction{text: "" visible: false}
+                                            explore_crumb_1 := mod.widgets.InspectorAction{text: "" visible: false}
+                                            explore_crumb_2 := mod.widgets.InspectorAction{text: "" visible: false}
+                                            explore_crumb_3 := mod.widgets.InspectorAction{text: "" visible: false}
+                                            explore_crumb_4 := mod.widgets.InspectorAction{text: "" visible: false}
+                                            explore_crumb_5 := mod.widgets.InspectorAction{text: "" visible: false}
+                                            explore_crumb_6 := mod.widgets.InspectorAction{text: "" visible: false}
+                                            explore_crumb_7 := mod.widgets.InspectorAction{text: "" visible: false}
                                             }
                                         }
                                         analysis_strip := RoundedView{
@@ -488,9 +477,32 @@ script_mod! {
                                             }
                                         }
                                     }
+                                    // The canvas; the gesture hint sits over its bottom-left corner.
                                     View{
                                         width: Fill height: Fill new_batch: true
+                                        flow: Overlay
                                         dag := mod.widgets.DagView{width: Fill height: Fill}
+                                        View{
+                                            width: Fill height: Fill
+                                            flow: Down
+                                            align: Align{x: 0.0 y: 1.0}
+                                            padding: Inset{left: 12 bottom: 8}
+                                            map_gesture_hint := Label{
+                                                width: Fit height: Fit
+                                                text: "Drag to pan · Scroll to zoom · Double-click to expand · Shift double-click to focus"
+                                                draw_text.color: mod.tokens.text_muted
+                                                draw_text.text_style: theme.font_body_s
+                                            }
+                                        }
+                                    }
+                                    // Status of the most recent load, dim, under the canvas.
+                                    graph_counts := Label{
+                                        width: Fill height: Fit
+                                        max_lines: 1
+                                        text_overflow: Ellipsis
+                                        text: ""
+                                        draw_text.color: mod.tokens.text_muted
+                                        draw_text.text_style: theme.font_body_s
                                     }
                                 }
                             }

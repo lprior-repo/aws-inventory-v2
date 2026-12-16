@@ -116,9 +116,9 @@ pub struct App {
     /// The explorer's accumulated graph for the Relationships canvas.
     #[rust]
     explore: crate::explore::ExploreGraph,
-    /// The load the explorer waits for: a seed or an expand of its root.
+    /// The loads the explorer waits for, routed by root and generation.
     #[rust]
-    explore_pending: Option<exploration::ExploreRequest>,
+    explore_pending: crate::explore::pending::Pendings,
     /// The first answer the explorer was seeded with; Start over returns to it.
     #[rust]
     explore_seed: Option<crate::explore::Hood>,
@@ -212,8 +212,8 @@ impl App {
         self.sync_panes(cx);
         if graph {
             let drawn = self.explore_drawn();
-            let keep_camera = !self.explore_reframe;
-            self.explore_reframe = false;
+            let reframe = std::mem::take(&mut self.explore_reframe);
+            let keep_camera = !reframe;
             let source = match self.worker_config.as_ref() {
                 Some(config) if config.graph_url.is_some() && config.graph_name.is_some() => {
                     "FalkorDB"
@@ -241,6 +241,9 @@ impl App {
             };
             let marks = drawn.as_ref().map(|(_, marks)| marks.clone());
             crate::graph_view::sync(&self.ui, cx, source, overlay, self.map_direction, explored);
+            if reframe && drawn.is_some() {
+                self.focus_explore_root(cx);
+            }
             self.sync_explore_controls(cx, marks.as_ref());
             self.ui
                 .button(cx, ids!(map_back))
@@ -319,9 +322,11 @@ impl App {
             WorkerEvent::GraphStatus { error } => self.apply_worker_graph_status(cx, error),
             WorkerEvent::Graph { graph, error } => {
                 let successful = error.is_none();
-                let answer = self.explore_answer(cx, &graph, successful);
+                let answer = self.explore_answer(&graph, successful);
                 let accepted = self.apply_graph_event(cx, graph, error);
-                if let Some(answer) = answer.filter(|_| accepted) {
+                // The explorer takes its own answer even when the loaded graph
+                // was not accepted: the selection may have moved meanwhile.
+                if let Some(answer) = answer {
                     self.apply_explore_answer(answer);
                 }
                 if accepted && successful {

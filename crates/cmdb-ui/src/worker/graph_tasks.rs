@@ -12,6 +12,8 @@ pub(super) struct GraphAccess {
     config: GraphConfig,
     state: Result<GraphSession, GraphFailure>,
     last_node: Option<GraphNode>,
+    /// Whether the last expansion asked for the wiring pass; a refresh repeats it.
+    last_wiring: bool,
     limits: GraphLimits,
 }
 
@@ -65,6 +67,7 @@ impl GraphAccess {
             config,
             state,
             last_node: None,
+            last_wiring: false,
             limits,
         }
     }
@@ -105,29 +108,37 @@ impl GraphAccess {
     pub(super) async fn refresh_with_database(&mut self, database: &Database) -> WorkerEvent {
         self.reconnect();
         if let Some(node) = self.last_node.take() {
-            return self.expand_inner(Some(database), node).await;
+            let wiring = self.last_wiring;
+            return self.expand_inner(Some(database), node, wiring).await;
         }
         self.status()
     }
 
     #[cfg(test)]
     pub async fn expand(&mut self, node: GraphNode) -> WorkerEvent {
-        self.expand_inner(None, node).await
+        self.expand_inner(None, node, false).await
     }
 
     pub(super) async fn expand_with_database(
         &mut self,
         database: &Database,
         node: GraphNode,
+        wiring: bool,
     ) -> WorkerEvent {
-        self.expand_inner(Some(database), node).await
+        self.expand_inner(Some(database), node, wiring).await
     }
 
-    async fn expand_inner(&mut self, database: Option<&Database>, node: GraphNode) -> WorkerEvent {
+    async fn expand_inner(
+        &mut self,
+        database: Option<&Database>,
+        node: GraphNode,
+        wiring: bool,
+    ) -> WorkerEvent {
         if self.state.is_err() {
             self.reconnect();
         }
         self.last_node = Some(node.clone());
+        self.last_wiring = wiring;
         let session = match &self.state {
             Ok(session) => session,
             Err(failure) => return scoped_graph_failure(&node, failure.error.clone()),
@@ -142,7 +153,7 @@ impl GraphAccess {
                 };
                 let result = tokio::time::timeout(
                     Duration::from_secs(8),
-                    postgres_neighborhood(database, &node, self.limits),
+                    postgres_neighborhood(database, &node, self.limits, wiring),
                 )
                 .await;
                 match result {
@@ -218,6 +229,7 @@ async fn postgres_neighborhood(
     database: &Database,
     root: &GraphNode,
     limits: GraphLimits,
+    wiring: bool,
 ) -> Result<Graph, String> {
     if limits.depth == 0
         || limits.depth > POSTGRES_MAX_DEPTH
@@ -255,8 +267,14 @@ async fn postgres_neighborhood(
         let mut graph = graph_from_edges(root, selected)?;
         graph.truncated = truncated;
         graph.postgres_fallback = true;
-        let wired = wire_neighbours(&mut snapshot, &mut graph).await?;
-        graph.truncated |= wired;
+        if wiring {
+            // The wiring pass only adds edges. If it fails, the neighbourhood stays
+            // as loaded and is marked truncated, so the user sees it is incomplete.
+            let cut = wire_neighbours(&mut snapshot, &mut graph)
+                .await
+                .unwrap_or(true);
+            graph.truncated |= cut;
+        }
         super::queries::enrich_graph(&mut snapshot, &mut graph)
             .await
             .map_err(|error| format!("PostgreSQL graph detail read failed · {error}"))?;

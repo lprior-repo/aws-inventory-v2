@@ -37,6 +37,10 @@ click path=open_resource_graph
 sleep_frames 120
 expect_text path=explore_status "200 resources · 199 relationships · 1 expanded · some neighbours not loaded"
 snapshot ontology-explorer-hub
+click 390 800
+click 390 800
+sleep_frames 60
+expect_text path=explore_status "200 resources · 199 relationships · 1 expanded · some neighbours not loaded"
 click path=table_tab
 click path=search_input @ 8 12
 key a ctrl
@@ -45,12 +49,24 @@ expect_text path=detail_id "i-001603"
 click path=open_resource_graph
 sleep_frames 120
 expect_text path=explore_status "8 resources · 13 relationships · 1 expanded"
-click 830 592
+click 842 561
 sleep_frames 30
 click path=explore_expand
 sleep_frames 120
 expect_text path=explore_status "15 resources · 28 relationships · 2 expanded"
 snapshot ontology-explorer-expanded
+click path=explore_collapse
+sleep_frames 60
+expect_text path=explore_status "8 resources · 13 relationships · 1 expanded"
+click 842 561
+sleep_frames 30
+key Return
+sleep_frames 120
+expect_text path=explore_status "15 resources · 28 relationships · 2 expanded"
+click path=explore_crumb_0
+sleep_frames 60
+expect_text path=detail_id "i-001603"
+expect_text path=explore_status "15 resources · 28 relationships · 2 expanded"
 click path=explore_reset
 sleep_frames 60
 expect_text path=explore_status "8 resources · 13 relationships · 1 expanded"

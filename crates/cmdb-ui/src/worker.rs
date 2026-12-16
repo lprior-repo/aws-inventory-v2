@@ -254,7 +254,14 @@ impl DataWorker {
         Ok(())
     }
 
+    #[cfg(test)]
     pub fn expand(&self, node: GraphNode) -> Result<(), String> {
+        self.expand_wired(node, false)
+    }
+
+    /// `wiring` adds the edges among the returned neighbours (PostgreSQL mode).
+    /// Only the Relationships view asks for it; a plain table selection does not.
+    pub fn expand_wired(&self, node: GraphNode, wiring: bool) -> Result<(), String> {
         let permit = self.commands.try_reserve().map_err(command_error)?;
         #[cfg(test)]
         self.check_test_command()?;
@@ -263,7 +270,11 @@ impl DataWorker {
         self.pending_test_events
             .borrow_mut()
             .begin(revision, false)?;
-        permit.send(Command::Expand { revision, node });
+        permit.send(Command::Expand {
+            revision,
+            node,
+            wiring,
+        });
         Ok(())
     }
 
