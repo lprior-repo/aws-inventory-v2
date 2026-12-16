@@ -56,6 +56,7 @@ script_mod! {
                                 width: Fit height: Fit flow: Right spacing: 4
                                 table_tab := WorkspaceTab{text: "Inventory"}
                                 estate_tab := WorkspaceTab{text: "Estate"}
+                                overview_tab := WorkspaceTab{text: "Overview"}
                             }
                             Filler{}
                             collection_status := ViewTab{text: "Collection status"}
@@ -63,11 +64,17 @@ script_mod! {
                         }
                     }
                     scene_motion := SolidView{width: Fill height: 2 draw_bg.color: #233044}
+                    palette := mod.widgets.CommandPalette{}
 
                     ops_workspace := View{
                         width: Fill height: Fill
                         visible: false
                         ops_panel := mod.widgets.OperationsPanel{}
+                    }
+                    overview_workspace := View{
+                        width: Fill height: Fill
+                        visible: false
+                        overview_panel := mod.widgets.OverviewPanel{}
                     }
                     investigation_workspace := View{
                         width: Fill height: Fill
@@ -91,17 +98,17 @@ script_mod! {
                         facet_rail := SolidView{
                             width: 192 height: Fill
                             flow: Down spacing: theme.space_1
-                            padding: Inset{left: 20, right: 16, top: 26, bottom: 18}
+                            padding: Inset{left: 20, right: 16, top: 18, bottom: 18}
                             draw_bg.color: #0c1c29
                             ScrollYView{
                             width: Fill height: Fill
-                            flow: Down spacing: theme.space_1
+                            flow: Down spacing: 2
                             View{
                                 width: Fill height: 26 flow: Right spacing: 4 align: Align{y: 0.5}
                                 View{width: 3 height: 18 all_mark := RailMark{}}
                                 all_button := FilterChip{text: "All resources"}
                             }
-                            View{width: Fill height: theme.space_4}
+                            View{width: Fill height: theme.space_2}
                             account_heading := SectionLabel{text: "ACCOUNTS"}
                             account_option_0_row := View{
                                 width: Fill height: 26 flow: Right spacing: 4 align: Align{y: 0.5}
@@ -119,7 +126,7 @@ script_mod! {
                                 sandbox_button := FilterChip{text: "sandbox"}
                             }
 
-                            View{width: Fill height: theme.space_3}
+                            View{width: Fill height: theme.space_2}
                             region_heading := SectionLabel{text: "REGIONS"}
                             region_option_0_row := View{
                                 width: Fill height: 26 flow: Right spacing: 4 align: Align{y: 0.5}
@@ -132,7 +139,7 @@ script_mod! {
                                 euwest_button := FilterChip{text: "eu-west-1"}
                             }
 
-                            View{width: Fill height: theme.space_3}
+                            View{width: Fill height: theme.space_2}
                             kind_heading := SectionLabel{text: "KINDS"}
                             kind_option_0_row := View{
                                 width: Fill height: 26 flow: Right spacing: 4 align: Align{y: 0.5}
@@ -154,19 +161,42 @@ script_mod! {
                                 View{width: 3 height: 18 lambda_mark := RailMark{}}
                                 lambda_button := FilterChip{text: "lambda"}
                             }
-                            View{width: Fill height: theme.space_3}
+                            View{width: Fill height: theme.space_2}
+                            changed_heading := SectionLabel{text: "CHANGED"}
+                            // One row of four segments; the active one shows a teal underline.
+                            View{width: Fill height: Fit flow: Right spacing: 3
+                                View{width: Fill height: Fit flow: Down spacing: 1
+                                    changed_any := FilterChip{width: Fill height: 24 align: Align{x: 0.5 y: 0.5} label_align: Align{x: 0.5 y: 0.5} padding: Inset{left: 2 right: 2 top: 0 bottom: 0} text: "Any"}
+                                    changed_any_mark := mod.widgets.RailMark{width: Fill height: 2}
+                                }
+                                View{width: Fill height: Fit flow: Down spacing: 1
+                                    changed_24h := FilterChip{width: Fill height: 24 align: Align{x: 0.5 y: 0.5} label_align: Align{x: 0.5 y: 0.5} padding: Inset{left: 2 right: 2 top: 0 bottom: 0} text: "24h"}
+                                    changed_24h_mark := mod.widgets.RailMark{width: Fill height: 2}
+                                }
+                                View{width: Fill height: Fit flow: Down spacing: 1
+                                    changed_7d := FilterChip{width: Fill height: 24 align: Align{x: 0.5 y: 0.5} label_align: Align{x: 0.5 y: 0.5} padding: Inset{left: 2 right: 2 top: 0 bottom: 0} text: "7d"}
+                                    changed_7d_mark := mod.widgets.RailMark{width: Fill height: 2}
+                                }
+                                View{width: Fill height: Fit flow: Down spacing: 1
+                                    changed_30d := FilterChip{width: Fill height: 24 align: Align{x: 0.5 y: 0.5} label_align: Align{x: 0.5 y: 0.5} padding: Inset{left: 2 right: 2 top: 0 bottom: 0} text: "30d"}
+                                    changed_30d_mark := mod.widgets.RailMark{width: Fill height: 2}
+                                }
+                            }
+                            View{width: Fill height: theme.space_2}
                             SectionLabel{text: "EXACT FILTERS"}
-                            account_filter_input := mod.widgets.FilterInput{empty_text: "Account ID"}
-                            region_filter_input := mod.widgets.FilterInput{empty_text: "Region"}
-                            kind_filter_input := mod.widgets.FilterInput{empty_text: "Resource kind"}
+                            account_filter_input := mod.widgets.FilterInput{height: 28 empty_text: "Account ID"}
+                            region_filter_input := mod.widgets.FilterInput{height: 28 empty_text: "Region"}
+                            kind_filter_input := mod.widgets.FilterInput{height: 28 empty_text: "Resource kind"}
                             SectionLabel{text: "EXACT TAG FILTER"}
-                            tag_key_input := mod.widgets.FilterInput{empty_text: "Tag key"}
-                            tag_value_input := mod.widgets.FilterInput{empty_text: "Tag value · blank ok"}
+                            tag_key_input := mod.widgets.FilterInput{height: 28 empty_text: "Tag key"}
+                            tag_value_input := mod.widgets.FilterInput{height: 28 empty_text: "Tag value · blank ok"}
                             tag_value_exact := mod.widgets.RailCheck{text: "Match value"}
+                            // Clear space so the scroll area ends above Saved views.
+                            View{width: Fill height: 8}
                             }
                             saved_views := mod.widgets.InspectorAction{text: "Saved views"}
                             motion_toggle := mod.widgets.RailCheck{text: "Reduce motion"}
-                            Label{
+                            key_hint := Label{
                                 width: Fill height: Fit
                                 text: "Alt ↑ / ↓ · Select resource"
                                 draw_text.color: #91a9ba
@@ -211,6 +241,7 @@ script_mod! {
                                 estate_open := mod.widgets.InspectorAction{visible: false text: "View relationships"}
                                 estate_fit := mod.widgets.InspectorAction{visible: false text: "Fit"}
                                 details_toggle := ViewTab{visible: false text: "Details"}
+                                export_csv := ViewTab{visible: false text: "Export CSV"}
                                 refresh_button := ViewTab{text: "Refresh"}
                                 search_input := mod.widgets.FilterInput{width: 220 height: 30 empty_text: "Find name or ID · Ctrl K"}
                             }
@@ -228,19 +259,19 @@ script_mod! {
                                 // Same cell structure as the table rows (sized View around a
                                 // Fill-width label) so header text and row text share columns.
                                 View{width: Fill height: Fit padding: Inset{right: 16}
-                                    ColumnHead{width: Fill text: "NAME"}
+                                    sort_name := mod.widgets.ColumnSort{width: Fill text: "NAME"}
                                 }
                                 View{width: Fill height: Fit padding: Inset{right: 16}
-                                    ColumnHead{width: Fill text: "ID"}
+                                    sort_id := mod.widgets.ColumnSort{width: Fill text: "ID"}
                                 }
                                 View{width: mod.widgets.cmdb_col_kind height: Fit padding: Inset{right: 16}
-                                    ColumnHead{width: Fill text: "KIND"}
+                                    sort_kind := mod.widgets.ColumnSort{width: Fill text: "KIND"}
                                 }
                                 View{width: mod.widgets.cmdb_col_region height: Fit
-                                    ColumnHead{width: Fill text: "REGION"}
+                                    sort_region := mod.widgets.ColumnSort{width: Fill text: "REGION"}
                                 }
                                 account_head := View{width: mod.widgets.cmdb_col_account height: Fit
-                                    ColumnHead{width: Fill text: "ACCOUNT"}
+                                    sort_account := mod.widgets.ColumnSort{width: Fill text: "ACCOUNT"}
                                 }
                             }
                             SolidView{width: Fill height: 1 draw_bg.color: #214454}
@@ -283,7 +314,7 @@ script_mod! {
                                             map_focus := mod.widgets.InspectorAction{text: "Map focus"}
                                             map_gesture_hint := Label{
                                                 width: Fit height: Fit
-                                                text: "Drag to pan · Scroll to zoom · Double-click to trace"
+                                                text: "Drag to pan · Scroll to zoom · Double-click to focus"
                                                 draw_text.color: #a4b7cc
                                                 draw_text.text_style: theme.font_body_s
                                             }

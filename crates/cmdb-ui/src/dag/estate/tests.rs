@@ -1,10 +1,11 @@
 use makepad_widgets::{Rect, dvec2};
 
-use super::input::hit_at;
+use super::input::{hit_at, opened_key};
 use super::layout::{EstateLayout, MAX_ESTATE_NODES};
 use super::model::{EstateModel, fingerprint, service_of};
 use super::relight;
 use crate::dag::view::ViewTransform;
+use crate::dag::widget::paint_style::{change_requests_frame, flow_live, keeps_frames};
 use crate::data::{Edge, Estate, Row};
 
 fn row(kind: &str, id: &str) -> Row {
@@ -181,6 +182,31 @@ fn lit_keys<'a>(model: &'a EstateModel, lit: &[bool]) -> Vec<&'a str> {
 }
 
 #[test]
+fn given_a_double_click_whose_second_tap_lands_on_another_dot_then_the_dot_under_the_second_tap_opens()
+ {
+    let model = EstateModel::build(&estate());
+    let layout = model.layout();
+    let first = model.index_of("AWS::IAM::Role/role");
+    let bucket = model.index_of("AWS::S3::Bucket/bucket-0");
+    assert_ne!(first, bucket);
+    let [x, y] = bucket
+        .and_then(|node| layout.point(node))
+        .unwrap_or_default();
+    let map = Rect {
+        pos: dvec2(0.0, 0.0),
+        size: dvec2(900.0, 700.0),
+    };
+    let view = ViewTransform::default();
+    let abs = view.to_screen(map, x, y);
+    let second_tap = hit_at(layout, view, map, Rect::default(), abs);
+    assert_eq!(second_tap, bucket);
+    assert_eq!(
+        opened_key(&model, second_tap).as_deref(),
+        Some("AWS::S3::Bucket/bucket-0")
+    );
+}
+
+#[test]
 fn moving_the_hover_relights_only_the_new_neighbourhood() {
     let model = EstateModel::build(&estate());
     let vpc = model.index_of("AWS::EC2::VPC/vpc-a");
@@ -259,6 +285,28 @@ fn estate_model_uses_the_fingerprint_already_computed_by_its_caller() {
     let estate = estate();
     let model = EstateModel::build_with_fingerprint(&estate, 17);
     assert_eq!(model.fingerprint(), 17);
+}
+
+#[test]
+fn given_a_fresh_and_an_old_resource_when_the_model_is_built_then_only_the_fresh_dot_is_ringed() {
+    let now = crate::age::now_ms();
+    let fresh = Row {
+        last_changed_ms: Some(now.saturating_sub(60_000)),
+        ..row("AWS::S3::Bucket", "fresh")
+    };
+    let old = Row {
+        last_changed_ms: Some(now.saturating_sub(90 * 86_400_000)),
+        ..row("AWS::S3::Bucket", "old")
+    };
+    let estate = Estate {
+        nodes: vec![fresh, old].into(),
+        ..Estate::default()
+    };
+    let model = EstateModel::build(&estate);
+    let fresh = model.index_of("AWS::S3::Bucket/fresh");
+    let old = model.index_of("AWS::S3::Bucket/old");
+    assert!(fresh.is_some_and(|node| model.recently_changed(node)));
+    assert!(old.is_some_and(|node| !model.recently_changed(node)));
 }
 
 #[test]
@@ -402,4 +450,25 @@ fn dot_labels_use_the_short_name_not_the_arn() {
     });
     assert_eq!(model.label(0), "backstage-portal-task");
     assert_eq!(model.label(1), "vpc-a");
+}
+
+#[test]
+fn given_no_hover_and_a_selection_older_than_three_seconds_when_the_camera_settles_then_no_frame_is_requested()
+ {
+    let model = EstateModel::build(&estate());
+    let layout = model.layout();
+    let selected = model
+        .index_of("AWS::IAM::Role/role")
+        .filter(|node| layout.degree(*node) > 0)
+        .and(Some(3.0));
+    assert!(!keeps_frames(
+        flow_live(false, false, selected, false),
+        false
+    ));
+}
+
+#[test]
+fn given_an_app_driven_selection_when_motion_is_on_then_a_frame_is_requested() {
+    assert!(change_requests_frame(false, true));
+    assert!(!change_requests_frame(true, true));
 }

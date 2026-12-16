@@ -255,6 +255,10 @@ impl Data {
         &self.counts
     }
 
+    pub fn is_loading(&self) -> bool {
+        self.loading
+    }
+
     pub fn set_loading(&mut self, loading: bool) {
         self.loading = loading;
     }

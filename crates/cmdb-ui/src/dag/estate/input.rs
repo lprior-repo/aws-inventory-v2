@@ -4,6 +4,7 @@
 use makepad_widgets::*;
 
 use super::layout::EstateLayout;
+use super::model::EstateModel;
 use super::{Drag, EstateMap, EstateMapAction};
 use crate::dag::view::{ViewTransform, f32_of};
 
@@ -20,9 +21,6 @@ pub(super) fn handle_event(map: &mut EstateMap, cx: &mut Cx, event: &Event) {
     match event.hits_with_capture_overload(cx, area, true) {
         Hit::FingerDown(fe) if fe.is_primary_hit() => {
             map.camera.stop();
-            if fe.tap_count <= 1 {
-                map.tap_key = None;
-            }
             map.drag = Some(Drag {
                 start_abs: fe.abs,
                 start_offset: map.view.offset,
@@ -102,13 +100,11 @@ fn release(map: &mut EstateMap, cx: &mut Cx, fe: &FingerUpEvent) {
         return;
     }
     match fe.tap_count {
-        1 => {
-            let node = hit(map, fe.abs);
-            map.tap_key = node.and_then(|node| map.model.key(node)).map(str::to_owned);
-            select(map, cx, node);
-        }
+        1 => select(map, cx, hit(map, fe.abs)),
         2 => {
-            if let Some(key) = map.tap_key.clone() {
+            // The dot under the tap that completes the double-click opens,
+            // not the one the first tap selected.
+            if let Some(key) = opened_key(&map.model, hit(map, fe.abs)) {
                 cx.widget_action(
                     map.uid,
                     EstateMapAction {
@@ -122,14 +118,20 @@ fn release(map: &mut EstateMap, cx: &mut Cx, fe: &FingerUpEvent) {
     }
 }
 
+/// The resource a double-click opens: the dot under its completing tap.
+pub(super) fn opened_key(model: &EstateModel, node: Option<usize>) -> Option<String> {
+    node.and_then(|node| model.key(node)).map(str::to_owned)
+}
+
 /// Select a dot (or clear with `None`) and tell the app.
 pub(super) fn select(map: &mut EstateMap, cx: &mut Cx, node: Option<usize>) {
     if map.selected == node {
         return;
     }
     map.selected = node;
+    map.selection_changed(cx);
     map.redraw(cx);
-    let key = node.and_then(|node| map.model.key(node)).map(str::to_owned);
+    let key = opened_key(&map.model, node);
     cx.widget_action(map.uid, EstateMapAction { key, open: false });
 }
 

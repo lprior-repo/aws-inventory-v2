@@ -1,0 +1,66 @@
+wait_frame
+wait_gpu
+expect_text path=table_status "1,206 deployed"
+key k ctrl
+sleep_frames 4
+click path=search_input @ 8 12
+text "zzzz-no-such"
+expect_text path=table_empty_title "No resources match"
+snapshot polish-empty
+click path=clear_filters_empty
+expect_text path=table_status "1,206 deployed"
+click path=list @ 300 18
+sleep_frames 30
+snapshot polish-table
+click path=collection_status
+expect_text path=collection_title "Collection status"
+sleep_frames 4
+snapshot polish-tabs-fleet
+click path=table_tab
+expect_text path=table_status "1,206 deployed"
+click path=sort_name
+click path=sort_name
+expect_text path=detail_name "Checkout worker 6"
+sleep_frames 240
+snapshot polish-sorted
+click path=export_csv
+expect_text path=table_status "Copied 1,206 rows as CSV"
+click path=changed_24h
+expect_text path=table_empty_title "No resources match"
+snapshot polish-changed
+click path=changed_any
+expect_text path=table_status "1,206 deployed"
+click path=sort_name
+click path=overview_tab
+expect_text path=overview_total "1,206"
+sleep_frames 60
+snapshot polish-overview
+click path=overview_kind_0
+expect_text path=inventory_workspace_title "Inventory"
+expect_text path=table_status "1,201 of 1,206 deployed"
+snapshot polish-drill
+click path=all_button
+key p ctrl
+text "overview"
+sleep_frames 12
+expect_text path=palette_row_0 "Go to Overview"
+snapshot polish-palette
+key enter
+expect_text path=overview_total "1,206"
+key p ctrl
+text "i-000004"
+key enter
+expect_text path=detail_id "i-000004"
+click path=all_button
+expect_text path=table_status "1,206 deployed"
+click path=sort_region
+click path=sort_region
+click path=sort_region
+sleep_frames 120
+snapshot polish-d5-rows
+click path=list @ 300 54
+expect_text path=detail_name "Checkout worker 8"
+key ArrowDown
+expect_text path=detail_name "Checkout worker 10"
+key Home
+expect_text path=detail_name "Checkout worker 6"

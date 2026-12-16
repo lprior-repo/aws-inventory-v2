@@ -310,14 +310,19 @@ impl InvestigationPanel {
         else {
             return;
         };
-        self.selected_path.clone_from(&path);
-        let mut offset = 1;
-        while let Some(pos) = path.get(offset..).and_then(|tail| tail.find('/')) {
-            offset = offset.saturating_add(pos).saturating_add(1);
-            if let Some(prefix) = path.get(..offset.saturating_sub(1)) {
-                self.expanded.insert(prefix.to_owned());
-            }
+        let (search, selected) = reveal_difference(
+            self.record.as_ref(),
+            &self.search,
+            &mut self.expanded,
+            &path,
+        );
+        if search != self.search {
+            self.view
+                .text_input(cx, ids!(record_search))
+                .set_text(cx, &search);
         }
+        self.search = search;
+        self.selected_path = selected;
         self.rebuild_rows();
         self.sync_labels(cx);
         self.view.redraw(cx);
@@ -738,5 +743,105 @@ impl Widget for InvestigationPanel {
         if matches!(event, Event::Signal) {
             self.poll(cx);
         }
+    }
+}
+
+/// Expands the ancestors of the difference at `path` and returns the search
+/// and selected path to show. An active search that hides that row is cleared,
+/// so the difference stays selected.
+fn reveal_difference(
+    record: Option<&InvestigationRecord>,
+    search: &str,
+    expanded: &mut BTreeSet<String>,
+    path: &str,
+) -> (String, String) {
+    let mut offset = 1;
+    while let Some(pos) = path.get(offset..).and_then(|tail| tail.find('/')) {
+        offset = offset.saturating_add(pos).saturating_add(1);
+        if let Some(prefix) = path.get(..offset.saturating_sub(1)) {
+            expanded.insert(prefix.to_owned());
+        }
+    }
+    let hidden = !search.trim().is_empty()
+        && record.is_some_and(|record| {
+            !record
+                .visible_nodes(search, expanded)
+                .iter()
+                .any(|row| row.path == path)
+        });
+    let search = if hidden {
+        String::new()
+    } else {
+        search.to_owned()
+    };
+    (search, path.to_owned())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::investigate::fields::FieldLabels;
+    use inventory_core::record::{Key, Value};
+    use std::collections::BTreeMap;
+    use std::sync::Arc;
+
+    type TestResult<T = ()> = Result<T, Box<dyn std::error::Error>>;
+
+    fn record() -> InvestigationRecord {
+        InvestigationRecord {
+            account: "account".to_owned(),
+            region: "region".to_owned(),
+            kind: "kind".to_owned(),
+            id: "id".to_owned(),
+            name: None,
+            content_hash: String::new(),
+            record_bytes: 0,
+            first_seen_ms: 0,
+            last_changed_ms: 0,
+            value: Some(Value::Map(BTreeMap::from([
+                (Key::Name("count".to_owned()), Value::Int(3)),
+                (Key::Name("gone".to_owned()), Value::Bool(true)),
+            ]))),
+            fields: FieldLabels::Unavailable(Arc::from("test catalog")),
+        }
+    }
+
+    fn gone_path(record: &InvestigationRecord) -> TestResult<String> {
+        let expanded = BTreeSet::from(["$".to_owned()]);
+        record
+            .visible_nodes("", &expanded)
+            .iter()
+            .find(|row| row.path.ends_with("gone"))
+            .map(|row| row.path.clone())
+            .ok_or_else(|| "the record has no gone row".into())
+    }
+
+    #[test]
+    fn given_an_active_search_when_a_hidden_difference_is_selected_then_the_search_is_cleared_and_the_difference_stays_selected()
+    -> TestResult {
+        let record = record();
+        let path = gone_path(&record)?;
+        let mut expanded = BTreeSet::new();
+        let (search, selected) = reveal_difference(Some(&record), "count", &mut expanded, &path);
+        assert_eq!(search, "");
+        assert_eq!(selected, path);
+        assert!(
+            record
+                .visible_nodes(&search, &expanded)
+                .iter()
+                .any(|row| row.path == selected)
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn given_a_visible_difference_when_selected_then_the_search_is_left_alone() -> TestResult {
+        let record = record();
+        let path = gone_path(&record)?;
+        let mut expanded = BTreeSet::new();
+        let (search, selected) = reveal_difference(Some(&record), "gone", &mut expanded, &path);
+        assert_eq!(search, "gone");
+        assert_eq!(selected, path);
+        Ok(())
     }
 }

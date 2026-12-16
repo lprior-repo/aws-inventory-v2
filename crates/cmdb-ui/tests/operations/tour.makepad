@@ -1,0 +1,100 @@
+# Screenshot tour: visits every page and writes one snapshot per page. Run against fixture.sql + topology.sql.
+wait_frame
+wait_gpu
+expect_text path=table_status "1,206 deployed"
+sleep_frames 20
+snapshot 01-inventory
+click path=sort_name
+sleep_frames 240
+snapshot 02-inventory-sorted
+click path=sort_name
+click path=sort_name
+key k ctrl
+sleep_frames 4
+click path=search_input @ 8 12
+text "tree"
+expect_text path=table_empty_title "No resources match"
+sleep_frames 20
+snapshot 03-inventory-no-match
+click path=clear_filters_empty
+expect_text path=table_status "1,206 deployed"
+click path=changed_7d
+sleep_frames 20
+snapshot 04-inventory-changed-filter
+click path=changed_any
+expect_text path=table_status "1,206 deployed"
+key p ctrl
+text "go"
+sleep_frames 20
+snapshot 05-command-palette
+key escape
+sleep_frames 10
+key k ctrl
+sleep_frames 4
+click path=search_input @ 8 12
+text "subnet-0bb002"
+expect_text path=detail_id "subnet-0bb002"
+click path=open_resource_graph
+expect_text path=inventory_workspace_title "Relationships"
+sleep_frames 90
+snapshot 06-relationships
+click path=map_focus
+sleep_frames 40
+snapshot 07-relationships-map-focus
+click path=map_focus
+key k ctrl
+sleep_frames 4
+click path=search_input @ 8 12
+key a ctrl
+text "i-000001"
+expect_text path=detail_id "i-000001"
+click path=open_resource_graph
+click path=path_start
+key k ctrl
+sleep_frames 4
+click path=search_input @ 8 12
+key a ctrl
+text "i-000004"
+expect_text path=detail_id "i-000004"
+click path=open_resource_graph
+click path=path_target
+click path=path_run
+expect_text path=path_status "Directed path found · 2 hops"
+sleep_frames 40
+snapshot 08-relationships-path
+click path=impact_run
+sleep_frames 40
+snapshot 09-relationships-impact
+click path=impact_clear
+click path=path_clear
+click path=inspect_configuration
+sleep_frames 40
+snapshot 10-configuration
+click path=table_tab
+click path=all_button
+expect_text path=table_status "1,206 deployed"
+click path=estate_tab
+sleep_frames 90
+snapshot 11-estate
+click path=overview_tab
+sleep_frames 60
+snapshot 12-overview
+click path=collection_status
+expect_text path=outcome_complete_count "1"
+sleep_frames 60
+snapshot 13-collection-status
+click path=table_tab
+click path=saved_views
+click path=save_name @ 12 12
+text "East checkout"
+click path=save_view
+click path=bookmark_current
+sleep_frames 30
+snapshot 14-saved-views
+click path=table_tab
+resize 960 600
+sleep_frames 30
+snapshot 15-inventory-compact
+click path=collection_status
+sleep_frames 40
+snapshot 16-collection-status-compact

@@ -1,12 +1,24 @@
 use super::*;
-use crate::chrome::FACET_CONTROLS;
+use crate::chrome::{CHANGED_CHIPS, FACET_CONTROLS};
 use crate::frame_time::FrameTimeRecorder;
+use crate::table::{SelectionStep, SortKey, header_label};
+
+/// Sortable header buttons, with their column and the caption they keep.
+const SORT_HEADS: [(&[LiveId], SortKey, &str); 5] = [
+    (ids!(sort_name), SortKey::Name, "NAME"),
+    (ids!(sort_id), SortKey::Id, "ID"),
+    (ids!(sort_kind), SortKey::Kind, "KIND"),
+    (ids!(sort_region), SortKey::Region, "REGION"),
+    (ids!(sort_account), SortKey::Account, "ACCOUNT"),
+];
 
 impl MatchEvent for App {
     fn handle_actions(&mut self, cx: &mut Cx, actions: &Actions) {
         self.handle_tabs(cx, actions);
+        self.handle_palette(cx, actions);
         self.handle_filters(cx, actions);
         self.handle_row_clicks(cx, actions);
+        self.handle_sort_heads(cx, actions);
         self.handle_detail_links(cx, actions);
         self.handle_inspector_actions(cx, actions);
         self.handle_graph_controls(cx, actions);
@@ -66,46 +78,53 @@ impl App {
         }
     }
 
+    /// Opens Relationships around the selected resource. Explore is an explicit
+    /// return to its neighborhood: path and impact endpoints stay available for a
+    /// deliberate rerun, but their old graph overlay is hidden first.
+    fn open_relationships(&mut self, cx: &mut Cx) {
+        self.topology_path.invalidate_result();
+        self.topology_impact.invalidate_result();
+        self.topology_overlay_hidden = true;
+        self.comparison_path_queued = false;
+        self.set_view_mode(cx, ViewMode::Graph);
+        self.sync_view(cx);
+        self.request_expansion(cx);
+    }
+
+    /// A header click cycles that column's sort and captions every sortable header.
+    fn handle_sort_heads(&mut self, cx: &mut Cx, actions: &Actions) {
+        let Some(key) = SORT_HEADS
+            .iter()
+            .find_map(|&(id, key, _)| self.ui.button(cx, id).clicked(actions).then_some(key))
+        else {
+            return;
+        };
+        let sort = {
+            let table = self.table(cx);
+            let Some(mut table) = table.borrow_mut::<ResourceTable>() else {
+                return;
+            };
+            table.cycle_sort(cx, key);
+            table.sort()
+        };
+        for &(id, column, label) in &SORT_HEADS {
+            self.ui
+                .button(cx, id)
+                .set_text(cx, &header_label(label, column, sort));
+        }
+        self.refresh(cx);
+    }
+
     fn handle_inspector_actions(&mut self, cx: &mut Cx, actions: &Actions) {
         if let Some(reduced) = self.ui.check_box(cx, ids!(motion_toggle)).changed(actions) {
-            self.reduced_motion = reduced;
-            if reduced {
-                self.scene_frame = NextFrame::default();
-                self.paint_scene_accent(cx, 0.0);
-                if let Some(mut table) = self.table(cx).borrow_mut::<ResourceTable>() {
-                    table.stop_scrolling(cx);
-                }
-            }
-            if let Some(mut dag) = self
-                .ui
-                .widget(cx, ids!(dag))
-                .borrow_mut::<crate::dag::widget::DagView>()
-            {
-                dag.set_reduced_motion(cx, reduced);
-            }
-            if let Some(mut map) = self
-                .ui
-                .widget(cx, ids!(estate_canvas))
-                .borrow_mut::<crate::dag::estate::EstateMap>()
-            {
-                map.set_reduced_motion(cx, reduced);
-            }
+            self.apply_reduced_motion(cx, reduced);
         }
         if self
             .ui
             .button(cx, ids!(open_resource_graph))
             .clicked(actions)
         {
-            // Explore is an explicit return to the selected resource's
-            // neighborhood. Keep path/impact endpoints/root available for a
-            // deliberate rerun, but hide their old graph overlay first.
-            self.topology_path.invalidate_result();
-            self.topology_impact.invalidate_result();
-            self.topology_overlay_hidden = true;
-            self.comparison_path_queued = false;
-            self.set_view_mode(cx, ViewMode::Graph);
-            self.sync_view(cx);
-            self.request_expansion(cx);
+            self.open_relationships(cx);
         }
         let copy = self.ui.button(cx, ids!(copy_resource_id));
         let show_tags = self.ui.button(cx, ids!(detail_all_tags)).clicked(actions);
@@ -131,6 +150,55 @@ impl App {
                 (self.expanded_tags.as_deref() != Some(row.key.as_str())).then_some(row.key);
             self.refresh(cx);
         }
+    }
+
+    /// Sets Reduce motion on every animated view. The Reduce motion checkbox is
+    /// the caller's to keep in step.
+    pub(super) fn apply_reduced_motion(&mut self, cx: &mut Cx, reduced: bool) {
+        self.reduced_motion = reduced;
+        if reduced {
+            self.scene_frame = NextFrame::default();
+            self.paint_scene_accent(cx, 0.0);
+            if let Some(mut table) = self.table(cx).borrow_mut::<ResourceTable>() {
+                table.stop_scrolling(cx);
+            }
+        }
+        if let Some(mut table) = self.table(cx).borrow_mut::<ResourceTable>() {
+            table.set_reduced_motion(cx, reduced);
+        }
+        if let Some(mut dag) = self
+            .ui
+            .widget(cx, ids!(dag))
+            .borrow_mut::<crate::dag::widget::DagView>()
+        {
+            dag.set_reduced_motion(cx, reduced);
+        }
+        if let Some(mut map) = self
+            .ui
+            .widget(cx, ids!(estate_canvas))
+            .borrow_mut::<crate::dag::estate::EstateMap>()
+        {
+            map.set_reduced_motion(cx, reduced);
+        }
+        if let Some(mut operations) = self
+            .ui
+            .widget(cx, ids!(ops_panel))
+            .borrow_mut::<crate::operations::OperationsPanel>()
+        {
+            operations.set_reduced_motion(cx, reduced);
+        }
+        if let Some(mut overview) = self
+            .ui
+            .widget(cx, ids!(overview_panel))
+            .borrow_mut::<crate::overview::OverviewPanel>()
+        {
+            overview.set_reduced_motion(cx, reduced);
+        }
+        // The palette's fade is its one animation; under Reduce motion it snaps.
+        self.palette_fade_snaps = reduced;
+        let fade_ms = if reduced { 0.0 } else { 120.0 };
+        let mut palette = self.ui.widget(cx, ids!(palette));
+        script_apply_eval!(cx, palette, { fade_ms: #(fade_ms) });
     }
 
     fn handle_graph_controls(&self, cx: &mut Cx, actions: &Actions) {
@@ -227,7 +295,13 @@ impl App {
 
     pub(super) fn handle_tabs(&mut self, cx: &mut Cx, actions: &Actions) {
         self.handle_workspace_navigation(cx, actions);
-        if self.ui.button(cx, ids!(all_button)).clicked(actions) {
+        let cleared_from_empty =
+            if let Some(mut table) = self.table(cx).borrow_mut::<ResourceTable>() {
+                table.empty_clear_clicked(cx, actions)
+            } else {
+                false
+            };
+        if self.ui.button(cx, ids!(all_button)).clicked(actions) || cleared_from_empty {
             self.reset_filters(cx);
         }
         if self.ui.button(cx, ids!(refresh_button)).clicked(actions) {
@@ -262,6 +336,11 @@ impl App {
         }
         if let Some(text) = self.ui.text_input(cx, ids!(search_input)).changed(actions) {
             self.set_query(cx, &text);
+        }
+        for &(button, _, window) in &CHANGED_CHIPS {
+            if self.ui.button(cx, button).clicked(actions) {
+                self.set_changed_within(cx, window);
+            }
         }
         for controls in &FACET_CONTROLS {
             if let Some(text) = self.ui.text_input(cx, controls.input).changed(actions) {
@@ -318,10 +397,12 @@ impl App {
 impl AppMain for App {
     fn script_mod(vm: &mut ScriptVm) -> ScriptValue {
         crate::makepad_widgets::script_mod(vm);
+        crate::templates::script_mod(vm);
         crate::table::script_mod(vm);
         crate::dag::script_mod(vm);
-        crate::templates::script_mod(vm);
         crate::operations::script_mod(vm);
+        crate::overview::script_mod(vm);
+        crate::palette::script_mod(vm);
         crate::investigate::script_mod(vm);
         crate::workflows::script_mod(vm);
         if !vm.is_reload() {
@@ -342,6 +423,9 @@ impl AppMain for App {
             return;
         }
         self.prepare_event(cx, event);
+        if let Event::TextInput(text) = event {
+            self.buffer_palette_text(cx, &text.input);
+        }
         self.animate_scene(cx, event);
         self.handle_keyboard_navigation(cx, event);
         self.step_frame_harness(cx, event);
@@ -350,6 +434,9 @@ impl AppMain for App {
         if matches!(event, Event::Draw(_)) && self.focus_search_after_draw {
             self.focus_search_after_draw = false;
             self.focus_search_input(cx);
+        }
+        if matches!(event, Event::Draw(_)) {
+            self.settle_palette_focus(cx);
         }
         self.finish_harness_event(cx, event, dispatch.elapsed());
     }
@@ -364,35 +451,86 @@ impl App {
             && (key.modifiers.control || key.modifiers.logo)
             && !key.modifiers.alt
         {
+            self.close_command_palette(cx);
             self.focus_resource_search(cx);
+            return;
+        }
+        if key.key_code == KeyCode::KeyP
+            && (key.modifiers.control || key.modifiers.logo)
+            && !key.modifiers.alt
+        {
+            self.toggle_command_palette(cx);
+            return;
+        }
+        // While the palette is open it owns the keyboard: nothing reaches the table.
+        if self.palette_open(cx) {
+            self.handle_palette_key(cx, key.key_code);
+            return;
+        }
+        // Escape leaves the resource search, so the table takes the plain keys next.
+        if key.key_code == KeyCode::Escape && self.ui.widget(cx, ids!(search_input)).key_focus(cx) {
+            cx.set_key_focus(Area::Empty);
+            return;
+        }
+        if self.view_mode != ViewMode::Table || key.modifiers.control || key.modifiers.logo {
             return;
         }
         // Alt+↑/↓ is the advertised way to step through results while typing a
         // filter, so the resource search keeps it; other text inputs own their keys.
-        if cx.key_focus_takes_text() && !self.ui.widget(cx, ids!(search_input)).key_focus(cx) {
+        if key.modifiers.alt {
+            if cx.key_focus_takes_text() && !self.ui.widget(cx, ids!(search_input)).key_focus(cx) {
+                return;
+            }
+            let step = match key.key_code {
+                KeyCode::ArrowDown => SelectionStep::By(1),
+                KeyCode::ArrowUp => SelectionStep::By(-1),
+                _ => return,
+            };
+            self.step_table_selection(cx, step);
             return;
         }
-        if !key.modifiers.alt || key.modifiers.control || key.modifiers.logo {
+        // Plain keys move the table only while nothing else holds the keyboard.
+        let focus_is_empty = matches!(cx.key_focus(), Area::Empty);
+        let focus_is_table = self.table(cx).key_focus(cx);
+        if !plain_keys_drive_table(focus_is_empty, focus_is_table, cx.key_focus_takes_text()) {
             return;
         }
-        let direction = match key.key_code {
-            KeyCode::ArrowDown => 1,
-            KeyCode::ArrowUp => -1,
+        let step = match key.key_code {
+            KeyCode::ArrowDown => SelectionStep::By(1),
+            KeyCode::ArrowUp => SelectionStep::By(-1),
+            KeyCode::PageDown => SelectionStep::By(10),
+            KeyCode::PageUp => SelectionStep::By(-10),
+            KeyCode::Home => SelectionStep::First,
+            KeyCode::End => SelectionStep::Last,
+            KeyCode::ReturnKey | KeyCode::NumpadEnter => {
+                let selected = self
+                    .table(cx)
+                    .borrow::<ResourceTable>()
+                    .and_then(|table| table.selected_row())
+                    .is_some();
+                if selected {
+                    self.open_relationships(cx);
+                }
+                return;
+            }
             _ => return,
         };
-        if self.view_mode != ViewMode::Table {
-            return;
-        }
+        self.step_table_selection(cx, step);
+    }
+
+    /// Moves the selection through the table, keeps the new row in view and
+    /// asks for its selection.
+    fn step_table_selection(&mut self, cx: &mut Cx, step: SelectionStep) {
         let target = self
             .table(cx)
             .borrow_mut::<ResourceTable>()
-            .and_then(|mut table| table.adjacent_visible_row(direction));
-        if let Some((index, row)) = target
+            .and_then(|mut table| table.move_selection(step));
+        if let Some((position, row)) = target
             && self.request_selection(cx, row)
             && let Some(mut table) = self.table(cx).borrow_mut::<ResourceTable>()
         {
-            table.record_selected_visible_index(index);
-            table.scroll_selection_into_view(cx, index, self.reduced_motion);
+            table.record_selected_visible_index(position);
+            table.scroll_selection_into_view(cx, position, self.reduced_motion);
         }
     }
 
@@ -476,10 +614,44 @@ pub(super) fn dim_tab(cx: &mut Cx, mut button: ButtonRef) {
     });
 }
 
+/// Whether a plain key (no Ctrl, Cmd or Alt) should drive the table. Only an
+/// empty key focus or the table itself may take it: a focused button, chip,
+/// tab, sort header or checkbox keeps its own Enter and arrows, and a text
+/// input keeps every key it is typing into.
+pub(crate) fn plain_keys_drive_table(
+    focus_is_empty: bool,
+    focus_is_table: bool,
+    takes_text: bool,
+) -> bool {
+    !takes_text && (focus_is_empty || focus_is_table)
+}
+
 #[cfg(test)]
 mod tests {
-    use super::tag_filter;
+    use super::{plain_keys_drive_table, tag_filter};
     use inventory_read::model::TagFilter;
+
+    #[test]
+    fn given_empty_key_focus_when_a_plain_key_arrives_then_the_table_takes_it() {
+        assert!(plain_keys_drive_table(true, false, false));
+    }
+
+    #[test]
+    fn given_the_table_holds_key_focus_when_a_plain_key_arrives_then_the_table_takes_it() {
+        assert!(plain_keys_drive_table(false, true, false));
+    }
+
+    #[test]
+    fn given_a_focused_sort_header_or_chip_when_enter_arrives_then_the_table_ignores_it() {
+        // A button or chip holding focus is neither empty focus nor the table.
+        assert!(!plain_keys_drive_table(false, false, false));
+    }
+
+    #[test]
+    fn given_a_text_input_with_focus_when_a_plain_key_arrives_then_the_table_ignores_it() {
+        assert!(!plain_keys_drive_table(true, false, true));
+        assert!(!plain_keys_drive_table(false, true, true));
+    }
 
     #[test]
     fn given_tag_value_mode_when_filtering_then_empty_exact_values_and_key_only_are_distinct() {

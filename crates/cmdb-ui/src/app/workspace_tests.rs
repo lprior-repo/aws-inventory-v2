@@ -1,4 +1,5 @@
 use super::super::*;
+use super::{TopControl, active_top_control, is_active, key_hint_visible};
 use crate::data::{Counts, Estate, Row};
 use crate::topology_path::Endpoint;
 use crate::worker::tests::support::QueuedWorker;
@@ -477,4 +478,45 @@ fn given_no_loaded_rows_when_they_are_exported_then_the_panel_says_so() -> TestR
         .text();
     assert_eq!(status, "There are no loaded resources to copy");
     Ok(())
+}
+
+#[test]
+fn given_each_view_mode_when_tabs_are_styled_then_exactly_one_top_control_is_active() {
+    const CONTROLS: [TopControl; 4] = [
+        TopControl::Inventory,
+        TopControl::Estate,
+        TopControl::Overview,
+        TopControl::CollectionStatus,
+    ];
+    let expected = [
+        (ViewMode::Table, TopControl::Inventory),
+        (ViewMode::Graph, TopControl::Inventory),
+        (ViewMode::Investigation, TopControl::Inventory),
+        (ViewMode::Saved, TopControl::Inventory),
+        (ViewMode::Estate, TopControl::Estate),
+        (ViewMode::Overview, TopControl::Overview),
+        (ViewMode::Fleet, TopControl::CollectionStatus),
+    ];
+    for (mode, control) in expected {
+        assert_eq!(active_top_control(mode), control, "{mode:?}");
+        let active = CONTROLS
+            .into_iter()
+            .filter(|candidate| is_active(*candidate, mode))
+            .count();
+        assert_eq!(active, 1, "{mode:?} activates one control");
+    }
+}
+
+#[test]
+fn given_each_view_mode_when_the_key_hint_is_placed_then_only_the_table_shows_it() {
+    for mode in [
+        ViewMode::Table,
+        ViewMode::Graph,
+        ViewMode::Estate,
+        ViewMode::Fleet,
+        ViewMode::Investigation,
+        ViewMode::Saved,
+    ] {
+        assert_eq!(key_hint_visible(mode), mode == ViewMode::Table, "{mode:?}");
+    }
 }

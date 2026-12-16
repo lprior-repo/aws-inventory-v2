@@ -197,6 +197,22 @@ Review `catalog/read-only-role.yaml` and the generated IAM policies before an
 administrator deploys the role. A same-account smoke test can use an existing
 read-only profile; deploying a role is not part of the test.
 
+## Desktop viewer (cmdb-ui)
+
+`cmdb-ui` is the desktop viewer for the inventory database. Run it against PostgreSQL with:
+
+```sh
+cargo run -p cmdb-ui -- --database-env INVENTORY_POSTGRES_URL
+```
+
+`--database URL` takes the connection string directly, and `--database-env NAME` reads it from an environment variable. `--help` lists the remaining options.
+
+The viewer has these views: Inventory, Estate, Overview, Collection status, Relationships, Configuration and Saved views.
+
+Keys: Ctrl+K (or the logo key with K) focuses resource search, and Ctrl+P opens the command palette. In Inventory, the arrow keys, PageUp, PageDown, Home and End move the selection, and Alt+Up and Alt+Down also move it. Enter opens Relationships for the selected row.
+
+The "Reduce motion" switch turns off the viewer's animations. Counts and rings then show their final values at once.
+
 ## License
 
 MIT. See [LICENSE](LICENSE).

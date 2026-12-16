@@ -934,6 +934,8 @@ fn reduced_motion_toggle_reaches_every_animated_surface() -> TestResult {
                 .borrow::<crate::dag::estate::EstateMap>()
                 .is_some_and(|map| map.reduced_motion())
         );
+        assert!(surfaces_reduced(&app, &cx, true));
+        assert!(app.palette_fade_snaps);
         // Turning the toggle on ends the scene fade.
         assert_eq!(app.scene_frame, NextFrame::default());
 
@@ -957,7 +959,30 @@ fn reduced_motion_toggle_reaches_every_animated_surface() -> TestResult {
                 .borrow::<crate::dag::estate::EstateMap>()
                 .is_some_and(|map| map.reduced_motion())
         );
+        assert!(surfaces_reduced(&app, &cx, false));
+        assert!(!app.palette_fade_snaps);
         shutdown(&mut app, &mut cx);
         Ok(())
     })
+}
+
+/// Whether the table, the Collection status panel and the Overview panel all
+/// read `reduced` back from their own state.
+fn surfaces_reduced(app: &App, cx: &Cx, reduced: bool) -> bool {
+    let table = app
+        .ui
+        .widget(cx, ids!(table))
+        .borrow::<ResourceTable>()
+        .is_some_and(|table| table.reduced_motion() == reduced);
+    let operations = app
+        .ui
+        .widget(cx, ids!(ops_panel))
+        .borrow::<crate::operations::OperationsPanel>()
+        .is_some_and(|panel| panel.reduced_motion() == reduced);
+    let overview = app
+        .ui
+        .widget(cx, ids!(overview_panel))
+        .borrow::<crate::overview::OverviewPanel>()
+        .is_some_and(|panel| panel.reduced_motion() == reduced);
+    table && operations && overview
 }

@@ -16,17 +16,24 @@ script_mod! {
                 let aa = max(abs(dFdx(distance)) + abs(dFdy(distance)), 0.001)
                 let coverage = clamp(0.5 - distance / aa, 0.0, 1.0)
                 let interior = clamp(0.5 - (distance + self.border_size) / aa, 0.0, 1.0)
-                let fill = Pal.premul(self.color)
+                let base_fill = Pal.premul(self.color)
                     .mix(Pal.premul(self.color_focus), self.focus)
                     .mix(Pal.premul(self.color_hover), self.hover)
                     .mix(Pal.premul(self.color_down), self.down)
                     .mix(Pal.premul(self.color_disabled), self.disabled)
+                // Hover light: white at 6% alpha at the top edge, fading to nothing at 60% height.
+                let sheen = vec4(1.0) * (0.06 * self.hover * (1.0 - clamp(self.pos.y / 0.6, 0.0, 1.0)))
+                let fill = sheen + base_fill * (1.0 - sheen.w)
                 let border = Pal.premul(self.border_color)
                     .mix(Pal.premul(self.border_color_focus), self.focus)
                     .mix(Pal.premul(self.border_color_hover), self.hover)
                     .mix(Pal.premul(self.border_color_down), self.down)
                     .mix(Pal.premul(self.border_color_disabled), self.disabled)
-                return fill * interior + border * (coverage - interior)
+                // Focus: a 1px brighter ring drawn inside the border, so the quad and the text never move.
+                let ring = clamp(0.5 - abs(distance + 1.5) / aa, 0.0, 1.0) * self.focus
+                let ring_colour = Pal.premul(mix(self.border_color_focus, vec4(1.0), 0.35)) * 0.7
+                let body = fill * interior + border * (coverage - interior)
+                return body + ring_colour * ring * interior * (1.0 - body.w)
             }
             border_color_focus: theme.color_focus
         }
@@ -45,6 +52,29 @@ script_mod! {
         height: Fit
         draw_text.color: #a9bdcd
         draw_text.text_style: theme.font_bold{font_size: theme.type_label_s_size}
+    }
+
+    // Sortable column headings: the column-head type on a flat button. The active
+    // column carries its direction caret in the text (see table/sort.rs). A header
+    // draws no box at all, not even the keyboard focus ring: focus shows as text.
+    mod.widgets.ColumnSort = InventoryButton{
+        height: Fit
+        margin: 0
+        padding: Inset{left: 0 right: 0 top: 0 bottom: 0}
+        align: Align{x: 0.0 y: 0.5}
+        label_align: Align{x: 0.0 y: 0.5}
+        draw_bg +: {
+            pixel: fn() {
+                return vec4(0.0)
+            }
+        }
+        draw_text +: {
+            color: #a9bdcd
+            color_hover: #eff6fc
+            color_down: #ffffff
+            color_focus: #eff6fc
+            text_style: theme.font_bold{font_size: theme.type_label_s_size}
+        }
     }
 
     mod.widgets.FieldKey = Label{
@@ -256,7 +286,8 @@ script_mod! {
         View{
             width: Fill height: Fit flow: Down spacing: 1
             mod.widgets.FieldKey{text: "LAST CHANGED · UTC"}
-            detail_last_changed := mod.widgets.FieldValue{text: ""}
+            // Two lines, so the relative age after the instant is not ellipsized away.
+            detail_last_changed := mod.widgets.FieldValue{text: "" max_lines: 2}
         }
         View{
             width: Fill height: Fit flow: Down spacing: 1

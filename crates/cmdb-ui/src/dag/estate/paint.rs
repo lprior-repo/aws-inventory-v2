@@ -9,9 +9,17 @@ use makepad_widgets::*;
 
 use super::EstateMap;
 use crate::dag::view::f32_of;
-use crate::dag::widget::paint_style::{ACCENT, rgb};
+use crate::dag::widget::paint_style::{
+    ACCENT, RECENT_RING, RECENT_RING_GAP, RECENT_RING_WIDTH, flow_strength, rgb,
+};
 use crate::dag::widget::text_fit::{FittedText, LabelFit};
 use crate::dag::widget::{segment, text_fit};
+
+/// Glow reach past a dot's outer edge, and the glow strength of the hovered
+/// (scaled by its fade) and selected dots.
+const HALO_REACH: f32 = 14.0;
+const HALO_HOVER: f32 = 0.55;
+const HALO_SELECTED: f32 = 0.9;
 
 /// Calm slate for relationship lines.
 const LINE: u32 = 0x6a7a92;
@@ -136,7 +144,10 @@ struct Featured {
 
 impl EstateMap {
     pub(super) fn paint(&mut self, cx: &mut Cx2d) {
-        self.draw_bg.draw_abs(cx, self.rect);
+        self.paint_background(cx);
+        if !self.hover_fade.settled() {
+            self.kick(cx);
+        }
         cx.begin_turtle(
             Walk {
                 abs_pos: Some(self.rect.pos),
@@ -154,6 +165,7 @@ impl EstateMap {
             let bounds = visible_world(self);
             self.reserve_featured(cx, bounds);
             self.paint_lines(cx, bounds);
+            self.paint_halos(cx);
             let dots = self.paint_dots(cx, bounds);
             self.paint_captions(cx, bounds);
             self.place_labels(cx, bounds, dots);
@@ -164,6 +176,62 @@ impl EstateMap {
             self.paint_message(cx);
         }
         cx.end_turtle();
+    }
+
+    /// The dot grid behind the map: the canvas origin sits where the map's
+    /// world origin does, so the grid pans and zooms with the dots.
+    fn paint_background(&mut self, cx: &mut Cx2d) {
+        let origin_x = self.map_rect.pos.x - self.rect.pos.x;
+        let origin_y = self.map_rect.pos.y - self.rect.pos.y;
+        self.draw_bg.offset = vec2(
+            f32_of(self.view.offset.x + origin_x),
+            f32_of(self.view.offset.y + origin_y),
+        );
+        self.draw_bg.scale = self.view.scale;
+        self.draw_bg.draw_abs(cx, self.rect);
+    }
+
+    /// Soft glows behind the selected and hovered dots, drawn over the lines
+    /// and under every dot.
+    fn paint_halos(&mut self, cx: &mut Cx2d) {
+        let scale = f64::from(self.view.scale);
+        let selected = self.selected.map(|node| (node, HALO_SELECTED));
+        let hover = self
+            .hover
+            .filter(|node| self.selected != Some(*node))
+            .map(|node| (node, HALO_HOVER * f32_of(self.hover_fade.value)));
+        self.draw_dot.begin_many_instances(cx);
+        for (node, strength) in selected.into_iter().chain(hover) {
+            if strength <= 0.0 {
+                continue;
+            }
+            let Some(point) = self.model.layout().point(node) else {
+                continue;
+            };
+            let centre = self.view.to_screen(self.map_rect, point[0], point[1]);
+            let screen = (f64::from(self.model.layout().radius(node)) * scale).max(2.0);
+            let outer = if self.selected == Some(node) {
+                screen + 4.0
+            } else {
+                screen
+            };
+            let reach = outer + f64::from(HALO_REACH);
+            self.draw_dot.fill = color(self.model.color(node), 1.0);
+            self.draw_dot.border = vec4(0.0, 0.0, 0.0, 0.0);
+            self.draw_dot.border_size = 0.0;
+            self.draw_dot.radius = f32_of(outer);
+            self.draw_dot.halo = strength;
+            self.draw_dot.halo_reach = HALO_REACH;
+            self.draw_dot.draw_abs(
+                cx,
+                Rect {
+                    pos: dvec2(centre.x - reach, centre.y - reach),
+                    size: dvec2(reach * 2.0, reach * 2.0),
+                },
+            );
+            self.draw_dot.halo = 0.0;
+        }
+        self.draw_dot.end_many_instances(cx);
     }
 
     fn focus_active(&self) -> bool {
@@ -211,6 +279,18 @@ impl EstateMap {
             };
             let start = self.view.to_screen(self.map_rect, a[0], a[1]);
             let end = self.view.to_screen(self.map_rect, b[0], b[1]);
+            // Estate lines are single straight quads: the flow runs the
+            // whole length, and only lines touching a lit dot carry it.
+            self.draw_line.along = 0.0;
+            self.draw_line.span = 1.0;
+            self.draw_line.phase = self.flow_phase;
+            self.draw_line.flow = flow_strength(
+                touches(self.hover),
+                false,
+                touches(self.selected),
+                self.selection_age,
+                self.reduced_motion,
+            );
             segment::draw_segment(
                 &mut self.draw_line,
                 cx,
@@ -246,6 +326,16 @@ impl EstateMap {
             } else {
                 0.95
             };
+            // Under the selection ring, which covers it when the node is selected.
+            if self.model.recently_changed(node) {
+                self.circle(
+                    cx,
+                    centre,
+                    screen + RECENT_RING_GAP + RECENT_RING_WIDTH,
+                    color(RECENT_RING, alpha),
+                );
+                self.circle(cx, centre, screen + RECENT_RING_GAP, color(BACKGROUND, 1.0));
+            }
             let outer = if self.selected == Some(node) {
                 self.circle(cx, centre, screen + 4.0, color(ACCENT, 1.0));
                 self.circle(cx, centre, screen + 2.0, color(BACKGROUND, 1.0));

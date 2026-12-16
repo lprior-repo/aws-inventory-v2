@@ -20,6 +20,27 @@ pub(super) fn apply_filter_enqueue_result(
     }
 }
 
+/// What happens to the selection when the rows the table shows change.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum DisplayChange {
+    Keep,
+    /// The displayed rows are now empty, so nothing stays selected.
+    Clear,
+    /// Rows came back after an empty display, so the first one is selected,
+    /// as a search that finds rows again selects its first row.
+    SelectFirst,
+}
+
+/// Decides the selection change for a display that was `was_empty` and is now
+/// `now_empty`, given whether a row is currently `selected`.
+pub(super) fn display_change(was_empty: bool, now_empty: bool, selected: bool) -> DisplayChange {
+    match (now_empty, was_empty, selected) {
+        (true, _, _) => DisplayChange::Clear,
+        (false, true, false) => DisplayChange::SelectFirst,
+        _ => DisplayChange::Keep,
+    }
+}
+
 pub(super) fn apply_selection_enqueue_result(
     data: &mut Data,
     row: Row,
@@ -78,3 +99,34 @@ mod state_tests;
 #[cfg(test)]
 #[path = "../app/request_state_tests.rs"]
 mod request_state_tests;
+
+#[cfg(test)]
+mod display_change_tests {
+    use super::{DisplayChange, display_change};
+
+    #[test]
+    fn given_rows_shown_and_a_row_selected_when_a_window_empties_them_then_the_selection_clears() {
+        assert_eq!(display_change(false, true, true), DisplayChange::Clear);
+    }
+
+    #[test]
+    fn given_an_empty_display_that_stays_empty_when_a_row_is_selected_then_it_clears() {
+        assert_eq!(display_change(true, true, true), DisplayChange::Clear);
+        assert_eq!(display_change(true, true, false), DisplayChange::Clear);
+    }
+
+    #[test]
+    fn given_an_empty_display_when_rows_come_back_with_no_selection_then_the_first_row_is_selected()
+    {
+        assert_eq!(
+            display_change(true, false, false),
+            DisplayChange::SelectFirst
+        );
+    }
+
+    #[test]
+    fn given_rows_shown_and_still_shown_then_the_selection_is_kept() {
+        assert_eq!(display_change(false, false, true), DisplayChange::Keep);
+        assert_eq!(display_change(false, false, false), DisplayChange::Keep);
+    }
+}

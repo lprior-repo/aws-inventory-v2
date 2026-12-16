@@ -58,6 +58,8 @@ pub struct DagNode {
     id: String,
     label: String,
     kind: NodeKind,
+    /// Changed within a week when the graph was built; drawn with a teal ring.
+    recently_changed: bool,
 }
 
 impl DagNode {
@@ -71,6 +73,10 @@ impl DagNode {
 
     pub fn kind(&self) -> NodeKind {
         self.kind
+    }
+
+    pub fn recently_changed(&self) -> bool {
+        self.recently_changed
     }
 }
 
@@ -115,6 +121,7 @@ impl DagGraph {
             id,
             label: label.into(),
             kind,
+            recently_changed: false,
         });
         Some(index)
     }
@@ -178,6 +185,14 @@ impl DagGraph {
             layout,
         });
         true
+    }
+
+    /// Marks a node as changed within a week; an index not in the graph is
+    /// ignored.
+    pub fn mark_recently_changed(&mut self, index: usize) {
+        if let Some(node) = self.nodes.get_mut(index) {
+            node.recently_changed = true;
+        }
     }
 
     pub fn index_of(&self, id: &str) -> Option<usize> {

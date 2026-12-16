@@ -1,22 +1,94 @@
+mod badge;
+mod csv;
 mod facet_rank;
+mod glide;
+mod sort;
 mod state;
 mod widget;
 
+pub(crate) use cmdb_ui::age::{ChangedWithin, now_ms, relative_age};
+pub(crate) use csv::{copy_status, rows_to_csv};
+pub(crate) use sort::{SortDir, SortKey, header_label, next_sort};
+
 use facet_rank::FacetRank;
 
+pub(crate) use badge::badge_colour;
+use cmdb_ui::age::changed_positions;
+pub(crate) use cmdb_ui::age::{AgeBucket, row_bucket};
 use state::{
-    apply_filter_enqueue_result, apply_graph_data, apply_selection_enqueue_result,
-    apply_snapshot_data,
+    DisplayChange, apply_filter_enqueue_result, apply_graph_data, apply_selection_enqueue_result,
+    apply_snapshot_data, display_change,
 };
-use widget::draw_empty;
+use widget::{draw_empty, item_count, kind_pill_hugs};
 
 use makepad_widgets::*;
 
+use crate::dag::motion::{Fade, MAX_STEP};
+use crate::dag::view::f32_of;
 use crate::data::{Data, Filter, Row};
+use glide::{glide, place_bar};
+use sort::sorted_order;
+
+/// A keyboard move through the loaded rows, in display order.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum SelectionStep {
+    /// Forward (positive) or back (negative) by this many rows.
+    By(isize),
+    First,
+    Last,
+}
+
+/// The display position that `step` lands on from `current`, clamped to the
+/// `len` rows. `None` when nothing is loaded, the step is empty, or the
+/// selection would not move.
+pub(crate) fn step_position(
+    current: Option<usize>,
+    step: SelectionStep,
+    len: usize,
+) -> Option<usize> {
+    let last = len.checked_sub(1)?;
+    let target = match step {
+        SelectionStep::First => 0,
+        SelectionStep::Last => last,
+        SelectionStep::By(0) => return None,
+        SelectionStep::By(delta) => {
+            let distance = delta.unsigned_abs();
+            match current.map(|index| index.min(last)) {
+                None if delta > 0 => 0,
+                None => last,
+                Some(index) if delta > 0 => index.saturating_add(distance).min(last),
+                Some(index) => index.saturating_sub(distance),
+            }
+        }
+    };
+    (current != Some(target)).then_some(target)
+}
+
+/// Approach rate (1/s) of the hover sheen fade.
+const HOVER_RATE: f64 = 12.0;
 
 script_mod! {
     use mod.prelude.widgets.*
     use mod.widgets.*
+
+    // Drawn over the rows: the selection bar and its faint tint, and the hover
+    // sheen. Both are their own quads, so they move without touching the
+    // cached row textures. Colours are the accent teal #42d6c4 in premultiplied
+    // form.
+    mod.draw.DrawTableBar = mod.std.set_type_default() do #(DrawTableBar::script_shader(vm)){
+        ..mod.draw.DrawQuad
+        pixel: fn(){
+            let bar = clamp(3.0 - self.pos.x * self.rect_size.x, 0.0, 1.0)
+            return Pal.premul(mix(vec4(0.259, 0.839, 0.769, 0.09), vec4(0.259, 0.839, 0.769, 1.0), bar))
+        }
+    }
+    mod.draw.DrawTableSheen = mod.std.set_type_default() do #(DrawTableSheen::script_shader(vm)){
+        ..mod.draw.DrawQuad
+        pixel: fn(){
+            let fade = clamp(1.0 - self.pos.x / 0.6, 0.0, 1.0)
+            return Pal.premul(vec4(0.259, 0.839, 0.769, 0.10 * self.alpha * fade))
+        }
+    }
 
     // Name first, then the id only where it says something the name does
     // not, the readable kind, and the scope. The account column sits last and
@@ -36,14 +108,23 @@ script_mod! {
             // A View only reports finger/hover actions when it has a cursor; without
             // it row clicks and hover never reached `click_index`/`track_hover`.
             cursor: MouseCursor.Hand
-            // One always-present 3px mark, recoloured for selected/hovered rows, so
-            // the cells keep the header's columns whatever the row state.
-            row_mark := SolidView{width: 3 height: 36 draw_bg.color: theme.color_u_hidden}
+            // A 3px gutter the table's selection bar is drawn over, so the cells
+            // keep the header's columns whatever the row state.
+            View{width: 3 height: 36}
+            // The change-age dot sits in a fixed 14px slot so the name column keeps
+            // its place under the header (3 gutter + 14 slot + 7 padding = 24).
+            View{width: 14 height: 36 flow: Right spacing: 0 align: Align{y: 0.5}
+                padding: Inset{left: 4 right: 0 top: 0 bottom: 0}
+                age_dot := RoundedView{width: 6 height: 6
+                    draw_bg.color: theme.color_u_hidden
+                    draw_bg.border_radius: 3.0
+                }
+            }
             View{
                 width: Fill height: Fill
                 flow: Right spacing: 0
                 align: Align{y: 0.5}
-                padding: Inset{left: 21 right: 24 top: 0 bottom: 0}
+                padding: Inset{left: 7 right: 24 top: 0 bottom: 0}
                 // Every cell is a Fill-width label inside a sized View: Makepad lays
                 // out Fill-width and fixed-width labels with different line boxes, so
                 // mixing them put the ID/NAME text 2px above ACCOUNT/REGION/KIND.
@@ -54,7 +135,16 @@ script_mod! {
                     res_id := Label{width: Fill height: Fit max_lines: 1 text_overflow: Ellipsis text: "" draw_text.color: #b8c9d6 draw_text.text_style: theme.font_code}
                 }
                 View{width: mod.widgets.cmdb_col_kind height: Fit padding: Inset{right: 16}
-                    kind := Label{width: Fill height: Fit max_lines: 1 text_overflow: Ellipsis text: "" draw_text.color: theme.color_text draw_text.text_style: theme.font_body_s}
+                    // The pill's fill and border are set per row from the kind's badge hue.
+                    // Hugs short kinds, fills the column and truncates long ones (see fill_row).
+                    kind_pill := RoundedView{width: Fit height: Fit
+                        padding: Inset{left: 8 right: 8 top: 2 bottom: 2}
+                        draw_bg.color: theme.color_u_hidden
+                        draw_bg.border_color: theme.color_u_hidden
+                        draw_bg.border_size: 1.0
+                        draw_bg.border_radius: 9
+                        kind := Label{width: Fit height: Fit max_lines: 1 text_overflow: Ellipsis text: "" draw_text.color: theme.color_text draw_text.text_style: theme.font_body_s}
+                    }
                 }
                 View{width: mod.widgets.cmdb_col_region height: Fit
                     region := Label{width: Fill height: Fit max_lines: 1 text_overflow: Ellipsis text: "" draw_text.color: #b8c9d6 draw_text.text_style: theme.font_body_s}
@@ -67,33 +157,79 @@ script_mod! {
         SolidView{width: Fill height: 1 draw_bg.color: theme.color_u_1}
     }
 
+    // The single empty item (see table/widget.rs). While loading it shows only
+    // the loading text; otherwise the empty block. Rust sets each block's top
+    // margin so it sits centred in the table.
     let TableEmpty = View{
-        width: Fill height: 96
-        align: Center
+        width: Fill height: Fill
+        flow: Down align: Align{x: 0.5 y: 0.0}
+        loading_block := View{
+            width: Fit height: Fit
+            margin: Inset{top: 0 left: 0 right: 0 bottom: 0}
             empty_text := Label{
                 text: "Loading inventory…"
                 draw_text.color: theme.color_text_meta
                 draw_text.text_style: theme.font_body_s
             }
+        }
+        empty_block := View{
+            width: Fit height: Fit
+            margin: Inset{top: 0 left: 0 right: 0 bottom: 0}
+            flow: Down spacing: 10 align: Align{x: 0.5 y: 0.5}
+            table_empty_title := Label{
+                text: "No resources match"
+                draw_text.color: #eff6fc
+                draw_text.text_style: theme.font_title_s
+            }
+            table_empty_detail := Label{
+                text: ""
+                draw_text.color: theme.color_text_meta
+                draw_text.text_style: theme.font_body_s
+            }
+            clear_filters_empty := mod.widgets.FilterChip{width: Fit text: "Clear filters"}
+        }
     }
 
     mod.widgets.ResourceTableBase = #(ResourceTable::register_widget(vm))
     mod.widgets.ResourceTable = set_type_default() do mod.widgets.ResourceTableBase{
         width: Fill height: Fill
+        draw_bar: mod.draw.DrawTableBar{ draw_depth: 4.0 }
+        draw_sheen: mod.draw.DrawTableSheen{ draw_depth: 4.0 }
         list := PortalList{
             width: Fill height: Fill
             spacing: 0
             scroll_bar: ScrollBar{}
             Row := CachedView{TableRow{}}
-            Empty := CachedView{TableEmpty{}}
+            // Not a CachedView: a fill-height cached texture stalled the app at 100% CPU.
+            Empty := TableEmpty{}
         }
     }
+}
+
+#[derive(Script, ScriptHook, Debug)]
+#[repr(C)]
+pub struct DrawTableBar {
+    #[deref]
+    pub draw_super: DrawQuad,
+}
+
+#[derive(Script, ScriptHook, Debug)]
+#[repr(C)]
+pub struct DrawTableSheen {
+    #[deref]
+    pub draw_super: DrawQuad,
+    #[live]
+    pub alpha: f32,
 }
 
 #[derive(Script, ScriptHook, Widget)]
 pub struct ResourceTable {
     #[deref]
     view: View,
+    #[live]
+    draw_bar: DrawTableBar,
+    #[live]
+    draw_sheen: DrawTableSheen,
     #[rust]
     data: Data,
 
@@ -108,11 +244,147 @@ pub struct ResourceTable {
 
     #[rust]
     facet_rank: FacetRank,
+
+    /// First visible item and its sub-row offset at the last draw; a change means the list scrolled.
+    #[rust]
+    list_scroll: (usize, f64),
+    #[rust]
+    reduced_motion: bool,
+    /// Where the selected row sat at the last draw, in window pixels.
+    #[rust]
+    bar_target: Option<Rect>,
+    /// The selection bar's current top edge, gliding toward `bar_target`.
+    #[rust]
+    bar_y: Option<f64>,
+    /// Where the hovered row sat when last drawn; kept so its sheen can fade out.
+    #[rust]
+    hover_rect: Option<Rect>,
+    #[rust]
+    hover_fade: Fade,
+    #[rust]
+    next_frame: NextFrame,
+    #[rust]
+    last_tick: Option<f64>,
+    /// The column the loaded rows are sorted by; `None` keeps the store's order.
+    #[rust]
+    sort: Option<(SortKey, SortDir)>,
+    /// Display position → index into the loaded rows. Rebuilt only when the rows
+    /// or the sort change; the store itself is never reordered.
+    #[rust]
+    order: Vec<usize>,
+    /// Feedback that stands in for the status line until the sort or the page changes.
+    #[rust]
+    status_note: Option<String>,
+    /// The CHANGED rail's window. Applied in memory to the loaded rows; kept
+    /// beside the filter so it is never saved with a view.
+    #[rust]
+    changed: ChangedWithin,
 }
 
 impl ResourceTable {
     pub(crate) fn loaded_rows(&self) -> &[Row] {
         self.data.loaded_rows()
+    }
+
+    /// The loaded rows in display order.
+    pub(crate) fn display_rows(&self) -> impl Iterator<Item = &Row> + '_ {
+        self.order
+            .iter()
+            .filter_map(|&index| self.data.visible_row(index))
+    }
+
+    pub(crate) fn sort(&self) -> Option<(SortKey, SortDir)> {
+        self.sort
+    }
+
+    /// The row at a display position.
+    fn display_row(&self, position: usize) -> Option<&Row> {
+        self.order
+            .get(position)
+            .and_then(|&index| self.data.visible_row(index))
+    }
+
+    /// Recomputes the display order for the current rows, window and sort, and
+    /// keeps the selection's position in step with it. When the display empties
+    /// the selection clears, and when rows return the first one is selected.
+    fn rebuild_order(&mut self) {
+        let was_empty = self.order.is_empty();
+        let rows = self.data.loaded_rows();
+        let kept = changed_positions(rows, self.changed, now_ms());
+        self.order = sorted_order(rows, kept, self.sort);
+        let change = display_change(
+            was_empty,
+            self.order.is_empty(),
+            self.data.selected_row().is_some(),
+        );
+        match change {
+            DisplayChange::Clear => {
+                self.data.clear_selection();
+            }
+            DisplayChange::SelectFirst => {
+                if let Some(row) = self.display_row(0).cloned() {
+                    self.data.select_row(row);
+                }
+            }
+            DisplayChange::Keep => {}
+        }
+        self.selected_index = self.selected_position();
+    }
+
+    pub(crate) fn changed_within(&self) -> ChangedWithin {
+        self.changed
+    }
+
+    /// Applies a CHANGED window to the loaded rows, composed with the sort.
+    pub(crate) fn set_changed_within(&mut self, cx: &mut Cx, window: ChangedWithin) {
+        if self.changed == window {
+            return;
+        }
+        self.changed = window;
+        clear_note_on_view_change(&mut self.status_note, true);
+        self.pressed = None;
+        self.clear_hover();
+        self.rebuild_order();
+        self.view.redraw(cx);
+    }
+
+    /// Where the selected row sits in display order, if it is loaded.
+    fn selected_position(&self) -> Option<usize> {
+        let selected = self.data.selected_row()?;
+        let is_selected = |position: usize| {
+            self.display_row(position)
+                .is_some_and(|row| row.key == selected.key)
+        };
+        self.selected_index
+            .filter(|&position| is_selected(position))
+            .or_else(|| (0..self.order.len()).find(|&position| is_selected(position)))
+    }
+
+    /// Steps the selection through the display order. Returns the position and
+    /// row it lands on, or `None` when it would not move.
+    pub fn move_selection(&mut self, step: SelectionStep) -> Option<(usize, Row)> {
+        let target = step_position(self.selected_position(), step, self.order.len())?;
+        let row = self.display_row(target)?.clone();
+        Some((target, row))
+    }
+
+    /// Cycles the sort for `key` (ascending, descending, off), keeps the
+    /// selection in view and redraws. The caller refreshes the status line.
+    pub(crate) fn cycle_sort(&mut self, cx: &mut Cx, key: SortKey) {
+        self.sort = next_sort(self.sort, key);
+        clear_note_on_view_change(&mut self.status_note, true);
+        self.pressed = None;
+        self.clear_hover();
+        self.rebuild_order();
+        if let Some(position) = self.selected_index {
+            self.scroll_selection_into_view(cx, position, self.reduced_motion);
+        }
+        self.view.redraw(cx);
+    }
+
+    /// Replaces the status line with `note` until the sort or the page changes.
+    pub(crate) fn set_status_note(&mut self, note: Option<String>) {
+        self.status_note = note;
     }
 
     pub fn apply_filter_result(
@@ -122,6 +394,7 @@ impl ResourceTable {
         result: Result<(), String>,
     ) -> bool {
         let accepted = apply_filter_enqueue_result(&mut self.data, filter, result);
+        clear_note_on_view_change(&mut self.status_note, accepted);
         self.view.redraw(cx);
         accepted
     }
@@ -129,13 +402,26 @@ impl ResourceTable {
     pub fn clicked_row(&mut self, cx: &mut Cx, actions: &Actions) -> Option<Row> {
         self.track_hover(cx, actions);
         let index = self.click_index(cx, actions)?;
+        // A row click hands the keyboard to the table, so plain keys move it again
+        // rather than the button or header that held focus.
+        cx.set_key_focus(Area::Empty);
         self.selected_index = Some(index);
-        let row = self.data.visible_row(index)?;
+        let row = self.display_row(index)?;
         (!self
             .data
             .selected_row()
             .is_some_and(|selected| selected.key == row.key))
         .then(|| row.clone())
+    }
+
+    /// True when the empty state's "Clear filters" button was clicked.
+    pub fn empty_clear_clicked(&mut self, cx: &mut Cx, actions: &Actions) -> bool {
+        let list = self.view.portal_list(cx, ids!(list));
+        let mut clicked = false;
+        for (_, item) in list.items_with_actions(actions) {
+            clicked |= item.button(cx, ids!(clear_filters_empty)).clicked(actions);
+        }
+        clicked
     }
 
     fn click_index(&mut self, cx: &mut Cx, actions: &Actions) -> Option<usize> {
@@ -164,17 +450,78 @@ impl ResourceTable {
         for (index, item) in list.items_with_actions(actions) {
             let head = item.view(cx, ids!(row_head));
             if head.finger_hover_in(actions).is_some() && self.hover != Some(index) {
-                self.hover = Some(index);
+                self.set_hover(Some(index));
                 changed = true;
             }
             if head.finger_hover_out(actions).is_some() && self.hover == Some(index) {
-                self.hover = None;
+                self.set_hover(None);
                 changed = true;
             }
         }
         if changed {
             self.view.redraw(cx);
         }
+    }
+
+    /// Sets the hovered row; the sheen fades toward it (snapping under reduced motion).
+    fn set_hover(&mut self, hover: Option<usize>) {
+        self.hover = hover;
+        self.hover_fade.target = if hover.is_some() { 1.0 } else { 0.0 };
+        if self.reduced_motion {
+            self.hover_fade.value = self.hover_fade.target;
+        }
+    }
+
+    /// Drops the hover and its sheen at once, with no fade.
+    fn clear_hover(&mut self) {
+        self.hover = None;
+        self.hover_fade = Fade::default();
+        self.hover_rect = None;
+    }
+
+    /// Read back by the integration tests to prove the toggle reached this panel.
+    #[cfg(test)]
+    pub fn reduced_motion(&self) -> bool {
+        self.reduced_motion
+    }
+
+    /// Mirrors the inspector's motion toggle. Turning it on snaps every motion
+    /// in the table to rest and stops the frame ticks.
+    pub fn set_reduced_motion(&mut self, cx: &mut Cx, reduced: bool) {
+        self.reduced_motion = reduced;
+        if reduced {
+            self.next_frame = NextFrame::default();
+            self.last_tick = None;
+            self.bar_y = self.bar_target.map(|target| target.pos.y);
+            self.hover_fade.value = self.hover_fade.target;
+            self.view.redraw(cx);
+        }
+    }
+
+    /// One frame of glide and fade. The draw that follows requests the next
+    /// frame only while something is still moving.
+    pub(super) fn tick(&mut self, cx: &mut Cx, time: f64) {
+        let dt = self
+            .last_tick
+            .map_or(1.0 / 60.0, |last| (time - last).clamp(0.0, MAX_STEP));
+        self.last_tick = Some(time);
+        if let (Some(target), Some(y)) = (self.bar_target, self.bar_y) {
+            self.bar_y = Some(glide(y, target.pos.y, dt));
+        }
+        self.hover_fade.step(HOVER_RATE, dt);
+        if !self.motion_pending() {
+            self.last_tick = None;
+        }
+        self.view.redraw(cx);
+    }
+
+    /// Whether the selection bar or the hover sheen is still moving.
+    fn motion_pending(&self) -> bool {
+        let bar_moving = match (self.bar_target, self.bar_y) {
+            (Some(target), Some(y)) => y != target.pos.y,
+            _ => false,
+        };
+        bar_moving || !self.hover_fade.settled()
     }
 
     pub fn filter(&self) -> crate::data::Filter {
@@ -189,7 +536,21 @@ impl ResourceTable {
     }
 
     pub fn status_line(&self) -> String {
-        self.data.status_line()
+        self.status_note
+            .clone()
+            .unwrap_or_else(|| self.scoped_status())
+    }
+
+    /// The store's status, with the CHANGED window named while one is active.
+    fn scoped_status(&self) -> String {
+        let line = self.data.status_line();
+        match self.changed.label() {
+            Some(label) => {
+                let shown = u64::try_from(self.order.len()).unwrap_or(u64::MAX);
+                format!("{line} · {} {label}", cmdb_ui::naming::grouped(shown))
+            }
+            None => line,
+        }
     }
 
     pub fn estate(&self) -> &crate::data::Estate {
@@ -222,50 +583,26 @@ impl ResourceTable {
         self.data.graph_status()
     }
 
+    /// Rows the table shows: the loaded rows after the CHANGED window, in display order.
     pub fn visible_len(&self) -> usize {
-        self.data.visible_len()
+        self.order.len()
     }
 
-    pub fn adjacent_visible_row(&mut self, direction: i32) -> Option<(usize, Row)> {
-        let len = self.data.visible_len();
-        let last = len.checked_sub(1)?;
-        if direction == 0 {
-            return None;
-        }
-        let selected = self.data.selected_row().and_then(|selected| {
-            self.selected_index
-                .filter(|&index| {
-                    self.data
-                        .visible_row(index)
-                        .is_some_and(|row| row.key == selected.key)
-                })
-                .or_else(|| {
-                    (0..len).find(|&index| {
-                        self.data
-                            .visible_row(index)
-                            .is_some_and(|row| row.key == selected.key)
-                    })
-                })
-        });
-        let index = match (selected, direction.signum()) {
-            (Some(index), 1) => index.saturating_add(1).min(last),
-            (Some(index), -1) => index.saturating_sub(1),
-            (None, 1) => 0,
-            (None, -1) => last,
-            _ => return None,
-        };
-        if selected == Some(index) {
-            return None;
-        }
-        self.data
-            .visible_row(index)
-            .cloned()
-            .map(|row| (index, row))
+    /// The neighbouring row `direction` steps away (`0` moves nothing).
+    #[cfg(test)]
+    pub fn adjacent_visible_row(&mut self, direction: isize) -> Option<(usize, Row)> {
+        self.move_selection(SelectionStep::By(direction))
     }
 
-    pub fn record_selected_visible_index(&mut self, index: usize) {
-        if self.data.visible_row(index).is_some() {
-            self.selected_index = Some(index);
+    /// The display position of the loaded row with `key`, if the table shows it.
+    pub(crate) fn display_position(&self, key: &str) -> Option<usize> {
+        (0..self.order.len())
+            .find(|&position| self.display_row(position).is_some_and(|row| row.key == key))
+    }
+
+    pub fn record_selected_visible_index(&mut self, position: usize) {
+        if self.display_row(position).is_some() {
+            self.selected_index = Some(position);
         }
     }
 
@@ -299,13 +636,26 @@ impl ResourceTable {
     }
 
     /// Loaded rows that carry `value` under `facet`; `None` if never observed.
+    /// With a CHANGED window active, counts only the rows the table shows.
     pub fn facet_count(&self, facet: crate::data::Facet, value: &str) -> Option<u64> {
-        self.data.facet_count(facet, value)
+        let loaded = self.data.facet_count(facet, value)?;
+        if self.changed == ChangedWithin::Any {
+            return Some(loaded);
+        }
+        let shown = self
+            .display_rows()
+            .filter(|row| match facet {
+                crate::data::Facet::Account => row.account == value,
+                crate::data::Facet::Region => row.region == value,
+                crate::data::Facet::Kind => row.kind == value,
+            })
+            .count();
+        u64::try_from(shown).ok()
     }
 
     /// Re-learns the facet order only from the unfiltered inventory.
     fn learn_facet_rank(&mut self) {
-        if *self.data.filter() == Filter::default() {
+        if *self.data.filter() == Filter::default() && self.changed == ChangedWithin::Any {
             self.facet_rank.learn(self.data.loaded_rows());
         }
     }
@@ -340,16 +690,11 @@ impl ResourceTable {
             has_more,
             error,
         );
-        self.selected_index = self.data.selected_row().and_then(|selected| {
-            (0..self.data.visible_len()).find(|&index| {
-                self.data
-                    .visible_row(index)
-                    .is_some_and(|row| row.key == selected.key)
-            })
-        });
+        clear_note_on_view_change(&mut self.status_note, true);
+        self.rebuild_order();
         self.learn_facet_rank();
         self.pressed = None;
-        self.hover = None;
+        self.clear_hover();
         self.view.redraw(cx);
     }
 
@@ -367,6 +712,9 @@ impl ResourceTable {
     ) -> bool {
         let accepted = self.data.apply_more(filter, rows, has_more, error);
         if accepted {
+            clear_note_on_view_change(&mut self.status_note, true);
+            self.clear_hover();
+            self.rebuild_order();
             self.learn_facet_rank();
             self.view.redraw(cx);
         }
@@ -419,36 +767,101 @@ impl ResourceTable {
     }
 
     fn draw_list(&mut self, cx: &mut Cx2d, list: &mut PortalList) {
-        if self.data.visible_len() == 0 {
-            draw_empty(cx, list, &self.data.status_line());
+        // Any scroll, whole-row or sub-row, moves the rows under the pointer.
+        let scroll = (list.first_id(), list.first_scroll());
+        let scrolled = scroll != self.list_scroll;
+        if scrolled {
+            self.list_scroll = scroll;
+            self.clear_hover();
+        }
+        let visible = self.order.len();
+        list.set_item_range(cx, 0, item_count(visible));
+        if visible == 0 {
+            self.bar_target = None;
+            self.bar_y = None;
+            // The list's own turtle is the viewport the empty block centres in.
+            let table_height = cx.turtle().size().y;
+            draw_empty(
+                cx,
+                list,
+                &self.scoped_status(),
+                self.data.is_loading(),
+                table_height,
+            );
         } else {
-            self.draw_rows(cx, list);
+            self.draw_rows(cx, list, scrolled);
         }
     }
 
-    fn draw_rows(&self, cx: &mut Cx2d, list: &mut PortalList) {
-        list.set_item_range(cx, 0, self.data.visible_len());
+    fn draw_rows(&mut self, cx: &mut Cx2d, list: &mut PortalList, scrolled: bool) {
         let accounts = self.data.counts().accounts > 1;
+        let selected_key = self.selected_key();
+        let now = now_ms();
         let mut kind = String::new();
+        let mut selected_rect = None;
+        let mut hovered_rect = None;
         while let Some(item_id) = list.next_visible_item(cx) {
-            let Some(row) = self.data.visible_row(item_id) else {
+            let Some(row) = self.display_row(item_id) else {
                 continue;
             };
             let item = list.item(cx, item_id, id!(Row));
             cmdb_ui::naming::write_friendly_kind(&row.kind, &mut kind);
-            self.fill_row(cx, &item, item_id, row, &kind, accounts);
+            Self::fill_row(cx, &item, row, &kind, accounts, row_bucket(row, now));
             item.draw_all_unscoped(cx);
+            let rect = item.area().rect(cx);
+            if selected_key.as_deref() == Some(row.key.as_str()) {
+                selected_rect = Some(rect);
+            }
+            if self.hover == Some(item_id) {
+                hovered_rect = Some(rect);
+            }
+        }
+        self.bar_target = selected_rect;
+        // Scrolling, reduced motion and a bar with no place yet all land on the
+        // row; only a selection change glides.
+        self.bar_y = match selected_rect {
+            None => None,
+            Some(target) => Some(place_bar(
+                self.bar_y,
+                target.pos.y,
+                scrolled || self.reduced_motion,
+            )),
+        };
+        if hovered_rect.is_some() {
+            self.hover_rect = hovered_rect;
+        }
+        self.draw_motion(cx);
+    }
+
+    /// Draws the selection bar and the hover sheen over the rows, and asks for
+    /// the next frame only while either is still moving.
+    fn draw_motion(&mut self, cx: &mut Cx2d) {
+        if let (Some(target), Some(y)) = (self.bar_target, self.bar_y) {
+            let bar = Rect {
+                pos: dvec2(target.pos.x, y),
+                size: target.size,
+            };
+            self.draw_bar.draw_abs(cx, bar);
+        }
+        let sheen = f32_of(self.hover_fade.value);
+        if let Some(rect) = self.hover_rect
+            && sheen > 0.0
+        {
+            self.draw_sheen.alpha = sheen;
+            self.draw_sheen.draw_abs(cx, rect);
+        }
+        if self.motion_pending() {
+            self.next_frame = cx.new_next_frame();
         }
     }
 
     fn fill_row(
-        &self,
         cx: &mut Cx2d,
         item: &WidgetRef,
-        index: usize,
         row: &Row,
         kind: &str,
         accounts: bool,
+        bucket: Option<AgeBucket>,
     ) {
         let name = cmdb_ui::naming::short_name(&row.name, &row.id);
         item.label(cx, ids!(name)).set_text(cx, name);
@@ -459,23 +872,84 @@ impl ResourceTable {
         item.view(cx, ids!(account_cell)).set_visible(cx, accounts);
         item.label(cx, ids!(account)).set_text(cx, &row.account);
 
-        let selected = self.data.selected_row().is_some_and(|it| it.key == row.key);
-        let hovered = self.hover == Some(index) && !selected;
-        Self::tint_row(cx, item, selected, hovered);
+        let mut pill = item.view(cx, ids!(kind_pill));
+        let mut label = item.label(cx, ids!(kind));
+        if kind_pill_hugs(kind) {
+            script_apply_eval!(cx, pill, { width: mod.turtle.Fit });
+            script_apply_eval!(cx, label, { width: mod.turtle.Fit });
+        } else {
+            script_apply_eval!(cx, pill, { width: mod.turtle.Fill });
+            script_apply_eval!(cx, label, { width: mod.turtle.Fill });
+        }
+        let fill = badge::pill_fill(&row.kind);
+        let border = badge::pill_border(&row.kind);
+        script_apply_eval!(cx, pill, { draw_bg +: { color: #(fill), border_color: #(border) } });
+
+        let mut dot = item.view(cx, ids!(age_dot));
+        match bucket.and_then(AgeBucket::dot_rgb) {
+            Some(rgb) => {
+                let colour = badge::hex(rgb);
+                dot.set_visible(cx, true);
+                script_apply_eval!(cx, dot, { draw_bg +: { color: #(colour) } });
+            }
+            None => dot.set_visible(cx, false),
+        }
+    }
+}
+
+/// Feedback such as "Copied … as CSV" describes the rows the table showed when
+/// it was made. It is dropped as soon as the table shows different rows.
+pub(crate) fn clear_note_on_view_change(note: &mut Option<String>, view_changed: bool) {
+    if view_changed {
+        *note = None;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn given_a_status_note_when_the_shown_view_changes_then_the_note_is_cleared() {
+        let mut note = Some("Copied 1,206 rows as CSV".to_owned());
+        clear_note_on_view_change(&mut note, true);
+        assert_eq!(note, None);
     }
 
-    fn tint_row(cx: &mut Cx2d, item: &WidgetRef, selected: bool, hovered: bool) {
-        let mut head = item.view(cx, ids!(row_head));
-        let mut mark = item.view(cx, ids!(row_mark));
-        if selected {
-            script_apply_eval!(cx, head, { draw_bg +: { color: #123b47 } });
-            script_apply_eval!(cx, mark, { draw_bg +: { color: #42d6c4 } });
-        } else if hovered {
-            script_apply_eval!(cx, head, { draw_bg +: { color: #102a38 } });
-            script_apply_eval!(cx, mark, { draw_bg +: { color: #426c78 } });
-        } else {
-            script_apply_eval!(cx, head, { draw_bg +: { color: mod.theme.color_u_hidden } });
-            script_apply_eval!(cx, mark, { draw_bg +: { color: mod.theme.color_u_hidden } });
-        }
+    #[test]
+    fn given_a_status_note_when_the_shown_view_is_unchanged_then_the_note_stays() {
+        let mut note = Some("Copied 1 row as CSV".to_owned());
+        clear_note_on_view_change(&mut note, false);
+        assert_eq!(note.as_deref(), Some("Copied 1 row as CSV"));
+    }
+
+    #[test]
+    fn given_a_selection_when_paged_then_it_moves_ten_and_stops_at_the_ends() {
+        assert_eq!(step_position(Some(3), SelectionStep::By(10), 25), Some(13));
+        assert_eq!(step_position(Some(20), SelectionStep::By(10), 25), Some(24));
+        assert_eq!(step_position(Some(4), SelectionStep::By(-10), 25), Some(0));
+        assert_eq!(step_position(Some(24), SelectionStep::By(10), 25), None);
+    }
+
+    #[test]
+    fn given_no_selection_when_stepped_then_forward_starts_first_and_back_starts_last() {
+        assert_eq!(step_position(None, SelectionStep::By(1), 5), Some(0));
+        assert_eq!(step_position(None, SelectionStep::By(-1), 5), Some(4));
+        assert_eq!(step_position(None, SelectionStep::By(10), 5), Some(0));
+    }
+
+    #[test]
+    fn given_home_or_end_then_the_first_or_last_loaded_row_is_chosen() {
+        assert_eq!(step_position(Some(7), SelectionStep::First, 9), Some(0));
+        assert_eq!(step_position(Some(2), SelectionStep::Last, 9), Some(8));
+        assert_eq!(step_position(Some(0), SelectionStep::First, 9), None);
+        assert_eq!(step_position(None, SelectionStep::Last, 9), Some(8));
+    }
+
+    #[test]
+    fn given_no_rows_or_a_zero_step_then_nothing_moves() {
+        assert_eq!(step_position(None, SelectionStep::By(1), 0), None);
+        assert_eq!(step_position(None, SelectionStep::Last, 0), None);
+        assert_eq!(step_position(Some(2), SelectionStep::By(0), 9), None);
     }
 }

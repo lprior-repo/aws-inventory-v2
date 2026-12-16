@@ -3,16 +3,56 @@ use crate::dag::estate::{EstateMap, EstateMapAction, EstateState};
 use crate::data::Row;
 use crate::investigate::InvestigationPanel;
 use crate::operations::{OperationsAction, OperationsPanel};
+use crate::overview::{OverviewAction, OverviewPanel};
 use crate::topology_path::Endpoint;
 use crate::workflows::{WorkflowAction, WorkflowPanel};
 use inventory_read::model::GraphNode;
 
 pub(super) const COMPACT_INSPECTOR_BREAKPOINT: f64 = 1_100.0;
 
-const PRIMARY_TABS: [(ViewMode, &[LiveId]); 2] = [
-    (ViewMode::Table, ids!(table_tab)),
-    (ViewMode::Estate, ids!(estate_tab)),
+/// Each top-bar control with the view it opens and its widget path.
+const TOP_CONTROLS: [(TopControl, ViewMode, &[LiveId]); 4] = [
+    (TopControl::Inventory, ViewMode::Table, ids!(table_tab)),
+    (TopControl::Estate, ViewMode::Estate, ids!(estate_tab)),
+    (TopControl::Overview, ViewMode::Overview, ids!(overview_tab)),
+    (
+        TopControl::CollectionStatus,
+        ViewMode::Fleet,
+        ids!(collection_status),
+    ),
 ];
+
+/// The top-bar control that marks where the operator is.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum TopControl {
+    Inventory,
+    Estate,
+    Overview,
+    CollectionStatus,
+}
+
+/// Graph, Investigation and Saved are reached from inside the inventory, so
+/// they keep the Inventory control marked.
+pub(super) fn active_top_control(mode: ViewMode) -> TopControl {
+    match mode {
+        ViewMode::Table | ViewMode::Graph | ViewMode::Investigation | ViewMode::Saved => {
+            TopControl::Inventory
+        }
+        ViewMode::Estate => TopControl::Estate,
+        ViewMode::Overview => TopControl::Overview,
+        ViewMode::Fleet => TopControl::CollectionStatus,
+    }
+}
+
+/// Whether `control` is the marked control for `mode`; the styling loop uses this.
+pub(super) fn is_active(control: TopControl, mode: ViewMode) -> bool {
+    active_top_control(mode) == control
+}
+
+/// The key hints belong to the inventory table, where Alt arrows move the selection.
+pub(super) fn key_hint_visible(mode: ViewMode) -> bool {
+    mode == ViewMode::Table
+}
 
 impl App {
     pub(super) fn topology_graph(&self) -> Option<&crate::data::Graph> {
@@ -47,6 +87,10 @@ impl App {
             ),
             (ids!(ops_workspace), self.view_mode == ViewMode::Fleet),
             (
+                ids!(overview_workspace),
+                self.view_mode == ViewMode::Overview,
+            ),
+            (
                 ids!(investigation_workspace),
                 self.view_mode == ViewMode::Investigation,
             ),
@@ -57,14 +101,22 @@ impl App {
         self.ui
             .widget(cx, ids!(saved_views))
             .set_visible(cx, self.view_mode == ViewMode::Table);
-        for (mode, id) in PRIMARY_TABS {
+        // Export sits beside Refresh only where the table is shown in full.
+        self.ui.button(cx, ids!(export_csv)).set_visible(
+            cx,
+            self.view_mode == ViewMode::Table && !self.compact_layout,
+        );
+        for (control, _, id) in TOP_CONTROLS {
             let tab = self.ui.button(cx, id);
-            if mode == self.view_mode {
+            if is_active(control, self.view_mode) {
                 highlight_tab(cx, tab);
             } else {
                 dim_tab(cx, tab);
             }
         }
+        self.ui
+            .widget(cx, ids!(key_hint))
+            .set_visible(cx, key_hint_visible(self.view_mode));
         self.ui.button(cx, ids!(map_focus)).set_text(
             cx,
             if focused {
@@ -108,16 +160,13 @@ impl App {
             self.workspace_chrome_state = None;
             self.sync_workspace(cx);
         }
-        let secondary: [(ViewMode, &[LiveId]); 2] = [
-            (ViewMode::Fleet, ids!(collection_status)),
-            (ViewMode::Saved, ids!(saved_views)),
-        ];
-        if let Some((mode, _)) = PRIMARY_TABS
+        if let Some((_, mode, _)) = TOP_CONTROLS
             .into_iter()
-            .chain(secondary)
-            .find(|(_, id)| self.ui.button(cx, id).clicked(actions))
+            .find(|(_, _, id)| self.ui.button(cx, id).clicked(actions))
         {
             self.set_view_mode(cx, mode);
+        } else if self.ui.button(cx, ids!(saved_views)).clicked(actions) {
+            self.set_view_mode(cx, ViewMode::Saved);
         }
         if self.view_mode == ViewMode::Graph && self.ui.button(cx, ids!(map_focus)).clicked(actions)
         {
@@ -222,6 +271,7 @@ impl App {
                 }
             }
             ViewMode::Estate => self.sync_estate_map(cx),
+            ViewMode::Overview => self.activate_overview(cx),
             ViewMode::Graph | ViewMode::Table => {}
         }
     }
@@ -234,6 +284,7 @@ impl App {
         {
             panel.poll(cx);
         }
+        self.sync_overview_isolated(cx);
         let path_completed = self.topology_path.poll();
         let impact_completed = self.topology_impact.poll();
         if path_completed {
@@ -302,8 +353,38 @@ impl App {
             }
             ViewMode::Investigation => self.open_comparison_path(cx, actions),
             ViewMode::Estate => self.handle_estate_actions(cx, actions),
-            ViewMode::Table => {}
+            ViewMode::Overview => self.handle_overview_actions(cx, actions),
+            ViewMode::Table => self.handle_table_export(cx, actions),
         }
+    }
+
+    fn handle_table_export(&mut self, cx: &mut Cx, actions: &Actions) {
+        if self.ui.button(cx, ids!(export_csv)).clicked(actions) {
+            self.export_table_csv(cx);
+        }
+    }
+
+    /// Copies the loaded rows, filtered and in display order, as CSV, bounded
+    /// like the TSV export: at most 5,000 rows and 2 MiB.
+    pub(super) fn export_table_csv(&mut self, cx: &mut Cx) {
+        const MAX_CSV_ROWS: usize = 5_000;
+        const MAX_CSV_BYTES: usize = 2_097_152;
+        let table = self.table(cx);
+        let Some(mut table) = table.borrow_mut::<ResourceTable>() else {
+            return;
+        };
+        let total = table.visible_len();
+        let (csv, count) =
+            crate::table::rows_to_csv(table.display_rows(), MAX_CSV_ROWS, MAX_CSV_BYTES);
+        let message = if count == 0 {
+            "There are no loaded resources to copy".to_owned()
+        } else {
+            cx.copy_to_clipboard(&csv);
+            crate::table::copy_status(count, total)
+        };
+        table.set_status_note(Some(message));
+        drop(table);
+        self.refresh(cx);
     }
 
     /// Title and pane of the inventory workspace for the current mode: the
@@ -546,6 +627,91 @@ impl App {
         }
     }
 
+    /// Shows the loaded rows on the Overview and grows its bars.
+    fn activate_overview(&mut self, cx: &mut Cx) {
+        let now = crate::table::now_ms();
+        let table = self.table(cx);
+        if let (Some(table), Some(mut panel)) = (
+            table.borrow::<ResourceTable>(),
+            self.ui
+                .widget(cx, ids!(overview_panel))
+                .borrow_mut::<OverviewPanel>(),
+        ) {
+            panel.show(cx, table.loaded_rows(), now);
+        }
+        if let Some(mut ops) = self
+            .ui
+            .widget(cx, ids!(ops_panel))
+            .borrow_mut::<OperationsPanel>()
+        {
+            ops.ensure_report_for_overview(cx);
+        }
+        self.sync_overview_isolated(cx);
+    }
+
+    /// Hands the loaded rows to the Overview after a page or snapshot lands.
+    pub(super) fn sync_overview_rows(&self, cx: &mut Cx) {
+        let now = crate::table::now_ms();
+        let table = self.table(cx);
+        let Some(table) = table.borrow::<ResourceTable>() else {
+            return;
+        };
+        if let Some(mut panel) = self
+            .ui
+            .widget(cx, ids!(overview_panel))
+            .borrow_mut::<OverviewPanel>()
+        {
+            panel.set_rows(cx, table.loaded_rows(), now);
+        }
+    }
+
+    /// Copies the Collection status isolated count to the Overview card.
+    fn sync_overview_isolated(&self, cx: &mut Cx) {
+        let isolated = self
+            .ui
+            .widget(cx, ids!(ops_panel))
+            .borrow::<OperationsPanel>()
+            .and_then(|panel| panel.isolated_resources());
+        if let Some(mut panel) = self
+            .ui
+            .widget(cx, ids!(overview_panel))
+            .borrow_mut::<OverviewPanel>()
+        {
+            panel.set_isolated(cx, isolated);
+        }
+    }
+
+    /// A drill-down row applies its account, region or kind to the current
+    /// inventory filter and opens Inventory, as the inspector links do.
+    fn handle_overview_actions(&mut self, cx: &mut Cx, actions: &Actions) {
+        let action = self
+            .ui
+            .widget(cx, ids!(overview_panel))
+            .borrow_mut::<OverviewPanel>()
+            .and_then(|mut panel| panel.handle_actions(cx, actions));
+        let Some(action) = action else {
+            return;
+        };
+        let value = match &action {
+            OverviewAction::Account(value)
+            | OverviewAction::Region(value)
+            | OverviewAction::Kind(value) => value,
+        };
+        if value.is_empty() {
+            return;
+        }
+        let mut filter = self.filter(cx);
+        match action {
+            OverviewAction::Account(value) => filter.account = Some(value),
+            OverviewAction::Region(value) => filter.region = Some(value),
+            OverviewAction::Kind(value) => filter.kind = Some(value),
+        }
+        // The Overview counts every loaded row, so the table it opens must show
+        // them all too: a drill-down widens the CHANGED window back to Any time.
+        self.set_changed_within(cx, ChangedWithin::Any);
+        self.open_inventory_filter(cx, filter);
+    }
+
     fn handle_fleet_actions(&mut self, cx: &mut Cx, actions: &Actions) {
         let action = self
             .ui
@@ -567,7 +733,7 @@ impl App {
         }
     }
 
-    fn open_inventory_filter(&mut self, cx: &mut Cx, filter: Filter) {
+    pub(super) fn open_inventory_filter(&mut self, cx: &mut Cx, filter: Filter) {
         self.set_view_mode(cx, ViewMode::Table);
         if self.request_filter(cx, filter.clone()) {
             self.sync_filter_inputs(cx, &filter);

@@ -1,5 +1,7 @@
 use super::DagView;
-use super::paint_style::{ACCENT, edge_style, mix_rgb, rgb};
+use super::paint_style::{
+    ACCENT, RECENT_RING, RECENT_RING_GAP, RECENT_RING_WIDTH, edge_style, mix_rgb, rgb,
+};
 use super::{segment, text_fit};
 use crate::dag::layout::LayoutRect;
 use crate::dag::motion::ease_out_cubic;
@@ -10,6 +12,8 @@ const NODE_FILL: u32 = 0x1b1e27;
 const NODE_FILL_HOVER: u32 = 0x222736;
 const NODE_FILL_SELECTED: u32 = 0x2b3142;
 const FALLBACK_ACCENT: u32 = 0x8f98a8;
+/// The canvas colour, used to cut the gap inside a recent-change ring.
+const CANVAS: u32 = 0x071522;
 
 const MAX_LABELS: usize = 200;
 const MAX_OVERVIEW_NODES: usize = 320;
@@ -25,6 +29,11 @@ pub(super) const RELATIONSHIP_SAME_TIER_BEND: f32 = 180.0;
 const ARROW_GAP: f64 = 2.5;
 /// Inner horizontal padding of node labels, each side, in screen pixels.
 const LABEL_PAD_X: f64 = 8.0;
+/// How far a node's glow reaches past its edge, in screen pixels.
+const HALO_REACH: f32 = 18.0;
+/// Glow strength of the selected node, and of a hovered node at full fade-in.
+const HALO_SELECTED: f32 = 0.9;
+const HALO_HOVER: f32 = 0.55;
 
 #[derive(Clone, Copy)]
 struct NodeGeometry {
@@ -45,6 +54,17 @@ struct NodeStyle {
 
 fn as_f32(value: f64) -> f32 {
     f32_of(value)
+}
+
+/// The node's box grown by `by` on every side.
+fn grown_rect(geometry: NodeGeometry, by: f64) -> Rect {
+    Rect {
+        pos: dvec2(f64::from(geometry.x) - by, f64::from(geometry.y) - by),
+        size: dvec2(
+            f64::from(geometry.width) + by * 2.0,
+            f64::from(geometry.height) + by * 2.0,
+        ),
+    }
 }
 
 fn label_color(selected: bool, alpha: f32) -> Vec4f {
@@ -179,17 +199,41 @@ impl DagView {
             } else {
                 10
             };
-            let mut previous = start;
-            for step in 1..=steps {
+            let point_at = |step: u32| {
                 let t = f64::from(step) / f64::from(steps);
                 let u = 1.0 - t;
-                let point = start * (u * u * u)
+                start * (u * u * u)
                     + control1 * (3.0 * u * u * t)
                     + control2 * (3.0 * u * t * t)
-                    + end * (t * t * t);
-                self.append_line_quad(cx, previous, point, line_width, color);
+                    + end * (t * t * t)
+            };
+            // Dash placement uses the fraction of the edge's length walked so far.
+            let mut length = 0.0_f64;
+            let mut previous = start;
+            for step in 1..=steps {
+                let point = point_at(step);
+                length += (point - previous).length();
                 previous = point;
             }
+            self.draw_line.phase = self.flow_phase;
+            self.draw_line.flow = self.edge_flow(edge.from, edge.to);
+            let mut walked = 0.0_f64;
+            previous = start;
+            for step in 1..=steps {
+                let point = point_at(step);
+                let piece = (point - previous).length();
+                let (along, span) = if length > 0.0 {
+                    (walked / length, piece / length)
+                } else {
+                    (0.0, 0.0)
+                };
+                self.draw_line.along = f32_of(along);
+                self.draw_line.span = f32_of(span);
+                self.append_line_quad(cx, previous, point, line_width, color);
+                walked += piece;
+                previous = point;
+            }
+            self.draw_line.flow = 0.0;
             if (!overview || emphasized) && !is_tag {
                 let size = (6.0 * self.view.scale).clamp(6.0, 12.0);
                 let direction = if forward { -1.0 } else { 1.0 };
@@ -216,6 +260,17 @@ impl DagView {
                 };
                 let geometry = self.node_geometry(rect);
                 let style = self.node_style(index);
+                let halo = self.halo_strength(index);
+                if self
+                    .graph
+                    .node(index)
+                    .is_some_and(|node| node.recently_changed())
+                {
+                    self.paint_recent_ring(cx, geometry);
+                }
+                if halo > 0.0 {
+                    self.paint_halo(cx, geometry, style.stroke, halo);
+                }
                 let (fill, border, border_size, radius) =
                     if overview && !self.node_emphasized(index) {
                         let accent = self
@@ -253,6 +308,66 @@ impl DagView {
             }
         }
         self.draw_node.end_many_instances(cx);
+    }
+
+    /// Glow strength of a node: the selection at full strength, a hovered
+    /// node as far as its fade-in has reached.
+    fn halo_strength(&self, index: usize) -> f32 {
+        if self.selection == Some(index) {
+            HALO_SELECTED
+        } else if self.hover == Some(index) {
+            HALO_HOVER * as_f32(self.hover_fade.value)
+        } else {
+            0.0
+        }
+    }
+
+    /// The teal ring of a node changed within a week: a teal rounded box cut
+    /// by a canvas-coloured one, leaving a ring 2px outside the border. Drawn
+    /// before the node's glow, so a selected node's halo lies over it.
+    fn paint_recent_ring(&mut self, cx: &mut Cx2d, geometry: NodeGeometry) {
+        let outer = RECENT_RING_GAP + RECENT_RING_WIDTH;
+        let [tr, tg, tb] = rgb(RECENT_RING);
+        self.draw_shape(
+            cx,
+            grown_rect(geometry, outer),
+            vec4(tr, tg, tb, 1.0),
+            vec4(0.0, 0.0, 0.0, 0.0),
+            0.0,
+            as_f32(f64::from(geometry.radius) + outer),
+        );
+        let [cr, cg, cb] = rgb(CANVAS);
+        self.draw_shape(
+            cx,
+            grown_rect(geometry, RECENT_RING_GAP),
+            vec4(cr, cg, cb, 1.0),
+            vec4(0.0, 0.0, 0.0, 0.0),
+            0.0,
+            as_f32(f64::from(geometry.radius) + RECENT_RING_GAP),
+        );
+    }
+
+    /// Soft glow behind a node, drawn before the node itself.
+    fn paint_halo(&mut self, cx: &mut Cx2d, geometry: NodeGeometry, stroke: u32, strength: f32) {
+        let [r, g, b] = rgb(stroke);
+        self.draw_node.fill = vec4(r, g, b, 1.0);
+        self.draw_node.border = vec4(0.0, 0.0, 0.0, 0.0);
+        self.draw_node.border_size = 0.0;
+        self.draw_node.radius = geometry.radius;
+        self.draw_node.halo = strength;
+        self.draw_node.halo_reach = HALO_REACH;
+        let reach = f64::from(HALO_REACH);
+        self.draw_node.draw_abs(
+            cx,
+            Rect {
+                pos: dvec2(f64::from(geometry.x) - reach, f64::from(geometry.y) - reach),
+                size: dvec2(
+                    f64::from(geometry.width) + reach * 2.0,
+                    f64::from(geometry.height) + reach * 2.0,
+                ),
+            },
+        );
+        self.draw_node.halo = 0.0;
     }
 
     pub(super) fn edge_anchors(
@@ -333,6 +448,7 @@ impl DagView {
         self.draw_node.border = border;
         self.draw_node.border_size = border_size;
         self.draw_node.radius = radius;
+        self.draw_node.halo = 0.0;
         self.draw_node.draw_abs(cx, rect);
     }
 

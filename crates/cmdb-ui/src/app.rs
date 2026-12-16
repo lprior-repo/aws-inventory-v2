@@ -1,5 +1,7 @@
 #[path = "app/actions.rs"]
 mod actions;
+#[path = "app/command_palette.rs"]
+mod command_palette;
 #[path = "app/frame_harness.rs"]
 mod frame_harness;
 #[path = "app/requests.rs"]
@@ -12,7 +14,7 @@ use makepad_widgets::*;
 
 use crate::data::Filter;
 use crate::frame_time::FrameTimeRecorder;
-use crate::table::ResourceTable;
+use crate::table::{ChangedWithin, ResourceTable};
 use crate::worker::{DataWorker, WorkerConfig, WorkerEvent};
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -24,6 +26,7 @@ enum ViewMode {
     Fleet,
     Investigation,
     Saved,
+    Overview,
 }
 
 #[derive(Script, ScriptHook)]
@@ -88,6 +91,21 @@ pub struct App {
     frame_time_recorder: Option<FrameTimeRecorder>,
     #[rust]
     frame_harness: Option<crate::frame_harness::FrameHarness>,
+    /// The text the palette last matched, so matches are computed only on change.
+    #[rust]
+    palette_query: String,
+    #[rust]
+    palette_items: Vec<crate::palette::PaletteItem>,
+    /// The highlighted result row.
+    #[rust]
+    palette_cursor: usize,
+    /// Whether the palette's open and close fade snaps, as Reduce motion sets
+    /// it. Off until the toggle is turned on, when the palette fades for 120ms.
+    #[rust]
+    palette_fade_snaps: bool,
+    /// Draws left to give the palette's input the keyboard after it opens.
+    #[rust]
+    focus_palette_attempts: u8,
 }
 
 impl App {
@@ -200,6 +218,15 @@ impl App {
         let filter = Filter::default();
         self.sync_filter_inputs(cx, &filter);
         self.request_filter(cx, filter);
+        self.set_changed_within(cx, ChangedWithin::Any);
+    }
+
+    /// Applies a CHANGED rail window to the loaded rows and redraws the rail.
+    fn set_changed_within(&mut self, cx: &mut Cx, window: ChangedWithin) {
+        if let Some(mut table) = self.table(cx).borrow_mut::<ResourceTable>() {
+            table.set_changed_within(cx, window);
+        }
+        self.refresh(cx);
     }
     fn start_worker(&mut self, cx: &mut Cx) {
         let config = self
@@ -242,6 +269,9 @@ impl App {
                     .table(cx)
                     .borrow_mut::<ResourceTable>()
                     .is_some_and(|mut table| table.apply_more(cx, &filter, rows, has_more, error));
+                if accepted {
+                    self.sync_overview_rows(cx);
+                }
                 if accepted && succeeded {
                     self.request_more(cx);
                 }
@@ -288,6 +318,7 @@ impl App {
         if matches!(self.view_mode, ViewMode::Investigation | ViewMode::Saved) {
             self.activate_workspace(cx);
         }
+        self.sync_overview_rows(cx);
         match error {
             Some(error) => {
                 self.apply_graph_event(
