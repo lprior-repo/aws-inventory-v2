@@ -22,6 +22,24 @@ impl MatchEvent for App {
         self.handle_detail_links(cx, actions);
         self.handle_inspector_actions(cx, actions);
         self.handle_graph_controls(cx, actions);
+        if self.ui.button(cx, ids!(sql_toggle)).clicked(actions) {
+            if self.view_mode != ViewMode::Table {
+                self.set_view_mode(cx, ViewMode::Table);
+            }
+            self.sql_action.toggle(cx, &self.ui);
+        }
+        if self.ui.button(cx, ids!(sql_run)).clicked(actions) {
+            let sql = self.ui.text_input(cx, ids!(sql_input)).text();
+            let database = self
+                .worker_config
+                .as_ref()
+                .and_then(|config| config.database.as_deref());
+            self.sql_action.start(database, &sql);
+            self.sql_action.sync(cx, &self.ui);
+            if self.completion_poll.is_empty() {
+                self.completion_poll = cx.start_interval(0.25);
+            }
+        }
         if self.view_mode == ViewMode::Graph && self.topology_graph().is_none() {
             if self.ui.button(cx, ids!(map_back)).clicked(actions)
                 && let Some(previous) = self.map_history.pop_back()
@@ -251,6 +269,7 @@ impl App {
 
     fn stop_worker(&mut self, cx: &mut Cx) {
         self.shutting_down = true;
+        self.sql_action.shutdown();
         self.topology_path.invalidate_result();
         self.topology_impact.invalidate_result();
         self.topology_worker.stop();
@@ -270,6 +289,8 @@ impl App {
             .and_then(|old| old.database.as_deref())
             != config.database.as_deref()
         {
+            self.sql_action.invalidate();
+            self.sql_action.sync(cx, &self.ui);
             self.map_history.clear();
             self.topology_worker.stop();
             // A stalled old connection cannot hold the new database's

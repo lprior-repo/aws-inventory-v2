@@ -124,15 +124,17 @@ async fn dropped_query_case(pool: &PgPool, owner_url: &str, role: &str) -> TestR
     .await?;
     let reader_url = url_with_credentials(owner_url, role, "cancel-reader")?;
     let reader = ReaderUrl::establish(&reader_url).await?;
+    let caller = reader.clone();
     let task =
         tokio::spawn(
-            async move { run(&reader, "SELECT pg_sleep(60)::text", Bounds::default()).await },
+            async move { run(&caller, "SELECT pg_sleep(60)::text", Bounds::default()).await },
         );
     let sleeping = wait_for_sleeping_backend(pool, role).await;
     task.abort();
     let joined = task.await;
+    tokio::time::timeout(Duration::from_secs(6), reader.drain_cleanup()).await?;
     let stopped = match &sleeping {
-        Ok(backend) => wait_for_backend_exit(pool, backend).await,
+        Ok(backend) => assert_backend_gone_after_drain(pool, backend).await,
         Err(_) => Ok(()),
     };
     sleeping?;
@@ -177,25 +179,18 @@ async fn wait_for_sleeping_backend(pool: &PgPool, role: &str) -> TestResult<Slee
     }
 }
 
-async fn wait_for_backend_exit(pool: &PgPool, backend: &SleepingBackend) -> TestResult {
-    let budget = Duration::from_millis(Bounds::default().millis).as_secs_f64();
-    loop {
-        let present: i64 =
-            sqlx::query_scalar("SELECT count(*) FROM pg_stat_activity WHERE pid = $1")
-                .bind(backend.pid)
-                .fetch_one(pool)
-                .await?;
-        let elapsed = backend.age_secs + backend.seen_at.elapsed().as_secs_f64();
-        if present == 0 {
-            return if elapsed < budget {
-                Ok(())
-            } else {
-                Err(format!("reader backend exited at {elapsed:.2}s").into())
-            };
-        }
-        if elapsed >= budget {
-            return Err(format!("reader backend still present at {elapsed:.2}s").into());
-        }
-        tokio::time::sleep(Duration::from_millis(20)).await;
+async fn assert_backend_gone_after_drain(pool: &PgPool, backend: &SleepingBackend) -> TestResult {
+    let present: bool =
+        sqlx::query_scalar("SELECT EXISTS (SELECT FROM pg_stat_activity WHERE pid = $1)")
+            .bind(backend.pid)
+            .fetch_one(pool)
+            .await?;
+    let elapsed = backend.age_secs + backend.seen_at.elapsed().as_secs_f64();
+    if present || elapsed >= Duration::from_millis(Bounds::default().millis).as_secs_f64() {
+        return Err(format!(
+            "reader cleanup after drain: present={present}, elapsed={elapsed:.2}s"
+        )
+        .into());
     }
+    Ok(())
 }

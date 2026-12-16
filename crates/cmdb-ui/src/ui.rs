@@ -243,7 +243,37 @@ script_mod! {
                                 details_toggle := ViewTab{visible: false text: "Details"}
                                 export_csv := ViewTab{visible: false text: "Export CSV"}
                                 refresh_button := ViewTab{text: "Refresh"}
+                                sql_toggle := ViewTab{text: "SQL"}
                                 search_input := mod.widgets.FilterInput{width: 220 height: 30 empty_text: "Find name or ID · Ctrl K"}
+                            }
+
+                            sql_panel := View{
+                                width: Fill height: Fill
+                                visible: false
+                                flow: Down spacing: 10
+                                padding: Inset{left: 24 right: 24 top: 20 bottom: 20}
+                                Label{
+                                    width: Fill height: Fit
+                                    text: "Read-only SQL · reader access is checked before each bounded query"
+                                    draw_text.color: #b8c9d6
+                                    draw_text.text_style: theme.font_body_s
+                                }
+                                sql_input := mod.widgets.FilterInput{
+                                    width: Fill height: 36
+                                    empty_text: "Try SELECT 42 AS answer"
+                                }
+                                View{width: Fill height: Fit flow: Right spacing: 12 align: Align{y: 0.5}
+                                    sql_run := ViewTab{text: "Run query"}
+                                    sql_status := Label{width: Fill height: Fit max_lines: 2 text: "Queries use a read-only PostgreSQL role and bounded results." draw_text.color: #91a9ba}
+                                }
+                                sql_results := Label{
+                                    width: Fill height: Fill
+                                    max_lines: 30
+                                    text_overflow: Ellipsis
+                                    text: ""
+                                    draw_text.color: #d1deea
+                                    draw_text.text_style: theme.font_code
+                                }
                             }
 
                             table_pane := View{

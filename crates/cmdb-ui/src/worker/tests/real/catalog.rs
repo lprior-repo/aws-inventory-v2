@@ -92,7 +92,10 @@ pub(super) fn catalog() -> TestResult<Vec<u8>> {
         (3, Value::Int(0)),
     ])?;
     let runtime = wire([
-        (1, Value::Int(4)),
+        (
+            1,
+            Value::Int(inventory_core::catalog::runtime::RUNTIME_METADATA_VERSION),
+        ),
         (2, Value::List(vec![plan])),
         (3, Value::List(vec![schema])),
         (4, Value::List(relations()?)),

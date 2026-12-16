@@ -1,7 +1,8 @@
 use super::*;
 use crate::data::Estate;
 use crate::worker::projection::graph_node_key;
-use fixtures::ui_edge;
+use fixtures::{await_event, everything_deployed, ui_edge};
+use sqlx::{Connection, PgConnection};
 
 async fn estate(worker: &DataWorker) -> TestResult<(Estate, Option<String>)> {
     let waited = tokio::time::timeout(Duration::from_secs(20), async {
@@ -18,6 +19,85 @@ async fn estate(worker: &DataWorker) -> TestResult<(Estate, Option<String>)> {
         WorkerEvent::Estate { estate, error } => Ok((estate, error)),
         other => Err(format!("expected the estate map, got {other:?}").into()),
     }
+}
+
+#[test]
+#[ignore = "requires INVENTORY_POSTGRES_URL"]
+fn estate_relationship_read_retries_after_a_transient_table_lock_without_restarting_worker()
+-> TestResult {
+    supervised_async(|| async {
+        let fixture = Fixture::new().await?;
+        let relation = edge(
+            &root(),
+            &node(ACCOUNT, REGION, KIND, "neighbor"),
+            "references",
+            "model",
+        );
+        fixture
+            .commit(
+                "seed",
+                ACCOUNT,
+                REGION,
+                &[("shared", "root"), ("neighbor", "neighbor")],
+                std::slice::from_ref(&relation),
+                1,
+            )
+            .await?;
+        let worker = DataWorker::start(
+            WorkerConfig {
+                database: Some(fixture.url().to_owned()),
+                deployment: everything_deployed,
+                timeouts: RefreshTimeouts {
+                    refresh: Duration::from_secs(1),
+                    classify: Duration::from_secs(2),
+                },
+                ..WorkerConfig::default()
+            },
+            SignalToUI::default(),
+        );
+        let (_, initial_rows, _) = snapshot(&worker).await?;
+        assert_eq!(initial_rows.len(), 2);
+        let (initial_estate, initial_error) = estate(&worker).await?;
+        assert_eq!(initial_error, None);
+        assert_eq!(initial_estate.edges.len(), 1);
+        fixture
+            .commit(
+                "changed",
+                ACCOUNT,
+                REGION,
+                &[
+                    ("shared", "renamed"),
+                    ("neighbor", "neighbor"),
+                    ("extra", "extra"),
+                ],
+                &[relation],
+                2,
+            )
+            .await?;
+
+        let mut connection = PgConnection::connect(fixture.url()).await?;
+        let mut transaction = connection.begin().await?;
+        sqlx::query("LOCK TABLE inventory.edges IN ACCESS EXCLUSIVE MODE")
+            .execute(&mut *transaction)
+            .await?;
+        worker.refresh(Filter::default())?;
+        let failed = await_event(&worker, true).await?;
+        assert!(matches!(
+            failed,
+            WorkerEvent::Snapshot { error: Some(_), .. }
+        ));
+        transaction.rollback().await?;
+
+        worker.refresh(Filter::default())?;
+        let (_, recovered_rows, _) = snapshot(&worker).await?;
+        assert_eq!(recovered_rows.len(), 3);
+        assert!(recovered_rows.iter().any(|row| row.id == "extra"));
+        let (recovered_estate, recovered_error) = estate(&worker).await?;
+        assert_eq!(recovered_error, None);
+        assert_eq!(recovered_estate.edges.len(), 1);
+        drop(worker);
+        fixture.finish().await
+    })
 }
 
 #[test]

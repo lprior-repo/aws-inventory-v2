@@ -6,6 +6,8 @@ mod command_palette;
 mod frame_harness;
 #[path = "app/requests.rs"]
 mod requests;
+#[path = "app/sql_action.rs"]
+mod sql_action;
 #[path = "app/workspace.rs"]
 mod workspace;
 use actions::*;
@@ -75,6 +77,8 @@ pub struct App {
     investigation_override: Option<crate::workflows::Bookmark>,
     #[rust]
     worker: Option<DataWorker>,
+    #[rust]
+    sql_action: sql_action::SqlAction,
     #[rust]
     worker_config: Option<WorkerConfig>,
     #[rust]
@@ -237,6 +241,7 @@ impl App {
     }
 
     fn drain_worker(&mut self, cx: &mut Cx) {
+        self.sql_action.drain(cx, &self.ui);
         let events = match &self.worker {
             Some(worker) => worker.drain(),
             None => Vec::new(),
