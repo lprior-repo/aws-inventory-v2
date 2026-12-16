@@ -213,12 +213,13 @@ fn write_transport_metric(output: &mut impl Write, name: &str, value: Option<u64
 fn write_store(output: &mut impl Write, metrics: &SweepMetrics) -> Result<()> {
     write!(
         output,
-        " pages={} decode_ns={} store_commit_ns={} store_commits={} claims={} progress_dropped={} child_requests_skipped={}",
+        " pages={} decode_ns={} store_commit_ns={} store_commits={} claims={} claim_calls={} progress_dropped={} child_requests_skipped={}",
         metrics.pages,
         metrics.decode_ns,
         metrics.store_commit_ns,
         metrics.store_commits,
         metrics.claims,
+        metrics.claim_calls,
         metrics.progress_dropped,
         metrics.child_requests_skipped
     )?;
