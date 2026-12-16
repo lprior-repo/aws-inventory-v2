@@ -534,7 +534,6 @@ impl App {
         self.explore = ExploreGraph::default();
         self.explore_rows.clear();
         self.explore_seed = None;
-        self.explore_limit_hit = false;
         self.explore_failed = None;
         self.map_history.clear();
         self.explore_pending.restart();
@@ -666,18 +665,15 @@ impl App {
                 self.explore_rows.clear();
                 self.explore.seed(&hood);
                 self.explore_seed = Some(hood);
-                self.explore_limit_hit = false;
                 self.explore_reframe = true;
             }
             Purpose::Expand => {
-                let merge = self.explore.merge(&hood);
-                self.explore_limit_hit |= merge.limit_reached;
+                self.explore.merge(&hood);
                 self.explore.visit(&hood.root);
             }
             Purpose::Page(stack) => {
                 self.explore.absorb_page(&stack, &hood);
                 self.explore.unfold(&stack);
-                self.explore_limit_hit |= self.explore.at_limit();
             }
         }
         for row in std::iter::once(root_row).chain(rows) {
@@ -703,7 +699,6 @@ impl App {
     /// store has more, the next page is requested; it unfolds when it lands.
     pub(super) fn explore_unfold(&mut self, cx: &mut Cx, id: &str) {
         let moved = self.explore.unfold(id);
-        self.explore_limit_hit |= self.explore.at_limit();
         if moved == 0
             && let Some(request) = self.explore.next_page(id)
         {
@@ -768,7 +763,16 @@ impl App {
             crate::worker::ExploreOutcome::Loaded { graph, error } => {
                 let successful = error.is_none();
                 let answer = self.explore_answer(ticket, &graph, successful);
-                let accepted = self.apply_graph_event(cx, graph, error);
+                // A page only brings members into the explorer; the inspector keeps its list.
+                let page = matches!(
+                    answer.as_ref().map(|answer| &answer.purpose),
+                    Some(Purpose::Page(_))
+                );
+                let accepted = if page {
+                    true
+                } else {
+                    self.apply_graph_event(cx, graph, error)
+                };
                 if let Some(answer) = answer {
                     self.apply_explore_answer(answer);
                 }
@@ -871,7 +875,6 @@ impl App {
         self.explore_rows.clear();
         self.explore_seed = None;
         self.explore_stack = None;
-        self.explore_limit_hit = false;
         self.explore_reframe = true;
         self.explore_pending.restart();
         self.explore_outbox.clear();
@@ -889,7 +892,6 @@ impl App {
         self.explore_outbox.clear();
         self.explore_stack = None;
         self.explore.seed(&seed);
-        self.explore_limit_hit = false;
         self.explore_reframe = true;
         self.prune_explore_rows();
         if let Some(row) = self.explore_rows.get(&seed.root).cloned() {
@@ -1017,7 +1019,7 @@ impl App {
             String::new()
         } else {
             let totals: Totals = canvas::totals(&self.explore);
-            let limit = self.explore_limit_hit || self.explore.node_count() >= canvas::NODE_LIMIT;
+            let limit = canvas::limit_note(self.explore.node_count(), self.explore.held());
             canvas::status_text(totals, self.explore.any_truncated(), limit)
         };
         self.ui
@@ -1125,7 +1127,13 @@ impl App {
                 .label(cx, NEIGHBOUR_COUNT_IDS.get(index).copied().unwrap_or(&[]))
                 .set_text(cx, &format!("{} of {}{partial}", row.shown, row.total));
             let add = NEIGHBOUR_ADD_IDS.get(index).copied().unwrap_or(&[]);
-            let (text, enabled) = if row.stack.is_some() {
+            let refused = row
+                .stack
+                .as_deref()
+                .is_some_and(|stack| self.explore.page_refused(stack));
+            let (text, enabled) = if refused {
+                ("Limit", false)
+            } else if row.stack.is_some() {
                 ("Add", true)
             } else {
                 ("Shown", false)

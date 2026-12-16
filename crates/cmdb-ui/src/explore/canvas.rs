@@ -153,9 +153,28 @@ fn count(value: usize) -> String {
     crate::naming::grouped(u64::try_from(value).unwrap_or(u64::MAX))
 }
 
+/// Note once the displayed-resource limit is reached.
+pub const DRAWN_LIMIT_NOTE: &str = "limit of 600 reached";
+/// Note once the held-resource cap refuses further loads.
+pub const HELD_LIMIT_NOTE: &str = "limit of 10,000 loaded reached";
+
+/// The limit note for a graph with `drawn` resources and stacks on the canvas and
+/// `held` stored resources. Derived from the graph each time: once a limit no longer
+/// bites (collapsing below it), the note goes. Held takes precedence, since it is the
+/// one that refuses loads.
+pub fn limit_note(drawn: usize, held: usize) -> Option<&'static str> {
+    if held >= super::budget::MAX_HELD {
+        Some(HELD_LIMIT_NOTE)
+    } else if drawn >= NODE_LIMIT {
+        Some(DRAWN_LIMIT_NOTE)
+    } else {
+        None
+    }
+}
+
 /// `<n> resources · <m> relationships · <k> expanded`, then a note when a load
-/// was cut short and when the node limit is reached.
-pub fn status_text(totals: Totals, truncated: bool, limit_reached: bool) -> String {
+/// was cut short and the limit note for the graph, when one applies.
+pub fn status_text(totals: Totals, truncated: bool, limit: Option<&str>) -> String {
     let mut text = format!(
         "{} resources · {} relationships · {} expanded",
         count(totals.resources),
@@ -168,12 +187,9 @@ pub fn status_text(totals: Totals, truncated: bool, limit_reached: bool) -> Stri
     if truncated {
         text.push_str(" · some neighbours not loaded");
     }
-    if limit_reached {
-        text.push_str(&format!(
-            " · limit reached: {} shown or {} loaded",
-            count(NODE_LIMIT),
-            count(super::MAX_HELD)
-        ));
+    if let Some(note) = limit {
+        text.push_str(" · ");
+        text.push_str(note);
     }
     text
 }
@@ -315,12 +331,12 @@ mod tests {
         };
 
         assert_eq!(
-            status_text(totals, false, false),
+            status_text(totals, false, None),
             "2,986 resources · 41 relationships · 3 expanded"
         );
         assert_eq!(
-            status_text(totals, true, true),
-            "2,986 resources · 41 relationships · 3 expanded · some neighbours not loaded · limit reached: 600 shown or 10,000 loaded"
+            status_text(totals, true, Some(HELD_LIMIT_NOTE)),
+            "2,986 resources · 41 relationships · 3 expanded · some neighbours not loaded · limit of 10,000 loaded reached"
         );
     }
 
@@ -333,7 +349,7 @@ mod tests {
             loaded: 4_013,
         };
         assert_eq!(
-            status_text(totals, false, false),
+            status_text(totals, false, None),
             "13 resources · 13 relationships · 1 expanded · 4,013 loaded"
         );
     }

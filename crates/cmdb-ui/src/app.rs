@@ -150,9 +150,6 @@ pub struct App {
     /// Set by a seed so the next draw reframes the graph instead of keeping the camera.
     #[rust]
     explore_reframe: bool,
-    /// Whether a merge or unfold stopped at the node limit since the last seed.
-    #[rust]
-    explore_limit_hit: bool,
     /// The row of a seed that did not load; the Retry control seeds it again.
     #[rust]
     explore_failed: Option<crate::data::Row>,

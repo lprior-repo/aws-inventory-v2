@@ -1,18 +1,38 @@
 //! Paging a stack past what is loaded: which bounded read brings its next members,
 //! and how a page lands in the explorer.
 
-use super::fold::held_would_exceed;
+use super::budget::{MAX_HELD, admit};
 use super::model::ExploreGraph;
 use super::{Hood, Merge, PAGE_SIZE, PageRequest};
 
 impl ExploreGraph {
+    /// Resources stored in memory, shown or folded.
+    pub fn held(&self) -> usize {
+        self.nodes.len()
+    }
+
+    /// Whether the held-resource cap is reached: no page can be stored until a release.
+    pub fn held_full(&self) -> bool {
+        self.held() >= MAX_HELD
+    }
+
+    /// Whether `stack_id` still has members in the store that only a page can bring, and
+    /// the cap refuses that page.
+    pub fn page_refused(&self, stack_id: &str) -> bool {
+        let Some(stack) = self.stacks.get(stack_id) else {
+            return false;
+        };
+        let more = stack.total.is_some_and(|total| stack.loaded < total);
+        stack.members.is_empty() && more && self.held_full()
+    }
+
     /// The read that fetches a stack's next page, when its members in memory are all
     /// out and the true total says more remain in the store. `None` otherwise, and
-    /// always for a stack whose total is unknown.
+    /// always for a stack whose total is unknown, or while the held cap is reached.
     pub fn next_page(&self, stack_id: &str) -> Option<PageRequest> {
         let stack = self.stacks.get(stack_id)?;
         let total = stack.total?;
-        if !stack.members.is_empty() || stack.loaded >= total {
+        if !stack.members.is_empty() || stack.loaded >= total || self.held_full() {
             return None;
         }
         Some(PageRequest {
@@ -30,7 +50,7 @@ impl ExploreGraph {
     /// not duplicated; the stack's loaded count advances by the page size.
     pub fn absorb_page(&mut self, stack_id: &str, page: &Hood) -> Merge {
         let mut result = Merge::default();
-        if held_would_exceed(self.nodes.len(), page.nodes.len()) {
+        if admit(self.nodes.len(), page.nodes.len(), MAX_HELD) < page.nodes.len() {
             result.limit_reached = true;
             return result;
         }
