@@ -121,9 +121,7 @@ impl InvestigationPanel {
         }
         self.node = node;
         self.baseline_delta_text = "No baseline".to_owned();
-        self.view
-            .label(cx, ids!(baseline_delta))
-            .set_text(cx, &self.baseline_delta_text);
+        self.show_baseline_delta(cx);
         self.reload(cx);
     }
 
@@ -246,9 +244,15 @@ impl InvestigationPanel {
             return;
         }
         self.baseline_delta_text = delta.to_owned();
-        self.view
-            .label(cx, ids!(baseline_delta))
-            .set_text(cx, delta);
+        self.show_baseline_delta(cx);
+    }
+
+    /// Writes the baseline line and collapses it while it is empty, so no blank band is left
+    /// in the header when there is no comparison.
+    fn show_baseline_delta(&self, cx: &mut Cx) {
+        let label = self.view.label(cx, ids!(baseline_delta));
+        label.set_text(cx, &self.baseline_delta_text);
+        label.set_visible(cx, !self.baseline_delta_text.is_empty());
     }
 
     fn read_failed(&mut self, cx: &mut Cx, error: String) {
@@ -915,6 +919,10 @@ fn difference_counts(differences: &[FieldDiff]) -> [usize; 3] {
 /// reads as type badges. Kinds not listed (for example `string`) take the info token.
 fn style_value_kind(cx: &mut Cx, mut kind: LabelRef, value_kind: &str) {
     match value_kind {
+        // A tree limit (display or path bound) is a warning, not an ordinary kind.
+        "limit" => {
+            script_apply_eval!(cx, kind, { draw_text +: { color: mod.tokens.warning } });
+        }
         "object" => {
             script_apply_eval!(cx, kind, { draw_text +: { color: mod.tokens.accent } });
         }

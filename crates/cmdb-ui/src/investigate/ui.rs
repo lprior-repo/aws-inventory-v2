@@ -146,6 +146,7 @@ script_mod! {
                     }
                     baseline_delta := Label{
                         width: Fill height: Fit max_lines: 2 text_overflow: Ellipsis
+                        visible: false
                         text: ""
                         draw_text.color: mod.tokens.text_link
                         draw_text.text_style: theme.font_body_s
