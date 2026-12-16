@@ -276,7 +276,7 @@ impl DagView {
                         let accent = self
                             .graph
                             .node(index)
-                            .map_or(FALLBACK_ACCENT, |node| node.kind().accent());
+                            .map_or(FALLBACK_ACCENT, |node| node.accent());
                         let [r, g, b] = rgb(accent);
                         (
                             vec4(r, g, b, self.emphasis(index) * 0.78),
@@ -479,7 +479,7 @@ impl DagView {
         let accent = self
             .graph
             .node(index)
-            .map_or(FALLBACK_ACCENT, |node| node.kind().accent());
+            .map_or(FALLBACK_ACCENT, |node| node.accent());
         let highlighted = selected || focused;
         NodeStyle {
             fill,
