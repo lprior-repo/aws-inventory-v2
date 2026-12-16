@@ -15,6 +15,7 @@ const SORT_HEADS: [(&[LiveId], SortKey, &str); 5] = [
 impl MatchEvent for App {
     fn handle_actions(&mut self, cx: &mut Cx, actions: &Actions) {
         self.handle_tabs(cx, actions);
+        self.handle_palette(cx, actions);
         self.handle_filters(cx, actions);
         self.handle_row_clicks(cx, actions);
         self.handle_sort_heads(cx, actions);
@@ -116,45 +117,7 @@ impl App {
 
     fn handle_inspector_actions(&mut self, cx: &mut Cx, actions: &Actions) {
         if let Some(reduced) = self.ui.check_box(cx, ids!(motion_toggle)).changed(actions) {
-            self.reduced_motion = reduced;
-            if reduced {
-                self.scene_frame = NextFrame::default();
-                self.paint_scene_accent(cx, 0.0);
-                if let Some(mut table) = self.table(cx).borrow_mut::<ResourceTable>() {
-                    table.stop_scrolling(cx);
-                }
-            }
-            if let Some(mut table) = self.table(cx).borrow_mut::<ResourceTable>() {
-                table.set_reduced_motion(cx, reduced);
-            }
-            if let Some(mut dag) = self
-                .ui
-                .widget(cx, ids!(dag))
-                .borrow_mut::<crate::dag::widget::DagView>()
-            {
-                dag.set_reduced_motion(cx, reduced);
-            }
-            if let Some(mut map) = self
-                .ui
-                .widget(cx, ids!(estate_canvas))
-                .borrow_mut::<crate::dag::estate::EstateMap>()
-            {
-                map.set_reduced_motion(cx, reduced);
-            }
-            if let Some(mut operations) = self
-                .ui
-                .widget(cx, ids!(ops_panel))
-                .borrow_mut::<crate::operations::OperationsPanel>()
-            {
-                operations.set_reduced_motion(cx, reduced);
-            }
-            if let Some(mut overview) = self
-                .ui
-                .widget(cx, ids!(overview_panel))
-                .borrow_mut::<crate::overview::OverviewPanel>()
-            {
-                overview.set_reduced_motion(cx, reduced);
-            }
+            self.apply_reduced_motion(cx, reduced);
         }
         if self
             .ui
@@ -187,6 +150,54 @@ impl App {
                 (self.expanded_tags.as_deref() != Some(row.key.as_str())).then_some(row.key);
             self.refresh(cx);
         }
+    }
+
+    /// Sets Reduce motion on every animated view. The Reduce motion checkbox is
+    /// the caller's to keep in step.
+    pub(super) fn apply_reduced_motion(&mut self, cx: &mut Cx, reduced: bool) {
+        self.reduced_motion = reduced;
+        if reduced {
+            self.scene_frame = NextFrame::default();
+            self.paint_scene_accent(cx, 0.0);
+            if let Some(mut table) = self.table(cx).borrow_mut::<ResourceTable>() {
+                table.stop_scrolling(cx);
+            }
+        }
+        if let Some(mut table) = self.table(cx).borrow_mut::<ResourceTable>() {
+            table.set_reduced_motion(cx, reduced);
+        }
+        if let Some(mut dag) = self
+            .ui
+            .widget(cx, ids!(dag))
+            .borrow_mut::<crate::dag::widget::DagView>()
+        {
+            dag.set_reduced_motion(cx, reduced);
+        }
+        if let Some(mut map) = self
+            .ui
+            .widget(cx, ids!(estate_canvas))
+            .borrow_mut::<crate::dag::estate::EstateMap>()
+        {
+            map.set_reduced_motion(cx, reduced);
+        }
+        if let Some(mut operations) = self
+            .ui
+            .widget(cx, ids!(ops_panel))
+            .borrow_mut::<crate::operations::OperationsPanel>()
+        {
+            operations.set_reduced_motion(cx, reduced);
+        }
+        if let Some(mut overview) = self
+            .ui
+            .widget(cx, ids!(overview_panel))
+            .borrow_mut::<crate::overview::OverviewPanel>()
+        {
+            overview.set_reduced_motion(cx, reduced);
+        }
+        // The palette's fade is its one animation; under Reduce motion it snaps.
+        let fade_ms = if reduced { 0.0 } else { 120.0 };
+        let mut palette = self.ui.widget(cx, ids!(palette));
+        script_apply_eval!(cx, palette, { fade_ms: #(fade_ms) });
     }
 
     fn handle_graph_controls(&self, cx: &mut Cx, actions: &Actions) {
@@ -390,6 +401,7 @@ impl AppMain for App {
         crate::dag::script_mod(vm);
         crate::operations::script_mod(vm);
         crate::overview::script_mod(vm);
+        crate::palette::script_mod(vm);
         crate::investigate::script_mod(vm);
         crate::workflows::script_mod(vm);
         if !vm.is_reload() {
@@ -410,6 +422,9 @@ impl AppMain for App {
             return;
         }
         self.prepare_event(cx, event);
+        if let Event::TextInput(text) = event {
+            self.buffer_palette_text(cx, &text.input);
+        }
         self.animate_scene(cx, event);
         self.handle_keyboard_navigation(cx, event);
         self.step_frame_harness(cx, event);
@@ -418,6 +433,9 @@ impl AppMain for App {
         if matches!(event, Event::Draw(_)) && self.focus_search_after_draw {
             self.focus_search_after_draw = false;
             self.focus_search_input(cx);
+        }
+        if matches!(event, Event::Draw(_)) {
+            self.settle_palette_focus(cx);
         }
         self.finish_harness_event(cx, event, dispatch.elapsed());
     }
@@ -432,7 +450,20 @@ impl App {
             && (key.modifiers.control || key.modifiers.logo)
             && !key.modifiers.alt
         {
+            self.close_command_palette(cx);
             self.focus_resource_search(cx);
+            return;
+        }
+        if key.key_code == KeyCode::KeyP
+            && (key.modifiers.control || key.modifiers.logo)
+            && !key.modifiers.alt
+        {
+            self.toggle_command_palette(cx);
+            return;
+        }
+        // While the palette is open it owns the keyboard: nothing reaches the table.
+        if self.palette_open(cx) {
+            self.handle_palette_key(cx, key.key_code);
             return;
         }
         if self.view_mode != ViewMode::Table || key.modifiers.control || key.modifiers.logo {

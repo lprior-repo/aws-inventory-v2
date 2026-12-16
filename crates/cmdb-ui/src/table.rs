@@ -568,6 +568,12 @@ impl ResourceTable {
         self.move_selection(SelectionStep::By(direction))
     }
 
+    /// The display position of the loaded row with `key`, if the table shows it.
+    pub(crate) fn display_position(&self, key: &str) -> Option<usize> {
+        (0..self.order.len())
+            .find(|&position| self.display_row(position).is_some_and(|row| row.key == key))
+    }
+
     pub fn record_selected_visible_index(&mut self, position: usize) {
         if self.display_row(position).is_some() {
             self.selected_index = Some(position);

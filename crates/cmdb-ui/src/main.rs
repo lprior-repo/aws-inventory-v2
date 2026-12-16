@@ -10,6 +10,7 @@ mod frame_time;
 mod graph_view;
 mod map_filter;
 mod overview;
+mod palette;
 mod table;
 mod templates;
 mod topology_impact;

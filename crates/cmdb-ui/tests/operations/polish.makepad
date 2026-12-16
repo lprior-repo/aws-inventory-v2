@@ -39,3 +39,14 @@ snapshot polish-overview
 click path=overview_kind_0
 expect_text path=inventory_workspace_title "Inventory"
 click path=all_button
+key p ctrl
+text "overview"
+sleep_frames 12
+expect_text path=palette_row_0 "Go to Overview"
+snapshot polish-palette
+key enter
+expect_text path=overview_total "1,206"
+key p ctrl
+text "i-000004"
+key enter
+expect_text path=detail_id "i-000004"
