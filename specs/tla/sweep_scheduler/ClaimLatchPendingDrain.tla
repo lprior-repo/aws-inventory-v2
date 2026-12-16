@@ -42,6 +42,12 @@ Exits ==
 Done == pc \in {"Ordinary", "ForcedAgain", "PrematureExit"} /\ UNCHANGED vars
 Next == FirstClaim \/ IssueEmpty \/ DrainUnproductive \/ EmptyReturns \/ FollowUp \/ Exits \/ Done
 Spec == Init /\ [][Next]_vars
+TypeOK ==
+    /\ pc \in {"Decide", "Pending", "AfterEmpty", "ForcedAgain", "Ordinary", "PrematureExit"}
+    /\ pages \in 0..1
+    /\ forceAtEntry \in BOOLEAN
+    /\ spent \in BOOLEAN
+    /\ available \in BOOLEAN
 NoPrematureExit == pc # "PrematureExit"
 NeverExitSpent == ~(pc = "PrematureExit" /\ forceAtEntry /\ spent)
 NeverExitNeverArmed == ~(pc = "PrematureExit" /\ ~forceAtEntry /\ ~spent)
