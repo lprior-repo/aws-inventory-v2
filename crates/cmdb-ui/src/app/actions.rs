@@ -141,6 +141,13 @@ impl App {
             {
                 map.set_reduced_motion(cx, reduced);
             }
+            if let Some(mut operations) = self
+                .ui
+                .widget(cx, ids!(ops_panel))
+                .borrow_mut::<crate::operations::OperationsPanel>()
+            {
+                operations.set_reduced_motion(cx, reduced);
+            }
         }
         if self
             .ui

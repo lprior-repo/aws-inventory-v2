@@ -1,6 +1,7 @@
 use makepad_widgets::*;
 
 use super::DagView;
+use super::paint_style::{advance_phase, flow_strength};
 use crate::dag::motion::{Fade, MAX_STEP, Pulse};
 
 /// Hover highlight fade-in rate (1/s).
@@ -45,6 +46,10 @@ impl DagView {
             let stepped = self.camera.step(self.view, self.rect, dt);
             self.view = self.bounded(stepped);
         }
+        let flowing = self.flow_edges_active();
+        if flowing {
+            self.flow_phase = advance_phase(self.flow_phase, dt);
+        }
         self.hover_fade.step(HOVER_RATE, dt);
         self.focus_fade.step(FOCUS_RATE, dt);
         if self.focus_fade.settled() && self.focus_fade.target == 0.0 {
@@ -56,7 +61,7 @@ impl DagView {
             self.pulse = None;
         }
         self.redraw(cx);
-        if self.animating() {
+        if flowing || self.animating() {
             self.kick(cx);
         } else {
             self.last_tick = None;
@@ -68,6 +73,32 @@ impl DagView {
             || !self.hover_fade.settled()
             || !self.focus_fade.settled()
             || self.pulse.is_some()
+    }
+
+    /// Flow energy of the edge between two graph nodes: lit when it touches
+    /// the hovered or selected node or lies on the evidence path.
+    pub(super) fn edge_flow(&self, from: usize, to: usize) -> f32 {
+        let (_, on_path) = self.edge_emphasis(from, to);
+        flow_strength(
+            self.edge_selected_or_hovered(from, to),
+            on_path,
+            self.reduced_motion,
+        )
+    }
+
+    /// Whether any drawn edge carries flow. Only then does the tick run.
+    pub(super) fn flow_edges_active(&self) -> bool {
+        self.dag
+            .edges()
+            .iter()
+            .any(|edge| self.edge_flow(edge.from, edge.to) > 0.0)
+    }
+
+    /// Start the frame loop when a selection or focus change lights an edge.
+    pub(super) fn kick_flow(&mut self, cx: &mut Cx) {
+        if self.flow_edges_active() {
+            self.kick(cx);
+        }
     }
 
     pub(super) fn hover_changed(&mut self, cx: &mut Cx) {

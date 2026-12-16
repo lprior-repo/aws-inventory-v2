@@ -15,6 +15,8 @@ const SCOPE_LIMIT: usize = 250;
 /// Age threshold for the operator's saved-inventory triage filter.
 const STALE_AGE_MS: i64 = 7 * 24 * 60 * 60 * 1_000;
 const REPORT_TIMEOUT: Duration = Duration::from_secs(20);
+/// Shown in place of a figure that no report has loaded yet.
+const NO_FIGURE: &str = "—";
 const OUTCOME_CARDS: [(OutcomeFilter, &[LiveId]); 6] = [
     (OutcomeFilter::Complete, ids!(outcome_complete)),
     (OutcomeFilter::Partial, ids!(outcome_partial)),
@@ -39,7 +41,9 @@ const QUEUE_TOGGLES: [(OutcomeFilter, &[LiveId]); 4] = [
     (OutcomeFilter::FailedOrPartial, ids!(ops_outcome_failures)),
 ];
 
+mod ring;
 mod ui;
+use ring::{OutcomeRing, Reveal, ring_fractions};
 pub use ui::script_mod;
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum OutcomeFilter {
@@ -241,6 +245,16 @@ pub struct OperationsPanel {
     queue_view: QueueView,
     #[rust]
     click_epoch: u64,
+    /// The outcome counts on show, in tile order; `None` while the dash is.
+    #[rust]
+    displayed: Option<[u64; 6]>,
+    /// The sweep and count-up running towards the counts on the latest report.
+    #[rust]
+    reveal: Option<Reveal>,
+    #[rust]
+    reduced_motion: bool,
+    #[rust]
+    next_frame: NextFrame,
 }
 
 impl OperationsPanel {
@@ -297,6 +311,9 @@ impl OperationsPanel {
         self.database_target = target.map(str::to_owned);
         self.click_epoch = self.click_epoch.saturating_add(1);
         self.report = None;
+        self.displayed = None;
+        self.reveal = None;
+        self.next_frame = NextFrame::default();
         self.in_flight = None;
         self.refresh_after_current = false;
         self.refresh_deferred = false;
@@ -383,6 +400,18 @@ impl OperationsPanel {
             }
         }
         self.sync(cx);
+    }
+
+    /// Reduce motion snaps every reveal to its final counts and stops its frames.
+    pub fn set_reduced_motion(&mut self, cx: &mut Cx, reduced: bool) {
+        self.reduced_motion = reduced;
+        if reduced {
+            self.next_frame = NextFrame::default();
+            if let Some(reveal) = self.reveal.take() {
+                self.displayed = Some(reveal.target());
+            }
+            self.paint_counts(cx);
+        }
     }
 
     /// Drain a completed background report. Call from the app's timer poll as
@@ -510,8 +539,14 @@ impl OperationsPanel {
         }
         match event.result {
             Ok(report) => {
+                // The ring sweeps in only when this report replaces the dash
+                // (first load or a new database); later reports just count.
+                let sweeps = self.report.is_none();
+                let target =
+                    OUTCOME_CARDS.map(|(filter, _)| outcome_count(report.freshness.counts, filter));
                 self.report = Some(report);
                 self.state = OperationsState::Ready;
+                self.start_reveal(cx, target, sweeps);
             }
             Err(error) => self.state = OperationsState::Error(error),
         }
@@ -542,12 +577,10 @@ impl OperationsPanel {
             .label(cx, ids!(ops_status))
             .set_text(cx, &self.status_text());
         let selected = self.queue_view.filter;
-        let counts = self.report.as_ref().map(|report| report.freshness.counts);
-        for ((filter, id), count_id) in OUTCOME_CARDS.into_iter().zip(OUTCOME_COUNTS) {
-            let count = counts.map_or(0, |counts| outcome_count(counts, filter));
-            self.view.label(cx, count_id).set_text(cx, &grouped(count));
+        for (filter, id) in OUTCOME_CARDS {
             style_choice(cx, self.view.button(cx, id), filter == selected);
         }
+        self.paint_counts(cx);
         for (filter, id) in QUEUE_TOGGLES {
             style_choice(cx, self.view.button(cx, id), filter == selected);
         }
@@ -556,29 +589,109 @@ impl OperationsPanel {
             self.view.button(cx, ids!(ops_stale)),
             self.queue_view.stale_only,
         );
-        if let Some(report) = &self.report {
-            self.sync_footprint(cx, report);
+        self.sync_footprint(cx, self.report.as_ref());
+        self.view.redraw(cx);
+    }
+
+    /// Starts the reveal from the counts on show (zero when the dash was) to
+    /// `target`. Under Reduce motion, or when a refresh leaves the counts as
+    /// they were, `target` shows at once and no frames are requested.
+    fn start_reveal(&mut self, cx: &mut Cx, target: [u64; 6], sweeps: bool) {
+        let from = self.displayed.unwrap_or([0; 6]);
+        if self.reduced_motion || (!sweeps && from == target) {
+            self.reveal = None;
+            self.displayed = Some(target);
+            self.next_frame = NextFrame::default();
+            return;
+        }
+        self.displayed = Some(from);
+        self.reveal = Some(Reveal::new(from, target, sweeps));
+        self.next_frame = cx.new_next_frame();
+    }
+
+    /// Advances the running reveal to the frame at `time` and paints it. A frame
+    /// is requested only while the sweep or the count-up is short of its end.
+    fn tick(&mut self, cx: &mut Cx, time: f64) {
+        let Some(mut reveal) = self.reveal else {
+            return;
+        };
+        reveal.advance(time);
+        if reveal.finished() {
+            self.displayed = Some(reveal.target());
+            self.reveal = None;
+        } else {
+            self.displayed = Some(reveal.counts());
+            self.reveal = Some(reveal);
+            self.next_frame = cx.new_next_frame();
+        }
+        self.paint_counts(cx);
+    }
+
+    /// Paints the tile counts, the ring and its total from the counts on show.
+    fn paint_counts(&mut self, cx: &mut Cx) {
+        let shown = self.displayed;
+        for (index, count_id) in OUTCOME_COUNTS.into_iter().enumerate() {
+            let count = shown
+                .and_then(|counts| counts.get(index).copied())
+                .map_or_else(|| NO_FIGURE.to_owned(), grouped);
+            self.view.label(cx, count_id).set_text(cx, &count);
+        }
+        let total = shown.map_or_else(
+            || NO_FIGURE.to_owned(),
+            |counts| {
+                grouped(
+                    counts
+                        .iter()
+                        .fold(0, |sum, &count| sum.saturating_add(count)),
+                )
+            },
+        );
+        self.view.label(cx, ids!(ring_total)).set_text(cx, &total);
+        let fractions = shown.map_or([0.0; 6], ring_fractions);
+        let sweep = self.reveal.as_ref().map_or(1.0, Reveal::sweep);
+        if let Some(mut ring) = self
+            .view
+            .widget(cx, ids!(outcome_ring))
+            .borrow_mut::<OutcomeRing>()
+        {
+            ring.set_shape(cx, fractions, sweep);
         }
         self.view.redraw(cx);
     }
 
-    fn sync_footprint(&self, cx: &mut Cx, report: &OperationsReport) {
-        self.view
-            .label(cx, ids!(ops_resources))
-            .set_text(cx, &grouped(report.counts.resources));
-        self.view.label(cx, ids!(ops_accounts_regions)).set_text(
-            cx,
-            &format!("{} / {}", report.counts.accounts, report.counts.regions),
+    /// The stored-record figures for `report`, or dashes while no report is
+    /// loaded for the current database.
+    fn sync_footprint(&self, cx: &mut Cx, report: Option<&OperationsReport>) {
+        let resources = report.map_or_else(
+            || NO_FIGURE.to_owned(),
+            |report| grouped(report.counts.resources),
+        );
+        let accounts_regions = report.map_or_else(
+            || format!("{NO_FIGURE} / {NO_FIGURE}"),
+            |report| format!("{} / {}", report.counts.accounts, report.counts.regions),
+        );
+        let edges = report.map_or_else(|| NO_FIGURE.to_owned(), |report| grouped(report.lod.edges));
+        let connected = report.map_or_else(
+            || NO_FIGURE.to_owned(),
+            |report| grouped(report.lod.connected_resources),
+        );
+        let isolated = report.map_or_else(
+            || NO_FIGURE.to_owned(),
+            |report| grouped(report.lod.isolated_resources),
         );
         self.view
-            .label(cx, ids!(ops_edges))
-            .set_text(cx, &grouped(report.lod.edges));
+            .label(cx, ids!(ops_resources))
+            .set_text(cx, &resources);
+        self.view
+            .label(cx, ids!(ops_accounts_regions))
+            .set_text(cx, &accounts_regions);
+        self.view.label(cx, ids!(ops_edges)).set_text(cx, &edges);
         self.view
             .label(cx, ids!(ops_connected))
-            .set_text(cx, &grouped(report.lod.connected_resources));
+            .set_text(cx, &connected);
         self.view
             .label(cx, ids!(ops_isolated))
-            .set_text(cx, &grouped(report.lod.isolated_resources));
+            .set_text(cx, &isolated);
     }
 
     fn draw_queue(&self, cx: &mut Cx2d, list: &mut PortalList) {
@@ -665,6 +778,9 @@ impl Widget for OperationsPanel {
 
     fn handle_event(&mut self, cx: &mut Cx, event: &Event, scope: &mut Scope) {
         self.view.handle_event(cx, event, scope);
+        if let Some(frame) = self.next_frame.is_event(event) {
+            self.tick(cx, frame.time);
+        }
         if matches!(event, Event::Signal) {
             self.drain_worker(cx);
         }

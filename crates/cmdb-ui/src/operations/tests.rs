@@ -311,6 +311,20 @@ mod native_frame {
             )
         }
 
+        fn footprint(&mut self) -> [String; 5] {
+            let panel = self.root.borrow_mut::<OperationsPanel>().expect("panel");
+            [
+                panel.view.label(&mut self.cx, ids!(ops_resources)).text(),
+                panel
+                    .view
+                    .label(&mut self.cx, ids!(ops_accounts_regions))
+                    .text(),
+                panel.view.label(&mut self.cx, ids!(ops_edges)).text(),
+                panel.view.label(&mut self.cx, ids!(ops_connected)).text(),
+                panel.view.label(&mut self.cx, ids!(ops_isolated)).text(),
+            ]
+        }
+
         fn key(&mut self, down: bool) -> Option<OperationsAction> {
             let key = KeyEvent {
                 key_code: KeyCode::Space,
@@ -572,6 +586,113 @@ mod native_frame {
         let (shown, center) = ui.shown();
         assert_eq!(shown, A_LABEL);
         assert_eq!(ui.click(center), None);
+    }
+
+    #[test]
+    fn given_a_new_database_when_set_then_stored_record_figures_are_cleared() {
+        let (mut a, _) = styled_row(A);
+        a.counts.resources = 1_201;
+        a.counts.accounts = 3;
+        a.counts.regions = 2;
+        a.lod.edges = 900;
+        a.lod.connected_resources = 800;
+        a.lod.isolated_resources = 401;
+        let mut ui = Scene::new();
+        ui.apply(1, Ok(a));
+        ui.draw();
+        let loaded = ui.footprint();
+        assert_eq!(loaded[0], "1,201");
+        ui.root
+            .borrow_mut::<OperationsPanel>()
+            .expect("panel")
+            .set_database(&mut ui.cx, Some("postgresql://unused.invalid/other"));
+        ui.draw();
+        assert_eq!(
+            ui.footprint(),
+            [NO_FIGURE, "— / —", NO_FIGURE, NO_FIGURE, NO_FIGURE]
+        );
+    }
+
+    #[test]
+    fn given_first_load_pending_when_synced_then_outcome_counts_show_a_dash_not_zero() {
+        let mut ui = Scene::new();
+        {
+            let mut panel = ui.root.borrow_mut::<OperationsPanel>().expect("panel");
+            panel.sync(&mut ui.cx);
+        }
+        ui.draw();
+        let mut panel = ui.root.borrow_mut::<OperationsPanel>().expect("panel");
+        for id in OUTCOME_COUNTS {
+            assert_eq!(panel.view.label(&mut ui.cx, id).text(), NO_FIGURE);
+        }
+    }
+
+    fn report_with_outcomes(complete: u64, partial: u64) -> OperationsReport {
+        let mut value = report(QueueView::default(), 1, 1, 1);
+        value.freshness.counts.complete = complete;
+        value.freshness.counts.partial = partial;
+        value
+    }
+
+    fn tile_counts(ui: &mut Scene) -> [String; 6] {
+        let panel = ui.root.borrow_mut::<OperationsPanel>().expect("panel");
+        OUTCOME_COUNTS.map(|id| panel.view.label(&mut ui.cx, id).text())
+    }
+
+    #[test]
+    fn given_reduced_motion_when_a_report_arrives_then_counts_show_their_final_values_at_once() {
+        let mut ui = Scene::new();
+        ui.root
+            .borrow_mut::<OperationsPanel>()
+            .expect("panel")
+            .set_reduced_motion(&mut ui.cx, true);
+        ui.apply(1, Ok(report_with_outcomes(1, 2)));
+        ui.draw();
+        let [complete, partial, ..] = tile_counts(&mut ui);
+        assert_eq!(complete, "1");
+        assert_eq!(partial, "2");
+        let panel = ui.root.borrow_mut::<OperationsPanel>().expect("panel");
+        assert!(panel.reveal.is_none());
+    }
+
+    #[test]
+    fn given_a_first_report_when_the_clock_runs_then_counts_climb_from_zero_to_exact_values_and_frames_stop()
+     {
+        let mut ui = Scene::new();
+        ui.apply(1, Ok(report_with_outcomes(1, 2)));
+        ui.draw();
+        let [complete, partial, ..] = tile_counts(&mut ui);
+        assert_eq!((complete.as_str(), partial.as_str()), ("0", "0"));
+        {
+            let mut panel = ui.root.borrow_mut::<OperationsPanel>().expect("panel");
+            assert_eq!(panel.reveal.map(|reveal| reveal.sweep()), Some(0.0));
+            panel.tick(&mut ui.cx, 10.0);
+            panel.tick(&mut ui.cx, 10.2);
+            assert!(panel.reveal.is_some(), "still short of 0.6s");
+            panel.tick(&mut ui.cx, 11.0);
+            assert!(panel.reveal.is_none(), "finished reveals request no frame");
+            assert_eq!(panel.displayed, Some([1, 2, 0, 0, 0, 0]));
+        }
+        ui.draw();
+        let [complete, partial, ..] = tile_counts(&mut ui);
+        assert_eq!((complete.as_str(), partial.as_str()), ("1", "2"));
+    }
+
+    #[test]
+    fn given_a_refresh_with_unchanged_counts_then_no_reveal_runs() {
+        let mut ui = Scene::new();
+        ui.apply(1, Ok(report_with_outcomes(3, 0)));
+        {
+            let mut panel = ui.root.borrow_mut::<OperationsPanel>().expect("panel");
+            panel.tick(&mut ui.cx, 10.0);
+            panel.tick(&mut ui.cx, 11.0);
+            assert!(panel.reveal.is_none(), "first reveal finishes");
+        }
+        ui.apply(2, Ok(report_with_outcomes(3, 0)));
+        ui.draw();
+        let panel = ui.root.borrow_mut::<OperationsPanel>().expect("panel");
+        assert!(panel.reveal.is_none());
+        assert_eq!(panel.displayed, Some([3, 0, 0, 0, 0, 0]));
     }
 
     #[test]

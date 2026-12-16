@@ -29,6 +29,18 @@ pub struct SavedView {
     pub filter: Filter,
 }
 
+/// Why a filter cannot be saved under a blank name.
+pub const EMPTY_NAME_REASON: &str = "Name the filter before saving.";
+
+/// What saving a filter under a name did.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SaveOutcome {
+    /// The name was new and is now stored.
+    Created,
+    /// The name already existed; it now holds the filter just saved.
+    Updated,
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Bookmark {
     pub account: String,
@@ -88,8 +100,12 @@ pub struct Workspace {
 }
 
 impl Workspace {
-    pub fn load() -> Self {
-        Self::load_from(&state_path())
+    /// Replaces this workspace with the state file as it is now.
+    pub fn reload(&mut self) {
+        self.reload_from(&state_path());
+    }
+    pub fn reload_from(&mut self, path: &Path) {
+        *self = Self::load_from(path);
     }
     pub fn load_from(path: &Path) -> Self {
         if fs::metadata(path)
@@ -284,82 +300,142 @@ impl Workspace {
         }
         out
     }
-    pub fn save_view(&mut self, name: impl Into<String>, filter: Filter) {
+    /// Whether the store refuses changes: the file was not loaded in full, or
+    /// another instance wrote it after this one loaded it.
+    pub fn is_blocked(&self) -> bool {
+        self.load_blocked
+    }
+    /// Stores `filter` under `name`. The outcome says whether the name was new.
+    pub fn save_view(
+        &mut self,
+        name: impl Into<String>,
+        filter: Filter,
+    ) -> Result<SaveOutcome, String> {
+        self.save_view_at(&state_path(), name, filter)
+    }
+    fn save_view_at(
+        &mut self,
+        path: &Path,
+        name: impl Into<String>,
+        filter: Filter,
+    ) -> Result<SaveOutcome, String> {
+        if self.load_blocked {
+            return Err(self.blocked_reason());
+        }
         let name = name.into().trim().to_owned();
         if name.is_empty() {
-            return;
+            return Err(EMPTY_NAME_REASON.into());
         }
-        if let Some(v) = self.views.iter_mut().find(|v| v.name == name) {
-            if v.filter == filter {
-                return;
+        let existing = self.views.iter().position(|v| v.name == name);
+        if existing
+            .and_then(|i| self.views.get(i))
+            .is_some_and(|v| v.filter == filter)
+        {
+            return Ok(SaveOutcome::Updated);
+        }
+        self.commit_at(path, move |w| {
+            match existing.and_then(|i| w.views.get_mut(i)) {
+                Some(v) => v.filter = filter,
+                None => w.views.push(SavedView { name, filter }),
             }
-            v.filter = filter;
+        })?;
+        Ok(if existing.is_some() {
+            SaveOutcome::Updated
         } else {
-            self.views.push(SavedView { name, filter });
-        }
-        self.generation = self.generation.saturating_add(1);
-        self.persist_result();
+            SaveOutcome::Created
+        })
     }
-    pub fn rename_view(&mut self, old: &str, new: impl Into<String>) -> bool {
+    /// Renames a saved filter. `Ok(false)` means the new name is empty, the same
+    /// as another filter, or the old name is unknown.
+    pub fn rename_view(&mut self, old: &str, new: impl Into<String>) -> Result<bool, String> {
+        if self.load_blocked {
+            return Err(self.blocked_reason());
+        }
         let new = new.into().trim().to_owned();
         if new.is_empty() || new == old || self.views.iter().any(|v| v.name == new) {
-            return false;
+            return Ok(false);
         }
         let Some(i) = self.views.iter().position(|v| v.name == old) else {
-            return false;
+            return Ok(false);
         };
-        let Some(view) = self.views.get_mut(i) else {
-            return false;
-        };
-        view.name = new;
-        self.generation = self.generation.saturating_add(1);
-        self.persist_result();
-        true
+        self.commit(move |w| {
+            if let Some(view) = w.views.get_mut(i) {
+                view.name = new;
+            }
+        })?;
+        Ok(true)
     }
-    pub fn delete_view(&mut self, name: &str) -> bool {
-        let n = self.views.len();
-        self.views.retain(|v| v.name != name);
-        let changed = n != self.views.len();
-        if changed {
-            self.generation = self.generation.saturating_add(1);
-            self.persist_result();
+    pub fn delete_view(&mut self, name: &str) -> Result<bool, String> {
+        if self.load_blocked {
+            return Err(self.blocked_reason());
         }
-        changed
+        if !self.views.iter().any(|v| v.name == name) {
+            return Ok(false);
+        }
+        let name = name.to_owned();
+        self.commit(move |w| w.views.retain(|v| v.name != name))?;
+        Ok(true)
     }
-    pub fn bookmark(&mut self, row: &Row) -> bool {
+    /// Bookmarks the resource of `row`. `Ok(false)` means it was already bookmarked.
+    pub fn bookmark(&mut self, row: &Row) -> Result<bool, String> {
+        self.bookmark_at(&state_path(), row)
+    }
+    fn bookmark_at(&mut self, path: &Path, row: &Row) -> Result<bool, String> {
+        if self.load_blocked {
+            return Err(self.blocked_reason());
+        }
         let b = Bookmark::from(row);
         if self.bookmarks.iter().any(|x| x.identity() == b.identity()) {
-            return false;
+            return Ok(false);
         }
-        self.bookmarks.push(b);
-        self.generation = self.generation.saturating_add(1);
-        self.persist_result();
-        true
+        self.commit_at(path, move |w| w.bookmarks.push(b))?;
+        Ok(true)
     }
-    pub fn unbookmark(&mut self, b: &Bookmark) -> bool {
-        let n = self.bookmarks.len();
-        self.bookmarks.retain(|x| x.identity() != b.identity());
-        let c = n != self.bookmarks.len();
-        if c {
-            self.generation = self.generation.saturating_add(1);
-            self.persist_result();
-        }
-        c
-    }
-    pub fn persist(&mut self) -> io::Result<()> {
-        self.persist_to(&state_path())
-    }
-    fn persist_result(&mut self) {
+    pub fn unbookmark(&mut self, b: &Bookmark) -> Result<bool, String> {
         if self.load_blocked {
-            return;
+            return Err(self.blocked_reason());
         }
-        match self.persist() {
-            Ok(()) => self.storage_error = None,
+        if !self.bookmarks.iter().any(|x| x.identity() == b.identity()) {
+            return Ok(false);
+        }
+        let target = b.clone();
+        self.commit(move |w| w.bookmarks.retain(|x| x.identity() != target.identity()))?;
+        Ok(true)
+    }
+    fn blocked_reason(&self) -> String {
+        self.storage_error
+            .clone()
+            .unwrap_or_else(|| "saved workspace was not fully loaded; reload before saving".into())
+    }
+    /// Applies `change` in memory and writes the result to the state file. If the
+    /// write fails the change is undone, so the list never shows an entry that is
+    /// not on disk.
+    fn commit(&mut self, change: impl FnOnce(&mut Self)) -> Result<(), String> {
+        self.commit_at(&state_path(), change)
+    }
+    fn commit_at(&mut self, path: &Path, change: impl FnOnce(&mut Self)) -> Result<(), String> {
+        if self.load_blocked {
+            return Err(self.blocked_reason());
+        }
+        let before_views = self.views.clone();
+        let before_bookmarks = self.bookmarks.clone();
+        change(self);
+        self.generation = self.generation.saturating_add(1);
+        match self.persist_to(path) {
+            Ok(()) => {
+                self.storage_error = None;
+                Ok(())
+            }
             Err(e) => {
+                self.views = before_views;
+                self.bookmarks = before_bookmarks;
+                self.generation = self.generation.saturating_add(1);
                 if e.kind() == io::ErrorKind::AlreadyExists {
                     self.load_blocked = true;
                 }
-                self.storage_error = Some(e.to_string())
+                let reason = e.to_string();
+                self.storage_error = Some(reason.clone());
+                Err(reason)
             }
         }
     }
@@ -934,6 +1010,147 @@ mod tests {
         let decoded = dec(&encoded)
             .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidData, "decode failed"))?;
         assert_eq!(decoded, original);
+        Ok(())
+    }
+
+    #[test]
+    fn given_an_existing_view_name_when_saved_again_then_outcome_is_updated_not_created()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let dir = tempfile::tempdir()?;
+        let path = dir.path().join("workspace.tsv");
+        let mut workspace = Workspace::default();
+        let east = Filter {
+            region: Some("us-east-1".into()),
+            ..Filter::default()
+        };
+        let west = Filter {
+            region: Some("us-west-2".into()),
+            ..Filter::default()
+        };
+        assert_eq!(
+            workspace.save_view_at(&path, "Regional", east)?,
+            SaveOutcome::Created
+        );
+        assert_eq!(
+            workspace.save_view_at(&path, "Regional", west)?,
+            SaveOutcome::Updated
+        );
+        assert_eq!(workspace.views.len(), 1);
+        assert_eq!(
+            workspace
+                .views
+                .first()
+                .and_then(|v| v.filter.region.as_deref()),
+            Some("us-west-2")
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn given_a_blocked_store_when_a_view_is_saved_then_nothing_is_added_and_the_reason_is_returned()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let dir = tempfile::tempdir()?;
+        let path = dir.path().join("workspace.tsv");
+        fs::write(&path, "not a workspace\n")?;
+        let mut workspace = Workspace::load_from(&path);
+        assert!(workspace.is_blocked());
+        let reason = workspace
+            .save_view_at(&path, "East", Filter::default())
+            .err()
+            .ok_or_else(|| io::Error::other("a blocked store accepted a save"))?;
+        assert!(reason.contains("unrecognized"), "reason: {reason}");
+        assert!(workspace.views.is_empty());
+        assert_eq!(fs::read_to_string(&path)?, "not a workspace\n");
+        Ok(())
+    }
+
+    #[test]
+    fn given_a_blocked_store_when_a_bookmark_is_added_then_nothing_is_added()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let dir = tempfile::tempdir()?;
+        let path = dir.path().join("workspace.tsv");
+        fs::write(&path, "not a workspace\n")?;
+        let mut workspace = Workspace::load_from(&path);
+        let row = row_with_id("bucket/a");
+        assert!(workspace.bookmark_at(&path, &row).is_err());
+        assert!(workspace.bookmarks.is_empty());
+        Ok(())
+    }
+
+    #[test]
+    fn given_a_blocked_store_when_the_file_becomes_readable_again_then_reload_unblocks_it()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let dir = tempfile::tempdir()?;
+        let path = dir.path().join("workspace.tsv");
+        fs::write(&path, "# local CMDB investigation state v2\n")?;
+        let mut workspace = Workspace::load_from(&path);
+        // Another instance writes the file after this one loaded it, so the
+        // save fails and blocks the store.
+        fs::write(
+            &path,
+            "# local CMDB investigation state v2\nview\tother\t\t\t\t\tN\tN\n",
+        )?;
+        assert!(
+            workspace
+                .save_view_at(&path, "East", Filter::default())
+                .is_err()
+        );
+        assert!(workspace.is_blocked());
+        assert!(workspace.views.is_empty());
+        // Reloading picks up the other instance's file and unblocks saving.
+        let mut reloaded = Workspace::load_from(&path);
+        assert!(!reloaded.is_blocked());
+        assert_eq!(reloaded.views.len(), 1);
+        reloaded.save_view_at(&path, "East", Filter::default())?;
+        assert_eq!(reloaded.views.len(), 2);
+        Ok(())
+    }
+
+    #[test]
+    fn given_a_blocked_store_when_reloaded_after_the_file_is_fixed_then_it_is_no_longer_blocked()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let dir = tempfile::tempdir()?;
+        let path = dir.path().join("workspace.tsv");
+        fs::write(&path, "not a workspace\n")?;
+        let mut workspace = Workspace::load_from(&path);
+        assert!(workspace.is_blocked());
+        fs::write(&path, "# local CMDB investigation state v2\n")?;
+        workspace.reload_from(&path);
+        assert!(!workspace.is_blocked());
+        assert!(workspace.storage_error.is_none());
+        assert_eq!(
+            workspace.save_view_at(&path, "East", Filter::default())?,
+            SaveOutcome::Created
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn given_a_padded_name_when_saved_then_the_stored_name_is_trimmed()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let dir = tempfile::tempdir()?;
+        let path = dir.path().join("workspace.tsv");
+        let mut workspace = Workspace::default();
+        workspace.save_view_at(&path, "  East  ", Filter::default())?;
+        assert_eq!(
+            workspace.views.first().map(|v| v.name.as_str()),
+            Some("East")
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn given_a_blank_name_when_saved_then_the_empty_name_reason_is_returned()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let dir = tempfile::tempdir()?;
+        let path = dir.path().join("workspace.tsv");
+        let mut workspace = Workspace::default();
+        let reason = workspace
+            .save_view_at(&path, "   ", Filter::default())
+            .err()
+            .ok_or_else(|| io::Error::other("a blank name was saved"))?;
+        assert_eq!(reason, EMPTY_NAME_REASON);
+        assert!(workspace.views.is_empty());
         Ok(())
     }
 }

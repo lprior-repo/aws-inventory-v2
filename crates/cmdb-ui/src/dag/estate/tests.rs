@@ -1,6 +1,6 @@
 use makepad_widgets::{Rect, dvec2};
 
-use super::input::hit_at;
+use super::input::{hit_at, opened_key};
 use super::layout::{EstateLayout, MAX_ESTATE_NODES};
 use super::model::{EstateModel, fingerprint, service_of};
 use super::relight;
@@ -178,6 +178,31 @@ fn lit_keys<'a>(model: &'a EstateModel, lit: &[bool]) -> Vec<&'a str> {
         .collect();
     keys.sort_unstable();
     keys
+}
+
+#[test]
+fn given_a_double_click_whose_second_tap_lands_on_another_dot_then_the_dot_under_the_second_tap_opens()
+ {
+    let model = EstateModel::build(&estate());
+    let layout = model.layout();
+    let first = model.index_of("AWS::IAM::Role/role");
+    let bucket = model.index_of("AWS::S3::Bucket/bucket-0");
+    assert_ne!(first, bucket);
+    let [x, y] = bucket
+        .and_then(|node| layout.point(node))
+        .unwrap_or_default();
+    let map = Rect {
+        pos: dvec2(0.0, 0.0),
+        size: dvec2(900.0, 700.0),
+    };
+    let view = ViewTransform::default();
+    let abs = view.to_screen(map, x, y);
+    let second_tap = hit_at(layout, view, map, Rect::default(), abs);
+    assert_eq!(second_tap, bucket);
+    assert_eq!(
+        opened_key(&model, second_tap).as_deref(),
+        Some("AWS::S3::Bucket/bucket-0")
+    );
 }
 
 #[test]
