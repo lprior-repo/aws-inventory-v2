@@ -1,4 +1,3 @@
-
 use serde_json::{Map, Value};
 use std::collections::BTreeMap;
 use std::fmt::{self, Write as _};
@@ -258,12 +257,16 @@ impl ServiceModel {
         let shapes = root
             .get("shapes")
             .and_then(Value::as_object)
-            .ok_or_else(|| CodegenError::InvalidModel("missing top-level `shapes` object".to_owned()))?;
+            .ok_or_else(|| {
+                CodegenError::InvalidModel("missing top-level `shapes` object".to_owned())
+            })?;
 
         let (service_id, service_shape) = shapes
             .iter()
             .find(|(_, shape)| shape.get("type").and_then(Value::as_str) == Some("service"))
-            .ok_or_else(|| CodegenError::InvalidModel("no shape with `type: \"service\"`".to_owned()))?;
+            .ok_or_else(|| {
+                CodegenError::InvalidModel("no shape with `type: \"service\"`".to_owned())
+            })?;
 
         let traits = service_shape
             .get("traits")
@@ -298,13 +301,7 @@ impl ServiceModel {
         let mut operations = Vec::with_capacity(op_ids.len());
         for op_id in op_ids {
             if let Some(op_shape) = shapes.get(&op_id) {
-                let plan = build_operation_plan(
-                    &service_name,
-                    protocol,
-                    &op_id,
-                    op_shape,
-                    shapes,
-                )?;
+                let plan = build_operation_plan(&service_name, protocol, &op_id, op_shape, shapes)?;
                 operations.push(plan);
             }
         }
@@ -454,7 +451,10 @@ fn build_operation_plan(
         .and_then(|t| t.get("smithy.api#paginated"))
         .and_then(Value::as_object)
         .map(|p| PaginationPlan {
-            input_token: p.get("inputToken").and_then(Value::as_str).map(str::to_owned),
+            input_token: p
+                .get("inputToken")
+                .and_then(Value::as_str)
+                .map(str::to_owned),
             output_token: p
                 .get("outputToken")
                 .and_then(Value::as_str)
@@ -627,9 +627,7 @@ fn resolve_input_wire_name(
         Protocol::RestJson1 => trait_string(traits, "smithy.api#jsonName")
             .unwrap_or(member_name)
             .to_owned(),
-        Protocol::AwsJson1_0 | Protocol::AwsJson1_1 | Protocol::RpcV2Cbor => {
-            member_name.to_owned()
-        }
+        Protocol::AwsJson1_0 | Protocol::AwsJson1_1 | Protocol::RpcV2Cbor => member_name.to_owned(),
     }
 }
 
@@ -647,9 +645,7 @@ fn resolve_output_wire_name(
         Protocol::RestJson1 => trait_string(traits, "smithy.api#jsonName")
             .unwrap_or(member_name)
             .to_owned(),
-        Protocol::AwsJson1_0 | Protocol::AwsJson1_1 | Protocol::RpcV2Cbor => {
-            member_name.to_owned()
-        }
+        Protocol::AwsJson1_0 | Protocol::AwsJson1_1 | Protocol::RpcV2Cbor => member_name.to_owned(),
     }
 }
 
@@ -687,7 +683,11 @@ fn resolve_wire_type(
         return WireType::String;
     };
     let shape_traits = shape.get("traits").and_then(Value::as_object);
-    match shape.get("type").and_then(Value::as_str).unwrap_or("string") {
+    match shape
+        .get("type")
+        .and_then(Value::as_str)
+        .unwrap_or("string")
+    {
         "string" | "enum" | "bigInteger" | "bigDecimal" => WireType::String,
         "boolean" => WireType::Boolean,
         "integer" | "short" | "byte" | "intEnum" => WireType::Integer,
@@ -696,9 +696,11 @@ fn resolve_wire_type(
         "double" => WireType::Double,
         "blob" => WireType::Blob,
         "document" => WireType::Document,
-        "timestamp" => {
-            WireType::Timestamp(resolve_timestamp_format(protocol, member_traits, shape_traits))
-        }
+        "timestamp" => WireType::Timestamp(resolve_timestamp_format(
+            protocol,
+            member_traits,
+            shape_traits,
+        )),
         "list" | "set" => {
             let elem_target = shape
                 .get("member")
@@ -762,9 +764,10 @@ fn resolve_timestamp_format(
         Some("http-date") => TimestampFormat::HttpDate,
         Some("epoch-seconds") => TimestampFormat::EpochSeconds,
         _ => match protocol {
-            Protocol::AwsJson1_0 | Protocol::AwsJson1_1 | Protocol::RestJson1 | Protocol::RpcV2Cbor => {
-                TimestampFormat::EpochSeconds
-            }
+            Protocol::AwsJson1_0
+            | Protocol::AwsJson1_1
+            | Protocol::RestJson1
+            | Protocol::RpcV2Cbor => TimestampFormat::EpochSeconds,
             Protocol::AwsQuery | Protocol::Ec2Query | Protocol::RestXml => {
                 TimestampFormat::DateTime
             }
@@ -999,8 +1002,14 @@ pub fn emit_uri_query_headers(
         );
     }
     if protocol == Protocol::RpcV2Cbor {
-        let _ = writeln!(w, "{indent}req.push_header(\"smithy-protocol\", \"rpc-v2-cbor\");");
-        let _ = writeln!(w, "{indent}req.push_header(\"accept\", \"application/cbor\");");
+        let _ = writeln!(
+            w,
+            "{indent}req.push_header(\"smithy-protocol\", \"rpc-v2-cbor\");"
+        );
+        let _ = writeln!(
+            w,
+            "{indent}req.push_header(\"accept\", \"application/cbor\");"
+        );
     }
 
     for m in &op.inputs {
@@ -1066,7 +1075,9 @@ fn emit_uri_template_interpolation(
             rust_string_literal(member_key)
         );
         let _ = writeln!(w, "{indent}{encode_fn}(&mut req.path, label_val);");
-        rest = after_open.get(close.saturating_add(1)..).unwrap_or_default();
+        rest = after_open
+            .get(close.saturating_add(1)..)
+            .unwrap_or_default();
     }
     if !rest.is_empty() {
         let _ = writeln!(
@@ -1084,7 +1095,10 @@ pub fn emit_presence_constants(w: &mut String, outputs: &[OutputMember], indent:
         outputs.len()
     );
     for (idx, m) in outputs.iter().enumerate() {
-        let const_name = format!("FIELD_{}", m.rust_ident.trim_start_matches("r#").to_ascii_uppercase());
+        let const_name = format!(
+            "FIELD_{}",
+            m.rust_ident.trim_start_matches("r#").to_ascii_uppercase()
+        );
         let _ = writeln!(w, "{indent}pub const {const_name}: usize = {idx};");
     }
 }

@@ -1,4 +1,3 @@
-
 use memchr::memchr2;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -172,10 +171,7 @@ pub fn simd_supported() -> bool {
     {
         true
     }
-    #[cfg(not(all(
-        feature = "simd",
-        any(target_arch = "x86_64", target_arch = "aarch64")
-    )))]
+    #[cfg(not(all(feature = "simd", any(target_arch = "x86_64", target_arch = "aarch64"))))]
     {
         false
     }

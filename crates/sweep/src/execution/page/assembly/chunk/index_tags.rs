@@ -44,15 +44,14 @@ async fn decode_input(
     input: &Record,
     body: &serde_json::Value,
 ) -> TestResult<Record> {
-    let (page, _) =
-        crate::sdk_test_support::invoke_replay(
-            catalog,
-            plan,
-            "us-east-1",
-            input,
-            serde_json::to_vec(body)?,
-        )
-            .await?;
+    let (page, _) = crate::sdk_test_support::invoke_replay(
+        catalog,
+        plan,
+        "us-east-1",
+        input,
+        serde_json::to_vec(body)?,
+    )
+    .await?;
     Ok(page.record)
 }
 

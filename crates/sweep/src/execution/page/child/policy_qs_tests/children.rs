@@ -84,16 +84,12 @@ async fn instances_filter_root_volume_tasks_and_save_the_original_resource_ident
     );
     let saved = scenario.saved().await?;
     assert_eq!(count(&saved, "AWS::ApiOnly::Ec2ReplaceRootVolumeTask"), 2);
-    assert!(
-        saved.iter().any(
-            |(kind, id, _)| kind == "AWS::ApiOnly::Ec2ReplaceRootVolumeTask" && id.contains("rrv-aaa")
-        )
-    );
-    assert!(
-        saved.iter().any(
-            |(kind, id, _)| kind == "AWS::ApiOnly::Ec2ReplaceRootVolumeTask" && id.contains("rrv-bbb")
-        )
-    );
+    assert!(saved.iter().any(
+        |(kind, id, _)| kind == "AWS::ApiOnly::Ec2ReplaceRootVolumeTask" && id.contains("rrv-aaa")
+    ));
+    assert!(saved.iter().any(
+        |(kind, id, _)| kind == "AWS::ApiOnly::Ec2ReplaceRootVolumeTask" && id.contains("rrv-bbb")
+    ));
     Ok(())
 }
 

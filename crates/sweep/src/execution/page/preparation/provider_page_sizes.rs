@@ -38,11 +38,16 @@ async fn request_with_page_limit(
         response_body(plan)?,
     )])
     .await?;
-    let context = replay.context("us-east-1")
-        .await?;
+    let context = replay.context("us-east-1").await?;
     let value = value_from_record(&record)?;
-    crate::sdk_test_support::invoke(catalog, &context, plan.service_name(), plan.operation_name(), value)
-        .await?;
+    crate::sdk_test_support::invoke(
+        catalog,
+        &context,
+        plan.service_name(),
+        plan.operation_name(),
+        value,
+    )
+    .await?;
     let mut captured = replay.captured_requests()?.into_iter();
     let request = captured.next().ok_or("SDK issued no page-size request")?;
     assert!(
@@ -172,7 +177,8 @@ async fn given_cloudfront_string_page_size_when_sdk_calls_use_lower_equal_and_hi
         (Some(100), "100"),
         (Some(150), "100"),
     ] {
-        let request = request_with_page_limit(&catalog, plan, &cursor::Cursor::default(), configured).await?;
+        let request =
+            request_with_page_limit(&catalog, plan, &cursor::Cursor::default(), configured).await?;
         let query = request
             .uri
             .query()
@@ -367,9 +373,12 @@ async fn allow_lists_and_voice_connector_groups_resume_with_provider_limits() ->
         let next = start
             .next(plan.pagination(), &page.record, &page.headers, 10)?
             .ok_or(op)?;
-        let resumed =
-            request_with_cursor(&catalog, plan, &cursor::Cursor::decode(Some(next.cursor.as_bytes()))?)
-                .await?;
+        let resumed = request_with_cursor(
+            &catalog,
+            plan,
+            &cursor::Cursor::decode(Some(next.cursor.as_bytes()))?,
+        )
+        .await?;
         let mut query: Vec<_> = resumed.uri.query().ok_or(op)?.split('&').collect();
         let mut expected = [size_query, token_query];
         query.sort_unstable();

@@ -514,7 +514,7 @@ async fn fresh_probe_starts_store_while_credentials_are_resolving() -> Result<()
 }
 #[tokio::test(start_paused = true)]
 async fn credentials_transport_and_store_stages_overlap() -> Result<()> {
-    use tokio::time::{sleep, Instant};
+    use tokio::time::{Instant, sleep};
 
     let started = Instant::now();
     let (((), ()), store) = await_inputs_starting_store(
@@ -554,7 +554,10 @@ async fn simultaneous_probe_and_credentials_failures_preserve_probe_precedence()
     )
     .await;
     assert_eq!(
-        result.err().context("expected startup failure")?.to_string(),
+        result
+            .err()
+            .context("expected startup failure")?
+            .to_string(),
         "probe failed"
     );
     Ok(())
@@ -573,12 +576,14 @@ async fn simultaneous_transport_and_credentials_failures_preserve_transport_prec
     )
     .await;
     assert_eq!(
-        result.err().context("expected startup failure")?.to_string(),
+        result
+            .err()
+            .context("expected startup failure")?
+            .to_string(),
         "transport failed"
     );
     Ok(())
 }
-
 
 #[tokio::test(start_paused = true)]
 async fn credentials_resolve_while_transport_and_fresh_probe_are_pending() -> Result<()> {

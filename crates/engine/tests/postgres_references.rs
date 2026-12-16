@@ -4,13 +4,13 @@
 
 #[path = "postgres_references/candidates.rs"]
 mod candidates;
-#[path = "postgres_references/staging.rs"]
-mod staging;
 #[path = "postgres_support/catalog_store.rs"]
 mod catalog_store;
 #[path = "postgres_references/guard.rs"]
 mod guard;
 mod postgres_support;
+#[path = "postgres_references/staging.rs"]
+mod staging;
 
 use inventory_core::inventory::{
     AccountId, EdgeSource, Kind, Observation, OperationId, ReferenceTarget, Region, Relation,

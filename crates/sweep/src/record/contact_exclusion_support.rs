@@ -80,7 +80,8 @@ async fn invoke_rows(
     let payload = response_payload(body, protocol)?;
     let headers = response_headers(protocol)?;
     let replay = SdkReplay::new([ReplayResponse::new(StatusCode::OK, headers, payload)]).await?;
-    let context = replay.context("us-east-1")
+    let context = replay
+        .context("us-east-1")
         .await?
         .with_exclusions(plan.excluded_members());
     let page = invoke(&catalog, &context, service, operation, input).await?;

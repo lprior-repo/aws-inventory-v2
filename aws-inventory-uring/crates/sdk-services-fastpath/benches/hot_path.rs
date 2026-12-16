@@ -8,12 +8,12 @@ use std::time::Instant;
 use aws_wire::cbor::CborDecoder;
 use aws_wire::creds::{CredentialProvider, Credentials};
 use aws_wire::endpoints::{EndpointCache, EndpointResolver, SharedEndpointCache};
-use aws_wire::http2::{HpackEncoder, DEFAULT_HEADER_TABLE_SIZE};
-use aws_wire::json::{scan_presence as json_scan_presence, simd_supported, JsonCursor};
-use aws_wire::sigv4::{SigV4Scratch, SigV4Signer, SignableRequest, EMPTY_PAYLOAD_SHA256};
-use aws_wire::xml::{scan_presence as xml_scan_presence, XmlCursor};
+use aws_wire::http2::{DEFAULT_HEADER_TABLE_SIZE, HpackEncoder};
+use aws_wire::json::{JsonCursor, scan_presence as json_scan_presence, simd_supported};
+use aws_wire::sigv4::{EMPTY_PAYLOAD_SHA256, SigV4Scratch, SigV4Signer, SignableRequest};
+use aws_wire::xml::{XmlCursor, scan_presence as xml_scan_presence};
 use sdk_services_fastpath::generated_dispatch::{
-    lookup, lookup_packed, str_table_bytes, PackedOp, GENERATED_OP_COUNT, PACKED_OPS,
+    GENERATED_OP_COUNT, PACKED_OPS, PackedOp, lookup, lookup_packed, str_table_bytes,
 };
 
 const SESSION_TOKEN_LEN: usize = 1_140;
@@ -281,7 +281,9 @@ fn bench_sigv4() -> Result<(), String> {
 }
 
 fn bench_endpoints() -> Result<(), String> {
-    println!("\n=== 2. Endpoint Resolution: EndpointResolver::resolve vs EndpointCache::resolve_cached ===");
+    println!(
+        "\n=== 2. Endpoint Resolution: EndpointResolver::resolve vs EndpointCache::resolve_cached ==="
+    );
     let resolver = EndpointResolver::new();
     let pairs: [(&str, &str); 12] = [
         ("ec2", "us-east-1"),

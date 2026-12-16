@@ -126,7 +126,7 @@ pub(super) fn rate(count: u64, nanos: u64) -> SuiteResult<u64> {
 
 #[cfg(test)]
 mod tests {
-    use super::{distribution, Distribution};
+    use super::{Distribution, distribution};
 
     fn reference_distribution(values: &[u64]) -> Option<Distribution> {
         if values.is_empty() {

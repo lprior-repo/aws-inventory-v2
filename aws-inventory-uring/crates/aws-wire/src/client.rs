@@ -88,7 +88,9 @@ where
                     "read buffer shorter than reported read size",
                 )));
             };
-            tls_stream.feed_ciphertext(chunk).map_err(tls_error_to_pool)?;
+            tls_stream
+                .feed_ciphertext(chunk)
+                .map_err(tls_error_to_pool)?;
         }
         let protocol = match tls_stream.negotiated_protocol() {
             Some(NegotiatedProtocol::Http2) => WireProtocol::Http2,
@@ -236,7 +238,8 @@ where
                         return WireResponse::from_h2_stream(&h2_stream);
                     }
                     H2Event::StreamReset {
-                        stream_id: reset_id, ..
+                        stream_id: reset_id,
+                        ..
                     } if reset_id == stream_id => {
                         self.reusable = false;
                         return Err(PoolError::Http2(H2Error::StreamClosed(reset_id)));
@@ -327,8 +330,8 @@ where
 mod tests {
     use super::*;
     use crate::http2::{
-        encode_frame, FrameHeader, FrameType, HpackDecoder, HpackEncoder, CLIENT_PREFACE,
-        FLAG_END_HEADERS, FLAG_END_STREAM, FRAME_HEADER_LEN,
+        CLIENT_PREFACE, FLAG_END_HEADERS, FLAG_END_STREAM, FRAME_HEADER_LEN, FrameHeader,
+        FrameType, HpackDecoder, HpackEncoder, encode_frame,
     };
     use rustls::pki_types::PrivateKeyDer;
     use std::io::{ErrorKind, Read, Write};
@@ -367,7 +370,7 @@ mod tests {
 
     #[tokio::test]
     async fn plaintext_http1_round_trip_returns_status_headers_and_body()
-        -> Result<(), Box<dyn std::error::Error>> {
+    -> Result<(), Box<dyn std::error::Error>> {
         let (client_stream, server_stream) = tokio::io::duplex(65_536);
         let server = tokio::spawn(async move {
             let mut stream = server_stream;
@@ -397,7 +400,7 @@ mod tests {
 
     #[tokio::test]
     async fn plaintext_http1_connection_is_reused_for_a_second_request()
-        -> Result<(), Box<dyn std::error::Error>> {
+    -> Result<(), Box<dyn std::error::Error>> {
         let (client_stream, server_stream) = tokio::io::duplex(65_536);
         let server = tokio::spawn(async move {
             let mut stream = server_stream;
@@ -433,7 +436,8 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn plaintext_http1_chunked_response_is_decoded() -> Result<(), Box<dyn std::error::Error>> {
+    async fn plaintext_http1_chunked_response_is_decoded() -> Result<(), Box<dyn std::error::Error>>
+    {
         let (client_stream, server_stream) = tokio::io::duplex(65_536);
         let server = tokio::spawn(async move {
             let mut stream = server_stream;
@@ -461,7 +465,7 @@ mod tests {
 
     #[tokio::test]
     async fn plaintext_http1_early_close_reports_connection_closed_and_is_not_reusable()
-        -> Result<(), Box<dyn std::error::Error>> {
+    -> Result<(), Box<dyn std::error::Error>> {
         let (client_stream, server_stream) = tokio::io::duplex(65_536);
         let server = tokio::spawn(async move {
             let mut stream = server_stream;
@@ -486,15 +490,13 @@ mod tests {
 
     #[tokio::test]
     async fn http1_close_header_marks_connection_not_reusable()
-        -> Result<(), Box<dyn std::error::Error>> {
+    -> Result<(), Box<dyn std::error::Error>> {
         let (client_stream, server_stream) = tokio::io::duplex(65_536);
         let server = tokio::spawn(async move {
             let mut stream = server_stream;
             let _head = read_request_head(&mut stream).await?;
             stream
-                .write_all(
-                    b"HTTP/1.1 200 OK\r\nconnection: close\r\ncontent-length: 2\r\n\r\nhi",
-                )
+                .write_all(b"HTTP/1.1 200 OK\r\nconnection: close\r\ncontent-length: 2\r\n\r\nhi")
                 .await?;
             stream.flush().await?;
             Ok::<(), io::Error>(())
@@ -580,7 +582,7 @@ mod tests {
                         Ok(0) => {
                             return Err(io::Error::other(
                                 "server saw clean TLS close before request",
-                            ))
+                            ));
                         }
                         Ok(count) => app.extend_from_slice(&tmp[..count]),
                         Err(err) if err.kind() == ErrorKind::WouldBlock => break,

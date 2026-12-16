@@ -110,8 +110,7 @@ impl<'a, 'catalog> Scenario<'a, 'catalog> {
         if !replay_host.ends_with(".localhost") {
             return Err("SDK replay endpoint is not local".into());
         }
-        let context = replay.context(region.as_str())
-            .await?;
+        let context = replay.context(region.as_str()).await?;
         crate::sdk_test_support::invoke(
             self.catalog,
             &context,
@@ -162,8 +161,7 @@ impl<'a, 'catalog> Scenario<'a, 'catalog> {
             serde_json::to_vec(&body)?,
         )])
         .await?;
-        let context = replay.context(region.as_str())
-            .await?;
+        let context = replay.context(region.as_str()).await?;
         match crate::sdk_test_support::invoke(
             self.catalog,
             &context,

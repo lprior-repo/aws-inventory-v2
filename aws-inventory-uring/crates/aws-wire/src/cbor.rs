@@ -1,4 +1,3 @@
-
 use std::borrow::Cow;
 
 use minicbor::Decoder;
@@ -12,9 +11,17 @@ const MAX_DEPTH: usize = 128;
 #[derive(Debug)]
 pub enum CborError {
     Minicbor(minicbor::decode::Error),
-    UnexpectedType { expected: &'static str, found: Type, offset: usize },
-    IntRange { offset: usize },
-    DepthExceeded { offset: usize },
+    UnexpectedType {
+        expected: &'static str,
+        found: Type,
+        offset: usize,
+    },
+    IntRange {
+        offset: usize,
+    },
+    DepthExceeded {
+        offset: usize,
+    },
     Json(DecodeError),
 }
 
@@ -126,7 +133,10 @@ impl<'a> CborDecoder<'a> {
         Ok(self.dec.array()?)
     }
 
-    pub fn next_map_key(&mut self, remaining: &mut Option<u64>) -> Result<Option<Cow<'a, str>>, CborError> {
+    pub fn next_map_key(
+        &mut self,
+        remaining: &mut Option<u64>,
+    ) -> Result<Option<Cow<'a, str>>, CborError> {
         match remaining {
             Some(0) => return Ok(None),
             Some(n) => *n -= 1,
@@ -227,15 +237,20 @@ impl<'a> CborDecoder<'a> {
         u64::try_from(v).map_err(|_| CborError::IntRange { offset })
     }
 
-
     fn decode_f16_as_f64(&mut self) -> Result<f64, CborError> {
         let pos = self.dec.position();
-        let bytes = self.dec.input().get(pos..pos + 3).ok_or_else(|| {
-            CborError::Minicbor(minicbor::decode::Error::end_of_input())
-        })?;
+        let bytes = self
+            .dec
+            .input()
+            .get(pos..pos + 3)
+            .ok_or_else(|| CborError::Minicbor(minicbor::decode::Error::end_of_input()))?;
         let bits = u16::from_be_bytes([bytes[1], bytes[2]]);
         self.dec.set_position(pos + 3);
-        let sign = if (bits & 0x8000) != 0 { -1.0_f64 } else { 1.0_f64 };
+        let sign = if (bits & 0x8000) != 0 {
+            -1.0_f64
+        } else {
+            1.0_f64
+        };
         let exp = ((bits >> 10) & 0x1f) as i32;
         let mant = (bits & 0x03ff) as u32;
         let val = match exp {
@@ -546,8 +561,16 @@ mod tests {
         let mut buf = Vec::new();
         let mut enc = Encoder::new(&mut buf);
         enc.map(6).unwrap();
-        enc.str("MetricName").unwrap().str("CPUUtilization").unwrap();
-        enc.str("Timestamp").unwrap().tag(Tag::new(1)).unwrap().f64(1_700_000_000.5).unwrap();
+        enc.str("MetricName")
+            .unwrap()
+            .str("CPUUtilization")
+            .unwrap();
+        enc.str("Timestamp")
+            .unwrap()
+            .tag(Tag::new(1))
+            .unwrap()
+            .f64(1_700_000_000.5)
+            .unwrap();
         enc.str("SampleCount").unwrap().u64(42).unwrap();
         enc.str("Payload").unwrap().bytes(b"hello").unwrap();
         enc.str("Tags").unwrap().array(1).unwrap();
@@ -566,10 +589,31 @@ mod tests {
         assert!(!mask.contains(2));
 
         assert_eq!(fields.len(), 6);
-        assert_eq!(fields[0], (Cow::Borrowed("MetricName"), CborValue::Str(Cow::Borrowed("CPUUtilization"))));
-        assert_eq!(fields[1], (Cow::Borrowed("Timestamp"), CborValue::Timestamp(1_700_000_000.5)));
-        assert_eq!(fields[2], (Cow::Borrowed("SampleCount"), CborValue::U64(42)));
-        assert_eq!(fields[3], (Cow::Borrowed("Payload"), CborValue::Bytes(Cow::Borrowed(b"hello"))));
+        assert_eq!(
+            fields[0],
+            (
+                Cow::Borrowed("MetricName"),
+                CborValue::Str(Cow::Borrowed("CPUUtilization"))
+            )
+        );
+        assert_eq!(
+            fields[1],
+            (
+                Cow::Borrowed("Timestamp"),
+                CborValue::Timestamp(1_700_000_000.5)
+            )
+        );
+        assert_eq!(
+            fields[2],
+            (Cow::Borrowed("SampleCount"), CborValue::U64(42))
+        );
+        assert_eq!(
+            fields[3],
+            (
+                Cow::Borrowed("Payload"),
+                CborValue::Bytes(Cow::Borrowed(b"hello"))
+            )
+        );
         assert_eq!(
             fields[4],
             (
@@ -577,7 +621,10 @@ mod tests {
                 CborValue::Jsonb(br#"[{"Key":"env","Value":"prod"}]"#.to_vec())
             )
         );
-        assert_eq!(fields[5], (Cow::Borrowed("IsTruncated"), CborValue::Bool(false)));
+        assert_eq!(
+            fields[5],
+            (Cow::Borrowed("IsTruncated"), CborValue::Bool(false))
+        );
     }
 
     #[test]

@@ -1,4 +1,3 @@
-
 use crate::protocol::{
     CodegenError, InputBinding, InputMember, OperationPlan, OutputMember, Protocol, ServiceModel,
     WireType, emit_presence_constants, emit_uri_query_headers, rust_byte_literal,
@@ -119,7 +118,10 @@ fn emit_json_body_member(out: &mut String, m: &InputMember) {
                 out,
                 "                if !first {{ req.body.push(b','); }} first = false;"
             );
-            let _ = writeln!(out, "                req.body.extend_from_slice({json_key});");
+            let _ = writeln!(
+                out,
+                "                req.body.extend_from_slice({json_key});"
+            );
             let _ = writeln!(
                 out,
                 "                aws_wire::json::write_bool(&mut req.body, val);"
@@ -135,7 +137,10 @@ fn emit_json_body_member(out: &mut String, m: &InputMember) {
                 out,
                 "                if !first {{ req.body.push(b','); }} first = false;"
             );
-            let _ = writeln!(out, "                req.body.extend_from_slice({json_key});");
+            let _ = writeln!(
+                out,
+                "                req.body.extend_from_slice({json_key});"
+            );
             let _ = writeln!(
                 out,
                 "                aws_wire::json::write_i64(&mut req.body, val);"
@@ -151,7 +156,10 @@ fn emit_json_body_member(out: &mut String, m: &InputMember) {
                 out,
                 "                if !first {{ req.body.push(b','); }} first = false;"
             );
-            let _ = writeln!(out, "                req.body.extend_from_slice({json_key});");
+            let _ = writeln!(
+                out,
+                "                req.body.extend_from_slice({json_key});"
+            );
             let _ = writeln!(
                 out,
                 "                aws_wire::json::write_f64(&mut req.body, val);"
@@ -167,7 +175,10 @@ fn emit_json_body_member(out: &mut String, m: &InputMember) {
                 out,
                 "                if !first {{ req.body.push(b','); }} first = false;"
             );
-            let _ = writeln!(out, "                req.body.extend_from_slice({json_key});");
+            let _ = writeln!(
+                out,
+                "                req.body.extend_from_slice({json_key});"
+            );
             let _ = writeln!(out, "                req.body.extend_from_slice(raw);");
             let _ = writeln!(out, "            }}");
         }
@@ -180,7 +191,10 @@ fn emit_json_body_member(out: &mut String, m: &InputMember) {
                 out,
                 "                if !first {{ req.body.push(b','); }} first = false;"
             );
-            let _ = writeln!(out, "                req.body.extend_from_slice({json_key});");
+            let _ = writeln!(
+                out,
+                "                req.body.extend_from_slice({json_key});"
+            );
             let _ = writeln!(
                 out,
                 "                aws_wire::json::write_str(&mut req.body, val);"
@@ -255,7 +269,10 @@ fn emit_response_decoder(service: &ServiceModel, op: &OperationPlan, out: &mut S
         let _ = writeln!(out, "            let mut order = [0u8; {table_len}];");
         let _ = writeln!(out, "            let mut prev = {n}usize;");
         let _ = writeln!(out, "            while cursor.has_next_entry()? {{");
-        let _ = writeln!(out, "                let predicted = usize::from(order[prev]);");
+        let _ = writeln!(
+            out,
+            "                let predicted = usize::from(order[prev]);"
+        );
         let _ = writeln!(
             out,
             "                let slot = if match_fixed_key(&mut cursor, predicted) {{"
@@ -333,20 +350,14 @@ fn emit_json_field_arm(
             );
         }
         WireType::Integer | WireType::Long => {
-            let _ = writeln!(
-                out,
-                "                        let val = cursor.read_i64()?;"
-            );
+            let _ = writeln!(out, "                        let val = cursor.read_i64()?;");
             let _ = writeln!(
                 out,
                 "                        page.set_i64({field_lit}, val);"
             );
         }
         WireType::Float | WireType::Double => {
-            let _ = writeln!(
-                out,
-                "                        let val = cursor.read_f64()?;"
-            );
+            let _ = writeln!(out, "                        let val = cursor.read_f64()?;");
             let _ = writeln!(
                 out,
                 "                        page.set_f64({field_lit}, val);"

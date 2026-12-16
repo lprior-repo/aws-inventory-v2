@@ -171,8 +171,7 @@ async fn durable_tag_route(
         bytes::Bytes::new(),
     )])
     .await?;
-    let context = replay.context(request_region.as_str())
-        .await?;
+    let context = replay.context(request_region.as_str()).await?;
     crate::sdk_test_support::invoke(
         &catalog,
         &context,

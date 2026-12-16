@@ -135,7 +135,8 @@ pub(crate) async fn invoke_rows(
         serde_json::to_vec(&response)?,
     )])
     .await?;
-    let context = replay.context("us-east-1")
+    let context = replay
+        .context("us-east-1")
         .await?
         .with_exclusions(plan.excluded_members());
     let fields = crate::sdk_test_support::production_fields()?;

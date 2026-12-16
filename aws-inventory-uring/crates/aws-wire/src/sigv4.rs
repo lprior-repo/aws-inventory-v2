@@ -1,4 +1,3 @@
-
 use crate::creds::Credentials;
 use std::fmt;
 use std::time::{SystemTime, UNIX_EPOCH};
@@ -1275,7 +1274,24 @@ fn validate_amz_date(amz_date: &str) -> Result<&str, SigV4Error> {
     let Some(bytes): Option<&[u8; 16]> = amz_date.as_bytes().try_into().ok() else {
         return Err(SigV4Error::InvalidAmzDate(amz_date.to_owned()));
     };
-    let [d0, d1, d2, d3, d4, d5, d6, d7, t_sep, h0, h1, m0, m1, s0, s1, z_sep] = bytes;
+    let [
+        d0,
+        d1,
+        d2,
+        d3,
+        d4,
+        d5,
+        d6,
+        d7,
+        t_sep,
+        h0,
+        h1,
+        m0,
+        m1,
+        s0,
+        s1,
+        z_sep,
+    ] = bytes;
     let valid = d0.is_ascii_digit()
         && d1.is_ascii_digit()
         && d2.is_ascii_digit()
@@ -1598,7 +1614,6 @@ fn push_str_bounded(
     buf.push_str(data);
     Ok(())
 }
-
 
 const SHA256_K: [u32; 64] = [
     0x428a2f98, 0x71374491, 0xb5c0fbcf, 0xe9b5dba5, 0x3956c25b, 0x59f111f1, 0x923f82a4, 0xab1c5ed5,

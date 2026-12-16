@@ -1,4 +1,3 @@
-
 use crate::http1::{self, Http1Error, MAX_BODY};
 use std::collections::{BTreeMap, VecDeque};
 use std::fmt;
@@ -76,7 +75,10 @@ pub enum H2Error {
     StreamNotFound(u32),
     StreamClosed(u32),
     MaxConcurrentStreamsReached,
-    ConnectionGoAway { last_stream_id: u32, error_code: u32 },
+    ConnectionGoAway {
+        last_stream_id: u32,
+        error_code: u32,
+    },
     BodyTooLarge,
     GzipDecode(String),
     FlowControlOverflow,
@@ -252,7 +254,6 @@ impl Default for H2Settings {
         }
     }
 }
-
 
 const STATIC_TABLE: [(&str, &str); 61] = [
     (":authority", ""),
@@ -629,7 +630,12 @@ impl HpackEncoder {
         Ok(())
     }
 
-    fn encode_regular(&mut self, name: &str, value: &str, out: &mut Vec<u8>) -> Result<(), H2Error> {
+    fn encode_regular(
+        &mut self,
+        name: &str,
+        value: &str,
+        out: &mut Vec<u8>,
+    ) -> Result<(), H2Error> {
         if name == X_AMZ_SECURITY_TOKEN {
             if self.compress_session_token {
                 return self.encode_indexed_or_insert(name, value, out);
@@ -657,7 +663,11 @@ impl HpackEncoder {
         if let Some(idx) = self.dynamic.find_exact(name, value) {
             return encode_hpack_int(7, 0x80, idx, out);
         }
-        if let Some(name_idx) = self.dynamic.find_name(name).or_else(|| find_static_name(name)) {
+        if let Some(name_idx) = self
+            .dynamic
+            .find_name(name)
+            .or_else(|| find_static_name(name))
+        {
             encode_hpack_int(6, 0x40, name_idx, out)?;
             encode_hpack_str(value.as_bytes(), out)?;
         } else {
@@ -807,72 +817,263 @@ impl HpackDecoder {
     }
 }
 
-
 const HUFFMAN_CODES: [(u32, u8); 256] = [
-    (0x1ff8, 13), (0x7fffd8, 23), (0xfffffe2, 28), (0xfffffe3, 28),
-    (0xfffffe4, 28), (0xfffffe5, 28), (0xfffffe6, 28), (0xfffffe7, 28),
-    (0xfffffe8, 28), (0xffffea, 24), (0x3ffffffc, 30), (0xfffffe9, 28),
-    (0xfffffea, 28), (0x3ffffffd, 30), (0xfffffeb, 28), (0xfffffec, 28),
-    (0xfffffed, 28), (0xfffffee, 28), (0xfffffef, 28), (0xffffff0, 28),
-    (0xffffff1, 28), (0xffffff2, 28), (0x3ffffffe, 30), (0xffffff3, 28),
-    (0xffffff4, 28), (0xffffff5, 28), (0xffffff6, 28), (0xffffff7, 28),
-    (0xffffff8, 28), (0xffffff9, 28), (0xffffffa, 28), (0xffffffb, 28),
-    (0x14, 6), (0x3f8, 10), (0x3f9, 10), (0xffa, 12),
-    (0x1ff9, 13), (0x15, 6), (0xf8, 8), (0x7fa, 11),
-    (0x3fa, 10), (0x3fb, 10), (0xf9, 8), (0x7fb, 11),
-    (0xfa, 8), (0x16, 6), (0x17, 6), (0x18, 6),
-    (0x0, 5), (0x1, 5), (0x2, 5), (0x19, 6),
-    (0x1a, 6), (0x1b, 6), (0x1c, 6), (0x1d, 6),
-    (0x1e, 6), (0x1f, 6), (0x5c, 7), (0xfb, 8),
-    (0x7ffc, 15), (0x20, 6), (0xffb, 12), (0x3fc, 10),
-    (0x1ffa, 13), (0x21, 6), (0x5d, 7), (0x5e, 7),
-    (0x5f, 7), (0x60, 7), (0x61, 7), (0x62, 7),
-    (0x63, 7), (0x64, 7), (0x65, 7), (0x66, 7),
-    (0x67, 7), (0x68, 7), (0x69, 7), (0x6a, 7),
-    (0x6b, 7), (0x6c, 7), (0x6d, 7), (0x6e, 7),
-    (0x6f, 7), (0x70, 7), (0x71, 7), (0x72, 7),
-    (0xfc, 8), (0x73, 7), (0xfd, 8), (0x1ffb, 13),
-    (0x7fff0, 19), (0x1ffc, 13), (0x3ffc, 14), (0x22, 6),
-    (0x7ffd, 15), (0x3, 5), (0x23, 6), (0x4, 5),
-    (0x24, 6), (0x5, 5), (0x25, 6), (0x26, 6),
-    (0x27, 6), (0x6, 5), (0x74, 7), (0x75, 7),
-    (0x28, 6), (0x29, 6), (0x2a, 6), (0x7, 5),
-    (0x2b, 6), (0x76, 7), (0x2c, 6), (0x8, 5),
-    (0x9, 5), (0x2d, 6), (0x77, 7), (0x78, 7),
-    (0x79, 7), (0x7a, 7), (0x7b, 7), (0x7ffe, 15),
-    (0x7fc, 11), (0x3ffd, 14), (0x1ffd, 13), (0xffffffc, 28),
-    (0xfffe6, 20), (0x3fffd2, 22), (0xfffe7, 20), (0xfffe8, 20),
-    (0x3fffd3, 22), (0x3fffd4, 22), (0x3fffd5, 22), (0x7fffd9, 23),
-    (0x3fffd6, 22), (0x7fffda, 23), (0x7fffdb, 23), (0x7fffdc, 23),
-    (0x7fffdd, 23), (0x7fffde, 23), (0xffffeb, 24), (0x7fffdf, 23),
-    (0xffffec, 24), (0xffffed, 24), (0x3fffd7, 22), (0x7fffe0, 23),
-    (0xffffee, 24), (0x7fffe1, 23), (0x7fffe2, 23), (0x7fffe3, 23),
-    (0x7fffe4, 23), (0x1fffdc, 21), (0x3fffd8, 22), (0x7fffe5, 23),
-    (0x3fffd9, 22), (0x7fffe6, 23), (0x7fffe7, 23), (0xffffef, 24),
-    (0x3fffda, 22), (0x1fffdd, 21), (0xfffe9, 20), (0x3fffdb, 22),
-    (0x3fffdc, 22), (0x7fffe8, 23), (0x7fffe9, 23), (0x1fffde, 21),
-    (0x7fffea, 23), (0x3fffdd, 22), (0x3fffde, 22), (0xfffff0, 24),
-    (0x1fffdf, 21), (0x3fffdf, 22), (0x7fffeb, 23), (0x7fffec, 23),
-    (0x1fffe0, 21), (0x1fffe1, 21), (0x3fffe0, 22), (0x1fffe2, 21),
-    (0x7fffed, 23), (0x3fffe1, 22), (0x7fffee, 23), (0x7fffef, 23),
-    (0xfffea, 20), (0x3fffe2, 22), (0x3fffe3, 22), (0x3fffe4, 22),
-    (0x7ffff0, 23), (0x3fffe5, 22), (0x3fffe6, 22), (0x7ffff1, 23),
-    (0x3ffffe0, 26), (0x3ffffe1, 26), (0xfffeb, 20), (0x7fff1, 19),
-    (0x3fffe7, 22), (0x7ffff2, 23), (0x3fffe8, 22), (0x1ffffec, 25),
-    (0x3ffffe2, 26), (0x3ffffe3, 26), (0x3ffffe4, 26), (0x7ffffde, 27),
-    (0x7ffffdf, 27), (0x3ffffe5, 26), (0xfffff1, 24), (0x1ffffed, 25),
-    (0x7fff2, 19), (0x1fffe3, 21), (0x3ffffe6, 26), (0x7ffffe0, 27),
-    (0x7ffffe1, 27), (0x3ffffe7, 26), (0x7ffffe2, 27), (0xfffff2, 24),
-    (0x1fffe4, 21), (0x1fffe5, 21), (0x3ffffe8, 26), (0x3ffffe9, 26),
-    (0xffffffd, 28), (0x7ffffe3, 27), (0x7ffffe4, 27), (0x7ffffe5, 27),
-    (0xfffec, 20), (0xfffff3, 24), (0xfffed, 20), (0x1fffe6, 21),
-    (0x3fffe9, 22), (0x1fffe7, 21), (0x1fffe8, 21), (0x7ffff3, 23),
-    (0x3fffea, 22), (0x3fffeb, 22), (0x1ffffee, 25), (0x1ffffef, 25),
-    (0xfffff4, 24), (0xfffff5, 24), (0x3ffffea, 26), (0x7ffff4, 23),
-    (0x3ffffeb, 26), (0x7ffffe6, 27), (0x3ffffec, 26), (0x3ffffed, 26),
-    (0x7ffffe7, 27), (0x7ffffe8, 27), (0x7ffffe9, 27), (0x7ffffea, 27),
-    (0x7ffffeb, 27), (0xffffffe, 28), (0x7ffffec, 27), (0x7ffffed, 27),
-    (0x7ffffee, 27), (0x7ffffef, 27), (0x7fffff0, 27), (0x3ffffee, 26),
+    (0x1ff8, 13),
+    (0x7fffd8, 23),
+    (0xfffffe2, 28),
+    (0xfffffe3, 28),
+    (0xfffffe4, 28),
+    (0xfffffe5, 28),
+    (0xfffffe6, 28),
+    (0xfffffe7, 28),
+    (0xfffffe8, 28),
+    (0xffffea, 24),
+    (0x3ffffffc, 30),
+    (0xfffffe9, 28),
+    (0xfffffea, 28),
+    (0x3ffffffd, 30),
+    (0xfffffeb, 28),
+    (0xfffffec, 28),
+    (0xfffffed, 28),
+    (0xfffffee, 28),
+    (0xfffffef, 28),
+    (0xffffff0, 28),
+    (0xffffff1, 28),
+    (0xffffff2, 28),
+    (0x3ffffffe, 30),
+    (0xffffff3, 28),
+    (0xffffff4, 28),
+    (0xffffff5, 28),
+    (0xffffff6, 28),
+    (0xffffff7, 28),
+    (0xffffff8, 28),
+    (0xffffff9, 28),
+    (0xffffffa, 28),
+    (0xffffffb, 28),
+    (0x14, 6),
+    (0x3f8, 10),
+    (0x3f9, 10),
+    (0xffa, 12),
+    (0x1ff9, 13),
+    (0x15, 6),
+    (0xf8, 8),
+    (0x7fa, 11),
+    (0x3fa, 10),
+    (0x3fb, 10),
+    (0xf9, 8),
+    (0x7fb, 11),
+    (0xfa, 8),
+    (0x16, 6),
+    (0x17, 6),
+    (0x18, 6),
+    (0x0, 5),
+    (0x1, 5),
+    (0x2, 5),
+    (0x19, 6),
+    (0x1a, 6),
+    (0x1b, 6),
+    (0x1c, 6),
+    (0x1d, 6),
+    (0x1e, 6),
+    (0x1f, 6),
+    (0x5c, 7),
+    (0xfb, 8),
+    (0x7ffc, 15),
+    (0x20, 6),
+    (0xffb, 12),
+    (0x3fc, 10),
+    (0x1ffa, 13),
+    (0x21, 6),
+    (0x5d, 7),
+    (0x5e, 7),
+    (0x5f, 7),
+    (0x60, 7),
+    (0x61, 7),
+    (0x62, 7),
+    (0x63, 7),
+    (0x64, 7),
+    (0x65, 7),
+    (0x66, 7),
+    (0x67, 7),
+    (0x68, 7),
+    (0x69, 7),
+    (0x6a, 7),
+    (0x6b, 7),
+    (0x6c, 7),
+    (0x6d, 7),
+    (0x6e, 7),
+    (0x6f, 7),
+    (0x70, 7),
+    (0x71, 7),
+    (0x72, 7),
+    (0xfc, 8),
+    (0x73, 7),
+    (0xfd, 8),
+    (0x1ffb, 13),
+    (0x7fff0, 19),
+    (0x1ffc, 13),
+    (0x3ffc, 14),
+    (0x22, 6),
+    (0x7ffd, 15),
+    (0x3, 5),
+    (0x23, 6),
+    (0x4, 5),
+    (0x24, 6),
+    (0x5, 5),
+    (0x25, 6),
+    (0x26, 6),
+    (0x27, 6),
+    (0x6, 5),
+    (0x74, 7),
+    (0x75, 7),
+    (0x28, 6),
+    (0x29, 6),
+    (0x2a, 6),
+    (0x7, 5),
+    (0x2b, 6),
+    (0x76, 7),
+    (0x2c, 6),
+    (0x8, 5),
+    (0x9, 5),
+    (0x2d, 6),
+    (0x77, 7),
+    (0x78, 7),
+    (0x79, 7),
+    (0x7a, 7),
+    (0x7b, 7),
+    (0x7ffe, 15),
+    (0x7fc, 11),
+    (0x3ffd, 14),
+    (0x1ffd, 13),
+    (0xffffffc, 28),
+    (0xfffe6, 20),
+    (0x3fffd2, 22),
+    (0xfffe7, 20),
+    (0xfffe8, 20),
+    (0x3fffd3, 22),
+    (0x3fffd4, 22),
+    (0x3fffd5, 22),
+    (0x7fffd9, 23),
+    (0x3fffd6, 22),
+    (0x7fffda, 23),
+    (0x7fffdb, 23),
+    (0x7fffdc, 23),
+    (0x7fffdd, 23),
+    (0x7fffde, 23),
+    (0xffffeb, 24),
+    (0x7fffdf, 23),
+    (0xffffec, 24),
+    (0xffffed, 24),
+    (0x3fffd7, 22),
+    (0x7fffe0, 23),
+    (0xffffee, 24),
+    (0x7fffe1, 23),
+    (0x7fffe2, 23),
+    (0x7fffe3, 23),
+    (0x7fffe4, 23),
+    (0x1fffdc, 21),
+    (0x3fffd8, 22),
+    (0x7fffe5, 23),
+    (0x3fffd9, 22),
+    (0x7fffe6, 23),
+    (0x7fffe7, 23),
+    (0xffffef, 24),
+    (0x3fffda, 22),
+    (0x1fffdd, 21),
+    (0xfffe9, 20),
+    (0x3fffdb, 22),
+    (0x3fffdc, 22),
+    (0x7fffe8, 23),
+    (0x7fffe9, 23),
+    (0x1fffde, 21),
+    (0x7fffea, 23),
+    (0x3fffdd, 22),
+    (0x3fffde, 22),
+    (0xfffff0, 24),
+    (0x1fffdf, 21),
+    (0x3fffdf, 22),
+    (0x7fffeb, 23),
+    (0x7fffec, 23),
+    (0x1fffe0, 21),
+    (0x1fffe1, 21),
+    (0x3fffe0, 22),
+    (0x1fffe2, 21),
+    (0x7fffed, 23),
+    (0x3fffe1, 22),
+    (0x7fffee, 23),
+    (0x7fffef, 23),
+    (0xfffea, 20),
+    (0x3fffe2, 22),
+    (0x3fffe3, 22),
+    (0x3fffe4, 22),
+    (0x7ffff0, 23),
+    (0x3fffe5, 22),
+    (0x3fffe6, 22),
+    (0x7ffff1, 23),
+    (0x3ffffe0, 26),
+    (0x3ffffe1, 26),
+    (0xfffeb, 20),
+    (0x7fff1, 19),
+    (0x3fffe7, 22),
+    (0x7ffff2, 23),
+    (0x3fffe8, 22),
+    (0x1ffffec, 25),
+    (0x3ffffe2, 26),
+    (0x3ffffe3, 26),
+    (0x3ffffe4, 26),
+    (0x7ffffde, 27),
+    (0x7ffffdf, 27),
+    (0x3ffffe5, 26),
+    (0xfffff1, 24),
+    (0x1ffffed, 25),
+    (0x7fff2, 19),
+    (0x1fffe3, 21),
+    (0x3ffffe6, 26),
+    (0x7ffffe0, 27),
+    (0x7ffffe1, 27),
+    (0x3ffffe7, 26),
+    (0x7ffffe2, 27),
+    (0xfffff2, 24),
+    (0x1fffe4, 21),
+    (0x1fffe5, 21),
+    (0x3ffffe8, 26),
+    (0x3ffffe9, 26),
+    (0xffffffd, 28),
+    (0x7ffffe3, 27),
+    (0x7ffffe4, 27),
+    (0x7ffffe5, 27),
+    (0xfffec, 20),
+    (0xfffff3, 24),
+    (0xfffed, 20),
+    (0x1fffe6, 21),
+    (0x3fffe9, 22),
+    (0x1fffe7, 21),
+    (0x1fffe8, 21),
+    (0x7ffff3, 23),
+    (0x3fffea, 22),
+    (0x3fffeb, 22),
+    (0x1ffffee, 25),
+    (0x1ffffef, 25),
+    (0xfffff4, 24),
+    (0xfffff5, 24),
+    (0x3ffffea, 26),
+    (0x7ffff4, 23),
+    (0x3ffffeb, 26),
+    (0x7ffffe6, 27),
+    (0x3ffffec, 26),
+    (0x3ffffed, 26),
+    (0x7ffffe7, 27),
+    (0x7ffffe8, 27),
+    (0x7ffffe9, 27),
+    (0x7ffffea, 27),
+    (0x7ffffeb, 27),
+    (0xffffffe, 28),
+    (0x7ffffec, 27),
+    (0x7ffffed, 27),
+    (0x7ffffee, 27),
+    (0x7ffffef, 27),
+    (0x7fffff0, 27),
+    (0x3ffffee, 26),
 ];
 
 #[derive(Debug, Clone, Copy, Default)]
@@ -954,7 +1155,6 @@ fn decode_huffman(input: &[u8]) -> Result<Vec<u8>, H2Error> {
 
     Ok(out)
 }
-
 
 fn build_initial_settings_payload(
     initial_window_size: u32,
@@ -1160,10 +1360,19 @@ pub enum H2Event {
     SettingsApplied,
     PingAck([u8; 8]),
     StreamHeaders(u32),
-    StreamData { stream_id: u32, len: usize },
+    StreamData {
+        stream_id: u32,
+        len: usize,
+    },
     StreamComplete(u32),
-    StreamReset { stream_id: u32, error_code: u32 },
-    GoAway { last_stream_id: u32, error_code: u32 },
+    StreamReset {
+        stream_id: u32,
+        error_code: u32,
+    },
+    GoAway {
+        last_stream_id: u32,
+        error_code: u32,
+    },
 }
 
 #[derive(Debug)]
@@ -1240,7 +1449,8 @@ impl H2Connection {
         settings_payload[6..8].copy_from_slice(&SETTINGS_INITIAL_WINDOW_SIZE.to_be_bytes());
         settings_payload[8..12].copy_from_slice(&TARGET_RECV_WINDOW.to_be_bytes());
         settings_payload[12..14].copy_from_slice(&SETTINGS_HEADER_TABLE_SIZE.to_be_bytes());
-        settings_payload[14..18].copy_from_slice(&self.local_settings.header_table_size.to_be_bytes());
+        settings_payload[14..18]
+            .copy_from_slice(&self.local_settings.header_table_size.to_be_bytes());
 
         encode_frame(
             FrameType::Settings,
@@ -1253,7 +1463,13 @@ impl H2Connection {
         let increment = TARGET_RECV_WINDOW.saturating_sub(DEFAULT_INITIAL_WINDOW_SIZE);
         if increment > 0 {
             let inc_bytes = (increment & 0x7FFF_FFFF).to_be_bytes();
-            encode_frame(FrameType::WindowUpdate, 0, 0, &inc_bytes, &mut self.send_buf)?;
+            encode_frame(
+                FrameType::WindowUpdate,
+                0,
+                0,
+                &inc_bytes,
+                &mut self.send_buf,
+            )?;
         }
 
         self.preface_sent = true;
@@ -1269,10 +1485,7 @@ impl H2Connection {
     }
 
     pub fn active_stream_count(&self) -> usize {
-        self.streams
-            .values()
-            .filter(|s| !s.is_complete())
-            .count()
+        self.streams.values().filter(|s| !s.is_complete()).count()
     }
 
     pub fn max_concurrent_streams(&self) -> usize {
@@ -1323,7 +1536,8 @@ impl H2Connection {
             &mut self.header_scratch,
         )?;
 
-        let max_frame = (self.remote_settings.max_frame_size as usize).max(DEFAULT_MAX_FRAME_SIZE as usize);
+        let max_frame =
+            (self.remote_settings.max_frame_size as usize).max(DEFAULT_MAX_FRAME_SIZE as usize);
         let has_body = !body.is_empty();
 
         let mut offset = 0usize;
@@ -1503,7 +1717,10 @@ impl H2Connection {
     }
 
     pub fn take_completed_stream(&mut self, stream_id: u32) -> Option<H2Stream> {
-        let done = self.streams.get(&stream_id).is_some_and(H2Stream::is_complete);
+        let done = self
+            .streams
+            .get(&stream_id)
+            .is_some_and(H2Stream::is_complete);
         if done {
             self.streams.remove(&stream_id)
         } else {
@@ -1582,7 +1799,9 @@ impl H2Connection {
             return Ok(());
         }
         if payload.len().checked_rem(6) != Some(0) {
-            return Err(H2Error::MalformedFrame("SETTINGS payload not multiple of 6"));
+            return Err(H2Error::MalformedFrame(
+                "SETTINGS payload not multiple of 6",
+            ));
         }
         for chunk in payload.chunks_exact(6) {
             let id = u16::from_be_bytes([chunk[0], chunk[1]]);
@@ -1641,9 +1860,12 @@ impl H2Connection {
         if payload.len() != 4 {
             return Err(H2Error::MalformedFrame("WINDOW_UPDATE must be 4 bytes"));
         }
-        let inc = u32::from_be_bytes([payload[0], payload[1], payload[2], payload[3]]) & 0x7FFF_FFFF;
+        let inc =
+            u32::from_be_bytes([payload[0], payload[1], payload[2], payload[3]]) & 0x7FFF_FFFF;
         if inc == 0 {
-            return Err(H2Error::MalformedFrame("WINDOW_UPDATE increment cannot be 0"));
+            return Err(H2Error::MalformedFrame(
+                "WINDOW_UPDATE increment cannot be 0",
+            ));
         }
         let inc_i32 = i32::try_from(inc).map_err(|_| H2Error::FlowControlOverflow)?;
         if hdr.stream_id == 0 {
@@ -1660,13 +1882,11 @@ impl H2Connection {
         Ok(())
     }
 
-    fn handle_goaway(
-        &mut self,
-        payload: &[u8],
-        events: &mut Vec<H2Event>,
-    ) -> Result<(), H2Error> {
+    fn handle_goaway(&mut self, payload: &[u8], events: &mut Vec<H2Event>) -> Result<(), H2Error> {
         if payload.len() < 8 {
-            return Err(H2Error::MalformedFrame("GOAWAY payload shorter than 8 bytes"));
+            return Err(H2Error::MalformedFrame(
+                "GOAWAY payload shorter than 8 bytes",
+            ));
         }
         let last_stream_id =
             u32::from_be_bytes([payload[0], payload[1], payload[2], payload[3]]) & 0x7FFF_FFFF;
@@ -1687,7 +1907,9 @@ impl H2Connection {
         events: &mut Vec<H2Event>,
     ) -> Result<(), H2Error> {
         if payload.len() != 4 {
-            return Err(H2Error::MalformedFrame("RST_STREAM payload must be 4 bytes"));
+            return Err(H2Error::MalformedFrame(
+                "RST_STREAM payload must be 4 bytes",
+            ));
         }
         let error_code = u32::from_be_bytes([payload[0], payload[1], payload[2], payload[3]]);
         if let Some(stream) = self.streams.get_mut(&hdr.stream_id) {
@@ -1728,9 +1950,9 @@ impl H2Connection {
             start = start.saturating_add(5);
         }
 
-        let fragment = payload
-            .get(start..end)
-            .ok_or(H2Error::MalformedFrame("HEADERS fragment slice out of bounds"))?;
+        let fragment = payload.get(start..end).ok_or(H2Error::MalformedFrame(
+            "HEADERS fragment slice out of bounds",
+        ))?;
         let end_stream = (hdr.flags & FLAG_END_STREAM) != 0;
 
         if (hdr.flags & FLAG_END_HEADERS) != 0 {
@@ -1826,7 +2048,13 @@ impl H2Connection {
             let replenish = (TARGET_RECV_WINDOW as i32).saturating_sub(self.recv_window);
             if replenish > 0 {
                 let inc_bytes = ((replenish as u32) & 0x7FFF_FFFF).to_be_bytes();
-                encode_frame(FrameType::WindowUpdate, 0, 0, &inc_bytes, &mut self.send_buf)?;
+                encode_frame(
+                    FrameType::WindowUpdate,
+                    0,
+                    0,
+                    &inc_bytes,
+                    &mut self.send_buf,
+                )?;
                 self.recv_window = self.recv_window.saturating_add(replenish);
             }
         }
@@ -1900,20 +2128,42 @@ mod tests {
         ];
 
         let mut block1 = Vec::new();
-        enc.encode_request_headers("POST", "https", "ec2.us-east-1.amazonaws.com", "/", &headers, &mut block1)
-            .unwrap();
+        enc.encode_request_headers(
+            "POST",
+            "https",
+            "ec2.us-east-1.amazonaws.com",
+            "/",
+            &headers,
+            &mut block1,
+        )
+        .unwrap();
         assert!(block1.len() > token.len());
         assert!(enc.dynamic_table_len() >= 1);
 
         let decoded1 = dec.decode_block(&block1).unwrap();
-        assert!(decoded1.iter().any(|(k, v)| k == "x-amz-security-token" && v == &token));
-        assert!(decoded1.iter().any(|(k, v)| k == "user-agent" && v == "aws-inv/2"));
+        assert!(
+            decoded1
+                .iter()
+                .any(|(k, v)| k == "x-amz-security-token" && v == &token)
+        );
+        assert!(
+            decoded1
+                .iter()
+                .any(|(k, v)| k == "user-agent" && v == "aws-inv/2")
+        );
         assert!(!decoded1.iter().any(|(k, _)| k == "amz-sdk-invocation-id"));
         assert!(!decoded1.iter().any(|(k, _)| k == "amz-sdk-request"));
 
         let mut block2 = Vec::new();
-        enc.encode_request_headers("POST", "https", "ec2.us-east-1.amazonaws.com", "/", &headers, &mut block2)
-            .unwrap();
+        enc.encode_request_headers(
+            "POST",
+            "https",
+            "ec2.us-east-1.amazonaws.com",
+            "/",
+            &headers,
+            &mut block2,
+        )
+        .unwrap();
         assert!(
             block2.len() < 120,
             "expected compressed second header block < 120 bytes, got {}",
@@ -1921,8 +2171,16 @@ mod tests {
         );
 
         let decoded2 = dec.decode_block(&block2).unwrap();
-        assert!(decoded2.iter().any(|(k, v)| k == "x-amz-security-token" && v == &token));
-        assert!(decoded2.iter().any(|(k, v)| k == "user-agent" && v == "aws-inv/2"));
+        assert!(
+            decoded2
+                .iter()
+                .any(|(k, v)| k == "x-amz-security-token" && v == &token)
+        );
+        assert!(
+            decoded2
+                .iter()
+                .any(|(k, v)| k == "user-agent" && v == "aws-inv/2")
+        );
     }
 
     #[test]

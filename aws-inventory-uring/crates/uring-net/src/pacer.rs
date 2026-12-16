@@ -1,4 +1,3 @@
-
 use std::collections::{HashMap, VecDeque};
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
@@ -820,7 +819,10 @@ mod tests {
             })
             .collect();
         settled().await;
-        ensure(gate.rate() == 500, "rate should still be 500 before epoch rolls")?;
+        ensure(
+            gate.rate() == 500,
+            "rate should still be 500 before epoch rolls",
+        )?;
 
         tokio::time::advance(Duration::from_millis(1)).await;
         gate.sample(false);
@@ -830,7 +832,10 @@ mod tests {
         for handle in queued {
             departures.push(handle.await?);
         }
-        let first = departures.first().copied().ok_or("missing first departure")?;
+        let first = departures
+            .first()
+            .copied()
+            .ok_or("missing first departure")?;
         let last = departures.last().copied().ok_or("missing last departure")?;
         let span = last.saturating_duration_since(first);
         ensure(

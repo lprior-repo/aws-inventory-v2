@@ -113,7 +113,8 @@ impl Scenario {
         let actual = input::merge_input(&base, &fields)?;
         let body = crate::record::policy_gk_root_tests::cbor::response(plan, &body)?;
         let (sdk_page, wire) =
-            crate::sdk_test_support::invoke_replay(&catalog, plan, region.as_str(), &actual, body).await?;
+            crate::sdk_test_support::invoke_replay(&catalog, plan, region.as_str(), &actual, body)
+                .await?;
         verify_wire(page, &wire)?;
         let response = sdk_page.record;
         let delivery = Delivery {

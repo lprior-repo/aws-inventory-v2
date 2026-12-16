@@ -45,11 +45,7 @@ async fn empty_page_completes_in_one_poll() -> Result<(), Box<dyn std::error::Er
 async fn page_below_budget_completes_in_one_poll() -> Result<(), Box<dyn std::error::Error>> {
     let executor = executor()?;
     let processed = Cell::new(0);
-    let mut future = Box::pin(assemble(
-        &executor,
-        &[ROWS_PER_CHECKPOINT - 1],
-        &processed,
-    ));
+    let mut future = Box::pin(assemble(&executor, &[ROWS_PER_CHECKPOINT - 1], &processed));
 
     assert!(matches!(poll(&mut future), Poll::Ready(Ok(()))));
     assert_eq!(processed.get(), ROWS_PER_CHECKPOINT - 1);
@@ -86,8 +82,8 @@ async fn large_page_yields_at_each_row_budget() -> Result<(), Box<dyn std::error
 }
 
 #[tokio::test(flavor = "current_thread")]
-async fn cancelled_empty_page_returns_cancelled_without_polling_rows(
-) -> Result<(), Box<dyn std::error::Error>> {
+async fn cancelled_empty_page_returns_cancelled_without_polling_rows()
+-> Result<(), Box<dyn std::error::Error>> {
     let executor = executor()?;
     executor.cancel();
     let processed = Cell::new(0);
@@ -102,8 +98,8 @@ async fn cancelled_empty_page_returns_cancelled_without_polling_rows(
 }
 
 #[tokio::test(flavor = "current_thread")]
-async fn cancellation_after_yield_stops_at_next_checkpoint(
-) -> Result<(), Box<dyn std::error::Error>> {
+async fn cancellation_after_yield_stops_at_next_checkpoint()
+-> Result<(), Box<dyn std::error::Error>> {
     let executor = executor()?;
     let processed = Cell::new(0);
     let chunks = [ROWS_PER_CHECKPOINT; 4];

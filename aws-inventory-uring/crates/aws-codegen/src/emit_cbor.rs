@@ -1,4 +1,3 @@
-
 use crate::protocol::{
     CodegenError, InputMember, OperationPlan, OutputMember, Protocol, ServiceModel, WireType,
     emit_presence_constants, emit_uri_query_headers, rust_byte_literal, rust_string_literal,
@@ -18,7 +17,10 @@ pub fn emit_operation(
     }
 
     let _ = writeln!(out, "    pub mod {} {{", op.module_name);
-    let _ = writeln!(out, "        use aws_wire::cbor::{{CborDecoder, CborEncoder, Major}};");
+    let _ = writeln!(
+        out,
+        "        use aws_wire::cbor::{{CborDecoder, CborEncoder, Major}};"
+    );
     let _ = writeln!(
         out,
         "        use aws_wire::{{WireError, WireInput, WirePage, WirePresenceMask, WireRequest}};"

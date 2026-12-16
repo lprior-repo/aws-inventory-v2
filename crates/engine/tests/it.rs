@@ -47,6 +47,8 @@ mod postgres_schema_upgrade;
 mod postgres_work;
 #[path = "retained_quota.rs"]
 mod retained_quota;
+#[path = "schema_registry_parity.rs"]
+mod schema_registry_parity;
 #[path = "serve_resolution.rs"]
 mod serve_resolution;
 #[path = "sql_policy.rs"]
@@ -57,5 +59,3 @@ mod sql_postgres;
 mod sql_security;
 #[path = "work_scope_routing.rs"]
 mod work_scope_routing;
-#[path = "schema_registry_parity.rs"]
-mod schema_registry_parity;

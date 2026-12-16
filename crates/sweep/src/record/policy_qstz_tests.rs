@@ -171,14 +171,21 @@ async fn decode_with_async(
 ) -> TestResult<Record> {
     let catalog = RuntimeCatalog::from_bytes(bytes()?)?;
     let (page, _) =
-        crate::sdk_test_support::invoke_replay(&catalog, plan, "us-east-1", request, body.to_vec()).await?;
+        crate::sdk_test_support::invoke_replay(&catalog, plan, "us-east-1", request, body.to_vec())
+            .await?;
     Ok(page.record)
 }
 async fn decode_async(plan: &CallablePlan<'_>, body: &[u8]) -> TestResult<Record> {
     let catalog = RuntimeCatalog::from_bytes(bytes()?)?;
     let bindings = request_bindings(plan, &[])?;
-    let (page, _) =
-        crate::sdk_test_support::invoke_replay(&catalog, plan, "us-east-1", &bindings, body.to_vec()).await?;
+    let (page, _) = crate::sdk_test_support::invoke_replay(
+        &catalog,
+        plan,
+        "us-east-1",
+        &bindings,
+        body.to_vec(),
+    )
+    .await?;
     Ok(page.record)
 }
 
@@ -219,9 +226,14 @@ async fn request_async(
 ) -> TestResult<crate::sdk_test_support::CapturedRequest> {
     let catalog = RuntimeCatalog::from_bytes(bytes()?)?;
     let bindings = request_bindings(plan, fields)?;
-    let (_, wire) =
-        crate::sdk_test_support::invoke_replay(&catalog, plan, "us-east-1", &bindings, empty_response(plan)?)
-            .await?;
+    let (_, wire) = crate::sdk_test_support::invoke_replay(
+        &catalog,
+        plan,
+        "us-east-1",
+        &bindings,
+        empty_response(plan)?,
+    )
+    .await?;
     Ok(wire)
 }
 
@@ -243,8 +255,7 @@ fn run_sdk_in_region(
     match &*SDK_RUNTIME {
         Ok(runtime) => runtime
             .block_on(crate::sdk_test_support::invoke_replay(
-                &catalog,
-                plan, region, request, body,
+                &catalog, plan, region, request, body,
             ))
             .map(|(page, wire)| (page.record, wire)),
         Err(error) => Err(std::io::Error::new(error.kind(), error.to_string()).into()),

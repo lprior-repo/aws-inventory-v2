@@ -480,9 +480,7 @@ async fn serve_connection(
                 PeerBehavior::Respond
                 | PeerBehavior::Observe
                 | PeerBehavior::SlowHandshake
-                | PeerBehavior::BlockedReadiness => {
-                    respond(&mut tls, empty_instances()).await
-                }
+                | PeerBehavior::BlockedReadiness => respond(&mut tls, empty_instances()).await,
             }
         }
         action => anyhow::bail!("unexpected production AWS operation {action}"),
