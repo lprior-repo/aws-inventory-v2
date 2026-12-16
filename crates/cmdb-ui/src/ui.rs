@@ -1288,8 +1288,7 @@ script_mod! {
                                     draw_text.color: mod.tokens.text_secondary
                                     draw_text.text_style: theme.font_body_s
                                 }
-                                // One chip per service by size, with its colour swatch; more than
-                                // twelve services fold into a plain count.
+                                // One chip per service of the shown page, by size, with its colour swatch.
                                 estate_chips := View{
                                     width: Fill height: Fit
                                     flow: Flow.Right{wrap: true} spacing: 10
@@ -1354,12 +1353,15 @@ script_mod! {
                                         estate_swatch_11 := RoundedView{width: 8 height: 8 visible: false draw_bg.border_radius: 4}
                                         estate_service_11 := mod.widgets.FilterChip{width: Fit visible: false text: ""}
                                     }
-                                    estate_service_more := Label{
+                                    // The pager: the chip page, hidden while every service fits on one.
+                                    estate_service_prev := ButtonFlatter{width: Fit height: 26 visible: false text: "‹"}
+                                    estate_service_page := Label{
                                         width: Fit height: Fit visible: false
                                         text: ""
                                         draw_text.color: mod.tokens.text_muted
                                         draw_text.text_style: theme.font_body_s
                                     }
+                                    estate_service_next := ButtonFlatter{width: Fit height: 26 visible: false text: "›"}
                                 }
                                 View{
                                     width: Fill height: Fill new_batch: true
