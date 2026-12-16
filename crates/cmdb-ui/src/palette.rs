@@ -13,6 +13,7 @@ pub(crate) enum PaletteAction {
     GoInventory,
     GoEstate,
     GoOverview,
+    GoOntology,
     GoCollectionStatus,
     GoSavedViews,
     Refresh,
@@ -23,10 +24,11 @@ pub(crate) enum PaletteAction {
 }
 
 impl PaletteAction {
-    pub(crate) const ALL: [PaletteAction; 10] = [
+    pub(crate) const ALL: [PaletteAction; 11] = [
         PaletteAction::GoInventory,
         PaletteAction::GoEstate,
         PaletteAction::GoOverview,
+        PaletteAction::GoOntology,
         PaletteAction::GoCollectionStatus,
         PaletteAction::GoSavedViews,
         PaletteAction::Refresh,
@@ -41,6 +43,7 @@ impl PaletteAction {
             PaletteAction::GoInventory => "Go to Inventory",
             PaletteAction::GoEstate => "Go to Estate",
             PaletteAction::GoOverview => "Go to Overview",
+            PaletteAction::GoOntology => "Go to Ontology",
             PaletteAction::GoCollectionStatus => "Go to Collection status",
             PaletteAction::GoSavedViews => "Go to Saved views",
             PaletteAction::Refresh => "Refresh",

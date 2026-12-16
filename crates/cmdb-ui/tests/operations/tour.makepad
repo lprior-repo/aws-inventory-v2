@@ -98,3 +98,7 @@ snapshot 15-inventory-compact
 click path=collection_status
 sleep_frames 40
 snapshot 16-collection-status-compact
+click path=ontology_tab
+expect_text path=ontology_placeholder "Ontology loads here"
+sleep_frames 20
+snapshot 17-ontology-placeholder

@@ -11,15 +11,37 @@ use inventory_read::model::GraphNode;
 pub(super) const COMPACT_INSPECTOR_BREAKPOINT: f64 = 1_100.0;
 
 /// Each top-bar control with the view it opens and its widget path.
-const TOP_CONTROLS: [(TopControl, ViewMode, &[LiveId]); 4] = [
+const TOP_CONTROLS: [(TopControl, ViewMode, &[LiveId]); 5] = [
     (TopControl::Inventory, ViewMode::Table, ids!(table_tab)),
     (TopControl::Estate, ViewMode::Estate, ids!(estate_tab)),
     (TopControl::Overview, ViewMode::Overview, ids!(overview_tab)),
+    (TopControl::Ontology, ViewMode::Ontology, ids!(ontology_tab)),
     (
         TopControl::CollectionStatus,
         ViewMode::Fleet,
         ids!(collection_status),
     ),
+];
+
+/// Rail rows whose chip text the column may cut short, with the chip each row holds. A tip
+/// opens on the right of the row.
+const RAIL_TIPS: [(&[LiveId], &[LiveId]); 9] = [
+    (ids!(account_option_0_row), ids!(prod_button)),
+    (ids!(account_option_1_row), ids!(staging_button)),
+    (ids!(account_option_2_row), ids!(sandbox_button)),
+    (ids!(region_option_0_row), ids!(useast_button)),
+    (ids!(region_option_1_row), ids!(euwest_button)),
+    (ids!(kind_option_0_row), ids!(ec2_button)),
+    (ids!(kind_option_1_row), ids!(s3_button)),
+    (ids!(kind_option_2_row), ids!(rds_button)),
+    (ids!(kind_option_3_row), ids!(lambda_button)),
+];
+
+/// Inspector values that the panel may cut short, each with the label that holds the text. A
+/// tip opens on the left of the panel, which sits at the window's edge.
+const INSPECTOR_TIPS: [(&[LiveId], &[LiveId]); 2] = [
+    (ids!(detail_name_block), ids!(detail_name)),
+    (ids!(detail_hash_block), ids!(detail_hash)),
 ];
 
 /// The top-bar control that marks where the operator is.
@@ -28,6 +50,7 @@ pub(super) enum TopControl {
     Inventory,
     Estate,
     Overview,
+    Ontology,
     CollectionStatus,
 }
 
@@ -40,6 +63,7 @@ pub(super) fn active_top_control(mode: ViewMode) -> TopControl {
         }
         ViewMode::Estate => TopControl::Estate,
         ViewMode::Overview => TopControl::Overview,
+        ViewMode::Ontology => TopControl::Ontology,
         ViewMode::Fleet => TopControl::CollectionStatus,
     }
 }
@@ -95,6 +119,10 @@ impl App {
                 self.view_mode == ViewMode::Investigation,
             ),
             (ids!(saved_workspace), self.view_mode == ViewMode::Saved),
+            (
+                ids!(ontology_workspace),
+                self.view_mode == ViewMode::Ontology,
+            ),
         ] {
             self.ui.widget(cx, pane).set_visible(cx, visible);
         }
@@ -129,16 +157,19 @@ impl App {
             self.view_mode,
             ViewMode::Table | ViewMode::Graph | ViewMode::Estate
         );
-        self.ui.widget(cx, ids!(facet_rail)).set_visible(
-            cx,
-            !focused
-                && self.view_mode != ViewMode::Estate
-                && !(self.compact_layout && self.compact_inspector_open),
-        );
-        self.ui.widget(cx, ids!(inspector_rail)).set_visible(
-            cx,
-            !focused && (!self.compact_layout || self.compact_inspector_open),
-        );
+        let rail_shown = !focused
+            && self.view_mode != ViewMode::Estate
+            && !(self.compact_layout && self.compact_inspector_open);
+        let inspector_shown = !focused && (!self.compact_layout || self.compact_inspector_open);
+        self.ui
+            .widget(cx, ids!(facet_rail))
+            .set_visible(cx, rail_shown);
+        self.ui
+            .widget(cx, ids!(inspector_rail))
+            .set_visible(cx, inspector_shown);
+        // A hidden rail folds its split pane away, so the centre takes the room and the
+        // bar does not keep a gap for it.
+        self.fold_rail_panes(cx, rail_shown, inspector_shown);
         let details_toggle = self.ui.button(cx, ids!(details_toggle));
         details_toggle.set_visible(cx, inventory_view && self.compact_layout && !focused);
         details_toggle.set_text(
@@ -154,7 +185,67 @@ impl App {
             .set_visible(cx, !focused);
     }
 
+    /// Folds the facet rail's split pane (A) or the inspector's (B) when that rail is
+    /// hidden, and opens them again when it is shown.
+    fn fold_rail_panes(&self, cx: &mut Cx, rail_shown: bool, inspector_shown: bool) {
+        let rail_fold = if rail_shown {
+            SplitterCollapse::None
+        } else {
+            SplitterCollapse::A
+        };
+        let inspector_fold = if inspector_shown {
+            SplitterCollapse::None
+        } else {
+            SplitterCollapse::B
+        };
+        if let Some(mut split) = self
+            .ui
+            .widget(cx, ids!(rail_split))
+            .borrow_mut::<Splitter>()
+        {
+            split.set_collapse(cx, rail_fold);
+        }
+        if let Some(mut split) = self
+            .ui
+            .widget(cx, ids!(inspector_split))
+            .borrow_mut::<Splitter>()
+        {
+            split.set_collapse(cx, inspector_fold);
+        }
+    }
+
+    /// Opens the shared tip over a rail row or an inspector value whose text may be cut short,
+    /// and closes it when the pointer leaves.
+    fn handle_hover_tips(&mut self, cx: &mut Cx, actions: &Actions) {
+        let tips = RAIL_TIPS
+            .into_iter()
+            .map(|(row, text)| (row, text, TooltipPosition::Right))
+            .chain(
+                INSPECTOR_TIPS
+                    .into_iter()
+                    .map(|(row, text)| (row, text, TooltipPosition::Left)),
+            );
+        for (row_id, text_id, side) in tips {
+            let row = self.ui.view(cx, row_id);
+            if row.finger_hover_in(actions).is_some() {
+                let text = self.ui.widget(cx, text_id).text();
+                let request = match crate::tips::group_tip(&[text.as_str()]) {
+                    Some(tip) => TipRequest::Show {
+                        rect: row.area().rect(cx),
+                        text: tip,
+                        side,
+                    },
+                    None => TipRequest::Hide,
+                };
+                self.apply_tip(cx, request);
+            } else if row.finger_hover_out(actions).is_some() {
+                self.apply_tip(cx, TipRequest::Hide);
+            }
+        }
+    }
+
     pub(super) fn handle_workspace_navigation(&mut self, cx: &mut Cx, actions: &Actions) {
+        self.handle_hover_tips(cx, actions);
         if self.ui.button(cx, ids!(details_toggle)).clicked(actions) {
             self.compact_inspector_open = !self.compact_inspector_open;
             self.workspace_chrome_state = None;
@@ -272,7 +363,7 @@ impl App {
             }
             ViewMode::Estate => self.sync_estate_map(cx),
             ViewMode::Overview => self.activate_overview(cx),
-            ViewMode::Graph | ViewMode::Table => {}
+            ViewMode::Graph | ViewMode::Table | ViewMode::Ontology => {}
         }
     }
 
@@ -355,6 +446,7 @@ impl App {
             ViewMode::Estate => self.handle_estate_actions(cx, actions),
             ViewMode::Overview => self.handle_overview_actions(cx, actions),
             ViewMode::Table => self.handle_table_export(cx, actions),
+            ViewMode::Ontology => {}
         }
     }
 

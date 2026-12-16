@@ -26,6 +26,7 @@ use makepad_widgets::*;
 use crate::dag::motion::{Fade, MAX_STEP};
 use crate::dag::view::f32_of;
 use crate::data::{Data, Filter, Row};
+use crate::tips::TipRequest;
 use glide::{glide, place_bar};
 use sort::sorted_order;
 
@@ -261,6 +262,9 @@ pub struct ResourceTable {
     hover_rect: Option<Rect>,
     #[rust]
     hover_fade: Fade,
+    /// A tip change from the last hover, for the app to apply once it reads the actions.
+    #[rust]
+    pending_tip: Option<TipRequest>,
     #[rust]
     next_frame: NextFrame,
     #[rust]
@@ -451,16 +455,39 @@ impl ResourceTable {
             let head = item.view(cx, ids!(row_head));
             if head.finger_hover_in(actions).is_some() && self.hover != Some(index) {
                 self.set_hover(Some(index));
+                self.pending_tip = Some(match self.row_tip(index) {
+                    Some(text) => TipRequest::Show {
+                        rect: head.area().rect(cx),
+                        text,
+                        side: TooltipPosition::Bottom,
+                    },
+                    None => TipRequest::Hide,
+                });
                 changed = true;
             }
             if head.finger_hover_out(actions).is_some() && self.hover == Some(index) {
                 self.set_hover(None);
+                self.pending_tip = Some(TipRequest::Hide);
                 changed = true;
             }
         }
         if changed {
             self.view.redraw(cx);
         }
+    }
+
+    /// The full name, id and kind of a row when the table may have cut one of them short.
+    fn row_tip(&self, index: usize) -> Option<String> {
+        let row = self.display_row(index)?;
+        let mut kind = String::new();
+        cmdb_ui::naming::write_friendly_kind(&row.kind, &mut kind);
+        let name = cmdb_ui::naming::short_name(&row.name, &row.id);
+        crate::tips::group_tip(&[name, row.id.as_str(), kind.as_str()])
+    }
+
+    /// The tip the last hover asked for, if any; the app applies it once.
+    pub(crate) fn take_tip(&mut self) -> Option<TipRequest> {
+        self.pending_tip.take()
     }
 
     /// Sets the hovered row; the sheen fades toward it (snapping under reduced motion).

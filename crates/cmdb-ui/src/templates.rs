@@ -403,11 +403,19 @@ script_mod! {
         width: Fill height: Fit
         flow: Down spacing: theme.space_2
         padding: Inset{top: theme.space_2}
-        detail_name := Label{width: Fill height: Fit max_lines: 2 text_overflow: Ellipsis text: "" draw_text.color: theme.color_white draw_text.text_style: theme.font_title_s}
+        // The block takes the pointer so a long name can show its full text in a tip.
+        detail_name_block := View{
+            width: Fill height: Fit cursor: MouseCursor.Default
+            detail_name := Label{width: Fill height: Fit max_lines: 2 text_overflow: Ellipsis text: "" draw_text.color: theme.color_white draw_text.text_style: theme.font_title_s}
+        }
         View{
             width: Fill height: Fit flow: Right spacing: 8
             copy_resource_id := mod.widgets.InspectorAction{text: "Copy ID"}
-            open_resource_graph := mod.widgets.InspectorAction{text: "Relationships"}
+            open_resource_graph := mod.widgets.InspectorAction{
+                text: "Relationships"
+                icon_walk: Walk{width: 12. height: 12.}
+                draw_icon +: {svg: crate_resource("makepad_widgets:resources/icons/tab_tree.svg")}
+            }
         }
         View{
             width: Fill height: Fit flow: Down spacing: 1
@@ -445,8 +453,8 @@ script_mod! {
             // Two lines, so the relative age after the instant is not ellipsized away.
             detail_last_changed := mod.widgets.FieldValue{text: "" max_lines: 2}
         }
-        View{
-            width: Fill height: Fit flow: Down spacing: 1
+        detail_hash_block := View{
+            width: Fill height: Fit flow: Down spacing: 1 cursor: MouseCursor.Default
             mod.widgets.FieldKey{text: "CONTENT HASH"}
             detail_hash := mod.widgets.FieldValue{text: ""}
         }

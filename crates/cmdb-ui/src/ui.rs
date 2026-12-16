@@ -33,34 +33,47 @@ script_mod! {
 
 
                     CachedView{width: Fill height: 68
-                        SolidView{
-                            width: Fill height: 68
-                            flow: Right spacing: 16
-                            align: Align{y: 0.5}
-                            padding: Inset{left: 26 right: 26}
-                            draw_bg.color: mod.tokens.surface_03
-                            RoundedView{
-                                width: 34 height: 34 align: Align{x: 0.5 y: 0.5}
-                                draw_bg.color: mod.tokens.surface_32
-                                draw_bg.border_radius: 10
-                                Label{text: "A" draw_text.color: mod.tokens.text_44 draw_text.text_style: theme.font_bold}
+                        // The top bar is a Toolbar: brand at the leading edge, the view
+                        // tabs in the middle, the fleet status at the trailing edge.
+                        AppBar{
+                            width: Fill height: 68 bar_height: 68
+                            padding: Inset{left: 26 right: 26 top: 0 bottom: 0}
+                            gap: 16
+                            draw_bg +: {
+                                color: mod.tokens.surface_03
+                                color_raised: mod.tokens.surface_03
                             }
-                            Label{
+                            leading: View{
                                 width: Fit height: Fit
-                                text: "AWS Inventory"
-                                draw_text.color: mod.tokens.text_47
-                                draw_text.text_style: theme.font_bold{font_size: 15}
+                                flow: Right spacing: 16
+                                align: Align{y: 0.5}
+                                RoundedView{
+                                    width: 34 height: 34 align: Align{x: 0.5 y: 0.5}
+                                    draw_bg.color: mod.tokens.surface_32
+                                    draw_bg.border_radius: 10
+                                    Label{text: "A" draw_text.color: mod.tokens.text_44 draw_text.text_style: theme.font_bold}
+                                }
+                                Label{
+                                    width: Fit height: Fit
+                                    text: "AWS Inventory"
+                                    draw_text.color: mod.tokens.text_47
+                                    draw_text.text_style: theme.font_bold{font_size: 15}
+                                }
+                                View{width: 1 height: 24 show_bg: true draw_bg.color: mod.tokens.surface_30}
                             }
-                            View{width: 1 height: 24 show_bg: true draw_bg.color: mod.tokens.surface_30}
-                            View{
+                            center: View{
                                 width: Fit height: Fit flow: Right spacing: 4
                                 table_tab := WorkspaceTab{text: "Inventory"}
                                 estate_tab := WorkspaceTab{text: "Estate"}
                                 overview_tab := WorkspaceTab{text: "Overview"}
+                                ontology_tab := WorkspaceTab{text: "Ontology"}
                             }
-                            Filler{}
-                            collection_status := ViewTab{text: "Collection status"}
-                            summary := Label{visible: false text: ""}
+                            trailing: View{
+                                width: Fit height: Fit flow: Right spacing: 4
+                                align: Align{y: 0.5}
+                                collection_status := ViewTab{text: "Collection status"}
+                                summary := Label{visible: false text: ""}
+                            }
                         }
                     }
                     scene_motion := SolidView{width: Fill height: 2 draw_bg.color: mod.tokens.surface_25}
@@ -86,6 +99,18 @@ script_mod! {
                         visible: false
                         saved_panel := mod.widgets.WorkflowPanel{}
                     }
+                    // Task 8 fills this with the schema map and the resource explorer.
+                    ontology_workspace := View{
+                        width: Fill height: Fill
+                        visible: false
+                        align: Align{x: 0.5 y: 0.5}
+                        ontology_placeholder := Label{
+                            width: Fit height: Fit
+                            text: "Ontology loads here"
+                            draw_text.color: mod.tokens.text_29
+                            draw_text.text_style: theme.font_body_s
+                        }
+                    }
                     inventory_workspace := View{
                         width: Fill height: Fill
                         flow: Down spacing: 0
@@ -95,8 +120,27 @@ script_mod! {
                         flow: Right spacing: 0
 
 
+                        // Two nested splits: the facet rail | (centre | inspector). Each pane
+                        // keeps its floor as a law; the rails fold through set_collapse.
+                        rail_split := mod.widgets.Sash{
+                        width: Fill height: Fill
+                        align: FromA(192.)
+                        exact_floors: true
+                        bar_reopens: false
+                        size: 6.0
+                        min_vertical: 150.
+                        max_vertical: 540.
+                        draw_bg +: {
+                            color: mod.tokens.surface_30
+                            color_hover: mod.tokens.border_15
+                            color_drag: mod.tokens.accent
+                            color_focus: mod.tokens.accent
+                            color_bg: mod.tokens.surface_app
+                        }
+                        a: View{
+                        width: Fill height: Fill
                         facet_rail := SolidView{
-                            width: 192 height: Fill
+                            width: Fill height: Fill
                             flow: Down spacing: theme.space_1
                             padding: Inset{left: 20, right: 16, top: 18, bottom: 18}
                             draw_bg.color: mod.tokens.surface_rail
@@ -111,17 +155,17 @@ script_mod! {
                             View{width: Fill height: theme.space_2}
                             account_heading := SectionLabel{text: "ACCOUNTS"}
                             account_option_0_row := View{
-                                width: Fill height: 26 flow: Right spacing: 4 align: Align{y: 0.5}
+                                width: Fill height: 26 flow: Right spacing: 4 align: Align{y: 0.5} cursor: MouseCursor.Hand
                                 View{width: 3 height: 18 prod_mark := RailMark{}}
                                 prod_button := FilterChip{text: "prod"}
                             }
                             account_option_1_row := View{
-                                width: Fill height: 26 flow: Right spacing: 4 align: Align{y: 0.5}
+                                width: Fill height: 26 flow: Right spacing: 4 align: Align{y: 0.5} cursor: MouseCursor.Hand
                                 View{width: 3 height: 18 staging_mark := RailMark{}}
                                 staging_button := FilterChip{text: "staging"}
                             }
                             account_option_2_row := View{
-                                width: Fill height: 26 flow: Right spacing: 4 align: Align{y: 0.5}
+                                width: Fill height: 26 flow: Right spacing: 4 align: Align{y: 0.5} cursor: MouseCursor.Hand
                                 View{width: 3 height: 18 sandbox_mark := RailMark{}}
                                 sandbox_button := FilterChip{text: "sandbox"}
                             }
@@ -129,12 +173,12 @@ script_mod! {
                             View{width: Fill height: theme.space_2}
                             region_heading := SectionLabel{text: "REGIONS"}
                             region_option_0_row := View{
-                                width: Fill height: 26 flow: Right spacing: 4 align: Align{y: 0.5}
+                                width: Fill height: 26 flow: Right spacing: 4 align: Align{y: 0.5} cursor: MouseCursor.Hand
                                 View{width: 3 height: 18 useast_mark := RailMark{}}
                                 useast_button := FilterChip{text: "us-east-1"}
                             }
                             region_option_1_row := View{
-                                width: Fill height: 26 flow: Right spacing: 4 align: Align{y: 0.5}
+                                width: Fill height: 26 flow: Right spacing: 4 align: Align{y: 0.5} cursor: MouseCursor.Hand
                                 View{width: 3 height: 18 euwest_mark := RailMark{}}
                                 euwest_button := FilterChip{text: "eu-west-1"}
                             }
@@ -142,22 +186,22 @@ script_mod! {
                             View{width: Fill height: theme.space_2}
                             kind_heading := SectionLabel{text: "KINDS"}
                             kind_option_0_row := View{
-                                width: Fill height: 26 flow: Right spacing: 4 align: Align{y: 0.5}
+                                width: Fill height: 26 flow: Right spacing: 4 align: Align{y: 0.5} cursor: MouseCursor.Hand
                                 View{width: 3 height: 18 ec2_mark := RailMark{}}
                                 ec2_button := FilterChip{text: "ec2"}
                             }
                             kind_option_1_row := View{
-                                width: Fill height: 26 flow: Right spacing: 4 align: Align{y: 0.5}
+                                width: Fill height: 26 flow: Right spacing: 4 align: Align{y: 0.5} cursor: MouseCursor.Hand
                                 View{width: 3 height: 18 s3_mark := RailMark{}}
                                 s3_button := FilterChip{text: "s3"}
                             }
                             kind_option_2_row := View{
-                                width: Fill height: 26 flow: Right spacing: 4 align: Align{y: 0.5}
+                                width: Fill height: 26 flow: Right spacing: 4 align: Align{y: 0.5} cursor: MouseCursor.Hand
                                 View{width: 3 height: 18 rds_mark := RailMark{}}
                                 rds_button := FilterChip{text: "rds"}
                             }
                             kind_option_3_row := View{
-                                width: Fill height: 26 flow: Right spacing: 4 align: Align{y: 0.5}
+                                width: Fill height: 26 flow: Right spacing: 4 align: Align{y: 0.5} cursor: MouseCursor.Hand
                                 View{width: 3 height: 18 lambda_mark := RailMark{}}
                                 lambda_button := FilterChip{text: "lambda"}
                             }
@@ -203,9 +247,25 @@ script_mod! {
                                 draw_text.text_style: theme.font_body_s
                             }
                         }
-
-
-                        SolidView{
+                        }
+                        b: View{
+                        width: Fill height: Fill
+                        inspector_split := mod.widgets.Sash{
+                        width: Fill height: Fill
+                        align: FromB(260.)
+                        exact_floors: true
+                        bar_reopens: false
+                        size: 6.0
+                        min_vertical: 320.
+                        max_vertical: 220.
+                        draw_bg +: {
+                            color: mod.tokens.surface_30
+                            color_hover: mod.tokens.border_15
+                            color_drag: mod.tokens.accent
+                            color_focus: mod.tokens.accent
+                            color_bg: mod.tokens.surface_app
+                        }
+                        a: SolidView{
                             width: Fill height: Fill
                             flow: Down spacing: 0
                             draw_bg.color: mod.tokens.surface_app
@@ -305,8 +365,15 @@ script_mod! {
                                                 width: Fit height: Fit
                                                 flow: Right spacing: 8
                                                 align: Align{y: 0.5}
-                                                map_back := mod.widgets.InspectorAction{text: "Back"}
-                                                map_direction := mod.widgets.InspectorAction{text: "All directions"}
+                                                map_back := mod.widgets.InspectorAction{
+                                    text: "Back"
+                                    icon_walk: Walk{width: 12. height: 12.}
+                                    draw_icon +: {svg: crate_resource("makepad_widgets:resources/icons/back.svg")}
+                                }
+                                                map_direction := mod.widgets.Select{
+                                                    options: ["All directions", "Incoming", "Outgoing"]
+                                                    placeholder: "All directions"
+                                                }
                                                 map_relation := mod.widgets.FilterInput{width: 220 height: 30 empty_text: "Filter relationship"}
                                             }
                                             fit_graph := mod.widgets.InspectorAction{text: "Fit"}
@@ -392,10 +459,10 @@ script_mod! {
                                 }
                             }
                         }
-
-
+                        b: View{
+                        width: Fill height: Fill
                         inspector_rail := SolidView{
-                            width: 260 height: Fill
+                            width: Fill height: Fill
                             flow: Down spacing: theme.space_2
                             padding: Inset{left: 22, right: 22, top: 26, bottom: 18}
                             draw_bg.color: mod.tokens.surface_rail
@@ -432,7 +499,21 @@ script_mod! {
                                 }
                             }
                         }
+                        }
+                        }
+                        }
+                        }
                     }
+                    }
+                    // The floating layers, last in the body so they draw over every pane. The
+                    // host takes no room in the body's layout.
+                    overlays := mod.widgets.OverlayLayers{
+                        menus := mod.widgets.MenuLayer{}
+                        // The one hover tip for ellipsized text; it hides itself on scroll and click.
+                        hover_tip := mod.widgets.CalloutTooltip{
+                            text_color: mod.tokens.white
+                            bg_color: mod.tokens.surface_32
+                        }
                     }
                 }
             }

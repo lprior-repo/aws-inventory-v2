@@ -165,6 +165,7 @@ impl App {
             PaletteAction::GoInventory => self.set_view_mode(cx, ViewMode::Table),
             PaletteAction::GoEstate => self.set_view_mode(cx, ViewMode::Estate),
             PaletteAction::GoOverview => self.set_view_mode(cx, ViewMode::Overview),
+            PaletteAction::GoOntology => self.set_view_mode(cx, ViewMode::Ontology),
             PaletteAction::GoCollectionStatus => self.set_view_mode(cx, ViewMode::Fleet),
             PaletteAction::GoSavedViews => self.set_view_mode(cx, ViewMode::Saved),
             PaletteAction::Refresh => self.request_page(cx),
