@@ -24,6 +24,7 @@ enum ViewMode {
     Fleet,
     Investigation,
     Saved,
+    Overview,
 }
 
 #[derive(Script, ScriptHook)]
@@ -251,6 +252,9 @@ impl App {
                     .table(cx)
                     .borrow_mut::<ResourceTable>()
                     .is_some_and(|mut table| table.apply_more(cx, &filter, rows, has_more, error));
+                if accepted {
+                    self.sync_overview_rows(cx);
+                }
                 if accepted && succeeded {
                     self.request_more(cx);
                 }
@@ -297,6 +301,7 @@ impl App {
         if matches!(self.view_mode, ViewMode::Investigation | ViewMode::Saved) {
             self.activate_workspace(cx);
         }
+        self.sync_overview_rows(cx);
         match error {
             Some(error) => {
                 self.apply_graph_event(

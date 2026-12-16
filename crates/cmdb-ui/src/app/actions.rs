@@ -148,6 +148,13 @@ impl App {
             {
                 operations.set_reduced_motion(cx, reduced);
             }
+            if let Some(mut overview) = self
+                .ui
+                .widget(cx, ids!(overview_panel))
+                .borrow_mut::<crate::overview::OverviewPanel>()
+            {
+                overview.set_reduced_motion(cx, reduced);
+            }
         }
         if self
             .ui
@@ -382,6 +389,7 @@ impl AppMain for App {
         crate::table::script_mod(vm);
         crate::dag::script_mod(vm);
         crate::operations::script_mod(vm);
+        crate::overview::script_mod(vm);
         crate::investigate::script_mod(vm);
         crate::workflows::script_mod(vm);
         if !vm.is_reload() {

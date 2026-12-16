@@ -32,3 +32,10 @@ expect_text path=table_empty_title "No resources match"
 snapshot polish-changed
 click path=changed_any
 expect_text path=table_status "1,206 deployed"
+click path=overview_tab
+expect_text path=overview_total "1,206"
+sleep_frames 60
+snapshot polish-overview
+click path=overview_kind_0
+expect_text path=inventory_workspace_title "Inventory"
+click path=all_button

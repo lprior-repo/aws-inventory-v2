@@ -3,6 +3,7 @@ use crate::dag::estate::{EstateMap, EstateMapAction, EstateState};
 use crate::data::Row;
 use crate::investigate::InvestigationPanel;
 use crate::operations::{OperationsAction, OperationsPanel};
+use crate::overview::{OverviewAction, OverviewPanel};
 use crate::topology_path::Endpoint;
 use crate::workflows::{WorkflowAction, WorkflowPanel};
 use inventory_read::model::GraphNode;
@@ -10,9 +11,10 @@ use inventory_read::model::GraphNode;
 pub(super) const COMPACT_INSPECTOR_BREAKPOINT: f64 = 1_100.0;
 
 /// Each top-bar control with the view it opens and its widget path.
-const TOP_CONTROLS: [(TopControl, ViewMode, &[LiveId]); 3] = [
+const TOP_CONTROLS: [(TopControl, ViewMode, &[LiveId]); 4] = [
     (TopControl::Inventory, ViewMode::Table, ids!(table_tab)),
     (TopControl::Estate, ViewMode::Estate, ids!(estate_tab)),
+    (TopControl::Overview, ViewMode::Overview, ids!(overview_tab)),
     (
         TopControl::CollectionStatus,
         ViewMode::Fleet,
@@ -25,6 +27,7 @@ const TOP_CONTROLS: [(TopControl, ViewMode, &[LiveId]); 3] = [
 pub(super) enum TopControl {
     Inventory,
     Estate,
+    Overview,
     CollectionStatus,
 }
 
@@ -36,6 +39,7 @@ pub(super) fn active_top_control(mode: ViewMode) -> TopControl {
             TopControl::Inventory
         }
         ViewMode::Estate => TopControl::Estate,
+        ViewMode::Overview => TopControl::Overview,
         ViewMode::Fleet => TopControl::CollectionStatus,
     }
 }
@@ -82,6 +86,10 @@ impl App {
                 ),
             ),
             (ids!(ops_workspace), self.view_mode == ViewMode::Fleet),
+            (
+                ids!(overview_workspace),
+                self.view_mode == ViewMode::Overview,
+            ),
             (
                 ids!(investigation_workspace),
                 self.view_mode == ViewMode::Investigation,
@@ -263,6 +271,7 @@ impl App {
                 }
             }
             ViewMode::Estate => self.sync_estate_map(cx),
+            ViewMode::Overview => self.activate_overview(cx),
             ViewMode::Graph | ViewMode::Table => {}
         }
     }
@@ -275,6 +284,7 @@ impl App {
         {
             panel.poll(cx);
         }
+        self.sync_overview_isolated(cx);
         let path_completed = self.topology_path.poll();
         let impact_completed = self.topology_impact.poll();
         if path_completed {
@@ -343,6 +353,7 @@ impl App {
             }
             ViewMode::Investigation => self.open_comparison_path(cx, actions),
             ViewMode::Estate => self.handle_estate_actions(cx, actions),
+            ViewMode::Overview => self.handle_overview_actions(cx, actions),
             ViewMode::Table => self.handle_table_export(cx, actions),
         }
     }
@@ -623,6 +634,73 @@ impl App {
             self.topology_path
                 .launch(&mut self.topology_worker, database, self.signal.clone());
         }
+    }
+
+    /// Shows the loaded rows on the Overview and grows its bars.
+    fn activate_overview(&mut self, cx: &mut Cx) {
+        let now = crate::table::now_ms();
+        let table = self.table(cx);
+        if let (Some(table), Some(mut panel)) = (
+            table.borrow::<ResourceTable>(),
+            self.ui
+                .widget(cx, ids!(overview_panel))
+                .borrow_mut::<OverviewPanel>(),
+        ) {
+            panel.show(cx, table.loaded_rows(), now);
+        }
+        self.sync_overview_isolated(cx);
+    }
+
+    /// Hands the loaded rows to the Overview after a page or snapshot lands.
+    pub(super) fn sync_overview_rows(&self, cx: &mut Cx) {
+        let now = crate::table::now_ms();
+        let table = self.table(cx);
+        let Some(table) = table.borrow::<ResourceTable>() else {
+            return;
+        };
+        if let Some(mut panel) = self
+            .ui
+            .widget(cx, ids!(overview_panel))
+            .borrow_mut::<OverviewPanel>()
+        {
+            panel.set_rows(cx, table.loaded_rows(), now);
+        }
+    }
+
+    /// Copies the Collection status isolated count to the Overview card.
+    fn sync_overview_isolated(&self, cx: &mut Cx) {
+        let isolated = self
+            .ui
+            .widget(cx, ids!(ops_panel))
+            .borrow::<OperationsPanel>()
+            .and_then(|panel| panel.isolated_resources());
+        if let Some(mut panel) = self
+            .ui
+            .widget(cx, ids!(overview_panel))
+            .borrow_mut::<OverviewPanel>()
+        {
+            panel.set_isolated(cx, isolated);
+        }
+    }
+
+    /// A drill-down row applies its account, region or kind to the current
+    /// inventory filter and opens Inventory, as the inspector links do.
+    fn handle_overview_actions(&mut self, cx: &mut Cx, actions: &Actions) {
+        let action = self
+            .ui
+            .widget(cx, ids!(overview_panel))
+            .borrow_mut::<OverviewPanel>()
+            .and_then(|mut panel| panel.handle_actions(cx, actions));
+        let Some(action) = action else {
+            return;
+        };
+        let mut filter = self.filter(cx);
+        match action {
+            OverviewAction::Account(value) => filter.account = Some(value),
+            OverviewAction::Region(value) => filter.region = Some(value),
+            OverviewAction::Kind(value) => filter.kind = Some(value),
+        }
+        self.open_inventory_filter(cx, filter);
     }
 
     fn handle_fleet_actions(&mut self, cx: &mut Cx, actions: &Actions) {

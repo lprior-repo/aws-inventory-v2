@@ -13,7 +13,9 @@ pub(crate) use sort::{SortDir, SortKey, header_label, next_sort};
 
 use facet_rank::FacetRank;
 
-use age::{AgeBucket, changed_positions, row_bucket};
+use age::changed_positions;
+pub(crate) use age::{AgeBucket, row_bucket};
+pub(crate) use badge::badge_colour;
 use state::{
     apply_filter_enqueue_result, apply_graph_data, apply_selection_enqueue_result,
     apply_snapshot_data,

@@ -414,6 +414,13 @@ impl OperationsPanel {
         }
     }
 
+    /// The isolated-record count of the loaded report, `None` before one arrives.
+    pub fn isolated_resources(&self) -> Option<u64> {
+        self.report
+            .as_ref()
+            .map(|report| report.lod.isolated_resources)
+    }
+
     /// Drain a completed background report. Call from the app's timer poll as
     /// well as the widget signal handler so hidden workspace panels can finish.
     pub fn poll(&mut self, cx: &mut Cx) {

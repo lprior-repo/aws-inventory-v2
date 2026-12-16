@@ -482,9 +482,10 @@ fn given_no_loaded_rows_when_they_are_exported_then_the_panel_says_so() -> TestR
 
 #[test]
 fn given_each_view_mode_when_tabs_are_styled_then_exactly_one_top_control_is_active() {
-    const CONTROLS: [TopControl; 3] = [
+    const CONTROLS: [TopControl; 4] = [
         TopControl::Inventory,
         TopControl::Estate,
+        TopControl::Overview,
         TopControl::CollectionStatus,
     ];
     let expected = [
@@ -493,6 +494,7 @@ fn given_each_view_mode_when_tabs_are_styled_then_exactly_one_top_control_is_act
         (ViewMode::Investigation, TopControl::Inventory),
         (ViewMode::Saved, TopControl::Inventory),
         (ViewMode::Estate, TopControl::Estate),
+        (ViewMode::Overview, TopControl::Overview),
         (ViewMode::Fleet, TopControl::CollectionStatus),
     ];
     for (mode, control) in expected {

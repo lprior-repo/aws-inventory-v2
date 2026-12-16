@@ -56,6 +56,7 @@ script_mod! {
                                 width: Fit height: Fit flow: Right spacing: 4
                                 table_tab := WorkspaceTab{text: "Inventory"}
                                 estate_tab := WorkspaceTab{text: "Estate"}
+                                overview_tab := WorkspaceTab{text: "Overview"}
                             }
                             Filler{}
                             collection_status := ViewTab{text: "Collection status"}
@@ -68,6 +69,11 @@ script_mod! {
                         width: Fill height: Fill
                         visible: false
                         ops_panel := mod.widgets.OperationsPanel{}
+                    }
+                    overview_workspace := View{
+                        width: Fill height: Fill
+                        visible: false
+                        overview_panel := mod.widgets.OverviewPanel{}
                     }
                     investigation_workspace := View{
                         width: Fill height: Fill
