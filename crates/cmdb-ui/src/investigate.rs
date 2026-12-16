@@ -318,6 +318,12 @@ impl InvestigationPanel {
                 self.expanded.insert(prefix.to_owned());
             }
         }
+        if search_hides_path(self.record.as_ref(), &self.search, &self.expanded, &path) {
+            self.search.clear();
+            self.view
+                .text_input(cx, ids!(record_search))
+                .set_text(cx, "");
+        }
         self.rebuild_rows();
         self.sync_labels(cx);
         self.view.redraw(cx);
@@ -738,5 +744,78 @@ impl Widget for InvestigationPanel {
         if matches!(event, Event::Signal) {
             self.poll(cx);
         }
+    }
+}
+
+/// Whether the active search hides the row at `path`. Revealing a difference
+/// clears the search in that case, so the difference stays selected.
+fn search_hides_path(
+    record: Option<&InvestigationRecord>,
+    search: &str,
+    expanded: &BTreeSet<String>,
+    path: &str,
+) -> bool {
+    if search.trim().is_empty() {
+        return false;
+    }
+    record.is_some_and(|record| {
+        !record
+            .visible_nodes(search, expanded)
+            .iter()
+            .any(|row| row.path == path)
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::investigate::fields::FieldLabels;
+    use inventory_core::record::{Key, Value};
+    use std::collections::BTreeMap;
+    use std::sync::Arc;
+
+    type TestResult<T = ()> = Result<T, Box<dyn std::error::Error>>;
+
+    fn record() -> InvestigationRecord {
+        InvestigationRecord {
+            account: "account".to_owned(),
+            region: "region".to_owned(),
+            kind: "kind".to_owned(),
+            id: "id".to_owned(),
+            name: None,
+            content_hash: String::new(),
+            record_bytes: 0,
+            first_seen_ms: 0,
+            last_changed_ms: 0,
+            value: Some(Value::Map(BTreeMap::from([
+                (Key::Name("count".to_owned()), Value::Int(3)),
+                (Key::Name("gone".to_owned()), Value::Bool(true)),
+            ]))),
+            fields: FieldLabels::Unavailable(Arc::from("test catalog")),
+        }
+    }
+
+    #[test]
+    fn given_an_active_search_when_a_hidden_difference_is_selected_then_the_search_is_cleared_and_the_difference_stays_selected()
+    -> TestResult {
+        let record = record();
+        let expanded = BTreeSet::from(["$".to_owned()]);
+        let path = record
+            .visible_nodes("", &expanded)
+            .iter()
+            .find(|row| row.path.ends_with("gone"))
+            .map(|row| row.path.clone())
+            .ok_or("the record has no gone row")?;
+
+        assert!(search_hides_path(Some(&record), "count", &expanded, &path));
+        assert!(!search_hides_path(Some(&record), "", &expanded, &path));
+        assert!(!search_hides_path(Some(&record), "gone", &expanded, &path));
+        assert!(
+            record
+                .visible_nodes("", &expanded)
+                .iter()
+                .any(|row| row.path == path)
+        );
+        Ok(())
     }
 }

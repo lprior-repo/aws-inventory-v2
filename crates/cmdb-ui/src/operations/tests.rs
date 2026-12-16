@@ -311,6 +311,20 @@ mod native_frame {
             )
         }
 
+        fn footprint(&mut self) -> [String; 5] {
+            let panel = self.root.borrow_mut::<OperationsPanel>().expect("panel");
+            [
+                panel.view.label(&mut self.cx, ids!(ops_resources)).text(),
+                panel
+                    .view
+                    .label(&mut self.cx, ids!(ops_accounts_regions))
+                    .text(),
+                panel.view.label(&mut self.cx, ids!(ops_edges)).text(),
+                panel.view.label(&mut self.cx, ids!(ops_connected)).text(),
+                panel.view.label(&mut self.cx, ids!(ops_isolated)).text(),
+            ]
+        }
+
         fn key(&mut self, down: bool) -> Option<OperationsAction> {
             let key = KeyEvent {
                 key_code: KeyCode::Space,
@@ -572,6 +586,45 @@ mod native_frame {
         let (shown, center) = ui.shown();
         assert_eq!(shown, A_LABEL);
         assert_eq!(ui.click(center), None);
+    }
+
+    #[test]
+    fn given_a_new_database_when_set_then_stored_record_figures_are_cleared() {
+        let (mut a, _) = styled_row(A);
+        a.counts.resources = 1_201;
+        a.counts.accounts = 3;
+        a.counts.regions = 2;
+        a.lod.edges = 900;
+        a.lod.connected_resources = 800;
+        a.lod.isolated_resources = 401;
+        let mut ui = Scene::new();
+        ui.apply(1, Ok(a));
+        ui.draw();
+        let loaded = ui.footprint();
+        assert_eq!(loaded[0], "1,201");
+        ui.root
+            .borrow_mut::<OperationsPanel>()
+            .expect("panel")
+            .set_database(&mut ui.cx, Some("postgresql://unused.invalid/other"));
+        ui.draw();
+        assert_eq!(
+            ui.footprint(),
+            [NO_FIGURE, "— / —", NO_FIGURE, NO_FIGURE, NO_FIGURE]
+        );
+    }
+
+    #[test]
+    fn given_first_load_pending_when_synced_then_outcome_counts_show_a_dash_not_zero() {
+        let mut ui = Scene::new();
+        {
+            let mut panel = ui.root.borrow_mut::<OperationsPanel>().expect("panel");
+            panel.sync(&mut ui.cx);
+        }
+        ui.draw();
+        let mut panel = ui.root.borrow_mut::<OperationsPanel>().expect("panel");
+        for id in OUTCOME_COUNTS {
+            assert_eq!(panel.view.label(&mut ui.cx, id).text(), NO_FIGURE);
+        }
     }
 
     #[test]

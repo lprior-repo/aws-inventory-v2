@@ -15,6 +15,8 @@ const SCOPE_LIMIT: usize = 250;
 /// Age threshold for the operator's saved-inventory triage filter.
 const STALE_AGE_MS: i64 = 7 * 24 * 60 * 60 * 1_000;
 const REPORT_TIMEOUT: Duration = Duration::from_secs(20);
+/// Shown in place of a figure that no report has loaded yet.
+const NO_FIGURE: &str = "—";
 const OUTCOME_CARDS: [(OutcomeFilter, &[LiveId]); 6] = [
     (OutcomeFilter::Complete, ids!(outcome_complete)),
     (OutcomeFilter::Partial, ids!(outcome_partial)),
@@ -544,8 +546,11 @@ impl OperationsPanel {
         let selected = self.queue_view.filter;
         let counts = self.report.as_ref().map(|report| report.freshness.counts);
         for ((filter, id), count_id) in OUTCOME_CARDS.into_iter().zip(OUTCOME_COUNTS) {
-            let count = counts.map_or(0, |counts| outcome_count(counts, filter));
-            self.view.label(cx, count_id).set_text(cx, &grouped(count));
+            let count = counts.map_or_else(
+                || NO_FIGURE.to_owned(),
+                |counts| grouped(outcome_count(counts, filter)),
+            );
+            self.view.label(cx, count_id).set_text(cx, &count);
             style_choice(cx, self.view.button(cx, id), filter == selected);
         }
         for (filter, id) in QUEUE_TOGGLES {
@@ -556,29 +561,43 @@ impl OperationsPanel {
             self.view.button(cx, ids!(ops_stale)),
             self.queue_view.stale_only,
         );
-        if let Some(report) = &self.report {
-            self.sync_footprint(cx, report);
-        }
+        self.sync_footprint(cx, self.report.as_ref());
         self.view.redraw(cx);
     }
 
-    fn sync_footprint(&self, cx: &mut Cx, report: &OperationsReport) {
-        self.view
-            .label(cx, ids!(ops_resources))
-            .set_text(cx, &grouped(report.counts.resources));
-        self.view.label(cx, ids!(ops_accounts_regions)).set_text(
-            cx,
-            &format!("{} / {}", report.counts.accounts, report.counts.regions),
+    /// The stored-record figures for `report`, or dashes while no report is
+    /// loaded for the current database.
+    fn sync_footprint(&self, cx: &mut Cx, report: Option<&OperationsReport>) {
+        let resources = report.map_or_else(
+            || NO_FIGURE.to_owned(),
+            |report| grouped(report.counts.resources),
+        );
+        let accounts_regions = report.map_or_else(
+            || format!("{NO_FIGURE} / {NO_FIGURE}"),
+            |report| format!("{} / {}", report.counts.accounts, report.counts.regions),
+        );
+        let edges = report.map_or_else(|| NO_FIGURE.to_owned(), |report| grouped(report.lod.edges));
+        let connected = report.map_or_else(
+            || NO_FIGURE.to_owned(),
+            |report| grouped(report.lod.connected_resources),
+        );
+        let isolated = report.map_or_else(
+            || NO_FIGURE.to_owned(),
+            |report| grouped(report.lod.isolated_resources),
         );
         self.view
-            .label(cx, ids!(ops_edges))
-            .set_text(cx, &grouped(report.lod.edges));
+            .label(cx, ids!(ops_resources))
+            .set_text(cx, &resources);
+        self.view
+            .label(cx, ids!(ops_accounts_regions))
+            .set_text(cx, &accounts_regions);
+        self.view.label(cx, ids!(ops_edges)).set_text(cx, &edges);
         self.view
             .label(cx, ids!(ops_connected))
-            .set_text(cx, &grouped(report.lod.connected_resources));
+            .set_text(cx, &connected);
         self.view
             .label(cx, ids!(ops_isolated))
-            .set_text(cx, &grouped(report.lod.isolated_resources));
+            .set_text(cx, &isolated);
     }
 
     fn draw_queue(&self, cx: &mut Cx2d, list: &mut PortalList) {
