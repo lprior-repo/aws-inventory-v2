@@ -322,6 +322,30 @@ mod tests {
     }
 
     #[test]
+    fn given_graph_under_both_limits_when_noted_then_no_limit_note_is_shown() {
+        assert_eq!(limit_note(10, 100), None);
+    }
+
+    #[test]
+    fn given_drawn_at_the_display_limit_when_noted_then_the_600_note_is_shown() {
+        assert_eq!(limit_note(NODE_LIMIT, 100), Some(DRAWN_LIMIT_NOTE));
+    }
+
+    #[test]
+    fn given_held_at_the_cap_when_noted_then_the_held_note_is_shown() {
+        assert_eq!(
+            limit_note(10, super::super::budget::MAX_HELD),
+            Some(HELD_LIMIT_NOTE)
+        );
+    }
+
+    #[test]
+    fn given_limit_cleared_by_collapsing_when_noted_again_then_the_note_goes() {
+        assert!(limit_note(NODE_LIMIT, 100).is_some());
+        assert_eq!(limit_note(NODE_LIMIT - 1, 100), None);
+    }
+
+    #[test]
     fn given_totals_when_status_worded_then_it_follows_the_brief_template() {
         let totals = Totals {
             resources: 2986,
