@@ -110,10 +110,16 @@ impl App {
         for &(id, column, label) in &SORT_HEADS {
             let mut head = self.ui.button(cx, id);
             head.set_text(cx, label);
-            let (opacity, turn) = caret_pose(column, sort);
-            script_apply_eval!(cx, head, {
-                draw_icon_end +: { opacity: #(opacity) rotation_angle: #(turn) }
-            });
+            let pose = caret_pose(column, sort);
+            if pose.shown {
+                script_apply_eval!(cx, head, {
+                    draw_icon_end +: { color: mod.tokens.accent rotation_angle: #(pose.turn) }
+                });
+            } else {
+                script_apply_eval!(cx, head, {
+                    draw_icon_end +: { color: mod.tokens.transparent }
+                });
+            }
         }
         self.refresh(cx);
     }

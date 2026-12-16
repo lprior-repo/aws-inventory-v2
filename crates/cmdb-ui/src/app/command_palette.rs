@@ -19,6 +19,7 @@ struct PaletteSlotIds {
     row: &'static [LiveId],
     action_icon: &'static [LiveId],
     resource_icon: &'static [LiveId],
+    category: &'static [LiveId],
 }
 
 const PALETTE_SLOTS: [PaletteSlotIds; MAX_ITEMS] = [
@@ -27,48 +28,56 @@ const PALETTE_SLOTS: [PaletteSlotIds; MAX_ITEMS] = [
         row: ids!(palette_row_0),
         action_icon: ids!(palette_row_0_action),
         resource_icon: ids!(palette_row_0_resource),
+        category: ids!(palette_row_0_category),
     },
     PaletteSlotIds {
         slot: ids!(palette_slot_1),
         row: ids!(palette_row_1),
         action_icon: ids!(palette_row_1_action),
         resource_icon: ids!(palette_row_1_resource),
+        category: ids!(palette_row_1_category),
     },
     PaletteSlotIds {
         slot: ids!(palette_slot_2),
         row: ids!(palette_row_2),
         action_icon: ids!(palette_row_2_action),
         resource_icon: ids!(palette_row_2_resource),
+        category: ids!(palette_row_2_category),
     },
     PaletteSlotIds {
         slot: ids!(palette_slot_3),
         row: ids!(palette_row_3),
         action_icon: ids!(palette_row_3_action),
         resource_icon: ids!(palette_row_3_resource),
+        category: ids!(palette_row_3_category),
     },
     PaletteSlotIds {
         slot: ids!(palette_slot_4),
         row: ids!(palette_row_4),
         action_icon: ids!(palette_row_4_action),
         resource_icon: ids!(palette_row_4_resource),
+        category: ids!(palette_row_4_category),
     },
     PaletteSlotIds {
         slot: ids!(palette_slot_5),
         row: ids!(palette_row_5),
         action_icon: ids!(palette_row_5_action),
         resource_icon: ids!(palette_row_5_resource),
+        category: ids!(palette_row_5_category),
     },
     PaletteSlotIds {
         slot: ids!(palette_slot_6),
         row: ids!(palette_row_6),
         action_icon: ids!(palette_row_6_action),
         resource_icon: ids!(palette_row_6_resource),
+        category: ids!(palette_row_6_category),
     },
     PaletteSlotIds {
         slot: ids!(palette_slot_7),
         row: ids!(palette_row_7),
         action_icon: ids!(palette_row_7_action),
         resource_icon: ids!(palette_row_7_resource),
+        category: ids!(palette_row_7_category),
     },
 ];
 
@@ -151,13 +160,26 @@ impl App {
                 let button = self.ui.button(cx, ids.row);
                 button.set_text(cx, &item.label());
                 paint_row(cx, button, slot == self.palette_cursor);
+                self.ui
+                    .label(cx, ids.category)
+                    .set_text(cx, item.category());
                 let is_action = matches!(item, PaletteItem::Action(_));
-                self.ui
-                    .widget(cx, ids.action_icon)
-                    .set_visible(cx, is_action);
-                self.ui
-                    .widget(cx, ids.resource_icon)
-                    .set_visible(cx, !is_action);
+                let action_icon = self.ui.widget(cx, ids.action_icon);
+                let resource_icon = self.ui.widget(cx, ids.resource_icon);
+                action_icon.set_visible(cx, is_action);
+                resource_icon.set_visible(cx, !is_action);
+                // The glyph is muted, or accent on the highlighted row.
+                let selected = slot == self.palette_cursor;
+                let mut glyph = if is_action {
+                    action_icon
+                } else {
+                    resource_icon
+                };
+                if selected {
+                    script_apply_eval!(cx, glyph, {draw_icon +: {color: mod.tokens.accent}});
+                } else {
+                    script_apply_eval!(cx, glyph, {draw_icon +: {color: mod.tokens.text_muted}});
+                }
             }
         }
         let hint = if self.palette_items.is_empty() {

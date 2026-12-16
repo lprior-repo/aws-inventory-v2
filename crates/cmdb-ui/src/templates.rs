@@ -101,8 +101,8 @@ script_mod! {
 
     // Sortable column headings: the column-head type on a flat button. The active
     // column shows its direction as a caret icon after the label (see table/sort.rs
-    // and app/actions.rs): `opacity` hides it on inactive columns and `rotation_angle`
-    // turns the down caret to point up. A header draws no box at all, not even the
+    // and app/actions.rs): a transparent colour hides it on inactive columns, and
+    // `rotation_angle` turns the down caret to point up. A header draws no box at all, not even the
     // keyboard focus ring: focus shows as text.
     mod.widgets.ColumnSort = InventoryButton{
         height: Fit
@@ -110,7 +110,7 @@ script_mod! {
         padding: Inset{left: 0 right: 0 top: 0 bottom: 0}
         align: Align{x: 0.0 y: 0.5}
         label_align: Align{x: 0.0 y: 0.5}
-        icon_end_walk: Walk{width: 9.0 height: 9.0 margin: Inset{left: 5}}
+        icon_end_walk: Walk{width: 12.0 height: 12.0 margin: Inset{left: 5}}
         draw_bg +: {
             pixel: fn() {
                 return vec4(0.0)
@@ -118,8 +118,9 @@ script_mod! {
         }
         draw_icon_end +: {
             svg: crate_resource("self:resources/icons/caret_down.svg")
-            color: mod.tokens.text_muted
-            opacity: 0.0
+            // Hidden by a transparent colour. Opacity is not used: the button's
+            // disabled animator sets icon opacity to 1.0 at startup.
+            color: mod.tokens.transparent
             rotation_angle: instance(0.0)
             transform_svg_point: fn(pos: vec2) -> vec2 {
                 // Turns the caret about its own centre, as the icon-rotated preset does.
@@ -153,7 +154,7 @@ script_mod! {
         draw_icon +: {svg: crate_resource("self:resources/icons/cube.svg")}
     }
     mod.widgets.IconBolt = mod.widgets.AppIcon{
-        draw_icon +: {svg: crate_resource("self:resources/icons/bolt.svg"), color: mod.tokens.accent}
+        draw_icon +: {svg: crate_resource("self:resources/icons/bolt.svg")}
     }
     mod.widgets.IconPin = mod.widgets.AppIcon{
         draw_icon +: {svg: crate_resource("self:resources/icons/pin.svg")}

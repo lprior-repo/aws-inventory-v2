@@ -9,8 +9,9 @@ script_mod! {
     mod.widgets.PaletteRow = mod.widgets.InspectorAction{
         width: Fill height: 34
         align: Align{x: 0.0 y: 0.5}
-        // The left inset leaves room for the glyph that sits over it (see PaletteSlot).
-        padding: Inset{left: 38 right: 12 top: 0 bottom: 0}
+        // The left inset leaves room for the glyph over it, and the right inset for the
+        // category word (see PaletteSlot).
+        padding: Inset{left: 38 right: 84 top: 0 bottom: 0}
         draw_bg +: {
             color: mod.tokens.surface
             color_hover: mod.tokens.surface_hover
@@ -50,41 +51,105 @@ script_mod! {
             palette_row_0 := mod.widgets.PaletteRow{}
             palette_row_0_action := mod.widgets.IconBolt{margin: Inset{left: 13}}
             palette_row_0_resource := mod.widgets.IconCube{margin: Inset{left: 13}}
+            View{
+                width: Fill height: Fill flow: Right align: Align{x: 1.0 y: 0.5} padding: Inset{right: 13}
+                palette_row_0_category := Label{
+                    width: Fit height: Fit text: ""
+                    draw_text.color: mod.tokens.text_subtle
+                    draw_text.text_style: theme.font_body_s
+                }
+            }
         }
         palette_slot_1 := PaletteSlot{
             palette_row_1 := mod.widgets.PaletteRow{}
             palette_row_1_action := mod.widgets.IconBolt{margin: Inset{left: 13}}
             palette_row_1_resource := mod.widgets.IconCube{margin: Inset{left: 13}}
+            View{
+                width: Fill height: Fill flow: Right align: Align{x: 1.0 y: 0.5} padding: Inset{right: 13}
+                palette_row_1_category := Label{
+                    width: Fit height: Fit text: ""
+                    draw_text.color: mod.tokens.text_subtle
+                    draw_text.text_style: theme.font_body_s
+                }
+            }
         }
         palette_slot_2 := PaletteSlot{
             palette_row_2 := mod.widgets.PaletteRow{}
             palette_row_2_action := mod.widgets.IconBolt{margin: Inset{left: 13}}
             palette_row_2_resource := mod.widgets.IconCube{margin: Inset{left: 13}}
+            View{
+                width: Fill height: Fill flow: Right align: Align{x: 1.0 y: 0.5} padding: Inset{right: 13}
+                palette_row_2_category := Label{
+                    width: Fit height: Fit text: ""
+                    draw_text.color: mod.tokens.text_subtle
+                    draw_text.text_style: theme.font_body_s
+                }
+            }
         }
         palette_slot_3 := PaletteSlot{
             palette_row_3 := mod.widgets.PaletteRow{}
             palette_row_3_action := mod.widgets.IconBolt{margin: Inset{left: 13}}
             palette_row_3_resource := mod.widgets.IconCube{margin: Inset{left: 13}}
+            View{
+                width: Fill height: Fill flow: Right align: Align{x: 1.0 y: 0.5} padding: Inset{right: 13}
+                palette_row_3_category := Label{
+                    width: Fit height: Fit text: ""
+                    draw_text.color: mod.tokens.text_subtle
+                    draw_text.text_style: theme.font_body_s
+                }
+            }
         }
         palette_slot_4 := PaletteSlot{
             palette_row_4 := mod.widgets.PaletteRow{}
             palette_row_4_action := mod.widgets.IconBolt{margin: Inset{left: 13}}
             palette_row_4_resource := mod.widgets.IconCube{margin: Inset{left: 13}}
+            View{
+                width: Fill height: Fill flow: Right align: Align{x: 1.0 y: 0.5} padding: Inset{right: 13}
+                palette_row_4_category := Label{
+                    width: Fit height: Fit text: ""
+                    draw_text.color: mod.tokens.text_subtle
+                    draw_text.text_style: theme.font_body_s
+                }
+            }
         }
         palette_slot_5 := PaletteSlot{
             palette_row_5 := mod.widgets.PaletteRow{}
             palette_row_5_action := mod.widgets.IconBolt{margin: Inset{left: 13}}
             palette_row_5_resource := mod.widgets.IconCube{margin: Inset{left: 13}}
+            View{
+                width: Fill height: Fill flow: Right align: Align{x: 1.0 y: 0.5} padding: Inset{right: 13}
+                palette_row_5_category := Label{
+                    width: Fit height: Fit text: ""
+                    draw_text.color: mod.tokens.text_subtle
+                    draw_text.text_style: theme.font_body_s
+                }
+            }
         }
         palette_slot_6 := PaletteSlot{
             palette_row_6 := mod.widgets.PaletteRow{}
             palette_row_6_action := mod.widgets.IconBolt{margin: Inset{left: 13}}
             palette_row_6_resource := mod.widgets.IconCube{margin: Inset{left: 13}}
+            View{
+                width: Fill height: Fill flow: Right align: Align{x: 1.0 y: 0.5} padding: Inset{right: 13}
+                palette_row_6_category := Label{
+                    width: Fit height: Fit text: ""
+                    draw_text.color: mod.tokens.text_subtle
+                    draw_text.text_style: theme.font_body_s
+                }
+            }
         }
         palette_slot_7 := PaletteSlot{
             palette_row_7 := mod.widgets.PaletteRow{}
             palette_row_7_action := mod.widgets.IconBolt{margin: Inset{left: 13}}
             palette_row_7_resource := mod.widgets.IconCube{margin: Inset{left: 13}}
+            View{
+                width: Fill height: Fill flow: Right align: Align{x: 1.0 y: 0.5} padding: Inset{right: 13}
+                palette_row_7_category := Label{
+                    width: Fit height: Fit text: ""
+                    draw_text.color: mod.tokens.text_subtle
+                    draw_text.text_style: theme.font_body_s
+                }
+            }
         }
         palette_hint := Label{
             width: Fill height: Fit

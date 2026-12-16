@@ -38,6 +38,19 @@ impl PaletteAction {
         PaletteAction::FitMap,
     ];
 
+    /// The word a row shows at its right: a view for the Go actions, otherwise an action.
+    pub(crate) fn category(self) -> &'static str {
+        match self {
+            PaletteAction::GoInventory
+            | PaletteAction::GoEstate
+            | PaletteAction::GoOverview
+            | PaletteAction::GoOntology
+            | PaletteAction::GoCollectionStatus
+            | PaletteAction::GoSavedViews => "View",
+            _ => "Action",
+        }
+    }
+
     pub(crate) fn label(self) -> &'static str {
         match self {
             PaletteAction::GoInventory => "Go to Inventory",
@@ -67,6 +80,14 @@ pub(crate) enum PaletteItem {
 }
 
 impl PaletteItem {
+    /// The word the result row shows at its right.
+    pub(crate) fn category(&self) -> &'static str {
+        match self {
+            PaletteItem::Action(action) => action.category(),
+            PaletteItem::Resource { .. } => "Resource",
+        }
+    }
+
     /// The text the result row shows.
     pub(crate) fn label(&self) -> String {
         match self {
@@ -92,6 +113,24 @@ pub(crate) fn retake_palette_focus(open: bool, attempts: u8, input_focused: bool
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn given_a_result_then_its_category_word_names_what_it_is() {
+        assert_eq!(
+            PaletteItem::Action(PaletteAction::GoOverview).category(),
+            "View"
+        );
+        assert_eq!(
+            PaletteItem::Action(PaletteAction::Refresh).category(),
+            "Action"
+        );
+        let resource = PaletteItem::Resource {
+            index: 0,
+            name: "a".to_owned(),
+            id: "i-1".to_owned(),
+        };
+        assert_eq!(resource.category(), "Resource");
+    }
 
     #[test]
     fn given_the_palette_just_opened_without_input_focus_then_the_app_buffers_the_character() {

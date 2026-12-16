@@ -29,13 +29,28 @@ pub(crate) fn next_sort(
     }
 }
 
-/// The pose of a header's caret icon: its opacity (0 hides it) and the turn in radians
-/// that points it up for an ascending sort. Only the active column shows one.
-pub(crate) fn caret_pose(key: SortKey, sort: Option<(SortKey, SortDir)>) -> (f32, f32) {
+/// How a header's caret shows: `shown` only on the active column, and `turn` in radians
+/// so an ascending caret points up.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct CaretPose {
+    pub(crate) shown: bool,
+    pub(crate) turn: f32,
+}
+
+pub(crate) fn caret_pose(key: SortKey, sort: Option<(SortKey, SortDir)>) -> CaretPose {
     match sort {
-        Some((active, SortDir::Asc)) if active == key => (1.0, std::f32::consts::PI),
-        Some((active, SortDir::Desc)) if active == key => (1.0, 0.0),
-        _ => (0.0, 0.0),
+        Some((active, SortDir::Asc)) if active == key => CaretPose {
+            shown: true,
+            turn: std::f32::consts::PI,
+        },
+        Some((active, SortDir::Desc)) if active == key => CaretPose {
+            shown: true,
+            turn: 0.0,
+        },
+        _ => CaretPose {
+            shown: false,
+            turn: 0.0,
+        },
     }
 }
 
@@ -135,11 +150,19 @@ mod tests {
     #[test]
     fn given_an_active_sort_then_only_its_header_shows_a_caret_pointing_its_way() {
         let asc = Some((SortKey::Name, SortDir::Asc));
-        assert_eq!(caret_pose(SortKey::Name, asc), (1.0, std::f32::consts::PI));
-        assert_eq!(caret_pose(SortKey::Id, asc), (0.0, 0.0));
+        let up = caret_pose(SortKey::Name, asc);
+        assert!(up.shown);
+        assert_eq!(up.turn, std::f32::consts::PI);
+        assert!(!caret_pose(SortKey::Id, asc).shown);
         let desc = Some((SortKey::Name, SortDir::Desc));
-        assert_eq!(caret_pose(SortKey::Name, desc), (1.0, 0.0));
-        assert_eq!(caret_pose(SortKey::Name, None), (0.0, 0.0));
+        assert_eq!(
+            caret_pose(SortKey::Name, desc),
+            CaretPose {
+                shown: true,
+                turn: 0.0
+            }
+        );
+        assert!(!caret_pose(SortKey::Name, None).shown);
     }
 
     #[test]
