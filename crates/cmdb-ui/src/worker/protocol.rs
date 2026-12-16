@@ -1,3 +1,4 @@
+use super::graph_tasks::GroupPageRequest;
 use super::{Filter, GraphNode, WorkerEvent};
 use std::sync::atomic::{AtomicU64, Ordering};
 
@@ -17,6 +18,12 @@ pub(super) enum Command {
     PageMore {
         revision: u64,
         filter: Filter,
+    },
+    /// One page of a neighbour group of an expanded root; shares the expansion revision.
+    Page {
+        revision: u64,
+        node: GraphNode,
+        group: GroupPageRequest,
     },
     Stop,
 }
@@ -80,7 +87,9 @@ impl Revisions {
             Command::Refresh { revision, .. } | Command::PageMore { revision, .. } => {
                 self.page() == *revision
             }
-            Command::Expand { revision, .. } => self.graph.load(Ordering::Acquire) == *revision,
+            Command::Expand { revision, .. } | Command::Page { revision, .. } => {
+                self.graph.load(Ordering::Acquire) == *revision
+            }
             Command::Stop => false,
         }
     }

@@ -67,7 +67,9 @@ fn graph(revision: u64, error: &str) -> Output {
 
 fn revision(command: Command) -> Result<u64, String> {
     match command {
-        Command::Refresh { revision, .. } | Command::Expand { revision, .. } => Ok(revision),
+        Command::Refresh { revision, .. }
+        | Command::Expand { revision, .. }
+        | Command::Page { revision, .. } => Ok(revision),
         Command::PageMore { .. } => Err("unexpected page-more command".to_owned()),
         Command::Stop => Err("unexpected stop command".to_owned()),
     }

@@ -16,13 +16,16 @@ pub use estate::DeploymentRule;
 use crate::data::{Counts, Filter, Graph, Row};
 use cmdb_view::{Database, GraphConnection, GraphLimits};
 use estate::Deployed;
+pub use graph_tasks::GroupPageRequest;
 use graph_tasks::{GraphAccess, database_error, graph_failure};
 use inventory_read::model::GraphNode;
 use lifecycle::{Cancellation, Shutdown, shutdown_channel};
 use makepad_widgets::makepad_platform::thread::SignalToUI;
 use projection::graph_from_edges;
 use protocol::{COMMAND_CAPACITY, Command, EVENT_CAPACITY, Output, Revisions, current_events};
-use queries::{PreparedRefresh, apply_refresh, load_more, prepare_refresh, query_graph};
+use queries::{
+    PreparedRefresh, apply_refresh, load_more, prepare_refresh, query_graph, query_page,
+};
 use std::sync::Arc;
 use std::sync::mpsc::{self, Receiver, SyncSender};
 use std::thread::{self, JoinHandle};
@@ -274,6 +277,25 @@ impl DataWorker {
             revision,
             node,
             wiring,
+        });
+        Ok(())
+    }
+
+    /// Asks for one page of a neighbour group of an expanded root. The answer is a graph
+    /// rooted at that node, under the same revision rule as an expansion.
+    pub fn page(&self, node: GraphNode, group: GroupPageRequest) -> Result<(), String> {
+        let permit = self.commands.try_reserve().map_err(command_error)?;
+        #[cfg(test)]
+        self.check_test_command()?;
+        let revision = self.revisions.expand()?;
+        #[cfg(test)]
+        self.pending_test_events
+            .borrow_mut()
+            .begin(revision, false)?;
+        permit.send(Command::Page {
+            revision,
+            node,
+            group,
         });
         Ok(())
     }

@@ -20,7 +20,8 @@ pub const NODE_H: f32 = 32.0;
 pub const H_GAP: f32 = 72.0;
 pub const V_GAP: f32 = 8.0;
 pub const PADDING: f32 = 20.0;
-const RELATIONSHIP_H_GAP: f32 = 248.0;
+// Column pitch is NODE_W + this gap: 90 gives 250px, so five layers fit 930px at 0.7.
+const RELATIONSHIP_H_GAP: f32 = 90.0;
 const RELATIONSHIP_V_GAP: f32 = 24.0;
 pub(crate) const WRAP_ROWS: usize = 14;
 const SUB_COLUMN_GAP: f32 = 24.0;

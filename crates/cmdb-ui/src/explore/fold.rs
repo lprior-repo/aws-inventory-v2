@@ -3,14 +3,20 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use super::model::{ExploreGraph, Node, Stack};
-use super::{FOLD_KEEP, FOLD_OVER, Hood, HoodEdge, HoodNode, MAX_NODES, Merge, UNFOLD_STEP};
+use super::model::{ExploreGraph, Node, Stack, remaining, visible_counts};
+use super::{
+    FOLD_KEEP, FOLD_OVER, Hood, HoodEdge, HoodNode, MAX_NODES, Merge, UNFOLD_STEP, WIDE_GROUPS,
+    WIDE_KEEP,
+};
 
 /// Id of the stack holding the folded `kind` neighbours of `root` reached by `relation`.
 fn stack_id(root: &str, relation: &str, outgoing: bool, kind: &str) -> String {
     let direction = if outgoing { "out" } else { "in" };
     format!("stack:{root}:{relation}:{direction}:{kind}")
 }
+
+/// Relation, direction and neighbour kind: one neighbour group of a root.
+type GroupKey = (String, bool, String);
 
 /// New neighbours sharing one relation, direction and kind, in the order found.
 struct Group<'a> {
@@ -38,11 +44,13 @@ impl ExploreGraph {
     /// Merges one expansion. Stored resources and edges are not duplicated.
     ///
     /// Before the budget is applied: a root that is folded is brought out, and so is any
-    /// neighbour this hood names that is only a folded stack member. A group of more than
-    /// `FOLD_OVER` new neighbours sharing relation, direction and kind always folds: its
-    /// first `FOLD_KEEP` by name are shown and every other member goes into one stack.
-    /// The budget then decides only what is shown: a stack costs one node and its members
-    /// cost none until unfolded.
+    /// neighbour this hood names that is only a folded stack member. A neighbour group
+    /// folds when it has more than `FOLD_OVER` new members, or when its true total is
+    /// larger than what was loaded (so a stack can page the rest). A folding group keeps
+    /// its first `FOLD_KEEP` members by name visible, or `WIDE_KEEP` when the root has more
+    /// than `WIDE_GROUPS` groups; every other member goes into one stack. The budget then
+    /// decides only what is shown: a stack costs one node and its members cost none until
+    /// unfolded.
     pub fn merge(&mut self, hood: &Hood) -> Merge {
         let root = hood.root.as_str();
         let mut result = Merge::default();
@@ -83,8 +91,16 @@ impl ExploreGraph {
             .filter(|node| node.id.as_str() != root && !self.nodes.contains_key(&node.id))
             .map(|node| (node.id.as_str(), node))
             .collect();
+        let kinds: BTreeMap<&str, &HoodNode> = hood
+            .nodes
+            .iter()
+            .map(|node| (node.id.as_str(), node))
+            .collect();
         let mut assigned: BTreeSet<&str> = BTreeSet::new();
-        let mut groups: BTreeMap<(String, bool, String), Group<'_>> = BTreeMap::new();
+        let mut groups: BTreeMap<GroupKey, Group<'_>> = BTreeMap::new();
+        // Neighbours of the root per group, stored or not: the store's offset for paging.
+        let mut loaded: BTreeMap<GroupKey, usize> = BTreeMap::new();
+        let mut counted: BTreeSet<(GroupKey, &str)> = BTreeSet::new();
         for edge in &hood.edges {
             let (other, outgoing) = if edge.from == hood.root {
                 (edge.to.as_str(), true)
@@ -93,20 +109,31 @@ impl ExploreGraph {
             } else {
                 continue;
             };
-            let Some(&node) = fresh.get(other) else {
+            if other == root {
+                continue;
+            }
+            let Some(&node) = kinds.get(other) else {
+                continue;
+            };
+            let key: GroupKey = (edge.relation.clone(), outgoing, node.kind.clone());
+            if counted.insert((key.clone(), other)) {
+                let count = loaded.entry(key.clone()).or_insert(0);
+                *count = count.saturating_add(1);
+            }
+            let Some(&fresh_node) = fresh.get(other) else {
                 continue;
             };
             if !assigned.insert(other) {
                 continue;
             }
             groups
-                .entry((edge.relation.clone(), outgoing, node.kind.clone()))
+                .entry(key)
                 .or_insert_with(|| Group {
                     source: edge.source.clone(),
                     members: Vec::new(),
                 })
                 .members
-                .push(node);
+                .push(fresh_node);
         }
 
         let mut direct: Vec<&HoodNode> = Vec::new();
@@ -124,24 +151,41 @@ impl ExploreGraph {
                 result.limit_reached = true;
                 break;
             }
-            self.admit(node, root, None);
+            self.admit(node, root, None, None);
             budget = budget.saturating_sub(1);
             result.added_nodes = result.added_nodes.saturating_add(1);
         }
 
-        for ((relation, outgoing, kind), group) in groups {
+        let group_count = if hood.totals.is_empty() {
+            groups.len()
+        } else {
+            hood.totals.len()
+        };
+        let keep_each = if group_count > WIDE_GROUPS {
+            WIDE_KEEP
+        } else {
+            FOLD_KEEP
+        };
+        for (key, group) in groups {
+            let (relation, outgoing, kind) = key.clone();
             let mut members = group.members;
             members.sort_by(|a, b| a.name.cmp(&b.name).then_with(|| a.id.cmp(&b.id)));
             let id = stack_id(root, &relation, outgoing, &kind);
+            let total = hood
+                .totals
+                .iter()
+                .find(|t| t.relation == relation && t.outgoing == outgoing && t.kind == kind)
+                .map(|t| t.total);
+            let held = loaded.get(&key).copied().unwrap_or(0);
             let existing = self.stacks.contains_key(&id);
-            let folds = existing || members.len() > FOLD_OVER;
+            let folds = existing || members.len() > FOLD_OVER || total.is_some_and(|t| t > held);
             if !folds {
                 for node in members {
                     if budget == 0 {
                         result.limit_reached = true;
                         break;
                     }
-                    self.admit(node, root, None);
+                    self.admit(node, root, None, Some(id.clone()));
                     budget = budget.saturating_sub(1);
                     result.added_nodes = result.added_nodes.saturating_add(1);
                 }
@@ -160,6 +204,11 @@ impl ExploreGraph {
                     Stack {
                         kind: kind.clone(),
                         members: Vec::new(),
+                        root: root.to_owned(),
+                        relation: relation.clone(),
+                        outgoing,
+                        total: None,
+                        loaded: 0,
                     },
                 );
                 let (from, to) = if outgoing {
@@ -180,26 +229,26 @@ impl ExploreGraph {
             let keep = if existing {
                 0
             } else {
-                FOLD_KEEP.min(members.len())
+                keep_each.min(members.len())
             };
             let mut folded_ids = Vec::new();
             for (index, node) in members.iter().enumerate() {
                 if index < keep && budget > 0 {
-                    self.admit(node, root, None);
+                    self.admit(node, root, None, Some(id.clone()));
                     budget = budget.saturating_sub(1);
                 } else {
                     if index < keep {
                         result.limit_reached = true;
                     }
-                    self.admit(node, root, Some(id.clone()));
+                    self.admit(node, root, Some(id.clone()), Some(id.clone()));
                     folded_ids.push(node.id.clone());
                 }
             }
-            let stack = self.stacks.entry(id.clone()).or_insert_with(|| Stack {
-                kind: kind.clone(),
-                members: Vec::new(),
-            });
-            stack.members.extend(folded_ids.iter().cloned());
+            if let Some(stack) = self.stacks.get_mut(&id) {
+                stack.members.extend(folded_ids.iter().cloned());
+                stack.total = total.or(stack.total);
+                stack.loaded = stack.loaded.max(held);
+            }
             result.added_nodes = result.added_nodes.saturating_add(members.len());
             result.folded = result.folded.saturating_add(folded_ids.len());
         }
@@ -282,7 +331,13 @@ impl ExploreGraph {
             || focus == Some(id)
     }
 
-    fn admit(&mut self, node: &HoodNode, root: &str, stack: Option<String>) {
+    pub(super) fn admit(
+        &mut self,
+        node: &HoodNode,
+        root: &str,
+        stack: Option<String>,
+        group: Option<String>,
+    ) {
         self.nodes.insert(
             node.id.clone(),
             Node {
@@ -290,6 +345,7 @@ impl ExploreGraph {
                 kind: node.kind.clone(),
                 seen_from: BTreeSet::from([root.to_owned()]),
                 stack,
+                group,
             },
         );
     }
@@ -321,7 +377,11 @@ impl ExploreGraph {
                     .is_some_and(|node| node.stack.as_deref() == Some(id.as_str()))
             });
         }
-        self.stacks.retain(|_, stack| !stack.members.is_empty());
+        let visible = visible_counts(nodes);
+        self.stacks.retain(|id, stack| {
+            !stack.members.is_empty()
+                || remaining(stack, visible.get(id.as_str()).copied().unwrap_or(0)) > 0
+        });
         let stacks = &self.stacks;
         self.edges.retain(|edge| {
             [&edge.from, &edge.to]

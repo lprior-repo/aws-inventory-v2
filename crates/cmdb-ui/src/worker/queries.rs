@@ -1,4 +1,5 @@
 use super::estate::{Deployed, DeploymentRule};
+use super::graph_tasks::{GroupPageRequest, postgres_group_page, scoped_graph_failure};
 use super::projection::apply_resource_row;
 use super::*;
 use cmdb_view::DatabaseSnapshot;
@@ -510,5 +511,18 @@ mod tests {
             (rows.len(), total, next),
             (PAGE_LIMIT, PAGE_LIMIT as u64, None)
         );
+    }
+}
+
+/// One neighbour-group page for an explored root. PostgreSQL only: the FalkorDB
+/// backend reports no group totals, so the explorer never asks it for a page.
+pub(super) async fn query_page(
+    state: &mut WorkerState,
+    node: GraphNode,
+    group: GroupPageRequest,
+) -> WorkerEvent {
+    match postgres_group_page(&state.database, &node, &group).await {
+        Ok(graph) => WorkerEvent::Graph { graph, error: None },
+        Err(error) => scoped_graph_failure(&node, error),
     }
 }

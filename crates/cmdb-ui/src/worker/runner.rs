@@ -126,6 +126,14 @@ impl WorkerContext {
                     self.emit(revision, state.graph.status()) && self.emit(revision, event)
                 })
             }
+            Command::Page {
+                revision,
+                node,
+                group,
+            } => {
+                let event = runtime.block_on(self.cancellation.run(query_page(state, node, group)));
+                event.is_some_and(|event| self.emit(revision, event))
+            }
             Command::PageMore { revision, filter } => {
                 // Refresh and append share a page revision, independent of graph selection.
                 let event = load_more(state, filter);

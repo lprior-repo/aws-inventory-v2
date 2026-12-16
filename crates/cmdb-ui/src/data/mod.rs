@@ -29,10 +29,22 @@ pub struct Edge {
     pub provenance: String,
 }
 
+/// How many neighbours one relation, direction and kind has in the store, as
+/// the loader counted them. Empty when the backend cannot count them.
+#[derive(Clone, Debug, Default, PartialEq, Eq, PartialOrd, Ord)]
+pub struct GroupTotal {
+    pub relation: String,
+    pub outgoing: bool,
+    pub kind: String,
+    pub total: usize,
+}
+
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Graph {
     pub nodes: Vec<Row>,
     pub edges: Vec<Edge>,
+    /// Group totals for the root, when the loader counted them.
+    pub group_totals: Vec<GroupTotal>,
     pub truncated: bool,
     pub postgres_fallback: bool,
     pub tag_root: Option<String>,

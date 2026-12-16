@@ -11,6 +11,8 @@ pub const MAX_SCALE: f32 = 4.0;
 pub const FIT_MARGIN: f32 = 24.0;
 
 pub const LABEL_MIN_SCALE: f32 = 0.45;
+/// Lowest zoom a small relationship graph is framed at, so every label stays readable.
+pub const LABEL_FIT_SCALE: f32 = 0.7;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct ViewTransform {
@@ -79,6 +81,24 @@ impl ViewTransform {
                 ((rect.size.y - content.y) * 0.5).max(inset),
             ),
         }
+    }
+
+    /// [`Self::fit_within`] at no less than [`LABEL_FIT_SCALE`]. When the content then
+    /// overflows an axis, that axis is centred on `focus` (a world point) instead.
+    pub fn label_fit(rect: Rect, width: f32, height: f32, focus: Option<(f32, f32)>) -> Self {
+        let mut view = Self::fit_within(rect, width, height, LABEL_FIT_SCALE);
+        let Some((focus_x, focus_y)) = focus else {
+            return view;
+        };
+        let scale = f64::from(view.scale);
+        let content = dvec2(f64::from(width) * scale, f64::from(height) * scale);
+        if content.x > rect.size.x {
+            view.offset.x = rect.size.x * 0.5 - f64::from(focus_x) * scale;
+        }
+        if content.y > rect.size.y {
+            view.offset.y = rect.size.y * 0.5 - f64::from(focus_y) * scale;
+        }
+        view
     }
 
     /// Centre the world box `(x, y, width, height)` in `rect`, scaled to fit
@@ -176,6 +196,33 @@ impl ViewTransform {
 mod tests {
     use super::ViewTransform;
     use makepad_widgets::{Rect, dvec2};
+
+    fn screen() -> Rect {
+        Rect {
+            pos: dvec2(0.0, 0.0),
+            size: dvec2(930.0, 600.0),
+        }
+    }
+
+    #[test]
+    fn given_small_graph_when_label_fit_then_zoom_never_drops_below_label_fit_scale() {
+        let view = ViewTransform::label_fit(screen(), 1_000.0, 200.0, None);
+        assert!(view.scale >= super::LABEL_FIT_SCALE);
+    }
+
+    #[test]
+    fn given_overflowing_graph_when_label_fit_then_axis_centres_on_focus() {
+        let view = ViewTransform::label_fit(screen(), 2_000.0, 200.0, Some((1_000.0, 100.0)));
+        assert!((view.scale - super::LABEL_FIT_SCALE).abs() < 1e-6);
+        // Content is 1400px wide at 0.7 on a 930px canvas: centre world x 1000.
+        assert!((view.offset.x - (465.0 - 700.0)).abs() < 1e-3);
+    }
+
+    #[test]
+    fn given_large_graph_when_fit_within_then_zoom_may_go_below_label_fit_scale() {
+        let view = ViewTransform::fit_within(screen(), 6_000.0, 3_000.0, super::MIN_SCALE);
+        assert!(view.scale < super::LABEL_FIT_SCALE);
+    }
 
     const CANVAS: Rect = Rect {
         pos: makepad_widgets::DVec2 { x: 200.0, y: 590.0 },

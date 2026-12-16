@@ -208,7 +208,8 @@ fn relationship_projection_lays_out_three_hops_and_breaks_cycles() {
     assert!(x("resource-a") < x("resource-b"));
     assert!(x("resource-b") < x("resource-c"));
     assert!(x("resource-c") < x("resource-d"));
-    assert!(x("resource-b") - x("resource-a") > 320.0);
+    // Column pitch is node width plus the relationship gap (250px), so hops stay apart.
+    assert!(x("resource-b") - x("resource-a") > 240.0);
     assert_eq!(layout.back_edges(), 1);
 }
 

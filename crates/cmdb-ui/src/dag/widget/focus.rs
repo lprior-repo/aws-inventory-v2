@@ -4,14 +4,14 @@ use super::DagView;
 use super::paint::{RELATIONSHIP_SAME_TIER_BEND, SAME_TIER_BEND};
 use crate::dag::motion::Fade;
 use crate::dag::relations::{EdgeLabel, lineage, relation_labels};
-use crate::dag::view::{LABEL_MIN_SCALE, MIN_SCALE, ViewTransform};
+use crate::dag::view::{MIN_SCALE, ViewTransform};
 
 /// Relationship graphs up to this many nodes fit with labels readable.
 const LABEL_FIT_NODES: usize = 40;
 /// Closest zoom a focus glide will use, so one isolated node is not blown up.
 const FOCUS_MAX_SCALE: f32 = 1.6;
 /// Opacity unrelated nodes and edges fade down to while focused.
-const DIM_FLOOR: f32 = 0.16;
+const DIM_FLOOR: f32 = 0.45;
 
 /// Relationship focus: the node it centres on, its directed lineage and the
 /// relation text of every edge inside that lineage.
@@ -189,8 +189,8 @@ impl DagView {
         }
     }
 
-    /// Framing of the whole graph. Small relationship graphs never fit below the
-    /// label threshold; when they then overflow, the selected node is centred.
+    /// Framing of the whole graph. Small relationship graphs never frame below the
+    /// label-fit zoom; when they overflow, the view centres on the selected node.
     fn fit_home(&self, edge_room: f32) -> ViewTransform {
         let width = self.dag.width() + edge_room;
         let height = self.dag.height();
@@ -198,16 +198,11 @@ impl DagView {
         if !small {
             return ViewTransform::fit_within(self.rect, width, height, MIN_SCALE);
         }
-        let mut view = ViewTransform::fit_within(self.rect, width, height, LABEL_MIN_SCALE);
-        let scale = f64::from(view.scale);
-        if f64::from(width) * scale <= self.rect.size.x {
-            return view;
-        }
-        if let Some(rect) = self.selection.and_then(|index| self.dag.rect(index)) {
-            let centre = f64::from(rect.x + rect.width * 0.5) * scale;
-            view.offset.x = self.rect.size.x * 0.5 - centre;
-        }
-        view
+        let focus = self
+            .selection
+            .and_then(|index| self.dag.rect(index))
+            .map(|rect| (rect.x + rect.width * 0.5, rect.y + rect.height * 0.5));
+        ViewTransform::label_fit(self.rect, width, height, focus)
     }
 
     pub(super) fn glide_home(&mut self, cx: &mut Cx) {

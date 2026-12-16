@@ -35,12 +35,12 @@ text "vpc-hub"
 expect_text path=detail_id "vpc-hub"
 click path=open_resource_graph
 sleep_frames 120
-expect_text path=explore_status "200 resources · 199 relationships · 1 expanded · some neighbours not loaded"
+expect_text path=explore_status "145 resources · 341 relationships · 1 expanded"
 snapshot ontology-explorer-hub
-click 390 800
-click 390 800
+click 298 499
+click 298 499
 sleep_frames 60
-expect_text path=explore_status "200 resources · 199 relationships · 1 expanded · some neighbours not loaded"
+expect_text path=explore_status "145 resources · 341 relationships · 1 expanded"
 click path=table_tab
 click path=search_input @ 8 12
 key a ctrl

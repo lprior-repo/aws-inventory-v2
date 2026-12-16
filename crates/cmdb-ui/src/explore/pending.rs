@@ -6,12 +6,14 @@
 use crate::data::Row;
 
 /// What the explorer does with the answer to a request.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Purpose {
     /// Opening Relationships: the answer replaces the explorer.
     Seed,
     /// An explicit expand: the answer merges into the explorer.
     Expand,
+    /// A page of the named stack: the answer joins its folded members, then unfolds.
+    Page(String),
 }
 
 /// One load the explorer is waiting for.

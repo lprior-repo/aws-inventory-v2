@@ -171,6 +171,11 @@ impl App {
                 self.explore_limit_hit |= merge.limit_reached;
                 self.explore.visit(&hood.root);
             }
+            Purpose::Page(stack) => {
+                self.explore.absorb_page(&stack, &hood);
+                self.explore.unfold(&stack);
+                self.explore_limit_hit |= self.explore.at_limit();
+            }
         }
         for row in std::iter::once(root_row).chain(rows) {
             self.explore_rows.insert(row.key.clone(), row);
@@ -191,11 +196,47 @@ impl App {
         self.refresh(cx);
     }
 
-    /// Brings the next members out of a folded stack.
+    /// Brings the next members out of a folded stack. When memory is exhausted and the
+    /// store has more, the next page is requested; it unfolds when it lands.
     pub(super) fn explore_unfold(&mut self, cx: &mut Cx, id: &str) {
-        self.explore.unfold(id);
+        let moved = self.explore.unfold(id);
         self.explore_limit_hit |= self.explore.at_limit();
+        if moved == 0
+            && let Some(request) = self.explore.next_page(id)
+        {
+            self.request_explore_page(id, request);
+        }
         self.refresh(cx);
+    }
+
+    /// Sends one stack page request for the stack's root. A failed send drops the request.
+    fn request_explore_page(&mut self, stack: &str, request: crate::explore::PageRequest) {
+        let Some(row) = self.explore_rows.get(&request.root).cloned() else {
+            return;
+        };
+        let node = inventory_read::model::GraphNode {
+            account: row.account.clone(),
+            region: row.region.clone(),
+            kind: row.kind.clone(),
+            id: row.id.clone(),
+        };
+        let group = crate::worker::GroupPageRequest {
+            relation: request.relation,
+            outgoing: request.outgoing,
+            kind: request.kind,
+            offset: request.offset,
+            limit: request.limit,
+        };
+        let root = request.root.clone();
+        self.explore_pending
+            .request(Purpose::Page(stack.to_owned()), row);
+        let sent = self.worker.as_ref().map_or_else(
+            || Err("inventory worker is not running".to_owned()),
+            |worker| worker.page(node, group),
+        );
+        if sent.is_err() {
+            self.explore_pending.cancel(&root);
+        }
     }
 
     /// Back to the seed alone: the explorer returns to its first answer.

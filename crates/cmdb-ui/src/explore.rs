@@ -6,11 +6,12 @@
 pub mod canvas;
 mod fold;
 mod model;
+mod paging;
 pub mod pending;
 
 pub use model::{
-    ExploreGraph, Hood, HoodEdge, HoodNode, Legend, LegendRow, Merge, NeighbourGroup, View,
-    ViewEdge, ViewNode, source_words,
+    ExploreGraph, GroupTotal, Hood, HoodEdge, HoodNode, Legend, LegendRow, Merge, NeighbourGroup,
+    PageRequest, View, ViewEdge, ViewNode, source_words,
 };
 
 /// Most resources one explorer stores, folded or shown; stack nodes count too.
@@ -22,6 +23,12 @@ pub const FOLD_OVER: usize = 12;
 pub const FOLD_KEEP: usize = 8;
 /// Members moved out of a stack by one unfold step.
 pub const UNFOLD_STEP: usize = 24;
+/// Above this many neighbour groups a root keeps `WIDE_KEEP` members visible per group.
+pub const WIDE_GROUPS: usize = 4;
+/// Members visible per group when the root has more than `WIDE_GROUPS` groups.
+pub const WIDE_KEEP: usize = 3;
+/// Members a stack fetches per page from the store.
+pub const PAGE_SIZE: usize = 24;
 
 #[cfg(test)]
 mod support {
@@ -49,6 +56,7 @@ mod support {
             root: root.to_owned(),
             nodes,
             edges,
+            totals: Vec::new(),
             truncated: false,
         }
     }

@@ -5,6 +5,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use crate::data::Graph;
+pub use crate::data::GroupTotal;
 
 /// Most entries the trail keeps; the oldest is dropped first.
 const TRAIL_CAP: usize = 32;
@@ -18,7 +19,21 @@ pub struct Hood {
     pub root: String,
     pub nodes: Vec<HoodNode>,
     pub edges: Vec<HoodEdge>,
+    /// True counts per neighbour group. Empty means unknown: members are all there is.
+    pub totals: Vec<GroupTotal>,
     pub truncated: bool,
+}
+
+/// The next bounded read that brings more members of one stack from the store:
+/// members of `kind` reached from `root` by `relation`, in stable key order, skipping `offset`.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct PageRequest {
+    pub root: String,
+    pub relation: String,
+    pub outgoing: bool,
+    pub kind: String,
+    pub offset: usize,
+    pub limit: usize,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, PartialOrd, Ord)]
@@ -64,6 +79,7 @@ impl Hood {
             root,
             nodes,
             edges,
+            totals: graph.group_totals.clone(),
             truncated: graph.truncated,
         })
     }
@@ -86,13 +102,45 @@ pub(super) struct Node {
     pub(super) kind: String,
     pub(super) seen_from: BTreeSet<String>,
     pub(super) stack: Option<String>,
+    /// Stack id of the neighbour group this resource belongs to, folded or not.
+    pub(super) group: Option<String>,
 }
 
 /// Neighbours of one kind folded under one expanded root, by stack id.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(super) struct Stack {
     pub(super) kind: String,
+    /// Folded members held in memory, unfolded first.
     pub(super) members: Vec<String>,
+    /// The expanded root the group hangs off, and the group's edge shape.
+    pub(super) root: String,
+    pub(super) relation: String,
+    pub(super) outgoing: bool,
+    /// True member count of the group, when the loader counted it.
+    pub(super) total: Option<usize>,
+    /// Members of the group fetched from the store so far; the next page starts here.
+    pub(super) loaded: usize,
+}
+
+/// Members of the group still hidden: the true total minus those shown, or, when the
+/// total is unknown, the folded members in memory.
+pub(super) fn remaining(stack: &Stack, visible: usize) -> usize {
+    match stack.total {
+        Some(total) => total.saturating_sub(visible),
+        None => stack.members.len(),
+    }
+}
+
+/// Shown members per stack group, counted over the resources not folded.
+pub(super) fn visible_counts(nodes: &BTreeMap<String, Node>) -> BTreeMap<&str, usize> {
+    let mut counts: BTreeMap<&str, usize> = BTreeMap::new();
+    for node in nodes.values().filter(|node| node.stack.is_none()) {
+        if let Some(group) = &node.group {
+            let count = counts.entry(group.as_str()).or_insert(0);
+            *count = count.saturating_add(1);
+        }
+    }
+    counts
 }
 
 #[derive(Clone, Debug, Default)]
@@ -223,17 +271,21 @@ impl ExploreGraph {
                 stack: None,
             })
             .collect();
+        let visible = visible_counts(&self.nodes);
         nodes.extend(
             self.stacks
                 .iter()
                 .filter(|(id, _)| self.drawn(id.as_str()))
-                .map(|(id, stack)| ViewNode {
-                    id: id.clone(),
-                    name: format!("+{} more", stack.members.len()),
-                    kind: stack.kind.clone(),
-                    expanded: false,
-                    pinned: false,
-                    stack: Some(stack.members.len()),
+                .map(|(id, stack)| {
+                    let count = remaining(stack, visible.get(id.as_str()).copied().unwrap_or(0));
+                    ViewNode {
+                        id: id.clone(),
+                        name: format!("+{count} more"),
+                        kind: stack.kind.clone(),
+                        expanded: false,
+                        pinned: false,
+                        stack: Some(count),
+                    }
                 }),
         );
         let edges = self
