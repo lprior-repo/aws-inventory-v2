@@ -2,7 +2,42 @@ taskOptions:
   cache: false
   shell: false
 
+fileGroups:
+  workspace:
+    - Cargo.toml
+    - Cargo.lock
+    - build.rs
+    - rust-toolchain.toml
+    - .cargo/**
+    - src/**/*
+    - crates/**/*
+    - aws-inventory-uring/Cargo.toml
+    - aws-inventory-uring/crates/**/*
+    - tests/**/*
+    - catalog/**/*
+    - models.lock
+    - examples/**/*
+    - benches/**/*
+    - '*clippy.toml'
+    - '*rustfmt.toml'
+
 tasks:
+  fmt:
+    command: [cargo, fmt, --all, --check]
+    inputs: ['@group(workspace)']
+    options:
+      cache: true
+      runInCI: true
+  build:
+    command: [cargo, build, --locked, --profile, fast, --features, fleet]
+    inputs: ['@group(workspace)']
+    options:
+      runInCI: false
+  release:
+    command: [cargo, build, --locked, --release, --features, fleet]
+    inputs: ['@group(workspace)']
+    options:
+      runInCI: false
   perf-profile-otel-test:
     command: [cargo, test, --locked, --offline, --manifest-path, bench/fastpath/profile-otel/Cargo.toml]
     inputs: [bench/fastpath/profile-otel/**/*]
@@ -41,8 +76,14 @@ tasks:
     command: [cargo, run, --locked, --release, -p, inventory-harness, --no-default-features, --bin, inventory-catalog-bootstrap, --, --root, '.']
   check:
     command: [cargo, check, --locked, --workspace, --all-targets, --all-features]
+    options:
+      cache: true
+    inputs: ['@group(workspace)']
   clippy:
     command: [cargo, clippy, --locked, --workspace, --lib, --bins, --examples, --all-features, --no-deps, --, -D, warnings]
+    options:
+      cache: true
+    inputs: ['@group(workspace)']
   test:
     command: [cargo, run, --locked, -p, inventory-harness, --bin, inventory-harness, --, postgres, fixture, --, cargo, test, --locked, --workspace]
   test-fleet-e2e:
