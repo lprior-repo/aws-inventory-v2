@@ -129,10 +129,10 @@ script_mod! {
                 // out Fill-width and fixed-width labels with different line boxes, so
                 // mixing them put the ID/NAME text 2px above ACCOUNT/REGION/KIND.
                 View{width: Fill height: Fit padding: Inset{right: 16}
-                    name := Label{width: Fill height: Fit max_lines: 1 text_overflow: Ellipsis text: "" draw_text.color: #e0ebf5 draw_text.text_style: theme.font_body_s}
+                    name := Label{width: Fill height: Fit max_lines: 1 text_overflow: Ellipsis text: "" draw_text.color: mod.tokens.text_39 draw_text.text_style: theme.font_body_s}
                 }
                 View{width: Fill height: Fit padding: Inset{right: 16}
-                    res_id := Label{width: Fill height: Fit max_lines: 1 text_overflow: Ellipsis text: "" draw_text.color: #b8c9d6 draw_text.text_style: theme.font_code}
+                    res_id := Label{width: Fill height: Fit max_lines: 1 text_overflow: Ellipsis text: "" draw_text.color: mod.tokens.text_29 draw_text.text_style: theme.font_code}
                 }
                 View{width: mod.widgets.cmdb_col_kind height: Fit padding: Inset{right: 16}
                     // The pill's fill and border are set per row from the kind's badge hue.
@@ -147,10 +147,10 @@ script_mod! {
                     }
                 }
                 View{width: mod.widgets.cmdb_col_region height: Fit
-                    region := Label{width: Fill height: Fit max_lines: 1 text_overflow: Ellipsis text: "" draw_text.color: #b8c9d6 draw_text.text_style: theme.font_body_s}
+                    region := Label{width: Fill height: Fit max_lines: 1 text_overflow: Ellipsis text: "" draw_text.color: mod.tokens.text_29 draw_text.text_style: theme.font_body_s}
                 }
                 account_cell := View{width: mod.widgets.cmdb_col_account height: Fit
-                    account := Label{width: Fill height: Fit max_lines: 1 text_overflow: Ellipsis text: "" draw_text.color: #b8c9d6 draw_text.text_style: theme.font_body_s}
+                    account := Label{width: Fill height: Fit max_lines: 1 text_overflow: Ellipsis text: "" draw_text.color: mod.tokens.text_29 draw_text.text_style: theme.font_body_s}
                 }
             }
         }
@@ -178,7 +178,7 @@ script_mod! {
             flow: Down spacing: 10 align: Align{x: 0.5 y: 0.5}
             table_empty_title := Label{
                 text: "No resources match"
-                draw_text.color: #eff6fc
+                draw_text.color: mod.tokens.text_50
                 draw_text.text_style: theme.font_title_s
             }
             table_empty_detail := Label{

@@ -10,13 +10,13 @@ script_mod! {
         height: 34
         padding: Inset{left: 12 right: 12 top: 0 bottom: 0}
         draw_bg +: {
-            color: #182438
-            color_hover: #223653
-            color_down: #2a4669
-            border_color: #2b3a52
+            color: mod.tokens.surface_15
+            color_hover: mod.tokens.surface_28
+            color_down: mod.tokens.surface_43
+            border_color: mod.tokens.border_09
             border_radius: 8
         }
-        draw_text.color: #abbcce
+        draw_text.color: mod.tokens.text_22
     }
 
     startup() do #(App::script_component(vm)){
@@ -24,7 +24,7 @@ script_mod! {
             main_window := Window{
                 window.title: "Inventory Operations"
                 window.inner_size: vec2(1440, 900)
-                pass.clear_color: #071522
+                pass.clear_color: mod.tokens.surface_app
                 body +: {
                     width: Fill height: Fill
                     flow: Down spacing: 0
@@ -38,20 +38,20 @@ script_mod! {
                             flow: Right spacing: 16
                             align: Align{y: 0.5}
                             padding: Inset{left: 26 right: 26}
-                            draw_bg.color: #101b2a
+                            draw_bg.color: mod.tokens.surface_03
                             RoundedView{
                                 width: 34 height: 34 align: Align{x: 0.5 y: 0.5}
-                                draw_bg.color: #1e3b54
+                                draw_bg.color: mod.tokens.surface_32
                                 draw_bg.border_radius: 10
-                                Label{text: "A" draw_text.color: #dff8f3 draw_text.text_style: theme.font_bold}
+                                Label{text: "A" draw_text.color: mod.tokens.text_44 draw_text.text_style: theme.font_bold}
                             }
                             Label{
                                 width: Fit height: Fit
                                 text: "AWS Inventory"
-                                draw_text.color: #eef5ff
+                                draw_text.color: mod.tokens.text_47
                                 draw_text.text_style: theme.font_bold{font_size: 15}
                             }
-                            View{width: 1 height: 24 show_bg: true draw_bg.color: #263849}
+                            View{width: 1 height: 24 show_bg: true draw_bg.color: mod.tokens.surface_30}
                             View{
                                 width: Fit height: Fit flow: Right spacing: 4
                                 table_tab := WorkspaceTab{text: "Inventory"}
@@ -63,7 +63,7 @@ script_mod! {
                             summary := Label{visible: false text: ""}
                         }
                     }
-                    scene_motion := SolidView{width: Fill height: 2 draw_bg.color: #233044}
+                    scene_motion := SolidView{width: Fill height: 2 draw_bg.color: mod.tokens.surface_25}
                     palette := mod.widgets.CommandPalette{}
 
                     ops_workspace := View{
@@ -99,7 +99,7 @@ script_mod! {
                             width: 192 height: Fill
                             flow: Down spacing: theme.space_1
                             padding: Inset{left: 20, right: 16, top: 18, bottom: 18}
-                            draw_bg.color: #0c1c29
+                            draw_bg.color: mod.tokens.surface_rail
                             ScrollYView{
                             width: Fill height: Fill
                             flow: Down spacing: 2
@@ -199,7 +199,7 @@ script_mod! {
                             key_hint := Label{
                                 width: Fill height: Fit
                                 text: "Alt ↑ / ↓ · Select resource"
-                                draw_text.color: #91a9ba
+                                draw_text.color: mod.tokens.text_16
                                 draw_text.text_style: theme.font_body_s
                             }
                         }
@@ -208,7 +208,7 @@ script_mod! {
                         SolidView{
                             width: Fill height: Fill
                             flow: Down spacing: 0
-                            draw_bg.color: #071522
+                            draw_bg.color: mod.tokens.surface_app
 
                             View{
                                 width: Fill height: 60
@@ -218,7 +218,7 @@ script_mod! {
                                 inventory_workspace_title := Label{
                                     height: Fit
                                     text: "Inventory"
-                                    draw_text.color: #eff6fc
+                                    draw_text.color: mod.tokens.text_50
                                     draw_text.text_style: theme.font_title_s
                                 }
                                 table_status := Label{
@@ -255,7 +255,7 @@ script_mod! {
                                 flow: Right spacing: 0
                                 padding: Inset{left: theme.space_6, right: theme.space_6, top: 0 bottom: 0}
                                 align: Align{y: 0.5}
-                                draw_bg.color: #0e2332
+                                draw_bg.color: mod.tokens.surface_11
                                 // Same cell structure as the table rows (sized View around a
                                 // Fill-width label) so header text and row text share columns.
                                 View{width: Fill height: Fit padding: Inset{right: 16}
@@ -274,7 +274,7 @@ script_mod! {
                                     sort_account := mod.widgets.ColumnSort{width: Fill text: "ACCOUNT"}
                                 }
                             }
-                            SolidView{width: Fill height: 1 draw_bg.color: #214454}
+                            SolidView{width: Fill height: 1 draw_bg.color: mod.tokens.surface_38}
 
                             View{
                                 width: Fill height: Fill
@@ -315,7 +315,7 @@ script_mod! {
                                             map_gesture_hint := Label{
                                                 width: Fit height: Fit
                                                 text: "Drag to pan · Scroll to zoom · Double-click to focus"
-                                                draw_text.color: #a4b7cc
+                                                draw_text.color: mod.tokens.text_19
                                                 draw_text.text_style: theme.font_body_s
                                             }
                                         }
@@ -324,27 +324,27 @@ script_mod! {
                                             max_lines: 2
                                             text_overflow: Ellipsis
                                             text: ""
-                                            draw_text.color: #b8c9d6
+                                            draw_text.color: mod.tokens.text_29
                                             draw_text.text_style: theme.font_body_s
                                         }
                                         analysis_strip := RoundedView{
                                             width: Fill height: Fit
                                             flow: Down spacing: 6
                                             padding: Inset{left: 10 right: 10 top: 6 bottom: 6}
-                                            draw_bg.color: #12263a
+                                            draw_bg.color: mod.tokens.surface_17
                                             draw_bg.border_radius: 9
                                             View{
                                                 width: Fill height: Fit
                                                 flow: Flow.Right{wrap: true} spacing: 6
                                                 align: Align{y: 0.5}
-                                                Label{text: "Path" draw_text.color: #eef4ff draw_text.text_style: theme.font_bold}
+                                                Label{text: "Path" draw_text.color: mod.tokens.text_45 draw_text.text_style: theme.font_bold}
                                                 path_start := mod.widgets.InspectorAction{text: "Set start"}
                                                 path_target := mod.widgets.InspectorAction{text: "Set target"}
                                                 path_run := mod.widgets.InspectorAction{text: "Find path"}
                                                 path_clear := mod.widgets.InspectorAction{text: "Clear"}
                                                 path_copy := mod.widgets.InspectorAction{text: "Copy path"}
                                                 View{width: 12 height: 1}
-                                                Label{text: "Impact" draw_text.color: #e1f6f2 draw_text.text_style: theme.font_bold}
+                                                Label{text: "Impact" draw_text.color: mod.tokens.text_43 draw_text.text_style: theme.font_bold}
                                                 impact_run := mod.widgets.InspectorAction{text: "Trace incoming"}
                                                 impact_copy := mod.widgets.InspectorAction{text: "Copy evidence"}
                                                 impact_clear := mod.widgets.InspectorAction{text: "Clear"}
@@ -353,15 +353,15 @@ script_mod! {
                                                 width: Fill height: Fit visible: false
                                                 flow: Down spacing: 4
                                                 View{width: Fill height: Fit flow: Right spacing: 10
-                                                    path_from_label := Label{width: Fill height: Fit max_lines: 1 text: "Start · not set" text_overflow: Ellipsis draw_text.color: #9acaff}
-                                                    path_to_label := Label{width: Fill height: Fit max_lines: 1 text: "Target · not set" text_overflow: Ellipsis draw_text.color: #9acaff}
+                                                    path_from_label := Label{width: Fill height: Fit max_lines: 1 text: "Start · not set" text_overflow: Ellipsis draw_text.color: mod.tokens.text_28}
+                                                    path_to_label := Label{width: Fill height: Fit max_lines: 1 text: "Target · not set" text_overflow: Ellipsis draw_text.color: mod.tokens.text_28}
                                                 }
-                                                path_status := Label{width: Fill height: Fit max_lines: 2 text_overflow: Ellipsis text: "" draw_text.color: #a4b7cc}
+                                                path_status := Label{width: Fill height: Fit max_lines: 2 text_overflow: Ellipsis text: "" draw_text.color: mod.tokens.text_19}
                                                 path_chain := Label{
                                                     width: Fill height: Fit visible: false
                                                     max_lines: 2
                                                     text_overflow: Ellipsis text: ""
-                                                    draw_text.color: #a4e3dc
+                                                    draw_text.color: mod.tokens.text_33
                                                     draw_text.text_style: theme.font_code
                                                 }
                                             }
@@ -369,7 +369,7 @@ script_mod! {
                                                 width: Fill height: Fit visible: false
                                                 impact_status := Label{
                                                     width: Fill height: Fit max_lines: 2 text_overflow: Ellipsis
-                                                    text: "" draw_text.color: #a4e3dc
+                                                    text: "" draw_text.color: mod.tokens.text_33
                                                     draw_text.text_style: theme.font_body_s
                                                 }
                                             }
@@ -398,7 +398,7 @@ script_mod! {
                             width: 260 height: Fill
                             flow: Down spacing: theme.space_2
                             padding: Inset{left: 22, right: 22, top: 26, bottom: 18}
-                            draw_bg.color: #0c1c29
+                            draw_bg.color: mod.tokens.surface_rail
 
                             View{
                                 width: Fill height: Fit flow: Right spacing: 4 align: Align{y: 0.5}

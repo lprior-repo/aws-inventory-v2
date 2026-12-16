@@ -22,47 +22,47 @@ script_mod! {
     let SavedInvestigationRow = View{
         width: Fill height: 64 flow: Down spacing: 0
         row_head := RoundedView{width: Fill height: 63 flow: Right spacing: 9 padding: Inset{left: 9 right: 8 top: 8 bottom: 8} align: Align{y: 0.5}
-            draw_bg.color: #102534 draw_bg.border_color: #203b49 draw_bg.border_radius: theme.radius_s
-            View{width: 3 height: 40 selected_mark := SolidView{width: 3 height: 40 draw_bg.color: #55d9cb visible: false}}
+            draw_bg.color: mod.tokens.surface_14 draw_bg.border_color: mod.tokens.border_06 draw_bg.border_radius: theme.radius_s
+            View{width: 3 height: 40 selected_mark := SolidView{width: 3 height: 40 draw_bg.color: mod.tokens.accent visible: false}}
             View{width: Fill height: Fit flow: Down spacing: 3
-                row_name := Label{width: Fill height: Fit max_lines: 1 text_overflow: Ellipsis text: "" draw_text.color: #ecf7f6 draw_text.text_style: theme.font_body_m}
-                row_filter := Label{width: Fill height: Fit max_lines: 1 text_overflow: Ellipsis text: "" draw_text.color: #9db3c1 draw_text.text_style: theme.font_body_s}
+                row_name := Label{width: Fill height: Fit max_lines: 1 text_overflow: Ellipsis text: "" draw_text.color: mod.tokens.text_49 draw_text.text_style: theme.font_body_m}
+                row_filter := Label{width: Fill height: Fit max_lines: 1 text_overflow: Ellipsis text: "" draw_text.color: mod.tokens.text_17 draw_text.text_style: theme.font_body_s}
             }
             select_row := Button{text: "Select"}
         }
-        SolidView{width: Fill height: 1 draw_bg.color: #203746}
+        SolidView{width: Fill height: 1 draw_bg.color: mod.tokens.surface_27}
     }
     let BookmarkInvestigationRow = View{
         width: Fill height: 64 flow: Down spacing: 0
         row_head := RoundedView{width: Fill height: 63 flow: Right spacing: 9 padding: Inset{left: 9 right: 8 top: 8 bottom: 8} align: Align{y: 0.5}
-            draw_bg.color: #102534 draw_bg.border_color: #203b49 draw_bg.border_radius: theme.radius_s
-            View{width: 3 height: 40 selected_mark := SolidView{width: 3 height: 40 draw_bg.color: #55d9cb visible: false}}
+            draw_bg.color: mod.tokens.surface_14 draw_bg.border_color: mod.tokens.border_06 draw_bg.border_radius: theme.radius_s
+            View{width: 3 height: 40 selected_mark := SolidView{width: 3 height: 40 draw_bg.color: mod.tokens.accent visible: false}}
             View{width: Fill height: Fit flow: Down spacing: 3
-                row_resource := Label{width: Fill height: Fit max_lines: 1 text_overflow: Ellipsis text: "" draw_text.color: #ecf7f6 draw_text.text_style: theme.font_body_m}
-                row_scope := Label{width: Fill height: Fit max_lines: 1 text_overflow: Ellipsis text: "" draw_text.color: #9db3c1 draw_text.text_style: theme.font_body_s}
+                row_resource := Label{width: Fill height: Fit max_lines: 1 text_overflow: Ellipsis text: "" draw_text.color: mod.tokens.text_49 draw_text.text_style: theme.font_body_m}
+                row_scope := Label{width: Fill height: Fit max_lines: 1 text_overflow: Ellipsis text: "" draw_text.color: mod.tokens.text_17 draw_text.text_style: theme.font_body_s}
             }
             select_row := Button{text: "Select"}
         }
-        SolidView{width: Fill height: 1 draw_bg.color: #203746}
+        SolidView{width: Fill height: 1 draw_bg.color: mod.tokens.surface_27}
     }
     let InvestigationListEmpty = View{width: Fill height: 64 padding: Inset{left: 12 right: 12} align: Align{x: 0.5 y: 0.5}
-        empty_label := Label{width: Fit height: Fit max_lines: 2 text: "No matching entries" draw_text.color: #9db3c1 draw_text.text_style: theme.font_body_s}
+        empty_label := Label{width: Fit height: Fit max_lines: 2 text: "No matching entries" draw_text.color: mod.tokens.text_17 draw_text.text_style: theme.font_body_s}
     }
     mod.widgets.WorkflowPanelBase = #(WorkflowPanel::register_widget(vm))
     mod.widgets.WorkflowPanel = set_type_default() do mod.widgets.WorkflowPanelBase{
         width: Fill height: Fill flow: Down spacing: 12
         padding: Inset{left: 28 right: 28 top: 20 bottom: 18}
-        draw_bg +: {color: #071522}
+        draw_bg +: {color: mod.tokens.surface_app}
         View{width: Fill height: Fit flow: Down spacing: 4
             View{width: Fill height: Fit flow: Right spacing: 14 align: Align{y: 0.5}
-                Label{text: "Saved investigations" draw_text.color: #ecf7f6 draw_text.text_style: theme.font_title_m}
-                status := Label{width: Fill height: Fit max_lines: 2 text_overflow: Ellipsis text: "Saved on this device only." draw_text.color: #9db3c1 draw_text.text_style: theme.font_body_s}
+                Label{text: "Saved investigations" draw_text.color: mod.tokens.text_49 draw_text.text_style: theme.font_title_m}
+                status := Label{width: Fill height: Fit max_lines: 2 text_overflow: Ellipsis text: "Saved on this device only." draw_text.color: mod.tokens.text_17 draw_text.text_style: theme.font_body_s}
             }
-            Label{text: "Keep useful filters and compare bookmarked resource observations." draw_text.color: #9db3c1 draw_text.text_style: theme.font_body_m}
+            Label{text: "Keep useful filters and compare bookmarked resource observations." draw_text.color: mod.tokens.text_17 draw_text.text_style: theme.font_body_m}
         }
         RoundedView{width: Fill height: Fit flow: Down spacing: 10 padding: Inset{left: 16 right: 16 top: 14 bottom: 14}
-            draw_bg.color: #102534 draw_bg.border_color: #234252 draw_bg.border_radius: theme.radius_s
-            Label{text: "CURRENT INVENTORY" draw_text.color: #55d9cb draw_text.text_style: theme.font_body_s}
+            draw_bg.color: mod.tokens.surface_14 draw_bg.border_color: mod.tokens.border_11 draw_bg.border_radius: theme.radius_s
+            Label{text: "CURRENT INVENTORY" draw_text.color: mod.tokens.accent draw_text.text_style: theme.font_body_s}
             View{width: Fill height: Fit flow: Right spacing: 10 align: Align{y: 0.5}
                 save_name := TextInput{width: Fill height: 38 empty_text: "Name this filter"}
                 save_view := Button{text: "Save current filter" enabled: false}
@@ -72,14 +72,14 @@ script_mod! {
         }
         View{width: Fill height: Fit flow: Right spacing: 16
             RoundedView{width: Fill height: Fit flow: Down spacing: 10 padding: Inset{left: 16 right: 16 top: 14 bottom: 14}
-                draw_bg.color: #0d202e draw_bg.border_color: #234252 draw_bg.border_radius: theme.radius_s
+                draw_bg.color: mod.tokens.surface_08 draw_bg.border_color: mod.tokens.border_11 draw_bg.border_radius: theme.radius_s
                 View{width: Fill height: Fit flow: Right spacing: 8 align: Align{y: 0.5}
-                    Label{text: "SAVED FILTERS" draw_text.color: #55d9cb draw_text.text_style: theme.font_body_m}
-                    view_count := Label{text: "0" draw_text.color: #9db3c1 draw_text.text_style: theme.font_body_s}
+                    Label{text: "SAVED FILTERS" draw_text.color: mod.tokens.accent draw_text.text_style: theme.font_body_m}
+                    view_count := Label{text: "0" draw_text.color: mod.tokens.text_17 draw_text.text_style: theme.font_body_s}
                 }
                 saved_search := TextInput{width: Fill height: 38 empty_text: "Search saved filters"}
                 saved_rows := PortalList{width: Fill height: 64 scroll_bar: ScrollBar{} Row := CachedView{SavedInvestigationRow{}} Empty := CachedView{InvestigationListEmpty{}}}
-                selected_view := Label{width: Fill height: Fit visible: false text: "" draw_text.color: #ecf7f6 draw_text.text_style: theme.font_body_m}
+                selected_view := Label{width: Fill height: Fit visible: false text: "" draw_text.color: mod.tokens.text_49 draw_text.text_style: theme.font_body_m}
                 View{width: Fill height: Fit flow: Right spacing: 8 align: Align{y: 0.5}
                     previous_view := Button{text: "‹ Previous" enabled: false}
                     next_view := Button{text: "Next ›" enabled: false}
@@ -92,21 +92,21 @@ script_mod! {
                 }
             }
             RoundedView{width: Fill height: Fit flow: Down spacing: 10 padding: Inset{left: 16 right: 16 top: 14 bottom: 14}
-                draw_bg.color: #0d202e draw_bg.border_color: #234252 draw_bg.border_radius: theme.radius_s
+                draw_bg.color: mod.tokens.surface_08 draw_bg.border_color: mod.tokens.border_11 draw_bg.border_radius: theme.radius_s
                 View{width: Fill height: Fit flow: Right spacing: 8 align: Align{y: 0.5}
-                    Label{text: "BOOKMARKED RESOURCES" draw_text.color: #55d9cb draw_text.text_style: theme.font_body_m}
-                    bookmark_count := Label{text: "0" draw_text.color: #9db3c1 draw_text.text_style: theme.font_body_s}
+                    Label{text: "BOOKMARKED RESOURCES" draw_text.color: mod.tokens.accent draw_text.text_style: theme.font_body_m}
+                    bookmark_count := Label{text: "0" draw_text.color: mod.tokens.text_17 draw_text.text_style: theme.font_body_s}
                 }
                 bookmark_search := TextInput{width: Fill height: 38 empty_text: "Search by ID, name, account, region, or kind"}
                 bookmark_rows := PortalList{width: Fill height: 64 scroll_bar: ScrollBar{} Row := CachedView{BookmarkInvestigationRow{}} Empty := CachedView{InvestigationListEmpty{}}}
-                selected_bookmark := Label{width: Fill height: Fit visible: false text: "" draw_text.color: #ecf7f6 draw_text.text_style: theme.font_body_m}
+                selected_bookmark := Label{width: Fill height: Fit visible: false text: "" draw_text.color: mod.tokens.text_49 draw_text.text_style: theme.font_body_m}
                 View{width: Fill height: Fit flow: Right spacing: 8 align: Align{y: 0.5}
                     previous_bookmark := Button{text: "‹ Previous" enabled: false}
                     next_bookmark := Button{text: "Next ›" enabled: false}
                     compare_bookmark := Button{text: "Investigate bookmark" enabled: false}
                     delete_bookmark := Button{text: "Remove" enabled: false}
                 }
-                comparison := Label{width: Fill height: Fit max_lines: 2 visible: false text_overflow: Ellipsis text: "" draw_text.color: #c1d1dc draw_text.text_style: theme.font_body_s}
+                comparison := Label{width: Fill height: Fit max_lines: 2 visible: false text_overflow: Ellipsis text: "" draw_text.color: mod.tokens.text_31 draw_text.text_style: theme.font_body_s}
             }
         }
     }

@@ -83,7 +83,7 @@ script_mod! {
     mod.widgets.DagView = set_type_default() do mod.widgets.DagViewBase{
         width: Fill
         height: Fill
-        draw_bg: mod.draw.DrawDagGrid{ color: #071522 }
+        draw_bg: mod.draw.DrawDagGrid{ color: mod.tokens.surface_app }
         draw_node: mod.draw.DrawDagNode{ draw_depth: 2.1 }
         draw_line: mod.draw.DrawDagLine{ draw_depth: 1.9 }
         draw_node +: { draw_depth: 2.1 }
