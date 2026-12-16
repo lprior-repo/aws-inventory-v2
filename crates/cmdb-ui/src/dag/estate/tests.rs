@@ -5,6 +5,7 @@ use super::layout::{EstateLayout, MAX_ESTATE_NODES};
 use super::model::{EstateModel, fingerprint, service_of};
 use super::relight;
 use crate::dag::view::ViewTransform;
+use crate::dag::widget::paint_style::{flow_live, keeps_frames};
 use crate::data::{Edge, Estate, Row};
 
 fn row(kind: &str, id: &str) -> Row {
@@ -287,6 +288,28 @@ fn estate_model_uses_the_fingerprint_already_computed_by_its_caller() {
 }
 
 #[test]
+fn given_a_fresh_and_an_old_resource_when_the_model_is_built_then_only_the_fresh_dot_is_ringed() {
+    let now = crate::age::now_ms();
+    let fresh = Row {
+        last_changed_ms: Some(now.saturating_sub(60_000)),
+        ..row("AWS::S3::Bucket", "fresh")
+    };
+    let old = Row {
+        last_changed_ms: Some(now.saturating_sub(90 * 86_400_000)),
+        ..row("AWS::S3::Bucket", "old")
+    };
+    let estate = Estate {
+        nodes: vec![fresh, old].into(),
+        ..Estate::default()
+    };
+    let model = EstateModel::build(&estate);
+    let fresh = model.index_of("AWS::S3::Bucket/fresh");
+    let old = model.index_of("AWS::S3::Bucket/old");
+    assert!(fresh.is_some_and(|node| model.recently_changed(node)));
+    assert!(old.is_some_and(|node| !model.recently_changed(node)));
+}
+
+#[test]
 fn estates_past_the_cap_draw_the_first_rows_and_count_the_rest() {
     let extra = 7;
     let nodes: Vec<Row> = (0..MAX_ESTATE_NODES + extra)
@@ -427,4 +450,19 @@ fn dot_labels_use_the_short_name_not_the_arn() {
     });
     assert_eq!(model.label(0), "backstage-portal-task");
     assert_eq!(model.label(1), "vpc-a");
+}
+
+#[test]
+fn given_no_hover_and_a_selection_older_than_three_seconds_when_the_camera_settles_then_no_frame_is_requested()
+ {
+    let model = EstateModel::build(&estate());
+    let layout = model.layout();
+    let selected = model
+        .index_of("AWS::IAM::Role/role")
+        .filter(|node| layout.degree(*node) > 0)
+        .and(Some(3.0));
+    assert!(!keeps_frames(
+        flow_live(false, false, selected, false),
+        false
+    ));
 }

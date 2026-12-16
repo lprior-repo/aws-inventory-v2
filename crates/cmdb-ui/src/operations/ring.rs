@@ -64,6 +64,39 @@ pub(crate) fn count_up(from: u64, to: u64, t: f64) -> u64 {
     }
 }
 
+/// A count for the ring's centre, short enough to fit the inner circle: plain
+/// below 1,000; one decimal of thousands (`1.2k`) up to 9,999; whole thousands
+/// (`12k`) up to 999,999; one decimal of millions (`1.2M`) up to 9,999,999; and
+/// whole millions after that. A zero decimal is dropped (`1k`, `12M`).
+pub(crate) fn compact_count(count: u64) -> String {
+    let (unit, suffix, one_decimal) = match count {
+        0..1_000 => return count.to_string(),
+        1_000..10_000 => (1_000, "k", true),
+        10_000..1_000_000 => (1_000, "k", false),
+        _ => (1_000_000, "M", count < 10_000_000),
+    };
+    let whole = count.checked_div(unit).unwrap_or(0);
+    if !one_decimal {
+        return format!("{whole}{suffix}");
+    }
+    // Tenths of the unit, truncated rather than rounded.
+    let tenths = count.checked_div(unit / 10).unwrap_or(0);
+    let integer = tenths.checked_div(10).unwrap_or(0);
+    let decimal = tenths.checked_rem(10).unwrap_or(0);
+    if decimal == 0 {
+        format!("{integer}{suffix}")
+    } else {
+        format!("{integer}.{decimal}{suffix}")
+    }
+}
+
+/// Whether a draw must ask for another frame. An active reveal always does:
+/// a request made while the panel was hidden may never have been delivered,
+/// so each draw re-asks rather than trusting an earlier request.
+pub(crate) fn frame_needed(animating: bool) -> bool {
+    animating
+}
+
 /// `value` rounded to the nearest whole number, for 0 <= value < 2^52. Adding
 /// 2^52 moves the whole part into the float's mantissa, so its bits hold the
 /// integer directly and no float-to-integer cast is needed.
@@ -249,6 +282,38 @@ mod tests {
         assert_eq!(count_up(3, 10, -5.0), 3);
         assert_eq!(count_up(3, 10, 7.0), 10);
         assert_eq!(count_up(3, 10, f64::NAN), 3);
+    }
+
+    #[test]
+    fn given_small_counts_then_the_number_is_plain() {
+        assert_eq!(compact_count(0), "0");
+        assert_eq!(compact_count(7), "7");
+        assert_eq!(compact_count(999), "999");
+    }
+
+    #[test]
+    fn given_thousands_then_one_decimal_k() {
+        assert_eq!(compact_count(1_000), "1k");
+        assert_eq!(compact_count(1_234), "1.2k");
+        assert_eq!(compact_count(9_999), "9.9k");
+    }
+
+    #[test]
+    fn given_tens_of_thousands_then_whole_k() {
+        assert_eq!(compact_count(12_345), "12k");
+        assert_eq!(compact_count(999_999), "999k");
+    }
+
+    #[test]
+    fn given_millions_then_m() {
+        assert_eq!(compact_count(1_200_000), "1.2M");
+        assert_eq!(compact_count(12_000_000), "12M");
+    }
+
+    #[test]
+    fn given_a_frame_is_needed_only_while_animating() {
+        assert!(frame_needed(true));
+        assert!(!frame_needed(false));
     }
 
     #[test]

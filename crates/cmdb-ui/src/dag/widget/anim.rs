@@ -1,7 +1,7 @@
 use makepad_widgets::*;
 
 use super::DagView;
-use super::paint_style::{advance_phase, flow_strength};
+use super::paint_style::{advance_phase, flow_live, flow_strength, keeps_frames, selection_flow};
 use crate::dag::motion::{Fade, MAX_STEP, Pulse};
 
 /// Hover highlight fade-in rate (1/s).
@@ -46,6 +46,10 @@ impl DagView {
             let stepped = self.camera.step(self.view, self.rect, dt);
             self.view = self.bounded(stepped);
         }
+        self.selection_age = self
+            .selection_age
+            .map(|age| age + dt)
+            .filter(|age| selection_flow(*age) > 0.0);
         let flowing = self.flow_edges_active();
         if flowing {
             self.flow_phase = advance_phase(self.flow_phase, dt);
@@ -61,7 +65,7 @@ impl DagView {
             self.pulse = None;
         }
         self.redraw(cx);
-        if flowing || self.animating() {
+        if keeps_frames(flowing, self.animating()) {
             self.kick(cx);
         } else {
             self.last_tick = None;
@@ -75,20 +79,35 @@ impl DagView {
             || self.pulse.is_some()
     }
 
-    /// Flow energy of the edge between two graph nodes: lit when it touches
-    /// the hovered or selected node or lies on the evidence path.
+    /// Restart the selection's flow clock after the selection changed.
+    pub(super) fn selection_changed(&mut self) {
+        self.selection_age = self.selection.map(|_| 0.0);
+    }
+
+    /// Flow energy of the edge between two graph nodes: full while the
+    /// hovered node is one end or the edge lies on the shown evidence
+    /// overlay; a selected end fades out over the selection's flow window.
     pub(super) fn edge_flow(&self, from: usize, to: usize) -> f32 {
         let (_, on_path) = self.edge_emphasis(from, to);
+        let touches = |node: Option<usize>| node.is_some_and(|node| node == from || node == to);
         flow_strength(
-            self.edge_selected_or_hovered(from, to),
+            touches(self.hover),
             on_path,
+            touches(self.selection),
+            self.selection_age,
             self.reduced_motion,
         )
     }
 
     /// Whether any drawn edge carries flow. Only then does the tick run.
     pub(super) fn flow_edges_active(&self) -> bool {
-        self.dag
+        flow_live(
+            self.hover.is_some(),
+            self.focus.is_some(),
+            self.selection_age,
+            self.reduced_motion,
+        ) && self
+            .dag
             .edges()
             .iter()
             .any(|edge| self.edge_flow(edge.from, edge.to) > 0.0)
@@ -122,5 +141,22 @@ impl DagView {
             self.pulse = Some(Pulse::start(node));
             self.kick(cx);
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::super::paint_style::{flow_live, keeps_frames};
+
+    #[test]
+    fn given_no_hover_no_overlay_an_old_selection_and_a_settled_camera_then_no_frame_is_requested()
+    {
+        let flowing = flow_live(false, false, Some(3.0), false);
+        assert!(!keeps_frames(flowing, false));
+    }
+
+    #[test]
+    fn given_a_hover_then_the_flow_keeps_requesting_frames() {
+        assert!(keeps_frames(flow_live(true, false, None, false), false));
     }
 }

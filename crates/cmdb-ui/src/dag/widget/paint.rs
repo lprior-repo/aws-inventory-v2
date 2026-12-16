@@ -1,5 +1,7 @@
 use super::DagView;
-use super::paint_style::{ACCENT, edge_style, mix_rgb, rgb};
+use super::paint_style::{
+    ACCENT, RECENT_RING, RECENT_RING_GAP, RECENT_RING_WIDTH, edge_style, mix_rgb, rgb,
+};
 use super::{segment, text_fit};
 use crate::dag::layout::LayoutRect;
 use crate::dag::motion::ease_out_cubic;
@@ -10,6 +12,8 @@ const NODE_FILL: u32 = 0x1b1e27;
 const NODE_FILL_HOVER: u32 = 0x222736;
 const NODE_FILL_SELECTED: u32 = 0x2b3142;
 const FALLBACK_ACCENT: u32 = 0x8f98a8;
+/// The canvas colour, used to cut the gap inside a recent-change ring.
+const CANVAS: u32 = 0x071522;
 
 const MAX_LABELS: usize = 200;
 const MAX_OVERVIEW_NODES: usize = 320;
@@ -50,6 +54,17 @@ struct NodeStyle {
 
 fn as_f32(value: f64) -> f32 {
     f32_of(value)
+}
+
+/// The node's box grown by `by` on every side.
+fn grown_rect(geometry: NodeGeometry, by: f64) -> Rect {
+    Rect {
+        pos: dvec2(f64::from(geometry.x) - by, f64::from(geometry.y) - by),
+        size: dvec2(
+            f64::from(geometry.width) + by * 2.0,
+            f64::from(geometry.height) + by * 2.0,
+        ),
+    }
 }
 
 fn label_color(selected: bool, alpha: f32) -> Vec4f {
@@ -246,6 +261,13 @@ impl DagView {
                 let geometry = self.node_geometry(rect);
                 let style = self.node_style(index);
                 let halo = self.halo_strength(index);
+                if self
+                    .graph
+                    .node(index)
+                    .is_some_and(|node| node.recently_changed())
+                {
+                    self.paint_recent_ring(cx, geometry);
+                }
                 if halo > 0.0 {
                     self.paint_halo(cx, geometry, style.stroke, halo);
                 }
@@ -298,6 +320,31 @@ impl DagView {
         } else {
             0.0
         }
+    }
+
+    /// The teal ring of a node changed within a week: a teal rounded box cut
+    /// by a canvas-coloured one, leaving a ring 2px outside the border. Drawn
+    /// before the node's glow, so a selected node's halo lies over it.
+    fn paint_recent_ring(&mut self, cx: &mut Cx2d, geometry: NodeGeometry) {
+        let outer = RECENT_RING_GAP + RECENT_RING_WIDTH;
+        let [tr, tg, tb] = rgb(RECENT_RING);
+        self.draw_shape(
+            cx,
+            grown_rect(geometry, outer),
+            vec4(tr, tg, tb, 1.0),
+            vec4(0.0, 0.0, 0.0, 0.0),
+            0.0,
+            as_f32(f64::from(geometry.radius) + outer),
+        );
+        let [cr, cg, cb] = rgb(CANVAS);
+        self.draw_shape(
+            cx,
+            grown_rect(geometry, RECENT_RING_GAP),
+            vec4(cr, cg, cb, 1.0),
+            vec4(0.0, 0.0, 0.0, 0.0),
+            0.0,
+            as_f32(f64::from(geometry.radius) + RECENT_RING_GAP),
+        );
     }
 
     /// Soft glow behind a node, drawn before the node itself.

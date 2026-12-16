@@ -14,7 +14,7 @@ use makepad_widgets::*;
 use self::model::EstateModel;
 use crate::dag::motion::{Camera, Fade, MAX_STEP};
 use crate::dag::view::{MIN_SCALE, ViewTransform};
-use crate::dag::widget::paint_style::advance_phase;
+use crate::dag::widget::paint_style::{advance_phase, flow_live, keeps_frames, selection_flow};
 use crate::dag::widget::{DrawDagGrid, DrawDagLine, DrawDagNode};
 use crate::data::Estate;
 
@@ -121,6 +121,10 @@ pub struct EstateMap {
     /// Wrapping flow phase shared by every lit edge, stepped by the tick.
     #[rust]
     flow_phase: f32,
+    /// Seconds since the selection changed, driving its fading edge flow;
+    /// None when nothing is selected or that flow has ended.
+    #[rust]
+    selection_age: Option<f64>,
     /// The view still frames the whole estate (no pan or zoom since the last
     /// fit), so a resize re-fits instead of keeping a stale crop.
     #[rust]
@@ -190,6 +194,7 @@ impl EstateMap {
         let node = key.and_then(|key| self.model.index_of(key));
         if node != self.selected {
             self.selected = node;
+            self.selection_age = node.map(|_| 0.0);
             self.redraw(cx);
         }
     }
@@ -263,6 +268,10 @@ impl EstateMap {
             self.view = self.bounded(stepped);
             self.hover_at_pointer();
         }
+        self.selection_age = self
+            .selection_age
+            .map(|age| age + dt)
+            .filter(|age| selection_flow(*age) > 0.0);
         let flowing = self.flow_active();
         if flowing {
             self.flow_phase = advance_phase(self.flow_phase, dt);
@@ -272,21 +281,24 @@ impl EstateMap {
         if moving || flowing || fading {
             self.redraw(cx);
         }
-        if self.camera.is_active() || flowing || fading {
+        if keeps_frames(flowing, self.camera.is_active() || fading) {
             self.kick(cx);
         } else {
             self.last_tick = None;
         }
     }
 
-    /// Whether a lit dot has edges to carry flow. Only then does the tick run
-    /// the flow phase; reduced motion never flows.
+    /// Whether a hovered dot, or a selected dot still in its flow window,
+    /// has edges to carry flow. Only then does the tick run the flow phase;
+    /// reduced motion never flows.
     fn flow_active(&self) -> bool {
-        !self.reduced_motion
-            && [self.selected, self.hover]
-                .into_iter()
-                .flatten()
-                .any(|node| self.model.layout().degree(node) > 0)
+        let layout = self.model.layout();
+        let hovering = self.hover.is_some_and(|node| layout.degree(node) > 0);
+        let selected = self
+            .selected
+            .filter(|node| layout.degree(*node) > 0)
+            .and(self.selection_age);
+        flow_live(hovering, false, selected, self.reduced_motion)
     }
 
     fn set_hover(&mut self, cx: &mut Cx, node: Option<usize>) {

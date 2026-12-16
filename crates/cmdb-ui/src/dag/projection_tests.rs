@@ -25,6 +25,40 @@ fn projected_row(account: &str, region: &str, kind: &str, id: &str, key: &str) -
 }
 
 #[test]
+fn given_a_fresh_and_an_old_row_when_projected_then_only_the_fresh_node_is_ringed() {
+    let now = crate::age::now_ms();
+    let mut fresh = projected_row(
+        "111111111111",
+        "us-east-1",
+        "AWS::S3::Bucket",
+        "fresh",
+        "key-fresh",
+    );
+    fresh.last_changed_ms = Some(now.saturating_sub(60_000));
+    let mut old = projected_row(
+        "111111111111",
+        "us-east-1",
+        "AWS::S3::Bucket",
+        "old",
+        "key-old",
+    );
+    old.last_changed_ms = Some(now.saturating_sub(90 * 86_400_000));
+    let source = Graph {
+        nodes: vec![fresh, old],
+        ..Graph::default()
+    };
+    let graph = builder::from_data_graph(&source);
+    let fresh = graph
+        .index_of("key-fresh")
+        .and_then(|index| graph.node(index));
+    let old = graph
+        .index_of("key-old")
+        .and_then(|index| graph.node(index));
+    assert!(fresh.is_some_and(|node| node.recently_changed()));
+    assert!(old.is_some_and(|node| !node.recently_changed()));
+}
+
+#[test]
 fn live_neighbor_projection_uses_full_resource_keys_and_hierarchy() {
     let mut data = Data::default();
     let source_row = projected_row(

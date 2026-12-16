@@ -5,6 +5,7 @@
 use std::collections::HashMap;
 
 use super::layout::{EstateLayout, MAX_ESTATE_NODES, count_f64, fnv};
+use crate::age::{now_ms, recently_changed};
 use crate::data::{Estate, Row};
 
 /// Muted service colours, most common service first; later services share
@@ -35,6 +36,7 @@ pub struct EstateModel {
     labels: Vec<String>,
     kinds: Vec<String>,
     colors: Vec<u32>,
+    recent: Vec<bool>,
     index: HashMap<String, usize>,
     legend: Vec<LegendEntry>,
     captions: Vec<Caption>,
@@ -96,6 +98,8 @@ impl EstateModel {
             .map(|(node, row)| (row.key.clone(), node))
             .collect();
         let (ranked, service_rank) = rank_services(rows);
+        // Decided once per build, like the colours: rings do not follow the clock.
+        let now = now_ms();
         let keys: Vec<&str> = rows.iter().map(|row| row.key.as_str()).collect();
         let edges: Vec<(usize, usize)> = estate
             .edges
@@ -118,6 +122,10 @@ impl EstateModel {
             .collect();
         Self {
             colors: service_rank.iter().map(|&rank| color_of(rank)).collect(),
+            recent: rows
+                .iter()
+                .map(|row| recently_changed(now, row.last_changed_ms))
+                .collect(),
             legend: legend(&ranked),
             captions,
             keys: rows.iter().map(|row| row.key.clone()).collect(),
@@ -158,6 +166,11 @@ impl EstateModel {
 
     pub fn color(&self, node: usize) -> u32 {
         self.colors.get(node).copied().unwrap_or(OTHER)
+    }
+
+    /// Whether the node changed within a week when the model was built.
+    pub fn recently_changed(&self, node: usize) -> bool {
+        self.recent.get(node).copied().unwrap_or(false)
     }
 
     pub fn index_of(&self, key: &str) -> Option<usize> {

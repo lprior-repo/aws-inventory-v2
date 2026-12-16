@@ -174,6 +174,10 @@ pub struct DagView {
     tap_id: Option<String>,
     #[rust]
     flow_phase: f32,
+    /// Seconds since the selection changed, driving its fading edge flow;
+    /// None when nothing is selected or that flow has ended.
+    #[rust]
+    selection_age: Option<f64>,
 }
 
 #[derive(Script, ScriptHook, Debug)]
@@ -305,6 +309,7 @@ impl DagView {
         };
         self.graph = graph;
         self.selection = None;
+        self.selection_age = None;
         self.hover = None;
         self.drag = None;
         self.pulse = None;
@@ -342,6 +347,7 @@ impl DagView {
             return false;
         }
         self.selection = Some(node);
+        self.selection_changed();
         self.kick_flow(cx);
         self.redraw(cx);
         true
@@ -349,6 +355,7 @@ impl DagView {
 
     pub fn clear_selection(&mut self, cx: &mut Cx) {
         if self.selection.take().is_some() {
+            self.selection_changed();
             self.redraw(cx);
         }
     }

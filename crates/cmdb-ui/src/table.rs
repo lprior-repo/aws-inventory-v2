@@ -1,4 +1,3 @@
-mod age;
 mod badge;
 mod csv;
 mod facet_rank;
@@ -7,15 +6,15 @@ mod sort;
 mod state;
 mod widget;
 
-pub(crate) use age::{ChangedWithin, now_ms, relative_age};
+pub(crate) use cmdb_ui::age::{ChangedWithin, now_ms, relative_age};
 pub(crate) use csv::rows_to_csv;
 pub(crate) use sort::{SortDir, SortKey, header_label, next_sort};
 
 use facet_rank::FacetRank;
 
-use age::changed_positions;
-pub(crate) use age::{AgeBucket, row_bucket};
 pub(crate) use badge::badge_colour;
+use cmdb_ui::age::changed_positions;
+pub(crate) use cmdb_ui::age::{AgeBucket, row_bucket};
 use state::{
     apply_filter_enqueue_result, apply_graph_data, apply_selection_enqueue_result,
     apply_snapshot_data,

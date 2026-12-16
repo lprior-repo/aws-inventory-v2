@@ -1,3 +1,4 @@
+use crate::age::{now_ms, recently_changed};
 use crate::data::{Edge, Graph as DataGraph, Row};
 use std::collections::BTreeSet;
 
@@ -30,6 +31,8 @@ fn project<'a>(
     relationships: bool,
 ) -> DagGraph {
     let mut dag = DagGraph::default();
+    // Decided once per build: the rings do not follow the wall clock.
+    let now = now_ms();
     rows.sort_by(|left, right| {
         (&left.account, &left.region, &left.kind, &left.id).cmp(&(
             &right.account,
@@ -39,14 +42,16 @@ fn project<'a>(
         ))
     });
     for row in rows {
+        let recent = recently_changed(now, row.last_changed_ms);
         if relationships {
-            dag.add_node(
+            let node = dag.add_node(
                 NodeKind::from_facet(&row.kind),
                 &row.key,
                 resource_card_label(row),
             );
+            mark_recent(&mut dag, node, recent);
         } else {
-            add_row(&mut dag, row);
+            add_row(&mut dag, row, recent);
         }
     }
     for edge in edges {
@@ -101,7 +106,7 @@ fn has_relationship<'a>(
     edges.any(|edge| keys.contains(edge.from.as_str()) && keys.contains(edge.to.as_str()))
 }
 
-fn add_row(dag: &mut DagGraph, row: &Row) {
+fn add_row(dag: &mut DagGraph, row: &Row, recent: bool) {
     let Some((_, _, kind)) = add_containment(dag, row) else {
         return;
     };
@@ -109,7 +114,14 @@ fn add_row(dag: &mut DagGraph, row: &Row) {
     let Some(resource) = dag.add_node(NodeKind::from_facet(&row.kind), &row.key, label) else {
         return;
     };
+    mark_recent(dag, Some(resource), recent);
     add_containment_edge(dag, kind, resource);
+}
+
+fn mark_recent(dag: &mut DagGraph, node: Option<usize>, recent: bool) {
+    if let Some(node) = node.filter(|_| recent) {
+        dag.mark_recently_changed(node);
+    }
 }
 
 fn add_containment(dag: &mut DagGraph, row: &Row) -> Option<(usize, usize, usize)> {
