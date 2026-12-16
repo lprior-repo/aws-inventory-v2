@@ -53,12 +53,16 @@ samples. For an existing recording, rerun without calling AWS again.
 
 ```bash
 samply import --save-only -o "$out/cpu/import.json.gz" "$out/cpu/perf.data"
+mkdir -m 700 "$out/cpu-render"
 python3 "$scripts/samply_stacks.py" "$out/cpu/import.json.gz" --binary "$bin" |
-  python3 "$scripts/flamegraph.py" "$out/cpu" --require-complete
+  cargo run --quiet --offline --locked --manifest-path "$scripts/perf-flamegraph/Cargo.toml" -- "$out/cpu-render" --require-complete
 ```
 
 Only process trusted local recordings from the same machine and binary.
- Read cpu.html from the bottom upward and select
+Use a fresh private output directory on a filesystem that supports hard links.
+The Rust renderer refuses to overwrite cpu.json or cpu.html. It limits input
+to 64 KiB per line, 16 million lines, and 4,096 frames per sample.
+Read cpu.html from the bottom upward and select
 a frame to zoom. Width represents sample count. Inlined calls, kernel code,
 off-CPU waits and a separate database process are outside this view.
 Counter availability and cache event definitions vary by CPU and kernel.
