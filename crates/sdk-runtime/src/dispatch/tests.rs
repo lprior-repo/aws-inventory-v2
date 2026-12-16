@@ -604,3 +604,52 @@ async fn cancelled_regional_candidate_does_not_spend_the_only_probe() -> TestRes
     drop(held);
     Ok(())
 }
+
+#[tokio::test(start_paused = true)]
+async fn idle_direct_regional_release_spends_the_probe_before_its_outcome() -> TestResult {
+    let gate = paced();
+    let order = Order::default();
+    gate.admit(key("prior"), region("west"), Lane::Normal)
+        .await
+        .settle(Outcome::Yielded);
+    gate.admit(key("prior"), region("home"), Lane::Home)
+        .await
+        .settle(Outcome::Empty);
+    gate.admit(key("new"), region("home"), Lane::Home)
+        .await
+        .settle(Outcome::Empty);
+
+    tokio::time::sleep(STEP * 2).await;
+    let inner = gate.inner.as_ref().ok_or("missing paced gate")?;
+    let now = Instant::now();
+    {
+        let state = super::lock(&inner.state);
+        assert!(state.queue.is_empty() && !state.driving && state.next_departure <= now);
+    }
+    let direct = gate.admit(key("new"), region("west"), Lane::Normal).await;
+    check(Instant::now(), now)?;
+    {
+        let state = super::lock(&inner.state);
+        assert!(state.queue.is_empty() && !state.driving && state.next_departure > now);
+    }
+
+    let later = queue_in(
+        &gate,
+        &order,
+        "later-west",
+        ("new", "west"),
+        Lane::Normal,
+        None,
+    )
+    .await;
+    let peer = queue(&gate, &order, "peer", "other", Lane::Normal, None).await;
+    {
+        let state = super::lock(&inner.state);
+        check(state.queue.len(), 2)?;
+    }
+    let held = drain(vec![later, peer]).await?;
+    check(seen(&order), vec!["peer", "later-west"])?;
+    drop(held);
+    direct.settle(Outcome::Unknown);
+    Ok(())
+}
