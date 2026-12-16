@@ -8,6 +8,7 @@ rust-version.workspace = true
 [dependencies]
 inventory-core.workspace = true
 inventory-fleet-core.workspace = true
+minicbor.workspace = true
 thiserror.workspace = true
 
 [dev-dependencies]
