@@ -100,17 +100,34 @@ script_mod! {
     }
 
     // Sortable column headings: the column-head type on a flat button. The active
-    // column carries its direction caret in the text (see table/sort.rs). A header
-    // draws no box at all, not even the keyboard focus ring: focus shows as text.
+    // column shows its direction as a caret icon after the label (see table/sort.rs
+    // and app/actions.rs): `opacity` hides it on inactive columns and `rotation_angle`
+    // turns the down caret to point up. A header draws no box at all, not even the
+    // keyboard focus ring: focus shows as text.
     mod.widgets.ColumnSort = InventoryButton{
         height: Fit
         margin: 0
         padding: Inset{left: 0 right: 0 top: 0 bottom: 0}
         align: Align{x: 0.0 y: 0.5}
         label_align: Align{x: 0.0 y: 0.5}
+        icon_end_walk: Walk{width: 9.0 height: 9.0 margin: Inset{left: 5}}
         draw_bg +: {
             pixel: fn() {
                 return vec4(0.0)
+            }
+        }
+        draw_icon_end +: {
+            svg: crate_resource("self:resources/icons/caret_down.svg")
+            color: mod.tokens.text_muted
+            opacity: 0.0
+            rotation_angle: instance(0.0)
+            transform_svg_point: fn(pos: vec2) -> vec2 {
+                // Turns the caret about its own centre, as the icon-rotated preset does.
+                let center = self.rect_size * 0.5
+                let scaled = pos - center
+                let cs = cos(self.rotation_angle)
+                let sn = sin(self.rotation_angle)
+                return vec2(scaled.x * cs - scaled.y * sn, scaled.x * sn + scaled.y * cs) + center
             }
         }
         draw_text +: {
@@ -122,6 +139,37 @@ script_mod! {
         }
     }
 
+    // App icons: 16px single-colour SVGs from resources/icons, inked in the muted
+    // token. Each named preset is an Icon, so it sizes to its walk and draws
+    // through the same SVG path as the built-in icon set.
+    mod.widgets.AppIcon = mod.widgets.Icon{
+        icon_walk: Walk{width: 16.0 height: 16.0}
+        draw_icon +: {color: mod.tokens.text_muted}
+    }
+    mod.widgets.IconSearch = mod.widgets.AppIcon{
+        draw_icon +: {svg: crate_resource("self:resources/icons/search.svg")}
+    }
+    mod.widgets.IconCube = mod.widgets.AppIcon{
+        draw_icon +: {svg: crate_resource("self:resources/icons/cube.svg")}
+    }
+    mod.widgets.IconBolt = mod.widgets.AppIcon{
+        draw_icon +: {svg: crate_resource("self:resources/icons/bolt.svg"), color: mod.tokens.accent}
+    }
+    mod.widgets.IconPin = mod.widgets.AppIcon{
+        draw_icon +: {svg: crate_resource("self:resources/icons/pin.svg")}
+    }
+    mod.widgets.IconStack = mod.widgets.AppIcon{
+        draw_icon +: {svg: crate_resource("self:resources/icons/stack.svg")}
+    }
+    mod.widgets.IconGrid = mod.widgets.AppIcon{
+        draw_icon +: {svg: crate_resource("self:resources/icons/grid.svg")}
+    }
+    mod.widgets.IconTag = mod.widgets.AppIcon{
+        draw_icon +: {svg: crate_resource("self:resources/icons/tag.svg")}
+    }
+    mod.widgets.IconUnlink = mod.widgets.AppIcon{
+        draw_icon +: {svg: crate_resource("self:resources/icons/unlink.svg")}
+    }
     mod.widgets.FieldKey = Label{
         height: Fit
         draw_text.color: mod.tokens.text_muted
@@ -285,6 +333,15 @@ script_mod! {
             color_hover: mod.tokens.surface_raised
             color_down: mod.tokens.surface_hover
             border_radius: theme.radius_s
+        }
+    }
+
+    // The Refresh control: a flat tab that leads with the refresh arrow.
+    mod.widgets.RefreshTab = mod.widgets.ViewTab{
+        icon_walk: Walk{width: 12.0 height: 12.0 margin: Inset{right: 5}}
+        draw_icon +: {
+            svg: crate_resource("self:resources/icons/refresh.svg")
+            color: mod.tokens.text_secondary
         }
     }
 

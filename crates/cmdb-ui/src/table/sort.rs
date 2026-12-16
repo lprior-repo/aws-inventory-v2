@@ -29,12 +29,13 @@ pub(crate) fn next_sort(
     }
 }
 
-/// The header caption: the label, with a caret when `key` is the active sort.
-pub(crate) fn header_label(label: &str, key: SortKey, sort: Option<(SortKey, SortDir)>) -> String {
+/// The pose of a header's caret icon: its opacity (0 hides it) and the turn in radians
+/// that points it up for an ascending sort. Only the active column shows one.
+pub(crate) fn caret_pose(key: SortKey, sort: Option<(SortKey, SortDir)>) -> (f32, f32) {
     match sort {
-        Some((active, SortDir::Asc)) if active == key => format!("{label} ▲"),
-        Some((active, SortDir::Desc)) if active == key => format!("{label} ▼"),
-        _ => label.to_owned(),
+        Some((active, SortDir::Asc)) if active == key => (1.0, std::f32::consts::PI),
+        Some((active, SortDir::Desc)) if active == key => (1.0, 0.0),
+        _ => (0.0, 0.0),
     }
 }
 
@@ -132,13 +133,13 @@ mod tests {
     }
 
     #[test]
-    fn given_an_active_sort_then_only_its_header_shows_a_caret() {
-        let sort = Some((SortKey::Name, SortDir::Asc));
-        assert_eq!(header_label("NAME", SortKey::Name, sort), "NAME ▲");
-        assert_eq!(header_label("ID", SortKey::Id, sort), "ID");
+    fn given_an_active_sort_then_only_its_header_shows_a_caret_pointing_its_way() {
+        let asc = Some((SortKey::Name, SortDir::Asc));
+        assert_eq!(caret_pose(SortKey::Name, asc), (1.0, std::f32::consts::PI));
+        assert_eq!(caret_pose(SortKey::Id, asc), (0.0, 0.0));
         let desc = Some((SortKey::Name, SortDir::Desc));
-        assert_eq!(header_label("NAME", SortKey::Name, desc), "NAME ▼");
-        assert_eq!(header_label("NAME", SortKey::Name, None), "NAME");
+        assert_eq!(caret_pose(SortKey::Name, desc), (1.0, 0.0));
+        assert_eq!(caret_pose(SortKey::Name, None), (0.0, 0.0));
     }
 
     #[test]

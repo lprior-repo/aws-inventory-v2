@@ -1,7 +1,7 @@
 use super::*;
 use crate::chrome::{CHANGED_CHIPS, FACET_CONTROLS};
 use crate::frame_time::FrameTimeRecorder;
-use crate::table::{SelectionStep, SortKey, header_label};
+use crate::table::{SelectionStep, SortKey, caret_pose};
 
 /// Sortable header buttons, with their column and the caption they keep.
 const SORT_HEADS: [(&[LiveId], SortKey, &str); 5] = [
@@ -108,9 +108,12 @@ impl App {
             table.sort()
         };
         for &(id, column, label) in &SORT_HEADS {
-            self.ui
-                .button(cx, id)
-                .set_text(cx, &header_label(label, column, sort));
+            let mut head = self.ui.button(cx, id);
+            head.set_text(cx, label);
+            let (opacity, turn) = caret_pose(column, sort);
+            script_apply_eval!(cx, head, {
+                draw_icon_end +: { opacity: #(opacity) rotation_angle: #(turn) }
+            });
         }
         self.refresh(cx);
     }

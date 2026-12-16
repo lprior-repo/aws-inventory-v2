@@ -8,7 +8,7 @@ mod widget;
 
 pub(crate) use cmdb_ui::age::{ChangedWithin, now_ms, relative_age};
 pub(crate) use csv::{copy_status, rows_to_csv};
-pub(crate) use sort::{SortDir, SortKey, header_label, next_sort};
+pub(crate) use sort::{SortDir, SortKey, caret_pose, next_sort};
 
 use facet_rank::FacetRank;
 
@@ -176,8 +176,10 @@ script_mod! {
     }
 
     // The single empty item (see table/widget.rs). While loading it shows only
-    // the loading text; otherwise the empty block. Rust sets each block's top
-    // margin so it sits centred in the table.
+    // the loading text; otherwise the empty block, led by a search glyph. The
+    // built-in empty-state widget is in the catalog family, which this app does
+    // not link, so the block is restyled here. Rust sets each block's top margin
+    // so it sits centred in the table.
     let TableEmpty = View{
         width: Fill height: Fill
         flow: Down align: Align{x: 0.5 y: 0.0}
@@ -194,6 +196,7 @@ script_mod! {
             width: Fit height: Fit
             margin: Inset{top: 0 left: 0 right: 0 bottom: 0}
             flow: Down spacing: 10 align: Align{x: 0.5 y: 0.5}
+            table_empty_icon := mod.widgets.IconSearch{}
             table_empty_title := Label{
                 text: "No resources match"
                 draw_text.color: mod.tokens.text

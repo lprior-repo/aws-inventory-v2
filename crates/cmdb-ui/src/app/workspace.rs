@@ -59,6 +59,19 @@ const INSPECTOR_TIPS: [(&[LiveId], &[LiveId]); 2] = [
     (ids!(detail_hash_block), ids!(detail_hash)),
 ];
 
+/// Overview kind rows whose name the row may cut short, with the name each holds. A tip opens
+/// on the right of the row and carries the full kind.
+const OVERVIEW_KIND_TIPS: [(&[LiveId], &[LiveId]); 8] = [
+    (ids!(overview_kind_0_row), ids!(overview_kind_0_name)),
+    (ids!(overview_kind_1_row), ids!(overview_kind_1_name)),
+    (ids!(overview_kind_2_row), ids!(overview_kind_2_name)),
+    (ids!(overview_kind_3_row), ids!(overview_kind_3_name)),
+    (ids!(overview_kind_4_row), ids!(overview_kind_4_name)),
+    (ids!(overview_kind_5_row), ids!(overview_kind_5_name)),
+    (ids!(overview_kind_6_row), ids!(overview_kind_6_name)),
+    (ids!(overview_kind_7_row), ids!(overview_kind_7_name)),
+];
+
 /// The request for a hovered row: its text beside the row when the text is cut short.
 fn tip_for(cx: &Cx, row: &ViewRef, text: &str, cut: bool, side: TooltipPosition) -> TipRequest {
     match crate::tips::group_tip(cut, &[text]) {
@@ -280,12 +293,25 @@ impl App {
             };
             self.apply_tip(cx, request);
         }
-        for (row_id, label_id) in INSPECTOR_TIPS {
+        self.hover_label_tips(cx, actions, &INSPECTOR_TIPS, TooltipPosition::Left);
+        self.hover_label_tips(cx, actions, &OVERVIEW_KIND_TIPS, TooltipPosition::Right);
+    }
+
+    /// Opens the shared tip over each row in `pairs` whose label is cut short, and closes it
+    /// when the pointer leaves the row.
+    fn hover_label_tips(
+        &mut self,
+        cx: &mut Cx,
+        actions: &Actions,
+        pairs: &[(&[LiveId], &[LiveId])],
+        side: TooltipPosition,
+    ) {
+        for &(row_id, label_id) in pairs {
             let row = self.ui.view(cx, row_id);
             let request = if row.finger_hover_in(actions).is_some() {
                 let label = self.ui.label(cx, label_id);
                 let cut = crate::tips::label_is_cut_short(cx, &label);
-                tip_for(cx, &row, &label.text(), cut, TooltipPosition::Left)
+                tip_for(cx, &row, &label.text(), cut, side)
             } else if row.finger_hover_out(actions).is_some() {
                 TipRequest::Hide
             } else {
