@@ -52,9 +52,17 @@ enum Standing {
     Empty,
 }
 
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+enum RegionalProbe {
+    Open,
+    Queued(u64),
+    Released,
+}
+
 struct Family {
     standing: Standing,
     probes: u8,
+    regional_probe: RegionalProbe,
     empties: u8,
     yielded: u64,
     waiting: BTreeMap<u64, (Class, Lane, u8)>,
@@ -257,6 +265,7 @@ impl Gate {
             if state.queue.is_empty() && !state.driving && state.next_departure <= now {
                 state.depart(now);
                 state.control.released();
+                state.note_direct_regional_probe(family, region, lane);
                 let probe = state.released(family, None);
                 return Ticket {
                     inner: Some(inner),
@@ -334,6 +343,7 @@ impl State {
         self.families.push(Family {
             standing: Standing::Unknown,
             probes: 0,
+            regional_probe: RegionalProbe::Open,
             empties: 0,
             yielded: 0,
             waiting: BTreeMap::new(),
@@ -398,9 +408,15 @@ impl State {
     fn enqueue(&mut self, id: Option<u32>, region: u8, lane: Lane, release: oneshot::Sender<bool>) {
         let sequence = self.next_sequence;
         self.next_sequence = self.next_sequence.saturating_add(1);
+        let productive = self.productive_region(region);
         let class = match self.family_mut(id) {
             Some(family) => {
-                let class = family.entry_class(lane);
+                let class = if family.can_open_regional_probe(lane, productive) {
+                    family.regional_probe = RegionalProbe::Queued(sequence);
+                    Class::Probe
+                } else {
+                    family.entry_class(lane)
+                };
                 family.waiting.insert(sequence, (class, lane, region));
                 class
             }
@@ -418,12 +434,30 @@ impl State {
         );
     }
 
+    fn productive_region(&self, region: u8) -> bool {
+        self.activity
+            .get(usize::from(region))
+            .is_some_and(|score| *score > 0)
+    }
+
+    fn note_direct_regional_probe(&mut self, id: Option<u32>, region: u8, lane: Lane) {
+        let productive = self.productive_region(region);
+        if let Some(family) = self.family_mut(id)
+            && family.can_open_regional_probe(lane, productive)
+        {
+            family.regional_probe = RegionalProbe::Released;
+        }
+    }
+
     fn released(&mut self, id: Option<u32>, queued: Option<(Class, u64)>) -> bool {
         let Some(family) = self.family_mut(id) else {
             return false;
         };
-        if let Some((_, sequence)) = queued {
+        if let Some((class, sequence)) = queued {
             family.waiting.remove(&sequence);
+            if class == Class::Probe && family.regional_probe == RegionalProbe::Queued(sequence) {
+                family.regional_probe = RegionalProbe::Released;
+            }
         }
         if family.standing != Standing::Unknown {
             return false;
@@ -442,6 +476,8 @@ impl State {
         if class.probing() && family.standing == Standing::Unknown {
             family.probes = family.probes.saturating_sub(1);
             self.promote(id);
+        } else if family.regional_probe == RegionalProbe::Queued(sequence) {
+            self.refresh_probe(id, sequence);
         }
     }
 
@@ -457,6 +493,7 @@ impl State {
         if target == Some(sequence) {
             return false;
         }
+        family.regional_probe = target.map_or(RegionalProbe::Open, RegionalProbe::Queued);
         if let Some((class, _, region)) = family.waiting.get_mut(&sequence) {
             Self::requeue(&mut self.queue, *class, Class::Empty, *region, sequence);
             *class = Class::Empty;
@@ -542,6 +579,10 @@ impl State {
             let queue = &mut self.queue;
             family.standing = standing;
             let regional_probe = family.regional_probe(&self.activity);
+            if family.regional_probe != RegionalProbe::Released {
+                family.regional_probe =
+                    regional_probe.map_or(RegionalProbe::Open, RegionalProbe::Queued);
+            }
             family.probes = 0;
             for (sequence, (class, lane, region)) in &mut family.waiting {
                 let target = match (standing, *lane) {
@@ -608,8 +649,19 @@ impl Class {
 }
 
 impl Family {
+    fn can_open_regional_probe(&self, lane: Lane, productive: bool) -> bool {
+        self.standing == Standing::Empty
+            && self.empties == 1
+            && self.regional_probe == RegionalProbe::Open
+            && lane == Lane::Normal
+            && productive
+    }
+
     fn regional_probe(&self, activity: &[u32; REGIONS]) -> Option<u64> {
-        if self.standing != Standing::Empty || self.empties != 1 {
+        if self.standing != Standing::Empty
+            || self.empties != 1
+            || self.regional_probe == RegionalProbe::Released
+        {
             return None;
         }
         self.waiting
