@@ -55,7 +55,8 @@ script_mod! {
     }
 
     // Sortable column headings: the column-head type on a flat button. The active
-    // column carries its direction caret in the text (see table/sort.rs).
+    // column carries its direction caret in the text (see table/sort.rs). A header
+    // draws no box at all, not even the keyboard focus ring: focus shows as text.
     mod.widgets.ColumnSort = InventoryButton{
         height: Fit
         margin: 0
@@ -63,20 +64,15 @@ script_mod! {
         align: Align{x: 0.0 y: 0.5}
         label_align: Align{x: 0.0 y: 0.5}
         draw_bg +: {
-            color: #00000000
-            color_hover: #00000000
-            color_down: #00000000
-            color_focus: #00000000
-            border_color: #00000000
-            border_color_hover: #00000000
-            border_color_down: #00000000
-            border_size: 0.0
-            border_radius: 0.0
+            pixel: fn() {
+                return vec4(0.0)
+            }
         }
         draw_text +: {
             color: #a9bdcd
             color_hover: #eff6fc
             color_down: #ffffff
+            color_focus: #eff6fc
             text_style: theme.font_bold{font_size: theme.type_label_s_size}
         }
     }
