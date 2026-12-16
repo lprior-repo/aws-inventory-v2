@@ -113,6 +113,7 @@ fn select_single_tap(view: &mut DagView, cx: &mut Cx, abs: DVec2) {
     if node.is_none()
         && let Some(slot) = view.edge_at(abs)
     {
+        view.tap_id = None;
         view.select_edge(cx, Some(slot));
         cx.widget_action(view.uid, DagEdgeAction { slot: Some(slot) });
         return;

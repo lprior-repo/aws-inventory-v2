@@ -74,6 +74,16 @@ impl WorkerContext {
                 return Err(());
             }
             if !self.revisions.accepts_command(&command) {
+                // A superseded explorer request still owes its one answer.
+                if let Some(ticket) = explore_ticket(&command) {
+                    self.publish(Output {
+                        revision: None,
+                        event: WorkerEvent::ExploreAnswer {
+                            ticket,
+                            outcome: ExploreOutcome::Superseded,
+                        },
+                    });
+                }
                 return Ok(());
             }
             self.process(command, runtime, &mut state)
@@ -116,23 +126,31 @@ impl WorkerContext {
                 revision,
                 node,
                 wiring,
+                ticket,
             } => {
                 let event = runtime.block_on(self.cancellation.run(query_graph(
                     state,
                     Some(node),
                     wiring,
                 )));
-                event.is_some_and(|event| {
-                    self.emit(revision, state.graph.status()) && self.emit(revision, event)
-                })
+                match ticket {
+                    Some(ticket) => {
+                        let status = self.emit(revision, state.graph.status());
+                        self.answer_explore(ticket, revision, event) && status
+                    }
+                    None => event.is_some_and(|event| {
+                        self.emit(revision, state.graph.status()) && self.emit(revision, event)
+                    }),
+                }
             }
             Command::Page {
                 revision,
                 node,
                 group,
+                ticket,
             } => {
                 let event = runtime.block_on(self.cancellation.run(query_page(state, node, group)));
-                event.is_some_and(|event| self.emit(revision, event))
+                self.answer_explore(ticket, revision, event)
             }
             Command::PageMore { revision, filter } => {
                 // Refresh and append share a page revision, independent of graph selection.
@@ -151,6 +169,22 @@ impl WorkerContext {
                 event.is_some_and(|event| self.emit(revision, event))
             }
         }
+    }
+
+    /// Publishes the one answer an explorer request owes. It carries the graph only
+    /// while the request's revision is still current; otherwise it is superseded.
+    /// A cancelled query is superseded too, unless the worker is stopping.
+    fn answer_explore(&self, ticket: u64, revision: u64, event: Option<WorkerEvent>) -> bool {
+        let outcome = match event {
+            Some(WorkerEvent::Graph { graph, error }) if self.revisions.graph_current(revision) => {
+                ExploreOutcome::Loaded { graph, error }
+            }
+            _ => ExploreOutcome::Superseded,
+        };
+        self.publish(Output {
+            revision: None,
+            event: WorkerEvent::ExploreAnswer { ticket, outcome },
+        }) && !self.cancellation.is_stopped()
     }
 
     fn accept_refresh(
@@ -216,4 +250,13 @@ pub(super) fn run_worker(config: WorkerConfig, mut context: WorkerContext) {
         None => tracing::debug!("CMDB worker startup cancelled"),
     }
     runtime.shutdown_timeout(Duration::from_millis(100));
+}
+
+/// The ticket of an explorer command, which owes exactly one answer.
+fn explore_ticket(command: &Command) -> Option<u64> {
+    match command {
+        Command::Expand { ticket, .. } => *ticket,
+        Command::Page { ticket, .. } => Some(*ticket),
+        _ => None,
+    }
 }

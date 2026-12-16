@@ -301,4 +301,34 @@ mod tests {
             .map(|node| node.name);
         assert_eq!(label.as_deref(), Some("+22+ · Svc"));
     }
+
+    #[test]
+    fn given_pages_landing_after_the_room_check_when_each_unfolds_then_the_budget_holds()
+    -> Result<(), String> {
+        let mut graph = ExploreGraph::default();
+        graph.seed(&paged_hood(Some(2_000), 30));
+        // Several pages are asked for before any answer: each is checked against the
+        // room it had, then lands, and must still be bounded at merge time.
+        let mut arrivals = Vec::new();
+        let mut offset = 30;
+        for _ in 0..40 {
+            arrivals.push(page(offset, 24));
+            offset = offset.saturating_add(24);
+        }
+        for hood in &arrivals {
+            graph.absorb_page(stack_id(), hood);
+            graph.unfold(stack_id());
+            if graph.node_count() > crate::explore::MAX_NODES {
+                return Err(format!(
+                    "{} resources drawn, over the budget of {}",
+                    graph.node_count(),
+                    crate::explore::MAX_NODES
+                ));
+            }
+        }
+        if !graph.at_limit() {
+            return Err("the stack should have reached the budget".to_owned());
+        }
+        Ok(())
+    }
 }

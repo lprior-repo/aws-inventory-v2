@@ -59,6 +59,9 @@ pub struct App {
     explore_find_query: String,
     #[rust]
     explore_find_at: Option<usize>,
+    /// The last explorer request ticket handed out.
+    #[rust]
+    explore_ticket: u64,
     /// Whether the panel's Neighbours and Legend bodies are collapsed.
     #[rust]
     explore_neighbours_closed: bool,
@@ -345,20 +348,13 @@ impl App {
             WorkerEvent::GraphStatus { error } => self.apply_worker_graph_status(cx, error),
             WorkerEvent::Graph { graph, error } => {
                 let successful = error.is_none();
-                let answer = self.explore_answer(&graph, successful);
-                let answered = answer.is_some();
                 let accepted = self.apply_graph_event(cx, graph, error);
-                // The explorer takes its own answer even when the loaded graph
-                // was not accepted: the selection may have moved meanwhile.
-                if let Some(answer) = answer {
-                    self.apply_explore_answer(answer);
-                }
-                if answered {
-                    self.explore_settled(cx);
-                }
                 if accepted && successful {
                     self.graph_access_error = None;
                 }
+            }
+            WorkerEvent::ExploreAnswer { ticket, outcome } => {
+                self.apply_explore_outcome(cx, ticket, outcome);
             }
             WorkerEvent::HarnessGraph {
                 graph,

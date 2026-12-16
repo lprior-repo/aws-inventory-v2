@@ -164,6 +164,14 @@ impl Default for WorkerConfig {
     }
 }
 
+/// What an explorer request came back with: its graph, or nothing when a newer request
+/// superseded it before it could answer.
+#[derive(Debug)]
+pub enum ExploreOutcome {
+    Loaded { graph: Graph, error: Option<String> },
+    Superseded,
+}
+
 #[derive(Debug)]
 pub enum WorkerEvent {
     GraphStatus {
@@ -185,6 +193,11 @@ pub enum WorkerEvent {
     Graph {
         graph: Graph,
         error: Option<String>,
+    },
+    /// The one answer owed to an explorer request, echoing its ticket. Never coalesced.
+    ExploreAnswer {
+        ticket: u64,
+        outcome: ExploreOutcome,
     },
     HarnessGraph {
         graph: crate::dag::graph::DagGraph,
@@ -272,6 +285,16 @@ impl DataWorker {
     /// `wiring` adds the edges among the returned neighbours (PostgreSQL mode).
     /// Only the Relationships view asks for it; a plain table selection does not.
     pub fn expand_wired(&self, node: GraphNode, wiring: bool) -> Result<(), String> {
+        self.expand_explored(node, wiring, None)
+    }
+
+    /// Like `expand_wired`; an explorer request carries a ticket that its answer echoes.
+    pub fn expand_explored(
+        &self,
+        node: GraphNode,
+        wiring: bool,
+        ticket: Option<u64>,
+    ) -> Result<(), String> {
         let permit = self.commands.try_reserve().map_err(command_error)?;
         #[cfg(test)]
         self.check_test_command()?;
@@ -284,13 +307,19 @@ impl DataWorker {
             revision,
             node,
             wiring,
+            ticket,
         });
         Ok(())
     }
 
     /// Asks for one page of a neighbour group of an expanded root. The answer is a graph
     /// rooted at that node, under the same revision rule as an expansion.
-    pub fn page(&self, node: GraphNode, group: GroupPageRequest) -> Result<(), String> {
+    pub fn page(
+        &self,
+        node: GraphNode,
+        group: GroupPageRequest,
+        ticket: u64,
+    ) -> Result<(), String> {
         let permit = self.commands.try_reserve().map_err(command_error)?;
         #[cfg(test)]
         self.check_test_command()?;
@@ -303,6 +332,7 @@ impl DataWorker {
             revision,
             node,
             group,
+            ticket,
         });
         Ok(())
     }

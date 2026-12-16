@@ -66,6 +66,7 @@ fn protocol_expansion(worker: &DataWorker, node: GraphNode) -> Result<Command, S
         revision: worker.revisions.expand()?,
         node,
         wiring: false,
+        ticket: None,
     })
 }
 

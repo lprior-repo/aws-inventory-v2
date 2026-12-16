@@ -51,7 +51,7 @@ expect_text path=detail_id "i-001603"
 click path=open_resource_graph
 sleep_frames 120
 expect_text path=explore_status "8 resources · 13 relationships · 1 expanded"
-click 627 577
+click 627 561
 sleep_frames 30
 click path=explore_expand
 sleep_frames 120
@@ -60,7 +60,7 @@ snapshot ontology-explorer-expanded
 click path=explore_collapse
 sleep_frames 60
 expect_text path=explore_status "8 resources · 13 relationships · 1 expanded"
-click 627 577
+click 627 561
 sleep_frames 30
 key Return
 sleep_frames 120
@@ -77,7 +77,7 @@ expect_text path=explore_pin "Unpin"
 click path=explore_pin
 expect_text path=explore_pin "Pin"
 # Side panel: an edge click selects it and fills the edge card with its source.
-click 397 601
+click 397 584
 sleep_frames 30
 expect_text path=edge_card_relation "checkout-tg-4 — IN_VPC → checkout-vpc-4"
 expect_text path=edge_card_source "From a reviewed reference rule"
@@ -99,10 +99,10 @@ click path=explore_legend_toggle
 sleep_frames 30
 click path=legend_kind_1
 sleep_frames 30
-expect_text path=legend_kind_1 "Network interface · 1 · hidden"
+expect_text path=legend_kind_1 "Show"
 click path=legend_kind_1
 sleep_frames 30
-expect_text path=legend_kind_1 "Network interface · 1"
+expect_text path=legend_kind_1 "Hide"
 # The panel closes and opens again from the toolbar.
 click path=explore_panel_toggle
 sleep_frames 30

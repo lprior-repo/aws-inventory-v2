@@ -1,7 +1,9 @@
-//! Routing of the graph loads the explorer asked for. A load is taken by the node
-//! it was requested for and by the explorer generation it was requested in, never
-//! by the current selection. A seed or Start over starts a new generation and drops
-//! every earlier request, so a late answer cannot merge into the wrong graph.
+//! Routing of the graph loads the explorer asked for. Every request carries a ticket
+//! that the worker echoes in its one answer, so an answer is matched by its request and
+//! never by the node it concerns: a plain graph load of the same node cannot take it.
+//! A seed or Start over starts a new generation and drops every earlier request, so a
+//! late answer cannot merge into the wrong graph. The outbox sends one load at a time
+//! and releases the next only on the answer of the load in flight.
 
 use crate::data::Row;
 use std::collections::VecDeque;
@@ -20,25 +22,26 @@ pub enum Purpose {
 /// One load the explorer is waiting for.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Pending {
+    pub ticket: u64,
     pub root: String,
     pub purpose: Purpose,
     pub generation: u64,
     pub row: Row,
 }
 
-/// Explorer loads sent one at a time. A request offered while another is in flight
-/// waits in order, so no request supersedes another in the worker; each answer
-/// releases the next.
+/// Explorer loads sent one at a time. A load offered while another is in flight waits
+/// in order, so no request supersedes another in the worker. Only the answer to the
+/// load in flight releases the next one; an answer for any other ticket changes nothing.
 #[derive(Debug)]
 pub struct Outbox<T> {
-    busy: bool,
-    waiting: VecDeque<T>,
+    in_flight: Option<u64>,
+    waiting: VecDeque<(u64, T)>,
 }
 
 impl<T> Default for Outbox<T> {
     fn default() -> Self {
         Self {
-            busy: false,
+            in_flight: None,
             waiting: VecDeque::new(),
         }
     }
@@ -46,23 +49,30 @@ impl<T> Default for Outbox<T> {
 
 impl<T> Outbox<T> {
     /// The item to send now, or `None` when it waits behind the load in flight.
-    pub fn offer(&mut self, item: T) -> Option<T> {
-        if self.busy {
-            self.waiting.push_back(item);
+    pub fn offer(&mut self, ticket: u64, item: T) -> Option<T> {
+        if self.in_flight.is_some() {
+            self.waiting.push_back((ticket, item));
             None
         } else {
-            self.busy = true;
+            self.in_flight = Some(ticket);
             Some(item)
         }
     }
 
-    /// The load in flight has answered or failed. Returns the next waiting item to send,
-    /// which stays in flight; with nothing waiting the outbox goes idle.
-    pub fn settled(&mut self) -> Option<T> {
+    /// The answer for `ticket` arrived, whether loaded, failed or superseded. When it is
+    /// the load in flight, returns the next waiting item, which becomes the one in flight;
+    /// with nothing waiting the outbox goes idle. Any other ticket changes nothing.
+    pub fn settled(&mut self, ticket: u64) -> Option<T> {
+        if self.in_flight != Some(ticket) {
+            return None;
+        }
         match self.waiting.pop_front() {
-            Some(next) => Some(next),
+            Some((next_ticket, next)) => {
+                self.in_flight = Some(next_ticket);
+                Some(next)
+            }
             None => {
-                self.busy = false;
+                self.in_flight = None;
                 None
             }
         }
@@ -70,7 +80,7 @@ impl<T> Outbox<T> {
 
     /// Forgets the load in flight and everything waiting.
     pub fn clear(&mut self) {
-        self.busy = false;
+        self.in_flight = None;
         self.waiting.clear();
     }
 }
@@ -88,13 +98,14 @@ impl Pendings {
         self.waiting.clear();
     }
 
-    /// Records a request for `row`'s neighbourhood in the current generation. A newer
-    /// request for the same root and purpose replaces the older one.
-    pub fn request(&mut self, purpose: Purpose, row: Row) {
+    /// Records a request for `row`'s neighbourhood under `ticket`. A newer request for the
+    /// same root and purpose replaces the older one, whose answer then finds nothing.
+    pub fn request(&mut self, purpose: Purpose, row: Row, ticket: u64) {
         let root = row.key.clone();
         self.waiting
             .retain(|pending| !(pending.root == root && pending.purpose == purpose));
         self.waiting.push(Pending {
+            ticket,
             root,
             purpose,
             generation: self.generation,
@@ -102,21 +113,27 @@ impl Pendings {
         });
     }
 
-    /// Takes the newest request for `root`, whatever is selected now. Returns it only
-    /// when it belongs to the current generation; a second answer for the same root
-    /// finds nothing.
-    pub fn take(&mut self, root: &str) -> Option<Pending> {
+    /// Whether a request for `root` with `purpose` is still waiting for its answer.
+    pub fn contains(&self, root: &str, purpose: &Purpose) -> bool {
+        self.waiting
+            .iter()
+            .any(|pending| pending.root == root && &pending.purpose == purpose)
+    }
+
+    /// Takes the request `ticket` answers. Returns it only when it belongs to the current
+    /// generation; a second answer for the same ticket finds nothing.
+    pub fn take(&mut self, ticket: u64) -> Option<Pending> {
         let index = self
             .waiting
             .iter()
-            .rposition(|pending| pending.root == root)?;
+            .position(|pending| pending.ticket == ticket)?;
         let pending = self.waiting.remove(index);
         (pending.generation == self.generation).then_some(pending)
     }
 
-    /// Drops the request for `root` without an answer, e.g. when it failed to send.
-    pub fn cancel(&mut self, root: &str) {
-        self.waiting.retain(|pending| pending.root != root);
+    /// Drops the request `ticket` without an answer, e.g. when it failed to send.
+    pub fn cancel(&mut self, ticket: u64) {
+        self.waiting.retain(|pending| pending.ticket != ticket);
     }
 }
 
@@ -135,117 +152,188 @@ mod tests {
     }
 
     #[test]
-    fn given_same_node_when_selection_moved_meanwhile_then_the_answer_is_still_taken() {
+    fn given_selection_moved_meanwhile_when_answer_arrives_then_it_is_still_taken()
+    -> Result<(), String> {
         let mut pendings = Pendings::default();
         pendings.restart();
-        pendings.request(Purpose::Expand, row("a"));
-
-        // The user selects "b" while "a" loads; the answer names "a" and still lands.
-        let taken = pendings.take("a");
-
-        assert_eq!(taken.map(|pending| pending.purpose), Some(Purpose::Expand));
+        pendings.request(Purpose::Expand, row("a"), 1);
+        if pendings.take(1).is_none() {
+            return Err("the answer for ticket 1 should be taken".to_owned());
+        }
+        Ok(())
     }
 
     #[test]
-    fn given_start_over_when_an_old_answer_arrives_then_it_is_discarded() {
+    fn given_start_over_when_an_old_answer_arrives_then_it_is_discarded() -> Result<(), String> {
         let mut pendings = Pendings::default();
         pendings.restart();
-        pendings.request(Purpose::Expand, row("a"));
-
+        pendings.request(Purpose::Expand, row("a"), 1);
         pendings.restart();
-
-        assert_eq!(pendings.take("a"), None);
+        if pendings.take(1).is_some() {
+            return Err("an answer from the old generation must not merge".to_owned());
+        }
+        Ok(())
     }
 
     #[test]
-    fn given_a_reseed_when_an_expand_of_the_old_seed_arrives_then_it_is_discarded() {
+    fn given_a_reseed_when_an_expand_of_the_old_seed_arrives_then_it_is_discarded()
+    -> Result<(), String> {
         let mut pendings = Pendings::default();
         pendings.restart();
-        pendings.request(Purpose::Expand, row("old-node"));
+        pendings.request(Purpose::Expand, row("old-node"), 1);
         pendings.restart();
-        pendings.request(Purpose::Seed, row("new-root"));
-
-        assert_eq!(pendings.take("old-node"), None);
-        assert_eq!(
-            pendings.take("new-root").map(|pending| pending.purpose),
-            Some(Purpose::Seed)
-        );
+        pendings.request(Purpose::Seed, row("new-root"), 2);
+        if pendings.take(1).is_some() {
+            return Err("the old expand must be discarded".to_owned());
+        }
+        match pendings.take(2).map(|pending| pending.purpose) {
+            Some(Purpose::Seed) => Ok(()),
+            other => Err(format!("the seed should be taken, got {other:?}")),
+        }
     }
 
     #[test]
-    fn given_a_duplicate_answer_when_taken_twice_then_only_the_first_merges() {
+    fn given_a_duplicate_answer_when_taken_twice_then_only_the_first_merges() -> Result<(), String>
+    {
         let mut pendings = Pendings::default();
         pendings.restart();
-        pendings.request(Purpose::Expand, row("a"));
-
-        assert!(pendings.take("a").is_some());
-        assert_eq!(pendings.take("a"), None);
+        pendings.request(Purpose::Expand, row("a"), 1);
+        if pendings.take(1).is_none() || pendings.take(1).is_some() {
+            return Err("a second answer for one ticket must find nothing".to_owned());
+        }
+        Ok(())
     }
 
     #[test]
-    fn given_an_answer_for_another_root_when_taken_then_nothing_is_taken() {
+    fn given_an_answer_for_another_ticket_when_taken_then_nothing_is_taken() -> Result<(), String> {
         let mut pendings = Pendings::default();
         pendings.restart();
-        pendings.request(Purpose::Expand, row("a"));
-
-        assert_eq!(pendings.take("b"), None);
-        assert!(pendings.take("a").is_some());
+        pendings.request(Purpose::Expand, row("a"), 1);
+        if pendings.take(9).is_some() {
+            return Err("an unknown ticket must take nothing".to_owned());
+        }
+        if pendings.take(1).is_none() {
+            return Err("the real ticket should still be taken".to_owned());
+        }
+        Ok(())
     }
 
     #[test]
-    fn given_repeated_requests_for_one_node_when_taken_then_the_newest_request_wins() {
+    fn given_repeated_requests_for_one_node_when_taken_then_the_newest_request_wins()
+    -> Result<(), String> {
         let mut pendings = Pendings::default();
         pendings.restart();
-        pendings.request(Purpose::Expand, row("a"));
-        pendings.request(Purpose::Expand, row("a"));
-
-        assert_eq!(pendings.waiting.len(), 1);
-        assert!(pendings.take("a").is_some());
+        pendings.request(Purpose::Expand, row("a"), 1);
+        pendings.request(Purpose::Expand, row("a"), 2);
+        if pendings.take(1).is_some() {
+            return Err("the replaced request must not answer".to_owned());
+        }
+        if pendings.take(2).is_none() {
+            return Err("the newest request should answer".to_owned());
+        }
+        Ok(())
     }
 
     #[test]
-    fn given_a_failed_send_when_cancelled_then_no_answer_is_taken() {
+    fn given_a_failed_send_when_cancelled_then_no_answer_is_taken() -> Result<(), String> {
         let mut pendings = Pendings::default();
         pendings.restart();
-        pendings.request(Purpose::Expand, row("a"));
-
-        pendings.cancel("a");
-
-        assert_eq!(pendings.take("a"), None);
+        pendings.request(Purpose::Expand, row("a"), 1);
+        pendings.cancel(1);
+        if pendings.take(1).is_some() {
+            return Err("a cancelled request must not answer".to_owned());
+        }
+        Ok(())
     }
 
     #[test]
-    fn given_two_offers_when_first_in_flight_then_second_waits_until_it_settles() {
+    fn given_a_page_waiting_when_requested_again_then_it_is_seen_as_pending() -> Result<(), String>
+    {
+        let mut pendings = Pendings::default();
+        pendings.restart();
+        let page = Purpose::Page("stack:a".to_owned());
+        pendings.request(page.clone(), row("a"), 1);
+        if !pendings.contains("a", &page) {
+            return Err("a requested page should count as pending".to_owned());
+        }
+        pendings.take(1);
+        if pendings.contains("a", &page) {
+            return Err("an answered page should no longer be pending".to_owned());
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn given_two_offers_when_first_in_flight_then_second_waits_until_it_settles()
+    -> Result<(), String> {
         let mut outbox = Outbox::default();
-        assert_eq!(outbox.offer("first"), Some("first"));
-        assert_eq!(outbox.offer("second"), None);
-        assert_eq!(outbox.settled(), Some("second"));
-        assert_eq!(
-            outbox.settled(),
-            None,
-            "nothing waits: the outbox goes idle"
-        );
-        assert_eq!(outbox.offer("third"), Some("third"));
+        if outbox.offer(1, "first") != Some("first") {
+            return Err("the first offer should send".to_owned());
+        }
+        if outbox.offer(2, "second").is_some() {
+            return Err("the second offer should wait".to_owned());
+        }
+        if outbox.settled(1) != Some("second") {
+            return Err("settling the first should release the second".to_owned());
+        }
+        if outbox.settled(2).is_some() {
+            return Err("nothing should follow the second".to_owned());
+        }
+        Ok(())
     }
 
     #[test]
-    fn given_waiting_items_in_order_when_settled_then_they_leave_in_order() {
+    fn given_an_error_answer_when_settled_then_the_waiting_load_is_released() -> Result<(), String>
+    {
         let mut outbox = Outbox::default();
-        outbox.offer(1);
-        outbox.offer(2);
-        outbox.offer(3);
-        assert_eq!(outbox.settled(), Some(2));
-        assert_eq!(outbox.settled(), Some(3));
-        assert_eq!(outbox.settled(), None);
+        outbox.offer(1, "failed load");
+        outbox.offer(2, "next");
+        // An error answer carries the same ticket as a loaded one, so it releases the next.
+        if outbox.settled(1) != Some("next") {
+            return Err("an error answer must release the waiting load".to_owned());
+        }
+        Ok(())
     }
 
     #[test]
-    fn given_restart_when_cleared_then_waiting_items_are_dropped_and_the_next_offer_sends() {
+    fn given_a_superseded_answer_when_settled_then_the_waiting_load_is_released()
+    -> Result<(), String> {
         let mut outbox = Outbox::default();
-        outbox.offer("in flight");
-        outbox.offer("stale");
+        outbox.offer(1, "superseded load");
+        outbox.offer(2, "next");
+        if outbox.settled(1) != Some("next") {
+            return Err("a superseded answer must release the waiting load".to_owned());
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn given_an_unknown_ticket_when_settled_then_nothing_is_released() -> Result<(), String> {
+        let mut outbox = Outbox::default();
+        outbox.offer(1, "in flight");
+        outbox.offer(2, "waiting");
+        if outbox.settled(99).is_some() {
+            return Err("an unknown ticket must release nothing".to_owned());
+        }
+        if outbox.settled(1) != Some("waiting") {
+            return Err("the load in flight should still release the next".to_owned());
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn given_restart_when_cleared_then_waiting_items_are_dropped_and_the_next_offer_sends()
+    -> Result<(), String> {
+        let mut outbox = Outbox::default();
+        outbox.offer(1, "in flight");
+        outbox.offer(2, "stale");
         outbox.clear();
-        assert_eq!(outbox.settled(), None);
-        assert_eq!(outbox.offer("fresh"), Some("fresh"));
+        if outbox.settled(1).is_some() {
+            return Err("a late answer after clear must release nothing".to_owned());
+        }
+        if outbox.offer(3, "fresh") != Some("fresh") {
+            return Err("the next offer after clear should send".to_owned());
+        }
+        Ok(())
     }
 }

@@ -1,4 +1,4 @@
-mod badge;
+pub(crate) mod badge;
 mod csv;
 mod facet_rank;
 mod glide;

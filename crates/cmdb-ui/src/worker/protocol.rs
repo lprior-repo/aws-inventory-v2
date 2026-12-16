@@ -14,6 +14,8 @@ pub(super) enum Command {
         revision: u64,
         node: GraphNode,
         wiring: bool,
+        /// Set for an explorer request; its answer echoes this ticket.
+        ticket: Option<u64>,
     },
     PageMore {
         revision: u64,
@@ -24,6 +26,7 @@ pub(super) enum Command {
         revision: u64,
         node: GraphNode,
         group: GroupPageRequest,
+        ticket: u64,
     },
     Stop,
     /// One bounded read of stored relationships for the ontology tab.
@@ -90,10 +93,16 @@ impl Revisions {
             | WorkerEvent::Estate { .. } => &self.page,
             WorkerEvent::GraphStatus { .. }
             | WorkerEvent::Graph { .. }
+            | WorkerEvent::ExploreAnswer { .. }
             | WorkerEvent::HarnessGraph { .. } => &self.graph,
             WorkerEvent::Ontology { .. } => &self.ontology,
         };
         latest.load(Ordering::Acquire) == revision
+    }
+
+    /// Whether the graph revision is still `revision`, so a load answering it is current.
+    pub fn graph_current(&self, revision: u64) -> bool {
+        self.graph.load(Ordering::Acquire) == revision
     }
 
     pub fn accepts_command(&self, command: &Command) -> bool {
@@ -116,12 +125,18 @@ pub(super) fn current_events(
     outputs: impl Iterator<Item = Output>,
     revisions: &Revisions,
 ) -> Vec<WorkerEvent> {
+    let mut explore = Vec::new();
     let (status, graph, page, appended, estate, ontology) = outputs
         .take(EVENT_CAPACITY)
         .filter(|output| revisions.accepts(output))
         .fold(
             (None, None, None, None, None, None),
             |(status, graph, page, appended, estate, ontology), output| match output.event {
+                event @ WorkerEvent::ExploreAnswer { .. } => {
+                    // Every explorer answer is owed; none may be coalesced away.
+                    explore.push(event);
+                    (status, graph, page, appended, estate, ontology)
+                }
                 event @ WorkerEvent::GraphStatus { .. } => {
                     (Some(event), graph, page, appended, estate, ontology)
                 }
@@ -149,6 +164,7 @@ pub(super) fn current_events(
         .chain(appended)
         .chain(estate)
         .chain(ontology)
+        .chain(explore)
         .collect()
 }
 

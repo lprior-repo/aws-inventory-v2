@@ -4,12 +4,13 @@
 //! double-click and Enter map onto the explorer's own operations here.
 
 use super::*;
-use crate::dag::widget::{DagEdgeAction, DagView};
+use crate::dag::widget::{DagEdgeAction, DagView, EdgeDetail};
 use crate::data::{Graph, Row};
 use crate::explore::canvas::{self, Marks, NodeAction, Totals};
 use crate::explore::panel::{self, LEGEND_ROWS, NEIGHBOUR_ROWS};
 use crate::explore::pending::Purpose;
 use crate::explore::{ExploreGraph, Hood, LegendRow, NeighbourRow, PageRequest, source_words};
+use crate::table::badge::badge_colour;
 
 /// Trail crumbs the bar shows, most recent last.
 const CRUMBS: usize = 8;
@@ -71,19 +72,173 @@ const NEIGHBOUR_ROW_IDS: [&[LiveId]; NEIGHBOUR_ROWS] = [
     ids!(neighbour_row_10),
     ids!(neighbour_row_11),
 ];
-const NEIGHBOUR_LABEL_IDS: [&[LiveId]; NEIGHBOUR_ROWS] = [
-    ids!(neighbour_label_0),
-    ids!(neighbour_label_1),
-    ids!(neighbour_label_2),
-    ids!(neighbour_label_3),
-    ids!(neighbour_label_4),
-    ids!(neighbour_label_5),
-    ids!(neighbour_label_6),
-    ids!(neighbour_label_7),
-    ids!(neighbour_label_8),
-    ids!(neighbour_label_9),
-    ids!(neighbour_label_10),
-    ids!(neighbour_label_11),
+const NEIGHBOUR_RELATION_IDS: [&[LiveId]; NEIGHBOUR_ROWS] = [
+    ids!(neighbour_relation_text_0),
+    ids!(neighbour_relation_text_1),
+    ids!(neighbour_relation_text_2),
+    ids!(neighbour_relation_text_3),
+    ids!(neighbour_relation_text_4),
+    ids!(neighbour_relation_text_5),
+    ids!(neighbour_relation_text_6),
+    ids!(neighbour_relation_text_7),
+    ids!(neighbour_relation_text_8),
+    ids!(neighbour_relation_text_9),
+    ids!(neighbour_relation_text_10),
+    ids!(neighbour_relation_text_11),
+];
+const NEIGHBOUR_KIND_IDS: [&[LiveId]; NEIGHBOUR_ROWS] = [
+    ids!(neighbour_kind_0),
+    ids!(neighbour_kind_1),
+    ids!(neighbour_kind_2),
+    ids!(neighbour_kind_3),
+    ids!(neighbour_kind_4),
+    ids!(neighbour_kind_5),
+    ids!(neighbour_kind_6),
+    ids!(neighbour_kind_7),
+    ids!(neighbour_kind_8),
+    ids!(neighbour_kind_9),
+    ids!(neighbour_kind_10),
+    ids!(neighbour_kind_11),
+];
+const NEIGHBOUR_COUNT_IDS: [&[LiveId]; NEIGHBOUR_ROWS] = [
+    ids!(neighbour_count_0),
+    ids!(neighbour_count_1),
+    ids!(neighbour_count_2),
+    ids!(neighbour_count_3),
+    ids!(neighbour_count_4),
+    ids!(neighbour_count_5),
+    ids!(neighbour_count_6),
+    ids!(neighbour_count_7),
+    ids!(neighbour_count_8),
+    ids!(neighbour_count_9),
+    ids!(neighbour_count_10),
+    ids!(neighbour_count_11),
+];
+const LEGEND_SWATCH_IDS: [&[LiveId]; LEGEND_ROWS] = [
+    ids!(legend_swatch_0),
+    ids!(legend_swatch_1),
+    ids!(legend_swatch_2),
+    ids!(legend_swatch_3),
+    ids!(legend_swatch_4),
+    ids!(legend_swatch_5),
+    ids!(legend_swatch_6),
+    ids!(legend_swatch_7),
+    ids!(legend_swatch_8),
+    ids!(legend_swatch_9),
+    ids!(legend_swatch_10),
+    ids!(legend_swatch_11),
+    ids!(legend_swatch_12),
+    ids!(legend_swatch_13),
+    ids!(legend_swatch_14),
+    ids!(legend_swatch_15),
+];
+const LEGEND_KIND_ROW_IDS: [&[LiveId]; LEGEND_ROWS] = [
+    ids!(legend_kind_row_0),
+    ids!(legend_kind_row_1),
+    ids!(legend_kind_row_2),
+    ids!(legend_kind_row_3),
+    ids!(legend_kind_row_4),
+    ids!(legend_kind_row_5),
+    ids!(legend_kind_row_6),
+    ids!(legend_kind_row_7),
+    ids!(legend_kind_row_8),
+    ids!(legend_kind_row_9),
+    ids!(legend_kind_row_10),
+    ids!(legend_kind_row_11),
+    ids!(legend_kind_row_12),
+    ids!(legend_kind_row_13),
+    ids!(legend_kind_row_14),
+    ids!(legend_kind_row_15),
+];
+const LEGEND_KIND_NAME_IDS: [&[LiveId]; LEGEND_ROWS] = [
+    ids!(legend_kind_name_0),
+    ids!(legend_kind_name_1),
+    ids!(legend_kind_name_2),
+    ids!(legend_kind_name_3),
+    ids!(legend_kind_name_4),
+    ids!(legend_kind_name_5),
+    ids!(legend_kind_name_6),
+    ids!(legend_kind_name_7),
+    ids!(legend_kind_name_8),
+    ids!(legend_kind_name_9),
+    ids!(legend_kind_name_10),
+    ids!(legend_kind_name_11),
+    ids!(legend_kind_name_12),
+    ids!(legend_kind_name_13),
+    ids!(legend_kind_name_14),
+    ids!(legend_kind_name_15),
+];
+const LEGEND_KIND_COUNT_IDS: [&[LiveId]; LEGEND_ROWS] = [
+    ids!(legend_kind_count_0),
+    ids!(legend_kind_count_1),
+    ids!(legend_kind_count_2),
+    ids!(legend_kind_count_3),
+    ids!(legend_kind_count_4),
+    ids!(legend_kind_count_5),
+    ids!(legend_kind_count_6),
+    ids!(legend_kind_count_7),
+    ids!(legend_kind_count_8),
+    ids!(legend_kind_count_9),
+    ids!(legend_kind_count_10),
+    ids!(legend_kind_count_11),
+    ids!(legend_kind_count_12),
+    ids!(legend_kind_count_13),
+    ids!(legend_kind_count_14),
+    ids!(legend_kind_count_15),
+];
+const LEGEND_RELATION_ROW_IDS: [&[LiveId]; LEGEND_ROWS] = [
+    ids!(legend_relation_row_0),
+    ids!(legend_relation_row_1),
+    ids!(legend_relation_row_2),
+    ids!(legend_relation_row_3),
+    ids!(legend_relation_row_4),
+    ids!(legend_relation_row_5),
+    ids!(legend_relation_row_6),
+    ids!(legend_relation_row_7),
+    ids!(legend_relation_row_8),
+    ids!(legend_relation_row_9),
+    ids!(legend_relation_row_10),
+    ids!(legend_relation_row_11),
+    ids!(legend_relation_row_12),
+    ids!(legend_relation_row_13),
+    ids!(legend_relation_row_14),
+    ids!(legend_relation_row_15),
+];
+const LEGEND_RELATION_NAME_IDS: [&[LiveId]; LEGEND_ROWS] = [
+    ids!(legend_relation_name_0),
+    ids!(legend_relation_name_1),
+    ids!(legend_relation_name_2),
+    ids!(legend_relation_name_3),
+    ids!(legend_relation_name_4),
+    ids!(legend_relation_name_5),
+    ids!(legend_relation_name_6),
+    ids!(legend_relation_name_7),
+    ids!(legend_relation_name_8),
+    ids!(legend_relation_name_9),
+    ids!(legend_relation_name_10),
+    ids!(legend_relation_name_11),
+    ids!(legend_relation_name_12),
+    ids!(legend_relation_name_13),
+    ids!(legend_relation_name_14),
+    ids!(legend_relation_name_15),
+];
+const LEGEND_RELATION_COUNT_IDS: [&[LiveId]; LEGEND_ROWS] = [
+    ids!(legend_relation_count_0),
+    ids!(legend_relation_count_1),
+    ids!(legend_relation_count_2),
+    ids!(legend_relation_count_3),
+    ids!(legend_relation_count_4),
+    ids!(legend_relation_count_5),
+    ids!(legend_relation_count_6),
+    ids!(legend_relation_count_7),
+    ids!(legend_relation_count_8),
+    ids!(legend_relation_count_9),
+    ids!(legend_relation_count_10),
+    ids!(legend_relation_count_11),
+    ids!(legend_relation_count_12),
+    ids!(legend_relation_count_13),
+    ids!(legend_relation_count_14),
+    ids!(legend_relation_count_15),
 ];
 const NEIGHBOUR_ADD_IDS: [&[LiveId]; NEIGHBOUR_ROWS] = [
     ids!(neighbour_add_0),
@@ -123,6 +278,8 @@ pub(super) struct ExploreAnswer {
 pub(super) struct Load {
     pub(super) row: Row,
     pub(super) page: Option<crate::worker::GroupPageRequest>,
+    /// Echoed by the worker's one answer; see `explore::pending`.
+    pub(super) ticket: u64,
 }
 
 impl App {
@@ -160,7 +317,7 @@ impl App {
     }
 
     /// The edge the canvas has selected: its endpoints, relation and source.
-    fn explore_edge_detail(&self, cx: &mut Cx) -> Option<(String, String, String, String)> {
+    fn explore_edge_detail(&self, cx: &mut Cx) -> Option<EdgeDetail> {
         let widget = self.ui.widget(cx, ids!(dag));
         let dag = widget.borrow::<DagView>()?;
         let slot = dag.selected_edge()?;
@@ -205,6 +362,31 @@ impl App {
             self.clear_explore_selection(cx);
         }
         self.refresh(cx);
+    }
+
+    /// Hover on a neighbour row shows its kind in full when the panel cuts it short.
+    fn handle_neighbour_tips(&mut self, cx: &mut Cx, actions: &Actions) {
+        for (index, row_id) in NEIGHBOUR_ROW_IDS.iter().enumerate() {
+            let row = self.ui.view(cx, row_id);
+            let kind = self
+                .ui
+                .label(cx, NEIGHBOUR_KIND_IDS.get(index).copied().unwrap_or(&[]));
+            if row.finger_hover_in(actions).is_some() {
+                let text = kind.text();
+                let cut = crate::tips::label_is_cut_short(cx, &kind);
+                let request = match crate::tips::group_tip(cut, &[&text]) {
+                    Some(tip) => crate::tips::TipRequest::Show {
+                        rect: row.area().rect(cx),
+                        text: tip,
+                        side: TooltipPosition::Left,
+                    },
+                    None => crate::tips::TipRequest::Hide,
+                };
+                self.apply_tip(cx, request);
+            } else if row.finger_hover_out(actions).is_some() {
+                self.apply_tip(cx, crate::tips::TipRequest::Hide);
+            }
+        }
     }
 
     /// The side panel's actions: toggle, legend, neighbours, find and the edge card.
@@ -260,6 +442,7 @@ impl App {
                 self.after_legend_toggle(cx);
             }
         }
+        self.handle_neighbour_tips(cx, actions);
         let selected = self.selected_row(cx);
         let rows = selected
             .as_ref()
@@ -306,7 +489,7 @@ impl App {
                 }
             }
         }
-        if let Some((from, to, _, _)) = self.explore_edge_detail(cx) {
+        if let Some(EdgeDetail { from, to, .. }) = self.explore_edge_detail(cx) {
             if self
                 .ui
                 .button(cx, ids!(edge_card_explore_from))
@@ -341,8 +524,17 @@ impl App {
         self.explore_limit_hit = false;
         self.explore_pending.restart();
         self.explore_outbox.clear();
-        self.explore_pending.request(Purpose::Seed, row.clone());
-        self.explore_load(cx, Load { row, page: None });
+        let ticket = self.next_explore_ticket();
+        self.explore_pending
+            .request(Purpose::Seed, row.clone(), ticket);
+        self.explore_load(
+            cx,
+            Load {
+                row,
+                page: None,
+                ticket,
+            },
+        );
     }
 
     /// Selects `row` inside the explorer. The loaded graph is kept and nothing is
@@ -391,8 +583,17 @@ impl App {
         let id = row.key.clone();
         self.explore_stack = None;
         self.explore_select_row(cx, row.clone());
-        self.explore_pending.request(Purpose::Expand, row.clone());
-        self.explore_load(cx, Load { row, page: None });
+        let ticket = self.next_explore_ticket();
+        self.explore_pending
+            .request(Purpose::Expand, row.clone(), ticket);
+        self.explore_load(
+            cx,
+            Load {
+                row,
+                page: None,
+                ticket,
+            },
+        );
         self.explore.visit(&id);
         self.refresh(cx);
     }
@@ -413,13 +614,13 @@ impl App {
     /// Takes the explorer's answer to a graph load. The load is matched by the node
     /// it was requested for and the explorer generation, never by the selection, so an
     /// expansion still lands after the user selects another node.
-    pub(super) fn explore_answer(
+    fn explore_answer(
         &mut self,
+        ticket: u64,
         graph: &Graph,
         successful: bool,
     ) -> Option<ExploreAnswer> {
-        let root = graph.tag_root.as_deref()?;
-        let pending = self.explore_pending.take(root)?;
+        let pending = self.explore_pending.take(ticket)?;
         let empty = Graph::default();
         let source = if successful { graph } else { &empty };
         Some(ExploreAnswer {
@@ -501,27 +702,60 @@ impl App {
             offset: request.offset,
             limit: request.limit,
         };
-        self.explore_pending
-            .request(Purpose::Page(stack.to_owned()), row.clone());
+        let purpose = Purpose::Page(stack.to_owned());
+        // A page already asked for is in flight; a second click must not ask again.
+        if self.explore_pending.contains(&row.key, &purpose) {
+            return;
+        }
+        let ticket = self.next_explore_ticket();
+        self.explore_pending.request(purpose, row.clone(), ticket);
         self.explore_load(
             cx,
             Load {
                 row,
                 page: Some(page),
+                ticket,
             },
         );
     }
 
+    /// A ticket no other explorer request has.
+    fn next_explore_ticket(&mut self) -> u64 {
+        self.explore_ticket = self.explore_ticket.saturating_add(1);
+        self.explore_ticket
+    }
+
     /// Sends a load now, or queues it behind the load in flight.
     pub(super) fn explore_load(&mut self, cx: &mut Cx, load: Load) {
-        if let Some(next) = self.explore_outbox.offer(load) {
+        if let Some(next) = self.explore_outbox.offer(load.ticket, load) {
             self.send_explore_loads(cx, next);
         }
     }
 
-    /// Called when an explorer answer arrives: releases the next queued load.
-    pub(super) fn explore_settled(&mut self, cx: &mut Cx) {
-        if let Some(next) = self.explore_outbox.settled() {
+    /// The one answer to an explorer request arrives. A loaded answer merges by its
+    /// ticket; a superseded one only drops the request. Either way the outbox releases
+    /// the next load for this ticket, exactly once.
+    pub(super) fn apply_explore_outcome(
+        &mut self,
+        cx: &mut Cx,
+        ticket: u64,
+        outcome: crate::worker::ExploreOutcome,
+    ) {
+        match outcome {
+            crate::worker::ExploreOutcome::Loaded { graph, error } => {
+                let successful = error.is_none();
+                let answer = self.explore_answer(ticket, &graph, successful);
+                let accepted = self.apply_graph_event(cx, graph, error);
+                if let Some(answer) = answer {
+                    self.apply_explore_answer(answer);
+                }
+                if accepted && successful {
+                    self.graph_access_error = None;
+                }
+            }
+            crate::worker::ExploreOutcome::Superseded => self.explore_pending.cancel(ticket),
+        }
+        if let Some(next) = self.explore_outbox.settled(ticket) {
             self.send_explore_loads(cx, next);
         }
     }
@@ -531,28 +765,42 @@ impl App {
     fn send_explore_loads(&mut self, cx: &mut Cx, first: Load) {
         let mut next = Some(first);
         while let Some(load) = next.take() {
-            let key = load.row.key.clone();
+            let ticket = load.ticket;
             let sent = match &load.page {
-                Some(group) => self.send_explore_page(&load.row, group.clone()),
-                None => self.enqueue_expansion(&load.row, true),
+                Some(group) => self.send_explore_page(&load.row, group.clone(), ticket),
+                None => self.send_explore_expand(&load.row, ticket),
             };
             match sent {
                 Ok(()) => break,
                 Err(error) => {
-                    self.explore_pending.cancel(&key);
+                    self.explore_pending.cancel(ticket);
                     if let Some(mut table) = self.table(cx).borrow_mut::<ResourceTable>() {
                         table.graph_request_failed(cx, error);
                     }
-                    next = self.explore_outbox.settled();
+                    next = self.explore_outbox.settled(ticket);
                 }
             }
         }
+    }
+
+    fn send_explore_expand(&self, row: &crate::data::Row, ticket: u64) -> Result<(), String> {
+        let node = inventory_read::model::GraphNode {
+            account: row.account.clone(),
+            region: row.region.clone(),
+            kind: row.kind.clone(),
+            id: row.id.clone(),
+        };
+        self.worker.as_ref().map_or_else(
+            || Err("inventory worker is not running".to_owned()),
+            |worker| worker.expand_explored(node, true, Some(ticket)),
+        )
     }
 
     fn send_explore_page(
         &self,
         row: &crate::data::Row,
         group: crate::worker::GroupPageRequest,
+        ticket: u64,
     ) -> Result<(), String> {
         let node = inventory_read::model::GraphNode {
             account: row.account.clone(),
@@ -562,7 +810,7 @@ impl App {
         };
         self.worker.as_ref().map_or_else(
             || Err("inventory worker is not running".to_owned()),
-            |worker| worker.page(node, group),
+            |worker| worker.page(node, group, ticket),
         )
     }
 
@@ -758,6 +1006,17 @@ impl App {
             (true, true, true) => "No neighbours are loaded for this resource.".to_owned(),
             (true, true, false) => format!("{} groups around this resource.", rows.len()),
         };
+        let fold = |closed: bool| if closed { "▸" } else { "▾" };
+        self.ui
+            .button(cx, ids!(explore_neighbours_toggle))
+            .set_text(
+                cx,
+                &format!(
+                    "{} NEIGHBOURS · {}",
+                    fold(self.explore_neighbours_closed),
+                    rows.len()
+                ),
+            );
         self.ui.label(cx, ids!(neighbour_note)).set_text(cx, &note);
         self.ui
             .widget(cx, ids!(explore_neighbours))
@@ -774,46 +1033,61 @@ impl App {
         for (index, row_id) in NEIGHBOUR_ROW_IDS.iter().enumerate() {
             let row = rows.get(index);
             self.ui.widget(cx, row_id).set_visible(cx, row.is_some());
-            if let Some(row) = row {
-                let partial = if row.partial { "+" } else { "" };
-                let text = format!(
-                    "{} {} · {}   {} of {}{partial}",
-                    row.arrow(),
-                    row.relation,
-                    panel::kind_label(&row.kind),
-                    row.shown,
-                    row.total
-                );
-                self.ui
-                    .label(cx, NEIGHBOUR_LABEL_IDS.get(index).copied().unwrap_or(&[]))
-                    .set_text(cx, &text);
-                let add = if row.stack.is_some() {
-                    "Add"
-                } else {
-                    "All shown"
-                };
-                self.ui
-                    .button(cx, NEIGHBOUR_ADD_IDS.get(index).copied().unwrap_or(&[]))
-                    .set_text(cx, add);
-                self.ui
-                    .button(cx, NEIGHBOUR_ADD_IDS.get(index).copied().unwrap_or(&[]))
-                    .set_visible(cx, true);
-            }
+            let Some(row) = row else {
+                continue;
+            };
+            let partial = if row.partial { "+" } else { "" };
+            self.ui
+                .label(
+                    cx,
+                    NEIGHBOUR_RELATION_IDS.get(index).copied().unwrap_or(&[]),
+                )
+                .set_text(cx, &format!("{} {}", row.arrow(), row.relation));
+            self.ui
+                .label(cx, NEIGHBOUR_KIND_IDS.get(index).copied().unwrap_or(&[]))
+                .set_text(cx, &panel::kind_label(&row.kind));
+            self.ui
+                .label(cx, NEIGHBOUR_COUNT_IDS.get(index).copied().unwrap_or(&[]))
+                .set_text(cx, &format!("{} of {}{partial}", row.shown, row.total));
+            let add = NEIGHBOUR_ADD_IDS.get(index).copied().unwrap_or(&[]);
+            let (text, enabled) = if row.stack.is_some() {
+                ("Add", true)
+            } else {
+                ("Shown", false)
+            };
+            let button = self.ui.button(cx, add);
+            button.set_text(cx, text);
+            button.set_visible(cx, true);
+            button.set_enabled(cx, enabled);
         }
         let more_groups = rows.len().saturating_sub(NEIGHBOUR_ROWS);
         self.ui
             .label(cx, ids!(neighbour_more))
             .set_visible(cx, more_groups > 0);
         if more_groups > 0 {
-            self.ui
-                .label(cx, ids!(neighbour_more))
-                .set_text(cx, &format!("+ {more_groups} more groups"));
+            self.ui.label(cx, ids!(neighbour_more)).set_text(
+                cx,
+                &if more_groups == 1 {
+                    "+ 1 more group".to_owned()
+                } else {
+                    format!("+ {more_groups} more groups")
+                },
+            );
         }
         let legend = self.explore.legend();
         let kinds: Vec<LegendRow> = legend.kinds;
         let relations: Vec<LegendRow> = legend.relations;
-        let extra_kinds = self.sync_legend_rows(cx, &kinds, &LEGEND_KIND_IDS, true);
-        let extra_relations = self.sync_legend_rows(cx, &relations, &LEGEND_RELATION_IDS, false);
+        self.ui.button(cx, ids!(explore_legend_toggle)).set_text(
+            cx,
+            &format!(
+                "{} LEGEND · {} kinds · {} relations",
+                fold(self.explore_legend_closed),
+                kinds.len(),
+                relations.len()
+            ),
+        );
+        let extra_kinds = self.sync_kind_rows(cx, &kinds);
+        let extra_relations = self.sync_relation_rows(cx, &relations);
         let extra = extra_kinds.saturating_add(extra_relations);
         self.ui
             .label(cx, ids!(legend_more))
@@ -827,7 +1101,13 @@ impl App {
         self.ui
             .widget(cx, ids!(edge_card))
             .set_visible(cx, detail.is_some());
-        if let Some((from, to, relation, source)) = detail {
+        if let Some(EdgeDetail {
+            from,
+            to,
+            relation,
+            provenance,
+        }) = detail
+        {
             let text = format!(
                 "{} — {} → {}",
                 self.explore_label(&from),
@@ -839,7 +1119,7 @@ impl App {
                 .set_text(cx, &text);
             self.ui
                 .label(cx, ids!(edge_card_source))
-                .set_text(cx, source_words(&source));
+                .set_text(cx, source_words(&provenance));
         }
         let query = self.explore_find_query.trim().to_owned();
         let count = if query.is_empty() {
@@ -856,30 +1136,78 @@ impl App {
             .set_text(cx, &count);
     }
 
-    /// Writes one legend section's rows; returns how many rows did not fit.
-    fn sync_legend_rows(
-        &mut self,
-        cx: &mut Cx,
-        rows: &[LegendRow],
-        ids: &[&[LiveId]],
-        kinds: bool,
-    ) -> usize {
-        for (index, id) in ids.iter().enumerate() {
-            let button = self.ui.button(cx, id);
-            match rows.get(index) {
-                Some(row) => {
-                    let name = if kinds {
-                        panel::kind_label(&row.name)
-                    } else {
-                        row.name.clone()
-                    };
-                    let hidden = if row.hidden { " · hidden" } else { "" };
-                    button.set_text(cx, &format!("{name} · {}{hidden}", row.count));
-                    button.set_visible(cx, true);
-                }
-                None => button.set_visible(cx, false),
+    /// Writes the kind legend: swatch in the kind's colour, name, count, and a toggle.
+    /// Hidden rows are dimmed and their toggle offers to show. Returns the rows that
+    /// did not fit.
+    fn sync_kind_rows(&mut self, cx: &mut Cx, rows: &[LegendRow]) -> usize {
+        for (index, row) in rows.iter().enumerate().take(LEGEND_ROWS) {
+            self.ui
+                .widget(cx, LEGEND_KIND_ROW_IDS.get(index).copied().unwrap_or(&[]))
+                .set_visible(cx, true);
+            let name = panel::kind_label(&row.name);
+            let colour = badge_colour(&row.name);
+            let mut swatch = self
+                .ui
+                .view(cx, LEGEND_SWATCH_IDS.get(index).copied().unwrap_or(&[]));
+            script_apply_eval!(cx, swatch, { draw_bg +: { color: #(colour) } });
+            let mut label = self
+                .ui
+                .label(cx, LEGEND_KIND_NAME_IDS.get(index).copied().unwrap_or(&[]));
+            label.set_text(cx, &name);
+            if row.hidden {
+                script_apply_eval!(cx, label, { draw_text +: { color: mod.tokens.text_faint } });
+            } else {
+                script_apply_eval!(cx, label, { draw_text +: { color: mod.tokens.text_secondary } });
             }
+            self.ui
+                .label(cx, LEGEND_KIND_COUNT_IDS.get(index).copied().unwrap_or(&[]))
+                .set_text(cx, &row.count.to_string());
+            self.ui
+                .button(cx, LEGEND_KIND_IDS.get(index).copied().unwrap_or(&[]))
+                .set_text(cx, if row.hidden { "Show" } else { "Hide" });
         }
-        rows.len().saturating_sub(ids.len())
+        for index in rows.len()..LEGEND_ROWS {
+            self.ui
+                .widget(cx, LEGEND_KIND_ROW_IDS.get(index).copied().unwrap_or(&[]))
+                .set_visible(cx, false);
+        }
+        rows.len().saturating_sub(LEGEND_ROWS)
+    }
+
+    /// Writes the relation legend: name, count and a toggle. Returns the rows that did
+    /// not fit.
+    fn sync_relation_rows(&mut self, cx: &mut Cx, rows: &[LegendRow]) -> usize {
+        for index in 0..LEGEND_ROWS {
+            let row = rows.get(index);
+            self.ui
+                .widget(
+                    cx,
+                    LEGEND_RELATION_ROW_IDS.get(index).copied().unwrap_or(&[]),
+                )
+                .set_visible(cx, row.is_some());
+            let Some(row) = row else {
+                continue;
+            };
+            let mut label = self.ui.label(
+                cx,
+                LEGEND_RELATION_NAME_IDS.get(index).copied().unwrap_or(&[]),
+            );
+            label.set_text(cx, &row.name);
+            if row.hidden {
+                script_apply_eval!(cx, label, { draw_text +: { color: mod.tokens.text_faint } });
+            } else {
+                script_apply_eval!(cx, label, { draw_text +: { color: mod.tokens.text_secondary } });
+            }
+            self.ui
+                .label(
+                    cx,
+                    LEGEND_RELATION_COUNT_IDS.get(index).copied().unwrap_or(&[]),
+                )
+                .set_text(cx, &row.count.to_string());
+            self.ui
+                .button(cx, LEGEND_RELATION_IDS.get(index).copied().unwrap_or(&[]))
+                .set_text(cx, if row.hidden { "Show" } else { "Hide" });
+        }
+        rows.len().saturating_sub(LEGEND_ROWS)
     }
 }

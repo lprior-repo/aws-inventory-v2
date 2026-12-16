@@ -657,7 +657,6 @@ script_mod! {
                                             explore_collapse := mod.widgets.InspectorAction{text: "Collapse"}
                                             explore_pin := mod.widgets.InspectorAction{text: "Pin"}
                                             explore_reset := mod.widgets.InspectorAction{text: "Start over"}
-                                            explore_panel_toggle := mod.widgets.InspectorAction{text: "Panel"}
                                         }
                                         explore_bar := View{
                                             width: Fill height: Fit
@@ -670,6 +669,11 @@ script_mod! {
                                                 text: ""
                                                 draw_text.color: mod.tokens.text_secondary
                                                 draw_text.text_style: theme.font_body_s
+                                            }
+                                            explore_panel_toggle := mod.widgets.InspectorAction{
+                                                text: "Panel"
+                                                icon_walk: Walk{width: 12. height: 12.}
+                                                draw_icon +: {svg: crate_resource("self:resources/icons/panel.svg")}
                                             }
                                             explore_trail := View{
                                                 width: Fit height: Fit
@@ -760,251 +764,335 @@ script_mod! {
                                             }
                                         }
                                     }
-                                    // Side panel: neighbours of the selected node, then the legend,
-                                    // then find. Hidden in map focus, compact layout and when closed.
-                                    explore_panel := View{
-                                        width: 260 height: Fill
-                                        visible: false
+                                    // Side panel: a card beside the canvas. Neighbours first, then the legend, then find.
+                                    explore_panel := RoundedView{
+                                        width: 260 height: Fill visible: false
                                         flow: Down
-                                        padding: Inset{left: 10 right: 10 top: 8 bottom: 8}
-                                        show_bg: true
-                                        draw_bg.color: mod.tokens.surface_raised
+                                        padding: Inset{left: 16 right: 16 top: 16 bottom: 12}
+                                        draw_bg.color: mod.tokens.surface
+                                        draw_bg.border_color: mod.tokens.border_subtle
+                                        draw_bg.border_size: 1.0
+                                        draw_bg.border_radius: 9.0
                                         ScrollYView{
                                             width: Fill height: Fill
-                                            flow: Down spacing: 8
-                                            edge_card := View{
+                                            flow: Down spacing: 14
+                                            edge_card := RoundedView{
                                                 width: Fill height: Fit visible: false
-                                                flow: Down spacing: 4
-                                                edge_card_relation := Label{
-                                                    width: Fill height: Fit max_lines: 2 text_overflow: Ellipsis
-                                                    text: ""
-                                                    draw_text.color: mod.tokens.info
-                                                    draw_text.text_style: theme.font_bold
-                                                }
-                                                edge_card_source := Label{
-                                                    width: Fill height: Fit max_lines: 2 text_overflow: Ellipsis
-                                                    text: ""
-                                                    draw_text.color: mod.tokens.text_muted
-                                                    draw_text.text_style: theme.font_body_s
-                                                }
-                                                View{
-                                                    width: Fill height: Fit flow: Flow.Right{wrap: true} spacing: 6
+                                                flow: Down spacing: 6
+                                                padding: Inset{left: 12 right: 12 top: 10 bottom: 10}
+                                                draw_bg.color: mod.tokens.surface_raised
+                                                draw_bg.border_color: mod.tokens.border_subtle
+                                                draw_bg.border_size: 1.0
+                                                draw_bg.border_radius: 7.0
+                                                edge_card_relation := Label{width: Fill height: Fit max_lines: 2 text_overflow: Ellipsis text: "" draw_text.color: mod.tokens.text_strong draw_text.text_style: theme.font_bold}
+                                                edge_card_source := Label{width: Fill height: Fit max_lines: 2 text_overflow: Ellipsis text: "" draw_text.color: mod.tokens.text_muted draw_text.text_style: theme.font_body_s}
+                                                View{width: Fill height: Fit flow: Flow.Right{wrap: true} spacing: 6
                                                     edge_card_explore_from := mod.widgets.InspectorAction{text: "Explore from"}
                                                     edge_card_explore_to := mod.widgets.InspectorAction{text: "Explore to"}
                                                 }
                                             }
-                                            explore_neighbours_toggle := mod.widgets.InspectorAction{text: "Neighbours"}
+                                            explore_neighbours_toggle := ButtonFlatter{width: Fill height: 24 padding: Inset{left: 0 right: 0} align: Align{x: 0.0 y: 0.5} text: "▾ NEIGHBOURS" draw_text +: {color: mod.tokens.text_muted} draw_text.text_style: theme.font_bold{font_size: theme.type_label_s_size}}
                                             explore_neighbours := View{
-                                                width: Fill height: Fit flow: Down spacing: 4
-                                                neighbour_note := Label{
-                                                    width: Fill height: Fit max_lines: 2 text_overflow: Ellipsis
-                                                    text: ""
-                                                    draw_text.color: mod.tokens.text_muted
-                                                    draw_text.text_style: theme.font_body_s
-                                                }
+                                                width: Fill height: Fit flow: Down spacing: 6
+                                                neighbour_note := Label{width: Fill height: Fit max_lines: 2 text_overflow: Ellipsis text: "" draw_text.color: mod.tokens.text_muted draw_text.text_style: theme.font_body_s}
                                                 neighbour_expand := mod.widgets.InspectorAction{text: "Expand" visible: false}
                                                 neighbour_row_0 := View{
-                                                    width: Fill height: Fit visible: false
-                                                    flow: Right spacing: 6
-                                                    align: Align{y: 0.5}
-                                                    neighbour_label_0 := Label{
-                                                        width: Fill height: Fit max_lines: 1 text_overflow: Ellipsis
-                                                        text: ""
-                                                        draw_text.color: mod.tokens.text_secondary
-                                                        draw_text.text_style: theme.font_body_s
+                                                    width: Fill height: Fit visible: false flow: Right spacing: 6 align: Align{y: 0.5}
+                                                    neighbour_relation_0 := RoundedView{width: 88 height: Fit padding: Inset{left: 5 right: 5 top: 1 bottom: 1} draw_bg.color: mod.tokens.surface_raised draw_bg.border_radius: 4.0
+                                                        neighbour_relation_text_0 := Label{width: Fill height: Fit max_lines: 1 text_overflow: Ellipsis text: "" draw_text.color: mod.tokens.text_secondary draw_text.text_style: theme.font_code}
                                                     }
-                                                    neighbour_add_0 := mod.widgets.InspectorAction{text: "Add" visible: false}
+                                                    neighbour_kind_0 := Label{width: Fill height: Fit max_lines: 1 text_overflow: Ellipsis text: "" draw_text.color: mod.tokens.text_secondary draw_text.text_style: theme.font_body_s}
+                                                    neighbour_count_0 := Label{width: Fit height: Fit text: "" draw_text.color: mod.tokens.text_muted draw_text.text_style: theme.font_body_s}
+                                                    neighbour_add_0 := ButtonFlatter{width: Fit height: 22 text: "Add" visible: false draw_text +: {color: mod.tokens.text_link color_hover: mod.tokens.text_strong}}
                                                 }
                                                 neighbour_row_1 := View{
-                                                    width: Fill height: Fit visible: false
-                                                    flow: Right spacing: 6
-                                                    align: Align{y: 0.5}
-                                                    neighbour_label_1 := Label{
-                                                        width: Fill height: Fit max_lines: 1 text_overflow: Ellipsis
-                                                        text: ""
-                                                        draw_text.color: mod.tokens.text_secondary
-                                                        draw_text.text_style: theme.font_body_s
+                                                    width: Fill height: Fit visible: false flow: Right spacing: 6 align: Align{y: 0.5}
+                                                    neighbour_relation_1 := RoundedView{width: 88 height: Fit padding: Inset{left: 5 right: 5 top: 1 bottom: 1} draw_bg.color: mod.tokens.surface_raised draw_bg.border_radius: 4.0
+                                                        neighbour_relation_text_1 := Label{width: Fill height: Fit max_lines: 1 text_overflow: Ellipsis text: "" draw_text.color: mod.tokens.text_secondary draw_text.text_style: theme.font_code}
                                                     }
-                                                    neighbour_add_1 := mod.widgets.InspectorAction{text: "Add" visible: false}
+                                                    neighbour_kind_1 := Label{width: Fill height: Fit max_lines: 1 text_overflow: Ellipsis text: "" draw_text.color: mod.tokens.text_secondary draw_text.text_style: theme.font_body_s}
+                                                    neighbour_count_1 := Label{width: Fit height: Fit text: "" draw_text.color: mod.tokens.text_muted draw_text.text_style: theme.font_body_s}
+                                                    neighbour_add_1 := ButtonFlatter{width: Fit height: 22 text: "Add" visible: false draw_text +: {color: mod.tokens.text_link color_hover: mod.tokens.text_strong}}
                                                 }
                                                 neighbour_row_2 := View{
-                                                    width: Fill height: Fit visible: false
-                                                    flow: Right spacing: 6
-                                                    align: Align{y: 0.5}
-                                                    neighbour_label_2 := Label{
-                                                        width: Fill height: Fit max_lines: 1 text_overflow: Ellipsis
-                                                        text: ""
-                                                        draw_text.color: mod.tokens.text_secondary
-                                                        draw_text.text_style: theme.font_body_s
+                                                    width: Fill height: Fit visible: false flow: Right spacing: 6 align: Align{y: 0.5}
+                                                    neighbour_relation_2 := RoundedView{width: 88 height: Fit padding: Inset{left: 5 right: 5 top: 1 bottom: 1} draw_bg.color: mod.tokens.surface_raised draw_bg.border_radius: 4.0
+                                                        neighbour_relation_text_2 := Label{width: Fill height: Fit max_lines: 1 text_overflow: Ellipsis text: "" draw_text.color: mod.tokens.text_secondary draw_text.text_style: theme.font_code}
                                                     }
-                                                    neighbour_add_2 := mod.widgets.InspectorAction{text: "Add" visible: false}
+                                                    neighbour_kind_2 := Label{width: Fill height: Fit max_lines: 1 text_overflow: Ellipsis text: "" draw_text.color: mod.tokens.text_secondary draw_text.text_style: theme.font_body_s}
+                                                    neighbour_count_2 := Label{width: Fit height: Fit text: "" draw_text.color: mod.tokens.text_muted draw_text.text_style: theme.font_body_s}
+                                                    neighbour_add_2 := ButtonFlatter{width: Fit height: 22 text: "Add" visible: false draw_text +: {color: mod.tokens.text_link color_hover: mod.tokens.text_strong}}
                                                 }
                                                 neighbour_row_3 := View{
-                                                    width: Fill height: Fit visible: false
-                                                    flow: Right spacing: 6
-                                                    align: Align{y: 0.5}
-                                                    neighbour_label_3 := Label{
-                                                        width: Fill height: Fit max_lines: 1 text_overflow: Ellipsis
-                                                        text: ""
-                                                        draw_text.color: mod.tokens.text_secondary
-                                                        draw_text.text_style: theme.font_body_s
+                                                    width: Fill height: Fit visible: false flow: Right spacing: 6 align: Align{y: 0.5}
+                                                    neighbour_relation_3 := RoundedView{width: 88 height: Fit padding: Inset{left: 5 right: 5 top: 1 bottom: 1} draw_bg.color: mod.tokens.surface_raised draw_bg.border_radius: 4.0
+                                                        neighbour_relation_text_3 := Label{width: Fill height: Fit max_lines: 1 text_overflow: Ellipsis text: "" draw_text.color: mod.tokens.text_secondary draw_text.text_style: theme.font_code}
                                                     }
-                                                    neighbour_add_3 := mod.widgets.InspectorAction{text: "Add" visible: false}
+                                                    neighbour_kind_3 := Label{width: Fill height: Fit max_lines: 1 text_overflow: Ellipsis text: "" draw_text.color: mod.tokens.text_secondary draw_text.text_style: theme.font_body_s}
+                                                    neighbour_count_3 := Label{width: Fit height: Fit text: "" draw_text.color: mod.tokens.text_muted draw_text.text_style: theme.font_body_s}
+                                                    neighbour_add_3 := ButtonFlatter{width: Fit height: 22 text: "Add" visible: false draw_text +: {color: mod.tokens.text_link color_hover: mod.tokens.text_strong}}
                                                 }
                                                 neighbour_row_4 := View{
-                                                    width: Fill height: Fit visible: false
-                                                    flow: Right spacing: 6
-                                                    align: Align{y: 0.5}
-                                                    neighbour_label_4 := Label{
-                                                        width: Fill height: Fit max_lines: 1 text_overflow: Ellipsis
-                                                        text: ""
-                                                        draw_text.color: mod.tokens.text_secondary
-                                                        draw_text.text_style: theme.font_body_s
+                                                    width: Fill height: Fit visible: false flow: Right spacing: 6 align: Align{y: 0.5}
+                                                    neighbour_relation_4 := RoundedView{width: 88 height: Fit padding: Inset{left: 5 right: 5 top: 1 bottom: 1} draw_bg.color: mod.tokens.surface_raised draw_bg.border_radius: 4.0
+                                                        neighbour_relation_text_4 := Label{width: Fill height: Fit max_lines: 1 text_overflow: Ellipsis text: "" draw_text.color: mod.tokens.text_secondary draw_text.text_style: theme.font_code}
                                                     }
-                                                    neighbour_add_4 := mod.widgets.InspectorAction{text: "Add" visible: false}
+                                                    neighbour_kind_4 := Label{width: Fill height: Fit max_lines: 1 text_overflow: Ellipsis text: "" draw_text.color: mod.tokens.text_secondary draw_text.text_style: theme.font_body_s}
+                                                    neighbour_count_4 := Label{width: Fit height: Fit text: "" draw_text.color: mod.tokens.text_muted draw_text.text_style: theme.font_body_s}
+                                                    neighbour_add_4 := ButtonFlatter{width: Fit height: 22 text: "Add" visible: false draw_text +: {color: mod.tokens.text_link color_hover: mod.tokens.text_strong}}
                                                 }
                                                 neighbour_row_5 := View{
-                                                    width: Fill height: Fit visible: false
-                                                    flow: Right spacing: 6
-                                                    align: Align{y: 0.5}
-                                                    neighbour_label_5 := Label{
-                                                        width: Fill height: Fit max_lines: 1 text_overflow: Ellipsis
-                                                        text: ""
-                                                        draw_text.color: mod.tokens.text_secondary
-                                                        draw_text.text_style: theme.font_body_s
+                                                    width: Fill height: Fit visible: false flow: Right spacing: 6 align: Align{y: 0.5}
+                                                    neighbour_relation_5 := RoundedView{width: 88 height: Fit padding: Inset{left: 5 right: 5 top: 1 bottom: 1} draw_bg.color: mod.tokens.surface_raised draw_bg.border_radius: 4.0
+                                                        neighbour_relation_text_5 := Label{width: Fill height: Fit max_lines: 1 text_overflow: Ellipsis text: "" draw_text.color: mod.tokens.text_secondary draw_text.text_style: theme.font_code}
                                                     }
-                                                    neighbour_add_5 := mod.widgets.InspectorAction{text: "Add" visible: false}
+                                                    neighbour_kind_5 := Label{width: Fill height: Fit max_lines: 1 text_overflow: Ellipsis text: "" draw_text.color: mod.tokens.text_secondary draw_text.text_style: theme.font_body_s}
+                                                    neighbour_count_5 := Label{width: Fit height: Fit text: "" draw_text.color: mod.tokens.text_muted draw_text.text_style: theme.font_body_s}
+                                                    neighbour_add_5 := ButtonFlatter{width: Fit height: 22 text: "Add" visible: false draw_text +: {color: mod.tokens.text_link color_hover: mod.tokens.text_strong}}
                                                 }
                                                 neighbour_row_6 := View{
-                                                    width: Fill height: Fit visible: false
-                                                    flow: Right spacing: 6
-                                                    align: Align{y: 0.5}
-                                                    neighbour_label_6 := Label{
-                                                        width: Fill height: Fit max_lines: 1 text_overflow: Ellipsis
-                                                        text: ""
-                                                        draw_text.color: mod.tokens.text_secondary
-                                                        draw_text.text_style: theme.font_body_s
+                                                    width: Fill height: Fit visible: false flow: Right spacing: 6 align: Align{y: 0.5}
+                                                    neighbour_relation_6 := RoundedView{width: 88 height: Fit padding: Inset{left: 5 right: 5 top: 1 bottom: 1} draw_bg.color: mod.tokens.surface_raised draw_bg.border_radius: 4.0
+                                                        neighbour_relation_text_6 := Label{width: Fill height: Fit max_lines: 1 text_overflow: Ellipsis text: "" draw_text.color: mod.tokens.text_secondary draw_text.text_style: theme.font_code}
                                                     }
-                                                    neighbour_add_6 := mod.widgets.InspectorAction{text: "Add" visible: false}
+                                                    neighbour_kind_6 := Label{width: Fill height: Fit max_lines: 1 text_overflow: Ellipsis text: "" draw_text.color: mod.tokens.text_secondary draw_text.text_style: theme.font_body_s}
+                                                    neighbour_count_6 := Label{width: Fit height: Fit text: "" draw_text.color: mod.tokens.text_muted draw_text.text_style: theme.font_body_s}
+                                                    neighbour_add_6 := ButtonFlatter{width: Fit height: 22 text: "Add" visible: false draw_text +: {color: mod.tokens.text_link color_hover: mod.tokens.text_strong}}
                                                 }
                                                 neighbour_row_7 := View{
-                                                    width: Fill height: Fit visible: false
-                                                    flow: Right spacing: 6
-                                                    align: Align{y: 0.5}
-                                                    neighbour_label_7 := Label{
-                                                        width: Fill height: Fit max_lines: 1 text_overflow: Ellipsis
-                                                        text: ""
-                                                        draw_text.color: mod.tokens.text_secondary
-                                                        draw_text.text_style: theme.font_body_s
+                                                    width: Fill height: Fit visible: false flow: Right spacing: 6 align: Align{y: 0.5}
+                                                    neighbour_relation_7 := RoundedView{width: 88 height: Fit padding: Inset{left: 5 right: 5 top: 1 bottom: 1} draw_bg.color: mod.tokens.surface_raised draw_bg.border_radius: 4.0
+                                                        neighbour_relation_text_7 := Label{width: Fill height: Fit max_lines: 1 text_overflow: Ellipsis text: "" draw_text.color: mod.tokens.text_secondary draw_text.text_style: theme.font_code}
                                                     }
-                                                    neighbour_add_7 := mod.widgets.InspectorAction{text: "Add" visible: false}
+                                                    neighbour_kind_7 := Label{width: Fill height: Fit max_lines: 1 text_overflow: Ellipsis text: "" draw_text.color: mod.tokens.text_secondary draw_text.text_style: theme.font_body_s}
+                                                    neighbour_count_7 := Label{width: Fit height: Fit text: "" draw_text.color: mod.tokens.text_muted draw_text.text_style: theme.font_body_s}
+                                                    neighbour_add_7 := ButtonFlatter{width: Fit height: 22 text: "Add" visible: false draw_text +: {color: mod.tokens.text_link color_hover: mod.tokens.text_strong}}
                                                 }
                                                 neighbour_row_8 := View{
-                                                    width: Fill height: Fit visible: false
-                                                    flow: Right spacing: 6
-                                                    align: Align{y: 0.5}
-                                                    neighbour_label_8 := Label{
-                                                        width: Fill height: Fit max_lines: 1 text_overflow: Ellipsis
-                                                        text: ""
-                                                        draw_text.color: mod.tokens.text_secondary
-                                                        draw_text.text_style: theme.font_body_s
+                                                    width: Fill height: Fit visible: false flow: Right spacing: 6 align: Align{y: 0.5}
+                                                    neighbour_relation_8 := RoundedView{width: 88 height: Fit padding: Inset{left: 5 right: 5 top: 1 bottom: 1} draw_bg.color: mod.tokens.surface_raised draw_bg.border_radius: 4.0
+                                                        neighbour_relation_text_8 := Label{width: Fill height: Fit max_lines: 1 text_overflow: Ellipsis text: "" draw_text.color: mod.tokens.text_secondary draw_text.text_style: theme.font_code}
                                                     }
-                                                    neighbour_add_8 := mod.widgets.InspectorAction{text: "Add" visible: false}
+                                                    neighbour_kind_8 := Label{width: Fill height: Fit max_lines: 1 text_overflow: Ellipsis text: "" draw_text.color: mod.tokens.text_secondary draw_text.text_style: theme.font_body_s}
+                                                    neighbour_count_8 := Label{width: Fit height: Fit text: "" draw_text.color: mod.tokens.text_muted draw_text.text_style: theme.font_body_s}
+                                                    neighbour_add_8 := ButtonFlatter{width: Fit height: 22 text: "Add" visible: false draw_text +: {color: mod.tokens.text_link color_hover: mod.tokens.text_strong}}
                                                 }
                                                 neighbour_row_9 := View{
-                                                    width: Fill height: Fit visible: false
-                                                    flow: Right spacing: 6
-                                                    align: Align{y: 0.5}
-                                                    neighbour_label_9 := Label{
-                                                        width: Fill height: Fit max_lines: 1 text_overflow: Ellipsis
-                                                        text: ""
-                                                        draw_text.color: mod.tokens.text_secondary
-                                                        draw_text.text_style: theme.font_body_s
+                                                    width: Fill height: Fit visible: false flow: Right spacing: 6 align: Align{y: 0.5}
+                                                    neighbour_relation_9 := RoundedView{width: 88 height: Fit padding: Inset{left: 5 right: 5 top: 1 bottom: 1} draw_bg.color: mod.tokens.surface_raised draw_bg.border_radius: 4.0
+                                                        neighbour_relation_text_9 := Label{width: Fill height: Fit max_lines: 1 text_overflow: Ellipsis text: "" draw_text.color: mod.tokens.text_secondary draw_text.text_style: theme.font_code}
                                                     }
-                                                    neighbour_add_9 := mod.widgets.InspectorAction{text: "Add" visible: false}
+                                                    neighbour_kind_9 := Label{width: Fill height: Fit max_lines: 1 text_overflow: Ellipsis text: "" draw_text.color: mod.tokens.text_secondary draw_text.text_style: theme.font_body_s}
+                                                    neighbour_count_9 := Label{width: Fit height: Fit text: "" draw_text.color: mod.tokens.text_muted draw_text.text_style: theme.font_body_s}
+                                                    neighbour_add_9 := ButtonFlatter{width: Fit height: 22 text: "Add" visible: false draw_text +: {color: mod.tokens.text_link color_hover: mod.tokens.text_strong}}
                                                 }
                                                 neighbour_row_10 := View{
-                                                    width: Fill height: Fit visible: false
-                                                    flow: Right spacing: 6
-                                                    align: Align{y: 0.5}
-                                                    neighbour_label_10 := Label{
-                                                        width: Fill height: Fit max_lines: 1 text_overflow: Ellipsis
-                                                        text: ""
-                                                        draw_text.color: mod.tokens.text_secondary
-                                                        draw_text.text_style: theme.font_body_s
+                                                    width: Fill height: Fit visible: false flow: Right spacing: 6 align: Align{y: 0.5}
+                                                    neighbour_relation_10 := RoundedView{width: 88 height: Fit padding: Inset{left: 5 right: 5 top: 1 bottom: 1} draw_bg.color: mod.tokens.surface_raised draw_bg.border_radius: 4.0
+                                                        neighbour_relation_text_10 := Label{width: Fill height: Fit max_lines: 1 text_overflow: Ellipsis text: "" draw_text.color: mod.tokens.text_secondary draw_text.text_style: theme.font_code}
                                                     }
-                                                    neighbour_add_10 := mod.widgets.InspectorAction{text: "Add" visible: false}
+                                                    neighbour_kind_10 := Label{width: Fill height: Fit max_lines: 1 text_overflow: Ellipsis text: "" draw_text.color: mod.tokens.text_secondary draw_text.text_style: theme.font_body_s}
+                                                    neighbour_count_10 := Label{width: Fit height: Fit text: "" draw_text.color: mod.tokens.text_muted draw_text.text_style: theme.font_body_s}
+                                                    neighbour_add_10 := ButtonFlatter{width: Fit height: 22 text: "Add" visible: false draw_text +: {color: mod.tokens.text_link color_hover: mod.tokens.text_strong}}
                                                 }
                                                 neighbour_row_11 := View{
-                                                    width: Fill height: Fit visible: false
-                                                    flow: Right spacing: 6
-                                                    align: Align{y: 0.5}
-                                                    neighbour_label_11 := Label{
-                                                        width: Fill height: Fit max_lines: 1 text_overflow: Ellipsis
-                                                        text: ""
-                                                        draw_text.color: mod.tokens.text_secondary
-                                                        draw_text.text_style: theme.font_body_s
+                                                    width: Fill height: Fit visible: false flow: Right spacing: 6 align: Align{y: 0.5}
+                                                    neighbour_relation_11 := RoundedView{width: 88 height: Fit padding: Inset{left: 5 right: 5 top: 1 bottom: 1} draw_bg.color: mod.tokens.surface_raised draw_bg.border_radius: 4.0
+                                                        neighbour_relation_text_11 := Label{width: Fill height: Fit max_lines: 1 text_overflow: Ellipsis text: "" draw_text.color: mod.tokens.text_secondary draw_text.text_style: theme.font_code}
                                                     }
-                                                    neighbour_add_11 := mod.widgets.InspectorAction{text: "Add" visible: false}
+                                                    neighbour_kind_11 := Label{width: Fill height: Fit max_lines: 1 text_overflow: Ellipsis text: "" draw_text.color: mod.tokens.text_secondary draw_text.text_style: theme.font_body_s}
+                                                    neighbour_count_11 := Label{width: Fit height: Fit text: "" draw_text.color: mod.tokens.text_muted draw_text.text_style: theme.font_body_s}
+                                                    neighbour_add_11 := ButtonFlatter{width: Fit height: 22 text: "Add" visible: false draw_text +: {color: mod.tokens.text_link color_hover: mod.tokens.text_strong}}
                                                 }
-                                                neighbour_more := Label{
-                                                    width: Fill height: Fit visible: false
-                                                    text: ""
-                                                    draw_text.color: mod.tokens.text_muted
-                                                    draw_text.text_style: theme.font_body_s
-                                                }
-                                                neighbour_add_all := mod.widgets.InspectorAction{text: "Add one page of each"}
+                                                neighbour_more := Label{width: Fill height: Fit visible: false text: "" draw_text.color: mod.tokens.text_muted draw_text.text_style: theme.font_body_s}
+                                                neighbour_add_all := ButtonFlatter{width: Fit height: 22 text: "Add one page of each" draw_text +: {color: mod.tokens.text_link color_hover: mod.tokens.text_strong}}
                                             }
-                                            explore_legend_toggle := mod.widgets.InspectorAction{text: "Legend"}
+                                            SolidView{width: Fill height: 1 draw_bg.color: mod.tokens.border_subtle}
+                                            explore_legend_toggle := ButtonFlatter{width: Fill height: 24 padding: Inset{left: 0 right: 0} align: Align{x: 0.0 y: 0.5} text: "▾ LEGEND" draw_text +: {color: mod.tokens.text_muted} draw_text.text_style: theme.font_bold{font_size: theme.type_label_s_size}}
                                             explore_legend := View{
-                                                width: Fill height: Fit flow: Down spacing: 4
-                                                legend_kind_0 := mod.widgets.InspectorAction{text: "" visible: false}
-                                                legend_kind_1 := mod.widgets.InspectorAction{text: "" visible: false}
-                                                legend_kind_2 := mod.widgets.InspectorAction{text: "" visible: false}
-                                                legend_kind_3 := mod.widgets.InspectorAction{text: "" visible: false}
-                                                legend_kind_4 := mod.widgets.InspectorAction{text: "" visible: false}
-                                                legend_kind_5 := mod.widgets.InspectorAction{text: "" visible: false}
-                                                legend_kind_6 := mod.widgets.InspectorAction{text: "" visible: false}
-                                                legend_kind_7 := mod.widgets.InspectorAction{text: "" visible: false}
-                                                legend_kind_8 := mod.widgets.InspectorAction{text: "" visible: false}
-                                                legend_kind_9 := mod.widgets.InspectorAction{text: "" visible: false}
-                                                legend_kind_10 := mod.widgets.InspectorAction{text: "" visible: false}
-                                                legend_kind_11 := mod.widgets.InspectorAction{text: "" visible: false}
-                                                legend_kind_12 := mod.widgets.InspectorAction{text: "" visible: false}
-                                                legend_kind_13 := mod.widgets.InspectorAction{text: "" visible: false}
-                                                legend_kind_14 := mod.widgets.InspectorAction{text: "" visible: false}
-                                                legend_kind_15 := mod.widgets.InspectorAction{text: "" visible: false}
-                                                legend_relation_0 := mod.widgets.InspectorAction{text: "" visible: false}
-                                                legend_relation_1 := mod.widgets.InspectorAction{text: "" visible: false}
-                                                legend_relation_2 := mod.widgets.InspectorAction{text: "" visible: false}
-                                                legend_relation_3 := mod.widgets.InspectorAction{text: "" visible: false}
-                                                legend_relation_4 := mod.widgets.InspectorAction{text: "" visible: false}
-                                                legend_relation_5 := mod.widgets.InspectorAction{text: "" visible: false}
-                                                legend_relation_6 := mod.widgets.InspectorAction{text: "" visible: false}
-                                                legend_relation_7 := mod.widgets.InspectorAction{text: "" visible: false}
-                                                legend_relation_8 := mod.widgets.InspectorAction{text: "" visible: false}
-                                                legend_relation_9 := mod.widgets.InspectorAction{text: "" visible: false}
-                                                legend_relation_10 := mod.widgets.InspectorAction{text: "" visible: false}
-                                                legend_relation_11 := mod.widgets.InspectorAction{text: "" visible: false}
-                                                legend_relation_12 := mod.widgets.InspectorAction{text: "" visible: false}
-                                                legend_relation_13 := mod.widgets.InspectorAction{text: "" visible: false}
-                                                legend_relation_14 := mod.widgets.InspectorAction{text: "" visible: false}
-                                                legend_relation_15 := mod.widgets.InspectorAction{text: "" visible: false}
-                                                legend_more := Label{
-                                                    width: Fill height: Fit visible: false
-                                                    text: ""
-                                                    draw_text.color: mod.tokens.text_muted
-                                                    draw_text.text_style: theme.font_body_s
+                                                width: Fill height: Fit flow: Down spacing: 2
+                                                legend_kind_row_0 := View{width: Fill height: 24 visible: false flow: Right spacing: 8 align: Align{y: 0.5}
+                                                    legend_swatch_0 := RoundedView{width: 10 height: 10 draw_bg.border_radius: 3.0 draw_bg.color: mod.tokens.surface_hover}
+                                                    legend_kind_name_0 := Label{width: Fill height: Fit max_lines: 1 text_overflow: Ellipsis text: "" draw_text.color: mod.tokens.text_secondary draw_text.text_style: theme.font_body_s}
+                                                    legend_kind_count_0 := Label{width: Fit height: Fit text: "" draw_text.color: mod.tokens.text_muted draw_text.text_style: theme.font_body_s}
+                                                    legend_kind_0 := ButtonFlatter{width: 44 height: 22 text: "Hide" draw_text +: {color: mod.tokens.text_link color_hover: mod.tokens.text_strong}}
                                                 }
+                                                legend_kind_row_1 := View{width: Fill height: 24 visible: false flow: Right spacing: 8 align: Align{y: 0.5}
+                                                    legend_swatch_1 := RoundedView{width: 10 height: 10 draw_bg.border_radius: 3.0 draw_bg.color: mod.tokens.surface_hover}
+                                                    legend_kind_name_1 := Label{width: Fill height: Fit max_lines: 1 text_overflow: Ellipsis text: "" draw_text.color: mod.tokens.text_secondary draw_text.text_style: theme.font_body_s}
+                                                    legend_kind_count_1 := Label{width: Fit height: Fit text: "" draw_text.color: mod.tokens.text_muted draw_text.text_style: theme.font_body_s}
+                                                    legend_kind_1 := ButtonFlatter{width: 44 height: 22 text: "Hide" draw_text +: {color: mod.tokens.text_link color_hover: mod.tokens.text_strong}}
+                                                }
+                                                legend_kind_row_2 := View{width: Fill height: 24 visible: false flow: Right spacing: 8 align: Align{y: 0.5}
+                                                    legend_swatch_2 := RoundedView{width: 10 height: 10 draw_bg.border_radius: 3.0 draw_bg.color: mod.tokens.surface_hover}
+                                                    legend_kind_name_2 := Label{width: Fill height: Fit max_lines: 1 text_overflow: Ellipsis text: "" draw_text.color: mod.tokens.text_secondary draw_text.text_style: theme.font_body_s}
+                                                    legend_kind_count_2 := Label{width: Fit height: Fit text: "" draw_text.color: mod.tokens.text_muted draw_text.text_style: theme.font_body_s}
+                                                    legend_kind_2 := ButtonFlatter{width: 44 height: 22 text: "Hide" draw_text +: {color: mod.tokens.text_link color_hover: mod.tokens.text_strong}}
+                                                }
+                                                legend_kind_row_3 := View{width: Fill height: 24 visible: false flow: Right spacing: 8 align: Align{y: 0.5}
+                                                    legend_swatch_3 := RoundedView{width: 10 height: 10 draw_bg.border_radius: 3.0 draw_bg.color: mod.tokens.surface_hover}
+                                                    legend_kind_name_3 := Label{width: Fill height: Fit max_lines: 1 text_overflow: Ellipsis text: "" draw_text.color: mod.tokens.text_secondary draw_text.text_style: theme.font_body_s}
+                                                    legend_kind_count_3 := Label{width: Fit height: Fit text: "" draw_text.color: mod.tokens.text_muted draw_text.text_style: theme.font_body_s}
+                                                    legend_kind_3 := ButtonFlatter{width: 44 height: 22 text: "Hide" draw_text +: {color: mod.tokens.text_link color_hover: mod.tokens.text_strong}}
+                                                }
+                                                legend_kind_row_4 := View{width: Fill height: 24 visible: false flow: Right spacing: 8 align: Align{y: 0.5}
+                                                    legend_swatch_4 := RoundedView{width: 10 height: 10 draw_bg.border_radius: 3.0 draw_bg.color: mod.tokens.surface_hover}
+                                                    legend_kind_name_4 := Label{width: Fill height: Fit max_lines: 1 text_overflow: Ellipsis text: "" draw_text.color: mod.tokens.text_secondary draw_text.text_style: theme.font_body_s}
+                                                    legend_kind_count_4 := Label{width: Fit height: Fit text: "" draw_text.color: mod.tokens.text_muted draw_text.text_style: theme.font_body_s}
+                                                    legend_kind_4 := ButtonFlatter{width: 44 height: 22 text: "Hide" draw_text +: {color: mod.tokens.text_link color_hover: mod.tokens.text_strong}}
+                                                }
+                                                legend_kind_row_5 := View{width: Fill height: 24 visible: false flow: Right spacing: 8 align: Align{y: 0.5}
+                                                    legend_swatch_5 := RoundedView{width: 10 height: 10 draw_bg.border_radius: 3.0 draw_bg.color: mod.tokens.surface_hover}
+                                                    legend_kind_name_5 := Label{width: Fill height: Fit max_lines: 1 text_overflow: Ellipsis text: "" draw_text.color: mod.tokens.text_secondary draw_text.text_style: theme.font_body_s}
+                                                    legend_kind_count_5 := Label{width: Fit height: Fit text: "" draw_text.color: mod.tokens.text_muted draw_text.text_style: theme.font_body_s}
+                                                    legend_kind_5 := ButtonFlatter{width: 44 height: 22 text: "Hide" draw_text +: {color: mod.tokens.text_link color_hover: mod.tokens.text_strong}}
+                                                }
+                                                legend_kind_row_6 := View{width: Fill height: 24 visible: false flow: Right spacing: 8 align: Align{y: 0.5}
+                                                    legend_swatch_6 := RoundedView{width: 10 height: 10 draw_bg.border_radius: 3.0 draw_bg.color: mod.tokens.surface_hover}
+                                                    legend_kind_name_6 := Label{width: Fill height: Fit max_lines: 1 text_overflow: Ellipsis text: "" draw_text.color: mod.tokens.text_secondary draw_text.text_style: theme.font_body_s}
+                                                    legend_kind_count_6 := Label{width: Fit height: Fit text: "" draw_text.color: mod.tokens.text_muted draw_text.text_style: theme.font_body_s}
+                                                    legend_kind_6 := ButtonFlatter{width: 44 height: 22 text: "Hide" draw_text +: {color: mod.tokens.text_link color_hover: mod.tokens.text_strong}}
+                                                }
+                                                legend_kind_row_7 := View{width: Fill height: 24 visible: false flow: Right spacing: 8 align: Align{y: 0.5}
+                                                    legend_swatch_7 := RoundedView{width: 10 height: 10 draw_bg.border_radius: 3.0 draw_bg.color: mod.tokens.surface_hover}
+                                                    legend_kind_name_7 := Label{width: Fill height: Fit max_lines: 1 text_overflow: Ellipsis text: "" draw_text.color: mod.tokens.text_secondary draw_text.text_style: theme.font_body_s}
+                                                    legend_kind_count_7 := Label{width: Fit height: Fit text: "" draw_text.color: mod.tokens.text_muted draw_text.text_style: theme.font_body_s}
+                                                    legend_kind_7 := ButtonFlatter{width: 44 height: 22 text: "Hide" draw_text +: {color: mod.tokens.text_link color_hover: mod.tokens.text_strong}}
+                                                }
+                                                legend_kind_row_8 := View{width: Fill height: 24 visible: false flow: Right spacing: 8 align: Align{y: 0.5}
+                                                    legend_swatch_8 := RoundedView{width: 10 height: 10 draw_bg.border_radius: 3.0 draw_bg.color: mod.tokens.surface_hover}
+                                                    legend_kind_name_8 := Label{width: Fill height: Fit max_lines: 1 text_overflow: Ellipsis text: "" draw_text.color: mod.tokens.text_secondary draw_text.text_style: theme.font_body_s}
+                                                    legend_kind_count_8 := Label{width: Fit height: Fit text: "" draw_text.color: mod.tokens.text_muted draw_text.text_style: theme.font_body_s}
+                                                    legend_kind_8 := ButtonFlatter{width: 44 height: 22 text: "Hide" draw_text +: {color: mod.tokens.text_link color_hover: mod.tokens.text_strong}}
+                                                }
+                                                legend_kind_row_9 := View{width: Fill height: 24 visible: false flow: Right spacing: 8 align: Align{y: 0.5}
+                                                    legend_swatch_9 := RoundedView{width: 10 height: 10 draw_bg.border_radius: 3.0 draw_bg.color: mod.tokens.surface_hover}
+                                                    legend_kind_name_9 := Label{width: Fill height: Fit max_lines: 1 text_overflow: Ellipsis text: "" draw_text.color: mod.tokens.text_secondary draw_text.text_style: theme.font_body_s}
+                                                    legend_kind_count_9 := Label{width: Fit height: Fit text: "" draw_text.color: mod.tokens.text_muted draw_text.text_style: theme.font_body_s}
+                                                    legend_kind_9 := ButtonFlatter{width: 44 height: 22 text: "Hide" draw_text +: {color: mod.tokens.text_link color_hover: mod.tokens.text_strong}}
+                                                }
+                                                legend_kind_row_10 := View{width: Fill height: 24 visible: false flow: Right spacing: 8 align: Align{y: 0.5}
+                                                    legend_swatch_10 := RoundedView{width: 10 height: 10 draw_bg.border_radius: 3.0 draw_bg.color: mod.tokens.surface_hover}
+                                                    legend_kind_name_10 := Label{width: Fill height: Fit max_lines: 1 text_overflow: Ellipsis text: "" draw_text.color: mod.tokens.text_secondary draw_text.text_style: theme.font_body_s}
+                                                    legend_kind_count_10 := Label{width: Fit height: Fit text: "" draw_text.color: mod.tokens.text_muted draw_text.text_style: theme.font_body_s}
+                                                    legend_kind_10 := ButtonFlatter{width: 44 height: 22 text: "Hide" draw_text +: {color: mod.tokens.text_link color_hover: mod.tokens.text_strong}}
+                                                }
+                                                legend_kind_row_11 := View{width: Fill height: 24 visible: false flow: Right spacing: 8 align: Align{y: 0.5}
+                                                    legend_swatch_11 := RoundedView{width: 10 height: 10 draw_bg.border_radius: 3.0 draw_bg.color: mod.tokens.surface_hover}
+                                                    legend_kind_name_11 := Label{width: Fill height: Fit max_lines: 1 text_overflow: Ellipsis text: "" draw_text.color: mod.tokens.text_secondary draw_text.text_style: theme.font_body_s}
+                                                    legend_kind_count_11 := Label{width: Fit height: Fit text: "" draw_text.color: mod.tokens.text_muted draw_text.text_style: theme.font_body_s}
+                                                    legend_kind_11 := ButtonFlatter{width: 44 height: 22 text: "Hide" draw_text +: {color: mod.tokens.text_link color_hover: mod.tokens.text_strong}}
+                                                }
+                                                legend_kind_row_12 := View{width: Fill height: 24 visible: false flow: Right spacing: 8 align: Align{y: 0.5}
+                                                    legend_swatch_12 := RoundedView{width: 10 height: 10 draw_bg.border_radius: 3.0 draw_bg.color: mod.tokens.surface_hover}
+                                                    legend_kind_name_12 := Label{width: Fill height: Fit max_lines: 1 text_overflow: Ellipsis text: "" draw_text.color: mod.tokens.text_secondary draw_text.text_style: theme.font_body_s}
+                                                    legend_kind_count_12 := Label{width: Fit height: Fit text: "" draw_text.color: mod.tokens.text_muted draw_text.text_style: theme.font_body_s}
+                                                    legend_kind_12 := ButtonFlatter{width: 44 height: 22 text: "Hide" draw_text +: {color: mod.tokens.text_link color_hover: mod.tokens.text_strong}}
+                                                }
+                                                legend_kind_row_13 := View{width: Fill height: 24 visible: false flow: Right spacing: 8 align: Align{y: 0.5}
+                                                    legend_swatch_13 := RoundedView{width: 10 height: 10 draw_bg.border_radius: 3.0 draw_bg.color: mod.tokens.surface_hover}
+                                                    legend_kind_name_13 := Label{width: Fill height: Fit max_lines: 1 text_overflow: Ellipsis text: "" draw_text.color: mod.tokens.text_secondary draw_text.text_style: theme.font_body_s}
+                                                    legend_kind_count_13 := Label{width: Fit height: Fit text: "" draw_text.color: mod.tokens.text_muted draw_text.text_style: theme.font_body_s}
+                                                    legend_kind_13 := ButtonFlatter{width: 44 height: 22 text: "Hide" draw_text +: {color: mod.tokens.text_link color_hover: mod.tokens.text_strong}}
+                                                }
+                                                legend_kind_row_14 := View{width: Fill height: 24 visible: false flow: Right spacing: 8 align: Align{y: 0.5}
+                                                    legend_swatch_14 := RoundedView{width: 10 height: 10 draw_bg.border_radius: 3.0 draw_bg.color: mod.tokens.surface_hover}
+                                                    legend_kind_name_14 := Label{width: Fill height: Fit max_lines: 1 text_overflow: Ellipsis text: "" draw_text.color: mod.tokens.text_secondary draw_text.text_style: theme.font_body_s}
+                                                    legend_kind_count_14 := Label{width: Fit height: Fit text: "" draw_text.color: mod.tokens.text_muted draw_text.text_style: theme.font_body_s}
+                                                    legend_kind_14 := ButtonFlatter{width: 44 height: 22 text: "Hide" draw_text +: {color: mod.tokens.text_link color_hover: mod.tokens.text_strong}}
+                                                }
+                                                legend_kind_row_15 := View{width: Fill height: 24 visible: false flow: Right spacing: 8 align: Align{y: 0.5}
+                                                    legend_swatch_15 := RoundedView{width: 10 height: 10 draw_bg.border_radius: 3.0 draw_bg.color: mod.tokens.surface_hover}
+                                                    legend_kind_name_15 := Label{width: Fill height: Fit max_lines: 1 text_overflow: Ellipsis text: "" draw_text.color: mod.tokens.text_secondary draw_text.text_style: theme.font_body_s}
+                                                    legend_kind_count_15 := Label{width: Fit height: Fit text: "" draw_text.color: mod.tokens.text_muted draw_text.text_style: theme.font_body_s}
+                                                    legend_kind_15 := ButtonFlatter{width: 44 height: 22 text: "Hide" draw_text +: {color: mod.tokens.text_link color_hover: mod.tokens.text_strong}}
+                                                }
+                                                legend_relation_row_0 := View{width: Fill height: 24 visible: false flow: Right spacing: 8 align: Align{y: 0.5}
+                                                    legend_relation_name_0 := Label{width: Fill height: Fit max_lines: 1 text_overflow: Ellipsis text: "" draw_text.color: mod.tokens.text_secondary draw_text.text_style: theme.font_body_s}
+                                                    legend_relation_count_0 := Label{width: Fit height: Fit text: "" draw_text.color: mod.tokens.text_muted draw_text.text_style: theme.font_body_s}
+                                                    legend_relation_0 := ButtonFlatter{width: 44 height: 22 text: "Hide" draw_text +: {color: mod.tokens.text_link color_hover: mod.tokens.text_strong}}
+                                                }
+                                                legend_relation_row_1 := View{width: Fill height: 24 visible: false flow: Right spacing: 8 align: Align{y: 0.5}
+                                                    legend_relation_name_1 := Label{width: Fill height: Fit max_lines: 1 text_overflow: Ellipsis text: "" draw_text.color: mod.tokens.text_secondary draw_text.text_style: theme.font_body_s}
+                                                    legend_relation_count_1 := Label{width: Fit height: Fit text: "" draw_text.color: mod.tokens.text_muted draw_text.text_style: theme.font_body_s}
+                                                    legend_relation_1 := ButtonFlatter{width: 44 height: 22 text: "Hide" draw_text +: {color: mod.tokens.text_link color_hover: mod.tokens.text_strong}}
+                                                }
+                                                legend_relation_row_2 := View{width: Fill height: 24 visible: false flow: Right spacing: 8 align: Align{y: 0.5}
+                                                    legend_relation_name_2 := Label{width: Fill height: Fit max_lines: 1 text_overflow: Ellipsis text: "" draw_text.color: mod.tokens.text_secondary draw_text.text_style: theme.font_body_s}
+                                                    legend_relation_count_2 := Label{width: Fit height: Fit text: "" draw_text.color: mod.tokens.text_muted draw_text.text_style: theme.font_body_s}
+                                                    legend_relation_2 := ButtonFlatter{width: 44 height: 22 text: "Hide" draw_text +: {color: mod.tokens.text_link color_hover: mod.tokens.text_strong}}
+                                                }
+                                                legend_relation_row_3 := View{width: Fill height: 24 visible: false flow: Right spacing: 8 align: Align{y: 0.5}
+                                                    legend_relation_name_3 := Label{width: Fill height: Fit max_lines: 1 text_overflow: Ellipsis text: "" draw_text.color: mod.tokens.text_secondary draw_text.text_style: theme.font_body_s}
+                                                    legend_relation_count_3 := Label{width: Fit height: Fit text: "" draw_text.color: mod.tokens.text_muted draw_text.text_style: theme.font_body_s}
+                                                    legend_relation_3 := ButtonFlatter{width: 44 height: 22 text: "Hide" draw_text +: {color: mod.tokens.text_link color_hover: mod.tokens.text_strong}}
+                                                }
+                                                legend_relation_row_4 := View{width: Fill height: 24 visible: false flow: Right spacing: 8 align: Align{y: 0.5}
+                                                    legend_relation_name_4 := Label{width: Fill height: Fit max_lines: 1 text_overflow: Ellipsis text: "" draw_text.color: mod.tokens.text_secondary draw_text.text_style: theme.font_body_s}
+                                                    legend_relation_count_4 := Label{width: Fit height: Fit text: "" draw_text.color: mod.tokens.text_muted draw_text.text_style: theme.font_body_s}
+                                                    legend_relation_4 := ButtonFlatter{width: 44 height: 22 text: "Hide" draw_text +: {color: mod.tokens.text_link color_hover: mod.tokens.text_strong}}
+                                                }
+                                                legend_relation_row_5 := View{width: Fill height: 24 visible: false flow: Right spacing: 8 align: Align{y: 0.5}
+                                                    legend_relation_name_5 := Label{width: Fill height: Fit max_lines: 1 text_overflow: Ellipsis text: "" draw_text.color: mod.tokens.text_secondary draw_text.text_style: theme.font_body_s}
+                                                    legend_relation_count_5 := Label{width: Fit height: Fit text: "" draw_text.color: mod.tokens.text_muted draw_text.text_style: theme.font_body_s}
+                                                    legend_relation_5 := ButtonFlatter{width: 44 height: 22 text: "Hide" draw_text +: {color: mod.tokens.text_link color_hover: mod.tokens.text_strong}}
+                                                }
+                                                legend_relation_row_6 := View{width: Fill height: 24 visible: false flow: Right spacing: 8 align: Align{y: 0.5}
+                                                    legend_relation_name_6 := Label{width: Fill height: Fit max_lines: 1 text_overflow: Ellipsis text: "" draw_text.color: mod.tokens.text_secondary draw_text.text_style: theme.font_body_s}
+                                                    legend_relation_count_6 := Label{width: Fit height: Fit text: "" draw_text.color: mod.tokens.text_muted draw_text.text_style: theme.font_body_s}
+                                                    legend_relation_6 := ButtonFlatter{width: 44 height: 22 text: "Hide" draw_text +: {color: mod.tokens.text_link color_hover: mod.tokens.text_strong}}
+                                                }
+                                                legend_relation_row_7 := View{width: Fill height: 24 visible: false flow: Right spacing: 8 align: Align{y: 0.5}
+                                                    legend_relation_name_7 := Label{width: Fill height: Fit max_lines: 1 text_overflow: Ellipsis text: "" draw_text.color: mod.tokens.text_secondary draw_text.text_style: theme.font_body_s}
+                                                    legend_relation_count_7 := Label{width: Fit height: Fit text: "" draw_text.color: mod.tokens.text_muted draw_text.text_style: theme.font_body_s}
+                                                    legend_relation_7 := ButtonFlatter{width: 44 height: 22 text: "Hide" draw_text +: {color: mod.tokens.text_link color_hover: mod.tokens.text_strong}}
+                                                }
+                                                legend_relation_row_8 := View{width: Fill height: 24 visible: false flow: Right spacing: 8 align: Align{y: 0.5}
+                                                    legend_relation_name_8 := Label{width: Fill height: Fit max_lines: 1 text_overflow: Ellipsis text: "" draw_text.color: mod.tokens.text_secondary draw_text.text_style: theme.font_body_s}
+                                                    legend_relation_count_8 := Label{width: Fit height: Fit text: "" draw_text.color: mod.tokens.text_muted draw_text.text_style: theme.font_body_s}
+                                                    legend_relation_8 := ButtonFlatter{width: 44 height: 22 text: "Hide" draw_text +: {color: mod.tokens.text_link color_hover: mod.tokens.text_strong}}
+                                                }
+                                                legend_relation_row_9 := View{width: Fill height: 24 visible: false flow: Right spacing: 8 align: Align{y: 0.5}
+                                                    legend_relation_name_9 := Label{width: Fill height: Fit max_lines: 1 text_overflow: Ellipsis text: "" draw_text.color: mod.tokens.text_secondary draw_text.text_style: theme.font_body_s}
+                                                    legend_relation_count_9 := Label{width: Fit height: Fit text: "" draw_text.color: mod.tokens.text_muted draw_text.text_style: theme.font_body_s}
+                                                    legend_relation_9 := ButtonFlatter{width: 44 height: 22 text: "Hide" draw_text +: {color: mod.tokens.text_link color_hover: mod.tokens.text_strong}}
+                                                }
+                                                legend_relation_row_10 := View{width: Fill height: 24 visible: false flow: Right spacing: 8 align: Align{y: 0.5}
+                                                    legend_relation_name_10 := Label{width: Fill height: Fit max_lines: 1 text_overflow: Ellipsis text: "" draw_text.color: mod.tokens.text_secondary draw_text.text_style: theme.font_body_s}
+                                                    legend_relation_count_10 := Label{width: Fit height: Fit text: "" draw_text.color: mod.tokens.text_muted draw_text.text_style: theme.font_body_s}
+                                                    legend_relation_10 := ButtonFlatter{width: 44 height: 22 text: "Hide" draw_text +: {color: mod.tokens.text_link color_hover: mod.tokens.text_strong}}
+                                                }
+                                                legend_relation_row_11 := View{width: Fill height: 24 visible: false flow: Right spacing: 8 align: Align{y: 0.5}
+                                                    legend_relation_name_11 := Label{width: Fill height: Fit max_lines: 1 text_overflow: Ellipsis text: "" draw_text.color: mod.tokens.text_secondary draw_text.text_style: theme.font_body_s}
+                                                    legend_relation_count_11 := Label{width: Fit height: Fit text: "" draw_text.color: mod.tokens.text_muted draw_text.text_style: theme.font_body_s}
+                                                    legend_relation_11 := ButtonFlatter{width: 44 height: 22 text: "Hide" draw_text +: {color: mod.tokens.text_link color_hover: mod.tokens.text_strong}}
+                                                }
+                                                legend_relation_row_12 := View{width: Fill height: 24 visible: false flow: Right spacing: 8 align: Align{y: 0.5}
+                                                    legend_relation_name_12 := Label{width: Fill height: Fit max_lines: 1 text_overflow: Ellipsis text: "" draw_text.color: mod.tokens.text_secondary draw_text.text_style: theme.font_body_s}
+                                                    legend_relation_count_12 := Label{width: Fit height: Fit text: "" draw_text.color: mod.tokens.text_muted draw_text.text_style: theme.font_body_s}
+                                                    legend_relation_12 := ButtonFlatter{width: 44 height: 22 text: "Hide" draw_text +: {color: mod.tokens.text_link color_hover: mod.tokens.text_strong}}
+                                                }
+                                                legend_relation_row_13 := View{width: Fill height: 24 visible: false flow: Right spacing: 8 align: Align{y: 0.5}
+                                                    legend_relation_name_13 := Label{width: Fill height: Fit max_lines: 1 text_overflow: Ellipsis text: "" draw_text.color: mod.tokens.text_secondary draw_text.text_style: theme.font_body_s}
+                                                    legend_relation_count_13 := Label{width: Fit height: Fit text: "" draw_text.color: mod.tokens.text_muted draw_text.text_style: theme.font_body_s}
+                                                    legend_relation_13 := ButtonFlatter{width: 44 height: 22 text: "Hide" draw_text +: {color: mod.tokens.text_link color_hover: mod.tokens.text_strong}}
+                                                }
+                                                legend_relation_row_14 := View{width: Fill height: 24 visible: false flow: Right spacing: 8 align: Align{y: 0.5}
+                                                    legend_relation_name_14 := Label{width: Fill height: Fit max_lines: 1 text_overflow: Ellipsis text: "" draw_text.color: mod.tokens.text_secondary draw_text.text_style: theme.font_body_s}
+                                                    legend_relation_count_14 := Label{width: Fit height: Fit text: "" draw_text.color: mod.tokens.text_muted draw_text.text_style: theme.font_body_s}
+                                                    legend_relation_14 := ButtonFlatter{width: 44 height: 22 text: "Hide" draw_text +: {color: mod.tokens.text_link color_hover: mod.tokens.text_strong}}
+                                                }
+                                                legend_relation_row_15 := View{width: Fill height: 24 visible: false flow: Right spacing: 8 align: Align{y: 0.5}
+                                                    legend_relation_name_15 := Label{width: Fill height: Fit max_lines: 1 text_overflow: Ellipsis text: "" draw_text.color: mod.tokens.text_secondary draw_text.text_style: theme.font_body_s}
+                                                    legend_relation_count_15 := Label{width: Fit height: Fit text: "" draw_text.color: mod.tokens.text_muted draw_text.text_style: theme.font_body_s}
+                                                    legend_relation_15 := ButtonFlatter{width: 44 height: 22 text: "Hide" draw_text +: {color: mod.tokens.text_link color_hover: mod.tokens.text_strong}}
+                                                }
+                                                legend_more := Label{width: Fill height: Fit visible: false text: "" draw_text.color: mod.tokens.text_muted draw_text.text_style: theme.font_body_s}
                                             }
-                                            Label{text: "Find" draw_text.color: mod.tokens.text draw_text.text_style: theme.font_bold}
+                                            SolidView{width: Fill height: 1 draw_bg.color: mod.tokens.border_subtle}
+                                            Label{text: "FIND" draw_text.color: mod.tokens.text_muted draw_text.text_style: theme.font_bold{font_size: theme.type_label_s_size}}
                                             explore_find := mod.widgets.FilterInput{width: Fill height: 30 empty_text: "Find a resource in the graph"}
-                                            explore_find_count := Label{
-                                                width: Fill height: Fit
-                                                text: ""
-                                                draw_text.color: mod.tokens.text_muted
-                                                draw_text.text_style: theme.font_body_s
-                                            }
+                                            explore_find_count := Label{width: Fill height: Fit text: "" draw_text.color: mod.tokens.text_muted draw_text.text_style: theme.font_body_s}
                                         }
                                     }
                                     }

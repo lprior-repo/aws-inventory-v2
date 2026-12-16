@@ -1,4 +1,5 @@
 use super::DagView;
+use super::edge_hit;
 use super::paint_style::{
     ACCENT, RECENT_RING, RECENT_RING_GAP, RECENT_RING_WIDTH, edge_style, mix_rgb, rgb,
 };
@@ -11,8 +12,8 @@ use makepad_widgets::*;
 const NODE_FILL: u32 = 0x1b1e27;
 /// Teal dot on an expanded node; the rail's accent.
 const EXPANDED_MARK: u32 = 0x55d9cb;
-/// Amber pin on a pinned node.
-const PIN_MARK: u32 = 0xf0b429;
+/// Amber: pins and the selected relationship.
+const AMBER: u32 = 0xf0b429;
 
 /// The explorer marks one drawn node carries.
 #[derive(Clone, Copy, Debug, Default)]
@@ -105,9 +106,6 @@ fn bezier_box(start: DVec2, control1: DVec2, control2: DVec2, end: DVec2) -> Lay
     }
 }
 
-/// Amber for the relationship the user selected; the palette's amber accent.
-const EDGE_CHOSEN: u32 = 0xf0b429;
-
 impl DagView {
     pub(super) fn paint(&mut self, cx: &mut Cx2d) {
         let visible = self.visible_world();
@@ -167,16 +165,9 @@ impl DagView {
                 continue;
             };
             let (start, end, forward, bend) = self.edge_anchors(from, to);
-            let control1 = dvec2(start.x + bend, start.y);
-            let same_tier = (end.x - start.x).abs() < 1.0;
-            let control2 = dvec2(
-                if same_tier {
-                    end.x + bend
-                } else {
-                    end.x - bend
-                },
-                end.y,
-            );
+            let edge_hit::EdgeCurve {
+                control1, control2, ..
+            } = edge_hit::curve(start, end, bend);
             if !bezier_box(start, control1, control2, end).intersects(visible) {
                 continue;
             }
@@ -187,7 +178,7 @@ impl DagView {
                 .is_some_and(|node| node.kind() == crate::dag::graph::NodeKind::Tag);
             let chosen = self.selected_edge == Some(slot);
             let color = if chosen {
-                EDGE_CHOSEN
+                AMBER
             } else if is_tag {
                 0x60bda5
             } else {
@@ -429,7 +420,7 @@ impl DagView {
             );
         }
         if mark.pinned {
-            let [r, g, b] = rgb(PIN_MARK);
+            let [r, g, b] = rgb(AMBER);
             let head = Rect {
                 pos: dvec2(right - 15.0, top + 3.0),
                 size: dvec2(7.0, 3.0),
