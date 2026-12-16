@@ -285,6 +285,7 @@ async fn verify_failed_refill(initial: &[u8]) -> Result<(), SweepError> {
     let claiming = &tokio::sync::Notify::new();
     let recorded = &tokio::sync::Notify::new();
     let slots = &std::sync::Arc::new(tokio::sync::Semaphore::new(1));
+    let refill_returned = &Cell::new(false);
     let claims = &Cell::new(0_usize);
     let completed = &Cell::new(0_usize);
     let admitted = &RefCell::new(Vec::new());
@@ -315,6 +316,7 @@ async fn verify_failed_refill(initial: &[u8]) -> Result<(), SweepError> {
                             claiming.notify_one();
                             recorded.notified().await;
                             assert_eq!(slots.available_permits(), 0);
+                            refill_returned.set(true);
                             Ok(vec![(2_u8, Some(permit))])
                         }
                         _ => Err(SweepError::Operation("unexpected extra claim")),
@@ -351,6 +353,7 @@ async fn verify_failed_refill(initial: &[u8]) -> Result<(), SweepError> {
     assert_eq!(claims.get(), 2);
     assert_eq!(completed.get(), initial.len());
     assert_eq!(*admitted.borrow(), initial);
+    assert!(refill_returned.get());
     assert_eq!(slots.available_permits(), 1);
     Ok(())
 }

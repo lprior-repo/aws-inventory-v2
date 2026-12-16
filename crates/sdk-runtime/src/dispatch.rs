@@ -486,10 +486,10 @@ impl State {
         else {
             return false;
         };
-        if family.standing != Standing::Empty {
+        if family.standing != Standing::Empty || family.regional_probe == RegionalProbe::Released {
             return false;
         }
-        let target = family.regional_probe(&self.activity);
+        let target = family.regional_probe(&self.activity, &self.queue);
         if target == Some(sequence) {
             return false;
         }
@@ -576,14 +576,14 @@ impl State {
             return;
         };
         if let Some(family) = self.families.get_mut(index) {
-            let queue = &mut self.queue;
             family.standing = standing;
-            let regional_probe = family.regional_probe(&self.activity);
+            let regional_probe = family.regional_probe(&self.activity, &self.queue);
             if family.regional_probe != RegionalProbe::Released {
                 family.regional_probe =
                     regional_probe.map_or(RegionalProbe::Open, RegionalProbe::Queued);
             }
             family.probes = 0;
+            let queue = &mut self.queue;
             for (sequence, (class, lane, region)) in &mut family.waiting {
                 let target = match (standing, *lane) {
                     (_, Lane::Continuation) => Class::Continuation,
@@ -657,21 +657,40 @@ impl Family {
             && productive
     }
 
-    fn regional_probe(&self, activity: &[u32; REGIONS]) -> Option<u64> {
+    fn regional_probe(&self, activity: &[u32; REGIONS], queue: &Queue) -> Option<u64> {
         if self.standing != Standing::Empty
             || self.empties != 1
             || self.regional_probe == RegionalProbe::Released
         {
             return None;
         }
-        self.waiting
-            .iter()
-            .filter_map(|(&seq, &(_, lane, region))| {
-                let score = *activity.get(usize::from(region))?;
-                (lane == Lane::Normal && score > 0).then_some((score, std::cmp::Reverse(seq)))
-            })
-            .max()
-            .map(|(_, seq)| seq.0)
+        let mut best: Option<(u32, u64)> = None;
+        for (&seq, &(class, lane, region)) in &self.waiting {
+            if lane != Lane::Normal {
+                continue;
+            }
+            let Some(&score) = activity.get(usize::from(region)) else {
+                continue;
+            };
+            if score == 0 {
+                continue;
+            }
+            if let Some((top, _)) = best
+                && score <= top
+            {
+                continue;
+            }
+            let held = slot(class, region, seq);
+            let live = queue
+                .lanes
+                .get(&held.1)
+                .and_then(|entries| entries.get(&(held.0, held.2)))
+                .is_some_and(|entry| !entry.release.is_closed());
+            if live {
+                best = Some((score, seq));
+            }
+        }
+        best.map(|(_, seq)| seq)
     }
 
     fn entry_class(&mut self, lane: Lane) -> Class {
