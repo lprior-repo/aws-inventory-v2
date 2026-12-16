@@ -4,6 +4,7 @@
 //! every earlier request, so a late answer cannot merge into the wrong graph.
 
 use crate::data::Row;
+use std::collections::VecDeque;
 
 /// What the explorer does with the answer to a request.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -23,6 +24,55 @@ pub struct Pending {
     pub purpose: Purpose,
     pub generation: u64,
     pub row: Row,
+}
+
+/// Explorer loads sent one at a time. A request offered while another is in flight
+/// waits in order, so no request supersedes another in the worker; each answer
+/// releases the next.
+#[derive(Debug)]
+pub struct Outbox<T> {
+    busy: bool,
+    waiting: VecDeque<T>,
+}
+
+impl<T> Default for Outbox<T> {
+    fn default() -> Self {
+        Self {
+            busy: false,
+            waiting: VecDeque::new(),
+        }
+    }
+}
+
+impl<T> Outbox<T> {
+    /// The item to send now, or `None` when it waits behind the load in flight.
+    pub fn offer(&mut self, item: T) -> Option<T> {
+        if self.busy {
+            self.waiting.push_back(item);
+            None
+        } else {
+            self.busy = true;
+            Some(item)
+        }
+    }
+
+    /// The load in flight has answered or failed. Returns the next waiting item to send,
+    /// which stays in flight; with nothing waiting the outbox goes idle.
+    pub fn settled(&mut self) -> Option<T> {
+        match self.waiting.pop_front() {
+            Some(next) => Some(next),
+            None => {
+                self.busy = false;
+                None
+            }
+        }
+    }
+
+    /// Forgets the load in flight and everything waiting.
+    pub fn clear(&mut self) {
+        self.busy = false;
+        self.waiting.clear();
+    }
 }
 
 #[derive(Clone, Debug, Default)]
@@ -162,5 +212,40 @@ mod tests {
         pendings.cancel("a");
 
         assert_eq!(pendings.take("a"), None);
+    }
+
+    #[test]
+    fn given_two_offers_when_first_in_flight_then_second_waits_until_it_settles() {
+        let mut outbox = Outbox::default();
+        assert_eq!(outbox.offer("first"), Some("first"));
+        assert_eq!(outbox.offer("second"), None);
+        assert_eq!(outbox.settled(), Some("second"));
+        assert_eq!(
+            outbox.settled(),
+            None,
+            "nothing waits: the outbox goes idle"
+        );
+        assert_eq!(outbox.offer("third"), Some("third"));
+    }
+
+    #[test]
+    fn given_waiting_items_in_order_when_settled_then_they_leave_in_order() {
+        let mut outbox = Outbox::default();
+        outbox.offer(1);
+        outbox.offer(2);
+        outbox.offer(3);
+        assert_eq!(outbox.settled(), Some(2));
+        assert_eq!(outbox.settled(), Some(3));
+        assert_eq!(outbox.settled(), None);
+    }
+
+    #[test]
+    fn given_restart_when_cleared_then_waiting_items_are_dropped_and_the_next_offer_sends() {
+        let mut outbox = Outbox::default();
+        outbox.offer("in flight");
+        outbox.offer("stale");
+        outbox.clear();
+        assert_eq!(outbox.settled(), None);
+        assert_eq!(outbox.offer("fresh"), Some("fresh"));
     }
 }

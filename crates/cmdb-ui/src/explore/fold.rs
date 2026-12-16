@@ -5,8 +5,8 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use super::model::{ExploreGraph, Node, Stack, remaining, visible_counts};
 use super::{
-    FOLD_KEEP, FOLD_OVER, Hood, HoodEdge, HoodNode, MAX_NODES, Merge, UNFOLD_STEP, WIDE_GROUPS,
-    WIDE_KEEP,
+    FOLD_KEEP, FOLD_OVER, Hood, HoodEdge, HoodNode, MAX_NODES, Merge, UNFOLD_STEP, WIDE_FOLD_OVER,
+    WIDE_GROUPS, WIDE_KEEP,
 };
 
 /// Id of the stack holding the folded `kind` neighbours of `root` reached by `relation`.
@@ -161,11 +161,8 @@ impl ExploreGraph {
         } else {
             hood.totals.len()
         };
-        let keep_each = if group_count > WIDE_GROUPS {
-            WIDE_KEEP
-        } else {
-            FOLD_KEEP
-        };
+        let wide = group_count > WIDE_GROUPS;
+        let keep_each = if wide { WIDE_KEEP } else { FOLD_KEEP };
         for (key, group) in groups {
             let (relation, outgoing, kind) = key.clone();
             let mut members = group.members;
@@ -178,7 +175,8 @@ impl ExploreGraph {
                 .map(|t| t.total);
             let held = loaded.get(&key).copied().unwrap_or(0);
             let existing = self.stacks.contains_key(&id);
-            let folds = existing || members.len() > FOLD_OVER || total.is_some_and(|t| t > held);
+            let over = if wide { WIDE_FOLD_OVER } else { FOLD_OVER };
+            let folds = existing || members.len() > over || total.is_some_and(|t| t > held);
             if !folds {
                 for node in members {
                     if budget == 0 {
@@ -209,6 +207,7 @@ impl ExploreGraph {
                         outgoing,
                         total: None,
                         loaded: 0,
+                        partial: false,
                     },
                 );
                 let (from, to) = if outgoing {
@@ -247,6 +246,7 @@ impl ExploreGraph {
             if let Some(stack) = self.stacks.get_mut(&id) {
                 stack.members.extend(folded_ids.iter().cloned());
                 stack.total = total.or(stack.total);
+                stack.partial = total.is_some() && hood.totals_partial;
                 stack.loaded = stack.loaded.max(held);
             }
             result.added_nodes = result.added_nodes.saturating_add(members.len());
@@ -552,7 +552,7 @@ mod tests {
             .iter()
             .find(|node| node.id == HUB_STACK)
             .ok_or("stack not drawn")?;
-        assert_eq!(stack.name, "+5 more");
+        assert_eq!(stack.name, "+5 · Node");
         assert_eq!(stack.stack, Some(5));
         Ok(())
     }

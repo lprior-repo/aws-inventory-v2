@@ -23,6 +23,9 @@ pub const FOLD_OVER: usize = 12;
 pub const FOLD_KEEP: usize = 8;
 /// Members moved out of a stack by one unfold step.
 pub const UNFOLD_STEP: usize = 24;
+/// On a root with more than `WIDE_GROUPS` groups, a group with more than this many
+/// members folds: its `WIDE_KEEP` first members stay visible, the rest go to its stack.
+pub const WIDE_FOLD_OVER: usize = 4;
 /// Above this many neighbour groups a root keeps `WIDE_KEEP` members visible per group.
 pub const WIDE_GROUPS: usize = 4;
 /// Members visible per group when the root has more than `WIDE_GROUPS` groups.
@@ -57,6 +60,7 @@ mod support {
             nodes,
             edges,
             totals: Vec::new(),
+            totals_partial: false,
             truncated: false,
         }
     }

@@ -37,10 +37,14 @@ click path=open_resource_graph
 sleep_frames 120
 expect_text path=explore_status "145 resources · 341 relationships · 1 expanded"
 snapshot ontology-explorer-hub
-click 298 499
-click 298 499
+click 300 760
+sleep_frames 30
+key Return
 sleep_frames 60
 expect_text path=explore_status "145 resources · 341 relationships · 1 expanded"
+key Return
+sleep_frames 150
+expect_text path=explore_status "169 resources · 365 relationships · 1 expanded"
 click path=table_tab
 click path=search_input @ 8 12
 key a ctrl

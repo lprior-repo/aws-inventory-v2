@@ -11,6 +11,9 @@ pub(crate) struct Explored<'a> {
     pub marks: &'a Marks,
     /// Leave the camera where it is: a merge, not a new seed.
     pub keep_camera: bool,
+    /// The stack the explorer has selected; stacks are not table rows, so the table
+    /// selection would otherwise replace it on every sync.
+    pub stack: Option<String>,
 }
 
 pub(crate) fn sync(
@@ -25,7 +28,10 @@ pub(crate) fn sync(
     let Some(table) = table_ref.borrow::<ResourceTable>() else {
         return;
     };
-    let selected = table.selected_key();
+    let selected = explored
+        .as_ref()
+        .and_then(|explored| explored.stack.clone())
+        .or_else(|| table.selected_key());
     ui.view(cx, ids!(map_filters))
         .set_visible(cx, overlay.is_none());
     ui.widget(cx, ids!(map_direction))

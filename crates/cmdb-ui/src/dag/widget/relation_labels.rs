@@ -8,6 +8,11 @@
 //! left out until zooming in makes room, so fan-ins never stack illegible
 //! chips on top of each other.
 
+/// Above this many edge labels a relationship view labels only the hovered node's edges.
+const DENSE_EDGES: usize = 40;
+/// The selected node's edges are labelled in a dense view only when it has this many or fewer.
+const SELECTED_LABEL_EDGES: usize = 12;
+
 use makepad_widgets::*;
 
 use super::DagView;
@@ -163,9 +168,30 @@ impl DagView {
             &self.relationship_labels,
             self.presentation.relationships(),
         );
+        // A dense graph labels only what the pointer or a small selection points at.
+        let dense = self.presentation.relationships() && labels.len() > DENSE_EDGES;
+        let selected_small = self.selection.is_some_and(|selected| {
+            labels
+                .iter()
+                .filter(|label| label.from == selected || label.to == selected)
+                .count()
+                <= SELECTED_LABEL_EDGES
+        });
         for (index, label) in labels.iter().enumerate() {
             if chips.len() >= MAX_EDGE_LABELS {
                 break;
+            }
+            if dense {
+                let at_hover = self
+                    .hover
+                    .is_some_and(|hover| label.from == hover || label.to == hover);
+                let at_selection = selected_small
+                    && self
+                        .selection
+                        .is_some_and(|selected| label.from == selected || label.to == selected);
+                if !at_hover && !at_selection {
+                    continue;
+                }
             }
             if overview
                 && !self.edge_selected_or_hovered(label.from, label.to)

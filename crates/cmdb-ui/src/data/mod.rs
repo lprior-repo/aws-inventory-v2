@@ -45,6 +45,8 @@ pub struct Graph {
     pub edges: Vec<Edge>,
     /// Group totals for the root, when the loader counted them.
     pub group_totals: Vec<GroupTotal>,
+    /// The totals are lower bounds: the store's edge window was reached before the end.
+    pub group_totals_partial: bool,
     pub truncated: bool,
     pub postgres_fallback: bool,
     pub tag_root: Option<String>,

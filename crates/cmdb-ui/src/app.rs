@@ -119,6 +119,11 @@ pub struct App {
     /// The loads the explorer waits for, routed by root and generation.
     #[rust]
     explore_pending: crate::explore::pending::Pendings,
+    #[rust]
+    explore_outbox: crate::explore::pending::Outbox<exploration::Load>,
+    /// The stack the explorer has selected, by its stable id.
+    #[rust]
+    explore_stack: Option<String>,
     /// The first answer the explorer was seeded with; Start over returns to it.
     #[rust]
     explore_seed: Option<crate::explore::Hood>,
@@ -236,6 +241,7 @@ impl App {
                     graph,
                     marks,
                     keep_camera,
+                    stack: self.explore_stack.clone(),
                 }),
                 _ => None,
             };
@@ -323,11 +329,15 @@ impl App {
             WorkerEvent::Graph { graph, error } => {
                 let successful = error.is_none();
                 let answer = self.explore_answer(&graph, successful);
+                let answered = answer.is_some();
                 let accepted = self.apply_graph_event(cx, graph, error);
                 // The explorer takes its own answer even when the loaded graph
                 // was not accepted: the selection may have moved meanwhile.
                 if let Some(answer) = answer {
                     self.apply_explore_answer(answer);
+                }
+                if answered {
+                    self.explore_settled(cx);
                 }
                 if accepted && successful {
                     self.graph_access_error = None;

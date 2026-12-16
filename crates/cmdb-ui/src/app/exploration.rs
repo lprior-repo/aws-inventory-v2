@@ -8,7 +8,7 @@ use crate::dag::widget::DagView;
 use crate::data::{Graph, Row};
 use crate::explore::canvas::{self, Marks, NodeAction, Totals};
 use crate::explore::pending::Purpose;
-use crate::explore::{ExploreGraph, Hood};
+use crate::explore::{ExploreGraph, Hood, PageRequest};
 
 /// Trail crumbs the bar shows, most recent last.
 const CRUMBS: usize = 8;
@@ -34,6 +34,12 @@ pub(super) struct ExploreAnswer {
     hood: Hood,
     rows: Vec<Row>,
     root_row: Row,
+}
+
+/// One explorer load to send: the neighbourhood of `row`, or one page of a stack of it.
+pub(super) struct Load {
+    pub(super) row: Row,
+    pub(super) page: Option<crate::worker::GroupPageRequest>,
 }
 
 impl App {
@@ -65,8 +71,9 @@ impl App {
         self.explore_seed = None;
         self.explore_limit_hit = false;
         self.explore_pending.restart();
+        self.explore_outbox.clear();
         self.explore_pending.request(Purpose::Seed, row.clone());
-        self.request_relationships(cx, &row);
+        self.explore_load(cx, Load { row, page: None });
     }
 
     /// Selects `row` inside the explorer. The loaded graph is kept and nothing is
@@ -86,6 +93,13 @@ impl App {
     /// A plain click on a drawn node: selects it, keeps the previous selection for
     /// Back, and puts the node on the trail.
     pub(super) fn explore_select(&mut self, cx: &mut Cx, id: &str) {
+        if canvas::is_stack(id) {
+            // A stack is selected by its id alone; Enter then unfolds it.
+            self.explore_stack = Some(id.to_owned());
+            self.refresh(cx);
+            return;
+        }
+        self.explore_stack = None;
         let Some(row) = self.explore_rows.get(id).cloned() else {
             return;
         };
@@ -106,14 +120,10 @@ impl App {
     /// node is selected too, so the inspector follows the expansion.
     pub(super) fn explore_expand(&mut self, cx: &mut Cx, row: Row) {
         let id = row.key.clone();
+        self.explore_stack = None;
         self.explore_select_row(cx, row.clone());
         self.explore_pending.request(Purpose::Expand, row.clone());
-        if let Err(error) = self.enqueue_expansion(&row, true) {
-            self.explore_pending.cancel(&id);
-            if let Some(mut table) = self.table(cx).borrow_mut::<ResourceTable>() {
-                table.graph_request_failed(cx, error);
-            }
-        }
+        self.explore_load(cx, Load { row, page: None });
         self.explore.visit(&id);
         self.refresh(cx);
     }
@@ -204,39 +214,87 @@ impl App {
         if moved == 0
             && let Some(request) = self.explore.next_page(id)
         {
-            self.request_explore_page(id, request);
+            self.request_explore_page(cx, id, request);
         }
         self.refresh(cx);
     }
 
-    /// Sends one stack page request for the stack's root. A failed send drops the request.
-    fn request_explore_page(&mut self, stack: &str, request: crate::explore::PageRequest) {
+    /// Asks for one page of a stack: the explorer's pending entry is the stack's, so the
+    /// answer joins that stack.
+    fn request_explore_page(&mut self, cx: &mut Cx, stack: &str, request: PageRequest) {
         let Some(row) = self.explore_rows.get(&request.root).cloned() else {
             return;
         };
-        let node = inventory_read::model::GraphNode {
-            account: row.account.clone(),
-            region: row.region.clone(),
-            kind: row.kind.clone(),
-            id: row.id.clone(),
-        };
-        let group = crate::worker::GroupPageRequest {
+        let page = crate::worker::GroupPageRequest {
             relation: request.relation,
             outgoing: request.outgoing,
             kind: request.kind,
             offset: request.offset,
             limit: request.limit,
         };
-        let root = request.root.clone();
         self.explore_pending
-            .request(Purpose::Page(stack.to_owned()), row);
-        let sent = self.worker.as_ref().map_or_else(
+            .request(Purpose::Page(stack.to_owned()), row.clone());
+        self.explore_load(
+            cx,
+            Load {
+                row,
+                page: Some(page),
+            },
+        );
+    }
+
+    /// Sends a load now, or queues it behind the load in flight.
+    pub(super) fn explore_load(&mut self, cx: &mut Cx, load: Load) {
+        if let Some(next) = self.explore_outbox.offer(load) {
+            self.send_explore_loads(cx, next);
+        }
+    }
+
+    /// Called when an explorer answer arrives: releases the next queued load.
+    pub(super) fn explore_settled(&mut self, cx: &mut Cx) {
+        if let Some(next) = self.explore_outbox.settled() {
+            self.send_explore_loads(cx, next);
+        }
+    }
+
+    /// Sends `first`; a load that cannot be sent is dropped with a visible error and the
+    /// next queued load is tried, so the outbox never stalls on a failed send.
+    fn send_explore_loads(&mut self, cx: &mut Cx, first: Load) {
+        let mut next = Some(first);
+        while let Some(load) = next.take() {
+            let key = load.row.key.clone();
+            let sent = match &load.page {
+                Some(group) => self.send_explore_page(&load.row, group.clone()),
+                None => self.enqueue_expansion(&load.row, true),
+            };
+            match sent {
+                Ok(()) => break,
+                Err(error) => {
+                    self.explore_pending.cancel(&key);
+                    if let Some(mut table) = self.table(cx).borrow_mut::<ResourceTable>() {
+                        table.graph_request_failed(cx, error);
+                    }
+                    next = self.explore_outbox.settled();
+                }
+            }
+        }
+    }
+
+    fn send_explore_page(
+        &self,
+        row: &crate::data::Row,
+        group: crate::worker::GroupPageRequest,
+    ) -> Result<(), String> {
+        let node = inventory_read::model::GraphNode {
+            account: row.account.clone(),
+            region: row.region.clone(),
+            kind: row.kind.clone(),
+            id: row.id.clone(),
+        };
+        self.worker.as_ref().map_or_else(
             || Err("inventory worker is not running".to_owned()),
             |worker| worker.page(node, group),
-        );
-        if sent.is_err() {
-            self.explore_pending.cancel(&root);
-        }
+        )
     }
 
     /// Back to the seed alone: the explorer returns to its first answer.
@@ -245,6 +303,8 @@ impl App {
             return;
         };
         self.explore_pending.restart();
+        self.explore_outbox.clear();
+        self.explore_stack = None;
         self.explore.seed(&seed);
         self.explore_limit_hit = false;
         self.explore_reframe = true;

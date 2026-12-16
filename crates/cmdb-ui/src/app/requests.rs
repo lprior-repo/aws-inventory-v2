@@ -168,13 +168,4 @@ impl App {
             table.graph_request_failed(cx, error);
         }
     }
-
-    /// Asks for the Relationships neighbourhood of `row`, with the wiring pass.
-    pub(super) fn request_relationships(&mut self, cx: &mut Cx, row: &crate::data::Row) {
-        if let Err(error) = self.enqueue_expansion(row, true)
-            && let Some(mut table) = self.table(cx).borrow_mut::<ResourceTable>()
-        {
-            table.graph_request_failed(cx, error);
-        }
-    }
 }

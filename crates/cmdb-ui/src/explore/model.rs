@@ -21,6 +21,8 @@ pub struct Hood {
     pub edges: Vec<HoodEdge>,
     /// True counts per neighbour group. Empty means unknown: members are all there is.
     pub totals: Vec<GroupTotal>,
+    /// Whether `totals` are lower bounds (the store's edge window was reached).
+    pub totals_partial: bool,
     pub truncated: bool,
 }
 
@@ -80,6 +82,7 @@ impl Hood {
             nodes,
             edges,
             totals: graph.group_totals.clone(),
+            totals_partial: graph.group_totals_partial,
             truncated: graph.truncated,
         })
     }
@@ -120,6 +123,8 @@ pub(super) struct Stack {
     pub(super) total: Option<usize>,
     /// Members of the group fetched from the store so far; the next page starts here.
     pub(super) loaded: usize,
+    /// The total is a lower bound; the stack label shows it with a trailing `+`.
+    pub(super) partial: bool,
 }
 
 /// Members of the group still hidden: the true total minus those shown, or, when the
@@ -129,6 +134,13 @@ pub(super) fn remaining(stack: &Stack, visible: usize) -> usize {
         Some(total) => total.saturating_sub(visible),
         None => stack.members.len(),
     }
+}
+
+/// The short, friendly kind a stack shows: `AWS::EC2::SecurityGroup` is `Security group`.
+pub(super) fn short_kind(kind: &str) -> String {
+    let mut friendly = String::new();
+    crate::naming::write_friendly_kind(kind, &mut friendly);
+    friendly.rsplit(" · ").next().unwrap_or_default().to_owned()
 }
 
 /// Shown members per stack group, counted over the resources not folded.
@@ -278,9 +290,10 @@ impl ExploreGraph {
                 .filter(|(id, _)| self.drawn(id.as_str()))
                 .map(|(id, stack)| {
                     let count = remaining(stack, visible.get(id.as_str()).copied().unwrap_or(0));
+                    let plus = if stack.partial { "+" } else { "" };
                     ViewNode {
                         id: id.clone(),
-                        name: format!("+{count} more"),
+                        name: format!("+{count}{plus} · {}", short_kind(&stack.kind)),
                         kind: stack.kind.clone(),
                         expanded: false,
                         pinned: false,

@@ -266,15 +266,8 @@ async fn postgres_neighborhood(
         let mut graph = graph_from_edges(root, selected)?;
         graph.truncated = truncated;
         graph.group_totals = totals;
+        graph.group_totals_partial = outgoing_more || incoming_more;
         graph.postgres_fallback = true;
-        if wiring {
-            // The wiring pass only adds edges. If it fails, the neighbourhood stays
-            // as loaded and is marked truncated, so the user sees it is incomplete.
-            let cut = wire_neighbours(&mut snapshot, &mut graph)
-                .await
-                .unwrap_or(true);
-            graph.truncated |= cut;
-        }
         super::queries::enrich_graph(&mut snapshot, &mut graph)
             .await
             .map_err(|error| format!("PostgreSQL graph detail read failed · {error}"))?;
@@ -282,9 +275,24 @@ async fn postgres_neighborhood(
     }
     .await;
     let finish = snapshot.finish().await;
-    let graph = result?;
+    let mut graph = result?;
     finish.map_err(|error| format!("PostgreSQL graph snapshot finish failed · {error}"))?;
+    if wiring {
+        graph.truncated |= wire_in_own_snapshot(database, &mut graph).await;
+    }
     Ok(graph)
+}
+
+/// The wiring pass reads in its own snapshot, after the neighbourhood is complete. A
+/// failing read there aborts only this snapshot: the neighbourhood stays and is marked
+/// truncated. Returns whether the pass was cut short.
+async fn wire_in_own_snapshot(database: &Database, graph: &mut Graph) -> bool {
+    let Ok(mut snapshot) = database.snapshot().await else {
+        return true;
+    };
+    let cut = wire_neighbours(&mut snapshot, graph).await.unwrap_or(true);
+    snapshot.finish().await.ok();
+    cut
 }
 
 /// Most `edge_frontier` calls one expansion makes to wire its neighbours together.

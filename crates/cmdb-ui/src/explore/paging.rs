@@ -239,4 +239,66 @@ mod tests {
         let moved = graph.unfold(stack_id());
         assert!(moved <= UNFOLD_STEP);
     }
+
+    /// A root with `count` groups of `members` `Kind{n}` neighbours each.
+    fn grouped_hood(count: usize, members: usize) -> Hood {
+        let mut nodes = vec![node("root", "Root")];
+        let mut edges = Vec::new();
+        for group in 0..count {
+            for index in 0..members {
+                let id = format!("g{group}-{index:02}");
+                edges.push(link("root", &id, "uses"));
+                nodes.push(node(&id, &format!("Kind{group}")));
+            }
+        }
+        neighbourhood("root", nodes, edges)
+    }
+
+    #[test]
+    fn given_six_groups_of_five_when_merged_then_three_visible_per_group_and_a_stack_of_two() {
+        let mut graph = ExploreGraph::default();
+        graph.seed(&grouped_hood(6, 5));
+        let view = graph.visible();
+        let stacks: Vec<_> = view
+            .nodes
+            .iter()
+            .filter(|node| node.stack.is_some())
+            .collect();
+        assert_eq!(stacks.len(), 6);
+        assert!(stacks.iter().all(|node| node.stack == Some(2)));
+        let shown = view
+            .nodes
+            .iter()
+            .filter(|node| node.stack.is_none())
+            .count();
+        assert_eq!(shown, 1 + 6 * 3, "root plus three visible per group");
+    }
+
+    #[test]
+    fn given_four_members_on_wide_root_when_merged_then_all_shown() {
+        let mut graph = ExploreGraph::default();
+        graph.seed(&grouped_hood(5, 4));
+        assert!(
+            graph
+                .visible()
+                .nodes
+                .iter()
+                .all(|node| node.stack.is_none())
+        );
+    }
+
+    #[test]
+    fn given_partial_totals_when_stack_drawn_then_label_carries_a_trailing_plus() {
+        let mut hood = paged_hood(Some(30), 24);
+        hood.totals_partial = true;
+        let mut graph = ExploreGraph::default();
+        graph.seed(&hood);
+        let label = graph
+            .visible()
+            .nodes
+            .into_iter()
+            .find(|node| node.id == stack_id())
+            .map(|node| node.name);
+        assert_eq!(label.as_deref(), Some("+22+ · Svc"));
+    }
 }

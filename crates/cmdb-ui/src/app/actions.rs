@@ -378,6 +378,7 @@ impl App {
         if let Some(id) = id {
             self.select_graph_resource(cx, &id);
         } else if self.explore_active() {
+            self.explore_stack = None;
             let changed = self
                 .table(cx)
                 .borrow_mut::<ResourceTable>()
