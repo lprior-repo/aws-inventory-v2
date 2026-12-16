@@ -112,3 +112,6 @@ sleep_frames 30
 resize 1440 700
 sleep_frames 90
 snapshot ontology-panel-short
+resize 1000 680
+sleep_frames 90
+snapshot ontology-compact

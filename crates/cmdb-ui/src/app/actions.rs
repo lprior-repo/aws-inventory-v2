@@ -575,13 +575,19 @@ impl App {
             let open = self.explore_panel_open();
             self.window_width = change.new_geom.inner_size.x;
             self.window_height = change.new_geom.inner_size.y;
+            // The hint moves only when the window crosses the compact threshold; a size
+            // not yet known (0 by 0 at startup) never counts as compact.
+            let known = self.window_width > 0.0 && self.window_height > 0.0;
             let small = super::exploration::compact(self.window_width, self.window_height);
-            self.ui
-                .widget(cx, ids!(map_gesture_hint))
-                .set_visible(cx, !small);
-            self.ui
-                .widget(cx, ids!(map_gesture_footer))
-                .set_visible(cx, small);
+            if known && small != self.hint_in_footer {
+                self.hint_in_footer = small;
+                self.ui
+                    .widget(cx, ids!(map_gesture_hint))
+                    .set_visible(cx, !small);
+                self.ui
+                    .widget(cx, ids!(map_gesture_footer))
+                    .set_visible(cx, small);
+            }
             if Self::panel_closes_on_resize(open, self.window_width) {
                 self.explore_panel_pref = Some(false);
             }

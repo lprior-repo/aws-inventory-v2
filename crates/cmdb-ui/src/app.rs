@@ -46,6 +46,9 @@ pub struct App {
     /// The window's height in points at the last geometry change; 0 until one arrives.
     #[rust]
     window_height: f64,
+    /// Whether the canvas gesture hint has moved to the footer for a compact window.
+    #[rust]
+    hint_in_footer: bool,
     #[rust]
     workspace_chrome_state: Option<(ViewMode, bool, bool, bool)>,
     #[rust]
