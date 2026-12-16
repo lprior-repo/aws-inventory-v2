@@ -20,6 +20,7 @@ use crate::{
 pub(crate) enum OperatorMode {
     AssumedRole,
     RootSmoke,
+    RootFixture,
 }
 
 pub(crate) struct Aws {
@@ -39,9 +40,6 @@ impl Aws {
         }
     }
 
-    /// Resolves the profile's credentials exactly once, verifies that identity
-    /// with STS, and pins every later SDK call to those same credentials.
-    /// Nothing refreshes or falls back to another identity after this point.
     pub(crate) async fn connect(
         plan: &Manifest,
         profile: &str,
@@ -54,9 +52,63 @@ impl Aws {
             "a named AWS profile is required"
         );
         let loaded = load_sdk(&plan.region, profile).await?;
+        if matches!(operator, OperatorMode::RootFixture) {
+            let source = VerifiedRoot {
+                sdk: loaded.clone(),
+                plan: plan.clone(),
+                stop: stop.clone(),
+            };
+            let checked = ProfileCredentials::from_config(
+                loaded
+                    .to_builder()
+                    .credentials_provider(SharedCredentialsProvider::new(source))
+                    .build(),
+            )?;
+            checked.resolve().await.context("verifying fixture root")?;
+            return Ok(Self::from_config(&checked.source_config()));
+        }
         let pinned = pin(&loaded, SystemTime::now(), stop).await?;
         verify_identity(&pinned, plan, operator, stop).await?;
         Ok(Self::from_config(&pinned))
+    }
+}
+
+struct VerifiedRoot {
+    sdk: SdkConfig,
+    plan: Manifest,
+    stop: CancellationToken,
+}
+
+impl std::fmt::Debug for VerifiedRoot {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("VerifiedRoot")
+    }
+}
+
+impl VerifiedRoot {
+    async fn resolve(&self) -> Result<Credentials> {
+        let pinned = pin(&self.sdk, SystemTime::now(), &self.stop).await?;
+        verify_identity(&pinned, &self.plan, OperatorMode::RootFixture, &self.stop).await?;
+        Ok(pinned
+            .credentials_provider()
+            .context("no pinned fixture credentials")?
+            .provide_credentials()
+            .await?)
+    }
+}
+
+impl ProvideCredentials for VerifiedRoot {
+    fn provide_credentials<'a>(
+        &'a self,
+    ) -> aws_credential_types::provider::future::ProvideCredentials<'a>
+    where
+        Self: 'a,
+    {
+        aws_credential_types::provider::future::ProvideCredentials::new(async {
+            self.resolve()
+                .await
+                .map_err(aws_credential_types::provider::error::CredentialsError::provider_error)
+        })
     }
 }
 
@@ -175,11 +227,11 @@ pub(crate) async fn verify_identity(
                 "credential target must be an assumed session of {expected}…; got {arn}"
             );
         }
-        OperatorMode::RootSmoke => {
+        OperatorMode::RootSmoke | OperatorMode::RootFixture => {
             let expected = format!("arn:aws:iam::{}:root", plan.account);
             ensure!(
                 right_account && arn == expected,
-                "--root-smoke requires {expected}; got {arn}"
+                "root operation requires {expected}; got {arn}"
             );
         }
     }

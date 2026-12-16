@@ -9,22 +9,6 @@ mod support;
 use super::*;
 
 #[test]
-fn missing_dispatch_reports_the_exact_catalog_operation() -> Result<(), Box<dyn std::error::Error>>
-{
-    let bytes = std::fs::read(
-        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../catalog/aws-api.catalog"),
-    )?;
-    let catalog = RuntimeCatalog::from_bytes(&bytes)?;
-    validate_sdk_operation(&catalog, "ec2", "DescribeInstances")?;
-    assert!(matches!(
-        validate_sdk_operation(&catalog, "ec2", "MissingOperation"),
-        Err(SweepError::MissingSdkOperation { service, operation })
-            if service == "ec2" && operation == "MissingOperation"
-    ));
-    Ok(())
-}
-
-#[test]
 fn account_scope_is_scheduled_once_at_home_region() -> Result<(), Box<dyn std::error::Error>> {
     let home = RegionId::parse("us-east-1")?;
     let regions = vec![

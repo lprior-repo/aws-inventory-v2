@@ -29,6 +29,11 @@ pub struct SweepArgs {
         help = "Select a whole callable service or service:Operation, retaining dependencies"
     )]
     pub services: Vec<String>,
+    #[arg(
+        long,
+        help = "Refresh per-resource details even when the listing already supplies the resource identity"
+    )]
+    pub details: bool,
     #[arg(long)]
     pub profile: Option<String>,
     #[arg(long)]

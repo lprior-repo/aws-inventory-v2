@@ -131,11 +131,7 @@ async fn terminate_at_checkpoint(
 ) -> Result<Terminated> {
     script.blocked().await?;
     assertions::sibling_completed(session).await?;
-    let before = assertions::checkpoint(session).await?;
-    ensure!(
-        before.1.is_some() && before.2 == 1 && before.4 > 0,
-        "SIGTERM gate preceded durable first page"
-    );
+    let before = assertions::leased_prefix(session).await?;
     let signalled = Instant::now();
     send_term(pid).await?;
     Ok((before, signalled))

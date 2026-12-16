@@ -4,6 +4,7 @@ use super::{
 };
 use inventory_core::record::{FieldId, Key, Record, Value};
 use inventory_sdk_runtime::{Context, SdkServiceError};
+use inventory_wire::Services;
 use std::collections::BTreeMap;
 
 pub(super) fn input_value(
@@ -48,28 +49,16 @@ fn insert_path(
     }
 }
 
-pub(super) async fn call_mutation(
-    _permit: &MutationPermit,
-    context: &Context,
-    operation: SeedOperation<'_>,
-    input: Value,
-) -> Result<Record, SeedError> {
-    let service = operation.service.name()?;
-    let name = operation.operation.name()?;
-    inventory_sdk_services_harness::invoke(context, service, name, input)
-        .await
-        .map(|page| page.record)
-        .map_err(service_error)
-}
-
 pub(super) async fn call(
+    _permit: &MutationPermit,
+    services: &Services<'_>,
     context: &Context,
     operation: SeedOperation<'_>,
     input: Value,
 ) -> Result<Record, SeedError> {
     let service = operation.service.name()?;
     let name = operation.operation.name()?;
-    inventory_sdk_services::invoke(context, service, name, input)
+    inventory_wire::invoke(services, context, service, name, input)
         .await
         .map(|page| page.record)
         .map_err(service_error)

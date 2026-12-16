@@ -12,18 +12,34 @@ pub(super) async fn load(
     registry: &SchemaRegistry,
     references: &mut [Reference],
 ) -> Result<(), StoreError> {
-    let proofs: Vec<_> = references
-        .iter()
-        .map(|row| proof(registry, &row.value))
-        .collect();
+    let proof_indexes = references.iter().enumerate().fold(
+        std::collections::BTreeMap::<[u8; 32], Vec<usize>>::new(),
+        |mut indexes, (index, reference)| {
+            indexes
+                .entry(proof(registry, &reference.value))
+                .or_default()
+                .push(index);
+            indexes
+        },
+    );
+    let proofs: Vec<_> = proof_indexes.keys().copied().collect();
     let bytes: Vec<_> = proofs.iter().map(|proof| proof.as_slice()).collect();
     let mut rows = sqlx::query(GRANTS).bind(bytes).fetch(&mut **tx);
     while let Some(row) = rows.try_next().await? {
         let index = ordinal(&row)?;
-        let reference = references
-            .get_mut(index)
+        let proof = proofs
+            .get(index)
             .ok_or(StoreError::Invalid("reference index exceeds bounds"))?;
-        insert(reference, row.try_get("target_id")?)?;
+        let targets = proof_indexes
+            .get(proof)
+            .ok_or(StoreError::Invalid("reference proof is absent"))?;
+        let target = row.try_get("target_id")?;
+        for index in targets {
+            let reference = references
+                .get_mut(*index)
+                .ok_or(StoreError::Invalid("reference index exceeds bounds"))?;
+            insert(reference, target)?;
+        }
     }
     for reference in references.iter().filter(|row| !row.grants.is_empty()) {
         registry.permissions.validate_reference(&reference.value)?;

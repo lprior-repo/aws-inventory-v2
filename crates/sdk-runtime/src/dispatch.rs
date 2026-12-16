@@ -21,6 +21,7 @@ const BURST: Duration = Duration::from_millis(5);
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum Lane {
+    Continuation,
     Lead,
     Home,
     Normal,
@@ -35,6 +36,7 @@ pub enum Outcome {
 
 #[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd)]
 enum Class {
+    Continuation,
     Lead,
     Home,
     Yielding,
@@ -402,6 +404,7 @@ impl State {
                 family.waiting.insert(sequence, (class, lane, region));
                 class
             }
+            None if lane == Lane::Continuation => Class::Continuation,
             None if lane == Lane::Lead => Class::Lead,
             None if lane == Lane::Home => Class::Home,
             None => Class::Unknown,
@@ -502,6 +505,7 @@ impl State {
             family.probes = 0;
             for (sequence, (class, lane, region)) in &mut family.waiting {
                 let target = match (standing, *lane) {
+                    (_, Lane::Continuation) => Class::Continuation,
                     (_, Lane::Lead) => Class::Lead,
                     (_, Lane::Home) => Class::Home,
                     (Standing::Yielding, Lane::Normal) => Class::Yielding,
@@ -563,6 +567,7 @@ impl Class {
 impl Family {
     fn entry_class(&mut self, lane: Lane) -> Class {
         match (lane, self.standing) {
+            (Lane::Continuation, _) => Class::Continuation,
             (Lane::Lead, _) => Class::Lead,
             (Lane::Home, Standing::Unknown) => {
                 self.probes = self.probes.saturating_add(1);

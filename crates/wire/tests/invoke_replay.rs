@@ -186,7 +186,6 @@ async fn context(endpoint: &str, exclusions: MemberExclusions) -> TestResult<Con
         region: Region::new("us-east-1"),
         endpoint_url: None,
         credentials_provider: provider.clone(),
-        credential_scope: "wire".to_owned(),
         timeout: Duration::from_secs(10),
         max_body_bytes: MAX_BODY,
         cancellation: CancellationToken::new(),

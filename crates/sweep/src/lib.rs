@@ -8,7 +8,9 @@ use catalog_tool as fixture_catalog;
 mod attempts;
 mod bucket;
 pub use attempts::AttemptedOperations;
+pub use bucket::{cold_quota_group, throttle_spacing};
 mod call;
+mod cold_start;
 #[cfg(test)]
 #[path = "tests/completion.rs"]
 mod completion_tests;
@@ -43,6 +45,7 @@ mod test_cbor;
 #[cfg(test)]
 mod test_store;
 
+pub use cold_start::cold_start_cost;
 pub use control::{ProgressEvent, SweepControl};
 pub use credentials::CredentialSource;
 #[cfg(feature = "memory-shadow")]
@@ -50,7 +53,6 @@ pub use execution::run_fresh_collection;
 pub use execution::{
     AccountQuotaState, AccountSweepSummary, BootstrapCatalog, PreparedSweep, ResumeMode,
     SharedSweep, SharedSweepConfig, StandaloneTransport, SweepTarget, resolve_account, run,
-    validate_sdk_catalog,
 };
 pub use inventory_engine::limiter::BucketLimit;
 pub use metrics::{SlowScopeMetric, SweepMetrics, SweepPhaseTiming};
@@ -140,10 +142,6 @@ impl ScopeOutcomes {
 pub enum SweepError {
     #[error("invalid sweep configuration: {0}")]
     InvalidConfig(&'static str),
-    #[error(
-        "runtime catalog operation {service}:{operation} has no generated AWS SDK client. Rebuild the catalog and check the SDK dispatch sources against the same model revision"
-    )]
-    MissingSdkOperation { service: String, operation: String },
     #[error(
         "invalid sweep configuration: --idle-timeout-ms (INVENTORY_SWEEP_IDLE_TIMEOUT_MS) \
          was {millis}; allowed range is {min_ms}..={max_ms} ms"

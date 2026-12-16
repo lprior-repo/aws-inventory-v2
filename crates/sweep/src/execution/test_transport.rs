@@ -62,10 +62,6 @@ async fn http_endpoint_override_is_rejected_before_any_request() -> TestResult {
 }
 
 impl Resources {
-    pub(super) fn set_max_pages(&mut self, max_pages: u32) {
-        self.config.max_pages = max_pages;
-    }
-
     pub(super) async fn new(home: &str) -> TestResult<Self> {
         Self::with_endpoint_options(home, None, None).await
     }
@@ -100,7 +96,6 @@ impl Resources {
                 region: aws_types::region::Region::new("us-east-1"),
                 endpoint_url: endpoint.map(str::to_owned),
                 credentials_provider: credentials.credentials_provider(),
-                credential_scope: "inventory-sweep-test".to_owned(),
                 timeout: Duration::from_secs(3),
                 max_body_bytes: DEFAULT_RESPONSE_BODY_LIMIT,
                 cancellation: tokio_util::sync::CancellationToken::new(),
@@ -142,11 +137,9 @@ impl Resources {
         &'a self,
         catalog: &'a RuntimeCatalog<'catalog>,
     ) -> TestResult<BootstrapContext<'a, 'catalog, TestCredentials>> {
-        #[cfg(not(feature = "sdk-clients"))]
         let services = std::sync::Arc::new(inventory_wire::Services::from_runtime(catalog)?);
         Ok(BootstrapContext {
             catalog,
-            #[cfg(not(feature = "sdk-clients"))]
             services,
             client: &self.client,
             executor: &self.executor,
@@ -174,6 +167,10 @@ impl Resources {
             lease_ms: 60_000,
             endpoints: Default::default(),
             consumers: page::consumer_index::ConsumerIndex::build(catalog)?.into(),
+            bulk_lambda: None,
+            lambda_versions: None,
+            evidence: evidence::Evidence::default(),
+            lead_floor: Default::default(),
             page_slots: None,
             progress,
         })

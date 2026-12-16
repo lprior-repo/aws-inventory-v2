@@ -25,8 +25,7 @@ async fn sdk_decode(
             bytes::Bytes::copy_from_slice(body.as_bytes()),
         )])
         .await?;
-    let context = replay
-        .context("us-east-1", plan.service_name(), plan.operation_name())
+    let context = replay.context("us-east-1")
         .await?;
     Ok(crate::sdk_test_support::invoke(
         catalog,

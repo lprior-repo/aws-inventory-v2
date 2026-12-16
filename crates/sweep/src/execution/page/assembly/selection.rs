@@ -53,6 +53,9 @@ pub(super) fn select<'a>(
         )? {
             return Ok(None);
         }
+        if page.bulk_lambda {
+            return crate::execution::lambda::function_row(page.plan, row);
+        }
         Ok(Some(row))
     })
 }

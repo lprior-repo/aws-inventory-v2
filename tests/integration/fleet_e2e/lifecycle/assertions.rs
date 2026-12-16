@@ -47,6 +47,17 @@ pub(crate) async fn checkpoint(session: &Session) -> Result<Checkpoint> {
     Ok((sweep, token, state, generation, lease_until, completed))
 }
 
+pub(crate) async fn leased_prefix(session: &Session) -> Result<Checkpoint> {
+    for _ in 0..400 {
+        let current = checkpoint(session).await?;
+        if current.1.is_some() && current.2 == 1 && current.4 > 0 && current.5 == 0 {
+            return Ok(current);
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(5)).await;
+    }
+    anyhow::bail!("blocked continuation never reached a durable leased prefix")
+}
+
 pub(crate) async fn sibling_completed(session: &Session) -> Result<()> {
     for _ in 0..2_000 {
         let completed: i64 = sqlx::query_scalar(

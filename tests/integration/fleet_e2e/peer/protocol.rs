@@ -64,9 +64,7 @@ pub(super) async fn read(
     for _ in 0..32 {
         let count = match stream.read(&mut buffer).await {
             Ok(count) => count,
-            Err(error) if error.kind() == std::io::ErrorKind::UnexpectedEof && bytes.is_empty() => {
-                return Ok(None);
-            }
+            Err(error) if bytes.is_empty() && super::idle_disconnect(&error) => return Ok(None),
             Err(error) => return Err(error.into()),
         };
         if count == 0 {

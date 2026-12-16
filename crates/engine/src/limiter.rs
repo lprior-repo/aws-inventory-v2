@@ -75,6 +75,20 @@ pub enum ApiError {
     RetryAfterRejected(String),
 }
 
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub enum RequestClass {
+    Discovery,
+    #[default]
+    Detail,
+}
+
+#[derive(Clone, Copy, Debug, Default)]
+pub struct AdmissionPolicy {
+    pub class: RequestClass,
+    pub throttle_spacing: Option<Duration>,
+    pub pace_from_start: bool,
+}
+
 #[derive(Debug)]
 pub struct ApiExecutor {
     config: ExecutorConfig,

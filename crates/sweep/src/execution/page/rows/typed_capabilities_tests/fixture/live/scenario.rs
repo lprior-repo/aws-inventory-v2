@@ -88,8 +88,7 @@ impl Scenario {
                 bytes::Bytes::new(),
             )])
             .await?;
-            let context = replay
-                .context(routed.as_str(), plan.service_name(), plan.operation_name())
+            let context = replay.context(routed.as_str())
                 .await?;
             crate::sdk_test_support::invoke(
                 &self.catalog,

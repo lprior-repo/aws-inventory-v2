@@ -24,6 +24,8 @@ impl RejectedHint {
 #[derive(Debug, Default)]
 pub(super) struct PacingState {
     pub(super) last_start: Option<Instant>,
+    pub(super) spacing: Duration,
+    pub(super) pressure_epoch: u64,
     pub(super) cooldown_until: Option<Instant>,
     pub(super) rejected: Option<RejectedHint>,
 }
@@ -34,6 +36,17 @@ impl PacingState {
             return Err(rejected.error());
         }
         Ok(self.cooldown_until)
+    }
+
+    pub(super) fn back_off(&mut self, interval: Option<Duration>) {
+        self.spacing = match interval {
+            Some(base) => self
+                .spacing
+                .saturating_mul(2)
+                .clamp(base, base.saturating_mul(8)),
+            None => (self.spacing + self.spacing / 2)
+                .clamp(Duration::from_millis(2), Duration::from_secs(1)),
+        };
     }
 
     pub(super) fn apply_hint(

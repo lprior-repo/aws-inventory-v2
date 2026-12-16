@@ -86,6 +86,23 @@ impl SchemaRegistry {
         &self.schemas
     }
 
+    pub(super) fn lookup_columns<'a>(
+        &self,
+        schema: &'a KindSchema,
+    ) -> Vec<&'a inventory_core::inventory::Column> {
+        let Some(paths) = self.permissions.lookup_paths(schema.kind()) else {
+            return Vec::new();
+        };
+        schema
+            .columns()
+            .iter()
+            .filter(|column| {
+                column.scalar() == inventory_core::inventory::ScalarType::Text
+                    && paths.contains(column.path())
+            })
+            .collect()
+    }
+
     pub(super) fn schema(&self, kind: &str) -> Option<&KindSchema> {
         let index = self
             .schemas

@@ -81,8 +81,7 @@ impl<'a, 'catalog> Scenario<'a, 'catalog> {
         }
         let request = input::merge_input(&base, &fields)?;
         let replay = SdkReplay::new([replay_response(plan)?]).await?;
-        let context = replay
-            .context(region.as_str(), plan.service_name(), plan.operation_name())
+        let context = replay.context(region.as_str())
             .await?;
         crate::sdk_test_support::invoke(
             self.catalog,

@@ -88,6 +88,7 @@ fn sweep_command(collector: &Path, catalog: &Path, database: &str) -> Command {
     let mut command = Command::new(collector);
     command
         .arg("sweep")
+        .arg("--details")
         .env("INVENTORY_SWEEP_DATABASE", database)
         .arg("--catalog")
         .arg(catalog);

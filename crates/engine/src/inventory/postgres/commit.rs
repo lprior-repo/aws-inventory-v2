@@ -16,6 +16,7 @@ pub(super) mod resource_write;
 pub(super) mod resources;
 mod scope_members;
 mod tags;
+mod target_changes;
 mod validation;
 
 use super::{PgStore, completion, outbox, references as reconciliation};
@@ -287,7 +288,8 @@ async fn persist_batch(
 ) -> Result<Option<Vec<batching::Outcome>>, StoreError> {
     let empty_terminal = prepared.empty_terminal();
     if matches!(mode, TerminalMode::Durable)
-        && empty_terminal
+        && (empty_terminal
+            || matches!(prepared.inputs.as_slice(), [input] if input.can_group_terminal()))
         && prepared
             .inputs
             .iter()
@@ -300,11 +302,12 @@ async fn persist_batch(
     // Empty pages next to explicit finishes belong to their terminal run.
     // Keep those runs separate from populated pages even though the empty
     // pages would also qualify for grouped page writes on their own.
-    let has_finishes = prepared
-        .inputs
-        .iter()
-        .any(|input| matches!(input.item, batching::Item::Finish(_)));
-    let mut outcomes = Vec::new();
+    let has_finishes = mixed_durable
+        && prepared
+            .inputs
+            .iter()
+            .any(|input| matches!(input.item, batching::Item::Finish(_)));
+    let mut outcomes = Vec::with_capacity(prepared.inputs.len());
     // Only adjacent independent pages share writes. Each run sees all
     // preceding effects in this transaction. Shadow replay remains ordered.
     for run in prepared.inputs.chunk_by(|a, b| {
@@ -329,7 +332,6 @@ async fn persist_batch(
         }
         let defer_queue = empty_terminal
             || (run.len() > 1 && run.iter().all(batching::Input::can_group_terminal));
-        outcomes.reserve(prepared.inputs.len().saturating_sub(outcomes.len()));
         for input in run {
             let Some(outcome) = persist_one(store, tx, input, plan, pending, defer_queue).await?
             else {
@@ -483,6 +485,7 @@ async fn persist(
     if !plan.covers(&states) {
         return Ok(None);
     }
+    let unchanged = target_changes::unchanged(tx, &store.registry, &states).await?;
     write(tx, &context, &states, &grants, store.config.copy_min_rows()).await?;
     let tags = tags::persist(tx, page).await?;
     scope_members::persist(tx, page, &context.identity.source).await?;
@@ -493,7 +496,8 @@ async fn persist(
         .map(|state| state.key)
         .collect();
     let mut stats = stats(&states)?;
-    stats.edges_changed = reconciliation::reconcile(store, tx, &changed, pending).await?;
+    stats.edges_changed =
+        reconciliation::reconcile(store, tx, &changed, &unchanged, pending).await?;
     Ok(Some(stats))
 }
 

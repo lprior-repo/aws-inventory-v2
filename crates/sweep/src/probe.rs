@@ -65,12 +65,9 @@ pub async fn call_once(
     plan: &CallablePlan<'_>,
     scope: ProbeScope<'_>,
 ) -> Result<ProbeAnswer, SweepError> {
-    crate::execution::validate_sdk_plan(catalog, plan)?;
-    #[cfg(not(feature = "sdk-clients"))]
     let services = probe_services(catalog)?;
     Probe {
         catalog,
-        #[cfg(not(feature = "sdk-clients"))]
         services,
         context,
         executor,
@@ -81,7 +78,6 @@ pub async fn call_once(
     .await
 }
 
-#[cfg(not(feature = "sdk-clients"))]
 fn probe_services<'catalog>(
     catalog: &RuntimeCatalog<'catalog>,
 ) -> Result<std::sync::Arc<inventory_wire::Services<'catalog>>, SweepError> {
@@ -92,7 +88,6 @@ fn probe_services<'catalog>(
 
 struct Probe<'a, 'catalog> {
     catalog: &'a RuntimeCatalog<'catalog>,
-    #[cfg(not(feature = "sdk-clients"))]
     services: std::sync::Arc<inventory_wire::Services<'catalog>>,
     context: &'a Context,
     executor: &'a ApiExecutor,
@@ -231,7 +226,6 @@ impl Probe<'_, '_> {
     ) -> Result<call::DecodedResponse, SweepError> {
         let metrics = metrics::Accumulators::default();
         call::Call {
-            #[cfg(not(feature = "sdk-clients"))]
             services: &self.services,
             context: self.context,
             executor: self.executor,

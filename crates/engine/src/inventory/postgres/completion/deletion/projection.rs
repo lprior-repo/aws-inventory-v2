@@ -38,7 +38,7 @@ pub(in super::super) async fn project(
         }
         let keys: Vec<_> = rows.iter().map(|(key, _)| key).collect();
         inserted = inserted
-            .checked_add(references::reconcile(store, tx, &keys, pending).await?)
+            .checked_add(references::reconcile(store, tx, &keys, &[], pending).await?)
             .ok_or(StoreError::Invalid("reference edge count exceeds bounds"))?;
         let entries = rows
             .iter()

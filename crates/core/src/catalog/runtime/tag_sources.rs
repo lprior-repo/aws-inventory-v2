@@ -1,44 +1,34 @@
-use super::{CallablePlan, PlanPurpose, RuntimeCatalog};
+use super::{PlanPurpose, RuntimeCatalog};
 use crate::inventory::Kind;
+use std::collections::HashSet;
 
 pub fn kinds_without_tag_source(catalog: &RuntimeCatalog<'_>) -> Vec<Kind> {
-    let plans = catalog.plans();
+    let mut sourced = HashSet::new();
+    for plan in catalog.plans() {
+        let own = plan
+            .resource_emissions()
+            .iter()
+            .filter(|emission| emission.tags().is_some());
+        let parents = match plan.purpose() {
+            PlanPurpose::TagEndpoint(endpoint) => endpoint.parents.as_ref(),
+            _ => &[],
+        };
+        let inherited = parents
+            .iter()
+            .filter_map(|parent| catalog.lookup(plan.service_name(), &parent.operation))
+            .flat_map(|parent| parent.resource_emissions().iter());
+        for emission in own.chain(inherited) {
+            sourced.insert(emission.kind());
+            if let Some(classification) = emission.classification() {
+                sourced.extend(classification.variants.iter().map(|(_, kind)| kind));
+            }
+        }
+    }
     catalog
         .schemas()
         .iter()
         .map(|schema| schema.kind())
-        .filter(|kind| !plans.iter().any(|plan| sources_kind(plans, plan, kind)))
+        .filter(|kind| !sourced.contains(*kind))
         .cloned()
         .collect()
-}
-
-fn sources_kind(plans: &[CallablePlan<'_>], plan: &CallablePlan<'_>, kind: &Kind) -> bool {
-    let own_tags = plan
-        .resource_emissions()
-        .iter()
-        .any(|emission| emission.tags().is_some() && emission.emits_kind(kind));
-    let via_parent = match plan.purpose() {
-        PlanPurpose::TagEndpoint(endpoint) => endpoint
-            .parents
-            .iter()
-            .any(|parent| parent_emits_kind(plans, plan.service_name(), &parent.operation, kind)),
-        _ => false,
-    };
-    own_tags || via_parent
-}
-
-fn parent_emits_kind(
-    plans: &[CallablePlan<'_>],
-    service: &str,
-    operation: &str,
-    kind: &Kind,
-) -> bool {
-    plans.iter().any(|candidate| {
-        candidate.service_name() == service
-            && candidate.operation_name() == operation
-            && candidate
-                .resource_emissions()
-                .iter()
-                .any(|emission| emission.emits_kind(kind))
-    })
 }

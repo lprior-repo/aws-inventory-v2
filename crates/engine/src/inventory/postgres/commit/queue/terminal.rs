@@ -27,6 +27,12 @@ pub(in super::super) async fn advance_empty(
     tx: &mut Transaction<'_, Postgres>,
     prepared: &Prepared<'_>,
 ) -> Result<(), StoreError> {
+    if let [input] = prepared.inputs.as_slice()
+        && matches!(input.item, Item::Page(_))
+        && input.can_group_terminal()
+    {
+        return pages::advance_one(tx, input).await;
+    }
     if !prepared.empty_terminal() {
         return Err(StoreError::Invalid(
             "bulk terminal advance requires effect-free terminal inputs",

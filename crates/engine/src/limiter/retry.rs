@@ -4,6 +4,7 @@ impl ApiExecutor {
     pub(super) async fn attempt<T, F, Fut>(
         &self,
         bucket: &Bucket,
+        policy: AdmissionPolicy,
         attempt: u32,
         operation: &mut F,
     ) -> Result<T, ApiError>
@@ -11,7 +12,13 @@ impl ApiExecutor {
         F: FnMut() -> Fut,
         Fut: Future<Output = Result<T, ApiError>>,
     {
-        let permit = self.admit(bucket).await?;
+        let started =
+            tracing::enabled!(target: "inventory_sched", tracing::Level::TRACE).then(Instant::now);
+        let permit = self.admit(bucket, policy).await?;
+        if let Some(started) = started {
+            tracing::trace!(target: "inventory_sched", kind = "api_admission",
+                class = ?policy.class, attempt, waited_us = started.elapsed().as_micros());
+        }
         let epoch = permit.epoch();
         let service_epoch = permit.service_epoch();
         increment(&self.counters.attempts);
@@ -30,7 +37,7 @@ impl ApiExecutor {
             },
         };
 
-        self.feedback(bucket, &result, epoch, service_epoch)?;
+        self.feedback(bucket, &result, policy, epoch, service_epoch)?;
         result
     }
 
@@ -38,6 +45,7 @@ impl ApiExecutor {
         &self,
         bucket: &Bucket,
         result: &Result<T, ApiError>,
+        policy: AdmissionPolicy,
         epoch: u64,
         service_epoch: Option<u64>,
     ) -> Result<(), ApiError> {
@@ -59,7 +67,7 @@ impl ApiExecutor {
                 _ => window.reset_successes(),
             }
         }
-        let outcome = bucket.feedback(result, &self.counters, epoch);
+        let outcome = bucket.feedback(result, &self.counters, policy, epoch);
         if matches!(outcome, Err(ApiError::RetryAfterRejected(_))) {
             increment(&self.counters.rejected_retry_hints);
         } else if matches!(result, Err(ApiError::RetryAfter { .. })) && outcome.is_ok() {

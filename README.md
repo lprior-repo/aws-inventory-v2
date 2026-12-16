@@ -51,23 +51,13 @@ cargo run --locked --release -p inventory-harness --no-default-features --bin in
 cargo build --locked --release --features fleet
 ```
 
-The `fleet` and `sweep` builds use the catalog client by default. For a
-comparison with the generated AWS inventory clients, build with
-`--features fleet,sdk-clients`. Regenerate the catalog after updating the
-model or operation inputs, even when reusing a previous checkout.
+Both `fleet` and `sweep` use the catalog client. Regenerate the catalog after
+updating the models or operation inputs. No separate service-client generation
+step is needed.
 
 The bootstrap command writes `catalog/aws-api.catalog`, the other ignored
 catalog outputs, and `MANIFEST.sha256`. It requires a clean models submodule at
-the pinned commit. A clean checkout can build from the tracked SDK dispatch
-sources. If you change catalog inputs, fetch the locked SDK sources before
-checking or regenerating the dispatch code. This step does not compile the SDKs:
-
-```bash
-cargo tree --locked -p inventory-harness --edges normal >/dev/null
-scripts/regenerate-sdk.sh --models .local/aws-models/models --release --offline --check
-```
-
-Omit `--check` to regenerate the dispatch sources before building the collector.
+the pinned commit.
 
 `catalog-tool package` builds a release archive from Git tracked files and the
 fixed set of generated catalog outputs. For an exported source tree without Git
@@ -133,8 +123,9 @@ aws-inventory fleet run --plan plan.json
 aws-inventory fleet e2e --plan plan.json --output-dir NEW_DIRECTORY
 ```
 
-By default, ready inventory requests start without a client rate target or a separate
-per-service concurrency cap. AWS throttle feedback governs retries. Concurrent
+By default, ready inventory requests start without a separate per-service
+concurrency cap. Lambda detail reads respect the shared regional control-plane
+quota from the first request. AWS throttle feedback governs retries. Concurrent
 pages share a memory-bounded pool across accounts. Set explicit limits with
 `fleet plan --budget` when sharing an AWS quota with another workload.
 `sweep` batches PostgreSQL page writes and terminal outcomes by default.
@@ -142,6 +133,33 @@ Each call waits for its durable acknowledgement. The writer drains before
 graph delivery and the final report. Use `sweep --direct-page-commits` to
 compare individual transactions on the same workload. This option is
 incompatible with `--memory-shadow`.
+
+`sweep` uses listed resource identities by default. It skips single-resource
+detail reads when the listing supplies the same identity and no downstream
+operation needs the detail response. This can omit detail fields, tags or
+relationships. Use `--details` for full refreshes, or `--service service:Operation`
+to request a specific operation and its dependencies. Use the same options
+when resuming.
+
+`aws-inventory catalog --cold-costs` estimates requests at 100, 1,000 and
+10,000 items for each catalog operation. Compare `direct_requests` with
+`listed_requests` for a fresh standalone sweep. The latter assumes the listing
+supplies all eligible rows. Use `--trace PATH` with an `inventory_timing` text
+trace to see actual attempts, throttles and committed rows alongside estimates.
+
+A fresh sweep can reuse EventBridge rule and bus listings instead of fetching
+each detail record. It skips Step Functions alias discovery only after a
+complete, empty version list is committed. Use `--details` to request the
+individual reads.
+
+For Lambda, `ListFunctions` with `FunctionVersion=ALL` supplies functions and
+versions, including `$LATEST`. A service sweep still discovers aliases, URLs,
+async invoke settings and provisioned concurrency per function. A fresh,
+uncapped sweep uses a complete regional version list to rule out provisioned
+concurrency for functions with no published version. Incomplete listings,
+resumed sweeps and explicit detail requests still use the AWS API. For just
+functions and versions use `sweep --service lambda:ListFunctions`. This does
+not refresh or retire unselected child scopes.
 
 `fleet run` and `fleet e2e` accept optional `--writer-options`. `fleet e2e` combines collection, writer drain,
 statistics refresh, account-scoped SQL probes and checksummed record exports.

@@ -11,8 +11,8 @@ use std::{
 
 use futures_util::future::join_all;
 use inventory_engine::limiter::{
-    ApiError, ApiExecutor, BucketLimit, ExecutorConfig, MAX_BUCKETS, MAX_THROTTLE_RETRIES,
-    RetryAfter, RetryKind,
+    AdmissionPolicy, ApiError, ApiExecutor, BucketLimit, ExecutorConfig, MAX_BUCKETS,
+    MAX_THROTTLE_RETRIES, RetryAfter, RetryKind,
 };
 use tokio::sync::Barrier;
 use tokio::time::{Instant, sleep, timeout};
@@ -134,6 +134,38 @@ async fn throttles_retry_beyond_max_attempts_until_success() -> TestResult {
     .map_err(|_| "throttle retry loop did not complete")??;
     assert_eq!(result, 4);
     assert_eq!(calls.load(Ordering::Relaxed), 5);
+    Ok(())
+}
+
+#[tokio::test(start_paused = true)]
+async fn sustained_quota_refusals_preserve_retries_then_resume_at_the_base_interval() -> TestResult
+{
+    let executor = ApiExecutor::new(config(1))?;
+    let policy = AdmissionPolicy {
+        throttle_spacing: Some(Duration::from_secs(1)),
+        ..AdmissionPolicy::default()
+    };
+    let start = Instant::now();
+    let calls = (0..13).map(|_| {
+        executor.execute_scheduled("versions", policy, || async {
+            if start.elapsed() < Duration::from_secs(230) {
+                Err(ApiError::Throttled("quota depleted".into()))
+            } else {
+                Ok(Instant::now())
+            }
+        })
+    });
+    let mut admitted = join_all(calls)
+        .await
+        .into_iter()
+        .collect::<Result<Vec<_>, _>>()?;
+    admitted.sort_unstable();
+    let first = admitted.first().ok_or("no successful reads")?;
+    let last = admitted.last().ok_or("missing final read")?;
+    assert!(*first >= start + Duration::from_secs(230));
+    assert!(*last <= start + Duration::from_secs(260));
+    assert!(admitted.windows(2).all(|pair| matches!(pair, [a, b]
+        if b.duration_since(*a) >= Duration::from_secs(1))));
     Ok(())
 }
 

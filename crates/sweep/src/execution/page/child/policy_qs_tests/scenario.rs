@@ -121,12 +121,7 @@ impl<'a, 'c> Scenario<'a, 'c> {
             sdk_response_body(plan)?,
         )])
         .await?;
-        let context = replay
-            .context(
-                &endpoint.signing_region,
-                plan.service_name(),
-                plan.operation_name(),
-            )
+        let context = replay.context(&endpoint.signing_region)
             .await?;
         if let Err(error) = crate::sdk_test_support::invoke(
             self.catalog,

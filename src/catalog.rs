@@ -6,6 +6,9 @@ use inventory_core::catalog::{
 use serde_json::{Value, json};
 use std::{fs::File, io::Read, path::Path};
 
+#[cfg(feature = "sweep")]
+pub(super) mod costs;
+
 const EMBEDDED: &[u8] = include_bytes!("../catalog/aws-api.catalog");
 
 pub(crate) fn read_catalog(path: &Path) -> Result<Vec<u8>> {

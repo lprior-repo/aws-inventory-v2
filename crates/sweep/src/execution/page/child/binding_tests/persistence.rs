@@ -69,12 +69,7 @@ pub(super) async fn wire(
             bytes::Bytes::new(),
         )])
         .await?;
-    let context = replay
-        .context(
-            request.region.as_str(),
-            plan.service_name(),
-            plan.operation_name(),
-        )
+    let context = replay.context(request.region.as_str())
         .await?;
     crate::sdk_test_support::invoke(
         catalog,

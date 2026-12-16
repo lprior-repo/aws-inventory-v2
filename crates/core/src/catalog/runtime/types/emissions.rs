@@ -19,6 +19,12 @@ impl ResourceEmissions {
         if primary.key() != "primary" {
             return Err(RuntimeCatalogError::Capability);
         }
+        if additional.is_empty() {
+            return Ok(Self {
+                primary,
+                additional: Box::default(),
+            });
+        }
         let mut kinds = BTreeSet::new();
         let mut keys = BTreeSet::new();
         std::iter::once(&primary)

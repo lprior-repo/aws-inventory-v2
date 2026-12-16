@@ -9,6 +9,7 @@ pub(super) struct Prepared {
     pub(super) fields: Vec<input::InputField>,
     pub(super) region: inventory_core::inventory::RegionId,
     scope: inventory_core::inventory::Region,
+    class: inventory_engine::limiter::RequestClass,
 }
 
 pub(super) async fn prepare(
@@ -26,6 +27,13 @@ pub(super) async fn prepare(
         fields,
         region,
         scope: lease.scope().region().clone(),
+        class: if lease.token().is_some()
+            || (lease.scope().parent().is_none() && lease.context().is_empty())
+        {
+            inventory_engine::limiter::RequestClass::Discovery
+        } else {
+            inventory_engine::limiter::RequestClass::Detail
+        },
     })
 }
 
@@ -88,7 +96,6 @@ impl Prepared {
         plan: &CallablePlan<'_>,
     ) -> Result<(crate::call::DecodedResponse, Record), SweepError> {
         crate::call::Call {
-            #[cfg(not(feature = "sdk-clients"))]
             services: context.bootstrap.services.as_ref(),
             context: context.bootstrap.client,
             executor: context.bootstrap.executor,
@@ -102,7 +109,7 @@ impl Prepared {
             account: context.account.as_str(),
             scope: &self.scope,
         }
-        .run_page()
+        .run_page(self.class)
         .await
     }
 }

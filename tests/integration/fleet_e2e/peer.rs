@@ -235,7 +235,10 @@ async fn serve(
             joined = tasks.join_next(), if !tasks.is_empty() => {
                 match joined {
                     Some(Ok(Ok(()))) => {},
-                    Some(Ok(Err(error))) => break Err(error),
+                    Some(Ok(Err(error))) => {
+                        eprintln!("fleet fixture connection failed: {error:#}");
+                        break Err(error);
+                    }
                     Some(Err(error)) => break Err(error.into()),
                     None => break Err(anyhow::anyhow!("connection task vanished")),
                 }
@@ -271,6 +274,13 @@ async fn serve(
     failure.map_or(Ok(()), Err)
 }
 
+fn idle_disconnect(error: &std::io::Error) -> bool {
+    matches!(
+        error.kind(),
+        std::io::ErrorKind::UnexpectedEof | std::io::ErrorKind::ConnectionReset
+    )
+}
+
 async fn connection(
     stream: TcpStream,
     acceptor: TlsAcceptor,
@@ -279,7 +289,11 @@ async fn connection(
     use tokio::io::AsyncWriteExt;
 
     stream.set_nodelay(true)?;
-    let mut tls = acceptor.accept(stream).await?;
+    let mut tls = match acceptor.accept(stream).await {
+        Ok(tls) => tls,
+        Err(error) if idle_disconnect(&error) => return Ok(()),
+        Err(error) => return Err(error.into()),
+    };
     let connection_id = scenario
         .connections
         .fetch_add(1, std::sync::atomic::Ordering::Relaxed);

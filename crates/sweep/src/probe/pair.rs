@@ -31,13 +31,10 @@ impl<'a, 'catalog> ProbeSession<'a, 'catalog> {
         plan: &'a CallablePlan<'catalog>,
         scope: ProbeScope<'a>,
     ) -> Result<Self, SweepError> {
-        crate::execution::validate_sdk_plan(catalog, plan)?;
-        #[cfg(not(feature = "sdk-clients"))]
         let services = probe_services(catalog)?;
         Ok(Self {
             probe: Probe {
                 catalog,
-                #[cfg(not(feature = "sdk-clients"))]
                 services,
                 context,
                 executor,
@@ -232,7 +229,6 @@ impl<'a, 'catalog> ProbeSession<'a, 'catalog> {
         let fields = super::first_page_fields(plan);
         let metrics = metrics::Accumulators::default();
         call::Call {
-            #[cfg(not(feature = "sdk-clients"))]
             services: &probe.services,
             context: probe.context,
             executor: probe.executor,

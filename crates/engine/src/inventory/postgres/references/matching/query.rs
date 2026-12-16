@@ -142,7 +142,11 @@ fn predicates(
             RelationTargetMode::SelectedFields | RelationTargetMode::SelectedRootText => {
                 let column = column(schema, path)?;
                 query
-                    .push(" AND p.\"")
+                    .push(" AND md5(p.\"")
+                    .push(column.name())
+                    .push("\")=md5(i.v")
+                    .push(index)
+                    .push(") AND p.\"")
                     .push(column.name())
                     .push("\"=i.v")
                     .push(index);

@@ -21,7 +21,7 @@ async fn given_real_macie_error_responses_when_classified_then_only_disabled_mac
         let body = serde_json::to_vec(&serde_json::json!({"message": provider_message}))?;
         let replay =
             SdkReplay::new([ReplayResponse::new(StatusCode::FORBIDDEN, headers, body)]).await?;
-        let context = replay.context(REGION, "macie2", operation).await?;
+        let context = replay.context(REGION).await?;
         let error = crate::sdk_test_support::invoke(
             &catalog,
             &context,
@@ -69,7 +69,7 @@ async fn given_retired_pinpoint_list_route_when_replayed_then_other_denials_are_
         let body = serde_json::to_vec(&serde_json::json!({"message": provider_message}))?;
         let replay =
             SdkReplay::new([ReplayResponse::new(StatusCode::FORBIDDEN, headers, body)]).await?;
-        let context = replay.context(REGION, service, operation).await?;
+        let context = replay.context(REGION).await?;
         let error = crate::sdk_test_support::invoke(
             &catalog,
             &context,

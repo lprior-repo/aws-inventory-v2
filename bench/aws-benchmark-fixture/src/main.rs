@@ -86,6 +86,9 @@ struct Live {
     /// Use the manifest account's root session for at most two resources per service.
     #[arg(long)]
     root_smoke: bool,
+    /// Use the manifest account's root session for this exact fixture ID.
+    #[arg(long, conflicts_with = "root_smoke")]
+    root_fixture_id: Option<String>,
     /// Maximum concurrent resource workflows per enabled service.
     #[arg(long, default_value_t = 128, value_parser = clap::value_parser!(u16).range(1..=512))]
     parallelism: u16,
@@ -244,10 +247,11 @@ async fn run_live(
         sfn_tag_rps: args.sfn_tag_rps,
         sfn_tag_burst: args.sfn_tag_burst,
     };
-    let operator = if args.root_smoke {
-        OperatorMode::RootSmoke
-    } else {
-        OperatorMode::AssumedRole
+    let operator = match args.root_fixture_id.as_deref() {
+        Some(id) if id == plan.id => OperatorMode::RootFixture,
+        Some(_) => bail!("--root-fixture-id must match the manifest ID exactly"),
+        None if args.root_smoke => OperatorMode::RootSmoke,
+        None => OperatorMode::AssumedRole,
     };
     aws::check_operator_plan(plan, operator)?;
     let ledger = ledger::Ledger::start(&args.manifest, plan).await?;

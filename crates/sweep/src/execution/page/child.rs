@@ -43,6 +43,7 @@ const MAX_PAGE_CHILDREN: usize = 10_000;
 pub(crate) struct Context<'a, 'catalog> {
     consumers: &'a ConsumerIndex<'a, 'catalog>,
     parent_plan: &'a CallablePlan<'catalog>,
+    listed_versions: bool,
     sweep: &'a SweepId,
     account: &'a AccountId,
     home: &'a RegionId,
@@ -59,10 +60,23 @@ impl<'a, 'catalog> Context<'a, 'catalog> {
         Self {
             consumers,
             parent_plan,
+            listed_versions: false,
             sweep,
             account,
             home,
         }
+    }
+
+    pub(super) fn with_listed_versions(mut self, listed: bool) -> Self {
+        self.listed_versions = listed
+            && self
+                .consumers
+                .stage_id("lambda", "ListVersionsByFunction", None)
+                .is_some_and(|stage| {
+                    self.consumers.dependents(stage).is_empty()
+                        && self.consumers.consumers(stage).next().is_none()
+                });
+        self
     }
 }
 

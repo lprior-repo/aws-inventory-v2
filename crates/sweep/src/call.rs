@@ -2,10 +2,8 @@ use std::time::Instant;
 
 use inventory_core::catalog::runtime::{CallablePlan, ResolvedEndpoint};
 use inventory_core::record::{Record, Value};
-use inventory_engine::limiter::{ApiError, ApiExecutor};
+use inventory_engine::limiter::{AdmissionPolicy, ApiError, ApiExecutor, RequestClass};
 use inventory_sdk_runtime::Context;
-#[cfg(feature = "sdk-clients")]
-use inventory_sdk_services::invoke;
 
 use super::{
     SweepError,
@@ -18,7 +16,6 @@ mod retry_tests;
 use absence::ValidatedResponse;
 
 pub(super) struct Call<'a, 'catalog> {
-    #[cfg(not(feature = "sdk-clients"))]
     pub services: &'a inventory_wire::Services<'catalog>,
     pub context: &'a Context,
     pub executor: &'a ApiExecutor,
@@ -140,6 +137,7 @@ impl Call<'_, '_> {
         self.run_prepared(
             self.context.max_body_bytes(),
             AttemptInputs::prepare(self.base, self.fields)?,
+            RequestClass::Discovery,
         )
         .await
     }
@@ -148,14 +146,18 @@ impl Call<'_, '_> {
         self.run_prepared(
             self.context.max_body_bytes().min(MAX_RAW_RESPONSE_BYTES),
             AttemptInputs::prepare(self.base, self.fields)?,
+            RequestClass::Discovery,
         )
         .await
     }
 
-    pub(super) async fn run_page(&self) -> Result<(DecodedResponse, Record), SweepError> {
+    pub(super) async fn run_page(
+        &self,
+        class: RequestClass,
+    ) -> Result<(DecodedResponse, Record), SweepError> {
         let (canonical, inputs) = AttemptInputs::page(self.base, self.fields)?;
         let response = self
-            .run_prepared(self.context.max_body_bytes(), inputs)
+            .run_prepared(self.context.max_body_bytes(), inputs, class)
             .await?;
         Ok((response, canonical))
     }
@@ -164,6 +166,7 @@ impl Call<'_, '_> {
         &self,
         max_body_bytes: usize,
         mut inputs: AttemptInputs<'_>,
+        class: RequestClass,
     ) -> Result<DecodedResponse, SweepError> {
         let endpoint_url = endpoint_url(
             self.endpoint_override,
@@ -188,9 +191,15 @@ impl Call<'_, '_> {
         };
         let started = Instant::now();
         let mut attempts = 0_u64;
+        let policy = AdmissionPolicy {
+            class,
+            throttle_spacing: crate::bucket::throttle_spacing(self.plan),
+            pace_from_start: self.endpoint_override.is_none()
+                && self.plan.service_name() == "lambda",
+        };
         let response = self
             .executor
-            .execute(&bucket, || {
+            .execute_scheduled(&bucket, policy, || {
                 let attempt_input = inputs.next_attempt();
                 if attempt_input.is_ok() {
                     attempts = attempts.saturating_add(1);
@@ -275,15 +284,6 @@ impl Call<'_, '_> {
         }
         self.metrics.first_aws_request();
 
-        #[cfg(feature = "sdk-clients")]
-        let response = invoke(
-            context,
-            self.plan.service_name(),
-            self.plan.operation_name(),
-            input,
-        )
-        .await;
-        #[cfg(not(feature = "sdk-clients"))]
         let response = inventory_wire::invoke_at(
             self.services,
             context,
@@ -426,10 +426,12 @@ mod tests {
         let context = test_context(&credentials).await?;
         for (override_url, explicit_url, routed_url, expected_url) in endpoint_cases() {
             let endpoint = endpoint_url(override_url, explicit_url, routed_url);
-            let scoped = context.with_scope(
-                aws_types::region::Region::new("us-west-2"),
-                Some(endpoint.to_owned()),
-            );
+            let scoped = context.with_call_scope(
+                "us-west-2",
+                endpoint,
+                context.exclusions(),
+                context.max_body_bytes(),
+            )?;
             assert_eq!(scoped.endpoint_url(), Some(expected_url));
             assert_eq!(scoped.region().as_ref(), "us-west-2");
         }
@@ -443,7 +445,6 @@ mod tests {
                 region: aws_types::region::Region::new("us-east-1"),
                 endpoint_url: None,
                 credentials_provider: credentials.credentials_provider(),
-                credential_scope: "inventory-sweep-endpoint-test".to_owned(),
                 timeout: Duration::from_secs(3),
                 max_body_bytes: 1_048_576,
                 cancellation: tokio_util::sync::CancellationToken::new(),

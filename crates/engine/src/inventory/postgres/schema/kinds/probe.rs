@@ -41,11 +41,12 @@ async fn measure(pool: &PgPool, schemas: &[Arc<KindSchema>], batch: usize) -> Te
         CREATE TABLE inventory.kinds(kind text PRIMARY KEY,table_name text NOT NULL UNIQUE);
         CREATE TABLE inventory.kind_schemas(kind text PRIMARY KEY,table_name text NOT NULL,definition bytea NOT NULL)")
         .execute(pool).await?;
+    let registry = super::super::tests::startup_registry()?;
     for phase in ["fresh", "resumed"] {
         let mut times = Vec::new();
         for chunk in schemas.chunks(batch) {
             let start = Instant::now();
-            create_batch(pool, chunk, None).await?;
+            create_batch(pool, &registry, chunk, None).await?;
             times.push(start.elapsed().as_micros());
         }
         println!("KIND_DDL {phase} batch={batch} txn_us={times:?}");

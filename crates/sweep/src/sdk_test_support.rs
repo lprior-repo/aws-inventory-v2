@@ -103,12 +103,7 @@ impl SdkReplay {
         &self.ca_pem
     }
 
-    pub(crate) async fn context(
-        &self,
-        region: &str,
-        service: &str,
-        operation: &str,
-    ) -> TestResult<Context> {
+    pub(crate) async fn context(&self, region: &str) -> TestResult<Context> {
         let credentials = SharedCredentialsProvider::new(Credentials::new(
             "FIXTUREKEY",
             "fixture-secret",
@@ -130,7 +125,6 @@ impl SdkReplay {
                 region: Region::new(region.to_owned()),
                 endpoint_url: Some(self.endpoint.clone()),
                 credentials_provider: credentials.clone(),
-                credential_scope: format!("test-{service}-{operation}"),
                 timeout: std::time::Duration::from_secs(30),
                 max_body_bytes: 1_048_576,
                 cancellation: CancellationToken::new(),
@@ -202,29 +196,14 @@ async fn invoke_with_signing_name(
     input: Value,
     endpoint_signing_name: Option<&str>,
 ) -> Result<Page, inventory_sdk_runtime::SdkServiceError> {
-    #[cfg(feature = "sdk-clients")]
-    {
-        let _ = (catalog, endpoint_signing_name);
-        inventory_sdk_services::invoke(context, service, operation, input).await
-    }
-    #[cfg(not(feature = "sdk-clients"))]
-    {
-        let services = inventory_wire::Services::from_runtime(catalog)
-            .map_err(inventory_sdk_runtime::SdkServiceError::from)?;
-        match endpoint_signing_name {
-            Some(signing_name) => {
-                inventory_wire::invoke_at(
-                    &services,
-                    context,
-                    service,
-                    operation,
-                    input,
-                    signing_name,
-                )
+    let services = inventory_wire::Services::from_runtime(catalog)
+        .map_err(inventory_sdk_runtime::SdkServiceError::from)?;
+    match endpoint_signing_name {
+        Some(signing_name) => {
+            inventory_wire::invoke_at(&services, context, service, operation, input, signing_name)
                 .await
-            }
-            None => inventory_wire::invoke(&services, context, service, operation, input).await,
         }
+        None => inventory_wire::invoke(&services, context, service, operation, input).await,
     }
 }
 
@@ -267,7 +246,7 @@ pub(crate) async fn invoke_replay_result(
     );
     let mut replay = SdkReplay::new([ReplayResponse::new(StatusCode::OK, headers, body)]).await?;
     let context = replay
-        .context(region, plan.service_name(), plan.operation_name())
+        .context(region)
         .await?
         .with_exclusions(plan.excluded_members());
     let endpoint_signing_name = inventory_core::inventory::RegionId::parse(region)

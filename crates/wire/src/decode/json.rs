@@ -357,15 +357,15 @@ impl<'a, 'b> Decoder<'a, 'b> {
                 "expected array",
             ));
         }
+        let mut token = self.next()?;
+        if matches!(token, Token::EndArray { .. }) {
+            return Ok(Value::List(Vec::new()));
+        }
         let inner = self.context.deeper(depth)?;
         let target = self.context.shape(list.element.target)?;
         let format = self.element_format(&list.element, target);
         let mut items = Vec::new();
         loop {
-            let token = self.next()?;
-            if matches!(token, Token::EndArray { .. }) {
-                break;
-            }
             self.context.enter(inner)?;
             let value = if list.sparse && matches!(token, Token::ValueNull { .. }) {
                 Value::Null
@@ -374,6 +374,10 @@ impl<'a, 'b> Decoder<'a, 'b> {
                     .ok_or_else(|| parse("dense list cannot contain null values"))?
             };
             items.push(value);
+            token = self.next()?;
+            if matches!(token, Token::EndArray { .. }) {
+                break;
+            }
         }
         Ok(Value::List(items))
     }

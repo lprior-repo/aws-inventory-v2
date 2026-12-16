@@ -9,41 +9,58 @@ type TestResult<T = ()> = Result<T, Box<dyn Error>>;
 type Pair = (String, String);
 
 #[test]
-fn given_all_seed_scenarios_when_sdk_coverage_is_compared_then_manifests_match() -> TestResult {
-    let mut corpus = BTreeSet::new();
-    for file in scenario_files()? {
-        let source = fs::read_to_string(file)?;
-        let scenario = inventory_harness::inventory_seed::load(&source)?;
-        for step in scenario.steps() {
-            corpus.insert((step.service.clone(), step.operation.clone()));
+fn given_seed_scenarios_when_catalog_coverage_is_checked_then_operations_and_mutations_are_real()
+-> TestResult {
+    let manifest = Path::new(env!("CARGO_MANIFEST_DIR"));
+    let catalog_bytes = fs::read(manifest.join("../../catalog/aws-api.catalog"))?;
+    let catalog = inventory_core::catalog::runtime::RuntimeCatalog::from_bytes(&catalog_bytes)?;
+    let corpus = scenario_operations()?;
+    let approved = seed_only_operations()?;
+    for pair @ (service, operation) in &corpus {
+        if catalog.lookup(service, operation).is_none()
+            && !(approved.contains(pair)
+                && inventory_wire::supports(catalog.catalog(), service, operation))
+        {
+            return Err(format!(
+                "scenario operation is neither a catalog read nor an approved seed operation: {service}.{operation}"
+            )
+            .into());
         }
     }
-    let production = manifest_pairs(inventory_sdk_services::DISPATCH_MANIFEST)?;
-    let harness = manifest_pairs(inventory_sdk_services_harness::DISPATCH_MANIFEST)?;
-    let expected_harness = corpus
-        .into_iter()
-        .filter(|pair| !production.contains(pair))
-        .collect::<BTreeSet<_>>();
-    assert_eq!(
-        harness, expected_harness,
-        "harness dispatch manifest must exactly equal scenario operations not covered by production"
-    );
+    if let Some((service, operation)) = approved.difference(&corpus).next() {
+        return Err(format!(
+            "approved seed operation is absent from scenarios: {service}.{operation}"
+        )
+        .into());
+    }
     Ok(())
 }
 
-fn manifest_pairs(manifest: &str) -> TestResult<BTreeSet<Pair>> {
-    let mut lines = manifest.lines();
-    let header = lines.next().ok_or("dispatch manifest is empty")?;
-    if header != "service\toperation\tsdk_crate\tsdk_operation\taccepted_aliases" {
-        return Err("dispatch manifest header is unexpected".into());
+fn scenario_operations() -> TestResult<BTreeSet<Pair>> {
+    let mut operations = BTreeSet::new();
+    for file in scenario_files()? {
+        let source = fs::read_to_string(file)?;
+        let scenario = inventory_harness::inventory_seed::load(&source)?;
+        operations.extend(
+            scenario
+                .steps()
+                .iter()
+                .map(|step| (step.service.clone(), step.operation.clone())),
+        );
     }
-    lines
+    Ok(operations)
+}
+
+fn seed_only_operations() -> TestResult<BTreeSet<Pair>> {
+    let manifest = Path::new(env!("CARGO_MANIFEST_DIR"));
+    fs::read_to_string(manifest.join("src/inventory_seed/seed-only.tsv"))?
+        .lines()
         .map(|line| {
             let mut columns = line.split('\t');
-            let service = columns.next().ok_or("dispatch service is missing")?;
-            let operation = columns.next().ok_or("dispatch operation is missing")?;
-            if columns.count() != 3 {
-                return Err("dispatch manifest row has an unexpected column count".into());
+            let service = columns.next().ok_or("seed service is missing")?;
+            let operation = columns.next().ok_or("seed operation is missing")?;
+            if columns.next().is_some() {
+                return Err("seed row has an unexpected column count".into());
             }
             Ok((service.to_owned(), operation.to_owned()))
         })

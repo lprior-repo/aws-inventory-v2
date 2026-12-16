@@ -19,8 +19,15 @@ pub(crate) fn quota_key(account: &str, region: &Region, service: &str, group: &s
 
 pub(crate) fn plan_key(account: &str, region: &Region, plan: &CallablePlan<'_>) -> String {
     let service = plan.service_name();
-    let group = admission_group(service, plan.operation_name(), plan.explicit_quota_group());
-    quota_key(account, region, service, group)
+    quota_key(account, region, service, cold_quota_group(plan))
+}
+
+pub fn cold_quota_group<'a>(plan: &'a CallablePlan<'_>) -> &'a str {
+    admission_group(
+        plan.service_name(),
+        plan.operation_name(),
+        plan.explicit_quota_group(),
+    )
 }
 
 fn admission_group<'a>(service: &'a str, operation: &'a str, reviewed: Option<&'a str>) -> &'a str {
@@ -30,9 +37,26 @@ fn admission_group<'a>(service: &'a str, operation: &'a str, reviewed: Option<&'
         // and Region. Coupling unrelated EC2 reads to one service bucket hides
         // available capacity. Explicit catalog grouping still takes precedence.
         // https://docs.aws.amazon.com/ec2/latest/devguide/ec2-api-throttling.html
-        None if service == "ec2" => operation,
+        None if matches!(service, "ec2" | "sfn") => operation,
+        None if service == "lambda" && matches!(operation, "GetFunction" | "GetPolicy") => {
+            operation
+        }
         None => service,
     }
+}
+
+pub fn throttle_spacing(plan: &CallablePlan<'_>) -> Option<std::time::Duration> {
+    let rate = match (plan.service_name(), plan.operation_name()) {
+        ("lambda", "GetFunction") => 100,
+        ("lambda", _) => 15,
+        ("sfn", "ListStateMachineAliases" | "ListStateMachineVersions" | "ListTagsForResource") => {
+            1
+        }
+        _ => return None,
+    };
+    Some(std::time::Duration::from_nanos(
+        1_000_000_000_u64.div_ceil(rate),
+    ))
 }
 
 #[cfg(test)]

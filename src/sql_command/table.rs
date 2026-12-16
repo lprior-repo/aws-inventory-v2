@@ -58,11 +58,21 @@ pub(super) fn render(result: &SqlResult, max_bytes: usize) -> anyhow::Result<Str
         .try_reserve_exact(size)
         .map_err(|_| SqlError::Allocation)?;
     append_row(&mut output, &headers, &widths)?;
-    let divider: Vec<String> = widths.iter().map(|width| "-".repeat(*width)).collect();
-    append_row(&mut output, &divider, &widths)?;
+    append_divider(&mut output, &widths)?;
     rows.iter()
         .try_for_each(|row| append_row(&mut output, row, &widths))?;
     Ok(output)
+}
+
+fn append_divider(output: &mut String, widths: &[usize]) -> std::fmt::Result {
+    widths.iter().enumerate().try_for_each(|(index, width)| {
+        if index > 0 {
+            output.push_str(" | ");
+        }
+        output.extend(std::iter::repeat_n('-', *width));
+        Ok::<_, std::fmt::Error>(())
+    })?;
+    output.write_char('\n')
 }
 
 fn append_row(output: &mut String, row: &[String], widths: &[usize]) -> std::fmt::Result {

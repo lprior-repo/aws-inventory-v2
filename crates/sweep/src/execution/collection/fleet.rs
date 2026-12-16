@@ -10,15 +10,7 @@ pub(in crate::execution) async fn collect_shared(
     target: SweepTarget<'_>,
     progress: &Progress,
 ) -> Result<SweepSummary, SweepError> {
-    #[cfg(not(feature = "sdk-clients"))]
-    let bootstrap = resources.bootstrap(
-        shared.catalog(),
-        config,
-        credentials,
-        &shared.services,
-    );
-    #[cfg(feature = "sdk-clients")]
-    let bootstrap = resources.bootstrap(shared.catalog(), config, credentials);
+    let bootstrap = resources.bootstrap(shared.catalog(), config, credentials, &shared.services);
     store.validate_runtime_catalog(shared.catalog()).await?;
     let started = Instant::now();
     let reservation = shared::reserve(Some(&shared.pages), 1, &resources.executor).await?;
@@ -35,6 +27,10 @@ pub(in crate::execution) async fn collect_shared(
         lease_ms: resources.lease_ms,
         endpoints: Default::default(),
         consumers: page::consumer_index::ConsumerIndexRef::Shared(&shared.index),
+        bulk_lambda: None,
+        lambda_versions: None,
+        evidence: evidence::Evidence::default(),
+        lead_floor: Default::default(),
         page_slots: Some(&shared.pages),
         progress,
     };

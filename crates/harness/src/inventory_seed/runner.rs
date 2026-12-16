@@ -30,6 +30,7 @@ use inventory_core::{
 use inventory_sdk_runtime::{
     Context, ContextOptions, DEFAULT_MAX_BODY_BYTES, HttpClientOptions, shared_http_client,
 };
+use inventory_wire::Services;
 use oracle::*;
 use std::time::Duration;
 use tokio_util::sync::CancellationToken;
@@ -50,8 +51,9 @@ pub async fn run_scenario(
 ) -> Result<TypedSeedOracle, SeedError> {
     let models = preflight(catalog, &scenario)?;
     validate_oracle_plan(&models)?;
+    let services = wire_services(catalog)?;
     let context = seed_context(config, credentials).await?;
-    execute_scenario(&models, config, &context)
+    execute_scenario(&models, &services, config, &context)
         .await?
         .oracle(&models.relationships)
 }
@@ -63,8 +65,9 @@ pub async fn run_data_scenario(
     scenario: SeedScenario,
 ) -> Result<ScenarioSeedOracle, SeedError> {
     let models = preflight(catalog, &scenario)?;
+    let services = wire_services(catalog)?;
     let context = seed_context(config, credentials).await?;
-    execute_scenario(&models, config, &context)
+    execute_scenario(&models, &services, config, &context)
         .await?
         .generic_oracle(&models.relationships)
 }
@@ -73,45 +76,46 @@ pub(super) fn preflight<'a>(
     catalog: &RuntimeCatalog<'a>,
     scenario: &SeedScenario,
 ) -> Result<SeedModels<'a>, SeedError> {
-    if catalog.catalog().field_registry_digest() != inventory_sdk_services::FIELD_REGISTRY_DIGEST
-        || catalog.catalog().field_registry_digest()
-            != inventory_sdk_services_harness::FIELD_REGISTRY_DIGEST
-    {
-        return Err(SeedError::Invalid(
-            "runtime catalog and generated AWS SDK field registries do not match",
-        ));
-    }
     let models = SeedModels::load(catalog, scenario)?;
-    validate_dispatch(&models)?;
+    validate_dispatch(catalog, &models)?;
     Ok(models)
 }
 
-#[derive(Clone, Copy)]
-enum SeedDispatch {
-    Mutation,
-    ReadOnly,
+fn wire_services<'a>(catalog: &RuntimeCatalog<'a>) -> Result<Services<'a>, SeedError> {
+    Services::from_runtime(catalog).map_err(|error| SeedError::Message(error.to_string()))
 }
 
-fn validate_dispatch(models: &SeedModels<'_>) -> Result<(), SeedError> {
-    models
-        .steps
-        .iter()
-        .try_for_each(|step| dispatch_target(step.operation).map(|_| ()))
+fn validate_dispatch(
+    catalog: &RuntimeCatalog<'_>,
+    models: &SeedModels<'_>,
+) -> Result<(), SeedError> {
+    std::iter::once(models.caller)
+        .chain(models.steps.iter().map(|step| step.operation))
+        .try_for_each(|operation| validate_operation(catalog, operation))
 }
 
-fn dispatch_target(operation: SeedOperation<'_>) -> Result<SeedDispatch, SeedError> {
+fn validate_operation(
+    catalog: &RuntimeCatalog<'_>,
+    operation: SeedOperation<'_>,
+) -> Result<(), SeedError> {
     let service = operation.service.name()?;
     let name = operation.operation.name()?;
-    if inventory_sdk_services_harness::supports(service, name) {
-        return Ok(SeedDispatch::Mutation);
+    if catalog.lookup(service, name).is_some() {
+        return Ok(());
     }
-    // The generated read-only registry is the capability allowlist; Smithy flags are incomplete.
-    if inventory_sdk_services::supports(service, name) {
-        return Ok(SeedDispatch::ReadOnly);
+    if !include_str!("seed-only.tsv")
+        .lines()
+        .any(|line| line.split_once('\t') == Some((service, name)))
+    {
+        return Err(SeedError::Invalid(
+            "operation is neither a catalog read nor an approved seed operation",
+        ));
     }
-    Err(SeedError::Invalid(
-        "seed operation is not supported by the checked SDK dispatch",
-    ))
+    inventory_wire::supports(catalog.catalog(), service, name)
+        .then_some(())
+        .ok_or(SeedError::Invalid(
+            "approved seed operation is not supported by inventory-wire",
+        ))
 }
 
 async fn seed_context(
@@ -133,7 +137,6 @@ async fn seed_context(
             region,
             endpoint_url: Some(config.endpoint.clone()),
             credentials_provider,
-            credential_scope: "harness-seed".into(),
             timeout: Duration::from_secs(30),
             max_body_bytes: DEFAULT_MAX_BODY_BYTES,
             cancellation: CancellationToken::new(),
@@ -147,11 +150,13 @@ async fn seed_context(
 
 async fn execute_scenario(
     models: &SeedModels<'_>,
+    services: &Services<'_>,
     config: &SeedConfig,
     sdk_context: &Context,
 ) -> Result<SeedState, SeedError> {
     let context = SeedContext {
         models,
+        services,
         sdk_context,
         mutation_permit: config.mutation_permit(),
     };
@@ -173,6 +178,7 @@ async fn execute_scenario(
 
 struct SeedContext<'c, 'm> {
     models: &'c SeedModels<'m>,
+    services: &'c Services<'m>,
     sdk_context: &'c Context,
     mutation_permit: &'c MutationPermit,
 }
@@ -223,7 +229,14 @@ impl SeedState {
 
 async fn caller_account(context: &SeedContext<'_, '_>) -> Result<(AccountId, String), SeedError> {
     let input = sdk::input_value(std::iter::empty::<(Vec<FieldId>, Value)>())?;
-    let response = sdk::call(context.sdk_context, context.models.caller, input).await?;
+    let response = sdk::call(
+        context.mutation_permit,
+        context.services,
+        context.sdk_context,
+        context.models.caller,
+        input,
+    )
+    .await?;
     identity::caller_identity(
         &text_path(response.root(), &context.models.caller_account)?,
         &text_path(response.root(), &context.models.caller_arn)?,
@@ -290,18 +303,14 @@ async fn call_step(
     inputs: &[(Vec<FieldId>, Value)],
 ) -> Result<Record, SeedError> {
     let input = sdk::input_value(inputs.iter().cloned())?;
-    match dispatch_target(step.operation)? {
-        SeedDispatch::Mutation => {
-            sdk::call_mutation(
-                context.mutation_permit,
-                context.sdk_context,
-                step.operation,
-                input,
-            )
-            .await
-        }
-        SeedDispatch::ReadOnly => sdk::call(context.sdk_context, step.operation, input).await,
-    }
+    sdk::call(
+        context.mutation_permit,
+        context.services,
+        context.sdk_context,
+        step.operation,
+        input,
+    )
+    .await
 }
 
 fn record_output(state: &mut SeedState, output: SeedOutput) -> Result<(), SeedError> {

@@ -25,8 +25,14 @@ pub async fn run_report_with_concurrency(
         ));
     }
     let models = super::preflight(catalog, scenario)?;
+    let services = wire_services(catalog)?;
     let sdk_context = seed_context(config, credentials).await?;
-    let context = context(&models, &sdk_context, config);
+    let context = SeedContext {
+        models: &models,
+        services: &services,
+        sdk_context: &sdk_context,
+        mutation_permit: config.mutation_permit(),
+    };
     let (account, partition) = caller_account(&context).await?;
     let state = SeedState::new(
         account,
@@ -37,18 +43,6 @@ pub async fn run_report_with_concurrency(
     let batches = super::batches::ranges(&models.steps, scenario.steps(), concurrency)?;
     let (state, outcomes) = execute_batches(state, batches, &context, concurrency).await?;
     finish(state, outcomes, models.relationships)
-}
-
-fn context<'c, 'm>(
-    models: &'c SeedModels<'m>,
-    sdk_context: &'c Context,
-    config: &'c SeedConfig,
-) -> SeedContext<'c, 'm> {
-    SeedContext {
-        models,
-        sdk_context,
-        mutation_permit: config.mutation_permit(),
-    }
 }
 
 async fn execute_batches(

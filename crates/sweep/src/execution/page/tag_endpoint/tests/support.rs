@@ -170,8 +170,7 @@ pub(super) async fn xml(
         bytes::Bytes::from(body),
     )])
     .await?;
-    let context = replay
-        .context("us-east-1", plan.service_name(), plan.operation_name())
+    let context = replay.context("us-east-1")
         .await?;
     let page = crate::sdk_test_support::invoke(
         catalog,

@@ -10,6 +10,7 @@ pub(super) struct Page<'a, 'catalog> {
     pub(super) ancestry: &'a DiscoveryContext,
     pub(super) branch: Option<&'a ExecutionBranch>,
     pub(super) emission: Emission,
+    pub(super) bulk_lambda: bool,
 }
 
 impl<'a, 'catalog> Page<'a, 'catalog> {
@@ -32,6 +33,7 @@ impl<'a, 'catalog> Page<'a, 'catalog> {
             ancestry,
             branch,
             emission,
+            bulk_lambda: crate::execution::lambda::is_bulk(plan, &request.record)?,
         })
     }
 
@@ -58,10 +60,26 @@ impl<'a, 'catalog> Page<'a, 'catalog> {
                 "page exceeds the atomic observation bound",
             ));
         }
-        let (mut parts, mut tag_pairs) = self.collect(&mut selected, total_rows).await?;
+        let (mut parts, mut tag_pairs) = if total_rows == 0 {
+            (PageParts::default(), 0)
+        } else {
+            self.collect(&mut selected, total_rows).await?
+        };
         checkpoint(self.context.executor)?;
-        let additional = self.additional().await?;
-        append(&mut parts, additional, &mut tag_pairs)?;
+        if self.plan.resource_emissions().len() > 1
+            && (self.bulk_lambda || !crate::execution::lambda::is_listing(self.plan))
+        {
+            let additional = resource_emissions::additional(
+                self.context,
+                self.lease,
+                self.plan,
+                &self.response.record,
+                self.request,
+                self.ancestry,
+            )
+            .await?;
+            append(&mut parts, additional, &mut tag_pairs)?;
+        }
         parts.next = cursor.next(
             self.plan.pagination(),
             &self.response.record,
@@ -71,18 +89,6 @@ impl<'a, 'catalog> Page<'a, 'catalog> {
         parts.rows = u64::try_from(parts.observations.len())
             .map_err(|_| SweepError::Operation("row count exceeds summary range"))?;
         Ok(parts)
-    }
-
-    async fn additional(&self) -> Result<PageParts, SweepError> {
-        resource_emissions::additional(
-            self.context,
-            self.lease,
-            self.plan,
-            &self.response.record,
-            self.request,
-            self.ancestry,
-        )
-        .await
     }
 
     async fn collect<'row>(
@@ -127,6 +133,7 @@ impl<'a, 'catalog> Page<'a, 'catalog> {
             self.context.home,
             self.context.consumers,
         )
+        .with_listed_versions(self.bulk_lambda)
     }
 }
 

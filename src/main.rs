@@ -49,6 +49,12 @@ fn dispatch(command: Command) -> Result<CommandOutput> {
             Ok(CommandOutput::Native(ExitCode::SUCCESS))
         }
         Command::Serve(options) => native(serve_command::run(options)),
+        #[cfg(feature = "sweep")]
+        Command::Catalog {
+            cold_costs: true,
+            trace,
+            ..
+        } => catalog::costs::report(trace.as_deref()).map(CommandOutput::Json),
         Command::Catalog {
             tag_sources: true, ..
         } => catalog::tag_source_report().map(CommandOutput::Json),

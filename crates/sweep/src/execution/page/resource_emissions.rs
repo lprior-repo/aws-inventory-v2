@@ -21,9 +21,6 @@ pub(super) async fn additional(
     request: &PageRequest,
     ancestry: &DiscoveryContext,
 ) -> Result<PageParts, SweepError> {
-    if plan.resource_emissions().len() == 1 {
-        return Ok(PageParts::default());
-    }
     let projected = projected_ancestry(lease, plan, response, request, ancestry)?;
     let ancestry = projected.as_ref().unwrap_or(ancestry);
     collect_additional(context, lease, plan, response, request, ancestry).await

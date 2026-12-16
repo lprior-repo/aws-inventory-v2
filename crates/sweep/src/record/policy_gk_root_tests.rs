@@ -196,8 +196,7 @@ async fn consume(
             body,
         )])
         .await?;
-    let context = replay
-        .context(region.as_str(), case.service, case.operation)
+    let context = replay.context(region.as_str())
         .await?
         .with_exclusions(plan.excluded_members());
     let projection_context = child::Context::new(plan, sweep, account, home, consumers);

@@ -10,45 +10,25 @@ use crate::{
 };
 
 pub(super) fn validate(plans: &[CallablePlan<'_>]) -> Result<(), RuntimeCatalogError> {
-    let mut ancestors = vec![false; plans.len()];
+    let mut indices = std::collections::HashMap::new();
+    indices
+        .try_reserve(plans.len())
+        .map_err(|_| RuntimeCatalogError::Bounds)?;
+    for (index, plan) in plans.iter().enumerate() {
+        indices
+            .entry((plan.service_name(), plan.operation_name()))
+            .or_insert(index);
+    }
+    let parent_index = |service: &str, operation: &str| {
+        indices
+            .get(&(service, operation))
+            .copied()
+            .ok_or(RuntimeCatalogError::Capability)
+    };
+    let mut visited = vec![usize::MAX; plans.len()];
+    let mut pending = Vec::new();
     for (child_index, child) in plans.iter().enumerate() {
         validate_alternative_sets(child)?;
-        ancestors.fill(false);
-        *ancestors
-            .get_mut(child_index)
-            .ok_or(RuntimeCatalogError::Bounds)? = true;
-        for _ in 0..plans.len() {
-            let mut changed = false;
-            for (index, plan) in plans.iter().enumerate() {
-                if !ancestors
-                    .get(index)
-                    .copied()
-                    .ok_or(RuntimeCatalogError::Bounds)?
-                {
-                    continue;
-                }
-                for binding in plan.bindings().iter().chain(
-                    plan.branches()
-                        .iter()
-                        .flat_map(|branch| branch.bindings.iter()),
-                ) {
-                    producers(&binding.source).try_for_each(|(service, operation)| {
-                        let parent = parent_index(plans, service, operation)?;
-                        let ancestor = ancestors
-                            .get_mut(parent)
-                            .ok_or(RuntimeCatalogError::Bounds)?;
-                        if !*ancestor {
-                            *ancestor = true;
-                            changed = true;
-                        }
-                        Ok::<_, RuntimeCatalogError>(())
-                    })?;
-                }
-            }
-            if !changed {
-                break;
-            }
-        }
         for binding in child.bindings().iter().chain(
             child
                 .branches()
@@ -56,7 +36,14 @@ pub(super) fn validate(plans: &[CallablePlan<'_>]) -> Result<(), RuntimeCatalogE
                 .flat_map(|branch| branch.bindings.iter()),
         ) {
             if let BindingSource::Alternatives(alternatives) = base(&binding.source) {
-                validate_alternatives(plans, child_index, child, binding, alternatives)?;
+                validate_alternatives(
+                    plans,
+                    child_index,
+                    child,
+                    binding,
+                    alternatives,
+                    &parent_index,
+                )?;
                 continue;
             }
             let (service, operation, source, path) = match base(&binding.source) {
@@ -91,7 +78,7 @@ pub(super) fn validate(plans: &[CallablePlan<'_>]) -> Result<(), RuntimeCatalogE
                     branch,
                 } => {
                     let parent = plans
-                        .get(parent_index(plans, service, operation)?)
+                        .get(parent_index(service, operation)?)
                         .ok_or(RuntimeCatalogError::Capability)?;
                     if !parent
                         .branches()
@@ -107,7 +94,7 @@ pub(super) fn validate(plans: &[CallablePlan<'_>]) -> Result<(), RuntimeCatalogE
                 }
                 _ => continue,
             };
-            let index = parent_index(plans, service, operation)?;
+            let index = parent_index(service, operation)?;
             if index == child_index
                 && !matches!(
                     base(&binding.source),
@@ -162,17 +149,24 @@ pub(super) fn validate(plans: &[CallablePlan<'_>]) -> Result<(), RuntimeCatalogE
             else {
                 return Ok(());
             };
-            let index = parent_index(plans, service, operation)?;
+            let index = parent_index(service, operation)?;
             if index == child_index {
                 if !matches!(*source, ContextSource::Response | ContextSource::Request) {
                     return Err(RuntimeCatalogError::Capability);
                 }
-            } else if !ancestors
-                .get(index)
-                .copied()
-                .ok_or(RuntimeCatalogError::Bounds)?
-            {
-                return Err(RuntimeCatalogError::Capability);
+            } else {
+                if visited.get(child_index) != Some(&child_index) {
+                    mark_ancestors(
+                        plans,
+                        child_index,
+                        &parent_index,
+                        &mut visited,
+                        &mut pending,
+                    )?;
+                }
+                if visited.get(index) != Some(&child_index) {
+                    return Err(RuntimeCatalogError::Capability);
+                }
             }
             let parent = plans.get(index).ok_or(RuntimeCatalogError::Capability)?;
             require_projection(parent, *source, path)?;
@@ -184,6 +178,34 @@ pub(super) fn validate(plans: &[CallablePlan<'_>]) -> Result<(), RuntimeCatalogE
             }
             Ok(())
         })?;
+    }
+    Ok(())
+}
+
+fn mark_ancestors(
+    plans: &[CallablePlan<'_>],
+    child: usize,
+    lookup: &impl Fn(&str, &str) -> Result<usize, RuntimeCatalogError>,
+    visited: &mut [usize],
+    pending: &mut Vec<usize>,
+) -> Result<(), RuntimeCatalogError> {
+    *visited.get_mut(child).ok_or(RuntimeCatalogError::Bounds)? = child;
+    pending.push(child);
+    while let Some(next) = pending.pop() {
+        let plan = plans.get(next).ok_or(RuntimeCatalogError::Bounds)?;
+        let bindings = plan.bindings().iter().chain(
+            plan.branches()
+                .iter()
+                .flat_map(|branch| branch.bindings.iter()),
+        );
+        for (service, operation) in bindings.flat_map(|binding| producers(&binding.source)) {
+            let parent = lookup(service, operation)?;
+            let seen = visited.get_mut(parent).ok_or(RuntimeCatalogError::Bounds)?;
+            if *seen != child {
+                *seen = child;
+                pending.push(parent);
+            }
+        }
     }
     Ok(())
 }
@@ -224,17 +246,6 @@ fn base(source: &BindingSource) -> &BindingSource {
         BindingSource::Transformed { source, .. } => source,
         _ => source,
     }
-}
-
-fn parent_index(
-    plans: &[CallablePlan<'_>],
-    service: &str,
-    operation: &str,
-) -> Result<usize, RuntimeCatalogError> {
-    plans
-        .iter()
-        .position(|plan| plan.service_name() == service && plan.operation_name() == operation)
-        .ok_or(RuntimeCatalogError::Capability)
 }
 
 fn target(
@@ -303,6 +314,7 @@ fn validate_alternatives(
     child: &CallablePlan<'_>,
     binding: &crate::catalog::runtime::BindingPlan,
     alternatives: &[crate::catalog::runtime::BindingAlternativePlan],
+    lookup: &impl Fn(&str, &str) -> Result<usize, RuntimeCatalogError>,
 ) -> Result<(), RuntimeCatalogError> {
     if alternatives.is_empty() || alternatives.len() > 8 {
         return Err(RuntimeCatalogError::Capability);
@@ -321,7 +333,7 @@ fn validate_alternatives(
             {
                 return Err(RuntimeCatalogError::Capability);
             }
-            let parent_index = parent_index(plans, &alternative.service, &alternative.operation)?;
+            let parent_index = lookup(&alternative.service, &alternative.operation)?;
             if parent_index == child_index {
                 return Err(RuntimeCatalogError::Capability);
             }

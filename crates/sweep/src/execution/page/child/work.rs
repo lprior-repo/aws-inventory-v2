@@ -57,6 +57,7 @@ pub(in crate::execution::page) fn work_with_row_children(
         context.parent_plan.operation_name(),
         batch.scope.branch(),
     );
+    let leaf = producer.is_some_and(|stage| context.consumers.consumers(stage).next().is_none());
     let mut children = Vec::new();
     rows.iter().enumerate().try_for_each(|(ordinal, row)| {
         let start = children.len();
@@ -64,6 +65,9 @@ pub(in crate::execution::page) fn work_with_row_children(
             .contexts
             .get(ordinal)
             .ok_or(SweepError::Operation("discovery item context is absent"))?;
+        if leaf {
+            return observe(row, ancestry, &mut []);
+        }
         let (discovery, discovery_digest) = ancestry
             .encode_with_discriminator()
             .map_err(|_| SweepError::Operation("discovery ancestry encoding failed"))?;
@@ -146,6 +150,14 @@ fn append_candidate(
     budget: &mut PageContextBudget,
     children: &mut Vec<WorkSpec>,
 ) -> Result<(), SweepError> {
+    if context.listed_versions
+        && child.service_name() == "lambda"
+        && child.operation_name() == "ListVersionsByFunction"
+        && child.resource_emissions().len() == 1
+        && child.kind().as_str() == "AWS::Lambda::Version"
+    {
+        return Ok(());
+    }
     match child.purpose() {
         PlanPurpose::Enumeration => append_enumeration(context, child, row, budget, children),
         PlanPurpose::TagEndpoint(_) => append_tags(context, child, row, budget, children),

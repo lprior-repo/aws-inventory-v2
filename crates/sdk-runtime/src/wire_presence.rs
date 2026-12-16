@@ -1,63 +1,12 @@
 mod query_tags;
 
-use std::sync::{Arc, Mutex};
-
 use aws_smithy_runtime_api::box_error::BoxError;
-use aws_smithy_runtime_api::client::{
-    interceptors::{Intercept, context::AfterDeserializationInterceptorContextRef},
-    runtime_components::RuntimeComponents,
-};
-use aws_smithy_types::config_bag::ConfigBag;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum WireProtocol {
     Json,
     Xml,
     QueryXml,
-}
-
-#[derive(Clone, Debug)]
-pub struct WirePresence {
-    names: Arc<[String]>,
-    present: Arc<Mutex<Vec<bool>>>,
-}
-
-impl WirePresence {
-    pub fn contains(&self, member: &str) -> bool {
-        let Some(index) = self.names.iter().position(|name| name == member) else {
-            return false;
-        };
-        match self.present.lock() {
-            Ok(present) => present.get(index).copied() == Some(true),
-            Err(poisoned) => poisoned.into_inner().get(index).copied() == Some(true),
-        }
-    }
-}
-
-#[derive(Debug)]
-pub struct WirePresenceInterceptor {
-    protocol: WireProtocol,
-    names: Arc<[String]>,
-    present: Arc<Mutex<Vec<bool>>>,
-}
-
-pub fn wire_presence(
-    protocol: WireProtocol,
-    members: &[&str],
-) -> (WirePresence, WirePresenceInterceptor) {
-    let names: Arc<[String]> = members.iter().map(|name| (*name).to_owned()).collect();
-    let present = Arc::new(Mutex::new(vec![false; names.len()]));
-    (
-        WirePresence {
-            names: Arc::clone(&names),
-            present: Arc::clone(&present),
-        },
-        WirePresenceInterceptor {
-            protocol,
-            names,
-            present,
-        },
-    )
 }
 
 pub(crate) const PRESENCE_INTERCEPTOR: &str = "inventory-wire-member-presence";
@@ -84,36 +33,6 @@ pub(crate) fn scan(
         }
     }
     Ok(present)
-}
-
-impl Intercept for WirePresenceInterceptor {
-    fn name(&self) -> &'static str {
-        PRESENCE_INTERCEPTOR
-    }
-
-    fn read_after_deserialization(
-        &self,
-        context: &AfterDeserializationInterceptorContextRef<'_>,
-        _runtime_components: &RuntimeComponents,
-        _cfg: &mut ConfigBag,
-    ) -> Result<(), BoxError> {
-        let body = context
-            .response()
-            .body()
-            .bytes()
-            .map_or(&[][..], |bytes| bytes);
-        let present = scan(
-            self.protocol,
-            &self.names,
-            body,
-            context.output_or_error().is_ok(),
-        )?;
-        match self.present.lock() {
-            Ok(mut captured) => *captured = present,
-            Err(poisoned) => *poisoned.into_inner() = present,
-        }
-        Ok(())
-    }
 }
 
 fn json_members(body: &[u8], names: &[String]) -> Vec<bool> {
@@ -241,19 +160,7 @@ fn local_name_ends_result(name: &[u8]) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use super::{WireProtocol, json_members, wire_presence, xml_members};
-    use aws_smithy_runtime_api::client::interceptors::Intercept;
-    use aws_smithy_runtime_api::client::interceptors::context::{
-        AfterDeserializationInterceptorContextRef, Input, InterceptorContext, Output,
-    };
-    use aws_smithy_runtime_api::client::runtime_components::RuntimeComponentsBuilder;
-    use aws_smithy_runtime_api::http::{Response, StatusCode};
-    use aws_smithy_types::{body::SdkBody, config_bag::ConfigBag};
-    use bytes::Bytes;
-    use http_body_util::{BodyExt, StreamBody};
-    use std::error::Error;
-
-    type TestResult = Result<(), Box<dyn Error + Send + Sync>>;
+    use super::{json_members, xml_members};
 
     #[test]
     fn json_scans_only_root_members() {
@@ -347,80 +254,5 @@ mod tests {
             ),
             expected
         );
-    }
-
-    #[test]
-    fn capture_starts_absent() {
-        let (presence, _interceptor) = wire_presence(WireProtocol::Json, &["Tags"]);
-        assert!(!presence.contains("Tags"));
-    }
-
-    #[test]
-    fn query_tag_capture_uses_direct_wire_evidence_after_sdk_decoding() -> TestResult {
-        let runtime = RuntimeComponentsBuilder::for_tests()
-            .build()
-            .map_err(std::io::Error::other)?;
-        let (presence, interceptor) =
-            wire_presence(WireProtocol::QueryXml, &["Tags", "IsTruncated"]);
-        for (xml, tags, truncated) in [
-            (
-                "<Tags><member><Key>owner</Key><Value/></member></Tags><IsTruncated>false</IsTruncated>",
-                true,
-                true,
-            ),
-            (
-                "<Tags><member><Key>owner</Key><!-- > <Value/> --></member></Tags><IsTruncated>false</IsTruncated>",
-                false,
-                true,
-            ),
-            (
-                "<Tags/><!-- > <IsTruncated>false</IsTruncated> -->",
-                true,
-                false,
-            ),
-        ] {
-            let body = format!(
-                "<ListRoleTagsResponse><ListRoleTagsResult>{xml}</ListRoleTagsResult></ListRoleTagsResponse>"
-            );
-            let response = Response::new(StatusCode::try_from(200_u16)?, SdkBody::from(body));
-            let mut context = InterceptorContext::new(Input::erase(()));
-            context.set_response(response);
-            context.set_output_or_error(Ok(Output::erase(())));
-            interceptor.read_after_deserialization(
-                &AfterDeserializationInterceptorContextRef::from(&context),
-                &runtime,
-                &mut ConfigBag::base(),
-            )?;
-            crate::check_eq(presence.contains("Tags"), tags)
-                .map_err(|error| std::io::Error::other(format!("{xml} {error}")))?;
-            crate::check_eq(presence.contains("IsTruncated"), truncated)
-                .map_err(|error| std::io::Error::other(format!("{xml} {error}")))?;
-        }
-        Ok(())
-    }
-
-    #[tokio::test]
-    async fn streamed_response_presence_is_available_after_sdk_body_collection() -> TestResult {
-        let chunks = [Ok::<_, std::convert::Infallible>(http_body::Frame::data(
-            Bytes::from_static(br#"{"Tags":[]}"#),
-        ))];
-        let streaming = SdkBody::from_body_1_x(StreamBody::new(futures_util::stream::iter(chunks)));
-        let collected = streaming.collect().await?.to_bytes();
-        let response = Response::new(StatusCode::try_from(200_u16)?, SdkBody::from(collected));
-        let (presence, interceptor) = wire_presence(WireProtocol::Json, &["Tags"]);
-        let mut context = InterceptorContext::new(Input::erase(()));
-        context.set_response(response);
-        context.set_output_or_error(Ok(Output::erase(())));
-        let context = AfterDeserializationInterceptorContextRef::from(&context);
-        let runtime_components = RuntimeComponentsBuilder::for_tests()
-            .build()
-            .map_err(std::io::Error::other)?;
-        interceptor.read_after_deserialization(
-            &context,
-            &runtime_components,
-            &mut ConfigBag::base(),
-        )?;
-        crate::check_eq(presence.contains("Tags"), true)?;
-        Ok(())
     }
 }

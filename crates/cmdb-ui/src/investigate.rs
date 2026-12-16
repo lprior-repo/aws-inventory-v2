@@ -373,10 +373,7 @@ impl InvestigationPanel {
         let facts = self.record.as_ref().map_or_else(
             || self.error.clone(),
             |record| {
-                let facts = format!(
-                    "{} bytes  ·  BLAKE3 {}",
-                    record.record_bytes, record.content_hash
-                );
+                let facts = format!("{} bytes", record.record_bytes);
                 let facts = if record.value.is_none() {
                     format!("{facts}  ·  Value detail limited to 256 KiB")
                 } else {

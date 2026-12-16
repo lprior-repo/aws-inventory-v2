@@ -111,17 +111,23 @@ fn check_length(
 }
 
 fn append_rows(parts: &mut PageParts, next: PageParts) -> Result<(), SweepError> {
-    parts.observations.try_reserve(next.observations.len())?;
-    parts.references.try_reserve(next.references.len())?;
-    parts.tags.try_reserve(next.tags.len())?;
-    parts.children.try_reserve(next.children.len())?;
-    parts.observations.extend(next.observations);
-    parts.references.extend(next.references);
-    parts.tags.extend(next.tags);
-    parts.children.extend(next.children);
+    merge(&mut parts.observations, next.observations)?;
+    merge(&mut parts.references, next.references)?;
+    merge(&mut parts.tags, next.tags)?;
+    merge(&mut parts.children, next.children)?;
     parts.skipped_child_requests = parts
         .skipped_child_requests
         .saturating_add(next.skipped_child_requests);
+    Ok(())
+}
+
+fn merge<T>(target: &mut Vec<T>, source: Vec<T>) -> Result<(), SweepError> {
+    if target.is_empty() {
+        *target = source;
+    } else if !source.is_empty() {
+        target.try_reserve(source.len())?;
+        target.extend(source);
+    }
     Ok(())
 }
 

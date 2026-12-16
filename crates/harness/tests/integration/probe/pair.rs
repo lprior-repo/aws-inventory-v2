@@ -12,7 +12,7 @@ async fn given_bound_parent_row_when_pair_is_probed_then_sdk_normalizes_null_and
 -> TestResult {
     let bytes = super::catalog::apprunner_compare_catalog()?;
     let catalog = RuntimeCatalog::from_bytes(&bytes)?;
-    inventory_sweep::validate_sdk_catalog(&catalog)?;
+
     let server = Server::new().await?;
     let test_context = Context::new(&server)?;
     let sdk_context = test_context.sdk_context().await?;

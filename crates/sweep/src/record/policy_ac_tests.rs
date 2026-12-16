@@ -67,8 +67,7 @@ async fn sdk_request(
     body: &Json,
 ) -> TestResult<SdkPage> {
     let mut replay = SdkReplay::new([replay_response(plan, body)?]).await?;
-    let context = replay
-        .context("us-east-1", plan.service_name(), plan.operation_name())
+    let context = replay.context("us-east-1")
         .await?
         .with_exclusions(plan.excluded_members());
     let page = invoke(
@@ -214,8 +213,7 @@ async fn consume_root_case(
         replay_response(plan, &invalid_body)?,
     ];
     let mut replay = SdkReplay::new(responses).await?;
-    let context = replay
-        .context("us-east-1", service, operation)
+    let context = replay.context("us-east-1")
         .await?
         .with_exclusions(plan.excluded_members());
     let base = crate::input::root_bindings(plan, None, None)?;

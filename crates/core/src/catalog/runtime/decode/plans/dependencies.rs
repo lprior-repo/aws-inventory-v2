@@ -1,9 +1,112 @@
 use super::{CallablePlan, RuntimeCatalogError};
 use crate::catalog::runtime::{
     BindingPlan, BindingSource, ContextSource, Emission, IdentityBranchPlan, IdentityChoicePlan,
-    IdentityFieldPlan, IdentityLeafPlan, IdentityPredicatePlan, PlanPurpose,
+    IdentityFieldPlan, IdentityLeafPlan, IdentityPart, IdentityPlan, IdentityPredicatePlan,
+    ItemPlan, KindNamePath, PlanPurpose, SelectionKind,
 };
 use crate::record::FieldId;
+
+impl CallablePlan<'_> {
+    pub(in crate::catalog::runtime) fn is_detail_of(
+        &self,
+        parent: &Self,
+        name: Option<&KindNamePath>,
+    ) -> bool {
+        let op = self.operation_name();
+        if !(op.starts_with("Get") || op.starts_with("Describe"))
+            || !resource(self)
+            || !resource(parent)
+            || self.service_name() != parent.service_name()
+            || self.scope() != parent.scope()
+            || self.kind() != parent.kind()
+            || self.classification().is_some()
+            || parent.classification().is_some()
+            || !self.branches().is_empty()
+            || !parent.branches().is_empty()
+            || self.resource_emissions().len() != 1
+            || !self.pagination().tokens.is_empty()
+            || !self
+                .bindings()
+                .iter()
+                .all(|binding| matches!(binding.source, BindingSource::Operation { .. }))
+            || !self.has_exclusive_skip_bindings(parent, None)
+            || !self.single_record()
+        {
+            return false;
+        }
+        let bound = |path: &[FieldId]| {
+            self.bindings().iter().any(|binding| {
+                matches!(&binding.source, BindingSource::Operation { path: source, .. }
+                    if source.as_ref() == path)
+            })
+        };
+        match (parent.identity(), self.identity()) {
+            (IdentityPlan::Key(paths), IdentityPlan::Key(_)) => {
+                (self.identity() == parent.identity() || echoes_key(self, parent))
+                    && !paths.is_empty()
+                    && paths.iter().all(|path| bound(path))
+            }
+            (IdentityPlan::Arn(path), IdentityPlan::Arn(_)) => {
+                bound(path)
+                    || (self.identity() == parent.identity()
+                        && (name.is_some_and(|name| bound(&name.path))
+                            || self.bound_resource_name(parent)))
+            }
+            (IdentityPlan::Template(parts), IdentityPlan::Arn(_)) => {
+                arn_domain(parent.identity())
+                    && parts
+                        .iter()
+                        .any(|part| matches!(part, IdentityPart::Field(_)))
+                    && parts.iter().all(|part| match part {
+                        IdentityPart::Field(path) => bound(path),
+                        _ => true,
+                    })
+            }
+            _ => false,
+        }
+    }
+
+    fn bound_resource_name(&self, parent: &Self) -> bool {
+        let name = match (
+            self.service_name(),
+            parent.operation_name(),
+            self.operation_name(),
+        ) {
+            ("lambda", "ListFunctions", "GetFunctionConfiguration") => "FunctionName",
+            ("iam", "ListRoles", "GetRole") => "RoleName",
+            ("iam", "ListUsers", "GetUser") => "UserName",
+            ("iam", "ListInstanceProfiles", "GetInstanceProfile") => "InstanceProfileName",
+            _ => return false,
+        };
+        let [binding] = self.bindings() else {
+            return false;
+        };
+        let BindingSource::Operation { path, .. } = &binding.source else {
+            return false;
+        };
+        matches!(path.as_ref(), [field] if binding.path == *path
+            && self.service().field_name(*field).ok() == Some(name))
+    }
+
+    fn single_record(&self) -> bool {
+        match self.items() {
+            ItemPlan::Root
+            | ItemPlan::Select {
+                kind: SelectionKind::Structure,
+                ..
+            } => true,
+            ItemPlan::Path(path) => {
+                self.operation()
+                    .output()
+                    .ok()
+                    .and_then(|output| super::tags::resolve(self.service(), output, path).ok())
+                    .and_then(|target| super::tags::target_kind(self.service(), target).ok())
+                    == Some("structure")
+            }
+            _ => false,
+        }
+    }
+}
 
 pub(super) fn validate(plans: &mut [CallablePlan<'_>]) -> Result<(), RuntimeCatalogError> {
     super::tag_endpoint::validate_parents(plans)?;

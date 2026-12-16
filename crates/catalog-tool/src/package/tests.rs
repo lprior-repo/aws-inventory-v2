@@ -389,9 +389,9 @@ fn executable_modes_survive_packaging_and_manifest_guided_repack() -> TestResult
     let source = fixture.path().join("source");
     fs::create_dir_all(source.join("scripts"))?;
     fs::write(source.join("README.md"), "documentation\n")?;
-    fs::write(source.join("scripts/regenerate-sdk.sh"), "#!/bin/sh\n")?;
+    fs::write(source.join("scripts/test-all.sh"), "#!/bin/sh\n")?;
     fs::set_permissions(
-        source.join("scripts/regenerate-sdk.sh"),
+        source.join("scripts/test-all.sh"),
         fs::Permissions::from_mode(0o755),
     )?;
     let destination = fixture.path().join("source.zip");
@@ -408,7 +408,7 @@ fn executable_modes_survive_packaging_and_manifest_guided_repack() -> TestResult
     );
     assert_eq!(
         archive
-            .by_name(&format!("{PREFIX}scripts/regenerate-sdk.sh"))?
+            .by_name(&format!("{PREFIX}scripts/test-all.sh"))?
             .unix_mode()
             .ok_or("script zip mode missing")?
             & 0o777,

@@ -14,12 +14,13 @@ pub(super) async fn reconcile(
     store: &PgStore,
     tx: &mut Transaction<'_, Postgres>,
     changed: &[&ResourceKey],
+    unchanged: &[Vec<u8>],
     pending: &mut outbox::Pending,
 ) -> Result<u64, StoreError> {
     if changed.is_empty() || !guard::has_related_rows(tx, changed).await? {
         return Ok(0);
     }
-    selection::begin(tx, changed).await?;
+    selection::begin(tx, changed, unchanged).await?;
     let mut after = None;
     loop {
         let mut rows = selection::next(tx, after.as_ref()).await?;

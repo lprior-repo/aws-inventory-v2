@@ -118,7 +118,6 @@ async fn execute(
     )?;
     let base = input::root_bindings(plan, account, Some(&region))?;
     call::Call {
-        #[cfg(not(feature = "sdk-clients"))]
         services: context.services.as_ref(),
         context: context.client,
         executor: context.executor,

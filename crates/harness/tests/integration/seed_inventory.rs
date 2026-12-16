@@ -138,17 +138,18 @@ const FIXTURES: [Fixture; 17] = [
 ];
 
 #[test]
-fn native_seed_operations_are_present_in_checked_dispatch() -> TestResult {
+fn native_seed_operations_are_present_in_catalog() -> TestResult {
+    let bytes = std::fs::read(runtime::catalog_path())?;
+    let catalog = inventory_core::catalog::Catalog::borrow(&bytes)?;
     for fixture in FIXTURES {
         for step in (fixture.build)()?.steps() {
-            assert!(
-                inventory_sdk_services_harness::supports(&step.service, &step.operation)
-                    || inventory_sdk_services::supports(&step.service, &step.operation),
-                "{} requires {}.{}",
-                fixture.name,
-                step.service,
-                step.operation,
-            );
+            if !inventory_wire::supports(catalog, &step.service, &step.operation) {
+                return Err(format!(
+                    "{} requires missing catalog operation {}.{}",
+                    fixture.name, step.service, step.operation
+                )
+                .into());
+            }
         }
     }
     Ok(())

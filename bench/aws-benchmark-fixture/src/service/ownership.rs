@@ -38,28 +38,7 @@ impl Service<'_> {
     ) -> Result<Existing, CallError> {
         let arn = self.arn(name);
         let owned = match self.kind {
-            Kind::Sfn => call(
-                self.stop,
-                Some(&self.tags),
-                "sfn:ListTagsForResource",
-                Retry::Read,
-                || {
-                    self.aws
-                        .sfn
-                        .list_tags_for_resource()
-                        .resource_arn(&arn)
-                        .send()
-                },
-            )
-            .await
-            .map(|out| {
-                owns(
-                    out.tags()
-                        .iter()
-                        .filter_map(|tag| tag.key().zip(tag.value())),
-                    &self.plan.id,
-                )
-            })?,
+            Kind::Sfn => self.sfn_ownership(stop, &arn).await?,
             Kind::Lambda => self.lambda_ownership(stop, &arn).await?,
             Kind::Ddb => self.table_ownership(&arn, may_be_propagating).await?,
             Kind::Rules => call(
@@ -98,6 +77,44 @@ impl Service<'_> {
             Err(error) if error.is_missing() => Ok(None),
             Err(error) => Err(error.into()),
         }
+    }
+
+    async fn sfn_ownership(
+        &self,
+        stop: &CancellationToken,
+        arn: &str,
+    ) -> Result<Option<Existing>, CallError> {
+        let out = call(
+            stop,
+            Some(&self.tags),
+            "sfn:ListTagsForResource",
+            Retry::Read,
+            || {
+                self.aws
+                    .sfn
+                    .list_tags_for_resource()
+                    .resource_arn(arn)
+                    .send()
+            },
+        )
+        .await?;
+        if out.tags().is_empty() {
+            call(stop, None, "sfn:DescribeStateMachine", Retry::Read, || {
+                self.aws
+                    .sfn
+                    .describe_state_machine()
+                    .state_machine_arn(arn)
+                    .send()
+            })
+            .await?;
+            return Ok(None);
+        }
+        Ok(owns(
+            out.tags()
+                .iter()
+                .filter_map(|tag| tag.key().zip(tag.value())),
+            &self.plan.id,
+        ))
     }
 
     async fn lambda_ownership(

@@ -1,8 +1,5 @@
-use std::any::{Any, TypeId};
 use std::collections::{HashMap, HashSet};
-mod client;
 mod send;
-use client::{Claim, ClientCell};
 pub use send::WireResponse;
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::Duration;
@@ -23,14 +20,6 @@ use crate::transport::CappedHttpClient;
 
 pub const DEFAULT_MAX_BODY_BYTES: usize = inventory_core::record::MAX_RECORD_BYTES;
 
-#[derive(Clone, Debug, Eq, Hash, PartialEq)]
-struct ClientCacheKey {
-    service: &'static str,
-    client_type: TypeId,
-    region: Arc<Region>,
-    endpoint_url: Option<Arc<str>>,
-    max_body_bytes: usize,
-}
 type RegionalConfigs = HashMap<usize, Arc<OnceLock<Regional>>>;
 
 struct Regional {
@@ -56,7 +45,6 @@ pub struct ContextOptions {
     pub region: Region,
     pub endpoint_url: Option<String>,
     pub credentials_provider: SharedCredentialsProvider,
-    pub credential_scope: String,
     pub timeout: Duration,
     pub max_body_bytes: usize,
     pub cancellation: CancellationToken,
@@ -90,7 +78,6 @@ struct Shared {
     credentials_provider: SharedCredentialsProvider,
     timeout: Duration,
     cancellation: CancellationToken,
-    sdk_clients: Mutex<HashMap<ClientCacheKey, Arc<ClientCell>>>,
     scoped_configs: Mutex<ScopedConfigCache>,
 }
 
@@ -155,7 +142,6 @@ impl Context {
             credentials_provider: options.credentials_provider,
             timeout: options.timeout,
             cancellation: options.cancellation,
-            sdk_clients: Mutex::new(HashMap::new()),
             scoped_configs: Mutex::default(),
         });
         Ok(Self {
@@ -184,13 +170,6 @@ impl Context {
             .or(self.base_endpoint_url.as_deref())
     }
 
-    fn endpoint_url_arc(&self) -> Option<Arc<str>> {
-        self.scoped_endpoint_url
-            .as_ref()
-            .or(self.base_endpoint_url.as_ref())
-            .map(Arc::clone)
-    }
-
     pub fn timeout(&self) -> Duration {
         self.shared.timeout
     }
@@ -216,107 +195,6 @@ impl Context {
 
     pub fn credentials_provider(&self) -> SharedCredentialsProvider {
         self.shared.credentials_provider.clone()
-    }
-
-    pub fn sdk_client<T>(
-        &self,
-        service: &'static str,
-        http_body_limit: usize,
-        build: impl FnOnce() -> T,
-    ) -> Result<T, SdkServiceError>
-    where
-        T: Clone + Send + Sync + 'static,
-    {
-        if http_body_limit != self.max_body_bytes {
-            return Err(SdkServiceError::internal(
-                "SDK client body limit does not match its context",
-            ));
-        }
-        let key = ClientCacheKey {
-            service,
-            client_type: TypeId::of::<T>(),
-            region: Arc::clone(&self.region),
-            endpoint_url: self.endpoint_url_arc(),
-            max_body_bytes: http_body_limit,
-        };
-        let cell = self.client_cell(key)?;
-        match cell.claim(false)? {
-            Claim::Cached(client) => Ok(client),
-            Claim::Leader(guard) => guard.publish(build()),
-            Claim::Waiter(_) => Err(SdkServiceError::internal(
-                "unexpected asynchronous client waiter",
-            )),
-        }
-    }
-
-    fn client_cell(&self, key: ClientCacheKey) -> Result<Arc<ClientCell>, SdkServiceError> {
-        let mut clients = self
-            .shared
-            .sdk_clients
-            .lock()
-            .map_err(|_| SdkServiceError::internal("SDK client cache is unavailable"))?;
-        Ok(Arc::clone(clients.entry(key).or_default()))
-    }
-
-    pub async fn sdk_client_with_reloader<T, Build, Fut, Reload>(
-        &self,
-        service: &'static str,
-        http_body_limit: usize,
-        build: Build,
-    ) -> Result<T, SdkServiceError>
-    where
-        T: Clone + Send + Sync + 'static,
-        Build: FnOnce() -> Fut,
-        Fut: Future<Output = Result<(T, Reload), SdkServiceError>>,
-        Reload: Future<Output = ()> + Send + 'static,
-    {
-        if http_body_limit != self.max_body_bytes {
-            return Err(SdkServiceError::internal(
-                "SDK client body limit does not match its context",
-            ));
-        }
-        if self.endpoint_url().is_some() {
-            return Err(SdkServiceError::internal(
-                "endpoint discovery cannot be enabled with an endpoint override",
-            ));
-        }
-        let key = ClientCacheKey {
-            service,
-            client_type: TypeId::of::<T>(),
-            region: Arc::clone(&self.region),
-            endpoint_url: None,
-            max_body_bytes: http_body_limit,
-        };
-        let cell = self.client_cell(key)?;
-        loop {
-            match cell.claim(true)? {
-                Claim::Cached(client) => return Ok(client),
-                Claim::Waiter(mut ready) => tokio::select! {
-                    () = self.cancellation().cancelled() => return Err(SdkServiceError::from_api_error(ApiError::Cancelled)),
-                    result = ready.changed() => result.map_err(|_| SdkServiceError::internal("SDK client cache flight closed"))?,
-                },
-                Claim::Leader(guard) => {
-                    let (client, reloader) = self.await_sdk(build()).await?;
-                    let client = guard.publish(client)?;
-                    tokio::spawn(reloader);
-                    return Ok(client);
-                }
-            }
-        }
-    }
-
-    pub fn with_scope(&self, region: Region, endpoint_url: Option<String>) -> Self {
-        let sdk_config = self.sdk_config.to_builder().region(region.clone()).build();
-        Self {
-            shared: self.shared.clone(),
-            sdk_config: Arc::new(sdk_config),
-            connector: self.connector.clone(),
-            region: Arc::new(region),
-            base_endpoint_url: self.base_endpoint_url.clone(),
-            scoped_endpoint_url: endpoint_url.map(Arc::from),
-            max_body_bytes: self.max_body_bytes,
-            exclusions: self.exclusions,
-        }
     }
 
     /// Reuses regional SDK transport configuration for identical sweep call scopes.

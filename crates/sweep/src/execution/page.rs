@@ -139,6 +139,36 @@ async fn stage_lease(
             detail: None,
         };
     }
+    if plan.service_name() == "sfn"
+        && context
+            .evidence
+            .excludes_aliases(&lease, context.bootstrap.executor)
+            .await
+    {
+        context.bootstrap.metrics.skipped_children(1);
+        tracing::trace!(target: "inventory_timing", kind = "derived_empty",
+            service = plan.service_name(), operation = plan.operation_name(),
+            region = lease.scope().region().as_str(), reason = "no_state_machine_version");
+        return PageStage::Finalize {
+            outcome: StoredOutcome::Complete,
+            detail: Some("No published version in complete ListStateMachineVersions inventory"),
+        };
+    }
+    if plan.service_name() == "lambda"
+        && let Some(versions) = &context.lambda_versions
+        && versions
+            .excludes_provisioned(&lease, context.bootstrap.executor)
+            .await
+    {
+        context.bootstrap.metrics.skipped_children(1);
+        tracing::trace!(target: "inventory_timing", kind = "derived_empty",
+            service = plan.service_name(), operation = plan.operation_name(),
+            region = lease.scope().region().as_str(), reason = "no_published_version");
+        return PageStage::Finalize {
+            outcome: StoredOutcome::Complete,
+            detail: Some("No published version in complete regional ListFunctions inventory"),
+        };
+    }
     let prepare_start = trace_start.map(|_| std::time::Instant::now());
     let prepared = match preparation::prepare(context, &lease, plan, cursor).await {
         Ok(prepared) => prepared,
@@ -148,6 +178,38 @@ async fn stage_lease(
                 output_shape: output_shape(plan).map(str::to_owned),
             };
         }
+    };
+    let setup = if let Some(record) = context.evidence.take(&lease, plan) {
+        let request = PageRequest {
+            record: prepared.base.clone(),
+            region: prepared.region.clone(),
+        };
+        let response = call::DecodedResponse {
+            record,
+            headers: http::HeaderMap::new(),
+            http_version: None,
+        };
+        let stage = stage_response(context, lease.clone(), keep, setup, response, request).await;
+        if matches!(&stage, PageStage::Commit { commit, rows: 1, .. } if commit.done
+            && commit.observations.first().is_some_and(|o| lease.scope().parent().is_some_and(|p| p.id == o.key().id)))
+        {
+            context.bootstrap.metrics.skipped_children(1);
+            tracing::trace!(target: "inventory_timing", kind = "listed_batch",
+                service = plan.service_name(), operation = plan.operation_name(),
+                region = lease.scope().region().as_str());
+            return stage;
+        }
+        match preflight(context, &lease) {
+            Ok(setup) => setup,
+            Err(error) => {
+                return PageStage::Failure {
+                    error,
+                    output_shape: None,
+                };
+            }
+        }
+    } else {
+        setup
     };
     let prepared_at = trace_start.map(|_| std::time::Instant::now());
     let ticket = match context.bootstrap.config.endpoint {
@@ -206,7 +268,19 @@ async fn admit<'gate>(
     lease: &WorkLease,
 ) -> dispatch::Ticket<'gate> {
     let region = lease.scope().region();
-    let lane = if lease.token().is_some() || !lease.context().is_empty() {
+    let lane = if lease.token().is_some() {
+        dispatch::Lane::Continuation
+    } else if !lease.context().is_empty()
+        || (context.page_slots.is_none()
+            && crate::cold_start_cost(
+                plan,
+                super::downstream_count(plan, lease.scope().branch(), &context.consumers),
+            ) >= context
+                .lead_floor
+                .get()
+                .copied()
+                .unwrap_or(crate::cold_start::COLD_START_PRIORITY_THRESHOLD))
+    {
         dispatch::Lane::Lead
     } else if matches!(region, Region::Global) || region.as_str() == context.bootstrap.home.as_str()
     {
@@ -319,8 +393,7 @@ async fn execute_page(
                     &prepared.endpoint,
                     context.bootstrap.config.endpoint.as_deref(),
                 ),
-            )
-            {
+            ) {
                 context
                     .bootstrap
                     .metrics
@@ -430,6 +503,9 @@ async fn stage_response(
 ) -> PageStage {
     let assembly = assembly_context(context);
     let plan = setup.plan;
+    context
+        .evidence
+        .check_versions(&lease, plan, &response.record);
     let parts = match assembly::prepare(
         &assembly,
         &lease,
@@ -512,6 +588,14 @@ pub(super) async fn commit_stage(
     stage: PageStage,
     lease: WorkLease,
 ) -> Result<Paged, SweepError> {
+    let pending = context.evidence.pending(&lease, &stage);
+    if let Some(versions) = &context.lambda_versions
+        && lease.scope().service().as_str() == "lambda"
+        && lease.scope().operation().as_str() == "ListFunctions"
+        && !matches!(&stage, PageStage::Commit { .. })
+    {
+        versions.finish(lease.scope().region(), false);
+    }
     match stage {
         PageStage::Commit {
             mut commit,
@@ -520,12 +604,39 @@ pub(super) async fn commit_stage(
             skipped,
         } => {
             commit.lease = lease;
-            commit_page(context, *commit, keep, rows, skipped).await
+            let result = commit_page(context, *commit, keep, rows, skipped).await;
+            if let Some(signal) = pending {
+                signal.send_replace(Some(
+                    result
+                        .as_ref()
+                        .is_ok_and(|page| page.summary.outcomes.complete == 1),
+                ));
+            }
+            result
         }
         PageStage::Finalize { outcome, detail } => settled(
             context.bootstrap.metrics,
             finalize(context.store, lease, outcome, detail).await,
         ),
+        PageStage::Failure {
+            error: SweepError::Api(inventory_engine::limiter::ApiError::RetryExhausted { kind, .. }),
+            ..
+        } if lease.generation() == 1 && !context.bootstrap.executor.is_cancelled() => {
+            let scope = lease.scope();
+            tracing::trace!(target: "inventory_sched", kind = "scope_recovery",
+                service = scope.service().as_str(), operation = scope.operation().as_str(),
+                region = scope.region().as_str(), reason = ?kind);
+            match context.store.release_lease(lease).await {
+                Ok(()) => Ok(Paged::committed(
+                    SweepSummary::default(),
+                    None,
+                    false,
+                    false,
+                )),
+                Err(StoreError::StaleLease) => Ok(Paged::last(SweepSummary::default())),
+                Err(error) => Err(SweepError::Store(error)),
+            }
+        }
         PageStage::Failure {
             error,
             output_shape,
@@ -565,16 +676,39 @@ async fn commit_page(
     let done = commit.done;
     let children = !commit.children.is_empty();
     let started = std::time::Instant::now();
-    let traced = tracing::enabled!(target: "inventory_timing", tracing::Level::TRACE)
-        .then(|| commit.lease.clone());
-    let scheduled = tracing::enabled!(target: "inventory_sched", tracing::Level::TRACE)
-        .then(|| commit.lease.clone());
+    let traced = (tracing::enabled!(target: "inventory_timing", tracing::Level::TRACE)
+        || tracing::enabled!(target: "inventory_sched", tracing::Level::TRACE))
+    .then(|| commit.lease.clone());
+    let batch = context.evidence.collect(&commit);
+    let listing = context
+        .lambda_versions
+        .as_ref()
+        .zip(context.bulk_lambda)
+        .filter(|_| {
+            commit.lease.scope().service().as_str() == "lambda"
+                && commit.lease.scope().operation().as_str() == "ListFunctions"
+        })
+        .map(|(versions, field)| {
+            versions.record(&commit, field);
+            (versions, commit.lease.scope().region().clone())
+        });
     let result = store_commit(context, commit, keep).await;
+    if let Some(rows) = batch
+        && result.as_ref().is_ok_and(|(page, _)| !page.repeated_token)
+    {
+        context.evidence.publish(rows);
+    }
+    if let Some((versions, region)) = listing {
+        let committed = result.as_ref().is_ok_and(|(page, _)| !page.repeated_token);
+        if done || !committed {
+            versions.finish(&region, done && committed);
+        }
+    }
     // A page that has a successor but comes back without a retained lease
     // returns to the durable queue and waits for a later claim. Record whether
     // this side asked to keep it, so a lost continuation can be told apart
     // from one that was never requested.
-    if let (Some(lease), Ok((committed, None))) = (&scheduled, &result)
+    if let (Some(lease), Ok((committed, None))) = (&traced, &result)
         && !done
     {
         let scope = lease.scope();

@@ -1,6 +1,7 @@
 use crate::kind_map::source::operation;
 use crate::kind_map::{
-    CfnMapping, MappingSource, RelationMapping, RelationPath, RelationSource, RelationTarget,
+    AdditionalEmissionMapping, CfnMapping, MappingSource, RelationMapping, RelationPath,
+    RelationSource, RelationTarget,
 };
 
 pub(super) const SOURCE: MappingSource<'static> = MappingSource {
@@ -28,6 +29,12 @@ pub(super) const SOURCE: MappingSource<'static> = MappingSource {
             "AWS::ApiOnly::LambdaProvisionedConcurrencyConfig",
         ),
     ],
+    additional_emissions: &[AdditionalEmissionMapping {
+        service: "lambda",
+        operation: "ListFunctions",
+        emitter_key: "function_versions",
+        kind: "AWS::Lambda::Version",
+    }],
     relations: &[
         RelationMapping {
             source_kind: "AWS::Lambda::Function",

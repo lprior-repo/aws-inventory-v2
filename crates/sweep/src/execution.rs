@@ -9,6 +9,8 @@ use draining::*;
 mod slice;
 use slice::SliceBudget;
 pub(crate) mod discovery;
+mod evidence;
+mod lambda;
 pub(crate) mod page;
 mod quota;
 pub use quota::AccountQuotaState;
@@ -52,68 +54,8 @@ const DEFAULT_IDLE_TIMEOUT: Duration = Duration::from_secs(90);
 const DEFAULT_POOL_IDLE_PER_HOST: usize = usize::MAX;
 const DEFAULT_RESPONSE_BODY_LIMIT: usize = 8_388_608;
 const MAX_RESPONSE_BODY_LIMIT: usize = 64 * 1_048_576;
-/// Validate the field registry and generated SDK coverage before creating clients.
-pub fn validate_sdk_catalog(catalog: &RuntimeCatalog<'_>) -> Result<(), SweepError> {
-    validate_sdk_plans(catalog, catalog.plans())
-}
-
-pub(crate) fn validate_sdk_plans<'plan, 'catalog>(
-    catalog: &RuntimeCatalog<'catalog>,
-    plans: impl IntoIterator<Item = &'plan CallablePlan<'catalog>>,
-) -> Result<(), SweepError>
-where
-    'catalog: 'plan,
-{
-    validate_field_registry(catalog)?;
-    for plan in plans {
-        validate_sdk_operation(catalog, plan.service_name(), plan.operation_name())?;
-    }
-    Ok(())
-}
-
-pub(crate) fn validate_sdk_plan(
-    catalog: &RuntimeCatalog<'_>,
-    plan: &CallablePlan<'_>,
-) -> Result<(), SweepError> {
-    validate_field_registry(catalog)?;
-    validate_sdk_operation(catalog, plan.service_name(), plan.operation_name())
-}
-
-fn validate_field_registry(catalog: &RuntimeCatalog<'_>) -> Result<(), SweepError> {
-    #[cfg(feature = "sdk-clients")]
-    if catalog.catalog().field_registry_digest() != inventory_sdk_services::FIELD_REGISTRY_DIGEST {
-        return Err(SweepError::InvalidConfig(
-            "runtime catalog and generated AWS SDK field registries do not match",
-        ));
-    }
-    #[cfg(not(feature = "sdk-clients"))]
-    let _ = catalog;
-    Ok(())
-}
-
-fn validate_sdk_operation(
-    catalog: &RuntimeCatalog<'_>,
-    service: &str,
-    operation: &str,
-) -> Result<(), SweepError> {
-    #[cfg(feature = "sdk-clients")]
-    let supported = inventory_sdk_services::supports(service, operation);
-    #[cfg(not(feature = "sdk-clients"))]
-    let supported = catalog.lookup(service, operation).is_some();
-    if !supported {
-        return Err(SweepError::MissingSdkOperation {
-            service: service.to_owned(),
-            operation: operation.to_owned(),
-        });
-    }
-    #[cfg(feature = "sdk-clients")]
-    let _ = catalog;
-    Ok(())
-}
-
 pub(super) struct BootstrapContext<'a, 'catalog, C: CredentialSource> {
     pub catalog: &'a RuntimeCatalog<'catalog>,
-    #[cfg(not(feature = "sdk-clients"))]
     pub services: std::sync::Arc<inventory_wire::Services<'catalog>>,
     pub client: &'a Context,
     pub executor: &'a ApiExecutor,
@@ -134,6 +76,10 @@ pub(super) struct RuntimeContext<'a, 'catalog, C: CredentialSource, S: Inventory
     pub lease_ms: i64,
     pub endpoints: discovery::EndpointCache,
     pub consumers: page::consumer_index::ConsumerIndexRef<'a, 'catalog>,
+    bulk_lambda: Option<inventory_core::record::FieldId>,
+    lambda_versions: Option<lambda::Versions>,
+    evidence: evidence::Evidence,
+    lead_floor: std::sync::OnceLock<u64>,
     page_slots: Option<&'a shared::PageSlots>,
     pub progress: &'a crate::control::Progress,
 }
@@ -183,8 +129,6 @@ pub async fn resolve_account(
     config: &SweepConfig,
     credentials: &impl CredentialSource,
 ) -> Result<AccountId, SweepError> {
-    validate_sdk_catalog(catalog)?;
-    #[cfg(not(feature = "sdk-clients"))]
     let services = std::sync::Arc::new(
         inventory_wire::Services::from_runtime(catalog)
             .map_err(|_| SweepError::Operation("wire service catalog could not be initialized"))?,
@@ -195,10 +139,7 @@ pub async fn resolve_account(
         tokio_util::sync::CancellationToken::new(),
     )
     .await?;
-    #[cfg(not(feature = "sdk-clients"))]
     let bootstrap = runtime.bootstrap(catalog, config, credentials, &services);
-    #[cfg(feature = "sdk-clients")]
-    let bootstrap = runtime.bootstrap(catalog, config, credentials);
     bootstrap_account(&bootstrap).await
 }
 

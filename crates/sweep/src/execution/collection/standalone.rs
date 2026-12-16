@@ -1,11 +1,8 @@
 use super::*;
 use tokio_util::sync::CancellationToken;
 
-/// SDK compatibility must be checked before requesting credentials or
-/// dispatching discovery. The proof borrows the selected catalog itself.
 pub struct BootstrapCatalog<'a, 'catalog> {
     catalog: &'a RuntimeCatalog<'catalog>,
-    #[cfg(not(feature = "sdk-clients"))]
     services: std::sync::Arc<inventory_wire::Services<'catalog>>,
     catalog_loaded_ms: u64,
     started: Instant,
@@ -17,15 +14,13 @@ impl<'a, 'catalog> BootstrapCatalog<'a, 'catalog> {
         catalog_loaded_ms: u64,
     ) -> Result<Self, SweepError> {
         let started = Instant::now();
-        validate_sdk_catalog(catalog)?;
-        #[cfg(not(feature = "sdk-clients"))]
         let services = std::sync::Arc::new(
-            inventory_wire::Services::from_runtime(catalog)
-                .map_err(|_| SweepError::Operation("wire service catalog could not be initialized"))?,
+            inventory_wire::Services::from_runtime(catalog).map_err(|_| {
+                SweepError::Operation("wire service catalog could not be initialized")
+            })?,
         );
         Ok(Self {
             catalog,
-            #[cfg(not(feature = "sdk-clients"))]
             services,
             catalog_loaded_ms,
             started,
@@ -37,7 +32,6 @@ impl<'a, 'catalog> BootstrapCatalog<'a, 'catalog> {
 /// cancellation token used for discovery. Consumed when collection starts.
 pub struct PreparedSweep<'a, 'catalog, C: CredentialSource> {
     catalog: &'a RuntimeCatalog<'catalog>,
-    #[cfg(not(feature = "sdk-clients"))]
     services: std::sync::Arc<inventory_wire::Services<'catalog>>,
     config: SweepConfig,
     credentials: &'a C,
@@ -48,6 +42,8 @@ pub struct PreparedSweep<'a, 'catalog, C: CredentialSource> {
     account: AccountId,
     regions: Vec<Region>,
     page_slots: Option<shared::PageSlots>,
+    bulk_lambda: Option<inventory_core::record::FieldId>,
+    listed_identities: Option<&'a [String]>,
 }
 
 impl<'a, 'catalog, C: CredentialSource> PreparedSweep<'a, 'catalog, C> {
@@ -72,7 +68,6 @@ impl<'a, 'catalog, C: CredentialSource> PreparedSweep<'a, 'catalog, C> {
     ) -> Result<Self, SweepError> {
         let BootstrapCatalog {
             catalog,
-            #[cfg(not(feature = "sdk-clients"))]
             services,
             catalog_loaded_ms,
             started,
@@ -90,14 +85,10 @@ impl<'a, 'catalog, C: CredentialSource> PreparedSweep<'a, 'catalog, C> {
         resources.context.register_successful_api_latency_services(
             catalog.plans().iter().map(|plan| plan.service_name()),
         );
-        #[cfg(not(feature = "sdk-clients"))]
         let bootstrap = resources.bootstrap(catalog, &config, credentials, &services);
-        #[cfg(feature = "sdk-clients")]
-        let bootstrap = resources.bootstrap(catalog, &config, credentials);
         let (account, regions) = bootstrap::standalone_discovery(&bootstrap).await?;
         Ok(Self {
             catalog,
-            #[cfg(not(feature = "sdk-clients"))]
             services,
             config,
             credentials,
@@ -108,6 +99,8 @@ impl<'a, 'catalog, C: CredentialSource> PreparedSweep<'a, 'catalog, C> {
             account,
             regions,
             page_slots: None,
+            bulk_lambda: None,
+            listed_identities: None,
         })
     }
 
@@ -117,6 +110,29 @@ impl<'a, 'catalog, C: CredentialSource> PreparedSweep<'a, 'catalog, C> {
     pub fn with_page_limit(mut self, limit: std::num::NonZeroU16) -> Self {
         self.page_slots = Some(shared::PageSlots::standalone(limit));
         self
+    }
+
+    pub fn with_listed_identities(mut self, selectors: &'a [String]) -> Result<Self, SweepError> {
+        self.listed_identities = Some(selectors);
+        let selected = |operation: &str| {
+            selectors
+                .iter()
+                .any(|s| s.split_once(':') == Some(("lambda", operation)))
+        };
+        if !selected("ListVersionsByFunction")
+            && (selected("ListFunctions")
+                || self
+                    .catalog
+                    .lookup("lambda", "ListVersionsByFunction")
+                    .is_some())
+        {
+            self.bulk_lambda = self
+                .catalog
+                .lookup("lambda", "ListFunctions")
+                .map(lambda::version_field)
+                .transpose()?;
+        }
+        Ok(self)
     }
 
     pub fn account(&self) -> &AccountId {
@@ -187,17 +203,39 @@ impl<'a, 'catalog, C: CredentialSource> PreparedSweep<'a, 'catalog, C> {
                 bootstrap_ms: elapsed_ms(self.started),
                 ..Default::default()
             };
-            #[cfg(not(feature = "sdk-clients"))]
-            let bootstrap = resources.bootstrap(
-                self.catalog,
-                &self.config,
-                self.credentials,
-                &self.services,
-            );
-            #[cfg(feature = "sdk-clients")]
-            let bootstrap = resources.bootstrap(self.catalog, &self.config, self.credentials);
+            let bootstrap =
+                resources.bootstrap(self.catalog, &self.config, self.credentials, &self.services);
             let mut context = context(bootstrap, store, self.account, resources, &self.progress)?;
             context.page_slots = self.page_slots.as_ref();
+            context.bulk_lambda = self.bulk_lambda;
+            if let Some(selectors) = self.listed_identities
+                && let page::consumer_index::ConsumerIndexRef::Owned(index) = &mut context.consumers
+            {
+                index.prefer_listed_identities(selectors).map_err(|_| {
+                    SweepError::Operation("could not prepare listed resource identities")
+                })?;
+                if !self.config.resume && self.config.endpoint.is_none() {
+                    context.evidence = evidence::Evidence::listed(
+                        self.catalog,
+                        selectors,
+                        self.page_slots.is_none(),
+                    );
+                }
+                if self.bulk_lambda.is_some()
+                    && !self.config.resume
+                    && self.config.endpoint.is_none()
+                    && self.page_slots.is_none()
+                    && self
+                        .catalog
+                        .lookup("lambda", "ListProvisionedConcurrencyConfigs")
+                        .is_some()
+                    && !selectors
+                        .iter()
+                        .any(|s| s == "lambda:ListProvisionedConcurrencyConfigs")
+                {
+                    context.lambda_versions = Some(lambda::Versions::default());
+                }
+            }
             let mut summary = seed_and_drain(
                 &context,
                 &sweep,

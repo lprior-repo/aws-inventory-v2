@@ -66,16 +66,38 @@ impl ApiExecutor {
         }
     }
 
+    async fn turn<'a>(
+        &self,
+        queue: &'a tokio::sync::Mutex<()>,
+        bucket: &Bucket,
+    ) -> Result<tokio::sync::MutexGuard<'a, ()>, ApiError> {
+        tokio::select! {
+            biased;
+            () = self.cancellation.cancelled() => Err(ApiError::Cancelled),
+            () = bucket.rejected.cancelled() => Err(bucket.rejection_error()),
+            turn = queue.lock() => Ok(turn),
+        }
+    }
+
     pub(super) async fn admit<'a>(
         &'a self,
         bucket: &'a Bucket,
+        policy: AdmissionPolicy,
     ) -> Result<AttemptPermit<'a>, ApiError> {
+        let _detail = match policy.class {
+            RequestClass::Discovery => None,
+            RequestClass::Detail => Some(self.turn(&bucket.details, bucket).await?),
+        };
+        let _turn = self.turn(&bucket.turn, bucket).await?;
         loop {
-            self.wait_until(bucket.due_at()?, bucket).await?;
+            let due = bucket.next_start(policy)?;
+            self.wait_until(due, bucket).await?;
             let service = self.acquire_service(bucket).await?;
             let local = self.acquire_local(bucket).await?;
             self.ensure_running()?;
-            match bucket.start(Instant::now()) {
+            let scheduled =
+                due.filter(|_| policy.pace_from_start && policy.throttle_spacing.is_some());
+            match bucket.start(Instant::now(), scheduled) {
                 Ok(()) => return Ok(AttemptPermit::new(local, service, &self.counters)),
                 Err(ApiError::Exhausted(_)) => {
                     drop(local);

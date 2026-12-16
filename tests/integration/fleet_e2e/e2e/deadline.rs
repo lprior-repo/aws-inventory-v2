@@ -29,12 +29,7 @@ async fn exercise(session: &mut Session, script: &Script) -> Result<()> {
     let directory = session.fixture.root.path().join("deadline-partial-e2e");
     let (collected, checkpoint) = tokio::join!(run(session, &directory), async {
         script.blocked().await?;
-        let before = assertions::checkpoint(session).await?;
-        ensure!(
-            before.1.is_some() && before.2 == 1 && before.4 > 0,
-            "deadline gate preceded its durable first page"
-        );
-        Ok::<_, anyhow::Error>(before)
+        assertions::leased_prefix(session).await
     });
     let before = checkpoint?;
     let (output, _) = collected?;

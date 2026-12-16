@@ -483,7 +483,7 @@ async fn compare_command(
         |_, _, _| Ok(()),
     )?;
     let catalog = RuntimeCatalog::from_bytes(&bytes)?;
-    inventory_sweep::validate_sdk_catalog(&catalog)?;
+
     let server = Server::new().await?;
     let test_context = Context::new(&server)?;
     let sdk_context = test_context.sdk_context().await?;
@@ -711,7 +711,7 @@ async fn given_root_and_child_tokens_when_probed_then_only_first_pages_are_reque
 {
     let bytes = catalog::cognito_catalog()?;
     let catalog = RuntimeCatalog::from_bytes(&bytes)?;
-    inventory_sweep::validate_sdk_catalog(&catalog)?;
+
     let server = Server::new().await?;
     let test_context = Context::new(&server)?;
     let sdk_context = test_context.sdk_context().await?;

@@ -45,7 +45,6 @@ async fn execute(arguments: &[String]) -> Result<(), ProbeError> {
             region: aws_types::region::Region::new(args.region.clone()),
             endpoint_url: Some(args.endpoint.clone()),
             credentials_provider: credentials.credentials_provider(),
-            credential_scope: "harness-probe".into(),
             timeout: Duration::from_secs(30),
             max_body_bytes: 8 * 1024 * 1024,
             cancellation: CancellationToken::new(),

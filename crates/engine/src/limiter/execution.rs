@@ -46,15 +46,30 @@ impl ApiExecutor {
         F: FnMut() -> Fut,
         Fut: Future<Output = Result<T, ApiError>>,
     {
+        self.execute_scheduled(bucket, AdmissionPolicy::default(), operation)
+            .await
+    }
+
+    pub async fn execute_scheduled<T, F, Fut>(
+        &self,
+        bucket: &str,
+        policy: AdmissionPolicy,
+        operation: F,
+    ) -> Result<T, ApiError>
+    where
+        F: FnMut() -> Fut,
+        Fut: Future<Output = Result<T, ApiError>>,
+    {
         let mut record = RequestRecord::new(&self.counters);
-        let result = self.execute_inner(bucket, operation).await;
+        let result = self.execute_inner(bucket, policy, operation).await;
         record.complete(&result);
         result
     }
 
-    pub(super) async fn execute_inner<T, F, Fut>(
+    async fn execute_inner<T, F, Fut>(
         &self,
         key: &str,
+        policy: AdmissionPolicy,
         mut operation: F,
     ) -> Result<T, ApiError>
     where
@@ -73,7 +88,12 @@ impl ApiExecutor {
         let mut timeouts = 0_u32;
         loop {
             let result = self
-                .attempt(&bucket, attempts.saturating_add(throttles), &mut operation)
+                .attempt(
+                    &bucket,
+                    policy,
+                    attempts.saturating_add(throttles),
+                    &mut operation,
+                )
                 .await;
             match result {
                 Ok(value) => return Ok(value),

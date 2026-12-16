@@ -41,6 +41,7 @@ const CREATE_WORKSPACE: &str = "
 pub(super) async fn begin(
     tx: &mut Transaction<'_, Postgres>,
     keys: &[&ResourceKey],
+    unchanged: &[Vec<u8>],
 ) -> Result<(), StoreError> {
     let ready: bool =
         sqlx::query_scalar("SELECT to_regclass('pg_temp.inventory_reference_sources') IS NOT NULL")
@@ -56,6 +57,12 @@ pub(super) async fn begin(
     query.push(" u(account,region,kind,id)), targets AS (SELECT * FROM UNNEST(");
     targets(&mut query, keys)?;
     query.push(") u(scope,kind)) SELECT * FROM input UNION SELECT c.from_account,c.from_region,c.from_kind,c.from_id FROM targets t JOIN unresolved_ref_candidates c ON c.target_scope=t.scope AND c.candidate_kind=t.kind");
+    if !unchanged.is_empty() {
+        query
+            .push(" WHERE c.target_path <> ALL(")
+            .push_bind(unchanged)
+            .push("::bytea[])");
+    }
     query.build().execute(&mut **tx).await?;
     Ok(())
 }

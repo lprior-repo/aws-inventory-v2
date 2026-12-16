@@ -96,7 +96,6 @@ async fn context(
         region: Region::new("us-east-1"),
         endpoint_url: None,
         credentials_provider: provider.clone(),
-        credential_scope: "send".to_owned(),
         timeout,
         max_body_bytes,
         cancellation,

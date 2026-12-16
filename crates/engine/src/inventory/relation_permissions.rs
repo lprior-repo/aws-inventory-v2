@@ -18,7 +18,10 @@ use inventory_core::{
 };
 pub(super) use provenance::ReferenceProvenance;
 pub(super) use source_authority::{SourceAuthority, page_authority};
-use std::{collections::BTreeMap, sync::Arc};
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    sync::Arc,
+};
 use typed::{reference_matches_observation, rule_reference, source_matches};
 
 type Operations = BTreeMap<String, BTreeMap<String, stages::Stages>>;
@@ -36,6 +39,7 @@ pub(super) struct Permissions {
     operations: Operations,
     relations: BTreeMap<Kind, Vec<RelationshipPlan>>,
     trust: Vec<trust::TrustRule>,
+    lookup_paths: BTreeMap<Kind, BTreeSet<Vec<FieldId>>>,
 }
 
 impl Permissions {
@@ -57,16 +61,18 @@ impl Permissions {
                 .or_default()
                 .push(relation.clone());
         }
-        let trust = operations
+        let trust: Vec<_> = operations
             .values()
             .flat_map(|operations| operations.values())
             .flat_map(|stages| stages.authority.trust.iter().cloned())
             .collect();
+        let lookup_paths = lookup_paths(&relations, &trust);
         Ok(Self {
             catalog: Arc::from(bytes),
             operations,
             relations,
             trust,
+            lookup_paths,
         })
     }
 
@@ -138,6 +144,10 @@ impl Permissions {
         Ok(())
     }
 
+    pub(super) fn lookup_paths(&self, kind: &Kind) -> Option<&BTreeSet<Vec<FieldId>>> {
+        self.lookup_paths.get(kind)
+    }
+
     pub(super) fn is_parent_reference(&self, reference: &UnresolvedReference) -> bool {
         self.relations
             .get(&reference.from.kind)
@@ -163,6 +173,36 @@ impl Permissions {
             Err(unreviewed())
         }
     }
+}
+
+fn lookup_paths(
+    relations: &BTreeMap<Kind, Vec<RelationshipPlan>>,
+    trust: &[trust::TrustRule],
+) -> BTreeMap<Kind, BTreeSet<Vec<FieldId>>> {
+    relations
+        .values()
+        .flatten()
+        .filter(|rule| {
+            matches!(
+                rule.target_mode,
+                inventory_core::catalog::runtime::RelationTargetMode::SelectedFields
+                    | inventory_core::catalog::runtime::RelationTargetMode::SelectedRootText
+            )
+        })
+        .flat_map(|rule| {
+            rule.target_kinds
+                .iter()
+                .map(move |kind| (kind.clone(), rule.target_path.to_vec()))
+        })
+        .chain(
+            trust
+                .iter()
+                .map(|rule| (rule.target_kind().clone(), rule.target_path().to_vec())),
+        )
+        .fold(BTreeMap::new(), |mut paths, (kind, path)| {
+            paths.entry(kind).or_default().insert(path);
+            paths
+        })
 }
 
 impl Authority {

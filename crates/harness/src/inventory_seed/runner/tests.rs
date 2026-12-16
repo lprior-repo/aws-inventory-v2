@@ -42,7 +42,7 @@ async fn given_unreviewed_mutation_when_scenario_runs_then_preflight_rejects_bef
         .ok_or("unreviewed mutation passed seed preflight")?;
     assert_eq!(
         error.to_string(),
-        "invalid emulator seed configuration: seed operation is not supported by the checked SDK dispatch"
+        "invalid emulator seed configuration: operation is neither a catalog read nor an approved seed operation"
     );
     Ok(())
 }
@@ -72,7 +72,7 @@ async fn given_unsupported_report_step_when_report_runs_then_preflight_rejects_b
         .ok_or("unsupported operation passed report preflight")?;
     assert_eq!(
         error.to_string(),
-        "invalid emulator seed configuration: seed operation is not supported by the checked SDK dispatch"
+        "invalid emulator seed configuration: operation is neither a catalog read nor an approved seed operation"
     );
     Ok(())
 }

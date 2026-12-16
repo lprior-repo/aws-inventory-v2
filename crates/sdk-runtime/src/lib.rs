@@ -4,7 +4,6 @@
 mod context;
 pub mod dispatch;
 mod error;
-mod input;
 mod latency;
 mod page;
 mod response_body;
@@ -22,19 +21,15 @@ pub use error::{
     CREDENTIAL_PROVIDER_THROTTLED, SdkErrorKind, SdkServiceError, exact_f32, exact_f64,
     header_body_codes_disagree, map_sdk_error, narrow_f32,
 };
-pub use input::{operation_input_fields, operation_input_fields_sorted, operation_text_input};
 pub use latency::{ApiLatencySummary, LatencySummary, ServiceLatencySummary, duration_ns};
-pub use page::{InvokeFuture, Page};
-pub use response_metadata::{
-    ResponseBodyEof, ResponseCapture, ResponseCaptureInterceptor, ResponseMetadata,
-    drops_endpoint_prefix, local_control_uri, response_capture,
-};
+pub use page::Page;
+pub use response_metadata::{ResponseBodyEof, drops_endpoint_prefix, local_control_uri};
 pub use stats::Statistics;
 pub use transport::{
-    BodyLimitError, DEFAULT_CONNECT_TIMEOUT, HttpClientOptions, IDLE_TIMEOUT_RANGE,
-    prefetch_dns, shared_http_client,
+    BodyLimitError, DEFAULT_CONNECT_TIMEOUT, HttpClientOptions, IDLE_TIMEOUT_RANGE, prefetch_dns,
+    shared_http_client,
 };
-pub use wire_presence::{WirePresence, WirePresenceInterceptor, WireProtocol, wire_presence};
+pub use wire_presence::WireProtocol;
 
 #[cfg(feature = "turnstile-bench")]
 pub async fn benchmark_turnstile_8000() -> u64 {

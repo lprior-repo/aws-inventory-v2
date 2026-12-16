@@ -1,22 +1,10 @@
-//! Real loopback HTTP/1.1 fixtures: requests travel through the official
-//! smithy HTTP connector stack (`shared_http_client`) over TCP, and the captured
-//! response is produced by `ResponseCaptureInterceptor` exactly as the SDK
-//! orchestrator would invoke it.
-
 use std::error::Error;
 use std::time::Duration;
 
-use aws_smithy_runtime_api::client::{
-    http::{HttpClient, HttpConnector, HttpConnectorSettings},
-    interceptors::{
-        Intercept,
-        context::{FinalizerInterceptorContextRef, Input, InterceptorContext, Output},
-    },
-    orchestrator::HttpRequest,
-    runtime_components::RuntimeComponentsBuilder,
+use aws_credential_types::{Credentials, provider::SharedCredentialsProvider};
+use inventory_sdk_runtime::{
+    Context, ContextOptions, HttpClientOptions, Region, WireResponse, shared_http_client,
 };
-use aws_smithy_types::config_bag::ConfigBag;
-use inventory_sdk_runtime::{HttpClientOptions, response_capture, shared_http_client};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpListener;
 
@@ -91,44 +79,55 @@ async fn spawn_server(
     Ok(addr)
 }
 
+async fn context() -> TestResult<Context> {
+    let region = Region::new("us-east-1");
+    let provider = SharedCredentialsProvider::new(Credentials::new(
+        "fixture", "fixture", None, None, "loopback",
+    ));
+    let config = aws_types::SdkConfig::builder()
+        .region(region.clone())
+        .credentials_provider(provider.clone())
+        .build();
+    Ok(Context::new(
+        ContextOptions {
+            region,
+            endpoint_url: None,
+            credentials_provider: provider,
+            timeout: Duration::from_secs(5),
+            max_body_bytes: 1024,
+            cancellation: tokio_util::sync::CancellationToken::new(),
+            statistics: None,
+            http_client: Some(shared_http_client(HttpClientOptions {
+                native_roots: false,
+                ..HttpClientOptions::default()
+            })?),
+        },
+        config,
+    )
+    .await?)
+}
+
 async fn send_and_capture(
+    context: &Context,
     addr: std::net::SocketAddr,
     path: &str,
-) -> Result<(inventory_sdk_runtime::ResponseMetadata, Option<u16>), Box<dyn Error + Send + Sync>> {
-    let client = shared_http_client(HttpClientOptions::default())?;
-    let components = RuntimeComponentsBuilder::for_tests()
-        .with_time_source(Some(aws_smithy_async::time::SystemTimeSource::new()))
-        .build()?;
-    let connector = client.http_connector(&HttpConnectorSettings::builder().build(), &components);
-    let request = HttpRequest::get(format!("http://{addr}{path}"))?;
-    let response: aws_smithy_runtime_api::client::orchestrator::HttpResponse =
-        connector.call(request).await?;
-    let status = Some(u16::from(response.status()));
-
-    let (capture, interceptor) = response_capture();
-    let mut context = InterceptorContext::new(Input::erase(()));
-    context.set_response(response);
-    context.set_output_or_error(Ok(Output::erase(())));
-    let context = FinalizerInterceptorContextRef::from(&context);
-    interceptor.read_after_execution(&context, &components, &mut ConfigBag::base())?;
-    Ok((capture.take()?, status))
+) -> TestResult<WireResponse> {
+    let request = http::Request::get(format!("http://{addr}{path}")).body(bytes::Bytes::new())?;
+    Ok(context.send_signed(async { Ok(request) }).await?)
 }
 
 #[tokio::test]
 async fn loopback_http1_response_headers_and_version_are_captured() -> TestResult {
     let addr = spawn_server(1).await?;
-    let (metadata, status) = send_and_capture(addr, "/single").await?;
-    ensure_eq(status, Some(200), "HTTP status")?;
+    let response = send_and_capture(&context().await?, addr, "/single").await?;
+    ensure_eq(response.status(), 200, "HTTP status")?;
     ensure_eq(
-        metadata
-            .headers
-            .get("x-amz-request-id")
-            .map(|value| value.as_bytes()),
-        Some(b"req-single".as_slice()),
+        response.header("x-amz-request-id"),
+        Some("req-single"),
         "request ID",
     )?;
     ensure_eq(
-        metadata.http_version,
+        response.http_version(),
         Some(http::Version::HTTP_11),
         "HTTP version",
     )?;
@@ -138,24 +137,19 @@ async fn loopback_http1_response_headers_and_version_are_captured() -> TestResul
 #[tokio::test]
 async fn overlapping_loopback_requests_keep_their_own_metadata() -> TestResult {
     let addr = spawn_server(2).await?;
-    let slow = tokio::spawn(async move { send_and_capture(addr, "/slow-a").await });
-    let fast = send_and_capture(addr, "/fast-b").await?;
-    let slow = slow.await??;
+    let context = context().await?;
+    let (slow, fast) = tokio::try_join!(
+        send_and_capture(&context, addr, "/slow-a"),
+        send_and_capture(&context, addr, "/fast-b"),
+    )?;
     ensure_eq(
-        fast.0
-            .headers
-            .get("x-amz-request-id")
-            .map(|value| value.as_bytes()),
-        Some(b"req-fast-b".as_slice()),
+        fast.header("x-amz-request-id"),
+        Some("req-fast-b"),
         "fast request ID",
     )?;
     ensure_eq(
-        slow.0
-            .headers
-            .get("x-amz-request-id")
-            .map(|value| value.as_bytes()),
-        Some(b"req-slow-a".as_slice()),
+        slow.header("x-amz-request-id"),
+        Some("req-slow-a"),
         "slow request ID",
-    )?;
-    Ok(())
+    )
 }

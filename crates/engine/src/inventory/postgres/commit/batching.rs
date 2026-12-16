@@ -158,11 +158,7 @@ impl<'a> Prepared<'a> {
     }
 
     pub fn empty_terminal(&self) -> bool {
-        self.inputs.len() > 1
-            && self
-                .inputs
-                .iter()
-                .all(|input| input.item.page().is_none_or(is_empty_terminal_page))
+        self.inputs.len() > 1 && self.inputs.iter().all(Input::can_group_terminal)
     }
 }
 

@@ -45,6 +45,7 @@ impl ContinuationPause {
 
 pub(super) enum Mode {
     Normal,
+    #[cfg(feature = "memory-shadow")]
     AlternateAccount,
     Reject(Arc<Rejections>),
     PauseFirstContinuation(Arc<ContinuationPause>),
@@ -224,11 +225,8 @@ async fn response(bytes: &[u8], mode: &Mode) -> TestResult<Option<(&'static str,
     }
     let account = response_account(mode);
     let body = match operation {
-        "GetCallerIdentity" if matches!(mode, Mode::AlternateAccount) => {
-            "<GetCallerIdentityResponse><GetCallerIdentityResult><Account>210987654321</Account><Arn>arn:aws:sts::210987654321:assumed-role/test/session</Arn><UserId>test</UserId></GetCallerIdentityResult></GetCallerIdentityResponse>".to_owned()
-        }
         "GetCallerIdentity" => {
-            "<GetCallerIdentityResponse><GetCallerIdentityResult><Account>123456789012</Account><Arn>arn:aws:sts::123456789012:assumed-role/test/session</Arn><UserId>test</UserId></GetCallerIdentityResult></GetCallerIdentityResponse>".to_owned()
+            format!("<GetCallerIdentityResponse><GetCallerIdentityResult><Account>{account}</Account><Arn>arn:aws:sts::{account}:assumed-role/test/session</Arn><UserId>test</UserId></GetCallerIdentityResult></GetCallerIdentityResponse>")
         }
         "DescribeRegions" => {
             "<DescribeRegionsResponse><regionInfo><item><regionName>us-east-1</regionName><endpoint>ec2.us-east-1.amazonaws.com</endpoint><optInStatus>opt-in-not-required</optInStatus></item></regionInfo></DescribeRegionsResponse>".to_owned()
@@ -251,10 +249,10 @@ async fn response(bytes: &[u8], mode: &Mode) -> TestResult<Option<(&'static str,
 }
 
 fn response_account(mode: &Mode) -> &'static str {
-    if matches!(mode, Mode::AlternateAccount) {
-        "210987654321"
-    } else {
-        "123456789012"
+    match mode {
+        #[cfg(feature = "memory-shadow")]
+        Mode::AlternateAccount => "210987654321",
+        _ => "123456789012",
     }
 }
 

@@ -90,7 +90,6 @@ impl Default for SharedSweepConfig {
 /// throttling feedback from cancelling or slowing unrelated account buckets.
 pub struct SharedSweep<'a, 'catalog> {
     catalog: &'a RuntimeCatalog<'catalog>,
-    #[cfg(not(feature = "sdk-clients"))]
     pub(super) services: Arc<inventory_wire::Services<'catalog>>,
     pub(super) index: ExecutionIndex<'a, 'catalog>,
     pub(super) client: SharedHttpClient,
@@ -106,11 +105,10 @@ impl<'a, 'catalog> SharedSweep<'a, 'catalog> {
         catalog: &'a RuntimeCatalog<'catalog>,
         options: SharedSweepConfig,
     ) -> Result<Self, SweepError> {
-        super::validate_sdk_catalog(catalog)?;
-        #[cfg(not(feature = "sdk-clients"))]
         let services = Arc::new(
-            inventory_wire::Services::from_runtime(catalog)
-                .map_err(|_| SweepError::Operation("wire service catalog could not be initialized"))?,
+            inventory_wire::Services::from_runtime(catalog).map_err(|_| {
+                SweepError::Operation("wire service catalog could not be initialized")
+            })?,
         );
         if options.page_slots == 0 || options.page_slots > Semaphore::MAX_PERMITS {
             return Err(SweepError::InvalidConfig(
@@ -156,7 +154,6 @@ impl<'a, 'catalog> SharedSweep<'a, 'catalog> {
         );
         Ok(Self {
             catalog,
-            #[cfg(not(feature = "sdk-clients"))]
             services,
             index,
             client,

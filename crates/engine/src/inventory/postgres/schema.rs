@@ -119,7 +119,7 @@ pub(super) async fn ensure_extensions(pool: &PgPool) -> Result<(), StoreError> {
 async fn populate(pool: &PgPool, registry: &SchemaRegistry) -> Result<(), StoreError> {
     let (reviewed, created) = tokio::join!(
         persist_reviewed_catalog(pool, registry),
-        kinds::create_all(pool, registry.schemas()),
+        kinds::create_all(pool, registry),
     );
     reviewed?;
     created?;
@@ -324,9 +324,9 @@ mod tests {
     const DIGEST: [u8; 32] = [7; 32];
     type TestResult<T = ()> = Result<T, Box<dyn std::error::Error>>;
 
-    fn startup_registry() -> TestResult<SchemaRegistry> {
-        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join("../../catalog/aws-api.catalog");
+    pub(super) fn startup_registry() -> TestResult<SchemaRegistry> {
+        let path =
+            std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../catalog/aws-api.catalog");
         let bytes = std::fs::read(path)?;
         let catalog = crate::inventory::CompleteCatalog::from_bytes(&bytes)?;
         Ok(SchemaRegistry::from_complete(&catalog)?)
@@ -409,7 +409,6 @@ mod tests {
         cleanup?;
         Ok(())
     }
-
 
     proptest::proptest! {
         #![proptest_config(proptest::test_runner::Config::with_cases(1024))]
@@ -541,7 +540,8 @@ mod tests {
 
     #[tokio::test]
     #[ignore = "requires INVENTORY_POSTGRES_URL and the generated catalog"]
-    async fn initialize_recovers_an_incomplete_schema_with_missing_reviewed_catalog() -> TestResult {
+    async fn initialize_recovers_an_incomplete_schema_with_missing_reviewed_catalog() -> TestResult
+    {
         let database = TestDatabase::create(&admin_url()?).await?;
         let pool = PgPoolOptions::new()
             .max_connections(4)

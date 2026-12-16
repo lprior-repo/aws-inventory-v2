@@ -1,8 +1,8 @@
 use super::super::{empty, lowering, name, path};
 use crate::classes::DenyReason;
 use crate::overlay::{
-    Binding, Identity, ItemSelector, NameError, OperationOverlay, OverlayClass, Paginator, Scope,
-    TokenPair,
+    Binding, Identity, ItemSelector, NameError, OperationOverlay, OverlayClass, Paginator,
+    ResourceEmission, Scope, TokenPair,
 };
 
 pub(super) fn operations() -> Result<Vec<(&'static str, OperationOverlay)>, NameError> {
@@ -108,6 +108,7 @@ pub(super) fn operations() -> Result<Vec<(&'static str, OperationOverlay)>, Name
         scope: Some(Scope::Region),
         items: Some(ItemSelector::parse("Functions")?),
         identity: Some(Identity::Arn(path("FunctionArn")?)),
+        additional_resources: vec![ResourceEmission::new("function_versions", ItemSelector::parse("Functions")?, Identity::Arn(path("FunctionArn")?))],
         exclude_response_members: vec![path("Functions.Environment")?, path("Functions.ImageConfigResponse")?],
         page_size: Some(50),
         paginator: Some(Paginator::Token(TokenPair { input: path("Marker")?, output: path("NextMarker")?, optional: false })),

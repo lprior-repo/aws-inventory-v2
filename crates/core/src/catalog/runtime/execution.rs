@@ -24,6 +24,7 @@ pub struct ExecutionIndex<'a, 'catalog> {
     stages: stages::Stages<'a>,
     graph: graph::Graph,
     consumers: consumers::Consumers,
+    listed_details: Vec<bool>,
 }
 
 impl<'a, 'catalog> ExecutionIndex<'a, 'catalog> {
@@ -47,6 +48,7 @@ impl<'a, 'catalog> ExecutionIndex<'a, 'catalog> {
             stages,
             graph,
             consumers,
+            listed_details: Vec::new(),
         })
     }
 
@@ -112,6 +114,14 @@ impl<'a, 'catalog> ExecutionIndex<'a, 'catalog> {
         self.graph.children.get(id.index())
     }
 
+    pub fn downstream_count(&self, stage: StageId) -> usize {
+        let children = self.dependents(stage);
+        children
+            .iter()
+            .map(|child| self.dependents(*child).len())
+            .fold(children.len(), usize::saturating_add)
+    }
+
     pub fn bootstrap(&self) -> &BootstrapPlans {
         &self.stages.bootstrap
     }
@@ -166,7 +176,88 @@ impl<'a, 'catalog> ExecutionIndex<'a, 'catalog> {
             .filter_map(|id| self.plan(id))
     }
 
+    pub fn prefer_listed_identities(
+        &mut self,
+        selectors: &[String],
+    ) -> Result<(), ExecutionIndexError> {
+        let count = self.catalog.plans().len();
+        let mut selected = Vec::new();
+        if !selectors.is_empty() {
+            selected.try_reserve_exact(count)?;
+            selected.resize(count, false);
+            for selector in selectors {
+                if let Some((service, operation)) = selector.split_once(':')
+                    && let Some(ordinal) = self.catalog.plan_index(service, operation)
+                    && let Some(flag) = selected.get_mut(ordinal)
+                {
+                    *flag = true;
+                }
+            }
+        }
+        let mut pending = Vec::new();
+        for (ordinal, plan) in self.catalog.plans().iter().enumerate() {
+            if selected.get(ordinal) == Some(&true) {
+                continue;
+            }
+            let id = PlanId::new(ordinal)?;
+            let [stage] = self.stages_for_plan(id) else {
+                continue;
+            };
+            let [parent] = self.parents(stage.id()) else {
+                continue;
+            };
+            let Some(parent) = self.stage(*parent).and_then(|s| self.plan(s.plan_id())) else {
+                return Err(ExecutionIndexError::Inconsistent);
+            };
+            if plan.is_detail_of(parent, self.catalog.name_path(parent.kind())) {
+                pending.try_reserve(1)?;
+                pending.push((std::cmp::Reverse(stage.depth()), ordinal, id, stage.id()));
+            }
+        }
+        pending.sort_unstable();
+        self.listed_details.clear();
+        self.listed_details.try_reserve_exact(count)?;
+        self.listed_details.resize(count, false);
+        loop {
+            let before = pending.len();
+            pending.retain(|&(_, ordinal, id, stage)| {
+                if self.has_live_consumers(id, stage) {
+                    return true;
+                }
+                if let Some(flag) = self.listed_details.get_mut(ordinal) {
+                    *flag = true;
+                }
+                false
+            });
+            if pending.is_empty() || pending.len() == before {
+                break;
+            }
+        }
+        Ok(())
+    }
+
+    pub fn listed_detail_skipped(&self, service: &str, operation: &str) -> bool {
+        self.plan_id(service, operation)
+            .and_then(PlanId::index)
+            .and_then(|index| self.listed_details.get(index))
+            == Some(&true)
+    }
+
+    fn has_live_consumers(&self, id: PlanId, stage: StageId) -> bool {
+        self.dependents(stage).iter().any(|dependent| {
+            self.stage(*dependent)
+                .is_none_or(|dependent| !self.skipped(Some(id), dependent.plan_id()))
+        }) || self.consumers(stage).next().is_some()
+    }
+
     fn skipped(&self, parent: Option<PlanId>, child: PlanId) -> bool {
+        if child
+            .index()
+            .and_then(|index| self.listed_details.get(index))
+            == Some(&true)
+        {
+            return true;
+        }
         parent
             .and_then(|id| self.plan(id))
             .zip(self.plan(child))

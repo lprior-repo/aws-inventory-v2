@@ -210,8 +210,7 @@ async fn given_retryable_sdk_response_when_request_is_retried_then_signed_bodies
         ReplayResponse::new(http::StatusCode::OK, headers, br#"{}"#.as_slice()),
     ])
     .await?;
-    let context = replay
-        .context(REGION, "firehose", "ListDeliveryStreams")
+    let context = replay.context(REGION)
         .await?;
     let account = inventory_core::inventory::AccountId::parse(ACCOUNT)?;
     let region = inventory_core::inventory::Region::Regional(

@@ -58,47 +58,42 @@ pub(super) fn decode(bytes: &[u8]) -> Result<DiscoveryContext, ContextError> {
     if bytes.len() > MAX_DISCOVERY_CONTEXT_BYTES {
         return Err(ContextError::Bounds);
     }
-    let record = Record::from_bytes(bytes.to_vec())?;
-    only(record.root(), &[1, 2])?;
-    if !matches!(field(record.root(), 1)?, ValueRef::Int(1)) {
+    let root = MapRef::from_bytes(bytes)?;
+    only(root, &[1, 2])?;
+    if !matches!(field(root, 1)?, ValueRef::Int(1)) {
         return Err(ContextError::Invalid);
     }
-    let ValueRef::List(list) = field(record.root(), 2)? else {
+    let ValueRef::List(list) = field(root, 2)? else {
         return Err(ContextError::Invalid);
     };
-    let frames = list.iter()?.try_fold(Vec::new(), |mut frames, entry| {
-        if frames.len() >= MAX_DISCOVERY_FRAMES {
-            return Err(ContextError::Bounds);
-        }
-        let ValueRef::Map(map) = entry? else {
-            return Err(ContextError::Invalid);
-        };
-        only(map, &[1, 2, 3, 4, 5, 6, 7])?;
-        let ValueRef::Int(ordinal) = field(map, 3)? else {
-            return Err(ContextError::Invalid);
-        };
-        frames.push(
-            DiscoveryFrame {
-                service: ServiceId::parse(text(map, 1)?)?,
-                operation: OperationId::parse(text(map, 2)?)?,
-                ordinal: u32::try_from(ordinal).map_err(|_| ContextError::Invalid)?,
-                branch: None,
-                selected: nested(map, 4)?,
-                response: nested(map, 5)?.into(),
-                request: nested(map, 6)?.into(),
+    list.iter()?
+        .try_fold(DiscoveryContext::empty(), |context, entry| {
+            if context.depth >= MAX_DISCOVERY_FRAMES {
+                return Err(ContextError::Bounds);
             }
-            .with_branch(match map.get_field(FieldId::new(7)?)? {
-                None => None,
-                Some(ValueRef::Text(branch)) => Some(branch),
-                _ => return Err(ContextError::Invalid),
-            })?,
-        );
-        Ok::<_, ContextError>(frames)
-    })?;
-    frames
-        .into_iter()
-        .try_fold(DiscoveryContext::empty(), |context, frame| {
-            context.push(frame)
+            let ValueRef::Map(map) = entry? else {
+                return Err(ContextError::Invalid);
+            };
+            only(map, &[1, 2, 3, 4, 5, 6, 7])?;
+            let ValueRef::Int(ordinal) = field(map, 3)? else {
+                return Err(ContextError::Invalid);
+            };
+            context.push(
+                DiscoveryFrame {
+                    service: ServiceId::parse(text(map, 1)?)?,
+                    operation: OperationId::parse(text(map, 2)?)?,
+                    ordinal: u32::try_from(ordinal).map_err(|_| ContextError::Invalid)?,
+                    branch: None,
+                    selected: nested(map, 4)?,
+                    response: nested(map, 5)?.into(),
+                    request: nested(map, 6)?.into(),
+                }
+                .with_branch(match map.get_field(FieldId::new(7)?)? {
+                    None => None,
+                    Some(ValueRef::Text(branch)) => Some(branch),
+                    _ => return Err(ContextError::Invalid),
+                })?,
+            )
         })
 }
 

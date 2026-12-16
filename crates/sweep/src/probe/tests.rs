@@ -39,7 +39,7 @@ async fn given_account_when_sdk_probes_list_analyses_then_request_path_contains_
 -> TestResult {
     let bytes = compile("quicksight", "2018-04-01", "ListAnalyses")?;
     let catalog = RuntimeCatalog::from_bytes(&bytes)?;
-    crate::validate_sdk_catalog(&catalog)?;
+
     let plan = catalog
         .lookup("quicksight", "ListAnalyses")
         .ok_or("ListAnalyses plan absent")?;
@@ -138,7 +138,6 @@ async fn test_context(
             region: aws_types::region::Region::new(credentials.region().to_owned()),
             endpoint_url: None,
             credentials_provider: credentials.credentials_provider(),
-            credential_scope: "inventory-sweep-probe-test".to_owned(),
             timeout: std::time::Duration::from_secs(30),
             max_body_bytes: 1_048_576,
             cancellation: tokio_util::sync::CancellationToken::new(),
@@ -282,7 +281,7 @@ fn cognito_response(request: &str) -> TestResult<(u16, &'static str)> {
 async fn given_comparison_session_when_reading_root_page_then_no_child_is_sent() -> TestResult {
     let bytes = cognito_catalog(&["ListUserPools", "ListUserPoolClients"], |_, _| Ok(()))?;
     let catalog = RuntimeCatalog::from_bytes(&bytes)?;
-    crate::validate_sdk_catalog(&catalog)?;
+
     let root = catalog
         .lookup("cognito-identity-provider", "ListUserPools")
         .ok_or("root plan missing")?;
@@ -567,7 +566,6 @@ async fn probe_fixture<'a>(
     roots: &[&str],
     respond: impl Fn(&str) -> TestResult<(u16, &'static str)>,
 ) -> TestResult<(Vec<(&'a str, ChildProbeOutcome)>, Vec<String>)> {
-    crate::validate_sdk_catalog(catalog)?;
     let server = server::Server::new().await?;
     let endpoint = server.endpoint()?;
     let root_region = RegionId::parse(root_region)?;

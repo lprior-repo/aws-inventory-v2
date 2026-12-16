@@ -122,6 +122,12 @@ pub(super) async fn run(options: &SweepArgs) -> Result<std::process::ExitCode> {
             async move { store.await? },
         )
         .await?;
+        let prepared = if options.details {
+            prepared
+        } else {
+            eprintln!("Using listed identities and retaining child discovery. Use --details to refresh redundant per-resource details.");
+            prepared.with_listed_identities(&options.services)?
+        };
         let store = Arc::new(store);
         let result = collect(&store, options, prepared, &cancel, cli_started).await;
         let (store, result) = release_store(store, result)?;
@@ -172,17 +178,21 @@ async fn await_inputs<P, C, T>(
     resume: bool,
     transport: Input<T>,
     resolve: impl AsyncFnOnce(C) -> Result<C>,
-) -> Result<((C, T), impl Future<Output = Result<P>>)> 
+) -> Result<((C, T), impl Future<Output = Result<P>>)>
 where
     P: Send + 'static,
     C: Send + 'static,
     T: Send + 'static,
 {
-    let ((credentials, client), probe) =
-        await_inputs_starting_store(probe, profile, resume, transport, |value| {
-            start_input(async move { Ok(value) })
-        }, resolve)
-        .await?;
+    let ((credentials, client), probe) = await_inputs_starting_store(
+        probe,
+        profile,
+        resume,
+        transport,
+        |value| start_input(async move { Ok(value) }),
+        resolve,
+    )
+    .await?;
     Ok(((credentials, client), async move { probe.await? }))
 }
 
@@ -212,8 +222,7 @@ where
             )?;
             Ok::<_, anyhow::Error>((resolve(configured).await?, store))
         };
-        let (client, (credentials, store)) =
-            tokio::try_join!(biased; transport, credentials)?;
+        let (client, (credentials, store)) = tokio::try_join!(biased; transport, credentials)?;
         return Ok(((credentials, client), store));
     }
 

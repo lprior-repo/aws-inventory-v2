@@ -652,6 +652,7 @@ fn collector_command(
     );
     command
         .arg("sweep")
+        .arg("--details")
         .env("INVENTORY_SWEEP_DATABASE", database.url())
         .env("INVENTORY_BENCH_REPORT_WRITER_SYNC_COMMIT", "1")
         .arg("--catalog")

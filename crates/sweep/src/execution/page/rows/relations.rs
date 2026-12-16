@@ -90,9 +90,20 @@ impl<T: AsRef<ResourceKey>> Context<'_, T> {
     ) -> Result<bool, SweepError> {
         if relation.edge_source != EdgeSource::Model
             || relation.source != RelationSource::SelectedOutput
-            || relation.target_kinds.as_ref() != std::slice::from_ref(&relation.source_kind)
             || !relation.components.is_empty()
             || relation.target_path != relation.source_path
+        {
+            return Ok(false);
+        }
+        let [target] = relation.target_kinds.as_ref() else {
+            return Ok(false);
+        };
+        if target != &relation.source_kind
+            && !matches!(
+                (relation.source_kind.as_str(), target.as_str()),
+                ("AWS::Lambda::Function", "AWS::Lambda::Version")
+                    | ("AWS::Lambda::Version", "AWS::Lambda::Function")
+            )
         {
             return Ok(false);
         }

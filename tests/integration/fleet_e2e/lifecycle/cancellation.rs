@@ -45,11 +45,7 @@ async fn exercise(session: &Session, worker: &Worker, script: &Script) -> Result
     let submitted = worker.submit("cancel_committed_prefix").await?;
     script.blocked().await?;
     sibling_completed(session).await?;
-    let before = checkpoint(session).await?;
-    ensure!(
-        before.1.is_some() && before.2 == 1 && before.4 > 0 && before.5 == 0,
-        "continuation gate did not follow a durable leased prefix"
-    );
+    let before = assertions::leased_prefix(session).await?;
     assertions::sql_state_with_buckets(session, Image::Changed, 0).await?;
     ensure!(
         assertions::missing(session).await? == Some(0),

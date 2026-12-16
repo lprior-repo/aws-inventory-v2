@@ -22,6 +22,16 @@ pub enum Command {
         models: bool,
         #[arg(long, help = "List resource kinds with no catalogued tag source")]
         tag_sources: bool,
+        #[cfg(feature = "sweep")]
+        #[arg(long, conflicts_with_all = ["models", "tag_sources"], help = "Audit cold request costs for every callable catalog plan")]
+        cold_costs: bool,
+        #[cfg(feature = "sweep")]
+        #[arg(
+            long,
+            requires = "cold_costs",
+            help = "Join inventory_timing text trace to the cold cost report"
+        )]
+        trace: Option<PathBuf>,
     },
 
     #[command(about = "Run one bounded, read-only PostgreSQL statement using a reader role")]

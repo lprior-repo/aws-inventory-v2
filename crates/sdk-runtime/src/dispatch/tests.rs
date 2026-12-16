@@ -190,10 +190,14 @@ async fn continuations_then_home_then_probes_leave_before_the_backlog() -> TestR
         queue(&gate, &order, "b0", "b", Lane::Normal, None).await,
         queue(&gate, &order, "lead", "c", Lane::Lead, None).await,
         queue(&gate, &order, "home", "a", Lane::Home, None).await,
+        queue(&gate, &order, "next", "a", Lane::Continuation, None).await,
     ];
     let held = drain(handles).await?;
-    check(held.len(), 6)?;
-    check(seen(&order), vec!["a0", "lead", "home", "a1", "b0", "a2"])
+    check(held.len(), 7)?;
+    check(
+        seen(&order),
+        vec!["a0", "next", "lead", "home", "a1", "b0", "a2"],
+    )
 }
 
 #[tokio::test(start_paused = true)]

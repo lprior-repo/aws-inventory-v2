@@ -254,8 +254,23 @@ impl Producer {
         }
         let lane = self.lane(item.lease().scope())?;
         let deadline = self.deadline()?;
+        let lane_started = Instant::now();
         let admission = self.reserve_lane(lane, deadline).await?;
-        let payload = self.reserve_bytes(bytes, deadline).await?;
+        tracing::trace!(
+            target: "inventory_sched",
+            kind = "lane_admission_wait",
+            lane,
+            wait_us = lane_started.elapsed().as_micros()
+        );
+        let byte_started = Instant::now();
+        let byte_deadline = self.deadline()?;
+        let payload = self.reserve_bytes(bytes, byte_deadline).await?;
+        tracing::trace!(
+            target: "inventory_sched",
+            kind = "byte_admission_wait",
+            requested_bytes = bytes,
+            wait_us = byte_started.elapsed().as_micros()
+        );
         let slot = self.reserve_slot(lane)?;
         if self.shared.closing.is_cancelled() {
             return Err(error::closed());
@@ -278,6 +293,10 @@ impl Producer {
                 counts,
             })),
             admission,
+            self.lanes
+                .get(lane)
+                .ok_or(StoreError::Invalid("group writer lane is absent"))?
+                .progress_handle(),
         ));
         Ok(())
     }
@@ -327,7 +346,14 @@ impl Producer {
         let admission = self.reserve_lane(lane, deadline).await?;
         let slot = self.reserve_slot(lane)?;
         let (sender, receiver) = oneshot::channel();
-        slot.send(Queued::new(Command::Barrier(sender), admission));
+        slot.send(Queued::new(
+            Command::Barrier(sender),
+            admission,
+            self.lanes
+                .get(lane)
+                .ok_or(StoreError::Invalid("group writer lane is absent"))?
+                .progress_handle(),
+        ));
         timeout_at(deadline, receiver)
             .await
             .map_err(|_| error::unknown())?

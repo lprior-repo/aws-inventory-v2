@@ -6,4 +6,3 @@ cd -- "$repo_root"
 
 cargo run --locked -p inventory-harness --bin inventory-harness -- \
     postgres fixture -- cargo test --locked --workspace
-scripts/test-sdk-parity.sh

@@ -64,6 +64,10 @@ impl TrustRule {
     pub(super) fn target_path(&self) -> &[FieldId] {
         &self.path
     }
+    pub(super) fn target_kind(&self) -> &Kind {
+        &self.target
+    }
+
     pub(super) fn reference(&self, reference: &UnresolvedReference) -> bool {
         let target = &reference.target;
         reference.source == EdgeSource::ReviewedRule

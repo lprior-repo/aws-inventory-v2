@@ -102,8 +102,7 @@ impl<'a, 'catalog> Scenario<'a, 'catalog> {
         );
         let replay =
             SdkReplay::new([ReplayResponse::new(http::StatusCode::OK, headers, body)]).await?;
-        let context = replay
-            .context(region.as_str(), plan.service_name(), plan.operation_name())
+        let context = replay.context(region.as_str())
             .await?;
         crate::sdk_test_support::invoke(
             self.catalog,

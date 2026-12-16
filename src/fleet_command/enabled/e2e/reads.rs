@@ -1,7 +1,7 @@
 use std::{future::Future, time::Instant};
 
 use anyhow::{Context, Result, ensure};
-use futures_util::{StreamExt, TryStreamExt, future::BoxFuture, stream};
+use futures_util::{StreamExt, TryStreamExt, stream};
 use inventory_read::{PageBudget, QuerySpec, Reader};
 use sqlx::{Connection, PgConnection};
 use tokio_util::sync::CancellationToken;
@@ -83,13 +83,13 @@ pub(super) async fn verify_and_export(
     let width = usize::try_from(prepared.reader.max_connections)?;
     let digest = collected.catalog_digest.as_str();
     let phase = Instant::now();
-    let checks = stream::iter(collected.accounts.iter().cloned())
-        .map(|account| -> BoxFuture<'_, Result<AccountCheck>> {
-            Box::pin(async move { check(reader, &account, digest, cancel).await })
-        })
-        .buffer_unordered(width)
-        .try_collect::<Vec<_>>()
-        .await;
+    let mut accounts = collected.accounts.iter();
+    let checks = stream::iter(std::iter::from_fn(|| {
+        Some(check(reader, accounts.next()?, digest, cancel))
+    }))
+    .buffer_unordered(width)
+    .try_collect::<Vec<_>>()
+    .await;
     report.phases.read_probe_ms = elapsed_ms(phase);
     report.account_checks = checks?;
     report
@@ -116,25 +116,24 @@ async fn export_all(
     let phase = Instant::now();
     super::files::create_directory(&prepared.directory.join("exports")).await?;
     let stop = cancel.child_token();
-    let stopping = &stop;
-    let (exports, failure) = stream::iter(collected.accounts.iter().cloned())
-        .map(|account| -> BoxFuture<'_, Result<AccountExport>> {
-            Box::pin(async move { export(reader, &account, prepared, digest, stopping).await })
-        })
-        .buffer_unordered(width)
-        .fold((Vec::new(), None), |(mut receipts, mut failure), result| {
-            match result {
-                Ok(receipt) => receipts.push(receipt),
-                Err(error) => {
-                    if failure.is_none() {
-                        failure = Some(error);
-                    }
-                    stop.cancel();
+    let mut accounts = collected.accounts.iter();
+    let (exports, failure) = stream::iter(std::iter::from_fn(|| {
+        Some(export(reader, accounts.next()?, prepared, digest, &stop))
+    }))
+    .buffer_unordered(width)
+    .fold((Vec::new(), None), |(mut receipts, mut failure), result| {
+        match result {
+            Ok(receipt) => receipts.push(receipt),
+            Err(error) => {
+                if failure.is_none() {
+                    failure = Some(error);
                 }
+                stop.cancel();
             }
-            std::future::ready((receipts, failure))
-        })
-        .await;
+        }
+        std::future::ready((receipts, failure))
+    })
+    .await;
     report.phases.export_ms = elapsed_ms(phase);
     report.exports = exports;
     report

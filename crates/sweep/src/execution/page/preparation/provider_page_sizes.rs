@@ -38,8 +38,7 @@ async fn request_with_page_limit(
         response_body(plan)?,
     )])
     .await?;
-    let context = replay
-        .context("us-east-1", plan.service_name(), plan.operation_name())
+    let context = replay.context("us-east-1")
         .await?;
     let value = value_from_record(&record)?;
     crate::sdk_test_support::invoke(catalog, &context, plan.service_name(), plan.operation_name(), value)

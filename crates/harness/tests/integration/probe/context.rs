@@ -54,7 +54,6 @@ impl Context {
     ) -> TestResult<Result<ProbeAnswer, SweepError>> {
         let context = self.sdk_context().await?;
         let outcome: Result<ProbeAnswer, SweepError> = async {
-            inventory_sweep::validate_sdk_catalog(catalog)?;
             let plan = catalog
                 .lookup(service, operation)
                 .ok_or(SweepError::InvalidConfig("fixture plan missing"))?;
@@ -92,7 +91,6 @@ impl Context {
                 region,
                 endpoint_url: Some(self.endpoint.clone()),
                 credentials_provider,
-                credential_scope: "probe-test".into(),
                 timeout: Duration::from_secs(10),
                 max_body_bytes: DEFAULT_MAX_BODY_BYTES,
                 cancellation: CancellationToken::new(),

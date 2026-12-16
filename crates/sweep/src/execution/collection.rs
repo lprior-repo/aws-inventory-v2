@@ -165,7 +165,6 @@ impl Resources {
                 region: aws_types::region::Region::new(credentials.region().to_owned()),
                 endpoint_url,
                 credentials_provider: credentials.credentials_provider(),
-                credential_scope: uuid::Uuid::new_v4().to_string(),
                 timeout: REQUEST_DEADLINE,
 
                 max_body_bytes,
@@ -268,13 +267,10 @@ impl Resources {
         catalog: &'a RuntimeCatalog<'catalog>,
         config: &'a SweepConfig,
         _credentials: &'a C,
-        #[cfg(not(feature = "sdk-clients"))] services: &std::sync::Arc<
-            inventory_wire::Services<'catalog>,
-        >,
+        services: &std::sync::Arc<inventory_wire::Services<'catalog>>,
     ) -> BootstrapContext<'a, 'catalog, C> {
         BootstrapContext {
             catalog,
-            #[cfg(not(feature = "sdk-clients"))]
             services: std::sync::Arc::clone(services),
             client: &self.context,
             executor: &self.executor,
@@ -309,6 +305,10 @@ fn context<'a, 'catalog, C: CredentialSource, S: InventoryStore>(
         lease_ms: resources.lease_ms,
         endpoints: discovery::EndpointCache::default(),
         consumers: consumers.into(),
+        bulk_lambda: None,
+        lambda_versions: None,
+        evidence: evidence::Evidence::default(),
+        lead_floor: Default::default(),
         page_slots: None,
         progress,
     })

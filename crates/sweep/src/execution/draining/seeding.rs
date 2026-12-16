@@ -103,8 +103,15 @@ fn enumeration_work(
             regions,
             &mut work,
         )?;
+        if let Some(field) = context.bulk_lambda
+            && lambda::is_listing(plan)
+        {
+            work.iter_mut()
+                .skip(start)
+                .try_for_each(|root| lambda::bind_all(root, field))?;
+        }
         priorities.try_reserve(work.len().saturating_sub(start))?;
-        for root in work.iter_mut().skip(start) {
+        for (ordinal, root) in work.iter_mut().enumerate().skip(start) {
             if aws_endpoint {
                 mark_work_availability(root, plan)?;
                 add_endpoint_host(
@@ -116,46 +123,31 @@ fn enumeration_work(
                     root,
                 );
             }
-            let priority = if root.is_region_unavailable()
-                || !priority_root(plan, root.scope(), &context.consumers, standalone, &cooling)
-            {
-                ColdStart::Ordinary
-            } else if is_long_chain(plan) {
-                ColdStart::LongChain
-            } else {
-                ColdStart::Producer
-            };
-            priorities.push(priority);
+            if !root.is_region_unavailable() {
+                let cost =
+                    priority_root(plan, root.scope(), &context.consumers, standalone, &cooling);
+                if cost != 0 {
+                    priorities.push((std::cmp::Reverse(cost), ordinal));
+                }
+            }
         }
     }
-    let focus = focus_long_chains(context.page_slots.is_none(), &priorities);
-    for (root, priority) in work.iter_mut().zip(priorities) {
-        if priority == ColdStart::LongChain || (!focus && priority == ColdStart::Producer) {
-            root.prioritize_cold_start();
-        }
+    if priorities.len() > scheduler::MAX_CLAIM {
+        let (_, (std::cmp::Reverse(displaced), _), _) =
+            priorities.select_nth_unstable(scheduler::MAX_CLAIM);
+        context
+            .lead_floor
+            .get_or_init(|| displaced.saturating_add(1));
+        priorities.truncate(scheduler::MAX_CLAIM);
+    }
+    for (_, index) in priorities {
+        work.get_mut(index)
+            .ok_or(SweepError::Operation(
+                "priority root index exceeds planned work",
+            ))?
+            .prioritize_cold_start();
     }
     Ok((work, hosts))
-}
-
-#[derive(Clone, Copy, Eq, PartialEq)]
-enum ColdStart {
-    Ordinary,
-    Producer,
-    LongChain,
-}
-
-// There is one scheduling hint in the durable queue. When thousands of
-// producers share it, a long serial chain can land many claims into a cold
-// start. Reserve the hint for those chains in oversubscribed standalone
-// sweeps. All roots remain eligible and completion history still sorts first.
-fn focus_long_chains(unbounded: bool, priorities: &[ColdStart]) -> bool {
-    unbounded
-        && priorities.contains(&ColdStart::LongChain)
-        && priorities
-            .iter()
-            .filter(|p| **p != ColdStart::Ordinary)
-            .count()
-            > scheduler::MAX_CLAIM
 }
 
 fn mark_work_availability(work: &mut WorkSpec, plan: &CallablePlan<'_>) -> Result<(), SweepError> {
@@ -242,9 +234,11 @@ fn priority_root(
     index: &page::consumer_index::ConsumerIndex<'_, '_>,
     standalone: bool,
     cooling: &std::collections::HashSet<String>,
-) -> bool {
-    if !starts_serial_chain(plan, scope.branch(), index) {
-        return false;
+) -> u64 {
+    let dependents = downstream_count(plan, scope.branch(), index);
+    let cost = crate::cold_start_cost(plan, dependents);
+    if cost < crate::cold_start::COLD_START_PRIORITY_THRESHOLD || (!standalone && dependents < 2) {
+        return 0;
     }
     if !cooling.is_empty()
         && cooling.contains(&crate::bucket::plan_key(
@@ -253,46 +247,19 @@ fn priority_root(
             plan,
         ))
     {
-        return false;
+        return 0;
     }
-    // Fleet accounts normally share capacity evenly. Only advance producers
-    // with at least two downstream stages along a single dependency path.
-    standalone
-        || index
-            .stage_id(plan.service_name(), plan.operation_name(), scope.branch())
-            .is_some_and(|stage| {
-                index
-                    .dependents(stage)
-                    .iter()
-                    .any(|child| !index.dependents(*child).is_empty())
-            })
+    cost
 }
 
-// Start producers early so dependent calls can overlap independent work.
-// These paginated roots repeatedly settled near the end of account sweeps.
-// Give their page chains and provider retries the same cold-start head start
-// as producers. The queue still orders completion history before this hint.
-fn starts_serial_chain(
+pub(in crate::execution) fn downstream_count(
     plan: &CallablePlan<'_>,
     branch: Option<&str>,
     index: &page::consumer_index::ConsumerIndex<'_, '_>,
-) -> bool {
-    let service = plan.service_name();
-    let operation = plan.operation_name();
-    is_long_chain(plan)
-        || index
-            .stage_id(service, operation, branch)
-            .is_some_and(|stage| !index.dependents(stage).is_empty())
-}
-
-fn is_long_chain(plan: &CallablePlan<'_>) -> bool {
-    matches!(
-        (plan.service_name(), plan.operation_name()),
-        (
-            "ec2",
-            "DescribeSecurityGroupVpcAssociations" | "DescribeSecurityGroupRules" | "DescribeVpcs"
-        ) | ("sagemaker", "ListCapacityReservations" | "ListPartnerApps")
-    ) && !plan.pagination().tokens.is_empty()
+) -> usize {
+    index
+        .stage_id(plan.service_name(), plan.operation_name(), branch)
+        .map_or(0, |stage| index.downstream_count(stage))
 }
 
 fn root_input(
@@ -409,6 +376,7 @@ mod tests {
             "GetVpcResourcesBlockingEncryptionEnforcement",
             "DescribeSecurityGroupRules",
             "DescribeCoipPools",
+            "DescribeAccountAttributes",
         ];
         let bytes = crate::execution::test_catalog::compile(
             "ec2",
@@ -490,11 +458,14 @@ mod tests {
         for (operation, early) in [
             ("DescribeVpcs", true),
             ("DescribeSecurityGroupRules", true),
-            ("DescribeCoipPools", false),
+            ("DescribeCoipPools", true),
+            ("DescribeAccountAttributes", false),
         ] {
             let plan = catalog.lookup("ec2", operation).ok_or(operation)?;
+            let dependents = downstream_count(plan, None, &index);
             assert_eq!(
-                starts_serial_chain(plan, None, &index),
+                crate::cold_start_cost(plan, dependents)
+                    >= crate::cold_start::COLD_START_PRIORITY_THRESHOLD,
                 early,
                 "{operation}"
             );
@@ -520,14 +491,14 @@ mod tests {
         let east = scope_key(root, &account, Region::parse("us-east-1")?)?;
         let west = scope_key(root, &account, Region::parse("us-west-2")?)?;
         let mut cooling = std::collections::HashSet::new();
-        assert!(priority_root(root, &east, &index, false, &cooling));
+        assert!(priority_root(root, &east, &index, false, &cooling) > 0);
         cooling.insert(crate::bucket::plan_key(
             account.as_str(),
             east.region(),
             root,
         ));
-        assert!(!priority_root(root, &east, &index, false, &cooling));
-        assert!(priority_root(root, &west, &index, false, &cooling));
+        assert_eq!(priority_root(root, &east, &index, false, &cooling), 0);
+        assert!(priority_root(root, &west, &index, false, &cooling) > 0);
         Ok(())
     }
 
@@ -549,57 +520,18 @@ mod tests {
         for (operation, early) in [
             ("DescribeVpcs", true),
             ("DescribeSecurityGroupRules", false),
-            ("DescribeCoipPools", false),
+            ("DescribeCoipPools", true),
+            ("DescribeAccountAttributes", false),
         ] {
             let plan = catalog.lookup("ec2", operation).ok_or(operation)?;
             let scope = scope_key(plan, &account, region.clone())?;
             for standalone in [false, true] {
                 assert_eq!(
-                    priority_root(plan, &scope, &index, standalone, &cooling),
+                    priority_root(plan, &scope, &index, standalone, &cooling) > 0,
                     early && standalone,
                     "{operation}"
                 );
             }
-        }
-        Ok(())
-    }
-
-    #[test]
-    fn release_catalog_prioritizes_only_reviewed_paged_leaves_beyond_producers() -> TestResult {
-        let bytes = std::fs::read(concat!(
-            env!("CARGO_MANIFEST_DIR"),
-            "/../../catalog/aws-api.catalog"
-        ))?;
-        let catalog = RuntimeCatalog::from_bytes(&bytes)?;
-        let index = page::consumer_index::ConsumerIndex::build(&catalog)?;
-        let mut leaves = std::collections::BTreeSet::new();
-        for plan in catalog
-            .plans()
-            .iter()
-            .filter(|plan| matches!(plan.purpose(), PlanPurpose::Enumeration))
-        {
-            let service = plan.service_name();
-            let operation = plan.operation_name();
-            let producer = index
-                .stage_id(service, operation, None)
-                .is_some_and(|stage| !index.dependents(stage).is_empty());
-            if starts_serial_chain(plan, None, &index) && !producer {
-                if plan.pagination().tokens.is_empty() {
-                    return Err(
-                        format!("unpaged leaf {service}/{operation} was prioritized").into(),
-                    );
-                }
-                leaves.insert((service, operation));
-            }
-        }
-        let expected = std::collections::BTreeSet::from([
-            ("ec2", "DescribeSecurityGroupVpcAssociations"),
-            ("ec2", "DescribeSecurityGroupRules"),
-            ("sagemaker", "ListCapacityReservations"),
-            ("sagemaker", "ListPartnerApps"),
-        ]);
-        if leaves != expected {
-            return Err(format!("unexpected paged leaf priorities {leaves:?}").into());
         }
         Ok(())
     }
@@ -615,8 +547,8 @@ mod tests {
         let regions = [Region::parse("us-east-1")?];
         let bounded = shared::PageSlots::standalone(std::num::NonZeroU16::MIN);
         for (name, pages, expected) in [
-            ("standalone", None, 2_i64),
-            ("bounded", Some(&bounded), 2),
+            ("standalone", None, 3_i64),
+            ("bounded", Some(&bounded), 3),
             ("shared", Some(&slots), 0),
         ] {
             // Each mode must start with a fresh queue and no active sweep.
@@ -627,7 +559,7 @@ mod tests {
             context.page_slots = pages;
             let sweep = SweepId::new(name.to_owned())?;
             let counts = seed_enumerations(&context, &sweep, &regions, drop).await?;
-            assert_eq!(counts.scheduled, 3);
+            assert_eq!(counts.scheduled, 4);
             assert_eq!(counts.unavailable, 0);
             assert!(counts.retired.is_empty());
             let priority_count: i64 = sqlx::query_scalar(
@@ -639,68 +571,29 @@ mod tests {
             assert_eq!(priority_count, expected, "{name}");
             if name != "shared" {
                 let mut claimed = Vec::new();
-                for _ in 0..3 {
+                for _ in 0..4 {
                     let lease = store
                         .claim(&sweep, 1, 60_000)
                         .await?
                         .ok_or("missing root")?;
                     claimed.push(lease.scope().operation().as_str().to_owned());
                 }
-                assert_eq!(claimed.pop().as_deref(), Some("DescribeCoipPools"));
+                assert_eq!(claimed.pop().as_deref(), Some("DescribeAccountAttributes"));
                 claimed.sort();
-                assert_eq!(claimed, ["DescribeSecurityGroupRules", "DescribeVpcs"]);
+                assert_eq!(
+                    claimed,
+                    [
+                        "DescribeCoipPools",
+                        "DescribeSecurityGroupRules",
+                        "DescribeVpcs"
+                    ]
+                );
             }
             pool.close().await;
             store.close().await;
             database.finish().await?;
         }
         Ok(())
-    }
-
-    #[test]
-    fn first_claim_focus_requires_overflow_and_a_ready_long_chain() -> TestResult {
-        use ColdStart::{LongChain, Ordinary, Producer};
-        for (producers, other, long, unbounded, expected) in [
-            (255, 1000, 1, true, false),
-            (256, 0, 1, true, true),
-            (257, 1000, 0, true, false),
-            (256, 0, 1, false, false),
-            (0, 0, 257, true, true),
-            (0, 0, 0, true, false),
-        ] {
-            let priorities: Vec<_> = std::iter::repeat_n(Ordinary, other)
-                .chain(std::iter::repeat_n(Producer, producers))
-                .chain(std::iter::repeat_n(LongChain, long))
-                .collect();
-            if focus_long_chains(unbounded, &priorities) != expected {
-                return Err(format!(
-                    "unexpected first-claim policy for {producers} producers, {other} ordinary, {long} chains, unbounded={unbounded}"
-                ).into());
-            }
-        }
-        Ok(())
-    }
-
-    proptest::proptest! {
-        #[test]
-        fn cold_focus_is_independent_of_catalog_order(
-            ordinary in 0_usize..512,
-            producers in 0_usize..512,
-            long in 0_usize..32,
-            unbounded in proptest::bool::ANY,
-            rotation in 0_usize..1024,
-        ) {
-            let mut choices: Vec<_> = std::iter::repeat_n(ColdStart::Ordinary, ordinary)
-                .chain(std::iter::repeat_n(ColdStart::Producer, producers))
-                .chain(std::iter::repeat_n(ColdStart::LongChain, long))
-                .collect();
-            let expected = unbounded && long > 0 && producers.saturating_add(long) > 256;
-            proptest::prop_assert_eq!(focus_long_chains(unbounded, &choices), expected);
-            if let Some(shift) = rotation.checked_rem(choices.len()) {
-                choices.rotate_left(shift);
-                proptest::prop_assert_eq!(focus_long_chains(unbounded, &choices), expected);
-            }
-        }
     }
 
     #[tokio::test]
@@ -743,45 +636,20 @@ mod tests {
             .fetch_one(&pool)
             .await?;
             if slots.is_some() {
-                if early <= 256 {
-                    return Err(
-                        format!("expected more than one claim of producers, got {early}").into(),
-                    );
+                if early == 0 {
+                    return Err("expected cost-qualified shared-sweep roots".into());
                 }
                 baseline = Some(roots);
             } else {
                 if baseline.as_ref() != Some(&roots) {
                     return Err("root set or states changed".into());
                 }
-                let priority = [
-                    ("ec2", "DescribeVpcs"),
-                    ("ec2", "DescribeSecurityGroupRules"),
-                    ("ec2", "DescribeSecurityGroupVpcAssociations"),
-                    ("sagemaker", "ListCapacityReservations"),
-                    ("sagemaker", "ListPartnerApps"),
-                ];
-                if usize::try_from(early)? != priority.len().saturating_mul(regions.len()) {
-                    return Err(format!("unexpected number of early roots: {early}").into());
+                if early == 0 {
+                    return Err("expected cost-qualified cold-start roots".into());
                 }
                 let first = store.claim_batch(&sweep, 1, 60_000, 256).await?;
                 if first.len() != 256 {
                     return Err("first claim left room for more independent work".into());
-                }
-                for region in &regions {
-                    for (service, operation) in priority {
-                        if !first.iter().any(|lease| {
-                            let scope = lease.scope();
-                            scope.region() == region
-                                && scope.service().as_str() == service
-                                && scope.operation().as_str() == operation
-                        }) {
-                            return Err(format!(
-                                "first claim missed {service}/{operation} in {}",
-                                region.as_str()
-                            )
-                            .into());
-                        }
-                    }
                 }
             }
             pool.close().await;

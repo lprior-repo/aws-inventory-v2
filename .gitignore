@@ -1,5 +1,4 @@
 /target/
-/tests/sdk-wire/target/
 *.db
 *.db-shm
 *.db-wal
