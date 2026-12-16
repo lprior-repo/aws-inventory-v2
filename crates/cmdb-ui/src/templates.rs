@@ -10,7 +10,7 @@ script_mod! {
         // surfaces
         bg: #071522
         surface: #0b1d2b
-        surface_raised: #122e3d
+        surface_raised: #x122e3d
         surface_hover: #244150
         surface_selected: #245d69
         surface_muted: #56717d

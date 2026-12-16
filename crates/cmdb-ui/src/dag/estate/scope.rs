@@ -50,6 +50,15 @@ pub fn service_chips(services: &[ServiceEntry]) -> Vec<ServiceChip> {
         .collect()
 }
 
+/// Whether the service called `name` has a chip, so the user can see and clear its scope.
+/// A scope on a service outside the chips would dim the map with nothing to click.
+pub fn is_chipped(services: &[ServiceEntry], name: &str) -> bool {
+    services
+        .iter()
+        .take(CHIP_LIMIT)
+        .any(|service| service.name == name)
+}
+
 /// The overflow line when there are more services than chips.
 pub fn more_text(services: usize) -> Option<String> {
     services
@@ -130,6 +139,23 @@ mod tests {
         let all = services(1);
         assert_eq!(service_chips(&all).len(), 1);
         assert_eq!(more_text(all.len()), None);
+    }
+
+    #[test]
+    fn given_a_service_at_the_last_chip_when_checked_then_it_is_chipped() {
+        let all = services(14);
+        let last_chip = all
+            .get(CHIP_LIMIT.saturating_sub(1))
+            .map(|s| s.name.clone());
+        assert!(last_chip.is_some_and(|name| is_chipped(&all, &name)));
+    }
+
+    #[test]
+    fn given_a_service_past_the_chips_when_checked_then_it_is_not_chipped() {
+        let all = services(14);
+        assert!(!is_chipped(&all, "Svc12"));
+        assert!(!is_chipped(&all, "Svc13"));
+        assert!(!is_chipped(&all, "Gone"));
     }
 
     #[test]

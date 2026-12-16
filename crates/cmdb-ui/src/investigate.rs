@@ -83,6 +83,10 @@ pub struct InvestigationPanel {
     selected_path: String,
     #[rust]
     rows: Vec<VisibleNode>,
+    /// What each row slot last painted. A row widget that is kept between draws skips its
+    /// script evaluations while its paint is unchanged.
+    #[rust]
+    painted: Vec<Option<RowPaint>>,
     #[rust]
     pinned_record: Option<InvestigationRecord>,
     #[rust]
@@ -726,7 +730,7 @@ impl InvestigationPanel {
         self.view.redraw(cx);
     }
 
-    fn draw_rows(&self, cx: &mut Cx2d, list: &mut PortalList) {
+    fn draw_rows(&mut self, cx: &mut Cx2d, list: &mut PortalList) {
         if self.rows.is_empty() {
             list.set_item_range(cx, 0, 1);
             // PortalList keeps asking past the range until an item draws nothing.
@@ -751,49 +755,120 @@ impl InvestigationPanel {
             let Some(row) = self.rows.get(index) else {
                 continue;
             };
-            let item = list.item(cx, index, id!(Row));
-            let (open, leaf) = match (row.expandable, row.expanded) {
-                (false, _) => (0.0, 1.0),
-                (true, expanded) => (if expanded { 1.0 } else { 0.0 }, 0.0),
-            };
-            let mut expand = item.button(cx, ids!(expand));
-            script_apply_eval!(cx, expand, { draw_bg +: { open: #(open) leaf: #(leaf) } });
-            // Deep paths keep a bounded indent so the label column stays readable.
-            let levels = u16::try_from(row.depth.min(TREE_MAX_INDENT_LEVELS)).unwrap_or(0);
-            let indent = f64::from(levels) * TREE_INDENT_STEP;
-            let mut tree_indent = item.view(cx, ids!(tree_indent));
-            let rails = f64::from(row.rails);
-            let last = if row.last_sibling { 1.0 } else { 0.0 };
-            script_apply_eval!(cx, tree_indent, {
-                width: #(indent)
-                draw_bg +: { rails: #(rails) last: #(last) }
-            });
-            let label_width = TREE_NAME_COLUMN - indent;
-            let mut label = item.label(cx, ids!(node_label));
-            script_apply_eval!(cx, label, { width: #(label_width) });
-            label.set_text(cx, &row.label);
-            // Rows the search matches take the accent colour; the rest keep the label colour.
-            if search_hit(row, needle) {
-                script_apply_eval!(cx, label, { draw_text +: { color: mod.tokens.accent } });
-            } else {
-                script_apply_eval!(cx, label, { draw_text +: { color: mod.tokens.text_bright } });
-            }
-            let kind = item.label(cx, ids!(node_kind));
-            kind.set_text(cx, row.kind);
-            style_value_kind(cx, kind, row.kind);
-            item.label(cx, ids!(node_preview))
-                .set_text(cx, &row.preview);
+            let (item, existed) = list.item_with_existed(cx, index, id!(Row));
             let selected = row.path == self.selected_path;
             let hovered = self.hover == Some(index) || self.pressed == Some(index);
-            let mut head = item.view(cx, ids!(row_head));
-            if selected {
-                script_apply_eval!(cx, head, { draw_bg +: { color: #173746 } });
-            } else if hovered {
-                script_apply_eval!(cx, head, { draw_bg +: { color: #112b38 } });
-            } else {
-                script_apply_eval!(cx, head, { draw_bg +: { color: #00000000 } });
+            let paint = row_paint(row, search_hit(row, needle), selected, hovered);
+            // A recycled or new row widget starts from the template, so it is always painted.
+            // A kept widget already shows what this slot painted last, so it is skipped.
+            if !existed || self.painted.get(index).copied().flatten() != Some(paint) {
+                apply_row_paint(cx, &item, row.kind, paint);
+                remember_slot(&mut self.painted, index, paint);
             }
+            item.label(cx, ids!(node_label)).set_text(cx, &row.label);
+            item.label(cx, ids!(node_kind)).set_text(cx, row.kind);
+            item.label(cx, ids!(node_preview))
+                .set_text(cx, &row.preview);
             item.draw_all_unscoped(cx);
+        }
+    }
+}
+
+/// Everything a tree row paints through script evaluations, so a row whose values are
+/// unchanged skips them. Built from the row and its state on each draw.
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct RowPaint {
+    open: f64,
+    leaf: f64,
+    indent: f64,
+    rails: f64,
+    last: f64,
+    label_width: f64,
+    search_hit: bool,
+    head: HeadTone,
+}
+
+/// The row's head fill: the selected row, the hovered or pressed row, or the resting face.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum HeadTone {
+    Selected,
+    Hovered,
+    Rest,
+}
+
+/// The paint values for one visible row.
+fn row_paint(row: &VisibleNode, search_hit: bool, selected: bool, hovered: bool) -> RowPaint {
+    let (open, leaf) = match (row.expandable, row.expanded) {
+        (false, _) => (0.0, 1.0),
+        (true, expanded) => (if expanded { 1.0 } else { 0.0 }, 0.0),
+    };
+    // Deep paths keep a bounded indent so the label column stays readable.
+    let levels = u16::try_from(row.depth.min(TREE_MAX_INDENT_LEVELS)).unwrap_or(0);
+    let indent = f64::from(levels) * TREE_INDENT_STEP;
+    let head = if selected {
+        HeadTone::Selected
+    } else if hovered {
+        HeadTone::Hovered
+    } else {
+        HeadTone::Rest
+    };
+    RowPaint {
+        open,
+        leaf,
+        indent,
+        rails: f64::from(row.rails),
+        last: if row.last_sibling { 1.0 } else { 0.0 },
+        label_width: TREE_NAME_COLUMN - indent,
+        search_hit,
+        head,
+    }
+}
+
+/// Stores `value` for list slot `index`, growing the record when the slot is new. A list
+/// keeps a row widget between draws, so a slot's record says what that widget shows.
+pub fn remember_slot<T: Copy>(slots: &mut Vec<Option<T>>, index: usize, value: T) {
+    if slots.len() <= index {
+        slots.resize(index.saturating_add(1), None);
+    }
+    if let Some(slot) = slots.get_mut(index) {
+        *slot = Some(value);
+    }
+}
+
+/// Applies `paint` and the row's kind colour to one tree row widget.
+fn apply_row_paint(cx: &mut Cx, item: &WidgetRef, kind: &str, paint: RowPaint) {
+    let open = paint.open;
+    let leaf = paint.leaf;
+    let mut expand = item.button(cx, ids!(expand));
+    script_apply_eval!(cx, expand, { draw_bg +: { open: #(open) leaf: #(leaf) } });
+    let indent = paint.indent;
+    let rails = paint.rails;
+    let last = paint.last;
+    let mut tree_indent = item.view(cx, ids!(tree_indent));
+    script_apply_eval!(cx, tree_indent, {
+        width: #(indent)
+        draw_bg +: { rails: #(rails) last: #(last) }
+    });
+    let label_width = paint.label_width;
+    let mut label = item.label(cx, ids!(node_label));
+    script_apply_eval!(cx, label, { width: #(label_width) });
+    // Rows the search matches take the accent colour; the rest keep the label colour.
+    if paint.search_hit {
+        script_apply_eval!(cx, label, { draw_text +: { color: mod.tokens.accent } });
+    } else {
+        script_apply_eval!(cx, label, { draw_text +: { color: mod.tokens.text_bright } });
+    }
+    style_value_kind(cx, item.label(cx, ids!(node_kind)), kind);
+    let mut head = item.view(cx, ids!(row_head));
+    match paint.head {
+        HeadTone::Selected => {
+            script_apply_eval!(cx, head, { draw_bg +: { color: #173746 } });
+        }
+        HeadTone::Hovered => {
+            script_apply_eval!(cx, head, { draw_bg +: { color: #112b38 } });
+        }
+        HeadTone::Rest => {
+            script_apply_eval!(cx, head, { draw_bg +: { color: mod.tokens.transparent } });
         }
     }
 }

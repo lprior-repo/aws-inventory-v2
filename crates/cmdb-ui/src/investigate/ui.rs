@@ -9,7 +9,7 @@ script_mod! {
         width: Fill height: 31
         flow: Down
         row_head := RoundedView{
-            width: Fill height: 30
+            width: Fill height: 30 new_batch: true
             flow: Right spacing: 0
             align: Align{y: 0.5}
             padding: Inset{left: 0 right: 8 top: 0 bottom: 0}

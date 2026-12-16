@@ -24,6 +24,44 @@ pub(super) fn tip_due(rest_from: f64, now: f64) -> bool {
     now - rest_from >= TIP_REST
 }
 
+/// What the rest clock does on one frame.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(super) struct RestStep {
+    /// When the pointer started resting, after this frame.
+    pub rest_from: Option<f64>,
+    /// The tip is due now and should show.
+    pub show: bool,
+    /// The clock still needs frames to reach its delay.
+    pub keeps_frames: bool,
+}
+
+/// One frame of the rest clock. `reset` restarts it (the tip's inputs changed, or the camera
+/// moved this frame); `resting` says the pointer is on a dot that may show a tip; `shown` says
+/// the tip is already up. A reset with the pointer resting starts the clock on this frame.
+pub(super) fn rest_step(
+    rest_from: Option<f64>,
+    reset: bool,
+    resting: bool,
+    shown: bool,
+    time: f64,
+) -> RestStep {
+    let rest_from = if reset { None } else { rest_from };
+    if !resting || shown {
+        return RestStep {
+            rest_from,
+            show: false,
+            keeps_frames: false,
+        };
+    }
+    let since = rest_from.unwrap_or(time);
+    let due = tip_due(since, time);
+    RestStep {
+        rest_from: Some(since),
+        show: due,
+        keeps_frames: !due,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -66,5 +104,55 @@ mod tests {
     #[test]
     fn given_a_clock_that_went_backwards_when_checked_then_the_tip_is_not_due() {
         assert!(!tip_due(10.0, 9.0));
+    }
+
+    #[test]
+    fn given_a_glide_that_ends_over_a_dot_when_its_last_frame_runs_then_the_clock_arms_and_the_tip_shows()
+     {
+        // Frames during the glide: the camera moves, so each frame resets and nothing rests.
+        let mut rest_from = None;
+        for frame in 0..5 {
+            let step = rest_step(
+                rest_from,
+                true,
+                false,
+                false,
+                1.0 + f64::from(frame) * 0.016,
+            );
+            assert_eq!(step.rest_from, None);
+            assert!(!step.keeps_frames);
+            rest_from = step.rest_from;
+        }
+        // The glide's last frame: the camera has settled, so the pointer rests and the clock arms.
+        let armed = rest_step(rest_from, false, true, false, 2.0);
+        assert_eq!(armed.rest_from, Some(2.0));
+        assert!(armed.keeps_frames && !armed.show);
+        // Frames before the delay keep the clock running; the delay then shows the tip.
+        let waiting = rest_step(armed.rest_from, false, true, false, 2.2);
+        assert!(waiting.keeps_frames && !waiting.show);
+        let due = rest_step(waiting.rest_from, false, true, false, 2.31);
+        assert!(due.show && !due.keeps_frames);
+    }
+
+    #[test]
+    fn given_a_glide_that_still_moves_when_checked_then_the_clock_does_not_arm() {
+        let step = rest_step(Some(1.0), true, false, false, 1.5);
+        assert_eq!(step.rest_from, None);
+        assert!(!step.show && !step.keeps_frames);
+    }
+
+    #[test]
+    fn given_a_tip_already_showing_when_checked_then_the_clock_is_idle() {
+        let step = rest_step(Some(1.0), false, true, true, 9.0);
+        assert!(!step.show && !step.keeps_frames);
+    }
+
+    #[test]
+    fn given_a_pointer_leaving_a_dot_when_its_frame_runs_then_the_clock_restarts_on_the_next_dot() {
+        let left = rest_step(Some(1.0), true, false, false, 1.2);
+        assert_eq!(left.rest_from, None);
+        let next = rest_step(left.rest_from, true, true, false, 1.3);
+        assert_eq!(next.rest_from, Some(1.3));
+        assert!(next.keeps_frames);
     }
 }

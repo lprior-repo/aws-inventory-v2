@@ -16,12 +16,49 @@ pub(crate) const PANEL_ROWS: usize = 10;
 /// Relation rows in the side panel, both for the estate summary and for a kind.
 pub(crate) const RELATION_ROWS: usize = 12;
 
-/// Which kind and relation the panel describes.
+/// A relation type as the schema map names it: `(from_kind, relation, to_kind)`.
+pub(crate) type RelationKey = (String, String, String);
+
+/// Which kind and relation the panel describes. The relation is held by its
+/// identity, not by its position, because a fresh read re-sorts the relation list.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub(crate) struct Selection {
     pub kind: Option<String>,
-    /// Index into `OntologyModel::relations`.
-    pub relation: Option<usize>,
+    pub relation: Option<RelationKey>,
+}
+
+/// The identity of a relation type.
+pub(crate) fn relation_key(relation: &KindRelation) -> RelationKey {
+    (
+        relation.from_kind.clone(),
+        relation.relation.clone(),
+        relation.to_kind.clone(),
+    )
+}
+
+/// Whether `relation` is the relation type `key` names.
+fn is_relation(relation: &KindRelation, key: &RelationKey) -> bool {
+    relation.from_kind == key.0 && relation.relation == key.1 && relation.to_kind == key.2
+}
+
+/// Whether `relation` is the relation type the selection holds.
+pub(crate) fn is_selected(relation: &KindRelation, selection: &Selection) -> bool {
+    selection
+        .relation
+        .as_ref()
+        .is_some_and(|key| is_relation(relation, key))
+}
+
+/// The selected relation of `selection` in `model`, if the model still holds it.
+pub(crate) fn selected_relation<'a>(
+    model: &'a OntologyModel,
+    selection: &Selection,
+) -> Option<&'a KindRelation> {
+    let key = selection.relation.as_ref()?;
+    model
+        .relations
+        .iter()
+        .find(|relation| is_relation(relation, key))
 }
 
 /// What the Ontology tab holds between events.
@@ -43,7 +80,10 @@ pub(crate) struct OntologyScreen {
 }
 
 impl OntologyScreen {
-    /// Clears a selection that the current model no longer holds.
+    /// Clears a selection that the current model no longer holds. A selected kind
+    /// that is gone clears the whole selection; a selected relation that is gone
+    /// clears only the relation. A relation that is still there stays selected
+    /// wherever the re-read put it.
     pub(crate) fn prune_selection(&mut self) {
         let Some(model) = &self.model else {
             self.selection = Selection::default();
@@ -54,11 +94,20 @@ impl OntologyScreen {
         {
             self.selection = Selection::default();
         }
-        if let Some(index) = self.selection.relation
-            && model.relations.get(index).is_none()
+        if let Some(key) = &self.selection.relation
+            && !model
+                .relations
+                .iter()
+                .any(|relation| is_relation(relation, key))
         {
             self.selection.relation = None;
         }
+    }
+
+    /// Puts the tab back to "not loaded": the model, selection, find and any
+    /// read in flight are dropped. Called on a worker restart or database switch.
+    pub fn reset_session(&mut self) {
+        *self = Self::default();
     }
 }
 
@@ -74,7 +123,8 @@ pub(crate) fn count(value: usize) -> String {
 }
 
 /// `<k> kinds · <r> relationship types · <e> relationships scanned`, with the
-/// scan cap appended when the read stopped at it.
+/// reason the read stopped appended when it stopped early: the edge cap keeps its
+/// wording; the time budget names its length in seconds.
 pub(crate) fn status_text(model: &OntologyModel) -> String {
     if model.edges_scanned == 0 {
         return String::from("No relationships recorded yet");
@@ -86,16 +136,31 @@ pub(crate) fn status_text(model: &OntologyModel) -> String {
         count(model.edges_scanned),
     );
     if model.truncated {
-        text.push_str(" · scan stopped at ");
-        text.push_str(&count(MAX_EDGES_SCANNED));
+        match model.stopped_after_secs {
+            Some(seconds) => text.push_str(&format!(" · scan stopped after {seconds} s")),
+            None => {
+                text.push_str(" · scan stopped at ");
+                text.push_str(&count(MAX_EDGES_SCANNED));
+            }
+        }
     }
     text
+}
+
+/// The canvas graph and what it holds: the schema map as drawn.
+#[derive(Debug, Default)]
+pub(crate) struct SchemaGraph {
+    pub graph: DagGraph,
+    /// The model relation index of each drawn edge, by the canvas edge slot.
+    pub relation_of_edge: Vec<usize>,
+    /// Relation types the canvas could not draw (a node or edge cap was hit).
+    pub undrawn_relations: usize,
 }
 
 /// The canvas graph: one node per kind, one labelled edge per relation type.
 /// Kinds are laid out as a grid by service, then by resource count, so one
 /// service's kinds sit together; edges are drawn quiet.
-pub(crate) fn schema_graph(model: &OntologyModel) -> DagGraph {
+pub(crate) fn schema_graph(model: &OntologyModel) -> SchemaGraph {
     let mut graph = DagGraph::default();
     graph.set_grid_layout(true);
     graph.set_quiet_edges(true);
@@ -115,14 +180,22 @@ pub(crate) fn schema_graph(model: &OntologyModel) -> DagGraph {
             accent,
         );
     }
-    for relation in &model.relations {
+    let mut relation_of_edge = Vec::new();
+    for (index, relation) in model.relations.iter().enumerate() {
         let from = graph.index_of(&relation.from_kind);
         let to = graph.index_of(&relation.to_kind);
-        if let (Some(from), Some(to)) = (from, to) {
-            graph.add_relationship_edge(from, to, relation_label(relation), String::new());
+        if let (Some(from), Some(to)) = (from, to)
+            && graph.add_relationship_edge(from, to, relation_label(relation), String::new())
+        {
+            relation_of_edge.push(index);
         }
     }
-    graph
+    let undrawn_relations = model.relations.len().saturating_sub(relation_of_edge.len());
+    SchemaGraph {
+        graph,
+        relation_of_edge,
+        undrawn_relations,
+    }
 }
 
 /// Title, then a second line with the resource count.
@@ -296,7 +369,7 @@ mod tests {
     #[test]
     fn given_kinds_of_two_services_when_graphed_then_each_service_is_contiguous_and_largest_first()
     {
-        let graph = schema_graph(&model(
+        let graph = graph_of(&model(
             &[],
             &[
                 ("AWS::S3::Bucket", 3),
@@ -317,6 +390,11 @@ mod tests {
         );
         assert!(graph.grid_layout());
         assert!(graph.quiet_edges());
+    }
+
+    /// The canvas of `model`, as the widget draws it.
+    fn graph_of(model: &OntologyModel) -> DagGraph {
+        schema_graph(model).graph
     }
 
     fn model(edges: &[(&str, &str, &str, &str)], counts: &[(&str, usize)]) -> OntologyModel {
@@ -366,7 +444,7 @@ mod tests {
 
     #[test]
     fn given_kinds_of_one_service_when_graphed_then_they_share_an_accent() {
-        let graph = schema_graph(&model(
+        let graph = graph_of(&model(
             &[("AWS::EC2::Subnet", "IN_VPC", "AWS::EC2::Vpc", "model")],
             &[("AWS::EC2::Subnet", 2), ("AWS::EC2::Vpc", 1)],
         ));
@@ -377,7 +455,7 @@ mod tests {
 
     #[test]
     fn given_relations_when_graphed_then_one_labelled_edge_per_relation_and_self_loops_kept() {
-        let graph = schema_graph(&model(
+        let graph = graph_of(&model(
             &[
                 (
                     "AWS::EC2::Instance",
@@ -402,7 +480,7 @@ mod tests {
 
     #[test]
     fn given_kind_with_resources_when_graphed_then_label_is_name_then_count_on_a_second_line() {
-        let graph = schema_graph(&model(&[], &[("AWS::EC2::Subnet", 1234)]));
+        let graph = graph_of(&model(&[], &[("AWS::EC2::Subnet", 1234)]));
         let label = graph.nodes().first().map(|node| node.label().to_owned());
         assert_eq!(label.as_deref(), Some("EC2 · Subnet\n1,234 resources"));
     }
@@ -503,6 +581,219 @@ mod tests {
         assert_eq!(ellipsize("short", 10), "short");
         assert_eq!(ellipsize("ÉlasticLoadBalancing·Listener", 8), "Élastic…");
         assert_eq!(ellipsize("abc", 1), "…");
+    }
+
+    /// A model whose kinds are exactly the endpoints of `relations`.
+    fn relation_model(relations: &[(&str, &str, &str, usize)]) -> OntologyModel {
+        let mut kinds: Vec<KindNode> = Vec::new();
+        for (from, _, to, _) in relations {
+            for kind in [from, to] {
+                if !kinds.iter().any(|node| node.kind == *kind) {
+                    kinds.push(KindNode {
+                        kind: kind.to_string(),
+                        service: service_name(kind),
+                        resources: 1,
+                    });
+                }
+            }
+        }
+        let relations = relations
+            .iter()
+            .map(|(from, relation, to, count)| KindRelation {
+                from_kind: from.to_string(),
+                relation: relation.to_string(),
+                to_kind: to.to_string(),
+                count: *count,
+                by_source: Vec::new(),
+            })
+            .collect();
+        OntologyModel {
+            kinds,
+            relations,
+            edges_scanned: 1,
+            truncated: false,
+            stopped_after_secs: None,
+        }
+    }
+
+    fn service_name(kind: &str) -> String {
+        kind.split("::").nth(1).unwrap_or("").to_string()
+    }
+
+    #[test]
+    fn given_relation_selected_when_a_refresh_re_sorts_it_then_the_same_relation_stays_selected() {
+        let first = relation_model(&[
+            ("AWS::EC2::Subnet", "IN_VPC", "AWS::EC2::Vpc", 9),
+            ("AWS::S3::Bucket", "ENCRYPTED_BY", "AWS::EC2::Vpc", 5),
+            ("AWS::EC2::Subnet", "USES", "AWS::S3::Bucket", 3),
+        ]);
+        let mut screen = OntologyScreen {
+            model: Some(first),
+            selection: Selection {
+                kind: Some("AWS::EC2::Subnet".to_string()),
+                relation: Some((
+                    "AWS::EC2::Subnet".to_string(),
+                    "USES".to_string(),
+                    "AWS::S3::Bucket".to_string(),
+                )),
+            },
+            ..OntologyScreen::default()
+        };
+        // The same relation now has the most edges, so it moves from index 2 to 0.
+        screen.model = Some(relation_model(&[
+            ("AWS::EC2::Subnet", "USES", "AWS::S3::Bucket", 30),
+            ("AWS::EC2::Subnet", "IN_VPC", "AWS::EC2::Vpc", 9),
+            ("AWS::S3::Bucket", "ENCRYPTED_BY", "AWS::EC2::Vpc", 5),
+        ]));
+        screen.prune_selection();
+        let selected = screen
+            .model
+            .as_ref()
+            .and_then(|model| selected_relation(model, &screen.selection));
+        assert_eq!(
+            selected.map(|relation| relation.relation.as_str()),
+            Some("USES")
+        );
+        assert_eq!(selected.map(|relation| relation.count), Some(30));
+        assert_eq!(
+            screen.selection.kind.as_deref(),
+            Some("AWS::EC2::Subnet"),
+            "the selected kind survives the refresh"
+        );
+    }
+
+    #[test]
+    fn given_two_relations_when_one_is_selected_then_only_that_row_reads_as_selected() {
+        let model = relation_model(&[
+            ("AWS::EC2::Subnet", "IN_VPC", "AWS::EC2::Vpc", 4),
+            ("AWS::EC2::Subnet", "USES", "AWS::S3::Bucket", 2),
+        ]);
+        let selection = Selection {
+            kind: Some("AWS::EC2::Subnet".to_string()),
+            relation: Some((
+                "AWS::EC2::Subnet".to_string(),
+                "USES".to_string(),
+                "AWS::S3::Bucket".to_string(),
+            )),
+        };
+        let flags: Vec<bool> = model
+            .relations
+            .iter()
+            .map(|relation| is_selected(relation, &selection))
+            .collect();
+        assert_eq!(flags, vec![false, true]);
+    }
+
+    #[test]
+    fn given_relation_selected_when_the_read_no_longer_holds_it_then_only_the_relation_clears() {
+        let mut screen = OntologyScreen {
+            model: Some(relation_model(&[(
+                "AWS::EC2::Subnet",
+                "IN_VPC",
+                "AWS::EC2::Vpc",
+                4,
+            )])),
+            selection: Selection {
+                kind: Some("AWS::EC2::Subnet".to_string()),
+                relation: Some((
+                    "AWS::EC2::Subnet".to_string(),
+                    "USES".to_string(),
+                    "AWS::S3::Bucket".to_string(),
+                )),
+            },
+            ..OntologyScreen::default()
+        };
+        screen.prune_selection();
+        assert_eq!(screen.selection.relation, None);
+        assert_eq!(screen.selection.kind.as_deref(), Some("AWS::EC2::Subnet"));
+    }
+
+    #[test]
+    fn given_a_shrinking_database_when_kinds_disappear_then_their_kind_and_relation_selection_clear()
+     {
+        let mut screen = OntologyScreen {
+            model: Some(relation_model(&[(
+                "AWS::S3::Bucket",
+                "ENCRYPTED_BY",
+                "AWS::EC2::Vpc",
+                2,
+            )])),
+            selection: Selection {
+                kind: Some("AWS::S3::Bucket".to_string()),
+                relation: Some((
+                    "AWS::S3::Bucket".to_string(),
+                    "ENCRYPTED_BY".to_string(),
+                    "AWS::EC2::Vpc".to_string(),
+                )),
+            },
+            ..OntologyScreen::default()
+        };
+        // The next read holds no S3 bucket kind at all.
+        screen.model = Some(relation_model(&[(
+            "AWS::EC2::Subnet",
+            "IN_VPC",
+            "AWS::EC2::Vpc",
+            1,
+        )]));
+        screen.prune_selection();
+        assert_eq!(screen.selection, Selection::default());
+    }
+
+    #[test]
+    fn given_a_populated_schema_map_when_reset_session_then_it_is_back_to_not_loaded() {
+        let mut screen = OntologyScreen {
+            requested: true,
+            loading: true,
+            model: Some(relation_model(&[(
+                "AWS::EC2::Subnet",
+                "IN_VPC",
+                "AWS::EC2::Vpc",
+                1,
+            )])),
+            samples: Vec::new(),
+            error: Some(String::from("failed")),
+            selection: Selection {
+                kind: Some("AWS::EC2::Subnet".to_string()),
+                relation: None,
+            },
+            find_matches: vec![String::from("AWS::EC2::Subnet")],
+            find_cursor: 1,
+            targets: vec![None],
+        };
+        screen.reset_session();
+        assert!(!screen.requested);
+        assert!(!screen.loading);
+        assert!(screen.model.is_none());
+        assert!(screen.error.is_none());
+        assert_eq!(screen.selection, Selection::default());
+        assert!(screen.find_matches.is_empty());
+        assert_eq!(screen.find_cursor, 0);
+        assert!(screen.targets.is_empty());
+    }
+
+    #[test]
+    fn given_a_scan_stopped_by_the_time_budget_when_status_read_then_seconds_are_named() {
+        let mut stopped = relation_model(&[("AWS::EC2::Subnet", "IN_VPC", "AWS::EC2::Vpc", 1)]);
+        stopped.truncated = true;
+        stopped.stopped_after_secs = Some(20);
+        assert!(status_text(&stopped).ends_with(" · scan stopped after 20 s"));
+    }
+
+    #[test]
+    fn given_more_relation_types_than_the_canvas_holds_when_graphed_then_the_rest_are_counted_undrawn()
+     {
+        let relations: Vec<(&str, String, &str, usize)> = (0..4_001)
+            .map(|index| ("AWS::EC2::Subnet", format!("R{index}"), "AWS::EC2::Vpc", 1))
+            .collect();
+        let owned: Vec<(&str, &str, &str, usize)> = relations
+            .iter()
+            .map(|(from, relation, to, count)| (*from, relation.as_str(), *to, *count))
+            .collect();
+        let schema = schema_graph(&relation_model(&owned));
+        assert_eq!(schema.graph.edges().len(), 4_000);
+        assert_eq!(schema.relation_of_edge.len(), 4_000);
+        assert_eq!(schema.undrawn_relations, 1);
+        assert_eq!(schema.relation_of_edge.last().copied(), Some(3_999));
     }
 
     #[test]
