@@ -82,6 +82,8 @@ fn grown_rect(geometry: NodeGeometry, by: f64) -> Rect {
 
 /// Opacity of edges that are not hovered, selected or highlighted on a quiet graph.
 const QUIET_EDGE_ALPHA: f32 = 0.25;
+/// Colour of the relation picked on a schema map.
+const HIGHLIGHT_EDGE: u32 = 0xf0b429;
 
 fn label_color(selected: bool, alpha: f32) -> Vec4f {
     if selected {
@@ -186,14 +188,16 @@ impl DagView {
                 .node(edge.to)
                 .is_some_and(|node| node.kind() == crate::dag::graph::NodeKind::Tag);
             let chosen = self.selected_edge == Some(slot);
+            let highlighted = self.highlight_pair == Some((edge.from, edge.to));
             let color = if chosen {
                 EDGE_CHOSEN
+            } else if highlighted {
+                HIGHLIGHT_EDGE
             } else if is_tag {
                 0x60bda5
             } else {
                 style
             };
-            let highlighted = self.highlight_pair == Some((edge.from, edge.to));
             let (alpha, on_path) = self.edge_emphasis(edge.from, edge.to);
             let emphasized = chosen
                 || on_path

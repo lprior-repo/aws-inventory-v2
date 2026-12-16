@@ -13,6 +13,8 @@ pub const FIT_MARGIN: f32 = 24.0;
 pub const LABEL_MIN_SCALE: f32 = 0.45;
 /// Lowest zoom a small relationship graph is framed at, so every label stays readable.
 pub const LABEL_FIT_SCALE: f32 = 0.7;
+/// Closest a schema grid is fitted, so its names stay readable without filling the window edge to edge.
+pub const GRID_FIT_MAX_SCALE: f32 = 1.25;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct ViewTransform {
@@ -79,6 +81,22 @@ impl ViewTransform {
             offset: dvec2(
                 ((rect.size.x - content.x) * 0.5).max(inset),
                 ((rect.size.y - content.y) * 0.5).max(inset),
+            ),
+        }
+    }
+
+    /// [`Self::fit_within`] that zooms in no further than `max_scale`, centred on both axes.
+    pub fn fit_capped(rect: Rect, width: f32, height: f32, max_scale: f32) -> Self {
+        let Some(fit) = Self::fit_scale(rect, width, height) else {
+            return Self::default();
+        };
+        let scale = f64::from(fit.clamp(MIN_SCALE, max_scale.min(MAX_SCALE)));
+        let content = dvec2(f64::from(width) * scale, f64::from(height) * scale);
+        Self {
+            scale: f32_of(scale),
+            offset: dvec2(
+                (rect.size.x - content.x) * 0.5,
+                (rect.size.y - content.y) * 0.5,
             ),
         }
     }
