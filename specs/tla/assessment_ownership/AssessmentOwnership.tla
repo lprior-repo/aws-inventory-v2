@@ -34,4 +34,7 @@ Grounded == verdict # "pending" =>
 ReachedHappy == verdict = "none"
 ReachedFailure == reads["direct"] = "failed" /\ reads["inherited"] = "empty" /\ verdict = "unknown"
 ReachedEdge == order = <<"inherited", "direct">> /\ reads["inherited"] = "present" /\ verdict = "teamA"
+NotReachedHappy == ~ReachedHappy
+NotReachedFailure == ~ReachedFailure
+NotReachedEdge == ~ReachedEdge
 ====

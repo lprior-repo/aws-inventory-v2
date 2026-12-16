@@ -1,0 +1,12 @@
+assessment_publish/AssessmentPublish.happy.expect-violation.cfg	12	Invariant NotReachedHappy is violated.
+assessment_publish/AssessmentPublish.failure.expect-violation.cfg	12	Invariant NotReachedFailure is violated.
+assessment_publish/AssessmentPublish.edge.expect-violation.cfg	12	Invariant NotReachedEdge is violated.
+assessment_redaction/AssessmentRedaction.happy.expect-violation.cfg	12	Invariant NotReachedHappy is violated.
+assessment_redaction/AssessmentRedaction.failure.expect-violation.cfg	12	Invariant NotReachedFailure is violated.
+assessment_redaction/AssessmentRedaction.edge.expect-violation.cfg	12	Invariant NotReachedEdge is violated.
+assessment_savings/AssessmentSavings.happy.expect-violation.cfg	12	Invariant NotReachedHappy is violated.
+assessment_savings/AssessmentSavings.failure.expect-violation.cfg	12	Invariant NotReachedFailure is violated.
+assessment_savings/AssessmentSavings.edge.expect-violation.cfg	12	Invariant NotReachedEdge is violated.
+assessment_ownership/AssessmentOwnership.happy.expect-violation.cfg	12	Invariant NotReachedHappy is violated.
+assessment_ownership/AssessmentOwnership.failure.expect-violation.cfg	12	Invariant NotReachedFailure is violated.
+assessment_ownership/AssessmentOwnership.edge.expect-violation.cfg	12	Invariant NotReachedEdge is violated.

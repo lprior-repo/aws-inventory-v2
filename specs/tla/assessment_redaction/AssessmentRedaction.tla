@@ -41,4 +41,7 @@ Validated == (phase = "shared" => staged = current) /\ (phase = "rejected" => st
 ReachedHappy == phase = "shared" /\ current = Public
 ReachedFailure == phase = "rejected" /\ staged = [summary |-> [total |-> Private.id]] /\ current = Old
 ReachedEdge == phase = "error" /\ attempts = MaxAttempts /\ current = Old
+NotReachedHappy == ~ReachedHappy
+NotReachedFailure == ~ReachedFailure
+NotReachedEdge == ~ReachedEdge
 ====
