@@ -16,6 +16,9 @@ pub(crate) const FIRST_SEEN_BUCKETS: usize = 5;
 /// Buckets of the last-changed histogram.
 pub(crate) const CHANGED_BUCKETS: usize = 4;
 
+/// Shown in place of a figure that cannot be computed.
+pub(crate) const NO_FIGURE: &str = "—";
+
 const DAY_MS: i64 = 86_400_000;
 /// Upper bounds in days of the first-seen buckets 7d, 30d, 90d and 365d; the
 /// fifth bucket takes everything older.
@@ -32,6 +35,10 @@ pub(crate) struct OverviewModel {
     pub accounts_seen: usize,
     pub regions_seen: usize,
     pub kinds_seen: usize,
+    /// Whether each list's last entry is the folded `OTHER` remainder.
+    pub accounts_folded: bool,
+    pub regions_folded: bool,
+    pub kinds_folded: bool,
     pub untagged: usize,
     /// Share of rows that carry at least one tag, 0 to 1; 0 with no rows.
     pub tagged_fraction: f32,
@@ -41,9 +48,11 @@ pub(crate) struct OverviewModel {
 
 /// Counts `rows` for the Overview as of `now_ms`.
 pub(crate) fn overview_model(rows: &[Row], now_ms: i64) -> OverviewModel {
-    let (accounts, accounts_seen) = ranked(rows.iter().map(|row| row.account.as_str()));
-    let (regions, regions_seen) = ranked(rows.iter().map(|row| row.region.as_str()));
-    let (kinds, kinds_seen) = ranked(rows.iter().map(|row| row.kind.as_str()));
+    let (accounts, accounts_seen, accounts_folded) =
+        ranked(rows.iter().map(|row| row.account.as_str()));
+    let (regions, regions_seen, regions_folded) =
+        ranked(rows.iter().map(|row| row.region.as_str()));
+    let (kinds, kinds_seen, kinds_folded) = ranked(rows.iter().map(|row| row.kind.as_str()));
     let untagged = rows.iter().filter(|row| row.tags.is_empty()).count();
     let total = rows.len();
     let mut first_seen = [0_usize; FIRST_SEEN_BUCKETS];
@@ -69,6 +78,9 @@ pub(crate) fn overview_model(rows: &[Row], now_ms: i64) -> OverviewModel {
         accounts_seen,
         regions_seen,
         kinds_seen,
+        accounts_folded,
+        regions_folded,
+        kinds_folded,
         untagged,
         tagged_fraction: share(total.saturating_sub(untagged), total),
         first_seen,
@@ -79,7 +91,7 @@ pub(crate) fn overview_model(rows: &[Row], now_ms: i64) -> OverviewModel {
 /// The values ranked by how many rows carry them (most first, then by name),
 /// with the list folded to `LIST_SLOTS` entries, and how many distinct values
 /// there were before folding.
-fn ranked<'a>(values: impl Iterator<Item = &'a str>) -> (Vec<(String, usize)>, usize) {
+fn ranked<'a>(values: impl Iterator<Item = &'a str>) -> (Vec<(String, usize)>, usize, bool) {
     let mut counts: HashMap<&str, usize> = HashMap::new();
     for value in values {
         let count = counts.entry(value).or_insert(0);
@@ -91,14 +103,41 @@ fn ranked<'a>(values: impl Iterator<Item = &'a str>) -> (Vec<(String, usize)>, u
         .map(|(value, count)| (value.to_owned(), count))
         .collect();
     list.sort_by(|a, b| b.1.cmp(&a.1).then_with(|| a.0.cmp(&b.0)));
-    if list.len() > LIST_SLOTS {
+    let folded = list.len() > LIST_SLOTS;
+    if folded {
         let rest = list.split_off(LIST_SLOTS.saturating_sub(1));
-        let folded = rest
+        let remainder = rest
             .iter()
             .fold(0_usize, |sum, (_, count)| sum.saturating_add(*count));
-        list.push((OTHER.to_owned(), folded));
+        list.push((OTHER.to_owned(), remainder));
     }
-    (list, seen)
+    (list, seen, folded)
+}
+
+/// Whether entry `index` of a list of `len` entries is the folded remainder.
+/// Only the last entry of a folded list is; a real value named `OTHER` is not.
+pub(crate) fn is_folded_entry(list_folded: bool, index: usize, len: usize) -> bool {
+    list_folded && index.saturating_add(1) == len
+}
+
+/// The tagged share as the Overview's coverage label. It is truncated, never
+/// rounded, to one decimal, so only exact 0 and 100 read as `0%` and `100%`.
+pub(crate) fn coverage_label(tagged: usize, total: usize) -> String {
+    if total == 0 {
+        return NO_FIGURE.to_owned();
+    }
+    if tagged >= total {
+        return "100%".to_owned();
+    }
+    if tagged == 0 {
+        return "0%".to_owned();
+    }
+    // Tenths of a percent, rounded down with integers only.
+    let tenths = tagged.saturating_mul(1000).checked_div(total).unwrap_or(0);
+    if tenths == 0 {
+        return "<0.1%".to_owned();
+    }
+    format!("{}.{}%", tenths / 10, tenths % 10)
 }
 
 /// The first-seen bucket of a row first seen at `first_ms`. A timestamp in the
@@ -260,6 +299,70 @@ mod tests {
         ];
         let model = overview_model(&rows, NOW);
         assert_eq!(model.first_seen, [2, 2, 2, 2, 1]);
+    }
+
+    #[test]
+    fn given_a_real_value_named_other_then_it_is_still_clickable_and_the_folded_row_is_not() {
+        let mut rows = vec![row("prod", "us-east-1", "AWS::S3::Bucket", true)];
+        rows.push(row("Other", "us-east-1", "AWS::S3::Bucket", true));
+        let model = overview_model(&rows, NOW);
+        assert!(!model.accounts_folded);
+        let last = model.accounts.len();
+        let real = model.accounts.iter().position(|(name, _)| name == OTHER);
+        let real = real.unwrap_or(usize::MAX);
+        assert!(!is_folded_entry(model.accounts_folded, real, last));
+
+        let mut many = Vec::new();
+        for index in 0..10_usize {
+            for _ in 0..10_usize.saturating_sub(index) {
+                many.push(row(
+                    "prod",
+                    "us-east-1",
+                    &format!("AWS::Kind{index}::Thing"),
+                    true,
+                ));
+            }
+        }
+        many.push(row("prod", "us-east-1", OTHER, true));
+        let model = overview_model(&many, NOW);
+        assert!(model.kinds_folded);
+        let len = model.kinds.len();
+        assert!(is_folded_entry(
+            model.kinds_folded,
+            len.saturating_sub(1),
+            len
+        ));
+        assert!(!is_folded_entry(model.kinds_folded, 0, len));
+    }
+
+    #[test]
+    fn given_no_rows_then_the_coverage_label_is_a_dash() {
+        assert_eq!(coverage_label(0, 0), "—");
+    }
+
+    #[test]
+    fn given_every_row_tagged_then_the_coverage_label_reads_100_percent() {
+        assert_eq!(coverage_label(1_206, 1_206), "100%");
+    }
+
+    #[test]
+    fn given_no_row_tagged_then_the_coverage_label_reads_0_percent() {
+        assert_eq!(coverage_label(0, 1_206), "0%");
+    }
+
+    #[test]
+    fn given_1201_of_1206_tagged_then_the_coverage_label_truncates_to_99_5_percent() {
+        assert_eq!(coverage_label(1_201, 1_206), "99.5%");
+    }
+
+    #[test]
+    fn given_1_of_100000_tagged_then_the_coverage_label_is_below_a_tenth() {
+        assert_eq!(coverage_label(1, 100_000), "<0.1%");
+    }
+
+    #[test]
+    fn given_99999_of_100000_tagged_then_the_coverage_label_is_99_9_percent_not_100() {
+        assert_eq!(coverage_label(99_999, 100_000), "99.9%");
     }
 
     #[test]

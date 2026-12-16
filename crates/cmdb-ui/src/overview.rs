@@ -12,7 +12,10 @@ use crate::dag::motion::ease_out_cubic;
 use crate::dag::view::f32_of;
 use crate::data::Row;
 use crate::table::badge_colour;
-use model::{LIST_SLOTS, OTHER, OverviewModel, overview_model, share};
+use model::{
+    LIST_SLOTS, NO_FIGURE, OTHER, OverviewModel, coverage_label, is_folded_entry, overview_model,
+    share,
+};
 pub use ui::script_mod;
 
 /// Seconds one bar takes to grow from zero to its length.
@@ -27,8 +30,6 @@ fn accent() -> Vec4f {
 fn folded() -> Vec4f {
     vec4(0.357, 0.427, 0.471, 1.0)
 }
-/// Shown in place of a value that is not known.
-const NO_FIGURE: &str = "—";
 
 /// The drill-down the operator asked for: one value of one dimension.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -440,14 +441,32 @@ impl OverviewPanel {
     /// The drill-down the operator clicked this frame, if any. The `Other`
     /// entries have no single value to open and are not clickable.
     pub fn handle_actions(&mut self, cx: &mut Cx, actions: &Actions) -> Option<OverviewAction> {
-        if let Some(name) = self.clicked(cx, actions, &self.model.kinds, &KIND_SLOTS) {
+        if let Some(name) = self.clicked(
+            cx,
+            actions,
+            &self.model.kinds,
+            self.model.kinds_folded,
+            &KIND_SLOTS,
+        ) {
             return Some(OverviewAction::Kind(name));
         }
-        if let Some(name) = self.clicked(cx, actions, &self.model.accounts, &ACCOUNT_SLOTS) {
+        if let Some(name) = self.clicked(
+            cx,
+            actions,
+            &self.model.accounts,
+            self.model.accounts_folded,
+            &ACCOUNT_SLOTS,
+        ) {
             return Some(OverviewAction::Account(name));
         }
-        self.clicked(cx, actions, &self.model.regions, &REGION_SLOTS)
-            .map(OverviewAction::Region)
+        self.clicked(
+            cx,
+            actions,
+            &self.model.regions,
+            self.model.regions_folded,
+            &REGION_SLOTS,
+        )
+        .map(OverviewAction::Region)
     }
 
     fn clicked(
@@ -455,12 +474,19 @@ impl OverviewPanel {
         cx: &mut Cx,
         actions: &Actions,
         entries: &[(String, usize)],
+        folded: bool,
         slots: &[ListSlot],
     ) -> Option<String> {
-        entries.iter().zip(slots).find_map(|((value, _), slot)| {
-            (value.as_str() != OTHER && self.view.button(cx, slot.button).clicked(actions))
-                .then(|| value.clone())
-        })
+        let len = entries.len();
+        entries
+            .iter()
+            .zip(slots)
+            .enumerate()
+            .find_map(|(index, ((value, _), slot))| {
+                let clickable = !is_folded_entry(folded, index, len);
+                (clickable && self.view.button(cx, slot.button).clicked(actions))
+                    .then(|| value.clone())
+            })
     }
 
     fn rebuild(&mut self, cx: &mut Cx, rows: &[Row], now_ms: i64) {
@@ -539,12 +565,12 @@ impl OverviewPanel {
         self.view
             .widget(cx, ids!(overview_empty))
             .set_visible(cx, total == 0);
+        let tagged = total.saturating_sub(model.untagged);
         let (percent, note) = if total == 0 {
             (NO_FIGURE.to_owned(), "No resources to count yet".to_owned())
         } else {
-            let tagged = total.saturating_sub(model.untagged);
             (
-                format!("{:.0}%", model.tagged_fraction * 100.0),
+                coverage_label(tagged, total),
                 format!(
                     "{} tagged · {} untagged",
                     count_text(tagged),
@@ -558,9 +584,21 @@ impl OverviewPanel {
         self.view
             .label(cx, ids!(overview_coverage_note))
             .set_text(cx, &note);
-        self.paint_list(cx, &model.kinds, &KIND_SLOTS, true);
-        self.paint_list(cx, &model.accounts, &ACCOUNT_SLOTS, false);
-        self.paint_list(cx, &model.regions, &REGION_SLOTS, false);
+        self.paint_list(cx, &model.kinds, model.kinds_folded, &KIND_SLOTS, true);
+        self.paint_list(
+            cx,
+            &model.accounts,
+            model.accounts_folded,
+            &ACCOUNT_SLOTS,
+            false,
+        );
+        self.paint_list(
+            cx,
+            &model.regions,
+            model.regions_folded,
+            &REGION_SLOTS,
+            false,
+        );
         self.paint_histogram(cx, &model.first_seen, &FIRST_SEEN_SLOTS);
         self.paint_histogram(cx, &model.changed, &CHANGED_SLOTS);
     }
@@ -569,6 +607,7 @@ impl OverviewPanel {
         &self,
         cx: &mut Cx,
         entries: &[(String, usize)],
+        list_folded: bool,
         slots: &[ListSlot],
         kinds: bool,
     ) {
@@ -580,7 +619,7 @@ impl OverviewPanel {
             let Some((value, count)) = entry else {
                 continue;
             };
-            let folded = value.as_str() == OTHER;
+            let folded = is_folded_entry(list_folded, index, entries.len());
             let name = if folded {
                 OTHER.to_owned()
             } else if kinds {
@@ -630,9 +669,27 @@ impl Widget for OverviewPanel {
 /// its largest value is full. A list's bars stagger in order.
 fn plan_bars(model: &OverviewModel) -> Vec<BarPlan> {
     let mut bars = Vec::new();
-    plan_list(&mut bars, &model.kinds, &KIND_SLOTS, badge_colour);
-    plan_list(&mut bars, &model.accounts, &ACCOUNT_SLOTS, |_| accent());
-    plan_list(&mut bars, &model.regions, &REGION_SLOTS, |_| accent());
+    plan_list(
+        &mut bars,
+        &model.kinds,
+        model.kinds_folded,
+        &KIND_SLOTS,
+        badge_colour,
+    );
+    plan_list(
+        &mut bars,
+        &model.accounts,
+        model.accounts_folded,
+        &ACCOUNT_SLOTS,
+        |_| accent(),
+    );
+    plan_list(
+        &mut bars,
+        &model.regions,
+        model.regions_folded,
+        &REGION_SLOTS,
+        |_| accent(),
+    );
     plan_histogram(&mut bars, &model.first_seen, &FIRST_SEEN_SLOTS);
     plan_histogram(&mut bars, &model.changed, &CHANGED_SLOTS);
     bars
@@ -641,15 +698,17 @@ fn plan_bars(model: &OverviewModel) -> Vec<BarPlan> {
 fn plan_list(
     bars: &mut Vec<BarPlan>,
     entries: &[(String, usize)],
+    list_folded: bool,
     slots: &[ListSlot],
     tint: impl Fn(&str) -> Vec4f,
 ) {
     let largest = entries.iter().map(|(_, count)| *count).max().unwrap_or(0);
+    let len = entries.len();
     for (index, (slot, (value, count))) in slots.iter().zip(entries).enumerate() {
         bars.push(BarPlan {
             path: slot.bar,
             target: share(*count, largest),
-            tint: if value.as_str() == OTHER {
+            tint: if is_folded_entry(list_folded, index, len) {
                 folded()
             } else {
                 tint(value)
