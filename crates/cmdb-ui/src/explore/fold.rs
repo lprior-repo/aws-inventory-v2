@@ -399,6 +399,7 @@ impl ExploreGraph {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::explore::history::back_index;
     use crate::explore::support::{fan, link, neighbourhood, node};
 
     const HUB_STACK: &str = "stack:hub:uses:out:Node";
@@ -940,9 +941,13 @@ mod tests {
         let mut rng = Lcg(7);
         for _sequence in 0..200 {
             let mut graph = ExploreGraph::default();
+            let mut history: Vec<String> = Vec::new();
             for _step in 0..40 {
-                match rng.below(6) {
-                    0 => graph.seed(&random_hood(&mut rng)),
+                match rng.below(8) {
+                    0 => {
+                        graph.seed(&random_hood(&mut rng));
+                        history.clear();
+                    }
                     1 | 2 => {
                         graph.merge(&random_hood(&mut rng));
                     }
@@ -957,15 +962,43 @@ mod tests {
                             graph.unfold(stack);
                         }
                     }
-                    _ => {
+                    5 => {
                         let id = pool_id(rng.below(POOL));
                         if rng.chance(50) {
                             graph.toggle_pin(&id);
                         } else {
                             graph.visit(&id);
+                            history.push(id);
                         }
                     }
+                    6 => {
+                        // Back: the target is the newest drawn entry; it must be on the canvas.
+                        let drawn: BTreeSet<String> = graph
+                            .visible()
+                            .nodes
+                            .into_iter()
+                            .map(|node| node.id)
+                            .collect();
+                        let flags: Vec<bool> =
+                            history.iter().map(|id| drawn.contains(id)).collect();
+                        if let Some(index) = back_index(&flags) {
+                            let target = history.get(index).cloned().unwrap_or_default();
+                            assert!(
+                                drawn.contains(&target),
+                                "Back selected an undrawn id {target}"
+                            );
+                            history.truncate(index);
+                        }
+                    }
+                    _ => {
+                        // Start over: the seed alone, and history goes with it.
+                        let hood = random_hood(&mut rng);
+                        graph.seed(&hood);
+                        history.clear();
+                        assert!(history.is_empty());
+                    }
                 }
+                assert!(graph.held() <= MAX_HELD, "held passed the cap");
                 assert_consistent(&graph);
             }
         }
