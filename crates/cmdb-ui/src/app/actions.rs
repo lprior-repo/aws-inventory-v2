@@ -76,6 +76,9 @@ impl App {
                     table.stop_scrolling(cx);
                 }
             }
+            if let Some(mut table) = self.table(cx).borrow_mut::<ResourceTable>() {
+                table.set_reduced_motion(cx, reduced);
+            }
             if let Some(mut dag) = self
                 .ui
                 .widget(cx, ids!(dag))

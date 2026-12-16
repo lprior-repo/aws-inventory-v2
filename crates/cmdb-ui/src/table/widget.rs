@@ -66,6 +66,9 @@ impl Widget for ResourceTable {
     }
 
     fn handle_event(&mut self, cx: &mut Cx, event: &Event, scope: &mut Scope) {
+        if let Some(frame) = self.next_frame.is_event(event) {
+            self.tick(cx, frame.time);
+        }
         self.view.handle_event(cx, event, scope);
     }
 }

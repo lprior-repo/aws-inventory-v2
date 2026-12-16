@@ -1,4 +1,6 @@
+mod badge;
 mod facet_rank;
+mod glide;
 mod state;
 mod widget;
 
@@ -12,11 +14,36 @@ use widget::{draw_empty, item_count};
 
 use makepad_widgets::*;
 
+use crate::dag::motion::{Fade, MAX_STEP};
+use crate::dag::view::f32_of;
 use crate::data::{Data, Filter, Row};
+use glide::glide;
+
+/// Approach rate (1/s) of the hover sheen fade.
+const HOVER_RATE: f64 = 12.0;
 
 script_mod! {
     use mod.prelude.widgets.*
     use mod.widgets.*
+
+    // Drawn over the rows: the selection bar and its faint tint, and the hover
+    // sheen. Both are their own quads, so they move without touching the
+    // cached row textures. Colours are the accent teal #42d6c4 in premultiplied
+    // form.
+    mod.draw.DrawTableBar = mod.std.set_type_default() do #(DrawTableBar::script_shader(vm)){
+        ..mod.draw.DrawQuad
+        pixel: fn(){
+            let bar = clamp(3.0 - self.pos.x * self.rect_size.x, 0.0, 1.0)
+            return Pal.premul(mix(vec4(0.259, 0.839, 0.769, 0.09), vec4(0.259, 0.839, 0.769, 1.0), bar))
+        }
+    }
+    mod.draw.DrawTableSheen = mod.std.set_type_default() do #(DrawTableSheen::script_shader(vm)){
+        ..mod.draw.DrawQuad
+        pixel: fn(){
+            let fade = clamp(1.0 - self.pos.x / 0.6, 0.0, 1.0)
+            return Pal.premul(vec4(0.259, 0.839, 0.769, 0.10 * self.alpha * fade))
+        }
+    }
 
     // Name first, then the id only where it says something the name does
     // not, the readable kind, and the scope. The account column sits last and
@@ -36,9 +63,9 @@ script_mod! {
             // A View only reports finger/hover actions when it has a cursor; without
             // it row clicks and hover never reached `click_index`/`track_hover`.
             cursor: MouseCursor.Hand
-            // One always-present 3px mark, recoloured for selected/hovered rows, so
-            // the cells keep the header's columns whatever the row state.
-            row_mark := SolidView{width: 3 height: 36 draw_bg.color: theme.color_u_hidden}
+            // A 3px gutter the table's selection bar is drawn over, so the cells
+            // keep the header's columns whatever the row state.
+            View{width: 3 height: 36}
             View{
                 width: Fill height: Fill
                 flow: Right spacing: 0
@@ -54,7 +81,15 @@ script_mod! {
                     res_id := Label{width: Fill height: Fit max_lines: 1 text_overflow: Ellipsis text: "" draw_text.color: #b8c9d6 draw_text.text_style: theme.font_code}
                 }
                 View{width: mod.widgets.cmdb_col_kind height: Fit padding: Inset{right: 16}
-                    kind := Label{width: Fill height: Fit max_lines: 1 text_overflow: Ellipsis text: "" draw_text.color: theme.color_text draw_text.text_style: theme.font_body_s}
+                    // The pill's fill and border are set per row from the kind's badge hue.
+                    kind_pill := RoundedView{width: Fill height: Fit
+                        padding: Inset{left: 8 right: 8 top: 2 bottom: 2}
+                        draw_bg.color: theme.color_u_hidden
+                        draw_bg.border_color: theme.color_u_hidden
+                        draw_bg.border_size: 1.0
+                        draw_bg.border_radius: 9
+                        kind := Label{width: Fill height: Fit max_lines: 1 text_overflow: Ellipsis text: "" draw_text.color: theme.color_text draw_text.text_style: theme.font_body_s}
+                    }
                 }
                 View{width: mod.widgets.cmdb_col_region height: Fit
                     region := Label{width: Fill height: Fit max_lines: 1 text_overflow: Ellipsis text: "" draw_text.color: #b8c9d6 draw_text.text_style: theme.font_body_s}
@@ -103,6 +138,8 @@ script_mod! {
     mod.widgets.ResourceTableBase = #(ResourceTable::register_widget(vm))
     mod.widgets.ResourceTable = set_type_default() do mod.widgets.ResourceTableBase{
         width: Fill height: Fill
+        draw_bar: mod.draw.DrawTableBar{ draw_depth: 4.0 }
+        draw_sheen: mod.draw.DrawTableSheen{ draw_depth: 4.0 }
         list := PortalList{
             width: Fill height: Fill
             spacing: 0
@@ -114,10 +151,30 @@ script_mod! {
     }
 }
 
+#[derive(Script, ScriptHook, Debug)]
+#[repr(C)]
+pub struct DrawTableBar {
+    #[deref]
+    pub draw_super: DrawQuad,
+}
+
+#[derive(Script, ScriptHook, Debug)]
+#[repr(C)]
+pub struct DrawTableSheen {
+    #[deref]
+    pub draw_super: DrawQuad,
+    #[live]
+    pub alpha: f32,
+}
+
 #[derive(Script, ScriptHook, Widget)]
 pub struct ResourceTable {
     #[deref]
     view: View,
+    #[live]
+    draw_bar: DrawTableBar,
+    #[live]
+    draw_sheen: DrawTableSheen,
     #[rust]
     data: Data,
 
@@ -132,6 +189,27 @@ pub struct ResourceTable {
 
     #[rust]
     facet_rank: FacetRank,
+
+    /// First visible item at the last draw; a change means the list scrolled.
+    #[rust]
+    list_first: usize,
+    #[rust]
+    reduced_motion: bool,
+    /// Where the selected row sat at the last draw, in window pixels.
+    #[rust]
+    bar_target: Option<Rect>,
+    /// The selection bar's current top edge, gliding toward `bar_target`.
+    #[rust]
+    bar_y: Option<f64>,
+    /// Where the hovered row sat when last drawn; kept so its sheen can fade out.
+    #[rust]
+    hover_rect: Option<Rect>,
+    #[rust]
+    hover_fade: Fade,
+    #[rust]
+    next_frame: NextFrame,
+    #[rust]
+    last_tick: Option<f64>,
 }
 
 impl ResourceTable {
@@ -198,17 +276,72 @@ impl ResourceTable {
         for (index, item) in list.items_with_actions(actions) {
             let head = item.view(cx, ids!(row_head));
             if head.finger_hover_in(actions).is_some() && self.hover != Some(index) {
-                self.hover = Some(index);
+                self.set_hover(Some(index));
                 changed = true;
             }
             if head.finger_hover_out(actions).is_some() && self.hover == Some(index) {
-                self.hover = None;
+                self.set_hover(None);
                 changed = true;
             }
         }
         if changed {
             self.view.redraw(cx);
         }
+    }
+
+    /// Sets the hovered row; the sheen fades toward it (snapping under reduced motion).
+    fn set_hover(&mut self, hover: Option<usize>) {
+        self.hover = hover;
+        self.hover_fade.target = if hover.is_some() { 1.0 } else { 0.0 };
+        if self.reduced_motion {
+            self.hover_fade.value = self.hover_fade.target;
+        }
+    }
+
+    /// Drops the hover and its sheen at once, with no fade.
+    fn clear_hover(&mut self) {
+        self.hover = None;
+        self.hover_fade = Fade::default();
+        self.hover_rect = None;
+    }
+
+    /// Mirrors the inspector's motion toggle. Turning it on snaps every motion
+    /// in the table to rest and stops the frame ticks.
+    pub fn set_reduced_motion(&mut self, cx: &mut Cx, reduced: bool) {
+        self.reduced_motion = reduced;
+        if reduced {
+            self.next_frame = NextFrame::default();
+            self.last_tick = None;
+            self.bar_y = self.bar_target.map(|target| target.pos.y);
+            self.hover_fade.value = self.hover_fade.target;
+            self.view.redraw(cx);
+        }
+    }
+
+    /// One frame of glide and fade. The draw that follows requests the next
+    /// frame only while something is still moving.
+    pub(super) fn tick(&mut self, cx: &mut Cx, time: f64) {
+        let dt = self
+            .last_tick
+            .map_or(1.0 / 60.0, |last| (time - last).clamp(0.0, MAX_STEP));
+        self.last_tick = Some(time);
+        if let (Some(target), Some(y)) = (self.bar_target, self.bar_y) {
+            self.bar_y = Some(glide(y, target.pos.y, dt));
+        }
+        self.hover_fade.step(HOVER_RATE, dt);
+        if !self.motion_pending() {
+            self.last_tick = None;
+        }
+        self.view.redraw(cx);
+    }
+
+    /// Whether the selection bar or the hover sheen is still moving.
+    fn motion_pending(&self) -> bool {
+        let bar_moving = match (self.bar_target, self.bar_y) {
+            (Some(target), Some(y)) => y != target.pos.y,
+            _ => false,
+        };
+        bar_moving || !self.hover_fade.settled()
     }
 
     pub fn filter(&self) -> crate::data::Filter {
@@ -383,7 +516,7 @@ impl ResourceTable {
         });
         self.learn_facet_rank();
         self.pressed = None;
-        self.hover = None;
+        self.clear_hover();
         self.view.redraw(cx);
     }
 
@@ -453,9 +586,17 @@ impl ResourceTable {
     }
 
     fn draw_list(&mut self, cx: &mut Cx2d, list: &mut PortalList) {
+        let first = list.first_id();
+        if first != self.list_first {
+            // Scrolling moves the rows under the pointer, so the hover ends.
+            self.list_first = first;
+            self.clear_hover();
+        }
         let visible = self.data.visible_len();
         list.set_item_range(cx, 0, item_count(visible));
         if visible == 0 {
+            self.bar_target = None;
+            self.bar_y = None;
             // The list's own turtle is the viewport the empty block centres in.
             let table_height = cx.turtle().size().y;
             draw_empty(
@@ -470,29 +611,65 @@ impl ResourceTable {
         }
     }
 
-    fn draw_rows(&self, cx: &mut Cx2d, list: &mut PortalList) {
+    fn draw_rows(&mut self, cx: &mut Cx2d, list: &mut PortalList) {
         let accounts = self.data.counts().accounts > 1;
+        let selected_key = self.selected_key();
         let mut kind = String::new();
+        let mut selected_rect = None;
+        let mut hovered_rect = None;
         while let Some(item_id) = list.next_visible_item(cx) {
             let Some(row) = self.data.visible_row(item_id) else {
                 continue;
             };
             let item = list.item(cx, item_id, id!(Row));
             cmdb_ui::naming::write_friendly_kind(&row.kind, &mut kind);
-            self.fill_row(cx, &item, item_id, row, &kind, accounts);
+            Self::fill_row(cx, &item, row, &kind, accounts);
             item.draw_all_unscoped(cx);
+            let rect = item.area().rect(cx);
+            if selected_key.as_deref() == Some(row.key.as_str()) {
+                selected_rect = Some(rect);
+            }
+            if self.hover == Some(item_id) {
+                hovered_rect = Some(rect);
+            }
+        }
+        self.bar_target = selected_rect;
+        // A bar that has just come into view, or any bar under reduced motion,
+        // lands on its row; otherwise it keeps gliding from where it was.
+        self.bar_y = match selected_rect {
+            None => None,
+            Some(target) if self.reduced_motion => Some(target.pos.y),
+            Some(target) => Some(self.bar_y.unwrap_or(target.pos.y)),
+        };
+        if hovered_rect.is_some() {
+            self.hover_rect = hovered_rect;
+        }
+        self.draw_motion(cx);
+    }
+
+    /// Draws the selection bar and the hover sheen over the rows, and asks for
+    /// the next frame only while either is still moving.
+    fn draw_motion(&mut self, cx: &mut Cx2d) {
+        if let (Some(target), Some(y)) = (self.bar_target, self.bar_y) {
+            let bar = Rect {
+                pos: dvec2(target.pos.x, y),
+                size: target.size,
+            };
+            self.draw_bar.draw_abs(cx, bar);
+        }
+        let sheen = f32_of(self.hover_fade.value);
+        if let Some(rect) = self.hover_rect
+            && sheen > 0.0
+        {
+            self.draw_sheen.alpha = sheen;
+            self.draw_sheen.draw_abs(cx, rect);
+        }
+        if self.motion_pending() {
+            self.next_frame = cx.new_next_frame();
         }
     }
 
-    fn fill_row(
-        &self,
-        cx: &mut Cx2d,
-        item: &WidgetRef,
-        index: usize,
-        row: &Row,
-        kind: &str,
-        accounts: bool,
-    ) {
+    fn fill_row(cx: &mut Cx2d, item: &WidgetRef, row: &Row, kind: &str, accounts: bool) {
         let name = cmdb_ui::naming::short_name(&row.name, &row.id);
         item.label(cx, ids!(name)).set_text(cx, name);
         item.label(cx, ids!(res_id))
@@ -502,23 +679,9 @@ impl ResourceTable {
         item.view(cx, ids!(account_cell)).set_visible(cx, accounts);
         item.label(cx, ids!(account)).set_text(cx, &row.account);
 
-        let selected = self.data.selected_row().is_some_and(|it| it.key == row.key);
-        let hovered = self.hover == Some(index) && !selected;
-        Self::tint_row(cx, item, selected, hovered);
-    }
-
-    fn tint_row(cx: &mut Cx2d, item: &WidgetRef, selected: bool, hovered: bool) {
-        let mut head = item.view(cx, ids!(row_head));
-        let mut mark = item.view(cx, ids!(row_mark));
-        if selected {
-            script_apply_eval!(cx, head, { draw_bg +: { color: #123b47 } });
-            script_apply_eval!(cx, mark, { draw_bg +: { color: #42d6c4 } });
-        } else if hovered {
-            script_apply_eval!(cx, head, { draw_bg +: { color: #102a38 } });
-            script_apply_eval!(cx, mark, { draw_bg +: { color: #426c78 } });
-        } else {
-            script_apply_eval!(cx, head, { draw_bg +: { color: mod.theme.color_u_hidden } });
-            script_apply_eval!(cx, mark, { draw_bg +: { color: mod.theme.color_u_hidden } });
-        }
+        let mut pill = item.view(cx, ids!(kind_pill));
+        let fill = badge::pill_fill(&row.kind);
+        let border = badge::pill_border(&row.kind);
+        script_apply_eval!(cx, pill, { draw_bg +: { color: #(fill), border_color: #(border) } });
     }
 }
