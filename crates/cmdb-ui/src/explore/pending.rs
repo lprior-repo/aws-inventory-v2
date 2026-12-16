@@ -78,6 +78,11 @@ impl<T> Outbox<T> {
         }
     }
 
+    /// Whether nothing is in flight and nothing waits.
+    pub fn is_idle(&self) -> bool {
+        self.in_flight.is_none() && self.waiting.is_empty()
+    }
+
     /// Forgets the load in flight and everything waiting.
     pub fn clear(&mut self) {
         self.in_flight = None;

@@ -16,6 +16,9 @@ mod lifecycle;
 #[path = "integration_tests/table.rs"]
 mod table;
 
+#[path = "integration_tests/explorer.rs"]
+mod explorer;
+
 fn runtime() -> TestResult<tokio::runtime::Runtime> {
     Ok(tokio::runtime::Builder::new_current_thread()
         .enable_all()
