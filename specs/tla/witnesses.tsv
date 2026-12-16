@@ -351,3 +351,8 @@ writer_owner/WriterOwner_mut_skip_join.cfg	12	Invariant ReturnedImpliesJoined is
 limiter_receipt_accounting/LimiterReceipt.cancelled.expect-violation.cfg	12	Invariant NoCancelledAdmittedWithoutInvocation is violated.
 limiter_receipt_accounting/LimiterReceipt.leak.expect-violation.cfg	12	Invariant PermitAccounting is violated.
 limiter_receipt_accounting/LimiterReceipt.nosplit.expect-violation.cfg	12	Invariant ReceiptAccounting is violated.
+schema_state/ReviewedCatalogJoin.presence-only.cfg	12	Invariant ReadyVerified is violated.
+schema_state/ReviewedCatalogJoin.skip-join.cfg	12	Invariant ReadyVerified is violated.
+schema_state/ReviewedCatalogJoin.catalog-first.cfg	12	Invariant NoCatalogFirstRestart is violated.
+schema_state/ReviewedCatalogJoin.kinds-first.cfg	12	Invariant NoKindsFirstRestart is violated.
+schema_state/ReviewedCatalogJoin.refusal.cfg	12	Invariant NoRefusalAfterKinds is violated.
