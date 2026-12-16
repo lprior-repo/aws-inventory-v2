@@ -605,6 +605,9 @@ impl OperationsPanel {
         self.view
             .label(cx, ids!(ops_status))
             .set_text(cx, &self.status_text());
+        self.view
+            .widget(cx, ids!(refresh_busy))
+            .set_visible(cx, self.loading);
         let selected = self.queue_view.filter;
         for (filter, id) in OUTCOME_CARDS {
             style_choice(cx, self.view.button(cx, id), filter == selected);
@@ -779,15 +782,15 @@ impl OperationsPanel {
             issue.set_visible(cx, row.issue.is_some());
             let outcome = item.label(cx, ids!(outcome_label));
             outcome.set_text(cx, &sentence_case(row.outcome));
-            outcome.set_text_color(
-                cx,
-                Vec4f::from_u32(match row.outcome {
-                    "complete" => 0x82e1caff,
-                    "failed" => 0xff9a98ff,
-                    "partial" | "inaccessible" => 0xf1c587ff,
-                    _ => 0xb4c4d1ff,
-                }),
-            );
+            let tone = Vec4f::from_u32(outcome_tone(row.outcome));
+            outcome.set_text_color(cx, tone);
+            // The pill is the tone at low alpha, with a firmer edge in the same hue.
+            let fill = vec4(tone.x, tone.y, tone.z, OUTCOME_PILL_FILL);
+            let edge = vec4(tone.x, tone.y, tone.z, OUTCOME_PILL_EDGE);
+            let mut pill = item.view(cx, ids!(outcome_pill));
+            script_apply_eval!(cx, pill, {
+                draw_bg +: {color: #(fill) border_color: #(edge)}
+            });
             item.label(cx, ids!(age_label))
                 .set_text(cx, &format!("{} ago", row.age));
             item.draw_all_unscoped(cx);
@@ -859,6 +862,21 @@ impl OutcomeFilter {
 /// report is loaded and none is already on its way.
 pub(crate) fn overview_requests_report(has_report: bool, loading: bool) -> bool {
     !has_report && !loading
+}
+
+/// Alpha of an outcome pill's fill over the row.
+const OUTCOME_PILL_FILL: f32 = 0.16;
+/// Alpha of an outcome pill's edge.
+const OUTCOME_PILL_EDGE: f32 = 0.5;
+
+/// Packed RGBA text colour for an outcome: the pill and its label share this hue.
+fn outcome_tone(outcome: &str) -> u32 {
+    match outcome {
+        "complete" => 0x82e1caff,
+        "failed" => 0xff9a98ff,
+        "partial" | "inaccessible" => 0xf1c587ff,
+        _ => 0xb4c4d1ff,
+    }
 }
 
 fn sentence_case(text: &str) -> String {

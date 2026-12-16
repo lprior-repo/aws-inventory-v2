@@ -207,6 +207,7 @@ script_mod! {
             flow: Right spacing: 12
             padding: Inset{left: 24 right: 24 top: 8 bottom: 8}
             align: Align{y: 0.5}
+            mod.widgets.IconSearch{}
             record_search := TextInput{
                 width: 300 height: 30
                 empty_text: "Search field names, paths, values…"
@@ -279,6 +280,11 @@ script_mod! {
                     copy_value := ButtonFlatter{
                         width: Fit height: 25 text: "Copy value"
                         padding: Inset{left: 8 right: 8 top: 0 bottom: 0}
+                        icon_walk: Walk{width: 12 height: 12 margin: Inset{right: 5}}
+                        draw_icon +: {
+                            svg: crate_resource("self:resources/icons/copy.svg")
+                            color: mod.tokens.text_link
+                        }
                         draw_text +: {color: mod.tokens.text_link color_hover: mod.tokens.text_strong}
                     }
                 }
@@ -298,11 +304,18 @@ script_mod! {
                         draw_text.color: mod.tokens.text_faint
                         draw_text.text_style: theme.font_body_s
                     }
-                    selected_value := Label{
+                    RoundedView{
                         width: Fill height: Fit
-                        text: ""
-                        draw_text.color: mod.tokens.text_bright
-                        draw_text.text_style: theme.font_code
+                        padding: Inset{left: 12 right: 12 top: 10 bottom: 10}
+                        draw_bg.color: mod.tokens.surface
+                        draw_bg.border_color: mod.tokens.surface_hover
+                        draw_bg.border_radius: theme.radius_s
+                        selected_value := Label{
+                            width: Fill height: Fit
+                            text: ""
+                            draw_text.color: mod.tokens.text_bright
+                            draw_text.text_style: theme.font_code
+                        }
                     }
                 }
             }

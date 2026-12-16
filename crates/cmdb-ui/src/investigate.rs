@@ -700,7 +700,9 @@ impl InvestigationPanel {
             let mut label = item.label(cx, ids!(node_label));
             script_apply_eval!(cx, label, { width: #(label_width) });
             label.set_text(cx, &row.label);
-            item.label(cx, ids!(node_kind)).set_text(cx, row.kind);
+            let kind = item.label(cx, ids!(node_kind));
+            kind.set_text(cx, row.kind);
+            kind.set_text_color(cx, value_kind_colour(row.kind));
             item.label(cx, ids!(node_preview))
                 .set_text(cx, &row.preview);
             let selected = row.path == self.selected_path;
@@ -746,6 +748,20 @@ impl Widget for InvestigationPanel {
 /// Expands the ancestors of the difference at `path` and returns the search
 /// and selected path to show. An active search that hides that row is cleared,
 /// so the difference stays selected.
+/// Text colour of a value's kind in the structure tree: one quiet hue per kind, so the
+/// column reads as type badges. Kinds not listed here (for example `string`) take the
+/// blue used for plain text.
+fn value_kind_colour(kind: &str) -> Vec4f {
+    Vec4f::from_u32(match kind {
+        "object" => 0x55d9cbff,
+        "array" => 0x7bd88fff,
+        "number" => 0xf0b429ff,
+        "boolean" => 0xc792eaff,
+        "null" => 0x7d8696ff,
+        _ => 0x9acaffff,
+    })
+}
+
 fn reveal_difference(
     record: Option<&InvestigationRecord>,
     search: &str,
