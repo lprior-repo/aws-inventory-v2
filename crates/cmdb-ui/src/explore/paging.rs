@@ -1,6 +1,7 @@
 //! Paging a stack past what is loaded: which bounded read brings its next members,
 //! and how a page lands in the explorer.
 
+use super::fold::held_would_exceed;
 use super::model::ExploreGraph;
 use super::{Hood, Merge, PAGE_SIZE, PageRequest};
 
@@ -29,6 +30,10 @@ impl ExploreGraph {
     /// not duplicated; the stack's loaded count advances by the page size.
     pub fn absorb_page(&mut self, stack_id: &str, page: &Hood) -> Merge {
         let mut result = Merge::default();
+        if held_would_exceed(self.nodes.len(), page.nodes.len()) {
+            result.limit_reached = true;
+            return result;
+        }
         let Some(stack) = self.stacks.get(stack_id) else {
             return result;
         };

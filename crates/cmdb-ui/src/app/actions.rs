@@ -25,7 +25,7 @@ impl MatchEvent for App {
         self.handle_explore_actions(cx, actions);
         if self.view_mode == ViewMode::Graph && self.topology_graph().is_none() {
             if self.ui.button(cx, ids!(map_back)).clicked(actions)
-                && let Some(previous) = self.map_history.pop_back()
+                && let Some(previous) = self.back_target()
             {
                 let already_selected = self
                     .table(cx)
@@ -282,6 +282,7 @@ impl App {
             != config.database.as_deref()
         {
             self.map_history.clear();
+            self.ontology.reset_session();
             self.topology_worker.stop();
             // A stalled old connection cannot hold the new database's
             // controls busy, even while the old worker is still stopping.
@@ -291,6 +292,8 @@ impl App {
             self.investigation_override = None;
             self.set_workspace_database(cx, config.database.as_deref());
         }
+        // A new worker answers nothing for the old one's requests, so the explorer starts over.
+        self.reset_explorer(cx);
         self.worker_config = Some(config.clone());
         self.graph_access_error = None;
         self.worker = Some(DataWorker::start(config, self.signal.clone()));
@@ -569,7 +572,11 @@ impl App {
 
     fn prepare_event(&mut self, cx: &mut Cx, event: &Event) {
         if let Event::WindowGeomChange(change) = event {
+            let open = self.explore_panel_open();
             self.window_width = change.new_geom.inner_size.x;
+            if Self::panel_closes_on_resize(open, self.window_width) {
+                self.explore_panel_pref = Some(false);
+            }
             self.hold_pane_widths(cx);
             let compact =
                 change.new_geom.inner_size.x < crate::app::workspace::COMPACT_INSPECTOR_BREAKPOINT;

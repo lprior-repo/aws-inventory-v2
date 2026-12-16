@@ -5,8 +5,8 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use super::model::{ExploreGraph, Node, Stack, remaining, visible_counts};
 use super::{
-    FOLD_KEEP, FOLD_OVER, Hood, HoodEdge, HoodNode, MAX_NODES, Merge, UNFOLD_STEP, WIDE_FOLD_OVER,
-    WIDE_GROUPS, WIDE_KEEP,
+    FOLD_KEEP, FOLD_OVER, Hood, HoodEdge, HoodNode, MAX_HELD, MAX_NODES, Merge, UNFOLD_STEP,
+    WIDE_FOLD_OVER, WIDE_GROUPS, WIDE_KEEP,
 };
 
 /// Id of the stack holding the folded `kind` neighbours of `root` reached by `relation`.
@@ -54,6 +54,10 @@ impl ExploreGraph {
     pub fn merge(&mut self, hood: &Hood) -> Merge {
         let root = hood.root.as_str();
         let mut result = Merge::default();
+        if held_would_exceed(self.nodes.len(), hood.nodes.len()) {
+            result.limit_reached = true;
+            return result;
+        }
         self.truncated |= hood.truncated;
         self.expanded.insert(hood.root.clone());
         self.release(root);
@@ -964,5 +968,25 @@ mod tests {
                 assert_consistent(&graph);
             }
         }
+    }
+}
+
+/// Whether storing `incoming` more resources on top of `held` would pass `MAX_HELD`.
+pub(super) fn held_would_exceed(held: usize, incoming: usize) -> bool {
+    held.saturating_add(incoming) > MAX_HELD
+}
+
+#[cfg(test)]
+mod held_cap_tests {
+    use super::*;
+
+    #[test]
+    fn given_room_for_the_whole_load_when_checked_then_it_is_admitted() {
+        assert!(!held_would_exceed(MAX_HELD - 5, 5));
+    }
+
+    #[test]
+    fn given_load_past_the_held_cap_when_checked_then_it_is_refused() {
+        assert!(held_would_exceed(MAX_HELD - 4, 5));
     }
 }

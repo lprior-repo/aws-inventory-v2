@@ -298,7 +298,11 @@ impl DataWorker {
         let permit = self.commands.try_reserve().map_err(command_error)?;
         #[cfg(test)]
         self.check_test_command()?;
-        let revision = self.revisions.expand()?;
+        let revision = if ticket.is_some() {
+            self.revisions.explore()?
+        } else {
+            self.revisions.expand()?
+        };
         #[cfg(test)]
         self.pending_test_events
             .borrow_mut()
@@ -323,7 +327,7 @@ impl DataWorker {
         let permit = self.commands.try_reserve().map_err(command_error)?;
         #[cfg(test)]
         self.check_test_command()?;
-        let revision = self.revisions.expand()?;
+        let revision = self.revisions.explore()?;
         #[cfg(test)]
         self.pending_test_events
             .borrow_mut()

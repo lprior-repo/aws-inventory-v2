@@ -161,6 +161,25 @@ impl ViewTransform {
 
     /// Centre the world box `(x, y, width, height)` in `rect`, scaled to fit
     /// but never closer than `max_scale`.
+    /// [`Self::frame`] that never zooms below `floor`, so a framed box keeps its labels.
+    /// A box too large for the floor is centred on its middle instead.
+    pub fn frame_floored(rect: Rect, bounds: [f32; 4], max_scale: f32, floor: f32) -> Self {
+        let framed = Self::frame(rect, bounds, max_scale);
+        if framed.scale >= floor || bounds[2] <= 0.0 || bounds[3] <= 0.0 {
+            return framed;
+        }
+        let scale = f64::from(floor);
+        let centre_x = f64::from(bounds[0]) + f64::from(bounds[2]) * 0.5;
+        let centre_y = f64::from(bounds[1]) + f64::from(bounds[3]) * 0.5;
+        Self {
+            scale: floor,
+            offset: dvec2(
+                rect.size.x * 0.5 - centre_x * scale,
+                rect.size.y * 0.5 - centre_y * scale,
+            ),
+        }
+    }
+
     pub fn frame(rect: Rect, bounds: [f32; 4], max_scale: f32) -> Self {
         let [x, y, width, height] = bounds;
         if width <= 0.0 || height <= 0.0 || rect.size.x <= 1.0 || rect.size.y <= 1.0 {
@@ -305,6 +324,19 @@ mod tests {
         // Layout 2000 wide but drawn only to 1500: the drawn right edge, not the layout, pins.
         let offset = super::overflow_pan(930.0, 100.0, 1_050.0, 900.0, 24.0);
         assert!((offset - (930.0 - 1_050.0 - 24.0)).abs() < 1e-9);
+    }
+
+    #[test]
+    fn given_box_too_large_for_the_floor_when_framed_floored_then_zoom_is_the_floor() {
+        let view = ViewTransform::frame_floored(screen(), [0.0, 0.0, 5_000.0, 3_000.0], 1.6, 0.6);
+        assert!((view.scale - 0.6).abs() < 1e-6);
+    }
+
+    #[test]
+    fn given_box_that_fits_above_the_floor_when_framed_floored_then_frame_is_kept() {
+        let framed = ViewTransform::frame(screen(), [0.0, 0.0, 200.0, 100.0], 1.6);
+        let view = ViewTransform::frame_floored(screen(), [0.0, 0.0, 200.0, 100.0], 1.6, 0.6);
+        assert!((view.scale - framed.scale).abs() < 1e-6);
     }
 
     #[test]

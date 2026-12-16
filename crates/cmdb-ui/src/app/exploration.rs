@@ -302,6 +302,12 @@ impl App {
 
     /// Whether the side panel is open: the user's choice, else open from the
     /// breakpoint width up.
+    /// Whether a window of `width` closes the open panel: the panel shuts below the
+    /// breakpoint, and the user reopens it.
+    pub(super) fn panel_closes_on_resize(open: bool, width: f64) -> bool {
+        open && width < EXPLORE_PANEL_BREAKPOINT
+    }
+
     pub(super) fn explore_panel_open(&self) -> bool {
         self.explore_panel_pref
             .unwrap_or(self.window_width >= EXPLORE_PANEL_BREAKPOINT)
@@ -397,6 +403,8 @@ impl App {
             .clicked(actions)
         {
             self.explore_panel_pref = Some(!self.explore_panel_open());
+            // The canvas changes width with the panel, so the graph frames again as Fit does.
+            self.explore_reframe = true;
             self.refresh(cx);
         }
         if self
@@ -518,10 +526,17 @@ impl App {
         if self.explore.root() == Some(row.key.as_str()) {
             return;
         }
+        self.explore_seed_row(cx, row);
+    }
+
+    /// Starts the explorer over at `row`: the previous graph, history and loads go.
+    fn explore_seed_row(&mut self, cx: &mut Cx, row: Row) {
         self.explore = ExploreGraph::default();
         self.explore_rows.clear();
         self.explore_seed = None;
         self.explore_limit_hit = false;
+        self.explore_failed = None;
+        self.map_history.clear();
         self.explore_pending.restart();
         self.explore_outbox.clear();
         let ticket = self.next_explore_ticket();
@@ -583,6 +598,10 @@ impl App {
         let id = row.key.clone();
         self.explore_stack = None;
         self.explore_select_row(cx, row.clone());
+        if !self.explore_pending.expand_is_new(&id) {
+            self.refresh(cx);
+            return;
+        }
         let ticket = self.next_explore_ticket();
         self.explore_pending
             .request(Purpose::Expand, row.clone(), ticket);
@@ -621,12 +640,16 @@ impl App {
         successful: bool,
     ) -> Option<ExploreAnswer> {
         let pending = self.explore_pending.take(ticket)?;
-        let empty = Graph::default();
-        let source = if successful { graph } else { &empty };
+        if !successful {
+            // A failed load changes nothing: no merge, no expanded mark, no empty seed.
+            self.explore_failed =
+                crate::explore::pending::Pendings::retry_target(&pending.purpose, &pending.row);
+            return None;
+        }
         Some(ExploreAnswer {
             purpose: pending.purpose,
-            hood: canvas::seed_hood(source, &pending.row),
-            rows: source.nodes.clone(),
+            hood: canvas::seed_hood(graph, &pending.row),
+            rows: graph.nodes.clone(),
             root_row: pending.row,
         })
     }
@@ -753,7 +776,15 @@ impl App {
                     self.graph_access_error = None;
                 }
             }
-            crate::worker::ExploreOutcome::Superseded => self.explore_pending.cancel(ticket),
+            crate::worker::ExploreOutcome::Superseded => {
+                // A seed cut short by another explorer request is offered again, not lost.
+                if let Some(pending) = self.explore_pending.take(ticket) {
+                    self.explore_failed = crate::explore::pending::Pendings::retry_target(
+                        &pending.purpose,
+                        &pending.row,
+                    );
+                }
+            }
         }
         if let Some(next) = self.explore_outbox.settled(ticket) {
             self.send_explore_loads(cx, next);
@@ -814,6 +845,41 @@ impl App {
         )
     }
 
+    /// Retry for a seed that did not load: seeds the same resource again.
+    pub(super) fn explore_retry(&mut self, cx: &mut Cx) {
+        if let Some(row) = self.explore_failed.clone() {
+            self.explore_seed_row(cx, row);
+        }
+    }
+
+    /// The next Back target. Once the explorer is shown, entries no longer drawn are
+    /// skipped, so Back never selects a resource that is not on the canvas.
+    pub(super) fn back_target(&mut self) -> Option<Row> {
+        while let Some(previous) = self.map_history.pop_back() {
+            if !self.explore_active() || self.explore.contains(&previous.key) {
+                return Some(previous);
+            }
+        }
+        None
+    }
+
+    /// Forgets the explorer and its loads when the worker or database changes. A seed
+    /// still waiting becomes the retry target, so the view is never silently empty.
+    pub(super) fn reset_explorer(&mut self, cx: &mut Cx) {
+        let interrupted = self.explore_pending.waiting_seed();
+        self.explore = ExploreGraph::default();
+        self.explore_rows.clear();
+        self.explore_seed = None;
+        self.explore_stack = None;
+        self.explore_limit_hit = false;
+        self.explore_reframe = true;
+        self.explore_pending.restart();
+        self.explore_outbox.clear();
+        self.map_history.clear();
+        self.explore_failed = interrupted;
+        self.clear_explore_selection(cx);
+    }
+
     /// Back to the seed alone: the explorer returns to its first answer.
     pub(super) fn explore_reset(&mut self, cx: &mut Cx) {
         let Some(seed) = self.explore_seed.clone() else {
@@ -856,7 +922,7 @@ impl App {
         };
         let widget = self.ui.widget(cx, ids!(dag));
         if let Some(mut dag) = widget.borrow_mut::<DagView>() {
-            dag.focus_id(cx, &root);
+            dag.fit_around(cx, &root);
         }
     }
 
@@ -906,6 +972,9 @@ impl App {
         {
             self.explore_open(cx, &id);
         }
+        if self.ui.button(cx, ids!(explore_retry)).clicked(actions) {
+            self.explore_retry(cx);
+        }
         self.handle_explore_panel(cx, actions);
         if !self.explore_active() {
             return;
@@ -938,7 +1007,13 @@ impl App {
 
     /// Writes the explorer's status line, pin label and trail bar.
     pub(super) fn sync_explore_controls(&mut self, cx: &mut Cx, marks: Option<&Marks>) {
-        let status = if self.explore.is_empty() {
+        let failed = self.explore.is_empty() && self.explore_failed.is_some();
+        self.ui
+            .widget(cx, ids!(explore_retry))
+            .set_visible(cx, failed);
+        let status = if failed {
+            "Relationships did not load. Retry seeds it again.".to_owned()
+        } else if self.explore.is_empty() {
             String::new()
         } else {
             let totals: Totals = canvas::totals(&self.explore);
@@ -1209,5 +1284,25 @@ impl App {
                 .set_text(cx, if row.hidden { "Show" } else { "Hide" });
         }
         rows.len().saturating_sub(LEGEND_ROWS)
+    }
+}
+
+#[cfg(test)]
+mod panel_resize_tests {
+    use super::App;
+
+    #[test]
+    fn given_open_panel_when_window_narrows_below_breakpoint_then_it_closes() {
+        assert!(App::panel_closes_on_resize(true, 960.0));
+    }
+
+    #[test]
+    fn given_closed_panel_when_window_narrows_then_nothing_changes() {
+        assert!(!App::panel_closes_on_resize(false, 960.0));
+    }
+
+    #[test]
+    fn given_open_panel_when_window_is_wide_then_it_stays_open() {
+        assert!(!App::panel_closes_on_resize(true, 1_440.0));
     }
 }

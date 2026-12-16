@@ -46,6 +46,12 @@ impl DagView {
         self.glide_home(cx);
     }
 
+    /// Frames the whole graph as Fit does, centred on `id` when it overflows.
+    pub fn fit_around(&mut self, cx: &mut Cx, id: &str) {
+        self.framing_anchor = self.graph.index_of(id);
+        self.fit_graph(cx);
+    }
+
     /// Focus the relationships of the node with `id`. Returns `false` when
     /// the node is not in the current graph.
     pub fn focus_id(&mut self, cx: &mut Cx, id: &str) -> bool {
@@ -180,6 +186,14 @@ impl DagView {
             SAME_TIER_BEND
         };
         match bounds {
+            Some([x, y, width, height]) if self.presentation.relationships() => {
+                ViewTransform::frame_floored(
+                    self.rect,
+                    [x, y, width + edge_room, height],
+                    FOCUS_MAX_SCALE,
+                    self.label_floor(),
+                )
+            }
             Some([x, y, width, height]) => ViewTransform::frame(
                 self.rect,
                 [x, y, width + edge_room, height],
@@ -207,17 +221,23 @@ impl DagView {
         if !self.presentation.relationships() {
             return ViewTransform::fit_within(self.rect, width, height, MIN_SCALE);
         }
-        let floor = if self.node_count() <= LABEL_FIT_NODES {
-            LABEL_FIT_SCALE
-        } else {
-            LARGE_LABEL_FIT_SCALE
-        };
+        let floor = self.label_floor();
         let focus = self
             .selection
+            .or(self.framing_anchor)
             .and_then(|index| self.dag.rect(index))
             .map(|rect| (rect.x + rect.width * 0.5, rect.y + rect.height * 0.5));
         let extent = self.drawn_extent().unwrap_or([0.0, 0.0, width, height]);
         ViewTransform::label_fit_extent(self.rect, width, height, extent, focus, floor)
+    }
+
+    /// The lowest zoom a relationship framing uses: labels stay readable.
+    fn label_floor(&self) -> f32 {
+        if self.node_count() <= LABEL_FIT_NODES {
+            LABEL_FIT_SCALE
+        } else {
+            LARGE_LABEL_FIT_SCALE
+        }
     }
 
     /// `[min x, min y, max x, max y]` over the drawn node boxes, in layout space.

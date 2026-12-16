@@ -715,9 +715,10 @@ script_mod! {
                                     // trail, and the path/impact strip while an overlay is set.
                                     CachedView{
                                         width: Fill height: Fit flow: Down spacing: theme.space_1
+                                        ScrollXView{width: Fill height: Fit
                                         View{
                                             width: Fill height: Fit
-                                            flow: Flow.Right{wrap: true} spacing: 8
+                                            flow: Flow.Right spacing: 8
                                             align: Align{y: 0.5}
                                             // Path/impact overlays hide only the neighborhood
                                             // filters; Fit and Trace stay usable on any graph.
@@ -749,10 +750,12 @@ script_mod! {
                                             explore_pin := mod.widgets.InspectorAction{text: "Pin"}
                                             explore_reset := mod.widgets.InspectorAction{text: "Start over"}
                                         }
+                                        }
                                         explore_bar := View{
                                             width: Fill height: Fit
                                             flow: Flow.Right{wrap: true} spacing: 8
                                             align: Align{y: 0.5}
+                                            explore_retry := mod.widgets.InspectorAction{text: "Retry" visible: false}
                                             explore_status := Label{
                                                 width: Fill height: Fit
                                                 max_lines: 1
@@ -791,9 +794,10 @@ script_mod! {
                                             padding: Inset{left: 10 right: 10 top: 6 bottom: 6}
                                             draw_bg.color: mod.tokens.surface_raised
                                             draw_bg.border_radius: 9
+                                            ScrollXView{width: Fill height: Fit
                                             View{
                                                 width: Fill height: Fit
-                                                flow: Flow.Right{wrap: true} spacing: 6
+                                                flow: Flow.Right spacing: 6
                                                 align: Align{y: 0.5}
                                                 Label{text: "Path" draw_text.color: mod.tokens.text draw_text.text_style: theme.font_bold}
                                                 path_start := mod.widgets.InspectorAction{text: "Set start"}
@@ -806,6 +810,7 @@ script_mod! {
                                                 impact_run := mod.widgets.InspectorAction{text: "Trace incoming"}
                                                 impact_copy := mod.widgets.InspectorAction{text: "Copy evidence"}
                                                 impact_clear := mod.widgets.InspectorAction{text: "Clear"}
+                                            }
                                             }
                                             path_controls := View{
                                                 width: Fill height: Fit visible: false
@@ -882,6 +887,7 @@ script_mod! {
                                                     edge_card_explore_to := mod.widgets.InspectorAction{text: "Explore to"}
                                                 }
                                             }
+                                            explore_neighbours_block := View{width: Fill height: Fit flow: Down spacing: 0
                                             explore_neighbours_toggle := ButtonFlatter{width: Fill height: 24 padding: Inset{left: 0 right: 0} align: Align{x: 0.0 y: 0.5} text: "▾ NEIGHBOURS" draw_text +: {color: mod.tokens.text_muted} draw_text.text_style: theme.font_bold{font_size: theme.type_label_s_size}}
                                             explore_neighbours := View{
                                                 width: Fill height: Fit flow: Down spacing: 6
@@ -1057,6 +1063,7 @@ script_mod! {
                                                 }
                                                 neighbour_more := Label{width: Fill height: Fit visible: false text: "" draw_text.color: mod.tokens.text_muted draw_text.text_style: theme.font_body_s}
                                                 neighbour_add_all := ButtonFlatter{width: Fit height: 22 text: "Add one page of each" draw_text +: {color: mod.tokens.text_link color_hover: mod.tokens.text_strong}}
+                                            }
                                             }
                                             SolidView{width: Fill height: 1 draw_bg.color: mod.tokens.border_subtle}
                                             explore_legend_toggle := ButtonFlatter{width: Fill height: 24 padding: Inset{left: 0 right: 0} align: Align{x: 0.0 y: 0.5} text: "▾ LEGEND" draw_text +: {color: mod.tokens.text_muted} draw_text.text_style: theme.font_bold{font_size: theme.type_label_s_size}}

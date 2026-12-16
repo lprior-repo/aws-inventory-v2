@@ -176,7 +176,9 @@ impl WorkerContext {
     /// A cancelled query is superseded too, unless the worker is stopping.
     fn answer_explore(&self, ticket: u64, revision: u64, event: Option<WorkerEvent>) -> bool {
         let outcome = match event {
-            Some(WorkerEvent::Graph { graph, error }) if self.revisions.graph_current(revision) => {
+            Some(WorkerEvent::Graph { graph, error })
+                if self.revisions.explore_current(revision) =>
+            {
                 ExploreOutcome::Loaded { graph, error }
             }
             _ => ExploreOutcome::Superseded,

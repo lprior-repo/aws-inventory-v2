@@ -135,6 +135,27 @@ impl Pendings {
     pub fn cancel(&mut self, ticket: u64) {
         self.waiting.retain(|pending| pending.ticket != ticket);
     }
+
+    /// The row of the seed still waiting in the current generation, if any.
+    pub fn waiting_seed(&self) -> Option<Row> {
+        self.waiting
+            .iter()
+            .find(|pending| {
+                pending.purpose == Purpose::Seed && pending.generation == self.generation
+            })
+            .map(|pending| pending.row.clone())
+    }
+
+    /// Whether an explicit expand of `root` may be sent: not while one is queued or in flight.
+    pub fn expand_is_new(&self, root: &str) -> bool {
+        !self.contains(root, &Purpose::Expand)
+    }
+
+    /// The row a failed or cut-short load leaves for Retry. Only a seed is retried; a
+    /// failed expansion leaves the explorer as it was.
+    pub fn retry_target(purpose: &Purpose, row: &Row) -> Option<Row> {
+        (purpose == &Purpose::Seed).then(|| row.clone())
+    }
 }
 
 #[cfg(test)]
@@ -335,5 +356,52 @@ mod tests {
             return Err("the next offer after clear should send".to_owned());
         }
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod explorer_retry_tests {
+    use super::*;
+
+    fn row(key: &str) -> Row {
+        Row {
+            key: key.to_owned(),
+            id: key.to_owned(),
+            ..Row::default()
+        }
+    }
+
+    #[test]
+    fn given_expand_queued_for_root_when_another_expand_asked_then_it_is_not_new() {
+        let mut pendings = Pendings::default();
+        pendings.request(Purpose::Expand, row("hub"), 1);
+        assert!(!pendings.expand_is_new("hub"));
+        assert!(pendings.expand_is_new("other"));
+    }
+
+    #[test]
+    fn given_seed_waiting_when_restart_then_it_is_the_retry_target() {
+        let mut pendings = Pendings::default();
+        pendings.request(Purpose::Seed, row("hub"), 1);
+        assert_eq!(
+            pendings.waiting_seed().map(|r| r.key),
+            Some("hub".to_owned())
+        );
+        pendings.restart();
+        assert_eq!(pendings.waiting_seed(), None);
+    }
+
+    #[test]
+    fn given_failed_seed_when_retry_target_then_it_is_the_seed_row() {
+        assert_eq!(
+            Pendings::retry_target(&Purpose::Seed, &row("hub")).map(|r| r.key),
+            Some("hub".to_owned())
+        );
+    }
+
+    #[test]
+    fn given_failed_expand_or_page_when_retry_target_then_nothing_is_retried() {
+        assert!(Pendings::retry_target(&Purpose::Expand, &row("hub")).is_none());
+        assert!(Pendings::retry_target(&Purpose::Page("s".into()), &row("hub")).is_none());
     }
 }

@@ -35,9 +35,12 @@ pub enum NodeAction {
 /// Totals shown in the explorer status line.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Totals {
+    /// Resources drawn on the canvas (folded members and stack nodes excluded).
     pub resources: usize,
     pub relationships: usize,
     pub expanded: usize,
+    /// Every resource the explorer holds, folded members included.
+    pub loaded: usize,
 }
 
 /// Most resources one explorer holds; the status says so once it is reached.
@@ -128,7 +131,13 @@ pub fn seed_hood(graph: &Graph, root: &Row) -> Hood {
 
 pub fn totals(graph: &ExploreGraph) -> Totals {
     Totals {
-        resources: graph.nodes.len(),
+        resources: graph
+            .visible()
+            .nodes
+            .iter()
+            .filter(|node| node.stack.is_none())
+            .count(),
+        loaded: graph.nodes.len(),
         relationships: graph
             .legend()
             .relations
@@ -153,11 +162,18 @@ pub fn status_text(totals: Totals, truncated: bool, limit_reached: bool) -> Stri
         count(totals.relationships),
         count(totals.expanded),
     );
+    if totals.loaded > totals.resources {
+        text.push_str(&format!(" · {} loaded", count(totals.loaded)));
+    }
     if truncated {
         text.push_str(" · some neighbours not loaded");
     }
     if limit_reached {
-        text.push_str(&format!(" · limit of {} reached", count(NODE_LIMIT)));
+        text.push_str(&format!(
+            " · limit reached: {} shown or {} loaded",
+            count(NODE_LIMIT),
+            count(super::MAX_HELD)
+        ));
     }
     text
 }
@@ -295,6 +311,7 @@ mod tests {
             resources: 2986,
             relationships: 41,
             expanded: 3,
+            loaded: 2986,
         };
 
         assert_eq!(
@@ -303,7 +320,21 @@ mod tests {
         );
         assert_eq!(
             status_text(totals, true, true),
-            "2,986 resources · 41 relationships · 3 expanded · some neighbours not loaded · limit of 600 reached"
+            "2,986 resources · 41 relationships · 3 expanded · some neighbours not loaded · limit reached: 600 shown or 10,000 loaded"
+        );
+    }
+
+    #[test]
+    fn given_folded_members_when_worded_then_loaded_count_is_separate_from_drawn() {
+        let totals = Totals {
+            resources: 13,
+            relationships: 13,
+            expanded: 1,
+            loaded: 4_013,
+        };
+        assert_eq!(
+            status_text(totals, false, false),
+            "13 resources · 13 relationships · 1 expanded · 4,013 loaded"
         );
     }
 
@@ -315,7 +346,9 @@ mod tests {
 
         let totals = totals(&graph);
 
-        assert_eq!(totals.resources, 14);
+        // Drawn resources exclude folded members; every stored resource counts as loaded.
+        assert_eq!(totals.resources, 9);
+        assert_eq!(totals.loaded, 14);
         assert_eq!(totals.relationships, 13);
         assert_eq!(totals.expanded, 1);
     }

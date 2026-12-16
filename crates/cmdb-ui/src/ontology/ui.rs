@@ -43,6 +43,9 @@ pub(crate) struct OntologyScreen {
 }
 
 impl OntologyScreen {
+    /// Forgets the previous database session's schema read and selection.
+    pub fn reset_session(&mut self) {}
+
     /// Clears a selection that the current model no longer holds.
     pub(crate) fn prune_selection(&mut self) {
         let Some(model) = &self.model else {

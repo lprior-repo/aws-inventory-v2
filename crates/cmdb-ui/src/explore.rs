@@ -18,6 +18,9 @@ pub use panel::NeighbourRow;
 
 /// Most resources one explorer stores, folded or shown; stack nodes count too.
 pub const MAX_NODES: usize = 600;
+/// Most resources one explorer holds in memory, shown or folded. A load that would
+/// go past it is refused and the explorer says so.
+pub const MAX_HELD: usize = 10_000;
 /// An expansion that adds more new neighbours than this, sharing kind, relation
 /// and direction, folds them into one stack node.
 pub const FOLD_OVER: usize = 12;

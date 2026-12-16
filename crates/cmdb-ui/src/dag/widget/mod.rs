@@ -178,6 +178,8 @@ pub struct DagView {
     rect: Rect,
     #[rust]
     needs_fit: bool,
+    /// The node a framing without a selection centres on (the explorer's root).
+    framing_anchor: Option<usize>,
     #[rust]
     camera: Camera,
     #[rust]
@@ -370,6 +372,7 @@ impl DagView {
         }
         self.presentation = mode;
         self.marks = marks;
+        self.framing_anchor = None;
         self.relationship_labels = if mode.relationships() {
             relation_labels(&graph, &vec![true; graph.nodes().len()])
         } else {

@@ -131,7 +131,7 @@ impl DagView {
         } else {
             return false;
         };
-        self.view.scale < threshold
+        overview_below(self.view.scale, threshold)
     }
 
     fn node_emphasized(&self, index: usize) -> bool {
@@ -785,5 +785,31 @@ mod tests {
         assert!(!viewport.contains(0.0, 100.0));
         assert!(viewport.contains(135.0, 50.0));
         assert!(curve.intersects(viewport));
+    }
+}
+
+/// Overview hides labels only below the label floor: at 0.6 and above a dense graph
+/// keeps its names, since the framing never goes lower.
+pub(super) fn overview_below(scale: f32, threshold: f32) -> bool {
+    scale < threshold && scale < crate::dag::view::LARGE_LABEL_FIT_SCALE
+}
+
+#[cfg(test)]
+mod overview_tests {
+    use super::overview_below;
+
+    #[test]
+    fn given_dense_graph_at_label_floor_when_overview_checked_then_labels_stay() {
+        assert!(!overview_below(0.6, 1.15));
+    }
+
+    #[test]
+    fn given_dense_graph_below_label_floor_when_overview_checked_then_labels_hide() {
+        assert!(overview_below(0.5, 1.15));
+    }
+
+    #[test]
+    fn given_zoom_past_threshold_when_overview_checked_then_labels_stay() {
+        assert!(!overview_below(0.9, 0.84));
     }
 }

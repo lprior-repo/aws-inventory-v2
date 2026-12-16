@@ -46,6 +46,7 @@ pub(super) struct Revisions {
     serial: AtomicU64,
     page: AtomicU64,
     graph: AtomicU64,
+    explore: AtomicU64,
     ontology: AtomicU64,
 }
 
@@ -67,6 +68,14 @@ impl Revisions {
     pub fn expand(&self) -> Result<u64, String> {
         let revision = self.next()?;
         self.graph.store(revision, Ordering::Release);
+        Ok(revision)
+    }
+
+    /// Explorer loads have their own revision: only another explorer load supersedes
+    /// them, never a refresh, a filter change or a plain selection expansion.
+    pub fn explore(&self) -> Result<u64, String> {
+        let revision = self.next()?;
+        self.explore.store(revision, Ordering::Release);
         Ok(revision)
     }
 
@@ -100,9 +109,9 @@ impl Revisions {
         latest.load(Ordering::Acquire) == revision
     }
 
-    /// Whether the graph revision is still `revision`, so a load answering it is current.
-    pub fn graph_current(&self, revision: u64) -> bool {
-        self.graph.load(Ordering::Acquire) == revision
+    /// Whether the explorer revision is still `revision`, so a load answering it is current.
+    pub fn explore_current(&self, revision: u64) -> bool {
+        self.explore.load(Ordering::Acquire) == revision
     }
 
     pub fn accepts_command(&self, command: &Command) -> bool {
@@ -110,9 +119,17 @@ impl Revisions {
             Command::Refresh { revision, .. } | Command::PageMore { revision, .. } => {
                 self.page() == *revision
             }
-            Command::Expand { revision, .. } | Command::Page { revision, .. } => {
-                self.graph.load(Ordering::Acquire) == *revision
+            Command::Expand {
+                revision, ticket, ..
+            } => {
+                let latest = if ticket.is_some() {
+                    &self.explore
+                } else {
+                    &self.graph
+                };
+                latest.load(Ordering::Acquire) == *revision
             }
+            Command::Page { revision, .. } => self.explore.load(Ordering::Acquire) == *revision,
             Command::Stop => false,
             Command::Ontology { revision, .. } => {
                 self.ontology.load(Ordering::Acquire) == *revision
