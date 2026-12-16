@@ -53,14 +53,18 @@ fn invalid(message: impl Into<String>) -> Box<dyn Error> {
     io::Error::new(io::ErrorKind::InvalidData, message.into()).into()
 }
 
-fn git(args: &[&str], op: Operation) -> Result<Vec<u8>> {
+fn git_command(args: &[&str], op: Operation) -> Command {
     let mut git = Command::new("git");
-    git.arg("--no-replace-objects").args(args);
+    git.arg("--no-replace-objects");
     if op == Operation::Check {
-        git.env("GIT_NO_LAZY_FETCH", "1")
-            .env("GIT_TERMINAL_PROMPT", "0");
+        git.arg("--no-lazy-fetch").env("GIT_TERMINAL_PROMPT", "0");
     }
-    let output = git.output()?;
+    git.args(args);
+    git
+}
+
+fn git(args: &[&str], op: Operation) -> Result<Vec<u8>> {
+    let output = git_command(args, op).output()?;
     if !output.status.success() {
         return Err(invalid(String::from_utf8_lossy(&output.stderr)));
     }
@@ -110,6 +114,13 @@ fn reviewed_entries(
         ));
     }
 
+    if op == Operation::Check {
+        git(&["--version"], op).map_err(|error| {
+            invalid(format!(
+                "--check-inputs requires Git with --no-lazy-fetch support (upstream 2.45 or newer): {error}"
+            ))
+        })?;
+    }
     let listing = git(&["ls-tree", "-rz", tree], op).map_err(|error| {
         invalid(format!(
             "Missing reviewed sources. Run git fetch --no-tags origin {revision}: {error}"
@@ -385,6 +396,29 @@ mod local_check_tests {
     impl Drop for Fixture {
         fn drop(&mut self) {
             let _ = fs::remove_dir_all(&self.0);
+        }
+    }
+
+    #[test]
+    fn only_check_mode_requires_git_to_parse_the_no_fetch_option() {
+        for (op, expected) in [
+            (
+                Operation::Check,
+                [
+                    "--no-replace-objects",
+                    "--no-lazy-fetch",
+                    "cat-file",
+                    "blob",
+                ]
+                .as_slice(),
+            ),
+            (
+                Operation::Prepare,
+                ["--no-replace-objects", "cat-file", "blob"].as_slice(),
+            ),
+        ] {
+            let command = git_command(&["cat-file", "blob"], op);
+            assert!(command.get_args().eq(expected.iter().copied()));
         }
     }
 
