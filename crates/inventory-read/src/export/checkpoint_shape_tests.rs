@@ -37,6 +37,10 @@ async fn checkpoint_validation_requires_the_cursor_to_match_completion()
         |value: &Checkpoint| value.validate(&paths, &query, &contract, ExportProjection::Headers);
 
     assert_eq!(validate(&checkpoint)?, None);
+    checkpoint.next = Some(cursor.as_str().to_owned());
+    assert!(matches!(validate(&checkpoint), Err(ReadError::Checkpoint)));
+    checkpoint.next = None;
+
     checkpoint.rows = 1;
     assert!(matches!(validate(&checkpoint), Err(ReadError::Checkpoint)));
 
@@ -46,6 +50,8 @@ async fn checkpoint_validation_requires_the_cursor_to_match_completion()
     assert!(matches!(validate(&checkpoint), Err(ReadError::Checkpoint)));
 
     checkpoint.next = None;
+    assert_eq!(validate(&checkpoint)?, None);
+    checkpoint.rows = 0;
     assert_eq!(validate(&checkpoint)?, None);
     Ok(())
 }
