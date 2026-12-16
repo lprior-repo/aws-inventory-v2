@@ -8,6 +8,12 @@ pub(super) const EDGE_COLOR: u32 = 0x6b768c;
 pub(super) const EDGE_BACK: u32 = 0xc25b5b;
 pub(super) const OVERLAY_COLOR: u32 = 0x5f9ea0;
 pub(crate) const ACCENT: u32 = 0xf0b429;
+/// The ring around a resource changed within a week, on the estate map and
+/// the graph: its width and its gap from the node's own border, in screen
+/// pixels.
+pub(crate) const RECENT_RING: u32 = 0x55d9cb;
+pub(crate) const RECENT_RING_WIDTH: f64 = 1.5;
+pub(crate) const RECENT_RING_GAP: f64 = 2.0;
 
 /// Linear RGB channels of a `0xRRGGBB` colour, matching `set_color_hex`.
 pub(crate) fn rgb(hex: u32) -> [f32; 3] {

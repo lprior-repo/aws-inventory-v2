@@ -13,7 +13,7 @@ const YEAR_MS: i64 = 31_536_000_000;
 
 /// How recently a resource changed, as the row dot shows it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum AgeBucket {
+pub enum AgeBucket {
     Day,
     Week,
     Month,
@@ -22,7 +22,7 @@ pub(crate) enum AgeBucket {
 
 impl AgeBucket {
     /// The dot colour (`0xRRGGBB`); `None` when the dot is not drawn.
-    pub(crate) fn dot_rgb(self) -> Option<u32> {
+    pub fn dot_rgb(self) -> Option<u32> {
         match self {
             Self::Day => Some(0x55d9cb),
             Self::Week => Some(0x3aa99f),
@@ -34,7 +34,7 @@ impl AgeBucket {
 
 /// The bucket of a change `now_ms - last_changed_ms` old. A timestamp in the
 /// future reads as a change from today.
-pub(crate) fn age_bucket(now_ms: i64, last_changed_ms: i64) -> AgeBucket {
+pub fn age_bucket(now_ms: i64, last_changed_ms: i64) -> AgeBucket {
     if last_changed_ms > now_ms {
         return AgeBucket::Day;
     }
@@ -51,7 +51,7 @@ pub(crate) fn age_bucket(now_ms: i64, last_changed_ms: i64) -> AgeBucket {
 }
 
 /// A short age phrase such as `5 minutes ago` or `2 years ago`.
-pub(crate) fn relative_age(now_ms: i64, then_ms: i64) -> String {
+pub fn relative_age(now_ms: i64, then_ms: i64) -> String {
     // Negative for a timestamp in the future, which reads as just now.
     let age = now_ms.saturating_sub(then_ms);
     if age < MINUTE_MS {
@@ -70,8 +70,20 @@ pub(crate) fn relative_age(now_ms: i64, then_ms: i64) -> String {
     format!("{count} {unit}{plural} ago")
 }
 
+/// Whether a resource changed within the last week (a Day or Week bucket).
+/// Decided once when a map is built, never per frame; an unrecorded change
+/// time is never recent.
+pub fn recently_changed(now_ms: i64, last_changed_ms: Option<i64>) -> bool {
+    last_changed_ms.is_some_and(|last_changed| {
+        matches!(
+            age_bucket(now_ms, last_changed),
+            AgeBucket::Day | AgeBucket::Week
+        )
+    })
+}
+
 /// The bucket of a row, `None` when its change time is not recorded.
-pub(crate) fn row_bucket(row: &Row, now_ms: i64) -> Option<AgeBucket> {
+pub fn row_bucket(row: &Row, now_ms: i64) -> Option<AgeBucket> {
     row.last_changed_ms
         .map(|last_changed| age_bucket(now_ms, last_changed))
 }
@@ -79,7 +91,7 @@ pub(crate) fn row_bucket(row: &Row, now_ms: i64) -> Option<AgeBucket> {
 /// The rail's changed-since choice. Not part of `Filter`, so saved views never
 /// carry it.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub(crate) enum ChangedWithin {
+pub enum ChangedWithin {
     #[default]
     Any,
     Day,
@@ -89,7 +101,7 @@ pub(crate) enum ChangedWithin {
 
 impl ChangedWithin {
     /// Whether a row in `bucket` is inside this window.
-    pub(crate) fn admits(self, bucket: AgeBucket) -> bool {
+    pub fn admits(self, bucket: AgeBucket) -> bool {
         match self {
             Self::Any => true,
             Self::Day => bucket == AgeBucket::Day,
@@ -99,7 +111,7 @@ impl ChangedWithin {
     }
 
     /// The status-line phrase for an active window; `None` for `Any`.
-    pub(crate) fn label(self) -> Option<&'static str> {
+    pub fn label(self) -> Option<&'static str> {
         match self {
             Self::Any => None,
             Self::Day => Some("changed in the last 24 hours"),
@@ -111,7 +123,7 @@ impl ChangedWithin {
 
 /// Positions into `rows` whose change falls inside `within`, in loaded order.
 /// A row with no recorded change time stays only under `Any`.
-pub(crate) fn changed_positions(rows: &[Row], within: ChangedWithin, now_ms: i64) -> Vec<usize> {
+pub fn changed_positions(rows: &[Row], within: ChangedWithin, now_ms: i64) -> Vec<usize> {
     rows.iter()
         .enumerate()
         .filter(|(_, row)| match within {
@@ -124,7 +136,7 @@ pub(crate) fn changed_positions(rows: &[Row], within: ChangedWithin, now_ms: i64
 
 /// The wall clock in milliseconds since the Unix epoch; 0 if the clock is
 /// before it or the value does not fit.
-pub(crate) fn now_ms() -> i64 {
+pub fn now_ms() -> i64 {
     std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .ok()
@@ -250,6 +262,42 @@ mod tests {
         let rows = vec![changed(None)];
         assert!(changed_positions(&rows, ChangedWithin::Month, NOW).is_empty());
         assert_eq!(changed_positions(&rows, ChangedWithin::Any, NOW), vec![0]);
+    }
+
+    #[test]
+    fn given_a_change_within_a_day_when_recency_is_decided_then_it_is_recent() {
+        assert!(recently_changed(NOW, Some(NOW - HOUR_MS)));
+        assert!(recently_changed(NOW, Some(NOW - DAY_MS)));
+    }
+
+    #[test]
+    fn given_a_change_exactly_seven_days_old_when_recency_is_decided_then_it_is_recent() {
+        assert!(recently_changed(NOW, Some(NOW - WEEK_MS)));
+    }
+
+    #[test]
+    fn given_a_change_one_millisecond_past_seven_days_when_recency_is_decided_then_it_is_not() {
+        assert!(!recently_changed(NOW, Some(NOW - WEEK_MS - 1)));
+    }
+
+    #[test]
+    fn given_a_change_in_the_last_month_when_recency_is_decided_then_it_is_not_recent() {
+        assert!(!recently_changed(NOW, Some(NOW - 20 * DAY_MS)));
+    }
+
+    #[test]
+    fn given_an_old_change_when_recency_is_decided_then_it_is_not_recent() {
+        assert!(!recently_changed(NOW, Some(NOW - 90 * DAY_MS)));
+    }
+
+    #[test]
+    fn given_no_change_time_when_recency_is_decided_then_it_is_not_recent() {
+        assert!(!recently_changed(NOW, None));
+    }
+
+    #[test]
+    fn given_a_future_change_when_recency_is_decided_then_it_is_recent() {
+        assert!(recently_changed(NOW, Some(NOW + HOUR_MS)));
     }
 
     #[test]

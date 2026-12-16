@@ -9,7 +9,9 @@ use makepad_widgets::*;
 
 use super::EstateMap;
 use crate::dag::view::f32_of;
-use crate::dag::widget::paint_style::{ACCENT, flow_strength, rgb};
+use crate::dag::widget::paint_style::{
+    ACCENT, RECENT_RING, RECENT_RING_GAP, RECENT_RING_WIDTH, flow_strength, rgb,
+};
 use crate::dag::widget::text_fit::{FittedText, LabelFit};
 use crate::dag::widget::{segment, text_fit};
 
@@ -323,6 +325,16 @@ impl EstateMap {
             } else {
                 0.95
             };
+            // Under the selection ring, which covers it when the node is selected.
+            if self.model.recently_changed(node) {
+                self.circle(
+                    cx,
+                    centre,
+                    screen + RECENT_RING_GAP + RECENT_RING_WIDTH,
+                    color(RECENT_RING, alpha),
+                );
+                self.circle(cx, centre, screen + RECENT_RING_GAP, color(BACKGROUND, 1.0));
+            }
             let outer = if self.selected == Some(node) {
                 self.circle(cx, centre, screen + 4.0, color(ACCENT, 1.0));
                 self.circle(cx, centre, screen + 2.0, color(BACKGROUND, 1.0));

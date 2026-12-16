@@ -8,5 +8,9 @@ pub mod investigate;
 pub mod naming;
 pub mod operations;
 
+/// Change-age buckets and the recently-changed decision; compiled here so the
+/// map builders in `dag` can use them, and shared with the binary's table.
+#[path = "table/age.rs"]
+pub mod age;
 #[path = "dag/hierarchy.rs"]
 pub mod hierarchy;
