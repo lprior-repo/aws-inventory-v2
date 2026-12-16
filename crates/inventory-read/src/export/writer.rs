@@ -113,7 +113,7 @@ impl Writer {
         base16ct::lower::encode_string(&self.hash.clone().finalize())
     }
 
-    pub async fn line(
+    pub async fn item(
         &mut self,
         value: &impl Serialize,
         row: bool,
@@ -128,40 +128,36 @@ impl Writer {
             .max_bytes
             .checked_sub(self.bytes)
             .ok_or(ReadError::ExportBudget("byte"))?;
-        let line_cap = self
+        let item_cap = self
             .options
             .max_record_bytes
             .max(self.options.page.max_bytes)
             .saturating_mul(8)
             .saturating_add(65_536);
-        let remaining = usize::try_from(
-            remaining.min(u64::try_from(line_cap).map_err(|_| ReadError::ExportBudget("byte"))?),
+        let limit = usize::try_from(
+            remaining.min(u64::try_from(item_cap).map_err(|_| ReadError::ExportBudget("byte"))?),
         )
         .map_err(|_| ReadError::ExportBudget("byte"))?;
         self.buffer.clear();
         let mut buffer = Bounded {
             bytes: &mut self.buffer,
-            limit: remaining.saturating_sub(1),
+            limit,
             exceeded: false,
         };
-        serde_json::to_writer(&mut buffer, value).map_err(|error| {
+        ciborium::ser::into_writer(value, &mut buffer).map_err(|error| {
             if buffer.exceeded {
                 ReadError::ExportBudget("byte")
             } else {
-                ReadError::Json(error)
+                ReadError::Io(std::io::Error::other(error))
             }
         })?;
-        buffer.bytes.push(b'\n');
-        if buffer.bytes.len() > remaining {
-            return Err(ReadError::ExportBudget("byte"));
-        }
+        let item_bytes = u64::try_from(buffer.bytes.len())
+            .map_err(|_| ReadError::ExportBudget("byte"))?;
         self.file.write_all(buffer.bytes).await?;
         self.hash.update(&*buffer.bytes);
         self.bytes = self
             .bytes
-            .checked_add(
-                u64::try_from(buffer.bytes.len()).map_err(|_| ReadError::ExportBudget("byte"))?,
-            )
+            .checked_add(item_bytes)
             .ok_or(ReadError::ExportBudget("byte"))?;
         if row {
             self.rows = self
@@ -189,8 +185,11 @@ impl Write for Bounded<'_> {
     fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
         if !super::byte_budget::chunk_fits(self.bytes.len(), bytes.len(), self.limit) {
             self.exceeded = true;
-            return Err(std::io::Error::other("JSON line exceeded its byte budget"));
+            return Err(std::io::Error::other("CBOR item exceeded its byte budget"));
         }
+        self.bytes
+            .try_reserve(bytes.len())
+            .map_err(std::io::Error::other)?;
         self.bytes.extend_from_slice(bytes);
         Ok(bytes.len())
     }

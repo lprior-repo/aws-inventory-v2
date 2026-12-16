@@ -151,8 +151,8 @@ async fn initial_header(
 ) -> Result<(), ReadError> {
     let header = ArtifactHeader {
         artifact: "aws-inventory.native-export",
-        version: 1,
-        mode: options.mode,
+    version: 2,
+    mode: options.mode,
         projection: options.projection,
         consistency: match options.mode {
             ExportMode::Snapshot => {
@@ -167,7 +167,7 @@ async fn initial_header(
         query: query.spec(),
         record_format: "inventory-cbor-v1-hex; requires matching reviewed catalog",
     };
-    state.writer.line(&header, false, cancel).await?;
+    state.writer.item(&header, false, cancel).await?;
     if options.mode == ExportMode::Live {
         checkpoint(state, paths, query, options).await?;
     }
@@ -246,7 +246,7 @@ async fn checkpoint(
 ) -> Result<(), ReadError> {
     state.writer.synchronize().await?;
     Checkpoint {
-        version: 1,
+        version: 2,
         output: paths.identity.clone(),
         query: query.fingerprint().to_owned(),
         contract: state.contract.clone(),
@@ -273,7 +273,7 @@ async fn write_rows(
     if options.projection == ExportProjection::Headers {
         stream::iter(rows.into_iter().map(Ok))
             .try_fold(writer, |writer, row| async move {
-                writer.line(&row, true, cancel).await?;
+                writer.item(&row, true, cancel).await?;
                 Ok::<_, ReadError>(writer)
             })
             .await?;
@@ -294,7 +294,7 @@ async fn write_rows(
             if row.key != detail.key || row.content_hash != detail.content_hash {
                 return Err(ReadError::InconsistentDetail);
             }
-            writer.line(&detail, true, cancel).await?;
+            writer.item(&detail, true, cancel).await?;
             Ok::<_, ReadError>(writer)
         })
         .await?;

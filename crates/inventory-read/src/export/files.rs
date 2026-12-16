@@ -33,7 +33,7 @@ impl Paths {
             .ok_or(ReadError::ExportOptions("output path must be UTF-8"))?
             .to_owned();
         let partial = suffix(&output, ".partial");
-        let checkpoint = suffix(&output, ".checkpoint.json");
+        let checkpoint = suffix(&output, ".checkpoint.cbor");
         Ok(Self {
             output,
             live_partial: partial,

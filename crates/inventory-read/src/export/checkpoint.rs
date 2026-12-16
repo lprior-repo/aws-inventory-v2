@@ -6,6 +6,7 @@ mod shape;
 mod shape_tests;
 
 use serde::{Deserialize, Serialize};
+use std::io::{Cursor as IoCursor, Write};
 use tokio::{
     fs::File,
     io::{AsyncReadExt, AsyncWriteExt},
@@ -49,7 +50,13 @@ impl Checkpoint {
         if u64::try_from(bytes.len()).map_err(|_| ReadError::Checkpoint)? > MAX_CHECKPOINT_BYTES {
             return Err(ReadError::Checkpoint);
         }
-        serde_json::from_slice(&bytes).map_err(|_| ReadError::Checkpoint)
+        let mut input = IoCursor::new(bytes.as_slice());
+        let checkpoint: Self =
+            ciborium::de::from_reader(&mut input).map_err(|_| ReadError::Checkpoint)?;
+        if input.position() != u64::try_from(bytes.len()).map_err(|_| ReadError::Checkpoint)? {
+            return Err(ReadError::Checkpoint);
+        }
+        Ok(checkpoint)
     }
 
     pub fn validate(
@@ -59,7 +66,7 @@ impl Checkpoint {
         contract: &str,
         projection: ExportProjection,
     ) -> Result<Option<Cursor>, ReadError> {
-        if self.version != 1
+        if self.version != 2
             || self.output != paths.identity
             || self.query != query.fingerprint()
             || self.contract != contract
@@ -79,8 +86,13 @@ impl Checkpoint {
     }
 
     pub async fn persist(&self, paths: &Paths) -> Result<(), ReadError> {
-        let bytes = serde_json::to_vec(self)?;
-        if u64::try_from(bytes.len()).map_err(|_| ReadError::Checkpoint)? > MAX_CHECKPOINT_BYTES {
+        let mut bytes = Vec::with_capacity(512);
+        let mut bounded = CheckpointBuffer {
+            bytes: &mut bytes,
+            exceeded: false,
+        };
+        ciborium::ser::into_writer(self, &mut bounded).map_err(|_| ReadError::Checkpoint)?;
+        if bounded.exceeded {
             return Err(ReadError::Checkpoint);
         }
         let temporary = suffix(&paths.checkpoint, &format!(".{}.tmp", uuid::Uuid::new_v4()));
@@ -100,6 +112,33 @@ impl Checkpoint {
             remove_if_present(&temporary).await?;
         }
         result.map_err(ReadError::from)
+    }
+}
+
+struct CheckpointBuffer<'a> {
+    bytes: &'a mut Vec<u8>,
+    exceeded: bool,
+}
+
+impl Write for CheckpointBuffer<'_> {
+    fn write(&mut self, chunk: &[u8]) -> Result<usize, std::io::Error> {
+        if !super::byte_budget::chunk_fits(
+            self.bytes.len(),
+            chunk.len(),
+            usize::try_from(MAX_CHECKPOINT_BYTES).map_err(std::io::Error::other)?,
+        ) {
+            self.exceeded = true;
+            return Err(std::io::Error::other("checkpoint exceeded its byte limit"));
+        }
+        self.bytes
+            .try_reserve(chunk.len())
+            .map_err(std::io::Error::other)?;
+        self.bytes.extend_from_slice(chunk);
+        Ok(chunk.len())
+    }
+
+    fn flush(&mut self) -> Result<(), std::io::Error> {
+        Ok(())
     }
 }
 

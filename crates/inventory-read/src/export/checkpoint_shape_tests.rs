@@ -6,7 +6,7 @@ use inventory_core::inventory::{AccountId, Kind, Region, ResourceId, ResourceKey
 async fn checkpoint_validation_requires_the_cursor_to_match_completion()
 -> Result<(), Box<dyn std::error::Error>> {
     let directory = tempfile::tempdir()?;
-    let paths = Paths::new(&directory.path().join("inventory.jsonl")).await?;
+    let paths = Paths::new(&directory.path().join("inventory.cborseq")).await?;
     let query = Query::new(QuerySpec::default())?;
     let contract = "a".repeat(64);
     let cursor = Cursor::new(
@@ -21,7 +21,7 @@ async fn checkpoint_validation_requires_the_cursor_to_match_completion()
         },
     )?;
     let mut checkpoint = Checkpoint {
-        version: 1,
+        version: 2,
         output: paths.identity.clone(),
         query: query.fingerprint().to_owned(),
         contract: contract.clone(),
