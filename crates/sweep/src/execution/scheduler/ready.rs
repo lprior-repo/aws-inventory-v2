@@ -284,6 +284,7 @@ async fn claim_resolving_after_page_error_does_not_admit_more_work() -> Result<(
 async fn verify_failed_refill(initial: &[u8]) -> Result<(), SweepError> {
     let claiming = &tokio::sync::Notify::new();
     let recorded = &tokio::sync::Notify::new();
+    let slots = &std::sync::Arc::new(tokio::sync::Semaphore::new(1));
     let claims = &Cell::new(0_usize);
     let completed = &Cell::new(0_usize);
     let admitted = &RefCell::new(Vec::new());
@@ -301,20 +302,28 @@ async fn verify_failed_refill(initial: &[u8]) -> Result<(), SweepError> {
                     match call {
                         0 => {
                             assert_eq!(limit, 2);
-                            Ok(initial.to_vec())
+                            Ok(initial.iter().copied().map(|lease| (lease, None)).collect())
                         }
                         1 => {
                             assert_eq!(limit, 1);
+                            let permit =
+                                std::sync::Arc::clone(slots)
+                                    .try_acquire_owned()
+                                    .map_err(|_| {
+                                        SweepError::Operation("fixture reservation unavailable")
+                                    })?;
                             claiming.notify_one();
                             recorded.notified().await;
-                            Ok(vec![2_u8])
+                            assert_eq!(slots.available_permits(), 0);
+                            Ok(vec![(2_u8, Some(permit))])
                         }
                         _ => Err(SweepError::Operation("unexpected extra claim")),
                     }
                 }
             },
-            |lease| {
+            |(lease, permit)| {
                 admitted.borrow_mut().push(lease);
+                drop(permit);
                 async move {
                     if lease == 1 {
                         claiming.notified().await;
@@ -342,6 +351,7 @@ async fn verify_failed_refill(initial: &[u8]) -> Result<(), SweepError> {
     assert_eq!(claims.get(), 2);
     assert_eq!(completed.get(), initial.len());
     assert_eq!(*admitted.borrow(), initial);
+    assert_eq!(slots.available_permits(), 1);
     Ok(())
 }
 
