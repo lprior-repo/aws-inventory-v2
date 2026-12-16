@@ -394,3 +394,6 @@ sweep_scheduler/ClaimLatchPendingDrain.reach-never-armed.expect-violation.cfg	12
 sweep_scheduler/ClaimLatchPendingDrain.latch-spent.expect-violation.cfg	12	Invariant NeverExitSpent is violated.
 sweep_scheduler/ClaimLatchPendingDrain.latch-never-armed.expect-violation.cfg	12	Invariant NeverExitNeverArmed is violated.
 sweep_scheduler/ClaimLatchPendingDrain.latch-rearm.expect-violation.cfg	12	Invariant NeverForcesAgain is violated.
+assessment_aimeter/AssessmentMeter.happy.expect-violation.cfg	12	Invariant NotReachedHappy is violated.
+assessment_aimeter/AssessmentMeter.failure.expect-violation.cfg	12	Invariant NotReachedFailure is violated.
+assessment_aimeter/AssessmentMeter.edge.expect-violation.cfg	12	Invariant NotReachedEdge is violated.
