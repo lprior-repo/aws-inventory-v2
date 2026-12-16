@@ -1,6 +1,6 @@
 use std::ops::Range;
 
-use super::{LayoutRect, NODE_H, NODE_W, PADDING, f32_index};
+use super::{LayoutRect, NODE_H, NODE_W, PADDING, SUB_COLUMN_GAP, WRAP_ROWS, f32_index};
 
 #[derive(Clone, Debug, PartialEq)]
 pub(super) struct Column {
@@ -22,24 +22,37 @@ pub(super) fn place_with_spacing(
     h_gap: f32,
     v_gap: f32,
 ) -> Placement {
-    let max_rows = layers.iter().map(Vec::len).max().unwrap_or_default();
+    let max_rows = layers
+        .iter()
+        .map(|layer| layer.len().min(WRAP_ROWS))
+        .max()
+        .unwrap_or_default();
     let total_h = f32_index(max_rows) * (NODE_H + v_gap) - v_gap;
     let mut rects = vec![None; node_count];
     let mut order = Vec::with_capacity(node_count);
-    let columns = layers
-        .iter()
-        .enumerate()
-        .map(|(index, layer)| {
-            let x = PADDING + f32_index(index) * (NODE_W + h_gap);
+    let mut columns = Vec::new();
+    let mut x = PADDING;
+    for layer in layers {
+        let parts: Vec<&[usize]> = if layer.is_empty() {
+            vec![layer.as_slice()]
+        } else {
+            layer.chunks(WRAP_ROWS).collect()
+        };
+        let mut part_x = x;
+        for part in &parts {
             let start = order.len();
-            place_layer(layer, x, total_h, v_gap, &mut rects, &mut order);
-            Column {
-                x,
+            place_layer(part, part_x, total_h, v_gap, &mut rects, &mut order);
+            columns.push(Column {
+                x: part_x,
                 slots: start..order.len(),
-            }
-        })
-        .collect();
-    let width = PADDING * 2.0 + f32_index(layers.len()) * (NODE_W + h_gap) - h_gap;
+            });
+            part_x += NODE_W + SUB_COLUMN_GAP;
+        }
+        let part_count = f32_index(parts.len());
+        let layer_w = part_count * NODE_W + (part_count - 1.0).max(0.0) * SUB_COLUMN_GAP;
+        x += layer_w + h_gap;
+    }
+    let width = x + PADDING - h_gap;
     let height = PADDING * 2.0 + total_h;
     Placement {
         rects,

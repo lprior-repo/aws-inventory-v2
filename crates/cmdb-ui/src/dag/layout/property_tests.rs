@@ -1,7 +1,10 @@
 use proptest::prelude::*;
 use proptest::test_runner::{Config, RngSeed};
 
-use super::{DagLayout, LayoutRect, MAX_LAYERS, MAX_LAYOUT_NODES};
+use super::{
+    DagLayout, H_GAP, LayoutRect, MAX_LAYERS, MAX_LAYOUT_NODES, NODE_H, NODE_W, PADDING, V_GAP,
+    WRAP_ROWS,
+};
 use crate::dag::graph::{DagGraph, NodeKind};
 
 fn config() -> Config {
@@ -346,4 +349,130 @@ fn viewport_and_pick_include_card_boundaries_but_not_gutters() -> Result<(), &'s
         .collect();
     assert_eq!(visible, vec![1, 2]);
     Ok(())
+}
+
+fn fan_out(children: usize, sink: bool) -> Result<DagGraph, &'static str> {
+    let mut graph = DagGraph::default();
+    let hub = graph.add_node(NodeKind::Ec2, "hub", "hub").ok_or("hub")?;
+    let mut child_nodes = Vec::with_capacity(children);
+    for index in 0..children {
+        let child = graph
+            .add_node(NodeKind::S3, format!("c{index}"), format!("child {index}"))
+            .ok_or("child")?;
+        graph.add_edge(hub, child);
+        child_nodes.push(child);
+    }
+    if sink {
+        let sink_node = graph
+            .add_node(NodeKind::Lambda, "sink", "sink")
+            .ok_or("sink")?;
+        for child in child_nodes {
+            graph.add_edge(child, sink_node);
+        }
+    }
+    Ok(graph)
+}
+
+fn assert_no_overlap(layout: &DagLayout, count: usize) -> Result<(), String> {
+    let placed: Vec<(usize, LayoutRect)> = (0..count)
+        .filter_map(|index| layout.rect(index).map(|rect| (index, rect)))
+        .collect();
+    for (k, (i, a)) in placed.iter().enumerate() {
+        for (j, b) in placed.iter().skip(k.saturating_add(1)) {
+            let overlap =
+                a.x < b.right() && b.x < a.right() && a.y < b.y + b.height && b.y < a.y + a.height;
+            if overlap {
+                return Err(format!("rects {i}/{j} overlap: {a:?} vs {b:?}"));
+            }
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn given_a_layer_of_fourteen_when_placed_then_positions_match_the_unwrapped_layout()
+-> Result<(), Box<dyn std::error::Error>> {
+    let layout = DagLayout::compute(&fan_out(14, false)?);
+    let expected_x = PADDING + NODE_W + H_GAP;
+    let mut ys = Vec::new();
+    for child in 1..=14 {
+        let rect = layout.rect(child).ok_or("child rect")?;
+        assert_eq!(rect.x, expected_x, "child {child} left the single column");
+        ys.push(rect.y);
+    }
+    ys.sort_by(f32::total_cmp);
+    let expected_ys: Vec<f32> = (0..14_u16)
+        .map(|row| PADDING + f32::from(row) * (NODE_H + V_GAP))
+        .collect();
+    assert_eq!(ys, expected_ys);
+    Ok(())
+}
+
+#[test]
+fn given_a_layer_of_two_hundred_when_placed_then_no_column_is_taller_than_fourteen_rows()
+-> Result<(), Box<dyn std::error::Error>> {
+    let layout = DagLayout::compute(&fan_out(200, false)?);
+    let mut xs = Vec::new();
+    for child in 1..=200 {
+        let rect = layout.rect(child).ok_or("child rect")?;
+        xs.push(rect.x);
+    }
+    for &x in &xs {
+        let rows = xs.iter().filter(|&&other| other == x).count();
+        assert!(rows <= WRAP_ROWS, "column at x {x} holds {rows} rows");
+    }
+    xs.sort_by(f32::total_cmp);
+    xs.dedup();
+    assert_eq!(xs.len(), 200_usize.div_ceil(WRAP_ROWS));
+    let tallest = 2.0 * PADDING + f32::from(14_u16) * (NODE_H + V_GAP) - V_GAP;
+    assert!(
+        layout.height() <= tallest + 0.001,
+        "height {} too tall",
+        layout.height()
+    );
+    Ok(())
+}
+
+#[test]
+fn given_a_wrapped_layer_when_placed_then_no_two_nodes_overlap_and_the_next_layer_starts_to_its_right()
+-> Result<(), Box<dyn std::error::Error>> {
+    let graph = fan_out(200, true)?;
+    let layout = DagLayout::compute(&graph);
+    assert_no_overlap(&layout, graph.nodes().len())?;
+    let sink = layout.rect(201).ok_or("sink rect")?;
+    let mut wrapped_right = f32::MIN;
+    for child in 1..=200 {
+        let rect = layout.rect(child).ok_or("child rect")?;
+        wrapped_right = wrapped_right.max(rect.right());
+    }
+    assert!(
+        sink.x > wrapped_right,
+        "sink {} starts inside the wrapped layer",
+        sink.x
+    );
+    Ok(())
+}
+
+proptest! {
+    #![proptest_config(config())]
+
+    #[test]
+    fn wrapped_layers_never_overlap_on_random_dags(
+        spec in dag_strategy(120, 240),
+        fan in 0_usize..=200,
+    ) {
+        let mut graph = build_graph(spec.node_count, spec.edges);
+        for index in 0..fan {
+            if let Some(child) = graph.add_node(
+                NodeKind::S3,
+                format!("fan{index}"),
+                format!("fan {index}"),
+            ) {
+                let _ = graph.add_edge(0, child);
+            }
+        }
+        let layout = DagLayout::compute(&graph);
+        let result = assert_no_overlap(&layout, graph.nodes().len().min(MAX_LAYOUT_NODES));
+        prop_assert!(result.is_ok(), "{:?}", result);
+    }
 }

@@ -22,6 +22,8 @@ pub const V_GAP: f32 = 8.0;
 pub const PADDING: f32 = 20.0;
 const RELATIONSHIP_H_GAP: f32 = 248.0;
 const RELATIONSHIP_V_GAP: f32 = 24.0;
+pub(crate) const WRAP_ROWS: usize = 14;
+const SUB_COLUMN_GAP: f32 = 24.0;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct LayoutRect {

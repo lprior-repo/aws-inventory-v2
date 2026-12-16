@@ -11,3 +11,16 @@ click path=overview_tab
 sleep_frames 60
 snapshot ontology-overview
 click path=table_tab
+key k ctrl
+sleep_frames 4
+click path=search_input @ 8 12
+key a ctrl
+text "vpc-hub"
+expect_text path=detail_id "vpc-hub"
+click path=open_resource_graph
+sleep_frames 120
+click path=fit_graph
+sleep_frames 60
+snapshot ontology-hub-layout
+click path=table_tab
+click path=all_button
