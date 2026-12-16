@@ -26,7 +26,24 @@ use makepad_widgets::*;
 use crate::dag::motion::{Fade, MAX_STEP};
 use crate::dag::view::f32_of;
 use crate::data::{Data, Filter, Row};
-use crate::tips::TipRequest;
+use crate::tips::{TipRequest, group_tip, label_is_cut_short};
+
+/// The full name, id and kind of a row when the column cuts one of them short: each label's
+/// laid-out text is measured against the width its column leaves it.
+fn row_tip(cx: &mut Cx, item: &WidgetRef) -> Option<String> {
+    let labels = [
+        item.label(cx, ids!(name)),
+        item.label(cx, ids!(res_id)),
+        item.label(cx, ids!(kind)),
+    ];
+    let mut any_cut = false;
+    for label in &labels {
+        any_cut |= label_is_cut_short(cx, label);
+    }
+    let texts: Vec<String> = labels.iter().map(|label| label.text()).collect();
+    let lines: Vec<&str> = texts.iter().map(String::as_str).collect();
+    group_tip(any_cut, &lines)
+}
 use glide::{glide, place_bar};
 use sort::sorted_order;
 
@@ -455,7 +472,7 @@ impl ResourceTable {
             let head = item.view(cx, ids!(row_head));
             if head.finger_hover_in(actions).is_some() && self.hover != Some(index) {
                 self.set_hover(Some(index));
-                self.pending_tip = Some(match self.row_tip(index) {
+                self.pending_tip = Some(match row_tip(cx, &item) {
                     Some(text) => TipRequest::Show {
                         rect: head.area().rect(cx),
                         text,
@@ -474,15 +491,6 @@ impl ResourceTable {
         if changed {
             self.view.redraw(cx);
         }
-    }
-
-    /// The full name, id and kind of a row when the table may have cut one of them short.
-    fn row_tip(&self, index: usize) -> Option<String> {
-        let row = self.display_row(index)?;
-        let mut kind = String::new();
-        cmdb_ui::naming::write_friendly_kind(&row.kind, &mut kind);
-        let name = cmdb_ui::naming::short_name(&row.name, &row.id);
-        crate::tips::group_tip(&[name, row.id.as_str(), kind.as_str()])
     }
 
     /// The tip the last hover asked for, if any; the app applies it once.

@@ -37,6 +37,9 @@ pub struct App {
     ui: WidgetRef,
     #[rust]
     view_mode: ViewMode,
+    /// The window's width in points at the last geometry change; 0 until one arrives.
+    #[rust]
+    window_width: f64,
     #[rust]
     workspace_chrome_state: Option<(ViewMode, bool, bool, bool)>,
     #[rust]

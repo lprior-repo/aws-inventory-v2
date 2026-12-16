@@ -6,15 +6,17 @@ script_mod! {
     use mod.prelude.widgets.*
     use mod.widgets.*
 
+    // A view tab is a segment of the one segmented group in the top bar: flat until it
+    // is the view in use (highlight_tab fills it), so the four read as one control.
     let WorkspaceTab = ViewTab{
-        height: 34
+        height: 28
         padding: Inset{left: 12 right: 12 top: 0 bottom: 0}
         draw_bg +: {
-            color: mod.tokens.surface_raised
+            color: mod.tokens.transparent
             color_hover: mod.tokens.surface_hover
             color_down: mod.tokens.surface_selected
-            border_color: mod.tokens.border
-            border_radius: 8
+            border_color: mod.tokens.transparent
+            border_radius: 7
         }
         draw_text.color: mod.tokens.text_muted
     }
@@ -61,8 +63,14 @@ script_mod! {
                                 }
                                 View{width: 1 height: 24 show_bg: true draw_bg.color: mod.tokens.surface_hover}
                             }
-                            center: View{
-                                width: Fit height: Fit flow: Right spacing: 4
+                            center: RoundedView{
+                                width: Fit height: Fit flow: Right spacing: 2
+                                align: Align{y: 0.5}
+                                padding: Inset{left: 3 right: 3 top: 3 bottom: 3}
+                                draw_bg.color: mod.tokens.surface
+                                draw_bg.border_color: mod.tokens.border
+                                draw_bg.border_size: 1.0
+                                draw_bg.border_radius: 10
                                 table_tab := WorkspaceTab{text: "Inventory"}
                                 estate_tab := WorkspaceTab{text: "Estate"}
                                 overview_tab := WorkspaceTab{text: "Overview"}
@@ -238,6 +246,8 @@ script_mod! {
                             // Clear space so the scroll area ends above Saved views.
                             View{width: Fill height: 8}
                             }
+                            // Clear space between the scrolling facets and the pinned controls.
+                            View{width: Fill height: 8}
                             saved_views := mod.widgets.InspectorAction{text: "Saved views"}
                             motion_toggle := mod.widgets.RailCheck{text: "Reduce motion"}
                             key_hint := Label{

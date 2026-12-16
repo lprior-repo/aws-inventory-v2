@@ -536,6 +536,8 @@ impl App {
 
     fn prepare_event(&mut self, cx: &mut Cx, event: &Event) {
         if let Event::WindowGeomChange(change) = event {
+            self.window_width = change.new_geom.inner_size.x;
+            self.hold_pane_widths(cx);
             let compact =
                 change.new_geom.inner_size.x < crate::app::workspace::COMPACT_INSPECTOR_BREAKPOINT;
             if compact != self.compact_layout {
