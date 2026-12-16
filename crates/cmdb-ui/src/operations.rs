@@ -122,8 +122,6 @@ struct OperationsWorker {
     thread: Option<JoinHandle<()>>,
 }
 
-const OPERATIONS_WORKER_STACK: usize = 2 * 1024 * 1024;
-
 /// Serve operations refreshes until asked to stop or the panel goes away.
 fn serve(receiver: Receiver<Command>, events: SyncSender<ResultEvent>, signal: SignalToUI) {
     let runtime = Builder::new_current_thread().enable_all().build();
@@ -157,17 +155,28 @@ fn serve(receiver: Receiver<Command>, events: SyncSender<ResultEvent>, signal: S
 
 impl OperationsWorker {
     fn start(signal: SignalToUI) -> Result<Self, String> {
-        Self::start_with_stack(signal, OPERATIONS_WORKER_STACK)
+        Self::spawn(
+            thread::Builder::new().name("cmdb-operations-worker".to_owned()),
+            signal,
+        )
     }
 
-    /// Starts the worker thread. A thread the operating system refuses to start
-    /// must not panic the UI thread, so the refusal is returned with its reason.
+    /// Starts the worker with an explicit stack size, so tests can exercise
+    /// both a real refusal and a real start from the operating system.
+    #[cfg(test)]
     fn start_with_stack(signal: SignalToUI, stack: usize) -> Result<Self, String> {
+        let builder = thread::Builder::new()
+            .name("cmdb-operations-worker".to_owned())
+            .stack_size(stack);
+        Self::spawn(builder, signal)
+    }
+
+    /// A thread the operating system refuses to start must not panic the UI
+    /// thread, so the refusal is returned with its reason.
+    fn spawn(builder: thread::Builder, signal: SignalToUI) -> Result<Self, String> {
         let (commands, receiver) = mpsc::sync_channel(1);
         let (events, results) = mpsc::sync_channel(1);
-        let thread = thread::Builder::new()
-            .name("cmdb-operations-worker".to_owned())
-            .stack_size(stack)
+        let thread = builder
             .spawn(move || serve(receiver, events, signal))
             .map_err(|error| format!("Operations worker could not start · {error}"))?;
         Ok(Self {

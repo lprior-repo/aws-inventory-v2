@@ -517,6 +517,7 @@ mod tests {
         assert_eq!(path.status(), "Searching directed relationships…");
         assert!(!path.can_search());
         assert!(settle(&mut path), "path worker never replied");
+        // The search ran and reported that the database could not be reached.
         assert_eq!(path.status(), "PostgreSQL connection failed");
         assert!(path.graph().is_none());
         assert!(path.can_search());
@@ -579,6 +580,8 @@ mod tests {
     fn malformed_endpoint_account_is_handled_without_panicking() {
         let mut path = TopologyPath::default();
         both(&mut path, endpoint("a"), bad_endpoint());
+        // The endpoint is accepted as given; the search then fails on the
+        // missing database rather than on the malformed account.
         let status = finished(&mut path, MISSING_DB);
         assert_eq!(status, "PostgreSQL connection failed");
         assert!(path.graph().is_none());
@@ -601,6 +604,8 @@ mod tests {
                 )
                 .await?;
             let mut path = TopologyPath::default();
+            // The start exists, but the target's account is not a valid account
+            // id, so the search is refused before the inventory is consulted.
             both(&mut path, endpoint("a"), bad_endpoint());
             let status = finished(&mut path, fixture.url());
             assert_eq!(status, "account must contain exactly 12 ASCII digits");

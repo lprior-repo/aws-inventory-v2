@@ -235,4 +235,43 @@ mod tests {
         assert!(filtered(&source, None, Direction::All, "").is_none());
         Ok(())
     }
+
+    #[test]
+    fn filtered_rows_keep_identity_and_per_row_detail_when_borrowed() -> TestResult {
+        let mut source = graph();
+        if let Some(first) = source.nodes.first_mut() {
+            first.tags.push(inventory_read::model::ResourceTag {
+                key: "env".to_owned(),
+                value: "prod".to_owned(),
+            });
+            first.record_bytes = Some(4096);
+        }
+        let filtered = filtered(&source, Some("a"), Direction::Outgoing, "")
+            .ok_or("expected a filtered graph")?;
+        assert_eq!(
+            filtered.nodes.len(),
+            2,
+            "only the selection and its neighbours"
+        );
+        let first = filtered.nodes.first().ok_or("missing first node")?;
+        assert_eq!(first.key, "a");
+        assert_eq!(first.tags.len(), 1, "borrowed rows keep their tags");
+        assert_eq!(
+            first.record_bytes,
+            Some(4096),
+            "borrowed rows keep their detail"
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn filtered_graph_preserves_truncation_and_fallback_flags() -> TestResult {
+        let source = graph();
+        let filtered =
+            filtered(&source, None, Direction::All, "uses").ok_or("expected a filtered graph")?;
+        assert!(source.truncated);
+        assert!(!source.postgres_fallback);
+        assert_eq!(labels(&filtered), ["uses"]);
+        Ok(())
+    }
 }

@@ -634,7 +634,7 @@ mod native_frame {
             panel.sync(&mut ui.cx);
         }
         ui.draw();
-        let mut panel = ui.root.borrow_mut::<OperationsPanel>().expect("panel");
+        let panel = ui.root.borrow_mut::<OperationsPanel>().expect("panel");
         for id in OUTCOME_COUNTS {
             assert_eq!(panel.view.label(&mut ui.cx, id).text(), NO_FIGURE);
         }
@@ -901,16 +901,17 @@ fn empty_queue_suggests_clearing_search_or_filter_when_searching() {
 }
 
 #[test]
-fn given_a_stack_size_the_system_refuses_when_starting_then_the_refusal_is_returned()
--> Result<(), Box<dyn std::error::Error>> {
-    // 256 TiB is far past what the operating system will reserve for a thread,
-    // so this is a real refusal and not a modelled one.
-    let Err(error) = OperationsWorker::start_with_stack(SignalToUI::default(), 1 << 48) else {
+fn given_a_stack_size_the_system_refuses_when_starting_then_the_refusal_is_returned() -> TestResult
+{
+    // 1 EiB is beyond any address space the operating system can reserve for a
+    // thread, so this is a real refusal and not a modelled one.
+    let Err(error) = OperationsWorker::start_with_stack(SignalToUI::default(), 1 << 60) else {
         return Err("a refused thread must not start a worker".into());
     };
+    let reason = error.strip_prefix("Operations worker could not start · ");
     assert!(
-        error.starts_with("Operations worker could not start · "),
-        "{error}"
+        reason.is_some_and(|reason| !reason.is_empty()),
+        "the refusal must keep the operating system's reason: {error}"
     );
     Ok(())
 }
@@ -996,5 +997,35 @@ fn given_a_worker_mid_refresh_when_two_more_refreshes_arrive_then_the_third_is_r
         "a full queue must refuse the refresh: {error:?}"
     );
     drop(held_socket);
+    Ok(())
+}
+
+#[test]
+fn a_worker_whose_thread_never_started_reports_that_it_stopped() {
+    // This is the state `OperationsWorker::start` holds when the operating
+    // system refuses its thread: no thread, and the receiving end of the
+    // command channel gone with the closure that was never started.
+    let (commands, receiver) = mpsc::sync_channel(1);
+    drop(receiver);
+    let worker = OperationsWorker {
+        commands,
+        results: None,
+        thread: None,
+    };
+    assert!(matches!(
+        worker.refresh("sweep-1".to_owned(), 1, view(OutcomeFilter::All, "")),
+        Err(TrySendError::Disconnected(_))
+    ));
+    assert!(worker.is_finished());
+}
+
+#[test]
+fn given_a_stack_size_the_system_allows_when_starting_then_the_worker_serves_and_stops()
+-> Result<(), Box<dyn std::error::Error>> {
+    let worker = OperationsWorker::start_with_stack(SignalToUI::default(), 1 << 20)?;
+    assert!(!worker.is_finished());
+    let Ok(None) = worker.try_result() else {
+        return Err("a started worker must have an empty, open result queue".into());
+    };
     Ok(())
 }

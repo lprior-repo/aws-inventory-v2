@@ -507,6 +507,8 @@ fn given_an_unavailable_classification_when_building_the_estate_then_nothing_is_
         let mut snapshot = snapshot_of(&fixture).await?;
         let revision = snapshot.cache_generation().await?;
         let mut pass = Deployed::classify(&mut snapshot, everything_deployed, revision).await?;
+        // Stand in for a pass whose catalog was missing: the rule's verdict is
+        // unavailable, so rows read from the database must still not be shown.
         pass.unavailable = Some(NO_CATALOG);
         pass.replace_rows(vec![row(ACCOUNT, REGION, KIND, "shared", "root")]);
         let (estate, error) = pass.estate(&mut snapshot).await;
