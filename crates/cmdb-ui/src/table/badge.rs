@@ -23,11 +23,11 @@ pub(crate) fn badge_colour(kind: &str) -> Vec4f {
     if kind.is_empty() {
         return hex(NEUTRAL);
     }
-    let service = kind
-        .split("::")
-        .nth(1)
-        .filter(|part| !part.is_empty())
-        .unwrap_or(kind);
+    // Only the AWS::<Service>::<Type> shape has a service to hash; anything
+    // else is unknown and gets the neutral colour.
+    let Some(service) = kind.split("::").nth(1).filter(|part| !part.is_empty()) else {
+        return hex(NEUTRAL);
+    };
     let hash = service.bytes().fold(FNV_OFFSET, |hash, byte| {
         (hash ^ u32::from(byte)).wrapping_mul(FNV_PRIME)
     });
@@ -68,6 +68,13 @@ mod tests {
             badge_colour("AWS::EC2::Instance"),
             badge_colour("AWS::EC2::SecurityGroup")
         );
+    }
+
+    #[test]
+    fn given_a_kind_without_a_service_segment_then_the_neutral_colour_is_used() {
+        assert_eq!(badge_colour("Instance"), hex(NEUTRAL));
+        assert_eq!(badge_colour("AWS::"), hex(NEUTRAL));
+        assert_eq!(badge_colour("AWS::::Instance"), hex(NEUTRAL));
     }
 
     #[test]

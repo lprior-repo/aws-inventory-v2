@@ -82,13 +82,14 @@ script_mod! {
                 }
                 View{width: mod.widgets.cmdb_col_kind height: Fit padding: Inset{right: 16}
                     // The pill's fill and border are set per row from the kind's badge hue.
-                    kind_pill := RoundedView{width: Fill height: Fit
+                    // Hugs its text, left-aligned in the column.
+                    kind_pill := RoundedView{width: Fit height: Fit
                         padding: Inset{left: 8 right: 8 top: 2 bottom: 2}
                         draw_bg.color: theme.color_u_hidden
                         draw_bg.border_color: theme.color_u_hidden
                         draw_bg.border_size: 1.0
                         draw_bg.border_radius: 9
-                        kind := Label{width: Fill height: Fit max_lines: 1 text_overflow: Ellipsis text: "" draw_text.color: theme.color_text draw_text.text_style: theme.font_body_s}
+                        kind := Label{width: Fit height: Fit max_lines: 1 text_overflow: Ellipsis text: "" draw_text.color: theme.color_text draw_text.text_style: theme.font_body_s}
                     }
                 }
                 View{width: mod.widgets.cmdb_col_region height: Fit
@@ -190,9 +191,9 @@ pub struct ResourceTable {
     #[rust]
     facet_rank: FacetRank,
 
-    /// First visible item at the last draw; a change means the list scrolled.
+    /// First visible item and its sub-row offset at the last draw; a change means the list scrolled.
     #[rust]
-    list_first: usize,
+    list_scroll: (usize, f64),
     #[rust]
     reduced_motion: bool,
     /// Where the selected row sat at the last draw, in window pixels.
@@ -586,10 +587,10 @@ impl ResourceTable {
     }
 
     fn draw_list(&mut self, cx: &mut Cx2d, list: &mut PortalList) {
-        let first = list.first_id();
-        if first != self.list_first {
-            // Scrolling moves the rows under the pointer, so the hover ends.
-            self.list_first = first;
+        // Any scroll, whole-row or sub-row, moves the rows under the pointer.
+        let scroll = (list.first_id(), list.first_scroll());
+        if scroll != self.list_scroll {
+            self.list_scroll = scroll;
             self.clear_hover();
         }
         let visible = self.data.visible_len();
