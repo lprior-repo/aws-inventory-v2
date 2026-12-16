@@ -68,12 +68,14 @@ script_mod! {
     }
 
     // The single empty item (see table/widget.rs). While loading it shows only
-    // the loading text; otherwise the empty block.
+    // the loading text; otherwise the empty block. Rust sets each block's top
+    // margin so it sits centred in the table.
     let TableEmpty = View{
         width: Fill height: Fill
-        flow: Down align: Align{x: 0.5 y: 0.5}
+        flow: Down align: Align{x: 0.5 y: 0.0}
         loading_block := View{
             width: Fit height: Fit
+            margin: Inset{top: 0 left: 0 right: 0 bottom: 0}
             empty_text := Label{
                 text: "Loading inventory…"
                 draw_text.color: theme.color_text_meta
@@ -82,6 +84,7 @@ script_mod! {
         }
         empty_block := View{
             width: Fit height: Fit
+            margin: Inset{top: 0 left: 0 right: 0 bottom: 0}
             flow: Down spacing: 10 align: Align{x: 0.5 y: 0.5}
             table_empty_title := Label{
                 text: "No resources match"
@@ -105,6 +108,7 @@ script_mod! {
             spacing: 0
             scroll_bar: ScrollBar{}
             Row := CachedView{TableRow{}}
+            // Not a CachedView: a fill-height cached texture stalled the app at 100% CPU.
             Empty := TableEmpty{}
         }
     }
@@ -452,7 +456,15 @@ impl ResourceTable {
         let visible = self.data.visible_len();
         list.set_item_range(cx, 0, item_count(visible));
         if visible == 0 {
-            draw_empty(cx, list, &self.data.status_line(), self.data.is_loading());
+            // The list's own turtle is the viewport the empty block centres in.
+            let table_height = cx.turtle().size().y;
+            draw_empty(
+                cx,
+                list,
+                &self.data.status_line(),
+                self.data.is_loading(),
+                table_height,
+            );
         } else {
             self.draw_rows(cx, list);
         }

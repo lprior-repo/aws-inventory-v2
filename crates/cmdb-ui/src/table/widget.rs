@@ -6,17 +6,48 @@ pub(super) fn item_count(visible_len: usize) -> usize {
     visible_len.max(1)
 }
 
-pub(super) fn draw_empty(cx: &mut Cx2d, list: &mut PortalList, status: &str, loading: bool) {
+/// Content height of the empty block: title, detail and the Clear filters button.
+const EMPTY_BLOCK_HEIGHT: f64 = 92.0;
+/// Content height of the loading line.
+const LOADING_BLOCK_HEIGHT: f64 = 20.0;
+
+/// Top margin that centres a block of `block_height` in a table of `table_height`.
+/// Never negative: a table shorter than the block puts the block at the top.
+pub(super) fn empty_block_top(table_height: f64, block_height: f64) -> f64 {
+    ((table_height - block_height) / 2.0).max(0.0)
+}
+
+pub(super) fn draw_empty(
+    cx: &mut Cx2d,
+    list: &mut PortalList,
+    status: &str,
+    loading: bool,
+    table_height: f64,
+) {
     // The list offers a slot for every visible position; only the first gets the
     // empty block, so the message is not repeated down the page.
     let mut drawn = false;
+    let block_height = if loading {
+        LOADING_BLOCK_HEIGHT
+    } else {
+        EMPTY_BLOCK_HEIGHT
+    };
+    let top = empty_block_top(table_height, block_height);
     while let Some(item_id) = list.next_visible_item(cx) {
         if std::mem::replace(&mut drawn, true) {
             continue;
         }
         let item = list.item(cx, item_id, id!(Empty));
-        item.view(cx, ids!(loading_block)).set_visible(cx, loading);
-        item.view(cx, ids!(empty_block)).set_visible(cx, !loading);
+        let mut loading_block = item.view(cx, ids!(loading_block));
+        loading_block.set_visible(cx, loading);
+        script_apply_eval!(cx, loading_block, {
+            margin: mod.turtle.Inset{top: #(top) left: 0 right: 0 bottom: 0}
+        });
+        let mut empty_block = item.view(cx, ids!(empty_block));
+        empty_block.set_visible(cx, !loading);
+        script_apply_eval!(cx, empty_block, {
+            margin: mod.turtle.Inset{top: #(top) left: 0 right: 0 bottom: 0}
+        });
         item.label(cx, ids!(empty_text)).set_text(cx, status);
         item.label(cx, ids!(table_empty_detail))
             .set_text(cx, status);
@@ -51,5 +82,11 @@ mod tests {
     #[test]
     fn given_matching_rows_when_item_range_is_computed_then_one_item_per_row_is_drawn() {
         assert_eq!(item_count(5), 5);
+    }
+
+    #[test]
+    fn given_a_table_height_when_the_empty_block_is_placed_then_it_is_vertically_centred() {
+        assert_eq!(empty_block_top(600.0, 100.0), 250.0);
+        assert_eq!(empty_block_top(40.0, 100.0), 0.0);
     }
 }
