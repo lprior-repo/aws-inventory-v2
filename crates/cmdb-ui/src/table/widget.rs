@@ -6,6 +6,17 @@ pub(super) fn item_count(visible_len: usize) -> usize {
     visible_len.max(1)
 }
 
+/// Longest friendly kind text, in characters, whose pill hugs it. The kind column
+/// holds about 21 characters at body size once the pill's padding is taken off, so
+/// 18 leaves a margin; longer kinds fill the column and truncate with an ellipsis.
+const KIND_HUG_MAX_CHARS: usize = 18;
+
+/// Whether a kind's pill hugs its friendly text (short kinds) rather than filling
+/// the kind column and truncating (long kinds).
+pub(super) fn kind_pill_hugs(friendly: &str) -> bool {
+    friendly.chars().count() <= KIND_HUG_MAX_CHARS
+}
+
 /// Content height of the empty block: title, detail and the Clear filters button.
 const EMPTY_BLOCK_HEIGHT: f64 = 92.0;
 /// Content height of the loading line.
@@ -85,6 +96,16 @@ mod tests {
     #[test]
     fn given_matching_rows_when_item_range_is_computed_then_one_item_per_row_is_drawn() {
         assert_eq!(item_count(5), 5);
+    }
+
+    #[test]
+    fn given_a_short_kind_then_the_pill_hugs_it() {
+        assert!(kind_pill_hugs("EC2 · Instance"));
+    }
+
+    #[test]
+    fn given_an_over_wide_kind_then_the_pill_is_capped_and_ellipsized() {
+        assert!(!kind_pill_hugs("EC2 · Network interface"));
     }
 
     #[test]

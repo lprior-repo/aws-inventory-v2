@@ -15,7 +15,7 @@ use state::{
     apply_filter_enqueue_result, apply_graph_data, apply_selection_enqueue_result,
     apply_snapshot_data,
 };
-use widget::{draw_empty, item_count};
+use widget::{draw_empty, item_count, kind_pill_hugs};
 
 use makepad_widgets::*;
 
@@ -123,7 +123,7 @@ script_mod! {
                 }
                 View{width: mod.widgets.cmdb_col_kind height: Fit padding: Inset{right: 16}
                     // The pill's fill and border are set per row from the kind's badge hue.
-                    // Hugs its text, left-aligned in the column.
+                    // Hugs short kinds, fills the column and truncates long ones (see fill_row).
                     kind_pill := RoundedView{width: Fit height: Fit
                         padding: Inset{left: 8 right: 8 top: 2 bottom: 2}
                         draw_bg.color: theme.color_u_hidden
@@ -766,6 +766,14 @@ impl ResourceTable {
         item.label(cx, ids!(account)).set_text(cx, &row.account);
 
         let mut pill = item.view(cx, ids!(kind_pill));
+        let mut label = item.label(cx, ids!(kind));
+        if kind_pill_hugs(kind) {
+            script_apply_eval!(cx, pill, { width: mod.turtle.Fit });
+            script_apply_eval!(cx, label, { width: mod.turtle.Fit });
+        } else {
+            script_apply_eval!(cx, pill, { width: mod.turtle.Fill });
+            script_apply_eval!(cx, label, { width: mod.turtle.Fill });
+        }
         let fill = badge::pill_fill(&row.kind);
         let border = badge::pill_border(&row.kind);
         script_apply_eval!(cx, pill, { draw_bg +: { color: #(fill), border_color: #(border) } });
