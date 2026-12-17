@@ -1,6 +1,9 @@
 #![no_main]
 #![forbid(unsafe_code)]
 
+#[path = "snapshot/references.rs"]
+mod references;
+
 use inventory_assessment::snapshot::{
     s01::{DirectoryError, SectionDirectory, SectionKind},
     s02::{MAX_SWEEP_CODEC_BYTES, SweepCodecError, SweepSnapshot},
@@ -104,6 +107,12 @@ fuzz_target!(|data: &[u8]| {
         return;
     }
     directory(data);
+    references::references(data);
+    if data.first() == Some(&0xa5) {
+        if let Err(error) = references::reference_replay(data) {
+            panic!("{error}");
+        }
+    }
     if let Ok(history) = ObservationHistory::decode(data) {
         let mut bytes = Vec::new();
         assert_eq!(history.encode(&mut bytes), Ok(()));

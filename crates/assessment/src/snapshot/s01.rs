@@ -143,10 +143,23 @@ pub struct VerifiedSection<'a> {
 
 impl SectionDirectory {
     pub fn decode(encoded: &[u8], file_length: u64) -> Result<Self, DirectoryError> {
+        Self::parse(encoded, file_length, true)
+    }
+
+    pub(super) fn from_file(file: &[u8]) -> Result<Self, DirectoryError> {
+        let length = u64::try_from(file.len()).map_err(|_| DirectoryError::SizeLimit)?;
+        Self::parse(file, length, false)
+    }
+
+    fn parse(encoded: &[u8], file_length: u64, exact: bool) -> Result<Self, DirectoryError> {
         if file_length > MAX_FILE_BYTES {
             return Err(DirectoryError::SizeLimit);
         }
-        let (required_bitmap, frames, seen) = decode_frames(encoded)?;
+        let mut decoder = minicbor::Decoder::new(encoded);
+        let (required_bitmap, frames, seen) = decode_frames(&mut decoder)?;
+        if exact && decoder.position() != encoded.len() {
+            return Err(DirectoryError::TrailingBytes);
+        }
         if required_bitmap & !seen != 0 {
             return Err(DirectoryError::InvalidBitmap);
         }
@@ -155,14 +168,16 @@ impl SectionDirectory {
             frames,
             file_length,
         };
-        let encoded_length = u64::try_from(encoded.len()).map_err(|_| DirectoryError::SizeLimit)?;
+        let encoded_length =
+            u64::try_from(decoder.position()).map_err(|_| DirectoryError::SizeLimit)?;
         directory.validate_ranges(encoded_length)?;
         Ok(directory)
     }
 }
 
-fn decode_frames(encoded: &[u8]) -> Result<(u8, Vec<SectionFrame>, u8), DirectoryError> {
-    let mut decoder = minicbor::Decoder::new(encoded);
+fn decode_frames(
+    decoder: &mut minicbor::Decoder<'_>,
+) -> Result<(u8, Vec<SectionFrame>, u8), DirectoryError> {
     if decoder.array().map_err(|_| DirectoryError::Malformed)? != Some(4) {
         return Err(DirectoryError::Malformed);
     }
@@ -186,10 +201,7 @@ fn decode_frames(encoded: &[u8]) -> Result<(u8, Vec<SectionFrame>, u8), Director
         .map_err(|_| DirectoryError::Allocation)?;
     let mut seen = 0_u8;
     for _ in 0..count {
-        frames.push(decode_frame(&mut decoder, &mut seen)?);
-    }
-    if decoder.position() != encoded.len() {
-        return Err(DirectoryError::TrailingBytes);
+        frames.push(decode_frame(decoder, &mut seen)?);
     }
     Ok((required, frames, seen))
 }

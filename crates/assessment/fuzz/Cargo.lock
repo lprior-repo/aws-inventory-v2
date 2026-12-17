@@ -715,6 +715,7 @@ dependencies = [
  "inventory-assessment",
  "inventory-core",
  "libfuzzer-sys",
+ "minicbor",
  "serde_json",
  "sha2",
 ]
