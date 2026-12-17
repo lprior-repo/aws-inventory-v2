@@ -25,6 +25,42 @@ fn row_with_source<'a>(
 }
 
 #[test]
+fn lifecycle_dates_observe_century_boundaries_and_exact_ascii_width() {
+    for (text, year, month, day) in [
+        ("0000-02-29", 0, Month::February, 29),
+        ("2000-02-29", 2000, Month::February, 29),
+        ("2100-02-28", 2100, Month::February, 28),
+        ("9999-12-31", 9999, Month::December, 31),
+    ] {
+        let parsed = parse_lambda_milestone(&row("python3.13", MilestoneKind::Block, text));
+        assert_eq!(
+            parsed.map(|event| event.date().to_calendar_date()),
+            Ok((year, month, day))
+        );
+    }
+    for invalid in [
+        "1900-02-29",
+        "2100-02-29",
+        "2000-02-30",
+        "2026-04-31",
+        "2026-00-01",
+        "2026-13-01",
+        "2026-01-00",
+        "2026-1-01",
+        "2026/01/01",
+        "2026-01-01Z",
+        "2026-01-٠",
+        "+026-01-01",
+    ] {
+        assert_eq!(
+            parse_date(invalid),
+            Err(LifecycleInputError::InvalidDate),
+            "{invalid}"
+        );
+    }
+}
+
+#[test]
 fn accepted_row_retains_exact_runtime_kind_date_and_provenance() -> Result<(), Box<dyn Error>> {
     let milestone =
         parse_lambda_milestone(&row("python3.13", MilestoneKind::Deprecation, "2031-04-05"))?;
