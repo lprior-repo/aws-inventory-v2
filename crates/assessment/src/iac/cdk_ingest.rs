@@ -1,5 +1,5 @@
 use super::cdk_assembly::{ArtifactFile, AssemblyError};
-use super::cdk_declarations::{AssemblyCoverage, AssemblyDeclarations, extract_declarations};
+use super::cdk_declarations::{AssemblyDeclarations, extract_declarations};
 use thiserror::Error;
 
 mod decision;
