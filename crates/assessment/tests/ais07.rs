@@ -85,6 +85,38 @@ fn snapshot(
 }
 
 #[test]
+fn verified_record_roundtrips_and_corrupt_reopen_cannot_publish_it() -> TestResult {
+    use inventory_assessment::snapshot::s03::{ObservationHistory, ResourceIdentity};
+    let identity =
+        ResourceIdentity::new("123456789012", "us-east-1", "AWS::EC2::Instance", "i-42")?;
+    let hash = [0x5a; 32];
+    let original = ObservationHistory::new(identity, &hash, 10, 20, "source")?;
+    let mut payload = Vec::new();
+    original.encode(&mut payload)?;
+    let (directory, mut file) = snapshot(64, &[(SectionKind::Records, &payload)])?;
+    let length = directory.encode()?.len();
+    let reopen = |stream: &[u8]| -> TestResult {
+        let record = read_section(stream, length, SectionKind::Records)?;
+        let history = ObservationHistory::decode(record.bytes())?;
+        assert_eq!(history, original);
+        assert!(
+            stream
+                .as_ptr_range()
+                .contains(&history.content_hash().as_ptr())
+        );
+        Ok(())
+    };
+    reopen(&file)?;
+    *file.last_mut().ok_or("missing record")? ^= 1;
+    assert_eq!(
+        read_section(&file, length, SectionKind::Records),
+        Err(FrameValidationError::DigestMismatch)
+    );
+    *file.last_mut().ok_or("missing record")? ^= 1;
+    reopen(&file)
+}
+
+#[test]
 fn encoded_reader_withholds_identity_until_the_last_section_is_verified() -> TestResult {
     let sections = [
         (SectionKind::Identity, b"first".as_slice()),
@@ -92,11 +124,12 @@ fn encoded_reader_withholds_identity_until_the_last_section_is_verified() -> Tes
     ];
     let (directory, mut file) = snapshot(65, &sections)?;
     let length = directory.encode()?.len();
-    let read = |stream: &[u8]| read_section(stream, length, SectionKind::Identity).map(|s| s.frame);
+    let read =
+        |stream: &[u8]| read_section(stream, length, SectionKind::Identity).map(|s| s.frame());
     let first = frame(SectionKind::Identity, u64::try_from(length)?, b"first")?;
     assert_eq!(read(&file), Ok(first));
     assert_eq!(
-        read_section(&file, length, SectionKind::Identity)?.bytes,
+        read_section(&file, length, SectionKind::Identity)?.bytes(),
         b"first"
     );
     assert_eq!(
@@ -126,7 +159,7 @@ fn corrupt_final_digest_withholds_even_the_intact_first_section() -> TestResult 
     let (directory, mut file) = snapshot(65, &sections)?;
     let valid = ValidatedSnapshot::validate(&directory, &file)?;
     assert_eq!(
-        valid.section(SectionKind::Identity).map(|s| s.bytes),
+        valid.section(SectionKind::Identity).map(|s| s.bytes()),
         Some(b"first".as_slice())
     );
     *file.last_mut().ok_or("missing payload")? ^= 1;
@@ -187,18 +220,18 @@ fn matching_directory_validates_and_preserves_section_bytes() -> TestResult {
         .section(SectionKind::Identity)
         .ok_or_else(|| IoError::new(ErrorKind::InvalidData, "identity section missing"))?;
     require(
-        identity.bytes == b"identity".as_slice(),
+        identity.bytes() == b"identity".as_slice(),
         "identity bytes changed",
     )?;
     let sweep = validated
         .section(SectionKind::Sweep)
         .ok_or_else(|| IoError::new(ErrorKind::InvalidData, "sweep section missing"))?;
-    require(sweep.bytes == b"scope".as_slice(), "sweep bytes changed")?;
+    require(sweep.bytes() == b"scope".as_slice(), "sweep bytes changed")?;
     let extension = validated
         .section(SectionKind::Reserved)
         .ok_or_else(|| IoError::new(ErrorKind::InvalidData, "extension section missing"))?;
     require(
-        extension.bytes == b"extension".as_slice(),
+        extension.bytes() == b"extension".as_slice(),
         "optional extension bytes changed",
     )?;
     require(validated.sections().count() == 3, "section count changed")?;
@@ -216,7 +249,7 @@ fn matching_directory_validates_and_preserves_section_bytes() -> TestResult {
         .section(SectionKind::Identity)
         .ok_or_else(|| IoError::new(ErrorKind::InvalidData, "reopened identity missing"))?;
     require(
-        reopened_identity.bytes == b"identity".as_slice(),
+        reopened_identity.bytes() == b"identity".as_slice(),
         "reopened identity bytes changed",
     )?;
 
@@ -225,7 +258,7 @@ fn matching_directory_validates_and_preserves_section_bytes() -> TestResult {
         .section(SectionKind::Identity)
         .ok_or_else(|| IoError::new(ErrorKind::InvalidData, "repeated identity missing"))?;
     require(
-        repeated_identity.bytes == b"identity".as_slice(),
+        repeated_identity.bytes() == b"identity".as_slice(),
         "repeated validation changed identity bytes",
     )
 }
@@ -242,7 +275,7 @@ fn truncated_final_section_fails_closed_after_valid_snapshot() -> TestResult {
         .section(SectionKind::Reserved)
         .ok_or_else(|| IoError::new(ErrorKind::InvalidData, "valid extension missing"))?;
     require(
-        extension.bytes == b"opaque-extension".as_slice(),
+        extension.bytes() == b"opaque-extension".as_slice(),
         "valid extension bytes changed",
     )?;
 
@@ -279,7 +312,7 @@ fn truncated_final_section_fails_closed_after_valid_snapshot() -> TestResult {
         .section(SectionKind::Reserved)
         .ok_or_else(|| IoError::new(ErrorKind::InvalidData, "recovered extension missing"))?;
     require(
-        recovered_extension.bytes == b"opaque-extension".as_slice(),
+        recovered_extension.bytes() == b"opaque-extension".as_slice(),
         "failure changed the accepted snapshot",
     )
 }
@@ -297,7 +330,7 @@ fn optional_extension_is_skipped_by_bounded_length_without_weakening_required_se
         .section(SectionKind::Reserved)
         .ok_or_else(|| IoError::new(ErrorKind::InvalidData, "empty extension missing"))?;
     require(
-        extension.bytes.is_empty(),
+        extension.bytes().is_empty(),
         "empty optional extension was not preserved",
     )?;
 

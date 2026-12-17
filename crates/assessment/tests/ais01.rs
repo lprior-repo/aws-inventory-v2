@@ -1,6 +1,6 @@
 use inventory_assessment::snapshot::s01::{
     DirectoryError, MAX_FILE_BYTES, MAX_RECORDS, MAX_SECTION_BYTES, MAX_SECTIONS, SectionCodec,
-    SectionDirectory, SectionFrame, SectionKind,
+    SectionDirectory, SectionFrame, SectionKind, VerifiedSection,
 };
 use proptest::prelude::*;
 use sha2::{Digest, Sha256};
@@ -155,16 +155,23 @@ fn check_build_matches_wire(
     mut frames: Vec<SectionFrame>,
 ) -> Result<(), FixtureError> {
     let encoded = canonical_wire(required, &mut frames)?;
-    let file_length = u64::try_from(encoded.len())?;
+    let header_length = u64::try_from(encoded.len())?;
+    let file_length = frames.iter().try_fold(header_length, |end, frame| {
+        frame
+            .offset
+            .checked_add(frame.length)
+            .map(|frame_end| end.max(frame_end))
+            .ok_or(FixtureError::Integer)
+    })?;
     let first = frames
         .first()
         .ok_or(FixtureError::Assertion("directory has no first frame"))?;
     check(
-        first.offset >= file_length,
+        first.offset == header_length,
         "wire length exceeds first frame offset",
     )?;
     let decoded = SectionDirectory::decode(&encoded, file_length)?;
-    let one_byte_under = file_length.checked_sub(1).ok_or(FixtureError::Integer)?;
+    let one_byte_under = header_length.checked_sub(1).ok_or(FixtureError::Integer)?;
     let under_frames = frames
         .iter()
         .copied()
@@ -290,73 +297,302 @@ fn range_oracle(
     Ok(())
 }
 
-#[test]
-fn accepts_and_consumes_two_adjacent_digest_verified_frames() -> Result<(), FixtureError> {
+fn adjacent_pair_file() -> Result<([u8; 113], [SectionFrame; 2]), FixtureError> {
     let first = b"identity";
     let second = b"scope";
     let frames = [
         payload_frame(SectionKind::Identity, 100, first)?,
         payload_frame(SectionKind::Sweep, 108, second)?,
     ];
-    let encoded = wire(3, &frames)?;
-    let mut file = blank_file(113)?;
+    let mut file = [0; 113];
+    put(&mut file, 0, &wire(3, &frames)?)?;
     put(&mut file, 100, first)?;
     put(&mut file, 108, second)?;
+    Ok((file, frames))
+}
 
-    let directory = SectionDirectory::decode(&encoded, 113)?;
-    let (decoded_first, decoded_second) =
-        directory.decode_adjacent(SectionKind::Identity, SectionKind::Sweep, &file)?;
+fn consume_identity_sweep(
+    file: &[u8],
+) -> Result<(VerifiedSection<'_>, VerifiedSection<'_>), DirectoryError> {
+    SectionDirectory::decode_file_adjacent(file, SectionKind::Identity, SectionKind::Sweep)
+}
+
+fn check_identity_sweep(
+    (identity, sweep): (VerifiedSection<'_>, VerifiedSection<'_>),
+    [expected_identity, expected_sweep]: &[SectionFrame; 2],
+) -> Result<(), FixtureError> {
     check_eq(
-        decoded_first.bytes,
-        first.as_slice(),
-        "first adjacent frame differs",
+        (identity.frame(), identity.bytes()),
+        (*expected_identity, b"identity".as_slice()),
+        "identity frame metadata or payload differs",
     )?;
     check_eq(
-        decoded_second.bytes,
-        second.as_slice(),
-        "second adjacent frame differs",
-    )?;
-    check_eq(decoded_first.frame.count, 1, "first frame count differs")?;
-    check_eq(
-        decoded_second.frame.offset,
-        108,
-        "second frame offset differs",
+        (sweep.frame(), sweep.bytes()),
+        (*expected_sweep, b"scope".as_slice()),
+        "sweep frame metadata or payload differs",
     )
 }
 
 #[test]
-fn valid_adjacent_decode_then_overlap_is_rejected() -> Result<(), FixtureError> {
-    let payload = b"abc";
-    let valid_frames = [
-        payload_frame(SectionKind::Identity, 100, payload)?,
-        payload_frame(SectionKind::Sweep, 103, payload)?,
-    ];
-    let valid_bytes = wire(3, &valid_frames)?;
-    let valid = SectionDirectory::decode(&valid_bytes, 106)?;
-    let mut file = blank_file(106)?;
-    put(&mut file, 100, payload)?;
-    put(&mut file, 103, payload)?;
-    let adjacent = valid.decode_adjacent(SectionKind::Identity, SectionKind::Sweep, &file)?;
+fn replays_adjacent_file_and_rejects_invalid_frames_after_success() -> Result<(), FixtureError> {
+    let (mut file, frames) = adjacent_pair_file()?;
+    let accepted = consume_identity_sweep(&file)?;
+    check_identity_sweep(accepted, &frames)?;
     check_eq(
-        adjacent.0.bytes,
-        payload.as_slice(),
-        "first successful frame differs",
-    )?;
-    check_eq(
-        adjacent.1.bytes,
-        payload.as_slice(),
-        "second successful frame differs",
+        consume_identity_sweep(&file),
+        Ok(accepted),
+        "identical file replay changed the verified pair",
     )?;
 
-    let overlapping_frames = [
-        frame(SectionKind::Identity, 100, 3),
-        frame(SectionKind::Sweep, 102, 3),
-    ];
-    let overlapping = wire(3, &overlapping_frames)?;
+    let [identity, sweep] = frames;
+    let valid_header = wire(3, &frames)?;
+    for (invalid_sweep, error, message) in [
+        (
+            payload_frame(SectionKind::Sweep, 107, b"yscope")?,
+            DirectoryError::Overlap,
+            "one-byte overlap was not rejected after a successful pair",
+        ),
+        (
+            SectionFrame {
+                offset: u64::MAX,
+                ..sweep
+            },
+            DirectoryError::ArithmeticOverflow,
+            "second range overflow was not rejected after a successful pair",
+        ),
+        (
+            payload_frame(SectionKind::Sweep, sweep.offset, b"")?,
+            DirectoryError::InvalidCount,
+            "a counted empty payload was not rejected after a successful pair",
+        ),
+    ] {
+        let invalid_header = wire(3, &[identity, invalid_sweep])?;
+        put(&mut file, 0, &invalid_header)?;
+        check_eq(consume_identity_sweep(&file), Err(error), message)?;
+        put(&mut file, 0, &valid_header)?;
+        file.get_mut(valid_header.len()..valid_header.len().max(invalid_header.len()))
+            .ok_or(FixtureError::Integer)?
+            .fill(0);
+        check_identity_sweep(consume_identity_sweep(&file)?, &frames)?;
+    }
+
+    let (_, truncated) = file.split_last().ok_or(FixtureError::Integer)?;
     check_eq(
-        SectionDirectory::decode(&overlapping, 106),
+        consume_identity_sweep(truncated),
+        Err(DirectoryError::OutOfBounds),
+        "truncating the exact-end payload did not reject the pair",
+    )?;
+    check_identity_sweep(consume_identity_sweep(&file)?, &frames)
+}
+
+fn adjacent_triple_file() -> Result<(Vec<u8>, [SectionFrame; 3]), FixtureError> {
+    let mut frames = [
+        payload_frame(SectionKind::Identity, 0, b"identity")?,
+        payload_frame(SectionKind::Sweep, 0, b"sweep")?,
+        payload_frame(SectionKind::History, 0, b"history")?,
+    ];
+    let mut encoded = wire(7, &frames)?;
+    for _ in 0..4 {
+        let mut offset = u64::try_from(encoded.len())?;
+        let mut unchanged = true;
+        for frame in &mut frames {
+            unchanged &= frame.offset == offset;
+            frame.offset = offset;
+            offset = offset
+                .checked_add(frame.length)
+                .ok_or(FixtureError::Integer)?;
+        }
+        if unchanged {
+            break;
+        }
+        encoded = wire(7, &frames)?;
+    }
+    encoded = wire(7, &frames)?;
+    let mut expected_offset = u64::try_from(encoded.len())?;
+    for frame in &frames {
+        check_eq(
+            frame.offset,
+            expected_offset,
+            "contiguous fixture offsets did not stabilize",
+        )?;
+        expected_offset = expected_offset
+            .checked_add(frame.length)
+            .ok_or(FixtureError::Integer)?;
+    }
+    let encoded = wire(7, &frames)?;
+    let file_length = frames
+        .iter()
+        .try_fold(u64::try_from(encoded.len())?, |end, frame| {
+            frame
+                .offset
+                .checked_add(frame.length)
+                .map(|next| end.max(next))
+        })
+        .ok_or(FixtureError::Integer)?;
+    let mut file = blank_file(usize::try_from(file_length)?)?;
+    put(&mut file, 0, &encoded)?;
+    for (frame, payload) in frames.iter().zip([
+        b"identity".as_slice(),
+        b"sweep".as_slice(),
+        b"history".as_slice(),
+    ]) {
+        put(&mut file, usize::try_from(frame.offset)?, payload)?;
+    }
+    Ok((file, frames))
+}
+
+#[test]
+fn selects_requested_distinct_frames_after_validating_full_range_order() -> Result<(), FixtureError>
+{
+    let (file, frames) = adjacent_triple_file()?;
+    let (sweep, history) =
+        SectionDirectory::decode_file_adjacent(&file, SectionKind::Sweep, SectionKind::History)?;
+    check_eq(
+        sweep.frame().kind,
+        SectionKind::Sweep,
+        "selected first kind differs",
+    )?;
+    check_eq(
+        history.frame().kind,
+        SectionKind::History,
+        "selected second kind differs",
+    )?;
+    check_eq(sweep.bytes(), b"sweep", "selected sweep payload differs")?;
+    check_eq(
+        history.bytes(),
+        b"history",
+        "selected history payload differs",
+    )?;
+    let sweep_offset = frames
+        .get(1)
+        .map(|frame| frame.offset)
+        .ok_or(FixtureError::Assertion("sweep frame missing"))?;
+    let history_offset = frames
+        .get(2)
+        .map(|frame| frame.offset)
+        .ok_or(FixtureError::Assertion("history frame missing"))?;
+    check_eq(
+        sweep.frame().offset,
+        sweep_offset,
+        "selected sweep offset differs",
+    )?;
+    check_eq(
+        history.frame().offset,
+        history_offset,
+        "selected history offset differs",
+    )?;
+    check_eq(
+        SectionDirectory::decode_file_adjacent(&file, SectionKind::Identity, SectionKind::Sweep)
+            .map(|(first, second)| (first.bytes(), second.bytes())),
+        Ok((b"identity".as_slice(), b"sweep".as_slice())),
+        "earlier adjacent pair selection differs",
+    )?;
+
+    let mut overlapping_frames = frames;
+    let second_offset = overlapping_frames
+        .get(1)
+        .map(|frame| frame.offset)
+        .ok_or(FixtureError::Assertion("second frame missing"))?;
+    let first_frame = overlapping_frames
+        .get_mut(0)
+        .ok_or(FixtureError::Assertion("first frame missing"))?;
+    first_frame.offset = second_offset;
+    let overlapping_header = wire(7, &overlapping_frames)?;
+    let file_length = u64::try_from(file.len())?;
+    check_eq(
+        SectionDirectory::decode(&overlapping_header, file_length),
         Err(DirectoryError::Overlap),
-        "overlap was accepted after a valid directory",
+        "range validation skipped a preceding unselected frame",
+    )?;
+    let mut overlapping_file = file;
+    put(&mut overlapping_file, 0, &overlapping_header)?;
+    check_eq(
+        SectionDirectory::decode_file_adjacent(
+            &overlapping_file,
+            SectionKind::Sweep,
+            SectionKind::History,
+        ),
+        Err(DirectoryError::Overlap),
+        "consumer selected later frames without validating the preceding range",
+    )
+}
+
+#[test]
+fn detached_directory_replays_and_rejects_changed_file() -> Result<(), FixtureError> {
+    let (mut file, frames) = adjacent_pair_file()?;
+    let valid_bytes = wire(3, &frames)?;
+    let file_length = u64::try_from(file.len())?;
+    let valid = SectionDirectory::decode(&valid_bytes, file_length)?;
+    check_eq(
+        SectionDirectory::decode(&valid_bytes, file_length).as_ref(),
+        Ok(&valid),
+        "identical detached decode differs after previous success",
+    )?;
+    check_identity_sweep(
+        valid.decode_adjacent(SectionKind::Identity, SectionKind::Sweep, &file)?,
+        &frames,
+    )?;
+    check_eq(
+        valid.decode_adjacent(SectionKind::Identity, SectionKind::Identity, &file),
+        Err(DirectoryError::DuplicateKind),
+        "same requested kind was accepted as a distinct pair",
+    )?;
+
+    set_wire_byte(&mut file, 108, b'S')?;
+    check_eq(
+        consume_identity_sweep(&file),
+        Err(DirectoryError::DigestMismatch),
+        "file consumption returned a pair with a corrupt second payload",
+    )?;
+    check_eq(
+        valid.decode_adjacent(SectionKind::Identity, SectionKind::Sweep, &file),
+        Err(DirectoryError::DigestMismatch),
+        "second digest mismatch was accepted after a valid pair",
+    )?;
+    set_wire_byte(&mut file, 108, b's')?;
+
+    put(&mut file, 0, &wire(1, &frames)?)?;
+    check_eq(
+        valid.decode_adjacent(SectionKind::Identity, SectionKind::Sweep, &file),
+        Err(DirectoryError::DigestMismatch),
+        "detached directory accepted a different file header",
+    )?;
+    check_identity_sweep(consume_identity_sweep(&file)?, &frames)
+}
+
+#[test]
+fn decoded_header_is_bound_to_consumed_file() -> Result<(), FixtureError> {
+    let frames = [
+        empty_frame(SectionKind::Identity, 100),
+        empty_frame(SectionKind::Sweep, 100),
+    ];
+    let original_header = wire(3, &frames)?;
+    let mut file = blank_file(100)?;
+    put(&mut file, 0, &original_header)?;
+    let directory = SectionDirectory::decode_file(&file)?;
+
+    let changed_header = wire(1, &frames)?;
+    put(&mut file, 0, &changed_header)?;
+    check_eq(
+        directory.decode_adjacent(SectionKind::Identity, SectionKind::Sweep, &file),
+        Err(DirectoryError::DigestMismatch),
+        "changed same-length header was accepted by detached metadata",
+    )?;
+    let (first, second) =
+        SectionDirectory::decode_file_adjacent(&file, SectionKind::Identity, SectionKind::Sweep)?;
+    check_eq(
+        first.frame().kind,
+        SectionKind::Identity,
+        "first rebound frame differs",
+    )?;
+    check_eq(
+        second.frame().kind,
+        SectionKind::Sweep,
+        "second rebound frame differs",
+    )?;
+    check(
+        first.bytes().is_empty() && second.bytes().is_empty(),
+        "rebinding changed empty section payloads",
     )
 }
 
@@ -376,16 +612,69 @@ fn present_empty_observation_is_distinct_from_absent_required_section() -> Resul
     let empty_observed = [empty_frame(SectionKind::Records, 100)];
     let encoded = wire(64, &empty_observed)?;
     let directory = SectionDirectory::decode(&encoded, 100)?;
-    let file = blank_file(100)?;
+    let mut file = blank_file(100)?;
+    put(&mut file, 0, &encoded)?;
     let observed = directory.verify(SectionKind::Records, &file)?;
-    check_eq(observed.frame.count, 0, "empty section count is not zero")?;
-    check(observed.bytes.is_empty(), "present empty section has bytes")?;
+    check_eq(observed.frame().count, 0, "empty section count is not zero")?;
+    check(
+        observed.bytes().is_empty(),
+        "present empty section has bytes",
+    )?;
+    check_eq(
+        directory.decode_adjacent(SectionKind::Records, SectionKind::Records, &file),
+        Err(DirectoryError::DuplicateKind),
+        "one empty frame was accepted as two adjacent frames",
+    )?;
 
+    let distinct_empty_frames = [
+        empty_frame(SectionKind::Identity, 100),
+        empty_frame(SectionKind::Records, 100),
+    ];
+    let distinct_empty_wire = wire(65, &distinct_empty_frames)?;
+    let distinct_empty_directory = SectionDirectory::decode(&distinct_empty_wire, 100)?;
+    put(&mut file, 0, &distinct_empty_wire)?;
+    let (identity, records) = distinct_empty_directory.decode_adjacent(
+        SectionKind::Identity,
+        SectionKind::Records,
+        &file,
+    )?;
+    let [expected_identity, expected_records] = distinct_empty_frames;
+    check_eq(
+        identity.frame(),
+        expected_identity,
+        "first empty frame differs",
+    )?;
+    check_eq(
+        records.frame(),
+        expected_records,
+        "second empty frame differs",
+    )?;
+    check(
+        identity.bytes().is_empty(),
+        "first distinct empty frame has bytes",
+    )?;
+    check(
+        records.bytes().is_empty(),
+        "second distinct empty frame has bytes",
+    )?;
+
+    check_eq(
+        SectionDirectory::decode_file_adjacent(&file, SectionKind::Identity, SectionKind::Records),
+        Ok((identity, records)),
+        "file consumption lost the observed empty sections at EOF",
+    )?;
     let absent = wire(64, &[])?;
     check_eq(
         SectionDirectory::decode(&absent, 100),
         Err(DirectoryError::InvalidBitmap),
         "required absent section was accepted",
+    )?;
+    file.fill(0);
+    put(&mut file, 0, &wire(65, &[expected_identity])?)?;
+    check_eq(
+        SectionDirectory::decode_file_adjacent(&file, SectionKind::Identity, SectionKind::Records),
+        Err(DirectoryError::InvalidBitmap),
+        "file consumption returned a pair for a missing required section",
     )
 }
 
@@ -400,6 +689,7 @@ fn rejects_digest_mismatch_trailing_bytes_and_unknown_frame_version() -> Result<
     let mut file = blank_file(105)?;
     put(&mut file, 100, payload)?;
     let directory = SectionDirectory::decode(&encoded, 105)?;
+    put(&mut file, 0, &encoded)?;
     check_eq(
         directory.verify(SectionKind::Identity, &file),
         Err(DirectoryError::DigestMismatch),
@@ -433,8 +723,17 @@ fn build_length_matches_wire_count_and_bitmap_integer_transitions() -> Result<()
         check_build_matches_wire(
             1,
             vec![SectionFrame {
-                count,
+                count: 0,
+                length: 0,
                 ..frame(SectionKind::Identity, 0, 0)
+            }],
+        )?;
+        check_build_matches_wire(
+            1,
+            vec![SectionFrame {
+                count,
+                length: 1,
+                ..frame(SectionKind::Identity, 0, 1)
             }],
         )?;
     }
@@ -517,6 +816,8 @@ fn section_verification_reports_missing_length_and_nonadjacent_errors() -> Resul
     let one_wire = canonical_wire(1, &mut one_frame)?;
     let one_length = u64::try_from(one_wire.len())?;
     let directory = SectionDirectory::decode(&one_wire, one_length)?;
+    let mut matching_file = blank_file(usize::try_from(one_length)?)?;
+    put(&mut matching_file, 0, &one_wire)?;
     let wrong_file_length = usize::try_from(one_length)?
         .checked_add(1)
         .ok_or(FixtureError::Integer)?;
@@ -536,7 +837,8 @@ fn section_verification_reports_missing_length_and_nonadjacent_errors() -> Resul
         .checked_add(last.length)
         .ok_or(FixtureError::Integer)?;
     let directory = SectionDirectory::decode(&gapped, file_length)?;
-    let file = blank_file(usize::try_from(file_length)?)?;
+    let mut file = blank_file(usize::try_from(file_length)?)?;
+    put(&mut file, 0, &gapped)?;
     check_eq(
         directory.decode_adjacent(SectionKind::Identity, SectionKind::Sweep, &file),
         Err(DirectoryError::NotAdjacent),
@@ -550,22 +852,82 @@ fn numeric_limits_accept_exact_bounds_and_reject_one_over() -> Result<(), Fixtur
         1,
         vec![SectionFrame {
             count: MAX_RECORDS,
-            ..frame(SectionKind::Identity, 0, 0)
+            length: 1,
+            ..frame(SectionKind::Identity, 0, 1)
         }],
     )?;
     let over_records = MAX_RECORDS.checked_add(1).ok_or(FixtureError::Integer)?;
-    let too_many_records = wire(
+    let mut over_record_frame = [SectionFrame {
+        count: over_records,
+        length: 1,
+        ..frame(SectionKind::Identity, 0, 1)
+    }];
+    let too_many_records = canonical_wire(1, &mut over_record_frame)?;
+    let too_many_records_file_length = u64::try_from(too_many_records.len())?
+        .checked_add(1)
+        .ok_or(FixtureError::Integer)?;
+    check_eq(
+        SectionDirectory::decode(&too_many_records, too_many_records_file_length),
+        Err(DirectoryError::InvalidCount),
+        "MAX_RECORDS plus one was accepted",
+    )?;
+    let over_record_frame = over_record_frame
+        .first()
+        .copied()
+        .ok_or(FixtureError::Assertion("over-record frame missing"))?;
+    check_eq(
+        SectionDirectory::build(1, vec![over_record_frame], too_many_records_file_length),
+        Err(DirectoryError::InvalidCount),
+        "builder accepted MAX_RECORDS plus one",
+    )?;
+    check_eq(
+        SectionDirectory::build(
+            1,
+            vec![SectionFrame {
+                count: 1,
+                ..frame(SectionKind::Identity, 0, 0)
+            }],
+            0,
+        ),
+        Err(DirectoryError::InvalidCount),
+        "builder accepted a nonzero count with no payload",
+    )?;
+    let invalid_zero_payload = wire(
         1,
         &[SectionFrame {
-            count: over_records,
+            count: 1,
             ..frame(SectionKind::Identity, 0, 0)
         }],
     )?;
     check_eq(
-        SectionDirectory::decode(&too_many_records, MAX_FILE_BYTES),
+        SectionDirectory::decode(&invalid_zero_payload, MAX_FILE_BYTES),
         Err(DirectoryError::InvalidCount),
-        "MAX_RECORDS plus one was accepted",
+        "decoder accepted a nonzero count with no payload",
     )?;
+    let valid_range_zero_payload = wire(
+        1,
+        &[SectionFrame {
+            count: 1,
+            offset: u64::try_from(wire(1, &[frame(SectionKind::Identity, 0, 0)])?.len())?,
+            ..frame(SectionKind::Identity, 0, 0)
+        }],
+    )?;
+    check_eq(
+        SectionDirectory::decode(&valid_range_zero_payload, MAX_FILE_BYTES),
+        Err(DirectoryError::InvalidCount),
+        "decoder accepted nonzero count with zero payload and valid section range",
+    )?;
+    let mut invalid_frames = [SectionFrame {
+        count: 1,
+        ..frame(SectionKind::Identity, 0, 0)
+    }];
+    let invalid_zero_payload_with_header = canonical_wire(1, &mut invalid_frames)?;
+    check_eq(
+        SectionDirectory::decode(&invalid_zero_payload_with_header, MAX_FILE_BYTES),
+        Err(DirectoryError::InvalidCount),
+        "decoder accepted nonzero count with zero payload and a valid range",
+    )?;
+    check_build_matches_wire(1, vec![empty_frame(SectionKind::Identity, 0)])?;
 
     let mut maximum_section = vec![frame(SectionKind::Identity, 0, MAX_SECTION_BYTES)];
     let maximum_wire = canonical_wire(1, &mut maximum_section)?;
@@ -678,8 +1040,22 @@ proptest! {
             Err(error) => return Err(TestCaseError::fail(error.to_string())),
         };
         let expected = range_oracle(&frames, file_length, directory_length);
-        let actual = SectionDirectory::decode(&encoded, file_length).map(|_| ());
-        prop_assert_eq!(actual, expected);
+        let actual = SectionDirectory::decode(&encoded, file_length);
+        match (actual, expected) {
+            (Ok(directory), Ok(())) => {
+                prop_assert_eq!(directory.frames(), &frames);
+                prop_assert_eq!(directory.required_bitmap(), 3);
+            }
+            (Err(actual_error), Err(expected_error)) => {
+                prop_assert_eq!(actual_error, expected_error);
+            }
+            (Ok(_), Err(expected_error)) => {
+                return Err(TestCaseError::fail(format!("unexpected success: {expected_error}")));
+            }
+            (Err(actual_error), Ok(())) => {
+                return Err(TestCaseError::fail(format!("unexpected error: {actual_error}")));
+            }
+        }
 
         let mut malformed = match wire(3, &frames) {
             Ok(bytes) => bytes,
@@ -722,8 +1098,10 @@ proptest! {
         let directory_length = u64::try_from(encoded.len())
             .map_err(|error| TestCaseError::fail(error.to_string()))?;
         let expected = range_oracle(&frames, file_length, directory_length);
-        let actual = SectionDirectory::decode(&encoded, file_length).map(|_| ());
-        prop_assert_eq!(&actual, &expected);
+        let actual = SectionDirectory::decode(&encoded, file_length);
+        let directory = actual.map_err(|error| TestCaseError::fail(error.to_string()))?;
+        prop_assert_eq!(directory.frames(), &frames);
+        prop_assert_eq!(directory.required_bitmap(), 3);
         prop_assert_eq!(expected, Ok(()));
     }
 }

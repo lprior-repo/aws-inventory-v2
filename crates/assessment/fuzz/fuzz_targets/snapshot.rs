@@ -30,9 +30,9 @@ fn directory(input: &[u8]) {
         return;
     };
     if let Ok(section) = read_section(rest, length, SectionKind::Identity) {
-        assert_eq!(section.frame.kind, SectionKind::Identity);
-        let digest: [u8; 32] = Sha256::digest(section.bytes).into();
-        assert_eq!(section.frame.digest, digest);
+        assert_eq!(section.frame().kind, SectionKind::Identity);
+        let digest: [u8; 32] = Sha256::digest(section.bytes()).into();
+        assert_eq!(section.frame().digest, digest);
     }
     let Ok(value) = SectionDirectory::decode(header, size) else {
         return;
@@ -46,6 +46,7 @@ fn directory(input: &[u8]) {
             .as_ref(),
         Some(&value)
     );
+    let header_matches = payload.starts_with(header);
     let mut expected_result = Ok(());
     if value.required_bitmap() & 0x80 != 0 {
         expected_result = Err(FrameValidationError::RequiredUnknown);
@@ -63,13 +64,13 @@ fn directory(input: &[u8]) {
         if let Some(bytes) = range {
             let expected: [u8; 32] = Sha256::digest(bytes).into();
             let verified = value.verify(frame.kind, payload);
-            if expected == frame.digest {
-                assert_eq!(verified.map(|section| section.bytes), Ok(bytes));
+            if header_matches && expected == frame.digest {
+                assert_eq!(verified.map(|section| section.bytes()), Ok(bytes));
             } else {
                 assert_eq!(verified, Err(DirectoryError::DigestMismatch));
-                if expected_result.is_ok() {
-                    expected_result = Err(FrameValidationError::DigestMismatch);
-                }
+            }
+            if expected != frame.digest && expected_result.is_ok() {
+                expected_result = Err(FrameValidationError::DigestMismatch);
             }
         }
     }

@@ -5,36 +5,71 @@ use vstd::prelude::*;
 
 pub const MAX_PROVENANCE_BYTES: usize = 256;
 
-#[cfg_attr(flux, flux::sig(fn(account_bytes: usize, region_bytes: usize, kind_bytes: usize, id_bytes: usize, core_valid: bool) -> Option<()>[account_bytes == 12 && region_bytes > 0 && region_bytes <= 64 && kind_bytes > 0 && kind_bytes <= 256 && id_bytes > 0 && id_bytes <= 4096 && core_valid]))]
-#[cfg_attr(inventory_verus, verus_spec(result => ensures
-    result.is_some() == (
-        account_bytes == 12
-        && region_bytes > 0 && region_bytes <= 64
-        && kind_bytes > 0 && kind_bytes <= 256
-        && id_bytes > 0 && id_bytes <= 4096
-        && core_valid
-    ),
-))]
+#[cfg_attr(inventory_verus, verus_spec(valid => ensures valid == (
+    account[0] >= 48u8 && account[0] <= 57u8
+        && account[1] >= 48u8 && account[1] <= 57u8
+        && account[2] >= 48u8 && account[2] <= 57u8
+        && account[3] >= 48u8 && account[3] <= 57u8
+        && account[4] >= 48u8 && account[4] <= 57u8
+        && account[5] >= 48u8 && account[5] <= 57u8
+        && account[6] >= 48u8 && account[6] <= 57u8
+        && account[7] >= 48u8 && account[7] <= 57u8
+        && account[8] >= 48u8 && account[8] <= 57u8
+        && account[9] >= 48u8 && account[9] <= 57u8
+        && account[10] >= 48u8 && account[10] <= 57u8
+        && account[11] >= 48u8 && account[11] <= 57u8
+),))]
+pub(crate) fn account_bytes_admitted(account: &[u8; 12]) -> bool {
+    account[0] >= b'0'
+        && account[0] <= b'9'
+        && account[1] >= b'0'
+        && account[1] <= b'9'
+        && account[2] >= b'0'
+        && account[2] <= b'9'
+        && account[3] >= b'0'
+        && account[3] <= b'9'
+        && account[4] >= b'0'
+        && account[4] <= b'9'
+        && account[5] >= b'0'
+        && account[5] <= b'9'
+        && account[6] >= b'0'
+        && account[6] <= b'9'
+        && account[7] >= b'0'
+        && account[7] <= b'9'
+        && account[8] >= b'0'
+        && account[8] <= b'9'
+        && account[9] >= b'0'
+        && account[9] <= b'9'
+        && account[10] >= b'0'
+        && account[10] <= b'9'
+        && account[11] >= b'0'
+        && account[11] <= b'9'
+}
+
+#[cfg_attr(inventory_verus, verus_spec(admitted => ensures admitted == (
+    account_valid
+        && account[0] >= 48u8 && account[0] <= 57u8
+        && account[1] >= 48u8 && account[1] <= 57u8
+        && account[2] >= 48u8 && account[2] <= 57u8
+        && account[3] >= 48u8 && account[3] <= 57u8
+        && account[4] >= 48u8 && account[4] <= 57u8
+        && account[5] >= 48u8 && account[5] <= 57u8
+        && account[6] >= 48u8 && account[6] <= 57u8
+        && account[7] >= 48u8 && account[7] <= 57u8
+        && account[8] >= 48u8 && account[8] <= 57u8
+        && account[9] >= 48u8 && account[9] <= 57u8
+        && account[10] >= 48u8 && account[10] <= 57u8
+        && account[11] >= 48u8 && account[11] <= 57u8
+        && region_valid && kind_valid && id_valid
+),))]
 pub(crate) fn identity_admission(
-    account_bytes: usize,
-    region_bytes: usize,
-    kind_bytes: usize,
-    id_bytes: usize,
-    core_valid: bool,
-) -> Option<()> {
-    if account_bytes == 12
-        && region_bytes > 0
-        && region_bytes <= 64
-        && kind_bytes > 0
-        && kind_bytes <= 256
-        && id_bytes > 0
-        && id_bytes <= 4096
-        && core_valid
-    {
-        Some(())
-    } else {
-        None
-    }
+    account: &[u8; 12],
+    account_valid: bool,
+    region_valid: bool,
+    kind_valid: bool,
+    id_valid: bool,
+) -> bool {
+    account_valid && account_bytes_admitted(account) && region_valid && kind_valid && id_valid
 }
 
 #[cfg_attr(flux, flux::sig(fn(left: u8, right: u8) -> bool[left != right]))]
@@ -217,53 +252,41 @@ pub(crate) fn updated_timestamps(
 mod proofs {
     use super::super::{CodecError, ObservationHistory, ResourceIdentity};
     use super::{
-        account_bytes_equal, digest_admitted, hash_bytes_equal, history_admitted,
-        identity_admission, resource_identity_equal, updated_timestamps,
+        account_bytes_admitted, account_bytes_equal, digest_admitted, hash_bytes_equal,
+        history_admitted, identity_admission, resource_identity_equal, updated_timestamps,
     };
 
     #[kani::proof]
     #[kani::unwind(16)]
     fn bounds_and_digest_gate_are_exact() {
-        let account_bytes = kani::any();
-        let region = kani::any();
-        let kind = kani::any();
-        let id = kani::any();
-        let core_valid = kani::any();
+        let account: [u8; 12] = kani::any();
+        let account_valid = kani::any();
+        let region_valid = kani::any();
+        let kind_valid = kani::any();
+        let id_valid = kani::any();
         let digest = kani::any();
-        let admission = identity_admission(account_bytes, region, kind, id, core_valid);
+        let account_bytes_valid = account_bytes_admitted(&account);
+        let admission =
+            identity_admission(&account, account_valid, region_valid, kind_valid, id_valid);
         assert_eq!(
-            admission.is_some(),
-            account_bytes == 12
-                && region > 0
-                && region <= 64
-                && kind > 0
-                && kind <= 256
-                && id > 0
-                && id <= 4096
-                && core_valid
+            admission,
+            account_valid && account_bytes_valid && region_valid && kind_valid && id_valid
         );
-        let valid = admission.is_some();
+        assert!(!identity_admission(&account, false, true, true, true));
+        assert!(!identity_admission(&account, true, false, true, true));
+        assert!(!identity_admission(&account, true, true, false, true));
+        assert!(!identity_admission(&account, true, true, true, false));
         assert_eq!(digest_admitted(digest), digest == 32);
         kani::cover!(
-            valid && account_bytes == 12 && region == 1 && kind == 1 && id == 1,
-            "minimum typed identity admission"
+            admission,
+            "native identifier checks and account grammar accepted"
         );
-        kani::cover!(
-            valid && account_bytes == 12 && region == 64 && kind == 256 && id == 4096,
-            "maximum typed identity admission"
-        );
-        kani::cover!(
-            !valid && account_bytes == 12 && region == 0 && kind == 1 && id == 1,
-            "empty region"
-        );
-        kani::cover!(
-            !valid && account_bytes == 11 && region == 1 && kind == 1 && id == 1,
-            "wrong fixed account width"
-        );
-        kani::cover!(
-            !valid && region == 1 && kind == 1 && id == 1 && !core_valid,
-            "invalid core identity"
-        );
+        kani::cover!(account_bytes_valid, "twelve decimal account bytes accepted");
+        kani::cover!(!account_bytes_valid, "non-decimal account byte rejected");
+        kani::cover!(!account_valid, "invalid account check rejected");
+        kani::cover!(!region_valid, "invalid region check rejected");
+        kani::cover!(!kind_valid, "invalid kind check rejected");
+        kani::cover!(!id_valid, "invalid resource id check rejected");
         kani::cover!(!digest_admitted(digest) && digest == 31, "short digest");
         kani::cover!(!digest_admitted(digest) && digest == 33, "long digest");
     }
@@ -323,6 +346,62 @@ mod proofs {
 
     #[kani::proof]
     #[kani::unwind(16)]
+    fn production_resource_identity_rejects_each_invalid_native_identifier() {
+        assert!(matches!(
+            ResourceIdentity::new("not-an-account", "global", "a::b::c", "x"),
+            Err(CodecError::InvalidKey)
+        ));
+        assert!(matches!(
+            ResourceIdentity::new("x23456789012", "global", "a::b::c", "x"),
+            Err(CodecError::InvalidKey)
+        ));
+        assert!(matches!(
+            ResourceIdentity::new("123456789012", "INVALID", "a::b::c", "x"),
+            Err(CodecError::InvalidKey)
+        ));
+        assert!(matches!(
+            ResourceIdentity::new("123456789012", "global", "a::bc", "x"),
+            Err(CodecError::InvalidKey)
+        ));
+        assert!(matches!(
+            ResourceIdentity::new("123456789012", "global", "a::b::c", ""),
+            Err(CodecError::InvalidKey)
+        ));
+    }
+
+    #[kani::proof]
+    #[kani::unwind(16)]
+    fn production_decode_rejects_invalid_key_after_valid_decode() {
+        let mut wire: [u8; 78] = *b"\x89\x01\x6c123456789012\x69us-east-1\x67a::b::c\x61x\
+            \x58\x200123456789abcdef0123456789abcdef\x01\x02\x66source";
+        let decoded = ObservationHistory::decode(&wire);
+        assert!(decoded.is_ok());
+        if let Ok(history) = decoded {
+            assert_eq!(history.identity().account(), "123456789012");
+            assert_eq!(history.first_seen(), 1);
+            assert_eq!(history.last_changed(), 2);
+            assert_eq!(history.provenance(), "source");
+            kani::cover!(
+                history.identity().id() == "x",
+                "accepted real resource record"
+            );
+        }
+        if let Some(account_first_byte) = wire.get_mut(3) {
+            *account_first_byte = b'x';
+        }
+        let rejected = matches!(
+            ObservationHistory::decode(&wire),
+            Err(CodecError::InvalidKey)
+        );
+        assert!(rejected);
+        kani::cover!(
+            rejected,
+            "invalid account rejected immediately after success"
+        );
+    }
+
+    #[kani::proof]
+    #[kani::unwind(16)]
     fn production_resource_identity_rejects_cross_account_equality() {
         let left = ResourceIdentity::new("123456789012", "global", "a::b::c", "x");
         let right = ResourceIdentity::new("123456789013", "global", "a::b::c", "x");
@@ -335,31 +414,64 @@ mod proofs {
 
     #[kani::proof]
     #[kani::unwind(16)]
-    fn production_observe_preserves_recorded_history_on_duplicate() {
+    fn production_observe_preserves_prior_history_at_timestamp_boundaries() {
+        let first_seen: u64 = kani::any();
+        let last_changed: u64 = kani::any();
+        let observed_at: u64 = kani::any();
+        kani::cover!(
+            first_seen > last_changed,
+            "invalid stored timestamp order rejected"
+        );
+        kani::cover!(
+            first_seen <= last_changed
+                && last_changed > 0
+                && observed_at.checked_add(1) == Some(last_changed),
+            "one-step stale observation with valid prior history"
+        );
+        kani::cover!(
+            first_seen <= last_changed && last_changed.checked_add(1) == Some(observed_at),
+            "one-step fresh observation"
+        );
         let identity = ResourceIdentity::new("123456789012", "global", "a::b::c", "x");
         assert!(identity.is_ok());
         let original_hash = [0x31; 32];
         let changed_hash = [0x32; 32];
         if let Ok(identity) = identity {
-            let history = ObservationHistory::new(identity, &original_hash, 10, 20, "source");
-            assert!(history.is_ok());
+            let history = ObservationHistory::new(
+                identity,
+                &original_hash,
+                first_seen,
+                last_changed,
+                "source",
+            );
+            assert_eq!(history.is_ok(), first_seen <= last_changed);
             if let Ok(history) = history {
-                let duplicate = history.observe(&original_hash, 3, "duplicate-source");
+                let duplicate = history.observe(&original_hash, observed_at, "duplicate-source");
                 assert!(duplicate.is_ok());
                 if let Ok(duplicate) = duplicate {
-                    assert_eq!(duplicate.first_seen(), 10);
-                    assert_eq!(duplicate.last_changed(), 20);
+                    assert_eq!(duplicate.first_seen(), first_seen);
+                    assert_eq!(duplicate.last_changed(), last_changed);
                 }
-                assert_eq!(
-                    history.observe(&changed_hash, 19, "stale-change"),
-                    Err(CodecError::InvalidHistory)
+                assert_eq!(history.first_seen(), first_seen);
+                assert_eq!(history.last_changed(), last_changed);
+                let changed = history.observe(&changed_hash, observed_at, "changed-source");
+                if observed_at < last_changed {
+                    assert_eq!(changed, Err(CodecError::InvalidHistory));
+                } else {
+                    assert!(changed.is_ok());
+                    if let Ok(changed) = changed {
+                        assert_eq!(changed.first_seen(), first_seen);
+                        assert_eq!(changed.last_changed(), observed_at);
+                    }
+                }
+                kani::cover!(
+                    first_seen == 0 && last_changed == 0 && observed_at == 0,
+                    "equal zero timestamps"
                 );
-                let changed = history.observe(&changed_hash, 21, "changed-source");
-                assert!(changed.is_ok());
-                if let Ok(changed) = changed {
-                    assert_eq!(changed.first_seen(), 10);
-                    assert_eq!(changed.last_changed(), 21);
-                }
+                kani::cover!(
+                    first_seen == u64::MAX && last_changed == u64::MAX && observed_at == u64::MAX,
+                    "maximum equal timestamps"
+                );
             }
         }
     }

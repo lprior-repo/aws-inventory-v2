@@ -49,6 +49,7 @@ Finished == attempt = 2 /\ phase \in {"accepted", "rejected"} /\ UNCHANGED vars
 Next == ReadDirectory \/ CheckDirectory \/ DecodeFirst \/ DecodeSecond \/ Publish \/ Retry \/ Finished
 Spec == Init /\ [][Next]_vars
 NotReachedHappy == ~(attempt = 2 /\ published /\ secondLength > 0)
-NotReachedFailure == ~(attempt = 2 /\ phase = "rejected" /\ present /\ secondStart < firstEnd /\ ~published)
+NotReachedFailure == ~(attempt = 2 /\ phase = "rejected" /\ present /\ secondStart < firstEnd /\ secondLength > 0 /\ secondStart + secondLength <= 3 /\ ~published)
+NotReachedOverflow == ~(attempt = 2 /\ phase = "rejected" /\ present /\ secondStart >= firstEnd /\ secondStart + secondLength > 3 /\ ~published)
 NotReachedEdge == ~(attempt = 2 /\ phase = "accepted" /\ required /\ present /\ secondLength = 0)
 ====
