@@ -1,4 +1,5 @@
 use super::DagView;
+use super::edge_hit;
 use super::paint_style::{
     ACCENT, RECENT_RING, RECENT_RING_GAP, RECENT_RING_WIDTH, edge_style, mix_rgb, rgb,
 };
@@ -9,6 +10,19 @@ use crate::dag::view::{LABEL_MIN_SCALE, f32_of};
 use makepad_widgets::*;
 
 const NODE_FILL: u32 = 0x1b1e27;
+/// Teal dot on an expanded node; the rail's accent.
+const EXPANDED_MARK: u32 = 0x55d9cb;
+/// Amber: pins and the selected relationship.
+const AMBER: u32 = 0xf0b429;
+
+/// The explorer marks one drawn node carries.
+#[derive(Clone, Copy, Debug, Default)]
+struct ExploreMark {
+    stack: bool,
+    expanded: bool,
+    pinned: bool,
+    found: bool,
+}
 const NODE_FILL_HOVER: u32 = 0x222736;
 const NODE_FILL_SELECTED: u32 = 0x2b3142;
 const FALLBACK_ACCENT: u32 = 0x8f98a8;
@@ -67,6 +81,9 @@ fn grown_rect(geometry: NodeGeometry, by: f64) -> Rect {
     }
 }
 
+/// Opacity of edges that are not hovered, selected or highlighted on a quiet graph.
+const QUIET_EDGE_ALPHA: f32 = 0.25;
+
 fn label_color(selected: bool, alpha: f32) -> Vec4f {
     if selected {
         vec4(1.0, 1.0, 1.0, alpha)
@@ -114,7 +131,7 @@ impl DagView {
         } else {
             return false;
         };
-        self.view.scale < threshold
+        overview_below(self.view.scale, threshold)
     }
 
     fn node_emphasized(&self, index: usize) -> bool {
@@ -148,16 +165,9 @@ impl DagView {
                 continue;
             };
             let (start, end, forward, bend) = self.edge_anchors(from, to);
-            let control1 = dvec2(start.x + bend, start.y);
-            let same_tier = (end.x - start.x).abs() < 1.0;
-            let control2 = dvec2(
-                if same_tier {
-                    end.x + bend
-                } else {
-                    end.x - bend
-                },
-                end.y,
-            );
+            let edge_hit::EdgeCurve {
+                control1, control2, ..
+            } = edge_hit::curve(start, end, bend);
             if !bezier_box(start, control1, control2, end).intersects(visible) {
                 continue;
             }
@@ -166,22 +176,38 @@ impl DagView {
                 .graph
                 .node(edge.to)
                 .is_some_and(|node| node.kind() == crate::dag::graph::NodeKind::Tag);
-            let color = if is_tag { 0x60bda5 } else { style };
+            let chosen = self.selected_edge == Some(slot);
+            let highlighted = self.highlight_pair == Some((edge.from, edge.to));
+            let color = if chosen || highlighted {
+                AMBER
+            } else if is_tag {
+                0x60bda5
+            } else {
+                style
+            };
             let (alpha, on_path) = self.edge_emphasis(edge.from, edge.to);
-            let emphasized = on_path || self.edge_selected_or_hovered(edge.from, edge.to);
+            let emphasized = chosen
+                || on_path
+                || highlighted
+                || self.edge_selected_or_hovered(edge.from, edge.to);
+            let quiet = self.graph.quiet_edges() && !emphasized;
             let glow = if on_path { self.focus_mix() } else { 0.0 };
             let paint = if emphasized || on_path {
                 mix_rgb(color, 0xe8edf7, glow * 0.45)
             } else {
                 rgb(color)
             };
-            let alpha = if overview && !emphasized {
+            let alpha = if quiet {
+                alpha * QUIET_EDGE_ALPHA
+            } else if overview && !emphasized {
                 alpha * 0.42
             } else {
                 alpha
             };
-            let line_width = if overview && !emphasized {
+            let line_width = if (overview || quiet) && !emphasized {
                 0.8
+            } else if chosen {
+                style_width + 1.6 + glow * 0.9
             } else {
                 style_width + glow * 0.9
             };
@@ -271,12 +297,16 @@ impl DagView {
                 if halo > 0.0 {
                     self.paint_halo(cx, geometry, style.stroke, halo);
                 }
+                let mark = self.explore_mark(index);
+                if mark.stack {
+                    self.paint_stack_cards(cx, geometry, style.stroke);
+                }
                 let (fill, border, border_size, radius) =
                     if overview && !self.node_emphasized(index) {
                         let accent = self
                             .graph
                             .node(index)
-                            .map_or(FALLBACK_ACCENT, |node| node.kind().accent());
+                            .map_or(FALLBACK_ACCENT, |node| node.accent());
                         let [r, g, b] = rgb(accent);
                         (
                             vec4(r, g, b, self.emphasis(index) * 0.78),
@@ -305,9 +335,117 @@ impl DagView {
                         size: dvec2(f64::from(geometry.width), f64::from(geometry.height)),
                     },
                 );
+                self.paint_explore_marks(cx, geometry, mark);
             }
         }
         self.draw_node.end_many_instances(cx);
+    }
+
+    /// The explorer marks of the node at `index`; a node with no mark gets none.
+    fn explore_mark(&self, index: usize) -> ExploreMark {
+        let Some(id) = self.graph.node(index).map(|node| node.id()) else {
+            return ExploreMark::default();
+        };
+        ExploreMark {
+            stack: self.marks.stacks.contains_key(id),
+            expanded: self.marks.expanded.contains(id),
+            pinned: self.marks.pinned.contains(id),
+            found: self.marks.found.contains(id),
+        }
+    }
+
+    /// Two outline cards behind a folded stack, stepping up and right, so a
+    /// stack reads as more than one node.
+    fn paint_stack_cards(&mut self, cx: &mut Cx2d, geometry: NodeGeometry, stroke: u32) {
+        let [sr, sg, sb] = rgb(stroke);
+        let [fr, fg, fb] = rgb(NODE_FILL);
+        for step in [2.0_f32, 1.0] {
+            let offset = 4.0 * step;
+            let rect = Rect {
+                pos: dvec2(
+                    f64::from(geometry.x + offset),
+                    f64::from(geometry.y - offset),
+                ),
+                size: dvec2(f64::from(geometry.width), f64::from(geometry.height)),
+            };
+            self.draw_shape(
+                cx,
+                rect,
+                vec4(fr, fg, fb, 1.0),
+                vec4(sr, sg, sb, 0.55),
+                1.0,
+                geometry.radius,
+            );
+        }
+    }
+
+    /// A 5px teal dot for an expanded node and an amber pin for a pinned one, both in
+    /// the node's top-right corner.
+    fn paint_explore_marks(&mut self, cx: &mut Cx2d, geometry: NodeGeometry, mark: ExploreMark) {
+        let left = f64::from(geometry.x);
+        let top = f64::from(geometry.y);
+        let right = left + f64::from(geometry.width);
+        if mark.found {
+            // A ring just outside the node: the find box's match.
+            let [r, g, b] = rgb(EXPANDED_MARK);
+            let rect = Rect {
+                pos: dvec2(left - 4.0, top - 4.0),
+                size: dvec2(
+                    f64::from(geometry.width) + 8.0,
+                    f64::from(geometry.height) + 8.0,
+                ),
+            };
+            self.draw_shape(
+                cx,
+                rect,
+                vec4(0.0, 0.0, 0.0, 0.0),
+                vec4(r, g, b, 1.0),
+                1.5,
+                6.0,
+            );
+        }
+        if mark.expanded {
+            let [r, g, b] = rgb(EXPANDED_MARK);
+            let rect = Rect {
+                pos: dvec2(right - 9.0, top + 5.0),
+                size: dvec2(5.0, 5.0),
+            };
+            self.draw_shape(
+                cx,
+                rect,
+                vec4(r, g, b, 1.0),
+                vec4(0.0, 0.0, 0.0, 0.0),
+                0.0,
+                2.5,
+            );
+        }
+        if mark.pinned {
+            let [r, g, b] = rgb(AMBER);
+            let head = Rect {
+                pos: dvec2(right - 15.0, top + 3.0),
+                size: dvec2(7.0, 3.0),
+            };
+            let stem = Rect {
+                pos: dvec2(right - 13.0, top + 6.0),
+                size: dvec2(3.0, 8.0),
+            };
+            self.draw_shape(
+                cx,
+                head,
+                vec4(r, g, b, 1.0),
+                vec4(0.0, 0.0, 0.0, 0.0),
+                0.0,
+                1.0,
+            );
+            self.draw_shape(
+                cx,
+                stem,
+                vec4(r, g, b, 1.0),
+                vec4(0.0, 0.0, 0.0, 0.0),
+                0.0,
+                1.0,
+            );
+        }
     }
 
     /// Glow strength of a node: the selection at full strength, a hovered
@@ -317,6 +455,8 @@ impl DagView {
             HALO_SELECTED
         } else if self.hover == Some(index) {
             HALO_HOVER * as_f32(self.hover_fade.value)
+        } else if self.marked.get(index).copied().unwrap_or(false) {
+            HALO_HOVER
         } else {
             0.0
         }
@@ -479,7 +619,7 @@ impl DagView {
         let accent = self
             .graph
             .node(index)
-            .map_or(FALLBACK_ACCENT, |node| node.kind().accent());
+            .map_or(FALLBACK_ACCENT, |node| node.accent());
         let highlighted = selected || focused;
         NodeStyle {
             fill,
@@ -496,7 +636,8 @@ impl DagView {
 
     fn paint_labels(&mut self, cx: &mut Cx2d, visible: LayoutRect) {
         self.drawn_node_labels = 0;
-        if self.view.scale < LABEL_MIN_SCALE {
+        let full = self.view.scale >= LABEL_MIN_SCALE;
+        if !full && self.selection.is_none() && self.marks.expanded.is_empty() {
             return;
         }
         let font = (10.0 * self.view.scale).clamp(6.5, 10.0);
@@ -508,6 +649,7 @@ impl DagView {
                     break 'columns;
                 }
                 if let Some((index, rect)) = self.node_at_slot(slot)
+                    && (full || self.label_kept_zoomed_out(index))
                     && self.paint_label(cx, index, rect, font)
                 {
                     drawn = drawn.saturating_add(1);
@@ -515,6 +657,16 @@ impl DagView {
             }
         }
         self.drawn_node_labels = drawn;
+    }
+
+    /// Below the label threshold only the selected node and expanded nodes keep labels.
+    fn label_kept_zoomed_out(&self, index: usize) -> bool {
+        if self.selection == Some(index) {
+            return true;
+        }
+        self.graph
+            .node(index)
+            .is_some_and(|node| self.marks.expanded.contains(node.id()))
     }
 
     fn paint_label(&mut self, cx: &mut Cx2d, index: usize, rect: LayoutRect, font: f32) -> bool {
@@ -633,5 +785,31 @@ mod tests {
         assert!(!viewport.contains(0.0, 100.0));
         assert!(viewport.contains(135.0, 50.0));
         assert!(curve.intersects(viewport));
+    }
+}
+
+/// Overview hides labels only below the label floor: at 0.6 and above a dense graph
+/// keeps its names, since the framing never goes lower.
+pub(super) fn overview_below(scale: f32, threshold: f32) -> bool {
+    scale < threshold && scale < crate::dag::view::LARGE_LABEL_FIT_SCALE
+}
+
+#[cfg(test)]
+mod overview_tests {
+    use super::overview_below;
+
+    #[test]
+    fn given_dense_graph_at_label_floor_when_overview_checked_then_labels_stay() {
+        assert!(!overview_below(0.6, 1.15));
+    }
+
+    #[test]
+    fn given_dense_graph_below_label_floor_when_overview_checked_then_labels_hide() {
+        assert!(overview_below(0.5, 1.15));
+    }
+
+    #[test]
+    fn given_zoom_past_threshold_when_overview_checked_then_labels_stay() {
+        assert!(!overview_below(0.9, 0.84));
     }
 }

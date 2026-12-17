@@ -1,7 +1,7 @@
 use super::*;
 use crate::chrome::{CHANGED_CHIPS, FACET_CONTROLS};
 use crate::frame_time::FrameTimeRecorder;
-use crate::table::{SelectionStep, SortKey, header_label};
+use crate::table::{SelectionStep, SortKey, caret_pose};
 
 /// Sortable header buttons, with their column and the caption they keep.
 const SORT_HEADS: [(&[LiveId], SortKey, &str); 5] = [
@@ -22,6 +22,7 @@ impl MatchEvent for App {
         self.handle_detail_links(cx, actions);
         self.handle_inspector_actions(cx, actions);
         self.handle_graph_controls(cx, actions);
+        self.handle_explore_actions(cx, actions);
         if self.ui.button(cx, ids!(sql_toggle)).clicked(actions) {
             if self.view_mode != ViewMode::Table {
                 self.set_view_mode(cx, ViewMode::Table);
@@ -42,7 +43,7 @@ impl MatchEvent for App {
         }
         if self.view_mode == ViewMode::Graph && self.topology_graph().is_none() {
             if self.ui.button(cx, ids!(map_back)).clicked(actions)
-                && let Some(previous) = self.map_history.pop_back()
+                && let Some(previous) = self.back_target()
             {
                 let already_selected = self
                     .table(cx)
@@ -56,12 +57,13 @@ impl MatchEvent for App {
                     }
                 }
                 self.sync_view(cx);
+                self.explore_centre_selected(cx);
             }
-            let cycle = self.ui.button(cx, ids!(map_direction)).clicked(actions);
-            if cycle {
-                self.map_direction = self.map_direction.next();
+            let direction = self.ui.select(cx, ids!(map_direction)).changed(actions);
+            if let Some(index) = direction {
+                self.map_direction = crate::map_filter::Direction::from_index(index);
             }
-            if cycle
+            if direction.is_some()
                 || self
                     .ui
                     .text_input(cx, ids!(map_relation))
@@ -99,14 +101,14 @@ impl App {
     /// Opens Relationships around the selected resource. Explore is an explicit
     /// return to its neighborhood: path and impact endpoints stay available for a
     /// deliberate rerun, but their old graph overlay is hidden first.
-    fn open_relationships(&mut self, cx: &mut Cx) {
+    pub(super) fn open_relationships(&mut self, cx: &mut Cx) {
         self.topology_path.invalidate_result();
         self.topology_impact.invalidate_result();
         self.topology_overlay_hidden = true;
         self.comparison_path_queued = false;
         self.set_view_mode(cx, ViewMode::Graph);
         self.sync_view(cx);
-        self.request_expansion(cx);
+        self.explore_seed_selected(cx);
     }
 
     /// A header click cycles that column's sort and captions every sortable header.
@@ -126,9 +128,18 @@ impl App {
             table.sort()
         };
         for &(id, column, label) in &SORT_HEADS {
-            self.ui
-                .button(cx, id)
-                .set_text(cx, &header_label(label, column, sort));
+            let mut head = self.ui.button(cx, id);
+            head.set_text(cx, label);
+            let pose = caret_pose(column, sort);
+            if pose.shown {
+                script_apply_eval!(cx, head, {
+                    draw_icon_end +: { color: mod.tokens.accent rotation_angle: #(pose.turn) }
+                });
+            } else {
+                script_apply_eval!(cx, head, {
+                    draw_icon_end +: { color: mod.tokens.transparent }
+                });
+            }
         }
         self.refresh(cx);
     }
@@ -292,6 +303,7 @@ impl App {
             self.sql_action.invalidate();
             self.sql_action.sync(cx, &self.ui);
             self.map_history.clear();
+            self.ontology.reset_session();
             self.topology_worker.stop();
             // A stalled old connection cannot hold the new database's
             // controls busy, even while the old worker is still stopping.
@@ -301,6 +313,8 @@ impl App {
             self.investigation_override = None;
             self.set_workspace_database(cx, config.database.as_deref());
         }
+        // A new worker answers nothing for the old one's requests, so the explorer starts over.
+        self.reset_explorer(cx);
         self.worker_config = Some(config.clone());
         self.graph_access_error = None;
         self.worker = Some(DataWorker::start(config, self.signal.clone()));
@@ -327,6 +341,7 @@ impl App {
         }
         if self.ui.button(cx, ids!(refresh_button)).clicked(actions) {
             self.request_page(cx);
+            self.refresh_ontology(cx);
         }
     }
 
@@ -396,6 +411,15 @@ impl App {
         };
         if let Some(id) = id {
             self.select_graph_resource(cx, &id);
+        } else if self.explore_active() {
+            self.explore_stack = None;
+            let changed = self
+                .table(cx)
+                .borrow_mut::<ResourceTable>()
+                .is_some_and(|mut table| table.deselect_keeping_graph(cx));
+            if changed {
+                self.refresh(cx);
+            }
         } else if self.topology_graph().is_none() {
             let changed = self
                 .table(cx)
@@ -493,6 +517,18 @@ impl App {
             cx.set_key_focus(Area::Empty);
             return;
         }
+        // Enter on a node the canvas has selected expands it (or unfolds a stack).
+        if self.view_mode == ViewMode::Graph
+            && matches!(key.key_code, KeyCode::ReturnKey | KeyCode::NumpadEnter)
+            && !key.modifiers.control
+            && !key.modifiers.logo
+            && !cx.key_focus_takes_text()
+        {
+            if let Some(id) = self.explore_selected_id(cx) {
+                self.explore_open(cx, &id);
+            }
+            return;
+        }
         if self.view_mode != ViewMode::Table || key.modifiers.control || key.modifiers.logo {
             return;
         }
@@ -557,6 +593,26 @@ impl App {
 
     fn prepare_event(&mut self, cx: &mut Cx, event: &Event) {
         if let Event::WindowGeomChange(change) = event {
+            let open = self.explore_panel_open();
+            self.window_width = change.new_geom.inner_size.x;
+            self.window_height = change.new_geom.inner_size.y;
+            // The hint moves only when the window crosses the compact threshold; a size
+            // not yet known (0 by 0 at startup) never counts as compact.
+            let known = self.window_width > 0.0 && self.window_height > 0.0;
+            let small = super::exploration::compact(self.window_width, self.window_height);
+            if known && small != self.hint_in_footer {
+                self.hint_in_footer = small;
+                self.ui
+                    .widget(cx, ids!(map_gesture_hint))
+                    .set_visible(cx, !small);
+                self.ui
+                    .widget(cx, ids!(map_gesture_footer))
+                    .set_visible(cx, small);
+            }
+            if Self::panel_closes_on_resize(open, self.window_width) {
+                self.explore_panel_pref = Some(false);
+            }
+            self.hold_pane_widths(cx);
             let compact =
                 change.new_geom.inner_size.x < crate::app::workspace::COMPACT_INSPECTOR_BREAKPOINT;
             if compact != self.compact_layout {

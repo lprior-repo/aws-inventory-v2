@@ -1,0 +1,92 @@
+# Ontology tour: one clean page per new screen over fixture.sql + ontology.sql (2,986 resources, 41 kinds, 78 relationship types, hub VPC vpc-hub).
+wait_frame
+wait_gpu
+expect_text path=table_status "2,986 deployed"
+click path=ontology_tab
+sleep_frames 240
+expect_text path=ontology_status "41 kinds · 78 relationship types · 8,823 relationships scanned"
+sleep_frames 30
+snapshot tour-20-schema-map
+click path=ontology_find
+text "Subnet"
+key enter
+sleep_frames 60
+expect_text path=ontology_find_count "1 of 1"
+sleep_frames 30
+snapshot tour-21-schema-kind
+click path=ontology_explore_0
+sleep_frames 120
+expect_text path=explore_status "15 resources · 25 relationships · 1 expanded · 17 loaded"
+expect_text path=inventory_workspace_title "Relationships"
+expect_text path=detail_name "checkout-private-3"
+sleep_frames 30
+snapshot tour-23-explorer-from-schema
+click path=ontology_tab
+sleep_frames 120
+click path=ontology_relation_row_0
+sleep_frames 60
+expect_text path=ontology_relation_name_0 "IN_SUBNET"
+snapshot tour-22-schema-relation
+click path=table_tab
+key k ctrl
+sleep_frames 4
+click path=search_input @ 8 12
+key a ctrl
+text "vpc-hub"
+expect_text path=detail_id "vpc-hub"
+click path=open_resource_graph
+sleep_frames 120
+expect_text path=explore_status "37 resources · 341 relationships · 1 expanded · 145 loaded"
+sleep_frames 30
+snapshot tour-24-explorer-hub
+click path=neighbour_add_0
+sleep_frames 60
+expect_text path=explore_status "58 resources · 341 relationships · 1 expanded · 145 loaded"
+click path=neighbour_add_0
+sleep_frames 150
+expect_text path=explore_status "82 resources · 365 relationships · 1 expanded · 169 loaded"
+sleep_frames 30
+snapshot tour-25-explorer-hub-more
+click path=explore_panel_toggle
+sleep_frames 30
+expect_text path=explore_status "82 resources · 365 relationships · 1 expanded · 169 loaded"
+snapshot tour-26-explorer-panel-closed
+click path=estate_tab
+sleep_frames 90
+expect_text path=estate_scope "All services"
+snapshot tour-27-estate-services
+click path=estate_service_0
+sleep_frames 60
+expect_text path=estate_scope "All services › EC2"
+snapshot tour-28-estate-scoped
+click path=estate_service_0
+sleep_frames 30
+expect_text path=estate_scope "All services"
+click path=table_tab
+click path=all_button
+click path=search_input @ 8 12
+key a ctrl
+key backspace
+sleep_frames 60
+click path=overview_tab
+sleep_frames 240
+expect_text path=overview_total "2,986"
+snapshot tour-29-overview
+click path=table_tab
+key k ctrl
+sleep_frames 4
+click path=search_input @ 8 12
+key a ctrl
+text "vpc-hub"
+expect_text path=detail_id "vpc-hub"
+click path=open_resource_graph
+sleep_frames 120
+click path=explore_reset
+sleep_frames 60
+expect_text path=explore_status "37 resources · 341 relationships · 1 expanded · 145 loaded"
+click path=explore_panel_toggle
+sleep_frames 30
+resize 960 600
+sleep_frames 60
+expect_text path=explore_status "37 resources · 341 relationships · 1 expanded · 145 loaded"
+snapshot tour-30-explorer-compact

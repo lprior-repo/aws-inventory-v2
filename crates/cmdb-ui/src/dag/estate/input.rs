@@ -99,6 +99,7 @@ fn release(map: &mut EstateMap, cx: &mut Cx, fe: &FingerUpEvent) {
         }
         return;
     }
+    map.hold_tip(cx);
     match fe.tap_count {
         1 => select(map, cx, hit(map, fe.abs)),
         2 => {
@@ -142,6 +143,7 @@ fn scroll(map: &mut EstateMap, cx: &mut Cx, event: &Event, scroll: DVec2, abs: D
     if !owned {
         return;
     }
+    map.tip_changed(cx);
     let delta = if scroll.y.abs() > f64::EPSILON {
         scroll.y
     } else {
@@ -165,31 +167,20 @@ fn scroll(map: &mut EstateMap, cx: &mut Cx, event: &Event, scroll: DVec2, abs: D
     }
 }
 
-/// The dot under `abs`, if any; the floating legend swallows the pointer.
+/// The dot under `abs`, if any.
 pub(super) fn hit(map: &EstateMap, abs: DVec2) -> Option<usize> {
-    hit_at(
-        map.model.layout(),
-        map.view,
-        map.map_rect,
-        map.legend_rect,
-        abs,
-    )
+    hit_at(map.model.layout(), map.view, map.map_rect, abs)
 }
 
 /// The dot under screen point `abs` in a map drawn with `view` relative to
-/// `map_rect`; nothing under `blocked` (an overlay such as the legend).
-/// Pointer events only arrive inside the widget, so `abs` is not bounded
-/// here: dots panned anywhere on the canvas stay clickable.
+/// `map_rect`. Pointer events only arrive inside the widget, so `abs` is not
+/// bounded here: dots panned anywhere on the canvas stay clickable.
 pub(super) fn hit_at(
     layout: &EstateLayout,
     view: ViewTransform,
     map_rect: Rect,
-    blocked: Rect,
     abs: DVec2,
 ) -> Option<usize> {
-    if blocked.size.x > 0.0 && blocked.contains(abs) {
-        return None;
-    }
     let (x, y) = view.to_world(map_rect, abs);
     let slop = f32_of(HIT_SLOP / f64::from(view.scale.max(0.01)));
     layout.hit_test(x, y, slop)

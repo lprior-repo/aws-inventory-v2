@@ -15,21 +15,21 @@ script_mod! {
         padding: Inset{left: 14 right: 8 top: 0 bottom: 0}
         text: ""
         draw_bg +: {
-            color: #102735
-            color_hover: #153342
-            color_down: #19404b
-            color_focus: #102735
-            border_color: #25414d
-            border_color_hover: #3e777b
-            border_color_down: #55d9cb
-            border_color_focus: #25414d
+            color: mod.tokens.surface_raised
+            color_hover: mod.tokens.surface_raised
+            color_down: mod.tokens.surface_hover
+            color_focus: mod.tokens.surface_raised
+            border_color: mod.tokens.border
+            border_color_hover: mod.tokens.border_strong
+            border_color_down: mod.tokens.accent
+            border_color_focus: mod.tokens.border
             border_radius: theme.radius_s
         }
         draw_text +: {
-            color: #c9d8dc
-            color_hover: #ffffff
-            color_down: #ffffff
-            color_focus: #c9d8dc
+            color: mod.tokens.text_secondary
+            color_hover: mod.tokens.text_strong
+            color_down: mod.tokens.text_strong
+            color_focus: mod.tokens.text_secondary
             text_style: theme.font_body_s
         }
     }
@@ -52,13 +52,13 @@ script_mod! {
     let OperationsTileCount = Label{
         padding: Inset{left: 0 right: 0 top: 0 bottom: 0}
         width: Fill height: Fit text: "0"
-        draw_text.color: #f0f7f7
+        draw_text.color: mod.tokens.text
         draw_text.text_style: theme.font_title_s
     }
     let OperationsTileCaption = Label{
         padding: Inset{left: 0 right: 0 top: 0 bottom: 0}
         width: Fill height: Fit
-        draw_text.color: #b1c6ce
+        draw_text.color: mod.tokens.text_muted
         draw_text.text_style: theme.font_body_s
     }
 
@@ -66,12 +66,13 @@ script_mod! {
         width: Fill height: 72
         flow: Down spacing: 0
         scope_card := RoundedView{
+            cursor: MouseCursor.Default
             width: Fill height: 71
             flow: Right spacing: 12
             align: Align{y: 0.5}
             padding: Inset{left: 13 right: 12 top: 7 bottom: 7}
-            draw_bg.color: #0e2330
-            draw_bg.border_color: #1e3947
+            draw_bg.color: mod.tokens.surface
+            draw_bg.border_color: mod.tokens.surface_hover
             draw_bg.border_radius: theme.radius_s
             View{
                 width: Fill height: Fit
@@ -79,7 +80,7 @@ script_mod! {
                 scope_title := Label{
                     width: Fill height: Fit max_lines: 1 text_overflow: Ellipsis
                     text: ""
-                    draw_text.color: #e4eff0
+                    draw_text.color: mod.tokens.text
                     draw_text.text_style: theme.font_body_s
                 }
                 View{
@@ -88,13 +89,13 @@ script_mod! {
                     issue_label := Label{
                         width: Fit height: Fit max_lines: 1
                         text: ""
-                        draw_text.color: #e6c48f
+                        draw_text.color: mod.tokens.warning
                         draw_text.text_style: theme.font_body_s
                     }
                     scope_meta := Label{
                         width: Fill height: Fit max_lines: 1 text_overflow: Ellipsis
                         text: ""
-                        draw_text.color: #a0b5bc
+                        draw_text.color: mod.tokens.text_muted
                         draw_text.text_style: theme.font_body_s
                     }
                 }
@@ -102,16 +103,24 @@ script_mod! {
             View{
                 width: 108 height: Fit
                 flow: Down spacing: 4
-                outcome_label := Label{
-                    width: Fill height: Fit max_lines: 1
-                    text: ""
-                    draw_text.color: #e6c48f
-                    draw_text.text_style: theme.font_body_s
+                outcome_pill := RoundedView{
+                    width: Fit height: 20
+                    padding: Inset{left: 8 right: 8 top: 0 bottom: 0}
+                    align: Align{y: 0.5}
+                    draw_bg.color: mod.tokens.surface_raised
+                    draw_bg.border_color: mod.tokens.border
+                    draw_bg.border_radius: 10
+                    outcome_label := Label{
+                        width: Fit height: Fit max_lines: 1
+                        text: ""
+                        draw_text.color: mod.tokens.warning
+                        draw_text.text_style: theme.font_body_s
+                    }
                 }
                 age_label := Label{
                     width: Fill height: Fit max_lines: 1
                     text: ""
-                    draw_text.color: #b6c6cb
+                    draw_text.color: mod.tokens.text_muted
                     draw_text.text_style: theme.font_body_s
                 }
             }
@@ -121,18 +130,18 @@ script_mod! {
                 align: Align{x: 0.5 y: 0.5}
                 padding: Inset{left: 8 right: 8 top: 0 bottom: 0}
                 draw_bg +: {
-                    color: #122e3c
-                    color_hover: #1b4352
-                    color_down: #245d69
-                    border_color: #274957
-                    border_color_hover: #42d6c4
-                    border_color_down: #55d9cb
+                    color: mod.tokens.surface_raised
+                    color_hover: mod.tokens.surface_hover
+                    color_down: mod.tokens.surface_selected
+                    border_color: mod.tokens.border
+                    border_color_hover: mod.tokens.selection
+                    border_color_down: mod.tokens.accent
                     border_radius: theme.radius_s
                 }
                 draw_text +: {
-                    color: #c2d5d9
-                    color_hover: #f3fbfa
-                    color_down: #ffffff
+                    color: mod.tokens.text_secondary
+                    color_hover: mod.tokens.text
+                    color_down: mod.tokens.text_strong
                     text_style: theme.font_body_s
                 }
             }
@@ -146,7 +155,7 @@ script_mod! {
             width: Fill height: Fit
             text: "Loading API checks…"
             align: Align{x: 0.5 y: 0.5}
-            draw_text.color: #91a8b1
+            draw_text.color: mod.tokens.text_subtle
             draw_text.text_style: theme.font_body_s
         }
     }
@@ -206,7 +215,7 @@ script_mod! {
         width: Fill height: Fill
         flow: Down spacing: 15
         padding: Inset{left: 24 right: 24 top: 22 bottom: 20}
-        draw_bg.color: #091923
+        draw_bg.color: mod.tokens.bg
         View{
             width: Fill height: Fit
             flow: Right spacing: 16
@@ -217,34 +226,50 @@ script_mod! {
                 collection_title := Label{
                     width: Fill height: Fit
                     text: "Collection status"
-                    draw_text.color: #edf6f5
+                    draw_text.color: mod.tokens.text
                     draw_text.text_style: theme.font_title_m
                 }
                 Label{
                     width: Fill height: Fit
                     text: "Latest result for each API check. Unobserved includes regions skipped during collection."
-                    draw_text.color: #8da5af
+                    draw_text.color: mod.tokens.text_subtle
                     draw_text.text_style: theme.font_body_s
                 }
             }
-            refresh_ops := ButtonFlatter{
+            // Shown while a refresh is in flight. Static on purpose: no frame requests.
+            refresh_busy := RoundedView{
+                width: Fit height: 24 visible: false
+                flow: Right align: Align{y: 0.5}
+                padding: Inset{left: 9 right: 9 top: 0 bottom: 0}
+                margin: Inset{right: 8}
+                draw_bg.color: mod.tokens.surface_raised
+                draw_bg.border_color: mod.tokens.info
+                draw_bg.border_radius: 12
+                Label{
+                    width: Fit height: Fit max_lines: 1
+                    text: "Refreshing…"
+                    draw_text.color: mod.tokens.info
+                    draw_text.text_style: theme.font_body_s
+                }
+            }
+            refresh_ops := mod.widgets.RefreshTab{
                 width: 116 height: 34
                 text: "Refresh"
                 align: Align{x: 0.5 y: 0.5}
                 padding: Inset{left: 14 right: 14 top: 0 bottom: 0}
                 draw_bg +: {
-                    color: #153742
-                    color_hover: #1d4b55
-                    color_down: #235f66
-                    border_color: #32616a
-                    border_color_hover: #55d9cb
-                    border_color_down: #71dcdb
+                    color: mod.tokens.surface_raised
+                    color_hover: mod.tokens.surface_hover
+                    color_down: mod.tokens.surface_selected
+                    border_color: mod.tokens.border_strong
+                    border_color_hover: mod.tokens.accent
+                    border_color_down: mod.tokens.accent_strong
                     border_radius: theme.radius_s
                 }
                 draw_text +: {
-                    color: #ddf8f2
-                    color_hover: #ffffff
-                    color_down: #ffffff
+                    color: mod.tokens.text
+                    color_hover: mod.tokens.text_strong
+                    color_down: mod.tokens.text_strong
                     text_style: theme.font_body_s
                 }
             }
@@ -262,7 +287,7 @@ script_mod! {
                 ring_total := Label{
                     width: Fit height: Fit
                     text: "—"
-                    draw_text.color: #f0f7f7
+                    draw_text.color: mod.tokens.text
                     draw_text.text_style: theme.font_title_s
                 }
             }
@@ -298,8 +323,8 @@ script_mod! {
                 width: Fill height: Fill
                 flow: Down spacing: 12
                 padding: Inset{left: 15 right: 15 top: 14 bottom: 12}
-                draw_bg.color: #0b1d29
-                draw_bg.border_color: #1b3644
+                draw_bg.color: mod.tokens.border_subtle
+                draw_bg.border_color: mod.tokens.surface_raised
                 draw_bg.border_radius: theme.radius_s
                 View{
                     width: Fill height: Fit
@@ -311,16 +336,24 @@ script_mod! {
                         Label{
                             width: Fill height: Fit
                             text: "API checks"
-                            draw_text.color: #e2eded
+                            draw_text.color: mod.tokens.text
                             draw_text.text_style: theme.font_title_s
                         }
-                        ops_outcome_excluded := mod.widgets.OperationsToggle{text: "No endpoint"}
-                        ops_outcome_dns := mod.widgets.OperationsToggle{text: "DNS failures"}
+                        RoundedView{
+                            width: Fit height: Fit
+                            flow: Right spacing: 3
+                            padding: Inset{left: 3 right: 3 top: 3 bottom: 3}
+                            draw_bg.color: mod.tokens.surface
+                            draw_bg.border_color: mod.tokens.border
+                            draw_bg.border_radius: theme.radius_s
+                            ops_outcome_excluded := mod.widgets.OperationsToggle{text: "No endpoint"}
+                            ops_outcome_dns := mod.widgets.OperationsToggle{text: "DNS failures"}
+                        }
                     }
                     ops_status := Label{
                         width: Fill height: Fit
                         text: "Loading API checks…"
-                        draw_text.color: #849ca6
+                        draw_text.color: mod.tokens.text_subtle
                         draw_text.text_style: theme.font_body_s
                     }
                 }
@@ -328,37 +361,28 @@ script_mod! {
                     width: Fill height: Fit
                     flow: Right spacing: 8
                     align: Align{y: 0.5}
-                    ops_search := TextInput{
+                    ops_search := mod.widgets.FilterInput{
                         width: Fill height: 34
                         empty_text: "Search checks and sweeps"
-                        padding: Inset{left: 10 right: 8 top: 6 bottom: 0}
-                        draw_bg +: {
-                            color: #0d2431
-                            color_hover: #122e3d
-                            color_focus: #0b1d2b
-                            color_empty: #0d2431
-                            border_color: #203d4c
-                            border_color_hover: #2d5663
-                            border_color_focus: #55d9cb
-                            border_color_empty: #203d4c
-                            border_radius: theme.radius_s
-                        }
-                        draw_text +: {
-                            color: #d2e0e3
-                            color_empty: #849aa3
-                            text_style: theme.font_body_s
-                        }
                     }
-                    ops_outcome_all := mod.widgets.OperationsToggle{text: "All checks"}
-                    ops_outcome_failures := mod.widgets.OperationsToggle{text: "Failed or partial"}
-                    ops_stale := mod.widgets.OperationsToggle{text: "Older than 7 days"}
+                    RoundedView{
+                        width: Fit height: Fit
+                        flow: Right spacing: 3
+                        padding: Inset{left: 3 right: 3 top: 3 bottom: 3}
+                        draw_bg.color: mod.tokens.surface
+                        draw_bg.border_color: mod.tokens.border
+                        draw_bg.border_radius: theme.radius_s
+                        ops_outcome_all := mod.widgets.OperationsToggle{text: "All checks"}
+                        ops_outcome_failures := mod.widgets.OperationsToggle{text: "Failed or partial"}
+                        ops_stale := mod.widgets.OperationsToggle{text: "Older than 7 days"}
+                    }
                 }
                 View{
                     width: Fill height: 23
                     flow: Right spacing: 12
                     padding: Inset{left: 13 right: 12}
-                    Label{width: Fill height: Fit text: "API CHECK / SWEEP" draw_text.color: #78919a draw_text.text_style: theme.font_bold{font_size: theme.type_label_s_size}}
-                    Label{width: 108 height: Fit text: "OUTCOME / AGE" draw_text.color: #78919a draw_text.text_style: theme.font_bold{font_size: theme.type_label_s_size}}
+                    Label{width: Fill height: Fit text: "API CHECK / SWEEP" draw_text.color: mod.tokens.text_faint draw_text.text_style: theme.font_bold{font_size: theme.type_label_s_size}}
+                    Label{width: 108 height: Fit text: "OUTCOME / AGE" draw_text.color: mod.tokens.text_faint draw_text.text_style: theme.font_bold{font_size: theme.type_label_s_size}}
                     Label{width: 94 height: Fit text: ""}
                 }
                 queue := PortalList{
@@ -373,39 +397,39 @@ script_mod! {
                 width: 290 height: Fill
                 flow: Down spacing: 6
                 padding: Inset{left: 16 right: 16 top: 12 bottom: 8}
-                draw_bg.color: #0d202d
-                draw_bg.border_color: #1d3947
+                draw_bg.color: mod.tokens.surface
+                draw_bg.border_color: mod.tokens.surface_hover
                 draw_bg.border_radius: theme.radius_s
                 Label{
                     width: Fill height: Fit text: "STORED RECORDS"
-                    draw_text.color: #83a0aa
+                    draw_text.color: mod.tokens.text_subtle
                     draw_text.text_style: theme.font_bold{font_size: theme.type_label_s_size}
                 }
                 View{width: Fill height: Fit flow: Right
-                    Label{width: Fill height: Fit text: "All records" draw_text.color: #a0b5bc draw_text.text_style: theme.font_body_s}
-                    ops_resources := Label{width: Fit height: Fit text: "—" draw_text.color: #eff6f5 draw_text.text_style: theme.font_bold}
+                    Label{width: Fill height: Fit text: "All records" draw_text.color: mod.tokens.text_muted draw_text.text_style: theme.font_body_s}
+                    ops_resources := Label{width: Fit height: Fit text: "—" draw_text.color: mod.tokens.text draw_text.text_style: theme.font_bold}
                 }
                 View{width: Fill height: Fit flow: Right
-                    Label{width: Fill height: Fit text: "Accounts / regions" draw_text.color: #a0b5bc draw_text.text_style: theme.font_body_s}
-                    ops_accounts_regions := Label{width: Fit height: Fit text: "— / —" draw_text.color: #eff6f5 draw_text.text_style: theme.font_bold}
+                    Label{width: Fill height: Fit text: "Accounts / regions" draw_text.color: mod.tokens.text_muted draw_text.text_style: theme.font_body_s}
+                    ops_accounts_regions := Label{width: Fit height: Fit text: "— / —" draw_text.color: mod.tokens.text draw_text.text_style: theme.font_bold}
                 }
-                SolidView{width: Fill height: 1 draw_bg.color: #203a47}
+                SolidView{width: Fill height: 1 draw_bg.color: mod.tokens.surface_hover}
                 Label{
                     width: Fill height: Fit text: "RELATIONSHIP MODEL"
-                    draw_text.color: #83a0aa
+                    draw_text.color: mod.tokens.text_subtle
                     draw_text.text_style: theme.font_bold{font_size: theme.type_label_s_size}
                 }
                 View{width: Fill height: Fit flow: Right
-                    Label{width: Fill height: Fit text: "Relationships" draw_text.color: #a0b5bc draw_text.text_style: theme.font_body_s}
-                    ops_edges := Label{width: Fit height: Fit text: "—" draw_text.color: #eff6f5 draw_text.text_style: theme.font_bold}
+                    Label{width: Fill height: Fit text: "Relationships" draw_text.color: mod.tokens.text_muted draw_text.text_style: theme.font_body_s}
+                    ops_edges := Label{width: Fit height: Fit text: "—" draw_text.color: mod.tokens.text draw_text.text_style: theme.font_bold}
                 }
                 View{width: Fill height: Fit flow: Right
-                    Label{width: Fill height: Fit text: "Connected records" draw_text.color: #a0b5bc draw_text.text_style: theme.font_body_s}
-                    ops_connected := Label{width: Fit height: Fit text: "—" draw_text.color: #eff6f5 draw_text.text_style: theme.font_bold}
+                    Label{width: Fill height: Fit text: "Connected records" draw_text.color: mod.tokens.text_muted draw_text.text_style: theme.font_body_s}
+                    ops_connected := Label{width: Fit height: Fit text: "—" draw_text.color: mod.tokens.text draw_text.text_style: theme.font_bold}
                 }
                 View{width: Fill height: Fit flow: Right
-                    Label{width: Fill height: Fit text: "Isolated records" draw_text.color: #a0b5bc draw_text.text_style: theme.font_body_s}
-                    ops_isolated := Label{width: Fit height: Fit text: "—" draw_text.color: #eff6f5 draw_text.text_style: theme.font_bold}
+                    Label{width: Fill height: Fit text: "Isolated records" draw_text.color: mod.tokens.text_muted draw_text.text_style: theme.font_body_s}
+                    ops_isolated := Label{width: Fit height: Fit text: "—" draw_text.color: mod.tokens.text draw_text.text_style: theme.font_bold}
                 }
             }
         }

@@ -1,0 +1,35 @@
+# Ontology schema map over fixture.sql + ontology.sql: one node per kind, one edge per relation type.
+wait_frame
+wait_gpu
+expect_text path=table_status "2,986 deployed"
+click path=ontology_tab
+sleep_frames 240
+expect_text path=ontology_status "41 kinds · 78 relationship types · 8,823 relationships scanned"
+sleep_frames 30
+snapshot ontology-schema
+click path=ontology_find
+text "Subnet"
+sleep_frames 60
+expect_text path=ontology_find_count "1 of 1"
+click path=ontology_fit
+sleep_frames 60
+snapshot ontology-schema-kind
+resize 955 600
+sleep_frames 120
+snapshot ontology-schema-compact
+resize 1440 900
+sleep_frames 60
+click path=ontology_explore_0
+sleep_frames 120
+expect_text path=explore_status "15 resources · 25 relationships · 1 expanded · 17 loaded"
+expect_text path=inventory_workspace_title "Relationships"
+expect_text path=detail_name "checkout-private-3"
+snapshot ontology-explorer-from-schema
+click path=ontology_tab
+sleep_frames 120
+click path=ontology_relation_row_0
+sleep_frames 60
+snapshot ontology-schema-relation
+resize 960 600
+sleep_frames 60
+snapshot ontology-schema-compact

@@ -11,6 +11,12 @@ pub const MAX_SCALE: f32 = 4.0;
 pub const FIT_MARGIN: f32 = 24.0;
 
 pub const LABEL_MIN_SCALE: f32 = 0.45;
+/// Lowest zoom a small relationship graph is framed at, so every label stays readable.
+pub const LABEL_FIT_SCALE: f32 = 0.7;
+/// Fit floor for relationship graphs too large for [`LABEL_FIT_SCALE`]; labels still draw here.
+pub const LARGE_LABEL_FIT_SCALE: f32 = 0.6;
+/// Closest a schema grid is fitted, so its names stay readable without filling the window edge to edge.
+pub const GRID_FIT_MAX_SCALE: f32 = 1.25;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct ViewTransform {
@@ -81,8 +87,99 @@ impl ViewTransform {
         }
     }
 
+    /// [`Self::fit_within`] that zooms in no further than `max_scale`, centred on both axes.
+    pub fn fit_capped(rect: Rect, width: f32, height: f32, max_scale: f32) -> Self {
+        let Some(fit) = Self::fit_scale(rect, width, height) else {
+            return Self::default();
+        };
+        let scale = f64::from(fit.clamp(MIN_SCALE, max_scale.min(MAX_SCALE)));
+        let content = dvec2(f64::from(width) * scale, f64::from(height) * scale);
+        Self {
+            scale: f32_of(scale),
+            offset: dvec2(
+                (rect.size.x - content.x) * 0.5,
+                (rect.size.y - content.y) * 0.5,
+            ),
+        }
+    }
+
+    /// [`Self::fit_within`] at no less than [`LABEL_FIT_SCALE`]. When the content then
+    /// overflows an axis, that axis is centred on `focus` (a world point) instead.
+    pub fn label_fit(rect: Rect, width: f32, height: f32, focus: Option<(f32, f32)>) -> Self {
+        Self::label_fit_at(rect, width, height, focus, LABEL_FIT_SCALE)
+    }
+
+    /// [`Self::label_fit`] with a caller-chosen label floor.
+    pub fn label_fit_at(
+        rect: Rect,
+        width: f32,
+        height: f32,
+        focus: Option<(f32, f32)>,
+        floor: f32,
+    ) -> Self {
+        Self::label_fit_extent(rect, width, height, [0.0, 0.0, width, height], focus, floor)
+    }
+
+    /// [`Self::label_fit_at`] whose overflow pan pins the drawn `extent`
+    /// (`min x, min y, max x, max y`) rather than the layout box.
+    pub fn label_fit_extent(
+        rect: Rect,
+        width: f32,
+        height: f32,
+        extent: [f32; 4],
+        focus: Option<(f32, f32)>,
+        floor: f32,
+    ) -> Self {
+        let mut view = Self::fit_within(rect, width, height, floor);
+        let Some((focus_x, focus_y)) = focus else {
+            return view;
+        };
+        let scale = f64::from(view.scale);
+        let content = dvec2(f64::from(width) * scale, f64::from(height) * scale);
+        let inset = f64::from(FIT_MARGIN);
+        let [min_x, min_y, max_x, max_y] = extent.map(f64::from);
+        if content.x > rect.size.x {
+            view.offset.x = overflow_pan(
+                rect.size.x,
+                min_x * scale,
+                max_x * scale,
+                f64::from(focus_x) * scale,
+                inset,
+            );
+        }
+        if content.y > rect.size.y {
+            view.offset.y = overflow_pan(
+                rect.size.y,
+                min_y * scale,
+                max_y * scale,
+                f64::from(focus_y) * scale,
+                inset,
+            );
+        }
+        view
+    }
+
     /// Centre the world box `(x, y, width, height)` in `rect`, scaled to fit
     /// but never closer than `max_scale`.
+    /// [`Self::frame`] that never zooms below `floor`, so a framed box keeps its labels.
+    /// A box too large for the floor is centred on its middle instead.
+    pub fn frame_floored(rect: Rect, bounds: [f32; 4], max_scale: f32, floor: f32) -> Self {
+        let framed = Self::frame(rect, bounds, max_scale);
+        if framed.scale >= floor || bounds[2] <= 0.0 || bounds[3] <= 0.0 {
+            return framed;
+        }
+        let scale = f64::from(floor);
+        let centre_x = f64::from(bounds[0]) + f64::from(bounds[2]) * 0.5;
+        let centre_y = f64::from(bounds[1]) + f64::from(bounds[3]) * 0.5;
+        Self {
+            scale: floor,
+            offset: dvec2(
+                rect.size.x * 0.5 - centre_x * scale,
+                rect.size.y * 0.5 - centre_y * scale,
+            ),
+        }
+    }
+
     pub fn frame(rect: Rect, bounds: [f32; 4], max_scale: f32) -> Self {
         let [x, y, width, height] = bounds;
         if width <= 0.0 || height <= 0.0 || rect.size.x <= 1.0 || rect.size.y <= 1.0 {
@@ -172,10 +269,88 @@ impl ViewTransform {
     }
 }
 
+/// Offset of an overflowing axis: the graph's edge nearest the focus is pinned to
+/// the canvas edge with `inset` margin, so the focus stays visible and the rest of
+/// the graph fills the canvas. `low` and `high` are the drawn extent and `focus` the
+/// focus, all in screen pixels from the layout's origin.
+pub fn overflow_pan(canvas: f64, low: f64, high: f64, focus: f64, inset: f64) -> f64 {
+    if focus < (low + high) * 0.5 {
+        inset - low
+    } else {
+        canvas - high - inset
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::ViewTransform;
     use makepad_widgets::{Rect, dvec2};
+
+    fn screen() -> Rect {
+        Rect {
+            pos: dvec2(0.0, 0.0),
+            size: dvec2(930.0, 600.0),
+        }
+    }
+
+    #[test]
+    fn given_small_graph_when_label_fit_then_zoom_never_drops_below_label_fit_scale() {
+        let view = ViewTransform::label_fit(screen(), 1_000.0, 200.0, None);
+        assert!(view.scale >= super::LABEL_FIT_SCALE);
+    }
+
+    #[test]
+    fn given_root_on_right_half_when_overflowing_then_right_edge_pins_to_canvas() {
+        // Content 1400px on a 930px canvas; focus at 1200px is on the right half.
+        let offset = super::overflow_pan(930.0, 0.0, 1_400.0, 1_200.0, 24.0);
+        assert!((offset - (930.0 - 1_400.0 - 24.0)).abs() < 1e-9);
+    }
+
+    #[test]
+    fn given_root_on_left_half_when_overflowing_then_left_edge_pins_to_canvas() {
+        let offset = super::overflow_pan(930.0, 0.0, 1_400.0, 200.0, 24.0);
+        assert!((offset - 24.0).abs() < 1e-9);
+    }
+
+    #[test]
+    fn given_graph_that_fits_when_label_fit_then_it_is_centred() {
+        let view = ViewTransform::label_fit(screen(), 1_000.0, 200.0, Some((500.0, 100.0)));
+        let content = 1_000.0 * f64::from(view.scale);
+        assert!((view.offset.x - (930.0 - content) * 0.5).abs() < 1e-3);
+    }
+
+    #[test]
+    fn given_drawn_extent_inside_layout_when_root_on_right_then_drawn_edge_meets_canvas() {
+        // Layout 2000 wide but drawn only to 1500: the drawn right edge, not the layout, pins.
+        let offset = super::overflow_pan(930.0, 100.0, 1_050.0, 900.0, 24.0);
+        assert!((offset - (930.0 - 1_050.0 - 24.0)).abs() < 1e-9);
+    }
+
+    #[test]
+    fn given_box_too_large_for_the_floor_when_framed_floored_then_zoom_is_the_floor() {
+        let view = ViewTransform::frame_floored(screen(), [0.0, 0.0, 5_000.0, 3_000.0], 1.6, 0.6);
+        assert!((view.scale - 0.6).abs() < 1e-6);
+    }
+
+    #[test]
+    fn given_box_that_fits_above_the_floor_when_framed_floored_then_frame_is_kept() {
+        let framed = ViewTransform::frame(screen(), [0.0, 0.0, 200.0, 100.0], 1.6);
+        let view = ViewTransform::frame_floored(screen(), [0.0, 0.0, 200.0, 100.0], 1.6, 0.6);
+        assert!((view.scale - framed.scale).abs() < 1e-6);
+    }
+
+    #[test]
+    fn given_root_at_right_edge_when_label_fit_then_graph_right_edge_meets_canvas() {
+        let view = ViewTransform::label_fit(screen(), 2_000.0, 200.0, Some((1_950.0, 100.0)));
+        let content = 2_000.0 * f64::from(super::LABEL_FIT_SCALE);
+        assert!((view.offset.x + content - (930.0 - 24.0)).abs() < 1e-3);
+    }
+
+    #[test]
+    fn given_large_graph_when_fit_within_then_zoom_may_go_below_label_fit_scale() {
+        let view = ViewTransform::fit_within(screen(), 6_000.0, 3_000.0, super::MIN_SCALE);
+        assert!(view.scale < super::LABEL_FIT_SCALE);
+    }
 
     const CANVAS: Rect = Rect {
         pos: makepad_widgets::DVec2 { x: 200.0, y: 590.0 },

@@ -1,3 +1,4 @@
+use super::graph_tasks::GroupPageRequest;
 use super::{Filter, GraphNode, WorkerEvent};
 use std::sync::atomic::{AtomicU64, Ordering};
 
@@ -5,10 +6,34 @@ pub(super) const COMMAND_CAPACITY: usize = 32;
 pub(super) const EVENT_CAPACITY: usize = 64;
 
 pub(super) enum Command {
-    Refresh { revision: u64, filter: Filter },
-    Expand { revision: u64, node: GraphNode },
-    PageMore { revision: u64, filter: Filter },
+    Refresh {
+        revision: u64,
+        filter: Filter,
+    },
+    Expand {
+        revision: u64,
+        node: GraphNode,
+        wiring: bool,
+        /// Set for an explorer request; its answer echoes this ticket.
+        ticket: Option<u64>,
+    },
+    PageMore {
+        revision: u64,
+        filter: Filter,
+    },
+    /// One page of a neighbour group of an expanded root; shares the expansion revision.
+    Page {
+        revision: u64,
+        node: GraphNode,
+        group: GroupPageRequest,
+        ticket: u64,
+    },
     Stop,
+    /// One bounded read of stored relationships for the ontology tab.
+    Ontology {
+        revision: u64,
+        kind_counts: Vec<(String, usize)>,
+    },
 }
 
 pub(super) struct Output {
@@ -21,6 +46,8 @@ pub(super) struct Revisions {
     serial: AtomicU64,
     page: AtomicU64,
     graph: AtomicU64,
+    explore: AtomicU64,
+    ontology: AtomicU64,
 }
 
 impl Revisions {
@@ -31,9 +58,24 @@ impl Revisions {
         Ok(revision)
     }
 
+    /// A new schema read supersedes any earlier one still running.
+    pub fn ontology(&self) -> Result<u64, String> {
+        let revision = self.next()?;
+        self.ontology.store(revision, Ordering::Release);
+        Ok(revision)
+    }
+
     pub fn expand(&self) -> Result<u64, String> {
         let revision = self.next()?;
         self.graph.store(revision, Ordering::Release);
+        Ok(revision)
+    }
+
+    /// Explorer loads have their own revision: only another explorer load supersedes
+    /// them, never a refresh, a filter change or a plain selection expansion.
+    pub fn explore(&self) -> Result<u64, String> {
+        let revision = self.next()?;
+        self.explore.store(revision, Ordering::Release);
         Ok(revision)
     }
 
@@ -60,9 +102,16 @@ impl Revisions {
             | WorkerEvent::Estate { .. } => &self.page,
             WorkerEvent::GraphStatus { .. }
             | WorkerEvent::Graph { .. }
+            | WorkerEvent::ExploreAnswer { .. }
             | WorkerEvent::HarnessGraph { .. } => &self.graph,
+            WorkerEvent::Ontology { .. } => &self.ontology,
         };
         latest.load(Ordering::Acquire) == revision
+    }
+
+    /// Whether the explorer revision is still `revision`, so a load answering it is current.
+    pub fn explore_current(&self, revision: u64) -> bool {
+        self.explore.load(Ordering::Acquire) == revision
     }
 
     pub fn accepts_command(&self, command: &Command) -> bool {
@@ -70,8 +119,21 @@ impl Revisions {
             Command::Refresh { revision, .. } | Command::PageMore { revision, .. } => {
                 self.page() == *revision
             }
-            Command::Expand { revision, .. } => self.graph.load(Ordering::Acquire) == *revision,
+            Command::Expand {
+                revision, ticket, ..
+            } => {
+                let latest = if ticket.is_some() {
+                    &self.explore
+                } else {
+                    &self.graph
+                };
+                latest.load(Ordering::Acquire) == *revision
+            }
+            Command::Page { revision, .. } => self.explore.load(Ordering::Acquire) == *revision,
             Command::Stop => false,
+            Command::Ontology { revision, .. } => {
+                self.ontology.load(Ordering::Acquire) == *revision
+            }
         }
     }
 }
@@ -80,21 +142,36 @@ pub(super) fn current_events(
     outputs: impl Iterator<Item = Output>,
     revisions: &Revisions,
 ) -> Vec<WorkerEvent> {
-    let (status, graph, page, appended, estate) = outputs
+    let mut explore = Vec::new();
+    let (status, graph, page, appended, estate, ontology) = outputs
         .take(EVENT_CAPACITY)
         .filter(|output| revisions.accepts(output))
         .fold(
-            (None, None, None, None, None),
-            |(status, graph, page, appended, estate), output| match output.event {
+            (None, None, None, None, None, None),
+            |(status, graph, page, appended, estate, ontology), output| match output.event {
+                event @ WorkerEvent::ExploreAnswer { .. } => {
+                    // Every explorer answer is owed; none may be coalesced away.
+                    explore.push(event);
+                    (status, graph, page, appended, estate, ontology)
+                }
                 event @ WorkerEvent::GraphStatus { .. } => {
-                    (Some(event), graph, page, appended, estate)
+                    (Some(event), graph, page, appended, estate, ontology)
                 }
                 event @ (WorkerEvent::Graph { .. } | WorkerEvent::HarnessGraph { .. }) => {
-                    (status, Some(event), page, appended, estate)
+                    (status, Some(event), page, appended, estate, ontology)
                 }
-                event @ WorkerEvent::Snapshot { .. } => (status, graph, Some(event), None, estate),
-                event @ WorkerEvent::PageMore { .. } => (status, graph, page, Some(event), estate),
-                event @ WorkerEvent::Estate { .. } => (status, graph, page, appended, Some(event)),
+                event @ WorkerEvent::Snapshot { .. } => {
+                    (status, graph, Some(event), None, estate, ontology)
+                }
+                event @ WorkerEvent::PageMore { .. } => {
+                    (status, graph, page, Some(event), estate, ontology)
+                }
+                event @ WorkerEvent::Estate { .. } => {
+                    (status, graph, page, appended, Some(event), ontology)
+                }
+                event @ WorkerEvent::Ontology { .. } => {
+                    (status, graph, page, appended, estate, Some(event))
+                }
             },
         );
     status
@@ -103,6 +180,8 @@ pub(super) fn current_events(
         .chain(page)
         .chain(appended)
         .chain(estate)
+        .chain(ontology)
+        .chain(explore)
         .collect()
 }
 

@@ -1,4 +1,5 @@
 mod anim;
+mod edge_hit;
 mod focus;
 mod frame_harness;
 #[cfg(test)]
@@ -13,6 +14,7 @@ pub(crate) mod text_fit;
 use makepad_widgets::*;
 
 use crate::data::Graph as DataGraph;
+use crate::explore::canvas::Marks;
 
 use super::builder;
 use super::graph::{DagGraph, DagNode};
@@ -83,7 +85,7 @@ script_mod! {
     mod.widgets.DagView = set_type_default() do mod.widgets.DagViewBase{
         width: Fill
         height: Fill
-        draw_bg: mod.draw.DrawDagGrid{ color: #071522 }
+        draw_bg: mod.draw.DrawDagGrid{ color: mod.tokens.bg }
         draw_node: mod.draw.DrawDagNode{ draw_depth: 2.1 }
         draw_line: mod.draw.DrawDagLine{ draw_depth: 1.9 }
         draw_node +: { draw_depth: 2.1 }
@@ -94,6 +96,27 @@ script_mod! {
 
 #[derive(Clone, Debug, Default)]
 pub struct DagSelectAction {
+    pub id: Option<String>,
+}
+
+/// The relationship under a selected or clicked edge, as the edge card shows it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct EdgeDetail {
+    pub from: String,
+    pub to: String,
+    pub relation: String,
+    pub provenance: String,
+}
+
+/// A click on a relationship curve: the drawn edge's index, see `DagView::edge_detail`.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct DagEdgeAction {
+    pub slot: Option<usize>,
+}
+
+/// A double-click on a node: the explorer expands it or unfolds its stack.
+#[derive(Clone, Debug, Default)]
+pub struct DagOpenAction {
     pub id: Option<String>,
 }
 
@@ -140,6 +163,13 @@ pub struct DagView {
     view: ViewTransform,
     #[rust]
     selection: Option<usize>,
+    /// Index into the drawn edges of the selected relationship, if any. Derived from
+    /// `selected_key` after every graph rebuild.
+    #[rust]
+    selected_edge: Option<usize>,
+    /// The selected relationship's identity, which survives rebuilds that move its slot.
+    #[rust]
+    selected_key: Option<edge_hit::EdgeKey>,
     #[rust]
     hover: Option<usize>,
     #[rust]
@@ -148,6 +178,8 @@ pub struct DagView {
     rect: Rect,
     #[rust]
     needs_fit: bool,
+    /// The node a framing without a selection centres on (the explorer's root).
+    framing_anchor: Option<usize>,
     #[rust]
     camera: Camera,
     #[rust]
@@ -179,6 +211,15 @@ pub struct DagView {
     /// that flow has ended.
     #[rust]
     burst_age: Option<f64>,
+    /// Explorer marks painted on top of the nodes: expanded, pinned, folded counts.
+    #[rust]
+    marks: Marks,
+    /// The edge drawn at full strength and labelled, as `(from, to)` node indices.
+    #[rust]
+    highlight_pair: Option<(usize, usize)>,
+    /// Nodes drawn with a ring, as a find marks them; empty when none.
+    #[rust]
+    marked: Vec<bool>,
 }
 
 #[derive(Script, ScriptHook, Debug)]
@@ -258,6 +299,24 @@ impl DagView {
         self.apply_dag(cx, dag, mode);
     }
 
+    /// The explorer's drawn graph. `keep_camera` leaves the view where it is
+    /// after a merge; a new seed reframes the graph.
+    pub fn set_explored(
+        &mut self,
+        cx: &mut Cx,
+        source: &DataGraph,
+        marks: Marks,
+        keep_camera: bool,
+    ) {
+        self.apply_dag_with(
+            cx,
+            builder::from_relationship_graph(source),
+            Presentation::Relationships,
+            marks,
+            keep_camera,
+        );
+    }
+
     pub fn set_graph(&mut self, cx: &mut Cx, source: &DataGraph) {
         if builder::relationship_first(source) {
             self.apply_dag(
@@ -285,7 +344,10 @@ impl DagView {
     }
 
     pub fn set_dag(&mut self, cx: &mut Cx, graph: DagGraph) {
-        let mode = if graph.edges().iter().any(|edge| edge.layout && edge.overlay) {
+        // A grid map (the schema) draws its relation labels like a relationship map.
+        let mode = if graph.grid_layout()
+            || graph.edges().iter().any(|edge| edge.layout && edge.overlay)
+        {
             Presentation::Relationships
         } else {
             Presentation::Hierarchy
@@ -294,10 +356,23 @@ impl DagView {
     }
 
     fn apply_dag(&mut self, cx: &mut Cx, graph: DagGraph, mode: Presentation) {
-        if self.presentation == mode && self.graph == graph {
+        self.apply_dag_with(cx, graph, mode, Marks::default(), false);
+    }
+
+    fn apply_dag_with(
+        &mut self,
+        cx: &mut Cx,
+        graph: DagGraph,
+        mode: Presentation,
+        marks: Marks,
+        keep_camera: bool,
+    ) {
+        if self.presentation == mode && self.graph == graph && self.marks == marks {
             return;
         }
         self.presentation = mode;
+        self.marks = marks;
+        self.framing_anchor = None;
         self.relationship_labels = if mode.relationships() {
             relation_labels(&graph, &vec![true; graph.nodes().len()])
         } else {
@@ -307,12 +382,17 @@ impl DagView {
             && !self.needs_fit
             && self.rect.size.x >= 1.0
             && self.dag.node_count() > 0;
-        self.dag = if self.presentation.relationships() {
+        self.dag = if graph.grid_layout() {
+            DagLayout::grid(&graph)
+        } else if self.presentation.relationships() {
             DagLayout::compute_relationship(&graph)
         } else {
             DagLayout::compute(&graph)
         };
         self.graph = graph;
+        self.resolve_selected_edge();
+        self.highlight_pair = None;
+        self.marked.clear();
         self.selection = None;
         self.burst_age = None;
         self.hover = None;
@@ -326,7 +406,9 @@ impl DagView {
         } else {
             self.resolve_focus();
         }
-        if reframe && self.dag.node_count() > 0 {
+        if keep_camera && reframe && self.dag.node_count() > 0 {
+            // A merge keeps the camera; the layout moved, the view did not.
+        } else if reframe && self.dag.node_count() > 0 {
             self.glide_home(cx);
         } else {
             self.camera.stop();
@@ -342,6 +424,79 @@ impl DagView {
 
     pub fn selected_id(&self) -> Option<&str> {
         self.selected_node().map(DagNode::id)
+    }
+
+    /// The selected relationship's drawn index.
+    pub fn selected_edge(&self) -> Option<usize> {
+        self.selected_edge
+    }
+
+    /// Selects or clears a relationship; redraws only when it changes.
+    pub fn select_edge(&mut self, cx: &mut Cx, slot: Option<usize>) {
+        self.selected_key = slot.and_then(|slot| self.edge_key(slot));
+        if self.selected_edge != slot {
+            self.selected_edge = slot;
+            self.redraw(cx);
+        }
+    }
+
+    /// Re-finds the selected relationship in the rebuilt graph. When it is no longer
+    /// drawn, the selection goes with it.
+    fn resolve_selected_edge(&mut self) {
+        let Some(key) = self.selected_key.clone() else {
+            self.selected_edge = None;
+            return;
+        };
+        let slots: Vec<Option<edge_hit::EdgeKey>> = (0..self.dag.edges().len())
+            .map(|slot| self.edge_key(slot))
+            .collect();
+        match edge_hit::find_edge(&slots, &key) {
+            Some(slot) => self.selected_edge = Some(slot),
+            None => {
+                self.selected_edge = None;
+                self.selected_key = None;
+            }
+        }
+    }
+
+    /// The identity of the drawn edge `slot`.
+    fn edge_key(&self, slot: usize) -> Option<edge_hit::EdgeKey> {
+        let layout = self.dag.edges().get(slot)?;
+        let edge = self.graph.edges().get(layout.source)?;
+        Some(edge_hit::EdgeKey {
+            from: self.graph.node(edge.from)?.id().to_owned(),
+            to: self.graph.node(edge.to)?.id().to_owned(),
+            relation: edge.relation.clone(),
+        })
+    }
+
+    /// Endpoints, relation and provenance of the drawn edge `slot`.
+    pub fn edge_detail(&self, slot: usize) -> Option<EdgeDetail> {
+        let key = self.edge_key(slot)?;
+        let layout = self.dag.edges().get(slot)?;
+        let provenance = self.graph.edges().get(layout.source)?.provenance.clone();
+        Some(EdgeDetail {
+            from: key.from,
+            to: key.to,
+            relation: key.relation,
+            provenance,
+        })
+    }
+
+    /// The drawn edge under the window point `abs`, within six pixels of its curve.
+    pub fn edge_at(&self, abs: DVec2) -> Option<usize> {
+        let mut curves = Vec::new();
+        let mut slots = Vec::new();
+        for (slot, edge) in self.dag.edges().iter().enumerate() {
+            let (Some(from), Some(to)) = (self.dag.rect(edge.from), self.dag.rect(edge.to)) else {
+                continue;
+            };
+            // The anchors are already in window coordinates, as the painter draws them.
+            let (start, end, _, bend) = self.edge_anchors(from, to);
+            curves.push(edge_hit::curve(start, end, bend));
+            slots.push(slot);
+        }
+        edge_hit::nearest_edge(abs, &curves, 6.0).and_then(|index| slots.get(index).copied())
     }
 
     pub fn select_id(&mut self, cx: &mut Cx, id: &str) -> bool {
@@ -361,6 +516,28 @@ impl DagView {
     pub fn clear_selection(&mut self, cx: &mut Cx) {
         if self.selection.take().is_some() {
             self.flow_changed(cx);
+            self.redraw(cx);
+        }
+    }
+
+    /// Draws the edge between two node indices at full strength, with its label.
+    pub fn set_highlight_pair(&mut self, cx: &mut Cx, pair: Option<(usize, usize)>) {
+        if self.highlight_pair != pair {
+            self.highlight_pair = pair;
+            self.redraw(cx);
+        }
+    }
+
+    /// Rings the nodes at `indices`; an empty slice clears the rings.
+    pub fn set_marked(&mut self, cx: &mut Cx, indices: &[usize]) {
+        let mut marked = vec![false; self.graph.nodes().len()];
+        for &index in indices {
+            if let Some(slot) = marked.get_mut(index) {
+                *slot = true;
+            }
+        }
+        if self.marked != marked {
+            self.marked = marked;
             self.redraw(cx);
         }
     }
@@ -431,7 +608,10 @@ impl Widget for DagView {
     fn draw_walk(&mut self, cx: &mut Cx2d, _scope: &mut Scope, walk: Walk) -> DrawStep {
         let previous_rect = self.rect;
         let next_rect = cx.walk_turtle(walk);
-        if self.presentation == Presentation::Evidence
+        // Evidence and grid maps keep their whole-graph framing on resize.
+        let refit_on_resize =
+            self.presentation == Presentation::Evidence || self.graph.grid_layout();
+        if refit_on_resize
             && previous_rect.size != next_rect.size
             && !self.needs_fit
             && self.view == self.home_view()

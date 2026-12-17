@@ -2,6 +2,7 @@ mod estate;
 mod frame_harness;
 mod graph_tasks;
 mod lifecycle;
+mod ontology;
 pub(crate) mod projection;
 mod protocol;
 mod queries;
@@ -16,13 +17,16 @@ pub use estate::DeploymentRule;
 use crate::data::{Counts, Filter, Graph, Row};
 use cmdb_view::{Database, GraphConnection, GraphLimits};
 use estate::Deployed;
+pub use graph_tasks::GroupPageRequest;
 use graph_tasks::{GraphAccess, database_error, graph_failure};
 use inventory_read::model::GraphNode;
 use lifecycle::{Cancellation, Shutdown, shutdown_channel};
 use makepad_widgets::makepad_platform::thread::SignalToUI;
 use projection::graph_from_edges;
 use protocol::{COMMAND_CAPACITY, Command, EVENT_CAPACITY, Output, Revisions, current_events};
-use queries::{PreparedRefresh, apply_refresh, load_more, prepare_refresh, query_graph};
+use queries::{
+    PreparedRefresh, apply_refresh, load_more, prepare_refresh, query_graph, query_page,
+};
 use std::sync::Arc;
 use std::sync::mpsc::{self, Receiver, SyncSender};
 use std::thread::{self, JoinHandle};
@@ -160,6 +164,14 @@ impl Default for WorkerConfig {
     }
 }
 
+/// What an explorer request came back with: its graph, or nothing when a newer request
+/// superseded it before it could answer.
+#[derive(Debug)]
+pub enum ExploreOutcome {
+    Loaded { graph: Graph, error: Option<String> },
+    Superseded,
+}
+
 #[derive(Debug)]
 pub enum WorkerEvent {
     GraphStatus {
@@ -182,6 +194,11 @@ pub enum WorkerEvent {
         graph: Graph,
         error: Option<String>,
     },
+    /// The one answer owed to an explorer request, echoing its ticket. Never coalesced.
+    ExploreAnswer {
+        ticket: u64,
+        outcome: ExploreOutcome,
+    },
     HarnessGraph {
         graph: crate::dag::graph::DagGraph,
         resources: u64,
@@ -190,6 +207,12 @@ pub enum WorkerEvent {
     /// Every deployed resource and the relationships between them.
     Estate {
         estate: crate::data::Estate,
+        error: Option<String>,
+    },
+    /// The folded schema of stored relationships, with a few real pairs per relation.
+    Ontology {
+        model: crate::ontology::model::OntologyModel,
+        samples: Vec<crate::ontology::model::RelationSample>,
         error: Option<String>,
     },
 }
@@ -254,16 +277,67 @@ impl DataWorker {
         Ok(())
     }
 
+    #[cfg(test)]
     pub fn expand(&self, node: GraphNode) -> Result<(), String> {
+        self.expand_wired(node, false)
+    }
+
+    /// `wiring` adds the edges among the returned neighbours (PostgreSQL mode).
+    /// Only the Relationships view asks for it; a plain table selection does not.
+    pub fn expand_wired(&self, node: GraphNode, wiring: bool) -> Result<(), String> {
+        self.expand_explored(node, wiring, None)
+    }
+
+    /// Like `expand_wired`; an explorer request carries a ticket that its answer echoes.
+    pub fn expand_explored(
+        &self,
+        node: GraphNode,
+        wiring: bool,
+        ticket: Option<u64>,
+    ) -> Result<(), String> {
         let permit = self.commands.try_reserve().map_err(command_error)?;
         #[cfg(test)]
         self.check_test_command()?;
-        let revision = self.revisions.expand()?;
+        let revision = if ticket.is_some() {
+            self.revisions.explore()?
+        } else {
+            self.revisions.expand()?
+        };
         #[cfg(test)]
         self.pending_test_events
             .borrow_mut()
             .begin(revision, false)?;
-        permit.send(Command::Expand { revision, node });
+        permit.send(Command::Expand {
+            revision,
+            node,
+            wiring,
+            ticket,
+        });
+        Ok(())
+    }
+
+    /// Asks for one page of a neighbour group of an expanded root. The answer is a graph
+    /// rooted at that node, under the same revision rule as an expansion.
+    pub fn page(
+        &self,
+        node: GraphNode,
+        group: GroupPageRequest,
+        ticket: u64,
+    ) -> Result<(), String> {
+        let permit = self.commands.try_reserve().map_err(command_error)?;
+        #[cfg(test)]
+        self.check_test_command()?;
+        let revision = self.revisions.explore()?;
+        #[cfg(test)]
+        self.pending_test_events
+            .borrow_mut()
+            .begin(revision, false)?;
+        permit.send(Command::Page {
+            revision,
+            node,
+            group,
+            ticket,
+        });
         Ok(())
     }
 
@@ -271,6 +345,18 @@ impl DataWorker {
         self.revisions.expand()?;
         #[cfg(test)]
         self.pending_test_events.borrow_mut().cancel_graph();
+        Ok(())
+    }
+
+    /// Starts one bounded read of stored relationships; `kind_counts` are the
+    /// resources per kind the caller already holds.
+    pub fn ontology(&self, kind_counts: Vec<(String, usize)>) -> Result<(), String> {
+        let permit = self.commands.try_reserve().map_err(command_error)?;
+        let revision = self.revisions.ontology()?;
+        permit.send(Command::Ontology {
+            revision,
+            kind_counts,
+        });
         Ok(())
     }
 

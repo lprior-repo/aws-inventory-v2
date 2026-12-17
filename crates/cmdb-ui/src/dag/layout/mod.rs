@@ -1,4 +1,5 @@
 mod adjacency;
+mod grid;
 mod order;
 mod place;
 
@@ -20,8 +21,11 @@ pub const NODE_H: f32 = 32.0;
 pub const H_GAP: f32 = 72.0;
 pub const V_GAP: f32 = 8.0;
 pub const PADDING: f32 = 20.0;
-const RELATIONSHIP_H_GAP: f32 = 248.0;
+// Column pitch is NODE_W + this gap: 90 gives 250px, so five layers fit 930px at 0.7.
+const RELATIONSHIP_H_GAP: f32 = 90.0;
 const RELATIONSHIP_V_GAP: f32 = 24.0;
+pub(crate) const WRAP_ROWS: usize = 14;
+const SUB_COLUMN_GAP: f32 = 24.0;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct LayoutRect {
@@ -62,6 +66,8 @@ pub struct LayoutEdge {
     pub to: usize,
     pub back: bool,
     pub overlay: bool,
+    /// Index of this edge in the graph's edge list.
+    pub source: usize,
 }
 
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -232,6 +238,7 @@ fn collect_edges(graph: &DagGraph, node_count: usize, kept: &[bool]) -> (Vec<Lay
                 to: edge.to,
                 back: !keep,
                 overlay: edge.overlay,
+                source: index,
             });
         }
     }

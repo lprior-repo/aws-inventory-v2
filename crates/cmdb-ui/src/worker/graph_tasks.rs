@@ -1,6 +1,7 @@
 use super::*;
-use inventory_read::model::GraphEdge;
-use std::collections::HashSet;
+use crate::data::GroupTotal;
+use inventory_read::model::{EdgeDirection, FRONTIER_BATCH, GraphEdge};
+use std::collections::{BTreeMap, HashSet};
 
 enum GraphConfig {
     Postgres,
@@ -12,6 +13,8 @@ pub(super) struct GraphAccess {
     config: GraphConfig,
     state: Result<GraphSession, GraphFailure>,
     last_node: Option<GraphNode>,
+    /// Whether the last expansion asked for the wiring pass; a refresh repeats it.
+    last_wiring: bool,
     limits: GraphLimits,
 }
 
@@ -65,6 +68,7 @@ impl GraphAccess {
             config,
             state,
             last_node: None,
+            last_wiring: false,
             limits,
         }
     }
@@ -105,29 +109,37 @@ impl GraphAccess {
     pub(super) async fn refresh_with_database(&mut self, database: &Database) -> WorkerEvent {
         self.reconnect();
         if let Some(node) = self.last_node.take() {
-            return self.expand_inner(Some(database), node).await;
+            let wiring = self.last_wiring;
+            return self.expand_inner(Some(database), node, wiring).await;
         }
         self.status()
     }
 
     #[cfg(test)]
     pub async fn expand(&mut self, node: GraphNode) -> WorkerEvent {
-        self.expand_inner(None, node).await
+        self.expand_inner(None, node, false).await
     }
 
     pub(super) async fn expand_with_database(
         &mut self,
         database: &Database,
         node: GraphNode,
+        wiring: bool,
     ) -> WorkerEvent {
-        self.expand_inner(Some(database), node).await
+        self.expand_inner(Some(database), node, wiring).await
     }
 
-    async fn expand_inner(&mut self, database: Option<&Database>, node: GraphNode) -> WorkerEvent {
+    async fn expand_inner(
+        &mut self,
+        database: Option<&Database>,
+        node: GraphNode,
+        wiring: bool,
+    ) -> WorkerEvent {
         if self.state.is_err() {
             self.reconnect();
         }
         self.last_node = Some(node.clone());
+        self.last_wiring = wiring;
         let session = match &self.state {
             Ok(session) => session,
             Err(failure) => return scoped_graph_failure(&node, failure.error.clone()),
@@ -142,7 +154,7 @@ impl GraphAccess {
                 };
                 let result = tokio::time::timeout(
                     Duration::from_secs(8),
-                    postgres_neighborhood(database, &node, self.limits),
+                    postgres_neighborhood(database, &node, self.limits, wiring),
                 )
                 .await;
                 match result {
@@ -212,12 +224,12 @@ impl GraphAccess {
 pub(super) const POSTGRES_MAX_DEPTH: u8 = 3;
 pub(super) const POSTGRES_MAX_NODES: usize = 500;
 pub(super) const POSTGRES_MAX_EDGES: usize = 2_000;
-const POSTGRES_MAX_EDGE_SCAN_FACTOR: usize = 2;
 
 async fn postgres_neighborhood(
     database: &Database,
     root: &GraphNode,
     limits: GraphLimits,
+    wiring: bool,
 ) -> Result<Graph, String> {
     if limits.depth == 0
         || limits.depth > POSTGRES_MAX_DEPTH
@@ -234,18 +246,17 @@ async fn postgres_neighborhood(
         .await
         .map_err(|error| format!("PostgreSQL graph snapshot failed · {error}"))?;
     let result = async {
-        let endpoint_limit = limits.edges.saturating_mul(POSTGRES_MAX_EDGE_SCAN_FACTOR);
         let (outgoing, outgoing_more) = snapshot
-            .outgoing_edges_bounded(root, endpoint_limit)
+            .outgoing_edges_bounded(root, GROUP_READ_LIMIT)
             .await
             .map_err(|error| format!("PostgreSQL graph edge read failed · {error}"))?;
         let (incoming, incoming_more) = snapshot
-            .incoming_edges_bounded(root, endpoint_limit)
+            .incoming_edges_bounded(root, GROUP_READ_LIMIT)
             .await
             .map_err(|error| format!("PostgreSQL graph edge read failed · {error}"))?;
         let mut candidates = outgoing;
         candidates.extend(incoming);
-        let (selected, truncated) = select_incident_edges(
+        let (selected, totals, truncated) = select_grouped(
             candidates,
             root,
             limits.nodes,
@@ -254,6 +265,254 @@ async fn postgres_neighborhood(
         )?;
         let mut graph = graph_from_edges(root, selected)?;
         graph.truncated = truncated;
+        graph.group_totals = totals;
+        graph.group_totals_partial = outgoing_more || incoming_more;
+        graph.postgres_fallback = true;
+        super::queries::enrich_graph(&mut snapshot, &mut graph)
+            .await
+            .map_err(|error| format!("PostgreSQL graph detail read failed · {error}"))?;
+        Ok::<_, String>(graph)
+    }
+    .await;
+    let finish = snapshot.finish().await;
+    let mut graph = result?;
+    finish.map_err(|error| format!("PostgreSQL graph snapshot finish failed · {error}"))?;
+    if wiring {
+        graph.truncated |= wire_in_own_snapshot(database, &mut graph).await;
+    }
+    Ok(graph)
+}
+
+/// The wiring pass reads in its own snapshot, after the neighbourhood is complete. A
+/// failing read there aborts only this snapshot: the neighbourhood stays and is marked
+/// truncated. Returns whether the pass was cut short.
+async fn wire_in_own_snapshot(database: &Database, graph: &mut Graph) -> bool {
+    let Ok(mut snapshot) = database.snapshot().await else {
+        return true;
+    };
+    let cut = wire_neighbours(&mut snapshot, graph).await.unwrap_or(true);
+    snapshot.finish().await.ok();
+    cut
+}
+
+/// Most `edge_frontier` calls one expansion makes to wire its neighbours together.
+const WIRING_CALLS: usize = 20;
+/// Outgoing edges read per node by one wiring call.
+const WIRING_EDGE_LIMIT: usize = 100;
+
+/// Adds the edges between nodes the neighbourhood already holds: each node's
+/// outgoing edges are read in batches of `FRONTIER_BATCH`, at most `WIRING_CALLS`
+/// batches, and only edges whose both ends are in `graph` are kept. Returns whether
+/// the read was cut short by the bound or by a node's edge page.
+async fn wire_neighbours(
+    snapshot: &mut cmdb_view::DatabaseSnapshot,
+    graph: &mut Graph,
+) -> Result<bool, String> {
+    let nodes: Vec<GraphNode> = graph
+        .nodes
+        .iter()
+        .map(|row| GraphNode {
+            account: row.account.clone(),
+            region: row.region.clone(),
+            kind: row.kind.clone(),
+            id: row.id.clone(),
+        })
+        .collect();
+    let (batches, cut_short) = wiring_batches(&nodes);
+    let mut pages = Vec::new();
+    for batch in batches {
+        let page = snapshot
+            .edge_frontier(batch, WIRING_EDGE_LIMIT, EdgeDirection::Outgoing)
+            .await
+            .map_err(|error| format!("PostgreSQL graph wiring read failed · {error}"))?;
+        pages.extend(page);
+    }
+    let keys: HashSet<String> = graph.nodes.iter().map(|row| row.key.clone()).collect();
+    let (edges, page_cut) = wired_edges(&pages, &keys, &graph.edges)?;
+    graph.edges.extend(edges);
+    Ok(cut_short || page_cut)
+}
+
+/// The batches of nodes one wiring pass asks about, and whether some nodes were left out.
+fn wiring_batches(nodes: &[GraphNode]) -> (Vec<&[GraphNode]>, bool) {
+    let mut batches: Vec<&[GraphNode]> = nodes.chunks(FRONTIER_BATCH).collect();
+    let cut_short = batches.len() > WIRING_CALLS;
+    batches.truncate(WIRING_CALLS);
+    (batches, cut_short)
+}
+
+/// Keeps the pages' edges whose both ends are in `keys` and that `known` does not
+/// already hold. Returns the kept edges and whether any page was cut short.
+fn wired_edges(
+    pages: &[(Vec<GraphEdge>, bool)],
+    keys: &HashSet<String>,
+    known: &[crate::data::Edge],
+) -> Result<(Vec<crate::data::Edge>, bool), String> {
+    let mut seen: HashSet<(String, String, String)> = known
+        .iter()
+        .map(|edge| (edge.from.clone(), edge.to.clone(), edge.label.clone()))
+        .collect();
+    let mut edges = Vec::new();
+    let mut cut = false;
+    for (page, more) in pages {
+        cut |= *more;
+        for edge in page {
+            let from = projection::graph_node_key(&edge.from)?;
+            let to = projection::graph_node_key(&edge.to)?;
+            if !keys.contains(&from) || !keys.contains(&to) {
+                continue;
+            }
+            if !seen.insert((from.clone(), to.clone(), edge.relation.clone())) {
+                continue;
+            }
+            edges.push(crate::data::Edge {
+                from,
+                to,
+                label: edge.relation.clone(),
+                provenance: edge.provenance.clone(),
+            });
+        }
+    }
+    Ok((edges, cut))
+}
+
+/// Most neighbour groups one root reports; beyond that the loader flags truncation.
+const GROUP_LIMIT: usize = 200;
+/// Members per neighbour group the loader samples, in stable key order.
+pub(super) const GROUP_SAMPLE: usize = 24;
+/// Edges read per direction to count a root's groups. Beyond this the counts are partial.
+const GROUP_READ_LIMIT: usize = 4_000;
+
+/// One neighbour group: its key, and its members by neighbour key.
+type GroupMembers = (GroupKey, BTreeMap<String, GraphEdge>);
+/// A sampled neighbour: its key and the edge that reached it.
+type Sampled = (String, GraphEdge);
+/// Relation, direction and neighbour kind of a group.
+type GroupKey = (String, bool, String);
+
+/// Groups a root's incident edges by relation, direction and neighbour kind, and keeps a
+/// bounded, fair sample. Each group's first `GROUP_SAMPLE` neighbours in key order are
+/// taken round-robin across the groups, so one large group cannot starve the others
+/// before the node cap. The true counts are returned beside the sample.
+fn select_grouped(
+    candidates: Vec<GraphEdge>,
+    root: &GraphNode,
+    node_limit: usize,
+    edge_limit: usize,
+    mut truncated: bool,
+) -> Result<(Vec<GraphEdge>, Vec<GroupTotal>, bool), String> {
+    let root_key = projection::graph_node_key(root)?;
+    let mut groups: BTreeMap<GroupKey, BTreeMap<String, GraphEdge>> = BTreeMap::new();
+    for edge in candidates {
+        let (outgoing, kind, neighbor_key) = {
+            let (neighbor, outgoing) = if &edge.from == root {
+                (&edge.to, true)
+            } else if &edge.to == root {
+                (&edge.from, false)
+            } else {
+                return Err("PostgreSQL returned a non-incident graph edge".to_owned());
+            };
+            (
+                outgoing,
+                neighbor.kind.clone(),
+                projection::graph_node_key(neighbor)?,
+            )
+        };
+        if neighbor_key == root_key {
+            continue;
+        }
+        groups
+            .entry((edge.relation.clone(), outgoing, kind))
+            .or_default()
+            .entry(neighbor_key)
+            .or_insert(edge);
+    }
+    if groups.len() > GROUP_LIMIT {
+        truncated = true;
+    }
+    let kept: Vec<GroupMembers> = groups.into_iter().take(GROUP_LIMIT).collect();
+    let totals = kept
+        .iter()
+        .map(|((relation, outgoing, kind), members)| GroupTotal {
+            relation: relation.clone(),
+            outgoing: *outgoing,
+            kind: kind.clone(),
+            total: members.len(),
+        })
+        .collect();
+    let samples: Vec<Vec<Sampled>> = kept
+        .into_iter()
+        .map(|(_, members)| members.into_iter().take(GROUP_SAMPLE).collect())
+        .collect();
+
+    let mut known: HashSet<String> = HashSet::from([root_key]);
+    let mut edges = Vec::new();
+    'ranks: for rank in 0..GROUP_SAMPLE {
+        for sample in &samples {
+            let Some((neighbor_key, edge)) = sample.get(rank) else {
+                continue;
+            };
+            if !known.contains(neighbor_key) {
+                if known.len() >= node_limit {
+                    truncated = true;
+                    break 'ranks;
+                }
+                known.insert(neighbor_key.clone());
+            }
+            if edges.len() >= edge_limit {
+                truncated = true;
+                break 'ranks;
+            }
+            edges.push(edge.clone());
+        }
+    }
+    Ok((edges, totals, truncated))
+}
+
+/// Reads one page of a neighbour group in the order `select_grouped` samples it:
+/// `offset` members skipped, at most `limit` returned.
+pub(super) async fn postgres_group_page(
+    database: &Database,
+    root: &GraphNode,
+    group: &GroupPageRequest,
+) -> Result<Graph, String> {
+    root.resource_key().map_err(|error| error.to_string())?;
+    let mut snapshot = database
+        .snapshot()
+        .await
+        .map_err(|error| format!("PostgreSQL graph snapshot failed · {error}"))?;
+    let result = async {
+        let (candidates, more) = if group.outgoing {
+            snapshot
+                .outgoing_edges_bounded(root, GROUP_READ_LIMIT)
+                .await
+        } else {
+            snapshot
+                .incoming_edges_bounded(root, GROUP_READ_LIMIT)
+                .await
+        }
+        .map_err(|error| format!("PostgreSQL graph edge read failed · {error}"))?;
+        let mut members: BTreeMap<String, GraphEdge> = BTreeMap::new();
+        for edge in candidates {
+            let neighbor_key = {
+                let neighbor = if group.outgoing { &edge.to } else { &edge.from };
+                if neighbor.kind != group.kind
+                    || edge.relation != group.relation
+                    || neighbor == root
+                {
+                    continue;
+                }
+                projection::graph_node_key(neighbor)?
+            };
+            members.entry(neighbor_key).or_insert(edge);
+        }
+        let selected: Vec<GraphEdge> = members
+            .into_values()
+            .skip(group.offset)
+            .take(group.limit)
+            .collect();
+        let mut graph = graph_from_edges(root, selected)?;
+        graph.truncated = more;
         graph.postgres_fallback = true;
         super::queries::enrich_graph(&mut snapshot, &mut graph)
             .await
@@ -267,67 +526,14 @@ async fn postgres_neighborhood(
     Ok(graph)
 }
 
-fn select_incident_edges(
-    mut candidates: Vec<GraphEdge>,
-    root: &GraphNode,
-    node_limit: usize,
-    edge_limit: usize,
-    mut truncated: bool,
-) -> Result<(Vec<GraphEdge>, bool), String> {
-    candidates.sort_by(|a, b| {
-        (
-            &a.from.account,
-            &a.from.region,
-            &a.from.kind,
-            &a.from.id,
-            &a.to.account,
-            &a.to.region,
-            &a.to.kind,
-            &a.to.id,
-            &a.relation,
-            &a.provenance,
-        )
-            .cmp(&(
-                &b.from.account,
-                &b.from.region,
-                &b.from.kind,
-                &b.from.id,
-                &b.to.account,
-                &b.to.region,
-                &b.to.kind,
-                &b.to.id,
-                &b.relation,
-                &b.provenance,
-            ))
-    });
-    let candidate_count = candidates.len();
-    let mut candidates = candidates.into_iter().enumerate().peekable();
-    let mut known_nodes = HashSet::from([projection::graph_node_key(root)?]);
-    let mut edges = Vec::new();
-
-    while let Some((candidate_index, edge)) = candidates.next() {
-        while candidates.next_if(|(_, next)| next == &edge).is_some() {}
-        let neighbor = if &edge.from == root {
-            &edge.to
-        } else if &edge.to == root {
-            &edge.from
-        } else {
-            return Err("PostgreSQL returned a non-incident graph edge".to_owned());
-        };
-        let neighbor_key = projection::graph_node_key(neighbor)?;
-        if !known_nodes.contains(&neighbor_key) && known_nodes.len() >= node_limit {
-            truncated = true;
-            continue;
-        }
-        known_nodes.insert(neighbor_key);
-        edges.push(edge);
-        if edges.len() >= edge_limit {
-            truncated |= candidate_index.saturating_add(1) < candidate_count;
-            break;
-        }
-    }
-
-    Ok((edges, truncated))
+/// One neighbour group page the explorer asked for; see `explore::PageRequest`.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct GroupPageRequest {
+    pub relation: String,
+    pub outgoing: bool,
+    pub kind: String,
+    pub offset: usize,
+    pub limit: usize,
 }
 
 fn graph_access_failure(error: &cmdb_view::ViewError) -> bool {
@@ -380,7 +586,7 @@ fn neighborhood_event(
     }
 }
 
-fn scoped_graph_failure(node: &GraphNode, error: String) -> WorkerEvent {
+pub(super) fn scoped_graph_failure(node: &GraphNode, error: String) -> WorkerEvent {
     match projection::graph_node_key(node) {
         Ok(root) => WorkerEvent::Graph {
             graph: Graph {
@@ -455,13 +661,12 @@ mod tests {
             reverse.clone(),
             reverse.clone(),
         ];
-        let (selected, truncated) = select_incident_edges(candidates, &root, 2, 3, false)?;
+        let (selected, _, truncated) = select_grouped(candidates, &root, 2, 3, false)?;
         assert_eq!(selected, [reverse.clone(), forward.clone()]);
         assert!(!truncated);
 
-        // The edge cap retains the original candidate index, so duplicate raw
-        // rows after the selected edge still report that the scan was cut short.
-        let (selected, truncated) = select_incident_edges(
+        // Duplicate rows are one neighbour: the edge cap is not reached, so nothing is cut.
+        let (selected, _, truncated) = select_grouped(
             vec![forward.clone(), forward.clone(), forward.clone()],
             &root,
             2,
@@ -469,9 +674,9 @@ mod tests {
             false,
         )?;
         assert_eq!(selected, [forward.clone()]);
-        assert!(truncated);
+        assert!(!truncated);
 
-        let (selected, truncated) = select_incident_edges(vec![forward], &root, 1, 2, false)?;
+        let (selected, _, truncated) = select_grouped(vec![forward], &root, 1, 2, false)?;
         assert!(selected.is_empty());
         assert!(truncated);
         Ok(())
@@ -852,5 +1057,254 @@ mod tests {
             )),
             "connection/query unavailable · graph name is invalid"
         );
+    }
+}
+
+#[cfg(test)]
+mod wiring_tests {
+    use super::*;
+
+    fn node(id: &str) -> GraphNode {
+        GraphNode {
+            account: "111111111111".to_owned(),
+            region: "us-east-1".to_owned(),
+            kind: "AWS::Example::Thing".to_owned(),
+            id: id.to_owned(),
+        }
+    }
+
+    fn edge(from: &str, to: &str, relation: &str) -> GraphEdge {
+        GraphEdge {
+            from: node(from),
+            to: node(to),
+            relation: relation.to_owned(),
+            provenance: "model".to_owned(),
+        }
+    }
+
+    fn key(id: &str) -> String {
+        projection::graph_node_key(&node(id)).unwrap_or_default()
+    }
+
+    #[test]
+    fn given_three_hundred_forty_nodes_when_batched_then_twenty_calls_of_sixteen_and_a_cut() {
+        let nodes: Vec<GraphNode> = (0..340).map(|index| node(&format!("n{index}"))).collect();
+
+        let (batches, cut_short) = wiring_batches(&nodes);
+
+        assert_eq!(batches.len(), WIRING_CALLS);
+        assert!(batches.iter().all(|batch| batch.len() == FRONTIER_BATCH));
+        assert!(cut_short);
+    }
+
+    #[test]
+    fn given_a_small_neighbourhood_when_batched_then_one_call_and_no_cut() {
+        let nodes: Vec<GraphNode> = (0..5).map(|index| node(&format!("n{index}"))).collect();
+
+        let (batches, cut_short) = wiring_batches(&nodes);
+
+        assert_eq!(batches.len(), 1);
+        assert_eq!(batches.first().map(|batch| batch.len()), Some(5));
+        assert!(!cut_short);
+    }
+
+    #[test]
+    fn given_edges_inside_and_outside_the_graph_when_wired_then_only_inside_new_edges_are_kept()
+    -> Result<(), String> {
+        let keys: HashSet<String> = [key("a"), key("b")].into_iter().collect();
+        let pages = vec![(
+            vec![
+                edge("a", "b", "uses"),
+                edge("a", "c", "uses"),
+                edge("b", "a", "backs up"),
+            ],
+            false,
+        )];
+        let known = vec![crate::data::Edge {
+            from: key("a"),
+            to: key("b"),
+            label: "uses".to_owned(),
+            provenance: "model".to_owned(),
+        }];
+
+        let (edges, cut) = wired_edges(&pages, &keys, &known)?;
+
+        assert!(!cut);
+        assert_eq!(edges.len(), 1);
+        assert_eq!(
+            edges.first().map(|edge| edge.label.as_str()),
+            Some("backs up")
+        );
+        assert_eq!(
+            edges.first().map(|edge| edge.from.as_str()),
+            Some(key("b").as_str())
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn given_a_page_cut_short_when_wired_then_the_cut_is_reported() -> Result<(), String> {
+        let keys: HashSet<String> = [key("a"), key("b")].into_iter().collect();
+        let pages = vec![(vec![edge("a", "b", "uses")], true)];
+
+        let (edges, cut) = wired_edges(&pages, &keys, &[])?;
+
+        assert_eq!(edges.len(), 1);
+        assert!(cut);
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod grouped_tests {
+    use super::*;
+
+    fn node(id: &str, kind: &str) -> GraphNode {
+        GraphNode {
+            account: "111111111111".to_owned(),
+            region: "us-east-1".to_owned(),
+            kind: kind.to_owned(),
+            id: id.to_owned(),
+        }
+    }
+
+    fn out(root: &GraphNode, id: &str, kind: &str, relation: &str) -> GraphEdge {
+        GraphEdge {
+            from: root.clone(),
+            to: node(id, kind),
+            relation: relation.to_owned(),
+            provenance: "model".to_owned(),
+        }
+    }
+
+    fn root() -> GraphNode {
+        node("vpc-hub", "AWS::EC2::VPC")
+    }
+
+    #[test]
+    fn given_two_groups_when_selected_then_totals_are_true_counts_and_samples_are_capped() {
+        let root = root();
+        let mut candidates = Vec::new();
+        for index in 0..30 {
+            candidates.push(out(
+                &root,
+                &format!("subnet-{index:02}"),
+                "AWS::EC2::Subnet",
+                "IN_VPC",
+            ));
+        }
+        for index in 0..5 {
+            candidates.push(out(
+                &root,
+                &format!("sg-{index}"),
+                "AWS::EC2::SecurityGroup",
+                "IN_VPC",
+            ));
+        }
+        let (edges, totals, truncated) =
+            select_grouped(candidates, &root, 200, 500, false).expect("selected");
+        let subnet = totals
+            .iter()
+            .find(|t| t.kind == "AWS::EC2::Subnet")
+            .expect("subnet group");
+        let sg = totals
+            .iter()
+            .find(|t| t.kind == "AWS::EC2::SecurityGroup")
+            .expect("sg group");
+        assert_eq!((subnet.total, sg.total), (30, 5));
+        assert_eq!(
+            edges.len(),
+            GROUP_SAMPLE + 5,
+            "24 sampled subnets and all 5 groups"
+        );
+        assert!(!truncated);
+    }
+
+    #[test]
+    fn given_small_node_cap_when_selected_then_every_group_gets_a_share() {
+        let root = root();
+        let mut candidates = Vec::new();
+        for index in 0..30 {
+            candidates.push(out(
+                &root,
+                &format!("subnet-{index:02}"),
+                "AWS::EC2::Subnet",
+                "IN_VPC",
+            ));
+        }
+        for index in 0..3 {
+            candidates.push(out(
+                &root,
+                &format!("sg-{index}"),
+                "AWS::EC2::SecurityGroup",
+                "IN_VPC",
+            ));
+        }
+        let (edges, _, truncated) =
+            select_grouped(candidates, &root, 10, 500, false).expect("selected");
+        let sg_count = edges
+            .iter()
+            .filter(|e| e.to.kind == "AWS::EC2::SecurityGroup")
+            .count();
+        assert_eq!(
+            sg_count, 3,
+            "the small group is not starved by the large one"
+        );
+        assert!(truncated, "the node cap cut the large group");
+    }
+
+    #[test]
+    fn given_more_than_group_limit_when_selected_then_truncated_and_totals_capped() {
+        let root = root();
+        let candidates: Vec<GraphEdge> = (0..=GROUP_LIMIT)
+            .map(|index| {
+                out(
+                    &root,
+                    &format!("n{index}"),
+                    &format!("AWS::Kind::K{index:03}"),
+                    "uses",
+                )
+            })
+            .collect();
+        let (_, totals, truncated) =
+            select_grouped(candidates, &root, 1_000, 1_000, false).expect("selected");
+        assert_eq!(totals.len(), GROUP_LIMIT);
+        assert!(truncated);
+    }
+
+    #[test]
+    fn given_one_group_when_sampled_then_the_first_members_in_key_order_are_kept() {
+        let root = root();
+        let candidates: Vec<GraphEdge> = (0..30)
+            .rev()
+            .map(|index| {
+                out(
+                    &root,
+                    &format!("subnet-{index:02}"),
+                    "AWS::EC2::Subnet",
+                    "IN_VPC",
+                )
+            })
+            .collect();
+        let (edges, _, _) = select_grouped(candidates, &root, 200, 500, false).expect("selected");
+        let mut ids: Vec<String> = edges.iter().map(|edge| edge.to.id.clone()).collect();
+        ids.sort();
+        let mut by_key: Vec<(String, String)> = (0..30)
+            .map(|index| {
+                let member = node(&format!("subnet-{index:02}"), "AWS::EC2::Subnet");
+                (
+                    projection::graph_node_key(&member).unwrap_or_default(),
+                    member.id,
+                )
+            })
+            .collect();
+        by_key.sort();
+        let mut expected: Vec<String> = by_key
+            .into_iter()
+            .take(GROUP_SAMPLE)
+            .map(|(_, id)| id)
+            .collect();
+        expected.sort();
+        assert_eq!(ids, expected);
     }
 }

@@ -65,6 +65,8 @@ fn protocol_expansion(worker: &DataWorker, node: GraphNode) -> Result<Command, S
     Ok(Command::Expand {
         revision: worker.revisions.expand()?,
         node,
+        wiring: false,
+        ticket: None,
     })
 }
 
@@ -207,7 +209,7 @@ fn given_obsolete_selection_queued_before_latest_refresh_when_real_runner_drains
         let result: TestResult = (|| {
             let (mut state, _) =
                 runtime.block_on(setup(fixture.url().to_owned(), config(&fixture, &native)))?;
-            let established = runtime.block_on(query_graph(&mut state, Some(a)));
+            let established = runtime.block_on(query_graph(&mut state, Some(a), false));
             let WorkerEvent::Graph { graph, error } = established else {
                 return Err("expected established graph".into());
             };

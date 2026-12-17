@@ -29,10 +29,24 @@ pub struct Edge {
     pub provenance: String,
 }
 
+/// How many neighbours one relation, direction and kind has in the store, as
+/// the loader counted them. Empty when the backend cannot count them.
+#[derive(Clone, Debug, Default, PartialEq, Eq, PartialOrd, Ord)]
+pub struct GroupTotal {
+    pub relation: String,
+    pub outgoing: bool,
+    pub kind: String,
+    pub total: usize,
+}
+
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Graph {
     pub nodes: Vec<Row>,
     pub edges: Vec<Edge>,
+    /// Group totals for the root, when the loader counted them.
+    pub group_totals: Vec<GroupTotal>,
+    /// The totals are lower bounds: the store's edge window was reached before the end.
+    pub group_totals_partial: bool,
     pub truncated: bool,
     pub postgres_fallback: bool,
     pub tag_root: Option<String>,
@@ -355,6 +369,25 @@ impl Data {
         self.graph = Graph::default();
         self.graph_error = None;
         true
+    }
+
+    /// Selects `row` but keeps the loaded graph: the explorer draws its own
+    /// accumulated graph, so a plain click in it must not drop the last load.
+    pub fn select_row_keeping_graph(&mut self, row: Row) -> bool {
+        if self
+            .selected
+            .as_ref()
+            .is_some_and(|selected| selected.key == row.key)
+        {
+            return false;
+        }
+        self.selected = Some(row);
+        true
+    }
+
+    /// Clears the selection and keeps the loaded graph.
+    pub fn deselect_keeping_graph(&mut self) -> bool {
+        self.selected.take().is_some()
     }
 
     pub fn clear_selection(&mut self) -> bool {

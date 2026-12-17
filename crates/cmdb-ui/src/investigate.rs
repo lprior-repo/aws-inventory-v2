@@ -21,6 +21,26 @@ const TREE_NAME_COLUMN: f64 = 242.0;
 
 mod ui;
 pub use ui::script_mod;
+/// The tone of the record status line: a ready state, a pending one, a limit that still
+/// leaves the record usable, or a failure.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum StatusRole {
+    Success,
+    Info,
+    Warning,
+    Danger,
+}
+
+/// The tone of the record status line for a panel state.
+fn status_role(state: PanelState) -> StatusRole {
+    match state {
+        PanelState::Ready => StatusRole::Success,
+        PanelState::Empty | PanelState::Loading => StatusRole::Info,
+        PanelState::Oversized => StatusRole::Warning,
+        PanelState::Missing | PanelState::Failed => StatusRole::Danger,
+    }
+}
+
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(super) enum PanelState {
     #[default]
@@ -54,12 +74,19 @@ pub struct InvestigationPanel {
     baseline_delta_text: String,
     #[rust]
     search: String,
+    /// `search` trimmed and lowercased, kept current by `set_search` for the tree's hit test.
+    #[rust]
+    search_needle: String,
     #[rust]
     expanded: BTreeSet<String>,
     #[rust]
     selected_path: String,
     #[rust]
     rows: Vec<VisibleNode>,
+    /// What each row slot last painted. A row widget that is kept between draws skips its
+    /// script evaluations while its paint is unchanged.
+    #[rust]
+    painted: Vec<Option<RowPaint>>,
     #[rust]
     pinned_record: Option<InvestigationRecord>,
     #[rust]
@@ -94,9 +121,7 @@ impl InvestigationPanel {
         }
         self.node = node;
         self.baseline_delta_text = "No baseline".to_owned();
-        self.view
-            .label(cx, ids!(baseline_delta))
-            .set_text(cx, &self.baseline_delta_text);
+        self.show_baseline_delta(cx);
         self.reload(cx);
     }
 
@@ -110,7 +135,7 @@ impl InvestigationPanel {
         self.expanded.clear();
         self.selected_path = "$".to_owned();
         self.error.clear();
-        self.search.clear();
+        self.set_search(String::new());
         self.view
             .text_input(cx, ids!(record_search))
             .set_text(cx, "");
@@ -153,9 +178,7 @@ impl InvestigationPanel {
                         _ => "Metadata ready · value too large",
                     };
                     self.record = Some(record);
-                    self.view
-                        .label(cx, ids!(record_action_status))
-                        .set_text(cx, status);
+                    self.set_record_status(cx, status, status_role(self.state));
                     self.refresh_comparison();
                     self.rebuild_rows();
                 }
@@ -163,9 +186,7 @@ impl InvestigationPanel {
                     self.state = PanelState::Missing;
                     self.record = None;
                     self.rows.clear();
-                    self.view
-                        .label(cx, ids!(record_action_status))
-                        .set_text(cx, "Record not found");
+                    self.set_record_status(cx, "Record not found", status_role(self.state));
                 }
                 ReaderEvent::Failed { error, .. } => {
                     self.read_failed(cx, error);
@@ -223,9 +244,15 @@ impl InvestigationPanel {
             return;
         }
         self.baseline_delta_text = delta.to_owned();
-        self.view
-            .label(cx, ids!(baseline_delta))
-            .set_text(cx, delta);
+        self.show_baseline_delta(cx);
+    }
+
+    /// Writes the baseline line and collapses it while it is empty, so no blank band is left
+    /// in the header when there is no comparison.
+    fn show_baseline_delta(&self, cx: &mut Cx) {
+        let label = self.view.label(cx, ids!(baseline_delta));
+        label.set_text(cx, &self.baseline_delta_text);
+        label.set_visible(cx, !self.baseline_delta_text.is_empty());
     }
 
     fn read_failed(&mut self, cx: &mut Cx, error: String) {
@@ -236,9 +263,42 @@ impl InvestigationPanel {
         self.error = error;
         self.record = None;
         self.rows.clear();
+        self.set_record_status(cx, "Record unavailable", status_role(self.state));
+    }
+
+    /// Keeps the search text and its trimmed, lowercased form together.
+    fn set_search(&mut self, text: String) {
+        self.search_needle = text.trim().to_lowercase();
+        self.search = text;
+    }
+
+    /// Sets the record status message in its role's token, and shows the pill only while
+    /// there is text.
+    fn set_record_status(&self, cx: &mut Cx, text: &str, role: StatusRole) {
+        let mut label = self.view.label(cx, ids!(record_action_status));
+        label.set_text(cx, text);
+        let mut pill = self.view.view(cx, ids!(record_status_pill));
+        match role {
+            StatusRole::Success => {
+                script_apply_eval!(cx, label, { draw_text +: { color: mod.tokens.success } });
+                script_apply_eval!(cx, pill, { draw_bg +: { border_color: mod.tokens.success } });
+            }
+            StatusRole::Info => {
+                script_apply_eval!(cx, label, { draw_text +: { color: mod.tokens.info } });
+                script_apply_eval!(cx, pill, { draw_bg +: { border_color: mod.tokens.info } });
+            }
+            StatusRole::Warning => {
+                script_apply_eval!(cx, label, { draw_text +: { color: mod.tokens.warning } });
+                script_apply_eval!(cx, pill, { draw_bg +: { border_color: mod.tokens.warning } });
+            }
+            StatusRole::Danger => {
+                script_apply_eval!(cx, label, { draw_text +: { color: mod.tokens.danger } });
+                script_apply_eval!(cx, pill, { draw_bg +: { border_color: mod.tokens.danger } });
+            }
+        }
         self.view
-            .label(cx, ids!(record_action_status))
-            .set_text(cx, "Record unavailable");
+            .widget(cx, ids!(record_status_pill))
+            .set_visible(cx, !text.is_empty());
     }
 
     fn request_read(&mut self, cx: &mut Cx) {
@@ -263,9 +323,7 @@ impl InvestigationPanel {
         }
         if self.node.is_some() && self.database_url.is_some() {
             self.state = PanelState::Loading;
-            self.view
-                .label(cx, ids!(record_action_status))
-                .set_text(cx, "Loading…");
+            self.set_record_status(cx, "Loading…", status_role(self.state));
         }
     }
 
@@ -321,7 +379,7 @@ impl InvestigationPanel {
                 .text_input(cx, ids!(record_search))
                 .set_text(cx, &search);
         }
-        self.search = search;
+        self.set_search(search);
         self.selected_path = selected;
         self.rebuild_rows();
         self.sync_labels(cx);
@@ -350,42 +408,42 @@ impl InvestigationPanel {
             },
         };
         view.label(cx, ids!(record_title)).set_text(cx, title);
-        let identity = self.record.as_ref().map_or_else(
-            || "Typed PostgreSQL record · nested maps and arrays".to_owned(),
-            |record| {
-                format!(
-                    "{} · {} · {} · {}",
-                    record.kind, record.account, record.region, record.id
-                )
-            },
-        );
-        view.label(cx, ids!(record_identity))
-            .set_text(cx, &identity);
-        let lifecycle = self.record.as_ref().map_or_else(String::new, |record| {
-            format!(
-                "FIRST SEEN  {}\nLAST CHANGE  {}",
-                format_utc(record.first_seen_ms),
-                format_utc(record.last_changed_ms)
-            )
-        });
-        view.label(cx, ids!(record_lifecycle))
-            .set_text(cx, &lifecycle);
-        let facts = self.record.as_ref().map_or_else(
+        // Fact chips: one value label per chip, shown only while a record is loaded.
+        view.widget(cx, ids!(record_chips))
+            .set_visible(cx, self.record.is_some());
+        if let Some(record) = self.record.as_ref() {
+            view.label(cx, ids!(chip_kind_value))
+                .set_text(cx, &record.kind.to_string());
+            view.label(cx, ids!(chip_account_value))
+                .set_text(cx, &record.account.to_string());
+            view.label(cx, ids!(chip_region_value))
+                .set_text(cx, &record.region.to_string());
+            view.label(cx, ids!(chip_id_value))
+                .set_text(cx, &record.id.to_string());
+            view.label(cx, ids!(chip_first_value))
+                .set_text(cx, &format_utc(record.first_seen_ms));
+            view.label(cx, ids!(chip_last_value))
+                .set_text(cx, &format_utc(record.last_changed_ms));
+            view.label(cx, ids!(chip_size_value))
+                .set_text(cx, &format!("{} bytes", record.record_bytes));
+        }
+        // Limits on the record, or the load error when there is no record.
+        let notes = self.record.as_ref().map_or_else(
             || self.error.clone(),
             |record| {
-                let facts = format!("{} bytes", record.record_bytes);
-                let facts = if record.value.is_none() {
-                    format!("{facts}  ·  Value detail limited to 256 KiB")
-                } else {
-                    facts
-                };
-                match record.fields.unavailable_reason() {
-                    Some(reason) => format!("{facts}  ·  Field names unavailable: {reason}"),
-                    None => facts,
+                let mut notes = Vec::new();
+                if record.value.is_none() {
+                    notes.push("Value detail limited to 256 KiB".to_owned());
                 }
+                if let Some(reason) = record.fields.unavailable_reason() {
+                    notes.push(format!("Field names unavailable: {reason}"));
+                }
+                notes.join("  ·  ")
             },
         );
-        view.label(cx, ids!(record_facts)).set_text(cx, &facts);
+        let facts = view.label(cx, ids!(record_facts));
+        facts.set_visible(cx, !notes.is_empty());
+        facts.set_text(cx, &notes);
         view.label(cx, ids!(tree_count))
             .set_text(cx, &format!("{} visible entries", self.rows.len()));
         view.label(cx, ids!(search_status)).set_text(
@@ -473,6 +531,28 @@ impl InvestigationPanel {
         };
         view.label(cx, ids!(comparison_summary))
             .set_text(cx, &comparison);
+        // The count pills show only for a finished comparison of two values.
+        let counts = match (pinned, current) {
+            (Some(pin), Some(now))
+                if self.comparison_complete
+                    && pin.value.is_some()
+                    && now.value.is_some()
+                    && !same_identity(pin, now) =>
+            {
+                Some(difference_counts(&self.differences))
+            }
+            _ => None,
+        };
+        view.widget(cx, ids!(comparison_counts))
+            .set_visible(cx, counts.is_some());
+        if let Some([added, removed, changed]) = counts {
+            view.label(cx, ids!(pill_added))
+                .set_text(cx, &format!("{added} added"));
+            view.label(cx, ids!(pill_removed))
+                .set_text(cx, &format!("{removed} removed"));
+            view.label(cx, ids!(pill_changed))
+                .set_text(cx, &format!("{changed} changed"));
+        }
         if let Some(diff) = difference {
             let kind = match diff.kind {
                 DiffKind::Added => "Added",
@@ -531,13 +611,13 @@ impl InvestigationPanel {
             .text_input(cx, ids!(record_search))
             .changed(actions)
         {
-            self.search = text;
+            self.set_search(text);
             self.rebuild_rows();
             self.sync_labels(cx);
             self.view.redraw(cx);
         }
         if self.view.button(cx, ids!(clear_search)).clicked(actions) {
-            self.search.clear();
+            self.set_search(String::new());
             self.view
                 .text_input(cx, ids!(record_search))
                 .set_text(cx, "");
@@ -546,24 +626,23 @@ impl InvestigationPanel {
             self.view.redraw(cx);
         }
         if self.view.button(cx, ids!(copy_value)).clicked(actions) {
-            let message = if self.copy_selected_value(cx) {
-                "Field copied"
+            let (message, role) = if self.copy_selected_value(cx) {
+                ("Field copied", StatusRole::Success)
             } else {
-                "Value unavailable or too large"
+                ("Value unavailable or too large", StatusRole::Danger)
             };
-            self.view
-                .label(cx, ids!(record_action_status))
-                .set_text(cx, message);
+            self.set_record_status(cx, message, role);
         }
         if self.view.button(cx, ids!(copy_record)).clicked(actions) {
-            let message = if self.copy_full_record(cx) {
-                "Record copied"
+            let (message, role) = if self.copy_full_record(cx) {
+                ("Record copied", StatusRole::Success)
             } else {
-                "Record exceeds the 2 MiB JSON copy limit"
+                (
+                    "Record exceeds the 2 MiB JSON copy limit",
+                    StatusRole::Danger,
+                )
             };
-            self.view
-                .label(cx, ids!(record_action_status))
-                .set_text(cx, message);
+            self.set_record_status(cx, message, role);
         }
         if self.view.button(cx, ids!(pin_comparison)).clicked(actions) {
             if let Some(record) = self.record.as_ref().filter(|record| record.value.is_some()) {
@@ -572,9 +651,11 @@ impl InvestigationPanel {
                 self.sync_labels(cx);
                 self.view.redraw(cx);
             } else {
-                self.view
-                    .label(cx, ids!(record_action_status))
-                    .set_text(cx, "Load a record value before pinning");
+                self.set_record_status(
+                    cx,
+                    "Load a record value before pinning",
+                    StatusRole::Warning,
+                );
             }
         }
         if self
@@ -655,7 +736,7 @@ impl InvestigationPanel {
         self.view.redraw(cx);
     }
 
-    fn draw_rows(&self, cx: &mut Cx2d, list: &mut PortalList) {
+    fn draw_rows(&mut self, cx: &mut Cx2d, list: &mut PortalList) {
         if self.rows.is_empty() {
             list.set_item_range(cx, 0, 1);
             // PortalList keeps asking past the range until an item draws nothing.
@@ -675,45 +756,128 @@ impl InvestigationPanel {
             return;
         }
         list.set_item_range(cx, 0, self.rows.len());
+        let needle = self.search_needle.as_str();
         while let Some(index) = list.next_visible_item(cx) {
             let Some(row) = self.rows.get(index) else {
                 continue;
             };
-            let item = list.item(cx, index, id!(Row));
-            let (open, leaf) = match (row.expandable, row.expanded) {
-                (false, _) => (0.0, 1.0),
-                (true, expanded) => (if expanded { 1.0 } else { 0.0 }, 0.0),
-            };
-            let mut expand = item.button(cx, ids!(expand));
-            script_apply_eval!(cx, expand, { draw_bg +: { open: #(open) leaf: #(leaf) } });
-            // Deep paths keep a bounded indent so the label column stays readable.
-            let levels = u16::try_from(row.depth.min(TREE_MAX_INDENT_LEVELS)).unwrap_or(0);
-            let indent = f64::from(levels) * TREE_INDENT_STEP;
-            let mut tree_indent = item.view(cx, ids!(tree_indent));
-            let rails = f64::from(row.rails);
-            let last = if row.last_sibling { 1.0 } else { 0.0 };
-            script_apply_eval!(cx, tree_indent, {
-                width: #(indent)
-                draw_bg +: { rails: #(rails) last: #(last) }
-            });
-            let label_width = TREE_NAME_COLUMN - indent;
-            let mut label = item.label(cx, ids!(node_label));
-            script_apply_eval!(cx, label, { width: #(label_width) });
-            label.set_text(cx, &row.label);
+            let (item, existed) = list.item_with_existed(cx, index, id!(Row));
+            let selected = row.path == self.selected_path;
+            let hovered = self.hover == Some(index) || self.pressed == Some(index);
+            let paint = row_paint(row, search_hit(row, needle), selected, hovered);
+            // A recycled or new row widget starts from the template, so it is always painted.
+            // A kept widget already shows what this slot painted last, so it is skipped.
+            if !existed || self.painted.get(index).copied().flatten() != Some(paint) {
+                apply_row_paint(cx, &item, row.kind, paint);
+                remember_slot(&mut self.painted, index, paint);
+            }
+            item.label(cx, ids!(node_label)).set_text(cx, &row.label);
             item.label(cx, ids!(node_kind)).set_text(cx, row.kind);
             item.label(cx, ids!(node_preview))
                 .set_text(cx, &row.preview);
-            let selected = row.path == self.selected_path;
-            let hovered = self.hover == Some(index) || self.pressed == Some(index);
-            let mut head = item.view(cx, ids!(row_head));
-            if selected {
-                script_apply_eval!(cx, head, { draw_bg +: { color: #173746 } });
-            } else if hovered {
-                script_apply_eval!(cx, head, { draw_bg +: { color: #112b38 } });
-            } else {
-                script_apply_eval!(cx, head, { draw_bg +: { color: #00000000 } });
-            }
             item.draw_all_unscoped(cx);
+        }
+    }
+}
+
+/// Everything a tree row paints through script evaluations, so a row whose values are
+/// unchanged skips them. Built from the row and its state on each draw.
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct RowPaint {
+    open: f64,
+    leaf: f64,
+    indent: f64,
+    rails: f64,
+    last: f64,
+    label_width: f64,
+    search_hit: bool,
+    head: HeadTone,
+    /// The value kind, which colours the kind caption; a slot reused for another value repaints.
+    kind: &'static str,
+}
+
+/// The row's head fill: the selected row, the hovered or pressed row, or the resting face.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum HeadTone {
+    Selected,
+    Hovered,
+    Rest,
+}
+
+/// The paint values for one visible row.
+fn row_paint(row: &VisibleNode, search_hit: bool, selected: bool, hovered: bool) -> RowPaint {
+    let (open, leaf) = match (row.expandable, row.expanded) {
+        (false, _) => (0.0, 1.0),
+        (true, expanded) => (if expanded { 1.0 } else { 0.0 }, 0.0),
+    };
+    // Deep paths keep a bounded indent so the label column stays readable.
+    let levels = u16::try_from(row.depth.min(TREE_MAX_INDENT_LEVELS)).unwrap_or(0);
+    let indent = f64::from(levels) * TREE_INDENT_STEP;
+    let head = if selected {
+        HeadTone::Selected
+    } else if hovered {
+        HeadTone::Hovered
+    } else {
+        HeadTone::Rest
+    };
+    RowPaint {
+        open,
+        leaf,
+        indent,
+        rails: f64::from(row.rails),
+        last: if row.last_sibling { 1.0 } else { 0.0 },
+        label_width: TREE_NAME_COLUMN - indent,
+        search_hit,
+        head,
+        kind: row.kind,
+    }
+}
+
+/// Stores `value` for list slot `index`, growing the record when the slot is new. A list
+/// keeps a row widget between draws, so a slot's record says what that widget shows.
+pub fn remember_slot<T: Copy>(slots: &mut Vec<Option<T>>, index: usize, value: T) {
+    if slots.len() <= index {
+        slots.resize(index.saturating_add(1), None);
+    }
+    if let Some(slot) = slots.get_mut(index) {
+        *slot = Some(value);
+    }
+}
+
+/// Applies `paint` and the row's kind colour to one tree row widget.
+fn apply_row_paint(cx: &mut Cx, item: &WidgetRef, kind: &str, paint: RowPaint) {
+    let open = paint.open;
+    let leaf = paint.leaf;
+    let mut expand = item.button(cx, ids!(expand));
+    script_apply_eval!(cx, expand, { draw_bg +: { open: #(open) leaf: #(leaf) } });
+    let indent = paint.indent;
+    let rails = paint.rails;
+    let last = paint.last;
+    let mut tree_indent = item.view(cx, ids!(tree_indent));
+    script_apply_eval!(cx, tree_indent, {
+        width: #(indent)
+        draw_bg +: { rails: #(rails) last: #(last) }
+    });
+    let label_width = paint.label_width;
+    let mut label = item.label(cx, ids!(node_label));
+    script_apply_eval!(cx, label, { width: #(label_width) });
+    // Rows the search matches take the accent colour; the rest keep the label colour.
+    if paint.search_hit {
+        script_apply_eval!(cx, label, { draw_text +: { color: mod.tokens.accent } });
+    } else {
+        script_apply_eval!(cx, label, { draw_text +: { color: mod.tokens.text_bright } });
+    }
+    style_value_kind(cx, item.label(cx, ids!(node_kind)), kind);
+    let mut head = item.view(cx, ids!(row_head));
+    match paint.head {
+        HeadTone::Selected => {
+            script_apply_eval!(cx, head, { draw_bg +: { color: #173746 } });
+        }
+        HeadTone::Hovered => {
+            script_apply_eval!(cx, head, { draw_bg +: { color: #112b38 } });
+        }
+        HeadTone::Rest => {
+            script_apply_eval!(cx, head, { draw_bg +: { color: mod.tokens.transparent } });
         }
     }
 }
@@ -741,6 +905,58 @@ impl Widget for InvestigationPanel {
             self.poll(cx);
         }
     }
+}
+
+/// Added, removed and changed counts of a comparison, in that order.
+fn difference_counts(differences: &[FieldDiff]) -> [usize; 3] {
+    let count = |kind: DiffKind| differences.iter().filter(|diff| diff.kind == kind).count();
+    [
+        count(DiffKind::Added),
+        count(DiffKind::Removed),
+        count(DiffKind::Changed),
+    ]
+}
+
+/// Paints a value's kind in the structure tree: one quiet app token per kind, so the column
+/// reads as type badges. Kinds not listed (for example `string`) take the info token.
+fn style_value_kind(cx: &mut Cx, mut kind: LabelRef, value_kind: &str) {
+    match value_kind {
+        // A tree limit (display or path bound) is a warning, not an ordinary kind.
+        "limit" => {
+            script_apply_eval!(cx, kind, { draw_text +: { color: mod.tokens.warning } });
+        }
+        "object" => {
+            script_apply_eval!(cx, kind, { draw_text +: { color: mod.tokens.accent } });
+        }
+        "array" => {
+            script_apply_eval!(cx, kind, { draw_text +: { color: mod.tokens.hue_5 } });
+        }
+        "number" => {
+            script_apply_eval!(cx, kind, { draw_text +: { color: mod.tokens.hue_2 } });
+        }
+        "boolean" => {
+            script_apply_eval!(cx, kind, { draw_text +: { color: mod.tokens.hue_3 } });
+        }
+        "null" => {
+            script_apply_eval!(cx, kind, { draw_text +: { color: mod.tokens.hue_neutral } });
+        }
+        _ => {
+            script_apply_eval!(cx, kind, { draw_text +: { color: mod.tokens.info } });
+        }
+    }
+}
+
+/// Whether a visible row matches the search, in the same fields the tree searches.
+fn search_hit(row: &VisibleNode, needle: &str) -> bool {
+    !needle.is_empty()
+        && [
+            row.label.as_str(),
+            row.path.as_str(),
+            row.preview.as_str(),
+            row.kind,
+        ]
+        .iter()
+        .any(|field| field.to_lowercase().contains(needle))
 }
 
 /// Expands the ancestors of the difference at `path` and returns the search
@@ -778,6 +994,35 @@ fn reveal_difference(
 mod tests {
     use super::*;
     use crate::investigate::fields::FieldLabels;
+
+    #[test]
+    fn given_a_slot_reused_for_another_value_kind_when_painted_then_the_cache_key_differs() {
+        let node = |kind: &'static str| VisibleNode {
+            path: "$.a".to_owned(),
+            label: "a".to_owned(),
+            kind,
+            preview: String::new(),
+            depth: 1,
+            expandable: false,
+            expanded: false,
+            last_sibling: true,
+            rails: 0,
+        };
+        let text = row_paint(&node("string"), false, false, false);
+        let number = row_paint(&node("number"), false, false, false);
+        assert_ne!(text, number);
+        assert_eq!(text, row_paint(&node("string"), false, false, false));
+    }
+
+    #[test]
+    fn given_a_panel_state_when_its_status_is_shown_then_the_role_follows_the_state() {
+        assert_eq!(status_role(PanelState::Ready), StatusRole::Success);
+        assert_eq!(status_role(PanelState::Loading), StatusRole::Info);
+        assert_eq!(status_role(PanelState::Empty), StatusRole::Info);
+        assert_eq!(status_role(PanelState::Oversized), StatusRole::Warning);
+        assert_eq!(status_role(PanelState::Missing), StatusRole::Danger);
+        assert_eq!(status_role(PanelState::Failed), StatusRole::Danger);
+    }
     use inventory_core::record::{Key, Value};
     use std::collections::BTreeMap;
     use std::sync::Arc;

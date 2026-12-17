@@ -6,6 +6,9 @@ click path=search_input @ 12 12
 key a ctrl
 text "i-000004"
 sleep_frames 8
+click 1300 665
+sleep_frames 60
+snapshot polish-tooltip
 click path=open_resource_graph
 sleep_frames 60
 snapshot polish-graph

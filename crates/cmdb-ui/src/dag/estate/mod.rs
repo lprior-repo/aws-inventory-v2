@@ -1,10 +1,13 @@
 //! The estate map: deployed resources as dots and one line per connected pair,
 //! laid out once per estate change and drawn with culling.
 
+pub mod chip_window;
 mod input;
 pub mod layout;
 pub mod model;
 mod paint;
+pub mod scope;
+mod tip;
 
 #[cfg(test)]
 mod tests;
@@ -20,6 +23,8 @@ use crate::dag::widget::paint_style::{
 use crate::dag::widget::{DrawDagGrid, DrawDagLine, DrawDagNode};
 use crate::data::Estate;
 
+pub use self::model::ServiceEntry;
+
 /// Screen pixels of the estate a drag or zoom always leaves visible.
 const PAN_KEEP: f64 = 64.0;
 /// Hover highlight fade-in rate (1/s), as in the relationship graph.
@@ -33,7 +38,7 @@ script_mod! {
     mod.widgets.EstateMap = set_type_default() do mod.widgets.EstateMapBase{
         width: Fill
         height: Fill
-        draw_bg: mod.draw.DrawDagGrid{ color: #071522 }
+        draw_bg: mod.draw.DrawDagGrid{ color: mod.tokens.bg }
         draw_dot: mod.draw.DrawDagNode{ draw_depth: 2.1 }
         draw_line: mod.draw.DrawDagLine{ draw_depth: 1.9 }
         draw_dot +: { draw_depth: 2.1 }
@@ -56,6 +61,19 @@ pub enum EstateState<'a> {
 pub struct EstateMapAction {
     pub key: Option<String>,
     pub open: bool,
+}
+
+/// The hover tip over a dot, for the app to show in its shared callout: `Show` carries the
+/// dot's screen box and the tip's text once the pointer has rested on it; `Hide` withdraws it
+/// on a move, zoom, leave or click.
+#[derive(Clone, Debug, Default)]
+pub enum EstateTipAction {
+    Show {
+        rect: Rect,
+        text: String,
+    },
+    #[default]
+    Hide,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -142,10 +160,27 @@ pub struct EstateMap {
     /// Every dot in label order with where its name went this frame.
     #[rust]
     labels: Vec<paint::LabelSlot>,
-    /// The legend plate over the canvas; empty when there is no legend.
-    /// Dots under it are neither labelled nor hit.
+    /// The service the map is scoped to, by name; dots and lines of other
+    /// services are dimmed. None shows every service.
     #[rust]
-    legend_rect: Rect,
+    scope: Option<String>,
+    /// The tip's state changed (hover, view, scope, click or estate): the
+    /// next frame hides it and restarts the rest clock.
+    #[rust]
+    tip_dirty: bool,
+    /// When the pointer started resting on the hovered dot, from the frame clock.
+    #[rust]
+    tip_rest_from: Option<f64>,
+    /// The tip is showing for the hovered dot.
+    #[rust]
+    tip_shown: bool,
+    /// A click on the hovered dot hid its tip; it stays hidden until the
+    /// pointer moves to another dot.
+    #[rust]
+    tip_held: bool,
+    /// The chip page the service chips show, from zero; clamped to the last page when read.
+    #[rust]
+    chip_page: usize,
 }
 
 impl EstateMap {
@@ -177,14 +212,75 @@ impl EstateMap {
         self.hover_fade = Fade::default();
         self.drag = None;
         self.selected = selected.and_then(|key| self.model.index_of(&key));
+        // A scope whose service fell out of the chips (or out of the estate) clears, so the
+        // dimming never outlives the chip the user would click to clear it.
+        self.scope = self
+            .scope
+            .take()
+            .filter(|name| scope::is_service(self.model.services(), name));
         self.camera.stop();
         self.needs_fit = true;
+        self.tip_changed(cx);
         self.redraw(cx);
         true
     }
 
     pub fn model(&self) -> &EstateModel {
         &self.model
+    }
+
+    /// Services by size, the chips' order.
+    pub fn services(&self) -> &[ServiceEntry] {
+        self.model.services()
+    }
+
+    /// The service the map is scoped to, if any.
+    pub fn scope(&self) -> Option<&str> {
+        self.scope.as_deref()
+    }
+
+    /// The chip page shown, clamped to the last page of services.
+    pub fn chip_page(&self) -> usize {
+        scope::clamp_page(self.model.services().len(), self.chip_page)
+    }
+
+    /// Show chip page `page` (clamped when read).
+    pub fn set_chip_page(&mut self, page: usize) {
+        self.chip_page = page;
+    }
+
+    /// Move the chip page to the one holding the scoped service, if there is a scope.
+    pub fn reveal_scope(&mut self) {
+        let index = self.scope.as_deref().and_then(|name| {
+            self.model
+                .services()
+                .iter()
+                .position(|service| service.name == name)
+        });
+        if let Some(index) = index {
+            self.chip_page = chip_window::page_of(index);
+        }
+    }
+
+    /// Scope the map to the service called `name`, or to every service with
+    /// `None`. A name without a service leaves the scope clear.
+    pub fn set_scope(&mut self, cx: &mut Cx, name: Option<&str>) {
+        let scope = name
+            .filter(|name| scope::is_service(self.model.services(), name))
+            .map(str::to_owned);
+        if scope == self.scope {
+            return;
+        }
+        self.scope = scope;
+        self.tip_changed(cx);
+        self.redraw(cx);
+    }
+
+    /// The rank of the scoped service, when there is one.
+    fn scope_rank(&self) -> Option<usize> {
+        self.scope
+            .as_deref()
+            .and_then(|name| self.model.rank_of_service(name))
     }
 
     pub fn selected_key(&self) -> Option<&str> {
@@ -214,6 +310,7 @@ impl EstateMap {
     pub fn fit(&mut self, cx: &mut Cx) {
         let home = self.home_view();
         self.at_home = true;
+        self.tip_changed(cx);
         if self.reduced_motion || self.map_rect.size.x < 1.0 {
             self.camera.stop();
             self.view = home;
@@ -289,13 +386,78 @@ impl EstateMap {
         }
         self.hover_fade.step(HOVER_RATE, dt);
         let fading = !self.hover_fade.settled();
+        // The clock reads the camera after this frame's step: the glide's last frame has
+        // settled, so a pointer still over a dot starts its rest now.
+        let resting = self.tip_step(cx, time, self.camera.is_active());
         if moving || flowing || fading {
             self.redraw(cx);
         }
-        if keeps_frames(flowing, self.camera.is_active() || fading) {
+        if keeps_frames(flowing, self.camera.is_active() || fading || resting) {
             self.kick(cx);
         } else {
             self.last_tick = None;
+        }
+    }
+
+    /// Note that the tip's inputs changed and ask for a frame to act on it.
+    fn tip_changed(&mut self, cx: &mut Cx) {
+        self.tip_dirty = true;
+        self.kick(cx);
+    }
+
+    /// A click on the map: the tip goes and stays down until the pointer
+    /// reaches another dot.
+    fn hold_tip(&mut self, cx: &mut Cx) {
+        self.tip_held = true;
+        self.tip_changed(cx);
+    }
+
+    /// Runs the tip's clock for one frame. A change or a move hides the tip
+    /// and restarts the rest; a rest past the delay shows it. Returns whether
+    /// the clock still needs frames.
+    fn tip_step(&mut self, cx: &mut Cx, time: f64, moving: bool) -> bool {
+        let reset = self.tip_dirty || moving;
+        if reset {
+            self.tip_dirty = false;
+            self.hide_tip(cx);
+        }
+        let resting = self.hover.is_some() && self.drag.is_none() && !moving && !self.tip_held;
+        let step = tip::rest_step(self.tip_rest_from, reset, resting, self.tip_shown, time);
+        self.tip_rest_from = step.rest_from;
+        if step.show {
+            self.show_tip(cx);
+        }
+        step.keeps_frames
+    }
+
+    /// Show the hovered dot's tip beside its screen box.
+    fn show_tip(&mut self, cx: &mut Cx) {
+        let Some(node) = self.hover else {
+            return;
+        };
+        let Some(point) = self.model.layout().point(node) else {
+            return;
+        };
+        let centre = self.view.to_screen(self.map_rect, point[0], point[1]);
+        let radius =
+            (f64::from(self.model.layout().radius(node)) * f64::from(self.view.scale)).max(2.0);
+        self.tip_shown = true;
+        cx.widget_action(
+            self.uid,
+            EstateTipAction::Show {
+                rect: Rect {
+                    pos: dvec2(centre.x - radius, centre.y - radius),
+                    size: dvec2(radius * 2.0, radius * 2.0),
+                },
+                text: self.model.tip(node).to_owned(),
+            },
+        );
+    }
+
+    fn hide_tip(&mut self, cx: &mut Cx) {
+        if self.tip_shown {
+            self.tip_shown = false;
+            cx.widget_action(self.uid, EstateTipAction::Hide);
         }
     }
 
@@ -316,6 +478,8 @@ impl EstateMap {
         if !self.apply_hover(node) {
             return;
         }
+        self.tip_held = false;
+        self.tip_changed(cx);
         cx.set_cursor(if node.is_some() {
             MouseCursor::Hand
         } else {
@@ -358,27 +522,9 @@ impl EstateMap {
         self.lit.get(node).copied().unwrap_or(false)
     }
 
-    /// Split the canvas: on a wide canvas the map frames itself right of the
-    /// legend column, though it still draws and pans across the whole
-    /// canvas under the compact legend plate. A narrower canvas gives the map
-    /// its full width and floats the legend over it; the narrowest drops it.
+    /// The map fills the canvas; the service chips sit above it in the app.
     fn split(&mut self, rect: Rect) {
-        let legend = model::legend_width(&self.model);
-        let column = if rect.size.x >= legend * 4.5 {
-            legend
-        } else {
-            0.0
-        };
-        let plate = if rect.size.x >= legend * 2.5 {
-            legend
-        } else {
-            0.0
-        };
-        self.map_rect = Rect {
-            pos: dvec2(rect.pos.x + column, rect.pos.y),
-            size: dvec2((rect.size.x - column).max(0.0), rect.size.y),
-        };
-        self.legend_rect = paint::legend_rect(rect, plate, self.model.legend().len());
+        self.map_rect = rect;
     }
 }
 
@@ -425,8 +571,10 @@ impl Widget for EstateMap {
             self.view = self.bounded(self.view.resized(previous, self.map_rect));
         }
         if refit || resized {
-            // Painting follows, so no extra redraw is needed.
+            // Painting follows, so no extra redraw is needed; a moved dot
+            // under the pointer restarts its tip.
             self.hover_at_pointer();
+            self.tip_changed(cx);
         }
         self.paint(cx);
         DrawStep::done()

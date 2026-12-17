@@ -67,9 +67,12 @@ fn graph(revision: u64, error: &str) -> Output {
 
 fn revision(command: Command) -> Result<u64, String> {
     match command {
-        Command::Refresh { revision, .. } | Command::Expand { revision, .. } => Ok(revision),
+        Command::Refresh { revision, .. }
+        | Command::Expand { revision, .. }
+        | Command::Page { revision, .. } => Ok(revision),
         Command::PageMore { .. } => Err("unexpected page-more command".to_owned()),
         Command::Stop => Err("unexpected stop command".to_owned()),
+        Command::Ontology { .. } => Err("unexpected ontology command".to_owned()),
     }
 }
 
@@ -376,6 +379,8 @@ async fn given_unconfigured_graph_when_user_refreshes_then_database_counts_stay_
         WorkerEvent::GraphStatus { error } => pending_graph = Some((Graph::default(), error)),
         WorkerEvent::HarnessGraph { .. } => harness_graphs = harness_graphs.saturating_add(1),
         WorkerEvent::Estate { .. } => {}
+        WorkerEvent::Ontology { .. } => {}
+        WorkerEvent::ExploreAnswer { .. } => {}
         WorkerEvent::PageMore { .. } => {
             unreachable!("page-more is not part of the initial snapshot")
         }

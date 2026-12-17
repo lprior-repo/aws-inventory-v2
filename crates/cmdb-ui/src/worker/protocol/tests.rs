@@ -109,3 +109,24 @@ fn returning_to_the_same_filter_does_not_append_the_old_revision() -> Result<(),
     ));
     Ok(())
 }
+
+#[test]
+fn given_refresh_and_plain_expansion_when_explorer_load_in_flight_then_its_revision_stays_current()
+-> Result<(), String> {
+    let revisions = Revisions::default();
+    let explore = revisions.explore()?;
+    let _refresh = revisions.refresh()?;
+    let _selection = revisions.expand()?;
+    assert!(revisions.explore_current(explore));
+    Ok(())
+}
+
+#[test]
+fn given_second_explorer_load_when_first_answers_then_first_is_superseded() -> Result<(), String> {
+    let revisions = Revisions::default();
+    let first = revisions.explore()?;
+    let second = revisions.explore()?;
+    assert!(!revisions.explore_current(first));
+    assert!(revisions.explore_current(second));
+    Ok(())
+}

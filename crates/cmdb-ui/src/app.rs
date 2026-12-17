@@ -2,8 +2,11 @@
 mod actions;
 #[path = "app/command_palette.rs"]
 mod command_palette;
+#[path = "app/exploration.rs"]
+mod exploration;
 #[path = "app/frame_harness.rs"]
 mod frame_harness;
+mod ontology;
 #[path = "app/requests.rs"]
 mod requests;
 #[path = "app/sql_action.rs"]
@@ -17,6 +20,7 @@ use makepad_widgets::*;
 use crate::data::Filter;
 use crate::frame_time::FrameTimeRecorder;
 use crate::table::{ChangedWithin, ResourceTable};
+use crate::tips::TipRequest;
 use crate::worker::{DataWorker, WorkerConfig, WorkerEvent};
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -29,6 +33,7 @@ enum ViewMode {
     Investigation,
     Saved,
     Overview,
+    Ontology,
 }
 
 #[derive(Script, ScriptHook)]
@@ -37,6 +42,15 @@ pub struct App {
     ui: WidgetRef,
     #[rust]
     view_mode: ViewMode,
+    /// The window's width in points at the last geometry change; 0 until one arrives.
+    #[rust]
+    window_width: f64,
+    /// The window's height in points at the last geometry change; 0 until one arrives.
+    #[rust]
+    window_height: f64,
+    /// Whether the canvas gesture hint has moved to the footer for a compact window.
+    #[rust]
+    hint_in_footer: bool,
     #[rust]
     workspace_chrome_state: Option<(ViewMode, bool, bool, bool)>,
     #[rust]
@@ -45,6 +59,22 @@ pub struct App {
     compact_inspector_open: bool,
     #[rust]
     map_focus: bool,
+    /// The explorer panel's open state; `None` follows the window width.
+    #[rust]
+    explore_panel_pref: Option<bool>,
+    /// The find box's text and the match Enter last landed on.
+    #[rust]
+    explore_find_query: String,
+    #[rust]
+    explore_find_at: Option<usize>,
+    /// The last explorer request ticket handed out.
+    #[rust]
+    explore_ticket: u64,
+    /// Whether the panel's Neighbours and Legend bodies are collapsed.
+    #[rust]
+    explore_neighbours_closed: bool,
+    #[rust]
+    explore_legend_closed: bool,
     #[rust]
     focus_search_after_draw: bool,
     #[rust]
@@ -110,6 +140,32 @@ pub struct App {
     /// Draws left to give the palette's input the keyboard after it opens.
     #[rust]
     focus_palette_attempts: u8,
+    /// The explorer's accumulated graph for the Relationships canvas.
+    #[rust]
+    explore: crate::explore::ExploreGraph,
+    /// The loads the explorer waits for, routed by root and generation.
+    #[rust]
+    explore_pending: crate::explore::pending::Pendings,
+    #[rust]
+    explore_outbox: crate::explore::pending::Outbox<exploration::Load>,
+    /// The stack the explorer has selected, by its stable id.
+    #[rust]
+    explore_stack: Option<String>,
+    /// The first answer the explorer was seeded with; Start over returns to it.
+    #[rust]
+    explore_seed: Option<crate::explore::Hood>,
+    /// Rows the explorer has seen, by key, for selection and expansion.
+    #[rust]
+    explore_rows: std::collections::BTreeMap<String, crate::data::Row>,
+    /// Set by a seed so the next draw reframes the graph instead of keeping the camera.
+    #[rust]
+    explore_reframe: bool,
+    /// The row of a seed that did not load; the Retry control seeds it again.
+    #[rust]
+    explore_failed: Option<crate::data::Row>,
+    /// The Ontology tab's schema read and its selection.
+    #[rust]
+    ontology: crate::ontology::ui::OntologyScreen,
 }
 
 impl App {
@@ -190,6 +246,9 @@ impl App {
         let graph = self.view_mode == ViewMode::Graph;
         self.sync_panes(cx);
         if graph {
+            let drawn = self.explore_drawn();
+            let reframe = std::mem::take(&mut self.explore_reframe);
+            let keep_camera = !reframe;
             let source = match self.worker_config.as_ref() {
                 Some(config) if config.graph_url.is_some() && config.graph_name.is_some() => {
                     "FalkorDB"
@@ -207,7 +266,21 @@ impl App {
                 };
                 (graph, label)
             });
-            crate::graph_view::sync(&self.ui, cx, source, overlay, self.map_direction);
+            let explored = match (&drawn, overlay.is_none()) {
+                (Some((graph, marks)), true) => Some(crate::graph_view::Explored {
+                    graph,
+                    marks,
+                    keep_camera,
+                    stack: self.explore_stack.clone(),
+                }),
+                _ => None,
+            };
+            let marks = drawn.as_ref().map(|(_, marks)| marks.clone());
+            crate::graph_view::sync(&self.ui, cx, source, overlay, self.map_direction, explored);
+            if reframe && drawn.is_some() {
+                self.focus_explore_root(cx);
+            }
+            self.sync_explore_controls(cx, marks.as_ref());
             self.ui
                 .button(cx, ids!(map_back))
                 .set_enabled(cx, !self.map_history.is_empty());
@@ -286,9 +359,13 @@ impl App {
             WorkerEvent::GraphStatus { error } => self.apply_worker_graph_status(cx, error),
             WorkerEvent::Graph { graph, error } => {
                 let successful = error.is_none();
-                if self.apply_graph_event(cx, graph, error) && successful {
+                let accepted = self.apply_graph_event(cx, graph, error);
+                if accepted && successful {
                     self.graph_access_error = None;
                 }
+            }
+            WorkerEvent::ExploreAnswer { ticket, outcome } => {
+                self.apply_explore_outcome(cx, ticket, outcome);
             }
             WorkerEvent::HarnessGraph {
                 graph,
@@ -301,6 +378,14 @@ impl App {
                 }
                 self.sync_estate_map(cx);
                 crate::chrome::sync_chrome(&self.ui, cx, self.expanded_tags.as_deref());
+                return;
+            }
+            WorkerEvent::Ontology {
+                model,
+                samples,
+                error,
+            } => {
+                self.apply_ontology_event(cx, model, samples, error);
                 return;
             }
         }
@@ -355,12 +440,42 @@ impl App {
     }
 
     fn handle_row_clicks(&mut self, cx: &mut Cx, actions: &Actions) {
+        let mut tip = None;
         let row = self
             .table(cx)
             .borrow_mut::<ResourceTable>()
-            .and_then(|mut table| table.clicked_row(cx, actions));
+            .and_then(|mut table| {
+                let row = table.clicked_row(cx, actions);
+                tip = table.take_tip();
+                row
+            });
+        if let Some(request) = tip {
+            self.apply_tip(cx, request);
+        }
         if let Some(row) = row {
             self.request_selection(cx, row);
+        }
+    }
+
+    /// Shows or hides the one shared hover tip.
+    pub(crate) fn apply_tip(&mut self, cx: &mut Cx, request: TipRequest) {
+        if let Some(mut tip) = self
+            .ui
+            .widget(cx, ids!(hover_tip))
+            .borrow_mut::<CalloutTooltip>()
+        {
+            match request {
+                TipRequest::Show { rect, text, side } => tip.show_with_options(
+                    cx,
+                    &text,
+                    rect,
+                    CalloutTooltipOptions {
+                        position: side,
+                        ..CalloutTooltipOptions::default()
+                    },
+                ),
+                TipRequest::Hide => tip.hide(cx),
+            }
         }
     }
 }

@@ -1,10 +1,11 @@
 //! Everything the estate map draws, derived once from an [`Estate`]: the
-//! layout, per-dot labels and colours, the service legend and the captions of
+//! layout, per-dot labels, tips and colours, the services by size and the captions of
 //! standalone service clusters. Painting only reads this.
 
 use std::collections::HashMap;
 
-use super::layout::{EstateLayout, MAX_ESTATE_NODES, count_f64, fnv};
+use super::layout::{EstateLayout, MAX_ESTATE_NODES, fnv};
+use super::tip::tip_text;
 use crate::age::{now_ms, recently_changed};
 use crate::data::{Estate, Row};
 
@@ -16,9 +17,12 @@ const PALETTE: [u32; 11] = [
 ];
 pub const OTHER: u32 = 0x7d8696;
 
+/// One service of the estate: its name, how many resources it holds and its dot colour.
+/// Services are ranked by count, so a service's rank is its index.
 #[derive(Clone, Debug, PartialEq)]
-pub struct LegendEntry {
-    pub text: String,
+pub struct ServiceEntry {
+    pub name: String,
+    pub count: usize,
     pub color: u32,
 }
 
@@ -27,6 +31,8 @@ pub struct Caption {
     pub text: String,
     pub x: f32,
     pub y: f32,
+    /// The service rank the standalone cluster belongs to.
+    pub rank: usize,
 }
 
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -35,10 +41,12 @@ pub struct EstateModel {
     keys: Vec<String>,
     labels: Vec<String>,
     kinds: Vec<String>,
+    tips: Vec<String>,
     colors: Vec<u32>,
+    ranks: Vec<usize>,
     recent: Vec<bool>,
     index: HashMap<String, usize>,
-    legend: Vec<LegendEntry>,
+    services: Vec<ServiceEntry>,
     captions: Vec<Caption>,
     fingerprint: u64,
 }
@@ -80,7 +88,7 @@ pub fn fingerprint(estate: &Estate) -> u64 {
 
 impl EstateModel {
     /// Model the first [`MAX_ESTATE_NODES`] rows; the layout reports the
-    /// rest as not drawn, and nothing else (legend, index, captions)
+    /// rest as not drawn, and nothing else (services, index, captions)
     /// counts them.
     pub fn build(estate: &Estate) -> Self {
         Self::build_with_fingerprint(estate, fingerprint(estate))
@@ -112,32 +120,51 @@ impl EstateModel {
             .groups()
             .iter()
             .filter_map(|group| {
-                let (name, _) = ranked.get(group.service?)?;
+                let rank = group.service?;
+                let (name, _) = ranked.get(rank)?;
                 Some(Caption {
                     text: format!("{name} · {}", group.size),
                     x: group.centre[0],
                     y: group.centre[1] + group.radius + 6.0,
+                    rank,
                 })
             })
             .collect();
+        let labels: Vec<String> = rows.iter().map(label_of).collect();
+        let kinds: Vec<String> = rows
+            .iter()
+            .map(|row| {
+                let mut kind = String::new();
+                crate::naming::write_friendly_kind(&row.kind, &mut kind);
+                kind
+            })
+            .collect();
+        let tips = rows
+            .iter()
+            .zip(labels.iter().zip(&kinds))
+            .map(|(row, (label, kind))| tip_text(label, kind, &row.account, &row.region))
+            .collect();
         Self {
             colors: service_rank.iter().map(|&rank| color_of(rank)).collect(),
+            ranks: service_rank.clone(),
             recent: rows
                 .iter()
                 .map(|row| recently_changed(now, row.last_changed_ms))
                 .collect(),
-            legend: legend(&ranked),
-            captions,
-            keys: rows.iter().map(|row| row.key.clone()).collect(),
-            labels: rows.iter().map(label_of).collect(),
-            kinds: rows
+            services: ranked
                 .iter()
-                .map(|row| {
-                    let mut kind = String::new();
-                    crate::naming::write_friendly_kind(&row.kind, &mut kind);
-                    kind
+                .enumerate()
+                .map(|(rank, (name, count))| ServiceEntry {
+                    name: name.clone(),
+                    count: *count,
+                    color: color_of(rank),
                 })
                 .collect(),
+            captions,
+            keys: rows.iter().map(|row| row.key.clone()).collect(),
+            labels,
+            kinds,
+            tips,
             index,
             fingerprint,
             layout,
@@ -177,8 +204,26 @@ impl EstateModel {
         self.index.get(key).copied()
     }
 
-    pub fn legend(&self) -> &[LegendEntry] {
-        &self.legend
+    /// The hover tip's text for `node`: name, then friendly kind, account and region.
+    pub fn tip(&self, node: usize) -> &str {
+        self.tips.get(node).map_or("", String::as_str)
+    }
+
+    /// The service rank of `node`; `usize::MAX` for a node the model does not hold.
+    pub fn rank(&self, node: usize) -> usize {
+        self.ranks.get(node).copied().unwrap_or(usize::MAX)
+    }
+
+    /// Services by size; a service's rank is its index here.
+    pub fn services(&self) -> &[ServiceEntry] {
+        &self.services
+    }
+
+    /// The rank of the service called `name`, if the estate has one.
+    pub fn rank_of_service(&self, name: &str) -> Option<usize> {
+        self.services
+            .iter()
+            .position(|service| service.name == name)
     }
 
     pub fn captions(&self) -> &[Caption] {
@@ -251,36 +296,4 @@ fn rank_services(rows: &[Row]) -> (Vec<(String, usize)>, Vec<usize>) {
         .map(|service| rank.get(service).copied().unwrap_or(usize::MAX))
         .collect();
     (ranked, service_rank)
-}
-
-fn legend(ranked: &[(String, usize)]) -> Vec<LegendEntry> {
-    let mut entries: Vec<LegendEntry> = ranked
-        .iter()
-        .take(PALETTE.len())
-        .enumerate()
-        .map(|(rank, (name, count))| LegendEntry {
-            text: format!("{name} · {count}"),
-            color: color_of(rank),
-        })
-        .collect();
-    let rest = ranked.get(PALETTE.len()..).unwrap_or_default();
-    if !rest.is_empty() {
-        let count: usize = rest.iter().map(|(_, count)| count).sum();
-        entries.push(LegendEntry {
-            text: format!("{} more services · {count}", rest.len()),
-            color: OTHER,
-        });
-    }
-    entries
-}
-
-/// World width the legend needs at the default text size (for fitting).
-pub fn legend_width(model: &EstateModel) -> f64 {
-    let longest = model
-        .legend
-        .iter()
-        .map(|entry| entry.text.chars().count())
-        .max()
-        .unwrap_or(0);
-    (count_f64(longest) * 5.6 + 44.0).clamp(0.0, 200.0)
 }

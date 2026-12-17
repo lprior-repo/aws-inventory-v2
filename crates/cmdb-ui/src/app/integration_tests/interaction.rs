@@ -129,7 +129,14 @@ fn graph_pane_sync_preserves_selection_counts_and_offline_status() -> TestResult
             };
             assert!(state.apply_graph(&mut cx, graph, None));
         }
-        crate::graph_view::sync(&app.ui, &mut cx, "PostgreSQL", None, Default::default());
+        crate::graph_view::sync(
+            &app.ui,
+            &mut cx,
+            "PostgreSQL",
+            None,
+            Default::default(),
+            None,
+        );
         let dag = app.ui.widget(&mut cx, ids!(dag));
         {
             let state = dag
@@ -154,7 +161,14 @@ fn graph_pane_sync_preserves_selection_counts_and_offline_status() -> TestResult
                 Some("fixture graph outage".into()),
             ));
         }
-        crate::graph_view::sync(&app.ui, &mut cx, "PostgreSQL", None, Default::default());
+        crate::graph_view::sync(
+            &app.ui,
+            &mut cx,
+            "PostgreSQL",
+            None,
+            Default::default(),
+            None,
+        );
         assert_eq!(
             counts.text(),
             "PostgreSQL · Graph offline · fixture graph outage"

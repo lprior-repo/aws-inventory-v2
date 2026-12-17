@@ -60,11 +60,19 @@ pub struct DagNode {
     kind: NodeKind,
     /// Changed within a week when the graph was built; drawn with a teal ring.
     recently_changed: bool,
+    /// Explicit accent for this node; `None` uses the kind's accent.
+    accent: Option<u32>,
 }
 
 impl DagNode {
     pub fn id(&self) -> &str {
         &self.id
+    }
+
+    /// Accent colour as packed `0xRRGGBB`: the explicit one when the node was
+    /// added with `add_node_styled`, otherwise the kind's.
+    pub fn accent(&self) -> u32 {
+        self.accent.unwrap_or_else(|| self.kind.accent())
     }
 
     pub fn label(&self) -> &str {
@@ -98,14 +106,58 @@ pub struct DagGraph {
     pairs: BTreeSet<(usize, usize, String, String)>,
     dropped_nodes: usize,
     dropped_edges: usize,
+    /// Place nodes in a fixed-size grid in insertion order instead of by layers.
+    grid_layout: bool,
+    /// Draw edges faint unless a node or edge is hovered or selected, and label only those.
+    quiet_edges: bool,
 }
 
 impl DagGraph {
+    /// Switches this graph to the grid placement; the default is the layered one.
+    pub fn set_grid_layout(&mut self, grid: bool) {
+        self.grid_layout = grid;
+    }
+
+    pub fn grid_layout(&self) -> bool {
+        self.grid_layout
+    }
+
+    /// Switches edges to the quiet style (faint, labelled only when hovered or selected).
+    pub fn set_quiet_edges(&mut self, quiet: bool) {
+        self.quiet_edges = quiet;
+    }
+
+    pub fn quiet_edges(&self) -> bool {
+        self.quiet_edges
+    }
+
     pub fn add_node(
         &mut self,
         kind: NodeKind,
         id: impl Into<String>,
         label: impl Into<String>,
+    ) -> Option<usize> {
+        self.insert_node(kind, id, label, None)
+    }
+
+    /// Adds a node drawn with an explicit accent (`0xRRGGBB`) instead of the
+    /// kind's. A second label line (after `\n`) is the caption under the title.
+    pub fn add_node_styled(
+        &mut self,
+        kind: NodeKind,
+        id: impl Into<String>,
+        label: impl Into<String>,
+        accent: u32,
+    ) -> Option<usize> {
+        self.insert_node(kind, id, label, Some(accent))
+    }
+
+    fn insert_node(
+        &mut self,
+        kind: NodeKind,
+        id: impl Into<String>,
+        label: impl Into<String>,
+        accent: Option<u32>,
     ) -> Option<usize> {
         let id = id.into();
         if let Some(&found) = self.index.get(id.as_str()) {
@@ -122,6 +174,7 @@ impl DagGraph {
             label: label.into(),
             kind,
             recently_changed: false,
+            accent,
         });
         Some(index)
     }
@@ -238,4 +291,24 @@ pub fn truncate_label(text: &str) -> String {
     let mut out: String = text.chars().take(keep).collect();
     out.push('…');
     out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{DagGraph, NodeKind};
+
+    #[test]
+    fn given_styled_node_when_read_then_explicit_accent_wins_and_plain_node_keeps_kind_accent() {
+        let mut graph = DagGraph::default();
+        let styled = graph.add_node_styled(NodeKind::Other, "a", "Subnet\nAWS::EC2", 0x55d9cb);
+        let plain = graph.add_node(NodeKind::Ec2, "b", "Instance");
+        let styled_accent = styled
+            .and_then(|index| graph.node(index))
+            .map(|node| node.accent());
+        let plain_accent = plain
+            .and_then(|index| graph.node(index))
+            .map(|node| node.accent());
+        assert_eq!(styled_accent, Some(0x55d9cb));
+        assert_eq!(plain_accent, Some(NodeKind::Ec2.accent()));
+    }
 }

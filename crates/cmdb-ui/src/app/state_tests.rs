@@ -25,6 +25,8 @@ pub(super) fn row(id: &str) -> Row {
 pub(super) fn graph(root: &Row) -> Graph {
     Graph {
         nodes: vec![root.clone()],
+        group_totals: Vec::new(),
+        group_totals_partial: false,
         edges: vec![Edge {
             from: root.key.clone(),
             to: "neighbor".to_owned(),

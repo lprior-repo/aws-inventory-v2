@@ -19,6 +19,10 @@ impl App {
                 .borrow::<crate::table::ResourceTable>()
                 .and_then(|table| table.row_for_id(id))
         };
+        if self.explore_active() {
+            self.explore_select(cx, id);
+            return;
+        }
         if let Some(row) = row {
             let previous = self
                 .table(cx)

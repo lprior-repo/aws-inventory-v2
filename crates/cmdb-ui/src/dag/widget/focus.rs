@@ -4,12 +4,14 @@ use super::DagView;
 use super::paint::{RELATIONSHIP_SAME_TIER_BEND, SAME_TIER_BEND};
 use crate::dag::motion::Fade;
 use crate::dag::relations::{EdgeLabel, lineage, relation_labels};
-use crate::dag::view::ViewTransform;
+use crate::dag::view::{LABEL_FIT_SCALE, LARGE_LABEL_FIT_SCALE, MIN_SCALE, ViewTransform};
 
+/// Relationship graphs up to this many nodes fit with labels readable.
+const LABEL_FIT_NODES: usize = 40;
 /// Closest zoom a focus glide will use, so one isolated node is not blown up.
 const FOCUS_MAX_SCALE: f32 = 1.6;
 /// Opacity unrelated nodes and edges fade down to while focused.
-const DIM_FLOOR: f32 = 0.16;
+const DIM_FLOOR: f32 = 0.45;
 
 /// Relationship focus: the node it centres on, its directed lineage and the
 /// relation text of every edge inside that lineage.
@@ -44,6 +46,12 @@ impl DagView {
         self.glide_home(cx);
     }
 
+    /// Frames the whole graph as Fit does, centred on `id` when it overflows.
+    pub fn fit_around(&mut self, cx: &mut Cx, id: &str) {
+        self.framing_anchor = self.graph.index_of(id);
+        self.fit_graph(cx);
+    }
+
     /// Focus the relationships of the node with `id`. Returns `false` when
     /// the node is not in the current graph.
     pub fn focus_id(&mut self, cx: &mut Cx, id: &str) -> bool {
@@ -55,6 +63,35 @@ impl DagView {
         self.flow_changed(cx);
         self.start_pulse(cx, node);
         self.glide_home(cx);
+        true
+    }
+
+    /// Snaps the camera so the node with `id` sits at the centre of the canvas, keeping
+    /// the zoom. Returns `false` when the node is not in the graph or nothing is drawn.
+    pub fn centre_id(&mut self, cx: &mut Cx, id: &str) -> bool {
+        let Some(index) = self.graph.index_of(id) else {
+            return false;
+        };
+        let Some(rect) = self.dag.rect(index) else {
+            return false;
+        };
+        if self.rect.size.x < 1.0 || self.rect.size.y < 1.0 {
+            return false;
+        }
+        let here = self.view.to_screen(
+            self.rect,
+            rect.x + rect.width * 0.5,
+            rect.y + rect.height * 0.5,
+        );
+        let centre = makepad_widgets::dvec2(
+            self.rect.pos.x + self.rect.size.x * 0.5,
+            self.rect.pos.y + self.rect.size.y * 0.5,
+        );
+        self.camera.stop();
+        let (dx, dy) = (centre.x - here.x, centre.y - here.y);
+        let moved = self.view.panned(makepad_widgets::dvec2(dx, dy));
+        self.view = self.bounded(moved);
+        self.redraw(cx);
         true
     }
 
@@ -149,13 +186,76 @@ impl DagView {
             SAME_TIER_BEND
         };
         match bounds {
+            Some([x, y, width, height]) if self.presentation.relationships() => {
+                ViewTransform::frame_floored(
+                    self.rect,
+                    [x, y, width + edge_room, height],
+                    FOCUS_MAX_SCALE,
+                    self.label_floor(),
+                )
+            }
             Some([x, y, width, height]) => ViewTransform::frame(
                 self.rect,
                 [x, y, width + edge_room, height],
                 FOCUS_MAX_SCALE,
             ),
-            None => ViewTransform::fit(self.rect, self.dag.width() + edge_room, self.dag.height()),
+            None => self.fit_home(edge_room),
         }
+    }
+
+    /// Framing of the whole graph. Relationship graphs never frame below a label-fit
+    /// zoom (0.7 when small, 0.6 when large); when they overflow, the view centres on
+    /// the selected node.
+    fn fit_home(&self, edge_room: f32) -> ViewTransform {
+        let width = self.dag.width() + edge_room;
+        let height = self.dag.height();
+        if self.graph.grid_layout() {
+            // A grid has no edge loops to leave room for, so it fits its own extent.
+            return ViewTransform::fit_capped(
+                self.rect,
+                self.dag.width(),
+                self.dag.height(),
+                crate::dag::view::GRID_FIT_MAX_SCALE,
+            );
+        }
+        if !self.presentation.relationships() {
+            return ViewTransform::fit_within(self.rect, width, height, MIN_SCALE);
+        }
+        let floor = self.label_floor();
+        let focus = self
+            .selection
+            .or(self.framing_anchor)
+            .and_then(|index| self.dag.rect(index))
+            .map(|rect| (rect.x + rect.width * 0.5, rect.y + rect.height * 0.5));
+        let extent = self.drawn_extent().unwrap_or([0.0, 0.0, width, height]);
+        ViewTransform::label_fit_extent(self.rect, width, height, extent, focus, floor)
+    }
+
+    /// The lowest zoom a relationship framing uses: labels stay readable.
+    fn label_floor(&self) -> f32 {
+        if self.node_count() <= LABEL_FIT_NODES {
+            LABEL_FIT_SCALE
+        } else {
+            LARGE_LABEL_FIT_SCALE
+        }
+    }
+
+    /// `[min x, min y, max x, max y]` over the drawn node boxes, in layout space.
+    fn drawn_extent(&self) -> Option<[f32; 4]> {
+        self.dag
+            .order()
+            .iter()
+            .filter_map(|&node| self.dag.rect(node))
+            .fold(None, |extent, rect| {
+                let [min_x, min_y, max_x, max_y] =
+                    extent.unwrap_or([f32::MAX, f32::MAX, f32::MIN, f32::MIN]);
+                Some([
+                    min_x.min(rect.x),
+                    min_y.min(rect.y),
+                    max_x.max(rect.x + rect.width),
+                    max_y.max(rect.y + rect.height),
+                ])
+            })
     }
 
     pub(super) fn glide_home(&mut self, cx: &mut Cx) {

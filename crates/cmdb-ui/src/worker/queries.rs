@@ -1,4 +1,5 @@
 use super::estate::{Deployed, DeploymentRule};
+use super::graph_tasks::{GroupPageRequest, postgres_group_page, scoped_graph_failure};
 use super::projection::apply_resource_row;
 use super::*;
 use cmdb_view::DatabaseSnapshot;
@@ -237,12 +238,16 @@ pub(super) fn load_more(state: &mut WorkerState, filter: Filter) -> WorkerEvent 
     }
 }
 
-pub(super) async fn query_graph(state: &mut WorkerState, node: Option<GraphNode>) -> WorkerEvent {
+pub(super) async fn query_graph(
+    state: &mut WorkerState,
+    node: Option<GraphNode>,
+    wiring: bool,
+) -> WorkerEvent {
     let event = match node {
         Some(node) => {
             state
                 .graph
-                .expand_with_database(&state.database, node)
+                .expand_with_database(&state.database, node, wiring)
                 .await
         }
         None => state.graph.refresh_with_database(&state.database).await,
@@ -438,7 +443,7 @@ mod tests {
                     ..
                 }
             ));
-            let graph = query_graph(&mut state, Some(root())).await;
+            let graph = query_graph(&mut state, Some(root()), false).await;
             assert!(matches!(graph, WorkerEvent::Graph { error: None, .. }));
             // Only terminate the same test reader that was blocked above.
             let terminated = sqlx::query_scalar::<_, bool>(
@@ -506,5 +511,18 @@ mod tests {
             (rows.len(), total, next),
             (PAGE_LIMIT, PAGE_LIMIT as u64, None)
         );
+    }
+}
+
+/// One neighbour-group page for an explored root. PostgreSQL only: the FalkorDB
+/// backend reports no group totals, so the explorer never asks it for a page.
+pub(super) async fn query_page(
+    state: &mut WorkerState,
+    node: GraphNode,
+    group: GroupPageRequest,
+) -> WorkerEvent {
+    match postgres_group_page(&state.database, &node, &group).await {
+        Ok(graph) => WorkerEvent::Graph { graph, error: None },
+        Err(error) => scoped_graph_failure(&node, error),
     }
 }

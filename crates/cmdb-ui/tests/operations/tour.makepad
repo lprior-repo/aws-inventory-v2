@@ -98,3 +98,13 @@ snapshot 15-inventory-compact
 click path=collection_status
 sleep_frames 40
 snapshot 16-collection-status-compact
+click path=ontology_tab
+sleep_frames 240
+expect_text path=ontology_status "6 kinds · 9 relationship types · 75 relationships scanned"
+snapshot 17-ontology-schema-map
+click path=ontology_top_0
+sleep_frames 60
+snapshot 18-ontology-kind-view
+resize 960 600
+sleep_frames 60
+snapshot 19-ontology-compact

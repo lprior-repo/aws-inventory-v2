@@ -1,8 +1,20 @@
 use makepad_widgets::*;
 
-use crate::dag::widget::{DagSelectAction, DagView};
+use crate::dag::widget::{DagOpenAction, DagSelectAction, DagView};
 use crate::data::Graph;
+use crate::explore::canvas::Marks;
 use crate::table::ResourceTable;
+
+/// The explorer's accumulated graph and the marks the canvas paints on it.
+pub(crate) struct Explored<'a> {
+    pub graph: &'a Graph,
+    pub marks: &'a Marks,
+    /// Leave the camera where it is: a merge, not a new seed.
+    pub keep_camera: bool,
+    /// The stack the explorer has selected; stacks are not table rows, so the table
+    /// selection would otherwise replace it on every sync.
+    pub stack: Option<String>,
+}
 
 pub(crate) fn sync(
     ui: &WidgetRef,
@@ -10,15 +22,19 @@ pub(crate) fn sync(
     source: &str,
     overlay: Option<(&Graph, &str)>,
     direction: crate::map_filter::Direction,
+    explored: Option<Explored<'_>>,
 ) {
     let table_ref = ui.widget(cx, ids!(table));
     let Some(table) = table_ref.borrow::<ResourceTable>() else {
         return;
     };
-    let selected = table.selected_key();
+    let selected = explored
+        .as_ref()
+        .and_then(|explored| explored.stack.clone())
+        .or_else(|| table.selected_key());
     ui.view(cx, ids!(map_filters))
         .set_visible(cx, overlay.is_none());
-    ui.button(cx, ids!(map_direction))
+    ui.widget(cx, ids!(map_direction))
         .set_text(cx, direction.label());
     let mut filter_status = String::new();
     let neighborhood;
@@ -26,7 +42,10 @@ pub(crate) fn sync(
     let (view, label) = match overlay {
         Some((graph, label)) => (graph, label.to_owned()),
         None => {
-            neighborhood = table.visual_graph_ref();
+            neighborhood = match explored.as_ref() {
+                Some(explored) => std::borrow::Cow::Borrowed(explored.graph),
+                None => table.visual_graph_ref(),
+            };
             filtered = crate::map_filter::filtered(
                 &neighborhood,
                 selected.as_deref(),
@@ -52,6 +71,7 @@ pub(crate) fn sync(
         filtered,
         selected.as_deref(),
         overlay.is_some(),
+        explored.as_ref(),
     );
     let mut text = label;
     text.push_str(&filter_status);
@@ -78,6 +98,7 @@ fn update_dag(
     filtered: Option<crate::data::FilteredGraph<'_>>,
     selected: Option<&str>,
     evidence: bool,
+    explored: Option<&Explored<'_>>,
 ) -> (usize, usize) {
     let dag_ref = ui.widget(cx, ids!(dag));
     let Some(mut dag) = dag_ref.borrow_mut::<DagView>() else {
@@ -87,6 +108,13 @@ fn update_dag(
         dag.set_evidence(cx, graph);
     } else if let Some(view) = filtered {
         dag.set_filtered(cx, view);
+    } else if let Some(explored) = explored {
+        dag.set_explored(
+            cx,
+            explored.graph,
+            explored.marks.clone(),
+            explored.keep_camera,
+        );
     } else {
         dag.set_graph(cx, graph);
     }
@@ -107,6 +135,15 @@ pub(crate) fn click_id(ui: &WidgetRef, cx: &mut Cx, actions: &Actions) -> Option
     let uid = ui.widget(cx, ids!(dag)).widget_uid();
     let item = actions.find_widget_action(uid)?;
     Some(item.cast::<DagSelectAction>().id)
+}
+
+/// The node a double-click asked to open, when the canvas reported one.
+/// Scans every action the canvas emitted this frame: a double-click also emits a
+/// select, which would hide the open from a first-match lookup.
+pub(crate) fn open_id(ui: &WidgetRef, cx: &mut Cx, actions: &Actions) -> Option<String> {
+    let dag = ui.widget(cx, ids!(dag));
+    dag.filter_actions(actions)
+        .find_map(|item| item.cast::<DagOpenAction>().id)
 }
 
 /// A minimal widget tree for the graph pane tests: a table holding the
@@ -227,7 +264,7 @@ mod tests {
     fn sync_with_no_selection_tells_the_user_how_to_expand_a_graph() -> TestResult {
         supervised(|| {
             let (mut cx, ui) = view()?;
-            sync(&ui, &mut cx, "PostgreSQL", None, Direction::All);
+            sync(&ui, &mut cx, "PostgreSQL", None, Direction::All, None);
             assert_eq!(
                 counts(&ui, &mut cx),
                 "PostgreSQL · Select a resource to expand its graph neighbors"
@@ -244,7 +281,7 @@ mod tests {
             with_table(&ui, &mut cx, |table, cx| {
                 table.apply_graph(cx, Graph::default(), None);
             })?;
-            sync(&ui, &mut cx, "PostgreSQL", None, Direction::All);
+            sync(&ui, &mut cx, "PostgreSQL", None, Direction::All, None);
             assert_eq!(
                 counts(&ui, &mut cx),
                 "PostgreSQL · Select a resource to expand its graph neighbors"
@@ -259,7 +296,7 @@ mod tests {
         supervised(|| {
             let (mut cx, ui) = view()?;
             select(&ui, &mut cx)?;
-            sync(&ui, &mut cx, "PostgreSQL", None, Direction::All);
+            sync(&ui, &mut cx, "PostgreSQL", None, Direction::All, None);
             assert_eq!(
                 counts(&ui, &mut cx),
                 "PostgreSQL · No graph data loaded for the selected resource"
@@ -278,7 +315,7 @@ mod tests {
                 ..Default::default()
             };
             select_and_load(&ui, &mut cx, graph)?;
-            sync(&ui, &mut cx, "PostgreSQL", None, Direction::All);
+            sync(&ui, &mut cx, "PostgreSQL", None, Direction::All, None);
             assert_eq!(
                 counts(&ui, &mut cx),
                 "PostgreSQL · 2 nodes · 1 relationship · model(1)"
@@ -296,7 +333,7 @@ mod tests {
         supervised(|| {
             let (mut cx, ui) = view()?;
             select_and_load(&ui, &mut cx, chain())?;
-            sync(&ui, &mut cx, "PostgreSQL", None, Direction::All);
+            sync(&ui, &mut cx, "PostgreSQL", None, Direction::All, None);
             assert_eq!(
                 dag(&ui, &mut cx, |dag| dag.selected_id().map(str::to_owned))?,
                 Some("a".to_owned())
@@ -310,11 +347,11 @@ mod tests {
         supervised(|| {
             let (mut cx, ui) = view()?;
             select_and_load(&ui, &mut cx, chain())?;
-            sync(&ui, &mut cx, "PostgreSQL", None, Direction::All);
+            sync(&ui, &mut cx, "PostgreSQL", None, Direction::All, None);
             with_table(&ui, &mut cx, |table, cx| {
                 table.clear_selection(cx);
             })?;
-            sync(&ui, &mut cx, "PostgreSQL", None, Direction::All);
+            sync(&ui, &mut cx, "PostgreSQL", None, Direction::All, None);
             assert_eq!(
                 dag(&ui, &mut cx, |dag| dag.selected_id().map(str::to_owned))?,
                 None
@@ -331,7 +368,7 @@ mod tests {
             with_table(&ui, &mut cx, |table, cx| {
                 table.apply_graph(cx, Graph::default(), Some("fixture outage".to_owned()));
             })?;
-            sync(&ui, &mut cx, "PostgreSQL", None, Direction::All);
+            sync(&ui, &mut cx, "PostgreSQL", None, Direction::All, None);
             assert_eq!(
                 counts(&ui, &mut cx),
                 "PostgreSQL · Graph offline · fixture outage"
@@ -364,7 +401,7 @@ mod tests {
                 ..Default::default()
             };
             select_and_load(&ui, &mut cx, graph)?;
-            sync(&ui, &mut cx, "PostgreSQL", None, Direction::All);
+            sync(&ui, &mut cx, "PostgreSQL", None, Direction::All, None);
             assert_eq!(
                 counts(&ui, &mut cx),
                 "PostgreSQL · 2 nodes · 1 relationship · model(1) · direct relationships only · neighborhood truncated by query limits"
@@ -385,11 +422,12 @@ mod tests {
                 "PostgreSQL",
                 Some((&overlay, "Directed path found · 2 hops")),
                 Direction::All,
+                None,
             );
             assert_eq!(counts(&ui, &mut cx), "Directed path found · 2 hops");
             assert_eq!(dag(&ui, &mut cx, |dag| dag.edge_count())?, 2);
             assert!(!ui.view(&cx, ids!(map_filters)).visible());
-            sync(&ui, &mut cx, "PostgreSQL", None, Direction::All);
+            sync(&ui, &mut cx, "PostgreSQL", None, Direction::All, None);
             assert!(ui.view(&cx, ids!(map_filters)).visible());
             Ok(())
         })
@@ -400,17 +438,14 @@ mod tests {
         supervised(|| {
             let (mut cx, ui) = view()?;
             select_and_load(&ui, &mut cx, chain())?;
-            sync(&ui, &mut cx, "PostgreSQL", None, Direction::Outgoing);
+            sync(&ui, &mut cx, "PostgreSQL", None, Direction::Outgoing, None);
             assert_eq!(
                 counts(&ui, &mut cx),
                 "PostgreSQL · 3 nodes · 2 relationships · model(2) · showing 1 matching edge"
             );
             assert_eq!(dag(&ui, &mut cx, |dag| dag.node_count())?, 2);
             assert_eq!(dag(&ui, &mut cx, |dag| dag.edge_count())?, 1);
-            assert_eq!(
-                ui.button(&cx, ids!(map_direction)).text(),
-                "Outgoing from selection"
-            );
+            assert_eq!(ui.widget(&cx, ids!(map_direction)).text(), "Outgoing");
             Ok(())
         })
     }
@@ -423,7 +458,7 @@ mod tests {
             select_and_load(&ui, &mut cx, chain())?;
             ui.text_input(&cx, ids!(map_relation))
                 .set_text(&mut cx, "no such relation");
-            sync(&ui, &mut cx, "PostgreSQL", None, Direction::All);
+            sync(&ui, &mut cx, "PostgreSQL", None, Direction::All, None);
             assert_eq!(
                 counts(&ui, &mut cx),
                 "PostgreSQL · 3 nodes · 2 relationships · model(2) · showing 0 matching edges"

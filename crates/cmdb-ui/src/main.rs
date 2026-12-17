@@ -1,6 +1,6 @@
 pub use makepad_widgets;
 
-use cmdb_ui::{dag, data, frame_harness, investigate, operations};
+use cmdb_ui::{dag, data, explore, frame_harness, investigate, operations};
 use makepad_widgets::*;
 
 mod app;
@@ -9,10 +9,12 @@ mod cli;
 mod frame_time;
 mod graph_view;
 mod map_filter;
+mod ontology;
 mod overview;
 mod palette;
 mod table;
 mod templates;
+mod tips;
 mod topology_impact;
 mod topology_path;
 mod topology_worker;

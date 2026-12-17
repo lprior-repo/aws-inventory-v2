@@ -8,6 +8,11 @@
 //! left out until zooming in makes room, so fan-ins never stack illegible
 //! chips on top of each other.
 
+/// Above this many edge labels a relationship view labels only the hovered node's edges.
+const DENSE_EDGES: usize = 40;
+/// The selected node's edges are labelled in a dense view only when it has this many or fewer.
+const SELECTED_LABEL_EDGES: usize = 12;
+
 use makepad_widgets::*;
 
 use super::DagView;
@@ -113,7 +118,7 @@ impl DagView {
         self.draw_text.text_style.font_size = self.relation_font();
         self.draw_text.color = vec4(0.91, 0.93, 0.97, alpha);
         let labels = active_labels(
-            self.focus.as_ref(),
+            label_focus(self.focus.as_ref(), self.graph.grid_layout()),
             &self.relationship_labels,
             self.presentation.relationships(),
         );
@@ -137,7 +142,8 @@ impl DagView {
         if self.view.scale < LABEL_MIN_SCALE {
             return 0.0;
         }
-        if self.presentation.relationships() {
+        // A quiet graph labels only its selected edges, which are drawn at full strength.
+        if self.presentation.relationships() || self.graph.quiet_edges() {
             1.0
         } else {
             f32_of(self.focus_fade.value)
@@ -159,13 +165,53 @@ impl DagView {
         let overview = self.overview_mode() && self.focus.is_none();
         let mut chips = std::mem::take(&mut self.relation_chips);
         let labels = active_labels(
-            self.focus.as_ref(),
+            label_focus(self.focus.as_ref(), self.graph.grid_layout()),
             &self.relationship_labels,
             self.presentation.relationships(),
         );
+        // A dense graph labels only what the pointer or a small selection points at.
+        let dense = self.presentation.relationships() && labels.len() > DENSE_EDGES;
+        let selected_small = self.selection.is_some_and(|selected| {
+            labels
+                .iter()
+                .filter(|label| label.from == selected || label.to == selected)
+                .count()
+                <= SELECTED_LABEL_EDGES
+        });
+        let grid = self.graph.grid_layout();
         for (index, label) in labels.iter().enumerate() {
             if chips.len() >= MAX_EDGE_LABELS {
                 break;
+            }
+            // A schema grid names only the highlighted relation and the hovered node's edges.
+            if grid {
+                let on_pair = self.highlight_pair == Some((label.from, label.to));
+                let on_hover = self
+                    .hover
+                    .is_some_and(|hover| label.from == hover || label.to == hover);
+                if !on_pair && !on_hover {
+                    continue;
+                }
+            }
+            // On a quiet graph only the hovered, selected or highlighted edges are labelled.
+            if self.graph.quiet_edges()
+                && !self.edge_selected_or_hovered(label.from, label.to)
+                && self.highlight_pair != Some((label.from, label.to))
+                && !self.edge_emphasis(label.from, label.to).1
+            {
+                continue;
+            }
+            if dense {
+                let at_hover = self
+                    .hover
+                    .is_some_and(|hover| label.from == hover || label.to == hover);
+                let at_selection = selected_small
+                    && self
+                        .selection
+                        .is_some_and(|selected| label.from == selected || label.to == selected);
+                if !at_hover && !at_selection {
+                    continue;
+                }
             }
             if overview
                 && !self.edge_selected_or_hovered(label.from, label.to)
@@ -191,10 +237,12 @@ impl DagView {
                 continue;
             }
             let (start, end, _, bend) = self.edge_anchors(from, to);
+            // Grid gaps are too narrow for a chip, so a selected grid map's chips may sit over nodes.
+            let over_nodes_ok = self.graph.grid_layout() && self.selection.is_some();
             let spot = placements(label.anchor).iter().find_map(|&t| {
                 let centre = self.inside_viewport(curve_point(start, end, bend, t), width, height);
                 let screen = ScreenBox::centred(centre, width, height);
-                let free = !self.crowds_node(screen)
+                let free = (over_nodes_ok || !self.crowds_node(screen))
                     && !chips
                         .iter()
                         .any(|chip| chip.screen.crowds(screen, CHIP_GAP));
@@ -249,6 +297,12 @@ impl DagView {
             })
         })
     }
+}
+
+/// The focus whose lineage labels the canvas shows. A schema grid never shows
+/// lineage labels, so it always uses its own relation list.
+fn label_focus(focus: Option<&Focus>, grid: bool) -> Option<&Focus> {
+    if grid { None } else { focus }
 }
 
 /// The relation labels on screen: the focused lineage's, else a relationship

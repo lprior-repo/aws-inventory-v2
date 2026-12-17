@@ -2,6 +2,7 @@ extern crate self as cmdb_ui;
 
 pub mod dag;
 pub mod data;
+pub mod explore;
 pub mod frame_harness;
 pub mod freshness;
 pub mod investigate;
@@ -14,3 +15,7 @@ pub mod operations;
 pub mod age;
 #[path = "dag/hierarchy.rs"]
 pub mod hierarchy;
+/// The shared theme tokens (`mod.tokens`). The DSL tests load it before the
+/// operations and dag scripts, which read those tokens.
+#[path = "templates.rs"]
+pub mod templates;
