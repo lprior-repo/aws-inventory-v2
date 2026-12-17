@@ -37,6 +37,20 @@ pub(super) fn read_indexed(
             metadata::only_fields(map, &[1])?;
             Ok(RequestRouting::S3ExpressControl)
         }
+        5 => {
+            metadata::only_fields(map, &[1])?;
+            Ok(RequestRouting::S3)
+        }
+        6 => {
+            metadata::only_fields(map, &[1])?;
+            Ok(RequestRouting::S3Control)
+        }
+        7 => {
+            metadata::only_fields(map, &[1, 2])?;
+            let region = metadata::text(map, 2)?;
+            crate::inventory::RegionId::parse(&region)?;
+            Ok(RequestRouting::S3MultiRegionAccessPoint { region })
+        }
         _ => Err(RuntimeCatalogError::Capability),
     }
 }
@@ -124,6 +138,18 @@ fn branch(value: ValueRef<'_>) -> Result<ExecutionBranch, RuntimeCatalogError> {
 pub(super) fn validate(parts: &super::PlanParts<'_>) -> Result<(), RuntimeCatalogError> {
     use crate::catalog::runtime::BindingSource;
     match &parts.routing {
+        RequestRouting::S3 if parts.service_name.as_ref() != "s3" => {
+            return Err(RuntimeCatalogError::Capability);
+        }
+        RequestRouting::S3Control if parts.service_name.as_ref() != "s3-control" => {
+            return Err(RuntimeCatalogError::Capability);
+        }
+        RequestRouting::S3MultiRegionAccessPoint { .. }
+            if parts.service_name.as_ref() != "s3-control"
+                || parts.operation.name()? != "ListMultiRegionAccessPoints" =>
+        {
+            return Err(RuntimeCatalogError::Capability);
+        }
         RequestRouting::S3Outposts if parts.service_name.as_ref() != "s3-control" => {
             return Err(RuntimeCatalogError::Capability);
         }
@@ -271,6 +297,52 @@ mod tests {
             (2, Value::List(bindings)),
             (3, Value::Int(0)),
         ])
+    }
+    #[test]
+    fn routing_metadata_preserves_explicit_s3_endpoint_policies() -> TestResult {
+        let policies = [
+            (3, RequestRouting::S3Outposts),
+            (4, RequestRouting::S3ExpressControl),
+            (5, RequestRouting::S3),
+            (6, RequestRouting::S3Control),
+            (
+                7,
+                RequestRouting::S3MultiRegionAccessPoint {
+                    region: "us-west-2".to_owned(),
+                },
+            ),
+        ];
+        policies.into_iter().try_for_each(|(tag, expected)| {
+            let metadata = match expected {
+                RequestRouting::S3MultiRegionAccessPoint { ref region } => {
+                    object([(1, Value::Int(tag)), (2, Value::Text(region.clone()))])?
+                }
+                _ => object([(1, Value::Int(tag))])?,
+            };
+            let record = route(metadata)?;
+            assert_eq!(read(record.root())?, expected);
+            Ok(())
+        })
+    }
+    #[test]
+    fn routing_metadata_rejects_malformed_multi_region_and_extra_fields() -> TestResult {
+        let missing_region = route(object([(1, Value::Int(7))])?)?;
+        assert!(read(missing_region.root()).is_err());
+        let empty_region = route(object([
+            (1, Value::Int(7)),
+            (2, Value::Text(String::new())),
+        ])?)?;
+        assert!(read(empty_region.root()).is_err());
+        for tag in [5, 6] {
+            let record = route(object([
+                (1, Value::Int(tag)),
+                (2, Value::Text("us-west-2".to_owned())),
+            ])?)?;
+            assert!(read(record.root()).is_err(), "tag {tag}");
+        }
+        let unknown_tag = route(object([(1, Value::Int(8))])?)?;
+        assert!(read(unknown_tag.root()).is_err());
+        Ok(())
     }
     #[test]
     fn routing_metadata_rejects_unknown_fields_and_untrusted_discovery_suffix() -> TestResult {

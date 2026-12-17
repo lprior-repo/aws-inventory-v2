@@ -405,7 +405,14 @@ fn tail(
 ) -> Result<[(u32, Value); 4], RuntimeCatalogCompileError> {
     let purpose = purpose(callable, context, prepared)?;
     Ok([
-        (10, endpoint_value(prepared.endpoint, callable.operation())?),
+        (
+            10,
+            endpoint_value(
+                prepared.endpoint,
+                callable.operation(),
+                &callable.plan().routing,
+            )?,
+        ),
         (11, review_value(review, callable.origin())?),
         (12, purpose),
         (13, Value::Int(prepared.protocol)),

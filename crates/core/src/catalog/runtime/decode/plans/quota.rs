@@ -63,7 +63,7 @@ mod tests {
     fn absent_group_preserves_every_supported_legacy_default() -> TestResult {
         let record = record(None)?;
         let indexed = IndexedFields::<27>::new(record.root())?;
-        for version in [4, 5, 6, 7] {
+        for version in [4, 5, 6, 7, 8, 9] {
             fields(version, &indexed)?;
             assert_eq!(read(version, &indexed)?, None);
         }
@@ -78,8 +78,10 @@ mod tests {
             assert!(fields(version, &indexed).is_err());
             assert!(read(version, &indexed).is_err());
         }
-        fields(7, &indexed)?;
-        assert_eq!(read(7, &indexed)?.as_deref(), Some("shared_read-1"));
+        for version in [7, 8, 9] {
+            fields(version, &indexed)?;
+            assert_eq!(read(version, &indexed)?.as_deref(), Some("shared_read-1"));
+        }
         Ok(())
     }
 

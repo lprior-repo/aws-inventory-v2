@@ -28,18 +28,19 @@ pub use types::{
     EndpointPathMode, ExecutionBranch, IdentityBranchPlan, IdentityChoicePlan, IdentityFieldPlan,
     IdentityLeafPlan, IdentityPart, IdentityPlan, IdentityPredicatePlan, IdentityTextOperand,
     IdentityTextPlan, ItemPlan, KindClassificationPlan, KindCoverage, KindNamePath,
-    MissingSelected, ModelSourceProvenance, PagePlan, PageSizeBinding, PageSizeType, PlanPurpose,
-    PlanScope, ReferenceOwnerRule, RelationGuard, RelationPathMode, RelationScope, RelationSource,
-    RelationTargetMode, RelationshipComponentPlan, RelationshipPlan, RequestRouting,
-    ResolvedEndpoint, ResourceEmissionPlan, ResourceEmissions, ResourceProjectionPlan,
-    ReviewDecision, ReviewDisposition, ReviewEvidence, ReviewProvenance, RowOperandPlan,
-    RowPolicyPlan, RowPredicatePlan, RowValueType, RuntimeProtocol, SelectionKind, TagPlan,
+    MissingSelected, ModelSourceProvenance, PagePlan, PageSizeBinding, PageSizeType,
+    PayloadHeaderPolicy, PlanPurpose, PlanScope, ReferenceOwnerRule, RelationGuard,
+    RelationPathMode, RelationScope, RelationSource, RelationTargetMode, RelationshipComponentPlan,
+    RelationshipPlan, RequestRouting, ResolvedEndpoint, ResourceEmissionPlan, ResourceEmissions,
+    ResourceProjectionPlan, ReviewDecision, ReviewDisposition, ReviewEvidence, ReviewProvenance,
+    RowOperandPlan, RowPolicyPlan, RowPredicatePlan, RowValueType, RuntimeProtocol, SelectionKind,
+    SigningMode, TagPlan,
     TokenBinding, TokenPlacement, TokenSelection, TokenType, UrlResourceKind,
 };
 
 const MAX_PLANS: usize = 65_536;
 
-pub const RUNTIME_METADATA_VERSION: i64 = 8;
+pub const RUNTIME_METADATA_VERSION: i64 = 9;
 
 pub fn compiled_inputs_sha256(
     extension: crate::record::MapRef<'_>,

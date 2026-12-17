@@ -1,8 +1,7 @@
 use crate::SweepError;
 use inventory_core::{
     catalog::runtime::{
-        CallablePlan, EndpointPathMode, ExecutionBranch, PlanScope, RequestRouting,
-        ResolvedEndpoint,
+        CallablePlan, ExecutionBranch, PlanScope, RequestRouting, ResolvedEndpoint,
     },
     inventory::{Region, RegionId},
 };
@@ -42,8 +41,12 @@ pub(crate) fn request_region(
     {
         return RegionId::parse(region).map_err(SweepError::from);
     }
-    if let RequestRouting::FixedRegion { region } = plan.routing() {
-        return RegionId::parse(region).map_err(SweepError::from);
+    match plan.routing() {
+        RequestRouting::FixedRegion { region }
+        | RequestRouting::S3MultiRegionAccessPoint { region } => {
+            return RegionId::parse(region).map_err(SweepError::from);
+        }
+        _ => {}
     }
     Ok(match scope {
         Region::Global => home.clone(),
@@ -55,14 +58,15 @@ pub(crate) fn resolve(
     plan: &CallablePlan<'_>,
     region: &RegionId,
 ) -> Result<ResolvedEndpoint, SweepError> {
-    let scope = match plan.scope() {
-        PlanScope::Account => Region::Global,
-        PlanScope::Region | PlanScope::HomeRegion => Region::Regional(region.clone()),
+    let scope = match (plan.scope(), plan.routing()) {
+        (
+            PlanScope::Account,
+            RequestRouting::S3MultiRegionAccessPoint { .. },
+        )
+        | (PlanScope::Region | PlanScope::HomeRegion, _) => Region::Regional(region.clone()),
+        (PlanScope::Account, _) => Region::Global,
     };
     let mut endpoint = plan.endpoint(region, &scope)?;
-    if plan.service_name() == "s3-control" {
-        endpoint.path_mode = EndpointPathMode::S3;
-    }
     if matches!(plan.routing(), RequestRouting::S3Outposts) {
         endpoint.url = routed_url("s3-outposts", region, &endpoint.url)?;
         endpoint.signing_name = "s3-outposts".to_owned();

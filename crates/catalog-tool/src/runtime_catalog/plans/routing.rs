@@ -106,6 +106,16 @@ fn compile_routing(
         }
         RequestRouting::S3Outposts => encode::map([(1, Value::Int(3))]),
         RequestRouting::S3ExpressControl => encode::map([(1, Value::Int(4))]),
+        RequestRouting::S3 => encode::map([(1, Value::Int(5))]),
+        RequestRouting::S3Control => encode::map([(1, Value::Int(6))]),
+        RequestRouting::S3MultiRegionAccessPoint { region } => {
+            inventory_core::inventory::RegionId::parse(region).map_err(|_| {
+                RuntimeCatalogCompileError::Path {
+                    path: "multi-region access point region".to_owned(),
+                }
+            })?;
+            encode::map([(1, Value::Int(7)), (2, Value::Text(region.clone()))])
+        }
     }
 }
 

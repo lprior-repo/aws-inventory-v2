@@ -273,7 +273,9 @@ fn secrets_inventory_includes_planned_deletion_without_fetching_secret_values() 
 
 #[test]
 fn s3_control_all_data_sources_and_global_mrap_routing_are_explicit() -> TestResult {
-    let policies = super::overlays()?;
+    let policies = super::super::overlays()?;
+    let buckets = operation(&policies, "s3", "ListBuckets")?;
+    assert_eq!(buckets.routing, RequestRouting::S3);
     let decision = operation(&policies, "s3-control", "ListAccessPoints")?;
     assert_eq!(decision.class, Some(OverlayClass::Enumerate));
     assert_eq!(
@@ -290,8 +292,8 @@ fn s3_control_all_data_sources_and_global_mrap_routing_are_explicit() -> TestRes
     assert_eq!(mrap.scope, Some(Scope::Account));
     assert_eq!(
         mrap.routing,
-        RequestRouting::FixedRegion {
-            region: "us-west-2".to_owned()
+        RequestRouting::S3MultiRegionAccessPoint {
+            region: "us-west-2".to_owned(),
         }
     );
     let directory = operation(
@@ -300,6 +302,10 @@ fn s3_control_all_data_sources_and_global_mrap_routing_are_explicit() -> TestRes
         "ListAccessPointsForDirectoryBuckets",
     )?;
     assert_eq!(directory.routing, RequestRouting::S3ExpressControl);
+    let outposts = operation(&policies, "s3-control", "ListRegionalBuckets")?;
+    assert_eq!(outposts.routing, RequestRouting::S3Outposts);
+    let access_points = operation(&policies, "s3-control", "ListAccessPoints")?;
+    assert_eq!(access_points.routing, RequestRouting::S3Control);
     Ok(())
 }
 

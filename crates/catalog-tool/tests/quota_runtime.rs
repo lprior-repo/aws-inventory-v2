@@ -39,9 +39,9 @@ fn reviewed_quota_groups_survive_compilation_without_merging_unrelated_operation
 }
 
 #[test]
-fn every_legacy_version_retains_the_original_service_group() -> TestResult {
+fn supported_versions_default_to_the_original_service_group() -> TestResult {
     let bytes = fixture::compiled(1, |_| {})?;
-    for version in [4, 5, 6, 7] {
+    for version in [8, RUNTIME_METADATA_VERSION] {
         let rewritten = rewrite(&bytes, version, None, true)?;
         let catalog = RuntimeCatalog::from_bytes(&rewritten)?;
         for plan in catalog.plans() {
@@ -54,12 +54,14 @@ fn every_legacy_version_retains_the_original_service_group() -> TestResult {
 #[test]
 fn quota_extensions_cannot_be_smuggled_into_legacy_versions() -> TestResult {
     let bytes = fixture::compiled(1, |_| {})?;
-    for version in [4, 5, 6] {
-        let rewritten = rewrite(&bytes, version, Some(Value::Text("read".into())), true)?;
-        assert!(matches!(
-            RuntimeCatalog::from_bytes(&rewritten),
-            Err(RuntimeCatalogError::Capability)
-        ));
+    for version in [4, 5, 6, 7] {
+        for group in [None, Some(Value::Text("read".into()))] {
+            let rewritten = rewrite(&bytes, version, group, true)?;
+            assert!(matches!(
+                RuntimeCatalog::from_bytes(&rewritten),
+                Err(RuntimeCatalogError::ExtensionVersion(found)) if found == version
+            ));
+        }
     }
     Ok(())
 }
@@ -75,25 +77,36 @@ fn invalid_quota_metadata_is_rejected_after_a_valid_provenance_reseal() -> TestR
         Value::Text("scope/read".into()),
         Value::Text("r".repeat(33)),
     ] {
-        let rewritten = rewrite(&bytes, 7, Some(group), true)?;
-        assert!(matches!(
-            RuntimeCatalog::from_bytes(&rewritten),
-            Err(RuntimeCatalogError::Capability)
-        ));
+        for version in [8, RUNTIME_METADATA_VERSION] {
+            let rewritten = rewrite(&bytes, version, Some(group.clone()), true)?;
+            assert!(matches!(
+                RuntimeCatalog::from_bytes(&rewritten),
+                Err(RuntimeCatalogError::Capability)
+            ));
+        }
     }
-    let accepted = rewrite(&bytes, 7, Some(Value::Text("a".repeat(32))), true)?;
-    assert!(RuntimeCatalog::from_bytes(&accepted).is_ok());
+    for version in [8, RUNTIME_METADATA_VERSION] {
+        let accepted = rewrite(&bytes, version, Some(Value::Text("a".repeat(32))), true)?;
+        let catalog = RuntimeCatalog::from_bytes(&accepted)?;
+        for plan in catalog.plans() {
+            assert_eq!(plan.quota_group(), "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa");
+        }
+    }
     Ok(())
 }
 
 #[test]
 fn changing_an_admission_group_invalidates_the_reviewed_input_receipt() -> TestResult {
     let bytes = fixture::compiled(1, |_| {})?;
-    let changed = rewrite(&bytes, 7, Some(Value::Text("changed".into())), false)?;
-    assert!(matches!(
-        RuntimeCatalog::from_bytes(&changed),
-        Err(RuntimeCatalogError::Capability)
-    ));
+    for version in [8, RUNTIME_METADATA_VERSION] {
+        let baseline = rewrite(&bytes, version, None, true)?;
+        RuntimeCatalog::from_bytes(&baseline)?;
+        let changed = rewrite(&baseline, version, Some(Value::Text("changed".into())), false)?;
+        assert!(matches!(
+            RuntimeCatalog::from_bytes(&changed),
+            Err(RuntimeCatalogError::Capability)
+        ));
+    }
     Ok(())
 }
 
@@ -151,13 +164,22 @@ fn rewrite(bytes: &[u8], version: i64, group: Option<Value>, reseal: bool) -> Te
         return Err("plans missing".into());
     };
     for plan in plans {
-        let fields = fields(plan)?;
+        let plan_fields = fields(plan)?;
+        if version <= 8 {
+            let endpoint = plan_fields
+                .get_mut(&key(10)?)
+                .ok_or("endpoint missing")?;
+            let endpoint_fields = fields(endpoint)?;
+            endpoint_fields.remove(&key(7)?);
+            endpoint_fields.remove(&key(8)?);
+            endpoint_fields.insert(key(5)?, Value::Int(0));
+        }
         match &group {
             Some(group) => {
-                fields.insert(key(27)?, group.clone());
+                plan_fields.insert(key(27)?, group.clone());
             }
             None => {
-                fields.remove(&key(27)?);
+                plan_fields.remove(&key(27)?);
             }
         }
     }

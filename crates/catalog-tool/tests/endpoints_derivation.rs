@@ -1,7 +1,8 @@
 pub mod endpoints_support;
 
 use catalog_tool::endpoints::{
-    DerivedEndpoint, Error, Fault, OverlayNeed, RuleSet, ServiceClass, build_report,
+    DerivedEndpoint, Error, Fault, OverlayNeed, RuleSet, ServiceClass, VerificationFailure,
+    build_report,
 };
 use endpoints_support::report::{fixture, write_service};
 use endpoints_support::{TestResult, rules};
@@ -41,6 +42,194 @@ fn modeled_signing_name_overrides_the_sigv4_trait() -> TestResult {
             signing(json!("us-east-1"), Some("modeled-sign"))
         )?,
         resolved("https://svc.{region}.test", "modeled-sign", "us-east-1")
+    );
+    Ok(())
+}
+
+#[test]
+fn unsupported_endpoint_auth_scheme_is_not_downgraded_to_sigv4() -> TestResult {
+    let endpoint = derive(
+        json!("https://svc.{Region}.test"),
+        json!({"authSchemes":[{"name":"sigv4a","signingName":"s3"}]}),
+    )?;
+    assert_eq!(
+        endpoint,
+        DerivedEndpoint::Unsupported {
+            reason: "unsupported endpoint auth scheme".into(),
+        }
+    );
+    Ok(())
+}
+
+#[test]
+fn malformed_auth_scheme_collection_is_not_treated_as_sigv4() -> TestResult {
+    assert_eq!(
+        derive(
+            json!("https://svc.{Region}.test"),
+            json!({"authSchemes":"sigv4"}),
+        )?,
+        DerivedEndpoint::Unsupported {
+            reason: "unsupported endpoint auth scheme".into(),
+        }
+    );
+    Ok(())
+}
+
+#[test]
+fn sigv4_path_options_are_verified_for_all_boolean_combinations() -> TestResult {
+    for (disable_double, disable_normalize) in
+        [(false, false), (true, false), (false, true), (true, true)]
+    {
+        let endpoint = verified_with_path_options(disable_double, disable_normalize)?;
+        assert_eq!(
+            endpoint.operation_path_options("ListThings"),
+            Some((disable_double, disable_normalize))
+        );
+    }
+    Ok(())
+}
+
+fn verified_with_path_options(
+    disable_double: bool,
+    disable_normalize: bool,
+) -> Result<catalog_tool::endpoints::VerifiedEndpoint, Box<dyn std::error::Error>> {
+    let properties = json!({"authSchemes":[{
+        "name":"sigv4",
+        "signingName":"things",
+        "signingRegion":"{Region}",
+        "disableDoubleEncoding":disable_double,
+        "disableNormalizePath":disable_normalize
+    }]});
+    let document = rules(
+        json!({"Region":{"type":"string"}}),
+        json!([{
+            "type":"endpoint",
+            "conditions":[],
+            "endpoint":{"url":"https://svc.{Region}.test","properties":properties}
+        }]),
+    );
+    let parsed = RuleSet::parse(Path::new("options.json"), &document)?;
+    let cases = ["us-east-1", "us-west-2"].map(|region| {
+        json!({
+            "params":{"Region":region},
+            "expect":{"endpoint":{
+                "url":format!("https://svc.{region}.test"),
+                "properties":{"authSchemes":[{
+                    "name":"sigv4",
+                    "signingName":"things",
+                    "signingRegion":region,
+                    "disableDoubleEncoding":disable_double,
+                    "disableNormalizePath":disable_normalize
+                }]}
+            }}
+        })
+    });
+    let cases: Vec<catalog_tool::endpoints::Case> = serde_json::from_value(json!(cases))?;
+    parsed
+        .run_cases(&cases)?
+        .verified_endpoint(Some("things"))
+        .map_err(|error| format!("endpoint verification failed: {error:?}").into())
+}
+
+#[test]
+fn inconsistent_sigv4_path_options_make_endpoint_unsupported() -> TestResult {
+    let endpoint = |conditions: Value, disabled: bool| {
+        json!({
+            "type":"endpoint",
+            "conditions":conditions,
+            "endpoint":{"url":"https://svc.{Region}.test","properties":{
+                "authSchemes":[{"name":"sigv4","signingName":"things","signingRegion":"{Region}",
+                    "disableDoubleEncoding":disabled}]
+            }}
+        })
+    };
+    let document = rules(
+        json!({"Region":{"type":"string"}}),
+        json!([
+            endpoint(
+                json!([{"fn":"stringEquals","argv":[{"ref":"Region"},"us-east-1"]}]),
+                true
+            ),
+            endpoint(json!([]), false)
+        ]),
+    );
+    let parsed = RuleSet::parse(Path::new("inconsistent-options.json"), &document)?;
+    let cases = [("us-east-1", true), ("us-west-2", false)].map(|(region, disable_double)| {
+        json!({
+            "params":{"Region":region},
+            "expect":{"endpoint":{
+                "url":format!("https://svc.{region}.test"),
+                "properties":{"authSchemes":[{
+                    "name":"sigv4",
+                    "signingName":"things",
+                    "signingRegion":region,
+                    "disableDoubleEncoding":disable_double
+                }]}
+            }}
+        })
+    });
+    let cases: Vec<catalog_tool::endpoints::Case> = serde_json::from_value(json!(cases))?;
+    let run = parsed.run_cases(&cases)?;
+    assert_eq!(run.in_scope(), 2);
+    assert_eq!(run.failed(), 0);
+    assert!(matches!(
+        run.verified_endpoint(Some("things")),
+        Err(VerificationFailure::UnresolvedCandidate)
+    ));
+    Ok(())
+}
+
+#[test]
+fn malformed_sigv4_path_option_makes_endpoint_unsupported() -> TestResult {
+    let document = rules(
+        json!({"Region":{"type":"string"}}),
+        json!([{
+            "type":"endpoint",
+            "conditions":[],
+            "endpoint":{"url":"https://svc.{Region}.test","properties":{
+                "authSchemes":[{
+                    "name":"sigv4",
+                    "signingName":"things",
+                    "signingRegion":"{Region}",
+                    "disableDoubleEncoding":"yes"
+                }]
+            }}
+        }]),
+    );
+    let parsed = RuleSet::parse(Path::new("malformed-options.json"), &document)?;
+    let cases = ["us-east-1", "us-west-2"].map(|region| {
+        json!({
+            "params":{"Region":region},
+            "expect":{"endpoint":{
+                "url":format!("https://svc.{region}.test"),
+                "properties":{"authSchemes":[{
+                    "name":"sigv4",
+                    "signingName":"things",
+                    "signingRegion":region,
+                    "disableDoubleEncoding":"yes"
+                }]}
+            }}
+        })
+    });
+    let cases: Vec<catalog_tool::endpoints::Case> = serde_json::from_value(json!(cases))?;
+    let run = parsed.run_cases(&cases)?;
+    assert_eq!(run.in_scope(), 2);
+    assert_eq!(run.failed(), 0);
+    assert!(matches!(
+        run.verified_endpoint(Some("things")),
+        Err(VerificationFailure::UnresolvedCandidate)
+    ));
+    Ok(())
+}
+
+#[test]
+fn absent_signing_region_remains_regional() -> TestResult {
+    assert_eq!(
+        derive(
+            json!("https://svc.{Region}.test"),
+            json!({"authSchemes":[{"name":"sigv4","signingName":"modeled"}]}),
+        )?,
+        resolved("https://svc.{region}.test", "modeled", "{region}")
     );
     Ok(())
 }

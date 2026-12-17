@@ -92,7 +92,13 @@ impl RuleSet {
             (
                 ProbeOutcome::Evaluated(Outcome::Endpoint(a)),
                 ProbeOutcome::Evaluated(Outcome::Endpoint(b)),
-            ) => resolved(&a, &b, name),
+            ) if supports_sigv4(&a) && supports_sigv4(&b) => resolved(&a, &b, name),
+            (
+                ProbeOutcome::Evaluated(Outcome::Endpoint(_)),
+                ProbeOutcome::Evaluated(Outcome::Endpoint(_)),
+            ) => DerivedEndpoint::Unsupported {
+                reason: "unsupported endpoint auth scheme".into(),
+            },
             (ProbeOutcome::MissingParameter(a), ProbeOutcome::MissingParameter(b)) if a == b => {
                 DerivedEndpoint::NeedsOverlay {
                     need: OverlayNeed::Parameter(a),
@@ -101,6 +107,22 @@ impl RuleSet {
             outcomes => failed_outcomes(outcomes),
         }
     }
+}
+
+fn supports_sigv4(endpoint: &Endpoint) -> bool {
+    let Some(schemes) = endpoint
+        .properties
+        .get("authSchemes")
+        .and_then(Value::as_array)
+    else {
+        return endpoint.properties.get("authSchemes").is_none();
+    };
+    schemes.iter().any(|scheme| {
+        scheme
+            .get("name")
+            .and_then(Value::as_str)
+            == Some("sigv4")
+    })
 }
 
 fn failed_outcomes(outcomes: (ProbeOutcome, ProbeOutcome)) -> DerivedEndpoint {

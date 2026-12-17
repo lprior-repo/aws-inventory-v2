@@ -180,6 +180,18 @@ async fn replay(reply: Reply) -> TestResult<(SocketAddr, Arc<Mutex<Exchanges>>)>
 }
 
 async fn context(endpoint: &str, exclusions: MemberExclusions) -> TestResult<Context> {
+    let client = shared_http_client(HttpClientOptions {
+        native_roots: false,
+        ..HttpClientOptions::default()
+    })?;
+    context_with_client(endpoint, exclusions, client).await
+}
+
+async fn context_with_client(
+    endpoint: &str,
+    exclusions: MemberExclusions,
+    client: inventory_sdk_runtime::SharedHttpClient,
+) -> TestResult<Context> {
     let provider =
         SharedCredentialsProvider::new(Credentials::new("access", "secret", None, None, "wire"));
     let options = ContextOptions {
@@ -190,10 +202,7 @@ async fn context(endpoint: &str, exclusions: MemberExclusions) -> TestResult<Con
         max_body_bytes: MAX_BODY,
         cancellation: CancellationToken::new(),
         statistics: None,
-        http_client: Some(shared_http_client(HttpClientOptions {
-            native_roots: false,
-            ..HttpClientOptions::default()
-        })?),
+        http_client: Some(client),
     };
     let config = aws_types::SdkConfig::builder()
         .region(options.region.clone())
@@ -586,6 +595,91 @@ fn s3_control_accounts_prefix_real_hosts_but_not_local_https() -> TestResult {
     Ok(())
 }
 
+#[derive(Debug)]
+struct ControlReplay;
+
+impl aws_smithy_runtime_api::client::http::HttpConnector for ControlReplay {
+    fn call(
+        &self,
+        request: aws_smithy_runtime_api::client::orchestrator::HttpRequest,
+    ) -> aws_smithy_runtime_api::client::http::HttpConnectorFuture {
+        use aws_smithy_runtime_api::client::{
+            http::HttpConnectorFuture, orchestrator::HttpResponse, result::ConnectorError,
+        };
+        use aws_smithy_runtime_api::http::StatusCode;
+        use aws_smithy_types::body::SdkBody;
+
+        HttpConnectorFuture::new(async move {
+            assert_eq!(request.method(), "GET");
+            assert_eq!(
+                request.uri(),
+                "https://123456789012.s3-control.us-east-1.amazonaws.com/v20180820/accesspoint"
+            );
+            let headers = request.headers();
+            assert_eq!(headers.get("x-amz-account-id"), Some("123456789012"));
+            assert_eq!(
+                headers.get("x-amz-content-sha256"),
+                Some("e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855")
+            );
+            let auth = headers
+                .get("authorization")
+                .ok_or_else(|| ConnectorError::user("S3 Control authorization absent".into()))?;
+            assert!(auth.starts_with("AWS4-HMAC-SHA256 Credential=access/"));
+            assert!(auth.contains("/us-east-1/s3/aws4_request"));
+            assert!(auth.contains("x-amz-content-sha256;"));
+            let mut response = HttpResponse::new(
+                StatusCode::try_from(200).map_err(|err| ConnectorError::user(Box::new(err)))?,
+                SdkBody::from(
+                    "<ListAccessPointsResult><AccessPointList/></ListAccessPointsResult>",
+                ),
+            );
+            response
+                .headers_mut()
+                .try_insert("content-type", "application/xml")
+                .map_err(|err| ConnectorError::user(Box::new(err)))?;
+            Ok(response)
+        })
+    }
+}
+
+#[tokio::test]
+async fn s3_control_list_access_points_invokes_with_specialized_signing() -> TestResult {
+    let service = services()?.get("s3-control")?;
+    let operation = service
+        .operation("ListAccessPoints")
+        .ok_or("operation absent")?;
+    let input_shape = service.shape(operation.input)?;
+    let (_, account_id) = input_shape
+        .member_by_name("AccountId")
+        .ok_or("account ID absent")?;
+    use aws_smithy_runtime_api::client::http::{SharedHttpConnector, http_client_fn};
+    let client = http_client_fn(|_, _| SharedHttpConnector::new(ControlReplay));
+    let context = context_with_client(
+        "https://s3-control.us-east-1.amazonaws.com",
+        MemberExclusions::default(),
+        client,
+    )
+    .await?;
+    let response = invoke(
+        services()?,
+        &context,
+        "s3-control",
+        "ListAccessPoints",
+        record([(Key::Field(account_id.field), text("123456789012"))]),
+    )
+    .await?;
+    let output = service.shape(operation.output)?;
+    let (_, access_points) = output
+        .member_by_name("AccessPointList")
+        .ok_or("access point list absent")?;
+    let expected = record([(Key::Field(access_points.field), Value::List(Vec::new()))]);
+    same(
+        &response.record,
+        &Record::encode(&expected)?,
+        "S3 Control page",
+    )
+}
+
 #[test]
 fn cbor_indefinite_keys_values_and_timestamp_rounding() -> TestResult {
     let call = services()?.call("cloudwatch", "GetMetricStatistics")?;
@@ -611,6 +705,55 @@ fn cbor_indefinite_keys_values_and_timestamp_rounding() -> TestResult {
         inventory_wire::decode::cbor::decode_root(&context, call.operation, &body).is_err(),
         "unterminated CBOR map accepted",
     )
+}
+
+#[test]
+fn s3_runtime_routes_preserve_independent_signing_header_and_endpoint_path_policies() -> TestResult
+{
+    use inventory_core::catalog::runtime::{EndpointPathMode, PayloadHeaderPolicy, SigningMode};
+
+    for (service, operation, signing_name, path_mode) in [
+        ("s3", "ListBuckets", "s3", EndpointPathMode::S3),
+        (
+            "s3-control",
+            "ListAccessPoints",
+            "s3",
+            EndpointPathMode::S3Control,
+        ),
+        (
+            "s3-control",
+            "ListMultiRegionAccessPoints",
+            "s3",
+            EndpointPathMode::S3Control,
+        ),
+        (
+            "s3-control",
+            "ListRegionalBuckets",
+            "s3",
+            EndpointPathMode::S3Control,
+        ),
+        (
+            "s3-control",
+            "ListAccessPointsForDirectoryBuckets",
+            "s3express",
+            EndpointPathMode::S3Control,
+        ),
+    ] {
+        let call = services()?.call(service, operation)?;
+        same(&call.signing_mode, &SigningMode::SigV4, "signing scheme")?;
+        same(
+            &call.payload_header_policy,
+            &PayloadHeaderPolicy::Sha256,
+            "independent payload header policy",
+        )?;
+        same(&call.path_mode, &path_mode, "endpoint path options")?;
+        same(
+            &call.signing_name,
+            &Some(signing_name),
+            "modeled signing name",
+        )?;
+    }
+    Ok(())
 }
 
 #[tokio::test]

@@ -81,7 +81,9 @@ async fn dispatch(
             .map_err(|error| SdkServiceError::dispatch_failure(Box::new(error)))?;
         let mut request = request;
         sign::sign(
-            call.service,
+            call.signing_mode,
+            call.payload_header_policy,
+            call.path_mode,
             signing_name,
             region,
             credentials,

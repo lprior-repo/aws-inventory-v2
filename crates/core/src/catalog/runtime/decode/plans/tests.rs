@@ -160,7 +160,7 @@ fn endpoint_exception_overrides_only_its_region() -> Result<(), Box<dyn std::err
         "svc-eu",
         "eu-west-1",
     )?])?;
-    let template = endpoint(MapRef::from_bytes_bounded(&bytes)?)?;
+    let template = endpoint(8, MapRef::from_bytes_bounded(&bytes)?)?;
     let eu_region = crate::inventory::RegionId::parse("eu-west-1")?;
     let eu = template.resolve(
         &eu_region,
@@ -205,7 +205,7 @@ fn endpoint_exception_for_global_pseudo_region_applies_at_global_scope()
 -> Result<(), Box<dyn std::error::Error>> {
     let bytes = global_endpoint(vec![global_pseudo_region_exception("-")?])?;
     let home = crate::inventory::RegionId::parse("us-east-1")?;
-    let resolved = endpoint(MapRef::from_bytes_bounded(&bytes)?)?
+    let resolved = endpoint(8, MapRef::from_bytes_bounded(&bytes)?)?
         .resolve(&home, &crate::inventory::Region::Global)?;
     assert_eq!(resolved.url, "https://global-override.example.com");
     assert_eq!(resolved.signing_name, "svc-global");
@@ -217,7 +217,7 @@ fn endpoint_exception_named_aws_global_applies_at_global_scope()
 -> Result<(), Box<dyn std::error::Error>> {
     let bytes = global_endpoint(vec![global_pseudo_region_exception("aws-global")?])?;
     let home = crate::inventory::RegionId::parse("us-east-1")?;
-    let resolved = endpoint(MapRef::from_bytes_bounded(&bytes)?)?
+    let resolved = endpoint(8, MapRef::from_bytes_bounded(&bytes)?)?
         .resolve(&home, &crate::inventory::Region::Global)?;
     assert_eq!(resolved.url, "https://global-override.example.com");
     assert_eq!(resolved.signing_name, "svc-global");
@@ -229,7 +229,7 @@ fn global_pseudo_region_exception_ignored_under_regional_scope()
 -> Result<(), Box<dyn std::error::Error>> {
     let bytes = global_endpoint(vec![global_pseudo_region_exception("-")?])?;
     let home = crate::inventory::RegionId::parse("us-east-1")?;
-    let resolved = endpoint(MapRef::from_bytes_bounded(&bytes)?)?
+    let resolved = endpoint(8, MapRef::from_bytes_bounded(&bytes)?)?
         .resolve(&home, &crate::inventory::Region::Regional(home.clone()))?;
     assert_eq!(resolved.url, "https://svc.example.com");
     assert_eq!(resolved.signing_name, "svc");
@@ -241,7 +241,7 @@ fn regional_endpoint_ignores_global_pseudo_region_exception()
 -> Result<(), Box<dyn std::error::Error>> {
     let bytes = regional_endpoint(vec![global_pseudo_region_exception("-")?])?;
     let home = crate::inventory::RegionId::parse("us-east-1")?;
-    let resolved = endpoint(MapRef::from_bytes_bounded(&bytes)?)?
+    let resolved = endpoint(8, MapRef::from_bytes_bounded(&bytes)?)?
         .resolve(&home, &crate::inventory::Region::Global)?;
     assert_eq!(resolved.url, "https://svc.us-east-1.example.com");
     assert_eq!(resolved.signing_name, "svc");
@@ -261,10 +261,47 @@ fn home_region_exception_beats_global_pseudo_region_exception()
         )?,
     ])?;
     let home = crate::inventory::RegionId::parse("us-east-1")?;
-    let resolved = endpoint(MapRef::from_bytes_bounded(&bytes)?)?
+    let resolved = endpoint(8, MapRef::from_bytes_bounded(&bytes)?)?
         .resolve(&home, &crate::inventory::Region::Global)?;
     assert_eq!(resolved.url, "https://home-override.example.com");
     assert_eq!(resolved.signing_name, "svc-home");
+    Ok(())
+}
+
+#[test]
+fn endpoint_policy_is_mandatory_and_versioned() -> Result<(), Box<dyn std::error::Error>> {
+    use crate::catalog::runtime::PayloadHeaderPolicy;
+
+    let legacy = regional_endpoint(Vec::new())?;
+    assert!(matches!(
+        endpoint(9, MapRef::from_bytes_bounded(&legacy)?),
+        Err(RuntimeCatalogError::Capability)
+    ));
+    for (scheme, hash, expected) in [
+        (0, 0, Some(PayloadHeaderPolicy::Omit)),
+        (0, 1, Some(PayloadHeaderPolicy::Sha256)),
+        (1, 0, None),
+        (0, 2, None),
+    ] {
+        let bytes = map_bytes([
+            (1, Value::Text("https://svc.example.com".to_owned())),
+            (2, Value::Text("us-east-1".to_owned())),
+            (3, Value::Text("svc".to_owned())),
+            (4, Value::Int(0)),
+            (5, Value::Int(0)),
+            (7, Value::Int(scheme)),
+            (8, Value::Int(hash)),
+        ])?;
+        let decoded = endpoint(9, MapRef::from_bytes_bounded(&bytes)?);
+        match expected {
+            Some(policy) => assert_eq!(decoded?.payload_header_policy, policy),
+            None => assert!(matches!(decoded, Err(RuntimeCatalogError::Capability))),
+        }
+        assert!(matches!(
+            endpoint(8, MapRef::from_bytes_bounded(&bytes)?),
+            Err(RuntimeCatalogError::Capability)
+        ));
+    }
     Ok(())
 }
 
@@ -279,7 +316,7 @@ fn endpoint_rejects_unknown_field_seven() -> Result<(), Box<dyn std::error::Erro
         (7, Value::Int(0)),
     ])?;
     assert!(matches!(
-        endpoint(MapRef::from_bytes_bounded(&bytes)?),
+        endpoint(8, MapRef::from_bytes_bounded(&bytes)?),
         Err(RuntimeCatalogError::Capability)
     ));
     Ok(())
@@ -292,8 +329,94 @@ fn endpoint_rejects_duplicate_exception_regions() -> Result<(), Box<dyn std::err
         exception("eu-west-1", "https://b.example.com", "svc", "eu-west-1")?,
     ])?;
     assert!(matches!(
-        endpoint(MapRef::from_bytes_bounded(&bytes)?),
+        endpoint(8, MapRef::from_bytes_bounded(&bytes)?),
         Err(RuntimeCatalogError::Capability)
     ));
+    Ok(())
+}
+
+fn global_endpoint_with(
+    path_mode: i64,
+    extra: Vec<(u32, Value)>,
+) -> Result<Vec<u8>, crate::record::RecordError> {
+    let mut entries = vec![
+        (1, Value::Text("https://svc.example.com".to_owned())),
+        (2, Value::Text("us-east-1".to_owned())),
+        (3, Value::Text("svc".to_owned())),
+        (4, Value::Int(0)),
+        (5, Value::Int(path_mode)),
+    ];
+    entries.extend(extra);
+    map_bytes(entries)
+}
+
+#[test]
+fn endpoint_path_modes_resolve_to_their_pinned_variants() -> Result<(), Box<dyn std::error::Error>>
+{
+    use crate::catalog::runtime::EndpointPathMode;
+
+    let home = crate::inventory::RegionId::parse("us-east-1")?;
+    for (mode, expected) in [
+        (0, EndpointPathMode::Standard),
+        (1, EndpointPathMode::S3),
+        (2, EndpointPathMode::S3Control),
+        (3, EndpointPathMode::NoNormalization),
+    ] {
+        let bytes = global_endpoint_with(mode, Vec::new())?;
+        let resolved = endpoint(8, MapRef::from_bytes_bounded(&bytes)?)?
+            .resolve(&home, &crate::inventory::Region::Global)?;
+        assert_eq!(resolved.path_mode, expected, "mode {mode}");
+    }
+    let bytes = global_endpoint_with(4, Vec::new())?;
+    assert!(matches!(
+        endpoint(8, MapRef::from_bytes_bounded(&bytes)?),
+        Err(RuntimeCatalogError::Capability)
+    ));
+    Ok(())
+}
+
+#[test]
+fn legacy_endpoint_without_payload_fields_resolves_to_omit()
+-> Result<(), Box<dyn std::error::Error>> {
+    use crate::catalog::runtime::PayloadHeaderPolicy;
+
+    let home = crate::inventory::RegionId::parse("us-east-1")?;
+    let bytes = global_endpoint_with(0, Vec::new())?;
+    let resolved = endpoint(8, MapRef::from_bytes_bounded(&bytes)?)?
+        .resolve(&home, &crate::inventory::Region::Global)?;
+    assert_eq!(resolved.payload_header_policy, PayloadHeaderPolicy::Omit);
+    Ok(())
+}
+
+#[test]
+fn v9_endpoint_resolves_payload_policy_and_path_mode_together()
+-> Result<(), Box<dyn std::error::Error>> {
+    use crate::catalog::runtime::{EndpointPathMode, PayloadHeaderPolicy};
+
+    let home = crate::inventory::RegionId::parse("us-east-1")?;
+    let bytes = global_endpoint_with(2, vec![(7, Value::Int(0)), (8, Value::Int(1))])?;
+    let resolved = endpoint(9, MapRef::from_bytes_bounded(&bytes)?)?
+        .resolve(&home, &crate::inventory::Region::Global)?;
+    assert_eq!(resolved.payload_header_policy, PayloadHeaderPolicy::Sha256);
+    assert_eq!(resolved.path_mode, EndpointPathMode::S3Control);
+    Ok(())
+}
+
+#[test]
+fn v9_payload_fields_must_be_exactly_the_integer_pair() -> Result<(), Box<dyn std::error::Error>> {
+    let shapes = [
+        vec![(7, Value::Int(0))],
+        vec![(8, Value::Int(0))],
+        vec![(7, Value::Text("0".to_owned())), (8, Value::Int(0))],
+        vec![(7, Value::Int(0)), (8, Value::Text("0".to_owned()))],
+        vec![(7, Value::Int(0)), (8, Value::Int(0)), (9, Value::Int(0))],
+    ];
+    for extra in shapes {
+        let bytes = global_endpoint_with(0, extra)?;
+        assert!(matches!(
+            endpoint(9, MapRef::from_bytes_bounded(&bytes)?),
+            Err(RuntimeCatalogError::Capability)
+        ));
+    }
     Ok(())
 }

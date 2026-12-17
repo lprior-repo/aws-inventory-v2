@@ -3,9 +3,9 @@ mod skip_bindings;
 use super::super::RuntimeCatalogError;
 use super::{
     BindingPlan, ContextProjectionPlan, Emission, EndpointClass, EndpointPathMode, ExecutionBranch,
-    IdentityPlan, IdentityTextPlan, ItemPlan, KindClassificationPlan, PagePlan, PlanPurpose,
-    PlanScope, RequestRouting, ResolvedEndpoint, ResourceEmissions, ResourceProjectionPlan,
-    ReviewProvenance, RowPolicyPlan, RuntimeProtocol, TagPlan,
+    IdentityPlan, IdentityTextPlan, ItemPlan, KindClassificationPlan, PagePlan, PayloadHeaderPolicy,
+    PlanPurpose, PlanScope, RequestRouting, ResolvedEndpoint, ResourceEmissions,
+    ResourceProjectionPlan, ReviewProvenance, RowPolicyPlan, RuntimeProtocol, SigningMode, TagPlan,
 };
 use crate::{
     inventory::{Kind, Region, RegionId},
@@ -17,6 +17,8 @@ pub(crate) struct EndpointTemplate {
     pub(crate) url: String,
     pub(crate) signing_region: String,
     pub(crate) signing_name: String,
+    pub(crate) signing_mode: SigningMode,
+    pub(crate) payload_header_policy: PayloadHeaderPolicy,
     pub(crate) path_mode: EndpointPathMode,
     pub(crate) class: EndpointClass,
     pub(crate) exceptions: Box<[EndpointException]>,
@@ -31,6 +33,33 @@ pub(crate) struct EndpointException {
 }
 
 impl EndpointTemplate {
+    pub(crate) fn adapt_legacy_policy(&mut self, routing: &RequestRouting) {
+        self.payload_header_policy = match routing {
+            RequestRouting::S3
+            | RequestRouting::S3MultiRegionAccessPoint { .. }
+            | RequestRouting::S3Control
+            | RequestRouting::S3Outposts
+            | RequestRouting::S3ExpressControl => PayloadHeaderPolicy::Sha256,
+            _ if self.signing_name == "s3" => PayloadHeaderPolicy::Sha256,
+            _ => PayloadHeaderPolicy::Omit,
+        };
+        self.path_mode = match routing {
+            RequestRouting::S3 => EndpointPathMode::S3,
+            RequestRouting::S3MultiRegionAccessPoint { .. }
+            | RequestRouting::S3Control
+            | RequestRouting::S3Outposts
+            | RequestRouting::S3ExpressControl => EndpointPathMode::S3Control,
+            _ if self.path_mode == EndpointPathMode::S3 => EndpointPathMode::S3,
+            _ if self.signing_name == "s3" && is_s3_control_endpoint(&self.url) => {
+                EndpointPathMode::S3Control
+            }
+            _ if self.signing_name == "s3" && is_s3_object_endpoint(&self.url) => {
+                EndpointPathMode::S3
+            }
+            _ => self.path_mode,
+        };
+    }
+
     pub(crate) fn resolve(
         &self,
         region: &RegionId,
@@ -41,6 +70,8 @@ impl EndpointTemplate {
                 url: exception.url.clone(),
                 signing_region: exception.signing_region.clone(),
                 signing_name: exception.signing_name.clone(),
+                signing_mode: self.signing_mode,
+                payload_header_policy: self.payload_header_policy,
                 class: self.class,
                 path_mode: self.path_mode,
             });
@@ -56,6 +87,8 @@ impl EndpointTemplate {
             url,
             signing_region,
             signing_name: self.signing_name.clone(),
+            signing_mode: self.signing_mode,
+            payload_header_policy: self.payload_header_policy,
             class: self.class,
             path_mode: self.path_mode,
         })
@@ -76,6 +109,30 @@ impl EndpointTemplate {
     }
 }
 
+fn endpoint_host(url: &str) -> Option<&str> {
+    let authority = url
+        .strip_prefix("https://")
+        .or_else(|| url.strip_prefix("http://"))?;
+    authority.split(['/', ':', '?', '#']).next()
+}
+
+fn is_s3_control_endpoint(url: &str) -> bool {
+    endpoint_host(url).is_some_and(|host| {
+        host.starts_with("s3-control.")
+            || host.starts_with("s3-control-fips.")
+    })
+}
+
+fn is_s3_object_endpoint(url: &str) -> bool {
+    endpoint_host(url).is_some_and(|host| {
+        host.starts_with("s3.")
+            || host.starts_with("s3-fips.")
+            || host.starts_with("s3-accesspoint.")
+            || host.contains(".s3.")
+            || host.contains(".s3-accesspoint.")
+    })
+}
+
 fn substitute_region(value: &str, region: &str) -> Result<String, RuntimeCatalogError> {
     if value.len() > 16_384 || region.len() > 63 {
         return Err(RuntimeCatalogError::Bounds);
@@ -85,6 +142,64 @@ fn substitute_region(value: &str, region: &str) -> Result<String, RuntimeCatalog
         return Err(RuntimeCatalogError::Endpoint);
     }
     Ok(replaced)
+}
+
+#[cfg(test)]
+mod legacy_endpoint_policy_tests {
+    use super::*;
+
+    fn template(url: &str, signing_name: &str) -> EndpointTemplate {
+        EndpointTemplate {
+            url: url.to_owned(),
+            signing_region: "{region}".to_owned(),
+            signing_name: signing_name.to_owned(),
+            signing_mode: SigningMode::SigV4,
+            payload_header_policy: PayloadHeaderPolicy::Omit,
+            path_mode: EndpointPathMode::Standard,
+            class: EndpointClass::Regional,
+            exceptions: Box::default(),
+        }
+    }
+
+    #[test]
+    fn legacy_endpoint_policy_uses_route_and_signer_evidence() {
+        for routing in [
+            RequestRouting::S3,
+            RequestRouting::S3MultiRegionAccessPoint {
+                region: "us-west-2".to_owned(),
+            },
+            RequestRouting::S3Control,
+            RequestRouting::S3Outposts,
+            RequestRouting::S3ExpressControl,
+        ] {
+            let expected_path_mode = if matches!(&routing, RequestRouting::S3) {
+                EndpointPathMode::S3
+            } else {
+                EndpointPathMode::S3Control
+            };
+            let mut endpoint = template("https://service.{region}.example", "modeled");
+            endpoint.adapt_legacy_policy(&routing);
+            assert_eq!(endpoint.payload_header_policy, PayloadHeaderPolicy::Sha256);
+            assert_eq!(endpoint.path_mode, expected_path_mode);
+        }
+
+        let mut s3_signer = template("https://s3.{region}.example", "s3");
+        s3_signer.adapt_legacy_policy(&RequestRouting::Regional);
+        assert_eq!(s3_signer.payload_header_policy, PayloadHeaderPolicy::Sha256);
+        assert_eq!(s3_signer.path_mode, EndpointPathMode::S3);
+
+        let mut s3_control = template("https://s3-control.{region}.example", "s3");
+        s3_control.adapt_legacy_policy(&RequestRouting::Regional);
+        assert_eq!(
+            s3_control.path_mode,
+            EndpointPathMode::S3Control
+        );
+
+        let mut other = template("https://ec2.{region}.example", "ec2");
+        other.adapt_legacy_policy(&RequestRouting::Regional);
+        assert_eq!(other.payload_header_policy, PayloadHeaderPolicy::Omit);
+        assert_eq!(other.path_mode, EndpointPathMode::Standard);
+    }
 }
 
 #[derive(Clone)]
@@ -315,6 +430,21 @@ impl<'a> CallablePlan<'a> {
         scope: &Region,
     ) -> Result<ResolvedEndpoint, RuntimeCatalogError> {
         self.parts.endpoint.resolve(region, scope)
+    }
+    pub fn signing_mode(&self) -> SigningMode {
+        self.parts.endpoint.signing_mode
+    }
+    pub fn endpoint_signing_name(&self) -> &str {
+        &self.parts.endpoint.signing_name
+    }
+
+
+    pub fn payload_header_policy(&self) -> PayloadHeaderPolicy {
+        self.parts.endpoint.payload_header_policy
+    }
+
+    pub fn endpoint_path_mode(&self) -> EndpointPathMode {
+        self.parts.endpoint.path_mode
     }
 
     pub fn endpoint_class(&self) -> EndpointClass {

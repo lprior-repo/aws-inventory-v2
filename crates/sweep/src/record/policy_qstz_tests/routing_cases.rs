@@ -36,7 +36,7 @@ async fn given_two_outposts_when_bucket_pages_fan_out_then_wire_signing_headers_
         );
         assert_eq!(
             endpoint.path_mode,
-            inventory_core::catalog::runtime::EndpointPathMode::S3
+            inventory_core::catalog::runtime::EndpointPathMode::S3Control
         );
         let first = request_async(plan, &fields).await?;
         assert_eq!(first.method, http::Method::GET);
@@ -56,6 +56,7 @@ async fn given_two_outposts_when_bucket_pages_fan_out_then_wire_signing_headers_
             outpost,
             "op-01234567890123456" | "op-fedcba98765432100"
         ));
+        assert_eq!(endpoint.signing_name, "s3-outposts");
         let authorization = first
             .headers
             .get(AUTHORIZATION)
@@ -260,8 +261,9 @@ fn given_s3_global_and_directory_buckets_when_routes_resolve_then_request_destin
     );
     assert_eq!(
         endpoint.path_mode,
-        inventory_core::catalog::runtime::EndpointPathMode::S3
+        inventory_core::catalog::runtime::EndpointPathMode::S3Control
     );
+    assert_eq!(endpoint.signing_name, "s3");
     let (_, mrap_wire) = run_sdk_in_region(
         mrap,
         request_region.as_str(),
@@ -302,7 +304,7 @@ fn given_s3_global_and_directory_buckets_when_routes_resolve_then_request_destin
     assert_eq!(express.signing_name, "s3express");
     assert_eq!(
         express.path_mode,
-        inventory_core::catalog::runtime::EndpointPathMode::S3
+        inventory_core::catalog::runtime::EndpointPathMode::S3Control
     );
     Ok(())
 }

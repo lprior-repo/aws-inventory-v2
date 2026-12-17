@@ -1,9 +1,11 @@
 use super::*;
+use crate::catalog::runtime::{PayloadHeaderPolicy, SigningMode};
 
 pub(super) fn endpoint(
+    version: i64,
     map_value: crate::record::MapRef<'_>,
 ) -> Result<EndpointTemplate, RuntimeCatalogError> {
-    let fields = metadata::IndexedFields::<6>::new(map_value)?;
+    let fields = metadata::IndexedFields::<8>::new(map_value)?;
     let url = fields.text(1)?;
     let signing_region = fields.text(2)?;
     let signing_name = fields.text(3)?;
@@ -15,8 +17,18 @@ pub(super) fn endpoint(
     let path_mode = match fields.integer(5)? {
         0 => EndpointPathMode::Standard,
         1 => EndpointPathMode::S3,
+        2 => EndpointPathMode::S3Control,
+        3 => EndpointPathMode::NoNormalization,
         _ => return Err(RuntimeCatalogError::Capability),
     };
+    let payload_header_policy = match (version, fields.get(7)?, fields.get(8)?) {
+        (..=8, None, None) | (9, Some(ValueRef::Int(0)), Some(ValueRef::Int(0))) => {
+            PayloadHeaderPolicy::Omit
+        }
+        (9, Some(ValueRef::Int(0)), Some(ValueRef::Int(1))) => PayloadHeaderPolicy::Sha256,
+        _ => return Err(RuntimeCatalogError::Capability),
+    };
+    let signing_mode = SigningMode::SigV4;
     let exceptions: Box<[EndpointException]> = match fields.get(6)? {
         None | Some(ValueRef::Null) => Box::default(),
         Some(value) => {
@@ -30,7 +42,7 @@ pub(super) fn endpoint(
     {
         return Err(RuntimeCatalogError::Capability);
     }
-    fields.only_fields(&[1, 2, 3, 4, 5, 6])?;
+    fields.only_fields(&[1, 2, 3, 4, 5, 6, 7, 8])?;
     let regional_marker = url.contains("{region}") || signing_region.contains("{region}");
     if (!url.starts_with("https://") && !url.starts_with("http://"))
         || (class == EndpointClass::Regional) != regional_marker
@@ -42,6 +54,8 @@ pub(super) fn endpoint(
         signing_region,
         signing_name,
         path_mode,
+        signing_mode,
+        payload_header_policy,
         class,
         exceptions,
     })

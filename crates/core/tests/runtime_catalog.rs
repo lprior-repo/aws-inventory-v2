@@ -3,8 +3,8 @@ mod runtime_provenance;
 
 use inventory_core::{
     catalog::runtime::{
-        CatalogSourceProvenance, ModelSourceProvenance, RelationScope, ReviewDisposition,
-        RuntimeCatalog, RuntimeCatalogError, compiled_inputs_sha256,
+        CatalogSourceProvenance, ModelSourceProvenance, RUNTIME_METADATA_VERSION, RelationScope,
+        ReviewDisposition, RuntimeCatalog, RuntimeCatalogError, compiled_inputs_sha256,
     },
     record::{FieldId, Key, MapRef, Value, ValueRef},
 };
@@ -121,7 +121,7 @@ fn denied_runtime_bytes() -> Result<Vec<u8>, Box<dyn std::error::Error>> {
         _ => return Err("base compiled catalog is not a map".into()),
     };
     let extension = field_map([
-        (1, Value::Int(4)),
+        (1, Value::Int(RUNTIME_METADATA_VERSION)),
         (2, Value::List(Vec::new())),
         (3, Value::List(Vec::new())),
         (4, Value::List(Vec::new())),
@@ -161,17 +161,19 @@ fn relationship_runtime_bytes() -> Result<Vec<u8>, Box<dyn std::error::Error>> {
 
 #[test]
 fn unknown_runtime_extension_version_is_rejected() -> Result<(), Box<dyn std::error::Error>> {
-    let bytes = runtime_bytes(8)?;
-    assert!(matches!(
-        RuntimeCatalog::from_bytes(&bytes),
-        Err(RuntimeCatalogError::ExtensionVersion(8))
-    ));
+    for version in [4, 5, 6, 7, 10] {
+        let bytes = runtime_bytes(version)?;
+        assert!(matches!(
+            RuntimeCatalog::from_bytes(&bytes),
+            Err(RuntimeCatalogError::ExtensionVersion(found)) if found == version
+        ));
+    }
     Ok(())
 }
 
 #[test]
 fn supported_runtime_extension_versions_are_accepted() -> Result<(), Box<dyn std::error::Error>> {
-    for version in [4, 5, 6, 7] {
+    for version in [8, RUNTIME_METADATA_VERSION] {
         let bytes = runtime_bytes(version)?;
         assert!(RuntimeCatalog::from_bytes(&bytes)?.plans().is_empty());
     }
@@ -212,7 +214,7 @@ fn tagless_previous_runtime_schema_is_rejected_without_guessing_observation_stat
 #[test]
 fn valid_empty_runtime_extension_keeps_borrowed_catalog_and_bytes()
 -> Result<(), Box<dyn std::error::Error>> {
-    let bytes = runtime_bytes(4)?;
+    let bytes = runtime_bytes(RUNTIME_METADATA_VERSION)?;
     let runtime = RuntimeCatalog::from_bytes(&bytes)?;
     assert!(runtime.plans().is_empty());
     assert!(runtime.schemas().is_empty());
@@ -234,7 +236,7 @@ fn incomplete_plan_metadata_is_rejected_as_a_closed_capability()
         _ => return Err("base compiled catalog is not a map".into()),
     };
     let extension = field_map([
-        (1, Value::Int(4)),
+        (1, Value::Int(RUNTIME_METADATA_VERSION)),
         (2, Value::List(vec![field_map([])?])),
         (3, Value::List(Vec::new())),
         (4, Value::List(Vec::new())),
@@ -315,7 +317,7 @@ fn receipt(root: &mut Value) -> TestResult<&mut Fields> {
 }
 
 fn mutated_receipt(change: impl FnOnce(&mut Fields) -> TestResult) -> TestResult<Vec<u8>> {
-    let bytes = runtime_bytes(4)?;
+    let bytes = runtime_bytes(RUNTIME_METADATA_VERSION)?;
     mutate_receipt_in(&bytes, change)
 }
 
@@ -349,7 +351,7 @@ fn rejects_capability(bytes: &[u8]) -> TestResult {
 fn assembled_extension_preserves_true_source_pins_without_claiming_repository_or_cfn_input()
 -> TestResult {
     let control = RuntimeCatalog::from_bytes(base()?)?;
-    let bytes = runtime_bytes(4)?;
+    let bytes = runtime_bytes(RUNTIME_METADATA_VERSION)?;
     let base_input = runtime_provenance::base_bytes(base()?)?;
     let mut restored = ValueRef::Map(MapRef::from_container_bytes(
         &base_input,
@@ -394,7 +396,7 @@ fn assembled_extension_preserves_true_source_pins_without_claiming_repository_or
 
 #[test]
 fn loader_rejects_capability_when_runtime_source_receipt_is_missing() -> TestResult {
-    let bytes = runtime_bytes(4)?;
+    let bytes = runtime_bytes(RUNTIME_METADATA_VERSION)?;
     let control = RuntimeCatalog::from_bytes(&bytes)?;
     assert_eq!(control.source_provenance().version, 1);
     let mut root = ValueRef::Map(MapRef::from_container_bytes(
@@ -565,7 +567,7 @@ fn loader_rejects_capability_when_source_receipt_is_not_a_map() -> TestResult {
     [Value::Null, Value::Bytes(vec![0; 32]), Value::List(vec![])]
         .into_iter()
         .try_for_each(|malformed| {
-            let bytes = runtime_bytes(4)?;
+            let bytes = runtime_bytes(RUNTIME_METADATA_VERSION)?;
             let control = RuntimeCatalog::from_bytes(&bytes)?;
             assert_eq!(control.source_provenance().version, 1);
             let mut root = ValueRef::Map(MapRef::from_container_bytes(
@@ -619,7 +621,7 @@ fn reviewed_checksum(bytes: &[u8]) -> TestResult<[u8; 32]> {
 #[test]
 fn public_reviewed_checksum_excludes_receipt_even_when_that_receipt_is_absent_or_corrupt()
 -> TestResult {
-    let bytes = runtime_bytes(4)?;
+    let bytes = runtime_bytes(RUNTIME_METADATA_VERSION)?;
     let expected = reviewed_checksum(&bytes)?;
     let runtime = RuntimeCatalog::from_bytes(&bytes)?;
     assert_eq!(runtime.source_provenance().reviewed_inputs_sha256, expected);
@@ -648,7 +650,7 @@ fn public_reviewed_checksum_excludes_receipt_even_when_that_receipt_is_absent_or
 
 #[test]
 fn public_reviewed_checksum_binds_actual_version_and_each_capability_list() -> TestResult {
-    let bytes = runtime_bytes(4)?;
+    let bytes = runtime_bytes(RUNTIME_METADATA_VERSION)?;
     let expected = reviewed_checksum(&bytes)?;
     assert_ne!(reviewed_checksum(&runtime_bytes(2)?)?, expected);
     (2..=6).try_for_each(|id| {

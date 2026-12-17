@@ -1,7 +1,7 @@
 use std::sync::OnceLock;
 
 use inventory_core::catalog::runtime::{
-    CallablePlan, PlanPurpose, RequestRouting, RuntimeCatalog, RuntimeProtocol, TagPlan,
+    CallablePlan, PlanPurpose, RuntimeCatalog, RuntimeProtocol, TagPlan,
 };
 use inventory_core::catalog::{Catalog, Service};
 use inventory_core::record::{FieldId, MemberExclusions};
@@ -10,9 +10,12 @@ use inventory_sdk_runtime::WireProtocol;
 use crate::WireError;
 use crate::ir::{Binding, MemberIr, OperationIr, ServiceIr};
 
-#[derive(Clone, Debug, Default)]
+#[derive(Clone, Debug)]
 pub struct Gate {
-    signing_override: Option<&'static str>,
+    signing_name: Box<str>,
+    signing_mode: inventory_core::catalog::runtime::SigningMode,
+    payload_header_policy: inventory_core::catalog::runtime::PayloadHeaderPolicy,
+    path_mode: inventory_core::catalog::runtime::EndpointPathMode,
     exclusions: MemberExclusions,
     snapshots: Box<[FieldId]>,
     completion: Option<FieldId>,
@@ -30,6 +33,9 @@ pub struct Call<'a> {
     pub service: &'a ServiceIr,
     pub operation: &'a OperationIr,
     pub signing_name: Option<&'a str>,
+    pub signing_mode: inventory_core::catalog::runtime::SigningMode,
+    pub payload_header_policy: inventory_core::catalog::runtime::PayloadHeaderPolicy,
+    pub path_mode: inventory_core::catalog::runtime::EndpointPathMode,
     pub exclusions: MemberExclusions,
     pub presence: Option<&'a Presence>,
 }
@@ -70,11 +76,10 @@ impl Gate {
         snapshots.sort_unstable();
         snapshots.dedup();
         Self {
-            signing_override: match plan.routing() {
-                RequestRouting::S3ExpressControl => Some("s3express"),
-                RequestRouting::S3Outposts => Some("s3-outposts"),
-                _ => None,
-            },
+            signing_name: plan.endpoint_signing_name().into(),
+            signing_mode: plan.signing_mode(),
+            payload_header_policy: plan.payload_header_policy(),
+            path_mode: plan.endpoint_path_mode(),
             exclusions: plan.excluded_members(),
             snapshots: snapshots.into_boxed_slice(),
             completion: plan
@@ -265,8 +270,17 @@ impl<'catalog> Services<'catalog> {
             service: &compiled.service,
             operation: found,
             signing_name: gate
-                .and_then(|gate| gate.signing_override)
+                .map(|gate| gate.signing_name.as_ref())
                 .or(compiled.service.signing_name.as_deref()),
+            signing_mode: gate
+                .map(|gate| gate.signing_mode)
+                .unwrap_or(inventory_core::catalog::runtime::SigningMode::SigV4),
+            payload_header_policy: gate
+                .map(|gate| gate.payload_header_policy)
+                .unwrap_or(inventory_core::catalog::runtime::PayloadHeaderPolicy::Omit),
+            path_mode: gate
+                .map(|gate| gate.path_mode)
+                .unwrap_or(inventory_core::catalog::runtime::EndpointPathMode::Standard),
             exclusions: gate.map(|gate| gate.exclusions).unwrap_or_default(),
             presence: metadata.and_then(|entry| entry.presence.as_ref()),
         })

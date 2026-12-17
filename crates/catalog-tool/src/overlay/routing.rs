@@ -15,6 +15,11 @@ pub enum RequestRouting {
         cache_minutes_path: MemberPath,
         trusted_dns_suffix: String,
     },
+    S3,
+    S3MultiRegionAccessPoint {
+        region: String,
+    },
+    S3Control,
     S3Outposts,
     S3ExpressControl,
 }

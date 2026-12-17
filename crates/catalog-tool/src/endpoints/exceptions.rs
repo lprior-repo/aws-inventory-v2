@@ -15,6 +15,15 @@ impl VerifiedEndpoint {
     pub fn exceptions(&self) -> &[EndpointException] {
         &self.service.exceptions
     }
+    pub fn operation_path_options(&self, operation: &str) -> Option<(bool, bool)> {
+        match self.operations.get(operation) {
+            Some(endpoint) => endpoint
+                .as_ref()
+                .map(DerivedService::path_options)
+                .or_else(|| Some(self.service.path_options())),
+            None => Some(self.service.path_options()),
+        }
+    }
     pub fn operation_endpoint(&self, operation: &str) -> Option<&DerivedEndpoint> {
         match self.operations.get(operation) {
             Some(endpoint) => endpoint.as_ref().map(DerivedService::endpoint),
@@ -110,6 +119,8 @@ pub(super) fn derive_run(
         return Ok(DerivedService {
             endpoint,
             exceptions: Vec::new(),
+            disable_double_encoding: false,
+            disable_normalize_path: false,
         });
     };
     Ok(verify(endpoint, &run.endpoints, name))
@@ -118,6 +129,8 @@ pub(super) fn derive_run(
 pub struct DerivedService {
     endpoint: DerivedEndpoint,
     exceptions: Vec<EndpointException>,
+    disable_double_encoding: bool,
+    disable_normalize_path: bool,
 }
 
 impl DerivedService {
@@ -126,6 +139,9 @@ impl DerivedService {
     }
     pub fn exceptions(&self) -> &[EndpointException] {
         &self.exceptions
+    }
+    fn path_options(&self) -> (bool, bool) {
+        (self.disable_double_encoding, self.disable_normalize_path)
     }
 }
 
@@ -143,17 +159,56 @@ pub(super) struct EndpointCase {
     url: String,
     name: Option<String>,
     signing_region: Option<String>,
+    auth_scheme_supported: bool,
+    disable_double_encoding: bool,
+    disable_normalize_path: bool,
+}
+
+fn endpoint_auth_scheme(endpoint: &Endpoint) -> Option<&serde_json::Value> {
+    endpoint
+        .properties
+        .get("authSchemes")
+        .and_then(serde_json::Value::as_array)?
+        .iter()
+        .find(|scheme| {
+            scheme
+                .get("name")
+                .and_then(serde_json::Value::as_str)
+                == Some("sigv4")
+        })
 }
 
 impl EndpointCase {
     pub(super) fn new(endpoint: Endpoint, region: Option<&str>) -> Self {
         let name = signing_override(&endpoint, "signingName").map(str::to_owned);
         let signing_region = signing_override(&endpoint, "signingRegion").map(str::to_owned);
+        let schemes = endpoint.properties.get("authSchemes");
+        let signer = endpoint_auth_scheme(&endpoint);
+        let auth_scheme_supported = schemes.is_none_or(serde_json::Value::is_array)
+            && (schemes.is_none() || signer.is_some())
+            && [
+                signer.and_then(|scheme| scheme.get("disableDoubleEncoding")),
+                signer.and_then(|scheme| scheme.get("disableNormalizePath")),
+            ]
+        .into_iter()
+        .all(|value| value.is_none_or(serde_json::Value::is_boolean));
+        let disable_double_encoding = signer
+            .and_then(|scheme| scheme.get("disableDoubleEncoding"))
+            .and_then(serde_json::Value::as_bool)
+            .is_some_and(std::convert::identity);
+        let disable_normalize_path = signer
+            .and_then(|scheme| scheme.get("disableNormalizePath"))
+            .and_then(serde_json::Value::as_bool)
+            .is_some_and(std::convert::identity);
+
         Self {
             region: region.map(str::to_owned),
             url: endpoint.url,
             name,
             signing_region,
+            auth_scheme_supported,
+            disable_double_encoding,
+            disable_normalize_path,
         }
     }
 
@@ -203,7 +258,62 @@ struct Verification {
     exceptions: BTreeSet<EndpointException>,
 }
 
+#[cfg(test)]
+mod operation_option_tests {
+    use super::*;
+
+    fn verified_endpoint(options: (bool, bool)) -> VerifiedEndpoint {
+        VerifiedEndpoint {
+            service: DerivedService {
+                endpoint: DerivedEndpoint::Resolved {
+                    class: super::super::derive::ServiceClass::Regional,
+                    url_template: "https://s3.{region}.amazonaws.com".to_owned(),
+                    signing_name: "s3".to_owned(),
+                    signing_region: "{region}".to_owned(),
+                },
+                exceptions: Vec::new(),
+                disable_double_encoding: options.0,
+                disable_normalize_path: options.1,
+            },
+            operations: BTreeMap::new(),
+        }
+    }
+
+    #[test]
+    fn operation_options_override_service_and_missing_operation_uses_service() {
+        let mut service = verified_endpoint((false, false));
+        service.bind_operation("ListAccessPoints".to_owned(), Some(verified_endpoint((true, false))));
+        service.bind_operation("Unsupported".to_owned(), None);
+
+        assert_eq!(
+            service.operation_path_options("ListAccessPoints"),
+            Some((true, false))
+        );
+        assert_eq!(
+            service.operation_path_options("ListBuckets"),
+            Some((false, false))
+        );
+        assert_eq!(
+            service.operation_path_options("Unsupported"),
+            Some((false, false))
+        );
+    }
+}
+
 fn verify(mut endpoint: DerivedEndpoint, cases: &[EndpointCase], name: &str) -> DerivedService {
+    let options = cases
+        .first()
+        .map(|case| (case.disable_double_encoding, case.disable_normalize_path))
+        .unwrap_or((false, false));
+    let unsupported_scheme = cases.iter().any(|case| !case.auth_scheme_supported);
+    let inconsistent_options = cases
+        .iter()
+        .any(|case| (case.disable_double_encoding, case.disable_normalize_path) != options);
+    if unsupported_scheme || inconsistent_options {
+        endpoint = DerivedEndpoint::Unsupported {
+            reason: "endpoint auth scheme is not consistently supported".into(),
+        };
+    }
     let mut evidence = Verification::default();
     if matches!(&endpoint, DerivedEndpoint::Resolved { .. }) {
         for case in cases {
@@ -216,6 +326,8 @@ fn verify(mut endpoint: DerivedEndpoint, cases: &[EndpointCase], name: &str) -> 
     DerivedService {
         endpoint,
         exceptions: evidence.exceptions.into_iter().collect(),
+        disable_double_encoding: options.0,
+        disable_normalize_path: options.1,
     }
 }
 

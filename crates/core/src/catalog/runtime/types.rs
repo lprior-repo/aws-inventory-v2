@@ -380,6 +380,19 @@ pub enum EndpointClass {
 pub enum EndpointPathMode {
     Standard,
     S3,
+    S3Control,
+    NoNormalization,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SigningMode {
+    SigV4,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PayloadHeaderPolicy {
+    Omit,
+    Sha256,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -387,6 +400,8 @@ pub struct ResolvedEndpoint {
     pub url: String,
     pub signing_region: String,
     pub signing_name: String,
+    pub signing_mode: SigningMode,
+    pub payload_header_policy: PayloadHeaderPolicy,
     pub class: EndpointClass,
     pub path_mode: EndpointPathMode,
 }

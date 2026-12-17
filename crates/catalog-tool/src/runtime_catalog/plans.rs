@@ -122,6 +122,7 @@ fn exclusions(
 fn endpoint_value(
     endpoint: &VerifiedEndpoint,
     operation: &str,
+    routing: &crate::overlay::RequestRouting,
 ) -> Result<Value, RuntimeCatalogCompileError> {
     let DerivedEndpoint::Resolved {
         class,
@@ -142,6 +143,13 @@ fn endpoint_value(
         ServiceClass::Global => 0,
         ServiceClass::Regional => 1,
     };
+    let (disable_double_encoding, disable_normalize_path) = endpoint
+        .operation_path_options(operation)
+        .ok_or(RuntimeCatalogCompileError::Path {
+            path: "endpoint signing options".to_owned(),
+        })?;
+    let path_mode = endpoint_path_mode(routing, disable_double_encoding, disable_normalize_path);
+    let payload_header_policy = payload_hash_header_policy(signing_name, routing);
     let exceptions = endpoint
         .exceptions()
         .iter()
@@ -152,7 +160,9 @@ fn endpoint_value(
         (2, Value::Text(signing_region.clone())),
         (3, Value::Text(signing_name.clone())),
         (4, Value::Int(class)),
-        (5, Value::Int(0)),
+        (5, Value::Int(path_mode)),
+        (7, Value::Int(0)),
+        (8, Value::Int(payload_header_policy)),
     ])?;
     if let (true, Value::Map(fields)) = (!exceptions.is_empty(), &mut endpoint_map) {
         fields.insert(
@@ -161,6 +171,189 @@ fn endpoint_value(
         );
     }
     Ok(endpoint_map)
+}
+
+fn endpoint_path_mode(
+    routing: &crate::overlay::RequestRouting,
+    disable_double_encoding: bool,
+    disable_normalize_path: bool,
+) -> i64 {
+    if matches!(routing, crate::overlay::RequestRouting::S3) {
+        return 1;
+    }
+    match (disable_double_encoding, disable_normalize_path) {
+        (false, false) => 0,
+        (true, false) => 2,
+        (false, true) => 3,
+        (true, true) => 1,
+    }
+}
+
+fn payload_hash_header_policy(signing_name: &str, routing: &crate::overlay::RequestRouting) -> i64 {
+    match routing {
+        crate::overlay::RequestRouting::S3
+        | crate::overlay::RequestRouting::S3MultiRegionAccessPoint { .. }
+        | crate::overlay::RequestRouting::S3Control
+        | crate::overlay::RequestRouting::S3Outposts
+        | crate::overlay::RequestRouting::S3ExpressControl => 1,
+        _ if signing_name == "s3" => 1,
+        _ => 0,
+    }
+}
+
+#[cfg(test)]
+mod endpoint_policy_tests {
+    use super::{endpoint_path_mode, endpoint_value, payload_hash_header_policy};
+    use crate::overlay::RequestRouting;
+    use inventory_core::record::{FieldId, Key, Value};
+    use serde_json::json;
+    use std::path::Path;
+
+    #[test]
+    fn endpoint_auth_options_compile_to_exact_path_modes() {
+        let regional = RequestRouting::Regional;
+        assert_eq!(endpoint_path_mode(&regional, false, false), 0);
+        assert_eq!(endpoint_path_mode(&regional, true, false), 2);
+        assert_eq!(endpoint_path_mode(&regional, false, true), 3);
+        assert_eq!(endpoint_path_mode(&regional, true, true), 1);
+        assert_eq!(endpoint_path_mode(&RequestRouting::S3, false, false), 1);
+    }
+
+    #[test]
+    fn endpoint_policy_fields_are_compiled_from_signed_endpoint_and_route() -> TestResult<()> {
+        let s3 = compile_endpoint_value("s3", &RequestRouting::S3, false, false)?;
+        assert_eq!(field(&s3, 3), Some(&Value::Text("s3".to_owned())));
+        assert_eq!(field(&s3, 5), Some(&Value::Int(1)));
+        assert_eq!(field(&s3, 7), Some(&Value::Int(0)));
+        assert_eq!(field(&s3, 8), Some(&Value::Int(1)));
+
+        let control =
+            compile_endpoint_value("modeled-control", &RequestRouting::S3Control, true, false)?;
+        assert_eq!(
+            field(&control, 3),
+            Some(&Value::Text("modeled-control".to_owned()))
+        );
+        assert_eq!(field(&control, 5), Some(&Value::Int(2)));
+        assert_eq!(field(&control, 8), Some(&Value::Int(1)));
+
+        let mrap = compile_endpoint_value(
+            "modeled-mrap",
+            &RequestRouting::S3MultiRegionAccessPoint {
+                region: "us-west-2".to_owned(),
+            },
+            true,
+            false,
+        )?;
+        assert_eq!(field(&mrap, 2), Some(&Value::Text("{region}".to_owned())));
+        assert_eq!(
+            field(&mrap, 3),
+            Some(&Value::Text("modeled-mrap".to_owned()))
+        );
+        assert_eq!(field(&mrap, 5), Some(&Value::Int(2)));
+        assert_eq!(field(&mrap, 8), Some(&Value::Int(1)));
+
+        let regional = compile_endpoint_value("ec2", &RequestRouting::Regional, true, false)?;
+        assert_eq!(field(&regional, 5), Some(&Value::Int(2)));
+        assert_eq!(field(&regional, 8), Some(&Value::Int(0)));
+        Ok(())
+    }
+
+    fn compile_endpoint_value(
+        signing_name: &str,
+        routing: &RequestRouting,
+        disable_double: bool,
+        disable_normalize: bool,
+    ) -> TestResult<Value> {
+        let rule = json!({"type":"endpoint","conditions":[],"endpoint":{
+            "url":"https://svc.{Region}.test",
+            "properties":{"authSchemes":[{
+                "name":"sigv4",
+                "signingName":signing_name,
+                "signingRegion":"{Region}",
+                "disableDoubleEncoding":disable_double,
+                "disableNormalizePath":disable_normalize
+            }]}
+        }});
+        let rules = json!({
+            "version":"1.0",
+            "parameters":{"Region":{"type":"string"}},
+            "rules":[rule]
+        });
+        let parsed = crate::endpoints::RuleSet::parse(Path::new("policy.json"), &rules)?;
+        let cases = ["us-east-1", "us-west-2"].map(|region| {
+            json!({
+                "params":{"Region":region},
+                "expect":{"endpoint":{
+                    "url":format!("https://svc.{region}.test"),
+                    "properties":{"authSchemes":[{
+                        "name":"sigv4",
+                        "signingName":signing_name,
+                        "signingRegion":region,
+                        "disableDoubleEncoding":disable_double,
+                        "disableNormalizePath":disable_normalize
+                    }]}
+                }}
+            })
+        });
+        let cases: Vec<crate::endpoints::Case> = serde_json::from_value(json!(cases))?;
+        let endpoint = parsed
+            .run_cases(&cases)?
+            .verified_endpoint(Some(signing_name))
+            .map_err(|error| format!("endpoint verification failed: {error:?}"))?;
+        Ok(endpoint_value(&endpoint, "ListThings", routing)?)
+    }
+
+    fn field(value: &Value, id: u32) -> Option<&Value> {
+        let Value::Map(fields) = value else {
+            return None;
+        };
+        let id = FieldId::new(id).ok()?;
+        fields.get(&Key::Field(id))
+    }
+
+    type TestResult<T> = Result<T, Box<dyn std::error::Error>>;
+
+    #[test]
+    fn signed_endpoint_and_reviewed_routing_control_payload_hash_header() {
+        assert_eq!(
+            payload_hash_header_policy("ec2", &RequestRouting::Regional),
+            0
+        );
+        assert_eq!(
+            payload_hash_header_policy("s3", &RequestRouting::Regional),
+            1
+        );
+        assert_eq!(
+            payload_hash_header_policy("modeled-s3-control", &RequestRouting::S3Control),
+            1
+        );
+        assert_eq!(
+            payload_hash_header_policy(
+                "modeled-mrap-control",
+                &RequestRouting::S3MultiRegionAccessPoint {
+                    region: "us-west-2".to_owned(),
+                },
+            ),
+            1
+        );
+        assert_eq!(
+            payload_hash_header_policy("modeled-outposts", &RequestRouting::S3Outposts),
+            1
+        );
+        assert_eq!(
+            payload_hash_header_policy("modeled-express", &RequestRouting::S3ExpressControl),
+            1
+        );
+        assert_eq!(
+            payload_hash_header_policy(
+                "ec2",
+                &RequestRouting::FixedRegion {
+                    region: "us-east-1".to_owned(),
+                },
+            ),
+            0
+        );
+    }
 }
 
 fn encode_endpoint_exception(

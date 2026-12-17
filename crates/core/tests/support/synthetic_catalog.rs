@@ -1,7 +1,7 @@
 use inventory_core::{
     catalog::{
         CATALOG_VERSION, CatalogKey, MAX_CATALOG_BYTES,
-        runtime::{RuntimeCatalog, compiled_inputs_sha256},
+        runtime::{RUNTIME_METADATA_VERSION, RuntimeCatalog, compiled_inputs_sha256},
     },
     record::{FieldId, Key, ListRef, MapRef, Record, Value, encode_container, encode_list},
 };
@@ -152,6 +152,8 @@ fn plan(item: Value, identity: Value, mut pagination: Value) -> TestResult<Value
                 (3, Value::Text("fixture".to_owned())),
                 (4, Value::Int(1)),
                 (5, Value::Int(0)),
+                (7, Value::Int(0)),
+                (8, Value::Int(0)),
             ])?,
         ),
         (
@@ -211,7 +213,7 @@ pub fn catalog(
     columns: Vec<Value>,
 ) -> TestResult<Vec<u8>> {
     let extension = map([
-        (1, Value::Int(4)),
+        (1, Value::Int(RUNTIME_METADATA_VERSION)),
         (2, Value::List(vec![plan(item, identity, pagination)?])),
         (
             3,

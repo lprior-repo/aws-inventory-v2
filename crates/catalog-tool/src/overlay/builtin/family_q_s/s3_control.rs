@@ -4,9 +4,14 @@ mod decisions_0;
 mod decisions_1;
 
 pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {
-    construction::reviewed(
+    let mut service = construction::reviewed(
         "s3-control",
         &[calls_0::CALLS],
         &[decisions_0::DECISIONS, decisions_1::DECISIONS],
-    )
+    )?;
+    service
+        .operations
+        .values_mut()
+        .for_each(|operation| operation.routing = super::super::super::RequestRouting::S3Control);
+    Ok(service)
 }

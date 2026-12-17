@@ -2,7 +2,7 @@ use super::super::lowering::deferred;
 use super::super::{empty, path};
 use crate::overlay::{
     FixedValue, Identity, ItemSelector, NameError, OperationOverlay, OverlayClass, Paginator,
-    Scope, TokenPair,
+    RequestRouting, Scope, TokenPair,
 };
 
 pub(super) fn operations() -> Result<Vec<(&'static str, OperationOverlay)>, NameError> {
@@ -12,6 +12,7 @@ pub(super) fn operations() -> Result<Vec<(&'static str, OperationOverlay)>, Name
             OperationOverlay {
                 class: Some(OverlayClass::Enumerate),
                 scope: Some(Scope::Account),
+                routing: RequestRouting::S3,
                 items: Some(ItemSelector::parse("Buckets")?),
                 queryable: vec![path("Name")?, path("BucketRegion")?, path("CreationDate")?],
                 fixed: [(path("MaxBuckets")?, FixedValue::Integer(10000))]

@@ -115,6 +115,9 @@ fn s3(service: &mut ServiceOverlay) -> Result<(), NameError> {
         "us-west-2",
     )?;
     mrap.bind.insert(path("AccountId")?, Binding::Account);
+    mrap.routing = RequestRouting::S3MultiRegionAccessPoint {
+        region: "us-west-2".to_owned(),
+    };
     service
         .operations
         .insert(name("ListMultiRegionAccessPoints")?, mrap);

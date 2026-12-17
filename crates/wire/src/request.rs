@@ -11,13 +11,13 @@ use crate::WireError;
 use crate::encode::rest::{self, RestParts};
 use crate::encode::{self, EncodeError};
 use crate::ir::{HostSegment, MemberIr, OperationIr, ServiceIr, ShapeKind};
-use crate::sign::S3_CONTROL;
 
 const TARGET: &str = "x-amz-target";
 const QUERY_MODE: &str = "x-amzn-query-mode";
 const SMITHY_PROTOCOL: &str = "smithy-protocol";
 const ACCOUNT: &str = "x-amz-account-id";
 const API_GATEWAY: &str = "API Gateway";
+const S3_CONTROL: &str = "S3 Control";
 const GLACIER: &str = "Glacier";
 const GLACIER_VERSION: &str = "x-amz-glacier-version";
 const GLACIER_API_VERSION: &str = "2012-06-01";

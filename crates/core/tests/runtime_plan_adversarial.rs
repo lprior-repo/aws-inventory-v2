@@ -496,3 +496,37 @@ fn loader_preserves_required_and_optional_components_at_cursor_tuple_limit() -> 
     assert_eq!(actual, expected);
     Ok(())
 }
+
+#[test]
+fn unmutated_resealed_artifact_loads_so_rejections_are_not_fixture_artifacts() -> TestResult {
+    RuntimeCatalog::from_bytes(&artifact(|_| Ok(()))?)?;
+    Ok(())
+}
+
+#[test]
+fn routing_is_rejected_only_when_its_service_contract_does_not_match() -> TestResult {
+    RuntimeCatalog::from_bytes(&replacing(15, map([(1, Value::Int(0))])?)?)?;
+    let discovery = map([
+        (1, Value::Int(2)),
+        (2, Value::Text("DescribeEndpoints".to_owned())),
+        (3, Value::List(vec![Value::Int(1)])),
+        (4, Value::List(vec![Value::Int(2)])),
+        (5, Value::List(vec![Value::Int(3)])),
+        (
+            6,
+            Value::Text(".timestream.{region}.amazonaws.com".to_owned()),
+        ),
+    ])?;
+    let mismatches = [
+        map([(1, Value::Int(3))])?,
+        map([(1, Value::Int(4))])?,
+        map([(1, Value::Int(5))])?,
+        map([(1, Value::Int(6))])?,
+        map([(1, Value::Int(7)), (2, Value::Text("us-west-2".to_owned()))])?,
+        discovery,
+    ];
+    for routing in mismatches {
+        rejects_capability(&replacing(15, routing)?)?;
+    }
+    Ok(())
+}

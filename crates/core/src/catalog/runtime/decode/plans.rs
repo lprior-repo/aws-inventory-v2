@@ -123,6 +123,12 @@ fn decode_plan<'a>(
         emissions::additional(version, fields, &service_name, service, operation)?,
     )?;
     protocol_check::validate(service, protocol)?;
+    let routing = routing::read_indexed(fields)?;
+    let mut endpoint = endpoint(version, fields.map_field(10)?)?;
+    if version <= 8 {
+        endpoint.adapt_legacy_policy(&routing);
+    }
+
     let parts = PlanParts {
         service_name: service_name.into_boxed_str(),
         operation_name: operation_name.into_boxed_str(),
@@ -138,12 +144,12 @@ fn decode_plan<'a>(
         skips: skips::read_indexed(fields)?,
         pagination: page(version, fields.map_field(8)?)?,
         exclusions,
-        endpoint: endpoint(fields.map_field(10)?)?,
+        endpoint,
         review: review(fields.map_field(11)?)?,
         purpose,
         protocol,
         facet_precedence: 0,
-        routing: routing::read_indexed(fields)?,
+        routing,
         branches: routing::branches_indexed(fields)?,
         projection,
         classification,
