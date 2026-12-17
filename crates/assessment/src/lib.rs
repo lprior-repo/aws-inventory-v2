@@ -5,6 +5,11 @@ pub mod iac {
     pub mod cloudformation_resources;
 }
 pub mod ops {
+pub mod prices {
+    pub mod p01;
+    pub mod p02;
+}
+pub mod ops {
     pub mod calendar;
     pub mod eks_lifecycle;
     pub mod quota_value;
