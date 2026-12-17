@@ -24,6 +24,7 @@ pub mod ops {
     pub mod eks_lifecycle;
     pub mod instant;
     pub mod lambda_lifecycle;
+    pub mod quota_usage_window;
     pub mod quota_value;
     pub mod service_retirement;
 }

@@ -639,3 +639,6 @@ assessment_ais08/AssessmentAis08.weak-seal.expect-violation.cfg	12	Invariant Ver
 assessment_aii22/AssessmentAii22.edge.expect-violation.cfg	12	Invariant NotReachedEdge is violated.
 assessment_aii22/AssessmentAii22.failure.expect-violation.cfg	12	Invariant NotReachedFailure is violated.
 assessment_aii22/AssessmentAii22.happy.expect-violation.cfg	12	Invariant NotReachedHappy is violated.
+assessment_aio18/AssessmentAio18.edge.expect-violation.cfg	12	Invariant NotReachedEdge is violated.
+assessment_aio18/AssessmentAio18.failure.expect-violation.cfg	12	Invariant NotReachedFailure is violated.
+assessment_aio18/AssessmentAio18.happy.expect-violation.cfg	12	Invariant NotReachedHappy is violated.
