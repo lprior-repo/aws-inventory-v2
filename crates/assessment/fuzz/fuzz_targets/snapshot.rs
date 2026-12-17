@@ -3,6 +3,7 @@
 
 use inventory_assessment::snapshot::{
     s01::{DirectoryError, SectionDirectory},
+    s02::{MAX_SWEEP_CODEC_BYTES, SweepCodecError, SweepSnapshot},
     s03::ObservationHistory,
     s06::AuthoritySnapshot,
 };
@@ -54,6 +55,21 @@ fn directory(input: &[u8]) {
 }
 
 fuzz_target!(|data: &[u8]| {
+    if data.len() > MAX_SWEEP_CODEC_BYTES {
+        assert_eq!(SweepSnapshot::decode(data), Err(SweepCodecError::Bytes));
+        return;
+    }
+    if let Ok(sweep) = SweepSnapshot::decode(data) {
+        let bytes = sweep.to_bytes();
+        assert_eq!(
+            bytes
+                .as_deref()
+                .ok()
+                .and_then(|wire| SweepSnapshot::decode_for_identity(wire, sweep.identity()).ok())
+                .as_ref(),
+            Some(&sweep)
+        );
+    }
     if data.len() > 16_384 {
         return;
     }
