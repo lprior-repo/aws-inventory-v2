@@ -1,4 +1,5 @@
 #![forbid(unsafe_code)]
+#![cfg_attr(kani, feature(ascii_char))]
 
 pub mod evidence {
     pub mod fact;

@@ -314,23 +314,27 @@ mod verification {
     #[kani::proof]
     #[kani::unwind(72)]
     fn provenance_revision_bounds_reach_public_association_results() {
-        const REVISION_41: &str = concat!("aaaaaaaaaa", "aaaaaaaaaa", "aaaaaaaaaa", "aaaaaaaaaaa");
-        const REVISION_65: &str = concat!(
-            "bbbbbbbbbbbbbbbb",
-            "bbbbbbbbbbbbbbbb",
-            "bbbbbbbbbbbbbbbb",
-            "bbbbbbbbbbbbbbbbb",
-        );
         let selected: u8 = kani::any();
         let revision = match selected {
-            0 => const { REVISION_41.split_at(39).0 },
-            1 => const { REVISION_41.split_at(40).0 },
-            2 => REVISION_41,
-            3 => const { REVISION_65.split_at(63).0 },
-            4 | 6 => const { REVISION_65.split_at(64).0 },
-            5 => REVISION_65,
+            0 => "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            1 => "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            2 => "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            3 => "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+            4 | 6 => "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+            5 => "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
             _ => "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
         };
+        assert_eq!(
+            revision.len(),
+            match selected {
+                0 => 39,
+                2 => 41,
+                3 => 63,
+                4 | 6 => 64,
+                5 => 65,
+                _ => 40,
+            }
+        );
         let repository = "https://example.com/inventory";
         let path = "iac/main.tf";
         let kind = SourceKind::Terraform;

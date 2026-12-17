@@ -6,11 +6,11 @@ fn symbolic_detached<const N: usize>() {
         n @ 0..=9 => b'0' + n,
         n => b'a' + (n - 10),
     });
-    let mut revision = String::with_capacity(N);
-    for digit in digits {
-        revision.push(char::from(digit));
-    }
-    let result = parse_source_provenance("ssh://h/r", &revision, "x", SourceKind::Terraform);
+    let Some(ascii) = digits.as_ascii() else {
+        assert!(false);
+        return;
+    };
+    let result = parse_source_provenance("ssh://h/r", ascii.as_str(), "x", SourceKind::Terraform);
     if digits.iter().all(|byte| *byte == b'0') {
         assert_eq!(result, Err(ProvenanceError::InvalidRevision));
         kani::cover!(result.is_err());

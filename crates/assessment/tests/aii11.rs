@@ -144,6 +144,12 @@ fn sha256_association_rejects_invalid_and_mismatched_sources_then_recovers()
             kind,
         ),
         (REPOSITORY, alternate_revision, PATH, kind),
+        (
+            REPOSITORY,
+            "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdee",
+            PATH,
+            kind,
+        ),
         (REPOSITORY, revision.as_str(), "infra/other.tf", kind),
         (REPOSITORY, revision.as_str(), PATH, SourceKind::OpenTofu),
     ] {
