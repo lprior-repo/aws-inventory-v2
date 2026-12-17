@@ -23,7 +23,7 @@ async fn execute(command: FleetCommand, cancel: &CancellationToken) -> Result<Ex
     match command {
         FleetCommand::Token { output } => {
             AuthToken::create_file(&output)?;
-            super::write_json(&serde_json::json!({"created":output}))?;
+            crate::command_output::write_report(&serde_json::json!({"created":output}))?;
         }
         FleetCommand::Submit(options) => {
             let client = client(&options.connection)?;
@@ -50,10 +50,10 @@ async fn execute(command: FleetCommand, cancel: &CancellationToken) -> Result<Ex
                 let job = client
                     .wait(&job.id, Duration::from_secs(seconds), cancel)
                     .await?;
-                super::write_json(&job)?;
+                crate::command_output::write_report(&job)?;
                 return Ok(state_code(job.state));
             }
-            super::write_json(&response)?;
+            crate::command_output::write_report(&response)?;
         }
         FleetCommand::Status(options) => {
             let request = match options.job {
@@ -104,7 +104,7 @@ async fn execute(command: FleetCommand, cancel: &CancellationToken) -> Result<Ex
                 cancel,
             )
             .await?;
-            super::write_json(
+            crate::command_output::write_report(
                 &serde_json::json!({"job":id,"output":options.output,"bytes":bytes,"sha256":hash}),
             )?;
         }
@@ -114,7 +114,7 @@ async fn execute(command: FleetCommand, cancel: &CancellationToken) -> Result<Ex
 }
 
 async fn request_json(client: &Client, request: Request, cancel: &CancellationToken) -> Result<()> {
-    super::write_json(&client.request(&request, cancel).await?)
+    crate::command_output::write_report(&client.request(&request, cancel).await?)
 }
 
 fn client(options: &FleetSocketArgs) -> Result<Client> {

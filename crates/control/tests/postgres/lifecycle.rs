@@ -1,5 +1,9 @@
-use super::support::{Fixture, TestResult};
-use inventory_control::{Error, Id, JobState, OptionsSpec, Report};
+use super::support::{Fixture, IsolatedDatabase, TestResult};
+use inventory_control::{
+    Contract, ControlStore, Error, Id, JobState, Options, OptionsSpec, Report, ReportFormat,
+    ServiceName,
+};
+use sha2::Digest;
 
 #[tokio::test]
 #[ignore = "requires INVENTORY_POSTGRES_URL"]
@@ -75,12 +79,18 @@ async fn reports_publish_with_completion_and_support_bounded_chunks() -> TestRes
         usize::try_from(finished.report_bytes)?,
         report.bytes().len()
     );
-    let (bytes, hash) = fixture.store.report_header(&job.id).await?;
-    assert_eq!(bytes, finished.report_bytes);
-    assert_eq!(hash.len(), 64);
+    let header = fixture.store.report_header(&job.id).await?;
+    assert_eq!(header.format, ReportFormat::Cbor);
+    assert_eq!(header.bytes, u32::try_from(finished.report_bytes)?);
+    assert_eq!(header.sha256.len(), 64);
+    let digest: String = sha2::Sha256::digest(report.bytes())
+        .iter()
+        .map(|byte| format!("{byte:02x}"))
+        .collect();
+    assert_eq!(header.sha256, digest);
     let mut restored = Vec::new();
     let mut offset = 0_u32;
-    while offset < bytes {
+    while offset < header.bytes {
         let chunk = fixture.store.report_chunk(&job.id, offset, 4096).await?;
         assert!(!chunk.is_empty() && chunk.len() <= 4096);
         offset = offset
@@ -89,6 +99,8 @@ async fn reports_publish_with_completion_and_support_bounded_chunks() -> TestRes
         restored.extend_from_slice(&chunk);
     }
     assert_eq!(restored, report.bytes());
+    let decoded: Vec<String> = ciborium::from_reader(restored.as_slice())?;
+    assert_eq!(decoded, vec!["abcdefgh".repeat(64); 1024]);
     assert!(
         fixture
             .store
@@ -105,6 +117,153 @@ async fn reports_publish_with_completion_and_support_bounded_chunks() -> TestRes
     ));
     fixture.store.release(&lease).await?;
     fixture.finish().await
+}
+
+#[tokio::test]
+#[ignore = "requires INVENTORY_POSTGRES_URL"]
+async fn legacy_json_report_converts_to_cbor_without_touching_stored_row() -> TestResult {
+    let fixture = Fixture::new(OptionsSpec::default()).await?;
+    let lease = fixture.store.acquire().await?;
+    let (job, _) = fixture.store.submit(&lease, &Id::new(), "").await?;
+    let value = serde_json::json!({"account": "eu-1", "resources": 7, "complete": true});
+    let legacy = serde_json::to_vec(&value)?;
+    let hash: [u8; 32] = sha2::Sha256::digest(&legacy).into();
+    sqlx::query("UPDATE inventory.fleet_control_jobs SET state=2,report=$3,report_hash=$4,report_bytes=$5,report_format=1,finished_ms=(extract(epoch FROM clock_timestamp())*1000)::bigint WHERE service=$1 AND id=$2")
+        .bind(fixture.name.as_str())
+        .bind(job.id.as_str())
+        .bind(&legacy)
+        .bind(hash.as_slice())
+        .bind(i32::try_from(legacy.len())?)
+        .execute(&fixture.pool)
+        .await?;
+    let header = fixture.store.report_header(&job.id).await?;
+    assert_eq!(header.format, ReportFormat::Json);
+    let converted = fixture
+        .store
+        .convert_legacy_report(&job.id, &header)
+        .await?
+        .ok_or("legacy row missing")?;
+    assert_eq!(converted.header.format, ReportFormat::Cbor);
+    let expected: String = sha2::Sha256::digest(&converted.bytes)
+        .iter()
+        .map(|byte| format!("{byte:02x}"))
+        .collect();
+    assert_eq!(converted.header.sha256, expected);
+    let decoded: serde_json::Value = ciborium::from_reader(converted.bytes.as_slice())?;
+    assert_eq!(decoded, value);
+    let stored: Vec<u8> = sqlx::query_scalar(
+        "SELECT report FROM inventory.fleet_control_jobs WHERE service=$1 AND id=$2",
+    )
+    .bind(fixture.name.as_str())
+    .bind(job.id.as_str())
+    .fetch_one(&fixture.pool)
+    .await?;
+    assert_eq!(stored, legacy);
+    let (stored_format, stored_hash, stored_bytes): (i16, Vec<u8>, i32) = sqlx::query_as("SELECT report_format, report_hash, report_bytes FROM inventory.fleet_control_jobs WHERE service=$1 AND id=$2")
+        .bind(fixture.name.as_str())
+        .bind(job.id.as_str())
+        .fetch_one(&fixture.pool)
+        .await?;
+    assert_eq!(stored_format, 1);
+    assert_eq!(stored_hash.as_slice(), hash.as_slice());
+    assert_eq!(usize::try_from(stored_bytes)?, legacy.len());
+    let again = fixture
+        .store
+        .convert_legacy_report(&job.id, &header)
+        .await?
+        .ok_or("legacy row missing")?;
+    assert_eq!(again.bytes, converted.bytes);
+    assert_eq!(again.header, converted.header);
+    sqlx::query(
+        "UPDATE inventory.fleet_control_jobs SET report_hash=$3 WHERE service=$1 AND id=$2",
+    )
+    .bind(fixture.name.as_str())
+    .bind(job.id.as_str())
+    .bind([9_u8; 32].as_slice())
+    .execute(&fixture.pool)
+    .await?;
+    assert!(matches!(
+        fixture.store.convert_legacy_report(&job.id, &header).await,
+        Err(Error::Protocol(_))
+    ));
+    fixture.store.release(&lease).await?;
+    fixture.finish().await
+}
+
+#[tokio::test]
+#[ignore = "requires INVENTORY_POSTGRES_URL"]
+async fn oversized_legacy_report_fails_closed() -> TestResult {
+    let mut spec = OptionsSpec::default();
+    spec.report_bytes = 4096;
+    let fixture = Fixture::new(spec).await?;
+    let lease = fixture.store.acquire().await?;
+    let (job, _) = fixture.store.submit(&lease, &Id::new(), "").await?;
+    let value = serde_json::json!({"padding": "x".repeat(5000)});
+    let legacy = serde_json::to_vec(&value)?;
+    assert!(legacy.len() > 4096);
+    let hash: [u8; 32] = sha2::Sha256::digest(&legacy).into();
+    sqlx::query("UPDATE inventory.fleet_control_jobs SET state=2,report=$3,report_hash=$4,report_bytes=$5,report_format=1,finished_ms=(extract(epoch FROM clock_timestamp())*1000)::bigint WHERE service=$1 AND id=$2")
+        .bind(fixture.name.as_str())
+        .bind(job.id.as_str())
+        .bind(&legacy)
+        .bind(hash.as_slice())
+        .bind(i32::try_from(legacy.len())?)
+        .execute(&fixture.pool)
+        .await?;
+    let header = fixture.store.report_header(&job.id).await?;
+    assert!(matches!(
+        fixture.store.convert_legacy_report(&job.id, &header).await,
+        Err(Error::ReportLimit)
+    ));
+    fixture.store.release(&lease).await?;
+    fixture.finish().await
+}
+
+#[tokio::test]
+#[ignore = "requires INVENTORY_POSTGRES_URL with CREATEDB"]
+async fn initialize_migrates_pre_column_schema_additively() -> TestResult {
+    let database = IsolatedDatabase::new().await?;
+    let result = migrate_report_format(&database).await;
+    database.finish().await?;
+    result
+}
+
+async fn migrate_report_format(fixture: &IsolatedDatabase) -> TestResult {
+    let name = ServiceName::parse("report-format-migration")?;
+    let contract = Contract::new(&[1; 32], &[2; 32], 0, 1)?;
+    let options = Options::new(OptionsSpec::default())?;
+    let installed = ControlStore::open(&fixture.url, name.clone(), contract, options).await?;
+    let lease = installed.acquire().await?;
+    let (job, _) = installed.submit(&lease, &Id::new(), "").await?;
+    installed.release(&lease).await?;
+    installed.close().await;
+    sqlx::query("ALTER TABLE inventory.fleet_control_jobs DROP CONSTRAINT IF EXISTS fleet_control_jobs_report_format")
+        .execute(&fixture.pool)
+        .await?;
+    sqlx::query("ALTER TABLE inventory.fleet_control_jobs DROP COLUMN IF EXISTS report_format")
+        .execute(&fixture.pool)
+        .await?;
+    let store = ControlStore::open(&fixture.url, name.clone(), contract, options).await?;
+    let format: i16 = sqlx::query_scalar(
+        "SELECT report_format FROM inventory.fleet_control_jobs WHERE service=$1 AND id=$2",
+    )
+    .bind(name.as_str())
+    .bind(job.id.as_str())
+    .fetch_one(&fixture.pool)
+    .await?;
+    assert_eq!(format, 1);
+    let lease = store.acquire().await?;
+    let claim = store.claim(&lease).await?.ok_or("claim")?;
+    let report = Report::encode(&["migrated"], 1024)?;
+    store
+        .finish(&lease, &claim, JobState::Complete, None, Some(&report))
+        .await?;
+    let header = store.report_header(&job.id).await?;
+    assert_eq!(header.format, ReportFormat::Cbor);
+    assert_eq!(usize::try_from(header.bytes)?, report.bytes().len());
+    store.release(&lease).await?;
+    store.close().await;
+    Ok(())
 }
 
 #[tokio::test]

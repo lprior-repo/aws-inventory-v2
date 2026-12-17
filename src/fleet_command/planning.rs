@@ -8,11 +8,18 @@ use serde::Deserialize;
 #[derive(Deserialize)]
 #[serde(untagged)]
 enum Accounts {
-    Ids(Vec<String>),
+    Ids(AccountIds),
     Organization(Organization),
 }
 
 #[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct AccountIds {
+    accounts: Vec<String>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
 struct Organization {
     #[serde(rename = "Accounts")]
     accounts: Vec<OrganizationAccount>,
@@ -21,6 +28,7 @@ struct Organization {
 }
 
 #[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
 struct OrganizationAccount {
     #[serde(rename = "Id")]
     id: String,
@@ -44,7 +52,11 @@ pub(super) fn build(options: FleetPlanArgs, host: &Host) -> Result<FleetPlan> {
         _ => anyhow::bail!("invalid partition"),
     };
     let budget = match &options.budget {
-        Some(path) => serde_json::from_slice(&super::read_bounded(path, 65_536)?)?,
+        Some(path) => {
+            let bytes = super::read_bounded(path, 65_536)?;
+            let text = std::str::from_utf8(&bytes)?;
+            toml::from_str(text)?
+        }
         None => BudgetSpec::default(),
     };
     let mut targets = Vec::new();
@@ -83,12 +95,13 @@ pub(super) fn build(options: FleetPlanArgs, host: &Host) -> Result<FleetPlan> {
 }
 
 pub(super) fn account_ids(bytes: &[u8]) -> Result<Vec<String>> {
-    let accounts = match serde_json::from_slice::<Accounts>(bytes)? {
-        Accounts::Ids(ids) => ids,
+    let text = std::str::from_utf8(bytes)?;
+    let accounts = match toml::from_str::<Accounts>(text)? {
+        Accounts::Ids(input) => input.accounts,
         Accounts::Organization(page) => {
             ensure!(
                 page.next_token.as_ref().is_none_or(String::is_empty),
-                "Organizations input has a continuation token; supply the complete paginated account list"
+                "account input has a continuation token; supply the complete account list"
             );
             page.accounts
                 .into_iter()

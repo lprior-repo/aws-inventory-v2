@@ -11,14 +11,13 @@ use crate::fleet_e2e::{
 };
 
 pub(super) async fn receipt(directory: &Path, output: &Output) -> Result<Value> {
-    let stdout: Value = serde_json::from_slice(&output.stdout).with_context(|| {
+    let stdout = crate::decode_report(&output.stdout).with_context(|| {
         format!(
-            "e2e stdout: {}; stderr: {}",
-            String::from_utf8_lossy(&output.stdout),
+            "e2e stdout is not one CBOR report; stderr: {}",
             String::from_utf8_lossy(&output.stderr)
         )
     })?;
-    let report: Value = serde_json::from_slice(&file(&directory.join("e2e.json")).await?)?;
+    let report = crate::decode_report(&file(&directory.join("e2e.cbor")).await?)?;
     ensure!(
         stdout == report,
         "published e2e receipt differs from actual CLI stdout"
@@ -27,8 +26,7 @@ pub(super) async fn receipt(directory: &Path, output: &Output) -> Result<Value> 
         fixture::number(&report, "/version")? == 1,
         "e2e receipt version"
     );
-    let invocation: Value =
-        serde_json::from_slice(&file(&directory.join("invocation.json")).await?)?;
+    let invocation = crate::decode_report(&file(&directory.join("invocation.cbor")).await?)?;
     ensure!(
         invocation.get("status").and_then(Value::as_str) == Some("running"),
         "initial invocation receipt was not retained"
@@ -80,10 +78,10 @@ pub(super) async fn fleet_outcomes(
         .get("fleet_report")
         .context("missing fleet report receipt")?;
     ensure!(
-        text(receipt, "file")? == "fleet.json",
+        text(receipt, "file")? == "fleet.cbor",
         "missing fleet report"
     );
-    let fleet: Value = serde_json::from_slice(&file(&directory.join("fleet.json")).await?)?;
+    let fleet = crate::decode_report(&file(&directory.join("fleet.cbor")).await?)?;
     ensure!(
         fleet.get("complete") == Some(&Value::Bool(first == "complete" && second == "complete")),
         "fleet report completion disagrees with account outcomes: expected first={first}, second={second}, fleet={fleet}"
@@ -147,7 +145,7 @@ pub(super) async fn exports(
             checked.contains(account) && exported.insert(account),
             "export escaped selected accounts or repeated one"
         );
-        let expected_path = format!("exports/{account}.jsonl");
+        let expected_path = format!("exports/{account}.cborseq");
         ensure!(
             text(receipt, "file")? == expected_path,
             "export publication path"
@@ -199,10 +197,10 @@ pub(super) fn timings(report: &Value, wall: Duration) -> Result<()> {
 }
 
 async fn checksums(directory: &Path, report: &Value) -> Result<()> {
-    let mut expected = BTreeSet::from(["e2e.json".to_owned()]);
+    let mut expected = BTreeSet::from(["e2e.cbor".to_owned()]);
     if let Some(fleet) = report.get("fleet_report").filter(|value| !value.is_null()) {
         let name = text(fleet, "file")?;
-        ensure!(name == "fleet.json", "unexpected fleet report path");
+        ensure!(name == "fleet.cbor", "unexpected fleet report path");
         let bytes = file(&directory.join(name)).await?;
         ensure!(
             text(fleet, "sha256")? == hash(&bytes)
@@ -223,7 +221,7 @@ async fn checksums(directory: &Path, report: &Value) -> Result<()> {
         );
         let name = text(export, "file")?;
         ensure!(
-            name == format!("exports/{account}.jsonl") && expected.insert(name.to_owned()),
+            name == format!("exports/{account}.cborseq") && expected.insert(name.to_owned()),
             "invalid/repeated export checksum path"
         );
     }

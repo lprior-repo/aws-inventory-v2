@@ -8,9 +8,12 @@ use sqlx::{
     Connection, PgPool,
     postgres::{PgConnectOptions, PgPoolOptions},
 };
-use std::time::Duration;
+use std::{sync::Arc, time::Duration};
+use tokio::sync::Semaphore;
 
 use crate::{Contract, Error, Id, Job, Options, Result, ServiceName};
+
+const CONVERSION_PERMITS: usize = 2;
 
 #[derive(Clone)]
 pub struct ControlStore {
@@ -18,6 +21,7 @@ pub struct ControlStore {
     name: ServiceName,
     contract: Contract,
     options: Options,
+    conversion: Arc<Semaphore>,
 }
 
 /// Unforgeable in safe callers; every state-changing method rechecks it in SQL.
@@ -85,6 +89,7 @@ impl ControlStore {
             name,
             contract,
             options,
+            conversion: Arc::new(Semaphore::new(CONVERSION_PERMITS)),
         };
         let timeout = Duration::from_millis(u64::from(store.options.spec().database_timeout_ms));
         let initialized = tokio::time::timeout(timeout, store.initialize())
@@ -138,6 +143,17 @@ impl ControlStore {
                 sqlx::raw_sql(include_str!("store/schema.sql"))
                     .execute(&mut *tx)
                     .await?;
+            } else {
+                sqlx::raw_sql(
+                    "ALTER TABLE inventory.fleet_control_jobs ADD COLUMN IF NOT EXISTS report_format smallint NOT NULL DEFAULT 1",
+                )
+                .execute(&mut *tx)
+                .await?;
+                sqlx::raw_sql(
+                    "DO $control_report_format$ BEGIN IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'fleet_control_jobs_report_format' AND conrelid = 'inventory.fleet_control_jobs'::regclass) THEN ALTER TABLE inventory.fleet_control_jobs ADD CONSTRAINT fleet_control_jobs_report_format CHECK (report_format IN (1,2)); END IF; END $control_report_format$;",
+                )
+                .execute(&mut *tx)
+                .await?;
             }
             sqlx::query("INSERT INTO inventory.fleet_control_services(name,contract) VALUES($1,$2) ON CONFLICT(name) DO NOTHING")
                 .bind(self.name.as_str()).bind(self.contract.bytes().as_slice()).execute(&mut *tx).await?;

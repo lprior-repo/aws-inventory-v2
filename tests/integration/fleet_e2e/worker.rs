@@ -105,7 +105,7 @@ impl Worker {
             .client
             .wait(&submitted.job.id, Duration::from_secs(60), &self.cancel)
             .await?;
-        let path = directory.join(format!("job-{}.json", job.id));
+        let path = directory.join(format!("job-{}.cbor", job.id));
         let mut output = tokio::fs::File::create(&path).await?;
         let (written, _) = self
             .client
@@ -115,7 +115,7 @@ impl Worker {
             written == job.report_bytes && written > 0,
             "published job report size changed"
         );
-        let report = serde_json::from_slice(&tokio::fs::read(path).await?)?;
+        let report = crate::decode_report(&tokio::fs::read(path).await?)?;
         Ok(Completed {
             job,
             report,
@@ -161,7 +161,7 @@ impl Worker {
             }
             (Ok(_), Ok(()), Err(error)) => return Err(error),
         };
-        let summary = serde_json::from_slice(&stdout)
+        let summary = crate::decode_report(&stdout)
             .with_context(|| format!("daemon summary: {}", String::from_utf8_lossy(&stdout)))?;
         Ok((value, summary))
     }

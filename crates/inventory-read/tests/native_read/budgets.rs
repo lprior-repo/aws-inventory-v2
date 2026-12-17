@@ -155,3 +155,47 @@ async fn native_detail_budget_is_checked_before_large_tags_are_loaded() -> TestR
     reader.close().await;
     fixture.finish().await
 }
+#[tokio::test]
+#[ignore = "requires INVENTORY_POSTGRES_URL; run through tooling/with-postgres.sh"]
+async fn native_reads_reject_drifted_over_limit_tag_lists() -> TestResult {
+    let fixture = support::Fixture::new().await?;
+    sqlx::query(
+        "INSERT INTO inventory.tags (account,region,kind,id,tag_key,tag_value) SELECT r.account,r.region,r.kind,r.id,'drift-'||generated.tag_number::text,'' FROM inventory.resources r CROSS JOIN generate_series(1,$1) AS generated(tag_number) WHERE r.account='111111111111' AND r.region='global' AND r.id='shared'",
+    )
+    .bind(i64::try_from(inventory_core::inventory::MAX_RESOURCE_TAGS.saturating_add(1))?)
+    .execute(&fixture.pool)
+    .await?;
+    let reader = reader(&fixture).await?;
+    let query = reader.prepare(all())?;
+    let key = support::key("111111111111", "global", 0, "shared")?;
+    assert!(matches!(
+        reader
+            .detail(&query, &key, 1_048_576, &CancellationToken::new())
+            .await,
+        Err(ReadError::Native(
+            inventory_read::native::NativeReadError::ResourceBudget
+        ))
+    ));
+    let directory = tempfile::tempdir()?;
+    let output = directory.path().join("drift.cborseq");
+    let result = reader
+        .export(
+            &query,
+            &output,
+            inventory_read::ExportOptions {
+                projection: inventory_read::ExportProjection::Records,
+                ..Default::default()
+            },
+            &CancellationToken::new(),
+        )
+        .await;
+    assert!(matches!(
+        result,
+        Err(ReadError::Native(
+            inventory_read::native::NativeReadError::ResourceBudget
+        ))
+    ));
+    assert!(!output.try_exists()?);
+    reader.close().await;
+    fixture.finish().await
+}

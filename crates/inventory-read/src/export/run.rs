@@ -1,6 +1,6 @@
 use std::path::Path;
 
-use crate::native::NativeSnapshot;
+use crate::native::{NativeReadError, NativeSnapshot};
 use futures_util::{TryStreamExt, stream};
 use serde::Serialize;
 use tokio_util::sync::CancellationToken;
@@ -24,6 +24,60 @@ pub(super) async fn export(
     options: ExportOptions,
     cancel: &CancellationToken,
 ) -> Result<ExportSummary, ReadError> {
+    export_with_hooks(reader, query, output, options, cancel, || {}, || {}).await
+}
+
+#[cfg(test)]
+pub(super) async fn export_with_page_hook(
+    reader: &Reader,
+    query: &Query,
+    output: &Path,
+    options: ExportOptions,
+    cancel: &CancellationToken,
+    after_page: impl FnMut(),
+) -> Result<ExportSummary, ReadError> {
+    export_with_hooks(
+        reader,
+        query,
+        output,
+        options,
+        cancel,
+        after_page,
+        || {},
+    )
+    .await
+}
+
+#[cfg(test)]
+pub(super) async fn export_with_detail_hook(
+    reader: &Reader,
+    query: &Query,
+    output: &Path,
+    options: ExportOptions,
+    cancel: &CancellationToken,
+    after_detail_chunk: impl FnMut(),
+) -> Result<ExportSummary, ReadError> {
+    export_with_hooks(
+        reader,
+        query,
+        output,
+        options,
+        cancel,
+        || {},
+        after_detail_chunk,
+    )
+    .await
+}
+
+async fn export_with_hooks(
+    reader: &Reader,
+    query: &Query,
+    output: &Path,
+    options: ExportOptions,
+    cancel: &CancellationToken,
+    mut after_page: impl FnMut(),
+    mut after_detail_chunk: impl FnMut(),
+) -> Result<ExportSummary, ReadError> {
     check_cancel(cancel)?;
     let mut paths = Paths::new(output).await?;
     let lock = paths.lock_unpublished().await?;
@@ -45,7 +99,20 @@ pub(super) async fn export(
         cancel,
     )
     .await?;
-    let result = collect(reader, first, state, query, &paths, options, cancel)
+    let source = ExportSource {
+        reader,
+        query,
+        cancel,
+    };
+    let result = collect(
+        source,
+        first,
+        state,
+        &paths,
+        options,
+        &mut after_page,
+        &mut after_detail_chunk,
+    )
         .await
         .and_then(|summary| {
             check_cancel(cancel)?;
@@ -106,15 +173,18 @@ async fn start(
     let result = initial_header(&mut state, paths, query, options, cancel).await;
     if let Err(error) = result {
         drop(state);
-        if options.mode == ExportMode::Live
-            && let Err(cleanup) = super::files::remove_if_present(&paths.checkpoint).await
-        {
-            return Err(ReadError::Cleanup {
-                cause: Box::new(error),
-                cleanup,
-            });
-        }
-        return Err(discard_on_error(paths, error).await);
+        let cause = if options.mode == ExportMode::Live {
+            match super::files::remove_if_present(&paths.checkpoint).await {
+                Ok(()) => error,
+                Err(cleanup) => ReadError::Cleanup {
+                    cause: Box::new(error),
+                    cleanup,
+                },
+            }
+        } else {
+            error
+        };
+        return Err(discard_on_error(paths, cause).await);
     }
     Ok(state)
 }
@@ -151,7 +221,7 @@ async fn initial_header(
 ) -> Result<(), ReadError> {
     let header = ArtifactHeader {
         artifact: "aws-inventory.native-export",
-        version: 1,
+        version: 2,
         mode: options.mode,
         projection: options.projection,
         consistency: match options.mode {
@@ -167,22 +237,33 @@ async fn initial_header(
         query: query.spec(),
         record_format: "inventory-cbor-v1-hex; requires matching reviewed catalog",
     };
-    state.writer.line(&header, false, cancel).await?;
+    state.writer.item(&header, false, cancel).await?;
     if options.mode == ExportMode::Live {
         checkpoint(state, paths, query, options).await?;
     }
     Ok(())
 }
 
+struct ExportSource<'a> {
+    reader: &'a Reader,
+    query: &'a Query,
+    cancel: &'a CancellationToken,
+}
+
 async fn collect(
-    reader: &Reader,
+    source: ExportSource<'_>,
     first: Option<NativeSnapshot>,
     mut state: State,
-    query: &Query,
     paths: &Paths,
     options: ExportOptions,
-    cancel: &CancellationToken,
+    after_page: &mut impl FnMut(),
+    after_detail_chunk: &mut impl FnMut(),
 ) -> Result<ExportSummary, ReadError> {
+    let ExportSource {
+        reader,
+        query,
+        cancel,
+    } = source;
     let nonce = (options.mode == ExportMode::Snapshot).then(|| uuid::Uuid::new_v4().to_string());
     let mut snapshot = first;
     while !state.complete {
@@ -210,6 +291,7 @@ async fn collect(
             page.rows,
             options,
             cancel,
+            after_detail_chunk,
         )
         .await?;
         state.complete = page.next.is_none();
@@ -220,6 +302,7 @@ async fn collect(
         } else {
             snapshot = Some(native);
         }
+        after_page();
     }
     if let Some(snapshot) = snapshot {
         cancel_read(cancel, snapshot.finish()).await?;
@@ -246,7 +329,7 @@ async fn checkpoint(
 ) -> Result<(), ReadError> {
     state.writer.synchronize().await?;
     Checkpoint {
-        version: 1,
+        version: 2,
         output: paths.identity.clone(),
         query: query.fingerprint().to_owned(),
         contract: state.contract.clone(),
@@ -269,34 +352,70 @@ async fn write_rows(
     rows: Vec<ResourceHeader>,
     options: ExportOptions,
     cancel: &CancellationToken,
+    after_detail_chunk: &mut impl FnMut(),
 ) -> Result<(), ReadError> {
     if options.projection == ExportProjection::Headers {
         stream::iter(rows.into_iter().map(Ok))
             .try_fold(writer, |writer, row| async move {
-                writer.line(&row, true, cancel).await?;
+                writer.item(&row, true, cancel).await?;
                 Ok::<_, ReadError>(writer)
             })
             .await?;
         return Ok(());
     }
-    let keys: Vec<_> = rows.iter().map(|row| row.key.clone()).collect();
+    let (keys, hashes): (Vec<_>, Vec<_>) = rows
+        .into_iter()
+        .map(|row| (row.key, row.content_hash))
+        .unzip();
     let page_bytes = options.max_record_bytes.saturating_mul(2).min(67_108_864);
-    let details = cancel_read(
-        cancel,
-        snapshot.details(&query.filter, &keys, options.max_record_bytes, page_bytes),
-    )
-    .await?;
-    if details.len() != rows.len() {
-        return Err(ReadError::InconsistentDetail);
+    let mut pending = Vec::with_capacity(keys.len());
+    if !keys.is_empty() {
+        pending.push((0, keys.len()));
     }
-    stream::iter(rows.into_iter().zip(details).map(Ok))
-        .try_fold(writer, |writer, (row, detail)| async move {
-            if row.key != detail.key || row.content_hash != detail.content_hash {
+    while let Some((start, end)) = pending.pop() {
+        check_cancel(cancel)?;
+        let chunk_len = end
+            .checked_sub(start)
+            .ok_or(ReadError::InconsistentDetail)?;
+        let key_chunk = keys
+            .get(start..end)
+            .ok_or(ReadError::InconsistentDetail)?;
+        let hash_chunk = hashes
+            .get(start..end)
+            .ok_or(ReadError::InconsistentDetail)?;
+        let details = match cancel_read(
+            cancel,
+            snapshot.details(
+                &query.filter,
+                key_chunk,
+                options.max_record_bytes,
+                page_bytes,
+            ),
+        )
+        .await
+        {
+            Ok(details) => details,
+            Err(ReadError::Native(NativeReadError::ResourceBudget)) if chunk_len > 1 => {
+                let midpoint = start
+                    .checked_add(chunk_len / 2)
+                    .ok_or(ReadError::InconsistentDetail)?;
+                pending.push((midpoint, end));
+                pending.push((start, midpoint));
+                continue;
+            }
+            Err(error) => return Err(error),
+        };
+        if details.len() != chunk_len {
+            return Err(ReadError::InconsistentDetail);
+        }
+        for ((key, hash), detail) in key_chunk.iter().zip(hash_chunk).zip(details) {
+            if key != &detail.key || hash != &detail.content_hash {
                 return Err(ReadError::InconsistentDetail);
             }
-            writer.line(&detail, true, cancel).await?;
-            Ok::<_, ReadError>(writer)
-        })
-        .await?;
+            writer.item(&detail, true, cancel).await?;
+        }
+        after_detail_chunk();
+        check_cancel(cancel)?;
+    }
     Ok(())
 }

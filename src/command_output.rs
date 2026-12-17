@@ -3,7 +3,7 @@ use serde_json::Value;
 use std::{io::Write, process::ExitCode};
 
 pub(super) enum CommandOutput {
-    Json(Value),
+    Report(Value),
     Native(ExitCode),
     Text(String),
 }
@@ -24,17 +24,20 @@ pub(super) fn execute(
     runtime.block_on(command)
 }
 
+pub(super) fn write_report(value: &impl serde::Serialize) -> Result<()> {
+    let mut output = std::io::BufWriter::new(std::io::stdout().lock());
+    ciborium::into_writer(value, &mut output)?;
+    output.flush()?;
+    Ok(())
+}
+
 pub(super) fn output(result: CommandOutput) -> ExitCode {
     let value = match result {
-        CommandOutput::Json(value) => value,
+        CommandOutput::Report(value) => value,
         CommandOutput::Native(code) => return code,
         CommandOutput::Text(text) => return output_text(&text),
     };
-    let mut stdout = std::io::stdout().lock();
-    let result = serde_json::to_writer_pretty(&mut stdout, &value)
-        .map_err(std::io::Error::other)
-        .and_then(|()| stdout.write_all(b"\n"));
-    if let Err(error) = result {
+    if let Err(error) = write_report(&value) {
         eprintln!("output error: {error}");
         return ExitCode::FAILURE;
     }

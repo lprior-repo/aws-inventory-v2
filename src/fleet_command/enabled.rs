@@ -18,7 +18,7 @@ pub(super) async fn run(options: FleetRunArgs) -> Result<ExitCode> {
     let mut timings = CollectionTimings::default();
     let result = with_signal(&cancel, execute(options, &cancel, &mut timings)).await?;
     let code = collection_code(&result.report, cancel.is_cancelled());
-    write_json(&result.report)?;
+    crate::command_output::write_report(&result.report)?;
     crate::command_output::write_aws_throttling(
         &mut std::io::stderr().lock(),
         &result.report.aws_limits,
@@ -165,7 +165,10 @@ fn start_writer(store: &Arc<PgStore>, options: &FleetRunArgs) -> Result<Option<W
         return Ok(None);
     }
     let config: WriterOptions = match &options.writer_options {
-        Some(path) => serde_json::from_slice(&read_bounded(path, 65_536)?)?,
+        Some(path) => {
+            let bytes = read_bounded(path, 65_536)?;
+            toml::from_str(std::str::from_utf8(&bytes)?)?
+        }
         None => WriterOptions::default(),
     };
     Ok(Some(Writer::start(Arc::clone(store), config)?))

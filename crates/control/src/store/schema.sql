@@ -26,12 +26,14 @@ CREATE TABLE IF NOT EXISTS inventory.fleet_control_jobs (
     report bytea,
     report_hash bytea CHECK (octet_length(report_hash) = 32),
     report_bytes integer NOT NULL DEFAULT 0 CHECK (report_bytes BETWEEN 0 AND 134217728),
+    report_format smallint NOT NULL DEFAULT 1,
     UNIQUE(service,id),
     UNIQUE(service,idempotency_key),
     CHECK ((state = 1) = (owner IS NOT NULL AND owner_epoch IS NOT NULL)),
     CHECK ((state >= 2) = (finished_ms IS NOT NULL)),
     CHECK ((report IS NULL AND report_hash IS NULL AND report_bytes=0)
-        OR (report IS NOT NULL AND report_hash IS NOT NULL AND report_bytes=octet_length(report)))
+        OR (report IS NOT NULL AND report_hash IS NOT NULL AND report_bytes=octet_length(report))),
+    CONSTRAINT fleet_control_jobs_report_format CHECK (report_format IN (1,2))
 );
 CREATE INDEX IF NOT EXISTS fleet_control_job_queue ON inventory.fleet_control_jobs(service,state,sequence);
 CREATE UNIQUE INDEX IF NOT EXISTS fleet_control_one_running ON inventory.fleet_control_jobs(service) WHERE state=1;

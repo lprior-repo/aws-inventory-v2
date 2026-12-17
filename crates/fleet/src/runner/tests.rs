@@ -4,8 +4,9 @@ use inventory_sweep::ScopeOutcomes;
 type TestResult = Result<(), Box<dyn std::error::Error>>;
 
 fn target() -> Result<Target, Box<dyn std::error::Error>> {
-    FleetPlan::from_json(
-        br#"{"version":1,"targets":[{"account":"123456789012","home_region":"us-east-1"}]}"#,
+    FleetPlan::from_toml(
+        br#"version = 1
+targets = [{ account = "123456789012", home_region = "us-east-1" }]"#,
         &HOST,
     )?
     .targets()

@@ -59,8 +59,10 @@ impl Snapshot {
         }
         let table = queries::table_for(self, key.kind.as_str()).await?;
         let sql = format!(
-            "SELECT CASE WHEN octet_length(k.content_hash)=32 AND octet_length(r.content_hash)=32 THEN octet_length(k.record)::bigint + coalesce(octet_length(r.name),0)::bigint + octet_length(r.account) + octet_length(r.region) + octet_length(r.kind) + octet_length(r.id) + 256 + coalesce((SELECT sum(octet_length(t.tag_key)::bigint+octet_length(t.tag_value)::bigint+64) FROM (SELECT tag_key,tag_value FROM inventory.tags WHERE (account,region,kind,id)=($1,$2,$3,$4) ORDER BY tag_key COLLATE \"C\" LIMIT 1001) t),0) ELSE -1 END AS retained_bytes FROM inventory.\"{}\" k JOIN inventory.resources r ON (r.account,r.region,r.id)=(k.account,k.region,k.id) AND r.kind=$3 WHERE k.account=$1 AND k.region=$2 AND k.id=$4",
-            table.as_str()
+            "SELECT CASE WHEN octet_length(k.content_hash)=32 AND octet_length(r.content_hash)=32 THEN octet_length(k.record)::bigint + coalesce(octet_length(r.name),0)::bigint + octet_length(r.account) + octet_length(r.region) + octet_length(r.kind) + octet_length(r.id) + 256 + tag_stats.tag_bytes ELSE -1 END AS bytes,tag_stats.tag_count > {} AS tag_limit_exceeded FROM inventory.\"{}\" k JOIN inventory.resources r ON (r.account,r.region,r.id)=(k.account,k.region,k.id) AND r.kind=$3 CROSS JOIN LATERAL (SELECT count(*) AS tag_count,coalesce(sum(octet_length(t.tag_key)::bigint+octet_length(t.tag_value)::bigint+64),0)::bigint AS tag_bytes FROM (SELECT tag_key,tag_value FROM inventory.tags WHERE (account,region,kind,id)=(r.account,r.region,r.kind,r.id) LIMIT {}) t) tag_stats WHERE k.account=$1 AND k.region=$2 AND k.id=$4",
+            inventory_core::inventory::MAX_RESOURCE_TAGS,
+            table.as_str(),
+            inventory_core::inventory::MAX_RESOURCE_TAGS.saturating_add(1)
         );
         let bytes = detail_bytes(&sql, &mut self.tx, key).await?;
         if bytes > u64::try_from(max_bytes).map_err(|_| NativeReadError::ResourceBudget)? {
@@ -81,8 +83,7 @@ async fn detail_bytes(
     tx: &mut Transaction<'_, Postgres>,
     key: &ResourceKey,
 ) -> Result<u64, NativeReadError> {
-    let bounded = format!("SELECT retained_bytes::bigint AS bytes FROM ({sql}) bounded_detail");
-    let bytes: i64 = sqlx::query_scalar(sqlx::AssertSqlSafe(bounded.as_str()))
+    let row = sqlx::query(sqlx::AssertSqlSafe(sql))
         .bind(key.account.as_str())
         .bind(key.region.as_str())
         .bind(key.kind.as_str())
@@ -90,5 +91,9 @@ async fn detail_bytes(
         .fetch_optional(&mut **tx)
         .await?
         .ok_or(NativeReadError::Contract)?;
+    if row.try_get::<bool, _>("tag_limit_exceeded")? {
+        return Err(NativeReadError::ResourceBudget);
+    }
+    let bytes: i64 = row.try_get("bytes")?;
     u64::try_from(bytes).map_err(|_| NativeReadError::Contract)
 }

@@ -1,17 +1,74 @@
+use ciborium::ser::Error as CborError;
 use sha2::{Digest, Sha256};
 use std::io::Write;
 
 use crate::{Error, Result};
 
-/// JSON is serialized into a checked buffer; its bound is enforced while
-/// serializing, before a potentially large allocation has already occurred.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ReportFormat {
+    Json,
+    Cbor,
+}
+
+impl ReportFormat {
+    pub fn code(self) -> i16 {
+        match self {
+            Self::Json => 1,
+            Self::Cbor => 2,
+        }
+    }
+    pub fn from_code(code: i16) -> Result<Self> {
+        match code {
+            1 => Ok(Self::Json),
+            2 => Ok(Self::Cbor),
+            _ => Err(Error::Protocol("report format")),
+        }
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ReportHeader {
+    pub bytes: u32,
+    pub sha256: String,
+    pub format: ReportFormat,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct ConvertedReport {
+    pub header: ReportHeader,
+    pub bytes: Vec<u8>,
+}
+
 pub struct Report {
     bytes: Vec<u8>,
     sha256: [u8; 32],
+    format: ReportFormat,
 }
 
 impl Report {
     pub fn encode(value: &impl serde::Serialize, maximum: u32) -> Result<Self> {
+        let maximum = usize::try_from(maximum).map_err(|_| Error::ReportLimit)?;
+        let mut writer = BoundedWriter {
+            bytes: Vec::new(),
+            maximum,
+            exceeded: false,
+        };
+        let encoded = ciborium::ser::into_writer(value, &mut writer);
+        if writer.exceeded {
+            return Err(Error::ReportLimit);
+        }
+        let sha256 = Sha256::digest(&writer.bytes).into();
+        match encoded {
+            Ok(()) => Ok(Self {
+                bytes: writer.bytes,
+                sha256,
+                format: ReportFormat::Cbor,
+            }),
+            Err(CborError::Io(error)) => Err(Error::Io(error)),
+            Err(CborError::Value(message)) => Err(Error::Cbor(message)),
+        }
+    }
+    pub fn encode_json(value: &impl serde::Serialize, maximum: u32) -> Result<Self> {
         let maximum = usize::try_from(maximum).map_err(|_| Error::ReportLimit)?;
         let mut writer = BoundedWriter {
             bytes: Vec::new(),
@@ -27,6 +84,7 @@ impl Report {
         Ok(Self {
             bytes: writer.bytes,
             sha256,
+            format: ReportFormat::Json,
         })
     }
     pub fn bytes(&self) -> &[u8] {
@@ -34,6 +92,12 @@ impl Report {
     }
     pub fn sha256(&self) -> &[u8; 32] {
         &self.sha256
+    }
+    pub fn format(&self) -> ReportFormat {
+        self.format
+    }
+    pub fn into_bytes(self) -> Vec<u8> {
+        self.bytes
     }
 }
 

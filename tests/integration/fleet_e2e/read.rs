@@ -35,6 +35,7 @@ async fn native_reader_cli_paginates_and_exports_the_actual_collected_database()
                     == 6,
             "fixture account roots"
         );
+        verify_query_file(&session).await?;
         let mut after: Option<String> = None;
         let mut first_cursor = None;
         let mut keys = BTreeSet::new();
@@ -45,7 +46,7 @@ async fn native_reader_cli_paginates_and_exports_the_actual_collected_database()
             }
             let (success, bytes) = command(session.database.url(), &args).await?;
             ensure!(success, "reader page failed");
-            let page: Value = serde_json::from_slice(&bytes)?;
+            let page = crate::decode_report(&bytes)?;
             let rows = page
                 .get("rows")
                 .and_then(Value::as_array)
@@ -104,7 +105,7 @@ async fn native_reader_cli_paginates_and_exports_the_actual_collected_database()
             !accepted,
             "cursor accepted across a different query contract"
         );
-        let output = session.fixture.root.path().join("records.jsonl");
+        let output = session.fixture.root.path().join("records.cborseq");
         let path = output.to_str().context("export path")?;
         let args = [
             "export",
@@ -121,7 +122,7 @@ async fn native_reader_cli_paginates_and_exports_the_actual_collected_database()
         ];
         let (success, bytes) = command(session.database.url(), &args).await?;
         ensure!(success, "reader record export failed");
-        let summary: Value = serde_json::from_slice(&bytes)?;
+        let summary = crate::decode_report(&bytes)?;
         ensure!(number(&summary, "/rows")? == 12, "export row count");
         let content = tokio::fs::read(&output).await?;
         verify_export(FIRST, &content, &expected, &summary)?;
@@ -233,11 +234,8 @@ fn verify_export(
             == Some(hex(&sha2::Sha256::digest(content)).as_str()),
         "account export SHA-256 mismatch"
     );
-    let lines = std::str::from_utf8(content)?
-        .lines()
-        .map(serde_json::from_str)
-        .collect::<std::result::Result<Vec<Value>, _>>()?;
-    let header = lines.first().context("export header missing")?;
+    let items = export_items(content)?;
+    let header = items.first().context("export header missing")?;
     ensure!(
         text(header, "artifact")? == "aws-inventory.native-export"
             && text(header, "mode")? == "snapshot"
@@ -252,11 +250,11 @@ fn verify_export(
         "export query scope"
     );
     ensure!(
-        lines.len().checked_sub(1) == Some(expected.len()),
+        items.len().checked_sub(1) == Some(expected.len()),
         "account export line count"
     );
     let mut found = BTreeSet::new();
-    for line in lines.iter().skip(1) {
+    for line in items.iter().skip(1) {
         let key = (
             line.get("kind")
                 .and_then(Value::as_str)
@@ -302,6 +300,14 @@ fn verify_export(
     Ok(())
 }
 
+fn export_items(mut content: &[u8]) -> Result<Vec<Value>> {
+    let mut items = Vec::new();
+    while !content.is_empty() {
+        items.push(ciborium::from_reader(&mut content)?);
+    }
+    Ok(items)
+}
+
 fn hex(bytes: &[u8]) -> String {
     bytes.iter().map(|byte| format!("{byte:02x}")).collect()
 }
@@ -320,6 +326,57 @@ fn decode_hex(value: &str) -> Result<Vec<u8>> {
         .chunks_exact(2)
         .map(|pair| u8::from_str_radix(std::str::from_utf8(pair).unwrap_or(""), 16))
         .collect::<std::result::Result<Vec<_>, _>>()?)
+}
+
+async fn verify_query_file(session: &Session) -> Result<()> {
+    let path = session.fixture.root.path().join("filter.toml");
+    let name = path.to_str().context("query path")?;
+    let args = ["page", "--query-file", name];
+    let database = session.database.url();
+    let mut query = format!("account = '{FIRST}'\nregion = 'global'\n#").into_bytes();
+    query.resize(65_536, b'x');
+    tokio::fs::write(&path, &query).await?;
+    let (success, bytes) = command(database, &args).await?;
+    ensure!(success, "64 KiB TOML query rejected");
+    let report = crate::decode_report(&bytes)?;
+    let rows = report
+        .get("rows")
+        .and_then(Value::as_array)
+        .context("filtered rows")?;
+    ensure!(
+        rows.len() == 6
+            && rows.iter().all(
+                |row| row.get("account").and_then(Value::as_str) == Some(FIRST)
+                    && row.get("region").and_then(Value::as_str) == Some("global")
+                    && row.get("kind").and_then(Value::as_str) == Some(catalog::BUCKET_KIND)
+            ),
+        "TOML query did not isolate the six global buckets"
+    );
+    let (success, bytes) = command(
+        database,
+        &["page", "--query-file", name, "--account", FIRST],
+    )
+    .await?;
+    ensure!(
+        !success && bytes.is_empty(),
+        "mixed query sources published a page"
+    );
+    query.push(b'x');
+    for invalid in [
+        query.as_slice(),
+        b"account = [",
+        b"unknown = 1",
+        b"#\xff",
+        br#"{"region":"global"}"#,
+    ] {
+        tokio::fs::write(&path, invalid).await?;
+        let (success, bytes) = command(database, &args).await?;
+        ensure!(
+            !success && bytes.is_empty(),
+            "invalid query published a page"
+        );
+    }
+    Ok(())
 }
 
 pub(super) async fn command(database: &str, args: &[&str]) -> Result<(bool, Vec<u8>)> {

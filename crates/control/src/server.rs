@@ -1,9 +1,13 @@
 use std::{path::Path, sync::Arc};
-use tokio::{sync::Notify, task::JoinSet};
+use tokio::{
+    io::{AsyncReadExt, AsyncWriteExt},
+    sync::Notify,
+    task::JoinSet,
+};
 use tokio_util::sync::CancellationToken;
 
 use crate::{
-    AuthToken, ControlStore, Endpoint, Error, Lease, Request, Response, Result,
+    AuthToken, ControlStore, Endpoint, Error, Id, Lease, ReportHeader, Request, Response, Result,
     endpoint::{Listener, Stream},
     protocol,
 };
@@ -107,6 +111,44 @@ impl Server {
     }
 }
 
+async fn stream_report(
+    stream: &mut Stream,
+    store: &ControlStore,
+    id: &Id,
+    header: ReportHeader,
+    legacy: Option<&[u8]>,
+) -> Result<()> {
+    protocol::write_json(
+        stream,
+        &Response::Report {
+            bytes: header.bytes,
+            sha256: header.sha256,
+        },
+    )
+    .await?;
+    let maximum = crate::MAX_FRAME_BYTES;
+    if let Some(bytes) = legacy {
+        for chunk in bytes.chunks(maximum) {
+            protocol::write(stream, protocol::Kind::Data, chunk).await?;
+        }
+    } else {
+        let mut offset = 0_u32;
+        while offset < header.bytes {
+            let length = header
+                .bytes
+                .saturating_sub(offset)
+                .min(u32::try_from(maximum).map_err(|_| Error::ReportLimit)?);
+            let body = store.report_chunk(id, offset, length).await?;
+            if body.len() != usize::try_from(length).map_err(|_| Error::ReportLimit)? {
+                return Err(Error::Protocol("stored report truncated"));
+            }
+            protocol::write(stream, protocol::Kind::Data, &body).await?;
+            offset = offset.checked_add(length).ok_or(Error::ReportLimit)?;
+        }
+    }
+    protocol::write(stream, protocol::Kind::End, &[]).await
+}
+
 async fn connection(
     mut stream: Stream,
     store: &ControlStore,
@@ -116,6 +158,13 @@ async fn connection(
 ) -> Result<()> {
     if let Some(auth) = auth {
         auth.accept(&mut stream).await?;
+    } else {
+        let mut version = [0_u8; 1];
+        stream.read_exact(&mut version).await?;
+        if version[0] != crate::PROTOCOL_VERSION_BYTE {
+            return Err(Error::Unauthorized);
+        }
+        stream.write_all(&[crate::PROTOCOL_VERSION_BYTE]).await?;
     }
     let request: Request = protocol::read_json(&mut stream).await?;
     if let Err(error) = request.validate() {
@@ -123,22 +172,20 @@ async fn connection(
     }
     if let Request::Report { id } = request {
         return match store.report_header(&id).await {
-            Ok((bytes, sha256)) => {
-                protocol::write_json(&mut stream, &Response::Report { bytes, sha256 }).await?;
-                let mut offset = 0_u32;
-                let maximum =
-                    u32::try_from(crate::MAX_FRAME_BYTES).map_err(|_| Error::ReportLimit)?;
-                while offset < bytes {
-                    let length = bytes.saturating_sub(offset).min(maximum);
-                    let body = store.report_chunk(&id, offset, length).await?;
-                    if body.len() != usize::try_from(length).map_err(|_| Error::ReportLimit)? {
-                        return Err(Error::Protocol("stored report truncated"));
-                    }
-                    protocol::write(&mut stream, protocol::Kind::Data, &body).await?;
-                    offset = offset.checked_add(length).ok_or(Error::ReportLimit)?;
+            Ok(header) => match store.convert_legacy_report(&id, &header).await {
+                Ok(Some(converted)) => {
+                    stream_report(
+                        &mut stream,
+                        store,
+                        &id,
+                        converted.header,
+                        Some(&converted.bytes),
+                    )
+                    .await
                 }
-                protocol::write(&mut stream, protocol::Kind::End, &[]).await
-            }
+                Ok(None) => stream_report(&mut stream, store, &id, header, None).await,
+                Err(error) => send_error(&mut stream, &error).await,
+            },
             Err(error) => send_error(&mut stream, &error).await,
         };
     }

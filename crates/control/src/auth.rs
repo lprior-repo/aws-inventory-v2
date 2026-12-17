@@ -109,8 +109,9 @@ impl AuthToken {
     ) -> Result<()> {
         stream.write_all(MAGIC).await?;
         stream.write_all(self.0.as_ref()).await?;
+        stream.write_all(&[crate::PROTOCOL_VERSION_BYTE]).await?;
         let acknowledgement = stream.read_u8().await?;
-        if acknowledgement != 1 {
+        if acknowledgement != crate::PROTOCOL_VERSION_BYTE {
             return Err(Error::Unauthorized);
         }
         Ok(())
@@ -124,11 +125,12 @@ impl AuthToken {
         let mut token = [0_u8; 32];
         stream.read_exact(&mut magic).await?;
         stream.read_exact(&mut token).await?;
+        let acknowledgement = stream.read_u8().await?;
         let valid = magic.ct_eq(MAGIC) & token.ct_eq(self.0.as_ref());
-        if !bool::from(valid) {
+        if !bool::from(valid) || acknowledgement != crate::PROTOCOL_VERSION_BYTE {
             return Err(Error::Unauthorized);
         }
-        stream.write_all(&[1]).await?;
+        stream.write_all(&[crate::PROTOCOL_VERSION_BYTE]).await?;
         Ok(())
     }
 }
@@ -145,5 +147,40 @@ fn nibble(value: u8) -> Result<u8> {
         _ => Err(Error::Invalid(
             "control token must be lowercase hexadecimal",
         )),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use tokio::io::duplex;
+
+    #[tokio::test]
+    async fn accept_rejects_old_protocol_version() -> Result<()> {
+        let token = AuthToken::generate();
+        let (mut client_stream, mut server_stream) = duplex(256);
+        client_stream.write_all(MAGIC).await?;
+        client_stream.write_all(token.0.as_ref()).await?;
+        client_stream.write_all(&[1]).await?;
+        client_stream.shutdown().await?;
+        assert!(matches!(
+            token.accept(&mut server_stream).await,
+            Err(Error::Unauthorized)
+        ));
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn accept_succeeds_on_current_protocol_version() -> Result<()> {
+        let token = AuthToken::generate();
+        let (mut client_stream, mut server_stream) = duplex(256);
+        client_stream.write_all(MAGIC).await?;
+        client_stream.write_all(token.0.as_ref()).await?;
+        client_stream.write_all(&[2]).await?;
+        client_stream.shutdown().await?;
+        token.accept(&mut server_stream).await?;
+        server_stream.shutdown().await?;
+        assert_eq!(client_stream.read_u8().await?, 2);
+        Ok(())
     }
 }

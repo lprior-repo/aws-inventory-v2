@@ -10,6 +10,8 @@ pub enum Error {
     Io(#[from] std::io::Error),
     #[error("control JSON is invalid: {0}")]
     Json(#[from] serde_json::Error),
+    #[error("control CBOR is invalid: {0}")]
+    Cbor(String),
     #[error("control allocation failed")]
     Allocation(#[from] std::collections::TryReserveError),
     #[error("service is already leased by a worker")]
@@ -46,7 +48,7 @@ impl Error {
     /// Stable public code. SQL errors and credentials never cross the socket.
     pub fn code(&self) -> &'static str {
         match self {
-            Self::Invalid(_) | Self::Json(_) => "invalid_request",
+            Self::Invalid(_) | Self::Json(_) | Self::Cbor(_) => "invalid_request",
             Self::Database(_) | Self::Connect => "database",
             Self::Io(_) => "io",
             Self::Allocation(_) => "capacity",

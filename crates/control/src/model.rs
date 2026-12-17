@@ -5,7 +5,8 @@ use crate::{Error, Result};
 
 pub const MAX_PAGE: u16 = 64;
 pub const MAX_FRAME_BYTES: usize = 65_536;
-pub const PROTOCOL_VERSION: u16 = 1;
+pub const PROTOCOL_VERSION_BYTE: u8 = 2;
+pub const PROTOCOL_VERSION: u16 = 2;
 
 #[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(try_from = "String", into = "String")]

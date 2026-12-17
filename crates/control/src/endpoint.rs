@@ -6,7 +6,7 @@ use std::{
     task::{Context, Poll},
 };
 use tokio::{
-    io::{AsyncRead, AsyncWrite, ReadBuf},
+    io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt, ReadBuf},
     net::{TcpListener, TcpStream},
 };
 
@@ -50,7 +50,16 @@ impl Endpoint {
     pub(crate) async fn connect(&self) -> Result<Stream> {
         match &self.0 {
             #[cfg(unix)]
-            Inner::Unix(path) => Ok(Stream::Unix(tokio::net::UnixStream::connect(path).await?)),
+            Inner::Unix(path) => {
+                let mut stream = tokio::net::UnixStream::connect(path).await?;
+                stream.write_all(&[crate::PROTOCOL_VERSION_BYTE]).await?;
+                let mut version = [0_u8; 1];
+                stream.read_exact(&mut version).await?;
+                if version[0] != crate::PROTOCOL_VERSION_BYTE {
+                    return Err(Error::Unauthorized);
+                }
+                Ok(Stream::Unix(stream))
+            }
             Inner::Loopback { address, token } => {
                 let mut stream = TcpStream::connect(address).await?;
                 stream.set_nodelay(true)?;

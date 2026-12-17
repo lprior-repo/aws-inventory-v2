@@ -1,7 +1,12 @@
 use super::support::{Fixture, TestResult};
 use inventory_control::{
-    AuthToken, Client, ClientOptions, Endpoint, Id, JobState, OptionsSpec, Report, Request,
+    AuthToken, Client, ClientOptions, Endpoint, Error, Id, JobState, OptionsSpec, Report, Request,
     Response, Server, ServerSignals,
+};
+use sha2::Digest;
+use tokio::{
+    io::{AsyncReadExt, AsyncWriteExt},
+    net::UnixStream,
 };
 use tokio_util::sync::CancellationToken;
 
@@ -48,11 +53,43 @@ async fn socket_submit_report_cancel_and_drain_are_durable() -> TestResult {
         .store
         .finish(&lease, &claim, JobState::Complete, None, Some(&report))
         .await?;
-    let output = directory.path().join("report.json");
+    let output = directory.path().join("report.cbor");
     let mut file = tokio::fs::File::create(&output).await?;
     let (bytes, _) = client.report_to(&job.id, &mut file, &cancel).await?;
     assert_eq!(usize::try_from(bytes)?, report.bytes().len());
-    assert_eq!(tokio::fs::read(&output).await?, report.bytes());
+    let stored = tokio::fs::read(&output).await?;
+    assert_eq!(stored, report.bytes());
+    let decoded: Vec<String> = ciborium::from_reader(stored.as_slice())?;
+    assert_eq!(decoded, vec!["abcdef".repeat(1024); 20]);
+    let legacy_value = serde_json::json!({"legacy": true, "count": 3});
+    let legacy_bytes = serde_json::to_vec(&legacy_value)?;
+    let legacy_hash: [u8; 32] = sha2::Sha256::digest(&legacy_bytes).into();
+    sqlx::query("UPDATE inventory.fleet_control_jobs SET report=$3,report_hash=$4,report_bytes=$5,report_format=1 WHERE service=$1 AND id=$2")
+        .bind(fixture.name.as_str())
+        .bind(job.id.as_str())
+        .bind(&legacy_bytes)
+        .bind(legacy_hash.as_slice())
+        .bind(i32::try_from(legacy_bytes.len())?)
+        .execute(&fixture.pool)
+        .await?;
+    let mut legacy_sink = Vec::new();
+    let (legacy_len, legacy_sha) = client.report_to(&job.id, &mut legacy_sink, &cancel).await?;
+    assert_eq!(usize::try_from(legacy_len)?, legacy_sink.len());
+    let expected_sha: String = sha2::Sha256::digest(&legacy_sink)
+        .iter()
+        .map(|byte| format!("{byte:02x}"))
+        .collect();
+    assert_eq!(legacy_sha, expected_sha);
+    let legacy_decoded: serde_json::Value = ciborium::from_reader(legacy_sink.as_slice())?;
+    assert_eq!(legacy_decoded, legacy_value);
+    let stored_format: i16 = sqlx::query_scalar(
+        "SELECT report_format FROM inventory.fleet_control_jobs WHERE service=$1 AND id=$2",
+    )
+    .bind(fixture.name.as_str())
+    .bind(job.id.as_str())
+    .fetch_one(&fixture.pool)
+    .await?;
+    assert_eq!(stored_format, 1);
     let Response::Submitted { job: pending, .. } = client
         .request(
             &Request::Submit {
@@ -213,6 +250,98 @@ async fn incorrect_token_cannot_submit_or_read_control_state() -> TestResult {
     while let Some(joined) = tasks.join_next().await {
         joined??;
     }
+    fixture.store.release(&lease).await?;
+    fixture.finish().await
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[ignore = "requires INVENTORY_POSTGRES_URL"]
+async fn unix_socket_rejects_old_protocol_version() -> TestResult {
+    let fixture = Fixture::new(OptionsSpec::default()).await?;
+    let lease = fixture.store.acquire().await?;
+    let directory = tempfile::tempdir()?;
+    let path = directory.path().join("control.sock");
+    let endpoint = Endpoint::unix(&path)?;
+    let signals = ServerSignals::default();
+    let server = Server::bind_endpoint(
+        &endpoint,
+        fixture.store.clone(),
+        lease.clone(),
+        signals.clone(),
+    )
+    .await?;
+    let mut tasks = tokio::task::JoinSet::new();
+    tasks.spawn(server.run());
+    let mut client_stream = UnixStream::connect(&path).await?;
+    client_stream.write_all(&[1]).await?;
+    let mut buf = [0_u8; 1];
+    let read = client_stream.read(&mut buf).await?;
+    assert_eq!(read, 0, "server must close on protocol version mismatch");
+    signals.stop.cancel();
+    while let Some(joined) = tasks.join_next().await {
+        joined??;
+    }
+    fixture.store.release(&lease).await?;
+    fixture.finish().await
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[ignore = "requires INVENTORY_POSTGRES_URL"]
+async fn unix_socket_positive_handshake_serves_ping() -> TestResult {
+    let fixture = Fixture::new(OptionsSpec::default()).await?;
+    let lease = fixture.store.acquire().await?;
+    let directory = tempfile::tempdir()?;
+    let path = directory.path().join("control.sock");
+    let endpoint = Endpoint::unix(&path)?;
+    let signals = ServerSignals::default();
+    let server = Server::bind_endpoint(
+        &endpoint,
+        fixture.store.clone(),
+        lease.clone(),
+        signals.clone(),
+    )
+    .await?;
+    let mut tasks = tokio::task::JoinSet::new();
+    tasks.spawn(server.run());
+    let client = Client::with_endpoint(endpoint, ClientOptions::default())?;
+    let response = client
+        .request(&Request::Ping {}, &CancellationToken::new())
+        .await?;
+    assert!(matches!(response, Response::Status(_)));
+    signals.stop.cancel();
+    while let Some(joined) = tasks.join_next().await {
+        joined??;
+    }
+    fixture.store.release(&lease).await?;
+    fixture.finish().await
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[ignore = "requires INVENTORY_POSTGRES_URL"]
+async fn unix_client_rejects_old_server_protocol_version() -> TestResult {
+    let fixture = Fixture::new(OptionsSpec::default()).await?;
+    let lease = fixture.store.acquire().await?;
+    let directory = tempfile::tempdir()?;
+    let path = directory.path().join("control.sock");
+    let listener = tokio::net::UnixListener::bind(&path)?;
+    let done = CancellationToken::new();
+    let server_done = done.clone();
+    let join = tokio::spawn(async move {
+        let (mut stream, _) = listener.accept().await?;
+        stream.write_all(&[1]).await?;
+        server_done.cancelled().await;
+        Ok::<_, Box<dyn std::error::Error + Send + Sync>>(())
+    });
+    let client = Client::with_endpoint(Endpoint::unix(&path)?, ClientOptions::default())?;
+    let result = client
+        .request(&Request::Ping {}, &CancellationToken::new())
+        .await;
+    assert!(
+        matches!(result, Err(Error::Unauthorized)),
+        "client must reject old server version: {result:?}"
+    );
+    done.cancel();
+    let _ = join.await;
     fixture.store.release(&lease).await?;
     fixture.finish().await
 }

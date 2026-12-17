@@ -1,7 +1,12 @@
 use sqlx::Row;
 
 use super::{ControlStore, rows};
-use crate::{Error, Event, Id, Job, Result, Status, model};
+use sha2::Digest;
+
+use crate::{
+    ConvertedReport, Error, Event, Id, Job, Report, ReportFormat, ReportHeader, Result, Status,
+    model,
+};
 
 impl ControlStore {
     pub async fn status(&self) -> Result<Status> {
@@ -82,8 +87,8 @@ impl ControlStore {
         Ok((events, next))
     }
 
-    pub async fn report_header(&self, id: &Id) -> Result<(u32, String)> {
-        let row=sqlx::query("SELECT report_bytes,report_hash FROM inventory.fleet_control_jobs WHERE service=$1 AND id=$2 AND report IS NOT NULL")
+    pub async fn report_header(&self, id: &Id) -> Result<ReportHeader> {
+        let row=sqlx::query("SELECT report_bytes,report_hash,report_format FROM inventory.fleet_control_jobs WHERE service=$1 AND id=$2 AND report IS NOT NULL")
             .bind(self.name.as_str()).bind(id.as_str()).fetch_optional(&self.pool).await?.ok_or(Error::ReportUnavailable)?;
         let size = u32::try_from(row.try_get::<i32, _>("report_bytes")?)
             .map_err(|_| Error::Protocol("report length"))?;
@@ -91,7 +96,88 @@ impl ControlStore {
         if hash.len() != 32 {
             return Err(Error::Protocol("report hash"));
         }
-        Ok((size, model::hex(&hash)))
+        let format = ReportFormat::from_code(row.try_get::<i16, _>("report_format")?)?;
+        Ok(ReportHeader {
+            bytes: size,
+            sha256: model::hex(&hash),
+            format,
+        })
+    }
+
+    /// Legacy JSON rows are converted in memory per download; the stored row is
+    /// never rewritten, so concurrent readers see identical deterministic bytes
+    /// and the stored digest stays authoritative.
+    pub async fn convert_legacy_report(
+        &self,
+        id: &Id,
+        header: &ReportHeader,
+    ) -> Result<Option<ConvertedReport>> {
+        if header.format != ReportFormat::Json {
+            return Ok(None);
+        }
+        let bound = self.options.spec().report_bytes;
+        let bound_bytes = usize::try_from(bound).map_err(|_| Error::ReportLimit)?;
+        let declared: Option<i32> = sqlx::query(
+            "SELECT report_bytes FROM inventory.fleet_control_jobs WHERE service=$1 AND id=$2 AND report_format=1",
+        )
+        .bind(self.name.as_str())
+        .bind(id.as_str())
+        .fetch_optional(&self.pool)
+        .await
+        .map_err(|_| Error::Protocol("legacy report read failed"))?
+        .map(|row| row.try_get::<i32, _>("report_bytes"))
+        .transpose()
+        .map_err(|_| Error::Protocol("legacy report size unreadable"))?;
+        let Some(declared) = declared else {
+            return Ok(None);
+        };
+        let declared_bytes = usize::try_from(declared).map_err(|_| Error::ReportLimit)?;
+        if declared_bytes > bound_bytes {
+            return Err(Error::ReportLimit);
+        }
+        let permit = std::sync::Arc::clone(&self.conversion)
+            .acquire_owned()
+            .await
+            .map_err(|_| Error::Task)?;
+        let row = sqlx::query(
+            "SELECT report, report_hash FROM inventory.fleet_control_jobs WHERE service=$1 AND id=$2 AND report_format=1",
+        )
+        .bind(self.name.as_str())
+        .bind(id.as_str())
+        .fetch_one(&self.pool)
+        .await
+        .map_err(|_| Error::Protocol("legacy report read failed"))?;
+        let converted = tokio::task::spawn_blocking(move || {
+            let _permit = permit;
+            let stored: &[u8] = row
+                .try_get("report")
+                .map_err(|_| Error::Protocol("legacy report column unreadable"))?;
+            let hash: &[u8] = row
+                .try_get("report_hash")
+                .map_err(|_| Error::Protocol("legacy report hash unreadable"))?;
+            if declared_bytes != stored.len() {
+                return Err(Error::Protocol("stored report size mismatch"));
+            }
+            if sha2::Sha256::digest(stored).as_slice() != hash {
+                return Err(Error::Protocol("stored report digest mismatch"));
+            }
+            let value: serde_json::Value = serde_json::from_slice(stored)
+                .map_err(|_| Error::Protocol("legacy report is not valid JSON"))?;
+            Report::encode(&value, bound)
+        })
+        .await
+        .map_err(|_| Error::Task)??;
+        let header_bytes =
+            u32::try_from(converted.bytes().len()).map_err(|_| Error::ReportLimit)?;
+        let sha256 = model::hex(converted.sha256());
+        Ok(Some(ConvertedReport {
+            header: ReportHeader {
+                bytes: header_bytes,
+                sha256,
+                format: ReportFormat::Cbor,
+            },
+            bytes: converted.into_bytes(),
+        }))
     }
 
     /// PostgreSQL slices the bytea so each response buffer is at most one frame.

@@ -50,7 +50,7 @@ pub enum FleetCommand {
 pub struct FleetPlanArgs {
     #[arg(
         long,
-        help = "JSON array of account IDs, or complete AWS Organizations list-accounts JSON"
+        help = "TOML file with accounts = [...] or PascalCase Accounts entries with Id, State/Status, and optional NextToken"
     )]
     pub accounts: PathBuf,
     #[arg(long)]
@@ -79,14 +79,14 @@ pub struct FleetPlanArgs {
     pub services: Vec<String>,
     #[arg(
         long,
-        help = "Optional JSON BudgetSpec; without a budget, accounts can use the shared page window and available execution workers"
+        help = "Optional bounded TOML BudgetSpec; without it, host-derived shared page memory and worker defaults apply"
     )]
     pub budget: Option<PathBuf>,
 }
 
 #[derive(Debug, Args)]
 pub struct FleetValidateArgs {
-    #[arg(long)]
+    #[arg(long, help = "Reusable fleet plan in TOML format")]
     pub plan: PathBuf,
     #[arg(long, default_value = "catalog/aws-api.catalog")]
     pub catalog: PathBuf,
@@ -123,7 +123,7 @@ pub struct FleetRunArgs {
     #[arg(
         long,
         conflicts_with = "direct_page_commits",
-        help = "JSON limits for bounded PostgreSQL group commits; defaults apply when omitted"
+        help = "TOML limits for bounded PostgreSQL group commits; defaults apply when omitted"
     )]
     pub writer_options: Option<PathBuf>,
     #[arg(
@@ -147,7 +147,7 @@ pub struct FleetE2eArgs {
     pub run: FleetRunArgs,
     #[arg(
         long,
-        help = "New private directory for reports and per-account snapshot exports"
+        help = "New private directory for CBOR reports and per-account CBOR sequence snapshot exports"
     )]
     pub output_dir: PathBuf,
     #[arg(long, help = "Verify SQL reads without exporting records")]
@@ -185,7 +185,7 @@ pub struct FleetDaemonArgs {
     pub endpoint: FleetEndpointArgs,
     #[arg(long, default_value = "default")]
     pub service_name: String,
-    #[arg(long, help = "JSON control queue/lease/report limits")]
+    #[arg(long, help = "TOML control queue/lease/report limits")]
     pub control_options: Option<PathBuf>,
     #[arg(long,default_value_t=10000,value_parser=clap::value_parser!(u32).range(0..=100000))]
     pub retain_target_credentials: u32,
@@ -264,7 +264,10 @@ pub struct FleetPageArgs {
 pub struct FleetReportArgs {
     #[command(flatten)]
     pub job: FleetJobArgs,
-    #[arg(long)]
+    #[arg(
+        long,
+        help = "Raw CBOR map; decode with any RFC 8949 tool; SHA-256 covers the exact bytes"
+    )]
     pub output: PathBuf,
 }
 

@@ -13,7 +13,7 @@ async fn report(fixture: &Fixture, limit: &str) -> TestResult<Value> {
         "{}",
         String::from_utf8_lossy(&result.stderr)
     );
-    Ok(serde_json::from_slice(&result.stdout)?)
+    Ok(crate::decode_report(&result.stdout)?)
 }
 
 #[tokio::test]

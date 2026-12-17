@@ -200,7 +200,7 @@ async fn export(
         account: Some(account.to_owned()),
         ..QuerySpec::default()
     })?;
-    let file = format!("exports/{account}.jsonl");
+    let file = format!("exports/{account}.cborseq");
     let summary = reader
         .export(
             &query,

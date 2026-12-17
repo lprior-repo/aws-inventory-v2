@@ -23,6 +23,12 @@ macro_rules! check_eq {
     };
 }
 
+fn decode_report(mut bytes: &[u8]) -> anyhow::Result<serde_json::Value> {
+    let report = ciborium::from_reader(&mut bytes)?;
+    anyhow::ensure!(bytes.is_empty(), "trailing bytes after CBOR report");
+    Ok(report)
+}
+
 mod catalog_models;
 mod fleet_e2e;
 mod graph_rebuild_cli;

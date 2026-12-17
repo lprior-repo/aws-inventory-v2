@@ -213,9 +213,18 @@ impl NativeSnapshot {
             snapshot.native_details(filter, keys, max_resource_bytes, max_page_bytes),
         )
         .await
-        .map_err(|_| NativeReadError::SnapshotExpired)??;
-        self.inner = Some(snapshot);
-        Ok(result)
+        .map_err(|_| NativeReadError::SnapshotExpired)?;
+        match result {
+            Ok(details) => {
+                self.inner = Some(snapshot);
+                Ok(details)
+            }
+            Err(error @ NativeReadError::ResourceBudget) => {
+                self.inner = Some(snapshot);
+                Err(error)
+            }
+            Err(error) => Err(error),
+        }
     }
 
     fn take(&mut self) -> Result<pg::Snapshot, NativeReadError> {

@@ -1,5 +1,3 @@
-//! Shape of the saved continuation for a live export checkpoint.
-
 #[cfg(inventory_verus)]
 use vstd::prelude::*;
 

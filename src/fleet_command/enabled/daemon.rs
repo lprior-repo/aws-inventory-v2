@@ -41,7 +41,10 @@ async fn serve(
     let endpoint = super::super::control::endpoint(&options.endpoint)?;
     let name = ServiceName::parse(&options.service_name)?;
     let spec: OptionsSpec = match options.control_options {
-        Some(path) => serde_json::from_slice(&read_bounded(&path, 65_536)?)?,
+        Some(path) => {
+            let bytes = read_bounded(&path, 65_536)?;
+            toml::from_str(std::str::from_utf8(&bytes)?)?
+        }
         None => OptionsSpec::default(),
     };
     let contract = Contract::new(
@@ -94,7 +97,7 @@ async fn serve(
     watcher.finish("joining daemon signal watcher").await?;
     let mut summary = result?;
     summary.writer = drained?;
-    super::super::write_json(&summary)?;
+    crate::command_output::write_report(&summary)?;
     Ok(if abort.is_cancelled() {
         ExitCode::from(130)
     } else {

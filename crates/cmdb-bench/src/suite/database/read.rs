@@ -263,7 +263,7 @@ async fn export_owned(
     let query = reader.prepare(QuerySpec::default())?;
     let output = context
         .scratch
-        .join(format!("database-export-{database_name}.jsonl"));
+        .join(format!("database-export-{database_name}.cborseq"));
     let options = ExportOptions {
         mode: if case.live {
             ExportMode::Live

@@ -118,10 +118,16 @@ published to a Moon cache. Cargo can still reuse its normal local artifacts.
 
 ```bash
 export INVENTORY_DATABASE_URL=postgres://...
-aws-inventory fleet plan --accounts accounts.json --home-region us-east-1 > plan.json
-aws-inventory fleet run --plan plan.json
-aws-inventory fleet e2e --plan plan.json --output-dir NEW_DIRECTORY
+printf 'accounts = ["123456789012"]\n' > accounts.toml
+aws-inventory fleet plan --accounts accounts.toml --home-region us-east-1 > plan.toml
+aws-inventory fleet run --plan plan.toml > run.cbor
+aws-inventory fleet e2e --plan plan.toml --output-dir NEW_DIRECTORY > receipt.cbor
 ```
+
+Use TOML for account lists, plans, budgets, writer and control options, and
+`read --query-file` inputs. Structured reports from `read`, fleet operations,
+graph rebuilds and catalog audits are binary CBOR. Redirect stdout to a file;
+diagnostics stay on stderr. `fleet plan` writes reusable TOML instead.
 
 By default, ready inventory requests start without a separate per-service
 concurrency cap. Lambda detail reads respect the shared regional control-plane
@@ -175,7 +181,7 @@ Use `read get` to retrieve one stored record without contacting AWS:
 
 ```bash
 aws-inventory read get --account 123456789012 --region us-east-1 \
-  --kind AWS::EC2::Instance --id i-0123456789abcdef0
+  --kind AWS::EC2::Instance --id i-0123456789abcdef0 > instance.cbor
 ```
 
 Set `INVENTORY_READER_DATABASE_URL` to a PostgreSQL reader URL. The command prints
@@ -190,7 +196,12 @@ cover all scopes with stored observations, not just the rows shown. Scopes
 never recorded by a sweep are not counted.
 
 Use `read page` or `read export` for multiple resources and `sql` for bounded
-queries. To reconstruct a FalkorDB projection from PostgreSQL without contacting AWS:
+queries. Exports are CBOR sequences (`.cborseq`): decode the version 2 header
+followed by consecutive records, without line separators. Live resume uses the
+matching `.checkpoint.cbor` checkpoint. Verify SHA-256 against the exact bytes
+on disk. Start a new export rather than resuming a previous-format file.
+
+To reconstruct a FalkorDB projection from PostgreSQL without contacting AWS:
 
 ```bash
 aws-inventory rebuild-graph --database "$INVENTORY_DATABASE_URL" \

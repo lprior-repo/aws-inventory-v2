@@ -2,10 +2,7 @@ use super::super::{SuiteResult, types::*};
 use inventory_core::record::{Exclusions, Record, ValueRef, scalar_record};
 use inventory_read::{ExportMode, ExportProjection, ExportSummary, ResourceHeader};
 use sha2::{Digest, Sha256};
-use std::{
-    io::{BufRead, BufReader, Read},
-    path::Path,
-};
+use std::{io::BufReader, path::Path};
 
 struct Expected {
     account: String,
@@ -79,31 +76,28 @@ pub(super) fn export(path: &Path, case: &ExportCase, summary: &ExportSummary) ->
     {
         return Err("export metadata/row/byte count mismatch".into());
     }
-    let mut reader = BufReader::new(std::fs::File::open(path)?);
-    let mut line = String::new();
+    let mut input = BufReader::new(std::fs::File::open(path)?);
+    let mut bytes = Vec::new();
     let mut digest = Sha256::new();
     let mut lines = 0_u64;
     for index in 0..expected_rows.saturating_add(2) {
-        line.clear();
-        if reader.by_ref().take(131_073).read_line(&mut line)? == 0 {
+        let value: Option<serde_json::Value> =
+            inventory_read::read_export_item(&mut input, Some(&mut bytes))?;
+        let Some(value) = value else {
             break;
-        }
-        if line.len() > 131_072 || !line.ends_with('\n') {
-            return Err("unbounded or unterminated export line".into());
-        }
-        digest.update(line.as_bytes());
-        let value: serde_json::Value = serde_json::from_str(&line)?;
+        };
+        digest.update(&bytes);
         if index == 0 {
             header(&value, case, summary)?;
         } else {
             row(&value, case, usize::try_from(index.saturating_sub(1))?)?;
         }
-        lines = lines.checked_add(1).ok_or("export line count overflow")?;
+        lines = lines.checked_add(1).ok_or("export item count overflow")?;
     }
     if lines != expected_rows.saturating_add(1)
         || base16ct::lower::encode_string(&digest.finalize()) != summary.sha256
     {
-        return Err("export line count or complete-file SHA-256 mismatch".into());
+        return Err("export item count or complete-file SHA-256 mismatch".into());
     }
     Ok(())
 }
@@ -114,7 +108,7 @@ fn header(value: &serde_json::Value, case: &ExportCase, summary: &ExportSummary)
         || text(value, "mode")? != if case.live { "live" } else { "snapshot" }
         || text(value, "contract")? != summary.contract
         || text(value, "catalog_digest")? != summary.catalog_digest
-        || value.get("version").and_then(serde_json::Value::as_u64) != Some(1)
+        || value.get("version").and_then(serde_json::Value::as_u64) != Some(2)
     {
         return Err("export header contract mismatch".into());
     }

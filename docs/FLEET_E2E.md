@@ -31,8 +31,8 @@ umask 077
 mkdir -p .local/runs
 work="$(mktemp -d "$PWD/.local/runs/live.XXXXXXXX")"
 bin=./target/release/aws-inventory
-printf '["%s"]\n' "$TARGET_ACCOUNT_ID" > "$work/accounts.json"
-printf '{}\n' > "$work/budget.json"
+printf 'accounts = ["%s"]\n' "$TARGET_ACCOUNT_ID" > "$work/accounts.toml"
+: > "$work/budget.toml"
 ```
 
 ### PostgreSQL on this machine
@@ -56,23 +56,27 @@ export INVENTORY_DATABASE_URL="postgresql://inventory@localhost/inventory_smoke?
 ### One-Region smoke test
 
 ```sh
-"$bin" fleet plan --accounts "$work/accounts.json" \
+"$bin" fleet plan --accounts "$work/accounts.toml" \
   --home-region "$AWS_INVENTORY_HOME_REGION" --region "$AWS_INVENTORY_HOME_REGION" \
   --source-profile "$AWS_INVENTORY_PROFILE" --service ec2:DescribeInstances \
-  --budget "$work/budget.json" > "$work/smoke-plan.json"
-"$bin" fleet validate --plan "$work/smoke-plan.json"
-"$bin" fleet e2e --plan "$work/smoke-plan.json" --output-dir "$work/smoke-001"
+  --budget "$work/budget.toml" > "$work/smoke-plan.toml"
+"$bin" fleet validate --plan "$work/smoke-plan.toml" > "$work/smoke-validation.cbor"
+"$bin" fleet e2e --plan "$work/smoke-plan.toml" --output-dir "$work/smoke-001" \
+  > "$work/smoke-receipt.cbor"
 ```
 
-The output directory must not already exist. If collection is partial (exit 2), SQL and exports can still be usable; inspect the account outcome in `fleet.json` and do not expand the run. SQL readiness alone does not prove that a known instance was collected. Verify the checksums and look for the expected instance in the inventory:
+The output directory must not already exist. If collection is partial (exit 2), SQL and exports can still be usable; inspect the account outcome in `fleet.cbor` and do not expand the run. SQL readiness alone does not prove that a known instance was collected. Verify the checksums and look for the expected instance in the inventory:
 
 ```sh
 (cd "$work/smoke-001" && sha256sum --check checksums.sha256)
-cat "$work/smoke-001/e2e.json"
-# e2e.json separates collection (phases.collect_ms) from export (phases.export_ms).
 "$bin" read page --database-env INVENTORY_DATABASE_URL \
-  --account "$TARGET_ACCOUNT_ID" --region "$AWS_INVENTORY_HOME_REGION" --page-rows 10
+  --account "$TARGET_ACCOUNT_ID" --region "$AWS_INVENTORY_HOME_REGION" --page-rows 10 \
+  > "$work/page.cbor"
 ```
+
+Open `page.cbor` and `smoke-001/e2e.cbor` with a CBOR decoder. The latter
+separates collection (`phases.collect_ms`) from export (`phases.export_ms`).
+Verify checksums on the original bytes, not on a decoded representation.
 
 ### Find stored resources with SQL
 
@@ -106,11 +110,12 @@ export INVENTORY_DATABASE_URL="postgresql://inventory@localhost/inventory_full?h
 ```
 
 ```sh
-"$bin" fleet plan --accounts "$work/accounts.json" \
+"$bin" fleet plan --accounts "$work/accounts.toml" \
   --home-region "$AWS_INVENTORY_HOME_REGION" --source-profile "$AWS_INVENTORY_PROFILE" \
-  > "$work/full-plan.json"
-"$bin" fleet validate --plan "$work/full-plan.json"
-"$bin" fleet e2e --plan "$work/full-plan.json" --output-dir "$work/full-001"
+  > "$work/full-plan.toml"
+"$bin" fleet validate --plan "$work/full-plan.toml" > "$work/full-validation.cbor"
+"$bin" fleet e2e --plan "$work/full-plan.toml" --output-dir "$work/full-001" \
+  > "$work/full-receipt.cbor"
 ```
 
 Omitting `--service` selects all reviewed callable operations, not every AWS API or resource type. Omitting `--region` selects all enabled Regions for regional work. The profile or target role must cover the selected operations; see the [read-only role guidance](../README.md#deploy-the-read-only-role) before interpreting permission failures.
@@ -119,9 +124,9 @@ Fleet admission has no configured requests-per-second target, page-concurrency c
 
 `fleet validate` reports `effective_page_slots`, the reservation budget, and its source. These are memory-based ceilings, not requests per second. Pagination tokens, endpoint latency, and retries still constrain throughput. Fleet reports include AWS SDK request counts, bytes, errors, successful API latency percentiles, connection opens and reuse, TLS handshake time, HTTP/2 request counts, and unique endpoint hosts.
 
-Verify `full-001/checksums.sha256` and inspect `full-001/e2e.json` as in the smoke test. Retries use the same plan, database and catalog with a new output directory. The default `--resume if-present` resumes eligible work or starts the next sweep; `--resume fresh` requests a new sweep under the store's active-work rules.
+Verify `full-001/checksums.sha256` and inspect `full-001/e2e.cbor` as in the smoke test. Retries use the same plan, database and catalog with a new output directory. The default `--resume if-present` resumes eligible work or starts the next sweep; `--resume fresh` requests a new sweep under the store's active-work rules.
 
-For each account with known counts, `fleet.json` breaks down incomplete scopes into partial, inaccessible, unsupported, failed, and unobserved. The sum is `scopes_incomplete`; a reason breakdown does not turn a failed scope into an empty one.
+For each account with known counts, `fleet.cbor` breaks down incomplete scopes into partial, inaccessible, unsupported, failed, and unobserved. The sum is `scopes_incomplete`; a reason breakdown does not turn a failed scope into an empty one.
 
 An inaccessible scope can mean AWS rejected the caller's permissions or that the account does not meet a service prerequisite. A `setup:` detail identifies a known prerequisite such as a missing service role, a subscription, or eligibility for a feature open only to existing customers. Granting administrator permissions to the scanner does not satisfy these prerequisites, and the collector does not enable services. A `throttled:` or `transport:` detail on a failed scope retains the cause even after retries are exhausted.
 
@@ -132,7 +137,7 @@ To get deployed resources from a full-record export, use the same catalog that c
 ```sh
 umask 077
 aws-inventory deployed --input "$records_file" --catalog catalog/aws-api.catalog \
-  > deployed-resources.ndjson
+  > deployed-resources.cborseq
 ```
 
 The command preserves matching records and reports counts for deployed, excluded, unclassified, and unreadable rows on stderr. It omits account observations, AWS-created defaults, and log streams; their log group counts as the resource. Confirmed user-created VPCs, network resources, and security group rules count. Rules whose group or ownership cannot be confirmed stay unclassified.

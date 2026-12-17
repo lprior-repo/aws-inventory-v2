@@ -1,9 +1,5 @@
-//! Arithmetic boundary for the live export serializer's byte admission.
-
 #[cfg(inventory_verus)]
 use vstd::prelude::*;
-
-// Load Flux’s pinned standard-library specification for saturating_add.
 #[cfg(flux)]
 extern crate flux_core;
 

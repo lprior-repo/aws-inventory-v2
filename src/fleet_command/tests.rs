@@ -3,15 +3,38 @@ use crate::cli::{Cli, Command};
 use clap::Parser;
 
 #[test]
-fn organizations_input_requires_terminal_pagination_and_active_state() -> Result<()> {
+fn accounts_input_requires_terminal_pagination_and_active_state() -> Result<()> {
+    let ids = planning::account_ids(
+        br#"accounts = ["111111111111", "222222222222"]
+"#,
+    )?;
+    assert_eq!(ids, vec!["111111111111", "222222222222"]);
     assert!(
         planning::account_ids(
-            br#"{"Accounts":[{"Id":"111111111111","State":"ACTIVE"}],"NextToken":"continue"}"#
+            br#"NextToken = "continue"
+Accounts = [{ Id = "111111111111", State = "ACTIVE" }]
+"#
         )
         .is_err()
     );
-    let ids = planning::account_ids(br#"{"Accounts":[{"Id":"111111111111","State":"ACTIVE"},{"Id":"222222222222","State":"SUSPENDED"},{"Id":"333333333333","Status":"ACTIVE"}]}"#)?;
+    let ids = planning::account_ids(
+        br#"Accounts = [
+  { Id = "111111111111", State = "ACTIVE" },
+  { Id = "222222222222", State = "SUSPENDED" },
+  { Id = "333333333333", Status = "ACTIVE" }
+]
+"#,
+    )?;
     assert_eq!(ids, vec!["111111111111", "333333333333"]);
+    assert!(
+        planning::account_ids(
+            br#"accounts = ["111111111111"]
+Accounts = [{ Id = "222222222222", State = "ACTIVE" }]
+"#
+        )
+        .is_err()
+    );
+    assert!(planning::account_ids(br#"{"accounts":["111111111111"]}"#).is_err());
     Ok(())
 }
 
@@ -19,7 +42,8 @@ fn organizations_input_requires_terminal_pagination_and_active_state() -> Result
 fn current_state_takes_precedence_over_legacy_status() {
     assert!(
         planning::account_ids(
-            br#"{"Accounts":[{"Id":"111111111111","State":"SUSPENDED","Status":"ACTIVE"}]}"#
+            br#"Accounts = [{ Id = "111111111111", State = "SUSPENDED", Status = "ACTIVE" }]
+"#
         )
         .is_err()
     );
@@ -33,7 +57,7 @@ fn fleet_run_options_validate_pairing_and_numeric_limits() {
             "fleet",
             "run",
             "--plan",
-            "plan.json",
+            "plan.toml",
             "--database-connections",
             "0"
         ])
@@ -45,7 +69,7 @@ fn fleet_run_options_validate_pairing_and_numeric_limits() {
             "fleet",
             "run",
             "--plan",
-            "plan.json",
+            "plan.toml",
             "--endpoint",
             "https://127.0.0.1:8443"
         ])
@@ -57,7 +81,7 @@ fn fleet_run_options_validate_pairing_and_numeric_limits() {
             "fleet",
             "run",
             "--plan",
-            "plan.json",
+            "plan.toml",
             "--resume",
             "if-present"
         ])
@@ -68,8 +92,8 @@ fn fleet_run_options_validate_pairing_and_numeric_limits() {
 #[test]
 fn plan_generation_does_not_embed_external_id_values() -> Result<()> {
     let directory = tempfile::tempdir()?;
-    let path = directory.path().join("accounts.json");
-    std::fs::write(&path, br#"["222222222222","111111111111"]"#)?;
+    let path = directory.path().join("accounts.toml");
+    std::fs::write(&path, br#"accounts = ["222222222222", "111111111111"]"#)?;
     let cli = Cli::try_parse_from([
         "inventory",
         "fleet",
@@ -97,9 +121,11 @@ fn plan_generation_does_not_embed_external_id_values() -> Result<()> {
     };
     let plan = planning::build(options, &host)?;
     assert_eq!(plan.targets().len(), 2);
-    let json = serde_json::to_string(&plan.spec())?;
-    assert!(json.contains("external_id_env"));
-    assert!(!json.contains("\"external_id\":"));
+    let serialized = toml::to_string(&plan.spec())?;
+    assert!(serialized.contains("external_id_env"));
+    assert!(!serialized.contains("external_id ="));
+    let reread = FleetPlan::from_toml(serialized.as_bytes(), &host)?;
+    assert_eq!(reread.fingerprint(), plan.fingerprint());
     assert_eq!(
         plan.targets().first().map(|target| target.account()),
         Some("111111111111")
@@ -110,7 +136,7 @@ fn plan_generation_does_not_embed_external_id_values() -> Result<()> {
 #[test]
 fn overlong_input_is_rejected_before_parsing() -> Result<()> {
     let directory = tempfile::tempdir()?;
-    let path = directory.path().join("bounded.json");
+    let path = directory.path().join("bounded.toml");
     std::fs::write(&path, b"123456789")?;
     assert!(read_bounded(&path, 8).is_err());
     assert_eq!(read_bounded(&path, 9)?, b"123456789");

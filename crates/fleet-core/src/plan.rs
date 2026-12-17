@@ -77,13 +77,15 @@ pub struct FleetPlan {
 }
 
 impl FleetPlan {
-    pub fn from_json(bytes: &[u8], host: &Host) -> Result<Self> {
+    pub fn from_toml(bytes: &[u8], host: &Host) -> Result<Self> {
         if bytes.len() > bounds::MAX_PLAN_BYTES {
             return Err(Error::PlanBytes {
                 maximum: bounds::MAX_PLAN_BYTES,
             });
         }
-        Self::new(serde_json::from_slice(bytes)?, host)
+        let text = std::str::from_utf8(bytes)
+            .map_err(|_| Error::Setting("fleet plan must be UTF-8 TOML"))?;
+        Self::new(toml::from_str(text)?, host)
     }
 
     /// Validates `spec`; host-derived budget defaults resolve against `host`.

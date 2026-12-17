@@ -20,7 +20,7 @@ pub enum ReadCommand {
     #[command(about = "Read one count-free, keyset page of native PostgreSQL inventory")]
     Page(ReadPageArgs),
     #[command(
-        about = "Stream bounded JSONL to a new file, with explicit snapshot or live semantics"
+        about = "Stream a bounded CBOR sequence to a new file, with explicit snapshot or live semantics"
     )]
     Export(ReadExportArgs),
 }
@@ -65,7 +65,7 @@ pub struct ReadSourceArgs {
     pub connection: ReadConnectionArgs,
     #[arg(
         long,
-        help = "Bounded JSON QuerySpec; mutually exclusive with inline filter flags"
+        help = "TOML QuerySpec (up to 64 KiB); mutually exclusive with inline filter flags"
     )]
     pub query_file: Option<PathBuf>,
     #[arg(long)]

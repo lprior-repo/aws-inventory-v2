@@ -89,7 +89,7 @@ pub async fn write_json(
     writer: &mut (impl AsyncWrite + Unpin),
     value: &impl serde::Serialize,
 ) -> Result<()> {
-    let bounded = Report::encode(
+    let bounded = Report::encode_json(
         value,
         u32::try_from(MAX_FRAME_BYTES).map_err(|_| Error::Protocol("frame bound"))?,
     )?;

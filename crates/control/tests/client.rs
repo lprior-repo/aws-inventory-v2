@@ -1,5 +1,6 @@
 use inventory_control::{
-    AuthToken, Client, ClientOptions, Endpoint, Error, Id, Request, Response,
+    AuthToken, Client, ClientOptions, Endpoint, Error, Id, PROTOCOL_VERSION_BYTE, Request,
+    Response,
     protocol::{self, Kind},
 };
 use tokio::{
@@ -11,10 +12,11 @@ use tokio_util::sync::CancellationToken;
 type TestResult<T = ()> = Result<T, Box<dyn std::error::Error + Send + Sync>>;
 
 async fn handshake(stream: &mut TcpStream) -> TestResult {
-    let mut header = [0_u8; 40];
+    let mut header = [0_u8; 41];
     stream.read_exact(&mut header).await?;
     assert_eq!(header.get(..8), Some(b"IWCAUTH1".as_slice()));
-    stream.write_all(&[1]).await?;
+    assert_eq!(header[40], PROTOCOL_VERSION_BYTE);
+    stream.write_all(&[PROTOCOL_VERSION_BYTE]).await?;
     Ok(())
 }
 

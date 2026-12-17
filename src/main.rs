@@ -45,7 +45,7 @@ fn dispatch(command: Command) -> Result<CommandOutput> {
         Command::Read { command } => native(read_command::run(command)),
         Command::Deployed { input, catalog } => {
             let counts = deployed_command::run(&input, &catalog)?;
-            eprintln!("{}", serde_json::to_string(&counts)?);
+            eprint!("{}", toml::to_string(&counts)?);
             Ok(CommandOutput::Native(ExitCode::SUCCESS))
         }
         Command::Serve(options) => native(serve_command::run(options)),
@@ -54,10 +54,10 @@ fn dispatch(command: Command) -> Result<CommandOutput> {
             cold_costs: true,
             trace,
             ..
-        } => catalog::costs::report(trace.as_deref()).map(CommandOutput::Json),
+        } => catalog::costs::report(trace.as_deref()).map(CommandOutput::Report),
         Command::Catalog {
             tag_sources: true, ..
-        } => catalog::tag_source_report().map(CommandOutput::Json),
+        } => catalog::tag_source_report().map(CommandOutput::Report),
         Command::Catalog { .. } => catalog::render_models().map(CommandOutput::Text),
         Command::RebuildGraph {
             database,
@@ -67,7 +67,7 @@ fn dispatch(command: Command) -> Result<CommandOutput> {
         } => execute(async move {
             graph_rebuild::run(&database, &catalog, &graph_url, &graph_name)
                 .await
-                .map(CommandOutput::Json)
+                .map(CommandOutput::Report)
         }),
     }
 }

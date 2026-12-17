@@ -264,7 +264,7 @@ async fn headers(session: &Session, account: &str, expected: &[Stored]) -> Resul
         }
         let (success, bytes) = read::command(session.database.url(), &args).await?;
         ensure!(success, "native page CLI failed for {account}");
-        let page: Value = serde_json::from_slice(&bytes)?;
+        let page = crate::decode_report(&bytes)?;
         let rows = page
             .get("rows")
             .and_then(Value::as_array)
@@ -302,7 +302,7 @@ async fn exported(
         .fixture
         .root
         .path()
-        .join(format!("{label}-{account}.jsonl"));
+        .join(format!("{label}-{account}.cborseq"));
     let args = [
         "export",
         "--account",
@@ -322,7 +322,7 @@ async fn exported(
     ];
     let (success, bytes) = read::command(session.database.url(), &args).await?;
     ensure!(success, "native record export failed for {account}");
-    let summary: Value = serde_json::from_slice(&bytes)?;
+    let summary = crate::decode_report(&bytes)?;
     let content = tokio::fs::read(&path).await?;
     verify_export(account, expected, image, &summary, &content)
 }
@@ -346,13 +346,10 @@ async fn verify_account_ec2_records(
     content: &[u8],
 ) -> Result<()> {
     let expected = records(session, account).await?;
-    let lines = std::str::from_utf8(content)?
-        .lines()
-        .skip(1)
-        .map(serde_json::from_str)
-        .collect::<std::result::Result<Vec<Value>, _>>()?;
+    let lines = decode_sequence(content)?;
+    let records = lines.iter().skip(1);
     let mut found = BTreeSet::new();
-    for line in lines {
+    for line in records {
         if text(&line, "kind")? != catalog::KIND {
             continue;
         }
@@ -399,14 +396,12 @@ fn verify_export(
         text(summary, "sha256")? == hex(&Sha256::digest(content)),
         "export SHA-256 mismatch"
     );
-    let lines = std::str::from_utf8(content)?
-        .lines()
-        .map(serde_json::from_str)
-        .collect::<std::result::Result<Vec<Value>, _>>()?;
+    let lines = decode_sequence(content)?;
     let header = lines.first().context("export header missing")?;
     ensure!(
         text(header, "artifact")? == "aws-inventory.native-export"
-            && text(header, "mode")? == "snapshot",
+            && text(header, "mode")? == "snapshot"
+            && header.get("version").and_then(Value::as_u64) == Some(2),
         "export artifact contract"
     );
     let mut found = BTreeMap::new();
@@ -430,6 +425,20 @@ fn verify_export(
         "snapshot export omitted records"
     );
     Ok(())
+}
+
+fn decode_sequence(content: &[u8]) -> Result<Vec<Value>> {
+    let mut cursor = std::io::Cursor::new(content);
+    let length = u64::try_from(content.len())?;
+    let mut values = Vec::new();
+    while cursor.position() < length {
+        values.push(ciborium::from_reader(&mut cursor)?);
+    }
+    ensure!(
+        cursor.position() == length,
+        "CBOR sequence has trailing bytes"
+    );
+    Ok(values)
 }
 
 fn verify_header(row: &Value, account: &str, stored: &Stored) -> Result<()> {

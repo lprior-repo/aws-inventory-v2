@@ -101,7 +101,7 @@ impl Fixture {
         let root = tempfile::tempdir()?;
         let catalog = root.path().join("fixture.catalog");
         std::fs::write(&catalog, catalog::build(&root.path().join("source"))?)?;
-        let plan = root.path().join("plan.json");
+        let plan = root.path().join("plan.toml");
         let credentials = root.path().join("credentials");
         let config = root.path().join("config");
         let mut keys = String::new();
@@ -137,7 +137,7 @@ impl Fixture {
                 "shutdown_grace_seconds":3,"max_pages":32,"lease_seconds":30
             }
         });
-        std::fs::write(&plan, serde_json::to_vec(&spec)?)?;
+        std::fs::write(&plan, toml::to_string(&spec)?)?;
         Ok(Self {
             root,
             catalog,
@@ -183,7 +183,7 @@ impl Fixture {
     }
 
     pub(super) fn multiplex_pages(&self) -> Result<()> {
-        let mut plan: Value = serde_json::from_slice(&std::fs::read(&self.plan)?)?;
+        let mut plan: Value = toml::from_str(&std::fs::read_to_string(&self.plan)?)?;
         let budget = plan
             .get_mut("budget")
             .and_then(Value::as_object_mut)
@@ -191,7 +191,7 @@ impl Fixture {
         budget.insert("execution_workers".to_owned(), json!(1));
         budget.insert("active_accounts".to_owned(), json!(2));
         budget.insert("account_execution_workers".to_owned(), json!(4));
-        std::fs::write(&self.plan, serde_json::to_vec(&plan)?)?;
+        std::fs::write(&self.plan, toml::to_string(&plan)?)?;
         Ok(())
     }
 
@@ -207,7 +207,7 @@ impl Fixture {
             catalog::build(&self.root.path().join("source"))?,
         )?;
         let probe = catalog::probe_plan(roots)?;
-        let mut plan: Value = serde_json::from_slice(&std::fs::read(&self.plan)?)?;
+        let mut plan: Value = toml::from_str(&std::fs::read_to_string(&self.plan)?)?;
         *plan.get_mut("services").context("probe services")? =
             serde_json::to_value(&probe.selectors)?;
         let targets = plan
@@ -227,7 +227,7 @@ impl Fixture {
         for (key, value) in budget.as_object().context("probe budget object")? {
             target.insert(key.clone(), value.clone());
         }
-        std::fs::write(&self.plan, serde_json::to_vec(&plan)?)?;
+        std::fs::write(&self.plan, toml::to_string(&plan)?)?;
         if let Some(binary) = binary {
             ensure!(
                 binary.is_absolute() && binary.is_file(),
@@ -235,8 +235,8 @@ impl Fixture {
             );
             self.binary = binary;
         }
-        let path = self.root.path().join("writer-options.json");
-        std::fs::write(&path, serde_json::to_vec(writer)?)?;
+        let path = self.root.path().join("writer-options.toml");
+        std::fs::write(&path, toml::to_string(writer)?)?;
         self.writer_options = Some(path);
         Ok(plan)
     }
@@ -261,10 +261,9 @@ impl Fixture {
             output.status,
             String::from_utf8_lossy(&output.stderr)
         );
-        let report = serde_json::from_slice(&output.stdout).with_context(|| {
+        let report = crate::decode_report(&output.stdout).with_context(|| {
             format!(
-                "fleet report was not JSON; stdout={}; stderr={}",
-                String::from_utf8_lossy(&output.stdout),
+                "fleet report was not a single CBOR value; stderr={}",
                 String::from_utf8_lossy(&output.stderr)
             )
         })?;
@@ -320,6 +319,51 @@ pub(super) async fn bounded_output(
         return Err(std::io::Error::other("fleet CLI output exceeded 1 MiB"));
     }
     Ok(bytes)
+}
+
+#[tokio::test]
+async fn fleet_validate_emits_one_cbor_report_for_the_selected_shard() -> Result<()> {
+    let fixture = Fixture::create(&[super::FIRST.to_owned(), super::SECOND.to_owned()], 2)?;
+    let output = tokio::time::timeout(
+        DEADLINE,
+        Command::new(&fixture.binary)
+            .env_clear()
+            .args(["fleet", "validate", "--plan"])
+            .arg(&fixture.plan)
+            .arg("--catalog")
+            .arg(&fixture.catalog)
+            .args(["--shard-count", "2", "--shard-index", "1"])
+            .kill_on_drop(true)
+            .output(),
+    )
+    .await??;
+    ensure!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let report = crate::decode_report(&output.stdout)?;
+    ensure!(
+        report.get("valid") == Some(&Value::Bool(true)),
+        "validation failed"
+    );
+    ensure!(
+        number(&report, "/target_accounts")? == 2,
+        "wrong target count"
+    );
+    ensure!(
+        number(&report, "/selected_accounts")? == 1,
+        "wrong shard count"
+    );
+    ensure!(
+        number(&report, "/catalog_bytes")? == std::fs::metadata(&fixture.catalog)?.len(),
+        "wrong catalog"
+    );
+    ensure!(
+        number(&report, "/execution/root_stages")? > 0,
+        "no collection roots"
+    );
+    Ok(())
 }
 
 pub(super) fn number(report: &Value, pointer: &str) -> Result<u64> {

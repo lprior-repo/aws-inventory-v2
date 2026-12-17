@@ -43,7 +43,7 @@ async fn exercise(fixture: &Fixture) -> TestResult {
         "{}",
         String::from_utf8_lossy(&found.stderr)
     );
-    let row: serde_json::Value = serde_json::from_slice(&found.stdout)?;
+    let row = crate::decode_report(&found.stdout)?;
     check!(
         row.get("region") == Some(&serde_json::json!("global")),
         "unexpected region: {row}"
@@ -94,7 +94,7 @@ async fn exercise(fixture: &Fixture) -> TestResult {
         "tagged lookup failed: {}",
         String::from_utf8_lossy(&tagged.stderr)
     );
-    let row: serde_json::Value = serde_json::from_slice(&tagged.stdout)?;
+    let row = crate::decode_report(&tagged.stdout)?;
     check!(
         row.get("tags") == Some(&serde_json::json!([["large", "a".repeat(2048)]])),
         "unexpected tags: {row}"

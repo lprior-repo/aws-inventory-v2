@@ -48,7 +48,7 @@ async fn warm_daemon_reuses_catalog_transport_and_credentials_and_drains() -> Re
         let first_report = report(
             &client,
             &first.id,
-            &session.fixture.root.path().join("one.json"),
+            &session.fixture.root.path().join("one.cbor"),
             &cancel,
         )
         .await?;
@@ -79,7 +79,7 @@ async fn warm_daemon_reuses_catalog_transport_and_credentials_and_drains() -> Re
         let second_report = report(
             &client,
             &second.id,
-            &session.fixture.root.path().join("two.json"),
+            &session.fixture.root.path().join("two.cbor"),
             &cancel,
         )
         .await?;
@@ -195,7 +195,7 @@ async fn warm_daemon_reuses_catalog_transport_and_credentials_and_drains() -> Re
             ))))
             .await;
     }
-    let summary: Value = serde_json::from_slice(output.as_deref().context("daemon summary")?)?;
+    let summary = crate::decode_report(output.as_deref().context("daemon summary")?)?;
     ensure!(
         number(&summary, "/jobs_complete")? == 2,
         "daemon summary count"
@@ -248,5 +248,5 @@ async fn report(
 ) -> Result<Value> {
     let mut output = tokio::fs::File::create(path).await?;
     client.report_to(id, &mut output, cancel).await?;
-    Ok(serde_json::from_slice(&tokio::fs::read(path).await?)?)
+    Ok(crate::decode_report(&tokio::fs::read(path).await?)?)
 }

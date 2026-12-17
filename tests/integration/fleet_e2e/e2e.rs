@@ -293,7 +293,7 @@ async fn fleet_e2e_existing_output_is_rejected_before_aws_requests_or_inventory_
             "existing artifact changed"
         );
         ensure!(
-            !directory.join("e2e.json").exists(),
+            !directory.join("e2e.cbor").exists(),
             "rejected destination acquired a success receipt"
         );
         Ok(())

@@ -208,7 +208,7 @@ impl ControlStore {
             return Err(Error::LeaseLost);
         }
         let sql = rows::job_sql!(
-            "UPDATE inventory.fleet_control_jobs SET state=CASE WHEN cancellation_requested THEN 4 ELSE $6 END,owner=NULL,owner_epoch=NULL,finished_ms=(extract(epoch FROM clock_timestamp())*1000)::bigint,error_code=CASE WHEN cancellation_requested THEN 'cancelled' ELSE $7 END,report=$8,report_hash=$9,report_bytes=$10 WHERE service=$1 AND id=$2 AND state=1 AND owner=$3 AND owner_epoch=$4 AND attempt=$5 RETURNING ",
+            "UPDATE inventory.fleet_control_jobs SET state=CASE WHEN cancellation_requested THEN 4 ELSE $6 END,owner=NULL,owner_epoch=NULL,finished_ms=(extract(epoch FROM clock_timestamp())*1000)::bigint,error_code=CASE WHEN cancellation_requested THEN 'cancelled' ELSE $7 END,report=$8,report_hash=$9,report_bytes=$10,report_format=$11 WHERE service=$1 AND id=$2 AND state=1 AND owner=$3 AND owner_epoch=$4 AND attempt=$5 RETURNING ",
             ""
         );
         let row = sqlx::query(sql)
@@ -222,6 +222,7 @@ impl ControlStore {
             .bind(report.map(Report::bytes))
             .bind(report.map(|r| r.sha256().as_slice()))
             .bind(i32::try_from(report_length).map_err(|_| Error::ReportLimit)?)
+            .bind(report.map(|r| r.format().code()).unwrap_or(1))
             .fetch_optional(&mut *tx)
             .await?
             .ok_or(Error::LeaseLost)?;

@@ -26,7 +26,7 @@ async fn run_owned(options: FleetE2eArgs) -> Result<ExitCode> {
     let started = Instant::now();
     let prepared = Prepared::new(&options).await?;
     let mut report = E2eReport::new(&options, &prepared)?;
-    files::write_json(&prepared.directory, "invocation.json", &report).await?;
+    files::write_cbor(&prepared.directory, "invocation.cbor", &report).await?;
     let cancel = CancellationToken::new();
     let work = Box::pin(execute(options, &prepared, &cancel, started, &mut report));
     let result = super::with_signal(&cancel, work).await;
@@ -44,11 +44,11 @@ async fn run_owned(options: FleetE2eArgs) -> Result<ExitCode> {
         report.failed_phase = None;
     }
     files::finish(&prepared.directory, &report).await?;
-    super::write_json(&report)?;
+    crate::command_output::write_report(&report)?;
     if let Err(error) = result
         && !cancel.is_cancelled()
     {
-        return Err(error.context("end-to-end run failed; e2e.json contains completed phases"));
+        return Err(error.context("end-to-end run failed; e2e.cbor contains completed phases"));
     }
     Ok(match report.status {
         Status::Complete => ExitCode::SUCCESS,
@@ -121,7 +121,7 @@ async fn execute(
     report.catalog_digest = Some(collected.catalog_digest.clone());
     report.plan_fingerprint = Some(collected.report.plan_fingerprint.clone());
     report.fleet_report =
-        Some(files::write_json(&prepared.directory, "fleet.json", &collected.report).await?);
+        Some(files::write_cbor(&prepared.directory, "fleet.cbor", &collected.report).await?);
     ensure!(
         !cancel.is_cancelled(),
         "end-to-end run cancelled after draining collection"

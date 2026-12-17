@@ -20,15 +20,20 @@ fn plan(
     active: u16,
     workers: u16,
 ) -> Result<FleetPlan, Box<dyn std::error::Error>> {
-    let targets: Vec<_> = (0..accounts)
-        .map(|id| serde_json::json!({"account": format!("{id:012}"), "home_region": "us-east-1"}))
-        .collect();
-    Ok(FleetPlan::from_json(
-        &serde_json::to_vec(
-            &serde_json::json!({ "version": 1, "budget": { "active_accounts": active, "execution_workers": workers, "account_timeout_seconds": 1, "shutdown_grace_seconds": 1 }, "targets": targets }),
-        )?,
-        &HOST,
-    )?)
+    let targets = (0..accounts)
+        .map(|id| format!(r#"{{ account = "{id:012}", home_region = "us-east-1" }}"#))
+        .collect::<Vec<_>>()
+        .join(", ");
+    let input = format!(
+        r#"version = 1
+targets = [{targets}]
+[budget]
+active_accounts = {active}
+execution_workers = {workers}
+account_timeout_seconds = 1
+shutdown_grace_seconds = 1"#
+    );
+    Ok(FleetPlan::from_toml(input.as_bytes(), &HOST)?)
 }
 
 fn success(target: &Target) -> AccountReport {

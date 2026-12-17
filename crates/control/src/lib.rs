@@ -24,6 +24,6 @@ pub use endpoint::Endpoint;
 pub use error::{Error, Result};
 pub use model::*;
 pub use options::{Options, OptionsSpec};
-pub use report::Report;
+pub use report::{ConvertedReport, Report, ReportFormat, ReportHeader};
 pub use server::{Server, ServerSignals};
 pub use store::{Claim, ClaimProgress, ControlStore, Lease};

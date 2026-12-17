@@ -4,6 +4,7 @@ use inventory_control::{
     protocol::{self, Kind},
 };
 use proptest::prelude::*;
+use sha2::Digest;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
 type TestResult<T = ()> = Result<T, Box<dyn std::error::Error + Send + Sync>>;
@@ -151,9 +152,16 @@ fn report_bound_is_enforced_during_serialization() -> TestResult {
         Report::encode(&value, 1024),
         Err(Error::ReportLimit)
     ));
-    let report = Report::encode(&vec!["abc", "def"], 13)?;
-    assert_eq!(report.bytes(), b"[\"abc\",\"def\"]");
-    assert!(Report::encode(&vec!["abc", "def"], 12).is_err());
+    let report = Report::encode(&vec!["abc", "def"], 9)?;
+    assert_eq!(
+        report.bytes(),
+        &[0x82_u8, 0x63, b'a', b'b', b'c', 0x63, b'd', b'e', b'f']
+    );
+    assert!(Report::encode(&vec!["abc", "def"], 8).is_err());
+    let decoded: Vec<String> = ciborium::from_reader(report.bytes())?;
+    assert_eq!(decoded, vec!["abc".to_owned(), "def".to_owned()]);
+    let digest: [u8; 32] = sha2::Sha256::digest(report.bytes()).into();
+    assert_eq!(report.sha256(), &digest);
     assert_ne!(report.sha256(), &[0; 32]);
     Ok(())
 }
@@ -178,7 +186,7 @@ fn largest_status_page_fits_one_control_frame() -> TestResult {
         jobs: vec![job; usize::from(MAX_PAGE)],
         next: Some(i64::MAX),
     };
-    let encoded = Report::encode(&response, u32::try_from(MAX_FRAME_BYTES)?)?;
+    let encoded = Report::encode_json(&response, u32::try_from(MAX_FRAME_BYTES)?)?;
     assert!(encoded.bytes().len() < MAX_FRAME_BYTES);
     Ok(())
 }

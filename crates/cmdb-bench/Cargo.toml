@@ -45,6 +45,7 @@ hyper = { version = "1.12.0", features = ["server", "http1", "http2"] }
 hyper-util = { version = "0.1.21", features = ["tokio"] }
 
 [dev-dependencies]
+ciborium = "=0.2.2"
 inventory-graph = { workspace = true, features = ["test-fixtures"] }
 
 [build-dependencies]

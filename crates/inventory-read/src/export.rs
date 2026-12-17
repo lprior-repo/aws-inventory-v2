@@ -2,6 +2,8 @@ mod byte_budget;
 mod checkpoint;
 mod files;
 mod run;
+mod sequence;
+pub use sequence::read_export_item;
 #[cfg(test)]
 mod tests;
 mod writer;

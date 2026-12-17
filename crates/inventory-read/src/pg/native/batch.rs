@@ -13,9 +13,16 @@ impl Snapshot {
         if keys.is_empty() {
             return Ok(Vec::new());
         }
+        let max_tags = i64::try_from(inventory_core::inventory::MAX_RESOURCE_TAGS)
+            .map_err(|_| NativeReadError::Contract)?;
+        let tag_sample_limit = max_tags.checked_add(1).ok_or(NativeReadError::Contract)?;
         let mut query = QueryBuilder::new(
-            "SELECT r.account,r.region,r.kind,r.id,octet_length(r.content_hash) AS hash_bytes,coalesce(octet_length(r.name),0)::bigint+octet_length(r.account)+octet_length(r.region)+octet_length(r.kind)+octet_length(r.id)+256+coalesce((SELECT sum(octet_length(t.tag_key)::bigint+octet_length(t.tag_value)::bigint+64) FROM (SELECT tag_key,tag_value FROM inventory.tags t WHERE (t.account,t.region,t.kind,t.id)=(r.account,r.region,r.kind,r.id) ORDER BY tag_key COLLATE \"C\" LIMIT 1001) t),0)::bigint AS header_bytes FROM inventory.resources r",
+            "SELECT r.account,r.region,r.kind,r.id,octet_length(r.content_hash) AS hash_bytes,tag_stats.tag_count > ",
         );
+        query.push_bind(max_tags);
+        query.push(" AS tag_limit_exceeded,coalesce(octet_length(r.name),0)::bigint+octet_length(r.account)+octet_length(r.region)+octet_length(r.kind)+octet_length(r.id)+256+tag_stats.tag_bytes AS header_bytes FROM inventory.resources r CROSS JOIN LATERAL (SELECT count(*)::bigint AS tag_count,coalesce(sum(octet_length(t.tag_key)::bigint+octet_length(t.tag_value)::bigint+64),0)::bigint AS tag_bytes FROM (SELECT tag_key,tag_value FROM inventory.tags t WHERE (t.account,t.region,t.kind,t.id)=(r.account,r.region,r.kind,r.id) ORDER BY tag_key COLLATE \"C\" LIMIT ");
+        query.push_bind(tag_sample_limit);
+        query.push(") t) tag_stats");
         let columns = queries::KeyColumns::from_keys(keys);
         queries::key_join(&mut query, &columns);
         query.push(" WHERE true");
@@ -41,6 +48,9 @@ fn validate_budget(
     for row in rows {
         if row.try_get::<i32, _>("hash_bytes")? != 32 {
             return Err(NativeReadError::Contract);
+        }
+        if row.try_get::<bool, _>("tag_limit_exceeded")? {
+            return Err(NativeReadError::ResourceBudget);
         }
         let key = row_key(row)?;
         let record = *lengths.get(&key).ok_or(NativeReadError::Contract)?;

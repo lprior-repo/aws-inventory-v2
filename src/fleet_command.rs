@@ -16,7 +16,15 @@ use std::{io::Write, path::Path, process::ExitCode};
 pub(super) async fn run(command: FleetCommand) -> Result<ExitCode> {
     match command {
         FleetCommand::Plan(options) => {
-            write_json(&planning::build(options, &Host::probe())?.spec())?;
+            let plan = planning::build(options, &Host::probe())?;
+            let serialized = toml::to_string(&plan.spec())?;
+            ensure!(
+                serialized.len() <= inventory_fleet_core::MAX_PLAN_BYTES,
+                "generated fleet plan exceeds the {}-byte limit",
+                inventory_fleet_core::MAX_PLAN_BYTES
+            );
+            let mut stdout = std::io::stdout().lock();
+            stdout.write_all(serialized.as_bytes())?;
             Ok(ExitCode::SUCCESS)
         }
         FleetCommand::Validate(options) => validate(options),
@@ -104,7 +112,7 @@ fn validate(options: FleetValidateArgs) -> Result<ExitCode> {
     }
     let [account_roots, home_region_roots, regional_roots] = root_scopes;
     let budget = plan.budget();
-    write_json(&serde_json::json!({
+    crate::command_output::write_report(&serde_json::json!({
         "version": 1, "valid": true, "plan_fingerprint": plan.fingerprint_hex(),
         "target_accounts": plan.targets().len(), "selected_accounts": plan.selected_count(shard),
         "shard": shard, "catalog_bytes": bytes.len(), "services": plan.services(),
@@ -128,15 +136,8 @@ fn validate(options: FleetValidateArgs) -> Result<ExitCode> {
 }
 
 fn read_plan(path: &Path, host: &Host) -> Result<FleetPlan> {
-    Ok(FleetPlan::from_json(
+    Ok(FleetPlan::from_toml(
         &read_bounded(path, inventory_fleet_core::MAX_PLAN_BYTES)?,
         host,
     )?)
-}
-
-fn write_json(value: &impl serde::Serialize) -> Result<()> {
-    let mut stdout = std::io::stdout().lock();
-    serde_json::to_writer_pretty(&mut stdout, value)?;
-    stdout.write_all(b"\n")?;
-    Ok(())
 }

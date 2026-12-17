@@ -28,14 +28,13 @@ pub(super) async fn create_directory(path: &Path) -> Result<()> {
     Ok(())
 }
 
-pub(super) async fn write_json(
+pub(super) async fn write_cbor(
     directory: &Path,
     name: &str,
     value: &(impl Serialize + Sync),
 ) -> Result<FileReceipt> {
     let mut buffer = LimitedBuffer(Vec::new());
-    serde_json::to_writer_pretty(&mut buffer, value)?;
-    buffer.write_all(b"\n")?;
+    ciborium::ser::into_writer(value, &mut buffer)?;
     write(directory, name, &buffer.0).await
 }
 
@@ -97,15 +96,14 @@ async fn write_checksums(
 
 pub(super) async fn finish(directory: &Path, report: &E2eReport) -> Result<()> {
     let mut buffer = LimitedBuffer(Vec::new());
-    serde_json::to_writer_pretty(&mut buffer, report)?;
-    buffer.write_all(b"\n")?;
+    ciborium::ser::into_writer(report, &mut buffer)?;
     let receipt = FileReceipt {
-        file: "e2e.json".to_owned(),
+        file: "e2e.cbor".to_owned(),
         bytes: u64::try_from(buffer.0.len())?,
         sha256: base16ct::lower::encode_string(&Sha256::digest(&buffer.0)),
     };
+    write(directory, "e2e.cbor", &buffer.0).await?;
     write_checksums(directory, report, &receipt).await?;
-    write(directory, "e2e.json", &buffer.0).await?;
     Ok(())
 }
 

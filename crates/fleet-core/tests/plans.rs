@@ -94,8 +94,18 @@ fn empty_invalid_duplicate_and_unknown_inputs_fail_closed() {
         )
         .is_err()
     );
-    assert!(FleetPlan::from_json(br#"{"version":1,"targets":[],"surprise":true}"#, &HOST).is_err());
-    assert!(FleetPlan::from_json(br#"{"version":2,"targets":[]}"#, &HOST).is_err());
+    assert!(
+        FleetPlan::from_toml(
+            br#"version = 1
+targets = []
+surprise = true"#,
+            &HOST
+        )
+        .is_err()
+    );
+    assert!(FleetPlan::from_toml(br#"version = 2
+targets = []"#, &HOST).is_err());
+    assert!(FleetPlan::from_toml(br#"{"version":1,"targets":[]}"#, &HOST).is_err());
 }
 
 #[test]
@@ -117,7 +127,12 @@ fn partition_and_role_account_must_match_the_target() {
 
 #[test]
 fn secret_values_cannot_be_embedded_in_role_plans() {
-    assert!(FleetPlan::from_json(br#"{"version":1,"targets":[{"account":"111111111111","home_region":"us-east-1","credentials":{"kind":"role","arn":"arn:aws:iam::111111111111:role/Inventory","external_id":"secret"}}]}"#, &HOST).is_err());
+    assert!(FleetPlan::from_toml(
+        br#"version = 1
+targets = [{ account = "111111111111", home_region = "us-east-1", credentials = { kind = "role", arn = "arn:aws:iam::111111111111:role/Inventory", external_id = "secret" } }]"#,
+        &HOST
+    )
+    .is_err());
 }
 
 #[test]
@@ -147,7 +162,7 @@ fn invalid_shard_json_cannot_bypass_validation() {
 proptest::proptest! {
     #[test]
     fn arbitrary_bytes_never_escape_plan_validation(bytes in proptest::collection::vec(proptest::num::u8::ANY, 0..8192)) {
-        let _result = FleetPlan::from_json(&bytes, &HOST);
+        let _result = FleetPlan::from_toml(&bytes, &HOST);
     }
 }
 

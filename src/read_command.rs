@@ -4,13 +4,14 @@ use inventory_read::{
     ReaderOptions, TagSpec,
 };
 use std::{
-    io::{Read, Write},
+    io::Read,
     process::ExitCode,
     time::Duration,
 };
 use tokio_util::sync::CancellationToken;
 
 use crate::cli::{ReadCommand, ReadMode, ReadProjection, ReadSourceArgs};
+use crate::command_output::write_report;
 
 pub(super) async fn run(command: ReadCommand) -> Result<ExitCode> {
     let (source, spec) = match &command {
@@ -60,9 +61,9 @@ async fn execute(
             let now_ms = i64::try_from(now.as_millis())?;
             let limit = usize::from(limit);
             if include_pending {
-                write_json(&reader.scope_coverage(now_ms, limit, cancel).await?)?;
+                write_report(&reader.scope_coverage(now_ms, limit, cancel).await?)?;
             } else {
-                write_json(&reader.scope_freshness(now_ms, limit, cancel).await?)?;
+                write_report(&reader.scope_freshness(now_ms, limit, cancel).await?)?;
             }
         }
         ReadCommand::Get(options) => {
@@ -77,7 +78,7 @@ async fn execute(
                 .detail(&query, &key, options.max_record_bytes, cancel)
                 .await?
                 .context("resource not found in stored inventory")?;
-            write_json(&detail)?;
+            write_report(&detail)?;
         }
         ReadCommand::Page(options) => {
             let query = reader.prepare(spec)?;
@@ -93,7 +94,7 @@ async fn execute(
                     cancel,
                 )
                 .await?;
-            write_json(&page)?;
+            write_report(&page)?;
         }
         ReadCommand::Export(options) => {
             let query = reader.prepare(spec)?;
@@ -122,7 +123,7 @@ async fn execute(
                     cancel,
                 )
                 .await?;
-            write_json(&summary)?;
+            write_report(&summary)?;
         }
     }
     Ok(ExitCode::SUCCESS)
@@ -146,7 +147,7 @@ fn query(options: &ReadSourceArgs) -> Result<QuerySpec> {
             .take(65_537)
             .read_to_end(&mut bytes)?;
         ensure!(bytes.len() <= 65_536, "query file exceeds 64 KiB");
-        return Ok(serde_json::from_slice(&bytes)?);
+        return Ok(toml::from_str(std::str::from_utf8(&bytes)?)?);
     }
     Ok(QuerySpec {
         account: options.account.clone(),
@@ -160,11 +161,4 @@ fn query(options: &ReadSourceArgs) -> Result<QuerySpec> {
         changed_since_ms: options.changed_since_ms,
         changed_before_ms: options.changed_before_ms,
     })
-}
-
-fn write_json(value: &impl serde::Serialize) -> Result<()> {
-    let mut stdout = std::io::stdout().lock();
-    serde_json::to_writer(&mut stdout, value)?;
-    stdout.write_all(b"\n")?;
-    Ok(())
 }

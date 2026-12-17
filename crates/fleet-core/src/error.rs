@@ -5,6 +5,8 @@ pub type Result<T> = std::result::Result<T, Error>;
 pub enum Error {
     #[error("fleet plan exceeds the {maximum}-byte limit")]
     PlanBytes { maximum: usize },
+    #[error("invalid fleet TOML: {0}")]
+    Toml(#[from] toml::de::Error),
     #[error("invalid fleet JSON: {0}")]
     Json(#[from] serde_json::Error),
     #[error("unsupported fleet plan version {0}")]
