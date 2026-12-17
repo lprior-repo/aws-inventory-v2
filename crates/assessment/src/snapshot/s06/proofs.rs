@@ -1,9 +1,14 @@
 use minicbor::Decoder;
 
 use super::{
-    AuthorityCodecError, ParentLink, RecordOutcome, decision, decode_outcome_record,
-    decode_parent_link, decode_scope, outcome_code,
+    AuthorityCodecError, AuthorityScope, AuthoritySnapshot, ParentLink, RecordOutcome,
+    ResourceScope, ScopeMember, SweepEvidence, SweepOutcome, decision, decode_outcome,
+    decode_outcome_record, decode_parent_link, outcome_code,
 };
+
+const ROOT_SCOPE_KEY: &[u8] = b"\0\0\0\x0c123456789012\0\0\0\x06global\0\0\0\x02s3\0\0\0\x04List\0";
+const CHILD_SCOPE_KEY: &[u8] =
+    b"\0\0\0\x0c123456789012\0\0\0\x06global\0\0\0\x03ec2\0\0\0\x08Describe\0";
 
 #[kani::proof]
 #[kani::unwind(40)]
@@ -122,80 +127,267 @@ fn production_index_predicates_reject_dangling_endpoints() {
         "invalid child and member"
     );
 }
-#[kani::proof]
-#[kani::unwind(40)]
-fn production_scope_decode_distinguishes_empty_outcomes_and_sizes() {
-    let outcome: u8 = kani::any();
-    let member_count = u8::from(kani::any::<bool>());
-    let result = if member_count == 0 {
-        let bytes = [0x88, 0x18, outcome, 0x80, 0x80, 9, 4, 0x80, 0x80, 1];
-        decode_scope(&mut Decoder::new(&bytes))
-    } else {
-        let bytes = [0x88, 0x18, outcome, 0x81, 0, 0x80, 9, 4, 0x80, 0x80, 1];
-        decode_scope(&mut Decoder::new(&bytes))
-    };
 
-    if outcome <= 5 {
-        assert!(result.is_ok());
-        if let Ok(scope) = result {
-            assert_eq!(outcome_code(scope.outcome), outcome);
-            assert_eq!(scope.members.len(), usize::from(member_count));
-            assert!(scope.selected_prefixes.is_empty());
-            assert_eq!(scope.generation, 9);
-            assert_eq!(scope.authority_generation, 4);
-            assert!(scope.observed_sweep_ids.is_empty());
-            assert!(scope.completed_sweep_ids.is_empty());
-            assert_eq!(scope.missing_complete, 1);
-            kani::cover!(
-                member_count == 0 && scope.outcome == RecordOutcome::Complete,
-                "completed empty scope"
-            );
-            kani::cover!(
-                member_count == 0 && scope.outcome == RecordOutcome::Failed,
-                "failed empty scope"
-            );
-            kani::cover!(
-                member_count == 1 && scope.outcome == RecordOutcome::Complete,
-                "adjacent complete non-empty scope"
-            );
-            kani::cover!(
-                member_count == 1 && scope.outcome == RecordOutcome::Failed,
-                "adjacent failed non-empty scope"
-            );
-        }
-    } else {
-        assert!(matches!(
-            result,
-            Err(AuthorityCodecError::Invalid("unknown record outcome"))
-        ));
-        kani::cover!(outcome == 6, "first invalid scope outcome");
-        kani::cover!(outcome == u8::MAX, "maximum invalid scope outcome");
+fn snapshot_with_outcome(outcome: RecordOutcome) -> AuthoritySnapshot<'static> {
+    let complete = outcome == RecordOutcome::Complete;
+    AuthoritySnapshot {
+        resource_count: 0,
+        scopes: vec![AuthorityScope {
+            key: ROOT_SCOPE_KEY,
+            sweeps: vec![SweepOutcome {
+                sweep_id: "current",
+                outcome,
+                authority_complete: complete,
+                selected_prefixes: if complete { vec!["p"] } else { Vec::new() },
+                generation: 1,
+                authority_generation: 1,
+            }],
+            members: Vec::new(),
+            retired_members: Vec::new(),
+        }],
+        parent_links: Vec::new(),
+        retirement_members: Vec::new(),
     }
 }
-#[kani::proof]
-#[kani::unwind(40)]
-fn production_scope_member_count_enforces_bounded_edges() {
-    let member_count: u16 = kani::any();
-    if member_count > 257 {
-        kani::cover!(member_count == 258, "above bounded member edge");
-        return;
-    }
 
-    let [high, low] = member_count.to_be_bytes();
-    let bytes = [0x99, high, low];
-    let mut decoder = Decoder::new(&bytes);
-    let result = super::read_count(&mut decoder, super::MAX_SCOPE_MEMBERS);
-    if member_count <= 256 {
-        assert_eq!(result, Ok(usize::from(member_count)));
-        kani::cover!(member_count == 0, "empty member list size");
-        kani::cover!(member_count == 1, "adjacent member list size");
-        kani::cover!(member_count == 255, "just below maximum size");
-        kani::cover!(member_count == 256, "maximum accepted member size");
+#[kani::proof]
+#[kani::unwind(64)]
+fn production_full_decode_distinguishes_empty_outcomes_and_rejects_invalid_codes() {
+    let code: u8 = kani::any();
+    let outcome = decode_outcome(code);
+    if let Ok(outcome) = outcome {
+        let snapshot = snapshot_with_outcome(outcome);
+        let encoded = snapshot.encode();
+        assert!(encoded.is_ok());
+        if let Ok(bytes) = encoded {
+            let decoded = AuthoritySnapshot::decode(&bytes);
+            assert!(decoded.is_ok());
+            if let Ok(decoded) = decoded {
+                assert_eq!(decoded.scopes[0].sweeps[0].outcome, outcome);
+                assert!(decoded.scopes[0].members.is_empty());
+                kani::cover!(
+                    outcome == RecordOutcome::Complete,
+                    "full codec completed empty scope"
+                );
+                kani::cover!(
+                    outcome == RecordOutcome::Failed,
+                    "full codec failed empty scope"
+                );
+            }
+        }
     } else {
-        assert_eq!(
-            result,
-            Err(AuthorityCodecError::Invalid("array count exceeds limit"))
-        );
-        kani::cover!(member_count == 257, "first rejected member size");
+        let encoded = snapshot_with_outcome(RecordOutcome::Failed).encode();
+        assert!(encoded.is_ok());
+        if let Ok(mut bytes) = encoded {
+            let mut decoder = Decoder::new(&bytes);
+            assert_eq!(decoder.array(), Ok(Some(5)));
+            assert_eq!(decoder.u8(), Ok(4));
+            assert_eq!(decoder.u32(), Ok(0));
+            assert_eq!(decoder.array(), Ok(Some(1)));
+            assert_eq!(decoder.array(), Ok(Some(4)));
+            assert!(decoder.bytes().is_ok());
+            assert_eq!(decoder.array(), Ok(Some(1)));
+            assert_eq!(decoder.array(), Ok(Some(6)));
+            assert_eq!(decoder.str(), Ok("current"));
+            let outcome_offset = decoder.position();
+            drop(decoder);
+            if code <= 23 {
+                if let Some(encoded_code) = bytes.get_mut(outcome_offset) {
+                    *encoded_code = code;
+                } else {
+                    assert!(false);
+                }
+            } else {
+                bytes.insert(outcome_offset, 0x18);
+                if let Some(encoded_code) = bytes.get_mut(outcome_offset.saturating_add(1)) {
+                    *encoded_code = code;
+                } else {
+                    assert!(false);
+                }
+            }
+            assert_eq!(
+                AuthoritySnapshot::decode(&bytes),
+                Err(AuthorityCodecError::Invalid("unknown record outcome"))
+            );
+            kani::cover!(code == 6, "full codec first invalid outcome");
+            kani::cover!(code == 23, "full codec final one-byte invalid outcome");
+            kani::cover!(code == 24, "full codec first two-byte invalid outcome");
+            kani::cover!(code == u8::MAX, "full codec maximum invalid outcome");
+        }
     }
+}
+
+fn roundtrip_fixture() -> AuthoritySnapshot<'static> {
+    let evidence = SweepEvidence {
+        observed_sweep: "b",
+        completed_sweeps: vec!["a"],
+        missing_complete: 0,
+    };
+    AuthoritySnapshot {
+        resource_count: 1,
+        scopes: vec![
+            AuthorityScope {
+                key: ROOT_SCOPE_KEY,
+                sweeps: vec![
+                    SweepOutcome {
+                        sweep_id: "a",
+                        outcome: RecordOutcome::Complete,
+                        authority_complete: true,
+                        selected_prefixes: vec!["p"],
+                        generation: 17,
+                        authority_generation: 17,
+                    },
+                    SweepOutcome {
+                        sweep_id: "b",
+                        outcome: RecordOutcome::Failed,
+                        authority_complete: false,
+                        selected_prefixes: Vec::new(),
+                        generation: 18,
+                        authority_generation: 17,
+                    },
+                ],
+                retired_members: Vec::new(),
+                members: vec![ScopeMember {
+                    child_scope: 1,
+                    member_id: "member",
+                    evidence: evidence.clone(),
+                }],
+            },
+            AuthorityScope {
+                key: CHILD_SCOPE_KEY,
+                sweeps: vec![SweepOutcome {
+                    sweep_id: "b",
+                    outcome: RecordOutcome::Failed,
+                    authority_complete: false,
+                    selected_prefixes: Vec::new(),
+                    generation: 18,
+                    authority_generation: 17,
+                }],
+                members: Vec::new(),
+                retired_members: Vec::new(),
+            },
+        ],
+        parent_links: vec![ParentLink {
+            parent_scope: 0,
+            child_scope: 1,
+        }],
+        retirement_members: vec![ResourceScope {
+            scope: 0,
+            resource: 0,
+            last_seen: 7,
+            evidence,
+        }],
+    }
+}
+
+#[kani::proof]
+#[kani::unwind(64)]
+fn production_authority_roundtrip_preserves_parent_links_and_sweep_evidence() {
+    let snapshot = roundtrip_fixture();
+    assert!(snapshot.validate().is_ok());
+    let encoded = snapshot.encode();
+    assert!(encoded.is_ok());
+    if let Ok(bytes) = encoded {
+        let decoded = AuthoritySnapshot::decode(&bytes);
+        assert!(decoded.is_ok());
+        if let Ok(roundtripped) = decoded {
+            assert_eq!(roundtripped, snapshot);
+            assert_eq!(
+                roundtripped.parent_links,
+                vec![ParentLink {
+                    parent_scope: 0,
+                    child_scope: 1,
+                }]
+            );
+            assert_eq!(roundtripped.scopes[0].sweeps[0].sweep_id, "a");
+            assert_eq!(roundtripped.scopes[0].sweeps[1].sweep_id, "b");
+            assert!(matches!(
+                roundtripped.retirement_members.as_slice(),
+                [row] if row.evidence.completed_sweeps == ["a"]
+                    && row.evidence.observed_sweep == "b"
+                    && row.last_seen == 7
+            ));
+            kani::cover!(
+                roundtripped.parent_links.len() == 1 && roundtripped.retirement_members.len() == 1,
+                "links and historical sweep evidence survive roundtrip"
+            );
+        }
+    }
+}
+
+#[kani::proof]
+#[kani::unwind(64)]
+fn production_authority_rejects_invalid_scope_links_without_stale_success() {
+    let valid = roundtrip_fixture();
+    let valid_bytes = valid.encode();
+    assert!(valid_bytes.is_ok());
+    if let Ok(bytes) = valid_bytes {
+        assert_eq!(AuthoritySnapshot::decode(&bytes), Ok(valid.clone()));
+        let invalid_child = AuthoritySnapshot {
+            parent_links: vec![ParentLink {
+                parent_scope: 0,
+                child_scope: 2,
+            }],
+            ..valid.clone()
+        };
+        assert_eq!(
+            invalid_child.encode(),
+            Err(AuthorityCodecError::Invalid(
+                "parent link scope index out of range"
+            ))
+        );
+        let invalid_parent = AuthoritySnapshot {
+            parent_links: vec![ParentLink {
+                parent_scope: 2,
+                child_scope: 1,
+            }],
+            ..valid.clone()
+        };
+        assert_eq!(
+            invalid_parent.encode(),
+            Err(AuthorityCodecError::Invalid(
+                "parent link scope index out of range"
+            ))
+        );
+        assert_eq!(AuthoritySnapshot::decode(&bytes), Ok(valid));
+        kani::cover!(
+            invalid_child.validate().is_err() && invalid_parent.validate().is_err(),
+            "invalid candidates rejected without stale success"
+        );
+    }
+}
+
+#[kani::proof]
+#[kani::unwind(64)]
+fn production_scope_evidence_requires_anchored_complete_authority() {
+    let valid = roundtrip_fixture();
+    assert!(valid.validate().is_ok());
+    let mut invalid = valid.clone();
+    invalid.scopes[0].sweeps[0].outcome = RecordOutcome::Failed;
+    assert_eq!(
+        invalid.validate(),
+        Err(AuthorityCodecError::Invalid("invalid scope evidence"))
+    );
+    invalid = valid.clone();
+    invalid.scopes[0].sweeps[0].generation = 18;
+    assert_eq!(
+        invalid.validate(),
+        Err(AuthorityCodecError::Invalid("invalid scope evidence"))
+    );
+    invalid = valid.clone();
+    invalid.scopes[0].sweeps[0].selected_prefixes = vec![""];
+    assert_eq!(
+        invalid.validate(),
+        Err(AuthorityCodecError::Invalid("invalid scope evidence"))
+    );
+    invalid = valid.clone();
+    invalid.scopes[0].sweeps.remove(0);
+    assert_eq!(
+        invalid.validate(),
+        Err(AuthorityCodecError::Invalid("invalid scope evidence"))
+    );
+    kani::cover!(
+        invalid.validate().is_err(),
+        "unanchored completion evidence rejected"
+    );
 }

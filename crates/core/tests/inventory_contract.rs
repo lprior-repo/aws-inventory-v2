@@ -6,6 +6,29 @@ use inventory_core::record::FieldId;
 
 type TestResult = Result<(), Box<dyn std::error::Error>>;
 
+#[test]
+fn region_requires_a_lowercase_prefix_and_final_decimal_component() -> TestResult {
+    let longest = format!("{}-1", "a".repeat(62));
+    for region in ["global", "us-gov-west-1", "a--b-02", "a-0", &longest] {
+        assert_eq!(Region::parse(region)?.as_str(), region);
+    }
+    for invalid in [
+        "",
+        "-1",
+        "-a-1",
+        "a--1",
+        "a-",
+        "a1-b-1",
+        "a-1-2",
+        "A-1",
+        "a-١",
+        &format!("{longest}0"),
+    ] {
+        assert!(Region::parse(invalid).is_err(), "{invalid}");
+    }
+    Ok(())
+}
+
 fn resource(account: &str, kind: &str, id: &str) -> Result<ResourceKey, InventoryError> {
     Ok(ResourceKey {
         account: AccountId::parse(account)?,
@@ -13,6 +36,33 @@ fn resource(account: &str, kind: &str, id: &str) -> Result<ResourceKey, Inventor
         kind: Kind::parse(kind)?,
         id: ResourceId::parse(id)?,
     })
+}
+
+#[test]
+fn resource_kinds_require_three_nonempty_ascii_names_and_exact_double_separators() -> TestResult {
+    let maximum = format!("AWS::S3::{}", "X".repeat(247));
+    for valid in ["a::b::c", "AWS::EC2::VPC", &maximum] {
+        assert_eq!(Kind::parse(valid)?.as_str(), valid);
+    }
+    for invalid in [
+        "::a::b",
+        "a::b::",
+        "a::::b",
+        "a:b::c",
+        "a:::b::c",
+        "a::b:c",
+        "a::b::c::d",
+        "a::b::c:",
+        "a::b::é",
+        "a::b::c-d",
+        &format!("{maximum}X"),
+    ] {
+        assert!(
+            matches!(Kind::parse(invalid), Err(InventoryError::Kind)),
+            "{invalid}"
+        );
+    }
+    Ok(())
 }
 
 #[test]

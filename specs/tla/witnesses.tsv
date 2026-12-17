@@ -403,6 +403,8 @@ sweep_scheduler/ClaimLatchPendingDrain.latch-rearm.expect-violation.cfg	12	Invar
 assessment_ais01/AssessmentAis01.edge.expect-violation.cfg	12	Invariant NotReachedEdge is violated.
 assessment_ais01/AssessmentAis01.failure.expect-violation.cfg	12	Invariant NotReachedFailure is violated.
 assessment_ais01/AssessmentAis01.happy.expect-violation.cfg	12	Invariant NotReachedHappy is violated.
+assessment_ais01/AssessmentAis01.overflow.expect-violation.cfg	12	Invariant NotReachedOverflow is violated.
+assessment_ais01/AssessmentAis01.overlap.expect-violation.cfg	12	Invariant NotReachedOverlap is violated.
 assessment_ais06/AssessmentAuthority.edge.expect-violation.cfg	12	Invariant NotReachedEdge is violated.
 assessment_ais06/AssessmentAuthority.failure.expect-violation.cfg	12	Invariant NotReachedFailure is violated.
 assessment_ais06/AssessmentAuthority.happy.expect-violation.cfg	12	Invariant NotReachedHappy is violated.
@@ -415,3 +417,4 @@ assessment_aiz01/AssessmentAiz01.happy.expect-violation.cfg	12	Invariant NotReac
 assessment_ais03/AssessmentAis03.edge.expect-violation.cfg	12	Invariant NotReachedEdge is violated.
 assessment_ais03/AssessmentAis03.failure.expect-violation.cfg	12	Invariant NotReachedFailure is violated.
 assessment_ais03/AssessmentAis03.happy.expect-violation.cfg	12	Invariant NotReachedHappy is violated.
+assessment_ais03/AssessmentAis03.recovery.expect-violation.cfg	12	Invariant NotReachedRecovery is violated.

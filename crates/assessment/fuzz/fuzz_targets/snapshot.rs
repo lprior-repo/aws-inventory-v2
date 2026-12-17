@@ -9,28 +9,26 @@ use inventory_assessment::snapshot::{
 use libfuzzer_sys::fuzz_target;
 use sha2::{Digest, Sha256};
 
-fn directory(input: &[u8]) {
-    let Some((&length, rest)) = input.split_first() else {
+fn directory(file: &[u8]) {
+    let Ok(size) = u64::try_from(file.len()) else {
         return;
     };
-    let Some((header, payload)) = rest.split_at_checked(usize::from(length)) else {
+    let Ok(value) = SectionDirectory::decode_file(file) else {
         return;
     };
-    let Ok(size) = u64::try_from(payload.len()) else {
-        return;
+    let encoded = match value.encode() {
+        Ok(encoded) => encoded,
+        Err(DirectoryError::Allocation) => return,
+        Err(error) => panic!("{error:?}"),
     };
-    let Ok(value) = SectionDirectory::decode(header, size) else {
-        return;
-    };
-    let encoded = value.encode();
-    assert_eq!(
-        encoded
-            .as_deref()
-            .ok()
-            .and_then(|wire| SectionDirectory::decode(wire, size).ok())
-            .as_ref(),
-        Some(&value)
-    );
+    match SectionDirectory::decode(&encoded, size) {
+        Ok(round_trip) => {
+            assert_eq!(round_trip.required_bitmap(), value.required_bitmap());
+            assert_eq!(round_trip.frames(), value.frames());
+            assert_eq!(round_trip.file_length(), value.file_length());
+        }
+        Err(error) => panic!("{error:?}"),
+    }
     for frame in value.frames() {
         let range = usize::try_from(frame.offset)
             .ok()
@@ -38,17 +36,18 @@ fn directory(input: &[u8]) {
             .and_then(|(offset, count)| {
                 offset
                     .checked_add(count)
-                    .and_then(|end| payload.get(offset..end))
+                    .and_then(|end| file.get(offset..end))
             });
-        assert!(range.is_some());
-        if let Some(bytes) = range {
-            let expected: [u8; 32] = Sha256::digest(bytes).into();
-            let verified = value.verify(frame.kind, payload);
-            if expected == frame.digest {
-                assert_eq!(verified.map(|section| section.bytes), Ok(bytes));
-            } else {
-                assert_eq!(verified, Err(DirectoryError::DigestMismatch));
-            }
+        let bytes = match range {
+            Some(bytes) => bytes,
+            None => panic!("validated section range is inaccessible"),
+        };
+        let expected: [u8; 32] = Sha256::digest(bytes).into();
+        let verified = value.verify(frame.kind, file);
+        if expected == frame.digest {
+            assert_eq!(verified.map(|section| section.bytes()), Ok(bytes));
+        } else {
+            assert_eq!(verified, Err(DirectoryError::DigestMismatch));
         }
     }
 }

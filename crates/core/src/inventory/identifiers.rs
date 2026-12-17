@@ -83,34 +83,48 @@ fn account(value: &str) -> bool {
 }
 
 fn regional(value: &str) -> bool {
-    let Some((prefix, number)) = value.rsplit_once('-') else {
+    if value.len() > 64 {
         return false;
-    };
-    value.len() <= 64
-        && !prefix.is_empty()
-        && !number.is_empty()
-        && number.bytes().all(|byte| byte.is_ascii_digit())
-        && prefix
-            .bytes()
-            .all(|byte| byte.is_ascii_lowercase() || byte == b'-')
-        && prefix
-            .as_bytes()
-            .first()
-            .is_some_and(u8::is_ascii_lowercase)
-        && prefix.as_bytes().last().is_some_and(u8::is_ascii_lowercase)
+    }
+    enum Part {
+        Start,
+        Letter,
+        Separator,
+        InternalHyphens,
+        Number,
+    }
+    let mut part = Part::Start;
+    for byte in value.bytes() {
+        part = match (part, byte) {
+            (Part::Separator | Part::Number, b'0'..=b'9') => Part::Number,
+            (Part::Number, _) => return false,
+            (_, b'a'..=b'z') => Part::Letter,
+            (Part::Letter, b'-') => Part::Separator,
+            (Part::Separator | Part::InternalHyphens, b'-') => Part::InternalHyphens,
+            _ => return false,
+        };
+    }
+    matches!(part, Part::Number)
 }
 
 fn kind(value: &str) -> bool {
     if value.len() > 256 {
         return false;
     }
-    let mut parts = value.split("::");
-    match (parts.next(), parts.next(), parts.next(), parts.next()) {
-        (Some(namespace), Some(service), Some(name), None) => [namespace, service, name]
-            .into_iter()
-            .all(|part| !part.is_empty() && part.bytes().all(|byte| byte.is_ascii_alphanumeric())),
-        _ => false,
+    let mut bytes = value.bytes();
+    let mut separators = 0_u8;
+    let mut populated = false;
+    while let Some(byte) = bytes.next() {
+        if byte.is_ascii_alphanumeric() {
+            populated = true;
+        } else if byte == b':' && populated && separators < 2 && bytes.next() == Some(b':') {
+            separators = separators.saturating_add(1);
+            populated = false;
+        } else {
+            return false;
+        }
     }
+    populated && separators == 2
 }
 
 fn resource(value: &str) -> bool {

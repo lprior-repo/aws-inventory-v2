@@ -49,7 +49,48 @@ fn check_roundtrip(decoded: &ObservationHistory<'_>, hash: &[u8; 32], encoded: &
     );
 }
 
-fn account_capture(record: &ObservationHistory<'_>) -> Result<Capture, Box<dyn std::error::Error>> {
+fn wire_record(
+    account: &str,
+    region: &str,
+    kind: &str,
+    id: &str,
+    hash: &[u8; 32],
+    first_seen: u64,
+    last_changed: u64,
+    provenance: &str,
+) -> Result<Vec<u8>, Box<dyn std::error::Error>> {
+    let mut wire = Vec::new();
+    minicbor::Encoder::new(&mut wire)
+        .array(9)?
+        .u8(1)?
+        .str(account)?
+        .str(region)?
+        .str(kind)?
+        .str(id)?
+        .bytes(hash)?
+        .u64(first_seen)?
+        .u64(last_changed)?
+        .str(provenance)?;
+    Ok(wire)
+}
+
+fn consume_records(
+    base: &Capture,
+    records: &[&[u8]],
+) -> Result<(Capture, inventory_assessment::release::z01::Delta), Box<dyn std::error::Error>> {
+    let decoded = records
+        .iter()
+        .map(|wire| ObservationHistory::decode(wire))
+        .collect::<Result<Vec<_>, _>>()?;
+    let decoded_refs = decoded.iter().collect::<Vec<_>>();
+    let head = account_capture(&decoded_refs)?;
+    let changes = delta(base, &head)?;
+    Ok((head, changes))
+}
+
+fn account_capture(
+    records: &[&ObservationHistory<'_>],
+) -> Result<Capture, Box<dyn std::error::Error>> {
     let mut scopes = BTreeMap::new();
     for account in ["123456789012", "123456789013"] {
         let scope = ScopeKey::new(
@@ -61,16 +102,23 @@ fn account_capture(record: &ObservationHistory<'_>) -> Result<Capture, Box<dyn s
         )?;
         scopes.insert(scope, ScopeOutcome::Complete);
     }
-    let key = key(record.identity())?;
+    let mut resources = BTreeMap::new();
+    for record in records {
+        resources.insert(key(record.identity())?, Resource::default());
+    }
+    let resource_count = u32::try_from(resources.len())?;
     Ok(Capture {
         reproduction: Reproduction {
             seed: 303,
             mode: CollectionMode::Full,
         },
         scopes,
-        kinds: BTreeMap::from([(Kind::parse("aws::ec2::instance")?, Presence::Present(1))]),
+        kinds: BTreeMap::from([(
+            Kind::parse("aws::ec2::instance")?,
+            Presence::Present(resource_count),
+        )]),
         services: BTreeMap::from([(Kind::parse("aws::ec2::instance")?, ServiceId::parse("ec2")?)]),
-        resources: BTreeMap::from([(key, Resource::default())]),
+        resources,
     })
 }
 
@@ -110,6 +158,14 @@ fn borrowed_record_roundtrips_and_account_is_part_of_identity()
         (unchanged.first_seen(), unchanged.last_changed()),
         (0, u64::MAX)
     );
+    assert_eq!(unchanged.identity(), decoded.identity());
+    assert_eq!(unchanged.content_hash(), &hash);
+    assert_eq!(unchanged.provenance(), "next-source");
+    assert_eq!(decoded.provenance(), "inventory-api");
+    assert_eq!(
+        (decoded.first_seen(), decoded.last_changed()),
+        (0, u64::MAX)
+    );
     assert_eq!(
         (changed.first_seen(), changed.last_changed()),
         (0, u64::MAX)
@@ -134,13 +190,174 @@ fn borrowed_record_roundtrips_and_account_is_part_of_identity()
     let decoded_right = ObservationHistory::decode(&right_encoded)?;
     assert_eq!(decoded_right, right);
     assert_ne!(decoded.identity(), decoded_right.identity());
-    let changes = delta(
-        &account_capture(&decoded)?,
-        &account_capture(&decoded_right)?,
-    )?;
-    assert_eq!(changes.removed, BTreeSet::from([key(left.identity())?]));
-    assert_eq!(changes.added, BTreeSet::from([key(right.identity())?]));
+    let one_account = account_capture(&[&decoded])?;
+    let both_accounts = account_capture(&[&decoded, &decoded_right])?;
+    let left_key = key(left.identity())?;
+    let right_key = key(right.identity())?;
+    assert_eq!(
+        both_accounts
+            .resources
+            .keys()
+            .cloned()
+            .collect::<BTreeSet<_>>(),
+        BTreeSet::from([left_key.clone(), right_key.clone()])
+    );
+    let changes = delta(&one_account, &both_accounts)?;
+    assert!(changes.removed.is_empty());
+    assert_eq!(changes.added, BTreeSet::from([right_key]));
     assert!(changes.unproven.is_empty());
+    Ok(())
+}
+
+#[test]
+fn repeated_consumption_is_stable_and_invalid_batch_yields_no_delta()
+-> Result<(), Box<dyn std::error::Error>> {
+    let hash = [0x5a; 32];
+    let baseline = account_capture(&[])?;
+    let left = wire_record(
+        "123456789012",
+        "us-east-1",
+        "aws::ec2::instance",
+        "same-name",
+        &hash,
+        1,
+        1,
+        "inventory-api",
+    )?;
+    let right = wire_record(
+        "123456789013",
+        "us-east-1",
+        "aws::ec2::instance",
+        "same-name",
+        &hash,
+        1,
+        1,
+        "inventory-api",
+    )?;
+    let records = [left.as_slice(), right.as_slice()];
+    let (published, first) = consume_records(&baseline, &records)?;
+    let expected_keys = BTreeSet::from([
+        ResourceKey {
+            account: AccountId::parse("123456789012")?,
+            region: Region::parse("us-east-1")?,
+            kind: Kind::parse("aws::ec2::instance")?,
+            id: ResourceId::parse("same-name")?,
+        },
+        ResourceKey {
+            account: AccountId::parse("123456789013")?,
+            region: Region::parse("us-east-1")?,
+            kind: Kind::parse("aws::ec2::instance")?,
+            id: ResourceId::parse("same-name")?,
+        },
+    ]);
+    assert_eq!(published.resources.len(), 2);
+    assert_eq!(
+        published.resources.keys().cloned().collect::<BTreeSet<_>>(),
+        expected_keys
+    );
+    assert_eq!(first.added, expected_keys);
+    assert!(first.removed.is_empty());
+    assert!(first.unproven.is_empty());
+    let (repeated_published, repeated) = consume_records(&baseline, &records)?;
+    assert_eq!(repeated, first);
+    assert_eq!(repeated_published, published);
+
+    let invalid = wire_record(
+        "not-an-account",
+        "us-east-1",
+        "aws::ec2::instance",
+        "same-name",
+        &hash,
+        1,
+        1,
+        "inventory-api",
+    )?;
+    let rejected = consume_records(&baseline, &[left.as_slice(), invalid.as_slice()]);
+    assert!(matches!(
+        rejected,
+        Err(error) if error.downcast_ref::<CodecError>() == Some(&CodecError::InvalidKey)
+    ));
+    let (replayed_published, replayed) = consume_records(&baseline, &records)?;
+    assert_eq!(replayed, first);
+    assert_eq!(replayed_published, published);
+    Ok(())
+}
+
+#[test]
+fn maximum_wire_fields_roundtrip_and_first_excess_byte_is_rejected()
+-> Result<(), Box<dyn std::error::Error>> {
+    let account = "123456789012";
+    let region = format!("{}-1", "r".repeat(62));
+    let kind = format!("a::b::{}", "c".repeat(250));
+    let id = "é".repeat(2048);
+    let provenance = "p".repeat(MAX_PROVENANCE_BYTES);
+    let hash = [0x5a; 32];
+    let maximum = wire_record(
+        account,
+        &region,
+        &kind,
+        &id,
+        &hash,
+        0,
+        u64::MAX,
+        &provenance,
+    )?;
+    let decoded = ObservationHistory::decode(&maximum)?;
+    assert_eq!(decoded.identity().account(), account);
+    assert_eq!(decoded.identity().region(), region);
+    assert_eq!(decoded.identity().kind(), kind);
+    assert_eq!(decoded.identity().id(), id);
+    assert_eq!(decoded.content_hash(), &hash);
+    assert_eq!(
+        (decoded.first_seen(), decoded.last_changed()),
+        (0, u64::MAX)
+    );
+    assert_eq!(decoded.provenance(), provenance);
+    assert!(
+        maximum
+            .as_ptr_range()
+            .contains(&decoded.identity().id().as_ptr())
+    );
+
+    let oversized_account = "1234567890123";
+    let wire = wire_record(oversized_account, &region, &kind, "x", &hash, 0, 0, "p")?;
+    assert_eq!(
+        ObservationHistory::decode(&wire),
+        Err(CodecError::InvalidKey)
+    );
+    let oversized_region = format!("{}-1", "r".repeat(63));
+    let wire = wire_record(account, &oversized_region, &kind, "x", &hash, 0, 0, "p")?;
+    assert_eq!(
+        ObservationHistory::decode(&wire),
+        Err(CodecError::InvalidKey)
+    );
+    let oversized_kind = format!("{kind}c");
+    let wire = wire_record(account, &region, &oversized_kind, "x", &hash, 0, 0, "p")?;
+    assert_eq!(
+        ObservationHistory::decode(&wire),
+        Err(CodecError::InvalidKey)
+    );
+    let oversized_id = format!("{id}x");
+    let wire = wire_record(account, &region, &kind, &oversized_id, &hash, 0, 0, "p")?;
+    assert_eq!(
+        ObservationHistory::decode(&wire),
+        Err(CodecError::InvalidKey)
+    );
+    let oversized_provenance = format!("{provenance}p");
+    let wire = wire_record(
+        account,
+        &region,
+        &kind,
+        "x",
+        &hash,
+        0,
+        0,
+        &oversized_provenance,
+    )?;
+    assert_eq!(
+        ObservationHistory::decode(&wire),
+        Err(CodecError::InvalidHistory)
+    );
     Ok(())
 }
 
@@ -163,13 +380,34 @@ fn every_identity_component_distinguishes_an_observation() -> Result<(), CodecEr
 }
 
 #[test]
-fn identity_limits_reject_only_out_of_range_inputs() -> Result<(), CodecError> {
+fn identity_limits_reject_only_out_of_range_inputs() -> Result<(), Box<dyn std::error::Error>> {
     let account = "123456789012";
+    let maximum_hash = [0x39; 32];
     let region = format!("{}-1", "r".repeat(62));
     let kind = format!("a::b::{}", "c".repeat(250));
     let id = "i".repeat(4096);
     let valid = ResourceIdentity::new(account, &region, &kind, &id)?;
     assert_eq!(valid.id(), id);
+    let wire = wire_record(
+        account,
+        &region,
+        &kind,
+        &id,
+        &maximum_hash,
+        0,
+        u64::MAX,
+        "p",
+    )?;
+    let decoded = ObservationHistory::decode(&wire)?;
+    assert_eq!(decoded.identity().account(), account);
+    assert_eq!(decoded.identity().region(), region);
+    assert_eq!(decoded.identity().kind(), kind);
+    assert_eq!(decoded.identity().id(), id);
+    assert_eq!(decoded.content_hash(), &maximum_hash);
+    assert_eq!(
+        (decoded.first_seen(), decoded.last_changed()),
+        (0, u64::MAX)
+    );
     assert_eq!(
         ResourceIdentity::new(account, &region, &kind, ""),
         Err(CodecError::InvalidKey)
@@ -180,6 +418,11 @@ fn identity_limits_reject_only_out_of_range_inputs() -> Result<(), CodecError> {
     );
     assert_eq!(
         ResourceIdentity::new(account, &format!("r{region}"), &kind, &id),
+        Err(CodecError::InvalidKey)
+    );
+    let oversized_unseparated_region = "r".repeat(1_048_576);
+    assert_eq!(
+        ResourceIdentity::new(account, &oversized_unseparated_region, &kind, &id),
         Err(CodecError::InvalidKey)
     );
     assert_eq!(
@@ -271,6 +514,10 @@ fn invalid_encoded_key_fails_after_valid_decode() -> Result<(), Box<dyn std::err
     let invalid_identity =
         ResourceIdentity::new("not-an-account", "us-east-1", "aws::ec2::instance", "ok");
     assert_eq!(invalid_identity, Err(CodecError::InvalidKey));
+    assert_eq!(
+        ResourceIdentity::new("x23456789012", "us-east-1", "aws::ec2::instance", "ok"),
+        Err(CodecError::InvalidKey)
+    );
     let account_offset = unique_field_offset(&encoded, b"123456789012")?;
     let mut bad_cbor = encoded;
     let invalid_account_byte = bad_cbor
@@ -315,6 +562,87 @@ fn decode_after_mutation(field: &[u8], replacement: u8) -> Result<CodecError, &'
         Err(error) => Ok(error),
         Ok(_) => Err("mutated field decoded"),
     }
+}
+
+#[test]
+fn oversized_text_is_rejected_before_utf8_validation() -> Result<(), Box<dyn std::error::Error>> {
+    let hash = [0x5a; 32];
+    let record = history("123456789012", "x", &hash, 1, 2, "source")?;
+    let mut encoded = Vec::new();
+    record.encode(&mut encoded)?;
+
+    let id_offset = unique_field_offset(&encoded, b"x")?;
+    let id_head = id_offset.checked_sub(1).ok_or("id head missing")?;
+    assert_eq!(encoded.get(id_head), Some(&0x61));
+    let id_end = id_offset.checked_add(1).ok_or("id end overflow")?;
+    let mut oversized_id = Vec::with_capacity(encoded.len() + 4100);
+    oversized_id.extend_from_slice(encoded.get(..id_head).ok_or("id prefix missing")?);
+    oversized_id.extend_from_slice(&[0x79, 0x10, 0x01]);
+    oversized_id.extend_from_slice(&[0xff; 4097]);
+    oversized_id.extend_from_slice(encoded.get(id_end..).ok_or("id suffix missing")?);
+    assert_eq!(
+        ObservationHistory::decode(&oversized_id),
+        Err(CodecError::InvalidKey)
+    );
+
+    let provenance_offset = unique_field_offset(&encoded, b"source")?;
+    let provenance_head = provenance_offset
+        .checked_sub(1)
+        .ok_or("provenance head missing")?;
+    assert_eq!(encoded.get(provenance_head), Some(&0x66));
+    let provenance_end = provenance_offset
+        .checked_add(6)
+        .ok_or("provenance end overflow")?;
+    let mut oversized_provenance = Vec::with_capacity(encoded.len() + 260);
+    oversized_provenance.extend_from_slice(
+        encoded
+            .get(..provenance_head)
+            .ok_or("provenance prefix missing")?,
+    );
+    oversized_provenance.extend_from_slice(&[0x79, 0x01, 0x01]);
+    oversized_provenance.extend_from_slice(&[0xff; 257]);
+    oversized_provenance.extend_from_slice(
+        encoded
+            .get(provenance_end..)
+            .ok_or("provenance suffix missing")?,
+    );
+    assert_eq!(
+        ObservationHistory::decode(&oversized_provenance),
+        Err(CodecError::InvalidHistory)
+    );
+    Ok(())
+}
+
+#[test]
+fn one_byte_hash_changes_advance_fresh_history_without_mutating_prior() -> Result<(), CodecError> {
+    let original_hash = [0x31; 32];
+    let original = history(
+        "123456789012",
+        "one-byte-change",
+        &original_hash,
+        10,
+        20,
+        "original-source",
+    )?;
+    for position in 0..original_hash.len() {
+        let mut changed_hash = original_hash;
+        let byte = changed_hash
+            .get_mut(position)
+            .ok_or(CodecError::InvalidHistory)?;
+        *byte ^= 1;
+        assert_eq!(
+            original.observe(&changed_hash, 19, "stale-source"),
+            Err(CodecError::InvalidHistory)
+        );
+        let observed = original.observe(&changed_hash, 21, "fresh-source")?;
+        assert_eq!(observed.content_hash(), &changed_hash);
+        assert_eq!((observed.first_seen(), observed.last_changed()), (10, 21));
+        assert_eq!(observed.provenance(), "fresh-source");
+        assert_eq!(original.content_hash(), &original_hash);
+        assert_eq!((original.first_seen(), original.last_changed()), (10, 20));
+        assert_eq!(original.provenance(), "original-source");
+    }
+    Ok(())
 }
 
 #[test]
@@ -449,6 +777,8 @@ proptest! {
             } else {
                 prop_assert!(changed.as_ref().is_ok_and(|value| (value.first_seen(), value.last_changed()) == (first, observed)));
             }
+            prop_assert_eq!(record.content_hash(), &first_hash);
+            prop_assert_eq!((record.first_seen(), record.last_changed()), (first, previous));
         }
     }
 }

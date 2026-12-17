@@ -9,6 +9,7 @@ pub const MAX_FILE_BYTES: u64 = 268_435_456;
 pub const MAX_RECORDS: u32 = 1_000_000;
 const DIRECTORY_VERSION: u8 = 1;
 
+#[cfg_attr(inventory_verus, verus_verify)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[repr(u8)]
 pub enum SectionKind {
@@ -55,6 +56,7 @@ impl SectionKind {
     }
 }
 
+#[cfg_attr(inventory_verus, verus_verify)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum SectionCodec {
     Cbor,
@@ -75,6 +77,7 @@ impl SectionCodec {
     }
 }
 
+#[cfg_attr(inventory_verus, verus_verify)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct SectionFrame {
     pub kind: SectionKind,
@@ -86,6 +89,7 @@ pub struct SectionFrame {
     pub digest: [u8; 32],
 }
 
+#[cfg_attr(inventory_verus, verus_verify)]
 #[derive(Debug, PartialEq, Eq, thiserror::Error)]
 pub enum DirectoryError {
     #[error("invalid CBOR directory")]
@@ -120,7 +124,7 @@ pub enum DirectoryError {
     LengthMismatch,
     #[error("section is absent from the directory")]
     MissingSection,
-    #[error("section digest mismatch")]
+    #[error("section or file header digest mismatch")]
     DigestMismatch,
     #[error("allocation failed")]
     Allocation,
@@ -128,17 +132,131 @@ pub enum DirectoryError {
     Encode,
 }
 
+#[cfg_attr(inventory_verus, verus_verify)]
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct SectionDirectory {
     required_bitmap: u8,
     frames: Vec<SectionFrame>,
     file_length: u64,
+    header_length: usize,
+    header_digest: [u8; 32],
 }
 
+#[cfg(inventory_verus)]
+use vstd::prelude::*;
+
+#[cfg(inventory_verus)]
+use decision::adjacent_ranges_valid;
+
+#[cfg(inventory_verus)]
+verus! {
+pub closed spec fn directory_ranges_valid(
+    frames: Seq<SectionFrame>,
+    file_length: u64,
+    directory_length: u64,
+) -> bool {
+    frames.len() <= MAX_SECTIONS as int
+        && file_length <= MAX_FILE_BYTES
+        && directory_length as int <= file_length as int
+        && forall|i: int| 0 <= i < frames.len() ==> (
+            frames[i].offset as int + frames[i].length as int <= u64::MAX as int
+            && frames[i].offset as int + frames[i].length as int <= file_length as int
+            && frames[i].version == DIRECTORY_VERSION
+            && frames[i].count <= MAX_RECORDS
+            && (frames[i].length != 0 || frames[i].count == 0)
+            && frames[i].length <= MAX_SECTION_BYTES
+            && if i == 0 {
+                directory_length as int <= frames[i].offset as int
+            } else {
+                frames[i - 1].offset as int + frames[i - 1].length as int
+                    <= frames[i].offset as int
+            }
+        )
+}
+
+}
+
+#[cfg_attr(inventory_verus, verus_verify)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct VerifiedSection<'a> {
-    pub frame: SectionFrame,
-    pub bytes: &'a [u8],
+    frame: SectionFrame,
+    bytes: &'a [u8],
+}
+
+#[cfg(inventory_verus)]
+verus! {
+impl<'a> VerifiedSection<'a> {
+    pub closed spec fn view(&self) -> (SectionFrame, Seq<u8>) {
+        (self.frame, self.bytes@)
+    }
+}
+
+impl SectionDirectory {
+    pub closed spec fn range_view(&self) -> (Seq<SectionFrame>, u64, usize) {
+        (self.frames@, self.file_length, self.header_length)
+    }
+}
+}
+
+#[cfg(inventory_verus)]
+macro_rules! range_for_frames {
+    ($directory:ident, $frame:ident, $previous_end:ident, $directory_length:ident, $body:block) => {
+        verus! {
+        for $frame in range_iter: $directory.frames.iter()
+            invariant
+                $directory.frames.len() <= MAX_SECTIONS,
+                $directory.file_length <= MAX_FILE_BYTES,
+                $directory_length <= $directory.file_length,
+                range_iter.index() <= $directory.frames.len(),
+                range_iter.seq().len() == $directory.frames@.len(),
+                forall|i: int| 0 <= i < range_iter.seq().len() ==>
+                    *range_iter.seq()[i] == $directory.frames@[i],
+                forall|i: int| 0 <= i < range_iter.index() ==> (
+                    $directory.frames@[i].offset as int
+                        + $directory.frames@[i].length as int <= u64::MAX as int
+                    && $directory.frames@[i].offset as int
+                        + $directory.frames@[i].length as int <= $directory.file_length as int
+                    && $directory.frames@[i].version == DIRECTORY_VERSION
+                    && $directory.frames@[i].count <= MAX_RECORDS
+                    && ($directory.frames@[i].length != 0 || $directory.frames@[i].count == 0)
+                    && $directory.frames@[i].length <= MAX_SECTION_BYTES
+                    && if i == 0 {
+                        $directory_length as int <= $directory.frames@[i].offset as int
+                    } else {
+                        $directory.frames@[i - 1].offset as int
+                            + $directory.frames@[i - 1].length as int
+                            <= $directory.frames@[i].offset as int
+                    }
+                ),
+                $previous_end as int == if range_iter.index() == 0 {
+                    $directory_length as int
+                } else {
+                    $directory.frames@[range_iter.index() as int - 1].offset as int
+                        + $directory.frames@[range_iter.index() as int - 1].length as int
+                },
+        {
+            assert(*$frame == $directory.frames@[range_iter.index() as int]);
+            $body
+        }
+        }
+    };
+}
+
+impl<'a> VerifiedSection<'a> {
+    pub const fn frame(&self) -> SectionFrame {
+        self.frame
+    }
+
+    pub const fn bytes(&self) -> &'a [u8] {
+        self.bytes
+    }
+}
+
+#[cfg(not(inventory_verus))]
+macro_rules! range_for_frames {
+    ($directory:ident, $frame:ident, $previous_end:ident, $directory_length:ident, $body:block) => {
+        for $frame in $directory.frames.iter() $body
+    };
 }
 
 impl SectionDirectory {
@@ -146,7 +264,10 @@ impl SectionDirectory {
         if file_length > MAX_FILE_BYTES {
             return Err(DirectoryError::SizeLimit);
         }
-        let (required_bitmap, frames, seen) = decode_frames(encoded)?;
+        let (required_bitmap, frames, seen, header_length) = decode_frames(encoded)?;
+        if header_length != encoded.len() {
+            return Err(DirectoryError::TrailingBytes);
+        }
         if required_bitmap & !seen != 0 {
             return Err(DirectoryError::InvalidBitmap);
         }
@@ -154,14 +275,38 @@ impl SectionDirectory {
             required_bitmap,
             frames,
             file_length,
+            header_length,
+            header_digest: Sha256::digest(encoded).into(),
         };
-        let encoded_length = u64::try_from(encoded.len()).map_err(|_| DirectoryError::SizeLimit)?;
+        let encoded_length = u64::try_from(header_length).map_err(|_| DirectoryError::SizeLimit)?;
+        directory.validate_ranges(encoded_length)?;
+        Ok(directory)
+    }
+
+    pub fn decode_file(file: &[u8]) -> Result<Self, DirectoryError> {
+        let file_length = u64::try_from(file.len()).map_err(|_| DirectoryError::SizeLimit)?;
+        if file_length > MAX_FILE_BYTES {
+            return Err(DirectoryError::SizeLimit);
+        }
+        let (required_bitmap, frames, seen, header_length) = decode_frames(file)?;
+        if required_bitmap & !seen != 0 {
+            return Err(DirectoryError::InvalidBitmap);
+        }
+        let header = file.get(..header_length).ok_or(DirectoryError::Malformed)?;
+        let directory = Self {
+            required_bitmap,
+            frames,
+            file_length,
+            header_length,
+            header_digest: Sha256::digest(header).into(),
+        };
+        let encoded_length = u64::try_from(header_length).map_err(|_| DirectoryError::SizeLimit)?;
         directory.validate_ranges(encoded_length)?;
         Ok(directory)
     }
 }
 
-fn decode_frames(encoded: &[u8]) -> Result<(u8, Vec<SectionFrame>, u8), DirectoryError> {
+fn decode_frames(encoded: &[u8]) -> Result<(u8, Vec<SectionFrame>, u8, usize), DirectoryError> {
     let mut decoder = minicbor::Decoder::new(encoded);
     if decoder.array().map_err(|_| DirectoryError::Malformed)? != Some(4) {
         return Err(DirectoryError::Malformed);
@@ -188,10 +333,8 @@ fn decode_frames(encoded: &[u8]) -> Result<(u8, Vec<SectionFrame>, u8), Director
     for _ in 0..count {
         frames.push(decode_frame(&mut decoder, &mut seen)?);
     }
-    if decoder.position() != encoded.len() {
-        return Err(DirectoryError::TrailingBytes);
-    }
-    Ok((required, frames, seen))
+    let header_length = decoder.position();
+    Ok((required, frames, seen, header_length))
 }
 
 fn decode_frame(
@@ -220,7 +363,7 @@ fn decode_frame(
         .map_err(|_| DirectoryError::Malformed)?
         .try_into()
         .map_err(|_| DirectoryError::Malformed)?;
-    if count > MAX_RECORDS {
+    if count > MAX_RECORDS || (length == 0 && count != 0) {
         return Err(DirectoryError::InvalidCount);
     }
     if length > MAX_SECTION_BYTES {
@@ -238,25 +381,48 @@ fn decode_frame(
 }
 
 impl SectionDirectory {
+    #[cfg_attr(inventory_verus, verus_spec(result => ensures
+        result.is_ok() == directory_ranges_valid(
+            self.range_view().0,
+            self.range_view().1,
+            directory_length,
+        ),
+    ))]
     fn validate_ranges(&self, directory_length: u64) -> Result<(), DirectoryError> {
+        if self.frames.len() > MAX_SECTIONS {
+            return Err(DirectoryError::TooManySections);
+        }
+        if self.file_length > MAX_FILE_BYTES {
+            return Err(DirectoryError::SizeLimit);
+        }
         if directory_length > self.file_length {
             return Err(DirectoryError::OutOfBounds);
         }
         let mut previous_end = directory_length;
-        for frame in &self.frames {
-            let end = decision::range_end(frame.offset, frame.length)
-                .ok_or(DirectoryError::ArithmeticOverflow)?;
-            if !decision::range_valid(frame.offset, end, previous_end, self.file_length) {
-                if frame.offset < previous_end {
-                    return Err(DirectoryError::Overlap);
-                }
-                return Err(DirectoryError::OutOfBounds);
+        range_for_frames!(self, frame, previous_end, directory_length, {
+            if frame.version != DIRECTORY_VERSION {
+                return Err(DirectoryError::Version(frame.version));
             }
-            previous_end = end;
-        }
+            if frame.count > MAX_RECORDS || (frame.length == 0 && frame.count != 0) {
+                return Err(DirectoryError::InvalidCount);
+            }
+            if frame.length > MAX_SECTION_BYTES {
+                return Err(DirectoryError::SizeLimit);
+            }
+            previous_end =
+                decision::ordered_range(frame.offset, frame.length, previous_end, self.file_length)
+                    .map_err(map_range_error)?;
+        });
         Ok(())
     }
 
+    #[cfg_attr(inventory_verus, verus_spec(result => ensures
+        result.is_ok() ==> directory_ranges_valid(
+            result.unwrap().range_view().0,
+            result.unwrap().range_view().1,
+            result.unwrap().range_view().2 as u64,
+        ),
+    ))]
     pub fn build(
         required_bitmap: u8,
         frames: Vec<SectionFrame>,
@@ -278,7 +444,7 @@ impl SectionDirectory {
             if frame.version != DIRECTORY_VERSION {
                 return Err(DirectoryError::Version(frame.version));
             }
-            if frame.count > MAX_RECORDS {
+            if frame.count > MAX_RECORDS || (frame.length == 0 && frame.count != 0) {
                 return Err(DirectoryError::InvalidCount);
             }
             if frame.length > MAX_SECTION_BYTES {
@@ -288,14 +454,30 @@ impl SectionDirectory {
         if required_bitmap & !seen != 0 {
             return Err(DirectoryError::InvalidBitmap);
         }
-        let directory = Self {
+        let frames = if frames.capacity() > MAX_SECTIONS {
+            let mut bounded = Vec::new();
+            bounded
+                .try_reserve_exact(frames.len())
+                .map_err(|_| DirectoryError::Allocation)?;
+            bounded.extend(frames);
+            bounded
+        } else {
+            frames
+        };
+        let mut directory = Self {
             required_bitmap,
             frames,
             file_length,
+            header_length: 0,
+            header_digest: [0; 32],
         };
+        directory.header_length = directory.encoded_length();
+        let encoded = directory.encode()?;
+        directory.header_length = encoded.len();
         let encoded_length =
-            u64::try_from(directory.encoded_length()).map_err(|_| DirectoryError::SizeLimit)?;
+            u64::try_from(directory.header_length).map_err(|_| DirectoryError::SizeLimit)?;
         directory.validate_ranges(encoded_length)?;
+        directory.header_digest = Sha256::digest(encoded).into();
         Ok(directory)
     }
 
@@ -307,6 +489,28 @@ impl SectionDirectory {
         &self.frames
     }
 
+    pub const fn file_length(&self) -> u64 {
+        self.file_length
+    }
+
+    pub const fn header_length(&self) -> usize {
+        self.header_length
+    }
+
+    pub const fn header_digest(&self) -> [u8; 32] {
+        self.header_digest
+    }
+
+    #[cfg_attr(inventory_verus, verus_spec(result => ensures
+        result.is_ok() ==> (
+            result.unwrap().view().0.kind == kind
+            && result.unwrap().view().0.offset as int + result.unwrap().view().0.length as int <= file@.len()
+            && result.unwrap().view().1 == file@.subrange(
+                result.unwrap().view().0.offset as int,
+                result.unwrap().view().0.offset as int + result.unwrap().view().0.length as int,
+            )
+        ),
+    ))]
     pub fn verify<'file>(
         &self,
         kind: SectionKind,
@@ -321,12 +525,18 @@ impl SectionDirectory {
         if u64::try_from(file.len()).map_err(|_| DirectoryError::SizeLimit)? != self.file_length {
             return Err(DirectoryError::LengthMismatch);
         }
-        let start = usize::try_from(frame.offset).map_err(|_| DirectoryError::OutOfBounds)?;
-        let length = usize::try_from(frame.length).map_err(|_| DirectoryError::OutOfBounds)?;
-        let end = start
-            .checked_add(length)
-            .ok_or(DirectoryError::ArithmeticOverflow)?;
-        let bytes = file.get(start..end).ok_or(DirectoryError::OutOfBounds)?;
+        let directory_length =
+            u64::try_from(self.header_length).map_err(|_| DirectoryError::SizeLimit)?;
+        self.validate_ranges(directory_length)?;
+        let bytes = decision::select_section(file, frame.offset, frame.length, directory_length)
+            .map_err(map_range_error)?;
+        let header = file
+            .get(..self.header_length)
+            .ok_or(DirectoryError::DigestMismatch)?;
+        let header_digest: [u8; 32] = Sha256::digest(header).into();
+        if header_digest != self.header_digest {
+            return Err(DirectoryError::DigestMismatch);
+        }
         let digest: [u8; 32] = Sha256::digest(bytes).into();
         if digest != frame.digest {
             return Err(DirectoryError::DigestMismatch);
@@ -380,22 +590,123 @@ impl SectionDirectory {
         second: SectionKind,
         file: &'file [u8],
     ) -> Result<(VerifiedSection<'file>, VerifiedSection<'file>), DirectoryError> {
+        if first == second {
+            return Err(DirectoryError::DuplicateKind);
+        }
+        let directory_length =
+            u64::try_from(self.header_length).map_err(|_| DirectoryError::SizeLimit)?;
         let first_verified = self.verify(first, file)?;
         let second_verified = self.verify(second, file)?;
-        join_adjacent(first_verified, second_verified)
+        let pair = join_adjacent(
+            first_verified,
+            first,
+            second_verified,
+            second,
+            directory_length,
+            self.file_length,
+        )?;
+        #[cfg(inventory_verus)]
+        proof! {
+            assert(file@.len() as u64 == self.file_length);
+            decision::adjacent_ranges_valid_lower_minimum(
+                pair.0.view().0.offset,
+                pair.0.view().0.length,
+                pair.1.view().0.offset,
+                pair.1.view().0.length,
+                directory_length,
+                self.file_length,
+            );
+        }
+        Ok(pair)
     }
 }
 
-fn join_adjacent<'file>(
-    first_verified: VerifiedSection<'file>,
-    second_verified: VerifiedSection<'file>,
-) -> Result<(VerifiedSection<'file>, VerifiedSection<'file>), DirectoryError> {
-    let end = decision::range_end(first_verified.frame.offset, first_verified.frame.length)
-        .ok_or(DirectoryError::ArithmeticOverflow)?;
-    if !decision::adjacent(end, second_verified.frame.offset) {
-        return Err(DirectoryError::NotAdjacent);
+impl SectionDirectory {
+    #[cfg_attr(inventory_verus, verus_spec(result => ensures
+        result.is_ok() ==> {
+            let (left, right) = result.unwrap();
+            &&& left.view().0.kind == first
+            &&& right.view().0.kind == second
+            &&& left.view().0.offset as int + left.view().0.length as int == right.view().0.offset as int
+            &&& right.view().0.offset as int + right.view().0.length as int <= file@.len()
+            &&& left.view().1 == file@.subrange(left.view().0.offset as int, right.view().0.offset as int)
+            &&& right.view().1 == file@.subrange(right.view().0.offset as int,
+                right.view().0.offset as int + right.view().0.length as int)
+        },
+    ))]
+    pub fn decode_file_adjacent<'file>(
+        file: &'file [u8],
+        first: SectionKind,
+        second: SectionKind,
+    ) -> Result<(VerifiedSection<'file>, VerifiedSection<'file>), DirectoryError> {
+        Self::decode_file(file)?.decode_adjacent(first, second, file)
     }
-    Ok((first_verified, second_verified))
+}
+
+#[cfg_attr(inventory_verus, verus_spec(result => ensures
+    match error {
+        decision::RangeError::Overflow => result == DirectoryError::ArithmeticOverflow,
+        decision::RangeError::Overlap => result == DirectoryError::Overlap,
+        decision::RangeError::OutOfBounds => result == DirectoryError::OutOfBounds,
+        decision::RangeError::NotAdjacent => result == DirectoryError::NotAdjacent,
+    },
+))]
+fn map_range_error(error: decision::RangeError) -> DirectoryError {
+    match error {
+        decision::RangeError::Overflow => DirectoryError::ArithmeticOverflow,
+        decision::RangeError::Overlap => DirectoryError::Overlap,
+        decision::RangeError::OutOfBounds => DirectoryError::OutOfBounds,
+        decision::RangeError::NotAdjacent => DirectoryError::NotAdjacent,
+    }
+}
+
+#[cfg_attr(inventory_verus, verus_spec(result => ensures
+    result.is_ok() == (
+        first_verified.frame.kind == first_kind
+        && second_verified.frame.kind == second_kind
+        && first_kind != second_kind
+        && adjacent_ranges_valid(
+            first_verified.frame.offset,
+            first_verified.frame.length,
+            second_verified.frame.offset,
+            second_verified.frame.length,
+            minimum,
+            file_length,
+        )
+    ),
+    result.is_ok() ==> result.unwrap() == (first_verified, second_verified),
+))]
+fn join_adjacent<'a>(
+    first_verified: VerifiedSection<'a>,
+    first_kind: SectionKind,
+    second_verified: VerifiedSection<'a>,
+    second_kind: SectionKind,
+    minimum: u64,
+    file_length: u64,
+) -> Result<(VerifiedSection<'a>, VerifiedSection<'a>), DirectoryError> {
+    if first_verified.frame.kind != first_kind || second_verified.frame.kind != second_kind {
+        return Err(DirectoryError::MissingSection);
+    }
+    if first_kind == second_kind {
+        return Err(DirectoryError::DuplicateKind);
+    }
+    match decision::join_verified(
+        (
+            first_verified.frame.offset,
+            first_verified.frame.length,
+            first_verified,
+        ),
+        (
+            second_verified.frame.offset,
+            second_verified.frame.length,
+            second_verified,
+        ),
+        minimum,
+        file_length,
+    ) {
+        Ok(pair) => Ok(pair),
+        Err(error) => Err(map_range_error(error)),
+    }
 }
 
 fn encode_error(_: minicbor::encode::Error<Infallible>) -> DirectoryError {
