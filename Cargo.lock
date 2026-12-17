@@ -2170,8 +2170,10 @@ dependencies = [
  "inventory-fleet-core",
  "minicbor",
  "proptest",
+ "serde_json",
  "sha2 0.11.1",
  "thiserror",
+ "time",
 ]
 
 [[package]]

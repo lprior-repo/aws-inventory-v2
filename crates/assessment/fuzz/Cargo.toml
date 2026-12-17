@@ -13,7 +13,22 @@ resolver = "3"
 [dependencies]
 inventory-assessment = { path = ".." }
 libfuzzer-sys = "0.4.13"
+serde_json = { version = "1.0.154", features = ["preserve_order"] }
 sha2 = "0.11.1"
+
+[[bin]]
+name = "calendar"
+path = "fuzz_targets/calendar.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "iac"
+path = "fuzz_targets/iac.rs"
+test = false
+doc = false
+bench = false
 
 [[bin]]
 name = "snapshot"
