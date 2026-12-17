@@ -28,7 +28,7 @@ fn lease(index: usize, token: Option<Vec<u8>>) -> TestResult<WorkLease> {
             vec![1, 2],
             Vec::new(),
         ),
-        generation: 999, // RAM generation is never the PostgreSQL fence.
+        generation: 1,
         token: token.map(Into::into),
         lease_until_ms: 999,
         pending_work: None,
@@ -113,15 +113,32 @@ fn reclaimed_retained_scope_is_rejected_before_sql() -> TestResult {
     let WorkCommit::Finish(mut retained) = finish(10, Some(vec![7]))? else {
         return Err("expected retained fixture".into());
     };
-    retained.lease.lease_until_ms = 1000;
+    retained.lease.lease_until_ms = 1001;
+    retained.observed_at_ms = 1000;
     let mut work = [WorkCommit::Page(continuing), WorkCommit::Finish(retained)];
-    assert!(validate_continuity(&work).is_ok());
+    let renewed = [super::LeaseFence {
+        offset: 1,
+        generation: 1,
+        change: super::LeaseChange::Renew {
+            previous_until: 1000,
+            until: 1001,
+        },
+    }];
+    assert!(validate_continuity(&work, &renewed).is_ok());
+    assert!(matches!(
+        validate_continuity(&work, &[]),
+        Err(StoreError::Invalid(_))
+    ));
     let Some(WorkCommit::Finish(retained)) = work.last_mut() else {
         return Err("retained finish vanished".into());
     };
-    retained.lease.generation += 1;
+    retained.lease.generation = 3;
     assert!(matches!(
-        validate_continuity(&work),
+        validate_continuity(&work, &renewed),
+        Err(StoreError::StaleLease)
+    ));
+    assert!(matches!(
+        validate_continuity(&work, &[]),
         Err(StoreError::Invalid(_))
     ));
     Ok(())
@@ -129,8 +146,7 @@ fn reclaimed_retained_scope_is_rejected_before_sql() -> TestResult {
 
 #[tokio::test]
 #[ignore = "requires INVENTORY_POSTGRES_URL"]
-async fn claims_bind_nullable_cursor_and_return_ready_and_retained_leases_in_input_order()
--> TestResult {
+async fn claims_preserve_exact_ready_and_retained_fences_after_reopen() -> TestResult {
     let admin = inventory_harness::postgres::admin_url()?;
     let db = inventory_harness::postgres::TestDatabase::create(&admin).await?;
     let result = claim_fixture(db.url()).await;
@@ -147,50 +163,112 @@ async fn claim_fixture(url: &str) -> TestResult {
         .await?;
     sqlx::query("CREATE TABLE inventory.work_queue (sweep_id text, scope_key bytea, token bytea, bindings bytea NOT NULL, context bytea NOT NULL, state bigint, generation bigint, authority_generation bigint, authority_complete bigint, lease_until bigint, authority_key bytea, PRIMARY KEY(sweep_id,scope_key))")
         .execute(&mut conn).await?;
-    let mut tx = conn.begin().await?;
-    let WorkCommit::Finish(mut retained) = finish(10, Some(vec![7]))? else {
-        return Err("expected retained fixture".into());
-    };
-    retained.lease.lease_until_ms = 77;
-    let work = [finish(20, None)?, WorkCommit::Finish(retained)];
-    let sweep = work.first().ok_or("work vanished")?.lease().sweep();
-    for (item, state, generation, deadline) in [
-        (work.first().ok_or("ready work missing")?, 0i64, 0i64, 0i64),
-        (work.last().ok_or("retained work missing")?, 1, 4, 77),
+    let sweep = SweepId::new("shadow-window".into())?;
+    let [ready, retained] = claim_pair(1, 4, 7)?;
+    seed_claim(&mut conn, ready.lease(), 0, 0, 0).await?;
+    seed_claim(&mut conn, retained.lease(), 1, 4, 77).await?;
+
+    for bad in [
+        claim_pair(3, 4, 7)?,
+        claim_pair(1, 3, 7)?,
+        claim_pair(1, 5, 7)?,
+        claim_pair(1, 4, 8)?,
+        timed_pair(77, 100)?,
+        timed_pair(10, 76)?,
     ] {
-        let lease = item.lease();
-        sqlx::query("INSERT INTO inventory.work_queue(sweep_id,scope_key,token,bindings,context,state,generation,authority_generation,authority_complete,lease_until) VALUES($1,$2,$3,$4,$5,$6,$7,$7,0,$8)")
-            .bind(sweep.as_str())
-            .bind(encode_scope(lease.scope())?)
-            .bind(lease.token())
-            .bind(lease.bindings())
-            .bind(lease.context())
-            .bind(state)
-            .bind(generation)
-            .bind(deadline)
-            .execute(&mut *tx)
-            .await?;
+        let mut tx = conn.begin().await?;
+        assert!(matches!(
+            acquire(&mut tx, &sweep, &bad).await,
+            Err(StoreError::StaleLease)
+        ));
+        tx.rollback().await?;
     }
-    let claimed = acquire(&mut tx, sweep, &work).await?;
+    assert_eq!(queue_fence(&mut conn, &ready).await?, (0, 0, 0, 0, 0, None));
+    assert_eq!(
+        queue_fence(&mut conn, &retained).await?,
+        (1, 4, 4, 0, 77, Some(vec![7]))
+    );
+
+    let work = [ready, retained];
+    let mut tx = conn.begin().await?;
+    let claimed = acquire(&mut tx, &sweep, &work).await?;
     assert!(matches!(claimed.as_slice(), [ready, retained]
         if ready.scope() == &scope(20)? && ready.generation() == 1 && ready.lease_until_ms == 999
             && retained.scope() == &scope(10)? && retained.generation() == 4
-            && retained.lease_until_ms == 77 && retained.token() == Some([7].as_slice())));
-
-    let WorkCommit::Finish(mut bad_cursor) = finish(10, Some(vec![8]))? else {
-        return Err("expected invalid cursor fixture".into());
-    };
-    bad_cursor.lease.lease_until_ms = 77;
-    let bad = [finish(20, None)?, WorkCommit::Finish(bad_cursor)];
-    assert!(matches!(
-        acquire(&mut tx, sweep, &bad).await,
-        Err(StoreError::StaleLease)
-    ));
-    tx.rollback().await?;
-    let rows: i64 = sqlx::query_scalar("SELECT count(*) FROM inventory.work_queue")
-        .fetch_one(&mut conn)
-        .await?;
-    assert_eq!(rows, 0);
+            && retained.lease_until_ms == 100 && retained.token() == Some([7].as_slice())));
+    tx.commit().await?;
     conn.close().await?;
+
+    let mut reader = PgConnection::connect(url).await?;
+    let [ready, retained] = &work;
+    assert_eq!(
+        queue_fence(&mut reader, ready).await?,
+        (1, 1, 1, 1, 999, None)
+    );
+    assert_eq!(
+        queue_fence(&mut reader, retained).await?,
+        (1, 4, 4, 0, 100, Some(vec![7]))
+    );
+    reader.close().await?;
     Ok(())
+}
+
+fn claim_pair(
+    ready_generation: i64,
+    retained_generation: i64,
+    token: u8,
+) -> TestResult<[WorkCommit; 2]> {
+    let WorkCommit::Finish(mut ready) = finish(20, None)? else {
+        return Err("expected ready fixture".into());
+    };
+    let WorkCommit::Finish(mut retained) = finish(10, Some(vec![token]))? else {
+        return Err("expected retained fixture".into());
+    };
+    ready.lease.generation = ready_generation;
+    retained.lease.generation = retained_generation;
+    retained.lease.lease_until_ms = 100;
+    Ok([WorkCommit::Finish(ready), WorkCommit::Finish(retained)])
+}
+
+fn timed_pair(observed: i64, deadline: i64) -> TestResult<[WorkCommit; 2]> {
+    let [ready, WorkCommit::Finish(mut retained)] = claim_pair(1, 4, 7)? else {
+        return Err("expected retained fixture".into());
+    };
+    retained.observed_at_ms = observed;
+    retained.lease.lease_until_ms = deadline;
+    Ok([ready, WorkCommit::Finish(retained)])
+}
+
+async fn seed_claim(
+    conn: &mut PgConnection,
+    lease: &WorkLease,
+    state: i64,
+    generation: i64,
+    deadline: i64,
+) -> TestResult {
+    sqlx::query("INSERT INTO inventory.work_queue(sweep_id,scope_key,token,bindings,context,state,generation,authority_generation,authority_complete,lease_until) VALUES($1,$2,$3,$4,$5,$6,$7,$7,0,$8)")
+        .bind(lease.sweep().as_str())
+        .bind(encode_scope(lease.scope())?)
+        .bind(lease.token())
+        .bind(lease.bindings())
+        .bind(lease.context())
+        .bind(state)
+        .bind(generation)
+        .bind(deadline)
+        .execute(conn)
+        .await?;
+    Ok(())
+}
+
+type QueueFence = (i64, i64, i64, i64, i64, Option<Vec<u8>>);
+
+async fn queue_fence(conn: &mut PgConnection, work: &WorkCommit) -> TestResult<QueueFence> {
+    let lease = work.lease();
+    Ok(sqlx::query_as(
+        "SELECT state,generation,authority_generation,authority_complete,lease_until,token FROM inventory.work_queue WHERE sweep_id=$1 AND scope_key=$2",
+    )
+    .bind(lease.sweep().as_str())
+    .bind(encode_scope(lease.scope())?)
+    .fetch_one(conn)
+    .await?)
 }

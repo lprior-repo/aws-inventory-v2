@@ -190,16 +190,7 @@ impl PgStore {
             return Err(StoreError::CatalogMismatch);
         }
         let summary = &trace.summary;
-        let excluded_only = trace.work.is_empty()
-            && !trace.seeds.is_empty()
-            && trace
-                .seeds
-                .iter()
-                .flat_map(|event| &event.work)
-                .all(WorkSpec::is_region_unavailable);
         if trace.seeds.is_empty()
-            || (trace.work.is_empty() && !excluded_only)
-            || (summary.complete_scopes == 0 && !excluded_only)
             || [
                 summary.partial_scopes,
                 summary.failed_scopes,
@@ -250,6 +241,11 @@ impl PgStore {
                 }
             }
         }
+        if trace.work.is_empty() && !only_excluded_seeds(trace, items)? {
+            return Err(StoreError::Invalid(
+                "memory shadow requires complete collection",
+            ));
+        }
         let mut first = trace.started_at_ms;
         let mut last = trace.started_at_ms;
         for item in &trace.work {
@@ -272,7 +268,7 @@ impl PgStore {
             first = first.min(input.observed_at());
             last = last.max(input.observed_at());
         }
-        claims::validate_continuity(&trace.work)?;
+        claims::validate_continuity(&trace.work, &trace.lease_fences)?;
         Ok((first, last))
     }
 
@@ -285,6 +281,7 @@ impl PgStore {
     ) -> Result<ChangeStats, StoreError> {
         let work_count = trace.work.len();
         let mut seeds = trace.seeds.iter().peekable();
+        let mut changes = trace.lease_fences.iter().peekable();
         let mut stats = ChangeStats::default();
         let mut offset = 0;
         let mut claim_windows = 0usize;
@@ -299,6 +296,14 @@ impl PgStore {
             let window = available.get_mut(..len).ok_or(StoreError::Invalid(
                 "invalid bounded memory shadow claim window",
             ))?;
+            while let Some(change) = changes.next_if(|r| r.offset < offset.saturating_add(len)) {
+                let item = change
+                    .offset
+                    .checked_sub(offset)
+                    .and_then(|index| window.get(index))
+                    .ok_or(StoreError::StaleLease)?;
+                claims::apply_fence(fences.tx(), item.lease(), change).await?;
+            }
             let leases = claims::acquire(fences.tx(), &trace.sweep, window).await?;
             claim_windows = claim_windows.saturating_add(1);
             for (work, lease) in window.iter_mut().zip(leases) {
@@ -366,6 +371,17 @@ impl PgStore {
         seed_at_offset(fences.tx(), &trace.sweep, &mut seeds, work_count, seed_at).await?;
         Ok(stats)
     }
+}
+
+fn only_excluded_seeds(trace: &MemoryTrace, items: usize) -> Result<bool, StoreError> {
+    let seeds = || trace.seeds.iter().flat_map(|event| &event.work);
+    if seeds().all(WorkSpec::is_region_unavailable) {
+        return Ok(true);
+    }
+    let mut seen = std::collections::HashSet::new();
+    seen.try_reserve(items)
+        .map_err(|_| StoreError::Invalid("memory shadow seed index allocation failed"))?;
+    Ok(seeds().all(|work| !seen.insert(work.scope()) || work.is_region_unavailable()))
 }
 
 fn add_bound(value: usize, next: usize, bound: usize) -> Result<usize, StoreError> {

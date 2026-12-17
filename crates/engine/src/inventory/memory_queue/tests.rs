@@ -331,7 +331,8 @@ fn renewal_uses_the_authoritative_deadline_and_cursor_fence() -> TestResult {
     queue.seed(&[work(&queue, "A", None)?])?;
     let old = claim_one(&mut queue, 0)?;
     queue.renew(&old, 10, 20)?;
-    let renewed = queue.current_lease(&old, 21)?;
+    let (renewed, reclaim) = queue.current_lease(&old, 21, 0)?;
+    assert!(reclaim.is_none());
     assert_eq!(renewed.lease_until_ms, 30);
     check_expiry_index(&queue);
 
@@ -411,6 +412,18 @@ fn region_exclusions_drain_without_counting_as_incomplete() -> TestResult {
             .is_empty()
     );
 
+    assert!(matches!(
+        queue.seed(&[work(&queue, "LateExcluded", None)?]),
+        Err(StoreError::Invalid("completed sweep cannot admit new work"))
+    ));
+    queue.seed(&[work(&queue, "PreseedExcluded", None)?])?;
+    assert_eq!(queue.summary(&queue.sweep)?.work_pending, 0);
+    Ok(())
+}
+
+#[test]
+fn late_region_exclusion_does_not_count_as_incomplete() -> TestResult {
+    let mut queue = fixture(4, 10, 8_192)?;
     queue.seed(&[work(&queue, "LateExcluded", None)?])?;
     let late = claim_one(&mut queue, 2)?;
     assert_eq!(late.scope().operation().as_str(), "LateExcluded");
@@ -428,6 +441,12 @@ fn region_exclusions_drain_without_counting_as_incomplete() -> TestResult {
             .is_empty()
     );
 
+    Ok(())
+}
+
+#[test]
+fn ordinary_unobserved_regions_count_as_incomplete() -> TestResult {
+    let mut queue = fixture(4, 10, 8_192)?;
     queue.seed(&[work(&queue, "OrdinaryUnobserved", None)?])?;
     let ordinary = claim_one(&mut queue, 5)?;
     assert_eq!(ordinary.scope().operation().as_str(), "OrdinaryUnobserved");

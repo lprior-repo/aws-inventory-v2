@@ -566,6 +566,89 @@ async fn retained_leases(
     Ok(next)
 }
 
+#[tokio::test]
+#[ignore = "requires INVENTORY_POSTGRES_URL"]
+async fn renewed_continuations_advance_the_locked_deadline_and_rollback_overflow() -> TestResult {
+    pages::run(async |store, pool, _| {
+        let leases = retained_leases(store).await?;
+        let current: i64 = sqlx::query_scalar("SELECT max(lease_until) FROM inventory.work_queue")
+            .fetch_one(pool)
+            .await?;
+        let renewed = current.checked_add(1000).ok_or("renewal overflow")?;
+        let expiry = renewed.checked_add(1).ok_or("continuation overflow")?;
+        sqlx::query("UPDATE inventory.work_queue SET lease_until=$1 WHERE state=1")
+            .bind(renewed)
+            .execute(pool)
+            .await?;
+        let mut leases = leases.into_iter();
+        let mut serial = pages::page(
+            leases.next().ok_or("missing serial lease")?,
+            vec![],
+            5,
+            current,
+        );
+        serial
+            .children
+            .push(pages::work("mixed-token", Some(pages::key("new-child")?))?);
+        let (_, serial_next) = store.commit_page_keeping(serial, 1).await?;
+        let single = pages::page(
+            leases.next().ok_or("missing single lease")?,
+            vec![],
+            5,
+            current,
+        );
+        let (_, single_next) = store.commit_page_keeping(single, 1).await?;
+        let batch = leases
+            .map(|lease| pages::page(lease, vec![], 5, current))
+            .collect();
+        let grouped = store.commit_pages_keeping(batch, 1).await?;
+        super::verify(grouped.len(), 2)?;
+        let count: i64 = sqlx::query_scalar(
+            "SELECT count(*) FROM inventory.work_queue WHERE state=1 AND lease_until=$1",
+        )
+        .bind(expiry)
+        .fetch_one(pool)
+        .await?;
+        super::verify(count, 4)?;
+        let single_next = single_next.ok_or("missing retained lease")?;
+        let expired = pages::terminal_page(single_next.clone(), vec![], expiry);
+        assert!(matches!(
+            store.commit_page(expired).await,
+            Err(StoreError::StaleLease)
+        ));
+        store
+            .commit_page(pages::terminal_page(single_next, vec![], renewed))
+            .await?;
+        sqlx::query("UPDATE inventory.work_queue SET lease_until=$1 WHERE state=1")
+            .bind(i64::MAX)
+            .execute(pool)
+            .await?;
+        let serial_next = serial_next.ok_or("missing serial continuation")?;
+        let overflow = pages::page(serial_next.clone(), vec![], 6, renewed);
+        assert!(matches!(
+            store.commit_page_keeping(overflow, 1).await,
+            Err(StoreError::Invalid("lease interval overflow"))
+        ));
+        let result = store
+            .commit_page(pages::page(serial_next, vec![], 6, renewed))
+            .await?;
+        super::verify(result.repeated_token, false)?;
+        for (_, next) in grouped {
+            let repeat = pages::page(
+                next.ok_or("missing grouped continuation")?,
+                vec![],
+                5,
+                renewed,
+            );
+            let (result, retained) = store.commit_page_keeping(repeat, 1).await?;
+            super::verify(result.repeated_token, true)?;
+            super::verify(retained.is_none(), true)?;
+        }
+        Ok(())
+    })
+    .await
+}
+
 async fn check_continuations(store: &PgStore, pool: &PgPool, _: &str) -> TestResult {
     let next = retained_leases(store).await?;
     let prior: i64 = sqlx::query_scalar("SELECT min(lease_until) FROM inventory.work_queue")

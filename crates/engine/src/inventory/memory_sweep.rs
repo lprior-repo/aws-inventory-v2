@@ -8,11 +8,11 @@ use inventory_core::catalog::runtime::RuntimeCatalog;
 use inventory_core::inventory::{AccountId, ScopeOutcome};
 use tokio_util::sync::CancellationToken;
 
-use super::memory_queue::Queue;
+use super::memory_queue::{LeaseFence, Queue, guard_cursor_progress};
 use super::{
-    BatchCommit, ChangeStats, CommitResult, InventoryStore, PageCommit, SchemaRegistry,
-    ScopeFinish, StageError, StageLimits, StagedWork, StoreError, SweepId, SweepSummary,
-    WorkCommit, WorkLease, WorkSpec, page_admission, work::transitions::encode_scope,
+    AdmittedPage, BatchCommit, ChangeStats, CommitResult, InventoryStore, PageCommit, PreparedStage,
+    SchemaRegistry, ScopeFinish, StageError, StageLimits, StoreError, SweepId, SweepSummary,
+    WorkCommit, WorkLease, WorkSpec, work::transitions::encode_scope,
 };
 
 /// Bounds both queue state and the retained, owned publication inputs.
@@ -43,8 +43,40 @@ struct Active {
     queue: Queue,
     stage: StagedWork,
     seeds: Vec<MemorySeed>,
+    lease_fences: Vec<LeaseFence>,
     seed_items: usize,
     seed_bytes: usize,
+}
+
+struct StagedWork(super::StagedWork);
+
+impl StagedWork {
+    fn new(account: AccountId, sweep: SweepId, limits: StageLimits) -> Self {
+        Self(super::StagedWork::new(account, sweep, limits))
+    }
+
+    fn prepare(
+        &mut self,
+        item: WorkCommit,
+        cancel: &CancellationToken,
+    ) -> Result<PreparedStage<'_>, StageError> {
+        let requires_progress = match &item {
+            WorkCommit::Page(_) => true,
+            WorkCommit::Finish(finish) => finish.outcome == ScopeOutcome::Complete,
+        };
+        if requires_progress {
+            guard_cursor_progress(item.lease().token())?;
+        }
+        self.0.prepare(item, cancel)
+    }
+
+    fn items(&self) -> Result<&[WorkCommit], StageError> {
+        self.0.items()
+    }
+
+    fn into_items(self, cancel: &CancellationToken) -> Result<Vec<WorkCommit>, StageError> {
+        self.0.into_items(cancel)
+    }
 }
 
 /// Admission can happen between work commits, not just at scan start.
@@ -62,6 +94,7 @@ pub struct MemoryTrace {
     pub(in crate::inventory) started_at_ms: i64,
     pub(in crate::inventory) catalog_digest: [u8; 32],
     pub(in crate::inventory) seeds: Vec<MemorySeed>,
+    pub(in crate::inventory) lease_fences: Vec<LeaseFence>,
     pub(in crate::inventory) work: Vec<WorkCommit>,
     pub(in crate::inventory) summary: SweepSummary,
 }
@@ -118,6 +151,10 @@ impl MemorySweep {
         }
     }
 
+    pub fn admit_page<'a>(&'a self, page: &'a PageCommit) -> Result<AdmittedPage<'a>, StoreError> {
+        self.registry.admit_page(page)
+    }
+
     pub fn freeze(self) -> Result<MemoryTrace, StoreError> {
         let active = self
             .state
@@ -135,6 +172,7 @@ impl MemorySweep {
             started_at_ms: active.started_at_ms,
             catalog_digest: *self.registry.digest(),
             seeds: active.seeds,
+            lease_fences: active.lease_fences,
             work,
             summary,
         })
@@ -164,15 +202,13 @@ impl MemorySweep {
         mut page: PageCommit,
         keep_ms: Option<i64>,
     ) -> Result<(CommitResult, Option<WorkLease>), StoreError> {
-        page_admission::validate_page(&self.registry, &page)?;
-        super::commit::edges::references(&self.registry, &page)?;
+        self.admit_page(&page)?;
         let sweep = page.lease.sweep().clone();
         self.active(&sweep, |active| {
             // The scheduler treats a stale lease as a benign lost race. Do
             // not put a sound staged prefix at risk for that rejected item.
-            page.lease = active
-                .queue
-                .current_lease(&page.lease, page.observed_at_ms)?;
+            let (lease, fence) = active.prepare_lease(&page.lease, page.observed_at_ms)?;
+            page.lease = lease;
             let staged = active
                 .stage
                 .prepare(
@@ -193,12 +229,28 @@ impl MemorySweep {
                 repeated_token,
             };
             staged.commit();
+            active.lease_fences.extend(fence);
             Ok((result, kept))
         })
     }
 }
 
 impl Active {
+    fn prepare_lease(
+        &mut self,
+        lease: &WorkLease,
+        observed_at: i64,
+    ) -> Result<(WorkLease, Option<LeaseFence>), StoreError> {
+        let offset = self.stage.items().map_err(stage_error)?.len();
+        let current = self.queue.current_lease(lease, observed_at, offset)?;
+        if current.1.is_some() {
+            self.lease_fences
+                .try_reserve(1)
+                .map_err(|_| StoreError::Invalid("memory lease trace allocation failed"))?;
+        }
+        Ok(current)
+    }
+
     fn summary(&self) -> Result<SweepSummary, StoreError> {
         let mut summary = self.queue.summary(&self.sweep)?;
         let unique: BTreeSet<_> = self

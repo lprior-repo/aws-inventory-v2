@@ -4,10 +4,12 @@ mod iam_principal;
 mod identifiers;
 mod keys;
 mod observation;
+pub mod page_charge;
 mod query;
 mod reference;
 mod schema;
 mod sql_name;
+pub mod sweep_cursor;
 mod tag;
 
 pub use discovery_context::{

@@ -12,6 +12,7 @@ mod memory_sweep;
 mod page_admission;
 #[cfg(feature = "memory-shadow")]
 pub use memory_sweep::{MemorySeed, MemorySweep, MemorySweepLimits, MemoryTrace};
+pub use page_admission::AdmittedPage;
 pub mod postgres;
 pub use postgres::{
     DatabaseUrl, FleetLease, FleetOwner, PgFleetRenewal, PgFleetStore, PgStore, PgWriteConfig,
