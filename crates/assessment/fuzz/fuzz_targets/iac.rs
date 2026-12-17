@@ -7,9 +7,10 @@ use inventory_assessment::iac::cdk_assembly::{
 use inventory_assessment::iac::cdk_declarations::{AssemblyCoverage, extract_declarations};
 use inventory_assessment::iac::cloudformation_resources::{PhysicalId, parse_template};
 use inventory_assessment::iac::cloudformation_stack::{
-    CapturedField, MAX_STACKS_PER_RESPONSE, StackListPage, StackParseError, StackStatus, parse_stack,
-    parse_stack_list_response,
+    CapturedField, MAX_STACKS_PER_RESPONSE, StackListPage, StackParseError, StackStatus,
+    parse_stack, parse_stack_list_response,
 };
+use inventory_assessment::iac::git_source::{SourceKind, parse_source_provenance};
 use inventory_core::inventory::Region;
 use libfuzzer_sys::fuzz_target;
 use serde_json::{Value, json};
@@ -52,13 +53,17 @@ fn corrupt_stack_id(summary: &mut Value, selector: u8) -> StackParseError {
 fn structured_stack_list(data: &[u8], region: &Region) {
     let selector = data.first().copied().unwrap_or_default();
     let nonce = data.get(1).copied().unwrap_or_default();
-    let second_id = format!("arn:aws:cloudformation:{STACK_REGION}:111122223333:stack/app/{nonce:02x}");
+    let second_id =
+        format!("arn:aws:cloudformation:{STACK_REGION}:111122223333:stack/app/{nonce:02x}");
     let token = format!("resume-{nonce:02x}");
     let (wire_status, status) = match (selector >> 2) & 3 {
         0 => ("CREATE_COMPLETE", StackStatus::CreateComplete),
         1 => ("DELETE_IN_PROGRESS", StackStatus::DeleteInProgress),
         2 => ("DELETE_FAILED", StackStatus::DeleteFailed),
-        _ => ("FUTURE_STATUS", StackStatus::Unknown("FUTURE_STATUS".into())),
+        _ => (
+            "FUTURE_STATUS",
+            StackStatus::Unknown("FUTURE_STATUS".into()),
+        ),
     };
     let mut response = json!({
         "StackSummaries": [
@@ -68,8 +73,8 @@ fn structured_stack_list(data: &[u8], region: &Region) {
         "NextToken": token
     });
     let first = (FIRST_STACK_ID, &StackStatus::DeleteComplete);
-    let accepted = parse_stack_list_response(&response, region.clone())
-        .expect("valid structured stack list");
+    let accepted =
+        parse_stack_list_response(&response, region.clone()).expect("valid structured stack list");
     assert_stack_list(
         &accepted,
         region,
@@ -82,16 +87,22 @@ fn structured_stack_list(data: &[u8], region: &Region) {
         .get_mut("StackSummaries")
         .and_then(Value::as_array_mut)
         .expect("structured stack summaries");
-    let error = corrupt_stack_id(rows.get_mut(1).expect("second structured summary"), selector);
-    assert_eq!(parse_stack_list_response(&response, region.clone()), Err(error));
+    let error = corrupt_stack_id(
+        rows.get_mut(1).expect("second structured summary"),
+        selector,
+    );
+    assert_eq!(
+        parse_stack_list_response(&response, region.clone()),
+        Err(error)
+    );
 
     response["StackSummaries"]
         .as_array_mut()
         .expect("structured stack summaries")
         .truncate(1);
     response["NextToken"] = Value::Null;
-    let recovered = parse_stack_list_response(&response, region.clone())
-        .expect("valid recovery stack list");
+    let recovered =
+        parse_stack_list_response(&response, region.clone()).expect("valid recovery stack list");
     assert_stack_list(&recovered, region, &[first], None);
 }
 
@@ -128,8 +139,43 @@ fn raw_stack_list(response: &Value, region: &Region) {
             }
         }
         Err(error) => {
-            let first_error = rows.iter().find_map(|row| parse_stack(row, region.clone()).err());
+            let first_error = rows
+                .iter()
+                .find_map(|row| parse_stack(row, region.clone()).err());
             assert_eq!(first_error, Some(error));
+        }
+    }
+}
+
+fn provenance(text: &str) {
+    const REVISION: &str = "0123456789abcdef0123456789abcdef01234567";
+    const REPO: &str = "https://example.org/iac";
+    let valid_revision = matches!(text.len(), 40 | 64)
+        && text.bytes().any(|byte| byte != b'0')
+        && text
+            .bytes()
+            .all(|byte| matches!(byte, b'0'..=b'9' | b'a'..=b'f'));
+    let candidate = parse_source_provenance(REPO, text, "main.tf", SourceKind::Terraform);
+    assert_eq!(candidate.is_ok(), valid_revision);
+    for (repository, path) in [(REPO, text), (text, "main.tf")] {
+        if let Ok(source) =
+            parse_source_provenance(repository, REVISION, path, SourceKind::Terraform)
+        {
+            let key = source.key();
+            assert_eq!(source.kind(), SourceKind::Terraform);
+            assert_eq!(
+                (key.repository, key.revision, key.path),
+                (repository, REVISION, path)
+            );
+            assert!(path.split('/').all(|part| !matches!(part, "" | "." | "..")));
+            assert!(!path.contains('\\'));
+            assert!(!repository.contains(['?', '#']));
+            let authority = repository
+                .split_once("://")
+                .and_then(|(_, rest)| rest.split_once('/'));
+            assert!(authority.is_some_and(|(host, dir)| {
+                !host.is_empty() && !host.contains('@') && !dir.is_empty()
+            }));
         }
     }
 }
@@ -137,6 +183,9 @@ fn raw_stack_list(response: &Value, region: &Region) {
 fuzz_target!(|data: &[u8]| {
     if data.len() > 16_384 {
         return;
+    }
+    if let Ok(text) = core::str::from_utf8(data) {
+        provenance(text);
     }
     let region = Region::parse(STACK_REGION).expect("valid fixture region");
     structured_stack_list(data, &region);

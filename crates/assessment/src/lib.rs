@@ -13,6 +13,8 @@ pub mod iac {
     pub mod cloudformation_resources;
     pub mod cloudformation_stack;
     mod evidence_json;
+    pub mod git_source;
+    pub mod source_association;
 }
 pub mod ops {
     pub mod calendar;
