@@ -775,7 +775,6 @@ ReachedLimitRejection ==
     /\ ~state.complete /\ state.publication = "none"
 
 ReachedLimitRetry ==
-ReachedLimitRetry ==
     /\ state.phase = "limit-retry-success"
     /\ state.limitOverCapRejected
     /\ state.request.chargedBytes = PayloadCap
