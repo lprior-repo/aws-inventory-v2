@@ -48,8 +48,8 @@ impl Query<'_> {
         }
     }
 
-    fn pair(&mut self, key: &str, encode_key: bool, value: &str) {
-        self.key(key, encode_key);
+    fn pair(&mut self, key: &str, value: &str) {
+        self.key(key, true);
         self.target.push('=');
         self.target.extend(utf8_percent_encode(value, STRICT));
     }
@@ -234,7 +234,7 @@ impl Dialect<'_> {
             if member.required && textual(&target.kind) && text.is_empty() {
                 return Err(missing(member));
             }
-            query.pair(name, self.schema, &text);
+            query.pair(name, &text);
             return Ok(());
         };
         for item in super::list(target, value)? {
@@ -244,7 +244,7 @@ impl Dialect<'_> {
                 item,
                 Slot::Query,
             )?;
-            query.pair(name, self.schema, &text);
+            query.pair(name, &text);
         }
         Ok(())
     }
@@ -272,12 +272,12 @@ impl Dialect<'_> {
                 continue;
             }
             let ShapeKind::List(list) = &element.kind else {
-                query.pair(key, true, super::text(element, item)?);
+                query.pair(key, super::text(element, item)?);
                 continue;
             };
             let inner = self.shape(list.element.target)?;
             for entry in super::list(element, item)? {
-                query.pair(key, true, super::text(inner, entry)?);
+                query.pair(key, super::text(inner, entry)?);
             }
         }
         Ok(())

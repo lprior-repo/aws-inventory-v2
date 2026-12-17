@@ -18,12 +18,20 @@ use aws_smithy_runtime_api::http::StatusCode as SmithyStatusCode;
 use aws_smithy_types::body::SdkBody;
 use bytes::Bytes;
 use http::{HeaderMap, HeaderName, HeaderValue, Method, Uri};
+use inventory_core::catalog::Catalog;
 use inventory_core::catalog::runtime::{RuntimeCatalog, RuntimeProtocol};
 use inventory_core::record::{Float, Key, Time, Value};
 use inventory_sdk_runtime::DEFAULT_MAX_BODY_BYTES as MAX_CAPTURE;
 use inventory_sdk_runtime::{Context, ContextOptions, Region, SharedHttpClient};
-use inventory_wire::{OperationIr, ServiceIr, Services, ShapeId, ShapeIr, ShapeKind};
+use inventory_wire::{Binding, OperationIr, ServiceIr, Services, ShapeId, ShapeIr, ShapeKind};
 use tokio_util::sync::CancellationToken;
+
+#[path = "wire_parity/body.rs"]
+mod body;
+#[path = "wire_parity/goldens.rs"]
+mod goldens;
+#[path = "wire_parity/routes.rs"]
+mod routes;
 
 type TestResult<T = ()> = Result<T, Box<dyn Error + Send + Sync>>;
 
@@ -43,6 +51,7 @@ struct Capture {
     method: Method,
     uri: Uri,
     headers: HeaderMap,
+    body: Bytes,
 }
 
 #[derive(Clone)]
@@ -132,10 +141,16 @@ impl HttpConnector for ReplayConnector {
                     "replay state poisoned",
                 )))
             })?;
+            let body = request
+                .body()
+                .bytes()
+                .map(Bytes::copy_from_slice)
+                .ok_or_else(|| ConnectorError::user("non-buffered request body".into()))?;
             guard.capture = Some(Capture {
                 method,
                 uri,
                 headers,
+                body,
             });
             let fixture = guard.response.clone();
             drop(guard);
@@ -189,9 +204,12 @@ fn input_value(ir: &ServiceIr, id: ShapeId, active: &mut BTreeSet<u32>) -> TestR
         ShapeKind::Blob => Value::Bytes(b"parity".to_vec()),
         ShapeKind::Timestamp => Value::Time(Time::new(0, 0)?),
         ShapeKind::Unit | ShapeKind::Document => Value::Null,
-        ShapeKind::List(_) => Value::List(Vec::new()),
-        ShapeKind::Map(_) => Value::Map(BTreeMap::new()),
-        ShapeKind::Structure => structure_input(ir, shape, active)?,
+        ShapeKind::List(list) => Value::List(vec![input_value(ir, list.element.target, active)?]),
+        ShapeKind::Map(map) => Value::Map(BTreeMap::from([(
+            Key::Name("sample".into()),
+            input_value(ir, map.value.target, active)?,
+        )])),
+        ShapeKind::Structure => structure_input(ir, shape, active, false)?,
         ShapeKind::Union => union_input(ir, shape, active)?,
         ShapeKind::BigInteger | ShapeKind::BigDecimal | ShapeKind::Other => {
             return Err(format!(
@@ -210,11 +228,12 @@ fn structure_input(
     ir: &ServiceIr,
     shape: &ShapeIr,
     active: &mut BTreeSet<u32>,
+    include_optional: bool,
 ) -> TestResult<Value> {
     shape
         .members
         .iter()
-        .filter(|member| member.required)
+        .filter(|member| include_optional || member.required)
         .try_fold(BTreeMap::new(), |mut fields, member| {
             let mut value = input_value(ir, member.target, active)?;
             let target = ir.shape(member.target)?;
@@ -227,6 +246,8 @@ fn structure_input(
                 && normalized.contains("bucket")
             {
                 value = Value::Text("parity-bucket".to_owned());
+            } else if matches!(&target.kind, ShapeKind::String | ShapeKind::Enum) {
+                value = Value::Text(format!("parity-{}", member.name));
             }
             fields.insert(Key::Field(member.field), value);
             Ok(fields)
@@ -252,7 +273,7 @@ fn operation_input(ir: &ServiceIr, operation: &OperationIr) -> TestResult<Value>
         return Ok(Value::Map(BTreeMap::new()));
     }
     let mut active = BTreeSet::new();
-    structure_input(ir, shape, &mut active)
+    structure_input(ir, shape, &mut active, false)
 }
 
 fn response_fields(ir: &ServiceIr, shape: &ShapeIr, depth: usize) -> TestResult<serde_json::Value> {
@@ -430,30 +451,46 @@ async fn request_context(transport: ReplayTransport) -> TestResult<Context> {
     .await?)
 }
 
+type WireCases<'a> = BTreeSet<(&'a str, &'a str)>;
+
+fn load_wire_catalog(bytes: &[u8]) -> TestResult<(Services<'_>, WireCases<'_>)> {
+    let catalog = RuntimeCatalog::from_bytes(bytes)?;
+    let services = Services::from_runtime(&catalog)?;
+    let mut cases = BTreeSet::new();
+    for service in Catalog::borrow(bytes)?.services()? {
+        let service = service?;
+        let name = service.name()?;
+        for operation in service.operations()? {
+            let operation = operation?.name()?;
+            if catalog.lookup(name, operation).is_some() {
+                cases.insert((name, operation));
+            }
+        }
+    }
+    assert!(!cases.is_empty());
+    assert_eq!(cases.len(), catalog.plans().len());
+    Ok((services, cases))
+}
+
 #[tokio::test]
 async fn every_callable_catalog_operation_builds_sends_and_decodes() -> TestResult {
-    let bytes = std::fs::read(
-        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../catalog/aws-api.catalog"),
-    )?;
-    let catalog = RuntimeCatalog::from_bytes(&bytes)?;
-    let cases = catalog.plans();
-    if cases.is_empty() {
-        return Err("runtime catalog contains no callable wire operations".into());
-    }
-    let services = Services::from_runtime(&catalog)?;
+    let bytes = catalog_bytes()?;
+    let (services, cases) = load_wire_catalog(&bytes)?;
     let transport = ReplayTransport::new();
     let context = request_context(transport.clone()).await?;
     let mut exercised = 0usize;
     let mut details = Vec::new();
-    for case in cases {
-        let service = case.service_name();
-        let operation = case.operation_name();
+    for (service, operation) in &cases {
         match run_case(service, operation, &services, &context, &transport).await {
             Ok(()) => exercised += 1,
             Err(error) => details.push(format!("{service}.{operation}: {error}")),
         }
     }
     if exercised == cases.len() {
+        eprintln!(
+            "wire coverage: {exercised} / {} callable operations passed",
+            cases.len()
+        );
         return Ok(());
     }
     Err(format!(
@@ -476,15 +513,34 @@ async fn run_case(
         .operation(name)
         .ok_or("callable operation is absent from wire IR")?;
     let input = operation_input(ir, operation)?;
-    let fixture = response(ir, operation)?;
-    transport.set_response(fixture)?;
+    let shape = ir.shape(operation.input)?;
+    verify_case(ir, operation, services, context, transport, input).await?;
+    if shape.members.iter().any(|member| !member.required) {
+        let full = structure_input(ir, shape, &mut BTreeSet::new(), true)?;
+        verify_case(ir, operation, services, context, transport, full)
+            .await
+            .map_err(|error| format!("optional bindings: {error}"))?;
+    }
+    Ok(())
+}
+
+async fn verify_case(
+    ir: &ServiceIr,
+    operation: &OperationIr,
+    services: &Services<'_>,
+    context: &Context,
+    transport: &ReplayTransport,
+    input: Value,
+) -> TestResult {
+    transport.set_response(response(ir, operation)?)?;
     let scoped = context.with_call_scope(
         "us-east-1",
         "http://wire-coverage.invalid",
         Default::default(),
         MAX_CAPTURE,
     )?;
-    let result = inventory_wire::invoke(services, &scoped, service, name, input).await;
+    let result =
+        inventory_wire::invoke(services, &scoped, &ir.name, &operation.name, input.clone()).await;
     let capture = transport.take_capture(&result)?;
     let page = result.map_err(|error| format!("wire invocation failed: {error:?}"))?;
     let scheme = capture
@@ -500,6 +556,190 @@ async fn run_case(
     if page.record.as_bytes().is_empty() {
         return Err("wire response did not produce a record".into());
     }
+    body::verify_request(ir, operation, &input, &capture)?;
 
+    Ok(())
+}
+
+fn catalog_bytes() -> TestResult<Vec<u8>> {
+    Ok(std::fs::read(
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../catalog/aws-api.catalog"),
+    )?)
+}
+
+const PINNED_REGISTRY: &str = "Body\nEcho\nTraceId\n";
+const PINNED_SERVICE: &str = "wire";
+const PINNED_OPERATION: &str = "PutBody";
+const PINNED_MODEL: &str = r#"{"shapes":{
+"wire#BodyParity":{"type":"service","version":"2020-01-01","traits":{"aws.protocols#restJson1":{},"aws.auth#sigv4":{"name":"wire"}}},
+"wire#PutBody":{"type":"operation","input":{"target":"wire#PutBodyInput"},"output":{"target":"wire#PutBodyOutput"},"traits":{"smithy.api#http":{"method":"PUT","uri":"/body"}}},
+"wire#PutBodyInput":{"type":"structure","members":{
+"Body":{"target":"smithy.api#String","traits":{"smithy.api#required":{},"smithy.api#httpPayload":{}}},
+"TraceId":{"target":"smithy.api#String","traits":{"smithy.api#required":{},"smithy.api#httpHeader":"X-Wire-Trace"}}
+}},
+"wire#PutBodyOutput":{"type":"structure","members":{"Echo":{"target":"smithy.api#String"}}}
+}}"#;
+
+fn pinned_wire_bytes() -> TestResult<Vec<u8>> {
+    let directory = tempfile::tempdir()?;
+    let service_dir = directory.path().join("models/wire/service/2020-01-01");
+    std::fs::create_dir_all(&service_dir)?;
+    std::fs::write(service_dir.join("wire.json"), PINNED_MODEL)?;
+    let registry = catalog_tool::smithy::Registry::parse(PINNED_REGISTRY)?;
+    Ok(catalog_tool::smithy::build_catalog(
+        directory.path(),
+        &registry,
+        "wire-body-parity-pinned",
+    )?)
+}
+
+#[tokio::test]
+async fn missing_required_payload_member_fails_invocation() -> TestResult {
+    let bytes = pinned_wire_bytes()?;
+    let services = Services::new(Catalog::borrow(&bytes)?)?;
+    let ir = services.get(PINNED_SERVICE)?;
+    let operation = ir
+        .operation(PINNED_OPERATION)
+        .ok_or("pinned contract lost its operation")?;
+    let input_shape = ir.shape(operation.input)?;
+    let payload = input_shape
+        .members
+        .iter()
+        .find(|member| member.binding == Binding::Payload && member.required)
+        .ok_or("pinned contract has no required payload member")?;
+    let mut input = operation_input(ir, operation)?;
+    let Value::Map(fields) = &mut input else {
+        return Err("pinned input is not a record map".into());
+    };
+    fields
+        .remove(&Key::Field(payload.field))
+        .ok_or("fixture missing payload before mutation")?;
+    let transport = ReplayTransport::new();
+    let context = request_context(transport.clone()).await?;
+    let fixture = response(ir, operation)?;
+    transport.set_response(fixture)?;
+    let scoped = context.with_call_scope(
+        "us-east-1",
+        "http://wire-coverage.invalid",
+        Default::default(),
+        MAX_CAPTURE,
+    )?;
+    let result =
+        inventory_wire::invoke(&services, &scoped, PINNED_SERVICE, PINNED_OPERATION, input).await;
+    let error = result
+        .err()
+        .ok_or("missing required payload was accepted")?;
+    assert_eq!(error.kind, inventory_sdk_runtime::SdkErrorKind::Permanent);
+    assert_eq!(error.message, "missing required field Body");
+    assert!(
+        transport
+            .state
+            .lock()
+            .map_err(|_| "replay state poisoned")?
+            .capture
+            .is_none()
+    );
+    Ok(())
+}
+
+#[tokio::test]
+async fn misbound_payload_is_detected_by_body_parity() -> TestResult {
+    let bytes = pinned_wire_bytes()?;
+    let services = Services::new(Catalog::borrow(&bytes)?)?;
+    let ir = services.get(PINNED_SERVICE)?;
+    let operation = ir
+        .operation(PINNED_OPERATION)
+        .ok_or("pinned contract lost its operation")?;
+    let input_shape = ir.shape(operation.input)?;
+    let payload = input_shape
+        .members
+        .iter()
+        .find(|member| member.binding == Binding::Payload && member.required)
+        .ok_or("pinned contract has no required payload member")?;
+    assert!(
+        matches!(
+            ir.shape(payload.target)?.kind,
+            ShapeKind::String | ShapeKind::Enum
+        ),
+        "pinned payload member {} is not text",
+        payload.name
+    );
+    let other = input_shape
+        .members
+        .iter()
+        .find(|member| {
+            member.field != payload.field
+                && member.required
+                && matches!(
+                    ir.shape(member.target).map(|target| &target.kind),
+                    Ok(ShapeKind::String | ShapeKind::Enum)
+                )
+        })
+        .ok_or("pinned contract has no required text member distinct from the payload")?;
+    let original = Value::Map(BTreeMap::from([
+        (
+            Key::Field(payload.field),
+            Value::Text("pinned-body-payload".to_owned()),
+        ),
+        (
+            Key::Field(other.field),
+            Value::Text("pinned-header-other".to_owned()),
+        ),
+    ]));
+    let swapped = Value::Map(BTreeMap::from([
+        (
+            Key::Field(payload.field),
+            Value::Text("pinned-header-other".to_owned()),
+        ),
+        (
+            Key::Field(other.field),
+            Value::Text("pinned-body-payload".to_owned()),
+        ),
+    ]));
+    let transport = ReplayTransport::new();
+    let context = request_context(transport.clone()).await?;
+    let fixture = response(ir, operation)?;
+    transport.set_response(fixture)?;
+    let scoped = context.with_call_scope(
+        "us-east-1",
+        "http://wire-coverage.invalid",
+        Default::default(),
+        MAX_CAPTURE,
+    )?;
+    let result = inventory_wire::invoke(
+        &services,
+        &scoped,
+        PINNED_SERVICE,
+        PINNED_OPERATION,
+        swapped.clone(),
+    )
+    .await;
+    let capture = transport.take_capture(&result)?;
+    let _page = result.map_err(|error| {
+        format!(
+            "swapped pinned invocation failed on {PINNED_SERVICE}.{PINNED_OPERATION}: {error:?}"
+        )
+    })?;
+    body::verify_request(ir, operation, &swapped, &capture).map_err(|error| {
+        format!(
+            "swapped pinned input failed body parity on {PINNED_SERVICE}.{PINNED_OPERATION}: {error}"
+        )
+    })?;
+    assert_eq!(capture.body.as_ref(), b"pinned-header-other");
+    let mut wrong_body = original;
+    let Value::Map(fields) = &mut wrong_body else {
+        return Err("input is not a field map".into());
+    };
+    fields.insert(
+        Key::Field(other.field),
+        Value::Text("pinned-body-payload".into()),
+    );
+    let mismatch = body::verify_request(ir, operation, &wrong_body, &capture)
+        .err()
+        .ok_or("replaced payload passed body parity")?;
+    assert!(
+        mismatch.to_string().contains("payload text body mismatch"),
+        "{mismatch}"
+    );
     Ok(())
 }

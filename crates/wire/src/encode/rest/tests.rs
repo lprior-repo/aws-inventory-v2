@@ -46,6 +46,27 @@ fn encoded(
 }
 
 #[test]
+fn modeled_query_names_preserve_whitespace_without_creating_invalid_uris() -> TestResult<()> {
+    let services = services()?;
+    let service = services.get("transcribe")?;
+    let operation = service
+        .operation("ListLanguageModels")
+        .ok_or("missing operation")?;
+    let input = service.shape(operation.input)?;
+    let (_, member) = input
+        .member_by_name("StatusEquals")
+        .ok_or("missing status filter")?;
+    let status = Value::Text("COMPLETED".into());
+    let parts = encode(service, operation, &[(member, &status)])?;
+    let uri = parts.target.parse::<http::Uri>()?;
+    assert_eq!(
+        uri.query(),
+        Some("%20%20%20%20%20%20%20%20%20StatusEquals=COMPLETED")
+    );
+    Ok(())
+}
+
+#[test]
 fn sdk_paths_omit_redundant_trailing_slashes() -> TestResult<()> {
     let services = services()?;
     for (service_name, operation_name, expected) in [

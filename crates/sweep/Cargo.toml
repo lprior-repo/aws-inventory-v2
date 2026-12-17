@@ -30,6 +30,7 @@ default = []
 memory-shadow = ["inventory-engine/memory-shadow"]
 
 [dev-dependencies]
+serde.workspace = true
 aws-smithy-runtime-api = { version = "1.22.1", features = ["client", "http-1x"] }
 aws-smithy-types = "1.9.4"
 form_urlencoded = "1.2.2"
