@@ -5,7 +5,10 @@ pub mod iac {
     pub mod cloudformation_resources;
 }
 pub mod ops {
+    pub mod calendar;
+    pub mod eks_lifecycle;
     pub mod quota_value;
+    pub mod service_retirement;
 }
 pub mod release {
     pub mod z01;
