@@ -505,3 +505,4 @@ assessment_aii11/AssessmentAii11.repo-malformed.expect-violation.cfg	12	Invarian
 assessment_aii11/AssessmentAii11.revision-empty.expect-violation.cfg	12	Invariant NotReachedRevisionEmpty is violated.
 assessment_aii11/AssessmentAii11.revision-malformed.expect-violation.cfg	12	Invariant NotReachedRevisionMalformed is violated.
 assessment_aii11/AssessmentAii11.mismatch.expect-violation.cfg	12	Invariant NotReachedMismatch is violated.
+assessment_aii11/AssessmentAii11.path-mismatch.expect-violation.cfg	12	Invariant NotReachedPathMismatch is violated.

@@ -99,7 +99,7 @@ Associate(expected, parsed) ==
   THEN Linked(parsed) ELSE UnknownFor(expected)
 SuccessOutcome(s) == [parser |-> "ok", association |-> Associate(s, s)]
 FailureOutcome(stage) ==
-  [parser |-> "error", reason |-> stage, association |-> NoSource,
+  [parser |-> "error", reason |-> stage, association |-> UnknownFor(seed),
    error |-> CASE stage = "repository" ->
                     IF input.repo = "" THEN "IncompleteRepository" ELSE "InvalidRepository"
                [] stage = "revision" ->
@@ -254,12 +254,18 @@ RejectionNamesAxis ==
 
 \* Valid source metadata => provenance keyed by repository, revision and path.
 \* Invalid or incomplete metadata => rejected as untrusted, with nothing published.
+UnknownAt(result, path) ==
+  /\ result.status = "unknown"
+  /\ result.source = <<"", "", path>>
+  /\ result.kind = "none"
+
 ProvenanceSafety ==
   /\ (comparison # <<>> =>
         /\ Accepted /\ attempt = 2 /\ Len(comparison) = 2
         /\ comparison[1] \in Valid
-        /\ comparison[2] = IF comparison[1] = input THEN Linked(input)
-                           ELSE UnknownFor(comparison[1]))
+        /\ IF comparison[1] = input
+           THEN comparison[2] = Linked(input)
+           ELSE UnknownAt(comparison[2], comparison[1].path))
   /\ (attempt <= 2) => input = seed
   /\ (attempt = 3) => (input \in Failures(seed) /\ DiffCount(input, seed) = 1)
   /\ PreAdmission => (visible = NoSource /\ reason = "none")
@@ -273,7 +279,7 @@ ProvenanceSafety ==
   /\ \A i \in 1..(attempt - 1) : history[i] = SuccessOutcome(seed)
   /\ (Accepted => history[attempt] = SuccessOutcome(input))
   /\ (Rejected => history[attempt] = FailureOutcome(reason)
-                  /\ history[attempt].association = NoSource)
+                  /\ UnknownAt(history[attempt].association, seed.path))
 
 \* Publication is immutable and complete: a visible record is never staging, never a
 \* superseded key, and never observable outside an accepted state.
@@ -317,7 +323,7 @@ ReachedFailure ==
   /\ Len(history) = 3
   /\ history[1] = SuccessOutcome(seed) /\ history[2] = SuccessOutcome(seed)
   /\ history[3] = FailureOutcome(reason)
-  /\ history[3].parser = "error" /\ history[3].association = NoSource
+  /\ history[3].parser = "error" /\ UnknownAt(history[3].association, seed.path)
   /\ visible = NoSource
   /\ input \notin Valid
   /\ DiffCount(input, seed) = 1
@@ -364,8 +370,20 @@ ReachedEdge ==
 ReachedMismatch ==
   /\ Accepted /\ attempt = 2 /\ input.rev = Neighbor64
   /\ visible.source = <<input.repo, Neighbor64, input.path>>
-  /\ comparison = <<[input EXCEPT !.rev = Sha64], UnknownFor(input)>>
+  /\ Len(comparison) = 2
+  /\ comparison[1] = [input EXCEPT !.rev = Sha64]
+  /\ UnknownAt(comparison[2], input.path)
   /\ history[2].parser = "ok"
+
+ReachedPathMismatch ==
+  /\ Accepted /\ attempt = 2 /\ input.path = "main.tf"
+  /\ Len(comparison) = 2
+  /\ comparison[1] = [input EXCEPT !.path = LowerPath]
+  /\ comparison[2].status = "unknown"
+  /\ comparison[2].source = <<"", "", "infra/stack.yaml">>
+  /\ comparison[2].kind = "none"
+  /\ visible.source[3] = "main.tf"
+NotReachedPathMismatch == ~ReachedPathMismatch
 NotReachedMismatch == ~ReachedMismatch
 NotReachedHappy == ~ReachedHappy
 NotReachedFailure == ~ReachedFailure
