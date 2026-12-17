@@ -21,6 +21,7 @@ pub mod evidence {
     pub mod view;
 }
 pub mod finance {
+    pub mod attribution_coverage;
     pub mod bill;
     pub mod charge_category;
     pub mod commitment_charge;
