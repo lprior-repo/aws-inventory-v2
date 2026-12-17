@@ -7,7 +7,7 @@ use std::path::Path;
 use std::process::{Command, ExitCode, Stdio};
 
 use rustix::fd::OwnedFd;
-use rustix::fs::{AtFlags, FileType, Mode, OFlags, mkdirat, openat, statat};
+use rustix::fs::{AtFlags, FileType, Mode, OFlags, linkat, mkdirat, openat, statat, unlinkat};
 use rustix::io::Errno;
 use sha1::Sha1;
 use sha2::{Digest, Sha256};
@@ -338,6 +338,53 @@ fn input(
     }
 }
 
+fn install_input(
+    dir: &OwnedFd,
+    name: &str,
+    write: impl FnOnce(&mut File) -> io::Result<()>,
+) -> Result<()> {
+    let nonce = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)?
+        .as_nanos();
+    let staged = format!(".catalog-input-{}-{nonce}.tmp", std::process::id());
+    mkdirat(dir, staged.as_str(), Mode::RWXU)?;
+    let install = openat(dir, staged.as_str(), DIR_FLAGS, Mode::empty())
+        .map_err(Box::<dyn Error>::from)
+        .and_then(|staging| write_staged_input(&staging, dir, name, write));
+    let cleanup = unlinkat(dir, staged.as_str(), AtFlags::REMOVEDIR);
+    finish_install(install, cleanup)
+}
+
+fn write_staged_input(
+    staging: &OwnedFd,
+    destination: &OwnedFd,
+    name: &str,
+    write: impl FnOnce(&mut File) -> io::Result<()>,
+) -> Result<()> {
+    const PAYLOAD: &str = "input";
+    let flags = OFlags::CREATE | OFlags::EXCL | OFlags::NOFOLLOW | OFlags::WRONLY | OFlags::CLOEXEC;
+    let mode = Mode::RUSR | Mode::WUSR | Mode::RGRP | Mode::ROTH;
+    let mut file = File::from(openat(staging, PAYLOAD, flags, mode)?);
+    let install = (|| -> Result<()> {
+        write(&mut file)?;
+        file.sync_all()?;
+        linkat(staging, PAYLOAD, destination, name, AtFlags::empty())?;
+        Ok(())
+    })();
+    finish_install(install, unlinkat(staging, PAYLOAD, AtFlags::empty()))
+}
+
+fn finish_install(install: Result<()>, cleanup: std::result::Result<(), Errno>) -> Result<()> {
+    match (install, cleanup) {
+        (Ok(()), Ok(())) => Ok(()),
+        (Err(cause), Ok(())) => Err(cause),
+        (Ok(()), Err(cleanup)) => Err(cleanup.into()),
+        (Err(cause), Err(cleanup)) => Err(invalid(format!(
+            "{cause}; could not remove catalog staging entry: {cleanup}"
+        ))),
+    }
+}
+
 fn prepare(revision: &str, tree: &str, op: Operation) -> Result<()> {
     let root = rustix::fs::open(".", DIR_FLAGS, Mode::empty())?;
     let entries = reviewed_entries(tree, revision, &root, op)?;
@@ -361,10 +408,7 @@ fn prepare(revision: &str, tree: &str, op: Operation) -> Result<()> {
     for (path, data) in pending {
         let (dir, name) =
             open_parent(&root, &path, true)?.ok_or_else(|| invalid("Missing parent"))?;
-        let flags =
-            OFlags::CREATE | OFlags::EXCL | OFlags::NOFOLLOW | OFlags::WRONLY | OFlags::CLOEXEC;
-        let mode = Mode::RUSR | Mode::WUSR | Mode::RGRP | Mode::ROTH;
-        File::from(openat(&dir, name, flags, mode)?).write_all(&data)?;
+        install_input(&dir, name, |file| file.write_all(&data))?;
     }
     writeln!(
         io::stdout().lock(),
@@ -397,6 +441,52 @@ mod local_check_tests {
         fn drop(&mut self) {
             let _ = fs::remove_dir_all(&self.0);
         }
+    }
+
+    #[test]
+    fn failed_catalog_write_never_installs_partial_input() -> Result<()> {
+        let work = Fixture::new()?;
+        let root = rustix::fs::open(&work.0, DIR_FLAGS, Mode::empty())?;
+        let result = install_input(&root, "input", |file| {
+            file.write_all(b"partial")?;
+            Err(io::Error::other("injected write failure"))
+        });
+        assert!(result.is_err());
+        assert!(read_local(&root, "input", 32)?.is_none());
+        assert_eq!(fs::read_dir(&work.0)?.count(), 0);
+        install_input(&root, "input", |file| file.write_all(b"complete"))?;
+        assert!(install_input(&root, "input", |file| file.write_all(b"replacement")).is_err());
+        assert_eq!(fs::read(work.0.join("input"))?, b"complete");
+        assert_eq!(fs::read_dir(&work.0)?.count(), 1);
+        Ok(())
+    }
+
+    #[test]
+    fn concurrent_catalog_publication_has_one_complete_winner() -> Result<()> {
+        let work = Fixture::new()?;
+        let root = rustix::fs::open(&work.0, DIR_FLAGS, Mode::empty())?;
+        let barrier = std::sync::Barrier::new(2);
+        let first = b"complete first";
+        let second = b"complete second";
+        let (one, two) = std::thread::scope(|scope| {
+            let one = scope.spawn(|| {
+                barrier.wait();
+                install_input(&root, "input", |file| file.write_all(first)).is_ok()
+            });
+            let two = scope.spawn(|| {
+                barrier.wait();
+                install_input(&root, "input", |file| file.write_all(second)).is_ok()
+            });
+            (one.join().ok(), two.join().ok())
+        });
+        let expected: &[u8] = match (one, two) {
+            (Some(true), Some(false)) => first,
+            (Some(false), Some(true)) => second,
+            _ => return Err(invalid("Expected exactly one publisher")),
+        };
+        assert_eq!(fs::read(work.0.join("input"))?, expected);
+        assert_eq!(fs::read_dir(&work.0)?.count(), 1);
+        Ok(())
     }
 
     #[test]
