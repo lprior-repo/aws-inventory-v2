@@ -4,6 +4,7 @@ pub mod iac {
     pub mod cdk_assembly;
     pub mod cloudformation_resources;
 }
+pub mod evidence;
 pub mod ops {
     pub mod calendar;
     pub mod eks_lifecycle;

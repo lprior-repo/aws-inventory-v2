@@ -93,19 +93,10 @@ impl Selection {
     /// Whether `entry` runs. Opt-in operations run when their module is named explicitly,
     /// or when `--include` adds them to the module selection.
     pub fn selects(&self, entry: &OpEntry) -> bool {
-        let module = normalise_module(&module_of(entry));
-        let listed = self
-            .services
-            .as_ref()
-            .is_none_or(|list| list.contains(&module));
-        if !is_opt_in(entry) {
-            return listed;
+        match &self.services {
+            None => self.include_list_resources || !is_opt_in(entry),
+            Some(services) => services.contains(&normalise_module(&module_of(entry))),
         }
-        let named = self
-            .services
-            .as_ref()
-            .is_some_and(|list| list.contains(&module));
-        named || (self.include_list_resources && listed)
     }
 }
 
@@ -122,6 +113,15 @@ fn is_discovery(entry: &OpEntry) -> bool {
 
 fn is_identity(entry: &OpEntry) -> bool {
     entry.meta.service_endpoint_prefix == "sts" && entry.meta.operation == "GetCallerIdentity"
+}
+
+fn selected_plain_operations<'a>(
+    ops: &'a [&'static OpEntry],
+    selection: &'a Selection,
+) -> impl Iterator<Item = &'static OpEntry> + 'a {
+    ops.iter()
+        .copied()
+        .filter(|e| !is_discovery(e) && !is_identity(e) && selection.selects(e))
 }
 
 /// Aborts the listed tasks when dropped. Used on every exit path of `collect`,
@@ -209,11 +209,7 @@ pub async fn collect(
     }
     let _guard = AbortOnDrop(handles);
 
-    let plain: Vec<&'static OpEntry> = ops
-        .iter()
-        .copied()
-        .filter(|e| !is_discovery(e) && !is_identity(e) && selection.selects(e))
-        .collect();
+    let plain: Vec<&'static OpEntry> = selected_plain_operations(ops, selection).collect();
     let no_shards = Plan::default();
     for entry in plain
         .iter()
@@ -446,6 +442,69 @@ fn join_error(e: tokio::task::JoinError) -> Error {
     ))
 }
 
+#[cfg(kani)]
+mod kani_proofs {
+    use super::*;
+
+    #[kani::proof]
+    #[kani::unwind(64)]
+    fn default_operations_are_exactly_the_ordinary_registry_entries() {
+        let index: usize = kani::any();
+        let Some(&entry) = fastpath::ops::ALL.get(index) else {
+            kani::cover!(index == fastpath::ops::ALL.len());
+            return;
+        };
+        let key = (entry.meta.service_endpoint_prefix, entry.meta.operation);
+        let ordinary = !matches!(
+            key,
+            ("sts", "GetCallerIdentity")
+                | ("ec2", "DescribeRegions")
+                | ("resource-explorer-2", "ListResources")
+        );
+        let selection = Selection::default();
+        let entries = [entry];
+        let mut selected = selected_plain_operations(&entries, &selection);
+        let first = selected.next();
+        assert_eq!(first.is_some(), ordinary);
+        if let Some(operation) = first {
+            assert!(std::ptr::eq(operation, entry));
+        }
+        assert!(selected.next().is_none());
+        kani::cover!(ordinary);
+        kani::cover!(key == ("resource-explorer-2", "ListResources"));
+        kani::cover!(key == ("sts", "GetCallerIdentity"));
+        kani::cover!(key == ("ec2", "DescribeRegions"));
+    }
+
+    #[kani::proof]
+    #[kani::unwind(128)]
+    fn adjacent_service_selection_requires_an_exact_match() {
+        let adjacent: bool = kani::any();
+        let name = if adjacent {
+            "resourceexplorer2x"
+        } else {
+            "resourceexplorer2"
+        };
+        let selection = Selection {
+            services: Some(vec![name.to_owned()]),
+            include_list_resources: adjacent,
+        };
+        let index: usize = kani::any();
+        let Some(&entry) = fastpath::ops::ALL.get(index) else {
+            return;
+        };
+        if entry.meta.service_endpoint_prefix != "resource-explorer-2" {
+            return;
+        }
+        let selected = selected_plain_operations(&[entry], &selection)
+            .next()
+            .is_some();
+        assert_eq!(selected, !adjacent);
+        kani::cover!(adjacent && !selected);
+        kani::cover!(selected && entry.meta.operation == "ListViews");
+        kani::cover!(selected && entry.meta.operation == "ListResources");
+    }
+}
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -503,6 +562,35 @@ mod tests {
             .iter()
             .find(|e| e.meta.operation == operation)
             .expect("registry operation")
+    }
+
+    #[test]
+    fn default_requests_keep_registry_order_and_exclude_only_special_operations() {
+        let selection = Selection::default();
+        let key =
+            |entry: &'static OpEntry| (entry.meta.service_endpoint_prefix, entry.meta.operation);
+        let expected = fastpath::ops::ALL.iter().copied().map(key).filter(|pair| {
+            !matches!(
+                pair,
+                &("sts", "GetCallerIdentity")
+                    | &("ec2", "DescribeRegions")
+                    | &("resource-explorer-2", "ListResources")
+            )
+        });
+        assert!(
+            selected_plain_operations(fastpath::ops::ALL, &selection)
+                .map(key)
+                .eq(expected)
+        );
+        let adjacent = Selection {
+            services: Some(vec!["resourceexplorer2x".to_owned()]),
+            include_list_resources: true,
+        };
+        assert!(
+            selected_plain_operations(fastpath::ops::ALL, &adjacent)
+                .next()
+                .is_none()
+        );
     }
 
     #[test]
