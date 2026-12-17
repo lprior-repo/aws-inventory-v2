@@ -7,10 +7,12 @@ mod queries;
 mod records;
 mod scan;
 mod snapshot;
+mod sweep_evidence;
 #[cfg(test)]
 mod tests;
 
 pub use scan::{ParentLink, RecordRef, Revision, SnapshotGeneration};
+pub use sweep_evidence::{ScopedObservation, SweepMetadata};
 
 use crate::error::StoreError;
 use crate::model::*;

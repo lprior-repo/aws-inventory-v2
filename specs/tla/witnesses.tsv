@@ -1,4 +1,7 @@
 # Configuration	TLC exit	Expected first diagnostic (excluding Error:)
+assessment_ais09/AssessmentAis09.edge.expect-violation.cfg	12	Invariant NotReachedEdge is violated.
+assessment_ais09/AssessmentAis09.failure.expect-violation.cfg	12	Invariant NotReachedFailure is violated.
+assessment_ais09/AssessmentAis09.happy.expect-violation.cfg	12	Invariant NotReachedHappy is violated.
 assessment_air01/TemplateParse.edge.expect-violation.cfg	12	Invariant NotReachedEdge is violated.
 assessment_air01/TemplateParse.failure.expect-violation.cfg	12	Invariant NotReachedFailure is violated.
 assessment_air01/TemplateParse.happy.expect-violation.cfg	12	Invariant NotReachedHappy is violated.

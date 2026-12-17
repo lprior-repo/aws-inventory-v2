@@ -423,7 +423,7 @@ fn age(now: i64, observed: i64) -> u64 {
     now.saturating_sub(observed).max(0).unsigned_abs()
 }
 
-fn outcome(value: &str) -> Result<ScopeOutcome, StoreError> {
+pub(crate) fn outcome(value: &str) -> Result<ScopeOutcome, StoreError> {
     match value {
         "complete" => Ok(ScopeOutcome::Complete),
         "partial" => Ok(ScopeOutcome::Partial),
