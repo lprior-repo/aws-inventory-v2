@@ -23,7 +23,7 @@ pub enum SectionKind {
 }
 
 impl SectionKind {
-    fn from_byte(value: u8) -> Result<Self, DirectoryError> {
+    pub(super) fn from_byte(value: u8) -> Result<Self, DirectoryError> {
         match value {
             0 => Ok(Self::Identity),
             1 => Ok(Self::Sweep),
@@ -50,7 +50,7 @@ impl SectionKind {
         }
     }
 
-    const fn bit(self) -> u8 {
+    pub(super) const fn bit(self) -> u8 {
         1_u8 << self.byte()
     }
 }
@@ -297,6 +297,10 @@ impl SectionDirectory {
             u64::try_from(directory.encoded_length()).map_err(|_| DirectoryError::SizeLimit)?;
         directory.validate_ranges(encoded_length)?;
         Ok(directory)
+    }
+
+    pub(super) fn file_length(&self) -> u64 {
+        self.file_length
     }
 
     pub fn required_bitmap(&self) -> u8 {

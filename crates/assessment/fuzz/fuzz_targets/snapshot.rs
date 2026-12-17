@@ -2,10 +2,11 @@
 #![forbid(unsafe_code)]
 
 use inventory_assessment::snapshot::{
-    s01::{DirectoryError, SectionDirectory},
+    s01::{DirectoryError, SectionDirectory, SectionKind},
     s02::{MAX_SWEEP_CODEC_BYTES, SweepCodecError, SweepSnapshot},
     s03::ObservationHistory,
     s06::AuthoritySnapshot,
+    s07::{FrameValidationError, ValidatedSnapshot, read_section},
 };
 use libfuzzer_sys::fuzz_target;
 use sha2::{Digest, Sha256};
@@ -14,12 +15,25 @@ fn directory(input: &[u8]) {
     let Some((&length, rest)) = input.split_first() else {
         return;
     };
-    let Some((header, payload)) = rest.split_at_checked(usize::from(length)) else {
+    let (length, rest) = if length == 0 {
+        let Some((prefix, payload)) = rest.split_first_chunk::<2>() else {
+            return;
+        };
+        (usize::from(u16::from_be_bytes(*prefix)), payload)
+    } else {
+        (usize::from(length), rest)
+    };
+    let Some((header, payload)) = rest.split_at_checked(length) else {
         return;
     };
     let Ok(size) = u64::try_from(payload.len()) else {
         return;
     };
+    if let Ok(section) = read_section(rest, length, SectionKind::Identity) {
+        assert_eq!(section.frame.kind, SectionKind::Identity);
+        let digest: [u8; 32] = Sha256::digest(section.bytes).into();
+        assert_eq!(section.frame.digest, digest);
+    }
     let Ok(value) = SectionDirectory::decode(header, size) else {
         return;
     };
@@ -32,6 +46,10 @@ fn directory(input: &[u8]) {
             .as_ref(),
         Some(&value)
     );
+    let mut expected_result = Ok(());
+    if value.required_bitmap() & 0x80 != 0 {
+        expected_result = Err(FrameValidationError::RequiredUnknown);
+    }
     for frame in value.frames() {
         let range = usize::try_from(frame.offset)
             .ok()
@@ -49,7 +67,19 @@ fn directory(input: &[u8]) {
                 assert_eq!(verified.map(|section| section.bytes), Ok(bytes));
             } else {
                 assert_eq!(verified, Err(DirectoryError::DigestMismatch));
+                if expected_result.is_ok() {
+                    expected_result = Err(FrameValidationError::DigestMismatch);
+                }
             }
+        }
+    }
+    let result = ValidatedSnapshot::validate(&value, payload);
+    assert_eq!(result.as_ref().map(|_| ()).map_err(|e| *e), expected_result);
+    if let Ok(snapshot) = result {
+        assert_eq!(snapshot.sections().count(), value.frames().len());
+        assert_eq!(snapshot.bytes(), payload);
+        if let Some((_, truncated)) = payload.split_last() {
+            assert!(ValidatedSnapshot::validate(&value, truncated).is_err());
         }
     }
 }
