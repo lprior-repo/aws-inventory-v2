@@ -330,3 +330,6 @@ fn path(base: &str, bucket: Option<&str>, target: String) -> Result<String, Enco
     path.push_str(&target);
     Ok(path)
 }
+
+#[cfg(test)]
+mod tests;
