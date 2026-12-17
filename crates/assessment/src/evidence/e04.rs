@@ -1,0 +1,765 @@
+use inventory_core::{
+    inventory::{
+        EpochMillis, MAX_TAG_KEY_CHARS, MAX_TAG_VALUE_CHARS, ResourceKey, ScopeKey, ScopeOutcome,
+        TagCoverage, TagObservation, TagSource,
+    },
+    record::{FieldId, RecordRead, ValueRef},
+};
+use thiserror::Error;
+
+mod decision;
+
+pub const MAX_INPUT_RESOURCES: usize = 100_000;
+pub const MAX_INPUT_EXCLUSIONS: usize = 100_000;
+pub const MAX_INPUT_SCOPES: usize = 4_096;
+pub const MAX_REASON_COUNTS: usize =
+    MAX_INPUT_RESOURCES + 2 * MAX_INPUT_EXCLUSIONS + MAX_INPUT_SCOPES + 14;
+pub const MAX_SUPPRESSION_ALLOWANCES: usize = 32;
+pub const MAX_TAGS_PER_RESOURCE: usize = 100;
+pub const MAX_AGE_WINDOW_MS: u64 = 31_536_000_000;
+pub const DEFAULT_MINIMUM_AGE_MS: u64 = 86_400_000;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ResourceEligibility {
+    Eligible,
+    Default,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct AgePolicy {
+    minimum_age_ms: u64,
+}
+
+impl AgePolicy {
+    pub fn new(minimum_age_ms: u64) -> Result<Self, IntakeError> {
+        if minimum_age_ms > MAX_AGE_WINDOW_MS {
+            return Err(IntakeError::InvalidAgePolicy);
+        }
+        Ok(Self { minimum_age_ms })
+    }
+
+    pub fn minimum_age_ms(self) -> u64 {
+        self.minimum_age_ms
+    }
+}
+
+impl Default for AgePolicy {
+    fn default() -> Self {
+        Self {
+            minimum_age_ms: DEFAULT_MINIMUM_AGE_MS,
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct AgeEvidence {
+    pub created_at_ms: Option<i64>,
+    pub evaluated_at_ms: i64,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum HoldReason {
+    MissingTimestamp,
+    InvalidTimestamp,
+    ClockBeforeCreation,
+    WithinGracePeriod,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum AgeDecision {
+    Eligible {
+        created_at_ms: i64,
+        evaluated_at_ms: i64,
+    },
+    Held {
+        reason: HoldReason,
+    },
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct SuppressionAllowance<'a> {
+    pub tag_key: &'a str,
+    pub tag_value: &'a str,
+    pub reason: &'a str,
+    pub expires_at_ms: Option<i64>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum TagEvidence<'a> {
+    NotApplicable,
+    Unobserved,
+    Observed(&'a TagObservation),
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ResourceInput<'a> {
+    pub key: &'a ResourceKey,
+    pub eligibility: ResourceEligibility,
+    pub age: AgeEvidence,
+    pub source_scope: &'a ScopeKey,
+    pub tags: TagEvidence<'a>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ScopeEvidence<'a> {
+    pub scope: &'a ScopeKey,
+    pub outcome: ScopeOutcome,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Finding<'a> {
+    pub key: &'a ResourceKey,
+    pub eligibility: ResourceEligibility,
+    pub status: FindingStatus,
+    pub source_scope: &'a ScopeKey,
+    pub tag_source: Option<TagSource>,
+    pub reason: FindingReason<'a>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum FindingStatus {
+    SelectedEligible,
+    SelectedDefault,
+    Held,
+    Suppressed,
+    Unknown,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum FindingReason<'a> {
+    None,
+    Age(HoldReason),
+    Suppression(&'a str),
+    SuppressionExpired,
+    Scope(ScopeOutcome),
+    MissingScope,
+    ConflictingScope,
+    PartialTags,
+    UnobservedTags,
+    ScopeMismatch,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ExcludedResource<'a> {
+    pub key: &'a ResourceKey,
+    pub reason: &'a str,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ExclusionFinding<'a> {
+    pub key: &'a ResourceKey,
+    pub eligibility: ResourceEligibility,
+    pub source_scope: &'a ScopeKey,
+    pub scope_status: ScopeStatus,
+    pub tag_source: Option<TagSource>,
+    pub reason: &'a str,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ScopeStatus {
+    Complete,
+    Unknown(ScopeOutcome),
+    Missing,
+    Conflicting,
+    Mismatch,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ScopeFinding<'a> {
+    pub scope: &'a ScopeKey,
+    pub status: ScopeStatus,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct IntakePlan<'a> {
+    findings: Vec<Finding<'a>>,
+    exclusions: Vec<ExclusionFinding<'a>>,
+    scopes: Vec<ScopeFinding<'a>>,
+    reason_counts: Vec<ReasonCount<'a>>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub enum ReasonCategory {
+    Age,
+    Suppression,
+    SuppressionExpiry,
+    Exclusion,
+    TagEvidence,
+    Scope,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ReasonCount<'a> {
+    pub category: ReasonCategory,
+    pub reason: &'a str,
+    pub count: usize,
+}
+
+impl<'a> IntakePlan<'a> {
+    pub fn findings(&self) -> &[Finding<'a>] {
+        &self.findings
+    }
+    pub fn exclusions(&self) -> &[ExclusionFinding<'a>] {
+        &self.exclusions
+    }
+    pub fn scopes(&self) -> &[ScopeFinding<'a>] {
+        &self.scopes
+    }
+    pub fn reason_counts(&self) -> &[ReasonCount<'a>] {
+        &self.reason_counts
+    }
+    pub fn reason_count(&self, reason: &str) -> Option<usize> {
+        self.reason_counts
+            .iter()
+            .filter(|entry| entry.reason == reason)
+            .map(|entry| entry.count)
+            .reduce(usize::saturating_add)
+    }
+
+    pub fn reason_count_by_category(
+        &self,
+        category: ReasonCategory,
+        reason: &str,
+    ) -> Option<usize> {
+        self.reason_counts
+            .iter()
+            .find(|entry| entry.category == category && entry.reason == reason)
+            .map(|entry| entry.count)
+    }
+    pub fn finding_for(&self, key: &ResourceKey) -> Option<&Finding<'a>> {
+        self.findings
+            .binary_search_by(|finding| finding.key.cmp(key))
+            .ok()
+            .and_then(|index| self.findings.get(index))
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Error)]
+pub enum IntakeError {
+    #[error("minimum age policy exceeds its supported bound")]
+    InvalidAgePolicy,
+    #[error("input exceeds a configured resource, exclusion, or scope bound")]
+    InputLimit,
+    #[error("duplicate resource or exclusion input")]
+    DuplicateInput,
+    #[error("exclusion names an unselected resource")]
+    UnknownExclusion,
+    #[error("exclusion reason is empty or too long")]
+    InvalidExclusionReason,
+    #[error("suppression allowlist is malformed")]
+    InvalidSuppression,
+    #[error("duplicate suppression tag pair")]
+    DuplicateSuppression,
+    #[error("suppression allowlist exceeds its configured bound")]
+    SuppressionLimit,
+    #[error("resource tag evidence does not match the resource or exceeds its bound")]
+    InvalidTagEvidence,
+    #[error("intake-plan allocation failed")]
+    Allocation,
+}
+
+pub fn check_age(policy: AgePolicy, evidence: AgeEvidence) -> AgeDecision {
+    match (
+        decision::classify_age(
+            policy.minimum_age_ms,
+            evidence.created_at_ms,
+            evidence.evaluated_at_ms,
+        ),
+        evidence.created_at_ms,
+    ) {
+        (decision::AgeResult::Eligible, Some(created_at_ms)) => AgeDecision::Eligible {
+            created_at_ms,
+            evaluated_at_ms: evidence.evaluated_at_ms,
+        },
+        (decision::AgeResult::Eligible, None) | (decision::AgeResult::MissingTimestamp, _) => {
+            AgeDecision::Held {
+                reason: HoldReason::MissingTimestamp,
+            }
+        }
+        (decision::AgeResult::InvalidTimestamp, _) => AgeDecision::Held {
+            reason: HoldReason::InvalidTimestamp,
+        },
+        (decision::AgeResult::ClockBeforeCreation, _) => AgeDecision::Held {
+            reason: HoldReason::ClockBeforeCreation,
+        },
+        (decision::AgeResult::WithinGracePeriod, _) => AgeDecision::Held {
+            reason: HoldReason::WithinGracePeriod,
+        },
+    }
+}
+
+pub fn compile_intake<'a>(
+    policy: AgePolicy,
+    resources: &[ResourceInput<'a>],
+    exclusions: &[ExcludedResource<'a>],
+    suppressions: &[SuppressionAllowance<'a>],
+    scopes: &[ScopeEvidence<'a>],
+) -> Result<IntakePlan<'a>, IntakeError> {
+    let (sorted_resources, sorted_exclusions, sorted_scopes) =
+        validate_inputs(policy, resources, exclusions, suppressions, scopes)?;
+    let scope_findings = collect_scope_findings(&sorted_scopes)?;
+    let mut exclusion_findings = Vec::new();
+    exclusion_findings
+        .try_reserve_exact(sorted_exclusions.len())
+        .map_err(|_| IntakeError::Allocation)?;
+    for exclusion in &sorted_exclusions {
+        let Some(resource_index) = sorted_resources
+            .binary_search_by(|resource| resource.key.cmp(exclusion.key))
+            .ok()
+        else {
+            return Err(IntakeError::UnknownExclusion);
+        };
+        let Some(resource) = sorted_resources.get(resource_index) else {
+            return Err(IntakeError::UnknownExclusion);
+        };
+        exclusion_findings.push(ExclusionFinding {
+            key: exclusion.key,
+            eligibility: resource.eligibility,
+            source_scope: resource.source_scope,
+            scope_status: scope_status(scope_outcome(resource, &scope_findings)),
+            tag_source: match resource.tags {
+                TagEvidence::Observed(observation) => Some(observation.source()),
+                TagEvidence::NotApplicable | TagEvidence::Unobserved => None,
+            },
+            reason: exclusion.reason,
+        });
+    }
+    let mut findings = Vec::new();
+    findings
+        .try_reserve_exact(resources.len())
+        .map_err(|_| IntakeError::Allocation)?;
+    for resource in sorted_resources {
+        if sorted_exclusions
+            .binary_search_by(|excluded| excluded.key.cmp(resource.key))
+            .is_ok()
+        {
+            continue;
+        }
+        let (status, reason) = match scope_outcome(resource, &scope_findings) {
+            ScopeResult::Missing => (FindingStatus::Unknown, FindingReason::MissingScope),
+            ScopeResult::Conflicting => (FindingStatus::Unknown, FindingReason::ConflictingScope),
+            ScopeResult::Mismatch => (FindingStatus::Unknown, FindingReason::ScopeMismatch),
+            ScopeResult::Outcome(ScopeOutcome::Complete) => {
+                evaluate_resource(policy, resource, suppressions)
+            }
+            ScopeResult::Outcome(outcome) => {
+                (FindingStatus::Unknown, FindingReason::Scope(outcome))
+            }
+        };
+        findings.push(Finding {
+            key: resource.key,
+            eligibility: resource.eligibility,
+            status,
+            source_scope: resource.source_scope,
+            tag_source: match resource.tags {
+                TagEvidence::Observed(observation) => Some(observation.source()),
+                TagEvidence::NotApplicable | TagEvidence::Unobserved => None,
+            },
+            reason,
+        });
+    }
+    let reason_counts = count_reasons(&findings, &exclusion_findings, &scope_findings)?;
+    Ok(IntakePlan {
+        findings,
+        exclusions: exclusion_findings,
+        scopes: scope_findings,
+        reason_counts,
+    })
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum ScopeResult {
+    Missing,
+    Conflicting,
+    Mismatch,
+    Outcome(ScopeOutcome),
+}
+
+fn evaluate_resource<'a>(
+    policy: AgePolicy,
+    resource: &ResourceInput<'a>,
+    suppressions: &[SuppressionAllowance<'a>],
+) -> (FindingStatus, FindingReason<'a>) {
+    if let AgeDecision::Held { reason } = check_age(policy, resource.age) {
+        return (FindingStatus::Held, FindingReason::Age(reason));
+    }
+    let observation = match resource.tags {
+        TagEvidence::NotApplicable => {
+            if suppressions.iter().any(|allowance| {
+                allowance
+                    .expires_at_ms
+                    .is_none_or(|expiry| resource.age.evaluated_at_ms < expiry)
+            }) {
+                return (FindingStatus::Unknown, FindingReason::UnobservedTags);
+            }
+            return selected_status(resource.eligibility);
+        }
+        TagEvidence::Unobserved => {
+            return (FindingStatus::Unknown, FindingReason::UnobservedTags);
+        }
+        TagEvidence::Observed(observation) => observation,
+    };
+    match observation.coverage() {
+        TagCoverage::Complete => {
+            match matching_suppression(observation, suppressions, resource.age.evaluated_at_ms) {
+                SuppressionMatch::Active(reason) => (
+                    FindingStatus::Suppressed,
+                    FindingReason::Suppression(reason),
+                ),
+                SuppressionMatch::Expired => (
+                    selected_status(resource.eligibility).0,
+                    FindingReason::SuppressionExpired,
+                ),
+                SuppressionMatch::None => selected_status(resource.eligibility),
+            }
+        }
+        TagCoverage::Partial | TagCoverage::Failed => {
+            (FindingStatus::Unknown, FindingReason::PartialTags)
+        }
+        TagCoverage::Unobserved => (FindingStatus::Unknown, FindingReason::UnobservedTags),
+    }
+}
+
+fn selected_status(eligibility: ResourceEligibility) -> (FindingStatus, FindingReason<'static>) {
+    let status = match eligibility {
+        ResourceEligibility::Eligible => FindingStatus::SelectedEligible,
+        ResourceEligibility::Default => FindingStatus::SelectedDefault,
+    };
+    (status, FindingReason::None)
+}
+
+enum SuppressionMatch<'a> {
+    None,
+    Active(&'a str),
+    Expired,
+}
+
+fn matching_suppression<'a>(
+    observation: &TagObservation,
+    suppressions: &[SuppressionAllowance<'a>],
+    evaluated_at_ms: i64,
+) -> SuppressionMatch<'a> {
+    let mut active: Option<&SuppressionAllowance<'a>> = None;
+    let mut expired = false;
+    for allowance in suppressions {
+        let matches = observation
+            .tags()
+            .binary_search_by(|tag| tag.key().cmp(allowance.tag_key))
+            .ok()
+            .and_then(|index| observation.tags().get(index))
+            .is_some_and(|tag| tag.value() == allowance.tag_value);
+        if !matches {
+            continue;
+        }
+        if allowance
+            .expires_at_ms
+            .is_some_and(|expiry| evaluated_at_ms >= expiry)
+        {
+            expired = true;
+        } else if active.is_none_or(|current| {
+            (allowance.tag_key, allowance.tag_value) < (current.tag_key, current.tag_value)
+        }) {
+            active = Some(allowance);
+        }
+    }
+    match active {
+        Some(allowance) => SuppressionMatch::Active(allowance.reason),
+        None if expired => SuppressionMatch::Expired,
+        None => SuppressionMatch::None,
+    }
+}
+
+fn scope_outcome(resource: &ResourceInput<'_>, evidence: &[ScopeFinding<'_>]) -> ScopeResult {
+    let scope = resource.source_scope;
+    if scope.account() != &resource.key.account || scope.region() != &resource.key.region {
+        return ScopeResult::Mismatch;
+    }
+    let Some(finding) = evidence
+        .binary_search_by(|finding| finding.scope.cmp(scope))
+        .ok()
+        .and_then(|index| evidence.get(index))
+    else {
+        return ScopeResult::Missing;
+    };
+    match finding.status {
+        ScopeStatus::Complete => ScopeResult::Outcome(ScopeOutcome::Complete),
+        ScopeStatus::Unknown(outcome) => ScopeResult::Outcome(outcome),
+        ScopeStatus::Conflicting => ScopeResult::Conflicting,
+        ScopeStatus::Missing => ScopeResult::Missing,
+        ScopeStatus::Mismatch => ScopeResult::Mismatch,
+    }
+}
+
+fn scope_status(result: ScopeResult) -> ScopeStatus {
+    match result {
+        ScopeResult::Missing => ScopeStatus::Missing,
+        ScopeResult::Conflicting => ScopeStatus::Conflicting,
+        ScopeResult::Mismatch => ScopeStatus::Mismatch,
+        ScopeResult::Outcome(ScopeOutcome::Complete) => ScopeStatus::Complete,
+        ScopeResult::Outcome(outcome) => ScopeStatus::Unknown(outcome),
+    }
+}
+
+fn collect_scope_findings<'a>(
+    evidence: &[&ScopeEvidence<'a>],
+) -> Result<Vec<ScopeFinding<'a>>, IntakeError> {
+    let mut findings = Vec::new();
+    findings
+        .try_reserve_exact(evidence.len())
+        .map_err(|_| IntakeError::Allocation)?;
+    for group in evidence.chunk_by(|left, right| left.scope == right.scope) {
+        let Some((entry, rest)) = group.split_first() else {
+            continue;
+        };
+        let outcome = entry.outcome;
+        let conflicting = rest.iter().any(|next| next.outcome != outcome);
+        let status = if conflicting {
+            ScopeStatus::Conflicting
+        } else if outcome == ScopeOutcome::Complete {
+            ScopeStatus::Complete
+        } else {
+            ScopeStatus::Unknown(outcome)
+        };
+        findings.push(ScopeFinding {
+            scope: entry.scope,
+            status,
+        });
+    }
+    Ok(findings)
+}
+
+fn count_reasons<'a>(
+    findings: &[Finding<'a>],
+    exclusions: &[ExclusionFinding<'a>],
+    scopes: &[ScopeFinding<'a>],
+) -> Result<Vec<ReasonCount<'a>>, IntakeError> {
+    let capacity = findings
+        .len()
+        .checked_add(
+            exclusions
+                .len()
+                .checked_mul(2)
+                .ok_or(IntakeError::InputLimit)?,
+        )
+        .and_then(|count| count.checked_add(scopes.len()))
+        .ok_or(IntakeError::InputLimit)?
+        .min(MAX_REASON_COUNTS);
+    let mut counts = Vec::new();
+    counts
+        .try_reserve_exact(capacity)
+        .map_err(|_| IntakeError::Allocation)?;
+    for finding in findings {
+        let (category, reason) = match finding.reason {
+            FindingReason::None => continue,
+            FindingReason::Age(HoldReason::MissingTimestamp) => {
+                (ReasonCategory::Age, "missing_timestamp")
+            }
+            FindingReason::Age(HoldReason::InvalidTimestamp) => {
+                (ReasonCategory::Age, "invalid_timestamp")
+            }
+            FindingReason::Age(HoldReason::ClockBeforeCreation) => {
+                (ReasonCategory::Age, "clock_before_creation")
+            }
+            FindingReason::Age(HoldReason::WithinGracePeriod) => {
+                (ReasonCategory::Age, "within_grace_period")
+            }
+            FindingReason::Suppression(reason) => (ReasonCategory::Suppression, reason),
+            FindingReason::SuppressionExpired => {
+                (ReasonCategory::SuppressionExpiry, "suppression_expired")
+            }
+            FindingReason::Scope(_) | FindingReason::ConflictingScope => continue,
+            FindingReason::MissingScope => (ReasonCategory::Scope, "scope_missing"),
+            FindingReason::PartialTags => (ReasonCategory::TagEvidence, "tag_evidence_incomplete"),
+            FindingReason::UnobservedTags => {
+                (ReasonCategory::TagEvidence, "tag_evidence_unobserved")
+            }
+            FindingReason::ScopeMismatch => (ReasonCategory::Scope, "scope_mismatch"),
+        };
+        counts.push(ReasonCount {
+            category,
+            reason,
+            count: 1,
+        });
+    }
+    for exclusion in exclusions {
+        counts.push(ReasonCount {
+            category: ReasonCategory::Exclusion,
+            reason: exclusion.reason,
+            count: 1,
+        });
+        if matches!(
+            exclusion.scope_status,
+            ScopeStatus::Missing | ScopeStatus::Mismatch
+        ) {
+            let reason = match exclusion.scope_status {
+                ScopeStatus::Missing => "scope_missing",
+                ScopeStatus::Mismatch => "scope_mismatch",
+                ScopeStatus::Complete | ScopeStatus::Unknown(_) | ScopeStatus::Conflicting => {
+                    continue;
+                }
+            };
+            counts.push(ReasonCount {
+                category: ReasonCategory::Scope,
+                reason,
+                count: 1,
+            });
+        }
+    }
+    for scope in scopes {
+        let reason = match scope.status {
+            ScopeStatus::Complete | ScopeStatus::Missing | ScopeStatus::Mismatch => continue,
+            ScopeStatus::Unknown(ScopeOutcome::Complete) => continue,
+            ScopeStatus::Unknown(ScopeOutcome::Partial) => "scope_partial",
+            ScopeStatus::Unknown(ScopeOutcome::Inaccessible) => "scope_inaccessible",
+            ScopeStatus::Unknown(ScopeOutcome::Unsupported) => "scope_unsupported",
+            ScopeStatus::Unknown(ScopeOutcome::Failed) => "scope_failed",
+            ScopeStatus::Unknown(ScopeOutcome::Unobserved) => "scope_unobserved",
+            ScopeStatus::Conflicting => "scope_conflicting",
+        };
+        counts.push(ReasonCount {
+            category: ReasonCategory::Scope,
+            reason,
+            count: 1,
+        });
+    }
+    counts.sort_unstable_by(|left, right| {
+        (left.category, left.reason).cmp(&(right.category, right.reason))
+    });
+    counts.dedup_by(|next, previous| {
+        if next.category != previous.category || next.reason != previous.reason {
+            return false;
+        }
+        previous.count = previous.count.saturating_add(next.count);
+        true
+    });
+    Ok(counts)
+}
+
+type OrderedInputs<'s, 'a> = (
+    Vec<&'s ResourceInput<'a>>,
+    Vec<&'s ExcludedResource<'a>>,
+    Vec<&'s ScopeEvidence<'a>>,
+);
+
+fn validate_inputs<'s, 'a>(
+    policy: AgePolicy,
+    resources: &'s [ResourceInput<'a>],
+    exclusions: &'s [ExcludedResource<'a>],
+    suppressions: &[SuppressionAllowance<'_>],
+    scopes: &'s [ScopeEvidence<'a>],
+) -> Result<OrderedInputs<'s, 'a>, IntakeError> {
+    if policy.minimum_age_ms > MAX_AGE_WINDOW_MS
+        || resources.len() > MAX_INPUT_RESOURCES
+        || exclusions.len() > MAX_INPUT_EXCLUSIONS
+        || scopes.len() > MAX_INPUT_SCOPES
+    {
+        return Err(IntakeError::InputLimit);
+    }
+    if suppressions.len() > MAX_SUPPRESSION_ALLOWANCES {
+        return Err(IntakeError::SuppressionLimit);
+    }
+    let mut sorted_resources: Vec<&ResourceInput<'_>> = Vec::new();
+    sorted_resources
+        .try_reserve_exact(resources.len())
+        .map_err(|_| IntakeError::Allocation)?;
+    sorted_resources.extend(resources.iter());
+    sorted_resources.sort_unstable_by(|left, right| left.key.cmp(right.key));
+    if sorted_resources
+        .array_windows::<2>()
+        .any(|[left, right]| left.key == right.key)
+    {
+        return Err(IntakeError::DuplicateInput);
+    }
+    for resource in resources {
+        if let TagEvidence::Observed(tags) = resource.tags
+            && (tags.resource() != resource.key || tags.tags().len() > MAX_TAGS_PER_RESOURCE)
+        {
+            return Err(IntakeError::InvalidTagEvidence);
+        }
+    }
+    let mut sorted_exclusions: Vec<&ExcludedResource<'_>> = Vec::new();
+    sorted_exclusions
+        .try_reserve_exact(exclusions.len())
+        .map_err(|_| IntakeError::Allocation)?;
+    sorted_exclusions.extend(exclusions.iter());
+    sorted_exclusions.sort_unstable_by(|left, right| left.key.cmp(right.key));
+    if sorted_exclusions
+        .array_windows::<2>()
+        .any(|[left, right]| left.key == right.key)
+    {
+        return Err(IntakeError::DuplicateInput);
+    }
+    for excluded in exclusions {
+        if excluded.reason.is_empty() || excluded.reason.len() > 256 {
+            return Err(IntakeError::InvalidExclusionReason);
+        }
+        if sorted_resources
+            .binary_search_by(|resource| resource.key.cmp(excluded.key))
+            .is_err()
+        {
+            return Err(IntakeError::UnknownExclusion);
+        }
+    }
+    for (index, allowance) in suppressions.iter().enumerate() {
+        if allowance.tag_key.is_empty()
+            || allowance
+                .tag_key
+                .chars()
+                .take(MAX_TAG_KEY_CHARS + 1)
+                .count()
+                > MAX_TAG_KEY_CHARS
+            || allowance
+                .tag_value
+                .chars()
+                .take(MAX_TAG_VALUE_CHARS + 1)
+                .count()
+                > MAX_TAG_VALUE_CHARS
+            || allowance.reason.is_empty()
+            || allowance.reason.len() > 256
+            || allowance.tag_key.chars().any(char::is_control)
+            || allowance.tag_value.contains('\0')
+            || allowance.expires_at_ms.is_some_and(|expiry| expiry < 0)
+        {
+            return Err(IntakeError::InvalidSuppression);
+        }
+        if suppressions.iter().take(index).any(|previous| {
+            previous.tag_key == allowance.tag_key && previous.tag_value == allowance.tag_value
+        }) {
+            return Err(IntakeError::DuplicateSuppression);
+        }
+    }
+    let mut sorted_scopes: Vec<&ScopeEvidence<'_>> = Vec::new();
+    sorted_scopes
+        .try_reserve_exact(scopes.len())
+        .map_err(|_| IntakeError::Allocation)?;
+    sorted_scopes.extend(scopes.iter());
+    sorted_scopes.sort_unstable_by(|left, right| left.scope.cmp(right.scope));
+    Ok((sorted_resources, sorted_exclusions, sorted_scopes))
+}
+
+pub fn read_creation_time(
+    record: &impl RecordRead,
+    field: FieldId,
+) -> Result<Option<EpochMillis>, IntakeError> {
+    let root = record.root();
+    let Some(value) = root
+        .get_field(field)
+        .map_err(|_| IntakeError::InvalidTagEvidence)?
+    else {
+        return Ok(None);
+    };
+    let ValueRef::Time(timestamp) = value else {
+        return Ok(None);
+    };
+    if timestamp.seconds() < 0 {
+        return Err(IntakeError::InvalidTagEvidence);
+    }
+    let value = timestamp
+        .seconds()
+        .checked_mul(1_000)
+        .and_then(|ms| ms.checked_add(i64::from(timestamp.nanoseconds().div_ceil(1_000_000))))
+        .ok_or(IntakeError::InvalidTagEvidence)?;
+    EpochMillis::new(value)
+        .map(Some)
+        .map_err(|_| IntakeError::InvalidTagEvidence)
+}
