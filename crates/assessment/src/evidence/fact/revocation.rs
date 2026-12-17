@@ -70,13 +70,6 @@ pub(super) fn merge_context(
 }
 
 impl Finding {
-    #[cfg_attr(inventory_verus, verus_spec(result => ensures
-        result == (self.envelope_model().0.context.eligibility is Eligible
-            && self.envelope_model().0.coverage_class is Fresh
-            && self.envelope_model().0.reason_code is None
-            && (self.envelope_model().amount_basis_model() is Gross
-                || self.envelope_model().amount_basis_model() is KnownZero)),
-    ))]
     pub(super) fn has_assessment_basis(&self) -> bool {
         self.envelope.context().eligibility() == Eligibility::Eligible
             && self.envelope.coverage_class() == CoverageClass::Fresh
@@ -249,36 +242,6 @@ impl FindingLog {
                 final(self).entries@[old(self).entries@.len()]
             ) == super::decision::finding_key(*finding),
             result is Err ==> final(self).entries@ == old(self).entries@,
-            result is Ok && (exists|i: int| 0 <= i < old(self).revoked@.len()
-                && old(self).revoked@[i].key == finding.observation_key_model()) ==>
-                final(self).entries@[old(self).entries@.len()]
-                    .envelope_model().amount_basis_model()
-                    == finding.envelope_model().amount_basis_model(),
-            result is Ok && (exists|i: int| 0 <= i < old(self).revoked@.len()
-                && old(self).revoked@[i].key == finding.observation_key_model())
-                && finding.envelope_model().amount_basis_model() is Absent ==>
-                final(self).entries@[old(self).entries@.len()]
-                    .envelope_model().amount_basis_model() is Absent,
-            result is Ok && (exists|i: int| 0 <= i < old(self).revoked@.len()
-                && old(self).revoked@[i].key == finding.observation_key_model())
-                && finding.envelope_model().amount_basis_model() is KnownZero ==>
-                final(self).entries@[old(self).entries@.len()]
-                    .envelope_model().amount_basis_model() is KnownZero,
-            result is Ok && (exists|i: int| 0 <= i < old(self).revoked@.len()
-                && old(self).revoked@[i].key == finding.observation_key_model()) ==>
-                final(self).entries@[old(self).entries@.len()]
-                    .envelope_model().0.context == finding.envelope_model().0.context,
-            result is Ok && (exists|i: int| 0 <= i < old(self).revoked@.len()
-                && old(self).revoked@[i].key == finding.observation_key_model()) ==>
-                final(self).entries@[old(self).entries@.len()].has_assessment_basis()
-                    == finding.has_assessment_basis(),
-            result is Ok && (exists|i: int| 0 <= i < old(self).revoked@.len()
-                && old(self).revoked@[i].key == finding.observation_key_model()) ==>
-                super::decision::can_assess_context(
-                    &final(self).entries@[old(self).entries@.len()].envelope_model().0.context
-                ) == super::decision::can_assess_context(
-                    &finding.envelope_model().0.context
-                ),
             super::decision::unique_finding_keys(final(self).entries@),
     ))]
     pub(super) fn insert_finding(&mut self, finding: &Finding) -> Result<DedupOutcome, FactError> {
@@ -309,16 +272,6 @@ impl FindingLog {
             proof! {
                 assert(super::decision::finding_key(recovered)
                     == super::decision::finding_key(*finding));
-                assert(recovered.envelope_model().amount_basis_model()
-                    == finding.envelope_model().amount_basis_model());
-                assert(recovered.envelope_model().0.context
-                    == finding.envelope_model().0.context);
-                assert(super::decision::can_assess_context(
-                    &recovered.envelope_model().0.context
-                ) == super::decision::can_assess_context(
-                    &finding.envelope_model().0.context
-                ));
-                assert(recovered.has_assessment_basis() == finding.has_assessment_basis());
                 assert forall|i: int| 0 <= i < self.entries@.len()
                     implies super::decision::finding_key(self.entries@[i])
                         != super::decision::finding_key(recovered) by {

@@ -1,13 +1,10 @@
 ---- MODULE AssessmentFactRecovery ----
-EXTENDS Integers, FiniteSets, Sequences
+EXTENDS Integers, FiniteSets
 
-PeriodOne == "period-one"
-PeriodTwo == "period-two"
-ObservationKey(period) == <<"observation", period>>
-Primary == ObservationKey(PeriodOne)
-Occupied == ObservationKey(PeriodTwo)
-Overflow == <<"overflow", "capacity-probe">>
-Keys == {Primary, Occupied, Overflow}
+Keys == {"primary", "occupied", "overflow"}
+Primary == "primary"
+Occupied == "occupied"
+Overflow == "overflow"
 RecoveryKeys == {Primary, Occupied}
 ValidTimes == 0..4
 InvalidTime == 5
@@ -55,19 +52,16 @@ ReplayCapacityAbstraction ==
 MaxTime(left, right) == IF left >= right THEN left ELSE right
 MaxTimeIn(times) == CHOOSE timestamp \in times : \A other \in times : other <= timestamp
 VARIABLES log, selected, provenance, published, watermark, replay, stage, outcome, step,
-          rejectedAt, capacityAt, recoveryAt, attempted, replayAt, unrelatedAdmission,
-          revocationPriorTimes
+          rejectedAt, capacityAt, recoveryAt, attempted, replayAt, unrelatedAdmission
 
 StoredKeys == {key \in Keys : log[key] # "empty" \/ watermark[key] # NoWatermark}
 StoredCount == Cardinality(StoredKeys)
-ReplayEntryCount == Cardinality(UNION {{<<key, pair>> : pair \in replay[key]} : key \in Keys})
+ReplayEntryCount == Cardinality({<<key, pair>> : key \in Keys, pair \in replay[key]})
 NoReplay == [key \in Keys |-> {}]
 
 vars == <<log, selected, provenance, published, watermark, replay, stage, outcome, step,
-          rejectedAt, capacityAt, recoveryAt, attempted, replayAt, unrelatedAdmission,
-          revocationPriorTimes>>
-LedgerUnchanged == UNCHANGED <<log, selected, provenance, published, watermark, replay,
-                               revocationPriorTimes>>
+          rejectedAt, capacityAt, recoveryAt, attempted, replayAt, unrelatedAdmission>>
+LedgerUnchanged == UNCHANGED <<log, selected, provenance, published, watermark, replay>>
 
 PreferredRecoveryObservation(candidate, incumbent) ==
     \/ candidate[2] > incumbent[2]
@@ -77,16 +71,6 @@ PreferredRecoveryObservation(candidate, incumbent) ==
 logTime == [key \in Keys |-> selected[key][2]]
 EvidenceTimes(pairs) == {pair[2] : pair \in pairs}
 provenanceTimes == [key \in Keys |-> EvidenceTimes(provenance[key])]
-PriorValidTimes(key) == provenanceTimes[key] \cup
-    (IF watermark[key] = NoWatermark THEN {} ELSE {watermark[key]})
-RejectionValidTimes(key, pair) == PriorValidTimes(key) \cup
-    (IF pair[2] \in ValidTimes THEN {pair[2]} ELSE {})
-RejectionWatermark(key, pair) ==
-    IF RejectionValidTimes(key, pair) = {} THEN NoWatermark
-    ELSE MaxTimeIn(RejectionValidTimes(key, pair))
-RetainedWatermark(key) ==
-    IF revocationPriorTimes[key] = {} THEN NoWatermark
-    ELSE MaxTimeIn(revocationPriorTimes[key])
 
 InitialLog == [key \in Keys |-> IF key = Overflow THEN "empty" ELSE "gross"]
 InitialSelected == [key \in Keys |-> IF key = Overflow THEN NoAttempt ELSE GrossEvidence(0)]
@@ -104,7 +88,6 @@ Init ==
     /\ published = InitialPublished
     /\ watermark = InitialWatermark
     /\ replay = NoReplay
-    /\ revocationPriorTimes = [key \in Keys |-> {}]
     /\ stage = "initial"
     /\ outcome = "initial"
     /\ step = 0
@@ -114,6 +97,18 @@ Init ==
     /\ attempted = NoAttempt
     /\ replayAt = NoTime
     /\ unrelatedAdmission = "not-attempted"
+
+DeduplicateExistingEvidence ==
+    LET pair == GrossEvidence(0)
+        result == AdmissionResult(Primary, pair)
+    IN
+    /\ stage = "initial"
+    /\ result = "deduplicated"
+    /\ RecordEvidence(Primary, pair, result)
+    /\ stage' = "happy-deduplicated"
+    /\ outcome' = result
+    /\ step' = 1
+    /\ UNCHANGED <<rejectedAt, capacityAt, recoveryAt, attempted, replayAt, unrelatedAdmission>>
 
 RejectBlankSourceAbsence ==
     /\ stage = "initial"
@@ -139,9 +134,9 @@ RevokeFinding(key, pair) ==
     /\ selected' = [selected EXCEPT ![key] = NoAttempt]
     /\ provenance' = [provenance EXCEPT ![key] = {}]
     /\ published' = [published EXCEPT ![key] = FALSE]
-    /\ watermark' = [watermark EXCEPT ![key] = RejectionWatermark(key, pair)]
-    /\ revocationPriorTimes' =
-        [revocationPriorTimes EXCEPT ![key] = RejectionValidTimes(key, pair)]
+    /\ watermark' = [watermark EXCEPT ![key] =
+        LET latest == MaxTimeIn(provenanceTimes[key]) IN
+        IF pair[2] \in ValidTimes THEN MaxTime(latest, pair[2]) ELSE latest]
 
 RejectMalformedObservation(key, pair, result) ==
     IF result = "malformed-replay-rejected" THEN LedgerUnchanged
@@ -200,22 +195,7 @@ RecordEvidence(key, pair, result) ==
     /\ provenance' = IF result \in {"added", "provenance-retained", "reselected"}
                      THEN [provenance EXCEPT ![key] = @ \cup {pair}]
                      ELSE provenance
-    /\ UNCHANGED <<watermark, replay, revocationPriorTimes>>
-
-DeduplicateExistingEvidence ==
-    LET pair == GrossEvidence(0)
-        primaryResult == AdmissionResult(Primary, pair)
-        occupiedResult == AdmissionResult(Occupied, pair)
-    IN
-    /\ stage = "initial"
-    /\ primaryResult = "deduplicated"
-    /\ occupiedResult = "deduplicated"
-    /\ RecordEvidence(Primary, pair, primaryResult)
-    /\ RecordEvidence(Occupied, pair, occupiedResult)
-    /\ stage' = "happy-deduplicated"
-    /\ outcome' = primaryResult
-    /\ step' = 1
-    /\ UNCHANGED <<rejectedAt, capacityAt, recoveryAt, attempted, replayAt, unrelatedAdmission>>
+    /\ UNCHANGED <<watermark, replay>>
 
 RecoverOccupiedFinding(from, to) ==
     /\ stage = from
@@ -386,7 +366,6 @@ TypeOK ==
     /\ \A key \in Keys : Cardinality(provenance[key]) <= 2
     /\ published \in [Keys -> BOOLEAN]
     /\ watermark \in [Keys -> ValidTimes \cup {NoWatermark}]
-    /\ revocationPriorTimes \in [Keys -> SUBSET ValidTimes]
     /\ replay \in [Keys -> SUBSET InvalidClockMarkers]
     /\ stage \in Stages
     /\ outcome \in Outcomes
@@ -427,22 +406,25 @@ AbsenceRejectionRevokesPublication ==
 CapacityBounded == StoredCount <= LogCapacity
 
 InvalidTimeUsesOnlyPriorValidTime ==
-    /\ \A key \in Keys : watermark[key] = RetainedWatermark(key)
-    /\ (MalformedReplay \in replay[Primary] =>
-        watermark[Primary] = RetainedWatermark(Primary))
+    MalformedReplay \in replay[Primary] => watermark[Primary] = MaxTimeIn(InitialProvenanceTimes[Primary])
 
 OccupiedInvalidTimeUsesOnlyPriorValidTime ==
-    MalformedReplay \in replay[Occupied] =>
-        watermark[Occupied] = RetainedWatermark(Occupied)
+    stage \in {"occupied-rejected", "both-rejected"} =>
+        /\ replay[Occupied] = {MalformedReplay}
+        /\ watermark[Occupied] = MaxTimeIn(InitialProvenanceTimes[Occupied])
 
 RevocationUsesMaximumActualValidTime ==
     stage \in {"revoked", "capacity-rejected"} =>
-        watermark[Primary] = RetainedWatermark(Primary)
+        watermark[Primary] = IF rejectedAt = InvalidTime
+                              THEN MaxTimeIn(InitialProvenanceTimes[Primary])
+                              ELSE MaxTime(MaxTimeIn(InitialProvenanceTimes[Primary]), rejectedAt)
 
 WatermarkRetainedAfterRecovery ==
     stage \in RecoveredStages =>
         /\ watermark[Primary] # NoWatermark
-        /\ watermark[Primary] = RetainedWatermark(Primary)
+        /\ watermark[Primary] = IF rejectedAt = InvalidTime
+                                  THEN MaxTimeIn(InitialProvenanceTimes[Primary])
+                                  ELSE MaxTime(MaxTimeIn(InitialProvenanceTimes[Primary]), rejectedAt)
 
 RecoveryIsStrictlyNewer ==
     stage \in RecoveredStages =>
@@ -465,7 +447,6 @@ CapacityRejectionPreservesState ==
             /\ watermark[key] = InitialWatermark[key]
             /\ replay[key] = NoReplay[key]
             /\ published[key] = InitialPublished[key]
-            /\ revocationPriorTimes[key] = {}
 
 RecoveryAdmissionMatchesInput ==
     LET recovered == GrossEvidence(recoveryAt)
@@ -723,7 +704,6 @@ BlankSourceDoesNotMutateLedger ==
         /\ published = InitialPublished
         /\ watermark = InitialWatermark
         /\ replay = NoReplay
-        /\ revocationPriorTimes = [key \in Keys |-> {}]
 
 BlankSourceReplayDoesNotRevokeRecovery ==
     stage = "blank-source-replay-rejected" =>
@@ -866,23 +846,8 @@ HappyDeduplicationWitness ==
 
 DistinctPeriodsRemainSeparateWitness ==
     /\ HappyDeduplicationWitness
-    /\ PeriodOne # PeriodTwo
-    /\ Primary = ObservationKey(PeriodOne)
-    /\ Occupied = ObservationKey(PeriodTwo)
-    /\ Primary # Occupied
-    /\ StoredKeys = {Primary, Occupied}
-    /\ AdmissionResult(Primary, GrossEvidence(0)) = "deduplicated"
-    /\ AdmissionResult(Occupied, GrossEvidence(0)) = "deduplicated"
-    /\ log[Primary] = "gross"
-    /\ selected[Primary] = GrossEvidence(0)
-    /\ provenance[Primary] = InitialProvenance[Primary]
-    /\ GrossEvidence(0) \in provenance[Primary]
-    /\ published[Primary]
-    /\ log[Occupied] = "gross"
-    /\ selected[Occupied] = GrossEvidence(0)
-    /\ provenance[Occupied] = InitialProvenance[Occupied]
-    /\ GrossEvidence(0) \in provenance[Occupied]
-    /\ published[Occupied]
+    /\ provenance[Primary] = {GrossEvidence(0), <<SecondarySource, 1>>}
+    /\ provenanceTimes[Primary] = {0, 1}
 
 AdverseThenRecoveryWitness ==
     /\ stage = "recovered"

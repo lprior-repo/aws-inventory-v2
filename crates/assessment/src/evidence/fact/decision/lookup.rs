@@ -211,7 +211,7 @@ pub(crate) fn new_entries() -> Vec<Finding> {
         final(entries)@ == old(entries)@.update(index as int, finding),
         unique_finding_keys(old(entries)@) ==> unique_finding_keys(final(entries)@),
 ))]
-pub(crate) fn replace_entry(entries: &mut [Finding], index: usize, finding: Finding) {
+pub(crate) fn replace_entry(entries: &mut Vec<Finding>, index: usize, finding: Finding) {
     #[cfg(inventory_verus)]
     proof! {
         preserve_finding_keys(entries@, finding_key(finding), Some(index));
