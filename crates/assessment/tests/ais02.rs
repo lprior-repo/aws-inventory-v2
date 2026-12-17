@@ -478,16 +478,61 @@ fn completed_sweep_rejects_partial_missing_and_unselected_coverage() -> Result<(
 }
 
 #[test]
-fn partition_and_scope_selection_follow_inventory_identifier_rules() -> Result<(), SweepCodecError>
-{
-    let mismatched_partition = identity(
+fn reopening_commercial_sweeps_rejects_isolated_and_sovereign_regions()
+-> Result<(), Box<dyn std::error::Error>> {
+    let selected = identity(
         Partition::Aws,
-        Region::parse("cn-north-1").map_err(|_| SweepCodecError::Invalid)?,
+        Region::parse("eu-west-1")?,
         SweepCompletion::Incomplete,
         1,
         2,
+    )?;
+    let original = SweepSnapshot::new(selected, Vec::new())?;
+    let encoded = original.to_bytes()?;
+    assert_eq!(SweepSnapshot::decode(&encoded)?, original);
+    let field = minicbor::to_vec("eu-west-1")?;
+    let start = encoded
+        .windows(field.len())
+        .position(|w| w == field)
+        .ok_or("region missing from sweep")?;
+    let reopen = |region: &str| -> Result<_, Box<dyn std::error::Error>> {
+        let mut wire = encoded.clone();
+        wire.splice(start..start + field.len(), minicbor::to_vec(region)?);
+        Ok(SweepSnapshot::decode(&wire))
+    };
+    assert_eq!(
+        reopen("eu-central-1")??.identity().regions(),
+        &[Region::parse("eu-central-1")?]
     );
-    assert_eq!(mismatched_partition, Err(SweepCodecError::Invalid));
+    for region in [
+        "eu-isoe-west-1",
+        "eu-isoe-west-2",
+        "eusc-de-east-1",
+        "eusc-de-east-2",
+        "us-gov-west-1",
+    ] {
+        assert_eq!(reopen(region)?, Err(SweepCodecError::Invalid), "{region}");
+    }
+    Ok(())
+}
+
+#[test]
+fn partition_and_scope_selection_follow_inventory_identifier_rules() -> Result<(), SweepCodecError>
+{
+    for region in ["cn-north-1", "eu-isoe-west-1", "eusc-de-east-1"] {
+        let mismatched_partition = identity(
+            Partition::Aws,
+            Region::parse(region).map_err(|_| SweepCodecError::Invalid)?,
+            SweepCompletion::Incomplete,
+            1,
+            2,
+        );
+        assert_eq!(
+            mismatched_partition,
+            Err(SweepCodecError::Invalid),
+            "{region}"
+        );
+    }
     let duplicate_accounts = SweepIdentity::new(SweepIdentityInput {
         partition: Partition::Aws,
         accounts: vec![

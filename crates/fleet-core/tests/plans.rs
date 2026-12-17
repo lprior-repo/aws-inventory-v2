@@ -103,9 +103,43 @@ surprise = true"#,
         )
         .is_err()
     );
-    assert!(FleetPlan::from_toml(br#"version = 2
-targets = []"#, &HOST).is_err());
+    assert!(
+        FleetPlan::from_toml(
+            br#"version = 2
+targets = []"#,
+            &HOST
+        )
+        .is_err()
+    );
     assert!(FleetPlan::from_toml(br#"{"version":1,"targets":[]}"#, &HOST).is_err());
+}
+
+#[test]
+fn commercial_plans_reject_isolated_and_sovereign_regions_in_both_positions() {
+    for region in [
+        "us-gov-west-1",
+        "us-iso-east-1",
+        "us-isob-east-1",
+        "eu-isoe-west-1",
+        "eu-isoe-west-2",
+        "us-isof-south-1",
+        "eusc-de-east-1",
+        "eusc-de-east-2",
+    ] {
+        let mut home = target("111111111111");
+        home.home_region = region.to_owned();
+        assert!(FleetPlan::new(spec(vec![home]), &HOST).is_err(), "{region}");
+        let mut selected = target("111111111111");
+        selected.regions = Some(vec!["eu-west-1".to_owned(), region.to_owned()]);
+        assert!(
+            FleetPlan::new(spec(vec![selected]), &HOST).is_err(),
+            "{region}"
+        );
+    }
+    let mut commercial = target("111111111111");
+    commercial.home_region = "eu-west-1".to_owned();
+    commercial.regions = Some(vec!["eu-west-1".to_owned(), "eu-central-1".to_owned()]);
+    assert!(FleetPlan::new(spec(vec![commercial]), &HOST).is_ok());
 }
 
 #[test]

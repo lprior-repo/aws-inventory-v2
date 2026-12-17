@@ -29,6 +29,8 @@ impl Partition {
                 !region.starts_with("cn-")
                     && !region.starts_with("us-gov-")
                     && !region.starts_with("us-iso")
+                    && !region.starts_with("eu-isoe-")
+                    && !region.starts_with("eusc-")
             }
             Self::AwsCn => region.starts_with("cn-"),
             Self::AwsUsGov => region.starts_with("us-gov-"),
