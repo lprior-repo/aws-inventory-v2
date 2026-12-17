@@ -129,7 +129,10 @@ fn singleton_batches_preserve_usage_across_unknown_only_replay()
     assert_eq!(accepted.line(), &expected_usage);
     assert_eq!(accepted.line().row_number(), 1);
     assert_eq!(accepted.line().line_item_type(), "Usage");
-    assert_eq!(accepted.line().usage_amount().scaled_units(), 20_000_000_000);
+    assert_eq!(
+        accepted.line().usage_amount().scaled_units(),
+        20_000_000_000
+    );
     assert_eq!(accepted.line().amount().scaled_units(), 120_000_000_000);
     assert_eq!(accepted.line().normalized().usage(), "BoxUsage:t3.micro");
     let [replay] = singleton(usage)?;
@@ -568,6 +571,32 @@ const CHARGES: &[(&str, ChargeCategory)] = &[
 ];
 
 #[test]
+fn classification_preserves_charge_polarity_in_both_directions() -> Result<(), Cur2AdapterError> {
+    for (kind, category) in [
+        ("Fee", ChargeCategory::Fee),
+        ("Credit", ChargeCategory::Credit),
+        ("Refund", ChargeCategory::Refund),
+        ("Tax", ChargeCategory::Tax),
+    ] {
+        for (amount, units) in [("-2.125", -21_250_000_000), ("2.125", 21_250_000_000)] {
+            let input = Cur2ExportRow {
+                amount: Some(amount),
+                ..row(kind)
+            };
+            let line = adapt_cur2_row(&input)?;
+            let charge = classify_cur_line(&line);
+            assert_eq!(charge.category(), category, "{kind} {amount}");
+            assert_eq!(
+                charge.line().amount().scaled_units(),
+                units,
+                "{kind} {amount}"
+            );
+        }
+    }
+    Ok(())
+}
+
+#[test]
 fn line_item_vocabulary_is_exact_even_on_long_usage_fields() -> Result<(), Cur2AdapterError> {
     let usage = "x".repeat(4096);
     for &(label, expected) in CHARGES {
@@ -597,13 +626,28 @@ fn line_item_vocabulary_is_exact_even_on_long_usage_fields() -> Result<(), Cur2A
             );
         }
     }
-    for label in [&"x".repeat(129), &"x".repeat(128)] {
+    for label in ["Expense", &"x".repeat(129), &"x".repeat(128)] {
         let line = adapt_cur2_row(&row(label))?;
         assert_eq!(
             classify_cur_line(&line).category(),
             ChargeCategory::Unclassified
         );
     }
+    let rows = [row("Fee"), row("Expense"), row("Credit")];
+    let batch = adapt_cur2_rows(&rows)?;
+    let mut classified = batch.iter().map(classify_cur_line);
+    for (label, category) in [
+        ("Fee", ChargeCategory::Fee),
+        ("Expense", ChargeCategory::Unclassified),
+        ("Credit", ChargeCategory::Credit),
+    ] {
+        let charge = classified.next();
+        assert_eq!(
+            charge.map(|value| (value.line().line_item_type(), value.category())),
+            Some((label, category))
+        );
+    }
+    assert!(classified.next().is_none());
     assert_eq!(
         adapt_cur2_row(&row("Fee\n")).err(),
         Some(Cur2AdapterError::InvalidValue {

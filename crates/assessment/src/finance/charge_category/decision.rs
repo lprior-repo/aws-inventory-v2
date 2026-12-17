@@ -60,6 +60,7 @@ pub fn classify_codes(charge_code: u8, reservation_evidence: u8) -> Category {
 
 macro_rules! charge_types {
     ($($code:literal => $first:literal $(| $alias:literal)*),+ $(,)?) => {
+        #[cfg_attr(inventory_verus, verus_verify)]
         #[cfg_attr(inventory_verus, verus_spec(result => ensures
             (result == 0) == (true $(&& kind@ != $first@ $(&& kind@ != $alias@)*)+),
             $((result == $code) == (kind@ == $first@ $(|| kind@ == $alias@)*)),+
@@ -84,6 +85,7 @@ charge_types! {
     7 => "RIFee" | "SavingsPlanRecurringFee" | "SavingsPlanUpfrontFee" | "CommitmentFee",
 }
 
+#[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures
     (result == Category::Usage) == (kind@ == "Usage"@ || kind@ == "DiscountedUsage"@ || kind@ == "SavingsPlanCoveredUsage"@),
     (result == Category::Credit) == (kind@ == "Credit"@),
