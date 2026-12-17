@@ -489,3 +489,11 @@ assessment_aii02/AssessmentAii02Pages.invalid-region.expect-violation.cfg	12	Inv
 assessment_aii02/AssessmentAii02Pages.interruption.expect-violation.cfg	12	Invariant NotReachedInterruption is violated.
 assessment_aii02/AssessmentAii02Pages.last-page.expect-violation.cfg	12	Invariant NotReachedLastPage is violated.
 assessment_aii02/AssessmentAii02Pages.limit.expect-violation.cfg	12	Invariant NotReachedLimit is violated.
+assessment_aib01/AssessmentAib01.batch.expect-violation.cfg	12	Invariant NotReachedBatchProbe is violated.
+assessment_aib01/AssessmentAib01.edge.expect-violation.cfg	12	Invariant NotReachedEdge is violated.
+assessment_aib01/AssessmentAib01.failure.expect-violation.cfg	12	Invariant NotReachedFailure is violated.
+assessment_aib01/AssessmentAib01.happy.expect-violation.cfg	12	Invariant NotReachedHappy is violated.
+assessment_aip01/AssessmentAip01.edge.expect-violation.cfg	12	Invariant NotReachedEdge is violated.
+assessment_aip01/AssessmentAip01.failure.expect-violation.cfg	12	Invariant NotReachedFailure is violated.
+assessment_aip01/AssessmentAip01.negative-failure.expect-violation.cfg	12	Invariant NotReachedNegativeFailure is violated.
+assessment_aip01/AssessmentAip01.happy.expect-violation.cfg	12	Invariant NotReachedHappy is violated.
