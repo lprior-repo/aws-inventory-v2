@@ -3,6 +3,8 @@ use thiserror::Error;
 
 mod decision;
 
+pub(super) const MAX_TEMPLATE_BYTES: usize = 1_048_576;
+
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub struct LogicalId(String);
 
@@ -73,6 +75,8 @@ pub struct CfnDeclaration {
 
 #[derive(Clone, Debug, PartialEq, Eq, Error)]
 pub enum TemplateError {
+    #[error("template exceeds the input or declaration budget")]
+    LimitExceeded,
     #[error("template JSON is malformed")]
     MalformedJson,
     #[error("template root is not a JSON object")]
@@ -90,17 +94,27 @@ pub enum TemplateError {
 }
 
 pub fn parse_template(bytes: &[u8]) -> Result<Box<[CfnDeclaration]>, TemplateError> {
-    let root: Value = serde_json::from_slice(bytes).map_err(|_| TemplateError::MalformedJson)?;
+    parse_with_budget(bytes, 4096)
+}
+
+pub(super) fn parse_with_budget(
+    bytes: &[u8],
+    remaining: usize,
+) -> Result<Box<[CfnDeclaration]>, TemplateError> {
+    if bytes.len() > MAX_TEMPLATE_BYTES {
+        return Err(TemplateError::LimitExceeded);
+    }
+    let root = super::evidence_json::decode(bytes).map_err(|_| TemplateError::MalformedJson)?;
     let object = root.as_object().ok_or(TemplateError::NotObject)?;
     let resources = object.get("Resources").and_then(Value::as_object);
     if !decision::resources_map_admissible(resources.is_some()) {
         return Err(TemplateError::MissingOrInvalidResources);
     }
-    declarations(
-        resources
-            .ok_or(TemplateError::MissingOrInvalidResources)?
-            .iter(),
-    )
+    let resources = resources.ok_or(TemplateError::MissingOrInvalidResources)?;
+    if resources.len() > remaining.min(4096) {
+        return Err(TemplateError::LimitExceeded);
+    }
+    declarations(resources.iter())
 }
 
 fn declarations<'a>(
@@ -113,6 +127,16 @@ fn declarations<'a>(
 }
 
 fn type_segments(value: &str) -> (bool, bool) {
+    if let Some(name) = value.strip_prefix("Custom::") {
+        return (
+            true,
+            !name.is_empty()
+                && name.len() <= 60
+                && name
+                    .bytes()
+                    .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'@' | b'-')),
+        );
+    }
     let mut bytes = value.bytes();
     let mut separated = false;
     let mut in_segment = false;
@@ -147,7 +171,7 @@ fn declaration_for(raw_id: &str, value: &Value) -> Result<CfnDeclaration, Templa
     declaration_from_fields(raw_id, raw_type, physical_id)
 }
 
-fn declaration_from_fields(
+pub(super) fn declaration_from_fields(
     raw_id: &str,
     raw_type: &str,
     physical_id: Option<&str>,
