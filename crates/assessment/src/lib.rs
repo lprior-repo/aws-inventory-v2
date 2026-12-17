@@ -3,6 +3,7 @@
 
 pub mod evidence {
     pub mod fact;
+    pub mod meter;
 }
 pub mod finance {
     pub mod cur_line;

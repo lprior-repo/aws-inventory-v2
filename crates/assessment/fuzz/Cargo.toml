@@ -39,6 +39,13 @@ doc = false
 bench = false
 
 [[bin]]
+name = "meter"
+path = "fuzz_targets/meter.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
 name = "ownership"
 path = "fuzz_targets/ownership.rs"
 test = false
