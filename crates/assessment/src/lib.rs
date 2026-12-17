@@ -1,5 +1,8 @@
 #![forbid(unsafe_code)]
 
+pub mod evidence {
+    pub mod meter;
+}
 pub mod ops {
     pub mod quota_value;
 }

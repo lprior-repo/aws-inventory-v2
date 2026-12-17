@@ -23,6 +23,13 @@ doc = false
 bench = false
 
 [[bin]]
+name = "meter"
+path = "fuzz_targets/meter.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
 name = "tags"
 path = "fuzz_targets/tags.rs"
 test = false
