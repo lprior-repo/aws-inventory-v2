@@ -3,6 +3,7 @@
 
 use inventory_assessment::snapshot::{
     s01::{DirectoryError, SectionDirectory},
+    s03::ObservationHistory,
     s06::AuthoritySnapshot,
 };
 use libfuzzer_sys::fuzz_target;
@@ -57,6 +58,11 @@ fuzz_target!(|data: &[u8]| {
         return;
     }
     directory(data);
+    if let Ok(history) = ObservationHistory::decode(data) {
+        let mut bytes = Vec::new();
+        assert_eq!(history.encode(&mut bytes), Ok(()));
+        assert_eq!(ObservationHistory::decode(&bytes), Ok(history));
+    }
     if let Ok(authority) = AuthoritySnapshot::decode(data) {
         let bytes = authority.encode();
         assert_eq!(

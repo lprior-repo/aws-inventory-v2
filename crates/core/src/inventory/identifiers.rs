@@ -14,6 +14,10 @@ macro_rules! identifier {
                 Ok(Self(Arc::from(value)))
             }
 
+            pub fn is_valid(value: &str) -> bool {
+                $validate(value)
+            }
+
             pub fn as_str(&self) -> &str {
                 &self.0
             }
@@ -48,6 +52,10 @@ impl Region {
             return Ok(Self::Global);
         }
         RegionId::parse(value).map(Self::Regional)
+    }
+
+    pub fn is_valid(value: &str) -> bool {
+        value == "global" || regional(value)
     }
 
     pub fn as_str(&self) -> &str {
