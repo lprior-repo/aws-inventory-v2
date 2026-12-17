@@ -4,6 +4,7 @@
 use inventory_assessment::iac::cdk_assembly::{
     ArtifactFile, declared_stacks, parse_cloud_assembly,
 };
+use inventory_assessment::iac::cdk_declarations::{AssemblyCoverage, extract_declarations};
 use inventory_assessment::iac::cloudformation_resources::{PhysicalId, parse_template};
 use libfuzzer_sys::fuzz_target;
 use serde_json::Value;
@@ -18,6 +19,25 @@ fuzz_target!(|data: &[u8]| {
     }];
     if let Ok(records) = parse_cloud_assembly(data, &files) {
         let declared = declared_stacks(data, &files);
+        let report = extract_declarations(data, &files);
+        assert!(report.is_ok());
+        if let Ok(report) = report {
+            assert_eq!(report.stacks().len(), records.len());
+            assert_eq!(
+                report.coverage() == AssemblyCoverage::Complete,
+                declared.is_ok()
+            );
+            let expected = records
+                .iter()
+                .filter_map(|record| record.as_ref().ok())
+                .map(|stack| stack.artifact_id.as_str());
+            assert!(
+                report
+                    .declarations()
+                    .map(|entry| entry.artifact_id)
+                    .eq(expected)
+            );
+        }
         assert_eq!(declared.is_ok(), records.iter().all(Result::is_ok));
         if let Ok(stacks) = declared {
             assert_eq!(stacks.len(), records.len());
@@ -34,7 +54,52 @@ fuzz_target!(|data: &[u8]| {
             }
         }
     }
-    let Ok(items) = parse_template(data) else {
+    let manifest = br#"{"artifacts":{"Z":{"type":"aws:cloudformation:stack","properties":{"templateFile":"a.json"}},"M":{"type":"aws:cloudformation:stack","properties":{"templateFile":"m.json"}},"A":{"type":"aws:cloudformation:stack","properties":{"templateFile":"a.json"}}}}"#;
+    let mixed = [
+        files[0],
+        ArtifactFile {
+            path: "m.json",
+            bytes: data,
+        },
+    ];
+    let Ok(report) = extract_declarations(manifest, &mixed) else {
+        unreachable!("bounded three-stack assembly must yield a report");
+    };
+    let [first, middle, last] = report.stacks() else {
+        unreachable!("every stack must be identifiable");
+    };
+    assert_eq!(
+        (
+            first.artifact_id(),
+            middle.artifact_id(),
+            last.artifact_id()
+        ),
+        ("Z", "M", "A")
+    );
+    let parsed = parse_template(data);
+    assert_eq!(
+        report.coverage() == AssemblyCoverage::Complete,
+        parsed.is_ok()
+    );
+    let mut visible = report.declarations();
+    assert_eq!(visible.next().map(|row| row.artifact_id), Some("Z"));
+    match &parsed {
+        Ok(items) => {
+            assert_eq!(middle.resources(), Ok(items.as_ref()));
+            for item in items {
+                assert_eq!(
+                    visible.next().map(|row| (row.artifact_id, row.resource)),
+                    Some(("M", item))
+                );
+            }
+        }
+        Err(error) => assert!(
+            matches!(middle.resources(), Err(inventory_assessment::iac::cdk_declarations::DeclarationError::Template(actual)) if actual == error)
+        ),
+    }
+    assert_eq!(visible.next().map(|row| row.artifact_id), Some("A"));
+    assert!(visible.next().is_none());
+    let Ok(items) = parsed else {
         return;
     };
     let source = serde_json::from_slice::<Value>(data);

@@ -2173,6 +2173,7 @@ dependencies = [
  "inventory-read",
  "minicbor",
  "proptest",
+ "serde",
  "serde_json",
  "sha2 0.11.1",
  "sqlx",
