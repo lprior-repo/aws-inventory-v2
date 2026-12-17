@@ -7,9 +7,15 @@ use inventory_assessment::snapshot::s01::{DirectoryError, SectionDirectory, Sect
 use inventory_assessment::snapshot::s05::{
     CodecError, Endpoint, EndpointEvidence, ReferenceOutcome, ReferenceSection, ResolutionStatus,
 };
-use inventory_assessment::snapshot::s06::{AuthoritySnapshot, RecordOutcome};
+use inventory_assessment::snapshot::s06;
+use inventory_assessment::snapshot::s06::{AuthoritySnapshot, RecordOutcome, ResourceScope};
 use inventory_core::inventory::EdgeSource;
 use std::error::Error;
+
+#[path = "../../test_support/census.rs"]
+mod census;
+#[path = "authority/coverage.rs"]
+mod coverage;
 
 type TestResult = Result<(), Box<dyn Error>>;
 const KEYS: &[&str] = &["evidence-a", "evidence-b"];
@@ -19,10 +25,16 @@ enum InvalidAuthority {
     Partial,
     MissingSection,
     MissingScope,
-    MissingCandidateMember,
-    DuplicateMember,
-    Stale,
-    NoCompletedSweep,
+    MissingResourceCensus,
+    DuplicateResourceScope,
+    InvalidScopeIndex,
+    InvalidRetirementHistory,
+    StaleRetirementEvidence,
+    MismatchedCompleteGeneration,
+    StaleLiveObservation,
+    SingleMissLiveObservation,
+    FailedLatestSweep,
+    MissingSelectedPrefix,
     RetiredTarget,
     ZeroGeneration,
     ZeroAuthorityGeneration,
@@ -30,29 +42,164 @@ enum InvalidAuthority {
 }
 
 impl InvalidAuthority {
-    fn snapshot(&self, entry_count: usize) -> Result<Option<AuthoritySnapshot>, CodecError> {
+    fn snapshot(&self, entry_count: usize) -> Result<Option<AuthoritySnapshot<'static>>, CodecError> {
         let mut authority = complete_authority(entry_count)?;
-        let [scope] = authority.scopes.as_mut_slice() else {
-            return Err(CodecError::Resolution);
-        };
         match self {
-            Self::Partial => scope.outcome = RecordOutcome::Partial,
+            Self::Partial => {
+                let latest = latest_sweep(&mut authority, 0)?;
+                latest.outcome = RecordOutcome::Partial;
+                latest.authority_complete = false;
+            }
             Self::MissingSection => return Ok(None),
-            Self::MissingScope => authority.scopes.clear(),
-            Self::MissingCandidateMember => scope.members.retain(|&member| member != 2),
-            Self::DuplicateMember => scope.members = vec![0, 1, 1],
-            Self::Stale => scope.generation = 8,
-            Self::NoCompletedSweep => scope.completed_sweep_ids.clear(),
-            Self::RetiredTarget => authority.retirement_members.push(1),
-            Self::ZeroGeneration => scope.generation = 0,
-            Self::ZeroAuthorityGeneration => scope.authority_generation = 0,
+            Self::MissingScope => {
+                authority.scopes.clear();
+                authority.retirement_members.clear();
+            }
+            Self::MissingResourceCensus => {
+                authority.retirement_members.retain(|row| row.resource != 2);
+            }
+            Self::DuplicateResourceScope => {
+                let duplicate = authority
+                    .retirement_members
+                    .first()
+                    .cloned()
+                    .ok_or(CodecError::Resolution)?;
+                authority.retirement_members.push(duplicate);
+            }
+            Self::InvalidScopeIndex => {
+                authority
+                    .retirement_members
+                    .first_mut()
+                    .ok_or(CodecError::Resolution)?
+                    .scope = 1;
+            }
+            Self::InvalidRetirementHistory => {
+                retire_resource(&mut authority, 1)?;
+                let row = authority
+                    .retirement_members
+                    .iter_mut()
+                    .find(|row| row.resource == 1)
+                    .ok_or(CodecError::Resolution)?;
+                row.evidence.completed_sweeps = vec!["miss2", "miss2"];
+            }
+            Self::MismatchedCompleteGeneration => {
+                latest_sweep(&mut authority, 0)?.authority_generation = 8;
+            }
+            Self::StaleRetirementEvidence => {
+                retire_resource(&mut authority, 1)?;
+                let row = authority
+                    .retirement_members
+                    .iter_mut()
+                    .find(|row| row.resource == 1)
+                    .ok_or(CodecError::Resolution)?;
+                row.evidence.completed_sweeps = vec!["miss1", "seen"];
+            }
+            Self::StaleLiveObservation => {
+                let row = authority
+                    .retirement_members
+                    .first_mut()
+                    .ok_or(CodecError::Resolution)?;
+                row.evidence.observed_sweep = "seen";
+            }
+            Self::SingleMissLiveObservation => {
+                let row = authority
+                    .retirement_members
+                    .first_mut()
+                    .ok_or(CodecError::Resolution)?;
+                row.evidence = s06::SweepEvidence {
+                    observed_sweep: "seen",
+                    completed_sweeps: vec!["miss1"],
+                    missing_complete: 1,
+                };
+            }
+            Self::FailedLatestSweep => {
+                let latest = latest_sweep(&mut authority, 0)?;
+                latest.outcome = RecordOutcome::Failed;
+                latest.authority_complete = false;
+                latest.selected_prefixes.clear();
+                latest.generation = 8;
+                latest.authority_generation = 7;
+            }
+            Self::MissingSelectedPrefix => {
+                let latest = latest_sweep(&mut authority, 0)?;
+                latest.authority_complete = false;
+                latest.selected_prefixes.clear();
+            }
+            Self::RetiredTarget => retire_resource(&mut authority, 1)?,
+            Self::ZeroGeneration => {
+                let latest = latest_sweep(&mut authority, 0)?;
+                latest.authority_complete = false;
+                latest.generation = 0;
+            }
+            Self::ZeroAuthorityGeneration => {
+                let latest = latest_sweep(&mut authority, 0)?;
+                latest.authority_complete = false;
+                latest.authority_generation = 0;
+            }
             Self::ZeroGenerations => {
-                scope.generation = 0;
-                scope.authority_generation = 0;
+                let latest = latest_sweep(&mut authority, 0)?;
+                latest.authority_complete = false;
+                latest.generation = 0;
+                latest.authority_generation = 0;
             }
         }
         Ok(Some(authority))
     }
+}
+
+fn latest_sweep<'a>(
+    authority: &'a mut AuthoritySnapshot<'static>,
+    scope_index: usize,
+) -> Result<&'a mut s06::SweepOutcome<'static>, CodecError> {
+    authority
+        .scopes
+        .get_mut(scope_index)
+        .and_then(|scope| scope.sweeps.last_mut())
+        .ok_or(CodecError::Resolution)
+}
+
+fn live_resource(resource: u32, scope: u32) -> ResourceScope<'static> {
+    ResourceScope {
+        scope,
+        resource,
+        last_seen: 1,
+        evidence: s06::SweepEvidence {
+            observed_sweep: "miss2",
+            completed_sweeps: Vec::new(),
+            missing_complete: 0,
+        },
+        edge_retirement: None,
+        parent_identity: None,
+    }
+}
+
+fn retired_resource(resource: u32, scope: u32) -> ResourceScope<'static> {
+    ResourceScope {
+        scope,
+        resource,
+        last_seen: 1,
+        evidence: s06::SweepEvidence {
+            observed_sweep: "seen",
+            completed_sweeps: vec!["miss1", "miss2"],
+            missing_complete: 2,
+        },
+        edge_retirement: None,
+        parent_identity: None,
+    }
+}
+
+fn retire_resource(
+    authority: &mut AuthoritySnapshot<'static>,
+    resource: u32,
+) -> Result<(), CodecError> {
+    let row = authority
+        .retirement_members
+        .iter_mut()
+        .find(|row| row.resource == resource)
+        .ok_or(CodecError::Resolution)?;
+    let scope = row.scope;
+    *row = retired_resource(resource, scope);
+    Ok(())
 }
 
 #[test]
@@ -84,16 +231,41 @@ fn reload_requires_complete_current_authority_and_replays_the_traceable_edge() -
         InvalidAuthority::Partial,
         InvalidAuthority::MissingSection,
         InvalidAuthority::MissingScope,
-        InvalidAuthority::MissingCandidateMember,
-        InvalidAuthority::DuplicateMember,
-        InvalidAuthority::Stale,
-        InvalidAuthority::NoCompletedSweep,
+        InvalidAuthority::MissingResourceCensus,
+        InvalidAuthority::DuplicateResourceScope,
+        InvalidAuthority::InvalidScopeIndex,
+        InvalidAuthority::InvalidRetirementHistory,
+        InvalidAuthority::StaleRetirementEvidence,
+        InvalidAuthority::MismatchedCompleteGeneration,
+        InvalidAuthority::StaleLiveObservation,
+        InvalidAuthority::SingleMissLiveObservation,
+        InvalidAuthority::FailedLatestSweep,
+        InvalidAuthority::MissingSelectedPrefix,
         InvalidAuthority::RetiredTarget,
         InvalidAuthority::ZeroGeneration,
         InvalidAuthority::ZeroAuthorityGeneration,
         InvalidAuthority::ZeroGenerations,
     ] {
         let authority = case.snapshot(entries.len())?;
+        if matches!(
+            case,
+            InvalidAuthority::DuplicateResourceScope
+                | InvalidAuthority::InvalidScopeIndex
+                | InvalidAuthority::InvalidRetirementHistory
+                | InvalidAuthority::StaleRetirementEvidence
+                | InvalidAuthority::MismatchedCompleteGeneration
+        ) {
+            assert!(
+                authority
+                    .as_ref()
+                    .ok_or("structural case lacks authority")?
+                    .encode()
+                    .is_err(),
+                "{case:?} passed s06 structural validation"
+            );
+            assert_traceable_edge(&pins.reload(&directory, &file, &entries)?)?;
+            continue;
+        }
         let (invalid_directory, invalid_file) =
             committed_snapshot_with_authority(&entries, &grants, 1, &edges, authority.as_ref())?;
         for kind in [SectionKind::Records, SectionKind::Edges] {
@@ -121,12 +293,12 @@ fn reload_requires_complete_current_authority_and_replays_the_traceable_edge() -
 }
 
 #[test]
-fn mixed_scope_generations_with_matching_authority_preserve_the_traceable_edge() -> TestResult {
+fn mixed_scope_generations_with_retired_competitor_preserve_the_traceable_edge() -> TestResult {
     let source = observation("i-source", "source-value")?;
     let target = observation("i-target", "i-field-value")?;
     let subnet = observation_for_endpoint(
         Endpoint::new(ACCOUNT, REGION, OTHER_KIND, "subnet-other")?,
-        &reference_with_value("not-i-field-value")?,
+        &reference()?,
     )?;
     let entries = [&source, &target, &subnet].map(|obs| endpoint_evidence(obs, &[]));
     let edges = resolved_claim_bytes()?;
@@ -136,78 +308,168 @@ fn mixed_scope_generations_with_matching_authority_preserve_the_traceable_edge()
         EdgeSource::ReviewedRule,
         &reference()?,
     )?];
-    let authority = mixed_generation_authority(entries.len())?;
+    let mut authority = mixed_generation_authority(entries.len())?;
+    retire_resource(&mut authority, 2)?;
     let [first, second] = authority.scopes.as_slice() else {
         return Err("expected two authority scopes".into());
     };
-    assert_eq!((first.generation, first.authority_generation), (7, 7));
-    assert_eq!((second.generation, second.authority_generation), (8, 8));
+    assert_eq!(
+        first
+            .sweeps
+            .last()
+            .map(|sweep| (sweep.generation, sweep.authority_generation)),
+        Some((7, 7))
+    );
+    assert_eq!(
+        second
+            .sweeps
+            .last()
+            .map(|sweep| (sweep.generation, sweep.authority_generation)),
+        Some((8, 8))
+    );
     let (directory, file) =
         committed_snapshot_with_authority(&entries, &grants, 1, &edges, Some(&authority))?;
     let pins = SnapshotPins::new(&directory)?;
     assert_traceable_edge(&pins.reload(&directory, &file, &entries)?)?;
 
+    let mut advanced = authority.clone();
+    let mut newest = latest_sweep(&mut advanced, 1)?.clone();
+    newest.sweep_id = "after-retirement";
+    newest.sequence = 4;
+    advanced.scopes.get_mut(1).ok_or(CodecError::Resolution)?.sweeps.push(newest);
+    advanced.retirement_members.iter_mut()
+        .find(|row| row.resource == 1)
+        .ok_or("missing live target")?
+        .evidence.observed_sweep = "after-retirement";
+    assert_mixed_authority_accepts(&entries, &edges, &advanced)?;
+
     for scope_index in 0..authority.scopes.len() {
         for (zero_generation, zero_authority_generation) in
             [(true, false), (false, true), (true, true)]
         {
-            let mut zeroed = authority.clone();
-            let scope = zeroed
-                .scopes
-                .get_mut(scope_index)
-                .ok_or("missing authority scope")?;
+            let mut zeroed = advanced.clone();
+            let latest = latest_sweep(&mut zeroed, scope_index)?;
+            latest.authority_complete = false;
             if zero_generation {
-                scope.generation = 0;
+                latest.generation = 0;
             }
             if zero_authority_generation {
-                scope.authority_generation = 0;
+                latest.authority_generation = 0;
             }
             assert_mixed_authority_rejected(&entries, &edges, &zeroed)?;
         }
     }
 
-    let mut prefixed = authority.clone();
-    prefixed
-        .scopes
-        .get_mut(1)
-        .ok_or("missing second authority scope")?
-        .selected_prefixes
-        .push("i-".to_owned());
-    assert_mixed_authority_rejected(&entries, &edges, &prefixed)?;
+    let mut missing_prefix = advanced.clone();
+    let latest = latest_sweep(&mut missing_prefix, 1)?;
+    latest.authority_complete = false;
+    latest.selected_prefixes.clear();
+    assert_mixed_authority_rejected(&entries, &edges, &missing_prefix)?;
 
-    let mut retired = authority.clone();
-    retired.retirement_members.push(1);
-    assert_mixed_authority_rejected(&entries, &edges, &retired)?;
+    let mut retired_endpoint = authority.clone();
+    retire_resource(&mut retired_endpoint, 1)?;
+    assert_mixed_authority_rejected(&entries, &edges, &retired_endpoint)?;
 
-    let mut stale = authority;
-    stale
-        .scopes
-        .get_mut(1)
-        .ok_or("missing second authority scope")?
-        .authority_generation = 7;
-    assert_mixed_authority_rejected(&entries, &edges, &stale)
+    let retired = authority
+        .retirement_members
+        .iter()
+        .find(|row| row.resource == 2)
+        .ok_or("missing retired competitor scope")?;
+    assert_eq!(retired.scope, 1);
+    assert_eq!(retired.evidence.observed_sweep, "seen");
+    assert_eq!(retired.evidence.completed_sweeps, ["miss1", "miss2"]);
+    assert_eq!(retired.evidence.missing_complete, 2);
+
+    let mut live_competitor = authority.clone();
+    let competitor = live_competitor
+        .retirement_members
+        .iter_mut()
+        .find(|row| row.resource == 2)
+        .ok_or("missing competitor census row")?;
+    *competitor = live_resource(2, competitor.scope);
+    assert_eq!((competitor.scope, competitor.evidence.missing_complete), (1, 0));
+    assert_mixed_authority_rejected(&entries, &edges, &live_competitor)?;
+
+    let mut stale = authority.clone();
+    let source_row = stale
+        .retirement_members
+        .iter_mut()
+        .find(|row| row.resource == 0)
+        .ok_or("missing source census row")?;
+    source_row.evidence.observed_sweep = "seen";
+    assert_mixed_authority_rejected(&entries, &edges, &stale)?;
+
+    let mut retired_and_live = authority.clone();
+    retired_and_live
+        .retirement_members
+        .push(live_resource(2, 0));
+    assert_mixed_authority_rejected(&entries, &edges, &retired_and_live)?;
+
+    let mut single_miss = authority.clone();
+    let target_row = single_miss
+        .retirement_members
+        .iter_mut()
+        .find(|row| row.resource == 1)
+        .ok_or("missing target census row")?;
+    target_row.evidence = s06::SweepEvidence {
+        observed_sweep: "seen",
+        completed_sweeps: vec!["miss1"],
+        missing_complete: 1,
+    };
+    assert_mixed_authority_rejected(&entries, &edges, &single_miss)?;
+
+    let mut stale_generation = advanced;
+    let latest = latest_sweep(&mut stale_generation, 1)?;
+    latest.authority_complete = false;
+    latest.authority_generation = 7;
+    assert_mixed_authority_rejected(&entries, &edges, &stale_generation)
 }
 
-fn mixed_generation_authority(entry_count: usize) -> Result<AuthoritySnapshot, CodecError> {
+const SECOND_SCOPE_KEY: &[u8] =
+    b"\0\0\0\x0c123456789012\0\0\0\x06global\0\0\0\x02s3\0\0\0\x04List\0";
+
+fn mixed_generation_authority(
+    entry_count: usize,
+) -> Result<AuthoritySnapshot<'static>, CodecError> {
     if entry_count < 2 {
         return Err(CodecError::Resolution);
     }
+    let resource_count = u32::try_from(entry_count).map_err(|_| CodecError::Bound)?;
     let mut authority = complete_authority(entry_count)?;
     let mut second = authority
         .scopes
         .first()
         .cloned()
         .ok_or(CodecError::Resolution)?;
-    let split = u32::try_from(entry_count / 2).map_err(|_| CodecError::Bound)?;
-    let first = authority.scopes.first_mut().ok_or(CodecError::Resolution)?;
-    first.members = (0..split).collect();
-    second.members = (split..authority.resource_count).collect();
-    second.generation = 8;
-    second.authority_generation = 8;
-    second.observed_sweep_ids = vec![[0x22; 16]];
-    second.completed_sweep_ids = vec![[0x22; 16]];
+    second.key = SECOND_SCOPE_KEY;
+    for sweep in &mut second.sweeps {
+        sweep.generation = 8;
+        sweep.authority_generation = 8;
+    }
+    let split = resource_count / 2;
+    for row in &mut authority.retirement_members {
+        if row.resource >= split {
+            row.scope = 1;
+        }
+    }
     authority.scopes.push(second);
     Ok(authority)
+}
+
+fn assert_mixed_authority_accepts(
+    entries: &[EndpointEvidence<'_>],
+    edges: &[u8],
+    authority: &AuthoritySnapshot<'static>,
+) -> TestResult {
+    let grants = [wildcard_grant(
+        endpoint("i-source")?,
+        "attached-to",
+        EdgeSource::ReviewedRule,
+        &reference()?,
+    )?];
+    let (directory, file) =
+        committed_snapshot_with_authority(entries, &grants, 1, edges, Some(authority))?;
+    assert_traceable_edge(&SnapshotPins::new(&directory)?.reload(&directory, &file, entries)?)
 }
 
 fn assert_mixed_authority_rejected(
@@ -229,6 +491,9 @@ fn assert_mixed_authority_rejected(
         Err(CodecError::Resolution),
         "invalid mixed-scope authority did not reject resolution"
     );
+    let mut valid = mixed_generation_authority(entries.len())?;
+    retire_resource(&mut valid, 2)?;
+    assert_mixed_authority_accepts(entries, edges, &valid)?;
     Ok(())
 }
 

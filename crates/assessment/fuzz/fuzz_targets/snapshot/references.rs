@@ -4,7 +4,7 @@ use inventory_assessment::snapshot::{
         CodecError, Endpoint, EndpointEvidence, EndpointEvidenceSet, Reference, ReferenceOutcome,
         ReferenceSection,
     },
-    s06::{AuthorityScope, AuthoritySnapshot, RecordOutcome},
+    s06::{self, RecordOutcome},
 };
 use inventory_core::{
     catalog::runtime::RelationTargetMode,
@@ -12,6 +12,9 @@ use inventory_core::{
     record::{Exclusions, ValueRef, scalar_record},
 };
 use sha2::{Digest, Sha256};
+
+#[path = "../../../test_support/census.rs"]
+mod census;
 
 pub(super) fn references(data: &[u8]) {
     if let Ok(outcome) = ReferenceOutcome::decode(data) {
@@ -201,21 +204,7 @@ fn reference_snapshot(
         &mut minicbor::Encoder::new(&mut file),
     )?;
     let records = snapshot_frame(SectionKind::Records, entries.len(), 256, &file)?;
-    let authority = AuthoritySnapshot {
-        resource_count: u32::try_from(entries.len())?,
-        scopes: vec![AuthorityScope {
-            outcome: RecordOutcome::Complete,
-            members: (0..u32::try_from(entries.len())?).collect(),
-            selected_prefixes: Vec::new(),
-            generation: 1,
-            authority_generation: 1,
-            observed_sweep_ids: vec![[1; 16]],
-            completed_sweep_ids: vec![[1; 16]],
-            missing_complete: 0,
-        }],
-        parent_links: Vec::new(),
-        retirement_members: Vec::new(),
-    };
+    let authority = census::complete(u32::try_from(entries.len())?, 1);
     let offset = file.len();
     file.extend_from_slice(&authority.encode()?);
     let authority_frame = snapshot_frame(SectionKind::Authority, 1, offset, &file)?;

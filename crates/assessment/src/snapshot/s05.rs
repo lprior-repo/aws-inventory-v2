@@ -21,6 +21,11 @@ use records::{ScanBudget, write_records};
 mod section;
 mod terms;
 #[cfg(test)]
+use super::s06;
+#[cfg(test)]
+#[path = "../../test_support/census.rs"]
+mod census;
+#[cfg(test)]
 mod tests;
 mod wire;
 pub use section::ReferenceSection;
@@ -187,7 +192,7 @@ impl<'a> EndpointEvidence<'a> {
         }
     }
 
-    fn endpoint(&self) -> Endpoint<'a> {
+    pub fn endpoint(&self) -> Endpoint<'a> {
         Endpoint::from_key(self.observation.key())
     }
 

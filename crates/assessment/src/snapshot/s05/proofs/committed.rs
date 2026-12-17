@@ -1,6 +1,6 @@
 use super::super::super::{
     s01::{SectionCodec, SectionDirectory, SectionFrame, SectionKind},
-    s06::{AuthorityScope, AuthoritySnapshot, RecordOutcome},
+    s06::{AuthoritySnapshot, RecordOutcome},
 };
 use super::{CodecError, EndpointEvidence, EndpointEvidenceSet, ReferenceSection, VERSION};
 use minicbor::Encoder;
@@ -13,24 +13,9 @@ const PAYLOAD_OFFSET: usize = 144;
 
 pub(super) fn current_authority(
     entries: &[EndpointEvidence<'_>],
-) -> Result<AuthoritySnapshot, CodecError> {
+) -> Result<AuthoritySnapshot<'static>, CodecError> {
     let resource_count = u32::try_from(entries.len()).map_err(|_| CodecError::Bound)?;
-    let sweep = [1; 16];
-    Ok(AuthoritySnapshot {
-        resource_count,
-        scopes: vec![AuthorityScope {
-            outcome: RecordOutcome::Complete,
-            members: (0..resource_count).collect(),
-            selected_prefixes: Vec::new(),
-            generation: 1,
-            authority_generation: 1,
-            observed_sweep_ids: vec![sweep],
-            completed_sweep_ids: vec![sweep],
-            missing_complete: 0,
-        }],
-        parent_links: Vec::new(),
-        retirement_members: Vec::new(),
-    })
+    Ok(super::census::complete(resource_count, 1))
 }
 
 pub(super) fn committed_records(

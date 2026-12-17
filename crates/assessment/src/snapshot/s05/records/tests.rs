@@ -1,6 +1,6 @@
 use super::*;
 use crate::snapshot::s01::{SectionCodec, SectionFrame};
-use crate::snapshot::s06::{AuthorityScope, AuthoritySnapshot};
+use crate::snapshot::s05::census;
 use inventory_core::record::{Exclusions, scalar_record};
 use sha2::{Digest, Sha256};
 
@@ -103,21 +103,7 @@ fn snapshot(
     )?;
     let record_count = u32::try_from(entries.len())?;
     let records = frame(SectionKind::Records, record_count, header_size, &file)?;
-    let authority = AuthoritySnapshot {
-        resource_count: record_count,
-        scopes: vec![AuthorityScope {
-            outcome: RecordOutcome::Complete,
-            members: (0..record_count).collect(),
-            selected_prefixes: Vec::new(),
-            generation: 1,
-            authority_generation: 1,
-            observed_sweep_ids: vec![[1; 16]],
-            completed_sweep_ids: vec![[1; 16]],
-            missing_complete: 0,
-        }],
-        parent_links: Vec::new(),
-        retirement_members: Vec::new(),
-    };
+    let authority = census::complete(record_count, 1);
     let offset = file.len();
     file.extend_from_slice(&authority.encode()?);
     let authority = frame(SectionKind::Authority, 1, offset, &file)?;

@@ -18,7 +18,7 @@ limits! {
     pub const MAX_EVIDENCE_KEY_BYTES: usize = 128;
     pub const MAX_SECTION_ENTRIES: usize = 256;
     pub const MAX_PATH_FIELDS: usize = 8;
-    const MAX_SCAN_ROWS: usize = 16_384;
+    pub const MAX_SCAN_ROWS: usize = 16_384;
     pub const STATUS_RESOLVED: u8 = 1;
     pub const STATUS_AMBIGUOUS: u8 = 2;
     pub const STATUS_UNRESOLVED: u8 = 3;
@@ -595,6 +595,57 @@ pub(crate) struct VerifiedEndpoint<'a> {
 #[cfg_attr(inventory_verus, verus_spec(same => ensures same == same_endpoint_key(left, right),))]
 fn endpoint_eq(left: EndpointKey<'_>, right: EndpointKey<'_>) -> bool {
     left.0 == right.0 && left.1 == right.1 && left.2 == right.2 && left.3 == right.3
+}
+
+#[cfg_attr(inventory_verus, verus_spec(live => ensures
+    live.is_some() == (endpoint.0@ == account@
+        && (match parent { Some(key) => same_endpoint_key(endpoint, key), None => true })
+        && (misses == 2 || (misses == 0 && observed@ == latest@))),
+    live == Some(true) ==> misses == 0 && observed@ == latest@,
+    live == Some(false) ==> misses == 2,
+))]
+pub(crate) fn coverage_member(
+    endpoint: EndpointKey<'_>,
+    parent: Option<EndpointKey<'_>>,
+    account: &str,
+    observed: &str,
+    latest: &str,
+    misses: u8,
+) -> Option<bool> {
+    if endpoint.0 != account {
+        return None;
+    }
+    match parent {
+        Some(key) if !endpoint_eq(endpoint, key) => None,
+        _ => sweep_presence(observed, latest, misses),
+    }
+}
+
+#[cfg_attr(inventory_verus, verus_spec(present => ensures
+    present == if misses == 2 { Some(false) }
+        else if misses == 0 && observed@ == latest@ { Some(true) }
+        else { None },
+))]
+pub(crate) fn sweep_presence(observed: &str, latest: &str, misses: u8) -> Option<bool> {
+    match misses {
+        0 if observed == latest => Some(true),
+        2 => Some(false),
+        _ => None,
+    }
+}
+
+#[cfg_attr(inventory_verus, verus_spec(retired => ensures
+    retired == (covered & !live),
+    retired & live == 0,
+    retired | (covered & live) == covered,
+))]
+pub(crate) fn retired_word(covered: u64, live: u64) -> u64 {
+    #[cfg(inventory_verus)]
+    proof! {
+        assert((covered & !live) & live == 0u64) by (bit_vector);
+        assert((covered & !live) | (covered & live) == covered) by (bit_vector);
+    }
+    covered & !live
 }
 
 #[cfg_attr(inventory_verus, verus_spec(verified => ensures

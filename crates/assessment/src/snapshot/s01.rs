@@ -37,7 +37,7 @@ impl SectionKind {
         }
     }
 
-    const fn byte(self) -> u8 {
+    pub(super) const fn byte(self) -> u8 {
         match self {
             Self::Identity => 0,
             Self::Sweep => 1,
@@ -68,7 +68,7 @@ impl SectionCodec {
         }
     }
 
-    const fn byte(self) -> u8 {
+    pub(super) const fn byte(self) -> u8 {
         match self {
             Self::Cbor => 1,
         }
@@ -148,7 +148,11 @@ impl SectionDirectory {
 
     pub(super) fn from_file(file: &[u8]) -> Result<Self, DirectoryError> {
         let length = u64::try_from(file.len()).map_err(|_| DirectoryError::SizeLimit)?;
-        Self::parse(file, length, false)
+        Self::decode_prefix(file, length)
+    }
+
+    pub(super) fn decode_prefix(prefix: &[u8], file_length: u64) -> Result<Self, DirectoryError> {
+        Self::parse(prefix, file_length, false)
     }
 
     fn parse(encoded: &[u8], file_length: u64, exact: bool) -> Result<Self, DirectoryError> {

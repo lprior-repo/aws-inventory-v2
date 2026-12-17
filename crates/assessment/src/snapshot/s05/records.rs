@@ -8,8 +8,7 @@ pub use grants::{ReferenceGrantKey, ReferenceGrants};
 #[cfg(test)]
 mod tests;
 
-const CENSUS_WORDS: usize =
-    (super::super::s06::MAX_SCOPES * super::super::s06::MAX_SCOPE_MEMBERS).div_ceil(64);
+const CENSUS_WORDS: usize = decision::MAX_SCAN_ROWS.div_ceil(64);
 
 pub(super) struct CensusMembers([u64; CENSUS_WORDS]);
 
@@ -172,7 +171,7 @@ pub(super) fn verify_census<'a>(
     }
     let authority = super::super::s06::AuthoritySnapshot::decode(coverage.bytes)
         .map_err(|_| CodecError::Resolution)?;
-    verify_coverage(&authority, coverage.frame.count, entry_count)?;
+    let retired = verify_coverage(&authority, coverage.frame.count, entries)?;
     let grants = verify_record_bytes(
         entries,
         entry_count,
@@ -180,10 +179,6 @@ pub(super) fn verify_census<'a>(
         records.bytes,
         expected_census_digests.is_some(),
     )?;
-    let mut retired = CensusMembers::empty();
-    for member in authority.retirement_members {
-        retired.insert(member)?;
-    }
     Ok(EndpointEvidenceSet {
         entries,
         authority: digests,
@@ -230,39 +225,68 @@ fn verify_record_bytes<'a>(
 }
 
 fn verify_coverage(
-    authority: &super::super::s06::AuthoritySnapshot,
+    authority: &super::super::s06::AuthoritySnapshot<'_>,
     scope_count: u32,
-    entry_count: u32,
-) -> Result<(), CodecError> {
-    if authority.resource_count != entry_count
+    entries: &[EndpointEvidence<'_>],
+) -> Result<CensusMembers, CodecError> {
+    use super::super::s06::{MAX_SCOPES, persisted_scope_account};
+
+    if usize::try_from(authority.resource_count) != Ok(entries.len())
         || usize::try_from(scope_count) != Ok(authority.scopes.len())
         || authority.scopes.is_empty()
     {
         return Err(CodecError::Resolution);
     }
-    let mut covered = CensusMembers::empty();
-    for scope in &authority.scopes {
-        if scope.outcome != RecordOutcome::Complete
-            || scope.generation == 0
-            || scope.authority_generation != scope.generation
-            || scope.missing_complete != 0
-            || !scope.selected_prefixes.is_empty()
-            || scope.observed_sweep_ids.is_empty()
-            || scope
-                .observed_sweep_ids
-                .iter()
-                .any(|id| !scope.completed_sweep_ids.contains(id))
+    let mut current = [None; MAX_SCOPES];
+    for (slot, scope) in current.iter_mut().zip(&authority.scopes) {
+        let sweep = scope.sweeps.iter().max_by_key(|s| s.sequence).ok_or(CodecError::Resolution)?;
+        if !sweep.authority_complete
+            || sweep.outcome != RecordOutcome::Complete
+            || scope.members.iter().any(|member| {
+                decision::sweep_presence(
+                    member.evidence.observed_sweep,
+                    sweep.sweep_id,
+                    member.evidence.missing_complete,
+                )
+                .is_none()
+            })
         {
             return Err(CodecError::Resolution);
         }
-        for &member in &scope.members {
-            covered.insert(member)?;
-        }
+        let account = persisted_scope_account(scope.key).ok_or(CodecError::Resolution)?;
+        *slot = Some((account, sweep.sweep_id));
     }
-    if covered.count() != entry_count {
+    let mut covered = CensusMembers::empty();
+    let mut live = CensusMembers::empty();
+    for row in &authority.retirement_members {
+        let scope = usize::try_from(row.scope).map_err(|_| CodecError::Bound)?;
+        let &(account, sweep) = current.get(scope).and_then(Option::as_ref).ok_or(CodecError::Resolution)?;
+        let ordinal = usize::try_from(row.resource).map_err(|_| CodecError::Bound)?;
+        let endpoint = entries.get(ordinal).ok_or(CodecError::Resolution)?.endpoint();
+        let parent = row.parent_identity.map(|key| {
+            decision::EndpointKey(key.account, key.region, key.kind, key.id)
+        });
+        if decision::coverage_member(
+            endpoint.parts(),
+            parent,
+            account,
+            row.evidence.observed_sweep,
+            sweep,
+            row.evidence.missing_complete,
+        )
+        .ok_or(CodecError::Resolution)?
+        {
+            live.insert(row.resource)?;
+        }
+        covered.insert(row.resource)?;
+    }
+    if covered.count() != authority.resource_count {
         return Err(CodecError::Resolution);
     }
-    Ok(())
+    for (retired, &present) in covered.0.iter_mut().zip(&live.0) {
+        *retired = decision::retired_word(*retired, present);
+    }
+    Ok(covered)
 }
 
 #[cfg_attr(inventory_verus, verus_verify)]

@@ -167,12 +167,46 @@ impl<'a> TagHistory<'a> {
     }
 
     pub fn decode(input: &'a [u8]) -> Result<Self, TagCodecError> {
+        let decoded = Self::decode_fields(input)?;
+        let [account, region, kind, id] = decoded.resource;
+        Ok(Self {
+            resource: ResourceKey {
+                account: AccountId::parse(account).map_err(|_| TagCodecError::InvalidResource)?,
+                region: Region::parse(region).map_err(|_| TagCodecError::InvalidResource)?,
+                kind: Kind::parse(kind).map_err(|_| TagCodecError::InvalidResource)?,
+                id: ResourceId::parse(id).map_err(|_| TagCodecError::InvalidResource)?,
+            },
+            coverage: decoded.coverage,
+            source: decoded.source,
+            observed_at_ms: decoded.observed_at_ms,
+            last_complete_at_ms: decoded.last_complete_at_ms,
+            tags: decoded.tags,
+        })
+    }
+
+    pub(super) fn validated_key(input: &'a [u8]) -> Result<[&'a str; 4], TagCodecError> {
+        let key @ [account, region, kind, id] = Self::decode_fields(input)?.resource;
+        if AccountId::is_valid(account) && Region::is_valid(region)
+            && Kind::is_valid(kind) && ResourceId::is_valid(id)
+        {
+            Ok(key)
+        } else {
+            Err(TagCodecError::InvalidResource)
+        }
+    }
+
+    fn decode_fields(input: &'a [u8]) -> Result<DecodedTags<'a>, TagCodecError> {
         if input.len() > MAX_TAG_CODEC_BYTES {
             return Err(TagCodecError::Bytes);
         }
         let mut decoder = Decoder::new(input);
         decode_header(&mut decoder)?;
-        let resource = decode_resource(&mut decoder)?;
+        let resource = [
+            decoder.str().map_err(|_| TagCodecError::Malformed)?,
+            decoder.str().map_err(|_| TagCodecError::Malformed)?,
+            decoder.str().map_err(|_| TagCodecError::Malformed)?,
+            decoder.str().map_err(|_| TagCodecError::Malformed)?,
+        ];
         let (coverage, source) = decode_coverage_source(&mut decoder)?;
         let (observed_at_ms, last_complete_at_ms) = decode_timestamps(&mut decoder)?;
         let tags = decode_tags(&mut decoder)?;
@@ -180,7 +214,7 @@ impl<'a> TagHistory<'a> {
             return Err(TagCodecError::Trailing);
         }
         validate_decoded_state(coverage, observed_at_ms, last_complete_at_ms, &tags)?;
-        Ok(Self {
+        Ok(DecodedTags {
             resource,
             coverage,
             source,
@@ -265,17 +299,13 @@ fn decode_header(decoder: &mut Decoder<'_>) -> Result<(), TagCodecError> {
     Ok(())
 }
 
-fn decode_resource(decoder: &mut Decoder<'_>) -> Result<ResourceKey, TagCodecError> {
-    let account = decoder.str().map_err(|_| TagCodecError::Malformed)?;
-    let region = decoder.str().map_err(|_| TagCodecError::Malformed)?;
-    let kind = decoder.str().map_err(|_| TagCodecError::Malformed)?;
-    let id = decoder.str().map_err(|_| TagCodecError::Malformed)?;
-    Ok(ResourceKey {
-        account: AccountId::parse(account).map_err(|_| TagCodecError::InvalidResource)?,
-        region: Region::parse(region).map_err(|_| TagCodecError::InvalidResource)?,
-        kind: Kind::parse(kind).map_err(|_| TagCodecError::InvalidResource)?,
-        id: ResourceId::parse(id).map_err(|_| TagCodecError::InvalidResource)?,
-    })
+struct DecodedTags<'a> {
+    resource: [&'a str; 4],
+    coverage: TagCoverage,
+    source: TagSource,
+    observed_at_ms: i64,
+    last_complete_at_ms: Option<i64>,
+    tags: Vec<TagPair<'a>>,
 }
 
 fn decode_coverage_source(

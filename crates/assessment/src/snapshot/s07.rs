@@ -15,6 +15,10 @@ pub enum FrameValidationError {
     Version(u8),
     #[error("invalid snapshot frame record count")]
     InvalidCount,
+    #[error("invalid reference outcome in snapshot edge section")]
+    InvalidReferences,
+    #[error("invalid typed snapshot payload")]
+    InvalidPayload,
     #[error("required unknown snapshot extension is unsupported")]
     RequiredUnknown,
     #[error("snapshot section exceeds the bounded length")]

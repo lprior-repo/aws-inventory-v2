@@ -1,6 +1,6 @@
 use super::super::{
     s01::{SectionCodec, SectionDirectory, SectionFrame, SectionKind},
-    s06::RecordOutcome,
+    s06::{self, RecordOutcome},
 };
 use super::decision::{
     EndpointKey, MAX_CANDIDATES, MAX_EVIDENCE_KEYS, STATUS_AMBIGUOUS, STATUS_RESOLVED, ScanFailure,
@@ -23,6 +23,8 @@ use sha2::{Digest, Sha256};
 
 #[path = "proofs/committed.rs"]
 mod committed;
+#[path = "../../../test_support/census.rs"]
+mod census;
 #[path = "proofs/mixed_grants.rs"]
 mod mixed_grants;
 
@@ -406,9 +408,23 @@ fn authority_reload(stale: bool, missing_member: bool) -> Result<(), CodecError>
         return Err(CodecError::Resolution);
     };
     match (stale, missing_member) {
-        (_, true) => scope.members.retain(|&member| member != 2),
-        (true, false) => scope.generation = 2,
-        (false, false) => scope.outcome = RecordOutcome::Partial,
+        (_, true) => authority
+            .retirement_members
+            .retain(|member| member.resource != 2),
+        (true, false) => {
+            let Some(latest) = scope.sweeps.iter_mut().max_by_key(|sweep| sweep.sequence) else {
+                return Err(CodecError::Resolution);
+            };
+            latest.authority_complete = false;
+            latest.generation = 2;
+        }
+        (false, false) => {
+            let Some(latest) = scope.sweeps.iter_mut().max_by_key(|sweep| sweep.sequence) else {
+                return Err(CodecError::Resolution);
+            };
+            latest.authority_complete = false;
+            latest.outcome = RecordOutcome::Partial;
+        }
     }
     let (adverse_directory, adverse_file) = committed_snapshot(&entries, &authority, Some(&edges))?;
     let rejected =
@@ -1379,8 +1395,10 @@ fn equal_edge_keys_authority_binding(changed_generation: bool) -> Result<(), Cod
         return Err(CodecError::Resolution);
     };
     let second_entries = if changed_generation {
-        scope.generation = 2;
-        scope.authority_generation = 2;
+        scope.sweeps.iter_mut().for_each(|sweep| {
+            sweep.generation = 2;
+            sweep.authority_generation = 2;
+        });
         entries
     } else {
         [&updated_source, &target_record].map(|obs| EndpointEvidence::new(obs, &[]))

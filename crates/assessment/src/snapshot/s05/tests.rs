@@ -54,23 +54,7 @@ fn snapshot_with_coverage(
     let offset = file.len();
     EndpointEvidenceSet::encode_records(entries, coverage, &mut Encoder::new(&mut file))?;
     let records_frame = snapshot_frame(SectionKind::Records, entries.len(), offset, &file)?;
-    use super::super::s06::{AuthorityScope, AuthoritySnapshot};
-    let resource_count = u32::try_from(entries.len())?;
-    let authority = AuthoritySnapshot {
-        resource_count,
-        scopes: vec![AuthorityScope {
-            outcome: RecordOutcome::Complete,
-            members: (0..resource_count).collect(),
-            selected_prefixes: Vec::new(),
-            generation: 7,
-            authority_generation: 7,
-            observed_sweep_ids: vec![[1; 16]],
-            completed_sweep_ids: vec![[1; 16]],
-            missing_complete: 0,
-        }],
-        parent_links: Vec::new(),
-        retirement_members: Vec::new(),
-    };
+    let authority = census::complete(u32::try_from(entries.len())?, 7);
     let offset = file.len();
     file.extend_from_slice(&authority.encode()?);
     let authority_frame = snapshot_frame(SectionKind::Authority, 1, offset, &file)?;

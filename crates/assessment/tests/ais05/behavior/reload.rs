@@ -11,6 +11,10 @@ use inventory_assessment::snapshot::s05::{
 };
 use inventory_core::catalog::runtime::RelationTargetMode;
 use inventory_core::inventory::EdgeSource;
+use inventory_assessment::snapshot::s06;
+
+#[path = "../../../test_support/census.rs"]
+mod census;
 
 #[test]
 fn broken_endpoint_cannot_resolve_and_previous_success_is_not_reused()
@@ -203,8 +207,8 @@ fn reload_preserves_live_edge_and_unresolved_claim_beside_retired_record()
         "two live matching targets must reject the resolution"
     );
 
-    let mut retired_competitor_authority = complete_authority(entries.len())?;
-    retired_competitor_authority.retirement_members.push(2);
+    let mut retired_competitor_authority = complete_census(&entries)?;
+    retire_resource(&mut retired_competitor_authority, 2)?;
     let (directory, file) = committed_snapshot_with_authority(
         &entries,
         &grants,
@@ -253,12 +257,10 @@ fn reload_preserves_live_edge_and_unresolved_claim_beside_retired_record()
     );
 
     for (retired_member, role) in [(0, "source"), (1, "target")] {
-        let mut retired_endpoint_authority = complete_authority(entries.len())?;
-        retired_endpoint_authority
-            .retirement_members
-            .push(retired_member);
+        let mut retired_endpoint_authority = complete_census(&entries)?;
+        retire_resource(&mut retired_endpoint_authority, retired_member)?;
         if retired_member == 1 {
-            retired_endpoint_authority.retirement_members.push(2);
+            retire_resource(&mut retired_endpoint_authority, 2)?;
         }
         let (directory, file) = committed_snapshot_with_authority(
             &entries,
@@ -326,6 +328,28 @@ fn assert_two_edges(section: &ReferenceSection<'_>) {
         }
         assert!(edges.next().is_none());
     }
+}
+
+fn complete_census(
+    entries: &[EndpointEvidence<'_>],
+) -> Result<s06::AuthoritySnapshot<'static>, CodecError> {
+    let resource_count = u32::try_from(entries.len()).map_err(|_| CodecError::Bound)?;
+    Ok(census::complete(resource_count, 7))
+}
+
+fn retire_resource(
+    authority: &mut s06::AuthoritySnapshot<'_>,
+    resource: u32,
+) -> Result<(), CodecError> {
+    let member = authority
+        .retirement_members
+        .iter_mut()
+        .find(|member| member.scope == 0 && member.resource == resource)
+        .ok_or(CodecError::Resolution)?;
+    member.evidence.observed_sweep = "seen";
+    member.evidence.completed_sweeps = vec!["miss1", "miss2"];
+    member.evidence.missing_complete = 2;
+    Ok(())
 }
 
 #[test]
