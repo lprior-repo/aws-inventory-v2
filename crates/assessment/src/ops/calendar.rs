@@ -3,6 +3,8 @@ use time::{Date, Month};
 
 pub type CalendarDate = time::Date;
 
+pub const MAX_SOURCE_ID_BYTES: usize = 4096;
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum MilestoneKind {
     Deprecation,
@@ -29,6 +31,10 @@ pub enum LifecycleInputError {
     UnsupportedMilestoneKind,
     #[error("lifecycle row is missing source provenance")]
     MissingSourceId,
+    #[error("lifecycle source provenance exceeds the byte limit")]
+    SourceIdTooLong,
+    #[error("lifecycle row allocation failed")]
+    Allocation,
 }
 
 pub fn parse_date(value: &str) -> Result<CalendarDate, LifecycleInputError> {
