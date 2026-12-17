@@ -1,5 +1,11 @@
 #![forbid(unsafe_code)]
 
+pub mod evidence {
+    pub mod e05;
+}
+pub mod prices {
+    pub mod p01;
+}
 pub mod iac {
     pub mod cdk_assembly;
     pub mod cloudformation_resources;
