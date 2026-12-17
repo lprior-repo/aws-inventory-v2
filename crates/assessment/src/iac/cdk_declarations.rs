@@ -19,11 +19,11 @@ pub enum DeclarationError {
     Template(#[from] TemplateError),
 }
 
-pub type StackDeclarations = decision::Outcome<CfnDeclaration, DeclarationError>;
+pub type StackDeclarations<'a> = decision::Outcome<'a, CfnDeclaration, DeclarationError>;
 pub type TaggedDeclaration<'a> = decision::Tagged<'a, CfnDeclaration>;
-pub type AssemblyDeclarations = decision::Report<CfnDeclaration, DeclarationError>;
+pub type AssemblyDeclarations<'a> = decision::Report<'a, CfnDeclaration, DeclarationError>;
 
-impl AssemblyDeclarations {
+impl AssemblyDeclarations<'_> {
     pub fn declarations(&self) -> impl Iterator<Item = TaggedDeclaration<'_>> {
         let mut cursor = (0, 0);
         std::iter::from_fn(move || {
@@ -34,10 +34,10 @@ impl AssemblyDeclarations {
     }
 }
 
-pub fn extract_declarations(
+pub fn extract_declarations<'a>(
     manifest: &[u8],
-    files: &[ArtifactFile<'_>],
-) -> Result<AssemblyDeclarations, AssemblyError> {
+    files: &[ArtifactFile<'a>],
+) -> Result<AssemblyDeclarations<'a>, AssemblyError> {
     let mut work = MAX_TEMPLATE_WORK;
     let mut remaining = MAX_DECLARATIONS;
     let rows = map_assembly(manifest, files, |id, artifact| {
@@ -51,16 +51,16 @@ pub fn extract_declarations(
     Ok(AssemblyDeclarations::from_outcomes(rows))
 }
 
-fn project_stack(
+fn project_stack<'a>(
     id: &str,
-    artifact: Result<ArtifactFile<'_>, ArtifactError>,
+    artifact: Result<ArtifactFile<'a>, ArtifactError>,
     decode: impl FnOnce(&[u8]) -> Result<Box<[CfnDeclaration]>, TemplateError>,
-) -> StackDeclarations {
+) -> StackDeclarations<'a> {
     let parsed = artifact
         .map_err(DeclarationError::Artifact)
         .and_then(|file| {
             decode(file.bytes)
-                .map(Vec::from)
+                .map(|resources| (file.path, Vec::from(resources)))
                 .map_err(DeclarationError::Template)
         });
     StackDeclarations::new(id.to_owned(), parsed)

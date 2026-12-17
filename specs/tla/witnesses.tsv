@@ -636,3 +636,6 @@ assessment_ais08/AssessmentAis08.retry-success.expect-violation.cfg	12	Invariant
 assessment_ais08/AssessmentAis08.same-inode-rewrite.expect-violation.cfg	12	Invariant NotReachedSameInodeRewrite is violated.
 assessment_ais08/AssessmentAis08.symlink-leaf.expect-violation.cfg	12	Invariant NotReachedSymlinkLeaf is violated.
 assessment_ais08/AssessmentAis08.weak-seal.expect-violation.cfg	12	Invariant VerifiedReplaceOnly is violated.
+assessment_aii22/AssessmentAii22.edge.expect-violation.cfg	12	Invariant NotReachedEdge is violated.
+assessment_aii22/AssessmentAii22.failure.expect-violation.cfg	12	Invariant NotReachedFailure is violated.
+assessment_aii22/AssessmentAii22.happy.expect-violation.cfg	12	Invariant NotReachedHappy is violated.

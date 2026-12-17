@@ -1,6 +1,6 @@
 use inventory_assessment::iac::{
     cdk_assembly::{ArtifactError, ArtifactFile, AssemblyError, StackError, declared_stacks},
-    cdk_declarations::{AssemblyCoverage, DeclarationError, extract_declarations},
+    cdk_declarations::{AssemblyCoverage, AssemblyDeclarations, DeclarationError, extract_declarations},
     cloudformation_resources::TemplateError,
 };
 use proptest::prelude::*;
@@ -10,13 +10,14 @@ const BUCKET: &[u8] = br#"{"Resources":{"Bucket":{"Type":"AWS::S3::Bucket"}}}"#;
 const QUEUE: &[u8] = br#"{"Resources":{"Queue":{"Type":"AWS::SQS::Queue"}}}"#;
 
 fn declarations<'a>(
-    output: &'a inventory_assessment::iac::cdk_declarations::AssemblyDeclarations,
-) -> Vec<(&'a str, &'a str, &'a str)> {
+    output: &'a AssemblyDeclarations<'_>,
+) -> Vec<(&'a str, &'a str, &'a str, &'a str)> {
     output
         .declarations()
         .map(|declaration| {
             (
                 declaration.artifact_id,
+                declaration.template_path,
                 declaration.resource.logical_id.as_str(),
                 declaration.resource.resource_type.as_str(),
             )
@@ -68,8 +69,8 @@ fn declarations_preserve_valid_stacks_around_malformed_template() -> Result<(), 
     assert_eq!(
         declarations(&output),
         vec![
-            ("a-before", "Bucket", "AWS::S3::Bucket"),
-            ("z-after", "Queue", "AWS::SQS::Queue"),
+            ("a-before", "before.json", "Bucket", "AWS::S3::Bucket"),
+            ("z-after", "after.json", "Queue", "AWS::SQS::Queue"),
         ]
     );
     Ok(())
@@ -133,25 +134,28 @@ fn declarations_keep_artifact_identity_for_missing_and_ambiguous_templates()
             ArtifactError::AmbiguousTemplate("same.json".into())
         ))
     );
+    assert!(declarations(&ambiguous).is_empty());
     Ok(())
 }
 
 #[test]
 fn declarations_preserve_per_stack_duplicate_logical_ids() -> Result<(), Box<dyn Error>> {
     let manifest = br#"{"artifacts":{
-        "local":{"type":"aws:cloudformation:stack","properties":{"templateFile":"local.json"}},
-        "shared-a":{"type":"aws:cloudformation:stack","properties":{"templateFile":"shared.json"}},
-        "shared-b":{"type":"aws:cloudformation:stack","properties":{"templateFile":"shared.json"}}
+        "local":{"type":"aws:cloudformation:stack","properties":{"templateFile":"local/template.json"}},
+        "shared-a":{"type":"aws:cloudformation:stack","properties":{"templateFile":"shared\u002ftemplate.json"}},
+        "shared-b":{"type":"aws:cloudformation:stack","properties":{"templateFile":"shared/template.json"}}
     }}"#;
     let local = br#"{"Resources":{"Shared":{"Type":"AWS::S3::Bucket"},"Local":{"Type":"AWS::SQS::Queue"}}}"#;
     let shared = br#"{"Resources":{"Shared":{"Type":"AWS::SNS::Topic"}}}"#;
+    let local_path = String::from("local/template.json");
+    let shared_path = String::from("shared/template.json");
     let files = [
         ArtifactFile {
-            path: "local.json",
+            path: &local_path,
             bytes: local,
         },
         ArtifactFile {
-            path: "shared.json",
+            path: &shared_path,
             bytes: shared,
         },
     ];
@@ -163,11 +167,18 @@ fn declarations_preserve_per_stack_duplicate_logical_ids() -> Result<(), Box<dyn
     assert_eq!(
         tagged,
         vec![
-            ("local", "Shared", "AWS::S3::Bucket"),
-            ("local", "Local", "AWS::SQS::Queue"),
-            ("shared-a", "Shared", "AWS::SNS::Topic"),
-            ("shared-b", "Shared", "AWS::SNS::Topic"),
+            ("local", "local/template.json", "Shared", "AWS::S3::Bucket"),
+            ("local", "local/template.json", "Local", "AWS::SQS::Queue"),
+            ("shared-a", "shared/template.json", "Shared", "AWS::SNS::Topic"),
+            ("shared-b", "shared/template.json", "Shared", "AWS::SNS::Topic"),
         ]
+    );
+    let (local_path, shared_path) = (local_path.as_str(), shared_path.as_str());
+    assert!(
+        tagged
+            .iter()
+            .zip([local_path, local_path, shared_path, shared_path])
+            .all(|(row, path)| std::ptr::eq(row.1, path))
     );
     Ok(())
 }
@@ -206,8 +217,8 @@ fn strict_declared_stacks_remains_all_or_error() -> Result<(), Box<dyn Error>> {
     assert_eq!(
         declarations(&output),
         vec![
-            ("a-valid", "Bucket", "AWS::S3::Bucket"),
-            ("z-valid", "Bucket", "AWS::S3::Bucket"),
+            ("a-valid", "valid.json", "Bucket", "AWS::S3::Bucket"),
+            ("z-valid", "valid.json", "Bucket", "AWS::S3::Bucket"),
         ]
     );
     Ok(())
@@ -251,7 +262,7 @@ fn malformed_resource_after_valid_template_row_does_not_leak_declarations()
     );
     assert_eq!(
         declarations(&output),
-        vec![("a-valid", "Bucket", "AWS::S3::Bucket")]
+        vec![("a-valid", "valid.json", "Bucket", "AWS::S3::Bucket")]
     );
     Ok(())
 }
@@ -277,15 +288,16 @@ fn repeated_success_then_duplicate_middle_key_preserves_only_healthy_rows()
             .declarations()
             .map(|row| (
                 row.artifact_id,
+                row.template_path,
                 row.resource.logical_id.as_str(),
                 row.resource.physical_id.as_ref().map(|id| id.as_str())
             ))
             .collect::<Vec<_>>(),
         [
-            ("Z", "Bucket", None),
-            ("M", "Zed", Some("prod-bucket")),
-            ("M", "Alpha", None),
-            ("A", "Queue", None)
+            ("Z", "z", "Bucket", None),
+            ("M", "m", "Zed", Some("prod-bucket")),
+            ("M", "m", "Alpha", None),
+            ("A", "a", "Queue", None)
         ]
     );
     let [_, middle, revised] = &mut files;
@@ -307,8 +319,8 @@ fn repeated_success_then_duplicate_middle_key_preserves_only_healthy_rows()
     assert_eq!(
         declarations(&rejected),
         [
-            ("Z", "Changed", "AWS::SNS::Topic"),
-            ("A", "Queue", "AWS::SQS::Queue")
+            ("Z", "z", "Changed", "AWS::SNS::Topic"),
+            ("A", "a", "Queue", "AWS::SQS::Queue")
         ]
     );
     Ok(())
@@ -345,8 +357,8 @@ fn oversized_middle_template_never_consumes_healthy_stack_work() -> Result<(), B
     assert_eq!(
         declarations(&report),
         [
-            ("Z", "Bucket", "AWS::S3::Bucket"),
-            ("A", "Queue", "AWS::SQS::Queue")
+            ("Z", "z", "Bucket", "AWS::S3::Bucket"),
+            ("A", "a", "Queue", "AWS::SQS::Queue")
         ]
     );
     let [first, _, _] = &mut files;
@@ -355,8 +367,8 @@ fn oversized_middle_template_never_consumes_healthy_stack_work() -> Result<(), B
     assert_eq!(
         declarations(&revised),
         [
-            ("Z", "Updated", "Custom::Widget_v2@us-east-1"),
-            ("A", "Queue", "AWS::SQS::Queue")
+            ("Z", "z", "Updated", "Custom::Widget_v2@us-east-1"),
+            ("A", "a", "Queue", "AWS::SQS::Queue")
         ]
     );
     Ok(())
@@ -398,7 +410,12 @@ fn custom_name_and_artifact_path_limits_apply_to_each_stack() -> Result<(), Box<
         if valid {
             assert_eq!(
                 declarations(&report),
-                [("valid", "Example", format!("Custom::{name}").as_str())]
+                [(
+                    "valid",
+                    path.as_str(),
+                    "Example",
+                    format!("Custom::{name}").as_str(),
+                )]
             );
         } else {
             assert_eq!(
@@ -444,12 +461,7 @@ fn indexed_paths_keep_exact_matches_and_detect_separated_duplicates() -> Result<
     });
     let accepted = extract_declarations(manifest.as_bytes(), &files)?;
     assert_eq!(accepted.coverage(), AssemblyCoverage::Complete);
-    assert!(
-        accepted
-            .declarations()
-            .map(|row| (row.artifact_id.to_owned(), row.resource.logical_id.as_str()))
-            .eq((0..12).map(|i| (format!("S{i}"), "Bucket")))
-    );
+    assert_shared_bucket_declarations(&accepted, 12, &target)?;
     let first = files.first_mut().ok_or_else(unexpected_stack_count)?;
     first.path = &target;
     let rejected = extract_declarations(manifest.as_bytes(), &files)?;
@@ -466,13 +478,30 @@ fn shared_manifest(count: usize) -> Vec<u8> {
     format!(r#"{{"artifacts":{{{}}}}}"#, entries.join(",")).into_bytes()
 }
 
+fn assert_shared_bucket_declarations(
+    report: &AssemblyDeclarations<'_>,
+    count: usize,
+    expected_path: &str,
+) -> Result<(), Box<dyn Error>> {
+    let mut rows = report.declarations();
+    for i in 0..count {
+        let Some(row) = rows.next() else {
+            return Err(unexpected_stack_count());
+        };
+        assert_eq!(row.artifact_id, format!("S{i}"));
+        assert_eq!(row.template_path, expected_path);
+        assert_eq!(row.resource.logical_id.as_str(), "Bucket");
+        assert_eq!(row.resource.resource_type.as_str(), "AWS::S3::Bucket");
+    }
+    assert!(rows.next().is_none());
+    Ok(())
+}
+
 #[test]
-fn input_and_work_limits_distinguish_empty_stack_from_empty_assembly() -> Result<(), Box<dyn Error>>
-{
-    let mut bytes = br#"{"Resources":{}}"#.to_vec();
+fn input_limits_distinguish_empty_stack_from_empty_assembly() -> Result<(), Box<dyn Error>> {
     let empty = ArtifactFile {
         path: "t",
-        bytes: &bytes,
+        bytes: br#"{"Resources":{}}"#,
     };
     let mut manifest = shared_manifest(1);
     manifest.resize(2_097_152, b' ');
@@ -514,6 +543,12 @@ fn input_and_work_limits_distinguish_empty_stack_from_empty_assembly() -> Result
         extract_declarations(&one, &supplied),
         Err(AssemblyError::LimitExceeded)
     );
+    Ok(())
+}
+
+#[test]
+fn template_work_limit_preserves_healthy_declarations_and_paths() -> Result<(), Box<dyn Error>> {
+    let mut bytes = BUCKET.to_vec();
     bytes.resize(1_048_576, b' ');
     let max = ArtifactFile {
         path: "t",
@@ -523,19 +558,23 @@ fn input_and_work_limits_distinguish_empty_stack_from_empty_assembly() -> Result
         extract_declarations(&shared_manifest(16), &[max])?.coverage(),
         AssemblyCoverage::Complete
     );
-    let overflow = extract_declarations(&shared_manifest(17), &[max])?;
+    let manifest = shared_manifest(17);
+    let overflow = extract_declarations(&manifest, &[max])?;
     assert_eq!(overflow.coverage(), AssemblyCoverage::Partial);
+    assert_eq!(overflow.stacks().len(), 17);
     assert!(
         matches!(overflow.stacks().last(), Some(row) if row.artifact_id() == "S16"
-        && row.resources() == Err(&DeclarationError::Template(TemplateError::LimitExceeded)))
+            && row.resources() == Err(&DeclarationError::Template(TemplateError::LimitExceeded)))
     );
+    assert_shared_bucket_declarations(&overflow, 16, "t")?;
     assert_eq!(
-        declared_stacks(&shared_manifest(17), &[max]),
+        declared_stacks(&manifest, &[max]),
         Err(StackError::Manifest(AssemblyError::LimitExceeded))
     );
+    drop(overflow);
     bytes.push(b' ');
     let report = extract_declarations(
-        &one,
+        &shared_manifest(1),
         &[ArtifactFile {
             path: "t",
             bytes: &bytes,
@@ -585,12 +624,7 @@ fn failed_decodes_consume_work_without_erasing_stack_outcomes() -> Result<(), Bo
         return Err(unexpected_stack_count());
     };
     assert_eq!(verified.len(), 15);
-    assert!(
-        report
-            .declarations()
-            .map(|row| (row.artifact_id.to_owned(), row.resource.logical_id.as_str()))
-            .eq((0..15).map(|i| (format!("S{i}"), "Bucket")))
-    );
+    assert_shared_bucket_declarations(&report, 15, "t")?;
     assert_eq!(
         (failed.artifact_id(), failed.resources()),
         (
@@ -625,8 +659,11 @@ fn shared_templates_charge_output_per_artifact_before_publication() -> Result<()
     assert_eq!(report.coverage(), AssemblyCoverage::Partial);
     assert_eq!(report.declarations().count(), 65_536);
     assert_eq!(
-        report.declarations().last().map(|row| row.artifact_id),
-        Some("S15")
+        report
+            .declarations()
+            .last()
+            .map(|row| (row.artifact_id, row.template_path)),
+        Some(("S15", "t"))
     );
     assert!(
         matches!(report.stacks().last(), Some(row) if row.artifact_id() == "S16" && row.resources() == Err(&DeclarationError::Template(TemplateError::LimitExceeded)))
@@ -662,7 +699,12 @@ proptest! {
         prop_assert_eq!(stack.artifact_id(), stack_id.as_str());
         prop_assert_eq!(
             declarations(&output),
-            vec![(stack_id.as_str(), logical_id.as_str(), "AWS::S3::Bucket")]
+            vec![(
+                stack_id.as_str(),
+                "template.json",
+                logical_id.as_str(),
+                "AWS::S3::Bucket",
+            )]
         );
     }
 
@@ -736,10 +778,11 @@ fn check_failure(failed: usize, shape: u8, suffix: &str) -> Result<(), TestCaseE
     );
     let surviving: Vec<_> = ids
         .into_iter()
+        .zip(paths)
         .zip(&names)
         .enumerate()
         .filter(|(i, _)| *i != failed)
-        .map(|(_, (id, name))| (id, name.as_str(), "AWS::S3::Bucket"))
+        .map(|(_, ((id, path), name))| (id, path, name.as_str(), "AWS::S3::Bucket"))
         .collect();
     prop_assert_eq!(declarations(&output), surviving);
     Ok(())
