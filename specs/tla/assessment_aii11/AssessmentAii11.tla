@@ -19,12 +19,13 @@ EXTENDS Naturals, Sequences, FiniteSets
    https/ssh repositories with clean locations, lowercase non-null 40/64-byte object
    IDs, and clean relative artifact paths. *)
 
-VARIABLES seed, input, attempt, phase, visible, history, reason
-vars == <<seed, input, attempt, phase, visible, history, reason>>
+VARIABLES seed, input, attempt, phase, visible, history, reason, comparison
+vars == <<seed, input, attempt, phase, visible, history, reason, comparison>>
 
 \* Revision literals: lowercase hexadecimal, 40 or 64 digits, never all-zero.
 Sha40 == "abcdef0123456789abcdef0123456789abcdef01"
 Sha64 == "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+Neighbor64 == "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdee"
 Sha39 == "abcdef0123456789abcdef0123456789abcdef0"
 Sha41 == "abcdef0123456789abcdef0123456789abcdef012"
 Sha63 == "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcde"
@@ -47,7 +48,7 @@ LowerPath == "infra/stack.yaml"
 
 Repositories == {"https://h/r", "ssh://h/r", SubDelimRepo, CaseRepo,
                  PrecomposedRepo, AsciiLookalikeRepo}
-Revisions == {Sha40, Sha64}
+Revisions == {Sha40, Sha64, Neighbor64}
 Paths == {"main.tf", LowerPath}
 Kinds == {"Terraform", "OpenTofu", "CloudFormation", "Cdk", "Pulumi"}
 
@@ -92,7 +93,11 @@ Key(s) == <<s.repo, s.rev, s.path>>
 Linked(s) == [status |-> "linked", source |-> Key(s), kind |-> s.kind]
 NoKey == <<"", "", "">>
 NoSource == [status |-> "unknown", source |-> NoKey, kind |-> "none"]
-SuccessOutcome(s) == [parser |-> "ok", association |-> Linked(s)]
+UnknownFor(expected) == [NoSource EXCEPT !.source[3] = expected.path]
+Associate(expected, parsed) ==
+  IF Key(expected) = Key(parsed) /\ expected.kind = parsed.kind
+  THEN Linked(parsed) ELSE UnknownFor(expected)
+SuccessOutcome(s) == [parser |-> "ok", association |-> Associate(s, s)]
 FailureOutcome(stage) ==
   [parser |-> "error", reason |-> stage, association |-> NoSource,
    error |-> CASE stage = "repository" ->
@@ -130,6 +135,7 @@ PreAdmission == phase \in {"repository", "revision", "path", "admitted"}
 
 Init == /\ seed \in Valid /\ input = seed /\ attempt = 1 /\ phase = "repository"
         /\ visible = NoSource /\ history = <<>> /\ reason = "none"
+        /\ comparison = <<>>
 
 \* One gate at a time, in program order. A gate retires any prior key and publishes
 \* nothing: `visible` can only leave NoSource through Publish.
@@ -139,15 +145,22 @@ Check(stage, ok, next) ==
   /\ phase' = IF ok THEN next ELSE "rejected"
   /\ reason' = IF ok THEN "none" ELSE stage
   /\ history' = IF ok THEN history ELSE Append(history, FailureOutcome(stage))
-  /\ UNCHANGED <<seed, input, attempt, visible>>
+  /\ UNCHANGED <<seed, input, attempt, visible, comparison>>
 
 Publish ==
   /\ phase = "admitted"
   /\ visible = NoSource
   /\ phase' = "published"
-  /\ visible' = Linked(input)
+  /\ visible' = Associate(seed, input)
   /\ history' = Append(history, SuccessOutcome(input))
-  /\ UNCHANGED <<seed, input, attempt, reason>>
+  /\ UNCHANGED <<seed, input, attempt, reason, comparison>>
+
+Compare ==
+  /\ Accepted /\ attempt = 2 /\ comparison = <<>>
+  /\ \E expected \in Valid :
+      /\ DiffCount(expected, input) <= 1
+      /\ comparison' = <<expected, Associate(expected, input)>>
+  /\ UNCHANGED <<seed, input, attempt, phase, visible, history, reason>>
 
 \* Re-enter the pipeline. The prior key is retired before the next attempt runs, so
 \* no stale successful value survives into the following gates. Program order: the
@@ -155,6 +168,8 @@ Publish ==
 Retry ==
   /\ phase = "published"
   /\ attempt < 3
+  /\ (attempt = 1 \/ comparison # <<>>)
+  /\ comparison' = <<>>
   /\ attempt' = attempt + 1
   /\ phase' = "repository"
   /\ visible' = NoSource
@@ -165,6 +180,7 @@ Advancing == Check("repository", input.repo \notin BadRepo, "revision")
           \/ Check("revision", input.rev \notin BadRev, "path")
           \/ Check("path", input.path \notin BadPath, "admitted")
           \/ Publish
+          \/ Compare
           \/ Retry
 
 Next == Advancing \/ (Rejected /\ UNCHANGED vars)
@@ -239,6 +255,11 @@ RejectionNamesAxis ==
 \* Valid source metadata => provenance keyed by repository, revision and path.
 \* Invalid or incomplete metadata => rejected as untrusted, with nothing published.
 ProvenanceSafety ==
+  /\ (comparison # <<>> =>
+        /\ Accepted /\ attempt = 2 /\ Len(comparison) = 2
+        /\ comparison[1] \in Valid
+        /\ comparison[2] = IF comparison[1] = input THEN Linked(input)
+                           ELSE UnknownFor(comparison[1]))
   /\ (attempt <= 2) => input = seed
   /\ (attempt = 3) => (input \in Failures(seed) /\ DiffCount(input, seed) = 1)
   /\ PreAdmission => (visible = NoSource /\ reason = "none")
@@ -340,6 +361,12 @@ ReachedEdge ==
   /\ history[2].association.source = <<seed.repo, Sha64, seed.path>>
   /\ visible.kind = seed.kind
 
+ReachedMismatch ==
+  /\ Accepted /\ attempt = 2 /\ input.rev = Neighbor64
+  /\ visible.source = <<input.repo, Neighbor64, input.path>>
+  /\ comparison = <<[input EXCEPT !.rev = Sha64], UnknownFor(input)>>
+  /\ history[2].parser = "ok"
+NotReachedMismatch == ~ReachedMismatch
 NotReachedHappy == ~ReachedHappy
 NotReachedFailure == ~ReachedFailure
 NotReachedEdge == ~ReachedEdge

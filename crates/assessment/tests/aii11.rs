@@ -155,6 +155,22 @@ fn sha256_association_rejects_invalid_and_mismatched_sources_then_recovers()
     ] {
         let candidate =
             parse_source_provenance(repository, candidate_revision, path, candidate_kind)?;
+        let candidate_key = key(repository, candidate_revision, path);
+        assert_eq!(candidate.key(), candidate_key);
+        assert!(matches!(
+            associate_declaration(&declaration, candidate_key, candidate_kind, Some(&candidate)),
+            DeclarationAssociation::SourceLinked(source)
+                if core::ptr::eq(source.declaration(), &declaration)
+                    && source.source() == candidate_key
+                    && source.kind() == candidate_kind
+        ));
+        assert!(matches!(
+            associate_declaration(&declaration, candidate_key, candidate_kind, Some(&valid)),
+            DeclarationAssociation::SourceUnknown {
+                declaration: found,
+                artifact_path,
+            } if core::ptr::eq(found, &declaration) && artifact_path == path
+        ));
         assert!(matches!(
             associate_declaration(&declaration, expected, kind, Some(&candidate)),
             DeclarationAssociation::SourceUnknown {
