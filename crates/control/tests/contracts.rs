@@ -1,6 +1,6 @@
 use inventory_control::{
     Contract, Error, Id, Job, JobState, MAX_FRAME_BYTES, MAX_PAGE, Options, OptionsSpec, Report,
-    Request, Response, ServiceName,
+    ReportFormat, Request, Response, ServiceName,
     protocol::{self, Kind},
 };
 use proptest::prelude::*;
@@ -163,6 +163,48 @@ fn report_bound_is_enforced_during_serialization() -> TestResult {
     let digest: [u8; 32] = sha2::Sha256::digest(report.bytes()).into();
     assert_eq!(report.sha256(), &digest);
     assert_ne!(report.sha256(), &[0; 32]);
+    Ok(())
+}
+
+#[test]
+fn report_encoders_preserve_exact_limits_byte_digests_and_serializer_errors() -> TestResult {
+    use serde::ser::{Error as _, SerializeSeq};
+    struct FailsAfterWriting;
+    impl serde::Serialize for FailsAfterWriting {
+        fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+            let mut sequence = serializer.serialize_seq(Some(1))?;
+            sequence.serialize_element("abc")?;
+            Err(S::Error::custom("intentional serializer error"))
+        }
+    }
+    let value = ["abc"];
+    let json = Report::encode_json(&value, 7)?;
+    assert_eq!(json.format(), ReportFormat::Json);
+    assert_eq!(json.bytes(), br#"["abc"]"#);
+    assert_eq!(
+        json.sha256().as_slice(),
+        sha2::Sha256::digest(json.bytes()).as_slice()
+    );
+    assert!(matches!(
+        Report::encode_json(&value, 6),
+        Err(Error::ReportLimit)
+    ));
+    assert!(matches!(
+        Report::encode_json(&FailsAfterWriting, 7),
+        Err(Error::Json(_))
+    ));
+    assert!(matches!(
+        Report::encode(&FailsAfterWriting, 5),
+        Err(Error::Cbor(_))
+    ));
+    assert!(matches!(
+        Report::encode_json(&FailsAfterWriting, 2),
+        Err(Error::ReportLimit)
+    ));
+    assert!(matches!(
+        Report::encode(&FailsAfterWriting, 2),
+        Err(Error::ReportLimit)
+    ));
     Ok(())
 }
 
