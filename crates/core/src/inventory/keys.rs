@@ -1,5 +1,11 @@
 use super::{AccountId, InventoryError, Kind, OperationId, Region, ResourceId, ServiceId};
 
+#[cfg(flux)]
+extern crate flux_core;
+
+#[cfg(inventory_verus)]
+use vstd::prelude::*;
+
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct ResourceKey {
     pub account: AccountId,
@@ -114,9 +120,32 @@ fn check_parent(account: &AccountId, parent: Option<&ResourceKey>) -> Result<(),
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub struct EpochMillis(i64);
+#[cfg_attr(inventory_verus, verus_verify)]
+#[cfg_attr(flux, flux::refined_by(millis: int))]
+#[cfg_attr(flux, flux::invariant(0 <= millis))]
+pub struct EpochMillis(#[cfg_attr(flux, flux::field(i64[millis]))] i64);
+
+#[cfg(inventory_verus)]
+verus! {
+    impl View for EpochMillis {
+        type V = int;
+
+        closed spec fn view(&self) -> int {
+            self.0 as int
+        }
+    }
+}
 
 impl EpochMillis {
+    #[cfg_attr(flux, flux::sig(fn(value: i64) -> Result<EpochMillis[value], InventoryError>[0 <= value]))]
+    #[cfg_attr(inventory_verus, verus_verify)]
+    #[cfg_attr(inventory_verus, verus_spec(result => ensures
+        match result {
+            Ok(instant) => 0 <= value && instant@ == value as int,
+            Err(InventoryError::Time) => value < 0,
+            Err(_) => false,
+        },
+    ))]
     pub fn new(value: i64) -> Result<Self, InventoryError> {
         if value < 0 {
             return Err(InventoryError::Time);
@@ -124,6 +153,9 @@ impl EpochMillis {
         Ok(Self(value))
     }
 
+    #[cfg_attr(flux, flux::sig(fn(EpochMillis[@millis]) -> i64[millis]))]
+    #[cfg_attr(inventory_verus, verus_verify)]
+    #[cfg_attr(inventory_verus, verus_spec(millis => ensures millis as int == self@,))]
     pub fn value(self) -> i64 {
         self.0
     }
