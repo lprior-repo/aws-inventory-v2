@@ -1,4 +1,4 @@
-use super::{ProvenanceError, SourceKind, as_text, parse_source_provenance};
+use super::{ProvenanceError, SourceKind, parse_source_provenance};
 
 fn symbolic_detached<const N: usize>() {
     let raw: [u8; N] = kani::any();
@@ -6,8 +6,11 @@ fn symbolic_detached<const N: usize>() {
         n @ 0..=9 => b'0' + n,
         n => b'a' + (n - 10),
     });
-    let revision = as_text(&digits);
-    let result = parse_source_provenance("ssh://h/r", revision, "x", SourceKind::Terraform);
+    let mut revision = String::with_capacity(N);
+    for digit in digits {
+        revision.push(char::from(digit));
+    }
+    let result = parse_source_provenance("ssh://h/r", &revision, "x", SourceKind::Terraform);
     if digits.iter().all(|byte| *byte == b'0') {
         assert_eq!(result, Err(ProvenanceError::InvalidRevision));
         kani::cover!(result.is_err());

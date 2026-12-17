@@ -51,8 +51,6 @@ Revisions == {Sha40, Sha64}
 Paths == {"main.tf", LowerPath}
 Kinds == {"Terraform", "OpenTofu", "CloudFormation", "Cdk", "Pulumi"}
 
-\* Repository locator grammar, decomposed into independent rejection axes so every
-\* axis has a named witness instead of one undifferentiated bucket.
 RepoBadAxes ==
   [ empty    |-> {""},
     scheme   |-> {"http://h/r", "ftp://h/r"},

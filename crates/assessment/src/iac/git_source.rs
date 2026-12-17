@@ -158,11 +158,6 @@ fn authority_range_ok(bytes: &[u8], lo: usize, hi: usize) -> bool {
         && (colon == hi || port_range_ok(bytes, colon.saturating_add(1), hi))
 }
 
-#[cfg(kani)]
-fn authority_ok(authority: &str) -> bool {
-    authority_range_ok(authority.as_bytes(), 0, authority.len())
-}
-
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(admitted =>
     requires lo <= hi <= bytes@.len(),
@@ -268,11 +263,6 @@ fn port_range_ok(bytes: &[u8], lo: usize, hi: usize) -> bool {
         index = index.saturating_add(1);
     }
     decision::port_admitted(digits, leading_zero, value)
-}
-
-#[cfg(kani)]
-fn port_ok(port: &str) -> bool {
-    port_range_ok(port.as_bytes(), 0, port.len())
 }
 
 #[cfg_attr(inventory_verus, verus_verify)]

@@ -35,31 +35,9 @@ fn spec_label(label: &[u8]) -> bool {
             .all(|b| b.is_ascii_alphanumeric() || *b == b'-')
 }
 
-fn spec_host(host: &[u8]) -> bool {
-    !host.is_empty() && host.len() <= 253 && host.split(|b| *b == b'.').all(spec_label)
-}
-
-fn spec_port(port: &[u8]) -> bool {
-    !port.is_empty()
-        && port.len() <= 5
-        && port.iter().all(u8::is_ascii_digit)
-        && port.first() != Some(&b'0')
-        && port
-            .iter()
-            .fold(0u32, |acc, b| acc * 10 + u32::from(*b - b'0'))
-            <= 65535
-}
-
-fn spec_authority(authority: &[u8]) -> bool {
-    match authority.iter().position(|b| *b == b':') {
-        None => spec_host(authority),
-        Some(index) => {
-            let host = authority.get(..index).unwrap_or(&[]);
-            let port = authority.get(index + 1..).unwrap_or(&[]);
-            spec_host(host) && spec_port(port)
-        }
-    }
-}
+#[path = "proofs/authority.rs"]
+mod authority;
+use authority::{spec_authority, spec_port};
 
 fn spec_location_ascii_byte_admitted(byte: u8) -> bool {
     byte.is_ascii_alphanumeric()
@@ -505,7 +483,7 @@ fn public_parser_checks_full_revision_length_boundaries() {
 fn authority_accepts_exactly_host_and_optional_port() {
     let (buf, len) = symbolic_ascii::<8>();
     let bytes = &buf[..len];
-    let got = super::authority_ok(as_text(bytes));
+    let got = super::authority_range_ok(bytes, 0, len);
     assert_eq!(got, spec_authority(bytes));
     kani::cover!(got && bytes == b"h:1", "host:port accepted");
     kani::cover!(
@@ -527,11 +505,12 @@ fn authority_accepts_exactly_host_and_optional_port() {
 fn port_accepts_exactly_nonzero_unpadded_u16() {
     let (buf, len) = symbolic_ascii::<7>();
     let bytes = &buf[..len];
-    assert_eq!(super::port_ok(as_text(bytes)), spec_port(bytes));
-    kani::cover!(spec_port(bytes) && len == 5, "five-digit port accepted");
-    kani::cover!(!spec_port(bytes) && len == 6, "six-digit port rejected");
+    let accepted = super::port_range_ok(bytes, 0, len);
+    assert_eq!(accepted, spec_port(bytes));
+    kani::cover!(accepted && len == 5, "five-digit port accepted");
+    kani::cover!(!accepted && len == 6, "six-digit port rejected");
     kani::cover!(
-        !spec_port(bytes) && len == 5,
+        !accepted && len == 5,
         "five-digit overflow or zero-padded port rejected"
     );
 }
