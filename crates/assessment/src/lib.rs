@@ -6,7 +6,10 @@ pub mod evidence {
     pub mod meter;
 }
 pub mod finance {
+    pub mod charge_category;
+    pub mod cur2_adapter;
     pub mod cur_line;
+    pub mod resource_identity;
 }
 pub mod iac {
     pub mod cdk_assembly;

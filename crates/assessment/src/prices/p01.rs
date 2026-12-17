@@ -1,20 +1,26 @@
 use thiserror::Error;
+#[cfg(inventory_verus)]
+use vstd::{prelude::*, string::StringSliceAdditionalSpecFns};
 
 pub const MONEY_SCALE: u32 = 10;
 pub(crate) mod decision;
 pub mod tiers;
 use decision::decimal::{DecimalError, parse_digits, parse_units};
 
+#[cfg_attr(inventory_verus, verus_verify)]
 pub const MAX_DECIMAL_BYTES: usize = 128;
 
+#[cfg_attr(inventory_verus, verus_verify)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 #[non_exhaustive]
 pub struct Currency([u8; 3]);
 
+#[cfg_attr(inventory_verus, verus_verify)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 #[non_exhaustive]
 pub struct DecimalScaled(i128);
 
+#[cfg_attr(inventory_verus, verus_verify)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 #[non_exhaustive]
 pub struct Money {
@@ -69,6 +75,7 @@ pub struct UsageQuantity {
     amount: DecimalScaled,
 }
 
+#[cfg_attr(inventory_verus, verus_verify)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Error)]
 #[non_exhaustive]
 pub enum PriceError {
@@ -98,14 +105,69 @@ pub enum PriceError {
     RateDateMismatch,
 }
 
+#[cfg(inventory_verus)]
+verus! {
+    impl Currency {
+        pub open spec fn valid_text(value: &str) -> bool {
+            let bytes = value.spec_bytes();
+            bytes.len() == 3 && 65 <= bytes[0] <= 90
+                && 65 <= bytes[1] <= 90 && 65 <= bytes[2] <= 90
+        }
+
+        pub(crate) closed spec fn parsed_text(value: &str) -> Result<Self, PriceError> {
+            let bytes = value.spec_bytes();
+            if Self::valid_text(value) {
+                Ok(Self([bytes[0], bytes[1], bytes[2]]))
+            } else {
+                Err(PriceError::InvalidCurrency)
+            }
+        }
+    }
+
+    impl DecimalScaled {
+        pub closed spec fn units(self) -> i128 {
+            self.0
+        }
+    }
+
+    pub(crate) closed spec fn decimal_result(value: &str) -> Result<DecimalScaled, PriceError> {
+        if value.len() > MAX_DECIMAL_BYTES {
+            Err(PriceError::DecimalTooLong)
+        } else {
+            match decision::decimal::units_result(value.spec_bytes()) {
+                Ok(units) => Ok(DecimalScaled(units)),
+                Err(error) => Err(decimal_error(error)),
+            }
+        }
+    }
+
+    pub(crate) open spec fn valid_decimal_text(value: &str) -> bool {
+        value.len() <= MAX_DECIMAL_BYTES && decision::decimal::valid(value.spec_bytes())
+    }
+
+    spec fn decimal_error(error: DecimalError) -> PriceError {
+        match error {
+            DecimalError::Invalid => PriceError::InvalidDecimal,
+            DecimalError::TooPrecise => PriceError::TooPrecise,
+            DecimalError::Overflow => PriceError::Overflow,
+        }
+    }
+}
+
 impl Currency {
+    #[cfg_attr(inventory_verus, verus_verify)]
+    #[cfg_attr(inventory_verus, verus_spec(result => ensures
+        result == Self::parsed_text(value),
+        result.is_ok() == Self::valid_text(value),
+    ))]
     pub fn parse(value: &str) -> Result<Self, PriceError> {
         let bytes = value.as_bytes();
-        if bytes.len() != 3 || !bytes.iter().all(u8::is_ascii_uppercase) {
-            return Err(PriceError::InvalidCurrency);
+        match bytes {
+            &[first @ b'A'..=b'Z', second @ b'A'..=b'Z', third @ b'A'..=b'Z'] => {
+                Ok(Self([first, second, third]))
+            }
+            _ => Err(PriceError::InvalidCurrency),
         }
-        let code = <[u8; 3]>::try_from(bytes).map_err(|_| PriceError::InvalidCurrency)?;
-        Ok(Self(code))
     }
 
     pub const USD: Self = Self(*b"USD");
@@ -121,6 +183,8 @@ impl DecimalScaled {
         Self(value)
     }
 
+    #[cfg_attr(inventory_verus, verus_verify)]
+    #[cfg_attr(inventory_verus, verus_spec(result => ensures result == self.units(),))]
     pub const fn scaled_units(self) -> i128 {
         self.0
     }
@@ -130,15 +194,43 @@ impl DecimalScaled {
     }
 }
 
+#[cfg(inventory_verus)]
+verus! {
+    impl Money {
+        pub closed spec fn from_parts(minor: i128, currency: Currency) -> Self {
+            Self { minor, currency }
+        }
+
+        pub closed spec fn units(self) -> i128 {
+            self.minor
+        }
+
+        pub closed spec fn denomination(self) -> Currency {
+            self.currency
+        }
+
+        pub(crate) proof fn from_parts_projections(minor: i128, currency: Currency)
+            ensures Self::from_parts(minor, currency).units() == minor,
+                Self::from_parts(minor, currency).denomination() == currency,
+        {}
+    }
+}
+
 impl Money {
+    #[cfg_attr(inventory_verus, verus_verify)]
+    #[cfg_attr(inventory_verus, verus_spec(result => ensures result == Self::from_parts(minor, currency),))]
     pub const fn new(minor: i128, currency: Currency) -> Self {
         Self { minor, currency }
     }
 
+    #[cfg_attr(inventory_verus, verus_verify)]
+    #[cfg_attr(inventory_verus, verus_spec(result => ensures result == self.units(),))]
     pub const fn scaled_units(self) -> i128 {
         self.minor
     }
 
+    #[cfg_attr(inventory_verus, verus_verify)]
+    #[cfg_attr(inventory_verus, verus_spec(result => ensures result == self.denomination(),))]
     pub const fn currency(self) -> Currency {
         self.currency
     }
@@ -273,22 +365,35 @@ pub fn price_quantity(rate: Rate, quantity: UsageQuantity) -> Result<PricedAmoun
     })
 }
 
+#[cfg_attr(inventory_verus, verus_verify)]
+#[cfg_attr(inventory_verus, verus_spec(result => ensures
+    result == decimal_result(value),
+    valid_decimal_text(value) ==> result.is_ok(),
+    result.is_ok() ==> decision::decimal::exact(value.spec_bytes(), result->Ok_0.units()),
+))]
 pub fn parse_decimal(value: &str) -> Result<DecimalScaled, PriceError> {
     if value.len() > MAX_DECIMAL_BYTES {
         return Err(PriceError::DecimalTooLong);
     }
-    parse_units(value.as_bytes())
-        .map(DecimalScaled::from_scaled)
-        .map_err(PriceError::from)
+    match parse_units(value.as_bytes()) {
+        Ok(units) => Ok(DecimalScaled(units)),
+        Err(error) => Err(price_decimal_error(error)),
+    }
+}
+
+#[cfg_attr(inventory_verus, verus_verify)]
+#[cfg_attr(inventory_verus, verus_spec(result => ensures result == decimal_error(error),))]
+fn price_decimal_error(error: DecimalError) -> PriceError {
+    match error {
+        DecimalError::Invalid => PriceError::InvalidDecimal,
+        DecimalError::TooPrecise => PriceError::TooPrecise,
+        DecimalError::Overflow => PriceError::Overflow,
+    }
 }
 
 impl From<DecimalError> for PriceError {
     fn from(error: DecimalError) -> Self {
-        match error {
-            DecimalError::Invalid => Self::InvalidDecimal,
-            DecimalError::TooPrecise => Self::TooPrecise,
-            DecimalError::Overflow => Self::Overflow,
-        }
+        price_decimal_error(error)
     }
 }
 

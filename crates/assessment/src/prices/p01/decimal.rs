@@ -74,6 +74,57 @@ verus! {
         choose|point: int| valid_at(bytes, point)
     }
 
+    spec fn number_start(bytes: Seq<u8>) -> int {
+        if bytes[0] == 45 || bytes[0] == 43 { 1 } else { 0 }
+    }
+
+    spec fn scan(bytes: Seq<u8>, start: int, i: int, point: int) -> Option<int>
+        decreases bytes.len() - i,
+    {
+        if i >= bytes.len() {
+            Some(point)
+        } else if bytes[i] == 46 {
+            if i == start || point != bytes.len() { None }
+            else { scan(bytes, start, i + 1, i) }
+        } else if 48 <= bytes[i] <= 57 {
+            scan(bytes, start, i + 1, point)
+        } else {
+            None
+        }
+    }
+
+    spec fn finish(bytes: Seq<u8>, start: int, point: int) -> Result<i128, DecimalError> {
+        let places = if point == bytes.len() { 0int } else { bytes.len() - point - 1 };
+        let whole = digits(bytes, start, point);
+        let fractional_digits = if places == 0 { 0int } else { digits(bytes, point + 1, bytes.len() as int) };
+        let fraction = fractional_digits * fraction_factor(places);
+        let magnitude = whole * 10000000000 + fraction;
+        let signed = if bytes[0] == 45 { -magnitude } else { magnitude };
+        if places > 10 {
+            Err(DecimalError::TooPrecise)
+        } else if point == start || (point < bytes.len() && places == 0) {
+            Err(DecimalError::Invalid)
+        } else if whole > u128::MAX || fractional_digits > u128::MAX || fraction > u128::MAX
+            || fraction >= 10000000000 || magnitude > u128::MAX
+            || !(i128::MIN as int <= signed <= i128::MAX as int) {
+            Err(DecimalError::Overflow)
+        } else {
+            Ok(signed as i128)
+        }
+    }
+
+    pub(crate) closed spec fn units_result(bytes: Seq<u8>) -> Result<i128, DecimalError> {
+        if bytes.len() == 0 {
+            Err(DecimalError::Invalid)
+        } else {
+            let start = number_start(bytes);
+            match scan(bytes, start, start, bytes.len() as int) {
+                None => Err(DecimalError::Invalid),
+                Some(point) => finish(bytes, start, point),
+            }
+        }
+    }
+
     proof fn prefix_bound(bytes: Seq<u8>, start: int, prefix: int, end: int)
         requires decimal_digits(bytes, start, end), start <= prefix <= end,
         ensures digits(bytes, start, prefix) <= digits(bytes, start, end),
@@ -101,9 +152,13 @@ verus! {
     }
 }
 
+#[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures
     result.is_ok() ==> start < end && decimal_digits(bytes@, start as int, end as int),
     result.is_ok() ==> result.unwrap() as int == digits(bytes@, start as int, end as int),
+    start == end ==> result == Err(DecimalError::Invalid),
+    start < end && decimal_digits(bytes@, start as int, end as int) && result.is_err()
+        ==> result == Err(DecimalError::Overflow),
     start < end && decimal_digits(bytes@, start as int, end as int) &&
         digits(bytes@, start as int, end as int) <= u128::MAX as int ==> result.is_ok(),
 ))]
@@ -141,30 +196,37 @@ pub(crate) fn parse_digits(bytes: &[u8], start: usize, end: usize) -> Result<u12
     Ok(value)
 }
 
+#[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures
+    result == units_result(bytes@),
     result.is_ok() ==> exact(bytes@, result.unwrap()),
     valid(bytes@) ==> result.is_ok(),
 ))]
 pub(crate) fn parse_units(bytes: &[u8]) -> Result<i128, DecimalError> {
+    #[cfg(inventory_verus)]
+    proof! {
+        if valid(bytes@) {
+            assert(valid_at(bytes@, separator(bytes@)));
+            assert(bytes@.len() > 0);
+        }
+    }
     let first = *bytes.first().ok_or(DecimalError::Invalid)?;
     let negative = first == b'-';
     let start = if negative || first == b'+' { 1usize } else { 0 };
     let mut point = bytes.len();
     let mut index = start;
-    #[cfg(inventory_verus)]
-    proof! {
-        if valid(bytes@) {
-            assert(valid_at(bytes@, separator(bytes@)));
-        }
-    }
     #[cfg_attr(inventory_verus, verus_spec(
         invariant
-            start <= index <= bytes.len(),
-            start == if bytes@[0] == 45 || bytes@[0] == 43 { 1int } else { 0int },
+            0 < bytes.len(), first == bytes@[0], negative == (first == 45),
+            start <= index <= bytes.len(), start == number_start(bytes@),
+            scan(bytes@, start as int, start as int, bytes.len() as int)
+                == scan(bytes@, start as int, index as int, point as int),
             valid(bytes@) ==> valid_at(bytes@, separator(bytes@)),
             valid(bytes@) ==> point as int == if index <= separator(bytes@) { bytes@.len() as int } else { separator(bytes@) },
             start <= point <= bytes.len(),
-            point < bytes.len() ==> bytes@[point as int] == 46,
+            decimal_digits(bytes@, start as int, if index <= point { index as int } else { point as int }),
+            point < bytes.len() ==> start < point < index && bytes@[point as int] == 46
+                && decimal_digits(bytes@, point as int + 1, index as int),
         decreases bytes.len() - index,
     ))]
     while index < bytes.len() {
@@ -182,18 +244,38 @@ pub(crate) fn parse_units(bytes: &[u8]) -> Result<i128, DecimalError> {
             }
         }
         let byte = *bytes.get(index).ok_or(DecimalError::Invalid)?;
+        #[cfg(inventory_verus)]
+        proof! { reveal_with_fuel(scan, 2); }
         if byte == b'.' {
             if point != bytes.len() || index == start {
+                #[cfg(inventory_verus)]
+                proof! { assert(units_result(bytes@) == Err(DecimalError::Invalid)); }
                 return Err(DecimalError::Invalid);
             }
             point = index;
-        } else if !is_ascii_digit(byte) {
-            return Err(DecimalError::Invalid);
+        } else {
+            if !is_ascii_digit(byte) {
+                #[cfg(inventory_verus)]
+                proof! { assert(units_result(bytes@) == Err(DecimalError::Invalid)); }
+                return Err(DecimalError::Invalid);
+            }
+            #[cfg(inventory_verus)]
+            proof! {
+                let lo = if index <= point { start as int } else { point as int + 1 };
+                assert(decimal_digits(bytes@, lo, index as int));
+                assert forall|j: int| lo <= j < index as int + 1 implies 48 <= #[trigger] bytes@[j] <= 57 by {
+                    if j < index {
+                        assert(48 <= bytes@[j] <= 57);
+                    }
+                }
+            }
         }
         index = index.saturating_add(1);
     }
     #[cfg(inventory_verus)]
     proof! {
+        reveal_with_fuel(scan, 2);
+        assert(units_result(bytes@) == finish(bytes@, start as int, point as int));
         if valid(bytes@) {
             assert(point as int == separator(bytes@));
             assert(valid_at(bytes@, point as int));
@@ -207,6 +289,16 @@ pub(crate) fn parse_units(bytes: &[u8]) -> Result<i128, DecimalError> {
     if point < bytes.len() && places == 0 {
         return Err(DecimalError::Invalid);
     }
+    #[cfg(inventory_verus)]
+    proof! {
+        nonnegative(bytes@, start as int, point as int);
+        if valid(bytes@) {
+            assert(digits(bytes@, start as int, point as int) <= u128::MAX as int);
+        }
+        if point < bytes.len() {
+            nonnegative(bytes@, after as int, bytes@.len() as int);
+        }
+    }
     let whole = parse_digits(bytes, start, point)?;
     let fraction = if point == bytes.len() {
         0
@@ -215,8 +307,11 @@ pub(crate) fn parse_units(bytes: &[u8]) -> Result<i128, DecimalError> {
         proof! {
             if valid(bytes@) {
                 let f = digits(bytes@, after as int, bytes@.len() as int);
-                assert(0 <= f * fraction_factor(places as int) < 10000000000);
-                assert(f <= u128::MAX as int);
+                let factor = fraction_factor(places as int);
+                assert(0 <= f * factor < 10000000000);
+                assert(1 <= factor);
+                assert(f <= u128::MAX as int) by (nonlinear_arith)
+                    requires 0 <= f, 1 <= factor, f * factor < 10000000000;
             }
         }
         let value = parse_digits(bytes, after, bytes.len())?;

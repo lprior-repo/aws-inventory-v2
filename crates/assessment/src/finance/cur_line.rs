@@ -1,16 +1,23 @@
 use crate::prices::p01::{Currency, Money, PriceError, add_money};
 use thiserror::Error;
+#[cfg(inventory_verus)]
+use vstd::{prelude::*, string::StringSliceAdditionalSpecFns};
 
 mod decision;
+mod identity;
 
+#[cfg_attr(inventory_verus, verus_verify)]
 pub const MAX_AMOUNT_BYTES: usize = 128;
+#[cfg_attr(inventory_verus, verus_verify)]
 pub const MAX_IDENTITY_BYTES: usize = 4096;
 
 pub use decision::{MAX_CUR_BATCH_ROWS, RawCurLine};
 
+#[cfg_attr(inventory_verus, verus_verify)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct CurLine<'a>(decision::Row<'a, BillingPeriod<'a>, Currency>);
 
+#[cfg_attr(inventory_verus, verus_verify)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 #[non_exhaustive]
 pub struct BillingPeriod<'a> {
@@ -19,6 +26,7 @@ pub struct BillingPeriod<'a> {
     month: u8,
 }
 
+#[cfg_attr(inventory_verus, verus_verify)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum CurField {
@@ -32,6 +40,7 @@ pub enum CurField {
     ResourceId,
 }
 
+#[cfg_attr(inventory_verus, verus_verify)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Error)]
 #[non_exhaustive]
 pub enum CurParseError {
@@ -55,27 +64,157 @@ pub enum CurParseError {
     InvalidAmount(#[from] PriceError),
 }
 
+#[cfg(inventory_verus)]
+verus! {
+    impl<'a> CurLine<'a> {
+        pub closed spec fn resource_projection(&self) -> Option<&'a str> { self.0.resource_id }
+        pub closed spec fn payer_projection(&self) -> &'a str { self.0.payer_account }
+        pub closed spec fn usage_account_projection(&self) -> &'a str { self.0.usage_account }
+        pub closed spec fn region_projection(&self) -> &'a str { self.0.region }
+        pub closed spec fn service_projection(&self) -> &'a str { self.0.service }
+        pub closed spec fn usage_projection(&self) -> &'a str { self.0.usage }
+        pub closed spec fn period_projection(&self) -> &'a str { self.0.period.raw }
+        pub closed spec fn amount_projection(&self) -> Money {
+            Money::from_parts(self.0.units, self.0.currency)
+        }
+    }
+
+    pub(crate) closed spec fn valid_identity(text: &str) -> bool {
+        0 < text.len() <= MAX_IDENTITY_BYTES && identity::visible_identity(text)
+    }
+
+    pub(crate) closed spec fn valid_period(text: &str) -> bool {
+        period_result(text).is_ok()
+    }
+
+    pub(crate) closed spec fn valid_amount(text: Option<&str>) -> bool {
+        match text {
+            None => false,
+            Some(value) => 0 < value.len() <= MAX_AMOUNT_BYTES
+                && decision::decimal::valid(value.spec_bytes()),
+        }
+    }
+
+    pub(crate) open spec fn valid_normalization(raw: &RawCurLine<'_>) -> bool {
+        valid_identity(raw.payer_account) && valid_identity(raw.usage_account)
+            && valid_identity(raw.region) && valid_identity(raw.service) && valid_identity(raw.usage)
+            && valid_period(raw.period)
+            && (raw.resource_id.is_some() ==> valid_identity(raw.resource_id->Some_0))
+            && Currency::valid_text(raw.currency) && valid_amount(raw.amount)
+    }
+
+    pub(crate) closed spec fn normalized_result<'a>(raw: &RawCurLine<'a>) -> Result<CurLine<'a>, CurParseError> {
+        match identity_fault(raw) {
+            Some(error) => Err(error),
+            None => match period_result(raw.period) {
+                Err(error) => Err(error),
+                Ok(period) => match optional_identity_result(raw.resource_id, CurField::ResourceId) {
+                    Err(error) => Err(error),
+                    Ok(()) => match Currency::parsed_text(raw.currency) {
+                        Err(_) => Err(CurParseError::InvalidCurrency),
+                        Ok(currency) => match decision::projected_row(raw, period, currency, MAX_AMOUNT_BYTES) {
+                            Err(error) => Err(amount_fault(error)),
+                            Ok(row) => Ok(CurLine(row)),
+                        },
+                    },
+                },
+            },
+        }
+    }
+
+    spec fn identity_fault(raw: &RawCurLine<'_>) -> Option<CurParseError> {
+        match identity_result(raw.payer_account, CurField::PayerAccount) {
+            Err(error) => Some(error),
+            Ok(()) => match identity_result(raw.usage_account, CurField::UsageAccount) {
+                Err(error) => Some(error),
+                Ok(()) => match identity_result(raw.region, CurField::Region) {
+                    Err(error) => Some(error),
+                    Ok(()) => match identity_result(raw.service, CurField::Service) {
+                        Err(error) => Some(error),
+                        Ok(()) => match identity_result(raw.usage, CurField::Usage) {
+                            Err(error) => Some(error),
+                            Ok(()) => None,
+                        },
+                    },
+                },
+            },
+        }
+    }
+
+    spec fn identity_result(value: &str, field: CurField) -> Result<(), CurParseError> {
+        if value.len() == 0 { Err(CurParseError::EmptyField(field)) }
+        else if value.len() > MAX_IDENTITY_BYTES { Err(CurParseError::FieldTooLong(field)) }
+        else if !identity::visible_identity(value) { Err(CurParseError::InvalidIdentity(field)) }
+        else { Ok(()) }
+    }
+
+    spec fn optional_identity_result(value: Option<&str>, field: CurField) -> Result<(), CurParseError> {
+        match value { None => Ok(()), Some(text) => identity_result(text, field) }
+    }
+
+    spec fn amount_fault(error: decision::AmountError) -> CurParseError {
+        match error {
+            decision::AmountError::Missing => CurParseError::MissingField(CurField::Amount),
+            decision::AmountError::Empty => CurParseError::EmptyField(CurField::Amount),
+            decision::AmountError::TooLong => CurParseError::FieldTooLong(CurField::Amount),
+            decision::AmountError::Invalid(error) => CurParseError::InvalidAmount(match error {
+                decision::decimal::DecimalError::Invalid => PriceError::InvalidDecimal,
+                decision::decimal::DecimalError::TooPrecise => PriceError::TooPrecise,
+                decision::decimal::DecimalError::Overflow => PriceError::Overflow,
+            }),
+        }
+    }
+
+    spec fn period_result(value: &str) -> Result<BillingPeriod<'_>, CurParseError> {
+        let bytes = value.spec_bytes();
+        let year = decision::decimal::digits(bytes, 0, 4);
+        let month = decision::decimal::digits(bytes, 5, 7);
+        if bytes.len() == 0 {
+            Err(CurParseError::EmptyField(CurField::Period))
+        } else if bytes.len() == 7 && bytes[4] == 45
+            && decision::decimal::decimal_digits(bytes, 0, 4)
+            && decision::decimal::decimal_digits(bytes, 5, 7)
+            && 1 <= year <= 9999 && 1 <= month <= 12 {
+            Ok(BillingPeriod { raw: value, year: year as u16, month: month as u8 })
+        } else {
+            Err(CurParseError::InvalidPeriod)
+        }
+    }
+}
+
 impl<'a> CurLine<'a> {
+    #[cfg_attr(inventory_verus, verus_verify)]
+    #[cfg_attr(inventory_verus, verus_spec(result => ensures result == self.payer_projection(),))]
     pub const fn payer_account(&self) -> &'a str {
         self.0.payer_account
     }
 
+    #[cfg_attr(inventory_verus, verus_verify)]
+    #[cfg_attr(inventory_verus, verus_spec(result => ensures result == self.usage_account_projection(),))]
     pub const fn usage_account(&self) -> &'a str {
         self.0.usage_account
     }
 
+    #[cfg_attr(inventory_verus, verus_verify)]
+    #[cfg_attr(inventory_verus, verus_spec(result => ensures result == self.region_projection(),))]
     pub const fn region(&self) -> &'a str {
         self.0.region
     }
 
+    #[cfg_attr(inventory_verus, verus_verify)]
+    #[cfg_attr(inventory_verus, verus_spec(result => ensures result == self.service_projection(),))]
     pub const fn service(&self) -> &'a str {
         self.0.service
     }
 
+    #[cfg_attr(inventory_verus, verus_verify)]
+    #[cfg_attr(inventory_verus, verus_spec(result => ensures result == self.usage_projection(),))]
     pub const fn usage(&self) -> &'a str {
         self.0.usage
     }
 
+    #[cfg_attr(inventory_verus, verus_verify)]
+    #[cfg_attr(inventory_verus, verus_spec(result => ensures result == self.period_projection(),))]
     pub const fn period(&self) -> &'a str {
         self.0.period.raw
     }
@@ -84,39 +223,40 @@ impl<'a> CurLine<'a> {
         self.0.period
     }
 
+    #[cfg_attr(inventory_verus, verus_verify)]
+    #[cfg_attr(inventory_verus, verus_spec(result => ensures result == self.amount_projection(),))]
     pub const fn amount(&self) -> Money {
         Money::new(self.0.units, self.0.currency)
     }
 
+    #[cfg_attr(inventory_verus, verus_verify)]
+    #[cfg_attr(inventory_verus, verus_spec(result => ensures result == self.resource_projection(),))]
     pub const fn resource_id(&self) -> Option<&'a str> {
         self.0.resource_id
     }
 }
 
 impl<'a> BillingPeriod<'a> {
+    #[cfg_attr(inventory_verus, verus_verify)]
+    #[cfg_attr(inventory_verus, verus_spec(result => ensures
+        result == period_result(value),
+        result.is_ok() == valid_period(value),
+    ))]
     pub fn parse(value: &'a str) -> Result<Self, CurParseError> {
-        if value.is_empty() {
+        let bytes = value.as_bytes();
+        if bytes.is_empty() {
             return Err(CurParseError::EmptyField(CurField::Period));
         }
-        if value.len() != 7 {
-            return Err(CurParseError::InvalidPeriod);
+        let error = CurParseError::InvalidPeriod;
+        let separator = *bytes.get(4).ok_or(error)?;
+        if !decision::period_syntax_valid(bytes.len(), separator) {
+            return Err(error);
         }
-        let (year, month) = value.split_once('-').ok_or(CurParseError::InvalidPeriod)?;
-        let year_value = period_number(year.as_bytes());
-        let month_value = period_number(month.as_bytes());
-        if !decision::period_syntax_valid(
-            value.len(),
-            year.len(),
-            month.len(),
-            year_value.is_some(),
-            month_value.is_some(),
-        ) {
-            return Err(CurParseError::InvalidPeriod);
-        }
-        let year = year_value.ok_or(CurParseError::InvalidPeriod)?;
-        let month = month_value
-            .and_then(|value| u8::try_from(value).ok())
-            .ok_or(CurParseError::InvalidPeriod)?;
+        let year = decision::period_number(bytes, 0, 4).ok_or(error)?;
+        let month = decision::period_number(bytes, 5, 7).ok_or(error)?;
+        let Ok(month) = u8::try_from(month) else {
+            return Err(error);
+        };
         if !decision::month_valid(year, month) {
             return Err(CurParseError::InvalidPeriod);
         }
@@ -136,6 +276,21 @@ impl<'a> BillingPeriod<'a> {
     }
 }
 
+#[cfg_attr(inventory_verus, verus_verify)]
+#[cfg_attr(inventory_verus, verus_spec(result => ensures
+    result == normalized_result(raw),
+    valid_normalization(raw) ==> result.is_ok(),
+    result.is_ok() ==> result->Ok_0.resource_projection() == raw.resource_id,
+    result.is_ok() ==> result->Ok_0.payer_projection() == raw.payer_account,
+    result.is_ok() ==> result->Ok_0.usage_account_projection() == raw.usage_account,
+    result.is_ok() ==> result->Ok_0.region_projection() == raw.region,
+    result.is_ok() ==> result->Ok_0.service_projection() == raw.service,
+    result.is_ok() ==> result->Ok_0.usage_projection() == raw.usage,
+    result.is_ok() ==> result->Ok_0.period_projection() == raw.period,
+    result.is_ok() ==> raw.amount.is_some()
+        && decision::decimal::exact(raw.amount->Some_0.spec_bytes(), result->Ok_0.amount_projection().units()),
+    result.is_ok() ==> Currency::parsed_text(raw.currency) == Ok(result->Ok_0.amount_projection().denomination()),
+))]
 pub fn parse_cur_line<'a>(raw: &RawCurLine<'a>) -> Result<CurLine<'a>, CurParseError> {
     validate_identity(raw.payer_account, CurField::PayerAccount)?;
     validate_identity(raw.usage_account, CurField::UsageAccount)?;
@@ -143,16 +298,45 @@ pub fn parse_cur_line<'a>(raw: &RawCurLine<'a>) -> Result<CurLine<'a>, CurParseE
     validate_identity(raw.service, CurField::Service)?;
     validate_identity(raw.usage, CurField::Usage)?;
     let period = BillingPeriod::parse(raw.period)?;
+    #[cfg(inventory_verus)]
+    proof! {
+        assert(period.raw == raw.period);
+        assert(raw.amount.is_some() ==> (valid_amount(raw.amount) == (
+            0 < raw.amount->Some_0.len() <= MAX_AMOUNT_BYTES
+                && decision::decimal::valid(raw.amount->Some_0.spec_bytes())
+        )));
+    }
     validate_optional_identity(raw.resource_id, CurField::ResourceId)?;
-    let currency = Currency::parse(raw.currency).map_err(|_| CurParseError::InvalidCurrency)?;
-    decision::publish_row(raw, period, currency, MAX_AMOUNT_BYTES)
-        .map(CurLine)
-        .map_err(|error| match error {
-            decision::AmountError::Missing => CurParseError::MissingField(CurField::Amount),
-            decision::AmountError::Empty => CurParseError::EmptyField(CurField::Amount),
-            decision::AmountError::TooLong => CurParseError::FieldTooLong(CurField::Amount),
-            decision::AmountError::Invalid(error) => CurParseError::InvalidAmount(error.into()),
-        })
+    let currency = match Currency::parse(raw.currency) {
+        Ok(currency) => currency,
+        Err(_) => return Err(CurParseError::InvalidCurrency),
+    };
+    match decision::publish_row(raw, period, currency, MAX_AMOUNT_BYTES) {
+        Ok(row) => {
+            #[cfg(inventory_verus)]
+            proof! { Money::from_parts_projections(row.units, row.currency); }
+            Ok(CurLine(row))
+        }
+        Err(error) => Err(map_amount_fault(error)),
+    }
+}
+
+#[cfg_attr(inventory_verus, verus_verify)]
+#[cfg_attr(inventory_verus, verus_spec(result => ensures result == amount_fault(error),))]
+fn map_amount_fault(error: decision::AmountError) -> CurParseError {
+    use decision::AmountError;
+    use decision::decimal::DecimalError;
+
+    match error {
+        AmountError::Missing => CurParseError::MissingField(CurField::Amount),
+        AmountError::Empty => CurParseError::EmptyField(CurField::Amount),
+        AmountError::TooLong => CurParseError::FieldTooLong(CurField::Amount),
+        AmountError::Invalid(error) => CurParseError::InvalidAmount(match error {
+            DecimalError::Invalid => PriceError::InvalidDecimal,
+            DecimalError::TooPrecise => PriceError::TooPrecise,
+            DecimalError::Overflow => PriceError::Overflow,
+        }),
+    }
 }
 
 pub fn sum_cur_amounts(rows: &[RawCurLine<'_>]) -> Result<Option<Money>, CurParseError> {
@@ -193,56 +377,34 @@ pub fn sum_cur_amounts(rows: &[RawCurLine<'_>]) -> Result<Option<Money>, CurPars
     Ok(Some(total))
 }
 
-fn period_number(bytes: &[u8]) -> Option<u16> {
-    bytes.iter().try_fold(0_u16, |value, digit| {
-        if !digit.is_ascii_digit() {
-            return None;
-        }
-        let numeric = digit.checked_sub(b'0')?;
-        value.checked_mul(10)?.checked_add(u16::from(numeric))
-    })
-}
-
-fn printable_ascii(block: &[u8; 16]) -> bool {
-    const HIGH: u128 = u128::from_le_bytes([0x80; 16]);
-    const SPACES: u128 = u128::from_le_bytes([b' '; 16]);
-    const ONES: u128 = u128::from_le_bytes([1; 16]);
-    let word = u128::from_le_bytes(*block);
-    word & HIGH == 0 && word.wrapping_sub(SPACES) & HIGH == 0 && word.wrapping_add(ONES) & HIGH == 0
-}
-
+#[cfg_attr(inventory_verus, verus_verify)]
+#[cfg_attr(inventory_verus, verus_spec(result => ensures
+    result == identity_result(value, field),
+    result.is_ok() == valid_identity(value),
+))]
 fn validate_identity(value: &str, field: CurField) -> Result<(), CurParseError> {
     match decision::field_admission(value.len(), MAX_IDENTITY_BYTES) {
         decision::FieldAdmission::Accepted => {}
         decision::FieldAdmission::Empty => return Err(CurParseError::EmptyField(field)),
         decision::FieldAdmission::TooLong => return Err(CurParseError::FieldTooLong(field)),
     }
-    let mut visible = false;
-    let mut tail = value;
-    while let Some(block) = tail.as_bytes().first_chunk::<16>() {
-        if !printable_ascii(block) {
-            break;
-        }
-        visible |= block != &[b' '; 16];
-        tail = tail
-            .get(16..)
-            .ok_or(CurParseError::InvalidIdentity(field))?;
-    }
-    for character in tail.chars() {
-        if character.is_control() {
-            return Err(CurParseError::InvalidIdentity(field));
-        }
-        visible |= !character.is_whitespace();
-    }
-    if visible {
+    if identity::has_visible_identity(value) {
         Ok(())
     } else {
         Err(CurParseError::InvalidIdentity(field))
     }
 }
 
+#[cfg_attr(inventory_verus, verus_verify)]
+#[cfg_attr(inventory_verus, verus_spec(result => ensures
+    result == optional_identity_result(value, field),
+    result.is_ok() == (value.is_some() ==> valid_identity(value->Some_0)),
+))]
 fn validate_optional_identity(value: Option<&str>, field: CurField) -> Result<(), CurParseError> {
-    value.map_or(Ok(()), |value| validate_identity(value, field))
+    match value {
+        Some(text) => validate_identity(text, field),
+        None => Ok(()),
+    }
 }
 
 #[cfg(kani)]
@@ -510,13 +672,16 @@ mod kani_proofs {
             2 => Some("i-é"),
             3 => Some(" \u{2003}"),
             4 => Some("x\0"),
+            5 => Some("\u{00a0}\u{1680}\u{2028}\u{202f}\u{205f}\u{3000}"),
+            6 => Some("x\u{0085}"),
+            7 => Some("\u{2003}\u{200b}\u{3000}"),
             _ => Some("i-0123"),
         };
         let raw = valid_raw(resource);
         let actual = parse_cur_line(&raw).map(|line| line.resource_id());
         let expected = match choice {
             1 => Err(CurParseError::EmptyField(CurField::ResourceId)),
-            3 | 4 => Err(CurParseError::InvalidIdentity(CurField::ResourceId)),
+            3..=6 => Err(CurParseError::InvalidIdentity(CurField::ResourceId)),
             _ => Ok(resource),
         };
         assert_eq!(actual, expected);
@@ -525,6 +690,9 @@ mod kani_proofs {
         kani::cover!(choice == 2, "non-ASCII resource retained");
         kani::cover!(choice == 3, "blank resource rejected");
         kani::cover!(choice == 4, "control-bearing resource rejected");
+        kani::cover!(choice == 5, "mixed Unicode whitespace rejected");
+        kani::cover!(choice == 6, "C1 control rejected even when visible content precedes it");
+        kani::cover!(choice == 7, "zero-width space remains distinct from whitespace");
     }
 
     #[kani::proof]
@@ -557,12 +725,18 @@ mod kani_proofs {
 
     #[kani::proof]
     #[kani::unwind(17)]
-    fn printable_block_matches_all_sixteen_scalar_checks() {
-        let bytes: [u8; 16] = kani::any();
-        let actual = super::printable_ascii(&bytes);
-        let expected = bytes.iter().all(|byte| (b' '..=b'~').contains(byte));
+    fn identity_scanner_matches_sixteen_ascii_character_checks() {
+        let input: [u8; 16] = kani::any();
+        let bytes = input.map(|byte| byte & 0x7f);
+        let Ok(text) = std::str::from_utf8(&bytes) else {
+            panic!("ASCII input must be valid UTF-8");
+        };
+        let actual = super::identity::has_visible_identity(text);
+        let expected = bytes.iter().all(|byte| (b' '..=b'~').contains(byte))
+            && bytes != [b' '; 16];
         assert_eq!(actual, expected);
-        kani::cover!(actual && bytes != [b' '; 16]);
+        kani::cover!(actual);
+        kani::cover!(!actual && bytes == [b' '; 16]);
         kani::cover!(!actual && bytes.last() == Some(&0x7f));
     }
 

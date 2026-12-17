@@ -5,7 +5,7 @@
 mod pricing;
 #[cfg(not(any(inventory_verus, flux)))]
 use crate::prices::p01::decision as pricing;
-use pricing::decimal;
+pub(super) use pricing::decimal;
 #[cfg(inventory_verus)]
 use vstd::{prelude::*, string::StringSliceAdditionalSpecFns};
 
@@ -40,8 +40,48 @@ pub(crate) struct Row<'a, P, C> {
     pub(crate) resource_id: Option<&'a str>,
 }
 
+#[cfg(inventory_verus)]
+verus! {
+    pub(super) closed spec fn projected_row<'a, P, C>(
+        raw: &RawCurLine<'a>, period: P, currency: C, maximum: usize,
+    ) -> Result<Row<'a, P, C>, AmountError> {
+        match required_amount_result(raw.amount, maximum) {
+            Err(error) => Err(error),
+            Ok(text) => match decimal::units_result(text.spec_bytes()) {
+                Err(error) => Err(AmountError::Invalid(error)),
+                Ok(units) => Ok(Row {
+                    payer_account: raw.payer_account,
+                    usage_account: raw.usage_account,
+                    region: raw.region,
+                    service: raw.service,
+                    usage: raw.usage,
+                    period,
+                    units,
+                    currency,
+                    resource_id: raw.resource_id,
+                }),
+            },
+        }
+    }
+
+    spec fn required_amount_result(text: Option<&str>, maximum: usize) -> Result<&str, AmountError> {
+        match text {
+            None => Err(AmountError::Missing),
+            Some(value) if value.len() == 0 => Err(AmountError::Empty),
+            Some(value) if value.len() > maximum => Err(AmountError::TooLong),
+            Some(value) => Ok(value),
+        }
+    }
+}
+
+#[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures
+    result == projected_row(raw, period, currency, maximum),
     (result == Err(AmountError::Missing)) == raw.amount.is_none(),
+    raw.amount.is_some() ==> (
+        (result == Err(AmountError::Empty)) == (raw.amount.unwrap().len() == 0)
+        && (result == Err(AmountError::TooLong)) == (raw.amount.unwrap().len() > maximum)
+    ),
     raw.amount.is_some() && 0 < raw.amount.unwrap().len() <= maximum
         && decimal::valid(raw.amount.unwrap().spec_bytes()) ==> result.is_ok(),
     result.is_ok() ==> raw.amount.is_some() && 0 < raw.amount.unwrap().len() <= maximum,
@@ -125,10 +165,16 @@ pub(crate) enum AmountError {
     Invalid(decimal::DecimalError),
 }
 
+#[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures
+    result == required_amount_result(value, maximum),
     (result == Err(AmountError::Missing)) == value.is_none(),
     result.is_ok() ==> value == Some(result.unwrap()),
-    value.is_some() ==> (result.is_ok() == (0 < value.unwrap().len() <= maximum)),
+    value.is_some() ==> (
+        (result.is_ok() == (0 < value.unwrap().len() <= maximum))
+        && ((result == Err(AmountError::Empty)) == (value.unwrap().len() == 0))
+        && ((result == Err(AmountError::TooLong)) == (value.unwrap().len() > maximum))
+    ),
 ))]
 pub(crate) fn required_amount(value: Option<&str>, maximum: usize) -> Result<&str, AmountError> {
     let Some(text) = value else {
@@ -141,18 +187,63 @@ pub(crate) fn required_amount(value: Option<&str>, maximum: usize) -> Result<&st
     }
 }
 
-#[cfg_attr(flux, flux::sig(fn(len: usize, year_len: usize, month_len: usize, year_digits: bool, month_digits: bool) -> bool[len == 7 && year_len == 4 && month_len == 2 && year_digits && month_digits]))]
-#[cfg_attr(inventory_verus, verus_spec(valid => ensures
-    valid == (len == 7 && year_len == 4 && month_len == 2 && year_digits && month_digits),
+#[cfg_attr(flux, flux::sig(fn(len: usize, separator: u8) -> bool[len == 7 && separator == 45]))]
+#[cfg_attr(inventory_verus, verus_spec(valid => ensures valid == (len == 7 && separator == 45),))]
+pub(crate) fn period_syntax_valid(len: usize, separator: u8) -> bool {
+    len == 7 && separator == b'-'
+}
+
+#[cfg(inventory_verus)]
+verus! {
+    spec fn period_prefix_bound(width: int) -> int {
+        if width == 0 { 0 } else if width == 1 { 9 } else if width == 2 { 99 }
+        else if width == 3 { 999 } else { 9999 }
+    }
+}
+
+#[cfg_attr(inventory_verus, verus_verify)]
+#[cfg_attr(inventory_verus, verus_spec(result =>
+    requires start < end <= bytes.len(), end - start <= 4,
+    ensures
+        result.is_some() == decimal::decimal_digits(bytes@, start as int, end as int),
+        result.is_some() ==> result->Some_0 as int == decimal::digits(bytes@, start as int, end as int)
+            && result->Some_0 <= 9999,
+        result.is_some() && end - start == 2 ==> result->Some_0 <= 99,
 ))]
-pub(crate) fn period_syntax_valid(
-    len: usize,
-    year_len: usize,
-    month_len: usize,
-    year_digits: bool,
-    month_digits: bool,
-) -> bool {
-    len == 7 && year_len == 4 && month_len == 2 && year_digits && month_digits
+pub(super) fn period_number(bytes: &[u8], start: usize, end: usize) -> Option<u16> {
+    let mut i = start;
+    let mut number = 0u16;
+    #[cfg_attr(inventory_verus, verus_spec(
+        invariant
+            start <= i <= end <= bytes.len(), end - start <= 4,
+            decimal::decimal_digits(bytes@, start as int, i as int),
+            number as int == decimal::digits(bytes@, start as int, i as int),
+            number <= period_prefix_bound(i as int - start as int),
+        decreases end - i,
+    ))]
+    while i < end {
+        let byte = *bytes.get(i)?;
+        if !pricing::is_ascii_digit(byte) {
+            #[cfg(inventory_verus)]
+            proof! { assert(!decimal::decimal_digits(bytes@, start as int, end as int)); }
+            return None;
+        }
+        let digit = byte.checked_sub(b'0')?;
+        #[cfg(inventory_verus)]
+        proof! {
+            assert forall|j: int| start <= j < i as int + 1 implies 48 <= #[trigger] bytes@[j] <= 57 by {
+                if j < i {
+                    assert(decimal::decimal_digits(bytes@, start as int, i as int));
+                }
+            }
+            assert(10 * period_prefix_bound(i as int - start as int) + 9
+                == period_prefix_bound(i as int + 1 - start as int));
+            assert(decimal::digits(bytes@, start as int, i as int + 1) == number as int * 10 + digit as int);
+        }
+        number = number.checked_mul(10)?.checked_add(u16::from(digit))?;
+        i = i.saturating_add(1);
+    }
+    Some(number)
 }
 
 #[cfg_attr(flux, flux::sig(fn(year: u16, month: u8) -> bool[year != 0 && year <= 9999 && month != 0 && month <= 12]))]
