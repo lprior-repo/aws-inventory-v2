@@ -469,3 +469,6 @@ assessment_aiu01/AssessmentAiu01.failure.expect-violation.cfg	12	Invariant NotRe
 assessment_aiu01/AssessmentAiu01.foreign-provenance.expect-violation.cfg	12	Invariant NotReachedForeignProvenance is violated.
 assessment_aiu01/AssessmentAiu01.retained.expect-violation.cfg	12	Invariant NotReachedRetained is violated.
 assessment_aiu01/AssessmentAiu01.happy.expect-violation.cfg	12	Invariant NotReachedHappy is violated.
+assessment_aio05/AssessmentAio05.edge.expect-violation.cfg	12	Invariant NotReachedEdge is violated.
+assessment_aio05/AssessmentAio05.failure.expect-violation.cfg	12	Invariant NotReachedFailure is violated.
+assessment_aio05/AssessmentAio05.happy.expect-violation.cfg	12	Invariant NotReachedHappy is violated.

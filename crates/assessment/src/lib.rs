@@ -11,6 +11,7 @@ pub mod ops {
     pub mod eks_lifecycle;
     pub mod lambda_lifecycle;
     pub mod quota_value;
+    pub mod rds_lifecycle;
     pub mod service_retirement;
 }
 pub mod ownership {
