@@ -424,6 +424,9 @@ assessment_ais02/AssessmentAis02.happy.expect-violation.cfg	12	Invariant NotReac
 assessment_aii03/AssessmentAii03.edge.expect-violation.cfg	12	Invariant NotReachedEdge is violated.
 assessment_aii03/AssessmentAii03.failure.expect-violation.cfg	12	Invariant NotReachedFailure is violated.
 assessment_aii03/AssessmentAii03.happy.expect-violation.cfg	12	Invariant NotReachedHappy is violated.
+assessment_aii01/AssessmentAii01.edge.expect-violation.cfg	12	Invariant NotReachedEdge is violated.
+assessment_aii01/AssessmentAii01.failure.expect-violation.cfg	12	Invariant NotReachedFailure is violated.
+assessment_aii01/AssessmentAii01.happy.expect-violation.cfg	12	Invariant NotReachedHappy is violated.
 assessment_aii07/AssessmentAii07.edge.expect-violation.cfg	12	Invariant NotReachedEdge is violated.
 assessment_aii07/AssessmentAii07.failure.expect-violation.cfg	12	Invariant NotReachedFailure is violated.
 assessment_aii07/AssessmentAii07.happy.expect-violation.cfg	12	Invariant NotReachedHappy is violated.

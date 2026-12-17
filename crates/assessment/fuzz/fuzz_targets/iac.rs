@@ -6,13 +6,140 @@ use inventory_assessment::iac::cdk_assembly::{
 };
 use inventory_assessment::iac::cdk_declarations::{AssemblyCoverage, extract_declarations};
 use inventory_assessment::iac::cloudformation_resources::{PhysicalId, parse_template};
+use inventory_assessment::iac::cloudformation_stack::{
+    CapturedField, MAX_STACKS_PER_RESPONSE, StackListPage, StackParseError, StackStatus, parse_stack,
+    parse_stack_list_response,
+};
+use inventory_core::inventory::Region;
 use libfuzzer_sys::fuzz_target;
-use serde_json::Value;
+use serde_json::{Value, json};
+
+const STACK_REGION: &str = "us-east-1";
+const FIRST_STACK_ID: &str = "arn:aws:cloudformation:us-east-1:111122223333:stack/worker/first";
+
+fn assert_stack_list(
+    page: &StackListPage,
+    region: &Region,
+    expected: &[(&str, &StackStatus)],
+    token: Option<&str>,
+) {
+    assert_eq!(page.next_token(), token);
+    assert_eq!(page.records().len(), expected.len());
+    for (record, &(id, status)) in page.records().iter().zip(expected) {
+        assert_eq!(record.stack_id().as_str(), id);
+        assert_eq!(record.region(), region);
+        assert_eq!(record.status(), status);
+        assert_eq!(record.evidence().stack_id(), CapturedField::Present);
+        assert_eq!(record.evidence().status(), CapturedField::Present);
+    }
+}
+
+fn corrupt_stack_id(summary: &mut Value, selector: u8) -> StackParseError {
+    let fields = summary.as_object_mut().expect("structured stack summary");
+    let invalid = match selector & 3 {
+        0 => {
+            assert!(fields.remove("StackId").is_some());
+            return StackParseError::MissingStackId;
+        }
+        1 => json!("arn:aws:cloudformation:us-east-1:111122223333:stack/app/*"),
+        2 => Value::Null,
+        _ => json!("arn:aws:cloudformation:us-west-2:111122223333:stack/app/other"),
+    };
+    *fields.get_mut("StackId").expect("structured stack ID") = invalid;
+    StackParseError::MalformedStackId
+}
+
+fn structured_stack_list(data: &[u8], region: &Region) {
+    let selector = data.first().copied().unwrap_or_default();
+    let nonce = data.get(1).copied().unwrap_or_default();
+    let second_id = format!("arn:aws:cloudformation:{STACK_REGION}:111122223333:stack/app/{nonce:02x}");
+    let token = format!("resume-{nonce:02x}");
+    let (wire_status, status) = match (selector >> 2) & 3 {
+        0 => ("CREATE_COMPLETE", StackStatus::CreateComplete),
+        1 => ("DELETE_IN_PROGRESS", StackStatus::DeleteInProgress),
+        2 => ("DELETE_FAILED", StackStatus::DeleteFailed),
+        _ => ("FUTURE_STATUS", StackStatus::Unknown("FUTURE_STATUS".into())),
+    };
+    let mut response = json!({
+        "StackSummaries": [
+            {"StackId": FIRST_STACK_ID, "StackStatus": "DELETE_COMPLETE"},
+            {"StackId": second_id, "StackName": "app", "StackStatus": wire_status}
+        ],
+        "NextToken": token
+    });
+    let first = (FIRST_STACK_ID, &StackStatus::DeleteComplete);
+    let accepted = parse_stack_list_response(&response, region.clone())
+        .expect("valid structured stack list");
+    assert_stack_list(
+        &accepted,
+        region,
+        &[first, (second_id.as_str(), &status)],
+        Some(token.as_str()),
+    );
+
+    let object = response.as_object_mut().expect("structured stack response");
+    let rows = object
+        .get_mut("StackSummaries")
+        .and_then(Value::as_array_mut)
+        .expect("structured stack summaries");
+    let error = corrupt_stack_id(rows.get_mut(1).expect("second structured summary"), selector);
+    assert_eq!(parse_stack_list_response(&response, region.clone()), Err(error));
+
+    response["StackSummaries"]
+        .as_array_mut()
+        .expect("structured stack summaries")
+        .truncate(1);
+    response["NextToken"] = Value::Null;
+    let recovered = parse_stack_list_response(&response, region.clone())
+        .expect("valid recovery stack list");
+    assert_stack_list(&recovered, region, &[first], None);
+}
+
+fn raw_stack_list(response: &Value, region: &Region) {
+    let actual = parse_stack_list_response(response, region.clone());
+    let Some(object) = response.as_object() else {
+        assert_eq!(actual, Err(StackParseError::NotObject));
+        return;
+    };
+    let Some(rows) = object.get("StackSummaries").and_then(Value::as_array) else {
+        assert_eq!(actual, Err(StackParseError::MissingOrInvalidStackSummaries));
+        return;
+    };
+    if rows.len() > MAX_STACKS_PER_RESPONSE {
+        assert_eq!(actual, Err(StackParseError::TooManyStackSummaries));
+        return;
+    }
+    let token = match object.get("NextToken") {
+        None | Some(Value::Null) => None,
+        Some(Value::String(text)) if (1..=1024).contains(&text.chars().count()) => {
+            Some(text.as_str())
+        }
+        Some(_) => {
+            assert_eq!(actual, Err(StackParseError::InvalidNextToken));
+            return;
+        }
+    };
+    match actual {
+        Ok(page) => {
+            assert_eq!(page.next_token(), token);
+            assert_eq!(page.records().len(), rows.len());
+            for (row, record) in rows.iter().zip(page.records()) {
+                assert_eq!(parse_stack(row, region.clone()).as_ref(), Ok(record));
+            }
+        }
+        Err(error) => {
+            let first_error = rows.iter().find_map(|row| parse_stack(row, region.clone()).err());
+            assert_eq!(first_error, Some(error));
+        }
+    }
+}
 
 fuzz_target!(|data: &[u8]| {
     if data.len() > 16_384 {
         return;
     }
+    let region = Region::parse(STACK_REGION).expect("valid fixture region");
+    structured_stack_list(data, &region);
     let files = [ArtifactFile {
         path: "a.json",
         bytes: br#"{"Resources":{"A":{"Type":"AWS::S3::Bucket"}}}"#,
@@ -99,10 +226,13 @@ fuzz_target!(|data: &[u8]| {
     }
     assert_eq!(visible.next().map(|row| row.artifact_id), Some("A"));
     assert!(visible.next().is_none());
+    let source = serde_json::from_slice::<Value>(data);
+    if let Ok(response) = &source {
+        raw_stack_list(response, &region);
+    }
     let Ok(items) = parsed else {
         return;
     };
-    let source = serde_json::from_slice::<Value>(data);
     let resources = source
         .as_ref()
         .ok()
