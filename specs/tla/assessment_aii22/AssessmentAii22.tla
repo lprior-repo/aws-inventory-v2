@@ -34,13 +34,14 @@ Declaration(index) ==
      resourceType |-> IF index = 1 THEN "AWS::EC2::VPC" ELSE "AWS::S3::Bucket"]
 
 Declarations == {Declaration(1), Declaration(2)}
+NoDeclaration == [artifactId |-> "", templatePath |-> "", logicalId |-> "", resourceType |-> ""]
 OutcomeRecords ==
     { [stackId |-> id, templatePath |-> path, status |-> status,
        declaration |-> declaration] :
         id \in StackIds,
         path \in TemplatePaths,
         status \in {"resolved", "missing-template"},
-        declaration \in {"none"} \cup Declarations }
+        declaration \in {NoDeclaration} \cup Declarations }
 
 TemplateEvidencePaths ==
     IF Scenario = "failure" /\ attempt = 2
@@ -85,7 +86,7 @@ ExtractStack ==
         [stackId |-> StackId(cursor),
          templatePath |-> TemplatePath(cursor),
          status |-> IF TemplatePresent(cursor) THEN "resolved" ELSE "missing-template",
-         declaration |-> IF TemplatePresent(cursor) THEN Declaration(cursor) ELSE "none"])
+         declaration |-> IF TemplatePresent(cursor) THEN Declaration(cursor) ELSE NoDeclaration])
     /\ stagedDeclarations' =
         IF TemplatePresent(cursor)
         THEN Append(stagedDeclarations, Declaration(cursor))
@@ -93,6 +94,10 @@ ExtractStack ==
     /\ cursor' = cursor + 1
     /\ UNCHANGED <<phase, attempt, published, coverage, publishedDeclarations,
                    priorPublishedDeclarations, sourceStatus>>
+
+AllOutcomesResolved ==
+    Len(outcomes) = StackCount
+    /\ \A index \in DOMAIN outcomes : outcomes[index].status = "resolved"
 
 ReturnReport ==
     /\ phase = "resolving"
@@ -126,10 +131,6 @@ Replay ==
     /\ publishedDeclarations' = <<>>
     /\ priorPublishedDeclarations' = publishedDeclarations
     /\ UNCHANGED sourceStatus
-
-AllOutcomesResolved ==
-    Len(outcomes) = StackCount
-    /\ \A index \in DOMAIN outcomes : outcomes[index].status = "resolved"
 
 TerminalStutter ==
     /\ phase \in {"complete", "unobserved"}
@@ -171,7 +172,7 @@ ResolvedStacksPreserveIdentityAndEvidence ==
                    \/ (Scenario = "failure" /\ attempt = 2 /\ index = 1))
            ELSE
                /\ outcomes[index].status = "missing-template"
-               /\ outcomes[index].declaration = "none"
+               /\ outcomes[index].declaration = NoDeclaration
                /\ Scenario = "failure"
                /\ attempt = 2
                /\ index = 2
@@ -252,7 +253,7 @@ ReachedFailure ==
     /\ outcomes[2].stackId = "ApplicationStack"
     /\ outcomes[2].templatePath = "templates/application.template.json"
     /\ outcomes[2].status = "missing-template"
-    /\ outcomes[2].declaration = "none"
+    /\ outcomes[2].declaration = NoDeclaration
     /\ coverage = "partial"
     /\ ~published
     /\ publishedDeclarations = <<>>
