@@ -12,6 +12,7 @@ resolver = "3"
 
 [dependencies]
 inventory-assessment = { path = ".." }
+inventory-core = { path = "../../core" }
 libfuzzer-sys = "0.4.13"
 serde_json = { version = "1.0.154", features = ["preserve_order"] }
 sha2 = "0.11.1"
@@ -26,6 +27,13 @@ bench = false
 [[bin]]
 name = "iac"
 path = "fuzz_targets/iac.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "ownership"
+path = "fuzz_targets/ownership.rs"
 test = false
 doc = false
 bench = false

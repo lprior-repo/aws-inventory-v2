@@ -713,6 +713,7 @@ name = "inventory-assessment-fuzz"
 version = "0.0.0"
 dependencies = [
  "inventory-assessment",
+ "inventory-core",
  "libfuzzer-sys",
  "serde_json",
  "sha2",
