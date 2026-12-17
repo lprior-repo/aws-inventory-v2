@@ -18,6 +18,7 @@ tokio.workspace = true
 tokio-util.workspace = true
 
 [dev-dependencies]
+loom = "0.7.3"
 inventory-engine.workspace = true
 inventory-harness = { path = "../harness", default-features = false, features = ["postgres"] }
 proptest.workspace = true

@@ -2171,6 +2171,7 @@ dependencies = [
  "inventory-fleet-core",
  "inventory-harness",
  "inventory-read",
+ "loom",
  "minicbor",
  "proptest",
  "serde_json",

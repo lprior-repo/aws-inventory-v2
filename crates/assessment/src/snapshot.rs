@@ -8,5 +8,6 @@ pub mod s06;
 pub mod s07;
 pub mod s09;
 pub mod s10;
+pub mod s14;
 
 pub use base::{IdentityMismatch, SnapshotIdentity};
