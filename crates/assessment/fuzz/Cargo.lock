@@ -165,6 +165,7 @@ dependencies = [
  "inventory-core",
  "inventory-fleet-core",
  "minicbor",
+ "serde_json",
  "sha2",
  "thiserror",
 ]
@@ -175,6 +176,7 @@ version = "0.0.0"
 dependencies = [
  "inventory-assessment",
  "libfuzzer-sys",
+ "serde_json",
  "sha2",
 ]
 

@@ -1,5 +1,9 @@
 #![forbid(unsafe_code)]
 
+pub mod iac {
+    pub mod cdk_assembly;
+    pub mod cloudformation_resources;
+}
 pub mod ops {
     pub mod quota_value;
 }
