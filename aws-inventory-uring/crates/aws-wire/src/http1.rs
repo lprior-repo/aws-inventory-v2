@@ -20,6 +20,10 @@ const MAX_HEADERS: usize = 64;
 pub enum Http1Error {
     Io(io::Error),
     MalformedResponse(&'static str),
+    /// The request head would not be a single well-formed HTTP/1.1 message
+    /// (CR/LF/NUL injection, non-token method or header name, whitespace in
+    /// the request target or host).
+    InvalidRequest(&'static str),
     HeadTooLarge,
     BodyTooLarge,
     UnsupportedTransferEncoding,
@@ -35,6 +39,7 @@ impl fmt::Display for Http1Error {
         match self {
             Self::Io(e) => write!(f, "http1 i/o error: {e}"),
             Self::MalformedResponse(msg) => write!(f, "malformed HTTP/1.1 response: {msg}"),
+            Self::InvalidRequest(msg) => write!(f, "invalid HTTP/1.1 request: {msg}"),
             Self::HeadTooLarge => write!(f, "HTTP/1.1 response head exceeds {MAX_HEAD} bytes"),
             Self::BodyTooLarge => write!(f, "HTTP/1.1 response body exceeds {MAX_BODY} bytes"),
             Self::UnsupportedTransferEncoding => write!(f, "unsupported transfer-encoding"),
@@ -119,6 +124,84 @@ fn format_usize_ascii(mut n: usize, buf: &mut [u8; 20]) -> &[u8] {
     buf.get(pos..).unwrap_or(b"0")
 }
 
+/// RFC 9110 §5.6.2 `tchar`.
+#[inline]
+const fn is_tchar(b: u8) -> bool {
+    matches!(
+        b,
+        b'!' | b'#'
+            | b'$'
+            | b'%'
+            | b'&'
+            | b'\''
+            | b'*'
+            | b'+'
+            | b'-'
+            | b'.'
+            | b'^'
+            | b'_'
+            | b'`'
+            | b'|'
+            | b'~'
+            | b'0'..=b'9'
+            | b'a'..=b'z'
+            | b'A'..=b'Z'
+    )
+}
+
+/// `token = 1*tchar` (RFC 9110 §5.6.2). Used for methods and field names.
+#[inline]
+pub(crate) fn is_http_token(s: &[u8]) -> bool {
+    !s.is_empty() && s.iter().all(|&b| is_tchar(b))
+}
+
+/// A field value may carry HTAB, SP, VCHAR and obs-text, but never the bytes
+/// that terminate or corrupt a header line. Rejecting only CR, LF and NUL keeps
+/// this a single SIMD scan on the hot path.
+#[inline]
+pub(crate) fn is_safe_field_value(v: &[u8]) -> bool {
+    memchr::memchr3(b'\r', b'\n', 0, v).is_none()
+}
+
+/// Request targets and authorities must be one whitespace-free, control-free
+/// word so that the request line cannot be split or extended.
+#[inline]
+pub(crate) fn is_safe_request_word(v: &[u8]) -> bool {
+    !v.is_empty() && v.iter().all(|&b| b > b' ' && b != 0x7f)
+}
+
+fn validate_request(req: &Http1Request<'_>, path: &str, has_host: bool) -> Result<(), Http1Error> {
+    if !is_http_token(req.method.as_bytes()) {
+        return Err(Http1Error::InvalidRequest("method is not an HTTP token"));
+    }
+    if !is_safe_request_word(path.as_bytes()) {
+        return Err(Http1Error::InvalidRequest(
+            "request target contains whitespace or control bytes",
+        ));
+    }
+    if !has_host && !is_safe_request_word(req.host.as_bytes()) {
+        return Err(Http1Error::InvalidRequest(
+            "host contains whitespace or control bytes",
+        ));
+    }
+    for &(k, v) in req.headers {
+        if is_stripped_sdk_header(k) {
+            continue;
+        }
+        if !is_http_token(k.as_bytes()) {
+            return Err(Http1Error::InvalidRequest(
+                "header name is not an HTTP token",
+            ));
+        }
+        if !is_safe_field_value(v.as_bytes()) {
+            return Err(Http1Error::InvalidRequest(
+                "header value contains CR, LF or NUL",
+            ));
+        }
+    }
+    Ok(())
+}
+
 pub fn serialize_request_head(req: &Http1Request<'_>, out: &mut Vec<u8>) -> Result<(), Http1Error> {
     out.clear();
 
@@ -156,13 +239,15 @@ pub fn serialize_request_head(req: &Http1Request<'_>, out: &mut Vec<u8>) -> Resu
             .saturating_add(4);
     }
 
-    try_reserve(out, est)?;
-
     let path = if req.path_and_query.is_empty() {
         "/"
     } else {
         req.path_and_query
     };
+
+    validate_request(req, path, has_host)?;
+
+    try_reserve(out, est)?;
 
     out.extend_from_slice(req.method.as_bytes());
     out.push(b' ');
@@ -309,6 +394,32 @@ pub struct ResponseHead {
     pub keep_alive: bool,
 }
 
+/// RFC 9112 §6.1/§7: the only transfer coding this client decodes is
+/// `chunked`, and it must be the sole (and therefore final) coding. Anything
+/// else ("gzip, chunked", "chunked, gzip", "identity", repeated "chunked")
+/// would otherwise be framed incorrectly.
+fn parse_transfer_coding(value: &[u8], already_chunked: bool) -> Result<(), Http1Error> {
+    if already_chunked || !value.trim_ascii().eq_ignore_ascii_case(b"chunked") {
+        return Err(Http1Error::UnsupportedTransferEncoding);
+    }
+    Ok(())
+}
+
+/// `Content-Length = 1*DIGIT` (RFC 9110 §8.6). `str::parse` would also accept
+/// a leading `+`, which other parsers on the path may read differently.
+fn parse_content_length(value: &[u8]) -> Result<usize, Http1Error> {
+    const INVALID: Http1Error = Http1Error::MalformedResponse("invalid content-length");
+    let digits = value.trim_ascii();
+    if digits.is_empty() || !digits.iter().all(u8::is_ascii_digit) {
+        return Err(INVALID);
+    }
+    digits.iter().try_fold(0usize, |acc, &d| {
+        acc.checked_mul(10)
+            .and_then(|v| v.checked_add(usize::from(d.wrapping_sub(b'0'))))
+            .ok_or(INVALID)
+    })
+}
+
 fn header_list_contains(list: &[u8], token: &[u8]) -> bool {
     list.split(|&b| b == b',')
         .any(|item| item.trim_ascii().eq_ignore_ascii_case(token))
@@ -361,10 +472,7 @@ pub fn parse_response_head(
     for h in resp.headers.iter() {
         let name = h.name;
         if name.eq_ignore_ascii_case("content-length") {
-            let parsed_len = std::str::from_utf8(h.value)
-                .ok()
-                .and_then(|v| v.trim().parse::<usize>().ok())
-                .ok_or(Http1Error::MalformedResponse("invalid content-length"))?;
+            let parsed_len = parse_content_length(h.value)?;
             if let Some(prev) = content_length
                 && prev != parsed_len
             {
@@ -372,9 +480,7 @@ pub fn parse_response_head(
             }
             content_length = Some(parsed_len);
         } else if name.eq_ignore_ascii_case("transfer-encoding") {
-            if !header_list_contains(h.value, b"chunked") {
-                return Err(Http1Error::UnsupportedTransferEncoding);
-            }
+            parse_transfer_coding(h.value, chunked)?;
             chunked = true;
         } else if name.eq_ignore_ascii_case("content-encoding") {
             gzip = parse_content_coding(h.value)?;
@@ -397,6 +503,15 @@ pub fn parse_response_head(
         } else if name.eq_ignore_ascii_case("etag") {
             capture_header(&mut meta.etag, h.value);
         }
+    }
+
+    // RFC 9112 §6.3 item 3: both framings present is a smuggling/desync
+    // signal. Fail the exchange rather than guess, so the connection is not
+    // reused with an ambiguous body boundary.
+    if chunked && content_length.is_some() {
+        return Err(Http1Error::MalformedResponse(
+            "both transfer-encoding and content-length present",
+        ));
     }
 
     let status = resp
@@ -1109,6 +1224,160 @@ mod tests {
         assert_eq!(head.status, 204);
         assert!(!head.keep_alive);
         assert!(body.is_empty());
+    }
+
+    /// Regression tests for request-head injection and response framing.
+    mod hardening {
+        #![allow(clippy::unwrap_used, clippy::panic, clippy::let_underscore_must_use)]
+        use super::*;
+
+        fn head_err(wire: &[u8]) -> Http1Error {
+            let mut meta = ResponseMeta::default();
+            match parse_response_head(wire, &mut meta) {
+                Err(e) => e,
+                Ok(head) => panic!("expected parse error, got {head:?}"),
+            }
+        }
+
+        fn serialize_err(req: &Http1Request<'_>) -> Http1Error {
+            let mut buf = Vec::new();
+            match serialize_request(req, &mut buf) {
+                Err(e) => e,
+                Ok(()) => panic!(
+                    "expected serialize error, got {:?}",
+                    String::from_utf8_lossy(&buf)
+                ),
+            }
+        }
+
+        #[test]
+        fn serialize_rejects_crlf_and_nul_injection() {
+            let ok_headers: &[(&str, &str)] = &[("x-amz-date", "20261214T000000Z")];
+            let cases: Vec<Http1Request<'_>> = vec![
+                Http1Request::new("GET", "/", "h", &[("x-a", "v\r\nx-evil: 1")], b""),
+                Http1Request::new("GET", "/", "h", &[("x-a", "v\nx-evil: 1")], b""),
+                Http1Request::new("GET", "/", "h", &[("x-a", "v\rx")], b""),
+                Http1Request::new("GET", "/", "h", &[("x-a", "v\0x")], b""),
+                Http1Request::new("GET", "/", "h", &[("x-a\r\nx-evil", "1")], b""),
+                Http1Request::new("GET", "/", "h", &[("x a", "1")], b""),
+                Http1Request::new("GET", "/", "h", &[("x:a", "1")], b""),
+                Http1Request::new("GET", "/", "h", &[("", "1")], b""),
+                Http1Request::new("GET", "/a\r\nx-evil: 1", "h", ok_headers, b""),
+                Http1Request::new("GET", "/a b", "h", ok_headers, b""),
+                Http1Request::new("GET", "/a\tb", "h", ok_headers, b""),
+                Http1Request::new("GET / HTTP/1.1\r\n", "/", "h", ok_headers, b""),
+                Http1Request::new("GE T", "/", "h", ok_headers, b""),
+                Http1Request::new("", "/", "h", ok_headers, b""),
+                Http1Request::new("GET", "/", "h\r\nx-evil: 1", ok_headers, b""),
+                Http1Request::new("GET", "/", "h o", ok_headers, b""),
+                Http1Request::new("GET", "/", "", ok_headers, b""),
+            ];
+            for req in &cases {
+                assert!(
+                    matches!(serialize_err(req), Http1Error::InvalidRequest(_)),
+                    "{req:?}"
+                );
+            }
+
+            // A caller-supplied host header is validated as a value, so the
+            // authority argument may be empty when one is present.
+            let mut buf = Vec::new();
+            let explicit_host = Http1Request::new("GET", "/", "", &[("host", "example.com")], b"");
+            serialize_request(&explicit_host, &mut buf).unwrap();
+            assert!(buf.starts_with(b"GET / HTTP/1.1\r\n"));
+
+            // Tabs and obs-text are legal inside field values.
+            let tabbed = Http1Request::new("GET", "/?a=%20", "h", &[("x-a", "a\tb\u{e9}")], b"");
+            serialize_request(&tabbed, &mut buf).unwrap();
+        }
+
+        #[test]
+        fn rejects_transfer_encoding_with_content_length() {
+            let err = head_err(
+                b"HTTP/1.1 200 OK\r\nContent-Length: 5\r\nTransfer-Encoding: chunked\r\n\r\n",
+            );
+            assert!(matches!(err, Http1Error::MalformedResponse(_)), "{err:?}");
+            let err = head_err(
+                b"HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\nContent-Length: 5\r\n\r\n",
+            );
+            assert!(matches!(err, Http1Error::MalformedResponse(_)), "{err:?}");
+        }
+
+        #[test]
+        fn rejects_transfer_codings_other_than_single_chunked() {
+            for te in [
+                "gzip, chunked",
+                "chunked, gzip",
+                "gzip",
+                "identity",
+                "chunked, chunked",
+                "",
+            ] {
+                let wire = format!("HTTP/1.1 200 OK\r\nTransfer-Encoding: {te}\r\n\r\n");
+                let err = head_err(wire.as_bytes());
+                assert!(
+                    matches!(err, Http1Error::UnsupportedTransferEncoding),
+                    "{te:?}: {err:?}"
+                );
+            }
+            let err = head_err(
+                b"HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\nTransfer-Encoding: chunked\r\n\r\n",
+            );
+            assert!(
+                matches!(err, Http1Error::UnsupportedTransferEncoding),
+                "{err:?}"
+            );
+            let err = head_err(
+                b"HTTP/1.1 200 OK\r\nTransfer-Encoding: gzip\r\nTransfer-Encoding: chunked\r\n\r\n",
+            );
+            assert!(
+                matches!(err, Http1Error::UnsupportedTransferEncoding),
+                "{err:?}"
+            );
+
+            let mut meta = ResponseMeta::default();
+            let head = parse_response_head(
+                b"HTTP/1.1 200 OK\r\nTransfer-Encoding:  Chunked \r\n\r\n",
+                &mut meta,
+            )
+            .unwrap()
+            .unwrap();
+            assert_eq!(head.framing, BodyFraming::Chunked);
+        }
+
+        #[test]
+        fn content_length_must_be_plain_digits() {
+            for cl in ["+5", "-0", "5 5", "0x5", "5,5", "", "5a", "\u{663}"] {
+                let wire = format!("HTTP/1.1 200 OK\r\nContent-Length: {cl}\r\n\r\nhello");
+                let err = head_err(wire.as_bytes());
+                assert!(
+                    matches!(err, Http1Error::MalformedResponse(_)),
+                    "{cl:?}: {err:?}"
+                );
+            }
+            let err =
+                head_err(b"HTTP/1.1 200 OK\r\nContent-Length: 5\r\nContent-Length: 6\r\n\r\nhello");
+            assert!(matches!(err, Http1Error::MalformedResponse(_)), "{err:?}");
+            let err =
+                head_err(b"HTTP/1.1 200 OK\r\nContent-Length: 99999999999999999999999999\r\n\r\n");
+            assert!(matches!(err, Http1Error::MalformedResponse(_)), "{err:?}");
+
+            let mut meta = ResponseMeta::default();
+            let head = parse_response_head(
+                b"HTTP/1.1 200 OK\r\nContent-Length: 5\r\nContent-Length: 5\r\n\r\nhello",
+                &mut meta,
+            )
+            .unwrap()
+            .unwrap();
+            assert_eq!(head.framing, BodyFraming::Length(5));
+            let head = parse_response_head(
+                b"HTTP/1.1 200 OK\r\nContent-Length: 005\r\n\r\nhello",
+                &mut meta,
+            )
+            .unwrap()
+            .unwrap();
+            assert_eq!(head.framing, BodyFraming::Length(5));
+        }
     }
 
     #[test]
