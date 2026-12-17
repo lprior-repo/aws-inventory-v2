@@ -9,6 +9,7 @@ pub mod iac {
 pub mod ops {
     pub mod calendar;
     pub mod eks_lifecycle;
+    pub mod instant;
     pub mod lambda_lifecycle;
     pub mod quota_value;
     pub mod service_retirement;
