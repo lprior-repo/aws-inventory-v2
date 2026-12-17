@@ -1,8 +1,12 @@
 #![forbid(unsafe_code)]
 
+pub mod evidence {
+    pub mod fact;
+}
 pub mod iac {
     pub mod cdk_assembly;
     pub mod cdk_declarations;
+    pub mod cloudformation_coverage;
     pub mod cloudformation_resources;
     pub mod cloudformation_stack;
     mod evidence_json;

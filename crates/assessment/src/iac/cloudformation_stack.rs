@@ -285,7 +285,15 @@ pub struct StackListPage {
     next_token: Option<String>,
 }
 
+pub(super) fn valid_capture_region(region: &Region) -> bool {
+    arn::valid_capture_region(region.as_str())
+}
+
 impl StackListPage {
+    pub(super) fn into_parts(self) -> (Vec<StackRecord>, Option<String>) {
+        (self.records, self.next_token)
+    }
+
     pub fn records(&self) -> &[StackRecord] {
         &self.records
     }
@@ -350,6 +358,15 @@ pub fn parse_stack_list_response(
     response: &Value,
     region: Region,
 ) -> Result<StackListPage, StackParseError> {
+    parse_stack_list_with_budget(response, region, MAX_STACKS_PER_RESPONSE)?
+        .ok_or(StackParseError::TooManyStackSummaries)
+}
+
+pub(super) fn parse_stack_list_with_budget(
+    response: &Value,
+    region: Region,
+    available: usize,
+) -> Result<Option<StackListPage>, StackParseError> {
     let object = response.as_object().ok_or(StackParseError::NotObject)?;
     let summaries = object
         .get("StackSummaries")
@@ -358,7 +375,10 @@ pub fn parse_stack_list_response(
     if summaries.len() > MAX_STACKS_PER_RESPONSE {
         return Err(StackParseError::TooManyStackSummaries);
     }
-    if summaries.is_empty() && !arn::valid_capture_region(region.as_str()) {
+    if summaries.len() > available {
+        return Ok(None);
+    }
+    if summaries.is_empty() && !valid_capture_region(&region) {
         return Err(StackParseError::InvalidCaptureRegion);
     }
     let next_token = match object.get("NextToken") {
@@ -382,10 +402,10 @@ pub fn parse_stack_list_response(
             .map_err(|_| StackParseError::TooManyStackSummaries)?;
         records.push(record);
     }
-    Ok(StackListPage {
+    Ok(Some(StackListPage {
         records,
         next_token: next_token.map(str::to_owned),
-    })
+    }))
 }
 
 fn parse_stack_fields(
