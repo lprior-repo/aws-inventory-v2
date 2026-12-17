@@ -154,9 +154,8 @@ impl NativeSnapshot {
         let mut snapshot = self.take()?;
         let result = timeout_at(self.deadline, snapshot.native_page(filter, after, budget))
             .await
-            .map_err(|_| NativeReadError::SnapshotExpired)??;
-        self.inner = Some(snapshot);
-        Ok(result)
+            .map_err(|_| NativeReadError::SnapshotExpired)?;
+        self.finish_read(snapshot, result)
     }
 
     pub async fn detail(
@@ -214,17 +213,18 @@ impl NativeSnapshot {
         )
         .await
         .map_err(|_| NativeReadError::SnapshotExpired)?;
-        match result {
-            Ok(details) => {
-                self.inner = Some(snapshot);
-                Ok(details)
-            }
-            Err(error @ NativeReadError::ResourceBudget) => {
-                self.inner = Some(snapshot);
-                Err(error)
-            }
-            Err(error) => Err(error),
+        self.finish_read(snapshot, result)
+    }
+
+    fn finish_read<T>(
+        &mut self,
+        snapshot: pg::Snapshot,
+        result: Result<T, NativeReadError>,
+    ) -> Result<T, NativeReadError> {
+        if matches!(result, Ok(_) | Err(NativeReadError::ResourceBudget)) {
+            self.inner = Some(snapshot);
         }
+        result
     }
 
     fn take(&mut self) -> Result<pg::Snapshot, NativeReadError> {

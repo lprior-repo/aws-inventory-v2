@@ -2167,12 +2167,18 @@ name = "inventory-assessment"
 version = "0.6.0"
 dependencies = [
  "inventory-core",
+ "inventory-engine",
  "inventory-fleet-core",
+ "inventory-harness",
+ "inventory-read",
  "minicbor",
  "proptest",
  "serde_json",
  "sha2 0.11.1",
+ "sqlx",
  "thiserror",
+ "tokio",
+ "tokio-util",
 ]
 
 [[package]]

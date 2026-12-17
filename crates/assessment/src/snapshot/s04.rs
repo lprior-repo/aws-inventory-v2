@@ -329,7 +329,7 @@ fn decode_tag<'a>(decoder: &mut Decoder<'a>) -> Result<TagPair<'a>, TagCodecErro
     Ok(TagPair { key, value })
 }
 
-fn validate_timestamps(
+pub(super) fn validate_timestamps(
     coverage: TagCoverage,
     observed_at_ms: i64,
     last_complete_at_ms: Option<i64>,
@@ -372,7 +372,7 @@ fn has_duplicate_keys(tags: &[TagPair<'_>]) -> bool {
         .any(|pair| matches!(pair, [left, right] if left.key == right.key))
 }
 
-fn tag_pair_admitted(pair: &TagPair<'_>) -> bool {
+pub(super) fn tag_pair_admitted(pair: &TagPair<'_>) -> bool {
     decision::tag_key_shape_valid(
         pair.key.is_empty(),
         pair.key.chars().count(),

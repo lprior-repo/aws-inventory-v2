@@ -8,13 +8,19 @@ rust-version.workspace = true
 [dependencies]
 inventory-core.workspace = true
 inventory-fleet-core.workspace = true
+inventory-read.workspace = true
 minicbor.workspace = true
 serde_json.workspace = true
 sha2.workspace = true
 thiserror.workspace = true
 
 [dev-dependencies]
+inventory-engine.workspace = true
+inventory-harness = { path = "../harness", default-features = false, features = ["postgres"] }
 proptest.workspace = true
+sqlx.workspace = true
+tokio.workspace = true
+tokio-util.workspace = true
 
 [lints]
 workspace = true
