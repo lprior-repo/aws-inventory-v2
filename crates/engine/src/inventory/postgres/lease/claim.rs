@@ -27,10 +27,10 @@ macro_rules! standalone_claim_query {
             "AND (o.last_scope IS NULL OR substring(o.last_scope FROM 5 FOR 12)=o.owner_bytes) ",
             "AND (s.active_count=0 OR (s.active_count=1 AND s.active_sweep=$1)))) AS authorized ",
             "FROM owner o CROSS JOIN active_summary s),",
-            "candidate AS MATERIALIZED (SELECT w.scope_key,w.generation FROM inventory.work_queue w ",
+            "candidate AS MATERIALIZED (SELECT w.scope_key,w.generation,w.last_complete,w.early_start,md5(w.scope_key)::uuid AS claim_digest FROM inventory.work_queue w ",
             "CROSS JOIN claim_gate a WHERE a.authorized AND w.sweep_id=$1 ",
             "AND (w.state=0 OR (w.state=1 AND w.lease_until<=(EXTRACT(EPOCH FROM statement_timestamp()) * 1000)::bigint)) ",
-            "ORDER BY w.last_complete,w.early_start DESC,md5(w.scope_key)::uuid,w.scope_key LIMIT $3 FOR UPDATE OF w SKIP LOCKED),",
+            "ORDER BY w.last_complete,w.early_start DESC,claim_digest,w.scope_key LIMIT $3 FOR UPDATE OF w SKIP LOCKED),",
             "claimed AS (UPDATE inventory.work_queue w SET state=1,",
             "generation=w.generation+CASE WHEN w.generation=9223372036854775807 THEN 0 ELSE 1 END,",
             "authority_generation=w.generation+CASE WHEN w.generation=9223372036854775807 THEN 0 ELSE 1 END,",
@@ -40,14 +40,17 @@ macro_rules! standalone_claim_query {
             "AND w.scope_key=c.scope_key",
             $filter,
             " RETURNING w.scope_key,w.generation,w.token,w.bindings,w.context,w.lease_until,",
-            "c.generation AS previous_generation) ",
+            "c.generation AS previous_generation,c.last_complete AS claim_last_complete,",
+            "c.early_start AS claim_early_start,c.claim_digest) ",
             "SELECT a.first_scope,a.last_scope,a.manifest_account,a.active_sweeps,a.authorized,",
             "NULL::bytea AS scope_key,NULL::bigint AS generation,NULL::bytea AS token,",
             "NULL::bytea AS bindings,NULL::bytea AS context,NULL::bigint AS lease_until,",
-            "NULL::bigint AS previous_generation,TRUE AS is_validation, ",$depth," AS pending_depth FROM claim_gate a ",
+            "NULL::bigint AS previous_generation,TRUE AS is_validation, ",$depth," AS pending_depth,",
+            "NULL::bigint AS claim_last_complete,NULL::boolean AS claim_early_start,NULL::uuid AS claim_digest FROM claim_gate a ",
             "UNION ALL SELECT NULL::bytea,NULL::bytea,NULL::text,NULL::text[],NULL::boolean,",
             "c.scope_key,c.generation,c.token,c.bindings,c.context,c.lease_until,c.previous_generation,",
-            "FALSE,NULL::bigint FROM claimed c"
+            "FALSE,NULL::bigint,c.claim_last_complete,c.claim_early_start,c.claim_digest FROM claimed c ",
+            "ORDER BY is_validation DESC,claim_last_complete,claim_early_start DESC,claim_digest,scope_key"
         )
     };
 }

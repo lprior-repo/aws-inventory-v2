@@ -17,9 +17,9 @@ const INDEXED_CLAIM_LIMIT: i64 = 256;
 macro_rules! claim_query {
     ($filter:literal, $depth:literal) => {
         concat!(
-            "WITH candidate AS (SELECT scope_key,generation FROM work_queue WHERE sweep_id=$1 AND (state=0 OR (state=1 AND lease_until<=(EXTRACT(EPOCH FROM statement_timestamp()) * 1000)::bigint)) ORDER BY last_complete,early_start DESC,md5(scope_key)::uuid,scope_key LIMIT $3 FOR UPDATE SKIP LOCKED) UPDATE work_queue w SET state=1,generation=w.generation+CASE WHEN w.generation=9223372036854775807 THEN 0 ELSE 1 END,authority_generation=w.generation+CASE WHEN w.generation=9223372036854775807 THEN 0 ELSE 1 END,lease_until=(EXTRACT(EPOCH FROM statement_timestamp()) * 1000)::bigint + $2,authority_complete=CASE WHEN w.token IS NULL OR w.authority_complete=1 THEN 1 ELSE 0 END FROM candidate c WHERE w.sweep_id=$1 AND w.scope_key=c.scope_key",
+            "WITH candidate AS MATERIALIZED (SELECT scope_key,generation,last_complete,early_start,md5(scope_key)::uuid AS claim_digest FROM work_queue WHERE sweep_id=$1 AND (state=0 OR (state=1 AND lease_until<=(EXTRACT(EPOCH FROM statement_timestamp()) * 1000)::bigint)) ORDER BY last_complete,early_start DESC,claim_digest,scope_key LIMIT $3 FOR UPDATE SKIP LOCKED), claimed AS MATERIALIZED (UPDATE work_queue w SET state=1,generation=w.generation+CASE WHEN w.generation=9223372036854775807 THEN 0 ELSE 1 END,authority_generation=w.generation+CASE WHEN w.generation=9223372036854775807 THEN 0 ELSE 1 END,lease_until=(EXTRACT(EPOCH FROM statement_timestamp()) * 1000)::bigint + $2,authority_complete=CASE WHEN w.token IS NULL OR w.authority_complete=1 THEN 1 ELSE 0 END FROM candidate c WHERE w.sweep_id=$1 AND w.scope_key=c.scope_key",
             $filter,
-            " RETURNING w.scope_key,w.generation,w.token,w.bindings,w.context,w.lease_until,c.generation AS previous_generation", $depth
+            " RETURNING w.scope_key,w.generation,w.token,w.bindings,w.context,w.lease_until,c.generation AS previous_generation,c.last_complete AS claim_last_complete,c.early_start AS claim_early_start,c.claim_digest) SELECT scope_key,generation,token,bindings,context,lease_until,previous_generation,claim_last_complete,claim_early_start,claim_digest", $depth, " FROM claimed ORDER BY claim_last_complete,claim_early_start DESC,claim_digest,scope_key"
         )
     };
 }
@@ -211,7 +211,6 @@ fn decode_depth(row: Option<&PgRow>, enabled: bool) -> Result<Option<u64>, Store
 }
 
 fn finish_claim_batch(mut leases: Vec<WorkLease>, pending_depth: Option<u64>) -> Vec<WorkLease> {
-    leases.sort_unstable_by(|left, right| left.scope().cmp(right.scope()));
     if let (Some(depth), Some(first)) = (pending_depth, leases.first_mut()) {
         first.pending_work = Some(depth);
     }
