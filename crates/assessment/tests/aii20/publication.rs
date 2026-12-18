@@ -286,7 +286,7 @@ proptest! {
         let mut publication = SnapshotStackListPublication::new(region);
         publication.replace_evidence(Some(&accepted));
         prop_assert_eq!(publication.coverage().state(), CoverageState::Complete);
-        prop_assert_eq!(published_records(&publication), expected);
+        prop_assert_eq!(&published_records(&publication), &expected);
         publication.replace_evidence(None);
         prop_assert_eq!(publication.coverage().state(), CoverageState::Unobserved);
         prop_assert!(published_records(&publication).is_empty());
@@ -302,14 +302,14 @@ proptest! {
 
         publication.replace_evidence(Some(&accepted));
         prop_assert_eq!(publication.coverage().state(), CoverageState::Complete);
-        prop_assert_eq!(published_records(&publication), expected);
+        prop_assert_eq!(&published_records(&publication), &expected);
         prop_assert!(publication.failure().is_none());
         publication.replace_evidence(None);
         prop_assert_eq!(publication.coverage().state(), CoverageState::Unobserved);
         prop_assert!(published_records(&publication).is_empty());
         publication.replace_evidence(Some(&accepted));
         prop_assert_eq!(publication.coverage().state(), CoverageState::Complete);
-        prop_assert_eq!(published_records(&publication), expected);
+        prop_assert_eq!(&published_records(&publication), &expected);
 
         let failed_followup = [
             accepted[0],
