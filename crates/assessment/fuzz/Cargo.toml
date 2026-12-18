@@ -34,6 +34,13 @@ doc = false
 bench = false
 
 [[bin]]
+name = "report"
+path = "fuzz_targets/report.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
 name = "iac"
 path = "fuzz_targets/iac.rs"
 test = false

@@ -73,7 +73,7 @@ verus! {
     }
 
     pub open spec fn scope_counts_valid_spec(known: bool, expected: u32, complete: u32, unknown: u32) -> bool {
-        !known || if complete <= expected { unknown <= expected - complete } else { false }
+        !known || (complete as u64) + (unknown as u64) <= (expected as u64)
     }
 
     pub open spec fn resource_count_complete_spec(known: bool, total: u32, observed: u32) -> bool {
@@ -186,10 +186,10 @@ fn resource_count_valid(known: bool, total: u32, observed: u32) -> bool {
 }
 
 #[cfg_attr(flux, flux::opts(check_overflow = "strict"))]
-#[cfg_attr(flux, flux::sig(fn(known: bool, expected: u32, complete: u32, unknown: u32) -> bool[!known || if complete <= expected { unknown <= expected - complete } else { false }]))]
+#[cfg_attr(flux, flux::sig(fn(known: bool, expected: u32, complete: u32, unknown: u32) -> bool[!known || complete + unknown <= expected]))]
 #[cfg_attr(inventory_verus, verus_spec(fits => ensures fits == scope_counts_valid_spec(known, expected, complete, unknown)))]
 fn scope_counts_valid(known: bool, expected: u32, complete: u32, unknown: u32) -> bool {
-    !known || (complete <= expected && unknown <= expected - complete)
+    !known || matches!(complete.checked_add(unknown), Some(total) if total <= expected)
 }
 
 #[cfg_attr(flux, flux::sig(fn(known: bool, total: u32, observed: u32) -> bool[known && observed == total]))]

@@ -738,6 +738,7 @@ version = "0.6.0"
 dependencies = [
  "idna",
  "inventory-core",
+ "inventory-deployment",
  "inventory-engine",
  "inventory-fleet-core",
  "inventory-read",
@@ -781,6 +782,14 @@ dependencies = [
  "regex",
  "serde_json",
  "sha2",
+ "thiserror",
+]
+
+[[package]]
+name = "inventory-deployment"
+version = "0.6.0"
+dependencies = [
+ "inventory-core",
  "thiserror",
 ]
 
