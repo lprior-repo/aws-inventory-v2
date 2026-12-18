@@ -371,7 +371,12 @@ fn assert_future_tags_are_excluded(row: &q01::InventoryPageRow<'_, '_>) {
     )));
 }
 
-fn retained_tag_histories() -> TestResult<(TagHistory<'static>, TagHistory<'static>, TagHistory<'static>)> {
+fn retained_tag_histories() -> TestResult<(
+    TagHistory<'static>,
+    TagHistory<'static>,
+    TagHistory<'static>,
+    TagHistory<'static>,
+)> {
     use inventory_core::inventory::{TagCoverage, TagSource};
 
     let key = ResourceKey {
@@ -383,7 +388,7 @@ fn retained_tag_histories() -> TestResult<(TagHistory<'static>, TagHistory<'stat
     let complete = TagHistory::new(
         key,
         TagCoverage::Complete,
-        TagSource::Dedicated,
+        TagSource::Inline,
         100,
         Some(100),
         vec![TagPair { key: "owner", value: "old-team" }],
@@ -405,13 +410,16 @@ fn retained_tag_histories() -> TestResult<(TagHistory<'static>, TagHistory<'stat
         Some(300),
         Vec::new(),
     )?;
-    Ok((failed, unobserved, empty_recovery))
+    Ok((complete, failed, unobserved, empty_recovery))
 }
 
 fn assert_retained_tag_projection(
     snapshot: &inventory_assessment::snapshot::snap::Snapshot<'_>,
     catalog: &RuntimeCatalog<'_>,
     coverage: TagCoverage,
+    source: TagSource,
+    as_of_ms: i64,
+    last_complete_at_ms: i64,
 ) -> TestResult {
     let result = page(
         snapshot,
@@ -423,20 +431,25 @@ fn assert_retained_tag_projection(
     )?;
     let row = result.rows().next().ok_or("retained-tag row missing")??;
     assert_eq!(row.tag_coverage, Some(coverage));
-    assert_eq!(row.tag_source, Some(TagSource::Dedicated));
-    assert_eq!(row.as_of_ms, 200);
-    assert_eq!(row.tag_observed_at_ms, Some(200));
-    assert_eq!(row.tag_last_complete_at_ms, Some(100));
-    assert!(row.tag_last_complete_at_ms < row.tag_observed_at_ms);
+    assert_eq!(row.tag_source, Some(source));
+    assert_eq!(row.as_of_ms, as_of_ms);
+    assert_eq!(row.tag_observed_at_ms, Some(as_of_ms));
+    assert_eq!(row.tag_last_complete_at_ms, Some(last_complete_at_ms));
+    if coverage != TagCoverage::Complete {
+        assert!(row.tag_last_complete_at_ms < row.tag_observed_at_ms);
+    }
     assert_eq!(row.tags, &[q01::Tag { key: "owner", value: "old-team" }]);
     assert!(row.provenance.iter().any(|evidence| matches!(
         evidence,
         Provenance::TagHistory {
-            source: TagSource::Dedicated,
+            source: actual_source,
             coverage: actual_coverage,
-            observed_at_ms: 200,
-            last_complete_at_ms: Some(100),
-        } if *actual_coverage == coverage
+            observed_at_ms,
+            last_complete_at_ms: Some(actual_last_complete_at_ms),
+        } if *actual_source == source
+            && *actual_coverage == coverage
+            && *observed_at_ms == as_of_ms
+            && *actual_last_complete_at_ms == last_complete_at_ms
     )));
     Ok(())
 }
@@ -470,8 +483,11 @@ fn retained_tags_survive_later_failed_then_unobserved_reads() -> TestResult {
         id: "retained-tag-row",
         record: &record,
     }];
-    let (failed, unobserved, empty) = retained_tag_histories()?;
+    let (complete, failed, unobserved, empty) = retained_tag_histories()?;
     let scopes = [("123456789012", "global")];
+    let complete_bytes = fixture::snapshot_scoped_with_tag_histories(
+        &catalog, 100, &rows, &scopes, &[complete],
+    )?;
     let failed_bytes = fixture::snapshot_scoped_with_tag_histories(
         &catalog, 200, &rows, &scopes, &[failed],
     )?;
@@ -482,11 +498,34 @@ fn retained_tags_survive_later_failed_then_unobserved_reads() -> TestResult {
         &catalog, 300, &rows, &scopes, &[empty],
     )?;
     let identity = SnapshotIdentity::for_catalog(Partition::Aws, &catalog);
+    let complete_snapshot = open(&identity, &complete_bytes)?;
     let failed_snapshot = open(&identity, &failed_bytes)?;
     let unobserved_snapshot = open(&identity, &unobserved_bytes)?;
     let empty_snapshot = open(&identity, &empty_bytes)?;
-    assert_retained_tag_projection(&failed_snapshot, &catalog, TagCoverage::Failed)?;
-    assert_retained_tag_projection(&unobserved_snapshot, &catalog, TagCoverage::Unobserved)?;
+    assert_retained_tag_projection(
+        &complete_snapshot,
+        &catalog,
+        TagCoverage::Complete,
+        TagSource::Inline,
+        100,
+        100,
+    )?;
+    assert_retained_tag_projection(
+        &failed_snapshot,
+        &catalog,
+        TagCoverage::Failed,
+        TagSource::Dedicated,
+        200,
+        100,
+    )?;
+    assert_retained_tag_projection(
+        &unobserved_snapshot,
+        &catalog,
+        TagCoverage::Unobserved,
+        TagSource::Dedicated,
+        200,
+        100,
+    )?;
     assert_empty_tag_recovery(&empty_snapshot, &catalog)
 }
 
