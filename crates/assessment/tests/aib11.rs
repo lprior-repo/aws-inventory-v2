@@ -83,9 +83,15 @@ fn only_all_upfront_recurring_charges_report_unused_commitment() {
     let unused = assess_commitment_charge(&fee, "All Upfront", None).expect("unused amount");
     assert_eq!(unused.component(), CommitmentComponent::UnusedCommitment);
     assert_eq!(unused.amount(), fee.amount());
-    for payment in ["No Upfront", "Partial Upfront", ""] {
+    for payment in ["No Upfront", "Partial Upfront"] {
         let assessment = assess_commitment_charge(&fee, payment, None).expect("recurring fee");
         assert_eq!(assessment.component(), CommitmentComponent::CommitmentFee);
+    }
+    for payment in ["", "All Upfront ", "Unknown"] {
+        let rejected = assess_commitment_charge(&fee, payment, None).expect_err("ambiguous fee");
+        assert_eq!(rejected.row_number(), fee.row_number());
+        assert_eq!(rejected.line_item_type(), "SavingsPlanRecurringFee");
+        assert_eq!(rejected.amount(), fee.amount());
     }
     let offset = row(984, "SavingsPlanNegation", "BoxUsage:m7i.large", "-0.25");
     let line = adapt_cur2_row(&offset).expect("valid negation");

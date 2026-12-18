@@ -15,6 +15,7 @@ MalformedReservationArn ==
 
 CommitmentFeeRow ==
     [line_item_type |-> "SavingsPlanRecurringFee",
+     row_number |-> 983,
      payment_option |-> "No Upfront",
      reservation_arn |-> NoReservation,
      region |-> "us-east-1",
@@ -38,6 +39,7 @@ MalformedReservedFeeRow ==
 
 CoveredUsageRow ==
     [line_item_type |-> "SavingsPlanCoveredUsage",
+     row_number |-> 981,
      payment_option |-> "none",
      reservation_arn |-> NoReservation,
      region |-> "us-east-1",
@@ -53,6 +55,7 @@ NegationRow ==
 
 UnknownCommitmentRow ==
     [line_item_type |-> "CommitmentFeeX",
+     row_number |-> 982,
      payment_option |-> "none",
      reservation_arn |-> NoReservation,
      region |-> "us-east-1",
@@ -60,7 +63,7 @@ UnknownCommitmentRow ==
      amount_scaled |-> "25000000000",
      currency |-> "USD"]
 
-Cur2Fields == {"line_item_type", "payment_option", "reservation_arn", "region", "service",
+Cur2Fields == {"row_number", "line_item_type", "payment_option", "reservation_arn", "region", "service",
                "amount_scaled", "currency"}
 
 UsageKinds == {"Usage", "DiscountedUsage", "SavingsPlanCoveredUsage"}
@@ -75,6 +78,7 @@ CommitmentKinds == {"RIFee", "SavingsPlanRecurringFee", "SavingsPlanUpfrontFee",
 
 Cur2Row(row) ==
     /\ DOMAIN row = Cur2Fields
+    /\ row.row_number \in 981..983
     /\ row.line_item_type \in UsageKinds \cup CreditKinds \cup RefundKinds
                              \cup TaxKinds \cup FeeKinds \cup DiscountKinds
                              \cup CommitmentKinds \cup {"CommitmentFeeX"}
@@ -82,7 +86,7 @@ Cur2Row(row) ==
                                  MalformedReservationArn}
     /\ row.region = "us-east-1"
     /\ row.service = "ec2"
-    /\ row.payment_option \in {"none", "No Upfront", "All Upfront"}
+    /\ row.payment_option \in {"none", "No Upfront", "Partial Upfront", "All Upfront", "Unknown"}
     /\ row.amount_scaled \in {"-2500000000", "0", "2500000000", "12500000000", "25000000000"}
     /\ row.currency = "USD"
 
@@ -110,6 +114,9 @@ ClassifyCommitmentComponent(row, category) ==
     IF row.line_item_type = "SavingsPlanRecurringFee" /\ category = "Commitment"
        /\ row.payment_option = "All Upfront"
     THEN "UnusedCommitment"
+    ELSE IF row.line_item_type = "SavingsPlanRecurringFee"
+            /\ row.payment_option \notin {"No Upfront", "Partial Upfront"}
+    THEN "Unclassified"
     ELSE IF row.line_item_type \in CommitmentKinds /\ category = "Commitment"
     THEN "CommitmentFee"
     ELSE IF row.line_item_type \in {"SavingsPlanCoveredUsage", "DiscountedUsage"} /\ category = "Usage"
@@ -138,7 +145,11 @@ Assessment(component, amount_scaled, currency, utilization) ==
 Outcome(status, reason, evidence) ==
     [status |-> status,
      reason |-> reason,
+     rejected_identity |-> <<>>,
      evidence |-> evidence]
+
+Rejected(reason, evidence, rowNumber, kind) ==
+    [Outcome("NonSuccess", reason, evidence) EXCEPT !.rejected_identity = <<rowNumber, kind>>]
 
 ExpectedCommitmentFeeEvidence ==
     Assessment("CommitmentFee", "12500000000", "USD", NoUtilization)
@@ -160,9 +171,11 @@ ExpectedCoveredUsage == Outcome("Success", "None", ExpectedCoveredUsageEvidence)
 ExpectedUnusedCommitment == Outcome("Success", "None", ExpectedUnusedCommitmentEvidence)
 ExpectedOffset == Outcome("Success", "None", Assessment("CoveredUsageOffset", "-2500000000", "USD", NoUtilization))
 ExpectedUnknownCommitment ==
-    Outcome("NonSuccess", "UnclassifiedCommitment", ExpectedUnknownCommitmentEvidence)
+    Rejected("UnclassifiedCommitment", ExpectedUnknownCommitmentEvidence, 982, "CommitmentFeeX")
+ExpectedAmbiguousFee ==
+    Rejected("UnclassifiedCommitment", ExpectedMalformedReservationEvidence, 983, "SavingsPlanRecurringFee")
 ExpectedMalformedReservation ==
-    Outcome("NonSuccess", "InvalidReservationArn", ExpectedMalformedReservationEvidence)
+    Rejected("InvalidReservationArn", ExpectedMalformedReservationEvidence, 983, "Fee")
 ExpectedKnownOne == Outcome("Success", "None", ExpectedKnownOneEvidence)
 ExpectedKnownMaximum == Outcome("Success", "None", ExpectedKnownMaximumEvidence)
 
@@ -177,9 +190,9 @@ AssessCommitmentCharge(call) ==
                                row.currency,
                                UtilizationEvidence(call.utilization_metadata))
     IN IF ~ValidReservationEvidence(row)
-       THEN Outcome("NonSuccess", "InvalidReservationArn", evidence)
+       THEN Rejected("InvalidReservationArn", evidence, row.row_number, row.line_item_type)
        ELSE IF component = "Unclassified"
-            THEN Outcome("NonSuccess", "UnclassifiedCommitment", evidence)
+            THEN Rejected("UnclassifiedCommitment", evidence, row.row_number, row.line_item_type)
             ELSE Outcome("Success", "None", evidence)
 
 FeeCall == Call(CommitmentFeeRow, NoUtilization, ExpectedCommitmentFee)
@@ -203,7 +216,10 @@ EdgeCalls == <<FeeCall,
                Call(CommitmentFeeRow, <<0, 0>>, ExpectedCommitmentFee),
                Call(CommitmentFeeRow, <<0, 1>>, ExpectedKnownOne),
                Call(CommitmentFeeRow, MaxUtilization, ExpectedKnownMaximum),
-               Call(CommitmentFeeRow, AboveMax, ExpectedCommitmentFee)>>
+               Call(CommitmentFeeRow, AboveMax, ExpectedCommitmentFee),
+               Call([CommitmentFeeRow EXCEPT !.payment_option = "none"], NoUtilization, ExpectedAmbiguousFee),
+               Call([CommitmentFeeRow EXCEPT !.payment_option = "Unknown"], NoUtilization, ExpectedAmbiguousFee),
+               Call([CommitmentFeeRow EXCEPT !.payment_option = "Partial Upfront"], NoUtilization, ExpectedCommitmentFee)>>
 
 Calls == CASE Scenario = "happy" -> HappyCalls
            [] Scenario = "failure" -> FailureCalls
@@ -211,7 +227,7 @@ Calls == CASE Scenario = "happy" -> HappyCalls
 
 ExpectedOutcomes == {ExpectedCommitmentFee, ExpectedCoveredUsage,
                      ExpectedUnusedCommitment, ExpectedOffset, ExpectedUnknownCommitment,
-                     ExpectedMalformedReservation, ExpectedKnownOne,
+                     ExpectedMalformedReservation, ExpectedAmbiguousFee, ExpectedKnownOne,
                      ExpectedKnownMaximum}
 VARIABLES phase, results, published
 vars == <<phase, results, published>>
@@ -355,8 +371,13 @@ FailureWitness ==
 
 EdgeWitness ==
     /\ Scenario = "edge"
-    /\ phase = 6
-    /\ Len(results) = 6
+    /\ phase = 9
+    /\ Len(results) = 9
+    /\ results[7] = ExpectedAmbiguousFee
+    /\ results[8] = ExpectedAmbiguousFee
+    /\ \A i \in {7, 8} : results[i].rejected_identity = <<983, "SavingsPlanRecurringFee">>
+    /\ results[9] = ExpectedCommitmentFee
+    /\ ~Contains(published, ExpectedAmbiguousFee)
     /\ Calls[3].utilization_metadata = <<0, 0>>
     /\ results[1] = ExpectedCommitmentFee
     /\ results[2] = ExpectedCommitmentFee

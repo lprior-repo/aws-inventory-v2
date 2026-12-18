@@ -93,7 +93,10 @@ fn classify_codes(code: u8, category: ChargeCategory, all_upfront: bool) -> Comm
 #[cfg_attr(inventory_verus, verus_spec(result => ensures
     (result == CommitmentComponent::CommitmentFee) == (category == ChargeCategory::Commitment &&
         (kind@ == "RIFee"@ || kind@ == "CommitmentFee"@ || kind@ == "Fee"@ || kind@ == "SavingsPlanUpfrontFee"@ ||
-        (kind@ == "SavingsPlanRecurringFee"@ && payment_option@ != "All Upfront"@))),
+        (kind@ == "SavingsPlanRecurringFee"@ && (payment_option@ == "No Upfront"@ || payment_option@ == "Partial Upfront"@)))),
+    kind@ == "SavingsPlanRecurringFee"@ && payment_option@ != "All Upfront"@
+        && payment_option@ != "No Upfront"@ && payment_option@ != "Partial Upfront"@
+        ==> result == CommitmentComponent::Unclassified,
     (result == CommitmentComponent::CoveredUsage) == (category == ChargeCategory::Usage &&
         (kind@ == "SavingsPlanCoveredUsage"@ || kind@ == "DiscountedUsage"@)),
     (result == CommitmentComponent::UnusedCommitment) == (category == ChargeCategory::Commitment &&
@@ -108,7 +111,16 @@ pub(super) fn classify(
     category: ChargeCategory,
     payment_option: &str,
 ) -> CommitmentComponent {
-    classify_codes(kind_code(kind), category, payment_option == "All Upfront")
+    let code = kind_code(kind);
+    let all_upfront = payment_option == "All Upfront";
+    if code == 3
+        && !all_upfront
+        && payment_option != "No Upfront"
+        && payment_option != "Partial Upfront"
+    {
+        return CommitmentComponent::Unclassified;
+    }
+    classify_codes(code, category, all_upfront)
 }
 
 #[cfg_attr(inventory_verus, verus_verify)]
