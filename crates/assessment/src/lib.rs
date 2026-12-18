@@ -8,6 +8,7 @@ pub mod evidence {
     pub mod estate;
     pub mod fact;
     pub mod meter;
+    pub mod view;
 }
 pub mod finance {
     pub mod charge_category;
@@ -66,6 +67,7 @@ pub mod release {
     pub mod z01;
 }
 pub mod report {
+    pub mod json;
     pub mod template;
 }
 pub mod snapshot;
