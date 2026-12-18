@@ -1,7 +1,8 @@
 use inventory_assessment::prices::{
     p01::{Currency, DecimalScaled, PriceDate, PriceError, Unit, UsageQuantity, price_quantity},
     p02::{
-        IndexedRate, MAX_RATES, OfferListError, SkuOffer, activate_offer_file, ingest_offer_file,
+        IndexedRate, MAX_RATES, OfferListError, PriceIndex, SkuOffer, activate_offer_file,
+        ingest_offer_file,
     },
 };
 use inventory_core::inventory::Region;
@@ -24,6 +25,12 @@ const LATE_SCALED: i128 = 1_040_000_000;
 const PRICE_SCALE: i128 = 10_000_000_000;
 const PUBLICATION_DATE: &str = "2026-03-01T12:30:45Z";
 const SKU: &str = "M5-LINUX-ONDEMAND";
+
+const DIGEST_ORACLE_OFFER: &[u8] = br#"{"formatVersion":"v1.0","publicationDate":"2026-03-01T00:00:00Z","products":{"S":{"sku":"S","attributes":{"regionCode":"us-east-1"}}},"terms":{"OnDemand":{"S":{"S.VALID":{"sku":"S","offerTermCode":"VALID","effectiveDate":"2026-01-01","termAttributes":{},"priceDimensions":{"S.VALID.hourly":{"rateCode":"S.VALID.hourly","description":"hourly","unit":"Hrs","beginRange":"0","endRange":"Inf","appliesTo":[],"pricePerUnit":{"USD":"0.01"}}}}}}}}"#;
+const DIGEST_ORACLE: [u8; 32] = [
+    0x6b, 0x3d, 0xc9, 0x1a, 0x56, 0x3b, 0x2f, 0x16, 0xbf, 0x61, 0xa3, 0x4d, 0x74, 0x6a, 0x3b, 0x35,
+    0x49, 0xb7, 0x66, 0xa9, 0xe6, 0xdd, 0xa3, 0xad, 0x23, 0x33, 0xd6, 0xf4, 0x7c, 0x6e, 0x43, 0xd9,
+];
 
 fn document(early_amount: &str, late_amount: &str) -> Value {
     document_with_unit("Hrs", early_amount, late_amount)
@@ -179,6 +186,56 @@ fn assert_rate_metadata_at(
             .iter()
             .map(String::as_str)
             .eq(expected_applies_to.iter().copied())
+    );
+}
+
+#[test]
+fn accepted_offer_digest_matches_the_known_sha256_vector() {
+    let index = ingest_offer_file(Partition::Aws, region("us-east-1"), DIGEST_ORACLE_OFFER)
+        .expect("known accepted offer fixture is indexed");
+    assert_eq!(index.source_sha256(), &DIGEST_ORACLE);
+}
+
+#[test]
+fn exact_offer_bytes_have_distinct_sha256_source_provenance() {
+    use sha2::{Digest, Sha256};
+
+    let source = accepted_bytes("0.096", "0.104");
+    let expected: [u8; 32] = Sha256::digest(&source).into();
+    let index = ingest_offer_file(Partition::Aws, region("us-east-1"), &source)
+        .expect("accepted source bytes are indexed");
+    assert_eq!(index.source_sha256(), &expected);
+
+    let mut spaced = source.clone();
+    spaced.push(b' ');
+    let spaced_index = ingest_offer_file(Partition::Aws, region("us-east-1"), &spaced)
+        .expect("JSON whitespace remains valid input");
+    let original_offer = index
+        .sku(SKU, &aws_test_dimensions())
+        .expect("indexed SKU exists");
+    let spaced_offer = spaced_index
+        .sku(SKU, &aws_test_dimensions())
+        .expect("equivalent indexed SKU exists");
+    assert_eq!(original_offer, spaced_offer);
+    assert_eq!(index.rate_count(), spaced_index.rate_count());
+    assert_eq!(
+        index.publication_timestamp(),
+        spaced_index.publication_timestamp()
+    );
+    assert_ne!(index.source_sha256(), spaced_index.source_sha256());
+
+    let offer = index
+        .sku(SKU, &aws_test_dimensions())
+        .expect("indexed SKU exists");
+    let rates = offer.rates();
+    assert_eq!(rates.len(), 2);
+    assert_eq!(
+        rates[0].effective_interval().starts_on(),
+        PriceDate::parse(EARLY_DATE).expect("early date")
+    );
+    assert_eq!(
+        rates[1].effective_interval().starts_on(),
+        PriceDate::parse(LATE_DATE).expect("late date")
     );
 }
 
@@ -532,6 +589,10 @@ fn independently_ingested_usd_and_eur_rates_price_with_exact_totals() {
     let replayed_index = ingest_offer_file(Partition::Aws, region("us-east-1"), &raw)
         .expect("repeated two-currency ingestion");
     assert_eq!(active_index.as_ref(), Some(&replayed_index));
+    assert_eq!(
+        active_index.as_ref().map(PriceIndex::source_sha256),
+        Some(replayed_index.source_sha256())
+    );
     for index in [
         active_index.as_ref().expect("first offer run is active"),
         &replayed_index,

@@ -3,6 +3,7 @@ use inventory_assessment::prices::p02::{
     MAX_DIMENSIONS_PER_PRODUCT, MAX_OFFER_FILE_BYTES, MAX_RATES, PriceIndex,
 };
 use proptest::prelude::*;
+use sha2::Digest;
 #[path = "aws_scope.rs"]
 pub(super) mod aws_scope;
 
@@ -209,6 +210,10 @@ fn assert_activation_rejected(
         "{case}"
     );
     assert_eq!(active.as_ref(), Some(original), "{case}");
+    assert_eq!(
+        active.as_ref().map(PriceIndex::source_sha256),
+        Some(original.source_sha256()),
+    );
 }
 
 #[test]
@@ -283,11 +288,39 @@ fn corrupt_offer_activation_preserves_the_index_and_allows_replacement() {
     );
     assert_eq!(next.rate_count(), 3);
     assert_dated_rate_amounts(next, early, &[(Currency::USD, 3_020_000_000)]);
+    assert_eq!(
+        next.source_sha256(),
+        &sha2::Sha256::digest(&replacement).into()
+    );
     assert_dated_rate_amounts(
         next,
         late,
         &[(Currency::USD, 4_030_000_000), (euro, 2_400_000_000)],
     );
+
+    let historical_publication = "2026-02-28T12:30:45Z";
+    let mut historical = document("0.502", "0.603");
+    historical["publicationDate"] = json!(historical_publication);
+    let historical = bytes(&historical);
+    activate_offer_file(
+        &mut active,
+        Partition::Aws,
+        region("us-east-1"),
+        &historical,
+    )
+    .expect("an explicitly selected historical file replaces the active index");
+    let restored = active.as_ref().expect("historical index is active");
+    assert_eq!(restored.publication_timestamp(), historical_publication);
+    assert_eq!(
+        restored.source_date(),
+        PriceDate::parse("2026-02-28").expect("valid historical date")
+    );
+    assert_eq!(
+        restored.source_sha256(),
+        &sha2::Sha256::digest(&historical).into()
+    );
+    assert_dated_rate_amounts(restored, early, &[(Currency::USD, 5_020_000_000)]);
+    assert_dated_rate_amounts(restored, late, &[(Currency::USD, 6_030_000_000)]);
 }
 
 #[test]

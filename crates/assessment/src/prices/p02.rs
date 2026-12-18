@@ -1,6 +1,7 @@
 use self::json::{Map, Value};
 use inventory_core::inventory::Region;
 use inventory_fleet_core::Partition;
+use sha2::{Digest, Sha256};
 use std::cmp::Ordering;
 use std::ops::Range;
 use thiserror::Error;
@@ -329,6 +330,7 @@ pub struct PriceIndex {
     region: Region,
     publication_timestamp: String,
     source_date: PriceDate,
+    source_sha256: [u8; 32],
     rate_count: usize,
     products: Vec<SkuOffer>,
 }
@@ -348,6 +350,10 @@ impl PriceIndex {
 
     pub const fn source_date(&self) -> PriceDate {
         self.source_date
+    }
+
+    pub const fn source_sha256(&self) -> &[u8; 32] {
+        &self.source_sha256
     }
 
     pub const fn rate_count(&self) -> usize {
@@ -419,7 +425,7 @@ pub fn ingest_offer_file(
         return Err(OfferListError::InvalidScope);
     }
     let document = json::parse(bytes)?;
-    parse_document(partition, region, &document.0)
+    parse_document(partition, region, &document.0, bytes)
 }
 
 #[cfg_attr(inventory_verus, verus_verify)]
@@ -458,6 +464,7 @@ fn parse_document(
     partition: Partition,
     region: Region,
     document: &Value,
+    source_bytes: &[u8],
 ) -> Result<PriceIndex, OfferListError> {
     let root = object(document)?;
     let format = text_field(root, "formatVersion")?;
@@ -485,6 +492,7 @@ fn parse_document(
         region,
         publication_timestamp: copy_text(publication_timestamp)?,
         source_date,
+        source_sha256: Sha256::digest(source_bytes).into(),
         rate_count,
         products,
     })

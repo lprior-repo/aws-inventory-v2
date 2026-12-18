@@ -6,9 +6,15 @@ use inventory_assessment::prices::{
 use inventory_core::inventory::Region;
 use inventory_fleet_core::Partition;
 use serde_json::{Map, Value, json};
+use sha2::{Digest, Sha256};
 
 const SKU: &str = "PMC9N5C923BP22G8";
 const REGION: &str = "us-east-1";
+const DIGEST_ORACLE_OFFER: &[u8] = br#"{"formatVersion":"v1.0","publicationDate":"2026-03-01T00:00:00Z","products":{"S":{"sku":"S","attributes":{"regionCode":"us-east-1"}}},"terms":{"OnDemand":{"S":{"S.VALID":{"sku":"S","offerTermCode":"VALID","effectiveDate":"2026-01-01","termAttributes":{},"priceDimensions":{"S.VALID.hourly":{"rateCode":"S.VALID.hourly","description":"hourly","unit":"Hrs","beginRange":"0","endRange":"Inf","appliesTo":[],"pricePerUnit":{"USD":"0.01"}}}}}}}}"#;
+const DIGEST_ORACLE: [u8; 32] = [
+    0x6b, 0x3d, 0xc9, 0x1a, 0x56, 0x3b, 0x2f, 0x16, 0xbf, 0x61, 0xa3, 0x4d, 0x74, 0x6a, 0x3b, 0x35,
+    0x49, 0xb7, 0x66, 0xa9, 0xe6, 0xdd, 0xa3, 0xad, 0x23, 0x33, 0xd6, 0xf4, 0x7c, 0x6e, 0x43, 0xd9,
+];
 const DIMENSIONS: [(&str, &str); 1] = [("regionCode", REGION)];
 const EARLY_CODE: &str = "PMC9N5C923BP22G8.JRTCKXETXF.Hourly";
 const LATE_CODE: &str = "PMC9N5C923BP22G8.6QCMYABX3D.Hourly";
@@ -133,6 +139,11 @@ fn indexed() -> PriceIndex {
     .expect("fixture offers are valid")
 }
 
+fn assert_source_digest(resolved: ResolvedRate<'_>, source: &[u8]) {
+    let expected: [u8; 32] = Sha256::digest(source).into();
+    assert_eq!(resolved.source().source_sha256(), &expected);
+}
+
 fn instant(value: &str) -> PriceInstant {
     PriceInstant::parse(value).expect("fixture instant is valid")
 }
@@ -250,8 +261,37 @@ fn resolves_overlapping_rates_by_unique_dimension_code() {
 }
 
 #[test]
+fn published_source_digest_reaches_resolved_rate() {
+    let region = Region::parse(REGION).expect("fixture region is valid");
+    let index = ingest_offer_file(Partition::Aws, region.clone(), DIGEST_ORACLE_OFFER)
+        .expect("known accepted offer fixture is indexed");
+    assert_eq!(index.source_sha256(), &DIGEST_ORACLE);
+    let resolved = resolve_rate(
+        &index,
+        RateQuery {
+            region: &region,
+            sku: "S",
+            dimensions: &DIMENSIONS,
+            term_type: "OnDemand",
+            dimension_code: "S.VALID.hourly",
+            currency: Currency::USD,
+            at: instant("2026-01-01T00:00:00Z"),
+            tier: 0,
+        },
+    )
+    .expect("known offer rate resolves");
+    assert_eq!(resolved.source().source_sha256(), &DIGEST_ORACLE);
+}
+
+#[test]
 fn resolves_local_rate_across_effective_and_tier_boundaries() {
-    let index = indexed();
+    let source_bytes = fixture_bytes();
+    let index = ingest_offer_file(
+        Partition::Aws,
+        Region::parse(REGION).expect("fixture region is valid"),
+        &source_bytes,
+    )
+    .expect("fixture offers are valid");
     let original = index.clone();
     assert_eq!(
         index.source_date(),
@@ -276,6 +316,7 @@ fn resolves_local_rate_across_effective_and_tier_boundaries() {
     )
     .expect("the inclusive start of the early effective interval resolves");
     assert_rate(early, &index, EARLY_CODE, 960_000_000, "0", "10");
+    assert_source_digest(early, &source_bytes);
     assert_eq!(
         early.rate().effective_interval().starts_at(),
         instant("2026-01-01T00:00:00Z")
@@ -332,6 +373,7 @@ fn resolves_local_rate_across_effective_and_tier_boundaries() {
     )
     .expect("the new term resolves at its exact effective instant");
     assert_rate(late, &index, LATE_CODE, 1_040_000_000, "0", "10");
+    assert_source_digest(late, &source_bytes);
     assert_eq!(late.rate().effective_interval().starts_at(), cutover);
     assert_eq!(late.rate().effective_interval().ends_at(), None);
     assert!(matches!(
