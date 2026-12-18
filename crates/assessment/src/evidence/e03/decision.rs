@@ -1,8 +1,11 @@
+#[cfg(flux)]
+extern crate flux_core;
 #[cfg(inventory_verus)]
 use vstd::prelude::*;
 
 #[cfg(inventory_verus)]
 verus! {
+    #[cfg_attr(flux, flux::reflect)]
     #[derive(Clone, Copy, Debug, PartialEq, Eq)]
     pub enum PageDecision {
         Complete,
@@ -11,6 +14,7 @@ verus! {
 }
 
 #[cfg(not(inventory_verus))]
+#[cfg_attr(flux, flux::reflect)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum PageDecision {
     Complete,
@@ -21,7 +25,8 @@ pub enum PageDecision {
 #[cfg_attr(
     flux,
     flux::sig(fn(complete: bool) -> PageDecision{v:
-        (v == PageDecision::Complete) == complete
+        (complete && v == PageDecision::Complete)
+            || (!complete && v == PageDecision::Unavailable)
     })
 )]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures
@@ -34,15 +39,17 @@ pub fn page_decision(complete: bool) -> PageDecision {
     }
 }
 
+#[cfg_attr(flux, flux::opts(check_overflow = "strict"))]
 #[cfg_attr(inventory_verus, verus_verify)]
-#[cfg_attr(flux, flux::sig(fn(spent: u64, next: u64, limit: u64) -> bool[
-    if spent <= limit { next <= limit - spent } else { false }
-]))]
+#[cfg_attr(flux, flux::sig(fn(spent: u64, next: u64, limit: u64) -> bool[if spent <= limit { next <= limit - spent } else { false }]))]
 #[cfg_attr(inventory_verus, verus_spec(admitted => ensures
     admitted == (spent as int + next as int <= limit as int),
 ))]
 pub fn cost_admitted(spent: u64, next: u64, limit: u64) -> bool {
-    spent <= limit && next <= limit.saturating_sub(spent)
+    match spent.checked_add(next) {
+        Some(total) => total <= limit,
+        None => false,
+    }
 }
 
 #[cfg_attr(inventory_verus, verus_verify)]
@@ -85,8 +92,9 @@ pub fn page_response_valid(
         && provenance
 }
 
+#[cfg_attr(flux, flux::opts(check_overflow = "strict"))]
 #[cfg_attr(inventory_verus, verus_verify)]
-#[cfg_attr(flux, flux::sig(fn(limit: usize, spent: usize, next: usize) -> usize{remaining: spent <= limit && next <= limit - spent => remaining == limit - spent - next}))]
+#[cfg_attr(flux, flux::sig(fn(limit: usize, spent: usize, next: usize) -> usize{remaining: remaining == (if spent <= limit { if next <= limit - spent { limit - spent - next } else { 0 } } else { 0 })}))]
 #[cfg_attr(inventory_verus, verus_spec(remaining => ensures
     spent <= limit && next <= limit - spent ==> remaining as int == limit as int - spent as int - next as int,
 ))]
@@ -94,8 +102,9 @@ pub fn remaining_bytes(limit: usize, spent: usize, next: usize) -> usize {
     limit.saturating_sub(spent).saturating_sub(next)
 }
 
+#[cfg_attr(flux, flux::opts(check_overflow = "strict"))]
 #[cfg_attr(inventory_verus, verus_verify)]
-#[cfg_attr(flux, flux::sig(fn(limit: u64, spent: u64, next: u64) -> u64{total: spent <= limit && next <= limit - spent => total == spent + next}))]
+#[cfg_attr(flux, flux::sig(fn(limit: u64, spent: u64, next: u64) -> u64{total: total == (if spent <= limit && next <= limit - spent { spent + next } else { spent })}))]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures
     spent <= limit && next <= limit - spent ==> result as int == spent as int + next as int,
 ))]
