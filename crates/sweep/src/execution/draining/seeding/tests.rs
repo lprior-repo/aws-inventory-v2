@@ -179,11 +179,29 @@ async fn seeded_history_and_resume_keep_actual_claim_priority_and_complete_work(
 async fn run_seeded_history_scenarios(catalog: &RuntimeCatalog<'_>) -> TestResult {
     let resources = Resources::new("us-east-1").await?;
     let progress = crate::control::Progress::new(None);
+    for scenario in [HistoryScenario::Fleet, HistoryScenario::Bounded, HistoryScenario::Standalone] {
+        run_history_fixture(catalog, &resources, &progress, scenario).await?;
+    }
+    Ok(())
+}
+
+#[derive(Clone, Copy)]
+enum HistoryScenario {
+    Fleet,
+    Bounded,
+    Standalone,
+}
+
+async fn run_history_fixture(
+    catalog: &RuntimeCatalog<'_>,
+    resources: &Resources,
+    progress: &crate::control::Progress,
+    scenario: HistoryScenario,
+) -> TestResult {
     let registry = SchemaRegistry::new(catalog.raw_bytes(), catalog.schemas().to_vec())?;
     let (database, store) = crate::test_store::create(registry).await?;
     let pool = crate::test_store::reader(&database).await?;
-    let result =
-        exercise_seeded_history_scenarios(catalog, &resources, &store, &progress, &pool).await;
+    let result = exercise_history_scenario(catalog, resources, &store, progress, &pool, scenario).await;
     pool.close().await;
     store.close().await;
     let cleanup = database.finish().await;
@@ -224,87 +242,71 @@ async fn seed_prior_outcomes(
     .await?;
     Ok((completed_scope, failed_scope, failed_unhinted_scope))
 }
-
-async fn exercise_seeded_history_scenarios(
+async fn exercise_history_scenario(
     catalog: &RuntimeCatalog<'_>,
     resources: &Resources,
     store: &PgStore,
     progress: &crate::control::Progress,
     pool: &sqlx::PgPool,
+    scenario: HistoryScenario,
 ) -> TestResult {
     let region = Region::parse("us-east-1")?;
     let regions = [region.clone()];
-    let fleet_account = AccountId::parse("123456789012")?;
-    let fleet_history = SweepId::new("order-history-fleet".to_owned())?;
-    let (completed, failed, failed_unhinted) = seed_prior_outcomes(
-        catalog,
-        store,
-        &fleet_history,
-        &fleet_account,
-        region.clone(),
-    )
-    .await?;
-    seed_fleet_scenario(
-        catalog,
-        resources,
-        store,
-        progress,
-        pool,
-        &fleet_account,
-        &regions,
-        &completed,
-        &failed,
-        &failed_unhinted,
-    )
-    .await?;
-
-    let bounded_account = AccountId::parse("123456789013")?;
-    let bounded_history = SweepId::new("order-history-bounded".to_owned())?;
-    let (completed, failed, failed_unhinted) = seed_prior_outcomes(
-        catalog,
-        store,
-        &bounded_history,
-        &bounded_account,
-        region.clone(),
-    )
-    .await?;
-    seed_bounded_scenario(
-        catalog,
-        resources,
-        store,
-        progress,
-        pool,
-        &bounded_account,
-        &regions,
-        &completed,
-        &failed,
-        &failed_unhinted,
-    )
-    .await?;
-
-    let standalone_account = AccountId::parse("123456789014")?;
-    let standalone_history = SweepId::new("order-history-standalone".to_owned())?;
-    let (completed, failed, failed_unhinted) = seed_prior_outcomes(
-        catalog,
-        store,
-        &standalone_history,
-        &standalone_account,
-        region,
-    )
-    .await?;
-    seed_manifest_scenario(
-        catalog,
-        resources,
-        store,
-        progress,
-        pool,
-        &standalone_account,
-        &regions,
-        &completed,
-        &failed,
-        &failed_unhinted,
-    )
-    .await
+    let account = AccountId::parse("123456789012")?;
+    let history = match scenario {
+        HistoryScenario::Fleet => SweepId::new("order-history-fleet".to_owned())?,
+        HistoryScenario::Bounded => SweepId::new("order-history-bounded".to_owned())?,
+        HistoryScenario::Standalone => SweepId::new("order-history-standalone".to_owned())?,
+    };
+    let (completed, failed, failed_unhinted) =
+        seed_prior_outcomes(catalog, store, &history, &account, region).await?;
+    match scenario {
+        HistoryScenario::Fleet => {
+            seed_fleet_scenario(
+                catalog,
+                resources,
+                store,
+                progress,
+                pool,
+                &account,
+                &regions,
+                &completed,
+                &failed,
+                &failed_unhinted,
+            )
+            .await
+        }
+        HistoryScenario::Bounded => {
+            seed_bounded_scenario(
+                catalog,
+                resources,
+                store,
+                progress,
+                pool,
+                &account,
+                &regions,
+                &completed,
+                &failed,
+                &failed_unhinted,
+            )
+            .await
+        }
+        HistoryScenario::Standalone => {
+            seed_manifest_scenario(
+                catalog,
+                resources,
+                store,
+                progress,
+                pool,
+                &account,
+                &regions,
+                &completed,
+                &failed,
+                &failed_unhinted,
+            )
+            .await
+        }
+    }
 }
 
 async fn seed_fleet_scenario(
@@ -328,6 +330,7 @@ async fn seed_fleet_scenario(
         progress,
         pool,
         &sweep,
+        account,
         regions,
         completed_scope,
         failed_scope,
@@ -354,6 +357,7 @@ async fn seed_bounded_scenario(
         .await?;
     let slots = shared::PageSlots::standalone(std::num::NonZeroU16::MIN);
     let mut context = resources.runtime(catalog, store, progress)?;
+    context.account = account.clone();
     context.page_slots = Some(&slots);
     let counts = seed_enumerations(&context, &sweep, regions, drop).await?;
     assert_eq!((counts.scheduled, counts.unavailable), (5, 0));
@@ -389,7 +393,7 @@ async fn verify_bounded_seed(
             .bind(sweep.as_str())
             .fetch_one(pool)
             .await?;
-    assert_eq!(hints, 1);
+    assert_eq!(hints, 2);
     let expected_order = queue_claim_order(pool, sweep).await?;
     let expected_unhinted = unhinted_claim_order(pool, sweep).await?;
     assert_eq!(
@@ -451,6 +455,7 @@ async fn seed_manifest_scenario(
         .create_sweep_manifest(&sweep, account.as_str())
         .await?;
     let mut context = resources.runtime(catalog, store, progress)?;
+    context.account = account.clone();
     context.page_slots = None;
     let counts = seed_enumerations(&context, &sweep, regions, drop).await?;
     assert_eq!((counts.scheduled, counts.unavailable), (5, 0));
@@ -469,6 +474,7 @@ async fn seed_manifest_scenario(
     .await
 }
 
+
 async fn seed_fleet_roots(
     catalog: &RuntimeCatalog<'_>,
     resources: &Resources,
@@ -476,6 +482,7 @@ async fn seed_fleet_roots(
     progress: &crate::control::Progress,
     pool: &sqlx::PgPool,
     sweep: &SweepId,
+    account: &AccountId,
     regions: &[Region],
     completed_scope: &ScopeKey,
     failed_scope: &ScopeKey,
@@ -483,6 +490,7 @@ async fn seed_fleet_roots(
 ) -> TestResult {
     let slots = shared::PageSlots::new(4);
     let mut context = resources.runtime(catalog, store, progress)?;
+    context.account = account.clone();
     context.page_slots = Some(&slots);
     let counts = seed_enumerations(&context, sweep, regions, drop).await?;
     assert_eq!((counts.scheduled, counts.unavailable), (5, 0));
@@ -742,6 +750,7 @@ fn verify_seeded_roots(
     let mut last_completes = Vec::with_capacity(rows.len());
     let mut found_history = false;
     let mut found_failed_history = false;
+    let mut found_failed_unhinted_history = false;
     for (scope_bytes, last_complete, early_start) in rows {
         let scope = inventory_engine::inventory::decode_scope_key(scope_bytes)?;
         last_completes.push((scope.operation().as_str().to_owned(), *last_complete));
@@ -751,16 +760,19 @@ fn verify_seeded_roots(
             assert!(!early_start);
             found_history = true;
         }
-        if &scope == failed_scope || &scope == failed_unhinted_scope {
+        if &scope == failed_scope {
             assert_eq!(*last_complete, -1);
-            if &scope == failed_unhinted_scope {
-                assert!(!early_start);
-            }
             found_failed_history = true;
+        }
+        if &scope == failed_unhinted_scope {
+            assert_eq!(*last_complete, -1);
+            assert!(!early_start);
+            found_failed_unhinted_history = true;
         }
     }
     assert!(found_history);
     assert!(found_failed_history);
+    assert!(found_failed_unhinted_history);
     assert_root_operations(&mut operations);
     last_completes.sort_by(|left, right| left.0.cmp(&right.0));
     assert_eq!(
