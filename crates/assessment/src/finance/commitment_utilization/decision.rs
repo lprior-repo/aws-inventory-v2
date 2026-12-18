@@ -111,7 +111,7 @@ pub(super) fn exact_amounts(
     if !complete || charge != committed || committed <= 0 || utilized < 0 || utilized > committed {
         return None;
     }
-    let unused = committed - utilized;
+    let unused = committed.checked_sub(utilized)?;
     Some(ExactAmounts {
         committed,
         utilized,
