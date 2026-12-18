@@ -3,28 +3,44 @@ use crate::finance::cur2_adapter::Cur2Line;
 use sha2::{Digest, Sha256};
 
 pub(super) fn fingerprints<'rows, 'data>(
+    file_id: &'rows str,
     lines: &[Cur2Line<'data>],
-) -> Result<([u8; 32], Vec<[u8; 32]>), BillError<'rows>> {
-    let mut identities = Vec::new();
-    identities
+) -> Result<([u8; 32], Vec<usize>), BillError<'rows>> {
+    let mut identified_rows = Vec::new();
+    identified_rows
         .try_reserve_exact(lines.len())
         .map_err(|_| BillError::AllocationFailure)?;
     for line in lines {
-        identities.push(row_identity(line)?);
+        identified_rows.push((line.row_number(), row_digest(line)?));
+    }
+    identified_rows.sort_unstable_by_key(|(row_number, _)| *row_number);
+    for pair in identified_rows.windows(2) {
+        if let [(left, _), (right, _)] = pair {
+            if left == right {
+                return Err(BillError::DuplicateSourceRow {
+                    file_id,
+                    row_number: *right,
+                });
+            }
+        }
     }
     let mut hasher = Sha256::new();
     hasher.update(b"inventory-assessment-bill-source-v1");
-    update_length(&mut hasher, identities.len())?;
-    for identity in &identities {
+    update_length(&mut hasher, identified_rows.len())?;
+    for (row_number, identity) in &identified_rows {
+        update_number(&mut hasher, *row_number)?;
         hasher.update(identity);
     }
-    Ok((hasher.finalize().into(), identities))
+    let row_numbers = identified_rows
+        .into_iter()
+        .map(|(row_number, _)| row_number)
+        .collect();
+    Ok((hasher.finalize().into(), row_numbers))
 }
 
-fn row_identity<'rows>(line: &Cur2Line<'_>) -> Result<[u8; 32], BillError<'rows>> {
+fn row_digest<'rows>(line: &Cur2Line<'_>) -> Result<[u8; 32], BillError<'rows>> {
     let mut hasher = Sha256::new();
     hasher.update(b"inventory-assessment-bill-row-v1");
-    update_number(&mut hasher, line.row_number())?;
     update_text(&mut hasher, line.line_item_type())?;
     update_optional_text(&mut hasher, line.reservation_arn())?;
     update_text(&mut hasher, line.usage_interval().start())?;
