@@ -40,9 +40,13 @@ struct Observed {
 }
 
 impl Observed {
-    fn assert_expected(&self, plan: &CallablePlan<'_>) -> TestResult {
+    fn assert_expected(
+        &self,
+        plan: &CallablePlan<'_>,
+        child: &CallablePlan<'_>,
+    ) -> TestResult {
         assert_eq!(self.root_pages, 4);
-        assert_eq!(self.child_pages, 15);
+        assert_eq!(self.child_pages, 13);
         assert_eq!(
             self.roots,
             BTreeSet::from([
@@ -63,14 +67,14 @@ impl Observed {
             ("us-west-2|vpc-c".to_owned(), 1),
         ]);
         assert_eq!(self.root_counts, expected_counts);
-        let mut expected_contexts = expected_child_contexts(plan, "us-east-1")?;
-        expected_contexts.extend(expected_child_contexts(plan, "us-west-2")?);
+        let mut expected_contexts = expected_child_contexts(plan, child, "us-east-1")?;
+        expected_contexts.extend(expected_child_contexts(plan, child, "us-west-2")?);
         let expected_context_counts = std::collections::BTreeMap::from([
             ("us-east-1|vpc-a".to_owned(), 1),
             ("us-east-1|vpc-b".to_owned(), 2),
             ("us-east-1|vpc-c".to_owned(), 1),
             ("us-west-2|vpc-a".to_owned(), 1),
-            ("us-west-2|vpc-b".to_owned(), 2),
+            ("us-west-2|vpc-b".to_owned(), 1),
             ("us-west-2|vpc-c".to_owned(), 1),
         ]);
         let actual_context_counts = expected_contexts
@@ -94,7 +98,8 @@ impl Observed {
             .flat_map(|(scope, pages)| (0..*pages).map(move |page| format!("{scope}|{page}")))
             .collect::<BTreeSet<_>>();
         assert_eq!(self.children, expected_calls);
-        assert_eq!(self.children.len(), 15);
+        assert_eq!(self        .children
+        .len(), 13);
         Ok(())
     }
 }
@@ -114,7 +119,7 @@ async fn describe_vpcs_fans_out_every_vpc_pages_children_and_settles_denied_scop
     scenario.seed(parent, "us-west-2").await?;
 
     let observed = scenario.collect(parent, child).await?;
-    observed.assert_expected(parent)?;
+    observed.assert_expected(parent, child)?;
     scenario.assert_persisted().await?;
     Ok(())
 }
@@ -254,15 +259,99 @@ fn field_name(
     Ok(catalog.catalog().field_name(field)?.to_owned())
 }
 
+fn child_vpc_source_field(
+    catalog: &RuntimeCatalog<'_>,
+    child: &CallablePlan<'_>,
+) -> TestResult<inventory_core::record::FieldId> {
+    let binding = child.bindings().first().ok_or("child VpcId binding absent")?;
+    if field_name(catalog, binding.path.first().copied())? != "VpcId" {
+        return Err("child binding target is not VpcId".into());
+    }
+    let BindingSource::Operation { service, operation, path } = &binding.source else {
+        return Err("child VpcId binding is not operation-sourced".into());
+    };
+    if service.as_ref() != "ec2" || operation.as_ref() != ROOT {
+        return Err("child VpcId source operation does not match DescribeVpcs".into());
+    }
+    if field_name(catalog, path.first().copied())? != "VpcId" {
+        return Err("child VpcId source path is not VpcId".into());
+    }
+    let [field] = path.as_ref() else {
+        return Err("child VpcId source path is not one field".into());
+    };
+    Ok(*field)
+}
+
+fn assert_page_size_wire(
+    plan: &CallablePlan<'_>,
+    wire: &http::Request<bytes::Bytes>,
+) -> TestResult {
+    let expected = plan
+        .pagination()
+        .page_size
+        .as_ref()
+        .map(|size| match size.value() {
+            inventory_core::record::Value::Int(value) => Ok(value.to_string()),
+            inventory_core::record::Value::Text(value) => Ok(value),
+            _ => Err("modeled page size is not an EC2 Query scalar"),
+        })
+        .transpose()?;
+    assert_eq!(wire_text(wire, "MaxResults")?, expected);
+    Ok(())
+}
+
+fn assert_bound_vpc_request(
+    plan: &CallablePlan<'_>,
+    request: &Record,
+    expected: &str,
+) -> TestResult {
+    let path = plan
+        .bindings()
+        .first()
+        .map(|binding| binding.path.as_ref())
+        .ok_or("child VpcId binding absent")?;
+    let [field] = path else {
+        return Err("child VpcId binding path is not one field".into());
+    };
+    let binding = request
+        .root()
+        .get_field(*field)?
+        .ok_or("selected child VpcId binding absent")?;
+    let inventory_core::record::ValueRef::Text(actual) = binding else {
+        return Err("selected child VpcId binding is not text".into());
+    };
+    assert_eq!(actual, expected);
+    Ok(())
+}
+
+fn planned_request(
+    base: &Record,
+    plan: &CallablePlan<'_>,
+    cursor: &cursor::Cursor,
+) -> TestResult<Record> {
+    let mut fields = cursor.request_fields(plan.pagination())?;
+    if let Some(size) = plan.pagination().page_size.as_ref() {
+        fields.push(input::InputField {
+            path: size.path.clone(),
+            value: size.value(),
+        });
+    }
+    Ok(input::merge_input(base, &fields)?)
+}
+
 fn expected_child_contexts(
     plan: &CallablePlan<'_>,
+    child: &CallablePlan<'_>,
     region_name: &str,
 ) -> TestResult<std::collections::BTreeMap<String, BTreeSet<Vec<u8>>>> {
     let region = Region::Regional(RegionId::parse(region_name)?);
     let account = AccountId::parse(ACCOUNT)?;
     let base = input::root_bindings(plan, Some(&account), Some(&region))?;
+    let first_cursor = cursor::Cursor::decode(None)?;
+    let first_request = planned_request(&base, plan, &first_cursor)?;
     let page_one = fixture_root_page(region_name, false);
     let page_two = fixture_root_page(region_name, true);
+    let id_path = child_vpc_source_field(plan.catalog(), child)?;
     let fields = crate::sdk_test_support::production_fields()?;
     let first_response = crate::sdk_test_support::record_from_json(&fields, &page_one)?;
     let advance = cursor::Cursor::decode(None)?
@@ -274,9 +363,8 @@ fn expected_child_contexts(
         )?
         .ok_or("DescribeVpcs fixture continuation absent")?;
     let second_cursor = cursor::Cursor::decode(Some(advance.cursor.as_bytes()))?;
-    let second_request =
-        input::merge_input(&base, &second_cursor.request_fields(plan.pagination())?)?;
-    let first = expected_page_contexts(plan, region_name, &fields, &page_one, &base)?;
+    let second_request = planned_request(&base, plan, &second_cursor)?;
+    let first = expected_page_contexts(plan, region_name, &fields, &page_one, &first_request)?;
     let second = expected_page_contexts(plan, region_name, &fields, &page_two, &second_request)?;
     let mut expected = first;
     for (key, contexts) in second {
@@ -302,13 +390,13 @@ fn expected_page_contexts(
     if rows.len() != raw_rows.len() {
         return Err("VPC fixture rows were not preserved by item selection".into());
     }
-    let ItemPlan::Path(selected_path) = plan.items() else {
+    let ItemPlan::Path(_) = plan.items() else {
         return Err("DescribeVpcs fixture requires an item path".into());
     };
-    let id_path = selected_path
-        .first()
-        .copied()
-        .ok_or("VPC item field absent")?;
+    let id_path = identity_field(plan)?;
+    if fields.name(id_path) != Some("VpcId") {
+        return Err("DescribeVpcs identity field is not VpcId".into());
+    }
     let service = ServiceId::parse("ec2")?;
     let operation = OperationId::parse(ROOT)?;
     let mut expected = std::collections::BTreeMap::new();
@@ -439,7 +527,7 @@ impl<'a, 'catalog> Scenario<'a, 'catalog> {
         let summary = self.store.sweep_summary(&self.sweep).await?;
         assert_eq!(
             (summary.work_pending, summary.complete_scopes, summary.inaccessible_scopes, summary.partial_scopes),
-            (0, 8, 1, 1)
+            (0, 7, 1, 1)
         );
         assert_eq!(self.resources(RESOURCE_KIND).await?, expected_resources());
         Ok(())
@@ -494,6 +582,9 @@ impl<'a, 'catalog> Scenario<'a, 'catalog> {
         seen: &mut BTreeSet<String>,
         counts: &mut std::collections::BTreeMap<String, usize>,
     ) -> TestResult {
+        if lease.scope().operation().as_str() != ROOT {
+            return Err("root VPC page has a different operation key".into());
+        }
         let region = lease.scope().region().as_str().to_owned();
         let second = cursor::Cursor::decode(lease.token())?.pages != 0;
         let (request, wire) = self.request(plan, &lease).await?;
@@ -502,6 +593,7 @@ impl<'a, 'catalog> Scenario<'a, 'catalog> {
             wire_text(&wire, "NextToken")?.as_deref(),
             second.then_some(ROOT_TOKEN)
         );
+        assert_page_size_wire(plan, &wire)?;
         let page = fixture_root_page(&region, second);
         for vpc in page
             .get("Vpcs")
@@ -524,6 +616,9 @@ impl<'a, 'catalog> Scenario<'a, 'catalog> {
         lease: WorkLease,
         observed: &mut Observed,
     ) -> TestResult {
+        if lease.scope().operation().as_str() != CHILD {
+            return Err("child VPC page has a different operation key".into());
+        }
         let region = lease.scope().region().as_str().to_owned();
         let vpc = lease
             .scope()
@@ -545,19 +640,22 @@ impl<'a, 'catalog> Scenario<'a, 'catalog> {
         *observed.child_counts.entry(scope_key.clone()).or_default() += 1;
         let second = cursor::Cursor::decode(lease.token())?.pages != 0;
         let (request, wire) = self.request(plan, &lease).await?;
+        assert_bound_vpc_request(plan, &request, &vpc)?;
         assert_eq!(wire_text(&wire, "Action")?.as_deref(), Some(CHILD));
         assert_eq!(wire_text(&wire, "VpcId")?.as_deref(), Some(vpc.as_str()));
         assert_eq!(
             wire_text(&wire, "NextToken")?.as_deref(),
             second.then_some(CHILD_TOKEN)
         );
+        let denied = denied_child_page(&region, &vpc, second);
+        assert_page_size_wire(plan, &wire)?;
         assert!(
             observed
                 .children
                 .insert(format!("{scope_key}|{}", u8::from(second))),
             "duplicate VPC page"
         );
-        if let Some(partial) = denied_child_page(&region, &vpc, second) {
+        if let Some(partial) = denied {
             return self.deny(lease, partial).await;
         }
         let page = if second {
@@ -578,9 +676,14 @@ impl<'a, 'catalog> Scenario<'a, 'catalog> {
     ) -> TestResult<(Record, http::Request<bytes::Bytes>)> {
         use crate::sdk_test_support::{ReplayResponse, SdkReplay, value_from_record};
         use inventory_core::catalog::runtime::RuntimeProtocol;
+        if plan.operation_name() != lease.scope().operation().as_str()
+            || plan.service_name() != lease.scope().service().as_str()
+        {
+            return Err("EC2 page plan does not match its scoped work key".into());
+        }
         let base = Record::from_bytes(lease.bindings().to_vec())?;
-        let fields = cursor::Cursor::decode(lease.token())?.request_fields(plan.pagination())?;
-        let request = input::merge_input(&base, &fields)?;
+        let cursor = cursor::Cursor::decode(lease.token())?;
+        let request = planned_request(&base, plan, &cursor)?;
         let RuntimeProtocol::Ec2Query = plan.protocol() else {
             return Err("fixture protocol is not EC2 Query".into());
         };
