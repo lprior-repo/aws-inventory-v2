@@ -3,7 +3,7 @@ use inventory_assessment::iac::cloudformation_matching::{
     MatchedCfnDeclaration, MatchedCfnStack, RelationshipEvidence, UnresolvedReason,
     MAX_KIND_MAPPINGS, MAX_MATCH_DECLARATIONS,
 };
-use inventory_assessment::evidence::edge::ScopeEvidence;
+use inventory_assessment::evidence::edge::{NativeAuthorityEvidence, ScopeEvidence};
 use inventory_assessment::evidence::fact::{
     AmountBasis, CoverageClass, Eligibility, Envelope, EvidenceContext, EvidenceReference, Finding,
     ReasonCode,
@@ -522,6 +522,7 @@ fn assert_relationship_outcome(
     outcomes: &[ScopeOutcome],
     expected_count: usize,
     expected: RelationshipEvidence,
+    bind_native_authority: bool,
 ) -> Result<(), Box<dyn Error>> {
     let nodes = [node.clone()];
     let graph = CanonicalGraph::from_snapshot(&SnapshotEvidence {
@@ -531,16 +532,39 @@ fn assert_relationship_outcome(
         evidence: &[],
     })?;
     let source = observed.first().ok_or("verified reference is absent")?;
-    let scope = ScopeEvidence::new(target, expected_count, outcomes, source)?;
-    let scopes = [scope];
-    let index = CfnInventoryIndex::build(&graph, &scopes)?;
-    let matched = index.match_template(&stack()?, TEMPLATE, &[mapping()?])?;
-    assert_eq!(
-        declaration_at(&matched, 0)?.identity,
-        DeclarationIdentity::Linked(node.clone()),
-    );
-    assert_eq!(declaration_at(&matched, 0)?.relationship, expected);
-    Ok(())
+    with_scope(source, expected_count, outcomes, bind_native_authority, |scope| {
+        let scopes = [scope];
+        let index = CfnInventoryIndex::build(&graph, &scopes)?;
+        let matched = index.match_template(&stack()?, TEMPLATE, &[mapping()?])?;
+        assert_eq!(
+            declaration_at(&matched, 0)?.identity,
+            DeclarationIdentity::Linked(node.clone()),
+        );
+        assert_eq!(declaration_at(&matched, 0)?.relationship, expected);
+        Ok(())
+    })
+}
+
+fn with_scope<R>(
+    reference: &ReferenceOutcome<'_>,
+    expected_count: usize,
+    outcomes: &[ScopeOutcome],
+    bind_native_authority: bool,
+    action: impl FnOnce(ScopeEvidence<'_, '_>) -> Result<R, Box<dyn Error>>,
+) -> Result<R, Box<dyn Error>> {
+    let source = reference.from();
+    let observation = target_observation(source, source.id())?;
+    let entries = [EndpointEvidence::new(&observation, &[])];
+    let (directory, file) = verified_snapshot(&entries)?;
+    let evidence = EndpointEvidenceSet::new(&entries, &directory, &file)?;
+    let native = NativeAuthorityEvidence::new(&evidence)?;
+    let scope = ScopeEvidence::new(source, expected_count, outcomes, reference)?;
+    let scope = if bind_native_authority {
+        scope.with_native_authority(&native, 0)?
+    } else {
+        scope
+    };
+    action(scope)
 }
 
 fn assert_partial_verified_relationships() -> Result<(), Box<dyn Error>> {
@@ -550,7 +574,10 @@ fn assert_partial_verified_relationships() -> Result<(), Box<dyn Error>> {
     let observed = [verified_self_reference(target)?];
     let complete = [ScopeOutcome::Complete];
     assert_relationship_outcome(
-        target, &node, &observed, &complete, 1, RelationshipEvidence::Verified,
+        target, &node, &observed, &complete, 1, RelationshipEvidence::NotVerified, false,
+    )?;
+    assert_relationship_outcome(
+        target, &node, &observed, &complete, 1, RelationshipEvidence::Verified, true,
     )?;
     let missing_graph = graph_with_coverage(&nodes, SnapshotCoverage::Partial)?;
     let missing_index = CfnInventoryIndex::build(&missing_graph, &[])?;
@@ -582,15 +609,15 @@ fn assert_partial_verified_relationships() -> Result<(), Box<dyn Error>> {
 
     let complete_and_partial = [ScopeOutcome::Complete, ScopeOutcome::Partial];
     assert_relationship_outcome(
-        target, &node, &observed, &complete_and_partial, 2, RelationshipEvidence::NotVerified,
+        target, &node, &observed, &complete_and_partial, 2, RelationshipEvidence::NotVerified, true,
     )?;
     let failed = [ScopeOutcome::Complete, ScopeOutcome::Failed];
     assert_relationship_outcome(
-        target, &node, &observed, &failed, 2, RelationshipEvidence::NotVerified,
+        target, &node, &observed, &failed, 2, RelationshipEvidence::NotVerified, true,
     )?;
     let inaccessible = [ScopeOutcome::Inaccessible];
     assert_relationship_outcome(
-        target, &node, &observed, &inaccessible, 1, RelationshipEvidence::NotVerified,
+        target, &node, &observed, &inaccessible, 1, RelationshipEvidence::NotVerified, true,
     )?;
     Ok(())
 }
@@ -605,25 +632,26 @@ fn assert_verified_mismatched_target_does_not_link_relationship() -> Result<(), 
     assert_eq!(edge.resolution(), ResolutionStatus::VerifiedResolved);
     let edges = [edge];
     let outcomes = [ScopeOutcome::Complete];
-    let scope = ScopeEvidence::new(candidate, 1, &outcomes, &edges[0])?;
-    let scopes = [scope];
     let graph = CanonicalGraph::from_snapshot(&SnapshotEvidence {
         coverage: SnapshotCoverage::Partial,
         nodes: &nodes,
         edges: &edges,
         evidence: &[],
     })?;
-    let index = CfnInventoryIndex::build(&graph, &scopes)?;
-    let matched = index.match_template(&stack()?, TEMPLATE, &[mapping()?])?;
-    assert_eq!(
-        declaration_at(&matched, 0)?.identity,
-        DeclarationIdentity::Linked(candidate_node),
-    );
-    assert_eq!(
-        declaration_at(&matched, 0)?.relationship,
-        RelationshipEvidence::NotVerified,
-    );
-    Ok(())
+    with_scope(&edges[0], 1, &outcomes, true, |scope| {
+        let scopes = [scope];
+        let index = CfnInventoryIndex::build(&graph, &scopes)?;
+        let matched = index.match_template(&stack()?, TEMPLATE, &[mapping()?])?;
+        assert_eq!(
+            declaration_at(&matched, 0)?.identity,
+            DeclarationIdentity::Linked(candidate_node),
+        );
+        assert_eq!(
+            declaration_at(&matched, 0)?.relationship,
+            RelationshipEvidence::NotVerified,
+        );
+        Ok(())
+    })
 }
 
 fn assert_unverified_claim_does_not_link_relationship() -> Result<(), Box<dyn Error>> {
@@ -709,13 +737,14 @@ fn assert_unrelated_partial_coverage_preserves_relationship(
         evidence: &unrelated_evidence,
     })?;
     let complete = [ScopeOutcome::Complete];
-    let scope = ScopeEvidence::new(target, 1, &complete, &edges[1])?;
-    let scopes = [scope];
-    let index = CfnInventoryIndex::build(&graph, &scopes)?;
-    let matched = index.match_template(&stack()?, TEMPLATE, &[mapping()?])?;
-    assert_eq!(declaration_at(&matched, 0)?.identity, DeclarationIdentity::Linked(node.clone()));
-    assert_eq!(declaration_at(&matched, 0)?.relationship, RelationshipEvidence::Verified);
-    Ok(())
+    with_scope(&edges[1], 1, &complete, true, |scope| {
+        let scopes = [scope];
+        let index = CfnInventoryIndex::build(&graph, &scopes)?;
+        let matched = index.match_template(&stack()?, TEMPLATE, &[mapping()?])?;
+        assert_eq!(declaration_at(&matched, 0)?.identity, DeclarationIdentity::Linked(node.clone()));
+        assert_eq!(declaration_at(&matched, 0)?.relationship, RelationshipEvidence::Verified);
+        Ok(())
+    })
 }
 
 fn assert_failed_scope_does_not_verify_relationship() -> Result<(), Box<dyn Error>> {
@@ -724,7 +753,7 @@ fn assert_failed_scope_does_not_verify_relationship() -> Result<(), Box<dyn Erro
     let observed = [verified_self_reference(target)?];
     let failed = [ScopeOutcome::Complete, ScopeOutcome::Failed];
     assert_relationship_outcome(
-        target, &node, &observed, &failed, 2, RelationshipEvidence::NotVerified,
+        target, &node, &observed, &failed, 2, RelationshipEvidence::NotVerified, true,
     )
 }
 

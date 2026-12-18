@@ -1,10 +1,10 @@
 use super::cdk_declarations::AssemblyDeclarations;
 use super::cloudformation_resources::{CfnDeclaration, ResourceType, TemplateError};
 use super::cloudformation_stack::{StackId, StackRecord};
-use crate::evidence::edge::ScopeEvidence;
+use crate::evidence::edge::{ScopeEvidence, ScopeState};
 use crate::maps::graph::{CanonicalGraph, GraphError, NeighborhoodAssessmentIndex, SnapshotCoverage};
 use crate::snapshot::s05::{Endpoint, ReferenceOutcome, Resolution, ResolutionStatus};
-use inventory_core::inventory::{AccountId, Kind, Region, ResourceId, ResourceKey, ScopeOutcome};
+use inventory_core::inventory::{AccountId, Kind, Region, ResourceId, ResourceKey};
 use thiserror::Error;
 
 mod decision;
@@ -88,7 +88,6 @@ pub enum MatchError {
 pub struct CfnInventoryIndex<'graph, 'data, 'scope> {
     inventory: &'graph CanonicalGraph<'data>,
     edges: NeighborhoodAssessmentIndex<'graph, 'data, 'scope>,
-    scopes: &'scope [ScopeEvidence<'scope, 'data>],
 }
 
 impl<'graph, 'data, 'scope> CfnInventoryIndex<'graph, 'data, 'scope> {
@@ -97,11 +96,7 @@ impl<'graph, 'data, 'scope> CfnInventoryIndex<'graph, 'data, 'scope> {
         scopes: &'scope [ScopeEvidence<'scope, 'data>],
     ) -> Result<Self, MatchError> {
         let edges = inventory.neighborhood_index(scopes)?;
-        Ok(Self {
-            inventory,
-            edges,
-            scopes,
-        })
+        Ok(Self { inventory, edges })
     }
 
     fn has_complete_inventory(&self) -> bool {
@@ -132,17 +127,19 @@ impl<'graph, 'data, 'scope> CfnInventoryIndex<'graph, 'data, 'scope> {
     }
 
     fn source_scope_supports_reference(&self, reference: &ReferenceOutcome<'data>) -> bool {
-        self.scopes.iter().any(|scope| {
-            scope.target() == reference.from()
-                && scope
-                    .source()
-                    .is_some_and(|source| std::ptr::eq(source, reference))
-                && scope.expected_count() == scope.outcomes().len()
-                && scope
-                    .outcomes()
-                    .iter()
-                    .all(|outcome| *outcome == ScopeOutcome::Complete)
-        })
+        let source = reference.from();
+        let Ok(assessment) = self.edges.assess(source) else {
+            return false;
+        };
+        assessment.identity.account() == source.account()
+            && assessment.identity.region() == source.region()
+            && assessment.identity.kind() == source.kind()
+            && assessment.identity.id() == source.id()
+            && assessment.scope_state == ScopeState::Complete
+            && assessment
+                .forward
+                .iter()
+                .any(|outcome| std::ptr::eq(*outcome, reference))
     }
 
     fn exact_identity(
