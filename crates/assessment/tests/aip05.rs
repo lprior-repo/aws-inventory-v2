@@ -13,6 +13,7 @@ use serde_json::{Value, json};
 
 const CAPACITY_SKU: &str = "STORAGE-CAPACITY-GP3";
 const IOPS_SKU: &str = "STORAGE-IOPS-GP3";
+const ALTERNATE_IOPS_SKU: &str = "STORAGE-IOPS-ALTERNATE";
 const THROUGHPUT_SKU: &str = "STORAGE-THROUGHPUT-GP3";
 const REGION: &str = "us-east-1";
 const SERVICE: &str = "AmazonEC2";
@@ -78,7 +79,7 @@ fn priced_offer(sku: &str, code: &str, unit: &str, amount: &str) -> Value {
     })
 }
 
-fn offer_bytes(with_capacity_profile: bool) -> Vec<u8> {
+fn offer_bytes(with_capacity_profile: bool, with_iops_rate: bool) -> Vec<u8> {
     let capacity = if with_capacity_profile {
         product(CAPACITY_SKU, CAPACITY_USAGE)
     } else {
@@ -93,12 +94,19 @@ fn offer_bytes(with_capacity_profile: bool) -> Vec<u8> {
     let products = json!({
         (CAPACITY_SKU): capacity,
         (IOPS_SKU): product(IOPS_SKU, IOPS_USAGE),
+        (ALTERNATE_IOPS_SKU): product(ALTERNATE_IOPS_SKU, IOPS_USAGE),
         (THROUGHPUT_SKU): product(THROUGHPUT_SKU, THROUGHPUT_USAGE)
     });
+    let iops_offer = if with_iops_rate {
+        priced_offer(IOPS_SKU, "IOPS-RATE", "IOPS-Mo", "0.005")
+    } else {
+        priced_offer(IOPS_SKU, "OTHER-RATE", "IOPS-Mo", "0.005")
+    };
     let terms = json!({
         "OnDemand": {
             (CAPACITY_SKU): {(format!("{CAPACITY_SKU}.TERM")): priced_offer(CAPACITY_SKU, "CAPACITY-RATE", "GB-Mo", "0.10")},
-            (IOPS_SKU): {(format!("{IOPS_SKU}.TERM")): priced_offer(IOPS_SKU, "IOPS-RATE", "IOPS-Mo", "0.005")},
+            (IOPS_SKU): {(format!("{IOPS_SKU}.TERM")): iops_offer},
+            (ALTERNATE_IOPS_SKU): {(format!("{ALTERNATE_IOPS_SKU}.TERM")): priced_offer(ALTERNATE_IOPS_SKU, "IOPS-RATE", "IOPS-Mo", "0.009")},
             (THROUGHPUT_SKU): {(format!("{THROUGHPUT_SKU}.TERM")): priced_offer(THROUGHPUT_SKU, "THROUGHPUT-RATE", "MBps-Mo", "0.02")}
         }
     });
@@ -112,12 +120,16 @@ fn offer_bytes(with_capacity_profile: bool) -> Vec<u8> {
 }
 
 fn index(with_capacity_profile: bool) -> PriceIndex {
+    index_with_iops_rate(with_capacity_profile, true)
+}
+
+fn index_with_iops_rate(with_capacity_profile: bool, with_iops_rate: bool) -> PriceIndex {
     ingest_offer_file(
         Partition::Aws,
         Region::parse(REGION).expect("test region is valid"),
-        &offer_bytes(with_capacity_profile),
+        &offer_bytes(with_capacity_profile, with_iops_rate),
     )
-    .expect("three AWS storage offers are valid")
+    .expect("four AWS storage offers are valid")
 }
 
 fn query<'a>(
@@ -279,6 +291,47 @@ fn missing_capacity_dimensions() -> [(&'static str, &'static str); 3] {
         ("servicecode", SERVICE),
         (CUR_USAGE_TYPE_ATTRIBUTE, CAPACITY_USAGE),
     ]
+}
+
+#[test]
+fn storage_does_not_fallback_to_another_sku_when_iops_rate_is_unpriced() {
+    let adverse_index = index_with_iops_rate(true, false);
+    let region = Region::parse(REGION).expect("test region is valid");
+    let adverse_evidence = evidence(&adverse_index);
+    let alternate_offer = adverse_index
+        .sku(ALTERNATE_IOPS_SKU, &IOPS_DIMENSIONS)
+        .expect("the other SKU has matching gp3 IOPS metadata");
+    assert!(alternate_offer
+        .rates()
+        .iter()
+        .any(|rate| {
+            rate.dimension_code()
+                == format!("{ALTERNATE_IOPS_SKU}.TERM.IOPS-RATE")
+                && rate.as_rate().is_some()
+        }));
+    let request = query(
+        Some(quantity(Unit::GBMonth, 5_000_000_000_000)),
+        Some(&adverse_evidence),
+        &region,
+    );
+    assert_eq!(
+        price_storage(&adverse_index, request).map(|_| ()),
+        Err(StoragePricingError::Unknown(StorageUnknownReason::UnpricedDimension))
+    );
+
+    let complete_index = index(true);
+    let complete_evidence = evidence(&complete_index);
+    let recovered = price_storage(
+        &complete_index,
+        query(
+            Some(quantity(Unit::GBMonth, 5_000_000_000_000)),
+            Some(&complete_evidence),
+            &region,
+        ),
+    )
+    .expect("the correctly priced requested IOPS SKU recovers the consumer request");
+    assert_eq!(recovered.total(), Money::new(615_000_000_000, Currency::USD));
+    assert_eq!(recovered.iops_offer().sku(), IOPS_SKU);
 }
 
 #[test]
