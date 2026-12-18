@@ -681,11 +681,12 @@ RecoveryConsumerHistory ==
         /\ consumerHistory'[1] = CalendarTarget(firstPublication)
 RecoveryAppendsDistinctConsumerPublication == [][RecoveryConsumerHistory]_vars
 
+FixturePartTexts == PartTexts \cup {"02"}
 FixtureTypes ==
     \A fixture \in Fixtures :
         /\ fixture.input.engine \in EngineTexts
         /\ Len(fixture.input.parts) \in 1..8
-        /\ \A i \in 1..Len(fixture.input.parts) : fixture.input.parts[i] \in PartTexts
+        /\ \A i \in 1..Len(fixture.input.parts) : fixture.input.parts[i] \in FixturePartTexts
         /\ fixture.input.kind \in KindTexts
         /\ fixture.input.date \in DateFixtures
         /\ fixture.input.source \in SrcFixtures \cup ReleaseFixtureSources

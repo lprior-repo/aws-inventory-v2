@@ -129,7 +129,7 @@ RejectedSignal(kind, target, sourceId) ==
     [source |-> 0, sourceId |-> sourceId, sourceIdBytes |-> Len(sourceId),
      date |-> Just(Date(2031, 95)), kind |-> kind,
      target |-> target, instant |-> Nothing, endInstant |-> Nothing,
-     cause |-> SourceIdRejection(sourceIdBytes), health |-> Nothing]
+     cause |-> SourceIdRejection(Len(sourceId)), health |-> Nothing]
 
 ExpectedAdverseRejectedLifecycle ==
     RejectedSignal(UnknownLifecycleKind, UnknownTarget, <<>>)
@@ -141,9 +141,9 @@ RejectedIdTieLower ==
     RejectedSignal(UnknownDeprecationKind, UnknownTarget, RejectedIdOrderLower)
 
 UndatedIdentitySignals ==
-    <<[UndatedSignal(UnknownPrefixSource, UnknownLifecycleKind, UnknownTarget)
+    <<[UndatedSignal(RecoverySource, UnknownLifecycleKind, UnknownTarget)
         EXCEPT !.sourceId = <<122>>],
-      UndatedSignal(RecoverySource, UnknownLifecycleKind, UnknownTarget)>>
+      UndatedSignal(UnknownPrefixSource, UnknownLifecycleKind, UnknownTarget)>>
 
 HealthByteCap == 16 * 1024 * 1024
 RetirementByteCap == 4096 * 4096
@@ -181,12 +181,12 @@ ClosedCode == Just(2)
 Page(number, total) == Just([number |-> number, total |-> total])
 Delivery(statusCode, page) == [statusCode |-> statusCode, page |-> page]
 
-HealthEvidence(resources) == HealthEvidenceInRegion(resources, HealthRegionEast)
-
 HealthEvidenceInRegion(resources, eventRegion) ==
     [sourceIdBytes |-> 11, eventArnBytes |-> 44, eventRegionBytes |-> 9,
      eventRegion |-> eventRegion, resources |-> resources, status |-> UnknownStatus,
      delivery |-> Delivery(Nothing, Nothing)]
+
+HealthEvidence(resources) == HealthEvidenceInRegion(resources, HealthRegionEast)
 
 AggregateEvidence(sourceBytes, resources) ==
     [HealthEvidence(resources) EXCEPT !.sourceIdBytes = sourceBytes, !.eventArnBytes = 105]
@@ -196,9 +196,6 @@ AggregateLongRun(count) == AggregateRun(9, 4060, count)
 AggregateResources(extra) ==
     Just(<<AggregateLongRun(1775 + extra), AggregateRun(8, 4059, 273 - extra)>>)
 
-HealthSignal(source, resources, start, endInstant) ==
-    HealthSignalInRegion(source, resources, start, endInstant, HealthRegionEast)
-
 HealthSignalInRegion(source, resources, start, endInstant, eventRegion) ==
     LET instant == Just(start)
         date == InstantDate(instant)
@@ -207,6 +204,9 @@ HealthSignalInRegion(source, resources, start, endInstant, eventRegion) ==
         target |-> HealthTarget, instant |-> instant, endInstant |-> endInstant,
         cause |-> IF date = Nothing THEN Just(CauseFor(HealthKind, instant)) ELSE Nothing,
         health |-> Just(HealthEvidenceInRegion(resources, eventRegion))]
+
+HealthSignal(source, resources, start, endInstant) ==
+    HealthSignalInRegion(source, resources, start, endInstant, HealthRegionEast)
 
 DatedHealthSignal(source, resources, endInstant) ==
     HealthSignal(source, resources, StartMillis, endInstant)
@@ -418,6 +418,8 @@ RetirementCharge(signal) ==
                    [] OTHER -> 0
          IN noticeIdBytes + serviceBytes + featureVersionBytes + resourceBytes
 
+IsRejected(signal) == signal.source = 0
+
 UnknownCharge(signal) ==
     IF ~IsUnknownKind(signal.kind) THEN 0
     ELSE LET sourceBytes == IF IsRejected(signal) THEN signal.sourceIdBytes
@@ -446,7 +448,6 @@ Preflight(signals, rows, healthBytes, retirementBytes) ==
 
 IsDated(signal) == signal.source # 0 /\ signal.date.tag = "Some"
 IsUndated(signal) == signal.source # 0 /\ signal.date.tag = "None"
-IsRejected(signal) == signal.source = 0
 
 PreflightCounts(signals, dated, undated, rejected, retirementBytes, healthBytes) ==
     IF signals = <<>>
@@ -584,12 +585,12 @@ MaxSourceIdEntry ==
                 UnknownTarget, Nothing, Nothing)
         EXCEPT !.sourceId = MaxSourceIdIdentity]
 
-DatedHealthEntry(source, date, resources, start, endInstant) ==
-    DatedHealthEntryInRegion(source, date, resources, start, endInstant, HealthRegionEast)
-
 DatedHealthEntryInRegion(source, date, resources, start, endInstant, eventRegion) ==
     [DatedEntry(source, date, HealthKind, HealthTarget, Just(start), endInstant)
         EXCEPT !.health = Just(HealthEvidenceInRegion(resources, eventRegion))]
+
+DatedHealthEntry(source, date, resources, start, endInstant) ==
+    DatedHealthEntryInRegion(source, date, resources, start, endInstant, HealthRegionEast)
 
 UndatedRecord(source, kind, cause, target, instant, endInstant, health) ==
     [source |-> source, sourceId |-> SourceIdFor(source), kind |-> kind,
@@ -620,13 +621,12 @@ ResourceKeyLess(left, right) ==
     ELSE IF left.kind # right.kind THEN left.kind < right.kind
     ELSE left.id < right.id
 
-RECURSIVE SourceIdLess(_, _)
 SourceIdLess(left, right) ==
-    IF left = right THEN FALSE
-    ELSE IF left = <<>> THEN TRUE
-    ELSE IF right = <<>> THEN FALSE
-    ELSE IF Head(left) # Head(right) THEN Head(left) < Head(right)
-    ELSE SourceIdLess(Tail(left), Tail(right))
+    LET shared == (DOMAIN left) \cap (DOMAIN right)
+        differences == {i \in shared : left[i] # right[i]}
+    IN IF differences = {} THEN Len(left) < Len(right)
+       ELSE LET first == CHOOSE i \in differences : \A j \in differences : i <= j
+            IN left[first] < right[first]
 RECURSIVE ResourcesLess(_, _)
 ResourcesLess(left, right) ==
     IF right = <<>> THEN FALSE
@@ -886,12 +886,11 @@ ExpectedRecoveryCompletion ==
                             RecoveryTarget, Nothing, Nothing)
                     EXCEPT !.sourceId = <<122>>],
                 MaxSourceIdEntry>>,
-     undated |-> <<[UndatedRecord(RecoverySource, UnknownLifecycleKind, "UnknownDate",
-                                  UnknownTarget, Nothing, Nothing, Nothing)
-                     EXCEPT !.sourceId = SourceIdFor(RecoverySource)],
-                  [UndatedRecord(UnknownPrefixSource, UnknownLifecycleKind, "UnknownDate",
+     undated |-> <<UndatedRecord(UnknownPrefixSource, UnknownLifecycleKind, "UnknownDate",
+                                 UnknownTarget, Nothing, Nothing, Nothing),
+                  [UndatedRecord(RecoverySource, UnknownLifecycleKind, "UnknownDate",
                                  UnknownTarget, Nothing, Nothing, Nothing)
-                     EXCEPT !.sourceId = <<122>>>>>,
+                     EXCEPT !.sourceId = <<122>>]>>,
      rejected |-> ExpectedRecoveryRejected]
 
 ExpectedResult(completion) ==
@@ -1476,31 +1475,10 @@ EksRowsRetainedInResults ==
           THEN TRUE
           ELSE HasEksRows(publication.value) => EksRowsRetained(publication.value)
 
-DatedSourcesSorted ==
-    /\ \A completion \in SeqSet(history):
-        /\ SequenceOrdered(completion.dated, EntryLess)
-        /\ (completion.case = "Recovery" => DatedIdentityOrderWitness(completion))
-    /\ (publication = Nothing
-       \/ publication.value.case # "Recovery"
-       \/ DatedIdentityOrderWitness(publication.value))
-
-RejectedSourcesSorted ==
-    /\ \A completion \in SeqSet(history):
-        /\ SequenceOrdered(completion.rejected, RejectedLess)
-        /\ (completion.case = "Recovery" =>
-            /\ completion.rejected = ExpectedRecoveryRejected
-            /\ RejectedSourceIdOrderWitness(completion)
-            /\ RejectedSourceIdentityWitness(completion))
-    /\ (publication = Nothing
-       \/ publication.value.case # "Recovery"
-       \/ /\ publication.value.rejected = ExpectedRecoveryRejected
-          /\ RejectedSourceIdOrderWitness(publication.value)
-          /\ RejectedSourceIdentityWitness(publication.value))
-
 UndatedSourceIdOrderWitness(completion) ==
     /\ completion.case = "Recovery"
     /\ completion.undated = ExpectedRecoveryCompletion.undated
-    /\ completion.undated[1].sourceId = SourceIdFor(RecoverySource)
+    /\ completion.undated[1].sourceId = SourceIdFor(UnknownPrefixSource)
     /\ completion.undated[2].sourceId = <<122>>
     /\ completion.undated[1].source > completion.undated[2].source
     /\ SourceIdLess(completion.undated[1].sourceId, completion.undated[2].sourceId)
@@ -1535,8 +1513,8 @@ DatedIdentityOrderWitness(completion) ==
     /\ completion.dated[1].sourceId = <<97>>
     /\ completion.dated[2].sourceId = <<122>>
     /\ completion.dated[3].sourceId = MaxSourceIdIdentity
-    /\ completion.dated[1].sourceId <> SourceIdFor(completion.dated[1].source)
-    /\ completion.dated[2].sourceId <> SourceIdFor(completion.dated[2].source)
+    /\ completion.dated[1].sourceId # SourceIdFor(completion.dated[1].source)
+    /\ completion.dated[2].sourceId # SourceIdFor(completion.dated[2].source)
     /\ completion.dated[3].source = RecoverySource
     /\ completion.dated[3].sourceId = MaxSourceIdIdentity
     /\ Len(completion.dated[3].sourceId) = MaxSourceIdBytes
@@ -1560,6 +1538,27 @@ RejectedSourceIdentityWitness(completion) ==
                     completion.rejected[2].sourceId)
     /\ RejectedLess(completion.rejected[1], completion.rejected[2])
 
+
+DatedSourcesSorted ==
+    /\ \A completion \in SeqSet(history):
+        /\ SequenceOrdered(completion.dated, EntryLess)
+        /\ (completion.case = "Recovery" => DatedIdentityOrderWitness(completion))
+    /\ (publication = Nothing
+       \/ publication.value.case # "Recovery"
+       \/ DatedIdentityOrderWitness(publication.value))
+
+RejectedSourcesSorted ==
+    /\ \A completion \in SeqSet(history):
+        /\ SequenceOrdered(completion.rejected, RejectedLess)
+        /\ (completion.case = "Recovery" =>
+            /\ completion.rejected = ExpectedRecoveryRejected
+            /\ RejectedSourceIdOrderWitness(completion)
+            /\ RejectedSourceIdentityWitness(completion))
+    /\ (publication = Nothing
+       \/ publication.value.case # "Recovery"
+       \/ /\ publication.value.rejected = ExpectedRecoveryRejected
+          /\ RejectedSourceIdOrderWitness(publication.value)
+          /\ RejectedSourceIdentityWitness(publication.value))
 
 VisiblePublicationImmutable ==
     /\ PublicationIsLatest
