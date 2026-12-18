@@ -60,6 +60,7 @@ pub mod maps {
     pub mod drawio;
     pub mod global;
     pub mod graph;
+    pub mod aggregation;
     pub mod path;
     pub mod path_report;
     pub mod layout;

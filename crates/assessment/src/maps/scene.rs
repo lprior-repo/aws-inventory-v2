@@ -1,5 +1,9 @@
 use super::graph::{CanonicalGraph, GraphPublication};
 use super::layout::{Layout, LayoutError, Position, Route, layout_graph};
+use super::aggregation::{
+    AggregateError, AggregateProjectionNode, AggregateProjectionRoute, AggregatedView,
+    AggregationProjection, AggregationPublication,
+};
 use crate::snapshot::s05::ReferenceOutcome;
 use inventory_core::inventory::ResourceKey;
 
@@ -47,6 +51,59 @@ impl<'s, 'g> SceneRoute<'s, 'g> {
 
 pub struct ExportScene<'g> {
     layout: Layout<'g>,
+}
+
+pub struct AggregationScene<'v, 'a, 'g> {
+    projection: AggregationProjection<'v, 'a, 'g>,
+}
+
+impl<'a, 'g> AggregatedView<'a, 'g> {
+    pub fn prepare_scene(&self) -> Result<AggregationScene<'_, 'a, 'g>, AggregateError> {
+        Ok(AggregationScene {
+            projection: self.project()?,
+        })
+    }
+}
+
+impl<'a, 'g> AggregationPublication<'a, 'g> {
+    pub fn prepare_scene<'v>(
+        &'v self,
+    ) -> Result<Option<AggregationScene<'v, 'a, 'g>>, AggregateError> {
+        match self.project()? {
+            Some(projection) => Ok(Some(AggregationScene { projection })),
+            None => Ok(None),
+        }
+    }
+}
+
+impl<'v, 'a, 'g> AggregationScene<'v, 'a, 'g> {
+    pub fn nodes(&self) -> &[AggregateProjectionNode<'v, 'a, 'g>] {
+        self.projection.nodes()
+    }
+
+    pub fn routes(&self) -> &[AggregateProjectionRoute<'a>] {
+        self.projection.routes()
+    }
+
+    pub fn coverage(&self) -> super::graph::SnapshotCoverage {
+        self.projection.coverage()
+    }
+
+    pub fn unresolved_edges(&self) -> usize {
+        self.projection.unresolved_edges()
+    }
+}
+
+pub fn prepare_aggregated_scene<'v, 'a, 'g>(
+    view: &'v AggregatedView<'a, 'g>,
+) -> Result<AggregationScene<'v, 'a, 'g>, AggregateError> {
+    view.prepare_scene()
+}
+
+pub fn prepare_published_aggregated_scene<'v, 'a, 'g>(
+    publication: &'v AggregationPublication<'a, 'g>,
+) -> Result<Option<AggregationScene<'v, 'a, 'g>>, AggregateError> {
+    publication.prepare_scene()
 }
 
 impl<'g> ExportScene<'g> {
