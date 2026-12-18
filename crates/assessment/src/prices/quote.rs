@@ -122,34 +122,23 @@ pub enum ItemPricingError {
     Calculation(#[from] PriceError),
 }
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Copy, Debug)]
 pub struct PricedItemRate<'index, 'query> {
     selected: ResolvedItemRate<'index, 'query>,
     priced: PricedAmount,
-    tiered: Option<TieredPrice<'index>>,
-}
-
-#[derive(Clone, Copy)]
-struct ItemTier<'a> {
-    resolved: ResolvedRate<'a>,
-    begin: i128,
 }
 
 impl<'index, 'query> PricedItemRate<'index, 'query> {
-    pub const fn selected(&self) -> ResolvedItemRate<'index, 'query> {
+    pub const fn selected(self) -> ResolvedItemRate<'index, 'query> {
         self.selected
     }
 
-    pub const fn source(&self) -> &'index PriceIndex {
+    pub const fn source(self) -> &'index PriceIndex {
         self.selected.source()
     }
 
-    pub const fn priced(&self) -> PricedAmount {
+    pub const fn priced(self) -> PricedAmount {
         self.priced
-    }
-
-    pub const fn tiered(&self) -> Option<&TieredPrice<'index>> {
-        self.tiered.as_ref()
     }
 }
 
@@ -159,22 +148,21 @@ pub fn price_item_quantity<'index, 'query>(
     quantity: UsageQuantity,
 ) -> Result<PricedItemRate<'index, 'query>, ItemPricingError> {
     let selected = resolve_item_rate_for_quantity(index, query, quantity.unit())?;
-    if selected.rate().effective_interval().contains_instant(query.at)
-        && selected.rate().begin_range().bytes().all(|byte| byte == b'0')
-        && selected.rate().end_range() == "Inf"
-        && item_rate_unit_matches(selected.rate().unit(), quantity.unit())
-        && let Some(rate) = selected.rate().as_rate()
+    if !selected
+        .rate()
+        .begin_range()
+        .bytes()
+        .all(|byte| byte == b'0')
+        || selected.rate().end_range() != "Inf"
     {
-        let priced = price_quantity(rate, quantity)?;
-        return Ok(PricedItemRate { selected, priced, tiered: None });
+        return Err(ItemPricingError::ProgressiveTierTotalRequired);
     }
-    let tiered = price_selected_tiers(selected, query, quantity)?;
-    let priced = super::p01::priced_amount_from_total(
-        tiered.total(),
-        quantity.unit(),
-        selected.rate().effective_interval().starts_on(),
-    );
-    Ok(PricedItemRate { selected, priced, tiered: Some(tiered) })
+    let rate = selected
+        .rate()
+        .as_rate()
+        .ok_or(ItemPricingError::UnsupportedRate)?;
+    let priced = price_quantity(rate, quantity)?;
+    Ok(PricedItemRate { selected, priced })
 }
 
 #[derive(Debug)]
@@ -332,14 +320,6 @@ fn item_rate_unit_matches(rate_unit: &str, quantity_unit: Unit) -> bool {
         Unit::Throughput => rate_unit == "Throughput",
         Unit::MonthlyThroughput => rate_unit == "MBps-Mo",
         Unit::Bytes => rate_unit == "Bytes",
-        Unit::ProvisionedConcurrency => rate_unit == "Concurrency",
-        Unit::CacheUnits => rate_unit == "Cache",
-        Unit::InferenceUnits => rate_unit == "Inference",
-        Unit::DatabaseThroughputUnits => rate_unit == "DatabaseThroughput",
-        Unit::IOPS => rate_unit == "IOPS",
-        Unit::MonthlyIOPS => rate_unit == "IOPS-Mo",
-        Unit::Throughput => rate_unit == "Throughput",
-        Unit::MonthlyThroughput => rate_unit == "MBps-Mo",
         Unit::FixedFee => false,
     }
 }

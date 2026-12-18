@@ -106,6 +106,7 @@ impl<'line, 'data, 'index> Cur2StorageEstimate<'line, 'data, 'index> {
     }
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct UsageRateMapping<'a> {
     partition: Partition,
     cur_service: &'a str,
@@ -142,19 +143,19 @@ impl<'a> UsageRateMapping<'a> {
     }
 }
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Copy, Debug)]
 pub struct Cur2UsageEstimate<'line, 'data, 'index, 'query> {
     observed: &'line Cur2Line<'data>,
     offer_estimate: PricedItemRate<'index, 'query>,
 }
 
 impl<'line, 'data, 'index, 'query> Cur2UsageEstimate<'line, 'data, 'index, 'query> {
-    pub const fn observed_actual(&self) -> &'line Cur2Line<'data> {
+    pub const fn observed_actual(self) -> &'line Cur2Line<'data> {
         self.observed
     }
 
-    pub const fn offer_estimate(&self) -> &PricedItemRate<'index, 'query> {
-        &self.offer_estimate
+    pub const fn offer_estimate(self) -> PricedItemRate<'index, 'query> {
+        self.offer_estimate
     }
 }
 
@@ -213,7 +214,7 @@ fn usage_query_start(
     observed: &Cur2Line<'_>,
     index: &PriceIndex,
     query: ItemRateQuery<'_>,
-    mapping: &UsageRateMapping<'_>,
+    mapping: UsageRateMapping<'_>,
 ) -> Result<UsageTimestamp, Cur2UsageEstimateError> {
     if observed.line_item_type() != "Usage" {
         return Err(Cur2UsageEstimateError::NotUsage);
@@ -390,7 +391,7 @@ pub fn estimate_cur2_usage<'line, 'data, 'index, 'query>(
     query: ItemRateQuery<'query>,
     mapping: UsageRateMapping<'_>,
 ) -> Result<Cur2UsageEstimate<'line, 'data, 'index, 'query>, Cur2UsageEstimateError> {
-    let start = usage_query_start(observed, index, query, &mapping)?;
+    let start = usage_query_start(observed, index, query, mapping)?;
     let quantity = UsageQuantity::new(mapping.unit, observed.usage_amount())?;
     let offer_estimate = price_item_quantity(index, query, quantity)?;
     interval_is_priced_by_one_rate(

@@ -1,4 +1,4 @@
-use super::p01::{Currency, DecimalScaled};
+use super::p01::Currency;
 use super::p02::{IndexedRate, PriceIndex, PriceInstant, RateMetadata, SkuOffer};
 use inventory_core::inventory::Region;
 
