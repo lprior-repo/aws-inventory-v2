@@ -425,7 +425,13 @@ async fn parameter_caps_and_name_byte_bounds_apply_through_snapshot_session() ->
         q07::NamedValue::text(name.clone(), if index == 0 { "account-1" } else { "other" })
     }).collect::<Vec<_>>();
     let outcome = session.run(q07::QueryId::new(40)?, &values, q03::QueryBudget::default(), &CancellationToken::new()).await?;
-    check!(matches!(outcome, q03::QueryOutcome::Complete { ref rows, .. } if rows == &vec![vec![q03::Scalar::Text("account-1".into())]]));
+    match outcome {
+        q03::QueryOutcome::Complete { rows, .. } => check_eq!(
+            rows.iter().map(|row| row.0.clone()).collect::<Vec<_>>(),
+            vec![vec![q03::Scalar::Text("account-1".into())]],
+        ),
+        other => return Err(format!("unexpected cap-boundary result: {other:?}").into()),
+    }
 
     let over_parameters = (1..=q07::MAX_PARAMETERS + 1).map(|index| format!("p{index}")).collect::<Vec<_>>();
     let over = parameterized_definition(&schema, 41, &over_parameters)?;
