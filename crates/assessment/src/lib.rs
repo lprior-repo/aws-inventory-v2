@@ -18,6 +18,7 @@ pub mod finance {
     pub mod cur2_adapter;
     pub mod cur_line;
     pub mod resource_identity;
+    pub mod usage_estimate;
 }
 pub mod iac {
     pub mod cdk_assembly;
@@ -66,6 +67,7 @@ pub mod ownership {
 pub mod prices {
     pub mod p01;
     pub mod p02;
+    pub mod quote;
     pub mod rate;
 }
 pub mod query {

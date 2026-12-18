@@ -1,13 +1,10 @@
-use inventory_assessment::prices::{
-    p01::{Currency, PriceDate},
-    p02::{OfferListError, PriceIndex, PriceInstant, activate_offer_file, ingest_offer_file},
-    rate::{RateQuery, RateResolveError, ResolvedRate, resolve_rate},
-};
+use inventory_assessment::prices::p01::{Currency, PriceDate};
+use inventory_assessment::prices::p02::{OfferListError, PriceIndex, PriceInstant, activate_offer_file, ingest_offer_file};
+use inventory_assessment::prices::rate::{RateQuery, RateResolveError, ResolvedRate, resolve_rate};
 use inventory_core::inventory::Region;
 use inventory_fleet_core::Partition;
 use serde_json::{Map, Value, json};
 use sha2::{Digest, Sha256};
-
 const SKU: &str = "PMC9N5C923BP22G8";
 const REGION: &str = "us-east-1";
 const DIGEST_ORACLE_OFFER: &[u8] = br#"{"formatVersion":"v1.0","publicationDate":"2026-03-01T00:00:00Z","products":{"S":{"sku":"S","attributes":{"regionCode":"us-east-1"}}},"terms":{"OnDemand":{"S":{"S.VALID":{"sku":"S","offerTermCode":"VALID","effectiveDate":"2026-01-01","termAttributes":{},"priceDimensions":{"S.VALID.hourly":{"rateCode":"S.VALID.hourly","description":"hourly","unit":"Hrs","beginRange":"0","endRange":"Inf","appliesTo":[],"pricePerUnit":{"USD":"0.01"}}}}}}}}"#;
@@ -139,11 +136,6 @@ fn indexed() -> PriceIndex {
     .expect("fixture offers are valid")
 }
 
-fn assert_source_digest(resolved: ResolvedRate<'_>, source: &[u8]) {
-    let expected: [u8; 32] = Sha256::digest(source).into();
-    assert_eq!(resolved.source().source_sha256(), &expected);
-}
-
 fn instant(value: &str) -> PriceInstant {
     PriceInstant::parse(value).expect("fixture instant is valid")
 }
@@ -187,6 +179,11 @@ fn assert_rate(
     assert_eq!(rate.unit(), "Hrs");
     assert_eq!(rate.begin_range(), begin_range);
     assert_eq!(rate.end_range(), end_range);
+}
+
+fn assert_source_digest(resolved: ResolvedRate<'_>, source: &[u8]) {
+    let expected: [u8; 32] = Sha256::digest(source).into();
+    assert_eq!(resolved.source().source_sha256(), &expected);
 }
 
 #[test]

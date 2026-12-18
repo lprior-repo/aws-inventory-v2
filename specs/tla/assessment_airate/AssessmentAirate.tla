@@ -8,18 +8,21 @@ ASSUME Mode \in Modes
 
 RequestedRegion == "us-east-1"
 OtherRegion == "us-east-2"
-Sku == "AIRATE-SKU"
-EarlyTermCode == "EARLY"
-LateTermCode == "LATE"
-UpperTermCode == "UPPER"
+Sku == "PMC9N5C923BP22G8"
+EarlyTermCode == "JRTCKXETXF"
+LateTermCode == "6QCMYABX3D"
+UpperTermCode == "HU7G6KETJZ"
+SecondSku == "ZQVCC2M69R4S79XS"
 EarlyAmount == 960000000
+SecondSkuAmount == 960000000
 LateAmount == 1040000000
 UpperAmount == 2000000000
 PublicationDate == "2026-03-01"
 PublicationTimestamp == "2026-03-01T12:30:45Z"
-EarlyDimensionCode == "AIRATE-SKU.EARLY.Hourly"
-LateDimensionCode == "AIRATE-SKU.LATE.Hourly"
-UpperDimensionCode == "AIRATE-SKU.UPPER.Hourly"
+EarlyDimensionCode == "PMC9N5C923BP22G8.JRTCKXETXF.SharedRate"
+LateDimensionCode == "PMC9N5C923BP22G8.6QCMYABX3D.SharedRate"
+UpperDimensionCode == "PMC9N5C923BP22G8.HU7G6KETJZ.SharedRate"
+SecondDimensionCode == "ZQVCC2M69R4S79XS.JRTCKXETXF.SharedRate"
 NoEffectiveEnd == "no-effective-end"
 UnboundedTier == -1
 EarlyDate == "2026-01-01T00:00:00Z"
@@ -30,18 +33,17 @@ AfterCutover == "2026-02-01T12:00:01Z"
 DateLabels == {EarlyDate, BaseDate, BeforeCutover, Cutover, AfterCutover}
 
 ProductDimensions(region) ==
-  <<<<"instanceType", "m5.large">>,
-    <<"regionCode", region>>>>
+  <<<<"location", "US East (N. Virginia)">>,
+    <<"regionCode", region>>,
+    <<"servicecode", "AWSLambda">>>>
 
 RequestedDimensions == ProductDimensions(RequestedRegion)
 ForeignDimensions == ProductDimensions(OtherRegion)
 ReorderedDimensions ==
   <<<<"regionCode", RequestedRegion>>,
-    <<"instanceType", "m5.large">>>>
-AmbiguousDimensions ==
-  <<<<"instanceType", "m5.large">>,
-    <<"regionCode", RequestedRegion>>,
-    <<"regionCode", RequestedRegion>> >>
+    <<"location", "US East (N. Virginia)">>,
+    <<"servicecode", "AWSLambda">>>>
+CandidateSet == {Sku, SecondSku}
 
 RateRow(region, sku, dimensions, termCode, dimensionCode, effectiveStartRank,
         effectiveEndRank, effectiveStart, effectiveEnd, beginRange, endRange, amount) ==
@@ -53,7 +55,7 @@ RateRow(region, sku, dimensions, termCode, dimensionCode, effectiveStartRank,
     rate |-> [termType |-> "OnDemand",
              offerTermCode |-> termCode,
              dimensionCode |-> dimensionCode,
-             unit |-> "Hrs",
+             unit |-> "Requests",
              beginRange |-> beginRange,
              endRange |-> endRange,
              effectiveStartRank |-> effectiveStartRank,
@@ -66,17 +68,23 @@ RateRow(region, sku, dimensions, termCode, dimensionCode, effectiveStartRank,
 LocalEarly ==
   RateRow(RequestedRegion, Sku, RequestedDimensions,
     EarlyTermCode, EarlyDimensionCode, 0, 3, EarlyDate, Cutover, 0, 10, EarlyAmount)
+SecondLocalEarly ==
+  RateRow(RequestedRegion, SecondSku, RequestedDimensions,
+    EarlyTermCode, SecondDimensionCode, 0, 3, EarlyDate, Cutover, 0, 10, SecondSkuAmount)
 LocalLate ==
   RateRow(RequestedRegion, Sku, RequestedDimensions,
     LateTermCode, LateDimensionCode, 3, 5, Cutover, NoEffectiveEnd, 0, 10, LateAmount)
 UpperEarly ==
   RateRow(RequestedRegion, Sku, RequestedDimensions,
     UpperTermCode, UpperDimensionCode, 0, 3, EarlyDate, Cutover, 10, UnboundedTier, UpperAmount)
+
+TierLowerBoundary == LocalEarly
+TierUpperBoundary == UpperEarly
 ForeignEarly ==
   RateRow(OtherRegion, Sku, ForeignDimensions,
     EarlyTermCode, EarlyDimensionCode, 0, 3, EarlyDate, Cutover, 0, 10, 880000000)
 PriceIndexRegion == RequestedRegion
-IndexRates == {LocalEarly, LocalLate, UpperEarly}
+IndexRates == {LocalEarly, LocalLate, UpperEarly, SecondLocalEarly}
 CatalogRates == IndexRates \cup {ForeignEarly}
 
 DateRank(date) ==
@@ -90,9 +98,9 @@ DateRank(date) ==
 RequestDomain ==
   [ partition: {"aws"},
     region: {RequestedRegion, OtherRegion},
-    sku: {Sku},
-    dimensions: {RequestedDimensions, ReorderedDimensions,
-                 ForeignDimensions, AmbiguousDimensions},
+    sku: {Sku, SecondSku},
+     dimensions: {RequestedDimensions, ReorderedDimensions,
+                  ForeignDimensions},
     termType: {"OnDemand"},
     dimensionCode: {EarlyDimensionCode, LateDimensionCode, UpperDimensionCode},
     date: DateLabels,
@@ -110,8 +118,8 @@ BaseRequest ==
     tier |-> 9,
     currency |-> "USD" ]
 
-AmbiguousRequest ==
-  [BaseRequest EXCEPT !.dimensions = AmbiguousDimensions]
+AmbiguousSkuRequest == BaseRequest
+
 ReorderedRequest ==
   [BaseRequest EXCEPT !.dimensions = ReorderedDimensions]
 ForeignRequest ==
@@ -166,6 +174,28 @@ CandidateRates(request) ==
     /\ DimensionsMatch(request.dimensions, row.offer.productDimensions)
     /\ RateMatches(row, request)}
 
+ItemRateMatches(row, request) ==
+  RateMatches(
+    row,
+    [request EXCEPT !.sku = row.offer.sku,
+      !.dimensionCode = IF row.offer.sku = Sku THEN EarlyDimensionCode ELSE SecondDimensionCode]
+  )
+
+ItemCandidateRates(request, candidates) ==
+  {row \in IndexLookup(request) :
+    /\ row.offer.sku \in candidates
+    /\ DimensionsMatch(request.dimensions, row.offer.productDimensions)
+    /\ ItemRateMatches(row, request)}
+
+ItemResolveStatus(request, candidates) ==
+  IF request.partition # "aws" \/ request.region # PriceIndexRegion
+  THEN "region-mismatch"
+  ELSE IF Cardinality(ItemCandidateRates(request, candidates)) = 0
+       THEN "unpriced"
+       ELSE IF Cardinality(ItemCandidateRates(request, candidates)) > 1
+            THEN "ambiguous"
+            ELSE "priced"
+
 ExactRates(request) == CandidateRates(request)
 ResolveStatus(request) ==
   IF request.partition # "aws" \/ request.region # PriceIndexRegion
@@ -184,12 +214,12 @@ InitialRequestOK(request) ==
   /\ request.tier = 9
 
 TierBoundaryExamples ==
-  /\ TierMatches(LocalEarly, RequestAt(0, BaseDate))
-  /\ TierMatches(LocalEarly, RequestAt(9, BaseDate))
-  /\ ~TierMatches(LocalEarly, RequestAt(10, BaseDate))
-  /\ ~TierMatches(LocalEarly, RequestAt(-1, BaseDate))
-  /\ TierMatches(UpperEarly, UpperRequest)
-  /\ ~TierMatches(UpperEarly, RequestAt(9, BaseDate))
+  /\ TierMatches(TierLowerBoundary, RequestAt(0, BaseDate))
+  /\ TierMatches(TierLowerBoundary, RequestAt(9, BaseDate))
+  /\ ~TierMatches(TierLowerBoundary, RequestAt(10, BaseDate))
+  /\ ~TierMatches(TierLowerBoundary, RequestAt(-1, BaseDate))
+  /\ TierMatches(TierUpperBoundary, UpperRequest)
+  /\ ~TierMatches(TierUpperBoundary, RequestAt(9, BaseDate))
 
 DateBoundaryExamples ==
   /\ DateMatches(LocalEarly, RequestAt(5, EarlyDate))
@@ -199,14 +229,9 @@ DateBoundaryExamples ==
   /\ DateMatches(LocalLate, RequestAt(5, Cutover))
   /\ DateMatches(LocalLate, RequestAt(5, AfterCutover))
 
-AmbiguousRequestOK(request) ==
-  /\ request = AmbiguousRequest
-  /\ request.sku = Sku
-  /\ request.dimensions = AmbiguousDimensions
-
-VARIABLES phase, request, publishedRequest, result, firstResult, published,
+VARIABLES phase, request, itemCandidates, publishedRequest, result, firstResult, published,
           outcome, priorSuccess
-vars == <<phase, request, publishedRequest, result, firstResult, published,
+vars == <<phase, request, itemCandidates, publishedRequest, result, firstResult, published,
           outcome, priorSuccess>>
 
 NoResult == [absentResult |-> TRUE]
@@ -215,6 +240,7 @@ NoRequest == [absentRequest |-> TRUE]
 Init ==
   /\ phase = "initial"
   /\ request = BaseRequest
+  /\ itemCandidates = {Sku}
   /\ publishedRequest = NoRequest
   /\ result = NoResult
   /\ firstResult = NoResult
@@ -234,14 +260,15 @@ ResolveInitial ==
   /\ published' = TRUE
   /\ outcome' = "priced"
   /\ priorSuccess' = TRUE
-  /\ UNCHANGED request
+  /\ UNCHANGED <<request, itemCandidates>>
 
-SelectAmbiguousDimensions ==
+SelectAmbiguousCandidates ==
   /\ Mode = "failure"
   /\ phase = "first-priced"
   /\ priorSuccess
   /\ result = firstResult
-  /\ request' = AmbiguousRequest
+  /\ request' = AmbiguousSkuRequest
+  /\ itemCandidates' = CandidateSet
   /\ phase' = "ambiguous-pending"
   /\ publishedRequest' = NoRequest
   /\ result' = NoResult
@@ -249,21 +276,19 @@ SelectAmbiguousDimensions ==
   /\ outcome' = "pending"
   /\ UNCHANGED <<firstResult, priorSuccess>>
 
-RejectAmbiguousDimensions ==
+RejectAmbiguousCandidates ==
   /\ Mode = "failure"
   /\ phase = "ambiguous-pending"
-  /\ AmbiguousRequestOK(request)
-  /\ SkuExists(request)
-  /\ ~OfferExists(request)
-  /\ CandidateRates(request) = {}
-  /\ ExactRates(request) = {}
-  /\ ResolveStatus(request) = "unpriced"
+  /\ request = AmbiguousSkuRequest
+  /\ itemCandidates = CandidateSet
+  /\ ItemCandidateRates(request, itemCandidates) = {LocalEarly, SecondLocalEarly}
+  /\ ItemResolveStatus(request, itemCandidates) = "ambiguous"
   /\ phase' = "done"
   /\ publishedRequest' = NoRequest
   /\ result' = NoResult
   /\ published' = FALSE
   /\ outcome' = "unpriced"
-  /\ UNCHANGED <<request, firstResult, priorSuccess>>
+  /\ UNCHANGED <<request, itemCandidates, firstResult, priorSuccess>>
 
 ChangeEffectiveDate ==
   /\ Mode = "edge"
@@ -275,7 +300,7 @@ ChangeEffectiveDate ==
   /\ result' = NoResult
   /\ published' = FALSE
   /\ outcome' = "pending"
-  /\ UNCHANGED <<firstResult, priorSuccess>>
+  /\ UNCHANGED <<itemCandidates, firstResult, priorSuccess>>
 
 ResolveChangedDate ==
   /\ Mode = "edge"
@@ -289,21 +314,24 @@ ResolveChangedDate ==
   /\ publishedRequest' = request
   /\ published' = TRUE
   /\ outcome' = "priced"
-  /\ UNCHANGED <<request, firstResult, priorSuccess>>
+  /\ UNCHANGED <<request, itemCandidates, firstResult, priorSuccess>>
 
 Idle ==
   /\ phase = "done"
   /\ UNCHANGED vars
 
-Next == ResolveInitial \/ SelectAmbiguousDimensions \/ RejectAmbiguousDimensions \/
+Next == ResolveInitial \/ SelectAmbiguousCandidates \/ RejectAmbiguousCandidates \/
         ChangeEffectiveDate \/ ResolveChangedDate \/ Idle
 
 Spec == Init /\ [][Next]_vars
+
+PositiveSpec == Init /\ [][Next]_vars /\ WF_vars(ResolveInitial)
 
 TypeOK ==
   /\ Mode \in Modes
   /\ phase \in {"initial", "first-priced", "ambiguous-pending", "date-changed", "done"}
   /\ request \in RequestDomain
+  /\ itemCandidates \in SUBSET {Sku, SecondSku}
   /\ publishedRequest \in RequestDomain \cup {NoRequest}
   /\ result \in CatalogRates \cup {NoResult}
   /\ firstResult \in IndexRates \cup {NoResult}
@@ -329,9 +357,9 @@ PublishedFieldsRetainSource ==
   published =>
     /\ result.source.sourceDate = PublicationDate
     /\ result.source.publicationTimestamp = PublicationTimestamp
-    /\ result.rate.amount \in {EarlyAmount, LateAmount, UpperAmount}
+    /\ result.rate.amount \in {EarlyAmount, SecondSkuAmount, LateAmount, UpperAmount}
     /\ result.rate.currency = publishedRequest.currency
-    /\ result.rate.unit = "Hrs"
+    /\ result.rate.unit = "Requests"
 
 PublicationStatusCoherent ==
   /\ (published <=> result # NoResult)
@@ -362,10 +390,10 @@ NoRegionalFallback ==
   /\ ResolveStatus(BaseRequest) = "priced"
   /\ CandidateRates(ReorderedRequest) = {LocalEarly}
   /\ ResolveStatus(ReorderedRequest) = "priced"
-  /\ SkuExists(AmbiguousRequest)
-  /\ ~OfferExists(AmbiguousRequest)
-  /\ CandidateRates(AmbiguousRequest) = {}
-  /\ ResolveStatus(AmbiguousRequest) = "unpriced"
+  /\ ItemCandidateRates(AmbiguousSkuRequest, CandidateSet) = {LocalEarly, SecondLocalEarly}
+  /\ ItemResolveStatus(AmbiguousSkuRequest, CandidateSet) = "ambiguous"
+  /\ CandidateRates(BaseRequest) = {LocalEarly}
+  /\ ResolveStatus(BaseRequest) = "priced"
   /\ CandidateRates(ForeignRequest) = {}
   /\ ResolveStatus(ForeignRequest) = "region-mismatch"
   /\ CandidateRates(UpperRequest) = {UpperEarly}
@@ -401,7 +429,7 @@ ReachedHappy ==
   /\ result.rate.endRange = 10
   /\ result.rate.amount = EarlyAmount
   /\ result.rate.currency = "USD"
-  /\ result.rate.unit = "Hrs"
+  /\ result.rate.unit = "Requests"
 
 ReachedFailure ==
   /\ Mode = "failure"
@@ -409,15 +437,16 @@ ReachedFailure ==
   /\ outcome = "unpriced"
   /\ priorSuccess
   /\ firstResult = LocalEarly
-  /\ request = AmbiguousRequest
-  /\ ResolveStatus(request) = "unpriced"
-  /\ SkuExists(request)
-  /\ ~OfferExists(request)
-  /\ CandidateRates(request) = {}
-  /\ ExactRates(request) = {}
+  /\ request = AmbiguousSkuRequest
+  /\ itemCandidates = CandidateSet
+  /\ ItemResolveStatus(request, itemCandidates) = "ambiguous"
+  /\ ItemCandidateRates(request, itemCandidates) = {LocalEarly, SecondLocalEarly}
   /\ publishedRequest = NoRequest
   /\ ~published
   /\ result = NoResult
+
+ReachedPositive == ReachedHappy
+PositiveEventually == <>ReachedPositive
 
 ReachedEdge ==
   /\ Mode = "edge"
@@ -443,7 +472,7 @@ ReachedEdge ==
   /\ result.rate.endRange = 10
   /\ result.rate.amount = LateAmount
   /\ result.rate.currency = "USD"
-  /\ result.rate.unit = "Hrs"
+  /\ result.rate.unit = "Requests"
   /\ ResolveStatus([LateRequest EXCEPT !.date = BeforeCutover]) = "unpriced"
   /\ CandidateRates([LateRequest EXCEPT !.date = BeforeCutover]) = {}
   /\ CandidateRates(LateRequest) = {LocalLate}

@@ -1,6 +1,8 @@
 use super::p01::Currency;
-use super::p02::{IndexedRate, PriceIndex, PriceInstant, SkuOffer};
+use super::p02::{IndexedRate, PriceIndex, PriceInstant, RateMetadata, SkuOffer};
 use inventory_core::inventory::Region;
+
+mod decision;
 
 #[cfg_attr(inventory_verus, verus_verify)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -9,6 +11,17 @@ pub enum RateResolveError {
     RegionMismatch,
     Unpriced,
     Ambiguous,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum RateUnpricedReason {
+    SkuAbsent,
+    UnknownDimension,
+    TermAbsent,
+    CurrencyAbsent,
+    EffectiveDateAbsent,
+    TierAbsent,
+    NoMatchingRate,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -28,6 +41,7 @@ pub struct ResolvedRate<'a> {
     source: &'a PriceIndex,
     offer: &'a SkuOffer,
     rate: &'a IndexedRate,
+    metadata: RateMetadata<'a>,
 }
 
 impl<'a> ResolvedRate<'a> {
@@ -41,6 +55,67 @@ impl<'a> ResolvedRate<'a> {
 
     pub const fn rate(self) -> &'a IndexedRate {
         self.rate
+    }
+
+    pub const fn metadata(self) -> RateMetadata<'a> {
+        self.metadata
+    }
+}
+
+pub(crate) fn classify_unpriced(
+    index: &PriceIndex,
+    query: RateQuery<'_>,
+) -> RateUnpricedReason {
+    let Some(offer) = index.sku(query.sku, query.dimensions) else {
+        return if index
+            .products()
+            .binary_search_by(|offer| offer.sku().cmp(query.sku))
+            .is_ok()
+        {
+            RateUnpricedReason::UnknownDimension
+        } else {
+            RateUnpricedReason::SkuAbsent
+        };
+    };
+    let mut has_dimension = false;
+    let mut has_term = false;
+    let mut has_currency = false;
+    let mut has_effective_date = false;
+    for rate in offer.rates() {
+        if rate.dimension_code() != query.dimension_code {
+            continue;
+        }
+        has_dimension = true;
+        if rate.term_type() != query.term_type {
+            continue;
+        }
+        has_term = true;
+        if rate.amount().currency() != query.currency {
+            continue;
+        }
+        has_currency = true;
+        if !effective_window_contains(
+            rate.effective_interval().starts_at(),
+            rate.effective_interval().ends_at(),
+            query.at,
+        ) {
+            continue;
+        }
+        has_effective_date = true;
+        if tier_range_contains(rate.begin_range(), rate.end_range(), query.tier) {
+            return RateUnpricedReason::NoMatchingRate;
+        }
+    }
+    if !has_dimension {
+        RateUnpricedReason::UnknownDimension
+    } else if !has_term {
+        RateUnpricedReason::TermAbsent
+    } else if !has_currency {
+        RateUnpricedReason::CurrencyAbsent
+    } else if !has_effective_date {
+        RateUnpricedReason::EffectiveDateAbsent
+    } else {
+        RateUnpricedReason::TierAbsent
     }
 }
 
@@ -88,7 +163,8 @@ pub fn resolve_rate<'a>(
     index: &'a PriceIndex,
     query: RateQuery<'_>,
 ) -> Result<ResolvedRate<'a>, RateResolveError> {
-    if index.region() != query.region {
+    let local_region_matches = index.region() == query.region;
+    if !local_region_matches {
         return Err(RateResolveError::RegionMismatch);
     }
     let offer = index
@@ -113,7 +189,7 @@ pub fn resolve_rate<'a>(
         let Some(rate) = rates.get(position) else {
             return Err(RateResolveError::Unpriced);
         };
-        let matches = rate_matches(rate, query);
+        let matches = decision::local_tier_admitted(local_region_matches, rate_matches(rate, query));
         if candidate_conflicts(selected.is_some(), matches) {
             return Err(RateResolveError::Ambiguous);
         }
@@ -128,10 +204,14 @@ pub fn resolve_rate<'a>(
     let Some(rate) = rates.get(position) else {
         return Err(RateResolveError::Unpriced);
     };
+    let Some(metadata) = offer.rate_metadata(position) else {
+        return Err(RateResolveError::Unpriced);
+    };
     Ok(ResolvedRate {
         source: index,
         offer,
         rate,
+        metadata,
     })
 }
 
@@ -161,19 +241,10 @@ fn rate_matches(rate: &IndexedRate, query: RateQuery<'_>) -> bool {
     {
         return false;
     }
-    tier_range_contains(rate.begin_range(), rate.end_range(), query.tier)
-}
-
-#[cfg_attr(flux, flux::sig(fn(begin: u64, end_is_infinite: bool, end: u64, tier: u64) -> bool[begin <= tier && (end_is_infinite || tier < end)]))]
-#[cfg_attr(inventory_verus, verus_verify)]
-#[cfg_attr(inventory_verus, verus_spec(contains => ensures
-    contains == (begin <= tier && (end_is_infinite || tier < end)),
-))]
-fn tier_bounds_contain(begin: u64, end_is_infinite: bool, end: u64, tier: u64) -> bool {
-    if tier < begin {
-        return false;
-    }
-    end_is_infinite || tier < end
+    decision::local_tier_admitted(
+        true,
+        tier_range_contains(rate.begin_range(), rate.end_range(), query.tier),
+    )
 }
 
 #[cfg_attr(inventory_verus, verus_verify)]
@@ -182,12 +253,12 @@ fn tier_range_contains(begin: &str, end: &str, tier: u64) -> bool {
         return false;
     };
     if end == "Inf" {
-        return tier_bounds_contain(begin, true, 0, tier);
+        return decision::tier_bounds_contain(begin, true, 0, tier);
     }
     let Ok(end) = end.parse::<u64>() else {
         return false;
     };
-    tier_bounds_contain(begin, false, end, tier)
+    decision::tier_bounds_contain(begin, false, end, tier)
 }
 
 #[cfg_attr(flux, flux::sig(fn(already_selected: bool, candidate_matches: bool) -> bool[already_selected && candidate_matches]))]
