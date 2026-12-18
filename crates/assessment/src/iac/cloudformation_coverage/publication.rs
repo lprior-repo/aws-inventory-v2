@@ -121,10 +121,7 @@ impl SnapshotStackListPublication {
 }
 
 fn bounded_summary_count(count: usize) -> u32 {
-    match u32::try_from(count) {
-        Ok(count) => count,
-        Err(_) => u32::MAX,
-    }
+    u32::try_from(count).unwrap_or(u32::MAX)
 }
 
 pub fn capture_stack_list<'a, E, F>(region: &'a Region, mut fetch: F) -> StackListPublication<'a, E>
