@@ -1,0 +1,9 @@
+# AIO09 EKS extended-support cost model
+
+`AssessmentAio09.tla` models publication of an extended-support cost from a valid billing interval, verified evidence, and a regional rate. The bounded scenarios cover a 24-hour estimate, unavailable-rate unknown result, zero overlap at the exclusive support boundary, one exact 30-minute estimate, and rate withdrawal followed by recovery.
+
+The model uses half-hour ticks: the support window is `[48, 144)`, corresponding to 48 half-hours (24 hours), and the rate is 625 thousandths per half-hour ($0.625). Thus the happy and recovery amount is 30,000 thousandths ($30), and the partial-hour witness is 625 thousandths ($0.625). This bounded unit keeps intermediate arithmetic exact and avoids overflow while preserving the 30-minute case. It models the pricing/scope gate at an abstract boundary; it does not prove Rust arithmetic, evidence hashing, or the price resolver implementation.
+
+Actions are `Calculate`, `WithdrawRate`, and `Reprice`. The model's variables summarize billing/support intervals, rate availability, evidence coverage, result, and whether recovery was attempted. `PublishedSound`, `HalfOpen`, `NoUnknownPrice`, and `TypeOK` are checked in the positive configuration. The five `*.expect-violation.cfg` files intentionally target one `NotReached*` invariant each to demand an exact reachable witness; their exit 12 entries in `../witnesses.tsv` are expected outcomes, not evidence that TLC has run.
+
+Runtime correspondence: the evidence/rate admission and estimate map to `estimate_eks_extended_cost` and `assess_eks_extended_support_cost` in `crates/assessment/src/ops/eks_extended_cost.rs`; `WithdrawRate`/`Reprice` abstract a fresh assessment after rate-source change. Rust boundary and consumer tests plus helper proof contracts are separate implementation evidence. TLC remains to be run on these files; no check result is claimed here.

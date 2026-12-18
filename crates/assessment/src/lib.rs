@@ -60,6 +60,7 @@ pub mod ops {
     pub mod certificate_expiry;
     pub mod certificate_horizon;
     pub mod eks_exposure;
+    pub mod eks_extended_cost;
     pub mod eks_lifecycle;
     pub mod health_change;
     pub mod health_coverage;
