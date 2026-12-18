@@ -30,29 +30,34 @@ EventPayloads == (SUBSET EventIds) \cup {{"withheld"}}
 ResultValues == {[coverage |-> c, eventIds |-> e, interval |-> CoveredInterval, operation |-> op] :
     c \in Coverages, e \in EventPayloads, op \in OperationValues}
 PublishedMaps == [Regions -> ResultValues]
-MaxRuns == IF Scenario \in {"edge", "non-listing", "non-listing-event"} THEN 1 ELSE 2
+Scenarios == {"happy", "failure", "edge", "non-listing", "non-listing-event", "partial"}
+MaxRuns == CASE Scenario = "partial" -> 3
+             [] Scenario \in {"edge", "non-listing", "non-listing-event"} -> 1
+             [] OTHER -> 2
 UnknownResult == [coverage |-> "unknown", eventIds |-> {"withheld"}, interval |-> CoveredInterval, operation |-> NoOperation]
 
 Outcome(n, region) ==
     IF Scenario = "happy" THEN "Complete"
+    ELSE IF Scenario = "partial" THEN
+        CASE n = 1 -> "Complete"
+          [] n = 2 -> IF region = RegionEast THEN "Partial" ELSE "Inaccessible"
+          [] OTHER -> IF region = RegionEast THEN "Unsupported" ELSE "Partial"
     ELSE IF Scenario = "failure" THEN
         IF n = 1 THEN
             IF region = RegionEast THEN "Unobserved" ELSE "Complete"
         ELSE IF region = RegionWest THEN "Failed" ELSE "Unobserved"
     ELSE IF region = RegionEast THEN "Complete" ELSE "Unobserved"
 
-InputEvents(n, region) ==
-    IF Scenario = "failure" THEN {}
-    ELSE IF Scenario = "happy" THEN
-        IF region = RegionWest THEN {EventB} ELSE {}
-    ELSE IF Scenario = "edge" /\ region = RegionWest THEN {EventB}
-    ELSE IF Scenario = "non-listing-event" /\ region = RegionEast THEN {EventA}
-    ELSE {}
+InputEvents(n) ==
+    CASE Scenario \in {"happy", "edge"} -> {EventB, EventC}
+      [] Scenario = "non-listing-event" -> {EventA}
+      [] Scenario = "partial" /\ n > 1 -> {EventA, EventB, EventC}
+      [] OTHER -> {}
 
 EventsFor(region) ==
     {event \in EventIds : EventRegion[event] = region /\ InCoveredInterval(event)}
 EventsObservedFor(n, region) ==
-    {event \in InputEvents(n, region) : event \in EventsFor(region)}
+    InputEvents(n) \cap EventsFor(region)
 CoverageFor(n, region) ==
     IF Outcome(n, region) = "Complete" /\ OperationFor = ListingOperation THEN
         IF EventsObservedFor(n, region) = {} THEN "no-changes-observed" ELSE "changes-observed"
@@ -66,7 +71,7 @@ ResultFor(n, region) ==
 ExpectedPublication(n) == [region \in Regions |-> ResultFor(n, region)]
 
 Init ==
-    /\ Scenario \in {"happy", "failure", "edge", "non-listing", "non-listing-event"}
+    /\ Scenario \in Scenarios
     /\ CoveredInterval.start <= CoveredInterval.end
     /\ run = 0
     /\ stage = "idle"
@@ -120,7 +125,7 @@ TypeOK ==
     /\ Len(history) <= MaxRuns
 
 ModelBounds ==
-    /\ Scenario \in {"happy", "failure", "edge", "non-listing", "non-listing-event"}
+    /\ Scenario \in Scenarios
     /\ run \in 0..MaxRuns
     /\ Len(history) <= MaxRuns
     /\ processed \subseteq Regions
@@ -131,7 +136,11 @@ InputEvidenceIsRegionScoped ==
     /\ \A event \in EventIds : EventScheduledAt[event] \in 0..30
     /\ \A n \in 1..MaxRuns : \A region \in Regions :
         /\ Outcome(n, region) \in Outcomes
-        /\ InputEvents(n, region) \subseteq EventsFor(region)
+        /\ InputEvents(n) \subseteq EventIds
+        /\ \A event \in EventsObservedFor(n, region) :
+            /\ EventRegion[event] = region
+            /\ CoveredInterval.start <= EventScheduledAt[event]
+            /\ EventScheduledAt[event] <= CoveredInterval.end
 
 PhaseConsistent ==
     /\ (stage = "idle" => run = 0 /\ Len(history) = 0 /\ visible = <<>>)
@@ -230,7 +239,8 @@ ReachedHappy ==
     /\ history[2][RegionEast].coverage = "no-changes-observed"
     /\ history[2][RegionWest].coverage = "changes-observed"
     /\ history[2][RegionWest].eventIds = {EventB}
-    /\ EventC \in EventIds
+    /\ InputEvents(2) = {EventB, EventC}
+    /\ history[2][RegionEast].eventIds = {}
     /\ EventC \notin history[2][RegionEast].eventIds
 
 ReachedFailure ==
@@ -238,10 +248,10 @@ ReachedFailure ==
     /\ OperationFor = ListingOperation
     /\ Outcome(1, RegionEast) = "Unobserved"
     /\ Outcome(1, RegionWest) = "Complete"
-    /\ InputEvents(1, RegionWest) = {}
+    /\ InputEvents(1) = {}
     /\ Outcome(2, RegionEast) = "Unobserved"
     /\ Outcome(2, RegionWest) = "Failed"
-    /\ InputEvents(2, RegionWest) = {}
+    /\ InputEvents(2) = {}
     /\ history[1] = ExpectedPublication(1)
     /\ history[1][RegionWest].coverage = "no-changes-observed"
     /\ history[1][RegionWest].eventIds = {}
@@ -254,7 +264,7 @@ ReachedFailure ==
 ReachedFailedEmpty ==
     Scenario = "failure" /\ stage = "done" /\ run = 2
     /\ Outcome(2, RegionWest) = "Failed"
-    /\ InputEvents(2, RegionWest) = {}
+    /\ InputEvents(2) = {}
     /\ history[2][RegionWest].coverage = "unknown"
     /\ history[2][RegionWest].eventIds = {"withheld"}
     /\ history[2][RegionWest].interval = CoveredInterval
@@ -263,11 +273,11 @@ ReachedFailedEmpty ==
 ReachedFailureAfterSuccess ==
     Scenario = "failure" /\ stage = "done" /\ run = 2
     /\ Outcome(1, RegionWest) = "Complete"
-    /\ InputEvents(1, RegionWest) = {}
+    /\ InputEvents(1) = {}
     /\ history[1][RegionWest].coverage = "no-changes-observed"
     /\ history[1][RegionWest].eventIds = {}
     /\ Outcome(2, RegionWest) = "Failed"
-    /\ InputEvents(2, RegionWest) = {}
+    /\ InputEvents(2) = {}
     /\ history[2][RegionWest].coverage = "unknown"
     /\ history[2][RegionWest].eventIds = {"withheld"}
     /\ visible[RegionWest] = history[2][RegionWest]
@@ -288,7 +298,7 @@ ReachedNonListingUnknown ==
     Scenario = "non-listing" /\ stage = "done" /\ run = 1
     /\ OperationFor = NonListingOperation
     /\ Outcome(1, RegionEast) = "Complete"
-    /\ InputEvents(1, RegionEast) = {}
+    /\ InputEvents(1) = {}
     /\ history[1][RegionEast].operation = NonListingOperation
     /\ history[1][RegionEast].coverage = "unknown"
     /\ history[1][RegionEast].eventIds = {"withheld"}
@@ -298,13 +308,30 @@ ReachedNonListingEventsWithheld ==
     Scenario = "non-listing-event" /\ stage = "done" /\ run = 1
     /\ OperationFor = NonListingOperation
     /\ Outcome(1, RegionEast) = "Complete"
-    /\ InputEvents(1, RegionEast) = {EventA}
+    /\ InputEvents(1) = {EventA}
     /\ EventsObservedFor(1, RegionEast) = {EventA}
     /\ history[1][RegionEast].operation = NonListingOperation
     /\ history[1][RegionEast].coverage = "unknown"
     /\ history[1][RegionEast].eventIds = {"withheld"}
     /\ history[1][RegionEast].interval = CoveredInterval
 
+ReachedPartial ==
+    /\ Scenario = "partial" /\ stage = "done" /\ Len(history) = 3
+    /\ Outcome(2, RegionEast) = "Partial"
+    /\ Outcome(2, RegionWest) = "Inaccessible"
+    /\ Outcome(3, RegionEast) = "Unsupported"
+    /\ Outcome(3, RegionWest) = "Partial"
+    /\ \A r \in Regions :
+        /\ history[1][r].coverage = "no-changes-observed"
+        /\ history[1][r].eventIds = {}
+        /\ \A n \in 2..3 :
+            /\ EventsObservedFor(n, r) = IF r = RegionEast THEN {EventA} ELSE {EventB}
+            /\ history[n][r].coverage = "unknown"
+            /\ history[n][r].eventIds = {"withheld"}
+            /\ history[n][r].operation = ListingOperation
+        /\ visible[r] = history[3][r]
+
+NotReachedPartial == ~ReachedPartial
 NotReachedHappy == ~ReachedHappy
 NotReachedFailure == ~ReachedFailure
 NotReachedEdge == ~ReachedEdge

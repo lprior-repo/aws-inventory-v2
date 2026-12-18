@@ -1060,3 +1060,4 @@ assessment_aio02/AssessmentAio02.failure.expect-violation.cfg	12	Invariant NotRe
 assessment_aio02/AssessmentAio02.happy.expect-violation.cfg	12	Invariant NotReachedHappy is violated.
 assessment_aio02/AssessmentAio02.non-listing-event.expect-violation.cfg	12	Invariant NotReachedNonListingEventsWithheld is violated.
 assessment_aio02/AssessmentAio02.non-listing.expect-violation.cfg	12	Invariant NotReachedNonListingUnknown is violated.
+assessment_aio02/AssessmentAio02.partial.expect-violation.cfg	12	Invariant NotReachedPartial is violated.
