@@ -203,6 +203,31 @@ pub enum DirectEvidenceOutcome {
     },
 }
 
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum OwnerResolution {
+    Owner {
+        selected: DirectCandidate,
+        conflicts: Box<[Conflict]>,
+        coverage: TagCoverage,
+        source: Option<TagSource>,
+    },
+    Unowned {
+        coverage: TagCoverage,
+        source: Option<TagSource>,
+    },
+    Unknown {
+        reason: UnknownReason,
+        coverage: TagCoverage,
+        source: Option<TagSource>,
+    },
+    Conflicting {
+        candidates: Box<[DirectCandidate]>,
+        coverage: TagCoverage,
+        source: Option<TagSource>,
+        reason: ConflictReason,
+    },
+}
+
 #[derive(Clone, Debug, PartialEq, Eq, Error)]
 pub enum DirectError {
     #[error("duplicate configured owner tag key")]
@@ -234,6 +259,69 @@ pub fn gather_direct_candidates(
         .into_iter()
         .collect::<Vec<_>>();
     evaluate_tag_observation(query, policy, candidates, coverage)
+}
+
+pub fn resolve_direct_owner(
+    query: &DirectOwnerQuery<'_>,
+    policy: &OwnershipPolicy,
+) -> Result<OwnerResolution, DirectError> {
+    let evidence = gather_direct_candidates(query, policy)?;
+    consume_direct_evidence(evidence)
+}
+
+fn consume_direct_evidence(evidence: DirectEvidenceOutcome) -> Result<OwnerResolution, DirectError> {
+    match evidence {
+        DirectEvidenceOutcome::DirectCandidates {
+            selected: Some(selected),
+            conflicts,
+            coverage,
+            source,
+            ..
+        } => Ok(OwnerResolution::Owner {
+            selected,
+            conflicts,
+            coverage,
+            source,
+        }),
+        DirectEvidenceOutcome::DirectCandidates {
+            selected: None,
+            coverage,
+            source,
+            ..
+        } if decision::owner_resolution_code(false, coverage == TagCoverage::Complete, false) == 1 => {
+            Ok(OwnerResolution::Unowned { coverage, source })
+        }
+        DirectEvidenceOutcome::DirectCandidates {
+            selected: None,
+            coverage,
+            source,
+            ..
+        } => Ok(OwnerResolution::Unknown {
+            reason: coverage_reason(coverage),
+            coverage,
+            source,
+        }),
+        DirectEvidenceOutcome::Conflicting {
+            candidates,
+            coverage,
+            source,
+            reason,
+        } => Ok(OwnerResolution::Conflicting {
+            candidates,
+            coverage,
+            source,
+            reason,
+        }),
+        DirectEvidenceOutcome::Unknown {
+            reason,
+            coverage,
+            source,
+        } => Ok(OwnerResolution::Unknown {
+            reason,
+            coverage,
+            source,
+        }),
+    }
 }
 
 fn evaluate_tag_observation(
@@ -473,41 +561,80 @@ fn resolve_candidates(
     coverage: TagCoverage,
     source: Option<TagSource>,
 ) -> Result<DirectEvidenceOutcome, DirectError> {
-    let Some(minimum) = minimum_candidate_priority(&candidates) else {
-        return Ok(DirectEvidenceOutcome::DirectCandidates {
+    match candidate_selection(&candidates, coverage) {
+        CandidateSelection::NoOwner => Ok(DirectEvidenceOutcome::DirectCandidates {
             selected: None,
             candidates: candidates.into_boxed_slice(),
             conflicts: Box::new([]),
             coverage,
             source,
-        });
-    };
-    if has_top_priority_conflict(&candidates, minimum) {
-        return Ok(DirectEvidenceOutcome::Conflicting {
+        }),
+        CandidateSelection::Conflicting => Ok(DirectEvidenceOutcome::Conflicting {
             candidates: candidates.into_boxed_slice(),
             coverage,
             source,
             reason: ConflictReason::EqualPriorityConflict,
-        });
+        }),
+        CandidateSelection::Selected(minimum) => {
+            let selected = select_minimum_candidate(&candidates, minimum)?;
+            let lower_candidates = lower_candidates(&candidates, minimum);
+            let conflicts = if lower_candidates.is_empty() {
+                Vec::new()
+            } else {
+                vec![Conflict {
+                    selected_owner: selected.owner.clone(),
+                    selected_priority: selected.priority,
+                    lower_candidates: lower_candidates.into_boxed_slice(),
+                }]
+            };
+            Ok(DirectEvidenceOutcome::DirectCandidates {
+                selected: Some(selected),
+                candidates: candidates.into_boxed_slice(),
+                conflicts: conflicts.into_boxed_slice(),
+                coverage,
+                source,
+            })
+        }
     }
-    let selected = select_minimum_candidate(&candidates, minimum)?;
-    let lower_candidates = lower_candidates(&candidates, minimum);
-    let conflicts = if lower_candidates.is_empty() {
-        Vec::new()
-    } else {
-        vec![Conflict {
-            selected_owner: selected.owner.clone(),
-            selected_priority: selected.priority,
-            lower_candidates: lower_candidates.into_boxed_slice(),
-        }]
-    };
-    Ok(DirectEvidenceOutcome::DirectCandidates {
-        selected: Some(selected),
-        candidates: candidates.into_boxed_slice(),
-        conflicts: conflicts.into_boxed_slice(),
-        coverage,
-        source,
-    })
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum CandidateSelection {
+    Selected(u8),
+    Conflicting,
+    NoOwner,
+}
+
+fn candidate_selection(candidates: &[DirectCandidate], coverage: TagCoverage) -> CandidateSelection {
+    let minimum = minimum_candidate_priority(candidates);
+    let conflict = minimum.is_some_and(|rank| has_top_priority_conflict(candidates, rank));
+    let override_rank = strategy_rank(candidates, OwnershipStrategy::ExplicitOverride);
+    let tag_rank = strategy_rank(candidates, OwnershipStrategy::Tags);
+    let code = decision::candidate_selection_code(
+        override_rank.is_some(),
+        override_rank.unwrap_or(u8::MAX),
+        tag_rank.is_some(),
+        tag_rank.unwrap_or(u8::MAX),
+        coverage == TagCoverage::Complete,
+        conflict,
+    );
+    match code {
+        0 => match (override_rank, tag_rank) {
+            (Some(rank), _) => CandidateSelection::Selected(rank),
+            (None, Some(rank)) => CandidateSelection::Selected(rank),
+            (None, None) => CandidateSelection::NoOwner,
+        },
+        1 => tag_rank.map_or(CandidateSelection::NoOwner, CandidateSelection::Selected),
+        2 | 4 => CandidateSelection::NoOwner,
+        _ => CandidateSelection::Conflicting,
+    }
+}
+
+fn strategy_rank(candidates: &[DirectCandidate], strategy: OwnershipStrategy) -> Option<u8> {
+    candidates
+        .iter()
+        .find(|candidate| candidate.strategy == strategy)
+        .map(|candidate| candidate.priority.rank())
 }
 
 fn minimum_candidate_priority(candidates: &[DirectCandidate]) -> Option<u8> {

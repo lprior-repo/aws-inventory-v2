@@ -1,8 +1,8 @@
 use inventory_assessment::ownership::u01::{ConfiguredStrategy, OwnershipPolicy, OwnershipStrategy};
 use inventory_assessment::ownership::u02::{
-    ConflictReason, DirectError, DirectEvidenceOutcome, DirectOwnerQuery, DirectOverride, OwnerId,
+    ConflictReason, DirectError, DirectOwnerQuery, DirectOverride, OwnerId, OwnerResolution,
     SourceRef, TagCandidateProvenance, TagKey, TagObservationRef, UnknownReason,
-    gather_direct_candidates,
+    resolve_direct_owner,
 };
 use inventory_core::inventory::{
     AccountId, Kind, Region, ResourceId, ResourceKey, Tag, TagCoverage, TagObservation,
@@ -80,7 +80,7 @@ fn override_beats_tag_and_retains_tag_provenance() -> Result<(), Box<dyn std::er
         TagCoverage::Complete,
         vec![tag("owner", "Team-Green")?],
     )?;
-    let outcome = gather_direct_candidates(
+    let outcome = resolve_direct_owner(
         &query(
             &key,
             &["owner"],
@@ -89,25 +89,28 @@ fn override_beats_tag_and_retains_tag_provenance() -> Result<(), Box<dyn std::er
         )?,
         &policy()?,
     )?;
-    let DirectEvidenceOutcome::DirectCandidates {
-        selected: Some(selected),
-        candidates,
+    let OwnerResolution::Owner {
+        selected,
         conflicts,
         coverage,
         source,
     } = outcome
     else {
-        return Err("override did not produce candidates".into());
+        return Err("override did not resolve to an owner".into());
     };
     assert_eq!(selected.owner.as_str(), "Team-Blue");
     assert_eq!(selected.strategy, OwnershipStrategy::ExplicitOverride);
-    assert_eq!(candidates.len(), 2);
-    assert_eq!(candidates.get(1).map(|candidate| candidate.owner.as_str()), Some("Team-Green"));
     assert_eq!(conflicts.len(), 1);
     assert_eq!(conflicts.first().map(|conflict| conflict.lower_candidates.len()), Some(1));
     assert_eq!(coverage, TagCoverage::Complete);
     assert_eq!(source, Some(TagSource::Dedicated));
-    let provenance = candidates.get(1).and_then(|candidate| candidate.provenance.tag.as_ref());
+    assert_eq!(selected.provenance.source_ref.as_str(), "override:change-17");
+    let lower = conflicts
+        .first()
+        .and_then(|conflict| conflict.lower_candidates.first())
+        .ok_or("lower-precedence tag candidate was not retained")?;
+    assert_eq!(lower.owner.as_str(), "Team-Green");
+    let provenance = lower.provenance.tag.as_ref();
     assert!(matches!(
         provenance,
         Some(TagCandidateProvenance {
@@ -130,21 +133,39 @@ fn failed_tags_after_valid_result_return_unknown_without_stale_owner() -> Result
     )?;
     let failed = TagObservation::dedicated(key.clone(), TagCoverage::Failed, Vec::new())?;
     let policy = policy()?;
-    let valid = gather_direct_candidates(&query(&key, &["owner"], Some(&accepted), None)?, &policy)?;
-    assert!(matches!(valid, DirectEvidenceOutcome::DirectCandidates { selected: Some(_), .. }));
-    let adverse = gather_direct_candidates(&query(&key, &["owner"], Some(&failed), None)?, &policy)?;
-    assert!(matches!(adverse, DirectEvidenceOutcome::Unknown { reason: UnknownReason::TagReadFailed, coverage: TagCoverage::Failed, .. }));
+
+    let valid = resolve_direct_owner(&query(&key, &["owner"], Some(&accepted), None)?, &policy)?;
+    let OwnerResolution::Owner { selected, .. } = valid else {
+        return Err("complete accepted tags did not select an owner".into());
+    };
+    assert_eq!(selected.owner.as_str(), "Team-Blue");
+
+    let adverse = resolve_direct_owner(&query(&key, &["owner"], Some(&failed), None)?, &policy)?;
+    assert!(matches!(adverse, OwnerResolution::Unknown { reason: UnknownReason::TagReadFailed, coverage: TagCoverage::Failed, .. }));
+    let explicit = resolve_direct_owner(
+        &query(
+            &key,
+            &["owner"],
+            Some(&failed),
+            Some(override_for("Team-Blue", "override:change-18")?),
+        )?,
+        &policy,
+    )?;
+    assert!(matches!(explicit, OwnerResolution::Owner { selected, .. } if selected.owner.as_str() == "Team-Blue"));
 
     let recovered = TagObservation::dedicated(
         key.clone(),
         TagCoverage::Complete,
         vec![tag("owner", "Team-Green")?],
     )?;
-    let recovered_result = gather_direct_candidates(
+    let recovered_result = resolve_direct_owner(
         &query(&key, &["owner"], Some(&recovered), None)?,
         &policy,
     )?;
-    assert!(matches!(recovered_result, DirectEvidenceOutcome::DirectCandidates { selected: Some(candidate), .. } if candidate.owner.as_str() == "Team-Green"));
+    let OwnerResolution::Owner { selected, .. } = recovered_result else {
+        return Err("recovered complete tags did not select a new owner".into());
+    };
+    assert_eq!(selected.owner.as_str(), "Team-Green");
     Ok(())
 }
 
@@ -157,30 +178,30 @@ fn case_variants_do_not_match_and_ambiguous_tags_conflict() -> Result<(), Box<dy
         TagCoverage::Complete,
         vec![tag("owner", "Team-Green")?],
     )?;
-    let missing = gather_direct_candidates(&query(&key, &["owner"], Some(&observation), None)?, &policy()?)?;
-    assert!(matches!(missing, DirectEvidenceOutcome::Unknown { reason: UnknownReason::MissingResourceObservation, .. }));
+    let missing = resolve_direct_owner(&query(&key, &["owner"], Some(&observation), None)?, &policy()?)?;
+    assert!(matches!(missing, OwnerResolution::Unknown { reason: UnknownReason::MissingResourceObservation, .. }));
 
     let case_observation = TagObservation::dedicated(
         lower_key.clone(),
         TagCoverage::Complete,
         vec![tag("owner", "Team-Green")?],
     )?;
-    let no_case_match = gather_direct_candidates(
+    let no_case_match = resolve_direct_owner(
         &query(&lower_key, &["Owner"], Some(&case_observation), None)?,
         &policy()?,
     )?;
-    assert!(matches!(no_case_match, DirectEvidenceOutcome::DirectCandidates { selected: None, candidates, .. } if candidates.is_empty()));
+    assert!(matches!(no_case_match, OwnerResolution::Unowned { coverage: TagCoverage::Complete, .. }));
 
     let conflicting = TagObservation::dedicated(
         lower_key.clone(),
         TagCoverage::Complete,
         vec![tag("owner", "Team-Blue")?, tag("team", "Team-Green")?],
     )?;
-    let result = gather_direct_candidates(
+    let result = resolve_direct_owner(
         &query(&lower_key, &["owner", "team"], Some(&conflicting), None)?,
         &policy()?,
     )?;
-    assert!(matches!(result, DirectEvidenceOutcome::Conflicting { candidates, reason: ConflictReason::EqualPriorityConflict, coverage: TagCoverage::Complete, source: Some(TagSource::Dedicated) } if candidates.len() == 2 && candidates.iter().any(|candidate| candidate.owner.as_str() == "Team-Blue") && candidates.iter().any(|candidate| candidate.owner.as_str() == "Team-Green")));
+    assert!(matches!(result, OwnerResolution::Conflicting { candidates, reason: ConflictReason::EqualPriorityConflict, coverage: TagCoverage::Complete, source: Some(TagSource::Dedicated) } if candidates.len() == 2 && candidates.iter().any(|candidate| candidate.owner.as_str() == "Team-Blue") && candidates.iter().any(|candidate| candidate.owner.as_str() == "Team-Green")));
     Ok(())
 }
 
@@ -193,8 +214,8 @@ fn partial_and_unobserved_tag_reads_are_unknown() -> Result<(), Box<dyn std::err
     ];
     for (coverage, expected) in cases {
         let observation = TagObservation::dedicated(key.clone(), coverage, Vec::new())?;
-        let outcome = gather_direct_candidates(&query(&key, &["owner"], Some(&observation), None)?, &policy()?)?;
-        assert!(matches!(outcome, DirectEvidenceOutcome::Unknown { reason, coverage: actual, .. } if reason == expected && actual == coverage));
+        let outcome = resolve_direct_owner(&query(&key, &["owner"], Some(&observation), None)?, &policy()?)?;
+        assert!(matches!(outcome, OwnerResolution::Unknown { reason, coverage: actual, .. } if reason == expected && actual == coverage));
     }
     Ok(())
 }
@@ -202,7 +223,7 @@ fn partial_and_unobserved_tag_reads_are_unknown() -> Result<(), Box<dyn std::err
 #[test]
 fn duplicate_configured_owner_keys_are_invalid() -> Result<(), Box<dyn std::error::Error>> {
     let key = resource("i-duplicate-config")?;
-    let error = gather_direct_candidates(&query(&key, &["owner", "owner"], None, None)?, &policy()?)
+    let error = resolve_direct_owner(&query(&key, &["owner", "owner"], None, None)?, &policy()?)
         .err()
         .ok_or("duplicate owner keys unexpectedly accepted")?;
     assert!(matches!(error, DirectError::DuplicateTagKey));

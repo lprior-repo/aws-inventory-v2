@@ -51,3 +51,50 @@ pub(super) fn priority_is_lower_precedence(candidate: u8, selected: u8) -> bool 
 pub(super) fn owners_conflict(left: &str, right: &str) -> bool {
     left != right
 }
+
+#[cfg_attr(flux, flux::sig(fn(has_owner: bool, complete: bool, has_conflict: bool) -> u8{v: v <= 3}))]
+#[cfg_attr(inventory_verus, verus_verify)]
+#[cfg_attr(inventory_verus, verus_spec(result => ensures
+    result == if has_conflict { 3u8 } else if has_owner { 0u8 } else if complete { 1u8 } else { 2u8 },
+))]
+pub(super) fn owner_resolution_code(
+    has_owner: bool,
+    complete: bool,
+    has_conflict: bool,
+) -> u8 {
+    if has_conflict {
+        3
+    } else if has_owner {
+        0
+    } else if complete {
+        1
+    } else {
+        2
+    }
+}
+
+#[cfg_attr(flux, flux::sig(fn(has_override: bool, override_rank: u8, has_tag: bool, tag_rank: u8, complete: bool, conflict: bool) -> u8{v: v <= 4}))]
+#[cfg_attr(inventory_verus, verus_verify)]
+#[cfg_attr(inventory_verus, verus_spec(result => ensures
+    result == if has_override && (!has_tag || override_rank <= tag_rank) { 0u8 } else if conflict { 3u8 } else if !complete { 4u8 } else if has_tag { 1u8 } else { 2u8 },
+))]
+pub(super) fn candidate_selection_code(
+    has_override: bool,
+    override_rank: u8,
+    has_tag: bool,
+    tag_rank: u8,
+    complete: bool,
+    conflict: bool,
+) -> u8 {
+    if has_override && (!has_tag || override_rank <= tag_rank) {
+        0
+    } else if conflict {
+        3
+    } else if !complete {
+        4
+    } else if has_tag {
+        1
+    } else {
+        2
+    }
+}
