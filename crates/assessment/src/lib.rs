@@ -22,6 +22,7 @@ pub mod iac {
     pub mod cdk_declarations;
     pub mod cdk_ingest;
     pub mod cloudformation_coverage;
+    pub mod cloudformation_ingest;
     pub mod cloudformation_resources;
     pub mod cloudformation_stack;
     pub mod declared_config;

@@ -16,7 +16,7 @@ pub struct StackId(String);
 #[cfg(inventory_verus)]
 verus! {
     impl StackId {
-        pub closed spec fn text(&self) -> Seq<char> { self.0@ }
+        closed spec fn text(&self) -> Seq<char> { self.0@ }
     }
     impl StackEvidence {
         pub closed spec fn fields(&self) -> (CapturedField, CapturedField) {
@@ -279,10 +279,58 @@ impl StackRecord {
     }
 }
 
+#[cfg_attr(inventory_verus, verus_verify)]
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct StackListPage {
     records: Vec<StackRecord>,
     next_token: Option<String>,
+}
+
+#[cfg(inventory_verus)]
+verus! {
+    pub(super) closed spec fn stack_record_matches_summary(
+        summary: &Value,
+        region: &Region,
+        record: &StackRecord,
+    ) -> bool {
+        match summary {
+            Value::Object(object) => match (object.get("StackId"), object.get("StackStatus")) {
+                (Some(Value::String(stack_id)), Some(Value::String(status))) =>
+                    record.stack_id.text() == stack_id@
+                        && record.status.captures(status@)
+                        && &record.region == region
+                        && record.evidence.stack_id == CapturedField::Present
+                        && record.evidence.status == CapturedField::Present,
+                _ => false,
+            },
+            _ => false,
+        }
+    }
+
+    pub(super) open spec fn stack_page_matches_response(
+        response: &Value,
+        region: &Region,
+        page: &StackListPage,
+    ) -> bool {
+        match response {
+            Value::Object(object) => match object.get("StackSummaries") {
+                Some(Value::Array(summaries)) =>
+                    page.records@.len() == summaries@.len()
+                        && forall |i:int| 0 <= i < summaries@.len()
+                            ==> stack_record_matches_summary(
+                                &summaries[i], region, &page.records@[i],
+                            )
+                        && match (object.get("NextToken"), page.next_token.as_ref()) {
+                            (None, None) | (Some(Value::Null), None) => true,
+                            (Some(Value::String(response_token)), Some(page_token)) =>
+                                response_token@ == page_token@,
+                            _ => false,
+                        },
+                _ => false,
+            },
+            _ => false,
+        }
+    }
 }
 
 pub(super) fn valid_capture_region(region: &Region) -> bool {
@@ -336,24 +384,42 @@ pub fn parse_stack(record: &Value, region: Region) -> Result<StackRecord, StackP
     parse_summary(record, region, &mut remaining)
 }
 
+#[cfg_attr(inventory_verus, verus_verify)]
+#[cfg_attr(inventory_verus, verus_spec(result => ensures
+    result is Ok ==> stack_record_matches_summary(record, &region, &result->Ok_0),
+))]
 fn parse_summary(
     record: &Value,
     region: Region,
     remaining: &mut usize,
 ) -> Result<StackRecord, StackParseError> {
-    let object = record.as_object().ok_or(StackParseError::NotObject)?;
-    let stack_id = object.get("StackId");
-    let status = object.get("StackStatus");
+    let Value::Object(object) = record else {
+        return Err(StackParseError::NotObject);
+    };
+    let (stack_id_present, raw_stack_id) = match object.get("StackId") {
+        None => (false, None),
+        Some(Value::String(value)) => (true, Some(value.as_str())),
+        Some(_) => (true, None),
+    };
+    let (status_present, raw_status) = match object.get("StackStatus") {
+        None => (false, None),
+        Some(Value::String(value)) => (true, Some(value.as_str())),
+        Some(_) => (true, None),
+    };
     parse_stack_fields(
         remaining,
-        stack_id.is_some(),
-        stack_id.and_then(Value::as_str),
-        status.is_some(),
-        status.and_then(Value::as_str),
+        stack_id_present,
+        raw_stack_id,
+        status_present,
+        raw_status,
         region,
     )
 }
 
+#[cfg_attr(inventory_verus, verus_verify)]
+#[cfg_attr(inventory_verus, verus_spec(result => ensures
+    result is Ok ==> stack_page_matches_response(response, &region, &result->Ok_0),
+))]
 pub fn parse_stack_list_response(
     response: &Value,
     region: Region,
@@ -362,16 +428,22 @@ pub fn parse_stack_list_response(
         .ok_or(StackParseError::TooManyStackSummaries)
 }
 
+#[cfg_attr(inventory_verus, verus_verify)]
+#[cfg_attr(inventory_verus, verus_spec(result => ensures
+    result is Ok && result->Ok_0 is Some ==>
+        stack_page_matches_response(response, &region, &result->Ok_0->Some_0),
+))]
 pub(super) fn parse_stack_list_with_budget(
     response: &Value,
     region: Region,
     available: usize,
 ) -> Result<Option<StackListPage>, StackParseError> {
-    let object = response.as_object().ok_or(StackParseError::NotObject)?;
-    let summaries = object
-        .get("StackSummaries")
-        .and_then(Value::as_array)
-        .ok_or(StackParseError::MissingOrInvalidStackSummaries)?;
+    let Value::Object(object) = response else {
+        return Err(StackParseError::NotObject);
+    };
+    let Some(Value::Array(summaries)) = object.get("StackSummaries") else {
+        return Err(StackParseError::MissingOrInvalidStackSummaries);
+    };
     if summaries.len() > MAX_STACKS_PER_RESPONSE {
         return Err(StackParseError::TooManyStackSummaries);
     }
@@ -395,7 +467,15 @@ pub(super) fn parse_stack_list_with_budget(
     };
     let mut remaining = MAX_SUMMARY_BYTES;
     let mut records = Vec::new();
-    for summary in summaries {
+    #[cfg_attr(inventory_verus, verus_spec(
+        invariant records@.len() <= summaries@.len(),
+            forall|i:int| 0 <= i < records@.len()
+                ==> stack_record_matches_summary(
+                    &summaries[i], &region, &records@[i],
+                ),
+        decreases summaries@.len() - records@.len(),
+    ))]
+    while let Some(summary) = summaries.get(records.len()) {
         let record = parse_summary(summary, region.clone(), &mut remaining)?;
         records
             .try_reserve(1)
@@ -408,6 +488,15 @@ pub(super) fn parse_stack_list_with_budget(
     }))
 }
 
+#[cfg_attr(inventory_verus, verus_verify)]
+#[cfg_attr(inventory_verus, verus_spec(result => ensures
+    result is Ok ==> raw_stack_id is Some && raw_status is Some
+        && result->Ok_0.stack_id.text() == raw_stack_id->Some_0@
+        && result->Ok_0.status.captures(raw_status->Some_0@)
+        && result->Ok_0.region == region
+        && result->Ok_0.evidence.stack_id == CapturedField::Present
+        && result->Ok_0.evidence.status == CapturedField::Present,
+))]
 fn parse_stack_fields(
     remaining: &mut usize,
     stack_id_present: bool,
