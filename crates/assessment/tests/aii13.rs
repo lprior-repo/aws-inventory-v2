@@ -7,17 +7,19 @@ use inventory_assessment::iac::declared_config::{
     UnknownReason, normalize_declared_configuration, normalize_declared_property,
     parse_declared_value, preview_declared_configurations,
 };
+use inventory_assessment::iac::cdk_assembly::ArtifactFile;
 use inventory_assessment::iac::pulumi_export::{PulumiError, parse_pulumi_export};
 use inventory_assessment::iac::git_source::{
     SourceKey, SourceKind, SourceProvenance, parse_source_provenance,
 };
 use inventory_assessment::iac::source_association::{
-    DeclarationAssociation, associate_declaration,
+    DeclarationAssociation, visit_cloudformation_associations, visit_pulumi_associations,
 };
 use proptest::prelude::*;
 
 #[path = "aii13/regressions.rs"]
 mod regressions;
+
 #[path = "aii13/preview.rs"]
 mod preview;
 
@@ -27,21 +29,43 @@ fn associated_property<'configuration, 'expected, 'identity>(
     provenance: &SourceProvenance<'identity>,
     property: &str,
 ) -> Result<DeclaredPropertyValue<'configuration>, Box<dyn std::error::Error>> {
-    match associate_declaration(
-        configuration,
-        expected,
-        SourceKind::CloudFormation,
-        Some(provenance),
-    ) {
-        DeclarationAssociation::SourceLinked(linked)
-            if linked.source() == expected && linked.kind() == SourceKind::CloudFormation =>
-        {
-            Ok(linked.declaration().property(property)?)
-        }
-        DeclarationAssociation::SourceLinked(_) | DeclarationAssociation::SourceUnknown { .. } => {
-            Err("declaration did not retain the exact source association".into())
-        }
+    let template = serde_json::to_vec(&serde_json::json!({
+        "Resources": {
+            "Associated": {
+                "Type": configuration.resource_type(),
+            },
+        },
+    }))?;
+    let source = if provenance.kind() == SourceKind::CloudFormation {
+        Some(provenance)
+    } else {
+        None
+    };
+    let mut linked = false;
+    visit_cloudformation_associations(
+        ArtifactFile {
+            path: expected.path,
+            bytes: &template,
+        },
+        expected.repository,
+        expected.revision,
+        source,
+        |association| match association {
+            DeclarationAssociation::SourceLinked(source) => {
+                assert_eq!(source.source(), expected);
+                assert_eq!(source.kind(), SourceKind::CloudFormation);
+                assert_eq!(source.declaration().resource_type.as_str(), configuration.resource_type());
+                linked = true;
+            }
+            DeclarationAssociation::SourceUnknown { artifact_path, .. } => {
+                assert_eq!(artifact_path, expected.path);
+            }
+        },
+    )?;
+    if !linked {
+        return Err("declaration did not retain the exact source association".into());
     }
+    Ok(configuration.property(property)?)
 }
 
 fn associated_pulumi_property<'configuration, 'expected, 'identity>(
@@ -50,21 +74,37 @@ fn associated_pulumi_property<'configuration, 'expected, 'identity>(
     provenance: &SourceProvenance<'identity>,
     property: &str,
 ) -> Result<DeclaredPropertyValue<'configuration>, Box<dyn std::error::Error>> {
-    match associate_declaration(
-        configuration,
-        expected,
-        SourceKind::Pulumi,
-        Some(provenance),
-    ) {
-        DeclarationAssociation::SourceLinked(linked)
-            if linked.source() == expected && linked.kind() == SourceKind::Pulumi =>
-        {
-            Ok(linked.declaration().property(property)?)
-        }
-        DeclarationAssociation::SourceLinked(_) | DeclarationAssociation::SourceUnknown { .. } => {
-            Err("Pulumi declaration did not retain the exact source association".into())
-        }
+    const EXPORT: &[u8] = br#"{"version":3,"deployment":{"resources":[{"urn":"urn:pulumi:dev::project::aws:s3/bucket:Bucket::bucket","type":"aws:s3/bucket:Bucket"}]}}"#;
+    let source = if provenance.kind() == SourceKind::Pulumi {
+        Some(provenance)
+    } else {
+        None
+    };
+    let mut linked = false;
+    visit_pulumi_associations(
+        ArtifactFile {
+            path: expected.path,
+            bytes: EXPORT,
+        },
+        expected.repository,
+        expected.revision,
+        source,
+        |association| match association {
+            DeclarationAssociation::SourceLinked(source) => {
+                assert_eq!(source.source(), expected);
+                assert_eq!(source.kind(), SourceKind::Pulumi);
+                assert_eq!(source.declaration().resource_type(), "aws:s3/bucket:Bucket");
+                linked = true;
+            }
+            DeclarationAssociation::SourceUnknown { artifact_path, .. } => {
+                assert_eq!(artifact_path, expected.path);
+            }
+        },
+    )?;
+    if !linked {
+        return Err("Pulumi declaration did not retain the exact source association".into());
     }
+    Ok(configuration.property(property)?)
 }
 
 #[test]

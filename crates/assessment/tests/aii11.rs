@@ -1,5 +1,9 @@
+use inventory_assessment::iac::cdk_assembly::ArtifactFile;
 use inventory_assessment::iac::git_source::{
-    ProvenanceError, SourceKey, SourceKind, parse_source_provenance,
+    ProvenanceError, SourceKey, SourceKind, SourceProvenance, parse_source_provenance,
+};
+use inventory_assessment::iac::source_association::{
+    DeclarationAssociation, visit_terraform_associations,
 };
 use proptest::prelude::*;
 
@@ -42,146 +46,93 @@ fn key<'a>(repository: &'a str, revision: &'a str, path: &'a str) -> SourceKey<'
     }
 }
 
+fn associate_terraform_source<'expected, 'source>(
+    expected: SourceKey<'expected>,
+    provenance: Option<&SourceProvenance<'source>>,
+) -> Result<bool, Box<dyn std::error::Error>> {
+    const STATE: &[u8] = br#"{"version":4,"serial":2,"lineage":"capture","resources":[{"mode":"managed","type":"aws_instance","name":"example","provider":"provider[\"registry.terraform.io/hashicorp/aws\"]","instances":[{"attributes":{"id":"i-0123456789abcdef0"}}]}]}"#;
+    let mut linked = None;
+    visit_terraform_associations(
+        ArtifactFile {
+            path: expected.path,
+            bytes: STATE,
+        },
+        expected.repository,
+        expected.revision,
+        provenance,
+        |association| {
+            assert!(linked.is_none(), "unexpected additional Terraform resource");
+            linked = Some(match association {
+                DeclarationAssociation::SourceLinked(source) => {
+                    assert_eq!(source.source(), expected);
+                    assert_eq!(source.kind(), SourceKind::Terraform);
+                    assert_eq!(source.declaration().address(), "aws_instance.example");
+                    true
+                }
+                DeclarationAssociation::SourceUnknown {
+                    declaration,
+                    artifact_path,
+                } => {
+                    assert_eq!(declaration.address(), "aws_instance.example");
+                    assert_eq!(artifact_path, expected.path);
+                    false
+                }
+            });
+        },
+    )?;
+    linked.ok_or_else(|| "Terraform visitor produced no resource".into())
+}
+
 #[test]
 fn parsed_sources_link_exact_repository_revision_and_path_then_fail_closed()
--> Result<(), ProvenanceError> {
-    use inventory_assessment::iac::source_association::{
-        DeclarationAssociation, associate_declaration,
-    };
-
-    let declaration = "aws_instance.example";
+-> Result<(), Box<dyn std::error::Error>> {
     let expected = key(REPOSITORY, REVISION, PATH);
     let kind = SourceKind::Terraform;
     let parse_valid = || parse_source_provenance(REPOSITORY, REVISION, PATH, kind);
 
     let valid = parse_valid()?;
-    let linked = associate_declaration(&declaration, expected, kind, Some(&valid));
-    assert!(matches!(
-        &linked,
-        DeclarationAssociation::SourceLinked(linked)
-            if linked.source() == expected
-                && linked.kind() == kind
-                && core::ptr::eq(linked.declaration(), &declaration)
-    ));
-
+    assert!(associate_terraform_source(expected, Some(&valid))?);
     let replayed = parse_valid()?;
     assert_eq!(replayed, valid);
-    assert_eq!(
-        associate_declaration(&declaration, expected, kind, Some(&replayed)),
-        linked
-    );
+    assert!(associate_terraform_source(expected, Some(&replayed))?);
 
     for &(repository, revision, path, expected_error) in &REJECTED_SOURCE_CASES {
         let rejected = parse_source_provenance(repository, revision, path, kind);
-        assert_eq!(
-            rejected,
-            Err(expected_error),
-            "repository {repository:?}, revision {revision:?}, path {path:?}"
-        );
-        assert_eq!(
-            associate_declaration(&declaration, expected, kind, rejected.as_ref().ok()),
-            DeclarationAssociation::SourceUnknown {
-                declaration: &declaration,
-                artifact_path: PATH,
-            },
-            "repository {repository:?}, revision {revision:?}, path {path:?}"
-        );
+        assert_eq!(rejected, Err(expected_error));
+        assert!(!associate_terraform_source(expected, rejected.as_ref().ok())?);
 
         let recovered = parse_valid()?;
         assert_eq!(recovered, valid);
-        assert_eq!(
-            associate_declaration(&declaration, expected, kind, Some(&recovered)),
-            linked
-        );
+        assert!(associate_terraform_source(expected, Some(&recovered))?);
     }
     Ok(())
 }
 
 #[test]
 fn sha256_association_rejects_invalid_and_mismatched_sources_then_recovers()
--> Result<(), ProvenanceError> {
-    use inventory_assessment::iac::source_association::{
-        DeclarationAssociation, associate_declaration,
-    };
-
+-> Result<(), Box<dyn std::error::Error>> {
     let revision = "0123456789abcdef".repeat(4);
     let invalid_revision = format!("{revision}0");
-    let declaration = "db-prod-resource";
     let expected = key(REPOSITORY, &revision, PATH);
     let kind = SourceKind::Terraform;
     let valid = parse_source_provenance(REPOSITORY, &revision, PATH, kind)?;
-    let linked = associate_declaration(&declaration, expected, kind, Some(&valid));
-    assert!(matches!(
-        &linked,
-        DeclarationAssociation::SourceLinked(source)
-            if core::ptr::eq(source.declaration(), &declaration)
-                && source.source() == expected
-                && source.kind() == kind
-    ));
+    assert!(associate_terraform_source(expected, Some(&valid))?);
 
     let rejected = parse_source_provenance(REPOSITORY, &invalid_revision, PATH, kind);
     assert_eq!(rejected, Err(ProvenanceError::InvalidRevision));
-    assert!(matches!(
-        associate_declaration(&declaration, expected, kind, rejected.as_ref().ok()),
-        DeclarationAssociation::SourceUnknown {
-            declaration: found,
-            artifact_path,
-        } if core::ptr::eq(found, &declaration) && artifact_path == PATH
-    ));
+    assert!(!associate_terraform_source(expected, rejected.as_ref().ok())?);
+    assert!(associate_terraform_source(expected, Some(&valid))?);
 
-    let recovered = parse_source_provenance(REPOSITORY, &revision, PATH, kind)?;
-    assert_eq!(recovered, valid);
-    let recovered_association =
-        associate_declaration(&declaration, expected, kind, Some(&recovered));
-    assert_eq!(recovered_association, linked);
-
-    let alternate_revision = "f123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
+    let alternate_revision = format!("f{}", &revision[1..]);
     for (repository, candidate_revision, path, candidate_kind) in [
-        (
-            "https://example.invalid/other",
-            revision.as_str(),
-            PATH,
-            kind,
-        ),
-        (REPOSITORY, alternate_revision, PATH, kind),
-        (
-            REPOSITORY,
-            "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdee",
-            PATH,
-            kind,
-        ),
+        ("https://example.invalid/other", revision.as_str(), PATH, kind),
+        (REPOSITORY, alternate_revision.as_str(), PATH, kind),
         (REPOSITORY, revision.as_str(), "infra/other.tf", kind),
         (REPOSITORY, revision.as_str(), PATH, SourceKind::OpenTofu),
     ] {
-        let candidate =
-            parse_source_provenance(repository, candidate_revision, path, candidate_kind)?;
-        let candidate_key = key(repository, candidate_revision, path);
-        assert_eq!(candidate.key(), candidate_key);
-        assert!(matches!(
-            associate_declaration(&declaration, candidate_key, candidate_kind, Some(&candidate)),
-            DeclarationAssociation::SourceLinked(source)
-                if core::ptr::eq(source.declaration(), &declaration)
-                    && source.source() == candidate_key
-                    && source.kind() == candidate_kind
-        ));
-        assert!(matches!(
-            associate_declaration(&declaration, candidate_key, candidate_kind, Some(&valid)),
-            DeclarationAssociation::SourceUnknown {
-                declaration: found,
-                artifact_path,
-            } if core::ptr::eq(found, &declaration) && artifact_path == path
-        ));
-        assert!(matches!(
-            associate_declaration(&declaration, expected, kind, Some(&candidate)),
-            DeclarationAssociation::SourceUnknown {
-                declaration: found,
-                artifact_path,
-            } if core::ptr::eq(found, &declaration) && artifact_path == PATH
-        ));
-        assert_eq!(
-            associate_declaration(&declaration, expected, kind, Some(&recovered)),
-            linked
-        );
+        let candidate = parse_source_provenance(repository, candidate_revision, path, candidate_kind)?;
+        assert!(!associate_terraform_source(expected, Some(&candidate))?);
+        assert!(associate_terraform_source(expected, Some(&valid))?);
     }
 
     for (repository, candidate_revision, path, error) in [
@@ -192,22 +143,11 @@ fn sha256_association_rejects_invalid_and_mismatched_sources_then_recovers()
             ProvenanceError::InvalidRepository,
         ),
         (REPOSITORY, "", PATH, ProvenanceError::IncompleteRevision),
-        (
-            "",
-            revision.as_str(),
-            PATH,
-            ProvenanceError::IncompleteRepository,
-        ),
+        ("", revision.as_str(), PATH, ProvenanceError::IncompleteRepository),
     ] {
         let candidate = parse_source_provenance(repository, candidate_revision, path, kind);
         assert_eq!(candidate, Err(error));
-        assert!(matches!(
-            associate_declaration(&declaration, expected, kind, candidate.as_ref().ok()),
-            DeclarationAssociation::SourceUnknown {
-                declaration: found,
-                artifact_path,
-            } if core::ptr::eq(found, &declaration) && artifact_path == PATH
-        ));
+        assert!(!associate_terraform_source(expected, candidate.as_ref().ok())?);
     }
     Ok(())
 }

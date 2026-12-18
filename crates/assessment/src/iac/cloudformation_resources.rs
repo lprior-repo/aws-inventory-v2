@@ -81,6 +81,8 @@ pub enum TemplateError {
     MalformedJson,
     #[error("template root is not a JSON object")]
     NotObject,
+    #[error("template root requires an unsupported transform or intrinsic")]
+    UnsupportedRootIntrinsic,
     #[error("template Resources member is absent or is not an object")]
     MissingOrInvalidResources,
     #[error("resource logical ID is invalid")]
@@ -106,6 +108,9 @@ pub(super) fn parse_with_budget(
     }
     let root = super::evidence_json::decode(bytes).map_err(|_| TemplateError::MalformedJson)?;
     let object = root.as_object().ok_or(TemplateError::NotObject)?;
+    if unsupported_root(object) {
+        return Err(TemplateError::UnsupportedRootIntrinsic);
+    }
     let resources = object.get("Resources").and_then(Value::as_object);
     if !decision::resources_map_admissible(resources.is_some()) {
         return Err(TemplateError::MissingOrInvalidResources);
@@ -115,6 +120,14 @@ pub(super) fn parse_with_budget(
         return Err(TemplateError::LimitExceeded);
     }
     declarations(resources.iter())
+}
+
+pub(super) fn has_cloudformation_intrinsic_key(values: &serde_json::Map<String, Value>) -> bool {
+    values.keys().any(|key| key == "Ref" || key.starts_with("Fn::"))
+}
+
+pub(super) fn unsupported_root(root: &serde_json::Map<String, Value>) -> bool {
+    root.contains_key("Transform") || has_cloudformation_intrinsic_key(root)
 }
 
 fn declarations<'a>(

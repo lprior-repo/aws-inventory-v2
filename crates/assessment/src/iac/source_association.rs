@@ -1,9 +1,64 @@
 #[cfg(inventory_verus)]
 use vstd::prelude::*;
 
+use super::cdk_assembly::{ArtifactFile, AssemblyError};
+use super::cdk_declarations::{AssemblyCoverage, AssemblyDeclarations, extract_declarations};
+use super::cloudformation_resources::CfnDeclaration;
 use super::git_source::{SourceKey, SourceKind, SourceProvenance};
+use super::pulumi_export::{PulumiError, PulumiResource, parse_pulumi_export};
+use super::terraform_state::{TfCapturedState, TfResource, TfStateError};
 
 mod decision;
+
+const MAX_CDK_PROVENANCE_ENTRIES: usize = 4096;
+
+#[cfg_attr(inventory_verus, verus_verify)]
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) struct ArtifactDeclaration<'declaration, 'artifact, D> {
+    declaration: &'declaration D,
+    key: SourceKey<'artifact>,
+    kind: SourceKind,
+}
+
+#[cfg(inventory_verus)]
+verus! {
+    impl<'declaration, 'artifact, D> ArtifactDeclaration<'declaration, 'artifact, D> {
+        pub closed spec fn payload(&self) -> (&'declaration D, SourceKey<'artifact>, SourceKind) {
+            (self.declaration, self.key, self.kind)
+        }
+    }
+}
+
+#[cfg_attr(inventory_verus, verus_verify)]
+impl<'declaration, 'artifact, D> ArtifactDeclaration<'declaration, 'artifact, D> {
+    #[cfg_attr(inventory_verus, verus_spec(result => ensures result.payload() == (declaration, key, kind),))]
+    fn bind(
+        declaration: &'declaration D,
+        key: SourceKey<'artifact>,
+        kind: SourceKind,
+    ) -> Self {
+        Self {
+            declaration,
+            key,
+            kind,
+        }
+    }
+
+    #[cfg_attr(inventory_verus, verus_spec(result => ensures result == self.payload().0,))]
+    pub(crate) fn declaration(&self) -> &'declaration D {
+        self.declaration
+    }
+
+    #[cfg_attr(inventory_verus, verus_spec(result => ensures result == self.payload().1,))]
+    pub(crate) fn key(&self) -> SourceKey<'artifact> {
+        self.key
+    }
+
+    #[cfg_attr(inventory_verus, verus_spec(result => ensures result == self.payload().2,))]
+    pub(crate) fn kind(&self) -> SourceKind {
+        self.kind
+    }
+}
 
 #[cfg_attr(inventory_verus, verus_verify)]
 #[derive(Debug, PartialEq, Eq)]
@@ -54,27 +109,189 @@ pub enum DeclarationAssociation<'declaration, 'path, 'source, D> {
 
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures
-    decision::association_matches(result, declaration, expected, declaration_kind, provenance),
+    decision::association_matches(result, artifact, provenance),
 ))]
-pub fn associate_declaration<'declaration, 'path, 'source, D>(
-    declaration: &'declaration D,
-    expected: SourceKey<'path>,
-    declaration_kind: SourceKind,
+fn associate_artifact<'declaration, 'path, 'source, D>(
+    artifact: ArtifactDeclaration<'declaration, 'path, D>,
     provenance: Option<&SourceProvenance<'source>>,
 ) -> DeclarationAssociation<'declaration, 'path, 'source, D> {
-    decision::associate(declaration, expected, declaration_kind, provenance)
+    decision::associate(artifact, provenance)
 }
 
-pub fn associate_declarations<'a, D>(
-    declarations: &'a [D],
-    expected: SourceKey<'a>,
-    declaration_kind: SourceKind,
-    provenance: Option<&SourceProvenance<'a>>,
-) -> impl Iterator<Item = DeclarationAssociation<'a, 'a, 'a, D>> + 'a {
-    let selected = decision::select(expected, declaration_kind, provenance);
-    declarations
-        .iter()
-        .map(move |declaration| decision::associate_selected(declaration, selected))
+fn index_cdk_provenance<'artifact, 'source>(
+    files: &[ArtifactFile<'artifact>],
+    repository: &str,
+    revision: &str,
+    provenance: &[SourceProvenance<'source>],
+) -> Result<Vec<(&'artifact str, Option<SourceProvenance<'source>>)>, AssemblyError> {
+    let mut indexed = Vec::new();
+    indexed
+        .try_reserve_exact(files.len())
+        .map_err(|_| AssemblyError::LimitExceeded)?;
+    indexed.extend(files.iter().map(|file| (file.path, None)));
+    indexed.sort_unstable_by(|left, right| left.0.cmp(right.0));
+    indexed.dedup_by(|left, right| left.0 == right.0);
+
+    for source in provenance {
+        let key = source.key();
+        if key.repository != repository
+            || key.revision != revision
+            || source.kind() != SourceKind::Cdk
+        {
+            continue;
+        }
+        if let Ok(index) = indexed.binary_search_by(|(path, _)| path.cmp(&key.path))
+            && let Some((_, selected)) = indexed.get_mut(index)
+            && selected.is_none()
+        {
+            *selected = Some(*source);
+        }
+    }
+    Ok(indexed)
+}
+
+pub fn visit_cdk_associations<'artifact, 'source>(
+    manifest: &[u8],
+    files: &[ArtifactFile<'artifact>],
+    repository: &'artifact str,
+    revision: &'artifact str,
+    provenance: &[SourceProvenance<'source>],
+    mut visit: impl FnMut(DeclarationAssociation<'_, '_, 'source, CfnDeclaration>),
+) -> Result<AssemblyDeclarations<'artifact>, AssemblyError> {
+    if provenance.len() > MAX_CDK_PROVENANCE_ENTRIES {
+        return Err(AssemblyError::LimitExceeded);
+    }
+    let report = extract_declarations(manifest, files)?;
+    if report.coverage() != AssemblyCoverage::Complete {
+        return Ok(report);
+    }
+    let indexed_provenance = if !provenance.is_empty() && report.declarations().next().is_some() {
+        index_cdk_provenance(files, repository, revision, provenance)?
+    } else {
+        Vec::new()
+    };
+
+    for declaration in report.declarations() {
+        let artifact_key = SourceKey {
+            repository,
+            revision,
+            path: declaration.template_path,
+        };
+        let source = indexed_provenance
+            .binary_search_by(|(path, _)| path.cmp(&declaration.template_path))
+            .ok()
+            .and_then(|index| indexed_provenance.get(index))
+            .and_then(|(_, source)| source.as_ref());
+        let artifact = ArtifactDeclaration::bind(
+            declaration.resource,
+            artifact_key,
+            SourceKind::Cdk,
+        );
+        visit(associate_artifact(artifact, source));
+    }
+    Ok(report)
+}
+
+
+pub fn visit_cloudformation_associations<'artifact, 'source>(
+    artifact_file: ArtifactFile<'artifact>,
+    repository: &'artifact str,
+    revision: &'artifact str,
+    provenance: Option<&SourceProvenance<'source>>,
+    mut visit: impl FnMut(
+        DeclarationAssociation<'_, 'artifact, 'source, CfnDeclaration>,
+    ),
+) -> Result<(), super::cloudformation_resources::TemplateError> {
+    let declarations = super::cloudformation_resources::parse_template(artifact_file.bytes)?;
+    let artifact_key = SourceKey {
+        repository,
+        revision,
+        path: artifact_file.path,
+    };
+    for declaration in declarations.iter() {
+        let artifact = ArtifactDeclaration::bind(
+            declaration,
+            artifact_key,
+            SourceKind::CloudFormation,
+        );
+        visit(associate_artifact(artifact, provenance));
+    }
+    Ok(())
+}
+
+pub fn visit_terraform_associations<'artifact, 'source>(
+    artifact_file: ArtifactFile<'artifact>,
+    repository: &'artifact str,
+    revision: &'artifact str,
+    provenance: Option<&SourceProvenance<'source>>,
+    visit: impl FnMut(DeclarationAssociation<'_, 'artifact, 'source, TfResource>),
+) -> Result<(), TfStateError> {
+    visit_terraform_associations_with_kind(
+        artifact_file,
+        repository,
+        revision,
+        SourceKind::Terraform,
+        provenance,
+        visit,
+    )
+}
+
+pub fn visit_opentofu_associations<'artifact, 'source>(
+    artifact_file: ArtifactFile<'artifact>,
+    repository: &'artifact str,
+    revision: &'artifact str,
+    provenance: Option<&SourceProvenance<'source>>,
+    visit: impl FnMut(DeclarationAssociation<'_, 'artifact, 'source, TfResource>),
+) -> Result<(), TfStateError> {
+    visit_terraform_associations_with_kind(
+        artifact_file,
+        repository,
+        revision,
+        SourceKind::OpenTofu,
+        provenance,
+        visit,
+    )
+}
+
+fn visit_terraform_associations_with_kind<'artifact, 'source>(
+    artifact_file: ArtifactFile<'artifact>,
+    repository: &'artifact str,
+    revision: &'artifact str,
+    kind: SourceKind,
+    provenance: Option<&SourceProvenance<'source>>,
+    mut visit: impl FnMut(DeclarationAssociation<'_, 'artifact, 'source, TfResource>),
+) -> Result<(), TfStateError> {
+    let captured = TfCapturedState::parse(artifact_file.bytes)?;
+    let artifact_key = SourceKey {
+        repository,
+        revision,
+        path: artifact_file.path,
+    };
+    for declaration in captured.state().resources() {
+        let artifact = ArtifactDeclaration::bind(declaration, artifact_key, kind);
+        visit(associate_artifact(artifact, provenance));
+    }
+    Ok(())
+}
+
+pub fn visit_pulumi_associations<'artifact, 'source>(
+    artifact_file: ArtifactFile<'artifact>,
+    repository: &'artifact str,
+    revision: &'artifact str,
+    provenance: Option<&SourceProvenance<'source>>,
+    mut visit: impl FnMut(DeclarationAssociation<'_, 'artifact, 'source, PulumiResource>),
+) -> Result<(), PulumiError> {
+    let export = parse_pulumi_export(artifact_file.bytes)?;
+    let artifact_key = SourceKey {
+        repository,
+        revision,
+        path: artifact_file.path,
+    };
+    for declaration in export.resources() {
+        let artifact = ArtifactDeclaration::bind(declaration, artifact_key, SourceKind::Pulumi);
+        visit(associate_artifact(artifact, provenance));
+    }
+    Ok(())
 }
 
 #[cfg(kani)]

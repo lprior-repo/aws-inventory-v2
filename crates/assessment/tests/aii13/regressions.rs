@@ -12,7 +12,7 @@ use inventory_assessment::iac::declared_config::{
 };
 use inventory_assessment::iac::git_source::{SourceKind, parse_source_provenance};
 use inventory_assessment::iac::source_association::{
-    DeclarationAssociation, associate_declaration,
+    DeclarationAssociation, visit_cloudformation_associations,
 };
 
 const BUCKET: &str = "AWS::S3::Bucket";
@@ -121,10 +121,6 @@ fn iac_i13_classifies_nested_hcl_interpolations_and_recovers_after_malformed_fra
 fn iac_i13_carries_custom_cloudformation_type_through_source_association()
 -> Result<(), Box<dyn Error>> {
     let template = br#"{"Resources":{"Example":{"Type":"Custom::Foo--Bar"}}}"#;
-    let declarations = parse_template(template)?;
-    let [declaration] = declarations.as_ref() else {
-        return Err("expected one CloudFormation declaration".into());
-    };
     let provenance = parse_source_provenance(
         "https://example.com/inventory",
         "abcdefabcdefabcdefabcdefabcdefabcdefabcd",
@@ -132,21 +128,32 @@ fn iac_i13_carries_custom_cloudformation_type_through_source_association()
         SourceKind::CloudFormation,
     )?;
     let expected = provenance.key();
-    let DeclarationAssociation::SourceLinked(linked) = associate_declaration(
-        declaration,
-        expected,
-        SourceKind::CloudFormation,
+    let mut linked_configuration = None;
+    visit_cloudformation_associations(
+        ArtifactFile {
+            path: expected.path,
+            bytes: template,
+        },
+        expected.repository,
+        expected.revision,
         Some(&provenance),
-    ) else {
-        return Err("CloudFormation declaration did not link to its source".into());
-    };
-    assert_eq!(linked.source(), expected);
-    assert_eq!(linked.kind(), SourceKind::CloudFormation);
-    assert_eq!(linked.declaration().logical_id.as_str(), "Example");
-    let configuration = normalize_declared_configuration(
-        linked.declaration().resource_type.as_str(),
-        BTreeMap::new(),
+        |association| match association {
+            DeclarationAssociation::SourceLinked(linked) => {
+                assert_eq!(linked.source(), expected);
+                assert_eq!(linked.kind(), SourceKind::CloudFormation);
+                assert_eq!(linked.declaration().logical_id.as_str(), "Example");
+                linked_configuration = Some(normalize_declared_configuration(
+                    linked.declaration().resource_type.as_str(),
+                    BTreeMap::new(),
+                ));
+            }
+            DeclarationAssociation::SourceUnknown { artifact_path, .. } => {
+                assert_eq!(artifact_path, expected.path);
+            }
+        },
     )?;
+    let configuration =
+        linked_configuration.ok_or("CloudFormation declaration did not link to its source")??;
     assert_eq!(configuration.resource_type(), "Custom::Foo--Bar");
 
     let invalid = br#"{"Resources":{"Example":{"Type":"Custom::Foo.Bar"}}}"#;

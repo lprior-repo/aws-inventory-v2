@@ -6,6 +6,7 @@ use crate::iac::{
     cdk_assembly::{ArtifactFile, AssemblyError, MAX_MANIFEST_BYTES, parse_cloud_assembly},
     cloudformation_resources::{
         CfnDeclaration, LogicalId, MAX_TEMPLATE_BYTES, TemplateError, declaration_from_fields,
+        has_cloudformation_intrinsic_key, unsupported_root,
     },
     pulumi_export::{MAX_EXPORT_BYTES, PulumiError, parse_pulumi_export_value},
     terraform_coverage::MAX_STATE_BYTES,
@@ -216,7 +217,7 @@ fn append_template_previews<T>(
         DecodeError::InputLimitExceeded => error.into(),
     })?;
     let root = decoded.root().as_object().ok_or_else(|| source_error(TemplateError::NotObject))?;
-    if root.contains_key("Transform") || has_cloudformation_intrinsic_key(root) {
+    if unsupported_root(root) {
         return Err(DeclaredConfigPreviewError::MalformedSource);
     }
     let resources = root
@@ -711,10 +712,6 @@ fn convert_object(
 fn encoded_unknown(values: &Map<String, Value>, encoding: Encoding<'_>) -> Option<UnknownReason> {
     (matches!(encoding, Encoding::CloudFormation) && has_cloudformation_intrinsic_key(values))
         .then_some(UnknownReason::UnsupportedExpression)
-}
-
-fn has_cloudformation_intrinsic_key(values: &Map<String, Value>) -> bool {
-    values.keys().any(|key| key == "Ref" || key.starts_with("Fn::"))
 }
 
 fn convert_pulumi_envelope(
