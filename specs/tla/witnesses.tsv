@@ -1053,3 +1053,10 @@ assessment_aio20/AssessmentAio20.recovery.expect-violation.cfg	12	Invariant NotR
 assessment_aio20/AssessmentAio20.ties.expect-violation.cfg	12	Invariant NotReachedStableTie is violated.
 assessment_aio20/AssessmentAio20.unsorted-unknown.expect-violation.cfg	12	Invariant NotReachedUnknownUnsorted is violated.
 assessment_aio20/AssessmentAio20.unsorted.expect-violation.cfg	12	Invariant NotReachedUnsorted is violated.
+assessment_aio02/AssessmentAio02.edge.expect-violation.cfg	12	Invariant NotReachedEdge is violated.
+assessment_aio02/AssessmentAio02.failed-empty.expect-violation.cfg	12	Invariant NotReachedFailedEmpty is violated.
+assessment_aio02/AssessmentAio02.failure-history.expect-violation.cfg	12	Invariant NotReachedFailureAfterSuccess is violated.
+assessment_aio02/AssessmentAio02.failure.expect-violation.cfg	12	Invariant NotReachedFailure is violated.
+assessment_aio02/AssessmentAio02.happy.expect-violation.cfg	12	Invariant NotReachedHappy is violated.
+assessment_aio02/AssessmentAio02.non-listing-event.expect-violation.cfg	12	Invariant NotReachedNonListingEventsWithheld is violated.
+assessment_aio02/AssessmentAio02.non-listing.expect-violation.cfg	12	Invariant NotReachedNonListingUnknown is violated.
