@@ -10,7 +10,9 @@ mod sql_reader;
 mod sql_writing;
 use super::denial_peer::AccessDeniedPeer;
 use super::guard::Environment;
-use super::process::{cancel_cli, run_cli, run_cli_degraded, run_cli_graph_pending, spawn_cli};
+use super::process::{
+    cancel_cli, finish_cli, run_cli, run_cli_degraded, run_cli_graph_pending, spawn_cli,
+};
 use super::stack::Stack;
 use super::state::{Database, InventorySnapshot, assert_graph, create_database, database_snapshot};
 use anyhow::{Context, Result, ensure};
@@ -160,6 +162,7 @@ async fn run_pipeline(environment: &Environment, oracle: &TypedSeedOracle) -> Re
     unchanged_rerun(&graph_environment, &database, oracle, &initial).await?;
     partial_preserves_seed(&graph_environment, &database, oracle, &initial).await?;
     sql_writing::run(&graph_environment, oracle, &initial).await?;
+    sql_writing::verify_durable_completion(&graph_environment, oracle).await?;
     interruption::run(&graph_environment, oracle, &initial).await?;
     database.finish().await?;
     Ok(())

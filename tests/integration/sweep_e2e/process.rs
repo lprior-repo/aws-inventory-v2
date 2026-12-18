@@ -86,6 +86,25 @@ pub(super) async fn cancel_cli(process: RunningCli) -> Result<()> {
         .context("reaping cancelled sweep CLI process")?
 }
 
+pub(super) async fn finish_cli(process: RunningCli) -> Result<String> {
+    tokio::task::spawn_blocking(move || {
+        let mut process = process;
+        wait_cli_sync(&mut process, 0)
+    })
+    .await
+    .context("joining durable-completion sweep CLI")?
+}
+
+impl RunningCli {
+    pub(super) fn is_running(&mut self) -> Result<bool> {
+        Ok(self.child.0.try_wait()?.is_none())
+    }
+
+    pub(super) fn stdout_is_empty(&self) -> Result<bool> {
+        Ok(self.stdout.metadata()?.len() == 0)
+    }
+}
+
 pub(super) async fn crash_cli(mut process: RunningCli) -> Result<()> {
     tokio::task::spawn_blocking(move || {
         ensure!(
