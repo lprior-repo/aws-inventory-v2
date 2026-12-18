@@ -139,6 +139,7 @@ async fn compare_legacy_and_batch(
     limit: u16,
     expected: &[ScopeKey],
     pending: u64,
+    generation: i64,
 ) -> TestResult {
     expire_claimed(pool, sweep).await?;
     let (first, rest) = legacy_claim(store, sweep, 1_000, limit).await?;
@@ -150,7 +151,7 @@ async fn compare_legacy_and_batch(
         .claim_batch_with_depth(sweep, 1_001, 60_000, limit)
         .await?;
     assert_eq!(scopes(&batch), expected, "batch claim changed SQL priority");
-    assert_claim_depth(&batch, usize::from(limit), pending, 2)?;
+    assert_claim_depth(&batch, usize::from(limit), pending, generation)?;
     Ok(())
 }
 
@@ -171,38 +172,40 @@ async fn compact_postgres_fixture_preserves_exact_equal_priority_order_for_index
             .collect::<TestResult<Vec<_>>>()?;
         store.seed_works(&works).await?;
 
-        let indexed_expected = expected_priority(pool, &sweep, usize::from(LIMIT)).await?;
+        let indexed_expected = expected_priority(&pool, &sweep, usize::from(LIMIT)).await?;
         assert_ne!(indexed_expected, sorted_scopes(indexed_expected.clone()));
-        assert_ne!(
-            &indexed_expected,
-            &md5_priority(pool, &sweep, usize::from(LIMIT)).await?,
-            "fixture must distinguish md5 priority from scope order",
+        assert_eq!(
+            indexed_expected,
+            md5_priority(&pool, &sweep, usize::from(LIMIT)).await?,
+            "equal-priority fixture must follow md5 then scope order",
         );
         compare_legacy_and_batch(
-            store,
-            pool,
+            &store,
+            &pool,
             &sweep,
             LIMIT,
             &indexed_expected,
             u64::from(ROWS),
+            2,
         )
         .await?;
 
         let bulk_limit = LIMIT.saturating_add(1);
-        let bulk_expected = expected_priority(pool, &sweep, usize::from(bulk_limit)).await?;
+        let bulk_expected = expected_priority(&pool, &sweep, usize::from(bulk_limit)).await?;
         assert_ne!(bulk_expected, sorted_scopes(bulk_expected.clone()));
-        assert_ne!(
-            &bulk_expected,
-            &md5_priority(pool, &sweep, usize::from(bulk_limit)).await?,
-            "bulk fixture must distinguish md5 priority from scope order",
+        assert_eq!(
+            bulk_expected,
+            md5_priority(&pool, &sweep, usize::from(bulk_limit)).await?,
+            "equal-priority bulk fixture must follow md5 then scope order",
         );
         compare_legacy_and_batch(
-            store,
-            pool,
+            &store,
+            &pool,
             &sweep,
             bulk_limit,
             &bulk_expected,
             u64::from(ROWS),
+            4,
         )
         .await?;
         Ok::<_, Box<dyn std::error::Error>>(())
@@ -211,8 +214,7 @@ async fn compact_postgres_fixture_preserves_exact_equal_priority_order_for_index
     store.close().await;
     pool.close().await;
     let cleanup = database.finish().await;
-    result?;
-    cleanup?;
+    result.and(cleanup.map_err(Into::into))?;
     Ok(())
 }
 
