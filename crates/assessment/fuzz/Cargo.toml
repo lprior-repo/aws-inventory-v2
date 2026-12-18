@@ -112,3 +112,17 @@ path = "fuzz_targets/tags.rs"
 test = false
 doc = false
 bench = false
+
+[[bin]]
+name = "azure_graph"
+path = "fuzz_targets/azure_graph.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "azure_page_core"
+path = "fuzz_targets/azure_page_core.rs"
+test = false
+doc = false
+bench = false

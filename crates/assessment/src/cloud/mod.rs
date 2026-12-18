@@ -1,4 +1,11 @@
 mod m01;
+mod m02;
+pub use m02::{
+    AzureAdapterError, AzureCoverage, AzureGraphRequest, AzureGraphResponse, AzureGraphTransport,
+    AzurePage, AzureObservedResource, NativeRow, PageBody, azure_graph_request, parse_azure_graph_page, plan_azure,
+    read_azure_graph, AZURE_RESOURCE_GRAPH_ENDPOINT, MAX_AZURE_PAGE_ROWS, MAX_AZURE_PAGES,
+    MAX_AZURE_RESPONSE_BYTES,
+};
 pub use m01::{
     AzureKind, AzureLocation, AzureResourceId, AzureResourceKey, AzureSubscription,
     CloudIndexInsertError, CloudKeyError, CloudPart, CloudProvider, CloudResourceIndex,
