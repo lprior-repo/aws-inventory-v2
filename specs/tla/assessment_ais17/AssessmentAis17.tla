@@ -5,7 +5,7 @@ CONSTANTS ListingObservedAt, DedicatedObservedAt, ListingCoverage,
           DedicatedCoverage, FailureCoverage, PriorAvailable, DedicatedTags,
           FailedTags, TagResourceMismatch, EvidenceFault,
           DedicatedEnvelopeResource, DedicatedAuthority, DedicatedScope,
-          DedicatedEdge, DedicatedRetired, DedicatedDurable
+          DedicatedEdge, DedicatedRetired, DedicatedDurable, DedicatedSweep
 
 ResourceIdentity ==
     [account |-> "account-a", region |-> "us-east-1",
@@ -39,17 +39,19 @@ Dedicated ==
      coverage |-> DedicatedCoverage, source |-> "dedicated",
      tags |-> IF DedicatedCoverage \in {"failed", "unobserved"}
              THEN FailedTags ELSE DedicatedTags,
-     sweep |-> 8, generation |-> 3, observedAt |-> DedicatedObservedAt]
+     sweep |-> DedicatedSweep, generation |-> 3, observedAt |-> DedicatedObservedAt]
+
+EmptyDedicated == [Dedicated EXCEPT !.tags = {}]
+
+DedicatedObservation ==
+    IF DedicatedCoverage = "complete" /\ DedicatedTags = {}
+    THEN EmptyDedicated ELSE Dedicated
 
 FailedDedicated ==
     [present |-> TRUE, resource |-> ResourceIdentity,
      coverage |-> FailureCoverage, source |-> "dedicated", tags |-> FailedTags,
      sweep |-> 9, generation |-> 4, observedAt |-> DedicatedObservedAt + 1]
 
-EmptyDedicated ==
-    [present |-> TRUE, resource |-> ResourceIdentity,
-     coverage |-> "complete", source |-> "dedicated", tags |-> {},
-     sweep |-> 10, generation |-> 5, observedAt |-> 103]
 
 EvidenceStatus == {"valid", "foreign-resource", "foreign-authority",
                    "private-scope", "cross-scope-edge", "retired", "non-durable"}
@@ -77,9 +79,11 @@ DedicatedEnvelope ==
      durable |-> DedicatedDurable,
      fault |-> EvidenceFault]
 
-ASSUME DedicatedTags # {}
 ASSUME DedicatedTags \subseteq {"dedicated", "listing"}
+ASSUME DedicatedSweep \in {6, 7, 8}
 ASSUME FailedTags \subseteq {"team-retained", "failed-only-retained"}
+ASSUME ListingObservedAt \in 100..101
+ASSUME DedicatedObservedAt \in 99..101
 ASSUME TagResourceMismatch \in BOOLEAN
 ASSUME EvidenceFault \in EvidenceStatus
 
@@ -167,10 +171,13 @@ SourceRank(source) ==
     IF source = "dedicated" THEN 2
     ELSE IF source = "inline" THEN 1 ELSE 0
 
+SameSweep(candidate, current) == candidate.sweep = current.sweep
+
 Precedes(candidate, current) ==
     /\ candidate.present
-    /\ candidate.observedAt >= current.observedAt
     /\ SourceRank(candidate.source) > SourceRank(current.source)
+    /\ (SameSweep(candidate, current)
+        \/ candidate.observedAt > current.observedAt)
 
 Prefer(candidate, current) ==
     /\ Precedes(candidate, current)
@@ -181,6 +188,7 @@ Refreshes(candidate, current) ==
     /\ candidate.resource = current.resource
     /\ candidate.source = "dedicated"
     /\ current.source = "dedicated"
+    /\ candidate.sweep > current.sweep
     /\ candidate.observedAt > current.observedAt
 
 VARIABLES step, listing, detail, selected, outcome, tagDecision,
@@ -246,7 +254,7 @@ OmitDedicatedDetails ==
 
 FinishWithListing ==
     /\ step = 2
-    /\ (detailsOmitted \/ DedicatedObservedAt < ListingObservedAt)
+    /\ (detailsOmitted \/ ~Precedes(DedicatedObservation, Listing))
     /\ selected = Listing
     /\ returned' = Listing
     /\ published' = (ListingCoverage = "complete")
@@ -260,17 +268,30 @@ FinishWithListing ==
     /\ failureSignal' = IF ListingCoverage = "complete" THEN NoFailureSignal
                          ELSE Listing
     /\ step' = 9
-    /\ UNCHANGED <<listing, detail, selected, candidateEnvelope, restarted,
+    /\ UNCHANGED <<listing, detail, selected, candidateEnvelope,
+                    restarted, detailsOmitted>>
+
+ObserveOlderSweepTie ==
+    /\ step = 2
+    /\ detail = NoDedicated
+    /\ ~detailsOmitted
+    /\ DedicatedSweep < listing.sweep
+    /\ DedicatedObservedAt = ListingObservedAt
+    /\ detail' = DedicatedObservation
+    /\ selected' = Listing
+    /\ UNCHANGED <<step, listing, outcome, tagDecision, snapshotDecision,
+                    returned, published, stored, durableSnapshot, candidateEnvelope,
+                    storedEnvelope, durableEnvelope, failureSignal, restarted,
                     detailsOmitted>>
 
 ObserveDedicated ==
     /\ step = 2
     /\ ~detailsOmitted
-    /\ Prefer(Dedicated, selected)
-    /\ TagObservationValid(Dedicated)
+    /\ Prefer(DedicatedObservation, selected)
+    /\ TagObservationValid(DedicatedObservation)
     /\ candidateEnvelope' = DedicatedEnvelope
-    /\ detail' = Dedicated
-    /\ selected' = Dedicated
+    /\ detail' = DedicatedObservation
+    /\ selected' = DedicatedObservation
     /\ failureSignal' = IF DedicatedCoverage \in {"failed", "unobserved"}
                          \/ (DedicatedCoverage = "partial" /\ ListingCoverage # "complete")
                          THEN Dedicated
@@ -289,9 +310,9 @@ ObserveDedicated ==
 RejectResourceMismatch ==
     /\ step = 2
     /\ ~detailsOmitted
-    /\ Dedicated.present
-    /\ Dedicated.resource # Listing.resource
-    /\ detail' = Dedicated
+    /\ DedicatedObservation.present
+    /\ DedicatedObservation.resource # Listing.resource
+    /\ detail' = DedicatedObservation
     /\ selected' = Listing
     /\ outcome' = "rejected"
     /\ tagDecision' = "idle"
@@ -305,8 +326,8 @@ RejectResourceMismatch ==
 
 PublishDedicated ==
     /\ step = 3
-    /\ selected = Dedicated
-    /\ detail = Dedicated
+    /\ selected = DedicatedObservation
+    /\ detail = selected
     /\ TagDecisionCanPublish(selected)
     /\ tagDecision = "accepted"
     /\ EnvelopeAdmitted(candidateEnvelope)
@@ -324,8 +345,8 @@ PublishDedicated ==
 
 RejectInvalidEnvelope ==
     /\ step = 3
-    /\ selected = Dedicated
-    /\ detail = Dedicated
+    /\ selected = DedicatedObservation
+    /\ detail = selected
     /\ TagDecisionCanPublish(selected)
     /\ tagDecision = "accepted"
     /\ ~EnvelopeAdmitted(candidateEnvelope)
@@ -415,29 +436,8 @@ RejectObservedFailure ==
                     durableSnapshot, storedEnvelope, durableEnvelope,
                     restarted, detailsOmitted>>
 
-PublishCompleteEmpty ==
-    /\ step = 5
-    /\ failureSignal # NoFailureSignal
-    /\ EmptyDedicated.observedAt >= failureSignal.observedAt
-    /\ TagDecisionCanPublish(EmptyDedicated)
-    /\ EnvelopeAdmitted(SnapshotEnvelope)
-    /\ detail' = EmptyDedicated
-    /\ selected' = EmptyDedicated
-    /\ returned' = EmptyDedicated
-    /\ stored' = EmptyDedicated
-    /\ durableSnapshot' = EmptyDedicated
-    /\ candidateEnvelope' = SnapshotEnvelope
-    /\ storedEnvelope' = SnapshotEnvelope
-    /\ durableEnvelope' = SnapshotEnvelope
-    /\ tagDecision' = "accepted"
-    /\ snapshotDecision' = "published"
-    /\ outcome' = "complete"
-    /\ published' = TRUE
-    /\ step' = 6
-    /\ UNCHANGED <<listing, failureSignal, restarted, detailsOmitted>>
-
 Restart ==
-    /\ step = 6
+    /\ step = 4
     /\ durableSnapshot = EmptyDedicated
     /\ stored' = durableSnapshot
     /\ candidateEnvelope' = durableEnvelope
@@ -463,6 +463,7 @@ Next ==
     \/ OmitDedicatedDetails
     \/ FinishWithListing
     \/ ObserveDedicated
+    \/ ObserveOlderSweepTie
     \/ RejectResourceMismatch
     \/ PublishDedicated
     \/ RejectInvalidEnvelope
@@ -471,7 +472,6 @@ Next ==
     \/ RejectIncompletePartial
     \/ ObserveFailureCandidate
     \/ RejectObservedFailure
-    \/ PublishCompleteEmpty
     \/ Restart
     \/ Terminal
     \/ TerminalFailure
@@ -490,8 +490,7 @@ TypeOK ==
     /\ outcome \in {"idle", "collecting", "complete", "failed", "preserved", "rejected"}
     /\ tagDecision \in {"idle", "accepted", "preserved", "denied"}
     /\ snapshotDecision \in {"idle", "published", "rejected"}
-    /\ returned \in {NoObservation, Listing, Dedicated, FailedDedicated,
-                     EmptyDedicated}
+    /\ returned \in {NoObservation, Listing, Dedicated, FailedDedicated, EmptyDedicated}
     /\ published \in BOOLEAN
     /\ stored \in {NoListing, Prior, Listing, Dedicated, EmptyDedicated}
     /\ durableSnapshot \in {NoListing, Prior, Listing, Dedicated, EmptyDedicated}
@@ -537,25 +536,37 @@ OmissionDoesNotMeanEmpty ==
          /\ selected.tags = listing.tags
          /\ selected.coverage = listing.coverage)
 
+ListingAgeOrderRespectsSweep ==
+    (listing = Listing /\ detail = DedicatedObservation
+        /\ DedicatedSweep < listing.sweep
+        /\ DedicatedObservedAt = ListingObservedAt)
+        => selected = Listing
+
+OlderSweepEqualTimeRetainsListing ==
+    (listing = Listing /\ detail = DedicatedObservation
+        /\ DedicatedSweep # listing.sweep
+        /\ DedicatedObservedAt = ListingObservedAt)
+        => selected = Listing
+
 DedicatedSupersedesListing ==
-    /\ (selected = Dedicated =>
+    /\ ListingAgeOrderRespectsSweep
+    /\ OlderSweepEqualTimeRetainsListing
+     /\ (selected = DedicatedObservation =>
          /\ listing = Listing
-         /\ detail = Dedicated
+         /\ detail = DedicatedObservation
+         /\ selected.resource = listing.resource
          /\ selected.source = "dedicated"
          /\ SourceRank(selected.source) > SourceRank(listing.source)
-         /\ selected.observedAt >= listing.observedAt
-         /\ selected.sweep # listing.sweep
+         /\ (selected.observedAt > listing.observedAt
+             \/ SameSweep(selected, listing))
          /\ selected.tags = detail.tags
          /\ selected.coverage = detail.coverage)
     /\ (selected = FailedDedicated =>
          /\ detail = FailedDedicated
          /\ selected.source = "dedicated"
-         /\ selected.observedAt >= listing.observedAt
+         /\ (SameSweep(selected, listing)
+             \/ selected.observedAt > listing.observedAt)
          /\ SourceRank(selected.source) > SourceRank(listing.source))
-    /\ (selected = EmptyDedicated =>
-         /\ detail = EmptyDedicated
-         /\ selected.source = "dedicated"
-         /\ selected.resource = listing.resource)
 
 TagDecisionAndSnapshotEnvelopeSeparated ==
     /\ (snapshotDecision = "rejected" =>
@@ -609,8 +620,7 @@ FailureSignalSurvivesRecovery ==
             /\ failureSignal.resource = ResourceIdentity
             /\ (step = 5 /\ tagDecision = "denied" =>
                  /\ returned = failureSignal
-                 /\ returned.tags = failureSignal.tags)
-            /\ (step \in {6, 7} => failureSignal # NoFailureSignal)))
+                 /\ returned.tags = failureSignal.tags)))
 
 FreshFailureCandidateSelected ==
     step = 10 =>
@@ -618,6 +628,7 @@ FreshFailureCandidateSelected ==
         /\ selected = FailedDedicated
         /\ failureSignal = FailedDedicated
         /\ selected.source = "dedicated"
+        /\ selected.sweep > stored.sweep
         /\ selected.observedAt > stored.observedAt
         /\ returned = NoObservation
         /\ ~published
@@ -672,7 +683,8 @@ NoCompleteFallbackPartialRejection ==
         /\ ~published
 
 CompleteEmptyClearsPrior ==
-    step \in {6, 7} =>
+    (step \in {4, 7} /\ PriorAvailable /\ Prior.tags # {}
+        /\ DedicatedCoverage = "complete" /\ DedicatedTags = {}) =>
         /\ detail = EmptyDedicated
         /\ selected = EmptyDedicated
         /\ selected.coverage = "complete"
@@ -680,6 +692,8 @@ CompleteEmptyClearsPrior ==
         /\ returned = EmptyDedicated
         /\ stored = EmptyDedicated
         /\ stored.tags = {}
+        /\ durableSnapshot = EmptyDedicated
+        /\ published
         /\ listing.tags = {"listing"}
 
 EnvelopeRejectionWitness ==
@@ -715,7 +729,8 @@ DurabilityAndRestartParity ==
          /\ EnvelopeAdmitted(durableEnvelope))
     /\ (restarted =>
          /\ stored = durableSnapshot
-         /\ stored = EmptyDedicated
+         /\ stored = Dedicated
+         /\ stored.tags = {}
          /\ storedEnvelope = durableEnvelope
          /\ storedEnvelope = SnapshotEnvelope
          /\ EnvelopeAdmitted(storedEnvelope))
@@ -723,7 +738,7 @@ DurabilityAndRestartParity ==
 ListingFallback ==
     step = 9 =>
         /\ (detailsOmitted => detail = NoDedicated)
-        /\ (detailsOmitted \/ detail.observedAt < listing.observedAt)
+        /\ (detailsOmitted \/ ~Precedes(DedicatedObservation, listing))
         /\ selected = Listing
         /\ returned = Listing
         /\ published = (ListingCoverage = "complete")
@@ -781,7 +796,6 @@ FreshFailureWitness ==
     /\ failureSignal.tags = FailedTags
     /\ returned = FailedDedicated
     /\ returned.tags = FailedTags
-    /\ FailedTags # {}
 FailureRetentionWitness == FreshFailureWitness
 
 FailureTagsRetained ==
@@ -834,15 +848,14 @@ EdgeWitness ==
     /\ tagDecision = "accepted"
     /\ snapshotDecision = "published"
     /\ outcome = "complete"
-    /\ detail = EmptyDedicated
-    /\ selected = EmptyDedicated
+    /\ detail = DedicatedObservation
+    /\ selected = DedicatedObservation
     /\ selected.tags = {}
-    /\ returned = EmptyDedicated
-    /\ stored = EmptyDedicated
-    /\ durableSnapshot = EmptyDedicated
+    /\ returned = DedicatedObservation
+    /\ stored = DedicatedObservation
+    /\ durableSnapshot = DedicatedObservation
     /\ storedEnvelope = SnapshotEnvelope
     /\ durableEnvelope = storedEnvelope
-    /\ failureSignal # NoFailureSignal
 
 OmissionWitness ==
     /\ step = 9
@@ -868,6 +881,88 @@ NotReachedHappy == ~HappyWitness
 NotReachedFailure == ~FailureWitness
 NotReachedEdgeOutcome == ~EdgeWitness
 NotReachedPartialPreservation == ~PartialPreservationWitness
+SameSweepTieWitness ==
+    /\ step = 4
+    /\ DedicatedCoverage = "complete"
+    /\ listing = Listing
+    /\ detail = DedicatedObservation
+    /\ DedicatedSweep = listing.sweep
+    /\ DedicatedObservedAt = ListingObservedAt
+    /\ selected = DedicatedObservation
+    /\ selected.sweep = listing.sweep
+    /\ selected.observedAt = listing.observedAt
+    /\ published
+    /\ returned = DedicatedObservation
+    /\ stored = DedicatedObservation
+    /\ stored.tags = DedicatedTags
+    /\ snapshotDecision = "published"
+    /\ tagDecision = "accepted"
+    /\ EnvelopeAdmitted(storedEnvelope)
+
+CrossSweepFreshnessWitness ==
+    /\ HappyWitness
+    /\ DedicatedSweep > listing.sweep
+    /\ DedicatedObservedAt > ListingObservedAt
+
+EmptyCompletePublishedWitness ==
+    /\ PriorAvailable
+    /\ Prior.tags # {}
+    /\ DedicatedCoverage = "complete"
+    /\ DedicatedTags = {}
+    /\ step = 4
+    /\ detail = DedicatedObservation
+    /\ selected = DedicatedObservation
+    /\ selected.tags = {}
+    /\ tagDecision = "accepted"
+    /\ snapshotDecision = "published"
+    /\ returned = DedicatedObservation
+    /\ stored = DedicatedObservation
+    /\ stored.tags = {}
+    /\ durableSnapshot = DedicatedObservation
+    /\ published
+
+NotReachedEmptyCompletePublication == ~EmptyCompletePublishedWitness
+NotReachedSameSweepTie == ~SameSweepTieWitness
+
+SameSweepEarlierTimeWitness ==
+    /\ step = 4
+    /\ DedicatedCoverage = "complete"
+    /\ listing = Listing
+    /\ detail = DedicatedObservation
+    /\ DedicatedSweep = listing.sweep
+    /\ DedicatedObservedAt < ListingObservedAt
+    /\ selected = DedicatedObservation
+    /\ selected.sweep = listing.sweep
+    /\ selected.observedAt = DedicatedObservedAt
+    /\ published
+    /\ returned = DedicatedObservation
+    /\ stored = DedicatedObservation
+    /\ stored.tags = DedicatedTags
+    /\ snapshotDecision = "published"
+
+NotReachedSameSweepEarlierTime == ~SameSweepEarlierTimeWitness
+
+OlderSweepEqualTimeWitness ==
+    /\ step = 9
+    /\ detail = DedicatedObservation
+    /\ ~detailsOmitted
+    /\ DedicatedSweep < listing.sweep
+    /\ DedicatedObservedAt = ListingObservedAt
+    /\ selected = Listing
+    /\ returned = Listing
+    /\ published
+    /\ tagDecision = "accepted"
+    /\ listing.coverage = "complete"
+    /\ listing.tags = {"listing"}
+    /\ stored = Listing
+    /\ stored.tags = listing.tags
+    /\ durableSnapshot = Listing
+    /\ snapshotDecision = "published"
+    /\ storedEnvelope = SnapshotEnvelope
+    /\ durableEnvelope = storedEnvelope
+
+NotReachedOlderSweepEqualTime == ~OlderSweepEqualTimeWitness
+NotReachedCrossSweepFreshness == ~CrossSweepFreshnessWitness
 NotReachedEqualTags == ~(HappyWitness /\ selected.tags = listing.tags /\ stored.source = "dedicated")
 NotReachedUnobserved == ~(FailureWitness /\ selected = Dedicated /\ selected.coverage = "unobserved")
 NotReachedStale == ~(step = 9 /\ ~detailsOmitted /\ published /\ stored = Listing)
@@ -896,5 +991,6 @@ Safety ==
     /\ DurabilityAndRestartParity
     /\ ListingFallback
     /\ ResourceMismatchRejected
+    /\ OlderSweepEqualTimeRetainsListing
     /\ FailureTagsRetained
 ====
