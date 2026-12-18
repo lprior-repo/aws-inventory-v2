@@ -1,15 +1,9 @@
 use super::{LambdaExposureStatus, LambdaMilestone};
 use inventory_core::inventory::ResourceKey;
 
-#[cfg(inventory_verus)]
-use vstd::prelude::*;
+mod pure;
 
-#[cfg_attr(flux, flux::sig(fn(left: &str, right: &str) -> bool[left == right]))]
-#[cfg_attr(inventory_verus, verus_verify)]
-#[cfg_attr(inventory_verus, verus_spec(result => ensures result == (left@ == right@)))]
-pub(super) fn same_runtime(left: &str, right: &str) -> bool {
-    left == right
-}
+pub(super) use pure::{horizon_end, milestone_exposes_runtime, same_runtime};
 
 #[cfg_attr(flux, flux::sig(fn(left: &str, right: &str) -> bool[left == right]))]
 #[cfg_attr(inventory_verus, verus_verify)]
@@ -225,17 +219,20 @@ pub(super) fn valid_lambda_identity(function: &ResourceKey, reported_name: &str)
 
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures
-    result == (functions <= super::MAX_LAMBDA_EXPOSURE_INPUT_ENTRIES
-        && calendar <= super::MAX_LAMBDA_EXPOSURE_INPUT_ENTRIES
-        && (functions == 0
-            || calendar <= super::MAX_LAMBDA_EXPOSURE_COMPARISONS / functions)),
+    result == pure::spec_inputs_within_limits(
+        functions as int,
+        calendar as int,
+        super::MAX_LAMBDA_EXPOSURE_INPUT_ENTRIES as int,
+        super::MAX_LAMBDA_EXPOSURE_COMPARISONS as int,
+    ),
 ))]
 pub(super) fn inputs_within_limits(functions: usize, calendar: usize) -> bool {
-    functions <= super::MAX_LAMBDA_EXPOSURE_INPUT_ENTRIES
-        && calendar <= super::MAX_LAMBDA_EXPOSURE_INPUT_ENTRIES
-        && functions
-            .checked_mul(calendar)
-            .is_some_and(|pairs| pairs <= super::MAX_LAMBDA_EXPOSURE_COMPARISONS)
+    pure::inputs_within_limits(
+        functions,
+        calendar,
+        super::MAX_LAMBDA_EXPOSURE_INPUT_ENTRIES,
+        super::MAX_LAMBDA_EXPOSURE_COMPARISONS,
+    )
 }
 
 #[cfg_attr(inventory_verus, verus_verify)]
@@ -318,52 +315,6 @@ pub(super) fn exposure_for_milestone<'a>(
     }
 }
 
-#[cfg_attr(flux, flux::sig(fn(
-    runtime_matches: bool,
-    as_of: i64,
-    milestone_date: i64,
-    horizon_end: i64,
-) -> bool[runtime_matches && as_of <= milestone_date && milestone_date <= horizon_end]))]
-#[cfg_attr(inventory_verus, verus_verify)]
-#[cfg_attr(inventory_verus, verus_spec(result => ensures
-    result == (runtime_matches && as_of <= milestone_date && milestone_date <= horizon_end),
-))]
-pub(super) fn milestone_exposes_runtime(
-    runtime_matches: bool,
-    as_of: i64,
-    milestone_date: i64,
-    horizon_end: i64,
-) -> bool {
-    runtime_matches && date_within_horizon(as_of, milestone_date, horizon_end)
-}
-
-#[cfg_attr(inventory_verus, verus_verify)]
-#[cfg_attr(inventory_verus, verus_spec(result => ensures
-    result as int == as_of_julian as int + horizon_days as int,
-))]
-#[cfg_attr(flux, flux::sig(fn(
-    as_of_julian: i32,
-    horizon_days: u16,
-) -> i64[as_of_julian + horizon_days]))]
-pub(super) fn horizon_end(as_of_julian: i32, horizon_days: u16) -> i64 {
-    i64::from(as_of_julian).saturating_add(i64::from(horizon_days))
-}
-
-#[cfg_attr(
-    flux,
-    flux::sig(fn(
-        as_of: i64,
-        date: i64,
-        horizon_end: i64,
-    ) -> bool[as_of <= date && date <= horizon_end])
-)]
-#[cfg_attr(inventory_verus, verus_verify)]
-#[cfg_attr(inventory_verus, verus_spec(result => ensures
-    result == (as_of <= date && date <= horizon_end),
-))]
-pub(super) fn date_within_horizon(as_of: i64, date: i64, horizon_end: i64) -> bool {
-    as_of <= date && date <= horizon_end
-}
 
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(flux, flux::sig(fn(
@@ -380,12 +331,10 @@ pub(super) fn date_within_horizon(as_of: i64, date: i64, horizon_end: i64) -> bo
     },
 ))]
 pub(super) fn report_status(coverage_complete: bool, has_unknowns: bool) -> LambdaExposureStatus {
-    if has_unknowns {
-        LambdaExposureStatus::Unknown
-    } else if coverage_complete {
-        LambdaExposureStatus::Complete
-    } else {
-        LambdaExposureStatus::Incomplete
+    match pure::report_status_code(coverage_complete, has_unknowns) {
+        2 => LambdaExposureStatus::Unknown,
+        0 => LambdaExposureStatus::Complete,
+        _ => LambdaExposureStatus::Incomplete,
     }
 }
 
@@ -397,136 +346,9 @@ pub(super) fn report_status(coverage_complete: bool, has_unknowns: bool) -> Lamb
     result == (status == LambdaExposureStatus::Complete && no_exposures),
 ))]
 pub(super) fn absence_asserted(status: LambdaExposureStatus, no_exposures: bool) -> bool {
-    status == LambdaExposureStatus::Complete && no_exposures
-}
-
-#[cfg(inventory_verus)]
-verus! {
-    proof fn lambda_identity_accepts_function_name_and_qualified_arn() {
-        assert(lambda_identity_matches(
-            "AWS::Lambda::Function",
-            "123456789012",
-            "us-west-2",
-            "payments",
-            "payments",
-        ));
-        assert(lambda_identity_matches(
-            "aws:lambda:function",
-            "123456789012",
-            "us-gov-west-1",
-            "arn:aws-us-gov:lambda:us-gov-west-1:123456789012:function:payments:42",
-            "payments",
-        ));
-    }
-
-    proof fn lambda_identity_rejects_mismatched_context_and_name() {
-        assert(!lambda_identity_matches(
-            "AWS::S3::Bucket",
-            "123456789012",
-            "us-west-2",
-            "payments",
-            "payments",
-        ));
-        assert(!lambda_identity_matches(
-            "AWS::Lambda::Function",
-            "123456789012",
-            "us-west-2",
-            "arn:aws:lambda:us-east-1:123456789012:function:payments",
-            "payments",
-        ));
-        assert(!lambda_identity_matches(
-            "AWS::Lambda::Function",
-            "123456789012",
-            "us-west-2",
-            "arn:aws:lambda:us-west-2:999999999999:function:payments",
-            "payments",
-        ));
-        assert(!lambda_identity_matches(
-            "AWS::Lambda::Function",
-            "123456789012",
-            "us-west-2",
-            "arn:aws:lambda:us-west-2:123456789012:function:payments:42",
-            "worker",
-        ));
-        assert(!lambda_identity_matches(
-            "AWS::Lambda::Function",
-            "123456789012",
-            "us-west-2",
-            "arn:aws:lambda:us-west-2:123456789012:function:payments:42",
-            "worker",
-        ));
-        assert(lambda_identity_matches(
-            "AWS::Lambda::Function",
-            "123456789012",
-            "us-west-2",
-            "arn:aws:lambda:us-west-2:123456789012:function:payments:42",
-            "payments",
-        ));
-        assert(lambda_identity_matches(
-            "AWS::Lambda::Function",
-            "123456789012",
-            "us-west-2",
-            "arn:aws:lambda:us-west-2:123456789012:function:payments:42",
-            "payments",
-        ));
-        assert(!lambda_identity_matches(
-            "AWS::Lambda::Function",
-            "123456789012",
-            "global",
-            "payments",
-            "payments",
-        ));
-        assert(!lambda_identity_matches(
-            "AWS::Lambda::Function",
-            "123456789012",
-            "us-west-2",
-            "arn:aws-cn:lambda:cn-north-1:123456789012:function:payments",
-            "payments",
-        ));
-    }
-
-    proof fn assessment_date_is_inclusive_and_end_is_inclusive() {
-        assert(date_within_horizon(100, 100, 100));
-        assert(date_within_horizon(100, 101, 101));
-        assert(!date_within_horizon(100, 102, 101));
-    }
-
-    proof fn matching_runtime_with_dated_milestone_inside_horizon_exposes() {
-        assert(milestone_exposes_runtime(true, 2_465_000, 2_465_001, 2_465_001));
-    }
-
-    proof fn different_runtime_never_exposes() {
-        assert(!milestone_exposes_runtime(false, 2_465_000, 2_465_001, 2_465_001));
-    }
-
-    proof fn milestone_after_horizon_never_exposes() {
-        assert(!milestone_exposes_runtime(true, 2_465_000, 2_465_002, 2_465_001));
-    }
-
-
-    proof fn full_horizon_does_not_overflow_signed_julian_days(as_of_julian: i32) {
-        let end = horizon_end(as_of_julian, u16::MAX);
-        assert(end as int == as_of_julian as int + u16::MAX as int);
-        assert(end <= i64::MAX);
-        assert(end >= i64::MIN);
-    }
-
-    proof fn one_day_horizon_includes_adjacent_milestone(as_of_julian: i32) {
-        let as_of = as_of_julian as i64;
-        let milestone_date = as_of + 1;
-        let end = horizon_end(as_of_julian, 1);
-        assert(end as int == as_of_julian as int + 1);
-        assert(milestone_exposes_runtime(true, as_of, milestone_date, end));
-    }
-
-    proof fn incomplete_coverage_cannot_assert_absence() {
-        let status = report_status(false, false);
-        assert(!absence_asserted(status, true));
-    }
-
-    proof fn unknown_lifecycle_cannot_assert_absence() {
-        let status = report_status(true, true);
-        assert(status == LambdaExposureStatus::Unknown);
-        assert(!absence_asserted(status, true));
-    }
+    pure::absence_asserted(
+        status == LambdaExposureStatus::Complete,
+        status == LambdaExposureStatus::Unknown,
+        no_exposures,
+    )
 }

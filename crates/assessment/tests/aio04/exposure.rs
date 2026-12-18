@@ -100,6 +100,44 @@ fn one_day_dated_deprecation_names_function_and_replays_exactly()
 }
 
 #[test]
+fn wide_horizon_includes_leap_day_and_excludes_the_following_day()
+-> Result<(), Box<dyn std::error::Error>> {
+    let function = key("queue-worker");
+    let runtime = RuntimeId::parse("nodejs22.x")?;
+    let functions = [function_use(&function, "queue-worker", &runtime)];
+    let calendar = [
+        milestone("nodejs22.x", MilestoneKind::Deprecation, "2032-02-29", "leap-day")?,
+        milestone("nodejs22.x", MilestoneKind::Block, "2032-03-01", "next-day")?,
+    ];
+    let assess = |days| {
+        assess_lambda_exposure(
+            &functions,
+            &calendar,
+            date(2031, Month::April, 4),
+            days,
+            ScopeOutcome::Complete,
+        )
+    };
+    let before = assess(330)?;
+    assert!(before.exposures.is_empty() && before.absence_asserted);
+    let inclusive = assess(331)?;
+    assert_eq!(inclusive.status, LambdaExposureStatus::Complete);
+    assert!(matches!(
+        inclusive.exposures.as_slice(),
+        [row] if row.function == &function
+            && row.milestone_date == date(2032, Month::February, 29)
+            && row.milestone_source_id == "leap-day"
+    ));
+    let after = assess(332)?;
+    assert!(matches!(
+        after.exposures.as_slice(),
+        [first, second] if first.milestone_source_id == "leap-day"
+            && second.milestone_source_id == "next-day"
+    ));
+    Ok(())
+}
+
+#[test]
 fn rejects_unrelated_resources_and_false_function_bindings_then_recovers()
 -> Result<(), Box<dyn std::error::Error>> {
     let function = key("orders-handler");

@@ -1,5 +1,5 @@
 ---- MODULE AssessmentAio04 ----
-EXTENDS Naturals, Sequences, FiniteSets
+EXTENDS Integers, Sequences, FiniteSets
 
 CONSTANT Scenario
 ASSUME Scenario \in {"happy", "failure", "edge"}
@@ -10,9 +10,9 @@ FunctionPayments ==
 FunctionWorker ==
     [functionId |-> "arn:aws:lambda:us-west-2:123456789012:function:queue-worker",
      functionName |-> "queue-worker", runtime |-> "nodejs22.x"]
-FunctionUnknown ==
+FunctionUnmatchedRuntime ==
     [functionId |-> "arn:aws:lambda:us-west-2:123456789012:function:unmatched-runtime",
-     functionName |-> "unmatched-runtime", runtime |-> "runtime.unknown"]
+     functionName |-> "unmatched-runtime", runtime |-> "ruby4.0"]
 
 AssessmentDate == "2031-04-04"
 HorizonEnd == "2032-02-29"
@@ -20,12 +20,15 @@ PythonDeprecationDate == "2031-04-05"
 PythonBlockDate == "2032-03-01"
 WorkerDeprecationDate == "2032-02-29"
 WorkerBlockDate == "2032-03-01"
-DateValues == {AssessmentDate, PythonDeprecationDate, HorizonEnd, PythonBlockDate}
-DateRank(date) ==
-    CASE date = AssessmentDate -> 1
-      [] date = PythonDeprecationDate -> 2
-      [] date = HorizonEnd -> 3
-      [] date = PythonBlockDate -> 4
+AssessmentJulian == 2462961
+MaxU16 == 65535
+DateOffset(date) ==
+    CASE date = AssessmentDate -> 0
+      [] date = PythonDeprecationDate -> 1
+      [] date = HorizonEnd -> 331
+      [] date = PythonBlockDate -> 332
+JulianDate(date) == AssessmentJulian + DateOffset(date)
+HorizonJulian(input) == input.asOfJulian + input.horizonDays
 
 PythonDeprecation ==
     [runtime |-> "python3.13", kind |-> "Deprecation",
@@ -51,26 +54,26 @@ WorkerOutsideHorizon ==
 HappyInput ==
     [functions |-> <<FunctionPayments, FunctionWorker>>,
      lifecycle |-> LifecycleRows, coverage |-> "complete",
-     horizonValid |-> TRUE]
+     asOfJulian |-> AssessmentJulian, horizonDays |-> 331]
 FailureInput ==
-    [functions |-> <<FunctionPayments, FunctionUnknown>>,
+    [functions |-> <<FunctionPayments, FunctionUnmatchedRuntime>>,
      lifecycle |-> LifecycleRows, coverage |-> "complete",
-     horizonValid |-> TRUE]
+     asOfJulian |-> AssessmentJulian, horizonDays |-> 331]
 EdgeInput ==
     [functions |-> <<FunctionWorker>>,
      lifecycle |-> <<WorkerOutsideHorizon>>, coverage |-> "partial",
-     horizonValid |-> TRUE]
-OverflowInput ==
-    [functions |-> <<FunctionPayments>>,
-     lifecycle |-> LifecycleRows, coverage |-> "complete",
-     horizonValid |-> FALSE]
-NoInput == [functions |-> <<>>, lifecycle |-> <<>>, coverage |-> "none",
-            horizonValid |-> TRUE]
-Inputs == {HappyInput, FailureInput, EdgeInput, OverflowInput}
+     asOfJulian |-> AssessmentJulian, horizonDays |-> 331]
+HorizonBoundaryInput ==
+    [functions |-> <<FunctionWorker>>,
+     lifecycle |-> <<WorkerDeprecation>>, coverage |-> "complete",
+     asOfJulian |-> AssessmentJulian, horizonDays |-> 331]
+NoInput ==
+    [functions |-> <<>>, lifecycle |-> <<>>, coverage |-> "none",
+     asOfJulian |-> AssessmentJulian, horizonDays |-> 0]
+Inputs == {HappyInput, FailureInput, EdgeInput, HorizonBoundaryInput}
 
 NoDecision == [status |-> "none", coverage |-> "none", exposures |-> {},
-               unknowns |-> {}, absenceAsserted |-> FALSE,
-               horizonError |-> FALSE]
+               unknowns |-> {}, absenceAsserted |-> FALSE]
 NoPublication == NoDecision
 
 ExposureRecord(function, milestone) ==
@@ -86,16 +89,27 @@ UnknownLifecycleRecord(function) ==
      runtime |-> function.runtime,
      lifecycleState |-> "unknown"]
 
+SeqSet(sequence) == {sequence[index] : index \in DOMAIN sequence}
+WorkerExposure == ExposureRecord(FunctionWorker, WorkerDeprecation)
+AssessmentStartExposure == ExposureRecord(FunctionPayments, PythonAssessmentDay)
+PythonAssessmentExposure == AssessmentStartExposure
+PythonBlockExposure == ExposureRecord(FunctionPayments, PythonBlock)
+WorkerBlockExposure == ExposureRecord(FunctionWorker, WorkerBlock)
+PaymentExposure == ExposureRecord(FunctionPayments, PythonDeprecation)
+HorizonBoundaryExposure == WorkerExposure
+
 MatchingMilestones(function, milestones) ==
     {milestone \in SeqSet(milestones) : milestone.runtime = function.runtime}
-WithinHorizon(milestone) ==
-    DateRank(AssessmentDate) <= DateRank(milestone.date)
-        /\ DateRank(milestone.date) <= DateRank(HorizonEnd)
-ExposureSetForFunction(function, milestones) ==
+WithinHorizon(input, milestone) ==
+    /\ input.asOfJulian <= JulianDate(milestone.date)
+    /\ JulianDate(milestone.date) <= HorizonJulian(input)
+ExposureSetForFunction(function, milestones, input) ==
     {ExposureRecord(function, milestone) :
-        milestone \in {row \in MatchingMilestones(function, milestones) : WithinHorizon(row)}}
-ExposuresFor(functions, milestones) ==
-    UNION {ExposureSetForFunction(function, milestones) : function \in SeqSet(functions)}
+        milestone \in {row \in MatchingMilestones(function, milestones) :
+            WithinHorizon(input, row)}}
+ExposuresFor(functions, milestones, input) ==
+    UNION {ExposureSetForFunction(function, milestones, input) :
+        function \in SeqSet(functions)}
 UnknownsFor(functions, milestones) ==
     UNION {IF MatchingMilestones(function, milestones) = {}
            THEN {UnknownLifecycleRecord(function)} ELSE {}
@@ -103,30 +117,28 @@ UnknownsFor(functions, milestones) ==
 
 Assess(input) ==
     LET unknowns == UnknownsFor(input.functions, input.lifecycle)
-        status == IF ~input.horizonValid THEN "unknown"
-                  ELSE IF unknowns # {} THEN "unknown"
+        status == IF unknowns # {} THEN "unknown"
                   ELSE IF input.coverage = "complete" THEN "complete"
                   ELSE "incomplete"
-        exposures == IF input.horizonValid /\ unknowns = {}
-                     THEN ExposuresFor(input.functions, input.lifecycle) ELSE {}
+        exposures == IF unknowns = {}
+                     THEN ExposuresFor(input.functions, input.lifecycle, input) ELSE {}
     IN [status |-> status,
         coverage |-> input.coverage,
         exposures |-> exposures,
         unknowns |-> unknowns,
-        absenceAsserted |-> status = "complete" /\ exposures = {},
-        horizonError |-> ~input.horizonValid]
+        absenceAsserted |-> status = "complete" /\ exposures = {}]
 
 HappyResult == Assess(HappyInput)
 FailureResult == Assess(FailureInput)
 EdgeResult == Assess(EdgeInput)
-OverflowResult == Assess(OverflowInput)
+HorizonBoundaryResult == Assess(HorizonBoundaryInput)
 
 VARIABLES phase, requestNo, selectedInput, decision, publication,
           firstDecision, firstPublication, secondDecision, secondPublication,
-          horizonOverflowObserved
+          horizonBoundaryObserved
 vars == <<phase, requestNo, selectedInput, decision, publication,
           firstDecision, firstPublication, secondDecision, secondPublication,
-          horizonOverflowObserved>>
+          horizonBoundaryObserved>>
 
 Init ==
     /\ phase = "ready"
@@ -138,7 +150,7 @@ Init ==
     /\ firstPublication = NoPublication
     /\ secondDecision = NoDecision
     /\ secondPublication = NoPublication
-    /\ horizonOverflowObserved = FALSE
+    /\ horizonBoundaryObserved = FALSE
 
 InputFor(scenario, request) ==
     IF request = 1
@@ -154,7 +166,7 @@ SubmitFirst ==
     /\ decision' = NoDecision
     /\ publication' = NoPublication
     /\ UNCHANGED <<firstDecision, firstPublication, secondDecision, secondPublication,
-                    horizonOverflowObserved>>
+                    horizonBoundaryObserved>>
 
 SubmitRepeat ==
     /\ Scenario = "happy"
@@ -168,7 +180,7 @@ SubmitRepeat ==
     /\ decision' = NoDecision
     /\ publication' = NoPublication
     /\ UNCHANGED <<firstDecision, firstPublication, secondDecision, secondPublication,
-                    horizonOverflowObserved>>
+                    horizonBoundaryObserved>>
 
 SubmitFailure ==
     /\ Scenario = "failure"
@@ -182,43 +194,43 @@ SubmitFailure ==
     /\ decision' = NoDecision
     /\ publication' = NoPublication
     /\ UNCHANGED <<firstDecision, firstPublication, secondDecision, secondPublication,
-                    horizonOverflowObserved>>
+                    horizonBoundaryObserved>>
 
-OverflowReady ==
+BoundaryReady ==
     IF Scenario = "happy"
     THEN phase = "complete" /\ requestNo = 2
          /\ decision = HappyResult /\ publication = HappyResult
     ELSE phase = "incomplete" /\ requestNo = 1
          /\ decision = EdgeResult /\ publication = EdgeResult
 
-SubmitOverflow ==
+SubmitBoundary ==
     /\ Scenario \in {"happy", "edge"}
-    /\ OverflowReady
+    /\ BoundaryReady
     /\ requestNo' = requestNo + 1
-    /\ selectedInput' = OverflowInput
+    /\ selectedInput' = HorizonBoundaryInput
     /\ phase' = "evaluating"
     /\ decision' = NoDecision
     /\ publication' = NoPublication
     /\ UNCHANGED <<firstDecision, firstPublication, secondDecision, secondPublication,
-                    horizonOverflowObserved>>
+                    horizonBoundaryObserved>>
 
 RecoveryReady ==
-    IF Scenario \in {"edge", "failure"}
-    THEN requestNo = 2
-    ELSE requestNo = 3
+    IF Scenario = "happy" THEN requestNo = 3 ELSE requestNo = 2
 
 SubmitRecovery ==
-    /\ phase = "unknown"
     /\ RecoveryReady
-    /\ (Scenario = "failure" => decision = FailureResult)
-    /\ (Scenario # "failure" => decision = OverflowResult)
-    /\ publication = NoPublication
+    /\ (Scenario = "failure" =>
+         phase = "unknown" /\ decision = FailureResult /\ publication = NoPublication)
+    /\ (Scenario \in {"happy", "edge"} =>
+         phase = "complete" /\ decision = HorizonBoundaryResult
+             /\ publication = HorizonBoundaryResult)
     /\ requestNo' = requestNo + 1
     /\ selectedInput' = HappyInput
     /\ phase' = "evaluating"
     /\ decision' = NoDecision
     /\ publication' = NoPublication
-    /\ UNCHANGED <<firstDecision, firstPublication, secondDecision, secondPublication>>
+    /\ UNCHANGED <<firstDecision, firstPublication, secondDecision, secondPublication,
+                    horizonBoundaryObserved>>
 
 Evaluate ==
     /\ phase = "evaluating"
@@ -232,32 +244,34 @@ Evaluate ==
     /\ firstPublication' =
           IF requestNo = 1 /\ Assess(selectedInput).status # "unknown"
           THEN Assess(selectedInput) ELSE firstPublication
-    /\ secondDecision' =
-          IF requestNo = 2 THEN Assess(selectedInput) ELSE secondDecision
+    /\ secondDecision' = IF requestNo = 2 THEN Assess(selectedInput) ELSE secondDecision
     /\ secondPublication' =
           IF requestNo = 2 /\ Assess(selectedInput).status # "unknown"
           THEN Assess(selectedInput)
           ELSE IF requestNo = 2 THEN NoPublication ELSE secondPublication
-    /\ horizonOverflowObserved' =
-          horizonOverflowObserved \/ ~selectedInput.horizonValid
+    /\ horizonBoundaryObserved' =
+          (horizonBoundaryObserved \/ selectedInput = HorizonBoundaryInput)
     /\ UNCHANGED <<requestNo, selectedInput>>
 
-Next == SubmitFirst \/ SubmitRepeat \/ SubmitFailure \/ SubmitOverflow \/ SubmitRecovery \/ Evaluate
+Next == SubmitFirst \/ SubmitRepeat \/ SubmitFailure \/ SubmitBoundary \/ SubmitRecovery \/ Evaluate
 Spec == Init /\ [][Next]_vars
 
-ResultSet == {NoDecision, HappyResult, FailureResult, EdgeResult, OverflowResult}
+ResultSet == {NoDecision, HappyResult, FailureResult, EdgeResult, HorizonBoundaryResult}
 TypeOK ==
     /\ Scenario \in {"happy", "failure", "edge"}
     /\ phase \in {"ready", "evaluating", "complete", "incomplete", "unknown"}
     /\ requestNo \in 0..4
     /\ selectedInput \in Inputs \cup {NoInput}
+    /\ \A input \in Inputs \cup {NoInput}:
+        /\ input.asOfJulian = AssessmentJulian
+        /\ input.horizonDays \in 0..MaxU16
     /\ decision \in ResultSet
     /\ publication \in ResultSet
     /\ firstDecision \in ResultSet
     /\ firstPublication \in ResultSet
     /\ secondDecision \in ResultSet
     /\ secondPublication \in ResultSet
-    /\ horizonOverflowObserved \in BOOLEAN
+    /\ horizonBoundaryObserved \in BOOLEAN
 
 PhaseResultConsistency ==
     /\ (phase = "ready" => decision = NoDecision /\ publication = NoPublication)
@@ -277,43 +291,33 @@ ExposureIdentityAndMilestoneRetained ==
         \E function \in SeqSet(selectedInput.functions), milestone \in SeqSet(selectedInput.lifecycle):
             /\ exposure = ExposureRecord(function, milestone)
             /\ function.runtime = milestone.runtime
-            /\ WithinHorizon(milestone)
+            /\ WithinHorizon(selectedInput, milestone)
 OnlyDatedMilestonesWithinHorizon ==
     \A exposure \in decision.exposures:
-        /\ DateRank(AssessmentDate) <= DateRank(exposure.milestoneDate)
-        /\ DateRank(exposure.milestoneDate) <= DateRank(HorizonEnd)
+        /\ selectedInput.asOfJulian <= JulianDate(exposure.milestoneDate)
+        /\ JulianDate(exposure.milestoneDate) <= HorizonJulian(selectedInput)
 AllEligiblePairsAreExposed ==
     /\ phase \in {"complete", "incomplete"}
     /\ decision.status # "unknown"
-    /\ ~decision.horizonError
-    => decision.exposures = ExposuresFor(selectedInput.functions, selectedInput.lifecycle)
-HorizonOverflowIsIndeterminate ==
-    decision.horizonError =>
-        /\ selectedInput = OverflowInput
-        /\ decision.status = "unknown"
-        /\ decision.exposures = {}
-        /\ decision.absenceAsserted = FALSE
-        /\ publication = NoPublication
-
+    => decision.exposures = ExposuresFor(selectedInput.functions,
+                                         selectedInput.lifecycle, selectedInput)
+HorizonBoundaryPublishesExactMilestone ==
+    selectedInput = HorizonBoundaryInput /\ phase = "complete" =>
+        /\ HorizonJulian(selectedInput) = JulianDate(WorkerDeprecationDate)
+        /\ decision.exposures = {WorkerExposure}
+        /\ publication = decision
 HorizonRecoveryPreservesCandidateExposure ==
-    horizonOverflowObserved /\ phase = "complete" /\ selectedInput = HappyInput =>
+    horizonBoundaryObserved /\ phase = "complete" /\ selectedInput = HappyInput =>
         /\ decision = HappyResult
         /\ publication = HappyResult
         /\ decision.exposures = {AssessmentStartExposure, PaymentExposure, WorkerExposure}
         /\ decision.absenceAsserted = FALSE
-
 UnknownLifecycleIsNotSuccessful ==
     decision.status = "unknown" =>
-        /\ (decision.unknowns # {} \/ decision.horizonError)
+        /\ decision.unknowns # {}
         /\ decision.exposures = {}
         /\ decision.absenceAsserted = FALSE
         /\ publication = NoPublication
-    /\ (decision.horizonError =>
-           /\ selectedInput = OverflowInput
-           /\ decision.status = "unknown"
-           /\ decision.exposures = {}
-           /\ decision.absenceAsserted = FALSE
-           /\ publication = NoPublication)
     /\ \A unknown \in decision.unknowns: unknown.lifecycleState = "unknown"
 NoMissingLifecyclePresentedAsNegative ==
     phase \in {"complete", "incomplete", "unknown"} =>
@@ -329,7 +333,7 @@ AbsenceRequiresCompleteCoverage ==
         /\ decision.exposures = {}
         /\ decision.unknowns = {}
 PartialCoverageDoesNotAssertAbsence ==
-    decision.coverage = "partial" =>
+    /\ decision.coverage = "partial" =>
         /\ decision.status \in {"incomplete", "unknown"}
         /\ decision.absenceAsserted = FALSE
     /\ phase = "incomplete" => decision.coverage = "partial"
@@ -341,12 +345,6 @@ HorizonPlusOneIsExcluded ==
     decision = HappyResult =>
         /\ PythonBlockExposure \notin decision.exposures
         /\ WorkerBlockExposure \notin decision.exposures
-WorkerExposure == ExposureRecord(FunctionWorker, WorkerDeprecation)
-AssessmentStartExposure == ExposureRecord(FunctionPayments, PythonAssessmentDay)
-PythonAssessmentExposure == AssessmentStartExposure
-PythonBlockExposure == ExposureRecord(FunctionPayments, PythonBlock)
-WorkerBlockExposure == ExposureRecord(FunctionWorker, WorkerBlock)
-PaymentExposure == ExposureRecord(FunctionPayments, PythonDeprecation)
 ExactHappyExposures ==
     decision = HappyResult =>
         decision.exposures = {AssessmentStartExposure, PaymentExposure, WorkerExposure}
@@ -356,7 +354,7 @@ FailureAfterSuccessClearsPublication ==
         /\ firstPublication = HappyResult
         /\ decision = FailureResult
         /\ publication = NoPublication
-        /\ decision.unknowns = {UnknownLifecycleRecord(FunctionUnknown)}
+        /\ decision.unknowns = {UnknownLifecycleRecord(FunctionUnmatchedRuntime)}
         /\ decision.exposures = {}
 FailureRecoveryPreservesExposure ==
     Scenario = "failure" /\ phase = "complete" /\ requestNo = 3 =>
@@ -386,7 +384,7 @@ HappyWitnessReached ==
     /\ firstPublication = HappyResult
     /\ secondDecision = HappyResult
     /\ secondPublication = HappyResult
-    /\ horizonOverflowObserved
+    /\ horizonBoundaryObserved
     /\ decision = HappyResult
     /\ publication = HappyResult
     /\ decision.exposures = {AssessmentStartExposure, PaymentExposure, WorkerExposure}
@@ -400,13 +398,13 @@ HappyWitnessReached ==
     /\ PaymentExposure.functionName = FunctionPayments.functionName
     /\ PaymentExposure.runtime = "python3.13"
     /\ PaymentExposure.milestoneKind = "Deprecation"
-    /\ PaymentExposure.milestoneDate = "2031-04-05"
+    /\ PaymentExposure.milestoneDate = PythonDeprecationDate
     /\ PaymentExposure.milestoneSourceId = "lambda:python3.13:deprecation"
     /\ WorkerExposure.functionId = FunctionWorker.functionId
     /\ WorkerExposure.functionName = FunctionWorker.functionName
     /\ WorkerExposure.runtime = "nodejs22.x"
     /\ WorkerExposure.milestoneKind = "Deprecation"
-    /\ WorkerExposure.milestoneDate = "2032-02-29"
+    /\ WorkerExposure.milestoneDate = HorizonEnd
     /\ WorkerExposure.milestoneSourceId = "lambda:nodejs22.x:deprecation"
 
 FailureWitnessReached ==
@@ -417,7 +415,6 @@ FailureWitnessReached ==
     /\ firstPublication = HappyResult
     /\ secondDecision = FailureResult
     /\ secondPublication = NoPublication
-    /\ ~horizonOverflowObserved
     /\ decision = HappyResult
     /\ publication = HappyResult
     /\ decision.exposures = {AssessmentStartExposure, PaymentExposure, WorkerExposure}
@@ -435,36 +432,23 @@ FailureWitnessReached ==
     /\ WorkerExposure.milestoneSourceId = "lambda:nodejs22.x:deprecation"
     /\ PythonBlockExposure \notin decision.exposures
     /\ WorkerBlockExposure \notin decision.exposures
-    /\ AssessmentStartExposure.functionId = FunctionPayments.functionId
-    /\ AssessmentStartExposure.functionName = FunctionPayments.functionName
-    /\ AssessmentStartExposure.milestoneKind = "Deprecation"
-    /\ AssessmentStartExposure.milestoneDate = AssessmentDate
-    /\ AssessmentStartExposure.milestoneSourceId = "lambda:python3.13:assessment-day"
 
 EdgeWitnessReached ==
     /\ Scenario = "edge"
-    /\ AssessmentStartExposure \in decision.exposures
-    /\ PythonBlockExposure \notin decision.exposures
-    /\ WorkerBlockExposure \notin decision.exposures
     /\ phase = "complete"
     /\ requestNo = 3
     /\ firstDecision = EdgeResult
-    /\ AssessmentStartExposure.functionId = FunctionPayments.functionId
-    /\ AssessmentStartExposure.functionName = FunctionPayments.functionName
-    /\ AssessmentStartExposure.runtime = "python3.13"
-    /\ AssessmentStartExposure.milestoneKind = "Deprecation"
-    /\ AssessmentStartExposure.milestoneDate = AssessmentDate
-    /\ AssessmentStartExposure.milestoneSourceId = "lambda:python3.13:assessment-day"
     /\ firstPublication = EdgeResult
-    /\ secondDecision = OverflowResult
-    /\ secondPublication = NoPublication
-    /\ horizonOverflowObserved
+    /\ secondDecision = HorizonBoundaryResult
+    /\ secondPublication = HorizonBoundaryResult
+    /\ horizonBoundaryObserved
     /\ decision = HappyResult
     /\ decision.status = "complete"
     /\ decision.coverage = "complete"
     /\ decision.exposures = {AssessmentStartExposure, PaymentExposure, WorkerExposure}
     /\ AssessmentStartExposure.functionId = FunctionPayments.functionId
     /\ AssessmentStartExposure.functionName = FunctionPayments.functionName
+    /\ AssessmentStartExposure.runtime = "python3.13"
     /\ AssessmentStartExposure.milestoneKind = "Deprecation"
     /\ AssessmentStartExposure.milestoneDate = AssessmentDate
     /\ AssessmentStartExposure.milestoneSourceId = "lambda:python3.13:assessment-day"
@@ -474,7 +458,6 @@ EdgeWitnessReached ==
     /\ WorkerExposure.milestoneKind = "Deprecation"
     /\ WorkerExposure.milestoneDate = HorizonEnd
     /\ WorkerExposure.milestoneSourceId = "lambda:nodejs22.x:deprecation"
-    /\ AssessmentStartExposure \in decision.exposures
     /\ PythonBlockExposure \notin decision.exposures
     /\ WorkerBlockExposure \notin decision.exposures
     /\ decision.unknowns = {}
