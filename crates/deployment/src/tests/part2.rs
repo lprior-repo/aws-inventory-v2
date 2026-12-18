@@ -442,8 +442,8 @@ fn conflicting_and_incomplete_vpc_evidence_cannot_decide_network_resources() -> 
         ("AWS::EC2::InternetGateway", "gateway", gateway()),
     ];
     let (counts, deployed) = run(&rows)?;
-    assert_eq!((counts.deployed, counts.excluded, counts.unclassified), (1, 0, 3));
-    assert_eq!(deployed, [Some("owner")]);
+    assert_eq!((counts.deployed, counts.excluded, counts.unclassified), (0, 0, 4));
+    assert!(deployed.is_empty());
     Ok(())
 }
 
