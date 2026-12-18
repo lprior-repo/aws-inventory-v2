@@ -142,10 +142,16 @@ fn complete_inventory_matching_does_not_promote_unverified_edges() -> Result<(),
 fn partial_inventory_keeps_unmatched_resources_nondefinitive() -> Result<(), Box<dyn Error>> {
     let provenance = provenance()?;
     let graph = partial_graph()?;
+    let provider = PulumiProviderReference::parse(
+        "urn:pulumi:dev::proj::pulumi:providers:aws::west::provider-id",
+    )?;
+    let account = AccountId::parse("123456789012")?;
+    let region = Region::parse("us-east-1")?;
+    let scope = PulumiProviderScope { provider: &provider, account: &account, region: &region };
     let result = super::ingest_pulumi_export(
         evidence(EXPORT, provenance.key(), Some(&provenance)),
         &graph,
-        &[],
+        &[scope],
     );
     let PulumiImportOutcome::Partial(import) = result else {
         return Err("partial inventory was not retained as partial source coverage".into());
