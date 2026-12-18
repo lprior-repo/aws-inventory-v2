@@ -1,3 +1,6 @@
+#[cfg(inventory_verus)]
+use vstd::prelude::*;
+
 use inventory_core::inventory::{
     AccountId, Edge, EdgeSource, Kind, Region, Relation, ResourceId, ResourceKey, ScopeOutcome,
 };
@@ -12,12 +15,25 @@ mod kani_proofs;
 #[path = "s11/verus_proofs.rs"]
 mod verus_proofs;
 
+macro_rules! verus_constants {
+    ($($item:item)*) => {
+        $(
+            #[cfg(inventory_verus)]
+            verus! { $item }
+            #[cfg(not(inventory_verus))]
+            $item
+        )*
+    };
+}
+
 const MAGIC: &[u8; 4] = b"S11E";
 const VERSION: u8 = 1;
 const FRAME_HEADER_BYTES: usize = 35;
 const MIN_ROW_BYTES: usize = 53;
-pub const MAX_EDGE_ROWS: usize = 1_000_000;
-pub const MAX_FRAME_BYTES: usize = 67_108_864;
+verus_constants! {
+    pub const MAX_EDGE_ROWS: usize = 1_000_000;
+    pub const MAX_FRAME_BYTES: usize = 67_108_864;
+}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct ReadStatus {
@@ -184,7 +200,7 @@ impl EdgeFrame {
 
         let collected = (|| {
             let mut collected = Vec::new();
-            let mut admission = decision::StreamAdmissionState::initial(FRAME_HEADER_BYTES);
+            let mut admission = decision::initial_stream_admission_state(FRAME_HEADER_BYTES);
             for item in rows {
                 let (item, _) = decision::consume_stream_item(item, admission)?;
                 let (cursor, edge) = item;

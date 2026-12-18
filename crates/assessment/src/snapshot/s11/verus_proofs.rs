@@ -1,5 +1,7 @@
 #[cfg(inventory_verus)]
 use vstd::prelude::*;
+#[cfg(inventory_verus)]
+use vstd::string::StringSliceAdditionalSpecFns;
 
 #[cfg(inventory_verus)]
 verus! {
@@ -84,24 +86,24 @@ verus! {
         identity: super::decision::EdgeWireIdentity<'a>,
     )
         requires
-            identity.from_account@.len() <= u32::MAX as int,
-            identity.from_region@.len() <= u32::MAX as int,
-            identity.from_kind@.len() <= u32::MAX as int,
-            identity.from_id@.len() <= u32::MAX as int,
-            identity.to_account@.len() <= u32::MAX as int,
-            identity.to_region@.len() <= u32::MAX as int,
-            identity.to_kind@.len() <= u32::MAX as int,
-            identity.to_id@.len() <= u32::MAX as int,
-            identity.relation@.len() <= u32::MAX as int,
-            53 + identity.from_account@.len()
-                + identity.from_region@.len()
-                + identity.from_kind@.len()
-                + identity.from_id@.len()
-                + identity.to_account@.len()
-                + identity.to_region@.len()
-                + identity.to_kind@.len()
-                + identity.to_id@.len()
-                + identity.relation@.len()
+            identity.from_account.spec_bytes().len() <= u32::MAX as int,
+            identity.from_region.spec_bytes().len() <= u32::MAX as int,
+            identity.from_kind.spec_bytes().len() <= u32::MAX as int,
+            identity.from_id.spec_bytes().len() <= u32::MAX as int,
+            identity.to_account.spec_bytes().len() <= u32::MAX as int,
+            identity.to_region.spec_bytes().len() <= u32::MAX as int,
+            identity.to_kind.spec_bytes().len() <= u32::MAX as int,
+            identity.to_id.spec_bytes().len() <= u32::MAX as int,
+            identity.relation.spec_bytes().len() <= u32::MAX as int,
+            53 + identity.from_account.spec_bytes().len()
+                + identity.from_region.spec_bytes().len()
+                + identity.from_kind.spec_bytes().len()
+                + identity.from_id.spec_bytes().len()
+                + identity.to_account.spec_bytes().len()
+                + identity.to_region.spec_bytes().len()
+                + identity.to_kind.spec_bytes().len()
+                + identity.to_id.spec_bytes().len()
+                + identity.relation.spec_bytes().len()
                 <= super::MAX_FRAME_BYTES as int,
     {
         let mut writer = super::Writer { bytes: Vec::new() };
@@ -126,15 +128,15 @@ verus! {
 
     proof fn real_edge_maps_to_the_production_wire_field_order(edge: &super::Edge)
         requires
-            edge.from.account.as_str()@.len() <= u32::MAX as int,
-            edge.from.region.as_str()@.len() <= u32::MAX as int,
-            edge.from.kind.as_str()@.len() <= u32::MAX as int,
-            edge.from.id.as_str()@.len() <= u32::MAX as int,
-            edge.to.account.as_str()@.len() <= u32::MAX as int,
-            edge.to.region.as_str()@.len() <= u32::MAX as int,
-            edge.to.kind.as_str()@.len() <= u32::MAX as int,
-            edge.to.id.as_str()@.len() <= u32::MAX as int,
-            edge.relation.as_str()@.len() <= u32::MAX as int,
+            edge.from.account.as_str().spec_bytes().len() <= u32::MAX as int,
+            edge.from.region.as_str().spec_bytes().len() <= u32::MAX as int,
+            edge.from.kind.as_str().spec_bytes().len() <= u32::MAX as int,
+            edge.from.id.as_str().spec_bytes().len() <= u32::MAX as int,
+            edge.to.account.as_str().spec_bytes().len() <= u32::MAX as int,
+            edge.to.region.as_str().spec_bytes().len() <= u32::MAX as int,
+            edge.to.kind.as_str().spec_bytes().len() <= u32::MAX as int,
+            edge.to.id.as_str().spec_bytes().len() <= u32::MAX as int,
+            edge.relation.as_str().spec_bytes().len() <= u32::MAX as int,
         ensures
             super::edge_wire_identity(edge).from_account@ == edge.from.account.as_str()@,
             super::edge_wire_identity(edge).from_region@ == edge.from.region.as_str()@,
@@ -200,15 +202,15 @@ verus! {
     )
         requires
             source == 1 || source == 2 || source == 3,
-            from@[0]@.len() <= u32::MAX as int,
-            from@[1]@.len() <= u32::MAX as int,
-            from@[2]@.len() <= u32::MAX as int,
-            from@[3]@.len() <= u32::MAX as int,
-            to@[0]@.len() <= u32::MAX as int,
-            to@[1]@.len() <= u32::MAX as int,
-            to@[2]@.len() <= u32::MAX as int,
-            to@[3]@.len() <= u32::MAX as int,
-            relation@.len() <= u32::MAX as int,
+            from@[0].spec_bytes().len() <= u32::MAX as int,
+            from@[1].spec_bytes().len() <= u32::MAX as int,
+            from@[2].spec_bytes().len() <= u32::MAX as int,
+            from@[3].spec_bytes().len() <= u32::MAX as int,
+            to@[0].spec_bytes().len() <= u32::MAX as int,
+            to@[1].spec_bytes().len() <= u32::MAX as int,
+            to@[2].spec_bytes().len() <= u32::MAX as int,
+            to@[3].spec_bytes().len() <= u32::MAX as int,
+            relation.spec_bytes().len() <= u32::MAX as int,
         ensures
             match super::decision::encode_edge_frame_fields(
                 super::decision::edge_wire_identity_from_parts(from, to, relation, source),
@@ -301,13 +303,13 @@ verus! {
 
     proof fn cyclic_edge_wire_fields_roundtrip_in_production_order()
         requires
-            "123456789012"@.len() <= u32::MAX as int,
-            "us-east-1"@.len() <= u32::MAX as int,
-            "instance"@.len() <= u32::MAX as int,
-            "node-a"@.len() <= u32::MAX as int,
-            "node-b"@.len() <= u32::MAX as int,
-            "node-c"@.len() <= u32::MAX as int,
-            "related"@.len() <= u32::MAX as int,
+            "123456789012".spec_bytes().len() <= u32::MAX as int,
+            "us-east-1".spec_bytes().len() <= u32::MAX as int,
+            "instance".spec_bytes().len() <= u32::MAX as int,
+            "node-a".spec_bytes().len() <= u32::MAX as int,
+            "node-b".spec_bytes().len() <= u32::MAX as int,
+            "node-c".spec_bytes().len() <= u32::MAX as int,
+            "related".spec_bytes().len() <= u32::MAX as int,
         ensures
             super::decision::cursor_advances(3, 1, 3, 2)
             && super::decision::cursor_advances(3, 2, 3, 3)
@@ -420,7 +422,7 @@ verus! {
         );
         let invalid_cursor = super::Cursor::new(0, 1);
         assert(matches!(invalid_cursor, Err(super::CursorError::InvalidSource)));
-        let initial = super::decision::StreamAdmissionState::initial(
+        let initial = super::decision::initial_stream_admission_state(
             super::FRAME_HEADER_BYTES,
         );
         let invalid_source = super::decision::admit_stream_row(

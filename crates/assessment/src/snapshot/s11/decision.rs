@@ -1,16 +1,18 @@
 #[cfg(inventory_verus)]
 use vstd::prelude::*;
+#[cfg(inventory_verus)]
+use vstd::string::StringSliceAdditionalSpecFns;
 
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(bytes => ensures
-    bytes@[0] == (value >> 56) as u8,
-    bytes@[1] == (value >> 48) as u8,
-    bytes@[2] == (value >> 40) as u8,
-    bytes@[3] == (value >> 32) as u8,
-    bytes@[4] == (value >> 24) as u8,
-    bytes@[5] == (value >> 16) as u8,
-    bytes@[6] == (value >> 8) as u8,
-    bytes@[7] == value as u8,
+    bytes@[0] == ((value >> 56) & 0xff) as u8,
+    bytes@[1] == ((value >> 48) & 0xff) as u8,
+    bytes@[2] == ((value >> 40) & 0xff) as u8,
+    bytes@[3] == ((value >> 32) & 0xff) as u8,
+    bytes@[4] == ((value >> 24) & 0xff) as u8,
+    bytes@[5] == ((value >> 16) & 0xff) as u8,
+    bytes@[6] == ((value >> 8) & 0xff) as u8,
+    bytes@[7] == (value & 0xff) as u8,
 ))]
 pub(super) fn u64_wire_bytes(value: u64) -> [u8; 8] {
     value.to_be_bytes()
@@ -81,10 +83,10 @@ pub(super) fn cursor_from_wire_bytes(source: [u8; 8], edge: [u8; 8]) -> (u64, u6
 }
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(bytes => ensures
-    bytes@[0] == (value >> 24) as u8,
-    bytes@[1] == (value >> 16) as u8,
-    bytes@[2] == (value >> 8) as u8,
-    bytes@[3] == value as u8,
+    bytes@[0] == ((value >> 24) & 0xff) as u8,
+    bytes@[1] == ((value >> 16) & 0xff) as u8,
+    bytes@[2] == ((value >> 8) & 0xff) as u8,
+    bytes@[3] == (value & 0xff) as u8,
 ))]
 pub(super) fn u32_wire_bytes(value: u32) -> [u8; 4] {
     value.to_be_bytes()
@@ -103,19 +105,32 @@ pub(super) fn u32_from_wire_bytes(bytes: [u8; 4]) -> u32 {
 #[cfg_attr(inventory_verus, verus_verify)]
 #[derive(Clone, Copy)]
 pub(super) struct WireTextField<'a> {
-    length: [u8; 4],
-    text: &'a str,
+    pub(super) length: [u8; 4],
+    pub(super) text: &'a str,
+}
+
+#[cfg(inventory_verus)]
+verus! {
+    impl<'a> WireTextField<'a> {
+        pub(super) closed spec fn length_view(&self) -> [u8; 4] {
+            self.length
+        }
+
+        pub(super) closed spec fn text_view(&self) -> &'a str {
+            self.text
+        }
+    }
 }
 
 impl<'a> WireTextField<'a> {
     #[cfg_attr(inventory_verus, verus_verify)]
-    #[cfg_attr(inventory_verus, verus_spec(length => ensures length == self.length))]
+    #[cfg_attr(inventory_verus, verus_spec(length => ensures length == self.length_view()))]
     pub(super) fn length(&self) -> [u8; 4] {
         self.length
     }
 
     #[cfg_attr(inventory_verus, verus_verify)]
-    #[cfg_attr(inventory_verus, verus_spec(text => ensures text@ == self.text@))]
+    #[cfg_attr(inventory_verus, verus_spec(text => ensures text@ == self.text_view()@))]
     pub(super) fn text(&self) -> &'a str {
         self.text
     }
@@ -123,10 +138,10 @@ impl<'a> WireTextField<'a> {
 
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(encoded => ensures
-    encoded.is_some() == (value@.len() <= u32::MAX as int),
+    encoded.is_some() == (value.spec_bytes().len() <= u32::MAX as int),
     match encoded {
-        Some(field) => field.text@ == value@ &&
-            u32_from_wire_bytes(field.length) as int == field.text@.len(),
+        Some(field) => field.text_view()@ == value@ &&
+            u32_from_wire_bytes(field.length_view()) as int == field.text_view().spec_bytes().len(),
         None => true,
     },
 ))]
@@ -140,9 +155,9 @@ pub(super) fn encode_wire_text_field(value: &str) -> Option<WireTextField<'_>> {
 
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(field => ensures
-    field.is_some() == (u32_from_wire_bytes(length) as int == text@.len()),
+    field.is_some() == (u32_from_wire_bytes(length) as int == text.spec_bytes().len()),
     match field {
-        Some(value) => value.text@ == text@ && value.length == length,
+        Some(value) => value.text_view()@ == text@ && value.length_view() == length,
         None => true,
     },
 ))]
@@ -160,36 +175,36 @@ pub(super) fn decode_wire_text_field<'a>(
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(frame => ensures
     frame.is_some() == (
-        identity.from_account@.len() <= u32::MAX as int &&
-        identity.from_region@.len() <= u32::MAX as int &&
-        identity.from_kind@.len() <= u32::MAX as int &&
-        identity.from_id@.len() <= u32::MAX as int &&
-        identity.to_account@.len() <= u32::MAX as int &&
-        identity.to_region@.len() <= u32::MAX as int &&
-        identity.to_kind@.len() <= u32::MAX as int &&
-        identity.to_id@.len() <= u32::MAX as int &&
-        identity.relation@.len() <= u32::MAX as int
+        identity.from_account.spec_bytes().len() <= u32::MAX as int &&
+        identity.from_region.spec_bytes().len() <= u32::MAX as int &&
+        identity.from_kind.spec_bytes().len() <= u32::MAX as int &&
+        identity.from_id.spec_bytes().len() <= u32::MAX as int &&
+        identity.to_account.spec_bytes().len() <= u32::MAX as int &&
+        identity.to_region.spec_bytes().len() <= u32::MAX as int &&
+        identity.to_kind.spec_bytes().len() <= u32::MAX as int &&
+        identity.to_id.spec_bytes().len() <= u32::MAX as int &&
+        identity.relation.spec_bytes().len() <= u32::MAX as int
     ),
     match frame {
         Some((fields, source)) =>
-            fields@[0].text@ == identity.from_account@ &&
-            u32_from_wire_bytes(fields@[0].length) as int == identity.from_account@.len() &&
-            fields@[1].text@ == identity.from_region@ &&
-            u32_from_wire_bytes(fields@[1].length) as int == identity.from_region@.len() &&
-            fields@[2].text@ == identity.from_kind@ &&
-            u32_from_wire_bytes(fields@[2].length) as int == identity.from_kind@.len() &&
-            fields@[3].text@ == identity.from_id@ &&
-            u32_from_wire_bytes(fields@[3].length) as int == identity.from_id@.len() &&
-            fields@[4].text@ == identity.to_account@ &&
-            u32_from_wire_bytes(fields@[4].length) as int == identity.to_account@.len() &&
-            fields@[5].text@ == identity.to_region@ &&
-            u32_from_wire_bytes(fields@[5].length) as int == identity.to_region@.len() &&
-            fields@[6].text@ == identity.to_kind@ &&
-            u32_from_wire_bytes(fields@[6].length) as int == identity.to_kind@.len() &&
-            fields@[7].text@ == identity.to_id@ &&
-            u32_from_wire_bytes(fields@[7].length) as int == identity.to_id@.len() &&
-            fields@[8].text@ == identity.relation@ &&
-            u32_from_wire_bytes(fields@[8].length) as int == identity.relation@.len() &&
+            fields@[0].text_view()@ == identity.from_account@ &&
+            u32_from_wire_bytes(fields@[0].length_view()) as int == identity.from_account.spec_bytes().len() &&
+            fields@[1].text_view()@ == identity.from_region@ &&
+            u32_from_wire_bytes(fields@[1].length_view()) as int == identity.from_region.spec_bytes().len() &&
+            fields@[2].text_view()@ == identity.from_kind@ &&
+            u32_from_wire_bytes(fields@[2].length_view()) as int == identity.from_kind.spec_bytes().len() &&
+            fields@[3].text_view()@ == identity.from_id@ &&
+            u32_from_wire_bytes(fields@[3].length_view()) as int == identity.from_id.spec_bytes().len() &&
+            fields@[4].text_view()@ == identity.to_account@ &&
+            u32_from_wire_bytes(fields@[4].length_view()) as int == identity.to_account.spec_bytes().len() &&
+            fields@[5].text_view()@ == identity.to_region@ &&
+            u32_from_wire_bytes(fields@[5].length_view()) as int == identity.to_region.spec_bytes().len() &&
+            fields@[6].text_view()@ == identity.to_kind@ &&
+            u32_from_wire_bytes(fields@[6].length_view()) as int == identity.to_kind.spec_bytes().len() &&
+            fields@[7].text_view()@ == identity.to_id@ &&
+            u32_from_wire_bytes(fields@[7].length_view()) as int == identity.to_id.spec_bytes().len() &&
+            fields@[8].text_view()@ == identity.relation@ &&
+            u32_from_wire_bytes(fields@[8].length_view()) as int == identity.relation.spec_bytes().len() &&
             source == identity.source,
         None => true,
     },
@@ -216,39 +231,41 @@ pub(super) fn encode_edge_frame_fields<'a>(
 
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(identity => ensures
-    identity.from_account@ == fields@[0].text@,
-    identity.from_region@ == fields@[1].text@,
-    identity.from_kind@ == fields@[2].text@,
-    identity.from_id@ == fields@[3].text@,
-    identity.to_account@ == fields@[4].text@,
-    identity.to_region@ == fields@[5].text@,
-    identity.to_kind@ == fields@[6].text@,
-    identity.to_id@ == fields@[7].text@,
-    identity.relation@ == fields@[8].text@,
+    identity.from_account@ == fields@[0].text_view()@,
+    identity.from_region@ == fields@[1].text_view()@,
+    identity.from_kind@ == fields@[2].text_view()@,
+    identity.from_id@ == fields@[3].text_view()@,
+    identity.to_account@ == fields@[4].text_view()@,
+    identity.to_region@ == fields@[5].text_view()@,
+    identity.to_kind@ == fields@[6].text_view()@,
+    identity.to_id@ == fields@[7].text_view()@,
+    identity.relation@ == fields@[8].text_view()@,
     identity.source == source,
 ))]
 pub(super) fn decode_edge_frame_fields<'a>(
     fields: [WireTextField<'a>; 9],
     source: u8,
 ) -> EdgeWireIdentity<'a> {
-    EdgeWireIdentity::from_wire_text_fields(
+    edge_wire_identity_from_parts(
         [
             fields[0].text(),
             fields[1].text(),
             fields[2].text(),
             fields[3].text(),
+        ],
+        [
             fields[4].text(),
             fields[5].text(),
             fields[6].text(),
             fields[7].text(),
-            fields[8].text(),
         ],
+        fields[8].text(),
         source,
     )
 }
 
 #[cfg_attr(inventory_verus, verus_verify)]
-#[cfg_attr(inventory_verus, verus_spec(bytes => ensures bytes@ == value@))]
+#[cfg_attr(inventory_verus, verus_spec(bytes => ensures bytes@ == value.spec_bytes()))]
 pub(super) fn wire_text_bytes(value: &str) -> &[u8] {
     value.as_bytes()
 }
@@ -256,7 +273,7 @@ pub(super) fn wire_text_bytes(value: &str) -> &[u8] {
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(decoded => ensures
     match decoded {
-        Some(value) => value@ == bytes@,
+        Some(value) => value.spec_bytes() == bytes@,
         None => true,
     },
 ))]
@@ -269,15 +286,15 @@ pub(super) fn wire_text_from_bytes(bytes: &[u8]) -> Option<&str> {
 #[cfg_attr(inventory_verus, verus_spec(roundtripped => ensures
     match roundtripped {
         Some(value) => value.same_as(&identity),
-        None => identity.from_account@.len() > u32::MAX as int
-            || identity.from_region@.len() > u32::MAX as int
-            || identity.from_kind@.len() > u32::MAX as int
-            || identity.from_id@.len() > u32::MAX as int
-            || identity.to_account@.len() > u32::MAX as int
-            || identity.to_region@.len() > u32::MAX as int
-            || identity.to_kind@.len() > u32::MAX as int
-            || identity.to_id@.len() > u32::MAX as int
-            || identity.relation@.len() > u32::MAX as int,
+        None => identity.from_account.spec_bytes().len() > u32::MAX as int
+            || identity.from_region.spec_bytes().len() > u32::MAX as int
+            || identity.from_kind.spec_bytes().len() > u32::MAX as int
+            || identity.from_id.spec_bytes().len() > u32::MAX as int
+            || identity.to_account.spec_bytes().len() > u32::MAX as int
+            || identity.to_region.spec_bytes().len() > u32::MAX as int
+            || identity.to_kind.spec_bytes().len() > u32::MAX as int
+            || identity.to_id.spec_bytes().len() > u32::MAX as int
+            || identity.relation.spec_bytes().len() > u32::MAX as int,
     },
 ))]
 pub(super) fn edge_wire_identity_roundtrip<'a>(
@@ -339,10 +356,20 @@ pub(super) fn edge_wire_identity_from_parts<'a>(
     relation: &'a str,
     source: u8,
 ) -> EdgeWireIdentity<'a> {
-    EdgeWireIdentity::from_wire_text_fields(
-        edge_wire_text_fields(from, to, relation),
+    let [from_account, from_region, from_kind, from_id] = from;
+    let [to_account, to_region, to_kind, to_id] = to;
+    EdgeWireIdentity {
+        from_account,
+        from_region,
+        from_kind,
+        from_id,
+        to_account,
+        to_region,
+        to_kind,
+        to_id,
+        relation,
         source,
-    )
+    }
 }
 
 #[cfg_attr(inventory_verus, verus_verify)]
@@ -381,45 +408,39 @@ pub(super) fn edge_wire_key_fields(
 #[cfg_attr(inventory_verus, verus_verify)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) struct StreamAdmissionState {
-    previous: Option<(u64, u64)>,
-    row_count: usize,
-    frame_bytes: usize,
+    pub(super) previous: Option<(u64, u64)>,
+    pub(super) row_count: usize,
+    pub(super) frame_bytes: usize,
 }
 
-impl StreamAdmissionState {
-    #[cfg_attr(inventory_verus, verus_verify)]
-    #[cfg_attr(inventory_verus, verus_spec(state => ensures
-        state.previous == None,
-        state.row_count == 0,
-        state.frame_bytes == frame_bytes,
-    ))]
-    pub(super) const fn initial(frame_bytes: usize) -> Self {
-        Self {
-            previous: None,
-            row_count: 0,
-            frame_bytes,
+#[cfg(inventory_verus)]
+verus! {
+    impl StreamAdmissionState {
+        pub(super) closed spec fn previous_view(&self) -> Option<(u64, u64)> {
+            self.previous
+        }
+
+        pub(super) closed spec fn row_count_view(&self) -> usize {
+            self.row_count
+        }
+
+        pub(super) closed spec fn frame_bytes_view(&self) -> usize {
+            self.frame_bytes
         }
     }
+}
 
-    #[cfg(inventory_verus)]
-    #[cfg_attr(inventory_verus, verus_verify)]
-    #[cfg_attr(inventory_verus, verus_spec(previous => ensures previous == self.previous))]
-    pub(super) fn previous(&self) -> Option<(u64, u64)> {
-        self.previous
-    }
-
-    #[cfg(inventory_verus)]
-    #[cfg_attr(inventory_verus, verus_verify)]
-    #[cfg_attr(inventory_verus, verus_spec(count => ensures count == self.row_count))]
-    pub(super) fn row_count(&self) -> usize {
-        self.row_count
-    }
-
-    #[cfg(inventory_verus)]
-    #[cfg_attr(inventory_verus, verus_verify)]
-    #[cfg_attr(inventory_verus, verus_spec(bytes => ensures bytes == self.frame_bytes))]
-    pub(super) fn frame_bytes(&self) -> usize {
-        self.frame_bytes
+#[cfg_attr(inventory_verus, verus_verify)]
+#[cfg_attr(inventory_verus, verus_spec(state => ensures
+    state.previous_view() == None,
+    state.row_count_view() == 0,
+    state.frame_bytes_view() == frame_bytes,
+))]
+pub(super) const fn initial_stream_admission_state(frame_bytes: usize) -> StreamAdmissionState {
+    StreamAdmissionState {
+        previous: None,
+        row_count: 0,
+        frame_bytes,
     }
 }
 
@@ -443,11 +464,11 @@ impl<'a> EdgeWireIdentity<'a> {
     #[cfg_attr(inventory_verus, verus_spec(bytes => ensures
         match bytes {
             Some(length) => length as int ==
-                53 + self.from_account@.len() + self.from_region@.len()
-                + self.from_kind@.len() + self.from_id@.len()
-                + self.to_account@.len() + self.to_region@.len()
-                + self.to_kind@.len() + self.to_id@.len()
-                + self.relation@.len(),
+                53 + self.from_account.spec_bytes().len() + self.from_region.spec_bytes().len()
+                + self.from_kind.spec_bytes().len() + self.from_id.spec_bytes().len()
+                + self.to_account.spec_bytes().len() + self.to_region.spec_bytes().len()
+                + self.to_kind.spec_bytes().len() + self.to_id.spec_bytes().len()
+                + self.relation.spec_bytes().len(),
             None => true,
         },
     ))]
@@ -475,42 +496,25 @@ impl<'a> EdgeWireIdentity<'a> {
     }
 }
 
-impl<'a> EdgeWireIdentity<'a> {
-    #[cfg_attr(inventory_verus, verus_verify)]
-    #[cfg_attr(inventory_verus, verus_spec(identity => ensures
-        identity.from_account@ == from@[0]@,
-        identity.from_region@ == from@[1]@,
-        identity.from_kind@ == from@[2]@,
-        identity.from_id@ == from@[3]@,
-        identity.to_account@ == to@[0]@,
-        identity.to_region@ == to@[1]@,
-        identity.to_kind@ == to@[2]@,
-        identity.to_id@ == to@[3]@,
-        identity.relation@ == relation@,
-        identity.source == source,
-    ))]
-    pub(super) fn new(
-        from: [&'a str; 4],
-        to: [&'a str; 4],
-        relation: &'a str,
-        source: u8,
-    ) -> Self {
-        let [from_account, from_region, from_kind, from_id] = from;
-        let [to_account, to_region, to_kind, to_id] = to;
-        Self {
-            from_account,
-            from_region,
-            from_kind,
-            from_id,
-            to_account,
-            to_region,
-            to_kind,
-            to_id,
-            relation,
-            source,
+#[cfg(inventory_verus)]
+verus! {
+    impl<'a> EdgeWireIdentity<'a> {
+        pub(super) open spec fn same_as(&self, other: &Self) -> bool {
+            self.from_account@ == other.from_account@
+                && self.from_region@ == other.from_region@
+                && self.from_kind@ == other.from_kind@
+                && self.from_id@ == other.from_id@
+                && self.to_account@ == other.to_account@
+                && self.to_region@ == other.to_region@
+                && self.to_kind@ == other.to_kind@
+                && self.to_id@ == other.to_id@
+                && self.relation@ == other.relation@
+                && self.source == other.source
         }
     }
+}
 
+impl<'a> EdgeWireIdentity<'a> {
     #[cfg_attr(inventory_verus, verus_verify)]
     #[cfg_attr(inventory_verus, verus_spec(fields => ensures
         fields@[0]@ == self.from_account@,
@@ -541,103 +545,36 @@ impl<'a> EdgeWireIdentity<'a> {
         )
     }
 
-    #[cfg_attr(inventory_verus, verus_verify)]
-    #[cfg_attr(inventory_verus, verus_spec(identity => ensures
-        identity.from_account@ == fields@[0]@,
-        identity.from_region@ == fields@[1]@,
-        identity.from_kind@ == fields@[2]@,
-        identity.from_id@ == fields@[3]@,
-        identity.to_account@ == fields@[4]@,
-        identity.to_region@ == fields@[5]@,
-        identity.to_kind@ == fields@[6]@,
-        identity.to_id@ == fields@[7]@,
-        identity.relation@ == fields@[8]@,
-        identity.source == source,
-    ))]
-    pub(super) fn from_wire_text_fields(
-        fields: [&'a str; 9],
-        source: u8,
-    ) -> Self {
-        let [
-            from_account,
-            from_region,
-            from_kind,
-            from_id,
-            to_account,
-            to_region,
-            to_kind,
-            to_id,
-            relation,
-        ] = fields;
-        Self::new(
-            [from_account, from_region, from_kind, from_id],
-            [to_account, to_region, to_kind, to_id],
-            relation,
-            source,
-        )
-    }
-
-    #[cfg(inventory_verus)]
-    #[cfg_attr(inventory_verus, verus_verify)]
-    #[cfg_attr(inventory_verus, verus_spec(equal => ensures
-        equal == (
-            self.from_account@ == other.from_account@
-            && self.from_region@ == other.from_region@
-            && self.from_kind@ == other.from_kind@
-            && self.from_id@ == other.from_id@
-            && self.to_account@ == other.to_account@
-            && self.to_region@ == other.to_region@
-            && self.to_kind@ == other.to_kind@
-            && self.to_id@ == other.to_id@
-            && self.relation@ == other.relation@
-            && self.source == other.source
-        ),
-    ))]
-    pub(super) fn same_as(&self, other: &Self) -> bool {
-        self.from_account == other.from_account
-            && self.from_region == other.from_region
-            && self.from_kind == other.from_kind
-            && self.from_id == other.from_id
-            && self.to_account == other.to_account
-            && self.to_region == other.to_region
-            && self.to_kind == other.to_kind
-            && self.to_id == other.to_id
-            && self.relation == other.relation
-            && self.source == other.source
-    }
 }
 
 #[cfg_attr(inventory_verus, verus_verify)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) struct AdmittedStreamRow<'a> {
-    next_state: StreamAdmissionState,
-    identity: EdgeWireIdentity<'a>,
+    pub(super) next_state: StreamAdmissionState,
+    pub(super) identity: EdgeWireIdentity<'a>,
+}
+
+#[cfg(inventory_verus)]
+verus! {
+    impl<'a> AdmittedStreamRow<'a> {
+        pub(super) closed spec fn next_state_view(&self) -> StreamAdmissionState {
+            self.next_state
+        }
+
+        pub(super) closed spec fn identity_view(&self) -> EdgeWireIdentity<'a> {
+            self.identity
+        }
+    }
 }
 
 impl<'a> AdmittedStreamRow<'a> {
     #[cfg_attr(inventory_verus, verus_verify)]
-    #[cfg_attr(inventory_verus, verus_spec(state => ensures state == self.next_state))]
+    #[cfg_attr(inventory_verus, verus_spec(state => ensures state == self.next_state_view()))]
     pub(super) fn next_state(&self) -> StreamAdmissionState {
         self.next_state
     }
 
-    #[cfg(inventory_verus)]
-    #[cfg_attr(inventory_verus, verus_verify)]
-    #[cfg_attr(inventory_verus, verus_spec(identity => ensures
-        identity.from_account@ == self.identity.from_account@,
-        identity.from_region@ == self.identity.from_region@,
-        identity.from_kind@ == self.identity.from_kind@,
-        identity.from_id@ == self.identity.from_id@,
-        identity.to_account@ == self.identity.to_account@,
-        identity.to_region@ == self.identity.to_region@,
-        identity.to_kind@ == self.identity.to_kind@,
-        identity.to_id@ == self.identity.to_id@,
-        identity.relation@ == self.identity.relation@,
-        identity.source == self.identity.source,
-    ))]
-    pub(super) fn identity(&self) -> EdgeWireIdentity<'a> {
-        self.identity
-    }
+
 }
 
 
@@ -683,9 +620,10 @@ pub(super) fn stream_row_count_admitted(row_count: usize) -> bool {
     },
 ))]
 pub(super) fn next_frame_bytes(frame_bytes: usize, row_bytes: usize) -> Option<usize> {
-    frame_bytes
-        .checked_add(row_bytes)
-        .filter(|length| *length <= super::MAX_FRAME_BYTES)
+    match frame_bytes.checked_add(row_bytes) {
+        Some(length) if length <= super::MAX_FRAME_BYTES => Some(length),
+        _ => None,
+    }
 }
 
 #[cfg_attr(inventory_verus, verus_verify)]
@@ -700,50 +638,42 @@ pub(super) enum StreamRowError {
 #[cfg_attr(inventory_verus, verus_spec(admitted => ensures
     admitted.is_ok() == (
         source != 0u64
-        && match state.previous {
+        && match state.previous_view() {
             None => true,
             Some((previous_source, previous_edge)) =>
                 (source > previous_source)
                     || (source == previous_source && edge > previous_edge),
         }
-        && state.row_count < super::MAX_EDGE_ROWS
+        && state.row_count_view() < super::MAX_EDGE_ROWS
         && match row_bytes {
-            Some(bytes) => state.frame_bytes as int + bytes as int
+            Some(bytes) => state.frame_bytes_view() as int + bytes as int
                 <= super::MAX_FRAME_BYTES as int,
             None => false,
         }
     ),
     match admitted {
         Ok(value) => {
-            value.next_state.previous == Some((source, edge))
-            && value.next_state.row_count as int == state.row_count as int + 1
+            value.next_state_view().previous_view() == Some((source, edge))
+            && value.next_state_view().row_count_view() as int
+                == state.row_count_view() as int + 1
             && match row_bytes {
-                Some(bytes) => value.next_state.frame_bytes as int
-                    == state.frame_bytes as int + bytes as int,
+                Some(bytes) => value.next_state_view().frame_bytes_view() as int
+                    == state.frame_bytes_view() as int + bytes as int,
                 None => false,
             }
-            && value.identity.from_account@ == identity.from_account@
-            && value.identity.from_region@ == identity.from_region@
-            && value.identity.from_kind@ == identity.from_kind@
-            && value.identity.from_id@ == identity.from_id@
-            && value.identity.to_account@ == identity.to_account@
-            && value.identity.to_region@ == identity.to_region@
-            && value.identity.to_kind@ == identity.to_kind@
-            && value.identity.to_id@ == identity.to_id@
-            && value.identity.relation@ == identity.relation@
-            && value.identity.source == identity.source
+            && value.identity_view().same_as(&identity)
         },
         Err(StreamRowError::CursorOrder) =>
-            !stream_cursor_admitted(state.previous, source, edge),
+            !stream_cursor_admitted(state.previous_view(), source, edge),
         Err(StreamRowError::RowLimit) =>
-            stream_cursor_admitted(state.previous, source, edge)
-                && !stream_row_count_admitted(state.row_count),
+            stream_cursor_admitted(state.previous_view(), source, edge)
+                && !stream_row_count_admitted(state.row_count_view()),
         Err(StreamRowError::FrameLimit) =>
-            stream_cursor_admitted(state.previous, source, edge)
-                && stream_row_count_admitted(state.row_count)
+            stream_cursor_admitted(state.previous_view(), source, edge)
+                && stream_row_count_admitted(state.row_count_view())
                 && match row_bytes {
                     None => true,
-                    Some(bytes) => state.frame_bytes as int + bytes as int
+                    Some(bytes) => state.frame_bytes_view() as int + bytes as int
                         > super::MAX_FRAME_BYTES as int,
                 },
     },
