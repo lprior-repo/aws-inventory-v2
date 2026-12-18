@@ -13,18 +13,18 @@ use inventory_core::inventory::{
     AccountId, EpochMillis, Kind, OperationId, Region, ResourceId, ResourceKey, ScopeOutcome,
     ServiceId, TagCoverage, TagSource,
 };
-use inventory_core::record::{KeyRef, Record, RecordBuilder, ValueRef};
+use inventory_core::record::Record;
 use inventory_fleet_core::Partition;
 use sha2::{Digest, Sha256};
-use std::{collections::BTreeSet, error::Error, io};
+use std::{error::Error, io};
 
 pub const CATALOG: &[u8] = include_bytes!("../../../../catalog/aws-api.catalog");
 
 const ACCOUNT: &str = "123456789012";
 const REGION: &str = "global";
-pub const KNOWN_KIND: &str = "AWS::ApiOnly::CloudFormationStack";
 const REQUIRED_BITMAP: u8 = 0x7f;
 
+#[derive(Clone, Copy)]
 pub struct InventoryRow<'a> {
     pub kind: &'a str,
     pub id: &'a str,
@@ -46,105 +46,6 @@ pub struct TagSpec<'a> {
     pub observed_at_ms: i64,
     pub key: &'a str,
     pub value: &'a str,
-}
-
-pub fn record_with_name(
-    catalog: &RuntimeCatalog<'_>,
-    kind: &str,
-    name: &str,
-) -> Result<Record, Box<dyn Error>> {
-    let kind = Kind::parse(kind)?;
-    let path = catalog
-        .name_path(&kind)
-        .ok_or_else(|| io::Error::other("catalog kind has no display-name path"))?;
-    let (last, parents) = path
-        .path
-        .split_last()
-        .ok_or_else(|| io::Error::other("catalog display-name path is empty"))?;
-    let mut builder = RecordBuilder::new(4096, 64, 10)?;
-    builder.begin_map(None)?;
-    for field in parents {
-        builder.begin_map(Some(KeyRef::Field(*field)))?;
-    }
-    builder.scalar(Some(KeyRef::Field(*last)), ValueRef::Text(name))?;
-    for _ in 0..=parents.len() {
-        builder.end()?;
-    }
-    Ok(builder.finish()?)
-}
-
-pub fn snapshot(
-    catalog: &RuntimeCatalog<'_>,
-    as_of_ms: i64,
-    rows: &[InventoryRow<'_>],
-    history: &[HistorySpec<'_>],
-    tags: &[TagSpec<'_>],
-) -> Result<Vec<u8>, Box<dyn Error>> {
-    snapshot_with_records_complete(catalog, as_of_ms, rows, history, tags, true)
-}
-
-pub fn snapshot_with_records_complete(
-    catalog: &RuntimeCatalog<'_>,
-    as_of_ms: i64,
-    rows: &[InventoryRow<'_>],
-    history: &[HistorySpec<'_>],
-    tags: &[TagSpec<'_>],
-    records_complete: bool,
-) -> Result<Vec<u8>, Box<dyn Error>> {
-    snapshot_with_scope_coverage(
-        catalog,
-        as_of_ms,
-        rows,
-        history,
-        tags,
-        records_complete,
-        SweepCompletion::Complete,
-        Some(ScopeOutcome::Complete),
-    )
-}
-
-pub fn snapshot_with_scope_coverage(
-    catalog: &RuntimeCatalog<'_>,
-    as_of_ms: i64,
-    rows: &[InventoryRow<'_>],
-    history: &[HistorySpec<'_>],
-    tags: &[TagSpec<'_>],
-    records_complete: bool,
-    completion: SweepCompletion,
-    scope_outcome: Option<ScopeOutcome>,
-) -> Result<Vec<u8>, Box<dyn Error>> {
-    snapshot_with_scopes(
-        catalog,
-        as_of_ms,
-        rows,
-        history,
-        tags,
-        None,
-        records_complete,
-        completion,
-        scope_outcome,
-        None,
-        None,
-    )
-}
-
-pub fn snapshot_with_catalog_digest(
-    catalog: &RuntimeCatalog<'_>,
-    catalog_digest: &[u8; 32],
-) -> Result<Vec<u8>, Box<dyn Error>> {
-    snapshot_with_scopes(
-        catalog,
-        200,
-        &[],
-        &[],
-        &[],
-        None,
-        true,
-        SweepCompletion::Complete,
-        Some(ScopeOutcome::Complete),
-        None,
-        Some(catalog_digest),
-    )
 }
 
 pub fn snapshot_scoped(
@@ -211,9 +112,7 @@ pub fn snapshot_scoped_with_tag_histories(
     )
 }
 
-
-
-fn snapshot_with_scopes(
+pub(super) fn snapshot_with_scopes(
     catalog: &RuntimeCatalog<'_>,
     as_of_ms: i64,
     rows: &[InventoryRow<'_>],
@@ -273,16 +172,17 @@ fn snapshot_with_scopes(
         sweep_id: ResourceId::parse("aiq01-sweep")?,
     })?;
     let mut sweep_coverage = Vec::new();
-    if let Some(scoped_rows) = scoped_rows.filter(|scopes| !scopes.is_empty()) {
-        let scopes = scoped_rows.iter().copied().collect::<BTreeSet<_>>();
-        for (account, region) in scopes {
-            sweep_coverage.push(ScopeCoverage::new(
-                AccountId::parse(account)?,
-                Region::parse(region)?,
-                service.clone(),
-                operation.clone(),
-                ScopeOutcome::Complete,
-            ));
+    if scoped_rows.is_some() {
+        for account in &accounts {
+            for region in &regions {
+                sweep_coverage.push(ScopeCoverage::new(
+                    account.clone(),
+                    region.clone(),
+                    service.clone(),
+                    operation.clone(),
+                    ScopeOutcome::Complete,
+                ));
+            }
         }
     } else if let Some(outcome) =
         scope_outcome.or_else(|| scoped_rows.map(|_| ScopeOutcome::Complete))

@@ -77,6 +77,7 @@ pub mod prices {
 }
 pub mod query {
     pub mod q01;
+    pub mod q02;
 }
 pub mod release {
     pub mod z01;

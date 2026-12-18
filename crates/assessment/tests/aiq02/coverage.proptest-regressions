@@ -1,0 +1,7 @@
+# Seeds for failure cases proptest has generated in the past. It is
+# automatically read and these particular cases re-run before any
+# novel cases are generated.
+#
+# It is recommended to check this file in to source control so that
+# everyone who runs the test benefits from these saved cases.
+cc 53933fcaadac38222bc0e97702b94f677a3fcc91058108f6b156041a7bf4bd25 # shrinks to suffix = "0a", instance_type = "t3.micro", state = "running", use_second_account = false, use_west_region = true

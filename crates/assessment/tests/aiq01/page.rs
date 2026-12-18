@@ -1,4 +1,6 @@
-use super::{TestResult, catalog, fixture, page, scope};
+use super::{catalog, page, scope, TestResult};
+use super::fixture as fixture;
+use super::q01_fixture;
 use inventory_assessment::query::q01::{
     self, Confidence, KindState, Provenance, QueryError, RelationError, Scope, ScopeCoverageState,
 };
@@ -13,7 +15,7 @@ use tokio_util::sync::CancellationToken;
 fn unknown_evidence_fixture(
     catalog: &RuntimeCatalog<'_>,
 ) -> TestResult<(Vec<u8>, Vec<u8>, [u8; 32])> {
-    let record = fixture::record_with_name(catalog, fixture::KNOWN_KIND, "shared-name")?;
+    let record = q01_fixture::record_with_name(catalog, q01_fixture::KNOWN_KIND, "shared-name")?;
     let rows = [fixture::InventoryRow {
         kind: "vendor::new::resource",
         id: "opaque-page",
@@ -132,15 +134,15 @@ fn assert_invalid_cursor(
 #[test]
 fn cancelled_inventory_page_recovery_preserves_scope_and_rows() -> TestResult {
     let catalog = catalog()?;
-    let record = fixture::record_with_name(&catalog, fixture::KNOWN_KIND, "shared")?;
+    let record = q01_fixture::record_with_name(&catalog, q01_fixture::KNOWN_KIND, "shared")?;
     let rows = [
         fixture::InventoryRow {
-            kind: fixture::KNOWN_KIND,
+            kind: q01_fixture::KNOWN_KIND,
             id: "a",
             record: &record,
         },
         fixture::InventoryRow {
-            kind: fixture::KNOWN_KIND,
+            kind: q01_fixture::KNOWN_KIND,
             id: "b",
             record: &record,
         },
@@ -180,20 +182,20 @@ fn cancelled_inventory_page_recovery_preserves_scope_and_rows() -> TestResult {
 }
 
 fn cursor_fixture(catalog: &RuntimeCatalog<'_>) -> TestResult<(Vec<u8>, Vec<u8>, Vec<u8>)> {
-    let record = fixture::record_with_name(catalog, fixture::KNOWN_KIND, "shared-name")?;
+    let record = q01_fixture::record_with_name(catalog, q01_fixture::KNOWN_KIND, "shared-name")?;
     let rows = [
         fixture::InventoryRow {
-            kind: fixture::KNOWN_KIND,
+            kind: q01_fixture::KNOWN_KIND,
             id: "a",
             record: &record,
         },
         fixture::InventoryRow {
-            kind: fixture::KNOWN_KIND,
+            kind: q01_fixture::KNOWN_KIND,
             id: "b",
             record: &record,
         },
         fixture::InventoryRow {
-            kind: fixture::KNOWN_KIND,
+            kind: q01_fixture::KNOWN_KIND,
             id: "c",
             record: &record,
         },
@@ -206,7 +208,7 @@ fn cursor_fixture(catalog: &RuntimeCatalog<'_>) -> TestResult<(Vec<u8>, Vec<u8>,
     let bytes = fixture::snapshot_scoped(catalog, 200, &rows, &scopes)?;
     let changed_time = fixture::snapshot_scoped(catalog, 201, &rows, &scopes)?;
     let changed_rows = [fixture::InventoryRow {
-        kind: fixture::KNOWN_KIND,
+        kind: q01_fixture::KNOWN_KIND,
         id: "z",
         record: &record,
     }];
@@ -304,7 +306,7 @@ fn scoped_page_cursor_resumes_and_rejects_foreign_scope() -> TestResult {
 fn catalog_mismatch_rejection_allows_fresh_inventory_page() -> TestResult {
     let catalog = catalog()?;
     let foreign_digest = [0x77; 32];
-    let mismatched_bytes = fixture::snapshot_with_catalog_digest(&catalog, &foreign_digest)?;
+    let mismatched_bytes = q01_fixture::snapshot_with_catalog_digest(&catalog, &foreign_digest)?;
     let mismatched_identity = SnapshotIdentity {
         partition: Partition::Aws,
         catalog_digest: &foreign_digest,
@@ -316,9 +318,9 @@ fn catalog_mismatch_rejection_allows_fresh_inventory_page() -> TestResult {
         Err(RelationError::Query(QueryError::CatalogMismatch))
     );
 
-    let record = fixture::record_with_name(&catalog, fixture::KNOWN_KIND, "recovered")?;
+    let record = q01_fixture::record_with_name(&catalog, q01_fixture::KNOWN_KIND, "recovered")?;
     let rows = [fixture::InventoryRow {
-        kind: fixture::KNOWN_KIND,
+        kind: q01_fixture::KNOWN_KIND,
         id: "a",
         record: &record,
     }];
@@ -382,7 +384,7 @@ fn retained_tag_histories() -> TestResult<(
     let key = ResourceKey {
         account: AccountId::parse("123456789012")?,
         region: Region::parse("global")?,
-        kind: Kind::parse(fixture::KNOWN_KIND)?,
+        kind: Kind::parse(q01_fixture::KNOWN_KIND)?,
         id: ResourceId::parse("retained-tag-row")?,
     };
     let complete = TagHistory::new(
@@ -496,9 +498,9 @@ fn assert_empty_tag_recovery(
 #[test]
 fn retained_tags_survive_later_failed_then_unobserved_reads() -> TestResult {
     let catalog = catalog()?;
-    let record = fixture::record_with_name(&catalog, fixture::KNOWN_KIND, "retained")?;
+    let record = q01_fixture::record_with_name(&catalog, q01_fixture::KNOWN_KIND, "retained")?;
     let rows = [fixture::InventoryRow {
-        kind: fixture::KNOWN_KIND,
+        kind: q01_fixture::KNOWN_KIND,
         id: "retained-tag-row",
         record: &record,
     }];
@@ -551,14 +553,14 @@ fn retained_tags_survive_later_failed_then_unobserved_reads() -> TestResult {
 #[test]
 fn inventory_page_includes_evidence_at_the_snapshot_cutoff() -> TestResult {
     let catalog = catalog()?;
-    let record = fixture::record_with_name(&catalog, fixture::KNOWN_KIND, "cutoff")?;
+    let record = q01_fixture::record_with_name(&catalog, q01_fixture::KNOWN_KIND, "cutoff")?;
     let rows = [fixture::InventoryRow {
-        kind: fixture::KNOWN_KIND,
+        kind: q01_fixture::KNOWN_KIND,
         id: "cutoff-row",
         record: &record,
     }];
     let history = [fixture::HistorySpec {
-        kind: fixture::KNOWN_KIND,
+        kind: q01_fixture::KNOWN_KIND,
         id: "cutoff-row",
         first_seen: 100,
         last_changed: 200,
@@ -566,7 +568,7 @@ fn inventory_page_includes_evidence_at_the_snapshot_cutoff() -> TestResult {
         content_hash: None,
     }];
     let tags = [fixture::TagSpec {
-        kind: fixture::KNOWN_KIND,
+        kind: q01_fixture::KNOWN_KIND,
         id: "cutoff-row",
         observed_at_ms: 200,
         key: "owner",
@@ -624,7 +626,7 @@ fn inventory_page_includes_evidence_at_the_snapshot_cutoff() -> TestResult {
 #[test]
 fn inventory_page_hides_future_unknown_tags_but_keeps_prior_provenance() -> TestResult {
     let catalog = catalog()?;
-    let record = fixture::record_with_name(&catalog, fixture::KNOWN_KIND, "future-tag")?;
+    let record = q01_fixture::record_with_name(&catalog, q01_fixture::KNOWN_KIND, "future-tag")?;
     let rows = [fixture::InventoryRow {
         kind: "vendor::future::resource",
         id: "future-tag-item",
@@ -671,13 +673,13 @@ fn inventory_page_hides_future_unknown_tags_but_keeps_prior_provenance() -> Test
 #[test]
 fn page_rejection_and_recovery_are_visible_through_the_public_page() -> TestResult {
     let catalog = catalog()?;
-    let record = fixture::record_with_name(&catalog, fixture::KNOWN_KIND, "shared-name")?;
+    let record = q01_fixture::record_with_name(&catalog, q01_fixture::KNOWN_KIND, "shared-name")?;
     let rows = [fixture::InventoryRow {
-        kind: fixture::KNOWN_KIND,
+        kind: q01_fixture::KNOWN_KIND,
         id: "i-a",
         record: &record,
     }];
-    let bytes = fixture::snapshot(&catalog, 200, &rows, &[], &[])?;
+    let bytes = q01_fixture::snapshot(&catalog, 200, &rows, &[], &[])?;
     let identity = SnapshotIdentity::for_catalog(Partition::Aws, &catalog);
     let snapshot = open(&identity, &bytes)?;
     super::assert_inventory_page_rejection_recovery(&snapshot, &catalog, &CancellationToken::new())
@@ -691,20 +693,20 @@ fn generated_page_limits_resume_after_exactly_the_emitted_identity() -> TestResu
     };
 
     let catalog = catalog()?;
-    let record = fixture::record_with_name(&catalog, fixture::KNOWN_KIND, "shared")?;
+    let record = q01_fixture::record_with_name(&catalog, q01_fixture::KNOWN_KIND, "shared")?;
     let rows = [
         fixture::InventoryRow {
-            kind: fixture::KNOWN_KIND,
+            kind: q01_fixture::KNOWN_KIND,
             id: "a",
             record: &record,
         },
         fixture::InventoryRow {
-            kind: fixture::KNOWN_KIND,
+            kind: q01_fixture::KNOWN_KIND,
             id: "b",
             record: &record,
         },
         fixture::InventoryRow {
-            kind: fixture::KNOWN_KIND,
+            kind: q01_fixture::KNOWN_KIND,
             id: "c",
             record: &record,
         },
@@ -786,20 +788,20 @@ fn scoped_page_limits_preserve_identity_and_exclude_decoys() -> TestResult {
     use std::collections::BTreeSet;
 
     let catalog = catalog()?;
-    let record = fixture::record_with_name(&catalog, fixture::KNOWN_KIND, "same")?;
+    let record = q01_fixture::record_with_name(&catalog, q01_fixture::KNOWN_KIND, "same")?;
     let rows = [
         fixture::InventoryRow {
-            kind: fixture::KNOWN_KIND,
+            kind: q01_fixture::KNOWN_KIND,
             id: "a",
             record: &record,
         },
         fixture::InventoryRow {
-            kind: fixture::KNOWN_KIND,
+            kind: q01_fixture::KNOWN_KIND,
             id: "b",
             record: &record,
         },
         fixture::InventoryRow {
-            kind: fixture::KNOWN_KIND,
+            kind: q01_fixture::KNOWN_KIND,
             id: "c",
             record: &record,
         },
