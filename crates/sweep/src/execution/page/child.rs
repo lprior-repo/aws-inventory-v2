@@ -163,3 +163,5 @@ mod policy_lp_completion_tests;
 mod policy_qs_tests;
 #[cfg(test)]
 mod policy_tz_completion_tests;
+#[cfg(test)]
+mod vpc_enforcement_tests;

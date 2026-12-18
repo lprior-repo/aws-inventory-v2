@@ -216,30 +216,20 @@ async fn stage_lease(
     let live = context.bootstrap.config.endpoint.is_none();
     let mut schedule = prepared.schedule(context, plan);
     let ticket = if live && context.bootstrap.dispatch.paces() {
-        let started = std::time::Instant::now();
-        let queued = schedule.queue(context.bootstrap.executor).await;
-        admission_timing::record(admission_timing::wait(
-            "schedule_queue",
+        let queued = admission_timing::queue(
+            &mut schedule,
+            context.bootstrap.executor,
             plan,
             lease.scope().region(),
-            started.elapsed(),
-            queued.is_ok(),
-        ));
+        )
+        .await;
         if let Err(error) = queued {
             return PageStage::Failure {
                 error: error.into(),
                 output_shape: output_shape(plan).map(str::to_owned),
             };
         }
-        let started = std::time::Instant::now();
         let ticket = admit(context, plan, &lease).await;
-        admission_timing::record(admission_timing::wait(
-            "page_admission",
-            plan,
-            lease.scope().region(),
-            started.elapsed(),
-            true,
-        ));
         Some(ticket)
     } else {
         None
@@ -311,15 +301,7 @@ async fn admit<'gate>(
     } else {
         dispatch::Lane::Normal
     };
-    context
-        .bootstrap
-        .dispatch
-        .admit(
-            dispatch::family(plan.service_name(), plan.operation_name()),
-            dispatch::region(region.as_str()),
-            lane,
-        )
-        .await
+    admission_timing::admit(context.bootstrap.dispatch, plan, region, lane).await
 }
 
 fn request_base<'a>(
