@@ -48,6 +48,7 @@ pub struct RetirementImpact<'a> {
 #[derive(Clone, Copy, Debug)]
 pub struct UncertainRelationship<'a> {
     pub relationship: &'a ReferenceOutcome<'a>,
+    pub scope_endpoint: Option<Endpoint<'a>>,
     pub reason: RelationshipUncertainty,
 }
 
@@ -436,7 +437,19 @@ fn collect_relationship_results<'graph, 'data, 'scope>(
             node.id.as_str(),
         )
         .map_err(|_| GraphError::InvalidEndpoint)?;
-        for relationship in index.assess(endpoint)?.forward {
+        let assessment = index.assess(endpoint)?;
+        let relevant_scope = mappings.iter().enumerate().any(|(mapping_index, mapping)| {
+            first_mapping(mapping_index, mappings) && relevant_endpoint(mapping, notice, endpoint)
+        });
+        if relevant_scope {
+            for relationship in assessment.forward {
+                collect_scope_uncertainty(endpoint, relationship, uncertain)?;
+            }
+            for reverse in assessment.reverse {
+                collect_scope_uncertainty(endpoint, reverse.outcome(), uncertain)?;
+            }
+        }
+        for relationship in assessment.forward {
             collect_relationship_mapping_results(
                 notice,
                 mappings,
@@ -446,6 +459,64 @@ fn collect_relationship_results<'graph, 'data, 'scope>(
                 uncertain,
             )?;
         }
+    }
+    Ok(())
+}
+
+fn uncertainty_scope_endpoint<'data>(
+    mapping: &ServiceRelationKind<'_>,
+    notice: &RetirementNotice,
+    relationship: &ReferenceOutcome<'data>,
+) -> Option<Endpoint<'data>> {
+    match mapping.endpoint {
+        RelationshipEndpoint::From => Some(relationship.from()),
+        RelationshipEndpoint::To => match relationship.claimed_resolution() {
+            Resolution::Resolved(endpoint) => Some(*endpoint),
+            Resolution::Ambiguous(candidates) => candidates.iter().copied().find(|endpoint| {
+                endpoint_matches(
+                    *endpoint,
+                    mapping.kind,
+                    notice.resource().map(|resource| resource.as_str()),
+                )
+            }),
+            Resolution::Unresolved => None,
+        },
+    }
+}
+
+fn record_uncertainty<'data>(
+    relationship: &'data ReferenceOutcome<'data>,
+    scope_endpoint: Option<Endpoint<'data>>,
+    reason: RelationshipUncertainty,
+    uncertain: &mut Vec<UncertainRelationship<'data>>,
+) -> Result<(), RetirementImpactError> {
+    if uncertain.iter().any(|row| {
+        std::ptr::eq(row.relationship, relationship) && row.scope_endpoint == scope_endpoint
+    }) {
+        return Ok(());
+    }
+    if let Some(scope_endpoint) = scope_endpoint
+        && let Some(existing) = uncertain.iter_mut().find(|row| {
+            std::ptr::eq(row.relationship, relationship) && row.scope_endpoint.is_none()
+        })
+    {
+        existing.scope_endpoint = Some(scope_endpoint);
+        return Ok(());
+    }
+    push_bounded(
+        uncertain,
+        UncertainRelationship { relationship, scope_endpoint, reason },
+    )
+    Ok(())
+}
+
+fn collect_scope_uncertainty<'data>(
+    scope_endpoint: Endpoint<'data>,
+    relationship: &'data ReferenceOutcome<'data>,
+    uncertain: &mut Vec<UncertainRelationship<'data>>,
+) -> Result<(), RetirementImpactError> {
+    if let Some(reason) = outcome_uncertainty(relationship) {
+        record_uncertainty(relationship, Some(scope_endpoint), reason, uncertain)?;
     }
     Ok(())
 }
@@ -465,12 +536,8 @@ fn collect_relationship_mapping_results<'data>(
             continue;
         }
         if let Some(reason) = outcome_uncertainty(relationship) {
-            if !uncertain
-                .iter()
-                .any(|row| std::ptr::eq(row.relationship, relationship))
-            {
-                push_bounded(uncertain, UncertainRelationship { relationship, reason })?;
-            }
+            let scope_endpoint = uncertainty_scope_endpoint(mapping, notice, relationship);
+            record_uncertainty(relationship, scope_endpoint, reason, uncertain)?;
             if reason == RelationshipUncertainty::AmbiguousClaim {
                 append_ambiguous_candidates(ambiguous, mapping, notice, relationship)?;
             }

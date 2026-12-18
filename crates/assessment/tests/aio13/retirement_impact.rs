@@ -773,6 +773,7 @@ fn explicit_ambiguity_precedes_unrelated_unverified_reference_state() -> TestRes
     assert_eq!(report.ambiguous.first().map(|impact| impact.relationship), Some(&ambiguous));
     assert_eq!(report.uncertain.len(), 1);
     assert_eq!(report.uncertain.first().map(|row| row.relationship), Some(&ambiguous));
+    assert_eq!(report.uncertain.first().map(|row| row.scope_endpoint), Some(Some(selected)));
     assert_eq!(
         report.uncertain.first().map(|row| row.reason),
         Some(RelationshipUncertainty::AmbiguousClaim),
@@ -827,12 +828,21 @@ fn matching_ambiguity_with_same_scope_unverified_claim_remains_unverified() -> T
     assert_eq!(report.ambiguous.len(), 1);
     assert_eq!(report.ambiguous.first().map(|impact| impact.endpoint), Some(selected));
     assert_eq!(report.ambiguous.first().map(|impact| impact.relationship), Some(&ambiguous));
-    assert_eq!(report.uncertain.len(), 1);
-    assert_eq!(report.uncertain.first().map(|row| row.relationship), Some(&ambiguous));
-    assert_eq!(
-        report.uncertain.first().map(|row| row.reason),
-        Some(RelationshipUncertainty::AmbiguousClaim),
-    );
+    assert_eq!(report.uncertain.len(), 2);
+    assert!(report.uncertain.iter().any(|row| {
+        std::ptr::eq(row.relationship, &ambiguous)
+            && row.reason == RelationshipUncertainty::AmbiguousClaim
+            && row.scope_endpoint == Some(selected)
+    }));
+    assert!(report.uncertain.iter().any(|row| {
+        std::ptr::eq(row.relationship, &unrelated)
+            && row.reason == RelationshipUncertainty::UnverifiedClaim
+            && row.scope_endpoint == Some(selected)
+    }));
+    assert!(!report.uncertain.iter().any(|row| {
+        std::ptr::eq(row.relationship, &ambiguous)
+            && row.reason == RelationshipUncertainty::UnverifiedClaim
+    }));
     assert!(!report.absence_asserted);
     Ok(())
 }
@@ -865,7 +875,10 @@ fn matching_ambiguous_relationship_is_never_reported_as_absence() TestResult {
         report.ambiguous.first().map(|impact| impact.endpoint),
         Some(selected),
     );
+    assert_eq!(report.ambiguous.first().map(|impact| impact.relationship), Some(&ambiguous));
     assert_eq!(report.uncertain.len(), 1);
+    assert_eq!(report.uncertain.first().map(|row| row.relationship), Some(&ambiguous));
+    assert_eq!(report.uncertain.first().map(|row| row.scope_endpoint), Some(Some(selected)));
     assert_eq!(
         report.uncertain.first().map(|row| row.reason),
         Some(RelationshipUncertainty::AmbiguousClaim),
