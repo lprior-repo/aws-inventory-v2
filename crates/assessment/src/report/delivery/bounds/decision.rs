@@ -11,9 +11,10 @@ use vstd::prelude::*;
     fits == (used as int + incoming as int <= limit as int),
 ))]
 pub(crate) fn chunk_fits(used: usize, incoming: usize, limit: usize) -> bool {
-    match limit.checked_sub(used) {
-        Some(remaining) => within_remaining_capacity(remaining, incoming),
-        None => false,
+    if used > limit {
+        false
+    } else {
+        within_remaining_capacity(limit - used, incoming)
     }
 }
 
@@ -45,10 +46,7 @@ pub(crate) fn byte_limit_fits(output_bytes: u128, byte_limit: u128) -> bool {
     fits == (total as int + added as int <= u128::MAX as int),
 ))]
 pub(crate) fn encoded_sum_fits(total: u128, added: u128) -> bool {
-    match u128::MAX.checked_sub(added) {
-        Some(remaining) => within_remaining_u128(remaining, total),
-        None => false,
-    }
+    within_remaining_u128(u128::MAX - added, total)
 }
 
 
