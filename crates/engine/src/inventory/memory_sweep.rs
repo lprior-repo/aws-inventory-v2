@@ -10,9 +10,9 @@ use tokio_util::sync::CancellationToken;
 
 use super::memory_queue::{LeaseFence, Queue, guard_cursor_progress};
 use super::{
-    AdmittedPage, BatchCommit, ChangeStats, CommitResult, InventoryStore, PageCommit, PreparedStage,
-    SchemaRegistry, ScopeFinish, StageError, StageLimits, StoreError, SweepId, SweepSummary,
-    WorkCommit, WorkLease, WorkSpec, work::transitions::encode_scope,
+    AdmittedPage, BatchCommit, ChangeStats, CommitResult, InventoryStore, PageCommit,
+    PreparedStage, SchemaRegistry, ScopeFinish, StageError, StageLimits, StoreError, SweepId,
+    SweepSummary, WorkCommit, WorkLease, WorkSpec, work::transitions::encode_scope,
 };
 
 /// Bounds both queue state and the retained, owned publication inputs.

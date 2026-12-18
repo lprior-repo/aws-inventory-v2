@@ -62,19 +62,30 @@ fn symbolic_four_sample_u16_cents_preserve_order_missingness_and_exact_totals() 
     };
     let actual = summarize_quota_trend(&samples);
     let Some((first, last, minimum, maximum, count)) = expected_summary(totals, present) else {
-        kani::cover!(present == [false; 4], "all unknown observations are reachable");
+        kani::cover!(
+            present == [false; 4],
+            "all unknown observations are reachable"
+        );
         assert_eq!(actual, None);
         return;
     };
 
-    kani::cover!(present == [true, false, false, false], "first-only evidence is reachable");
-    kani::cover!(present == [false, false, false, true], "last-only evidence is reachable");
-    kani::cover!(present == [true; 4]
-        && totals[0] < totals[1]
-        && totals[1] > totals[2]
-        && totals[2] > totals[3]
-        && totals[0] > totals[3],
-        "the fourth observation can replace the first endpoint and minimum");
+    kani::cover!(
+        present == [true, false, false, false],
+        "first-only evidence is reachable"
+    );
+    kani::cover!(
+        present == [false, false, false, true],
+        "last-only evidence is reachable"
+    );
+    kani::cover!(
+        present == [true; 4]
+            && totals[0] < totals[1]
+            && totals[1] > totals[2]
+            && totals[2] > totals[3]
+            && totals[0] > totals[3],
+        "the fourth observation can replace the first endpoint and minimum"
+    );
     kani::cover!(present[0] && present[3] && totals[0] < totals[3]);
     kani::cover!(present[0] && present[3] && totals[0] == totals[3]);
     kani::cover!(present[0] && present[3] && totals[0] > totals[3]);
@@ -112,11 +123,9 @@ fn symbolic_four_sample_u16_cents_preserve_order_missingness_and_exact_totals() 
 #[kani::proof]
 #[kani::unwind(18)]
 fn public_boundary_uses_first_and_last_known_observations_and_exact_extrema() {
-    let (Some(first), Some(middle), Some(last)) = (
-        quantity("2.000001"),
-        quantity("9"),
-        quantity("1.5"),
-    ) else {
+    let (Some(first), Some(middle), Some(last)) =
+        (quantity("2.000001"), quantity("9"), quantity("1.5"))
+    else {
         assert!(false);
         return;
     };
@@ -211,8 +220,14 @@ fn adjacent_decimal_boundaries_and_invalid_scales_are_handled_by_the_core() {
     };
     assert!(parts.fraction < 1_000_000);
     if coefficient < u128::MAX {
-        kani::cover!(coefficient == 0 && scale == 0, "adjacent integer values begin at zero");
-        kani::cover!(coefficient == u128::MAX - 1 && scale == 0, "adjacent integer values reach maximum");
+        kani::cover!(
+            coefficient == 0 && scale == 0,
+            "adjacent integer values begin at zero"
+        );
+        kani::cover!(
+            coefficient == u128::MAX - 1 && scale == 0,
+            "adjacent integer values reach maximum"
+        );
         let adjacent = match coefficient.checked_add(1) {
             Some(adjacent) => adjacent,
             None => {
@@ -234,8 +249,17 @@ fn adjacent_decimal_boundaries_and_invalid_scales_are_handled_by_the_core() {
             core::cmp::Ordering::Less,
         );
     }
-    kani::cover!(scale == 0 && coefficient == 0, "zero integer boundary reachable");
+    kani::cover!(
+        scale == 0 && coefficient == 0,
+        "zero integer boundary reachable"
+    );
     kani::cover!(scale == 6 && coefficient == 1, "one millionth reachable");
-    kani::cover!(scale == 6 && coefficient == 2, "adjacent millionth reachable");
-    kani::cover!(scale == 0 && coefficient == u128::MAX, "maximum coefficient is reachable");
+    kani::cover!(
+        scale == 6 && coefficient == 2,
+        "adjacent millionth reachable"
+    );
+    kani::cover!(
+        scale == 0 && coefficient == u128::MAX,
+        "maximum coefficient is reachable"
+    );
 }

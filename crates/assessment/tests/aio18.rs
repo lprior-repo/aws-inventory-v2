@@ -231,8 +231,14 @@ fn consuming_iterator_preserves_timestamped_samples_across_adjacent_utc_dates()
         minus_five,
     );
     let window = UtcWindow::new(start_local, end_local)?;
-    assert_eq!(window.start().date(), Date::from_calendar_date(2025, Month::December, 31)?);
-    assert_eq!(window.end().date(), Date::from_calendar_date(2026, Month::January, 1)?);
+    assert_eq!(
+        window.start().date(),
+        Date::from_calendar_date(2025, Month::December, 31)?
+    );
+    assert_eq!(
+        window.end().date(),
+        Date::from_calendar_date(2026, Month::January, 1)?
+    );
 
     let points = [
         point_from_timestamp(

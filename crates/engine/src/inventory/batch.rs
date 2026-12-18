@@ -200,8 +200,8 @@ mod page_charge_tests {
 
     use bytes::Bytes;
     use inventory_core::inventory::{
-        AccountId, Kind, MAX_DISCOVERY_CONTEXT_BYTES, Observation, OperationId, Region,
-        ResourceId, ResourceKey, ScopeKey, ServiceId,
+        AccountId, Kind, MAX_DISCOVERY_CONTEXT_BYTES, Observation, OperationId, Region, ResourceId,
+        ResourceKey, ScopeKey, ServiceId,
     };
     use inventory_core::record::{Exclusions, Record, Value};
 

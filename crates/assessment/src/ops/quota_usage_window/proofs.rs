@@ -22,7 +22,16 @@ fn quantity() -> Option<QuotaQuantity> {
 fn public_selection_orders_three_rows_with_ties_and_adjacent_utc_points() {
     let offsets = kani::any::<[u8; 3]>();
     let timestamps = offsets.map(|offset| 10 + i16::from(offset % 11));
-    let (Some(first), Some(second), Some(third), Some(before), Some(start), Some(end), Some(after), Ok(unit)) = (
+    let (
+        Some(first),
+        Some(second),
+        Some(third),
+        Some(before),
+        Some(start),
+        Some(end),
+        Some(after),
+        Ok(unit),
+    ) = (
         timestamp_nanos(timestamps[0]),
         timestamp_nanos(timestamps[1]),
         timestamp_nanos(timestamps[2]),
@@ -31,7 +40,8 @@ fn public_selection_orders_three_rows_with_ties_and_adjacent_utc_points() {
         timestamp_nanos(20),
         timestamp_nanos(21),
         QuotaUnit::parse("Count"),
-    ) else {
+    )
+    else {
         assert!(false);
         return;
     };
@@ -58,8 +68,7 @@ fn public_selection_orders_three_rows_with_ties_and_adjacent_utc_points() {
         "matching timestamps exercise source-order tie handling"
     );
     kani::cover!(
-        points[3].timestamp().unix_timestamp_nanos() + 1
-            == window.start().unix_timestamp_nanos()
+        points[3].timestamp().unix_timestamp_nanos() + 1 == window.start().unix_timestamp_nanos()
             && window.end().unix_timestamp_nanos() + 1
                 == points[0].timestamp().unix_timestamp_nanos(),
         "adjacent UTC points just outside both inclusive endpoints are present"
@@ -84,16 +93,22 @@ fn public_selection_orders_three_rows_with_ties_and_adjacent_utc_points() {
     };
     assert!(observations.next().is_none());
     assert!(
-        (first.timestamp().unix_timestamp_nanos(),
-            points.iter().position(|point| core::ptr::eq(point, first)))
-            <= (second.timestamp().unix_timestamp_nanos(),
-                points.iter().position(|point| core::ptr::eq(point, second)))
+        (
+            first.timestamp().unix_timestamp_nanos(),
+            points.iter().position(|point| core::ptr::eq(point, first))
+        ) <= (
+            second.timestamp().unix_timestamp_nanos(),
+            points.iter().position(|point| core::ptr::eq(point, second))
+        )
     );
     assert!(
-        (second.timestamp().unix_timestamp_nanos(),
-            points.iter().position(|point| core::ptr::eq(point, second)))
-            <= (third.timestamp().unix_timestamp_nanos(),
-                points.iter().position(|point| core::ptr::eq(point, third)))
+        (
+            second.timestamp().unix_timestamp_nanos(),
+            points.iter().position(|point| core::ptr::eq(point, second))
+        ) <= (
+            third.timestamp().unix_timestamp_nanos(),
+            points.iter().position(|point| core::ptr::eq(point, third))
+        )
     );
     for selected in [first, second, third] {
         let selected_ns = selected.timestamp().unix_timestamp_nanos();

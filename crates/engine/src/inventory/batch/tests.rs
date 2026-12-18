@@ -205,9 +205,8 @@ fn expected_detailed_page_bytes(
 ) -> usize {
     let account = "123456789012";
     let region = "us-east-1";
-    let resource_key_bytes = |kind: &str, id: &str| {
-        account.len() + region.len() + kind.len() + id.len()
-    };
+    let resource_key_bytes =
+        |kind: &str, id: &str| account.len() + region.len() + kind.len() + id.len();
     let scope_bytes = |operation: &str, has_context: bool| {
         account.len()
             + region.len()
@@ -219,11 +218,8 @@ fn expected_detailed_page_bytes(
     };
     let resource = resource_key_bytes("aws::fixture::Resource", "resource-1");
     let target = resource_key_bytes("aws::fixture::Target", "target-id");
-    let lease = "batch-page-fixture".len()
-        + scope_bytes("DescribePage", true)
-        + 2
-        + context_len
-        + 2;
+    let lease =
+        "batch-page-fixture".len() + scope_bytes("DescribePage", true) + 2 + context_len + 2;
     let observation = resource + record_bytes + "resource-display".len() + 4 + 4 + "volatile".len();
     let edge = resource + target + "owns".len();
     let unresolved = resource
@@ -351,10 +347,12 @@ fn page_payload_bytes_match_independent_oracle_at_scope_tag_child_and_token_boun
         context_len
     );
     let with_member = detailed_page(true, 3)?;
-    let expected_with_member =
-        expected_detailed_page_bytes(true, 3, record_bytes, context_len);
+    let expected_with_member = expected_detailed_page_bytes(true, 3, record_bytes, context_len);
     assert_detailed_page_contents(&with_member);
-    assert_eq!(with_member.page.next_token.as_deref(), Some([0xa5; 3].as_slice()));
+    assert_eq!(
+        with_member.page.next_token.as_deref(),
+        Some([0xa5; 3].as_slice())
+    );
     assert_eq!(with_member.page.continuation_digest, Some([0x77; 32]));
     assert!(!with_member.page.done);
     assert_eq!(with_member.payload_bytes()?, expected_with_member);
@@ -364,8 +362,7 @@ fn page_payload_bytes_match_independent_oracle_at_scope_tag_child_and_token_boun
     assert_eq!(counts.pages(), 1);
 
     let without_member = detailed_page(false, 3)?;
-    let expected_without_member =
-        expected_detailed_page_bytes(false, 3, record_bytes, context_len);
+    let expected_without_member = expected_detailed_page_bytes(false, 3, record_bytes, context_len);
     assert_eq!(without_member.payload_bytes()?, expected_without_member);
     assert!(without_member.page.children[0].scope_member.is_none());
     assert_eq!(
@@ -379,7 +376,10 @@ fn page_payload_bytes_match_independent_oracle_at_scope_tag_child_and_token_boun
 
     let token_limit = super::super::MAX_TOKEN_BYTES;
     let boundary_page = detailed_page(true, token_limit)?;
-    assert_eq!(boundary_page.page.next_token.as_ref().map(Vec::len), Some(token_limit));
+    assert_eq!(
+        boundary_page.page.next_token.as_ref().map(Vec::len),
+        Some(token_limit)
+    );
     let expected_boundary =
         expected_detailed_page_bytes(true, token_limit, record_bytes, context_len);
     assert_eq!(boundary_page.payload_bytes()?, expected_boundary);
