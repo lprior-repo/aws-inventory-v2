@@ -3,8 +3,8 @@ EXTENDS Integers, Sequences
 
 MaxQuantity == 30
 MaxTimestamp == 20
-MaxSourcePoints == 3
-MaxPhase == 13
+MaxSourcePoints == 4
+MaxPhase == 19
 
 Quota == [code |-> "L-1",
           account |-> "123456789012",
@@ -21,10 +21,8 @@ QuotaIdentity == [code |-> Quota.code,
                   period |-> Quota.period]
 
 NoResult == [status |-> "no_result"]
-
 KnownLimit == [variant |-> "Known", quantity |-> 25]
 UnknownLimit == [variant |-> "Unknown"]
-
 UsageKnown(quantity) == [variant |-> "Known", quantity |-> quantity]
 UsageUnknown == [variant |-> "Unknown"]
 UsagePoint(timestamp, usage) == [timestamp |-> timestamp, usage |-> usage]
@@ -36,10 +34,17 @@ IncompleteSource == <<AcceptedFirst, UsagePoint(11, UsageUnknown), AcceptedLast>
 FlatSource == <<UsagePoint(10, UsageKnown(10)), UsagePoint(12, UsageKnown(10))>>
 DecreasingSource == <<UsagePoint(10, UsageKnown(20)), UsagePoint(12, UsageKnown(10))>>
 SingleSampleSource == <<AcceptedFirst>>
+OutsideUnknown == UsagePoint(15, UsageUnknown)
+UnsortedSource == <<AcceptedLast, UsagePoint(11, UsageKnown(15)), AcceptedFirst, OutsideUnknown>>
+UnsortedIncompleteSource == <<AcceptedLast, UsagePoint(11, UsageUnknown), AcceptedFirst>>
+TieFirst == UsagePoint(10, UsageKnown(10))
+TieFirstLater == UsagePoint(10, UsageKnown(12))
+TieLastEarlier == UsagePoint(12, UsageKnown(20))
+TieLast == UsagePoint(12, UsageKnown(21))
+TiedSource == <<TieFirst, TieFirstLater, TieLastEarlier, TieLast>>
 EmptySource == <<>>
 
 AcceptedWindow == [start |-> 10, end |-> 12]
-NoLimit == UnknownLimit
 
 SourceFor(inputCase) ==
   IF inputCase = "accepted" THEN AcceptedSource
@@ -48,6 +53,10 @@ SourceFor(inputCase) ==
   ELSE IF inputCase = "unknown_limit" THEN AcceptedSource
   ELSE IF inputCase = "unknown_usage" THEN IncompleteSource
   ELSE IF inputCase = "insufficient_samples" THEN SingleSampleSource
+  ELSE IF inputCase = "unsorted" THEN UnsortedSource
+  ELSE IF inputCase = "ties" THEN TiedSource
+  ELSE IF inputCase = "unsorted_unknown" THEN UnsortedIncompleteSource
+  ELSE IF inputCase = "recovery" THEN AcceptedSource
   ELSE IF inputCase \in {"service_mismatch", "period_mismatch", "unit_mismatch",
                           "code_mismatch", "account_mismatch", "region_mismatch"}
        THEN AcceptedSource
@@ -56,9 +65,10 @@ SourceFor(inputCase) ==
 LimitFor(inputCase) ==
   IF inputCase \in {"accepted", "flat", "decreasing", "insufficient_samples", "unknown_usage",
                     "service_mismatch", "period_mismatch", "unit_mismatch",
-                    "code_mismatch", "account_mismatch", "region_mismatch"}
+                    "code_mismatch", "account_mismatch", "region_mismatch",
+                    "unsorted", "ties", "unsorted_unknown", "recovery"}
   THEN KnownLimit
-  ELSE NoLimit
+  ELSE UnknownLimit
 
 IdentityFor(inputCase) ==
   IF inputCase = "service_mismatch"
@@ -84,13 +94,32 @@ Select(points, window, index, count) ==
        THEN <<points[index]>> \o Select(points, window, index + 1, count)
        ELSE Select(points, window, index + 1, count)
 
-RECURSIVE KnownPoints(_, _)
-KnownPoints(points, index) ==
+NoSample == [count |-> 0]
+InvalidSamples == [count |-> -1]
+Sample(point) == [timestamp |-> point.timestamp, quantity |-> point.usage.quantity]
+
+RECURSIVE UsageBounds(_, _, _, _)
+UsageBounds(points, index, first, last) ==
   IF index > Len(points)
-  THEN <<>>
-  ELSE IF points[index].usage.variant = "Known"
-       THEN <<points[index]>> \o KnownPoints(points, index + 1)
-       ELSE KnownPoints(points, index + 1)
+  THEN IF index = 1
+       THEN NoSample
+       ELSE IF \E i \in DOMAIN points :
+                 \E endpoint \in {first, last} :
+                    /\ points[i].timestamp = endpoint.timestamp
+                    /\ points[i].usage.quantity # endpoint.quantity
+            THEN InvalidSamples
+            ELSE [first |-> first, last |-> last, count |-> index - 1]
+  ELSE LET point == points[index]
+       IN IF point.usage.variant = "Unknown"
+          THEN InvalidSamples
+          ELSE LET sample == Sample(point)
+                   nextFirst == IF index = 1 \/ sample.timestamp < first.timestamp
+                                THEN sample
+                                ELSE first
+                   nextLast == IF index = 1 \/ sample.timestamp > last.timestamp
+                               THEN sample
+                               ELSE last
+               IN UsageBounds(points, index + 1, nextFirst, nextLast)
 
 UnknownResult(reason) ==
   [status |-> "unknown",
@@ -114,28 +143,28 @@ CeilingDiv(numerator, denominator) ==
 
 RECURSIVE Calculate(_, _)
 Calculate(limit, points) ==
-  LET known == KnownPoints(points, 1)
+  LET bounds == UsageBounds(points, 1, NoSample, NoSample)
   IN IF limit.variant = "Unknown"
      THEN UnknownResult("unknown_limit")
-     ELSE IF Len(known) # Len(points) THEN UnknownResult("unknown_usage")
-     ELSE IF Len(known) < 2
-          THEN UnknownResult("insufficient_samples")
-          ELSE LET first == Head(known)
-                   last == known[Len(known)]
-                   elapsed == last.timestamp - first.timestamp
-                   increase == last.usage.quantity - first.usage.quantity
-                   remaining == limit.quantity - last.usage.quantity
-               IN IF elapsed <= 0
-                  THEN UnknownResult("invalid_time_order")
-                  ELSE IF increase <= 0
-                       THEN UnknownResult("non_positive_slope")
-                       ELSE IF remaining <= 0
-                            THEN UnknownResult("no_remaining_capacity")
-                            ELSE LET timestamp == last.timestamp +
-                                      CeilingDiv(remaining * elapsed, increase)
-                                 IN IF timestamp > MaxTimestamp
-                                    THEN UnknownResult("utc_out_of_range")
-                                    ELSE ForecastResult(timestamp)
+     ELSE IF bounds = InvalidSamples THEN UnknownResult("unknown_usage")
+     ELSE IF bounds = NoSample THEN UnknownResult("insufficient_samples")
+     ELSE IF bounds.count < 2 THEN UnknownResult("insufficient_samples")
+     ELSE LET first == bounds.first
+              last == bounds.last
+              elapsed == last.timestamp - first.timestamp
+              increase == last.quantity - first.quantity
+              remaining == limit.quantity - last.quantity
+          IN IF elapsed <= 0
+             THEN UnknownResult("invalid_time_order")
+             ELSE IF increase <= 0
+                  THEN UnknownResult("non_positive_slope")
+                  ELSE IF remaining <= 0
+                       THEN UnknownResult("no_remaining_capacity")
+                       ELSE LET timestamp == last.timestamp +
+                                 CeilingDiv(remaining * elapsed, increase)
+                            IN IF timestamp > MaxTimestamp
+                               THEN UnknownResult("utc_out_of_range")
+                               ELSE ForecastResult(timestamp)
 
 AcceptedSelected == Select(AcceptedSource, AcceptedWindow, 1, Len(AcceptedSource))
 AcceptedOutcome == Calculate(KnownLimit, AcceptedSelected)
@@ -143,6 +172,13 @@ FlatOutcome == Calculate(KnownLimit, FlatSource)
 DecreasingOutcome == Calculate(KnownLimit, DecreasingSource)
 UnknownLimitOutcome == Calculate(UnknownLimit, AcceptedSelected)
 InsufficientSamplesOutcome == Calculate(KnownLimit, SingleSampleSource)
+UnsortedSelected == Select(UnsortedSource, AcceptedWindow, 1, Len(UnsortedSource))
+UnsortedOutcome == Calculate(KnownLimit, UnsortedSelected)
+TiedSelected == Select(TiedSource, AcceptedWindow, 1, Len(TiedSource))
+TiedOutcome == Calculate(KnownLimit, TiedSelected)
+UnsortedUnknownSelected == Select(UnsortedIncompleteSource, AcceptedWindow, 1,
+                                  Len(UnsortedIncompleteSource))
+UnsortedUnknownOutcome == Calculate(KnownLimit, UnsortedUnknownSelected)
 
 IdentityMismatchReason(identity) ==
   IF identity.account # QuotaIdentity.account THEN "account_mismatch"
@@ -186,7 +222,7 @@ Init ==
   /\ inputCase = "none"
   /\ window = AcceptedWindow
   /\ source = EmptySource
-  /\ limit = NoLimit
+  /\ limit = UnknownLimit
   /\ selected = <<>>
   /\ identity = QuotaIdentity
   /\ result = NoResult
@@ -291,6 +327,110 @@ CodeMismatchAfterUnitMismatch == MismatchStep(9, "code_mismatch", 10)
 AccountMismatchAfterCodeMismatch == MismatchStep(10, "account_mismatch", 11)
 RegionMismatchAfterAccountMismatch == MismatchStep(11, "region_mismatch", 12)
 
+RecoverAfterFailure ==
+  /\ phase = 4
+  /\ inputCase' = "recovery"
+  /\ window' = AcceptedWindow
+  /\ source' = AcceptedSource
+  /\ limit' = KnownLimit
+  /\ selected' = AcceptedSelected
+  /\ identity' = QuotaIdentity
+  /\ result' = AcceptedOutcome
+  /\ previousResult' = result
+  /\ lastSuccess' = AcceptedOutcome
+  /\ phase' = 14
+
+RecoverAfterFlat ==
+  /\ phase = 3
+  /\ inputCase' = "recovery"
+  /\ window' = AcceptedWindow
+  /\ source' = AcceptedSource
+  /\ limit' = KnownLimit
+  /\ selected' = AcceptedSelected
+  /\ identity' = QuotaIdentity
+  /\ result' = AcceptedOutcome
+  /\ previousResult' = result
+  /\ lastSuccess' = AcceptedOutcome
+  /\ phase' = 14
+
+RecoverAfterIncomplete ==
+  /\ phase = 13
+  /\ inputCase' = "recovery"
+  /\ window' = AcceptedWindow
+  /\ source' = AcceptedSource
+  /\ limit' = KnownLimit
+  /\ selected' = AcceptedSelected
+  /\ identity' = QuotaIdentity
+  /\ result' = AcceptedOutcome
+  /\ previousResult' = result
+  /\ lastSuccess' = AcceptedOutcome
+  /\ phase' = 19
+
+UnsortedAfterRecovery ==
+  /\ phase = 14
+  /\ inputCase' = "unsorted"
+  /\ window' = AcceptedWindow
+  /\ source' = UnsortedSource
+  /\ limit' = KnownLimit
+  /\ selected' = UnsortedSelected
+  /\ identity' = QuotaIdentity
+  /\ result' = UnsortedOutcome
+  /\ previousResult' = result
+  /\ lastSuccess' = lastSuccess
+  /\ phase' = 15
+
+TiesAfterUnsorted ==
+  /\ phase = 15
+  /\ inputCase' = "ties"
+  /\ window' = AcceptedWindow
+  /\ source' = TiedSource
+  /\ limit' = KnownLimit
+  /\ selected' = TiedSelected
+  /\ identity' = QuotaIdentity
+  /\ result' = TiedOutcome
+  /\ previousResult' = result
+  /\ lastSuccess' = lastSuccess
+  /\ phase' = 16
+
+UnknownUnsortedAfterTies ==
+  /\ phase = 16
+  /\ inputCase' = "unsorted_unknown"
+  /\ window' = AcceptedWindow
+  /\ source' = UnsortedIncompleteSource
+  /\ limit' = KnownLimit
+  /\ selected' = UnsortedUnknownSelected
+  /\ identity' = QuotaIdentity
+  /\ result' = UnsortedUnknownOutcome
+  /\ previousResult' = result
+  /\ lastSuccess' = lastSuccess
+  /\ phase' = 17
+
+RecoverAfterUnsortedUnknown ==
+  /\ phase = 17
+  /\ inputCase' = "recovery"
+  /\ window' = AcceptedWindow
+  /\ source' = AcceptedSource
+  /\ limit' = KnownLimit
+  /\ selected' = AcceptedSelected
+  /\ identity' = QuotaIdentity
+  /\ result' = AcceptedOutcome
+  /\ previousResult' = result
+  /\ lastSuccess' = AcceptedOutcome
+  /\ phase' = 18
+
+UnsortedAfterSuccess ==
+  /\ phase = 2
+  /\ inputCase' = "unsorted"
+  /\ window' = AcceptedWindow
+  /\ source' = UnsortedSource
+  /\ limit' = KnownLimit
+  /\ selected' = UnsortedSelected
+  /\ identity' = QuotaIdentity
+  /\ result' = UnsortedOutcome
+  /\ previousResult' = result
+  /\ lastSuccess' = lastSuccess
+  /\ phase' = 15
+
 IncompleteWindowAfterSuccess ==
   /\ phase = 2
   /\ phase' = 13
@@ -302,7 +442,7 @@ IncompleteWindowAfterSuccess ==
   /\ UNCHANGED <<window, limit, identity, lastSuccess>>
 
 Terminal ==
-  /\ phase \in {12, 13}
+  /\ phase \in {12, 13, 18, 19}
   /\ UNCHANGED vars
 
 Next == Accept \/ RepeatAccepted \/ FlatAfterSuccess \/ DecreasingAfterFailure
@@ -310,7 +450,10 @@ Next == Accept \/ RepeatAccepted \/ FlatAfterSuccess \/ DecreasingAfterFailure
         \/ ServiceMismatchAfterSuccess \/ PeriodMismatchAfterServiceMismatch
         \/ UnitMismatchAfterPeriodMismatch \/ CodeMismatchAfterUnitMismatch
         \/ AccountMismatchAfterCodeMismatch \/ RegionMismatchAfterAccountMismatch
-        \/ IncompleteWindowAfterSuccess \/ Terminal
+        \/ RecoverAfterFailure \/ RecoverAfterFlat \/ RecoverAfterIncomplete
+        \/ UnsortedAfterRecovery
+        \/ TiesAfterUnsorted \/ UnknownUnsortedAfterTies \/ RecoverAfterUnsortedUnknown
+        \/ UnsortedAfterSuccess \/ IncompleteWindowAfterSuccess \/ Terminal
 Spec == Init /\ [][Next]_vars
 
 UsageType(usage) ==
@@ -375,7 +518,8 @@ ResultType(value) ==
 TypeOK ==
   /\ phase \in 0..MaxPhase
   /\ inputCase \in {"none", "accepted", "flat", "decreasing", "unknown_usage",
-                     "unknown_limit", "insufficient_samples", "service_mismatch",
+                     "unknown_limit", "insufficient_samples", "unsorted", "ties",
+                     "unsorted_unknown", "recovery", "service_mismatch",
                      "period_mismatch", "unit_mismatch", "code_mismatch",
                      "account_mismatch", "region_mismatch"}
   /\ WindowType(window)
@@ -402,35 +546,39 @@ ResultContract ==
 
 ForecastMatches(value, points, output) ==
   IF value.variant = "Known"
-  THEN LET known == KnownPoints(points, 1)
-       IN IF Len(known) >= 2
-          THEN LET first == Head(known)
-                   last == known[Len(known)]
-                   elapsed == last.timestamp - first.timestamp
-                   increase == last.usage.quantity - first.usage.quantity
-                   remaining == value.quantity - last.usage.quantity
-               IN IF elapsed > 0 /\ increase > 0 /\ remaining > 0
-                  THEN /\ output = ForecastResult(
-                               last.timestamp + CeilingDiv(remaining * elapsed, increase))
-                       /\ output.timestamp > last.timestamp
-                  ELSE FALSE
-          ELSE FALSE
+  THEN LET bounds == UsageBounds(points, 1, NoSample, NoSample)
+       IN IF bounds = NoSample \/ bounds = InvalidSamples
+          THEN FALSE
+          ELSE IF bounds.count < 2
+               THEN FALSE
+               ELSE LET first == bounds.first
+                        last == bounds.last
+                        elapsed == last.timestamp - first.timestamp
+                        increase == last.quantity - first.quantity
+                        remaining == value.quantity - last.quantity
+                    IN IF elapsed > 0 /\ increase > 0 /\ remaining > 0
+                       THEN /\ output = ForecastResult(
+                                    last.timestamp + CeilingDiv(remaining * elapsed, increase))
+                            /\ output.timestamp > last.timestamp
+                       ELSE FALSE
   ELSE FALSE
 
 ForecastContract ==
   result # NoResult /\ result.status = "forecast" =>
     /\ ForecastMatches(limit, selected, result)
-    /\ inputCase = "accepted"
+    /\ inputCase \in {"accepted", "recovery", "unsorted"}
 
 NoUnverifiedForecast ==
   IF result = NoResult \/ result.status # "forecast"
   THEN TRUE
-  ELSE /\ limit.variant = "Known"
-       /\ Len(KnownPoints(selected, 1)) = Len(selected)
-       /\ Len(selected) >= 2
-       /\ result.label = "forecast"
-       /\ result.timestamp > KnownPoints(selected, 1)[
-            Len(KnownPoints(selected, 1))].timestamp
+  ELSE IF limit.variant # "Known"
+       THEN FALSE
+       ELSE LET bounds == UsageBounds(selected, 1, NoSample, NoSample)
+            IN IF bounds = NoSample \/ bounds = InvalidSamples
+               THEN FALSE
+               ELSE /\ bounds.count >= 2
+                    /\ result.label = "forecast"
+                    /\ result.timestamp > bounds.last.timestamp
 
 AcceptedObservable ==
   phase \in {1, 2} =>
@@ -481,11 +629,11 @@ InsufficientSamplesContract ==
     /\ result = InsufficientSamplesOutcome
     /\ result.status = "unknown"
     /\ result.reason = "insufficient_samples"
-    /\ Len(KnownPoints(selected, 1)) = 1
+    /\ Len(Select(source, window, 1, Len(source))) = 1
     /\ previousResult = UnknownLimitOutcome
 
 NoStalePublication ==
-  phase \in 3..13 =>
+  phase \in (3..13) \/ phase \in {16, 17} =>
     /\ result # lastSuccess
     /\ result.status # "forecast"
     /\ lastSuccess = AcceptedOutcome
@@ -544,14 +692,69 @@ RegionMismatchContract ==
     /\ previousResult = AccountMismatchOutcome
     /\ lastSuccess = AcceptedOutcome
 
+UnsortedContract ==
+  phase = 15 =>
+    /\ inputCase = "unsorted"
+    /\ source = UnsortedSource
+    /\ Len(source) = 4
+    /\ Len(selected) = 3
+    /\ UnsortedOutcome = ForecastResult(13)
+    /\ result = UnsortedOutcome
+    /\ UsageBounds(selected, 1, NoSample, NoSample) =
+         [first |-> [timestamp |-> 10, quantity |-> 10],
+          last |-> [timestamp |-> 12, quantity |-> 20], count |-> 3]
+
+StableTieContract ==
+  phase = 16 =>
+    /\ inputCase = "ties"
+    /\ source = TiedSource
+    /\ TiedOutcome = UnknownResult("unknown_usage")
+    /\ result = TiedOutcome
+    /\ result # lastSuccess
+    /\ previousResult = UnsortedOutcome
+    /\ UsageBounds(selected, 1, NoSample, NoSample) = InvalidSamples
+    /\ \A samples \in {<<TieFirstLater, TieFirst, AcceptedLast>>,
+                       <<TieFirst, TieFirstLater, AcceptedLast>>,
+                       <<AcceptedFirst, TieLast, TieLastEarlier>>,
+                       <<AcceptedFirst, TieLastEarlier, TieLast>>} :
+          Calculate(KnownLimit, samples) = TiedOutcome
+    /\ Calculate(KnownLimit, <<AcceptedFirst, AcceptedFirst, AcceptedLast,
+                              AcceptedLast>>) = AcceptedOutcome
+    /\ Calculate(KnownLimit, <<UsagePoint(11, UsageKnown(14)), UsagePoint(11, UsageKnown(15)),
+                              AcceptedLast, AcceptedFirst>>) = AcceptedOutcome
+
+UnsortedUnknownContract ==
+  phase = 17 =>
+    /\ inputCase = "unsorted_unknown"
+    /\ source = UnsortedIncompleteSource
+    /\ result = UnsortedUnknownOutcome
+    /\ result.status = "unknown"
+    /\ result.reason = "unknown_usage"
+    /\ previousResult = TiedOutcome
+    /\ lastSuccess = AcceptedOutcome
+
+RecoveryContract ==
+  phase = 14 =>
+    /\ inputCase = "recovery"
+    /\ result = AcceptedOutcome
+    /\ result.status = "forecast"
+    /\ previousResult \in {FlatOutcome, DecreasingOutcome}
+    /\ lastSuccess = AcceptedOutcome
+
+IncompleteRecoveryContract ==
+  phase = 19 =>
+    /\ inputCase = "recovery"
+    /\ result = AcceptedOutcome
+    /\ result.status = "forecast"
+    /\ previousResult = UnknownResult("unknown_usage")
+    /\ lastSuccess = AcceptedOutcome
+
 MissingUsageWitness ==
   /\ phase = 13
   /\ selected = <<AcceptedFirst, UsagePoint(11, UsageUnknown), AcceptedLast>>
   /\ previousResult = ForecastResult(13)
   /\ lastSuccess = previousResult
   /\ result = UnknownResult("unknown_usage")
-
-NotReachedMissingUsage == ~MissingUsageWitness
 
 Safety ==
   /\ TypeOK
@@ -572,6 +775,11 @@ Safety ==
   /\ CodeMismatchContract
   /\ AccountMismatchContract
   /\ RegionMismatchContract
+  /\ UnsortedContract
+  /\ StableTieContract
+  /\ UnsortedUnknownContract
+  /\ RecoveryContract
+  /\ IncompleteRecoveryContract
   /\ (phase = 13 => MissingUsageWitness)
   /\ NoStalePublication
 
@@ -600,6 +808,51 @@ EdgeWitness ==
 NotReachedHappy == ~HappyWitness
 NotReachedFailure == ~FailureWitness
 NotReachedEdge == ~EdgeWitness
+NotReachedMissingUsage == ~MissingUsageWitness
+
+UnsortedWitness ==
+  /\ phase = 15
+  /\ result = ForecastResult(13)
+  /\ Len(selected) = 3
+  /\ UsageBounds(selected, 1, NoSample, NoSample).first.timestamp = 10
+  /\ UsageBounds(selected, 1, NoSample, NoSample).last.timestamp = 12
+
+StableTieWitness ==
+  /\ phase = 16
+  /\ result = UnknownResult("unknown_usage")
+  /\ previousResult = ForecastResult(13)
+  /\ result # lastSuccess
+  /\ UsageBounds(selected, 1, NoSample, NoSample) = InvalidSamples
+
+UnknownUnsortedWitness ==
+  /\ phase = 17
+  /\ result = UnknownResult("unknown_usage")
+  /\ result # lastSuccess
+
+RecoveryWitness ==
+  /\ phase = 18
+  /\ previousResult = UnsortedUnknownOutcome
+  /\ result = ForecastResult(13)
+  /\ lastSuccess = result
+
+FailureRecoveryWitness ==
+  /\ phase = 14
+  /\ previousResult \in {FlatOutcome, DecreasingOutcome}
+  /\ result = ForecastResult(13)
+  /\ lastSuccess = result
+
+IncompleteRecoveryWitness ==
+  /\ phase = 19
+  /\ previousResult = UnknownResult("unknown_usage")
+  /\ result = ForecastResult(13)
+  /\ lastSuccess = result
+
+NotReachedUnsorted == ~UnsortedWitness
+NotReachedStableTie == ~StableTieWitness
+NotReachedUnknownUnsorted == ~UnknownUnsortedWitness
+NotReachedRecovery == ~RecoveryWitness
+NotReachedIncompleteRecovery == ~IncompleteRecoveryWitness
+NotReachedFailureRecovery == ~FailureRecoveryWitness
 
 ServiceMismatchWitness ==
   /\ phase = 7
