@@ -1064,6 +1064,12 @@ assessment_aim03/GcpAssetPages.happy.expect-violation.cfg	12	Invariant NotReache
 assessment_aim03/GcpAssetPages.limit-complete.expect-violation.cfg	12	Invariant NotReachedLimitComplete is violated.
 assessment_aim03/GcpAssetPages.overflow-recovery.expect-violation.cfg	12	Invariant NotReachedOverflowRecovery is violated.
 assessment_aim03/GcpAssetPages.trailing-discard.expect-violation.cfg	12	Invariant NotReachedTrailingDiscard is violated.
+assessment_aim04/ApplicationGrouping.adverse-recovery.expect-violation.cfg	12	Invariant NotReachedAdverseRecovery is violated.
+assessment_aim04/ApplicationGrouping.edge.expect-violation.cfg	12	Invariant NotReachedEdge is violated.
+assessment_aim04/ApplicationGrouping.failure.expect-violation.cfg	12	Invariant NotReachedFailure is violated.
+assessment_aim04/ApplicationGrouping.happy.expect-violation.cfg	12	Invariant NotReachedHappy is violated.
+assessment_aim04/ApplicationGrouping.recovery.expect-violation.cfg	12	Invariant NotReachedRecovery is violated.
+assessment_aim04/ApplicationGrouping.unmapped-recovery.expect-violation.cfg	12	Invariant NotReachedUnmappedRecovery is violated.
 assessment_aisnap/AssessmentAisnap.edge.expect-violation.cfg	12	Invariant NotReachedEdge is violated.
 assessment_aisnap/AssessmentAisnap.failure.expect-violation.cfg	12	Invariant NotReachedFailure is violated.
 assessment_aisnap/AssessmentAisnap.happy.expect-violation.cfg	12	Invariant NotReachedHappy is violated.

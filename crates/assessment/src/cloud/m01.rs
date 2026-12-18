@@ -13,7 +13,7 @@ use inventory_fleet_core::Partition;
 
 #[path = "m01/decision.rs"]
 mod decision;
-pub use decision::{CloudKeyError, CloudProvider, decide_provider, id_len_ok};
+pub use decision::{CloudKeyError, CloudProvider, ResourceCategory, decide_provider, id_len_ok};
 
 pub const MAX_RESOURCE_ID_BYTES: usize = 4096;
 

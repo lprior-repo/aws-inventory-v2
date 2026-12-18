@@ -14,6 +14,18 @@ pub enum CloudProvider {
 }
 
 #[cfg_attr(inventory_verus, verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+#[cfg_attr(flux, flux::refined_by(code: int))]
+pub enum ResourceCategory {
+    #[cfg_attr(flux, flux::variant(ResourceCategory[1]))]
+    Compute,
+    #[cfg_attr(flux, flux::variant(ResourceCategory[2]))]
+    Network,
+    #[cfg_attr(flux, flux::variant(ResourceCategory[3]))]
+    Storage,
+}
+
+#[cfg_attr(inventory_verus, verus_verify)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum CloudKeyError {
     MissingProvider,
