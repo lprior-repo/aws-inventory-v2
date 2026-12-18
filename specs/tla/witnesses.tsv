@@ -1890,6 +1890,14 @@ assessment_aiv09/DataTopology.rejected-after-valid.expect-violation.cfg	12	Invar
 assessment_aiv09/DataTopology.unverified.expect-violation.cfg	12	Invariant NotReachedUnverified is violated.
 assessment_aiv09/DataTopology.unsupported.expect-violation.cfg	12	Invariant NotReachedUnsupported is violated.
 assessment_aiv09/DataTopology.verified-no-edge.expect-violation.cfg	12	Invariant NotReachedVerifiedNoEdge is violated.
+assessment_aiq11/AssessmentAiq11.adverse.expect-violation.cfg	12	Invariant NotReachedAdverse is violated.
+assessment_aiq11/AssessmentAiq11.boundary.expect-violation.cfg	12	Invariant NotReachedBoundary is violated.
+assessment_aiq11/AssessmentAiq11.cancelled.expect-violation.cfg	12	Invariant NotReachedCancelled is violated.
+assessment_aiq11/AssessmentAiq11.happy.expect-violation.cfg	12	Invariant NotReachedHappy is violated.
+assessment_aiq11/AssessmentAiq11.provider-no-consent.expect-violation.cfg	12	Invariant NotReachedLocalNoConsent is violated.
+assessment_aiq11/AssessmentAiq11.provider-offline.expect-violation.cfg	12	Invariant NotReachedProviderOffline is violated.
+assessment_aiq11/AssessmentAiq11.recovery-provider.expect-violation.cfg	12	Invariant NotReachedRecoveryWithConsent is violated.
+assessment_aiq11/AssessmentAiq11.recovery.expect-violation.cfg	12	Invariant NotReachedRecovery is violated.
 assessment_aiview/AssessmentAiview.edge.expect-violation.cfg	12	Invariant NotReachedEdge is violated.
 assessment_aiview/AssessmentAiview.failure.expect-violation.cfg	12	Invariant NotReachedFailure is violated.
 assessment_aiview/AssessmentAiview.happy.expect-violation.cfg	12	Invariant NotReachedHappy is violated.
