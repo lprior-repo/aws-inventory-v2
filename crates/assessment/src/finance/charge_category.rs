@@ -172,6 +172,7 @@ mod verification {
             amount: Some("-12.34"),
             currency: Some("USD"),
             resource_id: None,
+            bedrock_model: None,
         };
         for (row_number, usage, source) in [
             (12, None, CurParseError::EmptyField(CurField::Usage)),

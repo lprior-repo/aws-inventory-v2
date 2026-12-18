@@ -119,10 +119,11 @@ async fn cancelling_buffered_expected_child_commit_preserves_durable_evidence() 
         let queued: Vec<Vec<u8>> = sqlx::query_scalar(
             "SELECT scope_key FROM inventory.scope_outcomes WHERE sweep_id=$1 UNION SELECT scope_key FROM inventory.work_queue WHERE sweep_id=$1",
         ).bind(sweep.as_str()).fetch_all(&fixture.pool).await?;
-        let decoded: Vec<inventory_engine::inventory::ScopeKey> = queued.into_iter()
+        let persisted: std::collections::BTreeSet<inventory_core::inventory::ScopeKey> = queued
+            .into_iter()
             .map(|key| inventory_engine::inventory::decode_scope_key(&key))
-            .collect::<Result<_, _>>()?;
-        let persisted: std::collections::BTreeSet<_> = decoded.into_iter()
+            .collect::<Result<std::collections::BTreeSet<inventory_core::inventory::ScopeKey>, _>>()?
+            .into_iter()
             .filter(|scope| scope.parent().is_some())
             .collect();
         check_eq!(persisted, expected);

@@ -11,6 +11,8 @@ verus! {
         target: &Cur2Line<'_>,
     ) -> bool {
         source.normalized().payer_account() == target.normalized().payer_account()
+            && source.normalized().usage_account().is_some()
+            && target.normalized().usage_account().is_some()
             && source.normalized().usage_account() == target.normalized().usage_account()
             && source.normalized().region() == target.normalized().region()
             && source.normalized().service() == target.normalized().service()

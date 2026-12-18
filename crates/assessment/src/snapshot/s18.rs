@@ -6,13 +6,14 @@ mod identity;
 
 use super::base::SnapshotIdentity;
 use super::s01::{SectionDirectory, SectionKind};
+use super::s02::{SweepCompletion, SweepMode, SweepSnapshot};
 use super::s05::{Endpoint, EndpointEvidence, EndpointEvidenceSet, ReferenceSection};
 use super::s06::{AuthoritySnapshot, MAX_RESOURCE_COUNT};
-use inventory_core::catalog::runtime::RuntimeCatalog;
+use inventory_core::catalog::runtime::{Emission, PlanPurpose, PlanScope, RuntimeCatalog};
 use inventory_core::inventory::{
-    AccountId, EpochMillis, Kind, Observation, Region, ResourceKey, ScopeOutcome,
+    AccountId, EpochMillis, Kind, Observation, OperationId, Region, ResourceKey, ScopeOutcome,
+    ServiceId,
 };
-use sha2::{Digest, Sha256};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum InventoryMembership {
@@ -128,16 +129,13 @@ const MAX_ENUMERATION_SOURCES: usize = super::s02::MAX_SWEEP_OPERATIONS;
 const MAX_ENUMERATION_KINDS: usize = super::s02::MAX_SWEEP_COVERAGE;
 
 struct EnumerationSource {
-    service: Option<inventory_core::inventory::ServiceId>,
-    operation: Option<inventory_core::inventory::OperationId>,
-    kinds: Box<[inventory_core::inventory::Kind]>,
+    service: Option<ServiceId>,
+    operation: Option<OperationId>,
+    kinds: Box<[Kind]>,
     supported: bool,
 }
 
-fn insert_enumeration_kind(
-    kinds: &mut Vec<inventory_core::inventory::Kind>,
-    kind: &inventory_core::inventory::Kind,
-) -> Result<bool, SnapshotError> {
+fn insert_enumeration_kind(kinds: &mut Vec<Kind>, kind: &Kind) -> Result<bool, SnapshotError> {
     if kinds.iter().any(|known| known == kind) {
         return Ok(true);
     }
@@ -149,12 +147,179 @@ fn insert_enumeration_kind(
     Ok(true)
 }
 
+fn validate_active_reference_liveness(
+    references: &ReferenceSection<'_>,
+    evidence: &EndpointEvidenceSet<'_>,
+) -> Result<(), SnapshotError> {
+    for outcome in references.entries() {
+        validate_endpoint_liveness(outcome.from(), evidence)?;
+        match outcome.claimed_resolution() {
+            super::s05::Resolution::Resolved(endpoint) => {
+                validate_endpoint_liveness(*endpoint, evidence)?;
+            }
+            super::s05::Resolution::Ambiguous(endpoints) => {
+                for endpoint in endpoints.iter() {
+                    validate_endpoint_liveness(*endpoint, evidence)?;
+                }
+            }
+            super::s05::Resolution::Unresolved => {}
+        }
+    }
+    Ok(())
+}
+
+fn validate_endpoint_liveness(
+    endpoint: Endpoint<'_>,
+    evidence: &EndpointEvidenceSet<'_>,
+) -> Result<(), SnapshotError> {
+    let key = endpoint.resource_key().map_err(|_| SnapshotError::Incomplete)?;
+    if evidence.resource_presence(&key) == ResourcePresence::Live {
+        Ok(())
+    } else {
+        Err(SnapshotError::Incomplete)
+    }
+}
+fn enumeration_complete(
+    sweep: &SweepSnapshot,
+    sources: &[EnumerationSource],
+    index_complete: bool,
+    account: &AccountId,
+    region: &Region,
+    kind: &Kind,
+) -> bool {
+    let identity = sweep.identity();
+    if !index_complete
+        || identity.completion() != SweepCompletion::Complete
+        || identity.mode() != SweepMode::Full
+        || !identity.accounts().contains(account)
+        || !identity.regions().contains(region)
+    {
+        return false;
+    }
+    let mut found_source = false;
+    for source in sources
+        .iter()
+        .filter(|source| source.kinds.iter().any(|candidate| candidate == kind))
+    {
+        let (Some(service), Some(operation)) = (&source.service, &source.operation) else {
+            return false;
+        };
+        if !identity.services().contains(service)
+            || !identity.operations().contains(operation)
+            || !source.supported
+        {
+            return false;
+        }
+        let Some(coverage) = find_scope_coverage(sweep, account, region, service, operation) else {
+            return false;
+        };
+        found_source = true;
+        if coverage.outcome() != ScopeOutcome::Complete {
+            return false;
+        }
+    }
+    found_source
+}
+
+fn validate_active_reference_sweep(
+    references: &ReferenceSection<'_>,
+    sweep: &SweepSnapshot,
+    sources: &[EnumerationSource],
+    index_complete: bool,
+) -> Result<(), SnapshotError> {
+    if references.entries().is_empty() {
+        return Ok(());
+    }
+    for outcome in references.entries() {
+        let account = AccountId::parse(outcome.target().account())
+            .map_err(|_| SnapshotError::Incomplete)?;
+        let region = Region::parse(outcome.target().region())
+            .map_err(|_| SnapshotError::Incomplete)?;
+        for name in outcome.target().candidate_kinds() {
+            let kind = Kind::parse(name).map_err(|_| SnapshotError::Incomplete)?;
+            if !enumeration_complete(sweep, sources, index_complete, &account, &region, &kind) {
+                return Err(SnapshotError::Incomplete);
+            }
+        }
+    }
+    Ok(())
+}
+
+
+fn inventory_resource_keys(
+    entries: &[EndpointEvidence<'_>],
+) -> Result<Vec<ResourceKey>, SnapshotError> {
+    let count = u32::try_from(entries.len()).map_err(|_| SnapshotError::Bound)?;
+    if count > MAX_RESOURCE_COUNT {
+        return Err(SnapshotError::Bound);
+    }
+    let mut resources = Vec::new();
+    resources
+        .try_reserve_exact(entries.len())
+        .map_err(|_| SnapshotError::Allocation)?;
+    for entry in entries {
+        resources.push(
+            entry
+                .endpoint()
+                .resource_key()
+                .map_err(|_| SnapshotError::Incomplete)?,
+        );
+    }
+    if resources.windows(2).any(|pair| matches!(pair, [left, right] if left >= right)) {
+        return Err(SnapshotError::Incomplete);
+    }
+    Ok(resources)
+}
+
+fn validate_native_authority(
+    authority: &AuthoritySnapshot<'_>,
+    resources: &[ResourceKey],
+) -> Result<(), SnapshotError> {
+    let mut sources = Vec::new();
+    sources
+        .try_reserve_exact(authority.retirement_members.len())
+        .map_err(|_| SnapshotError::Allocation)?;
+    for (ordinal, member) in authority.retirement_members.iter().enumerate() {
+        let scope = authority
+            .scopes
+            .get(usize::try_from(member.scope).map_err(|_| SnapshotError::Incomplete)?)
+            .ok_or(SnapshotError::Incomplete)?;
+        let resource = u32::try_from(ordinal).map_err(|_| SnapshotError::Incomplete)?;
+        if member.resource != resource {
+            return Err(SnapshotError::Incomplete);
+        }
+        sources.push((resource, scope.key));
+    }
+    if sources.len() != resources.len() {
+        return Err(SnapshotError::Incomplete);
+    }
+    authority
+        .validate_native(resources, &sources)
+        .map_err(|_| SnapshotError::Incomplete)
+}
+
+fn find_scope_coverage<'a>(
+    sweep: &'a SweepSnapshot,
+    account: &AccountId,
+    region: &Region,
+    service: &ServiceId,
+    operation: &OperationId,
+) -> Option<&'a super::s02::ScopeCoverage> {
+    let index = sweep.coverage().binary_search_by(|coverage| {
+        (
+            coverage.account(),
+            coverage.region(),
+            coverage.service(),
+            coverage.operation(),
+        )
+            .cmp(&(account, region, service, operation))
+    }).ok()?;
+    sweep.coverage().get(index)
+}
+
 fn catalog_enumeration_sources(
     catalog: &RuntimeCatalog<'_>,
 ) -> Result<(Vec<EnumerationSource>, bool), SnapshotError> {
-    use inventory_core::catalog::runtime::{Emission, PlanPurpose, PlanScope};
-    use inventory_core::inventory::{Kind, OperationId, ServiceId};
-
     let mut sources = Vec::new();
     let mut total_kinds = 0usize;
     for plan in catalog.plans() {
@@ -200,34 +365,34 @@ fn catalog_enumeration_sources(
     Ok((sources, true))
 }
 
-fn find_scope_coverage<'a>(
-    sweep: &'a super::s02::SweepSnapshot,
-    account: &inventory_core::inventory::AccountId,
-    region: &inventory_core::inventory::Region,
-    service: &inventory_core::inventory::ServiceId,
-    operation: &inventory_core::inventory::OperationId,
-) -> Option<&'a super::s02::ScopeCoverage> {
-    let index = sweep.coverage().binary_search_by(|coverage| {
-        (
-            coverage.account(),
-            coverage.region(),
-            coverage.service(),
-            coverage.operation(),
-        )
-            .cmp(&(account, region, service, operation))
-    }).ok()?;
-    sweep.coverage().get(index)
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum ResourcePresence {
+    Live,
+    Retired,
+    NotObserved,
 }
 
 pub struct CompleteInventory<'a> {
+    endpoints: Vec<Endpoint<'a>>,
     live_resource_keys: Vec<ResourceKey>,
-    active_references: ReferenceSection<'a>,
     generation: [u8; 32],
-    catalog_digest: [u8; 32],
-    sweep: super::s02::SweepSnapshot,
+    sweep: SweepSnapshot,
     enumerators: Vec<EnumerationSource>,
     enumeration_index_complete: bool,
+    active_references: ReferenceSection<'a>,
+    catalog_digest: [u8; 32],
     _evidence: EndpointEvidenceSet<'a>,
+}
+
+fn decode_inventory_sweep(
+    directory: &SectionDirectory,
+    file: &[u8],
+) -> Result<SweepSnapshot, SnapshotError> {
+    let bytes = directory
+        .verify(SectionKind::Sweep, file)
+        .map_err(|_| SnapshotError::Incomplete)?
+        .bytes;
+    SweepSnapshot::decode(bytes).map_err(|_| SnapshotError::Incomplete)
 }
 
 impl<'a> CompleteInventory<'a> {
@@ -260,9 +425,6 @@ impl<'a> CompleteInventory<'a> {
                 super::s05::CodecError::Bound => SnapshotError::Bound,
                 _ => SnapshotError::Incomplete,
             })?;
-        let authority = evidence.native_authority().ok_or(SnapshotError::Incomplete)?;
-        let mut resources = inventory_resource_keys(entries)?;
-        validate_native_authority(authority, &resources)?;
         let active_references = ReferenceSection::decode_from_snapshot_with_evidence(
             &directory,
             file,
@@ -270,27 +432,47 @@ impl<'a> CompleteInventory<'a> {
         )
         .map_err(|_| SnapshotError::Incomplete)?;
         validate_active_reference_liveness(&active_references, &evidence)?;
-        resources.retain(|key| evidence.live_observation(key).is_some());
-        let sweep_bytes = directory
-            .verify(SectionKind::Sweep, file)
-            .map_err(|_| SnapshotError::Incomplete)?;
-        let sweep = super::s02::SweepSnapshot::decode(sweep_bytes.bytes)
-            .map_err(|_| SnapshotError::Incomplete)?;
-        let identity = sweep.identity();
-        if identity.finished_at().value() != snapshot.finished_at_ms()
-            || identity.partition() != expected.partition
-        {
+        let authority = evidence
+            .native_authority()
+            .ok_or(SnapshotError::Incomplete)?;
+        let mut resources = inventory_resource_keys(entries)?;
+        validate_native_authority(authority, &resources)?;
+        let sweep = decode_inventory_sweep(&directory, file)?;
+        if sweep.identity().partition() != expected.partition {
             return Err(SnapshotError::Incomplete);
         }
         let (enumerators, enumeration_index_complete) = catalog_enumeration_sources(catalog)?;
+        validate_active_reference_sweep(
+            &active_references,
+            &sweep,
+            &enumerators,
+            enumeration_index_complete,
+        )?;
+        let mut endpoints = Vec::new();
+        endpoints
+            .try_reserve_exact(entries.len())
+            .map_err(|_| SnapshotError::Allocation)?;
+        endpoints.extend(
+            entries
+                .iter()
+                .enumerate()
+                .filter_map(|(index, entry)| evidence.is_live(index).then_some(entry.endpoint())),
+        );
+        let generation = snapshot.generation();
+        resources.retain(|key| evidence.live_observation(key).is_some());
+        let live_resource_keys = resources;
+        if sweep.identity().finished_at().value() != snapshot.finished_at_ms() {
+            return Err(SnapshotError::Incomplete);
+        }
         Ok(Self {
-            live_resource_keys: resources,
-            active_references,
-            generation: Sha256::digest(file).into(),
-            catalog_digest: *snapshot.identity().catalog_digest,
+            endpoints,
+            live_resource_keys,
+            generation,
             sweep,
             enumerators,
             enumeration_index_complete,
+            active_references,
+            catalog_digest: *snapshot.identity().catalog_digest,
             _evidence: evidence,
         })
     }
@@ -303,26 +485,42 @@ impl<'a> CompleteInventory<'a> {
         self.generation
     }
 
-    pub fn sweep_finished_at(&self) -> EpochMillis {
-        self.sweep.identity().finished_at()
-    }
-
     pub fn same_live_resources(&self, resources: &[&ResourceKey]) -> bool {
         resources.len() == self.live_resource_keys.len()
-            && resources.iter().zip(&self.live_resource_keys).all(|(provided, live)| *provided == live)
+            && resources
+                .iter()
+                .zip(&self.live_resource_keys)
+                .all(|(provided, live)| *provided == live)
+    }
+
+    pub fn sweep_finished_at(&self) -> EpochMillis {
+        self.sweep.identity().finished_at()
     }
 
     pub fn live_observation(&self, key: &ResourceKey) -> Option<&'a Observation> {
         self._evidence.live_observation(key)
     }
 
-    pub fn live_observations(&self) -> impl Iterator<Item = &'a Observation> + '_ {
+    pub fn live_observations<'inventory>(
+        &'inventory self,
+    ) -> impl Iterator<Item = &'a Observation> + 'inventory
+    where
+        'a: 'inventory,
+    {
         self._evidence.live_observations()
     }
 
-    pub fn membership(&self, key: &ResourceKey) -> InventoryMembership {
-        use super::s02::{SweepCompletion, SweepMode};
+    pub fn live_resource_keys(&self) -> &[ResourceKey] {
+        &self.live_resource_keys
+    }
 
+    pub fn active_reference_section(
+        &self,
+    ) -> Result<&ReferenceSection<'a>, SnapshotError> {
+        Ok(&self.active_references)
+    }
+
+    pub fn membership(&self, key: &ResourceKey) -> InventoryMembership {
         let endpoint = Endpoint::from_key(key);
         let Some((index, entry)) = self._evidence.census_entry(endpoint) else {
             return if self.has_complete_enumeration(&key.account, &key.region, &key.kind) {
@@ -335,67 +533,11 @@ impl<'a> CompleteInventory<'a> {
             InventoryMembership::Present
         } else if entry.endpoint() == endpoint {
             InventoryMembership::Retired
-        } else {
+        } else if self.has_complete_enumeration(&key.account, &key.region, &key.kind) {
             InventoryMembership::Absent
+        } else {
+            InventoryMembership::Unobserved
         }
-    }
-
-    pub fn has_complete_enumeration(
-        &self,
-        account: &AccountId,
-        region: &Region,
-        kind: &Kind,
-    ) -> bool {
-        use super::s02::{SweepCompletion, SweepMode};
-
-        if !self.enumeration_index_complete
-            || self.sweep.completion() != SweepCompletion::Complete
-            || self.sweep.identity().mode() != SweepMode::Full
-            || !self.sweep.identity().accounts().contains(account)
-            || !self.sweep.identity().regions().contains(region)
-        {
-            return false;
-        }
-        let mut found_source = false;
-        for source in self.enumerators.iter().filter(|source| {
-            source.kinds.iter().any(|candidate| candidate == kind)
-        }) {
-            let (Some(service), Some(operation)) = (&source.service, &source.operation) else {
-                return false;
-            };
-            if !self.sweep.identity().services().contains(service)
-                || !self.sweep.identity().operations().contains(operation)
-            {
-                return false;
-            }
-            if !source.supported {
-                return false;
-            }
-            let Some(coverage) = find_scope_coverage(
-                &self.sweep,
-                account,
-                region,
-                service,
-                operation,
-            ) else {
-                return false;
-            };
-            found_source = true;
-            if coverage.outcome() != ScopeOutcome::Complete {
-                return false;
-            }
-        }
-        found_source
-    }
-
-    pub fn live_resource_keys(&self) -> &[ResourceKey] {
-        &self.live_resource_keys
-    }
-
-    pub fn active_reference_section(
-        &'a self,
-    ) -> Result<&'a ReferenceSection<'a>, SnapshotError> {
-        Ok(&self.active_references)
     }
 
     pub fn has_complete_trigger_enumeration(
@@ -403,8 +545,6 @@ impl<'a> CompleteInventory<'a> {
         catalog: &RuntimeCatalog<'_>,
         target: &ResourceKey,
     ) -> bool {
-        use super::s02::{SweepCompletion, SweepMode};
-
         if !self.catalog_matches(catalog) || !self.enumeration_index_complete {
             return false;
         }
@@ -424,9 +564,6 @@ impl<'a> CompleteInventory<'a> {
         catalog: &RuntimeCatalog<'_>,
         target: &ResourceKey,
     ) -> bool {
-        use inventory_core::catalog::runtime::PlanScope;
-        use inventory_core::inventory::ScopeOutcome;
-
         let identity = self.sweep.identity();
         let mut found_relation = false;
         for relation in catalog.relationships().iter().filter(|relation| {
@@ -473,74 +610,49 @@ impl<'a> CompleteInventory<'a> {
         }
         found_relation
     }
-}
 
-fn inventory_resource_keys(
-    entries: &[EndpointEvidence<'_>],
-) -> Result<Vec<ResourceKey>, SnapshotError> {
-    if u32::try_from(entries.len()).map_err(|_| SnapshotError::Bound)? > MAX_RESOURCE_COUNT {
-        return Err(SnapshotError::Bound);
-    }
-    let mut resources = Vec::new();
-    resources.try_reserve_exact(entries.len()).map_err(|_| SnapshotError::Allocation)?;
-    for entry in entries {
-        resources.push(entry.endpoint().resource_key().map_err(|_| SnapshotError::Incomplete)?);
-    }
-    if resources.windows(2).any(|pair| matches!(pair, [left, right] if left >= right)) {
-        return Err(SnapshotError::Incomplete);
-    }
-    Ok(resources)
-}
-
-fn validate_native_authority(
-    authority: &AuthoritySnapshot<'_>,
-    resources: &[ResourceKey],
-) -> Result<(), SnapshotError> {
-    let mut sources = Vec::new();
-    sources.try_reserve_exact(authority.retirement_members.len()).map_err(|_| SnapshotError::Allocation)?;
-    for (ordinal, member) in authority.retirement_members.iter().enumerate() {
-        let scope_index = usize::try_from(member.scope).map_err(|_| SnapshotError::Incomplete)?;
-        let scope = authority.scopes.get(scope_index).ok_or(SnapshotError::Incomplete)?;
-        let resource = u32::try_from(ordinal).map_err(|_| SnapshotError::Incomplete)?;
-        if member.resource != resource {
-            return Err(SnapshotError::Incomplete);
+    pub fn has_complete_enumeration(
+        &self,
+        account: &AccountId,
+        region: &Region,
+        kind: &Kind,
+    ) -> bool {
+        if !self.enumeration_index_complete
+            || self.sweep.completion() != SweepCompletion::Complete
+            || self.sweep.identity().mode() != SweepMode::Full
+            || !self.sweep.identity().accounts().contains(account)
+            || !self.sweep.identity().regions().contains(region)
+        {
+            return false;
         }
-        sources.push((resource, scope.key));
-    }
-    if sources.len() != resources.len() {
-        return Err(SnapshotError::Incomplete);
-    }
-    authority.validate_native(resources, &sources).map_err(|_| SnapshotError::Incomplete)
-}
-
-fn validate_active_reference_liveness(
-    references: &ReferenceSection<'_>,
-    evidence: &EndpointEvidenceSet<'_>,
-) -> Result<(), SnapshotError> {
-    for outcome in references.entries() {
-        validate_endpoint_liveness(outcome.from(), evidence)?;
-        match outcome.claimed_resolution() {
-            super::s05::Resolution::Resolved(endpoint) => validate_endpoint_liveness(*endpoint, evidence)?,
-            super::s05::Resolution::Ambiguous(endpoints) => {
-                for endpoint in endpoints.iter() {
-                    validate_endpoint_liveness(*endpoint, evidence)?;
-                }
+        let mut found_source = false;
+        for source in self.enumerators.iter().filter(|source| {
+            source.kinds.iter().any(|candidate| candidate == kind)
+        }) {
+            let (Some(service), Some(operation)) = (&source.service, &source.operation) else {
+                return false;
+            };
+            if !self.sweep.identity().services().contains(service)
+                || !self.sweep.identity().operations().contains(operation)
+                || !source.supported
+            {
+                return false;
             }
-            super::s05::Resolution::Unresolved => {}
+            let Some(coverage) = find_scope_coverage(
+                &self.sweep,
+                account,
+                region,
+                service,
+                operation,
+            ) else {
+                return false;
+            };
+            found_source = true;
+            if coverage.outcome() != ScopeOutcome::Complete {
+                return false;
+            }
         }
-    }
-    Ok(())
-}
-
-fn validate_endpoint_liveness(
-    endpoint: Endpoint<'_>,
-    evidence: &EndpointEvidenceSet<'_>,
-) -> Result<(), SnapshotError> {
-    let key = endpoint.resource_key().map_err(|_| SnapshotError::Incomplete)?;
-    if evidence.live_observation(&key).is_some() {
-        Ok(())
-    } else {
-        Err(SnapshotError::Incomplete)
+        found_source
     }
 }
 

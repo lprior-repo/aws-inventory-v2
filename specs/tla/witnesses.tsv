@@ -1264,6 +1264,16 @@ assessment_aib21/AnnualizedCost.adverse.expect-violation.cfg	12	Invariant NotRea
 assessment_aib21/AnnualizedCost.edge.expect-violation.cfg	12	Invariant NotReachedBoundary is violated.
 assessment_aib21/AnnualizedCost.happy.expect-violation.cfg	12	Invariant NotReachedHappy is violated.
 assessment_aib21/AnnualizedCost.recovery.expect-violation.cfg	12	Invariant NotReachedRecovery is violated.
+assessment_aib05/AssessmentAib05.absence.expect-violation.cfg	12	Invariant NotReachedAbsence is violated.
+assessment_aib05/AssessmentAib05.adverse.expect-violation.cfg	12	Invariant NotReachedAdverse is violated.
+assessment_aib05/AssessmentAib05.boundary.expect-violation.cfg	12	Invariant NotReachedBoundary is violated.
+assessment_aib05/AssessmentAib05.happy.expect-violation.cfg	12	Invariant NotReachedHappy is violated.
+assessment_aib05/AssessmentAib05.missing-account.expect-violation.cfg	12	Invariant NotReachedMissingUsageAccount is violated.
+assessment_aib05/AssessmentAib05.recovery.expect-violation.cfg	12	Invariant NotReachedRecovery is violated.
+assessment_aib05/AssessmentAib05.stale-age.expect-violation.cfg	12	Invariant NotReachedStaleRejection is violated.
+assessment_aib05/AssessmentAib05.stale-complete.expect-violation.cfg	12	Invariant NotReachedStaleRejection is violated.
+assessment_aib05/AssessmentAib05.stale-exact.expect-violation.cfg	12	Invariant NotReachedStaleRejection is violated.
+assessment_aib05/AssessmentAib05.stale.expect-violation.cfg	12	Invariant NotReachedStaleRejection is violated.
 assessment_aib03/AssessmentAib03.s3express-directory-usw2-zone.expect-violation.cfg	12	Invariant NotReachedS3ExpressUsWestZone is violated.
 assessment_aib03/AssessmentAib03.s3express-reserved-prefix-recovery.expect-violation.cfg	12	Invariant NotReachedS3ExpressReservedPrefixRecovery is violated.
 assessment_aib03/AssessmentAib03.tab-rejection.expect-violation.cfg	12	Invariant NotReachedTabRejection is violated.

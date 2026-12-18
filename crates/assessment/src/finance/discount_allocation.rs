@@ -122,9 +122,10 @@ struct LinkageKey<'data> {
 
 impl<'data> LinkageKey<'data> {
     fn from_line(line: &Cur2Line<'data>) -> Option<Self> {
+        let usage_account = line.normalized().usage_account()?;
         Some(Self {
             payer_account: line.normalized().payer_account(),
-            usage_account: line.normalized().usage_account(),
+            usage_account: Some(usage_account),
             region: line.normalized().region(),
             service: line.normalized().service(),
             usage: line.normalized().usage(),
@@ -584,6 +585,42 @@ mod tests {
         rows: &[Cur2ExportRow<'a>],
     ) -> Result<DeclaredCurRows<'a>, DiscountAllocationError> {
         DeclaredCurRows::from_rows(rows)
+    }
+
+    #[test]
+    fn missing_usage_accounts_never_link_and_keep_discount_unallocated() {
+        let discount = Cur2ExportRow {
+            usage_account: None,
+            ..row(12, "Discount", "-5.00", "USD", Some("i-1"))
+        };
+        let usage = Cur2ExportRow {
+            usage_account: None,
+            ..row(13, "Usage", "10.00", "USD", Some("i-1"))
+        };
+        let rows = [discount, usage];
+        let declared_rows = declared(&rows).expect("missing usage accounts remain valid CUR rows");
+        assert_eq!(
+            allocate_discount(12, &declared_rows),
+            Err(DiscountAllocationError::NoEligibleTarget {
+                row_number: 12,
+                remainder: crate::prices::p01::Money::new(-50_000_000_000, Currency::USD),
+                scope: AllocationScope::ProvidedRowsOnly,
+                export_completeness: ExportCompleteness::Unknown,
+            }),
+        );
+        let outcomes = allocate_declared_discounts(&declared_rows)
+            .expect("consumer records unlinked discount as unallocated");
+        assert!(matches!(
+            outcomes.outcomes().first(),
+            Some(DeclaredDiscountOutcome::Unallocated {
+                source_row_number: 12,
+                amount,
+                reason: UnallocatedReason::NoEligibleTarget,
+                scope: AllocationScope::ProvidedRowsOnly,
+                export_completeness: ExportCompleteness::Unknown,
+            }) if amount.scaled_units() == -50_000_000_000
+                && amount.currency() == Currency::USD
+        ));
     }
 
     #[test]

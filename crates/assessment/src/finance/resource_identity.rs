@@ -50,6 +50,10 @@ pub enum CurResourceIdentity {
     Unmatched(UnmatchedReason),
 }
 
+pub(crate) fn canonical_cur_service_aliases(service: &str) -> Option<&'static [&'static str]> {
+    decision::canonical_service(service).map(decision::CanonicalService::cur_aliases)
+}
+
 #[cfg_attr(inventory_verus, verus_verify)]
 pub fn normalize_cur_resource_identity(
     account: &str,
@@ -373,6 +377,11 @@ where
     }
 }
 
+#[cfg_attr(inventory_verus, verus_verify)]
+#[cfg_attr(inventory_verus, verus_spec(result => ensures
+    line.usage_account().is_none()
+        ==> result == CurResourceIdentity::Unmatched(UnmatchedReason::MissingAccount),
+))]
 pub fn normalize_cur_line(line: &CurLine<'_>) -> CurResourceIdentity {
     let Some(account) = line.usage_account() else {
         return CurResourceIdentity::Unmatched(UnmatchedReason::MissingAccount);
@@ -756,6 +765,21 @@ mod tests {
         assert_eq!(
             normalize_cur_resource_identity(ACCOUNT, "us-east-1", "AWSELB", Some(v2)),
             CurResourceIdentity::Unmatched(UnmatchedReason::UnknownService),
+        );
+    }
+
+    #[test]
+    fn missing_usage_account_never_falls_back_to_the_payer_for_resource_identity() {
+        let row = Cur2ExportRow {
+            usage_account: None,
+            ..priced_cur2_row()
+        };
+        let line = adapt_cur2_row(&row).expect("omitted usage account remains a valid CUR row");
+        assert_eq!(line.normalized().usage_account(), None);
+        assert_eq!(line.amount().scaled_units(), 12_500_000_000);
+        assert_eq!(
+            normalize_cur_line(line.normalized()),
+            CurResourceIdentity::Unmatched(UnmatchedReason::MissingAccount),
         );
     }
 

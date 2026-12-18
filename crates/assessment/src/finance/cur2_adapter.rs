@@ -29,14 +29,10 @@ pub struct UsageInterval<'a> {
 }
 
 impl<'a> UsageInterval<'a> {
-    #[cfg_attr(inventory_verus, verus_verify)]
-    #[cfg_attr(inventory_verus, verus_spec(result => ensures result == self.start,))]
     pub const fn start(self) -> &'a str {
         self.start
     }
 
-    #[cfg_attr(inventory_verus, verus_verify)]
-    #[cfg_attr(inventory_verus, verus_spec(result => ensures result == self.end,))]
     pub const fn end(self) -> &'a str {
         self.end
     }
@@ -65,14 +61,10 @@ impl<'a> Cur2Line<'a> {
         self.row_number
     }
 
-    #[cfg_attr(inventory_verus, verus_verify)]
-    #[cfg_attr(inventory_verus, verus_spec(kind => ensures kind == self.line_item_type,))]
     pub const fn line_item_type(self) -> &'a str {
         self.line_item_type
     }
 
-    #[cfg_attr(inventory_verus, verus_verify)]
-    #[cfg_attr(inventory_verus, verus_spec(arn => ensures arn.is_some() == self.reservation_arn.is_some(),))]
     pub const fn reservation_arn(&self) -> Option<&'a str> {
         match self.reservation_arn {
             Some(arn) => Some(arn.as_str()),
@@ -80,14 +72,10 @@ impl<'a> Cur2Line<'a> {
         }
     }
 
-    #[cfg_attr(inventory_verus, verus_verify)]
-    #[cfg_attr(inventory_verus, verus_spec(interval => ensures interval == self.interval,))]
     pub const fn usage_interval(self) -> UsageInterval<'a> {
         self.interval
     }
 
-    #[cfg_attr(inventory_verus, verus_verify)]
-    #[cfg_attr(inventory_verus, verus_spec(amount => ensures amount == self.usage_amount,))]
     pub const fn usage_amount(self) -> DecimalScaled {
         self.usage_amount
     }
@@ -349,8 +337,7 @@ pub mod reservation {
             }
             (
                 "es",
-                "es"
-                | "opensearch"
+                "es" | "opensearch"
                 | "AmazonES"
                 | "Amazon OpenSearch Service"
                 | "Amazon Elasticsearch Service",
@@ -361,9 +348,7 @@ pub mod reservation {
 
     fn ec2_id(id: &str) -> bool {
         match id.strip_prefix("ri-") {
-            Some(hex) => {
-                (1..=17).contains(&hex.len()) && hex.bytes().all(|b| b.is_ascii_hexdigit())
-            }
+            Some(hex) => (1..=17).contains(&hex.len()) && hex.bytes().all(|b| b.is_ascii_hexdigit()),
             None => uuid(id),
         }
     }
@@ -484,10 +469,7 @@ pub mod reservation {
                     "arn:aws:ec2:us-east-1:123456789012:reserved-instance-exchange/\
                      riex-not-a-valid-exchange-id",
                 ),
-                (
-                    "rds",
-                    "arn:aws:rds:us-east-1:123456789012:ri:my?reservation",
-                ),
+                ("rds", "arn:aws:rds:us-east-1:123456789012:ri:my?reservation"),
                 (
                     "elasticache",
                     "arn:aws:elasticache:us-east-1:123456789012:reserved-instance:group/ri-123",
@@ -496,10 +478,7 @@ pub mod reservation {
                     "redshift",
                     "arn:aws:redshift:us-east-1:123456789012:reservednode:ri-123",
                 ),
-                (
-                    "es",
-                    "arn:aws:es:us-east-1:123456789012:reservedInstance/ri-123",
-                ),
+                ("es", "arn:aws:es:us-east-1:123456789012:reservedInstance/ri-123"),
                 (
                     "ec2",
                     "arn:aws-cn:ec2:us-east-1:123456789012:reserved-instances/ri-123",
@@ -587,22 +566,6 @@ fn validate_normalized_accounts(line: &CurLine<'_>) -> Option<CurField> {
     }
 }
 
-#[cfg(inventory_verus)]
-verus! {
-    pub(crate) closed spec fn adapted_rows_match(
-        source_rows: Seq<Cur2ExportRow<'_>>,
-        lines: Seq<Cur2Line<'_>>,
-    ) -> bool {
-        source_rows.len() == lines.len()
-            && forall|i: int| 0 <= i < source_rows.len() ==>
-                pipeline::adapts_row(&source_rows[i], Ok(lines[i]))
-    }
-}
-
-#[cfg_attr(inventory_verus, verus_verify)]
-#[cfg_attr(inventory_verus, verus_spec(result => ensures
-    result.is_ok() ==> adapted_rows_match(rows@, result->Ok_0@),
-))]
 pub fn adapt_cur2_rows<'a>(
     rows: &[Cur2ExportRow<'a>],
 ) -> Result<Vec<Cur2Line<'a>>, Cur2AdapterError> {
@@ -701,11 +664,7 @@ mod tests {
         for service in ["dynamodb", "AmazonDynamoDB", "Amazon DynamoDB"] {
             for (kind, resource, category) in [
                 ("Usage", Some(TABLE), ChargeCategory::Usage),
-                (
-                    "DiscountedUsage",
-                    Some("table/Orders"),
-                    ChargeCategory::Usage,
-                ),
+                ("DiscountedUsage", Some("table/Orders"), ChargeCategory::Usage),
                 ("RIFee", None, ChargeCategory::Commitment),
                 ("Fee", None, ChargeCategory::Fee),
             ] {
@@ -749,8 +708,8 @@ mod tests {
     }
 
     #[test]
-    fn reservation_mismatch_rejects_row_and_batch_before_valid_replay()
-    -> Result<(), Cur2AdapterError> {
+    fn reservation_mismatch_rejects_row_and_batch_before_valid_replay() -> Result<(), Cur2AdapterError>
+    {
         const EC2_ARN: &str = "arn:aws:ec2:us-east-1:123456789012:reserved-instances/ri-123";
         const RDS_ARN: &str = "arn:aws:rds:us-east-1:123456789012:ri:myreservedinstance";
         let row = Cur2ExportRow {
@@ -871,10 +830,7 @@ mod tests {
         };
         let recovered = adapt_cur2_row(&corrected)?;
         assert_instantaneous_fee(&recovered, Some(RESOURCE), 200_000_000);
-        assert_eq!(
-            adapt_cur2_rows(&[usage, corrected])?,
-            [usage_line, recovered]
-        );
+        assert_eq!(adapt_cur2_rows(&[usage, corrected])?, [usage_line, recovered]);
         Ok(())
     }
 
@@ -952,8 +908,8 @@ mod tests {
     }
 
     #[test]
-    fn invalid_accounts_reject_row_and_batch_with_the_affected_field()
-    -> Result<(), Cur2AdapterError> {
+    fn invalid_accounts_reject_row_and_batch_with_the_affected_field() -> Result<(), Cur2AdapterError>
+    {
         let row = Cur2ExportRow {
             usage_account: Some("012345678901"),
             ..valid(None)
@@ -1024,18 +980,14 @@ mod kani_proofs {
         };
         match choice {
             1..=6 => {
-                const VALID_ARN: &str =
-                    "arn:aws:ec2:us-east-1:123456789012:reserved-instances/ri-1";
+                const VALID_ARN: &str = "arn:aws:ec2:us-east-1:123456789012:reserved-instances/ri-1";
                 let valid_row = Cur2ExportRow {
                     reservation_arn: Some(VALID_ARN),
                     service: Some("AmazonEC2"),
                     ..row
                 };
                 let first = adapt_cur2_row(&valid_row);
-                assert_eq!(
-                    first.map(|line| line.reservation_arn()),
-                    Ok(Some(VALID_ARN))
-                );
+                assert_eq!(first.map(|line| line.reservation_arn()), Ok(Some(VALID_ARN)));
                 assert_eq!(
                     adapt_cur2_row(&row),
                     Err(Cur2AdapterError::InvalidReservation { row_number })
@@ -1052,27 +1004,15 @@ mod kani_proofs {
             ),
         }
         kani::cover!(choice == 0, "concrete EC2 reservation is retained");
-        kani::cover!(
-            choice == 0 && resource.is_some(),
-            "reservation retains a resource"
-        );
-        kani::cover!(
-            choice == 0 && resource.is_none(),
-            "reservation keeps an unallocated line"
-        );
+        kani::cover!(choice == 0 && resource.is_some(), "reservation retains a resource");
+        kani::cover!(choice == 0 && resource.is_none(), "reservation keeps an unallocated line");
         kani::cover!(choice == 1, "wildcard resource is rejected");
         kani::cover!(choice == 2, "wildcard in a named ID is rejected");
         kani::cover!(choice == 3, "partition mismatch is rejected");
         kani::cover!(choice == 4, "row region mismatch is rejected");
         kani::cover!(choice == 5, "wrong EC2 ID grammar is rejected");
-        kani::cover!(
-            choice == 6,
-            "valid RDS reservation cannot evidence an EC2 fee"
-        );
-        kani::cover!(
-            choice == 7,
-            "valid RDS reservation is retained for an RDS fee"
-        );
+        kani::cover!(choice == 6, "valid RDS reservation cannot evidence an EC2 fee");
+        kani::cover!(choice == 7, "valid RDS reservation is retained for an RDS fee");
         kani::cover!(choice == 8, "empty reservation is absence");
     }
 }

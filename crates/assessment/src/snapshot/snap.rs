@@ -3,6 +3,7 @@ use super::{
     s07::FrameValidationError, s08,
 };
 use inventory_core::inventory::{ResourceId, ResourceKey, ScopeKey, ScopeOutcome, TagSource};
+use sha2::{Digest, Sha256};
 use std::sync::Arc;
 use inventory_engine::inventory::PageCommit;
 
@@ -46,6 +47,7 @@ pub struct Snapshot<'a> {
     identity: SnapshotIdentity<'a>,
     finished_at_ms: i64,
     sweep: Arc<SweepSnapshot>,
+    generation: [u8; 32],
     sections: [Option<VerifiedSection<'a>>; s01::MAX_SECTIONS],
 }
 
@@ -77,6 +79,10 @@ impl<'a> Snapshot<'a> {
 
     pub fn finished_at_ms(&self) -> i64 {
         self.finished_at_ms
+    }
+
+    pub const fn generation(&self) -> [u8; 32] {
+        self.generation
     }
 
     pub fn section(&self, kind: s01::SectionKind) -> Option<VerifiedSection<'a>> {
@@ -271,6 +277,7 @@ pub fn open<'a>(
         identity,
         finished_at_ms,
         sweep: Arc::new(sweep),
+        generation: Sha256::digest(file).into(),
         sections,
     };
     snapshot.validate_tag_scopes()?;

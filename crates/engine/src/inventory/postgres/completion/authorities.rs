@@ -111,6 +111,17 @@ pub(super) struct ValidatedCompletionRoster {
     history_authoritative: bool,
 }
 
+#[cfg(test)]
+impl ValidatedCompletionRoster {
+    pub(super) fn for_sweep(sweep: &SweepId) -> Self {
+        Self {
+            sweep_id: sweep.as_str().to_owned(),
+            authority_fingerprint: None,
+            history_authoritative: false,
+        }
+    }
+}
+
 impl ValidatedCompletionRoster {
     pub(super) fn belongs_to(&self, sweep: &SweepId) -> bool {
         self.sweep_id == sweep.as_str()

@@ -39,6 +39,16 @@ pub(crate) fn observations_without_runtime(
     observations_with_runtime(endpoints, None)
 }
 
+pub(crate) fn observations_for_reference(
+    endpoints: &[Endpoint<'_>],
+    reference: &Reference<'_>,
+) -> TestResult<Vec<Observation>> {
+    endpoints
+        .iter()
+        .map(|endpoint| Ok(reference_records::observation_for_endpoint(*endpoint, reference)?))
+        .collect()
+}
+
 fn observations_with_runtime(
     endpoints: &[Endpoint<'_>],
     runtime: Option<&str>,
@@ -82,24 +92,40 @@ pub(crate) fn entries(observations: &[Observation]) -> Vec<EndpointEvidence<'_>>
 }
 
 fn sweep_bytes() -> TestResult<Vec<u8>> {
+    sweep_bytes_with_outcome(ScopeOutcome::Complete)
+}
+
+fn sweep_bytes_with_outcome(outcome: ScopeOutcome) -> TestResult<Vec<u8>> {
+    sweep_bytes_with_completion(outcome, outcome == ScopeOutcome::Complete)
+}
+
+fn sweep_bytes_with_completion(
+    outcome: ScopeOutcome,
+    complete: bool,
+) -> TestResult<Vec<u8>> {
+    let completion = if complete {
+        SweepCompletion::Complete
+    } else {
+        SweepCompletion::Incomplete
+    };
     let identity = SweepIdentity::new(SweepIdentityInput {
         partition: Partition::Aws,
         accounts: vec![AccountId::parse(ACCOUNT)?],
         regions: vec![Region::parse(REGION)?],
-        services: vec![ServiceId::parse("ec2")?],
-        operations: vec![OperationId::parse("DescribeInstances")?],
+        services: vec![ServiceId::parse("lambda")?],
+        operations: vec![OperationId::parse("ListFunctions")?],
         mode: SweepMode::Full,
         started_at: EpochMillis::new(0)?,
         finished_at: EpochMillis::new(1)?,
-        completion: SweepCompletion::Complete,
+        completion,
         sweep_id: ResourceId::parse("miss2")?,
     })?;
     let coverage = ScopeCoverage::new(
         AccountId::parse(ACCOUNT)?,
         Region::parse(REGION)?,
-        ServiceId::parse("ec2")?,
-        OperationId::parse("DescribeInstances")?,
-        ScopeOutcome::Complete,
+        ServiceId::parse("lambda")?,
+        OperationId::parse("ListFunctions")?,
+        outcome,
     );
     Ok(SweepSnapshot::new(identity, vec![coverage])?.to_bytes()?)
 }
@@ -123,15 +149,103 @@ pub(crate) fn committed_snapshot_with_state(
     retired_resource: Option<u32>,
     authority_generation: u64,
 ) -> TestResult<Vec<u8>> {
-    let empty_edges = ReferenceSection::new(Vec::new())?.encode_to_vec()?;
-    let mut authority = reference_records::authority_for(entries)?;
-    set_authority_generation(&mut authority, authority_generation);
-    retire_resource(&mut authority, retired_resource)?;
+    let edges = ReferenceSection::new(Vec::new())?;
+    committed_snapshot_with_references_and_state(
+        entries,
+        digest,
+        retired_resource,
+        authority_generation,
+        &edges,
+    )
+}
+
+pub(crate) fn committed_snapshot_with_references(
+    entries: &[EndpointEvidence<'_>],
+    digest: &[u8; 32],
+    edges: &ReferenceSection<'_>,
+) -> TestResult<Vec<u8>> {
+    committed_snapshot_with_references_and_state(entries, digest, None, 7, edges)
+}
+
+pub(crate) fn committed_snapshot_with_outcome(
+    entries: &[EndpointEvidence<'_>],
+    digest: &[u8; 32],
+    edges: &ReferenceSection<'_>,
+    outcome: ScopeOutcome,
+) -> TestResult<Vec<u8>> {
+    committed_snapshot_with_sweep(entries, digest, edges, outcome, outcome == ScopeOutcome::Complete)
+}
+
+pub(crate) fn committed_snapshot_with_completion(
+    entries: &[EndpointEvidence<'_>],
+    digest: &[u8; 32],
+    edges: &ReferenceSection<'_>,
+    outcome: ScopeOutcome,
+    complete: bool,
+) -> TestResult<Vec<u8>> {
+    committed_snapshot_with_sweep(entries, digest, edges, outcome, complete)
+}
+
+fn committed_snapshot_with_sweep(
+    entries: &[EndpointEvidence<'_>],
+    digest: &[u8; 32],
+    edges: &ReferenceSection<'_>,
+    outcome: ScopeOutcome,
+    complete: bool,
+) -> TestResult<Vec<u8>> {
+    let edge_bytes = edges.encode_to_vec()?;
+    let authority = reference_records::authority_for(entries)?;
+    let edge_count = u32::try_from(edges.entries().len())?;
     let (source_directory, source_file) = reference_records::committed_file(
         entries,
         RecordOutcome::Complete,
         None,
-        Some((0, &empty_edges)),
+        Some((edge_count, &edge_bytes)),
+        Some(&authority),
+    )?;
+    let records = source_directory.verify(SectionKind::Records, &source_file)?.bytes.to_vec();
+    let authority = source_directory.verify(SectionKind::Authority, &source_file)?.bytes.to_vec();
+    let mut identity = Vec::new();
+    minicbor::Encoder::new(&mut identity)
+        .array(3)?
+        .u8(1)?
+        .u8(0)?
+        .bytes(digest)?;
+    let sweep = sweep_bytes_with_completion(outcome, complete)?;
+    let authority_count = u32::try_from(
+        source_directory.verify(SectionKind::Authority, &source_file)?.frame.count,
+    )?;
+    let record_count = u32::try_from(entries.len())?;
+    let payloads = vec![
+        identity,
+        sweep,
+        empty_record_list()?,
+        empty_record_list()?,
+        edge_bytes,
+        authority,
+        records,
+    ];
+    let counts = [1, 1, 0, 0, edge_count, authority_count, record_count];
+    seal_snapshot(&payloads, &counts)
+}
+
+fn committed_snapshot_with_references_and_state(
+    entries: &[EndpointEvidence<'_>],
+    digest: &[u8; 32],
+    retired_resource: Option<u32>,
+    authority_generation: u64,
+    edges: &ReferenceSection<'_>,
+) -> TestResult<Vec<u8>> {
+    let edge_bytes = edges.encode_to_vec()?;
+    let mut authority = reference_records::authority_for(entries)?;
+    set_authority_generation(&mut authority, authority_generation);
+    retire_resource(&mut authority, retired_resource)?;
+    let edge_count = u32::try_from(edges.entries().len())?;
+    let (source_directory, source_file) = reference_records::committed_file(
+        entries,
+        RecordOutcome::Complete,
+        None,
+        Some((edge_count, &edge_bytes)),
         Some(&authority),
     )?;
     let records = source_directory.verify(SectionKind::Records, &source_file)?.bytes.to_vec();
@@ -147,7 +261,7 @@ pub(crate) fn committed_snapshot_with_state(
         sweep_bytes()?,
         empty_record_list()?,
         empty_record_list()?,
-        empty_edges,
+        edge_bytes,
         authority,
         records,
     ];
@@ -155,7 +269,7 @@ pub(crate) fn committed_snapshot_with_state(
         source_directory.verify(SectionKind::Authority, &source_file)?.frame.count,
     )?;
     let record_count = u32::try_from(entries.len())?;
-    let counts = [1, 1, 0, 0, 0, authority_count, record_count];
+    let counts = [1, 1, 0, 0, edge_count, authority_count, record_count];
     seal_snapshot(&payloads, &counts)
 }
 

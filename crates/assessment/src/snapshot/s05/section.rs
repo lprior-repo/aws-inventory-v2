@@ -170,17 +170,7 @@ impl<'a> ReferenceSection<'a> {
         entries: &[EndpointEvidence<'_>],
     ) -> Result<Self, CodecError> {
         let evidence = EndpointEvidenceSet::new(entries, directory, file)?;
-        let edges = directory
-            .verify(SectionKind::Edges, file)
-            .map_err(|_| CodecError::Resolution)?;
-        if edges.frame.version != VERSION {
-            return Err(CodecError::Version);
-        }
-        let section = Self::decode(edges.bytes)?;
-        if usize::try_from(edges.frame.count) != Ok(section.entries.len()) {
-            return Err(CodecError::Resolution);
-        }
-        section.revalidate(&evidence)
+        Self::decode_from_snapshot_with_evidence(directory, file, &evidence)
     }
 
     pub(crate) fn decode_from_snapshot_with_evidence(
@@ -213,6 +203,7 @@ impl<'a> ReferenceSection<'a> {
         }
         section.revalidate_snapshot(evidence)
     }
+
 
     pub fn decode(input: &'a [u8]) -> Result<Self, CodecError> {
         check_size(input.len())?;

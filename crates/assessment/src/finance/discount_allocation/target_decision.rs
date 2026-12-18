@@ -38,10 +38,10 @@ verus! {
         source: LinkageIdentity<'source>,
         target: LinkageIdentity<'target>,
     ) -> bool {
-        match (source.resource_id, target.resource_id) {
-            (Some(source_id), Some(target_id)) => {
+        match (source.usage_account, target.usage_account, source.resource_id, target.resource_id) {
+            (Some(source_account), Some(target_account), Some(source_id), Some(target_id)) => {
                 source.payer_account@ == target.payer_account@
-                    && source.usage_account@ == target.usage_account@
+                    && source_account@ == target_account@
                     && source.region@ == target.region@
                     && source.service@ == target.service@
                     && source.usage@ == target.usage@
@@ -98,6 +98,35 @@ pub(super) fn linkage_matches<'source, 'target>(
     match (source.resource_id, target.resource_id) {
         (Some(source_id), Some(target_id)) => same_linkage_text(source_id, target_id),
         _ => false,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{LinkageIdentity, linkage_matches};
+
+    #[test]
+    fn linkage_requires_both_usage_accounts_and_exact_equality() {
+        let source = LinkageIdentity {
+            payer_account: "payer",
+            usage_account: Some("usage"),
+            region: "region",
+            service: "service",
+            usage: "usage-kind",
+            period: "period",
+            usage_start: "start",
+            usage_end: "end",
+            resource_id: Some("resource"),
+        };
+        let missing_source = LinkageIdentity { usage_account: None, ..source };
+        let missing_target = LinkageIdentity { usage_account: None, ..source };
+        let different_target = LinkageIdentity { usage_account: Some("other"), ..source };
+
+        assert!(linkage_matches(source, source));
+        assert!(!linkage_matches(missing_source, missing_target));
+        assert!(!linkage_matches(missing_source, source));
+        assert!(!linkage_matches(source, missing_target));
+        assert!(!linkage_matches(source, different_target));
     }
 }
 

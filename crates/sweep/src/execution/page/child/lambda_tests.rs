@@ -184,15 +184,19 @@ fn lambda_children(
     };
     let context = Context::new(parent, sweep, account, home, consumers).with_listed_versions(listed);
     let mut budget = PageContextBudget::new(&ancestry, 1)?;
-    Ok(work(
+    let (children, _) = work_with_row_children(
         &context,
         std::slice::from_ref(&row),
-        &[observation],
-        &request,
-        &contexts,
-        scope,
+        WorkBatch {
+            observations: &[observation],
+            request: &request,
+            contexts: &contexts,
+            scope,
+        },
         &mut budget,
-    )?)
+        |_, _, _| Ok(()),
+    )?;
+    Ok(children)
 }
 
 #[test]
