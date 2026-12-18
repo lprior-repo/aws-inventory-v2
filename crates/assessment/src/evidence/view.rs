@@ -1,4 +1,5 @@
 use std::cmp::Ordering;
+use std::sync::Arc;
 
 use inventory_core::inventory::{ResourceKey, ScopeKey, ScopeOutcome};
 
@@ -920,6 +921,7 @@ impl<'a> ViewBuilder<'a> {
 
     pub fn finish(self) -> AssessmentView<'a> {
         AssessmentView {
+            identity: Arc::new(()),
             sections: self.sections,
             history: self.history,
             rejected_sections: self.rejected_sections,
@@ -1272,14 +1274,27 @@ fn scope_outcome_index(outcome: ScopeOutcome) -> usize {
     }
 }
 
-#[derive(Debug, PartialEq)]
+#[derive(Debug)]
 pub struct AssessmentView<'a> {
+    identity: Arc<()>,
     sections: Vec<SectionView<'a>>,
     history: Vec<SectionView<'a>>,
     rejected_sections: Vec<&'a str>,
 }
 
+impl PartialEq for AssessmentView<'_> {
+    fn eq(&self, other: &Self) -> bool {
+        self.sections == other.sections
+            && self.history == other.history
+            && self.rejected_sections == other.rejected_sections
+    }
+}
+
 impl<'a> AssessmentView<'a> {
+    pub(crate) fn provenance_identity(&self) -> &Arc<()> {
+        &self.identity
+    }
+
     pub fn sections(&self) -> &[SectionView<'a>] {
         &self.sections
     }

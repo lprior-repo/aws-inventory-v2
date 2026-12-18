@@ -648,6 +648,53 @@ fn assert_scope_explanation_is_preserved() -> Result<(), Box<dyn Error>> {
 }
 
 #[test]
+fn renderer_rejects_stale_presentation_and_publishes_coherent_recovery() -> Result<(), Box<dyn Error>> {
+    let keys = [resource("i-stale-view")?];
+    let Some(key) = keys.first() else { return Err("stale-view fixture requires a resource".into()); };
+    let populated_view = report_view(&keys, &[], SectionStatus::Complete)?;
+    let metadata = [ResourceMetadata::new(key, None, None)];
+    let accounts = [AccountId::parse("123456789012")?];
+    let resources = [ResourceId::parse("i-stale-view")?];
+    let stale_report = presentation(&populated_view, &["inventory"], ReportFilter::default(), &metadata, &accounts, &resources)?;
+    let stale_actions = ActionPlanReport::from_view(&populated_view, &[])?;
+    let empty_view = ViewBuilder::new().finish();
+    let empty_actions = ActionPlanReport::from_view(&empty_view, &[])?;
+    let directory = tempfile::tempdir()?;
+    let stale_result = render_and_publish_pdf(
+        directory.path(), "stale.pdf", &empty_view, &stale_report, &stale_actions,
+        &Branding::default(), PdfLimits::default(),
+    );
+    assert!(matches!(
+        stale_result,
+        Err(inventory_assessment::report::pdf::PdfPublicationError::Pdf(
+            PdfError::ViewPresentationMismatch
+        ))
+    ));
+    assert!(std::fs::read_dir(directory.path())?.next().is_none());
+
+    let fresh_populated_view = report_view(&keys, &[], SectionStatus::Complete)?;
+    assert_eq!(populated_view, fresh_populated_view);
+    let fresh_actions = ActionPlanReport::from_view(&fresh_populated_view, &[])?;
+    let cross_view_result = render_pdf(
+        &fresh_populated_view, &stale_report, &fresh_actions, &Branding::default(), PdfLimits::default(),
+    );
+    assert!(matches!(cross_view_result, Err(PdfError::ViewPresentationMismatch)));
+
+    let fresh_report = presentation(&empty_view, &[], ReportFilter::default(), &[], &accounts, &[])?;
+    let published = render_and_publish_pdf(
+        directory.path(), "recovered.pdf", &empty_view, &fresh_report, &empty_actions,
+        &Branding::default(), PdfLimits::default(),
+    )?;
+    let mut file = published.open_file()?;
+    let mut bytes = Vec::new();
+    file.read_to_end(&mut bytes)?;
+    let text = extract_text(&bytes)?;
+    assert!(text.contains("Coverage status: NO DATA - no assessment data available"));
+    assert!(text.contains("No assessment data available."));
+    Ok(())
+}
+
+#[test]
 fn report_status_distinguishes_empty_selection_empty_filter_and_rejected_input(
 ) -> Result<(), Box<dyn Error>> {
     let keys = [resource("i-partial")?];

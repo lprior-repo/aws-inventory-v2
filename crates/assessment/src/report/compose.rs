@@ -397,6 +397,7 @@ impl EvidenceKey<'_> {
 
 pub struct ReportPresentation {
     identity: Arc<()>,
+    source_view_identity: Arc<()>,
     resource_count: usize,
     scope_count: usize,
     finding_count: usize,
@@ -407,6 +408,10 @@ pub struct ReportPresentation {
 }
 
 impl ReportPresentation {
+    pub(crate) fn belongs_to_view(&self, view: &AssessmentView<'_>) -> bool {
+        Arc::ptr_eq(&self.source_view_identity, view.provenance_identity())
+    }
+
     pub fn sections(&self) -> &[PresentationSection] { &self.sections }
     pub fn safe_json(&self) -> &Value { &self.safe_json }
     pub fn redactions(&self) -> AppliedRedactions { self.redactions }
@@ -534,7 +539,7 @@ pub fn compose_report<'data>(
         output.extend(evidence.iter().copied().map(EvidenceKey::kind));
         Ok(())
     })?;
-    Ok(ReportPresentation { identity, resource_count: resources.len(), scope_count: scopes.len(), finding_count, evidence_kinds, sections, safe_json, redactions: shared.applied_redactions() })
+    Ok(ReportPresentation { identity, source_view_identity: Arc::clone(view.provenance_identity()), resource_count: resources.len(), scope_count: scopes.len(), finding_count, evidence_kinds, sections, safe_json, redactions: shared.applied_redactions() })
 }
 
 fn collect_resources<'data>(selected: &ReportSections<'_, 'data>, filtered: &FilteredReport<'_, 'data>) -> Result<Vec<&'data ResourceKey>, ComposeError> {

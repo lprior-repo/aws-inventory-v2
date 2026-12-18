@@ -98,6 +98,8 @@ pub enum PdfError {
     FieldTooLong { field: &'static str },
     #[error("action finding identity is ambiguous in the assessment view")]
     AmbiguousAction,
+    #[error("report presentation was composed from a different assessment view")]
+    ViewPresentationMismatch,
     #[error("report PDF allocation failed")]
     Allocation,
     #[error("report PDF xref offset is invalid")]
@@ -166,6 +168,9 @@ pub fn render_pdf(
     branding: &Branding<'_>,
     limits: PdfLimits,
 ) -> Result<Vec<u8>, PdfError> {
+    if !presentation.belongs_to_view(view) {
+        return Err(PdfError::ViewPresentationMismatch);
+    }
     let action_ids = action_identities(view)?;
     let selected = selected_finding_ids(presentation, &action_ids)?;
     let mut lines = Vec::new();
