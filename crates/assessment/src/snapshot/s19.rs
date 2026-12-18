@@ -167,8 +167,10 @@ impl MissTracker {
         {
             return Err(MissError::AuthorityProvenance);
         }
+        let retirement_threshold = usize::try_from(RETIREMENT_THRESHOLD)
+            .map_err(|_| MissError::AuthorityProvenance)?;
         if state == MissState::Retired
-            && completed_sweep_ids.len() < RETIREMENT_THRESHOLD as usize
+            && completed_sweep_ids.len() < retirement_threshold
         {
             return Err(MissError::AuthorityProvenance);
         }
