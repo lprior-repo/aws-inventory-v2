@@ -112,7 +112,7 @@ GroupStep ==
        IN /\ groups' = Append(groups, sequence)
           /\ groupSummaries' = Append(groupSummaries,
               [incomplete |-> PartialCoverage,
-               unresolved |-> UnresolvedFor(selected)])
+               unresolved |-> IF aggregate THEN UnresolvedFor(selected) ELSE 0])
           /\ cursor' = IF aggregate THEN ScopeEnd(cursor) + 1 ELSE cursor + 1
     /\ UNCHANGED <<members, published, publishedSummaries, publishedRoutes,
                    phase, failed, rejected>>
@@ -221,7 +221,7 @@ EdgeIdentityCountPreserved == phase = "done" =>
 ExpectedConcreteEdgeAccounting == phase = "done" =>
     /\ publishedSummaries[1].unresolved = 2
     /\ publishedSummaries[2].unresolved = 0
-    /\ publishedSummaries[3].unresolved = 1
+    /\ publishedSummaries[3].unresolved = 0
     /\ SpeculativeTargets({4, 5}) = 3
     /\ publishedRoutes =
         <<<<"incoming", 2, NegativeOne>>, <<"verified", 0, 0>>,
