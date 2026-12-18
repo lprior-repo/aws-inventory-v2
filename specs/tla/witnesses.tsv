@@ -1468,3 +1468,4 @@ assessment_aib10/AssessmentAib10.source-types.expect-violation.cfg	12	Invariant 
 assessment_aib10/AssessmentAib10.zero.expect-violation.cfg	12	Invariant NotReachedZero is violated.
 assessment_ais11/AssessmentAis11.descending-source.expect-violation.cfg	12	Invariant NotReachedDescendingSourceRejection is violated.
 assessment_ais11/AssessmentAis11.source-cursor-reset.expect-violation.cfg	12	Invariant NotReachedSourceCursorReset is violated.
+assessment_air11/AssessmentAir11.unknown-at-source-time.expect-violation.cfg	12	Invariant NotReachedUnknownObservationAtSourceTime is violated.

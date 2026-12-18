@@ -3,7 +3,7 @@ EXTENDS Integers, Sequences, FiniteSets
 
 CONSTANT Scenario
 
-Scenarios == {"happy", "failure", "recovery", "edge", "edge-complete-time-absence", "absent", "absent-after-success", "absent-complete-state-without-time", "unknown", "collision", "foreign", "future-source"}
+Scenarios == {"happy", "failure", "recovery", "edge", "edge-complete-time-absence", "absent", "absent-after-success", "absent-complete-state-without-time", "unknown", "unknown-at-source-time", "collision", "foreign", "future-source"}
 Resource == [account |-> "123456789012", region |-> "us-east-1",
              kind |-> "AWS::EC2::Instance", id |-> "i-1"]
 ResourceB == [account |-> "123456789012", region |-> "us-east-1",
@@ -26,6 +26,8 @@ UnknownObservation == [absent |-> FALSE, resource |-> ResourceB, state |-> NoSta
                        observed_at |-> NoTimestamp, coverage |-> "unknown", as_of |-> 150,
                        section_as_of |-> 200, section_complete |-> TRUE,
                        resource_observed |-> TRUE, source_linked |-> TRUE]
+UnknownObservationAtSourceTime ==
+    [UnknownObservation EXCEPT !.observed_at = 200, !.as_of = 200]
 RecoveredRunning == [absent |-> FALSE, resource |-> Resource, state |-> "running",
                      observed_at |-> 120, coverage |-> "complete", as_of |-> 160,
                      section_as_of |-> 200, section_complete |-> TRUE,
@@ -64,15 +66,17 @@ Inputs == CASE Scenario = "happy" -> <<KnownRunning>>
              [] Scenario = "absent-after-success" -> <<KnownRunning, NoObservation>>
              [] Scenario = "absent-complete-state-without-time" -> <<KnownStoppedCompleteWithoutTime>>
              [] Scenario = "unknown" -> <<UnknownObservation>>
+             [] Scenario = "unknown-at-source-time" -> <<UnknownObservationAtSourceTime>>
              [] Scenario = "collision" -> <<ForeignIdentity>>
              [] Scenario = "foreign" -> <<ForeignSource>>
              [] Scenario = "future-source" -> <<FutureSource>>
 
-InputDomain == {KnownRunning, UnknownObservation, RecoveredRunning,
+InputDomain == {KnownRunning, UnknownObservation, UnknownObservationAtSourceTime,
+                RecoveredRunning,
                 KnownStoppedWithoutTime, KnownStoppedCompleteWithoutTime,
                 NoObservation, ForeignIdentity, ForeignSource, FutureSource}
 RowDomain == [resource_id : {"i-1", "i-2"}, state : States \cup {NoState},
-              observed_at : {100, 101, 120, NoTimestamp}, coverage : Coverages]
+              observed_at : {100, 101, 120, 200, NoTimestamp}, coverage : Coverages]
 Phases == {"ready", "received", "mapped", "done", "rejected"}
 
 FullIdentityMatches(left, right) ==
@@ -189,7 +193,7 @@ UnknownNeverMeansDeleted ==
     row = NoRow \/ (input.absent \/ input.state = NoState
         => /\ row.resource_id = input.resource.id
            /\ row.state = NoState
-           /\ row.observed_at = NoTimestamp
+           /\ row.observed_at = (IF input.absent THEN NoTimestamp ELSE input.observed_at)
            /\ row.coverage = "unknown")
 
 CompleteRequiresLinkedFreshEvidence ==
@@ -284,6 +288,17 @@ UnknownObservationOutcome ==
     /\ published.observed_at = NoTimestamp
     /\ published.coverage = "unknown"
 
+UnknownObservationAtSourceTimeOutcome ==
+    /\ Scenario = "unknown-at-source-time"
+    /\ phase = "done"
+    /\ cursor = 2
+    /\ emitted = <<CsvRow(UnknownObservationAtSourceTime)>>
+    /\ published = CsvRow(UnknownObservationAtSourceTime)
+    /\ published.resource_id = "i-2"
+    /\ published.state = NoState
+    /\ published.observed_at = 200
+    /\ published.coverage = "unknown"
+
 NoObservationOutcome ==
     /\ Scenario = "absent"
     /\ phase = "done"
@@ -337,6 +352,7 @@ NotReachedAbsentObservation == ~NoObservationOutcome
 NotReachedAbsentAfterSuccess == ~NoObservationAfterSuccessOutcome
 NotReachedAbsentCompleteStateWithoutTime == ~AbsentCompleteStateWithoutTimeOutcome
 NotReachedUnknownObservation == ~UnknownObservationOutcome
+NotReachedUnknownObservationAtSourceTime == ~UnknownObservationAtSourceTimeOutcome
 NotReachedForeignIdentityRejected == ~ForeignIdentityRejected
 NotReachedForeignSourceRejected == ~ForeignSourceRejected
 NotReachedFutureSourceRejected == ~FutureSourceRejected
