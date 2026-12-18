@@ -582,6 +582,7 @@ fn generated_page_limits_resume_after_exactly_the_emitted_identity() -> TestResu
                     }
                     proptest::prop_assert!(page_size <= limit);
                     cursor = result.next();
+                    proptest::prop_assert_eq!(cursor.is_some(), observed.len() < expected.len());
                     if let Some(next) = cursor {
                         proptest::prop_assert_eq!(
                             observed.last().copied(),

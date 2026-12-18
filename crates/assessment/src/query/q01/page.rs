@@ -1,5 +1,3 @@
-use std::iter::FusedIterator;
-
 use super::{
     Confidence, Provenance, QueryError, Relation, RelationError, ResourceIdentity, ResourceRow,
     Scope, ScopeCoverageState, Tag, query, snapshot_fingerprint,
@@ -128,7 +126,7 @@ impl<'a> InventoryPage<'a> {
 
     pub fn rows(
         &self,
-    ) -> impl Iterator<Item = Result<InventoryPageRow<'_, 'a>, RelationError>> + FusedIterator {
+    ) -> impl FusedIterator<Item = Result<InventoryPageRow<'_, 'a>, RelationError>> {
         self.relation
             .resources()
             .iter()

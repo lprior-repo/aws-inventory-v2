@@ -162,7 +162,7 @@ pub(super) fn snapshot_fingerprint(snapshot: &Snapshot<'_>) -> [u8; 32] {
     hash.update(snapshot.identity().catalog_digest);
     hash.update(snapshot.finished_at_ms().to_le_bytes());
     for frame in snapshot.manifest().frames {
-        hash.update([frame.kind as u8, frame.version]);
+        hash.update([frame.kind.byte(), frame.version]);
         hash.update(frame.count.to_le_bytes());
         hash.update(frame.digest);
     }
@@ -560,7 +560,9 @@ fn read_histories<'a>(
         return Err(QueryError::ResourceLimit.into());
     }
     let mut decoder = minicbor::Decoder::new(section.bytes);
-    if decoder.array().map_err(|_| QueryError::MalformedSnapshot)? != Some(count as u64) {
+    if decoder.array().map_err(|_| QueryError::MalformedSnapshot)?
+        != Some(u64::try_from(count).map_err(|_| QueryError::ResourceLimit)?)
+    {
         return Err(QueryError::MalformedSnapshot.into());
     }
     let mut histories = Vec::new();
@@ -609,7 +611,9 @@ fn read_tag_histories<'a>(
         return Err(QueryError::ResourceLimit.into());
     }
     let mut decoder = minicbor::Decoder::new(section.bytes);
-    if decoder.array().map_err(|_| QueryError::MalformedSnapshot)? != Some(count as u64) {
+    if decoder.array().map_err(|_| QueryError::MalformedSnapshot)?
+        != Some(u64::try_from(count).map_err(|_| QueryError::ResourceLimit)?)
+    {
         return Err(QueryError::MalformedSnapshot.into());
     }
     let mut histories = Vec::new();
