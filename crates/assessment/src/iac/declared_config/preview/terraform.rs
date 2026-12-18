@@ -479,14 +479,19 @@ mod tests {
         let limit = super::super::MAX_PREVIEW_VALUE_BYTES;
         for (length, accepted) in [(limit, true), (limit + 1, false)] {
             let index = format!("1.{}p0", "0".repeat(length - 4));
-            let document = state(
-                r#"{"list":[false,true]}"#,
-                &format!(r#", "sensitive_attributes":[[{{"type":"get_attr","value":"list"}},{{"type":"index","value":{{"type":"number","value":"{index}"}}}}]]"#),
+            let path = format!(
+                r#", "sensitive_attributes":[[{{"type":"get_attr","value":"list"}},{{"type":"index","value":{{"type":"number","value":"{index}"}}}},{{"type":"get_attr","value":"selected"}}]]"#,
             );
+            let document = state(r#"{"list":[{},{"selected":true}]}"#, &path);
             for source in STATE_INPUTS {
                 let result = preview_declared_configurations(source(document.as_bytes()));
                 if accepted {
                     assert_eq!(result.map(|rows| rows.len()), Ok(1));
+                    let misplaced = state(r#"{"list":[{"selected":true},{}]}"#, &path);
+                    assert_eq!(
+                        preview_declared_configurations(source(misplaced.as_bytes())),
+                        Err(DeclaredConfigPreviewError::MalformedSource),
+                    );
                 } else {
                     assert_eq!(result, Err(DeclaredConfigPreviewError::Configuration(
                         DeclaredConfigError::ConfigurationLimitExceeded,
