@@ -241,89 +241,91 @@ BoundaryExpectedResults == <<<<"empty-input", "EmptyInput">>,
      <<"duplicate-source-row", "DuplicateSourceRow">>, <<"substituted-input", "AcceptedUnqualified">>,
      <<"missing-required-field", "MissingRequiredField">>, <<"adapter-failure", "AdapterFailure">>>>
 BoundaryIngestedRows(testCase) ==
-  CASE testCase = "incomplete-file" -> <<Charge>>
+   CASE testCase = "incomplete-file" -> <<Charge, Credit>>
     [] testCase = "duplicate-source-row" -> <<Charge, Charge>>
-    [] testCase = "substituted-input" -> <<Charge, AmountVariantCharge>>
+    [] testCase = "substituted-input" -> <<Charge, ResourceVariant>>
     [] testCase = "missing-required-field" -> <<Charge, MissingAmountCharge>>
     [] testCase = "adapter-failure" -> <<Charge, InvalidAmountCharge>>
     [] testCase = "empty-file" -> <<>>
     [] OTHER -> HappyRows
 BoundaryCandidateRows(testCase) ==
-  CASE testCase = "incomplete-file" -> <<Charge, Credit>>
+  CASE testCase = "incomplete-file" -> <<Charge, Credit, Unallocated>>
     [] OTHER -> BoundaryIngestedRows(testCase)
+BoundaryCandidateLineCount(testCase, lineCount) == Len(BoundaryCandidateRows(testCase))
+BoundaryIngestedLineCount(testCase, lineCount) == Len(BoundaryIngestedRows(testCase))
 BoundarySourceQualification(testCase) == "independent-source-export-not-provided"
 BoundaryInput(testCase) ==
   CASE testCase = "empty-input" ->
     [fileCount |-> 0, lineCount |-> 0, fileIdBytes |-> 0,
      visibleCharacter |-> FALSE, controlCharacter |-> FALSE,
-     ingestedRows |-> BoundaryIngestedRows(testCase), candidateLineCount |-> Len(BoundaryCandidateRows(testCase)),
+     ingestedRows |-> BoundaryIngestedRows(testCase), candidateLineCount |-> BoundaryCandidateLineCount(testCase, lineCount), ingestedLineCount |-> BoundaryIngestedLineCount(testCase, lineCount),
      allFilesNonempty |-> TRUE, duplicateSourceRow |-> FALSE]
     [] testCase = "at-limits" ->
     [fileCount |-> MaxBillFiles, lineCount |-> MaxBillLines, fileIdBytes |-> MaxBillFileIdBytes,
      visibleCharacter |-> TRUE, controlCharacter |-> FALSE,
-     ingestedRows |-> BoundaryIngestedRows(testCase), candidateLineCount |-> Len(BoundaryCandidateRows(testCase)),
+     ingestedRows |-> BoundaryIngestedRows(testCase), candidateLineCount |-> BoundaryCandidateLineCount(testCase, lineCount), ingestedLineCount |-> BoundaryIngestedLineCount(testCase, lineCount),
      allFilesNonempty |-> TRUE, duplicateSourceRow |-> FALSE]
     [] testCase = "too-many-files" ->
     [fileCount |-> MaxBillFiles + 1, lineCount |-> 1, fileIdBytes |-> 1,
      visibleCharacter |-> TRUE, controlCharacter |-> FALSE,
-     ingestedRows |-> BoundaryIngestedRows(testCase), candidateLineCount |-> Len(BoundaryCandidateRows(testCase)),
+     ingestedRows |-> BoundaryIngestedRows(testCase), candidateLineCount |-> BoundaryCandidateLineCount(testCase, lineCount), ingestedLineCount |-> BoundaryIngestedLineCount(testCase, lineCount),
      allFilesNonempty |-> TRUE, duplicateSourceRow |-> FALSE]
     [] testCase = "too-many-lines" ->
     [fileCount |-> 1, lineCount |-> MaxBillLines + 1, fileIdBytes |-> 1,
      visibleCharacter |-> TRUE, controlCharacter |-> FALSE,
-     ingestedRows |-> BoundaryIngestedRows(testCase), candidateLineCount |-> Len(BoundaryCandidateRows(testCase)),
+     ingestedRows |-> BoundaryIngestedRows(testCase), candidateLineCount |-> BoundaryCandidateLineCount(testCase, lineCount), ingestedLineCount |-> BoundaryIngestedLineCount(testCase, lineCount),
      allFilesNonempty |-> TRUE, duplicateSourceRow |-> FALSE]
     [] testCase = "overlong-file-id" ->
     [fileCount |-> 1, lineCount |-> 1, fileIdBytes |-> MaxBillFileIdBytes + 1,
      visibleCharacter |-> TRUE, controlCharacter |-> FALSE,
-     ingestedRows |-> BoundaryIngestedRows(testCase), candidateLineCount |-> Len(BoundaryCandidateRows(testCase)),
+     ingestedRows |-> BoundaryIngestedRows(testCase), candidateLineCount |-> BoundaryCandidateLineCount(testCase, lineCount), ingestedLineCount |-> BoundaryIngestedLineCount(testCase, lineCount),
      allFilesNonempty |-> TRUE, duplicateSourceRow |-> FALSE]
     [] testCase = "blank-file-id" ->
     [fileCount |-> 1, lineCount |-> 1, fileIdBytes |-> 1,
      visibleCharacter |-> FALSE, controlCharacter |-> FALSE,
-     ingestedRows |-> BoundaryIngestedRows(testCase), candidateLineCount |-> Len(BoundaryCandidateRows(testCase)),
+     ingestedRows |-> BoundaryIngestedRows(testCase), candidateLineCount |-> BoundaryCandidateLineCount(testCase, lineCount), ingestedLineCount |-> BoundaryIngestedLineCount(testCase, lineCount),
      allFilesNonempty |-> TRUE, duplicateSourceRow |-> FALSE]
     [] testCase = "control-file-id" ->
     [fileCount |-> 1, lineCount |-> 1, fileIdBytes |-> 1,
      visibleCharacter |-> TRUE, controlCharacter |-> TRUE,
-     ingestedRows |-> BoundaryIngestedRows(testCase), candidateLineCount |-> Len(BoundaryCandidateRows(testCase)),
+     ingestedRows |-> BoundaryIngestedRows(testCase), candidateLineCount |-> BoundaryCandidateLineCount(testCase, lineCount), ingestedLineCount |-> BoundaryIngestedLineCount(testCase, lineCount),
      allFilesNonempty |-> TRUE, duplicateSourceRow |-> FALSE]
     [] testCase = "incomplete-file" ->
-    [fileCount |-> 1, lineCount |-> 2, fileIdBytes |-> 1,
+    [fileCount |-> 1, lineCount |-> 3, fileIdBytes |-> 1,
      visibleCharacter |-> TRUE, controlCharacter |-> FALSE,
-     ingestedRows |-> BoundaryIngestedRows(testCase), candidateLineCount |-> Len(BoundaryCandidateRows(testCase)),
+     ingestedRows |-> BoundaryIngestedRows(testCase), candidateLineCount |-> BoundaryCandidateLineCount(testCase, lineCount), ingestedLineCount |-> BoundaryIngestedLineCount(testCase, lineCount),
      allFilesNonempty |-> TRUE, duplicateSourceRow |-> FALSE]
     [] testCase = "empty-file" ->
     [fileCount |-> 1, lineCount |-> 0, fileIdBytes |-> 1,
      visibleCharacter |-> TRUE, controlCharacter |-> FALSE,
-     ingestedRows |-> BoundaryIngestedRows(testCase), candidateLineCount |-> Len(BoundaryCandidateRows(testCase)),
+     ingestedRows |-> BoundaryIngestedRows(testCase), candidateLineCount |-> BoundaryCandidateLineCount(testCase, lineCount), ingestedLineCount |-> BoundaryIngestedLineCount(testCase, lineCount),
      allFilesNonempty |-> FALSE, duplicateSourceRow |-> FALSE]
     [] testCase = "duplicate-source-row" ->
     [fileCount |-> 1, lineCount |-> 2, fileIdBytes |-> 1,
      visibleCharacter |-> TRUE, controlCharacter |-> FALSE,
-     ingestedRows |-> BoundaryIngestedRows(testCase), candidateLineCount |-> Len(BoundaryCandidateRows(testCase)),
+     ingestedRows |-> BoundaryIngestedRows(testCase), candidateLineCount |-> BoundaryCandidateLineCount(testCase, lineCount), ingestedLineCount |-> BoundaryIngestedLineCount(testCase, lineCount),
      allFilesNonempty |-> TRUE, duplicateSourceRow |-> TRUE]
     [] testCase = "substituted-input" ->
     [fileCount |-> 1, lineCount |-> 2, fileIdBytes |-> 1,
      visibleCharacter |-> TRUE, controlCharacter |-> FALSE,
-     ingestedRows |-> BoundaryIngestedRows(testCase), candidateLineCount |-> Len(BoundaryCandidateRows(testCase)),
+     ingestedRows |-> BoundaryIngestedRows(testCase), candidateLineCount |-> BoundaryCandidateLineCount(testCase, lineCount), ingestedLineCount |-> BoundaryIngestedLineCount(testCase, lineCount),
      allFilesNonempty |-> TRUE, duplicateSourceRow |-> FALSE]
     [] testCase = "missing-required-field" ->
     [fileCount |-> 1, lineCount |-> 2, fileIdBytes |-> 1,
      visibleCharacter |-> TRUE, controlCharacter |-> FALSE,
-     ingestedRows |-> BoundaryIngestedRows(testCase), candidateLineCount |-> Len(BoundaryCandidateRows(testCase)),
+     ingestedRows |-> BoundaryIngestedRows(testCase), candidateLineCount |-> BoundaryCandidateLineCount(testCase, lineCount), ingestedLineCount |-> BoundaryIngestedLineCount(testCase, lineCount),
      allFilesNonempty |-> TRUE, duplicateSourceRow |-> FALSE]
     [] testCase = "adapter-failure" ->
     [fileCount |-> 1, lineCount |-> 2, fileIdBytes |-> 1,
      visibleCharacter |-> TRUE, controlCharacter |-> FALSE,
-     ingestedRows |-> BoundaryIngestedRows(testCase), candidateLineCount |-> Len(BoundaryCandidateRows(testCase)),
+     ingestedRows |-> BoundaryIngestedRows(testCase), candidateLineCount |-> BoundaryCandidateLineCount(testCase, lineCount), ingestedLineCount |-> BoundaryIngestedLineCount(testCase, lineCount),
      allFilesNonempty |-> TRUE, duplicateSourceRow |-> FALSE]
 BoundaryFileIdValid(input) ==
   input.fileIdBytes > 0 /\ input.fileIdBytes <= MaxBillFileIdBytes /\ input.visibleCharacter /\ ~input.controlCharacter
 BoundaryFileCountValid(input) == input.fileCount > 0 /\ input.fileCount <= MaxBillFiles
 BoundaryLineCountValid(input) == input.lineCount > 0 /\ input.lineCount <= MaxBillLines
 BillFileIngestResult(input) ==
-  IF input.lineCount # input.candidateLineCount THEN "IncompleteFile"
+  IF input.lineCount # input.candidateLineCount \/ input.lineCount # input.ingestedLineCount THEN "IncompleteFile"
   ELSE IF \E i \in 1..Len(input.ingestedRows) : input.ingestedRows[i].amount_state = "missing" THEN "MissingRequiredField"
   ELSE IF \E i \in 1..Len(input.ingestedRows) : input.ingestedRows[i].amount_state = "invalid" THEN "AdapterFailure"
   ELSE IF HasDuplicateSourceRows(input.ingestedRows) THEN "DuplicateSourceRow"
@@ -339,8 +341,7 @@ BoundaryIngestResult(testCase) ==
      ELSE IF input.controlCharacter THEN "FileIdControlCharacter"
      ELSE IF ~input.allFilesNonempty THEN "EmptyFile"
      ELSE IF input.lineCount > MaxBillLines THEN "TooManyLines"
-     ELSE IF ingestion = "AcceptedUnqualified" THEN "AcceptedUnqualified"
-     ELSE "Accepted"
+     ELSE "AcceptedUnqualified"
 BoundaryValidationError(input) ==
   IF input.fileCount = 0 THEN "EmptyInput"
   ELSE IF input.fileCount > MaxBillFiles THEN "TooManyFiles"
@@ -353,8 +354,7 @@ BoundaryValidationError(input) ==
   ELSE IF ~input.allFilesNonempty THEN "EmptyFile"
   ELSE IF input.lineCount > MaxBillLines THEN "TooManyLines"
   ELSE IF BillFileIngestResult(input) = "DuplicateSourceRow" THEN "DuplicateSourceRow"
-  ELSE IF BillFileIngestResult(input) = "AcceptedUnqualified" THEN "AcceptedUnqualified"
-  ELSE "Accepted"
+  ELSE "AcceptedUnqualified"
 
 VARIABLES phase, incomingFileIds, incomingRows, stagedRows, publishedRows, publishedGroups,
           publishedFileIds, publishedTotal, priorAcceptedFileIds, priorAcceptedAtRetry,
@@ -600,9 +600,9 @@ TypeOK ==
   /\ publishedTotal \in [CurrencyDomain -> (-5 * ModelMoneyScale)..(20 * ModelMoneyScale)]
   /\ evidence \in {"unverified", "independent-source-export-not-provided", "rejected"}
   /\ outcome \in {"none", "success", "rejected"}
-  /\ resultCharges \in [CurrencyDomain -> (((-5 * ModelMoneyScale)..(20 * ModelMoneyScale)) \/ {NoAmount})]
-  /\ resultCredits \in [CurrencyDomain -> (((-5 * ModelMoneyScale)..(18 * ModelMoneyScale)) \/ {NoAmount})]
-  /\ resultTotal \in [CurrencyDomain -> (((-5 * ModelMoneyScale)..(18 * ModelMoneyScale)) \/ {NoAmount})]
+  /\ resultCharges \in [CurrencyDomain -> (((-5 * ModelMoneyScale)..(20 * ModelMoneyScale)) \cup {NoAmount})]
+  /\ resultCredits \in [CurrencyDomain -> (((-5 * ModelMoneyScale)..(18 * ModelMoneyScale)) \cup {NoAmount})]
+  /\ resultTotal \in [CurrencyDomain -> (((-5 * ModelMoneyScale)..(18 * ModelMoneyScale)) \cup {NoAmount})]
   /\ duplicateRejected \in BOOLEAN
   /\ priorCallSucceeded \in BOOLEAN
   /\ duplicateWasRejected \in BOOLEAN
@@ -612,7 +612,7 @@ TypeOK ==
   /\ independentCallPriorIds \subseteq {FileA, FileB}
   /\ independentCallFileIds \in Seq({FileA, FileB})
   /\ Len(independentCallFileIds) \in 0..2
-  /\ independentCallResultTotal \in [CurrencyDomain -> (((-5 * ModelMoneyScale)..(18 * ModelMoneyScale)) \/ {NoAmount})]
+  /\ independentCallResultTotal \in [CurrencyDomain -> (((-5 * ModelMoneyScale)..(18 * ModelMoneyScale)) \\cup {NoAmount})]
   /\ BoundaryIngestResult("at-limits") = "AcceptedUnqualified"
   /\ BoundaryIngestResult("incomplete-file") = "IncompleteFile"
   /\ (Scenario # "bounds" => boundaryState.index = 0)
@@ -678,8 +678,35 @@ AmountArithmeticTotalsMatchRoundedEvidence ==
     /\ resultCharges["USD"] = 18 * ModelMoneyScale
     /\ resultCredits["USD"] = -2 * ModelMoneyScale
     /\ resultTotal["USD"] = 16 * ModelMoneyScale
-ModelArithmeticFits(value) == value \in (-ModelArithmeticLimit)..ModelArithmeticLimit
-ScaledArithmeticAbstraction == /\ ModelMoneyScale = 1000 /\ MinModelScaledUnits = -19999 /\ MaxModelScaledUnits = 19999 /\ ModelArithmeticLimit = MaxModelScaledUnits + 1 /\ MaxTlcSafeInteger > ModelArithmeticLimit /\ -ModelArithmeticLimit > -MaxTlcSafeInteger /\ ChargeTotal(OverflowRows, "USD") = ModelArithmeticLimit /\ CreditTotal(OverflowRows, "USD") = -ModelArithmeticLimit /\ ChargeTotal(OverflowRows, "USD") > MaxModelScaledUnits /\ CreditTotal(OverflowRows, "USD") < MinModelScaledUnits /\ ModelArithmeticFits(ChargeTotal(OverflowRows, "USD")) /\ ModelArithmeticFits(CreditTotal(OverflowRows, "USD")) /\ CheckedModelSum(MaxModelScaledUnits, 1) = <<"overflow", 0>> /\ CheckedModelSum(MinModelScaledUnits, -1) = <<"overflow", 0>> /\ CheckedModelSum(MaxModelScaledUnits, MaxModelScaledUnits) = <<"overflow", 0>> /\ CheckedModelSum(MinModelScaledUnits, MinModelScaledUnits) = <<"overflow", 0>> /\ CheckedModelSum(MaxModelScaledUnits - 1, 1) = <<"ok", MaxModelScaledUnits>> /\ CheckedModelSum(MinModelScaledUnits + 1, -1) = <<"ok", MinModelScaledUnits>> /\ ModelArithmeticFits(SignedTotal(OverflowRows, "USD")) /\ \A identity \in ExpectedIdentitySet(OverflowRows) : BatchFitsModelScaledTotal(OverflowRows)
+ModelArithmeticFits(value) ==
+  -MaxModelIntermediateMagnitude <= value
+    /\ value <= MaxModelIntermediateMagnitude
+ScaledArithmeticAbstraction ==
+  /\ ModelMoneyScale = 1000
+  /\ MinModelScaledUnits = -19999
+  /\ MaxModelScaledUnits = 19999
+  /\ MaxTlcSafeInteger > ModelArithmeticLimit
+  /\ -ModelArithmeticLimit > -MaxTlcSafeInteger
+  /\ ChargeTotal(OverflowRows, "USD") = ModelArithmeticLimit
+  /\ CreditTotal(OverflowRows, "USD") = -ModelArithmeticLimit
+  /\ ChargeTotal(OverflowRows, "USD") > MaxModelScaledUnits
+  /\ CreditTotal(OverflowRows, "USD") < MinModelScaledUnits
+  /\ CheckedModelSum(MaxModelScaledUnits, 1) = <<"overflow", 0>>
+  /\ CheckedModelSum(MinModelScaledUnits, -1) = <<"overflow", 0>>
+  /\ CheckedModelSum(MaxModelScaledUnits, MaxModelScaledUnits) = <<"overflow", 0>>
+  /\ CheckedModelSum(MinModelScaledUnits, MinModelScaledUnits) = <<"overflow", 0>>
+  /\ CheckedModelSum(MaxModelScaledUnits - 1, 1) = <<"ok", MaxModelScaledUnits>>
+  /\ CheckedModelSum(MinModelScaledUnits + 1, -1) = <<"ok", MinModelScaledUnits>>
+  /\ MaxModelIntermediateMagnitude < MaxTlcSafeInteger
+  /\ \A currency \in CurrencyDomain :
+       /\ ModelArithmeticFits(ChargeTotal(OverflowRows, currency))
+       /\ ModelArithmeticFits(CreditTotal(OverflowRows, currency))
+       /\ ModelArithmeticFits(SignedTotal(OverflowRows, currency))
+  /\ \A identity \in ExpectedIdentitySet(OverflowRows) :
+       /\ ModelArithmeticFits(GroupChargeTotal(OverflowRows, identity))
+       /\ ModelArithmeticFits(GroupCreditTotal(OverflowRows, identity))
+       /\ ModelArithmeticFits(GroupChargeTotal(OverflowRows, identity) + GroupCreditTotal(OverflowRows, identity))
+  /\ BatchFitsModelScaledTotal(OverflowRows)
 BoundaryValidationMatchesContract == boundaryState.index = Len(BoundaryCases) /\ boundaryState.results = BoundaryExpectedResults
 BoundaryThresholdsAndErrorsAreDistinct ==
   /\ BoundaryValidationError(BoundaryInput("empty-input")) = "EmptyInput"
@@ -707,7 +734,9 @@ BoundaryEvidenceFailuresWitness ==
 BoundarySameLengthCandidateIsExplicitlyUnqualified ==
   /\ BoundaryIngestResult("substituted-input") = "AcceptedUnqualified"
   /\ BoundarySourceQualification("substituted-input") = "independent-source-export-not-provided"
-  /\ BoundaryInput("substituted-input").candidateLineCount = Len(BoundaryCandidateRows("substituted-input"))
+  /\ BoundaryInput("substituted-input").lineCount = 2
+  /\ BoundaryInput("substituted-input").candidateLineCount = 2
+  /\ Len(BoundaryCandidateRows("substituted-input")) = 2
 BoundaryAdapterFailureWitness ==
   /\ BoundaryIngestResult("adapter-failure") = "AdapterFailure"
   /\ BoundaryIngestResult("missing-required-field") = "MissingRequiredField"
