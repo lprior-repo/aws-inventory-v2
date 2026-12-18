@@ -1883,3 +1883,6 @@ assessment_aii20/AssessmentAii20.token-mismatch.expect-violation.cfg	12	Invarian
 assessment_aii20/AssessmentAii20.recovery.expect-violation.cfg	12	Invariant NotReachedReplayRecovery is violated.
 assessment_aii20/AssessmentAii20.third-page-failure.expect-violation.cfg	12	Invariant NotReachedFailureAfterSecondPage is violated.
 assessment_aii20/AssessmentAii20.partial.expect-violation.cfg	12	Invariant NotReachedPartial is violated.
+assessment_ais17/AssessmentAis17.edge.expect-violation.cfg	12	Invariant NotReachedEdge is violated.
+assessment_ais17/AssessmentAis17.failure.expect-violation.cfg	12	Invariant NotReachedFailure is violated.
+assessment_ais17/AssessmentAis17.happy.expect-violation.cfg	12	Invariant NotReachedHappy is violated.
