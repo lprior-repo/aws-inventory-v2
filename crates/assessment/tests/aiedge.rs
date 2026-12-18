@@ -1,5 +1,6 @@
 use inventory_assessment::evidence::edge::{
-    EdgeIndex, NativeAuthorityEvidence, NeighborhoodDecision, ReferenceState, ScopeEvidence, ScopeState,
+    EdgeIndex, NativeAuthorityEvidence, NeighborhoodAssessment, NeighborhoodDecision, ReferenceState,
+    ScopeEvidence, ScopeState,
 };
 use inventory_assessment::maps::graph::{
     CanonicalGraph, GraphError, SnapshotCoverage, SnapshotEvidence,
@@ -9,6 +10,7 @@ use inventory_assessment::snapshot::s01::{
 };
 use inventory_assessment::snapshot::s05::{
     CodecError, Endpoint, EndpointEvidence, EndpointEvidenceSet, Reference, ReferenceOutcome,
+    Resolution, ResolutionStatus,
 };
 use inventory_assessment::snapshot::s06;
 use inventory_assessment::snapshot::s06::{AuthoritySnapshot, RecordOutcome};
@@ -69,6 +71,31 @@ fn complete_authority() -> Result<AuthoritySnapshot<'static>, Box<dyn Error>> {
     Ok(authority)
 }
 
+fn endpoint_evidence<'a>(observations: &'a [Observation]) -> Vec<EndpointEvidence<'a>> {
+    observations
+        .iter()
+        .map(|observation| EndpointEvidence::new(observation, &[]))
+        .collect()
+}
+
+fn assert_complete_native_scope(
+    assessment: &NeighborhoodAssessment<'_, '_, '_, '_>,
+    expected_outcomes: &[ScopeOutcome],
+) {
+    assert_eq!(assessment.scope_state, ScopeState::Complete);
+    assert_eq!(assessment.expected_scope_count, Some(1));
+    assert_eq!(assessment.scope_outcomes, Some(expected_outcomes));
+    assert!(assessment.authority_scope.is_some_and(|scope| {
+        scope.sweeps.len() == 3
+            && scope.sweeps.iter().all(|sweep| {
+                sweep.outcome == RecordOutcome::Complete && sweep.authority_complete
+            })
+            && scope.sweeps.last().is_some_and(|sweep| {
+                sweep.sequence == 3 && sweep.generation == 1 && sweep.authority_generation == 1
+            })
+    }));
+}
+
 fn native_census_file(
     entries: &[EndpointEvidence<'_>],
     authority: &AuthoritySnapshot<'_>,
@@ -105,11 +132,18 @@ fn native_census_file(
 }
 
 fn endpoint_observation(endpoint: Endpoint<'_>) -> Result<Observation, Box<dyn Error>> {
+    endpoint_observation_with_value(endpoint, "target-value")
+}
+
+fn endpoint_observation_with_value(
+    endpoint: Endpoint<'_>,
+    value: &str,
+) -> Result<Observation, Box<dyn Error>> {
     let mut record = RecordBuilder::new(4096, 32, 10)?;
     record.begin_map(None)?;
     record.scalar(
         Some(KeyRef::Field(FieldId::new(101)?)),
-        ValueRef::Text("target-value"),
+        ValueRef::Text(value),
     )?;
     record.end()?;
     Ok(Observation::new(
@@ -334,10 +368,14 @@ fn canonical_graph_preserves_native_verified_neighbors_directionally() -> Result
         .with_native_authority(&native, 0)?;
     let index = graph.neighborhood_index(std::slice::from_ref(&scope))?;
     let assessment = index.assess(target_endpoint)?;
+    assert_eq!(outcomes[0].resolution(), ResolutionStatus::VerifiedResolved);
+    assert_eq!(assessment.reference_state, ReferenceState::Complete);
+    assert_eq!(assessment.ambiguous_claims, 0);
     assert_eq!(assessment.forward.len(), 1);
     assert_eq!(assessment.reverse.len(), 1);
     assert!(std::ptr::eq(assessment.forward[0], assessment.reverse[0].outcome()));
     assert_eq!(assessment.decision, NeighborhoodDecision::ReferenceClaimsObserved);
+    assert_complete_native_scope(&assessment, &observed);
     Ok(())
 }
 
@@ -347,14 +385,27 @@ fn canonical_graph_preserves_ambiguous_incidence_without_inventing_candidates(
     let source = endpoint("i-source")?;
     let first = endpoint("i-candidate-a")?;
     let omitted = endpoint("i-candidate-b")?;
-    let claim = ReferenceOutcome::ambiguous(
+    let observations = [
+        endpoint_observation_with_value(source, "source-not-target")?,
+        endpoint_observation(first)?,
+        endpoint_observation(omitted)?,
+    ];
+    let entries = endpoint_evidence(&observations);
+    let authority = census::complete(u32::try_from(entries.len())?, 1);
+    authority.validate()?;
+    let (directory, file) = native_census_file(&entries, &authority)?;
+    let census = EndpointEvidenceSet::new(&entries, &directory, &file)?;
+    let native = NativeAuthorityEvidence::new(&census)?;
+    let claim = ReferenceOutcome::ambiguous_with_evidence(
         source,
         "attached-to",
         EdgeSource::Model,
         target()?,
         &[first, omitted],
+        &census,
         KEYS,
     )?;
+    assert_eq!(claim.resolution(), ResolutionStatus::VerifiedAmbiguous);
     let outcomes = [claim];
     let nodes = [source.resource_key()?, first.resource_key()?];
     let no_findings = [];
@@ -364,11 +415,27 @@ fn canonical_graph_preserves_ambiguous_incidence_without_inventing_candidates(
         edges: &outcomes,
         evidence: &no_findings,
     })?;
-    let index = graph.neighborhood_index(&[])?;
-    assert_eq!(index.assess(source)?.forward.len(), 1);
-    let candidate = index.assess(first)?;
-    assert_eq!(candidate.reverse.len(), 1);
-    assert_eq!(candidate.decision, NeighborhoodDecision::ReferenceClaimsObserved);
+    let observed = [ScopeOutcome::Complete];
+    let source_outcome = outcomes.first().ok_or("missing claim")?;
+    let scope = ScopeEvidence::new(source, 1, &observed, source_outcome)?
+        .with_native_authority(&native, 0)?;
+    let index = graph.neighborhood_index(std::slice::from_ref(&scope))?;
+
+    let source_assessment = index.assess(source)?;
+    let source_claim = source_assessment.forward.first().ok_or("missing source claim")?;
+    assert_eq!(source_assessment.ambiguous_claims, 1);
+    assert_eq!(source_assessment.reference_state, ReferenceState::Ambiguous);
+    assert_complete_native_scope(&source_assessment, &observed);
+    assert!(matches!(
+        source_claim.claimed_resolution(),
+        Resolution::Ambiguous(candidates)
+            if candidates == [first, omitted]
+    ));
+
+    let candidate_assessment = index.assess(first)?;
+    let reverse_claim = candidate_assessment.reverse.first().ok_or("missing reverse claim")?;
+    assert!(std::ptr::eq(*source_claim, reverse_claim.outcome()));
+    assert_eq!(candidate_assessment.decision, NeighborhoodDecision::ReferenceClaimsObserved);
     assert!(matches!(index.assess(omitted), Err(GraphError::InvalidEndpoint)));
     Ok(())
 }
