@@ -36,6 +36,9 @@ use std::sync::Arc;
 #[path = "report/ownership.rs"]
 mod ownership;
 
+#[path = "report/ownership.rs"]
+mod ownership;
+
 const MAX_INPUT_BYTES: usize = 65_536;
 const OBSERVED_AT_MS: u64 = 1_735_689_600_000;
 const RESOURCE_ID: &str = "i-0abc1234";
