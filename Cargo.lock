@@ -2168,11 +2168,13 @@ version = "0.6.0"
 dependencies = [
  "idna",
  "inventory-core",
+ "inventory-deployment",
  "inventory-engine",
  "inventory-fleet-core",
  "inventory-harness",
  "inventory-read",
  "libc",
+ "loom",
  "minicbor",
  "num-bigint 0.5.1",
  "num-integer",

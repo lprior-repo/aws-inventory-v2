@@ -67,12 +67,12 @@ pub fn claim(
     .map_err(Into::into)
 }
 
-pub(super) fn commit_admitted_page<E: From<SweepError>>(
+pub(super) fn commit_admitted_page<E: From<SweepError>, G>(
     queue: &mut QueueState<'_>,
     scope: &[u8],
     page: Page<'_>,
     children: Vec<Seed>,
-    check_payload: impl FnOnce() -> Result<(), E>,
+    check_payload: impl FnOnce(&QueueState<'_>) -> Result<G, E>,
 ) -> Result<Committed, E> {
     let children = bounded_children(children).ok_or(SweepError::ChildLimit)?;
     let state = queue.scopes.get(scope).ok_or(SweepError::Stale)?;
@@ -80,12 +80,14 @@ pub(super) fn commit_admitted_page<E: From<SweepError>>(
         return Err(SweepError::Stale.into());
     }
     let plan = plan_page(queue, scope, state, page, children);
-    if matches!(
+    let _permit = if matches!(
         plan,
         Ok(_) | Err(SweepError::HistoryLimit | SweepError::Deadline)
     ) {
-        check_payload()?;
-    }
+        Some(check_payload(queue)?)
+    } else {
+        None
+    };
     let prepared = plan.and_then(|(update, children)| prepare_page(queue, state, update, children));
     let state = queue.scopes.get_mut(scope).ok_or(SweepError::Stale)?;
     let publication = match prepared {

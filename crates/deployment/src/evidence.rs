@@ -99,13 +99,12 @@ impl Evidence {
                 }
             }
             ROLE => {
-                if let (Some(name), Some(path)) = (
-                    text(root, &["RoleName"], catalog)?,
-                    text(root, &["Path"], catalog)?,
-                ) {
-                    let aws = aws_role(name, path);
-                    self.scope_mut(stored).roles.insert(name.to_owned(), aws);
-                }
+                let name = super::role_name(root, catalog)?;
+                let Some(path) = text(root, &["Path"], catalog)?.filter(|path| !path.is_empty()) else {
+                    return Ok(());
+                };
+                let aws = aws_role(name, path);
+                self.scope_mut(stored).roles.insert(name.to_owned(), aws);
             }
             _ => {
                 if let (Some(alias), Some(key)) = (
@@ -153,15 +152,26 @@ pub fn needs_evidence(kind: &str) -> bool {
     )
 }
 
-/// An inline role policy, whose stored id leads with its role's name:
-/// excluded when AWS created the role, deployed when its owner did, and
-/// unclassified when the snapshot holds no such role.
-pub(super) fn role_policy(id: &str, scope: &Scope) -> Deployment {
-    match first_component(id).and_then(|role| scope.roles.get(role)) {
+pub(super) fn role_policy(
+    root: MapRef<'_>,
+    id: &str,
+    catalog: Catalog<'_>,
+    scope: &Scope,
+) -> Result<Deployment, ClassifyError> {
+    let policy_name = text(root, &["$"], catalog)?
+        .filter(|name| !name.is_empty())
+        .ok_or(ClassifyError::InvalidField { field: "$" })?;
+    let Some((role, policy)) = components(id) else {
+        return Ok(Deployment::Unclassified);
+    };
+    if policy != policy_name {
+        return Ok(Deployment::Unclassified);
+    }
+    Ok(match scope.roles.get(role) {
         Some(true) => Deployment::Excluded,
         Some(false) => Deployment::Deployed,
         None => Deployment::Unclassified,
-    }
+    })
 }
 
 /// A KMS key: its own `KeyManager` decides when stored; otherwise an
@@ -187,8 +197,23 @@ pub(super) fn kms_key(
     )
 }
 
-/// The first component of a composite stored id (`<len>:<text>|...`).
-fn first_component(id: &str) -> Option<&str> {
-    let (length, rest) = id.split_once(':')?;
-    rest.get(..length.parse::<usize>().ok()?)
+fn components(id: &str) -> Option<(&str, &str)> {
+    let (role, rest) = component(id)?;
+    if role.is_empty() {
+        return None;
+    }
+    let (policy, trailing) = component(rest.strip_prefix('|')?)?;
+    if policy.is_empty() || !trailing.is_empty() {
+        return None;
+    }
+    Some((role, policy))
 }
+
+fn component(input: &str) -> Option<(&str, &str)> {
+    let (length, rest) = input.split_once(':')?;
+    if !matches!(length.as_bytes().first(), Some(b'1'..=b'9')) {
+        return None;
+    }
+    rest.split_at_checked(length.parse().ok()?)
+}
+

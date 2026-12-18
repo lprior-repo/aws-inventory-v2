@@ -8,6 +8,7 @@ rust-version.workspace = true
 [dependencies]
 idna = "1.1.0"
 inventory-core.workspace = true
+inventory-deployment.workspace = true
 inventory-engine.workspace = true
 inventory-fleet-core.workspace = true
 inventory-read.workspace = true
@@ -32,6 +33,7 @@ rustix = { version = "1.1.6", features = ["fs", "process"] }
 [dev-dependencies]
 inventory-engine = { workspace = true, features = ["memory-shadow"] }
 inventory-harness = { path = "../harness", default-features = false, features = ["postgres"] }
+loom = "0.7.3"
 proptest.workspace = true
 sqlx.workspace = true
 

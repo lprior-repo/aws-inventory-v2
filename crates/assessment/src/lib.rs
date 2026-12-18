@@ -2,8 +2,10 @@
 #![cfg_attr(kani, feature(ascii_char))]
 
 pub mod evidence {
+    pub mod e02;
     pub mod e04;
     pub mod e05;
+    pub mod estate;
     pub mod fact;
     pub mod meter;
 }

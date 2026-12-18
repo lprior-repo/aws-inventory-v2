@@ -14,6 +14,152 @@ fn composite(parts: &[&str]) -> String {
 }
 
 #[test]
+fn role_classification_rejects_missing_or_invalid_names() -> Result<()> {
+    let catalog = Catalog::open(include_bytes!(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../catalog/aws-api.catalog"
+    )))?;
+    let records = [
+        Record::encode(&map(vec![("Path", text_value("/aws-reserved/sso.amazonaws.com/"))]))?,
+        Record::encode(&map(vec![
+            ("RoleName", Value::Bool(true)),
+            ("Path", text_value("/aws-reserved/sso.amazonaws.com/")),
+        ]))?,
+        Record::encode(&map(vec![
+            ("RoleName", text_value("")),
+            ("Path", text_value("/aws-reserved/sso.amazonaws.com/")),
+        ]))?,
+    ];
+    for record in &records {
+        let row = stored("AWS::IAM::Role", record.as_bytes());
+        assert!(matches!(
+            classify(row, catalog, &Evidence::default()),
+            Err(ClassifyError::InvalidField { field: "RoleName" })
+        ));
+        assert!(matches!(
+            Evidence::default().observe(row, catalog),
+            Err(ClassifyError::InvalidField { field: "RoleName" })
+        ));
+    }
+    Ok(())
+}
+
+#[test]
+fn inline_role_policy_requires_complete_composite_id() -> Result<()> {
+    let valid_policy = composite(&["owner-role", "inline"]);
+    let malformed_ids = [
+        "10:owner-role",
+        "010:owner-role|6:inline",
+        "10:owner-role|06:inline",
+        "+10:owner-role|6:inline",
+        "10:owner-role|+6:inline",
+        "x:owner-role|6:inline",
+        "11:owner-role|6:inline",
+        "184467440737095516160:owner-role|6:inline",
+        "10:owner-role/6:inline",
+        "10:owner-role|x:inline",
+        "10:owner-role|184467440737095516160:inline",
+        "10:owner-role|7:inline",
+        "10:owner-role|5:inline",
+        "10:owner-role|6:inline|1:x",
+        "10:owner-role|0:",
+    ];
+    let role = map(vec![
+        ("RoleName", text_value("owner-role")),
+        ("Path", text_value("/")),
+    ]);
+    let policy = map(vec![("$", text_value("inline"))]);
+    let mut rows = vec![("AWS::IAM::Role", "owner-role", role)];
+    rows.push(("AWS::IAM::RolePolicy", &valid_policy, policy.clone()));
+    rows.extend(
+        malformed_ids
+            .iter()
+            .map(|id| ("AWS::IAM::RolePolicy", *id, policy.clone())),
+    );
+
+    let (counts, deployed) = run(&rows)?;
+
+    assert_eq!(deployed, [Some("owner-role"), Some(valid_policy.as_str())]);
+    assert_eq!(counts.deployed, 2);
+    assert_eq!(counts.excluded, 0);
+    assert_eq!(counts.unclassified, malformed_ids.len() as u64);
+    assert_eq!(
+        counts.unclassified_kinds,
+        BTreeMap::from([("AWS::IAM::RolePolicy".to_owned(), malformed_ids.len() as u64)])
+    );
+    Ok(())
+}
+
+#[test]
+fn role_policy_record_name_must_match_its_composite_id() -> Result<()> {
+    let catalog = Catalog::open(include_bytes!(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../catalog/aws-api.catalog"
+    )))?;
+    let role = map(vec![
+        ("RoleName", text_value("owner-role")),
+        ("Path", text_value("/")),
+    ]);
+    let valid_id = composite(&["owner-role", "inline"]);
+    let actual_mismatch = composite(&["owner-role", "other"]);
+    let exact_counterexample = "10:owner-role|6:other";
+    let rows = [
+        ("AWS::IAM::Role", "owner-role", role),
+        (
+            "AWS::IAM::RolePolicy",
+            valid_id.as_str(),
+            map(vec![("$", text_value("inline"))]),
+        ),
+        (
+            "AWS::IAM::RolePolicy",
+            actual_mismatch.as_str(),
+            map(vec![("$", text_value("inline"))]),
+        ),
+        (
+            "AWS::IAM::RolePolicy",
+            exact_counterexample,
+            map(vec![("$", text_value("inline"))]),
+        ),
+    ];
+
+    let (counts, deployed) = run(&rows)?;
+
+    assert_eq!(deployed, [Some("owner-role"), Some(valid_id.as_str())]);
+    assert_eq!(counts.deployed, 2);
+    assert_eq!(counts.excluded, 0);
+    assert_eq!(counts.unclassified, 2);
+
+    let role_record = Record::encode(&map(vec![
+        ("RoleName", text_value("owner-role")),
+        ("Path", text_value("/")),
+    ]))?;
+    let mut evidence = Evidence::default();
+    evidence.observe(
+        stored("AWS::IAM::Role", role_record.as_bytes()),
+        catalog,
+    )?;
+    let invalid_values = [
+        Record::encode(&map(vec![]))?,
+        Record::encode(&map(vec![("$", Value::Bool(true))]))?,
+        Record::encode(&map(vec![("$", text_value(""))]))?,
+    ];
+    for record in &invalid_values {
+        let row = Stored {
+            account: ACCOUNT,
+            region: REGION,
+            kind: "AWS::IAM::RolePolicy",
+            id: &valid_id,
+            record: record.as_bytes(),
+        };
+        assert!(matches!(
+            classify(row, catalog, &evidence),
+            Err(ClassifyError::InvalidField { field: "$" })
+        ));
+    }
+    Ok(())
+}
+
+#[test]
 fn inline_role_policies_and_keys_follow_their_role_and_alias() -> Result<()> {
     let reserved = "AWSReservedSSO_backstage-provisioner_ebef7dd09c8c1808";
     let reserved_policy = composite(&[reserved, "AwsSSOInlinePolicy"]);

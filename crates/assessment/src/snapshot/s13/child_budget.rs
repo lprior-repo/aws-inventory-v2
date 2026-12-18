@@ -2,7 +2,11 @@ use inventory_core::inventory::page_charge::{
     ChargeChild, ChildCharge, MAX_PAGE_PAYLOAD_BYTES, PageCharge, PageChargeError,
     matches_encoded_scope,
 };
+use inventory_core::inventory::{ReferenceTarget, ResourceKey, ScopeKey};
 
+use super::super::s14::{
+    AdmissionError, ChargedPage, PageAdmission, PageBytes, StageBufferError, StageError, StageWriter,
+};
 use super::{
     Committed, MAX_INCOMING_CHILD_BYTES, Page, QueueState, Seed, SweepError, add_bytes,
     slice_bytes, transition,
@@ -14,12 +18,59 @@ const MAX_PAGE_CHILDREN: usize = 10_000;
 pub enum PageCommitError {
     #[error(transparent)]
     Admission(#[from] PageChargeError),
+    #[error(transparent)]
+    Capacity(#[from] AdmissionError),
     #[error("queue and admitted page do not share a bound catalog")]
     CatalogMismatch,
     #[error("queue page or children do not match the charged page")]
     Projection,
+    #[error("staged page does not match its queue admission or charged payload")]
+    StagedPageMismatch,
+    #[error("metadata-only pages must not be staged")]
+    StagedMetadataPage,
     #[error(transparent)]
     Queue(#[from] SweepError),
+}
+
+pub struct PageStaging<'a> {
+    admission: PageAdmission,
+    expected: PageBytes,
+    page: &'a inventory_engine::inventory::PageCommit,
+}
+
+pub struct StagedPage<'a> {
+    page: &'a inventory_engine::inventory::PageCommit,
+    staged: ChargedPage,
+}
+
+impl<'page> PageStaging<'page> {
+    pub async fn stage(self) -> Result<StagedPage<'page>, StageError<StageBufferError>> {
+        let page = self.page;
+        let staged = self
+            .admission
+            .stage_typed(self.expected, |writer| write_canonical_payload(page, writer))?;
+        Ok(StagedPage { page, staged })
+    }
+}
+
+impl StagedPage<'_> {
+    pub fn as_bytes(&self) -> &[u8] {
+        self.staged.as_bytes()
+    }
+}
+
+impl QueueState<'_> {
+    pub fn bind_page_admission(&mut self, pool: PageAdmission) -> Result<(), PageAdmission> {
+        if self.page_pool.is_some() {
+            return Err(pool);
+        }
+        self.page_pool = Some(pool);
+        Ok(())
+    }
+
+    pub fn page_admission(&mut self) -> &PageAdmission {
+        self.page_pool.get_or_insert_with(PageAdmission::default)
+    }
 }
 
 pub fn commit(
@@ -49,14 +100,70 @@ pub fn commit_charged_page(
     if queue.catalog_digest() != Some(admitted.catalog_digest()) {
         return Err(PageCommitError::CatalogMismatch);
     }
+    let charge = admitted.page().page_charge();
     commit_charged_page_with_limit(
         queue,
         scope,
         page,
         children,
-        &admitted.page().page_charge(),
+        &charge,
         MAX_PAGE_PAYLOAD_BYTES,
     )
+}
+
+pub fn prepare_page_staging<'page>(
+    queue: &mut QueueState<'_>,
+    admitted: &inventory_engine::inventory::AdmittedPage<'page>,
+) -> Result<PageStaging<'page>, PageCommitError> {
+    if queue.catalog_digest() != Some(admitted.catalog_digest()) {
+        return Err(PageCommitError::CatalogMismatch);
+    }
+    let charge = admitted.page().page_charge();
+    if is_metadata_only(&charge) {
+        return Err(PageCommitError::StagedMetadataPage);
+    }
+    let bytes = charge.payload_bytes_with_limit(MAX_PAGE_PAYLOAD_BYTES)?;
+    let admission = queue.page_admission().clone();
+    let expected = admission.checked_page_bytes(bytes)?;
+    Ok(PageStaging {
+        admission,
+        expected,
+        page: admitted.page(),
+    })
+}
+
+pub fn commit_staged_charged_page(
+    queue: &mut QueueState<'_>,
+    scope: &[u8],
+    page: Page<'_>,
+    children: Vec<Seed>,
+    admitted: inventory_engine::inventory::AdmittedPage<'_>,
+    staged: StagedPage<'_>,
+) -> Result<Committed, PageCommitError> {
+    if queue.catalog_digest() != Some(admitted.catalog_digest()) {
+        return Err(PageCommitError::CatalogMismatch);
+    }
+    let charge = admitted.page().page_charge();
+    if is_metadata_only(&charge) {
+        return Err(PageCommitError::StagedMetadataPage);
+    }
+    if !std::ptr::eq(staged.page, admitted.page()) {
+        return Err(PageCommitError::StagedPageMismatch);
+    }
+    let bytes = charge.payload_bytes_with_limit(MAX_PAGE_PAYLOAD_BYTES)?;
+    if !staged.staged.matches_admission(queue.page_admission(), bytes) {
+        return Err(PageCommitError::StagedPageMismatch);
+    }
+    if !matches_queue_page(&page, &charge)
+        || children.len() != charge.children.len()
+        || !children
+            .iter()
+            .zip(charge.children)
+            .all(|(seed, child)| matches_queue_child(seed, &child.work_charge()))
+    {
+        return Err(PageCommitError::Projection);
+    }
+    transition::commit_admitted_page(queue, scope, page, children, |_| Ok(staged.staged))
 }
 
 fn commit_charged_page_with_limit<C: ChargeChild>(
@@ -76,10 +183,144 @@ fn commit_charged_page_with_limit<C: ChargeChild>(
     {
         return Err(PageCommitError::Projection);
     }
-    transition::commit_admitted_page(queue, scope, page, children, || {
-        charge.payload_bytes_with_limit(limit)?;
-        Ok(())
+    transition::commit_admitted_page(queue, scope, page, children, |queue| {
+        let bytes = charge.payload_bytes_with_limit(limit)?;
+        queue
+            .page_pool
+            .as_ref()
+            .map(|pool| pool.try_reserve(bytes))
+            .transpose()
+            .map_err(PageCommitError::from)
     })
+}
+
+fn write_canonical_payload(
+    page: &inventory_engine::inventory::PageCommit,
+    writer: &mut StageWriter<'_>,
+) -> Result<(), StageBufferError> {
+    write_bytes(writer, page.lease.sweep().as_str().as_bytes())?;
+    write_scope(writer, page.lease.scope())?;
+    write_bytes(writer, page.lease.bindings())?;
+    write_bytes(writer, page.lease.context())?;
+    if let Some(cursor) = page.lease.token() {
+        write_bytes(writer, cursor)?;
+    }
+    if let Some(cursor) = page.next_token.as_deref() {
+        write_bytes(writer, cursor)?;
+    }
+    for observation in &page.observations {
+        write_resource(writer, observation.key())?;
+        write_bytes(writer, observation.record().as_bytes())?;
+        if let Some(name) = observation.name() {
+            write_bytes(writer, name.as_bytes())?;
+        }
+        for path in observation.hash_exclusions().paths() {
+            write_path(writer, path)?;
+        }
+        for exclusion in observation.hash_exclusions().map_keys() {
+            write_path(writer, exclusion.path())?;
+            write_bytes(writer, exclusion.key().as_bytes())?;
+        }
+    }
+    for edge in &page.edges {
+        write_resource(writer, &edge.from)?;
+        write_resource(writer, &edge.to)?;
+        write_bytes(writer, edge.relation.as_str().as_bytes())?;
+    }
+    for reference in &page.unresolved {
+        write_resource(writer, &reference.from)?;
+        write_bytes(writer, reference.relation.as_str().as_bytes())?;
+        write_target(writer, &reference.target)?;
+    }
+    for tags in &page.tags {
+        write_resource(writer, tags.resource())?;
+        for tag in tags.tags() {
+            write_bytes(writer, tag.key().as_bytes())?;
+            write_bytes(writer, tag.value().as_bytes())?;
+        }
+    }
+    for child in &page.children {
+        let child = child.work_charge();
+        write_bytes(writer, child.sweep.as_bytes())?;
+        write_scope(writer, child.scope)?;
+        write_bytes(writer, child.bindings)?;
+        write_bytes(writer, child.context)?;
+        if let Some(cursor) = child.token {
+            write_bytes(writer, cursor)?;
+        }
+        if let Some(member) = child.scope_member {
+            write_bytes(writer, member.as_str().as_bytes())?;
+        }
+    }
+    Ok(())
+}
+
+fn write_scope(writer: &mut StageWriter<'_>, scope: &ScopeKey) -> Result<(), StageBufferError> {
+    write_bytes(writer, scope.account().as_str().as_bytes())?;
+    write_bytes(writer, scope.region().as_str().as_bytes())?;
+    write_bytes(writer, scope.service().as_str().as_bytes())?;
+    write_bytes(writer, scope.operation().as_str().as_bytes())?;
+    if let Some(parent) = scope.parent() {
+        write_resource(writer, parent)?;
+    }
+    if let Some(branch) = scope.branch() {
+        write_bytes(writer, branch.as_bytes())?;
+    }
+    if let Some(context) = scope.context() {
+        write_bytes(writer, context.as_bytes())?;
+    }
+    Ok(())
+}
+
+fn write_resource(
+    writer: &mut StageWriter<'_>,
+    resource: &ResourceKey,
+) -> Result<(), StageBufferError> {
+    write_bytes(writer, resource.account.as_str().as_bytes())?;
+    write_bytes(writer, resource.region.as_str().as_bytes())?;
+    write_bytes(writer, resource.kind.as_str().as_bytes())?;
+    write_bytes(writer, resource.id.as_str().as_bytes())
+}
+
+fn write_target(
+    writer: &mut StageWriter<'_>,
+    target: &ReferenceTarget,
+) -> Result<(), StageBufferError> {
+    write_bytes(writer, target.account().as_str().as_bytes())?;
+    write_bytes(writer, target.region().as_str().as_bytes())?;
+    write_bytes(writer, target.kind().as_str().as_bytes())?;
+    write_bytes(writer, target.value().as_str().as_bytes())?;
+    write_path(writer, target.path())?;
+    for kind in target.candidate_kinds() {
+        write_bytes(writer, kind.as_str().as_bytes())?;
+    }
+    for component in target.components() {
+        write_path(writer, &component.path)?;
+        write_bytes(writer, component.value.as_str().as_bytes())?;
+    }
+    Ok(())
+}
+
+fn write_path(
+    writer: &mut StageWriter<'_>,
+    path: &[inventory_core::record::FieldId],
+) -> Result<(), StageBufferError> {
+    for field in path {
+        write_bytes(writer, &field.value().to_be_bytes())?;
+    }
+    Ok(())
+}
+
+fn write_bytes(writer: &mut StageWriter<'_>, bytes: &[u8]) -> Result<(), StageBufferError> {
+    writer.write(bytes)
+}
+
+fn is_metadata_only<C: ChargeChild>(charge: &PageCharge<'_, C>) -> bool {
+    charge.observations.is_empty()
+        && charge.edges.is_empty()
+        && charge.unresolved.is_empty()
+        && charge.tags.is_empty()
+        && charge.children.is_empty()
 }
 
 fn matches_queue_page<C: ChargeChild>(page: &Page<'_>, charge: &PageCharge<'_, C>) -> bool {
@@ -112,7 +353,7 @@ pub(super) fn commit_with_queue_input_limit(
     limit: usize,
 ) -> Result<Committed, SweepError> {
     validate_queue_input(&page, &children, limit)?;
-    transition::commit_admitted_page(queue, scope, page, children, || Ok(()))
+    transition::commit_admitted_page(queue, scope, page, children, |_| Ok(()))
 }
 
 fn validate_queue_input(

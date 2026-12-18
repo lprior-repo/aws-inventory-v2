@@ -8,7 +8,10 @@ mod transition;
 
 use std::collections::{BTreeMap, BTreeSet};
 
-pub use child_budget::{PageCommitError, commit, commit_charged_page, commit_with_children};
+pub use child_budget::{
+    PageCommitError, PageStaging, StagedPage, commit, commit_charged_page,
+    commit_staged_charged_page, commit_with_children, prepare_page_staging,
+};
 pub use decision::{Claim, Committed, MAX_TOKEN_BYTES, Outcome};
 pub use lease::{release, renew};
 pub use transition::{claim, claimable, settle_complete, settle_partial};
@@ -29,6 +32,7 @@ type Scopes = BTreeMap<Vec<u8>, ScopeState>;
 pub struct QueueState<'a> {
     sweep: &'a [u8],
     catalog: Option<[u8; 32]>,
+    page_pool: Option<super::s14::PageAdmission>,
     max_scopes: usize,
     max_tokens: usize,
     max_bytes: usize,
@@ -63,6 +67,7 @@ impl<'a> QueueState<'a> {
         Ok(Self {
             sweep,
             catalog: None,
+            page_pool: None,
             max_scopes,
             max_tokens,
             max_bytes,

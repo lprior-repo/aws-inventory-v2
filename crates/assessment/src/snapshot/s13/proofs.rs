@@ -350,7 +350,7 @@ fn keep_live_deadline_payload_fault() -> Result<(), SweepError> {
     };
 
     assert!(matches!(
-        super::transition::commit_admitted_page(&mut queue, ROOT, page, Vec::new(), || charge
+        super::transition::commit_admitted_page(&mut queue, ROOT, page, Vec::new(), |_| charge
             .payload_bytes_with_limit(1)
             .map(|_| ())
             .map_err(PageCommitError::from),),
@@ -445,7 +445,7 @@ fn stale_dispatch_retry(stale_fence: bool) -> Result<(), SweepError> {
     let before_bytes = queue.logical_bytes();
     let mut payload_checked = false;
     let result =
-        super::transition::commit_admitted_page(&mut queue, ROOT, page, Vec::new(), || {
+        super::transition::commit_admitted_page(&mut queue, ROOT, page, Vec::new(), |_| {
             payload_checked = true;
             charge
                 .payload_bytes_with_limit(1)

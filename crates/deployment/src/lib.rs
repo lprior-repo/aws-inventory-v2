@@ -38,6 +38,8 @@ pub enum ClassifyError {
     Record(#[from] RecordError),
     #[error(transparent)]
     Catalog(#[from] CatalogError),
+    #[error("record field {field} is missing, empty, or not text")]
+    InvalidField { field: &'static str },
 }
 
 /// One stored record and where it was observed.
@@ -179,20 +181,23 @@ fn decide(
         },
         Rule::OrganizationAccount => organization_account(root, catalog, account)?,
         Rule::EngineGroup { engine, name } => engine_group(root, catalog, engine, name)?,
-        Rule::Role => match text(root, &["Path"], catalog)? {
-            Some(path) => {
-                let name = text(root, &["RoleName"], catalog)?.unwrap_or_default();
-                if evidence::aws_role(name, path) {
-                    Deployment::Excluded
-                } else {
-                    Deployment::Deployed
-                }
+        Rule::Role => {
+            let name = role_name(root, catalog)?;
+            match text(root, &["Path"], catalog)?.filter(|path| !path.is_empty()) {
+                Some(path) if evidence::aws_role(name, path) => Deployment::Excluded,
+                Some(_) => Deployment::Deployed,
+                None => Deployment::Unclassified,
             }
-            None => Deployment::Unclassified,
-        },
-        Rule::RolePolicy => evidence::role_policy(stored.id, scope),
+        }
+        Rule::RolePolicy => evidence::role_policy(root, stored.id, catalog, scope)?,
         Rule::KmsKey => evidence::kms_key(root, catalog, scope)?,
     })
+}
+
+fn role_name<'a>(root: MapRef<'a>, catalog: Catalog<'_>) -> Result<&'a str, ClassifyError> {
+    text(root, &["RoleName"], catalog)?
+        .filter(|name| !name.is_empty())
+        .ok_or(ClassifyError::InvalidField { field: "RoleName" })
 }
 
 fn organization_account(
