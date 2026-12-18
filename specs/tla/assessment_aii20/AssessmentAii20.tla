@@ -3,44 +3,7 @@ EXTENDS FiniteSets, Naturals, Sequences
 
 CONSTANT Scenario
 
-Scenarios == {"happy", "failure", "edge", "empty-page-set", "token-mismatch", "third-page-token-mismatch", "payload-variation", "first-page-failure", "partial", "duplicate-pages", "duplicate-identical-pages"}
-NextActionNames == {"ReadFirstPage", "IssuePage2Request", "ReadHappyTerminalPage", "ReadDuplicateSecondPage", "ReadSecondPageForThirdPageMismatch", "ReadFailurePredecessor", "BeginReplay", "ReadReplayFirstPage", "ReadFailedSecondPage", "ReadReplaySecondPage", "IssuePage3Request", "RejectMismatchedRequest", "ReadFailedThirdPage", "BeginRecovery", "ReadRecoveryFirstPage", "ReadRecoveryTerminalPage", "ReturnPartialEvidence", "CompleteAbsentEvidence", "RejectEmptyPageSet", "ReadFirstPageFailure", "DoneStutter"}
-ActionRustMap ==
-    [action \in NextActionNames |->
-        CASE action = "ReadFirstPage" -> "CloudFormationSnapshotPageSet::from_evidence -> parse_pages -> parse_stack_list_response"
-          [] action = "IssuePage2Request" -> "SnapshotPageEvidence request_token input in the fixture"
-          [] action = "ReadHappyTerminalPage" -> "CloudFormationSnapshotPageSet::from_evidence -> parse_pages -> parse_stack_list_response -> stacks"
-          [] action = "ReadDuplicateSecondPage" -> "CloudFormationSnapshotPageSet::from_evidence -> parse_pages -> parse_stack_list_response -> CloudFormationSnapshotPageSet::stacks preserves consecutive duplicate stack IDs, payload order and complete coverage"
-          [] action = "ReadSecondPageForThirdPageMismatch" -> "CloudFormationSnapshotPageSet::from_evidence with second page MorePages; parse_pages returns partial coverage and both pages' records"
-          [] action = "ReadFailurePredecessor" -> "CloudFormationSnapshotPageSet::from_evidence with terminal Succeeded evidence -> coverage"
-          [] action = "BeginReplay" -> "caller calls from_evidence again with replay evidence; the caller observes the new returned snapshot"
-          [] action = "ReadReplayFirstPage" -> "CloudFormationSnapshotPageSet::from_evidence -> parse_pages -> parse_stack_list_response"
-          [] action = "ReadFailedSecondPage" -> "CloudFormationSnapshotPageSet::from_evidence with Succeeded then Failed evidence -> failed_page and coverage"
-          [] action = "ReadReplaySecondPage" -> "CloudFormationSnapshotPageSet::from_evidence -> parse_pages -> parse_stack_list_response"
-          [] action = "IssuePage3Request" -> "SnapshotPageEvidence request_token input in the fixture"
-          [] action = "RejectMismatchedRequest" -> "CloudFormationSnapshotPageSet::from_evidence -> Err(CloudFormationIngestError::RequestTokenMismatch)"
-          [] action = "ReadFailedThirdPage" -> "CloudFormationSnapshotPageSet::from_evidence with Succeeded pages then Failed evidence -> failed_page and coverage"
-          [] action = "BeginRecovery" -> "CloudFormationSnapshotPageSet::from_evidence with recovery evidence; caller observes the new result"
-          [] action = "ReadRecoveryFirstPage" -> "CloudFormationSnapshotPageSet::from_evidence -> parse_pages -> parse_stack_list_response"
-          [] action = "ReadRecoveryTerminalPage" -> "CloudFormationSnapshotPageSet::from_evidence -> parse_pages -> coverage"
-          [] action = "ReturnPartialEvidence" -> "CloudFormationSnapshotPageSet::from_evidence with nonterminal Succeeded evidence -> coverage"
-          [] action = "CompleteAbsentEvidence" -> "CloudFormationSnapshotPageSet::from_evidence(region, None) -> coverage"
-          [] action = "RejectEmptyPageSet" -> "CloudFormationSnapshotPageSet::from_evidence(region, Some(&[])) -> Err(CloudFormationIngestError::EmptyPageSet)"
-          [] action = "ReadFirstPageFailure" -> "CloudFormationSnapshotPageSet::from_evidence with first page Failed evidence -> failed_page and coverage"
-          [] action = "DoneStutter" -> "No Rust call; terminal stuttering step"]
-NextHasAllMappedActions ==
-    /\ DOMAIN ActionRustMap = NextActionNames
-    /\ NextActionNames = {
-        "ReadFirstPage", "IssuePage2Request", "ReadHappyTerminalPage",
-        "ReadDuplicateSecondPage", "ReadSecondPageForThirdPageMismatch",
-        "ReadFailurePredecessor", "BeginReplay", "ReadReplayFirstPage",
-        "ReadFailedSecondPage", "ReadReplaySecondPage", "IssuePage3Request",
-        "RejectMismatchedRequest", "ReadFailedThirdPage", "BeginRecovery",
-        "ReadRecoveryFirstPage", "ReadRecoveryTerminalPage", "ReturnPartialEvidence",
-        "CompleteAbsentEvidence", "RejectEmptyPageSet", "ReadFirstPageFailure", "DoneStutter"
-        }
-    /\ \A action \in NextActionNames : ActionRustMap[action] # ""
-ActionRustMapCoversNext == NextHasAllMappedActions
+Scenarios == {"happy", "failure", "edge", "empty-page-set", "token-mismatch", "third-page-token-mismatch", "payload-variation", "first-page-failure", "partial", "duplicate-pages", "duplicate-identical-pages", "rejected-identical-duplicate-recovery", "rejected-duplicate-recovery"}
 
 EvidenceInputs == {"absent", "present-empty", "pages"}
 EvidenceInput ==
@@ -49,26 +12,32 @@ EvidenceInput ==
       [] OTHER -> "pages"
 Attempts == {"first", "replay", "recovery"}
 Pages == {"page-1", "page-2", "page-3"}
-StackIds == {"stack-a", "stack-a-renamed", "stack-b", "stack-c"}
+StackIds == {
+    "arn:aws:cloudformation:us-east-1:111122223333:stack/payments-api/9f4a2d10-8b31-4b65-a14d-732f1e6c0a12",
+    "arn:aws:cloudformation:us-east-1:111122223333:stack/payments-database/2c781b44-65ea-4e13-8a52-9d4bf6c16307"
+}
 StackStatuses == {"CREATE_COMPLETE", "UPDATE_COMPLETE"}
 StackRecords == [id: StackIds, status: StackStatuses]
 Phases == {"collecting", "done"}
 CoverageStates == {"unobserved", "partial", "complete", "failed"}
+PreviousOutcomeStates == CoverageStates \\cup {"none", "rejected"}
 PublicationStates == {"unpublished", "published"}
 TokenStates == {"absent", "matches", "mismatches"}
 
-ExpectedRequestState == IF Scenario = "token-mismatch" THEN "mismatches" ELSE "matches"
+ExpectedRequestState ==
+    IF Scenario \in {"token-mismatch", "rejected-identical-duplicate-recovery", "rejected-duplicate-recovery"} /\ attempt = "first"
+    THEN "mismatches" ELSE "matches"
 
 PagePayloads ==
     [page \in Pages |->
         CASE page = "page-1" /\ Scenario = "payload-variation" ->
-                [id |-> "stack-a-renamed", status |-> "UPDATE_COMPLETE"]
-          [] page = "page-2" /\ Scenario = "duplicate-pages" -> [id |-> "stack-a", status |-> "UPDATE_COMPLETE"]
-          [] page = "page-2" /\ Scenario = "duplicate-identical-pages" -> [id |-> "stack-a", status |-> "CREATE_COMPLETE"]
-          [] page = "page-2" -> [id |-> "stack-b", status |-> "CREATE_COMPLETE"]
-          [] page = "page-3" /\ Scenario = "duplicate-pages" -> [id |-> "stack-b", status |-> "UPDATE_COMPLETE"]
-          [] page = "page-3" -> [id |-> "stack-c", status |-> "CREATE_COMPLETE"]
-          [] OTHER -> [id |-> "stack-a", status |-> "CREATE_COMPLETE"]]
+                [id |-> "arn:aws:cloudformation:us-east-1:111122223333:stack/payments-api/9f4a2d10-8b31-4b65-a14d-732f1e6c0a12", status |-> "UPDATE_COMPLETE"]
+          [] page = "page-2" /\ Scenario \in {"duplicate-pages", "rejected-duplicate-recovery"} -> [id |-> "arn:aws:cloudformation:us-east-1:111122223333:stack/payments-api/9f4a2d10-8b31-4b65-a14d-732f1e6c0a12", status |-> "UPDATE_COMPLETE"]
+          [] page = "page-2" /\ Scenario \in {"duplicate-identical-pages", "rejected-identical-duplicate-recovery"} -> [id |-> "arn:aws:cloudformation:us-east-1:111122223333:stack/payments-api/9f4a2d10-8b31-4b65-a14d-732f1e6c0a12", status |-> "CREATE_COMPLETE"]
+          [] page = "page-2" -> [id |-> "arn:aws:cloudformation:us-east-1:111122223333:stack/payments-database/2c781b44-65ea-4e13-8a52-9d4bf6c16307", status |-> "CREATE_COMPLETE"]
+          [] page = "page-3" /\ Scenario = "duplicate-pages" -> [id |-> "arn:aws:cloudformation:us-east-1:111122223333:stack/payments-database/2c781b44-65ea-4e13-8a52-9d4bf6c16307", status |-> "UPDATE_COMPLETE"]
+          [] page = "page-3" -> [id |-> "arn:aws:cloudformation:us-east-1:111122223333:stack/payments-database/2c781b44-65ea-4e13-8a52-9d4bf6c16307", status |-> "CREATE_COMPLETE"]
+          [] OTHER -> [id |-> "arn:aws:cloudformation:us-east-1:111122223333:stack/payments-api/9f4a2d10-8b31-4b65-a14d-732f1e6c0a12", status |-> "CREATE_COMPLETE"]]
 
 StacksFromPages(pages) == [index \in 1..Len(pages) |-> PagePayloads[pages[index]]]
 StackIdsFromPages(pages) == [index \in 1..Len(pages) |-> PagePayloads[pages[index]].id]
@@ -118,8 +87,8 @@ Init ==
     /\ previousVisibleStacks = <<>>
 
 ReadFirstPage ==
-    /\ Scenario \in {"happy", "failure", "token-mismatch", "third-page-token-mismatch", "payload-variation", "partial", "duplicate-pages", "duplicate-identical-pages"}
-    /\ attempt = "first"
+    /\ Scenario \in {"happy", "failure", "token-mismatch", "third-page-token-mismatch", "payload-variation", "partial", "duplicate-pages", "duplicate-identical-pages", "rejected-identical-duplicate-recovery", "rejected-duplicate-recovery"}
+    /\ (attempt = "first" \/ (Scenario \in {"rejected-identical-duplicate-recovery", "rejected-duplicate-recovery"} /\ attempt = "recovery"))
     /\ requestState = "absent"
     /\ phase = "collecting"
     /\ cursor = 1
@@ -138,7 +107,7 @@ ReadFirstPage ==
         previousVisibleStacks>>
 
 IssuePage2Request ==
-    /\ Scenario \in {"happy", "failure", "token-mismatch", "third-page-token-mismatch", "payload-variation", "duplicate-pages", "duplicate-identical-pages"}
+    /\ Scenario \in {"happy", "failure", "token-mismatch", "third-page-token-mismatch", "payload-variation", "duplicate-pages", "duplicate-identical-pages", "rejected-identical-duplicate-recovery", "rejected-duplicate-recovery"}
     /\ phase = "collecting"
     /\ cursor = 2
     /\ hasMore
@@ -177,7 +146,8 @@ ReadHappyTerminalPage ==
         previousVisibleCoverage, previousVisibleStacks>>
 
 ReadDuplicateSecondPage ==
-    /\ Scenario \in {"duplicate-pages", "duplicate-identical-pages"}
+    /\ Scenario \in {"duplicate-pages", "duplicate-identical-pages", "rejected-identical-duplicate-recovery", "rejected-duplicate-recovery"}
+    /\ (attempt = "first" \/ (Scenario \in {"rejected-identical-duplicate-recovery", "rejected-duplicate-recovery"} /\ attempt = "recovery"))
     /\ phase = "collecting"
     /\ cursor = 2
     /\ requestIssued
@@ -363,7 +333,7 @@ IssuePage3Request ==
         successfulPublicationSeen, previousVisibleCoverage, previousVisibleStacks>>
 
 RejectMismatchedRequest ==
-    /\ \/ Scenario = "token-mismatch" /\ cursor = 2
+    /\ \/ Scenario \in {"token-mismatch", "rejected-identical-duplicate-recovery", "rejected-duplicate-recovery"} /\ cursor = 2
        \/ Scenario = "third-page-token-mismatch" /\ cursor = 3
     /\ attempt = "first"
     /\ phase = "collecting"
@@ -404,6 +374,34 @@ ReadFailedThirdPage ==
     /\ visibleStacks' = StacksFromPages(<<"page-1", "page-2">>)
     /\ UNCHANGED <<attempt, acceptedPage2, evidenceRejected,
         successfulPublicationSeen, previousVisibleCoverage, previousVisibleStacks>>
+
+BeginRejectedDuplicateRecovery ==
+    /\ Scenario \in {"rejected-identical-duplicate-recovery", "rejected-duplicate-recovery"}
+    /\ attempt = "first"
+    /\ phase = "done"
+    /\ evidenceRejected
+    /\ publication = "unpublished"
+    /\ attempt' = "recovery"
+    /\ phase' = "collecting"
+    /\ cursor' = 1
+    /\ successfulPages' = {}
+    /\ failedPages' = {}
+    /\ successfulPageOrder' = <<>>
+    /\ stacks' = <<>>
+    /\ coverage' = "unobserved"
+    /\ hasMore' = FALSE
+    /\ requestState' = "absent"
+    /\ requestIssued' = FALSE
+    /\ acceptedPage2' = FALSE
+    /\ acceptedPage3' = FALSE
+    /\ acceptedRequestState' = "absent"
+    /\ evidenceRejected' = FALSE
+    /\ publication' = "unpublished"
+    /\ visibleCoverage' = "none"
+    /\ visibleStacks' = <<>>
+    /\ previousVisibleCoverage' = "rejected"
+    /\ previousVisibleStacks' = <<>>
+    /\ UNCHANGED <<successfulPublicationSeen>>
 
 BeginRecovery ==
     /\ Scenario = "failure"
@@ -562,6 +560,7 @@ Next ==
     \/ RejectMismatchedRequest
     \/ ReadFailedThirdPage
     \/ BeginRecovery
+    \/ BeginRejectedDuplicateRecovery
     \/ ReadRecoveryFirstPage
     \/ ReadRecoveryTerminalPage
     \/ ReturnPartialEvidence
@@ -570,11 +569,50 @@ Next ==
     \/ ReadFirstPageFailure
     \/ DoneStutter
 
+TlaActions == {
+    "ReadFirstPage", "IssuePage2Request", "ReadHappyTerminalPage",
+    "ReadDuplicateSecondPage", "ReadSecondPageForThirdPageMismatch",
+    "ReadFailurePredecessor", "BeginReplay", "ReadReplayFirstPage",
+    "ReadFailedSecondPage", "ReadReplaySecondPage", "IssuePage3Request",
+    "RejectMismatchedRequest", "ReadFailedThirdPage", "BeginRecovery",
+    "BeginRejectedDuplicateRecovery", "ReadRecoveryFirstPage",
+    "ReadRecoveryTerminalPage", "ReturnPartialEvidence", "CompleteAbsentEvidence",
+    "RejectEmptyPageSet", "ReadFirstPageFailure", "DoneStutter"
+}
+
+RustActionBindings == {
+    <<"CloudFormationSnapshotPageSet::from_evidence", "finite_model_scenarios_match_real_parser_and_consumer_transitions">>,
+    <<"CloudFormationSnapshotPageSet::from_evidence", "failure_model_replay_and_recovery_match_public_capture_transitions">>,
+    <<"CloudFormationSnapshotPageSet::from_evidence", "rejected_capture_does_not_drop_byte_identical_stacks_from_a_later_capture">>,
+    <<"SnapshotPageEvidence::request_token", "finite_model_scenarios_match_real_parser_and_consumer_transitions">>,
+    <<"CloudFormationSnapshotPageSet::stacks/coverage/pages", "observe_capture">>
+}
+
+RustActionBinding(action) ==
+    IF action \in {"IssuePage2Request", "IssuePage3Request"}
+    THEN <<"SnapshotPageEvidence::request_token", "finite_model_scenarios_match_real_parser_and_consumer_transitions">>
+    ELSE IF action = "DoneStutter"
+    THEN <<"CloudFormationSnapshotPageSet::stacks/coverage/pages", "observe_capture">>
+    ELSE IF action \in {"BeginReplay", "ReadFailurePredecessor", "ReadReplayFirstPage",
+        "ReadFailedSecondPage", "ReadReplaySecondPage", "ReadFailedThirdPage",
+        "BeginRecovery", "ReadRecoveryFirstPage", "ReadRecoveryTerminalPage"}
+    THEN <<"CloudFormationSnapshotPageSet::from_evidence", "failure_model_replay_and_recovery_match_public_capture_transitions">>
+    ELSE IF action \in {"ReadDuplicateSecondPage", "RejectMismatchedRequest",
+        "BeginRejectedDuplicateRecovery"}
+    THEN <<"CloudFormationSnapshotPageSet::from_evidence", "rejected_capture_does_not_drop_byte_identical_stacks_from_a_later_capture">>
+    ELSE <<"CloudFormationSnapshotPageSet::from_evidence", "finite_model_scenarios_match_real_parser_and_consumer_transitions">>
+
+ActionRustMap == [action \in TlaActions |-> RustActionBinding(action)]
+
+ActionRustMapCoversNext ==
+    /\ DOMAIN(ActionRustMap) = TlaActions
+    /\ \A action \in TlaActions : ActionRustMap[action] \in RustActionBindings
 Spec == Init /\ [][Next]_vars
 
 TypeOK ==
     /\ phase \in Phases
     /\ cursor \in 1..4
+    /\ Scenario \in Scenarios
     /\ attempt \in Attempts
     /\ successfulPages \subseteq Pages
     /\ failedPages \subseteq Pages
@@ -597,7 +635,7 @@ TypeOK ==
     /\ visibleStacks \in Seq(StackRecords)
     /\ Len(visibleStacks) <= 3
     /\ successfulPublicationSeen \in BOOLEAN
-    /\ previousVisibleCoverage \in CoverageStates \cup {"none"}
+    /\ previousVisibleCoverage \in PreviousOutcomeStates
     /\ previousVisibleStacks \in Seq(StackRecords)
     /\ Len(previousVisibleStacks) <= 3
 
@@ -650,12 +688,16 @@ PaginationAndCoverageAgree ==
             /\ successfulPages = {"page-1", "page-2"}
             /\ failedPages = {} /\ stacks = Stacks
             /\ hasMore /\ coverage = "partial")
+        \/ (Scenario \in {"rejected-identical-duplicate-recovery", "rejected-duplicate-recovery"} /\ attempt = "recovery" /\ phase = "collecting"
+            /\ successfulPages = {"page-1", "page-2"}
+            /\ failedPages = {} /\ stacks = StacksFromPages(<<"page-1", "page-2">>)
+            /\ hasMore /\ coverage = "partial")
         \/ (Scenario = "third-page-token-mismatch" /\ attempt = "first" /\ phase = "collecting"
             /\ successfulPages = {"page-1", "page-2"}
             /\ failedPages = {} /\ stacks = Stacks
             /\ hasMore /\ coverage = "partial"
             /\ requestIssued <=> requestState = "mismatches")
-        \/ (Scenario \in {"happy", "failure", "payload-variation", "duplicate-pages", "duplicate-identical-pages"} /\ phase = "done"
+        \/ (Scenario \in {"happy", "failure", "payload-variation", "duplicate-pages", "duplicate-identical-pages", "rejected-identical-duplicate-recovery", "rejected-duplicate-recovery"} /\ phase = "done"
             /\ successfulPages = {"page-1", "page-2"}
             /\ failedPages = {} /\ successfulPageOrder = <<"page-1", "page-2">>
             /\ stacks = StacksFromPages(<<"page-1", "page-2">>)
@@ -672,7 +714,7 @@ PaginationAndCoverageAgree ==
                     /\ stacks = StacksFromPages(<<"page-1", "page-2">>))
                 \/ (failedPages = {"page-1"} /\ successfulPages = {} /\ stacks = <<>>))
             /\ coverage = "failed" /\ ~hasMore)
-        \/ (Scenario = "token-mismatch" /\ phase = "done"
+        \/ (Scenario \in {"token-mismatch", "rejected-identical-duplicate-recovery", "rejected-duplicate-recovery"} /\ attempt = "first" /\ phase = "done"
             /\ successfulPages = {"page-1"} /\ failedPages = {}
             /\ stacks = StacksFromPages(<<"page-1">>)
             /\ hasMore /\ coverage = "partial"
@@ -682,8 +724,19 @@ PaginationAndCoverageAgree ==
             /\ stacks = StacksFromPages(<<"page-1", "page-2">>)
             /\ hasMore /\ coverage = "partial"
             /\ requestIssued /\ requestState = "mismatches")
-        \/ (Scenario \in {"happy", "failure", "payload-variation"} /\ phase = "done"
+        \/ (Scenario \in {"happy", "failure", "payload-variation", "duplicate-pages", "duplicate-identical-pages", "rejected-identical-duplicate-recovery", "rejected-duplicate-recovery"} /\ attempt = "first" /\ phase = "done"
             /\ successfulPages = {"page-1", "page-2"} /\ failedPages = {}
+            /\ successfulPageOrder = <<"page-1", "page-2">>
+            /\ stacks = StacksFromPages(<<"page-1", "page-2">>)
+            /\ ~hasMore /\ coverage = "complete")
+        \/ (Scenario = "failure" /\ attempt = "recovery" /\ phase = "done"
+            /\ successfulPages = {"page-1", "page-2"} /\ failedPages = {}
+            /\ successfulPageOrder = <<"page-1", "page-2">>
+            /\ stacks = StacksFromPages(<<"page-1", "page-2">>)
+            /\ ~hasMore /\ coverage = "complete")
+        \/ (Scenario \in {"rejected-identical-duplicate-recovery", "rejected-duplicate-recovery"} /\ attempt = "recovery" /\ phase = "done"
+            /\ successfulPages = {"page-1", "page-2"}
+            /\ failedPages = {}
             /\ successfulPageOrder = <<"page-1", "page-2">>
             /\ stacks = StacksFromPages(<<"page-1", "page-2">>)
             /\ ~hasMore /\ coverage = "complete"))
@@ -691,7 +744,7 @@ PaginationAndCoverageAgree ==
 AcceptedPagesFollowRequestTokens ==
     /\ (acceptedPage2 => acceptedRequestState = "matches")
     /\ (acceptedPage3 => acceptedRequestState = "matches")
-    /\ (Scenario = "token-mismatch" /\ phase = "done" => ~acceptedPage2)
+    /\ (Scenario \in {"token-mismatch", "rejected-identical-duplicate-recovery", "rejected-duplicate-recovery"} /\ attempt = "first" /\ phase = "done" => ~acceptedPage2)
     /\ (Scenario = "third-page-token-mismatch" => ~acceptedPage3)
     /\ (Scenario = "third-page-token-mismatch" => ~("page-3" \in successfulPages))
 
@@ -708,7 +761,7 @@ RustResultMatchesEvidence ==
     /\ (phase = "collecting" => RustSnapshotResult = <<"Pending">>)
     /\ (evidenceRejected =>
           \/ (Scenario = "empty-page-set" /\ RustSnapshotResult = <<"Err", "EmptyPageSet">>)
-          \/ (Scenario \in {"token-mismatch", "third-page-token-mismatch"}
+            \/ (Scenario \in {"token-mismatch", "third-page-token-mismatch", "rejected-identical-duplicate-recovery", "rejected-duplicate-recovery"}
               /\ RustSnapshotResult = <<"Err", "RequestTokenMismatch">>))
 
 NoPartialPublication ==
@@ -744,13 +797,14 @@ RejectedEvidenceIsNotPublished ==
         /\ publication = "unpublished"
         /\ visibleCoverage = "none"
         /\ visibleStacks = <<>>
+        /\ (Scenario \in {"rejected-identical-duplicate-recovery", "rejected-duplicate-recovery"} => attempt = "first")
         /\ (EvidenceInput = "present-empty" =>
             RustSnapshotResult = <<"Err", "EmptyPageSet">>)
         /\ (EvidenceInput = "pages" =>
-            /\ Scenario \in {"token-mismatch", "third-page-token-mismatch"}
+            /\ Scenario \in {"token-mismatch", "third-page-token-mismatch", "rejected-identical-duplicate-recovery", "rejected-duplicate-recovery"}
             /\ requestState = "mismatches"
             /\ RustSnapshotResult = <<"Err", "RequestTokenMismatch">>
-            /\ (Scenario = "token-mismatch" => ~("page-2" \in successfulPages))
+            /\ (Scenario \in {"token-mismatch", "rejected-identical-duplicate-recovery", "rejected-duplicate-recovery"} => ~("page-2" \in successfulPages))
             /\ (Scenario = "third-page-token-mismatch" => ~("page-3" \in successfulPages)))
 
 TokenMismatchNeverSucceeds ==
@@ -1039,6 +1093,65 @@ ReachedFirstPageFailure ==
     /\ visibleStacks = <<>>
     /\ ~hasMore
 
+RejectedDuplicateRecoveryMatches ==
+    Scenario \in {"rejected-identical-duplicate-recovery", "rejected-duplicate-recovery"} =>
+        /\ (attempt = "recovery" =>
+            previousVisibleCoverage = "rejected" /\ previousVisibleStacks = <<>>)
+        /\ (attempt = "first" /\ phase = "done" =>
+            evidenceRejected /\ publication = "unpublished" /\ visibleCoverage = "none"
+            /\ visibleStacks = <<>> /\ requestState = "mismatches")
+        /\ (attempt = "recovery" /\ phase = "done" =>
+            /\ successfulPageOrder = <<"page-1", "page-2">>
+            /\ stacks = <<PagePayloads["page-1"], PagePayloads["page-2"]>>
+            /\ Len(stacks) = 2
+            /\ stacks[1].id = stacks[2].id
+            /\ visibleStacks = stacks
+            /\ coverage = "complete" /\ visibleCoverage = "complete"
+            /\ (Scenario = "rejected-identical-duplicate-recovery" => stacks[1] = stacks[2])
+            /\ (Scenario = "rejected-duplicate-recovery" =>
+                stacks[1].status = "CREATE_COMPLETE" /\ stacks[2].status = "UPDATE_COMPLETE")))
+
+ReachedRejectedIdenticalDuplicateRecovery ==
+    /\ Scenario = "rejected-identical-duplicate-recovery"
+    /\ attempt = "recovery"
+    /\ previousVisibleCoverage = "rejected"
+    /\ previousVisibleStacks = <<>>
+    /\ phase = "done"
+    /\ successfulPages = {"page-1", "page-2"}
+    /\ failedPages = {}
+    /\ successfulPageOrder = <<"page-1", "page-2">>
+    /\ stacks = StacksFromPages(<<"page-1", "page-2">>)
+    /\ PagePayloads["page-1"] = PagePayloads["page-2"]
+    /\ Len(stacks) = 2
+    /\ coverage = "complete"
+    /\ publication = "published"
+    /\ visibleCoverage = "complete"
+    /\ visibleStacks = stacks
+    /\ ~hasMore
+
+ReachedRejectedDuplicateRecovery ==
+    /\ Scenario = "rejected-duplicate-recovery"
+    /\ attempt = "recovery"
+    /\ previousVisibleCoverage = "rejected"
+    /\ previousVisibleStacks = <<>>
+    /\ phase = "done"
+    /\ successfulPages = {"page-1", "page-2"}
+    /\ failedPages = {}
+    /\ successfulPageOrder = <<"page-1", "page-2">>
+    /\ stacks = StacksFromPages(<<"page-1", "page-2">>)
+    /\ stacks[1].id = stacks[2].id
+    /\ stacks[1].status = "CREATE_COMPLETE"
+    /\ stacks[2].status = "UPDATE_COMPLETE"
+    /\ Len(stacks) = 2
+    /\ coverage = "complete"
+    /\ publication = "published"
+    /\ visibleCoverage = "complete"
+    /\ visibleStacks = stacks
+    /\ ~hasMore
+
+NotReachedRejectedIdenticalDuplicateRecovery == ~ReachedRejectedIdenticalDuplicateRecovery
+NotReachedRejectedDuplicateRecovery == ~ReachedRejectedDuplicateRecovery
+
 NotReachedPartial == ~(Scenario = "partial" /\ phase = "done"
     /\ visibleCoverage = "partial" /\ publication = "published"
     /\ visibleStacks = StacksFromPages(<<"page-1">>) /\ successfulPages = {"page-1"}
@@ -1053,4 +1166,6 @@ NotReachedTokenMismatch == ~ReachedTokenMismatch
 NotReachedFailureAfterSecondPage == ~ReachedFailureAfterSecondPage
 NotReachedReplayRecovery == ~ReachedReplayRecovery
 NotReachedFirstPageFailure == ~ReachedFirstPageFailure
+NotReachedRejectedIdenticalDuplicateRecovery == ~ReachedRejectedIdenticalDuplicateRecovery
+NotReachedRejectedDuplicateRecovery == ~ReachedRejectedDuplicateRecovery
 ====

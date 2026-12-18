@@ -424,6 +424,8 @@ assessment_aii20/AssessmentAii20.happy.expect-violation.cfg	12	Invariant NotReac
 assessment_aii20/AssessmentAii20.partial.expect-violation.cfg	12	Invariant NotReachedPartial is violated.
 assessment_aii20/AssessmentAii20.payload-variation.expect-violation.cfg	12	Invariant NotReachedPayloadVariation is violated.
 assessment_aii20/AssessmentAii20.recovery.expect-violation.cfg	12	Invariant NotReachedReplayRecovery is violated.
+assessment_aii20/AssessmentAii20.rejected-duplicate-recovery.expect-violation.cfg	12	Invariant NotReachedRejectedDuplicateRecovery is violated.
+assessment_aii20/AssessmentAii20.rejected-identical-duplicate-recovery.expect-violation.cfg	12	Invariant NotReachedRejectedIdenticalDuplicateRecovery is violated.
 assessment_aii20/AssessmentAii20.third-page-failure.expect-violation.cfg	12	Invariant NotReachedFailureAfterSecondPage is violated.
 assessment_aii20/AssessmentAii20.third-page-token-mismatch.expect-violation.cfg	12	Invariant NotReachedThirdPageTokenMismatch is violated.
 assessment_aii20/AssessmentAii20.token-mismatch.expect-violation.cfg	12	Invariant NotReachedTokenMismatch is violated.
