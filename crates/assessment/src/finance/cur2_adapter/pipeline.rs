@@ -341,6 +341,17 @@ fn decode_row<'a>(
 }
 
 #[cfg_attr(inventory_verus, verus_verify)]
+#[cfg_attr(inventory_verus, verus_spec(result => ensures result == fbc_model(parsed),))]
+fn failed_before_currency<'a>(parsed: &Result<CurLine<'a>, CurParseError>) -> bool {
+    match parsed {
+        Err(CurParseError::EmptyField(CurField::Amount) | CurParseError::FieldTooLong(CurField::Amount)) => false,
+        Err(CurParseError::EmptyField(_) | CurParseError::FieldTooLong(_)
+            | CurParseError::InvalidIdentity(_) | CurParseError::InvalidPeriod) => true,
+        _ => false,
+    }
+}
+
+#[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures
     result == normalization_result(raw),
     valid_normalization(raw) ==> result.is_ok(),
@@ -355,20 +366,7 @@ fn decode_row<'a>(
 ))]
 fn parse_normalization_input<'a>(raw: &RawCurLine<'a>) -> Result<CurLine<'a>, CurParseError> {
     let parsed = parse_cur_line(raw);
-    let failed_before_currency = match &parsed {
-        Err(
-            CurParseError::EmptyField(CurField::Amount)
-            | CurParseError::FieldTooLong(CurField::Amount),
-        ) => false,
-        Err(
-            CurParseError::EmptyField(_)
-            | CurParseError::FieldTooLong(_)
-            | CurParseError::InvalidIdentity(_)
-            | CurParseError::InvalidPeriod,
-        ) => true,
-        _ => false,
-    };
-    if failed_before_currency && Currency::parse(raw.currency).is_err() {
+    if failed_before_currency(&parsed) && Currency::parse(raw.currency).is_err() {
         return Err(CurParseError::InvalidCurrency);
     }
     parsed
@@ -514,7 +512,7 @@ verus! {
             Ok(Adaptation::Pending(pending)) => result == publication_result(
                 pending.source.row,
                 pending.decoded,
-                ReservationEvidence::Parsed(ReservationArn::parse_result(
+                ReservationEvidence::Parsed(ReservationArn::parse(
                     pending.arn, pending.decoded.line.region_projection(), pending.decoded.line.service_projection(),
                 )),
             ),
@@ -524,7 +522,7 @@ verus! {
     spec fn row_reservation<'a>(row: &Cur2ExportRow<'a>) -> Option<ReservationArn<'a>> {
         match reservation_text(row) {
             None => None,
-            Some(arn) => ReservationArn::parse_result(arn, present_text(row.region), present_text(row.service)),
+            Some(arn) => ReservationArn::parse(arn, present_text(row.region), present_text(row.service)),
         }
     }
 
@@ -705,14 +703,22 @@ verus! {
         }
     }
 
+    pub(crate) closed spec fn fbc_model<'a>(parsed: &Result<CurLine<'a>, CurParseError>) -> bool {
+        match parsed {
+            Err(CurParseError::EmptyField(CurField::Amount) | CurParseError::FieldTooLong(CurField::Amount)) => false,
+            Err(CurParseError::EmptyField(_) | CurParseError::FieldTooLong(_)
+                | CurParseError::InvalidIdentity(_) | CurParseError::InvalidPeriod) => true,
+            _ => false,
+        }
+    }
+
+
     spec fn normalization_result<'a>(raw: &RawCurLine<'a>) -> Result<CurLine<'a>, CurParseError> {
         let parsed = normalized_result(raw);
-        match parsed {
-            Err(CurParseError::EmptyField(CurField::Amount) | CurParseError::FieldTooLong(CurField::Amount)) => parsed,
-            Err(CurParseError::EmptyField(_) | CurParseError::FieldTooLong(_)
-                | CurParseError::InvalidIdentity(_) | CurParseError::InvalidPeriod) =>
-                if Currency::valid_text(raw.currency) { parsed } else { Err(CurParseError::InvalidCurrency) },
-            _ => parsed,
+        if fbc_model(&parsed) && !Currency::valid_text(raw.currency) {
+            Err(CurParseError::InvalidCurrency)
+        } else {
+            parsed
         }
     }
 

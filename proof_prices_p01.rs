@@ -203,6 +203,11 @@ verus! {
             self.currency
         }
 
+        #[cfg_attr(inventory_verus, verifier::when_used_as_spec(units))]
+        pub const fn scaled_units(self) -> i128 {
+            self.minor
+        }
+
         pub(crate) proof fn from_parts_projections(minor: i128, currency: Currency)
             ensures Self::from_parts(minor, currency).units() == minor,
                 Self::from_parts(minor, currency).denomination() == currency,
@@ -214,12 +219,6 @@ impl Money {
     #[cfg_attr(inventory_verus, verus_verify)]
     pub const fn new(minor: i128, currency: Currency) -> Self {
         Self { minor, currency }
-    }
-
-    #[cfg_attr(inventory_verus, verus_verify)]
-    #[cfg_attr(inventory_verus, verus_spec(result => ensures result == self.units(),))]
-    pub const fn scaled_units(self) -> i128 {
-        self.minor
     }
 
     #[cfg_attr(inventory_verus, verus_verify)]

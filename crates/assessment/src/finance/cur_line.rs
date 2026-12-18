@@ -21,7 +21,7 @@ pub struct CurLine<'a>(decision::Row<'a, BillingPeriod<'a>, Currency>);
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 #[non_exhaustive]
 pub struct BillingPeriod<'a> {
-    raw: &'a str,
+    pub(crate) raw: &'a str,
     year: u16,
     month: u8,
 }
@@ -75,6 +75,12 @@ verus! {
         pub closed spec fn service_projection(&self) -> &'a str { self.0.service }
         pub closed spec fn usage_projection(&self) -> &'a str { self.0.usage }
         pub closed spec fn period_projection(&self) -> &'a str { self.0.period.raw }
+        pub closed spec fn billing_period_model(&self) -> BillingPeriod<'a> { self.0.period }
+        #[cfg_attr(inventory_verus, verus_spec(result => ensures result == self.0.period))]
+        #[cfg_attr(inventory_verus, verifier::when_used_as_spec(billing_period_model))]
+        pub const fn billing_period(&self) -> BillingPeriod<'a> {
+            self.0.period
+        }
         pub closed spec fn amount_projection(&self) -> Money {
             Money::from_parts(self.0.units, self.0.currency)
         }
@@ -187,6 +193,13 @@ verus! {
 
 impl<'a> CurLine<'a> {
     #[cfg_attr(inventory_verus, verus_verify)]
+    #[cfg_attr(inventory_verus, verus_spec(result => ensures result == self.billing_period_model(),))]
+    #[cfg_attr(inventory_verus, verifier::when_used_as_spec(billing_period_model))]
+    pub const fn billing_period(&self) -> BillingPeriod<'a> {
+        self.0.period
+    }
+
+    #[cfg_attr(inventory_verus, verus_verify)]
     #[cfg_attr(inventory_verus, verus_spec(result => ensures result == self.payer_projection(),))]
     pub const fn payer_account(&self) -> &'a str {
         self.0.payer_account
@@ -220,10 +233,6 @@ impl<'a> CurLine<'a> {
     #[cfg_attr(inventory_verus, verus_spec(result => ensures result == self.period_projection(),))]
     pub const fn period(&self) -> &'a str {
         self.0.period.raw
-    }
-
-    pub const fn billing_period(&self) -> BillingPeriod<'a> {
-        self.0.period
     }
 
     #[cfg_attr(inventory_verus, verus_verify)]
