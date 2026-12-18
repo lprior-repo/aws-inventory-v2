@@ -1743,6 +1743,32 @@ fn fail_closed_when_invalid_replay_capacity_is_full(
         DedupOutcome::Added,
         "strictly newer evidence recovers after fail-closed admission",
     )?;
+    fact_err(
+        log.record_observation(ObservationInput {
+            subject_key: &overflow_subject,
+            period: 1,
+            ..absent_at(u64::MAX - u64::try_from(MAX_LOG_ENTRIES + 2)?)?
+        }),
+        FactError::InvalidReplayFull {
+            capacity: MAX_LOG_ENTRIES,
+        },
+        "a new invalid clock on the recovered key still hits the global bound",
+    )?;
+    ok(
+        log.entries()
+            .iter()
+            .all(|entry| entry.subject_key() != overflow_subject),
+        "capacity rejection must revoke the recovered key again",
+    )?;
+    eq(
+        log.record_observation(ObservationInput {
+            subject_key: &overflow_subject,
+            period: 1,
+            ..known_zero_at(recovered_at + 1)?
+        })?,
+        DedupOutcome::Added,
+        "a strictly newer observation recovers the same key again",
+    )?;
     let next_subject = u16::try_from(identity_count + 2)?.to_le_bytes();
     log.record_observation(ObservationInput {
         subject_key: &next_subject,
@@ -2135,29 +2161,28 @@ fn equal_time_absences_merge_after_gross_conflict_in_both_orders() -> TestResult
 
 #[test]
 fn retained_cutoff_absence_survives_conflicting_scope_loss_in_both_orders() -> TestResult {
-    let scoped_observation =
-        |source: &'static [u8],
-         scope: &'static [u8],
-         observed_at_ms,
-         coverage_class,
-         reason_code,
-         confidence_permille,
-         amount_basis| {
-            Ok::<ObservationInput<'static>, FactError>(ObservationInput {
-                rule_id: RULE,
-                rule_version: VERSION,
-                subject_key: SUBJECT,
-                evidence_source: source,
-                evidence_reference: evidence_reference(source),
-                period: 7,
-                context: EvidenceContext::known(Eligibility::Eligible, scope)?,
-                coverage_class,
-                reason_code,
-                observed_at_ms,
-                confidence_permille,
-                amount_basis,
-            })
-        };
+    let scoped_observation = |source: &'static [u8],
+                              scope: &'static [u8],
+                              observed_at_ms,
+                              coverage_class,
+                              reason_code,
+                              confidence_permille,
+                              amount_basis| {
+        Ok::<ObservationInput<'static>, FactError>(ObservationInput {
+            rule_id: RULE,
+            rule_version: VERSION,
+            subject_key: SUBJECT,
+            evidence_source: source,
+            evidence_reference: evidence_reference(source),
+            period: 7,
+            context: EvidenceContext::known(Eligibility::Eligible, scope)?,
+            coverage_class,
+            reason_code,
+            observed_at_ms,
+            confidence_permille,
+            amount_basis,
+        })
+    };
     let scope_a = EvidenceContext::known(Eligibility::Eligible, b"aws/account-a")?;
     let initial = ObservationInput {
         period: 7,
@@ -2286,7 +2311,11 @@ fn retained_cutoff_absence_survives_conflicting_scope_loss_in_both_orders() -> T
                 Some(&adjacent_snapshot),
                 "scope conflict preserves the adjacent finding",
             )?;
-            eq(retained.observation_key(), key, "conflict preserves identity")?;
+            eq(
+                retained.observation_key(),
+                key,
+                "conflict preserves identity",
+            )?;
             eq(retained.period(), 7, "conflict preserves period")?;
             eq(
                 retained.stable_id().as_bytes(),
