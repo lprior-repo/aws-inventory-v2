@@ -7,6 +7,7 @@ use std::ptr::NonNull;
 use std::rc::Rc;
 
 use thiserror::Error;
+use tracing::warn;
 
 pub const DEFAULT_NUM_BUFFERS: usize = 256;
 
@@ -175,8 +176,38 @@ impl BufPoolInner {
     }
 }
 
+#[cfg(test)]
+thread_local! {
+    /// Slabs this thread returned to the allocator.
+    static SLAB_FREES: Cell<usize> = const { Cell::new(0) };
+}
+
+/// Number of slabs this thread has returned to the allocator (tests only).
+#[cfg(test)]
+pub(crate) fn slab_frees_for_test() -> usize {
+    SLAB_FREES.with(Cell::get)
+}
+
 impl Drop for BufPoolInner {
     fn drop(&mut self) {
+        if self.registered.get() {
+            // The slab is still registered as fixed buffers with an io_uring
+            // instance (unregistration was never done or failed, e.g. -EBUSY).
+            // The kernel keeps those pages pinned and fixed-buffer operations
+            // may still target them, so handing the memory back to the
+            // allocator would let the kernel write into whatever reuses it.
+            // Leak it instead: bounded, and only on this error path.
+            warn!(
+                bytes = self.layout.size(),
+                "buffer pool dropped while still registered with io_uring; leaking slab"
+            );
+            return;
+        }
+        #[cfg(test)]
+        SLAB_FREES.with(|n| n.set(n.get() + 1));
+        // SAFETY: `slab_ptr` came from `alloc_zeroed(self.layout)` in
+        // `BufPool::new`, is freed only here, and no `OwnedBuf` (each holds an
+        // `Rc` to this inner) or kernel registration refers to it any more.
         unsafe {
             dealloc(self.slab_ptr.as_ptr(), self.layout);
         }
@@ -339,6 +370,11 @@ impl BufPool {
         vecs
     }
 
+    /// Registers the slab as fixed buffers with `submitter`'s ring.
+    ///
+    /// Call [`Self::unregister_from_ring`] on the same ring before the last
+    /// handle to the pool goes away: a pool dropped while still registered
+    /// leaks its slab rather than freeing memory the kernel has pinned.
     #[cfg(target_os = "linux")]
     pub fn register_with_ring(
         &self,
@@ -634,6 +670,75 @@ impl fmt::Debug for OwnedBuf {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn slab_frees() -> usize {
+        slab_frees_for_test()
+    }
+
+    #[cfg(target_os = "linux")]
+    fn try_ring() -> Option<io_uring::IoUring> {
+        match io_uring::IoUring::new(8) {
+            Ok(ring) => Some(ring),
+            Err(e)
+                if matches!(
+                    e.raw_os_error(),
+                    Some(libc::ENOSYS) | Some(libc::EPERM) | Some(libc::EACCES)
+                ) =>
+            {
+                None
+            }
+            Err(e) => panic!("io_uring setup failed: {e}"),
+        }
+    }
+
+    #[test]
+    fn unregistered_pool_frees_slab_on_drop() {
+        let before = slab_frees();
+        let pool = BufPool::new(BufPoolConfig::new(4, 1024)).expect("pool");
+        let buf = pool.acquire().expect("buf");
+        drop(pool);
+        assert_eq!(
+            slab_frees(),
+            before,
+            "an outstanding OwnedBuf keeps the slab"
+        );
+        drop(buf);
+        assert_eq!(slab_frees(), before + 1);
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn registered_pool_drop_does_not_free_kernel_registered_slab() {
+        let Some(ring) = try_ring() else {
+            return;
+        };
+        let before = slab_frees();
+        let pool = BufPool::new(BufPoolConfig::new(4, 1024)).expect("pool");
+        pool.register_with_ring(&ring.submitter())
+            .expect("register buffers");
+        assert!(pool.is_registered());
+        // The ring still holds the registration (and the kernel the page pins),
+        // so the slab must not go back to the allocator.
+        drop(pool);
+        assert_eq!(slab_frees(), before, "registered slab was deallocated");
+        drop(ring);
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn pool_unregistered_before_drop_frees_slab() {
+        let Some(ring) = try_ring() else {
+            return;
+        };
+        let before = slab_frees();
+        let pool = BufPool::new(BufPoolConfig::new(4, 1024)).expect("pool");
+        pool.register_with_ring(&ring.submitter())
+            .expect("register buffers");
+        pool.unregister_from_ring(&ring.submitter())
+            .expect("unregister buffers");
+        drop(pool);
+        assert_eq!(slab_frees(), before + 1);
+    }
 
     #[test]
     fn acquire_release_and_exhaustion() {

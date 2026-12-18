@@ -20,6 +20,11 @@ pub const DEFAULT_SQ_BATCH_THRESHOLD: usize = 32;
 
 pub const MAX_WAIT_ITERATIONS: usize = 65_536;
 
+/// How long `Drop` waits for cancelled in-flight operations to complete before
+/// giving up and leaking their buffers.
+#[cfg(target_os = "linux")]
+const DROP_DRAIN_TIMEOUT: Duration = Duration::from_secs(1);
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub struct ConnId(pub u64);
 
@@ -331,15 +336,32 @@ pub struct UringReactor {
     submitted_total: u64,
     completed_total: u64,
     sq_flushes: u64,
+    /// Fault injection: make the next `push_sqe` fail without queueing.
+    #[cfg(test)]
+    fail_next_push: bool,
 }
 
 #[cfg(target_os = "linux")]
 impl Drop for UringReactor {
     fn drop(&mut self) {
+        // In-flight operations hold buffers (and sockaddr/timespec boxes) the
+        // kernel may still read or write. Cancel them and wait for their CQEs
+        // before anything is freed; if that cannot be confirmed, leak the
+        // operation state so the memory outlives any late kernel access.
+        if !self.cancel_and_drain(DROP_DRAIN_TIMEOUT) {
+            let stranded = std::mem::take(&mut self.ops);
+            warn!(
+                ops = stranded.len(),
+                "io_uring operations still in flight at reactor drop; leaking their buffers"
+            );
+            std::mem::forget(stranded);
+        }
+        // If this fails the pool stays marked registered and `BufPool` leaks
+        // the slab instead of freeing memory the ring still references.
         if let Err(err) = self.buf_pool.unregister_from_ring(&self.ring.submitter()) {
-            trace!(
+            warn!(
                 ?err,
-                "unregister_buffers during reactor drop returned error"
+                "unregister_buffers during reactor drop failed; buffer slab will be leaked"
             );
         }
     }
@@ -356,6 +378,7 @@ impl UringReactor {
 
         let buf_pool = BufPool::new(config.buf_pool)?;
         let ring = build_ring(&config)?;
+        ignore_sigpipe_if_default();
 
         if config.register_buffers
             && let Err(err) = buf_pool.register_with_ring(&ring.submitter())
@@ -384,6 +407,8 @@ impl UringReactor {
             submitted_total: 0,
             completed_total: 0,
             sq_flushes: 0,
+            #[cfg(test)]
+            fail_next_push: false,
         })
     }
 
@@ -637,6 +662,13 @@ impl UringReactor {
                 .user_data(op_id.0)
         };
 
+        // Queue first, then track: if the SQE never reaches the ring we still
+        // own `buf` and hand it back. Nothing reaps CQEs between the push and
+        // the insert (`&mut self`), and moving the `OwnedBuf` does not move the
+        // slab memory the SQE points at.
+        if let Err(err) = self.push_sqe(sqe) {
+            return Err((buf, err));
+        }
         self.ops.insert(
             op_id,
             InFlightOp {
@@ -644,23 +676,6 @@ impl UringReactor {
                 callback,
             },
         );
-
-        if let Err(err) = self.push_sqe(sqe) {
-            let recovered = self.ops.remove(&op_id);
-            if let Some(InFlightOp {
-                state: OpState::Recv { buf, .. },
-                ..
-            }) = recovered
-            {
-                return Err((buf, err));
-            }
-            match self.buf_pool.acquire() {
-                Ok(fallback) => return Err((fallback, err)),
-                Err(pool_err) => {
-                    let _ = pool_err;
-                }
-            }
-        }
 
         Ok(op_id)
     }
@@ -715,6 +730,10 @@ impl UringReactor {
                 .user_data(op_id.0)
         };
 
+        // Queue first, then track (see `submit_recv_inner`).
+        if let Err(err) = self.push_sqe(sqe) {
+            return Err((buf, err));
+        }
         self.ops.insert(
             op_id,
             InFlightOp {
@@ -722,17 +741,6 @@ impl UringReactor {
                 callback,
             },
         );
-
-        if let Err(err) = self.push_sqe(sqe) {
-            let recovered = self.ops.remove(&op_id);
-            if let Some(InFlightOp {
-                state: OpState::Send { buf, .. },
-                ..
-            }) = recovered
-            {
-                return Err((buf, err));
-            }
-        }
 
         Ok(op_id)
     }
@@ -1036,19 +1044,84 @@ impl UringReactor {
             }
 
             if timeout_done {
-                let _ = self.submit_cancel_with_cb(target, Box::new(|_| {}));
-                let _ = self.flush();
                 if self.ops.contains_key(&target) {
-                    let _ = self.wait_for_op(target);
+                    // The target keeps its buffer in `self.ops` until its own
+                    // CQE is reaped; cancel it and wait for that CQE so the
+                    // caller sees the operation finished. If the cancel cannot
+                    // be queued, report that instead of blocking on an
+                    // operation that may never complete.
+                    self.submit_cancel_with_cb(target, Box::new(|_| {}))?;
+                    self.wait_for_op(target)?;
                 }
                 return Err(IoError::TimedOut);
             }
         }
 
-        let _ = self.submit_cancel_with_cb(timeout_op, Box::new(|_| {}));
-        let _ = self.submit_cancel_with_cb(target, Box::new(|_| {}));
-        let _ = self.flush();
+        self.submit_cancel_with_cb(timeout_op, Box::new(|_| {}))?;
+        self.submit_cancel_with_cb(target, Box::new(|_| {}))?;
+        self.flush()?;
         Err(IoError::TimedOut)
+    }
+
+    /// Cancels every tracked operation and reaps CQEs until none is left or
+    /// `limit` elapses. Completed operations are dropped without running their
+    /// callbacks. Returns `true` once the kernel has completed every operation,
+    /// i.e. no SQE can still touch memory owned by `self.ops`.
+    #[cfg(target_os = "linux")]
+    fn cancel_and_drain(&mut self, limit: Duration) -> bool {
+        if self.ops.is_empty() {
+            return true;
+        }
+        let targets: Vec<OpId> = self
+            .ops
+            .iter()
+            .filter(|(_, op)| !matches!(op.state, OpState::Cancel { .. }))
+            .map(|(id, _)| *id)
+            .collect();
+        for target in targets {
+            if self.submit_cancel_inner(target, None).is_err() {
+                // Whatever was not cancelled may still finish before the
+                // deadline; otherwise the caller leaks it.
+                break;
+            }
+        }
+        // Bounds every `submit_and_wait(1)` below.
+        let Ok(deadline) = self.submit_timeout_inner(limit, None) else {
+            return false;
+        };
+        let mut deadline_cancelled = false;
+        let mut deadline_fired = false;
+        for _ in 0..MAX_WAIT_ITERATIONS {
+            let deadline_pending = self.ops.contains_key(&deadline);
+            let others = self.ops.len() - usize::from(deadline_pending);
+            if others == 0 {
+                if !deadline_pending {
+                    return true;
+                }
+                if !deadline_cancelled {
+                    deadline_cancelled = true;
+                    // If this fails the deadline simply fires on its own.
+                    let _ = self.submit_cancel_inner(deadline, None);
+                }
+            } else if deadline_fired {
+                return false;
+            }
+            match self.submit_and_wait(1) {
+                Ok(_) => {}
+                Err(IoError::Os(err)) if err.kind() == io::ErrorKind::Interrupted => {}
+                Err(_) => return false,
+            }
+            let mut cq = self.ring.completion();
+            for cqe in &mut cq {
+                let op_id = OpId(cqe.user_data());
+                if op_id == deadline {
+                    deadline_fired = true;
+                }
+                self.ops.remove(&op_id);
+                self.completed_total = self.completed_total.saturating_add(1);
+            }
+        }
+        false
     }
 
     #[cfg(target_os = "linux")]
@@ -1063,6 +1136,10 @@ impl UringReactor {
 
     #[cfg(target_os = "linux")]
     fn push_sqe(&mut self, sqe: squeue::Entry) -> Result<(), IoError> {
+        #[cfg(test)]
+        if std::mem::take(&mut self.fail_next_push) {
+            return Err(IoError::RingFull);
+        }
         if self.pending_sqes >= self.config.sq_batch_threshold {
             self.flush()?;
         }
@@ -1503,6 +1580,34 @@ impl UringSocket {
     }
 }
 
+/// Sends from registered buffers use `IORING_OP_WRITE_FIXED`, which has
+/// `write(2)` semantics: unlike `send(MSG_NOSIGNAL)` it raises SIGPIPE when the
+/// peer has gone away, and the default disposition kills the process. io-uring
+/// 0.7 offers no non-zero-copy fixed-buffer send, so instead make SIGPIPE
+/// ignored (the write still fails with EPIPE) — but only when it is still at
+/// SIG_DFL. Rust binaries already start with SIGPIPE ignored, so this is a
+/// no-op there, and a handler or disposition set by the host is left alone.
+#[cfg(target_os = "linux")]
+fn ignore_sigpipe_if_default() {
+    // SAFETY: plain sigaction(2) calls on zero-initialised `sigaction`
+    // structs; querying with a null `act` changes nothing, and installing
+    // SIG_IGN runs no code in signal context.
+    unsafe {
+        let mut current: libc::sigaction = std::mem::zeroed();
+        if libc::sigaction(libc::SIGPIPE, std::ptr::null(), &mut current) != 0
+            || current.sa_sigaction != libc::SIG_DFL
+        {
+            return;
+        }
+        let mut ignore: libc::sigaction = std::mem::zeroed();
+        ignore.sa_sigaction = libc::SIG_IGN;
+        libc::sigemptyset(&mut ignore.sa_mask);
+        if libc::sigaction(libc::SIGPIPE, &ignore, std::ptr::null_mut()) != 0 {
+            warn!("failed to ignore SIGPIPE; a send to a closed peer may kill the process");
+        }
+    }
+}
+
 #[cfg(target_os = "linux")]
 fn build_ring(config: &ReactorConfig) -> Result<IoUring, IoError> {
     let mut builder = IoUring::builder();
@@ -1740,6 +1845,161 @@ mod tests {
             }
             Err(err) => panic!("unexpected reactor creation failure: {err}"),
         }
+    }
+
+    #[cfg(target_os = "linux")]
+    fn adopt_socketpair(reactor: &mut UringReactor) -> (ConnId, std::os::unix::net::UnixStream) {
+        let (ours, peer) = std::os::unix::net::UnixStream::pair().expect("socketpair");
+        ours.set_nonblocking(true).expect("nonblocking");
+        let addr: SocketAddr = "127.0.0.1:9".parse().expect("addr");
+        let conn = reactor
+            .adopt_stream(OwnedFd::from(ours), addr)
+            .expect("adopt_stream");
+        (conn, peer)
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn failed_recv_push_returns_buffer_and_tracks_nothing() {
+        let Some(mut reactor) = try_create_test_reactor() else {
+            return;
+        };
+        let (conn, _peer) = adopt_socketpair(&mut reactor);
+        let buf = reactor.acquire_buf().expect("buf");
+        let idx = buf.buf_index();
+        reactor.fail_next_push = true;
+        match reactor.submit_recv(conn, buf) {
+            Err((returned, IoError::RingFull)) => assert_eq!(returned.buf_index(), idx),
+            Err((_, err)) => panic!("unexpected error: {err}"),
+            Ok(op) => panic!("unsubmitted recv reported as {op:?}"),
+        }
+        assert_eq!(reactor.stats().active_ops, 0);
+        assert_eq!(reactor.buf_pool().in_use(), 0);
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn failed_send_push_returns_buffer_and_tracks_nothing() {
+        let Some(mut reactor) = try_create_test_reactor() else {
+            return;
+        };
+        let (conn, _peer) = adopt_socketpair(&mut reactor);
+        let mut buf = reactor.acquire_buf().expect("buf");
+        buf.extend_from_slice(b"payload").expect("fill");
+        reactor.fail_next_push = true;
+        match reactor.submit_send(conn, buf) {
+            Err((returned, IoError::RingFull)) => assert_eq!(returned.as_slice(), b"payload"),
+            Err((_, err)) => panic!("unexpected error: {err}"),
+            Ok(op) => panic!("unsubmitted send reported as {op:?}"),
+        }
+        assert_eq!(reactor.stats().active_ops, 0);
+        assert_eq!(reactor.buf_pool().in_use(), 0);
+    }
+
+    /// A fixed-buffer send to a peer that has gone away must surface as an
+    /// error, not kill the process with SIGPIPE, even when the host left
+    /// SIGPIPE at its default disposition (Rust's std ignores it for Rust
+    /// binaries, so the check runs in a child that restores the default).
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn fixed_send_to_closed_peer_reports_error_without_sigpipe() {
+        const CHILD: &str = "URING_NET_SIGPIPE_CHILD";
+        const NAME: &str =
+            "reactor::tests::fixed_send_to_closed_peer_reports_error_without_sigpipe";
+        if std::env::var_os(CHILD).is_none() {
+            let exe = std::env::current_exe().expect("test binary path");
+            let out = std::process::Command::new(exe)
+                .args(["--exact", NAME, "--test-threads=1", "--nocapture"])
+                .env(CHILD, "1")
+                .output()
+                .expect("spawn child test");
+            assert!(
+                out.status.success(),
+                "child test failed ({:?}):\n{}{}",
+                out.status,
+                String::from_utf8_lossy(&out.stdout),
+                String::from_utf8_lossy(&out.stderr)
+            );
+            return;
+        }
+
+        // SAFETY: restores the default disposition before any reactor exists;
+        // no handler is installed.
+        unsafe {
+            libc::signal(libc::SIGPIPE, libc::SIG_DFL);
+        }
+        let Some(mut reactor) = try_create_test_reactor() else {
+            return;
+        };
+        assert!(
+            reactor.buf_pool().is_registered(),
+            "test needs the WRITE_FIXED path"
+        );
+        let (conn, peer) = adopt_socketpair(&mut reactor);
+        drop(peer);
+        let mut buf = reactor.acquire_buf().expect("buf");
+        buf.extend_from_slice(b"x").expect("fill");
+        let op = reactor
+            .submit_send(conn, buf)
+            .map_err(|(_, e)| e)
+            .expect("submit");
+        let done = reactor.wait_for_op(op).expect("wait send");
+        match done.kind {
+            CompletionKind::Send {
+                result: Err(err), ..
+            } => {
+                assert!(err.is_closed(), "unexpected send error: {err}");
+            }
+            CompletionKind::Send { result: Ok(n), .. } => panic!("send to closed peer wrote {n}"),
+            other => panic!("unexpected completion {other:?}"),
+        }
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn cancel_and_drain_reaps_inflight_ops_before_buffers_are_released() {
+        let Some(mut reactor) = try_create_test_reactor() else {
+            return;
+        };
+        let (conn, _peer) = adopt_socketpair(&mut reactor);
+        let rx = reactor.acquire_buf().expect("rx");
+        reactor
+            .submit_recv(conn, rx)
+            .map_err(|(_, e)| e)
+            .expect("recv");
+        reactor
+            .submit_timeout(Duration::from_secs(30))
+            .expect("timeout");
+        reactor.flush().expect("flush");
+        assert_eq!(reactor.stats().active_ops, 2);
+        assert_eq!(reactor.buf_pool().in_use(), 1);
+
+        assert!(reactor.cancel_and_drain(Duration::from_secs(5)));
+        assert_eq!(reactor.stats().active_ops, 0);
+        assert_eq!(reactor.buf_pool().in_use(), 0);
+        let mut out = Vec::new();
+        assert_eq!(reactor.poll_completions(&mut out), 0, "no stray CQEs left");
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn drop_with_inflight_registered_recv_frees_slab_after_drain() {
+        let before = crate::bufpool::slab_frees_for_test();
+        {
+            let Some(mut reactor) = try_create_test_reactor() else {
+                return;
+            };
+            assert!(reactor.buf_pool().is_registered());
+            let (conn, _peer) = adopt_socketpair(&mut reactor);
+            let rx = reactor.acquire_buf().expect("rx");
+            reactor
+                .submit_recv(conn, rx)
+                .map_err(|(_, e)| e)
+                .expect("recv");
+            reactor.flush().expect("flush");
+            assert_eq!(reactor.stats().active_ops, 1);
+        }
+        assert_eq!(crate::bufpool::slab_frees_for_test(), before + 1);
     }
 
     #[cfg(target_os = "linux")]
