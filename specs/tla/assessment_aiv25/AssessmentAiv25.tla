@@ -1,9 +1,12 @@
 ---- MODULE AssessmentAiv25 ----
 EXTENDS Naturals, Sequences
 CONSTANTS Input1, Input2, Input3, Limits1, Limits2, Limits3,
-          Expected1, Expected2, Expected3
+          Expected1, Expected2, Expected3, ImplementationMode
 VARIABLES calls, consumed, apiResult, firstResult, secondResult, observed
 vars == <<calls, consumed, apiResult, firstResult, secondResult, observed>>
+
+CorrectImplementation == "Correct"
+IgnoreNodeLimitImplementation == "IgnoreNodeLimit"
 
 LimbMax == 65535
 LimbBase == 65536
@@ -27,6 +30,8 @@ MaxLimits == [max_nodes |-> Max64, max_edges |-> Max64,
               max_labels |-> Max64, max_output_items |-> Max64]
 ZeroLimits == [max_nodes |-> Zero64, max_edges |-> Zero64,
                max_labels |-> Zero64, max_output_items |-> Zero64]
+NodeLimitMutationLimits == [max_nodes |-> Zero64, max_edges |-> Max64,
+                            max_labels |-> Max64, max_output_items |-> Max64]
 EdgeLimitLimits == [max_nodes |-> Max64, max_edges |-> Zero64,
                     max_labels |-> Max64, max_output_items |-> Max64]
 LabelLimitLimits == [max_nodes |-> Max64, max_edges |-> Max64,
@@ -116,6 +121,10 @@ BudgetResult(input, limits) ==
                         THEN ApiLimitError("OutputItems", outputItems.value,
                                            limits.max_output_items)
                         ELSE ApiOk(input, outputItems.value)
+BudgetApiResult(input, limits) ==
+    IF ImplementationMode = IgnoreNodeLimitImplementation
+    THEN BudgetResult(input, [limits EXCEPT !.max_nodes = Max64])
+    ELSE BudgetResult(input, limits)
 
 Init ==
     /\ calls = 0
@@ -128,8 +137,8 @@ EvaluateFirst ==
     /\ calls = 0
     /\ consumed = 0
     /\ calls' = 1
-    /\ apiResult' = BudgetResult(Input1, Limits1)
-    /\ firstResult' = BudgetResult(Input1, Limits1)
+    /\ apiResult' = BudgetApiResult(Input1, Limits1)
+    /\ firstResult' = BudgetApiResult(Input1, Limits1)
     /\ UNCHANGED <<consumed, secondResult, observed>>
 ConsumeFirst ==
     /\ calls = 1
@@ -141,8 +150,8 @@ EvaluateSecond ==
     /\ calls = 1
     /\ consumed = 1
     /\ calls' = 2
-    /\ apiResult' = BudgetResult(Input2, Limits2)
-    /\ secondResult' = BudgetResult(Input2, Limits2)
+    /\ apiResult' = BudgetApiResult(Input2, Limits2)
+    /\ secondResult' = BudgetApiResult(Input2, Limits2)
     /\ observed' = NotCalled
     /\ UNCHANGED <<consumed, firstResult>>
 ConsumeSecond ==
@@ -155,7 +164,7 @@ EvaluateThird ==
     /\ calls = 2
     /\ consumed = 2
     /\ calls' = 3
-    /\ apiResult' = BudgetResult(Input3, Limits3)
+    /\ apiResult' = BudgetApiResult(Input3, Limits3)
     /\ observed' = NotCalled
     /\ UNCHANGED <<consumed, firstResult, secondResult>>
 ConsumeThird ==
@@ -185,14 +194,33 @@ LimitsOK(limits) ==
     /\ DOMAIN limits = {"max_nodes", "max_edges", "max_labels", "max_output_items"}
     /\ LimbOK(limits.max_nodes) /\ LimbOK(limits.max_edges)
     /\ LimbOK(limits.max_labels) /\ LimbOK(limits.max_output_items)
+EstimateOK(estimate) ==
+    /\ DOMAIN estimate = {"nodes", "edges", "labels", "output_items"}
+    /\ LimbOK(estimate.nodes) /\ LimbOK(estimate.edges)
+    /\ LimbOK(estimate.labels) /\ LimbOK(estimate.output_items)
+ApiResultOK(result) ==
+    IF result = NotCalled THEN TRUE
+    ELSE IF result.variant = "Ok" THEN
+        /\ DOMAIN result = {"variant", "estimate"}
+        /\ EstimateOK(result.estimate)
+    ELSE IF result.variant = "Err" THEN
+        /\ DOMAIN result = {"variant", "error"}
+        /\ IF result.error.variant = "LimitExceeded" THEN
+            /\ DOMAIN result.error = {"variant", "resource", "estimate", "limit"}
+            /\ result.error.resource \in {"Nodes", "Edges", "Labels", "OutputItems"}
+            /\ LimbOK(result.error.estimate) /\ LimbOK(result.error.limit)
+          ELSE IF result.error.variant = "ArithmeticOverflow" THEN
+            DOMAIN result.error = {"variant"}
+          ELSE FALSE
+    ELSE FALSE
 TypeOK ==
     /\ GraphOK(Input1) /\ GraphOK(Input2) /\ GraphOK(Input3)
     /\ LimitsOK(Limits1) /\ LimitsOK(Limits2) /\ LimitsOK(Limits3)
+    /\ ImplementationMode \in {CorrectImplementation, IgnoreNodeLimitImplementation}
+    /\ ApiResultOK(Expected1) /\ ApiResultOK(Expected2) /\ ApiResultOK(Expected3)
     /\ calls \in 0..3 /\ consumed \in 0..calls
-    /\ apiResult \in {NotCalled, Expected1, Expected2, Expected3}
-    /\ firstResult \in {NotCalled, Expected1}
-    /\ secondResult \in {NotCalled, Expected2}
-    /\ observed \in {NotCalled, Expected1, Expected2, Expected3}
+    /\ ApiResultOK(apiResult) /\ ApiResultOK(firstResult)
+    /\ ApiResultOK(secondResult) /\ ApiResultOK(observed)
 
 ResultMatchesCallHistory ==
     /\ (calls = 0 => apiResult = NotCalled /\ firstResult = NotCalled
@@ -224,6 +252,16 @@ ResultsMatchIndependentOracles ==
     /\ (calls >= 1 => firstResult = Expected1)
     /\ (calls >= 2 => secondResult = Expected2)
     /\ (calls >= 3 => apiResult = Expected3)
+ApiResultsMatchCorrectOracle ==
+    /\ Expected1 = BudgetResult(Input1, Limits1)
+    /\ Expected2 = BudgetResult(Input2, Limits2)
+    /\ Expected3 = BudgetResult(Input3, Limits3)
+    /\ (calls = 0 => apiResult = NotCalled)
+    /\ (calls = 1 => apiResult = Expected1 /\ firstResult = Expected1)
+    /\ (calls = 2 => apiResult = Expected2 /\ firstResult = Expected1
+                      /\ secondResult = Expected2)
+    /\ (calls = 3 => apiResult = Expected3 /\ firstResult = Expected1
+                      /\ secondResult = Expected2)
 
 AcceptedMatches(result, input, limits) ==
     IF result.variant # "Ok" THEN TRUE
