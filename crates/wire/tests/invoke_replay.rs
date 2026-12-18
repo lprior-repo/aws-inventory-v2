@@ -351,22 +351,22 @@ async fn regional_wire_dispatch_uses_each_bound_issuer_and_signing_region() -> T
     ).await?;
     let input = root("dynamodb", "ListTables", false)?;
     let limit = key(input, "Limit")?;
-    let scoped_input = || record([(limit, Value::Int(1))]);
+    let request_input = || Ok(record([(limit, Value::Int(1))]));
     let scoped = context.with_call_scope(
         "us-west-2", "https://ignored.example", MemberExclusions::default(), MAX_BODY,
     )?;
-    invoke(services()?, &scoped, "dynamodb", "ListTables", scoped_input()).await?;
+    invoke(services()?, &scoped, "dynamodb", "ListTables", request_input()?).await?;
     let alternate = SharedCredentialsProvider::new(Credentials::new(
         "alternate-regional-issuer", "alternate-secret", None, None, "alternate-fixture",
     ));
     let alternate_scope = context.with_call_scope_and_credentials(
         "us-west-2", &endpoint, MemberExclusions::default(), MAX_BODY, alternate,
     )?;
-    invoke(services()?, &alternate_scope, "dynamodb", "ListTables", scoped_input()).await?;
+    invoke(services()?, &alternate_scope, "dynamodb", "ListTables", request_input()?).await?;
     let cross_region = context.with_call_scope(
         "eu-west-1", "https://ignored.example", MemberExclusions::default(), MAX_BODY,
     )?;
-    invoke(services()?, &cross_region, "dynamodb", "ListTables", scoped_input()).await?;
+    invoke(services()?, &cross_region, "dynamodb", "ListTables", request_input()?).await?;
     let exchanges = seen.lock().map_err(|_| "exchange log poisoned")?.drain(..).collect::<Exchanges>();
     assert_regional_signatures(&exchanges, &[
         ("regional-issuer", "us-west-2"),
