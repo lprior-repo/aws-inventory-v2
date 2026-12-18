@@ -221,9 +221,21 @@ async fn regional_call_scope_selects_the_bound_issuer_credentials_and_endpoint()
         "regional-issuer",
         "regional transport signer provider",
     )?;
+    ensure(
+        context
+            .with_call_scope_and_credentials(
+                "us-west-2",
+                "https://127.0.0.1:19004",
+                MemberExclusions::default(),
+                64,
+                credentials("wrong-endpoint"),
+            )
+            .is_err(),
+        "regional call scope rejects a custom provider paired with another region endpoint",
+    )?;
     let alternate = context.with_call_scope_and_credentials(
         "us-west-2",
-        "https://127.0.0.1:19003",
+        "https://127.0.0.1:19002",
         MemberExclusions::default(),
         64,
         second_regional_provider,

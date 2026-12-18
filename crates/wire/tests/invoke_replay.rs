@@ -263,26 +263,12 @@ fn ok(headers: &'static str, body: &'static [u8]) -> Reply {
     }
 }
 
-#[tokio::test]
-async fn regional_wire_dispatch_uses_each_bound_issuer_and_signing_region() -> TestResult {
-    let (address, seen) = replay(ok(
-        "content-type: application/x-amz-json-1.0\r\n",
-        br#"{"TableNames":[]}"#,
-    ))
-    .await?;
-    let endpoint = format!("http://{address}");
-    let home = SharedCredentialsProvider::new(Credentials::new(
-        "home-issuer", "home-secret", None, None, "home-fixture",
-    ));
-    let regional = SharedCredentialsProvider::new(Credentials::new(
-        "regional-issuer", "regional-secret", None, None, "regional-fixture",
-    ));
-    let alternate = SharedCredentialsProvider::new(Credentials::new(
-        "alternate-regional-issuer", "alternate-secret", None, None, "alternate-fixture",
-    ));
-    let cross_region = SharedCredentialsProvider::new(Credentials::new(
-        "cross-region-issuer", "cross-region-secret", None, None, "cross-region-fixture",
-    ));
+async fn regional_dispatch_context(
+    endpoint: &str,
+    home: SharedCredentialsProvider,
+    west: SharedCredentialsProvider,
+    europe: SharedCredentialsProvider,
+) -> TestResult<Context> {
     let client = shared_http_client(HttpClientOptions {
         native_roots: false,
         ..HttpClientOptions::default()
@@ -294,13 +280,13 @@ async fn regional_wire_dispatch_uses_each_bound_issuer_and_signing_region() -> T
         regional_call_scopes: vec![
             inventory_sdk_runtime::RegionalCallScope {
                 region: "us-west-2".to_owned(),
-                endpoint_url: endpoint.clone(),
-                credentials_provider: regional,
+                endpoint_url: endpoint.to_owned(),
+                credentials_provider: west,
             },
             inventory_sdk_runtime::RegionalCallScope {
                 region: "eu-west-1".to_owned(),
-                endpoint_url: endpoint.clone(),
-                credentials_provider: cross_region,
+                endpoint_url: endpoint.to_owned(),
+                credentials_provider: europe,
             },
         ],
         timeout: Duration::from_secs(10),
@@ -313,55 +299,80 @@ async fn regional_wire_dispatch_uses_each_bound_issuer_and_signing_region() -> T
         .region(options.region.clone())
         .credentials_provider(home)
         .build();
-    let context = Context::new(options, config).await?;
-    let input = root("dynamodb", "ListTables", false)?;
-    let limit = key(input, "Limit")?;
-    let scoped = context.with_call_scope(
-        "us-west-2",
-        "https://ignored.example",
-        MemberExclusions::default(),
-        MAX_BODY,
-    )?;
-    let scoped_input = || record([(limit, Value::Int(1))]);
-    invoke(
-        services()?, &scoped, "dynamodb", "ListTables", scoped_input(),
-    ).await?;
-    let alternate_scope = context.with_call_scope_and_credentials(
-        "us-west-2",
-        &endpoint,
-        MemberExclusions::default(),
-        MAX_BODY,
-        alternate,
-    )?;
-    invoke(
-        services()?, &alternate_scope, "dynamodb", "ListTables", scoped_input(),
-    ).await?;
-    let cross_region_scope = context.with_call_scope(
-        "eu-west-1",
-        "https://ignored.example",
-        MemberExclusions::default(),
-        MAX_BODY,
-    )?;
-    invoke(
-        services()?, &cross_region_scope, "dynamodb", "ListTables", scoped_input(),
-    ).await?;
-    let exchanges = seen.lock().map_err(|_| "exchange log poisoned")?.drain(..).collect::<Exchanges>();
-    same(&exchanges.len(), &3, "regional wire request count")?;
-    for (index, (expected, region)) in [
-        ("regional-issuer", "us-west-2"),
-        ("alternate-regional-issuer", "us-west-2"),
-        ("cross-region-issuer", "eu-west-1"),
-    ].into_iter().enumerate() {
+    Ok(Context::new(options, config).await?)
+}
+
+fn assert_regional_signatures(
+    exchanges: &Exchanges,
+    expected: &[(&str, &str)],
+) -> TestResult {
+    same(&exchanges.len(), &expected.len(), "regional wire request count")?;
+    for (index, (issuer, region)) in expected.iter().enumerate() {
         let (head, _) = exchanges.get(index).ok_or("regional request absent")?;
+        ensure(
+            head.to_ascii_lowercase().contains("x-amz-date:"),
+            "request was independently signed",
+        )?;
         let authorization = head.lines()
             .filter_map(|line| line.split_once(':'))
             .find(|(name, _)| name.eq_ignore_ascii_case("authorization"))
             .map(|(_, value)| value)
             .ok_or("authorization absent")?;
-        ensure(authorization.contains(&format!("Credential={expected}/")), "request uses the issuer bound to its scope")?;
-        ensure(authorization.contains(&format!("/{region}/dynamodb/aws4_request")), "request is signed for its scoped region")?;
+        ensure(
+            authorization.contains(&format!("Credential={issuer}/")),
+            "request uses the issuer bound to its scope",
+        )?;
+        ensure(
+            authorization.contains(&format!("/{region}/dynamodb/aws4_request")),
+            "request is signed for its scoped region",
+        )?;
     }
     Ok(())
+}
+
+#[tokio::test]
+async fn regional_wire_dispatch_uses_each_bound_issuer_and_signing_region() -> TestResult {
+    let (address, seen) = replay(ok(
+        "content-type: application/x-amz-json-1.0\r\n",
+        br#"{"TableNames":[]}"#,
+    )).await?;
+    let endpoint = format!("http://{address}");
+    let context = regional_dispatch_context(
+        &endpoint,
+        SharedCredentialsProvider::new(Credentials::new(
+            "home-issuer", "home-secret", None, None, "home-fixture",
+        )),
+        SharedCredentialsProvider::new(Credentials::new(
+            "regional-issuer", "regional-secret", None, None, "regional-fixture",
+        )),
+        SharedCredentialsProvider::new(Credentials::new(
+            "cross-region-issuer", "cross-region-secret", None, None, "cross-region-fixture",
+        )),
+    ).await?;
+    let input = root("dynamodb", "ListTables", false)?;
+    let limit = key(input, "Limit")?;
+    let scoped_input = || record([(limit, Value::Int(1))]);
+    let scoped = context.with_call_scope(
+        "us-west-2", "https://ignored.example", MemberExclusions::default(), MAX_BODY,
+    )?;
+    invoke(services()?, &scoped, "dynamodb", "ListTables", scoped_input()).await?;
+    let alternate = SharedCredentialsProvider::new(Credentials::new(
+        "alternate-regional-issuer", "alternate-secret", None, None, "alternate-fixture",
+    ));
+    let alternate_scope = context.with_call_scope_and_credentials(
+        "us-west-2", &endpoint, MemberExclusions::default(), MAX_BODY, alternate,
+    )?;
+    invoke(services()?, &alternate_scope, "dynamodb", "ListTables", scoped_input()).await?;
+    let cross_region = context.with_call_scope(
+        "eu-west-1", "https://ignored.example", MemberExclusions::default(), MAX_BODY,
+    )?;
+    invoke(services()?, &cross_region, "dynamodb", "ListTables", scoped_input()).await?;
+    let exchanges = seen.lock().map_err(|_| "exchange log poisoned")?.drain(..).collect::<Exchanges>();
+    assert_regional_signatures(&exchanges, &[
+        ("regional-issuer", "us-west-2"),
+        ("alternate-regional-issuer", "us-west-2"),
+        ("cross-region-issuer", "eu-west-1"),
+    ])
 }
 
 #[tokio::test]

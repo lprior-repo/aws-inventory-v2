@@ -104,6 +104,146 @@ where
         () = stream::iter(0..1_000_000).for_each(|_| async { tokio::task::yield_now().await }) => Err("bounded I/O poll budget exhausted".into()),
     }
 }
+async fn validate_regional_route_file(
+    fronts: &[Front],
+    upstreams: &[RegionUpstream],
+    path: &Path,
+) -> Result<(), String> {
+    let contents = tokio::fs::read_to_string(path).await.map_err(text)?;
+    let mut lines = contents.lines();
+    if lines.next() != Some("home\tus-east-1") || fronts.len() != upstreams.len() {
+        return Err("regional route file header or route count differs".into());
+    }
+    for (upstream, front) in upstreams.iter().zip(fronts) {
+        let line = lines.next().ok_or("regional route row is missing")?;
+        let mut fields = line.split('\t');
+        let (Some(region), Some(endpoint), Some(ca), Some(credentials)) = (
+            fields.next(),
+            fields.next(),
+            fields.next(),
+            fields.next(),
+        ) else {
+            return Err("regional route row has the wrong field count".into());
+        };
+        if fields.next().is_some()
+            || region != upstream.region.as_str()
+            || endpoint != front.endpoint()
+            || ca != front.ca_bundle().to_string_lossy().as_ref()
+            || !Path::new(ca).is_file()
+            || !Path::new(credentials).is_file()
+            || tokio::fs::read(credentials).await.map_err(text)?
+                != tokio::fs::read(&upstream.credentials).await.map_err(text)?
+        {
+            return Err("regional route file does not bind its route assets".into());
+        }
+    }
+    if lines.next().is_some() {
+        return Err("regional route file contains extra routes".into());
+    }
+    Ok(())
+}
+
+async fn regional_collection_traffic(fronts: &[Front]) -> Result<Vec<series::Sample>, String> {
+    if fronts.len() != 2 {
+        return Err("regional collection must expose both routes".into());
+    }
+    let home_observer = fronts.first().ok_or("home observer missing")?.snapshot_handle();
+    let west_observer = fronts.get(1).ok_or("west observer missing")?.snapshot_handle();
+    let observers = vec![home_observer.clone(), west_observer.clone()];
+    let cancel = CancellationToken::new();
+    let traffic = async {
+        let home = fronts.first().ok_or("home route missing")?;
+        let west = fronts.get(1).ok_or("west route missing")?;
+        assert_eq!(within(exchange(home)).await.map_err(text)?, RESPONSE);
+        let throttled = within(exchange(west)).await.map_err(text)?;
+        if !String::from_utf8(throttled).map_err(text)?.contains("ThrottlingException") {
+            return Err("regional shared quota did not throttle the second request".into());
+        }
+        tokio::time::advance(Duration::from_millis(500)).await;
+        assert_eq!(within(exchange(west)).await.map_err(text)?, RESPONSE);
+        Ok::<_, String>(())
+    };
+    let collect = async {
+        let result = traffic.await;
+        cancel.cancel();
+        result
+    };
+    let (result, samples) = tokio::join!(collect, record_all(observers, cancel.clone()));
+    result?;
+    let home_snapshot = home_observer.snapshot().map_err(text)?;
+    let west_snapshot = west_observer.snapshot().map_err(text)?;
+    if home_snapshot.counters.requests != 1
+        || west_snapshot.counters.requests != 2
+        || home_snapshot.counters.rate_limited != 0
+        || west_snapshot.counters.rate_limited != 1
+    {
+        return Err("regional front observer counters differ from interleaved traffic".into());
+    }
+    Ok(samples)
+}
+#[tokio::test(start_paused = true)]
+async fn regional_collection_builds_per_region_fronts_with_one_shared_quota() -> TestResult {
+    let directory = tempfile::tempdir()?;
+    let home = within(Upstream::start(&directory.path().join("home-upstream"))).await?;
+    let west = within(Upstream::start(&directory.path().join("west-upstream"))).await?;
+    let home_credentials = directory.path().join("home-credentials");
+    let west_credentials = directory.path().join("west-credentials");
+    let credential_text = b"[default]\naws_access_key_id = emulator\naws_secret_access_key = secret\n";
+    let home_ca = home.ca.clone();
+    let west_ca = west.ca.clone();
+    tokio::fs::write(&home_credentials, credential_text).await?;
+    tokio::fs::write(&west_credentials, credential_text).await?;
+    let upstreams = [
+        RegionUpstream {
+            region: "us-east-1".into(),
+            endpoint: home.endpoint.clone(),
+            ca: home_ca.clone(),
+            credentials: home_credentials,
+        },
+        RegionUpstream {
+            region: "us-west-2".into(),
+            endpoint: west.endpoint.clone(),
+            ca: west_ca.clone(),
+            credentials: west_credentials,
+        },
+    ];
+    let work = directory.path().join("regional-proxy");
+    let upstreams_for_operation = upstreams.clone();
+    let result = within(collect_regional(
+        &upstreams,
+        "us-east-1",
+        ProxySpec { latency_ms: 0, rps: 2 },
+        &work,
+        async |fronts, route_file| {
+            validate_regional_route_file(fronts, &upstreams_for_operation, route_file).await?;
+            let samples = regional_collection_traffic(fronts).await?;
+            if samples.first() != Some(&(0, 0, 0))
+                || samples.last().map(|sample| (sample.1, sample.2)) != Some((3, 1))
+            {
+                return Err("regional proxy did not report its shared request window".into());
+            }
+            Ok(())
+        },
+    )).await;
+    let home_count = home.count.clone();
+    let west_count = west.count.clone();
+    let home_stopped = within(home.finish()).await;
+    let west_stopped = within(west.finish()).await;
+    result?;
+    home_stopped?;
+    west_stopped?;
+    assert_eq!(home_count.load(Ordering::Relaxed), 1);
+    assert_eq!(west_count.load(Ordering::Relaxed), 1);
+    let routes = tokio::fs::read_to_string(work.join("regional-emulators.tsv")).await?;
+    assert!(routes.contains("home\tus-east-1\n"));
+    for upstream in &upstreams {
+        let copied = work.join(&upstream.region).join("emulator-credentials");
+        assert_eq!(tokio::fs::read(copied).await?, credential_text);
+    }
+    assert!(home_ca.is_file());
+    assert!(west_ca.is_file());
+    Ok(())
+}
 async fn exchange(front: &Front) -> TestResult<Vec<u8>> {
     let pem = tokio::fs::read(front.ca_bundle()).await?;
     let certificate = CertificateDer::from_pem_slice(&pem)?;
@@ -198,8 +338,12 @@ async fn two_live_fronts_share_one_quota_after_one_front_drains() -> TestResult 
     let observers = vec![first_observer.clone(), second_observer.clone()];
     let cancel = CancellationToken::new();
     let traffic = async {
-        assert_eq!(within(exchange(&first)).await?, RESPONSE);
-        assert_eq!(within(exchange(&second)).await?, RESPONSE);
+        let (first_response, second_response) = tokio::join!(
+            within(exchange(&first)),
+            within(exchange(&second)),
+        );
+        assert_eq!(first_response?, RESPONSE);
+        assert_eq!(second_response?, RESPONSE);
         let throttled = within(exchange(&second)).await?;
         assert!(String::from_utf8(throttled)?.contains("ThrottlingException"));
         assert_eq!(upstream.count.load(Ordering::Relaxed), 2);
@@ -212,12 +356,14 @@ async fn two_live_fronts_share_one_quota_after_one_front_drains() -> TestResult 
         assert_eq!(upstream.count.load(Ordering::Relaxed), 3);
         let first_snapshot = first_observer.snapshot()?;
         let second_snapshot = second_observer.snapshot()?;
+        assert_eq!(first_snapshot.counters.requests, 1);
+        assert_eq!(second_snapshot.counters.requests, 4);
         assert_eq!(
-            first_snapshot.counters.requests + second_snapshot.counters.requests,
-            5,
+            first_snapshot.counters.rate_limited,
+            0,
         );
         assert_eq!(
-            first_snapshot.counters.rate_limited + second_snapshot.counters.rate_limited,
+            second_snapshot.counters.rate_limited,
             2,
         );
         Ok::<_, Box<dyn Error>>(())

@@ -127,7 +127,10 @@ impl Shared {
             .map_err(|_| ProxyError::Allocation)?;
         Ok(Self(Arc::new(Mutex::new(State {
             scopes,
-            shared_bucket: config.shared_rate_limit().map(|_| SharedBucket::default()),
+            shared_bucket: config
+                .shared_rate_limit()
+                .filter(|_| config.shared_admission().is_none())
+                .map(|_| SharedBucket::default()),
             log,
             counters: Counters::default(),
             dropped: 0,

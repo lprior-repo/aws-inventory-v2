@@ -59,8 +59,24 @@ pub(crate) async fn collect_regional<T>(
     work: &Path,
     operation: impl AsyncFnOnce(&[Front], &Path) -> Result<T, String>,
 ) -> Result<T, String> {
-    if upstreams.is_empty() || upstreams.len() > 256 {
-        return Err("regional proxy requires 1..=256 emulator routes".into());
+    validate_regional_upstreams(upstreams, home)?;
+    tokio::fs::create_dir_all(work).await.map_err(text)?;
+    let work = tokio::fs::canonicalize(work).await.map_err(text)?;
+    let admission = SharedAdmission::new();
+    let (fronts, credentials) =
+        start_regional_fronts(upstreams, spec, &work, admission).await?;
+    let route_path = match write_regional_routes(upstreams, home, &fronts, &credentials, &work).await {
+        Ok(path) => path,
+        Err(error) => return Err(cleanup_error(error, fronts).await),
+    };
+    let result = operation(&fronts, &route_path).await;
+    let cleanup = shutdown_all(fronts).await;
+    super::combine(result, cleanup)
+}
+
+fn validate_regional_upstreams(upstreams: &[RegionUpstream], home: &str) -> Result<(), String> {
+    if upstreams.is_empty() {
+        return Err("regional proxy requires emulator routes".into());
     }
     if upstreams.iter().any(|route| {
         !route.ca.is_file()
@@ -69,7 +85,6 @@ pub(crate) async fn collect_regional<T>(
     }) {
         return Err("regional proxy route input is missing or invalid".into());
     }
-    tokio::fs::create_dir_all(work).await.map_err(text)?;
     let mut regions = std::collections::BTreeSet::new();
     for upstream in upstreams {
         inventory_core::inventory::RegionId::parse(&upstream.region)
@@ -81,9 +96,17 @@ pub(crate) async fn collect_regional<T>(
     if !regions.contains(home) {
         return Err("regional proxy home route is missing".into());
     }
-    let admission = SharedAdmission::new();
+    Ok(())
+}
+
+async fn start_regional_fronts(
+    upstreams: &[RegionUpstream],
+    spec: ProxySpec,
+    work: &Path,
+    admission: SharedAdmission,
+) -> Result<(Vec<Front>, Vec<PathBuf>), String> {
     let mut fronts = Vec::new();
-    let mut credential_files = Vec::new();
+    let mut credentials = Vec::new();
     for upstream in upstreams {
         let directory = work.join(&upstream.region);
         if let Err(error) = tokio::fs::create_dir_all(&directory).await.map_err(text) {
@@ -101,19 +124,28 @@ pub(crate) async fn collect_regional<T>(
             Ok(front) => fronts.push(front),
             Err(error) => return Err(cleanup_error(error, fronts).await),
         }
-        let credentials = directory.join("emulator-credentials");
-        if let Err(error) = tokio::fs::copy(&upstream.credentials, &credentials).await.map_err(text) {
+        let path = directory.join("emulator-credentials");
+        if let Err(error) = tokio::fs::copy(&upstream.credentials, &path).await.map_err(text) {
             return Err(cleanup_error(error, fronts).await);
         }
-        credential_files.push(credentials);
+        credentials.push(path);
     }
-    let route_path = work.join("regional-emulators.tsv");
+    Ok((fronts, credentials))
+}
+
+async fn write_regional_routes(
+    upstreams: &[RegionUpstream],
+    home: &str,
+    fronts: &[Front],
+    credentials: &[PathBuf],
+    work: &Path,
+) -> Result<PathBuf, String> {
     let routes = std::iter::once(format!("home\t{home}\n"))
         .chain(
             upstreams
                 .iter()
                 .zip(fronts.iter())
-                .zip(credential_files.iter())
+                .zip(credentials.iter())
                 .map(|((upstream, front), credentials)| {
                     format!(
                         "{}\t{}\t{}\t{}\n",
@@ -125,12 +157,9 @@ pub(crate) async fn collect_regional<T>(
                 }),
         )
         .collect::<String>();
-    if let Err(error) = tokio::fs::write(&route_path, routes).await.map_err(text) {
-        return Err(cleanup_error(error, fronts).await);
-    }
-    let result = operation(&fronts, &route_path).await;
-    let cleanup = shutdown_all(fronts).await;
-    super::combine(result, cleanup)
+    let route_path = work.join("regional-emulators.tsv");
+    tokio::fs::write(&route_path, routes).await.map_err(text)?;
+    Ok(route_path)
 }
 pub(super) fn seed_header() -> String {
     format!("{SEED:#x}")

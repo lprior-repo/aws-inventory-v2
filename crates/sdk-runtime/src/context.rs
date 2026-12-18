@@ -312,8 +312,16 @@ impl Context {
         max_body_bytes: usize,
         credentials_provider: SharedCredentialsProvider,
     ) -> Result<Self, ApiError> {
+        let region = region.as_ref();
+        if self.requires_regional_scope()
+            && self.regional_endpoint(region) != Some(endpoint_url)
+        {
+            return Err(ApiError::InvalidConfig(
+                "regional SDK endpoint does not match signing region".into(),
+            ));
+        }
         self.with_call_scope_credentials(
-            region.as_ref(),
+            region,
             endpoint_url,
             exclusions,
             max_body_bytes,
