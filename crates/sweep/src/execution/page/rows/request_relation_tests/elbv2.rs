@@ -69,6 +69,7 @@ async fn commit(
     service: &str,
     operation: &str,
     observation: Observation,
+    request: Record,
     references: Vec<UnresolvedReference>,
     time: i64,
 ) -> TestResult {
@@ -86,7 +87,7 @@ async fn commit(
             sweep.clone(),
             scope,
             None,
-            typed_record([])?.into_bytes(),
+            request.into_bytes(),
         )?])
         .await?;
     let lease = store
@@ -163,6 +164,7 @@ async fn given_target_group_reference_precedes_vpc_identity_then_late_vpc_resolv
         "elastic-load-balancing-v2",
         "DescribeTargetGroups",
         target_group,
+        production_record(&compiled, &[("PageSize", Value::Int(400))])?,
         references,
         1000,
     )
@@ -182,6 +184,7 @@ async fn given_target_group_reference_precedes_vpc_identity_then_late_vpc_resolv
         "ec2",
         "DescribeVpcs",
         vpc,
+        typed_record([])?,
         Vec::new(),
         1002,
     )

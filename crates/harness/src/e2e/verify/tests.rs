@@ -149,6 +149,24 @@ fn given_seeded_edge_when_observed_then_only_exact_endpoint_edges_match() -> Tes
         &Keys::from([("AWS::EC2::Subnet".into(), subnet)]),
         "stale target endpoint",
     )?;
+    let vpc = observed
+        .get("AWS::EC2::VPC")
+        .cloned()
+        .ok_or("missing seeded VPC")?;
+    assert_stale_edge_endpoint_fails(
+        &expected,
+        &Keys::from([("AWS::EC2::VPC".into(), vpc)]),
+        "stale source endpoint",
+    )?;
+    let subnet = observed
+        .get("AWS::EC2::Subnet")
+        .cloned()
+        .ok_or("missing seeded subnet")?;
+    assert_stale_edge_endpoint_fails(
+        &expected,
+        &Keys::from([("AWS::EC2::Subnet".into(), subnet)]),
+        "stale source endpoint",
+    )?;
     Ok(())
 }
 
@@ -200,7 +218,11 @@ fn assert_seed_edge_decoys(expected: &SeedEdges, observed: &Keys, edge: &SeedEdg
     let missing = compare_observed_seed_edges(expected, &decoys, observed)
         .err()
         .ok_or("account/region decoys satisfied the seeded edge")?;
-    assert!(missing.to_string().contains("missing 1 seeded edges"));
+    assert!(
+        missing
+            .to_string()
+            .contains("sweep did not persist 1 seeded edges")
+    );
     let with_decoys = expected.union(&decoys).cloned().collect();
     compare_observed_seed_edges(expected, &with_decoys, observed)?;
     Ok(())
@@ -542,14 +564,14 @@ async fn postgres_seeded_edge_requires_current_endpoints_and_exact_relationship(
         let without_subnet = observed_seed_edges(&mut db, &expected).await?;
         let missing_subnet = compare_observed_seed_edges(&expected, &without_subnet, &observed)
             .err().ok_or("target-group edge satisfied the subnet seed")?;
-        assert!(missing_subnet.to_string().contains("missing 1 seeded edges"));
+        assert!(missing_subnet.to_string().contains("sweep did not persist 1 seeded edges"));
         insert_seed_edge(&mut db, "a", "east", "IN_VPC").await?;
         sqlx::query("DELETE FROM inventory.edges WHERE from_kind='AWS::ElasticLoadBalancingV2::TargetGroup' AND relation='IN_VPC'")
             .execute(&mut db).await?;
         let without_target_group = observed_seed_edges(&mut db, &expected).await?;
         let missing_target_group = compare_observed_seed_edges(&expected, &without_target_group, &observed)
             .err().ok_or("subnet edge satisfied the target-group seed")?;
-        assert!(missing_target_group.to_string().contains("missing 1 seeded edges"));
+        assert!(missing_target_group.to_string().contains("sweep did not persist 1 seeded edges"));
         insert_target_group_edge(&mut db).await?;
         insert_seed_edge(&mut db, "a", "east", "PEER").await?;
         let contradictory = observed_seed_edges(&mut db, &expected).await?;
