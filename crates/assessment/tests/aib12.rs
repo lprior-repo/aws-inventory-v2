@@ -4,10 +4,54 @@ use inventory_assessment::finance::commitment_utilization::{
 };
 use inventory_assessment::finance::cur2_adapter::{Cur2ExportRow, adapt_cur2_row};
 use inventory_assessment::prices::p01::{Currency, Money};
+use proptest::prelude::*;
 
 const RI: &str = "arn:aws:ec2:us-east-1:123456789012:reserved-instances/ri-123";
 const START: &str = "2026-01-05T12:00:00Z";
 const END: &str = "2026-01-05T13:00:00Z";
+
+fn summary_charge<'a>(
+    row_number: usize,
+    amount: &'a str,
+) -> inventory_assessment::finance::cur2_adapter::Cur2Line<'a> {
+    summary_charge_kind(row_number, "RIFee", amount)
+}
+
+fn summary_charge_kind<'a>(
+    row_number: usize,
+    line_item_type: &'a str,
+    amount: &'a str,
+) -> inventory_assessment::finance::cur2_adapter::Cur2Line<'a> {
+    let row = Cur2ExportRow {
+        row_number,
+        line_item_type: Some(line_item_type),
+        reservation_arn: Some(RI),
+        bill_billing_period_start_date: Some("2026-01-01T00:00:00Z"),
+        payer_account: Some("123456789012"),
+        usage_account: Some("123456789012"),
+        region: Some("us-east-1"),
+        service: Some("ec2"),
+        usage: Some(line_item_type),
+        usage_start: Some(START),
+        usage_end: Some(END),
+        usage_amount: Some("0"),
+        amount: Some(amount),
+        currency: Some("USD"),
+        resource_id: None,
+    };
+    adapt_cur2_row(&row).expect("valid source CUR2 reservation charge")
+}
+
+fn summary_window(committed: i128, utilized: i128) -> UtilizationWindow<'static> {
+    UtilizationWindow::new(
+        RI,
+        START,
+        END,
+        Money::new(committed, Currency::USD),
+        Money::new(utilized, Currency::USD),
+        WindowCoverage::Complete,
+    )
+}
 
 type SourceLine = inventory_assessment::finance::cur2_adapter::Cur2Line<'static>;
 
@@ -371,4 +415,218 @@ fn identity_must_match_and_savings_plan_does_not_get_an_invented_ri_identity() {
         CommitmentUtilizationOutcome::Unknown(UnknownUtilizationReason::MissingReservationIdentity),
     );
     assert_eq!(RiIdentity::parse("not-an-arn"), None);
+}
+
+#[test]
+fn production_summary_consumes_adapted_cur2_charges_and_preserves_unknowns() {
+    use inventory_assessment::finance::commitment_utilization::{
+        UnknownUtilizationReason, summarize_commitment_utilization,
+    };
+
+    let first = summary_charge(1, "100.00");
+    let overcovered = summary_charge(2, "100.00");
+    let missing = summary_charge(3, "100.00");
+    let partial = summary_charge(4, "100.00");
+    let recovered = summary_charge(5, "100.00");
+    let valid = [summary_window(1_000_000_000_000, 800_000_000_000)];
+    let overcoverage = [summary_window(1_000_000_000_000, 1_000_000_000_001)];
+    let partial_evidence = [UtilizationWindow::new(
+        RI,
+        START,
+        END,
+        Money::new(900_000_000_000, Currency::USD),
+        Money::new(800_000_000_000, Currency::USD),
+        WindowCoverage::Partial,
+    )];
+    let ignored_non_ri_commitment = summary_charge_kind(10, "SavingsPlanRecurringFee", "500.00");
+    let entries = [
+        (&first, Some(valid.as_slice())),
+        (&overcovered, Some(overcoverage.as_slice())),
+        (&missing, Some([].as_slice())),
+        (&partial, Some(partial_evidence.as_slice())),
+        (&recovered, Some(valid.as_slice())),
+        (&ignored_non_ri_commitment, Some(valid.as_slice())),
+    ];
+    let summary = summarize_commitment_utilization(&entries).expect("valid bounded CUR2 summary");
+
+    assert_eq!(summary.commitment_count(), 5);
+    assert_eq!(
+        summary.total_commitment_charge(),
+        Some(Money::new(5_000_000_000_000, Currency::USD))
+    );
+    assert_eq!(summary.complete_count(), 2);
+    assert_eq!(
+        summary.complete_committed(),
+        Some(Money::new(2_000_000_000_000, Currency::USD))
+    );
+    assert_eq!(
+        summary.complete_utilized(),
+        Some(Money::new(1_600_000_000_000, Currency::USD))
+    );
+    assert_eq!(
+        summary.complete_unused(),
+        Some(Money::new(400_000_000_000, Currency::USD))
+    );
+    assert_eq!(summary.complete_ratio(), None);
+    assert_eq!(summary.partial_count(), 1);
+    assert_eq!(
+        summary.partial_observed_committed(),
+        Some(Money::new(900_000_000_000, Currency::USD))
+    );
+    assert_eq!(
+        summary.partial_observed_utilized(),
+        Some(Money::new(800_000_000_000, Currency::USD))
+    );
+
+    assert_eq!(summary.unknown_count(), 2);
+    assert_eq!(summary.unknown_totals().len(), 2);
+    assert_eq!(
+        summary
+            .unknown_totals()
+            .iter()
+            .find(|total| total.reason() == UnknownUtilizationReason::InvalidAmounts)
+            .map(|total| total.charges()),
+        Some(Money::new(1_000_000_000_000, Currency::USD))
+    );
+    assert_eq!(
+        summary
+            .unknown_totals()
+            .iter()
+            .find(|total| total.reason() == UnknownUtilizationReason::MissingWindow)
+            .map(|total| total.charges()),
+        Some(Money::new(1_000_000_000_000, Currency::USD))
+    );
+    assert_eq!(
+        summary
+            .unknown_totals()
+            .iter()
+            .find(|total| total.reason() == UnknownUtilizationReason::MissingWindow)
+            .map(|total| total.count()),
+        Some(1)
+    );
+    assert_eq!(summary.unavailable_count(), 0);
+}
+
+#[test]
+fn production_summary_rejects_overcovered_amounts() {
+    use inventory_assessment::finance::commitment_utilization::{
+        UnknownUtilizationReason, summarize_commitment_utilization,
+    };
+
+    let charge = summary_charge(9, "100.00");
+    let evidence = [summary_window(1_000_000_000_000, 1_000_000_000_001)];
+    let entries = [(&charge, Some(evidence.as_slice()))];
+    let summary = summarize_commitment_utilization(&entries)
+        .expect("overcovered CUR2 evidence is an unknown summary outcome");
+
+    assert_eq!(summary.commitment_count(), 1);
+    assert_eq!(summary.complete_count(), 0);
+    assert_eq!(summary.unknown_count(), 1);
+    assert_eq!(summary.unknown_totals().len(), 1);
+    assert_eq!(
+        summary.unknown_totals().get(0).map(|total| total.reason()),
+        Some(UnknownUtilizationReason::InvalidAmounts)
+    );
+    assert_eq!(
+        summary.unknown_totals().get(0).map(|total| total.charges()),
+        Some(Money::new(1_000_000_000_000, Currency::USD))
+    );
+}
+
+#[test]
+fn production_summary_reconciles_exact_charge_and_covered_amounts() {
+    use inventory_assessment::finance::commitment_utilization::summarize_commitment_utilization;
+
+    let charge = summary_charge(8, "100.00");
+    let evidence = [summary_window(1_000_000_000_000, 800_000_000_000)];
+    let entries = [(&charge, Some(evidence.as_slice()))];
+    let summary =
+        summarize_commitment_utilization(&entries).expect("valid single CUR2 commitment summary");
+
+    assert_eq!(summary.commitment_count(), 1);
+    assert_eq!(
+        summary.total_commitment_charge(),
+        Some(Money::new(1_000_000_000_000, Currency::USD))
+    );
+    assert_eq!(
+        summary.complete_committed(),
+        Some(Money::new(1_000_000_000_000, Currency::USD))
+    );
+    assert_eq!(
+        summary.complete_utilized(),
+        Some(Money::new(800_000_000_000, Currency::USD))
+    );
+    assert_eq!(
+        summary.complete_unused(),
+        Some(Money::new(200_000_000_000, Currency::USD))
+    );
+    let ratio = summary
+        .complete_ratio()
+        .expect("complete evidence has exact ratio");
+    assert_eq!(
+        (ratio.numerator(), ratio.denominator()),
+        (800_000_000_000, 1_000_000_000_000)
+    );
+    assert_eq!(ratio.numerator() / 200_000_000_000, 4);
+    assert_eq!(ratio.denominator() / 200_000_000_000, 5);
+}
+
+#[test]
+fn production_summary_distinguishes_unavailable_evidence_and_empty_input() {
+    use inventory_assessment::finance::commitment_utilization::summarize_commitment_utilization;
+
+    let charge = summary_charge(6, "100.00");
+    let unavailable_entries = [(&charge, None)];
+    let unavailable = summarize_commitment_utilization(&unavailable_entries)
+        .expect("unavailable utilization source");
+    assert_eq!(unavailable.unknown_count(), 0);
+    assert_eq!(unavailable.unavailable_count(), 1);
+    assert_eq!(
+        unavailable.unavailable_charges(),
+        Some(Money::new(1_000_000_000_000, Currency::USD))
+    );
+    let empty = summarize_commitment_utilization(&[]).expect("empty finance report");
+    assert_eq!(empty.commitment_count(), 0);
+    assert_eq!(empty.total_commitment_charge(), None);
+    assert_eq!(empty.complete_committed(), None);
+    assert_eq!(empty.complete_ratio(), None);
+}
+
+proptest! {
+    #![proptest_config(ProptestConfig {
+        rng_seed: proptest::test_runner::RngSeed::Fixed(1212),
+        ..ProptestConfig::default()
+    })]
+
+    #[test]
+    fn production_summary_preserves_exact_reconciled_amounts(
+        committed_cents in 1_i64..=100_000,
+        utilized_cents in 0_i64..=100_000,
+    ) {
+        use inventory_assessment::finance::commitment_utilization::{
+            UnknownUtilizationReason, summarize_commitment_utilization,
+        };
+
+        let charge_text = format!("{}.{:02}", committed_cents / 100, committed_cents % 100);
+        let charge = summary_charge(7, &charge_text);
+        let committed_units = i128::from(committed_cents) * 100_000_000;
+        let utilized_units = i128::from(utilized_cents) * 100_000_000;
+        let evidence = [summary_window(committed_units, utilized_units)];
+        let entries = [(&charge, Some(evidence.as_slice()))];
+        let summary = summarize_commitment_utilization(&entries)
+            .map_err(|error| TestCaseError::fail(error.to_string()))?;
+        if utilized_cents > committed_cents {
+            prop_assert_eq!(summary.complete_count(), 0);
+            prop_assert_eq!(summary.unknown_count(), 1);
+            prop_assert_eq!(summary.unknown_totals().first().map(|total| total.reason()), Some(UnknownUtilizationReason::InvalidAmounts));
+        } else {
+            let unused_units = committed_units - utilized_units;
+            prop_assert_eq!(summary.complete_count(), 1);
+            prop_assert_eq!(summary.complete_committed(), Some(Money::new(committed_units, Currency::USD)));
+            prop_assert_eq!(summary.complete_utilized(), Some(Money::new(utilized_units, Currency::USD)));
+            prop_assert_eq!(summary.complete_unused(), Some(Money::new(unused_units, Currency::USD)));
+            prop_assert_eq!(summary.complete_ratio().map(|ratio| (ratio.numerator(), ratio.denominator())), Some((utilized_units, committed_units)));
+            prop_assert_eq!(utilized_units + unused_units, committed_units);
+        }
+    }
 }

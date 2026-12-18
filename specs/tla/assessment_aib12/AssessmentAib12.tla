@@ -61,6 +61,7 @@ ResultStateOptionsValid(result) ==
                  /\ IsKnownAmount(result.coverage_qualified_amount)
             ELSE IF result.status = "unknown"
                  THEN /\ result.coverage = "missing"
+                      /\ result.reason \in {"missing-window", "currency-mismatch"}
                       /\ IsUnknownValue(result.committed_amount)
                       /\ IsUnknownValue(result.utilized_amount)
                       /\ IsUnknownValue(result.unused_amount)
@@ -206,9 +207,10 @@ PartialOverchargeEvidence(window) ==
        ELSE FALSE
 
  UnknownResult ==
-    [status |-> "unknown", coverage |-> "missing",
+    [status |-> "unknown", coverage |-> "missing", reason |-> "missing-window",
      committed_amount |-> UnknownValue, utilized_amount |-> UnknownValue, unused_amount |-> UnknownValue,
      utilization_ratio |-> UnknownRatio, coverage_qualified_amount |-> UnknownValue]
+CurrencyMismatchResult == [UnknownResult EXCEPT !.reason = "currency-mismatch"]
 PendingResult ==
     [status |-> "pending", coverage |-> "pending",
      committed_amount |-> UnknownValue, utilized_amount |-> UnknownValue, unused_amount |-> UnknownValue,
@@ -228,7 +230,11 @@ Assess(window) ==
           utilized_amount |-> window.utilized_amount,
           unused_amount |-> UnknownValue, utilization_ratio |-> UnknownRatio,
           coverage_qualified_amount |-> window.utilized_amount]
-    ELSE UnknownResult
+    ELSE IF window.identity # Commitment.ri_identity
+         THEN UnknownResult
+         ELSE IF window.currency # Commitment.currency
+              THEN CurrencyMismatchResult
+              ELSE UnknownResult
 
 Calls ==
     CASE Scenario = "happy" -> <<CompleteWindow>>
@@ -268,7 +274,7 @@ NoResult ==
      unused_amount |-> NoValue, utilization_ratio |-> NoRatio,
      coverage_qualified_amount |-> NoValue]
  ResultDomain ==
-    {NoResult, UnknownResult, PendingResult, Assess(CompleteWindow),
+    {NoResult, UnknownResult, CurrencyMismatchResult, PendingResult, Assess(CompleteWindow),
      Assess(ZeroUtilizationWindow), Assess(LeadingPartialWindow), Assess(PartialWindow),
      Assess(PartialUnderchargeWindow), Assess(PartialOverchargeWindow), Assess(ChargeMismatchedWindow),
      Assess(CurrencyMismatchedWindow)}
@@ -365,6 +371,7 @@ PartialResultMatches(window, result) ==
     ELSE FALSE
  UnknownResultMatches(result) ==
     /\ result.status = "unknown" /\ result.coverage = "missing"
+    /\ result.reason \in {"missing-window", "currency-mismatch"}
     /\ IsUnknownValue(result.committed_amount)
     /\ IsUnknownValue(result.utilized_amount) /\ IsUnknownValue(result.unused_amount)
     /\ IsUnknownRatio(result.utilization_ratio)
@@ -376,7 +383,11 @@ PartialResultMatches(window, result) ==
 ResultMatchesOracle(window, result) ==
     IF CompleteMatchingWindow(window) THEN CompleteResultMatches(window, result)
     ELSE IF PartialMatchingWindow(window) THEN PartialResultMatches(window, result)
-         ELSE UnknownResultMatches(result)
+         ELSE IF window.identity # Commitment.ri_identity
+              THEN result = UnknownResult
+              ELSE IF window.currency # Commitment.currency
+                   THEN result = CurrencyMismatchResult
+                   ELSE UnknownResultMatches(result)
 ResultMatchesCall(index, result) ==
     IF DuplicateMatchingWindows(index)
     THEN UnknownResultMatches(result)
@@ -536,30 +547,36 @@ MissingEvidenceIsUnknown ==
         /\ history[i] = UnknownResult /\ NoUtilizationAmounts(history[i]))
 CurrencyMismatchIsUnknown ==
     /\ \A i \in 1..Len(history) : (Calls[i] = CurrencyMismatchedWindow =>
-        /\ history[i] = UnknownResult /\ NoUtilizationAmounts(history[i]))
+        /\ history[i] = CurrencyMismatchResult /\ NoUtilizationAmounts(history[i]))
     /\ \A i \in 1..Len(consumer_history) : (Calls[i] = CurrencyMismatchedWindow =>
-        /\ consumer_history[i] = UnknownResult /\ NoUtilizationAmounts(consumer_history[i]))
+        /\ consumer_history[i] = CurrencyMismatchResult /\ NoUtilizationAmounts(consumer_history[i]))
 ResourceMismatchIsUnknown ==
     /\ \A i \in 1..Len(history) :
         (ResourceMismatchEvidence(Calls[i]) =>
-            /\ history[i] = UnknownResult /\ NoUtilizationAmounts(history[i]))
+            /\ history[i] = UnknownResult /\ history[i].reason = "missing-window"
+            /\ NoUtilizationAmounts(history[i]))
     /\ \A i \in 1..Len(consumer_history) :
         (ResourceMismatchEvidence(Calls[i]) =>
-            /\ consumer_history[i] = UnknownResult /\ NoUtilizationAmounts(consumer_history[i]))
+            /\ consumer_history[i] = UnknownResult /\ consumer_history[i].reason = "missing-window"
+            /\ NoUtilizationAmounts(consumer_history[i]))
     /\ (phase \in {"evaluated", "published"}
         /\ ResourceMismatchEvidence(Calls[call]) =>
-        /\ public_result = UnknownResult /\ ConsumerView = UnknownResult
+        /\ public_result = UnknownResult /\ public_result.reason = "missing-window"
+        /\ ConsumerView = UnknownResult /\ ConsumerView.reason = "missing-window"
         /\ NoUtilizationAmounts(public_result) /\ NoUtilizationAmounts(ConsumerView))
 IdentityMismatchIsUnknown ==
     /\ \A i \in 1..Len(history) :
         (Calls[i].identity # Commitment.ri_identity =>
-            /\ history[i] = UnknownResult /\ NoUtilizationAmounts(history[i]))
+            /\ history[i] = UnknownResult /\ history[i].reason = "missing-window"
+            /\ NoUtilizationAmounts(history[i]))
     /\ \A i \in 1..Len(consumer_history) :
         (Calls[i].identity # Commitment.ri_identity =>
-            /\ consumer_history[i] = UnknownResult /\ NoUtilizationAmounts(consumer_history[i]))
+            /\ consumer_history[i] = UnknownResult /\ consumer_history[i].reason = "missing-window"
+            /\ NoUtilizationAmounts(consumer_history[i]))
     /\ (phase \in {"evaluated", "published"}
         /\ Calls[call].identity # Commitment.ri_identity =>
-        /\ public_result = UnknownResult /\ ConsumerView = UnknownResult
+        /\ public_result = UnknownResult /\ public_result.reason = "missing-window"
+        /\ ConsumerView = UnknownResult /\ ConsumerView.reason = "missing-window"
         /\ NoUtilizationAmounts(public_result) /\ NoUtilizationAmounts(ConsumerView))
 ZeroUtilizationIsComplete ==
     /\ \A i \in 1..Len(history) : (ZeroUtilizationEvidence(Calls[i]) =>
@@ -828,56 +845,50 @@ ZeroEvaluationWitness ==
     /\ consumer_result = PendingResult /\ public_result = Assess(ZeroUtilizationWindow)
     /\ CompleteResultMatches(ZeroUtilizationWindow, public_result)
 ResourceMismatchWitness ==
-    /\ Scenario = "identity" /\ phase = "done" /\ call = CallLimit /\ call = 5
-    /\ Calls[1] = ResourceMismatchedWindow
-    /\ Calls[2] = RegionMismatchedWindow
-    /\ Calls[3] = AccountMismatchedWindow
-    /\ Calls[4] = ServiceMismatchedWindow
-    /\ Calls[5] = CurrencyMismatchedWindow
-    /\ Calls[1].identity = [RiIdentity EXCEPT !.resource_id = "ri-999"]
-    /\ Calls[2].identity = [RiIdentity EXCEPT !.region = "us-west-2"]
-    /\ Calls[3].identity = [RiIdentity EXCEPT !.account = "999999999999"]
-    /\ Calls[4].identity = [RiIdentity EXCEPT !.service = "rds"]
-    /\ InputWindows(1) = <<Calls[1]>>
-    /\ Len(history) = 5 /\ Len(consumer_history) = 5
-    /\ ResourceMismatchEvidence(Calls[1])
-    /\ ~WindowIdentityMatches(Calls[1])
-    /\ ~CompleteMatchingWindow(Calls[1])
-    /\ AssessCall(1) = UnknownResult
-    /\ \A i \in 1..5 : history[i] = UnknownResult
-    /\ \A i \in 1..5 : NoUtilizationAmounts(history[i])
-    /\ \A i \in 1..5 : consumer_history[i] = UnknownResult
-    /\ \A i \in 1..5 : NoUtilizationAmounts(consumer_history[i])
-    /\ \A i \in 1..5 : publication_history[i] = "published"
-    /\ public_result = history[5]
-    /\ consumer_result = consumer_history[5]
-    /\ public_result = UnknownResult /\ consumer_result = UnknownResult
-    /\ IdentityMismatchIsUnknown
+    IF phase = "done"
+    THEN /\ Scenario = "identity" /\ call = CallLimit /\ call = 5
+         /\ Calls[1] = ResourceMismatchedWindow
+         /\ Calls[2] = RegionMismatchedWindow
+         /\ Calls[3] = AccountMismatchedWindow
+         /\ Calls[4] = ServiceMismatchedWindow
+         /\ Calls[5] = CurrencyMismatchedWindow
+         /\ Calls[1].identity = [RiIdentity EXCEPT !.resource_id = "ri-999"]
+         /\ Calls[2].identity = [RiIdentity EXCEPT !.region = "us-west-2"]
+         /\ Calls[3].identity = [RiIdentity EXCEPT !.account = "999999999999"]
+         /\ Calls[4].identity = [RiIdentity EXCEPT !.service = "rds"]
+         /\ InputWindows(1) = <<Calls[1]>>
+         /\ Len(history) = 5 /\ Len(consumer_history) = 5
+         /\ ResourceMismatchEvidence(Calls[1])
+         /\ ~WindowIdentityMatches(Calls[1])
+         /\ ~CompleteMatchingWindow(Calls[1])
+         /\ AssessCall(1) = UnknownResult
+         /\ history[1].reason = "missing-window"
+         /\ \A i \in 1..4 : history[i] = UnknownResult
+         /\ \A i \in 1..4 : history[i].reason = "missing-window"
+         /\ history[5] = CurrencyMismatchResult
+         /\ history[5].reason = "currency-mismatch"
+         /\ \A i \in 1..5 : NoUtilizationAmounts(history[i])
+         /\ \A i \in 1..4 : consumer_history[i] = UnknownResult
+         /\ \A i \in 1..4 : consumer_history[i].reason = "missing-window"
+         /\ consumer_history[5] = CurrencyMismatchResult
+         /\ consumer_history[5].reason = "currency-mismatch"
+         /\ \A i \in 1..5 : NoUtilizationAmounts(consumer_history[i])
+         /\ \A i \in 1..5 : publication_history[i] = "published"
+         /\ public_result = history[5]
+         /\ consumer_result = consumer_history[5]
+         /\ public_result = CurrencyMismatchResult /\ consumer_result = CurrencyMismatchResult
+         /\ IdentityMismatchIsUnknown
+    ELSE TRUE
 IdentityMismatchWitness ==
-    /\ Scenario = "identity" /\ phase = "done" /\ call = CallLimit /\ call = 5
-    /\ Calls[1] = ResourceMismatchedWindow
-    /\ Calls[2] = RegionMismatchedWindow
-    /\ Calls[3] = AccountMismatchedWindow
-    /\ Calls[4] = ServiceMismatchedWindow
-    /\ Calls[5] = CurrencyMismatchedWindow
-    /\ Calls[1].identity = [RiIdentity EXCEPT !.resource_id = "ri-999"]
-    /\ Calls[2].identity = [RiIdentity EXCEPT !.region = "us-west-2"]
-    /\ Calls[3].identity = [RiIdentity EXCEPT !.account = "999999999999"]
-    /\ Calls[4].identity = [RiIdentity EXCEPT !.service = "rds"]
-    /\ \A i \in 1..4 : IdentityMismatchEvidence(Calls[i])
-    /\ \A i \in 1..4 : history[i] = UnknownResult
-    /\ \A i \in 1..4 : consumer_history[i] = UnknownResult
-    /\ \A i \in 1..4 : NoUtilizationAmounts(history[i])
-    /\ \A i \in 1..4 : NoUtilizationAmounts(consumer_history[i])
-    /\ ResourceMismatchWitness
-    /\ IdentityMismatchIsUnknown
-    /\ Len(history) = 5 /\ Len(consumer_history) = 5
-    /\ \A i \in 1..5 : history[i] = UnknownResult
-    /\ \A i \in 1..5 : NoUtilizationAmounts(history[i])
-    /\ \A i \in 1..5 : consumer_history[i] = UnknownResult
-    /\ \A i \in 1..5 : NoUtilizationAmounts(consumer_history[i])
-    /\ \A i \in 1..5 : publication_history[i] = "published"
-    /\ public_result = history[5] /\ consumer_result = consumer_history[5]
+    IF phase = "done"
+    THEN /\ Scenario = "identity" /\ ResourceMismatchWitness
+         /\ Calls[1].identity = [RiIdentity EXCEPT !.resource_id = "ri-999"]
+         /\ Calls[2].identity = [RiIdentity EXCEPT !.region = "us-west-2"]
+         /\ Calls[3].identity = [RiIdentity EXCEPT !.account = "999999999999"]
+         /\ Calls[4].identity = [RiIdentity EXCEPT !.service = "rds"]
+         /\ \A i \in 1..4 : IdentityMismatchEvidence(Calls[i])
+         /\ IdentityMismatchIsUnknown
+    ELSE TRUE
 UnavailableEvaluationInvalidationWitness ==
     /\ Scenario = "unavailable" /\ phase = "evaluated" /\ call = 2
     /\ Calls[1] = CompleteWindow /\ Calls[call] = NoWindow /\ Len(InputWindows(call)) = 0

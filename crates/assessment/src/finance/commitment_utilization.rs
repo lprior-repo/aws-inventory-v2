@@ -5,6 +5,12 @@ use crate::prices::p01::Money;
 use vstd::prelude::*;
 
 mod decision;
+mod summary;
+
+pub use summary::{
+    CommitmentUtilizationSummary, CommitmentUtilizationSummaryError, UnknownChargeTotal,
+    summarize_commitment_utilization,
+};
 
 pub const MAX_UTILIZATION_WINDOWS: usize = MAX_CUR2_ROWS;
 
