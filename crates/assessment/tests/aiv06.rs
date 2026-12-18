@@ -275,6 +275,71 @@ fn application_view_retains_membership_identity_and_verified_direction() -> Test
 }
 
 #[test]
+fn verified_dependency_preserves_full_identity_across_colliding_resource_ids() -> TestResult {
+    let from = ResourceKey {
+        account: AccountId::parse("123456789012")?,
+        region: Region::parse("us-east-1")?,
+        kind: Kind::parse("aws::ec2::instance")?,
+        id: ResourceId::parse("shared-id")?,
+    };
+    let to = ResourceKey {
+        account: AccountId::parse("210987654321")?,
+        region: Region::parse("eu-west-1")?,
+        kind: Kind::parse("aws::s3::bucket")?,
+        id: ResourceId::parse("shared-id")?,
+    };
+    let app = app_entry()?;
+    let catalog = catalog(vec![app.clone()])?;
+    let inputs = [
+        membership_input(
+            from.clone(),
+            vec![app.clone()],
+            EvidenceCoverage::Complete,
+            EvidenceCoverage::Complete,
+        )?,
+        membership_input(
+            to.clone(),
+            vec![app],
+            EvidenceCoverage::Complete,
+            EvidenceCoverage::Complete,
+        )?,
+    ];
+    let edge = verified_edge(
+        Endpoint::new("123456789012", "us-east-1", "aws::ec2::instance", "shared-id")?,
+        Endpoint::new("210987654321", "eu-west-1", "aws::s3::bucket", "shared-id")?,
+        "calls",
+    )?;
+    let edges = [edge];
+    let nodes = [from, to];
+    let graph = graph(&nodes, &edges, SnapshotCoverage::Complete)?;
+    let view = ApplicationView::from_inputs(
+        &graph,
+        &inputs,
+        SnapshotCoverage::Complete,
+        &catalog,
+        &[],
+        &[],
+        &policy()?,
+    )?;
+
+    let dependencies = view.dependency_edges().collect::<Vec<_>>();
+    assert_eq!(dependencies.len(), 1);
+    let dependency = dependencies.first().ok_or("verified edge missing")?;
+    let source = dependency.from();
+    assert_eq!(source.account(), "123456789012");
+    assert_eq!(source.region(), "us-east-1");
+    assert_eq!(source.kind(), "aws::ec2::instance");
+    assert_eq!(source.id(), "shared-id");
+    let target = dependency.to();
+    assert_eq!(target.account(), "210987654321");
+    assert_eq!(target.region(), "eu-west-1");
+    assert_eq!(target.kind(), "aws::s3::bucket");
+    assert_eq!(target.id(), "shared-id");
+    assert_eq!(dependency.relation(), "calls");
+    Ok(())
+}
+
+#[test]
 fn partial_membership_evidence_is_indeterminate_not_a_nonmember() -> TestResult {
     let app = app_entry()?;
     let catalog = catalog(vec![app.clone()])?;
