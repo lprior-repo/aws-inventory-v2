@@ -2114,3 +2114,11 @@ assessment_aib04/AssessmentAib04.resource-identity-rejection.expect-violation.cf
 assessment_aiv19/AssessmentAiv19.edge.expect-violation.cfg	12	Invariant NotReachedEdge is violated.
 assessment_aiv19/AssessmentAiv19.failure.expect-violation.cfg	12	Invariant NotReachedFailure is violated.
 assessment_aiv19/AssessmentAiv19.happy.expect-violation.cfg	12	Invariant NotReachedHappy is violated.
+assessment_aiq10/AssessmentAiq10.happy.expect-violation.cfg	12	Invariant NotReachedHappy is violated.
+assessment_aiq10/AssessmentAiq10.clarification.expect-violation.cfg	12	Invariant NotReachedClarification is violated.
+assessment_aiq10/AssessmentAiq10.unsupported.expect-violation.cfg	12	Invariant NotReachedUnsupported is violated.
+assessment_aiq10/AssessmentAiq10.unknown-billing.expect-violation.cfg	12	Invariant NotReachedUnknownBilling is violated.
+assessment_aiq10/AssessmentAiq10.recovery.expect-violation.cfg	12	Invariant NotReachedRecovery is violated.
+assessment_aiq10/AssessmentAiq10.adverse.expect-violation.cfg	12	Invariant NotReachedAdverse is violated.
+assessment_aiq10/AssessmentAiq10.lower-period.expect-violation.cfg	12	Invariant NotReachedLowerPeriod is violated.
+assessment_aiq10/AssessmentAiq10.upper-period.expect-violation.cfg	12	Invariant NotReachedUpperPeriod is violated.

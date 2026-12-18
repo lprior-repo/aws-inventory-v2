@@ -89,6 +89,17 @@ bench = false
 [[bin]]
 name = "iac"
 path = "fuzz_targets/iac.rs"
+
+[[bin]]
+name = "aiq10-period"
+path = "fuzz_targets/aiq10_period.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "aiq10-currency"
+path = "fuzz_targets/aiq10_currency.rs"
 test = false
 doc = false
 bench = false
