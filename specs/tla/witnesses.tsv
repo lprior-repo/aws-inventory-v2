@@ -8,6 +8,10 @@ assessment_air01/TemplateParse.happy.expect-violation.cfg	12	Invariant NotReache
 assessment_air02/AssessmentAir02.edge.expect-violation.cfg	12	Invariant NotReachedEdge is violated.
 assessment_air02/AssessmentAir02.failure.expect-violation.cfg	12	Invariant NotReachedFailure is violated.
 assessment_air02/AssessmentAir02.happy.expect-violation.cfg	12	Invariant NotReachedHappy is violated.
+assessment_air05/AssessmentAir05.edge.expect-violation.cfg	12	Invariant NotReachedEdge is violated.
+assessment_air05/AssessmentAir05.failure.expect-violation.cfg	12	Invariant NotReachedFailure is violated.
+assessment_air05/AssessmentAir05.happy.expect-violation.cfg	12	Invariant NotReachedHappy is violated.
+assessment_air05/AssessmentAir05.review.expect-violation.cfg	12	Invariant NotReachedReview is violated.
 assessment_ais04/AssessmentS04.edge.expect-violation.cfg	12	Invariant NotReachedEdge is violated.
 assessment_ais04/AssessmentS04.failure.expect-violation.cfg	12	Invariant NotReachedFailure is violated.
 assessment_ais04/AssessmentS04.happy.expect-violation.cfg	12	Invariant NotReachedHappy is violated.

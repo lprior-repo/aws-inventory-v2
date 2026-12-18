@@ -74,6 +74,7 @@ pub mod release {
     pub mod z01;
 }
 pub mod report {
+    pub mod action_plan;
     pub mod json;
     pub mod sections;
     pub mod template;
