@@ -265,8 +265,20 @@ CountsFor(p, r) ==
   IF p = 11 THEN AddCounts(ZeroCounts, {"operatorExcluded"}, "none")
   ELSE AddCounts(ZeroCounts, r.reasons, r.scope)
 ExpectedCounts(p) ==
-  IF p = 0 THEN ZeroCounts
-  ELSE CountsFor(p, ResultFor(Input(p), p))
+  CASE p \in {0, 5, 15} -> ZeroCounts
+    [] p \in {1, 2, 8} -> [ZeroCounts EXCEPT !.recent = 1]
+    [] p = 3 -> [ZeroCounts EXCEPT !.expired = 1]
+    [] p \in {4, 16} -> [ZeroCounts EXCEPT !.missingTimestamp = 1]
+    [] p = 6 -> [ZeroCounts EXCEPT !.allowlistedTag = 1]
+    [] p = 7 -> [ZeroCounts EXCEPT !.scopePartial = 1]
+    [] p = 9 -> [ZeroCounts EXCEPT !.scopeMismatch = 1]
+    [] p = 10 -> [ZeroCounts EXCEPT !.scopeFailed = 1]
+    [] p = 11 -> [ZeroCounts EXCEPT !.operatorExcluded = 1]
+    [] p \in {12, 14} -> [ZeroCounts EXCEPT !.invalidTimestamp = 1]
+    [] p = 13 -> [ZeroCounts EXCEPT !.clockBeforeCreation = 1]
+    [] p \in {17, 18} -> [ZeroCounts EXCEPT !.tagEvidenceUnobserved = 1]
+    [] p = 19 -> [ZeroCounts EXCEPT !.tagEvidenceIncomplete = 1]
+    [] p = 20 -> [ZeroCounts EXCEPT !.scopeMissing = 1]
 ExpectedUnknown(p) == IF p \in {7, 9, 10, 17, 18, 19, 20} THEN 1 ELSE 0
 
 ExclusionsFor(p) ==
@@ -829,6 +841,8 @@ MissingTimestampRetryOutcome ==
   /\ previous.scope = "complete"
   /\ previous.scopeBound
   /\ current.status = "Held" /\ current.ageClass = "missing"
+  /\ reasonCounts.missingTimestamp = 1
+  /\ reasonCounts.scopePartial = 0 /\ reasonCounts.scopeFailed = 0
   /\ current.reasons = {"missingTimestamp"} /\ ~current.selection
   /\ committed = current
   /\ "missingTimestamp" \in current.reasons
