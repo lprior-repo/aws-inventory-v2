@@ -150,6 +150,9 @@ impl<C: ChargeChild> PageCharge<'_, C> {
             return Err(PageChargeError::Bounds);
         }
         self.tags.iter().try_fold(0_usize, |count, observation| {
+            if observation.observed_at_ms().is_some_and(|at| at < 0) {
+                return Err(PageChargeError::Bounds);
+            }
             let count = count
                 .checked_add(observation.tags().len())
                 .ok_or(PageChargeError::TagCountOverflow)?;
@@ -251,6 +254,12 @@ impl<C: ChargeChild> PageCharge<'_, C> {
         }
         for tags in self.tags {
             size.resource(tags.resource())?;
+            if tags.observed_at_ms().is_some() {
+                size.add(std::mem::size_of::<i64>())?;
+            }
+            if let Some(sweep) = tags.observed_sweep() {
+                size.text(sweep.as_str())?;
+            }
             for tag in tags.tags() {
                 size.text(tag.key())?;
                 size.text(tag.value())?;

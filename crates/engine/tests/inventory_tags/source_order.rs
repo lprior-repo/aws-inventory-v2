@@ -1,6 +1,6 @@
 use super::{snapshot, state, support};
 use super::fixture_source;
-use inventory_core::inventory::{ResourceKey, Tag, TagCoverage, TagObservation};
+use inventory_core::inventory::{ResourceKey, ResourceId, Tag, TagCoverage, TagObservation};
 use inventory_engine::inventory::{
     PgStore, SweepId, SweepPartition, SweepPlan, SweepSelection, SweepSelectionMode, WorkLease,
 };
@@ -703,3 +703,524 @@ async fn given_prior_shape_database_with_legacy_tags_when_reopened_then_only_tag
     assert_eq!(seen(&pool).await?, legacy);
     Ok(())
 }
+async fn provenance_full(
+    pool: &PgPool,
+    id: &str,
+) -> TestResult<(String, String, String, String, String, String, Option<i64>, i64, Option<i64>)> {
+    Ok(sqlx::query_as(
+        "SELECT selected_source,inline_sweep,dedicated_sweep,payload_source,payload_sweep,coverage,selected_observed_at,observed_at,last_complete_at FROM inventory.tag_observations WHERE id=$1",
+    )
+    .bind(id)
+    .fetch_one(pool)
+    .await?)
+}
+async fn seen_for(pool: &PgPool, id: &str) -> TestResult<Seen> {
+    let (coverage, dedicated_coverage, dedicated_sweep): (String, String, String) =
+        sqlx::query_as(
+            "SELECT coverage,dedicated_coverage,dedicated_sweep FROM inventory.tag_observations WHERE id=$1",
+        )
+        .bind(id)
+        .fetch_one(pool)
+        .await?;
+    let pairs = sqlx::query_as(
+        "SELECT tag_key,tag_value FROM inventory.tags WHERE id=$1 ORDER BY tag_key",
+    )
+    .bind(id)
+    .fetch_all(pool)
+    .await?;
+    Ok(Seen { coverage, dedicated_coverage, dedicated_sweep, pairs })
+}
+
+async fn commit_tag_page(
+    store: &PgStore,
+    sweep: &str,
+    at: i64,
+    tags: Vec<TagObservation>,
+) -> TestResult<()> {
+    state::commit_resources(
+        store,
+        sweep,
+        vec![support::observation("one", "value-one")?, support::observation("two", "value-two")?],
+        tags,
+        at,
+    ).await?;
+    Ok(())
+}
+
+async fn observation_times(pool: &PgPool, id: &str) -> TestResult<(i64, i64)> {
+    Ok(sqlx::query_as(
+        "SELECT observed_at,last_complete_at FROM inventory.tag_observations WHERE id=$1",
+    )
+    .bind(id)
+    .fetch_one(pool)
+    .await?)
+}
+
+
+
+
+#[tokio::test]
+#[ignore = "requires INVENTORY_POSTGRES_URL"]
+async fn equal_page_watermark_persists_authenticated_selected_sweep_and_rejects_older_page() -> TestResult {
+    let (database, store) = support::fixture().await?;
+    let pool = state::pool(&database).await?;
+    baseline(&store).await?;
+    state::commit_resources(
+        &store,
+        "listing-page",
+        vec![support::observation("one", "listing")?],
+        vec![snapshot("one", TagCoverage::Complete, &[("owner", "inline-100")])?
+            .with_observed_at_ms(100)?],
+        100,
+    )
+    .await?;
+    state::commit_tags(
+        &store,
+        "different-page",
+        vec![dedicated("one", TagCoverage::Complete, &[("owner", "detail-101")])?
+            .with_observed_at_ms(101)?
+            .with_observed_sweep(ResourceId::parse("authenticated-detail-sweep")?)],
+        100,
+    )
+    .await?;
+    let (selected_sweep,): (String,) = sqlx::query_as(
+        "SELECT selected_sweep FROM inventory.tag_observations WHERE id='one'",
+    ).fetch_one(&pool).await?;
+    assert_eq!(selected_sweep, "authenticated-detail-sweep");
+    assert_eq!(seen(&pool).await?, expected("complete", "complete", "authenticated-detail-sweep", &[("owner", "detail-101")]));
+    assert_eq!(
+        provenance_full(&pool, "one").await?,
+        ("dedicated".into(), "listing-page".into(), "authenticated-detail-sweep".into(), "dedicated".into(), "authenticated-detail-sweep".into(), "complete".into(), Some(101), 100, Some(101)),
+    );
+    state::commit_resources(
+        &store,
+        "old-replay",
+        vec![support::observation("one", "stale-page")?],
+        vec![snapshot("one", TagCoverage::Complete, &[("owner", "old-page-event-102")])?
+            .with_observed_at_ms(102)?],
+        99,
+    )
+    .await?;
+    assert_eq!(seen(&pool).await?, expected("complete", "complete", "authenticated-detail-sweep", &[("owner", "detail-101")]));
+    assert_eq!(
+        provenance_full(&pool, "one").await?,
+        ("dedicated".into(), "listing-page".into(), "authenticated-detail-sweep".into(), "dedicated".into(), "authenticated-detail-sweep".into(), "complete".into(), Some(101), 100, Some(101)),
+    );
+    pool.close().await;
+    store.close().await;
+    database.finish().await?;
+    Ok(())
+}
+
+#[tokio::test]
+#[ignore = "requires INVENTORY_POSTGRES_URL"]
+async fn same_sweep_earlier_dedicated_keeps_high_water_and_rejects_equal_time_stale_sweep() -> TestResult {
+    let (database, store) = support::fixture().await?;
+    let pool = state::pool(&database).await?;
+    baseline(&store).await?;
+    state::commit_resources(
+        &store,
+        "s1",
+        vec![support::observation("one", "v1")?],
+        vec![snapshot("one", TagCoverage::Complete, &[("owner", "inline-100")])?],
+        100,
+    )
+    .await?;
+    state::commit_tags(
+        &store,
+        "s1",
+        vec![dedicated("one", TagCoverage::Complete, &[ ("owner", "dedicated-99")])?
+            .with_observed_at_ms(99)?],
+        99,
+    )
+    .await?;
+    assert_eq!(seen(&pool).await?, expected("complete", "complete", "s1", &[ ("owner", "dedicated-99") ]));
+    assert_eq!(
+        provenance_full(&pool, "one").await?,
+        ("dedicated".into(), "s1".into(), "s1".into(), "dedicated".into(), "s1".into(), "complete".into(), Some(99), 100, Some(99)),
+    );
+    state::commit_resources(
+        &store,
+        "s1",
+        vec![support::observation("one", "same-sweep-newer-event")?],
+        vec![snapshot("one", TagCoverage::Complete, &[ ("owner", "event-101")])?
+            .with_observed_at_ms(101)?],
+        100,
+    )
+    .await?;
+    assert_eq!(seen(&pool).await?, expected("complete", "", "s1", &[ ("owner", "event-101") ]));
+    assert_eq!(
+        provenance_full(&pool, "one").await?,
+        ("inline".into(), "s1".into(), "s1".into(), "inline".into(), "s1".into(), "complete".into(), Some(101), 100, Some(101)),
+    );
+    state::commit_resources(
+        &store,
+        "old-sweep",
+        vec![support::observation("one", "stale-inline")?],
+        vec![snapshot("one", TagCoverage::Complete, &[ ("owner", "stale-inline-100")])?],
+        100,
+    )
+    .await?;
+    assert_eq!(seen(&pool).await?, expected("complete", "complete", "s1", &[("owner", "dedicated-99")]));
+    assert_eq!(
+        provenance_full(&pool, "one").await?,
+        ("dedicated".into(), "s1".into(), "s1".into(), "dedicated".into(), "s1".into(), "complete".into(), Some(99), 100, Some(99)),
+    );
+    state::commit_resources(
+        &store,
+        "old-sweep",
+        vec![support::observation("one", "event-101-old-page")?],
+        vec![snapshot("one", TagCoverage::Complete, &[ ("owner", "stale-event-101")])?
+            .with_observed_at_ms(101)?],
+        100,
+    )
+    .await?;
+    assert_eq!(seen(&pool).await?, expected("complete", "complete", "s1", &[ ("owner", "dedicated-99") ]));
+    assert_eq!(
+        provenance_full(&pool, "one").await?,
+        ("dedicated".into(), "s1".into(), "s1".into(), "dedicated".into(), "s1".into(), "complete".into(), Some(99), 100, Some(99)),
+    );
+    state::commit_resources(
+        &store,
+        "s2",
+        vec![support::observation("one", "v-new-event")?],
+        vec![snapshot("one", TagCoverage::Complete, &[ ("owner", "event-101")])?
+            .with_observed_at_ms(101)?],
+        101,
+    )
+    .await?;
+    assert_eq!(seen(&pool).await?, expected("complete", "", "s1", &[("owner", "event-101")]));
+    assert_eq!(
+        provenance_full(&pool, "one").await?,
+        ("inline".into(), "s2".into(), "s1".into(), "inline".into(), "s2".into(), "complete".into(), Some(101), 101, Some(101)),
+    );
+    state::commit_tags(
+        &store,
+        "old-sweep",
+        vec![dedicated("one", TagCoverage::Complete, &[("owner", "stale-equal-101")])?],
+        101,
+    )
+    .await?;
+    assert_eq!(seen(&pool).await?, expected("complete", "", "s1", &[("owner", "event-101")]));
+    state::commit_resources(
+        &store,
+        "old-sweep",
+        vec![support::observation("one", "stale-inline")?],
+        vec![snapshot("one", TagCoverage::Complete, &[ ("owner", "stale-inline-100")])?],
+        101,
+    )
+    .await?;
+    assert_eq!(
+        provenance_full(&pool, "one").await?,
+        ("inline".into(), "s2".into(), "s1".into(), "inline".into(), "s2".into(), "complete".into(), Some(101), 101, Some(101)),
+    );
+    state::commit_resources(
+        &store,
+        "s2",
+        vec![support::observation("one", "event-highwater")?],
+        vec![snapshot("one", TagCoverage::Complete, &[("owner", "later-event-99")])?
+            .with_observed_at_ms(99)?],
+        101,
+    )
+    .await?;
+    assert_eq!(seen(&pool).await?, expected("complete", "", "s1", &[("owner", "event-101")]));
+    state::commit_resources(
+        &store,
+        "s3",
+        vec![support::observation("one", "later-selected-event")?],
+        vec![snapshot("one", TagCoverage::Complete, &[("owner", "event-102")])?
+            .with_observed_at_ms(102)?],
+        101,
+    )
+    .await?;
+    assert_eq!(seen(&pool).await?, expected("complete", "", "s1", &[("owner", "event-102")]));
+
+    state::commit_tags(
+        &store,
+        "s2",
+        vec![dedicated("one", TagCoverage::Complete, &[("owner", "newer-101")])?],
+        101,
+    )
+    .await?;
+    assert_eq!(seen(&pool).await?, expected("complete", "complete", "s2", &[("owner", "newer-101")]));
+    assert_eq!(
+        provenance_full(&pool, "one").await?,
+        ("dedicated".into(), "s2".into(), "s2".into(), "inline".into(), "s2".into(), "complete".into(), Some(101), 101, Some(101)),
+    );
+    pool.close().await;
+    store.close().await;
+    database.finish().await?;
+    Ok(())
+}
+
+
+#[tokio::test]
+#[ignore = "requires INVENTORY_POSTGRES_URL"]
+async fn failed_later_sweep_retains_prior_payload_identity_until_successful_recovery() -> TestResult {
+    let (database, store) = support::fixture().await?;
+    let pool = state::pool(&database).await?;
+    baseline(&store).await?;
+    state::commit_resources(
+        &store,
+        "s1",
+        vec![support::observation("one", "v1")?],
+        vec![snapshot("one", TagCoverage::Complete, &[("owner", "payload-s1")])?],
+        100,
+    )
+    .await?;
+    state::commit_tags(
+        &store,
+        "s1",
+        vec![dedicated("one", TagCoverage::Complete, &[("owner", "payload-s1")])?],
+        100,
+    )
+    .await?;
+    state::commit_tags(
+        &store,
+        "s2",
+        vec![dedicated("one", TagCoverage::Failed, &[])?],
+        200,
+    )
+    .await?;
+    assert_eq!(seen(&pool).await?, expected("failed", "failed", "s2", &[("owner", "payload-s1")]));
+    assert_eq!(
+        provenance_full(&pool, "one").await?,
+        ("dedicated".into(), "s1".into(), "s2".into(), "dedicated".into(), "s1".into(), "failed".into(), Some(200), 200, Some(100)),
+    );
+    state::commit_tags(
+        &store,
+        "s3",
+        vec![dedicated("one", TagCoverage::Complete, &[("owner", "payload-s3")])?],
+        300,
+    )
+    .await?;
+    assert_eq!(seen(&pool).await?, expected("complete", "complete", "s3", &[("owner", "payload-s3")]));
+    assert_eq!(
+        provenance_full(&pool, "one").await?,
+        ("dedicated".into(), "s1".into(), "s3".into(), "dedicated".into(), "s3".into(), "complete".into(), Some(300), 300, Some(300)),
+    );
+    pool.close().await;
+    store.close().await;
+    database.finish().await?;
+    Ok(())
+}
+
+#[tokio::test]
+#[ignore = "requires INVENTORY_POSTGRES_URL"]
+async fn late_inline_after_failed_dedicated_cannot_replace_newer_complete_payload() -> TestResult {
+    let (database, store) = support::fixture().await?;
+    let pool = state::pool(&database).await?;
+    baseline(&store).await?;
+    state::commit_resources(
+        &store,
+        "s1",
+        vec![support::observation("one", "v1")?],
+        vec![snapshot("one", TagCoverage::Complete, &[("owner", "fresh-250")])?],
+        250,
+    )
+    .await?;
+    state::commit_tags(&store, "s2", vec![dedicated("one", TagCoverage::Failed, &[])?], 300).await?;
+    state::commit_resources(
+        &store,
+        "s2",
+        vec![support::observation("one", "late-resource")?],
+        vec![snapshot("one", TagCoverage::Complete, &[("owner", "stale-240")])?],
+        240,
+    )
+    .await?;
+    assert_eq!(seen(&pool).await?, expected("failed", "failed", "s2", &[("owner", "fresh-250")]));
+    assert_eq!(
+        provenance_full(&pool, "one").await?,
+        ("dedicated".into(), "".into(), "s2".into(), "inline".into(), "s1".into(), "failed".into(), Some(300), 300, Some(250)),
+    );
+    pool.close().await;
+    store.close().await;
+    database.finish().await?;
+    Ok(())
+}
+
+#[tokio::test]
+#[ignore = "requires INVENTORY_POSTGRES_URL"]
+async fn failed_dedicated_then_older_inline_keeps_payload_but_newer_inline_recovers() -> TestResult {
+    let (database, store) = support::fixture().await?;
+    let pool = state::pool(&database).await?;
+    baseline(&store).await?;
+    state::commit_resources(
+        &store,
+        "s1",
+        vec![support::observation("one", "v1")?],
+        vec![snapshot("one", TagCoverage::Complete, &[("owner", "fresh-250")])?],
+        250,
+    )
+    .await?;
+    state::commit_tags(
+        &store,
+        "s2",
+        vec![dedicated("one", TagCoverage::Failed, &[])?],
+        300,
+    )
+    .await?;
+    state::commit_resources(
+        &store,
+        "s2",
+        vec![support::observation("one", "stale-resource")?],
+        vec![snapshot("one", TagCoverage::Complete, &[("owner", "stale-240")])?
+            .with_observed_at_ms(240)?],
+        310,
+    )
+    .await?;
+    assert_eq!(seen(&pool).await?, expected("failed", "failed", "s2", &[("owner", "fresh-250")]));
+    assert_eq!(
+        provenance_full(&pool, "one").await?,
+        ("dedicated".into(), "".into(), "s2".into(), "inline".into(), "s1".into(), "failed".into(), Some(300), 310, Some(250)),
+    );
+    state::commit_resources(
+        &store,
+        "s3",
+        vec![support::observation("one", "recovered-resource")?],
+        vec![snapshot("one", TagCoverage::Complete, &[ ("owner", "recovered-320")])?
+            .with_observed_at_ms(320)?],
+        320,
+    )
+    .await?;
+    assert_eq!(seen(&pool).await?, expected("complete", "failed", "s3", &[("owner", "recovered-320")]));
+    assert_eq!(
+        provenance_full(&pool, "one").await?,
+        ("inline".into(), "s3".into(), "s2".into(), "inline".into(), "s3".into(), "complete".into(), Some(320), 320, Some(320)),
+    );
+    pool.close().await;
+    store.close().await;
+    database.finish().await?;
+    Ok(())
+}
+
+#[tokio::test]
+#[ignore = "requires INVENTORY_POSTGRES_URL"]
+async fn equal_time_across_sweeps_stays_stale_and_newer_event_time_can_advance() -> TestResult {
+    let (database, store) = support::fixture().await?;
+    let pool = state::pool(&database).await?;
+    baseline(&store).await?;
+    state::commit_resources(
+        &store,
+        "s1",
+        vec![support::observation("one", "v1")?],
+        vec![snapshot("one", TagCoverage::Complete, &[("owner", "first")])?],
+        200,
+    )
+    .await?;
+    state::commit_resources(
+        &store,
+        "s1",
+        vec![support::observation("one", "same-sweep")?],
+        vec![snapshot("one", TagCoverage::Complete, &[("owner", "same-sweep-conflict")])?
+            .with_observed_at_ms(200)?],
+        200,
+    )
+    .await?;
+    state::commit_resources(
+        &store,
+        "s2",
+        vec![support::observation("one", "v2")?],
+        vec![snapshot("one", TagCoverage::Complete, &[("owner", "same-time-conflict")])?
+            .with_observed_at_ms(200)?],
+        200,
+    )
+    .await?;
+    state::commit_resources(
+        &store,
+        "s2",
+        vec![support::observation("one", "v2-later-event")?],
+        vec![snapshot("one", TagCoverage::Complete, &[("owner", "older-selected-time")])?
+            .with_observed_at_ms(199)?],
+        200,
+    )
+    .await?;
+    assert_eq!(seen(&pool).await?, expected("complete", "", "", &[("owner", "first")]));
+    assert_eq!(
+        provenance_full(&pool, "one").await?,
+        ("inline".into(), "s1".into(), "".into(), "inline".into(), "s1".into(), "complete".into(), Some(200), 200, Some(200)),
+    );
+    state::commit_resources(
+        &store,
+        "s3",
+        vec![support::observation("one", "v3")?],
+        vec![snapshot("one", TagCoverage::Complete, &[("owner", "later-event")])?],
+        203,
+    )
+    .await?;
+    assert_eq!(seen(&pool).await?, expected("complete", "", "s1", &[("owner", "later-event")]));
+    assert_eq!(
+        provenance_full(&pool, "one").await?,
+        ("inline".into(), "s3".into(), "".into(), "inline".into(), "s3".into(), "complete".into(), Some(203), 203, Some(203)),
+    );
+    let (selected_sweep, payload_sweep): (String, String) = sqlx::query_as(
+        "SELECT selected_sweep,payload_sweep FROM inventory.tag_observations WHERE id='one'",
+    ).fetch_one(&pool).await?;
+    assert_eq!((selected_sweep, payload_sweep), ("s3".into(), "s3".into()));
+    pool.close().await;
+    store.close().await;
+    database.finish().await?;
+    Ok(())
+}
+
+#[tokio::test]
+#[ignore = "requires INVENTORY_POSTGRES_URL"]
+async fn stale_page_cannot_replace_newer_tags_and_recovery_is_key_local_after_reopen() -> TestResult {
+    let (database, store) = support::fixture().await?;
+    let pool = state::pool(&database).await?;
+    baseline(&store).await?;
+    commit_tag_page(
+        &store, "seed-tags", 150,
+        vec![
+            snapshot("one", TagCoverage::Complete, &[("owner", "older-one")])?,
+            snapshot("two", TagCoverage::Complete, &[("owner", "stable-two")])?,
+        ],
+    ).await?;
+    commit_tag_page(
+        &store, "latest-one", 200,
+        vec![dedicated("one", TagCoverage::Complete, &[("owner", "latest-one")])?],
+    ).await?;
+    let latest_one = expected("complete", "complete", "latest-one", &[("owner", "latest-one")]);
+    let stable_two = expected("complete", "", "", &[("owner", "stable-two")]);
+    assert_eq!(seen_for(&pool, "one").await?, latest_one);
+    assert_eq!(seen_for(&pool, "two").await?, stable_two);
+    assert_eq!(observation_times(&pool, "one").await?, (200, 200));
+    assert_eq!(observation_times(&pool, "two").await?, (150, 150));
+
+    commit_tag_page(
+        &store, "mixed-late", 175,
+        vec![
+            dedicated("one", TagCoverage::Complete, &[("owner", "stale-one")])?,
+            snapshot("two", TagCoverage::Complete, &[("owner", "fresh-two")])?,
+        ],
+    ).await?;
+    assert_eq!(seen_for(&pool, "one").await?, latest_one);
+    assert_eq!(seen_for(&pool, "two").await?, expected("complete", "", "", &[("owner", "fresh-two")]));
+    assert_eq!(observation_times(&pool, "one").await?, (200, 200));
+    assert_eq!(observation_times(&pool, "two").await?, (175, 175));
+
+    commit_tag_page(
+        &store, "recovery", 250,
+        vec![
+            dedicated("one", TagCoverage::Complete, &[("owner", "recovered-one")])?,
+            snapshot("two", TagCoverage::Complete, &[("owner", "recovered-two")])?,
+        ],
+    ).await?;
+    store.close().await;
+    let reopened = support::reopen(&database).await?;
+    assert_eq!(
+        seen_for(&pool, "one").await?,
+        expected("complete", "complete", "recovery", &[("owner", "recovered-one")]),
+    );
+    assert_eq!(
+        seen_for(&pool, "two").await?,
+        expected("complete", "", "", &[("owner", "recovered-two")]),
+    );
+    assert_eq!(observation_times(&pool, "one").await?, (250, 250));
+    assert_eq!(observation_times(&pool, "two").await?, (250, 250));
+    reopened.close().await;
+    pool.close().await;
+    database.finish().await?;
+    Ok(())
+}
+

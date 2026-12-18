@@ -1,7 +1,7 @@
 ---- MODULE AssessmentAis17 ----
 EXTENDS Naturals, FiniteSets
 
-CONSTANTS ListingObservedAt, DedicatedObservedAt, ListingCoverage,
+CONSTANTS ListingObservedAt, DedicatedObservedAt, ListingPageAt, DedicatedPageAt, ListingCoverage,
           DedicatedCoverage, FailureCoverage, PriorAvailable, DedicatedTags,
           FailedTags, TagResourceMismatch, EvidenceFault,
           DedicatedEnvelopeResource, DedicatedAuthority, DedicatedScope,
@@ -18,19 +18,20 @@ ForeignResourceIdentity ==
 NoListing ==
     [present |-> FALSE, resource |-> ResourceIdentity,
      coverage |-> "unobserved", source |-> "none", tags |-> {},
-     sweep |-> 0, generation |-> 0, observedAt |-> 0]
+     sweep |-> 0, generation |-> 0, observedAt |-> 0, pageAt |-> 0]
 NoDedicated == NoListing
 NoObservation == NoListing
 
 Prior ==
     [present |-> TRUE, resource |-> ResourceIdentity,
      coverage |-> "complete", source |-> "dedicated", tags |-> {"previous"},
-     sweep |-> 6, generation |-> 1, observedAt |-> 60]
+     sweep |-> 6, generation |-> 1, observedAt |-> 60, pageAt |-> 60]
 
 Listing ==
     [present |-> TRUE, resource |-> ResourceIdentity,
      coverage |-> ListingCoverage, source |-> "inline", tags |-> {"listing"},
-     sweep |-> 7, generation |-> 2, observedAt |-> ListingObservedAt]
+     sweep |-> 7, generation |-> 2, observedAt |-> ListingObservedAt,
+     selectedAt |-> ListingObservedAt, pageAt |-> ListingPageAt]
 
 Dedicated ==
     [present |-> TRUE,
@@ -39,7 +40,8 @@ Dedicated ==
      coverage |-> DedicatedCoverage, source |-> "dedicated",
      tags |-> IF DedicatedCoverage \in {"failed", "unobserved"}
              THEN FailedTags ELSE DedicatedTags,
-     sweep |-> DedicatedSweep, generation |-> 3, observedAt |-> DedicatedObservedAt]
+     sweep |-> DedicatedSweep, generation |-> 3, observedAt |-> DedicatedObservedAt,
+     selectedAt |-> DedicatedObservedAt, pageAt |-> DedicatedPageAt]
 
 EmptyDedicated == [Dedicated EXCEPT !.tags = {}]
 
@@ -50,7 +52,8 @@ DedicatedObservation ==
 FailedDedicated ==
     [present |-> TRUE, resource |-> ResourceIdentity,
      coverage |-> FailureCoverage, source |-> "dedicated", tags |-> FailedTags,
-     sweep |-> 9, generation |-> 4, observedAt |-> DedicatedObservedAt + 1]
+     sweep |-> 9, generation |-> 4, observedAt |-> DedicatedObservedAt + 1,
+     pageAt |-> DedicatedPageAt]
 
 
 EvidenceStatus == {"valid", "foreign-resource", "foreign-authority",
@@ -83,7 +86,9 @@ ASSUME DedicatedTags \subseteq {"dedicated", "listing"}
 ASSUME DedicatedSweep \in {6, 7, 8}
 ASSUME FailedTags \subseteq {"team-retained", "failed-only-retained"}
 ASSUME ListingObservedAt \in 100..101
-ASSUME DedicatedObservedAt \in 99..101
+ASSUME ListingPageAt \in 99..101
+ASSUME DedicatedObservedAt \in 99..103
+ASSUME DedicatedPageAt \in 99..101
 ASSUME TagResourceMismatch \in BOOLEAN
 ASSUME EvidenceFault \in EvidenceStatus
 
@@ -175,9 +180,11 @@ SameSweep(candidate, current) == candidate.sweep = current.sweep
 
 Precedes(candidate, current) ==
     /\ candidate.present
-    /\ SourceRank(candidate.source) > SourceRank(current.source)
-    /\ (SameSweep(candidate, current)
-        \/ candidate.observedAt > current.observedAt)
+    /\ (current.source = "none"
+        \/ (SourceRank(candidate.source) > SourceRank(current.source)
+            /\ (SameSweep(candidate, current)
+                \/ candidate.observedAt > current.observedAt)
+            /\ candidate.pageAt >= current.pageAt))
 
 Prefer(candidate, current) ==
     /\ Precedes(candidate, current)
@@ -188,8 +195,8 @@ Refreshes(candidate, current) ==
     /\ candidate.resource = current.resource
     /\ candidate.source = "dedicated"
     /\ current.source = "dedicated"
-    /\ candidate.sweep > current.sweep
     /\ candidate.observedAt > current.observedAt
+    /\ candidate.pageAt >= current.pageAt
 
 VARIABLES step, listing, detail, selected, outcome, tagDecision,
           snapshotDecision, returned, published, stored, durableSnapshot,
@@ -275,7 +282,7 @@ ObserveOlderSweepTie ==
     /\ step = 2
     /\ detail = NoDedicated
     /\ ~detailsOmitted
-    /\ DedicatedSweep < listing.sweep
+    /\ DedicatedSweep # listing.sweep
     /\ DedicatedObservedAt = ListingObservedAt
     /\ detail' = DedicatedObservation
     /\ selected' = Listing
@@ -536,12 +543,6 @@ OmissionDoesNotMeanEmpty ==
          /\ selected.tags = listing.tags
          /\ selected.coverage = listing.coverage)
 
-ListingAgeOrderRespectsSweep ==
-    (listing = Listing /\ detail = DedicatedObservation
-        /\ DedicatedSweep < listing.sweep
-        /\ DedicatedObservedAt = ListingObservedAt)
-        => selected = Listing
-
 OlderSweepEqualTimeRetainsListing ==
     (listing = Listing /\ detail = DedicatedObservation
         /\ DedicatedSweep # listing.sweep
@@ -549,15 +550,17 @@ OlderSweepEqualTimeRetainsListing ==
         => selected = Listing
 
 DedicatedSupersedesListing ==
-    /\ ListingAgeOrderRespectsSweep
     /\ OlderSweepEqualTimeRetainsListing
-     /\ (selected = DedicatedObservation =>
+    /\ (selected = DedicatedObservation =>
          /\ listing = Listing
          /\ detail = DedicatedObservation
          /\ selected.resource = listing.resource
          /\ selected.source = "dedicated"
          /\ SourceRank(selected.source) > SourceRank(listing.source)
          /\ (selected.observedAt > listing.observedAt
+             \/ SameSweep(selected, listing))
+         /\ selected.pageAt >= listing.pageAt
+         /\ (selected.selectedAt >= listing.selectedAt
              \/ SameSweep(selected, listing))
          /\ selected.tags = detail.tags
          /\ selected.coverage = detail.coverage)
@@ -628,7 +631,6 @@ FreshFailureCandidateSelected ==
         /\ selected = FailedDedicated
         /\ failureSignal = FailedDedicated
         /\ selected.source = "dedicated"
-        /\ selected.sweep > stored.sweep
         /\ selected.observedAt > stored.observedAt
         /\ returned = NoObservation
         /\ ~published
@@ -901,7 +903,7 @@ SameSweepTieWitness ==
 
 CrossSweepFreshnessWitness ==
     /\ HappyWitness
-    /\ DedicatedSweep > listing.sweep
+    /\ DedicatedSweep # listing.sweep
     /\ DedicatedObservedAt > ListingObservedAt
 
 EmptyCompletePublishedWitness ==
@@ -946,7 +948,7 @@ OlderSweepEqualTimeWitness ==
     /\ step = 9
     /\ detail = DedicatedObservation
     /\ ~detailsOmitted
-    /\ DedicatedSweep < listing.sweep
+    /\ DedicatedSweep # listing.sweep
     /\ DedicatedObservedAt = ListingObservedAt
     /\ selected = Listing
     /\ returned = Listing
@@ -963,6 +965,25 @@ OlderSweepEqualTimeWitness ==
 
 NotReachedOlderSweepEqualTime == ~OlderSweepEqualTimeWitness
 NotReachedCrossSweepFreshness == ~CrossSweepFreshnessWitness
+
+EqualPageNewerEventWitness ==
+    /\ DedicatedCoverage = "complete"
+    /\ DedicatedPageAt = ListingPageAt
+    /\ DedicatedObservedAt > ListingObservedAt
+    /\ DedicatedSweep # Listing.sweep
+    /\ selected = DedicatedObservation
+    /\ published
+    /\ stored = DedicatedObservation
+
+NotReachedEqualPageNewerEvent == ~EqualPageNewerEventWitness
+
+OlderPageNewerEventRejected ==
+    /\ DedicatedCoverage = "complete"
+    /\ DedicatedPageAt < ListingPageAt
+    /\ DedicatedObservedAt > ListingObservedAt
+    /\ selected = Listing
+
+NotReachedOlderPageNewerEvent == ~OlderPageNewerEventRejected
 NotReachedEqualTags == ~(HappyWitness /\ selected.tags = listing.tags /\ stored.source = "dedicated")
 NotReachedUnobserved == ~(FailureWitness /\ selected = Dedicated /\ selected.coverage = "unobserved")
 NotReachedStale == ~(step = 9 /\ ~detailsOmitted /\ published /\ stored = Listing)
