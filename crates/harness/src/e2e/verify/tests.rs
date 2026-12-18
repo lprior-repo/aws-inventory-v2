@@ -154,7 +154,7 @@ fn assert_seed_edge_exactness(expected: &SeedEdges, observed: &Keys) -> TestResu
         .next()
         .cloned()
         .ok_or("seed edge oracle was empty")?;
-    compare_observed_seed_edges(expected, expected, observed)?;
+    compare_observed_seed_edges_with_origin(expected, expected, observed, false)?;
     assert!(observed_endpoint(&edge.from, observed));
     assert!(observed_endpoint(&edge.to, observed));
     assert_seed_edge_decoys(expected, observed, &edge)?;
@@ -193,7 +193,7 @@ fn assert_seed_edge_decoys(expected: &SeedEdges, observed: &Keys, edge: &SeedEdg
             ..edge.clone()
         },
     ]);
-    let missing = compare_observed_seed_edges(expected, &decoys, observed)
+    let missing = compare_observed_seed_edges_with_origin(expected, &decoys, observed, false)
         .err()
         .ok_or("account/region decoys satisfied the seeded edge")?;
     assert!(
@@ -202,7 +202,7 @@ fn assert_seed_edge_decoys(expected: &SeedEdges, observed: &Keys, edge: &SeedEdg
             .contains("sweep did not persist 1 seeded edges")
     );
     let with_decoys = expected.union(&decoys).cloned().collect();
-    compare_observed_seed_edges(expected, &with_decoys, observed)?;
+    compare_observed_seed_edges_with_origin(expected, &with_decoys, observed, false)?;
     Ok(())
 }
 
@@ -215,15 +215,16 @@ fn assert_seed_edge_contradictions(
         relation: "PEER".into(),
         ..edge.clone()
     };
-    let error = compare_observed_seed_edges(
+    let error = compare_observed_seed_edges_with_origin(
         expected,
         &BTreeSet::from([edge.clone(), contradictory]),
         observed,
+        false,
     )
     .err()
     .ok_or("contradictory relation on an explicit endpoint pair passed")?;
     assert!(error.to_string().contains("contradictory edges"));
-    let missing = compare_observed_seed_edges(expected, &BTreeSet::new(), observed)
+    let missing = compare_observed_seed_edges_with_origin(expected, &BTreeSet::new(), observed, false)
         .err()
         .ok_or("missing explicitly seeded edge passed")?;
     assert!(
@@ -231,7 +232,7 @@ fn assert_seed_edge_contradictions(
             .to_string()
             .contains("current-sweep absence is unverified")
     );
-    compare_observed_seed_edges(expected, expected, observed)?;
+    compare_observed_seed_edges_with_origin(expected, expected, observed, false)?;
     Ok(())
 }
 
@@ -258,7 +259,7 @@ fn assert_stale_edge_endpoint_fails(
     observed: &Keys,
     context: &str,
 ) -> TestResult {
-    let error = compare_observed_seed_edges(expected, expected, observed)
+    let error = compare_observed_seed_edges_with_origin(expected, expected, observed, false)
         .err()
         .ok_or_else(|| format!("{context} passed"))?;
     assert!(error.to_string().contains("endpoint was not observed"));
@@ -274,7 +275,7 @@ fn given_elbv2_target_group_vpc_edge_when_compared_then_exact_seeded_pair_passes
     );
     let resources = oracle_keys(oracle)?;
     let expected = oracle_edges(oracle, &resources)?;
-    compare_observed_seed_edges(&expected, &expected, &resources)?;
+    compare_observed_seed_edges_with_origin(&expected, &expected, &resources, false)?;
     Ok(())
 }
 
@@ -530,6 +531,266 @@ async fn latest_sweep_never_inherits_an_older_completed_run() -> TestResult {
 
 #[tokio::test]
 #[ignore = "requires INVENTORY_POSTGRES_URL"]
+async fn given_empty_disposable_database_when_cold_sweep_finishes_then_only_its_completed_sweep_is_admitted()
+-> TestResult {
+    use crate::postgres::{TestDatabase, admin_url};
+    let database = TestDatabase::create(&admin_url()?).await?;
+    let check = async {
+        let pristine = pristine_database(&database).await?;
+        assert_eq!(pristine.0, database.name());
+        let mut connection = sqlx::postgres::PgConnection::connect(database.url()).await?;
+        sqlx::raw_sql(
+            "CREATE SCHEMA inventory;
+             CREATE TABLE inventory.sweeps(sweep_id text,started_at bigint,ended_at bigint,completed bigint);",
+        )
+        .execute(&mut connection)
+        .await?;
+        let no_sweep = require_single_completed_sweep(database.url(), "cold")
+            .await
+            .err()
+            .ok_or("empty sweep table was accepted")?;
+        assert!(no_sweep.to_string().contains("exactly one matching completed sweep"));
+        sqlx::query("INSERT INTO inventory.sweeps VALUES ('cold',1,2,1)")
+            .execute(&mut connection)
+            .await?;
+        require_single_completed_sweep(database.url(), "cold").await?;
+        sqlx::query("INSERT INTO inventory.sweeps VALUES ('extra',3,0,0)")
+            .execute(&mut connection)
+            .await?;
+        assert!(require_single_completed_sweep(database.url(), "cold").await.is_err());
+        assert!(pristine_database(&database).await.is_err());
+        connection.close().await?;
+        Ok::<_, Box<dyn std::error::Error>>(())
+    }
+    .await;
+    database.finish().await?;
+    check
+}
+#[tokio::test]
+#[ignore = "requires INVENTORY_POSTGRES_URL"]
+async fn observed_first_sweep_checks_current_endpoints_and_exact_relations_on_the_real_pg_path()
+-> TestResult {
+    use crate::postgres::{TestDatabase, admin_url};
+    let database = TestDatabase::create(&admin_url()?).await?;
+    let other = TestDatabase::create(&admin_url()?).await?;
+    let result = async {
+        let pristine = pristine_database(&database).await?;
+        let extra_pristine = pristine_database(&database).await?;
+        let other_pristine = pristine_database(&other).await?;
+        let coverage = edge_coverage()?;
+        let root = tempfile::tempdir()?;
+        let oracle = root.path().join("oracle.tsv");
+        std::fs::write(&oracle, exact_edge_oracle())?;
+        assert_rejects_foreign_pristine_token(&database, &oracle, &coverage, other_pristine).await?;
+        assert_dirty_database_rejected(&other).await?;
+        create_first_sweep_fixture(&database).await?;
+        assert_cold_edge_comparison(&database, &oracle, &coverage, pristine, extra_pristine).await?;
+        assert_warm_edge_comparison_is_unverified(&database, &oracle, &coverage).await
+    }
+    .await;
+    let database_cleanup = database.finish().await;
+    let other_cleanup = other.finish().await;
+    result?;
+    database_cleanup?;
+    other_cleanup?;
+    Ok(())
+}
+
+fn exact_edge_oracle() -> &'static str {
+    concat!(
+        "resource\tAWS::EC2::Subnet\ta\teast\ts1\n",
+        "resource\tAWS::EC2::VPC\ta\teast\tv1\n",
+        "resource\tAWS::ElasticLoadBalancingV2::TargetGroup\ta\teast\ttg1\n",
+        "edge\tAWS::EC2::Subnet\ts1\tIN_VPC\tAWS::EC2::VPC\tv1\n",
+        "edge\tAWS::ElasticLoadBalancingV2::TargetGroup\ttg1\tIN_VPC\tAWS::EC2::VPC\tv1\n",
+    )
+}
+
+fn edge_coverage() -> Result<Coverage, HarnessError> {
+    Coverage::load(
+        &crate::e2e::workspace_root().join("catalog/aws-api.catalog"),
+        &crate::e2e::workspace_root().join("crates/harness/seeds"),
+        &["ec2".into(), "elastic-load-balancing-v2".into()],
+    )
+}
+
+async fn assert_rejects_foreign_pristine_token(
+    database: &crate::postgres::TestDatabase,
+    oracle: &std::path::Path,
+    coverage: &Coverage,
+    other_pristine: PristineDatabase<'_>,
+) -> TestResult {
+    let error = observed_first_sweep(database, oracle, coverage, "cold", other_pristine)
+        .await
+        .err()
+        .ok_or("foreign database pristine token was accepted")?;
+    assert!(error.to_string().contains("different database"));
+    Ok(())
+}
+
+async fn assert_dirty_database_rejected(
+    database: &crate::postgres::TestDatabase,
+) -> TestResult {
+    let mut connection = sqlx::postgres::PgConnection::connect(database.url()).await?;
+    sqlx::query("CREATE TABLE public.dirty_marker(id integer)")
+        .execute(&mut connection)
+        .await?;
+    connection.close().await?;
+    let error = pristine_database(database)
+        .await
+        .err()
+        .ok_or("dirty disposable database produced a pristine token")?;
+    assert!(error.to_string().contains("pristine owned database"));
+    Ok(())
+}
+
+async fn create_first_sweep_fixture(database: &crate::postgres::TestDatabase) -> TestResult {
+    let mut connection = sqlx::postgres::PgConnection::connect(database.url()).await?;
+    sqlx::raw_sql(
+        "CREATE SCHEMA inventory;
+         CREATE TABLE inventory.sweeps(sweep_id text,started_at bigint,ended_at bigint,completed bigint);
+         CREATE TABLE inventory.resource_scopes(kind text,account text,region text,id text,observed_sweep text);
+         CREATE TABLE inventory.edges(from_account text,from_region text,from_kind text,from_id text,to_account text,to_region text,to_kind text,to_id text,relation text,source text);
+         INSERT INTO inventory.sweeps VALUES('cold',1,2,1);
+         INSERT INTO inventory.resource_scopes VALUES
+           ('AWS::EC2::Subnet','a','east','s1','cold'),
+           ('AWS::EC2::VPC','a','east','v1','cold'),
+           ('AWS::ElasticLoadBalancingV2::TargetGroup','a','east','tg1','cold');
+         INSERT INTO inventory.edges VALUES
+           ('a','east','AWS::EC2::Subnet','s1','a','east','AWS::EC2::VPC','v1','IN_VPC','seed'),
+           ('a','east','AWS::ElasticLoadBalancingV2::TargetGroup','tg1','a','east','AWS::EC2::VPC','v1','IN_VPC','seed');
+         INSERT INTO inventory.edges
+           SELECT 'other','other','unrelated','s1','other','other','unrelated','v1','UNRELATED','fixture'
+           FROM generate_series(1,100001);",
+    )
+    .execute(&mut connection)
+    .await?;
+    connection.close().await?;
+    Ok(())
+}
+
+async fn assert_cold_edge_comparison(
+    database: &crate::postgres::TestDatabase,
+    oracle: &std::path::Path,
+    coverage: &Coverage,
+    pristine: PristineDatabase<'_>,
+    extra_pristine: PristineDatabase<'_>,
+) -> TestResult {
+    assert_extra_sweep_rejected(database, oracle, coverage, extra_pristine).await?;
+    observed_first_sweep(database, oracle, coverage, "cold", pristine).await?;
+    delete_seed_edge(database, "AWS::EC2::Subnet", "IN_VPC").await?;
+    let missing = observed_first_sweep(database, oracle, coverage, "cold", pristine)
+        .await
+        .err()
+        .ok_or("missing cold seeded relation passed")?;
+    assert!(missing.to_string().contains("sweep did not persist 1 seeded edges"));
+    restore_seed_edge(database).await?;
+    add_conflicting_edge(database).await?;
+    let conflict = observed_first_sweep(database, oracle, coverage, "cold", pristine)
+        .await
+        .err()
+        .ok_or("conflicting cold relation passed")?;
+    assert!(conflict.to_string().contains("contradictory edges"));
+    delete_seed_edge(database, "AWS::EC2::Subnet", "PEER").await?;
+    observed_first_sweep(database, oracle, coverage, "cold", pristine).await?;
+    Ok(())
+}
+
+async fn assert_extra_sweep_rejected(
+    database: &crate::postgres::TestDatabase,
+    oracle: &std::path::Path,
+    coverage: &Coverage,
+    pristine: PristineDatabase<'_>,
+) -> TestResult {
+    let mut connection = sqlx::postgres::PgConnection::connect(database.url()).await?;
+    sqlx::query("INSERT INTO inventory.sweeps VALUES('extra',3,0,0)")
+        .execute(&mut connection)
+        .await?;
+    connection.close().await?;
+    let error = observed_first_sweep(database, oracle, coverage, "cold", pristine)
+        .await
+        .err()
+        .ok_or("extra sweep in disposable database was accepted")?;
+    assert!(error.to_string().contains("exactly one matching completed sweep"));
+    let mut connection = sqlx::postgres::PgConnection::connect(database.url()).await?;
+    sqlx::query("DELETE FROM inventory.sweeps WHERE sweep_id='extra'")
+        .execute(&mut connection)
+        .await?;
+    connection.close().await?;
+    Ok(())
+}
+async fn assert_warm_edge_comparison_is_unverified(
+    database: &crate::postgres::TestDatabase,
+    oracle: &std::path::Path,
+    coverage: &Coverage,
+) -> TestResult {
+    let mut connection = sqlx::postgres::PgConnection::connect(database.url()).await?;
+    sqlx::raw_sql(
+        "INSERT INTO inventory.sweeps VALUES('warm',3,4,1);
+         UPDATE inventory.resource_scopes SET observed_sweep='warm';",
+    )
+    .execute(&mut connection)
+    .await?;
+    connection.close().await?;
+    let mut connection = sqlx::postgres::PgConnection::connect(database.url()).await?;
+    sqlx::query("INSERT INTO inventory.resource_scopes VALUES('AWS::EC2::Subnet','a','east','unexpected','warm')")
+        .execute(&mut connection)
+        .await?;
+    connection.close().await?;
+    let identity_error = observed_sweep_parts(database.url(), oracle, coverage, "warm")
+        .await
+        .err()
+        .ok_or("warm sweep accepted an unexpected resource identity")?;
+    assert!(identity_error.to_string().contains("identities/counts differ"));
+    let mut connection = sqlx::postgres::PgConnection::connect(database.url()).await?;
+    sqlx::query("DELETE FROM inventory.resource_scopes WHERE kind='AWS::EC2::Subnet' AND id='unexpected'")
+        .execute(&mut connection)
+        .await?;
+    connection.close().await?;
+    let evidence = observed_sweep_parts(database.url(), oracle, coverage, "warm").await?;
+    assert!(matches!(evidence, EdgeEvidence::Unavailable(message) if message.contains("no sweep provenance")));
+    let error = observed_sweep(database.url(), oracle, coverage, "warm")
+        .await
+        .err()
+        .ok_or("warm relationship parity passed without sweep provenance")?;
+    assert!(error.to_string().contains("no sweep provenance"));
+    Ok(())
+}
+
+async fn delete_seed_edge(
+    database: &crate::postgres::TestDatabase,
+    kind: &str,
+    relation: &str,
+) -> Result<(), sqlx::Error> {
+    let mut connection = sqlx::postgres::PgConnection::connect(database.url()).await?;
+    sqlx::query("DELETE FROM inventory.edges WHERE from_kind=$1 AND relation=$2")
+        .bind(kind)
+        .bind(relation)
+        .execute(&mut connection)
+        .await?;
+    connection.close().await?;
+    Ok(())
+}
+
+async fn restore_seed_edge(database: &crate::postgres::TestDatabase) -> Result<(), sqlx::Error> {
+    let mut connection = sqlx::postgres::PgConnection::connect(database.url()).await?;
+    sqlx::query("INSERT INTO inventory.edges VALUES('a','east','AWS::EC2::Subnet','s1','a','east','AWS::EC2::VPC','v1','IN_VPC','seed')")
+        .execute(&mut connection)
+        .await?;
+    connection.close().await?;
+    Ok(())
+}
+
+async fn add_conflicting_edge(database: &crate::postgres::TestDatabase) -> Result<(), sqlx::Error> {
+    let mut connection = sqlx::postgres::PgConnection::connect(database.url()).await?;
+    sqlx::query("INSERT INTO inventory.edges VALUES('a','east','AWS::EC2::Subnet','s1','a','east','AWS::EC2::VPC','v1','PEER','seed')")
+        .execute(&mut connection)
+        .await?;
+    connection.close().await?;
+    Ok(())
+}
+#[tokio::test]
+#[ignore = "requires INVENTORY_POSTGRES_URL"]
 async fn postgres_seeded_edge_requires_current_endpoints_and_exact_relationship() -> TestResult {
     use crate::postgres::{TestDatabase, admin_url};
     let oracle = concat!(
@@ -553,35 +814,35 @@ async fn postgres_seeded_edge_requires_current_endpoints_and_exact_relationship(
         let actual = observed_seed_edges(&mut db, &expected).await?;
         let comparable = comparable_seed_edges(&expected, &observed)?;
         assert_seed_edge_membership(&actual, &expected, &comparable)?;
-        compare_observed_seed_edges(&expected, &actual, &observed)?;
+        compare_observed_seed_edges_with_origin(&expected, &actual, &observed, false)?;
 
         sqlx::query("DELETE FROM inventory.edges WHERE from_kind='subnet' AND from_account='a' AND from_region='east' AND to_account='a' AND to_region='east' AND relation='IN_VPC'")
             .execute(&mut db).await?;
         let without_subnet = observed_seed_edges(&mut db, &expected).await?;
-        let missing_subnet = compare_observed_seed_edges(&expected, &without_subnet, &observed)
+        let missing_subnet = compare_observed_seed_edges_with_origin(&expected, &without_subnet, &observed, false)
             .err().ok_or("target-group edge satisfied the subnet seed")?;
         assert!(missing_subnet.to_string().contains("sweep did not persist 1 seeded edges"));
         insert_seed_edge(&mut db, "a", "east", "IN_VPC").await?;
         sqlx::query("DELETE FROM inventory.edges WHERE from_kind='AWS::ElasticLoadBalancingV2::TargetGroup' AND relation='IN_VPC'")
             .execute(&mut db).await?;
         let without_target_group = observed_seed_edges(&mut db, &expected).await?;
-        let missing_target_group = compare_observed_seed_edges(&expected, &without_target_group, &observed)
+        let missing_target_group = compare_observed_seed_edges_with_origin(&expected, &without_target_group, &observed, false)
             .err().ok_or("subnet edge satisfied the target-group seed")?;
         assert!(missing_target_group.to_string().contains("sweep did not persist 1 seeded edges"));
         insert_target_group_edge(&mut db).await?;
         insert_seed_edge(&mut db, "a", "east", "PEER").await?;
         let contradictory = observed_seed_edges(&mut db, &expected).await?;
-        let error = compare_observed_seed_edges(&expected, &contradictory, &observed)
+        let error = compare_observed_seed_edges_with_origin(&expected, &contradictory, &observed, false)
             .err().ok_or("expected plus contradictory edge passed")?;
         assert!(error.to_string().contains("contradictory edges"));
 
         sqlx::query("DELETE FROM inventory.edges WHERE relation='PEER'")
             .execute(&mut db).await?;
         let recovered = observed_seed_edges(&mut db, &expected).await?;
-        compare_observed_seed_edges(&expected, &recovered, &observed)?;
-        let unverified = verify_observed_edges(&mut db, &expected, &observed)
-            .await.err().ok_or("strict current-sweep result passed without edge provenance")?;
-        assert!(unverified.to_string().contains("no sweep provenance"));
+
+        compare_observed_seed_edges_with_origin(&expected, &recovered, &observed, false)?;
+        let unverified = verify_observed_edges(&mut db, &expected, &observed, false).await?;
+        assert!(matches!(unverified, EdgeEvidence::Unavailable(message) if message.contains("no sweep provenance")));
         let subnet_edge = expected
             .iter()
             .find(|edge| edge.from.kind == "subnet")
@@ -590,6 +851,17 @@ async fn postgres_seeded_edge_requires_current_endpoints_and_exact_relationship(
         assert_stale_edge_endpoint_fails(&expected, &stale_source, "stale source endpoint")?;
         let stale_target = without_seed_endpoint(&observed, &subnet_edge.to)?;
         assert_stale_edge_endpoint_fails(&expected, &stale_target, "stale target endpoint")?;
+        compare_observed_seed_edges_with_origin(&expected, &expected, &observed, true)?;
+        let missing = BTreeSet::new();
+        let missing_error = compare_observed_seed_edges_with_origin(
+            &expected,
+            &missing,
+            &observed,
+            true,
+        )
+        .err()
+        .ok_or("missing cold-sweep edge passed")?;
+        assert!(missing_error.to_string().contains("sweep did not persist"));
         db.close().await?;
         Ok::<_, Box<dyn std::error::Error>>(())
     }.await;
