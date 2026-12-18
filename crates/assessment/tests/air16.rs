@@ -30,7 +30,6 @@ use inventory_core::inventory::{
 const SOURCE: &[u8] = b"synthetic://air16/report";
 const OUTPUT_FILE: &str = "air16-executive-report.pdf";
 
-mod air16_actions;
 
 fn resource(id: &str) -> Result<ResourceKey, Box<dyn Error>> {
     Ok(ResourceKey {

@@ -3,7 +3,7 @@ use std::{future::Future, time::Duration};
 use tokio::time::Instant;
 use tokio_util::sync::CancellationToken;
 
-mod decision;
+pub mod decision;
 use self::decision::cost_admitted;
 
 pub const MAX_NEEDS: usize = 256;
@@ -37,7 +37,7 @@ impl ReadBudget {
         }
     }
 
-    fn is_valid(self) -> bool {
+    pub fn is_valid(self) -> bool {
         self.time_limit <= MAX_TIME
             && self.max_calls <= MAX_CALLS
             && self.max_response_bytes <= MAX_RESPONSE_BYTES
@@ -358,7 +358,12 @@ fn finish_unavailable<Q>(
     reason: UnavailableReason,
 ) -> BatchCompletion {
     for query in queries {
-        query.status = QueryCompletion::Unavailable(reason);
+        if matches!(
+            query.status,
+            QueryCompletion::Unavailable(UnavailableReason::Unobserved)
+        ) {
+            query.status = QueryCompletion::Unavailable(reason);
+        }
     }
     BatchCompletion::Unavailable(reason)
 }
@@ -536,14 +541,15 @@ async fn execute_batch<Q: Clone, R: PageReader<Q>>(
         }
         pages.push(page_report);
         for (index, query) in queries.iter_mut().enumerate() {
-            let complete = pages.last().is_some_and(|page| {
-                page.queries.get(index).is_some_and(|entry| {
-                    entry.query_index == index && entry.status == PageQueryStatus::Complete
-                })
+            let entry = pages.last().and_then(|page| {
+                page.queries.iter().find(|entry| entry.query_index == index)
             });
+            let complete = entry.is_some_and(|entry| entry.status == PageQueryStatus::Complete);
             if !complete {
                 query.status = QueryCompletion::Unavailable(
-                    page_failure.unwrap_or(UnavailableReason::Unobserved),
+                    entry
+                        .and_then(|entry| page_status_reason(entry.status))
+                        .unwrap_or(UnavailableReason::Unobserved),
                 );
             }
         }
@@ -594,7 +600,15 @@ async fn execute_batch<Q: Clone, R: PageReader<Q>>(
         }
     }
     let reason = batch_failure.unwrap_or(UnavailableReason::BudgetExceeded);
-    let completion = finish_unavailable(&mut queries, reason);
+    finish_unavailable(&mut queries, reason);
+    let completion = queries
+        .iter()
+        .map(|query| query.status)
+        .find_map(|status| match status {
+            QueryCompletion::Unavailable(reason) => Some(BatchCompletion::Unavailable(reason)),
+            QueryCompletion::Complete => None,
+        })
+        .unwrap_or(BatchCompletion::Complete);
     BatchReport {
         queries,
         pages,

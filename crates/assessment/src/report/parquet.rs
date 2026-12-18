@@ -1,6 +1,12 @@
+pub mod rows;
 pub mod schema;
 
 mod decision;
+pub use rows::{
+    ParquetPrivateRowsBatch, ParquetRowsAudience, ParquetRowsError, project_private_rows,
+    project_private_rows_with_resource_metadata, project_rows_for_audience,
+    project_rows_for_audience_with_resource_metadata,
+};
 
 #[cfg(test)]
 mod tests;

@@ -614,8 +614,8 @@ fn public_projection_accepts_exact_batch_limit_and_rejects_one_over() -> Result<
     let oversized_keys = resource_keys(MAX_PARQUET_BATCH_ROWS + 1)?;
     let oversized_view = bounded_resource_view(&oversized_keys)?;
     assert_eq!(
-        project_view(&oversized_view),
-        Err(SchemaError::BatchTooLarge {
+        project_view(&oversized_view).err(),
+        Some(SchemaError::BatchTooLarge {
             family: SchemaFamily::Resource,
             count: MAX_PARQUET_BATCH_ROWS + 1,
             max: MAX_PARQUET_BATCH_ROWS,

@@ -12,6 +12,12 @@ use std::{collections::BTreeMap, ops::Range};
 
 #[path = "h04/decision.rs"]
 mod decision;
+#[path = "h04/revision.rs"]
+pub mod revision;
+pub use revision::{
+    ComparableRevisionPair, RelationshipRevision, RelationshipRevisionError,
+    compare_revision_pair, publish_revision_pair,
+};
 #[cfg(inventory_verus)]
 #[path = "h04/verus_proofs.rs"]
 mod verus_proofs;

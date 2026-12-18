@@ -503,7 +503,7 @@ fn assert_cur_identity(line: CurLine<'_>) {
         ),
         (
             "payer-0123",
-            "usage-4567",
+            Some("usage-4567"),
             "eu-central-1",
             "AmazonEC2",
             "BoxUsage:m5.large",

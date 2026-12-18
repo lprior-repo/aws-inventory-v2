@@ -29,6 +29,8 @@ fn cur2_row<'a>(
         amount: Some(amount),
         currency: Some(currency),
         resource_id,
+    
+bedrock_model: None,
     }
 }
 

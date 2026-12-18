@@ -62,6 +62,7 @@ pub(crate) fn lambda_function_identity_parts<'a>(
     decision::lambda_function_identity(resource_id, account, region)
 }
 
+#[derive(Clone, Copy)]
 pub struct LambdaRuntimeUse<'a> {
     pub function: &'a ResourceKey,
     pub function_name: &'a str,

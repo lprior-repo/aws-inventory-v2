@@ -37,6 +37,8 @@ fn row<'a>(
         amount: Some(amount),
         currency: Some(currency),
         resource_id: None,
+    
+bedrock_model: None,
     }
 }
 
@@ -186,7 +188,9 @@ fn generated_rows<'a>(charges: &[GeneratedCharge], amounts: &'a [String]) -> Vec
             amount: Some(amount),
             currency: Some(currency_from_case(charge.currency)),
             resource_id: None,
-        }
+        
+bedrock_model: None,
+    }
     }).collect()
 }
 

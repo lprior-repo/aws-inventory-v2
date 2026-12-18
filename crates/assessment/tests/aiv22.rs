@@ -259,8 +259,8 @@ proptest! {
         prop_assert!(first.is_ok());
         prop_assert!(second.is_ok());
         if identity_a != identity_b {
-            let first_id = first.as_ref().map(|key| oracle::identity_id(key));
-            let second_id = second.as_ref().map(|key| oracle::identity_id(key));
+            let first_id = oracle::identity_id(first.as_ref().expect("first key checked"));
+            let second_id = oracle::identity_id(second.as_ref().expect("second key checked"));
             prop_assert_ne!(first_id, second_id);
         }
     }

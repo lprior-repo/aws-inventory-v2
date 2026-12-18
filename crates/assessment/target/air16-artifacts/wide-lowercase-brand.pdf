@@ -1,0 +1,176 @@
+%PDF-1.4
+%‚„œ”
+1 0 obj
+<< /Type /Catalog /Pages 2 0 R >>
+endobj
+2 0 obj
+<< /Type /Pages /Count 2 /Kids [ 4 0 R 6 0 R ] >>
+endobj
+3 0 obj
+<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>
+endobj
+4 0 obj
+<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 3 0 R >> >> /Contents 5 0 R >>
+endobj
+5 0 obj
+<< /Length 2574 >>
+stream
+BT
+/F1 10 Tf
+50 738 Td
+12 TL
+(Assessment report) Tj
+T*
+(Coverage status: PARTIAL - incomplete or unknown coverage) Tj
+T*
+() Tj
+T*
+(Organization: gggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggg) Tj
+T*
+(gggggggggggggggggggggg) Tj
+T*
+() Tj
+T*
+(Coverage by selected section) Tj
+T*
+(executive - partial) Tj
+T*
+(  Eligible resources: 2 observed of 2 eligible) Tj
+T*
+(  Default resources: 0 observed of 0 eligible) Tj
+T*
+(  Expected scopes: unknown) Tj
+T*
+(  Scopes: complete 0; partial 0; unavailable 0; unknown 0) Tj
+T*
+(  Unknown resources: 0; coverage complete: no) Tj
+T*
+(Unknown resource row 1: dimensions service, lifecycle) Tj
+T*
+(Unknown resource row 2: dimensions service, lifecycle) Tj
+T*
+(Resource [redacted]: eligible Eligible; observed yes; evidence available) Tj
+T*
+(Resource [redacted]: eligible Eligible; observed yes; evidence available) Tj
+T*
+(Evidence link for resource [redacted]: evidence available) Tj
+T*
+(Evidence link for resource [redacted]: evidence available) Tj
+T*
+(  Filtered report rows: 6) Tj
+T*
+(inventory - partial) Tj
+T*
+(  Eligible resources: 2 observed of 2 eligible) Tj
+T*
+(  Default resources: 0 observed of 0 eligible) Tj
+T*
+(  Expected scopes: unknown) Tj
+T*
+(  Scopes: complete 0; partial 0; unavailable 0; unknown 0) Tj
+T*
+(  Unknown resources: 0; coverage complete: no) Tj
+T*
+(Unknown resource row 1: dimensions service, lifecycle) Tj
+T*
+(Unknown resource row 2: dimensions service, lifecycle) Tj
+T*
+(Resource [redacted]: eligible Eligible; observed yes; evidence available) Tj
+T*
+(Resource [redacted]: eligible Eligible; observed yes; evidence available) Tj
+T*
+(Evidence link for resource [redacted]: evidence available) Tj
+T*
+(Evidence link for resource [redacted]: evidence available) Tj
+T*
+(  Filtered report rows: 6) Tj
+T*
+(findings - partial) Tj
+T*
+(  Eligible resources: 2 observed of 2 eligible) Tj
+T*
+(  Default resources: 0 observed of 0 eligible) Tj
+T*
+(  Expected scopes: unknown) Tj
+T*
+(  Scopes: complete 0; partial 0; unavailable 0; unknown 0) Tj
+T*
+(  Unknown resources: 0; coverage complete: no) Tj
+T*
+(Unknown resource row 1: dimensions service, lifecycle) Tj
+T*
+(Unknown resource row 2: dimensions service, lifecycle) Tj
+T*
+(Resource [redacted]: eligible Eligible; observed yes; evidence available) Tj
+T*
+(Resource [redacted]: eligible Eligible; observed yes; evidence available) Tj
+T*
+(Evidence link for resource [redacted]: evidence available) Tj
+T*
+(Evidence link for resource [redacted]: evidence available) Tj
+T*
+(  Filtered report rows: 8) Tj
+T*
+() Tj
+T*
+(Key findings) Tj
+T*
+ET
+endstream
+endobj
+6 0 obj
+<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 3 0 R >> >> /Contents 7 0 R >>
+endobj
+7 0 obj
+<< /Length 744 >>
+stream
+BT
+/F1 10 Tf
+50 738 Td
+12 TL
+(Showing 2 of 2 findings; 0 omitted; ordered by stable rank \(rank 1 first\), then resource identifier.) Tj
+T*
+(Finding 0 \(rank 1\) for resource [redacted]: rule aws.ec2.health; coverage fresh; reason none; next action assess;) Tj
+T*
+(evidence available) Tj
+T*
+(Finding 1 \(rank 2\) for resource [redacted]: rule aws.ec2.health; coverage partial; reason partial_coverage; next) Tj
+T*
+(action collect_missing; evidence available) Tj
+T*
+() Tj
+T*
+(90-day action plan) Tj
+T*
+(Days 0-30) Tj
+T*
+(Day 15 - Finding 0 - critical urgency - assess) Tj
+T*
+(Days 31-60) Tj
+T*
+(Day 50 - Finding 1 - high urgency - collect missing evidence) Tj
+T*
+(Days 61-90) Tj
+T*
+(Unprioritized actions requiring scheduling) Tj
+T*
+() Tj
+T*
+ET
+endstream
+endobj
+xref
+0 8
+0000000000 65535 f 
+0000000015 00000 n 
+0000000064 00000 n 
+0000000129 00000 n 
+0000000199 00000 n 
+0000000325 00000 n 
+0000002950 00000 n 
+0000003076 00000 n 
+trailer
+<< /Size 8 /Root 1 0 R >>
+startxref
+3870
+%%EOF

@@ -1,0 +1,337 @@
+use inventory_assessment::query::{
+    library::{
+        self, ailib10, projection::{
+            CapturedDetail, CapturedResource, DetailMissingReason, Subject, SubjectFieldPath,
+        },
+        InventoryLibrary, InventoryPack, LibraryRunError, Question,
+    },
+    q03::{EvalRow, QueryBudget, QueryOutcome, Scalar, ScalarType as Q03ScalarType, SnapshotSchema, SnapshotTables},
+};
+use inventory_core::{
+    catalog::runtime::RuntimeCatalog,
+    inventory::{AccountId, Kind, KindSchema, Region, ResourceId, ResourceKey, ScalarType},
+    record::{FieldId, KeyRef, Record, RecordBuilder, ValueRef},
+};
+use proptest::prelude::*;
+use std::{error::Error, sync::Arc};
+use tokio_util::sync::CancellationToken;
+
+#[path = "../test_support/inventory_questions.rs"]
+mod inventory_questions;
+
+use inventory_questions::{CapturedQuestionFixture, FixtureResult};
+
+type TestResult<T = ()> = Result<T, Box<dyn Error>>;
+
+const ACCOUNT_A: &str = "111111111111";
+const ACCOUNT_B: &str = "222222222222";
+const EAST: &str = "us-east-1";
+const WEST: &str = "us-west-2";
+const KIND: &str = "AWS::EKS::Cluster";
+
+fn native_schema() -> TestResult<(Arc<KindSchema>, Vec<FieldId>)> {
+    let catalog = RuntimeCatalog::from_bytes(include_bytes!("../../../catalog/aws-api.catalog"))?;
+    let kind = Kind::parse(KIND)?;
+    let schema = Arc::new(inventory_core::inventory::KindSchema::new(
+        kind.clone(),
+        inventory_core::inventory::SqlName::parse("cluster")?,
+        vec![inventory_core::inventory::Column::new(
+            vec![FieldId::new(26_218)?],
+            ScalarType::Text,
+        )?],
+    )?);
+    let path = schema.columns().iter().find_map(|column| {
+        let [field] = column.path() else { return None; };
+        let field_name = catalog.catalog().field_name(*field).ok()?;
+        let is_cluster_status = matches!(field_name, "status" | "Status");
+        (column.scalar() == ScalarType::Text && is_cluster_status).then_some(vec![*field])
+    }).ok_or_else(|| std::io::Error::other("catalog has no direct text native EKS cluster status field"))?;
+    Ok((schema, path))
+}
+
+fn cluster_record(status: &str, status_path: &[FieldId]) -> TestResult<Record> {
+    let field = status_path.first().ok_or_else(|| std::io::Error::other("EKS cluster status path is empty"))?;
+    let mut builder = RecordBuilder::new(1024, 16, 4)?;
+    builder.begin_map(None)?;
+    builder.scalar(Some(KeyRef::Field(*field)), ValueRef::Text(status))?;
+    builder.end()?;
+    Ok(builder.finish()?)
+}
+
+fn resource(
+    account: &str,
+    region: &str,
+    name: &str,
+    status: &str,
+    kind: &Kind,
+    status_path: &[FieldId],
+    detail: CapturedDetail,
+) -> TestResult<CapturedResource> {
+    let key = ResourceKey {
+        account: AccountId::parse(account)?,
+        region: Region::parse(region)?,
+        kind: kind.clone(),
+        id: ResourceId::parse(name)?,
+    };
+    Ok(CapturedResource::new(key, cluster_record(status, status_path)?, detail))
+}
+
+fn fixture() -> FixtureResult<CapturedQuestionFixture> {
+    let (schema, status_path) = native_schema()?;
+    let kind = schema.kind();
+    let rows = vec![
+        resource(ACCOUNT_A, EAST, "cluster-a1", "ACTIVE", kind, &status_path, CapturedDetail::Complete)?,
+        resource(ACCOUNT_A, EAST, "cluster-a2", "CREATING", kind, &status_path, CapturedDetail::Missing(DetailMissingReason::Truncated))?,
+        resource(ACCOUNT_B, WEST, "cluster-b1", "ACTIVE", kind, &status_path, CapturedDetail::Complete)?,
+        resource(ACCOUNT_B, WEST, "cluster-b2", "FAILED", kind, &status_path, CapturedDetail::Missing(DetailMissingReason::DecodeFailed))?,
+    ];
+    Ok(CapturedQuestionFixture::two_account(
+        Subject::Clusters,
+        vec![schema],
+        vec![SubjectFieldPath::new(Subject::Clusters, status_path)],
+        rows,
+        0xA11B_1001,
+    )?)
+}
+
+fn snapshot_schema() -> TestResult<SnapshotSchema> {
+    Ok(library::inventory_snapshot_schema()?)
+}
+
+fn text(value: &str) -> Scalar { Scalar::Text(value.into()) }
+fn integer(value: i64) -> Scalar { Scalar::Integer(value) }
+fn row(values: Vec<Scalar>) -> EvalRow { EvalRow(values) }
+
+fn expected(question: Question) -> (Vec<&'static str>, Vec<EvalRow>) {
+    match question {
+        Question::Identifiers => (
+            vec!["account_id", "region", "resource_id"],
+            vec![
+                row(vec![text(ACCOUNT_A), text(EAST), text("cluster-a1")]),
+                row(vec![text(ACCOUNT_A), text(EAST), text("cluster-a2")]),
+                row(vec![text(ACCOUNT_B), text(WEST), text("cluster-b1")]),
+                row(vec![text(ACCOUNT_B), text(WEST), text("cluster-b2")]),
+            ],
+        ),
+        Question::CountByAccount => (
+            vec!["account_id", "resource_count"],
+            vec![row(vec![text(ACCOUNT_A), integer(2)]), row(vec![text(ACCOUNT_B), integer(2)])],
+        ),
+        Question::CountByRegion => (
+            vec!["region", "resource_count"],
+            vec![row(vec![text(EAST), integer(2)]), row(vec![text(WEST), integer(2)])],
+        ),
+        Question::ByState => (
+            vec!["account_id", "region", "state", "resource_count"],
+            vec![
+                row(vec![text(ACCOUNT_A), text(EAST), text("ACTIVE"), integer(1)]),
+                row(vec![text(ACCOUNT_A), text(EAST), text("CREATING"), integer(1)]),
+                row(vec![text(ACCOUNT_B), text(WEST), text("ACTIVE"), integer(1)]),
+                row(vec![text(ACCOUNT_B), text(WEST), text("FAILED"), integer(1)]),
+            ],
+        ),
+        Question::MissingDetails => (
+            vec!["account_id", "region", "resource_id", "detail_missing_reason"],
+            vec![
+                row(vec![text(ACCOUNT_A), text(EAST), text("cluster-a2"), text("truncated")]),
+                row(vec![text(ACCOUNT_B), text(WEST), text("cluster-b2"), text("decode_failed")]),
+            ],
+        ),
+    }
+}
+
+fn expected_schema(question: Question) -> Vec<(&'static str, Q03ScalarType, bool)> {
+    let (names, scalar) = match question {
+        Question::Identifiers => (vec!["account_id", "region", "resource_id"], "text"),
+        Question::CountByAccount => (vec!["account_id", "resource_count"], "count"),
+        Question::CountByRegion => (vec!["region", "resource_count"], "count"),
+        Question::ByState => (vec!["account_id", "region", "state", "resource_count"], "state"),
+        Question::MissingDetails => (vec!["account_id", "region", "resource_id", "detail_missing_reason"], "missing"),
+    };
+    names.into_iter().map(|name| {
+        let (scalar_type, nullable) = match (scalar, name) {
+            ("count", "resource_count") => (Q03ScalarType::Integer, false),
+            (_, "resource_count") => (Q03ScalarType::Integer, false),
+            ("state", "state") => (Q03ScalarType::Text, true),
+            ("missing", "detail_missing_reason") => (Q03ScalarType::Text, true),
+            _ => (Q03ScalarType::Text, false),
+        };
+        (name, scalar_type, nullable)
+    }).collect()
+}
+
+fn assert_rows(outcome: QueryOutcome, question: Question, expected_rows: Vec<EvalRow>) -> TestResult {
+    let expected_columns = expected(question).0;
+    match outcome {
+        QueryOutcome::Complete { columns, rows, .. } => {
+            assert_eq!(columns.iter().map(|column| column.name.as_str()).collect::<Vec<_>>(), expected_columns);
+            assert_eq!(rows, expected_rows);
+            Ok(())
+        }
+        other => Err(std::io::Error::other(format!("expected complete {question:?} result, received {other:?}")).into()),
+    }
+}
+
+async fn run_pack(
+    pack: &InventoryPack<'_>,
+    question: Question,
+    tables: &SnapshotTables,
+    coverage: &library::projection::CoverageReport,
+    account: Option<&str>,
+    region: Option<&str>,
+) -> Result<QueryOutcome, LibraryRunError> {
+    pack.run(question, tables, coverage, account, region, QueryBudget::default(), &CancellationToken::new()).await
+}
+
+async fn run_consumer(
+    consumer: &InventoryLibrary<'_>,
+    question: Question,
+    tables: &SnapshotTables,
+    coverage: &library::projection::CoverageReport,
+    account: Option<&str>,
+    region: Option<&str>,
+) -> Result<QueryOutcome, LibraryRunError> {
+    consumer.run(
+        Subject::Clusters, question, tables, coverage, account, region,
+        QueryBudget::default(), &CancellationToken::new(),
+    ).await
+}
+
+#[tokio::test]
+async fn all_five_cluster_questions_match_independent_native_fixture_answers() -> TestResult {
+    let schema = snapshot_schema()?;
+    let fixture = fixture()?;
+    let (tables, coverage) = fixture.project(Subject::Clusters)?.into_parts();
+    let direct = ailib10::new(&schema)?;
+    let registered = ailib10::register(&schema)?;
+    let library = InventoryLibrary::new(&schema)?;
+    let consumer = library.pack(Subject::Clusters)
+        .ok_or_else(|| std::io::Error::other("EKS cluster pack not registered"))?;
+
+    assert_eq!(direct.subject(), Subject::Clusters);
+    assert_eq!(direct.definitions().len(), 5);
+    assert_eq!(ailib10::SUBJECT, Subject::Clusters);
+    assert_eq!(ailib10::QUESTIONS, Question::ALL);
+    assert_eq!(registered.definitions().len(), Question::ALL.len());
+    assert_eq!(direct.definitions().iter().map(|definition| definition.name()).collect::<Vec<_>>(), vec![
+        "ailib10.identifiers", "ailib10.count_by_account", "ailib10.count_by_region",
+        "ailib10.by_state", "ailib10.missing_details",
+    ]);
+    assert_eq!(direct.definitions().iter().map(|definition| definition.id().get()).collect::<Vec<_>>(), [101, 102, 103, 104, 105]);
+    for definition in direct.definitions() {
+        assert_eq!(definition.parameters().len(), 3);
+        assert!(definition.parameters().iter().all(|parameter|
+            parameter.value_type == inventory_assessment::query::q07::NamedParameterType::Text));
+        assert!(definition.sql().contains("inventory_resources"));
+        assert!(definition.sql().contains("$1") && definition.sql().contains("$2") && definition.sql().contains("$3"));
+        assert_eq!(definition.examples().len(), 1);
+        let example = definition.examples().first()
+            .ok_or_else(|| std::io::Error::other("EKS cluster query has no catalog example"))?;
+        assert!(example.description.contains(Subject::Clusters.native_kind()));
+        assert!(example.description.contains("account_id: UTF-8"));
+        assert!(example.description.contains("Eligibility:"));
+        assert!(example.description.contains("SQL result schema:"));
+    }
+    for question in Question::ALL {
+        let documentation = direct.documentation(question);
+        assert_eq!(documentation.stable_name, expected_name(question));
+        assert!(documentation.input_units.contains("account_id"));
+        assert!(documentation.input_units.contains("region"));
+        assert!(documentation.input_units.contains("UTF-8"));
+        assert!(!documentation.eligibility.is_empty());
+        let actual_schema = documentation.result_schema.iter()
+            .map(|column| (column.name, match column.scalar_type { "integer" => Q03ScalarType::Integer, _ => Q03ScalarType::Text }, column.nullable)).collect::<Vec<_>>();
+        assert_eq!(actual_schema, expected_schema(question));
+        let rows = expected(question).1;
+        assert_rows(run_pack(&direct, question, &tables, &coverage, None, None).await?, question, rows.clone())?;
+        assert_rows(run_consumer(&library, question, &tables, &coverage, None, None).await?, question, rows)?;
+    }
+    Ok(())
+}
+
+fn expected_name(question: Question) -> &'static str {
+    match question {
+        Question::Identifiers => "identifiers",
+        Question::CountByAccount => "count_by_account",
+        Question::CountByRegion => "count_by_region",
+        Question::ByState => "by_state",
+        Question::MissingDetails => "missing_details",
+    }
+}
+
+#[tokio::test]
+async fn unknown_cluster_scope_is_rejected_without_zero_or_cross_account_results_then_recovers() -> TestResult {
+    let schema = snapshot_schema()?;
+    let fixture = fixture()?;
+    let direct = ailib10::new(&schema)?;
+    let library = InventoryLibrary::new(&schema)?;
+    let baseline = fixture.project(Subject::Clusters)?.into_parts();
+    assert_rows(run_consumer(&library, Question::CountByAccount, &baseline.0, &baseline.1, Some(ACCOUNT_A), None).await?,
+        Question::CountByAccount, vec![row(vec![text(ACCOUNT_A), integer(2)])])?;
+
+    let adverse = fixture.without_coverage(ACCOUNT_A)?.project(Subject::Clusters)?.into_parts();
+    for question in Question::ALL {
+        assert!(matches!(run_consumer(&library, question, &adverse.0, &adverse.1, None, None).await,
+            Err(LibraryRunError::CoverageIncomplete)));
+        assert!(matches!(run_pack(&direct, question, &adverse.0, &adverse.1, None, None).await,
+            Err(LibraryRunError::CoverageIncomplete)));
+    }
+    assert!(matches!(run_consumer(&library, Question::CountByAccount, &adverse.0, &adverse.1, Some(ACCOUNT_A), None).await,
+        Err(LibraryRunError::CoverageIncomplete)));
+    assert!(matches!(run_consumer(&library, Question::Identifiers, &adverse.0, &adverse.1, Some(ACCOUNT_A), Some(WEST)).await,
+        Err(LibraryRunError::CoverageIncomplete)));
+    assert_rows(run_consumer(&library, Question::CountByAccount, &adverse.0, &adverse.1, Some(ACCOUNT_B), None).await?,
+        Question::CountByAccount, vec![row(vec![text(ACCOUNT_B), integer(2)])])?;
+    assert_rows(run_consumer(&library, Question::Identifiers, &adverse.0, &adverse.1, Some(ACCOUNT_B), Some(WEST)).await?,
+        Question::Identifiers, vec![
+            row(vec![text(ACCOUNT_B), text(WEST), text("cluster-b1")]),
+            row(vec![text(ACCOUNT_B), text(WEST), text("cluster-b2")]),
+        ])?;
+
+    let recovered = fixture.recovered().project(Subject::Clusters)?.into_parts();
+    for question in Question::ALL {
+        let rows = expected(question).1;
+        assert_rows(run_consumer(&library, question, &recovered.0, &recovered.1, None, None).await?, question, rows.clone())?;
+        assert_rows(run_pack(&direct, question, &recovered.0, &recovered.1, None, None).await?, question, rows)?;
+    }
+    Ok(())
+}
+
+proptest! {
+    #![proptest_config(ProptestConfig {
+        cases: 8,
+        rng_seed: proptest::test_runner::RngSeed::Fixed(0xA11B_1001),
+        ..ProptestConfig::default()
+    })]
+
+    #[test]
+    fn seeded_cluster_reorder_and_identity_repeat_preserve_every_answer(seed in 0u64..=u64::MAX) {
+        let runtime = tokio::runtime::Builder::new_current_thread().enable_all().build()
+            .map_err(|error| TestCaseError::fail(error.to_string()))?;
+        runtime.block_on(async {
+            let schema = snapshot_schema().map_err(|error| TestCaseError::fail(error.to_string()))?;
+            let fixture = fixture().map_err(|error| TestCaseError::fail(error.to_string()))?;
+            let variant = fixture.permuted(seed, true).map_err(|error| TestCaseError::fail(error.to_string()))?;
+            let base = fixture.project(Subject::Clusters).map_err(|error| TestCaseError::fail(error.to_string()))?.into_parts();
+            let permuted = variant.project(Subject::Clusters).map_err(|error| TestCaseError::fail(error.to_string()))?.into_parts();
+            let pack = ailib10::new(&schema).map_err(|error| TestCaseError::fail(error.to_string()))?;
+            let consumer = InventoryLibrary::new(&schema).map_err(|error| TestCaseError::fail(error.to_string()))?;
+            for question in Question::ALL {
+                let rows = expected(question).1;
+                let direct_before = run_pack(&pack, question, &base.0, &base.1, None, None).await
+                    .map_err(|error| TestCaseError::fail(error.to_string()))?;
+                let direct_after = run_pack(&pack, question, &permuted.0, &permuted.1, None, None).await
+                    .map_err(|error| TestCaseError::fail(error.to_string()))?;
+                let consumer_before = run_consumer(&consumer, question, &base.0, &base.1, None, None).await
+                    .map_err(|error| TestCaseError::fail(error.to_string()))?;
+                let consumer_after = run_consumer(&consumer, question, &permuted.0, &permuted.1, None, None).await
+                    .map_err(|error| TestCaseError::fail(error.to_string()))?;
+                assert_rows(direct_before, question, rows.clone()).map_err(|error| TestCaseError::fail(error.to_string()))?;
+                assert_rows(direct_after, question, rows.clone()).map_err(|error| TestCaseError::fail(error.to_string()))?;
+                assert_rows(consumer_before, question, rows.clone()).map_err(|error| TestCaseError::fail(error.to_string()))?;
+                assert_rows(consumer_after, question, rows).map_err(|error| TestCaseError::fail(error.to_string()))?;
+            }
+                    Ok::<(), TestCaseError>(())
+        })?;
+    }
+}

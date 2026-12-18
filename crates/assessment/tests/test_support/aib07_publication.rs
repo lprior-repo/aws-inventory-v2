@@ -247,7 +247,7 @@ fn assert_expected_source_rows(
 
 fn assert_source_files(
     files: &[Value],
-    bill: &inventory_assessment::finance::bill::BillReconciliation<'_>,
+    bill: &inventory_assessment::finance::bill::BillReconciliation<'_, '_>,
 ) -> Result<(), Box<dyn Error>> {
     assert_eq!(files.len(), bill.source_evidence().len());
     for (index, file) in files.iter().enumerate() {
@@ -357,13 +357,13 @@ fn assert_key(
     let period = key.period();
     for (field, value) in [
         ("payer_account", key.payer_account()),
-        ("usage_account", key.usage_account()),
         ("region", key.region()),
         ("service", key.service()),
         ("usage", key.usage()),
     ] {
         assert_eq!(published.get(field).and_then(Value::as_str), Some(value));
     }
+    assert_eq!(published.get("usage_account").and_then(Value::as_str), key.usage_account());
     let currency = key.currency().code();
     assert_eq!(published.get("currency").and_then(Value::as_str), Some(std::str::from_utf8(&currency)?));
     assert_eq!(published.get("period_year").and_then(Value::as_u64), Some(u64::from(period.year())));

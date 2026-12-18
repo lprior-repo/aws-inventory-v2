@@ -634,6 +634,8 @@ fn scalar_cmp(left: &Scalar, right: &Scalar) -> Option<Ordering> {
         (Scalar::Integer(left), Scalar::Integer(right)) | (Scalar::TimestampMillis(left), Scalar::TimestampMillis(right)) => Some(left.cmp(right)),
         (Scalar::Text(left), Scalar::Text(right)) => Some(left.cmp(right)),
         (Scalar::Null, Scalar::Null) => Some(Ordering::Equal),
+        (Scalar::Null, _) => Some(Ordering::Less),
+        (_, Scalar::Null) => Some(Ordering::Greater),
         _ => None,
     }
 }
