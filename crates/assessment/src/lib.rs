@@ -94,6 +94,7 @@ pub mod report {
         pub mod bounds;
         pub mod path;
     }
+    pub mod filter;
     pub mod json;
     pub mod parquet;
     pub mod redaction;
