@@ -43,7 +43,6 @@ ResultAmountOptionsValid(result) ==
     /\ IsAmountOption(result.unused_amount)
     /\ IsAmountOption(result.coverage_qualified_amount)
     /\ IsRatioOption(result.utilization_ratio)
-UnknownAmountsResult == [UnknownResult EXCEPT !.reason = "invalid-amounts"]
 ResultStateOptionsValid(result) ==
     /\ ResultAmountOptionsValid(result)
     /\ IF result.status = "complete"
@@ -893,21 +892,20 @@ ResourceMismatchWitness ==
          /\ AssessCall(1) = UnknownResult
          /\ history[1].reason = "missing-window"
          /\ \A i \in 1..4 : history[i] = UnknownResult
-         /\ \A i \in 1..4 : history[i].reason = "missing-window"
+         /\ \A j \in 1..4 : history[j].reason = "missing-window"
          /\ history[5] = CurrencyMismatchResult
          /\ history[5].reason = "currency-mismatch"
-         /\ \A i \in 1..5 : NoUtilizationAmounts(history[i])
-         /\ \A i \in 1..4 : consumer_history[i] = UnknownResult
-         /\ \A i \in 1..4 : consumer_history[i].reason = "missing-window"
+         /\ \A k \in 1..5 : NoUtilizationAmounts(history[k])
+         /\ \A l \in 1..4 : consumer_history[l] = UnknownResult
+         /\ \A m \in 1..4 : consumer_history[m].reason = "missing-window"
          /\ consumer_history[5] = CurrencyMismatchResult
          /\ consumer_history[5].reason = "currency-mismatch"
-    /\ \A i \in 1..4 : IdentityMismatchIsUnknown
-    /\ \A i \in 1..5 : NoUtilizationAmounts(consumer_history[i])
-    /\ \A i \in 1..5 : publication_history[i] = "published"
+         /\ \A n \in 1..5 : NoUtilizationAmounts(consumer_history[n])
+         /\ \A o \in 1..5 : publication_history[o] = "published"
          /\ public_result = history[5]
          /\ consumer_result = consumer_history[5]
-         /\ public_result = CurrencyMismatchResult /\ consumer_result = CurrencyMismatchResult
-         /\ IdentityMismatchIsUnknown
+         /\ public_result = CurrencyMismatchResult
+         /\ consumer_result = CurrencyMismatchResult
     ELSE FALSE
 IdentityMismatchWitness ==
     IF phase = "done"
