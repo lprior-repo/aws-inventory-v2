@@ -50,7 +50,7 @@ pub(crate) fn resource_is_complete(eligible: bool, observed: bool) -> bool {
 
 #[cfg(inventory_verus)]
 verus! {
-    open spec fn admitted_output_length_spec(
+    pub open spec fn admitted_output_length_spec(
         existing_bytes: usize,
         additional_bytes: usize,
         limit: usize,
