@@ -147,6 +147,28 @@ fn coverage_for<'result, 'snapshot>(
 }
 
 #[test]
+fn mixed_batch_filters_event_time_and_region_independently_in_either_order() {
+    let snapshot = health_snapshot(&[
+        ("111111111111", "us-west-2", ScopeOutcome::Complete),
+        ("111111111111", "us-east-1", ScopeOutcome::Complete),
+    ]);
+    let operation = parsed_operation("DescribeEvents");
+    let account_id = account("111111111111");
+    let west = region("us-west-2");
+    let east = region("us-east-1");
+    let mut events = [
+        event("us-west-2", Some(vec![resource_key("111111111111", "us-west-2")]), END, Some(END + 1)),
+        event("us-east-1", Some(vec![resource_key("111111111111", "us-east-1")]), END + 1, Some(END + 2)),
+    ];
+    for _ in 0..2 {
+        let result = classify(&snapshot, &operation, &events).expect("valid mixed event batch");
+        assert_eq!(coverage_for(&result, &account_id, &west).status, HealthCoverageStatus::EventsObserved);
+        assert_eq!(coverage_for(&result, &account_id, &east).status, HealthCoverageStatus::NoEventsObserved);
+        events.reverse();
+    }
+}
+
+#[test]
 fn complete_empty_region_is_clear_and_other_regions_without_coverage_stay_unknown() {
     let snapshot = health_snapshot(&[(
         "111111111111",
