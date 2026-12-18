@@ -67,6 +67,8 @@ pub mod maps {
     pub mod global;
     pub mod graph;
     pub mod aggregation;
+    pub mod html;
+    pub mod html_path;
     pub mod path;
     pub mod path_report;
     pub mod layout;
