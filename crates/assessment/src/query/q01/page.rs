@@ -126,7 +126,7 @@ impl<'a> InventoryPage<'a> {
 
     pub fn rows(
         &self,
-    ) -> impl FusedIterator<Item = Result<InventoryPageRow<'_, 'a>, RelationError>> {
+    ) -> impl std::iter::FusedIterator<Item = Result<InventoryPageRow<'_, 'a>, RelationError>> {
         self.relation
             .resources()
             .iter()
