@@ -1,7 +1,7 @@
 use super::*;
 use crate::consumer_fixture;
-use inventory_core::record::Key;
-use std::collections::BTreeMap;
+
+type Checked<T> = Result<T, Box<dyn std::error::Error>>;
 
 const TARGET_GROUP: &str =
     "arn:aws:elasticloadbalancing:us-east-1:123456789012:targetgroup/example/abc123";
@@ -29,10 +29,10 @@ fn production_record(
                 .fields
                 .id(name)
                 .ok_or_else(|| format!("missing production field {name}"))?;
-            Ok((Key::Field(id.value()), value.clone()))
+            Ok((id.value(), value.clone()))
         })
-        .collect::<Checked<BTreeMap<_, _>>>()?;
-    Ok(Record::encode(&Value::Map(values))?)
+        .collect::<Checked<Vec<_>>>()?;
+    Ok(typed_record(values)?)
 }
 
 fn production_observation(

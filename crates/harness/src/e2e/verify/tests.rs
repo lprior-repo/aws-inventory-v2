@@ -590,7 +590,7 @@ async fn create_seed_edge_table(db: &mut sqlx::PgConnection) -> Result<(), sqlx:
          CREATE TABLE inventory.edges(from_account text,from_region text,from_kind text,from_id text,
             to_account text,to_region text,to_kind text,to_id text,relation text,source text);",
     )
-    .execute(db)
+    .execute(&mut *db)
     .await?;
     Ok(())
 }
@@ -607,7 +607,7 @@ async fn insert_seed_edge(
     .bind(to_account)
     .bind(to_region)
     .bind(relation)
-    .execute(db)
+    .execute(&mut *db)
     .await?;
     Ok(())
 }
@@ -616,7 +616,7 @@ async fn insert_target_group_edge(db: &mut sqlx::PgConnection) -> Result<(), sql
     sqlx::query(
         "INSERT INTO inventory.edges VALUES('a','east','AWS::ElasticLoadBalancingV2::TargetGroup','tg1','a','east','vpc','v1','IN_VPC','same-source')",
     )
-    .execute(db)
+    .execute(&mut *db)
     .await?;
     Ok(())
 }
@@ -637,7 +637,7 @@ async fn insert_stale_edges(db: &mut sqlx::PgConnection) -> Result<(), sqlx::Err
         .bind(from_id)
         .bind(to_account)
         .bind(to_region)
-        .execute(db)
+        .execute(&mut *db)
         .await?;
     }
     Ok(())

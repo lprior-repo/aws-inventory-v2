@@ -1,7 +1,7 @@
 use super::*;
 use crate::consumer_fixture::{self, Compiled};
 use inventory_core::{inventory::DiscoveryContext, record::Exclusions};
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeSet;
 
 type Checked<T> = Result<T, Box<dyn std::error::Error>>;
 const FUNCTION: &str = "arn:aws:lambda:us-east-1:123456789012:function:example";
@@ -24,7 +24,7 @@ fn key(kind: &str, arn: &str) -> Checked<ResourceKey> {
 }
 
 fn row(compiled: &Compiled, arn: &str) -> Checked<Record> {
-    let id = |name| {
+    let id = |name: &str| {
         compiled
             .fields
             .id(name)
@@ -156,7 +156,7 @@ fn bulk_page_response(
     arns: &[&str],
     next_marker: Option<&str>,
 ) -> Checked<Record> {
-    let field = |name| {
+    let field = |name: &str| -> Checked<u32> {
         compiled
             .fields
             .id(name)
@@ -167,11 +167,11 @@ fn bulk_page_response(
         .iter()
         .map(|arn| Ok(ValueRef::Map(row(compiled, arn)?.root()).to_value()?))
         .collect::<Checked<Vec<_>>>()?;
-    let mut fields = BTreeMap::from([(field("Functions")?, Value::List(functions))]);
+    let mut fields = vec![(field("Functions")?, Value::List(functions))];
     if let Some(marker) = next_marker {
-        fields.insert(field("NextMarker")?, Value::Text(marker.to_owned()));
+        fields.push((field("NextMarker")?, Value::Text(marker.to_owned())));
     }
-    Ok(Record::encode(&Value::Map(fields))?)
+    Ok(typed_record(fields)?)
 }
 
 async fn assemble_bulk_page(
@@ -194,7 +194,7 @@ async fn assemble_bulk_page(
     };
     let request = crate::execution::page::PageRequest {
         record: actual_request(plan, lease)?,
-        region: home,
+        region: home.clone(),
     };
     let ancestry = DiscoveryContext::empty();
     Ok(crate::execution::page::assembly::prepare(
