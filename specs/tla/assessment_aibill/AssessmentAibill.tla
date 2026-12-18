@@ -220,8 +220,6 @@ CheckedModelSum(left, right) ==
   THEN <<"ok", left + right>>
   ELSE <<"overflow", 0>>
 FitsModelScaledTotal(value) == CheckedModelSum(0, value)[1] = "ok"
-ExpectedIdentitySet(rows) ==
-  {FullIdentity(rows[i]) : i \in 1..Len(rows)}
 BatchFitsModelScaledTotal(rows) ==
   /\ \A currency \in CurrencyDomain :
        /\ FitsModelScaledTotal(ChargeTotal(rows, currency))
@@ -231,19 +229,6 @@ BatchFitsModelScaledTotal(rows) ==
        /\ FitsModelScaledTotal(GroupChargeTotal(rows, identity))
        /\ FitsModelScaledTotal(GroupCreditTotal(rows, identity))
        /\ FitsModelScaledTotal(GroupChargeTotal(rows, identity) + GroupCreditTotal(rows, identity))
-ExpectedIdentityAmount(rows, i, identity) ==
-  IF i <= Len(rows) /\ FullIdentity(rows[i]) = identity THEN rows[i].amount ELSE 0
-ExpectedIdentityTotal(rows, identity) ==
-  ExpectedIdentityAmount(rows, 1, identity) + ExpectedIdentityAmount(rows, 2, identity)
-  + ExpectedIdentityAmount(rows, 3, identity) + ExpectedIdentityAmount(rows, 4, identity)
-  + ExpectedIdentityAmount(rows, 5, identity) + ExpectedIdentityAmount(rows, 6, identity)
-  + ExpectedIdentityAmount(rows, 7, identity) + ExpectedIdentityAmount(rows, 8, identity)
-  + ExpectedIdentityAmount(rows, 9, identity) + ExpectedIdentityAmount(rows, 10, identity)
-  + ExpectedIdentityAmount(rows, 11, identity) + ExpectedIdentityAmount(rows, 12, identity)
-  + ExpectedIdentityAmount(rows, 13, identity) + ExpectedIdentityAmount(rows, 14, identity)
-  + ExpectedIdentityAmount(rows, 15, identity)
-ExpectedGroupTotals(rows) ==
-  {<<identity, ExpectedIdentityTotal(rows, identity)>> : identity \in ExpectedIdentitySet(rows)}
 BoundaryCases == <<"empty-input", "at-limits", "too-many-files", "too-many-lines",
                    "overlong-file-id", "blank-file-id", "control-file-id",
                    "incomplete-file", "empty-file", "duplicate-source-row",
@@ -337,6 +322,12 @@ BoundaryFileIdValid(input) ==
   input.fileIdBytes > 0 /\ input.fileIdBytes <= MaxBillFileIdBytes /\ input.visibleCharacter /\ ~input.controlCharacter
 BoundaryFileCountValid(input) == input.fileCount > 0 /\ input.fileCount <= MaxBillFiles
 BoundaryLineCountValid(input) == input.lineCount > 0 /\ input.lineCount <= MaxBillLines
+BillFileIngestResult(input) ==
+  IF input.lineCount # input.candidateLineCount THEN "IncompleteFile"
+  ELSE IF \E i \in 1..Len(input.ingestedRows) : input.ingestedRows[i].amount_state = "missing" THEN "MissingRequiredField"
+  ELSE IF \E i \in 1..Len(input.ingestedRows) : input.ingestedRows[i].amount_state = "invalid" THEN "AdapterFailure"
+  ELSE IF HasDuplicateSourceRows(input.ingestedRows) THEN "DuplicateSourceRow"
+  ELSE "Accepted"
 BoundaryIngestResult(testCase) ==
   LET input == BoundaryInput(testCase)
       ingestion == BillFileIngestResult(input)
@@ -350,12 +341,6 @@ BoundaryIngestResult(testCase) ==
      ELSE IF input.lineCount > MaxBillLines THEN "TooManyLines"
      ELSE IF ingestion = "AcceptedUnqualified" THEN "AcceptedUnqualified"
      ELSE "Accepted"
-BillFileIngestResult(input) ==
-  IF input.lineCount # input.candidateLineCount THEN "IncompleteFile"
-  ELSE IF \E i \in 1..Len(input.ingestedRows) : input.ingestedRows[i].amount_state = "missing" THEN "MissingRequiredField"
-  ELSE IF \E i \in 1..Len(input.ingestedRows) : input.ingestedRows[i].amount_state = "invalid" THEN "AdapterFailure"
-  ELSE IF HasDuplicateSourceRows(input.ingestedRows) THEN "DuplicateSourceRow"
-  ELSE "Accepted"
 BoundaryValidationError(input) ==
   IF input.fileCount = 0 THEN "EmptyInput"
   ELSE IF input.fileCount > MaxBillFiles THEN "TooManyFiles"
@@ -739,6 +724,13 @@ BoundaryDuplicateChecksumWitness ==
   /\ ~HasDuplicateFileIds(<<"first-name", "retry-name">>)
   /\ HasDuplicateExportContent(DuplicateExports)
   /\ BatchSourceValidationResult(<<"first-name", "retry-name">>, DuplicateExports) = "DuplicateSourceChecksum"
+PublishedCurrencyTotalsMatchFixture ==
+  outcome = "success" /\ Scenario = "happy" =>
+    /\ resultCharges = ChargeTotals(publishedRows)
+    /\ resultCredits = CreditTotals(publishedRows)
+    /\ resultTotal = SignedTotals(publishedRows)
+    /\ resultTotal["USD"] = 15 * ModelMoneyScale
+    /\ resultTotal["EUR"] = ModelMoneyScale
 ReachedHappy ==
   /\ Scenario = "happy"
   /\ outcome = "success"
@@ -838,12 +830,5 @@ PublishedAPIChargeContributesExactly ==
     /\ APIChargeTotal(publishedRows, "USD") = 3 * ModelMoneyScale
     /\ resultTotal["USD"] = resultCharges["USD"] + resultCredits["USD"]
 
-PublishedCurrencyTotalsMatchFixture ==
-  outcome = "success" /\ Scenario = "happy" =>
-    /\ resultCharges = ChargeTotals(publishedRows)
-    /\ resultCredits = CreditTotals(publishedRows)
-    /\ resultTotal = SignedTotals(publishedRows)
-    /\ resultTotal["USD"] = 15 * ModelMoneyScale
-    /\ resultTotal["EUR"] = ModelMoneyScale
 
 ====

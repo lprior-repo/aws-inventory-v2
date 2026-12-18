@@ -742,10 +742,10 @@ fn duplicate_source_checksum<'rows, 'data>(
             .then_with(|| left.0.cmp(&right.0))
     });
     for pair in ordered.windows(2) {
-        if let [(.., left_checksum, _), (.., right_checksum, file_id)] = pair {
-            if left_checksum == right_checksum {
-                return Ok(Some(*file_id));
-            }
+        if let [(.., left_checksum, _), (.., right_checksum, file_id)] = pair
+            && left_checksum == right_checksum
+        {
+            return Ok(Some(*file_id));
         }
     }
     Ok(None)

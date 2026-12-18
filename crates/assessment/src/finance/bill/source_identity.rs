@@ -15,13 +15,13 @@ pub(super) fn fingerprints<'rows, 'data>(
     }
     identified_rows.sort_unstable_by_key(|(row_number, _)| *row_number);
     for pair in identified_rows.windows(2) {
-        if let [(left, _), (right, _)] = pair {
-            if left == right {
-                return Err(BillError::DuplicateSourceRow {
-                    file_id,
-                    row_number: *right,
-                });
-            }
+        if let [(left, _), (right, _)] = pair
+            && left == right
+        {
+            return Err(BillError::DuplicateSourceRow {
+                file_id,
+                row_number: *right,
+            });
         }
     }
     let mut hasher = Sha256::new();
