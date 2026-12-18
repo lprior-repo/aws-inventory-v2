@@ -1152,3 +1152,13 @@ assessment_aiv01/AssessmentAiv01.unverified-claim.expect-violation.cfg	12	Invari
 assessment_aiv01/AssessmentAiv01.cross-outcome-key-precedence.expect-violation.cfg	12	Invariant NotReachedCrossOutcomeEvidenceKeyPrecedence is violated.
 assessment_aiv01/AssessmentAiv01.edge-limit.expect-violation.cfg	12	Invariant NotReachedEdgeLimitRejection is violated.
 assessment_aiv01/AssessmentAiv01.replacement-recovery.expect-violation.cfg	12	Invariant NotReachedReplacementRecovery is violated.
+assessment_ais14/AssessmentAis14.edge.expect-violation.cfg	12	Invariant NotReachedEdge is violated.
+assessment_ais14/AssessmentAis14.failure.expect-violation.cfg	12	Invariant NotReachedFailure is violated.
+assessment_ais14/AssessmentAis14.happy.expect-violation.cfg	12	Invariant NotReachedHappy is violated.
+assessment_ais14/AssessmentAis14.oversized-before-receive.expect-violation.cfg	12	Invariant NotReachedOversizedBeforeReceive is violated.
+assessment_ais14/AssessmentAis14.post-success-rejection.expect-violation.cfg	12	Invariant NotReachedPostSuccessRejection is violated.
+assessment_ais14/AssessmentAis14.recovery.expect-violation.cfg	12	Invariant NotReachedRecovery is violated.
+assessment_ais14/AssessmentAis14.failed-second-publication.expect-violation.cfg	12	Invariant NotReachedFailedSecondPublication is violated.
+assessment_ais14/AssessmentAis14.publication-prefix.expect-violation.cfg	12	Invariant NotReachedPublicationPrefix is violated.
+assessment_ais14/AssessmentAis14.single-loss.expect-violation.cfg	12	Invariant NotReachedSingleLossRecovery is violated.
+assessment_ais14/AssessmentAis14.concurrent.expect-violation.cfg	12	Invariant NotReachedConcurrentReservations is violated.
