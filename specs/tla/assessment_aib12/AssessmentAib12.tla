@@ -409,11 +409,12 @@ PartialResultMatches(window, result) ==
 ResultMatchesOracle(window, result) ==
     IF CompleteMatchingWindow(window) THEN CompleteResultMatches(window, result)
     ELSE IF PartialMatchingWindow(window) THEN PartialResultMatches(window, result)
-         ELSE IF window.identity # Commitment.ri_identity
-              THEN result = UnknownResult
-              ELSE IF window.currency # Commitment.currency
-                   THEN result = CurrencyMismatchResult
-                   ELSE UnknownResultMatches(result)
+         ELSE IF PartialOverchargeEvidence(window) THEN result = UnknownAmountsResult
+              ELSE IF window.identity # Commitment.ri_identity
+                   THEN result = UnknownResult
+                   ELSE IF window.currency # Commitment.currency
+                        THEN result = CurrencyMismatchResult
+                        ELSE UnknownResultMatches(result)
 ResultMatchesCall(index, result) ==
     IF DuplicateMatchingWindows(index)
     THEN UnknownResultMatches(result)
@@ -427,6 +428,7 @@ PublicResultMatchesOracle ==
     /\ (Len(history) > 0 => public_result = history[Len(history)])
 EvaluatedConsumerResultMatchesOracle ==
     IF ResultMatchesCall(call, UnknownResult)
+        \/ ResultMatchesCall(call, UnknownAmountsResult)
         \/ ResultMatchesCall(call, CurrencyMismatchResult)
     THEN ResultMatchesCall(call, ConsumerView)
     ELSE ConsumerView = PendingResult
@@ -838,7 +840,7 @@ ChargeMismatchWitness ==
     /\ public_result = UnknownResult /\ consumer_result = UnknownResult
 PartialUnderchargeWitness ==
     /\ Scenario = "partial-undercharge" /\ phase = "done" /\ call = CallLimit /\ CallLimit = 1
-    /\ Calls[1] = PartialUnderchargeWindow /\ PartialMatchingWindow(Calls[1])
+    /\ Calls[1] = PartialUnderchargeWindow /\ PartialOverCommittedEvidence(Calls[1])
     /\ history[1] = Assess(Calls[1]) /\ PartialResultMatches(Calls[1], history[1])
     /\ AmountEquals(history[1].committed_amount, KnownAmount(CommittedAmount + 5))
     /\ AmountEquals(history[1].utilized_amount, KnownAmount(CommittedAmount - 2))

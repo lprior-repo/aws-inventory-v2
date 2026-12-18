@@ -8,8 +8,8 @@ mod decision;
 mod summary;
 
 pub use summary::{
-    CommitmentSourceCoverage, CommitmentUtilizationSummary, CommitmentUtilizationSummaryError, UnknownChargeTotal,
-    summarize_commitment_utilization,
+    CommitmentSourceCoverage, CommitmentUtilizationSummary, CommitmentUtilizationSummaryError,
+    UnknownChargeTotal, summarize_commitment_utilization,
 };
 
 pub const MAX_UTILIZATION_WINDOWS: usize = MAX_CUR2_ROWS;
@@ -196,6 +196,7 @@ impl<'a> CommitmentUtilization<'a> {
 #[cfg_attr(flux, flux::invariant(0 < charge))]
 #[cfg_attr(flux, flux::invariant(0 <= committed))]
 #[cfg_attr(flux, flux::invariant(0 <= utilized && utilized <= committed))]
+#[cfg_attr(flux, flux::invariant(utilized <= charge))]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct PartialCommitmentUtilization<'a> {
     identity: RiIdentity<'a>,
@@ -507,8 +508,7 @@ fn matching_window<'window, 'data>(
         identity_seen = true;
         let exact_interval = timestamp_cmp(window.interval_start, interval_start)
             == Some(core::cmp::Ordering::Equal)
-            && timestamp_cmp(window.interval_end, interval_end)
-                == Some(core::cmp::Ordering::Equal);
+            && timestamp_cmp(window.interval_end, interval_end) == Some(core::cmp::Ordering::Equal);
         let overlaps = intervals_overlap(
             window.interval_start,
             window.interval_end,

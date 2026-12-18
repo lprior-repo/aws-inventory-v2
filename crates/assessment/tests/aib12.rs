@@ -263,7 +263,10 @@ fn partial_utilization_above_charge_is_rejected_at_and_around_boundary() {
     for (utilized, expected) in [
         (99_999_999_999, None),
         (100_000_000_000, None),
-        (100_000_000_001, Some(UnknownUtilizationReason::InvalidAmounts)),
+        (
+            100_000_000_001,
+            Some(UnknownUtilizationReason::InvalidAmounts),
+        ),
     ] {
         let partial = UtilizationWindow::new(
             RI,
@@ -338,7 +341,10 @@ fn semantically_equal_timestamp_precision_matches_and_duplicate_windows_remain_a
         CommitmentUtilizationOutcome::Complete(_)
     ));
     assert_eq!(
-        assess_commitment_utilization(&charge, &[window(RI, 100_000_000_000, 25_000_000_000), equivalent]),
+        assess_commitment_utilization(
+            &charge,
+            &[window(RI, 100_000_000_000, 25_000_000_000), equivalent]
+        ),
         CommitmentUtilizationOutcome::Unknown(UnknownUtilizationReason::DuplicateWindows),
     );
 }
@@ -605,14 +611,20 @@ fn production_summary_reconciles_exact_charge_and_covered_amounts() {
         CommitmentSourceCoverage::Incomplete,
     )
     .expect("truncated one-charge CUR2 feed can summarize supplied rows");
-    assert_eq!(truncated.source_coverage(), CommitmentSourceCoverage::Incomplete);
+    assert_eq!(
+        truncated.source_coverage(),
+        CommitmentSourceCoverage::Incomplete
+    );
     assert_eq!(truncated.complete_count(), 1);
     assert_eq!(truncated.complete_ratio(), None);
 
     let summary = summarize_commitment_utilization(&entries, CommitmentSourceCoverage::Complete)
         .expect("valid complete CUR2 source");
 
-    assert_eq!(summary.source_coverage(), CommitmentSourceCoverage::Complete);
+    assert_eq!(
+        summary.source_coverage(),
+        CommitmentSourceCoverage::Complete
+    );
     assert_eq!(summary.commitment_count(), 1);
     assert_eq!(
         summary.total_commitment_charge(),
@@ -647,11 +659,9 @@ fn production_summary_distinguishes_unavailable_evidence_and_empty_input() {
 
     let charge = summary_charge(6, "100.00");
     let unavailable_entries = [(&charge, None)];
-    let unavailable = summarize_commitment_utilization(
-        &unavailable_entries,
-        CommitmentSourceCoverage::Complete,
-    )
-    .expect("unavailable utilization source");
+    let unavailable =
+        summarize_commitment_utilization(&unavailable_entries, CommitmentSourceCoverage::Complete)
+            .expect("unavailable utilization source");
     assert_eq!(unavailable.unknown_count(), 0);
     assert_eq!(unavailable.unavailable_count(), 1);
     assert_eq!(

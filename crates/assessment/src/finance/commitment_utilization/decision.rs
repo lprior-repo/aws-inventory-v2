@@ -35,7 +35,7 @@ verus! {
         utilized: i128,
     ) -> Option<PartialAmounts> {
         if 0 < charge && 0 <= committed
-            && 0 <= utilized && utilized <= committed {
+            && 0 <= utilized && utilized <= committed && utilized <= charge {
             Some(PartialAmounts {
                 observed_committed: committed,
                 observed_utilized: utilized,
@@ -65,12 +65,12 @@ verus! {
 }
 
 #[cfg_attr(inventory_verus, verus_verify)]
-#[cfg_attr(flux, flux::sig(fn(charge: i128, committed: i128, utilized: i128) -> Option<PartialAmounts[committed, utilized]>[0 < charge && 0 <= committed && 0 <= utilized && utilized <= committed]))]
+#[cfg_attr(flux, flux::sig(fn(charge: i128, committed: i128, utilized: i128) -> Option<PartialAmounts[committed, utilized]>[0 < charge && 0 <= committed && 0 <= utilized && utilized <= committed && utilized <= charge]))]
 #[cfg_attr(flux, flux::opts(check_overflow = "strict"))]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures
     result == partial_amounts_spec(charge, committed, utilized),
     result.is_some() == (0 < charge && 0 <= committed
-        && 0 <= utilized && utilized <= committed),
+        && 0 <= utilized && utilized <= committed && utilized <= charge),
     result.is_some() ==> result.unwrap().observed_committed == committed,
     result.is_some() ==> result.unwrap().observed_utilized == utilized,
 ))]
@@ -79,7 +79,7 @@ pub(super) fn partial_amounts(
     committed: i128,
     utilized: i128,
 ) -> Option<PartialAmounts> {
-    if charge <= 0 || committed < 0 || utilized < 0 || utilized > committed {
+    if charge <= 0 || committed < 0 || utilized < 0 || utilized > committed || utilized > charge {
         return None;
     }
     Some(PartialAmounts {
