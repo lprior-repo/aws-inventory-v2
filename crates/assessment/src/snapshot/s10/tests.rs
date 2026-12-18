@@ -27,6 +27,16 @@ fn tagged_row(name: String, value: String) -> Result<StoredResource, Box<dyn std
             coverage: TagCoverage::Complete,
             observed_at_ms: 3,
             last_complete_at_ms: Some(3),
+            sweep_id: "test-sweep".into(),
+            scope_key: Some(inventory_core::inventory::page_charge::encode_scope_key(
+                &inventory_core::inventory::ScopeKey::new(
+                    AccountId::parse("111111111111")?,
+                    Region::parse("global")?,
+                    inventory_core::inventory::ServiceId::parse("example")?,
+                    inventory_core::inventory::OperationId::parse("Test")?,
+                    None,
+                )?,
+            )?),
         }),
     })
 }

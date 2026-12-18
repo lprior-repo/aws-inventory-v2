@@ -39,12 +39,50 @@ pub struct SubjectFieldSource<'a> {
     pub coverage: FieldCoverage,
     pub observed_at_ms: i64,
     pub observation: &'a TagObservation,
+    sweep_digest: Option<[u8; 32]>,
+    scope_digest: Option<[u8; 32]>,
+}
+
+impl<'a> SubjectFieldSource<'a> {
+    pub fn from_stored(
+        resource: &'a ResourceKey,
+        scope: &'a ScopeKey,
+        observation: &'a TagObservation,
+        stored: &inventory_read::model::StoredTagObservation,
+    ) -> Result<Self, AbsenceReason> {
+        let coverage = match (stored.coverage, observation.coverage()) {
+            (TagCoverage::Complete, TagCoverage::Complete) => FieldCoverage::Complete,
+            (TagCoverage::Partial, TagCoverage::Partial) => FieldCoverage::Partial,
+            (TagCoverage::Failed, TagCoverage::Failed) => FieldCoverage::Failed,
+            (TagCoverage::Unobserved, TagCoverage::Unobserved) => FieldCoverage::Unobserved,
+            _ => return Err(AbsenceReason::ObservationMismatch),
+        };
+        if stored.observed_at_ms < 0
+            || stored
+                .last_complete_at_ms
+                .is_some_and(|time| time < 0 || time > stored.observed_at_ms)
+        {
+            return Err(AbsenceReason::InvalidTime);
+        }
+        Ok(Self {
+            resource,
+            field: FieldIdentity::Tags,
+            scope,
+            coverage,
+            observed_at_ms: stored.observed_at_ms,
+            observation,
+            sweep_digest: (!stored.sweep_id.is_empty())
+                .then(|| *blake3::hash(stored.sweep_id.as_bytes()).as_bytes()),
+            scope_digest: stored.scope_key.as_deref().map(|bytes| *blake3::hash(bytes).as_bytes()),
+        })
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct ScopeCoverageSource<'a> {
     scope: &'a ScopeKey,
     outcome: ScopeOutcome,
+    sweep_digest: [u8; 32],
     observed_at_ms: i64,
     last_complete_at_ms: Option<i64>,
 }
@@ -77,9 +115,13 @@ impl<'a> ScopeCoverageSource<'a> {
     pub fn new(
         scope: &'a ScopeKey,
         outcome: ScopeOutcome,
+        sweep_id: &str,
         observed_at_ms: i64,
         last_complete_at_ms: Option<i64>,
     ) -> Result<Self, AbsenceReason> {
+        if sweep_id.is_empty() {
+            return Err(AbsenceReason::UnboundObservation);
+        }
         if observed_at_ms < 0
             || last_complete_at_ms.is_some_and(|time| time < 0 || time > observed_at_ms)
         {
@@ -88,6 +130,7 @@ impl<'a> ScopeCoverageSource<'a> {
         Ok(Self {
             scope,
             outcome,
+            sweep_digest: *blake3::hash(sweep_id.as_bytes()).as_bytes(),
             observed_at_ms,
             last_complete_at_ms,
         })
@@ -99,6 +142,20 @@ impl<'a> ScopeCoverageSource<'a> {
 
     pub fn outcome(&self) -> ScopeOutcome {
         self.outcome
+    }
+
+    fn matches_sweep(&self, sweep_digest: &[u8; 32]) -> bool {
+        self.sweep_digest == *sweep_digest
+    }
+
+    pub fn from_latest(scope: &'a ScopeKey, latest: &inventory_read::pg::LatestScopeObservation) -> Result<Self, AbsenceReason> {
+        Self::new(
+            scope,
+            latest.outcome,
+            &latest.sweep_id,
+            latest.observed_at_ms,
+            latest.last_complete_at_ms,
+        )
     }
 
     pub fn observed_at_ms(&self) -> i64 {
@@ -152,6 +209,8 @@ pub enum AbsenceReason {
     MissingFieldSource,
     ConflictingFieldSources,
     FieldMismatch,
+    UnboundObservation,
+    SweepMismatch,
     UnrelatedFieldSource,
     TooManyFieldSources,
     ObservationMismatch,
@@ -265,6 +324,19 @@ fn validate_absence(evidence: ValidationEvidence<'_, '_, '_>) -> Result<(), Abse
     let Some(source) = exact_field_source(absence.field_sources, resource) else {
         return Err(source_reason(absence.field_sources, resource));
     };
+    let scope = absence.scope_source.ok_or(AbsenceReason::MissingScopeObservation)?;
+    let provenance_bound = source.sweep_digest.is_some() && source.scope_digest.is_some();
+    let sweep_matches = source
+        .sweep_digest
+        .as_ref()
+        .is_some_and(|source_digest| scope.matches_sweep(source_digest));
+    if !decision::same_sweep_is_bound(sweep_matches, provenance_bound) {
+        return Err(if provenance_bound {
+            AbsenceReason::SweepMismatch
+        } else {
+            AbsenceReason::UnboundObservation
+        });
+    }
     let (source_matches, field_complete) = validate_source(source, resource, observation, expected_scope)?;
     let scope_complete = validate_scope_authority(
         scopes,
@@ -286,6 +358,8 @@ fn validate_absence(evidence: ValidationEvidence<'_, '_, '_>) -> Result<(), Abse
         field_complete,
         fresh,
         empty: observation.tags().is_empty(),
+        sweep_matches,
+        bound: provenance_bound,
     });
     if permitted {
         Ok(())
@@ -363,6 +437,12 @@ fn validate_source(
 ) -> Result<(bool, bool), AbsenceReason> {
     if source.observation != observation || observation.resource() != resource {
         return Err(AbsenceReason::ObservationMismatch);
+    }
+    let expected_scope_bytes = inventory_core::inventory::page_charge::encode_scope_key(expected_scope)
+        .map_err(|_| AbsenceReason::ScopeMismatch)?;
+    let expected_scope_digest = *blake3::hash(&expected_scope_bytes).as_bytes();
+    if source.scope_digest != Some(expected_scope_digest) {
+        return Err(AbsenceReason::ScopeMismatch);
     }
     if source.scope != expected_scope
         || expected_scope.account() != &resource.account

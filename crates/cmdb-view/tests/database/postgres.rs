@@ -87,7 +87,9 @@ fn assert_tag_metadata(
         Some(&StoredTagObservation {
             coverage,
             observed_at_ms: observed,
-            last_complete_at_ms: Some(10)
+            last_complete_at_ms: Some(10),
+        sweep_id: "legacy-fixture".into(),
+        scope_key: None,
         })
     );
 }

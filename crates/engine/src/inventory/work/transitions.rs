@@ -1,8 +1,9 @@
-use super::{MAX_SCOPE_BYTES, StoreError};
+use super::StoreError;
 use inventory_core::inventory::{ResourceKey, ScopeKey};
 
 pub(in crate::inventory) fn encode_scope(scope: &ScopeKey) -> Result<Vec<u8>, StoreError> {
-    encode_scope_context(scope, scope.context())
+    inventory_core::inventory::page_charge::encode_scope_key(scope)
+        .map_err(|_| StoreError::Invalid("scope key exceeds bounds"))
 }
 
 pub fn ownership_scope_bytes(
@@ -20,10 +21,10 @@ pub fn ownership_scope_bytes(
     } else {
         None
     };
-    encode_scope_context(scope, context)
+    encode_scope_context_legacy(scope, context)
 }
 
-fn encode_scope_context(
+fn encode_scope_context_legacy(
     scope: &ScopeKey,
     context: Option<inventory_core::record::ContentHash>,
 ) -> Result<Vec<u8>, StoreError> {
@@ -50,7 +51,7 @@ fn encode_scope_context(
             None => bytes.push(0),
         }
     }
-    if bytes.len() > MAX_SCOPE_BYTES {
+    if bytes.len() > 16_384 {
         return Err(StoreError::Invalid("scope key exceeds bounds"));
     }
     Ok(bytes)

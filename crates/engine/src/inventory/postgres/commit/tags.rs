@@ -2,6 +2,7 @@ mod storage;
 
 use super::keys::Keys;
 use crate::inventory::{PageCommit, ScopeFinish, StoreError, TagCoverage, TagObservation};
+use crate::inventory::work::transitions::encode_scope;
 use futures_util::TryStreamExt;
 use inventory_core::inventory::ResourceKey;
 use sqlx::{Postgres, Row, Transaction, postgres::PgRow};
@@ -13,19 +14,32 @@ WITH input AS (
         WITH ORDINALITY u(a,r,k,id,c,s,ordinal)
 ), accepted AS (
     INSERT INTO tag_observations AS old
-        (account,region,kind,id,coverage,observed_at,last_complete_at,dedicated_sweep,dedicated_coverage)
-    SELECT i.a,i.r,i.k,i.id,i.c,$7::bigint,CASE WHEN i.c='complete' THEN $7::bigint END,
+        (account,region,kind,id,coverage,observed_at,last_complete_at,observation_sweep,observation_scope,dedicated_sweep,dedicated_coverage,dedicated_scope,dedicated_observed_at,dedicated_last_complete_at)
+    SELECT i.a,i.r,i.k,i.id,i.c,$7::bigint,CASE WHEN i.c='complete' THEN $7::bigint END,$8::text,$9::bytea,
         CASE WHEN i.s='dedicated' THEN $8::text ELSE '' END,
-        CASE WHEN i.s='dedicated' THEN i.c ELSE '' END
+        CASE WHEN i.s='dedicated' THEN i.c ELSE '' END,
+        CASE WHEN i.s='dedicated' THEN $9::bytea END,
+        CASE WHEN i.s='dedicated' THEN $7::bigint END,
+        CASE WHEN i.s='dedicated' AND i.c='complete' THEN $7::bigint END
     FROM input i JOIN resources x ON (x.account,x.region,x.kind,x.id)=(i.a,i.r,i.k,i.id)
     ON CONFLICT(account,region,kind,id) DO UPDATE SET
-        coverage=CASE WHEN EXCLUDED.dedicated_coverage='' AND old.dedicated_sweep=$8
+        coverage=CASE WHEN EXCLUDED.dedicated_coverage='' AND old.observation_sweep=$8 AND old.observation_scope=$9 AND old.dedicated_sweep=$8 AND old.dedicated_scope=$9
             THEN old.dedicated_coverage ELSE EXCLUDED.coverage END,
         observed_at=EXCLUDED.observed_at,
         last_complete_at=COALESCE(EXCLUDED.last_complete_at,old.last_complete_at),
-        dedicated_sweep=CASE WHEN EXCLUDED.dedicated_coverage<>'' THEN $8 ELSE old.dedicated_sweep END,
-        dedicated_coverage=COALESCE(NULLIF(EXCLUDED.dedicated_coverage,''),old.dedicated_coverage)
-    WHERE EXCLUDED.dedicated_coverage<>'' OR old.dedicated_sweep<>$8 OR old.dedicated_coverage<>'complete'
+        observation_sweep=EXCLUDED.observation_sweep,
+        observation_scope=EXCLUDED.observation_scope,
+        dedicated_sweep=CASE WHEN EXCLUDED.dedicated_coverage<>'' THEN $8
+            WHEN old.observation_sweep=$8 AND old.observation_scope=$9 THEN old.dedicated_sweep ELSE '' END,
+        dedicated_coverage=CASE WHEN EXCLUDED.dedicated_coverage<>'' THEN EXCLUDED.dedicated_coverage
+            WHEN old.observation_sweep=$8 AND old.observation_scope=$9 THEN old.dedicated_coverage ELSE '' END,
+        dedicated_scope=CASE WHEN EXCLUDED.dedicated_coverage<>'' THEN EXCLUDED.dedicated_scope
+            WHEN old.observation_sweep=$8 AND old.observation_scope=$9 THEN old.dedicated_scope ELSE NULL END,
+        dedicated_observed_at=CASE WHEN EXCLUDED.dedicated_coverage<>'' THEN EXCLUDED.dedicated_observed_at
+            WHEN old.observation_sweep=$8 AND old.observation_scope=$9 THEN old.dedicated_observed_at ELSE NULL END,
+        dedicated_last_complete_at=CASE WHEN EXCLUDED.dedicated_coverage<>'' THEN COALESCE(EXCLUDED.dedicated_last_complete_at,old.dedicated_last_complete_at)
+            WHEN old.observation_sweep=$8 AND old.observation_scope=$9 THEN old.dedicated_last_complete_at ELSE NULL END
+    WHERE EXCLUDED.dedicated_coverage<>'' OR old.observation_sweep<>$8 OR old.observation_scope IS DISTINCT FROM $9 OR old.dedicated_sweep<>$8 OR old.dedicated_coverage<>'complete'
     RETURNING account,region,kind,id
 )
 SELECT i.ordinal,x.id IS NOT NULL AS present,c.id IS NULL AS shadowed,t.tag_key,t.tag_value
@@ -66,12 +80,15 @@ pub(super) async fn persist<'a>(
 // and leave last_complete_at and tag rows untouched on every non-complete finish.
 const FINISH: &str = "
 INSERT INTO tag_observations AS old
-    (account,region,kind,id,coverage,observed_at,dedicated_sweep,dedicated_coverage)
-SELECT account,region,kind,id,$5,$6,$7,$5 FROM resources
+    (account,region,kind,id,coverage,observed_at,observation_sweep,observation_scope,dedicated_sweep,dedicated_coverage,dedicated_scope,dedicated_observed_at,dedicated_last_complete_at)
+SELECT account,region,kind,id,$5,$6,$7,$8,$7,$5,$8,$6,CASE WHEN $5='complete' THEN $6 END FROM resources
 WHERE (account,region,kind,id)=($1,$2,$3,$4)
 ON CONFLICT(account,region,kind,id) DO UPDATE SET
     coverage=EXCLUDED.coverage,observed_at=EXCLUDED.observed_at,
-    dedicated_sweep=EXCLUDED.dedicated_sweep,dedicated_coverage=EXCLUDED.dedicated_coverage
+    observation_sweep=EXCLUDED.observation_sweep,observation_scope=EXCLUDED.observation_scope,
+    dedicated_sweep=EXCLUDED.dedicated_sweep,dedicated_coverage=EXCLUDED.dedicated_coverage,
+    dedicated_scope=EXCLUDED.dedicated_scope,dedicated_observed_at=EXCLUDED.dedicated_observed_at,
+    dedicated_last_complete_at=COALESCE(EXCLUDED.dedicated_last_complete_at,old.dedicated_last_complete_at)
 WHERE old.observed_at<EXCLUDED.observed_at";
 
 pub(super) async fn finish(
@@ -88,6 +105,7 @@ pub(super) async fn finish(
         .bind(coverage.as_str())
         .bind(item.observed_at_ms)
         .bind(item.lease.sweep().as_str())
+        .bind(encode_scope(item.lease.scope())?)
         .execute(&mut **tx)
         .await?;
     Ok(())
@@ -118,6 +136,7 @@ async fn load(
         .bind(sources)
         .bind(page.observed_at_ms)
         .bind(page.lease.sweep().as_str())
+        .bind(encode_scope(page.lease.scope())?)
         .fetch(&mut **tx);
     while let Some(row) = rows.try_next().await? {
         compare(&row, &page.tags, compared)?;

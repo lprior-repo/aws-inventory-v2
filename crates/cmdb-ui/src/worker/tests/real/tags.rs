@@ -210,6 +210,8 @@ fn given_complete_tags_when_later_observation_fails_then_real_worker_exposes_ret
                 coverage: TagCoverage::Complete,
                 observed_at_ms: 1,
                 last_complete_at_ms: Some(1),
+                sweep_id: "initial".into(),
+                scope_key: None,
             })
         );
         fixture
@@ -239,6 +241,8 @@ fn given_complete_tags_when_later_observation_fails_then_real_worker_exposes_ret
                 coverage: TagCoverage::Failed,
                 observed_at_ms: 2,
                 last_complete_at_ms: Some(1),
+                sweep_id: "failed".into(),
+                scope_key: None,
             })
         );
         assert!(!retained.tags_truncated);

@@ -1021,6 +1021,9 @@ mod tests {
                 coverage: inventory_core::inventory::TagCoverage::Complete,
                 observed_at_ms: 0,
                 last_complete_at_ms: None,
+                sweep_id: "ui-fixture".into(),
+                scope_key: Some(inventory_core::inventory::page_charge::encode_scope_key(&ui_fixture_scope())
+                    .expect("fixture scope")),
             }),
             ..row.clone()
         };

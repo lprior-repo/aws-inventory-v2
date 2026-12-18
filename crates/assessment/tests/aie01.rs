@@ -58,14 +58,15 @@ fn source<'a>(
     coverage: FieldCoverage,
     observed_at_ms: i64,
 ) -> SubjectFieldSource<'a> {
-    SubjectFieldSource {
-        resource: key,
-        field: FieldIdentity::Tags,
-        scope,
-        coverage,
+    let stored = inventory_read::model::StoredTagObservation {
+        coverage: observation.coverage(),
         observed_at_ms,
-        observation,
-    }
+        last_complete_at_ms: (coverage == FieldCoverage::Complete).then_some(observed_at_ms),
+        sweep_id: "sweep-1".to_owned(),
+        scope_key: inventory_core::inventory::page_charge::encode_scope_key(scope).ok(),
+    };
+    SubjectFieldSource::from_stored(key, scope, observation, &stored)
+        .expect("stored tag evidence")
 }
 
 fn scope_source<'a>(
@@ -74,7 +75,16 @@ fn scope_source<'a>(
     observed_at_ms: i64,
     last_complete_at_ms: Option<i64>,
 ) -> ScopeCoverageSource<'a> {
-    ScopeCoverageSource::new(scope, outcome, observed_at_ms, last_complete_at_ms)
+    ScopeCoverageSource::new(scope, outcome, "sweep-1", observed_at_ms, last_complete_at_ms)
+        .expect("scope evidence")
+}
+
+fn scope_source_with_sweep<'a>(
+    scope: &'a ScopeKey,
+    outcome: ScopeOutcome,
+    sweep_id: &'a str,
+) -> ScopeCoverageSource<'a> {
+    ScopeCoverageSource::new(scope, outcome, sweep_id, 9_900, Some(9_900))
         .expect("scope evidence")
 }
 
@@ -140,6 +150,79 @@ fn complete_empty_tags_require_deployed_identity_exact_fresh_field_and_scope_the
 
     let recovered = evaluate(input(&key, &operation, &empty, Some(&accepted_authority)), &complete_scope);
     assert_eq!(status(&recovered, &key), Some((FindingStatus::SelectedEligible, FindingReason::None)));
+}
+
+#[test]
+fn absent_field_and_scope_provenance_fail_closed_and_recover_with_a_matching_sweep() {
+    let key = resource("i-1234567890abcdef0");
+    let operation = scope();
+    let empty = tags(&key, TagCoverage::Complete);
+    let deployed = deployment(&key, EstateDisposition::Deployed);
+    let complete = [ScopeEvidence { scope: &operation, outcome: ScopeOutcome::Complete }];
+    let stored = inventory_read::model::StoredTagObservation {
+        coverage: TagCoverage::Complete,
+        observed_at_ms: 9_900,
+        last_complete_at_ms: Some(9_900),
+        sweep_id: String::new(),
+        scope_key: None,
+    };
+    let unbound_field = SubjectFieldSource::from_stored(&key, &operation, &empty, &stored)
+        .expect("unbound metadata still creates a conservative evidence object");
+    let unbound_fields = [unbound_field];
+    let unbound_scope = scope_source_with_sweep(&operation, ScopeOutcome::Complete, "sweep-a");
+    let unbound_authority = AbsenceEvidence {
+        resource: &key,
+        deployment: Some(&deployed),
+        field_sources: &unbound_fields,
+        scope_source: Some(&unbound_scope),
+    };
+    let unbound_plan = evaluate(input(&key, &operation, &empty, Some(&unbound_authority)), &complete);
+    assert_eq!(status(&unbound_plan, &key), Some((FindingStatus::Unknown, FindingReason::Deployment(AbsenceReason::UnboundObservation))));
+    let bound = inventory_read::model::StoredTagObservation {
+        sweep_id: "sweep-a".into(),
+        scope_key: inventory_core::inventory::page_charge::encode_scope_key(&operation).ok(),
+        ..stored
+    };
+    let field = SubjectFieldSource::from_stored(&key, &operation, &empty, &bound)
+        .expect("valid source provenance");
+    let fields = [field];
+    let wrong_scope = scope_source_with_sweep(&operation, ScopeOutcome::Complete, "sweep-b");
+    let wrong_authority = AbsenceEvidence {
+        resource: &key,
+        deployment: Some(&deployed),
+        field_sources: &fields,
+        scope_source: Some(&wrong_scope),
+    };
+    let denied = evaluate(input(&key, &operation, &empty, Some(&wrong_authority)), &complete);
+    assert_eq!(status(&denied, &key), Some((FindingStatus::Unknown, FindingReason::Deployment(AbsenceReason::SweepMismatch))));
+    let matching_scope = scope_source_with_sweep(&operation, ScopeOutcome::Complete, "sweep-a");
+    let accepted = AbsenceEvidence { scope_source: Some(&matching_scope), ..wrong_authority };
+    let recovered = evaluate(input(&key, &operation, &empty, Some(&accepted)), &complete);
+    assert_eq!(status(&recovered, &key), Some((FindingStatus::SelectedEligible, FindingReason::None)));
+
+    let other_scope = ScopeKey::new(
+        key.account.clone(),
+        key.region.clone(),
+        ServiceId::parse("ec2").expect("service"),
+        OperationId::parse("DescribeVolumes").expect("operation"),
+        None,
+    ).expect("other scope");
+    let wrong_scope_bytes = inventory_core::inventory::page_charge::encode_scope_key(&other_scope)
+        .expect("other scope encoding");
+    let wrong_binding = inventory_read::model::StoredTagObservation {
+        scope_key: Some(wrong_scope_bytes),
+        ..bound
+    };
+    let wrong_binding_field = SubjectFieldSource::from_stored(&key, &operation, &empty, &wrong_binding)
+        .expect("stored observation retains independent provenance for validation");
+    let wrong_binding_fields = [wrong_binding_field];
+    let wrong_binding_authority = AbsenceEvidence {
+        field_sources: &wrong_binding_fields,
+        scope_source: Some(&matching_scope),
+        ..accepted
+    };
+    let wrong_binding_plan = evaluate(input(&key, &operation, &empty, Some(&wrong_binding_authority)), &complete);
+    assert_eq!(status(&wrong_binding_plan, &key), Some((FindingStatus::Unknown, FindingReason::Deployment(AbsenceReason::ScopeMismatch))));
 }
 
 #[test]
@@ -218,16 +301,19 @@ fn absence_rejects_unknown_and_failed_scope_field_evidence() {
     let stale = evaluate(input(&key, &operation, &empty, Some(&stale_authority)), &complete);
     assert_eq!(status(&stale, &key), Some((FindingStatus::Unknown, FindingReason::Deployment(AbsenceReason::StaleField))));
 
-    let failed_source = SubjectFieldSource { coverage: FieldCoverage::Failed, ..fresh_source };
+    let failed_observation = tags(&key, TagCoverage::Failed);
+    let failed_source = source(&key, &operation, &failed_observation, FieldCoverage::Failed, 9_900);
     let failed_sources = [failed_source];
     let failed_authority = AbsenceEvidence { field_sources: &failed_sources, ..authority };
-    let failed_field = evaluate(input(&key, &operation, &empty, Some(&failed_authority)), &complete);
+    let failed_field = evaluate(input(&key, &operation, &failed_observation, Some(&failed_authority)), &complete);
     assert_eq!(status(&failed_field, &key), Some((FindingStatus::Unknown, FindingReason::Deployment(AbsenceReason::FailedField))));
-    let wrong_field = SubjectFieldSource { field: FieldIdentity::Named("owner"), ..fresh_source };
+
+    let mut wrong_field = fresh_source;
+    wrong_field.field = FieldIdentity::Named("owner");
     let wrong_fields = [wrong_field];
-    let mismatch_authority = AbsenceEvidence { field_sources: &wrong_fields, ..authority };
-    let mismatch = evaluate(input(&key, &operation, &empty, Some(&mismatch_authority)), &complete);
-    assert_eq!(status(&mismatch, &key), Some((FindingStatus::Unknown, FindingReason::Deployment(AbsenceReason::FieldMismatch))));
+    let wrong_field_authority = AbsenceEvidence { field_sources: &wrong_fields, ..authority };
+    let wrong_field_plan = evaluate(input(&key, &operation, &empty, Some(&wrong_field_authority)), &complete);
+    assert_eq!(status(&wrong_field_plan, &key), Some((FindingStatus::Unknown, FindingReason::Deployment(AbsenceReason::FieldMismatch))));
 }
 
 #[test]
@@ -286,7 +372,7 @@ fn absence_rejects_wrong_scope_and_subject_identity() {
         None,
     )
     .expect("other operation scope");
-    let source = SubjectFieldSource { scope: &wrong_source_scope, ..fresh_source };
+    let source = source(&key, &wrong_source_scope, &empty, FieldCoverage::Complete, 9_900);
     let wrong_scope_sources = [source];
     let wrong_scope_authority = AbsenceEvidence { field_sources: &wrong_scope_sources, ..authority };
     let wrong_scope = evaluate(input(&key, &operation, &empty, Some(&wrong_scope_authority)), &complete);
@@ -376,7 +462,20 @@ fn scope_observation_requires_fresh_complete_history() {
     let stale_plan = evaluate(input(&key, &operation, &observation, Some(&stale_authority)), &scopes);
     assert_eq!(status(&stale_plan, &key), Some((FindingStatus::Unknown, FindingReason::Deployment(AbsenceReason::StaleField))));
 
-    let invalid = ScopeCoverageSource::new(&operation, ScopeOutcome::Complete, 9_800, Some(9_900));
+    let recent_scope_stale_history = scope_source(&operation, ScopeOutcome::Complete, 9_999, Some(9_499));
+    let stale_history_authority = AbsenceEvidence {
+        scope_source: Some(&recent_scope_stale_history),
+        ..authority
+    };
+    let stale_history_plan = evaluate(
+        input(&key, &operation, &observation, Some(&stale_history_authority)),
+        &scopes,
+    );
+    assert_eq!(status(&stale_history_plan, &key), Some((FindingStatus::Unknown, FindingReason::Deployment(AbsenceReason::StaleField))));
+    let recovered_plan = evaluate(input(&key, &operation, &observation, Some(&authority)), &scopes);
+    assert_eq!(status(&recovered_plan, &key), Some((FindingStatus::SelectedEligible, FindingReason::None)));
+
+    let invalid = ScopeCoverageSource::new(&operation, ScopeOutcome::Complete, "sweep-1", 9_800, Some(9_900));
     assert_eq!(invalid, Err(AbsenceReason::InvalidTime));
     let missing_history = scope_source(&operation, ScopeOutcome::Complete, 9_900, None);
     let missing_authority = AbsenceEvidence { scope_source: Some(&missing_history), ..authority };

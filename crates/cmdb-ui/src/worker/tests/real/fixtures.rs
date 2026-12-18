@@ -239,6 +239,8 @@ impl Fixture {
                             last_complete_at_ms: (snapshot.coverage()
                                 == inventory_core::inventory::TagCoverage::Complete)
                                 .then_some(at),
+                            sweep_id: "worker-fixture".into(),
+                            scope_key: None,
                         },
                     ),
                 })

@@ -560,6 +560,8 @@ fn absence_reason_category(reason: AbsenceReason) -> ReasonCategory {
         AbsenceReason::ScopeMismatch
         | AbsenceReason::MissingScope
         | AbsenceReason::MissingScopeObservation
+        | AbsenceReason::UnboundObservation
+        | AbsenceReason::SweepMismatch
         | AbsenceReason::ConflictingScope
         | AbsenceReason::IncompleteScope(_) => ReasonCategory::Scope,
         AbsenceReason::IneligibleSubject
@@ -593,6 +595,8 @@ fn absence_reason_label(reason: AbsenceReason) -> &'static str {
         AbsenceReason::MissingFieldSource => "absence_field_source_missing",
         AbsenceReason::ConflictingFieldSources => "absence_field_source_conflict",
         AbsenceReason::FieldMismatch => "absence_field_mismatch",
+        AbsenceReason::UnboundObservation => "absence_provenance_unbound",
+        AbsenceReason::SweepMismatch => "absence_sweep_mismatch",
         AbsenceReason::UnrelatedFieldSource => "absence_field_source_unrelated",
         AbsenceReason::TooManyFieldSources => "absence_field_source_limit",
         AbsenceReason::ObservationMismatch => "absence_observation_mismatch",

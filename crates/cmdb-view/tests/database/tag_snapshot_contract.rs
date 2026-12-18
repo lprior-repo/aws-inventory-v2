@@ -65,6 +65,17 @@ fn expected(value: &str) -> Vec<ResourceTag> {
     }]
 }
 
+fn tag_scope_key() -> TestResult<Vec<u8>> {
+    let scope = ScopeKey::new(
+        AccountId::parse(ACCOUNT)?,
+        Region::parse(REGION)?,
+        ServiceId::parse("example")?,
+        OperationId::parse("ListThings")?,
+        None,
+    )?;
+    Ok(inventory_core::inventory::page_charge::encode_scope_key(&scope)?)
+}
+
 #[tokio::test]
 #[ignore = "requires INVENTORY_POSTGRES_URL"]
 async fn given_real_tag_only_commits_when_retained_reader_queries_then_opening_tags_survive_replacement_and_removal()
@@ -108,6 +119,8 @@ async fn given_real_tag_only_commits_when_retained_reader_queries_then_opening_t
                 coverage: TagCoverage::Complete,
                 observed_at_ms: 100,
                 last_complete_at_ms: Some(100),
+                sweep_id: "tag-initial".into(),
+                scope_key: Some(tag_scope_key()?),
             })
         );
         assert_eq!(new.tags, expected("new"));
@@ -117,6 +130,8 @@ async fn given_real_tag_only_commits_when_retained_reader_queries_then_opening_t
                 coverage: TagCoverage::Complete,
                 observed_at_ms: 200,
                 last_complete_at_ms: Some(200),
+                sweep_id: "tag-replace".into(),
+                scope_key: Some(tag_scope_key()?),
             })
         );
         assert!(removed.tags.is_empty());
@@ -127,6 +142,8 @@ async fn given_real_tag_only_commits_when_retained_reader_queries_then_opening_t
                 coverage: TagCoverage::Complete,
                 observed_at_ms: 300,
                 last_complete_at_ms: Some(300),
+                sweep_id: "tag-remove".into(),
+                scope_key: Some(tag_scope_key()?),
             })
         );
         assert_eq!(old.content_hash, new.content_hash);
@@ -183,7 +200,9 @@ async fn given_real_known_tags_when_failed_or_partial_snapshots_arrive_then_publ
             Some(StoredTagObservation {
                 coverage: TagCoverage::Partial,
                 observed_at_ms: 200,
-                last_complete_at_ms: Some(100)
+                last_complete_at_ms: Some(100),
+                sweep_id: "partial".into(),
+                scope_key: Some(tag_scope_key()?),
             })
         );
         commit_tags(&store, "failed", TagCoverage::Failed, vec![], 300).await?;
@@ -194,7 +213,9 @@ async fn given_real_known_tags_when_failed_or_partial_snapshots_arrive_then_publ
             Some(StoredTagObservation {
                 coverage: TagCoverage::Failed,
                 observed_at_ms: 300,
-                last_complete_at_ms: Some(100)
+                last_complete_at_ms: Some(100),
+                sweep_id: "failed".into(),
+                scope_key: Some(tag_scope_key()?),
             })
         );
         commit_tags(&store, "unobserved", TagCoverage::Unobserved, vec![], 400).await?;
@@ -212,7 +233,9 @@ async fn given_real_known_tags_when_failed_or_partial_snapshots_arrive_then_publ
             Some(StoredTagObservation {
                 coverage: TagCoverage::Unobserved,
                 observed_at_ms: 400,
-                last_complete_at_ms: Some(100)
+                last_complete_at_ms: Some(100),
+                sweep_id: "unobserved".into(),
+                scope_key: Some(tag_scope_key()?),
             })
         );
         assert_eq!(

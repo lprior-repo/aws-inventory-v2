@@ -88,7 +88,7 @@ impl Serialize for crate::StoredResource {
                 .map(|tag| (tag.key.as_str(), tag.value.as_str()))
                 .collect(),
             tags_truncated: self.tags_truncated,
-            tag_observation: self.tag_observation.map(|value| TagObservation {
+            tag_observation: self.tag_observation.as_ref().map(|value| TagObservation {
                 coverage: value.coverage.as_str(),
                 observed_at_ms: value.observed_at_ms,
                 last_complete_at_ms: value.last_complete_at_ms,

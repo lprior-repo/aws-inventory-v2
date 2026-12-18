@@ -29,6 +29,8 @@ fn status(
         coverage,
         observed_at_ms,
         last_complete_at_ms,
+        sweep_id: "consumer-fixture".into(),
+        scope_key: None,
     })
 }
 

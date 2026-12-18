@@ -1596,9 +1596,12 @@ assessment_ais15/AssessmentAis15.page-c-recovery.expect-violation.cfg	12	Invaria
 assessment_aiv25/AssessmentAiv25.edge-limit.expect-violation.cfg	12	Invariant NotReachedEdgeLimit is violated.
 assessment_aiv25/AssessmentAiv25.edge.expect-violation.cfg	12	Invariant NotReachedNodeLimit is violated.
 assessment_aie01/AssessmentAie01.adverse.expect-violation.cfg	12	Invariant NotReachedAdverse is violated.
-assessment_aie01/AssessmentAie01.happy.expect-violation.cfg	12	Invariant NotReachedHappy is violated.
 assessment_aie01/AssessmentAie01.edge.expect-violation.cfg	12	Invariant NotReachedEdge is violated.
+assessment_aie01/AssessmentAie01.happy.expect-violation.cfg	12	Invariant NotReachedHappy is violated.
+assessment_aie01/AssessmentAie01.mismatch.expect-violation.cfg	12	Invariant NotReachedMismatch is violated.
+assessment_aie01/AssessmentAie01.mismatch-recovery.expect-violation.cfg	12	Invariant NotReachedMismatchRecovery is violated.
 assessment_aie01/AssessmentAie01.recovery.expect-violation.cfg	12	Invariant NotReachedRecovery is violated.
+assessment_aie01/AssessmentAie01.unbound.expect-violation.cfg	12	Invariant NotReachedUnbound is violated.
 assessment_aiv25/AssessmentAiv25.failure.expect-violation.cfg	12	Invariant NotReachedFailure is violated.
 assessment_aiv25/AssessmentAiv25.happy.expect-violation.cfg	12	Invariant NotReachedHappy is violated.
 assessment_aiv25/AssessmentAiv25.label-limit.expect-violation.cfg	12	Invariant NotReachedLabelLimit is violated.

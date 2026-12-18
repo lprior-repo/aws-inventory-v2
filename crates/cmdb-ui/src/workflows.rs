@@ -857,6 +857,8 @@ mod tests {
                 coverage: inventory_core::inventory::TagCoverage::Complete,
                 observed_at_ms: 0,
                 last_complete_at_ms: None,
+                sweep_id: "ui-fixture".into(),
+                scope_key: None,
             }),
             tags: vec![inventory_read::model::ResourceTag {
                 key: "owner".into(),
@@ -898,6 +900,8 @@ mod tests {
                 coverage: inventory_core::inventory::TagCoverage::Complete,
                 observed_at_ms: 0,
                 last_complete_at_ms: None,
+                sweep_id: "ui-fixture".into(),
+                scope_key: None,
             }),
             tags: vec![
                 inventory_read::model::ResourceTag {
