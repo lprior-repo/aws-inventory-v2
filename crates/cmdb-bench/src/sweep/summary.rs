@@ -1,4 +1,4 @@
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 const OUTCOME: &[&str] = &[
     "resource_writes",
@@ -53,6 +53,7 @@ const MAYBE_METRICS: &[&str] = &[
 #[derive(Debug, PartialEq, Eq)]
 pub(crate) struct SweepLines {
     numbers: BTreeMap<String, Option<u64>>,
+    pub enabled_regions: BTreeSet<String>,
     pub process_metrics_available: bool,
     pub writer_synchronous_commit: Option<String>,
 }
@@ -119,9 +120,29 @@ pub(crate) fn parse(output: &str) -> Result<SweepLines, String> {
     all.extend(numbers(&metrics, METRICS, MAYBE_METRICS)?);
     Ok(SweepLines {
         numbers: all,
+        enabled_regions: enabled_regions(output)?,
         process_metrics_available,
         writer_synchronous_commit: writer_synchronous_commit(output),
     })
+}
+
+fn enabled_regions(output: &str) -> Result<BTreeSet<String>, String> {
+    let mut lines = output.lines().filter_map(|line| line.strip_prefix("enabled_regions="));
+    let value = lines.next().ok_or("enabled-region report missing")?;
+    if lines.next().is_some() {
+        return Err("enabled-region report repeated".into());
+    }
+    value.split(',').filter(|region| !region.is_empty()).try_fold(
+        BTreeSet::new(),
+        |mut regions, region| {
+            inventory_core::inventory::RegionId::parse(region)
+                .map_err(|_| format!("invalid enabled region: {region}"))?;
+            if !regions.insert(region.to_owned()) {
+                return Err(format!("repeated enabled region: {region}"));
+            }
+            Ok(regions)
+        },
+    )
 }
 
 fn writer_synchronous_commit(output: &str) -> Option<String> {
@@ -149,7 +170,7 @@ pub(super) mod tests {
                 .collect::<String>()
         };
         format!(
-            "resource_writes_scope=invocation{}\nmetrics{} process_metrics=available\n",
+            "resource_writes_scope=invocation{}\nmetrics{} process_metrics=available\nenabled_regions=us-east-1,us-west-2\n",
             fields(OUTCOME),
             fields(METRICS)
         )
@@ -158,6 +179,7 @@ pub(super) mod tests {
     fn parses_the_collectors_default_summary() -> Result<(), String> {
         let output = include_str!("../../../../tests/sweep-summary-default.txt");
         let summary = parse(output)?;
+        assert!(summary.enabled_regions.is_empty());
         assert_eq!(summary.get("rows")?, 0);
         assert_eq!(summary.get("work_remaining")?, 0);
         assert_eq!(summary.get("decode_ns")?, 0);
@@ -167,12 +189,14 @@ pub(super) mod tests {
     }
     #[test]
     fn every_required_key_is_checked() -> Result<(), String> {
-        assert_eq!(parse(&valid())?.get("rows")?, 1);
+        let output = valid();
+        assert_eq!(parse(&output)?.get("rows")?, 1);
+        assert_eq!(parse(&output)?.enabled_regions, BTreeSet::from(["us-east-1".into(), "us-west-2".into()]));
         OUTCOME
             .iter()
             .chain(METRICS)
             .try_for_each(|key| -> Result<(), String> {
-                let missing = valid().replace(&format!(" {key}=1"), "");
+                let missing = output.replace(&format!(" {key}=1"), "");
                 assert_eq!(parse(&missing).err(), Some(format!("missing key {key}")));
                 Ok(())
             })
@@ -180,6 +204,9 @@ pub(super) mod tests {
     #[test]
     fn malformed_or_repeated_lines_and_keys_are_rejected() {
         let text = valid();
+        assert!(parse(&text.replace("enabled_regions=us-east-1,us-west-2", "enabled_regions=us-east-1,us-east-1")).is_err());
+        assert!(parse(&text.replace("enabled_regions=us-east-1,us-west-2", "enabled_regions=us-east-1,bad region")).is_err());
+        assert!(parse(&text.replace("enabled_regions=us-east-1,us-west-2\n", "")).is_err());
         assert!(parse(&format!("{text}{text}")).is_err());
         assert!(parse(&text.replace(" rows=1", " rows=no")).is_err());
         assert!(parse(&text.replace(" rows=1", " rows=1 rows=2")).is_err());

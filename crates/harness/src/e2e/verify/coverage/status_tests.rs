@@ -150,6 +150,25 @@ fn given_planned_scopes_when_one_region_fails_or_is_replaced_then_none_is_verifi
         Status::Mismatch
     ));
 
+    let replacement_other_account = scope("123456789013", "us-west-2")?;
+    let mut cross_account_replacement = Evidence::default();
+    cross_account_replacement.set_obligations(ScopeObligations::from([(
+        "ec2:DescribeVpcs".into(),
+        BTreeSet::from([first.clone(), second.clone()]),
+    )]));
+    cross_account_replacement.scope_probe(first.clone(), Probe::Complete);
+    cross_account_replacement.scope_probe(replacement_other_account, Probe::Complete);
+    cross_account_replacement.observe("AWS::EC2::VPC", "ec2:DescribeVpcs");
+    assert!(cross_account_replacement.require_exact_complete().is_err());
+    assert!(matches!(
+        cross_account_replacement.status(
+            "AWS::EC2::VPC",
+            &BTreeSet::from(["ec2:DescribeVpcs".into()]),
+            Selection::default(),
+        ),
+        Status::Mismatch
+    ));
+
     let mut same_count_missing = Evidence::default();
     same_count_missing.set_obligations(ScopeObligations::from([(
         "ec2:DescribeVpcs".into(),
@@ -161,6 +180,25 @@ fn given_planned_scopes_when_one_region_fails_or_is_replaced_then_none_is_verifi
     assert!(same_count_missing.require_exact_complete().is_err());
     assert!(matches!(
         same_count_missing.status(
+            "AWS::EC2::VPC",
+            &BTreeSet::from(["ec2:DescribeVpcs".into()]),
+            Selection::default(),
+        ),
+        Status::Mismatch
+    ));
+
+    let zero_replacement = scope("123456789012", "us-east-2")?;
+    let mut same_count = Evidence::default();
+    same_count.set_obligations(ScopeObligations::from([(
+        "ec2:DescribeVpcs".into(),
+        BTreeSet::from([first.clone(), second.clone()]),
+    )]));
+    same_count.scope_probe(first.clone(), Probe::Complete);
+    same_count.scope_probe(zero_replacement, Probe::Complete);
+    same_count.observe("AWS::EC2::VPC", "ec2:DescribeVpcs");
+    assert!(same_count.require_exact_complete().is_err());
+    assert!(matches!(
+        same_count.status(
             "AWS::EC2::VPC",
             &BTreeSet::from(["ec2:DescribeVpcs".into()]),
             Selection::default(),
@@ -205,6 +243,7 @@ fn given_unobserved_or_unsupported_expected_scopes_then_status_is_not_verified()
         (Probe::Inaccessible, Status::Inaccessible),
         (Probe::Unobserved, Status::Unobserved),
         (Probe::Partial, Status::Partial),
+        (Probe::Failed("AccessDenied"), Status::Failed("AccessDenied")),
     ] {
         let mut evidence = Evidence::default();
         evidence.set_obligations(ScopeObligations::from([(

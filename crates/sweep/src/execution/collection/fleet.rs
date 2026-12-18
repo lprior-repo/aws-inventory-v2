@@ -1,5 +1,6 @@
 use super::*;
 use crate::execution::{ResumeMode, SharedSweep, SweepTarget, shared};
+use inventory_core::inventory::Region;
 
 pub(in crate::execution) async fn collect_shared(
     shared: &SharedSweep<'_, '_>,
@@ -34,14 +35,22 @@ pub(in crate::execution) async fn collect_shared(
         page_slots: Some(&shared.pages),
         progress,
     };
+    let regions = discover_target_regions(&context, target.regions).await?;
     let mut summary = seed_and_drain(
         &context,
         &sweep,
         &mut metrics,
-        discover_target_regions(&context, target.regions),
+        std::future::ready(Ok(regions.clone())),
         "region count overflow",
     )
     .await?;
+    summary.enabled_regions = regions
+        .into_iter()
+        .filter_map(|region| match region {
+            Region::Global => None,
+            Region::Regional(region) => Some(region.as_str().to_owned()),
+        })
+        .collect();
     resources.complete(&mut metrics);
     summary.metrics = metrics;
     Ok(summary)

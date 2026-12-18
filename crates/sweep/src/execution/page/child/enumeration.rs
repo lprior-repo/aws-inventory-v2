@@ -2,6 +2,32 @@ use super::*;
 use crate::input::empty_record;
 use inventory_core::record::ContentHash;
 
+pub(super) fn expected_scope_for_row(
+    context: &Context<'_, '_>,
+    child: &CallablePlan<'_>,
+    row: &RowContext<'_>,
+    branch: Option<&ExecutionBranch>,
+    discovery_digest: ContentHash,
+) -> Result<Option<ScopeKey>, SweepError> {
+    let binding_row = row.bindings();
+    let bindings = context.bindings();
+    if !eligible(bindings.parent_plan, child, &binding_row, branch)? {
+        return Ok(None);
+    }
+    let scope_kind = branch.map_or(child.scope(), |branch| branch.scope);
+    let scope_region = child_region(scope_kind, row.scope.region(), context.home);
+    let request_region = super::super::super::routing::request_region(
+        child,
+        &scope_region,
+        context.home,
+        branch.map(|branch| branch.discriminator.as_str()),
+    )?;
+    if !matches!(fields(&bindings, child, &binding_row, branch, &request_region)?, FieldResolution::Ready(_)) {
+        return Ok(None);
+    }
+    let region = child_region(scope_kind, row.scope.region(), context.home);
+    scope_for_row(context, child, row, branch, region, discovery_digest).map(Some)
+}
 pub(super) fn child_for_row(
     context: &Context<'_, '_>,
     child: &CallablePlan<'_>,

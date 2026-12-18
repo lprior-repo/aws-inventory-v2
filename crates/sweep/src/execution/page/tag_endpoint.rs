@@ -59,6 +59,7 @@ fn finish(pending: Accumulation, next: Option<cursor::Advance>) -> Result<PagePa
         references: Vec::new(),
         tags,
         children: Vec::new(),
+        expected_children: Vec::new(),
         next,
         rows: 0,
         skipped_child_requests: 0,

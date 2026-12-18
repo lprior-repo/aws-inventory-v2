@@ -446,6 +446,7 @@ struct PageParts {
     references: Vec<inventory_core::inventory::UnresolvedReference>,
     tags: Vec<inventory_core::inventory::TagObservation>,
     children: Vec<inventory_engine::inventory::WorkSpec>,
+    expected_children: Vec<ScopeKey>,
     next: Option<cursor::Advance>,
     rows: u64,
     skipped_child_requests: u64,
@@ -559,6 +560,12 @@ async fn stage_parts(
             output_shape: None,
         };
     }
+    if let Err(error) = child::reconcile_scopes(&parts.expected_children, &parts.children) {
+        return PageStage::Failure {
+            error,
+            output_shape: None,
+        };
+    }
     if context.bootstrap.config.endpoint.is_none() {
         for work in &mut parts.children {
             let scope = work.scope();
@@ -608,6 +615,7 @@ pub(super) async fn commit_stage(
             keep,
             rows,
             skipped,
+            ..
         } => {
             commit.lease = lease;
             let result = commit_page(context, *commit, keep, rows, skipped).await;
@@ -651,6 +659,13 @@ pub(super) async fn commit_stage(
             finish_error(context.store, lease, error, output_shape.as_deref()).await,
         ),
     }
+}
+
+fn reconcile_children(
+    expected: &[ScopeKey],
+    children: &[inventory_engine::inventory::WorkSpec],
+) -> Result<(), SweepError> {
+    child::reconcile_scopes(expected, children)
 }
 
 fn page_commit(lease: WorkLease, parts: PageParts, done: bool) -> Result<PageCommit, SweepError> {

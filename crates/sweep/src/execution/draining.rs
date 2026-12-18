@@ -280,9 +280,11 @@ struct Admitted {
 
 pub(super) fn add_writes(
     summary: &mut SweepSummary,
-    other: SweepSummary,
+    mut other: SweepSummary,
 ) -> Result<(), SweepError> {
-    add_resource_writes(summary, other.resource_writes)
+    add_resource_writes(summary, other.resource_writes)?;
+    summary.enabled_regions.append(&mut other.enabled_regions);
+    Ok(())
 }
 
 pub(super) fn add_resource_writes(

@@ -39,6 +39,7 @@ pub(in crate::execution::page) fn work(
         budget,
         |_, _, _| Ok(()),
     )
+    .map(|(children, _)| children)
 }
 
 pub(in crate::execution::page) fn work_with_row_children(
@@ -51,7 +52,7 @@ pub(in crate::execution::page) fn work_with_row_children(
         &DiscoveryContext,
         &mut [WorkSpec],
     ) -> Result<(), SweepError>,
-) -> Result<Vec<WorkSpec>, SweepError> {
+) -> Result<(Vec<WorkSpec>, Vec<ScopeKey>), SweepError> {
     let producer = context.consumers.stage_id(
         context.parent_plan.service_name(),
         context.parent_plan.operation_name(),
@@ -59,6 +60,7 @@ pub(in crate::execution::page) fn work_with_row_children(
     );
     let leaf = producer.is_some_and(|stage| context.consumers.consumers(stage).next().is_none());
     let mut children = Vec::new();
+    let mut expected = Vec::new();
     rows.iter().enumerate().try_for_each(|(ordinal, row)| {
         let start = children.len();
         let ancestry = batch
@@ -81,23 +83,41 @@ pub(in crate::execution::page) fn work_with_row_children(
             discovery_digest,
             producer,
         };
-        append_candidates(context, &bound, budget, &mut children)?;
+        append_candidates(context, &bound, budget, &mut children, &mut expected)?;
         let added = children
             .get_mut(start..)
             .ok_or(SweepError::Operation("child work range is absent"))?;
         observe(row, ancestry, added)
     })?;
-    Ok(children)
+    reconcile_scopes(&expected, &children)?;
+    Ok((children, expected))
 }
 
+pub(in crate::execution::page) fn reconcile_scopes(
+    expected: &[ScopeKey],
+    children: &[WorkSpec],
+) -> Result<(), SweepError> {
+    let mut expected = expected.to_vec();
+    expected.sort();
+    if expected.windows(2).any(|pair| pair[0] == pair[1]) {
+        return Err(SweepError::Operation("planned child scope identities are not unique"));
+    }
+    let mut actual = children.iter().map(|child| child.scope().clone()).collect::<Vec<_>>();
+    actual.sort();
+    if actual.windows(2).any(|pair| pair[0] == pair[1]) || actual != expected {
+        return Err(SweepError::Operation("planned child scopes differ from emitted child scopes"));
+    }
+    Ok(())
+}
 fn append_candidates(
     context: &Context<'_, '_>,
     row: &BoundRow<'_>,
     budget: &mut PageContextBudget,
     children: &mut Vec<WorkSpec>,
+    expected: &mut Vec<ScopeKey>,
 ) -> Result<(), SweepError> {
     for_each_candidate(context, row.producer, row.row.scope.branch(), |child| {
-        append_candidate(context, child, row, budget, children)
+        append_candidate(context, child, row, budget, children, expected)
     })
 }
 
@@ -149,6 +169,7 @@ fn append_candidate(
     row: &BoundRow<'_>,
     budget: &mut PageContextBudget,
     children: &mut Vec<WorkSpec>,
+    expected: &mut Vec<ScopeKey>,
 ) -> Result<(), SweepError> {
     if context.listed_versions
         && child.service_name() == "lambda"
@@ -159,8 +180,8 @@ fn append_candidate(
         return Ok(());
     }
     match child.purpose() {
-        PlanPurpose::Enumeration => append_enumeration(context, child, row, budget, children),
-        PlanPurpose::TagEndpoint(_) => append_tags(context, child, row, budget, children),
+        PlanPurpose::Enumeration => append_enumeration(context, child, row, budget, children, expected),
+        PlanPurpose::TagEndpoint(_) => append_tags(context, child, row, budget, children, expected),
         _ => Ok(()),
     }
 }
@@ -171,6 +192,7 @@ fn append_enumeration(
     row: &BoundRow<'_>,
     budget: &mut PageContextBudget,
     children: &mut Vec<WorkSpec>,
+    expected: &mut Vec<ScopeKey>,
 ) -> Result<(), SweepError> {
     for branch in child
         .branches()
@@ -178,7 +200,14 @@ fn append_enumeration(
         .map(Some)
         .chain(std::iter::once(None).filter(|_| child.branches().is_empty()))
     {
-        if let Some(work) = enumeration::child_for_row(
+        let expected_scope = enumeration::expected_scope_for_row(
+            context,
+            child,
+            &row.row,
+            branch,
+            row.discovery_digest,
+        )?;
+        let work = enumeration::child_for_row(
             context,
             child,
             &row.row,
@@ -186,7 +215,14 @@ fn append_enumeration(
             row.discovery,
             row.discovery_digest,
             budget,
-        )? {
+        )?;
+        if expected_scope.as_ref() != work.as_ref().map(WorkSpec::scope) {
+            return Err(SweepError::Operation("independent child expectation differs from emitted child"));
+        }
+        if let Some(scope) = expected_scope {
+            expected.push(scope);
+        }
+        if let Some(work) = work {
             push(children, work)?;
         }
     }
@@ -199,6 +235,7 @@ fn append_tags(
     row: &BoundRow<'_>,
     budget: &mut PageContextBudget,
     children: &mut Vec<WorkSpec>,
+    expected: &mut Vec<ScopeKey>,
 ) -> Result<(), SweepError> {
     let Some(observation) = row.observation else {
         return Ok(());
@@ -211,7 +248,7 @@ fn append_tags(
         .map(Some)
         .chain(child.branches().is_empty().then_some(None))
     {
-        append_tag_branch(context, child, row, observation, branch, budget, children)?;
+        append_tag_branch(context, child, row, observation, branch, budget, children, expected)?;
     }
     Ok(())
 }
@@ -233,6 +270,7 @@ fn append_tag_branch(
     branch: Option<&ExecutionBranch>,
     budget: &mut PageContextBudget,
     children: &mut Vec<WorkSpec>,
+    expected: &mut Vec<ScopeKey>,
 ) -> Result<(), SweepError> {
     if !selected_tag_row(context, child, row, branch)? {
         return Ok(());
@@ -241,6 +279,7 @@ fn append_tag_branch(
     if let Some(work) =
         super::super::tag_endpoint::child_work(&tag_context, row.row.row, observation, budget)?
     {
+        expected.push(work.scope().clone());
         push(children, work)?;
     }
     Ok(())

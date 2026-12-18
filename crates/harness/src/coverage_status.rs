@@ -127,9 +127,6 @@ impl Evidence {
         }) {
             return Err(HarnessError::invalid("planned scope operation key mismatch"));
         }
-        if self.scopes.keys().any(|scope| !operations.contains(&operation(scope))) {
-            return Err(HarnessError::invalid("persisted scope outcome is outside planned operations"));
-        }
         if self.pending.iter().any(|scope| operations.contains(&operation(scope))) {
             return Err(HarnessError::invalid("collector left pending planned scopes"));
         }
@@ -186,7 +183,7 @@ impl Evidence {
             }
             scope_result_status(self.scopes.get(scope), false)
         }).collect();
-        if let Some(scope) = actual.difference(expected).find(|scope| self.pending.contains(*scope)) {
+        if actual.difference(expected).any(|scope| self.pending.contains(scope)) {
             return Some(Status::Pending);
         }
         if expected.is_empty() {

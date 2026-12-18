@@ -141,14 +141,6 @@ async fn settle(
 async fn given_retry_exhaustion_across_restart_then_terminal_failure_is_durable_and_visible_to_coverage_consumer() -> TestResult {
     let fixture = Fixture::new("page-loop-retry-exhaustion-restart").await?;
     let catalog = crate::record::policy_dfgk_tests::fixture::catalog()?;
-    use inventory_core::inventory::{AccountId, OperationId, Region, ScopeKey, ServiceId};
-    let test_scope = ScopeKey::new(
-        AccountId::parse("123456789012")?,
-        Region::parse("us-east-1")?,
-        ServiceId::parse("iottwinmaker")?,
-        OperationId::parse("ListWorkspaces")?,
-        None,
-    )?;
     let resources = test_transport::Resources::new("us-east-1").await?;
     let progress = crate::control::Progress::new(None);
     let context = resources.runtime(&catalog, &fixture.store, &progress)?;
@@ -195,7 +187,6 @@ async fn given_retry_exhaustion_across_restart_then_terminal_failure_is_durable_
             .map(|scope| (scope, outcome, detail))
     }).ok_or("persisted outcome for the fixture scope is absent")?;
     assert_eq!(scope_outcome.0, fixture.scope);
-    assert_eq!(scope_outcome.0, test_scope);
     assert_eq!(scope_outcome.1, "failed");
     assert_eq!(scope_outcome.2.as_deref(), Some("scope-failure:v1:transport"));
     let oracle_dir = tempfile::tempdir()?;
@@ -216,13 +207,16 @@ async fn given_retry_exhaustion_across_restart_then_terminal_failure_is_durable_
             &oracle,
             "us-east-1",
             fixture.sweep.as_str(),
+            &std::collections::BTreeSet::from(["us-east-1".to_owned()]),
         )
         .await
         .err()
         .ok_or("consumer accepted persisted failure")?;
     assert!(error.to_string().contains("planned scope is not complete"));
     let report = std::fs::read_to_string(oracle_dir.path().join("coverage-status.report"))?;
-    assert!(report.lines().any(|line| line.contains("failed: transport")));
+    assert!(report.lines().any(|line| {
+        line == "AWS::IoTTwinMaker::Workspace\timplemented\tfailed: transport"
+    }));
     std::fs::remove_file(oracle)?;
     pool.close().await;
     store.close().await;

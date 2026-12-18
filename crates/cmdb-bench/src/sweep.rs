@@ -394,8 +394,9 @@ impl Session<'_> {
         let (cold, extras) = self.collect(database, index, "cold").await?;
         let after_cold = server::counters(connection).await?;
         let cold_database_bytes = server::database_bytes(connection).await?;
-        let (cold_sweep, cold_scope_coverage) =
-            self.verify_cold_sweep(database, Some(pristine)).await;
+        let (cold_sweep, cold_scope_coverage) = self
+            .verify_cold_sweep(database, Some(pristine), &cold.lines.enabled_regions, cold.lines.child_scope_census)
+            .await;
         let before_warm = server::counters(connection).await?;
         let (warm, _) = self.collect(database, index, "warm").await?;
         let warm_counters = server::counters(connection).await?.since(before_warm)?;
@@ -470,10 +471,12 @@ impl Session<'_> {
         &self,
         database: &TestDatabase,
         pristine: Option<e2e::verify::PristineDatabase<'_>>,
+        enabled_regions: &std::collections::BTreeSet<String>,
+        child_census: (u64, [u8; 32], [u8; 32]),
     ) -> (Result<String, String>, Result<(), String>) {
         let sweep = self.verify_sweep(database, None, pristine).await;
         let coverage = self
-            .verify_cold_scope_coverage(database, sweep.as_ref().ok().map(String::as_str))
+            .verify_cold_scope_coverage(database, sweep.as_ref().ok().map(String::as_str), enabled_regions, child_census)
             .await;
         (sweep, coverage)
     }
@@ -482,6 +485,8 @@ impl Session<'_> {
         &self,
         database: &TestDatabase,
         cold_sweep: Option<&str>,
+        enabled_regions: &std::collections::BTreeSet<String>,
+        child_census: (u64, [u8; 32], [u8; 32]),
     ) -> Result<(), String> {
         if self.args.profile != args::Profile::Full || !self.args.services.is_empty() {
             return Ok(());
@@ -489,11 +494,15 @@ impl Session<'_> {
         let sweep = cold_sweep.ok_or("cold sweep evidence could not be verified")?;
         self.coverage
             .verify_scope_coverage_for_sweep(
-                database.url(),
-                self.work,
-                &self.work.join("oracle.tsv"),
-                "us-east-1",
-                sweep,
+                e2e::verify::SweepCoverageInput {
+                    database: database.url(),
+                    work: self.work,
+                    oracle: &self.work.join("oracle.tsv"),
+                    home_region: "us-east-1",
+                    sweep,
+                    enabled_regions,
+                    reported_child_census: child_census,
+                },
             )
             .await
             .map_err(text)

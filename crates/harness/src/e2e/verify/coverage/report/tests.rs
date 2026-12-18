@@ -1,7 +1,8 @@
 use super::*;
 use crate::e2e::verify::coverage_status::{Evidence, Plans, Probe, ScopeObligations, Status};
 use inventory_core::inventory::{AccountId, OperationId, Region, ScopeKey, ServiceId};
-use std::collections::{BTreeMap, BTreeSet};
+use std::{collections::{BTreeMap, BTreeSet}, path::Path};
+use crate::e2e::verify::coverage_status::publish;
 
 type TestResult = Result<(), Box<dyn std::error::Error>>;
 
@@ -128,6 +129,10 @@ fn given_same_count_missing_zero_result_scope_then_consumer_rejects_it() -> Test
     Ok(())
 }
 
+fn read_text(path: &Path) -> Result<String, Box<dyn std::error::Error>> {
+    Ok(std::fs::read_to_string(path)?)
+}
+
 fn operation_scope(
     account: &str,
     region: &str,
@@ -162,7 +167,7 @@ fn given_unseeded_callable_operation_when_seeded_scope_is_complete_then_strict_r
     let root = tempfile::tempdir()?;
     let report = root.path().join("coverage-status.report");
     publish(&report, &plans, &evidence, Selection::default())?;
-    let rendered = std::fs::read_to_string(&report)?;
+    let rendered = read_text(&report)?;
     assert!(rendered.contains("AWS::S3::Bucket\timplemented\tmissing scope"));
     let error = super::super::super::coverage_status::publish_strict(
         &report, &plans, &evidence, Selection::default(),

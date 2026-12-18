@@ -115,28 +115,74 @@ fn scope_coverage() -> Coverage {
 fn given_unseeded_catalog_operation_when_strict_coverage_is_checked_then_its_missing_scope_rejects_the_report()
 -> TestResult {
     let coverage = scope_coverage();
-    let global_scope = super::make_scope(
-        &ScopePlan {
-            service: "ec2".into(),
-            operation: "ListVpcs".into(),
-            scope: PlanScope::Account,
-            branch: None,
-        },
-        "123456789012",
-        "global",
-    )?;
     let expected = oracle_keys(
         "resource\tAWS::EC2::VPC\t123456789012\tus-east-1\teast\n",
     )?;
     let selection = super::super::coverage_status::Selection::default();
     let contexts = BTreeSet::from([
+        ("123456789012".into(), "global".into()),
         ("123456789012".into(), "us-east-1".into()),
-        ("123456789012".into(), "us-west-2".into()),
     ]);
-    let obligations = coverage.scope_obligations(&expected, selection, "us-east-1", &contexts)?;
+    let enabled_regions = BTreeSet::from(["us-east-1".into(), "us-west-2".into()]);
+    let account_coverage = Coverage {
+        callable: Plans::from([("AWS::Test::Global".into(), BTreeSet::from(["ec2:ListVpcs".into()]))]),
+        scope_plans: BTreeMap::from([("ec2:ListVpcs".into(), vec![ScopePlan {
+            service: "ec2".into(),
+            operation: "ListVpcs".into(),
+            scope: PlanScope::Account,
+            branch: None,
+        }])]),
+        deferred: BTreeMap::new(),
+        steps: BTreeMap::new(),
+    };
+    let account_enabled = BTreeSet::new();
+    let account_expected = oracle_keys(
+        "resource\tAWS::Test::Global\t123456789012\tglobal\tresource\n",
+    )?;
+    let account_obligations = account_coverage.scope_obligations(
+        &account_expected, selection, "us-east-1", &contexts, &account_enabled,
+    )?;
+    let global_scopes = account_obligations
+        .get("ec2:ListVpcs")
+        .ok_or("account operation has no obligations")?;
+    assert_eq!(global_scopes.len(), 1);
+    assert_eq!(
+        global_scopes.iter().next().map(ScopeKey::region).map(Region::as_str),
+        Some("global")
+    );
+    let obligations = coverage.scope_obligations(&expected, selection, "us-east-1", &contexts, &enabled_regions)?;
+    assert_eq!(obligations["s3:ListBuckets"].len(), 2);
+    let observed_only = BTreeSet::from(["us-east-1".into()]);
+    let observed_obligations = coverage.scope_obligations(
+        &expected, selection, "us-east-1", &contexts, &observed_only,
+    )?;
+    assert_eq!(observed_obligations["s3:ListBuckets"].len(), 1);
     let mut evidence = super::super::coverage_status::Evidence::default();
     evidence.set_obligations(obligations.clone());
-    evidence.scope_probe(global_scope, super::super::coverage_status::Probe::Complete);
+    let zero_result_scope = obligations
+        .get("s3:ListBuckets")
+        .and_then(|scopes| scopes.iter().next())
+        .cloned()
+        .ok_or("zero-result operation has no scope obligation")?;
+    let mut missing = super::super::coverage_status::Evidence::default();
+    missing.set_obligations(obligations.clone());
+    missing.scope_probe(
+        zero_result_scope.clone(),
+        super::super::coverage_status::Probe::Complete,
+    );
+    let remaining: BTreeSet<_> = obligations["s3:ListBuckets"]
+        .difference(&BTreeSet::from([zero_result_scope]))
+        .cloned()
+        .collect();
+    assert_eq!(remaining.len(), 1);
+    assert!(missing.require_exact_complete().is_err());
+    assert_eq!(
+        missing.scope_status(
+            &obligations["s3:ListBuckets"],
+            &BTreeSet::from(["s3:ListBuckets".into()]),
+        ),
+        Some(super::super::coverage_status::Status::Missing)
+    );
     let seeded_scopes = obligations
         .get("ec2:DescribeVpcs")
         .ok_or("seeded operation has no scope obligation")?;
@@ -152,6 +198,50 @@ fn given_unseeded_catalog_operation_when_strict_coverage_is_checked_then_its_mis
         .get("s3:ListBuckets")
         .ok_or("unseeded operation has no scope obligation")?;
     assert_eq!(unseeded_scopes.len(), 2);
+    let first_unseeded = ScopeKey::new(
+        AccountId::parse("123456789012")?,
+        Region::parse("us-east-1")?,
+        ServiceId::parse("s3")?,
+        OperationId::parse("ListBuckets")?,
+        None,
+    )?;
+    let expected_unseeded = BTreeSet::from([
+        first_unseeded.clone(),
+        ScopeKey::new(
+            AccountId::parse("123456789012")?,
+            Region::parse("us-west-2")?,
+            ServiceId::parse("s3")?,
+            OperationId::parse("ListBuckets")?,
+            None,
+        )?,
+    ]);
+    let mut replaced = super::super::coverage_status::Evidence::default();
+    replaced.set_obligations(super::super::coverage_status::ScopeObligations::from([(
+        "s3:ListBuckets".into(), expected_unseeded,
+    )]));
+    replaced.scope_probe(
+        first_unseeded,
+        super::super::coverage_status::Probe::Complete,
+    );
+    replaced.scope_probe(
+        ScopeKey::new(
+            AccountId::parse("123456789013")?,
+            Region::parse("us-west-2")?,
+            ServiceId::parse("s3")?,
+            OperationId::parse("ListBuckets")?,
+            None,
+        )?,
+        super::super::coverage_status::Probe::Complete,
+    );
+    replaced.observe("AWS::S3::Bucket", "s3:ListBuckets");
+    assert!(replaced.require_exact_complete().is_err());
+    assert!(matches!(
+        replaced.scope_status(
+            &obligations["s3:ListBuckets"],
+            &BTreeSet::from(["s3:ListBuckets".into()]),
+        ),
+        super::super::coverage_status::Status::Mismatch
+    ));
 
     let work = tempfile::tempdir()?;
     let report = work.path().join("strict.report");
@@ -165,7 +255,9 @@ fn given_unseeded_catalog_operation_when_strict_coverage_is_checked_then_its_mis
     )
     .err()
     .ok_or("strict report accepted an unseeded missing catalog scope")?;
-    assert!(error.to_string().contains("planned scope is not complete"));
+    assert!(error
+        .to_string()
+        .contains("persisted scope outcomes omit planned operations"));
     Ok(())
 }
 

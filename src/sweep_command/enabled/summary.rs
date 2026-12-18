@@ -36,6 +36,7 @@ fn write_summary(
         summary.work_remaining
     )?;
     write_metrics(output, &summary.metrics)?;
+    writeln!(output, "enabled_regions={}", summary.enabled_regions.iter().cloned().collect::<Vec<_>>().join(","))?;
     if summary.metrics.unavailable_root_scopes != 0 {
         writeln!(
             output,

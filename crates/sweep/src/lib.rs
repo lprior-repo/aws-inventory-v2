@@ -89,6 +89,7 @@ pub struct ScopeOutcomes {
     pub unobserved: u64,
 }
 
+
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct SweepSummary {
     pub resource_writes: u64,
@@ -97,6 +98,7 @@ pub struct SweepSummary {
     pub outcomes: ScopeOutcomes,
     pub graph_pending: u64,
     pub work_remaining: u64,
+    pub enabled_regions: std::collections::BTreeSet<String>,
     pub metrics: SweepMetrics,
     /// Observed throttling thresholds; an AWS 429 does not reveal the quota.
     pub aws_limits: Vec<inventory_engine::limiter::BucketLimit>,
