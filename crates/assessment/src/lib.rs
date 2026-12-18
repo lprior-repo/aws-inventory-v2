@@ -84,6 +84,7 @@ pub mod report {
     pub mod csv;
     pub mod delivery {
         pub mod bounds;
+        pub mod path;
     }
     pub mod json;
     pub mod parquet;

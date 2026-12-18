@@ -490,6 +490,10 @@ assessment_air19/DeliveryBounds.edge.expect-violation.cfg	12	Invariant NotReache
 assessment_air19/DeliveryBounds.fileLimit.expect-violation.cfg	12	Invariant NotReachedFileLimit is violated.
 assessment_air19/DeliveryBounds.streamFailure.expect-violation.cfg	12	Invariant NotReachedStreamFailure is violated.
 assessment_air19/DeliveryBounds.streamRecovery.expect-violation.cfg	12	Invariant NotReachedRecoveredStreamFailure is violated.
+assessment_air20/AssessmentAir20.edge.expect-violation.cfg	12	Invariant NotReachedEdge is violated.
+assessment_air20/AssessmentAir20.failure.expect-violation.cfg	12	Invariant NotReachedFailure is violated.
+assessment_air20/AssessmentAir20.happy.expect-violation.cfg	12	Invariant NotReachedHappy is violated.
+assessment_air20/AssessmentAir20.traversal-after-directory.expect-violation.cfg	12	Invariant NotReachedTraversalAfterDirectory is violated.
 assessment_aii03/AssessmentAii03.edge.expect-violation.cfg	12	Invariant NotReachedEdge is violated.
 assessment_aii03/AssessmentAii03.failure.expect-violation.cfg	12	Invariant NotReachedFailure is violated.
 assessment_aii03/AssessmentAii03.happy.expect-violation.cfg	12	Invariant NotReachedHappy is violated.
