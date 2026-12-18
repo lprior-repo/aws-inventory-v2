@@ -12,20 +12,23 @@ pub const MAX_CE_METRICS_PER_GROUP: usize = 16;
 pub const MAX_CE_AMOUNT_BYTES: usize = 128;
 
 #[cfg_attr(inventory_verus, verus_verify)]
+#[cfg_attr(flux, flux::refined_by(status: int))]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum CoverageStatus {
+    #[cfg_attr(flux, flux::variant(CoverageStatus[0]))]
     ResponseComplete,
+    #[cfg_attr(flux, flux::variant(CoverageStatus[1]))]
     Partial,
+    #[cfg_attr(flux, flux::variant(CoverageStatus[2]))]
     ObservedEmpty,
 }
-
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures
     (result == CoverageStatus::Partial) == has_next_page,
     (result == CoverageStatus::ObservedEmpty) == (!has_next_page && points_empty),
     (result == CoverageStatus::ResponseComplete) == (!has_next_page && !points_empty),
 ))]
-#[cfg_attr(flux, flux::sig(fn(has_next_page: bool, points_empty: bool) -> CoverageStatus))]
+#[cfg_attr(flux, flux::sig(fn(has_next_page: bool, points_empty: bool) -> CoverageStatus[if has_next_page { 1 } else if points_empty { 2 } else { 0 }]))]
 pub(crate) const fn coverage_status(has_next_page: bool, points_empty: bool) -> CoverageStatus {
     if has_next_page {
         CoverageStatus::Partial
@@ -34,15 +37,6 @@ pub(crate) const fn coverage_status(has_next_page: bool, points_empty: bool) -> 
     } else {
         CoverageStatus::ResponseComplete
     }
-}
-#[cfg_attr(inventory_verus, verus_verify)]
-#[cfg_attr(inventory_verus, verus_spec(result => ensures result == (periods <= 12 && groups <= 16 && dimensions <= 5 && metrics <= 16),))]
-#[cfg_attr(flux, flux::sig(fn(periods: usize, groups: usize, dimensions: usize, metrics: usize) -> bool[periods <= 12 && groups <= 16 && dimensions <= 5 && metrics <= 16]))]
-pub const fn shape_within_limits(periods: usize, groups: usize, dimensions: usize, metrics: usize) -> bool {
-    period_count_within_limit(periods)
-        && group_count_within_limit(groups)
-        && dimension_count_within_limit(dimensions)
-        && metric_count_within_limit(metrics)
 }
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures result == (count <= 12),))]
