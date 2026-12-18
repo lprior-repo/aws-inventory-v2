@@ -98,8 +98,7 @@ impl Observed {
             .flat_map(|(scope, pages)| (0..*pages).map(move |page| format!("{scope}|{page}")))
             .collect::<BTreeSet<_>>();
         assert_eq!(self.children, expected_calls);
-        assert_eq!(self        .children
-        .len(), 13);
+        assert_eq!(self.children.len(), 13);
         Ok(())
     }
 }
@@ -260,25 +259,34 @@ fn field_name(
 }
 
 fn child_vpc_source_field(
-    catalog: &RuntimeCatalog<'_>,
+    parent: &CallablePlan<'_>,
     child: &CallablePlan<'_>,
 ) -> TestResult<inventory_core::record::FieldId> {
     let binding = child.bindings().first().ok_or("child VpcId binding absent")?;
-    if field_name(catalog, binding.path.first().copied())? != "VpcId" {
-        return Err("child binding target is not VpcId".into());
-    }
     let BindingSource::Operation { service, operation, path } = &binding.source else {
         return Err("child VpcId binding is not operation-sourced".into());
     };
     if service.as_ref() != "ec2" || operation.as_ref() != ROOT {
         return Err("child VpcId source operation does not match DescribeVpcs".into());
     }
-    if field_name(catalog, path.first().copied())? != "VpcId" {
-        return Err("child VpcId source path is not VpcId".into());
-    }
-    let [field] = path.as_ref() else {
+    let [target] = binding.path.as_ref() else {
+        return Err("child VpcId binding target is not one field".into());
+    };
+    let [source] = path.as_ref() else {
         return Err("child VpcId source path is not one field".into());
     };
+    if target != source {
+        return Err("child VpcId binding target differs from its source field".into());
+    }
+    let [selected] = parent.context_projection().selected.as_ref() else {
+        return Err("DescribeVpcs selected VpcId path absent or ambiguous".into());
+    };
+    let [field] = selected.as_ref() else {
+        return Err("DescribeVpcs selected VpcId path is not one field".into());
+    };
+    if binding.path.as_ref() != [*field] || path.as_ref() != [*field] {
+        return Err("child VpcId binding does not match the DescribeVpcs selected VpcId".into());
+    }
     Ok(*field)
 }
 
@@ -305,19 +313,15 @@ fn assert_bound_vpc_request(
     request: &Record,
     expected: &str,
 ) -> TestResult {
-    let path = plan
-        .bindings()
-        .first()
-        .map(|binding| binding.path.as_ref())
-        .ok_or("child VpcId binding absent")?;
-    let [field] = path else {
+    let binding = plan.bindings().first().ok_or("child VpcId binding absent")?;
+    let [field] = binding.path.as_ref() else {
         return Err("child VpcId binding path is not one field".into());
     };
-    let binding = request
+    let value = request
         .root()
         .get_field(*field)?
         .ok_or("selected child VpcId binding absent")?;
-    let inventory_core::record::ValueRef::Text(actual) = binding else {
+    let inventory_core::record::ValueRef::Text(actual) = value else {
         return Err("selected child VpcId binding is not text".into());
     };
     assert_eq!(actual, expected);
@@ -351,7 +355,6 @@ fn expected_child_contexts(
     let first_request = planned_request(&base, plan, &first_cursor)?;
     let page_one = fixture_root_page(region_name, false);
     let page_two = fixture_root_page(region_name, true);
-    let id_path = child_vpc_source_field(plan.catalog(), child)?;
     let fields = crate::sdk_test_support::production_fields()?;
     let first_response = crate::sdk_test_support::record_from_json(&fields, &page_one)?;
     let advance = cursor::Cursor::decode(None)?
@@ -364,8 +367,22 @@ fn expected_child_contexts(
         .ok_or("DescribeVpcs fixture continuation absent")?;
     let second_cursor = cursor::Cursor::decode(Some(advance.cursor.as_bytes()))?;
     let second_request = planned_request(&base, plan, &second_cursor)?;
-    let first = expected_page_contexts(plan, region_name, &fields, &page_one, &first_request)?;
-    let second = expected_page_contexts(plan, region_name, &fields, &page_two, &second_request)?;
+    let first = expected_page_contexts(
+        plan,
+        child,
+        region_name,
+        &fields,
+        &page_one,
+        &first_request,
+    )?;
+    let second = expected_page_contexts(
+        plan,
+        child,
+        region_name,
+        &fields,
+        &page_two,
+        &second_request,
+    )?;
     let mut expected = first;
     for (key, contexts) in second {
         expected.entry(key).or_default().extend(contexts);
@@ -375,6 +392,7 @@ fn expected_child_contexts(
 
 fn expected_page_contexts(
     plan: &CallablePlan<'_>,
+    child: &CallablePlan<'_>,
     region_name: &str,
     fields: &catalog_tool::smithy::Registry,
     body: &Json,
@@ -390,12 +408,18 @@ fn expected_page_contexts(
     if rows.len() != raw_rows.len() {
         return Err("VPC fixture rows were not preserved by item selection".into());
     }
-    let ItemPlan::Path(_) = plan.items() else {
+    let id_path = child_vpc_source_field(plan, child)?;
+    if fields.name(id_path) != Some("VpcId") {
+        return Err("DescribeVpcs selected child source is not VpcId".into());
+    }
+    let ItemPlan::Path(path) = plan.items() else {
         return Err("DescribeVpcs fixture requires an item path".into());
     };
-    let id_path = identity_field(plan)?;
-    if fields.name(id_path) != Some("VpcId") {
-        return Err("DescribeVpcs identity field is not VpcId".into());
+    let [item_field] = path.as_ref() else {
+        return Err("DescribeVpcs item selector is not one field".into());
+    };
+    if fields.name(*item_field) != Some("Vpcs") {
+        return Err("DescribeVpcs item selector is not Vpcs".into());
     }
     let service = ServiceId::parse("ec2")?;
     let operation = OperationId::parse(ROOT)?;
@@ -405,15 +429,15 @@ fn expected_page_contexts(
             return Err("valid VPC fixture omitted its required modeled identity".into());
         };
         assert!(raw.get("CidrBlock").is_none(), "sparse VPC fixture unexpectedly included optional context");
-        let ValueRef::Text(id) = row
+        let binding_value = row
             .root()
             .get_field(id_path)?
-            .ok_or("selected VPC id absent")?
-        else {
-            return Err("fixture VPC row omitted its selected identity".into());
+            .ok_or("selected child VpcId source field absent")?;
+        let ValueRef::Text(id) = binding_value else {
+            return Err("selected child VpcId source field is not text".into());
         };
         if id != vpc {
-            return Err("fixture VPC identity differs from its selected record".into());
+            return Err("fixture VPC identity differs from its selected child binding".into());
         }
         let frame = DiscoveryFrame::project(
             service.clone(),
