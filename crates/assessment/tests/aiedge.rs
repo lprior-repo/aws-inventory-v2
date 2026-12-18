@@ -424,12 +424,14 @@ fn canonical_graph_preserves_ambiguous_incidence_without_inventing_candidates(
     let source_assessment = index.assess(source)?;
     let source_claim = source_assessment.forward.first().ok_or("missing source claim")?;
     assert_eq!(source_assessment.ambiguous_claims, 1);
-    assert_eq!(source_assessment.reference_state, ReferenceState::Ambiguous);
+    assert_eq!(source_assessment.reference_state, ReferenceState::UnverifiedClaim);
+    assert_eq!(source_assessment.decision, NeighborhoodDecision::ReferenceClaimsObserved);
     assert_complete_native_scope(&source_assessment, &observed);
     assert!(matches!(
         source_claim.claimed_resolution(),
         Resolution::Ambiguous(candidates)
-            if candidates.as_ref() == &[first, omitted][..]
+            if source_claim.resolution() == ResolutionStatus::VerifiedAmbiguous
+                && candidates.as_ref() == &[first, omitted][..]
     ));
 
     let candidate_assessment = index.assess(first)?;
