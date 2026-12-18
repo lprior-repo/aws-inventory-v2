@@ -220,17 +220,20 @@ pub enum SharedCostError {
     }, SharedCostError>[ok]))]
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures
-    result.is_ok() && evidence.scope.is_some()
+    evidence.scope.is_some()
         && evidence.scope->Some_0.matches_projection(line)
-        && result->Ok_0.evidence_state == OwnershipEvidenceState::Shared
-        ==> result->Ok_0.disposition == CostDisposition::Shared
+        && evidence.marker == OwnershipMarker::Shared
+        ==> result.is_ok()
+            && result->Ok_0.evidence_state == OwnershipEvidenceState::Shared
+            && result->Ok_0.disposition == CostDisposition::Shared
             && result->Ok_0.shared_amount == line.normalized().amount()
             && result->Ok_0.allocated_amount == Money::new(0, line.normalized().amount().currency())
             && result->Ok_0.unallocated_amount == Money::new(0, line.normalized().amount().currency()),
-    result.is_ok() && evidence.scope.is_some()
+    evidence.scope.is_some()
         && evidence.scope->Some_0.matches_identity_projection(line)
         && !evidence.scope->Some_0.matches_projection(line)
-        ==> result->Ok_0.evidence_state == OwnershipEvidenceState::Unavailable
+        ==> result.is_ok()
+            && result->Ok_0.evidence_state == OwnershipEvidenceState::Unavailable
             && result->Ok_0.disposition == CostDisposition::Unallocated
             && result->Ok_0.shared_amount == Money::new(0, line.normalized().amount().currency())
             && result->Ok_0.allocated_amount == Money::new(0, line.normalized().amount().currency())

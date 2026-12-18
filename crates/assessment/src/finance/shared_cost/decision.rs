@@ -19,6 +19,12 @@ pub(super) enum EvidenceKind {
     (evidence == EvidenceKind::Partial || evidence == EvidenceKind::PeriodMismatch
         || evidence == EvidenceKind::Unverified)
         ==> result == CostDisposition::Unallocated,
+    (result == CostDisposition::Shared) ==> evidence == EvidenceKind::Shared,
+    (result == CostDisposition::Allocated) ==> evidence == EvidenceKind::Exclusive,
+    (result == CostDisposition::Unallocated)
+        ==> evidence == EvidenceKind::Partial
+            || evidence == EvidenceKind::PeriodMismatch
+            || evidence == EvidenceKind::Unverified,
 ))]
 pub(super) fn classify(evidence: EvidenceKind) -> CostDisposition {
     match evidence {
