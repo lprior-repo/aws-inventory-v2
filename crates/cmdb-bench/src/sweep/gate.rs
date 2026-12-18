@@ -45,7 +45,12 @@ mod tests {
             .replace("work_remaining=1", "work_remaining=0");
         let good = parse(&text)?;
         check(&good, 11_999, Some(24_510))?;
-        for (elapsed, count) in [(12_000, Some(24_510)), (11_000, Some(24_509)), (1, None)] {
+        for (elapsed, count) in [
+            (0, Some(24_510)),
+            (12_000, Some(24_510)),
+            (11_000, Some(24_509)),
+            (1, None),
+        ] {
             assert!(check(&good, elapsed, count).is_err());
         }
         for key in [
