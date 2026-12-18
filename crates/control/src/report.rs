@@ -47,45 +47,17 @@ pub struct Report {
 
 impl Report {
     pub fn encode(value: &impl serde::Serialize, maximum: u32) -> Result<Self> {
-        let maximum = usize::try_from(maximum).map_err(|_| Error::ReportLimit)?;
-        let mut writer = BoundedWriter {
-            bytes: Vec::new(),
-            maximum,
-            exceeded: false,
-        };
-        let encoded = ciborium::ser::into_writer(value, &mut writer);
-        if writer.exceeded {
-            return Err(Error::ReportLimit);
-        }
-        let sha256 = Sha256::digest(&writer.bytes).into();
-        match encoded {
-            Ok(()) => Ok(Self {
-                bytes: writer.bytes,
-                sha256,
-                format: ReportFormat::Cbor,
-            }),
-            Err(CborError::Io(error)) => Err(Error::Io(error)),
-            Err(CborError::Value(message)) => Err(Error::Cbor(message)),
-        }
+        let mut writer = BoundedWriter::new(maximum)?;
+        let encoded = ciborium::ser::into_writer(value, &mut writer).map_err(|error| match error {
+            CborError::Io(error) => Error::Io(error),
+            CborError::Value(message) => Error::Cbor(message),
+        });
+        writer.finish(ReportFormat::Cbor, encoded)
     }
     pub fn encode_json(value: &impl serde::Serialize, maximum: u32) -> Result<Self> {
-        let maximum = usize::try_from(maximum).map_err(|_| Error::ReportLimit)?;
-        let mut writer = BoundedWriter {
-            bytes: Vec::new(),
-            maximum,
-            exceeded: false,
-        };
-        let encoded = serde_json::to_writer(&mut writer, value);
-        if writer.exceeded {
-            return Err(Error::ReportLimit);
-        }
-        encoded?;
-        let sha256 = Sha256::digest(&writer.bytes).into();
-        Ok(Self {
-            bytes: writer.bytes,
-            sha256,
-            format: ReportFormat::Json,
-        })
+        let mut writer = BoundedWriter::new(maximum)?;
+        let encoded = serde_json::to_writer(&mut writer, value).map_err(Error::from);
+        writer.finish(ReportFormat::Json, encoded)
     }
     pub fn bytes(&self) -> &[u8] {
         &self.bytes
@@ -105,6 +77,28 @@ struct BoundedWriter {
     bytes: Vec<u8>,
     maximum: usize,
     exceeded: bool,
+}
+
+impl BoundedWriter {
+    fn new(maximum: u32) -> Result<Self> {
+        Ok(Self {
+            bytes: Vec::new(),
+            maximum: usize::try_from(maximum).map_err(|_| Error::ReportLimit)?,
+            exceeded: false,
+        })
+    }
+
+    fn finish(self, format: ReportFormat, encoded: Result<()>) -> Result<Report> {
+        if self.exceeded {
+            return Err(Error::ReportLimit);
+        }
+        encoded?;
+        Ok(Report {
+            sha256: Sha256::digest(&self.bytes).into(),
+            bytes: self.bytes,
+            format,
+        })
+    }
 }
 
 impl Write for BoundedWriter {
