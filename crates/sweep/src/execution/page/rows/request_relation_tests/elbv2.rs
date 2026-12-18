@@ -8,14 +8,17 @@ const TARGET_GROUP: &str =
 const VPC: &str = "vpc-0abc1234";
 
 fn compiled() -> Checked<consumer_fixture::Compiled> {
-    crate::consumer_fixture::compile_many_with_generated_relations(&[
-        (
-            "elastic-load-balancing-v2",
-            "2015-12-01",
-            &["DescribeTargetGroups"],
-        ),
-        ("ec2", "2016-11-15", &["DescribeVpcs"]),
-    ])
+    crate::consumer_fixture::compile_many_with_generated_relations(
+        &[
+            (
+                "elastic-load-balancing-v2",
+                "2015-12-01",
+                &["DescribeTargetGroups"],
+            ),
+            ("ec2", "2016-11-15", &["DescribeVpcs"]),
+        ],
+        &[("AWS::ElasticLoadBalancingV2::TargetGroup", "AWS::EC2::VPC")],
+    )
 }
 
 fn production_record(

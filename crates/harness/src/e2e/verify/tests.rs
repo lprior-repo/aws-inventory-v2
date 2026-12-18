@@ -533,8 +533,8 @@ async fn postgres_seeded_edge_requires_current_endpoints_and_exact_relationship(
         insert_target_group_edge(&mut db).await?;
         insert_stale_edges(&mut db).await?;
         let actual = observed_seed_edges(&mut db, &expected).await?;
-        let expected_rows = expected_seed_edge_rows(&expected, &observed)?;
-        assert_seed_edge_membership(&actual, &expected_rows)?;
+        let comparable = comparable_seed_edges(&expected, &observed)?;
+        assert_seed_edge_membership(&actual, &expected, &comparable)?;
         compare_observed_seed_edges(&expected, &actual, &observed)?;
 
         sqlx::query("DELETE FROM inventory.edges WHERE from_kind='subnet' AND from_account='a' AND from_region='east' AND to_account='a' AND to_region='east' AND relation='IN_VPC'")
@@ -585,28 +585,20 @@ async fn postgres_seeded_edge_requires_current_endpoints_and_exact_relationship(
     check
 }
 
-fn expected_seed_edge_rows(
+fn assert_seed_edge_membership(
+    actual: &SeedEdges,
     expected: &SeedEdges,
-    observed: &Keys,
-) -> TestResult<BTreeSet<SeedEdge>> {
-    let eligible = |endpoint: &EdgeEndpoint| observed_endpoint(endpoint, observed);
-    Ok(expected
-        .iter()
-        .filter(|edge| eligible(&edge.from) && eligible(&edge.to))
-        .cloned()
-        .collect())
-}
-
-fn assert_seed_edge_membership(actual: &SeedEdges, expected: &BTreeSet<SeedEdge>) -> TestResult {
-    if actual == expected {
+    comparable: &ComparableSeedEdges,
+) -> TestResult {
+    let missing = expected.difference(actual).cloned().collect::<Vec<_>>();
+    let contradictory = contradictory_seed_edges(comparable, actual);
+    if missing.is_empty() && contradictory.is_empty() {
         return Ok(());
     }
-    let missing = expected.difference(actual).cloned().collect::<Vec<_>>();
-    let unexpected = actual.difference(expected).cloned().collect::<Vec<_>>();
     Err(format!(
-        "stored seeded-edge identities differ: missing={}, unexpected={}",
+        "stored seeded-edge identities differ: missing={}, contradictory={}",
         missing.len(),
-        unexpected.len()
+        contradictory.len()
     )
     .into())
 }

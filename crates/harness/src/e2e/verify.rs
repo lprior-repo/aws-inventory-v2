@@ -250,8 +250,10 @@ async fn observed_seed_edges(
     connection: &mut sqlx::PgConnection,
     expected: &SeedEdges,
 ) -> Result<SeedEdges, HarnessError> {
-    // IDs narrow the scan in both directions. The pure verifier retains full
-    // endpoint identity, direction, and relation when comparing candidate rows.
+    let endpoint_pairs = expected
+        .iter()
+        .map(|edge| (&edge.from, &edge.to))
+        .collect::<BTreeSet<_>>();
     let endpoint_ids: Vec<_> = expected
         .iter()
         .flat_map(|edge| [edge.from.id.as_str(), edge.to.id.as_str()])
@@ -271,7 +273,7 @@ async fn observed_seed_edges(
     }
     Ok(rows
         .into_iter()
-        .map(
+        .filter_map(
             |(
                 from_account,
                 from_region,
@@ -282,20 +284,25 @@ async fn observed_seed_edges(
                 to_kind,
                 to_id,
                 relation,
-            )| SeedEdge {
-                from: EdgeEndpoint {
-                    account: from_account,
-                    region: from_region,
-                    kind: from_kind,
-                    id: from_id,
-                },
-                relation,
-                to: EdgeEndpoint {
-                    account: to_account,
-                    region: to_region,
-                    kind: to_kind,
-                    id: to_id,
-                },
+            )| {
+                let edge = SeedEdge {
+                    from: EdgeEndpoint {
+                        account: from_account,
+                        region: from_region,
+                        kind: from_kind,
+                        id: from_id,
+                    },
+                    relation,
+                    to: EdgeEndpoint {
+                        account: to_account,
+                        region: to_region,
+                        kind: to_kind,
+                        id: to_id,
+                    },
+                };
+                endpoint_pairs
+                    .contains(&(&edge.from, &edge.to))
+                    .then_some(edge)
             },
         )
         .collect())
