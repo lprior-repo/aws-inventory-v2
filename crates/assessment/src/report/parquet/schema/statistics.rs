@@ -207,9 +207,8 @@ fn finding_column_known(row: &ParquetFindingRow<'_>, name: &str) -> Option<bool>
         "finding.rule_id" | "finding.rule_version" | "finding.subject_key"
         | "finding.stable_id" | "finding.period" | "finding.coverage_class"
         | "finding.reason_code" | "finding.confidence_permille" | "finding.amount_basis"
-        | "finding.evidence_source" | "finding.observed_at_ms" | "finding.next_action" => {
-            Some(true)
-        }
+        | "finding.evidence_source" | "finding.observed_at_ms" | "finding.next_action"
+        | "finding.section_id" => Some(true),
         "finding.amount_micros" => Some(row.amount_micros().is_some()),
         "finding.eligibility" => Some(row.eligibility().is_some()),
         "finding.scope_id" => Some(row.scope_id().is_some()),

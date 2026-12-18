@@ -92,6 +92,10 @@ assessment_publish/AssessmentPublish.happy.expect-violation.cfg	12	Invariant Not
 assessment_air13/ParquetSchemaAir13.edge.expect-violation.cfg	12	Invariant NotReachedEdge is violated.
 assessment_air13/ParquetSchemaAir13.failure.expect-violation.cfg	12	Invariant NotReachedFailure is violated.
 assessment_air13/ParquetSchemaAir13.happy.expect-violation.cfg	12	Invariant NotReachedHappy is violated.
+assessment_air14/ParquetRowsAir14.edge.expect-violation.cfg	12	Invariant NotReachedEdge is violated.
+assessment_air14/ParquetRowsAir14.failure.expect-violation.cfg	12	Invariant NotReachedFailure is violated.
+assessment_air14/ParquetRowsAir14.happy.expect-violation.cfg	12	Invariant NotReachedHappy is violated.
+assessment_air14/ParquetRowsAir14.share-safe.expect-violation.cfg	12	Invariant NotReachedShareSafeReject is violated.
 assessment_air17/AssessmentAir17.edge.expect-violation.cfg	12	Invariant NotReachedBoundary is violated.
 assessment_air17/AssessmentAir17.failure.expect-violation.cfg	12	Invariant NotReachedFailure is violated.
 assessment_air17/AssessmentAir17.happy.expect-violation.cfg	12	Invariant NotReachedHappy is violated.

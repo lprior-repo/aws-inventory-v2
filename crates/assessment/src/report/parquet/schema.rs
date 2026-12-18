@@ -14,17 +14,19 @@ pub const MAX_PARQUET_BATCH_ROWS: usize = decision::MAX_PARQUET_BATCH_ROWS;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ParquetSchemaVersion {
     V1,
+    V2,
 }
 
 impl ParquetSchemaVersion {
     pub const fn number(self) -> u16 {
         match self {
             Self::V1 => 1,
+            Self::V2 => 2,
         }
     }
 }
 
-pub const CURRENT_PARQUET_SCHEMA_VERSION: ParquetSchemaVersion = ParquetSchemaVersion::V1;
+pub const CURRENT_PARQUET_SCHEMA_VERSION: ParquetSchemaVersion = ParquetSchemaVersion::V2;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ColumnType {
@@ -80,10 +82,18 @@ impl Column {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Schema<'a> {
     columns: &'a [Column],
+    version: ParquetSchemaVersion,
 }
 
 impl<'a> Schema<'a> {
     pub fn try_new(columns: &'a [Column]) -> Result<Self, SchemaError> {
+        Self::try_new_version(columns, CURRENT_PARQUET_SCHEMA_VERSION)
+    }
+
+    fn try_new_version(
+        columns: &'a [Column],
+        version: ParquetSchemaVersion,
+    ) -> Result<Self, SchemaError> {
         let count_admitted = decision::column_count_admitted(columns.len(), MAX_SCHEMA_COLUMNS);
         if !count_admitted {
             return Err(SchemaError::TooManyColumns {
@@ -105,11 +115,11 @@ impl<'a> Schema<'a> {
                 field: column.name,
             });
         }
-        Ok(Self { columns })
+        Ok(Self { columns, version })
     }
 
     pub const fn version(&self) -> ParquetSchemaVersion {
-        CURRENT_PARQUET_SCHEMA_VERSION
+        self.version
     }
 
     pub const fn columns(&self) -> &'a [Column] {
@@ -117,7 +127,7 @@ impl<'a> Schema<'a> {
     }
 
     pub fn is_compatible_with(&self, candidate: Schema<'_>) -> bool {
-        self.columns == candidate.columns
+        self.version == candidate.version && self.columns == candidate.columns
     }
 }
 
@@ -145,6 +155,14 @@ pub enum SchemaError {
         family: SchemaFamily,
         column: &'static str,
     },
+    #[error("schema specification version {spec:?} does not match family versions {resource:?}, {finding:?}, {finding_summary:?}, {coverage:?}")]
+    VersionMismatch {
+        spec: ParquetSchemaVersion,
+        resource: ParquetSchemaVersion,
+        finding: ParquetSchemaVersion,
+        finding_summary: ParquetSchemaVersion,
+        coverage: ParquetSchemaVersion,
+    },
 }
 
 const RESOURCE_COLUMNS: [Column; 11] = [
@@ -161,7 +179,7 @@ const RESOURCE_COLUMNS: [Column; 11] = [
     Column::new("resource.section_id", ColumnType::Utf8, false, false),
 ];
 
-const FINDING_COLUMNS: [Column; 19] = [
+const FINDING_COLUMNS_V1: [Column; 19] = [
     Column::new("finding.resource_account_id", ColumnType::Utf8, true, true),
     Column::new("finding.resource_region", ColumnType::Utf8, true, true),
     Column::new("finding.resource_kind", ColumnType::Utf8, true, true),
@@ -181,6 +199,29 @@ const FINDING_COLUMNS: [Column; 19] = [
     Column::new("finding.evidence_source", ColumnType::Binary, false, false),
     Column::new("finding.observed_at_ms", ColumnType::UInt64, false, false),
     Column::new("finding.next_action", ColumnType::Utf8, false, false),
+];
+
+const FINDING_COLUMNS_V2: [Column; 20] = [
+    Column::new("finding.resource_account_id", ColumnType::Utf8, true, true),
+    Column::new("finding.resource_region", ColumnType::Utf8, true, true),
+    Column::new("finding.resource_kind", ColumnType::Utf8, true, true),
+    Column::new("finding.resource_id", ColumnType::Utf8, true, true),
+    Column::new("finding.rule_id", ColumnType::Binary, false, false),
+    Column::new("finding.rule_version", ColumnType::Binary, false, false),
+    Column::new("finding.subject_key", ColumnType::Binary, false, false),
+    Column::new("finding.stable_id", ColumnType::FixedSizeBinary32, false, false),
+    Column::new("finding.period", ColumnType::UInt64, false, false),
+    Column::new("finding.coverage_class", ColumnType::Utf8, false, false),
+    Column::new("finding.reason_code", ColumnType::Utf8, false, false),
+    Column::new("finding.confidence_permille", ColumnType::UInt16, false, false),
+    Column::new("finding.amount_basis", ColumnType::Utf8, false, false),
+    Column::new("finding.amount_micros", ColumnType::UInt64, true, true),
+    Column::new("finding.eligibility", ColumnType::Utf8, true, true),
+    Column::new("finding.scope_id", ColumnType::Binary, true, true),
+    Column::new("finding.evidence_source", ColumnType::Binary, false, false),
+    Column::new("finding.observed_at_ms", ColumnType::UInt64, false, false),
+    Column::new("finding.next_action", ColumnType::Utf8, false, false),
+    Column::new("finding.section_id", ColumnType::Utf8, false, false),
 ];
 
 const FINDING_SUMMARY_COLUMNS: [Column; 7] = [
@@ -242,27 +283,48 @@ impl ParquetSchemaSpec {
     }
 
     pub fn validate(&self) -> Result<(), SchemaError> {
-        Schema::try_new(self.resource.columns())?;
-        Schema::try_new(self.finding.columns())?;
-        Schema::try_new(self.finding_summary.columns())?;
-        Schema::try_new(self.coverage.columns())?;
+        if self.resource.version() != self.version
+            || self.finding.version() != self.version
+            || self.finding_summary.version() != self.version
+            || self.coverage.version() != self.version
+        {
+            return Err(SchemaError::VersionMismatch {
+                spec: self.version,
+                resource: self.resource.version(),
+                finding: self.finding.version(),
+                finding_summary: self.finding_summary.version(),
+                coverage: self.coverage.version(),
+            });
+        }
+        Schema::try_new_version(self.resource.columns(), self.version)?;
+        Schema::try_new_version(self.finding.columns(), self.version)?;
+        Schema::try_new_version(self.finding_summary.columns(), self.version)?;
+        Schema::try_new_version(self.coverage.columns(), self.version)?;
         Ok(())
     }
 }
 
 pub const PARQUET_SCHEMA_V1: ParquetSchemaSpec = ParquetSchemaSpec {
     version: ParquetSchemaVersion::V1,
-    resource: Schema { columns: &RESOURCE_COLUMNS },
-    finding: Schema { columns: &FINDING_COLUMNS },
-    finding_summary: Schema { columns: &FINDING_SUMMARY_COLUMNS },
-    coverage: Schema { columns: &COVERAGE_COLUMNS },
+    resource: Schema { columns: &RESOURCE_COLUMNS, version: ParquetSchemaVersion::V1 },
+    finding: Schema { columns: &FINDING_COLUMNS_V1, version: ParquetSchemaVersion::V1 },
+    finding_summary: Schema { columns: &FINDING_SUMMARY_COLUMNS, version: ParquetSchemaVersion::V1 },
+    coverage: Schema { columns: &COVERAGE_COLUMNS, version: ParquetSchemaVersion::V1 },
 };
 
-pub const CURRENT_PARQUET_SCHEMA: ParquetSchemaSpec = PARQUET_SCHEMA_V1;
-pub const RESOURCE_SCHEMA: Schema<'static> = PARQUET_SCHEMA_V1.resource;
-pub const FINDING_SCHEMA: Schema<'static> = PARQUET_SCHEMA_V1.finding;
-pub const FINDING_SUMMARY_SCHEMA: Schema<'static> = PARQUET_SCHEMA_V1.finding_summary;
-pub const COVERAGE_SCHEMA: Schema<'static> = PARQUET_SCHEMA_V1.coverage;
+pub const PARQUET_SCHEMA_V2: ParquetSchemaSpec = ParquetSchemaSpec {
+    version: ParquetSchemaVersion::V2,
+    resource: Schema { columns: &RESOURCE_COLUMNS, version: ParquetSchemaVersion::V2 },
+    finding: Schema { columns: &FINDING_COLUMNS_V2, version: ParquetSchemaVersion::V2 },
+    finding_summary: Schema { columns: &FINDING_SUMMARY_COLUMNS, version: ParquetSchemaVersion::V2 },
+    coverage: Schema { columns: &COVERAGE_COLUMNS, version: ParquetSchemaVersion::V2 },
+};
+
+pub const CURRENT_PARQUET_SCHEMA: ParquetSchemaSpec = PARQUET_SCHEMA_V2;
+pub const RESOURCE_SCHEMA: Schema<'static> = CURRENT_PARQUET_SCHEMA.resource;
+pub const FINDING_SCHEMA: Schema<'static> = CURRENT_PARQUET_SCHEMA.finding;
+pub const FINDING_SUMMARY_SCHEMA: Schema<'static> = CURRENT_PARQUET_SCHEMA.finding_summary;
+pub const COVERAGE_SCHEMA: Schema<'static> = CURRENT_PARQUET_SCHEMA.coverage;
 
 #[derive(Clone, Copy, Debug)]
 pub struct ParquetBatch<'view, 'data> {

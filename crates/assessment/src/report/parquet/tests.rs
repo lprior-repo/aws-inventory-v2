@@ -116,7 +116,7 @@ fn fixed_schema_and_preflight_keep_known_and_unknown_values_distinct() -> Result
     })?;
     let view = builder.finish();
     let plan = prepare_report(&view)?;
-    assert_eq!(plan.schema_version().number(), 1);
+    assert_eq!(plan.schema_version().number(), 2);
     assert_eq!(plan.statistics(SchemaFamily::Resource).row_count(), 2);
     assert_eq!(plan.statistics(SchemaFamily::Finding).row_count(), 1);
     assert_eq!(plan.statistics(SchemaFamily::FindingSummary).row_count(), 2);
@@ -130,6 +130,7 @@ fn fixed_schema_and_preflight_keep_known_and_unknown_values_distinct() -> Result
     assert_eq!(known_column(&plan, SchemaFamily::Resource, "resource.account_id"), Some((2, 0)));
     assert_eq!(known_column(&plan, SchemaFamily::Resource, "ownership.owner"), Some((0, 2)));
     assert_eq!(known_column(&plan, SchemaFamily::Finding, "finding.amount_micros"), Some((1, 0)));
+    assert_eq!(known_column(&plan, SchemaFamily::Finding, "finding.section_id"), Some((1, 0)));
     assert_eq!(known_column(&plan, SchemaFamily::FindingSummary, "findings.count"), Some((1, 1)));
     assert_eq!(known_column(&plan, SchemaFamily::FindingSummary, "findings.fresh_count"), Some((1, 1)));
     assert_eq!(known_column(&plan, SchemaFamily::FindingSummary, "findings.partial_count"), Some((1, 1)));
@@ -396,6 +397,7 @@ fn complete_empty_section_reports_verified_zero_counts() -> Result<(), Box<dyn E
     Ok(())
 }
 
+#[test]
 fn required_unknown_column_is_rejected_after_valid_schema_and_recovers() -> Result<(), Box<dyn Error>> {
     let key = resource_key("i-0abc1234")?;
     let source = b"cur://aws/account-a/2026-12";

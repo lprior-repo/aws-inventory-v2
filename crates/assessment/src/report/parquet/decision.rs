@@ -64,6 +64,13 @@ pub(crate) fn batch_row_count_admitted(count: usize, maximum: usize) -> bool {
     count <= maximum
 }
 
+#[cfg_attr(flux, flux::sig(fn(share_safe_request: bool) -> bool[!share_safe_request]))]
+#[cfg_attr(inventory_verus, verus_verify)]
+#[cfg_attr(inventory_verus, verus_spec(admitted => ensures admitted == !share_safe_request))]
+pub(crate) fn private_projection_admitted(share_safe_request: bool) -> bool {
+    !share_safe_request
+}
+
 #[cfg(inventory_verus)]
 verus! {
     fn verify_nullable_gate(nullable: bool, unknown_capable: bool) {

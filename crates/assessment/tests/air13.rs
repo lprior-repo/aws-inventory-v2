@@ -9,8 +9,8 @@ use inventory_assessment::evidence::view::{
 };
 use inventory_assessment::report::parquet::{
     Column, ColumnType, CURRENT_PARQUET_SCHEMA, MAX_PARQUET_BATCH_ROWS, MAX_SCHEMA_COLUMNS,
-    ParquetResourceMetadata,
-    ParquetSchemaVersion, ResourceIdentityMetadata, ResourceLifecycleMetadata, Schema, SchemaError,
+    ParquetResourceMetadata, ParquetSchemaVersion, ResourceIdentityMetadata,
+    ResourceLifecycleMetadata, Schema, SchemaError,
     SchemaFamily, prepare_report,
     prepare_report_with_resource_metadata, project_view, project_view_with_resource_metadata,
 };
@@ -170,7 +170,32 @@ fn resource_schema_signature() -> [Column; 11] {
     ]
 }
 
-fn finding_schema_signature() -> [Column; 19] {
+fn finding_schema_signature() -> [Column; 20] {
+    [
+        Column::new("finding.resource_account_id", ColumnType::Utf8, true, true),
+        Column::new("finding.resource_region", ColumnType::Utf8, true, true),
+        Column::new("finding.resource_kind", ColumnType::Utf8, true, true),
+        Column::new("finding.resource_id", ColumnType::Utf8, true, true),
+        Column::new("finding.rule_id", ColumnType::Binary, false, false),
+        Column::new("finding.rule_version", ColumnType::Binary, false, false),
+        Column::new("finding.subject_key", ColumnType::Binary, false, false),
+        Column::new("finding.stable_id", ColumnType::FixedSizeBinary32, false, false),
+        Column::new("finding.period", ColumnType::UInt64, false, false),
+        Column::new("finding.coverage_class", ColumnType::Utf8, false, false),
+        Column::new("finding.reason_code", ColumnType::Utf8, false, false),
+        Column::new("finding.confidence_permille", ColumnType::UInt16, false, false),
+        Column::new("finding.amount_basis", ColumnType::Utf8, false, false),
+        Column::new("finding.amount_micros", ColumnType::UInt64, true, true),
+        Column::new("finding.eligibility", ColumnType::Utf8, true, true),
+        Column::new("finding.scope_id", ColumnType::Binary, true, true),
+        Column::new("finding.evidence_source", ColumnType::Binary, false, false),
+        Column::new("finding.observed_at_ms", ColumnType::UInt64, false, false),
+        Column::new("finding.next_action", ColumnType::Utf8, false, false),
+        Column::new("finding.section_id", ColumnType::Utf8, false, false),
+    ]
+}
+
+fn finding_schema_v1_signature() -> [Column; 19] {
     [
         Column::new("finding.resource_account_id", ColumnType::Utf8, true, true),
         Column::new("finding.resource_region", ColumnType::Utf8, true, true),
@@ -229,6 +254,18 @@ fn assert_schema_signature(family: SchemaFamily, expected: &[Column]) {
     assert_eq!(CURRENT_PARQUET_SCHEMA.schema(family).columns(), expected);
 }
 
+#[test]
+fn parquet_schema_v1_remains_an_explicit_legacy_contract() {
+    use inventory_assessment::report::parquet::PARQUET_SCHEMA_V1;
+
+    assert_eq!(PARQUET_SCHEMA_V1.version(), ParquetSchemaVersion::V1);
+    assert_eq!(PARQUET_SCHEMA_V1.schema(SchemaFamily::Finding).columns(), &finding_schema_v1_signature());
+    assert_eq!(CURRENT_PARQUET_SCHEMA.schema(SchemaFamily::Finding).columns(), &finding_schema_signature());
+    assert_eq!(PARQUET_SCHEMA_V1.schema(SchemaFamily::Finding).version(), ParquetSchemaVersion::V1);
+    assert_eq!(CURRENT_PARQUET_SCHEMA.schema(SchemaFamily::Finding).version(), ParquetSchemaVersion::V2);
+    assert!(!PARQUET_SCHEMA_V1.schema(SchemaFamily::Finding).is_compatible_with(CURRENT_PARQUET_SCHEMA.schema(SchemaFamily::Finding)));
+}
+
 fn stat<'a>(
     plan: &'a inventory_assessment::report::parquet::ParquetReportPlan,
     family: SchemaFamily,
@@ -246,8 +283,8 @@ fn stable_schema_has_typed_nullable_unknown_columns_and_empty_report_metadata() 
     assert_schema_signature(SchemaFamily::Finding, &finding_schema_signature());
     assert_schema_signature(SchemaFamily::FindingSummary, &summary_schema_signature());
     assert_schema_signature(SchemaFamily::Coverage, &coverage_schema_signature());
-    assert_eq!(CURRENT_PARQUET_SCHEMA.version(), ParquetSchemaVersion::V1);
-    assert_eq!(CURRENT_PARQUET_SCHEMA.version().number(), 1);
+    assert_eq!(CURRENT_PARQUET_SCHEMA.version(), ParquetSchemaVersion::V2);
+    assert_eq!(CURRENT_PARQUET_SCHEMA.version().number(), 2);
     assert!(CURRENT_PARQUET_SCHEMA.validate().is_ok());
     for family in [
         SchemaFamily::Resource,
@@ -338,8 +375,9 @@ fn valid_metadata(keys: &[ResourceKey; 3]) -> [ParquetResourceMetadata<'_>; 3] {
 }
 
 fn assert_plan_statistics(plan: &inventory_assessment::report::parquet::ParquetReportPlan) {
-    assert_eq!(plan.schema_version(), ParquetSchemaVersion::V1);
+    assert_eq!(plan.schema_version(), ParquetSchemaVersion::V2);
     assert_eq!(plan.statistics(SchemaFamily::Resource).row_count(), 3);
+    assert_eq!(stat(plan, SchemaFamily::Finding, "finding.section_id").map(|row| (row.known_rows(), row.null_rows())), Some((2, 0)));
     assert_eq!(plan.statistics(SchemaFamily::Finding).row_count(), 2);
     assert_eq!(plan.statistics(SchemaFamily::FindingSummary).row_count(), 2);
     assert_eq!(plan.statistics(SchemaFamily::Coverage).row_count(), 2);

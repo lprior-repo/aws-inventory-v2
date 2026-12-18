@@ -10,16 +10,33 @@ use inventory_assessment::evidence::view::{
     ScopeOutcomeEvidence, SectionInput, SectionStatus, ViewBuilder,
 };
 use inventory_assessment::report::json::{AssessmentJson, CoverageState, decode, encode};
+use inventory_assessment::report::parquet::{
+    ColumnType, ParquetResourceMetadata, ResourceIdentityMetadata, ResourceLifecycleMetadata,
+    SchemaError, SchemaFamily, MAX_PARQUET_BATCH_ROWS,
+    project_rows_for_audience_with_resource_metadata, ParquetRowsAudience, ParquetRowsError,
+};
 use inventory_core::inventory::{
     AccountId, Kind, OperationId, Region, ResourceId, ResourceKey, ScopeKey, ScopeOutcome,
     ServiceId,
 };
 use libfuzzer_sys::fuzz_target;
+use parquet::data_type::{ByteArray, ByteArrayType, FixedLenByteArray, Int32Type};
+use parquet::errors::ParquetError;
+use parquet::file::properties::WriterProperties;
+use parquet::file::reader::{FileReader, SerializedFileReader};
+use parquet::file::writer::SerializedRowGroupWriter;
+use parquet::record::RowAccessor;
+use parquet::schema::parser::parse_message_type;
 use serde_json::Value;
+use bytes::Bytes;
+use std::error::Error;
+use std::io::{Cursor, Write};
+use std::sync::Arc;
 
 const MAX_INPUT_BYTES: usize = 65_536;
 const OBSERVED_AT_MS: u64 = 1_735_689_600_000;
 const RESOURCE_ID: &str = "i-0abc1234";
+const UNKNOWN_RESOURCE_ID: &str = "i-0unknown";
 const SOURCE: &[u8] = b"inventory://report/fuzz";
 
 fn fixture_resource() -> ResourceKey {
@@ -28,6 +45,15 @@ fn fixture_resource() -> ResourceKey {
         region: Region::parse("us-east-1").expect("fixture region"),
         kind: Kind::parse("AWS::EC2::Instance").expect("fixture kind"),
         id: ResourceId::parse(RESOURCE_ID).expect("fixture resource ID"),
+    }
+}
+
+fn fixture_unknown_resource() -> ResourceKey {
+    ResourceKey {
+        account: AccountId::parse("123456789012").expect("fixture account"),
+        region: Region::parse("us-east-1").expect("fixture region"),
+        kind: Kind::parse("AWS::EC2::Instance").expect("fixture kind"),
+        id: ResourceId::parse(UNKNOWN_RESOURCE_ID).expect("fixture resource ID"),
     }
 }
 
@@ -367,10 +393,554 @@ fn assert_reports_match(left: &AssessmentJson, right: &AssessmentJson) {
     assert_raw_extensions_match(left, right);
 }
 
+fn parquet_message(schema: inventory_assessment::report::parquet::Schema<'_>) -> String {
+    let fields = schema
+        .columns()
+        .iter()
+        .map(|column| {
+            let repetition = if column.is_nullable() { "OPTIONAL" } else { "REQUIRED" };
+            let (physical, logical) = match column.data_type() {
+                ColumnType::Utf8 => ("BINARY", " (UTF8)"),
+                ColumnType::Binary => ("BINARY", ""),
+                ColumnType::FixedSizeBinary32 => ("FIXED_LEN_BYTE_ARRAY(32)", ""),
+                ColumnType::Boolean => ("BOOLEAN", ""),
+                ColumnType::UInt16 => ("INT32", " (UINT_16)"),
+                ColumnType::UInt32 => ("INT32", " (UINT_32)"),
+                ColumnType::UInt64 => ("INT64", " (UINT_64)"),
+            };
+            format!("{repetition} {physical} {}{logical};", column.name())
+        })
+        .collect::<Vec<_>>()
+        .join(" ");
+    format!("message report_resource {{ {fields} }}")
+}
+
+
+fn write_optional_strings<W: Write + Send>(
+    group: &mut SerializedRowGroupWriter<'_, W>,
+    values: &[Option<&str>],
+) -> Result<(), ParquetError> {
+    let encoded = values
+        .iter()
+        .filter_map(|value| value.map(ByteArray::from))
+        .collect::<Vec<_>>();
+    let definitions = values
+        .iter()
+        .map(|value| i16::from(value.is_some()))
+        .collect::<Vec<_>>();
+    let mut column = group
+        .next_column()?
+        .ok_or_else(|| ParquetError::General("missing string column".into()))?;
+    column
+        .typed::<ByteArrayType>()
+        .write_batch(&encoded, Some(&definitions), None)?;
+    column.close()
+}
+
+fn write_optional_u64s<W: Write + Send>(
+    group: &mut SerializedRowGroupWriter<'_, W>,
+    values: &[Option<u64>],
+) -> Result<(), ParquetError> {
+    let encoded = values
+        .iter()
+        .filter_map(|value| value.map(|number| i64::from_ne_bytes(number.to_ne_bytes())))
+        .collect::<Vec<_>>();
+    let definitions = values
+        .iter()
+        .map(|value| i16::from(value.is_some()))
+        .collect::<Vec<_>>();
+    let mut column = group
+        .next_column()?
+        .ok_or_else(|| ParquetError::General("missing integer column".into()))?;
+    column.typed::<parquet::data_type::Int64Type>()
+        .write_batch(&encoded, Some(&definitions), None)?;
+    column.close()
+}
+fn write_optional_bytes<W: Write + Send>(
+    group: &mut SerializedRowGroupWriter<'_, W>,
+    values: &[Option<Vec<u8>>],
+) -> Result<(), ParquetError> {
+    let encoded = values.iter().filter_map(|value| value.as_ref().map(|bytes| ByteArray::from(bytes.as_slice()))).collect::<Vec<_>>();
+    let definitions = values.iter().map(|value| i16::from(value.is_some())).collect::<Vec<_>>();
+    let mut column = group.next_column()?.ok_or_else(|| ParquetError::General("missing byte column".into()))?;
+    column.typed::<ByteArrayType>().write_batch(&encoded, Some(&definitions), None)?;
+    column.close()
+}
+
+fn write_required_bytes<W: Write + Send>(
+    group: &mut SerializedRowGroupWriter<'_, W>,
+    values: &[&[u8]],
+) -> Result<(), ParquetError> {
+    let encoded = values.iter().map(|value| ByteArray::from(*value)).collect::<Vec<_>>();
+    let mut column = group.next_column()?.ok_or_else(|| ParquetError::General("missing byte column".into()))?;
+    column.typed::<ByteArrayType>().write_batch(&encoded, None, None)?;
+    column.close()
+}
+
+fn write_required_fixed32<W: Write + Send>(
+    group: &mut SerializedRowGroupWriter<'_, W>,
+    values: &[[u8; 32]],
+) -> Result<(), ParquetError> {
+    let encoded = values.iter().map(|value| FixedLenByteArray::from(value.to_vec())).collect::<Vec<_>>();
+    let mut column = group.next_column()?.ok_or_else(|| ParquetError::General("missing fixed binary column".into()))?;
+    column.typed::<parquet::data_type::FixedLenByteArrayType>().write_batch(&encoded, None, None)?;
+    column.close()
+}
+
+fn write_required_u16<W: Write + Send>(
+    group: &mut SerializedRowGroupWriter<'_, W>,
+    values: &[u16],
+) -> Result<(), ParquetError> {
+    let encoded = values.iter().map(|value| i32::from(*value)).collect::<Vec<_>>();
+    let mut column = group.next_column()?.ok_or_else(|| ParquetError::General("missing integer column".into()))?;
+    column.typed::<Int32Type>().write_batch(&encoded, None, None)?;
+    column.close()
+}
+
+fn write_required_u64<W: Write + Send>(
+    group: &mut SerializedRowGroupWriter<'_, W>,
+    values: &[u64],
+) -> Result<(), ParquetError> {
+    let encoded = values.iter().map(|value| i64::from_ne_bytes(value.to_ne_bytes())).collect::<Vec<_>>();
+    let mut column = group.next_column()?.ok_or_else(|| ParquetError::General("missing integer column".into()))?;
+    column.typed::<parquet::data_type::Int64Type>().write_batch(&encoded, None, None)?;
+    column.close()
+}
+
+struct FindingWireFields<'a> {
+    section_id: &'a str,
+    eligibility: Option<&'a str>,
+    coverage_class: &'a str,
+    reason_code: &'a str,
+    amount_basis: &'a str,
+    next_action: &'a str,
+}
+
+struct ResourceWireFields<'a> {
+    section_id: &'a str,
+    eligibility: Option<&'a str>,
+}
+
+struct ParquetWireFields<'a> {
+    resources: Vec<ResourceWireFields<'a>>,
+    findings: Vec<FindingWireFields<'a>>,
+}
+
+fn parquet_wire_fields(report: &Value) -> Result<ParquetWireFields<'_>, Box<dyn Error>> {
+    let sections = report
+        .get("sections")
+        .and_then(Value::as_array)
+        .ok_or("missing encoded sections")?;
+    let mut resources = Vec::new();
+    let mut findings = Vec::new();
+    for section in sections {
+        extend_resource_wire_fields(section, &mut resources)?;
+        extend_finding_wire_fields(section, &mut findings)?;
+    }
+    Ok(ParquetWireFields { resources, findings })
+}
+
+fn extend_resource_wire_fields<'a>(
+    section: &'a Value,
+    output: &mut Vec<ResourceWireFields<'a>>,
+) -> Result<(), Box<dyn Error>> {
+    let resources = section
+        .get("coverage")
+        .and_then(|coverage| coverage.get("resources"))
+        .and_then(Value::as_array)
+        .ok_or("missing encoded resource coverage")?;
+    let section_id = encoded_string(section, "id")?;
+    for resource in resources {
+        output.push(ResourceWireFields {
+            section_id,
+            eligibility: encoded_eligibility(resource, "eligibility")?,
+        });
+    }
+    Ok(())
+}
+
+fn extend_finding_wire_fields<'a>(
+    section: &'a Value,
+    output: &mut Vec<FindingWireFields<'a>>,
+) -> Result<(), Box<dyn Error>> {
+    let findings = section
+        .get("findings")
+        .and_then(Value::as_array)
+        .ok_or("missing encoded findings")?;
+    let section_id = encoded_string(section, "id")?;
+    for finding in findings {
+        let envelope = finding
+            .get("envelope")
+            .ok_or("missing encoded finding envelope")?;
+        let amount_basis = envelope
+            .get("amount_basis")
+            .ok_or("missing encoded amount basis")?;
+        output.push(FindingWireFields {
+            section_id,
+            eligibility: encoded_eligibility(
+                envelope.get("context").ok_or("missing encoded finding context")?,
+                "eligibility",
+            )?,
+            coverage_class: encoded_string(envelope, "coverage")?,
+            reason_code: encoded_string(envelope, "reason")?,
+            amount_basis: encoded_string(amount_basis, "state")?,
+            next_action: encoded_string(envelope, "next_action")?,
+        });
+    }
+    Ok(())
+}
+
+fn encoded_string<'a>(value: &'a Value, field: &str) -> Result<&'a str, Box<dyn Error>> {
+    value
+        .get(field)
+        .and_then(Value::as_str)
+        .ok_or_else(|| format!("missing encoded string field {field}").into())
+}
+fn encoded_eligibility(
+    value: &Value,
+    field: &str,
+) -> Result<Option<&'static str>, Box<dyn Error>> {
+    match encoded_string(value, field)? {
+        "unknown" => Ok(None),
+        "eligible" => Ok(Some("eligible")),
+        "default_resource" => Ok(Some("default_resource")),
+        _ => Err(format!("invalid encoded eligibility field {field}").into()),
+    }
+}
+
+fn write_finding_roundtrip(
+    batch: &inventory_assessment::report::parquet::ParquetPrivateRowsBatch<'_>,
+    wire_fields: &[FindingWireFields<'_>],
+) -> Result<(), Box<dyn Error>> {
+    let schema = batch.schema(SchemaFamily::Finding);
+    if batch.finding_rows().len() > MAX_PARQUET_BATCH_ROWS {
+        return Err("Parquet finding rows exceeded the batch row limit".into());
+    }
+    let message = parquet_message(schema);
+    let schema = Arc::new(parse_message_type(&message)?);
+    let properties = Arc::new(WriterProperties::builder().build());
+    let mut writer = parquet::file::writer::SerializedFileWriter::new(
+        Cursor::new(Vec::new()),
+        schema,
+        properties,
+    )?;
+    let mut group = writer.next_row_group()?;
+    write_finding_columns(&mut group, batch.finding_rows(), wire_fields)?;
+    group.close()?;
+    let bytes = Bytes::from(writer.into_inner()?.into_inner());
+    let rows = {
+        let reader = SerializedFileReader::new(bytes)?;
+        reader.get_row_iter(None)?.collect::<Result<Vec<_>, _>>()?
+    };
+    assert_finding_rows_roundtrip(&rows, batch, wire_fields)
+}
+
+fn write_finding_columns<W: Write + Send>(
+    group: &mut SerializedRowGroupWriter<'_, W>,
+    rows: &[inventory_assessment::report::parquet::ParquetFindingRow<'_>],
+    wire_fields: &[FindingWireFields<'_>],
+) -> Result<(), ParquetError> {
+    if rows.len() != wire_fields.len()
+        || rows.iter().zip(wire_fields).any(|(row, wire)| row.section_id() != wire.section_id)
+    {
+        return Err(ParquetError::General("finding wire oracle row mismatch".into()));
+    }
+    write_optional_strings(group, &rows.iter().map(|row| Some(row.resource_account_id())).collect::<Vec<_>>())?;
+    write_optional_strings(group, &rows.iter().map(|row| Some(row.resource_region())).collect::<Vec<_>>())?;
+    write_optional_strings(group, &rows.iter().map(|row| Some(row.resource_kind())).collect::<Vec<_>>())?;
+    write_optional_strings(group, &rows.iter().map(|row| Some(row.resource_id())).collect::<Vec<_>>())?;
+    write_required_bytes(group, &rows.iter().map(|row| row.rule_id()).collect::<Vec<_>>())?;
+    write_required_bytes(group, &rows.iter().map(|row| row.rule_version()).collect::<Vec<_>>())?;
+    write_required_bytes(group, &rows.iter().map(|row| row.subject_key()).collect::<Vec<_>>())?;
+    write_required_fixed32(group, &rows.iter().map(|row| row.stable_id()).collect::<Vec<_>>())?;
+    write_required_u64(group, &rows.iter().map(|row| row.period()).collect::<Vec<_>>())?;
+    write_required_strings(group, &wire_fields.iter().map(|wire| wire.coverage_class).collect::<Vec<_>>())?;
+    write_required_strings(group, &wire_fields.iter().map(|wire| wire.reason_code).collect::<Vec<_>>())?;
+    write_required_u16(group, &rows.iter().map(|row| row.confidence_permille()).collect::<Vec<_>>())?;
+    write_required_strings(group, &wire_fields.iter().map(|wire| wire.amount_basis).collect::<Vec<_>>())?;
+    write_optional_u64s(group, &rows.iter().map(|row| row.amount_micros()).collect::<Vec<_>>())?;
+    write_optional_strings(group, &wire_fields.iter().map(|wire| wire.eligibility).collect::<Vec<_>>())?;
+    write_optional_bytes(group, &rows.iter().map(|row| row.scope_id().map(|scope| scope.as_bytes().to_vec())).collect::<Vec<_>>())?;
+    write_required_bytes(group, &rows.iter().map(|row| row.evidence_source()).collect::<Vec<_>>())?;
+    write_required_u64(group, &rows.iter().map(|row| row.observed_at_ms()).collect::<Vec<_>>())?;
+    write_required_strings(group, &wire_fields.iter().map(|wire| wire.next_action).collect::<Vec<_>>())?;
+    write_required_strings(group, &rows.iter().map(|row| row.section_id()).collect::<Vec<_>>())
+}
+
+fn assert_finding_rows_roundtrip(
+    actual: &[parquet::record::Row],
+    batch: &inventory_assessment::report::parquet::ParquetPrivateRowsBatch<'_>,
+    wire_fields: &[FindingWireFields<'_>],
+) -> Result<(), Box<dyn Error>> {
+    if actual.len() != batch.finding_rows().len() || actual.len() != wire_fields.len() {
+        return Err("Parquet finding row count changed during roundtrip".into());
+    }
+    for ((row, expected), wire) in actual.iter().zip(batch.finding_rows()).zip(wire_fields) {
+        assert_eq!(row.get_string(0)?, expected.resource_account_id());
+        assert_eq!(row.get_string(1)?, expected.resource_region());
+        assert_eq!(row.get_string(2)?, expected.resource_kind());
+        assert_eq!(row.get_string(3)?, expected.resource_id());
+        assert_eq!(row.get_bytes(4)?.data(), expected.rule_id());
+        assert_eq!(row.get_bytes(5)?.data(), expected.rule_version());
+        assert_eq!(row.get_bytes(6)?.data(), expected.subject_key());
+        assert_eq!(row.get_bytes(7)?.data(), expected.stable_id());
+        assert_eq!(row.get_ulong(8)?, expected.period());
+        assert_eq!(row.get_string(9)?, wire.coverage_class);
+        assert_eq!(row.get_string(10)?, wire.reason_code);
+        assert_eq!(row.get_ushort(11)?, expected.confidence_permille());
+        assert_eq!(row.get_string(12)?, wire.amount_basis);
+        assert_optional_u64_roundtrip(row, 13, expected.amount_micros())?;
+        assert_optional_string_roundtrip(row, 14, wire.eligibility)?;
+        match expected.scope_id() {
+            Some(value) => assert_eq!(row.get_bytes(15)?.data(), value.as_bytes()),
+            None => assert!(row.is_null(15)?),
+        }
+        assert_eq!(row.get_bytes(16)?.data(), expected.evidence_source());
+        assert_eq!(row.get_ulong(17)?, expected.observed_at_ms());
+        assert_eq!(row.get_string(18)?, wire.next_action);
+        assert_eq!(row.get_string(19)?, expected.section_id());
+    }
+    Ok(())
+}
+
+fn assert_optional_u64_roundtrip(
+    row: &parquet::record::Row,
+    column: usize,
+    expected: Option<u64>,
+) -> Result<(), Box<dyn Error>> {
+    match expected {
+        Some(value) => assert_eq!(row.get_ulong(column)?, value),
+        None => assert!(row.is_null(column)?),
+    }
+    Ok(())
+}
+
+fn write_required_strings<W: Write + Send>(
+    group: &mut SerializedRowGroupWriter<'_, W>,
+    values: &[&str],
+) -> Result<(), ParquetError> {
+    let encoded = values.iter().map(|value| ByteArray::from(*value)).collect::<Vec<_>>();
+    let mut column = group
+        .next_column()?
+        .ok_or_else(|| ParquetError::General("missing string column".into()))?;
+    column.typed::<ByteArrayType>().write_batch(&encoded, None, None)?;
+    column.close()
+}
+
+fn write_required_bools<W: Write + Send>(
+    group: &mut SerializedRowGroupWriter<'_, W>,
+    values: &[bool],
+) -> Result<(), ParquetError> {
+    let mut column = group
+        .next_column()?
+        .ok_or_else(|| ParquetError::General("missing boolean column".into()))?;
+    column.typed::<parquet::data_type::BoolType>().write_batch(values, None, None)?;
+    column.close()
+}
+
+
+fn write_resource_roundtrip(
+    batch: &inventory_assessment::report::parquet::ParquetPrivateRowsBatch<'_>,
+    wire_fields: &[ResourceWireFields<'_>],
+) -> Result<(), Box<dyn Error>> {
+    let schema = batch.schema(SchemaFamily::Resource);
+    if batch.resource_rows().len() > MAX_PARQUET_BATCH_ROWS {
+        return Err("Parquet resource rows exceeded the batch row limit".into());
+    }
+    let message = parquet_message(schema);
+    let schema = Arc::new(parse_message_type(&message)?);
+    let properties = Arc::new(WriterProperties::builder().build());
+    let mut writer = parquet::file::writer::SerializedFileWriter::new(
+        Cursor::new(Vec::new()),
+        schema,
+        properties,
+    )?;
+    let mut group = writer.next_row_group()?;
+    let rows = batch.resource_rows();
+    write_resource_columns(&mut group, rows, wire_fields)?;
+    group.close()?;
+    let bytes = Bytes::from(writer.into_inner()?.into_inner());
+    let rows = {
+        let reader = SerializedFileReader::new(bytes)?;
+        reader.get_row_iter(None)?.collect::<Result<Vec<_>, _>>()?
+    };
+    assert_resource_rows_roundtrip(&rows, batch, wire_fields)
+}
+
+fn write_resource_columns<W: Write + Send>(
+    group: &mut SerializedRowGroupWriter<'_, W>,
+    rows: &[inventory_assessment::report::parquet::ParquetResourceRow<'_>],
+    wire_fields: &[ResourceWireFields<'_>],
+) -> Result<(), ParquetError> {
+    if rows.len() != wire_fields.len()
+        || rows.iter().zip(wire_fields).any(|(row, wire)| row.section_id() != wire.section_id)
+    {
+        return Err(ParquetError::General("resource wire oracle row mismatch".into()));
+    }
+    for index in 0..9 {
+        if index == 7 {
+            write_optional_u64s(group, &rows.iter().map(|row| row.lifecycle_observed_at_ms()).collect::<Vec<_>>())?;
+        } else {
+            let values = rows.iter().zip(wire_fields).map(|(row, wire)| match index {
+                0 => Some(row.account_id()),
+                1 => Some(row.region()),
+                2 => Some(row.kind()),
+                3 => Some(row.id()),
+                4 => row.owner(),
+                5 => row.ownership_status(),
+                6 => row.lifecycle_status(),
+                8 => wire.eligibility,
+                _ => None,
+            }).collect::<Vec<_>>();
+            write_optional_strings(group, &values)?;
+        }
+    }
+    write_required_bools(group, &rows.iter().map(|row| row.observed()).collect::<Vec<_>>())?;
+    write_required_strings(group, &wire_fields.iter().map(|wire| wire.section_id).collect::<Vec<_>>())
+}
+
+fn assert_resource_rows_roundtrip(
+    rows: &[parquet::record::Row],
+    batch: &inventory_assessment::report::parquet::ParquetPrivateRowsBatch<'_>,
+    wire_fields: &[ResourceWireFields<'_>],
+) -> Result<(), Box<dyn Error>> {
+    if rows.len() != batch.resource_rows().len() || rows.len() != wire_fields.len() {
+        return Err("Parquet resource row count changed during roundtrip".into());
+    }
+    for ((actual, expected), wire) in rows.iter().zip(batch.resource_rows()).zip(wire_fields) {
+        assert_parquet_resource_row(actual, expected, wire)?;
+    }
+    Ok(())
+}
+
+fn assert_parquet_resource_row(
+    row: &parquet::record::Row,
+    expected: &inventory_assessment::report::parquet::ParquetResourceRow<'_>,
+    wire: &ResourceWireFields<'_>,
+) -> Result<(), Box<dyn Error>> {
+    assert_eq!(row.get_string(0)?, expected.account_id());
+    assert_eq!(row.get_string(1)?, expected.region());
+    assert_eq!(row.get_string(2)?, expected.kind());
+    assert_eq!(row.get_string(3)?, expected.id());
+    assert_optional_string_roundtrip(row, 4, expected.owner())?;
+    assert_optional_string_roundtrip(row, 5, expected.ownership_status())?;
+    assert_optional_string_roundtrip(row, 6, expected.lifecycle_status())?;
+    match expected.lifecycle_observed_at_ms() {
+        Some(value) => assert_eq!(row.get_ulong(7)?, value),
+        None => assert!(row.is_null(7)?),
+    }
+    assert_optional_string_roundtrip(row, 8, wire.eligibility)?;
+    assert_eq!(row.get_bool(9)?, expected.observed());
+    assert_eq!(row.get_string(10)?, wire.section_id);
+    Ok(())
+}
+
+fn assert_optional_string_roundtrip(
+    row: &parquet::record::Row,
+    column: usize,
+    expected: Option<&str>,
+) -> Result<(), Box<dyn Error>> {
+    match expected {
+        Some(value) => assert_eq!(row.get_string(column)?, value),
+        None => assert!(row.is_null(column)?),
+    }
+    Ok(())
+}
+
+fn reject_mismatched_metadata_if_selected(
+    view: &inventory_assessment::evidence::view::AssessmentView<'_>,
+    key: &ResourceKey,
+    unknown_metadata: ParquetResourceMetadata<'_>,
+    input: &[u8],
+) -> Result<(), Box<dyn Error>> {
+    if input.first().is_some_and(|byte| byte & 1 == 1) {
+        let invalid_metadata = [
+            ParquetResourceMetadata::new(
+                key,
+                ResourceIdentityMetadata::new(
+                    Some(key.account.as_str()),
+                    Some(key.region.as_str()),
+                    Some(key.kind.as_str()),
+                    Some("i-mismatch"),
+                ),
+                ResourceLifecycleMetadata::new(None, None, None, None),
+            ),
+            unknown_metadata,
+        ];
+        assert!(matches!(
+            project_rows_for_audience_with_resource_metadata(
+                view,
+                &invalid_metadata,
+                ParquetRowsAudience::Private
+            ),
+            Err(ParquetRowsError::Schema(SchemaError::ResourceMetadataMismatch))
+        ));
+    }
+    Ok(())
+}
+fn exercise_parquet_roundtrip(input: &[u8]) -> Result<(), Box<dyn Error>> {
+    let key = fixture_resource();
+    let unknown_key = fixture_unknown_resource();
+    let finding = fixture_finding();
+    let findings = [&finding];
+    let known_coverage = [ResourceCoverageEvidence::new(&key, Eligibility::Eligible, true, SOURCE)];
+    let unknown_coverage = [ResourceCoverageEvidence::new(&unknown_key, Eligibility::Unknown, false, SOURCE)];
+    let known_links = [(&key, SOURCE)];
+    let unknown_links = [(&unknown_key, SOURCE)];
+    let mut builder = ViewBuilder::new();
+    builder.add_section(SectionInput {
+        id: "parquet-fuzz", status: SectionStatus::Complete, findings: &findings,
+        eligible_resources: ResourceDenominator::Known { eligible: 1, observed: 1 },
+        default_resources: ResourceDenominator::Known { eligible: 0, observed: 0 },
+        resource_coverage: &known_coverage, expected_scopes: ScopeDenominator::Known { expected: 0 },
+        scope_outcomes: &[], source_links: &known_links, scope_explanations: &[], observed_at_ms: OBSERVED_AT_MS,
+    })?;
+    builder.add_section(SectionInput {
+        id: "unknown-fuzz", status: SectionStatus::Unknown, findings: &[],
+        eligible_resources: ResourceDenominator::Unknown,
+        default_resources: ResourceDenominator::Unknown,
+        resource_coverage: &unknown_coverage,
+        expected_scopes: ScopeDenominator::Unknown,
+        scope_outcomes: &[], source_links: &unknown_links, scope_explanations: &[], observed_at_ms: OBSERVED_AT_MS,
+    })?;
+    let view = builder.finish();
+    let owner: String = input
+        .iter()
+        .take(64)
+        .map(|byte| char::from(b'a' + byte % 26))
+        .collect();
+    let valid_metadata = [
+        ParquetResourceMetadata::new(
+            &key,
+        ResourceIdentityMetadata::new(Some(key.account.as_str()), Some(key.region.as_str()), Some(key.kind.as_str()), Some(key.id.as_str())),
+            ResourceLifecycleMetadata::new(Some(if owner.is_empty() { "fuzz-owner" } else { &owner }), Some("owned"), Some("active"), Some(OBSERVED_AT_MS)),
+        ),
+        ParquetResourceMetadata::new(
+            &unknown_key,
+            ResourceIdentityMetadata::new(None, None, None, None),
+            ResourceLifecycleMetadata::new(None, None, None, None),
+        ),
+    ];
+    let accepted = project_rows_for_audience_with_resource_metadata(&view, &valid_metadata, ParquetRowsAudience::Private)?;
+    assert_eq!(accepted.resource_rows().len(), 2);
+    let [_, unknown_metadata] = valid_metadata;
+    reject_mismatched_metadata_if_selected(&view, &key, unknown_metadata, input)?;
+    let recovered = project_rows_for_audience_with_resource_metadata(&view, &valid_metadata, ParquetRowsAudience::Private)?;
+    assert_eq!(recovered.resource_rows().len(), 2);
+    assert_eq!(recovered.finding_rows().len(), 1);
+    let encoded = encode(&view)?;
+    let canonical_report: Value = serde_json::from_str(&encoded)?;
+    let wire_fields = parquet_wire_fields(&canonical_report)?;
+    write_resource_roundtrip(&recovered, &wire_fields.resources)?;
+    write_finding_roundtrip(&recovered, &wire_fields.findings)?;
+    Ok(())
+}
+
 fn exercise(input: &[u8]) {
     if input.len() > MAX_INPUT_BYTES {
         return;
     }
+    exercise_parquet_roundtrip(input).expect("bounded fixture must roundtrip through Parquet");
     let Ok(text) = std::str::from_utf8(input) else {
         return;
     };
