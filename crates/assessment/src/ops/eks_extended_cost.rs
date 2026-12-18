@@ -8,19 +8,9 @@ use inventory_core::inventory::{EpochMillis, Region, ResourceKey, ResourceKeyHas
 use thiserror::Error;
 
 mod decision;
+pub use decision::CostConclusion;
 #[cfg(test)]
 mod tests;
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-#[cfg_attr(flux, flux::refined_by(state: int))]
-pub enum CostConclusion {
-    #[cfg_attr(flux, flux::variant(CostConclusion[0]))]
-    NoCharge,
-    #[cfg_attr(flux, flux::variant(CostConclusion[1]))]
-    Estimated,
-    #[cfg_attr(flux, flux::variant(CostConclusion[2]))]
-    Unknown,
-}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Error)]
 #[non_exhaustive]
@@ -249,6 +239,18 @@ fn no_charge<'a>(coverage: CoverageProvenance<'a>) -> CostEstimate<'a> {
     }
 }
 
+fn assessment_fallback<'a>(
+    admitted: bool,
+    support_overlaps: bool,
+    rate_usable: bool,
+    coverage: CoverageProvenance<'a>,
+) -> CostEstimate<'a> {
+    match decision::assessment_decision(admitted, support_overlaps, rate_usable) {
+        CostConclusion::NoCharge => no_charge(coverage),
+        CostConclusion::Estimated | CostConclusion::Unknown => unknown(coverage),
+    }
+}
+
 fn date_epoch_millis(date: CalendarDate) -> Option<EpochMillis> {
     let midnight = date.midnight().assume_utc();
     let millis = midnight.unix_timestamp_nanos().checked_div(1_000_000)?;
@@ -435,29 +437,29 @@ fn estimate_resolved_overlap<'a>(
 ) -> Result<CostEstimate<'a>, CostInputError> {
     let resolved = match resolve_rate_for_extended_support(index, evidence.region, evidence.rate_query) {
         Ok(resolved) => resolved,
-        Err(_) => return Ok(unknown(evidence.coverage)),
+        Err(_) => return Ok(assessment_fallback(true, true, false, evidence.coverage)),
     };
     let effective = resolved.rate().effective_interval();
-    let Some(effective_start) = instant_epoch_millis(effective.starts_at()) else {
-        return Ok(unknown(evidence.coverage));
-    };
+    let effective_start = instant_epoch_millis(effective.starts_at());
     let effective_end = effective.ends_at().and_then(instant_epoch_millis);
-    let Some(evaluated_at) = instant_epoch_millis(evidence.rate_query.at) else {
-        return Ok(unknown(evidence.coverage));
-    };
-    if evaluated_at > overlap.start
-        || effective_start > overlap.start
-        || effective_end.is_some_and(|end| end < overlap.end)
-        || evaluated_at < effective_start
-    {
-        return Ok(unknown(evidence.coverage));
+    let evaluated_at = instant_epoch_millis(evidence.rate_query.at);
+    let rate_usable = resolved.rate().as_rate().is_some()
+        && resolved.rate().amount().currency() == evidence.rate_query.currency
+        && effective_start.is_some_and(|start| start <= overlap.start)
+        && effective_end.is_none_or(|end| end >= overlap.end)
+        && evaluated_at.is_some_and(|at| at <= overlap.start)
+        && matches!((evaluated_at, effective_start), (Some(at), Some(start)) if at >= start);
+    let selected = decision::assessment_decision(true, true, rate_usable);
+    match selected {
+        CostConclusion::Estimated => estimate_known_extended(
+            resolved,
+            evidence.rate_query,
+            overlap,
+            evidence.coverage,
+        ),
+        CostConclusion::NoCharge => Ok(no_charge(evidence.coverage)),
+        CostConclusion::Unknown => Ok(unknown(evidence.coverage)),
     }
-    estimate_known_extended(
-        resolved,
-        evidence.rate_query,
-        overlap,
-        evidence.coverage,
-    )
 }
 
 pub fn estimate_eks_extended_cost<'a>(
@@ -465,16 +467,17 @@ pub fn estimate_eks_extended_cost<'a>(
     evidence: ExtendedCostEvidence<'a>,
 ) -> Result<CostEstimate<'a>, CostInputError> {
     validate_cluster_scope(&evidence)?;
-    if !evidence_is_admitted(index, &evidence) {
-        return Ok(unknown(evidence.coverage));
+    let admitted = evidence_is_admitted(index, &evidence);
+    if !admitted {
+        return Ok(assessment_fallback(false, true, true, evidence.coverage));
     }
     let (support_start, support_end) = match support_window(evidence.exposure, evidence.period)? {
         SupportWindow::Chargeable(start, end) => (start, end),
-        SupportWindow::NoCharge => return Ok(no_charge(evidence.coverage)),
-        SupportWindow::Unknown => return Ok(unknown(evidence.coverage)),
+        SupportWindow::NoCharge => return Ok(assessment_fallback(true, false, true, evidence.coverage)),
+        SupportWindow::Unknown => return Ok(assessment_fallback(true, true, false, evidence.coverage)),
     };
     let Some(overlap) = overlap(evidence.period, support_start, support_end)? else {
-        return Ok(no_charge(evidence.coverage));
+        return Ok(assessment_fallback(true, false, true, evidence.coverage));
     };
     estimate_resolved_overlap(index, evidence, overlap)
 }

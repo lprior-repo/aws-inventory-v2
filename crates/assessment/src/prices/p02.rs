@@ -201,7 +201,7 @@ impl IndexedRate {
             return None;
         }
         let unit = match self.unit() {
-            "Hrs" | "Hours" => Unit::Hours,
+            "Hrs" | "Hours" | "hours" => Unit::Hours,
             "GB-Mo" => Unit::GBMonth,
             "Requests" => Unit::Requests,
             "Concurrency" => Unit::ProvisionedConcurrency,

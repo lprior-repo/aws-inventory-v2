@@ -2,14 +2,14 @@
 EXTENDS Naturals, Integers
 
 CONSTANTS RateHalfHourThousandths, Scenario
-ASSUME RateHalfHourThousandths = 625
-ASSUME Scenario \in {"happy", "failure", "edge", "partial", "recovery"}
+ASSUME RateHalfHourThousandths = 250
+ASSUME Scenario \in {"happy", "failure", "edge", "partial", "recovery", "wrongRegion", "partialCoverage", "unknownAfterSuccess"}
 UnknownRate == 0 - 1
 
 VARIABLES periodStart, periodEnd, supportStart, supportEnd, rateKnown,
-          regionMatches, coverageComplete, result, retried
+          regionMatches, coverageComplete, result, retried, repriceAttempted
 vars == <<periodStart, periodEnd, supportStart, supportEnd, rateKnown,
-          regionMatches, coverageComplete, result, retried>>
+          regionMatches, coverageComplete, result, retried, repriceAttempted>>
 
 NoCharge == [state |-> "noCharge", minor |-> 0, billableHalfHours |-> 0]
 Unknown == [state |-> "unknown", minor |-> UnknownRate, billableHalfHours |-> UnknownRate]
@@ -20,11 +20,12 @@ Init ==
                    ELSE IF Scenario = "partial" THEN 49 ELSE 96
     /\ supportStart = 48
     /\ supportEnd = 144
-    /\ rateKnown = (Scenario \in {"happy", "edge", "partial", "recovery"})
-    /\ regionMatches = TRUE
-    /\ coverageComplete = TRUE
+    /\ rateKnown = (Scenario \in {"happy", "edge", "partial", "recovery", "wrongRegion", "partialCoverage", "unknownAfterSuccess"})
+    /\ regionMatches = (Scenario # "wrongRegion")
+    /\ coverageComplete = (Scenario # "partialCoverage")
     /\ result = [state |-> "pending", minor |-> UnknownRate, billableHalfHours |-> UnknownRate]
     /\ retried = FALSE
+    /\ repriceAttempted = FALSE
 
 OverlapStart == IF periodStart > supportStart THEN periodStart ELSE supportStart
 OverlapEnd == IF periodEnd < supportEnd THEN periodEnd ELSE supportEnd
@@ -33,7 +34,7 @@ EligibleHalfHours == IF OverlapEnd <= supportStart THEN 0
                       ELSE IF OverlapStart < supportStart THEN OverlapEnd - supportStart
                       ELSE OverlapHalfHours
 GoodRate == rateKnown /\ regionMatches /\ coverageComplete
-MayEstimate == Scenario \in {"happy", "partial", "recovery"}
+MayEstimate == Scenario \in {"happy", "partial", "recovery", "wrongRegion", "partialCoverage", "unknownAfterSuccess"}
 Calculate ==
     /\ result.state = "pending"
     /\ result' = IF ~rateKnown \/ ~regionMatches \/ ~coverageComplete THEN Unknown
@@ -43,21 +44,23 @@ Calculate ==
               minor |-> RateHalfHourThousandths * EligibleHalfHours,
               billableHalfHours |-> EligibleHalfHours]
     /\ UNCHANGED <<periodStart, periodEnd, supportStart, supportEnd,
-                    rateKnown, regionMatches, coverageComplete, retried>>
+                    rateKnown, regionMatches, coverageComplete, retried, repriceAttempted>>
 
 WithdrawRate ==
-    /\ Scenario = "recovery" /\ result.state = "estimated" /\ ~retried
+    /\ Scenario \in {"recovery", "unknownAfterSuccess"} /\ result.state = "estimated" /\ ~retried
     /\ rateKnown' = FALSE
     /\ result' = Unknown
     /\ retried' = TRUE
     /\ UNCHANGED <<periodStart, periodEnd, supportStart, supportEnd,
-                    regionMatches, coverageComplete>>
+                    regionMatches, coverageComplete, repriceAttempted>>
 
 Reprice ==
     /\ Scenario = "recovery" /\ result.state = "unknown" /\ retried
     /\ rateKnown' = TRUE /\ regionMatches' = TRUE /\ coverageComplete' = TRUE
-    /\ result' = [state |-> "pending", minor |-> UnknownRate, billableHalfHours |-> UnknownRate]
+    /\ result' = [state |-> "estimated", minor |-> RateHalfHourThousandths * EligibleHalfHours,
+                  billableHalfHours |-> EligibleHalfHours]
     /\ retried' = TRUE
+    /\ repriceAttempted' = TRUE
     /\ UNCHANGED <<periodStart, periodEnd, supportStart, supportEnd>>
 
 Next == Calculate \/ WithdrawRate \/ Reprice \/ (result.state # "pending" /\ UNCHANGED vars)
@@ -73,21 +76,29 @@ PublishedSound ==
         /\ result.minor = RateHalfHourThousandths * EligibleHalfHours)
 HalfOpen == result.state # "estimated" \/ OverlapStart < OverlapEnd
 NoUnknownPrice == result.state # "estimated" \/ GoodRate
-Recovered == Scenario # "recovery" \/ ~retried \/ result.state = "unknown"
-          \/ result.state = "pending"
+Recovered == Scenario # "recovery" \/ ~repriceAttempted
           \/ (result.state = "estimated" /\ GoodRate)
+AdverseWithholds == Scenario \notin {"failure", "wrongRegion", "partialCoverage"}
+                  \/ result.state \in {"pending", "unknown"}
+NoStaleEstimate == Scenario # "unknownAfterSuccess" \/ ~retried \/ result = Unknown
+PartialExact == Scenario # "partial" \/ result.state # "estimated"
+                \/ (result.minor = 250 /\ result.billableHalfHours = 1)
 TypeOK == periodStart \in Nat /\ periodEnd \in Nat
           /\ supportStart \in Nat /\ supportEnd \in Nat
           /\ rateKnown \in BOOLEAN /\ regionMatches \in BOOLEAN
           /\ coverageComplete \in BOOLEAN /\ retried \in BOOLEAN
+          /\ repriceAttempted \in BOOLEAN
           /\ result \in [state : {"pending", "unknown", "noCharge", "estimated"},
                          minor : {-1} \cup Nat, billableHalfHours : {-1} \cup Nat]
-NotReachedHappy == ~(result.state = "estimated" /\ result.minor = 30000
+NotReachedHappy == ~(result.state = "estimated" /\ result.minor = 12000
                            /\ result.billableHalfHours = 48)
 NotReachedFailure == ~(result = Unknown /\ Scenario = "failure")
 NotReachedEdge == ~(result = NoCharge /\ periodStart = 144)
-NotReachedPartial == ~(result.state = "estimated" /\ result.minor = 625
+NotReachedPartial == ~(result.state = "estimated" /\ result.minor = 250
                             /\ result.billableHalfHours = 1)
 NotReachedRecovery == ~(Scenario = "recovery" /\ retried /\ result.state = "estimated"
-                        /\ result.minor = 30000 /\ result.billableHalfHours = 48)
+                        /\ result.minor = 12000 /\ result.billableHalfHours = 48)
+NotReachedWrongRegion == ~(Scenario = "wrongRegion" /\ result = Unknown)
+NotReachedPartialCoverage == ~(Scenario = "partialCoverage" /\ result = Unknown)
+NotReachedUnknownAfterSuccess == ~(Scenario = "unknownAfterSuccess" /\ retried /\ result = Unknown)
 ====

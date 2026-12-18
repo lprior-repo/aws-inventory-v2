@@ -1,8 +1,21 @@
 #[cfg(inventory_verus)]
 use vstd::prelude::*;
 
+#[cfg_attr(inventory_verus, verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[cfg_attr(flux, flux::refined_by(state: int))]
+pub enum CostConclusion {
+    #[cfg_attr(flux, flux::variant(CostConclusion[0]))]
+    NoCharge,
+    #[cfg_attr(flux, flux::variant(CostConclusion[1]))]
+    Estimated,
+    #[cfg_attr(flux, flux::variant(CostConclusion[2]))]
+    Unknown,
+}
+
 #[cfg(inventory_verus)]
 verus! {
+
     pub closed spec fn estimate_admitted_spec(
         coverage_complete: bool,
         provenance_present: bool,
@@ -14,6 +27,29 @@ verus! {
     ) -> bool {
         coverage_complete && provenance_present && scope_is_eks && scope_identity_matches
             && query_region_matches && index_region_matches && period_valid
+    }
+
+    pub closed spec fn assessment_decision_spec(
+        admitted: bool,
+        support_overlaps: bool,
+        rate_usable: bool,
+    ) -> CostConclusion {
+        if admitted && support_overlaps && rate_usable { CostConclusion::Estimated }
+        else if admitted && !support_overlaps { CostConclusion::NoCharge }
+        else { CostConclusion::Unknown }
+    }
+
+    pub(crate) proof fn production_outcome_requires_admission_overlap_and_rate()
+        ensures assessment_decision_spec(true, true, true) == CostConclusion::Estimated
+            && assessment_decision_spec(false, true, true) == CostConclusion::Unknown
+            && assessment_decision_spec(true, true, false) == CostConclusion::Unknown
+            && assessment_decision_spec(true, false, true) == CostConclusion::NoCharge,
+    {
+        reveal(assessment_decision_spec);
+        assert(assessment_decision_spec(true, true, true) == CostConclusion::Estimated);
+        assert(assessment_decision_spec(false, true, true) == CostConclusion::Unknown);
+        assert(assessment_decision_spec(true, true, false) == CostConclusion::Unknown);
+        assert(assessment_decision_spec(true, false, true) == CostConclusion::NoCharge);
     }
 
     pub(crate) proof fn admitted_scope_requirements_are_conjunctive()
@@ -131,6 +167,20 @@ pub(crate) fn estimate_admitted(
         && query_region_matches
         && index_region_matches
         && period_valid
+}
+
+#[cfg_attr(inventory_verus, verus_verify)]
+#[cfg_attr(inventory_verus, verus_spec(result => ensures
+    result == assessment_decision_spec(admitted, support_overlaps, rate_usable),
+))]
+pub(crate) fn assessment_decision(
+    admitted: bool,
+    support_overlaps: bool,
+    rate_usable: bool,
+) -> CostConclusion {
+    if admitted && support_overlaps && rate_usable { CostConclusion::Estimated }
+    else if admitted && !support_overlaps { CostConclusion::NoCharge }
+    else { CostConclusion::Unknown }
 }
 
 #[cfg_attr(inventory_verus, verus_verify)]

@@ -16,6 +16,17 @@ verus! {
         production::admitted_scope_requirements_are_conjunctive();
     }
 
+    proof fn production_assessment_maps_real_gate_outcomes() {
+        production::production_outcome_requires_admission_overlap_and_rate();
+        let matched_regional_rate = production::assessment_decision_spec(true, true, true);
+        let missing_regional_rate = production::assessment_decision_spec(true, true, false);
+        assert(matched_regional_rate == production::CostConclusion::Estimated);
+        assert(missing_regional_rate == production::CostConclusion::Unknown);
+        assert(missing_regional_rate != production::CostConclusion::NoCharge);
+        let rejected_evidence = production::assessment_decision_spec(false, true, true);
+        assert(rejected_evidence == production::CostConclusion::Unknown);
+    }
+
     proof fn production_hours_preserve_exact_decimal_duration() {
         production::scaled_hours_result_is_exact(86_400_000);
         production::scaled_hours_result_is_exact(3_600_000);

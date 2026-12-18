@@ -598,8 +598,11 @@ assessment_aio07/AssessmentAio07.happy.expect-violation.cfg	12	Invariant NotReac
 assessment_aio09/AssessmentAio09.edge.expect-violation.cfg	12	Invariant NotReachedEdge is violated.
 assessment_aio09/AssessmentAio09.failure.expect-violation.cfg	12	Invariant NotReachedFailure is violated.
 assessment_aio09/AssessmentAio09.happy.expect-violation.cfg	12	Invariant NotReachedHappy is violated.
+assessment_aio09/AssessmentAio09.partial-coverage.expect-violation.cfg	12	Invariant NotReachedPartialCoverage is violated.
 assessment_aio09/AssessmentAio09.partial.expect-violation.cfg	12	Invariant NotReachedPartial is violated.
 assessment_aio09/AssessmentAio09.recovery.expect-violation.cfg	12	Invariant NotReachedRecovery is violated.
+assessment_aio09/AssessmentAio09.unknown-after-success.expect-violation.cfg	12	Invariant NotReachedUnknownAfterSuccess is violated.
+assessment_aio09/AssessmentAio09.wrong-region.expect-violation.cfg	12	Invariant NotReachedWrongRegion is violated.
 assessment_aio12/AssessmentAio12.edge.expect-violation.cfg	12	Invariant NotReachedEdge is violated.
 assessment_aio12/AssessmentAio12.failure.expect-violation.cfg	12	Invariant NotReachedFailure is violated.
 assessment_aio12/AssessmentAio12.happy.expect-violation.cfg	12	Invariant NotReachedHappy is violated.
