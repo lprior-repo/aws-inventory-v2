@@ -1875,3 +1875,11 @@ assessment_aiv18/AssessmentAiv18.recovery.expect-violation.cfg	12	Invariant NotR
 assessment_aiv18/AssessmentAiv18.target-absent.expect-violation.cfg	12	Invariant NotReachedTargetAbsent is violated.
 assessment_aiv18/AssessmentAiv18.target-foreign.expect-violation.cfg	12	Invariant NotReachedTargetForeign is violated.
 assessment_aiv18/AssessmentAiv18.visits.expect-violation.cfg	12	Invariant NotReachedVisits is violated.
+assessment_aii20/AssessmentAii20.edge.expect-violation.cfg	12	Invariant NotReachedEdge is violated.
+assessment_aii20/AssessmentAii20.failure.expect-violation.cfg	12	Invariant NotReachedFailure is violated.
+assessment_aii20/AssessmentAii20.first-page-failure.expect-violation.cfg	12	Invariant NotReachedFirstPageFailure is violated.
+assessment_aii20/AssessmentAii20.happy.expect-violation.cfg	12	Invariant NotReachedHappy is violated.
+assessment_aii20/AssessmentAii20.token-mismatch.expect-violation.cfg	12	Invariant NotReachedTokenMismatch is violated.
+assessment_aii20/AssessmentAii20.recovery.expect-violation.cfg	12	Invariant NotReachedReplayRecovery is violated.
+assessment_aii20/AssessmentAii20.third-page-failure.expect-violation.cfg	12	Invariant NotReachedFailureAfterSecondPage is violated.
+assessment_aii20/AssessmentAii20.partial.expect-violation.cfg	12	Invariant NotReachedPartial is violated.
