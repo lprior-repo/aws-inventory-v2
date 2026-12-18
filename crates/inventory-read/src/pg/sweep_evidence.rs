@@ -62,10 +62,135 @@ impl Snapshot {
         Ok((stamp, decode_observations(rows, requested.len())?))
     }
 
+    pub async fn latest_scope_observation(
+        &mut self,
+        scope: &inventory_core::inventory::ScopeKey,
+    ) -> Result<Option<LatestScopeObservation>, StoreError> {
+        let scope_key = encode_scope_key(scope)?;
+        let row = sqlx::query(
+            "SELECT latest.outcome, latest.observed_at, \
+             (SELECT max(observed_at) FROM inventory.scope_outcomes \
+              WHERE scope_key = $1 AND outcome = 'complete') AS last_complete_at \
+             FROM (SELECT o.outcome, \
+                          CASE WHEN o.outcome = 'unobserved' \
+                               THEN GREATEST(o.observed_at, COALESCE(s.started_at, o.observed_at)) \
+                               ELSE o.observed_at END AS observed_at \
+                   FROM inventory.scope_outcomes o \
+                   LEFT JOIN inventory.sweeps s \
+                     ON o.outcome = 'unobserved' AND s.sweep_id = o.sweep_id \
+                   WHERE o.scope_key = $1 \
+                   ORDER BY observed_at DESC, o.sweep_id COLLATE \"C\" DESC \
+                   LIMIT 1) latest",
+        )
+        .bind(scope_key)
+        .fetch_optional(&mut *self.tx)
+        .await?;
+        row.map(|row| {
+            let observed_at_ms: i64 = row.try_get("observed_at")?;
+            let last_complete_at_ms: Option<i64> = row.try_get("last_complete_at")?;
+            if observed_at_ms < 0 || last_complete_at_ms.is_some_and(|time| time < 0) {
+                return Err(StoreError::StoredRow);
+            }
+            Ok(LatestScopeObservation {
+                outcome: outcome(row.try_get("outcome")?)?,
+                observed_at_ms,
+                last_complete_at_ms,
+            })
+        })
+        .transpose()
+    }
+
     pub async fn rollback(self) -> Result<(), StoreError> {
         self.tx.rollback().await?;
         Ok(())
     }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct LatestScopeObservation {
+    pub outcome: ScopeOutcome,
+    pub observed_at_ms: i64,
+    pub last_complete_at_ms: Option<i64>,
+}
+
+fn encode_scope_key(scope: &inventory_core::inventory::ScopeKey) -> Result<Vec<u8>, StoreError> {
+    const MAX_SCOPE_KEY_BYTES: usize = 16_384;
+    let mut bytes = Vec::new();
+    let parts = [
+        scope.account().as_str(),
+        scope.region().as_str(),
+        scope.service().as_str(),
+        scope.operation().as_str(),
+    ];
+    for part in parts {
+        append_scope_text(&mut bytes, part, MAX_SCOPE_KEY_BYTES)?;
+    }
+    if let Some(parent) = scope.parent() {
+        append_scope_marker(&mut bytes, 1, MAX_SCOPE_KEY_BYTES)?;
+        for part in [
+            parent.account.as_str(),
+            parent.region.as_str(),
+            parent.kind.as_str(),
+            parent.id.as_str(),
+        ] {
+            append_scope_text(&mut bytes, part, MAX_SCOPE_KEY_BYTES)?;
+        }
+    } else {
+        append_scope_marker(&mut bytes, 0, MAX_SCOPE_KEY_BYTES)?;
+    }
+    let context = scope.context();
+    if scope.branch().is_some() || context.is_some() {
+        append_scope_marker(&mut bytes, 1, MAX_SCOPE_KEY_BYTES)?;
+        append_scope_text(
+            &mut bytes,
+            scope.branch().unwrap_or_default(),
+            MAX_SCOPE_KEY_BYTES,
+        )?;
+        if let Some(context) = context {
+            append_scope_marker(&mut bytes, 1, MAX_SCOPE_KEY_BYTES)?;
+            append_scope_bytes(&mut bytes, context.as_bytes(), MAX_SCOPE_KEY_BYTES)?;
+        } else {
+            append_scope_marker(&mut bytes, 0, MAX_SCOPE_KEY_BYTES)?;
+        }
+    }
+    if !inventory_core::inventory::page_charge::matches_encoded_scope(scope, &bytes) {
+        return Err(StoreError::StoredRow);
+    }
+    Ok(bytes)
+}
+
+fn append_scope_marker(bytes: &mut Vec<u8>, marker: u8, limit: usize) -> Result<(), StoreError> {
+    let next = bytes
+        .len()
+        .checked_add(1)
+        .filter(|length| *length <= limit)
+        .ok_or(StoreError::StoredRow)?;
+    bytes.try_reserve(1).map_err(|_| StoreError::StoredRow)?;
+    bytes.push(marker);
+    if bytes.len() != next {
+        return Err(StoreError::StoredRow);
+    }
+    Ok(())
+}
+
+fn append_scope_text(bytes: &mut Vec<u8>, text: &str, limit: usize) -> Result<(), StoreError> {
+    let length = u32::try_from(text.len()).map_err(|_| StoreError::StoredRow)?;
+    append_scope_bytes(bytes, &length.to_be_bytes(), limit)?;
+    append_scope_bytes(bytes, text.as_bytes(), limit)
+}
+
+fn append_scope_bytes(bytes: &mut Vec<u8>, value: &[u8], limit: usize) -> Result<(), StoreError> {
+    let next = bytes
+        .len()
+        .checked_add(value.len())
+        .filter(|length| *length <= limit)
+        .ok_or(StoreError::StoredRow)?;
+    bytes.try_reserve(value.len()).map_err(|_| StoreError::StoredRow)?;
+    bytes.extend_from_slice(value);
+    if bytes.len() != next {
+        return Err(StoreError::StoredRow);
+    }
+    Ok(())
 }
 
 fn validate_request(requested: &[Vec<u8>]) -> Result<(), StoreError> {

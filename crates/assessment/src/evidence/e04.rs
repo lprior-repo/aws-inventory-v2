@@ -424,7 +424,7 @@ fn evaluate_resource<'a>(
 
 fn absence_decision<'a>(
     resource: &ResourceInput<'a>,
-    observation: &'a TagObservation,
+    observation: &TagObservation,
     scopes: &[&ScopeEvidence<'a>],
 ) -> (FindingStatus, FindingReason<'a>) {
     match classify_absence(AbsenceQuery {

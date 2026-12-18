@@ -1,4 +1,5 @@
 use crate::*;
+use inventory_core::inventory::{AccountId, OperationId, ScopeKey, ScopeOutcome, ServiceId};
 use inventory_read::ReadError;
 
 #[tokio::test]
@@ -50,6 +51,166 @@ async fn native_snapshot_pins_updates_deletes_inserts_and_details() -> TestResul
     );
     reader.close().await;
     fixture.finish().await
+}
+
+#[tokio::test]
+#[ignore = "requires INVENTORY_POSTGRES_URL; run through tooling/with-postgres.sh"]
+async fn native_snapshot_scope_authority_uses_its_pinned_database_view() -> TestResult {
+    let fixture = support::Fixture::empty().await?;
+    fixture
+        .commit("one", "111111111111", "global", 0, &["shared"], 10)
+        .await?;
+    let reader = inventory_read::native::NativeReader::open(
+        fixture.url(),
+        inventory_read::native::NativeReadOptions::default(),
+    )
+    .await?;
+    let scope = ScopeKey::new(
+        AccountId::parse("111111111111")?,
+        inventory_core::inventory::Region::parse("global")?,
+        ServiceId::parse("example")?,
+        OperationId::parse("ListThings0")?,
+        None,
+    )?;
+    let missing_scope = ScopeKey::new(
+        AccountId::parse("111111111111")?,
+        inventory_core::inventory::Region::parse("global")?,
+        ServiceId::parse("example")?,
+        OperationId::parse("ListThings9")?,
+        None,
+    )?;
+    let mut pinned = reader.snapshot().await?;
+    assert!(pinned.scope_observation(&missing_scope).await?.is_none());
+    let initial = pinned.scope_observation(&scope).await?.ok_or("initial scope")?;
+    assert_eq!(initial.outcome, ScopeOutcome::Complete);
+    assert_eq!(initial.observed_at_ms, 10);
+    assert_eq!(initial.last_complete_at_ms, Some(10));
+
+    sqlx::query(
+        "INSERT INTO inventory.sweeps(sweep_id,account,started_at) \
+         VALUES ('later-failure','111111111111',20)",
+    )
+    .execute(&fixture.pool)
+    .await?;
+    sqlx::query(
+        "INSERT INTO inventory.scope_outcomes(sweep_id,scope_key,outcome,observed_at) \
+         SELECT 'later-failure',scope_key,'failed',20 \
+         FROM inventory.scope_outcomes WHERE sweep_id='one'",
+    )
+    .execute(&fixture.pool)
+    .await?;
+
+    let still_pinned = pinned.scope_observation(&scope).await?.ok_or("pinned scope")?;
+    assert_eq!(still_pinned, initial);
+    pinned.finish().await?;
+
+    let mut latest = reader.snapshot().await?;
+    let current = latest.scope_observation(&scope).await?.ok_or("latest scope")?;
+    assert_eq!(current.outcome, ScopeOutcome::Failed);
+    assert_eq!(current.observed_at_ms, 20);
+    assert_eq!(current.last_complete_at_ms, Some(10));
+    latest.finish().await?;
+    reader.close().await;
+    fixture.finish().await
+}
+
+#[tokio::test]
+#[ignore = "requires INVENTORY_POSTGRES_URL; run through tooling/with-postgres.sh"]
+async fn native_scope_observation_uses_sweep_start_for_unobserved_coverage() -> TestResult {
+    let fixture = support::Fixture::new().await?;
+    let reader = inventory_read::native::NativeReader::open(
+        fixture.url(),
+        inventory_read::native::NativeReadOptions::default(),
+    )
+    .await?;
+    let scope = ScopeKey::new(
+        AccountId::parse("111111111111")?,
+        inventory_core::inventory::Region::parse("global")?,
+        ServiceId::parse("example")?,
+        OperationId::parse("ListThings0")?,
+        None,
+    )?;
+    sqlx::query(
+        "INSERT INTO inventory.sweeps(sweep_id,account,started_at) \
+         VALUES ('later-unobserved','111111111111',20)",
+    )
+    .execute(&fixture.pool)
+    .await?;
+    sqlx::query(
+        "INSERT INTO inventory.scope_outcomes(sweep_id,scope_key,outcome,observed_at) \
+         SELECT 'later-unobserved',scope_key,'unobserved',15 \
+         FROM inventory.scope_outcomes WHERE sweep_id='one'",
+    )
+    .execute(&fixture.pool)
+    .await?;
+    let mut snapshot = reader.snapshot().await?;
+    let observation = snapshot.scope_observation(&scope).await?.ok_or("scope observation")?;
+    assert_eq!(observation.outcome, ScopeOutcome::Unobserved);
+    assert_eq!(observation.observed_at_ms, 20);
+    assert_eq!(observation.last_complete_at_ms, Some(10));
+    snapshot.finish().await?;
+    reader.close().await;
+    fixture.finish().await
+}
+
+#[tokio::test]
+#[ignore = "requires INVENTORY_POSTGRES_URL; run through tooling/with-postgres.sh"]
+async fn cancelling_a_blocked_scope_read_discards_only_its_native_snapshot() -> TestResult {
+    let fixture = support::Fixture::new().await?;
+    let reader = inventory_read::native::NativeReader::open(
+        fixture.url(),
+        inventory_read::native::NativeReadOptions::default(),
+    )
+    .await?;
+    let scope = ScopeKey::new(
+        AccountId::parse("111111111111")?,
+        inventory_core::inventory::Region::parse("global")?,
+        ServiceId::parse("example")?,
+        OperationId::parse("ListThings0")?,
+        None,
+    )?;
+    let mut snapshot = reader.snapshot().await?;
+    let mut blocker = fixture.pool.begin().await?;
+    sqlx::query("LOCK TABLE inventory.scope_outcomes IN ACCESS EXCLUSIVE MODE")
+        .execute(&mut *blocker)
+        .await?;
+    {
+        let pending = snapshot.scope_observation(&scope);
+        tokio::pin!(pending);
+        tokio::select! {
+            biased;
+            result = &mut pending => return Err(format!("scope read unexpectedly completed: {result:?}").into()),
+            result = wait_for_blocked_scope(&fixture.pool) => result?,
+        }
+    }
+    blocker.rollback().await?;
+    assert!(matches!(
+        snapshot.scope_observation(&scope).await,
+        Err(inventory_read::native::NativeReadError::SnapshotExpired)
+    ));
+    drop(snapshot);
+    let next = reader.snapshot().await?;
+    next.finish().await?;
+    reader.close().await;
+    fixture.finish().await
+}
+
+async fn wait_for_blocked_scope(pool: &sqlx::PgPool) -> TestResult {
+    tokio::time::timeout(std::time::Duration::from_secs(5), async {
+        loop {
+            let waiting: bool = sqlx::query_scalar(
+                "SELECT EXISTS(SELECT 1 FROM pg_stat_activity WHERE pid<>pg_backend_pid() AND wait_event_type='Lock' AND query LIKE 'SELECT latest.outcome,%')",
+            )
+            .fetch_one(pool)
+            .await?;
+            if waiting {
+                return Ok::<(), sqlx::Error>(());
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+        }
+    })
+    .await??;
+    Ok(())
 }
 
 #[tokio::test]

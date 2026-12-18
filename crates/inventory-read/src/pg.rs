@@ -12,8 +12,7 @@ mod sweep_evidence;
 mod tests;
 
 pub use scan::{ParentLink, RecordRef, RecordVisitError, RecordVisitLimit, Revision, SnapshotGeneration};
-
-pub use sweep_evidence::{ScopedObservation, SweepMetadata};
+pub use sweep_evidence::{LatestScopeObservation, ScopedObservation, SweepMetadata};
 
 use crate::error::StoreError;
 use crate::model::*;
