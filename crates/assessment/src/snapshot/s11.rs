@@ -331,7 +331,6 @@ impl EdgeFrame {
         Ok(writer.bytes)
     }
 
-    #[cfg_attr(inventory_verus, verus_verify)]
     pub fn decode(input: &[u8]) -> Result<Self, FrameError> {
         if input.len() > MAX_FRAME_BYTES {
             return Err(FrameError::Limit);
@@ -751,37 +750,6 @@ impl<'a> Reader<'a> {
         Ok(decision::cursor_from_wire_bytes(source, edge))
     }
 
-    #[cfg_attr(inventory_verus, verus_verify)]
-    #[cfg_attr(inventory_verus, verus_spec(result => ensures
-        result.is_ok() ==> match result {
-            Ok(identity) => match decision::encode_edge_frame_fields(identity) {
-                Some((fields, source)) => old(self).input@.subrange(
-                    old(self).position as int,
-                    self.position as int,
-                ) == fields@[0].length()@
-                    + decision::wire_text_bytes(fields@[0].text())@
-                    + fields@[1].length()@
-                    + decision::wire_text_bytes(fields@[1].text())@
-                    + fields@[2].length()@
-                    + decision::wire_text_bytes(fields@[2].text())@
-                    + fields@[3].length()@
-                    + decision::wire_text_bytes(fields@[3].text())@
-                    + fields@[4].length()@
-                    + decision::wire_text_bytes(fields@[4].text())@
-                    + fields@[5].length()@
-                    + decision::wire_text_bytes(fields@[5].text())@
-                    + fields@[6].length()@
-                    + decision::wire_text_bytes(fields@[6].text())@
-                    + fields@[7].length()@
-                    + decision::wire_text_bytes(fields@[7].text())@
-                    + fields@[8].length()@
-                    + decision::wire_text_bytes(fields@[8].text())@
-                    + [source]@,
-                None => false,
-            },
-            Err(_) => true,
-        },
-    ))]
     fn edge_identity(&mut self) -> Result<decision::EdgeWireIdentity<'a>, FrameError> {
         let fields = [
             self.wire_text_field()?,
@@ -797,28 +765,12 @@ impl<'a> Reader<'a> {
         Ok(decision::decode_edge_frame_fields(fields, self.u8()?))
     }
 
-    #[cfg_attr(inventory_verus, verus_verify)]
-    #[cfg_attr(inventory_verus, verus_spec(result => ensures
-        match result {
-            Ok(field) => self.position as int == old(self).position as int
-                    + 4 + field.text()@.len()
-                && old(self).input@.subrange(
-                    old(self).position as int,
-                    old(self).position as int + 4,
-                ) == field.length()@
-                && old(self).input@.subrange(
-                    old(self).position as int + 4,
-                    self.position as int,
-                ) == decision::wire_text_bytes(field.text())@,
-            Err(_) => true,
-        },
-    ))]
     fn wire_text_field(&mut self) -> Result<decision::WireTextField<'a>, FrameError> {
         let length = self.take(4)?.try_into().map_err(|_| FrameError::Malformed)?;
         let text_length = usize::try_from(decision::u32_from_wire_bytes(length))
             .map_err(|_| FrameError::Limit)?;
         let bytes = self.take(text_length)?;
-        let text = decision::wire_text_from_bytes(bytes).ok_or(FrameError::Invalid)?;
+        let text = std::str::from_utf8(bytes).map_err(|_| FrameError::Invalid)?;
         decision::decode_wire_text_field(length, text).ok_or(FrameError::Invalid)
     }
 

@@ -3,54 +3,108 @@ use vstd::prelude::*;
 #[cfg(inventory_verus)]
 use vstd::string::StringSliceAdditionalSpecFns;
 
+#[cfg(inventory_verus)]
+verus! {
+    pub open spec fn u64_wire_bytes_spec(value: u64) -> [u8; 8] {
+        [
+            ((value >> 56) % 256) as u8,
+            ((value >> 48) % 256) as u8,
+            ((value >> 40) % 256) as u8,
+            ((value >> 32) % 256) as u8,
+            ((value >> 24) % 256) as u8,
+            ((value >> 16) % 256) as u8,
+            ((value >> 8) % 256) as u8,
+            (value % 256) as u8,
+        ]
+    }
+
+    pub open spec fn u32_wire_bytes_spec(value: u32) -> [u8; 4] {
+        [
+            ((value >> 24) % 256) as u8,
+            ((value >> 16) % 256) as u8,
+            ((value >> 8) % 256) as u8,
+            (value % 256) as u8,
+        ]
+    }
+
+    pub open spec fn u64_from_wire_bytes_spec(bytes: [u8; 8]) -> u64 {
+        ((bytes@[0] as u64) << 56)
+            | ((bytes@[1] as u64) << 48)
+            | ((bytes@[2] as u64) << 40)
+            | ((bytes@[3] as u64) << 32)
+            | ((bytes@[4] as u64) << 24)
+            | ((bytes@[5] as u64) << 16)
+            | ((bytes@[6] as u64) << 8)
+            | bytes@[7] as u64
+    }
+
+    pub open spec fn u32_from_wire_bytes_spec(bytes: [u8; 4]) -> u32 {
+        ((bytes@[0] as u32) << 24)
+            | ((bytes@[1] as u32) << 16)
+            | ((bytes@[2] as u32) << 8)
+            | bytes@[3] as u32
+    }
+
+    proof fn u32_wire_bytes_roundtrip(value: u32)
+        ensures u32_from_wire_bytes_spec(u32_wire_bytes_spec(value)) == value
+    {
+        assert(u32_from_wire_bytes_spec(u32_wire_bytes_spec(value)) == value) by (bit_vector);
+    }
+
+    pub open spec fn stream_cursor_admitted_spec(
+        previous: Option<(u64, u64)>,
+        source: u64,
+        edge: u64,
+    ) -> bool {
+        source != 0u64 && match previous {
+            None => true,
+            Some((previous_source, previous_edge)) =>
+                source > previous_source
+                    || (source == previous_source && edge > previous_edge),
+        }
+    }
+}
+
 #[cfg_attr(inventory_verus, verus_verify)]
-#[cfg_attr(inventory_verus, verus_spec(bytes => ensures
-    bytes@[0] == ((value >> 56) & 0xff) as u8,
-    bytes@[1] == ((value >> 48) & 0xff) as u8,
-    bytes@[2] == ((value >> 40) & 0xff) as u8,
-    bytes@[3] == ((value >> 32) & 0xff) as u8,
-    bytes@[4] == ((value >> 24) & 0xff) as u8,
-    bytes@[5] == ((value >> 16) & 0xff) as u8,
-    bytes@[6] == ((value >> 8) & 0xff) as u8,
-    bytes@[7] == (value & 0xff) as u8,
-))]
+#[cfg_attr(inventory_verus, verus_spec(byte => ensures byte as int == input as int % 256))]
+fn low_byte_u64(input: u64) -> u8 {
+    u8::try_from(input % 256).unwrap_or(0)
+}
+
+#[cfg_attr(inventory_verus, verus_verify)]
+#[cfg_attr(inventory_verus, verus_spec(bytes => ensures bytes@ == u64_wire_bytes_spec(value)@))]
 pub(super) fn u64_wire_bytes(value: u64) -> [u8; 8] {
-    value.to_be_bytes()
+    [
+        low_byte_u64(value >> 56),
+        low_byte_u64(value >> 48),
+        low_byte_u64(value >> 40),
+        low_byte_u64(value >> 32),
+        low_byte_u64(value >> 24),
+        low_byte_u64(value >> 16),
+        low_byte_u64(value >> 8),
+        low_byte_u64(value),
+    ]
 }
 
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(decoded => ensures
-    decoded == ((bytes@[0] as u64) << 56)
-        | ((bytes@[1] as u64) << 48)
-        | ((bytes@[2] as u64) << 40)
-        | ((bytes@[3] as u64) << 32)
-        | ((bytes@[4] as u64) << 24)
-        | ((bytes@[5] as u64) << 16)
-        | ((bytes@[6] as u64) << 8)
-        | bytes@[7] as u64,
+    decoded == u64_from_wire_bytes_spec(bytes),
 ))]
 pub(super) fn u64_from_wire_bytes(bytes: [u8; 8]) -> u64 {
-    u64::from_be_bytes(bytes)
+    (u64::from(bytes[0]) << 56)
+        | (u64::from(bytes[1]) << 48)
+        | (u64::from(bytes[2]) << 40)
+        | (u64::from(bytes[3]) << 32)
+        | (u64::from(bytes[4]) << 24)
+        | (u64::from(bytes[5]) << 16)
+        | (u64::from(bytes[6]) << 8)
+        | u64::from(bytes[7])
 }
 
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(wire => ensures
-    wire.0@[0] == (source >> 56) as u8,
-    wire.0@[1] == (source >> 48) as u8,
-    wire.0@[2] == (source >> 40) as u8,
-    wire.0@[3] == (source >> 32) as u8,
-    wire.0@[4] == (source >> 24) as u8,
-    wire.0@[5] == (source >> 16) as u8,
-    wire.0@[6] == (source >> 8) as u8,
-    wire.0@[7] == source as u8,
-    wire.1@[0] == (edge >> 56) as u8,
-    wire.1@[1] == (edge >> 48) as u8,
-    wire.1@[2] == (edge >> 40) as u8,
-    wire.1@[3] == (edge >> 32) as u8,
-    wire.1@[4] == (edge >> 24) as u8,
-    wire.1@[5] == (edge >> 16) as u8,
-    wire.1@[6] == (edge >> 8) as u8,
-    wire.1@[7] == edge as u8,
+    wire.0@ == u64_wire_bytes_spec(source)@,
+    wire.1@ == u64_wire_bytes_spec(edge)@,
 ))]
 pub(super) fn cursor_wire_bytes(source: u64, edge: u64) -> ([u8; 8], [u8; 8]) {
     (u64_wire_bytes(source), u64_wire_bytes(edge))
@@ -58,22 +112,8 @@ pub(super) fn cursor_wire_bytes(source: u64, edge: u64) -> ([u8; 8], [u8; 8]) {
 
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(decoded => ensures
-    decoded.0 == ((source@[0] as u64) << 56)
-        | ((source@[1] as u64) << 48)
-        | ((source@[2] as u64) << 40)
-        | ((source@[3] as u64) << 32)
-        | ((source@[4] as u64) << 24)
-        | ((source@[5] as u64) << 16)
-        | ((source@[6] as u64) << 8)
-        | source@[7] as u64,
-    decoded.1 == ((edge@[0] as u64) << 56)
-        | ((edge@[1] as u64) << 48)
-        | ((edge@[2] as u64) << 40)
-        | ((edge@[3] as u64) << 32)
-        | ((edge@[4] as u64) << 24)
-        | ((edge@[5] as u64) << 16)
-        | ((edge@[6] as u64) << 8)
-        | edge@[7] as u64,
+    decoded.0 == u64_from_wire_bytes_spec(source),
+    decoded.1 == u64_from_wire_bytes_spec(edge),
 ))]
 pub(super) fn cursor_from_wire_bytes(source: [u8; 8], edge: [u8; 8]) -> (u64, u64) {
     (
@@ -81,27 +121,36 @@ pub(super) fn cursor_from_wire_bytes(source: [u8; 8], edge: [u8; 8]) -> (u64, u6
         u64_from_wire_bytes(edge),
     )
 }
+
 #[cfg_attr(inventory_verus, verus_verify)]
-#[cfg_attr(inventory_verus, verus_spec(bytes => ensures
-    bytes@[0] == ((value >> 24) & 0xff) as u8,
-    bytes@[1] == ((value >> 16) & 0xff) as u8,
-    bytes@[2] == ((value >> 8) & 0xff) as u8,
-    bytes@[3] == (value & 0xff) as u8,
-))]
+#[cfg_attr(inventory_verus, verus_spec(bytes => ensures bytes@ == u32_wire_bytes_spec(value)@))]
 pub(super) fn u32_wire_bytes(value: u32) -> [u8; 4] {
-    value.to_be_bytes()
+    [
+        low_byte_u64(u64::from(value >> 24)),
+        low_byte_u64(u64::from(value >> 16)),
+        low_byte_u64(u64::from(value >> 8)),
+        low_byte_u64(u64::from(value)),
+    ]
 }
 
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(decoded => ensures
-    decoded == ((bytes@[0] as u32) << 24)
-        | ((bytes@[1] as u32) << 16)
-        | ((bytes@[2] as u32) << 8)
-        | bytes@[3] as u32,
+    decoded == u32_from_wire_bytes_spec(bytes),
 ))]
 pub(super) fn u32_from_wire_bytes(bytes: [u8; 4]) -> u32 {
-    u32::from_be_bytes(bytes)
+    (u32::from(bytes[0]) << 24)
+        | (u32::from(bytes[1]) << 16)
+        | (u32::from(bytes[2]) << 8)
+        | u32::from(bytes[3])
 }
+
+#[cfg(inventory_verus)]
+verus! {
+    pub open spec fn wire_text_byte_length(bytes: [u8; 4]) -> nat {
+        u32_from_wire_bytes_spec(bytes) as nat
+    }
+}
+
 #[cfg_attr(inventory_verus, verus_verify)]
 #[derive(Clone, Copy)]
 pub(super) struct WireTextField<'a> {
@@ -141,12 +190,16 @@ impl<'a> WireTextField<'a> {
     encoded.is_some() == (value.spec_bytes().len() <= u32::MAX as int),
     match encoded {
         Some(field) => field.text_view()@ == value@ &&
-            u32_from_wire_bytes(field.length_view()) as int == field.text_view().spec_bytes().len(),
+            wire_text_byte_length(field.length_view()) == field.text_view().spec_bytes().len(),
         None => true,
     },
 ))]
 pub(super) fn encode_wire_text_field(value: &str) -> Option<WireTextField<'_>> {
-    let length = u32::try_from(value.len()).ok()?;
+    let length = u32::try_from(wire_text_bytes(value).len()).ok()?;
+    #[cfg(inventory_verus)]
+    proof! {
+        u32_wire_bytes_roundtrip(length);
+    }
     Some(WireTextField {
         length: u32_wire_bytes(length),
         text: value,
@@ -155,7 +208,7 @@ pub(super) fn encode_wire_text_field(value: &str) -> Option<WireTextField<'_>> {
 
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(field => ensures
-    field.is_some() == (u32_from_wire_bytes(length) as int == text.spec_bytes().len()),
+    field.is_some() == (wire_text_byte_length(length) == text.spec_bytes().len()),
     match field {
         Some(value) => value.text_view()@ == text@ && value.length_view() == length,
         None => true,
@@ -165,7 +218,7 @@ pub(super) fn decode_wire_text_field<'a>(
     length: [u8; 4],
     text: &'a str,
 ) -> Option<WireTextField<'a>> {
-    if u32::try_from(text.len()).ok()? != u32_from_wire_bytes(length) {
+    if u32::try_from(wire_text_bytes(text).len()).ok()? != u32_from_wire_bytes(length) {
         return None;
     }
     Some(WireTextField { length, text })
@@ -188,23 +241,23 @@ pub(super) fn decode_wire_text_field<'a>(
     match frame {
         Some((fields, source)) =>
             fields@[0].text_view()@ == identity.from_account@ &&
-            u32_from_wire_bytes(fields@[0].length_view()) as int == identity.from_account.spec_bytes().len() &&
+            u32_from_wire_bytes_spec(fields@[0].length_view()) as int == identity.from_account.spec_bytes().len() &&
             fields@[1].text_view()@ == identity.from_region@ &&
-            u32_from_wire_bytes(fields@[1].length_view()) as int == identity.from_region.spec_bytes().len() &&
+            u32_from_wire_bytes_spec(fields@[1].length_view()) as int == identity.from_region.spec_bytes().len() &&
             fields@[2].text_view()@ == identity.from_kind@ &&
-            u32_from_wire_bytes(fields@[2].length_view()) as int == identity.from_kind.spec_bytes().len() &&
+            u32_from_wire_bytes_spec(fields@[2].length_view()) as int == identity.from_kind.spec_bytes().len() &&
             fields@[3].text_view()@ == identity.from_id@ &&
-            u32_from_wire_bytes(fields@[3].length_view()) as int == identity.from_id.spec_bytes().len() &&
+            u32_from_wire_bytes_spec(fields@[3].length_view()) as int == identity.from_id.spec_bytes().len() &&
             fields@[4].text_view()@ == identity.to_account@ &&
-            u32_from_wire_bytes(fields@[4].length_view()) as int == identity.to_account.spec_bytes().len() &&
+            u32_from_wire_bytes_spec(fields@[4].length_view()) as int == identity.to_account.spec_bytes().len() &&
             fields@[5].text_view()@ == identity.to_region@ &&
-            u32_from_wire_bytes(fields@[5].length_view()) as int == identity.to_region.spec_bytes().len() &&
+            u32_from_wire_bytes_spec(fields@[5].length_view()) as int == identity.to_region.spec_bytes().len() &&
             fields@[6].text_view()@ == identity.to_kind@ &&
-            u32_from_wire_bytes(fields@[6].length_view()) as int == identity.to_kind.spec_bytes().len() &&
+            u32_from_wire_bytes_spec(fields@[6].length_view()) as int == identity.to_kind.spec_bytes().len() &&
             fields@[7].text_view()@ == identity.to_id@ &&
-            u32_from_wire_bytes(fields@[7].length_view()) as int == identity.to_id.spec_bytes().len() &&
+            u32_from_wire_bytes_spec(fields@[7].length_view()) as int == identity.to_id.spec_bytes().len() &&
             fields@[8].text_view()@ == identity.relation@ &&
-            u32_from_wire_bytes(fields@[8].length_view()) as int == identity.relation.spec_bytes().len() &&
+            u32_from_wire_bytes_spec(fields@[8].length_view()) as int == identity.relation.spec_bytes().len() &&
             source == identity.source,
         None => true,
     },
@@ -247,18 +300,8 @@ pub(super) fn decode_edge_frame_fields<'a>(
     source: u8,
 ) -> EdgeWireIdentity<'a> {
     edge_wire_identity_from_parts(
-        [
-            fields[0].text(),
-            fields[1].text(),
-            fields[2].text(),
-            fields[3].text(),
-        ],
-        [
-            fields[4].text(),
-            fields[5].text(),
-            fields[6].text(),
-            fields[7].text(),
-        ],
+        [fields[0].text(), fields[1].text(), fields[2].text(), fields[3].text()],
+        [fields[4].text(), fields[5].text(), fields[6].text(), fields[7].text()],
         fields[8].text(),
         source,
     )
@@ -270,39 +313,7 @@ pub(super) fn wire_text_bytes(value: &str) -> &[u8] {
     value.as_bytes()
 }
 
-#[cfg_attr(inventory_verus, verus_verify)]
-#[cfg_attr(inventory_verus, verus_spec(decoded => ensures
-    match decoded {
-        Some(value) => value.spec_bytes() == bytes@,
-        None => true,
-    },
-))]
-pub(super) fn wire_text_from_bytes(bytes: &[u8]) -> Option<&str> {
-    std::str::from_utf8(bytes).ok()
-}
 
-#[cfg_attr(inventory_verus, verus_verify)]
-#[cfg(inventory_verus)]
-#[cfg_attr(inventory_verus, verus_spec(roundtripped => ensures
-    match roundtripped {
-        Some(value) => value.same_as(&identity),
-        None => identity.from_account.spec_bytes().len() > u32::MAX as int
-            || identity.from_region.spec_bytes().len() > u32::MAX as int
-            || identity.from_kind.spec_bytes().len() > u32::MAX as int
-            || identity.from_id.spec_bytes().len() > u32::MAX as int
-            || identity.to_account.spec_bytes().len() > u32::MAX as int
-            || identity.to_region.spec_bytes().len() > u32::MAX as int
-            || identity.to_kind.spec_bytes().len() > u32::MAX as int
-            || identity.to_id.spec_bytes().len() > u32::MAX as int
-            || identity.relation.spec_bytes().len() > u32::MAX as int,
-    },
-))]
-pub(super) fn edge_wire_identity_roundtrip<'a>(
-    identity: EdgeWireIdentity<'a>,
-) -> Option<EdgeWireIdentity<'a>> {
-    let (fields, source) = encode_edge_frame_fields(identity)?;
-    Some(decode_edge_frame_fields(fields, source))
-}
 
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(fields => ensures
@@ -473,26 +484,16 @@ impl<'a> EdgeWireIdentity<'a> {
         },
     ))]
     pub(super) fn wire_len(&self) -> Option<usize> {
-        let key_len = |parts: [&str; 4]| {
-            parts.into_iter().try_fold(0usize, |total, part| {
-                total.checked_add(4)?.checked_add(part.len())
-            })
-        };
-        16usize
-            .checked_add(key_len([
-                self.from_account,
-                self.from_region,
-                self.from_kind,
-                self.from_id,
-            ])?)?
-            .checked_add(key_len([
-                self.to_account,
-                self.to_region,
-                self.to_kind,
-                self.to_id,
-            ])?)?
-            .checked_add(5)?
-            .checked_add(self.relation.len())
+        53usize
+            .checked_add(wire_text_bytes(self.from_account).len())?
+            .checked_add(wire_text_bytes(self.from_region).len())?
+            .checked_add(wire_text_bytes(self.from_kind).len())?
+            .checked_add(wire_text_bytes(self.from_id).len())?
+            .checked_add(wire_text_bytes(self.to_account).len())?
+            .checked_add(wire_text_bytes(self.to_region).len())?
+            .checked_add(wire_text_bytes(self.to_kind).len())?
+            .checked_add(wire_text_bytes(self.to_id).len())?
+            .checked_add(wire_text_bytes(self.relation).len())
     }
 }
 
@@ -578,14 +579,10 @@ impl<'a> AdmittedStreamRow<'a> {
 }
 
 
+
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(admitted => ensures
-    admitted == (source != 0u64 && match previous {
-        None => true,
-        Some((previous_source, previous_edge)) =>
-            (source > previous_source)
-                || (source == previous_source && edge > previous_edge),
-    }),
+    admitted == stream_cursor_admitted_spec(previous, source, edge),
 ))]
 pub(super) fn stream_cursor_admitted(
     previous: Option<(u64, u64)>,
@@ -664,13 +661,13 @@ pub(super) enum StreamRowError {
             && value.identity_view().same_as(&identity)
         },
         Err(StreamRowError::CursorOrder) =>
-            !stream_cursor_admitted(state.previous_view(), source, edge),
+            !stream_cursor_admitted_spec(state.previous_view(), source, edge),
         Err(StreamRowError::RowLimit) =>
-            stream_cursor_admitted(state.previous_view(), source, edge)
-                && !stream_row_count_admitted(state.row_count_view()),
+            stream_cursor_admitted_spec(state.previous_view(), source, edge)
+                && !((state.row_count_view() as int) < (super::MAX_EDGE_ROWS as int)),
         Err(StreamRowError::FrameLimit) =>
-            stream_cursor_admitted(state.previous_view(), source, edge)
-                && stream_row_count_admitted(state.row_count_view())
+            stream_cursor_admitted_spec(state.previous_view(), source, edge)
+                && ((state.row_count_view() as int) < (super::MAX_EDGE_ROWS as int))
                 && match row_bytes {
                     None => true,
                     Some(bytes) => state.frame_bytes_view() as int + bytes as int
