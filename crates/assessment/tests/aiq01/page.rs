@@ -266,21 +266,34 @@ fn scoped_page_cursor_resumes_and_rejects_foreign_scope() -> TestResult {
     assert_eq!(recovered.next(), None);
 
     let (_, changed_time_bytes, changed_content_bytes) = cursor_fixture(&catalog)?;
+    let validation_cancel = CancellationToken::new();
     let changed_time_snapshot = open(&identity, &changed_time_bytes)?;
     assert_invalid_cursor(
         &changed_time_snapshot,
         &catalog,
         selected_scope,
         cursor,
-        &cancel,
+        &validation_cancel,
     );
     let changed_snapshot = open(&identity, &changed_content_bytes)?;
-    assert_invalid_cursor(&changed_snapshot, &catalog, selected_scope, cursor, &cancel);
+    assert_invalid_cursor(
+        &changed_snapshot,
+        &catalog,
+        selected_scope,
+        cursor,
+        &validation_cancel,
+    );
     let foreign_scope = Scope {
         account: Some("210987654321"),
         ..selected_scope
     };
-    assert_invalid_cursor(&snapshot, &catalog, foreign_scope, cursor, &cancel);
+    assert_invalid_cursor(
+        &snapshot,
+        &catalog,
+        foreign_scope,
+        cursor,
+        &validation_cancel,
+    );
     Ok(())
 }
 
@@ -428,6 +441,7 @@ fn inventory_page_includes_evidence_at_the_snapshot_cutoff() -> TestResult {
     Ok(())
 }
 
+#[test]
 fn inventory_page_hides_future_unknown_tags_but_keeps_prior_provenance() -> TestResult {
     let catalog = catalog()?;
     let record = fixture::record_with_name(&catalog, fixture::KNOWN_KIND, "future-tag")?;

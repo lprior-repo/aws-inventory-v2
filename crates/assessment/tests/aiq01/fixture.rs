@@ -213,6 +213,9 @@ fn snapshot_with_scopes(
         accounts.dedup();
         regions.sort();
         regions.dedup();
+    } else {
+        accounts.push(AccountId::parse(ACCOUNT)?);
+        regions.push(Region::parse(REGION)?);
     }
     if accounts.is_empty() {
         accounts.push(AccountId::parse(ACCOUNT)?);
@@ -257,6 +260,7 @@ fn snapshot_with_scopes(
             outcome,
         ));
     }
+    let sweep_coverage_count = u32::try_from(sweep_coverage.len())?;
     let sweep = SweepSnapshot::new(sweep_identity, sweep_coverage)?.to_bytes()?;
 
     let mut history_bytes = Vec::new();
@@ -364,11 +368,7 @@ fn snapshot_with_scopes(
 
     let sections = vec![
         (SectionKind::Identity, 1, identity),
-        (
-            SectionKind::Sweep,
-            u32::from(scope_outcome.is_some()),
-            sweep,
-        ),
+        (SectionKind::Sweep, sweep_coverage_count, sweep),
         (
             SectionKind::History,
             u32::try_from(history.len())?,
