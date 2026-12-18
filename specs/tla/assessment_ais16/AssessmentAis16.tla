@@ -41,7 +41,8 @@ Base ==
    scope |-> "public",
    edge |-> "normal",
    retired |-> FALSE,
-   durable |-> TRUE]
+   durable |-> TRUE,
+   evidence |-> "complete"]
 
 Detail ==
    [id |-> "hR",
@@ -61,7 +62,8 @@ Detail ==
    scope |-> "public",
    edge |-> "normal",
    retired |-> FALSE,
-   durable |-> TRUE]
+   durable |-> TRUE,
+   evidence |-> "complete"]
 
 Unauthorized ==
    [id |-> "hR",
@@ -81,7 +83,8 @@ Unauthorized ==
    scope |-> "public",
    edge |-> "normal",
    retired |-> FALSE,
-   durable |-> TRUE]
+   durable |-> TRUE,
+   evidence |-> "complete"]
 
 Unverified ==
   [id |-> "hR",
@@ -101,15 +104,40 @@ Unverified ==
    scope |-> "public",
    edge |-> "normal",
    retired |-> FALSE,
-   durable |-> TRUE]
+   durable |-> TRUE,
+   evidence |-> "complete"]
+
+Partial ==
+   [id |-> "hR",
+   key |-> "k1",
+   source |-> "ec2:describe-instance-configuration",
+   fields |-> {
+     [path |-> StatePath, value |-> "unknown"],
+     [path |-> ImagePath, value |-> "0"]},
+   exclusions |-> {},
+   recordHash |-> SharedInputRecordHash,
+   grantHash |-> SharedInputRecordHash,
+   tag |-> "t7",
+   authority |-> "owner",
+   grantAuthority |-> "owner",
+   grantSource |-> "ec2:describe-instance-configuration",
+   grantPaths |-> {ResourcePath},
+   precedence |-> 9,
+   grantPrecedence |-> 9,
+   scope |-> "public",
+   edge |-> "normal",
+   retired |-> FALSE,
+   durable |-> TRUE,
+   evidence |-> "partial"]
 
 AcceptedFacets == {Base, Detail}
-Facets == {Base, Detail, Unauthorized, Unverified}
+Facets == {Base, Detail, Unauthorized, Unverified, Partial}
 
 PolicyAuthority(source) == "owner"
 PolicyPrecedence(source) ==
   CASE source = "ec2:list-instances" -> 2
     [] source = "ec2:describe-instance-status" -> 9
+    [] source = "ec2:describe-instance-configuration" -> 9
     [] OTHER -> 8
 PolicyGrantPaths(source) == {ResourcePath}
 
@@ -140,6 +168,7 @@ AuthorizedExceptAuthority(facet, inputHash) ==
 
 AuthorizedForInput(facet, inputHash) ==
   /\ AuthorizedExceptAuthority(facet, inputHash)
+  /\ facet.evidence = "complete"
   /\ facet.authority = PolicyAuthority(facet.source)
 
 SequenceAdmitted(sequence, inputHash) ==
@@ -171,7 +200,8 @@ FacetMetadata(facet) ==
    scope |-> facet.scope,
    edge |-> facet.edge,
    retired |-> facet.retired,
-   durable |-> facet.durable]
+   durable |-> facet.durable,
+   evidence |-> facet.evidence]
 
 SourceRank(source) ==
   IF source = "ec2:list-instances" THEN 2 ELSE 1
@@ -225,9 +255,10 @@ ReverseSequence == <<Detail, Base>>
 StateDomain == {BaseState, AcceptedState}
 UnauthorizedProposal == AddFacet(AcceptedState, Unauthorized)
 UnverifiedProposal == AddFacet(AcceptedState, Unverified)
+PartialProposal == AddFacet(AcceptedState, Partial)
 ProposalDomain == {NoPublication, UnauthorizedProposal,
-                   UnverifiedProposal}
-CandidateDomain == {NoPublication, Unauthorized, Unverified}
+                   UnverifiedProposal, PartialProposal}
+CandidateDomain == {NoPublication, Unauthorized, Unverified, Partial}
 HashDomain == {ModelContentHash(state) : state \in StateDomain}
 ExpectedFields == {
   [path |-> StatePath, value |-> "running"],
@@ -243,11 +274,13 @@ ExpectedOutput ==
 
 VARIABLES step, published, durableState, prior, fresh, rejected,
           candidate, proposed, deliveryOrder, forwardMerged, reverseMerged,
-          forwardHash, reverseHash, restarted
+          forwardHash, reverseHash, restarted, partialProposal,
+          partialRejected, persistenceFailureAt
 
 vars == <<step, published, durableState, prior, fresh, rejected,
           candidate, proposed, deliveryOrder, forwardMerged, reverseMerged,
-          forwardHash, reverseHash, restarted>>
+          forwardHash, reverseHash, restarted, partialProposal,
+          partialRejected, persistenceFailureAt>>
 
 Init ==
   /\ step = 0
@@ -264,6 +297,9 @@ Init ==
   /\ forwardHash = NoPublication
   /\ reverseHash = NoPublication
   /\ restarted = FALSE
+  /\ partialProposal = NoPublication
+  /\ partialRejected = FALSE
+  /\ persistenceFailureAt = "none"
 
 FirstAccepted ==
   /\ step = 0
@@ -274,8 +310,9 @@ FirstAccepted ==
   /\ rejected' = {}
   /\ step' = 1
   /\ UNCHANGED <<durableState, candidate, proposed, deliveryOrder,
-                  forwardMerged, reverseMerged, forwardHash,
-                  reverseHash, restarted>>
+                  forwardMerged, reverseMerged, forwardHash, reverseHash,
+                  restarted, partialProposal, partialRejected,
+                  persistenceFailureAt>>
 
 PersistFirst ==
   /\ step = 1
@@ -283,7 +320,20 @@ PersistFirst ==
   /\ step' = 2
   /\ UNCHANGED <<published, prior, fresh, rejected, candidate, proposed,
                   deliveryOrder, forwardMerged, reverseMerged,
-                  forwardHash, reverseHash, restarted>>
+                  forwardHash, reverseHash, restarted, partialProposal,
+                  partialRejected, persistenceFailureAt>>
+
+PersistFirstFailure ==
+  /\ step = 1
+  /\ persistenceFailureAt = "none"
+  /\ published' = prior
+  /\ durableState' = durableState
+  /\ fresh' = NoPublication
+  /\ persistenceFailureAt' = "first"
+  /\ step' = 11
+  /\ UNCHANGED <<prior, rejected, candidate, proposed, deliveryOrder,
+                  forwardMerged, reverseMerged, forwardHash, reverseHash,
+                  restarted, partialProposal, partialRejected>>
 
 RepeatAccepted ==
   /\ step = 2
@@ -294,16 +344,18 @@ RepeatAccepted ==
   /\ rejected' = {}
   /\ step' = 3
   /\ UNCHANGED <<durableState, candidate, proposed, deliveryOrder,
-                  forwardMerged, reverseMerged, forwardHash,
-                  reverseHash, restarted>>
+                  forwardMerged, reverseMerged, forwardHash, reverseHash,
+                  restarted, partialProposal, partialRejected,
+                  persistenceFailureAt>>
 
 PersistRepeat ==
   /\ step = 3
   /\ durableState' = published
   /\ step' = 4
   /\ UNCHANGED <<published, prior, fresh, rejected, candidate, proposed,
-                  deliveryOrder, forwardMerged, reverseMerged,
-                  forwardHash, reverseHash, restarted>>
+                  deliveryOrder, forwardMerged, reverseMerged, forwardHash,
+                  reverseHash, restarted, partialProposal, partialRejected,
+                  persistenceFailureAt>>
 
 PrepareUnauthorized ==
   /\ step = 4
@@ -312,8 +364,9 @@ PrepareUnauthorized ==
   /\ fresh' = NoPublication
   /\ step' = 5
   /\ UNCHANGED <<published, durableState, prior, rejected,
-                  deliveryOrder, forwardMerged, reverseMerged,
-                  forwardHash, reverseHash, restarted>>
+       deliveryOrder, forwardMerged, reverseMerged, forwardHash,
+       reverseHash, restarted, partialProposal, partialRejected,
+       persistenceFailureAt>>
 
 CommitCandidate ==
   /\ step \in {5, 7}
@@ -324,9 +377,9 @@ CommitCandidate ==
   /\ prior' = published
   /\ rejected' = rejected
   /\ step' = step + 1
-  /\ UNCHANGED <<candidate, proposed, deliveryOrder,
-                  forwardMerged, reverseMerged, forwardHash,
-                  reverseHash, restarted>>
+  /\ UNCHANGED <<candidate, proposed, deliveryOrder, forwardMerged,
+                  reverseMerged, forwardHash, reverseHash, restarted,
+                  partialProposal, partialRejected, persistenceFailureAt>>
 
 AttemptUnauthorizedCommit ==
   /\ step = 5
@@ -340,9 +393,9 @@ AttemptUnauthorizedCommit ==
   /\ prior' = published
   /\ rejected' = rejected \union {candidate}
   /\ step' = 6
-  /\ UNCHANGED <<candidate, deliveryOrder,
-                  forwardMerged, reverseMerged, forwardHash,
-                  reverseHash, restarted>>
+  /\ UNCHANGED <<candidate, deliveryOrder, forwardMerged, reverseMerged,
+                  forwardHash, reverseHash, restarted, partialProposal,
+                  partialRejected, persistenceFailureAt>>
 
 PrepareUnverified ==
   /\ step = 6
@@ -351,8 +404,9 @@ PrepareUnverified ==
   /\ fresh' = NoPublication
   /\ step' = 7
   /\ UNCHANGED <<published, durableState, prior, rejected,
-                  deliveryOrder, forwardMerged, reverseMerged,
-                  forwardHash, reverseHash, restarted>>
+       deliveryOrder, forwardMerged, reverseMerged, forwardHash,
+       reverseHash, restarted, partialProposal, partialRejected,
+       persistenceFailureAt>>
 
 AttemptUnverifiedCommit ==
   /\ step = 7
@@ -366,9 +420,9 @@ AttemptUnverifiedCommit ==
   /\ prior' = published
   /\ rejected' = rejected \union {candidate}
   /\ step' = 8
-  /\ UNCHANGED <<candidate, deliveryOrder,
-                  forwardMerged, reverseMerged, forwardHash,
-                  reverseHash, restarted>>
+  /\ UNCHANGED <<candidate, deliveryOrder, forwardMerged, reverseMerged,
+                  forwardHash, reverseHash, restarted, partialProposal,
+                  partialRejected, persistenceFailureAt>>
 
 BoundaryReverse ==
   /\ step = 8
@@ -381,7 +435,19 @@ BoundaryReverse ==
   /\ reverseHash' = ModelContentHash(reverseMerged')
   /\ step' = 9
   /\ UNCHANGED <<published, durableState, prior, fresh, rejected,
-                  candidate, proposed, restarted>>
+                  candidate, proposed, restarted, partialProposal,
+                  partialRejected, persistenceFailureAt>>
+
+PartialEvidenceAttempt ==
+  /\ step = 10
+  /\ ~partialRejected
+  /\ ~Authorized(Partial)
+  /\ partialProposal' = AddFacet(AcceptedState, Partial)
+  /\ partialRejected' = TRUE
+  /\ UNCHANGED <<step, published, durableState, prior, fresh, rejected,
+                  candidate, proposed, deliveryOrder, forwardMerged,
+                  reverseMerged, forwardHash, reverseHash, restarted,
+                  persistenceFailureAt>>
 
 RestartParity ==
   /\ step = 9
@@ -391,16 +457,18 @@ RestartParity ==
   /\ restarted' = TRUE
   /\ step' = 10
   /\ UNCHANGED <<durableState, rejected, candidate, proposed,
-                  deliveryOrder, forwardMerged, reverseMerged,
-                  forwardHash, reverseHash>>
+                  deliveryOrder, forwardMerged, reverseMerged, forwardHash,
+                  reverseHash, partialProposal, partialRejected,
+                  persistenceFailureAt>>
 
 Terminal ==
-  /\ step = 10
+  /\ step \in {10, 11}
   /\ UNCHANGED vars
 
 Next ==
   \/ FirstAccepted
   \/ PersistFirst
+  \/ PersistFirstFailure
   \/ RepeatAccepted
   \/ PersistRepeat
   \/ PrepareUnauthorized
@@ -410,12 +478,13 @@ Next ==
   \/ AttemptUnverifiedCommit
   \/ BoundaryReverse
   \/ RestartParity
+  \/ PartialEvidenceAttempt
   \/ Terminal
 
 Spec == Init /\ [][Next]_vars
 
 TypeOK ==
-  /\ step \in 0..10
+  /\ step \in 0..11
   /\ published \in StateDomain
   /\ durableState \in StateDomain
   /\ prior \in StateDomain
@@ -423,6 +492,9 @@ TypeOK ==
   /\ rejected \subseteq {Unauthorized, Unverified}
   /\ candidate \in CandidateDomain
   /\ proposed \in ProposalDomain
+  /\ partialProposal \in ProposalDomain
+  /\ partialRejected \in BOOLEAN
+  /\ persistenceFailureAt \in {"none", "first"}
   /\ deliveryOrder \in {ForwardSequence, ReverseSequence}
   /\ forwardMerged \in StateDomain \union {NoPublication}
   /\ reverseMerged \in StateDomain \union {NoPublication}
@@ -445,6 +517,7 @@ TypeOK ==
        /\ facet.edge \in {"normal", "reverse"}
        /\ facet.retired \in BOOLEAN
        /\ facet.durable \in BOOLEAN
+       /\ facet.evidence \in {"complete", "partial"}
   /\ NamePath # StatePath
   /\ NamePath # ImagePath
   /\ StatePath # ImagePath
@@ -454,14 +527,14 @@ TypeOK ==
 
 Retention ==
   /\ MergedOutput(AcceptedState) = ExpectedOutput
-  /\ (step >= 1 => published = AcceptedState)
-  /\ (step >= 2 => durableState = AcceptedState)
-  /\ (step >= 1 => MergedOutput(published) = ExpectedOutput)
+  /\ (step \in 1..10 => published = AcceptedState)
+  /\ (step \in 2..10 => durableState = AcceptedState)
+  /\ (step \in 1..10 => MergedOutput(published) = ExpectedOutput)
   /\ (step >= 3 => published = prior)
   /\ (step >= 10 => published = durableState)
   /\ (step >= 10 => prior = durableState)
   /\ (restarted => published = durableState)
-  /\ (step >= 1 =>
+  /\ (step \in 1..10 =>
        \A metadata \in published.metadata :
          /\ metadata.authority = "owner"
          /\ metadata.scope = "public"
@@ -477,11 +550,11 @@ Rejection ==
        /\ published = prior
        /\ fresh = NoPublication
   /\ (step = 6 => rejected = {Unauthorized})
-  /\ (step >= 8 => rejected = {Unauthorized, Unverified})
+  /\ (step \in {8, 9, 10} => rejected = {Unauthorized, Unverified})
 
 NoStaleResult ==
   /\ (step \in {1, 2, 3, 4} => fresh = AcceptedState)
-  /\ (step \in {0, 5, 6, 7, 8, 9, 10} => fresh = NoPublication)
+  /\ (step \in {0, 5, 6, 7, 8, 9, 10, 11} => fresh = NoPublication)
   /\ (step \in {5, 6, 7, 8, 9} => published = prior)
 
 CandidateIsolation ==
@@ -548,7 +621,7 @@ AttemptedPublicationIsolation ==
 PublicationSentinelIsolation ==
   /\ NoPublication \notin StateDomain
   /\ NoPublication \notin HashDomain
-  /\ NoPublication \notin {Base, Detail, Unauthorized, Unverified}
+  /\ NoPublication \notin {Base, Detail, Unauthorized, Unverified, Partial}
   /\ NoPublication \notin {ForwardSequence, ReverseSequence}
 
 ResourceBounds ==
@@ -558,28 +631,28 @@ ResourceBounds ==
   /\ Cardinality(prior.metadata) <= 3
   /\ Cardinality(IF fresh = NoPublication THEN {} ELSE fresh.entries) <= 3
   /\ Cardinality(rejected) <= 2
-  /\ step <= 10
+  /\ step <= 11
   /\ Len(deliveryOrder) = 2
   /\ \A index \in 1..Len(deliveryOrder) :
        deliveryOrder[index] \in AcceptedFacets
 
 BoundaryParity ==
-  /\ (step < 9 => deliveryOrder = ForwardSequence)
-  /\ (step < 9 => forwardMerged = NoPublication)
-  /\ (step < 9 => reverseMerged = NoPublication)
-  /\ (step < 9 => forwardHash = NoPublication)
-  /\ (step < 9 => reverseHash = NoPublication)
-  /\ (step >= 9 => deliveryOrder = ReverseSequence)
-  /\ (step >= 9 => forwardMerged = AcceptedState)
-  /\ (step >= 9 => reverseMerged = AcceptedState)
-  /\ (step >= 9 => MergedOutput(forwardMerged) = ExpectedOutput)
-  /\ (step >= 9 => MergedOutput(reverseMerged) = ExpectedOutput)
-  /\ (step >= 9 => forwardMerged = reverseMerged)
-  /\ (step >= 9 => forwardHash = ModelContentHash(forwardMerged))
-  /\ (step >= 9 => reverseHash = ModelContentHash(reverseMerged))
-  /\ (step >= 9 => forwardHash = reverseHash)
-  /\ (step >= 9 => forwardHash # ModelContentHash(BaseState))
-  /\ (step >= 9 => forwardHash = ModelContentHash(AcceptedState))
+  /\ (step \in 0..8 \/ step = 11 => deliveryOrder = ForwardSequence)
+  /\ (step \in 0..8 \/ step = 11 => forwardMerged = NoPublication)
+  /\ (step \in 0..8 \/ step = 11 => reverseMerged = NoPublication)
+  /\ (step \in 0..8 \/ step = 11 => forwardHash = NoPublication)
+  /\ (step \in 0..8 \/ step = 11 => reverseHash = NoPublication)
+  /\ (step \in {9, 10} => deliveryOrder = ReverseSequence)
+  /\ (step \in {9, 10} => forwardMerged = AcceptedState)
+  /\ (step \in {9, 10} => reverseMerged = AcceptedState)
+  /\ (step \in {9, 10} => MergedOutput(forwardMerged) = ExpectedOutput)
+  /\ (step \in {9, 10} => MergedOutput(reverseMerged) = ExpectedOutput)
+  /\ (step \in {9, 10} => forwardMerged = reverseMerged)
+  /\ (step \in {9, 10} => forwardHash = ModelContentHash(forwardMerged))
+  /\ (step \in {9, 10} => reverseHash = ModelContentHash(reverseMerged))
+  /\ (step \in {9, 10} => forwardHash = reverseHash)
+  /\ (step \in {9, 10} => forwardHash # ModelContentHash(BaseState))
+  /\ (step \in {9, 10} => forwardHash = ModelContentHash(AcceptedState))
   /\ (restarted => step = 10)
 
 SameInputHashAdmission ==
@@ -587,7 +660,7 @@ SameInputHashAdmission ==
   /\ Base.recordHash = Detail.recordHash
   /\ Base.recordHash = InputRecordHashValue
   /\ Detail.recordHash = InputRecordHashValue
-  /\ (step >= 9 =>
+  /\ (step \in {9, 10} =>
        /\ deliveryOrder = ReverseSequence
        /\ SequenceAdmitted(ForwardSequence, Base.recordHash)
        /\ SequenceAdmitted(ReverseSequence, Base.recordHash)
@@ -611,17 +684,56 @@ ExclusionPrecedence ==
        entry.path = StatePath /\ entry.value = "running"
   /\ \E entry \in AcceptedState.entries :
        entry.path = ImagePath /\ entry.value = "ami-0123456789abcdef0"
-  /\ (step >= 1 =>
+  /\ (step \in 1..10 =>
        /\ published.exclusions = {NamePath}
        /\ ExclusionsApplied(published))
   /\ (step \in {6, 8, 9, 10} => ExclusionsApplied(proposed))
-  /\ (step >= 9 =>
+  /\ (step \in {9, 10} =>
        /\ forwardMerged.exclusions = {NamePath}
        /\ reverseMerged.exclusions = {NamePath}
        /\ ExclusionsApplied(forwardMerged)
        /\ ExclusionsApplied(reverseMerged)
        /\ MergedOutput(forwardMerged) = ExpectedOutput
        /\ MergedOutput(reverseMerged) = ExpectedOutput)
+
+PartialEvidenceIsolation ==
+  /\ Partial.evidence = "partial"
+  /\ AuthorizedExceptAuthority(Partial, SharedInputRecordHash)
+  /\ ~Authorized(Partial)
+  /\ (partialRejected =>
+       /\ partialProposal = PartialProposal
+       /\ partialProposal = AddFacet(AcceptedState, Partial)
+       /\ FacetMetadata(Partial) \in partialProposal.metadata
+       /\ \E entry \in partialProposal.entries :
+            entry.path = StatePath /\ entry.value = "unknown"
+       /\ \E entry \in partialProposal.entries :
+            entry.path = ImagePath /\ entry.value = "0"
+       /\ FacetMetadata(Partial) \notin published.metadata
+       /\ FacetMetadata(Partial) \notin durableState.metadata
+       /\ ~\E entry \in published.entries :
+            entry.value \in {"unknown", "0"}
+       /\ ~\E entry \in durableState.entries :
+            entry.value \in {"unknown", "0"}
+       /\ \E entry \in published.entries :
+            entry.path = StatePath /\ entry.value = "running"
+       /\ \E entry \in published.entries :
+            entry.path = ImagePath /\ entry.value = "ami-0123456789abcdef0"
+       /\ published = AcceptedState
+       /\ durableState = AcceptedState
+       /\ fresh = NoPublication)
+  /\ (~partialRejected => partialProposal = NoPublication)
+
+PersistenceFailureIsolation ==
+  /\ (persistenceFailureAt = "none" => step # 11)
+  /\ (persistenceFailureAt = "first" =>
+       /\ step = 11
+       /\ published = prior
+       /\ durableState = prior
+       /\ published = BaseState
+       /\ durableState = BaseState
+       /\ fresh = NoPublication
+       /\ MergedOutput(published) # ExpectedOutput
+       /\ MergedOutput(durableState) # ExpectedOutput)
 
 Safety ==
   /\ TypeOK
@@ -636,6 +748,8 @@ Safety ==
   /\ SameInputHashAdmission
   /\ AuthorityOnlyRejection
   /\ ExclusionPrecedence
+  /\ PartialEvidenceIsolation
+  /\ PersistenceFailureIsolation
 
 HappyOutcome ==
   /\ step = 4
@@ -715,8 +829,41 @@ EdgeOutcome ==
 HappyWitness == HappyOutcome
 FailureWitness == FailureOutcome
 EdgeWitness == EdgeOutcome
+PartialEvidenceOutcome ==
+  /\ step = 10
+  /\ partialRejected
+  /\ partialProposal = PartialProposal
+  /\ AuthorizedExceptAuthority(Partial, SharedInputRecordHash)
+  /\ ~Authorized(Partial)
+  /\ \E entry \in partialProposal.entries :
+       entry.path = StatePath /\ entry.value = "unknown"
+  /\ \E entry \in partialProposal.entries :
+       entry.path = ImagePath /\ entry.value = "0"
+  /\ published = AcceptedState
+  /\ durableState = AcceptedState
+  /\ fresh = NoPublication
+  /\ \E entry \in published.entries :
+       entry.path = StatePath /\ entry.value = "running"
+  /\ \E entry \in published.entries :
+       entry.path = ImagePath /\ entry.value = "ami-0123456789abcdef0"
+  /\ ~\E entry \in MergedOutput(published).fields :
+       entry.value \in {"unknown", "0"}
 
+PersistenceFailureOutcome ==
+  /\ step = 11
+  /\ persistenceFailureAt = "first"
+  /\ published = prior
+  /\ durableState = prior
+  /\ published = BaseState
+  /\ durableState = BaseState
+  /\ fresh = NoPublication
+  /\ restarted = FALSE
+
+PartialEvidenceWitness == PartialEvidenceOutcome
+PersistenceFailureWitness == PersistenceFailureOutcome
 NotReachedHappy == ~HappyOutcome
 NotReachedFailure == ~FailureOutcome
 NotReachedEdge == ~EdgeOutcome
+NotReachedPartial == ~PartialEvidenceOutcome
+NotReachedPersistenceFailure == ~PersistenceFailureOutcome
 ====

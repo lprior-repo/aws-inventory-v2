@@ -1075,3 +1075,5 @@ assessment_aii13/AssessmentAii13.plaintext-quota.expect-violation.cfg	12	Invaria
 assessment_ais16/AssessmentAis16.edge.expect-violation.cfg	12	Invariant NotReachedEdge is violated.
 assessment_ais16/AssessmentAis16.failure.expect-violation.cfg	12	Invariant NotReachedFailure is violated.
 assessment_ais16/AssessmentAis16.happy.expect-violation.cfg	12	Invariant NotReachedHappy is violated.
+assessment_ais16/AssessmentAis16.partial.expect-violation.cfg	12	Invariant NotReachedPartial is violated.
+assessment_ais16/AssessmentAis16.persistence-failure.expect-violation.cfg	12	Invariant NotReachedPersistenceFailure is violated.
