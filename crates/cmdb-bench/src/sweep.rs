@@ -83,6 +83,73 @@ impl RegionalStack {
         Ok(Self { regions: started })
     }
 }
+fn regional_routes(
+    stack: &Stack,
+    regional: &RegionalStack,
+) -> Vec<proxy::RegionUpstream> {
+    std::iter::once({
+        let home = stack.emulator();
+        proxy::RegionUpstream {
+            region: "us-east-1".into(),
+            endpoint: home.endpoint().to_owned(),
+            ca: home.ca_bundle().to_owned(),
+            credentials: home.credentials().to_owned(),
+        }
+    })
+    .chain(regional.regions.iter().map(|(region, emulator)| {
+        proxy::RegionUpstream {
+            region: region.clone(),
+            endpoint: emulator.endpoint().to_owned(),
+            ca: emulator.ca_bundle().to_owned(),
+            credentials: emulator.credentials().to_owned(),
+        }
+    }))
+    .collect()
+}
+
+fn uses_regional_emulators(args: &SweepArgs) -> bool {
+    args.performance_gate && args.proxy.is_some()
+}
+
+fn baseline_route_file<'a>(
+    args: &SweepArgs,
+    routes: Option<&'a Path>,
+) -> Result<Option<&'a Path>, String> {
+    if uses_regional_emulators(args) {
+        routes
+            .map(Some)
+            .ok_or_else(|| "strict regional baseline requires all regional emulator routes".into())
+    } else {
+        Ok(None)
+    }
+}
+
+fn write_regional_route_file(
+    routes: &[proxy::RegionUpstream],
+    home: &str,
+    work: &Path,
+) -> Result<PathBuf, String> {
+    std::fs::create_dir_all(work).map_err(text)?;
+    let rows = routes.iter().try_fold(String::new(), |mut rows, route| {
+        let ca_name = format!("{}-ca.pem", route.region);
+        let credentials_name = format!("{}-credentials", route.region);
+        std::fs::copy(&route.ca, work.join(&ca_name)).map_err(text)?;
+        std::fs::copy(&route.credentials, work.join(&credentials_name)).map_err(text)?;
+        rows.push_str(&format!(
+            "{}\t{}\t{}\t{}\n",
+            route.region,
+            route.endpoint,
+            ca_name,
+            credentials_name,
+        ));
+        Ok::<_, String>(rows)
+    })?;
+    let contents = format!("home\t{home}\n{rows}");
+    let route_file = work.join("regional-emulators.tsv");
+    std::fs::write(&route_file, contents).map_err(text)?;
+    Ok(route_file)
+}
+
 fn stop_regional(
     regions: &mut Vec<(String, inventory_harness::emulator::Emulator)>,
 ) -> Result<(), String> {
@@ -238,10 +305,41 @@ async fn prepare_baseline(
     admin: &str,
     cancel: &CancellationToken,
 ) -> Result<e2e::verify::Baseline, String> {
-    let database = TestDatabase::create(admin).await.map_err(text)?;
+    let regional = match args.proxy {
+        Some(_) if uses_regional_emulators(args) => Some(
+            RegionalStack::start(stack, &work.join("baseline-regional-emulators")).await?,
+        ),
+        _ => None,
+    };
+    let regional_routes = match regional.as_ref() {
+        Some(regional) => match write_regional_route_file(
+            &regional_routes(stack, regional),
+            "us-east-1",
+            &work.join("baseline-regional-routes"),
+        ) {
+            Ok(path) => Some(path),
+            Err(error) => return combine(Err(error), regional.finish()),
+        },
+        None => None,
+    };
+    let baseline_routes = baseline_route_file(args, regional_routes.as_deref())?;
+    let database = match TestDatabase::create(admin).await.map_err(text) {
+        Ok(database) => database,
+        Err(error) => {
+            let cleanup = regional.map_or(Ok(()), RegionalStack::finish);
+            return combine(Err(error), cleanup);
+        }
+    };
     let outcome = async {
         server::enforce_synchronous_commit(admin, database.name()).await?;
-        let command = collector_command(args, plan, stack, &database, None, None);
+        let command = collector_command(
+            args,
+            plan,
+            stack,
+            &database,
+            None,
+            baseline_routes,
+        );
         collector::sweep_target(
             command,
             &work.join("baseline.log"),
@@ -254,8 +352,9 @@ async fn prepare_baseline(
             .map_err(text)
     }
     .await;
-    let cleanup = database.finish().await.map_err(text);
-    combine(outcome, cleanup)
+    let database_cleanup = database.finish().await.map_err(text);
+    let regional_cleanup = regional.map_or(Ok(()), RegionalStack::finish);
+    combine(outcome, combine(database_cleanup, regional_cleanup))
 }
 
 impl Session<'_> {
@@ -653,30 +752,13 @@ impl Session<'_> {
     ) -> Result<(collector::Finished, proxy::Extra), String> {
         let log = self.work.join(format!("run-{index}-{phase}.log"));
         match self.args.proxy {
-            Some(spec) if self.args.performance_gate => {
+            Some(spec) if uses_regional_emulators(self.args) => {
                 let regional = RegionalStack::start(
                     self.stack,
                     &self.work.join(format!("run-{index}-{phase}-regional")),
                 )
                 .await?;
-                let mut upstreams = regional.regions.iter().fold(Vec::new(), |mut routes, (region, emulator)| {
-                    routes.push(proxy::RegionUpstream {
-                        region: region.clone(),
-                        endpoint: emulator.endpoint().to_owned(),
-                        ca: emulator.ca_bundle().to_owned(),
-                        credentials: emulator.credentials().to_owned(),
-                    });
-                    routes
-                });
-                let home = self.stack.emulator();
-                let upstreams = std::iter::once(proxy::RegionUpstream {
-                    region: "us-east-1".into(),
-                    endpoint: home.endpoint().to_owned(),
-                    ca: home.ca_bundle().to_owned(),
-                    credentials: home.credentials().to_owned(),
-                })
-                .chain(upstreams)
-                .collect::<Vec<_>>();
+                let upstreams = regional_routes(self.stack, &regional);
                 let regional_outcome = proxy::collect_regional(
                     &upstreams,
                     "us-east-1",
@@ -979,6 +1061,36 @@ mod writer_setting_tests {
         }
         assert!(!super::database_budget(limit, 1, false, true, &settings));
         assert!(!super::database_budget(limit, 1, true, false, &settings));
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod regional_baseline_command_tests {
+    use super::*;
+
+    #[test]
+    fn strict_baseline_requires_measured_route_file_but_diagnostics_do_not() -> Result<(), String> {
+        let strict = args::parse(
+            &mut [
+                "--collector".to_owned(), "collector".to_owned(),
+                "--profile".to_owned(), "full".to_owned(),
+                "--proxy".to_owned(), "latency_ms=0,rps=2".to_owned(),
+                "--gate".to_owned(), "performance".to_owned(),
+            ].into_iter(),
+        )?;
+        let routes = Path::new("regional-emulators.tsv");
+        assert_eq!(baseline_route_file(&strict, Some(routes))?, Some(routes));
+        assert!(baseline_route_file(&strict, None).is_err());
+
+        let diagnostic = args::parse(
+            &mut [
+                "--collector".to_owned(), "collector".to_owned(),
+                "--profile".to_owned(), "full".to_owned(),
+                "--proxy".to_owned(), "latency_ms=0,rps=2".to_owned(),
+            ].into_iter(),
+        )?;
+        assert_eq!(baseline_route_file(&diagnostic, None)?, None);
         Ok(())
     }
 }

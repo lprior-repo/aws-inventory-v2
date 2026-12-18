@@ -18,6 +18,12 @@ pub struct RegionalEmulator {
     credentials_file: PathBuf,
     credentials: Credentials,
 }
+
+impl std::fmt::Debug for RegionalEmulator {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter.debug_struct("RegionalEmulator").finish_non_exhaustive()
+    }
+}
 impl RegionalEmulator {
     pub fn endpoint(&self) -> &str {
         &self.endpoint
@@ -41,6 +47,15 @@ pub struct RegionalEmulators {
     routes: BTreeMap<String, RegionalEmulator>,
     home: String,
     home_credentials: SharedCredentialsProvider,
+}
+
+impl std::fmt::Debug for RegionalEmulators {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter
+            .debug_struct("RegionalEmulators")
+            .field("route_count", &self.routes.len())
+            .finish_non_exhaustive()
+    }
 }
 impl RegionalEmulators {
     pub fn load_with_home(path: &Path, home_region: Option<&str>) -> Result<Self, &'static str> {
@@ -288,7 +303,10 @@ fn read_credentials(path: &Path) -> Result<Credentials, &'static str> {
     let token = fields.get("aws_session_token").copied();
     let access = validate_credential_component(access)?;
     let secret = validate_credential_component(secret)?;
-    let token = token.map(validate_credential_component).transpose()?;
+    let token = token
+        .map(validate_credential_component)
+        .transpose()?
+        .map(str::to_owned);
     Ok(Credentials::new(
         access,
         secret,

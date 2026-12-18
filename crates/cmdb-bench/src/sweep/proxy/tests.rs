@@ -20,6 +20,10 @@ type TestResult<T = ()> = Result<T, Box<dyn Error>>;
 const REQUEST: &[u8] = b"GET / HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n";
 const RESPONSE: &[u8] =
     b"HTTP/1.1 200 OK\r\nContent-Length: 11\r\nConnection: close\r\n\r\ncountedbody";
+const HOME_RESPONSE: &[u8] =
+    b"HTTP/1.1 200 OK\r\nContent-Length: 11\r\nConnection: close\r\n\r\nhomebody---";
+const WEST_RESPONSE: &[u8] =
+    b"HTTP/1.1 200 OK\r\nContent-Length: 11\r\nConnection: close\r\n\r\nwestbody---";
 struct Upstream {
     endpoint: String,
     ca: PathBuf,
@@ -29,13 +33,23 @@ struct Upstream {
 }
 impl Upstream {
     async fn start(work: &Path) -> TestResult<Self> {
+        Self::start_with_response(work, RESPONSE).await
+    }
+
+    async fn start_with_response(work: &Path, response: &'static [u8]) -> TestResult<Self> {
         tokio::fs::create_dir(work).await?;
         let acceptor = transport::certificate(work).await?;
         let listener = TcpListener::bind("127.0.0.1:0").await?;
         let endpoint = format!("https://{}", listener.local_addr()?);
         let count = Arc::new(AtomicU64::new(0));
         let cancel = CancellationToken::new();
-        let owner = tokio::spawn(upstream(listener, acceptor, count.clone(), cancel.clone()));
+        let owner = tokio::spawn(upstream(
+            listener,
+            acceptor,
+            response,
+            count.clone(),
+            cancel.clone(),
+        ));
         Ok(Self {
             endpoint,
             ca: work.join("proxy-ca.pem"),
@@ -61,6 +75,7 @@ impl Drop for Upstream {
 async fn upstream(
     listener: TcpListener,
     acceptor: tokio_rustls::TlsAcceptor,
+    response: &'static [u8],
     count: Arc<AtomicU64>,
     cancel: CancellationToken,
 ) -> Result<(), String> {
@@ -75,7 +90,7 @@ async fn upstream(
     });
     incoming
         .take(64)
-        .map_ok(|socket| respond(socket, acceptor.clone(), count.clone()))
+        .map_ok(|socket| respond(socket, acceptor.clone(), response, count.clone()))
         .try_buffer_unordered(8)
         .try_collect::<()>()
         .await
@@ -83,6 +98,7 @@ async fn upstream(
 async fn respond(
     socket: TcpStream,
     acceptor: tokio_rustls::TlsAcceptor,
+    response: &'static [u8],
     count: Arc<AtomicU64>,
 ) -> Result<(), String> {
     let mut socket = acceptor.accept(socket).await.map_err(text)?;
@@ -92,7 +108,7 @@ async fn respond(
         return Err("upstream request was changed".into());
     }
     count.fetch_add(1, Ordering::Relaxed);
-    socket.write_all(RESPONSE).await.map_err(text)?;
+    socket.write_all(response).await.map_err(text)?;
     socket.shutdown().await.map_err(text)
 }
 async fn within<T, E>(future: impl Future<Output = Result<T, E>>) -> TestResult<T>
@@ -154,13 +170,13 @@ async fn regional_collection_traffic(fronts: &[Front]) -> Result<Vec<series::Sam
     let traffic = async {
         let home = fronts.first().ok_or("home route missing")?;
         let west = fronts.get(1).ok_or("west route missing")?;
-        assert_eq!(within(exchange(home)).await.map_err(text)?, RESPONSE);
+        assert_eq!(within(exchange(home)).await.map_err(text)?, HOME_RESPONSE);
         let throttled = within(exchange(west)).await.map_err(text)?;
         if !String::from_utf8(throttled).map_err(text)?.contains("ThrottlingException") {
             return Err("regional shared quota did not throttle the second request".into());
         }
         tokio::time::advance(Duration::from_millis(500)).await;
-        assert_eq!(within(exchange(west)).await.map_err(text)?, RESPONSE);
+        assert_eq!(within(exchange(west)).await.map_err(text)?, WEST_RESPONSE);
         Ok::<_, String>(())
     };
     let collect = async {
@@ -184,15 +200,24 @@ async fn regional_collection_traffic(fronts: &[Front]) -> Result<Vec<series::Sam
 #[tokio::test(start_paused = true)]
 async fn regional_collection_builds_per_region_fronts_with_one_shared_quota() -> TestResult {
     let directory = tempfile::tempdir()?;
-    let home = within(Upstream::start(&directory.path().join("home-upstream"))).await?;
-    let west = within(Upstream::start(&directory.path().join("west-upstream"))).await?;
+    let home = within(Upstream::start_with_response(
+        &directory.path().join("home-upstream"),
+        HOME_RESPONSE,
+    )).await?;
+    let west = within(Upstream::start_with_response(
+        &directory.path().join("west-upstream"),
+        WEST_RESPONSE,
+    )).await?;
     let home_credentials = directory.path().join("home-credentials");
     let west_credentials = directory.path().join("west-credentials");
-    let credential_text = b"[default]\naws_access_key_id = emulator\naws_secret_access_key = secret\n";
+    let home_credential_text =
+        b"[default]\naws_access_key_id = home-emulator\naws_secret_access_key = home-secret\n";
+    let west_credential_text =
+        b"[default]\naws_access_key_id = west-emulator\naws_secret_access_key = west-secret\n";
     let home_ca = home.ca.clone();
     let west_ca = west.ca.clone();
-    tokio::fs::write(&home_credentials, credential_text).await?;
-    tokio::fs::write(&west_credentials, credential_text).await?;
+    tokio::fs::write(&home_credentials, home_credential_text).await?;
+    tokio::fs::write(&west_credentials, west_credential_text).await?;
     let upstreams = [
         RegionUpstream {
             region: "us-east-1".into(),
@@ -238,7 +263,12 @@ async fn regional_collection_builds_per_region_fronts_with_one_shared_quota() ->
     assert!(routes.contains("home\tus-east-1\n"));
     for upstream in &upstreams {
         let copied = work.join(&upstream.region).join("emulator-credentials");
-        assert_eq!(tokio::fs::read(copied).await?, credential_text);
+        let expected_credentials = if upstream.region == "us-east-1" {
+            home_credential_text.as_slice()
+        } else {
+            west_credential_text.as_slice()
+        };
+        assert_eq!(tokio::fs::read(copied).await?, expected_credentials);
     }
     assert!(home_ca.is_file());
     assert!(west_ca.is_file());

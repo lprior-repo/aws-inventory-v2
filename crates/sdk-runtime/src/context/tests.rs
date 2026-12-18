@@ -1,7 +1,7 @@
 use std::error::Error;
 use std::time::Duration;
 
-use aws_credential_types::{Credentials, provider::SharedCredentialsProvider};
+use aws_credential_types::{Credentials, provider::{ProvideCredentials, SharedCredentialsProvider}};
 use aws_types::region::Region;
 use inventory_core::record::{FieldId, MemberExclusions};
 use tokio_util::sync::CancellationToken;
@@ -192,6 +192,11 @@ async fn regional_call_scope_selects_the_bound_issuer_credentials_and_endpoint()
         endpoint_url: "https://127.0.0.1:19002".to_owned(),
         credentials_provider: first_regional_provider.clone(),
     });
+    options.regional_call_scopes.push(crate::RegionalCallScope {
+        region: "us-east-1".to_owned(),
+        endpoint_url: "https://home.example".to_owned(),
+        credentials_provider: home_provider.clone(),
+    });
     let config = aws_types::SdkConfig::builder()
         .region(options.region.clone())
         .credentials_provider(home_provider)
@@ -220,6 +225,17 @@ async fn regional_call_scope_selects_the_bound_issuer_credentials_and_endpoint()
             .provide_credentials().await?.access_key_id(),
         "regional-issuer",
         "regional transport signer provider",
+    )?;
+    ensure(
+        context
+            .with_required_call_scope(
+                "us-west-2",
+                "https://127.0.0.1:19004",
+                MemberExclusions::default(),
+                64,
+            )
+            .is_err(),
+        "regional call scope rejects an endpoint different from its bound endpoint",
     )?;
     ensure(
         context
@@ -255,6 +271,17 @@ async fn regional_call_scope_selects_the_bound_issuer_credentials_and_endpoint()
         home.credentials_provider().provide_credentials().await?.access_key_id(),
         "home-issuer",
         "home signer provider",
+    )?;
+    ensure(
+        context
+            .with_call_scope(
+                "ap-southeast-2",
+                "https://unregistered.example",
+                MemberExclusions::default(),
+                64,
+            )
+            .is_err(),
+        "regional call scope fails closed for an unregistered signing region",
     )?;
     Ok(())
 }

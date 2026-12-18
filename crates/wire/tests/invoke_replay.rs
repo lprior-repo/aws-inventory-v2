@@ -269,8 +269,49 @@ fn ok(headers: &'static str, body: &'static [u8]) -> Reply {
     }
 }
 
-async fn regional_dispatch_context(
+fn take_exchanges(seen: &Arc<Mutex<Exchanges>>) -> TestResult<Exchanges> {
+    let exchanges = seen
+        .lock()
+        .map_err(|_| "exchange log poisoned")?
+        .drain(..)
+        .collect::<Exchanges>();
+    Ok(exchanges)
+}
+
+fn assert_list_tables(page: &Page, expected_name: &str) -> TestResult {
+    let output = root("dynamodb", "ListTables", true)?;
+    let expected = record([(key(output, "TableNames")?, Value::List(vec![text(expected_name)]))]);
+    same(&page.record, &Record::encode(&expected)?, "regional endpoint response")
+}
+
+async fn unscoped_dispatch_context(
     endpoint: &str,
+    provider: SharedCredentialsProvider,
+) -> TestResult<Context> {
+    let client = shared_http_client(HttpClientOptions {
+        native_roots: false,
+        ..HttpClientOptions::default()
+    })?;
+    let options = ContextOptions {
+        region: Region::new("us-east-1"),
+        endpoint_url: Some(endpoint.to_owned()),
+        credentials_provider: provider.clone(),
+        regional_call_scopes: Vec::new(),
+        timeout: Duration::from_secs(10),
+        max_body_bytes: MAX_BODY,
+        cancellation: CancellationToken::new(),
+        statistics: None,
+        http_client: Some(client),
+    };
+    let config = aws_types::SdkConfig::builder()
+        .region(options.region.clone())
+        .credentials_provider(provider)
+        .build();
+    Ok(Context::new(options, config).await?)
+}
+async fn regional_dispatch_context(
+    west_endpoint: &str,
+    europe_endpoint: &str,
     home: SharedCredentialsProvider,
     west: SharedCredentialsProvider,
     europe: SharedCredentialsProvider,
@@ -286,12 +327,12 @@ async fn regional_dispatch_context(
         regional_call_scopes: vec![
             inventory_sdk_runtime::RegionalCallScope {
                 region: "us-west-2".to_owned(),
-                endpoint_url: endpoint.to_owned(),
+                endpoint_url: west_endpoint.to_owned(),
                 credentials_provider: west,
             },
             inventory_sdk_runtime::RegionalCallScope {
                 region: "eu-west-1".to_owned(),
-                endpoint_url: endpoint.to_owned(),
+                endpoint_url: europe_endpoint.to_owned(),
                 credentials_provider: europe,
             },
         ],
@@ -338,13 +379,24 @@ fn assert_regional_signatures(
 
 #[tokio::test]
 async fn regional_wire_dispatch_uses_each_bound_issuer_and_signing_region() -> TestResult {
-    let (address, seen) = replay(ok(
+    let (home_address, home_seen) = replay(ok(
         "content-type: application/x-amz-json-1.0\r\n",
-        br#"{"TableNames":[]}"#,
+        br#"{"TableNames":["home"]}"#,
     )).await?;
-    let endpoint = format!("http://{address}");
+    let (west_address, west_seen) = replay(ok(
+        "content-type: application/x-amz-json-1.0\r\n",
+        br#"{"TableNames":["west"]}"#,
+    )).await?;
+    let (europe_address, europe_seen) = replay(ok(
+        "content-type: application/x-amz-json-1.0\r\n",
+        br#"{"TableNames":["europe"]}"#,
+    )).await?;
+    let home_endpoint = format!("http://{home_address}");
+    let west_endpoint = format!("http://{west_address}");
+    let europe_endpoint = format!("http://{europe_address}");
     let context = regional_dispatch_context(
-        &endpoint,
+        &west_endpoint,
+        &europe_endpoint,
         SharedCredentialsProvider::new(Credentials::new(
             "home-issuer", "home-secret", None, None, "home-fixture",
         )),
@@ -358,24 +410,38 @@ async fn regional_wire_dispatch_uses_each_bound_issuer_and_signing_region() -> T
     let scoped = context.with_call_scope(
         "us-west-2", "https://ignored.example", MemberExclusions::default(), MAX_BODY,
     )?;
-    invoke(services()?, &scoped, "dynamodb", "ListTables", limited_list_tables_input()?).await?;
+    let west_page = invoke(services()?, &scoped, "dynamodb", "ListTables", limited_list_tables_input()?).await?;
+    assert_list_tables(&west_page, "west")?;
     let alternate = SharedCredentialsProvider::new(Credentials::new(
         "alternate-regional-issuer", "alternate-secret", None, None, "alternate-fixture",
     ));
     let alternate_scope = context.with_call_scope_and_credentials(
-        "us-west-2", &endpoint, MemberExclusions::default(), MAX_BODY, alternate,
+        "us-west-2", &west_endpoint, MemberExclusions::default(), MAX_BODY, alternate,
     )?;
-    invoke(services()?, &alternate_scope, "dynamodb", "ListTables", limited_list_tables_input()?).await?;
+    let alternate_page = invoke(services()?, &alternate_scope, "dynamodb", "ListTables", limited_list_tables_input()?).await?;
+    assert_list_tables(&alternate_page, "west")?;
     let cross_region = context.with_call_scope(
         "eu-west-1", "https://ignored.example", MemberExclusions::default(), MAX_BODY,
     )?;
-    invoke(services()?, &cross_region, "dynamodb", "ListTables", limited_list_tables_input()?).await?;
-    let exchanges = seen.lock().map_err(|_| "exchange log poisoned")?.drain(..).collect::<Exchanges>();
-    assert_regional_signatures(&exchanges, &[
+    let europe_page = invoke(services()?, &cross_region, "dynamodb", "ListTables", limited_list_tables_input()?).await?;
+    assert_list_tables(&europe_page, "europe")?;
+    let home_context = unscoped_dispatch_context(
+        &home_endpoint,
+        SharedCredentialsProvider::new(Credentials::new(
+            "home-issuer", "home-secret", None, None, "home-fixture",
+        )),
+    ).await?;
+    let home_page = invoke(services()?, &home_context, "dynamodb", "ListTables", limited_list_tables_input()?).await?;
+    assert_list_tables(&home_page, "home")?;
+    let home_exchanges = take_exchanges(&home_seen)?;
+    let west_exchanges = take_exchanges(&west_seen)?;
+    let europe_exchanges = take_exchanges(&europe_seen)?;
+    assert_regional_signatures(&home_exchanges, &[("home-issuer", "us-east-1")])?;
+    assert_regional_signatures(&west_exchanges, &[
         ("regional-issuer", "us-west-2"),
         ("alternate-regional-issuer", "us-west-2"),
-        ("cross-region-issuer", "eu-west-1"),
-    ])
+    ])?;
+    assert_regional_signatures(&europe_exchanges, &[("cross-region-issuer", "eu-west-1")])
 }
 
 #[tokio::test]
