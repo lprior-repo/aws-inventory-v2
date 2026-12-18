@@ -1,0 +1,769 @@
+use super::{
+    ConfigBudget, DeclaredConfigError, DeclaredConfigPreviewError, DeclaredConfigSource, Decoded,
+    MAX_PREVIEW_DEPTH, UnknownReason,
+};
+use crate::iac::terraform_state::{TfInstanceKey, TfMode, TfResource};
+use crate::iac::declared_config::{
+    ConfigurationEvidence, DeclaredConfiguration, validate_resource_type_for_source,
+};
+use serde_json::{Map, Value};
+use std::collections::BTreeMap;
+use std::ops::{AddAssign, MulAssign, Shl, ShlAssign};
+
+const MAX_SENSITIVITY_PATH_STEPS: usize = 128;
+
+#[derive(Default)]
+struct Sensitivity<'a> {
+    marked: bool,
+    attributes: BTreeMap<&'a str, Sensitivity<'a>>,
+    indices: BTreeMap<usize, Sensitivity<'a>>,
+}
+
+impl<'a> Sensitivity<'a> {
+    fn insert_path(
+        &mut self,
+        decoded: &Decoded,
+        properties: &Map<String, Value>,
+        path: &'a Value,
+    ) -> Result<(), DeclaredConfigPreviewError> {
+        let parts = path
+            .as_array()
+            .filter(|parts| !self.marked && parts.len() <= MAX_SENSITIVITY_PATH_STEPS)
+            .ok_or(DeclaredConfigPreviewError::MalformedSource)?;
+        let Some((first, rest)) = parts.split_first() else {
+            if !self.attributes.is_empty() {
+                return Err(DeclaredConfigPreviewError::MalformedSource);
+            }
+            self.marked = true;
+            return Ok(());
+        };
+        let PathStep::Attribute(first) = parse_step(decoded, first)? else {
+            return Err(DeclaredConfigPreviewError::MalformedSource);
+        };
+        let mut value = properties
+            .get(first)
+            .ok_or(DeclaredConfigPreviewError::MalformedSource)?;
+        let mut selected = self.attributes.entry(first).or_default();
+        for step in rest {
+            if selected.marked {
+                return Err(DeclaredConfigPreviewError::MalformedSource);
+            }
+            match parse_step(decoded, step)? {
+                PathStep::Attribute(name) => {
+                    value = value
+                        .as_object()
+                        .and_then(|object| object.get(name))
+                        .ok_or(DeclaredConfigPreviewError::MalformedSource)?;
+                    selected = selected.attributes.entry(name).or_default();
+                }
+                PathStep::Index(index) => {
+                    value = value
+                        .as_array()
+                        .and_then(|array| array.get(index))
+                        .ok_or(DeclaredConfigPreviewError::MalformedSource)?;
+                    selected = selected.indices.entry(index).or_default();
+                }
+            }
+        }
+        if selected.marked || !selected.attributes.is_empty() || !selected.indices.is_empty() {
+            return Err(DeclaredConfigPreviewError::MalformedSource);
+        }
+        selected.marked = true;
+        Ok(())
+    }
+}
+
+enum PathStep<'a> {
+    Attribute(&'a str),
+    Index(usize),
+}
+
+pub(super) fn matches_state_instance(
+    decoded: &Decoded,
+    instance: &Value,
+    resource_type: &str,
+    mode: TfMode,
+    parsed: &TfResource,
+) -> bool {
+    let deposed = instance
+        .get("deposed")
+        .and_then(Value::as_str)
+        .filter(|value| !value.is_empty());
+    if parsed.resource_type().as_str() != resource_type
+        || parsed.mode() != mode
+        || parsed.deposed().map(|key| key.as_str()) != deposed
+    {
+        return false;
+    }
+    match (instance.get("index_key"), parsed.instance_key()) {
+        (None | Some(Value::Null), None) => true,
+        (Some(index @ Value::Number(number)), Some(TfInstanceKey::Index(parsed_index))) => {
+            !decoded.is_unsupported_number(index) && number.as_u64() == Some(*parsed_index)
+        }
+        (Some(Value::String(index)), Some(TfInstanceKey::Key(parsed_index))) => {
+            index == parsed_index
+        }
+        _ => false,
+    }
+}
+
+pub(super) fn normalize_configuration(
+    decoded: &Decoded,
+    source: DeclaredConfigSource,
+    resource_type: &str,
+    properties: &Map<String, Value>,
+    metadata: Option<&Value>,
+) -> Result<DeclaredConfiguration, DeclaredConfigPreviewError> {
+    let mut budget = ConfigBudget::new(decoded, properties)?;
+    let sensitivity = validate_sensitivity(decoded, properties, metadata)?;
+    if sensitivity.marked {
+        budget.include_node(0).map_err(|_| DeclaredConfigError::ConfigurationLimitExceeded)?;
+    }
+    for (key, value) in properties {
+        charge_state_nodes(
+            value,
+            usize::from(sensitivity.marked),
+            &mut budget,
+            sensitivity.attributes.get(key.as_str()),
+        )
+        .map_err(|_| DeclaredConfigError::ConfigurationLimitExceeded)?;
+    }
+    validate_resource_type_for_source(resource_type, source)?;
+    if properties
+        .keys()
+        .any(|key| key.chars().any(char::is_whitespace))
+    {
+        let mut paths = Vec::new();
+        paths
+            .try_reserve_exact(properties.len())
+            .map_err(|_| DeclaredConfigError::ConfigurationLimitExceeded)?;
+        paths.extend(properties.keys().map(String::as_str));
+        let compare =
+            |a: &&str, b: &&str| a.split('.').map(str::trim).cmp(b.split('.').map(str::trim));
+        paths.sort_unstable_by(compare);
+        if paths.array_windows().any(|[a, b]| compare(a, b).is_eq()) {
+            return Err(DeclaredConfigError::DuplicatePropertyPath.into());
+        }
+    }
+    let mut retained = String::new();
+    retained
+        .try_reserve_exact(resource_type.len())
+        .map_err(|_| DeclaredConfigError::ConfigurationLimitExceeded)?;
+    retained.push_str(resource_type);
+    Ok(DeclaredConfiguration {
+        resource_type: retained,
+        evidence: ConfigurationEvidence::StateOnly,
+    })
+}
+
+fn validate_sensitivity<'a>(
+    decoded: &Decoded,
+    properties: &Map<String, Value>,
+    metadata: Option<&'a Value>,
+) -> Result<Sensitivity<'a>, DeclaredConfigPreviewError> {
+    let mut sensitivity = Sensitivity::default();
+    if let Some(metadata) = metadata {
+        let paths = metadata
+            .as_array()
+            .ok_or(DeclaredConfigPreviewError::MalformedSource)?;
+        for path in paths {
+            sensitivity.insert_path(decoded, properties, path)?;
+        }
+    }
+    Ok(sensitivity)
+}
+
+fn parse_step<'a>(
+    decoded: &Decoded,
+    value: &'a Value,
+) -> Result<PathStep<'a>, DeclaredConfigPreviewError> {
+    match value {
+        Value::Object(step) if step.len() == 2 => {
+            let kind = step.get("type").and_then(Value::as_str);
+            let value = step.get("value");
+            match (kind, value) {
+                (Some("get_attr"), Some(Value::String(attribute))) if !attribute.is_empty() => {
+                    Ok(PathStep::Attribute(attribute.as_str()))
+                }
+                (Some("index"), Some(value)) => parse_index(decoded, value),
+                _ => Err(DeclaredConfigPreviewError::MalformedSource),
+            }
+        }
+        _ => Err(DeclaredConfigPreviewError::MalformedSource),
+    }
+}
+
+fn parse_index<'a>(
+    decoded: &Decoded,
+    value: &'a Value,
+) -> Result<PathStep<'a>, DeclaredConfigPreviewError> {
+    let key = match value {
+        Value::Object(typed) => match (typed.get("type").and_then(Value::as_str), typed.get("value")) {
+            (Some("string"), Some(Value::String(key))) => return Ok(PathStep::Attribute(key)),
+            (Some("number"), Some(Value::String(index))) => {
+                if index.len() > super::MAX_PREVIEW_VALUE_BYTES {
+                    return Err(DeclaredConfigError::ConfigurationLimitExceeded.into());
+                }
+                return parse_cty_index(index)
+                    .map(PathStep::Index)
+                    .ok_or(DeclaredConfigPreviewError::MalformedSource);
+            }
+            (Some("number"), Some(index @ Value::Number(_))) => index,
+            _ => return Err(DeclaredConfigPreviewError::MalformedSource),
+        },
+        Value::String(key) => return Ok(PathStep::Attribute(key)),
+        _ => value,
+    };
+    if decoded.is_unsupported_number(key) {
+        return Err(DeclaredConfigPreviewError::MalformedSource);
+    }
+    key.as_u64()
+        .and_then(|index| usize::try_from(index).ok())
+        .or_else(|| {
+            let Value::Number(number) = key else {
+                return None;
+            };
+            parse_cty_index(&number.to_string())
+        })
+        .map(PathStep::Index)
+        .ok_or(DeclaredConfigPreviewError::MalformedSource)
+}
+
+fn parse_cty_index(token: &str) -> Option<usize> {
+    let unsigned = token.strip_prefix(['-', '+']).unwrap_or(token);
+    let split = unsigned.find(['e', 'E', 'p', 'P']).unwrap_or(unsigned.len());
+    let (mantissa, suffix) = unsigned.split_at(split);
+    let exponent = if suffix.is_empty() {
+        0
+    } else {
+        suffix.get(1..)?.parse::<i64>().ok()?
+    };
+    let binary = suffix.starts_with(['p', 'P']);
+    let mut fractional_digits = 0_usize;
+    let mut digit_count = 0_usize;
+    let mut seen_dot = false;
+    let mut first_nonzero = None;
+    let mut trailing_zeros = 0_usize;
+    for byte in mantissa.bytes() {
+        match byte {
+            b'.' if !seen_dot => seen_dot = true,
+            b'0'..=b'9' => {
+                digit_count = digit_count.checked_add(1)?;
+                if seen_dot {
+                    fractional_digits = fractional_digits.checked_add(1)?;
+                }
+                if first_nonzero.is_none() && byte != b'0' {
+                    first_nonzero = digit_count.checked_sub(1);
+                }
+                trailing_zeros = if byte == b'0' {
+                    trailing_zeros.checked_add(1)?
+                } else {
+                    0
+                };
+            }
+            _ => return None,
+        }
+    }
+    if digit_count == 0 {
+        return None;
+    }
+    let Some(first_nonzero) = first_nonzero else {
+        return Some(0);
+    };
+    let magnitude = if binary {
+        parse_binary_index(mantissa, digit_count, trailing_zeros, fractional_digits, exponent)?
+    } else {
+        let shift = exponent.checked_sub(i64::try_from(fractional_digits).ok()?)?;
+        parse_decimal_index(mantissa, digit_count, first_nonzero, trailing_zeros, shift)?
+    };
+    if token.starts_with('-') && magnitude != 0 {
+        None
+    } else {
+        Some(magnitude)
+    }
+}
+
+fn parse_decimal_index(
+    mantissa: &str,
+    digit_count: usize,
+    first_nonzero: usize,
+    trailing_zeros: usize,
+    shift: i64,
+) -> Option<usize> {
+    let (retained_digits, shift) = if shift < 0 {
+        let removed = usize::try_from(shift.unsigned_abs()).ok()?.min(trailing_zeros);
+        (
+            digit_count.checked_sub(removed)?,
+            shift.checked_add(i64::try_from(removed).ok()?)?,
+        )
+    } else {
+        (digit_count, shift)
+    };
+    if shift < 0 {
+        return None;
+    }
+    let mut value = 0_usize;
+    let mut position = 0_usize;
+    for byte in mantissa.bytes().filter(u8::is_ascii_digit) {
+        if position >= retained_digits {
+            break;
+        }
+        if position >= first_nonzero {
+            value = value.checked_mul(10)?.checked_add(usize::from(byte.checked_sub(b'0')?))?;
+        }
+        position = position.checked_add(1)?;
+    }
+    if shift > 0 {
+        let shift = usize::try_from(shift).ok()?;
+        if shift >= usize::try_from(usize::BITS).ok()? {
+            return None;
+        }
+        for _ in 0..shift {
+            value = value.checked_mul(10)?;
+        }
+    }
+    Some(value)
+}
+
+fn parse_binary_index(
+    mantissa: &str,
+    digit_count: usize,
+    trailing_zeros: usize,
+    fractional_digits: usize,
+    exponent: i64,
+) -> Option<usize> {
+    use num_bigint::BigUint;
+
+    let removed_zeros = fractional_digits.min(trailing_zeros);
+    let retained_digits = digit_count.checked_sub(removed_zeros)?;
+    let fractional_power = fractional_digits.checked_sub(removed_zeros)?;
+    let shift = exponent.checked_sub(i64::try_from(fractional_power).ok()?)?;
+    if (fractional_power != 0 && shift < 0) || shift >= i64::from(usize::BITS) {
+        return None;
+    }
+    let mut significand = BigUint::from(0_u8);
+    let mut chunk = 0_u64;
+    let mut chunk_digits = 0_u32;
+    let mut started = false;
+    for byte in mantissa.bytes().filter(u8::is_ascii_digit).take(retained_digits) {
+        if !started && byte == b'0' {
+            continue;
+        }
+        started = true;
+        chunk = chunk.checked_mul(10)?.checked_add(u64::from(byte.checked_sub(b'0')?))?;
+        chunk_digits = chunk_digits.checked_add(1)?;
+        if chunk_digits == 9 {
+            significand.mul_assign(1_000_000_000_u64);
+            significand.add_assign(chunk);
+            chunk = 0;
+            chunk_digits = 0;
+        }
+    }
+    if chunk_digits > 0 {
+        significand.mul_assign(10_u64.checked_pow(chunk_digits)?);
+        significand.add_assign(chunk);
+    }
+    exact_binary_index(
+        significand,
+        u32::try_from(fractional_power).ok()?,
+        shift,
+    )
+}
+
+fn exact_binary_index(
+    significand: num_bigint::BigUint,
+    fractional_power: u32,
+    shift: i64,
+) -> Option<usize> {
+    use num_bigint::BigUint;
+    use num_integer::Integer;
+
+    let denominator = BigUint::from(5_u8).pow(fractional_power);
+    let (mut significand, remainder) = significand.div_rem(&denominator);
+    if !remainder.eq(&BigUint::from(0_u8)) {
+        return None;
+    }
+    if shift >= 0 {
+        let shift = u32::try_from(shift).ok()?;
+        if shift >= usize::BITS
+            || significand.bits().checked_add(u64::from(shift))? > u64::from(usize::BITS)
+        {
+            return None;
+        }
+        significand.shl_assign(shift);
+    } else {
+        let shift = u32::try_from(shift.unsigned_abs()).ok()?;
+        if u64::from(shift) > significand.bits() {
+            return None;
+        }
+        let divisor = BigUint::from(1_u8).shl(shift);
+        let (quotient, remainder) = significand.div_rem(&divisor);
+        if !remainder.eq(&BigUint::from(0_u8)) {
+            return None;
+        }
+        significand = quotient;
+    }
+    usize::try_from(&significand).ok()
+}
+
+fn charge_state_nodes(
+    value: &Value,
+    depth: usize,
+    budget: &mut ConfigBudget,
+    sensitivity: Option<&Sensitivity<'_>>,
+) -> Result<(), UnknownReason> {
+    budget.include_node(0)?;
+    if depth >= MAX_PREVIEW_DEPTH {
+        return Ok(());
+    }
+    let depth = depth.saturating_add(1);
+    if sensitivity.is_some_and(|selected| selected.marked) {
+        return charge_state_nodes(value, depth, budget, None);
+    }
+    match value {
+        Value::Object(values) => values.iter().try_for_each(|(key, value)| {
+            let child = sensitivity.and_then(|selected| selected.attributes.get(key.as_str()));
+            charge_state_nodes(value, depth, budget, child)
+        }),
+        Value::Array(values) => values.iter().enumerate().try_for_each(|(index, value)| {
+            let child = sensitivity.and_then(|selected| selected.indices.get(&index));
+            charge_state_nodes(value, depth, budget, child)
+        }),
+        _ => Ok(()),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::super::{
+        DeclaredConfigError, DeclaredConfigPreviewError, DeclaredConfigPreviewInput,
+        TfStateError, preview_declared_configurations,
+    };
+    use crate::iac::declared_config::{
+        DeclaredConfigSource, DeclaredPropertyValue, DeclaredValue, RawValue, UnknownReason,
+        normalize_declared_configuration_for_source,
+    };
+    use serde_json::{Map, Value};
+    use std::collections::BTreeMap;
+
+    #[test]
+    fn cty_index_strings_require_exact_integral_usize_values() {
+        for (token, expected) in [
+            ("1e0", Some(1)),
+            ("+1", Some(1)),
+            ("-0", Some(0)),
+            ("-1", None),
+            ("1.0", Some(1)),
+            ("1.20e1", Some(12)),
+            ("1e+0", Some(1)),
+            (".5p1", Some(1)),
+            ("2p-1", Some(1)),
+            ("0.5p1", Some(1)),
+            ("0e9223372036854775807", Some(0)),
+            ("1.5", None),
+            ("1.00000000000000000000000000000000000000000000000001", None),
+            ("1p-1", None),
+            ("1e-1000000", None),
+            ("1e1000000", None),
+            ("18446744073709551616", None),
+            ("1e", None),
+            ("1.2.3", None),
+            ("1e999999999999999999999999999999", None),
+        ] {
+            assert_eq!(super::parse_cty_index(token), expected, "{token}");
+        }
+    }
+
+    #[test]
+    fn binary_sensitivity_indices_obey_the_value_budget_before_conversion() {
+        let limit = super::super::MAX_PREVIEW_VALUE_BYTES;
+        for (length, accepted) in [(limit, true), (limit + 1, false)] {
+            let index = format!("1.{}p0", "0".repeat(length - 4));
+            let document = state(
+                r#"{"list":[false,true]}"#,
+                &format!(r#", "sensitive_attributes":[[{{"type":"get_attr","value":"list"}},{{"type":"index","value":{{"type":"number","value":"{index}"}}}}]]"#),
+            );
+            for source in STATE_INPUTS {
+                let result = preview_declared_configurations(source(document.as_bytes()));
+                if accepted {
+                    assert_eq!(result.map(|rows| rows.len()), Ok(1));
+                } else {
+                    assert_eq!(result, Err(DeclaredConfigPreviewError::Configuration(
+                        DeclaredConfigError::ConfigurationLimitExceeded,
+                    )));
+                }
+            }
+        }
+        assert_eq!(super::parse_cty_index(&format!("1.{}1p0", "0".repeat(limit))), None);
+        assert_eq!(super::parse_cty_index("0.125p3"), Some(1));
+    }
+
+    #[test]
+    fn sensitivity_indices_accept_cty_numbers_and_preserve_string_keys()
+    -> Result<(), DeclaredConfigPreviewError> {
+        let attributes = r#"{"list":[{}, {"selected":true}],"object":{"1":{"selected":true}}}"#;
+        let cases = [
+            ("list", r#"{"type":"number","value":"1e0"}"#),
+            ("list", r#"{"type":"number","value":"1.0"}"#),
+            ("list", r#"{"type":"number","value":"2p-1"}"#),
+            ("list", "1.0"),
+            ("list", "1e0"),
+            ("object", r#"{"type":"string","value":"1"}"#),
+        ];
+        for source in STATE_INPUTS {
+            for (property, index) in cases {
+                let path = format!(
+                    r#"[[{{"type":"get_attr","value":"{property}"}},{{"type":"index","value":{index}}},{{"type":"get_attr","value":"selected"}}]]"#,
+                );
+                let document = state(attributes, &format!(r#", "sensitive_attributes":{path}"#));
+                let previews = preview_declared_configurations(source(document.as_bytes()))?;
+                assert_eq!(previews.len(), 1);
+                assert_eq!(previews[0].declaration_id(), "aws_s3_bucket.bucket");
+            }
+        }
+        Ok(())
+    }
+
+    const STATE_INPUTS: [for<'a> fn(&'a [u8]) -> DeclaredConfigPreviewInput<'a>; 2] = [
+        |bytes| DeclaredConfigPreviewInput::Terraform(bytes),
+        |bytes| DeclaredConfigPreviewInput::OpenTofu(bytes),
+    ];
+    const STATE_UNKNOWN: DeclaredPropertyValue<'static> =
+        DeclaredPropertyValue::Unknown(&UnknownReason::UnsupportedExpression);
+
+    fn state(attributes: &str, instance_fields: &str) -> String {
+        format!(
+            r#"{{"version":4,"serial":7,"lineage":"L","resources":[{{"mode":"managed","type":"aws_s3_bucket","name":"bucket","provider":"hashicorp/aws","instances":[{{"id":"bucket-1","attributes":{attributes}{instance_fields}}}]}}]}}"#,
+        )
+    }
+
+    #[test]
+    fn state_previews_pair_live_attribute_names_with_addresses_in_input_order()
+    -> Result<(), DeclaredConfigPreviewError> {
+        let bytes = br#"{
+            "version":4,"serial":7,"lineage":"L","resources":[{
+                "mode":"managed","type":"aws_s3_bucket","name":"bucket","provider":"hashicorp/aws",
+                "instances":[
+                    {"index_key":9,"attributes":{"id":"first","first_only":false}},
+                    {"index_key":2,"deposed":"deadbeef","attributes_flat":{"id":"old"}},
+                    {"index_key":2,"attributes":{"id":"new","second_only":true}}
+                ]
+            }]
+        }"#;
+        for source in STATE_INPUTS {
+            let previews = preview_declared_configurations(source(bytes))?;
+            assert_eq!(previews.len(), 2);
+            for (preview, (address, present, absent)) in previews.iter().zip([
+                ("aws_s3_bucket.bucket[9]", "first_only", "second_only"),
+                ("aws_s3_bucket.bucket[2]", "second_only", "first_only"),
+            ]) {
+                assert_eq!(preview.declaration_id(), address);
+                assert_eq!(preview.configuration().property(present), Ok(STATE_UNKNOWN));
+                assert_eq!(preview.configuration().property(absent), Ok(STATE_UNKNOWN));
+            }
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn state_only_attributes_are_unknown_including_computed_values_and_null()
+    -> Result<(), DeclaredConfigPreviewError> {
+        let baseline = state(r#"{"baseline":true}"#, "");
+        let current = state(
+            r#"{"id":"bucket-1","arn":"arn:aws:s3:::bucket-1","nullable":null,"enabled":true,"count":0,"overflow":1e400,"list":[1],"object":{"key":false},"secret":"hidden"}"#,
+            r#", "sensitive_attributes":[[{"type":"get_attr","value":"secret"}],[{"type":"get_attr","value":"list"},{"type":"index","value":0}],[{"type":"get_attr","value":"object"},{"type":"index","value":"key"}]]"#,
+        );
+        for source in STATE_INPUTS {
+            let accepted = preview_declared_configurations(source(baseline.as_bytes()))?;
+            let [prior] = accepted.as_ref() else {
+                return Err(DeclaredConfigPreviewError::MalformedSource);
+            };
+            assert_eq!(
+                prior.configuration().property("baseline"),
+                Ok(STATE_UNKNOWN)
+            );
+            for property in ["arn", "nullable"] {
+                assert_eq!(prior.configuration().property(property), Ok(STATE_UNKNOWN));
+            }
+            assert_eq!(
+                preview_declared_configurations(source(baseline.as_bytes())).as_ref(),
+                Ok(&accepted)
+            );
+            let previews = preview_declared_configurations(source(current.as_bytes()))?;
+            let [preview] = previews.as_ref() else {
+                return Err(DeclaredConfigPreviewError::MalformedSource);
+            };
+            assert_eq!(preview.declaration_id(), "aws_s3_bucket.bucket");
+            let configuration = preview.configuration();
+            assert_eq!(configuration.resource_type(), "aws_s3_bucket");
+            for property in [
+                "id", "arn", "nullable", "enabled", "count", "overflow", "list", "object", "secret",
+            ] {
+                assert_eq!(
+                    configuration.property(property),
+                    Ok(STATE_UNKNOWN),
+                    "{property}"
+                );
+            }
+            for property in ["baseline", "omitted"] {
+                assert_eq!(configuration.property(property), Ok(STATE_UNKNOWN));
+            }
+            assert_eq!(
+                preview_declared_configurations(source(baseline.as_bytes())),
+                Ok(accepted)
+            );
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn explicit_raw_configuration_still_distinguishes_known_null_and_omitted()
+    -> Result<(), DeclaredConfigError> {
+        for source in [
+            DeclaredConfigSource::Terraform,
+            DeclaredConfigSource::OpenTofu,
+        ] {
+            let configuration = normalize_declared_configuration_for_source(
+                source,
+                "aws_s3_bucket",
+                BTreeMap::from([
+                    (String::from("enabled"), RawValue::boolean(true)),
+                    (String::from("nullable"), RawValue::null()),
+                ]),
+            )?;
+            assert_eq!(
+                configuration.property("enabled"),
+                Ok(DeclaredPropertyValue::Known(&DeclaredValue::Boolean(true)))
+            );
+            assert_eq!(
+                configuration.property("nullable"),
+                Ok(DeclaredPropertyValue::ExplicitNull)
+            );
+            assert_eq!(
+                configuration.property("omitted"),
+                Ok(DeclaredPropertyValue::Absent)
+            );
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn malformed_sensitivity_is_rejected_even_when_all_state_values_are_unknown()
+    -> Result<(), DeclaredConfigPreviewError> {
+        let attributes = r#"{"list":[{"secret":"hidden"}]}"#;
+        let valid = state(
+            attributes,
+            r#", "sensitive_attributes":[[{"type":"get_attr","value":"list"},{"type":"index","value":0},{"type":"get_attr","value":"secret"}]]"#,
+        );
+        let malformed_number = state(
+            attributes,
+            r#", "sensitive_attributes":[[{"type":"get_attr","value":"list"},{"type":"index","value":{"type":"number","value":"1e"}}]]"#,
+        );
+        let bytes = malformed_number.as_bytes();
+        assert_eq!(
+            preview_declared_configurations(DeclaredConfigPreviewInput::Terraform(bytes)),
+            Err(DeclaredConfigPreviewError::Terraform(TfStateError::MalformedState)),
+        );
+        assert_eq!(
+            preview_declared_configurations(DeclaredConfigPreviewInput::OpenTofu(bytes)),
+            Err(DeclaredConfigPreviewError::OpenTofu(TfStateError::MalformedState)),
+        );
+        for source in STATE_INPUTS {
+            let accepted = preview_declared_configurations(source(valid.as_bytes()))?;
+            for invalid in [
+                r#"null"#,
+                r#"[[{"type":"get_attr","value":"missing"}]]"#,
+                r#"[[{"type":"get_attr","value":"list"},{"type":"index","value":1}]]"#,
+                r#"[[{"type":"get_attr","value":"list"},{"type":"index","value":1e-400}]]"#,
+                r#"[[{"type":"get_attr","value":"list"},{"type":"index","value":{"type":"number","value":"1.5"}}]]"#,
+                r#"[[{"type":"get_attr","value":"list"},{"type":"index","value":{"type":"number","value":"1e1000000"}}]]"#,
+                r#"[[{"type":"get_attr","value":"list"},{"type":"index","value":{"type":"number","value":"18446744073709551616"}}]]"#,
+                r#"[[{"type":"get_attr","value":"list"}],[{"type":"get_attr","value":"list"}]]"#,
+                r#"[[{"type":"get_attr","value":"list"}],[{"type":"get_attr","value":"list"},{"type":"index","value":0}]]"#,
+                r#"[[{"type":"get_attr","value":"list"},{"type":"index","value":0}],[{"type":"get_attr","value":"list"}]]"#,
+                r#"[[],[]]"#,
+                r#"[[],[{"type":"get_attr","value":"list"}]]"#,
+                r#"[[{"type":"get_attr","value":"list"}],[]]"#,
+            ] {
+                let malformed = state(
+                    attributes,
+                    &format!(r#", "sensitive_attributes":{invalid}"#),
+                );
+                assert_eq!(
+                    preview_declared_configurations(source(malformed.as_bytes())),
+                    Err(DeclaredConfigPreviewError::MalformedSource),
+                    "{invalid}"
+                );
+            }
+            assert_eq!(
+                preview_declared_configurations(source(valid.as_bytes())),
+                Ok(accepted)
+            );
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn discarded_state_payload_still_counts_against_the_byte_quota()
+    -> Result<(), DeclaredConfigPreviewError> {
+        for (bytes, fits) in [(16_380, true), (16_381, false)] {
+            let attributes = format!(r#"{{"deep":[[[[[[[["{}"]]]]]]]]}}"#, "x".repeat(bytes),);
+            let document = state(&attributes, "");
+            for source in STATE_INPUTS {
+                let result = preview_declared_configurations(source(document.as_bytes()));
+                if fits {
+                    let previews = result?;
+                    let [preview] = previews.as_ref() else {
+                        return Err(DeclaredConfigPreviewError::MalformedSource);
+                    };
+                    assert_eq!(preview.configuration().property("deep"), Ok(STATE_UNKNOWN));
+                } else {
+                    assert_eq!(
+                        result,
+                        Err(DeclaredConfigError::ConfigurationLimitExceeded.into())
+                    );
+                }
+            }
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn discarded_state_payload_and_sensitivity_still_count_against_the_node_quota()
+    -> Result<(), DeclaredConfigPreviewError> {
+        for (children, fits) in [(3_837, true), (3_838, false)] {
+            let attributes = Map::from_iter(
+                (0..128)
+                    .map(|index| (format!("p{index}"), Value::Bool(true)))
+                    .chain([(
+                        String::from("payload"),
+                        Value::Array(vec![Value::Null; children]),
+                    )]),
+            );
+            let document = state(
+                &Value::Object(attributes).to_string(),
+                r#", "sensitive_attributes":[[{"type":"get_attr","value":"payload"},{"type":"index","value":0}]]"#,
+            );
+            for source in STATE_INPUTS {
+                let result = preview_declared_configurations(source(document.as_bytes()));
+                if fits {
+                    let previews = result?;
+                    let [preview] = previews.as_ref() else {
+                        return Err(DeclaredConfigPreviewError::MalformedSource);
+                    };
+                    assert_eq!(
+                        preview.configuration().property("payload"),
+                        Ok(STATE_UNKNOWN)
+                    );
+                    assert_eq!(preview.configuration().property("p127"), Ok(STATE_UNKNOWN));
+                } else {
+                    assert_eq!(
+                        result,
+                        Err(DeclaredConfigError::ConfigurationLimitExceeded.into())
+                    );
+                }
+            }
+        }
+        Ok(())
+    }
+}

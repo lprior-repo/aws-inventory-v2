@@ -19,8 +19,10 @@ pub mod iac {
     pub mod cloudformation_coverage;
     pub mod cloudformation_resources;
     pub mod cloudformation_stack;
+    pub mod declared_config;
     mod evidence_json;
     pub mod git_source;
+    pub mod pulumi_export;
     pub mod source_association;
     pub mod terraform_coverage;
     pub mod terraform_state;

@@ -343,7 +343,7 @@ fn valid_provider_label(label: &str) -> bool {
             .is_some_and(u8::is_ascii_alphanumeric)
 }
 
-pub(super) fn valid_hcl_identifier(value: &str, max: usize) -> bool {
+pub(in crate::iac) fn valid_hcl_identifier(value: &str, max: usize) -> bool {
     let bounded = value.len() <= max;
     let mut characters = value.chars();
     let clean = bounded

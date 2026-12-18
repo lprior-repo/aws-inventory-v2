@@ -1064,3 +1064,11 @@ assessment_aio02/AssessmentAio02.partial.expect-violation.cfg	12	Invariant NotRe
 assessment_aio15/AssessmentAio15.edge.expect-violation.cfg	12	Invariant NotReachedEdge is violated.
 assessment_aio15/AssessmentAio15.failure.expect-violation.cfg	12	Invariant NotReachedFailure is violated.
 assessment_aio15/AssessmentAio15.happy.expect-violation.cfg	12	Invariant NotReachedHappy is violated.
+assessment_aii09/AssessmentAii09.edge.expect-violation.cfg	12	Invariant NotReachedEdge is violated.
+assessment_aii09/AssessmentAii09.failure.expect-violation.cfg	12	Invariant NotReachedFailure is violated.
+assessment_aii09/AssessmentAii09.happy.expect-violation.cfg	12	Invariant NotReachedHappy is violated.
+assessment_aii13/AssessmentAii13.edge.expect-violation.cfg	12	Invariant NotReachedEdge is violated.
+assessment_aii13/AssessmentAii13.failure.expect-violation.cfg	12	Invariant NotReachedFailure is violated.
+assessment_aii13/AssessmentAii13.happy.expect-violation.cfg	12	Invariant NotReachedHappy is violated.
+assessment_aii13/AssessmentAii13.numeric-expansion.expect-violation.cfg	12	Invariant NotReachedExpandingNumericTokenReplay is violated.
+assessment_aii13/AssessmentAii13.plaintext-quota.expect-violation.cfg	12	Invariant NotReachedPlaintextQuotaPermutation is violated.

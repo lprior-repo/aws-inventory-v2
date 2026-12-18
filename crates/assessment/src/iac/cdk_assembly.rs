@@ -12,7 +12,7 @@ pub(super) const MAX_DECLARATIONS: usize = 65_536;
 const MAX_STACKS: usize = 1024;
 const MAX_FILES: usize = 4096;
 const MAX_PATH_BYTES: usize = 4096;
-const MAX_MANIFEST_BYTES: usize = 2_097_152;
+pub(super) const MAX_MANIFEST_BYTES: usize = 2_097_152;
 pub(super) const MAX_TEMPLATE_WORK: usize = 16_777_216;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]

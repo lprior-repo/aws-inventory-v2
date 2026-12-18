@@ -126,7 +126,7 @@ fn declarations<'a>(
         .map(Vec::into_boxed_slice)
 }
 
-fn type_segments(value: &str) -> (bool, bool) {
+pub(super) fn type_segments(value: &str) -> (bool, bool) {
     if let Some(name) = value.strip_prefix("Custom::") {
         return (
             true,

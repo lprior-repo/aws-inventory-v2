@@ -17,6 +17,10 @@ use serde_json::{Value, json};
 
 #[path = "iac/terraform.rs"]
 mod terraform;
+#[path = "iac/declarations.rs"]
+mod declarations;
+#[path = "iac/preview.rs"]
+mod preview;
 
 const STACK_REGION: &str = "us-east-1";
 const FIRST_STACK_ID: &str = "arn:aws:cloudformation:us-east-1:111122223333:stack/worker/first";
@@ -183,7 +187,7 @@ fn provenance(text: &str) {
     }
 }
 
-fuzz_target!(|data: &[u8]| {
+fuzz_target!(init: { declarations::seed(); preview::seed(); }, |data: &[u8]| {
     if data.len() > 16_384 {
         return;
     }
@@ -193,6 +197,8 @@ fuzz_target!(|data: &[u8]| {
     }
     let region = Region::parse(STACK_REGION).expect("valid fixture region");
     structured_stack_list(data, &region);
+    declarations::exercise(data);
+    preview::exercise(data);
     let files = [ArtifactFile {
         path: "a.json",
         bytes: br#"{"Resources":{"A":{"Type":"AWS::S3::Bucket"}}}"#,

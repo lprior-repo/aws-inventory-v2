@@ -35,6 +35,7 @@ use decision::{
     InstanceAddressParts, InstanceKey, InstanceSelector, PreparedState, RetainedResources,
 };
 pub use decision::{TfMode, TfStateError};
+pub(super) use provider::valid_hcl_identifier;
 use provider::{canonicalize_module, declared_address_matches, parse_provider, quote_key};
 
 #[cfg(test)]
