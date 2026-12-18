@@ -235,7 +235,10 @@ fn assert_seed_edge_contradictions(
     Ok(())
 }
 
-fn without_seed_endpoint(observed: &Keys, endpoint: &EdgeEndpoint) -> TestResult<Keys> {
+fn without_seed_endpoint(
+    observed: &Keys,
+    endpoint: &EdgeEndpoint,
+) -> Result<Keys, Box<dyn std::error::Error>> {
     let mut remaining = observed.clone();
     let identities = remaining
         .get_mut(&endpoint.kind)
