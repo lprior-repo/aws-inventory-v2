@@ -92,6 +92,12 @@ fn key(shape: &ShapeIr, member: &str) -> TestResult<Key> {
     Ok(Key::Field(member.field))
 }
 
+fn limited_list_tables_input() -> TestResult<Value> {
+    let shape = root("dynamodb", "ListTables", false)?;
+    let limit = key(shape, "Limit")?;
+    Ok(record([(limit, Value::Int(1))]))
+}
+
 fn child<'a>(ir: &'a ServiceIr, shape: &ShapeIr, member: &str) -> TestResult<&'a ShapeIr> {
     let (_, member) = shape.member_by_name(member).ok_or("member absent")?;
     let target = ir.shape(member.target)?;
@@ -349,24 +355,21 @@ async fn regional_wire_dispatch_uses_each_bound_issuer_and_signing_region() -> T
             "cross-region-issuer", "cross-region-secret", None, None, "cross-region-fixture",
         )),
     ).await?;
-    let input = root("dynamodb", "ListTables", false)?;
-    let limit = key(input, "Limit")?;
-    let request_input = || Ok(record([(limit, Value::Int(1))]));
     let scoped = context.with_call_scope(
         "us-west-2", "https://ignored.example", MemberExclusions::default(), MAX_BODY,
     )?;
-    invoke(services()?, &scoped, "dynamodb", "ListTables", request_input()?).await?;
+    invoke(services()?, &scoped, "dynamodb", "ListTables", limited_list_tables_input()?).await?;
     let alternate = SharedCredentialsProvider::new(Credentials::new(
         "alternate-regional-issuer", "alternate-secret", None, None, "alternate-fixture",
     ));
     let alternate_scope = context.with_call_scope_and_credentials(
         "us-west-2", &endpoint, MemberExclusions::default(), MAX_BODY, alternate,
     )?;
-    invoke(services()?, &alternate_scope, "dynamodb", "ListTables", request_input()?).await?;
+    invoke(services()?, &alternate_scope, "dynamodb", "ListTables", limited_list_tables_input()?).await?;
     let cross_region = context.with_call_scope(
         "eu-west-1", "https://ignored.example", MemberExclusions::default(), MAX_BODY,
     )?;
-    invoke(services()?, &cross_region, "dynamodb", "ListTables", request_input()?).await?;
+    invoke(services()?, &cross_region, "dynamodb", "ListTables", limited_list_tables_input()?).await?;
     let exchanges = seen.lock().map_err(|_| "exchange log poisoned")?.drain(..).collect::<Exchanges>();
     assert_regional_signatures(&exchanges, &[
         ("regional-issuer", "us-west-2"),
