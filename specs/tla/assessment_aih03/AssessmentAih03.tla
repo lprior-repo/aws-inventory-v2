@@ -94,7 +94,7 @@ LoseDetail ==
     /\ phase' = "ready"
     /\ output' = <<>>
     /\ unknownFields' = <<>>
-    /\ UNCHANGED <<sizeValue, captureTime, attempts, recovered>>
+    /\ UNCHANGED <<sizeValue, extraValue, captureTime, attempts, recovered>>
 
 Repair ==
     /\ Scenario = "recovery"
@@ -106,7 +106,7 @@ Repair ==
     /\ phase' = "ready"
     /\ output' = <<>>
     /\ unknownFields' = <<>>
-    /\ UNCHANGED <<sizeValue, captureTime, attempts, recovered>>
+    /\ UNCHANGED <<sizeValue, extraValue, captureTime, attempts, recovered>>
 
 MarkRecovered ==
     /\ Scenario = "recovery"
@@ -190,14 +190,14 @@ ReachedAdverse ==
     /\ output = <<SizeRecord(sizeValue), UnknownRecord>>
     /\ ~coverage
     /\ unknownFields = <<"detail">>
-    /\ UnknownRecord \in output
-    /\ ~(\E index \in 1..Len(output) : output[index] = RemovedRecord(BaseDetail))
+    /\ \E unknownIndex \in 1..Len(output) : output[unknownIndex] = UnknownRecord
+    /\ ~(\E removedIndex \in 1..Len(output) : output[removedIndex] = RemovedRecord(BaseDetail))
 ReachedPresenceChanges ==
     Scenario = "presence" /\ phase = "compared" /\ attempts = 1
     /\ output = <<SizeRecord(sizeValue), RemovedRecord(BaseDetail), AddedRecord("zone-a")>>
     /\ unknownFields = <<>>
-    /\ RemovedRecord(BaseDetail) \in output
-    /\ AddedRecord("zone-a") \in output
+    /\ \E removedIndex \in 1..Len(output) : output[removedIndex] = RemovedRecord(BaseDetail)
+    /\ \E addedIndex \in 1..Len(output) : output[addedIndex] = AddedRecord("zone-a")
 
 ReachedEdge ==
     Scenario = "edge" /\ phase = "compared" /\ attempts = 1
