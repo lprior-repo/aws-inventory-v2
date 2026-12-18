@@ -24,6 +24,9 @@ pub mod finance {
     pub mod commitment_charge;
     pub mod commitment_utilization;
     pub mod cur2_adapter;
+    pub mod cost_explorer_adapter;
+    pub mod cost_explorer_query;
+    pub mod cost_reconciliation;
     pub mod cur_line;
     pub mod discount_allocation;
     pub mod resource_identity;
