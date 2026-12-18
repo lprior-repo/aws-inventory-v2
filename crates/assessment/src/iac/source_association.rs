@@ -128,7 +128,12 @@ fn index_cdk_provenance<'artifact, 'source>(
     indexed
         .try_reserve_exact(files.len())
         .map_err(|_| AssemblyError::LimitExceeded)?;
-    indexed.extend(files.iter().map(|file| (file.path, None)));
+    indexed.extend(
+        files
+            .iter()
+            .filter(|file| file.path.len() <= super::git_source::MAX_ARTIFACT_PATH_BYTES)
+            .map(|file| (file.path, None)),
+    );
     indexed.sort_unstable_by(|left, right| left.0.cmp(right.0));
     indexed.dedup_by(|left, right| left.0 == right.0);
 

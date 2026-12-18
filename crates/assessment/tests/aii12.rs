@@ -88,10 +88,14 @@ fn cdk_associations_ignore_unrelated_provenance_beyond_the_file_count()
 -> Result<(), Box<dyn Error>> {
     let manifest = br#"{"artifacts":{"App":{"type":"aws:cloudformation:stack","properties":{"templateFile":"templates/app.json"}}}}"#;
     let path = "templates/app.json";
-    let files = [ArtifactFile {
-        path,
-        bytes: br#"{"Resources":{"Bucket":{"Type":"AWS::S3::Bucket"}}}"#,
-    }];
+    let oversized = "x".repeat(inventory_assessment::iac::git_source::MAX_ARTIFACT_PATH_BYTES + 1);
+    let files = [
+        ArtifactFile { path: &oversized, bytes: b"not a template" },
+        ArtifactFile {
+            path,
+            bytes: br#"{"Resources":{"Bucket":{"Type":"AWS::S3::Bucket"}}}"#,
+        },
+    ];
     let revision = "0123456789abcdef0123456789abcdef01234567";
     let exact = source(REPOSITORY, revision, path, SourceKind::Cdk)?;
     let unrelated = [
@@ -357,9 +361,10 @@ fn cloudformation_visitor_rejects_root_transform_without_visiting_and_recovers()
     let path = "templates/storage.json";
     let provenance = source(REPOSITORY, revision, path, SourceKind::CloudFormation)?;
     let artifact_key = provenance.key();
-    let unsupported: [&[u8]; 2] = [
+    let unsupported: [&[u8]; 3] = [
         br#"{"Transform":"Macro","Resources":{"Bucket":{"Type":"AWS::S3::Bucket"}}}"#,
         br#"{"Fn::Sub":"${Name}","Resources":{"Bucket":{"Type":"AWS::S3::Bucket"}}}"#,
+        br#"{"Ref":"Target","Resources":{"Bucket":{"Type":"AWS::S3::Bucket"}}}"#,
     ];
     assert_associations(TEMPLATE, artifact_key, Some(&provenance), EXPECTED, true)?;
     for bytes in unsupported {
