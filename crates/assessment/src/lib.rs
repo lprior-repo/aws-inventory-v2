@@ -11,8 +11,8 @@ pub mod finance {
     pub mod commitment_charge;
     pub mod cur2_adapter;
     pub mod cur_line;
-    pub mod resource_identity;
     pub mod region_allocation;
+    pub mod resource_identity;
 }
 pub mod iac {
     pub mod cdk_assembly;

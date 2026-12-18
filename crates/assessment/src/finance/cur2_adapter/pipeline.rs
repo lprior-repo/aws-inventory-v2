@@ -1,20 +1,22 @@
 mod text;
 
-#[cfg(inventory_verus)]
-use super::{
-    MAX_CUR2_IDENTITY_BYTES, account_id_valid, decision::present_text, normalized_account_fault,
-};
 use super::decision::{self, AdmissionFault, present};
 use super::{
     Cur2AdapterError, Cur2ExportRow, Cur2Line, RequiredField, ReservationArn, UsageInterval,
     validate_normalized_accounts,
 };
 #[cfg(inventory_verus)]
-use crate::finance::cur_line::{normalized_result, valid_normalization};
+use super::{
+    MAX_CUR2_IDENTITY_BYTES, account_id_valid, decision::present_text, normalized_account_fault,
+};
 use crate::finance::cur_line::{CurField, CurLine, CurParseError, RawCurLine, parse_cur_line};
 #[cfg(inventory_verus)]
-use crate::prices::p01::{MAX_DECIMAL_BYTES, decimal_result, decision::decimal, valid_decimal_text};
+use crate::finance::cur_line::{normalized_result, valid_normalization};
 use crate::prices::p01::{Currency, DecimalScaled, PriceError, parse_decimal};
+#[cfg(inventory_verus)]
+use crate::prices::p01::{
+    MAX_DECIMAL_BYTES, decimal_result, decision::decimal, valid_decimal_text,
+};
 #[cfg(inventory_verus)]
 use vstd::{prelude::*, string::StringSliceAdditionalSpecFns};
 
@@ -355,7 +357,8 @@ fn parse_normalization_input<'a>(raw: &RawCurLine<'a>) -> Result<CurLine<'a>, Cu
     let parsed = parse_cur_line(raw);
     let failed_before_currency = match &parsed {
         Err(
-            CurParseError::EmptyField(CurField::Amount) | CurParseError::FieldTooLong(CurField::Amount),
+            CurParseError::EmptyField(CurField::Amount)
+            | CurParseError::FieldTooLong(CurField::Amount),
         ) => false,
         Err(
             CurParseError::EmptyField(_)
@@ -441,11 +444,15 @@ fn for_row(row_number: usize, fault: DecodeFault) -> Cur2AdapterError {
         DecodeFault::Input(InputFault::UsageAmount(source)) => {
             Cur2AdapterError::InvalidUsageAmount { row_number, source }
         }
-        DecodeFault::Normalization(CurParseError::InvalidCurrency) => Cur2AdapterError::InvalidValue {
-            row_number,
-            field: RequiredField::Currency,
-        },
-        DecodeFault::Normalization(source) => Cur2AdapterError::Normalization { row_number, source },
+        DecodeFault::Normalization(CurParseError::InvalidCurrency) => {
+            Cur2AdapterError::InvalidValue {
+                row_number,
+                field: RequiredField::Currency,
+            }
+        }
+        DecodeFault::Normalization(source) => {
+            Cur2AdapterError::Normalization { row_number, source }
+        }
         DecodeFault::Account(field) => Cur2AdapterError::InvalidAccount { row_number, field },
     }
 }
@@ -800,7 +807,8 @@ mod tests {
     use crate::prices::p01::PriceError;
 
     #[test]
-    fn same_row_replay_rejects_bad_cost_and_retains_corrected_evidence() -> Result<(), Cur2AdapterError> {
+    fn same_row_replay_rejects_bad_cost_and_retains_corrected_evidence()
+    -> Result<(), Cur2AdapterError> {
         const ID: &str = "i-0123456789abcdef0";
         let accepted = Cur2ExportRow {
             row_number: 77,
@@ -875,7 +883,8 @@ mod tests {
     }
 
     #[test]
-    fn publication_rejects_dropped_added_and_substituted_resources() -> Result<(), Cur2AdapterError> {
+    fn publication_rejects_dropped_added_and_substituted_resources() -> Result<(), Cur2AdapterError>
+    {
         for (expected, actual) in [
             (Some("table/Orders"), None),
             (None, Some("table/Orders")),

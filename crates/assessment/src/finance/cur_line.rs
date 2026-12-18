@@ -560,12 +560,25 @@ mod kani_proofs {
             Some(field) => assert_eq!(result.err(), Some(CurParseError::EmptyField(field))),
             None => assert!(result.is_ok()),
         }
-        kani::cover!(expected == Some(CurField::PayerAccount), "missing payer rejected");
-        kani::cover!(expected == Some(CurField::UsageAccount), "missing usage account rejected");
-        kani::cover!(expected == Some(CurField::Service), "missing service rejected");
+        kani::cover!(
+            expected == Some(CurField::PayerAccount),
+            "missing payer rejected"
+        );
+        kani::cover!(
+            expected == Some(CurField::UsageAccount),
+            "missing usage account rejected"
+        );
+        kani::cover!(
+            expected == Some(CurField::Service),
+            "missing service rejected"
+        );
         kani::cover!(expected == Some(CurField::Usage), "missing usage rejected");
         kani::cover!(
-            missing_region && !missing_payer && !missing_usage_account && !missing_service && !missing_usage,
+            missing_region
+                && !missing_payer
+                && !missing_usage_account
+                && !missing_service
+                && !missing_usage,
             "missing region is retained as optional evidence"
         );
     }
@@ -699,8 +712,14 @@ mod kani_proofs {
         kani::cover!(choice == 3, "blank resource rejected");
         kani::cover!(choice == 4, "control-bearing resource rejected");
         kani::cover!(choice == 5, "mixed Unicode whitespace rejected");
-        kani::cover!(choice == 6, "C1 control rejected even when visible content precedes it");
-        kani::cover!(choice == 7, "zero-width space remains distinct from whitespace");
+        kani::cover!(
+            choice == 6,
+            "C1 control rejected even when visible content precedes it"
+        );
+        kani::cover!(
+            choice == 7,
+            "zero-width space remains distinct from whitespace"
+        );
     }
 
     #[kani::proof]
@@ -740,8 +759,7 @@ mod kani_proofs {
             panic!("ASCII input must be valid UTF-8");
         };
         let actual = super::identity::has_visible_identity(text);
-        let expected = bytes.iter().all(|byte| (b' '..=b'~').contains(byte))
-            && bytes != [b' '; 16];
+        let expected = bytes.iter().all(|byte| (b' '..=b'~').contains(byte)) && bytes != [b' '; 16];
         assert_eq!(actual, expected);
         kani::cover!(actual);
         kani::cover!(!actual && bytes == [b' '; 16]);

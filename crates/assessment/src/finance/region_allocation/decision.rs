@@ -100,4 +100,3 @@ pub(super) fn checked_add(left: i128, right: i128) -> Option<i128> {
 pub(super) fn line_count_admitted(lines: usize, maximum: usize) -> bool {
     lines <= maximum
 }
-

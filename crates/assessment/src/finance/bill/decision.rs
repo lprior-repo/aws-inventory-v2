@@ -30,11 +30,7 @@ pub fn checked_add(left: i128, right: i128) -> Option<i128> {
     result.is_some() ==> result->Some_0.1 as int
         == (if amount < 0 { credits as int + amount as int } else { credits as int }),
 ))]
-pub fn accumulate_signed(
-    charges: i128,
-    credits: i128,
-    amount: i128,
-) -> Option<(i128, i128)> {
+pub fn accumulate_signed(charges: i128, credits: i128, amount: i128) -> Option<(i128, i128)> {
     if amount > 0 {
         Some((checked_add(charges, amount)?, credits))
     } else if amount < 0 {

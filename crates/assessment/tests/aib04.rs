@@ -576,10 +576,7 @@ fn leap_and_non_leap_centuries_validate_february_29_usage_and_replay_after_rejec
     assert_eq!(replayed.len(), 1);
     assert_eq!(replayed[0].row_number(), 90);
     assert_eq!(replayed[0].normalized().period(), "2000-02");
-    assert_eq!(
-        replayed[0].usage_interval().end(),
-        "2000-02-29T00:00:00Z"
-    );
+    assert_eq!(replayed[0].usage_interval().end(), "2000-02-29T00:00:00Z");
 }
 
 fn assert_leap_day_consumer_result(line: &Cur2Line<'_>) {
@@ -667,15 +664,30 @@ fn assert_leap_day_batch(lines: &[Cur2Line<'_>]) {
     assert_eq!(unallocated_tail.row_number(), 94);
     assert_eq!(unallocated_tail.line_item_type(), "SavingsPlanNegation");
     assert_eq!(unallocated_tail.reservation_arn(), None);
-    assert_eq!(unallocated_tail.normalized().payer_account(), "123456789012");
-    assert_eq!(unallocated_tail.normalized().usage_account(), "210987654321");
+    assert_eq!(
+        unallocated_tail.normalized().payer_account(),
+        "123456789012"
+    );
+    assert_eq!(
+        unallocated_tail.normalized().usage_account(),
+        "210987654321"
+    );
     assert_eq!(unallocated_tail.normalized().region(), "us-east-1");
     assert_eq!(unallocated_tail.normalized().service(), "AmazonEC2");
     assert_eq!(unallocated_tail.normalized().usage(), "BoxUsage:m7i.large");
     assert_eq!(unallocated_tail.normalized().period(), "2004-02");
-    assert_eq!(unallocated_tail.usage_interval().start(), "2004-03-01T00:00:00Z");
-    assert_eq!(unallocated_tail.usage_interval().end(), "2004-03-01T01:00:00Z");
-    assert_eq!(unallocated_tail.usage_amount().scaled_units(), -25_000_000_000);
+    assert_eq!(
+        unallocated_tail.usage_interval().start(),
+        "2004-03-01T00:00:00Z"
+    );
+    assert_eq!(
+        unallocated_tail.usage_interval().end(),
+        "2004-03-01T01:00:00Z"
+    );
+    assert_eq!(
+        unallocated_tail.usage_amount().scaled_units(),
+        -25_000_000_000
+    );
     assert_eq!(unallocated_tail.amount().scaled_units(), -1_250_000_000);
     assert_eq!(unallocated_tail.currency(), Currency::USD);
     assert_eq!(unallocated_tail.resource_id(), None);
@@ -1021,8 +1033,7 @@ fn row_77_corrected_input_recovers_after_same_row_missing_amount_rejection() {
         let replayed = adapt_cur2_row(&corrected).expect("corrected row 77 replays");
         assert_eq!(replayed, accepted);
         assert_row_77_corrected_consumers(&replayed);
-        let replayed_batch =
-            adapt_cur2_rows(&[corrected]).expect("corrected row 77 batch replays");
+        let replayed_batch = adapt_cur2_rows(&[corrected]).expect("corrected row 77 batch replays");
         assert_eq!(replayed_batch, accepted_batch);
         assert_row_77_corrected_consumers(&replayed_batch[0]);
     }
@@ -1093,10 +1104,7 @@ fn usage_amount_overflow_and_decimal_faults_are_row_specific_without_changing_re
     let accepted = row(82, Some("i-usage-overflow"), "1.25", "0.125");
     let accepted_batch = [accepted];
     let expected = adapt_cur2_rows(&accepted_batch).expect("accepted batch");
-    assert_eq!(
-        adapt_cur2_rows(&accepted_batch).as_ref(),
-        Ok(&expected)
-    );
+    assert_eq!(adapt_cur2_rows(&accepted_batch).as_ref(), Ok(&expected));
 
     for (row_number, usage_amount, source) in [
         (
@@ -1112,16 +1120,10 @@ fn usage_amount_overflow_and_decimal_faults_are_row_specific_without_changing_re
             usage_amount: Some(usage_amount),
             ..accepted
         };
-        let rejection = Cur2AdapterError::InvalidUsageAmount {
-            row_number,
-            source,
-        };
+        let rejection = Cur2AdapterError::InvalidUsageAmount { row_number, source };
         assert_eq!(adapt_cur2_row(&invalid), Err(rejection));
         assert_eq!(adapt_cur2_rows(&[accepted, invalid]), Err(rejection));
-        assert_eq!(
-            adapt_cur2_rows(&accepted_batch).as_ref(),
-            Ok(&expected)
-        );
+        assert_eq!(adapt_cur2_rows(&accepted_batch).as_ref(), Ok(&expected));
     }
 }
 
@@ -1192,7 +1194,10 @@ fn exact_row_count_limit_is_accepted_and_one_above_is_rejected() {
     assert_eq!(normalized[0].normalized().usage(), "BoxUsage:m7i.large");
     assert_eq!(normalized[0].normalized().period(), "2026-02");
     assert_eq!(normalized[0].resource_id(), Some("i-batch-first"));
-    assert_eq!(normalized[0].usage_interval().start(), "2026-02-03T04:05:06Z");
+    assert_eq!(
+        normalized[0].usage_interval().start(),
+        "2026-02-03T04:05:06Z"
+    );
     assert_eq!(normalized[0].usage_interval().end(), "2026-02-03T04:05:07Z");
     assert_eq!(normalized[0].usage_amount().scaled_units(), 25_000_000_000);
     assert_eq!(normalized[0].amount().scaled_units(), 2_500_000_000);

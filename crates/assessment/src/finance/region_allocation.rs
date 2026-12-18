@@ -99,8 +99,6 @@ impl std::error::Error for BillRegionSummaryError<'_> {
     }
 }
 
-
-
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct BillRegionSummary<'a> {
     reconciliation: BillReconciliation<'a>,
@@ -322,18 +320,18 @@ pub fn summarize_bill_regions<'id, 'rows, 'data>(
     exports: &[BillExport<'id, 'rows, 'data>],
 ) -> Result<BillRegionSummary<'data>, BillRegionSummaryError<'id>> {
     let reconciliation = reconcile_bill_exports(exports).map_err(BillRegionSummaryError::Ledger)?;
-    let regions = allocate_bill_regions(&reconciliation)
-        .map_err(BillRegionSummaryError::Allocation)?;
-    Ok(BillRegionSummary { reconciliation, regions })
+    let regions =
+        allocate_bill_regions(&reconciliation).map_err(BillRegionSummaryError::Allocation)?;
+    Ok(BillRegionSummary {
+        reconciliation,
+        regions,
+    })
 }
 
 pub fn allocate_bill_regions<'a>(
     reconciliation: &BillReconciliation<'a>,
 ) -> Result<RegionTotals<'a>, RegionAllocationError> {
-    if !decision::line_count_admitted(
-        reconciliation.line_count(),
-        MAX_REGION_ALLOCATION_LINES,
-    ) {
+    if !decision::line_count_admitted(reconciliation.line_count(), MAX_REGION_ALLOCATION_LINES) {
         return Err(RegionAllocationError::TooManyLines);
     }
     if reconciliation.line_count() != reconciliation.contributions().len() {
@@ -412,14 +410,20 @@ fn classify_bill_region(region: &str) -> decision::RegionClass<'_> {
     decision::classify_bill_region_mapping(region, is_global, is_empty, is_valid_region)
 }
 
-fn identity_for_bill_class<'a>(
-    class: decision::RegionClass<'a>,
-) -> RegionIdentity<'a> {
+fn identity_for_bill_class<'a>(class: decision::RegionClass<'a>) -> RegionIdentity<'a> {
     match class {
-        decision::RegionClass::Unknown => RegionIdentity { kind: RegionKind::UnknownRegion },
-        decision::RegionClass::Global => RegionIdentity { kind: RegionKind::Global },
-        decision::RegionClass::Regional(value) => RegionIdentity { kind: RegionKind::Regional(value) },
-        decision::RegionClass::Unallocated => RegionIdentity { kind: RegionKind::Unallocated },
+        decision::RegionClass::Unknown => RegionIdentity {
+            kind: RegionKind::UnknownRegion,
+        },
+        decision::RegionClass::Global => RegionIdentity {
+            kind: RegionKind::Global,
+        },
+        decision::RegionClass::Regional(value) => RegionIdentity {
+            kind: RegionKind::Regional(value),
+        },
+        decision::RegionClass::Unallocated => RegionIdentity {
+            kind: RegionKind::Unallocated,
+        },
     }
 }
 
@@ -433,11 +437,9 @@ fn identity_for_class<'a>(
         decision::RegionClass::Global => Ok(RegionIdentity {
             kind: RegionKind::Global,
         }),
-        decision::RegionClass::Regional(value) if RegionId::is_valid(value) => {
-            Ok(RegionIdentity {
-                kind: RegionKind::Regional(value),
-            })
-        }
+        decision::RegionClass::Regional(value) if RegionId::is_valid(value) => Ok(RegionIdentity {
+            kind: RegionKind::Regional(value),
+        }),
         decision::RegionClass::Regional(_) => Err(RegionAllocationError::InvalidRegion),
         decision::RegionClass::Unallocated => Err(RegionAllocationError::InvalidRegion),
     }
@@ -473,10 +475,7 @@ fn source_scopes<'a>(
         return Err(RegionAllocationError::InconsistentLedger);
     }
     scopes.sort_unstable_by(|left, right| {
-        compare_scope_keys(
-            (left.period, left.currency),
-            (right.period, right.currency),
-        )
+        compare_scope_keys((left.period, left.currency), (right.period, right.currency))
     });
     let mut merged: Vec<SourceScope<'a>> = Vec::new();
     merged
@@ -484,7 +483,12 @@ fn source_scopes<'a>(
         .map_err(|_| RegionAllocationError::AllocationFailure)?;
     for scope in scopes {
         if let Some(previous) = merged.last_mut()
-            && same_scope(previous.period, previous.currency, scope.period, scope.currency)
+            && same_scope(
+                previous.period,
+                previous.currency,
+                scope.period,
+                scope.currency,
+            )
         {
             previous.charges = checked_sum([previous.charges, scope.charges].into_iter())?;
             previous.credits = checked_sum([previous.credits, scope.credits].into_iter())?;
@@ -507,8 +511,12 @@ fn reconcile_scopes<'a>(
         return Err(RegionAllocationError::InconsistentLedger);
     }
     for (source, allocated) in expected.iter().zip(actual) {
-        if !same_scope(source.period, source.currency, allocated.period, allocated.currency)
-            || source.charges != allocated.source_charges.scaled_units()
+        if !same_scope(
+            source.period,
+            source.currency,
+            allocated.period,
+            allocated.currency,
+        ) || source.charges != allocated.source_charges.scaled_units()
             || source.credits != allocated.source_credits.scaled_units()
             || source.line_count != allocated.source_line_count
             || decision::checked_add(source.charges, source.credits)
@@ -589,7 +597,9 @@ fn bucket_end(entries: &[Entry<'_>], start: usize) -> Option<usize> {
 }
 
 fn push_bucket<'a>(entries: &[Entry<'a>]) -> Result<RegionBucket<'a>, RegionAllocationError> {
-    let first = entries.first().ok_or(RegionAllocationError::InconsistentLedger)?;
+    let first = entries
+        .first()
+        .ok_or(RegionAllocationError::InconsistentLedger)?;
     let currency = first.key.currency;
     let charges = checked_sum(entries.iter().map(|entry| entry.charges))?;
     let credits = checked_sum(entries.iter().map(|entry| entry.credits))?;
@@ -640,35 +650,44 @@ fn scope_end(buckets: &[RegionBucket<'_>], start: usize) -> Option<usize> {
 fn push_scope<'a>(
     buckets: &[RegionBucket<'a>],
 ) -> Result<RegionScopeTotal<'a>, RegionAllocationError> {
-    let first = buckets.first().ok_or(RegionAllocationError::InconsistentLedger)?;
+    let first = buckets
+        .first()
+        .ok_or(RegionAllocationError::InconsistentLedger)?;
     let currency = first.currency;
-    let source_charges = checked_sum(
-        buckets
-            .iter()
-            .map(|bucket| bucket.charges.scaled_units()),
-    )?;
-    let source_credits = checked_sum(
-        buckets
-            .iter()
-            .map(|bucket| bucket.credits.scaled_units()),
-    )?;
+    let source_charges = checked_sum(buckets.iter().map(|bucket| bucket.charges.scaled_units()))?;
+    let source_credits = checked_sum(buckets.iter().map(|bucket| bucket.credits.scaled_units()))?;
     let source_total = decision::checked_add(source_charges, source_credits)
         .ok_or(RegionAllocationError::Overflow)?;
     let regional_total = checked_sum(buckets.iter().filter_map(|bucket| {
         matches!(bucket.identity.kind, RegionKind::Regional(_)).then_some(bucket.net.scaled_units())
     }))?;
     let global_total = checked_sum(buckets.iter().filter_map(|bucket| {
-        bucket.identity.is_global().then_some(bucket.net.scaled_units())
+        bucket
+            .identity
+            .is_global()
+            .then_some(bucket.net.scaled_units())
     }))?;
     let unknown_region_total = checked_sum(buckets.iter().filter_map(|bucket| {
-        bucket.identity.is_unknown().then_some(bucket.net.scaled_units())
+        bucket
+            .identity
+            .is_unknown()
+            .then_some(bucket.net.scaled_units())
     }))?;
     let unallocated_total = checked_sum(buckets.iter().filter_map(|bucket| {
-        bucket.identity.is_unallocated().then_some(bucket.net.scaled_units())
+        bucket
+            .identity
+            .is_unallocated()
+            .then_some(bucket.net.scaled_units())
     }))?;
     let bucket_total = checked_sum(buckets.iter().map(|bucket| bucket.net.scaled_units()))?;
     let partition_total = checked_sum(
-        [regional_total, global_total, unknown_region_total, unallocated_total].into_iter(),
+        [
+            regional_total,
+            global_total,
+            unknown_region_total,
+            unallocated_total,
+        ]
+        .into_iter(),
     )?;
     if source_total != bucket_total || source_total != partition_total {
         return Err(RegionAllocationError::InconsistentLedger);
@@ -695,9 +714,13 @@ fn checked_sum(mut values: impl Iterator<Item = i128>) -> Result<i128, RegionAll
     })
 }
 
-fn checked_line_count(mut values: impl Iterator<Item = usize>) -> Result<usize, RegionAllocationError> {
+fn checked_line_count(
+    mut values: impl Iterator<Item = usize>,
+) -> Result<usize, RegionAllocationError> {
     values.try_fold(0usize, |total, value| {
-        total.checked_add(value).ok_or(RegionAllocationError::Overflow)
+        total
+            .checked_add(value)
+            .ok_or(RegionAllocationError::Overflow)
     })
 }
 
@@ -722,8 +745,12 @@ fn compare_identities(left: RegionIdentity<'_>, right: RegionIdentity<'_>) -> Or
         | (RegionKind::Unallocated, RegionKind::Unallocated) => Ordering::Equal,
         (RegionKind::Global, _) => Ordering::Less,
         (_, RegionKind::Global) => Ordering::Greater,
-        (RegionKind::Regional(_), RegionKind::UnknownRegion | RegionKind::Unallocated) => Ordering::Less,
-        (RegionKind::UnknownRegion | RegionKind::Unallocated, RegionKind::Regional(_)) => Ordering::Greater,
+        (RegionKind::Regional(_), RegionKind::UnknownRegion | RegionKind::Unallocated) => {
+            Ordering::Less
+        }
+        (RegionKind::UnknownRegion | RegionKind::Unallocated, RegionKind::Regional(_)) => {
+            Ordering::Greater
+        }
         (RegionKind::UnknownRegion, RegionKind::Unallocated) => Ordering::Less,
         (RegionKind::Unallocated, RegionKind::UnknownRegion) => Ordering::Greater,
         (RegionKind::Regional(left), RegionKind::Regional(right)) => left.cmp(right),

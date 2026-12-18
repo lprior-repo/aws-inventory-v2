@@ -263,7 +263,9 @@ impl<'a> BillReconciliation<'a> {
         let end = evidence
             .first_source_row_index
             .checked_add(evidence.source_row_count)?;
-        let row_numbers = self.source_row_numbers.get(evidence.first_source_row_index..end)?;
+        let row_numbers = self
+            .source_row_numbers
+            .get(evidence.first_source_row_index..end)?;
         Some((evidence, row_numbers))
     }
 
@@ -1241,11 +1243,15 @@ mod tests {
 
         assert_eq!(
             reconcile_bill(&forward_order),
-            Err(BillError::DuplicateFileId { file_id: "same-path" }),
+            Err(BillError::DuplicateFileId {
+                file_id: "same-path"
+            }),
         );
         assert_eq!(
             reconcile_bill(&reverse_order),
-            Err(BillError::DuplicateFileId { file_id: "same-path" }),
+            Err(BillError::DuplicateFileId {
+                file_id: "same-path"
+            }),
         );
     }
 
@@ -1368,9 +1374,13 @@ mod tests {
         let second_row = row(2, "2.0000000000");
         let first = file("source-a", &[first_row]);
         let second = file("source-b", &[second_row]);
-        let result = reconcile_bill(&[first, second]).expect("distinct source identifiers are distinct");
+        let result =
+            reconcile_bill(&[first, second]).expect("distinct source identifiers are distinct");
         assert_eq!(result.line_count(), 2);
-        assert_eq!(result.totals()[0].net(), Money::new(30_000_000_000, Currency::USD));
+        assert_eq!(
+            result.totals()[0].net(),
+            Money::new(30_000_000_000, Currency::USD)
+        );
     }
 
     #[test]
@@ -1440,12 +1450,9 @@ fn aggregate_key<'a>(
         #[cfg(inventory_verus)]
         let previous_index = index;
         let amount = contribution.amount().scaled_units();
-        let (charge_units, credit_units) = decision::accumulate_signed(
-            charges.scaled_units(),
-            credits.scaled_units(),
-            amount,
-        )
-        .ok_or(PriceError::Overflow)?;
+        let (charge_units, credit_units) =
+            decision::accumulate_signed(charges.scaled_units(), credits.scaled_units(), amount)
+                .ok_or(PriceError::Overflow)?;
         charges = Money::new(charge_units, key.currency);
         credits = Money::new(credit_units, key.currency);
         #[cfg(inventory_verus)]
