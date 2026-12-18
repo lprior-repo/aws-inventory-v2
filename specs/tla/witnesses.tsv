@@ -85,6 +85,10 @@ assessment_intake/AssessmentIntake.failure.expect-violation.cfg	12	Invariant Not
 assessment_intake/AssessmentIntake.happy.expect-violation.cfg	12	Invariant NotReachedHappy is violated.
 assessment_ownership/AssessmentOwnership.edge.expect-violation.cfg	12	Invariant NotReachedEdge is violated.
 assessment_ownership/AssessmentOwnership.failure.expect-violation.cfg	12	Invariant NotReachedFailure is violated.
+assessment_aiu02/AssessmentAiu02.edge.expect-violation.cfg	12	Invariant NotReachedEdge is violated.
+assessment_aiu02/AssessmentAiu02.failure.expect-violation.cfg	12	Invariant NotReachedFailure is violated.
+assessment_aiu02/AssessmentAiu02.happy.expect-violation.cfg	12	Invariant NotReachedHappy is violated.
+assessment_aiu02/AssessmentAiu02.recovery.expect-violation.cfg	12	Invariant NotReachedRecovery is violated.
 assessment_ownership/AssessmentOwnership.happy.expect-violation.cfg	12	Invariant NotReachedHappy is violated.
 assessment_publish/AssessmentPublish.edge.expect-violation.cfg	12	Invariant NotReachedEdge is violated.
 assessment_publish/AssessmentPublish.failure.expect-violation.cfg	12	Invariant NotReachedFailure is violated.

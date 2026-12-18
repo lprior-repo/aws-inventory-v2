@@ -73,6 +73,7 @@ pub mod ops {
 }
 pub mod ownership {
     pub mod u01;
+    pub mod u02;
 }
 pub mod prices {
     pub mod p01;
