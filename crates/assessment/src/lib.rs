@@ -17,6 +17,7 @@ pub mod finance {
     pub mod commitment_utilization;
     pub mod cur2_adapter;
     pub mod cur_line;
+    pub mod discount_allocation;
     pub mod resource_identity;
     pub mod usage_estimate;
 }

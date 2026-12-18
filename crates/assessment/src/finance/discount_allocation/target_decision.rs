@@ -1,0 +1,436 @@
+#[cfg(inventory_verus)]
+use vstd::{prelude::*, string::StringSliceAdditionalSpecFns};
+use crate::finance::charge_category::decision::Category as ChargeCategory;
+
+#[cfg(not(inventory_verus))]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) struct LinkageIdentity<'a> {
+    pub(super) payer_account: &'a str,
+    pub(super) usage_account: &'a str,
+    pub(super) region: &'a str,
+    pub(super) service: &'a str,
+    pub(super) usage: &'a str,
+    pub(super) period: &'a str,
+    pub(super) usage_start: &'a str,
+    pub(super) usage_end: &'a str,
+    pub(super) resource_id: Option<&'a str>,
+}
+
+
+#[cfg(inventory_verus)]
+verus! {
+    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+    pub(super) struct LinkageIdentity<'a> {
+        pub(super) payer_account: &'a str,
+        pub(super) usage_account: &'a str,
+        pub(super) region: &'a str,
+        pub(super) service: &'a str,
+        pub(super) usage: &'a str,
+        pub(super) period: &'a str,
+        pub(super) usage_start: &'a str,
+        pub(super) usage_end: &'a str,
+        pub(super) resource_id: Option<&'a str>,
+    }
+
+    pub(super) open spec fn linkage_matches_spec<'source, 'target>(
+        source: LinkageIdentity<'source>,
+        target: LinkageIdentity<'target>,
+    ) -> bool {
+        match (source.resource_id, target.resource_id) {
+            (Some(source_id), Some(target_id)) => {
+                source.payer_account@ == target.payer_account@
+                    && source.usage_account@ == target.usage_account@
+                    && source.region@ == target.region@
+                    && source.service@ == target.service@
+                    && source.usage@ == target.usage@
+                    && source.period@ == target.period@
+                    && source.usage_start@ == target.usage_start@
+                    && source.usage_end@ == target.usage_end@
+                    && source_id@ == target_id@
+            }
+            _ => false,
+        }
+    }
+}
+
+#[cfg_attr(inventory_verus, verus_verify)]
+#[cfg_attr(inventory_verus, verus_spec(result => ensures
+    result == (left@ == right@),
+))]
+fn same_linkage_text(left: &str, right: &str) -> bool {
+    left == right
+}
+
+#[cfg_attr(inventory_verus, verus_verify)]
+#[cfg_attr(inventory_verus, verus_spec(result => ensures
+    result == linkage_matches_spec(source, target),
+))]
+pub(super) fn linkage_matches<'source, 'target>(
+    source: LinkageIdentity<'source>,
+    target: LinkageIdentity<'target>,
+) -> bool {
+    if !same_linkage_text(source.payer_account, target.payer_account) {
+        return false;
+    }
+    if !same_linkage_text(source.usage_account, target.usage_account) {
+        return false;
+    }
+    if !same_linkage_text(source.region, target.region) {
+        return false;
+    }
+    if !same_linkage_text(source.service, target.service) {
+        return false;
+    }
+    if !same_linkage_text(source.usage, target.usage) {
+        return false;
+    }
+    if !same_linkage_text(source.period, target.period) {
+        return false;
+    }
+    if !same_linkage_text(source.usage_start, target.usage_start) {
+        return false;
+    }
+    if !same_linkage_text(source.usage_end, target.usage_end) {
+        return false;
+    }
+    match (source.resource_id, target.resource_id) {
+        (Some(source_id), Some(target_id)) => same_linkage_text(source_id, target_id),
+        _ => false,
+    }
+}
+
+#[cfg(not(inventory_verus))]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) struct EligibleLinkedUsage {
+    proof: (),
+}
+
+#[cfg(inventory_verus)]
+verus! {
+    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+    pub(super) struct EligibleLinkedUsage {
+        proof: (),
+    }
+}
+
+#[cfg_attr(inventory_verus, verus_verify)]
+#[cfg_attr(inventory_verus, verus_spec(result => ensures
+    result.is_some() == (
+        linkage_matches_spec(source, target)
+            && match target_category {
+                ChargeCategory::Usage => target_amount > 0 && usage_amount > 0,
+                _ => false,
+            }
+    ),
+))]
+pub(super) fn qualify_linked_usage(
+    source: LinkageIdentity<'_>,
+    target: LinkageIdentity<'_>,
+    target_category: ChargeCategory,
+    target_amount: i128,
+    usage_amount: i128,
+) -> Option<EligibleLinkedUsage> {
+    match target_category {
+        ChargeCategory::Usage => {
+            let linked = linkage_matches(source, target);
+            #[cfg(inventory_verus)]
+            proof! { assert(linked == linkage_matches_spec(source, target)); }
+            if !linked {
+                return None;
+            }
+            if target_amount <= 0 {
+                return None;
+            }
+            if usage_amount <= 0 {
+                return None;
+            }
+            Some(EligibleLinkedUsage { proof: () })
+        }
+        _ => None,
+    }
+}
+
+#[cfg_attr(flux, flux::sig(fn(capacity: i128) -> bool[capacity > 0]))]
+#[cfg_attr(inventory_verus, verus_verify)]
+#[cfg_attr(inventory_verus, verus_spec(result => ensures result == (capacity > 0)))]
+fn has_positive_capacity(capacity: i128) -> bool {
+    capacity > 0
+}
+
+#[cfg_attr(inventory_verus, verus_verify)]
+#[cfg_attr(inventory_verus, verus_spec(result => ensures
+    result == (eligible.is_some() && remaining_capacity > 0),
+))]
+pub(super) fn has_remaining_eligible_capacity(
+    eligible: Option<EligibleLinkedUsage>,
+    remaining_capacity: i128,
+) -> bool {
+    match eligible {
+        Some(_) => has_positive_capacity(remaining_capacity),
+        None => false,
+    }
+}
+
+
+#[cfg_attr(inventory_verus, verus_verify)]
+#[cfg_attr(inventory_verus, verus_spec(result => ensures
+    result.is_some() ==> result.unwrap() as int == remaining as int - allocated as int,
+))]
+pub(super) const fn remaining_after_allocation(
+    remaining: i128,
+    allocated: i128,
+) -> Option<i128> {
+    remaining.checked_sub(allocated)
+}
+
+#[cfg_attr(inventory_verus, verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum UnallocatedReason {
+    NoEligibleTarget,
+    NoRemainingEligibleCapacity,
+}
+
+#[cfg_attr(inventory_verus, verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum AllocationScope {
+    ProvidedRowsOnly,
+}
+
+#[cfg_attr(inventory_verus, verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ExportCompleteness {
+    Unknown,
+}
+
+#[cfg_attr(inventory_verus, verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) struct UnallocatedDecision {
+    pub(super) source_row_number: usize,
+    pub(super) amount: i128,
+    pub(super) reason: UnallocatedReason,
+    pub(super) scope: AllocationScope,
+    pub(super) export_completeness: ExportCompleteness,
+}
+
+#[cfg_attr(inventory_verus, verus_verify)]
+#[cfg_attr(inventory_verus, verus_spec(result => ensures
+    result.source_row_number == source_row_number,
+    result.amount == amount,
+    result.reason == reason,
+    result.scope == AllocationScope::ProvidedRowsOnly,
+    result.export_completeness == ExportCompleteness::Unknown,
+))]
+pub(super) fn unallocated_decision(
+    source_row_number: usize,
+    amount: i128,
+    reason: UnallocatedReason,
+) -> UnallocatedDecision {
+    UnallocatedDecision {
+        source_row_number,
+        amount,
+        reason,
+        scope: AllocationScope::ProvidedRowsOnly,
+        export_completeness: ExportCompleteness::Unknown,
+    }
+}
+
+#[cfg_attr(inventory_verus, verus_verify)]
+#[cfg_attr(inventory_verus, verus_spec(result => ensures
+    result.is_some() == (!has_eligible_target || (batch && !has_remaining_capacity)),
+    result.is_some() ==> result.unwrap().source_row_number == source_row_number,
+    result.is_some() ==> result.unwrap().amount == amount,
+    result.is_some() ==> result.unwrap().scope == AllocationScope::ProvidedRowsOnly,
+    result.is_some() ==> result.unwrap().export_completeness == ExportCompleteness::Unknown,
+    result.is_some() && !has_eligible_target
+        ==> result.unwrap().reason == UnallocatedReason::NoEligibleTarget,
+    result.is_some() && has_eligible_target
+        ==> result.unwrap().reason == UnallocatedReason::NoRemainingEligibleCapacity,
+))]
+pub(super) fn classify_unallocated_target(
+    source_row_number: usize,
+    has_eligible_target: bool,
+    has_remaining_capacity: bool,
+    batch: bool,
+    amount: i128,
+) -> Option<UnallocatedDecision> {
+    if !has_eligible_target {
+        Some(unallocated_decision(
+            source_row_number,
+            amount,
+            UnallocatedReason::NoEligibleTarget,
+        ))
+    } else if batch && !has_remaining_capacity {
+        Some(unallocated_decision(
+            source_row_number,
+            amount,
+            UnallocatedReason::NoRemainingEligibleCapacity,
+        ))
+    } else {
+        None
+    }
+}
+
+#[cfg_attr(flux, flux::opts(check_overflow = "strict"))]
+#[cfg_attr(flux, flux::sig(fn(capacity: i128) -> i128[0 - capacity] requires capacity > 0))]
+#[cfg_attr(inventory_verus, verus_verify)]
+#[cfg_attr(inventory_verus, verus_spec(result => requires capacity > 0, ensures
+    result as int == 0int - capacity as int,
+))]
+#[expect(
+    clippy::arithmetic_side_effects,
+    reason = "The caller checks capacity > 0; strict Flux and Verus contracts prove negation is representable",
+)]
+fn negative_capacity(capacity: i128) -> i128 {
+    -capacity
+}
+
+#[cfg_attr(flux, flux::sig(fn(remaining: i128, capacity: i128) -> i128[
+    if capacity > 0 {
+        if remaining < 0 {
+            if remaining >= 0 - capacity { remaining } else { 0 - capacity }
+        } else if remaining < capacity { remaining } else { capacity }
+    } else { 0 }
+]))]
+#[cfg_attr(inventory_verus, verus_verify)]
+#[cfg_attr(flux, flux::opts(check_overflow = "strict"))]
+#[cfg_attr(inventory_verus, verus_spec(result => ensures
+    result as int == if capacity > 0 {
+        if remaining < 0 {
+            if remaining >= 0int - capacity as int { remaining as int } else { 0int - capacity as int }
+        } else if remaining < capacity { remaining as int } else { capacity as int }
+    } else { 0int },
+))]
+fn allocate_with_capacity(remaining: i128, capacity: i128) -> i128 {
+    if capacity <= 0 {
+        return 0;
+    }
+    if remaining < 0 {
+        let lower_bound = negative_capacity(capacity);
+        if remaining < lower_bound {
+            lower_bound
+        } else {
+            remaining
+        }
+    } else if remaining < capacity {
+        remaining
+    } else {
+        capacity
+    }
+}
+
+#[cfg_attr(inventory_verus, verus_verify)]
+#[cfg_attr(inventory_verus, verus_spec(result => ensures
+    result as int == if eligible.is_some() && capacity > 0 {
+        if remaining < 0 {
+            if remaining >= 0int - capacity as int { remaining as int } else { 0int - capacity as int }
+        } else if remaining < capacity { remaining as int } else { capacity as int }
+    } else { 0int },
+    (!eligible.is_some() || capacity <= 0) ==> result == 0,
+    eligible.is_some() && capacity > 0 && remaining < 0 && remaining >= -capacity
+        ==> result == remaining,
+    eligible.is_some() && capacity > 0 && remaining < 0 && remaining < -capacity
+        ==> result == -capacity,
+    eligible.is_some() && capacity > 0 && remaining >= 0 && remaining < capacity
+        ==> result == remaining,
+    eligible.is_some() && capacity > 0 && remaining >= capacity
+        ==> result == capacity,
+    eligible.is_some() && capacity > 0 && remaining < 0
+        ==> -capacity <= result < 0,
+    eligible.is_some() && capacity > 0 && remaining > 0
+        ==> 0 < result <= capacity,
+    (!eligible.is_some() || capacity <= 0) ==> result == 0,
+    eligible.is_some() && capacity > 0 && remaining < 0
+        ==> remaining <= result && result >= -capacity,
+    eligible.is_some() && capacity > 0 && remaining >= 0
+        ==> 0 <= result && result <= capacity && (result <= remaining || remaining >= capacity),
+))]
+pub fn allocate_for_target(
+    remaining: i128,
+    capacity: i128,
+    eligible: Option<EligibleLinkedUsage>,
+) -> i128 {
+    match eligible {
+        Some(_) => allocate_with_capacity(remaining, capacity),
+        None => 0,
+    }
+}
+
+#[cfg(kani)]
+mod kani_proofs {
+    use super::allocate_for_target;
+
+    #[kani::proof]
+    fn signed_remainder_and_target_bounds_hold_for_all_inputs() {
+        let remaining: i128 = kani::any();
+        let capacity: i128 = kani::any();
+        let source = LinkageIdentity {
+            payer_account: "payer",
+            usage_account: "usage-account",
+            region: "region",
+            service: "service",
+            usage: "usage",
+            period: "period",
+            usage_start: "start",
+            usage_end: "end",
+            resource_id: Some("resource"),
+        };
+        let eligible = qualify_linked_usage(
+            source,
+            source,
+            ChargeCategory::Usage,
+            1,
+            1,
+        );
+        let allocated = allocate_for_target(remaining, capacity, eligible);
+        let remainder = remaining.checked_sub(allocated);
+        if eligible.is_some() && capacity > 0 {
+            assert!(remainder.is_some());
+            if remaining < 0 {
+                assert!(allocated <= 0);
+                assert!(allocated >= remaining);
+                assert!(allocated >= -capacity);
+                assert!(remainder.unwrap_or(0) <= 0);
+                if remaining <= -capacity {
+                    assert_eq!(allocated, -capacity);
+                    assert_eq!(remainder, remaining.checked_add(capacity));
+                } else {
+                    assert_eq!(allocated, remaining);
+                    assert_eq!(remainder, Some(0));
+                }
+            } else {
+                assert!(allocated >= 0);
+                assert!(allocated <= remaining || remaining >= capacity);
+                assert!(allocated <= capacity);
+                assert!(remainder.unwrap_or(0) >= 0);
+                if remaining < capacity {
+                    assert_eq!(allocated, remaining);
+                    assert_eq!(remainder, Some(0));
+                } else {
+                    assert_eq!(allocated, capacity);
+                    assert_eq!(remainder, remaining.checked_sub(capacity));
+                }
+            }
+        } else {
+            assert_eq!(allocated, 0);
+            assert_eq!(remainder, Some(remaining));
+        }
+        kani::cover!(eligible.is_some() && remaining == -10 && capacity == 6);
+        kani::cover!(eligible.is_some() && remaining == -7 && capacity == 6);
+        kani::cover!(eligible.is_some() && remaining == -6 && capacity == 6);
+        kani::cover!(eligible.is_some() && remaining == -5 && capacity == 6);
+        kani::cover!(eligible.is_some() && remaining == 5 && capacity == 6);
+        kani::cover!(eligible.is_some() && remaining == 6 && capacity == 6);
+        kani::cover!(eligible.is_some() && remaining == 7 && capacity == 6);
+        kani::cover!(eligible.is_some() && remaining == i128::MIN && capacity == i128::MAX);
+        kani::cover!(eligible.is_some() && remaining == i128::MAX && capacity == i128::MAX);
+        kani::cover!(eligible.is_some() && remaining == i128::MIN && capacity == i128::MIN);
+        kani::cover!(eligible.is_some() && remaining == i128::MAX && capacity == i128::MIN);
+        kani::cover!(eligible.is_some() && remaining == -1 && capacity == -1);
+        kani::cover!(eligible.is_some() && remaining == -1 && capacity == 1);
+        kani::cover!(eligible.is_some() && remaining == 1 && capacity == 1);
+        kani::cover!(eligible.is_some() && remaining == 0 && capacity == 1);
+        kani::cover!(eligible.is_some() && remaining == -1 && capacity == 0);
+        kani::cover!(eligible.is_some() && remaining == i128::MIN && capacity == 0);
+        kani::cover!(eligible.is_some() && remaining == i128::MAX && capacity == 0);
+    }
+}
