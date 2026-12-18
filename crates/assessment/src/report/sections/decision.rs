@@ -81,7 +81,7 @@ pub(crate) fn publish_selected<T>(selected: &mut Vec<T>, code: u8) -> u8 {
     if code == SELECTED {
         SELECTED
     } else {
-        selected.clear();
+        *selected = Vec::new();
         UNAVAILABLE
     }
 }
