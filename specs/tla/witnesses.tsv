@@ -1662,6 +1662,10 @@ assessment_ais16/AssessmentAis16.failure.expect-violation.cfg	12	Invariant NotRe
 assessment_ais16/AssessmentAis16.happy.expect-violation.cfg	12	Invariant NotReachedHappy is violated.
 assessment_ais16/AssessmentAis16.partial.expect-violation.cfg	12	Invariant NotReachedPartial is violated.
 assessment_ais16/AssessmentAis16.persistence-failure.expect-violation.cfg	12	Invariant NotReachedPersistenceFailure is violated.
+assessment_ais19/AssessmentAis19.edge.expect-violation.cfg	12	Invariant NotReachedEdge is violated.
+assessment_ais19/AssessmentAis19.failure.expect-violation.cfg	12	Invariant NotReachedFailure is violated.
+assessment_ais19/AssessmentAis19.happy.expect-violation.cfg	12	Invariant NotReachedHappy is violated.
+assessment_ais19/AssessmentAis19.recovery.expect-violation.cfg	12	Invariant NotReachedRecovery is violated.
 assessment_aio06/AssessmentAio06.edge.expect-violation.cfg	12	Invariant NotReachedEdge is violated.
 assessment_aio06/AssessmentAio06.failure.expect-violation.cfg	12	Invariant NotReachedFailure is violated.
 assessment_aio06/AssessmentAio06.happy.expect-violation.cfg	12	Invariant NotReachedHappy is violated.
