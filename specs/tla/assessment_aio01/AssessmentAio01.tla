@@ -623,10 +623,12 @@ InitBatch ==
 Init == InitRecord /\ InitRecordFrame /\ InitBatch
 
 TimestampNext == TimestampModel!Next /\ UNCHANGED <<recordFrame, batchVars>>
+TimestampVars == TimestampModel!vars
 TimestampSpec ==
     /\ TimestampModel!Init /\ InitRecordFrame /\ InitBatch
-    /\ [][TimestampNext]_vars
-    /\ WF_vars(TimestampModel!Load) /\ WF_vars(TimestampModel!Evaluate)
+    /\ [][TimestampNext]_<<TimestampVars, recordFrame, batchVars>>
+    /\ WF_TimestampVars(TimestampModel!Load)
+    /\ WF_TimestampVars(TimestampModel!Evaluate)
 TimestampTypeOK == TimestampModel!TypeOK
 TimestampInputFixturesAreWellFormed == TimestampModel!TimestampInputFixturesAreWellFormed
 TimestampEvaluationsMatchFixtures == TimestampModel!TimestampEvaluationsMatchFixtures

@@ -503,7 +503,7 @@ RejectionFixtures ==
 Fixtures == SuccessfulFixtures \cup RejectionFixtures
 Rows == {fixture.input : fixture \in Fixtures}
 NoCalendarTarget == CalendarTarget(NoRow)
-CalendarTargets == {CalendarTarget(row) : row \in Rows}
+CalendarTargets == {CalendarTarget(row) : row \in Rows} \cup {NoCalendarTarget}
 
 MajorOnlyRejectingError(row) ==
     IF row.engine = "postgres" /\ Len(row.parts) = 1 THEN "InvalidEngineVersion" ELSE ErrorFor(row)
@@ -1365,10 +1365,11 @@ AuroraMysqlMinorGrammar ==
          sourceId |-> "rds:aurora-mysql:8.4.7.2:standard"]
     /\ CalendarTarget(AuroraMysql84BareHotfixTwoRow) # CalendarTarget(AuroraMysql84BareHotfixRow)
     /\ CalendarTarget(AuroraMysql84BareHotfixTwoRow) # CalendarTarget(AuroraMysql84Row)
-    /\ \A parts \in {<<"8", "4", "7", "01">>, <<"8", "4", "8", "1">>,
+    /\ \A parts \in {<<"8", "4", "7", "01">>,
                      <<"8", "04", "7", "1">>, <<"8", "4", "7", "1", "0">>,
                      <<"8", "4", "mysql_aurora", "8", "4", "7", "1">>} :
         KeyErrorFor("aurora-mysql", parts) = "InvalidEngineVersion"
+    /\ KeyAdmitted("aurora-mysql", <<"8", "4", "8", "1">>)
     /\ KeyErrorFor("aurora-mysql", <<"8", "4", "7", "02">>) = "InvalidEngineVersion"
     /\ KeyErrorFor("mysql", <<"8", "4", "7", "1">>) = "InvalidEngineVersion"
 
