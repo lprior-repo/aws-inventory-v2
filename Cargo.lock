@@ -2294,6 +2294,7 @@ dependencies = [
  "tokio-util",
  "unicode-ident",
  "unicode-properties 0.1.5",
+ "xmlparser",
 ]
 
 [[package]]

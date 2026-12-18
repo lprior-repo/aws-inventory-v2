@@ -56,6 +56,7 @@ pub mod maps {
     pub mod budget;
     pub mod data;
     pub mod compute;
+    pub mod drawio;
     pub mod global;
     pub mod graph;
     pub mod path;
