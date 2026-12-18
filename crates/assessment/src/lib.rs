@@ -31,6 +31,7 @@ pub mod ops {
     pub mod eks_exposure;
     pub mod eks_lifecycle;
     pub mod health_change;
+    pub mod health_coverage;
     pub mod instant;
     pub mod lambda_exposure;
     pub mod lambda_lifecycle;
