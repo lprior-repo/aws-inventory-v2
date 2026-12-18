@@ -231,6 +231,13 @@ impl<'a> EndpointEvidenceSet<'a> {
         self.native_authority.as_ref()
     }
 
+    pub fn live_observation(&self, key: &ResourceKey) -> Option<&'a Observation> {
+        let endpoint = Endpoint::from_key(key);
+        let index = self.entries.binary_search_by(|entry| entry.endpoint().cmp(&endpoint)).ok()?;
+        self.retired.is_live(index).then_some(())?;
+        self.entries.get(index).map(|entry| entry.observation)
+    }
+
     pub fn encode_records<W: Write>(
         entries: &[EndpointEvidence<'_>],
         coverage: RecordOutcome,

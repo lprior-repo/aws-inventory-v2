@@ -1,7 +1,11 @@
 use crate::ops::calendar::{CalendarDate, MilestoneKind};
 use crate::ops::lambda_lifecycle::{LambdaMilestone, RuntimeId};
 use crate::ops::maintenance_calendar::MAX_CALENDAR_ENTRIES;
+use crate::snapshot::s18::{
+    CompleteInventory, ReferenceIndex, ReferenceResult, Resolution, SnapshotError,
+};
 use inventory_core::inventory::{ResourceKey, ScopeOutcome};
+use inventory_core::record::{FieldId, ValueRef};
 
 #[cfg(inventory_verus)]
 use vstd::prelude::*;
@@ -33,8 +37,31 @@ pub enum LambdaExposureStatus {
     Unknown,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[cfg_attr(inventory_verus, verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub(crate) struct LambdaFunctionIdentity<'a> {
+    pub name: &'a str,
+    pub qualifier: Option<&'a str>,
+}
+
+pub(crate) fn lambda_function_identity(
+    function: &ResourceKey,
+) -> Option<LambdaFunctionIdentity<'_>> {
+    lambda_function_identity_parts(
+        function.id.as_str(),
+        function.account.as_str(),
+        function.region.as_str(),
+    )
+}
+
+pub(crate) fn lambda_function_identity_parts<'a>(
+    resource_id: &'a str,
+    account: &'a str,
+    region: &'a str,
+) -> Option<LambdaFunctionIdentity<'a>> {
+    decision::lambda_function_identity(resource_id, account, region)
+}
+
 pub struct LambdaRuntimeUse<'a> {
     pub function: &'a ResourceKey,
     pub function_name: &'a str,
@@ -81,6 +108,66 @@ pub struct LambdaExposureReport<'a> {
     #[cfg_attr(flux, flux::field(bool[absence]))]
     pub absence_asserted: bool,
 }
+
+
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct VerifiedLambdaExposure {
+    pub function: ResourceKey,
+    pub function_name: String,
+    pub runtime: RuntimeId,
+    pub milestone_kind: MilestoneKind,
+    pub milestone_date: CalendarDate,
+    pub milestone_source_id: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct VerifiedLambdaUnknownLifecycle {
+    pub function: ResourceKey,
+    pub function_name: String,
+    pub runtime: RuntimeId,
+    pub state: LambdaLifecycleState,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct VerifiedLambdaExposureReport {
+    pub status: LambdaExposureStatus,
+    pub coverage: ScopeOutcome,
+    pub exposures: Vec<VerifiedLambdaExposure>,
+    pub unknowns: Vec<VerifiedLambdaUnknownLifecycle>,
+    pub absence_asserted: bool,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct VerifiedLambdaReferenceAssessment<'reference> {
+    pub report: VerifiedLambdaExposureReport,
+    pub incomplete_references: Vec<ReferenceResult<'reference>>,
+    pub missing_runtime_references: Vec<ReferenceResult<'reference>>,
+}
+
+
+
+pub const LAMBDA_RUNTIME_FIELD: u32 = 23_245;
+
+#[derive(Debug, PartialEq, Eq, thiserror::Error)]
+pub enum LambdaReplayAssessmentError {
+    #[error(transparent)]
+    Replay(#[from] SnapshotError),
+    #[error(transparent)]
+    Assessment(#[from] LambdaExposureError),
+
+    #[error("reference index is not bound to the supplied complete inventory")]
+    ReplayInventoryMismatch,
+    #[error("verified Lambda record has missing, invalid, or unsupported Runtime")]
+    InvalidRuntimeRecord,
+    #[error("verified Lambda runtime evidence allocation failed")]
+    Allocation,
+    #[error(transparent)]
+    Record(#[from] inventory_core::record::RecordError),
+    #[error(transparent)]
+    Lifecycle(#[from] crate::ops::calendar::LifecycleInputError),
+}
+
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, thiserror::Error)]
 #[cfg_attr(inventory_verus, verus_verify)]
@@ -257,3 +344,197 @@ pub fn assess_lambda_exposure<'a>(
         absence_asserted,
     })
 }
+
+pub fn assess_verified_lambda_exposure<'assessment, 'reference>(
+    replay: Result<(&'assessment CompleteInventory<'reference>, &'assessment ReferenceIndex<'reference>), SnapshotError>,
+    calendar: &'assessment [LambdaMilestone],
+    as_of: CalendarDate,
+    horizon_days: u16,
+    runtime_coverage: ScopeOutcome,
+) -> Result<VerifiedLambdaReferenceAssessment<'reference>, LambdaReplayAssessmentError>
+where
+    'reference: 'assessment,
+{
+    let (inventory, index) = replay?;
+    if !index.is_bound_to(inventory) {
+        return Err(LambdaReplayAssessmentError::ReplayInventoryMismatch);
+    }
+    let limit = index.results().len();
+    if limit > crate::snapshot::s18::MAX_REFERENCES
+        || !decision::inputs_within_limits(limit, calendar.len())
+    {
+        return Err(LambdaExposureError::InputLimitExceeded.into());
+    }
+    let runtime_field = FieldId::new(LAMBDA_RUNTIME_FIELD)?;
+    let evidence = verified_runtime_uses(inventory, index, runtime_field)?;
+    let mut uses = Vec::new();
+    uses.try_reserve_exact(evidence.runtimes.len())
+        .map_err(|_| LambdaReplayAssessmentError::Allocation)?;
+    for runtime in &evidence.runtimes {
+        uses.push(LambdaRuntimeUse {
+            function: runtime.function,
+            function_name: runtime.function_name,
+            runtime: &runtime.runtime,
+        });
+    }
+    let coverage = consumer_coverage(
+        limit,
+        evidence.incomplete.len(),
+        evidence.missing.len(),
+        runtime_coverage,
+    );
+    let report = assess_verified_runtime_uses(uses, calendar, as_of, horizon_days, coverage)
+        .map_err(LambdaReplayAssessmentError::Assessment)?;
+    own_verified_assessment(report, evidence.incomplete, evidence.missing)
+}
+
+struct VerifiedRuntimeUse<'assessment> {
+    function: &'assessment ResourceKey,
+    function_name: &'assessment str,
+    runtime: RuntimeId,
+}
+
+struct VerifiedRuntimeEvidence<'assessment, 'reference> {
+    runtimes: Vec<VerifiedRuntimeUse<'assessment>>,
+    incomplete: Vec<ReferenceResult<'reference>>,
+    missing: Vec<ReferenceResult<'reference>>,
+}
+
+fn verified_runtime_uses<'assessment, 'reference>(
+    inventory: &'assessment CompleteInventory<'reference>,
+    index: &'assessment ReferenceIndex<'reference>,
+    runtime_field: FieldId,
+) -> Result<VerifiedRuntimeEvidence<'assessment, 'reference>, LambdaReplayAssessmentError>
+where
+    'reference: 'assessment,
+{
+    let limit = index.results().len();
+    let mut runtimes = Vec::new();
+    let mut incomplete = Vec::new();
+    let mut missing = Vec::new();
+    runtimes.try_reserve_exact(limit).map_err(|_| LambdaReplayAssessmentError::Allocation)?;
+    incomplete.try_reserve_exact(limit).map_err(|_| LambdaReplayAssessmentError::Allocation)?;
+    missing.try_reserve_exact(limit).map_err(|_| LambdaReplayAssessmentError::Allocation)?;
+    for result in index.results() {
+        let Resolution::Resolved(key) = result.resolution() else {
+            incomplete.push(result.clone());
+            continue;
+        };
+        if (key.kind.as_str() != "AWS::Lambda::Function"
+            && key.kind.as_str() != "aws:lambda:function")
+            || key.region.as_str() == "global"
+        {
+            missing.push(result.clone());
+            continue;
+        }
+        let Some(observation) = inventory.live_observation(key) else {
+            missing.push(result.clone());
+            continue;
+        };
+        let Some(identity) = lambda_function_identity(key) else {
+            return Err(LambdaReplayAssessmentError::InvalidRuntimeRecord);
+        };
+        let runtime = match observation.record().root().get_field(runtime_field)? {
+            Some(ValueRef::Text(text)) => RuntimeId::parse(text)?,
+            _ => {
+                missing.push(result.clone());
+                continue;
+            }
+        };
+        runtimes.push(VerifiedRuntimeUse {
+            function: key,
+            function_name: identity.name,
+            runtime,
+        });
+    }
+    runtimes.sort_unstable_by_key(|runtime| runtime.function);
+    runtimes.dedup_by(|left, right| left.function == right.function);
+    Ok(VerifiedRuntimeEvidence {
+        runtimes,
+        incomplete,
+        missing,
+    })
+}
+
+fn consumer_coverage(
+    result_count: usize,
+    incomplete_count: usize,
+    missing_count: usize,
+    runtime_coverage: ScopeOutcome,
+) -> ScopeOutcome {
+    if runtime_coverage != ScopeOutcome::Complete {
+        runtime_coverage
+    } else if result_count == 0 {
+        ScopeOutcome::Unobserved
+    } else if incomplete_count > 0 || missing_count > 0 {
+        ScopeOutcome::Partial
+    } else {
+        ScopeOutcome::Complete
+    }
+}
+
+fn clone_bounded_text(text: &str) -> Result<String, LambdaReplayAssessmentError> {
+    let mut owned = String::new();
+    owned.try_reserve_exact(text.len())
+        .map_err(|_| LambdaReplayAssessmentError::Allocation)?;
+    owned.push_str(text);
+    Ok(owned)
+}
+
+fn own_verified_assessment<'assessment, 'reference>(
+    report: LambdaExposureReport<'assessment>,
+    incomplete_references: Vec<ReferenceResult<'reference>>,
+    missing_runtime_references: Vec<ReferenceResult<'reference>>,
+) -> Result<VerifiedLambdaReferenceAssessment<'reference>, LambdaReplayAssessmentError> {
+    let mut exposures = Vec::new();
+    exposures.try_reserve_exact(report.exposures.len())
+        .map_err(|_| LambdaReplayAssessmentError::Allocation)?;
+    for exposure in report.exposures {
+        let function_name = clone_bounded_text(exposure.function_name)?;
+        let milestone_source_id = clone_bounded_text(exposure.milestone_source_id)?;
+        exposures.push(VerifiedLambdaExposure {
+            function: exposure.function.clone(),
+            function_name,
+            runtime: exposure.runtime.clone(),
+            milestone_kind: exposure.milestone_kind,
+            milestone_date: exposure.milestone_date,
+            milestone_source_id,
+        });
+    }
+    let mut unknowns = Vec::new();
+    unknowns.try_reserve_exact(report.unknowns.len())
+        .map_err(|_| LambdaReplayAssessmentError::Allocation)?;
+    for unknown in report.unknowns {
+        unknowns.push(VerifiedLambdaUnknownLifecycle {
+            function: unknown.function.clone(),
+            function_name: clone_bounded_text(unknown.function_name)?,
+            runtime: unknown.runtime.clone(),
+            state: unknown.state,
+        });
+    }
+    Ok(VerifiedLambdaReferenceAssessment {
+        report: VerifiedLambdaExposureReport {
+            status: report.status,
+            coverage: report.coverage,
+            exposures,
+            unknowns,
+            absence_asserted: report.absence_asserted,
+        },
+        incomplete_references,
+        missing_runtime_references,
+    })
+}
+
+
+fn assess_verified_runtime_uses<'a>(
+    mut functions: Vec<LambdaRuntimeUse<'a>>,
+    calendar: &'a [LambdaMilestone],
+    as_of: CalendarDate,
+    horizon_days: u16,
+    coverage: ScopeOutcome,
+) -> Result<LambdaExposureReport<'a>, LambdaExposureError> {
+    functions.sort_unstable_by_key(|function| function.function);
+    functions.dedup_by(|left, right| left.function == right.function);
+    assess_lambda_exposure(&functions, calendar, as_of, horizon_days, coverage)
+}
+

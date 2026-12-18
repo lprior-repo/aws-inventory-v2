@@ -97,7 +97,15 @@ fn lambda_name_from_resource_id<'a>(
     account: &str,
     region: &str,
 ) -> Option<&'a str> {
-    if resource_id.starts_with("arn:") {
+    lambda_function_identity(resource_id, account, region).map(|identity| identity.name)
+}
+
+pub(super) fn lambda_function_identity<'a>(
+    resource_id: &'a str,
+    account: &str,
+    region: &str,
+) -> Option<super::LambdaFunctionIdentity<'a>> {
+    let name = if resource_id.starts_with("arn:") {
         let mut fields = resource_id.splitn(6, ':');
         if fields.next() != Some("arn") {
             return None;
@@ -106,9 +114,7 @@ fn lambda_name_from_resource_id<'a>(
         if !valid_lambda_partition(partition)
             || !fields.next().is_some_and(|service| service == "lambda")
             || !fields.next().is_some_and(|arn_region| arn_region == region)
-            || !fields
-                .next()
-                .is_some_and(|arn_account| arn_account == account)
+            || !fields.next().is_some_and(|arn_account| arn_account == account)
             || !lambda_partition_matches_region(partition, region)
         {
             return None;
@@ -119,24 +125,25 @@ fn lambda_name_from_resource_id<'a>(
             return None;
         }
         let name = resource_fields.next()?;
-        if resource_fields
-            .next()
-            .is_some_and(|qualifier| !valid_lambda_qualifier(qualifier))
-            || resource_fields.next().is_some()
+        let qualifier = resource_fields.next();
+        if resource_fields.next().is_some()
+            || qualifier.is_some_and(|value| !valid_lambda_qualifier(value))
         {
             return None;
         }
-        return valid_lambda_name(name).then_some(name);
-    }
-
-    let (name, qualifier) = match resource_id.split_once(':') {
-        Some((name, qualifier)) => (name, Some(qualifier)),
-        None => (resource_id, None),
+        (name, qualifier)
+    } else {
+        let (name, qualifier) = match resource_id.split_once(':') {
+            Some((name, qualifier)) => (name, Some(qualifier)),
+            None => (resource_id, None),
+        };
+        if qualifier.is_some_and(|value| !valid_lambda_qualifier(value)) {
+            return None;
+        }
+        (name, qualifier)
     };
-    if qualifier.is_some_and(|value| !valid_lambda_qualifier(value)) {
-        return None;
-    }
-    valid_lambda_name(name).then_some(name)
+    let (name, qualifier) = name;
+    valid_lambda_name(name).then_some(super::LambdaFunctionIdentity { name, qualifier })
 }
 
 #[cfg_attr(inventory_verus, verus_verify)]

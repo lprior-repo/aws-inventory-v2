@@ -14,6 +14,7 @@ pub mod s11;
 pub mod s13;
 pub mod s14;
 pub mod s16;
+pub mod s18;
 pub mod snap;
 
 pub use base::{IdentityMismatch, SnapshotIdentity};
