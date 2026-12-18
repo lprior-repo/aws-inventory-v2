@@ -207,23 +207,61 @@ async fn verify_observed_edges(
     if expected.is_empty() {
         return Ok(());
     }
-    for edge in expected {
-        if !observed_endpoint(&edge.from, observed) || !observed_endpoint(&edge.to, observed) {
-            return Err(HarnessError::invalid(format!(
-                "seeded edge endpoint was not observed in this sweep: {} {} -> {} {}",
-                edge.from.kind, edge.from.id, edge.to.kind, edge.to.id
-            )));
-        }
+    let actual = observed_seed_edges(connection, expected).await?;
+    compare_observed_seed_edges(expected, &actual, observed)?;
+    Err(HarnessError::invalid(
+        "full seeded edge identities were compared for explicitly seeded endpoint pairs whose endpoints were observed in this sweep, but inventory.edges has no sweep provenance; matching rows may be historical and missing rows cannot be attributed to this sweep, so strict current-sweep relationship verification is unverified and fails closed",
+    ))
+}
+
+fn compare_observed_seed_edges(
+    expected: &SeedEdges,
+    actual: &SeedEdges,
+    observed: &Keys,
+) -> Result<(), HarnessError> {
+    if expected.is_empty() {
+        return Ok(());
     }
-    // Filter by seeded IDs before applying the evidence cap. Unrelated
-    // relationships of the same kind can be numerous on a large account.
-    let from_ids: Vec<_> = expected.iter().map(|edge| edge.from.id.as_str()).collect();
-    let to_ids: Vec<_> = expected.iter().map(|edge| edge.to.id.as_str()).collect();
+    let comparable = comparable_seed_edges(expected, observed)?;
+    let missing = missing_seed_edges(expected, actual);
+    let contradictory = contradictory_seed_edges(&comparable, actual);
+    if missing.is_empty() && contradictory.is_empty() {
+        return Ok(());
+    }
+    let mut diagnostics = Vec::new();
+    if !missing.is_empty() {
+        diagnostics.push(format!(
+            "sweep did not persist {} seeded edges (stored rows lack sweep provenance; current-sweep absence is unverified): {}",
+            missing.len(),
+            format_seed_edges(&missing)
+        ));
+    }
+    if !contradictory.is_empty() {
+        diagnostics.push(format!(
+            "stored inventory contains {} contradictory edges on explicitly seeded endpoint pairs: {}; edge rows have no sweep provenance, so strict current-sweep comparison is unverified and fails closed",
+            contradictory.len(),
+            format_seed_edges(&contradictory)
+        ));
+    }
+    Err(HarnessError::invalid(diagnostics.join("; ")))
+}
+
+async fn observed_seed_edges(
+    connection: &mut sqlx::PgConnection,
+    expected: &SeedEdges,
+) -> Result<SeedEdges, HarnessError> {
+    // IDs narrow the scan in both directions. The pure verifier retains full
+    // endpoint identity, direction, and relation when comparing candidate rows.
+    let endpoint_ids: Vec<_> = expected
+        .iter()
+        .flat_map(|edge| [edge.from.id.as_str(), edge.to.id.as_str()])
+        .collect::<BTreeSet<_>>()
+        .into_iter()
+        .collect();
     let rows: Vec<StoredEdgeRow> = sqlx::query_as(
-        "SELECT from_account,from_region,from_kind,from_id,to_account,to_region,to_kind,to_id,relation FROM inventory.edges WHERE from_id=ANY($1) AND to_id=ANY($2) LIMIT 100001",
+        "SELECT from_account,from_region,from_kind,from_id,to_account,to_region,to_kind,to_id,relation FROM inventory.edges WHERE from_id=ANY($1) AND to_id=ANY($1) LIMIT 100001",
     )
-    .bind(from_ids)
-    .bind(to_ids)
+    .bind(endpoint_ids)
     .fetch_all(connection)
     .await?;
     if rows.len() > 100_000 {
@@ -231,7 +269,7 @@ async fn verify_observed_edges(
             "seeded edge evidence exceeds 100000 rows",
         ));
     }
-    let actual = rows
+    Ok(rows
         .into_iter()
         .map(
             |(
@@ -244,36 +282,31 @@ async fn verify_observed_edges(
                 to_kind,
                 to_id,
                 relation,
-            )| {
-                SeedEdge {
-                    from: EdgeEndpoint {
-                        account: from_account,
-                        region: from_region,
-                        kind: from_kind,
-                        id: from_id,
-                    },
-                    relation,
-                    to: EdgeEndpoint {
-                        account: to_account,
-                        region: to_region,
-                        kind: to_kind,
-                        id: to_id,
-                    },
-                }
+            )| SeedEdge {
+                from: EdgeEndpoint {
+                    account: from_account,
+                    region: from_region,
+                    kind: from_kind,
+                    id: from_id,
+                },
+                relation,
+                to: EdgeEndpoint {
+                    account: to_account,
+                    region: to_region,
+                    kind: to_kind,
+                    id: to_id,
+                },
             },
         )
-        .collect::<SeedEdges>();
-    let missing = missing_seed_edges(expected, &actual);
-    if missing.is_empty() {
-        return Ok(());
-    }
-    Err(HarnessError::invalid(format!(
-        "sweep did not persist {} seeded edges: {}",
-        missing.len(),
-        missing
-            .iter()
-            .take(5)
-            .map(|edge| format!(
+        .collect())
+}
+
+fn format_seed_edges(edges: &[SeedEdge]) -> String {
+    edges
+        .iter()
+        .take(5)
+        .map(|edge| {
+            format!(
                 "{}/{}/{}/{} -{}-> {}/{}/{}/{}",
                 edge.from.account,
                 edge.from.region,
@@ -284,10 +317,10 @@ async fn verify_observed_edges(
                 edge.to.region,
                 edge.to.kind,
                 edge.to.id
-            ))
-            .collect::<Vec<_>>()
-            .join(", ")
-    )))
+            )
+        })
+        .collect::<Vec<_>>()
+        .join(", ")
 }
 
 fn observed_endpoint(endpoint: &EdgeEndpoint, observed: &Keys) -> bool {
@@ -302,6 +335,41 @@ fn observed_endpoint(endpoint: &EdgeEndpoint, observed: &Keys) -> bool {
 
 fn missing_seed_edges(expected: &SeedEdges, actual: &SeedEdges) -> Vec<SeedEdge> {
     expected.difference(actual).cloned().collect()
+}
+
+type ComparableSeedEdges = BTreeMap<(EdgeEndpoint, EdgeEndpoint), SeedEdges>;
+
+fn comparable_seed_edges(
+    expected: &SeedEdges,
+    observed: &Keys,
+) -> Result<ComparableSeedEdges, HarnessError> {
+    expected
+        .iter()
+        .try_fold(ComparableSeedEdges::new(), |mut comparable, edge| {
+            if !observed_endpoint(&edge.from, observed) || !observed_endpoint(&edge.to, observed) {
+                return Err(HarnessError::invalid(format!(
+                    "seeded edge endpoint was not observed in this sweep: {} {} -> {} {}",
+                    edge.from.kind, edge.from.id, edge.to.kind, edge.to.id
+                )));
+            }
+            comparable
+                .entry((edge.from.clone(), edge.to.clone()))
+                .or_default()
+                .insert(edge.clone());
+            Ok(comparable)
+        })
+}
+
+fn contradictory_seed_edges(comparable: &ComparableSeedEdges, actual: &SeedEdges) -> Vec<SeedEdge> {
+    actual
+        .iter()
+        .filter(|edge| {
+            comparable
+                .get(&(edge.from.clone(), edge.to.clone()))
+                .is_some_and(|expected| !expected.contains(*edge))
+        })
+        .cloned()
+        .collect()
 }
 
 fn oracle_edges(text: &str, resources: &Keys) -> Result<SeedEdges, HarnessError> {

@@ -137,46 +137,126 @@ fn given_seeded_edge_when_observed_then_only_exact_endpoint_edges_match() -> Tes
         "resource\tAWS::EC2::VPC\ta\tr-east\tvpc-1\n",
         "edge\tAWS::EC2::Subnet\tsubnet-1\tIN_VPC\tAWS::EC2::VPC\tvpc-1\n",
     );
-    let resources = oracle_keys(oracle)?;
-    let expected = oracle_edges(oracle, &resources)?;
+    let observed = oracle_keys(oracle)?;
+    let expected = oracle_edges(oracle, &observed)?;
+    assert_seed_edge_exactness(&expected, &observed)?;
+    let subnet = observed
+        .get("AWS::EC2::Subnet")
+        .cloned()
+        .ok_or("missing seeded subnet")?;
+    assert_stale_edge_endpoint_fails(
+        &expected,
+        &Keys::from([("AWS::EC2::Subnet".into(), subnet)]),
+        "stale target endpoint",
+    )?;
+    Ok(())
+}
+
+fn assert_seed_edge_exactness(expected: &SeedEdges, observed: &Keys) -> TestResult {
     let edge = expected
         .iter()
         .next()
         .cloned()
         .ok_or("seed edge oracle was empty")?;
-    assert!(missing_seed_edges(&expected, &BTreeSet::from([edge.clone()])).is_empty());
-    assert_eq!(
-        missing_seed_edges(&expected, &BTreeSet::new()),
-        vec![edge.clone()]
-    );
-    assert!(observed_endpoint(&edge.from, &resources));
-    assert!(observed_endpoint(&edge.to, &resources));
+    compare_observed_seed_edges(expected, expected, observed)?;
+    assert!(observed_endpoint(&edge.from, observed));
+    assert!(observed_endpoint(&edge.to, observed));
+    assert_seed_edge_decoys(expected, observed, &edge)?;
+    assert_seed_edge_contradictions(expected, observed, &edge)?;
+    Ok(())
+}
 
-    let wrong_region = SeedEdge {
-        from: EdgeEndpoint {
-            region: "r-west".into(),
-            ..edge.from.clone()
+fn assert_seed_edge_decoys(expected: &SeedEdges, observed: &Keys, edge: &SeedEdge) -> TestResult {
+    let decoys = BTreeSet::from([
+        SeedEdge {
+            from: EdgeEndpoint {
+                account: "b".into(),
+                ..edge.from.clone()
+            },
+            ..edge.clone()
         },
+        SeedEdge {
+            from: EdgeEndpoint {
+                region: "r-west".into(),
+                ..edge.from.clone()
+            },
+            ..edge.clone()
+        },
+        SeedEdge {
+            to: EdgeEndpoint {
+                account: "b".into(),
+                ..edge.to.clone()
+            },
+            ..edge.clone()
+        },
+        SeedEdge {
+            to: EdgeEndpoint {
+                region: "r-west".into(),
+                ..edge.to.clone()
+            },
+            ..edge.clone()
+        },
+    ]);
+    let missing = compare_observed_seed_edges(expected, &decoys, observed)
+        .err()
+        .ok_or("account/region decoys satisfied the seeded edge")?;
+    assert!(missing.to_string().contains("missing 1 seeded edges"));
+    let with_decoys = expected.union(&decoys).cloned().collect();
+    compare_observed_seed_edges(expected, &with_decoys, observed)?;
+    Ok(())
+}
+
+fn assert_seed_edge_contradictions(
+    expected: &SeedEdges,
+    observed: &Keys,
+    edge: &SeedEdge,
+) -> TestResult {
+    let contradictory = SeedEdge {
+        relation: "PEER".into(),
         ..edge.clone()
     };
-    assert_eq!(
-        missing_seed_edges(&expected, &BTreeSet::from([wrong_region.clone()])),
-        vec![edge.clone()]
+    let error = compare_observed_seed_edges(
+        expected,
+        &BTreeSet::from([edge.clone(), contradictory]),
+        observed,
+    )
+    .err()
+    .ok_or("contradictory relation on an explicit endpoint pair passed")?;
+    assert!(error.to_string().contains("contradictory edges"));
+    let missing = compare_observed_seed_edges(expected, &BTreeSet::new(), observed)
+        .err()
+        .ok_or("missing explicitly seeded edge passed")?;
+    assert!(
+        missing
+            .to_string()
+            .contains("current-sweep absence is unverified")
     );
-    assert!(!observed_endpoint(&wrong_region.from, &resources));
+    compare_observed_seed_edges(expected, expected, observed)?;
+    Ok(())
+}
 
-    let wrong_identity = SeedEdge {
-        to: EdgeEndpoint {
-            id: "vpc-other".into(),
-            ..edge.to.clone()
-        },
-        ..edge.clone()
-    };
-    assert_eq!(
-        missing_seed_edges(&expected, &BTreeSet::from([wrong_identity.clone()])),
-        vec![edge]
+fn assert_stale_edge_endpoint_fails(
+    expected: &SeedEdges,
+    observed: &Keys,
+    context: &str,
+) -> TestResult {
+    let error = compare_observed_seed_edges(expected, expected, observed)
+        .err()
+        .ok_or_else(|| format!("{context} passed"))?;
+    assert!(error.to_string().contains("endpoint was not observed"));
+    Ok(())
+}
+
+#[test]
+fn given_elbv2_target_group_vpc_edge_when_compared_then_exact_seeded_pair_passes() -> TestResult {
+    let oracle = concat!(
+        "resource\tAWS::ElasticLoadBalancingV2::TargetGroup\ta\teast\ttg-1\n",
+        "resource\tAWS::EC2::VPC\ta\teast\tvpc-1\n",
+        "edge\tAWS::ElasticLoadBalancingV2::TargetGroup\ttg-1\tIN_VPC\tAWS::EC2::VPC\tvpc-1\n",
     );
-    assert!(!observed_endpoint(&wrong_identity.to, &resources));
+    let resources = oracle_keys(oracle)?;
+    let expected = oracle_edges(oracle, &resources)?;
+    compare_observed_seed_edges(&expected, &expected, &resources)?;
     Ok(())
 }
 
@@ -437,36 +517,128 @@ async fn postgres_seeded_edge_requires_current_endpoints_and_exact_relationship(
     let oracle = concat!(
         "resource\tsubnet\ta\teast\ts1\n",
         "resource\tvpc\ta\teast\tv1\n",
+        "resource\tAWS::ElasticLoadBalancingV2::TargetGroup\ta\teast\ttg1\n",
         "edge\tsubnet\ts1\tIN_VPC\tvpc\tv1\n",
+        "edge\tAWS::ElasticLoadBalancingV2::TargetGroup\ttg1\tIN_VPC\tvpc\tv1\n",
     );
     let observed = oracle_keys(oracle)?;
-    let edges = oracle_edges(oracle, &observed)?;
+    let expected = oracle_edges(oracle, &observed)?;
     let database = TestDatabase::create(&admin_url()?).await?;
     let check = async {
         let mut db = sqlx::postgres::PgConnection::connect(database.url()).await?;
-        sqlx::raw_sql(
-            "CREATE SCHEMA inventory;
-             CREATE TABLE inventory.edges(from_account text,from_region text,from_kind text,from_id text,
-                to_account text,to_region text,to_kind text,to_id text,relation text,source text);
-             INSERT INTO inventory.edges VALUES
-                ('a','east','subnet','s1','a','west','vpc','v1','IN_VPC','test'),
-                ('a','east','subnet','s1','a','east','vpc','v1','PEER','test'),
-                ('a','east','subnet','s1','b','east','vpc','v1','IN_VPC','test');"
-        ).execute(&mut db).await?;
-        let missing = verify_observed_edges(&mut db, &edges, &observed)
-            .await.err().ok_or("accepted mismatched relationships")?;
-        assert!(missing.to_string().contains("did not persist"));
-        sqlx::query("UPDATE inventory.edges SET to_region='east' WHERE to_region='west'")
+        create_seed_edge_table(&mut db).await?;
+        insert_seed_edge(&mut db, "a", "east", "IN_VPC").await?;
+        insert_seed_edge(&mut db, "b", "east", "IN_VPC").await?;
+        insert_seed_edge(&mut db, "a", "west", "IN_VPC").await?;
+        insert_target_group_edge(&mut db).await?;
+        insert_stale_edges(&mut db).await?;
+        let actual = observed_seed_edges(&mut db, &expected).await?;
+        assert_eq!(actual.len(), 8);
+        compare_observed_seed_edges(&expected, &actual, &observed)?;
+
+        sqlx::query("DELETE FROM inventory.edges WHERE from_kind='subnet' AND from_account='a' AND from_region='east' AND to_account='a' AND to_region='east' AND relation='IN_VPC'")
             .execute(&mut db).await?;
-        verify_observed_edges(&mut db, &edges, &observed).await?;
-        let mut stale = observed;
-        stale.remove("vpc");
-        let error = verify_observed_edges(&mut db, &edges, &stale)
-            .await.err().ok_or("accepted a stale edge endpoint")?;
-        assert!(error.to_string().contains("not observed in this sweep"));
+        let without_subnet = observed_seed_edges(&mut db, &expected).await?;
+        let missing_subnet = compare_observed_seed_edges(&expected, &without_subnet, &observed)
+            .err().ok_or("target-group edge satisfied the subnet seed")?;
+        assert!(missing_subnet.to_string().contains("missing 1 seeded edges"));
+        insert_seed_edge(&mut db, "a", "east", "IN_VPC").await?;
+        sqlx::query("DELETE FROM inventory.edges WHERE from_kind='AWS::ElasticLoadBalancingV2::TargetGroup' AND relation='IN_VPC'")
+            .execute(&mut db).await?;
+        let without_target_group = observed_seed_edges(&mut db, &expected).await?;
+        let missing_target_group = compare_observed_seed_edges(&expected, &without_target_group, &observed)
+            .err().ok_or("subnet edge satisfied the target-group seed")?;
+        assert!(missing_target_group.to_string().contains("missing 1 seeded edges"));
+        insert_target_group_edge(&mut db).await?;
+        insert_seed_edge(&mut db, "a", "east", "PEER").await?;
+        let contradictory = observed_seed_edges(&mut db, &expected).await?;
+        let error = compare_observed_seed_edges(&expected, &contradictory, &observed)
+            .err().ok_or("expected plus contradictory edge passed")?;
+        assert!(error.to_string().contains("contradictory edges"));
+
+        sqlx::query("DELETE FROM inventory.edges WHERE relation='PEER'")
+            .execute(&mut db).await?;
+        let recovered = observed_seed_edges(&mut db, &expected).await?;
+        compare_observed_seed_edges(&expected, &recovered, &observed)?;
+        let unverified = verify_observed_edges(&mut db, &expected, &observed)
+            .await.err().ok_or("strict current-sweep result passed without edge provenance")?;
+        assert!(unverified.to_string().contains("no sweep provenance"));
+        assert_stale_edge_endpoint_fails(
+            &expected,
+            &Keys::from([("subnet".into(), BTreeSet::new())]),
+            "stale source endpoint",
+        )?;
+        let subnet = observed
+            .get("subnet")
+            .cloned()
+            .ok_or("missing observed subnet")?;
+        assert_stale_edge_endpoint_fails(
+            &expected,
+            &Keys::from([("subnet".into(), subnet)]),
+            "stale target endpoint",
+        )?;
         db.close().await?;
         Ok::<_, Box<dyn std::error::Error>>(())
     }.await;
     database.finish().await?;
     check
+}
+
+async fn create_seed_edge_table(db: &mut sqlx::PgConnection) -> Result<(), sqlx::Error> {
+    sqlx::raw_sql(
+        "CREATE SCHEMA inventory;
+         CREATE TABLE inventory.edges(from_account text,from_region text,from_kind text,from_id text,
+            to_account text,to_region text,to_kind text,to_id text,relation text,source text);",
+    )
+    .execute(db)
+    .await?;
+    Ok(())
+}
+
+async fn insert_seed_edge(
+    db: &mut sqlx::PgConnection,
+    to_account: &str,
+    to_region: &str,
+    relation: &str,
+) -> Result<(), sqlx::Error> {
+    sqlx::query(
+        "INSERT INTO inventory.edges VALUES('a','east','subnet','s1',$1,$2,'vpc','v1',$3,'same-source')",
+    )
+    .bind(to_account)
+    .bind(to_region)
+    .bind(relation)
+    .execute(db)
+    .await?;
+    Ok(())
+}
+
+async fn insert_target_group_edge(db: &mut sqlx::PgConnection) -> Result<(), sqlx::Error> {
+    sqlx::query(
+        "INSERT INTO inventory.edges VALUES('a','east','AWS::ElasticLoadBalancingV2::TargetGroup','tg1','a','east','vpc','v1','IN_VPC','same-source')",
+    )
+    .execute(db)
+    .await?;
+    Ok(())
+}
+
+async fn insert_stale_edges(db: &mut sqlx::PgConnection) -> Result<(), sqlx::Error> {
+    for (from_account, from_region, from_kind, from_id, to_account, to_region) in [
+        ("b", "east", "subnet", "s1", "a", "east"),
+        ("a", "west", "subnet", "s1", "a", "east"),
+        ("a", "east", "subnet", "s1", "b", "east"),
+        ("a", "east", "subnet", "s1", "a", "west"),
+    ] {
+        sqlx::query(
+            "INSERT INTO inventory.edges VALUES($1,$2,$3,$4,$5,$6,'vpc','v1','IN_VPC','same-source')",
+        )
+        .bind(from_account)
+        .bind(from_region)
+        .bind(from_kind)
+        .bind(from_id)
+        .bind(to_account)
+        .bind(to_region)
+        .execute(db)
+        .await?;
+    }
+    Ok(())
 }

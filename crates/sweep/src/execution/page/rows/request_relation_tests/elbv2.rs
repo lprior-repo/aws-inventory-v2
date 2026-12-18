@@ -1,0 +1,181 @@
+use super::*;
+use crate::consumer_fixture;
+use inventory_core::record::Key;
+use std::collections::BTreeMap;
+
+const TARGET_GROUP: &str =
+    "arn:aws:elasticloadbalancing:us-east-1:123456789012:targetgroup/example/abc123";
+const VPC: &str = "vpc-0abc1234";
+
+fn compiled() -> Checked<consumer_fixture::Compiled> {
+    crate::consumer_fixture::compile_many(&[
+        (
+            "elastic-load-balancing-v2",
+            "2015-12-01",
+            &["DescribeTargetGroups"],
+        ),
+        ("ec2", "2016-11-15", &["DescribeVpcs"]),
+    ])
+}
+
+fn production_record(
+    compiled: &consumer_fixture::Compiled,
+    fields: &[(&str, Value)],
+) -> Checked<Record> {
+    let values = fields
+        .iter()
+        .map(|(name, value)| {
+            let id = compiled
+                .fields
+                .id(name)
+                .ok_or_else(|| format!("missing production field {name}"))?;
+            Ok((Key::Field(id.value()), value.clone()))
+        })
+        .collect::<Checked<BTreeMap<_, _>>>()?;
+    Ok(Record::encode(&Value::Map(values))?)
+}
+
+fn production_observation(
+    catalog: &RuntimeCatalog<'_>,
+    service: &str,
+    operation: &str,
+    row: Record,
+    home: &RegionId,
+) -> Checked<Observation> {
+    let plan = catalog
+        .lookup(service, operation)
+        .ok_or("production relation plan missing")?;
+    let account = AccountId::parse("123456789012")?;
+    Ok(super::super::observation(
+        catalog,
+        record::IdentityContext {
+            account: &account,
+            region: home,
+        },
+        plan,
+        &Region::Regional(home.clone()),
+        row,
+        &typed_record([])?,
+        &DiscoveryContext::empty(),
+    )?)
+}
+
+async fn commit(
+    store: &PgStore,
+    service: &str,
+    operation: &str,
+    observation: Observation,
+    references: Vec<UnresolvedReference>,
+    time: i64,
+) -> TestResult {
+    let key = observation.key();
+    let sweep = SweepId::new(format!("delayed-vpc-{time}"))?;
+    let scope = ScopeKey::new(
+        key.account.clone(),
+        Region::Regional(RegionId::parse(key.region.as_str())?),
+        ServiceId::parse(service)?,
+        OperationId::parse(operation)?,
+        None,
+    )?;
+    store
+        .seed_works(&[WorkSpec::new(
+            sweep.clone(),
+            scope,
+            None,
+            typed_record([])?.into_bytes(),
+        )?])
+        .await?;
+    let lease = store
+        .claim(&sweep, time, 1000)
+        .await?
+        .ok_or("production relation lease absent")?;
+    store
+        .commit_page(PageCommit {
+            lease,
+            observations: vec![observation],
+            unresolved: references,
+            edges: Vec::new(),
+            tags: Vec::new(),
+            children: Vec::new(),
+            next_token: None,
+            continuation_digest: None,
+            done: true,
+            observed_at_ms: time,
+        })
+        .await?;
+    Ok(())
+}
+
+#[tokio::test]
+#[ignore = "requires INVENTORY_POSTGRES_URL"]
+async fn given_target_group_reference_precedes_vpc_identity_then_late_vpc_resolves_in_vpc_edge()
+-> TestResult {
+    let compiled = compiled()?;
+    let catalog = RuntimeCatalog::from_bytes(&compiled.bytes)?;
+    let registry = SchemaRegistry::new(&compiled.bytes, catalog.schemas().to_vec())?;
+    let (database, store) = crate::test_store::create(registry).await?;
+    let home = RegionId::parse("us-east-1")?;
+    let target_group_row = production_record(
+        &compiled,
+        &[
+            ("TargetGroupArn", Value::Text(TARGET_GROUP.into())),
+            ("VpcId", Value::Text(VPC.into())),
+        ],
+    )?;
+    let target_group = production_observation(
+        &catalog,
+        "elastic-load-balancing-v2",
+        "DescribeTargetGroups",
+        target_group_row.clone(),
+        &home,
+    )?;
+    let source_key = target_group.key().clone();
+    let plan = catalog
+        .lookup("elastic-load-balancing-v2", "DescribeTargetGroups")
+        .ok_or("target-group plan missing")?;
+    let references = super::super::references(
+        &catalog,
+        plan,
+        &home,
+        std::slice::from_ref(&target_group_row),
+        std::slice::from_ref(&source_key),
+        &typed_record([])?,
+        None,
+    )?;
+    assert_eq!(references.len(), 1);
+    let reference = references
+        .first()
+        .ok_or("target-group VPC reference absent")?;
+    assert_eq!(reference.relation.as_str(), "IN_VPC");
+    assert_eq!(reference.target.kind().as_str(), "AWS::EC2::VPC");
+    assert_eq!(reference.target.value().as_str(), VPC);
+    commit(
+        &store,
+        "elastic-load-balancing-v2",
+        "DescribeTargetGroups",
+        target_group,
+        references,
+        1000,
+    )
+    .await?;
+    assert!(
+        crate::test_store::projection_edges_for(&store, &source_key, None, 10)
+            .await?
+            .edges
+            .is_empty()
+    );
+    let vpc_row = production_record(&compiled, &[("VpcId", Value::Text(VPC.into()))])?;
+    let vpc = production_observation(&catalog, "ec2", "DescribeVpcs", vpc_row, &home)?;
+    let target_key = vpc.key().clone();
+    commit(&store, "ec2", "DescribeVpcs", vpc, Vec::new(), 1002).await?;
+    let projection = crate::test_store::projection_edges_for(&store, &source_key, None, 10).await?;
+    store.close().await;
+    database.finish().await?;
+    let [edge] = projection.edges.as_slice() else {
+        return Err("late VPC identity did not resolve the target-group edge".into());
+    };
+    assert_eq!(edge.from, source_key);
+    assert_eq!(edge.to, target_key);
+    assert_eq!(edge.relation.as_str(), "IN_VPC");
+    Ok(())
+}
