@@ -11,6 +11,7 @@ inventory-core.workspace = true
 inventory-deployment.workspace = true
 inventory-engine.workspace = true
 inventory-fleet-core.workspace = true
+blake3.workspace = true
 inventory-read.workspace = true
 minicbor.workspace = true
 num-bigint = "0.5.1"

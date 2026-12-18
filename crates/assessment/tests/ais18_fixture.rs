@@ -1,0 +1,241 @@
+use inventory_assessment::snapshot::s01::{SectionCodec, SectionDirectory, SectionFrame, SectionKind};
+use inventory_assessment::snapshot::s02::{
+    ScopeCoverage, SweepCompletion, SweepIdentity, SweepIdentityInput, SweepMode, SweepSnapshot,
+};
+use inventory_assessment::ops::lambda_exposure::LAMBDA_RUNTIME_FIELD;
+use inventory_assessment::snapshot::s05::{
+    Endpoint, EndpointEvidence, Reference, ReferenceSection,
+};
+use inventory_assessment::snapshot::s06::{AuthoritySnapshot, RecordOutcome};
+use inventory_core::catalog::runtime::{RelationTargetMode, RuntimeCatalog};
+use inventory_core::inventory::{
+    AccountId, EpochMillis, Observation, OperationId, Region, ResourceId, ScopeOutcome, ServiceId,
+};
+use inventory_core::record::{Exclusions, RecordBuilder};
+use inventory_fleet_core::Partition;
+use sha2::{Digest, Sha256};
+use std::error::Error;
+
+#[path = "../test_support/reference_records.rs"]
+mod reference_records;
+
+type TestResult<T = ()> = Result<T, Box<dyn Error>>;
+
+pub(crate) const ACCOUNT: &str = "123456789012";
+pub(crate) const REGION: &str = "us-east-1";
+pub(crate) const KIND: &str = "AWS::Lambda::Function";
+
+pub(crate) fn endpoint(id: &str) -> Result<Endpoint<'_>, inventory_assessment::snapshot::s05::CodecError> {
+    Endpoint::new(ACCOUNT, REGION, KIND, id)
+}
+
+pub(crate) fn observations(endpoints: &[Endpoint<'_>]) -> TestResult<Vec<Observation>> {
+    observations_with_runtime(endpoints, Some("python3.13"))
+}
+
+pub(crate) fn observations_without_runtime(
+    endpoints: &[Endpoint<'_>],
+) -> TestResult<Vec<Observation>> {
+    observations_with_runtime(endpoints, None)
+}
+
+fn observations_with_runtime(
+    endpoints: &[Endpoint<'_>],
+    runtime: Option<&str>,
+) -> TestResult<Vec<Observation>> {
+    endpoints
+        .iter()
+        .map(|endpoint| {
+            if let Some(runtime) = runtime {
+                let reference = Reference::new(
+                    ACCOUNT,
+                    REGION,
+                    KIND,
+                    RelationTargetMode::SelectedFields,
+                    &[LAMBDA_RUNTIME_FIELD],
+                    runtime,
+                    &[KIND],
+                )?;
+                Ok(reference_records::observation_for_endpoint(*endpoint, &reference)?)
+            } else {
+                let mut builder = RecordBuilder::new(64, 4, 2)?;
+                builder.begin_map(None)?;
+                builder.end()?;
+                Ok(Observation::new(
+                    endpoint.resource_key()?,
+                    builder.finish()?,
+                    &Exclusions::none(),
+                    None,
+                )?)
+            }
+        })
+        .collect()
+}
+
+pub(crate) fn entries(observations: &[Observation]) -> Vec<EndpointEvidence<'_>> {
+    let mut entries: Vec<_> = observations
+        .iter()
+        .map(|observation| reference_records::endpoint_evidence(observation, &[]))
+        .collect();
+    entries.sort_unstable_by_key(EndpointEvidence::endpoint);
+    entries
+}
+
+fn sweep_bytes() -> TestResult<Vec<u8>> {
+    let identity = SweepIdentity::new(SweepIdentityInput {
+        partition: Partition::Aws,
+        accounts: vec![AccountId::parse(ACCOUNT)?],
+        regions: vec![Region::parse(REGION)?],
+        services: vec![ServiceId::parse("ec2")?],
+        operations: vec![OperationId::parse("DescribeInstances")?],
+        mode: SweepMode::Full,
+        started_at: EpochMillis::new(0)?,
+        finished_at: EpochMillis::new(1)?,
+        completion: SweepCompletion::Complete,
+        sweep_id: ResourceId::parse("miss2")?,
+    })?;
+    let coverage = ScopeCoverage::new(
+        AccountId::parse(ACCOUNT)?,
+        Region::parse(REGION)?,
+        ServiceId::parse("ec2")?,
+        OperationId::parse("DescribeInstances")?,
+        ScopeOutcome::Complete,
+    );
+    Ok(SweepSnapshot::new(identity, vec![coverage])?.to_bytes()?)
+}
+
+fn empty_record_list() -> TestResult<Vec<u8>> {
+    let mut bytes = Vec::new();
+    minicbor::Encoder::new(&mut bytes).array(0)?;
+    Ok(bytes)
+}
+
+pub(crate) fn committed_snapshot(
+    entries: &[EndpointEvidence<'_>],
+    digest: &[u8; 32],
+) -> TestResult<Vec<u8>> {
+    committed_snapshot_with_state(entries, digest, None, 7)
+}
+
+pub(crate) fn committed_snapshot_with_state(
+    entries: &[EndpointEvidence<'_>],
+    digest: &[u8; 32],
+    retired_resource: Option<u32>,
+    authority_generation: u64,
+) -> TestResult<Vec<u8>> {
+    let empty_edges = ReferenceSection::new(Vec::new())?.encode_to_vec()?;
+    let mut authority = reference_records::authority_for(entries)?;
+    set_authority_generation(&mut authority, authority_generation);
+    retire_resource(&mut authority, retired_resource)?;
+    let (source_directory, source_file) = reference_records::committed_file(
+        entries,
+        RecordOutcome::Complete,
+        None,
+        Some((0, &empty_edges)),
+        Some(&authority),
+    )?;
+    let records = source_directory.verify(SectionKind::Records, &source_file)?.bytes.to_vec();
+    let authority = source_directory.verify(SectionKind::Authority, &source_file)?.bytes.to_vec();
+    let mut identity = Vec::new();
+    minicbor::Encoder::new(&mut identity)
+        .array(3)?
+        .u8(1)?
+        .u8(0)?
+        .bytes(digest)?;
+    let payloads = vec![
+        identity,
+        sweep_bytes()?,
+        empty_record_list()?,
+        empty_record_list()?,
+        empty_edges,
+        authority,
+        records,
+    ];
+    let authority_count = u32::try_from(
+        source_directory.verify(SectionKind::Authority, &source_file)?.frame.count,
+    )?;
+    let record_count = u32::try_from(entries.len())?;
+    let counts = [1, 1, 0, 0, 0, authority_count, record_count];
+    seal_snapshot(&payloads, &counts)
+}
+
+fn set_authority_generation(authority: &mut AuthoritySnapshot<'_>, generation: u64) {
+    for scope in &mut authority.scopes {
+        for sweep in &mut scope.sweeps {
+            sweep.generation = generation;
+            sweep.authority_generation = generation;
+        }
+    }
+}
+
+fn retire_resource(
+    authority: &mut AuthoritySnapshot<'_>,
+    resource: Option<u32>,
+) -> TestResult {
+    let Some(resource) = resource else {
+        return Ok(());
+    };
+    let row = authority
+        .retirement_members
+        .iter_mut()
+        .find(|row| row.resource == resource)
+        .ok_or("retired resource is outside the census")?;
+    row.evidence.observed_sweep = "seen";
+    row.evidence.completed_sweeps = vec!["miss1", "miss2"];
+    row.evidence.missing_complete = 2;
+    Ok(())
+}
+
+fn seal_snapshot(payloads: &[Vec<u8>], counts: &[u32; 7]) -> TestResult<Vec<u8>> {
+    let kinds = [
+        SectionKind::Identity,
+        SectionKind::Sweep,
+        SectionKind::History,
+        SectionKind::Tags,
+        SectionKind::Edges,
+        SectionKind::Authority,
+        SectionKind::Records,
+    ];
+    let mut directory_length = 4096_u64;
+    for _ in 0..8 {
+        let mut offset = directory_length;
+        let mut frames = Vec::new();
+        frames.try_reserve_exact(kinds.len())?;
+        for ((kind, payload), count) in kinds.iter().zip(payloads).zip(counts) {
+            let length = u64::try_from(payload.len())?;
+            frames.push(SectionFrame {
+                kind: *kind,
+                version: 1,
+                codec: SectionCodec::Cbor,
+                count: *count,
+                offset,
+                length,
+                digest: Sha256::digest(payload).into(),
+            });
+            offset = offset.checked_add(length).ok_or("snapshot size overflow")?;
+        }
+        let directory = SectionDirectory::build(0x7f, frames, offset)?;
+        let header = directory.encode()?;
+        if u64::try_from(header.len())? == directory_length {
+            let mut file = header;
+            for payload in payloads {
+                file.try_reserve(payload.len())?;
+                file.extend_from_slice(payload);
+            }
+            return Ok(file);
+        }
+        directory_length = u64::try_from(header.len())?;
+    }
+    Err("snapshot directory size did not converge".into())
+}
+
+pub(crate) fn catalog_bytes() -> TestResult<Vec<u8>> {
+    Ok(std::fs::read(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../catalog/aws-api.catalog"
+    ))?)
+}
+
+pub(crate) fn runtime_catalog<'a>(bytes: &'a [u8]) -> Result<RuntimeCatalog<'a>, inventory_core::catalog::runtime::RuntimeCatalogError> {
+    RuntimeCatalog::from_bytes(bytes)
+}

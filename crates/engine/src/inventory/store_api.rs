@@ -230,9 +230,13 @@ pub trait ProjectionDelivery: Send {
 }
 
 #[cfg(test)]
+#[path = "../../tests/postgres_support/mod.rs"]
+mod claim_order_catalog_fixture;
+
+#[cfg(test)]
 mod tests {
     use super::*;
-    use crate::inventory::{CompleteCatalog, work::LeasePayload};
+    use crate::inventory::work::LeasePayload;
     use inventory_core::inventory::{OperationId, Region, ScopeKey, ServiceId};
     use std::collections::VecDeque;
     use std::sync::Mutex;
@@ -244,13 +248,10 @@ mod tests {
 
     impl ClaimOrderStore {
         fn new(leases: Vec<WorkLease>) -> Result<Self, Box<dyn std::error::Error>> {
-            let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-                .join("../../catalog/aws-api.catalog");
-            let bytes = std::fs::read(path)?;
-            let catalog = CompleteCatalog::from_bytes(&bytes)?;
+            let (registry, _) = claim_order_catalog_fixture::registry(1, None)?;
             Ok(Self {
                 leases: Mutex::new(leases.into()),
-                registry: SchemaRegistry::from_complete(&catalog)?,
+                registry,
             })
         }
 

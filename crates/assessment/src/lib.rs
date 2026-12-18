@@ -1,6 +1,9 @@
 #![forbid(unsafe_code)]
 #![cfg_attr(kani, feature(ascii_char))]
 
+pub mod cloud;
+pub use cloud::*;
+
 pub mod evidence {
     pub mod e02;
     pub mod e04;
@@ -17,8 +20,12 @@ pub mod finance {
     pub mod commitment_utilization;
     pub mod cur2_adapter;
     pub mod cur_line;
+    pub mod discount_allocation;
     pub mod resource_identity;
     pub mod usage_estimate;
+}
+pub mod history {
+    pub mod h01;
 }
 pub mod iac {
     pub mod cdk_assembly;
@@ -38,6 +45,7 @@ pub mod iac {
 }
 pub mod maps {
     pub mod budget;
+    pub mod global;
     pub mod graph;
 }
 pub mod ops {
@@ -72,6 +80,7 @@ pub mod prices {
 }
 pub mod query {
     pub mod q01;
+    pub mod q02;
 }
 pub mod release {
     pub mod z01;
@@ -80,9 +89,12 @@ pub mod report {
     pub mod action_plan;
     pub mod branding;
     pub mod csv;
+    pub mod evidence;
     pub mod delivery {
         pub mod bounds;
+        pub mod path;
     }
+    pub mod filter;
     pub mod json;
     pub mod parquet;
     pub mod redaction;

@@ -13,7 +13,7 @@ impl Database {
         &self,
         options: NativeReadOptions,
     ) -> Result<(Snapshot, NativeReadContract), NativeReadError> {
-        let mut snapshot = self.begin_read_snapshot().await?;
+        let mut snapshot = self.begin_read_snapshot(false).await?;
         sqlx::query("SELECT set_config('statement_timeout',$1,true),set_config('idle_in_transaction_session_timeout',$2,true),set_config('transaction_timeout',$2,true)")
             .bind(format!("{}ms", options.statement_timeout.as_millis()))
             .bind(format!("{}ms", options.max_snapshot_age.as_millis()))

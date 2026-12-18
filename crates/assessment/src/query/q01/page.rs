@@ -47,6 +47,7 @@ pub struct InventoryPage<'a> {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct InventoryPageRow<'page, 'data> {
     pub identity: ResourceIdentity<'data>,
+    pub key: crate::cloud::CloudResourceRef<'data>,
     pub scope: Scope<'data>,
     pub as_of_ms: i64,
     pub display_name: Option<&'data str>,
@@ -147,6 +148,7 @@ impl<'a> InventoryPage<'a> {
             .ok_or(QueryError::MalformedSnapshot)?;
         Ok(InventoryPageRow {
             identity: row.identity,
+            key: row.key,
             scope: row.scope,
             as_of_ms: self.relation.as_of_ms,
             display_name: row.display_name,

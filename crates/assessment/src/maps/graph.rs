@@ -134,7 +134,7 @@ impl<'a> CanonicalGraph<'a> {
             }
             decision::NodeAdmissionError::OutOfOrder => GraphError::NodeOrderInvariant,
         })?;
-        validate_edge_membership(nodes.as_slice(), input.edges)?;
+        validate_edge_membership(nodes.as_slice(), input.edges, input.coverage)?;
         let mut edges = decision::collect_borrowed(input.edges, reserve_refs(input.edges.len())?);
         edges.sort_unstable_by(edge_order);
         let mut evidence =
@@ -209,6 +209,7 @@ fn reserve_refs<'a, T>(capacity: usize) -> Result<Vec<&'a T>, GraphError> {
 fn validate_edge_membership(
     nodes: &[&ResourceKey],
     edges: &[ReferenceOutcome<'_>],
+    coverage: SnapshotCoverage,
 ) -> Result<(), GraphError> {
     let mut targets = Ok(());
     for edge in edges {
@@ -218,6 +219,8 @@ fn validate_edge_membership(
         if targets.is_ok()
             && let Resolution::Resolved(target) = edge.claimed_resolution()
             && !contains_endpoint_sorted(nodes, *target)
+            && (edge.resolution() == ResolutionStatus::VerifiedResolved
+                || matches!(coverage, SnapshotCoverage::Complete))
         {
             targets = Err(GraphError::ResolvedTargetMissing);
         }

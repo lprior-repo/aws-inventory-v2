@@ -13,6 +13,8 @@ use tokio_util::sync::CancellationToken;
 
 #[path = "aiq01/fixture.rs"]
 mod fixture;
+#[path = "aiq01/fixture_q01.rs"]
+mod q01_fixture;
 #[path = "aiq01/page.rs"]
 mod page_tests;
 
@@ -56,7 +58,7 @@ fn empty_results_expose_scope_coverage_and_successful_replay() -> TestResult {
     let identity = SnapshotIdentity::for_catalog(Partition::Aws, &catalog);
     let cancel = CancellationToken::new();
 
-    let complete_bytes = fixture::snapshot(&catalog, 200, &[], &[], &[])?;
+    let complete_bytes = q01_fixture::snapshot(&catalog, 200, &[], &[], &[])?;
     let complete_snapshot = open(&identity, &complete_bytes)?;
     let complete = q01::query(&complete_snapshot, &catalog, scope(), None, 10, &cancel)?;
     assert!(complete.resources().is_empty());
@@ -66,7 +68,7 @@ fn empty_results_expose_scope_coverage_and_successful_replay() -> TestResult {
     assert_eq!(complete_page.coverage(), ScopeCoverageState::Complete);
 
     let partial_bytes =
-        fixture::snapshot_with_records_complete(&catalog, 200, &[], &[], &[], false)?;
+        q01_fixture::snapshot_with_records_complete(&catalog, 200, &[], &[], &[], false)?;
     let partial_snapshot = open(&identity, &partial_bytes)?;
     let partial = q01::query(&partial_snapshot, &catalog, scope(), None, 10, &cancel)?;
     assert!(partial.resources().is_empty());
@@ -75,7 +77,7 @@ fn empty_results_expose_scope_coverage_and_successful_replay() -> TestResult {
     assert_eq!(partial_page.rows().count(), 0);
     assert_eq!(partial_page.coverage(), ScopeCoverageState::Partial);
 
-    let partial_scope_bytes = fixture::snapshot_with_scope_coverage(
+    let partial_scope_bytes = q01_fixture::snapshot_with_scope_coverage(
         &catalog,
         200,
         &[],
@@ -97,7 +99,7 @@ fn empty_results_expose_scope_coverage_and_successful_replay() -> TestResult {
     assert!(partial_scope.resources().is_empty());
     assert_eq!(partial_scope.coverage(), ScopeCoverageState::Partial);
 
-    let interrupted_bytes = fixture::snapshot_with_scope_coverage(
+    let interrupted_bytes = q01_fixture::snapshot_with_scope_coverage(
         &catalog,
         200,
         &[],
@@ -112,7 +114,7 @@ fn empty_results_expose_scope_coverage_and_successful_replay() -> TestResult {
     assert!(relation.resources().is_empty());
     assert_eq!(relation.coverage(), ScopeCoverageState::Partial);
 
-    let missing_bytes = fixture::snapshot_with_scope_coverage(
+    let missing_bytes = q01_fixture::snapshot_with_scope_coverage(
         &catalog,
         200,
         &[],
@@ -127,7 +129,7 @@ fn empty_results_expose_scope_coverage_and_successful_replay() -> TestResult {
     assert!(missing.resources().is_empty());
     assert_eq!(missing.coverage(), ScopeCoverageState::Uncovered);
 
-    let replay_bytes = fixture::snapshot(&catalog, 201, &[], &[], &[])?;
+    let replay_bytes = q01_fixture::snapshot(&catalog, 201, &[], &[], &[])?;
     let replay_snapshot = open(&identity, &replay_bytes)?;
     let replay = q01::query(&replay_snapshot, &catalog, scope(), None, 10, &cancel)?;
     assert!(replay.resources().is_empty());
@@ -153,22 +155,22 @@ fn empty_results_expose_scope_coverage_and_successful_replay() -> TestResult {
 #[test]
 fn same_name_rows_keep_distinct_identities_and_future_evidence_is_not_current() -> TestResult {
     let catalog = catalog()?;
-    let name = fixture::record_with_name(&catalog, fixture::KNOWN_KIND, "shared-name")?;
+    let name = q01_fixture::record_with_name(&catalog, q01_fixture::KNOWN_KIND, "shared-name")?;
     let rows = [
         fixture::InventoryRow {
-            kind: fixture::KNOWN_KIND,
+            kind: q01_fixture::KNOWN_KIND,
             id: "i-a",
             record: &name,
         },
         fixture::InventoryRow {
-            kind: fixture::KNOWN_KIND,
+            kind: q01_fixture::KNOWN_KIND,
             id: "i-b",
             record: &name,
         },
     ];
     let histories = [
         fixture::HistorySpec {
-            kind: fixture::KNOWN_KIND,
+            kind: q01_fixture::KNOWN_KIND,
             id: "i-a",
             first_seen: 100,
             last_changed: 150,
@@ -176,7 +178,7 @@ fn same_name_rows_keep_distinct_identities_and_future_evidence_is_not_current() 
             content_hash: None,
         },
         fixture::HistorySpec {
-            kind: fixture::KNOWN_KIND,
+            kind: q01_fixture::KNOWN_KIND,
             id: "i-b",
             first_seen: 100,
             last_changed: 201,
@@ -186,21 +188,21 @@ fn same_name_rows_keep_distinct_identities_and_future_evidence_is_not_current() 
     ];
     let tags = [
         fixture::TagSpec {
-            kind: fixture::KNOWN_KIND,
+            kind: q01_fixture::KNOWN_KIND,
             id: "i-a",
             observed_at_ms: 150,
             key: "owner",
             value: "team-a",
         },
         fixture::TagSpec {
-            kind: fixture::KNOWN_KIND,
+            kind: q01_fixture::KNOWN_KIND,
             id: "i-b",
             observed_at_ms: 201,
             key: "owner",
             value: "team-b",
         },
     ];
-    let bytes = fixture::snapshot(&catalog, 200, &rows, &histories, &tags)?;
+    let bytes = q01_fixture::snapshot(&catalog, 200, &rows, &histories, &tags)?;
     let identity = SnapshotIdentity::for_catalog(Partition::Aws, &catalog);
     let snapshot = open(&identity, &bytes)?;
     let relation = q01::query(
@@ -233,7 +235,7 @@ fn same_name_rows_keep_distinct_identities_and_future_evidence_is_not_current() 
     assert_eq!(first.display_name, Some("shared-name"));
     assert_eq!(first.identity.account, "123456789012");
     assert_eq!(first.identity.region, "global");
-    assert_eq!(first.identity.kind, KindState::Known(fixture::KNOWN_KIND));
+    assert_eq!(first.identity.kind, KindState::Known(q01_fixture::KNOWN_KIND));
     assert_eq!(first.identity.id, "i-a");
     assert_eq!(first.confidence, Confidence::Verified);
     assert_eq!(second.scope.partition, "aws");
@@ -242,7 +244,7 @@ fn same_name_rows_keep_distinct_identities_and_future_evidence_is_not_current() 
     assert_eq!(second.display_name, Some("shared-name"));
     assert_eq!(second.identity.account, "123456789012");
     assert_eq!(second.identity.region, "global");
-    assert_eq!(second.identity.kind, KindState::Known(fixture::KNOWN_KIND));
+    assert_eq!(second.identity.kind, KindState::Known(q01_fixture::KNOWN_KIND));
     assert_eq!(second.identity.id, "i-b");
     assert_ne!(first.identity, second.identity);
     assert_eq!(
@@ -335,13 +337,13 @@ fn same_name_rows_keep_distinct_identities_and_future_evidence_is_not_current() 
 #[test]
 fn unknown_kind_after_a_valid_query_keeps_provenance_without_invented_fields() -> TestResult {
     let catalog = catalog()?;
-    let known_record = fixture::record_with_name(&catalog, fixture::KNOWN_KIND, "shared-name")?;
+    let known_record = q01_fixture::record_with_name(&catalog, q01_fixture::KNOWN_KIND, "shared-name")?;
     let valid_rows = [fixture::InventoryRow {
-        kind: fixture::KNOWN_KIND,
+        kind: q01_fixture::KNOWN_KIND,
         id: "i-valid",
         record: &known_record,
     }];
-    let valid_bytes = fixture::snapshot(&catalog, 200, &valid_rows, &[], &[])?;
+    let valid_bytes = q01_fixture::snapshot(&catalog, 200, &valid_rows, &[], &[])?;
     let identity = SnapshotIdentity::for_catalog(Partition::Aws, &catalog);
     let valid_snapshot = open(&identity, &valid_bytes)?;
     let valid = q01::query(
@@ -370,7 +372,7 @@ fn unknown_kind_after_a_valid_query_keeps_provenance_without_invented_fields() -
         provenance: "opaque-observation",
         content_hash: None,
     }];
-    let unknown_bytes = fixture::snapshot(&catalog, 200, &unknown_rows, &unknown_history, &[])?;
+    let unknown_bytes = q01_fixture::snapshot(&catalog, 200, &unknown_rows, &unknown_history, &[])?;
     let unknown_snapshot = open(&identity, &unknown_bytes)?;
     let unknown = q01::query(
         &unknown_snapshot,
@@ -430,14 +432,14 @@ fn unknown_kind_after_a_valid_query_keeps_provenance_without_invented_fields() -
 #[test]
 fn incomplete_records_remain_partial_until_a_complete_snapshot_recovers() -> TestResult {
     let catalog = catalog()?;
-    let record = fixture::record_with_name(&catalog, fixture::KNOWN_KIND, "shared-name")?;
+    let record = q01_fixture::record_with_name(&catalog, q01_fixture::KNOWN_KIND, "shared-name")?;
     let rows = [fixture::InventoryRow {
-        kind: fixture::KNOWN_KIND,
+        kind: q01_fixture::KNOWN_KIND,
         id: "i-partial",
         record: &record,
     }];
     let history = [fixture::HistorySpec {
-        kind: fixture::KNOWN_KIND,
+        kind: q01_fixture::KNOWN_KIND,
         id: "i-partial",
         first_seen: 100,
         last_changed: 150,
@@ -446,7 +448,7 @@ fn incomplete_records_remain_partial_until_a_complete_snapshot_recovers() -> Tes
     }];
     let identity = SnapshotIdentity::for_catalog(Partition::Aws, &catalog);
     let incomplete_bytes =
-        fixture::snapshot_with_records_complete(&catalog, 200, &rows, &history, &[], false)?;
+        q01_fixture::snapshot_with_records_complete(&catalog, 200, &rows, &history, &[], false)?;
     let incomplete_snapshot = open(&identity, &incomplete_bytes)?;
     let incomplete = q01::query(
         &incomplete_snapshot,
@@ -478,7 +480,7 @@ fn incomplete_records_remain_partial_until_a_complete_snapshot_recovers() -> Tes
             ))
     );
 
-    let recovered_bytes = fixture::snapshot(&catalog, 200, &rows, &history, &[])?;
+    let recovered_bytes = q01_fixture::snapshot(&catalog, 200, &rows, &history, &[])?;
     let recovered_snapshot = open(&identity, &recovered_bytes)?;
     let recovered = q01::query(
         &recovered_snapshot,
@@ -515,9 +517,9 @@ fn incomplete_records_remain_partial_until_a_complete_snapshot_recovers() -> Tes
 #[test]
 fn mismatched_observation_hash_is_not_projected_as_verified_evidence() -> TestResult {
     let catalog = catalog()?;
-    let record = fixture::record_with_name(&catalog, fixture::KNOWN_KIND, "shared-name")?;
+    let record = q01_fixture::record_with_name(&catalog, q01_fixture::KNOWN_KIND, "shared-name")?;
     let rows = [fixture::InventoryRow {
-        kind: fixture::KNOWN_KIND,
+        kind: q01_fixture::KNOWN_KIND,
         id: "i-stale",
         record: &record,
     }];
@@ -526,14 +528,14 @@ fn mismatched_observation_hash_is_not_projected_as_verified_evidence() -> TestRe
         .as_bytes();
     stale_hash[0] ^= 1;
     let histories = [fixture::HistorySpec {
-        kind: fixture::KNOWN_KIND,
+        kind: q01_fixture::KNOWN_KIND,
         id: "i-stale",
         first_seen: 100,
         last_changed: 150,
         provenance: "stale-observation",
         content_hash: Some(&stale_hash),
     }];
-    let bytes = fixture::snapshot(&catalog, 200, &rows, &histories, &[])?;
+    let bytes = q01_fixture::snapshot(&catalog, 200, &rows, &histories, &[])?;
     let identity = SnapshotIdentity::for_catalog(Partition::Aws, &catalog);
     let snapshot = open(&identity, &bytes)?;
     let relation = q01::query(
@@ -562,7 +564,7 @@ fn mismatched_observation_hash_is_not_projected_as_verified_evidence() -> TestRe
 #[test]
 fn unknown_kind_without_a_matching_observation_hash_has_no_provenance() -> TestResult {
     let catalog = catalog()?;
-    let record = fixture::record_with_name(&catalog, fixture::KNOWN_KIND, "shared-name")?;
+    let record = q01_fixture::record_with_name(&catalog, q01_fixture::KNOWN_KIND, "shared-name")?;
     let rows = [fixture::InventoryRow {
         kind: "vendor::new::resource",
         id: "opaque-stale",
@@ -580,7 +582,7 @@ fn unknown_kind_without_a_matching_observation_hash_has_no_provenance() -> TestR
         provenance: "stale-opaque-observation",
         content_hash: Some(&stale_hash),
     }];
-    let bytes = fixture::snapshot(&catalog, 200, &rows, &histories, &[])?;
+    let bytes = q01_fixture::snapshot(&catalog, 200, &rows, &histories, &[])?;
     let identity = SnapshotIdentity::for_catalog(Partition::Aws, &catalog);
     let snapshot = open(&identity, &bytes)?;
     let relation = q01::query(
@@ -653,13 +655,13 @@ fn assert_invalid_inventory_page_requests(
 #[test]
 fn rejects_public_invalid_limit_and_scope() -> TestResult {
     let catalog = catalog()?;
-    let record = fixture::record_with_name(&catalog, fixture::KNOWN_KIND, "shared-name")?;
+    let record = q01_fixture::record_with_name(&catalog, q01_fixture::KNOWN_KIND, "shared-name")?;
     let rows = [fixture::InventoryRow {
-        kind: fixture::KNOWN_KIND,
+        kind: q01_fixture::KNOWN_KIND,
         id: "i-a",
         record: &record,
     }];
-    let bytes = fixture::snapshot(&catalog, 200, &rows, &[], &[])?;
+    let bytes = q01_fixture::snapshot(&catalog, 200, &rows, &[], &[])?;
     let identity = SnapshotIdentity::for_catalog(Partition::Aws, &catalog);
     let snapshot = open(&identity, &bytes)?;
     let cancel = CancellationToken::new();
@@ -720,9 +722,9 @@ fn rejects_public_invalid_limit_and_scope() -> TestResult {
 #[test]
 fn cancellation_returns_no_relation() -> TestResult {
     let catalog = catalog()?;
-    let record = fixture::record_with_name(&catalog, fixture::KNOWN_KIND, "shared-name")?;
+    let record = q01_fixture::record_with_name(&catalog, q01_fixture::KNOWN_KIND, "shared-name")?;
     let rows = [fixture::InventoryRow {
-        kind: fixture::KNOWN_KIND,
+        kind: q01_fixture::KNOWN_KIND,
         id: "i-a",
         record: &record,
     }];
@@ -742,20 +744,20 @@ fn cancellation_returns_no_relation() -> TestResult {
 #[test]
 fn pagination_cursor_distinguishes_resources_with_identical_names() -> TestResult {
     let catalog = catalog()?;
-    let record = fixture::record_with_name(&catalog, fixture::KNOWN_KIND, "shared-name")?;
+    let record = q01_fixture::record_with_name(&catalog, q01_fixture::KNOWN_KIND, "shared-name")?;
     let rows = [
         fixture::InventoryRow {
-            kind: fixture::KNOWN_KIND,
+            kind: q01_fixture::KNOWN_KIND,
             id: "i-a",
             record: &record,
         },
         fixture::InventoryRow {
-            kind: fixture::KNOWN_KIND,
+            kind: q01_fixture::KNOWN_KIND,
             id: "i-b",
             record: &record,
         },
     ];
-    let bytes = fixture::snapshot(&catalog, 200, &rows, &[], &[])?;
+    let bytes = q01_fixture::snapshot(&catalog, 200, &rows, &[], &[])?;
     let identity = SnapshotIdentity::for_catalog(Partition::Aws, &catalog);
     let snapshot = open(&identity, &bytes)?;
     let cancel = CancellationToken::new();
@@ -765,6 +767,25 @@ fn pagination_cursor_distinguishes_resources_with_identical_names() -> TestResul
         .first()
         .ok_or("first page resource missing")?;
     assert_eq!(first.identity.id, "i-a");
+    assert_eq!(first.key.provider(), inventory_assessment::cloud::CloudProvider::Aws);
+    assert_eq!(first.key.partition(), Partition::Aws);
+    let typed_key = inventory_assessment::cloud::key_from_parts(
+        Some("aws"),
+        first.identity.account,
+        first.identity.region,
+        match first.identity.kind {
+            KindState::Known(kind) | KindState::Unknown(kind) => kind,
+        },
+        first.identity.id,
+    )?;
+    assert_eq!(first.key.scope(), typed_key.scope());
+    assert_eq!(first.key.location(), typed_key.location());
+    assert_eq!(first.key.kind(), typed_key.kind());
+    assert_eq!(first.key.id(), typed_key.id());
+    assert_eq!(typed_key.provider(), inventory_assessment::cloud::CloudProvider::Aws);
+    assert_eq!(typed_key.partition(), Some(Partition::Aws));
+    assert_eq!(first.key.location(), first.identity.region);
+    assert_eq!(first.key.id(), first.identity.id);
     assert_eq!(first.display_name, Some("shared-name"));
     assert_eq!(first_page.resources().len(), 1);
     assert_eq!(first_page.next.ok_or("next cursor missing")?.id, "i-a");
