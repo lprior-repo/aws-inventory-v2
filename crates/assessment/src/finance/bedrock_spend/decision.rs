@@ -80,15 +80,59 @@ verus! {
             || is_bedrock_region_prefixed_metric_spec(usage, "InvocationCount")
     }
 
+    pub(super) closed spec fn bedrock_region_usage_region_matches_spec(
+        usage: &str,
+        region: &str,
+    ) -> bool {
+        usage@.len() > 5
+            && usage@[4] == b'-'
+            && ((usage@.subrange(0, 4) == "USE1"@ && region@ == "us-east-1"@)
+                || (usage@.subrange(0, 4) == "USE2"@ && region@ == "us-east-2"@)
+                || (usage@.subrange(0, 4) == "USW1"@ && region@ == "us-west-1"@)
+                || (usage@.subrange(0, 4) == "USW2"@ && region@ == "us-west-2"@)
+                || (usage@.subrange(0, 4) == "AFS1"@ && region@ == "af-south-1"@)
+                || (usage@.subrange(0, 4) == "APE1"@ && region@ == "ap-east-1"@)
+                || (usage@.subrange(0, 4) == "APE2"@ && region@ == "ap-east-2"@)
+                || (usage@.subrange(0, 4) == "APN1"@ && region@ == "ap-northeast-1"@)
+                || (usage@.subrange(0, 4) == "APN2"@ && region@ == "ap-northeast-2"@)
+                || (usage@.subrange(0, 4) == "APN3"@ && region@ == "ap-northeast-3"@)
+                || (usage@.subrange(0, 4) == "APS1"@ && region@ == "ap-southeast-1"@)
+                || (usage@.subrange(0, 4) == "APS2"@ && region@ == "ap-southeast-2"@)
+                || (usage@.subrange(0, 4) == "APS3"@ && region@ == "ap-south-1"@)
+                || (usage@.subrange(0, 4) == "APS4"@ && region@ == "ap-southeast-3"@)
+                || (usage@.subrange(0, 4) == "APS5"@ && region@ == "ap-south-2"@)
+                || (usage@.subrange(0, 4) == "APS6"@ && region@ == "ap-southeast-4"@)
+                || (usage@.subrange(0, 4) == "APS7"@ && region@ == "ap-southeast-5"@)
+                || (usage@.subrange(0, 4) == "APS8"@ && region@ == "ap-southeast-6"@)
+                || (usage@.subrange(0, 4) == "APS9"@ && region@ == "ap-southeast-7"@)
+                || (usage@.subrange(0, 4) == "CAN1"@ && region@ == "ca-central-1"@)
+                || (usage@.subrange(0, 4) == "CAN2"@ && region@ == "ca-west-1"@)
+                || (usage@.subrange(0, 4) == "CNN1"@ && region@ == "cn-north-1"@)
+                || (usage@.subrange(0, 4) == "CNN2"@ && region@ == "cn-northwest-1"@)
+                || (usage@.subrange(0, 4) == "EUC1"@ && region@ == "eu-central-1"@)
+                || (usage@.subrange(0, 4) == "EUC2"@ && region@ == "eu-central-2"@)
+                || (usage@.subrange(0, 4) == "EUN1"@ && region@ == "eu-north-1"@)
+                || (usage@.subrange(0, 4) == "EUS1"@ && region@ == "eu-south-1"@)
+                || (usage@.subrange(0, 4) == "EUS2"@ && region@ == "eu-south-2"@)
+                || (usage@.subrange(0, 4) == "EUW1"@ && region@ == "eu-west-1"@)
+                || (usage@.subrange(0, 4) == "EUW2"@ && region@ == "eu-west-2"@)
+                || (usage@.subrange(0, 4) == "EUW3"@ && region@ == "eu-west-3"@)
+                || (usage@.subrange(0, 4) == "ILC1"@ && region@ == "il-central-1"@)
+                || (usage@.subrange(0, 4) == "MEC1"@ && region@ == "me-central-1"@)
+                || (usage@.subrange(0, 4) == "MES1"@ && region@ == "me-south-1"@)
+                || (usage@.subrange(0, 4) == "MXC1"@ && region@ == "mx-central-1"@)
+                || (usage@.subrange(0, 4) == "SAE1"@ && region@ == "sa-east-1"@)
+                || (usage@.subrange(0, 4) == "UGW1"@ && region@ == "us-gov-west-1"@)
+                || (usage@.subrange(0, 4) == "UGE1"@ && region@ == "us-gov-east-1"@))
+    }
+
     pub(super) closed spec fn is_bedrock_inference_usage_region_matches_spec(
         usage: &str,
         region: &str,
     ) -> bool {
         is_bedrock_inference_metric_spec(usage)
             && (is_bedrock_inference_metric_name_spec(usage)
-                || (usage@.len() > 5 && usage@[4] == b'-'
-                    && ((usage@.subrange(0, 4) == "USE1"@ && region@ == "us-east-1"@)
-                        || (usage@.subrange(0, 4) == "USW2"@ && region@ == "us-west-2"@))))
+                || bedrock_region_usage_region_matches_spec(usage, region))
     }
 
     pub(super) closed spec fn is_bedrock_non_inference_metric_spec(usage: &str) -> bool {
@@ -201,11 +245,85 @@ fn is_bedrock_inference_metric(usage: &str) -> bool {
 
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(flux, flux::sig(fn(usage: &str, region: &str) -> bool[
+    usage@.len() > 5 && usage@.subrange(4, 5) == "-"@
+        && ((usage@.subrange(0, 4) == "USE1"@ && region@ == "us-east-1"@)
+            || (usage@.subrange(0, 4) == "USE2"@ && region@ == "us-east-2"@)
+            || (usage@.subrange(0, 4) == "USW1"@ && region@ == "us-west-1"@)
+            || (usage@.subrange(0, 4) == "USW2"@ && region@ == "us-west-2"@)
+            || (usage@.subrange(0, 4) == "AFS1"@ && region@ == "af-south-1"@)
+            || (usage@.subrange(0, 4) == "APE1"@ && region@ == "ap-east-1"@)
+            || (usage@.subrange(0, 4) == "APE2"@ && region@ == "ap-east-2"@)
+            || (usage@.subrange(0, 4) == "APN1"@ && region@ == "ap-northeast-1"@)
+            || (usage@.subrange(0, 4) == "APN2"@ && region@ == "ap-northeast-2"@)
+            || (usage@.subrange(0, 4) == "APN3"@ && region@ == "ap-northeast-3"@)
+            || (usage@.subrange(0, 4) == "APS1"@ && region@ == "ap-southeast-1"@)
+            || (usage@.subrange(0, 4) == "APS2"@ && region@ == "ap-southeast-2"@)
+            || (usage@.subrange(0, 4) == "APS3"@ && region@ == "ap-south-1"@)
+            || (usage@.subrange(0, 4) == "APS4"@ && region@ == "ap-southeast-3"@)
+            || (usage@.subrange(0, 4) == "APS5"@ && region@ == "ap-south-2"@)
+            || (usage@.subrange(0, 4) == "APS6"@ && region@ == "ap-southeast-4"@)
+            || (usage@.subrange(0, 4) == "APS7"@ && region@ == "ap-southeast-5"@)
+            || (usage@.subrange(0, 4) == "APS8"@ && region@ == "ap-southeast-6"@)
+            || (usage@.subrange(0, 4) == "APS9"@ && region@ == "ap-southeast-7"@)
+            || (usage@.subrange(0, 4) == "CAN1"@ && region@ == "ca-central-1"@)
+            || (usage@.subrange(0, 4) == "CAN2"@ && region@ == "ca-west-1"@)
+            || (usage@.subrange(0, 4) == "CNN1"@ && region@ == "cn-north-1"@)
+            || (usage@.subrange(0, 4) == "CNN2"@ && region@ == "cn-northwest-1"@)
+            || (usage@.subrange(0, 4) == "EUC1"@ && region@ == "eu-central-1"@)
+            || (usage@.subrange(0, 4) == "EUC2"@ && region@ == "eu-central-2"@)
+            || (usage@.subrange(0, 4) == "EUN1"@ && region@ == "eu-north-1"@)
+            || (usage@.subrange(0, 4) == "EUS1"@ && region@ == "eu-south-1"@)
+            || (usage@.subrange(0, 4) == "EUS2"@ && region@ == "eu-south-2"@)
+            || (usage@.subrange(0, 4) == "EUW1"@ && region@ == "eu-west-1"@)
+            || (usage@.subrange(0, 4) == "EUW2"@ && region@ == "eu-west-2"@)
+            || (usage@.subrange(0, 4) == "EUW3"@ && region@ == "eu-west-3"@)
+            || (usage@.subrange(0, 4) == "ILC1"@ && region@ == "il-central-1"@)
+            || (usage@.subrange(0, 4) == "MEC1"@ && region@ == "me-central-1"@)
+            || (usage@.subrange(0, 4) == "MES1"@ && region@ == "me-south-1"@)
+            || (usage@.subrange(0, 4) == "MXC1"@ && region@ == "mx-central-1"@)
+            || (usage@.subrange(0, 4) == "SAE1"@ && region@ == "sa-east-1"@)
+            || (usage@.subrange(0, 4) == "UGW1"@ && region@ == "us-gov-west-1"@)
+            || (usage@.subrange(0, 4) == "UGE1"@ && region@ == "us-gov-east-1"@))
+]))]
+#[cfg_attr(inventory_verus, verus_spec(result => ensures
+    result == bedrock_region_usage_region_matches_spec(usage, region),
+))]
+fn bedrock_region_usage_region_matches(usage: &str, region: &str) -> bool {
+    if usage.len() <= 5 {
+        return false;
+    }
+    let Some((prefix, _)) = usage.split_once('-') else {
+        return false;
+    };
+    matches!((prefix, region),
+        ("USE1", "us-east-1") | ("USE2", "us-east-2")
+            | ("USW1", "us-west-1") | ("USW2", "us-west-2")
+            | ("AFS1", "af-south-1")
+            | ("APE1", "ap-east-1") | ("APE2", "ap-east-2")
+            | ("APN1", "ap-northeast-1") | ("APN2", "ap-northeast-2")
+            | ("APN3", "ap-northeast-3")
+            | ("APS1", "ap-southeast-1") | ("APS2", "ap-southeast-2")
+            | ("APS3", "ap-south-1") | ("APS4", "ap-southeast-3")
+            | ("APS5", "ap-south-2") | ("APS6", "ap-southeast-4")
+            | ("APS7", "ap-southeast-5") | ("APS8", "ap-southeast-6")
+            | ("APS9", "ap-southeast-7")
+            | ("CAN1", "ca-central-1") | ("CAN2", "ca-west-1")
+            | ("CNN1", "cn-north-1") | ("CNN2", "cn-northwest-1")
+            | ("EUC1", "eu-central-1") | ("EUC2", "eu-central-2")
+            | ("EUN1", "eu-north-1") | ("EUS1", "eu-south-1")
+            | ("EUS2", "eu-south-2") | ("EUW1", "eu-west-1")
+            | ("EUW2", "eu-west-2") | ("EUW3", "eu-west-3")
+            | ("ILC1", "il-central-1")
+            | ("MEC1", "me-central-1") | ("MES1", "me-south-1")
+            | ("MXC1", "mx-central-1") | ("SAE1", "sa-east-1")
+            | ("UGW1", "us-gov-west-1") | ("UGE1", "us-gov-east-1"))
+}
+
+#[cfg_attr(inventory_verus, verus_verify)]
+#[cfg_attr(flux, flux::sig(fn(usage: &str, region: &str) -> bool[
     is_bedrock_inference_metric(usage)
         && (is_bedrock_inference_metric_name(usage)
-            || (usage@.len() > 5 && usage@.subrange(4, 5) == "-"@
-                && ((usage@.subrange(0, 4) == "USE1"@ && region@ == "us-east-1"@)
-                    || (usage@.subrange(0, 4) == "USW2"@ && region@ == "us-west-2"@))))
+            || bedrock_region_usage_region_matches(usage, region))
 ]))]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures
     result == is_bedrock_inference_usage_region_matches_spec(usage, region),
@@ -217,10 +335,7 @@ fn is_bedrock_inference_usage_region_matches(usage: &str, region: &str) -> bool 
     if is_bedrock_inference_metric_name(usage) {
         return true;
     }
-    let Some((prefix, _)) = usage.split_once('-') else {
-        return false;
-    };
-    matches!((prefix, region), ("USE1", "us-east-1") | ("USW2", "us-west-2"))
+    bedrock_region_usage_region_matches(usage, region)
 }
 
 #[cfg_attr(inventory_verus, verus_verify)]

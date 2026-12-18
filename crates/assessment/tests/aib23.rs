@@ -115,7 +115,7 @@ fn identical_model_usage_in_distinct_billing_periods_stays_separate() {
 #[test]
 fn model_evidence_is_bound_to_its_observed_line() {
     let first_row = row(40, "1.00", "Amazon Bedrock", "123456789012", Some("anthropic.claude-3-haiku"));
-    let second_row = row(40, "1.00", "Amazon Bedrock", "123456789012", Some("amazon.titan-text-express-v1"));
+    let second_row = row(41, "1.00", "Amazon Bedrock", "123456789012", Some("anthropic.claude-3-haiku"));
     let lines = [adapt(&first_row), adapt(&second_row)];
     let evidence = [Some(known(&lines[1])), Some(known(&lines[0]))];
 
@@ -191,6 +191,69 @@ fn regional_inference_prefix_must_match_the_cur_region() {
     assert!(!unverified.is_complete());
     assert!(unverified.report().has_unknown_model());
     assert_eq!(unverified.report().totals()[0].spend(), Money::new(40_000_000_000, Currency::USD));
+}
+
+#[test]
+fn documented_cur_region_usage_prefixes_reach_model_totals() {
+    let mappings = [
+        ("USE1", "us-east-1"),
+        ("USE2", "us-east-2"),
+        ("USW1", "us-west-1"),
+        ("USW2", "us-west-2"),
+        ("AFS1", "af-south-1"),
+        ("APE1", "ap-east-1"),
+        ("APE2", "ap-east-2"),
+        ("APN1", "ap-northeast-1"),
+        ("APN2", "ap-northeast-2"),
+        ("APN3", "ap-northeast-3"),
+        ("APS1", "ap-southeast-1"),
+        ("APS2", "ap-southeast-2"),
+        ("APS3", "ap-south-1"),
+        ("APS4", "ap-southeast-3"),
+        ("APS5", "ap-south-2"),
+        ("APS6", "ap-southeast-4"),
+        ("APS7", "ap-southeast-5"),
+        ("APS8", "ap-southeast-6"),
+        ("APS9", "ap-southeast-7"),
+        ("CAN1", "ca-central-1"),
+        ("CAN2", "ca-west-1"),
+        ("CNN1", "cn-north-1"),
+        ("CNN2", "cn-northwest-1"),
+        ("EUC1", "eu-central-1"),
+        ("EUC2", "eu-central-2"),
+        ("EUN1", "eu-north-1"),
+        ("EUS1", "eu-south-1"),
+        ("EUS2", "eu-south-2"),
+        ("EUW1", "eu-west-1"),
+        ("EUW2", "eu-west-2"),
+        ("EUW3", "eu-west-3"),
+        ("ILC1", "il-central-1"),
+        ("MEC1", "me-central-1"),
+        ("MES1", "me-south-1"),
+        ("MXC1", "mx-central-1"),
+        ("SAE1", "sa-east-1"),
+        ("UGW1", "us-gov-west-1"),
+        ("UGE1", "us-gov-east-1"),
+    ];
+
+    for (row_number, (prefix, region)) in mappings.into_iter().enumerate() {
+        let mut source_row = row(row_number, "1.00", "Amazon Bedrock", "123456789012", Some("anthropic.claude-3-haiku"));
+        let usage = format!("{prefix}-InputTokenCount");
+        source_row.region = Some(region);
+        source_row.usage = Some(&usage);
+        let line = adapt(&source_row);
+        let evidence = [Some(known(&line))];
+        let outcome = aggregate_bedrock_spend(std::slice::from_ref(&line), &evidence)
+            .expect("documented CUR regional prefix matches the line region");
+
+        assert!(outcome.is_complete());
+        assert_eq!(outcome.report().totals().len(), 1);
+        assert_eq!(outcome.report().totals()[0].key().region(), region);
+        assert_eq!(
+            outcome.report().totals()[0].key().model(),
+            BedrockModel::Known("anthropic.claude-3-haiku"),
+        );
+    }
 }
 
 #[test]

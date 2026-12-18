@@ -167,7 +167,7 @@ fn is_gpu_instance_type(instance_type: &str) -> bool {
 fn is_gpu_instance_parts(family: &str, size: &str) -> bool {
     let gpu_family = matches!(
         family,
-        "p2" | "p3" | "p4d" | "p4de" | "p5" | "p5e" | "p5en" | "p6-b200"
+        "p2" | "p3" | "p3dn" | "p4d" | "p4de" | "p5" | "p5e" | "p5en" | "p6-b200"
             | "g2" | "g3" | "g3s" | "g4ad" | "g4dn" | "g5" | "g5g" | "g6" | "g6e" | "gr6"
     );
     gpu_family && valid_gpu_size(size)
@@ -299,16 +299,16 @@ fn publish_group<'a>(
 }
 
 #[derive(Default)]
-struct AmountAccumulator {
+struct SignedAccumulator {
     units: i128,
     carry: i64,
 }
 
-impl AmountAccumulator {
-    fn add(&mut self, amount: i128) -> Result<(), PriceError> {
-        let (units, overflowed) = self.units.overflowing_add(amount);
+impl SignedAccumulator {
+    fn add(&mut self, value: i128) -> Result<(), PriceError> {
+        let (units, overflowed) = self.units.overflowing_add(value);
         if overflowed {
-            self.carry = if amount > 0 {
+            self.carry = if value > 0 {
                 self.carry.checked_add(1)
             } else {
                 self.carry.checked_sub(1)
@@ -319,12 +319,16 @@ impl AmountAccumulator {
         Ok(())
     }
 
-    fn finish(self, currency: Currency) -> Result<Money, PriceError> {
+    fn finish_units(self) -> Result<i128, PriceError> {
         if self.carry == 0 {
-            Ok(Money::new(self.units, currency))
+            Ok(self.units)
         } else {
             Err(PriceError::Overflow)
         }
+    }
+
+    fn finish(self, currency: Currency) -> Result<Money, PriceError> {
+        self.finish_units().map(|units| Money::new(units, currency))
     }
 }
 
@@ -333,21 +337,23 @@ fn sum_group(
     currency: Currency,
 ) -> Result<(Money, DecimalScaled), GpuSageMakerSpendError> {
     let (total, usage_amount) = rows.iter().try_fold(
-        (AmountAccumulator::default(), DecimalScaled::from_scaled(0)),
-        |(mut total, usage_amount), row| {
+        (SignedAccumulator::default(), SignedAccumulator::default()),
+        |(mut total, mut usage_amount), row| {
             total
                 .add(row.amount.scaled_units())
                 .map_err(GpuSageMakerSpendError::Total)?;
-            let usage_amount = usage_amount
-                .scaled_units()
-                .checked_add(row.usage_amount.scaled_units())
-                .map(DecimalScaled::from_scaled)
-                .ok_or(GpuSageMakerSpendError::Total(PriceError::Overflow))?;
+            usage_amount
+                .add(row.usage_amount.scaled_units())
+                .map_err(GpuSageMakerSpendError::Total)?;
             Ok::<_, GpuSageMakerSpendError>((total, usage_amount))
         },
     )?;
     let amount = total
         .finish(currency)
+        .map_err(GpuSageMakerSpendError::Total)?;
+    let usage_amount = usage_amount
+        .finish_units()
+        .map(DecimalScaled::from_scaled)
         .map_err(GpuSageMakerSpendError::Total)?;
     Ok((amount, usage_amount))
 }
@@ -385,7 +391,7 @@ fn include_service_total<'a>(
     if let Some(total) = output.service_totals.last_mut()
         && same_service_total(total, contribution)
     {
-        let mut amount_total = AmountAccumulator {
+        let mut amount_total = SignedAccumulator {
             units: total.amount.scaled_units(),
             carry: output.service_total_carry,
         };

@@ -22,6 +22,7 @@ pub mod evidence {
 }
 pub mod finance {
     pub mod attribution_coverage;
+    pub mod bedrock_spend;
     pub mod bill;
     pub mod charge_category;
     pub mod commitment_charge;
@@ -32,6 +33,7 @@ pub mod finance {
     pub mod cost_reconciliation;
     pub mod cur_line;
     pub mod discount_allocation;
+    pub mod gpu_sagemaker_spend;
     pub mod resource_identity;
     pub mod usage_estimate;
 }
