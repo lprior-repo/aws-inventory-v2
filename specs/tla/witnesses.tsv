@@ -882,6 +882,10 @@ assessment_aip02/AssessmentAip02.shared-fee.expect-violation.cfg	12	Invariant No
 assessment_aip02/AssessmentAip02.shared-foreign-anchor-rollback.expect-violation.cfg	12	Invariant NotReachedSharedForeignAnchorRollback is violated.
 assessment_aip02/AssessmentAip02.shared-only-rollback.expect-violation.cfg	12	Invariant NotReachedSharedOnlyRollback is violated.
 assessment_aip02/AssessmentAip02.term-sku-decode-rollback.expect-violation.cfg	12	Invariant NotReachedTermSkuDecodeRollback is violated.
+assessment_aip05/AssessmentAip05.edge.expect-violation.cfg	12	Invariant NotReachedEdge is violated.
+assessment_aip05/AssessmentAip05.failure.expect-violation.cfg	12	Invariant NotReachedFailure is violated.
+assessment_aip05/AssessmentAip05.happy.expect-violation.cfg	12	Invariant NotReachedHappy is violated.
+assessment_aip05/AssessmentAip05.recovery.expect-violation.cfg	12	Invariant NotReachedRecovery is violated.
 assessment_airate/AssessmentAirate.edge.expect-violation.cfg	12	Invariant NotReachedEdge is violated.
 assessment_airate/AssessmentAirate.failure.expect-violation.cfg	12	Invariant NotReachedFailure is violated.
 assessment_airate/AssessmentAirate.happy.expect-violation.cfg	12	Invariant NotReachedHappy is violated.

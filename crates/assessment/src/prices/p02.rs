@@ -230,6 +230,10 @@ impl IndexedRate {
         &self.end_range
     }
 
+    pub(crate) fn tier_identity(&self) -> &str {
+        &self.identity
+    }
+
     pub const fn effective_interval(&self) -> EffectiveInterval {
         self.effective
     }

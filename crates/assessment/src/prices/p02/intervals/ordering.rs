@@ -181,8 +181,10 @@ fn subtree_extent(slots: &[TierSlot], low: usize, high: usize) -> u128 {
 
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result =>
-    requires row.is_none() || row.unwrap() < group.len(),
-    ensures result == row_extent(group@, row),
+    requires
+        row.is_none() || row.unwrap() < group.len(),
+        row.is_none() || range_valid(group@[row.unwrap() as int].tier),
+    ensures result as int == row_extent(group@, row),
 ))]
 fn own_extent(group: &[DatedTier], row: Option<usize>) -> u128 {
     match row {
@@ -199,6 +201,7 @@ fn own_extent(group: &[DatedTier], row: Option<usize>) -> u128 {
     requires
         low <= high <= slots.len(),
         summary(group@, slots@, low as int, high as int),
+        ordered_rows(group@, slots@.len() as int),
     ensures
         result.is_some() ==> {
             let r = result.unwrap() as int;
@@ -286,6 +289,7 @@ fn write_slot(slots: &mut [TierSlot], rank: usize, slot: TierSlot) {
         low <= rank < high <= old(slots)@.len(),
         row.is_none() || row.unwrap() < group.len(),
         summary(group@, old(slots)@, low as int, high as int),
+        ordered_rows(group@, old(slots)@.len() as int),
     ensures
         final(slots)@.len() == old(slots)@.len(),
         summary(group@, final(slots)@, low as int, high as int),

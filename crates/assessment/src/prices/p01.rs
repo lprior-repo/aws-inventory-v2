@@ -348,6 +348,18 @@ impl PricedAmount {
     }
 }
 
+pub(crate) fn priced_amount_from_total(
+    amount: Money,
+    unit: Unit,
+    rate_date: PriceDate,
+) -> PricedAmount {
+    PricedAmount {
+        amount,
+        unit,
+        rate_date,
+    }
+}
+
 pub fn new_money(minor: i128, currency: Currency) -> Result<Money, PriceError> {
     Ok(Money::new(minor, currency))
 }
