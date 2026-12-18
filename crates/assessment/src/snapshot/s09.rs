@@ -1,8 +1,10 @@
+#[path = "s09/decision.rs"]
 mod decision;
 #[cfg(kani)]
 mod proofs;
 
-use decision::{Settlement, accept_batch, request_admitted, retain, settle};
+use decision::{accept_batch, request_admitted, retain, settle};
+pub(crate) use decision::Settlement;
 use inventory_read::{
     StoreError,
     pg::{ScopedObservation, Snapshot, SweepMetadata},
@@ -40,7 +42,7 @@ pub async fn read_scopes<'a>(
     let draft = tokio::select! {
         biased;
         () = cancel.cancelled() => Err(ScopeExportError::Cancelled),
-        result = collect(&mut snapshot, sweep_id, requested) => result,
+        result = collect_scopes(&mut snapshot, sweep_id, requested) => result,
     };
     match settle(draft, cancel.is_cancelled()) {
         Settlement::Commit(export) => {
@@ -58,7 +60,24 @@ pub async fn read_scopes<'a>(
     }
 }
 
-async fn collect<'a>(
+pub(crate) fn settle_result<T, E>(draft: Result<T, E>, cancelled: bool) -> Settlement<T, E> {
+    settle(draft, cancelled)
+}
+
+pub(crate) async fn read_scopes_in_snapshot<'a>(
+    snapshot: &mut Snapshot,
+    sweep_id: &str,
+    requested: &'a [Vec<u8>],
+    cancel: &CancellationToken,
+) -> Result<ScopeExport<'a>, ScopeExportError> {
+    tokio::select! {
+        biased;
+        () = cancel.cancelled() => Err(ScopeExportError::Cancelled),
+        result = collect_scopes(snapshot, sweep_id, requested) => result,
+    }
+}
+
+pub(crate) async fn collect_scopes<'a>(
     snapshot: &mut Snapshot,
     sweep_id: &str,
     requested: &'a [Vec<u8>],

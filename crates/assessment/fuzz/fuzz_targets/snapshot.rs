@@ -11,9 +11,21 @@ use inventory_assessment::snapshot::{
     s02::{MAX_SWEEP_CODEC_BYTES, SweepCodecError, SweepSnapshot},
     s03::ObservationHistory,
     s07::{FrameValidationError, ValidatedSnapshot, read_section},
+    s11::{EdgeFrame, FrameError},
 };
 use libfuzzer_sys::fuzz_target;
 use sha2::{Digest, Sha256};
+
+fn exercise_edge_frame(data: &[u8]) {
+    let Ok(frame) = EdgeFrame::decode(data) else {
+        return;
+    };
+    match frame.encode_to_vec() {
+        Ok(encoded) => assert_eq!(EdgeFrame::decode(&encoded), Ok(frame)),
+        Err(FrameError::Allocation) => {}
+        Err(error) => panic!("decoded edge frame could not be encoded: {error}"),
+    }
+}
 
 fn identity_payload(input: &[u8]) -> Vec<u8> {
     let digest: [u8; 32] = Sha256::digest(input).into();
@@ -398,6 +410,7 @@ fuzz_target!(|data: &[u8]| {
     if data.len() > 16_384 {
         return;
     }
+    exercise_edge_frame(data);
     exercise_typed_admission(data);
     exercise_identity_head_mutations(data);
     exercise_reader(data);

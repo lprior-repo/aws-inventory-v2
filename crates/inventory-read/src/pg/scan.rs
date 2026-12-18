@@ -1,33 +1,57 @@
 use super::*;
 
-const EDGE_COLUMNS_ARE_BYTEWISE: &str = r#"
-SELECT coalesce((SELECT d.datlocprovider='c' AND d.datcollate='C'
-    AND (SELECT count(*)=0 FROM (SELECT 1 FROM inventory.edges LIMIT 0) AS lock_target)
-    AND (SELECT count(*)=10 AND bool_and(a.attcollation='pg_catalog."default"'::regcollation)
-         FROM pg_catalog.pg_attribute a
-         WHERE a.attrelid='inventory.edges'::regclass AND NOT a.attisdropped
-           AND a.attname IN ('from_account','from_region','from_kind','from_id',
-                              'to_account','to_region','to_kind','to_id','relation','source'))
-    FROM pg_catalog.pg_database d WHERE d.datname=current_database()),false)"#;
-
-macro_rules! bytewise_edge_query {
-    ($cursor:literal, $limit:literal) => {
-        concat!(
-            "SELECT from_account,from_region,from_kind,from_id,",
-            "to_account,to_region,to_kind,to_id,relation,source FROM inventory.edges ",
-            "WHERE (from_account,from_region,from_kind,from_id) ",
-            "IS DISTINCT FROM (to_account,to_region,to_kind,to_id) ",
-            $cursor,
-            " ORDER BY 1,2,3,4,5,6,7,8,9,10 LIMIT ",
-            $limit
-        )
-    };
-}
-const BYTEWISE_EDGE_HEAD: &str = bytewise_edge_query!("", "$1");
-const BYTEWISE_EDGE_NEXT: &str = bytewise_edge_query!(
-    "AND (from_account,from_region,from_kind,from_id,to_account,to_region,to_kind,to_id,relation,source)>($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)",
-    "$11"
-);
+const EDGE_HEAD: &str = r#"SELECT
+                from_account COLLATE "C",from_region COLLATE "C",
+                from_kind COLLATE "C",from_id COLLATE "C",
+                to_account COLLATE "C",to_region COLLATE "C",
+                to_kind COLLATE "C",to_id COLLATE "C",
+                relation COLLATE "C",source COLLATE "C"
+             FROM inventory.edges
+             WHERE (from_account COLLATE "C",from_region COLLATE "C",
+                    from_kind COLLATE "C",from_id COLLATE "C")
+                   IS DISTINCT FROM (to_account COLLATE "C",to_region COLLATE "C",
+                                     to_kind COLLATE "C",to_id COLLATE "C")
+             ORDER BY 1,2,3,4,5,6,7,8,9,10 LIMIT $1"#;
+const EDGE_NEXT: &str = r#"SELECT
+                from_account COLLATE "C",from_region COLLATE "C",
+                from_kind COLLATE "C",from_id COLLATE "C",
+                to_account COLLATE "C",to_region COLLATE "C",
+                to_kind COLLATE "C",to_id COLLATE "C",
+                relation COLLATE "C",source COLLATE "C"
+             FROM inventory.edges
+             WHERE (from_account COLLATE "C",from_region COLLATE "C",
+                    from_kind COLLATE "C",from_id COLLATE "C")
+                   IS DISTINCT FROM (to_account COLLATE "C",to_region COLLATE "C",
+                                     to_kind COLLATE "C",to_id COLLATE "C")
+               AND (from_account COLLATE "C",from_region COLLATE "C",
+                    from_kind COLLATE "C",from_id COLLATE "C",
+                    to_account COLLATE "C",to_region COLLATE "C",
+                    to_kind COLLATE "C",to_id COLLATE "C",
+                    relation COLLATE "C",source COLLATE "C")
+                   > ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)
+             ORDER BY 1,2,3,4,5,6,7,8,9,10 LIMIT $11"#;
+const EDGE_HEAD_ALL: &str = r#"SELECT
+                from_account COLLATE "C",from_region COLLATE "C",
+                from_kind COLLATE "C",from_id COLLATE "C",
+                to_account COLLATE "C",to_region COLLATE "C",
+                to_kind COLLATE "C",to_id COLLATE "C",
+                relation COLLATE "C",source COLLATE "C"
+             FROM inventory.edges
+             ORDER BY 1,2,3,4,5,6,7,8,9,10 LIMIT $1"#;
+const EDGE_NEXT_ALL: &str = r#"SELECT
+                from_account COLLATE "C",from_region COLLATE "C",
+                from_kind COLLATE "C",from_id COLLATE "C",
+                to_account COLLATE "C",to_region COLLATE "C",
+                to_kind COLLATE "C",to_id COLLATE "C",
+                relation COLLATE "C",source COLLATE "C"
+             FROM inventory.edges
+             WHERE (from_account COLLATE "C",from_region COLLATE "C",
+                    from_kind COLLATE "C",from_id COLLATE "C",
+                    to_account COLLATE "C",to_region COLLATE "C",
+                    to_kind COLLATE "C",to_id COLLATE "C",
+                    relation COLLATE "C",source COLLATE "C")
+                   > ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)
+             ORDER BY 1,2,3,4,5,6,7,8,9,10 LIMIT $11"#;
 
 /// One stored resource record, borrowed from the batch that read it.
 #[derive(Clone, Copy, Debug)]
@@ -61,6 +85,10 @@ pub struct Revision {
 pub struct SnapshotGeneration(String);
 
 impl Snapshot {
+    pub fn snapshot_id(&self) -> u64 {
+        self.snapshot_id
+    }
+
     /// Compare the full MVCC visibility boundary, including in-progress XIDs.
     /// A writer either advances xmax or leaves that set on commit. This covers
     /// direct SQL, per-kind records, tag observations, TRUNCATE and catalog DDL
@@ -213,62 +241,60 @@ impl Snapshot {
     pub async fn visit_edges(
         &mut self,
         batch: usize,
+        visit: impl FnMut(&GraphEdge) -> bool,
+    ) -> Result<(), StoreError> {
+        self.visit_edges_filtered(batch, false, visit).await
+    }
+
+    /// Visits every stored relationship, including self-edges, in keyset batches.
+    /// Stops when `visit` returns `false`.
+    ///
+    /// Continuation pages explicitly collate text keys to preserve bytewise order.
+    pub async fn visit_stored_edges(
+        &mut self,
+        batch: usize,
+        visit: impl FnMut(&GraphEdge) -> bool,
+    ) -> Result<(), StoreError> {
+        self.visit_edges_filtered(batch, true, visit).await
+    }
+
+    pub async fn all_edges_visible(&mut self) -> Result<bool, StoreError> {
+        #[cfg(test)]
+        probes::query();
+        let _: Option<bool> = sqlx::query_scalar("SELECT true FROM inventory.edges LIMIT 0")
+            .fetch_optional(&mut *self.tx)
+            .await?;
+        Ok(sqlx::query_scalar(
+            "SELECT NOT c.relrowsecurity AND NOT c.relforcerowsecurity FROM pg_catalog.pg_class c WHERE c.oid='inventory.edges'::regclass",
+        )
+        .fetch_one(&mut *self.tx)
+        .await?)
+    }
+
+    pub async fn all_references_resolved(&mut self) -> Result<bool, StoreError> {
+        #[cfg(test)]
+        probes::query();
+        Ok(sqlx::query_scalar(
+            "SELECT NOT c.relrowsecurity AND NOT c.relforcerowsecurity AND NOT EXISTS(SELECT 1 FROM inventory.unresolved_refs WHERE resolution<>'resolved') FROM pg_catalog.pg_class c WHERE c.oid='inventory.unresolved_refs'::regclass",
+        )
+        .fetch_one(&mut *self.tx)
+        .await?)
+    }
+    async fn visit_edges_filtered(
+        &mut self,
+        batch: usize,
+        include_self: bool,
         mut visit: impl FnMut(&GraphEdge) -> bool,
     ) -> Result<(), StoreError> {
-        const EDGES: &str = "SELECT \
-                from_account COLLATE \"C\",from_region COLLATE \"C\",\
-                from_kind COLLATE \"C\",from_id COLLATE \"C\",\
-                to_account COLLATE \"C\",to_region COLLATE \"C\",\
-                to_kind COLLATE \"C\",to_id COLLATE \"C\",\
-                relation COLLATE \"C\",source COLLATE \"C\" \
-             FROM inventory.edges \
-             WHERE (from_account,from_region,from_kind,from_id) \
-                   IS DISTINCT FROM (to_account,to_region,to_kind,to_id) \
-               AND ($1::text IS NULL OR \
-                    (from_account COLLATE \"C\",from_region COLLATE \"C\",\
-                     from_kind COLLATE \"C\",from_id COLLATE \"C\",\
-                     to_account COLLATE \"C\",to_region COLLATE \"C\",\
-                     to_kind COLLATE \"C\",to_id COLLATE \"C\",\
-                     relation COLLATE \"C\",source COLLATE \"C\") \
-                    > ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)) \
-             ORDER BY 1,2,3,4,5,6,7,8,9,10 LIMIT $11";
         let limit = i64::try_from(batch).map_err(|_| StoreError::PageLimit)?;
         if limit == 0 {
             return Err(StoreError::PageLimit);
         }
-        #[cfg(test)]
-        probes::query();
-        let bytewise: bool = sqlx::query_scalar(EDGE_COLUMNS_ARE_BYTEWISE)
-            .fetch_one(&mut *self.tx)
-            .await?;
         let mut after: Option<GraphEdge> = None;
         loop {
-            #[cfg(test)]
-            probes::query();
-            let rows = if bytewise && after.is_none() {
-                sqlx::query(BYTEWISE_EDGE_HEAD)
-                    .bind(limit)
-                    .fetch_all(&mut *self.tx)
-                    .await?
-            } else {
-                let mut query = sqlx::query(if bytewise { BYTEWISE_EDGE_NEXT } else { EDGES });
-                for node in [
-                    after.as_ref().map(|edge| &edge.from),
-                    after.as_ref().map(|edge| &edge.to),
-                ] {
-                    query = query
-                        .bind(node.map(|node| node.account.as_str()))
-                        .bind(node.map(|node| node.region.as_str()))
-                        .bind(node.map(|node| node.kind.as_str()))
-                        .bind(node.map(|node| node.id.as_str()));
-                }
-                query
-                    .bind(after.as_ref().map(|edge| edge.relation.as_str()))
-                    .bind(after.as_ref().map(|edge| edge.provenance.as_str()))
-                    .bind(limit)
-                    .fetch_all(&mut *self.tx)
-                    .await?
-            };
+            let rows = self
+                .fetch_edge_page(include_self, after.as_ref(), limit)
+                .await?;
             let mut last = None;
             for row in &rows {
                 let edge = GraphEdge {
@@ -287,6 +313,42 @@ impl Snapshot {
             }
             after = last;
         }
+    }
+
+    async fn fetch_edge_page(
+        &mut self,
+        include_self: bool,
+        after: Option<&GraphEdge>,
+        limit: i64,
+    ) -> Result<Vec<sqlx::postgres::PgRow>, StoreError> {
+        #[cfg(test)]
+        probes::query();
+        let query_text = match (include_self, after.is_some()) {
+            (false, false) => EDGE_HEAD,
+            (false, true) => EDGE_NEXT,
+            (true, false) => EDGE_HEAD_ALL,
+            (true, true) => EDGE_NEXT_ALL,
+        };
+        let query = sqlx::query(query_text);
+        let query = if let Some(edge) = after {
+            query
+                .bind(edge.from.account.as_str())
+                .bind(edge.from.region.as_str())
+                .bind(edge.from.kind.as_str())
+                .bind(edge.from.id.as_str())
+                .bind(edge.to.account.as_str())
+                .bind(edge.to.region.as_str())
+                .bind(edge.to.kind.as_str())
+                .bind(edge.to.id.as_str())
+                .bind(edge.relation.as_str())
+                .bind(edge.provenance.as_str())
+        } else {
+            query
+        };
+        Ok(query
+            .bind(limit)
+            .fetch_all(&mut *self.tx)
+            .await?)
     }
 
     /// Visits every stored resource record, kind by kind, in key order.

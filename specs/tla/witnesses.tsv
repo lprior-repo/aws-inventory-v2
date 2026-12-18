@@ -30,6 +30,16 @@ assessment_air09/AssessmentAir09.recovery.expect-violation.cfg	12	Invariant NotR
 assessment_air09/AssessmentAir09.withheld.expect-violation.cfg	12	Invariant NotReachedWithheld is violated.
 assessment_ais04/AssessmentS04.edge.expect-violation.cfg	12	Invariant NotReachedEdge is violated.
 assessment_ais04/AssessmentS04.failure.expect-violation.cfg	12	Invariant NotReachedFailure is violated.
+assessment_ais11/AssessmentAis11.changed-edge.expect-violation.cfg	12	Invariant NotReachedChangedEdgeRoundtrip is violated.
+assessment_ais11/AssessmentAis11.edge.expect-violation.cfg	12	Invariant NotReachedEdge is violated.
+assessment_ais11/AssessmentAis11.failure.expect-violation.cfg	12	Invariant NotReachedFailure is violated.
+assessment_ais11/AssessmentAis11.happy.expect-violation.cfg	12	Invariant NotReachedHappy is violated.
+assessment_ais11/AssessmentAis11.mismatch.expect-violation.cfg	12	Invariant NotReachedMismatchedEvidenceRejection is violated.
+assessment_ais11/AssessmentAis11.partial.expect-violation.cfg	12	Invariant NotReachedPartialEvidenceRejection is violated.
+assessment_ais11/AssessmentAis11.recovery.expect-violation.cfg	12	Invariant NotReachedRecovery is violated.
+assessment_ais11/AssessmentAis11.reference-incomplete.expect-violation.cfg	12	Invariant NotReachedIncompleteReferenceEvidenceRejection is violated.
+assessment_ais11/AssessmentAis11.reference-partial.expect-violation.cfg	12	Invariant NotReachedPartialReferenceEvidenceRejection is violated.
+assessment_ais11/AssessmentAis11.unordered.expect-violation.cfg	12	Invariant NotReachedUnorderedRejection is violated.
 assessment_ais04/AssessmentS04.happy.expect-violation.cfg	12	Invariant NotReachedHappy is violated.
 assessment_delivery/AssessmentDelivery.edge.expect-violation.cfg	12	Invariant NotReachedEdge is violated.
 assessment_delivery/AssessmentDelivery.failure.expect-violation.cfg	12	Invariant NotReachedFailure is violated.
