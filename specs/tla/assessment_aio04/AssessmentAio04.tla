@@ -253,8 +253,6 @@ Evaluate ==
           (horizonBoundaryObserved \/ selectedInput = HorizonBoundaryInput)
     /\ UNCHANGED <<requestNo, selectedInput>>
 
-Next == SubmitFirst \/ SubmitRepeat \/ SubmitFailure \/ SubmitBoundary \/ SubmitRecovery \/ Evaluate
-Spec == Init /\ [][Next]_vars
 
 ResultSet == {NoDecision, HappyResult, FailureResult, EdgeResult, HorizonBoundaryResult}
 TypeOK ==
@@ -467,5 +465,11 @@ EdgeWitnessReached ==
 NotReachedHappy == ~HappyWitnessReached
 NotReachedFailure == ~FailureWitnessReached
 NotReachedEdge == ~EdgeWitnessReached
+
+Progress == SubmitFirst \/ SubmitRepeat \/ SubmitFailure \/ SubmitBoundary \/ SubmitRecovery \/ Evaluate
+TerminalSuccess == HappyWitnessReached \/ FailureWitnessReached \/ EdgeWitnessReached
+StayAfterTerminalSuccess == TerminalSuccess /\ UNCHANGED vars
+Next == Progress \/ StayAfterTerminalSuccess
+Spec == Init /\ [][Next]_vars
 
 ====
