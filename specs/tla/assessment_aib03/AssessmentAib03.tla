@@ -608,10 +608,7 @@ S3ExpressDirectoryBucketCases == <<
   [input |-> S3ExpressDirectoryXnPrefixId, result |-> RejectedResult],
   [input |-> S3ExpressDirectorySthreePrefixId, result |-> RejectedResult],
   [input |-> S3ExpressDirectoryAmznDemoPrefixId, result |-> RejectedResult]>>
-S3ExpressPrefixPolicyCases == <<
-  [input |-> S3ExpressDirectoryXnPrefixId, result |-> RejectedResult],
-  [input |-> S3ExpressDirectorySthreePrefixId, result |-> RejectedResult],
-  [input |-> S3ExpressDirectoryAmznDemoPrefixId, result |-> RejectedResult],
+S3ExpressPrefixRecoveryCases == <<
   [input |-> S3ExpressAccessPointXnPrefixId, result |-> S3ExpressAccessPointXnPrefixKey],
   [input |-> S3ExpressAccessPointSthreePrefixId, result |-> S3ExpressAccessPointSthreePrefixKey],
   [input |-> S3ExpressAccessPointAmznDemoPrefixId, result |-> S3ExpressAccessPointAmznDemoPrefixKey],
@@ -624,6 +621,7 @@ IndependentCases == <<
   [input |-> S3ExpressShortBucketId, result |-> RejectedResult],
   [input |-> S3ExpressBareBucketId, result |-> RejectedResult]>>
   \o S3ExpressDirectoryBucketCases
+  \o S3ExpressPrefixRecoveryCases
 IndependentStart == S3ExpressEnd
 IndependentEnd == IndependentStart + Len(IndependentCases)
 MaxCalls == IndependentEnd
@@ -647,7 +645,6 @@ Inputs == {KnownId, CaseId, RegionId, AliasId, AliasNegativeId, BlankId,
           \cup {RdsNameCases[i].input : i \in DOMAIN RdsNameCases}
           \cup {RdsTenantGrammarCases[i].input : i \in DOMAIN RdsTenantGrammarCases}
           \cup {S3ExpressCases[i].input : i \in DOMAIN S3ExpressCases}
-          \cup {S3ExpressPrefixPolicyCases[i].input : i \in DOMAIN S3ExpressPrefixPolicyCases}
           \cup {IndependentCases[i].input : i \in DOMAIN IndependentCases}
           \cup {AbsenceCases[i].input : i \in DOMAIN AbsenceCases}
 Keys == {KnownKey, CaseKey, RegionKey, AliasKey, ListenerHexKey,
@@ -714,8 +711,8 @@ SuccessPhases == {"firstAccepted", "stable", "edgeAccepted", "regionAccepted",
                     "listenerHexAccepted", "listenerDefaultAccepted", "rdsRecovered",
                     "opaqueRawAccepted", "s3AccessPointAccepted",
                     "rdsGlobalClusterRecovered", "rdsGlobalClusterReplayed", "s3OmissionAccepted",
-                    "listenerReplayed", "rdsTenantGrammarConsumed", "s3ExpressConsumed",
-                    "independentConsumed"}
+                    "listenerReplayed"}
+MixedResultPhases == {"rdsTenantGrammarConsumed", "s3ExpressConsumed", "independentConsumed"}
 CompletePhases == {"firstAccepted", "stable", "rejected", "edgeAccepted",
                    "regionAccepted", "aliasAccepted", "aliasRejected",
                    "aliasRecovered", "aliasStable", "listenerHexAccepted",
@@ -1503,7 +1500,11 @@ MissingPartitionArnOK ==
        committed = RdsGlobalClusterKey /\ prior = S3AccessPointKey /\ visible = NO_RESULT)
 
 CanonicalSuccessOK ==
-  /\ (phase \in SuccessPhases =>
+  /\ (phase \in MixedResultPhases /\ NormalizeCall(raw) = RejectedResult =>
+       /\ fresh = RejectedResult
+       /\ visible = RejectedResult
+       /\ completed)
+  /\ (phase \in SuccessPhases \/ (phase \in MixedResultPhases /\ NormalizeCall(raw).tag = "key") =>
        /\ fresh = Normalize(raw)
        /\ fresh.tag = "key"
        /\ fresh.service = CanonicalService(raw)
@@ -1707,8 +1708,8 @@ S3ExpressDirectoryBucketGrammarOK ==
             CASE input = S3ExpressAccessPointXnPrefixId -> S3ExpressAccessPointXnPrefixKey
                  [] input = S3ExpressAccessPointSthreePrefixId -> S3ExpressAccessPointSthreePrefixKey
                  [] OTHER -> S3ExpressAccessPointAmznDemoPrefixKey
-  /\ \A i \in DOMAIN S3ExpressPrefixPolicyCases :
-       LET fixture == S3ExpressPrefixPolicyCases[i]
+  /\ \A i \in DOMAIN S3ExpressPrefixRecoveryCases :
+       LET fixture == S3ExpressPrefixRecoveryCases[i]
        IN NormalizeCall(fixture.input) = fixture.result
   /\ \A i \in DOMAIN S3ExpressDirectoryBucketCases :
        LET fixture == S3ExpressDirectoryBucketCases[i]
@@ -2237,6 +2238,19 @@ NotReachedListenerReplay == ~ReachedListenerReplay
 ReachedRdsNamedArnRecovery ==
   /\ phase = "rdsNameConsumed"
   /\ calls = RdsNameEnd
+  /\ raw = RdsDefaultOptionGroupId
+  /\ fresh = RdsDefaultOptionGroupKey
+  /\ visible = RdsDefaultOptionGroupKey
+  /\ visiblePrice = FixturePrice
+  /\ committed = RdsDefaultOptionGroupKey
+  /\ prior = RdsDefaultOptionGroupKey
+  /\ accepted = 27
+  /\ rejected = 19
+  /\ completed = TRUE
+  /\ ledger = baseline
+
+NotReachedRdsNamedArnRecovery == ~ReachedRdsNamedArnRecovery
+
 ReachedRdsTenantGrammarAdverse ==
   /\ phase = "rdsTenantGrammarConsumed"
   /\ calls = RdsTenantGrammarStart + 2
@@ -2300,17 +2314,6 @@ ReachedS3ExpressPositive ==
   /\ ledger = baseline
 
 NotReachedS3ExpressPositive == ~ReachedS3ExpressPositive
-  /\ raw = RdsDefaultOptionGroupId
-  /\ fresh = RdsDefaultOptionGroupKey
-  /\ visible = RdsDefaultOptionGroupKey
-  /\ visiblePrice = FixturePrice
-  /\ committed = RdsDefaultOptionGroupKey
-  /\ prior = RdsDefaultOptionGroupKey
-  /\ accepted = MaxAccepted
-  /\ rejected = MaxRejected
-  /\ completed = TRUE
-  /\ ledger = baseline
-NotReachedRdsNamedArnRecovery == ~ReachedRdsNamedArnRecovery
 
 ReachedIndependentBlackaib03Pre765 ==
   /\ phase = "independentConsumed"
