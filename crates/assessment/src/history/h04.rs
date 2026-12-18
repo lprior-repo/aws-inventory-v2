@@ -15,12 +15,6 @@ mod decision;
 #[cfg(inventory_verus)]
 #[path = "h04/verus_proofs.rs"]
 mod verus_proofs;
-#[path = "h04/revision.rs"]
-mod revision;
-pub use revision::{
-    ComparableRevisionPair, RelationshipRevision, RelationshipRevisionError,
-    compare_revision_pair, publish_revision_pair,
-};
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct RelationshipComparison {
