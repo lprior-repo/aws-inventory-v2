@@ -1,6 +1,7 @@
 use inventory_assessment::prices::{
     p01::{Currency, DecimalScaled, Money, PriceError, Unit, UsageQuantity},
     p02::{OfferListError, PriceIndex, PriceInstant, ingest_offer_file},
+    p03::TieredPriceError,
     p04::{
         EC2_FAMILY, Ec2PriceError, Ec2Query, LicenseModel, OperatingSystem, Platform, Tenancy,
         price_ec2_hours,
@@ -119,12 +120,23 @@ fn index(
 }
 
 fn numeric_tier_index_with_zero_spelling(begin: &str) -> Result<PriceIndex, Box<dyn std::error::Error>> {
+    numeric_tier_index_with_schedule(begin, true, "0.1000000000")
+}
+
+fn numeric_tier_index_with_schedule(
+    begin: &str,
+    include_open_tier: bool,
+    zero_rate: &str,
+) -> Result<PriceIndex, Box<dyn std::error::Error>> {
     let mut tiers = serde_json::Map::new();
     for (term_code, tier_begin, end, price) in [
-        ("ZERO", begin, "2", "0.1000000000"),
+        ("ZERO", begin, "2", zero_rate),
         ("TEN", "10", "Inf", "0.3000000000"),
         ("TWO", "2", "10", "0.2000000000"),
     ] {
+        if term_code == "TEN" && !include_open_tier {
+            continue;
+        }
         let term_key = format!("{SKU_LINUX}.{term_code}");
         let dimension = format!("{term_key}.hourly");
         tiers.insert(term_key.clone(), json!({
@@ -434,6 +446,61 @@ fn ec2_price_caller_observes_progressive_tier_boundaries() -> Result<(), Box<dyn
         assert_eq!(result.amount(), Money::new(expected, Currency::USD));
         assert_eq!(result.offer().sku(), SKU_LINUX);
     }
+
+    let overflow_index = numeric_tier_index_with_schedule(
+        "0",
+        true,
+        "17014118346046923173168730371.5884105727",
+    )?;
+    let overflow_result = price_ec2_hours(
+        &overflow_index,
+        query_quantity(
+            &region,
+            OperatingSystem::Linux,
+            LicenseModel::NoLicenseRequired,
+            Tenancy::Shared,
+            20_000_000_000,
+            "2026-01-15T00:00:00Z",
+        )?,
+    );
+    assert!(matches!(
+        overflow_result,
+        Err(Ec2PriceError::Tier(TieredPriceError::Price(PriceError::Overflow))),
+    ), "tier multiplication overflow should be reported by the public EC2 caller; got {overflow_result:?}");
+
+    let uncovered_index = numeric_tier_index_with_schedule("0", false, "0.1000000000")?;
+    let uncovered_result = price_ec2_hours(
+        &uncovered_index,
+        query_quantity(
+            &region,
+            OperatingSystem::Linux,
+            LicenseModel::NoLicenseRequired,
+            Tenancy::Shared,
+            12,
+            "2026-01-15T00:00:00Z",
+        )?,
+    );
+    assert!(matches!(
+        uncovered_result,
+        Err(Ec2PriceError::Tier(TieredPriceError::NoApplicableTier)),
+    ), "incomplete tier schedule should be rejected with exact public error; got {uncovered_result:?}");
+
+    let recovered_price = price_ec2_hours(
+        &index,
+        query_quantity(
+            &region,
+            OperatingSystem::Linux,
+            LicenseModel::NoLicenseRequired,
+            Tenancy::Shared,
+            12,
+            "2026-01-15T00:00:00Z",
+        )?,
+    )?;
+    assert_eq!(recovered_price.amount(), Money::new(24_000_000_000, Currency::USD));
+    assert_eq!(recovered_price.rate().dimension_code(), format!("{SKU_LINUX}.ZERO.hourly"));
+    assert_eq!(recovered_price.rate().amount(), Money::new(1_000_000_000, Currency::USD));
+    assert_eq!(recovered_price.offer().sku(), SKU_LINUX);
+    assert_eq!(recovered_price.source(), &index);
     Ok(())
 }
 
