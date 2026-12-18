@@ -420,7 +420,8 @@ mod tests {
 
     #[test]
     fn accepts_writer_output_and_rejects_invalid_structure_boundaries() -> Result<(), Box<dyn Error>> {
-        let pages = paginate(&["safe".to_owned()])?;
+        let lines = ["safe".to_owned()];
+        let pages = paginate(&lines)?;
         let pdf = encode_document(&pages, MAX_PDF_BYTES)?;
         assert!(is_rendered_pdf(&pdf));
         assert!(pdf.windows(b"xref\n0 ".len()).any(|window| window == b"xref\n0 "));

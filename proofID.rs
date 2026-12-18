@@ -135,37 +135,49 @@ verus! {
     fn lifecycle_failure_preserves_complete_status() -> (code: pdf_decision::DocumentStatusCode)
         ensures code == pdf_decision::DocumentStatusCode::Complete,
     {
-        pdf_decision::document_status_from_facts(false, true, false, true, 1)
+        pdf_decision::document_status_from_facts(false, true, true, false, true, 1)
     }
 
     fn rejected_evidence_maps_to_failed_status(rows: usize) -> (code: pdf_decision::DocumentStatusCode)
         ensures code == pdf_decision::DocumentStatusCode::Failed,
     {
-        pdf_decision::document_status_from_facts(true, true, false, true, rows)
+        pdf_decision::document_status_from_facts(true, true, true, false, true, rows)
     }
 
     fn rejected_evidence_precedes_empty_selection(rows: usize) -> (code: pdf_decision::DocumentStatusCode)
         ensures code == pdf_decision::DocumentStatusCode::Failed,
     {
-        pdf_decision::document_status_from_facts(true, false, false, false, rows)
+        pdf_decision::document_status_from_facts(true, false, false, false, false, rows)
     }
 
     fn production_partial_status_is_partial(rows: usize) -> (code: pdf_decision::DocumentStatusCode)
         ensures code == pdf_decision::DocumentStatusCode::Partial,
     {
-        pdf_decision::document_status_from_facts(false, true, false, false, rows)
+        pdf_decision::document_status_from_facts(false, true, true, false, false, rows)
     }
 
     fn production_empty_selection_status_is_distinct() -> (code: pdf_decision::DocumentStatusCode)
         ensures code == pdf_decision::DocumentStatusCode::EmptySelection,
     {
-        pdf_decision::document_status_from_facts(false, false, false, false, 0)
+        pdf_decision::document_status_from_facts(false, true, false, false, false, 0)
     }
 
     fn production_empty_result_status_is_distinct() -> (code: pdf_decision::DocumentStatusCode)
         ensures code == pdf_decision::DocumentStatusCode::EmptyResult,
     {
-        pdf_decision::document_status_from_facts(false, true, false, true, 0)
+        pdf_decision::document_status_from_facts(false, true, true, false, true, 0)
+    }
+
+    fn truly_empty_assessment_has_distinct_no_data_status() -> (code: pdf_decision::DocumentStatusCode)
+        ensures code == pdf_decision::DocumentStatusCode::NoData,
+    {
+        pdf_decision::document_status_from_facts(false, false, false, false, false, 0)
+    }
+
+    fn empty_template_over_nonempty_data_remains_empty_selection() -> (code: pdf_decision::DocumentStatusCode)
+        ensures code == pdf_decision::DocumentStatusCode::EmptySelection,
+    {
+        pdf_decision::document_status_from_facts(false, true, false, false, false, 0)
     }
 
 
@@ -197,7 +209,7 @@ verus! {
         requires rows > 0,
         ensures code == pdf_decision::DocumentStatusCode::Complete,
     {
-        pdf_decision::document_status_from_facts(false, true, false, true, rows)
+        pdf_decision::document_status_from_facts(false, true, true, false, true, rows)
     }
 
     fn main() {

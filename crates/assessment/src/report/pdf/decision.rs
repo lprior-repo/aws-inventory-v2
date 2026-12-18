@@ -4,6 +4,7 @@ use crate::evidence::status::SectionStatus;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[cfg_attr(flux, flux::reflect)]
 pub enum DocumentStatusCode {
+    NoData,
     EmptySelection,
     EmptyResult,
     Complete,
@@ -57,12 +58,14 @@ verus! {
 
     pub open spec fn model_status_spec(
         rejected_evidence: bool,
+        has_data: bool,
         has_sections: bool,
         has_unavailable_section: bool,
         all_sections_complete: bool,
         rows: usize,
     ) -> DocumentStatusCode {
         if rejected_evidence { DocumentStatusCode::Failed }
+        else if !has_data { DocumentStatusCode::NoData }
         else if !has_sections { DocumentStatusCode::EmptySelection }
         else if has_unavailable_section { DocumentStatusCode::Failed }
         else if !all_sections_complete { DocumentStatusCode::Partial }
@@ -147,12 +150,14 @@ pub(crate) fn section_is_complete(
 
 #[cfg_attr(flux, flux::sig(fn(
     rejected_evidence: bool,
+    has_data: bool,
     has_sections: bool,
     has_unavailable_section: bool,
     all_sections_complete: bool,
     rows: usize,
 ) -> DocumentStatusCode[
     if rejected_evidence { DocumentStatusCode::Failed }
+    else if !has_data { DocumentStatusCode::NoData }
     else if !has_sections { DocumentStatusCode::EmptySelection }
     else if has_unavailable_section { DocumentStatusCode::Failed }
     else if !all_sections_complete { DocumentStatusCode::Partial }
@@ -161,16 +166,18 @@ pub(crate) fn section_is_complete(
 ]))]
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(code => ensures code == model_status_spec(
-    rejected_evidence, has_sections, has_unavailable_section, all_sections_complete, rows,
+    rejected_evidence, has_data, has_sections, has_unavailable_section, all_sections_complete, rows,
 )))]
 pub(crate) fn document_status_from_facts(
     rejected_evidence: bool,
+    has_data: bool,
     has_sections: bool,
     has_unavailable_section: bool,
     all_sections_complete: bool,
     rows: usize,
 ) -> DocumentStatusCode {
     if rejected_evidence { DocumentStatusCode::Failed }
+    else if !has_data { DocumentStatusCode::NoData }
     else if !has_sections { DocumentStatusCode::EmptySelection }
     else if has_unavailable_section { DocumentStatusCode::Failed }
     else if !all_sections_complete { DocumentStatusCode::Partial }

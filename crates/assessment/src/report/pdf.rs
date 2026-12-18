@@ -170,13 +170,19 @@ pub fn render_pdf(
     let selected = selected_finding_ids(presentation, &action_ids)?;
     let mut lines = Vec::new();
     push_line(&mut lines, "Assessment report")?;
+    let has_assessment_data = !view.sections().is_empty()
+        || !view.historical_sections().is_empty()
+        || view.has_rejected_sections();
     push_line(
         &mut lines,
-        &format!("Coverage status: {}", document_status(presentation)?.label()),
+        &format!(
+            "Coverage status: {}",
+            document_status(presentation, has_assessment_data)?.label()
+        ),
     )?;
     push_line(&mut lines, "")?;
     append_branding(&mut lines, branding)?;
-    append_coverage(&mut lines, presentation)?;
+    append_coverage(&mut lines, presentation, has_assessment_data)?;
     append_findings(&mut lines, presentation, &selected, limits.max_key_findings, &action_ids)?;
     append_actions(&mut lines, actions, &action_ids, &selected)?;
     let pages = paginate(&lines)?;
@@ -211,11 +217,15 @@ fn document_status_facts(presentation: &ReportPresentation) -> Result<(bool, boo
     Ok((rejected, has_sections, has_unavailable_section, all_sections_complete, rows))
 }
 
-fn document_status(presentation: &ReportPresentation) -> Result<DocumentStatusCode, PdfError> {
+fn document_status(
+    presentation: &ReportPresentation,
+    has_assessment_data: bool,
+) -> Result<DocumentStatusCode, PdfError> {
     let (rejected, has_sections, has_unavailable_section, all_sections_complete, rows) =
         document_status_facts(presentation)?;
     Ok(decision::document_status_from_facts(
-        rejected, has_sections, has_unavailable_section, all_sections_complete, rows,
+        rejected, has_assessment_data, has_sections, has_unavailable_section,
+        all_sections_complete, rows,
     ))
 }
 
@@ -238,6 +248,7 @@ fn section_row_count(section: &PresentationSection) -> Result<usize, PdfError> {
 impl DocumentStatusCode {
     fn label(self) -> &'static str {
         match self {
+            Self::NoData => "NO DATA - no assessment data available",
             Self::EmptySelection => "EMPTY - no selected report sections",
             Self::EmptyResult => "EMPTY - filtered report contains zero rows",
             Self::Complete => "COMPLETE - all selected sections complete",
@@ -382,8 +393,12 @@ fn push_field(
 fn append_coverage(
     lines: &mut Vec<String>,
     presentation: &ReportPresentation,
+    has_assessment_data: bool,
 ) -> Result<(), PdfError> {
     push_line(lines, "Coverage by selected section")?;
+    if !has_assessment_data {
+        push_line(lines, "No assessment data available.")?;
+    }
     for section in presentation.sections() {
         append_section_coverage(lines, section)?;
     }

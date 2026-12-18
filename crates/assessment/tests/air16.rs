@@ -341,7 +341,13 @@ fn render_unbranded_pdf(
         None,
         Some(ContactDetails::new(Some("Hidden Contact"), None, None, None)),
     );
-    let unbranded_pdf = render_pdf(view, presentation, actions, &unbranded, limits)?;
+    let unbranded_pdf = render_publish_reopen_pdf_bytes(
+        view,
+        presentation,
+        actions,
+        &unbranded,
+        "air16-unbranded.pdf",
+    )?;
     let overlong = "x".repeat(MAX_PDF_FIELD_BYTES + 1);
     let invalid = Branding::new(true, Some(&overlong), None, None);
     assert_eq!(
@@ -378,7 +384,11 @@ fn assert_primary_content(text: &str, unbranded_pdf: &[u8]) -> Result<(), Box<dy
             "PDF scheduled action text differs from {action_line:?}"
         );
     }
-    assert!(!extract_text(unbranded_pdf)?.contains("Northstar"));
+    let unbranded_text = extract_text(unbranded_pdf)?;
+    assert!(!unbranded_text.contains("Northstar"));
+    assert!(!unbranded_text.contains("Hidden Org"));
+    assert!(!unbranded_text.contains("Hidden Contact"));
+    assert!(!text.contains("Coverage status: COMPLETE"));
 
     Ok(())
 }
@@ -504,6 +514,29 @@ fn default_render(
     Ok(render_pdf(view, report, actions, &Branding::default(), PdfLimits::default())?)
 }
 
+fn render_publish_reopen_pdf_bytes(
+    view: &AssessmentView<'_>,
+    report: &inventory_assessment::report::compose::ReportPresentation,
+    actions: &ActionPlanReport,
+    branding: &Branding<'_>,
+    file_name: &str,
+) -> Result<Vec<u8>, Box<dyn Error>> {
+    let directory = tempfile::tempdir()?;
+    let published = render_and_publish_pdf(
+        directory.path(),
+        file_name,
+        view,
+        report,
+        actions,
+        branding,
+        PdfLimits::default(),
+    )?;
+    let mut file = published.open_file()?;
+    let mut bytes = Vec::new();
+    file.read_to_end(&mut bytes)?;
+    Ok(bytes)
+}
+
 fn empty_selection_pdf(
     view: &AssessmentView<'_>,
     metadata: &[ResourceMetadata<'_>],
@@ -522,7 +555,8 @@ fn empty_filter_pdf(
 ) -> Result<Vec<u8>, Box<dyn Error>> {
     let filter = ReportFilter::new(Some("210987654321"), None, None, None)?;
     let report = presentation(view, &["inventory"], filter, metadata, accounts, resources)?;
-    default_pdf(view, &report)
+    let actions = ActionPlanReport::from_view(view, &[])?;
+    render_publish_reopen_pdf_bytes(view, &report, &actions, &Branding::default(), "air16-filtered.pdf")
 }
 
 fn scope_report_pdf(scope: &ScopeKey) -> Result<Vec<u8>, Box<dyn Error>> {
@@ -590,7 +624,14 @@ fn rejected_unselected_section_pdf(
     assert!(rejected.is_err());
     let view = builder.finish();
     let report = presentation(&view, &["inventory"], ReportFilter::default(), metadata, accounts, resources)?;
-    default_pdf(&view, &report)
+    let actions = ActionPlanReport::from_view(&view, &[])?;
+    render_publish_reopen_pdf_bytes(
+        &view,
+        &report,
+        &actions,
+        &Branding::default(),
+        "air16-rejected.pdf",
+    )
 }
 
 fn assert_scope_explanation_is_preserved() -> Result<(), Box<dyn Error>> {
@@ -616,6 +657,30 @@ fn report_status_distinguishes_empty_selection_empty_filter_and_rejected_input(
     let accounts = [AccountId::parse("123456789012")?];
     let resources = [ResourceId::parse("i-partial")?];
     let empty = extract_text(&empty_selection_pdf(&view, &metadata, &accounts, &resources)?)?;
+    let no_data_view = ViewBuilder::new().finish();
+    let no_data_report = presentation(
+        &no_data_view,
+        &[],
+        ReportFilter::default(),
+        &[],
+        &accounts,
+        &[],
+    )?;
+    let no_data_actions = ActionPlanReport::from_view(&no_data_view, &[])?;
+    let no_data_directory = tempfile::tempdir()?;
+    let no_data_published = render_and_publish_pdf(
+        no_data_directory.path(),
+        "empty-assessment.pdf",
+        &no_data_view,
+        &no_data_report,
+        &no_data_actions,
+        &Branding::default(),
+        PdfLimits::default(),
+    )?;
+    let mut no_data_file = no_data_published.open_file()?;
+    let mut no_data_bytes = Vec::new();
+    no_data_file.read_to_end(&mut no_data_bytes)?;
+    let no_data_text = extract_text(&no_data_bytes)?;
     let filtered = extract_text(&empty_filter_pdf(&view, &metadata, &accounts, &resources)?)?;
     let failed = extract_text(&rejected_unselected_section_pdf(key, &metadata, &accounts, &resources)?)?;
     let unavailable_view = report_view(&keys, &[], SectionStatus::Unavailable)?;
@@ -627,15 +692,31 @@ fn report_status_distinguishes_empty_selection_empty_filter_and_rejected_input(
         &metadata,
         &RedactionPolicy::new(&accounts, &resources, &[]),
     )?;
-    let unavailable_text = extract_text(&default_pdf(&unavailable_view, &unavailable_report)?)?;
+    let unavailable_actions = ActionPlanReport::from_view(&unavailable_view, &[])?;
+    let unavailable_bytes = render_publish_reopen_pdf_bytes(
+        &unavailable_view,
+        &unavailable_report,
+        &unavailable_actions,
+        &Branding::default(),
+        "air16-unavailable.pdf",
+    )?;
+    let unavailable_text = extract_text(&unavailable_bytes)?;
     assert!(unavailable_text.contains("FAILED - unavailable or rejected section evidence"));
     assert!(unavailable_text.contains("inventory - unavailable"));
+    assert!(!unavailable_text.contains("Coverage status: COMPLETE"));
 
+    assert!(no_data_text.contains("Coverage status: NO DATA - no assessment data available"));
+    assert!(no_data_text.contains("Coverage by selected section"));
+    assert!(no_data_text.contains("No assessment data available."));
+    assert!(!no_data_text.contains("no selected report sections"));
     assert!(empty.contains("EMPTY - no selected report sections"));
+    assert!(!empty.contains("NO DATA - no assessment data available"));
     assert!(filtered.contains("Coverage status: PARTIAL"));
+    assert!(!filtered.contains("Coverage status: COMPLETE"));
     assert!(filtered.contains("Filtered result: empty (zero rows)"));
     assert!(filtered.contains("Eligible resources: 1 observed of 1 eligible"));
     assert!(failed.contains("FAILED - unavailable or rejected section evidence"));
+    assert!(!failed.contains("Coverage status: COMPLETE"));
 
     assert_complete_report_statuses()?;
     assert_scope_explanation_is_preserved()?;
