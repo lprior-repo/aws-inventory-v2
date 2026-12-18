@@ -1025,3 +1025,15 @@ assessment_aii06/AssessmentAii06.signed-terraform-version-overflow.expect-violat
 assessment_aio04/AssessmentAio04.edge.expect-violation.cfg	12	Invariant NotReachedEdge is violated.
 assessment_aio04/AssessmentAio04.failure.expect-violation.cfg	12	Invariant NotReachedFailure is violated.
 assessment_aio04/AssessmentAio04.happy.expect-violation.cfg	12	Invariant NotReachedHappy is violated.
+assessment_aio08/AssessmentAio08.ambiguous.expect-violation.cfg	12	Invariant NotReachedAmbiguous is violated.
+assessment_aio08/AssessmentAio08.before-release.expect-violation.cfg	12	Invariant NotReachedBeforeRelease is violated.
+assessment_aio08/AssessmentAio08.edge.expect-violation.cfg	12	Invariant NotReachedEdge is violated.
+assessment_aio08/AssessmentAio08.failure.expect-violation.cfg	12	Invariant NotReachedFailure is violated.
+assessment_aio08/AssessmentAio08.happy.expect-violation.cfg	12	Invariant NotReachedHappy is violated.
+assessment_aio08/AssessmentAio08.incomplete.expect-violation.cfg	12	Invariant NotReachedIncomplete is violated.
+assessment_aio08/AssessmentAio08.invalid.expect-violation.cfg	12	Invariant NotReachedInvalid is violated.
+assessment_aio08/AssessmentAio08.oversize.expect-violation.cfg	12	Invariant NotReachedOversize is violated.
+assessment_aio08/AssessmentAio08.recovery.expect-violation.cfg	12	Invariant NotReachedRecovery is violated.
+assessment_aio08/AssessmentAio08.release-after-standard.expect-violation.cfg	12	Invariant NotReachedReleaseAfterStandard is violated.
+assessment_aio08/AssessmentAio08.release-boundary.expect-violation.cfg	12	Invariant NotReachedReleaseBoundary is violated.
+assessment_aio08/AssessmentAio08.release-unavailable.expect-violation.cfg	12	Invariant NotReachedReleaseUnavailable is violated.

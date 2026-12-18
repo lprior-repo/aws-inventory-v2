@@ -28,6 +28,7 @@ pub mod iac {
 pub mod ops {
     pub mod calendar;
     pub mod certificate_expiry;
+    pub mod eks_exposure;
     pub mod eks_lifecycle;
     pub mod health_change;
     pub mod instant;
