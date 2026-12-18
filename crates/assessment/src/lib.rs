@@ -80,7 +80,9 @@ pub mod report {
         pub mod bounds;
     }
     pub mod json;
+// keep existing report exports and add the air07 module
     pub mod sections;
+    pub mod redaction;
     pub mod template;
 }
 pub mod snapshot;
