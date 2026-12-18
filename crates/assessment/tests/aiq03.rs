@@ -135,6 +135,14 @@ async fn aggregation_join_projection_asof_and_adverse_recovery() -> TestResult {
     check!(next.is_none());
     check!(truncated.is_none());
     let one_under_work = exact_work.checked_sub(1).ok_or("work threshold underflow")?;
+    let one_under_public_batch = public_work_query.evaluate_batch(
+        q03::EvalCursor::start(), QueryBudget { max_work_rows: one_under_work, ..QueryBudget::default() },
+    )?;
+    check_eq!(one_under_public_batch.columns, work_plan.output_schema().to_vec());
+    check!(one_under_public_batch.rows.is_empty());
+    check_eq!(one_under_public_batch.truncated, Some(TruncationReason::WorkLimit));
+    check!(one_under_public_batch.next.is_none());
+    check_eq!(one_under_public_batch.provenance, *current.provenance());
     let exact_work_budget = QueryBudget { max_work_rows: exact_work, ..QueryBudget::default() };
     match q03::execute_snapshot(&current, &work_plan, exact_work_budget, &CancellationToken::new()).await {
         QueryOutcome::Complete { columns, rows, provenance } => {
@@ -173,40 +181,72 @@ async fn aggregation_join_projection_asof_and_adverse_recovery() -> TestResult {
         other => return Err(format!("unexpected WorkLimit recovery: {other:?}").into()),
     }
 
-    let accepted = plan("SELECT COUNT(*) AS n FROM resources", &current)?;
-    let accepted_result = q03::execute_snapshot(&current, &accepted, QueryBudget::default(), &CancellationToken::new()).await;
-    let public_query = q03::SnapshotQuery::compile(
-        "SELECT COUNT(*) AS n FROM resources", &current, q03::AstLimits::default(),
-    )?;
-    let public_batch = public_query.evaluate_batch(q03::EvalCursor::start(), QueryBudget::default())?;
-    check_eq!(public_batch.columns, accepted.output_schema().to_vec());
-    check_eq!(public_batch.rows, vec![q03::EvalRow(vec![Scalar::Integer(3)])]);
-    check_eq!(public_batch.provenance, *current.provenance());
-    check!(public_batch.next.is_none());
+    Ok(())
+}
 
-    match accepted_result {
-        QueryOutcome::Complete { rows, provenance, .. } => {
-            check_eq!(rows, vec![q03::EvalRow(vec![Scalar::Integer(3)])]);
-            check_eq!(provenance.revision_id, "r2");
-        }
-        other => return Err(format!("unexpected accepted result: {other:?}").into()),
-    }
-    let forbidden_sql = "DELETE FROM resources";
-    let forbidden_ast = q03::parse_read_ast(forbidden_sql, q03::AstLimits::default());
-    check!(matches!(forbidden_ast, Err(q03::QueryReject::ForbiddenStatement)));
+#[tokio::test]
+async fn snapshot_query_rejects_forbidden_inputs_and_recovers() -> TestResult {
+    let snapshot = fixture("r2", 20)?;
+    let sql = "SELECT COUNT(*) AS n FROM resources";
+    let accepted = q03::SnapshotQuery::compile(sql, &snapshot, q03::AstLimits::default())?;
+    let initial = accepted.evaluate_batch(q03::EvalCursor::start(), QueryBudget::default())?;
+    check_eq!(initial.columns, vec![ColumnSchema::new("n", ScalarType::Integer, true)]);
+    check_eq!(initial.rows, vec![q03::EvalRow(vec![Scalar::Integer(3)])]);
+    check_eq!(initial.provenance, *snapshot.provenance());
+    check!(initial.next.is_none());
+    check!(initial.truncated.is_none());
+
+    check!(matches!(
+        q03::SnapshotQuery::compile("DELETE FROM resources", &snapshot, q03::AstLimits::default()),
+        Err(q03::QueryReject::ForbiddenStatement)
+    ));
     let external_sql = "SELECT * FROM pg_read_file('/etc/passwd')";
     let external_ast = q03::parse_read_ast(external_sql, q03::AstLimits::default())?;
     check!(external_ast.node_count() > 0);
-    let external_scan = q03::compile_read_plan(external_ast, current.schema());
-    check!(matches!(external_scan, Err(q03::QueryReject::UnsupportedAstNode)));
-    let recovered = q03::execute_snapshot(&current, &accepted, QueryBudget::default(), &CancellationToken::new()).await;
-    match recovered {
-        QueryOutcome::Complete { rows, provenance, .. } => {
-            check_eq!(rows, vec![q03::EvalRow(vec![Scalar::Integer(3)])]);
-            check_eq!(provenance.revision_id, "r2");
-        }
-        other => return Err(format!("unexpected recovery: {other:?}").into()),
-    }
+    check!(matches!(
+        q03::SnapshotQuery::compile(external_sql, &snapshot, q03::AstLimits::default()),
+        Err(q03::QueryReject::UnsupportedAstNode)
+    ));
+
+    let recovered = q03::SnapshotQuery::compile(sql, &snapshot, q03::AstLimits::default())?;
+    let recovered_batch = recovered.evaluate_batch(q03::EvalCursor::start(), QueryBudget::default())?;
+    check_eq!(recovered_batch.columns, initial.columns);
+    check_eq!(recovered_batch.rows, initial.rows);
+    check_eq!(recovered_batch.provenance, *snapshot.provenance());
+    check!(recovered_batch.next.is_none());
+    check!(recovered_batch.truncated.is_none());
+    Ok(())
+}
+
+#[tokio::test]
+async fn snapshot_query_work_budget_exact_and_one_under_are_observable() -> TestResult {
+    let snapshot = fixture("r2", 20)?;
+    let sql = "SELECT id FROM resources WHERE id != 'never'";
+    let query = q03::SnapshotQuery::compile(sql, &snapshot, q03::AstLimits::default())?;
+    let exact_work = 9usize;
+    let rows = vec![
+        q03::EvalRow(vec![Scalar::Text("r1".into())]),
+        q03::EvalRow(vec![Scalar::Text("r2".into())]),
+        q03::EvalRow(vec![Scalar::Text("r3".into())]),
+    ];
+    let exact = query.evaluate_batch(
+        q03::EvalCursor::start(), QueryBudget { max_work_rows: exact_work, ..QueryBudget::default() },
+    )?;
+    check_eq!(exact.columns, vec![ColumnSchema::new("id", ScalarType::Text, true)]);
+    check_eq!(exact.rows, rows);
+    check_eq!(exact.provenance, *snapshot.provenance());
+    check!(exact.next.is_none());
+    check!(exact.truncated.is_none());
+
+    let one_under_work = exact_work.checked_sub(1).ok_or("work threshold underflow")?;
+    let one_under = query.evaluate_batch(
+        q03::EvalCursor::start(), QueryBudget { max_work_rows: one_under_work, ..QueryBudget::default() },
+    )?;
+    check_eq!(one_under.columns, exact.columns);
+    check!(one_under.rows.is_empty());
+    check_eq!(one_under.truncated, Some(TruncationReason::WorkLimit));
+    check_eq!(one_under.provenance, *snapshot.provenance());
+    check!(one_under.next.is_none());
     Ok(())
 }
 
