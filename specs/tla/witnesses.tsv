@@ -1404,6 +1404,7 @@ assessment_aiv01/AssessmentAiv01.scope-identity.expect-violation.cfg	12	Invarian
 assessment_aiv01/AssessmentAiv01.unavailable.expect-violation.cfg	12	Invariant NotReachedUnavailable is violated.
 assessment_aiv01/AssessmentAiv01.unobserved.expect-violation.cfg	12	Invariant NotReachedUnobserved is violated.
 assessment_aiv01/AssessmentAiv01.unverified-claim.expect-violation.cfg	12	Invariant NotReachedResolvedClaimRemainsUnverified is violated.
+assessment_aiv03/AssessmentAiv03.boundary.expect-violation.cfg	12	Invariant NotReachedBoundary is violated.
 assessment_aiv03/AssessmentAiv03.edge.expect-violation.cfg	12	Invariant NotReachedEdge is violated.
 assessment_aiv03/AssessmentAiv03.failure.expect-violation.cfg	12	Invariant NotReachedFailure is violated.
 assessment_aiv03/AssessmentAiv03.happy.expect-violation.cfg	12	Invariant NotReachedHappy is violated.
