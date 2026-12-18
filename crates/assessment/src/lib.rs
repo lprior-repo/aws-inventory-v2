@@ -77,6 +77,7 @@ pub mod ops {
     pub mod service_retirement;
 }
 pub mod ownership {
+    pub mod app;
     pub mod u01;
     pub mod u02;
 }

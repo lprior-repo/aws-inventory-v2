@@ -6,6 +6,7 @@ mod identity;
 
 use super::base::SnapshotIdentity;
 use super::s01::{SectionDirectory, SectionKind};
+use super::s02::{SweepCompletion, SweepSnapshot};
 use super::s05::{Endpoint, EndpointEvidence, EndpointEvidenceSet};
 use super::s06::{AuthoritySnapshot, MAX_RESOURCE_COUNT};
 use inventory_core::catalog::runtime::RuntimeCatalog;
@@ -122,10 +123,29 @@ pub enum SnapshotError {
 pub const MAX_REFERENCES: usize = super::s05::MAX_SECTION_ENTRIES;
 pub const MAX_SCOPES: usize = super::s06::MAX_SCOPES;
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum InventoryMembership {
+    Present,
+    Retired,
+    Absent,
+    Unobserved,
+}
+
 pub struct CompleteInventory<'a> {
     endpoints: Vec<Endpoint<'a>>,
     generation: [u8; 32],
+    sweep: SweepSnapshot,
     _evidence: EndpointEvidenceSet<'a>,
+}
+fn decode_inventory_sweep(
+    directory: &SectionDirectory,
+    file: &[u8],
+) -> Result<SweepSnapshot, SnapshotError> {
+    let bytes = directory
+        .verify(SectionKind::Sweep, file)
+        .map_err(|_| SnapshotError::Incomplete)?
+        .bytes;
+    SweepSnapshot::decode(bytes).map_err(|_| SnapshotError::Incomplete)
 }
 
 impl<'a> CompleteInventory<'a> {
@@ -141,13 +161,15 @@ impl<'a> CompleteInventory<'a> {
         let snapshot = super::snap::open(expected, file).map_err(|_| SnapshotError::Incomplete)?;
         if snapshot.section(SectionKind::Records).is_none()
             || snapshot.section(SectionKind::Authority).is_none()
+            || snapshot.section(SectionKind::Sweep).is_none()
         {
             return Err(SnapshotError::Incomplete);
         }
         let directory = SectionDirectory::from_file(file).map_err(|_| SnapshotError::Incomplete)?;
         let required = directory.required_bitmap();
-        if required & (SectionKind::Records.bit() | SectionKind::Authority.bit())
-            != SectionKind::Records.bit() | SectionKind::Authority.bit()
+        if required
+            & (SectionKind::Records.bit() | SectionKind::Authority.bit() | SectionKind::Sweep.bit())
+            != SectionKind::Records.bit() | SectionKind::Authority.bit() | SectionKind::Sweep.bit()
         {
             return Err(SnapshotError::Incomplete);
         }
@@ -159,6 +181,7 @@ impl<'a> CompleteInventory<'a> {
             .bytes;
         let authority = AuthoritySnapshot::decode(authority_bytes)
             .map_err(|_| SnapshotError::Incomplete)?;
+        let sweep = decode_inventory_sweep(&directory, file)?;
         let mut resources = Vec::new();
         resources
             .try_reserve_exact(entries.len())
@@ -213,12 +236,35 @@ impl<'a> CompleteInventory<'a> {
         Ok(Self {
             endpoints,
             generation,
+            sweep,
             _evidence: evidence,
         })
     }
 
     pub fn live_observation(&self, key: &ResourceKey) -> Option<&'a Observation> {
         self._evidence.live_observation(key)
+    }
+
+    pub fn membership(&self, key: &ResourceKey) -> InventoryMembership {
+        let endpoint = Endpoint::from_key(key);
+        let Some((index, entry)) = self._evidence.census_entry(endpoint) else {
+            return if self.sweep.completion() == SweepCompletion::Complete {
+                InventoryMembership::Absent
+            } else {
+                InventoryMembership::Unobserved
+            };
+        };
+        if entry.endpoint() == endpoint && self._evidence.is_live(index) {
+            InventoryMembership::Present
+        } else if entry.endpoint() == endpoint {
+            InventoryMembership::Retired
+        } else {
+            InventoryMembership::Absent
+        }
+    }
+
+    pub fn generation(&self) -> [u8; 32] {
+        self.generation
     }
 }
 

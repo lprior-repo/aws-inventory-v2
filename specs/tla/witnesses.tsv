@@ -93,6 +93,17 @@ assessment_aiu02/AssessmentAiu02.edge.expect-violation.cfg	12	Invariant NotReach
 assessment_aiu02/AssessmentAiu02.failure.expect-violation.cfg	12	Invariant NotReachedFailure is violated.
 assessment_aiu02/AssessmentAiu02.happy.expect-violation.cfg	12	Invariant NotReachedHappy is violated.
 assessment_aiu02/AssessmentAiu02.recovery.expect-violation.cfg	12	Invariant NotReachedRecovery is violated.
+assessment_aiapp/AssessmentAiapp.adverse.expect-violation.cfg	12	Invariant NotReachedAdverse is violated.
+assessment_aiapp/AssessmentAiapp.catalog-failed.expect-violation.cfg	12	Invariant NotReachedFailedCatalogUnknown is violated.
+assessment_aiapp/AssessmentAiapp.complete-evidence-selected.expect-violation.cfg	12	Invariant NotReachedCompleteEvidenceSelected is violated.
+assessment_aiapp/AssessmentAiapp.edge.expect-violation.cfg	12	Invariant NotReachedEdge is violated.
+assessment_aiapp/AssessmentAiapp.happy.expect-violation.cfg	12	Invariant NotReachedHappy is violated.
+assessment_aiapp/AssessmentAiapp.lower-evidence-selected.expect-violation.cfg	12	Invariant NotReachedLowerPrecedenceEvidenceSelected is violated.
+assessment_aiapp/AssessmentAiapp.missing-evidence.expect-violation.cfg	12	Invariant NotReachedMissingEvidenceUnknown is violated.
+assessment_aiapp/AssessmentAiapp.partial.expect-violation.cfg	12	Invariant NotReachedPartialEvidenceUnknown is violated.
+assessment_aiapp/AssessmentAiapp.recovery.expect-violation.cfg	12	Invariant NotReachedRecovery is violated.
+assessment_aiapp/AssessmentAiapp.stack-unobserved.expect-violation.cfg	12	Invariant NotReachedUnobservedStackUnknown is violated.
+assessment_aiapp/AssessmentAiapp.unobserved-catalog.expect-violation.cfg	12	Invariant NotReachedUnobservedCatalogUnknown is violated.
 assessment_ownership/AssessmentOwnership.happy.expect-violation.cfg	12	Invariant NotReachedHappy is violated.
 assessment_publish/AssessmentPublish.edge.expect-violation.cfg	12	Invariant NotReachedEdge is violated.
 assessment_publish/AssessmentPublish.failure.expect-violation.cfg	12	Invariant NotReachedFailure is violated.

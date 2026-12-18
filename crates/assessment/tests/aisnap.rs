@@ -17,8 +17,13 @@ use inventory_assessment::snapshot::{IdentityMismatch, SnapshotIdentity};
 use inventory_core::catalog::runtime::RelationTargetMode;
 use inventory_core::inventory::{
     AccountId, EdgeSource, EpochMillis, Kind, Observation, OperationId, Region, ResourceId,
-    ResourceKey, ScopeOutcome, ServiceId, TagCoverage, TagSource,
+    ResourceKey, ScopeOutcome, ServiceId as InventoryServiceId, TagCoverage, TagSource,
 };
+use inventory_assessment::ownership::app::{
+    ApplicationId, ApplicationMatch, ApplicationMembershipInput, CatalogCoverage, CatalogEntry,
+    EvidenceCoverage, ServiceCatalogId, ServiceCatalogRef, ServiceId, SourceRef,
+};
+use inventory_assessment::ownership::u01::{ConfiguredStrategy, OwnershipPolicy};
 use inventory_core::record::{Exclusions, RecordBuilder};
 use inventory_fleet_core::Partition;
 use sha2::{Digest, Sha256};
@@ -49,23 +54,26 @@ fn fixture_key(id: &str) -> TestResult<ResourceKey> {
     })
 }
 
-fn sweep_bytes(end: i64) -> TestResult<Vec<u8>> {
+fn sweep_bytes_with_completion(
+    end: i64,
+    completion: SweepCompletion,
+) -> TestResult<Vec<u8>> {
     let identity = SweepIdentity::new(SweepIdentityInput {
         partition: Partition::Aws,
         accounts: vec![AccountId::parse("123456789012")?],
         regions: vec![Region::parse("us-east-1")?],
-        services: vec![ServiceId::parse("ec2")?],
+        services: vec![InventoryServiceId::parse("ec2")?],
         operations: vec![OperationId::parse("DescribeInstances")?],
         mode: SweepMode::Full,
         started_at: EpochMillis::new(0)?,
         finished_at: EpochMillis::new(end)?,
-        completion: SweepCompletion::Complete,
+        completion,
         sweep_id: ResourceId::parse("miss2")?,
     })?;
     let coverage = ScopeCoverage::new(
         AccountId::parse("123456789012")?,
         Region::parse("us-east-1")?,
-        ServiceId::parse("ec2")?,
+        InventoryServiceId::parse("ec2")?,
         OperationId::parse("DescribeInstances")?,
         ScopeOutcome::Complete,
     );
@@ -91,6 +99,20 @@ fn observation(id: &str) -> TestResult<Observation> {
 }
 
 fn typed_payloads(catalog_digest: &[u8; 32], created_at_ms: i64) -> TestResult<Vec<Vec<u8>>> {
+    typed_payloads_with_inventory_state(
+        catalog_digest,
+        created_at_ms,
+        SweepCompletion::Complete,
+        None,
+    )
+}
+
+fn typed_payloads_with_inventory_state(
+    catalog_digest: &[u8; 32],
+    created_at_ms: i64,
+    completion: SweepCompletion,
+    retired_resource: Option<usize>,
+) -> TestResult<Vec<Vec<u8>>> {
     let mut identity = Vec::new();
     minicbor::Encoder::new(&mut identity)
         .array(3)?
@@ -98,45 +120,72 @@ fn typed_payloads(catalog_digest: &[u8; 32], created_at_ms: i64) -> TestResult<V
         .u8(0)?
         .bytes(catalog_digest)?;
 
+    let history = history_payload(created_at_ms)?;
+    let tags = tag_payload(created_at_ms)?;
+    let (authority, records) = census_payloads(retired_resource)?;
+    Ok(vec![
+        identity,
+        sweep_bytes_with_completion(created_at_ms, completion)?,
+        record_list(&history)?,
+        record_list(&tags)?,
+        edge_payload()?,
+        authority,
+        records,
+    ])
+}
+
+fn history_payload(created_at_ms: i64) -> TestResult<Vec<u8>> {
     let mut history = Vec::new();
     ObservationHistory::new(
-        ResourceIdentity::new(
-            "123456789012",
-            "us-east-1",
-            "aws::ec2::instance",
-            "i-source",
-        )?,
+        ResourceIdentity::new("123456789012", "us-east-1", "aws::ec2::instance", "i-source")?,
         &[0x13; 32],
         0,
         u64::try_from(created_at_ms)?,
         "inventory-api",
     )?
     .encode(&mut history)?;
+    Ok(history)
+}
 
-    let tags = TagHistory::new(
+fn tag_payload(created_at_ms: i64) -> TestResult<Vec<u8>> {
+    Ok(TagHistory::new(
         fixture_key("i-source")?,
         TagCoverage::Complete,
         TagSource::Dedicated,
         created_at_ms,
         Some(created_at_ms),
-        vec![TagPair {
-            key: "owner",
-            value: "inventory",
-        }],
+        vec![TagPair { key: "owner", value: "inventory" }],
     )?
-    .to_bytes()?;
+    .to_bytes()?)
+}
+
+fn census_payloads(retired_resource: Option<usize>) -> TestResult<(Vec<u8>, Vec<u8>)> {
     let source = observation("i-source")?;
     let target = observation("i-target")?;
     let entries = [
         EndpointEvidence::unknown_context(&source),
         EndpointEvidence::unknown_context(&target),
     ];
+    let mut authority = census::complete(2, 7);
+    if let Some(resource) = retired_resource {
+        let member = authority
+            .retirement_members
+            .get_mut(resource)
+            .ok_or_else(|| IoError::new(ErrorKind::InvalidInput, "retired fixture member is absent"))?;
+        member.evidence.observed_sweep = "seen";
+        member.evidence.completed_sweeps = vec!["miss1", "miss2"];
+        member.evidence.missing_complete = 2;
+    }
     let mut records = Vec::new();
     EndpointEvidenceSet::encode_records(
         &entries,
         RecordOutcome::Complete,
         &mut minicbor::Encoder::new(&mut records),
     )?;
+    Ok((authority.encode()?, records))
+}
+
+fn edge_payload() -> TestResult<Vec<u8>> {
     let reference = Reference::new(
         "123456789012",
         "us-east-1",
@@ -147,32 +196,14 @@ fn typed_payloads(catalog_digest: &[u8; 32], created_at_ms: i64) -> TestResult<V
         &["aws::ec2::instance"],
     )?;
     let edge = ReferenceOutcome::resolved(
-        Endpoint::new(
-            "123456789012",
-            "us-east-1",
-            "aws::ec2::instance",
-            "i-source",
-        )?,
+        Endpoint::new("123456789012", "us-east-1", "aws::ec2::instance", "i-source")?,
         "references",
         EdgeSource::ReviewedRule,
         reference,
-        Endpoint::new(
-            "123456789012",
-            "us-east-1",
-            "aws::ec2::instance",
-            "i-target",
-        )?,
+        Endpoint::new("123456789012", "us-east-1", "aws::ec2::instance", "i-target")?,
         &["history.content_hash"],
     )?;
-    Ok(vec![
-        identity,
-        sweep_bytes(created_at_ms)?,
-        record_list(&history)?,
-        record_list(&tags)?,
-        ReferenceSection::new(vec![edge])?.encode_to_vec()?,
-        census::complete(2, 7).encode()?,
-        records,
-    ])
+    Ok(ReferenceSection::new(vec![edge])?.encode_to_vec()?)
 }
 
 fn seal_payloads(payloads: Vec<Vec<u8>>) -> TestResult<(Vec<u8>, Vec<Vec<u8>>)> {
@@ -606,6 +637,258 @@ fn one_frame_directory(length: u64) -> TestResult<Vec<u8>> {
         .u64(length)?
         .bytes(&[0; 32])?;
     Ok(file)
+}
+
+fn application_policy() -> Result<OwnershipPolicy, Box<dyn Error>> {
+    let configured = [
+        ("ExplicitOverride", 0),
+        ("Directory", 1),
+        ("Iac", 2),
+        ("Tags", 3),
+        ("Stack", 4),
+        ("Application", 5),
+        ("DedicatedAccount", 6),
+        ("OptInNaming", 7),
+    ]
+    .into_iter()
+    .map(|(strategy, priority)| ConfiguredStrategy {
+        strategy: strategy.to_owned(),
+        priority,
+    })
+    .collect::<Vec<_>>();
+    Ok(OwnershipPolicy::parse(&configured, "owner")?)
+}
+
+fn application_membership_inputs(
+    source: ResourceKey,
+    target: ResourceKey,
+) -> Result<(
+    ServiceCatalogRef,
+    [ApplicationMembershipInput; 2],
+    OwnershipPolicy,
+),
+Box<dyn Error>> {
+    let catalog_id = ServiceCatalogId::parse("catalog:compute")?;
+    let entry = CatalogEntry::new(
+        catalog_id.clone(),
+        ServiceId::parse("compute")?,
+        ApplicationId::parse("app:compute")?,
+        None,
+        SourceRef::parse("doc://catalog/compute")?,
+    );
+    let catalog = ServiceCatalogRef::new(
+        catalog_id,
+        vec![entry.clone()],
+        CatalogCoverage::Complete,
+    )?;
+    let make_input = |resource| {
+        ApplicationMembershipInput::new(
+            resource,
+            "compute-service".to_owned(),
+            vec![entry.clone()],
+            Vec::new(),
+            Vec::new(),
+            EvidenceCoverage::Complete,
+            EvidenceCoverage::Complete,
+        )
+    };
+    Ok((catalog, [make_input(source)?, make_input(target)?], application_policy()?))
+}
+
+fn assert_inventory_app_grouping_and_recovery(
+    inventory: &inventory_assessment::snapshot::s18::CompleteInventory<'_>,
+    source_key: &ResourceKey,
+    target_key: &ResourceKey,
+    catalog: &ServiceCatalogRef,
+    accepted_inputs: &[ApplicationMembershipInput; 2],
+    policy: &OwnershipPolicy,
+) -> TestResult {
+    use inventory_assessment::ownership::app::group_applications_with_inventory;
+
+    let accepted = group_applications_with_inventory(
+        accepted_inputs, catalog, &[], &[], policy, inventory,
+    )?;
+    let accepted_group = match accepted
+        .outcome()
+        .classify_members(source_key, target_key)
+    {
+        ApplicationMatch::ProvenanceBackedGroup(group) => group,
+        _ => return Err("complete catalog evidence did not group inventory members".into()),
+    };
+    assert_eq!(accepted_group.application_id().as_str(), "app:compute");
+    assert_eq!(accepted_group.service_id().as_str(), "compute");
+    assert_eq!(
+        accepted_group
+            .members()
+            .iter()
+            .map(|member| member.resource().clone())
+            .collect::<Vec<_>>(),
+        vec![source_key.clone(), target_key.clone()],
+    );
+
+    let names_only_inputs = [
+        ApplicationMembershipInput::new(
+            source_key.clone(), "compute-api".to_owned(), vec![], vec![], vec![],
+            EvidenceCoverage::Complete, EvidenceCoverage::Complete,
+        )?,
+        ApplicationMembershipInput::new(
+            target_key.clone(), "compute_api".to_owned(), vec![], vec![], vec![],
+            EvidenceCoverage::Complete, EvidenceCoverage::Complete,
+        )?,
+    ];
+    let rejected = group_applications_with_inventory(
+        &names_only_inputs, catalog, &[], &[], policy, inventory,
+    )?;
+    assert_eq!(rejected.generation(), inventory.generation());
+    assert!(rejected.outcome().groups().is_empty());
+    assert_eq!(rejected.outcome().unknown().len(), 2);
+    assert!(matches!(
+        rejected.outcome().classify_members(source_key, target_key),
+        ApplicationMatch::SimilarNameOnly
+    ));
+
+    let recovered = group_applications_with_inventory(
+        accepted_inputs, catalog, &[], &[], policy, inventory,
+    )?;
+    assert_eq!(recovered.generation(), accepted.generation());
+    assert_eq!(recovered, accepted);
+    Ok(())
+}
+
+#[test]
+fn application_grouping_rejects_similar_names_then_recovers_through_inventory() -> TestResult {
+    use inventory_assessment::snapshot::s18::CompleteInventory;
+    use inventory_core::catalog::runtime::RuntimeCatalog;
+
+    let catalog_bytes = std::fs::read(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../catalog/aws-api.catalog"
+    ))?;
+    let runtime_catalog = RuntimeCatalog::from_bytes(&catalog_bytes)?;
+    let identity = SnapshotIdentity::for_catalog(Partition::Aws, &runtime_catalog);
+    let (file, _) = snapshot_fixture(runtime_catalog.source_digest(), 200)?;
+    let source = observation("i-source")?;
+    let target = observation("i-target")?;
+    let evidence = [
+        EndpointEvidence::unknown_context(&source),
+        EndpointEvidence::unknown_context(&target),
+    ];
+    let inventory = CompleteInventory::open(&identity, &runtime_catalog, &file, &evidence)?;
+    let source_key = fixture_key("i-source")?;
+    let target_key = fixture_key("i-target")?;
+    use inventory_assessment::snapshot::s18::InventoryMembership;
+    assert_eq!(inventory.membership(&source_key), InventoryMembership::Present);
+    assert_eq!(inventory.membership(&target_key), InventoryMembership::Present);
+    assert_eq!(
+        inventory.membership(&fixture_key("i-absent")?),
+        InventoryMembership::Absent,
+    );
+    assert_eq!(inventory.generation(), <[u8; 32]>::from(Sha256::digest(&file)));
+    let (catalog, accepted_inputs, policy) =
+        application_membership_inputs(source_key.clone(), target_key.clone())?;
+    let absent = fixture_key("i-absent")?;
+    let (_, absent_inputs, absent_policy) =
+        application_membership_inputs(absent.clone(), target_key.clone())?;
+    assert!(matches!(
+        inventory_assessment::ownership::app::group_applications_with_inventory(
+            &absent_inputs, &catalog, &[], &[], &absent_policy, &inventory,
+        ),
+        Err(inventory_assessment::ownership::app::InventoryBoundGroupingError::ResourceMembership {
+            resource,
+            membership: InventoryMembership::Absent,
+        }) if resource == absent
+    ));
+    assert_inventory_app_grouping_and_recovery(
+        &inventory, &source_key, &target_key, &catalog, &accepted_inputs, &policy,
+    )
+}
+
+#[test]
+fn inventory_bound_grouping_preserves_retired_membership() -> TestResult {
+    use inventory_assessment::snapshot::s18::{CompleteInventory, InventoryMembership};
+    use inventory_core::catalog::runtime::RuntimeCatalog;
+    use inventory_assessment::ownership::app::{
+        group_applications_with_inventory, InventoryBoundGroupingError,
+    };
+
+    let catalog_bytes = std::fs::read(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../catalog/aws-api.catalog"
+    ))?;
+    let runtime_catalog = RuntimeCatalog::from_bytes(&catalog_bytes)?;
+    let identity = SnapshotIdentity::for_catalog(Partition::Aws, &runtime_catalog);
+    let (file, _) = seal_payloads(typed_payloads_with_inventory_state(
+        runtime_catalog.source_digest(), 201, SweepCompletion::Complete, Some(0),
+    )?)?;
+    let source = observation("i-source")?;
+    let target = observation("i-target")?;
+    let evidence = [
+        EndpointEvidence::unknown_context(&source),
+        EndpointEvidence::unknown_context(&target),
+    ];
+    let inventory = CompleteInventory::open(&identity, &runtime_catalog, &file, &evidence)?;
+    let source_key = fixture_key("i-source")?;
+    let target_key = fixture_key("i-target")?;
+    assert_eq!(inventory.membership(&source_key), InventoryMembership::Retired);
+    let (catalog, inputs, policy) =
+        application_membership_inputs(source_key.clone(), target_key.clone())?;
+    assert!(matches!(
+        group_applications_with_inventory(&inputs, &catalog, &[], &[], &policy, &inventory),
+        Err(InventoryBoundGroupingError::ResourceMembership {
+            resource,
+            membership: InventoryMembership::Retired,
+        }) if resource == source_key
+    ));
+    let recovered_input = inputs.get(1).cloned().ok_or("missing live recovery input")?;
+    let recovered = group_applications_with_inventory(
+        &[recovered_input], &catalog, &[], &[], &policy, &inventory,
+    )?;
+    assert_eq!(recovered.evaluated_resources(), &[target_key]);
+    Ok(())
+}
+
+#[test]
+fn inventory_bound_grouping_preserves_unobserved_membership() -> TestResult {
+    use inventory_assessment::snapshot::s18::{CompleteInventory, InventoryMembership};
+    use inventory_core::catalog::runtime::RuntimeCatalog;
+    use inventory_assessment::ownership::app::{
+        group_applications_with_inventory, InventoryBoundGroupingError,
+    };
+
+    let catalog_bytes = std::fs::read(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../catalog/aws-api.catalog"
+    ))?;
+    let runtime_catalog = RuntimeCatalog::from_bytes(&catalog_bytes)?;
+    let identity = SnapshotIdentity::for_catalog(Partition::Aws, &runtime_catalog);
+    let (file, _) = seal_payloads(typed_payloads_with_inventory_state(
+        runtime_catalog.source_digest(), 202, SweepCompletion::Incomplete, None,
+    )?)?;
+    let source = observation("i-source")?;
+    let target = observation("i-target")?;
+    let evidence = [
+        EndpointEvidence::unknown_context(&source),
+        EndpointEvidence::unknown_context(&target),
+    ];
+    let inventory = CompleteInventory::open(&identity, &runtime_catalog, &file, &evidence)?;
+    let unknown_key = fixture_key("i-absent")?;
+    assert_eq!(inventory.membership(&unknown_key), InventoryMembership::Unobserved);
+    let target_key = fixture_key("i-target")?;
+    let (catalog, inputs, policy) =
+        application_membership_inputs(unknown_key.clone(), target_key.clone())?;
+    assert!(matches!(
+        group_applications_with_inventory(&inputs, &catalog, &[], &[], &policy, &inventory),
+        Err(InventoryBoundGroupingError::ResourceMembership {
+            resource,
+            membership: InventoryMembership::Unobserved,
+        }) if resource == unknown_key
+    ));
+    let recovered_input = inputs.get(1).cloned().ok_or("missing live recovery input")?;
+    let recovered = group_applications_with_inventory(
+        &[recovered_input], &catalog, &[], &[], &policy, &inventory,
+    )?;
+    assert_eq!(recovered.evaluated_resources(), &[target_key]);
+    Ok(())
 }
 
 #[test]
