@@ -243,9 +243,11 @@ ZeroCounts ==
    operatorExcluded |-> 0,
    scopeMissing |-> 0,
    scopeMismatch |-> 0,
+   scopePartial |-> 0,
+   scopeFailed |-> 0,
    tagEvidenceUnobserved |-> 0,
    tagEvidenceIncomplete |-> 0]
-AddCounts(c, rs) ==
+AddCounts(c, rs, scope) ==
   [recent |-> c.recent + (IF "recent" \in rs THEN 1 ELSE 0),
    missingTimestamp |-> c.missingTimestamp + (IF "missingTimestamp" \in rs THEN 1 ELSE 0),
    allowlistedTag |-> c.allowlistedTag + (IF "allowlistedTag" \in rs THEN 1 ELSE 0),
@@ -255,12 +257,16 @@ AddCounts(c, rs) ==
    operatorExcluded |-> c.operatorExcluded + (IF "operatorExcluded" \in rs THEN 1 ELSE 0),
    scopeMissing |-> c.scopeMissing + (IF "scopeMissing" \in rs THEN 1 ELSE 0),
    scopeMismatch |-> c.scopeMismatch + (IF "scopeMismatch" \in rs THEN 1 ELSE 0),
+   scopePartial |-> c.scopePartial + (IF scope = "partial" THEN 1 ELSE 0),
+   scopeFailed |-> c.scopeFailed + (IF scope = "failed" THEN 1 ELSE 0),
    tagEvidenceUnobserved |-> c.tagEvidenceUnobserved + (IF "tagsUnobserved" \in rs THEN 1 ELSE 0),
    tagEvidenceIncomplete |-> c.tagEvidenceIncomplete + (IF "tagsPartial" \in rs THEN 1 ELSE 0)]
+CountsFor(p, r) ==
+  IF p = 11 THEN AddCounts(ZeroCounts, {"operatorExcluded"}, "none")
+  ELSE AddCounts(ZeroCounts, r.reasons, r.scope)
 ExpectedCounts(p) ==
   IF p = 0 THEN ZeroCounts
-  ELSE IF p = 11 THEN AddCounts(ZeroCounts, {"operatorExcluded"})
-  ELSE AddCounts(ZeroCounts, ResultFor(Input(p), p).reasons)
+  ELSE CountsFor(p, ResultFor(Input(p), p))
 ExpectedUnknown(p) == IF p \in {7, 9, 10, 17, 18, 19, 20} THEN 1 ELSE 0
 
 ExclusionsFor(p) ==
@@ -349,7 +355,7 @@ Step(p) ==
       /\ current' = n
       /\ previous' = committed
       /\ committed' = Publish(n)
-      /\ reasonCounts' = ExpectedCounts(p)
+      /\ reasonCounts' = CountsFor(p, n)
       /\ unknownCount' = ExpectedUnknown(p)
       /\ exclusions' = ExclusionsFor(p)
       /\ selected' = WithdrawFor(selected, Input(p).key, n)
@@ -402,6 +408,8 @@ TypeOK ==
   /\ reasonCounts.operatorExcluded \in 0..MaxReasonCount
   /\ reasonCounts.scopeMissing \in 0..MaxReasonCount
   /\ reasonCounts.scopeMismatch \in 0..MaxReasonCount
+  /\ reasonCounts.scopePartial \in 0..MaxReasonCount
+  /\ reasonCounts.scopeFailed \in 0..MaxReasonCount
   /\ reasonCounts.tagEvidenceUnobserved \in 0..MaxReasonCount
   /\ reasonCounts.tagEvidenceIncomplete \in 0..MaxReasonCount
   /\ unknownCount \in 0..MaxPhase
@@ -611,6 +619,8 @@ ResourceClassPreserved ==
     r.resource = ExpectedResource(r.inputId)
 
 UnknownAudited ==
+  /\ reasonCounts.scopePartial = (IF phase = 7 THEN 1 ELSE 0)
+  /\ reasonCounts.scopeFailed = (IF phase = 10 THEN 1 ELSE 0)
   /\ (phase = 7 =>
        /\ current.status = "Unknown" /\ current.scope = "partial"
        /\ current.resource = "none" /\ current.sourceScope = "k5"
