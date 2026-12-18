@@ -172,14 +172,22 @@ fn non_increasing_support_window_is_unknown() {
         let calendar = [milestone("1.99", "2031-04-05", Some(extended_end))];
         let version = calendar[0].version();
 
+        let release_date = Some(parsed_date("2031-04-01"));
         assert_eq!(
-            assess_eks_exposure(
+            assess_eks_exposure_with_dates(
                 &version,
-                Some(parsed_date("2031-04-01")),
+                release_date,
                 &calendar,
-                date(2031, Month::March, 1)
+                date(2031, Month::March, 1),
             ),
-            EksExposure::Unknown(EksExposureUnknownReason::InvalidSupportWindow),
+            EksExposureAssessment {
+                exposure: EksExposure::Unknown(EksExposureUnknownReason::InvalidSupportWindow),
+                dates: EksExposureDates {
+                    release_date,
+                    standard_support_end: Some(parsed_date("2031-04-05")),
+                    extended_support_end: Some(parsed_date(extended_end)),
+                },
+            },
             "extended end {extended_end} must follow the standard end"
         );
     }
