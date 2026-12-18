@@ -14,7 +14,7 @@ use inventory_assessment::snapshot::s06::{self, AuthoritySnapshot, RecordOutcome
 use inventory_assessment::snapshot::s07::FrameValidationError;
 use inventory_assessment::snapshot::snap::{SnapshotError, open};
 use inventory_assessment::snapshot::{IdentityMismatch, SnapshotIdentity};
-use inventory_core::catalog::runtime::RelationTargetMode;
+use inventory_core::catalog::runtime::{RelationTargetMode, RuntimeCatalog};
 use inventory_core::inventory::{
     AccountId, EdgeSource, EpochMillis, Kind, Observation, OperationId, Region, ResourceId,
     ResourceKey, ScopeOutcome, ServiceId as InventoryServiceId, TagCoverage, TagSource,
@@ -138,7 +138,8 @@ fn typed_payloads_for_regions(
         .u8(1)?
         .u8(0)?
         .bytes(catalog_digest)?;
-    let [&source_region, &target_region] = regions;
+    let source_region = regions[0];
+    let target_region = regions[1];
     let history = record_list(&catalog_history_payload_for_region(created_at_ms, source_region)?)?;
     let tags = TagHistory::new(
         catalog_fixture_key_in_region("i-source", source_region)?,
@@ -265,17 +266,15 @@ fn encode_scope_key(region: &str) -> TestResult<Vec<u8>> {
     Ok(scope_key)
 }
 
-fn complete_two_region_census<'a>(
-    scope_keys: &'a [Vec<u8>; 2],
-) -> TestResult<AuthoritySnapshot<'a>> {
-    let mut authority = census::complete(2, 7);
-    let sweeps = authority
+fn complete_region_census<'a>(scope_keys: &'a [Vec<u8>]) -> TestResult<AuthoritySnapshot<'a>> {
+    let complete = census::complete(2, 7);
+    let sweeps = complete
         .scopes
         .first()
         .ok_or("missing complete source census scope")?
         .sweeps
         .clone();
-    authority.scopes = scope_keys
+    let scopes = scope_keys
         .iter()
         .map(|key| s06::AuthorityScope {
             key,
@@ -284,10 +283,17 @@ fn complete_two_region_census<'a>(
             retired_members: Vec::new(),
         })
         .collect();
-    for (scope, member) in authority.retirement_members.iter_mut().enumerate() {
+    let mut retirement_members = complete.retirement_members;
+    for (ordinal, member) in retirement_members.iter_mut().enumerate() {
+        let scope = if scope_keys.len() == 1 { 0 } else { ordinal };
         member.scope = u32::try_from(scope)?;
     }
-    Ok(authority)
+    Ok(AuthoritySnapshot {
+        resource_count: complete.resource_count,
+        scopes,
+        parent_links: complete.parent_links,
+        retirement_members,
+    })
 }
 
 fn census_payloads_for_regions(
@@ -295,7 +301,8 @@ fn census_payloads_for_regions(
     regions: &[&str; 2],
     kind: &str,
 ) -> TestResult<(Vec<u8>, Vec<u8>)> {
-    let [&source_region, &target_region] = regions;
+    let source_region = regions[0];
+    let target_region = regions[1];
     let source = observation_for_key(inventory_fixture_key_in_region(
         "i-source", source_region, kind,
     )?)?;
@@ -306,19 +313,12 @@ fn census_payloads_for_regions(
         EndpointEvidence::unknown_context(&source),
         EndpointEvidence::unknown_context(&target),
     ];
-    let mut authority = census::complete(2, 7);
     let scope_keys = [encode_scope_key(source_region)?, encode_scope_key(target_region)?];
-    if source_region != target_region {
-        if source_region >= target_region {
-            return Err("two-region census requires canonical region order".into());
-        }
-        authority = complete_two_region_census(&scope_keys)?;
-    } else {
-        let [scope] = authority.scopes.as_mut_slice() else {
-            return Err("expected one native census source scope".into());
-        };
-        scope.key = &scope_keys[0];
+    if source_region != target_region && source_region >= target_region {
+        return Err("two-region census requires canonical region order".into());
     }
+    let scope_count = if source_region == target_region { 1 } else { 2 };
+    let mut authority = complete_region_census(&scope_keys[..scope_count])?;
     if let Some(resource) = retired_resource {
         let member = authority
             .retirement_members
@@ -335,6 +335,68 @@ fn census_payloads_for_regions(
         &mut minicbor::Encoder::new(&mut records),
     )?;
     Ok((authority.encode()?, records))
+}
+
+fn validate_cross_region_payload_stages(
+    identity: &SnapshotIdentity<'_>,
+    file: &[u8],
+    evidence: &[EndpointEvidence<'_>; 2],
+    resources: &[ResourceKey; 2],
+    regions: &[&str; 2],
+) -> TestResult {
+    let snapshot = inventory_assessment::snapshot::snap::open(identity, file)
+        .map_err(|error| format!("validating cross-region snapshot frames: {error:?}"))?;
+    let authority_bytes = snapshot
+        .section(SectionKind::Authority)
+        .ok_or("cross-region snapshot is missing authority section")?
+        .bytes;
+    let authority = AuthoritySnapshot::decode(authority_bytes)
+        .map_err(|error| format!("decoding cross-region authority census: {error:?}"))?;
+    let expected_scope_keys = [encode_scope_key(regions[0])?, encode_scope_key(regions[1])?];
+    for ordinal in 0..2 {
+        let row = authority
+            .retirement_members
+            .get(ordinal)
+            .ok_or("cross-region authority census is missing a resource row")?;
+        assert_eq!(row.resource, u32::try_from(ordinal)?);
+        assert_eq!(row.scope, u32::try_from(ordinal)?);
+        let scope = authority
+            .scopes
+            .get(ordinal)
+            .ok_or("cross-region authority census is missing a regional source")?;
+        assert_eq!(scope.key, expected_scope_keys[ordinal]);
+    }
+    let sources = authority
+        .retirement_members
+        .iter()
+        .map(|row| {
+            let scope = usize::try_from(row.scope)?;
+            Ok((row.resource, authority.scopes.get(scope).ok_or("invalid regional source")?.key))
+        })
+        .collect::<TestResult<Vec<_>>>()?;
+    authority
+        .validate_native(resources, &sources)
+        .map_err(|error| format!("validating cross-region native census: {error:?}"))?;
+    let directory = SectionDirectory::decode(
+        file.get(..directory_length(file)?)
+            .ok_or("cross-region directory prefix exceeds file")?,
+        u64::try_from(file.len())?,
+    )
+    .map_err(|error| format!("parsing cross-region section directory: {error:?}"))?;
+    EndpointEvidenceSet::new(evidence, &directory, file)
+        .map_err(|error| format!("validating cross-region record census: {error:?}"))?;
+    let sweep_bytes = snapshot
+        .section(SectionKind::Sweep)
+        .ok_or("cross-region snapshot is missing sweep section")?
+        .bytes;
+    let sweep = SweepSnapshot::decode(sweep_bytes)
+        .map_err(|error| format!("decoding cross-region complete sweep: {error:?}"))?;
+    assert_eq!(sweep.completion(), SweepCompletion::Complete);
+    assert_eq!(sweep.identity().mode(), SweepMode::Full);
+    for resource in resources {
+        assert!(sweep.identity().regions().contains(&resource.region));
+    }
+    Ok(())
 }
 
 fn edge_payload() -> TestResult<Vec<u8>> {
@@ -502,6 +564,7 @@ fn frames_for(
             count: match kind {
                 SectionKind::Records => records,
                 SectionKind::Sweep => u32::try_from(SweepSnapshot::decode(payload)?.coverage().len())?,
+                SectionKind::Edges => u32::try_from(ReferenceSection::decode(payload)?.entries().len())?,
                 SectionKind::Authority => u32::try_from(
                     AuthoritySnapshot::decode(payload)?.scopes.len(),
                 )?,
@@ -959,31 +1022,39 @@ fn application_grouping_rejects_similar_names_then_recovers_through_inventory() 
     let runtime_catalog = RuntimeCatalog::from_bytes(&catalog_bytes)?;
     let identity = SnapshotIdentity::for_catalog(Partition::Aws, &runtime_catalog);
     let regions = ["eu-west-1", "us-east-1"];
-    let [&source_region, &target_region] = regions.as_slice() else {
-        return Err("expected two distinct regions".into());
-    };
+    assert_ne!(regions[0], regions[1]);
     let payloads = typed_payloads_for_regions(
         runtime_catalog.source_digest(),
         200,
         &runtime_catalog,
         &regions,
-    )?;
-    let (file, _) = seal_payloads(payloads)?;
+    )
+    .map_err(|error| format!("building cross-region payloads: {error}"))?;
+    let (file, _) = seal_payloads(payloads)
+        .map_err(|error| format!("sealing cross-region payloads: {error}"))?;
     let source = catalog_observation_in_region("i-source", regions[0])?;
     let target = catalog_observation_in_region("i-target", regions[1])?;
     let evidence = [
         EndpointEvidence::unknown_context(&source),
         EndpointEvidence::unknown_context(&target),
     ];
-    let inventory = CompleteInventory::open(&identity, &runtime_catalog, &file, &evidence)?;
-    let source_key = catalog_fixture_key_in_region("i-source", source_region)?;
-    let target_key = catalog_fixture_key_in_region("i-target", target_region)?;
+    let source_key = catalog_fixture_key_in_region("i-source", regions[0])?;
+    let target_key = catalog_fixture_key_in_region("i-target", regions[1])?;
+    validate_cross_region_payload_stages(
+        &identity,
+        &file,
+        &evidence,
+        &[source_key.clone(), target_key.clone()],
+        &regions,
+    )?;
+    let inventory = CompleteInventory::open(&identity, &runtime_catalog, &file, &evidence)
+        .map_err(|error| format!("opening cross-region inventory: {error:?}"))?;
     assert_eq!(inventory.membership(&source_key), InventoryMembership::Present);
     assert_eq!(inventory.membership(&target_key), InventoryMembership::Present);
     assert_eq!(inventory.generation(), <[u8; 32]>::from(Sha256::digest(&file)));
     let (catalog, accepted_inputs, policy) =
         application_membership_inputs(source_key.clone(), target_key.clone())?;
-    let unknown = scoped_membership::catalog_instance_key("i-absent", "210987654321", target_region)?;
+    let unknown = scoped_membership::catalog_instance_key("i-absent", "210987654321", regions[1])?;
     let (_, unknown_inputs, unknown_policy) =
         application_membership_inputs(unknown.clone(), target_key.clone())?;
     assert!(matches!(
