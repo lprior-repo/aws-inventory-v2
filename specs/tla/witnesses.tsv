@@ -1116,3 +1116,8 @@ assessment_aie05/AssessmentAie05.unverified-ranking.expect-violation.cfg	12	Inva
 assessment_aie05/AssessmentAie05.verified-overlap.expect-violation.cfg	12	Invariant NotReachedVerifiedOverlap is violated.
 assessment_aie05/AssessmentAie05.failure-reverse.expect-violation.cfg	12	Invariant NotReachedAdverseReverse is violated.
 assessment_aie05/AssessmentAie05.scope-conflict-reverse.expect-violation.cfg	12	Invariant NotReachedScopeConflictReverse is violated.
+assessment_aie04/AssessmentAie04.active-suppression.expect-violation.cfg	12	Invariant NotReachedActiveSuppression is violated.
+assessment_aie04/AssessmentAie04.edge.expect-violation.cfg	12	Invariant NotReachedEdge is violated.
+assessment_aie04/AssessmentAie04.failure.expect-violation.cfg	12	Invariant NotReachedFailure is violated.
+assessment_aie04/AssessmentAie04.happy.expect-violation.cfg	12	Invariant NotReachedHappy is violated.
+assessment_aie04/AssessmentAie04.not-applicable-suppression.expect-violation.cfg	12	Invariant NotReachedNotApplicableActiveSuppression is violated.
