@@ -14,9 +14,9 @@ MaxColumns == 64
 MaxRows == 4096
 ResourceBatchAdmitted(count) == count <= MaxRows
 BoundaryCheck(count) ==
-  /\ count = MaxRows
-  /\ ResourceBatchAdmitted(count)
-  /\ ~ResourceBatchAdmitted(MaxRows + 1)
+  /\ count \in {MaxRows, MaxRows + 1}
+  /\ (count = MaxRows => ResourceBatchAdmitted(count))
+  /\ (count = MaxRows + 1 => ~ResourceBatchAdmitted(count))
 ResourceIdentity(id) ==
   [account |-> "123456789012", region |-> "us-east-1",
    kind |-> "AWS::EC2::Instance", id |-> id]
@@ -193,7 +193,7 @@ FailureBuildAndPrepare ==
   /\ UNCHANGED <<resourceCount, metadataPhase, metadataResult, metadataSuccess>>
   /\ phase' = "prepared"
 RejectOversizedBatch ==
-  /\ Scenario = "failure" /\ phase = "ready" /\ resourceCount = MaxRows + 1
+  /\ phase = "ready" /\ resourceCount = MaxRows + 1
   /\ ~ResourceBatchAdmitted(resourceCount)
   /\ candidate' = NoSchema /\ result' = ErrorResult
   /\ batch' = EmptyBatch /\ priorSuccess' = NoPlan
@@ -299,9 +299,7 @@ ResourceBatchLimit ==
 BatchAdmissionContract ==
   /\ (phase \in {"prepared", "rejected", "recovered", "emptyBuilt", "emptyPrepared"} => resourceCount = MaxRows)
   /\ (phase = "oversizedRejected" => resourceCount = MaxRows + 1)
-  /\ BoundaryCheck(MaxRows)
-  /\ (resourceCount = MaxRows => ResourceBatchAdmitted(resourceCount))
-  /\ (resourceCount = MaxRows + 1 => ~ResourceBatchAdmitted(resourceCount))
+  /\ BoundaryCheck(resourceCount)
 OversizedBatchRejected ==
   phase = "oversizedRejected" =>
     /\ resourceCount = MaxRows + 1
