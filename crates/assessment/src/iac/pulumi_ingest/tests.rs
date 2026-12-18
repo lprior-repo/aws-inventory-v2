@@ -15,7 +15,7 @@ const REPOSITORY: &str = "https://example.com/iac";
 const REVISION: &str = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
 const PATH: &str = "stacks/dev.export.json";
 const SECRET: &str = "private-secret-value";
-const EXPORT: &[u8] = br#"{"version":3,"deployment":{"resources":[{"urn":"urn:pulumi:dev::proj::aws:s3/bucket:Bucket::bucket","type":"aws:s3/bucket:Bucket","id":"bucket-1","provider":"urn:pulumi:dev::proj::Group$pulumi:providers:aws::west::provider-id","inputs":{"secret":"private-secret-value"}},{"urn":"urn:pulumi:dev::proj::Group::component","type":"Group","custom":false}]}}"#;
+const EXPORT: &[u8] = br#"{"version":3,"deployment":{"resources":[{"urn":"urn:pulumi:dev::proj::aws:s3/bucket:Bucket::bucket","type":"aws:s3/bucket:Bucket","id":"bucket-1","provider":"urn:pulumi:dev::proj::pulumi:providers:aws::west::provider-id","inputs":{"secret":"private-secret-value"}},{"urn":"urn:pulumi:dev::proj::Group::component","type":"Group","custom":false}]}}"#;
 const MALFORMED: &[u8] = br#"{"version":3,"deployment":{"resources":[{"urn":"unterminated"}]}"#;
 
 fn complete_graph() -> Result<CanonicalGraph<'static>, Box<dyn Error>> {
@@ -76,7 +76,7 @@ fn valid_export_projects_redacted_declarations_and_exact_source_associations() -
     let bucket = import.declaration(0).ok_or("missing first declaration")?;
     assert_eq!(bucket.urn().as_str(), "urn:pulumi:dev::proj::aws:s3/bucket:Bucket::bucket");
     assert_eq!(bucket.id(), Some("bucket-1"));
-    assert_eq!(bucket.provider().map(|provider| provider.as_str()), Some("urn:pulumi:dev::proj::Group$pulumi:providers:aws::west::provider-id"));
+    assert_eq!(bucket.provider().map(|provider| provider.as_str()), Some("urn:pulumi:dev::proj::pulumi:providers:aws::west::provider-id"));
     assert!(!format!("{:?}", import.export()).contains(SECRET));
 
     let mut linked = 0;
@@ -117,7 +117,7 @@ fn complete_inventory_matching_does_not_promote_unverified_edges() -> Result<(),
     })?;
     let provenance = parse_source_provenance(REPOSITORY, REVISION_TEXT, PATH, SourceKind::Pulumi)?;
     let provider = PulumiProviderReference::parse(
-        "urn:pulumi:dev::proj::Group$pulumi:providers:aws::west::provider-id",
+        "urn:pulumi:dev::proj::pulumi:providers:aws::west::provider-id",
     )?;
     let account = AccountId::parse("123456789012")?;
     let region = Region::parse("us-east-1")?;
