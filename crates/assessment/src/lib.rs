@@ -62,6 +62,8 @@ pub mod ownership {
 }
 pub mod prices {
     pub mod p01;
+    pub mod p02;
+    pub mod rate;
 }
 pub mod release {
     pub mod z01;

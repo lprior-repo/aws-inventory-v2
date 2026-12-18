@@ -13,6 +13,7 @@ resolver = "3"
 [dependencies]
 inventory-assessment = { path = ".." }
 inventory-core = { path = "../../core" }
+inventory-fleet-core = { path = "../../fleet-core" }
 libfuzzer-sys = "0.4.13"
 minicbor = { version = "2.3.1", features = ["std"] }
 serde_json = { version = "1.0.154", features = ["preserve_order"] }
@@ -57,6 +58,13 @@ bench = false
 [[bin]]
 name = "operations"
 path = "fuzz_targets/operations.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "offer"
+path = "fuzz_targets/offer.rs"
 test = false
 doc = false
 bench = false
