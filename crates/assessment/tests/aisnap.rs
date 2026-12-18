@@ -50,10 +50,26 @@ const SECTION_KINDS: [SectionKind; 7] = [
 ];
 
 pub(crate) fn fixture_key(id: &str) -> TestResult<ResourceKey> {
+    fixture_key_in_region(id, "us-east-1")
+}
+
+fn fixture_key_in_region(id: &str, region: &str) -> TestResult<ResourceKey> {
+    inventory_fixture_key_in_region(id, region, "aws::ec2::instance")
+}
+
+fn catalog_fixture_key_in_region(id: &str, region: &str) -> TestResult<ResourceKey> {
+    inventory_fixture_key_in_region(id, region, "AWS::EC2::Instance")
+}
+
+fn inventory_fixture_key_in_region(
+    id: &str,
+    region: &str,
+    kind: &str,
+) -> TestResult<ResourceKey> {
     Ok(ResourceKey {
         account: AccountId::parse("123456789012")?,
-        region: Region::parse("us-east-1")?,
-        kind: Kind::parse("aws::ec2::instance")?,
+        region: Region::parse(region)?,
+        kind: Kind::parse(kind)?,
         id: ResourceId::parse(id)?,
     })
 }
@@ -78,11 +94,23 @@ fn record_list(record: &[u8]) -> TestResult<Vec<u8>> {
 }
 
 pub(crate) fn observation(id: &str) -> TestResult<Observation> {
+    observation_in_region(id, "us-east-1")
+}
+
+fn observation_in_region(id: &str, region: &str) -> TestResult<Observation> {
+    observation_for_key(fixture_key_in_region(id, region)?)
+}
+
+fn catalog_observation_in_region(id: &str, region: &str) -> TestResult<Observation> {
+    observation_for_key(catalog_fixture_key_in_region(id, region)?)
+}
+
+fn observation_for_key(key: ResourceKey) -> TestResult<Observation> {
     let mut builder = RecordBuilder::new(4096, 32, 10)?;
     builder.begin_map(None)?;
     builder.end()?;
     Ok(Observation::new(
-        fixture_key(id)?,
+        key,
         builder.finish()?,
         &Exclusions::none(),
         None,
@@ -96,6 +124,52 @@ fn typed_payloads(catalog_digest: &[u8; 32], created_at_ms: i64) -> TestResult<V
         SweepCompletion::Complete,
         None,
     )
+}
+
+fn typed_payloads_for_regions(
+    catalog_digest: &[u8; 32],
+    created_at_ms: i64,
+    catalog: &RuntimeCatalog<'_>,
+    regions: &[&str; 2],
+) -> TestResult<Vec<Vec<u8>>> {
+    let mut identity = Vec::new();
+    minicbor::Encoder::new(&mut identity)
+        .array(3)?
+        .u8(1)?
+        .u8(0)?
+        .bytes(catalog_digest)?;
+    let [&source_region, &target_region] = regions;
+    let history = record_list(&catalog_history_payload_for_region(created_at_ms, source_region)?)?;
+    let tags = TagHistory::new(
+        catalog_fixture_key_in_region("i-source", source_region)?,
+        TagCoverage::Complete,
+        TagSource::Dedicated,
+        created_at_ms,
+        Some(created_at_ms),
+        vec![TagPair { key: "owner", value: "inventory" }],
+    )?
+    .to_bytes()?;
+    let (authority, records) = census_payloads_for_regions(
+        None,
+        regions,
+        "AWS::EC2::Instance",
+    )?;
+    let edges = ReferenceSection::new(Vec::new())?.encode_to_vec()?;
+    let scope_regions = [Region::parse(source_region)?, Region::parse(target_region)?];
+    Ok(vec![
+        identity,
+        scoped_membership::catalog_scope_sweep_bytes_for_regions(
+            created_at_ms,
+            catalog,
+            &Kind::parse("AWS::EC2::Instance")?,
+            &scope_regions,
+        )?,
+        history,
+        record_list(&tags)?,
+        edges,
+        authority,
+        records,
+    ])
 }
 
 fn typed_payloads_with_inventory_state(
@@ -126,9 +200,25 @@ fn typed_payloads_with_inventory_state(
 }
 
 fn history_payload(created_at_ms: i64) -> TestResult<Vec<u8>> {
+    history_payload_for_region(created_at_ms, "us-east-1")
+}
+
+fn history_payload_for_region(created_at_ms: i64, region: &str) -> TestResult<Vec<u8>> {
+    history_payload_for_kind(created_at_ms, region, "aws::ec2::instance")
+}
+
+fn catalog_history_payload_for_region(created_at_ms: i64, region: &str) -> TestResult<Vec<u8>> {
+    history_payload_for_kind(created_at_ms, region, "AWS::EC2::Instance")
+}
+
+fn history_payload_for_kind(
+    created_at_ms: i64,
+    region: &str,
+    kind: &str,
+) -> TestResult<Vec<u8>> {
     let mut history = Vec::new();
     ObservationHistory::new(
-        ResourceIdentity::new("123456789012", "us-east-1", "aws::ec2::instance", "i-source")?,
+        ResourceIdentity::new("123456789012", region, kind, "i-source")?,
         &[0x13; 32],
         0,
         u64::try_from(created_at_ms)?,
@@ -151,13 +241,84 @@ fn tag_payload(created_at_ms: i64) -> TestResult<Vec<u8>> {
 }
 
 fn census_payloads(retired_resource: Option<usize>) -> TestResult<(Vec<u8>, Vec<u8>)> {
-    let source = observation("i-source")?;
-    let target = observation("i-target")?;
+    census_payloads_for_regions(
+        retired_resource,
+        &["us-east-1", "us-east-1"],
+        "aws::ec2::instance",
+    )
+}
+
+fn append_scope_component(encoded: &mut Vec<u8>, value: &str) -> TestResult {
+    let length = u32::try_from(value.len())?;
+    encoded.extend_from_slice(&length.to_be_bytes());
+    encoded.extend_from_slice(value.as_bytes());
+    Ok(())
+}
+
+fn encode_scope_key(region: &str) -> TestResult<Vec<u8>> {
+    let mut scope_key = Vec::new();
+    append_scope_component(&mut scope_key, "123456789012")?;
+    append_scope_component(&mut scope_key, region)?;
+    append_scope_component(&mut scope_key, "ec2")?;
+    append_scope_component(&mut scope_key, "DescribeInstances")?;
+    scope_key.push(0);
+    Ok(scope_key)
+}
+
+fn complete_two_region_census<'a>(
+    scope_keys: &'a [Vec<u8>; 2],
+) -> TestResult<AuthoritySnapshot<'a>> {
+    let mut authority = census::complete(2, 7);
+    let sweeps = authority
+        .scopes
+        .first()
+        .ok_or("missing complete source census scope")?
+        .sweeps
+        .clone();
+    authority.scopes = scope_keys
+        .iter()
+        .map(|key| s06::AuthorityScope {
+            key,
+            sweeps: sweeps.clone(),
+            members: Vec::new(),
+            retired_members: Vec::new(),
+        })
+        .collect();
+    for (scope, member) in authority.retirement_members.iter_mut().enumerate() {
+        member.scope = u32::try_from(scope)?;
+    }
+    Ok(authority)
+}
+
+fn census_payloads_for_regions(
+    retired_resource: Option<usize>,
+    regions: &[&str; 2],
+    kind: &str,
+) -> TestResult<(Vec<u8>, Vec<u8>)> {
+    let [&source_region, &target_region] = regions;
+    let source = observation_for_key(inventory_fixture_key_in_region(
+        "i-source", source_region, kind,
+    )?)?;
+    let target = observation_for_key(inventory_fixture_key_in_region(
+        "i-target", target_region, kind,
+    )?)?;
     let entries = [
         EndpointEvidence::unknown_context(&source),
         EndpointEvidence::unknown_context(&target),
     ];
     let mut authority = census::complete(2, 7);
+    let scope_keys = [encode_scope_key(source_region)?, encode_scope_key(target_region)?];
+    if source_region != target_region {
+        if source_region >= target_region {
+            return Err("two-region census requires canonical region order".into());
+        }
+        authority = complete_two_region_census(&scope_keys)?;
+    } else {
+        let [scope] = authority.scopes.as_mut_slice() else {
+            return Err("expected one native census source scope".into());
+        };
+        scope.key = &scope_keys[0];
+    }
     if let Some(resource) = retired_resource {
         let member = authority
             .retirement_members
@@ -177,9 +338,13 @@ fn census_payloads(retired_resource: Option<usize>) -> TestResult<(Vec<u8>, Vec<
 }
 
 fn edge_payload() -> TestResult<Vec<u8>> {
+    edge_payload_for_regions(["us-east-1", "us-east-1"])
+}
+
+fn edge_payload_for_regions(regions: [&str; 2]) -> TestResult<Vec<u8>> {
     let reference = Reference::new(
         "123456789012",
-        "us-east-1",
+        regions[0],
         "aws::ec2::instance",
         RelationTargetMode::CanonicalId,
         &[],
@@ -187,11 +352,11 @@ fn edge_payload() -> TestResult<Vec<u8>> {
         &["aws::ec2::instance"],
     )?;
     let edge = ReferenceOutcome::resolved(
-        Endpoint::new("123456789012", "us-east-1", "aws::ec2::instance", "i-source")?,
+        Endpoint::new("123456789012", regions[0], "aws::ec2::instance", "i-source")?,
         "references",
         EdgeSource::ReviewedRule,
         reference,
-        Endpoint::new("123456789012", "us-east-1", "aws::ec2::instance", "i-target")?,
+        Endpoint::new("123456789012", regions[1], "aws::ec2::instance", "i-target")?,
         &["history.content_hash"],
     )?;
     Ok(ReferenceSection::new(vec![edge])?.encode_to_vec()?)
@@ -337,6 +502,9 @@ fn frames_for(
             count: match kind {
                 SectionKind::Records => records,
                 SectionKind::Sweep => u32::try_from(SweepSnapshot::decode(payload)?.coverage().len())?,
+                SectionKind::Authority => u32::try_from(
+                    AuthoritySnapshot::decode(payload)?.scopes.len(),
+                )?,
                 _ => 1,
             },
             offset,
@@ -706,6 +874,7 @@ fn assert_inventory_app_grouping_and_recovery(
         ApplicationMatch::ProvenanceBackedGroup(group) => group,
         _ => return Err("complete catalog evidence did not group inventory members".into()),
     };
+    assert_eq!(accepted.outcome().groups().len(), 1);
     assert_eq!(accepted_group.application_id().as_str(), "app:compute");
     assert_eq!(accepted_group.service_id().as_str(), "compute");
     assert_eq!(
@@ -715,6 +884,14 @@ fn assert_inventory_app_grouping_and_recovery(
             .map(|member| member.resource().clone())
             .collect::<Vec<_>>(),
         vec![source_key.clone(), target_key.clone()],
+    );
+    assert_eq!(
+        accepted_group
+            .members()
+            .iter()
+            .map(|member| member.region())
+            .collect::<Vec<_>>(),
+        vec!["eu-west-1", "us-east-1"],
     );
 
     let names_only_inputs = [
@@ -743,6 +920,30 @@ fn assert_inventory_app_grouping_and_recovery(
     )?;
     assert_eq!(recovered.generation(), accepted.generation());
     assert_eq!(recovered, accepted);
+    assert_eq!(recovered.evaluated_resources(), &[source_key.clone(), target_key.clone()]);
+    let recovered_group = recovered
+        .outcome()
+        .groups()
+        .first()
+        .ok_or("recovered cross-region application group is missing")?;
+    assert_eq!(recovered_group.application_id().as_str(), "app:compute");
+    assert_eq!(recovered_group.service_id().as_str(), "compute");
+    assert_eq!(
+        recovered_group
+            .members()
+            .iter()
+            .map(|member| member.resource().clone())
+            .collect::<Vec<_>>(),
+        vec![source_key.clone(), target_key.clone()],
+    );
+    assert_eq!(
+        recovered_group
+            .members()
+            .iter()
+            .map(|member| member.region())
+            .collect::<Vec<_>>(),
+        vec!["eu-west-1", "us-east-1"],
+    );
     Ok(())
 }
 
@@ -757,22 +958,32 @@ fn application_grouping_rejects_similar_names_then_recovers_through_inventory() 
     ))?;
     let runtime_catalog = RuntimeCatalog::from_bytes(&catalog_bytes)?;
     let identity = SnapshotIdentity::for_catalog(Partition::Aws, &runtime_catalog);
-    let (file, _) = snapshot_fixture(runtime_catalog.source_digest(), 200)?;
-    let source = observation("i-source")?;
-    let target = observation("i-target")?;
+    let regions = ["eu-west-1", "us-east-1"];
+    let [&source_region, &target_region] = regions.as_slice() else {
+        return Err("expected two distinct regions".into());
+    };
+    let payloads = typed_payloads_for_regions(
+        runtime_catalog.source_digest(),
+        200,
+        &runtime_catalog,
+        &regions,
+    )?;
+    let (file, _) = seal_payloads(payloads)?;
+    let source = catalog_observation_in_region("i-source", regions[0])?;
+    let target = catalog_observation_in_region("i-target", regions[1])?;
     let evidence = [
         EndpointEvidence::unknown_context(&source),
         EndpointEvidence::unknown_context(&target),
     ];
     let inventory = CompleteInventory::open(&identity, &runtime_catalog, &file, &evidence)?;
-    let source_key = fixture_key("i-source")?;
-    let target_key = fixture_key("i-target")?;
+    let source_key = catalog_fixture_key_in_region("i-source", source_region)?;
+    let target_key = catalog_fixture_key_in_region("i-target", target_region)?;
     assert_eq!(inventory.membership(&source_key), InventoryMembership::Present);
     assert_eq!(inventory.membership(&target_key), InventoryMembership::Present);
     assert_eq!(inventory.generation(), <[u8; 32]>::from(Sha256::digest(&file)));
     let (catalog, accepted_inputs, policy) =
         application_membership_inputs(source_key.clone(), target_key.clone())?;
-    let unknown = scoped_membership::catalog_instance_key("i-absent", "123456789012", "us-east-1")?;
+    let unknown = scoped_membership::catalog_instance_key("i-absent", "210987654321", target_region)?;
     let (_, unknown_inputs, unknown_policy) =
         application_membership_inputs(unknown.clone(), target_key.clone())?;
     assert!(matches!(

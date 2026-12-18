@@ -7,6 +7,65 @@ pub(crate) fn catalog_scope_sweep_bytes(
     catalog: &RuntimeCatalog<'_>,
     kind: &Kind,
 ) -> TestResult<Vec<u8>> {
+    let regions = [Region::parse("us-east-1")?];
+    catalog_scope_sweep_bytes_for_regions(end, catalog, kind, &regions)
+}
+
+pub(crate) fn catalog_scope_sweep_bytes_for_regions(
+    end: i64,
+    catalog: &RuntimeCatalog<'_>,
+    kind: &Kind,
+    regions: &[Region],
+) -> TestResult<Vec<u8>> {
+    let sources = catalog_enumeration_sources(catalog, kind)?;
+    let mut services = sources.iter().map(|source| source.0.clone()).collect::<Vec<_>>();
+    services.sort_unstable();
+    services.dedup();
+    let mut operations = sources.iter().map(|source| source.1.clone()).collect::<Vec<_>>();
+    operations.sort_unstable();
+    operations.dedup();
+    let regions = canonical_regions(regions)?;
+    let scope_count = regions
+        .len()
+        .checked_mul(services.len())
+        .and_then(|count| count.checked_mul(operations.len()))
+        .filter(|count| *count <= inventory_assessment::snapshot::s02::MAX_SWEEP_COVERAGE)
+        .ok_or("catalog sweep exceeds the bounded coverage fixture")?;
+    let account = AccountId::parse("123456789012")?;
+    let mut coverage = Vec::new();
+    coverage.try_reserve_exact(scope_count)?;
+    for region in &regions {
+        for service in &services {
+            for operation in &operations {
+                coverage.push(ScopeCoverage::new(
+                    account.clone(),
+                    region.clone(),
+                    service.clone(),
+                    operation.clone(),
+                    ScopeOutcome::Complete,
+                ));
+            }
+        }
+    }
+    let identity = SweepIdentity::new(SweepIdentityInput {
+        partition: Partition::Aws,
+        accounts: vec![account],
+        regions,
+        services,
+        operations,
+        mode: SweepMode::Full,
+        started_at: EpochMillis::new(0)?,
+        finished_at: EpochMillis::new(end)?,
+        completion: SweepCompletion::Complete,
+        sweep_id: ResourceId::parse("miss2")?,
+    })?;
+    Ok(SweepSnapshot::new(identity, coverage)?.to_bytes()?)
+}
+
+fn catalog_enumeration_sources(
+    catalog: &RuntimeCatalog<'_>,
+    kind: &Kind,
+) -> TestResult<Vec<(InventoryServiceId, OperationId)>> {
     use inventory_core::catalog::runtime::{Emission, PlanPurpose, PlanScope};
 
     let mut sources = Vec::new();
@@ -33,45 +92,19 @@ pub(crate) fn catalog_scope_sweep_bytes(
     if sources.is_empty() {
         return Err("catalog has no supported enumerator for requested kind".into());
     }
-    let mut services = sources.iter().map(|source| source.0.clone()).collect::<Vec<_>>();
-    services.sort_unstable();
-    services.dedup();
-    let mut operations = sources.iter().map(|source| source.1.clone()).collect::<Vec<_>>();
-    operations.sort_unstable();
-    operations.dedup();
-    let scope_count = services
-        .len()
-        .checked_mul(operations.len())
-        .filter(|count| *count <= inventory_assessment::snapshot::s02::MAX_SWEEP_COVERAGE)
-        .ok_or("catalog sweep exceeds the bounded coverage fixture")?;
-    let account = AccountId::parse("123456789012")?;
-    let region = Region::parse("us-east-1")?;
-    let mut coverage = Vec::new();
-    coverage.try_reserve_exact(scope_count)?;
-    for service in &services {
-        for operation in &operations {
-            coverage.push(ScopeCoverage::new(
-                account.clone(),
-                region.clone(),
-                service.clone(),
-                operation.clone(),
-                ScopeOutcome::Complete,
-            ));
-        }
+    Ok(sources)
+}
+
+fn canonical_regions(regions: &[Region]) -> TestResult<Vec<Region>> {
+    if regions.is_empty()
+        || regions.len() > inventory_assessment::snapshot::s02::MAX_SWEEP_REGIONS
+    {
+        return Err("catalog sweep region fixture is empty or exceeds its bound".into());
     }
-    let identity = SweepIdentity::new(SweepIdentityInput {
-        partition: Partition::Aws,
-        accounts: vec![account],
-        regions: vec![region],
-        services,
-        operations,
-        mode: SweepMode::Full,
-        started_at: EpochMillis::new(0)?,
-        finished_at: EpochMillis::new(end)?,
-        completion: SweepCompletion::Complete,
-        sweep_id: ResourceId::parse("miss2")?,
-    })?;
-    Ok(SweepSnapshot::new(identity, coverage)?.to_bytes()?)
+    let mut canonical = regions.to_vec();
+    canonical.sort_unstable();
+    canonical.dedup();
+    Ok(canonical)
 }
 
 pub(crate) fn catalog_instance_key(
