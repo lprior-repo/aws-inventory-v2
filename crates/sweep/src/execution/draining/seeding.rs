@@ -85,15 +85,17 @@ fn enumeration_work(
     let cooling = context.bootstrap.executor.cooling_buckets()?;
     let aws_endpoint = context.bootstrap.config.endpoint.is_none();
     let mut hosts = std::collections::BTreeSet::new();
-    let (mut work, priorities) = plan_enumerations(
-        context.bootstrap.catalog,
-        &context.account,
-        context.bootstrap.home,
-        sweep,
-        regions,
-        &context.consumers,
-        standalone,
-        &cooling,
+    let mut plan = plan_enumerations(
+        RootPlanningInput {
+            catalog: context.bootstrap.catalog,
+            account: &context.account,
+            home: context.bootstrap.home,
+            sweep,
+            regions,
+            consumers: &context.consumers,
+            standalone,
+            cooling: &cooling,
+        },
         |plan, start, work| {
             prepare_roots(
                 context,
@@ -105,9 +107,13 @@ fn enumeration_work(
             )
         },
     )?;
-    let leads = prioritize_roots(&mut work, priorities, context.page_slots.is_none())?;
+    let leads = prioritize_roots(
+        &mut plan.work,
+        plan.priorities,
+        context.page_slots.is_none(),
+    )?;
     context.lead_roots.get_or_init(|| leads);
-    Ok((work, hosts))
+    Ok((plan.work, hosts))
 }
 
 fn prepare_roots<C: CredentialSource, S: InventoryStore>(
@@ -140,38 +146,63 @@ fn prepare_roots<C: CredentialSource, S: InventoryStore>(
     }
     Ok(())
 }
-pub(in crate::execution) fn plan_enumerations<'catalog>(
-    catalog: &RuntimeCatalog<'catalog>,
-    account: &AccountId,
-    home: &RegionId,
-    sweep: &SweepId,
-    regions: &[Region],
-    consumers: &page::consumer_index::ConsumerIndex<'_, '_>,
+pub(in crate::execution) struct RootPlanningInput<'plan, 'catalog, 'index> {
+    catalog: &'plan RuntimeCatalog<'catalog>,
+    account: &'plan AccountId,
+    home: &'plan RegionId,
+    sweep: &'plan SweepId,
+    regions: &'plan [Region],
+    consumers: &'plan page::consumer_index::ConsumerIndex<'index, 'catalog>,
     standalone: bool,
-    cooling: &std::collections::HashSet<String>,
+    cooling: &'plan std::collections::HashSet<String>,
+}
+
+pub(in crate::execution) struct RootPlan {
+    work: Vec<WorkSpec>,
+    priorities: Vec<PriorityCandidate>,
+}
+
+#[derive(Clone, Copy, Eq, Ord, PartialEq, PartialOrd)]
+struct PriorityCandidate {
+    cost: std::cmp::Reverse<u64>,
+    root_index: usize,
+}
+
+pub(in crate::execution) fn plan_enumerations<'catalog>(
+    input: RootPlanningInput<'_, 'catalog, '_>,
     mut prepare: impl FnMut(&CallablePlan<'catalog>, usize, &mut [WorkSpec]) -> Result<(), SweepError>,
-) -> Result<(Vec<WorkSpec>, Vec<(std::cmp::Reverse<u64>, usize)>), SweepError> {
-    let mut work = Vec::new();
-    let mut priorities = Vec::new();
-    for plan in catalog
+) -> Result<RootPlan, SweepError> {
+    let mut planned = RootPlan {
+        work: Vec::new(),
+        priorities: Vec::new(),
+    };
+    for plan in input
+        .catalog
         .plans()
         .iter()
         .filter(|plan| matches!(plan.purpose(), PlanPurpose::Enumeration))
     {
-        let start = work.len();
-        append_plan_work(account, home, sweep, plan, regions, &mut work)?;
-        prepare(plan, start, &mut work)?;
+        let start = planned.work.len();
+        append_plan_work(
+            input.account,
+            input.home,
+            input.sweep,
+            plan,
+            input.regions,
+            &mut planned.work,
+        )?;
+        prepare(plan, start, &mut planned.work)?;
         append_priority_candidates(
             plan,
             start,
-            &work,
-            consumers,
-            standalone,
-            cooling,
-            &mut priorities,
+            &planned.work,
+            input.consumers,
+            input.standalone,
+            input.cooling,
+            &mut planned.priorities,
         )?;
     }
-    Ok((work, priorities))
+    Ok(planned)
 }
 
 fn mark_work_availability(work: &mut WorkSpec, plan: &CallablePlan<'_>) -> Result<(), SweepError> {
@@ -256,7 +287,7 @@ fn append_priority_candidates(
     index: &page::consumer_index::ConsumerIndex<'_, '_>,
     standalone: bool,
     cooling: &std::collections::HashSet<String>,
-    priorities: &mut Vec<(std::cmp::Reverse<u64>, usize)>,
+    priorities: &mut Vec<PriorityCandidate>,
 ) -> Result<(), SweepError> {
     priorities.try_reserve(work.len().saturating_sub(start))?;
     for (ordinal, root) in work.iter().enumerate().skip(start) {
@@ -265,7 +296,10 @@ fn append_priority_candidates(
         }
         let cost = priority_root(plan, root.scope(), index, standalone, cooling);
         if cost != 0 {
-            priorities.push((std::cmp::Reverse(cost), ordinal));
+            priorities.push(PriorityCandidate {
+                cost: std::cmp::Reverse(cost),
+                root_index: ordinal,
+            });
         }
     }
     Ok(())
@@ -273,7 +307,7 @@ fn append_priority_candidates(
 
 pub(in crate::execution) fn prioritize_roots(
     work: &mut [WorkSpec],
-    mut priorities: Vec<(std::cmp::Reverse<u64>, usize)>,
+    mut priorities: Vec<PriorityCandidate>,
     dispatch_leads: bool,
 ) -> Result<std::collections::HashSet<ScopeKey>, SweepError> {
     if priorities.len() > scheduler::MAX_CLAIM {
@@ -284,8 +318,8 @@ pub(in crate::execution) fn prioritize_roots(
     if dispatch_leads {
         leads.try_reserve(priorities.len())?;
     }
-    for (_, index) in priorities {
-        let root = work.get_mut(index).ok_or(SweepError::Operation(
+    for candidate in priorities.drain(..) {
+        let root = work.get_mut(candidate.root_index).ok_or(SweepError::Operation(
             "priority root index exceeds planned work",
         ))?;
         root.prioritize_cold_start();

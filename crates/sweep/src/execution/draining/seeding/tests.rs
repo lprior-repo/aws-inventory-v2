@@ -30,24 +30,31 @@ fn plan_roots(
     let sweep = SweepId::new("planned-roots".to_owned())?;
     let index = page::consumer_index::ConsumerIndex::build(catalog)?;
     let cooling = std::collections::HashSet::new();
-    let (mut work, priorities) = plan_enumerations(
-        catalog,
-        &account,
-        &home,
-        &sweep,
-        regions,
-        &index,
-        page_slots.is_none_or(|slots| slots.standalone),
-        &cooling,
+    let mut plan = plan_enumerations(
+        RootPlanningInput {
+            catalog,
+            account: &account,
+            home: &home,
+            sweep: &sweep,
+            regions,
+            consumers: &index,
+            standalone: page_slots.is_none_or(|slots| slots.standalone),
+            cooling: &cooling,
+        },
         |_, _, _| Ok(()),
     )?;
-    let hinted = priorities
+    let hinted = plan
+        .priorities
         .iter()
-        .map(|(_, index)| work.get(*index).map(|root| root.scope().clone()))
+        .map(|candidate| {
+            plan.work
+                .get(candidate.root_index)
+                .map(|root| root.scope().clone())
+        })
         .collect::<Option<std::collections::HashSet<_>>>()
         .ok_or("priority index outside planned roots")?;
-    prioritize_roots(&mut work, priorities, page_slots.is_none())?;
-    Ok(work
+    prioritize_roots(&mut plan.work, plan.priorities, page_slots.is_none())?;
+    Ok(plan.work
         .into_iter()
         .map(|root| {
             let is_hint = hinted.contains(root.scope());
