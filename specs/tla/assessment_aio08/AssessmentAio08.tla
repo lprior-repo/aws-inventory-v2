@@ -33,6 +33,7 @@ NoResult == [state |-> "no-result",
              standardEnd |-> Unverified,
              extendedEnd |-> Unverified]
 NoCalendar == "no-calendar-entry"
+NoCalendarDates == [standardEnd |-> NoCalendar, extendedEnd |-> NoCalendar]
 NoExtension == "no-extended-support-end"
 NoUnknownReason == "none"
 VersionNotInCalendarReason == "version-not-in-calendar"
@@ -64,7 +65,7 @@ CalendarEntry(version) ==
          THEN [standardEnd |-> StandardBoundary, extendedEnd |-> NoExtension]
          ELSE IF version = InvalidWindowVersion
               THEN [standardEnd |-> StandardBoundary, extendedEnd |-> StandardBoundary]
-              ELSE NoCalendar
+              ELSE NoCalendarDates
 
 ExpectedReason(version, day, calendarSize, matchCount, releaseDate) ==
     IF calendarSize > CalendarLimit
@@ -100,22 +101,19 @@ ExpectedState(version, day, calendarSize, matchCount, releaseDate) ==
                    THEN "extended-support"
                    ELSE "end-of-support"
 
-ExpectedStandardEnd(version, day, calendarSize, matchCount, releaseDate) ==
-    IF ExpectedState(version, day, calendarSize, matchCount, releaseDate) = "unknown"
-    THEN Unverified
-    ELSE StandardBoundary
+ExpectedStandardEnd(version, calendarSize, matchCount) ==
+    IF calendarSize <= CalendarLimit /\ matchCount = 1
+    THEN CalendarEntry(version).standardEnd
+    ELSE NoCalendar
 
-ExpectedExtendedEnd(version, day, calendarSize, matchCount, releaseDate) ==
-    IF ExpectedState(version, day, calendarSize, matchCount, releaseDate) = "unknown"
-    THEN Unverified
-    ELSE IF ExpectedState(version, day, calendarSize, matchCount, releaseDate)
-              \in {"extended-support", "end-of-support"}
-         THEN ExtendedBoundary
-         ELSE NoExtension
+ExpectedExtendedEnd(version, calendarSize, matchCount) ==
+    IF calendarSize <= CalendarLimit /\ matchCount = 1
+    THEN CalendarEntry(version).extendedEnd
+    ELSE NoCalendar
+
 
 ResultFor(version, day, calendarSize, matchCount, releaseDate) ==
-    LET entry == CalendarEntry(version)
-        reason == ExpectedReason(version, day, calendarSize, matchCount, releaseDate)
+    LET reason == ExpectedReason(version, day, calendarSize, matchCount, releaseDate)
         status == ExpectedState(version, day, calendarSize, matchCount, releaseDate)
     IN [state |-> status,
         reason |-> reason,
@@ -123,11 +121,8 @@ ResultFor(version, day, calendarSize, matchCount, releaseDate) ==
         version |-> version,
         assessedAt |-> day,
         releaseDate |-> releaseDate,
-        standardEnd |-> IF status = "unknown" THEN Unverified ELSE entry.standardEnd,
-        extendedEnd |-> IF status = "unknown"
-                         THEN Unverified
-                         ELSE IF status \in {"extended-support", "end-of-support"}
-                              THEN entry.extendedEnd ELSE NoExtension]
+        standardEnd |-> ExpectedStandardEnd(version, calendarSize, matchCount),
+        extendedEnd |-> ExpectedExtendedEnd(version, calendarSize, matchCount)]
 
 VARIABLES phase, requestNo, requestCluster, requestVersion, assessmentDate,
           requestCalendarSize, requestMatchCount, requestReleaseDate,
@@ -283,7 +278,7 @@ Evaluate ==
                     /\ evaluatedResult.state = "standard-support"
                     /\ evaluatedResult.assessedAt = BeforeStandard
                     /\ evaluatedResult.standardEnd = StandardBoundary
-                    /\ evaluatedResult.extendedEnd = NoExtension
+                    /\ evaluatedResult.extendedEnd = ExtendedBoundary
                  THEN 1 ELSE 0),
              failure |-> witnessCounts.failure +
                 (IF Scenario = "failure" /\ requestNo = 2
@@ -366,8 +361,8 @@ PublishedResultType ==
      version : Versions,
      assessedAt : DateValues,
      releaseDate : DateValues \cup {NoReleaseDate},
-     standardEnd : DateValues \cup {Unverified},
-     extendedEnd : DateValues \cup {Unverified, NoExtension}]
+     standardEnd : DateValues \cup {Unverified, NoCalendar},
+     extendedEnd : DateValues \cup {Unverified, NoExtension, NoCalendar}]
 
 TypeOK ==
     /\ phase \in {"ready", "pending", "published"}
@@ -411,12 +406,10 @@ SupportClassificationSound ==
         /\ result.reason = ExpectedReason(requestVersion, assessmentDate,
                                            requestCalendarSize, requestMatchCount,
                                            requestReleaseDate)
-        /\ result.standardEnd = ExpectedStandardEnd(requestVersion, assessmentDate,
-                                                      requestCalendarSize, requestMatchCount,
-                                                      requestReleaseDate)
-        /\ result.extendedEnd = ExpectedExtendedEnd(requestVersion, assessmentDate,
-                                                     requestCalendarSize, requestMatchCount,
-                                                     requestReleaseDate)
+        /\ result.standardEnd = ExpectedStandardEnd(requestVersion,
+                                                      requestCalendarSize, requestMatchCount)
+        /\ result.extendedEnd = ExpectedExtendedEnd(requestVersion,
+                                                     requestCalendarSize, requestMatchCount)
 
 HappyResultEvidence ==
     Scenario = "happy" /\ phase = "published" =>
@@ -428,25 +421,27 @@ HappyResultEvidence ==
         /\ result.version = ExtendedVersion
         /\ result.assessedAt = BeforeStandard
         /\ result.standardEnd = StandardBoundary
-        /\ result.extendedEnd = NoExtension
+        /\ result.extendedEnd = ExtendedBoundary
 
 KnownMilestoneDatesRetained ==
-    phase = "published" /\ result.state # "unknown" =>
-        /\ result.standardEnd = StandardBoundary
-        /\ result.extendedEnd = IF result.state \in {"extended-support", "end-of-support"}
-                                 THEN ExtendedBoundary ELSE NoExtension
+    phase = "published" /\ requestCalendarSize <= CalendarLimit
+        /\ requestMatchCount = 1 =>
+        /\ result.standardEnd = CalendarEntry(requestVersion).standardEnd
+        /\ result.extendedEnd = CalendarEntry(requestVersion).extendedEnd
 
 UnknownResultsWithholdDates ==
     phase = "published" /\ result.state = "unknown" =>
-        /\ result.standardEnd = Unverified
-        /\ result.extendedEnd = Unverified
+        /\ result.standardEnd = ExpectedStandardEnd(requestVersion,
+                                                      requestCalendarSize, requestMatchCount)
+        /\ result.extendedEnd = ExpectedExtendedEnd(requestVersion,
+                                                     requestCalendarSize, requestMatchCount)
 
 UnknownCalendarIsNotSupported ==
     phase = "published" /\ requestVersion = UnknownVersion =>
         /\ result.state = "unknown"
         /\ result.reason = VersionNotInCalendarReason
-        /\ result.standardEnd = Unverified
-        /\ result.extendedEnd = Unverified
+        /\ result.standardEnd = NoCalendar
+        /\ result.extendedEnd = NoCalendar
 
 InvalidSupportWindowIsUnknown ==
     Scenario = "invalid" /\ phase = "published" /\ requestNo = 2 =>
@@ -454,8 +449,8 @@ InvalidSupportWindowIsUnknown ==
         /\ requestVersion = InvalidWindowVersion
         /\ result.state = "unknown"
         /\ result.reason = InvalidSupportWindowReason
-        /\ result.standardEnd = Unverified
-        /\ result.extendedEnd = Unverified
+        /\ result.standardEnd = StandardBoundary
+        /\ result.extendedEnd = StandardBoundary
 
 OversizedCalendarIsUnknown ==
     Scenario = "oversize" /\ phase = "published" /\ requestNo = 2 =>
@@ -464,8 +459,8 @@ OversizedCalendarIsUnknown ==
         /\ requestMatchCount = 1
         /\ result.state = "unknown"
         /\ result.reason = CalendarLimitExceededReason
-        /\ result.standardEnd = Unverified
-        /\ result.extendedEnd = Unverified
+        /\ result.standardEnd = NoCalendar
+        /\ result.extendedEnd = NoCalendar
 
 AmbiguousCalendarIsUnknown ==
     Scenario = "ambiguous" /\ phase = "published" /\ requestNo = 2 =>
@@ -474,8 +469,8 @@ AmbiguousCalendarIsUnknown ==
         /\ requestMatchCount = 2
         /\ result.state = "unknown"
         /\ result.reason = AmbiguousCalendarVersionReason
-        /\ result.standardEnd = Unverified
-        /\ result.extendedEnd = Unverified
+        /\ result.standardEnd = NoCalendar
+        /\ result.extendedEnd = NoCalendar
 
 IncompleteSupportCalendarIsUnknown ==
     Scenario = "incomplete" /\ phase = "published" /\ requestNo = 2 =>
@@ -484,8 +479,8 @@ IncompleteSupportCalendarIsUnknown ==
         /\ assessmentDate = ExtendedBoundary
         /\ result.state = "unknown"
         /\ result.reason = IncompleteSupportCalendarReason
-        /\ result.standardEnd = Unverified
-        /\ result.extendedEnd = Unverified
+        /\ result.standardEnd = StandardBoundary
+        /\ result.extendedEnd = NoExtension
 
 ReleaseDateUnavailableIsUnknown ==
     Scenario = "release-unavailable" /\ phase = "published" /\ requestNo = 2 =>
@@ -493,8 +488,8 @@ ReleaseDateUnavailableIsUnknown ==
         /\ requestReleaseDate = NoReleaseDate
         /\ result.state = "unknown"
         /\ result.reason = ReleaseDateUnavailableReason
-        /\ result.standardEnd = Unverified
-        /\ result.extendedEnd = Unverified
+        /\ result.standardEnd = StandardBoundary
+        /\ result.extendedEnd = ExtendedBoundary
 
 ReleaseAfterStandardIsUnknown ==
     Scenario = "release-after-standard" /\ phase = "published" /\ requestNo = 2 =>
@@ -502,8 +497,8 @@ ReleaseAfterStandardIsUnknown ==
         /\ requestReleaseDate = AfterStandard
         /\ result.state = "unknown"
         /\ result.reason = InvalidSupportWindowReason
-        /\ result.standardEnd = Unverified
-        /\ result.extendedEnd = Unverified
+        /\ result.standardEnd = StandardBoundary
+        /\ result.extendedEnd = ExtendedBoundary
 
 BeforeReleaseIsUnknown ==
     Scenario = "before-release" /\ phase = "published" /\ requestNo = 2 =>
@@ -512,8 +507,8 @@ BeforeReleaseIsUnknown ==
         /\ requestReleaseDate = ReleaseDate
         /\ result.state = "unknown"
         /\ result.reason = VersionNotYetReleasedReason
-        /\ result.standardEnd = Unverified
-        /\ result.extendedEnd = Unverified
+        /\ result.standardEnd = StandardBoundary
+        /\ result.extendedEnd = ExtendedBoundary
 
 ReleaseDateBoundaryIsStandardSupport ==
     Scenario = "release-boundary" /\ phase = "published" /\ requestNo = 2 =>
@@ -533,8 +528,8 @@ FailureAfterRepeatedSuccess ==
         /\ result.state = "unknown"
         /\ result.reason = VersionNotInCalendarReason
         /\ result.version = UnknownVersion
-        /\ result.standardEnd = Unverified
-        /\ result.extendedEnd = Unverified
+        /\ result.standardEnd = NoCalendar
+        /\ result.extendedEnd = NoCalendar
 
 FailureRecovered ==
     Scenario = "failure" /\ requestNo = 3 /\ phase = "published" =>
@@ -545,7 +540,7 @@ FailureRecovered ==
         /\ result.state = "standard-support"
         /\ result.assessedAt = StandardBoundary
         /\ result.standardEnd = StandardBoundary
-        /\ result.extendedEnd = NoExtension
+        /\ result.extendedEnd = ExtendedBoundary
 
 ExactMilestoneBoundaries ==
     Scenario = "edge" /\ phase = "published" =>
@@ -554,7 +549,7 @@ ExactMilestoneBoundaries ==
              /\ assessmentDate = StandardBoundary
              /\ result.state = "standard-support"
              /\ result.standardEnd = StandardBoundary
-             /\ result.extendedEnd = NoExtension
+             /\ result.extendedEnd = ExtendedBoundary
         ELSE /\ requestNo = 2
              /\ witnessCounts.edge = 2
              /\ assessmentDate = ExtendedBoundary

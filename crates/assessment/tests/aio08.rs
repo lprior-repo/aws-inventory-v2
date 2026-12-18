@@ -213,6 +213,42 @@ fn standard_only_calendar_becomes_unknown_after_standard_support_ends() {
 }
 
 #[test]
+fn milestone_dates_require_a_unique_match_but_not_a_release_date() {
+    let first = milestone("1.99", "2031-04-05", Some("2031-10-05"));
+    let other = milestone("1.98", "2032-04-05", None);
+    let duplicate = milestone("1.99", "2032-04-05", None);
+    let version = first.version();
+    let assessed = date(2031, Month::April, 5);
+    let release = Some(parsed_date("2031-04-01"));
+    let mut calendar = [first, other, duplicate];
+    assert_eq!(
+        assess_eks_exposure_with_dates(&version, None, &calendar[..2], assessed),
+        EksExposureAssessment {
+            exposure: EksExposure::Unknown(EksExposureUnknownReason::ReleaseDateUnavailable),
+            dates: EksExposureDates {
+                release_date: None,
+                standard_support_end: Some(assessed),
+                extended_support_end: Some(date(2031, Month::October, 5)),
+            },
+        }
+    );
+    for _ in 0..2 {
+        calendar.reverse();
+        assert_eq!(
+            assess_eks_exposure_with_dates(&version, release, &calendar, assessed),
+            EksExposureAssessment {
+                exposure: EksExposure::Unknown(EksExposureUnknownReason::AmbiguousCalendarVersion),
+                dates: EksExposureDates {
+                    release_date: release,
+                    standard_support_end: None,
+                    extended_support_end: None,
+                },
+            }
+        );
+    }
+}
+
+#[test]
 fn valid_unknown_and_replayed_inputs_have_independent_results() {
     let calendar = [milestone("1.99", "2031-04-05", Some("2031-10-05"))];
     let listed_version = calendar[0].version();
