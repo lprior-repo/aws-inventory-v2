@@ -264,6 +264,12 @@ impl<'a, T> BorrowedRows<'a, T> {
                 assert(vstd::std_specs::slice::compare_le(compare, refs[i], refs[j]));
                 assert(keys[i] == projected_identity(result.project, refs[i]));
                 assert(keys[j] == projected_identity(result.project, refs[j]));
+                identity_less_total(keys[i], keys[j]);
+                if identity_less(keys[j], keys[i]) {
+                    assert(identity_order_matches(std::cmp::Ordering::Greater, keys[i], keys[j]));
+                    assert(call_ensures(compare, (&refs[i], &refs[j]), std::cmp::Ordering::Greater));
+                    assert(false);
+                }
             }
             assert(nondecreasing(keys));
         }
@@ -1089,6 +1095,7 @@ checked_rows! {
             nodes@ == borrowed_refs(candidates.rows),
             project == candidates.project,
             ordered_prefix(node_identities(nodes@, project), left as int),
+            nondecreasing(node_identities(nodes@, project)),
             functional_projection(project),
         decreases nodes@.len() - left,
     ],
@@ -1131,11 +1138,12 @@ checked_rows! {
                     assert(ordered_prefix(keys, right as int));
                 }
                 IdentityOrder::Equal => {
-                    if nondecreasing(keys) {
-                        duplicate_is_first(keys, left as int);
-                    }
-                    assert(exists|i: int| 0 <= i && i + 1 < nodes@.len() && i + 1 < keys.len()
-                        && previous == nodes@[i] && #[trigger] keys[i] == keys[i + 1]
+                    duplicate_is_first(keys, left as int);
+                    let input = borrowed_refs(candidate_rows(candidates));
+                    assert(input == nodes@);
+                    assert(keys == node_identities(input, candidate_project(candidates)));
+                    assert(exists|i: int| 0 <= i && i + 1 < input.len() && i + 1 < keys.len()
+                        && previous == input[i] && #[trigger] keys[i] == keys[i + 1]
                         && ordered_prefix(keys, i)
                         && (nondecreasing(keys) ==> first_duplicate(keys, i)));
                 }
@@ -1147,15 +1155,9 @@ checked_rows! {
                             identity_transitive(keys[left as int], keys[right as int], keys[left as int]);
                         }
                     }
-                    assert(!nondecreasing(keys)) by {
-                        if nondecreasing(keys) {
-                            assert(keys[left as int] == keys[right as int]
-                                || identity_less(keys[left as int], keys[right as int]));
-                        }
-                    }
-                    assert(exists|i: int| 0 <= i && i + 1 < nodes@.len() && i + 1 < keys.len()
-                        && identity_less(keys[i + 1], #[trigger] keys[i])
-                        && keys[i] != keys[i + 1] && !identity_less(keys[i], keys[i + 1]));
+                    assert(keys[left as int] == keys[right as int]
+                        || identity_less(keys[left as int], keys[right as int]));
+                    assert(false);
                 }
             }
         }
