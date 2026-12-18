@@ -6,9 +6,11 @@ pub mod cloud;
 pub use cloud::*;
 
 pub mod evidence {
+    pub mod e01;
     pub mod e02;
     pub mod e04;
     pub mod e05;
+    pub mod e06;
     pub mod edge;
     pub mod estate;
     pub mod fact;
