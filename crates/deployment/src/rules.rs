@@ -55,6 +55,7 @@ impl Engine {
 pub(crate) enum Rule {
     Always(Deployment),
     NetworkInterface,
+    Vpc,
     /// A boolean field decides; a missing field leaves the record unclassified.
     Flag {
         field: &'static str,
@@ -118,7 +119,8 @@ pub(crate) fn rule(kind: &str) -> Option<Rule> {
             terminal: &["terminated"],
             owner_path: None,
         },
-        "AWS::EC2::VPC" | "AWS::EC2::NetworkAcl" => Rule::Flag {
+        "AWS::EC2::VPC" => Rule::Vpc,
+        "AWS::EC2::NetworkAcl" => Rule::Flag {
             field: "IsDefault",
             when_true: Excluded,
             when_false: Deployed,

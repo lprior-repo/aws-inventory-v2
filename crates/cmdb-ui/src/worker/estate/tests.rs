@@ -7,7 +7,11 @@ use crate::worker::tests::real::fixtures::node as fixture_node;
 use crate::worker::tests::real::fixtures::{
     ACCOUNT, Fixture, KIND, REGION, TestResult, edge, everything_deployed, root,
 };
-use inventory_core::record::RecordError;
+use inventory_assessment::evidence::estate::{EstateClassifier, EstateDisposition, EstateReason};
+use inventory_core::catalog::Catalog;
+use inventory_core::record::{FieldId, Key, Record, Value};
+use inventory_deployment::Stored;
+use std::collections::BTreeMap;
 use inventory_read::model::{ResourceTag, TagFilter};
 
 fn row(account: &str, region: &str, kind: &str, id: &str, name: &str) -> Row {
@@ -196,57 +200,114 @@ fn given_more_than_a_page_when_paging_then_every_matching_row_arrives_once_in_or
     assert_eq!(seen, expected);
 }
 
-fn tallyed(result: Option<Deployment>, id: &str) -> Deployed {
-    let mut pass = Deployed::default();
-    let mut invalid = None;
-    pass.tally(
-        result,
-        ["111111111111", "us-east-1", "AWS::EC2::VPC", id],
-        &mut invalid,
-    );
-    assert_eq!(invalid, None);
-    pass
+fn test_catalog() -> Result<Catalog<'static>, inventory_core::catalog::CatalogError> {
+    Catalog::borrow(include_bytes!("../../../../../catalog/aws-api.catalog"))
+}
+
+fn encode_fields(fields: impl IntoIterator<Item = (&'static str, Value)>) -> TestResult<Vec<u8>> {
+    let fields = fields.into_iter().map(|(name, value)| (Key::Name(name.to_owned()), value)).collect();
+    Record::encode(&Value::Map(fields)).map(Record::into_bytes).map_err(Into::into)
+}
+
+fn stored<'a>(kind: &'a str, id: &'a str, record: &'a [u8]) -> Stored<'a> {
+    Stored { account: "111111111111", region: "us-east-1", kind, id, record }
 }
 
 #[test]
-fn given_each_classification_when_tallied_then_deployed_excluded_and_unclassified_are_counted_apart()
- {
-    let deployed = tallyed(Some(Deployment::Deployed), "vpc-1");
-    assert_eq!(deployed.keys.len(), 1);
-    assert_eq!(
-        (
-            deployed.excluded,
-            deployed.unclassified,
-            deployed.unreadable
-        ),
-        (0, 0, 0)
-    );
-    assert_eq!(tallyed(Some(Deployment::Excluded), "default").excluded, 1);
-    assert_eq!(
-        tallyed(Some(Deployment::Unclassified), "thing").unclassified,
-        1
-    );
+fn given_conflicting_vpc_defaults_when_the_cache_classifies_the_scope_then_no_input_order_authorizes_it() -> TestResult {
+    let catalog = test_catalog()?;
+    let default_vpc = encode_fields([
+        ("VpcId", Value::Text("vpc-1".to_owned())),
+        ("IsDefault", Value::Bool(true)),
+    ])?;
+    let owner_vpc = encode_fields([
+        ("VpcId", Value::Text("vpc-1".to_owned())),
+        ("IsDefault", Value::Bool(false)),
+    ])?;
+    let route_table = encode_fields([
+        ("VpcId", Value::Text("vpc-1".to_owned())),
+        ("Associations", Value::List(vec![Value::Map(BTreeMap::from([(
+            Key::Name("Main".to_owned()), Value::Bool(false),
+        )]))])),
+    ])?;
+    let default_record = stored("AWS::EC2::VPC", "vpc-default", &default_vpc);
+    let owner_record = stored("AWS::EC2::VPC", "vpc-owner", &owner_vpc);
+    let table = stored("AWS::EC2::RouteTable", "route-table", &route_table);
+    for rows in [&[default_record, owner_record, table][..], &[owner_record, default_record, table][..]] {
+        let cache = classify_stored(rows, catalog)?;
+        assert_eq!((cache.excluded, cache.unclassified, cache.unreadable), (0, 3, 0));
+        assert!(cache.keys.is_empty());
+        assert_eq!(cache.records.len(), 3);
+        for row in cache.records.iter() {
+            assert_eq!(row.disposition, EstateDisposition::Unknown);
+            assert_eq!(row.reason, EstateReason::AmbiguousVpcEvidence);
+            assert_eq!((row.account.as_str(), row.region.as_str()), ("111111111111", "us-east-1"));
+            assert_eq!(row.evidence.sources.len(), 2);
+        }
+    }
+    let recovered = classify_stored(&[owner_record, table], catalog)?;
+    assert_eq!((recovered.excluded, recovered.unclassified, recovered.unreadable), (0, 0, 0));
+    assert_eq!(recovered.keys.len(), 2);
+    let route = recovered.records.iter().find(|row| row.kind == "AWS::EC2::RouteTable").ok_or("missing route table")?;
+    assert_eq!(route.disposition, EstateDisposition::Deployed);
+    assert_eq!(route.reason, EstateReason::OwnerCreated);
+    assert_eq!(route.evidence.sources.len(), 1);
+    Ok(())
 }
 
 #[test]
-fn given_a_record_the_rule_cannot_read_when_tallied_then_it_is_unreadable_and_never_deployed() {
-    let pass = tallyed(None, "vpc-1");
-    assert!(pass.keys.is_empty());
-    assert_eq!(pass.unreadable, 1);
-    assert_eq!((pass.excluded, pass.unclassified), (0, 0));
+fn given_incomplete_and_unresolved_route_associations_when_classified_then_reasons_survive() -> TestResult {
+    let catalog = test_catalog()?;
+    let owned_vpc = encode_fields([
+        ("VpcId", Value::Text("vpc-1".to_owned())),
+        ("IsDefault", Value::Bool(false)),
+    ])?;
+    let incomplete = encode_fields([
+        ("VpcId", Value::Text("vpc-1".to_owned())),
+        ("Associations", Value::List(vec![Value::Map(BTreeMap::new())])),
+    ])?;
+    let unresolved_fields = Value::Map(BTreeMap::from([(
+        Key::Field(FieldId::new(65_534)?), Value::Bool(false),
+    )]));
+    let unresolved = encode_fields([
+        ("VpcId", Value::Text("vpc-1".to_owned())),
+        ("Associations", Value::List(vec![unresolved_fields])),
+    ])?;
+    let rows = [
+        stored("AWS::EC2::VPC", "vpc-1", &owned_vpc),
+        stored("AWS::EC2::RouteTable", "incomplete", &incomplete),
+        stored("AWS::EC2::RouteTable", "unresolved", &unresolved),
+    ];
+    let cache = classify_stored(&rows, catalog)?;
+    assert_eq!((cache.keys.len(), cache.excluded, cache.unclassified, cache.unreadable), (1, 0, 1, 1));
+    let incomplete = cache.records.iter().find(|row| row.id == "incomplete").ok_or("missing incomplete outcome")?;
+    assert_eq!(incomplete.disposition, EstateDisposition::Unknown);
+    assert_eq!(incomplete.reason, EstateReason::IncompleteResource);
+    assert_eq!(incomplete.evidence.sources.len(), 1);
+    let unresolved = cache.records.iter().find(|row| row.id == "unresolved").ok_or("missing unresolved outcome")?;
+    assert_eq!(unresolved.disposition, EstateDisposition::Unreadable);
+    assert_eq!(unresolved.reason, EstateReason::UnresolvedField);
+    assert_eq!(unresolved.evidence.sources.len(), 1);
+    Ok(())
 }
 
-#[test]
-fn given_a_deployed_record_with_an_invalid_id_when_tallied_then_the_pass_is_rejected() {
-    let mut pass = Deployed::default();
-    let mut invalid = None;
-    pass.tally(
-        Some(Deployment::Deployed),
-        ["111111111111", "us-east-1", "AWS::EC2::VPC", ""],
-        &mut invalid,
-    );
-    assert!(invalid.is_some());
-    assert!(pass.keys.is_empty());
+fn classify_stored(rows: &[Stored<'_>], catalog: Catalog<'_>) -> TestResult<Deployed> {
+    let mut classifier = EstateClassifier::default();
+    for row in rows.iter().copied() {
+        classifier.observe(row, catalog)?;
+    }
+    for row in rows.iter().copied() {
+        classifier.verify_classification_input(row)?;
+    }
+    classifier.finish_input_verification()?;
+    let mut cache = Deployed::default();
+    for row in rows.iter().copied() {
+        let classification = classifier.classify(row, catalog)?;
+        cache.record_classification(classification, [row.account, row.region, row.kind, row.id])
+            .map_err(|error| std::io::Error::new(std::io::ErrorKind::InvalidData, error))?;
+    }
+    classifier.finish_classification()?;
+    Ok(cache)
 }
 
 #[test]
@@ -386,7 +447,9 @@ fn mixed_rule(
     match stored.id {
         "default" => Ok(Deployment::Excluded),
         "thing" => Ok(Deployment::Unclassified),
-        "broken" => Err(ClassifyError::Record(RecordError::NotMap)),
+        "broken" => Err(ClassifyError::Record(
+            inventory_core::record::RecordError::NotMap,
+        )),
         _ => Ok(Deployment::Deployed),
     }
 }

@@ -1200,6 +1200,7 @@ version = "0.6.0"
 dependencies = [
  "cmdb-view",
  "criterion",
+ "inventory-assessment",
  "inventory-core",
  "inventory-deployment",
  "inventory-engine",

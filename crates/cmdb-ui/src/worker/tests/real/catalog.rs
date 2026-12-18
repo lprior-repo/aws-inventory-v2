@@ -49,6 +49,8 @@ pub(super) fn catalog() -> TestResult<Vec<u8>> {
                 (3, Value::Text("example".into())),
                 (4, Value::Int(0)),
                 (5, Value::Int(0)),
+                (7, Value::Int(0)),
+                (8, Value::Int(0)),
             ])?,
         ),
         (

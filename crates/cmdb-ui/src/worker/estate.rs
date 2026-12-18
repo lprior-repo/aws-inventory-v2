@@ -9,13 +9,14 @@ use crate::data::{Counts, Edge, Estate, Filter, Row};
 use cmdb_view::DatabaseSnapshot;
 use inventory_core::catalog::Catalog;
 use inventory_core::inventory::ResourceKey;
+use inventory_core::record::MAX_RECORD_BYTES;
+use inventory_assessment::evidence::estate::{
+    EstateClassifier, EstateDisposition, MAX_ESTATE_INPUT_BYTES, MAX_ESTATE_ROWS,
+};
 use inventory_deployment::{ClassifyError, Deployment, Evidence, Stored};
 use inventory_read::model::{GraphNode, MAX_PAGE_LIMIT, resource_key};
-use inventory_read::pg::{RecordRef, SnapshotGeneration};
+use inventory_read::pg::{RecordRef, RecordVisitError, SnapshotGeneration};
 use std::collections::{BTreeSet, HashMap, HashSet};
-
-/// Account, Region, kind and id of one stored record.
-type RecordId = [String; 4];
 
 /// Decides whether one stored record is deployed, given the evidence other
 /// records of the whole snapshot hold.
@@ -47,6 +48,8 @@ pub(super) struct Deployed {
     unclassified: u64,
     /// Records whose body or evidence the rule could not read; never deployed.
     unreadable: u64,
+    /// Per-record scope, reason and source-evidence links used by this denominator.
+    records: std::sync::Arc<Vec<inventory_assessment::evidence::estate::EstateRecord>>,
     /// Set when the rule cannot run at all, so nothing is shown (fail closed).
     unavailable: Option<&'static str>,
     /// Deployed rows as of the last refresh, in table order.
@@ -86,11 +89,9 @@ impl Deployed {
 
     /// Classifies every stored record of the snapshot with `rule`.
     ///
-    /// A first pass reads only the VPCs, security groups, roles and key aliases
-    /// the rule's evidence needs; a second pass classifies every record. Each
-    /// pass holds at most one batch of record bodies. A record whose body the
-    /// evidence pass or the rule cannot read is counted unreadable, never
-    /// deployed.
+    /// Three bounded passes observe evidence, verify the exact input, then
+    /// classify. Bounds cap both row count and bytes; any scan or input failure
+    /// aborts before publishing a partial estate.
     pub(super) async fn classify(
         snapshot: &mut DatabaseSnapshot,
         rule: DeploymentRule,
@@ -109,71 +110,69 @@ impl Deployed {
         let Ok(catalog) = Catalog::borrow(&bytes) else {
             return Ok(unavailable(UNREADABLE_CATALOG));
         };
-        let mut evidence = Evidence::default();
-        let mut unobserved: Vec<RecordId> = Vec::new();
+        let mut classifier = EstateClassifier::with_rule(rule);
         snapshot
-            .visit_records_where(RECORD_BATCH, Evidence::observes, |record| {
-                let stored = stored(&record);
-                if evidence.observe(stored, catalog).is_err() {
-                    unobserved.push(
-                        [record.account, record.region, record.kind, record.id].map(str::to_owned),
-                    );
-                }
-            })
+            .visit_records_bounded(
+                RECORD_BATCH,
+                MAX_ESTATE_ROWS,
+                MAX_ESTATE_INPUT_BYTES,
+                MAX_RECORD_BYTES,
+                |record| classifier.observe(stored(&record), catalog).map_err(|error| error.to_string()),
+            )
             .await
-            .map_err(|error| error.to_string())?;
-        unobserved.sort_unstable();
-        unobserved.dedup();
+            .map_err(record_visit_error)?;
         let mut pass = Self {
             generation,
             ..Self::default()
         };
-        let mut invalid = None;
         snapshot
-            .visit_records(RECORD_BATCH, |record| {
-                let parts = [record.account, record.region, record.kind, record.id];
-                let result = if unobserved
-                    .binary_search_by(|identity| {
-                        identity
-                            .iter()
-                            .map(String::as_str)
-                            .cmp(parts.iter().copied())
-                    })
-                    .is_ok()
-                {
-                    None
-                } else {
-                    rule(stored(&record), catalog, &evidence).ok()
-                };
-                pass.tally(result, parts, &mut invalid);
-            })
+            .visit_records_bounded(
+                RECORD_BATCH,
+                MAX_ESTATE_ROWS,
+                MAX_ESTATE_INPUT_BYTES,
+                MAX_RECORD_BYTES,
+                |record| classifier.verify_classification_input(stored(&record)).map_err(|error| error.to_string()),
+            )
             .await
-            .map_err(|error| error.to_string())?;
-        invalid.map_or(Ok(pass), Err)
+            .map_err(record_visit_error)?;
+        classifier.finish_input_verification().map_err(|error| error.to_string())?;
+        snapshot
+            .visit_records_bounded(
+                RECORD_BATCH,
+                MAX_ESTATE_ROWS,
+                MAX_ESTATE_INPUT_BYTES,
+                MAX_RECORD_BYTES,
+                |record| {
+                    let parts = [record.account, record.region, record.kind, record.id];
+                    let classified = classifier
+                        .classify(stored(&record), catalog)
+                        .map_err(|error| error.to_string())?;
+                    pass.record_classification(classified, parts)
+                },
+            )
+            .await
+            .map_err(record_visit_error)?;
+        classifier.finish_classification().map_err(|error| error.to_string())?;
+        Ok(pass)
     }
 
-    /// Counts one classified record; `parts` is its account, Region, kind and
-    /// id, and `None` means the record could not be read.
-    fn tally(
+    fn record_classification(
         &mut self,
-        result: Option<Deployment>,
+        classified: inventory_assessment::evidence::estate::EstateRecord,
         parts: [&str; 4],
-        invalid: &mut Option<String>,
-    ) {
-        match result {
-            Some(Deployment::Deployed) => match resource_key(parts) {
-                Ok(key) => self.keys.push(key),
-                Err(error) => {
-                    invalid.get_or_insert_with(|| error.to_string());
-                }
-            },
-            Some(Deployment::Excluded) => self.excluded = self.excluded.saturating_add(1),
-            Some(Deployment::Unclassified) => {
-                self.unclassified = self.unclassified.saturating_add(1);
+    ) -> Result<(), String> {
+        match classified.disposition {
+            EstateDisposition::Deployed => {
+                self.keys.push(resource_key(parts).map_err(|error| error.to_string())?);
             }
-            None => self.unreadable = self.unreadable.saturating_add(1),
+            EstateDisposition::Excluded => self.excluded = self.excluded.saturating_add(1),
+            EstateDisposition::Unknown => self.unclassified = self.unclassified.saturating_add(1),
+            EstateDisposition::Unreadable => self.unreadable = self.unreadable.saturating_add(1),
         }
+        std::sync::Arc::make_mut(&mut self.records).push(classified);
+        Ok(())
     }
+
 
     /// Reads the metadata of every deployed resource, in table order.
     pub(super) async fn read_rows(
@@ -224,6 +223,7 @@ impl Deployed {
             excluded: self.excluded,
             unclassified: self.unclassified,
             unreadable: self.unreadable,
+            records: std::sync::Arc::clone(&self.records),
             edges_truncated: false,
         };
         let error = self.collect_edges(snapshot, &mut estate).await.err();
@@ -391,6 +391,14 @@ fn stored<'a>(record: &RecordRef<'a>) -> Stored<'a> {
 
 fn count(len: usize) -> u64 {
     u64::try_from(len).unwrap_or(u64::MAX)
+}
+
+fn record_visit_error(error: RecordVisitError<String>) -> String {
+    match error {
+        RecordVisitError::Store(error) => error.to_string(),
+        RecordVisitError::Limit(error) => error.to_string(),
+        RecordVisitError::Callback(error) => error,
+    }
 }
 
 /// The table filter: exact account, Region and kind; ASCII case-insensitive

@@ -10,7 +10,7 @@ impl Fields {
     const fn projection(self) -> &'static str {
         match self {
             Self::Record => "k.record",
-            Self::Length => "octet_length(k.record) AS record_bytes",
+            Self::Length => "octet_length(k.record)::bigint AS record_bytes",
         }
     }
 }

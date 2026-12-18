@@ -398,6 +398,56 @@ fn network_and_service_defaults_follow_their_owning_evidence() -> Result<()> {
 }
 
 #[test]
+fn conflicting_and_incomplete_vpc_evidence_cannot_decide_network_resources() -> Result<()> {
+    let table = || {
+        map(vec![
+            ("VpcId", text_value("vpc-shared")),
+            ("Associations", Value::List(vec![map(vec![("Main", Value::Bool(false))])])),
+        ])
+    };
+    let gateway = || {
+        map(vec![(
+            "Attachments",
+            Value::List(vec![map(vec![("VpcId", text_value("vpc-shared"))])]),
+        )])
+    };
+    for default in [true, false] {
+        let vpc = map(vec![
+            ("VpcId", text_value("vpc-shared")),
+            ("IsDefault", Value::Bool(default)),
+        ]);
+        let opposite = map(vec![
+            ("VpcId", text_value("vpc-shared")),
+            ("IsDefault", Value::Bool(!default)),
+        ]);
+        let rows = [
+            ("AWS::EC2::VPC", "observed", vpc),
+            ("AWS::EC2::VPC", "conflict", opposite),
+            ("AWS::EC2::RouteTable", "route-table", table()),
+            ("AWS::EC2::InternetGateway", "gateway", gateway()),
+        ];
+        let (counts, deployed) = run(&rows)?;
+        assert_eq!((counts.deployed, counts.excluded, counts.unclassified), (0, 0, 4));
+        assert!(deployed.is_empty());
+    }
+    let missing_flag = map(vec![("VpcId", text_value("vpc-shared"))]);
+    let owner = map(vec![
+        ("VpcId", text_value("vpc-shared")),
+        ("IsDefault", Value::Bool(false)),
+    ]);
+    let rows = [
+        ("AWS::EC2::VPC", "incomplete", missing_flag),
+        ("AWS::EC2::VPC", "owner", owner),
+        ("AWS::EC2::RouteTable", "route-table", table()),
+        ("AWS::EC2::InternetGateway", "gateway", gateway()),
+    ];
+    let (counts, deployed) = run(&rows)?;
+    assert_eq!((counts.deployed, counts.excluded, counts.unclassified), (1, 0, 3));
+    assert_eq!(deployed, [Some("owner")]);
+    Ok(())
+}
+
+#[test]
 fn defaults_of_one_account_and_region_never_decide_records_elsewhere() -> Result<()> {
     const OTHER_ACCOUNT: &str = "111111111111";
     let vpc = |default: bool| {

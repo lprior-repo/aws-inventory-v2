@@ -1463,6 +1463,15 @@ assessment_aiedge/AssessmentAiedge.happy.expect-violation.cfg	12	Invariant NotRe
 assessment_aiedge/AssessmentAiedge.inaccessible.expect-violation.cfg	12	Invariant NotReachedInaccessibleScope is violated.
 assessment_aiedge/AssessmentAiedge.recovery.expect-violation.cfg	12	Invariant NotReachedRecovery is violated.
 assessment_aiedge/AssessmentAiedge.unsupported.expect-violation.cfg	12	Invariant NotReachedUnsupportedScope is violated.
+assessment_aiestate/AssessmentAiestate.default-flag.expect-violation.cfg	12	Invariant NotReachedDefaultFlagWitness is violated.
+assessment_aiestate/AssessmentAiestate.edge.expect-violation.cfg	12	Invariant NotReachedEdge is violated.
+assessment_aiestate/AssessmentAiestate.failure.expect-violation.cfg	12	Invariant NotReachedAcceptedThenUnreadable is violated.
+assessment_aiestate/AssessmentAiestate.happy.expect-violation.cfg	12	Invariant NotReachedReferencedVpcEvidence is violated.
+assessment_aiestate/AssessmentAiestate.route-table-evidence.expect-violation.cfg	12	Invariant NotReachedRouteTableClassifierWitness is violated.
+assessment_aiestate/AssessmentAiestate.scope-collision.expect-violation.cfg	12	Invariant NotReachedScopeCollisionWitness is violated.
+assessment_aiestate/AssessmentAiestate.vpc-conflict.expect-violation.cfg	12	Invariant NotReachedVpcConflictWitness is violated.
+assessment_aiestate/AssessmentAiestate.vpc-conflict-recovery.expect-violation.cfg	12	Invariant NotReachedVpcConflictRecoveryWitness is violated.
+assessment_aiestate/AssessmentAiestate.vpc-conflict-reverse.expect-violation.cfg	12	Invariant NotReachedVpcConflictWitness is violated.
 assessment_aiq02/AssessmentAiq02.adverse.expect-violation.cfg	12	Invariant NotReachedAdverse is violated.
 assessment_aiq02/AssessmentAiq02.boundary.expect-violation.cfg	12	Invariant NotReachedBoundary is violated.
 assessment_aiq02/AssessmentAiq02.happy.expect-violation.cfg	12	Invariant NotReachedHappy is violated.

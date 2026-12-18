@@ -8,6 +8,7 @@ use super::layout::{EstateLayout, MAX_ESTATE_NODES, fnv};
 use super::tip::tip_text;
 use crate::age::{now_ms, recently_changed};
 use crate::data::{Estate, Row};
+use inventory_assessment::evidence::estate::EstateDisposition;
 
 /// Muted service colours, most common service first; later services share
 /// `OTHER`. Selection alone uses the saturated accent.
@@ -23,6 +24,10 @@ pub const OTHER: u32 = 0x7d8696;
 pub struct ServiceEntry {
     pub name: String,
     pub count: usize,
+    pub excluded: usize,
+    pub unknown: usize,
+    pub unreadable: usize,
+    pub explanations: Vec<String>,
     pub color: u32,
 }
 
@@ -81,7 +86,8 @@ pub fn fingerprint(estate: &Estate) -> u64 {
         .edges
         .iter()
         .map(|edge| fnv(edge.from.as_bytes()) ^ fnv(edge.to.as_bytes()).rotate_left(17));
-    nodes.chain(edges).fold(fnv(&[]), |hash, item| {
+    let records = estate.records.iter().map(record_fingerprint);
+    nodes.chain(edges).chain(records).fold(fnv(&[]), |hash, item| {
         (hash ^ item).wrapping_mul(0x0100_0000_01b3)
     })
 }
@@ -105,7 +111,7 @@ impl EstateModel {
             .rev()
             .map(|(node, row)| (row.key.clone(), node))
             .collect();
-        let (ranked, service_rank) = rank_services(rows);
+        let (ranked, service_rank) = rank_services(rows, &estate.records);
         // Decided once per build, like the colours: rings do not follow the clock.
         let now = now_ms();
         let keys: Vec<&str> = rows.iter().map(|row| row.key.as_str()).collect();
@@ -154,9 +160,13 @@ impl EstateModel {
             services: ranked
                 .iter()
                 .enumerate()
-                .map(|(rank, (name, count))| ServiceEntry {
+                .map(|(rank, (name, totals))| ServiceEntry {
                     name: name.clone(),
-                    count: *count,
+                    count: totals.deployed,
+                    excluded: totals.excluded,
+                    unknown: totals.unknown,
+                    unreadable: totals.unreadable,
+                    explanations: totals.explanations.clone(),
                     color: color_of(rank),
                 })
                 .collect(),
@@ -237,6 +247,54 @@ fn label_of(row: &crate::data::Row) -> String {
     crate::naming::short_name(&row.name, &row.id).to_owned()
 }
 
+fn record_fingerprint(record: &inventory_assessment::evidence::estate::EstateRecord) -> u64 {
+    let disposition = match record.disposition {
+        EstateDisposition::Deployed => 1,
+        EstateDisposition::Excluded => 2,
+        EstateDisposition::Unknown => 3,
+        EstateDisposition::Unreadable => 4,
+    };
+    let reason = match record.reason {
+        inventory_assessment::evidence::estate::EstateReason::OwnerCreated => 1,
+        inventory_assessment::evidence::estate::EstateReason::DefaultVpc => 2,
+        inventory_assessment::evidence::estate::EstateReason::MainRouteTable => 3,
+        inventory_assessment::evidence::estate::EstateReason::MissingVpcEvidence => 4,
+        inventory_assessment::evidence::estate::EstateReason::MissingSecurityGroupEvidence => 5,
+        inventory_assessment::evidence::estate::EstateReason::MissingRoleEvidence => 6,
+        inventory_assessment::evidence::estate::EstateReason::MissingKmsAliasEvidence => 7,
+        inventory_assessment::evidence::estate::EstateReason::AmbiguousVpcEvidence => 8,
+        inventory_assessment::evidence::estate::EstateReason::IncompleteVpcEvidence => 9,
+        inventory_assessment::evidence::estate::EstateReason::IncompleteResource => 10,
+        inventory_assessment::evidence::estate::EstateReason::UnresolvedField => 11,
+        inventory_assessment::evidence::estate::EstateReason::NoDeploymentRule => 12,
+        inventory_assessment::evidence::estate::EstateReason::InvalidRecord => 13,
+        inventory_assessment::evidence::estate::EstateReason::IncompleteEvidence => 14,
+        inventory_assessment::evidence::estate::EstateReason::IdentityMismatch => 16,
+        inventory_assessment::evidence::estate::EstateReason::RuleExcluded => 15,
+    };
+    let sources = record.evidence.sources.iter().map(|source| {
+        fnv(source.account.as_bytes())
+            ^ fnv(source.region.as_bytes()).rotate_left(11)
+            ^ fnv(source.kind.as_bytes()).rotate_left(23)
+            ^ fnv(source.id.as_bytes()).rotate_left(37)
+    }).fold(0_u64, |hash, source| hash.wrapping_mul(0x0100_0000_01b3) ^ source);
+    fnv(record.account.as_bytes())
+        ^ fnv(record.region.as_bytes()).rotate_left(11)
+        ^ fnv(record.kind.as_bytes()).rotate_left(23)
+        ^ fnv(record.id.as_bytes()).rotate_left(37)
+        ^ disposition
+        ^ (reason << 8)
+        ^ sources
+        ^ if record.evidence.ambiguous { 1 << 41 } else { 0 }
+        ^ if record.evidence.missing { 1 << 42 } else { 0 }
+        ^ if record.evidence.default_vpc { 1 << 43 } else { 0 }
+        ^ if record.evidence.owner_created_vpc { 1 << 44 } else { 0 }
+        ^ if record.evidence.main_route_table { 1 << 45 } else { 0 }
+        ^ if record.evidence.incomplete_resource { 1 << 46 } else { 0 }
+        ^ if record.evidence.incomplete_vpc { 1 << 47 } else { 0 }
+        ^ if record.evidence.unresolved_field { 1 << 48 } else { 0 }
+}
+
 fn color_of(rank: usize) -> u32 {
     PALETTE.get(rank).copied().unwrap_or(OTHER)
 }
@@ -245,47 +303,68 @@ fn color_of(rank: usize) -> u32 {
 /// `AWS::ApiOnly::Ec2SecurityGroupVpcAssociation` joins the namespaced service
 /// it starts with (`EC2`, longest match, ignoring case) so it is not a lone
 /// group; with no match it stands under its own short name.
-fn node_services(rows: &[Row]) -> Vec<&str> {
+fn service_names<'a>(kind: &'a str, known: &[&'a str]) -> &'a str {
+    let service = service_of(kind);
+    if !service.contains("::") {
+        return service;
+    }
+    let short = short_kind(service);
+    known
+        .iter()
+        .copied()
+        .find(|candidate| {
+            short
+                .get(..candidate.len())
+                .is_some_and(|head| head.eq_ignore_ascii_case(candidate))
+        })
+        .unwrap_or(short)
+}
+
+#[derive(Default)]
+struct ServiceTotals {
+    deployed: usize,
+    excluded: usize,
+    unknown: usize,
+    unreadable: usize,
+    explanations: Vec<String>,
+}
+
+fn rank_services<'a>(
+    rows: &'a [Row],
+    records: &'a [inventory_assessment::evidence::estate::EstateRecord],
+) -> (Vec<(String, ServiceTotals)>, Vec<usize>) {
     let mut known: Vec<&str> = rows
         .iter()
-        .map(|row| service_of(&row.kind))
+        .map(|row| row.kind.as_str())
+        .chain(records.iter().map(|record| record.kind.as_str()))
+        .map(service_of)
         .filter(|service| !service.contains("::"))
         .collect();
     known.sort_unstable_by(|a, b| b.len().cmp(&a.len()).then_with(|| a.cmp(b)));
     known.dedup();
-    rows.iter()
-        .map(|row| {
-            let service = service_of(&row.kind);
-            if !service.contains("::") {
-                return service;
-            }
-            let short = short_kind(service);
-            known
-                .iter()
-                .copied()
-                .find(|candidate| {
-                    short
-                        .get(..candidate.len())
-                        .is_some_and(|head| head.eq_ignore_ascii_case(candidate))
-                })
-                .unwrap_or(short)
-        })
-        .collect()
-}
-
-/// Services by resource count (then name), and each node's service rank.
-fn rank_services(rows: &[Row]) -> (Vec<(String, usize)>, Vec<usize>) {
-    let services = node_services(rows);
-    let mut counts: HashMap<&str, usize> = HashMap::new();
+    let services: Vec<&str> = rows.iter().map(|row| service_names(&row.kind, &known)).collect();
+    let mut totals: HashMap<&str, ServiceTotals> = HashMap::new();
     for service in &services {
-        let count = counts.entry(service).or_insert(0);
-        *count = count.saturating_add(1);
+        let service = totals.entry(service).or_default();
+        service.deployed = service.deployed.saturating_add(1);
     }
-    let mut ranked: Vec<(String, usize)> = counts
+    for record in records {
+        let service = totals.entry(service_names(&record.kind, &known)).or_default();
+        match record.disposition {
+            EstateDisposition::Deployed => {}
+            EstateDisposition::Excluded => service.excluded = service.excluded.saturating_add(1),
+            EstateDisposition::Unknown => service.unknown = service.unknown.saturating_add(1),
+            EstateDisposition::Unreadable => service.unreadable = service.unreadable.saturating_add(1),
+        }
+        if record.disposition != EstateDisposition::Deployed && service.explanations.len() < 5 {
+            service.explanations.push(record_explanation(record));
+        }
+    }
+    let mut ranked: Vec<(String, ServiceTotals)> = totals
         .into_iter()
-        .map(|(name, count)| (name.to_owned(), count))
+        .map(|(name, totals)| (name.to_owned(), totals))
         .collect();
-    ranked.sort_by(|a, b| b.1.cmp(&a.1).then_with(|| a.0.cmp(&b.0)));
+    ranked.sort_by(|a, b| b.1.deployed.cmp(&a.1.deployed).then_with(|| a.0.cmp(&b.0)));
     let rank: HashMap<&str, usize> = ranked
         .iter()
         .enumerate()
@@ -296,4 +375,39 @@ fn rank_services(rows: &[Row]) -> (Vec<(String, usize)>, Vec<usize>) {
         .map(|service| rank.get(service).copied().unwrap_or(usize::MAX))
         .collect();
     (ranked, service_rank)
+}
+
+fn record_explanation(record: &inventory_assessment::evidence::estate::EstateRecord) -> String {
+    let disposition = match record.disposition {
+        EstateDisposition::Excluded => "excluded",
+        EstateDisposition::Unknown => "unknown",
+        EstateDisposition::Unreadable => "unreadable",
+        EstateDisposition::Deployed => "deployed",
+    };
+    let reason = match record.reason {
+        inventory_assessment::evidence::estate::EstateReason::OwnerCreated => "owner-created",
+        inventory_assessment::evidence::estate::EstateReason::DefaultVpc => "default VPC",
+        inventory_assessment::evidence::estate::EstateReason::MainRouteTable => "main route table",
+        inventory_assessment::evidence::estate::EstateReason::MissingVpcEvidence => "missing VPC evidence",
+        inventory_assessment::evidence::estate::EstateReason::MissingSecurityGroupEvidence => "missing security-group evidence",
+        inventory_assessment::evidence::estate::EstateReason::MissingRoleEvidence => "missing role evidence",
+        inventory_assessment::evidence::estate::EstateReason::MissingKmsAliasEvidence => "missing KMS alias evidence",
+        inventory_assessment::evidence::estate::EstateReason::AmbiguousVpcEvidence => "ambiguous VPC evidence",
+        inventory_assessment::evidence::estate::EstateReason::IncompleteVpcEvidence => "incomplete VPC evidence",
+        inventory_assessment::evidence::estate::EstateReason::IncompleteResource => "incomplete resource",
+        inventory_assessment::evidence::estate::EstateReason::UnresolvedField => "unresolved field",
+        inventory_assessment::evidence::estate::EstateReason::NoDeploymentRule => "no deployment rule",
+        inventory_assessment::evidence::estate::EstateReason::InvalidRecord => "invalid record",
+        inventory_assessment::evidence::estate::EstateReason::IncompleteEvidence => "incomplete evidence",
+        inventory_assessment::evidence::estate::EstateReason::IdentityMismatch => "linked identity mismatch",
+        inventory_assessment::evidence::estate::EstateReason::RuleExcluded => "deployment rule excluded it",
+    };
+    let sources = record.evidence.sources.iter().map(|source| {
+        format!("{} {} ({}/{})", source.kind, source.id, source.account, source.region)
+    }).collect::<Vec<_>>().join(", ");
+    if sources.is_empty() {
+        format!("{} {}: {} ({reason})", record.kind, record.id, disposition)
+    } else {
+        format!("{} {}: {} ({reason}) · evidence: {sources}", record.kind, record.id, disposition)
+    }
 }

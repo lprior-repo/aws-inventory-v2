@@ -53,6 +53,13 @@ const EDGE_NEXT_ALL: &str = r#"SELECT
                    > ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)
              ORDER BY 1,2,3,4,5,6,7,8,9,10 LIMIT $11"#;
 
+fn metadata_statement(table: &SqlName) -> String {
+    format!(
+        "SELECT account,region,id,octet_length(record)::bigint AS record_bytes FROM inventory.\"{}\" WHERE ($1::text IS NULL OR (account COLLATE \"C\",region COLLATE \"C\",id COLLATE \"C\")>($1,$2,$3)) ORDER BY account COLLATE \"C\",region COLLATE \"C\",id COLLATE \"C\" LIMIT $4",
+        table.as_str()
+    )
+}
+
 /// One stored resource record, borrowed from the batch that read it.
 #[derive(Clone, Copy, Debug)]
 pub struct RecordRef<'a> {
@@ -62,6 +69,86 @@ pub struct RecordRef<'a> {
     pub id: &'a str,
     /// The stored CBOR record body.
     pub record: &'a [u8],
+}
+
+#[derive(Clone, Debug, thiserror::Error)]
+pub enum RecordVisitLimit {
+    #[error("record scan bounds must be nonzero")]
+    InvalidBounds,
+    #[error("record scan exceeds its {max}-row limit")]
+    Rows { max: usize },
+    #[error("record body has {actual} bytes; the per-record limit is {max}")]
+    RecordTooLarge { actual: usize, max: usize },
+    #[error("record scan input exceeds its {max}-byte limit")]
+    Bytes { max: usize },
+}
+
+#[derive(Debug, thiserror::Error)]
+pub enum RecordVisitError<E: std::fmt::Debug> {
+    #[error(transparent)]
+    Store(#[from] StoreError),
+    #[error(transparent)]
+    Limit(#[from] RecordVisitLimit),
+    #[error("record visitor rejected input")]
+    Callback(E),
+}
+
+impl<E: std::fmt::Debug> From<sqlx::Error> for RecordVisitError<E> {
+    fn from(error: sqlx::Error) -> Self {
+        Self::Store(StoreError::from(error))
+    }
+}
+
+struct RecordMetadata {
+    account: String,
+    region: String,
+    id: String,
+    bytes: usize,
+}
+
+impl RecordMetadata {
+    fn from_row(row: &PgRow) -> Result<Self, StoreError> {
+        let bytes = usize::try_from(row.try_get::<i64, _>("record_bytes")?)
+            .map_err(|_| StoreError::StoredRow)?;
+        Ok(Self {
+            account: row.try_get("account")?,
+            region: row.try_get("region")?,
+            id: row.try_get("id")?,
+            bytes,
+        })
+    }
+}
+
+struct RecordVisitBudget {
+    rows: usize,
+    bytes: usize,
+    visited: u64,
+    max_rows: usize,
+    max_bytes: usize,
+    max_record_bytes: usize,
+}
+
+impl RecordVisitBudget {
+    fn new(max_rows: usize, max_bytes: usize, max_record_bytes: usize) -> Self {
+        Self { rows: 0, bytes: 0, visited: 0, max_rows, max_bytes, max_record_bytes }
+    }
+
+    fn include(&mut self, kind: &str, metadata: &RecordMetadata) -> Result<(), RecordVisitLimit> {
+        if metadata.bytes > self.max_record_bytes {
+            return Err(RecordVisitLimit::RecordTooLarge {
+                actual: metadata.bytes,
+                max: self.max_record_bytes,
+            });
+        }
+        self.rows = self.rows.checked_add(1).filter(|rows| *rows <= self.max_rows)
+            .ok_or(RecordVisitLimit::Rows { max: self.max_rows })?;
+        self.bytes = [metadata.account.len(), metadata.region.len(), kind.len(), metadata.id.len(), metadata.bytes]
+            .into_iter()
+            .try_fold(self.bytes, usize::checked_add)
+            .filter(|bytes| *bytes <= self.max_bytes)
+            .ok_or(RecordVisitLimit::Bytes { max: self.max_bytes })?;
+        Ok(())
+    }
 }
 
 /// Identifies the stored content a classification pass and its estate map read.
@@ -366,6 +453,178 @@ impl Snapshot {
         visit: impl FnMut(RecordRef<'_>),
     ) -> Result<u64, StoreError> {
         self.visit_records_where(batch, |_| true, visit).await
+    }
+
+    /// Visits records until the callback rejects one, bounding rows and bytes before bodies are fetched.
+    pub async fn visit_records_bounded<E: std::fmt::Debug>(
+        &mut self,
+        batch: usize,
+        max_rows: usize,
+        max_bytes: usize,
+        max_record_bytes: usize,
+        mut visit: impl FnMut(RecordRef<'_>) -> Result<(), E>,
+    ) -> Result<u64, RecordVisitError<E>> {
+        validate_page_limit(batch)?;
+        if max_rows == 0 || max_bytes == 0 || max_record_bytes == 0 {
+            return Err(RecordVisitLimit::InvalidBounds.into());
+        }
+        let resource_count = self.preflight_record_scan(max_rows).await?;
+        let kinds = queries::included_kind_tables(self, |_| true).await?;
+        let mut preflight = RecordVisitBudget::new(max_rows, max_bytes, max_record_bytes);
+        for kind in &kinds {
+            let table = queries::table_for(self, kind).await?.clone();
+            self.preflight_bounded_kind(kind, &table, batch, &mut preflight).await?;
+        }
+        if preflight.rows != resource_count {
+            return Err(StoreError::StoredRow.into());
+        }
+        let mut visit_budget = RecordVisitBudget::new(max_rows, max_bytes, max_record_bytes);
+        for kind in &kinds {
+            let table = queries::table_for(self, kind).await?.clone();
+            self.visit_bounded_kind(kind, &table, batch, &mut visit_budget, &mut visit).await?;
+        }
+        if visit_budget.rows != resource_count {
+            return Err(StoreError::StoredRow.into());
+        }
+        Ok(visit_budget.visited)
+    }
+
+    async fn preflight_bounded_kind<E: std::fmt::Debug>(
+        &mut self,
+        kind: &str,
+        table: &SqlName,
+        batch: usize,
+        budget: &mut RecordVisitBudget,
+    ) -> Result<(), RecordVisitError<E>> {
+        let statement = metadata_statement(table);
+        let limit = i64::try_from(batch).map_err(|_| StoreError::PageLimit)?;
+        let mut after: Option<(String, String, String)> = None;
+        loop {
+            let rows = self.fetch_record_metadata(&statement, after.as_ref(), limit).await?;
+            if rows.is_empty() {
+                return Ok(());
+            }
+            let mut last = None;
+            for row in &rows {
+                let metadata = RecordMetadata::from_row(row)?;
+                budget.include(kind, &metadata)?;
+                last = Some((metadata.account, metadata.region, metadata.id));
+            }
+            after = last;
+            if rows.len() < batch {
+                return Ok(());
+            }
+        }
+    }
+
+    async fn preflight_record_scan<E: std::fmt::Debug>(
+        &mut self,
+        max_rows: usize,
+    ) -> Result<usize, RecordVisitError<E>> {
+        let (count, invalid_identity): (i64, bool) = sqlx::query_as(
+            "SELECT count(*), coalesce(bool_or(octet_length(account)<>12 OR octet_length(region)>64 OR octet_length(kind)>256 OR octet_length(id)>4096),false) FROM inventory.resources",
+        )
+        .fetch_one(&mut *self.tx)
+        .await?;
+        let count = usize::try_from(count).map_err(|_| StoreError::StoredRow)?;
+        if count > max_rows {
+            return Err(RecordVisitLimit::Rows { max: max_rows }.into());
+        }
+        if invalid_identity {
+            return Err(StoreError::StoredRow.into());
+        }
+        Ok(count)
+    }
+
+    async fn visit_bounded_kind<E: std::fmt::Debug>(
+        &mut self,
+        kind: &str,
+        table: &SqlName,
+        batch: usize,
+        budget: &mut RecordVisitBudget,
+        visit: &mut impl FnMut(RecordRef<'_>) -> Result<(), E>,
+    ) -> Result<(), RecordVisitError<E>> {
+        let statement = metadata_statement(table);
+        let limit = i64::try_from(batch).map_err(|_| StoreError::PageLimit)?;
+        let mut after: Option<(String, String, String)> = None;
+        loop {
+            let rows = self.fetch_record_metadata(&statement, after.as_ref(), limit).await?;
+            if rows.is_empty() {
+                return Ok(());
+            }
+            let mut keys = Vec::with_capacity(rows.len());
+            for row in &rows {
+                let metadata = RecordMetadata::from_row(row)?;
+                budget.include(kind, &metadata)?;
+                keys.push(metadata);
+            }
+            self.visit_record_batch(kind, table, &keys, budget, visit).await?;
+            let Some(last) = keys.last() else {
+                return Err(StoreError::StoredRow.into());
+            };
+            after = Some((last.account.clone(), last.region.clone(), last.id.clone()));
+            if rows.len() < batch {
+                return Ok(());
+            }
+        }
+    }
+
+    async fn fetch_record_metadata<E: std::fmt::Debug>(
+        &mut self,
+        statement: &str,
+        after: Option<&(String, String, String)>,
+        limit: i64,
+    ) -> Result<Vec<PgRow>, RecordVisitError<E>> {
+        Ok(sqlx::query(sqlx::AssertSqlSafe(statement))
+            .bind(after.map(|(account, _, _)| account.as_str()))
+            .bind(after.map(|(_, region, _)| region.as_str()))
+            .bind(after.map(|(_, _, id)| id.as_str()))
+            .bind(limit)
+            .fetch_all(&mut *self.tx)
+            .await?)
+    }
+
+    async fn visit_record_batch<E: std::fmt::Debug>(
+        &mut self,
+        kind: &str,
+        table: &SqlName,
+        keys: &[RecordMetadata],
+        budget: &mut RecordVisitBudget,
+        visit: &mut impl FnMut(RecordRef<'_>) -> Result<(), E>,
+    ) -> Result<(), RecordVisitError<E>> {
+        let accounts: Vec<&str> = keys.iter().map(|key| key.account.as_str()).collect();
+        let regions: Vec<&str> = keys.iter().map(|key| key.region.as_str()).collect();
+        let ids: Vec<&str> = keys.iter().map(|key| key.id.as_str()).collect();
+        let query = format!(
+            "SELECT stored.account,stored.region,stored.id,stored.record FROM inventory.\"{}\" stored JOIN unnest($1::text[],$2::text[],$3::text[]) WITH ORDINALITY AS requested(account,region,id,ordinal) USING(account,region,id) ORDER BY requested.ordinal",
+            table.as_str()
+        );
+        let mut details = sqlx::query(sqlx::AssertSqlSafe(query.as_str()))
+            .bind(accounts)
+            .bind(regions)
+            .bind(ids)
+            .fetch(&mut *self.tx);
+        let mut index = 0_usize;
+        while let Some(row) = details.try_next().await? {
+            let account: &str = row.try_get("account")?;
+            let region: &str = row.try_get("region")?;
+            let id: &str = row.try_get("id")?;
+            let record: &[u8] = row.try_get("record")?;
+            let key = keys.get(index).ok_or(StoreError::StoredRow)?;
+            if (account, region, id) != (key.account.as_str(), key.region.as_str(), key.id.as_str())
+                || record.len() != key.bytes
+            {
+                return Err(StoreError::StoredRow.into());
+            }
+            visit(RecordRef { account, region, kind, id, record })
+                .map_err(RecordVisitError::Callback)?;
+            index = index.checked_add(1).ok_or(StoreError::StoredRow)?;
+            budget.visited = budget.visited.checked_add(1).ok_or(StoreError::StoredRow)?;
+        }
+        if index != keys.len() {
+            return Err(StoreError::StoredRow.into());
+        }
+        Ok(())
     }
 
     /// [`Self::visit_records`] over only the kinds `include` accepts; other

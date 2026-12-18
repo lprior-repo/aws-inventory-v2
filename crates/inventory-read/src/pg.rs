@@ -11,7 +11,8 @@ mod sweep_evidence;
 #[cfg(test)]
 mod tests;
 
-pub use scan::{ParentLink, RecordRef, Revision, SnapshotGeneration};
+pub use scan::{ParentLink, RecordRef, RecordVisitError, RecordVisitLimit, Revision, SnapshotGeneration};
+
 pub use sweep_evidence::{ScopedObservation, SweepMetadata};
 
 use crate::error::StoreError;
@@ -288,7 +289,7 @@ fn row_payload_bytes(key: &ResourceKey, name: Option<&str>, tags: &[ResourceTag]
 }
 
 fn decode_keyed_row(row: PgRow, detail: PgRow) -> Result<ResourceRow, StoreError> {
-    let record_bytes = usize::try_from(detail.try_get::<i32, _>("record_bytes")?)
+    let record_bytes = usize::try_from(detail.try_get::<i64, _>("record_bytes")?)
         .map_err(|_| StoreError::StoredRow)?;
     let (tags, tags_truncated, tag_observation) = row_tags(&row)?;
     let first_seen_ms: i64 = row.try_get("first_seen")?;

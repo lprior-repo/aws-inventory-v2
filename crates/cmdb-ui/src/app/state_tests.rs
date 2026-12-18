@@ -1,5 +1,5 @@
 use super::{apply_graph_data, apply_snapshot_data};
-use crate::data::{Counts, Data, Edge, Graph, Row};
+use crate::data::{Counts, Data, Edge, Estate, Graph, Row};
 
 pub(super) fn row(id: &str) -> Row {
     Row {
@@ -87,6 +87,68 @@ fn given_failed_truncated_graph_when_inventory_recovers_then_details_and_graph_s
     assert_eq!(
         data.filter().tag.as_ref().map(|tag| tag.key.as_str()),
         Some("Environment")
+    );
+}
+
+#[test]
+fn given_snapshot_refresh_fails_when_the_retained_estate_is_displayed_then_full_deployed_total_stays_stale() {
+    let mut data = Data::default();
+    let estate_rows = (0..9).map(|index| row(&format!("estate-{index}"))).collect();
+    apply_snapshot_data(
+        &mut data,
+        Counts { resources: 9, ..Counts::default() },
+        vec![row("page-a"), row("page-b")],
+        9,
+        true,
+        None,
+    );
+    data.set_estate(
+        Estate {
+            nodes: std::sync::Arc::new(estate_rows),
+            excluded: 2,
+            unclassified: 3,
+            unreadable: 4,
+            ..Estate::default()
+        },
+        None,
+    );
+
+    apply_snapshot_data(
+        &mut data,
+        Counts { resources: 99, ..Counts::default() },
+        vec![row("partial")],
+        99,
+        true,
+        Some("schema unavailable".to_owned()),
+    );
+
+    assert_eq!(data.visible_len(), 0);
+    assert_eq!(data.total_len(), 0);
+    assert_eq!(
+        data.status_line(),
+        "Database error · schema unavailable · Last loaded snapshot: 9 deployed · 2 excluded · 3 unknown · 4 unreadable"
+    );
+}
+
+#[test]
+fn given_unavailable_classification_when_inventory_refresh_fails_then_its_diagnostic_is_preserved() {
+    let mut data = Data::default();
+    let no_catalog = "Can't tell which resources are deployed · This database has no AWS service catalog.";
+    data.set_estate(Estate::default(), Some(no_catalog.to_owned()));
+
+    apply_snapshot_data(
+        &mut data,
+        Counts { resources: 99, ..Counts::default() },
+        vec![row("partial")],
+        99,
+        true,
+        Some("connection lost".to_owned()),
+    );
+
+    assert_eq!(data.visible_len(), 0);
+    assert_eq!(
+        data.status_line(),
+        format!("Database error · connection lost · {no_catalog}")
     );
 }
 

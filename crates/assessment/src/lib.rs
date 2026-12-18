@@ -1,4 +1,5 @@
 #![forbid(unsafe_code)]
+#![cfg_attr(inventory_verus, feature(proc_macro_hygiene))]
 #![cfg_attr(kani, feature(ascii_char))]
 
 pub mod cloud;
