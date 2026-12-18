@@ -10,12 +10,15 @@ use inventory_assessment::evidence::view::{
     ScopeDenominator, ScopeExplanation, ScopeOutcomeEvidence, SectionInput, SectionStatus,
     ViewBuilder, ViewError,
 };
-use inventory_assessment::report::json::{JsonError, decode, encode};
+use inventory_assessment::report::json::{
+    AssessmentJsonPublication, CoverageState, JsonError, decode, encode,
+};
 use inventory_core::inventory::{
     AccountId, Kind, OperationId, Region, ResourceId, ResourceKey, ScopeKey, ScopeOutcome,
     ServiceId,
 };
 use proptest::prelude::*;
+use serde_json::value::RawValue;
 
 fn finding(source: &[u8], subject: &[u8]) -> Result<Finding, Box<dyn Error>> {
     finding_with_context(
@@ -178,6 +181,117 @@ fn json_for_finding(finding: &Finding, status: SectionStatus) -> Result<String, 
 }
 
 #[test]
+fn offline_json_publication_rejects_adverse_input_without_stale_success_and_recovers()
+-> Result<(), Box<dyn Error>> {
+    let source = b"cur://aws/123456789012/2026-12";
+    let key = resource_key("i-0abc1234")?;
+    let unknown_resources = [ResourceCoverageEvidence::new(
+        &key,
+        Eligibility::Unknown,
+        false,
+        source,
+    )];
+    let scope = scope_key("us-east-1", "DescribeInstances", Some(key.clone()))?;
+    let partial_scope = [ScopeOutcomeEvidence::new(&scope, ScopeOutcome::Partial, source)];
+    let explanation = [ScopeExplanation::new(
+        ScopeOutcome::Partial,
+        &scope,
+        source,
+        b"scope remains partial",
+    )];
+    let partial = finding_with_context(
+        source,
+        b"i-0abc1234",
+        EvidenceContext::known(Eligibility::Unknown, b"aws/account-a")?,
+        CoverageClass::Partial,
+        ReasonCode::PartialCoverage,
+    )?;
+    let mut builder = ViewBuilder::new();
+    builder.add_section(SectionInput {
+        id: "unknown-coverage",
+        status: SectionStatus::Partial,
+        findings: &[&partial],
+        eligible_resources: ResourceDenominator::Unknown,
+        default_resources: ResourceDenominator::Unknown,
+        resource_coverage: &unknown_resources,
+        expected_scopes: ScopeDenominator::Unknown,
+        scope_outcomes: &partial_scope,
+        source_links: &[(&key, source)],
+        scope_explanations: &explanation,
+        observed_at_ms: 7,
+    })?;
+    let view = builder.finish();
+    let accepted_wire = encode(&view)?;
+    let mut publication = AssessmentJsonPublication::new();
+    publication.publish_view(&view)?;
+    assert!(publication.published().is_some());
+    assert!(publication.published_json().is_some());
+    publication.republish(&accepted_wire)?;
+    let accepted = publication.published().ok_or("missing published assessment")?;
+    let section = accepted.sections().first().ok_or("missing published section")?;
+    assert_eq!(section["id"], "unknown-coverage");
+    assert_eq!(section["status"], "partial");
+    assert_eq!(section["coverage"]["unknown_resources"], 1);
+    assert_eq!(section["coverage"]["partial_scopes"], 1);
+    assert_eq!(section["findings"].as_array().map(Vec::len), Some(1));
+    assert_eq!(section["findings"][0]["envelope"]["coverage"], "partial");
+    assert_eq!(section["coverage"]["scopes"][0]["outcome"], "partial");
+    assert!(!accepted.is_green());
+    for field in ["eligible_resources", "default_resources", "expected_scopes"] {
+        assert!(section["coverage"][field].is_null());
+    }
+    let canonical = publication
+        .published_json()
+        .ok_or("validated report was not published")?
+        .to_owned();
+    assert!(canonical.contains(r#""eligible_resources":null"#));
+    assert!(canonical.starts_with(r#"{"coverage_state":"reported","historical_sections":[],"is_green":false,"schema_version":1,"sections":[{"coverage""#));
+
+    let mut unsupported: serde_json::Value = serde_json::from_str(&accepted_wire)?;
+    unsupported["schema_version"] = 2.into();
+    assert!(matches!(
+        publication.republish(&unsupported.to_string()),
+        Err(JsonError::UnsupportedSchemaVersion { version: 2 }),
+    ));
+    assert!(publication.published().is_none());
+    assert!(publication.published_json().is_none());
+    assert!(matches!(
+        publication.republish("{broken-json"),
+        Err(JsonError::Serde(_)),
+    ));
+    assert!(publication.published().is_none());
+    assert!(publication.published_json().is_none());
+
+    publication.republish(&accepted_wire)?;
+    assert_eq!(
+        publication.published().and_then(|report| report.sections().first())
+            .map(|section| &section["coverage"]["unknown_resources"]),
+        Some(&serde_json::json!(1)),
+    );
+    assert_eq!(publication.published_json(), Some(canonical.as_str()));
+    Ok(())
+}
+
+#[test]
+fn empty_view_republishes_with_explicit_empty_coverage() -> Result<(), Box<dyn Error>> {
+    let empty = encode(&ViewBuilder::new().finish())?;
+    let mut publication = AssessmentJsonPublication::new();
+    let report = publication.republish(&empty)?;
+    assert_eq!(report.coverage_state(), &CoverageState::Empty);
+    assert!(report.sections().is_empty());
+    assert!(report.historical_sections().is_empty());
+    assert!(!report.is_green());
+    let canonical = publication
+        .published_json()
+        .ok_or("empty report was not published")?;
+    let decoded = decode(canonical)?;
+    assert_eq!(decoded.coverage_state(), &CoverageState::Empty);
+    assert!(decoded.sections().is_empty());
+    assert!(!decoded.is_green());
+    Ok(())
+}
+
+#[test]
 fn json_decoder_rejects_context_mismatch_before_green_promotion() -> Result<(), Box<dyn Error>> {
     let source = b"cur://aws/123456789012/2026-12";
     let valid_green = json_for_finding(&finding(source, b"i-0abc1234")?, SectionStatus::Complete)?;
@@ -304,7 +418,7 @@ fn json_consumer_rejects_unknown_green_coverage_duplicate_active_ids_and_recover
     forged_coverage["coverage_state"] = serde_json::json!("future_partial");
     assert_eq!(
         decode(&forged_coverage.to_string()),
-        Err(JsonError::InvalidField("coverage_state")),
+        Err(JsonError::InvalidField("is_green")),
     );
     assert_eq!(decode(&complete)?, recovered_active);
 
@@ -532,6 +646,75 @@ fn json_decoder_rejects_forged_finding_priority_and_tie_break_order() -> Result<
         serde_json::json!(b"i-0abc1234".to_vec()),
     );
     assert!(!decode(&tie_wire)?.is_green());
+
+    let extension_wire = {
+        let first = finding(source, b"i-0abc1234")?;
+        let key = resource_key("i-0abc1234")?;
+        let coverage = [ResourceCoverageEvidence::new(
+            &key,
+            Eligibility::Eligible,
+            true,
+            source,
+        )];
+        let mut builder = ViewBuilder::new();
+        builder.add_section(SectionInput {
+            id: "extensions",
+            status: SectionStatus::Partial,
+            findings: &[&first, &first],
+            eligible_resources: ResourceDenominator::Known {
+                eligible: 1,
+                observed: 1,
+            },
+            default_resources: ResourceDenominator::Known {
+                eligible: 0,
+                observed: 0,
+            },
+            resource_coverage: &coverage,
+            expected_scopes: ScopeDenominator::Known { expected: 0 },
+            scope_outcomes: &[],
+            source_links: &[(&key, source)],
+            scope_explanations: &[],
+            observed_at_ms: 1_735_689_600_000,
+        })?;
+        encode(&builder.finish())?
+    };
+    let accepted_extension = decode(&extension_wire)?;
+    assert_eq!(
+        accepted_extension.sections()[0]["findings"].as_array().map(Vec::len),
+        Some(2),
+    );
+    let extension_pair = |first: &str, second: &str| {
+        let first_wire = extension_wire.replacen(
+            r#""period":17"#,
+            &format!(r#""future":{first},"period":17"#),
+            1,
+        );
+        first_wire
+            .rsplit_once(r#""period":17"#)
+            .map(|(prefix, suffix)| {
+                format!(r#"{prefix}"future":{second},"period":17{suffix}"#)
+            })
+    };
+    let precise_a = r#"{"nested":["same",1],"precise":0.123456789012345678901234567890123456789}"#;
+    let precise_b = r#"{"nested":["same",1],"precise":0.123456789012345678901234567890123456790}"#;
+    let canonical_extension = extension_pair(precise_a, precise_b)
+        .ok_or("missing second finding period")?;
+    let mut extension_publication = AssessmentJsonPublication::new();
+    assert!(extension_publication.republish(&canonical_extension).is_ok());
+    assert!(extension_publication.published_json().is_some_and(|wire| {
+        wire.contains(r#""precise":0.123456789012345678901234567890123456789"#)
+            && wire.contains(r#""precise":0.123456789012345678901234567890123456790"#)
+    }));
+    let reversed_extension = extension_pair(precise_b, precise_a)
+        .ok_or("missing second finding period")?;
+    assert_eq!(
+        extension_publication.republish(&reversed_extension).map(|_| ()),
+        Err(JsonError::InvalidField("findings")),
+    );
+    assert!(extension_publication.published().is_none());
+    assert!(extension_publication.published_json().is_none());
+    assert!(extension_publication.republish(&canonical_extension).is_ok());
+    assert!(decode(&extension_wire)?.sections()[0]["findings"].is_array());
     Ok(())
 }
 
@@ -649,6 +832,74 @@ fn complete_section_roundtrips_findings_coverage_sources_and_timestamp()
             .section("known-zero")
             .is_some_and(|section| section.is_green())
     );
+    let known_zero_wire = encode(&known_zero_view)?;
+    let known_zero_value: serde_json::Value = serde_json::from_str(&known_zero_wire)?;
+    assert_eq!(
+        known_zero_value["sections"][0]["findings"][0]["envelope"]["amount_basis"],
+        serde_json::json!({"state": "known_zero"}),
+    );
+    let decoded_known_zero = decode(&known_zero_wire)?;
+    assert!(decoded_known_zero.is_green());
+    assert_eq!(
+        decoded_known_zero.sections()[0]["findings"][0]["envelope"]["amount_basis"],
+        serde_json::json!({"state": "known_zero"}),
+    );
+
+    let absent = finding_with_context(
+        evidence_source,
+        b"i-0abc1234",
+        EvidenceContext::known(Eligibility::Eligible, b"aws/account-a")?,
+        CoverageClass::NoCoverage,
+        ReasonCode::FieldAbsent,
+    )?;
+    let absent_key = resource_key("i-0abc1234")?;
+    let absent_coverage = [ResourceCoverageEvidence::new(
+        &absent_key,
+        Eligibility::Eligible,
+        true,
+        evidence_source,
+    )];
+    let mut absent_builder = ViewBuilder::new();
+    absent_builder.add_section_with_finding_resources(
+        SectionInput {
+            id: "absent-amount",
+            status: SectionStatus::Unavailable,
+            findings: &[&absent],
+            eligible_resources: ResourceDenominator::Known {
+                eligible: 1,
+                observed: 1,
+            },
+            default_resources: ResourceDenominator::Known {
+                eligible: 0,
+                observed: 0,
+            },
+            resource_coverage: &absent_coverage,
+            expected_scopes: ScopeDenominator::Known { expected: 0 },
+            scope_outcomes: &[],
+            source_links: &[(&absent_key, evidence_source)],
+            scope_explanations: &[],
+            observed_at_ms: 1,
+        },
+        &[FindingResourceBinding::new(&absent, &absent_key)],
+    )?;
+    let absent_view = absent_builder.finish();
+    let absent_wire = encode(&absent_view)?;
+    let absent_value: serde_json::Value = serde_json::from_str(&absent_wire)?;
+    assert_eq!(
+        absent_value["sections"][0]["findings"][0]["envelope"]["amount_basis"],
+        serde_json::json!({"state": "absent"}),
+    );
+    let decoded_absent = decode(&absent_wire)?;
+    assert!(!decoded_absent.is_green());
+    assert_eq!(
+        decoded_absent.sections()[0]["findings"][0]["envelope"]["amount_basis"],
+        serde_json::json!({"state": "absent"}),
+    );
+    assert_ne!(
+        decoded_absent.sections()[0]["findings"][0]["envelope"]["amount_basis"],
+        decoded_known_zero.sections()[0]["findings"][0]["envelope"]["amount_basis"],
+    );
+
     let finding = finding(evidence_source, b"i-0abc1234")?;
     let key = resource_key("i-0abc1234")?;
     let scope = scope_key("us-east-1", "DescribeInstances", Some(key.clone()))?;
@@ -3352,7 +3603,7 @@ fn json_boundary_rejects_green_claims_inconsistent_with_evidence_and_status()
     let complete_wire = encode(&complete_builder.finish())?;
     let accepted = decode(&complete_wire)?;
     assert!(accepted.is_green());
-    assert_eq!(accepted.clone().into_json_string()?, complete_wire);
+    assert_eq!(accepted.into_json_string()?, complete_wire);
     let complete_value: serde_json::Value = serde_json::from_str(&complete_wire)?;
     assert_eq!(complete_value["sections"][0]["status"], "complete");
     assert_eq!(complete_value["sections"][0]["is_green"], true);
@@ -3473,6 +3724,229 @@ fn json_boundary_rejects_green_claims_inconsistent_with_evidence_and_status()
         Err(JsonError::InvalidField("is_green"))
     );
     Ok(())
+}
+
+#[test]
+fn publication_preserves_arbitrary_precision_extension_numbers_and_quoted_digits()
+-> Result<(), Box<dyn Error>> {
+    let input = r#"{"schema_version":1,"coverage_state":"empty","is_green":false,"sections":[],"historical_sections":[],"future":{"decimal":0.123456789012345678901234567890123456789, "nested":[{"big":18446744073709551617},2.5000e-06], "numeric_text":"18446744073709551617 and 0.12345678901234567890"},"escaped\u004bey":{"value":-9.876543210987654321e-20}}"#;
+    let decoded = decode(input)?;
+    let future = decoded.extensions().get("future").ok_or("future extension missing")?;
+    assert_eq!(future["decimal"], serde_json::Value::Null);
+    assert_eq!(
+        decoded.raw_extension("future").map(RawValue::get),
+        Some(r#"{"decimal":0.123456789012345678901234567890123456789, "nested":[{"big":18446744073709551617},2.5000e-06], "numeric_text":"18446744073709551617 and 0.12345678901234567890"}"#),
+    );
+    assert_eq!(decoded.raw_extensions().count(), 2);
+    let mut lexemes: Vec<&str> = decoded
+        .raw_extension_numbers()
+        .map(|(_, lexeme)| lexeme)
+        .collect();
+    lexemes.sort_unstable();
+    assert_eq!(
+        lexemes,
+        [
+            "-9.876543210987654321e-20",
+            "0.123456789012345678901234567890123456789",
+            "18446744073709551617",
+            "2.5000e-06",
+        ],
+    );
+    assert_eq!(
+        decoded.raw_extension_number(&[
+            inventory_assessment::report::json::JsonPathSegment::Key("future".to_owned()),
+            inventory_assessment::report::json::JsonPathSegment::Key("nested".to_owned()),
+            inventory_assessment::report::json::JsonPathSegment::Index(0),
+            inventory_assessment::report::json::JsonPathSegment::Key("big".to_owned()),
+        ]),
+        Some("18446744073709551617"),
+    );
+    assert!(decoded.raw_extension_number(&[
+        inventory_assessment::report::json::JsonPathSegment::Key("schema_version".to_owned()),
+    ]).is_none());
+
+    let roundtrip = decoded.clone().into_json_string()?;
+    assert!(roundtrip.contains(r#""decimal":0.123456789012345678901234567890123456789"#));
+    assert!(roundtrip.contains(r#""decimal":0.123456789012345678901234567890123456789,"nested"#));
+    assert!(roundtrip.contains(r#""big":18446744073709551617"#));
+    assert!(roundtrip.contains(r#""nested":[{"big":18446744073709551617},2.5000e-06]"#));
+    assert!(roundtrip.contains(r#""escapedKey":{"value":-9.876543210987654321e-20}"#));
+    assert!(roundtrip.contains(r#""numeric_text":"18446744073709551617 and 0.12345678901234567890""#));
+
+    let mut publication = AssessmentJsonPublication::new();
+    publication.republish(&roundtrip)?;
+    assert_eq!(publication.published_json(), Some(roundtrip.as_str()));
+    let republished = publication.published().ok_or("missing published report")?;
+    let mut republished_lexemes: Vec<&str> = republished
+        .raw_extension_numbers()
+        .map(|(_, lexeme)| lexeme)
+        .collect();
+    republished_lexemes.sort_unstable();
+    assert_eq!(republished_lexemes, lexemes);
+
+    let decimal_schema_version = r#"{"schema_version":1.0,"coverage_state":"empty","is_green":false,"sections":[],"historical_sections":[]}"#;
+    assert_eq!(
+        decode(decimal_schema_version),
+        Err(JsonError::InvalidSchemaVersion),
+    );
+    let wrong_known_type = r#"{"schema_version":1,"coverage_state":"empty","is_green":0,"sections":[],"historical_sections":[]}"#;
+    assert_eq!(
+        decode(wrong_known_type),
+        Err(JsonError::InvalidField("is_green")),
+    );
+    let known_number = r#"{"schema_version":1,"coverage_state":"empty","is_green":false,"sections":[],"historical_sections":[],"extension":{"exact":18446744073709551617}}"#;
+    let decoded_known_number = decode(known_number)?;
+    assert_eq!(decoded_known_number.raw_extension_numbers().count(), 1);
+    assert!(decoded_known_number.extensions().get("extension").is_some());
+    assert!(decoded_known_number.into_json_string()?.contains("18446744073709551617"));
+    Ok(())
+}
+
+#[test]
+fn publication_obeys_json_nesting_boundary_and_recovers() {
+    let prefix = r#"{"schema_version":1,"coverage_state":"empty","is_green":false,"sections":[],"historical_sections":[],"future":{"nested":"#;
+    let mut at_limit = format!("{prefix}{}0{}", "[".repeat(125), "]".repeat(125));
+    at_limit.push_str("}}");
+    let mut over_limit = format!("{prefix}{}0{}", "[".repeat(126), "]".repeat(126));
+    over_limit.push_str("}}");
+    let mut publication = AssessmentJsonPublication::new();
+    let accepted = publication.republish(&at_limit);
+    assert!(
+        accepted.is_ok(),
+        "boundary input rejected: {accepted:?}; input: {at_limit}",
+    );
+    assert!(publication.published_json().is_some());
+    assert!(matches!(
+        publication.republish(&over_limit),
+        Err(JsonError::Serde(_)),
+    ));
+    assert!(publication.published().is_none());
+    assert!(publication.published_json().is_none());
+    assert!(publication.republish(&at_limit).is_ok());
+}
+
+#[test]
+fn publication_rejects_reserved_number_object_without_stale_success() {
+    let valid = r#"{"schema_version":1,"coverage_state":"empty","is_green":false,"sections":[],"historical_sections":[]}"#;
+    let reserved_single = r#"{"schema_version":1,"coverage_state":"empty","is_green":false,"sections":[],"historical_sections":[],"future":{"$serde_json::private::Number":"18446744073709551617"}}"#;
+    let reserved_nested_multi = r#"{"schema_version":1,"coverage_state":"empty","is_green":false,"sections":[],"historical_sections":[],"future":{"ordinary":1,"$serde_json::private::Number":"18446744073709551617"}}"#;
+    let mut publication = AssessmentJsonPublication::new();
+    assert!(publication.republish(valid).is_ok());
+    for reserved in [reserved_single, reserved_nested_multi] {
+        assert!(matches!(
+            publication.republish(reserved),
+            Err(JsonError::Serde(_)),
+        ));
+        assert!(publication.published().is_none());
+        assert!(publication.published_json().is_none());
+        assert!(publication.republish(valid).is_ok());
+    }
+}
+
+#[test]
+fn publication_canonicalizes_nested_keys_and_unknowns_independently_of_input_order() -> Result<(), Box<dyn Error>> {
+    let inputs = [
+        r#"{"future":{"z":1,"a":2,"decimal":0.123456789012345678901234567890123456789,"exponent":2.5000e-06,"large":18446744073709551617},"sections":[],"is_green":false,"schema_version":1,"coverage_state":"empty","historical_sections":[]}"#,
+        r#"{ "historical_sections" : [ ], "coverage_state" : "empty", "schema_version" : 1, "is_green" : false, "sections" : [ ], "future" : { "large" : 18446744073709551617, "exponent" : 2.5000e-06, "a" : 2, "decimal" : 0.123456789012345678901234567890123456789, "z" : 1 } }"#,
+    ];
+    let expected = r#"{"coverage_state":"empty","future":{"a":2,"decimal":0.123456789012345678901234567890123456789,"exponent":2.5000e-06,"large":18446744073709551617,"z":1},"historical_sections":[],"is_green":false,"schema_version":1,"sections":[]}"#;
+    let raw_future_values = [
+        r#"{"z":1,"a":2,"decimal":0.123456789012345678901234567890123456789,"exponent":2.5000e-06,"large":18446744073709551617}"#,
+        r#"{ "large" : 18446744073709551617, "exponent" : 2.5000e-06, "a" : 2, "decimal" : 0.123456789012345678901234567890123456789, "z" : 1 }"#,
+    ];
+    let mut publication = AssessmentJsonPublication::new();
+    for (input, expected_raw) in inputs.into_iter().zip(raw_future_values) {
+        assert!(publication.republish(input).is_ok());
+        assert_eq!(publication.published_json(), Some(expected));
+        assert_eq!(publication.published().map(|report| report.coverage_state()), Some(&CoverageState::Empty));
+        let report = publication.published().ok_or("publication missing")?;
+        let future = report.extensions().get("future").ok_or("future extension missing")?;
+        assert_eq!(future["a"], 2);
+        assert_eq!(report.raw_extension("future").map(RawValue::get), Some(expected_raw));
+        assert_eq!(report.raw_extension_number(&[
+            inventory_assessment::report::json::JsonPathSegment::Key("future".to_owned()),
+            inventory_assessment::report::json::JsonPathSegment::Key("decimal".to_owned()),
+        ]), Some("0.123456789012345678901234567890123456789"));
+        assert_eq!(report.raw_extension_number(&[
+            inventory_assessment::report::json::JsonPathSegment::Key("future".to_owned()),
+            inventory_assessment::report::json::JsonPathSegment::Key("exponent".to_owned()),
+        ]), Some("2.5000e-06"));
+        assert_eq!(report.raw_extension_number(&[
+            inventory_assessment::report::json::JsonPathSegment::Key("future".to_owned()),
+            inventory_assessment::report::json::JsonPathSegment::Key("large".to_owned()),
+        ]), Some("18446744073709551617"));
+    }
+    Ok(())
+}
+
+proptest! {
+    #[test]
+    fn publication_preserves_arbitrary_precision_extensions(
+        integer in 18_446_744_073_709_551_616u128..=u128::MAX,
+        fractional_digits in any::<u64>(),
+    ) {
+        let fraction = format!("{fractional_digits:020}");
+        let decimal = format!("0.{fraction}");
+        let input = format!(
+            r#"{{"schema_version":1,"coverage_state":"empty","is_green":false,"sections":[],"historical_sections":[],"future":{{"integer":{integer},"decimal":{decimal},"quoted":"{integer}.{fraction}"}}}}"#,
+        );
+        let mut publication = AssessmentJsonPublication::new();
+        prop_assert!(publication.republish(&input).is_ok());
+        let output = publication.published_json().unwrap_or("");
+        prop_assert!(output.contains(&integer.to_string()));
+        prop_assert!(output.contains(&decimal));
+        let report = publication
+            .published()
+            .ok_or_else(|| TestCaseError::fail("publication missing"))?;
+        let expected_integer = integer.to_string();
+        let expected_quoted = format!("{integer}.{fraction}");
+        prop_assert_eq!(
+            report.raw_extension_number(&[
+                inventory_assessment::report::json::JsonPathSegment::Key("future".to_owned()),
+                inventory_assessment::report::json::JsonPathSegment::Key("integer".to_owned()),
+            ]),
+            Some(expected_integer.as_str()),
+        );
+        prop_assert_eq!(
+            report.raw_extension_number(&[
+                inventory_assessment::report::json::JsonPathSegment::Key("future".to_owned()),
+                inventory_assessment::report::json::JsonPathSegment::Key("decimal".to_owned()),
+            ]),
+            Some(decimal.as_str()),
+        );
+        let expected_quoted = format!(r#""quoted":"{expected_quoted}""#);
+        prop_assert!(
+            report
+                .raw_extension("future")
+                .is_some_and(|raw| raw.get().contains(&expected_quoted)),
+        );
+    }
+}
+
+proptest! {
+    #[test]
+    fn publication_accepts_only_supported_schema_versions_after_success(version in any::<u64>()) {
+        let accepted = r#"{"schema_version":1,"coverage_state":"empty","is_green":false,"sections":[],"historical_sections":[]}"#;
+        let candidate = format!(
+            r#"{{"schema_version":{version},"coverage_state":"empty","is_green":false,"sections":[],"historical_sections":[]}}"#
+        );
+        let mut publication = AssessmentJsonPublication::new();
+        prop_assert!(publication.republish(accepted).is_ok());
+        let result = publication.republish(&candidate);
+        if version == 1 {
+            prop_assert!(result.is_ok());
+            prop_assert_eq!(publication.published().map(|report| report.schema_version()), Some(1));
+            prop_assert_eq!(publication.published_json().and_then(|wire| serde_json::from_str::<serde_json::Value>(wire).ok()).and_then(|wire| wire["schema_version"].as_u64()), Some(1));
+        } else {
+            let rejects_version = match result {
+                Err(JsonError::UnsupportedSchemaVersion { version: rejected }) => rejected == version,
+                _ => false,
+            };
+            prop_assert!(rejects_version);
+            prop_assert!(publication.published().is_none());
+            prop_assert!(publication.published_json().is_none());
+        }
+    }
 }
 
 proptest! {

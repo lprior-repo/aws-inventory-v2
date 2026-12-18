@@ -112,6 +112,11 @@ assessment_air11/AssessmentAir11.future-source.expect-violation.cfg	12	Invariant
 assessment_air11/AssessmentAir11.happy.expect-violation.cfg	12	Invariant NotReachedHappy is violated.
 assessment_air11/AssessmentAir11.recovery.expect-violation.cfg	12	Invariant NotReachedRecovery is violated.
 assessment_air11/AssessmentAir11.unknown.expect-violation.cfg	12	Invariant NotReachedUnknownObservation is violated.
+assessment_air12/AssessmentAir12.edge.expect-violation.cfg	12	Invariant NotReachedEdge is violated.
+assessment_air12/AssessmentAir12.failure.expect-violation.cfg	12	Invariant NotReachedFailureAndRecovery is violated.
+assessment_air12/AssessmentAir12.happy.expect-violation.cfg	12	Invariant NotReachedHappy is violated.
+assessment_air12/AssessmentAir12.misclaimed-green.expect-violation.cfg	12	Invariant NotReachedMisclaimedGreen is violated.
+assessment_air12/AssessmentAir12.unknown-coverage.expect-violation.cfg	12	Invariant NotReachedUnknownCoverage is violated.
 assessment_redaction/AssessmentRedaction.edge.expect-violation.cfg	12	Invariant NotReachedEdge is violated.
 assessment_redaction/AssessmentRedaction.failure.expect-violation.cfg	12	Invariant NotReachedFailure is violated.
 assessment_redaction/AssessmentRedaction.happy.expect-violation.cfg	12	Invariant NotReachedHappy is violated.

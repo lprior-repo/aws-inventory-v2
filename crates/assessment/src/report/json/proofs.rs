@@ -1,72 +1,27 @@
-#[cfg(kani)]
-mod kani_proofs {
-    use super::super::{JsonError, checked_schema_version, decode, encode};
-    use crate::evidence::view::ViewBuilder;
-
-    #[kani::proof]
-    fn schema_version_boundary_accepts_only_version_one() {
-        let version: u8 = kani::any();
-        kani::cover!(version == 0, "immediately below supported schema version");
-        kani::cover!(version == 1, "supported schema version");
-        kani::cover!(version == 2, "immediately above supported schema version");
-        kani::assert(
-            checked_schema_version(u64::from(version)).is_ok() == (version == 1),
-            "schema version boundary is exact",
-        );
-    }
-
-    #[kani::proof]
-    fn empty_view_round_trips_with_explicit_coverage_state() {
-        let view = ViewBuilder::new().finish();
-        let encoded = encode(&view);
-        kani::assert(encoded.is_ok(), "empty view serializes");
-        if let Ok(encoded) = encoded {
-            let decoded = decode(&encoded);
-            kani::assert(decoded.is_ok(), "empty view deserializes");
-            if let Ok(decoded) = decoded {
-                kani::assert(decoded.sections().is_empty(), "empty sections remain empty");
-                kani::assert(
-                    decoded.coverage_state() == &super::super::CoverageState::Empty,
-                    "empty coverage remains explicit",
-                );
-            }
-        }
-    }
-
-    #[kani::proof]
-    fn invalid_versions_after_valid_decode_return_exact_typed_errors() {
-        let accepted = decode(
-            r#"{"schema_version":1,"coverage_state":"empty","is_green":false,"sections":[],"historical_sections":[]}"#,
-        );
-        kani::assert(accepted.is_ok(), "supported version decodes first");
-        let below = decode(
-            r#"{"schema_version":0,"coverage_state":"empty","is_green":false,"sections":[],"historical_sections":[]}"#,
-        );
-        kani::assert(
-            matches!(
-                below,
-                Err(JsonError::UnsupportedSchemaVersion { version: 0 })
-            ),
-            "lower adjacent schema version is rejected",
-        );
-        let above = decode(
-            r#"{"schema_version":2,"coverage_state":"empty","is_green":false,"sections":[],"historical_sections":[]}"#,
-        );
-        kani::assert(
-            matches!(
-                above,
-                Err(JsonError::UnsupportedSchemaVersion { version: 2 })
-            ),
-            "upper adjacent schema version is rejected without stale success",
-        );
-    }
-}
-
 #[cfg(inventory_verus)]
 use vstd::prelude::*;
 
 #[cfg(inventory_verus)]
 verus! {
+    proof fn decoder_root_consistency_matches_production_spec(
+        is_green: bool,
+        section_count: usize,
+        rejected: bool,
+        unknown_state: bool,
+        sections_green: bool,
+    )
+        ensures
+            super::decision::decoder_root_consistent_spec(
+                is_green,
+                section_count,
+                rejected,
+                unknown_state,
+                sections_green,
+            ) == ((!is_green || (section_count > 0 && !rejected && !unknown_state))
+                && (is_green == (!rejected && section_count > 0 && sections_green))),
+    {
+    }
+
     proof fn production_schema_gate_is_exact(version: u64)
         ensures
             super::decision::schema_version_supported(version)
@@ -245,9 +200,13 @@ mod source_contracts {
             round_trip.coverage_state(),
             &CoverageState::Unknown("future_partial".to_owned()),
         );
+        let mut canonical_document = document;
+        for field in ["eligible_resources", "default_resources", "expected_scopes"] {
+            canonical_document["sections"][0]["coverage"][field] = Value::Null;
+        }
         assert_eq!(
             serde_json::from_str::<serde_json::Value>(&round_trip_text).unwrap(),
-            document,
+            canonical_document,
         );
     }
 
@@ -299,6 +258,39 @@ mod source_contracts {
             let envelope = document["sections"][0]["findings"][0]["envelope"].clone();
             document["sections"][0]["findings"][0]["provenance"][0]["observation"] = envelope;
             assert!(decode(&document.to_string()).is_ok());
+        }
+    }
+
+    #[test]
+    fn unknown_denominator_nulls_are_accepted_and_preserved_canonically() {
+        let mut document: Value = serde_json::from_str(&partial_json()).unwrap();
+        let coverage = &mut document["sections"][0]["coverage"];
+        coverage["eligible_resources"] = Value::Null;
+        coverage["default_resources"] = Value::Null;
+        coverage["expected_scopes"] = Value::Null;
+        let decoded = decode(&document.to_string()).unwrap();
+        let section = decoded.sections().first().unwrap();
+        assert!(section["coverage"]["eligible_resources"].is_null());
+        assert!(section["coverage"]["default_resources"].is_null());
+        assert!(section["coverage"]["expected_scopes"].is_null());
+        let normalized = decoded.into_json_string().unwrap();
+        let normalized: Value = serde_json::from_str(&normalized).unwrap();
+        assert!(normalized["sections"][0]["coverage"]["eligible_resources"].is_null());
+        assert!(normalized["sections"][0]["coverage"]["default_resources"].is_null());
+        assert!(normalized["sections"][0]["coverage"]["expected_scopes"].is_null());
+
+        let mut legacy: Value = serde_json::from_str(&partial_json()).unwrap();
+        let coverage = &mut legacy["sections"][0]["coverage"];
+        coverage["eligible_resources"] = serde_json::json!({"state": "unknown"});
+        coverage["default_resources"] = serde_json::json!({"state": "unknown"});
+        coverage["expected_scopes"] = serde_json::json!({"state": "unknown"});
+        let decoded = decode(&legacy.to_string()).unwrap();
+        for field in ["eligible_resources", "default_resources", "expected_scopes"] {
+            assert!(decoded.sections()[0]["coverage"][field].is_null());
+        }
+        let normalized: Value = serde_json::from_str(&decoded.into_json_string().unwrap()).unwrap();
+        for field in ["eligible_resources", "default_resources", "expected_scopes"] {
+            assert!(normalized["sections"][0]["coverage"][field].is_null());
         }
     }
 
@@ -409,8 +401,8 @@ mod source_contracts {
     fn future_eligibility_and_outcome_values_remain_unknown_and_consistent() {
         let mut document: Value = serde_json::from_str(&partial_json()).unwrap();
         let coverage = &mut document["sections"][0]["coverage"];
-        coverage["eligible_resources"] = serde_json::json!({"state": "unknown"});
-        coverage["default_resources"] = serde_json::json!({"state": "unknown"});
+        coverage["eligible_resources"] = Value::Null;
+        coverage["default_resources"] = Value::Null;
         coverage["unknown_resources"] = 1.into();
         coverage["resources"][0]["eligibility"] = "future_eligibility".into();
         coverage["scopes"][0]["outcome"] = "future_outcome".into();
@@ -441,6 +433,9 @@ mod source_contracts {
         );
         assert_eq!(coverage["scopes"][0]["outcome"], "future_outcome");
         assert_eq!(coverage["unknown_resources"], 1);
+        assert!(coverage["eligible_resources"].is_null());
+        assert!(coverage["default_resources"].is_null());
+        assert!(coverage["expected_scopes"].is_null());
         assert_eq!(
             decoded.sections()[0]["findings"][0]["envelope"]["next_action"],
             "future_next_action",
@@ -628,7 +623,7 @@ mod source_contracts {
     #[test]
     fn decoder_rejects_unsupported_version_after_a_successful_decode() {
         assert!(decode(&empty_json()).is_ok());
-        let unsupported = r#"{"schema_version":2,"coverage_state":"empty","is_green":false,"sections":[],"historical_sections":[]}"#;
+        let unsupported = r#"{"coverage_state":"empty","historical_sections":[],"is_green":false,"schema_version":2,"sections":[]}"#;
         assert!(matches!(
             decode(unsupported),
             Err(JsonError::UnsupportedSchemaVersion { version: 2 }),

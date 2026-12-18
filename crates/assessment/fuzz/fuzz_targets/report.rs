@@ -332,6 +332,41 @@ fn count_unknown_scopes(scopes: &[Value]) -> u64 {
     .expect("bounded scope count")
 }
 
+fn assert_raw_extensions_match(left: &AssessmentJson, right: &AssessmentJson) {
+    assert_eq!(left.raw_extensions().count(), right.raw_extensions().count());
+    assert_eq!(
+        left.raw_extension_numbers().count(),
+        right.raw_extension_numbers().count(),
+    );
+    for (key, raw) in left.raw_extensions() {
+        let Some(roundtrip_raw) = right.raw_extension(key) else {
+            assert!(false, "roundtrip extension is missing");
+            return;
+        };
+        let Ok(left_value) = serde_json::from_str::<Value>(raw.get()) else {
+            assert!(false, "source raw extension must remain valid JSON");
+            return;
+        };
+        let Ok(right_value) = serde_json::from_str::<Value>(roundtrip_raw.get()) else {
+            assert!(false, "roundtrip raw extension must remain valid JSON");
+            return;
+        };
+        assert_eq!(left_value, right_value);
+    }
+    for (path, lexeme) in left.raw_extension_numbers() {
+        assert_eq!(right.raw_extension_number(path), Some(lexeme));
+    }
+}
+
+fn assert_reports_match(left: &AssessmentJson, right: &AssessmentJson) {
+    assert_eq!(left.coverage_state(), right.coverage_state());
+    assert_eq!(left.is_green(), right.is_green());
+    assert_eq!(left.sections(), right.sections());
+    assert_eq!(left.historical_sections(), right.historical_sections());
+    assert_eq!(left.extensions(), right.extensions());
+    assert_raw_extensions_match(left, right);
+}
+
 fn exercise(input: &[u8]) {
     if input.len() > MAX_INPUT_BYTES {
         return;
@@ -352,19 +387,39 @@ fn exercise(input: &[u8]) {
         return;
     };
     assert_decoded_report(&roundtrip);
-    assert_eq!(roundtrip.coverage_state(), report.coverage_state());
-    assert_eq!(roundtrip.is_green(), report.is_green());
-    assert_eq!(roundtrip.sections(), report.sections());
-    assert_eq!(
-        roundtrip.historical_sections(),
-        report.historical_sections()
-    );
-    assert_eq!(roundtrip.extensions(), report.extensions());
+    assert_reports_match(&report, &roundtrip);
+    let mut publication = inventory_assessment::report::json::AssessmentJsonPublication::new();
+    let published = publication.republish(text);
+    assert_eq!(published.ok(), Some(&report));
+    let Some(publication_wire) = publication.published_json() else {
+        assert!(false, "successful publication must expose canonical JSON");
+        return;
+    };
+    assert_eq!(publication_wire, canonical);
+    let Ok(publication_roundtrip) = decode(publication_wire) else {
+        assert!(false, "published canonical report must decode");
+        return;
+    };
+    let Some(published) = publication.published() else {
+        assert!(false, "successful publication must retain decoded report");
+        return;
+    };
+    assert_reports_match(published, &publication_roundtrip);
+    if report.is_green() {
+        assert!(!report.sections().is_empty());
+        assert!(report.sections().iter().all(|section| {
+            section.get("coverage_complete").and_then(Value::as_bool) == Some(true)
+                && section.get("is_green").and_then(Value::as_bool) == Some(true)
+        }));
+    }
 }
 
 fn seed() {
     exercise(encoded_fixture(false).as_bytes());
     exercise(encoded_fixture(true).as_bytes());
+    exercise(
+        br#"{"schema_version":1,"coverage_state":"empty","is_green":false,"sections":[],"historical_sections":[],"future":{"decimal":0.123456789012345678901234567890123456789,"large":18446744073709551617,"exponent":2.5000e-06}}"#,
+    );
 }
 
 fuzz_target!(init: { seed(); }, |input: &[u8]| {
