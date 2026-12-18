@@ -19,6 +19,14 @@ use super::service_retirement::{
 mod decision;
 #[path = "maintenance_calendar/health_projection.rs"]
 mod health_projection;
+#[path = "maintenance_calendar/retirement_impact.rs"]
+mod retirement_impact;
+pub use retirement_impact::{
+    assess_maintenance_retirements, build_maintenance_calendar_with_retirement_impacts,
+    MaintenanceCalendarRetirementAssessment, MaintenanceCalendarRetirementError,
+    MaintenanceRetirementAssessment, MaintenanceRetirementCounts, MaintenanceRetirementError,
+    MaintenanceRetirementFinding, MAX_MAINTENANCE_RETIREMENT_NOTICES,
+};
 
 use health_projection::{date_from_instant, normalize_change, project_health_change};
 

@@ -83,6 +83,7 @@ pub mod ops {
     pub mod quota_value;
     pub mod rds_exposure;
     pub mod rds_lifecycle;
+    pub mod retirement_impact;
     pub mod service_retirement;
 }
 pub mod ownership {

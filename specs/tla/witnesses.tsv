@@ -622,6 +622,16 @@ assessment_aio09/AssessmentAio09.wrong-region.expect-violation.cfg	12	Invariant 
 assessment_aio12/AssessmentAio12.edge.expect-violation.cfg	12	Invariant NotReachedEdge is violated.
 assessment_aio12/AssessmentAio12.failure.expect-violation.cfg	12	Invariant NotReachedFailure is violated.
 assessment_aio12/AssessmentAio12.happy.expect-violation.cfg	12	Invariant NotReachedHappy is violated.
+assessment_aio13/AssessmentAio13.ambiguous-adverse.expect-violation.cfg	12	Invariant NotReachedAmbiguousAdverse is violated.
+assessment_aio13/AssessmentAio13.ambiguous-claim.expect-violation.cfg	12	Invariant NotReachedAmbiguousClaimSafety is violated.
+assessment_aio13/AssessmentAio13.ambiguous-recovery.expect-violation.cfg	12	Invariant NotReachedAmbiguousRecovery is violated.
+assessment_aio13/AssessmentAio13.edge.expect-violation.cfg	12	Invariant NotReachedEdge is violated.
+assessment_aio13/AssessmentAio13.failure.expect-violation.cfg	12	Invariant NotReachedFailure is violated.
+assessment_aio13/AssessmentAio13.happy.expect-violation.cfg	12	Invariant NotReachedHappy is violated.
+assessment_aio13/AssessmentAio13.mapping-adverse.expect-violation.cfg	12	Invariant NotReachedMappingAdverse is violated.
+assessment_aio13/AssessmentAio13.mapping-recovery.expect-violation.cfg	12	Invariant NotReachedMappingRecovery is violated.
+assessment_aio13/AssessmentAio13.mapping.expect-violation.cfg	12	Invariant NotReachedMappingRecovery is violated.
+assessment_aio13/AssessmentAio13.neighbor-selector.expect-violation.cfg	12	Invariant NotReachedNeighborSelector is violated.
 assessment_ais07/AssessmentFrames.edge.expect-violation.cfg	12	Invariant NotReachedEdge is violated.
 assessment_ais07/AssessmentFrames.failure.expect-violation.cfg	12	Invariant NotReachedFailure is violated.
 assessment_ais07/AssessmentFrames.happy.expect-violation.cfg	12	Invariant NotReachedHappy is violated.

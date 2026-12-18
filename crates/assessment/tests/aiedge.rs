@@ -27,6 +27,8 @@ const KEYS: &[&str] = &["evidence-a"];
 
 #[path = "../test_support/census.rs"]
 mod census;
+#[path = "../test_support/reference_records.rs"]
+mod reference_records;
 
 fn endpoint(id: &str) -> Result<Endpoint<'_>, CodecError> {
     Endpoint::new(ACCOUNT, REGION, KIND, id)
@@ -226,6 +228,53 @@ fn verified_self_reference(source: Endpoint<'_>) -> Result<ReferenceOutcome<'_>,
     )?)
 }
 
+fn verified_relationship<'a>(
+    source: Endpoint<'a>,
+    target_endpoint: Endpoint<'a>,
+) -> Result<ReferenceOutcome<'a>, Box<dyn Error>> {
+    let target = Reference::new(
+        target_endpoint.account(),
+        target_endpoint.region(),
+        target_endpoint.kind(),
+        RelationTargetMode::CanonicalId,
+        &[],
+        target_endpoint.id(),
+        &[target_endpoint.kind()],
+    )?;
+    let source_observation = reference_records::observation_for_endpoint(source, &target)?;
+    let target_observation = reference_records::observation_for_endpoint(target_endpoint, &target)?;
+    let mut entries = [
+        reference_records::endpoint_evidence(&source_observation, &[]),
+        reference_records::endpoint_evidence(&target_observation, &[]),
+    ];
+    entries.sort_unstable_by_key(|entry| entry.endpoint());
+    let grants = [reference_records::wildcard_grant(
+        source,
+        "attached-to",
+        EdgeSource::ReviewedRule,
+        &target,
+    )?];
+    let authority = reference_records::authority_for(&entries)?;
+    let (directory, file) = reference_records::committed_file(
+        &entries,
+        RecordOutcome::Complete,
+        Some(&grants),
+        None,
+        Some(&authority),
+    )?;
+    let pins = reference_records::census_digests(&directory)?;
+    let evidence = EndpointEvidenceSet::new_with_grants(&entries, &directory, &file, &pins)?;
+    Ok(ReferenceOutcome::resolved_with_evidence(
+        source,
+        "attached-to",
+        EdgeSource::ReviewedRule,
+        target,
+        target_endpoint,
+        &evidence,
+        KEYS,
+    )?)
+}
+
 #[test]
 fn canonical_graph_requires_reference_completeness_for_isolation() -> Result<(), Box<dyn Error>> {
     let target_endpoint = endpoint("i-empty-target")?;
@@ -272,7 +321,8 @@ fn canonical_graph_requires_reference_completeness_for_isolation() -> Result<(),
     assert!(assessment.forward.is_empty());
     assert!(assessment.reverse.is_empty());
     assert_eq!(assessment.scope_state, ScopeState::Complete);
-    assert_eq!(assessment.decision, NeighborhoodDecision::Indeterminate);
+    assert_eq!(assessment.reference_state, ReferenceState::Complete);
+    assert_eq!(assessment.decision, NeighborhoodDecision::Isolated);
     assert!(matches!(index.assess(endpoint("i-not-in-graph")?), Err(GraphError::InvalidEndpoint)));
 
     let recovered_graph = CanonicalGraph::from_snapshot(&SnapshotEvidence {
@@ -315,6 +365,7 @@ fn canonical_graph_partial_and_missing_scopes_remain_indeterminate() -> Result<(
     let index = graph.neighborhood_index(std::slice::from_ref(&partial))?;
     let assessment = index.assess(target)?;
     assert_eq!(assessment.scope_state, ScopeState::Incomplete);
+    assert_eq!(assessment.reference_state, ReferenceState::UnverifiedClaim);
     assert_eq!(assessment.decision, NeighborhoodDecision::Indeterminate);
     let complete = ScopeEvidence::for_empty_target_from_native_census(target, &native, 0)?;
     let partial_graph = CanonicalGraph::from_snapshot(&SnapshotEvidence {
@@ -332,7 +383,51 @@ fn canonical_graph_partial_and_missing_scopes_remain_indeterminate() -> Result<(
         evidence: &no_findings,
     })?;
     let index = recovered_graph.neighborhood_index(std::slice::from_ref(&complete))?;
-    assert_eq!(index.assess(target)?.decision, NeighborhoodDecision::Indeterminate);
+    assert_eq!(index.assess(target)?.decision, NeighborhoodDecision::Isolated);
+    Ok(())
+}
+
+#[test]
+fn canonical_graph_directional_states_preserve_verified_and_unverified_incidence() -> Result<(), Box<dyn Error>> {
+    let outbound_source = endpoint("i-outbound-source")?;
+    let outbound_target = endpoint("i-outbound-target")?;
+    let inbound_source = endpoint("i-inbound-source")?;
+    let inbound_target = endpoint("i-inbound-target")?;
+    let mixed_source = endpoint("i-mixed-source")?;
+    let mixed_target = endpoint("i-mixed-target")?;
+    let mixed_other = endpoint("i-mixed-other")?;
+    let outbound = verified_relationship(outbound_source, outbound_target)?;
+    let inbound = verified_relationship(inbound_source, inbound_target)?;
+    let verified = verified_relationship(mixed_source, mixed_target)?;
+    let explicit_unverified = ReferenceOutcome::resolved(
+        mixed_target,
+        "attached-to",
+        EdgeSource::ReviewedRule,
+        target_for(mixed_other)?,
+        mixed_other,
+        KEYS,
+    )?;
+    let edges = [outbound, inbound, verified, explicit_unverified];
+    let nodes = [
+        outbound_source.resource_key()?, outbound_target.resource_key()?,
+        inbound_source.resource_key()?, inbound_target.resource_key()?,
+        mixed_source.resource_key()?, mixed_target.resource_key()?,
+        mixed_other.resource_key()?,
+    ];
+    let no_findings = [];
+    let graph = CanonicalGraph::from_snapshot(&SnapshotEvidence {
+        coverage: SnapshotCoverage::Complete,
+        nodes: &nodes,
+        edges: &edges,
+        evidence: &no_findings,
+    })?;
+    let index = graph.neighborhood_index(&[])?;
+    assert_eq!(index.assess(outbound_source)?.reference_state, ReferenceState::Complete);
+    assert_eq!(index.assess(outbound_target)?.reference_state, ReferenceState::Complete);
+    assert_eq!(index.assess(inbound_source)?.reference_state, ReferenceState::Complete);
+    assert_eq!(index.assess(inbound_target)?.reference_state, ReferenceState::Complete);
+    assert_eq!(index.assess(mixed_source)?.reference_state, ReferenceState::Complete);
+    assert_eq!(index.assess(mixed_target)?.reference_state, ReferenceState::UnverifiedClaim);
     Ok(())
 }
 
