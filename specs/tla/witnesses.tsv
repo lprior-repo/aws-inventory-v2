@@ -1044,6 +1044,8 @@ assessment_aibill/AssessmentAibill.bounds-boundary-incomplete-ingestion-witness.
 assessment_aibill/AssessmentAibill.bounds-boundary-missing-required-field-witness.expect-violation.cfg	12	Invariant NotReachedBoundaryMissingRequiredFieldWitness is violated.
 assessment_aibill/AssessmentAibill.bounds-boundary-substituted-input-witness.expect-violation.cfg	12	Invariant NotReachedBoundarySourceEvidenceQualificationWitness is violated.
 assessment_aibill/AssessmentAibill.bounds.expect-violation.cfg	12	Invariant NotReachedBoundaryWitness is violated.
+assessment_aibill/AssessmentAibill.bounds-boundary-duplicate-checksum-witness.expect-violation.cfg	12	Invariant NotReachedBoundaryDuplicateChecksumWitness is violated.
+assessment_aibill/AssessmentAibill.bounds-boundary-repeated-file-id-witness.expect-violation.cfg	12	Invariant NotReachedBoundaryRepeatedFileIdWitness is violated.
 assessment_aibill/AssessmentAibill.duplicate-rejection.expect-violation.cfg	12	Invariant NotReachedDuplicateRejection is violated.
 assessment_aibill/AssessmentAibill.edge.expect-violation.cfg	12	Invariant NotReachedEdge is violated.
 assessment_aibill/AssessmentAibill.failure.expect-violation.cfg	12	Invariant NotReachedFailure is violated.
