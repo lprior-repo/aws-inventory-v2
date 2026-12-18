@@ -1884,6 +1884,13 @@ assessment_aii20/AssessmentAii20.recovery.expect-violation.cfg	12	Invariant NotR
 assessment_aii20/AssessmentAii20.third-page-failure.expect-violation.cfg	12	Invariant NotReachedFailureAfterSecondPage is violated.
 assessment_aii20/AssessmentAii20.partial.expect-violation.cfg	12	Invariant NotReachedPartial is violated.
 assessment_ais17/AssessmentAis17.edge.expect-violation.cfg	12	Invariant NotReachedEdge is violated.
-assessment_ais17/AssessmentAis17.failure.expect-violation.cfg	12	Invariant NotReachedFailure is violated.
+assessment_ais17/AssessmentAis17.failure-direct.expect-violation.cfg	12	Invariant NotReachedFailure is violated.
+assessment_ais17/AssessmentAis17.failure.expect-violation.cfg	12	Invariant NotReachedFreshFailure is violated.
 assessment_ais17/AssessmentAis17.happy.expect-violation.cfg	12	Invariant NotReachedHappy is violated.
+assessment_ais17/AssessmentAis17.omission.expect-violation.cfg	12	Invariant NotReachedOmissionWitness is violated.
+assessment_ais17/AssessmentAis17.partial-no-prior.expect-violation.cfg	12	Invariant NotReachedPartialWithoutPrior is violated.
 assessment_ais17/AssessmentAis17.partial-preservation.expect-violation.cfg	12	Invariant NotReachedPartialPreservation is violated.
+assessment_ais17/AssessmentAis17.equal-tags.expect-violation.cfg	12	Invariant NotReachedEqualTags is violated.
+assessment_ais17/AssessmentAis17.omitted-partial.expect-violation.cfg	12	Invariant NotReachedOmittedPartial is violated.
+assessment_ais17/AssessmentAis17.stale.expect-violation.cfg	12	Invariant NotReachedStale is violated.
+assessment_ais17/AssessmentAis17.unobserved.expect-violation.cfg	12	Invariant NotReachedUnobserved is violated.
