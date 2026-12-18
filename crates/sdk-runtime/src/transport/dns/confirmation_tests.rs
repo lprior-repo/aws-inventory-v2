@@ -86,7 +86,7 @@ async fn second_result_uses_dispatch_mapping_and_transient_failures_recover() ->
         if absent {
             check(mapped.kind, crate::error::SdkErrorKind::EndpointAbsent)?;
             check(mapped.into_api_error(), ApiError::EndpointAbsent)?;
-            check(calls.load(Ordering::SeqCst), 2)?;
+            check(inner.calls(), 2)?;
         } else {
             check(mapped.kind, crate::error::SdkErrorKind::Transient)?;
             check(
