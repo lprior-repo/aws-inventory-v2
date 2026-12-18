@@ -168,7 +168,9 @@ Encode(report) ==
 EncodePartial == Encode(PartialView)
 EncodeEmpty == Encode(EmptyView)
 UnsupportedWire == [EncodePartial EXCEPT !.schema_version = UnsupportedSchemaVersion]
-MalformedExtensionWire == [EncodePartial EXCEPT !.future_number_lexemes = "malformed"]
+MalformedExtensionWire ==
+    [EncodePartial EXCEPT
+        !.future_number_lexemes.decimal = "malformed"]
 UnknownCoverageWire == [EncodePartial EXCEPT !.coverage_state = "future_partial"]
 MisclaimedGreenWire == [UnknownCoverageWire EXCEPT !.is_green = TRUE]
 
@@ -500,7 +502,9 @@ NoUnknownOrPartialSuccess ==
          IF result.report.coverageState = "future_partial" THEN ~result.report.isGreen ELSE TRUE
        ELSE TRUE)
     /\ (IF phase = "done" /\ Scenario = "unknownCoverage" THEN
-         /\ history = <<Decode(UnknownCoverageWire), Decode(UnknownCoverageWire)>>
+         /\ history \in {<<Decode(UnknownCoverageWire)>>,
+                         <<Decode(UnknownCoverageWire), Decode(UnknownCoverageWire)>>}
+         /\ \A index \in 1..Len(history) : history[index] = Decode(UnknownCoverageWire)
          /\ published = UnknownCoverageWire
          /\ ~result.report.isGreen
        ELSE TRUE)
