@@ -1,4 +1,4 @@
-#[path = "/home/lewis/src/isoloated/ship.Tde3c6v7/land-aib141850/crates/assessment/src/finance/region_allocation/decision.rs"]
+#[path = "crates/assessment/src/finance/region_allocation/decision.rs"]
 mod region_allocation_decision;
 
 #[cfg(inventory_verus)]
