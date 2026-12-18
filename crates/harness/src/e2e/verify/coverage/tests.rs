@@ -84,6 +84,91 @@ fn given_seeded_cloudwatch_alarm_when_verified_then_its_identity_is_compared() -
     Ok(())
 }
 
+fn scope_plan(service: &str, operation: &str) -> ScopePlan {
+    ScopePlan {
+        service: service.into(),
+        operation: operation.into(),
+        scope: PlanScope::Region,
+        branch: None,
+    }
+}
+
+fn scope_coverage() -> Coverage {
+    Coverage {
+        callable: Plans::from([
+            ("AWS::EC2::VPC".into(), BTreeSet::from(["ec2:DescribeVpcs".into()])),
+            ("AWS::S3::Bucket".into(), BTreeSet::from(["s3:ListBuckets".into()])),
+        ]),
+        scope_plans: BTreeMap::from([
+            (
+                "ec2:DescribeVpcs".into(),
+                vec![scope_plan("ec2", "DescribeVpcs")],
+            ),
+            ("s3:ListBuckets".into(), vec![scope_plan("s3", "ListBuckets")]),
+        ]),
+        deferred: BTreeMap::new(),
+        steps: BTreeMap::new(),
+    }
+}
+
+#[test]
+fn given_unseeded_catalog_operation_when_strict_coverage_is_checked_then_its_missing_scope_rejects_the_report()
+-> TestResult {
+    let coverage = scope_coverage();
+    let global_scope = super::make_scope(
+        &ScopePlan {
+            service: "ec2".into(),
+            operation: "ListVpcs".into(),
+            scope: PlanScope::Account,
+            branch: None,
+        },
+        "123456789012",
+        "global",
+    )?;
+    let expected = oracle_keys(
+        "resource\tAWS::EC2::VPC\t123456789012\tus-east-1\teast\n",
+    )?;
+    let selection = super::super::coverage_status::Selection::default();
+    let contexts = BTreeSet::from([
+        ("123456789012".into(), "us-east-1".into()),
+        ("123456789012".into(), "us-west-2".into()),
+    ]);
+    let obligations = coverage.scope_obligations(&expected, selection, "us-east-1", &contexts)?;
+    let mut evidence = super::super::coverage_status::Evidence::default();
+    evidence.set_obligations(obligations.clone());
+    evidence.scope_probe(global_scope, super::super::coverage_status::Probe::Complete);
+    let seeded_scopes = obligations
+        .get("ec2:DescribeVpcs")
+        .ok_or("seeded operation has no scope obligation")?;
+    assert_eq!(seeded_scopes.len(), 2);
+    for scope in seeded_scopes {
+        evidence.scope_probe(
+            scope.clone(),
+            super::super::coverage_status::Probe::Complete,
+        );
+    }
+    evidence.observe("AWS::EC2::VPC", "ec2:DescribeVpcs");
+    let unseeded_scopes = obligations
+        .get("s3:ListBuckets")
+        .ok_or("unseeded operation has no scope obligation")?;
+    assert_eq!(unseeded_scopes.len(), 2);
+
+    let work = tempfile::tempdir()?;
+    let report = work.path().join("strict.report");
+    super::super::coverage_status::publish(
+        &report, &coverage.callable, &evidence, selection,
+    )?;
+    let rendered = std::fs::read_to_string(&report)?;
+    assert!(rendered.contains("AWS::S3::Bucket\timplemented\tmissing scope"));
+    let error = super::super::coverage_status::publish_strict(
+        &report, &coverage.callable, &evidence, selection,
+    )
+    .err()
+    .ok_or("strict report accepted an unseeded missing catalog scope")?;
+    assert!(error.to_string().contains("planned scope is not complete"));
+    Ok(())
+}
+
 #[tokio::test]
 async fn given_only_deferred_seeded_kinds_when_counted_then_no_database_is_queried() -> TestResult {
     let coverage = Coverage {

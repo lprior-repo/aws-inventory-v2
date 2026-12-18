@@ -138,7 +138,7 @@ async fn settle(
 
 #[tokio::test]
 #[ignore = "requires INVENTORY_POSTGRES_URL"]
-async fn given_retry_exhaustion_twice_then_terminal_scope_failure_survives_store_reopen() -> TestResult {
+async fn given_retry_exhaustion_across_restart_then_terminal_failure_is_durable_and_visible_to_coverage_consumer() -> TestResult {
     let fixture = Fixture::new("page-loop-retry-exhaustion-restart").await?;
     let catalog = crate::record::policy_dfgk_tests::fixture::catalog()?;
     use inventory_core::inventory::{AccountId, OperationId, Region, ScopeKey, ServiceId};
@@ -180,6 +180,10 @@ async fn given_retry_exhaustion_twice_then_terminal_scope_failure_survives_store
     )
     .bind(fixture.sweep.as_str()).fetch_one(&pool).await?;
     assert_eq!(sweep_outcome, (0, 0, 1));
+    let sweep_complete: bool = sqlx::query_scalar(
+        "SELECT completed=1 AND ended_at<>0 FROM inventory.sweeps WHERE sweep_id=$1",
+    ).bind(fixture.sweep.as_str()).fetch_one(&pool).await?;
+    assert!(sweep_complete);
     let outcomes: Vec<(Vec<u8>, String, Option<String>)> = sqlx::query_as(
         "SELECT scope_key,outcome,detail FROM inventory.scope_outcomes WHERE sweep_id=$1",
     )
@@ -205,11 +209,20 @@ async fn given_retry_exhaustion_twice_then_terminal_scope_failure_survives_store
         &workspace.join("crates/harness/seeds"),
         &["iottwinmaker".into()],
     )?;
-    let error = coverage.verify_scope_coverage(fixture.database.url(), &oracle, "us-east-1")
-        .await.err().ok_or("consumer accepted persisted failure")?;
+    let error = coverage
+        .verify_scope_coverage_for_sweep(
+            fixture.database.url(),
+            oracle_dir.path(),
+            &oracle,
+            "us-east-1",
+            fixture.sweep.as_str(),
+        )
+        .await
+        .err()
+        .ok_or("consumer accepted persisted failure")?;
     assert!(error.to_string().contains("planned scope is not complete"));
     let report = std::fs::read_to_string(oracle_dir.path().join("coverage-status.report"))?;
-    assert!(report.lines().any(|line| line.contains("implemented\\tfailed: transport")));
+    assert!(report.lines().any(|line| line.contains("failed: transport")));
     std::fs::remove_file(oracle)?;
     pool.close().await;
     store.close().await;

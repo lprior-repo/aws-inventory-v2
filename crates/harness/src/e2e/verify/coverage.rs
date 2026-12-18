@@ -53,6 +53,30 @@ impl Coverage {
         let work = oracle.parent().ok_or_else(|| HarnessError::invalid("oracle path has no work directory"))?;
         self.report(database, work, &expected, selection, home_region).await
     }
+
+    pub async fn verify_scope_coverage_for_sweep(
+        &self,
+        database: &str,
+        work: &Path,
+        oracle: &Path,
+        home_region: &str,
+        sweep: &str,
+    ) -> Result<(), HarnessError> {
+        let expected = super::oracle_keys(&super::read_text(oracle)?)?;
+        let selection = super::coverage_status::Selection::default();
+        let catalog_operations: BTreeSet<_> = self.scope_plans.keys().cloned().collect();
+        let contexts = report::scope_contexts(
+            database, sweep, &catalog_operations,
+        ).await?;
+        let obligations = self.scope_obligations(&expected, selection, home_region, &contexts)?;
+        let mut evidence = self.report_with_obligations(
+            database, &expected, obligations, selection, sweep,
+        ).await?;
+        self.publish_evidence(work, selection, &mut evidence).await?;
+        super::coverage_status::publish_strict(
+            &work.join("coverage-status.report"), &self.callable, &evidence, selection,
+        )
+    }
     pub(super) async fn publish_evidence(
         &self,
         work: &Path,
@@ -69,10 +93,18 @@ impl Coverage {
         expected: &super::Keys,
         selection: super::coverage_status::Selection<'_>,
         home_region: &str,
+        sweep_contexts: &BTreeSet<(String, String)>,
     ) -> Result<BTreeMap<String, BTreeSet<ScopeKey>>, HarnessError> {
-        let expected_operations: BTreeSet<_> = expected.keys()
-            .filter_map(|kind| self.callable.get(kind))
-            .flatten().cloned().collect();
+        let expected_operations: BTreeSet<_> = if selection.requested.is_empty() {
+            self.scope_plans.keys().cloned().collect()
+        } else {
+            expected.keys()
+                .filter_map(|kind| self.callable.get(kind))
+                .flatten().cloned().collect()
+        };
+        if expected_operations.is_empty() {
+            return Err(HarnessError::invalid("oracle has no callable scope obligations"));
+        }
         let planned: BTreeSet<_> = self.scope_plans.keys()
             .filter(|operation| expected_operations.contains(*operation))
             .cloned().collect();
@@ -81,14 +113,18 @@ impl Coverage {
         }
         let operations: BTreeSet<_> = planned.into_iter()
             .filter(|operation| selection.includes(operation)).collect();
+        if operations.is_empty() {
+            return Err(HarnessError::invalid("selection contains no planned callable scope obligations"));
+        }
         operations.into_iter().try_fold(BTreeMap::new(), |mut obligations, operation| {
             let scopes = obligations.entry(operation.clone()).or_insert_with(BTreeSet::new);
             let plans = self.scope_plans.get(&operation).ok_or_else(|| {
                 HarnessError::invalid(format!("callable operation has no planned scopes: {operation}"))
             })?;
-            let context_keys: BTreeSet<_> = expected.iter()
-                .filter(|(kind, _)| self.callable.get(*kind).is_some_and(|ops| ops.contains(&operation)))
-                .flat_map(|(_, identities)| identities.iter().map(|(account, region, _)| (account.clone(), region.clone())))
+            let context_keys: BTreeSet<_> = sweep_contexts.iter()
+                .cloned()
+                .chain(expected.values().flatten()
+                    .map(|(account, region, _)| (account.clone(), region.clone())))
                 .collect();
             let contexts = context_keys.into_iter().fold(BTreeMap::<String, BTreeSet<String>>::new(),
                 |mut contexts, (account, region)| {

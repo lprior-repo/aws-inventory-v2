@@ -36,6 +36,7 @@ struct Run {
     extras: proxy::Extra,
     settings: Vec<(String, String)>,
     success: bool,
+    cold_scope_coverage: Result<(), String>,
     cold_parity: Result<(), String>,
     warm_edge_parity: Result<(), String>,
     applicable_parity: Result<(), String>,
@@ -203,6 +204,23 @@ impl Session<'_> {
             return Err("server settings changed during benchmark".into());
         }
         let success = runs.iter().all(|run| run.success);
+        let cold_scope_coverage_passed = cold_scope_coverage_passed(
+            self.args.profile,
+            &self.args.services,
+            runs.iter().map(|run| run.cold_scope_coverage.is_ok()),
+        );
+        let cold_scope_coverage = if self.args.profile != args::Profile::Full
+            || !self.args.services.is_empty()
+        {
+            "not applicable".to_owned()
+        } else {
+            runs.iter()
+                .find_map(|run| run.cold_scope_coverage.as_ref().err())
+                .map_or_else(
+                    || "verified".to_owned(),
+                    |error| format!("unverified: {}", error.chars().take(512).collect::<String>()),
+                )
+        };
         let cold_parity = runs
             .iter()
             .find_map(|run| run.cold_parity.as_ref().err())
@@ -268,6 +286,7 @@ impl Session<'_> {
         let mut rows = table::rows(&samples)?;
         rows.extend(extras);
         let mut headers = self.headers(settings, counts, &seed_parity).await?;
+        headers.push(("cold_scope_coverage".into(), cold_scope_coverage));
         headers.push(("cold_seeded_edge_parity".into(), cold_parity));
         headers.push(("warm_seeded_edge_parity".into(), warm_edge_parity));
         headers.extend(unavailable);
@@ -336,6 +355,7 @@ impl Session<'_> {
             success,
             cold_parity_passed,
             applicable_parity_passed,
+            cold_scope_coverage_passed,
             strict_budget,
             performance_passed,
         );
@@ -374,7 +394,8 @@ impl Session<'_> {
         let (cold, extras) = self.collect(database, index, "cold").await?;
         let after_cold = server::counters(connection).await?;
         let cold_database_bytes = server::database_bytes(connection).await?;
-        let cold_sweep = self.verify_sweep(database, None, Some(pristine)).await;
+        let (cold_sweep, cold_scope_coverage) =
+            self.verify_cold_sweep(database, Some(pristine)).await;
         let before_warm = server::counters(connection).await?;
         let (warm, _) = self.collect(database, index, "warm").await?;
         let warm_counters = server::counters(connection).await?.since(before_warm)?;
@@ -419,6 +440,7 @@ impl Session<'_> {
             .and(self.verify_counts(database).await);
         let seed_parity = applicable_parity
             .clone()
+            .and(cold_scope_coverage.clone())
             .and(warm_edge_parity.clone());
         let sample = table::Sample {
             cold_wall_ms: cold.wall_ms,
@@ -436,11 +458,45 @@ impl Session<'_> {
             extras,
             settings,
             success,
+            cold_scope_coverage,
             cold_parity,
             warm_edge_parity,
             applicable_parity,
             seed_parity,
         })
+    }
+
+    async fn verify_cold_sweep(
+        &self,
+        database: &TestDatabase,
+        pristine: Option<e2e::verify::PristineDatabase<'_>>,
+    ) -> (Result<String, String>, Result<(), String>) {
+        let sweep = self.verify_sweep(database, None, pristine).await;
+        let coverage = self
+            .verify_cold_scope_coverage(database, sweep.as_ref().ok().map(String::as_str))
+            .await;
+        (sweep, coverage)
+    }
+
+    async fn verify_cold_scope_coverage(
+        &self,
+        database: &TestDatabase,
+        cold_sweep: Option<&str>,
+    ) -> Result<(), String> {
+        if self.args.profile != args::Profile::Full || !self.args.services.is_empty() {
+            return Ok(());
+        }
+        let sweep = cold_sweep.ok_or("cold sweep evidence could not be verified")?;
+        self.coverage
+            .verify_scope_coverage_for_sweep(
+                database.url(),
+                self.work,
+                &self.work.join("oracle.tsv"),
+                "us-east-1",
+                sweep,
+            )
+            .await
+            .map_err(text)
     }
 
     async fn verify_sweep(
@@ -627,16 +683,55 @@ impl Session<'_> {
     }
 }
 
+fn cold_scope_coverage_passed(
+    profile: args::Profile,
+    services: &[String],
+    outcomes: impl Iterator<Item = bool>,
+) -> bool {
+    profile != args::Profile::Full || !services.is_empty() || outcomes.all(|passed| passed)
+}
+
+#[cfg(test)]
+mod cold_scope_coverage_tests {
+    use super::{args::Profile, cold_scope_coverage_passed};
+
+    #[test]
+    fn strict_scope_failure_fails_only_unfiltered_full_runs() {
+        assert!(!cold_scope_coverage_passed(
+            Profile::Full,
+            &[],
+            [false].into_iter(),
+        ));
+        assert!(cold_scope_coverage_passed(
+            Profile::Full,
+            &["ec2".into()],
+            [false].into_iter(),
+        ));
+        assert!(cold_scope_coverage_passed(
+            Profile::Thin,
+            &[],
+            [false].into_iter(),
+        ));
+        assert!(cold_scope_coverage_passed(
+            Profile::Full,
+            &[],
+            [true].into_iter(),
+        ));
+    }
+}
+
 fn ordinary_pass(
     success: bool,
     cold_edge_parity: bool,
     applicable_parity: bool,
+    cold_scope_coverage: bool,
     strict_budget: Option<bool>,
     performance_passed: bool,
 ) -> bool {
     success
         && cold_edge_parity
         && applicable_parity
+        && cold_scope_coverage
         && strict_budget.unwrap_or(true)
         && performance_passed
 }
@@ -647,12 +742,13 @@ mod parity_admission_tests {
 
     #[test]
     fn absent_warm_edge_provenance_does_not_hide_applicable_failures() {
-        assert!(ordinary_pass(true, true, true, None, true));
-        assert!(!ordinary_pass(true, false, true, None, true));
-        assert!(!ordinary_pass(true, true, false, None, true));
-        assert!(!ordinary_pass(false, true, true, None, true));
-        assert!(!ordinary_pass(true, true, true, Some(false), true));
-        assert!(!ordinary_pass(true, true, true, None, false));
+        assert!(ordinary_pass(true, true, true, true, None, true));
+        assert!(!ordinary_pass(true, false, true, true, None, true));
+        assert!(!ordinary_pass(true, true, false, true, None, true));
+        assert!(!ordinary_pass(true, true, true, false, None, true));
+        assert!(!ordinary_pass(false, true, true, true, None, true));
+        assert!(!ordinary_pass(true, true, true, true, Some(false), true));
+        assert!(!ordinary_pass(true, true, true, true, None, false));
     }
 }
 

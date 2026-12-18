@@ -117,17 +117,33 @@ impl Evidence {
     }
 
     pub(super) fn require_exact_complete(&self) -> Result<(), HarnessError> {
-        if self.has_pending() {
-            return Err(HarnessError::invalid("collector left pending planned scopes"));
-        }
-        let expected: BTreeSet<_> = self.obligations.values().flatten().cloned().collect();
-        if expected.is_empty() || self.obligations.values().any(BTreeSet::is_empty) {
+        if self.obligations.is_empty() || self.obligations.values().any(BTreeSet::is_empty) {
             return Err(HarnessError::invalid("planned coverage contains no scopes"));
         }
+        let expected: BTreeSet<_> = self.obligations.values().flatten().cloned().collect();
         let operations: BTreeSet<_> = self.obligations.keys().cloned().collect();
-        let actual: BTreeSet<_> = self.scopes.keys().chain(self.pending.iter())
-            .filter(|scope| operations.contains(&operation(scope)))
-            .cloned().collect();
+        if self.obligations.iter().any(|(planned_operation, scopes)| {
+            scopes.iter().any(|scope| &operation(scope) != planned_operation)
+        }) {
+            return Err(HarnessError::invalid("planned scope operation key mismatch"));
+        }
+        if self.scopes.keys().any(|scope| !operations.contains(&operation(scope))) {
+            return Err(HarnessError::invalid("persisted scope outcome is outside planned operations"));
+        }
+        if self.pending.iter().any(|scope| operations.contains(&operation(scope))) {
+            return Err(HarnessError::invalid("collector left pending planned scopes"));
+        }
+        let actual: BTreeSet<_> = self.scopes.keys().cloned().collect();
+        let observed_operations: BTreeSet<_> = actual.iter().map(operation).collect();
+        let observed_planned_operations: BTreeSet<_> = observed_operations
+            .intersection(&operations)
+            .cloned()
+            .collect();
+        if operations != observed_planned_operations {
+            return Err(HarnessError::invalid(
+                "persisted scope outcomes omit planned operations",
+            ));
+        }
         if expected != actual {
             return Err(HarnessError::invalid(
                 "persisted scope identities differ from planned scope identities",
@@ -136,10 +152,6 @@ impl Evidence {
         self.require_complete(&self.obligations)
     }
 
-    pub(super) fn has_pending_for(&self, obligations: &ScopeObligations) -> bool {
-        let operations: BTreeSet<_> = obligations.keys().cloned().collect();
-        self.pending.iter().any(|scope| operations.contains(&operation(scope)))
-    }
 
     pub(super) fn require_complete(&self, obligations: &ScopeObligations) -> Result<(), HarnessError> {
         if obligations.is_empty() || obligations.values().any(BTreeSet::is_empty) {
@@ -246,18 +258,17 @@ impl Evidence {
                     !self.obligations.contains_key(*operation) && selection.includes(operation)
                 });
                 for operation in unscoped {
-                    if let Some(probes) = self.operations.get(operation) {
-                        if let Some(code) = probes.failed.as_deref() {
-                            return Status::Failed(code);
-                        }
-                        if probes.inaccessible { return Status::Inaccessible; }
-                        if probes.partial { return Status::Partial; }
-                        if probes.unobserved { return Status::Unobserved; }
-                        if probes.unsupported { return Status::Unsupported; }
-                        if !probes.complete { return Status::Missing; }
-                    } else {
+                    let Some(probes) = self.operations.get(operation) else {
                         return Status::Missing;
+                    };
+                    if let Some(code) = probes.failed.as_deref() {
+                        return Status::Failed(code);
                     }
+                    if probes.inaccessible { return Status::Inaccessible; }
+                    if probes.partial { return Status::Partial; }
+                    if probes.unobserved { return Status::Unobserved; }
+                    if probes.unsupported { return Status::Unsupported; }
+                    if !probes.complete { return Status::Missing; }
                 }
             }
             return self.observed.get(kind).and_then(|found| {

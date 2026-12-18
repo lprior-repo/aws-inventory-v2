@@ -18,19 +18,25 @@ impl Coverage {
         selection: Selection<'_>,
         home_region: &str,
     ) -> Result<(), HarnessError> {
-        let obligations = self.scope_obligations(expected, selection, home_region)?;
         let sweep = super::super::latest_sweep_id(database).await?;
+        let operations: BTreeSet<_> = if selection.requested.is_empty() {
+            self.scope_plans.keys().cloned().collect()
+        } else {
+            expected.keys().filter_map(|kind| self.callable.get(kind))
+                .flatten().cloned().collect()
+        };
+        let contexts = scope_contexts(database, &sweep, &operations).await?;
+        let obligations = self.scope_obligations(expected, selection, home_region, &contexts)?;
         let mut evidence = self.report_with_obligations(
-            database, expected, obligations.clone(), selection, &sweep,
+            database, expected, obligations, selection, &sweep,
         ).await?;
-        self.publish_evidence(work, selection, &mut evidence)?;
         if selection.requested.is_empty() {
-            evidence.strict_ready()?;
+            self.publish_evidence(work, selection, &mut evidence)?;
             coverage_status::publish_strict(
                 &work.join("coverage-status.report"), &self.callable, &evidence, selection,
             )
         } else {
-            Ok(())
+            self.publish_evidence(work, selection, &mut evidence)
         }
     }
 
@@ -67,6 +73,43 @@ impl Coverage {
                 Ok(())
             })
     }
+}
+
+pub(super) async fn scope_contexts(
+    database: &str,
+    sweep: &str,
+    operations: &BTreeSet<String>,
+) -> Result<BTreeSet<(String, String)>, HarnessError> {
+    let mut connection = PgConnection::connect(database).await?;
+    let result = scope_contexts_with_connection(&mut connection, sweep, operations).await;
+    let closed = connection.close().await;
+    let contexts = result?;
+    closed?;
+    Ok(contexts)
+}
+
+async fn scope_contexts_with_connection(
+    connection: &mut PgConnection,
+    sweep: &str,
+    operations: &BTreeSet<String>,
+) -> Result<BTreeSet<(String, String)>, HarnessError> {
+    let rows: Vec<Vec<u8>> = sqlx::query_scalar(
+        "SELECT scope_key FROM inventory.scope_outcomes WHERE sweep_id=$1 AND (service || ':' || operation)=ANY($2) UNION SELECT scope_key FROM inventory.work_queue WHERE sweep_id=$1 AND (service || ':' || operation)=ANY($2) LIMIT 100001",
+    )
+    .bind(sweep)
+    .bind(operations.iter().collect::<Vec<_>>())
+    .fetch_all(connection)
+    .await?;
+    check_limit(rows.len())?;
+    rows.into_iter().try_fold(BTreeSet::new(), |mut contexts, key| {
+        let scope = inventory_engine::inventory::decode_scope_key(&key)
+            .map_err(|error| HarnessError::invalid(format!("persisted coverage scope context: {error}")))?;
+        let operation = format!("{}:{}", scope.service().as_str(), scope.operation().as_str());
+        if operations.contains(&operation) {
+            contexts.insert((scope.account().as_str().to_owned(), scope.region().as_str().to_owned()));
+        }
+        Ok(contexts)
+    })
 }
 
 pub(super) async fn collect(
@@ -299,5 +342,8 @@ fn error_code(code: &str) -> Option<&str> {
     .then_some(code)
 }
 
+#[cfg(test)]
+#[path = "report/scope_tests.rs"]
+mod scope_tests;
 #[cfg(test)]
 mod tests;

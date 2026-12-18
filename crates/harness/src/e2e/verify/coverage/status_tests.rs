@@ -168,10 +168,11 @@ fn given_planned_scopes_when_one_region_fails_or_is_replaced_then_none_is_verifi
         Status::Mismatch
     ));
 
+    let missing_scope = scope("123456789012", "us-east-1")?;
     let mut missing = Evidence::default();
     missing.set_obligations(ScopeObligations::from([(
         "ec2:DescribeVpcs".into(),
-        BTreeSet::from([first]),
+        BTreeSet::from([missing_scope]),
     )]));
     assert!(missing.require_exact_complete().is_err());
     assert!(matches!(
