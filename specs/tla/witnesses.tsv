@@ -1067,6 +1067,9 @@ assessment_aim03/GcpAssetPages.trailing-discard.expect-violation.cfg	12	Invarian
 assessment_aim04/ApplicationGrouping.adverse-recovery.expect-violation.cfg	12	Invariant NotReachedAdverseRecovery is violated.
 assessment_aim04/ApplicationGrouping.edge.expect-violation.cfg	12	Invariant NotReachedEdge is violated.
 assessment_aim04/ApplicationGrouping.failure.expect-violation.cfg	12	Invariant NotReachedFailure is violated.
+assessment_aim04/ApplicationGrouping.scope-failure.expect-violation.cfg	12	Invariant NotReachedScopeFailure is violated.
+assessment_aim04/ApplicationGrouping.tags.expect-violation.cfg	12	Invariant NotReachedTagFailure is violated.
+assessment_aim04/ApplicationGrouping.source-error.expect-violation.cfg	12	Invariant NotReachedSourceError is violated.
 assessment_aim04/ApplicationGrouping.happy.expect-violation.cfg	12	Invariant NotReachedHappy is violated.
 assessment_aim04/ApplicationGrouping.recovery.expect-violation.cfg	12	Invariant NotReachedRecovery is violated.
 assessment_aim04/ApplicationGrouping.unmapped-recovery.expect-violation.cfg	12	Invariant NotReachedUnmappedRecovery is violated.

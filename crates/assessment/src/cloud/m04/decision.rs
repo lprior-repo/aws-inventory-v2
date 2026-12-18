@@ -20,6 +20,23 @@ pub fn grouping_admitted(scope_complete: bool, tags_complete: bool, native_field
 
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures
+    result == facet_inputs_admitted_spec(scope_complete, tags_complete, native_fields_absent, category_supported, application_present),
+))]
+#[cfg_attr(flux, flux::sig(fn(scope_complete: bool, tags_complete: bool, native_fields_absent: bool, category_supported: bool, application_present: bool) -> bool{v: v == (scope_complete && tags_complete && native_fields_absent && category_supported && application_present)}))]
+pub fn facet_inputs_admitted(
+    scope_complete: bool,
+    tags_complete: bool,
+    native_fields_absent: bool,
+    category_supported: bool,
+    application_present: bool,
+) -> bool {
+    grouping_admitted(scope_complete, tags_complete, native_fields_absent)
+        && category_supported
+        && application_present
+}
+
+#[cfg_attr(inventory_verus, verus_verify)]
+#[cfg_attr(inventory_verus, verus_spec(result => ensures
     result == application_tag_matches_spec(configured@, observed@),
 ))]
 pub fn application_tag_matches(configured: &str, observed: &str) -> bool {
@@ -230,6 +247,18 @@ verus! {
 
     pub open spec fn grouping_admitted_spec(scope_complete: bool, tags_complete: bool, native_fields_absent: bool) -> bool {
         scope_complete && tags_complete && native_fields_absent
+    }
+
+    pub open spec fn facet_inputs_admitted_spec(
+        scope_complete: bool,
+        tags_complete: bool,
+        native_fields_absent: bool,
+        category_supported: bool,
+        application_present: bool,
+    ) -> bool {
+        grouping_admitted_spec(scope_complete, tags_complete, native_fields_absent)
+            && category_supported
+            && application_present
     }
 
     pub open spec fn application_tag_matches_spec(configured: Seq<char>, observed: Seq<char>) -> bool {

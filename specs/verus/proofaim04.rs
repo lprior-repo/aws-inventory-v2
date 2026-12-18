@@ -16,7 +16,7 @@ mod production_cloud {
 #[cfg(inventory_verus)]
 mod verus_bridge {
     use super::production_cloud::m04::production_decision;
-    use super::production_cloud::{CloudProvider, ResourceCategory};
+    use super::production_cloud::CloudProvider;
     use vstd::prelude::*;
 
     verus! {
@@ -28,11 +28,6 @@ mod verus_bridge {
             production_decision::grouping_admitted_spec(scope_complete, tags_complete, native_fields_absent)
         }
 
-        pub open spec fn production_accepted_facets(scope_complete: bool, tags_complete: bool, native_fields_absent: bool, application_key_exact: bool, provider_kind_supported: bool) -> bool {
-            production_decision::grouping_admitted_spec(scope_complete, tags_complete, native_fields_absent)
-                && application_key_exact && provider_kind_supported
-        }
-
         pub open spec fn production_key_match(configured: Seq<char>, observed: Seq<char>) -> bool {
             production_decision::application_tag_matches_spec(configured, observed)
         }
@@ -41,14 +36,6 @@ mod verus_bridge {
             production_decision::category_code_spec(provider, kind) != 0
         }
 
-        proof fn publication_requires_coverage_exact_key_and_supported_provider_kind() {
-            assert(production_accepted_facets(true, true, true, true, true));
-            assert(!production_accepted_facets(false, true, true, true, true));
-            assert(!production_accepted_facets(true, false, true, true, true));
-            assert(!production_accepted_facets(true, true, false, true, true));
-            assert(!production_accepted_facets(true, true, true, false, true));
-            assert(!production_accepted_facets(true, true, true, true, false));
-        }
 
         proof fn grouping_requires_complete_scope_tags_and_no_native_fields() {
             assert(production_native_fields_absent(false));
@@ -61,13 +48,13 @@ mod verus_bridge {
             assert(!production_admission(false, false, false));
         }
 
-        proof fn public_grouping_predicate_accepts_only_full_evidence() {
-            assert(production_accepted_facets(true, true, true, true, true));
-            assert(!production_accepted_facets(false, true, true, true, true));
-            assert(!production_accepted_facets(true, false, true, true, true));
-            assert(!production_accepted_facets(true, true, false, true, true));
-            assert(!production_accepted_facets(true, true, true, false, true));
-            assert(!production_accepted_facets(true, true, true, true, false));
+        proof fn production_facet_input_gate_spec_requires_all_inputs() {
+            assert(production_decision::facet_inputs_admitted_spec(true, true, true, true, true));
+            assert(!production_decision::facet_inputs_admitted_spec(false, true, true, true, true));
+            assert(!production_decision::facet_inputs_admitted_spec(true, false, true, true, true));
+            assert(!production_decision::facet_inputs_admitted_spec(true, true, false, true, true));
+            assert(!production_decision::facet_inputs_admitted_spec(true, true, true, false, true));
+            assert(!production_decision::facet_inputs_admitted_spec(true, true, true, true, false));
         }
 
         proof fn application_keys_are_case_sensitive() {

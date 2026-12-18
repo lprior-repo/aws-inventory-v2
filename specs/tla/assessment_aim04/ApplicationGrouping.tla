@@ -1,4 +1,5 @@
 ---- MODULE ApplicationGrouping ----
+\* Abstract policy model only: bounded examples, not a refinement or proof of the Rust consumer.
 EXTENDS FiniteSets
 
 CONSTANTS Aws, Azure, Gcp, AppKey, AppValue, RawKey, ExtendedKey, ExtendedValue
@@ -9,14 +10,15 @@ ASSUME ResourceIds = {"aws-one", "azure-one", "gcp-one"}
 ScopeCoverageStates == {"unknown", "partial", "inaccessible", "unsupported", "failed", "unobserved", "complete"}
 TagCoverageStates == {"unknown", "partial", "failed", "unobserved", "complete"}
 
-VARIABLES phase, published, scopeCoverage, tagCoverage, tags, native, failures
-vars == <<phase, published, scopeCoverage, tagCoverage, tags, native, failures>>
+VARIABLES phase, published, scopeCoverage, tagCoverage, tags, native, sourceErrors, failures
+vars == <<phase, published, scopeCoverage, tagCoverage, tags, native, sourceErrors, failures>>
 
 ProviderOf == [r \in ResourceIds |-> IF r = "aws-one" THEN Aws ELSE IF r = "azure-one" THEN Azure ELSE Gcp]
 CanGroup(r) ==
     /\ scopeCoverage[ProviderOf[r]] = "complete"
     /\ tagCoverage[r] = "complete"
     /\ native[r] = {}
+    /\ ProviderOf[r] \notin sourceErrors
     /\ <<AppKey, AppValue>> \in tags[r]
     /\ <<ExtendedKey, ExtendedValue>> \notin native[r]
 
@@ -27,6 +29,7 @@ Init ==
     /\ tagCoverage = [r \in ResourceIds |-> "unknown"]
     /\ tags = [r \in ResourceIds |-> {}]
     /\ native = [r \in ResourceIds |-> {}]
+    /\ sourceErrors = {}
     /\ failures = {}
 
 ValidInput ==
@@ -37,6 +40,7 @@ ValidInput ==
     /\ native' = native
     /\ phase' = "projected"
     /\ published' = ResourceIds
+    /\ UNCHANGED sourceErrors
     /\ UNCHANGED failures
 
 AdverseInput ==
@@ -50,16 +54,18 @@ AdverseInput ==
     /\ failures' = failures \cup {"unknown-native-field"}
     /\ published' = ResourceIds \ {"gcp-one", "azure-one"}
     /\ UNCHANGED scopeCoverage
+    /\ UNCHANGED sourceErrors
 
 Recover ==
-    /\ phase = "rejected"
+    /\ phase \in {"rejected", "scope-rejected", "tags-rejected", "source-error"}
     /\ phase' = "recovered"
-    /\ tagCoverage' = [tagCoverage EXCEPT !["gcp-one"] = "complete"]
-    /\ tags' = [tags EXCEPT !["gcp-one"] = {<<AppKey, AppValue>>}]
-    /\ native' = [native EXCEPT !["gcp-one"] = {}, !["azure-one"] = {}]
-    /\ published' = published \cup {"gcp-one", "azure-one"}
+    /\ scopeCoverage' = [p \in Providers |-> "complete"]
+    /\ tagCoverage' = [r \in ResourceIds |-> "complete"]
+    /\ tags' = [r \in ResourceIds |-> {<<AppKey, AppValue>>}]
+    /\ native' = [r \in ResourceIds |-> {}]
+    /\ sourceErrors' = {}
+    /\ published' = ResourceIds
     /\ failures' = {}
-    /\ UNCHANGED scopeCoverage
 
 CaseMismatch ==
     /\ phase = "ready"
@@ -69,13 +75,47 @@ CaseMismatch ==
     /\ tags' = [tags EXCEPT !["aws-one"] = {<<"application", AppValue>>}]
     /\ native' = native
     /\ published' = {}
+    /\ UNCHANGED sourceErrors
     /\ UNCHANGED failures
 
+IncompleteScopeInput ==
+    /\ phase = "ready"
+    /\ phase' = "scope-rejected"
+    /\ scopeCoverage' = [p \in Providers |-> IF p = Aws THEN "failed" ELSE "complete"]
+    /\ tagCoverage' = [r \in ResourceIds |-> "complete"]
+    /\ tags' = [r \in ResourceIds |-> {<<AppKey, AppValue>>}]
+    /\ native' = native
+    /\ sourceErrors' = {}
+    /\ published' = {"azure-one", "gcp-one"}
+    /\ failures' = {"incomplete-scope"}
+
+IncompleteTagsInput ==
+    /\ phase = "ready"
+    /\ phase' = "tags-rejected"
+    /\ scopeCoverage' = [p \in Providers |-> "complete"]
+    /\ tagCoverage' = [r \in ResourceIds |-> IF r = "gcp-one" THEN "partial" ELSE "complete"]
+    /\ tags' = [r \in ResourceIds |-> {<<AppKey, AppValue>>}]
+    /\ native' = native
+    /\ sourceErrors' = {}
+    /\ published' = {"aws-one", "azure-one"}
+    /\ failures' = {"incomplete-tags"}
+
+SourceErrorInput ==
+    /\ phase = "ready"
+    /\ phase' = "source-error"
+    /\ scopeCoverage' = [p \in Providers |-> "complete"]
+    /\ tagCoverage' = [r \in ResourceIds |-> "complete"]
+    /\ tags' = [r \in ResourceIds |-> {<<AppKey, AppValue>>}]
+    /\ native' = native
+    /\ sourceErrors' = {Gcp}
+    /\ published' = {"aws-one", "azure-one"}
+    /\ failures' = {"source-error"}
+
 Terminal ==
-    /\ phase \in {"edge", "rejected", "recovered", "projected"}
+    /\ phase \in {"edge", "rejected", "recovered", "projected", "scope-rejected", "tags-rejected", "source-error"}
     /\ UNCHANGED vars
 
-Next == ValidInput \/ AdverseInput \/ Recover \/ CaseMismatch \/ Terminal
+Next == ValidInput \/ AdverseInput \/ Recover \/ CaseMismatch \/ IncompleteScopeInput \/ IncompleteTagsInput \/ SourceErrorInput \/ Terminal
 Spec == Init /\ [][Next]_vars
 
 ScopeCoverageDomainsAreValid == scopeCoverage \in [Providers -> ScopeCoverageStates]
@@ -84,13 +124,14 @@ ApplicationTagKeyIsExact ==
     \A r \in published : <<AppKey, AppValue>> \in tags[r]
 
 TypeOK ==
-    /\ phase \in {"ready", "projected", "rejected", "recovered", "edge"}
+    /\ phase \in {"ready", "projected", "rejected", "recovered", "edge", "scope-rejected", "tags-rejected", "source-error"}
     /\ published \subseteq ResourceIds
     /\ scopeCoverage \in [Providers -> ScopeCoverageStates]
     /\ tagCoverage \in [ResourceIds -> TagCoverageStates]
     /\ tags \in [ResourceIds -> SUBSET (TagValues \X TagValues)]
     /\ native \in [ResourceIds -> SUBSET (TagValues \X TagValues)]
-    /\ failures \subseteq {"unknown-native-field"}
+    /\ sourceErrors \subseteq Providers
+    /\ failures \subseteq {"unknown-native-field", "incomplete-scope", "incomplete-tags", "source-error"}
 
 OnlyVerifiedExactEvidenceIsPublished ==
     \A r \in published : CanGroup(r)
@@ -98,6 +139,31 @@ OnlyVerifiedExactEvidenceIsPublished ==
 NativeFieldsRetainedOnAdverse ==
     phase = "rejected" =>
         native["gcp-one"] = {<<RawKey, "unmapped">>}
+
+ScopeFailureWithholdsAffectedFacet ==
+    phase = "scope-rejected" =>
+    /\ scopeCoverage[Aws] = "failed"
+    /\ "aws-one" \notin published
+    /\ {"azure-one", "gcp-one"} \subseteq published
+
+TagFailureWithholdsAffectedFacet ==
+    phase = "tags-rejected" =>
+    /\ tagCoverage["gcp-one"] = "partial"
+    /\ "gcp-one" \notin published
+    /\ {"aws-one", "azure-one"} \subseteq published
+
+ProviderSourceErrorWithholdsAffectedFacet ==
+    phase = "source-error" =>
+    /\ Gcp \in sourceErrors
+    /\ "gcp-one" \notin published
+    /\ {"aws-one", "azure-one"} \subseteq published
+
+ScopeFailureWitness == phase = "scope-rejected"
+TagFailureWitness == phase = "tags-rejected"
+SourceErrorWitness == phase = "source-error"
+NotReachedScopeFailure == ~ScopeFailureWitness
+NotReachedTagFailure == ~TagFailureWitness
+NotReachedSourceError == ~SourceErrorWitness
 
 AzureExtendedLocationWatchList ==
     phase = "rejected" =>
@@ -119,9 +185,11 @@ WatchListedNativeFieldsAreNotPublished ==
 
 RecoveryReprojectsFreshEvidence ==
     phase = "recovered" =>
-        /\ tagCoverage["gcp-one"] = "complete"
+        /\ tagCoverage = [r \in ResourceIds |-> "complete"]
+        /\ scopeCoverage = [p \in Providers |-> "complete"]
         /\ "gcp-one" \in published
-        /\ native["gcp-one"] = {}
+        /\ native = [r \in ResourceIds |-> {}]
+        /\ sourceErrors = {}
         /\ failures = {}
 
 RejectedOutputUsesFreshEvidence ==

@@ -339,8 +339,20 @@ fn provider_public_consumers_map_supported_categories_and_keep_aws_compatibility
         .is_some_and(|group| group.resources.iter().any(|resource| resource.key.kind() == "AWS::S3::Bucket")));
     assert_eq!(group_for(&azure, "checkout", ResourceCategory::Network)
         .and_then(|group| group.resources.first()).map(|resource| resource.key.provider()), Some(CloudProvider::Azure));
+    assert!(group_for(&azure, "checkout", ResourceCategory::Compute)
+        .is_some_and(|group| group.resources.iter().any(|resource| resource.key.kind() == "Microsoft.Compute/virtualMachines")));
+    assert!(group_for(&azure, "checkout", ResourceCategory::Network)
+        .is_some_and(|group| group.resources.iter().any(|resource| resource.key.kind() == "Microsoft.Network/virtualNetworks")));
+    assert!(group_for(&azure, "checkout", ResourceCategory::Storage)
+        .is_some_and(|group| group.resources.iter().any(|resource| resource.key.kind() == "Microsoft.Storage/storageAccounts")));
     assert_eq!(group_for(&gcp, "checkout", ResourceCategory::Storage)
         .and_then(|group| group.resources.first()).map(|resource| resource.key.provider()), Some(CloudProvider::Gcp));
+    assert!(group_for(&gcp, "checkout", ResourceCategory::Compute)
+        .is_some_and(|group| group.resources.iter().any(|resource| resource.key.kind() == "compute.googleapis.com/Instance")));
+    assert!(group_for(&gcp, "checkout", ResourceCategory::Network)
+        .is_some_and(|group| group.resources.iter().any(|resource| resource.key.kind() == "compute.googleapis.com/Network")));
+    assert!(group_for(&gcp, "checkout", ResourceCategory::Storage)
+        .is_some_and(|group| group.resources.iter().any(|resource| resource.key.kind() == "storage.googleapis.com/Bucket")));
     Ok(())
 }
 
@@ -447,6 +459,132 @@ fn complete_snapshot_with(
     scopes: BTreeMap<CloudScope, ScopeOutcome>,
 ) -> CloudFacetSnapshot {
     CloudFacetSnapshot { resources, scopes, errors: Vec::new() }
+}
+
+#[test]
+fn public_azure_consumer_isolates_failed_scopes_from_complete_scopes() -> Result<(), Box<dyn Error>> {
+    let failed_subscription = "6f1c2a3e-0000-4000-8000-000000000002";
+    let mut coverage = azure_complete_coverage()?;
+    let key = cloud_key(
+        "azure",
+        failed_subscription,
+        "westus",
+        "Microsoft.Compute/virtualMachines",
+        "/subscriptions/6f1c2a3e-0000-4000-8000-000000000002/resourceGroups/r/providers/Microsoft.Compute/virtualMachines/blocked",
+    )?;
+    coverage.rows.push(key.clone());
+    coverage.resources.push(inventory_assessment::cloud::AzureObservedResource {
+        key,
+        tags: Some(json!({"Application":"checkout"})),
+        extended_location: None,
+    });
+    coverage.scopes.insert(failed_subscription.to_owned(), ScopeOutcome::Failed);
+
+    let groups = group_azure_applications(&coverage, "Application")?;
+    let compute = group_for(&groups, "checkout", ResourceCategory::Compute);
+    assert_eq!(compute.map(|group| group.resources.len()), Some(1));
+    assert!(compute.is_some_and(|group| group.resources.iter().any(|resource|
+        resource.key.scope() == "6f1c2a3e-0000-4000-8000-000000000001"
+    )));
+    assert_eq!(groups.unassigned.len(), 1);
+    assert_eq!(
+        groups.unassigned.first().map(|row| row.reason),
+        Some(UnassignedReason::IncompleteScope),
+    );
+    assert_eq!(groups.unassigned.first().map(|row| row.resource.key.scope()), Some(failed_subscription));
+    assert_eq!(
+        groups.unassigned.first().map(|row| row.resource.key.id()),
+        Some(
+            "/subscriptions/6f1c2a3e-0000-4000-8000-000000000002/resourceGroups/r/providers/Microsoft.Compute/virtualMachines/blocked"
+        ),
+    );
+    Ok(())
+}
+
+#[test]
+fn azure_public_consumer_accepts_rejects_and_recovers_from_fresh_evidence() -> Result<(), Box<dyn Error>> {
+    let mut azure_valid = azure_complete_coverage()?;
+    let azure_valid_groups = group_azure_applications(&azure_valid, "Application")?;
+    assert_eq!(
+        group_for(&azure_valid_groups, "checkout", ResourceCategory::Compute)
+            .map(|group| group.resources.len()),
+        Some(1),
+    );
+
+    azure_valid
+        .resources
+        .first_mut()
+        .ok_or_else(|| std::io::Error::other("missing Azure fixture resource"))?
+        .tags = Some(json!({"Application":"must-not-publish", "Legacy":7}));
+    let azure_adverse = group_azure_applications(&azure_valid, "Application")?;
+    assert!(azure_adverse.groups.is_empty());
+    assert_eq!(
+        azure_adverse.unassigned.first().map(|row| row.reason),
+        Some(UnassignedReason::IncompleteTags),
+    );
+    assert_eq!(
+        azure_adverse.unmapped.first().map(|row| row.reason.clone()),
+        Some(UnmappedReason::UnknownNativeField("tags.Legacy".to_owned())),
+    );
+
+    let mut azure_recovery = azure_complete_coverage()?;
+    azure_recovery
+        .resources
+        .first_mut()
+        .ok_or_else(|| std::io::Error::other("missing Azure recovery resource"))?
+        .tags = Some(json!({"Application":"fresh-azure"}));
+    let azure_recovered = group_azure_applications(&azure_recovery, "Application")?;
+    assert_eq!(
+        group_for(&azure_recovered, "fresh-azure", ResourceCategory::Compute)
+            .map(|group| group.resources.len()),
+        Some(1),
+    );
+    assert!(azure_recovered.unassigned.is_empty());
+    assert!(azure_recovered.unmapped.is_empty());
+    Ok(())
+}
+
+#[test]
+fn gcp_public_consumer_accepts_rejects_and_recovers_from_fresh_evidence() -> Result<(), Box<dyn Error>> {
+    let mut gcp_valid = gcp_complete_coverage()?;
+    let gcp_valid_groups = group_gcp_applications(&gcp_valid, "Application")?;
+    assert_eq!(
+        group_for(&gcp_valid_groups, "checkout", ResourceCategory::Compute)
+            .map(|group| group.resources.len()),
+        Some(1),
+    );
+
+    gcp_valid
+        .resources
+        .first_mut()
+        .ok_or_else(|| std::io::Error::other("missing GCP fixture resource"))?
+        .labels = Some(json!({"Application":"must-not-publish", "Legacy":7}));
+    let gcp_adverse = group_gcp_applications(&gcp_valid, "Application")?;
+    assert!(gcp_adverse.groups.is_empty());
+    assert_eq!(
+        gcp_adverse.unassigned.first().map(|row| row.reason),
+        Some(UnassignedReason::IncompleteTags),
+    );
+    assert_eq!(
+        gcp_adverse.unmapped.first().map(|row| row.reason.clone()),
+        Some(UnmappedReason::UnknownNativeField("labels.Legacy".to_owned())),
+    );
+
+    let mut gcp_recovery = gcp_complete_coverage()?;
+    gcp_recovery
+        .resources
+        .first_mut()
+        .ok_or_else(|| std::io::Error::other("missing GCP recovery resource"))?
+        .labels = Some(json!({"Application":"fresh-gcp"}));
+    let gcp_recovered = group_gcp_applications(&gcp_recovery, "Application")?;
+    assert_eq!(
+        group_for(&gcp_recovered, "fresh-gcp", ResourceCategory::Compute)
+            .map(|group| group.resources.len()),
+        Some(1),
+    );
+    assert!(gcp_recovered.unassigned.is_empty());
+    assert!(gcp_recovered.unmapped.is_empty());
+    Ok(())
 }
 
 #[test]

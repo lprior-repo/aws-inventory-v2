@@ -307,7 +307,8 @@ fn project_resource(
     unassigned: &mut Vec<UnassignedFacet>,
     unmapped: &mut Vec<NativeUnmappedFacet>,
 ) {
-    let Some(category) = decision::resource_category(resource.key.provider(), resource.key.kind()) else {
+    let category = decision::resource_category(resource.key.provider(), resource.key.kind());
+    let Some(category_value) = category else {
         unmapped.push(unmapped_facet(&resource, UnmappedReason::UnknownKind));
         unassigned.push(UnassignedFacet { reason: UnassignedReason::UnsupportedKind, resource });
         return;
@@ -322,25 +323,28 @@ fn project_resource(
             UnmappedReason::UnknownNativeField(field.key.clone()),
         ));
     }
-    if !decision::grouping_admitted(scope_complete, tags_complete, native_fields_absent) {
-        let reason = if !scope_complete {
-            UnassignedReason::IncompleteScope
+    let application = app_value(&resource, application_tag_key);
+    if !decision::facet_inputs_admitted(
+        scope_complete,
+        tags_complete,
+        native_fields_absent,
+        category.is_some(),
+        application.is_some(),
+    ) {
+        if !scope_complete {
+            unassigned.push(UnassignedFacet { reason: UnassignedReason::IncompleteScope, resource });
         } else if !tags_complete {
-            UnassignedReason::IncompleteTags
+            unassigned.push(UnassignedFacet { reason: UnassignedReason::IncompleteTags, resource });
+        } else if !native_fields_absent {
+            unassigned.push(UnassignedFacet { reason: UnassignedReason::NativeFieldsPresent, resource });
         } else {
-            UnassignedReason::NativeFieldsPresent
-        };
-        unassigned.push(UnassignedFacet { reason, resource });
+            unmapped.push(unmapped_facet(&resource, UnmappedReason::MissingGroupTag));
+            unassigned.push(UnassignedFacet { reason: UnassignedReason::MissingApplicationTag, resource });
+        }
         return;
     }
-    if let Some(application) = app_value(&resource, application_tag_key) {
-        groups.entry((application.to_owned(), category)).or_default().push(resource);
-    } else {
-        unmapped.push(unmapped_facet(&resource, UnmappedReason::MissingGroupTag));
-        unassigned.push(UnassignedFacet {
-            reason: UnassignedReason::MissingApplicationTag,
-            resource,
-        });
+    if let Some(application) = application {
+        groups.entry((application.to_owned(), category_value)).or_default().push(resource);
     }
 }
 
