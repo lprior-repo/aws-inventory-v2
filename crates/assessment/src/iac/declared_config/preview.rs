@@ -477,6 +477,7 @@ fn preview_terraform_state(
                 return Err(DeclaredConfigPreviewError::MalformedSource);
             }
             if parsed.deposed().is_some() {
+                indices.charge_deposed(instance.get("sensitive_attributes"))?;
                 continue;
             }
             let instance = instance

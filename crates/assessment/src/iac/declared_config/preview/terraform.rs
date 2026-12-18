@@ -22,6 +22,40 @@ impl<'a> IndexBudget<'a> {
         Self { decoded, remaining: super::MAX_PREVIEW_VALUE_BYTES }
     }
 
+    pub(super) fn charge_deposed(
+        &mut self,
+        metadata: Option<&Value>,
+    ) -> Result<(), DeclaredConfigPreviewError> {
+        let Some(paths) = metadata.and_then(Value::as_array) else {
+            return Ok(());
+        };
+        for step in paths.iter().filter_map(Value::as_array).flatten() {
+            if step.get("type").and_then(Value::as_str) != Some("index") {
+                continue;
+            }
+            if let Some(value) = step.get("value") {
+                self.charge_index(value)?;
+            }
+        }
+        Ok(())
+    }
+
+    fn charge_index(&mut self, value: &Value) -> Result<(), DeclaredConfigPreviewError> {
+        let token = match value {
+            Value::Number(_) => value,
+            Value::Object(typed) if typed.get("type").and_then(Value::as_str) == Some("number") => {
+                match typed.get("value") {
+                    Some(Value::String(index)) => return self.charge(index.len()),
+                    Some(number @ Value::Number(_)) => number,
+                    _ => return Ok(()),
+                }
+            }
+            _ => return Ok(()),
+        };
+        self.charge(self.decoded.number_token_bytes(token)
+            .ok_or(DeclaredConfigPreviewError::MalformedSource)?)
+    }
+
     fn charge(&mut self, bytes: usize) -> Result<(), DeclaredConfigPreviewError> {
         self.remaining = self.remaining.checked_sub(bytes)
             .ok_or(DeclaredConfigError::ConfigurationLimitExceeded)?;
@@ -214,11 +248,11 @@ fn parse_index<'a>(
     indices: &mut IndexBudget<'_>,
     value: &'a Value,
 ) -> Result<PathStep<'a>, DeclaredConfigPreviewError> {
+    indices.charge_index(value)?;
     let key = match value {
         Value::Object(typed) => match (typed.get("type").and_then(Value::as_str), typed.get("value")) {
             (Some("string"), Some(Value::String(key))) => return Ok(PathStep::Attribute(key)),
             (Some("number"), Some(Value::String(index))) => {
-                indices.charge(index.len())?;
                 return parse_cty_index(index)
                     .map(PathStep::Index)
                     .ok_or(DeclaredConfigPreviewError::MalformedSource);
@@ -229,9 +263,6 @@ fn parse_index<'a>(
         Value::String(key) => return Ok(PathStep::Attribute(key)),
         _ => value,
     };
-    let bytes = indices.decoded.number_token_bytes(key)
-        .ok_or(DeclaredConfigPreviewError::MalformedSource)?;
-    indices.charge(bytes)?;
     if indices.decoded.is_unsupported_number(key) {
         return Err(DeclaredConfigPreviewError::MalformedSource);
     }
@@ -523,6 +554,34 @@ mod tests {
         }
         assert_eq!(super::parse_cty_index(&format!("1.{}1p0", "0".repeat(limit))), None);
         assert_eq!(super::parse_cty_index("0.125p3"), Some(1));
+    }
+
+    #[test]
+    fn raw_json_index_bytes_on_deposed_rows_share_the_live_budget() {
+        let document = |bytes: usize| {
+            let zeros = "0".repeat(bytes - 2);
+            format!(
+                r#"{{"version":4,"serial":7,"lineage":"L","resources":[{{"mode":"managed","type":"aws_s3_bucket","name":"bucket","provider":"hashicorp/aws","instances":[
+                    {{"index_key":0,"deposed":"deadbeef","attributes":{{"old":[false,true]}},"sensitive_attributes":[[{{"type":"get_attr","value":"old"}},{{"type":"index","value":1e{zeros}}}]]}},
+                    {{"index_key":0,"attributes":{{"live":[false,true]}},"sensitive_attributes":[[{{"type":"get_attr","value":"live"}},{{"type":"index","value":{{"type":"number","value":"1"}}}}]]}}
+                ]}}]}}"#,
+            )
+        };
+        let limit = super::super::MAX_PREVIEW_VALUE_BYTES;
+        let exact = document(limit - 1);
+        let oversized = document(limit);
+        for source in STATE_INPUTS {
+            assert_eq!(
+                preview_declared_configurations(source(oversized.as_bytes())),
+                Err(DeclaredConfigPreviewError::Configuration(
+                    DeclaredConfigError::ConfigurationLimitExceeded,
+                )),
+            );
+            let rows = preview_declared_configurations(source(exact.as_bytes()))
+                .expect("one live row at the document limit");
+            assert_eq!(rows.len(), 1);
+            assert_eq!(rows[0].declaration_id(), "aws_s3_bucket.bucket[0]");
+        }
     }
 
     #[test]
