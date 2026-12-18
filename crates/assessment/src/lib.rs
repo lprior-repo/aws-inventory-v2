@@ -46,6 +46,7 @@ pub mod iac {
     mod evidence_json;
     pub mod git_source;
     pub mod pulumi_export;
+    pub mod pulumi_ingest;
     pub mod pulumi_matching;
     pub mod source_association;
     pub mod terraform_coverage;

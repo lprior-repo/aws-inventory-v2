@@ -1,4 +1,9 @@
 # Configuration	TLC exit	Expected first diagnostic (excluding Error:)
+assessment_aii23/AssessmentAii23.happy.expect-violation.cfg	12	Invariant NotReachedHappy is violated.
+assessment_aii23/AssessmentAii23.failure.expect-violation.cfg	12	Invariant NotReachedFailure is violated.
+assessment_aii23/AssessmentAii23.boundary.expect-violation.cfg	12	Invariant NotReachedBoundary is violated.
+assessment_aii23/AssessmentAii23.recovery.expect-violation.cfg	12	Invariant NotReachedRecovery is violated.
+assessment_aii23/AssessmentAii23.partial.expect-violation.cfg	12	Invariant NotReachedPartial is violated.
 assessment_aie06/AssessmentAie06.adverse.expect-violation.cfg	12	Invariant NotReachedAdverse is violated.
 assessment_aie06/AssessmentAie06.default.expect-violation.cfg	12	Invariant NotReachedDefault is violated.
 assessment_aie06/AssessmentAie06.duplicate.expect-violation.cfg	12	Invariant NotReachedDuplicateRejected is violated.

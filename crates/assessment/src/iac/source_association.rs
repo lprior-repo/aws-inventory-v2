@@ -285,23 +285,85 @@ fn visit_terraform_associations_with_kind<'artifact, 'source>(
     Ok(())
 }
 
+#[derive(PartialEq, Eq)]
+pub(crate) struct ParsedPulumiArtifact<'artifact, 'source> {
+    file: ArtifactFile<'artifact>,
+    export: super::pulumi_export::PulumiExport,
+    source: SourceKey<'artifact>,
+    provenance: Option<&'source SourceProvenance<'source>>,
+}
+
+impl core::fmt::Debug for ParsedPulumiArtifact<'_, '_> {
+    fn fmt(&self, formatter: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        formatter
+            .debug_struct("ParsedPulumiArtifact")
+            .field("path", &self.file.path)
+            .field("export", &self.export)
+            .field("source", &self.source)
+            .field("provenance", &self.provenance)
+            .finish()
+    }
+}
+
+impl<'artifact, 'source> ParsedPulumiArtifact<'artifact, 'source> {
+    pub(crate) fn parse(
+        file: ArtifactFile<'artifact>,
+        source: SourceKey<'artifact>,
+        provenance: Option<&'source SourceProvenance<'source>>,
+    ) -> Result<Self, PulumiError> {
+        if file.path != source.path {
+            return Err(PulumiError::MalformedExport);
+        }
+        let export = parse_pulumi_export(file.bytes)?;
+        Ok(Self {
+            file,
+            export,
+            source,
+            provenance,
+        })
+    }
+
+    pub(crate) fn export(&self) -> &super::pulumi_export::PulumiExport {
+        &self.export
+    }
+
+    pub(crate) fn artifact_file(&self) -> ArtifactFile<'artifact> {
+        self.file
+    }
+
+    pub(crate) fn source(&self) -> SourceKey<'artifact> {
+        self.source
+    }
+
+    pub(crate) fn provenance(&self) -> Option<&'source SourceProvenance<'source>> {
+        self.provenance
+    }
+}
+
+pub(crate) fn visit_parsed_pulumi_associations<'artifact, 'source>(
+    parsed: &ParsedPulumiArtifact<'artifact, 'source>,
+    mut visit: impl FnMut(DeclarationAssociation<'_, 'artifact, 'source, PulumiResource>),
+) {
+    for declaration in parsed.export.resources() {
+        let artifact = ArtifactDeclaration::bind(declaration, parsed.source, SourceKind::Pulumi);
+        visit(associate_artifact(artifact, parsed.provenance));
+    }
+}
+
 pub fn visit_pulumi_associations<'artifact, 'source>(
     artifact_file: ArtifactFile<'artifact>,
     repository: &'artifact str,
     revision: &'artifact str,
     provenance: Option<&SourceProvenance<'source>>,
-    mut visit: impl FnMut(DeclarationAssociation<'_, 'artifact, 'source, PulumiResource>),
+    visit: impl FnMut(DeclarationAssociation<'_, 'artifact, 'source, PulumiResource>),
 ) -> Result<(), PulumiError> {
-    let export = parse_pulumi_export(artifact_file.bytes)?;
-    let artifact_key = SourceKey {
+    let source = SourceKey {
         repository,
         revision,
         path: artifact_file.path,
     };
-    for declaration in export.resources() {
-        let artifact = ArtifactDeclaration::bind(declaration, artifact_key, SourceKind::Pulumi);
-        visit(associate_artifact(artifact, provenance));
-    }
+    let parsed = ParsedPulumiArtifact::parse(artifact_file, source, provenance)?;
+    visit_parsed_pulumi_associations(&parsed, visit);
     Ok(())
 }
 
