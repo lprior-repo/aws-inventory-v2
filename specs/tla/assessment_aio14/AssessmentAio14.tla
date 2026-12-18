@@ -73,13 +73,13 @@ OverlongSourceId(firstByte, secondByte) ==
     [position \in 1..TooLongSourceIdBytes |->
         IF position = 1 THEN firstByte
         ELSE IF position = 2 THEN secondByte ELSE 120]
-OverlongSourceIdAt(position, byte) ==
-    [index \in 1..TooLongSourceIdBytes |-> IF index = position THEN byte ELSE 120]
+RejectedIdOrderPosition == TooLongSourceIdBytes + 1
+RejectedIdWithSuffix(byte) ==
+    [index \in 1..RejectedIdOrderPosition |-> IF index = RejectedIdOrderPosition THEN byte ELSE 120]
 SourceIdFor(source) == <<96 + source>>
 MaxSourceIdIdentity == RepeatedByte(122, MaxSourceIdBytes)
-RejectedIdOrderPosition == TooLongSourceIdBytes
-RejectedIdOrderLower == OverlongSourceIdAt(RejectedIdOrderPosition, 97)
-RejectedIdOrderHigher == OverlongSourceIdAt(RejectedIdOrderPosition, 122)
+RejectedIdOrderLower == RejectedIdWithSuffix(97)
+RejectedIdOrderHigher == RejectedIdWithSuffix(122)
 SourceIds == {<<>>, <<97>>, <<122>>, MaxSourceIdIdentity,
               OverlongSourceId(122, 120), RejectedIdOrderLower, RejectedIdOrderHigher}
            \cup {SourceIdFor(source) : source \in Sources}
@@ -546,7 +546,7 @@ SignalWellFormed(signal) ==
     /\ HealthWellFormed(signal.kind, signal.health)
     /\ signal.sourceId \in SourceIds
     /\ signal.sourceIdBytes = Len(signal.sourceId)
-    /\ signal.sourceIdBytes \in 0..TooLongSourceIdBytes
+    /\ signal.sourceIdBytes \in 0..RejectedIdOrderPosition
     /\ (~IsRejected(signal) => signal.sourceIdBytes \in 1..MaxSourceIdBytes)
     /\ signal.cause \in {Nothing, Just(CauseFor(signal.kind, signal.instant)),
                            SourceIdRejection(signal.sourceIdBytes)}
@@ -560,7 +560,7 @@ SignalWellFormed(signal) ==
         /\ IF signal.endInstant = Nothing THEN TRUE
            ELSE signal.instant.value.rank <= signal.endInstant.value.rank)
     /\ (IsRejected(signal) =>
-        /\ signal.sourceIdBytes \in {0} \cup (MaxSourceIdBytes + 1..TooLongSourceIdBytes)
+        /\ signal.sourceIdBytes \in {0} \cup (TooLongSourceIdBytes..RejectedIdOrderPosition)
         /\ signal.date.tag = "Some"
         /\ signal.cause = SourceIdRejection(signal.sourceIdBytes)
         /\ signal.cause # Nothing)
@@ -868,11 +868,11 @@ ExpectedAggregateRecovery ==
 
 ExpectedRecoveryRejected ==
     <<[source |-> 0, sourceId |-> RejectedIdOrderLower,
-       sourceIdBytes |-> TooLongSourceIdBytes,
+       sourceIdBytes |-> RejectedIdOrderPosition,
        kind |-> UnknownDeprecationKind, cause |-> "SourceIdTooLong",
        target |-> UnknownTarget],
        [source |-> 0, sourceId |-> RejectedIdOrderHigher,
-        sourceIdBytes |-> TooLongSourceIdBytes,
+        sourceIdBytes |-> RejectedIdOrderPosition,
         kind |-> UnknownDeprecationKind, cause |-> "SourceIdTooLong",
         target |-> AggregateRejectedTarget]>>
 
@@ -927,7 +927,7 @@ RejectedWellFormed(record) ==
     /\ record.source = 0
     /\ record.sourceId \in SourceIds
     /\ record.sourceIdBytes = Len(record.sourceId)
-    /\ record.sourceIdBytes \in 0..TooLongSourceIdBytes
+    /\ record.sourceIdBytes \in 0..RejectedIdOrderPosition
     /\ record.kind \in Kinds
     /\ SourceIdRejection(record.sourceIdBytes) = Just(record.cause)
     /\ record.target \in Targets
@@ -1501,7 +1501,6 @@ RejectedSourceIdOrderWitness(completion) ==
     /\ completion.rejected[1].sourceId[RejectedIdOrderPosition] <
        completion.rejected[2].sourceId[RejectedIdOrderPosition]
     /\ \A position \in 1..TooLongSourceIdBytes:
-        position # RejectedIdOrderPosition =>
             completion.rejected[1].sourceId[position] =
             completion.rejected[2].sourceId[position]
     /\ completion.rejected[1].target > completion.rejected[2].target
@@ -1529,8 +1528,8 @@ RejectedSourceIdentityWitness(completion) ==
     /\ Len(completion.rejected) = 2
     /\ completion.rejected[1].sourceId = RejectedIdOrderLower
     /\ completion.rejected[2].sourceId = RejectedIdOrderHigher
-    /\ Len(completion.rejected[1].sourceId) = TooLongSourceIdBytes
-    /\ Len(completion.rejected[2].sourceId) = TooLongSourceIdBytes
+    /\ Len(completion.rejected[1].sourceId) = RejectedIdOrderPosition
+    /\ Len(completion.rejected[2].sourceId) = RejectedIdOrderPosition
     /\ completion.rejected[1].sourceId[RejectedIdOrderPosition] = 97
     /\ completion.rejected[2].sourceId[RejectedIdOrderPosition] = 122
     /\ completion.rejected[1].target > completion.rejected[2].target
