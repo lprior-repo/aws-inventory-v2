@@ -1,4 +1,5 @@
 mod decision;
+mod page;
 
 use crate::snapshot::{
     s01::SectionKind,
@@ -16,6 +17,8 @@ use inventory_core::{
     record::{Exclusions, MapRef, Record, RecordError, ValueRef},
 };
 use inventory_fleet_core::Partition;
+pub use page::{InventoryPage, InventoryPageCursor, InventoryPageRequest, InventoryPageRow};
+use sha2::{Digest, Sha256};
 use std::{error::Error, fmt, ops::Range};
 use tokio_util::sync::CancellationToken;
 
@@ -104,6 +107,14 @@ impl<'a> Relation<'a> {
         &self.tags
     }
 
+    pub(super) fn page_tags(&self, range: Range<usize>) -> Option<&[Tag<'a>]> {
+        self.tags.get(range)
+    }
+
+    pub(super) fn page_provenance(&self, range: Range<usize>) -> Option<&[Provenance<'a>]> {
+        self.provenance.get(range)
+    }
+
     pub fn provenance(&self) -> &[Provenance<'a>] {
         &self.provenance
     }
@@ -143,6 +154,21 @@ struct TagEvidence<'a> {
     history: TagHistory<'a>,
 }
 
+pub(super) fn snapshot_fingerprint(snapshot: &Snapshot<'_>) -> [u8; 32] {
+    let mut hash = Sha256::new();
+    hash.update(b"inventory-page-cursor-v1\0");
+    hash.update(snapshot.identity().partition.as_str().as_bytes());
+    hash.update([0]);
+    hash.update(snapshot.identity().catalog_digest);
+    hash.update(snapshot.finished_at_ms().to_le_bytes());
+    for frame in snapshot.manifest().frames {
+        hash.update([frame.kind as u8, frame.version]);
+        hash.update(frame.count.to_le_bytes());
+        hash.update(frame.digest);
+    }
+    hash.finalize().into()
+}
+
 pub fn query<'a>(
     snapshot: &'a Snapshot<'_>,
     catalog: &'a RuntimeCatalog<'_>,
@@ -153,6 +179,9 @@ pub fn query<'a>(
 ) -> Result<Relation<'a>, RelationError> {
     if cancel.is_cancelled() {
         return Err(RelationError::Cancelled);
+    }
+    if snapshot.identity().catalog_digest != catalog.source_digest() {
+        return Err(QueryError::CatalogMismatch.into());
     }
     validate_scope(snapshot, &scope)?;
     if !decision::page_limit_is_admitted(limit) {
@@ -531,9 +560,7 @@ fn read_histories<'a>(
         return Err(QueryError::ResourceLimit.into());
     }
     let mut decoder = minicbor::Decoder::new(section.bytes);
-    if decoder.array().map_err(|_| QueryError::MalformedSnapshot)?
-        != Some(section.frame.count.into())
-    {
+    if decoder.array().map_err(|_| QueryError::MalformedSnapshot)? != Some(count as u64) {
         return Err(QueryError::MalformedSnapshot.into());
     }
     let mut histories = Vec::new();
@@ -545,9 +572,10 @@ fn read_histories<'a>(
             return Err(RelationError::Cancelled);
         }
         let bytes = decoder.bytes().map_err(|_| QueryError::MalformedSnapshot)?;
-        let identity =
-            ObservationHistory::decode(bytes).map_err(|_| QueryError::MalformedSnapshot)?;
-        histories.push(HistoryEvidence { identity });
+        histories.push(HistoryEvidence {
+            identity: ObservationHistory::decode(bytes)
+                .map_err(|_| QueryError::MalformedSnapshot)?,
+        });
     }
     if decoder.position() != section.bytes.len() {
         return Err(QueryError::MalformedSnapshot.into());
@@ -555,6 +583,17 @@ fn read_histories<'a>(
     histories.sort_unstable_by(|left, right| {
         history_key(left.identity.identity()).cmp(&history_key(right.identity.identity()))
     });
+    if histories
+        .windows(2)
+        .any(|pair| match (pair.first(), pair.get(1)) {
+            (Some(left), Some(right)) => {
+                history_key(left.identity.identity()) == history_key(right.identity.identity())
+            }
+            _ => false,
+        })
+    {
+        return Err(QueryError::MalformedSnapshot.into());
+    }
     Ok(histories)
 }
 
@@ -569,29 +608,40 @@ fn read_tag_histories<'a>(
     if count > MAX_RESOURCES {
         return Err(QueryError::ResourceLimit.into());
     }
+    let mut decoder = minicbor::Decoder::new(section.bytes);
+    if decoder.array().map_err(|_| QueryError::MalformedSnapshot)? != Some(count as u64) {
+        return Err(QueryError::MalformedSnapshot.into());
+    }
     let mut histories = Vec::new();
     histories
         .try_reserve_exact(count)
         .map_err(|_| QueryError::Allocation)?;
-    let mut rows = snapshot
-        .tag_histories()
-        .map_err(|_| QueryError::MalformedSnapshot)?;
     for _ in 0..count {
         if cancel.is_cancelled() {
             return Err(RelationError::Cancelled);
         }
-        let history = rows
-            .next()
-            .ok_or(QueryError::MalformedSnapshot)?
-            .map_err(|_| QueryError::MalformedSnapshot)?;
-        histories.push(TagEvidence { history });
+        let bytes = decoder.bytes().map_err(|_| QueryError::MalformedSnapshot)?;
+        histories.push(TagEvidence {
+            history: TagHistory::decode(bytes).map_err(|_| QueryError::MalformedSnapshot)?,
+        });
     }
-    if rows.next().is_some() {
+    if decoder.position() != section.bytes.len() {
         return Err(QueryError::MalformedSnapshot.into());
     }
     histories.sort_unstable_by(|left, right| {
         tag_history_key(&left.history).cmp(&tag_history_key(&right.history))
     });
+    if histories
+        .windows(2)
+        .any(|pair| match (pair.first(), pair.get(1)) {
+            (Some(left), Some(right)) => {
+                tag_history_key(&left.history) == tag_history_key(&right.history)
+            }
+            _ => false,
+        })
+    {
+        return Err(QueryError::MalformedSnapshot.into());
+    }
     Ok(histories)
 }
 

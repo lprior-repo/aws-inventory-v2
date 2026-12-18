@@ -1,5 +1,6 @@
 use inventory_assessment::query::q01::{
-    self, Confidence, KindState, Provenance, QueryError, RelationError, Scope, ScopeCoverageState,
+    self, Confidence, InventoryPage, InventoryPageCursor, InventoryPageRequest, KindState,
+    Provenance, QueryError, RelationError, Scope, ScopeCoverageState,
 };
 use inventory_assessment::snapshot::SnapshotIdentity;
 use inventory_assessment::snapshot::s02::SweepCompletion;
@@ -12,6 +13,8 @@ use tokio_util::sync::CancellationToken;
 
 #[path = "aiq01/fixture.rs"]
 mod fixture;
+#[path = "aiq01/page.rs"]
+mod page_tests;
 
 type TestResult<T = ()> = Result<T, Box<dyn Error>>;
 
@@ -27,6 +30,26 @@ fn scope() -> Scope<'static> {
     }
 }
 
+fn page<'a>(
+    snapshot: &'a inventory_assessment::snapshot::snap::Snapshot<'_>,
+    catalog: &'a RuntimeCatalog<'_>,
+    scope: Scope<'a>,
+    after: Option<InventoryPageCursor<'a>>,
+    limit: usize,
+    cancel: &CancellationToken,
+) -> Result<InventoryPage<'a>, RelationError> {
+    InventoryPage::query(
+        snapshot,
+        catalog,
+        InventoryPageRequest {
+            scope,
+            after,
+            limit,
+        },
+        cancel,
+    )
+}
+
 #[test]
 fn empty_results_expose_scope_coverage_and_successful_replay() -> TestResult {
     let catalog = catalog()?;
@@ -38,6 +61,9 @@ fn empty_results_expose_scope_coverage_and_successful_replay() -> TestResult {
     let complete = q01::query(&complete_snapshot, &catalog, scope(), None, 10, &cancel)?;
     assert!(complete.resources().is_empty());
     assert_eq!(complete.coverage(), ScopeCoverageState::Complete);
+    let complete_page = page(&complete_snapshot, &catalog, scope(), None, 10, &cancel)?;
+    assert_eq!(complete_page.rows().count(), 0);
+    assert_eq!(complete_page.coverage(), ScopeCoverageState::Complete);
 
     let partial_bytes =
         fixture::snapshot_with_records_complete(&catalog, 200, &[], &[], &[], false)?;
@@ -45,6 +71,9 @@ fn empty_results_expose_scope_coverage_and_successful_replay() -> TestResult {
     let partial = q01::query(&partial_snapshot, &catalog, scope(), None, 10, &cancel)?;
     assert!(partial.resources().is_empty());
     assert_eq!(partial.coverage(), ScopeCoverageState::Partial);
+    let partial_page = page(&partial_snapshot, &catalog, scope(), None, 10, &cancel)?;
+    assert_eq!(partial_page.rows().count(), 0);
+    assert_eq!(partial_page.coverage(), ScopeCoverageState::Partial);
 
     let partial_scope_bytes = fixture::snapshot_with_scope_coverage(
         &catalog,
@@ -578,6 +607,93 @@ fn unknown_kind_without_a_matching_observation_hash_has_no_provenance() -> TestR
     Ok(())
 }
 
+fn assert_inventory_page_rejection_recovery(
+    snapshot: &inventory_assessment::snapshot::snap::Snapshot<'_>,
+    catalog: &RuntimeCatalog<'_>,
+    cancel: &CancellationToken,
+) -> TestResult {
+    let first = page(snapshot, catalog, scope(), None, 1, cancel)?;
+    let row = first.rows().next().ok_or("page row missing")??;
+    assert_eq!(row.identity.id, "i-a");
+    assert_eq!(row.display_name, Some("shared-name"));
+    assert_eq!(first.as_of_ms(), 200);
+    assert_eq!(first.coverage(), ScopeCoverageState::Complete);
+    assert_invalid_inventory_page_requests(snapshot, catalog, cancel)?;
+    let recovered = page(snapshot, catalog, scope(), None, 1, cancel)?;
+    let row = recovered
+        .rows()
+        .next()
+        .ok_or("recovered page row missing")??;
+    assert_eq!(row.identity.id, "i-a");
+    assert_eq!(row.display_name, Some("shared-name"));
+    assert_eq!(recovered.as_of_ms(), 200);
+    Ok(())
+}
+
+fn assert_invalid_inventory_page_requests(
+    snapshot: &inventory_assessment::snapshot::snap::Snapshot<'_>,
+    catalog: &RuntimeCatalog<'_>,
+    cancel: &CancellationToken,
+) -> TestResult {
+    assert_eq!(
+        page(snapshot, catalog, scope(), None, 0, cancel).map(|_| ()),
+        Err(RelationError::Query(QueryError::InvalidLimit))
+    );
+    let invalid_scope = Scope {
+        region: Some("invalid-region"),
+        ..scope()
+    };
+    assert_eq!(
+        page(snapshot, catalog, invalid_scope, None, 1, cancel).map(|_| ()),
+        Err(RelationError::Query(QueryError::InvalidScope))
+    );
+    Ok(())
+}
+
+#[test]
+fn cancelled_inventory_page_recovery_preserves_scope_and_rows() -> TestResult {
+    let catalog = catalog()?;
+    let record = fixture::record_with_name(&catalog, fixture::KNOWN_KIND, "shared")?;
+    let rows = [
+        fixture::InventoryRow {
+            kind: fixture::KNOWN_KIND,
+            id: "a",
+            record: &record,
+        },
+        fixture::InventoryRow {
+            kind: fixture::KNOWN_KIND,
+            id: "b",
+            record: &record,
+        },
+    ];
+    let scopes = [("123456789012", "global"), ("123456789012", "global")];
+    let bytes = fixture::snapshot_scoped(&catalog, 200, &rows, &scopes)?;
+    let identity = SnapshotIdentity::for_catalog(Partition::Aws, &catalog);
+    let snapshot = open(&identity, &bytes)?;
+    let cancel = CancellationToken::new();
+    cancel.cancel();
+    assert_eq!(
+        page(&snapshot, &catalog, scope(), None, 1, &cancel).map(|_| ()),
+        Err(RelationError::Cancelled)
+    );
+    let recovered = page(
+        &snapshot,
+        &catalog,
+        scope(),
+        None,
+        2,
+        &CancellationToken::new(),
+    )?;
+    let rows = recovered.rows().collect::<Result<Vec<_>, _>>()?;
+    assert_eq!(rows.len(), 2);
+    assert_eq!(rows.first().map(|row| row.identity.id), Some("a"));
+    assert_eq!(rows.get(1).map(|row| row.identity.id), Some("b"));
+    assert_eq!(recovered.scope(), scope());
+    assert_eq!(recovered.as_of_ms(), 200);
+    assert_eq!(recovered.coverage(), ScopeCoverageState::Complete);
+    Ok(())
+}
+
 #[test]
 fn rejects_public_invalid_limit_and_scope() -> TestResult {
     let catalog = catalog()?;
@@ -591,6 +707,7 @@ fn rejects_public_invalid_limit_and_scope() -> TestResult {
     let identity = SnapshotIdentity::for_catalog(Partition::Aws, &catalog);
     let snapshot = open(&identity, &bytes)?;
     let cancel = CancellationToken::new();
+    assert_inventory_page_rejection_recovery(&snapshot, &catalog, &cancel)?;
 
     let before_rejection = q01::query(&snapshot, &catalog, scope(), None, 1, &cancel)?;
     assert_eq!(before_rejection.resources().len(), 1);
@@ -653,7 +770,7 @@ fn cancellation_returns_no_relation() -> TestResult {
         id: "i-a",
         record: &record,
     }];
-    let bytes = fixture::snapshot(&catalog, 200, &rows, &[], &[])?;
+    let bytes = fixture::snapshot_scoped(&catalog, 200, &rows, &[("123456789012", "global")])?;
     let identity = SnapshotIdentity::for_catalog(Partition::Aws, &catalog);
     let snapshot = open(&identity, &bytes)?;
     let cancel = CancellationToken::new();

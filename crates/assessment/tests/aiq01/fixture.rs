@@ -116,7 +116,85 @@ pub fn snapshot_with_scope_coverage(
     completion: SweepCompletion,
     scope_outcome: Option<ScopeOutcome>,
 ) -> Result<Vec<u8>, Box<dyn Error>> {
-    let digest = catalog.source_digest();
+    snapshot_with_scopes(
+        catalog,
+        as_of_ms,
+        rows,
+        history,
+        tags,
+        records_complete,
+        completion,
+        scope_outcome,
+        None,
+        None,
+    )
+}
+
+pub fn snapshot_with_catalog_digest(
+    catalog: &RuntimeCatalog<'_>,
+    catalog_digest: &[u8; 32],
+) -> Result<Vec<u8>, Box<dyn Error>> {
+    snapshot_with_scopes(
+        catalog,
+        200,
+        &[],
+        &[],
+        &[],
+        true,
+        SweepCompletion::Complete,
+        Some(ScopeOutcome::Complete),
+        None,
+        Some(catalog_digest),
+    )
+}
+
+pub fn snapshot_scoped(
+    catalog: &RuntimeCatalog<'_>,
+    as_of_ms: i64,
+    rows: &[InventoryRow<'_>],
+    scopes: &[(&str, &str)],
+) -> Result<Vec<u8>, Box<dyn Error>> {
+    snapshot_scoped_with_evidence(catalog, as_of_ms, rows, scopes, &[], &[])
+}
+
+pub fn snapshot_scoped_with_evidence(
+    catalog: &RuntimeCatalog<'_>,
+    as_of_ms: i64,
+    rows: &[InventoryRow<'_>],
+    scopes: &[(&str, &str)],
+    history: &[HistorySpec<'_>],
+    tags: &[TagSpec<'_>],
+) -> Result<Vec<u8>, Box<dyn Error>> {
+    if rows.len() != scopes.len() {
+        return Err(io::Error::other("scoped fixture identities do not match rows").into());
+    }
+    snapshot_with_scopes(
+        catalog,
+        as_of_ms,
+        rows,
+        history,
+        tags,
+        true,
+        SweepCompletion::Complete,
+        Some(ScopeOutcome::Complete),
+        Some(scopes),
+        None,
+    )
+}
+
+fn snapshot_with_scopes(
+    catalog: &RuntimeCatalog<'_>,
+    as_of_ms: i64,
+    rows: &[InventoryRow<'_>],
+    history: &[HistorySpec<'_>],
+    tags: &[TagSpec<'_>],
+    records_complete: bool,
+    completion: SweepCompletion,
+    scope_outcome: Option<ScopeOutcome>,
+    scoped_rows: Option<&[(&str, &str)]>,
+    identity_digest: Option<&[u8; 32]>,
+) -> Result<Vec<u8>, Box<dyn Error>> {
+    let digest = identity_digest.unwrap_or_else(|| catalog.source_digest());
     let mut identity = Vec::new();
     minicbor::Encoder::new(&mut identity)
         .array(3)?
@@ -124,14 +202,33 @@ pub fn snapshot_with_scope_coverage(
         .u8(0)?
         .bytes(digest)?;
 
-    let account = AccountId::parse(ACCOUNT)?;
-    let region = Region::parse(REGION)?;
+    let mut accounts = Vec::new();
+    let mut regions = Vec::new();
+    if let Some(scopes) = scoped_rows {
+        if scopes.len() != rows.len() {
+            return Err(io::Error::other("scoped fixture identities do not match rows").into());
+        }
+        for (account, region) in scopes {
+            accounts.push(AccountId::parse(account)?);
+            regions.push(Region::parse(region)?);
+        }
+        accounts.sort();
+        accounts.dedup();
+        regions.sort();
+        regions.dedup();
+    }
+    if accounts.is_empty() {
+        accounts.push(AccountId::parse(ACCOUNT)?);
+    }
+    if regions.is_empty() {
+        regions.push(Region::parse(REGION)?);
+    }
     let service = ServiceId::parse("ec2")?;
     let operation = OperationId::parse("DescribeInstances")?;
     let sweep_identity = SweepIdentity::new(SweepIdentityInput {
         partition: Partition::Aws,
-        accounts: vec![account.clone()],
-        regions: vec![region.clone()],
+        accounts: accounts.clone(),
+        regions: regions.clone(),
         services: vec![service.clone()],
         operations: vec![operation.clone()],
         mode: SweepMode::Full,
@@ -140,10 +237,22 @@ pub fn snapshot_with_scope_coverage(
         completion,
         sweep_id: ResourceId::parse("aiq01-sweep")?,
     })?;
-    let sweep_coverage = scope_outcome
-        .map(|outcome| ScopeCoverage::new(account, region, service, operation, outcome))
-        .into_iter()
-        .collect();
+    let mut sweep_coverage = Vec::new();
+    if let Some(scopes) = scoped_rows {
+        for account in &accounts {
+            for region in &regions {
+                sweep_coverage.push(ScopeCoverage::new(
+                    account.clone(),
+                    region.clone(),
+                    service.clone(),
+                    operation.clone(),
+                    ScopeOutcome::Complete,
+                ));
+            }
+        }
+    } else if let Some(outcome) = scope_outcome {
+        sweep_coverage.push(ScopeCoverage::new(account, region, service, operation, outcome));
+    }
     let sweep = SweepSnapshot::new(sweep_identity, sweep_coverage)?.to_bytes()?;
 
     let mut history_bytes = Vec::new();
@@ -156,8 +265,15 @@ pub fn snapshot_with_scope_coverage(
             .ok_or_else(|| io::Error::other("history fixture has no matching resource"))?;
         let computed_hash = matching_record.record.content_hash(&inventory_core::record::Exclusions::none())?;
         let hash = item.content_hash.unwrap_or(computed_hash.as_bytes());
+        let (account, region) = scoped_rows
+            .and_then(|scopes| {
+                rows.iter()
+                    .position(|row| row.kind == item.kind && row.id == item.id)
+                    .and_then(|index| scopes.get(index).copied())
+            })
+            .unwrap_or((ACCOUNT, REGION));
         let evidence = ObservationHistory::new(
-            ResourceIdentity::new(ACCOUNT, REGION, item.kind, item.id)?,
+            ResourceIdentity::new(account, region, item.kind, item.id)?,
             hash,
             item.first_seen,
             item.last_changed,
@@ -168,13 +284,25 @@ pub fn snapshot_with_scope_coverage(
         history_encoder.bytes(&encoded)?;
     }
 
+    let tag_scopes = tags
+        .iter()
+        .map(|item| {
+            scoped_rows
+                .and_then(|scopes| {
+                    rows.iter()
+                        .position(|row| row.kind == item.kind && row.id == item.id)
+                        .and_then(|index| scopes.get(index).copied())
+                })
+                .unwrap_or((ACCOUNT, REGION))
+        })
+        .collect::<Vec<_>>();
     let mut tag_bytes = Vec::new();
     let mut tag_encoder = minicbor::Encoder::new(&mut tag_bytes);
     tag_encoder.array(u64::try_from(tags.len())?)?;
-    for item in tags {
+    for (item, (account, region)) in tags.iter().zip(tag_scopes) {
         let key = ResourceKey {
-            account: AccountId::parse(ACCOUNT)?,
-            region: Region::parse(REGION)?,
+            account: AccountId::parse(account)?,
+            region: Region::parse(region)?,
             kind: Kind::parse(item.kind)?,
             id: ResourceId::parse(item.id)?,
         };
@@ -201,15 +329,24 @@ pub fn snapshot_with_scope_coverage(
     }
     .encode()?;
 
+    let row_scopes = rows
+        .iter()
+        .enumerate()
+        .map(|(index, _)| {
+            scoped_rows
+                .and_then(|scopes| scopes.get(index).copied())
+                .unwrap_or((ACCOUNT, REGION))
+        })
+        .collect::<Vec<_>>();
     let mut records = Vec::new();
     let mut records_encoder = minicbor::Encoder::new(&mut records);
     records_encoder.array(2)?.bool(records_complete)?.array(u64::try_from(rows.len())?)?;
-    for row in rows {
+    for (row, (account, region)) in rows.iter().zip(row_scopes) {
         records_encoder
             .array(3)?
             .array(4)?
-            .str(ACCOUNT)?
-            .str(REGION)?
+            .str(account)?
+            .str(region)?
             .str(row.kind)?
             .str(row.id)?
             .bytes(row.record.as_bytes())?

@@ -61,6 +61,8 @@ pub enum QueryError {
     Allocation,
     MalformedSnapshot,
     UnsupportedKind,
+    CatalogMismatch,
+    InvalidCursor,
 }
 
 #[cfg_attr(inventory_verus, verus_verify)]

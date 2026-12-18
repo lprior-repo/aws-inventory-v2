@@ -1,0 +1,498 @@
+use super::{TestResult, catalog, fixture, page, scope};
+use inventory_assessment::query::q01::{
+    self, Confidence, KindState, Provenance, QueryError, RelationError, Scope, ScopeCoverageState,
+};
+use inventory_assessment::snapshot::SnapshotIdentity;
+use inventory_assessment::snapshot::snap::open;
+use inventory_core::catalog::runtime::RuntimeCatalog;
+use inventory_fleet_core::Partition;
+use tokio_util::sync::CancellationToken;
+
+fn unknown_evidence_fixture(
+    catalog: &RuntimeCatalog<'_>,
+) -> TestResult<(Vec<u8>, Vec<u8>, [u8; 32])> {
+    let record = fixture::record_with_name(catalog, fixture::KNOWN_KIND, "shared-name")?;
+    let rows = [fixture::InventoryRow {
+        kind: "vendor::new::resource",
+        id: "opaque-page",
+        record: &record,
+    }];
+    let history = [fixture::HistorySpec {
+        kind: "vendor::new::resource",
+        id: "opaque-page",
+        first_seen: 100,
+        last_changed: 150,
+        provenance: "unknown-observation",
+        content_hash: None,
+    }];
+    let tags = [fixture::TagSpec {
+        kind: "vendor::new::resource",
+        id: "opaque-page",
+        observed_at_ms: 200,
+        key: "owner",
+        value: "team-a",
+    }];
+    let bytes = fixture::snapshot_scoped_with_evidence(
+        catalog,
+        200,
+        &rows,
+        &[("123456789012", "global")],
+        &history,
+        &tags,
+    )?;
+    let record_bytes = record.as_bytes().to_vec();
+    let hash = *record
+        .content_hash(&inventory_core::record::Exclusions::none())?
+        .as_bytes();
+    Ok((bytes, record_bytes, hash))
+}
+
+#[test]
+fn page_consumer_preserves_unknown_tag_evidence_and_as_of() -> TestResult {
+    use inventory_core::inventory::{TagCoverage, TagSource};
+
+    let catalog = catalog()?;
+    let (bytes, record, expected_hash) = unknown_evidence_fixture(&catalog)?;
+    let identity = SnapshotIdentity::for_catalog(Partition::Aws, &catalog);
+    let snapshot = open(&identity, &bytes)?;
+    let page = page(
+        &snapshot,
+        &catalog,
+        scope(),
+        None,
+        10,
+        &CancellationToken::new(),
+    )?;
+    assert_eq!(page.as_of_ms(), 200);
+    assert_eq!(page.scope(), scope());
+    assert_eq!(page.coverage(), ScopeCoverageState::Complete);
+    let mut rows = page.rows();
+    let row = rows.next().ok_or("inventory page row missing")??;
+    assert!(rows.next().is_none());
+    assert_eq!(row.schema.map(|schema| schema.kind().as_str()), None);
+    assert_eq!(row.identity.account, "123456789012");
+    assert_eq!(row.identity.region, "global");
+    assert_eq!(
+        row.identity.kind,
+        KindState::Unknown("vendor::new::resource")
+    );
+    assert_eq!(row.identity.id, "opaque-page");
+    assert_eq!(row.scope, scope());
+    assert_eq!(row.as_of_ms, 200);
+    assert_eq!(row.record, record);
+    assert_eq!(row.display_name, None);
+    assert_eq!(row.confidence, Confidence::Unknown);
+    assert_eq!(
+        row.tags,
+        &[q01::Tag {
+            key: "owner",
+            value: "team-a"
+        }]
+    );
+    assert_eq!(row.tag_coverage, Some(TagCoverage::Complete));
+    assert_eq!(row.tag_source, Some(TagSource::Dedicated));
+    assert_eq!(row.tag_observed_at_ms, Some(200));
+    assert_eq!(row.tag_last_complete_at_ms, Some(200));
+    assert!(row.provenance.iter().any(|evidence| matches!(
+        evidence,
+        Provenance::TagHistory {
+            source: TagSource::Dedicated,
+            coverage: TagCoverage::Complete,
+            observed_at_ms: 200,
+            last_complete_at_ms: Some(200),
+        }
+    )));
+    assert!(row.provenance.iter().any(|evidence| matches!(
+        evidence,
+        Provenance::ObservationHistory {
+            source: "unknown-observation",
+            content_hash,
+            first_seen: 100,
+            last_changed: 150,
+        } if **content_hash == expected_hash
+    )));
+    Ok(())
+}
+
+fn assert_invalid_cursor(
+    snapshot: &inventory_assessment::snapshot::snap::Snapshot<'_>,
+    catalog: &RuntimeCatalog<'_>,
+    scope: Scope<'_>,
+    cursor: q01::InventoryPageCursor<'_>,
+    cancel: &CancellationToken,
+) {
+    assert_eq!(
+        page(snapshot, catalog, scope, Some(cursor), 1, cancel).map(|_| ()),
+        Err(RelationError::Query(QueryError::InvalidCursor))
+    );
+}
+
+#[test]
+fn cancelled_inventory_page_recovery_preserves_scope_and_rows() -> TestResult {
+    let catalog = catalog()?;
+    let record = fixture::record_with_name(&catalog, fixture::KNOWN_KIND, "shared")?;
+    let rows = [
+        fixture::InventoryRow {
+            kind: fixture::KNOWN_KIND,
+            id: "a",
+            record: &record,
+        },
+        fixture::InventoryRow {
+            kind: fixture::KNOWN_KIND,
+            id: "b",
+            record: &record,
+        },
+    ];
+    let scopes = [("123456789012", "global"), ("123456789012", "global")];
+    let bytes = fixture::snapshot_scoped(&catalog, 200, &rows, &scopes)?;
+    let identity = SnapshotIdentity::for_catalog(Partition::Aws, &catalog);
+    let snapshot = open(&identity, &bytes)?;
+    let cancel = CancellationToken::new();
+    cancel.cancel();
+    assert_eq!(
+        page(&snapshot, &catalog, scope(), None, 1, &cancel).map(|_| ()),
+        Err(RelationError::Cancelled)
+    );
+    let recovered = page(
+        &snapshot,
+        &catalog,
+        scope(),
+        None,
+        2,
+        &CancellationToken::new(),
+    )?;
+    let rows = recovered.rows().collect::<Result<Vec<_>, _>>()?;
+    assert_eq!(rows.len(), 2);
+    assert_eq!(rows.first().map(|row| row.identity.id), Some("a"));
+    assert_eq!(rows.get(1).map(|row| row.identity.id), Some("b"));
+    assert_eq!(recovered.scope(), scope());
+    assert_eq!(recovered.as_of_ms(), 200);
+    assert_eq!(recovered.coverage(), ScopeCoverageState::Complete);
+    Ok(())
+}
+
+fn cursor_fixture(catalog: &RuntimeCatalog<'_>) -> TestResult<(Vec<u8>, Vec<u8>, Vec<u8>)> {
+    let record = fixture::record_with_name(catalog, fixture::KNOWN_KIND, "shared-name")?;
+    let rows = [
+        fixture::InventoryRow {
+            kind: fixture::KNOWN_KIND,
+            id: "a",
+            record: &record,
+        },
+        fixture::InventoryRow {
+            kind: fixture::KNOWN_KIND,
+            id: "b",
+            record: &record,
+        },
+        fixture::InventoryRow {
+            kind: fixture::KNOWN_KIND,
+            id: "c",
+            record: &record,
+        },
+    ];
+    let scopes = [
+        ("123456789012", "global"),
+        ("123456789012", "global"),
+        ("210987654321", "global"),
+    ];
+    let bytes = fixture::snapshot_scoped(catalog, 200, &rows, &scopes)?;
+    let changed_time = fixture::snapshot_scoped(catalog, 201, &rows, &scopes)?;
+    let changed_rows = [fixture::InventoryRow {
+        kind: fixture::KNOWN_KIND,
+        id: "z",
+        record: &record,
+    }];
+    let changed_content =
+        fixture::snapshot_scoped(catalog, 200, &changed_rows, &[("123456789012", "global")])?;
+    Ok((bytes, changed_time, changed_content))
+}
+
+#[test]
+fn scoped_page_cursor_resumes_and_rejects_foreign_scope() -> TestResult {
+    let catalog = catalog()?;
+    let (bytes, _, _) = cursor_fixture(&catalog)?;
+    let identity = SnapshotIdentity::for_catalog(Partition::Aws, &catalog);
+    let snapshot = open(&identity, &bytes)?;
+    let selected_scope = Scope {
+        account: Some("123456789012"),
+        region: None,
+        ..scope()
+    };
+    let cancel = CancellationToken::new();
+    let first = page(&snapshot, &catalog, selected_scope, None, 1, &cancel)?;
+    let first_row = first.rows().next().ok_or("first page row missing")??;
+    assert_eq!(first_row.identity.id, "a");
+    let cursor = first
+        .next()
+        .ok_or("second in-scope row should have cursor")?;
+    let cancelled = CancellationToken::new();
+    cancelled.cancel();
+    assert_eq!(
+        page(
+            &snapshot,
+            &catalog,
+            selected_scope,
+            Some(cursor),
+            1,
+            &cancelled
+        )
+        .map(|_| ()),
+        Err(RelationError::Cancelled)
+    );
+    assert_eq!(cursor.identity().id, "a");
+    assert_eq!(cursor.scope(), selected_scope);
+    assert_eq!(cursor.as_of_ms(), 200);
+    assert_cursor_recovery(&snapshot, &catalog, selected_scope, cursor)?;
+
+    let (_, changed_time_bytes, changed_content_bytes) = cursor_fixture(&catalog)?;
+    let changed_time_snapshot = open(&identity, &changed_time_bytes)?;
+    assert_invalid_cursor(
+        &changed_time_snapshot,
+        &catalog,
+        selected_scope,
+        cursor,
+        &cancel,
+    );
+    let changed_snapshot = open(&identity, &changed_content_bytes)?;
+    assert_invalid_cursor(&changed_snapshot, &catalog, selected_scope, cursor, &cancel);
+    let foreign_scope = Scope {
+        account: Some("210987654321"),
+        ..selected_scope
+    };
+    assert_invalid_cursor(&snapshot, &catalog, foreign_scope, cursor, &cancel);
+    Ok(())
+}
+
+#[test]
+fn catalog_mismatch_rejection_allows_fresh_inventory_page() -> TestResult {
+    let catalog = catalog()?;
+    let foreign_digest = [0x77; 32];
+    let mismatched_bytes = fixture::snapshot_with_catalog_digest(&catalog, &foreign_digest)?;
+    let mismatched_identity = SnapshotIdentity {
+        partition: Partition::Aws,
+        catalog_digest: &foreign_digest,
+    };
+    let mismatched_snapshot = open(&mismatched_identity, &mismatched_bytes)?;
+    let cancel = CancellationToken::new();
+    assert_eq!(
+        page(&mismatched_snapshot, &catalog, scope(), None, 10, &cancel).map(|_| ()),
+        Err(RelationError::Query(QueryError::CatalogMismatch))
+    );
+
+    let record = fixture::record_with_name(&catalog, fixture::KNOWN_KIND, "recovered")?;
+    let rows = [fixture::InventoryRow {
+        kind: fixture::KNOWN_KIND,
+        id: "a",
+        record: &record,
+    }];
+    let bytes = fixture::snapshot_scoped(&catalog, 200, &rows, &[("123456789012", "global")])?;
+    let identity = SnapshotIdentity::for_catalog(Partition::Aws, &catalog);
+    let snapshot = open(&identity, &bytes)?;
+    let recovered = page(&snapshot, &catalog, scope(), None, 1, &cancel)?;
+    let recovered_row = recovered
+        .rows()
+        .next()
+        .ok_or("recovered page row missing")??;
+    assert_eq!(recovered_row.identity.id, "a");
+    assert_eq!(recovered_row.display_name, Some("recovered"));
+    assert_eq!(recovered.as_of_ms(), 200);
+    Ok(())
+}
+
+fn assert_future_tags_are_excluded(row: &q01::InventoryPageRow<'_, '_>) {
+    use inventory_core::inventory::{TagCoverage, TagSource};
+
+    assert_eq!(
+        row.identity.kind,
+        KindState::Unknown("vendor::future::resource")
+    );
+    assert_eq!(row.identity.id, "future-tag-item");
+    assert_eq!(row.as_of_ms, 200);
+    assert_eq!(row.confidence, Confidence::Unknown);
+    assert!(row.tags.is_empty());
+    assert_eq!(row.tag_coverage, None);
+    assert_eq!(row.tag_source, None);
+    assert_eq!(row.tag_observed_at_ms, None);
+    assert_eq!(row.tag_last_complete_at_ms, None);
+    assert!(row.provenance.iter().any(|evidence| matches!(
+        evidence,
+        Provenance::ObservationHistory {
+            source: "prior-observation",
+            first_seen: 100,
+            last_changed: 150,
+            ..
+        }
+    )));
+    assert!(!row.provenance.iter().any(|evidence| matches!(
+        evidence,
+        Provenance::TagHistory {
+            source: TagSource::Dedicated,
+            coverage: TagCoverage::Complete,
+            observed_at_ms: 201,
+            ..
+        }
+    )));
+}
+
+#[test]
+fn inventory_page_hides_future_unknown_tags_but_keeps_prior_provenance() -> TestResult {
+    let catalog = catalog()?;
+    let record = fixture::record_with_name(&catalog, fixture::KNOWN_KIND, "future-tag")?;
+    let rows = [fixture::InventoryRow {
+        kind: "vendor::future::resource",
+        id: "future-tag-item",
+        record: &record,
+    }];
+    let history = [fixture::HistorySpec {
+        kind: "vendor::future::resource",
+        id: "future-tag-item",
+        first_seen: 100,
+        last_changed: 150,
+        provenance: "prior-observation",
+        content_hash: None,
+    }];
+    let tags = [fixture::TagSpec {
+        kind: "vendor::future::resource",
+        id: "future-tag-item",
+        observed_at_ms: 201,
+        key: "owner",
+        value: "future-team",
+    }];
+    let bytes = fixture::snapshot_scoped_with_evidence(
+        &catalog,
+        200,
+        &rows,
+        &[("123456789012", "global")],
+        &history,
+        &tags,
+    )?;
+    let identity = SnapshotIdentity::for_catalog(Partition::Aws, &catalog);
+    let snapshot = open(&identity, &bytes)?;
+    let page = page(
+        &snapshot,
+        &catalog,
+        scope(),
+        None,
+        1,
+        &CancellationToken::new(),
+    )?;
+    let row = page.rows().next().ok_or("future resource row missing")??;
+    assert_future_tags_are_excluded(&row);
+    Ok(())
+}
+
+#[test]
+fn page_rejection_and_recovery_are_visible_through_the_public_page() -> TestResult {
+    let catalog = catalog()?;
+    let record = fixture::record_with_name(&catalog, fixture::KNOWN_KIND, "shared-name")?;
+    let rows = [fixture::InventoryRow {
+        kind: fixture::KNOWN_KIND,
+        id: "i-a",
+        record: &record,
+    }];
+    let bytes = fixture::snapshot(&catalog, 200, &rows, &[], &[])?;
+    let identity = SnapshotIdentity::for_catalog(Partition::Aws, &catalog);
+    let snapshot = open(&identity, &bytes)?;
+    super::assert_inventory_page_rejection_recovery(&snapshot, &catalog, &CancellationToken::new())
+}
+
+proptest::proptest! {
+    #[test]
+    fn generated_page_limits_resume_after_exactly_the_emitted_identity(limit in 1usize..=2) {
+        use std::collections::BTreeSet;
+
+        let catalog = catalog().map_err(|error| proptest::test_runner::TestCaseError::fail(error.to_string()))?;
+        let record = fixture::record_with_name(&catalog, fixture::KNOWN_KIND, "shared").map_err(|error| proptest::test_runner::TestCaseError::fail(error.to_string()))?;
+        let rows = [
+            fixture::InventoryRow { kind: fixture::KNOWN_KIND, id: "a", record: &record },
+            fixture::InventoryRow { kind: fixture::KNOWN_KIND, id: "b", record: &record },
+            fixture::InventoryRow { kind: fixture::KNOWN_KIND, id: "c", record: &record },
+        ];
+        let scopes = [
+            ("123456789012", "global"),
+            ("123456789012", "global"),
+            ("210987654321", "global"),
+        ];
+        let bytes = fixture::snapshot_scoped(&catalog, 200, &rows, &scopes)
+            .map_err(|error| proptest::test_runner::TestCaseError::fail(error.to_string()))?;
+        let identity = SnapshotIdentity::for_catalog(Partition::Aws, &catalog);
+        let snapshot = open(&identity, &bytes)
+            .map_err(|error| proptest::test_runner::TestCaseError::fail(error.to_string()))?;
+        let requested = Scope { account: Some("123456789012"), region: None, ..scope() };
+        let cancel = CancellationToken::new();
+        let mut cursor = None;
+        let mut observed = BTreeSet::new();
+        loop {
+            let result = page(&snapshot, &catalog, requested, cursor, limit, &cancel)
+                .map_err(|error| proptest::test_runner::TestCaseError::fail(error.to_string()))?;
+            let mut last_id = None;
+            for row in result.rows() {
+                let row = row.map_err(|error| proptest::test_runner::TestCaseError::fail(error.to_string()))?;
+                prop_assert!(observed.insert(row.identity.id.to_owned()));
+                last_id = Some(row.identity.id);
+            }
+            cursor = result.next();
+            if let Some(cursor) = cursor {
+                prop_assert_eq!(last_id, Some(cursor.identity().id));
+                prop_assert_eq!(cursor.scope(), requested);
+                prop_assert_eq!(cursor.as_of_ms(), 200);
+            } else {
+                break;
+            }
+        }
+        prop_assert_eq!(observed, BTreeSet::from([String::from("a"), String::from("b")]));
+    }
+
+    #[test]
+    fn scoped_page_limits_preserve_identity_and_exclude_decoys(select_core in proptest::bool::ANY, limit in 1usize..=2) {
+        use std::collections::BTreeSet;
+
+        let catalog = catalog().map_err(|error| proptest::test_runner::TestCaseError::fail(error.to_string()))?;
+        let record = fixture::record_with_name(&catalog, fixture::KNOWN_KIND, "same").map_err(|error| proptest::test_runner::TestCaseError::fail(error.to_string()))?;
+        let rows = [
+            fixture::InventoryRow { kind: fixture::KNOWN_KIND, id: "a", record: &record },
+            fixture::InventoryRow { kind: fixture::KNOWN_KIND, id: "b", record: &record },
+            fixture::InventoryRow { kind: fixture::KNOWN_KIND, id: "c", record: &record },
+        ];
+        let scopes = [
+            ("123456789012", "global"),
+            ("123456789012", "global"),
+            ("210987654321", "global"),
+        ];
+        let bytes = fixture::snapshot_scoped(&catalog, 200, &rows, &scopes)
+            .map_err(|error| proptest::test_runner::TestCaseError::fail(error.to_string()))?;
+        let identity = SnapshotIdentity::for_catalog(Partition::Aws, &catalog);
+        let snapshot = open(&identity, &bytes)
+            .map_err(|error| proptest::test_runner::TestCaseError::fail(error.to_string()))?;
+        let account = if select_core { "123456789012" } else { "210987654321" };
+        let requested = Scope { account: Some(account), region: None, ..scope() };
+        let cancel = CancellationToken::new();
+        let mut cursor = None;
+        let mut observed = BTreeSet::new();
+        loop {
+            let result = page(&snapshot, &catalog, requested, cursor, limit, &cancel)
+                .map_err(|error| proptest::test_runner::TestCaseError::fail(error.to_string()))?;
+            prop_assert_eq!(result.scope(), requested);
+            prop_assert_eq!(result.as_of_ms(), 200);
+            let mut last_id = None;
+            for row in result.rows() {
+                let row = row.map_err(|error| proptest::test_runner::TestCaseError::fail(format!("{error:?}")))?;
+                prop_assert_eq!(row.scope, requested);
+                prop_assert_eq!(row.as_of_ms, 200);
+                prop_assert_eq!(row.identity.account, account);
+                last_id = Some(row.identity.id);
+                prop_assert!(observed.insert(row.identity.id.to_owned()));
+            }
+            cursor = result.next();
+            if let Some(cursor) = cursor {
+                prop_assert_eq!(last_id, Some(cursor.identity().id));
+                prop_assert_eq!(cursor.scope().account, Some(Some(account)));
+                prop_assert_eq!(cursor.as_of_ms(), 200);
+            } else {
+                break;
+            }
+        }
+        let expected = if select_core { 2 } else { 1 };
+        prop_assert_eq!(observed.len(), expected);
+    }
+}

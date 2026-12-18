@@ -324,6 +324,31 @@ NormalizeValid ==
                     coverage, snapshotFinishedAt, snapshot, previousSnapshot, queryCount,
                     successfulEver, unknownEver, recovered>>
 
+StartRecovery(suppliedSnapshot) ==
+    /\ suppliedSnapshot \in SnapshotIds
+    /\ phase = "failed"
+    /\ mode = "failure"
+    /\ queryCount = 2
+    /\ successfulEver
+    /\ phase' = "normalizing"
+    /\ mode' = "valid"
+    /\ cursor' = 0
+    /\ working' = <<>>
+    /\ published' = <<>>
+    /\ result' = "pending"
+    /\ inputAccount' = queryAccount
+    /\ inputRegion' = queryRegion
+    /\ queryAccount' = "none"
+    /\ queryRegion' = "none"
+    /\ coverage' = "none"
+    /\ snapshotFinishedAt' = SnapshotTime[suppliedSnapshot]
+    /\ snapshot' = suppliedSnapshot
+    /\ sourceRows' = {}
+    /\ sourceSnapshot' = "none"
+    /\ previousSnapshot' = snapshot
+    /\ queryCount' = queryCount + 1
+    /\ UNCHANGED <<successfulEver, unknownEver, recovered>>
+
 StartUnknown(suppliedSnapshot) ==
     /\ suppliedSnapshot \in SnapshotIds
     /\ queryAccount = CoreAccount
@@ -480,6 +505,7 @@ Next ==
     \/ NormalizeValid
     \/ \E suppliedSnapshot \in SnapshotIds : StartUnknown(suppliedSnapshot)
     \/ StartFailure
+    \/ \E suppliedSnapshot \in SnapshotIds : StartRecovery(suppliedSnapshot)
     \/ ReadValid
     \/ FinishValid
     \/ ReadUnknown
@@ -961,6 +987,19 @@ ReachedPartialEvidenceWithHistory ==
     /\ published[2].provenance = "snapshot-1"
     /\ PartialEvidenceTracksHistory
 
+ReachedFailureRecovery ==
+    /\ result = "success"
+    /\ phase = "success"
+    /\ mode = "valid"
+    /\ queryCount = 3
+    /\ successfulEver
+    /\ snapshot \in SnapshotIds
+    /\ sourceSnapshot = snapshot
+    /\ previousSnapshot = "snapshot-2"
+    /\ published = working
+    /\ Len(published) > 0
+    /\ SeqSet(published) = ReturnedRows(sourceRows, snapshotFinishedAt)
+
 ReachedFailure ==
     /\ result = "error"
     /\ phase = "failed"
@@ -1159,6 +1198,7 @@ NotReachedUnknownWithObservedTagEvidence == ~UnknownWithObservedTagEvidence
 NotReachedUnknownWithEmptyObservedTags == ~UnknownWithEmptyObservedTags
 NotReachedHappy == ~ReachedHappy
 NotReachedFailure == ~ReachedFailure
+NotReachedFailureRecovery == ~ReachedFailureRecovery
 NotReachedEdge == ~ReachedEdge
 NotReachedAsOfDataContrast == ~ReachedAsOfDataContrast
 NotReachedUnknownWitness == ~ReachedUnknownKindSuccess
