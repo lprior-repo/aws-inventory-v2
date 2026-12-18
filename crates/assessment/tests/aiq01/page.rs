@@ -466,11 +466,30 @@ fn assert_empty_tag_recovery(
         1,
         &CancellationToken::new(),
     )?;
+    assert_eq!(result.as_of_ms(), 300);
     let row = result.rows().next().ok_or("recovered empty-tag row missing")??;
+    assert_eq!(row.as_of_ms, 300);
     assert!(row.tags.is_empty());
     assert_eq!(row.tag_coverage, Some(TagCoverage::Complete));
+    assert_eq!(row.tag_source, Some(TagSource::Dedicated));
     assert_eq!(row.tag_observed_at_ms, Some(300));
     assert_eq!(row.tag_last_complete_at_ms, Some(300));
+    assert!(row.provenance.iter().any(|evidence| matches!(
+        evidence,
+        Provenance::TagHistory {
+            source: TagSource::Dedicated,
+            coverage: TagCoverage::Complete,
+            observed_at_ms: 300,
+            last_complete_at_ms: Some(300),
+        }
+    )));
+    assert!(!row.provenance.iter().any(|evidence| matches!(
+        evidence,
+        Provenance::TagHistory {
+            coverage: TagCoverage::Failed | TagCoverage::Unobserved,
+            ..
+        }
+    )));
     Ok(())
 }
 
