@@ -3,7 +3,7 @@ use inventory_assessment::prices::p02::{
     MAX_DIMENSIONS_PER_PRODUCT, MAX_OFFER_FILE_BYTES, MAX_RATES, PriceIndex,
 };
 use proptest::prelude::*;
-use sha2::Digest;
+use sha2::{Digest, Sha256};
 #[path = "aws_scope.rs"]
 pub(super) mod aws_scope;
 
@@ -288,10 +288,8 @@ fn corrupt_offer_activation_preserves_the_index_and_allows_replacement() {
     );
     assert_eq!(next.rate_count(), 3);
     assert_dated_rate_amounts(next, early, &[(Currency::USD, 3_020_000_000)]);
-    assert_eq!(
-        next.source_sha256(),
-        &sha2::Sha256::digest(&replacement).into()
-    );
+    let expected_replacement_digest: [u8; 32] = Sha256::digest(&replacement).into();
+    assert_eq!(next.source_sha256(), &expected_replacement_digest);
     assert_dated_rate_amounts(
         next,
         late,
@@ -315,10 +313,8 @@ fn corrupt_offer_activation_preserves_the_index_and_allows_replacement() {
         restored.source_date(),
         PriceDate::parse("2026-02-28").expect("valid historical date")
     );
-    assert_eq!(
-        restored.source_sha256(),
-        &sha2::Sha256::digest(&historical).into()
-    );
+    let expected_historical_digest: [u8; 32] = Sha256::digest(&historical).into();
+    assert_eq!(restored.source_sha256(), &expected_historical_digest);
     assert_dated_rate_amounts(restored, early, &[(Currency::USD, 5_020_000_000)]);
     assert_dated_rate_amounts(restored, late, &[(Currency::USD, 6_030_000_000)]);
 }
