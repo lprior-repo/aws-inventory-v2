@@ -433,8 +433,11 @@ pub(in crate::snapshot) fn validate_records(
             minicbor::data::Type::Null => decoder.null().map_err(|_| CodecError::Malformed)?,
             minicbor::data::Type::Bytes => validate_map(&mut decoder)?,
             minicbor::data::Type::Array => {
-                let contexts = decoder.array().map_err(|_| CodecError::Malformed)?
-                    .and_then(|n| usize::try_from(n).ok()).ok_or(CodecError::Bound)?;
+                let contexts = decoder
+                    .array()
+                    .map_err(|_| CodecError::Malformed)?
+                    .and_then(|n| usize::try_from(n).ok())
+                    .ok_or(CodecError::Bound)?;
                 if contexts == 1 || contexts > MAX_BOUND_CONTEXTS {
                     return Err(CodecError::Bound);
                 }

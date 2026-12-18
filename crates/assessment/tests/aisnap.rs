@@ -176,14 +176,23 @@ fn typed_payloads(catalog_digest: &[u8; 32], created_at_ms: i64) -> TestResult<V
 }
 
 fn seal_payloads(payloads: Vec<Vec<u8>>) -> TestResult<(Vec<u8>, Vec<Vec<u8>>)> {
+    seal_profile(payloads, &SECTION_KINDS, 0x7f, 2)
+}
+
+fn seal_profile(
+    payloads: Vec<Vec<u8>>,
+    kinds: &[SectionKind],
+    required: u8,
+    records: u32,
+) -> TestResult<(Vec<u8>, Vec<Vec<u8>>)> {
     let mut directory_length = 4096_u64;
     for _ in 0..8 {
-        let frames = frames_for(&payloads, directory_length)?;
+        let frames = frames_for(&payloads, kinds, records, directory_length)?;
         let file_length = frames
             .last()
             .and_then(|frame| frame.offset.checked_add(frame.length))
             .ok_or_else(|| IoError::new(ErrorKind::InvalidData, "invalid fixture length"))?;
-        let directory = SectionDirectory::build(0x7f, frames, file_length)?;
+        let directory = SectionDirectory::build(required, frames, file_length)?;
         let mut file = directory.encode()?;
         let encoded_length = u64::try_from(file.len())?;
         if encoded_length == directory_length {
@@ -290,15 +299,24 @@ fn reseal_corrupt_section(file: &[u8], kind: SectionKind) -> TestResult<Vec<u8>>
     Ok(corrupted)
 }
 
-fn frames_for(payloads: &[Vec<u8>], mut offset: u64) -> TestResult<Vec<SectionFrame>> {
-    let mut frames = Vec::with_capacity(SECTION_KINDS.len());
-    for (kind, payload) in SECTION_KINDS.iter().zip(payloads) {
+fn frames_for(
+    payloads: &[Vec<u8>],
+    kinds: &[SectionKind],
+    records: u32,
+    mut offset: u64,
+) -> TestResult<Vec<SectionFrame>> {
+    let mut frames = Vec::with_capacity(kinds.len());
+    for (kind, payload) in kinds.iter().zip(payloads) {
         let length = u64::try_from(payload.len())?;
         frames.push(SectionFrame {
             kind: *kind,
             version: 1,
             codec: SectionCodec::Cbor,
-            count: if *kind == SectionKind::Records { 2 } else { 1 },
+            count: if *kind == SectionKind::Records {
+                records
+            } else {
+                1
+            },
             offset,
             length,
             digest: Sha256::digest(payload).into(),
@@ -402,6 +420,91 @@ fn opens_offline_snapshot_and_exposes_every_borrowed_section() -> TestResult {
             .resolution(),
         ResolutionStatus::VerifiedResolved
     );
+    Ok(())
+}
+
+#[test]
+fn optional_extensions_survive_publication_but_cannot_be_required() -> TestResult {
+    let digest = [0x43; 32];
+    let expected = SnapshotIdentity {
+        partition: Partition::Aws,
+        catalog_digest: &digest,
+    };
+    let temp = tempfile::tempdir()?;
+    let path = temp.path().join("inventory.snapshot");
+    for (count, required) in [(6, 0x3f), (7, 0x3f), (7, 0x7f)] {
+        let mut kinds = SECTION_KINDS[..count].to_vec();
+        let mut payloads = typed_payloads(&digest, 200)?;
+        payloads.truncate(count);
+        kinds.push(SectionKind::Reserved);
+        payloads.push(b"opaque extension".to_vec());
+        let (file, payloads) = seal_profile(payloads, &kinds, required, 2)?;
+        expected.publish(&path, &file, directory_length(&file)?)?;
+        let published = std::fs::read(&path)?;
+        let snapshot = open(&expected, &published)?;
+        assert_eq!(snapshot.finished_at_ms(), 200);
+        assert_eq!(snapshot.section(SectionKind::Records).is_some(), count == 7);
+        assert_eq!(
+            snapshot
+                .section(SectionKind::Reserved)
+                .ok_or("missing extension")?
+                .bytes,
+            b"opaque extension"
+        );
+        let (unsupported, _) = seal_profile(payloads, &kinds, required | 0x80, 2)?;
+        assert!(matches!(
+            open(&expected, &unsupported),
+            Err(SnapshotError::Incomplete)
+        ));
+        assert!(matches!(
+            expected.publish(&path, &unsupported, directory_length(&unsupported)?),
+            Err(inventory_assessment::snapshot::s08::PublishError::Invalid(
+                FrameValidationError::RequiredUnknown
+            ))
+        ));
+        assert_eq!(std::fs::read(&path)?, published);
+    }
+    Ok(())
+}
+
+#[test]
+fn invalid_records_cannot_replace_a_readable_snapshot() -> TestResult {
+    use inventory_assessment::snapshot::s08::{PublishError, publish_snapshot};
+    let digest = [0x44; 32];
+    let expected = SnapshotIdentity {
+        partition: Partition::Aws,
+        catalog_digest: &digest,
+    };
+    let temp = tempfile::tempdir()?;
+    let path = temp.path().join("inventory.snapshot");
+    let (baseline, _) = snapshot_fixture(&digest, 200)?;
+    expected.publish(&path, &baseline, directory_length(&baseline)?)?;
+    for required in [0x3f, 0x7f] {
+        for count in [0, 1] {
+            let mut payloads = typed_payloads(&digest, 300)?;
+            if count == 0 {
+                *payloads.last_mut().ok_or("missing records")? = vec![0x80];
+            }
+            let (bad, _) = seal_profile(payloads, &SECTION_KINDS, required, count)?;
+            let length = directory_length(&bad)?;
+            for result in [
+                expected.publish(&path, &bad, length),
+                publish_snapshot(&path, &bad, length),
+            ] {
+                assert!(matches!(
+                    result,
+                    Err(PublishError::Invalid(FrameValidationError::InvalidPayload))
+                ));
+            }
+            assert!(matches!(
+                open(&expected, &bad),
+                Err(SnapshotError::Payload(FrameValidationError::InvalidPayload))
+            ));
+            let unchanged = std::fs::read(&path)?;
+            assert_eq!(unchanged, baseline);
+            assert_eq!(open(&expected, &unchanged)?.finished_at_ms(), 200);
+        }
+    }
     Ok(())
 }
 

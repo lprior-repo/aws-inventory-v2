@@ -19,7 +19,6 @@ use tempfile::Builder;
 
 mod decision;
 mod partition;
-pub(super) use partition::validate_region;
 #[cfg(kani)]
 mod proofs;
 #[cfg(test)]
@@ -351,7 +350,9 @@ fn validate_for<'a>(
     )?;
     let observed = snapshot_identity(admitted_identity(&admitted))?;
     for section in snapshot.sections() {
-        validate_typed_section(section, observed.partition)?;
+        if !opaque_section(section.frame.kind, directory.required_bitmap()) {
+            validate_typed_section(section, observed.partition)?;
+        }
     }
     if let Some(expected) = expected {
         let partition = match expected.partition {
@@ -417,7 +418,14 @@ fn validate_profile(directory: &SectionDirectory) -> Result<(), FrameValidationE
     Ok(())
 }
 
-pub(super) fn validate_typed_section(section: VerifiedSection<'_>, partition: Partition) -> Result<(), FrameValidationError> {
+fn opaque_section(kind: SectionKind, required: u8) -> bool {
+    kind == SectionKind::Reserved || (kind == SectionKind::Records && required & 0x3f != 0x3f)
+}
+
+pub(super) fn validate_typed_section(
+    section: VerifiedSection<'_>,
+    partition: Partition,
+) -> Result<(), FrameValidationError> {
     match section.frame.kind {
         SectionKind::Sweep => validate_sweep(section, partition).map(|_| ()),
         SectionKind::History => validate_record_list(section, partition, |bytes| {
@@ -439,7 +447,13 @@ pub(super) fn validate_typed_section(section: VerifiedSection<'_>, partition: Pa
                 .map_err(|_| FrameValidationError::InvalidPayload)?;
             validate_frame_count(section, authority.scopes.len())
         }
-        SectionKind::Identity | SectionKind::Records | SectionKind::Reserved => Ok(()),
+        SectionKind::Records => {
+            super::s05::validate_records(section.bytes, section.frame.count, |region| {
+                partition::validate_region(partition, region).is_ok()
+            })
+            .map_err(|_| FrameValidationError::InvalidPayload)
+        }
+        SectionKind::Identity | SectionKind::Reserved => Ok(()),
     }
 }
 
@@ -576,7 +590,9 @@ fn validate_sweep_coverage(
     Ok(())
 }
 
-pub(super) fn validate_identity(bytes: &[u8]) -> Result<SnapshotIdentity<'_>, FrameValidationError> {
+pub(super) fn validate_identity(
+    bytes: &[u8],
+) -> Result<SnapshotIdentity<'_>, FrameValidationError> {
     snapshot_identity(decision::read_identity(bytes).ok_or(FrameValidationError::InvalidPayload)?)
 }
 
@@ -740,7 +756,7 @@ fn verify_baseline(
     for frame in directory.frames() {
         match frame.kind {
             SectionKind::Identity => continue,
-            SectionKind::Records | SectionKind::Reserved => {
+            kind if opaque_section(kind, required) => {
                 file.seek(SeekFrom::Start(frame.offset))?;
                 let mut remaining = usize::try_from(frame.length).map_err(io::Error::other)?;
                 let mut hasher = Sha256::new();
@@ -779,12 +795,10 @@ fn read_typed_frame<'a>(
         SectionKind::Identity => 4 * 9 + 32,
         SectionKind::Sweep => super::s02::MAX_SWEEP_CODEC_BYTES,
         SectionKind::Authority => super::s06::MAX_AUTHORITY_BYTES,
-        SectionKind::History | SectionKind::Edges | SectionKind::Tags => {
+        SectionKind::History | SectionKind::Edges | SectionKind::Tags | SectionKind::Records => {
             usize::try_from(super::s01::MAX_SECTION_BYTES).map_err(io::Error::other)?
         }
-        SectionKind::Records | SectionKind::Reserved => {
-            return Err(io::ErrorKind::InvalidData.into());
-        }
+        SectionKind::Reserved => return Err(io::ErrorKind::InvalidData.into()),
     };
     if length > maximum {
         return Err(io::ErrorKind::InvalidData.into());

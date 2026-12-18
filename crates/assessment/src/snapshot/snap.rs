@@ -1,6 +1,5 @@
 use super::{
-    SnapshotIdentity, s01, s01::VerifiedSection, s04::TagHistory, s05, s07::FrameValidationError,
-    s08,
+    SnapshotIdentity, s01, s01::VerifiedSection, s04::TagHistory, s07::FrameValidationError, s08,
 };
 
 mod decision;
@@ -42,7 +41,7 @@ pub struct Snapshot<'a> {
     directory: s01::SectionDirectory,
     identity: SnapshotIdentity<'a>,
     finished_at_ms: i64,
-    sections: [Option<VerifiedSection<'a>>; 7],
+    sections: [Option<VerifiedSection<'a>>; s01::MAX_SECTIONS],
 }
 
 impl<'a> Snapshot<'a> {
@@ -119,21 +118,14 @@ pub fn open<'a>(
     }
     let sweep = directory.verify(s01::SectionKind::Sweep, file)?;
     let finished_at_ms = s08::validate_sweep(sweep, identity.partition)?;
-    let mut sections = [None; 7];
+    let mut sections = [None; s01::MAX_SECTIONS];
     for frame in directory.frames() {
         let section = match frame.kind {
             s01::SectionKind::Identity => identity_section,
             s01::SectionKind::Sweep => sweep,
             kind => {
                 let section = directory.verify(kind, file)?;
-                if kind == s01::SectionKind::Records {
-                    s05::validate_records(section.bytes, frame.count, |region| {
-                        s08::validate_region(identity.partition, region).is_ok()
-                    })
-                    .map_err(|_| FrameValidationError::InvalidPayload)?;
-                } else {
-                    s08::validate_typed_section(section, identity.partition)?;
-                }
+                s08::validate_typed_section(section, identity.partition)?;
                 section
             }
         };
@@ -196,14 +188,16 @@ fn validate_required_sections(
     file_length: u64,
 ) -> Result<(), SnapshotError> {
     let frames = directory.frames();
-    let seen = frames
-        .iter()
-        .fold(0_u8, |bitmap, frame| bitmap | frame.kind.bit());
-    if !decision::required_sections_admitted(directory.required_bitmap(), frames.len(), seen) {
-        return Err(SnapshotError::Incomplete);
-    }
+    let mut seen = 0_u8;
     for frame in frames {
         preflight_frame(frame, file_length)?;
+        if frame.kind != s01::SectionKind::Reserved {
+            seen |= frame.kind.bit();
+        }
+    }
+    let known = usize::try_from(seen.count_ones()).map_err(|_| SnapshotError::Incomplete)?;
+    if !decision::required_sections_admitted(directory.required_bitmap(), known, seen) {
+        return Err(SnapshotError::Incomplete);
     }
     if frames
         .last()
