@@ -60,12 +60,13 @@ pub fn accumulate_signed(
         && ordered_ids@[index as int - 1].1@ == ordered_ids@[index as int].1@),
 ))]
 pub fn adjacent_duplicate_id(ordered_ids: &[(usize, &str)], index: usize) -> bool {
-    match index.checked_sub(1).and_then(|previous| {
-        ordered_ids
-            .get(previous)
-            .zip(ordered_ids.get(index))
-    }) {
-        Some(((.., previous_id), (.., current_id))) => previous_id == current_id,
-        None => false,
-    }
+    let Some(previous) = index.checked_sub(1) else {
+        return false;
+    };
+    let (Some((_, previous_id)), Some((_, current_id))) =
+        (ordered_ids.get(previous), ordered_ids.get(index))
+    else {
+        return false;
+    };
+    previous_id == current_id
 }
