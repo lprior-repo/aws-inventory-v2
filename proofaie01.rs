@@ -1,6 +1,6 @@
 #![forbid(unsafe_code)]
 
-#[path = "/home/lewis/src/isoloated/ship.Tde3c6v7/land-absence2749/crates/assessment/src/evidence/e01/decision.rs"]
+#[path = "crates/assessment/src/evidence/e01/decision.rs"]
 mod production_decision;
 
 #[cfg(inventory_verus)]

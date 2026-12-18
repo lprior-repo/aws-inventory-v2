@@ -1,5 +1,5 @@
 use super::*;
-use crate::inventory::{CompleteCatalog, InventoryStore, PageCommit, SchemaRegistry, SweepPartition, SweepSelection, SweepSelectionMode, WorkSpec};
+use crate::inventory::{CompleteCatalog, DatabaseUrl, PageCommit, PgWriteConfig, SchemaRegistry, SweepPartition, SweepSelection, SweepSelectionMode, WorkSpec};
 use inventory_core::inventory::{AccountId, OperationId, Region, ScopeKey, ServiceId};
 use inventory_harness::postgres::{TestDatabase, admin_url};
 

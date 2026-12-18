@@ -1,5 +1,5 @@
 use inventory_assessment::evidence::e01::{
-    AbsenceEvidence, FieldCoverage, FieldIdentity, ScopeCoverageSource, SubjectFieldSource,
+    AbsenceEvidence, FieldCoverage, ScopeCoverageSource, SubjectFieldSource,
 };
 use inventory_assessment::evidence::e04::{
     AgeEvidence, AgePolicy, FindingReason, FindingStatus, HoldReason, ResourceEligibility, ResourceInput,
@@ -307,18 +307,20 @@ fn absence_case<'a>(
         reason: EstateReason::OwnerCreated,
         evidence: Default::default(),
     };
-    let field = SubjectFieldSource {
-        resource: key,
-        field: FieldIdentity::Tags,
-        scope: source,
-        coverage: field_coverage,
+    let stored = inventory_read::model::StoredTagObservation {
+        coverage: tags.coverage(),
         observed_at_ms: 9_900,
-        observation: &tags,
+        last_complete_at_ms: (field_coverage == FieldCoverage::Complete).then_some(9_900),
+        sweep_id: "aie06-fixture".to_owned(),
+        scope_key: Some(inventory_core::inventory::page_charge::encode_scope_key(source)?),
     };
+    let field = SubjectFieldSource::from_stored(key, source, &tags, &stored)
+        .map_err(|_| "valid stored tag provenance rejected")?;
     let fields = [field];
     let scope_source = ScopeCoverageSource::new(
         source,
         ScopeOutcome::Complete,
+        "aie06-fixture",
         9_900,
         Some(9_900),
     )
