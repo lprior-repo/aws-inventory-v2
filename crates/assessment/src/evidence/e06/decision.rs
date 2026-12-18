@@ -54,20 +54,54 @@ verus! {
         }
     }
 
+    pub(crate) open spec fn eligibility_code_spec(eligibility: ResourceEligibility) -> int {
+        match eligibility {
+            ResourceEligibility::Eligible => 0,
+            ResourceEligibility::Default => 1,
+        }
+    }
+
+    pub(crate) open spec fn status_code_spec(status: FindingStatus) -> int {
+        match status {
+            FindingStatus::SelectedEligible => 0,
+            FindingStatus::SelectedDefault => 1,
+            FindingStatus::Held => 2,
+            FindingStatus::Suppressed => 3,
+            FindingStatus::Unknown => 4,
+        }
+    }
+
+    pub(crate) open spec fn check_kind_spec(check: RuleCheck) -> int {
+        match check {
+            RuleCheck::SelectedEligible => 0,
+            RuleCheck::SelectedDefault => 1,
+            RuleCheck::AnySelected => 2,
+            RuleCheck::EligibilityIs(_) => 3,
+        }
+    }
+
+    pub(crate) open spec fn expected_eligibility_code_spec(check: RuleCheck) -> int {
+        match check {
+            RuleCheck::EligibilityIs(ResourceEligibility::Eligible) => 0,
+            RuleCheck::EligibilityIs(ResourceEligibility::Default) => 1,
+            RuleCheck::SelectedEligible | RuleCheck::SelectedDefault | RuleCheck::AnySelected => 0,
+        }
+    }
+
     pub(crate) open spec fn check_matches_spec(
         check: RuleCheck,
         eligibility: ResourceEligibility,
         status: FindingStatus,
     ) -> bool {
-        selected_spec(status)
-            && match (check, eligibility, status) {
-                (RuleCheck::SelectedEligible, ResourceEligibility::Eligible, FindingStatus::SelectedEligible)
-                | (RuleCheck::SelectedDefault, ResourceEligibility::Default, FindingStatus::SelectedDefault)
-                | (RuleCheck::AnySelected, _, FindingStatus::SelectedEligible | FindingStatus::SelectedDefault)
-                | (RuleCheck::EligibilityIs(ResourceEligibility::Eligible), ResourceEligibility::Eligible, FindingStatus::SelectedEligible | FindingStatus::SelectedDefault)
-                | (RuleCheck::EligibilityIs(ResourceEligibility::Default), ResourceEligibility::Default, FindingStatus::SelectedEligible | FindingStatus::SelectedDefault) => true,
-                _ => false,
-            }
+        let kind = check_kind_spec(check);
+        let expected_eligibility = expected_eligibility_code_spec(check);
+        let eligibility_code = eligibility_code_spec(eligibility);
+        let status_code = status_code_spec(status);
+        selected_spec(status) &&
+            ((kind == 0 && eligibility_code == 0 && status_code == 0) ||
+             (kind == 1 && eligibility_code == 1 && status_code == 1) ||
+             kind == 2 ||
+             (kind == 3 && expected_eligibility == eligibility_code))
     }
 
     pub(crate) open spec fn classify_spec(
@@ -102,8 +136,8 @@ verus! {
 #[cfg_attr(inventory_verus, verus_spec(result => ensures
     result == selected_spec(status),
 ))]
-#[cfg_attr(flux, flux::sig(fn(status: FindingStatus) -> bool[
-    status == FindingStatus::SelectedEligible || status == FindingStatus::SelectedDefault
+#[cfg_attr(flux, flux::sig(fn(actual_status: FindingStatus[@status]) -> bool[
+    status == 0 || status == 1
 ]))]
 pub(crate) fn selected(status: FindingStatus) -> bool {
     let selected = match status {
@@ -120,26 +154,79 @@ pub(crate) fn selected(status: FindingStatus) -> bool {
 
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures
+    result == eligibility_code_spec(eligibility),
+))]
+#[cfg_attr(flux, flux::sig(fn(actual_eligibility: ResourceEligibility[@code]) -> u8[code]))]
+fn eligibility_code(eligibility: ResourceEligibility) -> u8 {
+    match eligibility {
+        ResourceEligibility::Eligible => 0,
+        ResourceEligibility::Default => 1,
+    }
+}
+
+#[cfg_attr(inventory_verus, verus_verify)]
+#[cfg_attr(inventory_verus, verus_spec(result => ensures
+    result == status_code_spec(status),
+))]
+#[cfg_attr(flux, flux::sig(fn(actual_status: FindingStatus[@code]) -> u8[code]))]
+fn status_code(status: FindingStatus) -> u8 {
+    match status {
+        FindingStatus::SelectedEligible => 0,
+        FindingStatus::SelectedDefault => 1,
+        FindingStatus::Held => 2,
+        FindingStatus::Suppressed => 3,
+        FindingStatus::Unknown => 4,
+    }
+}
+
+#[cfg_attr(inventory_verus, verus_verify)]
+#[cfg_attr(inventory_verus, verus_spec(result => ensures
+    result == check_kind_spec(check),
+))]
+#[cfg_attr(flux, flux::sig(fn(actual_check: RuleCheck[@kind, @expected_eligibility]) -> u8[kind]))]
+fn check_kind(check: RuleCheck) -> u8 {
+    match check {
+        RuleCheck::SelectedEligible => 0,
+        RuleCheck::SelectedDefault => 1,
+        RuleCheck::AnySelected => 2,
+        RuleCheck::EligibilityIs(_) => 3,
+    }
+}
+
+#[cfg_attr(inventory_verus, verus_verify)]
+#[cfg_attr(inventory_verus, verus_spec(result => ensures
+    result == expected_eligibility_code_spec(check),
+))]
+#[cfg_attr(flux, flux::sig(fn(actual_check: RuleCheck[@kind, @expected_eligibility]) -> u8[expected_eligibility]))]
+fn expected_eligibility_code(check: RuleCheck) -> u8 {
+    match check {
+        RuleCheck::SelectedEligible | RuleCheck::SelectedDefault | RuleCheck::AnySelected => 0,
+        RuleCheck::EligibilityIs(ResourceEligibility::Eligible) => 0,
+        RuleCheck::EligibilityIs(ResourceEligibility::Default) => 1,
+    }
+}
+
+#[cfg_attr(inventory_verus, verus_verify)]
+#[cfg_attr(inventory_verus, verus_spec(result => ensures
     result == check_matches_spec(check, eligibility, status),
 ))]
-#[cfg_attr(flux, flux::sig(fn(check: RuleCheck, eligibility: ResourceEligibility, status: FindingStatus) -> bool[
-    (status == FindingStatus::SelectedEligible || status == FindingStatus::SelectedDefault) &&
-    ((check == RuleCheck::SelectedEligible && eligibility == ResourceEligibility::Eligible && status == FindingStatus::SelectedEligible) ||
-     (check == RuleCheck::SelectedDefault && eligibility == ResourceEligibility::Default && status == FindingStatus::SelectedDefault) ||
-     check == RuleCheck::AnySelected ||
-     (check == RuleCheck::EligibilityIs(ResourceEligibility::Eligible) && eligibility == ResourceEligibility::Eligible) ||
-     (check == RuleCheck::EligibilityIs(ResourceEligibility::Default) && eligibility == ResourceEligibility::Default))
+#[cfg_attr(flux, flux::sig(fn(actual_check: RuleCheck[@kind, @expected_eligibility], actual_eligibility: ResourceEligibility[@eligibility], actual_status: FindingStatus[@status]) -> bool[
+    status < 2 &&
+    ((kind == 0 && eligibility == 0 && status == 0) ||
+     (kind == 1 && eligibility == 1 && status == 1) ||
+     kind == 2 ||
+     (kind == 3 && expected_eligibility == eligibility))
 ]))]
 pub(crate) fn check_matches(check: RuleCheck, eligibility: ResourceEligibility, status: FindingStatus) -> bool {
+    let rule_kind_code = check_kind(check);
+    let expected_eligibility_code = expected_eligibility_code(check);
+    let eligibility_code = eligibility_code(eligibility);
+    let status_code = status_code(status);
     let matches = selected(status)
-        && matches!(
-            (check, eligibility, status),
-            (RuleCheck::SelectedEligible, ResourceEligibility::Eligible, FindingStatus::SelectedEligible)
-                | (RuleCheck::SelectedDefault, ResourceEligibility::Default, FindingStatus::SelectedDefault)
-                | (RuleCheck::AnySelected, _, FindingStatus::SelectedEligible | FindingStatus::SelectedDefault)
-                | (RuleCheck::EligibilityIs(ResourceEligibility::Eligible), ResourceEligibility::Eligible, FindingStatus::SelectedEligible | FindingStatus::SelectedDefault)
-                | (RuleCheck::EligibilityIs(ResourceEligibility::Default), ResourceEligibility::Default, FindingStatus::SelectedEligible | FindingStatus::SelectedDefault)
-        );
+        && ((rule_kind_code == 0 && eligibility_code == 0 && status_code == 0)
+            || (rule_kind_code == 1 && eligibility_code == 1 && status_code == 1)
+            || rule_kind_code == 2
+            || (rule_kind_code == 3 && expected_eligibility_code == eligibility_code));
     #[cfg(inventory_verus)]
     proof! {
         reveal(check_matches_spec);

@@ -2,15 +2,86 @@
 #[cfg(inventory_verus)]
 use vstd::prelude::*;
 
-#[cfg(inventory_verus)]
 #[path = "../../crates/assessment/src/evidence_types.rs"]
 mod evidence_types;
-#[cfg(inventory_verus)]
 #[path = "../../crates/assessment/src/evidence/e06/decision.rs"]
 mod e06_decision;
 
 #[cfg(inventory_verus)]
 verus! {
+    fn verify_production_classifier_any_selected(
+        fact: &u8,
+        eligibility: evidence_types::ResourceEligibility,
+        status: evidence_types::FindingStatus,
+    ) -> (result: e06_decision::ClassifiedFact<'_, u8, u8>)
+        requires
+            status == evidence_types::FindingStatus::SelectedEligible
+                || status == evidence_types::FindingStatus::SelectedDefault,
+        ensures
+            result.fact == fact,
+            e06_decision::disposition_class(result.disposition) == e06_decision::FactClass::Finding,
+    {
+        e06_decision::classify_fact(
+            fact,
+            e06_decision::CheckInput {
+                check: evidence_types::RuleCheck::AnySelected,
+                eligibility,
+                status,
+            },
+            e06_decision::SkipReasons {
+                held: 1u8,
+                suppressed: 2u8,
+                unknown: 3u8,
+            },
+        )
+    }
+
+    fn verify_production_classifier_unknown_skip(
+        fact: &u8,
+        check: evidence_types::RuleCheck,
+        eligibility: evidence_types::ResourceEligibility,
+    ) -> (result: e06_decision::ClassifiedFact<'_, u8, u8>)
+        ensures
+            result.fact == fact,
+            e06_decision::disposition_class(result.disposition) == e06_decision::FactClass::UnknownSkip,
+    {
+        e06_decision::classify_fact(
+            fact,
+            e06_decision::CheckInput {
+                check,
+                eligibility,
+                status: evidence_types::FindingStatus::Unknown,
+            },
+            e06_decision::SkipReasons {
+                held: 1u8,
+                suppressed: 2u8,
+                unknown: 3u8,
+            },
+        )
+    }
+
+    fn main() {
+        let fact = 7u8;
+        let eligible = verify_production_classifier_any_selected(
+            &fact,
+            evidence_types::ResourceEligibility::Eligible,
+            evidence_types::FindingStatus::SelectedEligible,
+        );
+        assert(eligible.fact == &fact);
+        let default = verify_production_classifier_any_selected(
+            &fact,
+            evidence_types::ResourceEligibility::Default,
+            evidence_types::FindingStatus::SelectedDefault,
+        );
+        assert(default.fact == &fact);
+        let unknown = verify_production_classifier_unknown_skip(
+            &fact,
+            evidence_types::RuleCheck::AnySelected,
+            evidence_types::ResourceEligibility::Eligible,
+        );
+        assert(unknown.fact == &fact);
+    }
+
     proof fn verify_rule_match_requires_selected_fact(
         check: evidence_types::RuleCheck,
         eligibility: evidence_types::ResourceEligibility,
@@ -104,6 +175,4 @@ verus! {
         ) == (eligibility == evidence_types::ResourceEligibility::Default
             && status == evidence_types::FindingStatus::SelectedDefault));
     }
-
-    fn main() {}
 }
