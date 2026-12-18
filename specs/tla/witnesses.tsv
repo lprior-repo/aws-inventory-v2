@@ -1069,6 +1069,13 @@ assessment_aib12/AssessmentAib12.failure.expect-violation.cfg	12	Invariant NotRe
 assessment_aib12/AssessmentAib12.happy.expect-violation.cfg	12	Invariant NotReachedHappy is violated.
 assessment_aib12/AssessmentAib12.identity-resource-mismatch-witness.expect-violation.cfg	12	Invariant NotReachedResourceMismatchWitness is violated.
 assessment_aib12/AssessmentAib12.identity.expect-violation.cfg	12	Invariant NotReachedIdentityMismatch is violated.
+assessment_aiq03/AssessmentAiq03.cancel-recovery.expect-violation.cfg	12	Invariant NotReachedCancellationRecovery is violated.
+assessment_aiq03/AssessmentAiq03.cte-happy.expect-violation.cfg	12	Invariant NotReachedCteCompletion is violated.
+assessment_aiq03/AssessmentAiq03.edge.expect-violation.cfg	12	Invariant NotReachedEdge is violated.
+assessment_aiq03/AssessmentAiq03.failure-cte-budget.expect-violation.cfg	12	Invariant NotReachedCteBudgetReject is violated.
+assessment_aiq03/AssessmentAiq03.failure-recovery.expect-violation.cfg	12	Invariant NotReachedFailureRecovery is violated.
+assessment_aiq03/AssessmentAiq03.happy.expect-violation.cfg	12	Invariant NotReachedHappy is violated.
+assessment_aiq03/AssessmentAiq03.failure.expect-violation.cfg	12	Invariant NotReachedFailure is violated.
 assessment_aib12/AssessmentAib12.partial-overcharge.expect-violation.cfg	12	Invariant NotReachedPartialOvercharge is violated.
 assessment_aib12/AssessmentAib12.partial-undercharge.expect-violation.cfg	12	Invariant NotReachedPartialUndercharge is violated.
 assessment_aib12/AssessmentAib12.unavailable-evaluation.expect-violation.cfg	12	Invariant NotReachedUnavailableEvaluationInvalidation is violated.
