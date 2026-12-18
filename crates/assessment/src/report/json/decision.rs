@@ -20,11 +20,11 @@ pub(crate) const COVERAGE_REPORTED: u8 = 1;
 
 #[cfg(inventory_verus)]
 verus! {
-    open spec fn schema_version_supported_spec(version: u64) -> bool {
+    pub(crate) open spec fn schema_version_supported_spec(version: u64) -> bool {
         version == SUPPORTED_VERSION
     }
 
-    open spec fn coverage_state_code_spec(section_count: usize) -> u8 {
+    pub(crate) open spec fn coverage_state_code_spec(section_count: usize) -> u8 {
         if section_count == 0 { COVERAGE_EMPTY } else { COVERAGE_REPORTED }
     }
 }
