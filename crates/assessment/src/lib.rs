@@ -32,6 +32,7 @@ pub mod iac {
     pub mod terraform_state;
 }
 pub mod maps {
+    pub mod budget;
     pub mod graph;
 }
 pub mod ops {

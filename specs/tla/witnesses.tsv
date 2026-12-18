@@ -1162,3 +1162,13 @@ assessment_ais14/AssessmentAis14.failed-second-publication.expect-violation.cfg	
 assessment_ais14/AssessmentAis14.publication-prefix.expect-violation.cfg	12	Invariant NotReachedPublicationPrefix is violated.
 assessment_ais14/AssessmentAis14.single-loss.expect-violation.cfg	12	Invariant NotReachedSingleLossRecovery is violated.
 assessment_ais14/AssessmentAis14.concurrent.expect-violation.cfg	12	Invariant NotReachedConcurrentReservations is violated.
+assessment_aiv25/AssessmentAiv25.carry-success.expect-violation.cfg	12	Invariant NotReachedCarry is violated.
+assessment_aiv25/AssessmentAiv25.edge-limit.expect-violation.cfg	12	Invariant NotReachedEdgeLimit is violated.
+assessment_aiv25/AssessmentAiv25.edge.expect-violation.cfg	12	Invariant NotReachedNodeLimit is violated.
+assessment_aiv25/AssessmentAiv25.failure.expect-violation.cfg	12	Invariant NotReachedFailure is violated.
+assessment_aiv25/AssessmentAiv25.happy.expect-violation.cfg	12	Invariant NotReachedHappy is violated.
+assessment_aiv25/AssessmentAiv25.label-limit.expect-violation.cfg	12	Invariant NotReachedLabelLimit is violated.
+assessment_aiv25/AssessmentAiv25.max-exact-success.expect-violation.cfg	12	Invariant NotReachedMaxExact is violated.
+assessment_aiv25/AssessmentAiv25.output-limit.expect-violation.cfg	12	Invariant NotReachedOutputLimit is violated.
+assessment_aiv25/AssessmentAiv25.rejected-after-valid.expect-violation.cfg	12	Invariant NotReachedRejectedAfterValid is violated.
+assessment_aiv25/AssessmentAiv25.second-add-overflow.expect-violation.cfg	12	Invariant NotReachedSecondAddOverflow is violated.
