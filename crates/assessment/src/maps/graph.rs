@@ -6,7 +6,7 @@ pub(crate) mod decision;
 mod proofs;
 
 use crate::evidence::edge::{
-    EdgeIndex, EdgeIndexError, NeighborhoodAssessment, ScopeEvidence,
+    EdgeIndex, EdgeIndexError, NeighborhoodAssessment, NeighborhoodDecision, ScopeEvidence,
 };
 use crate::evidence::fact::{Finding, ObservationKey};
 use crate::snapshot::s05::{ReferenceOutcome, Resolution, ResolutionStatus};
@@ -107,7 +107,13 @@ impl<'graph, 'data, 'scope>
         if !contains_endpoint_sorted(self.graph.nodes(), endpoint) {
             return Err(GraphError::InvalidEndpoint);
         }
-        Ok(self.index.assess(endpoint))
+        let mut assessment = self.index.assess(endpoint);
+        if self.graph.coverage() != SnapshotCoverage::Complete
+            && assessment.decision == NeighborhoodDecision::Isolated
+        {
+            assessment.decision = NeighborhoodDecision::Indeterminate;
+        }
+        Ok(assessment)
     }
 }
 

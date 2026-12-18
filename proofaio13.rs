@@ -135,22 +135,37 @@ pub fn verify_retirement_impact_authority_and_absence(
         unresolved > 0 || reference_state == ReferenceState::Unresolved,
         unverified > 0 || reference_state == ReferenceState::UnverifiedClaim,
     );
-    let (scope_ambiguous, scope_unresolved, scope_unverified) =
-        decision::scope_reference_uncertainty_counts(reference_evidence);
     let scope_complete = decision::retirement_scope_complete(scope_state, reference_evidence);
     let complete_scopes = if one_scope_relevant && scope_complete { 1 } else { 0 };
-    let coverage = decision::RetirementImpactCoverage {
-        mapped,
+    let coverage_complete = decision::retirement_coverage_complete(
         snapshot_complete,
         relevant_scopes,
         complete_scopes,
         incompatible_observed_mapping,
-    };
-    let counts = decision::RetirementImpactCounts {
+    );
+    let ambiguous_count = usize::from(
+        ambiguous > 0 || (has_relationships && reference_state == ReferenceState::Ambiguous),
+    );
+    let unresolved_count = usize::from(
+        unresolved > 0 || (has_relationships && reference_state == ReferenceState::Unresolved),
+    );
+    let unverified_count = usize::from(
+        unverified > 0 || (has_relationships && reference_state == ReferenceState::UnverifiedClaim),
+    );
+    let status = decision::classify_impact(
+        mapped,
+        coverage_complete,
         impacts,
-        ambiguous: ambiguous.saturating_add(scope_ambiguous),
-        unresolved: unresolved.saturating_add(scope_unresolved),
-        unverified: unverified.saturating_add(scope_unverified),
-    };
-    decision::retirement_impact_decision(coverage, counts)
+        ambiguous_count,
+        unresolved_count,
+        unverified_count,
+    );
+    let absence = decision::absence_asserted(
+        status,
+        impacts,
+        ambiguous_count,
+        unresolved_count,
+        unverified_count,
+    );
+    (status, absence)
 }

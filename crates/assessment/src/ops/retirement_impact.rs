@@ -302,7 +302,8 @@ fn scope_coverage(
         let ambiguous = assessment.ambiguous_claims > 0
             || assessment.reference_state == crate::evidence::edge::ReferenceState::Ambiguous;
         let unresolved = assessment.reference_state == crate::evidence::edge::ReferenceState::Unresolved;
-        let unverified = assessment.reference_state == crate::evidence::edge::ReferenceState::UnverifiedClaim;
+        let unverified = !ambiguous
+            && assessment.reference_state == crate::evidence::edge::ReferenceState::UnverifiedClaim;
         let reference_evidence =
             decision::scope_reference_evidence(has_relationships, ambiguous, unresolved, unverified);
         let (ambiguous_count, unresolved_count, unverified_count) =
