@@ -2166,6 +2166,7 @@ dependencies = [
 name = "inventory-assessment"
 version = "0.6.0"
 dependencies = [
+ "blake3",
  "idna",
  "inventory-core",
  "inventory-deployment",

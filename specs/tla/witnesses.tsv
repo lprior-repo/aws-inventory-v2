@@ -990,6 +990,10 @@ assessment_aiq01/AssessmentAiq01.unknown-empty-tags-witness.expect-violation.cfg
 assessment_aiq01/AssessmentAiq01.uncovered-as-complete-fault.expect-violation.cfg	12	Invariant CoverageTracksScope is violated.
 assessment_aiq01/AssessmentAiq01.uncovered-scope-witness.expect-violation.cfg	12	Invariant NotReachedUncoveredByMissingEntries is violated.
 assessment_aiq01/AssessmentAiq01.zero-expected-scope-witness.expect-violation.cfg	12	Invariant NotReachedZeroExpectedScope is violated.
+assessment_aim01/CloudIdentity.edge.expect-violation.cfg	12	Invariant NotReachedEdge is violated.
+assessment_aim01/CloudIdentity.failure.expect-violation.cfg	12	Invariant NotReachedFailure is violated.
+assessment_aim01/CloudIdentity.happy.expect-violation.cfg	12	Invariant NotReachedHappy is violated.
+assessment_aim01/CloudIdentity.recovery.expect-violation.cfg	12	Invariant NotReachedRecovery is violated.
 assessment_aisnap/AssessmentAisnap.edge.expect-violation.cfg	12	Invariant NotReachedEdge is violated.
 assessment_aisnap/AssessmentAisnap.failure.expect-violation.cfg	12	Invariant NotReachedFailure is violated.
 assessment_aisnap/AssessmentAisnap.happy.expect-violation.cfg	12	Invariant NotReachedHappy is violated.

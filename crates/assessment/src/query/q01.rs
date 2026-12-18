@@ -1,6 +1,7 @@
 mod decision;
 mod page;
 
+use crate::cloud::CloudResourceRef;
 use crate::snapshot::{
     s01::SectionKind,
     s02::{SweepCompletion, SweepSnapshot},
@@ -70,6 +71,7 @@ pub enum Provenance<'a> {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ResourceRow<'a> {
     pub identity: ResourceIdentity<'a>,
+    pub key: CloudResourceRef<'a>,
     pub scope: Scope<'a>,
     pub display_name: Option<&'a str>,
     pub schema: Option<&'a inventory_core::inventory::KindSchema>,
@@ -141,6 +143,7 @@ struct InventoryRecord<'a> {
     region: &'a str,
     kind: &'a str,
     id: &'a str,
+    key: CloudResourceRef<'a>,
     record: &'a [u8],
 }
 
@@ -148,7 +151,7 @@ struct HistoryEvidence<'a> {
     identity: ObservationHistory<'a>,
 }
 
-type ResourceKeyRef<'a> = (&'a str, &'a str, &'a str, &'a str);
+ type ResourceKeyRef<'a> = CloudResourceRef<'a>;
 
 struct TagEvidence<'a> {
     history: TagHistory<'a>,
@@ -187,8 +190,9 @@ pub fn query<'a>(
     if !decision::page_limit_is_admitted(limit) {
         return Err(QueryError::InvalidLimit.into());
     }
+    let partition = snapshot.identity().partition;
     if let Some(cursor) = after {
-        validate_identity(cursor, snapshot.identity().partition)?;
+        validate_identity(cursor, partition)?;
         if !scope_matches(scope, cursor.account, cursor.region)
             || !cursor_after_scope(scope, cursor)
         {
@@ -220,8 +224,8 @@ pub fn query<'a>(
     .filter(|size| *size <= MAX_QUERY_BYTES)
     .ok_or(QueryError::ResourceLimit)?;
 
-    let histories = read_histories(snapshot, cancel)?;
-    let tag_histories = read_tag_histories(snapshot, cancel)?;
+    let histories = read_histories(snapshot, partition, cancel)?;
+    let tag_histories = read_tag_histories(snapshot, partition, cancel)?;
     let mut decoder = minicbor::Decoder::new(records.bytes);
     let shape = decoder.array().map_err(|_| QueryError::MalformedSnapshot)?;
     if !matches!(shape, Some(2 | 3)) {
@@ -254,10 +258,10 @@ pub fn query<'a>(
         if cancel.is_cancelled() {
             return Err(RelationError::Cancelled);
         }
-        let row = read_inventory_record(&mut decoder, snapshot.identity().partition)?;
-        let key = (row.account, row.region, row.kind, row.id);
+        let row = read_inventory_record(&mut decoder, partition)?;
+        let key = row.key;
         if !scope_matches(scope, row.account, row.region)
-            || after.is_some_and(|cursor| key <= cursor_key(cursor))
+            || after.is_some_and(|cursor| key <= cursor_key(cursor, partition))
         {
             continue;
         }
@@ -331,6 +335,7 @@ pub fn query<'a>(
         );
         resources.push(ResourceRow {
             identity,
+            key,
             scope: Scope {
                 partition: snapshot.identity().partition.as_str(),
                 account: Some(row.account),
@@ -480,15 +485,13 @@ fn cursor_after_scope(scope: Scope<'_>, cursor: ResourceIdentity<'_>) -> bool {
         && scope.region.is_none_or(|region| region == cursor.region)
 }
 
-fn cursor_key(cursor: ResourceIdentity<'_>) -> ResourceKeyRef<'_> {
-    resource_key(cursor)
-}
-
-fn resource_key(identity: ResourceIdentity<'_>) -> ResourceKeyRef<'_> {
-    let kind = match identity.kind {
+fn cursor_key(cursor: ResourceIdentity<'_>, partition: Partition) -> ResourceKeyRef<'_> {
+    let kind = match cursor.kind {
         KindState::Known(kind) | KindState::Unknown(kind) => kind,
     };
-    (identity.account, identity.region, kind, identity.id)
+    CloudResourceRef::from_validated_legacy_parts(
+        partition, cursor.account, cursor.region, kind, cursor.id,
+    )
 }
 
 fn observation_hash_matches(record: &[u8], expected: &[u8; 32]) -> Result<bool, QueryError> {
@@ -550,6 +553,7 @@ fn record_name<'a>(record: &'a [u8], path: &KindNamePath) -> Result<Option<&'a s
 
 fn read_histories<'a>(
     snapshot: &'a Snapshot<'_>,
+    partition: Partition,
     cancel: &CancellationToken,
 ) -> Result<Vec<HistoryEvidence<'a>>, RelationError> {
     let Some(section) = snapshot.section(SectionKind::History) else {
@@ -574,22 +578,31 @@ fn read_histories<'a>(
             return Err(RelationError::Cancelled);
         }
         let bytes = decoder.bytes().map_err(|_| QueryError::MalformedSnapshot)?;
-        histories.push(HistoryEvidence {
-            identity: ObservationHistory::decode(bytes)
-                .map_err(|_| QueryError::MalformedSnapshot)?,
-        });
+        let identity = ObservationHistory::decode(bytes)
+            .map_err(|_| QueryError::MalformedSnapshot)?;
+        CloudResourceRef::from_legacy_parts(
+            partition,
+            identity.identity().account(),
+            identity.identity().region(),
+            identity.identity().kind(),
+            identity.identity().id(),
+        )
+        .map_err(|_| QueryError::MalformedSnapshot)?;
+        histories.push(HistoryEvidence { identity });
     }
     if decoder.position() != section.bytes.len() {
         return Err(QueryError::MalformedSnapshot.into());
     }
     histories.sort_unstable_by(|left, right| {
-        history_key(left.identity.identity()).cmp(&history_key(right.identity.identity()))
+        history_key(left.identity.identity(), partition)
+            .cmp(&history_key(right.identity.identity(), partition))
     });
     if histories
         .windows(2)
         .any(|pair| match (pair.first(), pair.get(1)) {
             (Some(left), Some(right)) => {
-                history_key(left.identity.identity()) == history_key(right.identity.identity())
+                history_key(left.identity.identity(), partition)
+                    == history_key(right.identity.identity(), partition)
             }
             _ => false,
         })
@@ -601,6 +614,7 @@ fn read_histories<'a>(
 
 fn read_tag_histories<'a>(
     snapshot: &'a Snapshot<'_>,
+    partition: Partition,
     cancel: &CancellationToken,
 ) -> Result<Vec<TagEvidence<'a>>, RelationError> {
     let Some(section) = snapshot.section(SectionKind::Tags) else {
@@ -625,21 +639,30 @@ fn read_tag_histories<'a>(
             return Err(RelationError::Cancelled);
         }
         let bytes = decoder.bytes().map_err(|_| QueryError::MalformedSnapshot)?;
-        histories.push(TagEvidence {
-            history: TagHistory::decode(bytes).map_err(|_| QueryError::MalformedSnapshot)?,
-        });
+        let history = TagHistory::decode(bytes).map_err(|_| QueryError::MalformedSnapshot)?;
+        CloudResourceRef::from_legacy_parts(
+            partition,
+            history.resource().account.as_str(),
+            history.resource().region.as_str(),
+            history.resource().kind.as_str(),
+            history.resource().id.as_str(),
+        )
+        .map_err(|_| QueryError::MalformedSnapshot)?;
+        histories.push(TagEvidence { history });
     }
     if decoder.position() != section.bytes.len() {
         return Err(QueryError::MalformedSnapshot.into());
     }
     histories.sort_unstable_by(|left, right| {
-        tag_history_key(&left.history).cmp(&tag_history_key(&right.history))
+        tag_history_key(&left.history, partition)
+            .cmp(&tag_history_key(&right.history, partition))
     });
     if histories
         .windows(2)
         .any(|pair| match (pair.first(), pair.get(1)) {
             (Some(left), Some(right)) => {
-                tag_history_key(&left.history) == tag_history_key(&right.history)
+                tag_history_key(&left.history, partition)
+                    == tag_history_key(&right.history, partition)
             }
             _ => false,
         })
@@ -654,13 +677,19 @@ fn find_history<'h, 's>(
     key: &ResourceKeyRef<'_>,
 ) -> Option<&'h HistoryEvidence<'s>> {
     histories
-        .binary_search_by(|history| history_key(history.identity.identity()).cmp(key))
+        .binary_search_by(|history| {
+            history_key(history.identity.identity(), key.partition()).cmp(key)
+        })
         .ok()
         .and_then(|index| histories.get(index))
 }
 
-fn history_key<'a>(identity: &crate::snapshot::s03::ResourceIdentity<'a>) -> ResourceKeyRef<'a> {
-    (
+fn history_key<'a>(
+    identity: &crate::snapshot::s03::ResourceIdentity<'a>,
+    partition: Partition,
+) -> ResourceKeyRef<'a> {
+    CloudResourceRef::from_validated_legacy_parts(
+        partition,
         identity.account(),
         identity.region(),
         identity.kind(),
@@ -668,9 +697,13 @@ fn history_key<'a>(identity: &crate::snapshot::s03::ResourceIdentity<'a>) -> Res
     )
 }
 
-fn tag_history_key<'a>(history: &'a TagHistory<'_>) -> ResourceKeyRef<'a> {
+fn tag_history_key<'a>(
+    history: &'a TagHistory<'_>,
+    partition: Partition,
+) -> ResourceKeyRef<'a> {
     let key = history.resource();
-    (
+    CloudResourceRef::from_validated_legacy_parts(
+        partition,
         key.account.as_str(),
         key.region.as_str(),
         key.kind.as_str(),
@@ -683,7 +716,9 @@ fn find_tag_history<'h, 's>(
     key: &ResourceKeyRef<'_>,
 ) -> Option<&'h TagHistory<'s>> {
     histories
-        .binary_search_by(|history| tag_history_key(&history.history).cmp(key))
+        .binary_search_by(|history| {
+            tag_history_key(&history.history, key.partition()).cmp(key)
+        })
         .ok()
         .and_then(|index| histories.get(index))
         .map(|evidence| &evidence.history)
@@ -702,13 +737,8 @@ fn read_inventory_record<'a>(
     let region = decoder.str().map_err(|_| QueryError::MalformedSnapshot)?;
     let kind = decoder.str().map_err(|_| QueryError::MalformedSnapshot)?;
     let id = decoder.str().map_err(|_| QueryError::MalformedSnapshot)?;
-    if !AccountId::is_valid(account)
-        || !region_valid(partition, region)
-        || !Kind::is_valid(kind)
-        || !ResourceId::is_valid(id)
-    {
-        return Err(QueryError::MalformedSnapshot);
-    }
+    let key = CloudResourceRef::from_legacy_parts(partition, account, region, kind, id)
+        .map_err(|_| QueryError::MalformedSnapshot)?;
     let record = decoder.bytes().map_err(|_| QueryError::MalformedSnapshot)?;
     MapRef::from_bytes_bounded(record).map_err(|_| QueryError::MalformedSnapshot)?;
     match decoder
@@ -739,6 +769,7 @@ fn read_inventory_record<'a>(
         region,
         kind,
         id,
+        key,
         record,
     })
 }
@@ -746,6 +777,25 @@ fn read_inventory_record<'a>(
 #[cfg(test)]
 mod tests {
     use super::{Confidence, KindState, ResourceIdentity, Scope, Tag};
+    use crate::cloud::{CloudProvider, CloudResourceRef};
+    use inventory_fleet_core::Partition;
+
+    #[test]
+    fn legacy_partitioned_key_is_used_at_query_consumer_boundary() {
+        let key = CloudResourceRef::from_validated_legacy_parts(
+            Partition::AwsCn,
+            "123456789012",
+            "global",
+            "AWS::EC2::VPC",
+            "global-id",
+        );
+        assert_eq!(key.provider(), CloudProvider::Aws);
+        assert_eq!(key.partition(), Partition::AwsCn);
+        assert_eq!(key.scope(), "123456789012");
+        assert_eq!(key.location(), "global");
+        assert_eq!(key.kind(), "AWS::EC2::VPC");
+        assert_eq!(key.id(), "global-id");
+    }
 
     #[test]
     fn relation_types_keep_resource_identity_separate_from_display_name() {
@@ -774,6 +824,13 @@ mod tests {
         };
         let row = super::ResourceRow {
             identity,
+            key: CloudResourceRef::from_validated_legacy_parts(
+                Partition::Aws,
+                "123456789012",
+                "global",
+                "aws::ec2::instance",
+                "opaque",
+            ),
             scope: Scope {
                 partition: "aws",
                 account: Some("123456789012"),

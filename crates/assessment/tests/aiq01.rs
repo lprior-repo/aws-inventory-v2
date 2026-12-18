@@ -767,6 +767,25 @@ fn pagination_cursor_distinguishes_resources_with_identical_names() -> TestResul
         .first()
         .ok_or("first page resource missing")?;
     assert_eq!(first.identity.id, "i-a");
+    assert_eq!(first.key.provider(), inventory_assessment::cloud::CloudProvider::Aws);
+    assert_eq!(first.key.partition(), Partition::Aws);
+    let typed_key = inventory_assessment::cloud::key_from_parts(
+        Some("aws"),
+        first.identity.account,
+        first.identity.region,
+        match first.identity.kind {
+            KindState::Known(kind) | KindState::Unknown(kind) => kind,
+        },
+        first.identity.id,
+    )?;
+    assert_eq!(first.key.scope(), typed_key.scope());
+    assert_eq!(first.key.location(), typed_key.location());
+    assert_eq!(first.key.kind(), typed_key.kind());
+    assert_eq!(first.key.id(), typed_key.id());
+    assert_eq!(typed_key.provider(), inventory_assessment::cloud::CloudProvider::Aws);
+    assert_eq!(typed_key.partition(), Some(Partition::Aws));
+    assert_eq!(first.key.location(), first.identity.region);
+    assert_eq!(first.key.id(), first.identity.id);
     assert_eq!(first.display_name, Some("shared-name"));
     assert_eq!(first_page.resources().len(), 1);
     assert_eq!(first_page.next.ok_or("next cursor missing")?.id, "i-a");
