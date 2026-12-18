@@ -5,6 +5,9 @@ mod decision;
 #[path = "graph/proofs.rs"]
 mod proofs;
 
+use crate::evidence::edge::{
+    EdgeIndex, EdgeIndexError, NeighborhoodAssessment, ScopeEvidence,
+};
 use crate::evidence::fact::{Finding, ObservationKey};
 use crate::snapshot::s05::{ReferenceOutcome, Resolution, ResolutionStatus};
 use inventory_core::inventory::ResourceKey;
@@ -45,6 +48,8 @@ pub enum GraphError {
     EvidenceLimitExceeded { actual: usize, limit: usize },
     #[error("graph allocation failed")]
     Allocation,
+    #[error("edge neighborhood assessment failed: {0}")]
+    Neighborhood(#[from] EdgeIndexError),
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -74,6 +79,44 @@ impl<'a> GraphPublication<'a> {
 
     pub fn get(&self) -> Option<&CanonicalGraph<'a>> {
         self.graph.as_ref()
+    }
+}
+
+
+pub struct NeighborhoodAssessmentIndex<'graph, 'data, 'scope> {
+    graph: &'graph CanonicalGraph<'data>,
+    index: EdgeIndex<'data, 'data, 'scope>,
+}
+
+impl<'graph, 'data, 'scope>
+    NeighborhoodAssessmentIndex<'graph, 'data, 'scope>
+{
+    pub fn assess(
+        &self,
+        endpoint: crate::snapshot::s05::Endpoint<'data>,
+    ) -> Result<NeighborhoodAssessment<'_, 'data, 'data, 'scope>, GraphError> {
+        if !contains_endpoint_sorted(self.graph.nodes(), endpoint) {
+            return Err(GraphError::InvalidEndpoint);
+        }
+        Ok(self.index.assess(endpoint))
+    }
+}
+
+impl<'a> CanonicalGraph<'a> {
+    pub fn neighborhood_index<'graph, 'scope>(
+        &'graph self,
+        scopes: &'scope [ScopeEvidence<'scope, 'a>],
+    ) -> Result<NeighborhoodAssessmentIndex<'graph, 'a, 'scope>, GraphError> {
+        for scope in scopes {
+            if !contains_endpoint_sorted(self.nodes(), scope.target()) {
+                return Err(GraphError::InvalidEndpoint);
+            }
+        }
+        let index = EdgeIndex::build_from_borrowed_outcomes(self.edges().iter().copied(), scopes)?;
+        Ok(NeighborhoodAssessmentIndex {
+            graph: self,
+            index,
+        })
     }
 }
 

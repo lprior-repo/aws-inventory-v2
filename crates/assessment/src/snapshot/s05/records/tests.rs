@@ -452,6 +452,7 @@ fn ambiguity_paths_charge_both_kind_searches() -> Result<(), TestError> {
     let evidence = EndpointEvidenceSet {
         entries: &entries,
         authority: [[0; 32]; 2],
+        native_authority: Some(census::complete(u32::try_from(entries.len())?, 1)),
         retired: CensusMembers::empty(),
         grants: None,
     };
@@ -506,6 +507,7 @@ fn granted_scan_precharges_each_admitted_kind_even_if_no_rows_match() -> Result<
     let evidence = EndpointEvidenceSet {
         entries: &entries,
         authority: [[0; 32]; 2],
+        native_authority: Some(census::complete(u32::try_from(entries.len())?, 1)),
         retired: CensusMembers::empty(),
         grants: None,
     };

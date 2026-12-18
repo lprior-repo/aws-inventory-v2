@@ -182,6 +182,7 @@ pub(super) fn verify_census<'a>(
     Ok(EndpointEvidenceSet {
         entries,
         authority: digests,
+        native_authority: Some(authority),
         retired,
         grants,
     })
@@ -222,6 +223,18 @@ fn verify_record_bytes<'a>(
         return Err(CodecError::Resolution);
     }
     Ok(grants)
+}
+
+pub(super) fn native_member_index(
+    evidence: &EndpointEvidenceSet<'_>,
+    endpoint: Endpoint<'_>,
+) -> Option<u32> {
+    evidence
+        .entries
+        .binary_search_by(|entry| entry.endpoint().cmp(&endpoint))
+        .ok()
+        .filter(|index| evidence.is_live(*index))
+        .and_then(|index| u32::try_from(index).ok())
 }
 
 fn verify_coverage(
