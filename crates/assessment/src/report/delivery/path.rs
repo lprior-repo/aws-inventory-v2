@@ -16,6 +16,110 @@ const DIRECTORY_FLAGS: rustix::fs::OFlags = rustix::fs::OFlags::RDONLY
 #[cfg(target_os = "linux")]
 static NEXT_TEMPORARY_ID: AtomicU64 = AtomicU64::new(0);
 
+#[cfg(all(test, target_os = "linux"))]
+mod test_faults {
+    use std::cell::{Cell, RefCell};
+    use std::io;
+    use std::path::PathBuf;
+
+    #[derive(Clone, Copy, Debug)]
+    pub(super) enum PublicationFailure {
+        WriteAfter(usize),
+        Rename,
+        DirectorySync,
+    }
+
+    std::thread_local! {
+        static FAILURE: Cell<Option<PublicationFailure>> = const { Cell::new(None) };
+        static AFTER_RENAME: RefCell<Option<Box<dyn FnOnce() -> io::Result<()>>>> = RefCell::new(None);
+    }
+
+    struct RestoreFailure(Option<PublicationFailure>);
+
+    impl Drop for RestoreFailure {
+        fn drop(&mut self) {
+            FAILURE.with(|failure| failure.set(self.0));
+        }
+    }
+
+    pub(super) fn with_publication_failure<T>(
+        failure: PublicationFailure,
+        operation: impl FnOnce() -> T,
+    ) -> T {
+        let previous = FAILURE.with(|state| state.replace(Some(failure)));
+        let restore = RestoreFailure(previous);
+        let result = operation();
+        drop(restore);
+        result
+    }
+
+    pub(super) fn take_write_failure() -> Option<usize> {
+        FAILURE.with(|state| match state.get() {
+            Some(PublicationFailure::WriteAfter(prefix)) => {
+                state.set(None);
+                Some(prefix)
+            }
+            _ => None,
+        })
+    }
+
+    pub(super) fn take_rename_failure() -> bool {
+        FAILURE.with(|state| {
+            if matches!(state.get(), Some(PublicationFailure::Rename)) {
+                state.set(None);
+                true
+            } else {
+                false
+            }
+        })
+    }
+
+    pub(super) fn take_directory_sync_failure() -> bool {
+        FAILURE.with(|state| {
+            if matches!(state.get(), Some(PublicationFailure::DirectorySync)) {
+                state.set(None);
+                true
+            } else {
+                false
+            }
+        })
+    }
+
+    pub(super) fn with_parent_replacement_after_rename<T>(
+        destination: PathBuf,
+        moved_parent: PathBuf,
+        remote_parent: PathBuf,
+        operation: impl FnOnce() -> T,
+    ) -> T {
+        let previous = AFTER_RENAME.with(|state| {
+            state.replace(Some(Box::new(move || {
+                std::fs::rename(&destination, &moved_parent)?;
+                std::os::unix::fs::symlink(remote_parent, destination)
+            })))
+        });
+        let restore = RestoreParentAction(previous);
+        let result = operation();
+        drop(restore);
+        result
+    }
+
+    struct RestoreParentAction(Option<Box<dyn FnOnce() -> io::Result<()>>>);
+
+    impl Drop for RestoreParentAction {
+        fn drop(&mut self) {
+            AFTER_RENAME.with(|state| *state.borrow_mut() = self.0.take());
+        }
+    }
+
+    pub(super) fn run_parent_replacement_after_rename() -> io::Result<()> {
+        let action = AFTER_RENAME.with(|state| state.borrow_mut().take());
+        match action {
+            Some(action) => action(),
+            None => Ok(()),
+        }
+    }
+}
+
 #[derive(Debug, thiserror::Error)]
 pub enum PathError {
     #[error("report output path must be relative")]
@@ -418,10 +522,7 @@ fn create_staged_file(parent: &File, bytes: &[u8]) -> Result<StagedFile, Deliver
         Ok(file) => File::from(file),
         Err(error) => return Err(DeliveryError::Io(error.into())),
     };
-    let result = staged
-        .write_all(bytes)
-        .and_then(|()| staged.flush())
-        .and_then(|()| staged.sync_all());
+    let result = write_staged_bytes(&mut staged, bytes);
     if let Err(error) = result {
         return match unlinkat(parent, staged_name.as_str(), rustix::fs::AtFlags::empty()) {
             Ok(()) => Err(DeliveryError::Io(error)),
@@ -446,6 +547,23 @@ fn create_staged_file(parent: &File, bytes: &[u8]) -> Result<StagedFile, Deliver
 }
 
 #[cfg(target_os = "linux")]
+fn write_staged_bytes(staged: &mut File, bytes: &[u8]) -> io::Result<()> {
+    #[cfg(all(test, target_os = "linux"))]
+    if let Some(prefix_len) = test_faults::take_write_failure() {
+        let prefix_len = prefix_len.min(bytes.len());
+        let prefix = bytes
+            .get(..prefix_len)
+            .ok_or_else(|| io::Error::other("injected report write prefix was out of range"))?;
+        staged.write_all(prefix)?;
+        return Err(io::Error::other("injected report write failure"));
+    }
+    staged
+        .write_all(bytes)
+        .and_then(|()| staged.flush())
+        .and_then(|()| staged.sync_all())
+}
+
+#[cfg(target_os = "linux")]
 fn publish_staged_file(
     parent_path: &Path,
     parent: &File,
@@ -467,13 +585,26 @@ fn publish_staged_file(
         Err(error) => return Err(DeliveryError::Io(error.into())),
     }
     ensure_approved_parent_current(parent_path, parent)?;
+    #[cfg(all(test, target_os = "linux"))]
+    if test_faults::take_rename_failure() {
+        return Err(DeliveryError::Io(io::Error::other("injected report rename failure")));
+    }
     renameat(parent, staged, parent, target)
         .map_err(|error| DeliveryError::Io(error.into()))?;
+    #[cfg(all(test, target_os = "linux"))]
+    test_faults::run_parent_replacement_after_rename()
+        .map_err(DeliveryError::PublicationIndeterminate)?;
     ensure_approved_parent_current(parent_path, parent).map_err(|_| {
         DeliveryError::PublicationIndeterminate(io::Error::other(
             "approved report parent path changed after publication",
         ))
     })?;
+    #[cfg(all(test, target_os = "linux"))]
+    if test_faults::take_directory_sync_failure() {
+        return Err(DeliveryError::PublicationIndeterminate(io::Error::other(
+            "injected report directory synchronization failure",
+        )));
+    }
     parent
         .sync_all()
         .map_err(DeliveryError::PublicationIndeterminate)?;
@@ -571,6 +702,11 @@ fn publish_handle_relative(
 ) -> Result<FileIdentity, DeliveryError> {
     Err(DeliveryError::Path(PathError::UnsupportedPlatform))
 }
+
+#[cfg(all(test, target_os = "linux"))]
+#[path = "path/publication_failure_tests.rs"]
+mod publication_failure_tests;
+
 pub fn write_view_summary(
     destination: impl AsRef<Path>,
     requested: &str,

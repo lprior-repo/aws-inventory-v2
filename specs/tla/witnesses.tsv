@@ -542,6 +542,16 @@ assessment_air20/AssessmentAir20.edge.expect-violation.cfg	12	Invariant NotReach
 assessment_air20/AssessmentAir20.failure.expect-violation.cfg	12	Invariant NotReachedFailure is violated.
 assessment_air20/AssessmentAir20.happy.expect-violation.cfg	12	Invariant NotReachedHappy is violated.
 assessment_air20/AssessmentAir20.traversal-after-directory.expect-violation.cfg	12	Invariant NotReachedTraversalAfterDirectory is violated.
+assessment_air21/AssessmentAir21.edge.expect-violation.cfg	12	Invariant NotReachedEdge is violated.
+assessment_air21/AssessmentAir21.failure.expect-violation.cfg	12	Invariant NotReachedFailure is violated.
+assessment_air21/AssessmentAir21.happy.expect-violation.cfg	12	Invariant NotReachedHappy is violated.
+assessment_air21/AssessmentAir21.overflow.expect-violation.cfg	12	Invariant NotReachedOverflow is violated.
+assessment_air21/AssessmentAir21.overflow-recovery.expect-violation.cfg	12	Invariant NotReachedOverflowRecovery is violated.
+assessment_air21/AssessmentAir21.recovery.expect-violation.cfg	12	Invariant NotReachedRecovery is violated.
+assessment_air21/AssessmentAir21.rename-failure-recovery.expect-violation.cfg	12	Invariant NotReachedRecovery is violated.
+assessment_air21/AssessmentAir21.symlink.expect-violation.cfg	12	Invariant NotReachedSymlinkRejected is violated.
+assessment_air21/AssessmentAir21.sync-failure.expect-violation.cfg	12	Invariant NotReachedSyncFailure is violated.
+assessment_air21/AssessmentAir21.write-failure-recovery.expect-violation.cfg	12	Invariant NotReachedRecovery is violated.
 assessment_aii03/AssessmentAii03.edge.expect-violation.cfg	12	Invariant NotReachedEdge is violated.
 assessment_aii03/AssessmentAii03.failure.expect-violation.cfg	12	Invariant NotReachedFailure is violated.
 assessment_aii03/AssessmentAii03.happy.expect-violation.cfg	12	Invariant NotReachedHappy is violated.
