@@ -3,514 +3,680 @@ EXTENDS Naturals, Sequences, FiniteSets
 
 ResourceKey(account, region, kind, id) ==
     [account |-> account, region |-> region, kind |-> kind, id |-> id]
-NodeA == ResourceKey("111111111111", "us-east-1", "AWS::Example::Kind0", "node-a")
-NodeB == ResourceKey("111111111111", "us-east-1", "AWS::Example::Kind0", "node-b")
-NodeC == ResourceKey("111111111111", "us-east-1", "AWS::Example::Kind0", "node-c")
-Nodes == {NodeA, NodeB, NodeC}
-Sources == {"model", "reviewed-rule", "inferred-exact"}
-
-Edge(from, to, relation, source) ==
-    [from |-> from, to |-> to, relation |-> relation, source |-> source]
-CycleEdges == {
-    Edge(NodeA, NodeB, "depends-on", "model"),
-    Edge(NodeB, NodeC, "contains", "reviewed-rule"),
-    Edge(NodeC, NodeA, "protects", "inferred-exact")
-}
-ChangedEdges == {
-    Edge(NodeA, NodeB, "attached-to", "model"),
-    Edge(NodeB, NodeC, "contains", "reviewed-rule"),
-    Edge(NodeC, NodeA, "protects", "inferred-exact")
-}
+SourceA == ResourceKey("123456789012", "us-east-1", "AWS::Example::Node", "node-a")
+SourceB == ResourceKey("123456789012", "us-east-1", "AWS::Example::Node", "node-b")
+Sources == {SourceA, SourceB}
+Relationship(from, to, relation, provenance) ==
+    [from |-> from, to |-> to, relation |-> relation, provenance |-> provenance]
+EdgeA == Relationship(SourceA, SourceB, "attached-to", "reviewed-rule")
+EdgeB == Relationship(SourceB, SourceA, "attached-to", "model")
+EdgeAAltered == Relationship(SourceA, SourceB, "depends-on", "reviewed-rule")
+Edges == {EdgeA, EdgeB}
+AlteredEdges == {EdgeAAltered, EdgeB}
 Cursor(sourceId, edgeId) == [source_id |-> sourceId, edge_id |-> edgeId]
+CursorA == Cursor(1, 2)
+CursorB == Cursor(2, 1)
+CursorTieLeft == Cursor(1, 1)
 CursorLess(left, right) ==
     left.source_id < right.source_id \/
     (left.source_id = right.source_id /\ left.edge_id < right.edge_id)
-Row(cursor, edge) == [cursor |-> cursor, edge |-> edge]
+CursorValid(cursorValue) ==
+    cursorValue.source_id \in 1..2 /\ cursorValue.edge_id \in 0..2
+Row(cursorValue, edgeValue) == [cursor |-> cursorValue, edge |-> edgeValue]
 RowCursor(row) == row.cursor
 RowEdge(row) == row.edge
-ExpectedRows == <<
-    Row(Cursor(10, 2), Edge(NodeA, NodeB, "depends-on", "model")),
-    Row(Cursor(11, 1), Edge(NodeB, NodeC, "contains", "reviewed-rule")),
-    Row(Cursor(11, 4), Edge(NodeC, NodeA, "protects", "inferred-exact"))
->>
-ChangedRows == <<
-    Row(Cursor(10, 2), Edge(NodeA, NodeB, "attached-to", "model")),
-    Row(Cursor(11, 1), Edge(NodeB, NodeC, "contains", "reviewed-rule")),
-    Row(Cursor(11, 4), Edge(NodeC, NodeA, "protects", "inferred-exact"))
->>
-Prefix(rows, count) == IF count = 0 THEN <<>> ELSE SubSeq(rows, 1, count)
-RowsSet(rows) == {rows[index] : index \in 1..Len(rows)}
-EdgesSet(rows) == {RowEdge(rows[index]) : index \in 1..Len(rows)}
-RowsOrdered(rows) == Len(rows) < 2 \/ \A index \in 1..(Len(rows) - 1) :
-    CursorLess(RowCursor(rows[index]), RowCursor(rows[index + 1]))
-
-Snapshots == {"none", "snapshot-a", "snapshot-b"}
-Statuses == {"complete", "partial", "failed"}
-Phases == {"idle", "reading", "framed", "encoded", "decoded", "published", "failed"}
+StableRows == <<Row(CursorA, EdgeA), Row(CursorB, EdgeB)>>
+AdjacentRows == <<Row(CursorTieLeft, EdgeA), Row(CursorA, EdgeB)>>
+StableRowSet == {StableRows[index] : index \in 1..Len(StableRows)}
+ChangedRows == <<Row(CursorA, EdgeAAltered), Row(CursorB, EdgeB)>>
+InputRowSet == StableRowSet \cup {ChangedRows[1], ChangedRows[2]}
+WireRow(row) == <<row.cursor.source_id, row.cursor.edge_id,
+                  row.edge.from, row.edge.to, row.edge.relation, row.edge.provenance>>
+EncodeRows(rows) == [index \in 1..Len(rows) |-> WireRow(rows[index])]
+ExpectedWireRows(rows, encodedRows) ==
+    Len(encodedRows) = Len(rows) /\
+    \A index \in 1..Len(rows) :
+        encodedRows[index] = <<RowCursor(rows[index]).source_id,
+            RowCursor(rows[index]).edge_id, RowEdge(rows[index]).from,
+            RowEdge(rows[index]).to, RowEdge(rows[index]).relation,
+            RowEdge(rows[index]).provenance>>
+WireValues == {WireRow(row) : row \in InputRowSet}
+BoundedWireSequence(sequence) ==
+    /\ Len(sequence) <= Len(StableRows)
+    /\ \A index \in 1..Len(sequence) : sequence[index] \in WireValues
+DecodedRow(wire) == Row(Cursor(wire[1], wire[2]),
+    Relationship(wire[3], wire[4], wire[5], wire[6]))
+DecodeRows(rows) == [index \in 1..Len(rows) |-> DecodedRow(rows[index])]
+CursorTieRows == {AdjacentRows[index] : index \in 1..Len(AdjacentRows)}
+CursorLexicographicSemantics ==
+    /\ \A row \in StableRowSet \cup CursorTieRows : CursorValid(RowCursor(row))
+    /\ ~CursorValid(Cursor(0, 1))
+    /\ CursorLess(CursorA, CursorB)
+    /\ CursorLess(CursorTieLeft, CursorA)
+    /\ ~CursorLess(CursorB, CursorA)
+    /\ CursorLess(RowCursor(AdjacentRows[1]), RowCursor(AdjacentRows[2]))
+SourceOutcomes == {"complete", "partial", "inaccessible", "unsupported", "failed", "unobserved"}
+ReferenceOutcomes == {"complete", "partial", "inaccessible", "unsupported", "failed", "unobserved"}
+Snapshots == {"none", "snapshot-1", "snapshot-2", "snapshot-3"}
+Phases == {"idle", "admitting", "reading", "framed", "encoded", "decoded", "published", "failed"}
 StreamStates == {"not-started", "open", "complete", "broken"}
 Results == {"none", "pending", "complete", "incomplete"}
+EvidenceAdmissionStates == {"not-checked", "accepted", "rejected"}
 
-EmptyFrame == [snapshot |-> "none", sourceStatus |-> "failed",
-               referenceStatus |-> "failed", rows |-> <<>>]
-Frame(snapshotId, sourceOutcome, referenceOutcome, rows) ==
-    [snapshot |-> snapshotId, sourceStatus |-> sourceOutcome,
-     referenceStatus |-> referenceOutcome, rows |-> rows]
+VARIABLES phase, attempt, activeSnapshot, readIndex, cursorSourceId, cursorEdgeId,
+          stagedRows, evidenceAdmission, streamState, sourceStatus, sourceSnapshot,
+          referenceStatus, referenceSnapshot, frameRows, wireRows, decodedRows,
+          frameCount, frameSnapshot, result, consumerRows, consumerEdges,
+          consumerSnapshot, firstPublishedRows, boundaryObserved
+vars == <<phase, attempt, activeSnapshot, readIndex, cursorSourceId, cursorEdgeId,
+          stagedRows, evidenceAdmission, streamState, sourceStatus, sourceSnapshot,
+          referenceStatus, referenceSnapshot, frameRows, wireRows, decodedRows,
+          frameCount, frameSnapshot, result, consumerRows, consumerEdges,
+          consumerSnapshot, firstPublishedRows, boundaryObserved>>
 
-VARIABLES phase, attempt, changed, snapshot, sourceSnapshot, referenceSnapshot,
-          sourceStatus, referenceStatus, readIndex, staged, stream, frameRows,
-          encodedFrame, decodedFrame, consumerRows, consumerSnapshot, result,
-          boundarySeen, firstPublished
-vars == <<phase, attempt, changed, snapshot, sourceSnapshot, referenceSnapshot,
-          sourceStatus, referenceStatus, readIndex, staged, stream, frameRows,
-          encodedFrame, decodedFrame, consumerRows, consumerSnapshot, result,
-          boundarySeen, firstPublished>>
-RowsForRun == IF changed THEN ChangedRows ELSE ExpectedRows
-
-EvidenceComplete == sourceStatus = "complete" /\ referenceStatus = "complete"
-EvidenceSameSnapshot ==
-    sourceSnapshot = snapshot /\ referenceSnapshot = snapshot
-Admission == EvidenceComplete /\ EvidenceSameSnapshot
-ConsumerEdges == EdgesSet(consumerRows)
-ConsumerSources == {RowEdge(consumerRows[index]).source : index \in 1..Len(consumerRows)}
+Prefix(count) == IF count = 0 THEN <<>> ELSE SubSeq(StableRows, 1, count)
+RowsSet(rows) == {rows[index] : index \in 1..Len(rows)}
+RowsEdges(rows) == {RowEdge(rows[index]) : index \in 1..Len(rows)}
+CursorOrdered(rows) ==
+    Len(rows) < 2 \/ \A index \in 1..(Len(rows) - 1) :
+        CursorLess(RowCursor(rows[index]), RowCursor(rows[index + 1]))
+CursorReplayPreserves(rows, expectedRows) ==
+    Len(rows) = Len(expectedRows) /\ RowsSet(rows) = RowsSet(expectedRows) => rows = expectedRows
+RecoveryPreservesReplayOrder ==
+    attempt = 3 /\ result = "complete" =>
+        /\ frameRows = stagedRows
+        /\ consumerRows = stagedRows
+        /\ CursorOrdered(frameRows)
+        /\ CursorOrdered(consumerRows)
+        /\ CursorReplayPreserves(frameRows, stagedRows)
+        /\ CursorReplayPreserves(consumerRows, stagedRows)
+CursorAfterCurrent(nextCursor) ==
+    readIndex = 0 \/ CursorLess(Cursor(cursorSourceId, cursorEdgeId), nextCursor)
+CursorAtLastRow(rows, sourceId, edgeId) ==
+    Len(rows) > 0 /\ sourceId = RowCursor(rows[Len(rows)]).source_id /\
+        edgeId = RowCursor(rows[Len(rows)]).edge_id
+VisibleSources == {edge.from : edge \in consumerEdges}
+VisibleProvenances == {edge.provenance : edge \in consumerEdges}
+ConsumerRowsMatchPublishedEdges == consumerEdges = RowsEdges(consumerRows)
+SourceEvidenceComplete ==
+    \A source \in Sources : sourceStatus[source] = "complete"
+ReferenceEvidenceComplete == referenceStatus = "complete"
+CompleteEvidence == SourceEvidenceComplete /\ ReferenceEvidenceComplete
+EvidenceSharesSnapshot ==
+    /\ \A source \in Sources : sourceSnapshot[source] = activeSnapshot
+    /\ referenceSnapshot = activeSnapshot
 
 Init ==
     /\ phase = "idle"
     /\ attempt = 0
-    /\ changed = FALSE
-    /\ snapshot = "none"
-    /\ sourceSnapshot = "none"
-    /\ referenceSnapshot = "none"
-    /\ sourceStatus = "failed"
-    /\ referenceStatus = "failed"
+    /\ evidenceAdmission = "not-checked"
+    /\ activeSnapshot = "none"
     /\ readIndex = 0
-    /\ staged = <<>>
-    /\ stream = "not-started"
+    /\ cursorSourceId = 0
+    /\ cursorEdgeId = 0
+    /\ stagedRows = <<>>
+    /\ streamState = "not-started"
+    /\ sourceStatus = [source \in Sources |-> "unobserved"]
+    /\ sourceSnapshot = [source \in Sources |-> "none"]
+    /\ referenceStatus = "unobserved"
+    /\ referenceSnapshot = "none"
     /\ frameRows = <<>>
-    /\ encodedFrame = EmptyFrame
-    /\ decodedFrame = EmptyFrame
-    /\ consumerRows = <<>>
-    /\ consumerSnapshot = "none"
+    /\ wireRows = <<>>
+    /\ decodedRows = <<>>
+    /\ frameCount = 0
+    /\ frameSnapshot = "none"
     /\ result = "none"
-    /\ boundarySeen = FALSE
-    /\ firstPublished = <<>>
+    /\ consumerRows = <<>>
+    /\ consumerEdges = {}
+    /\ consumerSnapshot = "none"
+    /\ firstPublishedRows = <<>>
+    /\ boundaryObserved = FALSE
 
-Start(snapshotId, nextAttempt, sourceOutcome, referenceOutcome,
-      referenceReadSnapshot, newChanged, allowed, nextPhase) ==
-    /\ allowed
-    /\ nextPhase \in {"reading", "failed"}
-    /\ phase' = nextPhase
+Begin(snapshot, nextAttempt, sourceOutcome, referenceOutcome, referenceReadSnapshot) ==
+    /\ attempt = nextAttempt - 1
+    /\ ((nextAttempt = 1 /\ phase = "idle") \/
+       (nextAttempt = 2 /\ phase = "published" /\ result = "complete" /\ boundaryObserved) \/
+       (nextAttempt = 3 /\ phase = "failed" /\ result = "incomplete"))
+    /\ phase' = "admitting"
     /\ attempt' = nextAttempt
-    /\ changed' = newChanged
-    /\ snapshot' = snapshotId
-    /\ sourceSnapshot' = snapshotId
-    /\ referenceSnapshot' = referenceReadSnapshot
-    /\ sourceStatus' = sourceOutcome
-    /\ referenceStatus' = referenceOutcome
+    /\ activeSnapshot' = snapshot
     /\ readIndex' = 0
-    /\ staged' = <<>>
-    /\ stream' = "not-started"
+    /\ cursorSourceId' = 0
+    /\ cursorEdgeId' = 0
+    /\ stagedRows' = <<>>
+    /\ evidenceAdmission' = "not-checked"
+    /\ streamState' = "not-started"
+    /\ sourceStatus' = [source \in Sources |-> sourceOutcome]
+    /\ sourceSnapshot' = [source \in Sources |-> snapshot]
+    /\ referenceStatus' = referenceOutcome
+    /\ referenceSnapshot' = referenceReadSnapshot
     /\ frameRows' = <<>>
-    /\ encodedFrame' = EmptyFrame
-    /\ decodedFrame' = EmptyFrame
+    /\ wireRows' = <<>>
+    /\ decodedRows' = <<>>
+    /\ frameCount' = 0
+    /\ frameSnapshot' = "none"
+    /\ result' = "pending"
     /\ consumerRows' = <<>>
+    /\ consumerEdges' = {}
     /\ consumerSnapshot' = "none"
-    /\ result' = IF nextPhase = "reading" THEN "pending" ELSE "incomplete"
-    /\ boundarySeen' = FALSE
-    /\ UNCHANGED firstPublished
+    /\ firstPublishedRows' = firstPublishedRows
+    /\ boundaryObserved' = FALSE
 
-StartValid == Start("snapshot-a", 1, "complete", "complete", "snapshot-a",
-                    FALSE, phase = "idle", "reading")
-StartIncompleteSource == Start("snapshot-a", 1, "partial", "complete", "snapshot-a",
-                               FALSE, phase = "idle", "failed")
-StartIncompleteReference == Start("snapshot-a", 1, "complete", "partial", "snapshot-a",
-                                   FALSE, phase = "idle", "failed")
-StartMismatchedReference == Start("snapshot-a", 1, "complete", "complete", "snapshot-b",
-                                  FALSE, phase = "idle", "failed")
-StartAfterSuccess == Start("snapshot-b", 2, "complete", "complete", "snapshot-b",
-                           FALSE, phase = "published" /\ attempt = 1 /\ result = "complete" /\ boundarySeen,
-                           "reading")
-StartRecovery == Start("snapshot-a", 3, "complete", "complete", "snapshot-a",
-                       TRUE, phase = "failed" /\ attempt = 2 /\ result = "incomplete",
-                       "reading")
+BeginFirst == Begin("snapshot-1", 1, "complete", "complete", "snapshot-1")
+BeginPartialEvidence == Begin("snapshot-1", 1, "partial", "complete", "snapshot-1")
+BeginMismatchedEvidence == Begin("snapshot-1", 1, "complete", "complete", "snapshot-2")
+IncompleteReferenceOutcomes == ReferenceOutcomes \ {"complete"}
+BeginIncompleteReferenceEvidence ==
+    \E outcome \in IncompleteReferenceOutcomes :
+        Begin("snapshot-1", 1, "complete", outcome, "snapshot-1")
+BeginAfterSuccess == Begin("snapshot-2", 2, "complete", "complete", "snapshot-2")
+BeginRecovery == Begin("snapshot-3", 3, "complete", "complete", "snapshot-3")
 
-Admit ==
-    /\ phase = "reading"
-    /\ stream = "not-started"
-    /\ IF Admission
-       THEN /\ stream' = "open"
-            /\ UNCHANGED <<phase, attempt, changed, snapshot, sourceSnapshot,
-                            referenceSnapshot, sourceStatus, referenceStatus,
-                            readIndex, staged, frameRows, encodedFrame, decodedFrame,
-                            consumerRows, consumerSnapshot, result, boundarySeen,
-                            firstPublished>>
-       ELSE /\ phase' = "failed"
-            /\ stream' = "not-started"
+AdmitEvidence ==
+    /\ phase = "admitting"
+    /\ evidenceAdmission = "not-checked"
+    /\ IF CompleteEvidence /\ EvidenceSharesSnapshot
+       THEN /\ evidenceAdmission' = "accepted"
+            /\ phase' = "reading"
+            /\ streamState' = "open"
+            /\ UNCHANGED <<attempt, activeSnapshot, readIndex, cursorSourceId,
+                            cursorEdgeId, stagedRows, sourceStatus, sourceSnapshot,
+                            referenceStatus, referenceSnapshot, frameRows, wireRows,
+                            decodedRows, frameCount, frameSnapshot, result,
+                            consumerRows, consumerEdges, consumerSnapshot,
+                            firstPublishedRows, boundaryObserved>>
+       ELSE /\ evidenceAdmission' = "rejected"
+            /\ phase' = "failed"
             /\ result' = "incomplete"
-            /\ frameRows' = <<>>
-            /\ encodedFrame' = EmptyFrame
-            /\ decodedFrame' = EmptyFrame
-            /\ consumerRows' = <<>>
-            /\ consumerSnapshot' = "none"
-            /\ UNCHANGED <<attempt, changed, snapshot, sourceSnapshot,
-                            referenceSnapshot, sourceStatus, referenceStatus,
-                            readIndex, staged, stream, boundarySeen, firstPublished>>
+            /\ UNCHANGED <<attempt, activeSnapshot, readIndex, cursorSourceId,
+                            cursorEdgeId, stagedRows, streamState, sourceStatus,
+                            sourceSnapshot, referenceStatus, referenceSnapshot,
+                            frameRows, wireRows, decodedRows, frameCount, frameSnapshot,
+                            consumerRows, consumerEdges, consumerSnapshot,
+                            firstPublishedRows, boundaryObserved>>
 
 ReadNext ==
     /\ phase = "reading"
-    /\ stream = "open"
-    /\ readIndex < Len(ExpectedRows)
-    /\ staged' = Append(staged, RowsForRun[readIndex + 1])
-    /\ readIndex' = readIndex + 1
-    /\ UNCHANGED <<phase, attempt, changed, snapshot, sourceSnapshot,
-                    referenceSnapshot, sourceStatus, referenceStatus, stream,
-                    frameRows, encodedFrame, decodedFrame, consumerRows,
-                    consumerSnapshot, result, boundarySeen, firstPublished>>
+    /\ evidenceAdmission = "accepted"
+    /\ streamState = "open"
+    /\ ((attempt \in {1, 3} /\ readIndex < Len(StableRows)) \/
+       (attempt = 2 /\ readIndex = 0))
+    /\ \E nextRow \in InputRowSet :
+          /\ nextRow \notin RowsSet(stagedRows)
+          /\ (attempt # 2 \/ nextRow = StableRows[1])
+          /\ CursorAfterCurrent(RowCursor(nextRow))
+          /\ stagedRows' = Append(stagedRows, nextRow)
+          /\ readIndex' = readIndex + 1
+          /\ cursorSourceId' = RowCursor(nextRow).source_id
+          /\ cursorEdgeId' = RowCursor(nextRow).edge_id
+    /\ UNCHANGED <<phase, attempt, activeSnapshot, evidenceAdmission, streamState,
+                    sourceStatus, sourceSnapshot, referenceStatus, referenceSnapshot,
+                    frameRows, wireRows, decodedRows, frameCount, frameSnapshot, result,
+                    consumerRows, consumerEdges, consumerSnapshot, firstPublishedRows,
+                    boundaryObserved>>
 
-RejectedDescendingRow ==
-    Row(Cursor(10, 1), Edge(NodeB, NodeC, "contains", "reviewed-rule"))
-RejectedDescendingSourceRow ==
-    Row(Cursor(10, 9), Edge(NodeC, NodeA, "protects", "inferred-exact"))
-RejectUnorderedAt(index, offered) ==
+RejectUnorderedRow ==
     /\ phase = "reading"
-    /\ stream = "open"
-    /\ attempt = 1
-    /\ readIndex = index
-    /\ staged = Prefix(ExpectedRows, index)
-    /\ ~CursorLess(RowCursor(staged[index]), RowCursor(offered))
+    /\ attempt \in {1, 3}
+    /\ readIndex > 0
+    /\ streamState = "open"
+    /\ \E nextRow \in StableRowSet :
+          /\ nextRow \notin RowsSet(stagedRows)
+          /\ ~CursorAfterCurrent(RowCursor(nextRow))
     /\ phase' = "failed"
-    /\ stream' = "broken"
-    /\ result' = "incomplete"
+    /\ streamState' = "broken"
     /\ frameRows' = <<>>
-    /\ consumerRows' = <<>>
-    /\ consumerSnapshot' = "none"
-    /\ encodedFrame' = EmptyFrame
-    /\ decodedFrame' = EmptyFrame
-    /\ UNCHANGED <<attempt, changed, snapshot, sourceSnapshot,
-                    referenceSnapshot, sourceStatus, referenceStatus,
-                    readIndex, staged, boundarySeen, firstPublished>>
-
-RejectUnordered ==
-    \/ RejectUnorderedAt(1, RejectedDescendingRow)
-    \/ RejectUnorderedAt(2, RejectedDescendingSourceRow)
-
-BreakStream ==
-    /\ phase = "reading"
-    /\ stream = "open"
-    /\ attempt = 2
-    /\ readIndex = 1
-    /\ staged = Prefix(ExpectedRows, 1)
-    /\ phase' = "failed"
-    /\ stream' = "broken"
+    /\ frameCount' = 0
+    /\ frameSnapshot' = "none"
     /\ result' = "incomplete"
-    /\ frameRows' = <<>>
     /\ consumerRows' = <<>>
+    /\ consumerEdges' = {}
     /\ consumerSnapshot' = "none"
-    /\ encodedFrame' = EmptyFrame
-    /\ decodedFrame' = EmptyFrame
-    /\ UNCHANGED <<attempt, changed, snapshot, sourceSnapshot,
-                    referenceSnapshot, sourceStatus, referenceStatus,
-                    readIndex, staged, boundarySeen, firstPublished>>
+    /\ firstPublishedRows' = firstPublishedRows
+    /\ UNCHANGED <<attempt, activeSnapshot, readIndex, cursorSourceId,
+                    cursorEdgeId, stagedRows, evidenceAdmission, sourceStatus,
+                    sourceSnapshot, referenceStatus, referenceSnapshot, wireRows,
+                    decodedRows, boundaryObserved>>
 
-FinishStream ==
+FrameCompleteStream ==
     /\ phase = "reading"
-    /\ stream = "open"
-    /\ readIndex = Len(ExpectedRows)
-    /\ staged = RowsForRun
-    /\ RowsOrdered(staged)
+    /\ attempt \in {1, 3}
+    /\ readIndex = Len(StableRows)
+    /\ Len(stagedRows) = Len(StableRows)
+    /\ stagedRows \in {StableRows, ChangedRows}
+    /\ CursorOrdered(stagedRows)
     /\ phase' = "framed"
-    /\ stream' = "complete"
-    /\ frameRows' = staged
-    /\ encodedFrame' = EmptyFrame
-    /\ decodedFrame' = EmptyFrame
-    /\ UNCHANGED <<attempt, changed, snapshot, sourceSnapshot,
-                    referenceSnapshot, sourceStatus, referenceStatus, readIndex,
-                    staged, consumerRows, consumerSnapshot, result,
-                    boundarySeen, firstPublished>>
+    /\ streamState' = "complete"
+    /\ frameRows' = stagedRows
+    /\ frameCount' = Len(stagedRows)
+    /\ frameSnapshot' = activeSnapshot
+    /\ UNCHANGED <<attempt, activeSnapshot, readIndex, cursorSourceId,
+                    cursorEdgeId, stagedRows, evidenceAdmission, sourceStatus,
+                    sourceSnapshot, referenceStatus, referenceSnapshot, wireRows,
+                    decodedRows, result, consumerRows, consumerEdges,
+                    consumerSnapshot, firstPublishedRows, boundaryObserved>>
 
 EncodeFrame ==
     /\ phase = "framed"
-    /\ stream = "complete"
-    /\ Admission
-    /\ frameRows = RowsForRun
-    /\ encodedFrame' = Frame(snapshot, sourceStatus, referenceStatus, frameRows)
+    /\ frameRows \in {StableRows, ChangedRows}
     /\ phase' = "encoded"
-    /\ UNCHANGED <<attempt, changed, snapshot, sourceSnapshot,
-                    referenceSnapshot, sourceStatus, referenceStatus,
-                    readIndex, staged, stream, frameRows, decodedFrame,
-                    consumerRows, consumerSnapshot, result, boundarySeen,
-                    firstPublished>>
+    /\ wireRows' = EncodeRows(frameRows)
+    /\ UNCHANGED <<attempt, activeSnapshot, readIndex, cursorSourceId,
+                    cursorEdgeId, stagedRows, evidenceAdmission, streamState,
+                    sourceStatus, sourceSnapshot, referenceStatus, referenceSnapshot,
+                    frameRows, decodedRows, frameCount, frameSnapshot, result,
+                    consumerRows, consumerEdges, consumerSnapshot, firstPublishedRows,
+                    boundaryObserved>>
 
 DecodeFrame ==
     /\ phase = "encoded"
-    /\ encodedFrame = Frame(snapshot, sourceStatus, referenceStatus, RowsForRun)
-    /\ decodedFrame' = encodedFrame
+    /\ wireRows = EncodeRows(frameRows)
     /\ phase' = "decoded"
-    /\ UNCHANGED <<attempt, changed, snapshot, sourceSnapshot,
-                    referenceSnapshot, sourceStatus, referenceStatus,
-                    readIndex, staged, stream, frameRows, encodedFrame,
-                    consumerRows, consumerSnapshot, result, boundarySeen,
-                    firstPublished>>
+    /\ decodedRows' = DecodeRows(wireRows)
+    /\ UNCHANGED <<attempt, activeSnapshot, readIndex, cursorSourceId,
+                    cursorEdgeId, stagedRows, evidenceAdmission, streamState,
+                    sourceStatus, sourceSnapshot, referenceStatus, referenceSnapshot,
+                    frameRows, wireRows, frameCount, frameSnapshot, result,
+                    consumerRows, consumerEdges, consumerSnapshot, firstPublishedRows,
+                    boundaryObserved>>
 
 ConsumeFrame ==
     /\ phase = "decoded"
-    /\ stream = "complete"
-    /\ encodedFrame = Frame(snapshot, sourceStatus, referenceStatus, RowsForRun)
-    /\ decodedFrame = encodedFrame
-    /\ Admission
+    /\ streamState = "complete"
+    /\ frameCount = Len(frameRows)
+    /\ frameSnapshot = activeSnapshot
+    /\ frameRows \in {StableRows, ChangedRows}
+    /\ wireRows = EncodeRows(frameRows)
+    /\ decodedRows = frameRows
+    /\ CompleteEvidence
+    /\ EvidenceSharesSnapshot
     /\ phase' = "published"
-    /\ consumerRows' = decodedFrame.rows
-    /\ consumerSnapshot' = decodedFrame.snapshot
     /\ result' = "complete"
-    /\ firstPublished' = IF firstPublished = <<>> THEN decodedFrame.rows ELSE firstPublished
-    /\ boundarySeen' = FALSE
-    /\ UNCHANGED <<attempt, changed, snapshot, sourceSnapshot,
-                    referenceSnapshot, sourceStatus, referenceStatus,
-                    readIndex, staged, stream, frameRows, encodedFrame, decodedFrame>>
+    /\ consumerRows' = decodedRows
+    /\ consumerEdges' = {RowEdge(decodedRows[index]) : index \in 1..Len(decodedRows)}
+    /\ consumerSnapshot' = frameSnapshot
+    /\ firstPublishedRows' = IF attempt = 1 THEN decodedRows ELSE firstPublishedRows
+    /\ UNCHANGED <<attempt, activeSnapshot, readIndex, cursorSourceId,
+                    cursorEdgeId, stagedRows, evidenceAdmission, streamState,
+                    sourceStatus, sourceSnapshot, referenceStatus, referenceSnapshot,
+                    frameRows, wireRows, decodedRows, frameCount, frameSnapshot,
+                    boundaryObserved>>
 
-ObserveConsumer ==
+
+ObserveConsumerBoundary ==
     /\ phase = "published"
     /\ result = "complete"
-    /\ ConsumerSources = Sources
-    /\ boundarySeen' = TRUE
-    /\ UNCHANGED <<phase, attempt, changed, snapshot, sourceSnapshot,
-                    referenceSnapshot, sourceStatus, referenceStatus,
-                    readIndex, staged, stream, frameRows, encodedFrame,
-                    decodedFrame, consumerRows, consumerSnapshot, result,
-                    firstPublished>>
+    /\ ~boundaryObserved
+    /\ VisibleSources = Sources
+    /\ Cardinality(VisibleSources) = 2
+    /\ boundaryObserved' = TRUE
+    /\ UNCHANGED <<phase, attempt, activeSnapshot, readIndex, cursorSourceId,
+                    cursorEdgeId, stagedRows, evidenceAdmission, streamState,
+                    sourceStatus, sourceSnapshot, referenceStatus, referenceSnapshot,
+                    frameRows, wireRows, decodedRows, frameCount, frameSnapshot, result,
+                    consumerRows, consumerEdges, consumerSnapshot, firstPublishedRows>>
+
+BreakStream ==
+    /\ phase = "reading"
+    /\ attempt = 2
+    /\ readIndex = 1
+    /\ stagedRows = Prefix(1)
+    /\ phase' = "failed"
+    /\ evidenceAdmission' = "accepted"
+    /\ streamState' = "broken"
+    /\ frameRows' = <<>>
+    /\ frameCount' = 0
+    /\ frameSnapshot' = "none"
+    /\ result' = "incomplete"
+    /\ consumerRows' = <<>>
+    /\ consumerEdges' = {}
+    /\ consumerSnapshot' = "none"
+    /\ firstPublishedRows' = firstPublishedRows
+    /\ UNCHANGED <<attempt, activeSnapshot, readIndex, cursorSourceId,
+                    cursorEdgeId, stagedRows, sourceStatus, sourceSnapshot,
+                    referenceStatus, referenceSnapshot, wireRows, decodedRows,
+                    boundaryObserved>>
 
 Terminal ==
-    /\ (phase = "failed" \/ (phase = "published" /\ boundarySeen))
+    /\ phase \in {"published", "failed"}
     /\ UNCHANGED vars
 
-Next == StartValid \/ StartIncompleteSource \/ StartIncompleteReference \/
-        StartMismatchedReference \/ StartAfterSuccess \/ StartRecovery \/
-        Admit \/ ReadNext \/ RejectUnordered \/ BreakStream \/ FinishStream \/
-        EncodeFrame \/ DecodeFrame \/ ConsumeFrame \/ ObserveConsumer \/ Terminal
+Next == BeginFirst \/ BeginPartialEvidence \/ BeginMismatchedEvidence \/ BeginIncompleteReferenceEvidence \/ BeginAfterSuccess \/ BeginRecovery \/ AdmitEvidence \/ ReadNext \/ RejectUnorderedRow \/ FrameCompleteStream \/ EncodeFrame \/ DecodeFrame \/ ConsumeFrame \/ ObserveConsumerBoundary \/ BreakStream \/ Terminal
 Spec == Init /\ [][Next]_vars
+
+BoundedRowSequence(sequence) ==
+    /\ Len(sequence) <= Len(StableRows)
+    /\ \A index \in 1..Len(sequence) : sequence[index] \in InputRowSet
 
 TypeOK ==
     /\ phase \in Phases
     /\ attempt \in 0..3
-    /\ changed \in BOOLEAN
-    /\ snapshot \in Snapshots
-    /\ sourceSnapshot \in Snapshots
+    /\ activeSnapshot \in Snapshots
+    /\ readIndex \in 0..Len(StableRows)
+    /\ cursorSourceId \in 0..2
+    /\ cursorEdgeId \in 0..2
+    /\ BoundedRowSequence(stagedRows)
+    /\ evidenceAdmission \in EvidenceAdmissionStates
+    /\ streamState \in StreamStates
+    /\ sourceStatus \in [Sources -> SourceOutcomes]
+    /\ sourceSnapshot \in [Sources -> Snapshots]
+    /\ referenceStatus \in ReferenceOutcomes
     /\ referenceSnapshot \in Snapshots
-    /\ sourceStatus \in Statuses
-    /\ referenceStatus \in Statuses
-    /\ readIndex \in 0..Len(ExpectedRows)
-    /\ Len(staged) <= Len(ExpectedRows)
-    /\ stream \in StreamStates
-    /\ Len(frameRows) <= Len(ExpectedRows)
-    /\ encodedFrame.snapshot \in Snapshots
-    /\ encodedFrame.sourceStatus \in Statuses
-    /\ encodedFrame.referenceStatus \in Statuses
-    /\ Len(encodedFrame.rows) <= Len(ExpectedRows)
-    /\ decodedFrame.snapshot \in Snapshots
-    /\ decodedFrame.sourceStatus \in Statuses
-    /\ decodedFrame.referenceStatus \in Statuses
-    /\ Len(decodedFrame.rows) <= Len(ExpectedRows)
-    /\ Len(consumerRows) <= Len(ExpectedRows)
-    /\ consumerSnapshot \in Snapshots
+    /\ BoundedRowSequence(frameRows)
+    /\ BoundedWireSequence(wireRows)
+    /\ BoundedRowSequence(decodedRows)
+    /\ frameCount \in 0..Len(StableRows)
+    /\ frameSnapshot \in Snapshots
     /\ result \in Results
-    /\ boundarySeen \in BOOLEAN
-    /\ Len(firstPublished) <= Len(ExpectedRows)
+    /\ consumerEdges \subseteq Edges \cup AlteredEdges
+    /\ consumerSnapshot \in Snapshots
+    /\ BoundedRowSequence(consumerRows)
+    /\ BoundedRowSequence(firstPublishedRows)
+    /\ boundaryObserved \in BOOLEAN
+
+StableCursorOrder ==
+    /\ CursorLexicographicSemantics
+    /\ readIndex = Len(stagedRows)
+    /\ (readIndex = 0 => cursorSourceId = 0 /\ cursorEdgeId = 0)
+    /\ (readIndex > 0 => CursorAtLastRow(stagedRows, cursorSourceId, cursorEdgeId))
+    /\ RecoveryPreservesReplayOrder
+
+CursorOrderPreservedAcrossPipeline ==
+    /\ CursorOrdered(StableRows)
+    /\ CursorOrdered(stagedRows)
+    /\ CursorOrdered(frameRows)
+    /\ CursorOrdered(firstPublishedRows)
+    /\ CursorOrdered(consumerRows)
+
+StatusesShareReadSnapshot ==
+    result = "complete" => EvidenceSharesSnapshot
+
+CompleteFrameIsCoherent ==
+    phase \in {"framed", "encoded", "decoded", "published"} =>
+        /\ streamState = "complete"
+        /\ frameRows = stagedRows
+        /\ CursorOrdered(frameRows)
+        /\ frameCount = Len(frameRows)
+        /\ frameSnapshot = activeSnapshot
 
 NoSuccessWithoutCompleteEvidence ==
     result = "complete" =>
         /\ phase = "published"
-        /\ Admission
-        /\ stream = "complete"
-        /\ frameRows = RowsForRun
-        /\ consumerRows = RowsForRun
-        /\ consumerSnapshot = snapshot
-
-NoPartialOrStalePublication ==
-    result # "complete" =>
-        /\ consumerRows = <<>>
-        /\ consumerSnapshot = "none"
-
-FailedAttemptPublishesNothing ==
-    phase = "failed" =>
-        /\ result = "incomplete"
-        /\ frameRows = <<>>
-        /\ encodedFrame = EmptyFrame
-        /\ decodedFrame = EmptyFrame
-        /\ consumerRows = <<>>
-        /\ consumerSnapshot = "none"
-
-ReferenceCompletenessRequired ==
-    referenceStatus # "complete" => result # "complete"
-
-NoIncompleteReferencePublication ==
-    referenceStatus # "complete" => result # "complete"
+        /\ streamState = "complete"
+        /\ frameRows \in {StableRows, ChangedRows}
+        /\ frameCount = Len(frameRows)
+        /\ ExpectedWireRows(frameRows, wireRows)
+        /\ wireRows = EncodeRows(frameRows)
+        /\ decodedRows = frameRows
+        /\ consumerRows = decodedRows
+        /\ consumerEdges = RowsEdges(decodedRows)
+        /\ consumerSnapshot = activeSnapshot
+        /\ SourceEvidenceComplete
 
 AdmissionMatchesEvidence ==
-    (stream = "open" \/ stream = "complete") => Admission
+    /\ (evidenceAdmission = "accepted" =>
+        CompleteEvidence /\ EvidenceSharesSnapshot)
+    /\ (evidenceAdmission = "rejected" =>
+        ~CompleteEvidence \/ ~EvidenceSharesSnapshot)
 
 NoReadsBeforeEvidenceAdmission ==
-    ~Admission =>
+    /\ (evidenceAdmission # "accepted" =>
         /\ readIndex = 0
-        /\ staged = <<>>
-        /\ stream # "open"
+        /\ stagedRows = <<>>
+        /\ streamState # "open")
+    /\ (evidenceAdmission = "rejected" =>
+        /\ phase = "failed"
         /\ frameRows = <<>>
-        /\ encodedFrame = EmptyFrame
-        /\ decodedFrame = EmptyFrame
+        /\ frameCount = 0
+        /\ frameSnapshot = "none"
+        /\ wireRows = <<>>
+        /\ decodedRows = <<>>)
+
+WireRoundtripPreservesEdgeFields ==
+    /\ (phase \in {"encoded", "decoded", "published"} =>
+        ExpectedWireRows(frameRows, wireRows))
+    /\ (phase \in {"decoded", "published"} => decodedRows = frameRows)
+    /\ (phase = "published" => consumerRows = decodedRows)
 
 NoReadOrFrameBeforeEvidenceAdmission ==
-    ~Admission =>
+    evidenceAdmission # "accepted" =>
         /\ readIndex = 0
-        /\ staged = <<>>
+        /\ stagedRows = <<>>
+        /\ streamState # "open"
         /\ frameRows = <<>>
-        /\ encodedFrame = EmptyFrame
-        /\ decodedFrame = EmptyFrame
-        /\ stream # "open"
+        /\ frameCount = 0
+        /\ frameSnapshot = "none"
+        /\ wireRows = <<>>
+        /\ decodedRows = <<>>
+
+PublicationUsesStreamRows ==
+    result = "complete" =>
+        /\ wireRows = EncodeRows(frameRows)
+        /\ decodedRows = frameRows
+        /\ consumerRows = decodedRows
+        /\ consumerEdges = RowsEdges(decodedRows)
+
+NoPartialOrStalePublication ==
+    /\ (result # "complete" =>
+        /\ consumerRows = <<>>
+        /\ consumerEdges = {}
+        /\ consumerSnapshot = "none")
+    /\ (result = "incomplete" =>
+        /\ phase = "failed"
+        /\ IF evidenceAdmission = "rejected"
+           THEN /\ streamState = "not-started"
+                /\ readIndex = 0
+                /\ stagedRows = <<>>
+                /\ frameRows = <<>>
+                /\ frameCount = 0
+                /\ frameSnapshot = "none"
+           ELSE /\ streamState = "broken"
+                /\ frameRows = <<>>
+                /\ frameCount = 0
+                /\ frameSnapshot = "none")
+
+NoIncompleteReferencePublication ==
+    /\ (result = "complete" => ReferenceEvidenceComplete)
+    /\ (referenceStatus # "complete" => result # "complete")
 
 RecoveryUsesCurrentReadEvidence ==
     attempt = 3 /\ result = "complete" =>
-        /\ consumerSnapshot = snapshot
-        /\ Admission
+        /\ activeSnapshot = "snapshot-3"
+        /\ frameSnapshot = activeSnapshot
+        /\ consumerSnapshot = activeSnapshot
+        /\ CompleteEvidence
+        /\ EvidenceSharesSnapshot
 
 RecoveryPublishesCurrentReadRows ==
     attempt = 3 /\ result = "complete" =>
-        /\ frameRows = RowsForRun
-        /\ consumerRows = RowsForRun
+        /\ frameRows = stagedRows
+        /\ wireRows = EncodeRows(frameRows)
+        /\ decodedRows = frameRows
+        /\ consumerRows = decodedRows
+        /\ consumerEdges = RowsEdges(decodedRows)
+        /\ frameSnapshot = activeSnapshot
+        /\ consumerSnapshot = activeSnapshot
 
 RecoveryPreservesChangedEdgeEvidence ==
-    attempt = 3 /\ result = "complete" =>
-        /\ consumerRows # firstPublished
-        /\ ConsumerEdges = ChangedEdges
+    attempt = 3 /\ result = "complete" /\ stagedRows # firstPublishedRows =>
+        /\ consumerRows = stagedRows
+        /\ consumerRows # firstPublishedRows
+        /\ consumerEdges = RowsEdges(stagedRows)
+        /\ consumerEdges # RowsEdges(firstPublishedRows)
+        /\ consumerSnapshot = activeSnapshot
 
-StableCursorAndEdgeSet ==
-    /\ (Len(staged) < 2 \/ RowsOrdered(staged))
-    /\ (phase \in {"framed", "encoded", "decoded", "published"} => frameRows = RowsForRun)
-    /\ (phase \in {"framed", "encoded", "decoded", "published"} => RowsOrdered(frameRows))
-    /\ (phase \in {"decoded", "published"} => RowsOrdered(decodedFrame.rows))
-    /\ (result = "complete" =>
-        EdgesSet(consumerRows) = IF changed THEN ChangedEdges ELSE CycleEdges)
-FrameWireRoundtripPreservesCycleAndMetadata ==
-    /\ (phase \in {"encoded", "decoded", "published"} =>
-        encodedFrame = Frame(snapshot, sourceStatus, referenceStatus, RowsForRun))
-    /\ (phase \in {"decoded", "published"} =>
-        /\ decodedFrame = encodedFrame
-        /\ decodedFrame.rows = RowsForRun
-        /\ decodedFrame.snapshot = snapshot
-        /\ decodedFrame.sourceStatus = sourceStatus
-        /\ decodedFrame.referenceStatus = referenceStatus
-        /\ RowsOrdered(decodedFrame.rows)
-        /\ EdgesSet(decodedFrame.rows) = IF changed THEN ChangedEdges ELSE CycleEdges
-        /\ {RowEdge(decodedFrame.rows[index]).source : index \in 1..Len(decodedFrame.rows)} = Sources)
-
-
-DistinctSourcesAtBoundary ==
-    result = "complete" /\ boundarySeen => ConsumerSources = Sources
+PublicationKeepsDistinctSources ==
+    result = "complete" =>
+        /\ VisibleSources = Sources
+        /\ VisibleProvenances = {"model", "reviewed-rule"}
+        /\ Cardinality(VisibleSources) = 2
+        /\ Cardinality(VisibleProvenances) = 2
 
 ReachedHappy ==
-    /\ phase = "published"
-    /\ decodedFrame = Frame(snapshot, sourceStatus, referenceStatus, ExpectedRows)
-    /\ result = "complete"
-    /\ boundarySeen
     /\ attempt = 1
-    /\ ~changed
-    /\ consumerRows = ExpectedRows
-    /\ ConsumerEdges = CycleEdges
-    /\ ConsumerSources = Sources
+    /\ phase = "published"
+    /\ evidenceAdmission = "accepted"
+    /\ result = "complete"
+    /\ frameRows = StableRows
+    /\ wireRows = EncodeRows(StableRows)
+    /\ decodedRows = StableRows
+    /\ consumerRows = StableRows
+    /\ consumerEdges = Edges
+    /\ consumerSnapshot = "snapshot-1"
 
 ReachedFailure ==
-    /\ phase = "failed"
-    /\ result = "incomplete"
     /\ attempt = 2
-    /\ stream = "broken"
-    /\ firstPublished = ExpectedRows
+    /\ phase = "failed"
+    /\ evidenceAdmission = "accepted"
+    /\ streamState = "broken"
+    /\ stagedRows = Prefix(1)
     /\ frameRows = <<>>
+    /\ frameCount = 0
     /\ consumerRows = <<>>
+    /\ consumerEdges = {}
     /\ consumerSnapshot = "none"
+    /\ result = "incomplete"
 
 ReachedEdge ==
-    /\ phase = "published"
-    /\ result = "complete"
-    /\ boundarySeen
     /\ attempt = 1
-    /\ ConsumerEdges = CycleEdges
-    /\ ConsumerSources = Sources
-    /\ Cardinality(ConsumerSources) = 3
+    /\ phase = "published"
+    /\ boundaryObserved
+    /\ wireRows = EncodeRows(StableRows)
+    /\ decodedRows = StableRows
+    /\ consumerRows = StableRows
+    /\ consumerEdges = Edges
 
 ReachedChangedEdgeRoundtrip ==
+    /\ attempt = 1
     /\ phase = "published"
-    /\ decodedFrame = Frame(snapshot, sourceStatus, referenceStatus, ChangedRows)
+    /\ evidenceAdmission = "accepted"
     /\ result = "complete"
-    /\ boundarySeen
-    /\ attempt = 3
-    /\ changed
-    /\ firstPublished = ExpectedRows
+    /\ boundaryObserved
+    /\ frameRows = ChangedRows
+    /\ ExpectedWireRows(ChangedRows, wireRows)
+    /\ wireRows = EncodeRows(ChangedRows)
+    /\ decodedRows = ChangedRows
     /\ consumerRows = ChangedRows
-    /\ ConsumerEdges = ChangedEdges
-    /\ ConsumerSources = Sources
-    /\ consumerSnapshot = snapshot
-    /\ snapshot = "snapshot-a"
+    /\ consumerEdges = AlteredEdges
+    /\ consumerEdges # Edges
+    /\ ConsumerRowsMatchPublishedEdges
+    /\ consumerSnapshot = activeSnapshot
+    /\ activeSnapshot = "snapshot-1"
+    /\ SourceEvidenceComplete
+    /\ ReferenceEvidenceComplete
+    /\ EvidenceSharesSnapshot
+    /\ VisibleSources = Sources
+    /\ VisibleProvenances = {"model", "reviewed-rule"}
+    /\ Cardinality(VisibleSources) = 2
+    /\ Cardinality(VisibleProvenances) = 2
 
-ReachedRecovery == ReachedChangedEdgeRoundtrip
+ReachedRecovery ==
+    /\ attempt = 3
+    /\ phase = "published"
+    /\ result = "complete"
+    /\ boundaryObserved
+    /\ firstPublishedRows = StableRows
+    /\ stagedRows = ChangedRows
+    /\ frameRows = stagedRows
+    /\ wireRows = EncodeRows(frameRows)
+    /\ decodedRows = frameRows
+    /\ frameRows # firstPublishedRows
+    /\ consumerRows = decodedRows
+    /\ consumerRows # firstPublishedRows
+    /\ consumerEdges = AlteredEdges
+    /\ consumerEdges # Edges
+    /\ consumerEdges # RowsEdges(firstPublishedRows)
+    /\ frameSnapshot = "snapshot-3"
+    /\ consumerSnapshot = "snapshot-3"
+    /\ CompleteEvidence
+    /\ EvidenceSharesSnapshot
 
 ReachedPartialEvidenceRejection ==
+    /\ attempt = 1
     /\ phase = "failed"
     /\ result = "incomplete"
-    /\ sourceStatus = "partial"
-    /\ stream = "not-started"
+    /\ evidenceAdmission = "rejected"
+    /\ streamState = "not-started"
     /\ readIndex = 0
-    /\ staged = <<>>
+    /\ stagedRows = <<>>
+    /\ frameRows = <<>>
+    /\ frameCount = 0
+    /\ frameSnapshot = "none"
+    /\ wireRows = <<>>
+    /\ decodedRows = <<>>
+    /\ \A source \in Sources : sourceStatus[source] = "partial"
     /\ consumerRows = <<>>
+    /\ consumerEdges = {}
 
 ReachedIncompleteReferenceEvidenceRejection ==
+    /\ attempt = 1
     /\ phase = "failed"
     /\ result = "incomplete"
-    /\ sourceStatus = "complete"
-    /\ referenceStatus # "complete"
-    /\ referenceSnapshot = snapshot
-    /\ stream = "not-started"
+    /\ evidenceAdmission = "rejected"
+    /\ streamState = "not-started"
     /\ readIndex = 0
+    /\ stagedRows = <<>>
+    /\ frameRows = <<>>
+    /\ frameCount = 0
+    /\ frameSnapshot = "none"
+    /\ wireRows = <<>>
+    /\ decodedRows = <<>>
+    /\ \A source \in Sources : sourceStatus[source] = "complete"
+    /\ referenceStatus # "complete"
+    /\ referenceSnapshot = activeSnapshot
     /\ consumerRows = <<>>
+    /\ consumerEdges = {}
 
 ReachedPartialReferenceEvidenceRejection ==
-    ReachedIncompleteReferenceEvidenceRejection /\ referenceStatus = "partial"
+    /\ attempt = 1
+    /\ phase = "failed"
+    /\ result = "incomplete"
+    /\ evidenceAdmission = "rejected"
+    /\ streamState = "not-started"
+    /\ readIndex = 0
+    /\ stagedRows = <<>>
+    /\ frameRows = <<>>
+    /\ frameCount = 0
+    /\ frameSnapshot = "none"
+    /\ wireRows = <<>>
+    /\ decodedRows = <<>>
+    /\ \A source \in Sources : sourceStatus[source] = "complete"
+    /\ referenceStatus = "partial"
+    /\ referenceSnapshot = activeSnapshot
+    /\ consumerRows = <<>>
+    /\ consumerEdges = {}
 
 ReachedMismatchedEvidenceRejection ==
+    /\ attempt = 1
     /\ phase = "failed"
+    /\ evidenceAdmission = "rejected"
     /\ result = "incomplete"
-    /\ sourceStatus = "complete"
-    /\ referenceStatus = "complete"
-    /\ sourceSnapshot # referenceSnapshot
-    /\ stream = "not-started"
+    /\ streamState = "not-started"
     /\ readIndex = 0
+    /\ stagedRows = <<>>
+    /\ frameRows = <<>>
+    /\ frameCount = 0
+    /\ frameSnapshot = "none"
+    /\ wireRows = <<>>
+    /\ decodedRows = <<>>
+    /\ activeSnapshot = "snapshot-1"
+    /\ \A source \in Sources : sourceStatus[source] = "complete"
+    /\ referenceStatus = "complete"
+    /\ referenceSnapshot = "snapshot-2"
     /\ consumerRows = <<>>
+    /\ consumerEdges = {}
 
 ReachedUnorderedRejection ==
-    /\ phase = "failed"
-    /\ result = "incomplete"
-    /\ stream = "broken"
-    /\ readIndex = 1
-    /\ staged = Prefix(ExpectedRows, 1)
-    /\ ~CursorLess(RowCursor(staged[1]), RowCursor(RejectedDescendingRow))
-    /\ consumerRows = <<>>
-
-ReachedSourceCursorReset ==
-    /\ ReachedHappy
-    /\ RowCursor(consumerRows[1]) = Cursor(10, 2)
-    /\ RowCursor(consumerRows[2]) = Cursor(11, 1)
-
-ReachedDescendingSourceRejection ==
-    /\ phase = "failed"
-    /\ result = "incomplete"
     /\ attempt = 1
-    /\ stream = "broken"
-    /\ readIndex = 2
-    /\ staged = Prefix(ExpectedRows, 2)
-    /\ RowCursor(staged[2]) = Cursor(11, 1)
-    /\ RowCursor(RejectedDescendingSourceRow) = Cursor(10, 9)
-    /\ encodedFrame = EmptyFrame
-    /\ decodedFrame = EmptyFrame
+    /\ phase = "failed"
+    /\ evidenceAdmission = "accepted"
+    /\ result = "incomplete"
+    /\ streamState = "broken"
+    /\ readIndex = 1
+    /\ stagedRows = <<Row(CursorB, EdgeB)>>
+    /\ ~CursorAfterCurrent(RowCursor(StableRows[1]))
     /\ consumerRows = <<>>
-
-NotReachedSourceCursorReset == ~ReachedSourceCursorReset
-NotReachedDescendingSourceRejection == ~ReachedDescendingSourceRejection
+    /\ consumerEdges = {}
 
 NotReachedHappy == ~ReachedHappy
 NotReachedFailure == ~ReachedFailure
@@ -522,6 +688,4 @@ NotReachedPartialReferenceEvidenceRejection == ~ReachedPartialReferenceEvidenceR
 NotReachedMismatchedEvidenceRejection == ~ReachedMismatchedEvidenceRejection
 NotReachedUnorderedRejection == ~ReachedUnorderedRejection
 NotReachedChangedEdgeRoundtrip == ~ReachedChangedEdgeRoundtrip
-
 ====
-

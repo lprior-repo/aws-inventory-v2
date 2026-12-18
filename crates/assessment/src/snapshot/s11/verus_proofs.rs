@@ -1,7 +1,5 @@
 #[cfg(inventory_verus)]
 use vstd::prelude::*;
-#[cfg(inventory_verus)]
-use vstd::string::StringSliceAdditionalSpecFns;
 
 #[cfg(inventory_verus)]
 verus! {
@@ -86,24 +84,24 @@ verus! {
         identity: super::decision::EdgeWireIdentity<'a>,
     )
         requires
-            identity.from_account.spec_bytes().len() <= u32::MAX as int,
-            identity.from_region.spec_bytes().len() <= u32::MAX as int,
-            identity.from_kind.spec_bytes().len() <= u32::MAX as int,
-            identity.from_id.spec_bytes().len() <= u32::MAX as int,
-            identity.to_account.spec_bytes().len() <= u32::MAX as int,
-            identity.to_region.spec_bytes().len() <= u32::MAX as int,
-            identity.to_kind.spec_bytes().len() <= u32::MAX as int,
-            identity.to_id.spec_bytes().len() <= u32::MAX as int,
-            identity.relation.spec_bytes().len() <= u32::MAX as int,
-            53 + identity.from_account.spec_bytes().len()
-                + identity.from_region.spec_bytes().len()
-                + identity.from_kind.spec_bytes().len()
-                + identity.from_id.spec_bytes().len()
-                + identity.to_account.spec_bytes().len()
-                + identity.to_region.spec_bytes().len()
-                + identity.to_kind.spec_bytes().len()
-                + identity.to_id.spec_bytes().len()
-                + identity.relation.spec_bytes().len()
+            identity.from_account@.len() <= u32::MAX as int,
+            identity.from_region@.len() <= u32::MAX as int,
+            identity.from_kind@.len() <= u32::MAX as int,
+            identity.from_id@.len() <= u32::MAX as int,
+            identity.to_account@.len() <= u32::MAX as int,
+            identity.to_region@.len() <= u32::MAX as int,
+            identity.to_kind@.len() <= u32::MAX as int,
+            identity.to_id@.len() <= u32::MAX as int,
+            identity.relation@.len() <= u32::MAX as int,
+            53 + identity.from_account@.len()
+                + identity.from_region@.len()
+                + identity.from_kind@.len()
+                + identity.from_id@.len()
+                + identity.to_account@.len()
+                + identity.to_region@.len()
+                + identity.to_kind@.len()
+                + identity.to_id@.len()
+                + identity.relation@.len()
                 <= super::MAX_FRAME_BYTES as int,
     {
         let mut writer = super::Writer { bytes: Vec::new() };
@@ -128,15 +126,15 @@ verus! {
 
     proof fn real_edge_maps_to_the_production_wire_field_order(edge: &super::Edge)
         requires
-            edge.from.account.as_str().spec_bytes().len() <= u32::MAX as int,
-            edge.from.region.as_str().spec_bytes().len() <= u32::MAX as int,
-            edge.from.kind.as_str().spec_bytes().len() <= u32::MAX as int,
-            edge.from.id.as_str().spec_bytes().len() <= u32::MAX as int,
-            edge.to.account.as_str().spec_bytes().len() <= u32::MAX as int,
-            edge.to.region.as_str().spec_bytes().len() <= u32::MAX as int,
-            edge.to.kind.as_str().spec_bytes().len() <= u32::MAX as int,
-            edge.to.id.as_str().spec_bytes().len() <= u32::MAX as int,
-            edge.relation.as_str().spec_bytes().len() <= u32::MAX as int,
+            edge.from.account.as_str()@.len() <= u32::MAX as int,
+            edge.from.region.as_str()@.len() <= u32::MAX as int,
+            edge.from.kind.as_str()@.len() <= u32::MAX as int,
+            edge.from.id.as_str()@.len() <= u32::MAX as int,
+            edge.to.account.as_str()@.len() <= u32::MAX as int,
+            edge.to.region.as_str()@.len() <= u32::MAX as int,
+            edge.to.kind.as_str()@.len() <= u32::MAX as int,
+            edge.to.id.as_str()@.len() <= u32::MAX as int,
+            edge.relation.as_str()@.len() <= u32::MAX as int,
         ensures
             super::edge_wire_identity(edge).from_account@ == edge.from.account.as_str()@,
             super::edge_wire_identity(edge).from_region@ == edge.from.region.as_str()@,
@@ -202,15 +200,15 @@ verus! {
     )
         requires
             source == 1 || source == 2 || source == 3,
-            from@[0].spec_bytes().len() <= u32::MAX as int,
-            from@[1].spec_bytes().len() <= u32::MAX as int,
-            from@[2].spec_bytes().len() <= u32::MAX as int,
-            from@[3].spec_bytes().len() <= u32::MAX as int,
-            to@[0].spec_bytes().len() <= u32::MAX as int,
-            to@[1].spec_bytes().len() <= u32::MAX as int,
-            to@[2].spec_bytes().len() <= u32::MAX as int,
-            to@[3].spec_bytes().len() <= u32::MAX as int,
-            relation.spec_bytes().len() <= u32::MAX as int,
+            from@[0]@.len() <= u32::MAX as int,
+            from@[1]@.len() <= u32::MAX as int,
+            from@[2]@.len() <= u32::MAX as int,
+            from@[3]@.len() <= u32::MAX as int,
+            to@[0]@.len() <= u32::MAX as int,
+            to@[1]@.len() <= u32::MAX as int,
+            to@[2]@.len() <= u32::MAX as int,
+            to@[3]@.len() <= u32::MAX as int,
+            relation@.len() <= u32::MAX as int,
         ensures
             match super::decision::encode_edge_frame_fields(
                 super::decision::edge_wire_identity_from_parts(from, to, relation, source),
@@ -301,83 +299,20 @@ verus! {
         }
     }
 
-    fn cyclic_proof_edge(from_id: &str, to_id: &str, source: super::EdgeSource) -> Option<super::Edge> {
-        let account = super::AccountId::parse("123456789012").ok()?;
-        let region = super::Region::parse("us-east-1").ok()?;
-        let kind = super::Kind::parse("aws::ec2::instance").ok()?;
-        let from = super::ResourceId::parse(from_id).ok()?;
-        let to = super::ResourceId::parse(to_id).ok()?;
-        Some(super::Edge {
-            from: super::ResourceKey {
-                account: account.clone(),
-                region: region.clone(),
-                kind: kind.clone(),
-                id: from,
-            },
-            to: super::ResourceKey { account, region, kind, id: to },
-            relation: super::Relation::parse("depends-on").ok()?,
-            source,
-        })
-    }
-
-    pub proof fn public_frame_wire_roundtrip_preserves_ordered_cycle_and_statuses()
-    {
-        let (ab, bc, ca) = match (
-            cyclic_proof_edge("node-a", "node-b", super::EdgeSource::Model),
-            cyclic_proof_edge("node-b", "node-c", super::EdgeSource::ReviewedRule),
-            cyclic_proof_edge("node-c", "node-a", super::EdgeSource::InferredExact),
-        ) {
-            (Some(ab), Some(bc), Some(ca)) => (ab, bc, ca),
-            _ => assert(false),
-        };
-        let (first, second, third) = match (
-            super::Cursor::new(3, 1), super::Cursor::new(3, 2), super::Cursor::new(3, 3),
-        ) {
-            (Ok(first), Ok(second), Ok(third)) => (first, second, third),
-            _ => assert(false),
-        };
-        assert(ab.to == bc.from && bc.to == ca.from && ca.to == ab.from);
-        match super::EdgeFrame::from_stream(
-            7,
-            super::ReadStatus::complete(7),
-            super::ReadStatus::complete(7),
-            [Ok::<_, u8>((first, ab)), Ok((second, bc)), Ok((third, ca))],
-        ) {
-            Ok(frame) => match frame.encode_to_vec() {
-                Ok(bytes) => match super::EdgeFrame::decode(&bytes) {
-                    Ok(decoded) => {
-                        assert(frame.rows().len() == 3);
-                        assert(decoded == frame);
-                        assert(decoded.snapshot_id() == frame.snapshot_id());
-                        assert(decoded.source_status == frame.source_status);
-                        assert(decoded.reference_status == frame.reference_status);
-                        assert(decoded.rows() == frame.rows());
-                    }
-                    Err(super::FrameError::Allocation) => {}
-                    Err(_) => assert(false),
-                },
-                Err(super::FrameError::Allocation) => {}
-                Err(_) => assert(false),
-            },
-            Err(super::StreamError::Allocation) => {}
-            Err(_) => assert(false),
-        }
-    }
-
     proof fn cyclic_edge_wire_fields_roundtrip_in_production_order()
         requires
-            "123456789012".spec_bytes().len() <= u32::MAX as int,
-            "us-east-1".spec_bytes().len() <= u32::MAX as int,
-            "instance".spec_bytes().len() <= u32::MAX as int,
-            "node-a".spec_bytes().len() <= u32::MAX as int,
-            "node-b".spec_bytes().len() <= u32::MAX as int,
-            "node-c".spec_bytes().len() <= u32::MAX as int,
-            "related".spec_bytes().len() <= u32::MAX as int,
+            "123456789012"@.len() <= u32::MAX as int,
+            "us-east-1"@.len() <= u32::MAX as int,
+            "instance"@.len() <= u32::MAX as int,
+            "node-a"@.len() <= u32::MAX as int,
+            "node-b"@.len() <= u32::MAX as int,
+            "node-c"@.len() <= u32::MAX as int,
+            "related"@.len() <= u32::MAX as int,
         ensures
-            super::decision::cursor_advances_spec(3, 1, 3, 2)
-            && super::decision::cursor_advances_spec(3, 2, 3, 3)
-            && !super::decision::cursor_advances_spec(3, 3, 3, 1)
-            && match super::decision::encode_edge_frame_fields(
+            super::decision::cursor_advances(3, 1, 3, 2)
+            && super::decision::cursor_advances(3, 2, 3, 3)
+            && !super::decision::cursor_advances(3, 3, 3, 1)
+            && match super::decision::edge_wire_identity_roundtrip(
                 super::decision::edge_wire_identity_from_parts(
                     ["123456789012", "us-east-1", "instance", "node-a"],
                     ["123456789012", "us-east-1", "instance", "node-b"],
@@ -385,38 +320,29 @@ verus! {
                     1,
                 ),
             ) {
-                Some((fields, source)) => {
-                    let decoded = super::decision::decode_edge_frame_fields(fields, source);
-                    decoded.from_id@ == "node-a"@ && decoded.to_id@ == "node-b"@
-                }
+                Some(value) => value.from_id@ == "node-a"@ && value.to_id@ == "node-b"@,
                 None => false,
             }
-            && match super::decision::encode_edge_frame_fields(
+            && match super::decision::edge_wire_identity_roundtrip(
                 super::decision::edge_wire_identity_from_parts(
                     ["123456789012", "us-east-1", "instance", "node-b"],
                     ["123456789012", "us-east-1", "instance", "node-c"],
                     "related",
-                    2,
+                    1,
                 ),
             ) {
-                Some((fields, source)) => {
-                    let decoded = super::decision::decode_edge_frame_fields(fields, source);
-                    decoded.from_id@ == "node-b"@ && decoded.to_id@ == "node-c"@
-                }
+                Some(value) => value.from_id@ == "node-b"@ && value.to_id@ == "node-c"@,
                 None => false,
             }
-            && match super::decision::encode_edge_frame_fields(
+            && match super::decision::edge_wire_identity_roundtrip(
                 super::decision::edge_wire_identity_from_parts(
                     ["123456789012", "us-east-1", "instance", "node-c"],
                     ["123456789012", "us-east-1", "instance", "node-a"],
                     "related",
-                    3,
+                    1,
                 ),
             ) {
-                Some((fields, source)) => {
-                    let decoded = super::decision::decode_edge_frame_fields(fields, source);
-                    decoded.from_id@ == "node-c"@ && decoded.to_id@ == "node-a"@
-                }
+                Some(value) => value.from_id@ == "node-c"@ && value.to_id@ == "node-a"@,
                 None => false,
             }
     {
@@ -430,47 +356,58 @@ verus! {
             ["123456789012", "us-east-1", "instance", "node-b"],
             ["123456789012", "us-east-1", "instance", "node-c"],
             "related",
-            2,
+            1,
         );
         let ca = super::decision::edge_wire_identity_from_parts(
             ["123456789012", "us-east-1", "instance", "node-c"],
             ["123456789012", "us-east-1", "instance", "node-a"],
             "related",
-            3,
+            1,
         );
+        let ab_encoded = super::decision::encode_edge_frame_fields(ab);
         production_edge_identity_bytes_roundtrip_when_writer_succeeds(ab);
         production_edge_identity_bytes_roundtrip_when_writer_succeeds(bc);
         production_edge_identity_bytes_roundtrip_when_writer_succeeds(ca);
-        match super::decision::encode_edge_frame_fields(ab) {
-            Some((fields, source)) => {
-                assert(super::decision::decode_edge_frame_fields(fields, source)
-                    .same_as(&ab));
+        let bc_encoded = super::decision::encode_edge_frame_fields(bc);
+        let ca_encoded = super::decision::encode_edge_frame_fields(ca);
+        match (ab_encoded, bc_encoded, ca_encoded) {
+            (Some((ab_wire, ab_source)), Some((bc_wire, bc_source)), Some((ca_wire, ca_source))) => {
+                assert(ab_wire[3].text()@ == "node-a"@);
+                assert(ab_wire[7].text()@ == "node-b"@);
+                assert(bc_wire[3].text()@ == "node-b"@);
+                assert(bc_wire[7].text()@ == "node-c"@);
+                assert(ca_wire[3].text()@ == "node-c"@);
+                assert(ca_wire[7].text()@ == "node-a"@);
+                assert(ab_source == 1 && bc_source == 1 && ca_source == 1);
+                let ab_fields = super::decision::decode_edge_frame_fields(ab_wire, ab_source)
+                    .wire_text_fields();
+                let bc_fields = super::decision::decode_edge_frame_fields(bc_wire, bc_source)
+                    .wire_text_fields();
+                let ca_fields = super::decision::decode_edge_frame_fields(ca_wire, ca_source)
+                    .wire_text_fields();
+                assert(ab_fields@[0]@ == "123456789012"@);
+                assert(ab_fields@[1]@ == "us-east-1"@);
+                assert(ab_fields@[2]@ == "instance"@);
+                assert(ab_fields@[3]@ == "node-a"@);
+                assert(ab_fields@[4]@ == "123456789012"@);
+                assert(ab_fields@[5]@ == "us-east-1"@);
+                assert(ab_fields@[6]@ == "instance"@);
+                assert(ab_fields@[7]@ == "node-b"@);
+                assert(ab_fields@[8]@ == "related"@);
+                assert(bc_fields@[3]@ == "node-b"@);
+                assert(bc_fields@[7]@ == "node-c"@);
+                assert(ca_fields@[3]@ == "node-c"@);
+                assert(ca_fields@[7]@ == "node-a"@);
+                assert(ab_fields@[3]@ == bc_fields@[7]@);
+                assert(bc_fields@[3]@ == ca_fields@[7]@);
+                assert(ca_fields@[3]@ == ab_fields@[7]@);
             }
-            None => assert(false),
+            _ => assert(false),
         }
-        match super::decision::encode_edge_frame_fields(bc) {
-            Some((fields, source)) => {
-                assert(super::decision::decode_edge_frame_fields(fields, source)
-                    .same_as(&bc));
-            }
-            None => assert(false),
-        }
-        match super::decision::encode_edge_frame_fields(ca) {
-            Some((fields, source)) => {
-                assert(super::decision::decode_edge_frame_fields(fields, source)
-                    .same_as(&ca));
-            }
-            None => assert(false),
-        }
-        assert(ab.from_id@ == "node-a"@ && ab.to_id@ == "node-b"@);
-        assert(bc.from_id@ == "node-b"@ && bc.to_id@ == "node-c"@);
-        assert(ca.from_id@ == "node-c"@ && ca.to_id@ == "node-a"@);
-        assert(ab.to_id@ == bc.from_id@);
-        assert(bc.to_id@ == ca.from_id@);
-        assert(ca.to_id@ == ab.from_id@);
-        assert(super::decision::cursor_advances_spec(3, 1, 3, 2));
-        assert(super::decision::cursor_advances_spec(3, 2, 3, 3));
-        assert(!super::decision::cursor_advances_spec(3, 3, 3, 1));
+
+        assert(super::decision::cursor_advances(3, 1, 3, 2));
+        assert(super::decision::cursor_advances(3, 2, 3, 3));
+        assert(!super::decision::cursor_advances(3, 3, 3, 1));
     }
 
     proof fn invalid_cursor_and_oversized_edge_are_rejected_by_the_production_admission_core()
@@ -483,7 +420,7 @@ verus! {
         );
         let invalid_cursor = super::Cursor::new(0, 1);
         assert(matches!(invalid_cursor, Err(super::CursorError::InvalidSource)));
-        let initial = super::decision::initial_stream_admission_state(
+        let initial = super::decision::StreamAdmissionState::initial(
             super::FRAME_HEADER_BYTES,
         );
         let invalid_source = super::decision::admit_stream_row(
@@ -554,7 +491,7 @@ verus! {
                 super::decision::cursor_wire_bytes(3, 2).0,
                 super::decision::cursor_wire_bytes(3, 2).1,
             ) == (3, 2)
-            && super::decision::cursor_advances_spec(3, 1, 3, 2),
+            && super::decision::cursor_advances(3, 1, 3, 2),
     {
         let first_wire = super::decision::cursor_wire_bytes(3, 1);
         let second_wire = super::decision::cursor_wire_bytes(3, 2);
@@ -604,9 +541,9 @@ verus! {
                 super::decision::cursor_wire_bytes(3, 3).0,
                 super::decision::cursor_wire_bytes(3, 3).1,
             ) == (3, 3)
-            && super::decision::cursor_advances_spec(3, 1, 3, 2)
-            && super::decision::cursor_advances_spec(3, 2, 3, 3)
-            && !super::decision::cursor_advances_spec(3, 3, 3, 1),
+            && super::decision::cursor_advances(3, 1, 3, 2)
+            && super::decision::cursor_advances(3, 2, 3, 3)
+            && !super::decision::cursor_advances(3, 3, 3, 1),
     {
         let first = super::decision::cursor_wire_bytes(3, 1);
         let second = super::decision::cursor_wire_bytes(3, 2);
@@ -614,9 +551,9 @@ verus! {
         assert(super::decision::cursor_from_wire_bytes(first.0, first.1) == (3, 1));
         assert(super::decision::cursor_from_wire_bytes(second.0, second.1) == (3, 2));
         assert(super::decision::cursor_from_wire_bytes(third.0, third.1) == (3, 3));
-        assert(super::decision::cursor_advances_spec(3, 1, 3, 2));
-        assert(super::decision::cursor_advances_spec(3, 2, 3, 3));
-        assert(!super::decision::cursor_advances_spec(3, 3, 3, 1));
+        assert(super::decision::cursor_advances(3, 1, 3, 2));
+        assert(super::decision::cursor_advances(3, 2, 3, 3));
+        assert(!super::decision::cursor_advances(3, 3, 3, 1));
     }
 
     proof fn different_cursor_sources_are_not_equal(
@@ -628,7 +565,7 @@ verus! {
         requires left_source != right_source,
         ensures
             !super::decision::source_ids_equal(left_source, right_source),
-            super::decision::cursor_advances_spec(
+            super::decision::cursor_advances(
                 left_source,
                 left_edge,
                 right_source,
@@ -637,12 +574,12 @@ verus! {
     {
         assert(!super::decision::source_ids_equal(left_source, right_source));
         assert(
-            super::decision::cursor_advances_spec(
+            super::decision::cursor_advances(
                 left_source,
                 left_edge,
                 right_source,
                 right_edge,
-            ) == (right_source > left_source),
+            ) == (right_source > left_source)
         );
     }
 

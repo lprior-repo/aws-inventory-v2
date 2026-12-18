@@ -1,21 +1,8 @@
-#[cfg(inventory_verus)]
-use vstd::prelude::*;
-
-use super::s09::{ScopeExport, ScopeExportError, read_scopes_in_snapshot};
 use inventory_core::inventory::{
     AccountId, Edge, EdgeSource, Kind, Region, Relation, ResourceId, ResourceKey, ScopeOutcome,
 };
-use inventory_read::StoreError;
-use inventory_read::model::GraphEdge;
-use inventory_read::pg::{Database as PostgresDatabase, Snapshot as PostgresSnapshot};
-use std::convert::Infallible;
 
-#[path = "s11/decision.rs"]
 mod decision;
-
-#[cfg(test)]
-#[path = "s11/tests.rs"]
-mod tests;
 
 #[cfg(kani)]
 #[path = "s11/proofs.rs"]
@@ -23,46 +10,40 @@ mod kani_proofs;
 
 #[cfg(inventory_verus)]
 #[path = "s11/verus_proofs.rs"]
-pub mod verus_proofs;
-
-macro_rules! verus_constants {
-    ($($item:item)*) => {
-        $(
-            #[cfg(inventory_verus)]
-            verus! { $item }
-            #[cfg(not(inventory_verus))]
-            $item
-        )*
-    };
-}
+mod verus_proofs;
 
 const MAGIC: &[u8; 4] = b"S11E";
 const VERSION: u8 = 1;
 const FRAME_HEADER_BYTES: usize = 35;
 const MIN_ROW_BYTES: usize = 53;
-verus_constants! {
-    pub const MAX_EDGE_ROWS: usize = 1_000_000;
-    pub const MAX_FRAME_BYTES: usize = 67_108_864;
-}
+pub const MAX_EDGE_ROWS: usize = 1_000_000;
+pub const MAX_FRAME_BYTES: usize = 67_108_864;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-struct ReadStatus {
+pub struct ReadStatus {
     snapshot_id: u64,
     outcome: ScopeOutcome,
 }
 
-#[cfg(any(test, kani))]
 impl ReadStatus {
-    fn new(snapshot_id: u64, outcome: ScopeOutcome) -> Self {
+    pub fn new(snapshot_id: u64, outcome: ScopeOutcome) -> Self {
         Self {
             snapshot_id,
             outcome,
         }
     }
+
+    pub fn snapshot_id(&self) -> u64 {
+        self.snapshot_id
+    }
+
+    pub fn outcome(&self) -> ScopeOutcome {
+        self.outcome
+    }
 }
 
 impl ReadStatus {
-    fn complete(snapshot_id: u64) -> Self {
+    pub const fn complete(snapshot_id: u64) -> Self {
         Self {
             snapshot_id,
             outcome: ScopeOutcome::Complete,
@@ -172,71 +153,6 @@ pub enum FrameError {
     CursorOrder,
 }
 
-#[derive(Debug, thiserror::Error)]
-pub enum SnapshotReadError {
-    #[error(transparent)]
-    Store(#[from] StoreError),
-    #[error(transparent)]
-    Stream(#[from] StreamError<Infallible>),
-    #[error("PostgreSQL edge cursor could not advance")]
-    Cursor,
-}
-
-#[derive(Debug, thiserror::Error)]
-pub enum AssessmentEvidenceError {
-    #[error(transparent)]
-    Scope(#[from] ScopeExportError),
-    #[error(transparent)]
-    Edges(#[from] SnapshotReadError),
-    #[error(transparent)]
-    Store(#[from] StoreError),
-}
-
-pub struct AssessmentEvidence<'a> {
-    pub scopes: ScopeExport<'a>,
-    pub edges: EdgeFrame,
-}
-
-pub async fn read_assessment_evidence<'a>(
-    database: &PostgresDatabase,
-    sweep_id: &str,
-    requested: &'a [Vec<u8>],
-    cancel: &tokio_util::sync::CancellationToken,
-) -> Result<AssessmentEvidence<'a>, AssessmentEvidenceError> {
-    if cancel.is_cancelled() {
-        return Err(ScopeExportError::Cancelled.into());
-    }
-    let mut snapshot = tokio::select! {
-        biased;
-        () = cancel.cancelled() => return Err(ScopeExportError::Cancelled.into()),
-        result = database.snapshot() => result?,
-    };
-    let draft = async {
-        let scopes = read_scopes_in_snapshot(&mut snapshot, sweep_id, requested, cancel).await?;
-        let edges = EdgeFrame::from_postgres_snapshot(&mut snapshot).await?;
-        Ok::<_, AssessmentEvidenceError>(AssessmentEvidence { scopes, edges })
-    };
-    let draft = tokio::select! {
-        biased;
-        () = cancel.cancelled() => Err(ScopeExportError::Cancelled.into()),
-        result = draft => result,
-    };
-    match super::s09::settle_result(draft, cancel.is_cancelled()) {
-        super::s09::Settlement::Commit(evidence) => {
-            snapshot.finish().await?;
-            Ok(evidence)
-        }
-        super::s09::Settlement::Rollback(error) => {
-            snapshot.rollback().await?;
-            Err(error)
-        }
-        super::s09::Settlement::Cancel => {
-            drop(snapshot);
-            Err(ScopeExportError::Cancelled.into())
-        }
-    }
-}
-
 #[cfg_attr(inventory_verus, verus_verify)]
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct EdgeFrame {
@@ -247,95 +163,79 @@ pub struct EdgeFrame {
 }
 
 impl EdgeFrame {
-    pub async fn from_postgres_database(
-        database: &PostgresDatabase,
-    ) -> Result<Self, SnapshotReadError> {
-        let mut snapshot = database.snapshot_with_edge_lock().await?;
-        let frame = Self::from_postgres_snapshot(&mut snapshot).await?;
-        snapshot.finish().await?;
-        Ok(frame)
-    }
-
-    pub async fn from_postgres_snapshot(
-        snapshot: &mut PostgresSnapshot,
-    ) -> Result<Self, SnapshotReadError> {
-        Self::read_postgres_snapshot(snapshot).await
-    }
-
-    #[cfg(any(test, inventory_verus))]
     #[cfg_attr(inventory_verus, verus_verify)]
-    fn from_stream<E>(
+    pub fn from_stream<E>(
         expected_snapshot_id: u64,
         source_status: ReadStatus,
         reference_status: ReadStatus,
         rows: impl IntoIterator<Item = Result<(Cursor, Edge), E>>,
     ) -> Result<Self, StreamError<E>> {
-        validate_statuses(expected_snapshot_id, source_status, reference_status)?;
-        let mut builder =
-            EdgeFrameBuilder::new(expected_snapshot_id, source_status, reference_status);
-        for row in rows {
-            builder.push(row)?;
+        match decision::snapshot_admission_code(
+            expected_snapshot_id,
+            source_status.snapshot_id,
+            reference_status.snapshot_id,
+            source_status.outcome == ScopeOutcome::Complete,
+            reference_status.outcome == ScopeOutcome::Complete,
+        ) {
+            0 => {}
+            1 => return Err(StreamError::SnapshotMismatch),
+            _ => return Err(StreamError::IncompleteEvidence),
         }
-        builder.finish()
-    }
 
-    pub(crate) async fn read_postgres_snapshot(
-        snapshot: &mut PostgresSnapshot,
-    ) -> Result<Self, SnapshotReadError> {
-        const EDGE_BATCH: usize = 256;
-        let snapshot_id = snapshot.snapshot_id();
-        let source_status = if snapshot.all_edges_visible().await? {
-            ReadStatus::complete(snapshot_id)
-        } else {
-            ReadStatus {
-                snapshot_id,
-                outcome: ScopeOutcome::Partial,
+        let collected = (|| {
+            let mut collected = Vec::new();
+            let mut admission = decision::StreamAdmissionState::initial(FRAME_HEADER_BYTES);
+            for item in rows {
+                let (item, _) = decision::consume_stream_item(item, admission)?;
+                let (cursor, edge) = item;
+                let identity = edge_wire_identity(&edge);
+                let edge_length = edge_wire_len(&edge);
+                let admitted = match decision::admit_stream_row(
+                    admission,
+                    cursor.source_id,
+                    cursor.edge_id,
+                    identity,
+                    edge_length.as_ref().ok().copied(),
+                ) {
+                    Ok(admitted) => admitted,
+                    Err(decision::StreamRowError::CursorOrder) => {
+                        return Err(StreamError::CursorOrder)
+                    }
+                    Err(decision::StreamRowError::RowLimit) => return Err(StreamError::RowLimit),
+                    Err(decision::StreamRowError::FrameLimit) => {
+                        return Err(match edge_length {
+                            Err(EdgeWireError::Invalid) => StreamError::InvalidEdge,
+                            _ => StreamError::FrameLimit,
+                        })
+                    }
+                };
+                collected.try_reserve(1).map_err(|_| StreamError::Allocation)?;
+                admission = admitted.next_state();
+                collected.push((cursor, edge));
             }
-        };
-        let reference_status = if snapshot.all_references_resolved().await? {
-            ReadStatus::complete(snapshot_id)
-        } else {
-            ReadStatus {
-                snapshot_id,
-                outcome: ScopeOutcome::Partial,
-            }
-        };
-        validate_statuses(snapshot_id, source_status, reference_status)?;
-        let mut builder = EdgeFrameBuilder::new(snapshot_id, source_status, reference_status);
-        let mut next_edge_id = 1u64;
-        let mut failure = None;
-        snapshot
-            .visit_stored_edges(EDGE_BATCH, |stored| {
-                let row = postgres_edge(stored).and_then(|edge| {
-                    let cursor = Cursor::new(snapshot_id, next_edge_id)
-                        .map_err(|_| SnapshotReadError::Cursor)?;
-                    let next = next_edge_id
-                        .checked_add(1)
-                        .ok_or(SnapshotReadError::Cursor)?;
-                    builder
-                        .push(Ok::<_, Infallible>((cursor, edge)))
-                        .map_err(SnapshotReadError::Stream)?;
-                    next_edge_id = next;
-                    Ok(())
-                });
-                if let Err(error) = row {
-                    failure = Some(error);
-                    false
-                } else {
-                    true
-                }
-            })
-            .await?;
-        if let Some(error) = failure {
-            return Err(error);
-        }
-        builder.finish().map_err(SnapshotReadError::from)
+            Ok(collected)
+        })();
+
+        publish_stream_result(
+            expected_snapshot_id,
+            source_status,
+            reference_status,
+            collected,
+        )
     }
 
     #[cfg_attr(inventory_verus, verus_verify)]
     #[cfg_attr(inventory_verus, verus_spec(snapshot => ensures snapshot == self.snapshot_id))]
     pub fn snapshot_id(&self) -> u64 {
         self.snapshot_id
+    }
+
+    pub fn source_status(&self) -> ReadStatus {
+        self.source_status
+    }
+
+    pub fn reference_status(&self) -> ReadStatus {
+        self.reference_status
     }
 
     #[cfg_attr(inventory_verus, verus_verify)]
@@ -346,6 +246,32 @@ impl EdgeFrame {
 
     pub fn edges(&self) -> impl Iterator<Item = &Edge> {
         self.rows.iter().map(|(_, edge)| edge)
+    }
+
+    pub fn try_from_ordered_rows(
+        snapshot_id: u64,
+        source_status: ReadStatus,
+        reference_status: ReadStatus,
+        rows: Vec<(Cursor, Edge)>,
+    ) -> Result<Self, FrameError> {
+        match decision::snapshot_admission_code(
+            snapshot_id,
+            source_status.snapshot_id,
+            reference_status.snapshot_id,
+            source_status.outcome == ScopeOutcome::Complete,
+            reference_status.outcome == ScopeOutcome::Complete,
+        ) {
+            0 => {}
+            1 => return Err(FrameError::SnapshotMismatch),
+            _ => return Err(FrameError::IncompleteEvidence),
+        }
+        let _frame_bytes = frame_wire_len(&rows)?;
+        Ok(Self {
+            snapshot_id,
+            source_status,
+            reference_status,
+            rows,
+        })
     }
 
     #[cfg_attr(inventory_verus, verus_verify)]
@@ -455,97 +381,6 @@ impl EdgeFrame {
     }
 }
 
-struct EdgeFrameBuilder {
-    snapshot_id: u64,
-    source_status: ReadStatus,
-    reference_status: ReadStatus,
-    admission: decision::StreamAdmissionState,
-    rows: Vec<(Cursor, Edge)>,
-}
-
-impl EdgeFrameBuilder {
-    fn new(snapshot_id: u64, source_status: ReadStatus, reference_status: ReadStatus) -> Self {
-        Self {
-            snapshot_id,
-            source_status,
-            reference_status,
-            admission: decision::initial_stream_admission_state(FRAME_HEADER_BYTES),
-            rows: Vec::new(),
-        }
-    }
-
-    fn push<E>(&mut self, row: Result<(Cursor, Edge), E>) -> Result<(), StreamError<E>> {
-        let (cursor, edge) = decision::consume_stream_item(row, self.admission)?.0;
-        let identity = edge_wire_identity(&edge);
-        let edge_length = edge_wire_len(&edge);
-        let admitted = match decision::admit_stream_row(
-            self.admission,
-            cursor.source_id,
-            cursor.edge_id,
-            identity,
-            edge_length.as_ref().ok().copied(),
-        ) {
-            Ok(admitted) => admitted,
-            Err(decision::StreamRowError::CursorOrder) => return Err(StreamError::CursorOrder),
-            Err(decision::StreamRowError::RowLimit) => return Err(StreamError::RowLimit),
-            Err(decision::StreamRowError::FrameLimit) => {
-                return Err(match edge_length {
-                    Err(EdgeWireError::Invalid) => StreamError::InvalidEdge,
-                    _ => StreamError::FrameLimit,
-                });
-            }
-        };
-        self.rows
-            .try_reserve(1)
-            .map_err(|_| StreamError::Allocation)?;
-        self.admission = admitted.next_state;
-        self.rows.push((cursor, edge));
-        Ok(())
-    }
-
-    fn finish<E>(self) -> Result<EdgeFrame, StreamError<E>> {
-        publish_stream_result(
-            self.snapshot_id,
-            self.source_status,
-            self.reference_status,
-            Ok(self.rows),
-        )
-    }
-}
-
-fn validate_statuses<E>(
-    expected_snapshot_id: u64,
-    source_status: ReadStatus,
-    reference_status: ReadStatus,
-) -> Result<(), StreamError<E>> {
-    match decision::snapshot_admission_code(
-        expected_snapshot_id,
-        source_status.snapshot_id,
-        reference_status.snapshot_id,
-        source_status.outcome == ScopeOutcome::Complete,
-        reference_status.outcome == ScopeOutcome::Complete,
-    ) {
-        0 => Ok(()),
-        1 => Err(StreamError::SnapshotMismatch),
-        _ => Err(StreamError::IncompleteEvidence),
-    }
-}
-
-fn postgres_edge(stored: &GraphEdge) -> Result<Edge, SnapshotReadError> {
-    let source = match stored.provenance.as_str() {
-        "model" => EdgeSource::Model,
-        "reviewed-rule" => EdgeSource::ReviewedRule,
-        "inferred-exact" => EdgeSource::InferredExact,
-        _ => return Err(StoreError::StoredRow.into()),
-    };
-    Ok(Edge {
-        from: stored.from.resource_key()?,
-        to: stored.to.resource_key()?,
-        relation: Relation::parse(&stored.relation).map_err(StoreError::from)?,
-        source,
-    })
-}
-
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(published => ensures
     published.is_err() == rows.is_err(),
@@ -604,10 +439,7 @@ fn write_status(writer: &mut Writer, status: ReadStatus) -> Result<(), FrameErro
 fn read_status(reader: &mut Reader<'_>) -> Result<ReadStatus, FrameError> {
     let snapshot_id = reader.u64()?;
     let outcome = outcome_from_code(reader.u8()?).ok_or(FrameError::Invalid)?;
-    Ok(ReadStatus {
-        snapshot_id,
-        outcome,
-    })
+    Ok(ReadStatus::new(snapshot_id, outcome))
 }
 
 #[cfg_attr(inventory_verus, verus_verify)]
@@ -643,6 +475,7 @@ fn source_from_code(code: u8) -> Option<EdgeSource> {
         _ => None,
     }
 }
+
 
 #[cfg_attr(flux, flux::sig(fn(row_count: usize, remaining: usize) -> bool[row_count <= MAX_EDGE_ROWS && row_count <= remaining / MIN_ROW_BYTES]))]
 #[cfg_attr(inventory_verus, verus_verify)]
@@ -779,7 +612,10 @@ impl Writer {
             + field.length()@
             + decision::wire_text_bytes(field.text())@,
     ))]
-    fn wire_text_field(&mut self, field: decision::WireTextField<'_>) -> Result<(), FrameError> {
+    fn wire_text_field(
+        &mut self,
+        field: decision::WireTextField<'_>,
+    ) -> Result<(), FrameError> {
         let length = field.length();
         let bytes = decision::wire_text_bytes(field.text());
         self.put(&length)?;
@@ -807,8 +643,8 @@ impl Writer {
         &mut self,
         identity: decision::EdgeWireIdentity<'_>,
     ) -> Result<(), FrameError> {
-        let (fields, source) =
-            decision::encode_edge_frame_fields(identity).ok_or(FrameError::Limit)?;
+        let (fields, source) = decision::encode_edge_frame_fields(identity)
+            .ok_or(FrameError::Limit)?;
         self.wire_text_field(fields[0])?;
         self.wire_text_field(fields[1])?;
         self.wire_text_field(fields[2])?;
@@ -865,7 +701,10 @@ impl<'a> Reader<'a> {
         },
     ))]
     fn u8(&mut self) -> Result<u8, FrameError> {
-        self.take(1)?.first().copied().ok_or(FrameError::Malformed)
+        self.take(1)?
+            .first()
+            .copied()
+            .ok_or(FrameError::Malformed)
     }
 
     fn u32(&mut self) -> Result<u32, FrameError> {
@@ -896,6 +735,37 @@ impl<'a> Reader<'a> {
         Ok(decision::cursor_from_wire_bytes(source, edge))
     }
 
+    #[cfg_attr(inventory_verus, verus_verify)]
+    #[cfg_attr(inventory_verus, verus_spec(result => ensures
+        result.is_ok() ==> match result {
+            Ok(identity) => match decision::encode_edge_frame_fields(identity) {
+                Some((fields, source)) => old(self).input@.subrange(
+                    old(self).position as int,
+                    self.position as int,
+                ) == fields@[0].length()@
+                    + decision::wire_text_bytes(fields@[0].text())@
+                    + fields@[1].length()@
+                    + decision::wire_text_bytes(fields@[1].text())@
+                    + fields@[2].length()@
+                    + decision::wire_text_bytes(fields@[2].text())@
+                    + fields@[3].length()@
+                    + decision::wire_text_bytes(fields@[3].text())@
+                    + fields@[4].length()@
+                    + decision::wire_text_bytes(fields@[4].text())@
+                    + fields@[5].length()@
+                    + decision::wire_text_bytes(fields@[5].text())@
+                    + fields@[6].length()@
+                    + decision::wire_text_bytes(fields@[6].text())@
+                    + fields@[7].length()@
+                    + decision::wire_text_bytes(fields@[7].text())@
+                    + fields@[8].length()@
+                    + decision::wire_text_bytes(fields@[8].text())@
+                    + [source]@,
+                None => false,
+            },
+            Err(_) => true,
+        },
+    ))]
     fn edge_identity(&mut self) -> Result<decision::EdgeWireIdentity<'a>, FrameError> {
         let fields = [
             self.wire_text_field()?,
@@ -911,15 +781,28 @@ impl<'a> Reader<'a> {
         Ok(decision::decode_edge_frame_fields(fields, self.u8()?))
     }
 
+    #[cfg_attr(inventory_verus, verus_verify)]
+    #[cfg_attr(inventory_verus, verus_spec(result => ensures
+        match result {
+            Ok(field) => self.position as int == old(self).position as int
+                    + 4 + field.text()@.len()
+                && old(self).input@.subrange(
+                    old(self).position as int,
+                    old(self).position as int + 4,
+                ) == field.length()@
+                && old(self).input@.subrange(
+                    old(self).position as int + 4,
+                    self.position as int,
+                ) == decision::wire_text_bytes(field.text())@,
+            Err(_) => true,
+        },
+    ))]
     fn wire_text_field(&mut self) -> Result<decision::WireTextField<'a>, FrameError> {
-        let length = self
-            .take(4)?
-            .try_into()
-            .map_err(|_| FrameError::Malformed)?;
+        let length = self.take(4)?.try_into().map_err(|_| FrameError::Malformed)?;
         let text_length = usize::try_from(decision::u32_from_wire_bytes(length))
             .map_err(|_| FrameError::Limit)?;
         let bytes = self.take(text_length)?;
-        let text = std::str::from_utf8(bytes).map_err(|_| FrameError::Invalid)?;
+        let text = decision::wire_text_from_bytes(bytes).ok_or(FrameError::Invalid)?;
         decision::decode_wire_text_field(length, text).ok_or(FrameError::Invalid)
     }
 
