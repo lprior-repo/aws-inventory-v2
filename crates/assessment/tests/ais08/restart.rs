@@ -117,7 +117,12 @@ fn observed_identity(input: &[u8]) -> Result<SnapshotIdentity<'_>, Box<dyn Error
 }
 
 fn sweep_snapshot(observed_at: i64) -> Result<SweepSnapshot, Box<dyn Error>> {
-    sweep_snapshot_for_partition(observed_at, Partition::AwsCn, "cn-north-1", "cn-northwest-1")
+    sweep_snapshot_for_partition(
+        observed_at,
+        Partition::AwsCn,
+        "cn-north-1",
+        "cn-northwest-1",
+    )
 }
 
 fn sweep_snapshot_for_partition(
@@ -166,10 +171,7 @@ fn history_payloads(observed_at: i64) -> Result<Vec<u8>, Box<dyn Error>> {
     history_payloads_for_region(observed_at, "cn-north-1")
 }
 
-fn history_payloads_for_region(
-    observed_at: i64,
-    region: &str,
-) -> Result<Vec<u8>, Box<dyn Error>> {
+fn history_payloads_for_region(observed_at: i64, region: &str) -> Result<Vec<u8>, Box<dyn Error>> {
     let hash_byte = u8::try_from(observed_at.rem_euclid(251))?;
     let hash = [hash_byte; 32];
     let last_changed = u64::try_from(observed_at)?;
@@ -330,13 +332,8 @@ fn fixture_for_partition(
         Partition::AwsUsGov => 2,
     };
     let identity = identity_payload_for_partition(&digest, partition_code)?;
-    let sweep = sweep_snapshot_for_partition(
-        observed_at,
-        partition,
-        first_region,
-        second_region,
-    )?
-    .to_bytes()?;
+    let sweep = sweep_snapshot_for_partition(observed_at, partition, first_region, second_region)?
+        .to_bytes()?;
     let history = history_payloads_for_region(observed_at, first_region)?;
     let tags = tag_payloads_for_region(observed_at, first_region)?;
     let edges = edge_payload_for_region(first_region)?;
@@ -710,12 +707,7 @@ fn all_ff_catalog_digest_mismatch_is_rejected_and_valid_generation_recovers() ->
     expected.publish(&destination, &baseline, baseline_length)?;
     verify_restart(&fs::read(&destination)?, baseline_length, &digest, 200)?;
 
-    let identity_bytes = read_section(
-        &mismatched,
-        mismatched_length,
-        SectionKind::Identity,
-    )?
-    .bytes;
+    let identity_bytes = read_section(&mismatched, mismatched_length, SectionKind::Identity)?.bytes;
     let observed = observed_identity(identity_bytes)?;
     let mut payload_opened = false;
     assert_eq!(
@@ -781,22 +773,14 @@ fn cross_partition_edge_cannot_replace_published_snapshot_and_valid_recovery_ope
     let destination = directory.path().join("inventory.snapshot");
     let digest = [0x35; 32];
     let (baseline, baseline_length) = typed_fixture(200, digest)?;
-    let (cross_partition, cross_partition_length) = fixture_with_edges(
-        250,
-        [0x81; 32],
-        2,
-        edge_payload_for_region("us-east-1")?,
-    )?;
+    let (cross_partition, cross_partition_length) =
+        fixture_with_edges(250, [0x81; 32], 2, edge_payload_for_region("us-east-1")?)?;
     let (replacement, replacement_length) = typed_fixture(300, digest)?;
 
     publish_snapshot(&destination, &baseline, baseline_length)?;
     verify_restart(&fs::read(&destination)?, baseline_length, &digest, 200)?;
 
-    let edge_frame = read_section(
-        &cross_partition,
-        cross_partition_length,
-        SectionKind::Edges,
-    )?;
+    let edge_frame = read_section(&cross_partition, cross_partition_length, SectionKind::Edges)?;
     let edges = ReferenceSection::decode(edge_frame.bytes)?;
     let edge = edges
         .entries()
@@ -811,7 +795,9 @@ fn cross_partition_edge_cannot_replace_published_snapshot_and_valid_recovery_ope
 
     assert!(matches!(
         publish_snapshot(&destination, &cross_partition, cross_partition_length),
-        Err(PublishError::Invalid(FrameValidationError::InvalidReferences))
+        Err(PublishError::Invalid(
+            FrameValidationError::InvalidReferences
+        ))
     ));
     let reopened = fs::read(&destination)?;
     assert_eq!(reopened, baseline);
@@ -844,12 +830,7 @@ fn typed_partition_mismatch_cannot_replace_published_snapshot() -> TestResult {
         "arn:aws:s3:::bucket/",
         "arn:aws:s3:::bucket/child/",
     )?;
-    let identity_bytes = read_section(
-        &mismatched,
-        mismatched_length,
-        SectionKind::Identity,
-    )?
-    .bytes;
+    let identity_bytes = read_section(&mismatched, mismatched_length, SectionKind::Identity)?.bytes;
     let observed = observed_identity(identity_bytes)?;
     assert_eq!(observed.partition, Partition::Aws);
     assert_eq!(observed.catalog_digest, &digest);
@@ -1119,7 +1100,11 @@ fn resealed_unsorted_or_duplicate_sweep_data_cannot_replace_baseline() -> TestRe
             (SectionKind::History, history.frame.count, history.bytes),
             (SectionKind::Tags, tags.frame.count, tags.bytes),
             (SectionKind::Edges, edges.frame.count, edges.bytes),
-            (SectionKind::Authority, authority.frame.count, authority.bytes),
+            (
+                SectionKind::Authority,
+                authority.frame.count,
+                authority.bytes,
+            ),
         ])?;
         assert!(read_section(&candidate, candidate_length, SectionKind::Sweep).is_ok());
         assert_eq!(

@@ -42,7 +42,10 @@ enum InvalidAuthority {
 }
 
 impl InvalidAuthority {
-    fn snapshot(&self, entry_count: usize) -> Result<Option<AuthoritySnapshot<'static>>, CodecError> {
+    fn snapshot(
+        &self,
+        entry_count: usize,
+    ) -> Result<Option<AuthoritySnapshot<'static>>, CodecError> {
         let mut authority = complete_authority(entry_count)?;
         match self {
             Self::Partial => {
@@ -336,11 +339,19 @@ fn mixed_scope_generations_with_retired_competitor_preserve_the_traceable_edge()
     let mut newest = latest_sweep(&mut advanced, 1)?.clone();
     newest.sweep_id = "after-retirement";
     newest.sequence = 4;
-    advanced.scopes.get_mut(1).ok_or(CodecError::Resolution)?.sweeps.push(newest);
-    advanced.retirement_members.iter_mut()
+    advanced
+        .scopes
+        .get_mut(1)
+        .ok_or(CodecError::Resolution)?
+        .sweeps
+        .push(newest);
+    advanced
+        .retirement_members
+        .iter_mut()
         .find(|row| row.resource == 1)
         .ok_or("missing live target")?
-        .evidence.observed_sweep = "after-retirement";
+        .evidence
+        .observed_sweep = "after-retirement";
     assert_mixed_authority_accepts(&entries, &edges, &advanced)?;
 
     for scope_index in 0..authority.scopes.len() {
@@ -387,7 +398,10 @@ fn mixed_scope_generations_with_retired_competitor_preserve_the_traceable_edge()
         .find(|row| row.resource == 2)
         .ok_or("missing competitor census row")?;
     *competitor = live_resource(2, competitor.scope);
-    assert_eq!((competitor.scope, competitor.evidence.missing_complete), (1, 0));
+    assert_eq!(
+        (competitor.scope, competitor.evidence.missing_complete),
+        (1, 0)
+    );
     assert_mixed_authority_rejected(&entries, &edges, &live_competitor)?;
 
     let mut stale = authority.clone();

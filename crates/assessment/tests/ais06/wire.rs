@@ -313,7 +313,10 @@ fn native_wire_rejects_displaced_earliest_completion_and_recovers_original()
         .enumerate()
         .filter_map(|(offset, window)| (window == evidence).then_some(offset));
     let evidence_start = matches.next().ok_or("native miss evidence not found")?;
-    require(matches.next().is_none(), "native miss evidence is ambiguous")?;
+    require(
+        matches.next().is_none(),
+        "native miss evidence is ambiguous",
+    )?;
     let completion_start = evidence_start
         .checked_add(b"\x64seen\x82".len())
         .ok_or("completion wire offset overflow")?;
@@ -449,7 +452,10 @@ fn public_wire_roundtrip_enforces_nested_handoff_cut_and_earliest_native_complet
             .enumerate()
             .filter_map(|(offset, window)| (window == old).then_some(offset));
         let start = matches.next().ok_or("nested handoff evidence not found")?;
-        require(matches.next().is_none(), "nested handoff evidence is ambiguous")?;
+        require(
+            matches.next().is_none(),
+            "nested handoff evidence is ambiguous",
+        )?;
         let end = start
             .checked_add(old.len())
             .ok_or("nested handoff evidence range overflow")?;
@@ -500,7 +506,10 @@ fn native_edge_census_fixture() -> Result<
         kind: "AWS::S3::Bucket",
         id: "parent",
     };
-    let child = ParentResourceIdentity { id: "child", ..parent };
+    let child = ParentResourceIdentity {
+        id: "child",
+        ..parent
+    };
     let resource_row = |scope,
                         resource,
                         observed_sweep,
@@ -633,7 +642,10 @@ fn native_wire_rejects_nonzero_live_alternate_owner_census_and_restores_original
         .enumerate()
         .filter_map(|(offset, window)| (window == census_tail).then_some(offset));
     let census_start = matches.next().ok_or("owner census wire field missing")?;
-    require(matches.next().is_none(), "owner census wire field is ambiguous")?;
+    require(
+        matches.next().is_none(),
+        "owner census wire field is ambiguous",
+    )?;
     let live_count_offset = census_start
         .checked_add(8)
         .ok_or("owner census count offset overflow")?;

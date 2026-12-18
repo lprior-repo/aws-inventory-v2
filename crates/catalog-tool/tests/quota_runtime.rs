@@ -101,7 +101,12 @@ fn changing_an_admission_group_invalidates_the_reviewed_input_receipt() -> TestR
     for version in [8, RUNTIME_METADATA_VERSION] {
         let baseline = rewrite(&bytes, version, None, true)?;
         RuntimeCatalog::from_bytes(&baseline)?;
-        let changed = rewrite(&baseline, version, Some(Value::Text("changed".into())), false)?;
+        let changed = rewrite(
+            &baseline,
+            version,
+            Some(Value::Text("changed".into())),
+            false,
+        )?;
         assert!(matches!(
             RuntimeCatalog::from_bytes(&changed),
             Err(RuntimeCatalogError::Capability)
@@ -166,9 +171,7 @@ fn rewrite(bytes: &[u8], version: i64, group: Option<Value>, reseal: bool) -> Te
     for plan in plans {
         let plan_fields = fields(plan)?;
         if version <= 8 {
-            let endpoint = plan_fields
-                .get_mut(&key(10)?)
-                .ok_or("endpoint missing")?;
+            let endpoint = plan_fields.get_mut(&key(10)?).ok_or("endpoint missing")?;
             let endpoint_fields = fields(endpoint)?;
             endpoint_fields.remove(&key(7)?);
             endpoint_fields.remove(&key(8)?);

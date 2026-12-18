@@ -2,20 +2,17 @@ use super::{
     TestResult, fixture_for_partition, observed_identity, sealed_snapshot,
     sweep_snapshot_for_partition,
 };
+use inventory_assessment::snapshot::SnapshotIdentity;
 use inventory_assessment::snapshot::s01::SectionKind;
 use inventory_assessment::snapshot::s02::{SweepCodecError, SweepSnapshot};
 use inventory_assessment::snapshot::s07::{FrameValidationError, read_section};
 use inventory_assessment::snapshot::s08::{PublishError, validate_snapshot};
-use inventory_assessment::snapshot::SnapshotIdentity;
 use inventory_fleet_core::Partition;
 use std::error::Error;
 use std::fs;
 use std::io;
 
-fn aws_fixture(
-    observed_at: i64,
-    digest: [u8; 32],
-) -> Result<(Vec<u8>, usize), Box<dyn Error>> {
+fn aws_fixture(observed_at: i64, digest: [u8; 32]) -> Result<(Vec<u8>, usize), Box<dyn Error>> {
     fixture_for_partition(
         observed_at,
         digest,
@@ -38,16 +35,14 @@ fn resealed_sweep_only_fixture(
     let tags = read_section(&valid, directory_length, SectionKind::Tags)?;
     let edges = read_section(&valid, directory_length, SectionKind::Edges)?;
     let authority = read_section(&valid, directory_length, SectionKind::Authority)?;
-    let mut sweep = sweep_snapshot_for_partition(
-        observed_at,
-        Partition::Aws,
-        "us-east-1",
-        "eu-west-1",
-    )?
-    .to_bytes()?;
+    let mut sweep =
+        sweep_snapshot_for_partition(observed_at, Partition::Aws, "us-east-1", "eu-west-1")?
+            .to_bytes()?;
     let field = minicbor::to_vec("eu-west-1")?;
     let replacement = minicbor::to_vec(restricted_region)?;
-    let mut positions = sweep.windows(field.len()).enumerate()
+    let mut positions = sweep
+        .windows(field.len())
+        .enumerate()
         .filter_map(|(offset, window)| (window == field).then_some(offset));
     let identity_offset = positions.next().ok_or("missing sweep region")?;
     let coverage_offset = positions.next().ok_or("missing coverage region")?;
@@ -84,12 +79,14 @@ fn verify_aws_snapshot(
     let sweep_bytes = read_section(stream, directory_length, SectionKind::Sweep)?.bytes;
     let sweep = SweepSnapshot::decode(sweep_bytes)?;
     assert_eq!(sweep.identity().partition(), Partition::Aws);
-    assert!(sweep
-        .identity()
-        .regions()
-        .iter()
-        .map(|region| region.as_str())
-        .eq(expected_regions));
+    assert!(
+        sweep
+            .identity()
+            .regions()
+            .iter()
+            .map(|region| region.as_str())
+            .eq(expected_regions)
+    );
     Ok(())
 }
 
@@ -139,7 +136,10 @@ fn resealed_aws_sweep_restricted_regions_cannot_replace_and_recover() -> TestRes
         )?;
 
         let sweep = read_section(&candidate, candidate_length, SectionKind::Sweep)?;
-        assert_eq!(SweepSnapshot::decode(sweep.bytes), Err(SweepCodecError::Invalid));
+        assert_eq!(
+            SweepSnapshot::decode(sweep.bytes),
+            Err(SweepCodecError::Invalid)
+        );
         assert!(matches!(
             expected.publish(&destination, &candidate, candidate_length),
             Err(PublishError::Invalid(FrameValidationError::InvalidPayload))
@@ -178,8 +178,7 @@ fn resealed_aws_sweep_restricted_baseline_is_rejected_until_removed() -> TestRes
     let destination = directory.path().join("inventory.snapshot");
 
     for restricted_region in ["eusc-de-east-1", "eu-isoe-west-1"] {
-        let (malformed_baseline, _) =
-            resealed_sweep_only_fixture(200, digest, restricted_region)?;
+        let (malformed_baseline, _) = resealed_sweep_only_fixture(200, digest, restricted_region)?;
         let (recovery, recovery_length) = aws_fixture(300, digest)?;
         fs::write(&destination, &malformed_baseline)?;
 

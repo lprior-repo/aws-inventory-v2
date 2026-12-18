@@ -79,13 +79,10 @@ fn contending_publisher_fails_before_staging_then_rechecks_the_upgraded_baseline
 #[test]
 fn writable_baselines_are_rejected_unchanged_and_retry_after_restriction() -> TestResult {
     let (baseline, baseline_length) = super::restart::typed_fixture(200, [0x43; 32])?;
-    let baseline_profile = SectionDirectory::decode(
-        &baseline[..baseline_length],
-        u64::try_from(baseline.len())?,
-    )?
-    .required_bitmap();
-    let (replacement, replacement_length) =
-        super::restart::typed_fixture(300, [0x56; 32])?;
+    let baseline_profile =
+        SectionDirectory::decode(&baseline[..baseline_length], u64::try_from(baseline.len())?)?
+            .required_bitmap();
+    let (replacement, replacement_length) = super::restart::typed_fixture(300, [0x56; 32])?;
 
     for (unsafe_mode, retry_mode) in [(0o666, 0o644), (0o620, 0o600)] {
         let directory = tempfile::tempdir()?;
@@ -123,8 +120,7 @@ fn writable_baselines_are_rejected_unchanged_and_retry_after_restriction() -> Te
 #[test]
 fn group_readable_and_private_baselines_accept_replacement() -> TestResult {
     let (baseline, baseline_length) = super::restart::typed_fixture(200, [0x43; 32])?;
-    let (replacement, replacement_length) =
-        super::restart::typed_fixture(300, [0x56; 32])?;
+    let (replacement, replacement_length) = super::restart::typed_fixture(300, [0x56; 32])?;
 
     for mode in [0o644, 0o600] {
         let directory = tempfile::tempdir()?;

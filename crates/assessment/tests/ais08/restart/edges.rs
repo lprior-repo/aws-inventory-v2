@@ -95,12 +95,7 @@ pub(super) fn verify_edges(bytes: &[u8]) -> TestResult {
     };
     assert_eq!(
         to,
-        &Endpoint::new(
-            "123456789012",
-            "cn-north-1",
-            "aws::s3::bucket",
-            "bucket-2",
-        )?
+        &Endpoint::new("123456789012", "cn-north-1", "aws::s3::bucket", "bucket-2",)?
     );
     assert!(outcome.edge().is_none());
     for key in ["history.content_hash", "sweep.coverage"] {
@@ -118,7 +113,8 @@ fn published_references_revalidate_against_committed_census_after_restart() -> T
     let Resolution::Resolved(to) = outcome.claimed_resolution() else {
         return Err("expected a resolved endpoint".into());
     };
-    let source_observation = ais05_support::observation_for_endpoint(outcome.from(), outcome.target())?;
+    let source_observation =
+        ais05_support::observation_for_endpoint(outcome.from(), outcome.target())?;
     let target_observation = ais05_support::observation_for_endpoint(*to, outcome.target())?;
     let entries = [&source_observation, &target_observation]
         .map(|observation| ais05_support::endpoint_evidence(observation, &[]));
@@ -143,9 +139,12 @@ fn persist_and_verify(
     grants: Option<&[ReferenceGrants<'_>]>,
     authority: &inventory_assessment::snapshot::s06::AuthoritySnapshot<'_>,
 ) -> TestResult {
-    let (snapshot, directory_length) = reference_snapshot(edges, edge_count, entries, grants, authority)?;
+    let (snapshot, directory_length) =
+        reference_snapshot(edges, edge_count, entries, grants, authority)?;
     let committed = SectionDirectory::decode(
-        snapshot.get(..directory_length).ok_or("missing committed directory")?,
+        snapshot
+            .get(..directory_length)
+            .ok_or("missing committed directory")?,
         u64::try_from(snapshot.len())?,
     )?;
     let temporary = tempfile::tempdir()?;
@@ -279,14 +278,14 @@ fn assert_mismatched_evidence_rejected(
         ),
         None => ReferenceSection::decode_from_snapshot(directory, reopened, &mismatched_entries),
     };
-    assert_eq!(mismatch, Err(inventory_assessment::snapshot::s05::CodecError::Resolution));
+    assert_eq!(
+        mismatch,
+        Err(inventory_assessment::snapshot::s05::CodecError::Resolution)
+    );
     Ok(())
 }
 
-fn verify_reloaded_edges(
-    loaded: &ReferenceSection<'_>,
-    standalone: bool,
-) -> TestResult {
+fn verify_reloaded_edges(loaded: &ReferenceSection<'_>, standalone: bool) -> TestResult {
     assert_eq!(loaded.entries().len(), if standalone { 1 } else { 2 });
     let resolved = loaded
         .entries()
@@ -335,4 +334,3 @@ fn verify_reloaded_edges(
     }
     Ok(())
 }
-

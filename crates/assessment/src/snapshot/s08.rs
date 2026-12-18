@@ -5,7 +5,10 @@ use super::s04::TagHistory;
 use super::s05::ReferenceSection;
 use super::s06::AuthoritySnapshot;
 use super::s07::{FrameValidationError, ValidatedSnapshot};
-use decision::{AdmittedBytes, ValidatedBytes, admit_baseline, admit_replacement, admitted_identity, advance, planned_bytes};
+use decision::{
+    AdmittedBytes, ValidatedBytes, admit_baseline, admit_replacement, admitted_identity, advance,
+    planned_bytes,
+};
 use inventory_core::inventory::{AccountId, OperationId, ResourceId, ServiceId};
 use inventory_fleet_core::Partition;
 use sha2::{Digest, Sha256};
@@ -148,7 +151,9 @@ fn publish_locked(
         confirm_destination(directory, &resolved, destination, &staged_identity)?;
         verify_published_leaf(directory, name, &staged_identity, planned_bytes(&replaced))
     });
-    advance(replaced, confirmed).map(|_| ()).map_err(|(failure, _)| failure)
+    advance(replaced, confirmed)
+        .map(|_| ())
+        .map_err(|(failure, _)| failure)
 }
 
 #[cfg(target_os = "linux")]
@@ -172,10 +177,14 @@ fn verify_published_leaf(
     }
     let mut buffer = [0_u8; 16 * 1024];
     for chunk in bytes.chunks(buffer.len()) {
-        let part = buffer.get_mut(..chunk.len()).ok_or(io::ErrorKind::InvalidData)?;
+        let part = buffer
+            .get_mut(..chunk.len())
+            .ok_or(io::ErrorKind::InvalidData)?;
         file.read_exact(part)?;
         if part != chunk {
-            return Err(io::Error::other("snapshot readback differs from staged data"));
+            return Err(io::Error::other(
+                "snapshot readback differs from staged data",
+            ));
         }
     }
     if file.read(&mut [0_u8; 1])? != 0 {
@@ -205,10 +214,11 @@ fn verify_published_leaf(
 #[cfg(target_os = "linux")]
 fn still_staged(path: &Path, target: &Path, expected: &std::fs::Metadata) -> bool {
     use std::os::unix::fs::MetadataExt;
-    let same_file = |file: &std::fs::Metadata| {
-        (file.dev(), file.ino()) == (expected.dev(), expected.ino())
-    };
-    std::fs::symlink_metadata(path).as_ref().is_ok_and(same_file)
+    let same_file =
+        |file: &std::fs::Metadata| (file.dev(), file.ino()) == (expected.dev(), expected.ino());
+    std::fs::symlink_metadata(path)
+        .as_ref()
+        .is_ok_and(same_file)
         && match std::fs::symlink_metadata(target) {
             Ok(file) => !same_file(&file),
             Err(error) => error.kind() == io::ErrorKind::NotFound,
@@ -231,7 +241,9 @@ fn confirm_destination(
     let parent = resolved.metadata()?;
     let locked = directory.metadata()?;
     if (parent.dev(), parent.ino()) != (locked.dev(), locked.ino()) {
-        return Err(io::Error::other("snapshot parent changed during publication"));
+        return Err(io::Error::other(
+            "snapshot parent changed during publication",
+        ));
     }
     let leaf = destination.file_name().ok_or(io::ErrorKind::InvalidInput)?;
     let published = (expected.dev(), expected.ino());
@@ -250,7 +262,9 @@ fn confirm_destination(
     }
     let current = open_directory(destination)?.metadata()?;
     if (current.dev(), current.ino()) != (locked.dev(), locked.ino()) {
-        return Err(io::Error::other("snapshot parent changed during confirmation"));
+        return Err(io::Error::other(
+            "snapshot parent changed during confirmation",
+        ));
     }
     Ok(())
 }
@@ -313,11 +327,16 @@ fn validate_for<'a>(
     let directory = SectionDirectory::decode(encoded, length)?;
     validate_profile(&directory)?;
     let snapshot = ValidatedSnapshot::validate(&directory, stream)?;
-    let identity = snapshot.section(SectionKind::Identity)
+    let identity = snapshot
+        .section(SectionKind::Identity)
         .ok_or(FrameValidationError::MissingRequired)?;
     let frame = &identity.frame;
     let admitted = admit_identity(
-        ValidatedBytes { bytes: stream, directory_length, required_bitmap: directory.required_bitmap() },
+        ValidatedBytes {
+            bytes: stream,
+            directory_length,
+            required_bitmap: directory.required_bitmap(),
+        },
         extent(&directory)?,
         decision::IdentityFrame {
             kind: frame.kind.byte(),
@@ -339,7 +358,10 @@ fn validate_for<'a>(
             Partition::AwsCn => decision::ReaderPartition::AwsCn,
             Partition::AwsUsGov => decision::ReaderPartition::AwsUsGov,
         };
-        let required = decision::ReaderIdentity { partition, catalog_digest: expected.catalog_digest };
+        let required = decision::ReaderIdentity {
+            partition,
+            catalog_digest: expected.catalog_digest,
+        };
         if !decision::matches_expected_identity(&admitted, required) {
             return Err(FrameValidationError::InvalidPayload);
         }
@@ -373,8 +395,14 @@ fn admission_error(error: decision::IdentityAdmissionError) -> FrameValidationEr
 }
 
 fn extent(directory: &SectionDirectory) -> Result<usize, FrameValidationError> {
-    let last = directory.frames().last().ok_or(FrameValidationError::MissingRequired)?;
-    let end = last.offset.checked_add(last.length).ok_or(FrameValidationError::ArithmeticOverflow)?;
+    let last = directory
+        .frames()
+        .last()
+        .ok_or(FrameValidationError::MissingRequired)?;
+    let end = last
+        .offset
+        .checked_add(last.length)
+        .ok_or(FrameValidationError::ArithmeticOverflow)?;
     usize::try_from(end).map_err(|_| FrameValidationError::OutOfBounds)
 }
 
@@ -388,7 +416,10 @@ fn validate_profile(directory: &SectionDirectory) -> Result<(), FrameValidationE
     Ok(())
 }
 
-fn validate_typed_section(section: VerifiedSection<'_>, partition: Partition) -> Result<(), FrameValidationError> {
+fn validate_typed_section(
+    section: VerifiedSection<'_>,
+    partition: Partition,
+) -> Result<(), FrameValidationError> {
     match section.frame.kind {
         SectionKind::Sweep => validate_sweep(section, partition),
         SectionKind::History => validate_record_list(section, partition, |bytes| {
@@ -396,7 +427,9 @@ fn validate_typed_section(section: VerifiedSection<'_>, partition: Partition) ->
             let key = history.identity();
             Some([key.account(), key.region(), key.kind(), key.id()])
         }),
-        SectionKind::Tags => validate_record_list(section, partition, |bytes| TagHistory::validated_key(bytes).ok()),
+        SectionKind::Tags => validate_record_list(section, partition, |bytes| {
+            TagHistory::validated_key(bytes).ok()
+        }),
         SectionKind::Edges => {
             let references = ReferenceSection::decode(section.bytes)
                 .map_err(|_| FrameValidationError::InvalidReferences)?;
@@ -491,7 +524,9 @@ fn sweep_axis<'a>(
         .try_reserve_exact(count)
         .map_err(|_| FrameValidationError::SizeLimit)?;
     for _ in 0..count {
-        let value = decoder.str().map_err(|_| FrameValidationError::InvalidPayload)?;
+        let value = decoder
+            .str()
+            .map_err(|_| FrameValidationError::InvalidPayload)?;
         if !valid(value) || values.last().is_some_and(|&previous| previous >= value) {
             return Err(FrameValidationError::InvalidPayload);
         }
@@ -555,10 +590,15 @@ fn reader_partition(partition: decision::ReaderPartition) -> Partition {
     }
 }
 
-fn snapshot_identity(identity: decision::ReaderIdentity<'_>) -> Result<SnapshotIdentity<'_>, FrameValidationError> {
+fn snapshot_identity(
+    identity: decision::ReaderIdentity<'_>,
+) -> Result<SnapshotIdentity<'_>, FrameValidationError> {
     Ok(SnapshotIdentity {
         partition: reader_partition(identity.partition),
-        catalog_digest: identity.catalog_digest.try_into().map_err(|_| FrameValidationError::InvalidPayload)?,
+        catalog_digest: identity
+            .catalog_digest
+            .try_into()
+            .map_err(|_| FrameValidationError::InvalidPayload)?,
     })
 }
 
@@ -579,7 +619,8 @@ fn record_index_capacity(count: usize, bytes: usize) -> Result<usize, FrameValid
     let scratch = usize::try_from(super::s01::MAX_SECTION_BYTES)
         .map_err(|_| FrameValidationError::SizeLimit)?;
     if count > bytes
-        || capacity.saturating_mul(size_of::<[&str; 4]>()) > MAX_READER_WORKSPACE.saturating_sub(scratch)
+        || capacity.saturating_mul(size_of::<[&str; 4]>())
+            > MAX_READER_WORKSPACE.saturating_sub(scratch)
     {
         return Err(FrameValidationError::SizeLimit);
     }
@@ -620,7 +661,10 @@ fn validate_record_list<'a>(
         return Err(FrameValidationError::InvalidPayload);
     }
     keys.sort_unstable();
-    if keys.windows(2).any(|pair| matches!(pair, [left, right] if left == right)) {
+    if keys
+        .windows(2)
+        .any(|pair| matches!(pair, [left, right] if left == right))
+    {
         return Err(FrameValidationError::InvalidPayload);
     }
     Ok(())
@@ -657,9 +701,8 @@ fn baseline_profile(path: &Path) -> io::Result<Option<(u8, decision::ReaderParti
         .get_mut(..length.min(MAX_DIRECTORY))
         .ok_or(io::ErrorKind::InvalidData)?;
     file.read_exact(prefix)?;
-    let directory =
-        SectionDirectory::decode_prefix(prefix, metadata.len())
-            .map_err(|err| io::Error::new(io::ErrorKind::InvalidData, err))?;
+    let directory = SectionDirectory::decode_prefix(prefix, metadata.len())
+        .map_err(|err| io::Error::new(io::ErrorKind::InvalidData, err))?;
     validate_profile(&directory).map_err(|err| io::Error::new(io::ErrorKind::InvalidData, err))?;
     let partition = verify_baseline(&mut file, &directory)?;
     Ok(Some((directory.required_bitmap(), partition, file)))
@@ -673,17 +716,21 @@ fn verify_baseline(
     file: &mut File,
     directory: &SectionDirectory,
 ) -> io::Result<decision::ReaderPartition> {
-    use std::io::{Read, Seek, SeekFrom};
     use sha2::{Digest, Sha256};
+    use std::io::{Read, Seek, SeekFrom};
 
     let required = directory.required_bitmap();
     let length = usize::try_from(directory.file_length()).map_err(io::Error::other)?;
-    if required & SectionKind::Identity.bit() == 0 || required & SectionKind::Reserved.bit() != 0
+    if required & SectionKind::Identity.bit() == 0
+        || required & SectionKind::Reserved.bit() != 0
         || !decision::complete_extent(extent(directory).map_err(invalid_baseline)?, length)
     {
         return Err(io::ErrorKind::InvalidData.into());
     }
-    let identity = directory.frames().iter().find(|frame| frame.kind == SectionKind::Identity)
+    let identity = directory
+        .frames()
+        .iter()
+        .find(|frame| frame.kind == SectionKind::Identity)
         .ok_or(io::ErrorKind::InvalidData)?;
     let mut scratch = Vec::new();
     let section = read_typed_frame(file, *identity, &mut scratch)?;
@@ -713,16 +760,21 @@ fn verify_baseline(
             }
             _ => {
                 let section = read_typed_frame(file, *frame, &mut scratch)?;
-                validate_typed_section(section, reader_partition(partition)).map_err(invalid_baseline)?;
+                validate_typed_section(section, reader_partition(partition))
+                    .map_err(invalid_baseline)?;
             }
         }
     }
     Ok(partition)
 }
 
-fn read_typed_frame<'a>(file: &mut File, frame: SectionFrame, scratch: &'a mut Vec<u8>) -> io::Result<VerifiedSection<'a>> {
-    use std::io::{Read, Seek, SeekFrom};
+fn read_typed_frame<'a>(
+    file: &mut File,
+    frame: SectionFrame,
+    scratch: &'a mut Vec<u8>,
+) -> io::Result<VerifiedSection<'a>> {
     use sha2::{Digest, Sha256};
+    use std::io::{Read, Seek, SeekFrom};
 
     let length = usize::try_from(frame.length).map_err(io::Error::other)?;
     let maximum = match frame.kind {
@@ -732,12 +784,16 @@ fn read_typed_frame<'a>(file: &mut File, frame: SectionFrame, scratch: &'a mut V
         SectionKind::History | SectionKind::Edges | SectionKind::Tags => {
             usize::try_from(super::s01::MAX_SECTION_BYTES).map_err(io::Error::other)?
         }
-        SectionKind::Records | SectionKind::Reserved => return Err(io::ErrorKind::InvalidData.into()),
+        SectionKind::Records | SectionKind::Reserved => {
+            return Err(io::ErrorKind::InvalidData.into());
+        }
     };
     if length > maximum {
         return Err(io::ErrorKind::InvalidData.into());
     }
-    scratch.try_reserve_exact(length.saturating_sub(scratch.len())).map_err(io::Error::other)?;
+    scratch
+        .try_reserve_exact(length.saturating_sub(scratch.len()))
+        .map_err(io::Error::other)?;
     scratch.resize(length, 0);
     file.seek(SeekFrom::Start(frame.offset))?;
     file.read_exact(scratch)?;
@@ -745,7 +801,10 @@ fn read_typed_frame<'a>(file: &mut File, frame: SectionFrame, scratch: &'a mut V
     if digest != frame.digest {
         return Err(io::ErrorKind::InvalidData.into());
     }
-    Ok(VerifiedSection { frame, bytes: scratch })
+    Ok(VerifiedSection {
+        frame,
+        bytes: scratch,
+    })
 }
 
 #[cfg(target_os = "linux")]

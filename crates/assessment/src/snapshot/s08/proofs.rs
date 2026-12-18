@@ -1,8 +1,8 @@
 use super::super::s01::SectionKind;
 use super::super::s07::{FrameValidationError, read_section};
 use super::decision::{
-    AdmittedBytes, Failure, Plan, ReaderPartition, State, ValidatedBytes, Visible, admit_baseline,
-    IdentityFrame, admitted_identity, advance, planned_bytes, read_identity,
+    AdmittedBytes, Failure, IdentityFrame, Plan, ReaderPartition, State, ValidatedBytes, Visible,
+    admit_baseline, admitted_identity, advance, planned_bytes, read_identity,
 };
 use sha2::{Digest, Sha256};
 
@@ -66,7 +66,12 @@ fn typed_admission_bytes_open_in_reader() {
     let identity = admitted_identity(&input);
     let required = baseline.input().required_bitmap;
     assert_eq!(required, 1);
-    let renamed = plan_at::<u8>(State::Renamed, input, Some((required, ReaderPartition::AwsCn, prior)), 4);
+    let renamed = plan_at::<u8>(
+        State::Renamed,
+        input,
+        Some((required, ReaderPartition::AwsCn, prior)),
+        4,
+    );
     assert!(renamed.is_ok());
     let Ok(plan) = renamed else { return };
     assert_eq!(plan.state(), State::Renamed);
@@ -75,10 +80,8 @@ fn typed_admission_bytes_open_in_reader() {
     assert_eq!(plan.input().directory_length, length);
     assert_eq!(plan.input().required_bitmap, 1);
     let opened = read_section(bytes, plan.input().directory_length, SectionKind::Identity);
-    assert!(
-        matches!(&opened, Ok(section)
-            if Some(section.bytes) == bytes.get(64..) && read_identity(section.bytes) == Some(identity))
-    );
+    assert!(matches!(&opened, Ok(section)
+            if Some(section.bytes) == bytes.get(64..) && read_identity(section.bytes) == Some(identity)));
     assert_eq!(identity.partition, ReaderPartition::AwsCn);
     assert_eq!(identity.catalog_digest, &[1; 32]);
     assert!(matches!(&opened, Ok(section)
@@ -279,7 +282,11 @@ fn baseline_admission_preserves_required_profile() {
     let error: u8 = kani::any();
     let prior: &[u8] = &[0x00];
     let foreign: bool = kani::any();
-    let partition = if foreign { ReaderPartition::AwsCn } else { ReaderPartition::Aws };
+    let partition = if foreign {
+        ReaderPartition::AwsCn
+    } else {
+        ReaderPartition::Aws
+    };
     let baseline = if failed {
         Err(error)
     } else {
@@ -299,7 +306,10 @@ fn baseline_admission_preserves_required_profile() {
         matches!(admitted, Err(Failure::BeforeRename(observed)) if observed == if failed { error } else { 4 }),
         failed || mismatch,
     );
-    kani::cover!(!failed && mismatch && !drops_required && admitted.is_err(), "partition changes rejected even with required profile intact");
+    kani::cover!(
+        !failed && mismatch && !drops_required && admitted.is_err(),
+        "partition changes rejected even with required profile intact"
+    );
     assert_eq!(
         matches!(
             admitted,
@@ -348,7 +358,10 @@ fn post_rename_errors_are_durability_unknown_for_every_u8_error() {
         !present && before_rename,
         "pre-rename failure on first publication leaves no snapshot visible"
     );
-    kani::cover!(state == State::Renamed && unknown, "immediately after rename");
+    kani::cover!(
+        state == State::Renamed && unknown,
+        "immediately after rename"
+    );
     kani::cover!(
         state == State::Renamed && error == 27 && unknown,
         "adjacent error below disk-full code"
@@ -400,7 +413,9 @@ fn assert_failure_visibility<E: Copy + PartialEq>(
     };
     let plan = plan_at::<E>(state, replacement, prior, error);
     assert!(plan.is_ok());
-    let Ok(plan) = plan else { return (false, false) };
+    let Ok(plan) = plan else {
+        return (false, false);
+    };
     assert_eq!(plan.state(), state);
     assert_eq!(planned_bytes(&plan), replacement_bytes.as_slice());
 
@@ -432,10 +447,14 @@ fn plan_at<'a, E>(
     prior: Option<(u8, ReaderPartition, &'a [u8])>,
     wrong_partition: E,
 ) -> Result<Plan<'a, &'a [u8]>, Failure<FrameValidationError, E>> {
-    let validated = admit_baseline(input, Ok(prior), FrameValidationError::MissingRequired, wrong_partition)?;
-    let progress = |plan| {
-        advance::<FrameValidationError, E, _>(plan, Ok(())).map_err(|(failure, _)| failure)
-    };
+    let validated = admit_baseline(
+        input,
+        Ok(prior),
+        FrameValidationError::MissingRequired,
+        wrong_partition,
+    )?;
+    let progress =
+        |plan| advance::<FrameValidationError, E, _>(plan, Ok(())).map_err(|(failure, _)| failure);
     if state == State::Validated {
         return Ok(validated);
     }
@@ -499,7 +518,9 @@ fn sealed_identity(partition: u8, generation: u8) -> Option<([u8; 101], usize)> 
     let directory_length = header.len() + digest.len();
     let mut stream = [0; 101];
     stream.get_mut(..header.len())?.copy_from_slice(&header);
-    stream.get_mut(header.len()..directory_length)?.copy_from_slice(&digest);
+    stream
+        .get_mut(header.len()..directory_length)?
+        .copy_from_slice(&digest);
     stream.get_mut(64..)?.copy_from_slice(&payload);
     Some((stream, directory_length))
 }

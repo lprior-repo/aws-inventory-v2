@@ -346,7 +346,15 @@ fn assert_leaf_reopened_after_directory_sync(trace: &str, directory: &Path, expe
     assert!(rename_index < directory_sync_index);
     assert_trace_order(
         trace,
-        &[rename, directory_sync, parent_open, leaf_open, leaf_read, leaf_eof, final_stat],
+        &[
+            rename,
+            directory_sync,
+            parent_open,
+            leaf_open,
+            leaf_read,
+            leaf_eof,
+            final_stat,
+        ],
     );
 }
 
@@ -382,7 +390,9 @@ fn run_repeated_directory_sync_failure_case() -> Result<(), Box<dyn Error>> {
     }
 
     let trace = run_straced_child("directory_sync_eio_retry_success", "", directory.path())?;
-    let expected_length = super::restart::typed_fixture(500, FINAL_RETRY_DIGEST)?.0.len();
+    let expected_length = super::restart::typed_fixture(500, FINAL_RETRY_DIGEST)?
+        .0
+        .len();
     assert_leaf_reopened_after_directory_sync(
         &trace,
         directory.path(),
@@ -964,7 +974,12 @@ fn descriptor_for_stage<'a>(line: &'a str, syscall: &str, stage_path: &str) -> O
 }
 
 fn syscall_return(line: &str) -> Option<i64> {
-    line.rsplit_once(" = ")?.1.split([' ', '<']).next()?.parse().ok()
+    line.rsplit_once(" = ")?
+        .1
+        .split([' ', '<'])
+        .next()?
+        .parse()
+        .ok()
 }
 
 fn assert_trace_order(trace: &str, events: &[&str]) {

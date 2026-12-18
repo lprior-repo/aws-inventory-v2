@@ -216,9 +216,9 @@ pub(crate) fn duplicate_priority(earlier: u8, current: u8) -> bool {
 #[cfg(kani)]
 mod verification {
     use super::{
-        classify_tag_evidence, count_admitted, duplicate_priority, entry_rank_admitted,
-        ordered_entry_admitted, rank_admitted, strategy_code, team_key_admitted,
-        team_key_matches, team_key_shape_admitted, EvidenceDisposition,
+        EvidenceDisposition, classify_tag_evidence, count_admitted, duplicate_priority,
+        entry_rank_admitted, ordered_entry_admitted, rank_admitted, strategy_code,
+        team_key_admitted, team_key_matches, team_key_shape_admitted,
     };
     use crate::ownership::u01::{
         ConfiguredStrategy, OrderedStrategy, OwnershipPolicy, OwnershipStrategy, PolicyError,

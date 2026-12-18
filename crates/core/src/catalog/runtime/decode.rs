@@ -123,7 +123,8 @@ pub(crate) fn read<'a>(
 }
 
 fn validate_version(version: i64) -> Result<(), RuntimeCatalogError> {
-    if version == super::RUNTIME_METADATA_VERSION || version == super::RUNTIME_METADATA_VERSION - 1 {
+    if version == super::RUNTIME_METADATA_VERSION || version == super::RUNTIME_METADATA_VERSION - 1
+    {
         Ok(())
     } else {
         Err(RuntimeCatalogError::ExtensionVersion(version))

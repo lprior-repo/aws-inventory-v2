@@ -1,5 +1,5 @@
 use super::*;
-use inventory_assessment::snapshot::s06::restore::{restore_into, AuthoritySlot};
+use inventory_assessment::snapshot::s06::restore::{AuthoritySlot, restore_into};
 
 fn distinct_image(
     snapshot: &AuthoritySnapshot<'static>,
@@ -42,7 +42,9 @@ fn restore_reconstructs_distinct_supplied_image_after_slot_drop() -> Result<(), 
     let mut recovered = AuthoritySlot::default();
     restore_into(&new_committed, &mut recovered)?;
     assert_eq!(recovered.as_ref(), Some(&new));
-    let snapshot = recovered.as_ref().ok_or("committed snapshot was not restored")?;
+    let snapshot = recovered
+        .as_ref()
+        .ok_or("committed snapshot was not restored")?;
     assert_eq!(snapshot.parent_links, old.parent_links);
     assert_eq!(snapshot.scopes, old.scopes);
     assert_eq!(snapshot.retirement_members, old.retirement_members);
@@ -89,7 +91,10 @@ fn activation_before_and_at_observation_roundtrip_but_after_is_rejected()
         .ok_or("missing membership activation")?
         .activated_sweep = "complete-previous";
     let before_bytes = before_observation.encode()?;
-    assert_eq!(AuthoritySnapshot::decode(&before_bytes)?, before_observation);
+    assert_eq!(
+        AuthoritySnapshot::decode(&before_bytes)?,
+        before_observation
+    );
 
     let mut at_observation = base.clone();
     at_observation
@@ -119,7 +124,9 @@ fn activation_before_and_at_observation_roundtrip_but_after_is_rejected()
         .windows(locator.len())
         .enumerate()
         .filter_map(|(index, window)| (window == locator).then_some(index));
-    let member_start = matches.next().ok_or("membership activation wire field missing")?;
+    let member_start = matches
+        .next()
+        .ok_or("membership activation wire field missing")?;
     require(
         matches.next().is_none(),
         "membership activation wire field is ambiguous",

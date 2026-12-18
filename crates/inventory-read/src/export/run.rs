@@ -36,16 +36,7 @@ pub(super) async fn export_with_page_hook(
     cancel: &CancellationToken,
     after_page: impl FnMut(),
 ) -> Result<ExportSummary, ReadError> {
-    export_with_hooks(
-        reader,
-        query,
-        output,
-        options,
-        cancel,
-        after_page,
-        || {},
-    )
-    .await
+    export_with_hooks(reader, query, output, options, cancel, after_page, || {}).await
 }
 
 #[cfg(test)]
@@ -113,11 +104,11 @@ async fn export_with_hooks(
         &mut after_page,
         &mut after_detail_chunk,
     )
-        .await
-        .and_then(|summary| {
-            check_cancel(cancel)?;
-            Ok(summary)
-        });
+    .await
+    .and_then(|summary| {
+        check_cancel(cancel)?;
+        Ok(summary)
+    });
     match result {
         Ok(summary) => {
             paths.publish(lock).await?;
@@ -377,9 +368,7 @@ async fn write_rows(
         let chunk_len = end
             .checked_sub(start)
             .ok_or(ReadError::InconsistentDetail)?;
-        let key_chunk = keys
-            .get(start..end)
-            .ok_or(ReadError::InconsistentDetail)?;
+        let key_chunk = keys.get(start..end).ok_or(ReadError::InconsistentDetail)?;
         let hash_chunk = hashes
             .get(start..end)
             .ok_or(ReadError::InconsistentDetail)?;

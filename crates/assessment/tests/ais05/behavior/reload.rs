@@ -9,9 +9,9 @@ use inventory_assessment::snapshot::s05::{
     BoundContext, CodecError, Endpoint, EndpointEvidence, EndpointEvidenceSet, MAX_BOUND_CONTEXTS,
     ReferenceOutcome, ReferenceSection, ReferenceTerm, ResolutionStatus,
 };
+use inventory_assessment::snapshot::s06;
 use inventory_core::catalog::runtime::RelationTargetMode;
 use inventory_core::inventory::EdgeSource;
-use inventory_assessment::snapshot::s06;
 
 #[path = "../../../test_support/census.rs"]
 mod census;

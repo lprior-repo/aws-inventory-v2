@@ -336,7 +336,10 @@ impl<'a> RetirementIndex<'a> {
         if snapshot.retirement_members.is_empty()
             || !snapshot.scopes.iter().any(|scope| {
                 !scope.retired_members.is_empty()
-                    || scope.members.iter().any(|member| member.evidence.missing_complete == 2)
+                    || scope
+                        .members
+                        .iter()
+                        .any(|member| member.evidence.missing_complete == 2)
             })
         {
             return Ok(None);
@@ -442,7 +445,13 @@ impl<'a> RetirementIndex<'a> {
         self.retired.get(index).map(|entry| entry.2)
     }
 
-    fn permits(&self, row: &ResourceScope<'_>, child: &SweepIndex<'_>, seen: u64, native: &[u64]) -> bool {
+    fn permits(
+        &self,
+        row: &ResourceScope<'_>,
+        child: &SweepIndex<'_>,
+        seen: u64,
+        native: &[u64],
+    ) -> bool {
         let evidence = &row.evidence;
         let Some((last, earlier)) = evidence.completed_sweeps.split_last() else {
             return false;
@@ -462,11 +471,12 @@ impl<'a> RetirementIndex<'a> {
                                 && sweep.sequence < drain
                         }) || self.retired_history(row.scope, first, last, seen, drain))
                 });
-                later_native || (self.inherited_drain_then_native(row, child, first, last, seen)
-                    && self.completion(row.scope, first).is_some_and(|drain| {
-                        let next = native.partition_point(|&cut| cut <= drain);
-                        native.get(next).copied() == child.sequence(last)
-                    }))
+                later_native
+                    || (self.inherited_drain_then_native(row, child, first, last, seen)
+                        && self.completion(row.scope, first).is_some_and(|drain| {
+                            let next = native.partition_point(|&cut| cut <= drain);
+                            native.get(next).copied() == child.sequence(last)
+                        }))
             }
             _ => false,
         }
@@ -486,7 +496,8 @@ pub(super) fn validate_resource_evidence<'a>(
     for row in &snapshot.retirement_members {
         let scope = usize::try_from(row.scope).map_err(|_| INVALID)?;
         let sweeps = indices.get(scope).ok_or(INVALID)?;
-        if row.last_seen < 0 || !decision::resource_index_valid(row.resource, snapshot.resource_count)
+        if row.last_seen < 0
+            || !decision::resource_index_valid(row.resource, snapshot.resource_count)
         {
             return Err(INVALID);
         }
@@ -495,7 +506,12 @@ pub(super) fn validate_resource_evidence<'a>(
                 return Err(INVALID);
             }
             if identities.is_none() {
-                identities = Some(EdgeRetirementIndex::new(snapshot, indices, links, inherited.as_ref())?);
+                identities = Some(EdgeRetirementIndex::new(
+                    snapshot,
+                    indices,
+                    links,
+                    inherited.as_ref(),
+                )?);
             }
         }
         let valid = if let Some(edge) = &row.edge_retirement {
@@ -504,7 +520,11 @@ pub(super) fn validate_resource_evidence<'a>(
                 .is_some_and(|edges| edges.permits(row, sweeps, edge))
         } else {
             let native = if inherited.is_some() && row.evidence.missing_complete == 2 {
-                edge_retirement::native_sequences(completions.get_mut(scope).ok_or(INVALID)?, sweeps, row)?
+                edge_retirement::native_sequences(
+                    completions.get_mut(scope).ok_or(INVALID)?,
+                    sweeps,
+                    row,
+                )?
             } else {
                 &[]
             };

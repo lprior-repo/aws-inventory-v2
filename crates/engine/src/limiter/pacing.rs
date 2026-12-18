@@ -44,7 +44,9 @@ impl PacingState {
                 .spacing
                 .saturating_mul(2)
                 .clamp(base, base.saturating_mul(8)),
-            None => (self.spacing + self.spacing / 2)
+            None => self
+                .spacing
+                .saturating_add(self.spacing.checked_div(2).unwrap_or_default())
                 .clamp(Duration::from_millis(2), Duration::from_secs(1)),
         };
     }

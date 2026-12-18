@@ -21,7 +21,10 @@ fn given_persisted_failure_details_when_read_then_only_valid_codes_are_reported(
             Some("scope-failure:v1:denied:AccessDeniedException"),
             "AccessDeniedException",
         ),
-        (Some("scope-failure:v1:disabled:OptInRequired"), "OptInRequired"),
+        (
+            Some("scope-failure:v1:disabled:OptInRequired"),
+            "OptInRequired",
+        ),
         (Some("scope-failure:v1:denied:OptInRequired"), "unknown"),
         (Some("scope-failure:v1:absent"), "absent"),
         (None, "unknown"),

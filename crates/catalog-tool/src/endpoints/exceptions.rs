@@ -170,12 +170,7 @@ fn endpoint_auth_scheme(endpoint: &Endpoint) -> Option<&serde_json::Value> {
         .get("authSchemes")
         .and_then(serde_json::Value::as_array)?
         .iter()
-        .find(|scheme| {
-            scheme
-                .get("name")
-                .and_then(serde_json::Value::as_str)
-                == Some("sigv4")
-        })
+        .find(|scheme| scheme.get("name").and_then(serde_json::Value::as_str) == Some("sigv4"))
 }
 
 impl EndpointCase {
@@ -190,8 +185,8 @@ impl EndpointCase {
                 signer.and_then(|scheme| scheme.get("disableDoubleEncoding")),
                 signer.and_then(|scheme| scheme.get("disableNormalizePath")),
             ]
-        .into_iter()
-        .all(|value| value.is_none_or(serde_json::Value::is_boolean));
+            .into_iter()
+            .all(|value| value.is_none_or(serde_json::Value::is_boolean));
         let disable_double_encoding = signer
             .and_then(|scheme| scheme.get("disableDoubleEncoding"))
             .and_then(serde_json::Value::as_bool)
@@ -282,7 +277,10 @@ mod operation_option_tests {
     #[test]
     fn operation_options_override_service_and_missing_operation_uses_service() {
         let mut service = verified_endpoint((false, false));
-        service.bind_operation("ListAccessPoints".to_owned(), Some(verified_endpoint((true, false))));
+        service.bind_operation(
+            "ListAccessPoints".to_owned(),
+            Some(verified_endpoint((true, false))),
+        );
         service.bind_operation("Unsupported".to_owned(), None);
 
         assert_eq!(

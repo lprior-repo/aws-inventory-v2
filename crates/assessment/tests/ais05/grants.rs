@@ -858,11 +858,11 @@ fn committed_snapshot_rejects_ambiguity_outside_exact_grant_kind_mask() -> TestR
     }];
     let admitted_claim = claim(from, RELATION, SOURCE, selector.clone(), admitted)?;
     let sibling_claim = claim(from, RELATION, SOURCE, selector.clone(), sibling)?;
-    let valid_bytes = ReferenceSection::new(vec![admitted_claim, sibling_claim.clone()])?
-        .encode_to_vec()?;
-    let (valid_directory, valid_file) =
-        committed_snapshot(&entries, &grants, 2, &valid_bytes)?;
-    let valid = SnapshotPins::new(&valid_directory)?.reload(&valid_directory, &valid_file, &entries)?;
+    let valid_bytes =
+        ReferenceSection::new(vec![admitted_claim, sibling_claim.clone()])?.encode_to_vec()?;
+    let (valid_directory, valid_file) = committed_snapshot(&entries, &grants, 2, &valid_bytes)?;
+    let valid =
+        SnapshotPins::new(&valid_directory)?.reload(&valid_directory, &valid_file, &entries)?;
     assert_edges(&valid, from, &[admitted, sibling]);
 
     let ambiguous = ReferenceOutcome::ambiguous(

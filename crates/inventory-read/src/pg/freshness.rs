@@ -399,9 +399,7 @@ fn provider_code(value: Option<&str>) -> Result<Option<ScopeProviderCode>, Store
         Some("InvalidClientTokenId") => Ok(Some(ScopeProviderCode::InvalidClientTokenId)),
         Some("ValidationException") => Ok(Some(ScopeProviderCode::ValidationException)),
         Some("InvalidParameter") => Ok(Some(ScopeProviderCode::InvalidParameter)),
-        Some("InvalidParameterException") => {
-            Ok(Some(ScopeProviderCode::InvalidParameterException))
-        }
+        Some("InvalidParameterException") => Ok(Some(ScopeProviderCode::InvalidParameterException)),
         Some("InvalidParameterValue") => Ok(Some(ScopeProviderCode::InvalidParameterValue)),
         Some("MalformedQueryString") => Ok(Some(ScopeProviderCode::MalformedQueryString)),
         Some(_) => Err(StoreError::StoredRow),

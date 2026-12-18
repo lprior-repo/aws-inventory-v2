@@ -315,15 +315,12 @@ impl<'a> ScopeContext<'a> {
     }
 
     fn resolve_parents(scopes: &mut [Option<Self>; MAX_SCOPES], sources: &[Source<'a>]) {
-        let mut parents: [_; MAX_SCOPES] = std::array::from_fn(|ordinal| {
-            Some((scopes.get(ordinal)?.as_ref()?.parent?, ordinal))
-        });
+        let mut parents: [_; MAX_SCOPES] =
+            std::array::from_fn(|ordinal| Some((scopes.get(ordinal)?.as_ref()?.parent?, ordinal)));
         parents.sort_unstable();
         let mut named = sources
             .iter()
-            .filter_map(|source| {
-                Some((source.row.parent_identity.as_ref()?, source.row.resource))
-            })
+            .filter_map(|source| Some((source.row.parent_identity.as_ref()?, source.row.resource)))
             .peekable();
         for group in parents.chunk_by(|a, b| a.map(|entry| entry.0) == b.map(|entry| entry.0)) {
             let Some((parent, ordinal)) = group.first().copied().flatten() else {
@@ -719,7 +716,11 @@ impl<'a, 'i> EdgeRetirementIndex<'a, 'i> {
         }
         pending.sort_unstable();
         for (cut, ordinal) in pending {
-            let row = self.sources.get(ordinal).ok_or(INVALID_RESOURCE_EVIDENCE)?.row;
+            let row = self
+                .sources
+                .get(ordinal)
+                .ok_or(INVALID_RESOURCE_EVIDENCE)?
+                .row;
             let (Some(edge), Some(sweep)) = (
                 row.edge_retirement.as_ref(),
                 row.evidence.completed_sweeps.first(),
@@ -895,7 +896,6 @@ impl<'a, 'i> EdgeRetirementIndex<'a, 'i> {
 
 #[cfg(test)]
 mod tests {
-    use inventory_core::inventory::{AccountId, Kind, Region, ResourceId, ResourceKey};
     use super::{
         EdgeOwnerCensus, EdgeRetirement, INVALID_RESOURCE_EVIDENCE as INVALID,
         ParentResourceIdentity,
@@ -905,6 +905,7 @@ mod tests {
         AuthorityCodecError, AuthorityScope, AuthoritySnapshot, ParentLink, RecordOutcome,
         ResourceScope, SweepEvidence, SweepOutcome,
     };
+    use inventory_core::inventory::{AccountId, Kind, Region, ResourceId, ResourceKey};
 
     mod history;
 
@@ -1208,12 +1209,7 @@ mod tests {
             .sweeps
             .push(sweep("newest", 6));
         assert_eq!(snapshot.validate(), Err(INVALID));
-        snapshot
-            .scopes
-            .get_mut(1)
-            .ok_or(INVALID)?
-            .sweeps
-            .pop();
+        snapshot.scopes.get_mut(1).ok_or(INVALID)?.sweeps.pop();
 
         let early = snapshot.scopes.get_mut(2).ok_or(INVALID)?;
         *early
@@ -1416,10 +1412,7 @@ mod tests {
         Ok(())
     }
 
-    fn inherited_retirement_row(
-        first: &'static str,
-        last: &'static str,
-    ) -> ResourceScope<'static> {
+    fn inherited_retirement_row(first: &'static str, last: &'static str) -> ResourceScope<'static> {
         ResourceScope {
             scope: 2,
             resource: 0,
@@ -1457,7 +1450,10 @@ mod tests {
         let native = [3, 4];
         let mut row = inherited_retirement_row("mid", "first");
 
-        assert_eq!(recorded_retirement(&row, &index, &inherited, &native), Some((2, "")));
+        assert_eq!(
+            recorded_retirement(&row, &index, &inherited, &native),
+            Some((2, ""))
+        );
         row.evidence.completed_sweeps = vec!["mid", "last"];
         assert_eq!(recorded_retirement(&row, &index, &inherited, &native), None);
         Ok(())
@@ -1482,7 +1478,10 @@ mod tests {
         let native = [2, 4, 5];
         let mut row = inherited_retirement_row("handoff", "first");
 
-        assert_eq!(recorded_retirement(&row, &index, &inherited, &native), Some((3, "")));
+        assert_eq!(
+            recorded_retirement(&row, &index, &inherited, &native),
+            Some((3, ""))
+        );
         row.evidence.completed_sweeps = vec!["handoff", "last"];
         assert_eq!(recorded_retirement(&row, &index, &inherited, &native), None);
         Ok(())

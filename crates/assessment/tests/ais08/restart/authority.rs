@@ -50,7 +50,12 @@ pub(super) fn authority_snapshot_for_scopes<'a>(
         scopes: vec![
             authority_scope(
                 first_key,
-                authority_sweeps(first_prefix, generation, generation, RecordOutcome::Complete),
+                authority_sweeps(
+                    first_prefix,
+                    generation,
+                    generation,
+                    RecordOutcome::Complete,
+                ),
                 vec![
                     ScopeMember {
                         child_scope: 1,

@@ -112,7 +112,10 @@ fn exact_ambiguity_requires_pinned_cohort_and_scan_budget() {
         kind: "a::b::c",
         id: "x",
     };
-    let other_x = Endpoint { kind: "a::b::d", ..x };
+    let other_x = Endpoint {
+        kind: "a::b::d",
+        ..x
+    };
     let y = Endpoint { id: "y", ..x };
     let z = Endpoint { id: "z", ..x };
     let grants = GrantSet {

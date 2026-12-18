@@ -37,9 +37,7 @@ fn service_scope_retained_and_dates_admitted_or_rejected_by_payload() {
             assert!(effective == Some("2031-04-05"));
             assert_eq!(notice.resource().is_some(), resource.is_some());
             assert_eq!(notice.service().as_str(), service);
-            assert!(
-                parse_date("2031-04-05").is_ok_and(|expected| &expected == notice.effective())
-            );
+            assert!(parse_date("2031-04-05").is_ok_and(|expected| &expected == notice.effective()));
             kani::cover!(resource.is_none(), "service-level scope retained");
             kani::cover!(resource == Some("arn-x"), "resource-scoped notice");
         }
@@ -48,7 +46,10 @@ fn service_scope_retained_and_dates_admitted_or_rejected_by_payload() {
             kani::cover!(service == "", "empty service rejected");
             kani::cover!(service == "   ", "whitespace-only service rejected");
             kani::cover!(resource == Some(""), "empty resource rejected");
-            kani::cover!(resource == Some(" \n "), "whitespace-only resource rejected");
+            kani::cover!(
+                resource == Some(" \n "),
+                "whitespace-only resource rejected"
+            );
         }
         Err(RetirementInputError::MissingEffectiveDate) => {
             assert!(admitted);

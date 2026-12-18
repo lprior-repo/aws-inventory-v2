@@ -773,7 +773,8 @@ fn production_overlapping_membership_alone_blocks_inherited_retirement() {
 
 const INVALID_RESOURCE_EVIDENCE: AuthorityCodecError =
     AuthorityCodecError::Invalid("invalid resource scope evidence");
-const EDGE_SCOPE_KEY: &[u8] = b"\0\0\0\x0c123456789012\0\0\0\x06global\0\0\0\x02s3\0\0\0\x08Describe\x01\
+const EDGE_SCOPE_KEY: &[u8] =
+    b"\0\0\0\x0c123456789012\0\0\0\x06global\0\0\0\x02s3\0\0\0\x08Describe\x01\
     \0\0\0\x0c123456789012\0\0\0\x06global\0\0\0\x0fAWS::S3::Bucket\0\0\0\x06parent";
 const SURVIVOR_SCOPE_KEY: &[u8] =
     b"\0\0\0\x0c123456789012\0\0\0\x06global\0\0\0\x02s3\0\0\0\x06Lookup\0";
@@ -1123,10 +1124,18 @@ fn native_owner_id_offsets(bytes: &[u8]) -> Option<(usize, usize)> {
         let row = ResourceScope::decode(&mut decoder).ok()?;
         match (row.scope, row.resource, row.parent_identity.as_ref()) {
             (0, 1, Some(identity)) if identity.id == "parent" => {
-                parent_id = Some(native_identity_id_offset(bytes, decoder.position(), identity)?);
+                parent_id = Some(native_identity_id_offset(
+                    bytes,
+                    decoder.position(),
+                    identity,
+                )?);
             }
             (0, 2, Some(identity)) if identity.id == "second" => {
-                unrelated_id = Some(native_identity_id_offset(bytes, decoder.position(), identity)?);
+                unrelated_id = Some(native_identity_id_offset(
+                    bytes,
+                    decoder.position(),
+                    identity,
+                )?);
             }
             _ => {}
         }
@@ -1139,10 +1148,7 @@ fn edge_owner_source_count_offset(bytes: &[u8]) -> Option<usize> {
     for _ in 0..3 {
         ResourceScope::decode(&mut decoder).ok()?;
     }
-    if decoder.array().ok()? != Some(8)
-        || decoder.u32().ok()? != 1
-        || decoder.u32().ok()? != 0
-    {
+    if decoder.array().ok()? != Some(8) || decoder.u32().ok()? != 1 || decoder.u32().ok()? != 0 {
         return None;
     }
     decoder.i64().ok()?;
@@ -1237,7 +1243,10 @@ fn production_restore_binds_edge_parent_and_checks_live_membership_at_drain() {
     let matches_expected = slot.as_ref() == Some(&expected);
     assert!(matches_expected);
     let accepted = decision.is_ok() && matches_expected;
-    kani::cover!(choice == [false, false] && accepted, "unchanged edge restores");
+    kani::cover!(
+        choice == [false, false] && accepted,
+        "unchanged edge restores"
+    );
     kani::cover!(
         choice == [false, true] && decision == Err(INVALID_RESOURCE_EVIDENCE) && matches_expected,
         "same-scope ordinal with identical retirement history but a different key is rejected"
@@ -1330,10 +1339,22 @@ fn production_native_rows_enforce_identity_binding_without_an_edge() {
     assert_eq!(decision, expected);
     let accepted = decision.is_ok();
     let rejected = decision == Err(INVALID_RESOURCE_EVIDENCE);
-    kani::cover!(same_ordinal && same_key && accepted, "shared ordinal and key");
-    kani::cover!(!same_ordinal && !same_key && accepted, "distinct ordinals and keys");
-    kani::cover!(same_ordinal && !same_key && rejected, "ordinal aliases two keys");
-    kani::cover!(!same_ordinal && same_key && rejected, "key aliases two ordinals");
+    kani::cover!(
+        same_ordinal && same_key && accepted,
+        "shared ordinal and key"
+    );
+    kani::cover!(
+        !same_ordinal && !same_key && accepted,
+        "distinct ordinals and keys"
+    );
+    kani::cover!(
+        same_ordinal && !same_key && rejected,
+        "ordinal aliases two keys"
+    );
+    kani::cover!(
+        !same_ordinal && same_key && rejected,
+        "key aliases two ordinals"
+    );
 }
 
 #[kani::proof]
@@ -1382,7 +1403,8 @@ fn production_restore_binds_native_owner_and_excludes_unrelated_source() {
         "unchanged source evidence remains admissible"
     );
     kani::cover!(
-        bad_census && !bad_owner_binding
+        bad_census
+            && !bad_owner_binding
             && rejected == Err(INVALID_RESOURCE_EVIDENCE)
             && slot.as_ref() == Some(&expected),
         "incorrect edge census count is rejected without replacing admitted state"
@@ -1405,7 +1427,11 @@ fn production_restore_binds_native_owner_and_excludes_unrelated_source() {
 
 fn native_chronology_fixture() -> Option<AuthoritySnapshot<'static>> {
     let mut snapshot = exclusive_edge_fixture();
-    for sweep in snapshot.scopes.iter_mut().flat_map(|scope| &mut scope.sweeps) {
+    for sweep in snapshot
+        .scopes
+        .iter_mut()
+        .flat_map(|scope| &mut scope.sweeps)
+    {
         match sweep.sweep_id {
             "c" => sweep.sequence = 4,
             "d" => sweep.sequence = 5,
@@ -1419,9 +1445,12 @@ fn native_chronology_fixture() -> Option<AuthoritySnapshot<'static>> {
     let mut early = edge_sweep("x", 3);
     early.outcome = RecordOutcome::Partial;
     early.authority_complete = false;
-    alternate
-        .sweeps
-        .extend([edge_sweep("a", 1), edge_sweep("b", 2), early, edge_sweep("d", 5)]);
+    alternate.sweeps.extend([
+        edge_sweep("a", 1),
+        edge_sweep("b", 2),
+        early,
+        edge_sweep("d", 5),
+    ]);
     let [parent, unrelated, survivor, _] = snapshot.retirement_members.as_mut_slice() else {
         return None;
     };
@@ -1438,29 +1467,34 @@ fn production_native_chronology_derives_first_two_misses() {
     let [early_authoritative, skipped_first]: [bool; 2] = kani::any();
     let admitted_snapshot = native_chronology_fixture();
     assert!(admitted_snapshot.is_some());
-    let Some(admitted_snapshot) = admitted_snapshot else { return };
+    let Some(admitted_snapshot) = admitted_snapshot else {
+        return;
+    };
     let resources = edge_native_resources();
     assert!(resources.is_ok());
     let Ok(resources) = resources else { return };
     let admitted_image = admitted_snapshot.encode();
     assert!(admitted_image.is_ok());
-    let Ok(admitted_image) = admitted_image else { return };
+    let Ok(admitted_image) = admitted_image else {
+        return;
+    };
     let mut slot = NativeAuthoritySlot::default();
-    let admitted = restore_native_into(
-        &admitted_image,
-        &resources,
-        &EDGE_NATIVE_SOURCES,
-        &mut slot,
-    );
+    let admitted =
+        restore_native_into(&admitted_image, &resources, &EDGE_NATIVE_SOURCES, &mut slot);
     assert_eq!(admitted, Ok(()));
     assert_eq!(slot.as_ref(), Some(&admitted_snapshot));
-    kani::cover!(admitted.is_ok(), "partial early sweep leaves the survivor live through the cut");
+    kani::cover!(
+        admitted.is_ok(),
+        "partial early sweep leaves the survivor live through the cut"
+    );
     let initial_evidence = slot
         .as_ref()
         .and_then(|verified| verified.retirement_members.get(2))
         .map(|row| row.evidence.clone());
     assert!(initial_evidence.is_some());
-    let Some(initial_evidence) = initial_evidence else { return };
+    let Some(initial_evidence) = initial_evidence else {
+        return;
+    };
 
     let sweep_offsets = native_early_sweep_offsets(&admitted_image);
     let first_miss = native_edge_completion_offset(&admitted_image, 2, 0, 0, "b");
@@ -1488,7 +1522,14 @@ fn production_native_chronology_derives_first_two_misses() {
         &mut slot,
     );
     let accepted = !early_authoritative && !skipped_first;
-    assert_eq!(result, if accepted { Ok(()) } else { Err(INVALID_RESOURCE_EVIDENCE) });
+    assert_eq!(
+        result,
+        if accepted {
+            Ok(())
+        } else {
+            Err(INVALID_RESOURCE_EVIDENCE)
+        }
+    );
     assert_eq!(slot.as_ref(), Some(&admitted_snapshot));
     kani::cover!(
         early_authoritative && !skipped_first && result == Err(INVALID_RESOURCE_EVIDENCE),
@@ -1556,7 +1597,9 @@ fn production_native_restore_preserves_edge_cut_with_rolled_completion() {
             .find(|row| row.scope == 0 && row.resource == 1)
     });
     assert!(restored_parent.is_some());
-    let Some(restored_parent) = restored_parent else { return };
+    let Some(restored_parent) = restored_parent else {
+        return;
+    };
     assert_eq!(restored_parent.evidence.completed_sweeps, ["b", "d"]);
 
     let restored_edge = slot.as_ref().and_then(|verified| {
@@ -1566,7 +1609,9 @@ fn production_native_restore_preserves_edge_cut_with_rolled_completion() {
             .find(|row| row.edge_retirement.is_some())
     });
     assert!(restored_edge.is_some());
-    let Some(restored_edge) = restored_edge else { return };
+    let Some(restored_edge) = restored_edge else {
+        return;
+    };
     assert_eq!(restored_edge.evidence.completed_sweeps, ["c", "d"]);
     assert_eq!(
         restored_edge
@@ -1588,7 +1633,9 @@ fn production_native_restore_preserves_edge_cut_with_rolled_completion() {
 
     let completion_offset = native_edge_completion_offset(&image, 1, 0, 1, "d");
     assert!(completion_offset.is_some());
-    let Some(completion_offset) = completion_offset else { return };
+    let Some(completion_offset) = completion_offset else {
+        return;
+    };
     let mut stale_image = image.clone();
     assert_eq!(stale_image.get(completion_offset), Some(&b'd'));
     stale_image[completion_offset] = b'c';

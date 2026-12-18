@@ -34,8 +34,7 @@ pub use types::{
     RelationshipPlan, RequestRouting, ResolvedEndpoint, ResourceEmissionPlan, ResourceEmissions,
     ResourceProjectionPlan, ReviewDecision, ReviewDisposition, ReviewEvidence, ReviewProvenance,
     RowOperandPlan, RowPolicyPlan, RowPredicatePlan, RowValueType, RuntimeProtocol, SelectionKind,
-    SigningMode, TagPlan,
-    TokenBinding, TokenPlacement, TokenSelection, TokenType, UrlResourceKind,
+    SigningMode, TagPlan, TokenBinding, TokenPlacement, TokenSelection, TokenType, UrlResourceKind,
 };
 
 const MAX_PLANS: usize = 65_536;
