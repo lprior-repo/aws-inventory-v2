@@ -1,6 +1,8 @@
 use crate::inventory::StoreError;
 use inventory_core::{
-    inventory::{Column, Kind, KindSchema, ScalarType, SqlName},
+    inventory::{
+        Column, InventoryError, Kind, KindSchema, MAX_INVENTORY_COLUMNS, ScalarType, SqlName,
+    },
     record::FieldId,
 };
 
@@ -28,6 +30,9 @@ pub(super) fn decode_schema(
 ) -> Result<KindSchema, StoreError> {
     let mut cursor = SchemaCursor { bytes, offset: 0 };
     let count = usize::from(cursor.u16()?);
+    if count > MAX_INVENTORY_COLUMNS {
+        return Err(InventoryError::Columns.into());
+    }
     let columns = (0..count)
         .map(|_| decode_column(&mut cursor))
         .collect::<Result<Vec<_>, _>>()?;
@@ -113,5 +118,44 @@ impl SchemaCursor<'_> {
 
     fn finished(&self) -> bool {
         self.offset == self.bytes.len()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn excessive_count_is_rejected_before_reading_column_bytes() {
+        for count in [
+            MAX_INVENTORY_COLUMNS.saturating_add(1),
+            usize::from(u16::MAX),
+        ] {
+            let count = u16::try_from(count);
+            assert!(count.is_ok());
+            if let Ok(count) = count {
+                assert!(matches!(
+                    decode_schema("AWS::EC2::Instance", "instances", &count.to_be_bytes()),
+                    Err(StoreError::Domain(InventoryError::Columns))
+                ));
+            }
+        }
+    }
+
+    #[test]
+    fn valid_schema_round_trips_and_truncation_still_fails() -> Result<(), StoreError> {
+        let kind = Kind::parse("AWS::EC2::Instance")?;
+        let table = SqlName::parse("instances")?;
+        let schema = KindSchema::new(kind, table, vec![Column::selected_scalar(ScalarType::Text)])?;
+        let bytes = encode_schema(&schema)?;
+        assert_eq!(
+            decode_schema(schema.kind().as_str(), schema.table().as_str(), &bytes)?,
+            schema
+        );
+        assert!(matches!(
+            decode_schema(schema.kind().as_str(), schema.table().as_str(), &[0, 1]),
+            Err(StoreError::Invalid("truncated schema definition"))
+        ));
+        Ok(())
     }
 }
