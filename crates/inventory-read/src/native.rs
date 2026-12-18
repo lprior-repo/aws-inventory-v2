@@ -110,6 +110,28 @@ impl NativeReader {
             .await?
     }
 
+    pub(crate) async fn scope_freshness_matching(
+        &self,
+        now_ms: i64,
+        limit: usize,
+        query: &crate::model::ScopeFreshnessQuery,
+    ) -> Result<crate::model::ScopeFreshnessReport, NativeReadError> {
+        crate::model::validate_page_limit(limit)?;
+        let mut native = self.snapshot().await?;
+        let mut snapshot = native.take()?;
+        native
+            .clock
+            .bound(async {
+                let report = snapshot.scope_freshness_matching(now_ms, limit, query).await;
+                let finish = snapshot.finish().await;
+                match report {
+                    Ok(report) => { finish?; Ok(report) }
+                    Err(error) => Err(error.into()),
+                }
+            })
+            .await?
+    }
+
     pub(crate) async fn scope_coverage(
         &self,
         now_ms: i64,

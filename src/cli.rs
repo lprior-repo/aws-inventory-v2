@@ -1,6 +1,8 @@
 use clap::{Args, Parser, Subcommand};
 use std::path::PathBuf;
 
+pub use native_read::ReadConnectionArgs;
+
 #[derive(Parser)]
 #[command(
     version,
@@ -37,6 +39,12 @@ pub enum Command {
     #[command(about = "Run one bounded, read-only PostgreSQL statement using a reader role")]
     Sql(SqlArgs),
 
+    #[command(about = "List, inspect, and run bundled offline named sample queries")]
+    Query {
+        #[command(subcommand)]
+        command: QueryCommand,
+    },
+
     #[command(about = "Read and export native PostgreSQL inventory with bounded keyset pages")]
     Read {
         #[command(subcommand)]
@@ -69,7 +77,32 @@ pub enum Command {
         #[command(subcommand)]
         command: FleetCommand,
     },
+    #[command(about = "Serve bounded read-only local MCP tools over stdio")]
+    Mcp(McpArgs),
     Serve(ServeArgs),
+}
+
+#[derive(Args, Debug)]
+#[command(about = "Bounded, read-only MCP server using local PostgreSQL inventory and bundled queries")]
+pub struct McpArgs {
+    #[command(flatten)]
+    pub connection: ReadConnectionArgs,
+}
+
+#[derive(Subcommand)]
+pub enum QueryCommand {
+    #[command(about = "List locally bundled named queries")]
+    List,
+    #[command(about = "Show a query definition and its validated plan hash")]
+    Show {
+        #[arg(value_name = "QUERY", help = "Query ID (Q1) or exact bundled query name")]
+        query: String,
+    },
+    #[command(about = "Execute a query against the bundled offline sample snapshot")]
+    Execute {
+        #[arg(value_name = "QUERY", help = "Query ID (Q1) or exact bundled query name")]
+        query: String,
+    },
 }
 
 #[derive(Args, Debug)]

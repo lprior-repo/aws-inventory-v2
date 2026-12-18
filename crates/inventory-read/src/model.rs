@@ -347,7 +347,7 @@ pub fn next_row_cursor(rows: &[ResourceRow], has_more: bool) -> Option<PageCurso
 pub fn next_edge_cursor(edges: &[GraphEdge], has_more: bool) -> Option<EdgeCursor> {
     edges.last().filter(|_| has_more).map(edge_cursor)
 }
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize)]
 pub struct GraphNode {
     pub account: String,
     pub region: String,

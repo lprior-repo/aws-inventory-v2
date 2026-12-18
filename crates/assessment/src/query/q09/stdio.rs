@@ -1,0 +1,769 @@
+use super::{
+    AuthorizedToolCall, MAX_REQUEST_FRAME_BYTES, MAX_RESPONSE_BYTES, ToolBudget, ToolMethod,
+    ToolReject, ToolRequest, authorize_tool_call, check_request_frame_length,
+};
+use serde_json::{Value, json};
+use std::{future::Future, io::Write};
+use tokio::{
+    io::{AsyncBufRead, AsyncBufReadExt, AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt, BufReader, stdin, stdout},
+    sync::mpsc,
+    task::JoinHandle,
+    time::Duration,
+};
+use tokio_util::sync::CancellationToken;
+
+const JSONRPC_VERSION: &str = "2.0";
+const MCP_VERSION: &str = "2025-03-26";
+const MAX_REQUEST_ID_BYTES: usize = 256;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
+pub enum McpFrameError {
+    #[error("MCP request frame is empty")]
+    Empty,
+    #[error("MCP request frame exceeds its byte limit")]
+    TooLarge,
+    #[error("MCP request frame is malformed JSON")]
+    Malformed,
+}
+
+#[derive(Debug, thiserror::Error)]
+pub enum McpError {
+    #[error("MCP stdio read or write failed")]
+    Io(#[from] std::io::Error),
+    #[error("MCP response serialization failed")]
+    Serialize(#[from] serde_json::Error),
+    #[error("MCP input reader stopped unexpectedly")]
+    ReaderStopped,
+}
+
+enum InputFrame {
+    Json(Value),
+    Error(&'static str),
+    Eof,
+}
+
+pub async fn serve_stdio<F, Fut>(
+    shutdown: &CancellationToken,
+    dispatch: F,
+) -> Result<(), McpError>
+where
+    F: FnMut(ToolMethod, Value, ToolBudget, CancellationToken) -> Fut,
+    Fut: Future<Output = Result<Value, String>>,
+{
+    serve_io(shutdown, stdin(), stdout(), dispatch).await
+}
+
+pub async fn serve_io<R, W, F, Fut>(
+    shutdown: &CancellationToken,
+    input: R,
+    mut output: W,
+    mut dispatch: F,
+) -> Result<(), McpError>
+where
+    R: AsyncRead + Unpin + Send + 'static,
+    W: AsyncWrite + Unpin,
+    F: FnMut(ToolMethod, Value, ToolBudget, CancellationToken) -> Fut,
+    Fut: Future<Output = Result<Value, String>>,
+{
+    let (sender, mut receiver) = mpsc::channel(1);
+    let mut reader_task = tokio::spawn(read_input(input, sender));
+    let result = serve_frames(&mut receiver, &mut output, shutdown, &mut dispatch).await;
+    if !receiver.is_closed() {
+        reader_task.abort();
+    }
+    let joined = reader_result(&mut reader_task).await;
+    result?;
+    joined
+}
+
+async fn serve_frames<F, Fut>(
+    receiver: &mut mpsc::Receiver<InputFrame>,
+    output: &mut (impl AsyncWrite + Unpin),
+    shutdown: &CancellationToken,
+    dispatch: &mut F,
+) -> Result<(), McpError>
+where
+    F: FnMut(ToolMethod, Value, ToolBudget, CancellationToken) -> Fut,
+    Fut: Future<Output = Result<Value, String>>,
+{
+    loop {
+        let frame = tokio::select! {
+            biased;
+            () = shutdown.cancelled() => return Ok(()),
+            frame = receiver.recv() => match frame {
+                Some(frame) => frame,
+                None => return Ok(()),
+            },
+        };
+        match frame {
+            InputFrame::Eof => return Ok(()),
+            InputFrame::Error(message) => write_error(output, Value::Null, -32700, message).await?,
+            InputFrame::Json(request) => {
+                if request.get("id").is_some_and(valid_request_id)
+                    && request.get("method").and_then(Value::as_str) == Some("tools/call")
+                {
+                    run_call(request, receiver, output, shutdown, dispatch).await?;
+                    continue;
+                }
+                process_non_call(&request, output).await?;
+            }
+        }
+    }
+}
+
+async fn run_call<F, Fut>(
+    mut request: Value,
+    receiver: &mut mpsc::Receiver<InputFrame>,
+    output: &mut (impl AsyncWrite + Unpin),
+    shutdown: &CancellationToken,
+    dispatch: &mut F,
+) -> Result<(), McpError>
+where
+    F: FnMut(ToolMethod, Value, ToolBudget, CancellationToken) -> Fut,
+    Fut: Future<Output = Result<Value, String>>,
+{
+    let Some(id) = request.as_object_mut().and_then(|object| object.remove("id")) else {
+        return write_error(output, Value::Null, -32600, "Invalid Request").await;
+    };
+    if !valid_jsonrpc_request(&request) || !valid_request_id(&id) {
+        return write_error(output, id, -32600, "Invalid Request").await;
+    }
+    let params = request.get("params").and_then(Value::as_object);
+    let Some(name) = params.and_then(|params| params.get("name")).and_then(Value::as_str) else {
+        return write_error(output, id, -32600, "Invalid Request").await;
+    };
+    let Some(method) = ToolMethod::parse(name) else {
+        return write_error(output, id, -32602, "Method not allowed").await;
+    };
+    let arguments = match request.as_object_mut()
+        .and_then(|object| object.get_mut("params"))
+        .and_then(Value::as_object_mut)
+        .and_then(|params| params.remove("arguments")) {
+        Some(arguments) => arguments,
+        None => json!({}),
+    };
+    let Some(argument_map) = arguments.as_object() else {
+        return write_error(output, id, -32602, "Tool arguments must be an object").await;
+    };
+    if !valid_arguments(method, argument_map) {
+        return write_error(output, id.clone(), -32602, "Tool arguments are invalid").await;
+    }
+    let budget = match requested_budget(method, argument_map) {
+        Ok(budget) => budget,
+        Err(_) => return write_error(output, id.clone(), -32602, "Tool budget is outside its limits").await,
+    };
+    let tool_request = ToolRequest { method: method.as_str() };
+    let authorized = match authorize_tool_call(&tool_request, &ToolMethod::ALL, budget) {
+        Ok(call) => call,
+        Err(reject) => return write_tool_reject(output, id, reject).await,
+    };
+    dispatch_call(authorized, id, arguments, receiver, output, shutdown, dispatch).await
+}
+
+async fn dispatch_call<F, Fut>(
+    authorized: AuthorizedToolCall<'_>,
+    id: Value,
+    arguments: Value,
+    receiver: &mut mpsc::Receiver<InputFrame>,
+    output: &mut (impl AsyncWrite + Unpin),
+    shutdown: &CancellationToken,
+    dispatch: &mut F,
+) -> Result<(), McpError>
+where
+    F: FnMut(ToolMethod, Value, ToolBudget, CancellationToken) -> Fut,
+    Fut: Future<Output = Result<Value, String>>,
+{
+    let call_cancel = shutdown.child_token();
+    let future = dispatch(authorized.method(), arguments, authorized.budget(), call_cancel.clone());
+    tokio::pin!(future);
+    let deadline = tokio::time::sleep(Duration::from_millis(authorized.budget().deadline_ms));
+    tokio::pin!(deadline);
+    loop {
+        tokio::select! {
+            biased;
+            () = shutdown.cancelled() => {
+                call_cancel.cancel();
+                let _ = future.await;
+                return Ok(());
+            }
+            result = &mut future => {
+                if call_cancel.is_cancelled() {
+                    return write_error(output, id, -32800, "Request cancelled").await;
+                }
+                return match result {
+                    Ok(content) => write_result(output, id, json!({"content":[{"type":"text","text":content}]})).await,
+                    Err(message) => write_error(output, id, -32000, &message).await,
+                };
+            }
+            () = &mut deadline => {
+                call_cancel.cancel();
+                let _ = future.await;
+                return write_error(output, id, -32000, "Tool deadline exceeded").await;
+            }
+            frame = receiver.recv() => match frame {
+                Some(InputFrame::Json(incoming)) => {
+                    if cancellation_matches(&incoming, &id) {
+                        call_cancel.cancel();
+                        let _ = future.await;
+                        return write_error(output, id, -32800, "Request cancelled").await;
+                    }
+                    process_busy_frame(&incoming, output).await?;
+                }
+                Some(InputFrame::Error(message)) => write_error(output, Value::Null, -32700, message).await?,
+                Some(InputFrame::Eof) | None => {
+                    call_cancel.cancel();
+                    let _ = future.await;
+                    return write_error(output, id, -32800, "Input closed during request").await;
+                }
+            }
+        }
+    }
+}
+
+async fn process_non_call(
+    request: &Value,
+    output: &mut (impl AsyncWrite + Unpin),
+) -> Result<(), McpError> {
+    if !valid_jsonrpc_request(request) {
+        return write_error(output, Value::Null, -32600, "Invalid Request").await;
+    }
+    let Some(method) = request.get("method").and_then(Value::as_str) else {
+        return write_error(output, Value::Null, -32600, "Invalid Request").await;
+    };
+    let Some(id) = request.get("id").cloned() else {
+        return Ok(());
+    };
+    match method {
+        "initialize" => write_result(
+            output,
+            id,
+            json!({
+                "protocolVersion": MCP_VERSION,
+                "capabilities": {"tools": {}},
+                "serverInfo": {"name": "aws-inventory-local", "version": env!("CARGO_PKG_VERSION")}
+            }),
+        )
+        .await,
+        "ping" => write_result(output, id, json!({})).await,
+        "tools/list" => write_result(output, id, tool_catalog()).await,
+        _ => write_error(output, id, -32601, "Method not found").await,
+    }
+}
+
+async fn process_busy_frame(
+    request: &Value,
+    output: &mut (impl AsyncWrite + Unpin),
+) -> Result<(), McpError> {
+    if request.get("method").and_then(Value::as_str) == Some("tools/call") {
+        if let Some(id) = request.get("id").filter(|id| valid_request_id(id)) {
+            return write_error(output, id.clone(), -32002, "A tool request is already active").await;
+        }
+    } else if let Some(id) = request.get("id").filter(|id| valid_request_id(id)) {
+        return write_error(output, id.clone(), -32601, "Method not found").await;
+    }
+    Ok(())
+}
+
+fn cancellation_matches(request: &Value, active_id: &Value) -> bool {
+    request.get("jsonrpc").and_then(Value::as_str) == Some(JSONRPC_VERSION)
+        && request.get("method").and_then(Value::as_str) == Some("notifications/cancelled")
+        && request
+            .get("params")
+            .and_then(|params| params.get("requestId"))
+            == Some(active_id)
+}
+
+fn valid_jsonrpc_request(request: &Value) -> bool {
+    request.as_object().is_some_and(|object| {
+        object.get("jsonrpc").and_then(Value::as_str) == Some(JSONRPC_VERSION)
+            && object.get("method").and_then(Value::as_str).is_some()
+    })
+}
+
+fn valid_request_id(id: &Value) -> bool {
+    match id {
+        Value::String(value) => !value.is_empty() && value.len() <= MAX_REQUEST_ID_BYTES,
+        Value::Number(_) => true,
+        _ => false,
+    }
+}
+
+fn valid_arguments(method: ToolMethod, args: &serde_json::Map<String, Value>) -> bool {
+    let allowed: &[&str] = match method {
+        ToolMethod::Search => &["account", "region", "kind", "text", "tag_key", "tag_value", "as_of_ms", "limit", "max_bytes", "deadline_ms"],
+        ToolMethod::Path => &["from", "to", "as_of_ms", "limit", "max_bytes", "deadline_ms"],
+        ToolMethod::History => &["search", "as_of_ms", "limit", "max_bytes", "deadline_ms"],
+        ToolMethod::NamedQuery => &["query_id", "limit", "max_bytes", "deadline_ms"],
+    };
+    args.keys().all(|key| allowed.contains(&key.as_str()))
+        && args.iter().all(|(key, value)| {
+            if matches!(key.as_str(), "limit" | "max_bytes" | "deadline_ms" | "as_of_ms") {
+                value.as_u64().is_some()
+            } else if key == "from" || key == "to" {
+                valid_resource_key(value)
+            } else {
+                value.as_str().is_some_and(|text| {
+                    let maximum = match (method, key.as_str()) {
+                        (ToolMethod::Search, "tag_key") => 512,
+                        (ToolMethod::Search, "tag_value") => 1_024,
+                        (ToolMethod::Search, "text") | (ToolMethod::History, "search") => 256,
+                        _ => 256,
+                    };
+                    text.len() <= maximum && !text.contains('\0')
+                })
+            }
+        })
+        && match method {
+            ToolMethod::Search => args.contains_key("tag_key") || !args.contains_key("tag_value"),
+            ToolMethod::Path => args.contains_key("from") && args.contains_key("to"),
+            ToolMethod::NamedQuery => args.get("query_id").and_then(Value::as_str).is_some(),
+            _ => true,
+        }
+}
+
+fn valid_resource_key(value: &Value) -> bool {
+    let Some(object) = value.as_object() else { return false; };
+    ["account", "region", "kind", "id"].iter().all(|field| {
+        object.get(*field).and_then(Value::as_str).is_some()
+    }) && object.keys().all(|key| ["account", "region", "kind", "id"].contains(&key.as_str()))
+}
+
+fn requested_budget(
+    method: ToolMethod,
+    arguments: &serde_json::Map<String, Value>,
+) -> Result<ToolBudget, ToolReject> {
+    let defaults = match method {
+        ToolMethod::Search => ToolBudget::search_default(),
+        ToolMethod::Path => ToolBudget::path_default(),
+        ToolMethod::History => ToolBudget::history_default(),
+        ToolMethod::NamedQuery => ToolBudget::named_query_default(),
+    };
+    Ok(ToolBudget {
+        max_rows: number(arguments, "limit", defaults.max_rows)?,
+        max_bytes: number(arguments, "max_bytes", defaults.max_bytes)?,
+        deadline_ms: number(arguments, "deadline_ms", defaults.deadline_ms)?,
+    })
+}
+
+fn number<T>(
+    arguments: &serde_json::Map<String, Value>,
+    key: &str,
+    default: T,
+) -> Result<T, ToolReject>
+where
+    T: TryFrom<u64>,
+{
+    let Some(value) = arguments.get(key) else { return Ok(default); };
+    value.as_u64().and_then(|value| T::try_from(value).ok()).ok_or(ToolReject::InvalidBudget)
+}
+
+fn tool_catalog() -> Value {
+    json!({"tools":[
+        {"name":"inventory_search","description":"Search the configured local inventory using typed filters. Historical as_of_ms is unavailable in the current inventory snapshot.","inputSchema":{"type":"object","properties":{"account":{"type":"string"},"region":{"type":"string"},"kind":{"type":"string"},"text":{"type":"string"},"tag_key":{"type":"string"},"tag_value":{"type":"string"},"as_of_ms":{"type":"integer","minimum":0},"limit":{"type":"integer","minimum":1,"maximum":1000},"max_bytes":{"type":"integer","minimum":1024,"maximum":1048576},"deadline_ms":{"type":"integer","minimum":1,"maximum":5000}},"additionalProperties":false}},
+        {"name":"inventory_path","description":"Find a bounded local relationship path between two exact resource keys. Historical as_of_ms is unavailable; results use the current read snapshot.","inputSchema":{"type":"object","properties":{"from":{"$ref":"#/$defs/resourceKey"},"to":{"$ref":"#/$defs/resourceKey"},"as_of_ms":{"type":"integer","minimum":0},"limit":{"type":"integer","minimum":1,"maximum":256},"max_bytes":{"type":"integer","minimum":1024,"maximum":1048576},"deadline_ms":{"type":"integer","minimum":1,"maximum":5000}},"required":["from","to"],"additionalProperties":false,"$defs":{"resourceKey":{"type":"object","properties":{"account":{"type":"string"},"region":{"type":"string"},"kind":{"type":"string"},"id":{"type":"string"}},"required":["account","region","kind","id"],"additionalProperties":false}}}},
+        {"name":"inventory_history","description":"Read bounded current inventory scope history; a historical as_of_ms is unavailable because history is from the current read snapshot.","inputSchema":{"type":"object","properties":{"search":{"type":"string"},"as_of_ms":{"type":"integer","minimum":0},"limit":{"type":"integer","minimum":1,"maximum":1000},"max_bytes":{"type":"integer","minimum":1024,"maximum":1048576},"deadline_ms":{"type":"integer","minimum":1,"maximum":5000}},"additionalProperties":false}},
+        {"name":"named_query","description":"Run a bundled read-only named query against the local offline sample snapshot.","inputSchema":{"type":"object","properties":{"query_id":{"type":"string","pattern":"^Q[1-9][0-9]*$"},"limit":{"type":"integer","minimum":1,"maximum":10000},"max_bytes":{"type":"integer","minimum":1024,"maximum":8388608},"deadline_ms":{"type":"integer","minimum":1,"maximum":60000}},"required":["query_id"],"additionalProperties":false}}
+    ]})
+}
+
+async fn write_tool_reject(
+    output: &mut (impl AsyncWrite + Unpin),
+    id: Value,
+    reject: ToolReject,
+) -> Result<(), McpError> {
+    let message = match reject {
+        ToolReject::MethodNotAllowed => "Method not allowed",
+        ToolReject::InvalidBudget => "Tool budget is outside its limits",
+        ToolReject::FrameTooLarge => "Request frame exceeds its byte limit",
+    };
+    write_error(output, id, -32602, message).await
+}
+
+async fn write_result(
+    output: &mut (impl AsyncWrite + Unpin),
+    id: Value,
+    result: Value,
+) -> Result<(), McpError> {
+    write_json_line(output, json!({"jsonrpc":JSONRPC_VERSION,"id":id,"result":result})).await
+}
+
+async fn write_error(
+    output: &mut (impl AsyncWrite + Unpin),
+    id: Value,
+    code: i32,
+    message: &str,
+) -> Result<(), McpError> {
+    write_json_line(output, json!({"jsonrpc":JSONRPC_VERSION,"id":id,"error":{"code":code,"message":message}})).await
+}
+
+async fn write_json_line(
+    output: &mut (impl AsyncWrite + Unpin),
+    value: Value,
+) -> Result<(), McpError> {
+    let mut encoder = LimitedEncoder::new();
+    match serde_json::to_writer(&mut encoder, &value) {
+        Ok(()) => {}
+        Err(_) if encoder.exceeded => {
+            let response_id = match value.get("id") {
+                Some(id) => id.clone(),
+                None => Value::Null,
+            };
+            let fallback = json!({"jsonrpc":JSONRPC_VERSION,"id":response_id,"error":{"code":-32001,"message":"Response exceeds its byte limit"}});
+            encoder = LimitedEncoder::new();
+            serde_json::to_writer(&mut encoder, &fallback)?;
+        }
+        Err(error) => return Err(McpError::Serialize(error)),
+    }
+    output.write_all(&encoder.bytes).await?;
+    output.write_all(b"\n").await?;
+    output.flush().await?;
+    Ok(())
+}
+
+struct LimitedEncoder {
+    bytes: Vec<u8>,
+    exceeded: bool,
+}
+
+impl LimitedEncoder {
+    fn new() -> Self {
+        Self { bytes: Vec::new(), exceeded: false }
+    }
+}
+
+impl Write for LimitedEncoder {
+    fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
+        let Some(end) = self.bytes.len().checked_add(bytes.len()) else {
+            self.exceeded = true;
+            return Err(std::io::Error::other("response size overflow"));
+        };
+        let Some(wire_bytes) = end.checked_add(1) else {
+            self.exceeded = true;
+            return Err(std::io::Error::other("response size overflow"));
+        };
+        if !super::decision::response_size_is_bounded(wire_bytes) {
+            self.exceeded = true;
+            return Err(std::io::Error::other("response exceeds its configured limit"));
+        }
+        self.bytes.try_reserve(bytes.len()).map_err(std::io::Error::other)?;
+        self.bytes.extend_from_slice(bytes);
+        Ok(bytes.len())
+    }
+
+    fn flush(&mut self) -> std::io::Result<()> {
+        Ok(())
+    }
+}
+
+async fn read_input(reader: impl AsyncRead + Unpin, sender: mpsc::Sender<InputFrame>) {
+    let mut reader = BufReader::new(reader);
+    loop {
+        let (frame, terminal) = match read_frame(&mut reader).await {
+            Ok(Some(bytes)) => {
+                let frame = match decode_request_frame(&bytes) {
+                    Ok(value) => InputFrame::Json(value),
+                    Err(McpFrameError::TooLarge) => InputFrame::Error("Request frame exceeds its byte limit"),
+                    Err(McpFrameError::Empty) => InputFrame::Error("Empty MCP request frame"),
+                    Err(McpFrameError::Malformed) => InputFrame::Error("Malformed JSON request"),
+                };
+                (frame, false)
+            }
+            Ok(None) => (InputFrame::Eof, true),
+            Err(FrameError::TooLarge) => (InputFrame::Error("Request frame exceeds its byte limit"), false),
+            Err(FrameError::Io) => (InputFrame::Error("Could not read MCP request frame"), true),
+        };
+        if sender.send(frame).await.is_err() || terminal {
+            return;
+        }
+    }
+}
+
+#[derive(Debug, thiserror::Error)]
+enum FrameError {
+    #[error("request frame exceeds its byte limit")]
+    TooLarge,
+    #[error("stdio frame read failed")]
+    Io,
+}
+
+pub fn decode_request_frame(bytes: &[u8]) -> Result<Value, McpFrameError> {
+    if check_request_frame_length(bytes.len()).is_err() {
+        return Err(if bytes.is_empty() { McpFrameError::Empty } else { McpFrameError::TooLarge });
+    }
+    serde_json::from_slice(bytes).map_err(|_| McpFrameError::Malformed)
+}
+
+async fn read_frame(reader: &mut (impl AsyncBufRead + Unpin)) -> Result<Option<Vec<u8>>, FrameError> {
+    let mut frame = Vec::new();
+    loop {
+        let (count, end_of_frame) = {
+            let available = reader.fill_buf().await.map_err(|_| FrameError::Io)?;
+            if available.is_empty() {
+                if frame.is_empty() { return Ok(None); }
+                break;
+            }
+            let end = available.iter().position(|byte| *byte == b'\n');
+            let count = match end {
+                Some(index) => index,
+                None => available.len(),
+            };
+            let Some(total) = frame.len().checked_add(count) else {
+                discard_oversized_frame(reader, end).await?;
+                return Err(FrameError::TooLarge);
+            };
+            if total > MAX_REQUEST_FRAME_BYTES {
+                discard_oversized_frame(reader, end).await?;
+                return Err(FrameError::TooLarge);
+            }
+            frame.try_reserve(count).map_err(|_| FrameError::Io)?;
+            frame.extend_from_slice(&available[..count]);
+            (count, end.is_some())
+        };
+        reader.consume(count.saturating_add(usize::from(end_of_frame)));
+        if end_of_frame { break; }
+    }
+    if frame.last() == Some(&b'\r') { frame.pop(); }
+    Ok(Some(frame))
+}
+
+async fn discard_oversized_frame(
+    reader: &mut (impl AsyncBufRead + Unpin),
+    end: Option<usize>,
+) -> Result<(), FrameError> {
+    let has_delimiter = end.is_some();
+    let count = {
+        let available = reader.fill_buf().await.map_err(|_| FrameError::Io)?;
+        end.map_or(available.len(), |index| index.saturating_add(1))
+    };
+    reader.consume(count);
+    if !has_delimiter { discard_frame_remainder(reader).await?; }
+    Ok(())
+}
+
+async fn discard_frame_remainder(reader: &mut (impl AsyncBufRead + Unpin)) -> Result<(), FrameError> {
+    loop {
+        let (count, complete) = {
+            let available = reader.fill_buf().await.map_err(|_| FrameError::Io)?;
+            if available.is_empty() { return Ok(()); }
+            match available.iter().position(|byte| *byte == b'\n') {
+                Some(index) => (index.saturating_add(1), true),
+                None => (available.len(), false),
+            }
+        };
+        reader.consume(count);
+        if complete { return Ok(()); }
+    }
+}
+
+async fn reader_result(task: &mut JoinHandle<()>) -> Result<(), McpError> {
+    match task.await {
+        Ok(()) => Ok(()),
+        Err(error) if error.is_cancelled() => Ok(()),
+        Err(_) => Err(McpError::ReaderStopped),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::io::Cursor;
+
+    #[tokio::test]
+    async fn output_failure_cancels_and_joins_blocked_input_reader() -> Result<(), Box<dyn std::error::Error>> {
+        let (mut input_tx, input) = tokio::io::duplex(4_096);
+        input_tx.write_all(b"{\"jsonrpc\":\"2.0\",\"id\":9,\"method\":\"tools/call\",\"params\":{\"name\":\"inventory_search\",\"arguments\":{}}}\n").await?;
+        let (output, output_rx) = tokio::io::duplex(4_096);
+        drop(output_rx);
+        let result = tokio::time::timeout(
+            Duration::from_secs(1),
+            serve_io(&CancellationToken::new(), input, output, |_, _, _, _| async {
+                Ok(json!({"status":"complete"}))
+            }),
+        ).await;
+        assert!(matches!(result, Ok(Err(McpError::Io(_)))));
+        drop(input_tx);
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn frame_decoder_accepts_exact_limit_and_rejects_one_over() -> Result<(), Box<dyn std::error::Error>> {
+        let mut exact = Cursor::new(vec![b'a'; MAX_REQUEST_FRAME_BYTES]);
+        assert_eq!(read_frame(&mut exact).await?.map(|frame| frame.len()), Some(MAX_REQUEST_FRAME_BYTES));
+        let mut large = Cursor::new(vec![b'a'; MAX_REQUEST_FRAME_BYTES + 1]);
+        assert!(matches!(read_frame(&mut large).await, Err(FrameError::TooLarge)));
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn stdio_reports_oversized_frame_and_continues_to_ping() -> Result<(), Box<dyn std::error::Error>> {
+        let mut bytes = vec![b'x'; MAX_REQUEST_FRAME_BYTES + 1];
+        bytes.extend_from_slice(b"\n{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"ping\"}\n");
+        let (output, mut output_rx) = tokio::io::duplex(4_096);
+        let server = tokio::spawn(async move {
+            serve_io(&CancellationToken::new(), Cursor::new(bytes), output, |_, _, _, _| async {
+                Ok(json!({"status":"complete"}))
+            }).await
+        });
+        let mut response = Vec::new();
+        output_rx.read_to_end(&mut response).await?;
+        server.await??;
+        let responses = response.split(|byte| *byte == b'\n').filter(|line| !line.is_empty())
+            .map(serde_json::from_slice).collect::<Result<Vec<Value>, _>>()?;
+        assert_eq!(responses.len(), 2);
+        assert_eq!(responses.first().and_then(|value| value.pointer("/error/message")).and_then(Value::as_str), Some("Request frame exceeds its byte limit"));
+        assert_eq!(responses.get(1).and_then(|value| value.get("id")), Some(&json!(2)));
+        assert_eq!(responses.get(1).and_then(|value| value.pointer("/result")), Some(&json!({})));
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn empty_frame_is_rejected_and_reader_continues() -> Result<(), Box<dyn std::error::Error>> {
+        let bytes = b"\n{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"ping\"}\n";
+        let (output, mut output_rx) = tokio::io::duplex(4_096);
+        let server = tokio::spawn(async move {
+            serve_io(&CancellationToken::new(), Cursor::new(bytes), output, |_, _, _, _| async {
+                Ok(json!({"status":"complete"}))
+            }).await
+        });
+        let mut response = Vec::new();
+        output_rx.read_to_end(&mut response).await?;
+        server.await??;
+        let responses = response.split(|byte| *byte == b'\n').filter(|line| !line.is_empty())
+            .map(serde_json::from_slice).collect::<Result<Vec<Value>, _>>()?;
+        assert_eq!(responses.len(), 2);
+        assert_eq!(responses.first().and_then(|value| value.pointer("/error/message")).and_then(Value::as_str), Some("Empty MCP request frame"));
+        assert_eq!(responses.get(1).and_then(|value| value.get("id")), Some(&json!(2)));
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn oversized_frame_is_drained_before_next_request() -> Result<(), Box<dyn std::error::Error>> {
+        let mut bytes = vec![b'x'; MAX_REQUEST_FRAME_BYTES + 1];
+        bytes.extend_from_slice(b"\n{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"ping\"}\n");
+        let mut input = Cursor::new(bytes);
+        assert!(matches!(read_frame(&mut input).await, Err(FrameError::TooLarge)));
+        let frame = read_frame(&mut input).await?.ok_or("missing request after oversized frame")?;
+        assert_eq!(decode_request_frame(&frame)?.get("id"), Some(&json!(2)));
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn oversized_stdio_frame_is_rejected_without_dispatch() -> Result<(), Box<dyn std::error::Error>> {
+        let bytes = vec![b'a'; MAX_REQUEST_FRAME_BYTES + 1];
+        let (output, mut output_rx) = tokio::io::duplex(4_096);
+        let calls = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let observed = calls.clone();
+        let server = tokio::spawn(async move {
+            serve_io(&CancellationToken::new(), Cursor::new(bytes), output, move |_, _, _, _| {
+                observed.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+                async { Ok(json!({"status":"complete"})) }
+            }).await
+        });
+        let mut response = Vec::new();
+        output_rx.read_to_end(&mut response).await?;
+        server.await??;
+        assert_eq!(calls.load(std::sync::atomic::Ordering::SeqCst), 0);
+        let response = std::str::from_utf8(&response)?;
+        assert!(response.contains("Request frame exceeds its byte limit"));
+        assert!(!response.contains("complete"));
+        Ok(())
+    }
+
+    #[test]
+    fn unrecognized_methods_and_unlisted_arguments_never_authorize() {
+        assert_eq!(ToolMethod::parse("delete_resource"), None);
+        let mut arguments = serde_json::Map::new();
+        arguments.insert("sql".to_owned(), json!("DELETE FROM resources"));
+        assert!(!valid_arguments(ToolMethod::NamedQuery, &arguments));
+        assert!(check_request_frame_length(MAX_REQUEST_FRAME_BYTES).is_ok());
+        let catalog = tool_catalog();
+        assert!(catalog.pointer("/tools/1/description").and_then(Value::as_str)
+            .is_some_and(|description| description.contains("Historical as_of_ms is unavailable")
+                && description.contains("current read snapshot")));
+        assert!(catalog.pointer("/tools/2/description").and_then(Value::as_str)
+            .is_some_and(|description| description.contains("historical as_of_ms is unavailable")));
+        assert_eq!(MAX_RESPONSE_BYTES, 8_388_608);
+    }
+
+    #[tokio::test]
+    async fn stdio_dispatch_rejects_unapproved_method_without_invocation() -> Result<(), Box<dyn std::error::Error>> {
+        let (mut input_tx, input) = tokio::io::duplex(4_096);
+        let (output, mut output_rx) = tokio::io::duplex(4_096);
+        input_tx.write_all(b"{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"tools/call\",\"params\":{\"name\":\"delete_resource\",\"arguments\":{}}}\n").await?;
+        drop(input_tx);
+        let calls = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let observed = calls.clone();
+        let server = tokio::spawn(async move {
+            serve_io(&CancellationToken::new(), input, output, move |_, _, _, _| {
+                observed.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+                async { Ok(json!({"status":"complete"})) }
+            }).await
+        });
+        let mut response = Vec::new();
+        output_rx.read_to_end(&mut response).await?;
+        server.await??;
+        assert_eq!(calls.load(std::sync::atomic::Ordering::SeqCst), 0);
+        let response = std::str::from_utf8(&response)?;
+        assert!(response.contains("Method not allowed"));
+        assert!(!response.contains("complete"));
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn stdio_cancellation_drains_dispatch_and_fresh_call_has_no_stale_success() -> Result<(), Box<dyn std::error::Error>> {
+        let (mut input_tx, input) = tokio::io::duplex(4_096);
+        let (output, mut output_rx) = tokio::io::duplex(4_096);
+        input_tx.write_all(b"{\"jsonrpc\":\"2.0\",\"id\":7,\"method\":\"tools/call\",\"params\":{\"name\":\"inventory_search\",\"arguments\":{\"region\":\"cancel-me\"}}}\n{\"jsonrpc\":\"2.0\",\"method\":\"notifications/cancelled\",\"params\":{\"requestId\":7}}\n{\"jsonrpc\":\"2.0\",\"id\":8,\"method\":\"tools/call\",\"params\":{\"name\":\"inventory_search\",\"arguments\":{\"region\":\"fresh\"}}}\n").await?;
+        drop(input_tx);
+        let server = tokio::spawn(async move {
+            serve_io(&CancellationToken::new(), input, output, |_, args, _, cancel| async move {
+                if args.get("region").and_then(Value::as_str) == Some("cancel-me") {
+                    cancel.cancelled().await;
+                    Ok(json!({"status":"complete","evidence_ids":["stale"]}))
+                } else {
+                    Ok(json!({"status":"complete","evidence_ids":["fresh"]}))
+                }
+            }).await
+        });
+        let mut response = Vec::new();
+        output_rx.read_to_end(&mut response).await?;
+        server.await??;
+        let responses = response.split(|byte| *byte == b'\n').filter(|line| !line.is_empty())
+            .map(serde_json::from_slice).collect::<Result<Vec<Value>, _>>()?;
+        assert_eq!(responses.len(), 2);
+        assert_eq!(responses.first().and_then(|value| value.get("id")), Some(&json!(7)));
+        assert_eq!(responses.get(1).and_then(|value| value.get("id")), Some(&json!(8)));
+        assert_eq!(responses.first().and_then(|value| value.pointer("/error/message")).and_then(Value::as_str), Some("Request cancelled"));
+        assert!(responses.first().is_some_and(|value| value.get("result").is_none()));
+        let fresh_text = responses.get(1).and_then(|value| value.pointer("/result/content/0/text"))
+            .and_then(Value::as_str).ok_or("missing fresh response payload")?;
+        let fresh: Value = serde_json::from_str(fresh_text)?;
+        assert_eq!(fresh.get("evidence_ids"), Some(&json!(["fresh"])));
+        assert!(!response.windows(b"stale".len()).any(|window| window == b"stale"));
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn successful_call_uses_public_result_envelope() -> Result<(), Box<dyn std::error::Error>> {
+        let (mut input_tx, input) = tokio::io::duplex(4_096);
+        let (output, mut output_rx) = tokio::io::duplex(4_096);
+        input_tx.write_all(b"{\"jsonrpc\":\"2.0\",\"id\":4,\"method\":\"tools/call\",\"params\":{\"name\":\"named_query\",\"arguments\":{\"query_id\":\"Q1\",\"limit\":2}}}\n").await?;
+        drop(input_tx);
+        let server = tokio::spawn(async move {
+            serve_io(&CancellationToken::new(), input, output, |method, args, budget, _| async move {
+                Ok(json!({"method":method.as_str(),"arguments":args,"limit":budget.max_rows,"evidence_ids":["i-1","i-2"]}))
+            }).await
+        });
+        let mut response = Vec::new();
+        output_rx.read_to_end(&mut response).await?;
+        server.await??;
+        let response: Value = serde_json::from_slice(response.strip_suffix(b"\n").ok_or("missing response terminator")?)?;
+        assert_eq!(response.get("id"), Some(&json!(4)));
+        let text = response.pointer("/result/content/0/text").and_then(Value::as_str).ok_or("missing content text")?;
+        let payload: Value = serde_json::from_str(text)?;
+        assert_eq!(payload.get("method"), Some(&json!("named_query")));
+        assert_eq!(payload.get("evidence_ids"), Some(&json!(["i-1", "i-2"])));
+        assert_eq!(payload.get("limit"), Some(&json!(2)));
+        Ok(())
+    }
+}

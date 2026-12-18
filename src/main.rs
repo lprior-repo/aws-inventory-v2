@@ -8,7 +8,9 @@ use command_output::{CommandOutput, execute, output};
 mod deployed_command;
 mod fleet_command;
 mod graph_rebuild;
+mod mcp_command;
 mod postgres_store_config;
+mod query_command;
 mod read_command;
 mod serve_command;
 #[cfg(test)]
@@ -40,9 +42,15 @@ fn dispatch(command: Command) -> Result<CommandOutput> {
         Command::Sql(options) => {
             execute(async move { sql_command::execute(options).await.map(CommandOutput::Text) })
         }
+        Command::Query { command } => execute(async move {
+            query_command::execute(command)
+                .await
+                .map(|(text, code)| CommandOutput::TextWithExitCode(text, code))
+        }),
         Command::Sweep(options) => native(sweep_command::run(options)),
         Command::Fleet { command } => native(fleet_command::run(command)),
         Command::Read { command } => native(read_command::run(command)),
+        Command::Mcp(options) => native(mcp_command::run(options)),
         Command::Deployed { input, catalog } => {
             let counts = deployed_command::run(&input, &catalog)?;
             eprint!("{}", toml::to_string(&counts)?);

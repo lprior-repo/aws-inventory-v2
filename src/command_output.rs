@@ -6,6 +6,7 @@ pub(super) enum CommandOutput {
     Report(Value),
     Native(ExitCode),
     Text(String),
+    TextWithExitCode(String, ExitCode),
 }
 
 pub(super) fn execute(
@@ -36,6 +37,7 @@ pub(super) fn output(result: CommandOutput) -> ExitCode {
         CommandOutput::Report(value) => value,
         CommandOutput::Native(code) => return code,
         CommandOutput::Text(text) => return output_text(&text),
+        CommandOutput::TextWithExitCode(text, code) => return output_text_with_code(&text, code),
     };
     if let Err(error) = write_report(&value) {
         eprintln!("output error: {error}");
@@ -47,6 +49,16 @@ pub(super) fn output(result: CommandOutput) -> ExitCode {
             ExitCode::from(2)
         }
         _ => ExitCode::SUCCESS,
+    }
+}
+
+fn output_text_with_code(text: &str, code: ExitCode) -> ExitCode {
+    match std::io::stdout().lock().write_all(text.as_bytes()) {
+        Ok(()) => code,
+        Err(error) => {
+            eprintln!("output error: {error}");
+            ExitCode::FAILURE
+        }
     }
 }
 

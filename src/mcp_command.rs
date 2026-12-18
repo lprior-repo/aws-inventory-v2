@@ -1,0 +1,549 @@
+use crate::cli::{McpArgs, ReadConnectionArgs};
+use inventory_assessment::query::{q03, q07, q08, q09};
+use inventory_read::{
+    Cursor, PageBudget, QuerySpec, Reader, ReaderOptions, TagSpec,
+    model::{EdgeDirection, GraphEdge, GraphNode},
+};
+use serde_json::{Value, json};
+use sha2::{Digest, Sha256};
+use std::{collections::BTreeSet, process::ExitCode, time::Duration};
+use tokio_util::sync::CancellationToken;
+
+const MAX_PATH_DEPTH: usize = 3;
+const FRONTIER_BATCH: usize = inventory_read::model::FRONTIER_BATCH;
+const MAX_FRONTIER_EDGES: usize = 100;
+
+struct PathStep {
+    key: inventory_core::inventory::ResourceKey,
+    parent: Option<(usize, usize)>,
+    depth: usize,
+}
+
+pub(super) async fn run(options: McpArgs) -> anyhow::Result<ExitCode> {
+    let shutdown = CancellationToken::new();
+    let watcher = crate::signal_watcher::SignalWatcher::spawn(
+        &shutdown,
+        crate::signal_watcher::shutdown_signal(),
+        |error| tracing::warn!(%error, "MCP signal watcher failed"),
+    );
+    let catalog = q08::LocalQueryCatalog::bundled()?;
+    let result = q09::serve_stdio(&shutdown, |method, arguments, budget, cancel| {
+        dispatch(method, arguments, budget, cancel, &options.connection, &catalog)
+    }).await;
+    let joined = watcher.finish("joining MCP signal watcher").await;
+    joined?;
+    result?;
+    Ok(ExitCode::SUCCESS)
+}
+
+async fn dispatch(
+    method: q09::ToolMethod,
+    arguments: Value,
+    budget: q09::ToolBudget,
+    cancel: CancellationToken,
+    connection: &ReadConnectionArgs,
+    catalog: &q08::LocalQueryCatalog,
+) -> Result<Value, String> {
+    if cancel.is_cancelled() {
+        return Err("Request cancelled".to_owned());
+    }
+    if arguments.get("as_of_ms").is_some() {
+        return unavailable_as_of();
+    }
+    let result = match method {
+        q09::ToolMethod::NamedQuery => named_query(arguments, budget, cancel, catalog).await,
+        q09::ToolMethod::Search => search(arguments, budget, cancel, connection).await,
+        q09::ToolMethod::History => history(arguments, budget, cancel, connection).await,
+        q09::ToolMethod::Path => path(arguments, budget, cancel, connection).await,
+    }?;
+    enforce_result_bytes(result, budget.max_bytes)
+}
+
+async fn named_query(
+    arguments: Value,
+    budget: q09::ToolBudget,
+    cancel: CancellationToken,
+    catalog: &q08::LocalQueryCatalog,
+) -> Result<Value, String> {
+    let id_text = arguments.get("query_id").and_then(Value::as_str).ok_or_else(|| "query_id is required".to_owned())?;
+    let id = q08::parse_query_id(id_text).map_err(|error| error.to_string())?;
+    let query = catalog.resolve(id).map_err(|error| error.to_string())?;
+    let outcome = catalog.execute(
+        id,
+        q03::QueryBudget {
+            max_rows: budget.max_rows,
+            max_bytes: budget.max_bytes,
+            elapsed_ms: budget.deadline_ms,
+            max_work_rows: budget.max_rows,
+            ..q03::QueryBudget::default()
+        },
+        &cancel,
+    ).await.map_err(|error| error.to_string())?;
+    if cancel.is_cancelled() {
+        return Err("Request cancelled".to_owned());
+    }
+    outcome_json(&query, outcome).map_err(|error| error.to_string())
+}
+
+fn outcome_json(
+    query: &q07::ValidatedNamedQuery<'_>,
+    outcome: q03::QueryOutcome,
+) -> Result<Value, serde_json::Error> {
+    let (status, columns, rows, provenance, truncation) = match outcome {
+        q03::QueryOutcome::Complete { columns, rows, provenance } => ("complete", columns, rows, provenance, None),
+        q03::QueryOutcome::Truncated { columns, rows, reason, provenance } => ("truncated", columns, rows, provenance, Some(format!("{reason:?}"))),
+        q03::QueryOutcome::Cancelled => return Ok(json!({"status":"cancelled","evidence_ids":[]})),
+        q03::QueryOutcome::Rejected(reason) => return Ok(json!({"status":"rejected","reason":format!("{reason:?}"),"evidence_ids":[]})),
+        q03::QueryOutcome::Unavailable(reason) => return Ok(json!({"status":"unavailable","reason":format!("{reason:?}"),"evidence_ids":[]})),
+    };
+    let query = json!({
+        "id": query.id().to_string(),
+        "name": query.name(),
+        "version": query.version(),
+        "plan_hash": hex(&query.plan_hash()),
+    });
+    let values = rows.iter().map(|row| row.0.iter().map(scalar_json).collect::<Vec<_>>()).collect::<Vec<_>>();
+    let evidence_ids = values.iter().filter_map(|row| row.first().and_then(Value::as_str)).collect::<Vec<_>>();
+    let mut result = json!({
+        "status": status,
+        "query": query,
+        "columns": columns.iter().map(|column| column.name.as_str()).collect::<Vec<_>>(),
+        "rows": values,
+        "evidence_ids": evidence_ids,
+        "provenance": {
+            "revision_id": provenance.revision_id,
+            "revision_time_ms": provenance.revision_time_ms,
+            "catalog_digest": hex(&provenance.catalog_digest),
+        },
+    });
+    if let Some(reason) = truncation {
+        if let Some(object) = result.as_object_mut() {
+            object.insert("truncation_reason".to_owned(), Value::String(reason));
+        }
+    }
+    Ok(result)
+}
+
+fn scalar_json(scalar: &q03::Scalar) -> Value {
+    match scalar {
+        q03::Scalar::Null => Value::Null,
+        q03::Scalar::Boolean(value) => json!(value),
+        q03::Scalar::Integer(value) => json!(value),
+        q03::Scalar::Text(value) => json!(value.as_ref()),
+        q03::Scalar::TimestampMillis(value) => json!(value),
+    }
+}
+
+async fn search(
+    arguments: Value,
+    budget: q09::ToolBudget,
+    cancel: CancellationToken,
+    connection: &ReadConnectionArgs,
+) -> Result<Value, String> {
+    let spec = QuerySpec {
+        account: string_arg(&arguments, "account"),
+        region: string_arg(&arguments, "region"),
+        kind: string_arg(&arguments, "kind"),
+        text: string_arg(&arguments, "text"),
+        tag: string_arg(&arguments, "tag_key").map(|key| TagSpec { key, value: string_arg(&arguments, "tag_value") }),
+        ..QuerySpec::default()
+    };
+    let reader = open_reader_cancelled(connection, budget, &cancel).await?;
+    let result = search_reader(&reader, spec, budget, &cancel).await;
+    reader.close().await;
+    result
+}
+
+async fn search_reader(
+    reader: &Reader,
+    spec: QuerySpec,
+    budget: q09::ToolBudget,
+    cancel: &CancellationToken,
+) -> Result<Value, String> {
+    if cancel.is_cancelled() { return Err("Request cancelled".to_owned()); }
+    let query = reader.prepare(spec).map_err(|error| error.to_string())?;
+    let page = reader.live_page(
+        &query,
+        None,
+        PageBudget {
+            max_rows: u16::try_from(budget.max_rows).map_err(|error| error.to_string())?,
+            max_bytes: budget.max_bytes,
+        },
+        cancel,
+    ).await.map_err(|error| error.to_string())?;
+    if cancel.is_cancelled() { return Err("Request cancelled".to_owned()); }
+    let evidence_ids = page.rows.iter().map(|row| row.key.id.as_str()).collect::<Vec<_>>();
+    let response = json!({
+        "status": if page.next.is_some() { "truncated" } else { "complete" },
+        "as_of": {"kind":"current_read_snapshot"},
+        "query_digest": query.fingerprint(),
+        "contract": page.contract,
+        "evidence_ids": evidence_ids,
+        "rows": page.rows,
+        "next": page.next,
+    });
+    Ok(response)
+}
+
+async fn history(
+    arguments: Value,
+    budget: q09::ToolBudget,
+    cancel: CancellationToken,
+    connection: &ReadConnectionArgs,
+) -> Result<Value, String> {
+    if arguments.get("as_of_ms").is_some() {
+        return unavailable_as_of();
+    }
+    let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_err(|error| error.to_string())?;
+    let now_ms = i64::try_from(now.as_millis()).map_err(|error| error.to_string())?;
+    let reader = open_reader_cancelled(connection, budget, &cancel).await?;
+    let search = match string_arg(&arguments, "search") {
+        Some(search) => search,
+        None => String::new(),
+    };
+    let query = inventory_read::model::ScopeFreshnessQuery {
+        search,
+        ..inventory_read::model::ScopeFreshnessQuery::default()
+    };
+    if cancel.is_cancelled() {
+        reader.close().await;
+        return Err("Request cancelled".to_owned());
+    }
+    let result = reader.scope_freshness_matching(now_ms, budget.max_rows, &query, &cancel).await.map_err(|error| error.to_string());
+    if cancel.is_cancelled() {
+        reader.close().await;
+        return Err("Request cancelled".to_owned());
+    }
+    reader.close().await;
+    let report = result?;
+    let evidence_ids = report.scopes.iter().map(|scope| scope.sweep_id.as_str()).collect::<Vec<_>>();
+    let returned = u64::try_from(report.scopes.len()).map_err(|error| error.to_string())?;
+    let status = if report.matching_scopes > returned { "truncated" } else { "complete" };
+    let response = json!({
+        "status": status,
+        "as_of": {"kind":"current_read_snapshot"},
+        "evidence_ids": evidence_ids,
+        "history": {
+            "now_ms": report.now_ms,
+            "scopes": report.scopes,
+            "total_scopes": report.total_scopes,
+            "matching_scopes": report.matching_scopes,
+            "counts": report.counts,
+        },
+    });
+    Ok(response)
+}
+
+async fn path(
+    arguments: Value,
+    budget: q09::ToolBudget,
+    cancel: CancellationToken,
+    connection: &ReadConnectionArgs,
+) -> Result<Value, String> {
+    let from = parse_node(arguments.get("from").ok_or_else(|| "from is required".to_owned())?)?;
+    let to = parse_node(arguments.get("to").ok_or_else(|| "to is required".to_owned())?)?;
+    let url = std::env::var(&connection.database_env)
+        .map_err(|_| format!("set {} to a local PostgreSQL reader URL", connection.database_env))?;
+    let database = tokio::select! {
+        biased;
+        () = cancel.cancelled() => return Err("Request cancelled".to_owned()),
+        result = inventory_read::pg::Database::open_topology(&url, Duration::from_millis(budget.deadline_ms)) => {
+            result.map_err(|error| error.to_string())?
+        }
+    };
+    if cancel.is_cancelled() {
+        database.close().await;
+        return Err("Request cancelled".to_owned());
+    }
+    let mut snapshot = tokio::select! {
+        biased;
+        () = cancel.cancelled() => {
+            database.close().await;
+            return Err("Request cancelled".to_owned());
+        }
+        result = database.snapshot() => match result {
+            Ok(snapshot) => snapshot,
+            Err(error) => {
+                database.close().await;
+                return Err(error.to_string());
+            }
+        }
+    };
+    if cancel.is_cancelled() {
+        let finish = snapshot.finish().await.map_err(|error| error.to_string());
+        database.close().await;
+        finish?;
+        return Err("Request cancelled".to_owned());
+    }
+    let outcome = tokio::select! {
+        biased;
+        () = cancel.cancelled() => Err("Request cancelled".to_owned()),
+        result = search_path(&mut snapshot, &from, &to, budget, &cancel) => result,
+    };
+    let finish = snapshot.finish().await.map_err(|error| error.to_string());
+    database.close().await;
+    finish?;
+    outcome
+}
+
+async fn search_path(
+    snapshot: &mut inventory_read::pg::Snapshot,
+    from: &GraphNode,
+    to: &GraphNode,
+    budget: q09::ToolBudget,
+    cancel: &CancellationToken,
+) -> Result<Value, String> {
+    let from_key = from.resource_key().map_err(|error| error.to_string())?;
+    let to_key = to.resource_key().map_err(|error| error.to_string())?;
+    if from_key == to_key {
+        if snapshot.rows_for_keys(std::slice::from_ref(&from_key)).await.map_err(|error| error.to_string())?.is_empty() {
+            return Ok(json!({"status":"not_found","as_of":{"kind":"current_read_snapshot"},"path":[],"nodes":[],"evidence_ids":[]}));
+        }
+        return Ok(json!({"status":"complete","as_of":{"kind":"current_read_snapshot"},"path":[],"nodes":[from],"evidence_ids":[]}));
+    }
+    if snapshot.rows_for_keys(std::slice::from_ref(&from_key)).await.map_err(|error| error.to_string())?.is_empty() {
+        return Ok(json!({"status":"not_found","as_of":{"kind":"current_read_snapshot"},"path":[],"nodes":[],"evidence_ids":[]}));
+    }
+    walk_path(snapshot, &from_key, &to_key, budget, cancel).await
+}
+
+async fn walk_path(
+    snapshot: &mut inventory_read::pg::Snapshot,
+    from_key: &inventory_core::inventory::ResourceKey,
+    to_key: &inventory_core::inventory::ResourceKey,
+    budget: q09::ToolBudget,
+    cancel: &CancellationToken,
+) -> Result<Value, String> {
+    let mut steps = Vec::new();
+    steps.try_reserve_exact(budget.max_rows.saturating_add(1)).map_err(|error| error.to_string())?;
+    steps.push(PathStep { key: from_key.clone(), parent: None, depth: 0 });
+    let mut visited = BTreeSet::new();
+    visited.insert(from_key.clone());
+    let mut frontier = vec![0_usize];
+    let mut edges: Vec<GraphEdge> = Vec::new();
+    let mut incomplete = false;
+    while !frontier.is_empty() {
+        if cancel.is_cancelled() { return Err("Request cancelled".to_owned()); }
+        let depth = frontier.first().and_then(|index| steps.get(*index)).map_or(0, |step| step.depth);
+        if depth >= MAX_PATH_DEPTH { incomplete = true; break; }
+        let next = expand_path_frontier(snapshot, &frontier, &mut steps, &mut edges, &mut visited, to_key, budget, cancel).await?;
+        if let Some(found) = next.found {
+            let node = steps.get(found).map(|step| step.key.clone()).ok_or_else(|| "path result node is missing".to_owned())?;
+            if snapshot.rows_for_keys(std::slice::from_ref(&node)).await.map_err(|error| error.to_string())?.is_empty() {
+                return Ok(json!({"status":"incomplete","as_of":{"kind":"current_read_snapshot"},"path":[],"nodes":[],"evidence_ids":[]}));
+            }
+            return render_path(&steps, &edges, found, next.incomplete);
+        }
+        incomplete |= next.incomplete;
+        frontier = next.frontier;
+    }
+    Ok(json!({"status":if incomplete { "incomplete" } else { "not_found" },"as_of":{"kind":"current_read_snapshot"},"path":[],"nodes":[],"evidence_ids":[]}))
+}
+
+struct ExpandedPath {
+    frontier: Vec<usize>,
+    found: Option<usize>,
+    incomplete: bool,
+}
+
+async fn expand_path_frontier(
+    snapshot: &mut inventory_read::pg::Snapshot,
+    frontier: &[usize],
+    steps: &mut Vec<PathStep>,
+    edges: &mut Vec<GraphEdge>,
+    visited: &mut BTreeSet<inventory_core::inventory::ResourceKey>,
+    target: &inventory_core::inventory::ResourceKey,
+    budget: q09::ToolBudget,
+    cancel: &CancellationToken,
+) -> Result<ExpandedPath, String> {
+    let mut following = Vec::new();
+    let mut incomplete = false;
+    for batch in frontier.chunks(FRONTIER_BATCH) {
+        let nodes = batch.iter().map(|index| steps.get(*index).map(|step| GraphNode::from(&step.key)).ok_or_else(|| "path frontier step is missing".to_owned())).collect::<Result<Vec<_>, _>>()?;
+        let outgoing = read_frontier(snapshot, &nodes, EdgeDirection::Outgoing, cancel).await?;
+        let incoming = read_frontier(snapshot, &nodes, EdgeDirection::Incoming, cancel).await?;
+        for (slot, index) in batch.iter().enumerate() {
+            if cancel.is_cancelled() { return Err("Request cancelled".to_owned()); }
+            let current = steps.get(*index).ok_or_else(|| "path step is missing".to_owned())?;
+            let outgoing_rows = outgoing.get(slot).ok_or_else(|| "outgoing path page is missing".to_owned())?;
+            let incoming_rows = incoming.get(slot).ok_or_else(|| "incoming path page is missing".to_owned())?;
+            incomplete |= outgoing_rows.1 || incoming_rows.1;
+            let Some(current_node) = nodes.get(slot) else { return Err("path batch node is missing".to_owned()); };
+            for edge in outgoing_rows.0.iter().chain(&incoming_rows.0) {
+                let Some(neighbor) = neighbor(edge, current_node) else { continue; };
+                let neighbor_key = neighbor.resource_key().map_err(|error| error.to_string())?;
+                if visited.contains(&neighbor_key) { continue; }
+                if steps.len() >= budget.max_rows.saturating_add(1) || edges.len() >= budget.max_rows {
+                    incomplete = true;
+                    break;
+                }
+                let edge_index = match edges.iter().position(|present| present == edge) {
+                    Some(existing) => existing,
+                    None => { edges.push(edge.clone()); edges.len().saturating_sub(1) }
+                };
+                visited.insert(neighbor_key.clone());
+                let parent = steps.get(*index).ok_or_else(|| "path parent step is missing".to_owned())?;
+                let child_depth = parent.depth.saturating_add(1);
+                let next_index = steps.len();
+                steps.push(PathStep { key: neighbor_key.clone(), parent: Some((*index, edge_index)), depth: child_depth });
+                if &neighbor_key == target {
+                    return Ok(ExpandedPath { frontier: following, found: Some(next_index), incomplete });
+                }
+                if child_depth < MAX_PATH_DEPTH { following.push(next_index); }
+                else { incomplete = true; }
+            }
+        }
+    }
+    Ok(ExpandedPath { frontier: following, found: None, incomplete })
+}
+
+async fn read_frontier(
+    snapshot: &mut inventory_read::pg::Snapshot,
+    nodes: &[GraphNode],
+    direction: EdgeDirection,
+    cancel: &CancellationToken,
+) -> Result<Vec<(Vec<GraphEdge>, bool)>, String> {
+    if cancel.is_cancelled() { return Err("Request cancelled".to_owned()); }
+    let result = snapshot.edge_frontier(nodes, MAX_FRONTIER_EDGES, direction)
+        .await.map_err(|error| error.to_string())?;
+    if cancel.is_cancelled() { return Err("Request cancelled".to_owned()); }
+    Ok(result)
+}
+
+fn render_path(steps: &[PathStep], edges: &[GraphEdge], mut index: usize, incomplete: bool) -> Result<Value, String> {
+    let mut path = Vec::new();
+    let mut nodes = Vec::new();
+    loop {
+        let step = steps.get(index).ok_or_else(|| "path predecessor is invalid".to_owned())?;
+        nodes.push(node_json(&step.key));
+        match step.parent {
+            Some((parent, edge_index)) => {
+                let edge = edges.get(edge_index).ok_or_else(|| "path edge is invalid".to_owned())?;
+                path.push(edge_json(edge));
+                index = parent;
+            }
+            None => break,
+        }
+    }
+    path.reverse();
+    nodes.reverse();
+    let evidence_ids = path.iter().filter_map(|edge| edge.get("evidence_id").and_then(Value::as_str)).collect::<Vec<_>>();
+    Ok(json!({"status":if incomplete { "path_found_incomplete_frontier" } else { "complete" },"as_of":{"kind":"current_read_snapshot"},"path":path,"nodes":nodes,"evidence_ids":evidence_ids}))
+}
+
+fn edge_json(edge: &GraphEdge) -> Value {
+    let edge_id = edge_identity(edge);
+    json!({
+        "from":edge.from,
+        "to":edge.to,
+        "relation":edge.relation,
+        "source":edge.provenance,
+        "evidence_id":edge_id,
+        "evidence_time":"not_observed",
+    })
+}
+
+fn node_json(key: &inventory_core::inventory::ResourceKey) -> Value {
+    json!({"account":key.account.as_str(),"region":key.region.as_str(),"kind":key.kind.as_str(),"id":key.id.as_str()})
+}
+
+fn edge_identity(edge: &GraphEdge) -> String {
+    let mut hash = Sha256::new();
+    hash.update(b"aws-inventory/local-edge/v1\0");
+    for component in [
+        edge.from.account.as_str(), edge.from.region.as_str(), edge.from.kind.as_str(), edge.from.id.as_str(),
+        edge.to.account.as_str(), edge.to.region.as_str(), edge.to.kind.as_str(), edge.to.id.as_str(),
+        edge.relation.as_str(), edge.provenance.as_str(),
+    ] {
+        hash.update(component.as_bytes());
+        hash.update([0]);
+    }
+    format!("local-edge:{}", hex(&hash.finalize()))
+}
+
+fn neighbor<'a>(edge: &'a GraphEdge, current: &GraphNode) -> Option<&'a GraphNode> {
+    if &edge.from == current { Some(&edge.to) }
+    else if &edge.to == current { Some(&edge.from) }
+    else { None }
+}
+
+fn parse_node(value: &Value) -> Result<GraphNode, String> {
+    let field = |name: &str| value.get(name).and_then(Value::as_str).map(str::to_owned).ok_or_else(|| format!("path endpoint field {name} must be text"));
+    let node = GraphNode { account: field("account")?, region: field("region")?, kind: field("kind")?, id: field("id")? };
+    node.resource_key().map_err(|error| error.to_string())?;
+    Ok(node)
+}
+
+async fn open_reader_cancelled(
+    connection: &ReadConnectionArgs,
+    budget: q09::ToolBudget,
+    cancel: &CancellationToken,
+) -> Result<Reader, String> {
+    let reader = tokio::select! {
+        biased;
+        () = cancel.cancelled() => return Err("Request cancelled".to_owned()),
+        result = open_reader(connection, budget) => result?,
+    };
+    if cancel.is_cancelled() {
+        reader.close().await;
+        return Err("Request cancelled".to_owned());
+    }
+    Ok(reader)
+}
+
+async fn open_reader(connection: &ReadConnectionArgs, budget: q09::ToolBudget) -> Result<Reader, String> {
+    let url = std::env::var(&connection.database_env)
+        .map_err(|_| format!("set {} to a local PostgreSQL reader URL", connection.database_env))?;
+    Reader::open(&url, ReaderOptions {
+        max_connections: connection.connections,
+        acquire_timeout: Duration::from_millis(connection.acquire_timeout_ms.min(budget.deadline_ms)),
+        statement_timeout: Duration::from_millis(connection.statement_timeout_ms.min(budget.deadline_ms)),
+        max_snapshot_age: Duration::from_millis(connection.snapshot_max_age_ms.min(budget.deadline_ms)),
+    }).await.map_err(|error| error.to_string())
+}
+
+fn string_arg(arguments: &Value, name: &str) -> Option<String> {
+    arguments.get(name).and_then(Value::as_str).map(str::to_owned)
+}
+
+fn unavailable_as_of() -> Result<Value, String> {
+    Ok(json!({"status":"unavailable","reason":"no verified historical inventory snapshot is available","as_of":{"kind":"unavailable"},"evidence_ids":[]}))
+}
+
+fn enforce_result_bytes(value: Value, maximum: usize) -> Result<Value, String> {
+    let mut counter = BoundedSize { bytes: 0, maximum, exceeded: false };
+    match serde_json::to_writer(&mut counter, &value) {
+        Ok(()) => Ok(value),
+        Err(_) if counter.exceeded => Err("Tool result exceeds its byte budget".to_owned()),
+        Err(error) => Err(error.to_string()),
+    }
+}
+
+struct BoundedSize {
+    bytes: usize,
+    maximum: usize,
+    exceeded: bool,
+}
+
+impl std::io::Write for BoundedSize {
+    fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
+        let Some(total) = self.bytes.checked_add(bytes.len()) else {
+            self.exceeded = true;
+            return Err(std::io::Error::other("result byte count overflow"));
+        };
+        if total > self.maximum {
+            self.exceeded = true;
+            return Err(std::io::Error::other("result exceeds its byte budget"));
+        }
+        self.bytes = total;
+        Ok(bytes.len())
+    }
+
+    fn flush(&mut self) -> std::io::Result<()> { Ok(()) }
+}
+
+fn hex(bytes: &[u8]) -> String {
+    let mut output = String::with_capacity(bytes.len().saturating_mul(2));
+    for byte in bytes { use std::fmt::Write as _; let _ = write!(&mut output, "{byte:02x}"); }
+    output
+}

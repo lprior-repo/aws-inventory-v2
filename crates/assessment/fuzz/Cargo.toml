@@ -32,6 +32,13 @@ doc = false
 bench = false
 
 [[bin]]
+name = "aiq09"
+path = "fuzz_targets/aiq09.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
 name = "billing"
 path = "fuzz_targets/billing.rs"
 test = false

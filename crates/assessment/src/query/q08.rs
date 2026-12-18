@@ -1,4 +1,4 @@
-mod decision;
+pub mod decision;
 
 use super::{q03, q07};
 use sha2::{Digest, Sha256};
@@ -35,10 +35,20 @@ pub enum CatalogLookupError {
     InvalidQueryId(#[from] QueryIdParseError),
     #[error("unknown local query {0}")]
     UnknownId(q07::QueryId),
+    #[error("unknown local query name")]
+    UnknownName,
     #[error("local query validation failed: {0}")]
     Validation(#[from] q07::NamedQueryError),
     #[error("could not reserve memory for the bounded local query list")]
     Allocation,
+}
+
+#[derive(Debug, thiserror::Error)]
+pub enum NamedQueryExecuteError {
+    #[error(transparent)]
+    Lookup(#[from] CatalogLookupError),
+    #[error(transparent)]
+    Execute(#[from] q07::NamedQueryRunError),
 }
 
 /// The executable's bundled, read-only example catalog and immutable sample data.
@@ -126,6 +136,26 @@ impl LocalQueryCatalog {
         Ok(queries)
     }
 
+    pub fn resolve_name(&self, name: &str) -> Result<q07::ValidatedNamedQuery<'_>, CatalogLookupError> {
+        let catalog = self.query_catalog();
+        let definition = self
+            .definitions
+            .iter()
+            .find(|definition| definition.name() == name)
+            .ok_or(CatalogLookupError::UnknownName)?;
+        q07::validate_named_query(definition, &catalog).map_err(CatalogLookupError::from)
+    }
+
+    pub async fn execute_name(
+        &self,
+        name: &str,
+        budget: q03::QueryBudget,
+        cancel: &CancellationToken,
+    ) -> Result<q03::QueryOutcome, NamedQueryExecuteError> {
+        let query = self.resolve_name(name)?;
+        self.execute(query.id(), budget, cancel).await.map_err(NamedQueryExecuteError::from)
+    }
+
     pub fn resolve(&self, id: q07::QueryId) -> Result<q07::ValidatedNamedQuery<'_>, CatalogLookupError> {
         let catalog = self.query_catalog();
         let definition = self
@@ -152,6 +182,10 @@ impl LocalQueryCatalog {
         )
         .await
     }
+}
+
+pub fn selector_may_be_query_id(value: &str) -> bool {
+    value.as_bytes().first().is_some_and(|byte| decision::starts_with_query_prefix(*byte))
 }
 
 pub fn parse_query_id(value: &str) -> Result<q07::QueryId, QueryIdParseError> {
