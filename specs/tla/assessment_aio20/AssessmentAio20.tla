@@ -189,21 +189,31 @@ IdentityMismatchReason(identity) ==
   ELSE IF identity.period # QuotaIdentity.period THEN "period_mismatch"
   ELSE "matched"
 
-PairingCalculate(identity, value, points) ==
-  IF identity = QuotaIdentity
-  THEN Calculate(value, points)
-  ELSE UnknownResult(IdentityMismatchReason(identity))
+Observations(points, finalIdentity) ==
+  [i \in DOMAIN points |->
+    [point |-> points[i], key |-> IF i = Len(points) THEN finalIdentity ELSE QuotaIdentity]]
+
+RECURSIVE Pair(_, _)
+Pair(rows, i) ==
+  IF i > Len(rows)
+  THEN [variant |-> "Ok", points |-> [j \in DOMAIN rows |-> rows[j].point]]
+  ELSE IF rows[i].key # QuotaIdentity
+       THEN [variant |-> "Err", reason |-> IdentityMismatchReason(rows[i].key)]
+       ELSE Pair(rows, i + 1)
+
+Project(pairing, interval) ==
+  IF pairing.variant = "Err" THEN <<>>
+  ELSE Select(pairing.points, interval, 1, Len(pairing.points))
+
+Evaluate(pairing, value, interval) ==
+  IF pairing.variant = "Err" THEN NoResult
+  ELSE Calculate(value, Project(pairing, interval))
 
 IdentityMismatchOracle(reason) ==
-  [status |-> "unknown",
-   reason |-> reason,
-   quotaCode |-> Quota.code,
-   account |-> Quota.account,
-   region |-> Quota.region,
-   unit |-> Quota.unit]
+  [variant |-> "Err", reason |-> reason]
 
 MismatchOutcome(inputCase) ==
-  PairingCalculate(IdentityFor(inputCase), KnownLimit, AcceptedSelected)
+  Pair(Observations(AcceptedSource, IdentityFor(inputCase)), 1)
 
 ServiceMismatchOutcome == MismatchOutcome("service_mismatch")
 PeriodMismatchOutcome == MismatchOutcome("period_mismatch")
@@ -216,6 +226,8 @@ VARIABLES phase, inputCase, window, source, limit, selected, identity,
           result, previousResult, lastSuccess
 vars == <<phase, inputCase, window, source, limit, selected, identity,
           result, previousResult, lastSuccess>>
+
+PairingOutcome == Pair(Observations(source, identity), 1)
 
 Init ==
   /\ phase = 0
@@ -313,9 +325,9 @@ MismatchStep(currentPhase, nextCase, nextPhase) ==
   /\ window' = AcceptedWindow
   /\ source' = AcceptedSource
   /\ limit' = KnownLimit
-  /\ selected' = AcceptedSelected
+  /\ selected' = Project(MismatchOutcome(nextCase), window')
   /\ identity' = IdentityFor(nextCase)
-  /\ result' = MismatchOutcome(nextCase)
+  /\ result' = Evaluate(MismatchOutcome(nextCase), limit', window')
   /\ previousResult' = result
   /\ lastSuccess' = lastSuccess
   /\ phase' = nextPhase
@@ -535,14 +547,18 @@ InputRefinement ==
   phase = 0 \/
     /\ source = SourceFor(inputCase)
     /\ limit = LimitFor(inputCase)
-    /\ selected = Select(source, window, 1, Len(source))
     /\ identity = IdentityFor(inputCase)
 
 ProjectionContract ==
-  phase = 0 \/ selected = Select(source, window, 1, Len(source))
+  IF phase \in 7..12
+  THEN /\ PairingOutcome.variant = "Err"
+       /\ selected = <<>>
+       /\ result = NoResult
+  ELSE /\ PairingOutcome.variant = "Ok"
+       /\ selected = Select(source, window, 1, Len(source))
 
 ResultContract ==
-  phase = 0 \/ result = PairingCalculate(identity, limit, selected)
+  phase = 0 \/ result = Evaluate(PairingOutcome, limit, window)
 
 ForecastMatches(value, points, output) ==
   IF value.variant = "Known"
@@ -642,8 +658,8 @@ ServiceMismatchContract ==
   phase = 7 =>
     /\ inputCase = "service_mismatch"
     /\ identity.service # QuotaIdentity.service
-    /\ result = ServiceMismatchOutcome
-    /\ result = IdentityMismatchOracle("service_mismatch")
+    /\ PairingOutcome = ServiceMismatchOutcome
+    /\ PairingOutcome = IdentityMismatchOracle("service_mismatch")
     /\ previousResult = InsufficientSamplesOutcome
     /\ lastSuccess = AcceptedOutcome
 
@@ -651,45 +667,45 @@ PeriodMismatchContract ==
   phase = 8 =>
     /\ inputCase = "period_mismatch"
     /\ identity.period # QuotaIdentity.period
-    /\ result = PeriodMismatchOutcome
-    /\ result = IdentityMismatchOracle("period_mismatch")
-    /\ previousResult = ServiceMismatchOutcome
+    /\ PairingOutcome = PeriodMismatchOutcome
+    /\ PairingOutcome = IdentityMismatchOracle("period_mismatch")
+    /\ previousResult = NoResult
     /\ lastSuccess = AcceptedOutcome
 
 UnitMismatchContract ==
   phase = 9 =>
     /\ inputCase = "unit_mismatch"
     /\ identity.unit # QuotaIdentity.unit
-    /\ result = UnitMismatchOutcome
-    /\ result = IdentityMismatchOracle("unit_mismatch")
-    /\ previousResult = PeriodMismatchOutcome
+    /\ PairingOutcome = UnitMismatchOutcome
+    /\ PairingOutcome = IdentityMismatchOracle("unit_mismatch")
+    /\ previousResult = NoResult
     /\ lastSuccess = AcceptedOutcome
 
 CodeMismatchContract ==
   phase = 10 =>
     /\ inputCase = "code_mismatch"
     /\ identity.code # QuotaIdentity.code
-    /\ result = CodeMismatchOutcome
-    /\ result = IdentityMismatchOracle("code_mismatch")
-    /\ previousResult = UnitMismatchOutcome
+    /\ PairingOutcome = CodeMismatchOutcome
+    /\ PairingOutcome = IdentityMismatchOracle("code_mismatch")
+    /\ previousResult = NoResult
     /\ lastSuccess = AcceptedOutcome
 
 AccountMismatchContract ==
   phase = 11 =>
     /\ inputCase = "account_mismatch"
     /\ identity.account # QuotaIdentity.account
-    /\ result = AccountMismatchOutcome
-    /\ result = IdentityMismatchOracle("account_mismatch")
-    /\ previousResult = CodeMismatchOutcome
+    /\ PairingOutcome = AccountMismatchOutcome
+    /\ PairingOutcome = IdentityMismatchOracle("account_mismatch")
+    /\ previousResult = NoResult
     /\ lastSuccess = AcceptedOutcome
 
 RegionMismatchContract ==
   phase = 12 =>
     /\ inputCase = "region_mismatch"
     /\ identity.region # QuotaIdentity.region
-    /\ result = RegionMismatchOutcome
-    /\ result = IdentityMismatchOracle("region_mismatch")
-    /\ previousResult = AccountMismatchOutcome
+    /\ PairingOutcome = RegionMismatchOutcome
+    /\ PairingOutcome = IdentityMismatchOracle("region_mismatch")
+    /\ previousResult = NoResult
     /\ lastSuccess = AcceptedOutcome
 
 UnsortedContract ==
@@ -856,38 +872,38 @@ NotReachedFailureRecovery == ~FailureRecoveryWitness
 
 ServiceMismatchWitness ==
   /\ phase = 7
-  /\ result = IdentityMismatchOracle("service_mismatch")
-  /\ result = ServiceMismatchOutcome
+  /\ PairingOutcome = IdentityMismatchOracle("service_mismatch")
+  /\ result = NoResult
   /\ result # lastSuccess
 
 PeriodMismatchWitness ==
   /\ phase = 8
-  /\ result = IdentityMismatchOracle("period_mismatch")
-  /\ result = PeriodMismatchOutcome
+  /\ PairingOutcome = IdentityMismatchOracle("period_mismatch")
+  /\ result = NoResult
   /\ result # lastSuccess
 
 UnitMismatchWitness ==
   /\ phase = 9
-  /\ result = IdentityMismatchOracle("unit_mismatch")
-  /\ result = UnitMismatchOutcome
+  /\ PairingOutcome = IdentityMismatchOracle("unit_mismatch")
+  /\ result = NoResult
   /\ result # lastSuccess
 
 CodeMismatchWitness ==
   /\ phase = 10
-  /\ result = IdentityMismatchOracle("code_mismatch")
-  /\ result = CodeMismatchOutcome
+  /\ PairingOutcome = IdentityMismatchOracle("code_mismatch")
+  /\ result = NoResult
   /\ result # lastSuccess
 
 AccountMismatchWitness ==
   /\ phase = 11
-  /\ result = IdentityMismatchOracle("account_mismatch")
-  /\ result = AccountMismatchOutcome
+  /\ PairingOutcome = IdentityMismatchOracle("account_mismatch")
+  /\ result = NoResult
   /\ result # lastSuccess
 
 RegionMismatchWitness ==
   /\ phase = 12
-  /\ result = IdentityMismatchOracle("region_mismatch")
-  /\ result = RegionMismatchOutcome
+  /\ PairingOutcome = IdentityMismatchOracle("region_mismatch")
+  /\ result = NoResult
   /\ result # lastSuccess
 
 NotReachedServiceMismatch == ~ServiceMismatchWitness
