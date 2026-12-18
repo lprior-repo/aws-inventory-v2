@@ -815,3 +815,6 @@ assessment_aib03/AssessmentAib03.control-recovery.expect-violation.cfg	12	Invari
 assessment_aisnap/AssessmentAisnap.edge.expect-violation.cfg	12	Invariant NotReachedEdge is violated.
 assessment_aisnap/AssessmentAisnap.failure.expect-violation.cfg	12	Invariant NotReachedFailure is violated.
 assessment_aisnap/AssessmentAisnap.happy.expect-violation.cfg	12	Invariant NotReachedHappy is violated.
+assessment_aib11/AssessmentAib11.edge.expect-violation.cfg	12	Invariant NotReachedEdge is violated.
+assessment_aib11/AssessmentAib11.failure.expect-violation.cfg	12	Invariant NotReachedFailure is violated.
+assessment_aib11/AssessmentAib11.happy.expect-violation.cfg	12	Invariant NotReachedHappy is violated.

@@ -7,6 +7,7 @@ pub mod evidence {
 }
 pub mod finance {
     pub mod charge_category;
+    pub mod commitment_charge;
     pub mod cur2_adapter;
     pub mod cur_line;
     pub mod resource_identity;
