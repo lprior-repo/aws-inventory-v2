@@ -45,6 +45,8 @@ pub mod history {
     pub mod h03;
     pub mod h04;
     pub mod h05;
+    pub mod shared_cost;
+    pub mod shared_cost_allocation;
 }
 pub mod iac {
     pub mod cdk_assembly;
