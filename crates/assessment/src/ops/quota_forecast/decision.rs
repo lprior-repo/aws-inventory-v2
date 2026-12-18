@@ -3,6 +3,128 @@ extern crate flux_core;
 #[cfg(inventory_verus)]
 use vstd::prelude::*;
 
+pub(super) type Decimal = (u128, u8);
+pub(super) type Sample = (i128, Decimal);
+
+#[cfg_attr(inventory_verus, verus_verify)]
+pub(super) struct Bounds {
+    pub(super) first: Sample,
+    pub(super) last: Sample,
+    pub(super) first_conflict: bool,
+    pub(super) last_conflict: bool,
+}
+
+#[cfg_attr(inventory_verus, verus_verify)]
+#[cfg_attr(inventory_verus, verus_spec(result => requires
+    left.1 <= 6, right.1 <= 6,
+    ensures result == same_amount(left, right),
+))]
+fn equal_amount(left: Decimal, right: Decimal) -> bool {
+    #[cfg(inventory_verus)]
+    proof! {
+        assert(pow10(0) == 1);
+        assert(aligned(left, left.1) == left.0);
+        assert(aligned(right, right.1) == right.0);
+    }
+    if left.1 == right.1 {
+        return left.0 == right.0;
+    }
+    let (low, high) = if left.1 < right.1 { (left, right) } else { (right, left) };
+    match scale_quantity(low.0, low.1, high.1) {
+        Some(value) => value == high.0,
+        None => false,
+    }
+}
+
+#[cfg_attr(inventory_verus, verus_verify)]
+#[cfg_attr(inventory_verus, verus_spec(result => requires
+    bounds.first.0 <= bounds.last.0,
+    bounds.first.1.1 <= 6, bounds.last.1.1 <= 6, sample.1.1 <= 6,
+    ensures
+        result.first == (if sample.0 < bounds.first.0 { sample } else { bounds.first }),
+        result.last == (if sample.0 > bounds.last.0 { sample } else { bounds.last }),
+        result.first.0 <= result.last.0,
+        result.first_conflict == (sample.0 >= bounds.first.0 && (bounds.first_conflict
+            || (sample.0 == bounds.first.0 && !same_amount(sample.1, bounds.first.1)))),
+        result.last_conflict == (sample.0 <= bounds.last.0 && (bounds.last_conflict
+            || (sample.0 == bounds.last.0 && !same_amount(sample.1, bounds.last.1)))),
+))]
+pub(super) fn include_sample(mut bounds: Bounds, sample: Sample) -> Bounds {
+    if sample.0 < bounds.first.0 {
+        bounds.first = sample;
+        bounds.first_conflict = false;
+    } else if sample.0 == bounds.first.0 && !equal_amount(sample.1, bounds.first.1) {
+        bounds.first_conflict = true;
+    }
+    if sample.0 > bounds.last.0 {
+        bounds.last = sample;
+        bounds.last_conflict = false;
+    } else if sample.0 == bounds.last.0 && !equal_amount(sample.1, bounds.last.1) {
+        bounds.last_conflict = true;
+    }
+    bounds
+}
+
+#[cfg_attr(inventory_verus, verus_verify)]
+#[cfg_attr(inventory_verus, verus_spec(scale => ensures
+    scale >= first.1 && scale >= last.1 && scale >= limit.1,
+    scale == first.1 || scale == last.1 || scale == limit.1,
+))]
+pub(super) fn common_scale(first: Decimal, last: Decimal, limit: Decimal) -> u8 {
+    first.1.max(last.1).max(limit.1)
+}
+
+#[cfg(inventory_verus)]
+verus! {
+    pub(super) open spec fn aligned(value: Decimal, scale: u8) -> int {
+        value.0 as int * pow10(scale as int - value.1 as int)
+    }
+
+    pub(super) open spec fn same_amount(left: Decimal, right: Decimal) -> bool {
+        let scale = if left.1 > right.1 { left.1 } else { right.1 };
+        aligned(left, scale) == aligned(right, scale)
+    }
+}
+
+#[cfg_attr(inventory_verus, verus_verify)]
+#[cfg_attr(inventory_verus, verus_spec(result => requires
+    first.0 <= last.0,
+    last.0 as int - first.0 as int <= i128::MAX,
+    first.1.1 <= 6, last.1.1 <= 6, limit.1 <= 6,
+    ensures
+        forall|scale: u8| scale >= first.1.1 && scale >= last.1.1 && scale >= limit.1
+            && (scale == first.1.1 || scale == last.1.1 || scale == limit.1) ==> {
+            let a = #[trigger] aligned(first.1, scale);
+            let b = aligned(last.1, scale);
+            let c = aligned(limit, scale);
+            let elapsed = last.0 as int - first.0 as int;
+            match result {
+                Err(_) => a > u128::MAX || b > u128::MAX || c > u128::MAX,
+                Ok(Some(at)) => elapsed > 0 && a < b < c && at > last.0
+                    && at as int == last.0 as int + forecast_duration(c - b, elapsed, b - a),
+                Ok(None) => elapsed == 0 || a >= b || b >= c
+                    || last.0 as int + forecast_duration(c - b, elapsed, b - a) > i128::MAX,
+            }
+        },
+))]
+pub(super) fn forecast_samples(
+    first: Sample,
+    last: Sample,
+    limit: Decimal,
+) -> Result<Option<i128>, ()> {
+    let scale = common_scale(first.1, last.1, limit);
+    let start = scale_quantity(first.1.0, first.1.1, scale).ok_or(())?;
+    let end = scale_quantity(last.1.0, last.1.1, scale).ok_or(())?;
+    let capacity = scale_quantity(limit.0, limit.1, scale).ok_or(())?;
+    let Some(delta) = last.0.checked_sub(first.0) else {
+        return Ok(None);
+    };
+    let Ok(elapsed) = u128::try_from(delta) else {
+        return Ok(None);
+    };
+    Ok(forecast_from_usage(start, end, capacity, last.0, elapsed, first.0 < last.0))
+}
+
 #[cfg_attr(flux, flux::sig(fn(coefficient: u128, from_scale: u8, to_scale: u8) ->
     Option<u128{v: from_scale <= to_scale && to_scale - from_scale <= 6 && v >= coefficient}>
 ))]
@@ -10,7 +132,8 @@ use vstd::prelude::*;
 #[cfg_attr(inventory_verus, verus_spec(result => ensures
     match result {
         Some(value) => to_scale >= from_scale && value as int == coefficient as int * pow10(to_scale - from_scale),
-        None => true,
+        None => to_scale < from_scale || to_scale as int - from_scale as int > 6
+            || coefficient as int * pow10(to_scale - from_scale) > u128::MAX,
     },
 ))]
 pub(crate) fn scale_quantity(coefficient: u128, from_scale: u8, to_scale: u8) -> Option<u128> {

@@ -1,5 +1,8 @@
 use crate::evidence::fact::CoverageClass;
 use inventory_core::inventory::{AccountId, Region, ServiceId};
+use num_bigint::BigUint;
+use num_integer::Integer;
+use std::ops::{MulAssign, SubAssign};
 use thiserror::Error;
 use time::OffsetDateTime;
 
@@ -186,71 +189,71 @@ pub fn forecast_quota_exhaustion(
     let Some((first, last)) = usage_bounds(pairing.observations, window) else {
         return Ok(QuotaForecast::Unknown);
     };
-    Ok(forecast_in_window(pairing.quota, first, last))
-}
-
-fn forecast_in_window(
-    quota: &QuotaValue,
-    (first_time, first_usage): (OffsetDateTime, QuotaQuantity),
-    (last_time, last_usage): (OffsetDateTime, QuotaQuantity),
-) -> QuotaForecast {
-    let scale = quota
-        .limit
-        .scale()
-        .max(first_usage.scale())
-        .max(last_usage.scale());
-    let (Some(limit), Some(first_value), Some(last_value)) = (
-        decision::scale_quantity(quota.limit.coefficient(), quota.limit.scale(), scale),
-        decision::scale_quantity(first_usage.coefficient(), first_usage.scale(), scale),
-        decision::scale_quantity(last_usage.coefficient(), last_usage.scale(), scale),
-    ) else {
-        return QuotaForecast::Unknown;
-    };
-    let first_ns = first_time.unix_timestamp_nanos();
-    let last_ns = last_time.unix_timestamp_nanos();
-    let Some(elapsed_ns) = last_ns
-        .checked_sub(first_ns)
-        .and_then(|elapsed| u128::try_from(elapsed).ok())
+    let limit = decimal(pairing.quota.limit);
+    let Some(ns) = decision::forecast_samples(first, last, limit)
+        .unwrap_or_else(|_| wide_forecast(first, last, limit))
     else {
-        return QuotaForecast::Unknown;
+        return Ok(QuotaForecast::Unknown);
     };
-    let Some(exhaustion_ns) = decision::forecast_from_usage(
-        first_value,
-        last_value,
-        limit,
-        last_ns,
-        elapsed_ns,
-        first_time < last_time,
-    ) else {
-        return QuotaForecast::Unknown;
-    };
-    let Ok(exhaustion_at_utc) = OffsetDateTime::from_unix_timestamp_nanos(exhaustion_ns) else {
-        return QuotaForecast::Unknown;
-    };
-
-    QuotaForecast::Forecast { exhaustion_at_utc }
+    Ok(match OffsetDateTime::from_unix_timestamp_nanos(ns) {
+        Ok(exhaustion_at_utc) => QuotaForecast::Forecast { exhaustion_at_utc },
+        Err(_) => QuotaForecast::Unknown,
+    })
 }
 
-type UsageSample = (OffsetDateTime, QuotaQuantity);
+fn decimal(value: QuotaQuantity) -> decision::Decimal {
+    (value.coefficient(), value.scale())
+}
+
+fn wide_forecast(
+    first: decision::Sample,
+    last: decision::Sample,
+    limit: decision::Decimal,
+) -> Option<i128> {
+    let elapsed = u128::try_from(last.0.checked_sub(first.0)?).ok()?;
+    let scale = decision::common_scale(first.1, last.1, limit);
+    let normalize = |(coefficient, places): decision::Decimal| {
+        let factor = decision::scale_quantity(1, places, scale)?;
+        let mut normalized = BigUint::from(coefficient);
+        normalized.mul_assign(factor);
+        Some(normalized)
+    };
+    let start = normalize(first.1)?;
+    let mut end = normalize(last.1)?;
+    let mut ceiling = normalize(limit)?;
+    if elapsed == 0 || start >= end || end >= ceiling {
+        return None;
+    }
+    ceiling.sub_assign(&end);
+    end.sub_assign(start);
+    ceiling.mul_assign(elapsed);
+    let duration = ceiling.div_ceil(&end);
+    last.0.checked_add(i128::try_from(duration).ok()?)
+}
 
 fn usage_bounds(
     observations: &[QuotaUsageObservation],
     window: UtcWindow,
-) -> Option<(UsageSample, UsageSample)> {
+) -> Option<(decision::Sample, decision::Sample)> {
+    let range = window.start()..=window.end();
     let mut selected = observations
         .iter()
         .map(|row| row.point)
-        .filter(|point| (window.start()..=window.end()).contains(&point.timestamp()));
+        .filter(|point| range.contains(&point.timestamp()));
     let initial = selected.next()?;
-    let mut first = (initial.timestamp(), initial.usage()?);
-    let mut last = first;
+    let first = (initial.timestamp().unix_timestamp_nanos(), decimal(initial.usage()?));
+    let mut bounds = decision::Bounds {
+        first,
+        last: first,
+        first_conflict: false,
+        last_conflict: false,
+    };
     for point in selected {
-        let sample = (point.timestamp(), point.usage()?);
-        if sample.0 < first.0 {
-            first = sample;
-        } else if sample.0 >= last.0 {
-            last = sample;
-        }
+        let sample = (point.timestamp().unix_timestamp_nanos(), decimal(point.usage()?));
+        bounds = decision::include_sample(bounds, sample);
     }
-    Some((first, last))
+    if bounds.first_conflict || bounds.last_conflict {
+        return None;
+    }
+    Some((bounds.first, bounds.last))
 }

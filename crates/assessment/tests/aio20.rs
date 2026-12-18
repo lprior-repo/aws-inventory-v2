@@ -147,21 +147,56 @@ fn forecast_rejects_excess_evidence_instead_of_using_a_truncated_window()
 }
 
 #[test]
-fn unsorted_duplicate_endpoints_retain_source_order_and_missing_interior_usage()
+fn duplicate_endpoint_conflicts_are_order_independent_and_equal_decimals_are_accepted()
 -> Result<(), Box<dyn Error>> {
-    let limit = quota("5", None)?;
-    let mut rows = vec![
-        point(2, Some("2"))?,
-        point(0, Some("1"))?,
-        point(0, Some("2"))?,
-        point(2, Some("3"))?,
-    ];
+    let limit = quota("10", None)?;
     let run = |samples: &[QuotaUsageObservation]| {
-        evaluate(Some(&limit), samples, timestamp(0)?, timestamp(2)?, CoverageClass::Fresh)
+        evaluate(Some(&limit), samples, timestamp(0)?, timestamp(10)?, CoverageClass::Fresh)
     };
-    assert_eq!(run(&rows)?, forecast_at(4)?);
-    rows.push(point(1, None)?);
+    let mut rows = [
+        point(0, Some("1"))?,
+        point(0, Some("9"))?,
+        point(10, Some("4"))?,
+    ];
     assert_eq!(run(&rows)?, QuotaForecast::Unknown);
+    rows.swap(0, 1);
+    assert_eq!(run(&rows)?, QuotaForecast::Unknown);
+    rows[0] = point(10, Some("5"))?;
+    assert_eq!(run(&rows)?, QuotaForecast::Unknown);
+    rows.reverse();
+    assert_eq!(run(&rows)?, QuotaForecast::Unknown);
+    let mut equal = vec![
+        point(10, Some("4.0"))?,
+        point(0, Some("1"))?,
+        point(10, Some("4"))?,
+        point(0, Some("1.000000"))?,
+    ];
+    assert_eq!(run(&equal)?, forecast_at(30)?);
+    equal.push(point(1, None)?);
+    assert_eq!(run(&equal)?, QuotaForecast::Unknown);
+    let interior = [
+        point(5, Some("2"))?,
+        point(5, Some("3"))?,
+        point(10, Some("4"))?,
+        point(0, Some("1"))?,
+    ];
+    assert_eq!(run(&interior)?, forecast_at(30)?);
+    Ok(())
+}
+
+#[test]
+fn final_utc_nanosecond_is_representable_but_the_next_is_unknown()
+-> Result<(), Box<dyn Error>> {
+    let max = time::PrimitiveDateTime::MAX.assume_utc().unix_timestamp_nanos();
+    let start = max.checked_sub(2).ok_or("invalid upper bound")?;
+    let end = max.checked_sub(1).ok_or("invalid upper bound")?;
+    let rows = [point(start, Some("0"))?, point(end, Some("1"))?];
+    let run = |capacity: &str| {
+        evaluate(Some(&quota(capacity, None)?), &rows, timestamp(start)?, timestamp(end)?, CoverageClass::Fresh)
+    };
+    assert_eq!(run("2")?, forecast_at(max)?);
+    assert_eq!(run("3")?, QuotaForecast::Unknown);
+    assert_eq!(run("2")?, forecast_at(max)?);
     Ok(())
 }
 
@@ -179,6 +214,22 @@ fn wide_product_preserves_a_representable_date_but_not_an_unbounded_forecast()
         run(&[point(-10, Some("0"))?, point(0, Some("1"))?])?,
         QuotaForecast::Unknown
     );
+    Ok(())
+}
+
+#[test]
+fn mixed_scale_overflow_preserves_exact_increase_and_remaining_capacity()
+-> Result<(), Box<dyn Error>> {
+    let limit = quota("99999999999999999999999999999999999999", None)?;
+    let run = |start: &str, end: &str| {
+        let samples = [point(1, Some(end))?, point(0, Some(start))?];
+        evaluate(Some(&limit), &samples, timestamp(0)?, timestamp(1)?, CoverageClass::Fresh)
+    };
+    assert_eq!(run("0.1", "90000000000000000000000000000000000000")?, forecast_at(2)?);
+    assert_eq!(run("0.000001", "50000000000000000000000000000000000000")?, forecast_at(2)?);
+    assert_eq!(run("90000000000000000000000000000000000000", "0.1")?, QuotaForecast::Unknown);
+    assert_eq!(run("0.1", "99999999999999999999999999999999999999")?, QuotaForecast::Unknown);
+    assert_eq!(run("0.1", "0.2")?, QuotaForecast::Unknown);
     Ok(())
 }
 
