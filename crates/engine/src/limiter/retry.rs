@@ -25,20 +25,163 @@ impl ApiExecutor {
         if attempt > 0 {
             increment(&self.counters.retries);
         }
-        let result = tokio::select! {
-            biased;
-            () = self.cancellation.cancelled() => Err(ApiError::Cancelled),
-            () = bucket.rejected.cancelled() => Err(bucket.rejection_error()),
-            outcome = timeout(Duration::from_millis(self.config.attempt_timeout_ms), async {
-                operation().await
-            }) => match outcome {
-                Ok(result) => result,
-                Err(_) => Err(ApiError::Timeout),
-            },
+        let limit = Duration::from_millis(self.config.attempt_timeout_ms);
+        let (result, hedge) = if self.hedging {
+            let hedged = tokio::select! {
+                biased;
+                () = self.cancellation.cancelled() => Hedged::alone(Err(ApiError::Cancelled)),
+                () = bucket.rejected.cancelled() => Hedged::alone(Err(bucket.rejection_error())),
+                outcome = timeout(limit, self.raced(bucket, policy, operation)) => {
+                    outcome.unwrap_or_else(|_| Hedged::alone(Err(ApiError::Timeout)))
+                }
+            };
+            (hedged.result, hedged.hedge)
+        } else {
+            let result = tokio::select! {
+                biased;
+                () = self.cancellation.cancelled() => Err(ApiError::Cancelled),
+                () = bucket.rejected.cancelled() => Err(bucket.rejection_error()),
+                outcome = timeout(limit, async { operation().await }) => match outcome {
+                    Ok(result) => result,
+                    Err(_) => Err(ApiError::Timeout),
+                },
+            };
+            (result, None)
         };
 
         self.feedback(bucket, &result, policy, epoch, service_epoch)?;
+        // A throttled hedge still tells the send gate that AWS pushed back, so
+        // its pressure is not hidden behind a primary that happened to succeed.
+        if let Some((hedge_result, hedge_permit)) = hedge
+            && matches!(hedge_result, Err(ApiError::Throttled(_)))
+        {
+            self.feedback(
+                bucket,
+                &hedge_result,
+                policy,
+                hedge_permit.epoch(),
+                hedge_permit.service_epoch(),
+            )?;
+        }
         result
+    }
+
+    /// Runs the primary attempt and, once it outlives the hedge delay, races
+    /// one hedged duplicate admitted through the same send gate. Hedges are
+    /// skipped while the bucket is throttled or cooling down, and are capped at
+    /// one percent of all attempts.
+    async fn raced<'a, T, F, Fut>(
+        &'a self,
+        bucket: &'a Bucket,
+        policy: AdmissionPolicy,
+        operation: &mut F,
+    ) -> Hedged<'a, T>
+    where
+        F: FnMut() -> Fut,
+        Fut: Future<Output = Result<T, ApiError>>,
+    {
+        let started = Instant::now();
+        let primary = operation();
+        tokio::pin!(primary);
+        tokio::select! {
+            biased;
+            result = &mut primary => {
+                self.observe_attempt(started.elapsed(), &result);
+                return Hedged::alone(result);
+            }
+            () = sleep(Duration::from_millis(self.hedge_delay_ms())) => {}
+        }
+        if !self.may_hedge(bucket) {
+            let result = primary.await;
+            self.observe_attempt(started.elapsed(), &result);
+            return Hedged::alone(result);
+        }
+        let hedge_permit = tokio::select! {
+            biased;
+            result = &mut primary => {
+                self.observe_attempt(started.elapsed(), &result);
+                return Hedged::alone(result);
+            }
+            admitted = self.admit(bucket, policy) => match admitted {
+                Ok(permit) => permit,
+                Err(_) => {
+                    // The send gate refused a duplicate; the primary still owns
+                    // the outcome.
+                    let result = primary.await;
+                    self.observe_attempt(started.elapsed(), &result);
+                    return Hedged::alone(result);
+                }
+            },
+        };
+        increment(&self.counters.attempts);
+        increment(&self.counters.hedges);
+        let hedge = operation();
+        tokio::pin!(hedge);
+        let (primary_first, first) = tokio::select! {
+            biased;
+            result = &mut primary => (true, result),
+            result = &mut hedge => (false, result),
+        };
+        let (result, hedge_result) = match (primary_first, first) {
+            (true, Ok(value)) => (Ok(value), None),
+            (true, Err(primary_error)) => match hedge.await {
+                Ok(value) => (Ok(value), Some(Ok(()))),
+                Err(hedge_error) => (Err(primary_error), Some(Err(hedge_error))),
+            },
+            (false, Ok(value)) => (Ok(value), Some(Ok(()))),
+            (false, Err(hedge_error)) => match primary.await {
+                Ok(value) => (Ok(value), Some(Err(hedge_error))),
+                Err(primary_error) => (Err(primary_error), Some(Err(hedge_error))),
+            },
+        };
+        self.observe_attempt(started.elapsed(), &result);
+        Hedged {
+            result,
+            hedge: hedge_result.map(|outcome| (outcome, hedge_permit)),
+        }
+    }
+
+    fn may_hedge(&self, bucket: &Bucket) -> bool {
+        let hedges = self.counters.hedges.load(Ordering::Relaxed);
+        let attempts = self.counters.attempts.load(Ordering::Relaxed);
+        hedges.saturating_mul(100) < attempts
+            && !bucket.concurrency.throttled()
+            && bucket.cooldown_elapsed(Instant::now())
+    }
+
+    fn hedge_delay_ms(&self) -> u64 {
+        let p99 = self.p99_ms.load(Ordering::Relaxed);
+        p99.saturating_add(p99.checked_div(2).unwrap_or_default())
+    }
+
+    /// Tracks a rough p99 of successful attempt latency: each slower success
+    /// moves it up by about 99/6400 of itself, each faster one down by 1/6400.
+    fn observe_attempt<T>(&self, elapsed: Duration, result: &Result<T, ApiError>) {
+        if result.is_err() {
+            return;
+        }
+        let observed = u64::try_from(elapsed.as_millis()).unwrap_or(u64::MAX);
+        let current = self.p99_ms.load(Ordering::Relaxed);
+        let updated = if observed > current {
+            current.saturating_add(
+                current
+                    .saturating_mul(99)
+                    .checked_div(HEDGE_P99_SCALE)
+                    .unwrap_or_default(),
+            )
+        } else {
+            current.saturating_sub(
+                current
+                    .checked_div(HEDGE_P99_SCALE)
+                    .unwrap_or_default()
+                    .max(1),
+            )
+        };
+        let ceiling = self.config.attempt_timeout_ms.max(HEDGE_P99_FLOOR_MS);
+        self.p99_ms.store(
+            updated.clamp(HEDGE_P99_FLOOR_MS, ceiling),
+            Ordering::Relaxed,
+        );
     }
 
     pub(super) fn feedback<T>(
@@ -109,6 +252,20 @@ impl ApiExecutor {
         }
     }
 }
+pub(super) struct Hedged<'a, T> {
+    result: Result<T, ApiError>,
+    hedge: Option<(Result<(), ApiError>, admission::AttemptPermit<'a>)>,
+}
+
+impl<T> Hedged<'_, T> {
+    fn alone(result: Result<T, ApiError>) -> Self {
+        Self {
+            result,
+            hedge: None,
+        }
+    }
+}
+
 pub(super) fn retryable(error: &ApiError) -> bool {
     retry_kind(error).is_some()
 }
