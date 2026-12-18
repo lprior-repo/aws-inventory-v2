@@ -238,7 +238,7 @@ SeqSet(sequence) == {sequence[index] : index \in 1..Len(sequence)}
 
 ExpectedCoverageCount(account, region) == IF account = OutsideAccount THEN 0 ELSE 1
 FoundCoverageCount(account, region) == IF account = UncoveredAccount \/ account = OutsideAccount THEN 0 ELSE 1
-CoverageEntriesComplete(account, region) == account # PartialAccount
+CoverageEntriesComplete(account, region) == account # PartialAccount /\ account # UncoveredAccount
 SweepComplete(account, region) == account # PartialAccount
 RecordsCompleteForScope(account, region) == TRUE
 ExpectedScopeCount(account, region) == ExpectedCoverageCount(account, region)
@@ -1055,18 +1055,6 @@ ReachedEmptyValidScope ==
     /\ published = <<>>
     /\ coverage = "complete"
 
-ReachedUncoveredScope ==
-    /\ result = "success"
-    /\ mode = "valid"
-    /\ queryAccount = UncoveredAccount
-    /\ queryRegion = "global"
-    /\ ExpectedScopeCount(queryAccount, queryRegion) = 1
-    /\ FoundScopeCount(queryAccount, queryRegion) = 0
-    /\ CoverageComplete(queryAccount, queryRegion) = FALSE
-    /\ sourceRows = {}
-    /\ published = <<>>
-    /\ coverage = "uncovered"
-
 ReachedPartialScopeCoverage ==
     /\ result = "success"
     /\ mode = "valid"
@@ -1129,7 +1117,6 @@ ReachedUncoveredByMissingEntries ==
     /\ coverage = "uncovered"
 
 NotReachedEmptyValidScope == ~ReachedEmptyValidScope
-NotReachedUncoveredScope == ~ReachedUncoveredScope
 NotReachedUncoveredByMissingEntries == ~ReachedUncoveredByMissingEntries
 NotReachedAsOfResourceData == ~AsOfResourceDataPreserved
 

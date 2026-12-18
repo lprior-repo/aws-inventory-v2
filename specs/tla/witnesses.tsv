@@ -905,7 +905,7 @@ assessment_aiq01/AssessmentAiq01.unknown-fabrication-witness.expect-violation.cf
 assessment_aiq01/AssessmentAiq01.unknown-fault.expect-violation.cfg	12	Invariant UnknownKindTagEvidencePreserved is violated.
 assessment_aiq01/AssessmentAiq01.unknown-kind-witness.expect-violation.cfg	12	Invariant NotReachedUnknownWithObservedTagEvidence is violated.
 assessment_aiq01/AssessmentAiq01.uncovered-as-complete-fault.expect-violation.cfg	12	Invariant CoverageTracksScope is violated.
-assessment_aiq01/AssessmentAiq01.uncovered-scope-witness.expect-violation.cfg	12	Invariant NotReachedUncoveredScope is violated.
+assessment_aiq01/AssessmentAiq01.uncovered-scope-witness.expect-violation.cfg	12	Invariant NotReachedUncoveredByMissingEntries is violated.
 assessment_aiq01/AssessmentAiq01.zero-expected-scope-witness.expect-violation.cfg	12	Invariant NotReachedZeroExpectedScope is violated.
 assessment_aisnap/AssessmentAisnap.edge.expect-violation.cfg	12	Invariant NotReachedEdge is violated.
 assessment_aisnap/AssessmentAisnap.failure.expect-violation.cfg	12	Invariant NotReachedFailure is violated.
