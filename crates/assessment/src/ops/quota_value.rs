@@ -3,6 +3,9 @@ use std::hash::{Hash, Hasher};
 use inventory_core::inventory::{AccountId, Region};
 use thiserror::Error;
 
+#[cfg(inventory_verus)]
+use vstd::prelude::*;
+
 mod decision;
 #[cfg(kani)]
 mod proofs;
@@ -39,6 +42,7 @@ impl QuotaUnit {
     }
 }
 
+#[cfg_attr(inventory_verus, verus_verify)]
 #[derive(Clone, Copy, Debug)]
 pub struct QuotaQuantity {
     coefficient: u128,
@@ -110,10 +114,19 @@ impl QuotaQuantity {
         Ok(Self { coefficient, scale })
     }
 
+    #[cfg(inventory_verus)]
+    verus! {
+        pub closed spec fn repr(self) -> (u128, u8) {
+            (self.coefficient, self.scale)
+        }
+    }
+
+    #[cfg_attr(inventory_verus, verus_spec(value => ensures value == self.repr().0))]
     pub fn coefficient(&self) -> u128 {
         self.coefficient
     }
 
+    #[cfg_attr(inventory_verus, verus_spec(value => ensures value == self.repr().1))]
     pub fn scale(&self) -> u8 {
         self.scale
     }
