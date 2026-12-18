@@ -63,7 +63,8 @@ FailureNotice == Notice("ec2", "v1", SomeSelector(Affected.id))
 EdgeNotice == Notice("ec2", "v1", SomeSelector(Neighbor.id))
 Notices == HappyNotices \cup {FailureNotice, EdgeNotice, DuplicateNotice, AmbiguousNotice}
 CoverageValues == {"complete", "partial"}
-Statuses == {"idle", "complete", "impacted", "unresolved", "unverified", "ambiguous", "clear-scope", "incomplete", "unmapped"}
+Statuses == {"idle", "impacted", "unresolved", "unverified", "ambiguous", "clear-scope", "incomplete", "unmapped"}
+ReferenceStates == {"complete", "unresolved", "unverified", "ambiguous"}
 
 NoResult == [status |-> "idle", referenceState |-> "complete", impacts |-> {}, unresolved |-> {},
              unverifiedClaims |-> {}, ambiguousClaims |-> {}, ambiguity |-> {}]
@@ -416,19 +417,19 @@ TypeOK ==
     /\ coverage \in CoverageValues
     /\ completeScopes \in SUBSET Resources
     /\ observed \in SUBSET Resources
-    /\         result = NoResult \/ result \in [status : Statuses, referenceState : Statuses,
+    /\         result = NoResult \/ result \in [status : Statuses, referenceState : ReferenceStates,
             impacts : SUBSET Resources, unresolved : SUBSET EvidenceReferences,
             unverifiedClaims : SUBSET EvidenceReferences,
             ambiguousClaims : SUBSET EvidenceReferences, ambiguity : SUBSET Resources]
-    /\ published = NoResult \/ published \in [status : Statuses, referenceState : Statuses,
+    /\ published = NoResult \/ published \in [status : Statuses, referenceState : ReferenceStates,
         impacts : SUBSET Resources, unresolved : SUBSET EvidenceReferences,
         unverifiedClaims : SUBSET EvidenceReferences,
         ambiguousClaims : SUBSET EvidenceReferences, ambiguity : SUBSET Resources]
-    /\ firstResult = NoResult \/ firstResult \in [status : Statuses, referenceState : Statuses,
+    /\ firstResult = NoResult \/ firstResult \in [status : Statuses, referenceState : ReferenceStates,
         impacts : SUBSET Resources, unresolved : SUBSET EvidenceReferences,
         unverifiedClaims : SUBSET EvidenceReferences,
         ambiguousClaims : SUBSET EvidenceReferences, ambiguity : SUBSET Resources]
-    /\ adverseResult = NoResult \/ adverseResult \in [status : Statuses, referenceState : Statuses,
+    /\ adverseResult = NoResult \/ adverseResult \in [status : Statuses, referenceState : ReferenceStates,
         impacts : SUBSET Resources, unresolved : SUBSET EvidenceReferences,
         unverifiedClaims : SUBSET EvidenceReferences,
         ambiguousClaims : SUBSET EvidenceReferences, ambiguity : SUBSET Resources]

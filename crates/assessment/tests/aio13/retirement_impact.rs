@@ -819,6 +819,7 @@ fn verified_ambiguity_is_preserved_with_unrelated_claims() -> TestResult {
     assert_eq!(report.ambiguous.first().map(|impact| impact.endpoint), Some(selected));
     assert_eq!(report.ambiguous.first().map(|impact| impact.relationship), Some(ambiguous));
     assert_eq!(report.uncertain.len(), 1);
+    assert!(report.uncertain.iter().all(|row| !std::ptr::eq(row.relationship, unrelated)));
     assert_eq!(report.uncertain.first().map(|row| row.relationship), Some(ambiguous));
     assert_eq!(report.uncertain.first().map(|row| row.scope_endpoint), Some(Some(selected)));
     assert_eq!(
