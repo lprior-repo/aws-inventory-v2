@@ -351,7 +351,7 @@ BoundaryIngestResult(testCase) ==
      ELSE IF ingestion = "AcceptedUnqualified" THEN "AcceptedUnqualified"
      ELSE "Accepted"
 BillFileIngestResult(input) ==
-  IF input.lineCount != input.candidateLineCount THEN "IncompleteFile"
+  IF input.lineCount # input.candidateLineCount THEN "IncompleteFile"
   ELSE IF \E i \in 1..Len(input.ingestedRows) : input.ingestedRows[i].amount_state = "missing" THEN "MissingRequiredField"
   ELSE IF \E i \in 1..Len(input.ingestedRows) : input.ingestedRows[i].amount_state = "invalid" THEN "AdapterFailure"
   ELSE IF HasDuplicateSourceRows(input.ingestedRows) THEN "DuplicateSourceRow"
@@ -711,9 +711,9 @@ BoundaryThresholdsAndErrorsAreDistinct ==
   /\ BoundaryValidationError(BoundaryInput("missing-required-field")) = "MissingRequiredField"
   /\ BoundaryValidationError(BoundaryInput("adapter-failure")) = "AdapterFailure"
 BoundaryValidationDoesNotPublish == Scenario = "bounds" => /\ stagedRows = <<>> /\ publishedFileIds = {} /\ publishedRows = <<>> /\ publishedGroups = {} /\ publishedTotal = ZeroAmounts /\ resultCharges = NoAmounts /\ resultCredits = NoAmounts /\ resultTotal = NoAmounts
-BoundaryIncompleteIngestionIsRejected == Scenario = "bounds" => boundaryState.index >= 8 => phase = "rejected" /\ evidence = "rejected" /\ outcome = "rejected"
-BoundarySameLengthSubstitutionIsUnqualified == Scenario = "bounds" => boundaryState.index >= 11 => BoundaryIngestResult("substituted-input") = "AcceptedUnqualified" /\ boundaryState.results[11] = BoundaryExpectedResults[11]
-BoundaryInvalidRowsAreRejected == Scenario = "bounds" => boundaryState.index >= 12 => BoundaryIngestResult("missing-required-field") = "MissingRequiredField" /\ BoundaryIngestResult("adapter-failure") = "AdapterFailure"
+BoundaryIncompleteIngestionIsRejected == (Scenario = "bounds" /\ boundaryState.index >= 8) => phase = "rejected" /\ evidence = "rejected" /\ outcome = "rejected"
+BoundarySameLengthSubstitutionIsUnqualified == (Scenario = "bounds" /\ boundaryState.index >= 11) => BoundaryIngestResult("substituted-input") = "AcceptedUnqualified" /\ boundaryState.results[11] = BoundaryExpectedResults[11]
+BoundaryInvalidRowsAreRejected == (Scenario = "bounds" /\ boundaryState.index >= 12) => BoundaryIngestResult("missing-required-field") = "MissingRequiredField" /\ BoundaryIngestResult("adapter-failure") = "AdapterFailure"
 BoundaryEvidenceFailuresWitness ==
   /\ BoundaryIngestResult("empty-input") = "EmptyInput"
   /\ BoundaryIngestResult("incomplete-file") = "IncompleteFile"
