@@ -7,7 +7,7 @@ use vstd::prelude::*;
 
 use super::budget::{BudgetError, BudgetInput, BudgetLimits, BudgetResource, estimate_budget};
 use super::graph::{CanonicalGraph, GraphPublication, MAX_GRAPH_EDGES, MAX_GRAPH_NODES};
-use super::layout::{LayoutError, layout_graph};
+use super::layout::LayoutError;
 use super::scene::{ExportScene, SceneNode, SceneRoute, prepare_scene};
 use crate::snapshot::s05::{Endpoint, ReferenceOutcome, Resolution, ResolutionStatus};
 use inventory_core::inventory::ResourceKey;
