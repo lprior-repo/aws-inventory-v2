@@ -115,6 +115,7 @@ pub mod query {
     pub mod q03;
     pub mod q07;
     pub mod q10;
+    pub mod q05;
 }
 pub mod release {
     pub mod z01;

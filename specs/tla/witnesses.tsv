@@ -1695,6 +1695,13 @@ assessment_aiq02/AssessmentAiq02.happy.expect-violation.cfg	12	Invariant NotReac
 assessment_aiq02/AssessmentAiq02.present-zero.expect-violation.cfg	12	Invariant NotReachedPresentZero is violated.
 assessment_aiq02/AssessmentAiq02.recovery.expect-violation.cfg	12	Invariant NotReachedRecovery is violated.
 assessment_aiq02/AssessmentAiq02.zero.expect-violation.cfg	12	Invariant NotReachedHappy is violated.
+assessment_aiq05/AssessmentAiq05.adverse.expect-violation.cfg	12	Invariant NotReachedAdverse is violated.
+assessment_aiq05/AssessmentAiq05.boundary.expect-violation.cfg	12	Invariant NotReachedBoundary is violated.
+assessment_aiq05/AssessmentAiq05.duplicate-owner.expect-violation.cfg	12	Invariant NotReachedFailure is violated.
+assessment_aiq05/AssessmentAiq05.happy.expect-violation.cfg	12	Invariant NotReachedHappy is violated.
+assessment_aiq05/AssessmentAiq05.recovery.expect-violation.cfg	12	Invariant NotReachedRecovery is violated.
+assessment_aiq05/AssessmentAiq05.retry.expect-violation.cfg	12	Invariant NotReachedRetry is violated.
+assessment_aiq05/AssessmentAiq05.stale-retry.expect-violation.cfg	12	Invariant RetryClearsPriorSuccess is violated.
 assessment_aiview/AssessmentAiview.edge.expect-violation.cfg	12	Invariant NotReachedEdge is violated.
 assessment_aiview/AssessmentAiview.failure.expect-violation.cfg	12	Invariant NotReachedFailure is violated.
 assessment_aiview/AssessmentAiview.happy.expect-violation.cfg	12	Invariant NotReachedHappy is violated.
