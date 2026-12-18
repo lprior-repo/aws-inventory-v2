@@ -507,7 +507,6 @@ fn record_uncertainty<'data>(
         uncertain,
         UncertainRelationship { relationship, scope_endpoint, reason },
     )
-    Ok(())
 }
 
 fn collect_scope_uncertainty<'data>(
@@ -551,15 +550,21 @@ fn collect_relationship_mapping_results<'data>(
 fn outcome_counts(uncertain: &[UncertainRelationship<'_>]) -> (usize, usize, usize) {
     let ambiguous = uncertain
         .iter()
-        .filter(|row| row.reason == RelationshipUncertainty::AmbiguousClaim)
+        .filter(|row| {
+            row.scope_endpoint.is_none() && row.reason == RelationshipUncertainty::AmbiguousClaim
+        })
         .count();
     let unresolved = uncertain
         .iter()
-        .filter(|row| row.reason == RelationshipUncertainty::Unresolved)
+        .filter(|row| {
+            row.scope_endpoint.is_none() && row.reason == RelationshipUncertainty::Unresolved
+        })
         .count();
     let unverified = uncertain
         .iter()
-        .filter(|row| row.reason == RelationshipUncertainty::UnverifiedClaim)
+        .filter(|row| {
+            row.scope_endpoint.is_none() && row.reason == RelationshipUncertainty::UnverifiedClaim
+        })
         .count();
     (ambiguous, unresolved, unverified)
 }
