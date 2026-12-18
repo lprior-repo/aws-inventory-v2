@@ -140,24 +140,11 @@ fn given_seeded_edge_when_observed_then_only_exact_endpoint_edges_match() -> Tes
     let observed = oracle_keys(oracle)?;
     let expected = oracle_edges(oracle, &observed)?;
     assert_seed_edge_exactness(&expected, &observed)?;
-    let subnet = observed
-        .get("AWS::EC2::Subnet")
-        .cloned()
-        .ok_or("missing seeded subnet")?;
-    assert_stale_edge_endpoint_fails(
-        &expected,
-        &Keys::from([("AWS::EC2::Subnet".into(), subnet)]),
-        "stale target endpoint",
-    )?;
-    let target = observed
-        .get("AWS::EC2::VPC")
-        .cloned()
-        .ok_or("missing seeded VPC")?;
-    assert_stale_edge_endpoint_fails(
-        &expected,
-        &Keys::from([("AWS::EC2::VPC".into(), target)]),
-        "stale source endpoint",
-    )?;
+    let edge = expected.iter().next().ok_or("seed edge oracle was empty")?;
+    let stale_source = without_seed_endpoint(&observed, &edge.from)?;
+    assert_stale_edge_endpoint_fails(&expected, &stale_source, "stale source endpoint")?;
+    let stale_target = without_seed_endpoint(&observed, &edge.to)?;
+    assert_stale_edge_endpoint_fails(&expected, &stale_target, "stale target endpoint")?;
     Ok(())
 }
 
@@ -246,6 +233,21 @@ fn assert_seed_edge_contradictions(
     );
     compare_observed_seed_edges(expected, expected, observed)?;
     Ok(())
+}
+
+fn without_seed_endpoint(observed: &Keys, endpoint: &EdgeEndpoint) -> TestResult<Keys> {
+    let mut remaining = observed.clone();
+    let identities = remaining
+        .get_mut(&endpoint.kind)
+        .ok_or("seed endpoint kind was not observed")?;
+    if !identities.remove(&(
+        endpoint.account.clone(),
+        endpoint.region.clone(),
+        endpoint.id.clone(),
+    )) {
+        return Err("seed endpoint identity was not observed".into());
+    }
+    Ok(remaining)
 }
 
 fn assert_stale_edge_endpoint_fails(
@@ -577,20 +579,14 @@ async fn postgres_seeded_edge_requires_current_endpoints_and_exact_relationship(
         let unverified = verify_observed_edges(&mut db, &expected, &observed)
             .await.err().ok_or("strict current-sweep result passed without edge provenance")?;
         assert!(unverified.to_string().contains("no sweep provenance"));
-        assert_stale_edge_endpoint_fails(
-            &expected,
-            &Keys::from([("subnet".into(), BTreeSet::new())]),
-            "stale source endpoint",
-        )?;
-        let subnet = observed
-            .get("subnet")
-            .cloned()
-            .ok_or("missing observed subnet")?;
-        assert_stale_edge_endpoint_fails(
-            &expected,
-            &Keys::from([("subnet".into(), subnet)]),
-            "stale target endpoint",
-        )?;
+        let subnet_edge = expected
+            .iter()
+            .find(|edge| edge.from.kind == "subnet")
+            .ok_or("missing subnet seed edge")?;
+        let stale_source = without_seed_endpoint(&observed, &subnet_edge.from)?;
+        assert_stale_edge_endpoint_fails(&expected, &stale_source, "stale source endpoint")?;
+        let stale_target = without_seed_endpoint(&observed, &subnet_edge.to)?;
+        assert_stale_edge_endpoint_fails(&expected, &stale_target, "stale target endpoint")?;
         db.close().await?;
         Ok::<_, Box<dyn std::error::Error>>(())
     }.await;
