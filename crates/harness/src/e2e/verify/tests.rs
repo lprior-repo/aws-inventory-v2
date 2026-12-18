@@ -149,22 +149,13 @@ fn given_seeded_edge_when_observed_then_only_exact_endpoint_edges_match() -> Tes
         &Keys::from([("AWS::EC2::Subnet".into(), subnet)]),
         "stale target endpoint",
     )?;
-    let vpc = observed
+    let target = observed
         .get("AWS::EC2::VPC")
         .cloned()
         .ok_or("missing seeded VPC")?;
     assert_stale_edge_endpoint_fails(
         &expected,
-        &Keys::from([("AWS::EC2::VPC".into(), vpc)]),
-        "stale source endpoint",
-    )?;
-    let subnet = observed
-        .get("AWS::EC2::Subnet")
-        .cloned()
-        .ok_or("missing seeded subnet")?;
-    assert_stale_edge_endpoint_fails(
-        &expected,
-        &Keys::from([("AWS::EC2::Subnet".into(), subnet)]),
+        &Keys::from([("AWS::EC2::VPC".into(), target)]),
         "stale source endpoint",
     )?;
     Ok(())
