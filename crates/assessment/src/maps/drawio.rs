@@ -126,9 +126,9 @@ fn label_bytes(graph: &CanonicalGraph<'_>, limit: usize) -> Result<usize, Render
 fn budget_limits(limits: RenderLimits) -> BudgetLimits {
     BudgetLimits {
         max_nodes: limits.max_nodes,
-        max_        edges: limits.max_edges,
+        max_edges: limits.max_edges,
         max_labels: limits.max_label_bytes,
-        max_output_items: 0,
+        max_output_items: MAX_DRAWIO_OUTPUT_BYTES,
     }
 }
 
@@ -458,18 +458,16 @@ fn write_edge_endpoints(
         write_identity_fields(output, "n", target_identity)
     } else {
         output
-            .write_str("\" targetAccount=\"")
-            .map_err(|_| RenderError::Allocation)?;
-        let names = ["targetAccount", "targetRegion", "targetKind", "targetValue"];
-        for (index, field) in target_fields(route.edge()).into_iter().enumerate() {
-            let name = names
-                .get(index)
-                .ok_or(RenderError::Layout(LayoutError::GraphRejected))?;
-            if index > 0 {
-                write!(output, "\" {name}=\"").map_err(|_| RenderError::Allocation)?;
-            }
-            write_escaped(output, field)?;
-        }
+        .write_str("\" targetAccount=\"")
+        .map_err(|_| RenderError::Allocation)?;
+        let fields = target_fields(route.edge());
+        write_escaped(output, fields[0])?;
+        output.write_str("\" targetRegion=\"").map_err(|_| RenderError::Allocation)?;
+        write_escaped(output, fields[1])?;
+        output.write_str("\" targetKind=\"").map_err(|_| RenderError::Allocation)?;
+        write_escaped(output, fields[2])?;
+        output.write_str("\" targetValue=\"").map_err(|_| RenderError::Allocation)?;
+        write_escaped(output, fields[3])?;
         Ok(())
     }
 }
