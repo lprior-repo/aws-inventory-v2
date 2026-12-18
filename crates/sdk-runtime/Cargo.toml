@@ -11,6 +11,7 @@ path = "src/lib.rs"
 
 [features]
 turnstile-bench = []
+test-dns-confirmation = []
 
 [dependencies]
 aws-config = { version = "1.13.2", features = ["credentials-login"] }

@@ -5,7 +5,7 @@ pub(in crate::inventory) fn encode_scope(scope: &ScopeKey) -> Result<Vec<u8>, St
     encode_scope_context(scope, scope.context())
 }
 
-pub(in super::super) fn ownership_scope_bytes(
+pub fn ownership_scope_bytes(
     scope: &ScopeKey,
     bindings: &[u8],
 ) -> Result<Vec<u8>, StoreError> {

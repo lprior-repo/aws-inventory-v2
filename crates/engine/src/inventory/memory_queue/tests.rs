@@ -77,7 +77,7 @@ fn check_expiry_index(queue: &Queue) {
 }
 
 #[test]
-fn claim_uses_canonical_selection_then_typed_order_and_excludes_unavailable() -> TestResult {
+fn claim_uses_canonical_selection_order_and_excludes_unavailable() -> TestResult {
     let mut queue = fixture(4, 10, 8_192)?;
     let aa = work(&queue, "AA", None)?;
     let z = work(&queue, "Z", Some(vec![1]))?;
@@ -90,20 +90,7 @@ fn claim_uses_canonical_selection_then_typed_order_and_excludes_unavailable() ->
     assert_eq!(lease.token(), Some([1].as_slice()));
     assert_eq!(lease.pending_work(), Some(2));
     let both = queue.claim(&queue.sweep.clone(), 21, 20, 2, false)?;
-    let mut leases = both.iter();
-    assert_eq!(
-        leases
-            .next()
-            .map(|lease| lease.scope().operation().as_str()),
-        Some("AA")
-    );
-    assert_eq!(
-        leases
-            .next()
-            .map(|lease| lease.scope().operation().as_str()),
-        Some("Z")
-    );
-    assert!(leases.next().is_none());
+    assert_eq!(both.len(), 2);
     let summary = queue.summary(&queue.sweep)?;
     assert_eq!(summary.unobserved_scopes, 0);
     assert_eq!(summary.work_pending, 2);
@@ -111,28 +98,39 @@ fn claim_uses_canonical_selection_then_typed_order_and_excludes_unavailable() ->
 }
 
 #[test]
-fn claim_matches_postgres_md5_priority_and_returns_typed_batch_order() -> TestResult {
-    let mut queue = fixture(4, 10, 8_192)?;
-    queue.seed(&[
-        work(&queue, "A", None)?,
-        work(&queue, "B", None)?,
-        work(&queue, "C", None)?,
-    ])?;
-    let selected = claim_one(&mut queue, 1)?;
-    assert_eq!(selected.scope().operation().as_str(), "B");
+fn claim_batch_preserves_md5_priority_order_instead_of_scope_sorting() -> TestResult {
+    let mut batch_queue = fixture(4, 10, 8_192)?;
+    let works = [
+        work(&batch_queue, "A", None)?,
+        work(&batch_queue, "B", None)?,
+        work(&batch_queue, "C", None)?,
+    ];
+    batch_queue.seed(&works)?;
+    let batch = batch_queue.claim(&batch_queue.sweep.clone(), 1, 20, 3, false)?;
 
-    let mut queue = fixture(4, 10, 8_192)?;
-    queue.seed(&[
-        work(&queue, "A", None)?,
-        work(&queue, "B", None)?,
-        work(&queue, "C", None)?,
-    ])?;
-    let batch = queue.claim(&queue.sweep.clone(), 1, 20, 3, false)?;
-    let returned: Vec<_> = batch
-        .iter()
-        .map(|lease| lease.scope().operation().as_str())
-        .collect();
-    assert_eq!(returned, ["A", "B", "C"]);
+    let mut single_queue = fixture(4, 10, 8_192)?;
+    let works = [
+        work(&single_queue, "A", None)?,
+        work(&single_queue, "B", None)?,
+        work(&single_queue, "C", None)?,
+    ];
+    single_queue.seed(&works)?;
+    let single_claims = (0..3)
+        .map(|_| claim_one(&mut single_queue, 1))
+        .collect::<Result<Vec<_>, _>>()?;
+    assert_eq!(
+        batch.iter().map(WorkLease::scope).collect::<Vec<_>>(),
+        single_claims
+            .iter()
+            .map(WorkLease::scope)
+            .collect::<Vec<_>>()
+    );
+    assert_eq!(
+        batch
+            .first()
+            .map(|lease| lease.scope().operation().as_str()),
+        Some("B")
+    );
     Ok(())
 }
 
@@ -467,14 +465,20 @@ fn ordinary_unobserved_regions_count_as_incomplete() -> TestResult {
 }
 
 #[test]
-fn cold_chain_precedes_hash_order_and_keeps_priority_on_expiry() -> TestResult {
+fn cold_chain_precedes_scope_order_in_a_claim_batch_and_after_expiry() -> TestResult {
     let mut queue = fixture(4, 10, 8_192)?;
-    let mut chain = work(&queue, "AA", None)?;
+    let mut chain = work(&queue, "Z", None)?;
     chain.prioritize_cold_start();
-    let ordinary = work(&queue, "Z", None)?;
-    queue.seed(&[ordinary.clone(), chain.clone()])?;
-    assert_eq!(claim_one(&mut queue, 1)?.scope(), chain.scope());
-    assert_eq!(claim_one(&mut queue, 21)?.scope(), chain.scope());
-    assert_eq!(claim_one(&mut queue, 22)?.scope(), ordinary.scope());
+    let ordinary = work(&queue, "AA", None)?;
+    let mut unavailable = work(&queue, "A", None)?;
+    unavailable.mark_region_unavailable();
+    unavailable.prioritize_cold_start();
+    queue.seed(&[ordinary.clone(), unavailable, chain.clone()])?;
+    for now in [1, 21] {
+        let batch = queue.claim(&queue.sweep.clone(), now, 20, 2, false)?;
+        assert_eq!(batch.len(), 2);
+        assert_eq!(batch.first().map(WorkLease::scope), Some(chain.scope()));
+        assert_eq!(batch.get(1).map(WorkLease::scope), Some(ordinary.scope()));
+    }
     Ok(())
 }

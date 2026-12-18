@@ -1,26 +1,40 @@
 #![forbid(unsafe_code)]
+#![cfg_attr(inventory_verus, feature(proc_macro_hygiene))]
 #![cfg_attr(kani, feature(ascii_char))]
+
+pub mod cloud;
+pub use cloud::*;
 
 pub mod evidence {
     pub mod e02;
     pub mod e04;
     pub mod e05;
+    pub mod edge;
     pub mod estate;
     pub mod fact;
     pub mod meter;
+    pub mod view;
 }
 pub mod finance {
     pub mod charge_category;
     pub mod commitment_charge;
+    pub mod commitment_utilization;
     pub mod cur2_adapter;
     pub mod cur_line;
+    pub mod discount_allocation;
     pub mod resource_identity;
+    pub mod usage_estimate;
+}
+pub mod history {
+    pub mod h01;
+    pub mod h03;
 }
 pub mod iac {
     pub mod cdk_assembly;
     pub mod cdk_declarations;
     pub mod cdk_ingest;
     pub mod cloudformation_coverage;
+    pub mod cloudformation_ingest;
     pub mod cloudformation_resources;
     pub mod cloudformation_stack;
     pub mod declared_config;
@@ -33,7 +47,11 @@ pub mod iac {
 }
 pub mod maps {
     pub mod budget;
+    pub mod data;
+    pub mod global;
     pub mod graph;
+    pub mod path;
+    pub mod path_report;
 }
 pub mod ops {
     pub mod calendar;
@@ -58,14 +76,38 @@ pub mod ops {
 }
 pub mod ownership {
     pub mod u01;
+    pub mod u02;
 }
 pub mod prices {
     pub mod p01;
+    pub mod p02;
+    pub mod p03;
+    pub mod quote;
+    pub mod rate;
+}
+pub mod query {
+    pub mod q01;
+    pub mod q02;
 }
 pub mod release {
     pub mod z01;
 }
 pub mod report {
+    pub mod action_plan;
+    pub mod branding;
+    pub mod csv;
+    pub mod evidence;
+    pub mod delivery {
+        pub mod bounds;
+        pub mod path;
+    }
+    pub mod filter;
+    pub mod filter_controls;
+    pub mod json;
+    pub mod parquet;
+    pub mod redaction;
+    pub mod sections;
+    pub mod share_manifest;
     pub mod template;
 }
 pub mod snapshot;

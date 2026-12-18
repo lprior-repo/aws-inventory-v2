@@ -193,12 +193,15 @@ async fn given_absent_feature_when_settled_then_durable_scope_completes_without_
 
 #[tokio::test]
 #[ignore = "requires INVENTORY_POSTGRES_URL and pinned AWS models"]
-async fn given_negative_lookup_when_settled_then_scope_is_unobserved_without_claiming_nxdomain()
+async fn given_confirmed_dns_absence_when_settled_then_scope_is_unobserved_without_claiming_nxdomain()
 -> TestResult {
     let (database, store, sweep, lease) = fixture().await?;
-    let error = SweepError::Api(inventory_engine::limiter::ApiError::EndpointAbsent);
+    let error = inventory_sdk_runtime::test_support::confirmed_dns_absence()
+        .await
+        .map_err(std::io::Error::other)?;
+    assert_eq!(error, inventory_engine::limiter::ApiError::EndpointAbsent);
 
-    let result = finish_error(&store, lease, error, None).await?;
+    let result = finish_error(&store, lease, SweepError::Api(error), None).await?;
 
     let reported = (result.outcomes.unobserved, result.outcomes.failed);
     let stored = store.sweep_summary(&sweep).await?;

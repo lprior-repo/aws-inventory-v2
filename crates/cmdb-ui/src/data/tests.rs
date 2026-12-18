@@ -186,7 +186,14 @@ fn empty_database_status_is_distinct_from_loading_and_error() {
     assert_eq!(data.status_line(), "Loading inventory…");
     data.set_loading(false);
     data.set_counts(Counts::default());
-    assert_eq!(data.status_line(), "No deployed resources");
+    assert_eq!(data.status_line(), "No deployed resources verified in this snapshot");
+    data.set_estate(
+        Estate { unclassified: 4, unreadable: 2, ..Estate::default() },
+        None,
+    );
+    assert_eq!(data.status_line(), "No deployed resources verified in this snapshot · 4 unknown · 2 unreadable");
+    data.set_estate(Estate { excluded: 3, ..Estate::default() }, None);
+    assert_eq!(data.status_line(), "No deployed resources verified in this snapshot · 3 excluded");
     data.set_error(Some("schema version 13".to_owned()));
     assert!(data.status_line().contains("schema version 13"));
 }
@@ -203,11 +210,16 @@ fn deployed_page(data: &mut Data, total: u64, loaded: usize) {
 }
 
 #[test]
-fn given_excluded_records_when_inventory_opens_then_status_counts_only_deployed_resources() {
+fn given_inventory_read_error_when_an_estate_is_retained_then_status_marks_its_counts_as_stale() {
     let mut data = Data::default();
     deployed_page(&mut data, 148, 148);
     data.set_estate(
         Estate {
+            nodes: std::sync::Arc::new(
+                (0..148)
+                    .map(|index| row("111111111111", "AWS::EC2::VPC", &format!("vpc-{index}")))
+                    .collect(),
+            ),
             excluded: 11_916,
             unclassified: 6,
             unreadable: 3,
@@ -215,9 +227,34 @@ fn given_excluded_records_when_inventory_opens_then_status_counts_only_deployed_
         },
         None,
     );
-    assert_eq!(data.status_line(), "148 deployed");
+    data.set_error(Some("connection lost".to_owned()));
+    assert_eq!(
+        data.status_line(),
+        "Database error · connection lost · Last loaded snapshot: 148 deployed · 11,916 excluded · 6 unknown · 3 unreadable"
+    );
+}
+
+#[test]
+fn given_excluded_records_when_inventory_opens_then_status_counts_only_deployed_resources() {
+    let mut data = Data::default();
+    deployed_page(&mut data, 148, 148);
+    data.set_estate(
+        Estate {
+            nodes: std::sync::Arc::new(
+                (0..148)
+                    .map(|index| row("111111111111", "AWS::EC2::VPC", &format!("vpc-{index}")))
+                    .collect(),
+            ),
+            excluded: 11_916,
+            unclassified: 6,
+            unreadable: 3,
+            ..Estate::default()
+        },
+        None,
+    );
+    assert_eq!(data.status_line(), "148 deployed · 11,916 excluded · 6 unknown · 3 unreadable");
     deployed_page(&mut data, 148, 100);
-    assert_eq!(data.status_line(), "148 deployed · 100 shown");
+    assert_eq!(data.status_line(), "148 deployed · 11,916 excluded · 6 unknown · 3 unreadable · 100 shown");
 }
 
 #[test]

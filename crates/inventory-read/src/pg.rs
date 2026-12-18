@@ -11,7 +11,8 @@ mod sweep_evidence;
 #[cfg(test)]
 mod tests;
 
-pub use scan::{ParentLink, RecordRef, Revision, SnapshotGeneration};
+pub use scan::{ParentLink, RecordRef, RecordVisitError, RecordVisitLimit, Revision, SnapshotGeneration};
+
 pub use sweep_evidence::{ScopedObservation, SweepMetadata};
 
 use crate::error::StoreError;
@@ -22,7 +23,10 @@ use inventory_core::record::{ContentHash, Record};
 use sqlx::postgres::{PgPoolOptions, PgRow};
 use sqlx::{PgPool, Postgres, Row, Transaction};
 use std::collections::BTreeMap;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Duration;
+
+static NEXT_READ_SNAPSHOT_ID: AtomicU64 = AtomicU64::new(1);
 
 pub struct Database {
     pool: PgPool,
@@ -31,6 +35,7 @@ pub struct Database {
 pub struct Snapshot {
     tx: Transaction<'static, Postgres>,
     tables: BTreeMap<String, SqlName>,
+    snapshot_id: u64,
 }
 
 impl Database {
@@ -110,9 +115,15 @@ impl Database {
     }
 
     pub async fn snapshot(&self) -> Result<Snapshot, StoreError> {
-        let mut snapshot = self.begin_read_snapshot().await?;
-        // A long-lived worker can outlive a database restore. Validate the
-        // schema inside each snapshot alongside the existing resources probe.
+        self.snapshot_configured(false).await
+    }
+
+    pub async fn snapshot_with_edge_lock(&self) -> Result<Snapshot, StoreError> {
+        self.snapshot_configured(true).await
+    }
+
+    async fn snapshot_configured(&self, lock_edges: bool) -> Result<Snapshot, StoreError> {
+        let mut snapshot = self.begin_read_snapshot(lock_edges).await?;
         let supported = sqlx::query_scalar::<_, bool>(
             "SELECT EXISTS(SELECT 1 FROM inventory.metadata
                            WHERE key='schema_version' AND value=$1),
@@ -127,14 +138,25 @@ impl Database {
         Ok(snapshot)
     }
 
-    async fn begin_read_snapshot(&self) -> Result<Snapshot, sqlx::Error> {
-        let tx = self
+    async fn begin_read_snapshot(&self, lock_edges: bool) -> Result<Snapshot, sqlx::Error> {
+        let mut tx = self
             .pool
             .begin_with("BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY")
             .await?;
+        if lock_edges {
+            sqlx::query("LOCK TABLE inventory.edges IN ACCESS SHARE MODE")
+                .execute(&mut *tx)
+                .await?;
+        }
+        let snapshot_id = NEXT_READ_SNAPSHOT_ID
+            .try_update(Ordering::Relaxed, Ordering::Relaxed, |id| {
+                id.checked_add(1).filter(|_| id != 0)
+            })
+            .map_err(|_| sqlx::Error::Protocol("read snapshot identifier exhausted".to_owned()))?;
         Ok(Snapshot {
             tx,
             tables: BTreeMap::new(),
+            snapshot_id,
         })
     }
 }
@@ -267,7 +289,7 @@ fn row_payload_bytes(key: &ResourceKey, name: Option<&str>, tags: &[ResourceTag]
 }
 
 fn decode_keyed_row(row: PgRow, detail: PgRow) -> Result<ResourceRow, StoreError> {
-    let record_bytes = usize::try_from(detail.try_get::<i32, _>("record_bytes")?)
+    let record_bytes = usize::try_from(detail.try_get::<i64, _>("record_bytes")?)
         .map_err(|_| StoreError::StoredRow)?;
     let (tags, tags_truncated, tag_observation) = row_tags(&row)?;
     let first_seen_ms: i64 = row.try_get("first_seen")?;

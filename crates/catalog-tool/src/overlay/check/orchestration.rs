@@ -22,8 +22,9 @@ pub(super) fn check(root: &Path, source: &Path) -> Result<CheckedOverlays, Check
     let values = read_model_values(source)?;
     let text = super::super::generate::selection::deny_text(root)?;
     let deny = DenyList::parse(&text)?;
-    let mut overlays = crate::overlay::compile_with_deny(root, source, &deny)
-        .map_err(|error| CheckError::Generation(error.to_string()))?;
+    let (values, mut overlays) =
+        super::super::generate::policies_with_values(root, source, &deny, values)
+            .map_err(|error| CheckError::Generation(error.to_string()))?;
     validate_policy_services(&overlays)?;
     overlays.retain(|overlay| values.contains_key(overlay.service()));
     let checked = check_model_policies(&values, &overlays, &deny)?;

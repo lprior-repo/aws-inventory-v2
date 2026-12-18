@@ -1,4 +1,4 @@
-use super::{Failure, output::Report, render, service};
+use super::{Failure, ModelValues, PoliciesWithValues, output::Report, render, service};
 use crate::{
     classes::DenyList,
     endpoints::{self, DerivedEndpoint, ServiceClass},
@@ -48,6 +48,14 @@ impl Generator {
         select: impl FnOnce(&BTreeMap<String, Value>) -> Result<BTreeSet<String>, Failure>,
     ) -> Result<Self, Failure> {
         let values = orchestration::read_model_values(source)?;
+        Self::from_values(source, values, select)
+    }
+
+    pub(super) fn from_values(
+        source: &Path,
+        values: ModelValues,
+        select: impl FnOnce(&ModelValues) -> Result<BTreeSet<String>, Failure>,
+    ) -> Result<Self, Failure> {
         let mut vocabulary = Vocabulary::default();
         for (service, value) in &values {
             vocabulary.record(&Model::parse(value, service)?)?;
@@ -103,15 +111,11 @@ impl Generator {
             .collect()
     }
 
-    pub(super) fn merge_compiled(
-        self,
-        deny: &DenyList<'_>,
-    ) -> Result<Vec<ServiceOverlay>, Failure> {
+    pub(super) fn merge_compiled(self, deny: &DenyList<'_>) -> Result<PoliciesWithValues, Failure> {
         let generated = self.compile(deny)?;
-        Ok(crate::overlay::merge::merge(
-            self.reviewed.into_values().collect(),
-            generated,
-        )?)
+        let policies =
+            crate::overlay::merge::merge(self.reviewed.into_values().collect(), generated)?;
+        Ok((self.values, policies))
     }
 
     fn service(

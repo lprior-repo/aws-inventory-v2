@@ -11,9 +11,261 @@ use inventory_assessment::snapshot::{
     s02::{MAX_SWEEP_CODEC_BYTES, SweepCodecError, SweepSnapshot},
     s03::ObservationHistory,
     s07::{FrameValidationError, ValidatedSnapshot, read_section},
+    s11::{EdgeFrame, FrameError},
+    s15::{
+        ExpectedChildPlan, MAX_PAGE_RETRIES, PageProgress, SessionStatus, SnapshotCheckpoint,
+        SnapshotCheckpointCodecError, SnapshotError, SnapshotSession, SourceObservationKey,
+        SourcePage,
+    },
 };
+use inventory_core::inventory::{AccountId, Kind, Observation, Region, ResourceId, ResourceKey};
+use inventory_core::record::{Exclusions, FieldId, Key, Record, Value};
 use libfuzzer_sys::fuzz_target;
 use sha2::{Digest, Sha256};
+
+fn exercise_edge_frame(data: &[u8]) {
+    let Ok(frame) = EdgeFrame::decode(data) else {
+        return;
+    };
+    match frame.encode_to_vec() {
+        Ok(encoded) => assert_eq!(EdgeFrame::decode(&encoded), Ok(frame)),
+        Err(FrameError::Allocation) => {}
+        Err(error) => panic!("decoded edge frame could not be encoded: {error}"),
+    }
+}
+
+fn s15_source() -> Option<SourceObservationKey> {
+    let resource = ResourceKey {
+        account: AccountId::parse("123456789012").ok()?,
+        region: Region::parse("us-east-1").ok()?,
+        kind: Kind::parse("AWS::S3::Bucket").ok()?,
+        id: ResourceId::parse("snapshot-fuzz-source").ok()?,
+    };
+    let record = Record::encode(&Value::Map(std::collections::BTreeMap::from([(
+        Key::Field(FieldId::new(1).ok()?),
+        Value::Int(1),
+    )])))
+    .ok()?;
+    let observation = Observation::new(resource, record, &Exclusions::none(), None).ok()?;
+    Some(SourceObservationKey::from_observation(&observation))
+}
+
+fn s15_roundtrip(
+    session: &SnapshotSession,
+    source: &SourceObservationKey,
+    selector: usize,
+) -> Option<SnapshotSession> {
+    let checkpoint = session.checkpoint().ok()?;
+    let bytes = checkpoint.to_bytes().ok()?;
+    s15_checkpoint_codec(&bytes, selector);
+    let digest = Sha256::digest(&bytes).into();
+    let decoded = SnapshotCheckpoint::decode(&bytes, &digest).ok()?;
+    assert_eq!(decoded.to_bytes().as_deref(), Ok(bytes.as_slice()));
+    let restored =
+        SnapshotSession::restore(&decoded, source, ExpectedChildPlan::Complete(&[])).ok()?;
+    assert_eq!(restored.accepted_pages(), session.accepted_pages());
+    assert_eq!(restored.retries_remaining(), session.retries_remaining());
+    assert_eq!(restored.status(), session.status());
+    Some(restored)
+}
+
+fn s15_cursor() -> Option<(Vec<u8>, [u8; 32])> {
+    let request = Record::encode(&Value::Map(std::collections::BTreeMap::from([(
+        Key::Field(FieldId::new(1).ok()?),
+        Value::Text("next".to_owned()),
+    )])))
+    .ok()?;
+    let digest = *request.content_hash(&Exclusions::none()).ok()?.as_bytes();
+    let cursor = Record::encode(&Value::Map(std::collections::BTreeMap::from([
+        (Key::Field(FieldId::new(65_530).ok()?), Value::Int(1)),
+        (
+            Key::Field(FieldId::new(65_532).ok()?),
+            Value::Bytes(request.into_bytes()),
+        ),
+        (Key::Field(FieldId::new(65_533).ok()?), Value::Bool(false)),
+    ])))
+    .ok()?
+    .into_bytes();
+    Some((cursor, digest))
+}
+
+fn s15_checkpoint_codec(data: &[u8], selector: usize) {
+    let expected_digest = Sha256::digest(data).into();
+    let decoded = SnapshotCheckpoint::decode(data, &expected_digest);
+    if let Ok(checkpoint) = decoded {
+        assert_eq!(checkpoint.to_bytes().as_deref(), Ok(data));
+        if let Some(truncated) = data.get(..data.len().saturating_sub(1)) {
+            let truncated_digest = Sha256::digest(truncated).into();
+            assert_eq!(
+                SnapshotCheckpoint::decode(truncated, &truncated_digest).err(),
+                Some(SnapshotCheckpointCodecError::InvalidCheckpoint)
+            );
+        }
+    }
+    let mut wrong_digest = expected_digest;
+    if let Some(first) = wrong_digest.first_mut() {
+        *first ^= 1;
+    }
+    assert_eq!(
+        SnapshotCheckpoint::decode(data, &wrong_digest).err(),
+        Some(SnapshotCheckpointCodecError::DigestMismatch)
+    );
+    if let Some((&_, _)) = data.split_first() {
+        let mut tampered = data.to_vec();
+        let index = selector % tampered.len();
+        if let Some(byte) = tampered.get_mut(index) {
+            *byte ^= 1;
+        }
+        let tampered_digest = Sha256::digest(&tampered).into();
+        if let Ok(checkpoint) = SnapshotCheckpoint::decode(&tampered, &tampered_digest) {
+            assert_eq!(checkpoint.to_bytes().as_deref(), Ok(tampered.as_slice()));
+        }
+    }
+}
+
+fn exercise_s15_codec(data: &[u8]) {
+    if data.len() <= 16_384 {
+        let selector = data.first().map_or(0, |value| usize::from(*value));
+        s15_checkpoint_codec(data, selector);
+    }
+}
+
+fn exercise_s15_continuation(data: &[u8]) {
+    let Some(source) = s15_source() else {
+        return;
+    };
+    let Some((cursor, digest)) = s15_cursor() else {
+        return;
+    };
+    let Ok(mut session) = SnapshotSession::new(source.clone(), ExpectedChildPlan::Complete(&[]))
+    else {
+        return;
+    };
+    assert_eq!(
+        session.accept_page(SourcePage {
+            source: &source,
+            cursor: None,
+            continuation_digest: None,
+            next_cursor: Some(&cursor),
+            next_continuation_digest: Some(digest),
+            children: &[],
+            evidence_verified: true,
+            done: false,
+        }),
+        Ok(PageProgress::Advanced { accepted_pages: 1 })
+    );
+    let selector = data.first().map_or(0, |value| usize::from(*value));
+    let Some(mut restored) = s15_roundtrip(&session, &source, selector) else {
+        return;
+    };
+    assert_eq!(
+        restored.accept_page(SourcePage {
+            source: &source,
+            cursor: Some(&cursor),
+            continuation_digest: Some(digest),
+            next_cursor: None,
+            next_continuation_digest: None,
+            children: &[],
+            evidence_verified: true,
+            done: true,
+        }),
+        Ok(PageProgress::Complete { accepted_pages: 2 })
+    );
+    assert_eq!(restored.status(), SessionStatus::Complete);
+    assert!(s15_roundtrip(&restored, &source, selector).is_some());
+}
+
+fn s15_reject_unverified(session: &mut SnapshotSession, source: &SourceObservationKey) -> bool {
+    let Some(retries_remaining) = session.retries_remaining().checked_sub(1) else {
+        return false;
+    };
+    assert_eq!(
+        session.accept_page(SourcePage {
+            source,
+            cursor: None,
+            continuation_digest: None,
+            next_cursor: None,
+            next_continuation_digest: None,
+            children: &[],
+            evidence_verified: false,
+            done: true,
+        }),
+        Ok(PageProgress::Retry { retries_remaining })
+    );
+    true
+}
+
+fn s15_retry_exhaustion(
+    session: &mut SnapshotSession,
+    source: &SourceObservationKey,
+    selector: usize,
+) {
+    assert_eq!(
+        session.accept_page(SourcePage {
+            source,
+            cursor: None,
+            continuation_digest: None,
+            next_cursor: None,
+            next_continuation_digest: None,
+            children: &[],
+            evidence_verified: false,
+            done: true,
+        }),
+        Err(SnapshotError::RetryExhausted)
+    );
+    assert_eq!(session.status(), SessionStatus::Incomplete);
+    let Some(mut restored) = s15_roundtrip(session, source, selector) else {
+        return;
+    };
+    assert_eq!(
+        restored.accept_page(SourcePage {
+            source,
+            cursor: None,
+            continuation_digest: None,
+            next_cursor: None,
+            next_continuation_digest: None,
+            children: &[],
+            evidence_verified: false,
+            done: true,
+        }),
+        Err(SnapshotError::Blocked)
+    );
+}
+
+fn exercise_s15_retries(data: &[u8]) {
+    let Some(source) = s15_source() else {
+        return;
+    };
+    let Some(mut session) =
+        SnapshotSession::new(source.clone(), ExpectedChildPlan::Complete(&[])).ok()
+    else {
+        return;
+    };
+    let retry_count = match data.first() {
+        Some(selector) => usize::from(*selector) % (usize::from(MAX_PAGE_RETRIES) + 1),
+        None => 0,
+    };
+    for _ in 0..retry_count {
+        if !s15_reject_unverified(&mut session, &source) {
+            return;
+        }
+        let selector = data.first().map_or(0, |value| usize::from(*value));
+        let Some(restored) = s15_roundtrip(&session, &source, selector) else {
+            return;
+        };
+        session = restored;
+    }
+    if session.retries_remaining() == 0 {
+        let selector = data.first().map_or(0, |value| usize::from(*value));
+        s15_retry_exhaustion(&mut session, &source, selector);
+    }
+}
+
+fn exercise_s15_checkpoint(data: &[u8]) {
+    exercise_s15_codec(data);
+    exercise_s15_continuation(data);
+    exercise_s15_retries(data);
+}
 
 fn identity_payload(input: &[u8]) -> Vec<u8> {
     let digest: [u8; 32] = Sha256::digest(input).into();
@@ -123,9 +375,11 @@ fn typed_snapshot(input: &[u8], identity_partition: u8) -> (Vec<u8>, usize) {
             digest: Sha256::digest(&sweep).into(),
         },
     ];
-    let directory = SectionDirectory::build(REQUIRED, frames, file_length)
-        .expect("bounded typed directory");
-    let encoded = directory.encode().expect("bounded typed directory encoding");
+    let directory =
+        SectionDirectory::build(REQUIRED, frames, file_length).expect("bounded typed directory");
+    let encoded = directory
+        .encode()
+        .expect("bounded typed directory encoding");
     assert!(u64::try_from(encoded.len()).is_ok_and(|length| length <= OFFSET));
     let mut stream = vec![0; usize::try_from(file_length).expect("bounded typed stream")];
     stream
@@ -273,8 +527,8 @@ fn exercise_reader(input: &[u8]) {
         let header = stream
             .get(..directory_length)
             .expect("directory fits stream");
-        let directory = SectionDirectory::decode(header, file_length)
-            .expect("sealed directory decodes");
+        let directory =
+            SectionDirectory::decode(header, file_length).expect("sealed directory decodes");
         let snapshot = ValidatedSnapshot::validate(&directory, &stream)
             .expect("complete sealed snapshot is admitted");
         assert_eq!(snapshot.section(SectionKind::Identity), Some(accepted));
@@ -380,6 +634,7 @@ fn directory(input: &[u8]) {
 
 fuzz_target!(|data: &[u8]| {
     authority::exercise(data);
+    exercise_s15_checkpoint(data);
     if data.len() > MAX_SWEEP_CODEC_BYTES {
         assert_eq!(SweepSnapshot::decode(data), Err(SweepCodecError::Bytes));
         return;
@@ -398,6 +653,7 @@ fuzz_target!(|data: &[u8]| {
     if data.len() > 16_384 {
         return;
     }
+    exercise_edge_frame(data);
     exercise_typed_admission(data);
     exercise_identity_head_mutations(data);
     exercise_reader(data);

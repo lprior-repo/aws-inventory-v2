@@ -37,7 +37,7 @@ impl SectionKind {
         }
     }
 
-    pub(super) const fn byte(self) -> u8 {
+    pub(crate) const fn byte(self) -> u8 {
         match self {
             Self::Identity => 0,
             Self::Sweep => 1,

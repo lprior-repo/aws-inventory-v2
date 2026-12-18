@@ -64,6 +64,8 @@ mod deadline;
 mod demand;
 mod dial;
 mod dns;
+#[cfg(feature = "test-dns-confirmation")]
+pub(crate) use dns::confirmed_absent_api_error;
 mod socket;
 mod wire;
 type HyperTcpConnector = hyper_util::client::legacy::connect::HttpConnector<

@@ -1,6 +1,7 @@
 use super::*;
 use crate::consumer_fixture::{self, Compiled};
-use inventory_core::record::Exclusions;
+use inventory_core::{inventory::DiscoveryContext, record::Exclusions};
+use std::collections::BTreeSet;
 
 type Checked<T> = Result<T, Box<dyn std::error::Error>>;
 const FUNCTION: &str = "arn:aws:lambda:us-east-1:123456789012:function:example";
@@ -23,7 +24,7 @@ fn key(kind: &str, arn: &str) -> Checked<ResourceKey> {
 }
 
 fn row(compiled: &Compiled, arn: &str) -> Checked<Record> {
-    let id = |name| {
+    let id = |name: &str| {
         compiled
             .fields
             .id(name)
@@ -150,6 +151,265 @@ async fn commit_listing(
     Ok(())
 }
 
+fn bulk_page_response(
+    compiled: &Compiled,
+    arns: &[&str],
+    next_marker: Option<&str>,
+) -> Checked<Record> {
+    let field = |name: &str| -> Checked<u32> {
+        compiled
+            .fields
+            .id(name)
+            .map(|field| field.value())
+            .ok_or_else(|| format!("missing Lambda field {name}").into())
+    };
+    let functions = arns
+        .iter()
+        .map(|arn| Ok(ValueRef::Map(row(compiled, arn)?.root()).to_value()?))
+        .collect::<Checked<Vec<_>>>()?;
+    let mut fields = vec![(field("Functions")?, Value::List(functions))];
+    if let Some(marker) = next_marker {
+        fields.push((field("NextMarker")?, Value::Text(marker.to_owned())));
+    }
+    Ok(typed_record(fields)?)
+}
+
+async fn assemble_bulk_page(
+    catalog: &RuntimeCatalog<'_>,
+    plan: &CallablePlan<'_>,
+    lease: &WorkLease,
+    response: Record,
+) -> Checked<crate::execution::page::PageParts> {
+    let account = lease.scope().account().clone();
+    let home = RegionId::parse("us-east-1")?;
+    let executor = inventory_engine::limiter::ApiExecutor::new(Default::default())?;
+    let consumers = crate::execution::page::consumer_index::ConsumerIndex::build(catalog)?;
+    let context = crate::execution::page::assembly::Context {
+        catalog,
+        account: &account,
+        home: &home,
+        executor: &executor,
+        consumers: &consumers,
+        max_pages: 10,
+    };
+    let request = crate::execution::page::PageRequest {
+        record: actual_request(plan, lease)?,
+        region: home.clone(),
+    };
+    let ancestry = DiscoveryContext::empty();
+    Ok(crate::execution::page::assembly::prepare(
+        &context,
+        lease,
+        plan,
+        crate::execution::page::cursor::Cursor::decode(lease.token())?,
+        crate::call::DecodedResponse {
+            record: response,
+            headers: http::HeaderMap::new(),
+            http_version: None,
+        },
+        &request,
+        &ancestry,
+    )
+    .await?)
+}
+
+fn assert_bulk_parts(parts: &crate::execution::page::PageParts, versions: &[String]) {
+    let actual = parts
+        .observations
+        .iter()
+        .map(|observation| {
+            (
+                observation.key().kind.as_str().to_owned(),
+                observation.key().id.as_str().to_owned(),
+            )
+        })
+        .collect::<BTreeSet<_>>();
+    let mut expected = BTreeSet::from([("AWS::Lambda::Function".to_owned(), FUNCTION.to_owned())]);
+    expected.extend(
+        versions
+            .iter()
+            .map(|arn| ("AWS::Lambda::Version".to_owned(), arn.clone())),
+    );
+    assert_eq!(actual, expected, "assembled Lambda resource identities");
+    let actual = parts
+        .references
+        .iter()
+        .map(|reference| {
+            (
+                reference.from.id.as_str().to_owned(),
+                reference.relation.as_str().to_owned(),
+                reference.target.kind().as_str().to_owned(),
+                reference.target.value().as_str().to_owned(),
+            )
+        })
+        .collect::<BTreeSet<_>>();
+    let expected = versions
+        .iter()
+        .map(|arn| {
+            (
+                arn.clone(),
+                "VERSION_OF".to_owned(),
+                "AWS::Lambda::Function".to_owned(),
+                "example".to_owned(),
+            )
+        })
+        .collect::<BTreeSet<_>>();
+    assert_eq!(actual, expected, "assembled Lambda VERSION_OF references");
+}
+
+async fn commit_bulk_page(
+    store: &PgStore,
+    lease: WorkLease,
+    parts: crate::execution::page::PageParts,
+    time: i64,
+) -> TestResult {
+    let next = parts.next;
+    let done = next.is_none();
+    let (next_token, continuation_digest) = next.map_or((None, None), |advance| {
+        (
+            Some(advance.cursor.into_bytes()),
+            advance.continuation_digest,
+        )
+    });
+    store
+        .commit_page(PageCommit {
+            lease,
+            observations: parts.observations,
+            unresolved: parts.references,
+            edges: Vec::new(),
+            tags: parts.tags,
+            children: parts.children,
+            next_token,
+            continuation_digest,
+            done,
+            observed_at_ms: time,
+        })
+        .await?;
+    Ok(())
+}
+
+async fn register_bulk_root(
+    store: &PgStore,
+    plan: &CallablePlan<'_>,
+    account: &AccountId,
+    home: &RegionId,
+    sweep: &SweepId,
+) -> TestResult {
+    let mut roots = Vec::new();
+    crate::execution::draining::append_plan_work(
+        account,
+        home,
+        sweep,
+        plan,
+        &[Region::Regional(home.clone())],
+        &mut roots,
+    )?;
+    let [root] = roots.as_mut_slice() else {
+        return Err("ListFunctions did not register one root scope".into());
+    };
+    crate::execution::lambda::bind_all(root, crate::execution::lambda::version_field(plan)?)?;
+    store.seed_works(&roots).await?;
+    Ok(())
+}
+
+async fn apply_bulk_page(
+    store: &PgStore,
+    catalog: &RuntimeCatalog<'_>,
+    plan: &CallablePlan<'_>,
+    compiled: &Compiled,
+    sweep: &SweepId,
+    claim_time: i64,
+    arns: &[&str],
+    marker: Option<&str>,
+    expected_versions: &[String],
+) -> TestResult {
+    let lease = store
+        .claim(sweep, claim_time, 100_000)
+        .await?
+        .ok_or("Lambda listing page lease absent")?;
+    let response = bulk_page_response(compiled, arns, marker)?;
+    let parts = assemble_bulk_page(catalog, plan, &lease, response).await?;
+    assert_bulk_parts(&parts, expected_versions);
+    if parts.next.is_some() != marker.is_some() {
+        return Err("assembled Lambda continuation disagrees with page marker".into());
+    }
+    let observed_at = claim_time
+        .checked_add(1)
+        .ok_or("Lambda observation time overflow")?;
+    commit_bulk_page(store, lease, parts, observed_at).await
+}
+
+async fn assert_bulk_edges(
+    store: &PgStore,
+    first_versions: &[String],
+    second_versions: &[String],
+) -> TestResult {
+    let function = key("AWS::Lambda::Function", FUNCTION)?;
+    for arn in first_versions.iter().chain(second_versions) {
+        let version = key("AWS::Lambda::Version", arn)?;
+        let projection = crate::test_store::projection_edges_for(store, &version, None, 10).await?;
+        let [edge] = projection.edges.as_slice() else {
+            return Err(format!("expected one assembled VERSION_OF edge for {arn}").into());
+        };
+        assert_eq!(edge.from, version);
+        assert_eq!(edge.to, function);
+        assert_eq!(edge.relation.as_str(), "VERSION_OF");
+    }
+    Ok(())
+}
+
+#[tokio::test]
+#[ignore = "requires INVENTORY_POSTGRES_URL"]
+async fn bulk_registration_assembles_unqualified_parent_and_qualified_versions_across_pages()
+-> TestResult {
+    let compiled = compiled()?;
+    let catalog = RuntimeCatalog::from_bytes(&compiled.bytes)?;
+    let plan = catalog
+        .lookup("lambda", "ListFunctions")
+        .ok_or("ListFunctions plan absent")?;
+    let registry = SchemaRegistry::new(&compiled.bytes, catalog.schemas().to_vec())?;
+    let (database, store) = crate::test_store::create(registry).await?;
+    let account = AccountId::parse("123456789012")?;
+    let home = RegionId::parse("us-east-1")?;
+    let sweep = SweepId::new("lambda-bulk-pages".to_owned())?;
+    register_bulk_root(&store, plan, &account, &home, &sweep).await?;
+    let first_versions = [format!("{FUNCTION}:$LATEST"), format!("{FUNCTION}:7")];
+    apply_bulk_page(
+        &store,
+        &catalog,
+        plan,
+        &compiled,
+        &sweep,
+        1000,
+        &[
+            "arn:aws:lambda:us-east-1:123456789012:function:example:$LATEST",
+            "arn:aws:lambda:us-east-1:123456789012:function:example:7",
+        ],
+        Some("page-two"),
+        &first_versions,
+    )
+    .await?;
+    let second_versions = [format!("{FUNCTION}:$LATEST"), format!("{FUNCTION}:8")];
+    apply_bulk_page(
+        &store,
+        &catalog,
+        plan,
+        &compiled,
+        &sweep,
+        1002,
+        &[
+            "arn:aws:lambda:us-east-1:123456789012:function:example:$LATEST",
+            "arn:aws:lambda:us-east-1:123456789012:function:example:8",
+        ],
+        None,
+        &second_versions,
+    )
+    .await?;
+    assert_bulk_edges(&store, &first_versions, &second_versions).await?;
+    store.close().await;
+    database.finish().await?;
+    Ok(())
+}
 #[tokio::test]
 #[ignore = "requires INVENTORY_POSTGRES_URL"]
 async fn bulk_version_resolves_to_its_unqualified_parent_in_postgres() -> TestResult {

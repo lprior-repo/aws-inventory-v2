@@ -41,9 +41,22 @@ pub fn scope_line(scope: Option<&str>) -> String {
 pub fn service_chips(window: &[ServiceEntry]) -> Vec<ServiceChip> {
     window
         .iter()
-        .map(|service| ServiceChip {
-            text: format!("{} · {}", service.name, service.count),
-            color: service.color,
+        .map(|service| {
+            let mut text = if service.count > 0 {
+                format!("{} · {}", service.name, service.count)
+            } else {
+                service.name.clone()
+            };
+            if service.excluded > 0 {
+                text.push_str(&format!(" · {} excluded", service.excluded));
+            }
+            if service.unknown > 0 {
+                text.push_str(&format!(" · {} unknown", service.unknown));
+            }
+            if service.unreadable > 0 {
+                text.push_str(&format!(" · {} unreadable", service.unreadable));
+            }
+            ServiceChip { text, color: service.color }
         })
         .collect()
 }
@@ -86,6 +99,10 @@ mod tests {
         ServiceEntry {
             name: name.to_owned(),
             count,
+            excluded: 0,
+            unknown: 0,
+            unreadable: 0,
+            explanations: Vec::new(),
             color: 0x6f9fd8,
         }
     }
@@ -134,6 +151,13 @@ mod tests {
             chips.last().map(|chip| chip.text.as_str()),
             Some("Svc11 · 189")
         );
+    }
+
+    #[test]
+    fn given_excluded_only_service_when_chips_are_listed_then_the_excluded_count_remains_visible() {
+        let mut service = service("S3", 0);
+        service.excluded = 7;
+        assert_eq!(service_chips(&[service]).first().map(|chip| chip.text.as_str()), Some("S3 · 7 excluded"));
     }
 
     #[test]

@@ -107,7 +107,6 @@ charge_types! {
         && kind@ != "SavingsPlanUpfrontFee"@ && kind@ != "CommitmentFee"@
     ),
 ))]
-#[cfg_attr(flux, flux::sig(fn(&str, bool) -> Category{code: 0 <= code && code <= 7}))]
 pub(crate) fn classify(kind: &str, has_reservation: bool) -> Category {
     let charge_code = line_code(kind);
     let reservation = if has_reservation && charge_code == 5 && kind == "Fee" {

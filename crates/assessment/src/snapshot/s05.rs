@@ -2,7 +2,7 @@
 use super::s01::{SectionCodec, SectionFrame};
 use super::{
     s01::{MAX_SECTION_BYTES, SectionDirectory, SectionKind},
-    s06::{MAX_RESOURCE_COUNT, RecordOutcome},
+    s06::{AuthoritySnapshot, MAX_RESOURCE_COUNT, RecordOutcome},
 };
 use inventory_core::catalog::runtime::RelationTargetMode;
 use inventory_core::inventory::{
@@ -209,6 +209,7 @@ impl<'a> EndpointEvidence<'a> {
 pub struct EndpointEvidenceSet<'a> {
     entries: &'a [EndpointEvidence<'a>],
     authority: [[u8; 32]; 2],
+    native_authority: Option<AuthoritySnapshot<'a>>,
     retired: records::CensusMembers,
     grants: Option<records::GrantIndex<'a>>,
 }
@@ -220,6 +221,21 @@ impl<'a> EndpointEvidenceSet<'a> {
         file: &'a [u8],
     ) -> Result<Self, CodecError> {
         records::verify_census(entries, authoritative_directory, file, None)
+    }
+
+    pub(crate) fn native_member_index(&self, endpoint: Endpoint<'_>) -> Option<u32> {
+        records::native_member_index(self, endpoint)
+    }
+
+    pub(crate) fn native_authority(&self) -> Option<&AuthoritySnapshot<'a>> {
+        self.native_authority.as_ref()
+    }
+
+    pub fn live_observation(&self, key: &ResourceKey) -> Option<&'a Observation> {
+        let endpoint = Endpoint::from_key(key);
+        let index = self.entries.binary_search_by(|entry| entry.endpoint().cmp(&endpoint)).ok()?;
+        self.retired.is_live(index).then_some(())?;
+        self.entries.get(index).map(|entry| entry.observation)
     }
 
     pub fn encode_records<W: Write>(

@@ -235,10 +235,9 @@ const CLEARED_ENVIRONMENT: [&str; 2] = [
 const RECORDED_ENVIRONMENT: [(&str, &str); 1] =
     [("postgres_copy_min_rows", "INVENTORY_POSTGRES_COPY_MIN_ROWS")];
 
-// The account budget must include every enabled region. Ordinary emulator runs
-// stay in the fixture region to keep their workload deterministic.
+// Keep ordinary diagnostics deterministic; strict acceptance covers all enabled regions.
 pub(crate) fn region_filter(args: &SweepArgs) -> Option<&'static str> {
-    args.require_under_ms.is_none().then_some("us-east-1")
+    (args.require_under_ms.is_none() && !args.performance_gate).then_some("us-east-1")
 }
 
 pub(crate) fn apply_collector_options(command: &mut tokio::process::Command, args: &SweepArgs) {
@@ -424,20 +423,51 @@ mod tests {
     }
 
     #[test]
-    fn budget_runs_discover_all_enabled_regions_while_ordinary_runs_keep_fixture_region()
+    fn strict_runs_discover_all_enabled_regions_and_diagnostics_keep_fixture_region()
     -> Result<(), String> {
-        for (extra, expected) in [
-            (&["--require-under-ms", "12000"][..], &[][..]),
-            (&[][..], &["--region", "us-east-1"][..]),
+        let ordinary = parse(
+            &mut ["--collector", "c", "--profile", "full"]
+                .map(String::from)
+                .into_iter(),
+        )?;
+        let budget = parse(
+            &mut [
+                "--collector",
+                "c",
+                "--profile",
+                "full",
+                "--require-under-ms",
+                "12000",
+            ]
+            .map(String::from)
+            .into_iter(),
+        )?;
+        let performance = parse(
+            &mut [
+                "--collector",
+                "c",
+                "--profile",
+                "full",
+                "--proxy",
+                "rps=3000,latency_ms=0",
+                "--gate",
+                "performance",
+            ]
+            .map(String::from)
+            .into_iter(),
+        )?;
+        assert!(performance.performance_gate);
+        assert_eq!(region_filter(&ordinary), Some("us-east-1"));
+        assert_eq!(region_filter(&budget), None);
+        assert_eq!(region_filter(&performance), None);
+
+        for (args, expected) in [
+            (&ordinary, &["--region", "us-east-1"][..]),
+            (&budget, &[][..]),
+            (&performance, &[][..]),
         ] {
-            let args = parse(
-                &mut ["--collector", "c", "--profile", "full"]
-                    .into_iter()
-                    .chain(extra.iter().copied())
-                    .map(String::from),
-            )?;
             let mut command = tokio::process::Command::new("c");
-            apply_collector_options(&mut command, &args);
+            apply_collector_options(&mut command, args);
             assert_eq!(command.as_std().get_args().collect::<Vec<_>>(), expected);
         }
         Ok(())

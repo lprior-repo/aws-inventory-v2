@@ -5,6 +5,9 @@ mod decision;
 #[path = "graph/proofs.rs"]
 mod proofs;
 
+use crate::evidence::edge::{
+    EdgeIndex, EdgeIndexError, NeighborhoodAssessment, ScopeEvidence,
+};
 use crate::evidence::fact::{Finding, ObservationKey};
 use crate::snapshot::s05::{ReferenceOutcome, Resolution, ResolutionStatus};
 use inventory_core::inventory::ResourceKey;
@@ -45,6 +48,8 @@ pub enum GraphError {
     EvidenceLimitExceeded { actual: usize, limit: usize },
     #[error("graph allocation failed")]
     Allocation,
+    #[error("edge neighborhood assessment failed: {0}")]
+    Neighborhood(#[from] EdgeIndexError),
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -77,6 +82,44 @@ impl<'a> GraphPublication<'a> {
     }
 }
 
+
+pub struct NeighborhoodAssessmentIndex<'graph, 'data, 'scope> {
+    graph: &'graph CanonicalGraph<'data>,
+    index: EdgeIndex<'data, 'data, 'scope>,
+}
+
+impl<'graph, 'data, 'scope>
+    NeighborhoodAssessmentIndex<'graph, 'data, 'scope>
+{
+    pub fn assess(
+        &self,
+        endpoint: crate::snapshot::s05::Endpoint<'data>,
+    ) -> Result<NeighborhoodAssessment<'_, 'data, 'data, 'scope>, GraphError> {
+        if !contains_endpoint_sorted(self.graph.nodes(), endpoint) {
+            return Err(GraphError::InvalidEndpoint);
+        }
+        Ok(self.index.assess(endpoint))
+    }
+}
+
+impl<'a> CanonicalGraph<'a> {
+    pub fn neighborhood_index<'graph, 'scope>(
+        &'graph self,
+        scopes: &'scope [ScopeEvidence<'scope, 'a>],
+    ) -> Result<NeighborhoodAssessmentIndex<'graph, 'a, 'scope>, GraphError> {
+        for scope in scopes {
+            if !contains_endpoint_sorted(self.nodes(), scope.target()) {
+                return Err(GraphError::InvalidEndpoint);
+            }
+        }
+        let index = EdgeIndex::build_from_borrowed_outcomes(self.edges().iter().copied(), scopes)?;
+        Ok(NeighborhoodAssessmentIndex {
+            graph: self,
+            index,
+        })
+    }
+}
+
 impl<'a> CanonicalGraph<'a> {
     pub fn from_snapshot(input: &SnapshotEvidence<'a>) -> Result<Self, GraphError> {
         if !decision::coverage_admitted(input.coverage) {
@@ -91,7 +134,7 @@ impl<'a> CanonicalGraph<'a> {
             }
             decision::NodeAdmissionError::OutOfOrder => GraphError::NodeOrderInvariant,
         })?;
-        validate_edge_membership(nodes.as_slice(), input.edges)?;
+        validate_edge_membership(nodes.as_slice(), input.edges, input.coverage)?;
         let mut edges = decision::collect_borrowed(input.edges, reserve_refs(input.edges.len())?);
         edges.sort_unstable_by(edge_order);
         let mut evidence =
@@ -166,6 +209,7 @@ fn reserve_refs<'a, T>(capacity: usize) -> Result<Vec<&'a T>, GraphError> {
 fn validate_edge_membership(
     nodes: &[&ResourceKey],
     edges: &[ReferenceOutcome<'_>],
+    coverage: SnapshotCoverage,
 ) -> Result<(), GraphError> {
     let mut targets = Ok(());
     for edge in edges {
@@ -175,6 +219,8 @@ fn validate_edge_membership(
         if targets.is_ok()
             && let Resolution::Resolved(target) = edge.claimed_resolution()
             && !contains_endpoint_sorted(nodes, *target)
+            && (edge.resolution() == ResolutionStatus::VerifiedResolved
+                || matches!(coverage, SnapshotCoverage::Complete))
         {
             targets = Err(GraphError::ResolvedTargetMissing);
         }

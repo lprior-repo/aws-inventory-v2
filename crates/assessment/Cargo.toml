@@ -11,12 +11,14 @@ inventory-core.workspace = true
 inventory-deployment.workspace = true
 inventory-engine.workspace = true
 inventory-fleet-core.workspace = true
+blake3.workspace = true
 inventory-read.workspace = true
 minicbor.workspace = true
 num-bigint = "0.5.1"
 num-integer = "0.1.47"
+parquet = { version = "=60.2.0", default-features = false, features = ["snap"] }
 serde.workspace = true
-serde_json.workspace = true
+serde_json = { workspace = true, features = ["raw_value"] }
 sha2.workspace = true
 tempfile = "3.27.0"
 thiserror.workspace = true

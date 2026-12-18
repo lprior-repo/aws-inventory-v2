@@ -62,7 +62,10 @@ async fn overlapping_callers_share_confirmation_and_get_all_recovered_addresses(
 }
 
 #[tokio::test]
-async fn second_result_decides_absence_and_no_third_lookup_is_started() -> TestResult {
+async fn second_result_uses_dispatch_mapping_and_transient_failures_recover() -> TestResult {
+    use aws_smithy_runtime_api::client::dns::ResolveDnsError;
+    use inventory_engine::limiter::ApiError;
+
     for (message, absent) in [
         (NEGATIVE, true),
         ("temporary failure in name resolution", false),
@@ -72,35 +75,50 @@ async fn second_result_decides_absence_and_no_third_lookup_is_started() -> TestR
             inner: inner.clone(),
             second_error: Some(message),
         });
-        inner.release.add_permits(3);
+        inner.release.add_permits(2);
         let error = timeout(DEADLINE, resolver.call("service.example.test".parse()?))
             .await?
             .err()
             .ok_or("missing second DNS failure")?;
-        check(error.to_string(), message)?;
-        check(crate::error::is_name_resolution_error(&error), absent)?;
         check(inner.calls(), 2)?;
+        let mapped =
+            crate::error::SdkServiceError::dispatch_failure(Box::new(ResolveDnsError::new(error)));
+        if absent {
+            check(mapped.kind, crate::error::SdkErrorKind::EndpointAbsent)?;
+            check(mapped.into_api_error(), ApiError::EndpointAbsent)?;
+            check(inner.calls(), 2)?;
+        } else {
+            check(mapped.kind, crate::error::SdkErrorKind::Transient)?;
+            check(
+                matches!(mapped.into_api_error(), ApiError::Transient(_)),
+                true,
+            )?;
+            inner.release.add_permits(1);
+            let recovered = timeout(DEADLINE, resolver.call("service.example.test".parse()?))
+                .await??
+                .collect::<Vec<_>>();
+            check(recovered, addresses())?;
+            check(inner.calls(), 3)?;
+        }
     }
     Ok(())
 }
 
 #[tokio::test(start_paused = true)]
-async fn pending_confirmation_keeps_original_dns_deadline() -> TestResult {
+async fn dual_stack_pending_confirmation_keeps_original_dns_deadline() -> TestResult {
     use crate::transport::deadline::{Phase, connect};
     let inner = ControlledResolver::new(false);
     let mut resolver = SharedResolver::new(NegativeFirst {
         inner: inner.clone(),
         second_error: None,
     });
+    let name: Name = "example.us-east-1.api.aws".parse()?;
+    let budget = Duration::from_secs(10);
     let begin = tokio::time::Instant::now();
-    let request = connect(DEADLINE, resolver.call("service.example.test".parse()?));
-    let release = async {
-        tokio::time::sleep(Duration::from_secs(1)).await;
-        inner.release.add_permits(1);
-    };
-    let (result, ()) = tokio::join!(request, release);
+    inner.release.add_permits(1);
+    let result = connect(budget, resolver.call(name)).await;
     check(result.err(), Some(Phase::Dns))?;
-    check(begin.elapsed(), DEADLINE)?;
+    check(begin.elapsed(), budget)?;
     check(inner.calls(), 2)
 }
 

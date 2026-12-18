@@ -712,22 +712,53 @@ impl App {
         let inventory_error = table.inventory_error();
         let error = inventory_error.or(connections_error);
         let state = match error {
+            Some(error) if table.estate().nodes.is_empty()
+                && (table.estate().unclassified > 0 || table.estate().unreadable > 0) =>
+            {
+                EstateState::FailedWithUnverified {
+                    error,
+                    unknown: table.estate().unclassified,
+                    unreadable: table.estate().unreadable,
+                }
+            }
             Some(error) if table.estate().nodes.is_empty() => EstateState::Failed(error),
             Some(_) => EstateState::Ready,
+            None if table.estate_loaded() && (table.estate().unclassified > 0 || table.estate().unreadable > 0) => {
+                EstateState::ReadyWithUnverified {
+                    unknown: table.estate().unclassified,
+                    unreadable: table.estate().unreadable,
+                }
+            }
             None if table.estate_loaded() => EstateState::Ready,
             None => EstateState::Loading,
         };
-        let ready = state == EstateState::Ready;
+        let ready = matches!(state, EstateState::Ready | EstateState::ReadyWithUnverified { .. });
         map.set_estate(cx, table.estate(), state);
         // After a refresh the row shows the page holding the scoped service.
         map.reveal_scope();
         let selected = table.selected_row().map(|row| row.key);
         map.select_key(cx, selected.as_deref());
-        let mut status = if ready {
-            estate_status(
+        let mut status = if matches!(state, EstateState::FailedWithUnverified { .. })
+            || (matches!(state, EstateState::Failed(_)) && table.estate().excluded > 0)
+        {
+            map.message().to_owned()
+        } else if ready {
+            let mut status = estate_status(
                 map.model(),
+                table.estate(),
                 table.estate().edges_truncated || connections_error.is_some(),
-            )
+            );
+            if table.estate().excluded > 0 {
+                status.push_str(&format!(" · {} excluded", table.estate().excluded));
+            }
+            if table.estate().unclassified > 0 || table.estate().unreadable > 0 {
+                status.push_str(&format!(
+                    " · {} unknown · {} unreadable",
+                    table.estate().unclassified,
+                    table.estate().unreadable,
+                ));
+            }
+            status
         } else if inventory_error.is_some() {
             String::from("Couldn't load estate")
         } else if connections_error.is_some() {
@@ -825,6 +856,7 @@ impl App {
         }
         self.handle_estate_scope(cx, actions);
         self.handle_estate_tips(cx, actions, canvas.widget_uid());
+        self.handle_estate_service_tips(cx, actions);
         if self.ui.button(cx, ids!(estate_open)).clicked(actions) {
             // The same path as the inspector's Relationships button: select the
             // resource, then open the explorer seeded from the selection.
@@ -931,6 +963,50 @@ impl App {
         self.sync_estate_scope(cx);
     }
 
+    fn handle_estate_service_tips(&mut self, cx: &mut Cx, actions: &Actions) {
+        for (index, (chip_id, _)) in ESTATE_CHIPS.iter().enumerate() {
+            let chip = self.ui.button(cx, chip_id);
+            let view = self.ui.view(cx, chip_id);
+            let request = if view.finger_hover_in(actions).is_some() {
+                let Some(text) = self.estate_service_explanation(cx, index) else {
+                    continue;
+                };
+                TipRequest::Show {
+                    rect: chip.area().rect(cx),
+                    text,
+                    side: TooltipPosition::Right,
+                }
+            } else if view.finger_hover_out(actions).is_some() {
+                TipRequest::Hide
+            } else {
+                continue;
+            };
+            self.apply_tip(cx, request);
+        }
+    }
+
+    fn estate_service_explanation(&self, cx: &mut Cx, index: usize) -> Option<String> {
+        let canvas = self.ui.widget(cx, ids!(estate_canvas));
+        let map = canvas.borrow::<EstateMap>()?;
+        let service = page_services(map.services(), map.chip_page()).get(index)?;
+        let mut text = format!(
+            "{} · {} deployed · {} excluded · {} unknown · {} unreadable",
+            service.name, service.count, service.excluded, service.unknown, service.unreadable,
+        );
+        for explanation in &service.explanations {
+            text.push('\n');
+            text.push_str(explanation);
+        }
+        let omitted = service
+            .excluded
+            .saturating_add(service.unknown)
+            .saturating_add(service.unreadable)
+            .saturating_sub(service.explanations.len());
+        if omitted > 0 {
+            text.push_str(&format!("\n… {omitted} more records"));
+        }
+        Some(text)
+    }
     /// Shows or hides the map's dot tip in the shared callout.
     fn handle_estate_tips(&mut self, cx: &mut Cx, actions: &Actions, canvas: WidgetUid) {
         let requests: Vec<TipRequest> = actions
@@ -973,16 +1049,31 @@ impl App {
 }
 
 /// `148 resources · 212 connections · 9 groups`, the estate at a glance.
-fn estate_status(model: &crate::dag::estate::model::EstateModel, truncated: bool) -> String {
+fn estate_status(
+    model: &crate::dag::estate::model::EstateModel,
+    estate: &crate::data::Estate,
+    truncated: bool,
+) -> String {
     let layout = model.layout();
     let plural = |count: usize, one: &str, many: &str| {
         format!("{count} {}", if count == 1 { one } else { many })
     };
-    let mut parts = vec![
-        plural(layout.node_count(), "resource", "resources"),
+    let mut parts = if layout.node_count() == 0 {
+        vec!["No deployed resources verified in this snapshot".to_owned()]
+    } else {
+        vec![plural(layout.node_count(), "resource", "resources")]
+    };
+    if estate.nodes.is_empty() && (estate.unclassified > 0 || estate.unreadable > 0) {
+        parts = vec![format!(
+            "No deployed resources verified in this snapshot · {} unknown · {} unreadable",
+            estate.unclassified,
+            estate.unreadable,
+        )];
+    }
+    parts.extend([
         plural(layout.edges().len(), "connection", "connections"),
         plural(layout.connected_groups(), "group", "groups"),
-    ];
+    ]);
     if truncated {
         parts.push("connections incomplete".to_owned());
     }

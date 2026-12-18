@@ -119,7 +119,22 @@ pub(super) fn compile_many(sources: &[(&str, &str, &[&str])]) -> TestResult<Comp
 
 pub(super) fn compile_many_with(
     sources: &[(&str, &str, &[&str])],
+    customize: impl FnMut(&str, overlay::ServiceOverlay) -> TestResult<overlay::ServiceOverlay>,
+) -> TestResult<Compiled> {
+    compile_many_with_relations(sources, customize, None)
+}
+
+pub(super) fn compile_many_with_generated_relations(
+    sources: &[(&str, &str, &[&str])],
+    relation_kinds: &[(&str, &str)],
+) -> TestResult<Compiled> {
+    compile_many_with_relations(sources, |_, policy| Ok(policy), Some(relation_kinds))
+}
+
+fn compile_many_with_relations(
+    sources: &[(&str, &str, &[&str])],
     mut customize: impl FnMut(&str, overlay::ServiceOverlay) -> TestResult<overlay::ServiceOverlay>,
+    relation_kinds: Option<&[(&str, &str)]>,
 ) -> TestResult<Compiled> {
     let models = sources
         .iter()
@@ -154,6 +169,24 @@ pub(super) fn compile_many_with(
     let mappings = kind_map::embedded(&fs::read(
         root().join("catalog/cloudcontrol-universal.json"),
     )?)?;
+    let mappings = if let Some(relation_kinds) = relation_kinds {
+        let generated = fs::read_to_string(root().join("catalog/relations.generated.tsv"))?;
+        let selected = generated
+            .lines()
+            .filter(|line| {
+                let mut cells = line.split('\t');
+                matches!(
+                    (cells.next(), cells.next(), cells.next(), cells.next()),
+                    (Some("relation"), Some(source), Some(_), Some(target))
+                        if relation_kinds.contains(&(source, target))
+                )
+            })
+            .collect::<Vec<_>>()
+            .join("\n");
+        mappings.with_generated_relations(selected.as_bytes())?
+    } else {
+        mappings
+    };
     let bytes = runtime_catalog::augment(&base, &checked, &mappings, &endpoints)?;
     temporary.close()?;
     Ok(Compiled { bytes, fields })

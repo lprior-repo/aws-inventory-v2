@@ -163,7 +163,7 @@ impl Queue {
 
     // The durable queue prioritizes (last_complete, early_start DESC, md5(scope_key)::uuid,
     // scope_key). Within each priority, expired and ready work compete by
-    // the same stable digest order. Leases return in typed order.
+    // the same stable digest order. Claims return in that deterministic order.
     pub(super) fn claim(
         &mut self,
         sweep: &SweepId,
@@ -268,9 +268,7 @@ impl Queue {
             self.expired.remove(&(priority, Arc::clone(key)));
             self.set_lease(key, until);
         }
-        let mut leases: Vec<_> = lease_plan.into_iter().map(|(_, lease)| lease).collect();
-        leases.sort_unstable_by(|left, right| left.scope().cmp(right.scope()));
-        Ok(leases)
+        Ok(lease_plan.into_iter().map(|(_, lease)| lease).collect())
     }
 
     pub(super) fn advance(

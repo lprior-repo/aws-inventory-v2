@@ -19,9 +19,15 @@ pub use engine::{Generated, Generator};
 pub use render::render_skip_receipts;
 
 use crate::{ReportMode, classes::DenyList, overlay::ServiceOverlay};
-use std::{collections::BTreeSet, path::Path};
+use serde_json::Value;
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    path::Path,
+};
 
 type Failure = Box<dyn std::error::Error>;
+type ModelValues = BTreeMap<String, Value>;
+type PoliciesWithValues = (ModelValues, Vec<ServiceOverlay>);
 
 pub fn run(
     root: &Path,
@@ -44,6 +50,18 @@ pub(super) fn policies(
     deny: &DenyList<'_>,
 ) -> Result<Vec<ServiceOverlay>, Failure> {
     let generator = Generator::read(source, |values| selection::compiled_services(root, values))?;
+    generator.merge_compiled(deny).map(|(_, policies)| policies)
+}
+
+pub(super) fn policies_with_values(
+    root: &Path,
+    source: &Path,
+    deny: &DenyList<'_>,
+    values: ModelValues,
+) -> Result<PoliciesWithValues, Failure> {
+    let generator = Generator::from_values(source, values, |values| {
+        selection::compiled_services(root, values)
+    })?;
     generator.merge_compiled(deny)
 }
 

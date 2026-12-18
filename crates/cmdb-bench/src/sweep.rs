@@ -36,6 +36,9 @@ struct Run {
     extras: proxy::Extra,
     settings: Vec<(String, String)>,
     success: bool,
+    cold_parity: Result<(), String>,
+    warm_edge_parity: Result<(), String>,
+    applicable_parity: Result<(), String>,
     seed_parity: Result<(), String>,
 }
 
@@ -200,6 +203,22 @@ impl Session<'_> {
             return Err("server settings changed during benchmark".into());
         }
         let success = runs.iter().all(|run| run.success);
+        let cold_parity = runs
+            .iter()
+            .find_map(|run| run.cold_parity.as_ref().err())
+            .map_or_else(
+                || "verified".to_owned(),
+                |error| format!("unverified: {}", error.chars().take(512).collect::<String>()),
+            );
+        let cold_parity_passed = runs.iter().all(|run| run.cold_parity.is_ok());
+        let applicable_parity_passed = runs.iter().all(|run| run.applicable_parity.is_ok());
+        let warm_edge_parity = runs
+            .iter()
+            .find_map(|run| run.warm_edge_parity.as_ref().err())
+            .map_or_else(
+                || "verified".to_owned(),
+                |error| format!("unverified: {}", error.chars().take(512).collect::<String>()),
+            );
         let seed_parity = runs
             .iter()
             .find_map(|run| run.seed_parity.as_ref().err())
@@ -249,6 +268,8 @@ impl Session<'_> {
         let mut rows = table::rows(&samples)?;
         rows.extend(extras);
         let mut headers = self.headers(settings, counts, &seed_parity).await?;
+        headers.push(("cold_seeded_edge_parity".into(), cold_parity));
+        headers.push(("warm_seeded_edge_parity".into(), warm_edge_parity));
         headers.extend(unavailable);
         if let (Some(limit), Some(passed)) = (self.args.require_under_ms, strict_budget) {
             headers.push(("sweep.strict_budget_ms".into(), limit.to_string()));
@@ -311,7 +332,13 @@ impl Session<'_> {
                 passed
             }
         };
-        let passed = success && strict_budget.unwrap_or(true) && performance_passed;
+        let passed = ordinary_pass(
+            success,
+            cold_parity_passed,
+            applicable_parity_passed,
+            strict_budget,
+            performance_passed,
+        );
         table::publish(&Table { headers, rows }, self.args.out.as_deref()).await?;
         Ok(passed)
     }
@@ -341,18 +368,30 @@ impl Session<'_> {
     ) -> Result<Run, String> {
         let settings = server::settings(connection).await?;
         let before = server::counters(connection).await?;
+        let pristine = e2e::verify::pristine_database(database)
+            .await
+            .map_err(text)?;
         let (cold, extras) = self.collect(database, index, "cold").await?;
         let after_cold = server::counters(connection).await?;
         let cold_database_bytes = server::database_bytes(connection).await?;
-        let cold_sweep = self.verify_sweep(database, None).await;
+        let cold_sweep = self.verify_sweep(database, None, Some(pristine)).await;
         let before_warm = server::counters(connection).await?;
         let (warm, _) = self.collect(database, index, "warm").await?;
         let warm_counters = server::counters(connection).await?.since(before_warm)?;
-        let warm_seed_parity = match cold_sweep.as_ref() {
-            Ok(cold_sweep) => self.verify_sweep(database, Some(cold_sweep)).await,
-            Err(_) => Err("cold sweep evidence could not be verified".into()),
+        let (warm_identity_parity, warm_edge_parity) = match cold_sweep.as_ref() {
+            Ok(cold_sweep) => match self.verify_sweep_parts(database, Some(cold_sweep), None).await {
+                Ok((_, identity_parity, edge_parity)) => (identity_parity, edge_parity),
+                Err(error) => (
+                    Err(error.clone()),
+                    Err(format!("warm edge check not completed: {error}")),
+                ),
+            },
+            Err(error) => (
+                Err(format!("cold sweep evidence could not be verified: {error}")),
+                Err("warm edge check not completed because cold evidence was unavailable".into()),
+            ),
         };
-        let success = cold.code == 0 && warm.code == 0;
+        let success = cold.succeeded() && warm.succeeded();
         let writer_sync_commit = matching_writer_setting(
             cold.lines.writer_synchronous_commit.as_deref(),
             warm.lines.writer_synchronous_commit.as_deref(),
@@ -368,10 +407,19 @@ impl Session<'_> {
             "collector.synchronous_commit_source".into(),
             writer_sync_commit_source.into(),
         ));
-        let seed_parity = cold_sweep
+        let cold_parity = cold_sweep
+            .as_ref()
             .map(|_| ())
-            .and(warm_seed_parity.map(|_| ()))
+            .map_err(ToString::to_string);
+        let applicable_parity = cold_sweep
+            .as_ref()
+            .map(|_| ())
+            .map_err(ToString::to_string)
+            .and(warm_identity_parity)
             .and(self.verify_counts(database).await);
+        let seed_parity = applicable_parity
+            .clone()
+            .and(warm_edge_parity.clone());
         let sample = table::Sample {
             cold_wall_ms: cold.wall_ms,
             warm_wall_ms: warm.wall_ms,
@@ -388,6 +436,9 @@ impl Session<'_> {
             extras,
             settings,
             success,
+            cold_parity,
+            warm_edge_parity,
+            applicable_parity,
             seed_parity,
         })
     }
@@ -396,7 +447,21 @@ impl Session<'_> {
         &self,
         database: &TestDatabase,
         previous_sweep: Option<&str>,
+        pristine: Option<e2e::verify::PristineDatabase<'_>>,
     ) -> Result<String, String> {
+        let (sweep, identity, edges) =
+            self.verify_sweep_parts(database, previous_sweep, pristine).await?;
+        identity?;
+        edges?;
+        Ok(sweep)
+    }
+
+    async fn verify_sweep_parts(
+        &self,
+        database: &TestDatabase,
+        previous_sweep: Option<&str>,
+        pristine: Option<e2e::verify::PristineDatabase<'_>>,
+    ) -> Result<(String, Result<(), String>, Result<(), String>), String> {
         let oracle = self.work.join("oracle.tsv");
         let sweep = e2e::verify::latest_sweep_id(database.url())
             .await
@@ -404,10 +469,36 @@ impl Session<'_> {
         if previous_sweep == Some(sweep.as_str()) {
             return Err("collector did not create a distinct completed sweep".into());
         }
-        e2e::verify::observed_sweep(database.url(), &oracle, self.coverage, &sweep)
+        let (identity_parity, edge_parity) = match pristine {
+            Some(pristine) => match e2e::verify::observed_first_sweep(
+                database,
+                &oracle,
+                self.coverage,
+                &sweep,
+                pristine,
+            )
             .await
-            .map_err(text)?;
-        Ok(sweep)
+            {
+                Ok(()) => (Ok(()), Ok(())),
+                Err(error) => (Err(text(error)), Err("cold sweep did not complete".into())),
+            },
+            None => match e2e::verify::observed_sweep_parts(
+                database.url(),
+                &oracle,
+                self.coverage,
+                &sweep,
+            )
+            .await
+            {
+                Ok(e2e::verify::EdgeEvidence::Verified) => (Ok(()), Ok(())),
+                Ok(e2e::verify::EdgeEvidence::Unavailable(message)) => (Ok(()), Err(message)),
+                Err(error) => (
+                    Err(text(error)),
+                    Err("warm edge evidence unavailable because sweep identities were not verified".into()),
+                ),
+            },
+        };
+        Ok((sweep, identity_parity, edge_parity))
     }
 
     async fn verify_counts(&self, database: &TestDatabase) -> Result<(), String> {
@@ -533,6 +624,35 @@ impl Session<'_> {
         headers.extend(args::environment_headers(|name| std::env::var(name).ok()));
         headers.extend(settings);
         Ok(headers)
+    }
+}
+
+fn ordinary_pass(
+    success: bool,
+    cold_edge_parity: bool,
+    applicable_parity: bool,
+    strict_budget: Option<bool>,
+    performance_passed: bool,
+) -> bool {
+    success
+        && cold_edge_parity
+        && applicable_parity
+        && strict_budget.unwrap_or(true)
+        && performance_passed
+}
+
+#[cfg(test)]
+mod parity_admission_tests {
+    use super::ordinary_pass;
+
+    #[test]
+    fn absent_warm_edge_provenance_does_not_hide_applicable_failures() {
+        assert!(ordinary_pass(true, true, true, None, true));
+        assert!(!ordinary_pass(true, false, true, None, true));
+        assert!(!ordinary_pass(true, true, false, None, true));
+        assert!(!ordinary_pass(false, true, true, None, true));
+        assert!(!ordinary_pass(true, true, true, Some(false), true));
+        assert!(!ordinary_pass(true, true, true, None, false));
     }
 }
 

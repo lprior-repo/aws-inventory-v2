@@ -45,18 +45,60 @@ mod tests {
             .replace("work_remaining=1", "work_remaining=0");
         let good = parse(&text)?;
         check(&good, 11_999, Some(24_510))?;
-        for (elapsed, count) in [(12_000, Some(24_510)), (11_000, Some(24_509)), (1, None)] {
+        for (elapsed, count) in [
+            (0, Some(24_510)),
+            (12_000, Some(24_510)),
+            (11_000, Some(24_509)),
+            (1, None),
+        ] {
             assert!(check(&good, elapsed, count).is_err());
         }
-        for (from, to) in [
-            ("failed=0", "failed=1"),
-            ("complete=1", "complete=0"),
-            ("work_remaining=0", "work_remaining=1"),
-            ("child_requests_skipped=0", "child_requests_skipped=1"),
+        for key in [
+            "partial",
+            "inaccessible",
+            "unsupported",
+            "failed",
+            "unobserved",
+            "work_remaining",
+            "child_requests_skipped",
         ] {
-            let bad = parse(&text.replace(from, to))?;
-            assert!(check(&bad, 11_000, Some(30_000)).is_err());
+            let bad = parse(&text.replace(&format!("{key}=0"), &format!("{key}=1")))?;
+            assert!(check(&bad, 11_000, Some(30_000)).is_err(), "{key}");
         }
+        for key in [
+            "scopes",
+            "complete",
+            "partial",
+            "inaccessible",
+            "unsupported",
+            "failed",
+            "unobserved",
+            "work_remaining",
+            "child_requests_skipped",
+        ] {
+            let missing = text
+                .lines()
+                .map(|line| {
+                    line.split_whitespace()
+                        .filter(|field| {
+                            field
+                                .split_once('=')
+                                .is_none_or(|(field_key, _)| field_key != key)
+                        })
+                        .collect::<Vec<_>>()
+                        .join(" ")
+                })
+                .collect::<Vec<_>>()
+                .join("\n");
+            let parsed = parse(&missing);
+            assert_eq!(
+                parsed.as_ref().err().map(String::as_str),
+                Some(format!("missing key {key}").as_str()),
+                "missing {key}"
+            );
+        }
+        let empty = parse(&text.replace("scopes=1 complete=1", "scopes=0 complete=0"))?;
+        assert!(check(&empty, 11_000, Some(30_000)).is_err());
         Ok(())
     }
 }

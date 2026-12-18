@@ -27,6 +27,13 @@ async fn production_sweep_persists_and_projects_real_seeded_inventory() -> anyho
 
 #[tokio::test]
 #[ignore = "requires PostgreSQL and the pinned aws-emulator and Redis/FalkorDB runtimes"]
+async fn cli_waits_for_the_last_durable_scope_acknowledgement() -> anyhow::Result<()> {
+    let _guard = E2E_LOCK.lock().await;
+    scenario::run_durable_completion().await
+}
+
+#[tokio::test]
+#[ignore = "requires PostgreSQL and the pinned aws-emulator and Redis/FalkorDB runtimes"]
 async fn controlled_tls_403_preserves_existing_inventory() -> anyhow::Result<()> {
     let _guard = E2E_LOCK.lock().await;
     scenario::run_denied().await

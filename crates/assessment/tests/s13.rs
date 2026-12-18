@@ -2,9 +2,14 @@ use std::collections::BTreeSet;
 
 use inventory_assessment::snapshot::s13::{
     Claim, Committed, LeaseIdentity, MAX_BINDINGS_BYTES, MAX_CONTEXT_BYTES, MAX_SCOPE_BYTES,
-    MAX_SWEEP_BYTES, MAX_TOKEN_BYTES, Outcome, Page, QueueState, RestoreManifest, ScopeCheckpoint,
-    ScopeIdentity, ScopeState, SweepError, claim, claimable, commit,
+    MAX_SWEEP_BYTES, MAX_TOKEN_BYTES, Outcome, Page, QueueState, QualifiedRestoreManifest,
+    RestoreManifest, ScopeAddress, ScopeCheckpoint, ScopeIdentity, ScopeState, SweepError,
+    QualifiedPage, Seed, claim, claim_source, claimable, commit, commit_with_children_qualified,
 };
+use inventory_assessment::snapshot::s15::{
+    ChildEvidence, ChildUpdate, ExpectedChildPlan, SnapshotSession, SourcePage,
+};
+use inventory_core::inventory::ScopeKey;
 use proptest::{prelude::*, test_runner::TestCaseError};
 
 #[path = "../../engine/tests/postgres_support/mod.rs"]
@@ -33,6 +38,31 @@ const OTHER: &[u8] = b"other-scope";
 const BINDINGS: &[u8] = b"s13-bindings";
 const CONTEXT: &[u8] = b"s13-context";
 
+fn observation_source(value: i64) -> Result<inventory_assessment::snapshot::s15::SourceObservationKey, Box<dyn std::error::Error>> {
+    use inventory_core::inventory::{AccountId, Kind, Observation, Region, ResourceId, ResourceKey};
+    use inventory_core::record::{Exclusions, FieldId, Key, Record, Value};
+    use std::collections::BTreeMap;
+
+    let record = Record::encode(&Value::Map(BTreeMap::from([(
+        Key::Field(FieldId::new(1)?),
+        Value::Int(value),
+    )])))?;
+    let observation = Observation::new(
+        ResourceKey {
+            account: AccountId::parse("123456789012")?,
+            region: Region::parse("us-east-1")?,
+            kind: Kind::parse("AWS::S3::Bucket")?,
+            id: ResourceId::parse("same-source-resource")?,
+        },
+        record,
+        &Exclusions::none(),
+        None,
+    )?;
+    Ok(inventory_assessment::snapshot::s15::SourceObservationKey::from_observation(
+        &observation,
+    ))
+}
+
 type TestResult<T = ()> = Result<T, Box<dyn std::error::Error>>;
 
 fn identity(scope: &[u8]) -> Result<ScopeIdentity, SweepError> {
@@ -52,6 +82,303 @@ fn state<'a>(queue: &'a QueueState<'_>, scope: &[u8]) -> Result<&'a ScopeState, 
 fn scope_set(scopes: &[&'static [u8]]) -> BTreeSet<&'static [u8]> {
     scopes.iter().copied().collect()
 }
+
+#[test]
+fn qualified_sources_with_identical_scopes_restore_and_commit_independently() -> TestResult {
+    let first_source = observation_source(1)?;
+    let second_source = observation_source(2)?;
+    let scope = b"shared-child-scope";
+    let mut queue = QueueState::new(SWEEP, 2, 4)?;
+    let identity = || ScopeIdentity::new(scope.to_vec(), BINDINGS.to_vec(), CONTEXT.to_vec());
+    queue.seed_scope(identity()?.for_source(first_source.clone())?)?;
+    queue.seed_scope(identity()?.for_source(second_source.clone())?)?;
+    queue.seed_scope(identity()?.for_source(first_source.clone())?)?;
+    assert!(queue.source_scope(&first_source, scope).is_some());
+    assert!(queue.source_scope(&second_source, scope).is_some());
+
+    let addresses = BTreeSet::from([
+        ScopeAddress::qualified(first_source.clone(), scope.to_vec()),
+        ScopeAddress::qualified(second_source.clone(), scope.to_vec()),
+    ]);
+    let logical_bytes = queue.logical_bytes();
+    let source_bytes = |source: &inventory_assessment::snapshot::s15::SourceObservationKey| {
+        source.resource().account.as_str().len()
+            + source.resource().region.as_str().len()
+            + source.resource().kind.as_str().len()
+            + source.resource().id.as_str().len()
+            + std::mem::size_of::<[u8; 32]>()
+            + 5 * std::mem::size_of::<u32>()
+            + 1
+    };
+    let bare_bytes = scope.len() + BINDINGS.len() + CONTEXT.len();
+    assert_eq!(
+        logical_bytes,
+        2 * bare_bytes + source_bytes(&first_source) + source_bytes(&second_source)
+    );
+    let history_len = queue.history_len();
+    let digest = queue.checkpoint_digest();
+    let one_under = logical_bytes
+        .checked_sub(1)
+        .ok_or(SweepError::ByteLimit)?;
+    assert!(matches!(
+        QueueState::restore_qualified_checked(
+            SWEEP,
+            2,
+            4,
+            one_under,
+            QualifiedRestoreManifest::new(&addresses, history_len, logical_bytes, digest),
+            std::iter::empty::<ScopeCheckpoint<'_>>(),
+        ),
+        Err(SweepError::ByteLimit)
+    ));
+    let page_growth = [b"first-next".len(), b"second-next".len(), 32, 32]
+        .into_iter()
+        .try_fold(0usize, |total, bytes| total.checked_add(bytes))
+        .ok_or(SweepError::ByteLimit)?;
+    let max_bytes = logical_bytes
+        .checked_add(page_growth)
+        .ok_or(SweepError::ByteLimit)?;
+    let manifest = QualifiedRestoreManifest::new(&addresses, history_len, logical_bytes, digest);
+    let mut queue = QueueState::restore_qualified_checked(
+        SWEEP,
+        2,
+        4,
+        max_bytes,
+        manifest,
+        queue.into_scopes(),
+    )
+    .map_err(|error| format!("qualified restore with continuation budget: {error}"))?;
+    let first_claim = claim_source(&mut queue, &first_source, scope, 0, 100)?
+        .ok_or("first source not claimable")?;
+    let second_claim = claim_source(&mut queue, &second_source, scope, 0, 100)?
+        .ok_or("second source not claimable")?;
+    assert_eq!(
+        QualifiedPage::new(
+            first_claim.lease.clone(),
+            &second_source,
+            1,
+            Some(b"first-next".to_vec()),
+            None,
+            false,
+            None,
+        )
+        .err(),
+        Some(SweepError::Stale)
+    );
+    let malformed = QualifiedPage::new(
+        first_claim.lease.clone(),
+        &first_source,
+        1,
+        Some(b"first-next".to_vec()),
+        None,
+        false,
+        None,
+    )?;
+    assert_eq!(
+        commit_with_children_qualified(&mut queue, malformed, Vec::new()),
+        Err(SweepError::Shape)
+    );
+
+    for (source_name, source, claim, next, digest) in [
+        ("second", &second_source, second_claim, b"second-next".as_slice(), D2),
+        ("first", &first_source, first_claim, b"first-next".as_slice(), D1),
+    ] {
+        let page = QualifiedPage::new(
+            claim.lease,
+            source,
+            2,
+            Some(next.to_vec()),
+            Some(digest),
+            false,
+            None,
+        )?;
+        commit_with_children_qualified(&mut queue, page, Vec::new())
+            .map_err(|error| format!("{source_name} qualified page commit: {error}"))?;
+        queue
+            .seed_scope(identity()?.for_source(source.clone())?)
+            .map_err(|error| format!("{source_name} unchanged seed retry: {error}"))?;
+    }
+    assert_eq!(
+        queue.source_scope(&first_source, scope).and_then(ScopeState::token),
+        Some(b"first-next".as_slice())
+    );
+    assert_eq!(
+        queue.source_scope(&second_source, scope).and_then(ScopeState::token),
+        Some(b"second-next".as_slice())
+    );
+    assert_eq!(queue.history_len(), 2);
+
+    let logical_bytes = queue.logical_bytes();
+    let manifest = QualifiedRestoreManifest::new(
+        &addresses,
+        queue.history_len(),
+        logical_bytes,
+        queue.checkpoint_digest(),
+    );
+    let mut restored = QueueState::restore_qualified_checked(
+        SWEEP,
+        2,
+        4,
+        logical_bytes,
+        manifest,
+        queue.into_scopes(),
+    )?;
+    assert_eq!(
+        restored.source_scope(&first_source, scope).and_then(ScopeState::token),
+        Some(b"first-next".as_slice())
+    );
+    assert_eq!(
+        restored.source_scope(&second_source, scope).and_then(ScopeState::token),
+        Some(b"second-next".as_slice())
+    );
+    assert_eq!(
+        claim_source(&mut restored, &first_source, scope, 102, 100)?
+            .ok_or("first source did not recover")?
+            .claim
+            .generation,
+        2
+    );
+    assert_eq!(
+        claim_source(&mut restored, &second_source, scope, 102, 100)?
+            .ok_or("second source did not recover")?
+            .claim
+            .generation,
+        2
+    );
+    assert_eq!(restored.scope(scope), None);
+    Ok(())
+}
+
+#[test]
+fn qualified_source_addresses_roundtrip_without_legacy_alias() -> TestResult {
+    let parent = observation_source(23)?.resource().clone();
+    let scope_for = |parent: &inventory_core::inventory::ResourceKey,
+                     context: Option<[u8; 32]>|
+     -> Result<ScopeKey, Box<dyn std::error::Error>> {
+        let mut scope = ScopeKey::new(
+            parent.account.clone(),
+            parent.region.clone(),
+            inventory_core::inventory::ServiceId::parse("s3")?,
+            inventory_core::inventory::OperationId::parse("ListObjectsV2")?,
+            None,
+        )?
+        .with_branch("same-route".to_owned())?;
+        if let Some(context) = context {
+            scope = scope.with_context(inventory_core::record::ContentHash::from_bytes(context));
+        }
+        Ok(scope)
+    };
+    let base_scope = scope_for(&parent, None)?;
+    let contextual_scope = scope_for(&parent, Some([9; 32]))?;
+    let parented_scope = ScopeKey::new(
+        parent.account.clone(),
+        parent.region.clone(),
+        inventory_core::inventory::ServiceId::parse("s3")?,
+        inventory_core::inventory::OperationId::parse("ListObjectsV2")?,
+        Some(parent),
+    )?
+    .with_branch("same-route".to_owned())?;
+    let source = observation_source(24)?;
+    let publications = [base_scope, contextual_scope, parented_scope];
+    let mut session = SnapshotSession::new(
+        source.clone(),
+        ExpectedChildPlan::Complete(&publications),
+    )?;
+    let updates: Vec<_> = publications
+        .iter()
+        .map(|child| ChildUpdate {
+            source: &source,
+            child,
+            evidence: ChildEvidence::Verified,
+        })
+        .collect();
+    session.accept_page(SourcePage {
+        source: &source,
+        cursor: None,
+        continuation_digest: None,
+        next_cursor: None,
+        next_continuation_digest: None,
+        children: &updates,
+        evidence_verified: true,
+        done: true,
+    })?;
+    let publication = session.take_publication()?.ok_or("missing verified publication")?;
+    let seeds = publications
+        .iter()
+        .map(|child| Seed::for_publication(&publication, child))
+        .collect::<Result<Vec<_>, _>>()?;
+    assert_ne!(seeds[0].identity.scope(), seeds[1].identity.scope());
+    assert_ne!(seeds[0].identity.scope(), seeds[2].identity.scope());
+    assert_ne!(seeds[1].identity.scope(), seeds[2].identity.scope());
+    session.acknowledge_publication()?;
+    let source = observation_source(21)?;
+    let other = observation_source(22)?;
+    let scope = b"opaque-identical-scope";
+    let mut queue = QueueState::new(SWEEP, 2, 2)?;
+    queue.seed_scope(identity(scope)?.for_source(source.clone())?)?;
+    queue.seed_scope(identity(scope)?.for_source(other.clone())?)?;
+    assert!(queue.scope(scope).is_none());
+    let addresses = BTreeSet::from([
+        ScopeAddress::qualified(source.clone(), scope.to_vec()),
+        ScopeAddress::qualified(other.clone(), scope.to_vec()),
+    ]);
+    let bytes = queue.logical_bytes();
+    let digest = queue.checkpoint_digest();
+    let manifest = QualifiedRestoreManifest::new(&addresses, 0, bytes, digest);
+    let checkpoints: Vec<_> = queue.into_scopes().collect();
+    let legacy_scopes = BTreeSet::from([scope.as_slice()]);
+    assert!(QueueState::restore_checked(
+        SWEEP,
+        2,
+        2,
+        bytes,
+        RestoreManifest {
+            scopes: &legacy_scopes,
+            history_len: 0,
+            logical_bytes: bytes,
+            digest: manifest.digest,
+        },
+        checkpoints,
+    )
+    .is_err());
+    let mut restored = QueueState::restore_qualified_checked(
+        SWEEP,
+        2,
+        2,
+        bytes,
+        manifest,
+        [
+            ScopeCheckpoint {
+                sweep: SWEEP,
+                identity: identity(scope)?.for_source(source.clone())?,
+                generation: 0,
+                prefix_complete: true,
+                token: None,
+                claimed_at_ms: None,
+                until_ms: None,
+                history: Vec::new(),
+                outcome: None,
+            },
+            ScopeCheckpoint {
+                sweep: SWEEP,
+                identity: identity(scope)?.for_source(other.clone())?,
+                generation: 0,
+                prefix_complete: true,
+                token: None,
+                claimed_at_ms: None,
+                until_ms: None,
+                history: Vec::new(),
+                outcome: None,
+            },
+        ],
+    )?;
+    assert!(restored.source_scope(&source, scope).is_some());
+    assert!(restored.source_scope(&other, scope).is_some());
+    assert_eq!(claim_source(&mut restored, &source, scope, 10, 100)?.map(|claim| claim.lease.source().clone()), Some(source));
+    assert_eq!(claim_source(&mut restored, &other, scope, 10, 100)?.map(|claim| claim.lease.source().clone()), Some(other));
+    Ok(())
+}
+
 
 fn restore_manifest<'a>(
     queue: &QueueState<'_>,

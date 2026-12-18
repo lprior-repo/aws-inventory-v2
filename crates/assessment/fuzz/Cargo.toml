@@ -11,10 +11,13 @@ cargo-fuzz = true
 resolver = "3"
 
 [dependencies]
+bytes = "1"
 inventory-assessment = { path = ".." }
 inventory-core = { path = "../../core" }
+inventory-fleet-core = { path = "../../fleet-core" }
 libfuzzer-sys = "0.4.13"
 minicbor = { version = "2.3.1", features = ["std"] }
+parquet = { version = "=60.2.0", default-features = false }
 serde_json = { version = "1.0.154", features = ["preserve_order"] }
 sha2 = "0.11.1"
 time = "=0.3.55"
@@ -27,8 +30,36 @@ doc = false
 bench = false
 
 [[bin]]
+name = "csv"
+path = "fuzz_targets/csv.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
 name = "calendar"
 path = "fuzz_targets/calendar.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "report"
+path = "fuzz_targets/report.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "savings"
+path = "fuzz_targets/savings.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "lifecycle"
+path = "fuzz_targets/lifecycle.rs"
 test = false
 doc = false
 bench = false
@@ -55,6 +86,13 @@ doc = false
 bench = false
 
 [[bin]]
+name = "offer"
+path = "fuzz_targets/offer.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
 name = "ownership"
 path = "fuzz_targets/ownership.rs"
 test = false
@@ -71,6 +109,27 @@ bench = false
 [[bin]]
 name = "tags"
 path = "fuzz_targets/tags.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "azure_graph"
+path = "fuzz_targets/azure_graph.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "azure_page_core"
+path = "fuzz_targets/azure_page_core.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "gcp_asset_pages"
+path = "fuzz_targets/gcp_asset_pages.rs"
 test = false
 doc = false
 bench = false

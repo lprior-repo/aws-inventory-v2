@@ -346,11 +346,12 @@ mod tests {
         Ok(definition)
     }
 
-    async fn cursor_edge_drain_definitions(pool: &PgPool) -> TestResult<[String; 3]> {
+    async fn cursor_edge_drain_pending_definitions(pool: &PgPool) -> TestResult<[String; 4]> {
         Ok([
             index_definition(pool, "inventory.resources_cursor_order").await?,
             index_definition(pool, "inventory.edges_to_ordered_endpoint").await?,
             index_definition(pool, "inventory.projection_drain_order").await?,
+            index_definition(pool, "inventory.unresolved_refs_pending").await?,
         ])
     }
 
@@ -366,17 +367,18 @@ mod tests {
         let result = async {
             let registry = startup_registry()?;
             create_fresh(&pool, &registry).await?;
-            let fresh_definitions = cursor_edge_drain_definitions(&pool).await?;
+            let fresh_definitions = cursor_edge_drain_pending_definitions(&pool).await?;
 
             sqlx::raw_sql(
                 "DROP INDEX inventory.resources_cursor_order; \
                  DROP INDEX inventory.edges_to_ordered_endpoint; \
-                 DROP INDEX inventory.projection_drain_order",
+                 DROP INDEX inventory.projection_drain_order; \
+                 DROP INDEX inventory.unresolved_refs_pending",
             )
             .execute(&pool)
             .await?;
             ensure_extensions(&pool).await?;
-            let concurrent_definitions = cursor_edge_drain_definitions(&pool).await?;
+            let concurrent_definitions = cursor_edge_drain_pending_definitions(&pool).await?;
             if fresh_definitions != concurrent_definitions {
                 return Err("fresh and concurrent index definitions differ".into());
             }

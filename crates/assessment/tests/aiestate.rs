@@ -1,7 +1,8 @@
 use inventory_assessment::evidence::estate::{
-    classify_estate, EstateCounts, EstateError, MAX_ESTATE_INPUT_BYTES, MAX_ESTATE_ROWS,
+    classify_estate, classify_estate_report, EstateCounts, EstateDisposition, EstateError,
+    EstateReason, MAX_ESTATE_INPUT_BYTES, MAX_ESTATE_ROWS,
 };
-use inventory_core::record::{Key, Record, Value, MAX_RECORD_BYTES};
+use inventory_core::record::{FieldId, Key, Record, Value, MAX_RECORD_BYTES};
 use inventory_deployment::Stored;
 use std::collections::BTreeMap;
 use std::error::Error;
@@ -84,6 +85,228 @@ fn classifies_real_deployment_rows_and_separates_unknown_from_unreadable() -> Te
     Ok(())
 }
 
+#[test]
+fn classifier_rejects_changed_or_incomplete_pass_inputs() -> TestResult {
+    let catalog = inventory_core::catalog::Catalog::borrow(CATALOG)?;
+    let observed_bytes = encode_map([("Name", Value::Text("before".to_owned()))])?;
+    let changed_bytes = encode_map([("Name", Value::Text("after".to_owned()))])?;
+    let observed = stored("AWS::Fictional::Resource", "resource-1", &observed_bytes);
+    let changed = stored("AWS::Fictional::Resource", "resource-1", &changed_bytes);
+
+    let mut changed_classifier = inventory_assessment::evidence::estate::EstateClassifier::default();
+    changed_classifier.observe(observed, catalog)?;
+    changed_classifier.verify_classification_input(observed)?;
+    changed_classifier.finish_input_verification()?;
+    assert!(matches!(
+        changed_classifier.classify(changed, catalog),
+        Err(EstateError::InputChanged)
+    ));
+
+    let mut incomplete_classifier = inventory_assessment::evidence::estate::EstateClassifier::default();
+    incomplete_classifier.observe(observed, catalog)?;
+    incomplete_classifier.verify_classification_input(observed)?;
+    incomplete_classifier.verify_classification_input(observed)?;
+    assert!(matches!(
+        incomplete_classifier.finish_input_verification(),
+        Err(EstateError::InputChanged)
+    ));
+
+    let mut duplicate_classifier = inventory_assessment::evidence::estate::EstateClassifier::default();
+    duplicate_classifier.observe(observed, catalog)?;
+    duplicate_classifier.observe(observed, catalog)?;
+    duplicate_classifier.verify_classification_input(observed)?;
+    duplicate_classifier.verify_classification_input(observed)?;
+    assert!(matches!(
+        duplicate_classifier.finish_input_verification(),
+        Err(EstateError::InputChanged)
+    ));
+    Ok(())
+}
+
+#[test]
+fn conflicting_vpc_defaults_are_ambiguous_in_either_observation_order_and_recover() -> TestResult {
+    let default_vpc = vpc(Some(true), "vpc-conflict")?;
+    let owner_vpc = vpc(Some(false), "vpc-conflict")?;
+    let table = encode_map([
+        ("VpcId", Value::Text("vpc-conflict".to_owned())),
+        ("Associations", Value::List(vec![Value::Map(BTreeMap::from([(
+            Key::Name("Main".to_owned()),
+            Value::Bool(false),
+        )]))])),
+    ])?;
+    let gateway = internet_gateway("vpc-conflict")?;
+    let default_record = stored("AWS::EC2::VPC", "vpc-default-record", &default_vpc);
+    let owner_record = stored("AWS::EC2::VPC", "vpc-owner-record", &owner_vpc);
+    let route_table = stored("AWS::EC2::RouteTable", "route-table", &table);
+    let internet_gateway = stored("AWS::EC2::InternetGateway", "gateway", &gateway);
+    let default_first = [default_record, owner_record, route_table, internet_gateway];
+    let owner_first = [owner_record, default_record, route_table, internet_gateway];
+    let forward = classify_estate_report(&default_first, CATALOG)?;
+    let reverse = classify_estate_report(&owner_first, CATALOG)?;
+    for report in [&forward, &reverse] {
+        assert_eq!(report.counts.unknown(), 4);
+        assert_eq!(report.counts.deployed(), 0);
+        assert_eq!(report.counts.excluded(), 0);
+        for row in &report.records {
+            assert_eq!(row.account, ACCOUNT);
+            assert_eq!(row.region, REGION);
+            assert_eq!(row.evidence.sources.len(), 2);
+            assert_eq!(row.disposition, EstateDisposition::Unknown);
+            assert_eq!(row.reason, EstateReason::AmbiguousVpcEvidence);
+            assert!(row.evidence.ambiguous);
+            assert_eq!(row.evidence.sources.get(0).map(|source| source.id.as_str()), Some("vpc-default-record"));
+            assert_eq!(row.evidence.sources.get(1).map(|source| source.id.as_str()), Some("vpc-owner-record"));
+        }
+    }
+    let recovered = [owner_record, route_table, internet_gateway];
+    let recovered_report = classify_estate_report(&recovered, CATALOG)?;
+    assert_eq!(recovered_report.counts.deployed(), 3);
+    assert_eq!(recovered_report.records.first().map(|row| row.disposition), Some(EstateDisposition::Deployed));
+    assert!(recovered_report.records.iter().filter(|row| row.kind != "AWS::EC2::VPC").all(|row| {
+        row.disposition == EstateDisposition::Deployed && row.reason == EstateReason::OwnerCreated
+    }));
+    Ok(())
+}
+
+#[test]
+fn incomplete_same_id_vpc_evidence_blocks_default_exclusion_without_poisoning_other_vpcs() -> TestResult {
+    let complete_default = vpc(Some(true), "vpc-shared")?;
+    let partial = encode_map([("VpcId", Value::Text("vpc-shared".to_owned()))])?;
+    let unrelated_default = vpc(Some(true), "vpc-independent")?;
+    let shared_gateway = internet_gateway("vpc-shared")?;
+    let independent_gateway = internet_gateway("vpc-independent")?;
+    let rows = [
+        stored("AWS::EC2::VPC", "vpc-complete", &complete_default),
+        stored("AWS::EC2::VPC", "vpc-partial", &partial),
+        stored("AWS::EC2::VPC", "vpc-independent", &unrelated_default),
+        stored("AWS::EC2::InternetGateway", "igw-shared", &shared_gateway),
+        stored("AWS::EC2::InternetGateway", "igw-independent", &independent_gateway),
+    ];
+
+    let report = classify_estate_report(&rows, CATALOG)?;
+
+    assert_eq!(report.counts.unknown(), 3);
+    assert_eq!(report.counts.excluded(), 2);
+    assert_eq!(report.counts.deployed(), 0);
+    for record in report.records.iter().filter(|record| {
+        record.id == "vpc-complete" || record.id == "vpc-partial" || record.id == "igw-shared"
+    }) {
+        assert_eq!(record.disposition, EstateDisposition::Unknown);
+        assert_eq!(record.reason, EstateReason::IncompleteVpcEvidence);
+        assert!(record.evidence.incomplete_vpc);
+        assert!(record.evidence.sources.iter().any(|source| source.id == "vpc-complete"));
+        assert!(record.evidence.sources.iter().any(|source| source.id == "vpc-partial"));
+    }
+    let independent_vpc = report.records.iter().find(|record| record.id == "vpc-independent").ok_or("missing independent VPC")?;
+    let independent_gateway = report.records.iter().find(|record| record.id == "igw-independent").ok_or("missing independent gateway")?;
+    assert_eq!(independent_vpc.disposition, EstateDisposition::Excluded);
+    assert_eq!(independent_vpc.reason, EstateReason::DefaultVpc);
+    assert_eq!(independent_gateway.disposition, EstateDisposition::Excluded);
+    assert_eq!(independent_gateway.reason, EstateReason::DefaultVpc);
+    assert!(independent_gateway.evidence.sources.iter().any(|source| source.id == "vpc-independent"));
+
+    let recovered_rows = [
+        rows[0],
+        rows[2],
+        rows[3],
+        rows[4],
+    ];
+    let recovered = classify_estate_report(&recovered_rows, CATALOG)?;
+    assert_eq!(recovered.counts.unknown(), 0);
+    assert_eq!(recovered.counts.excluded(), 4);
+    assert!(recovered.records.iter().all(|record| record.disposition == EstateDisposition::Excluded));
+    Ok(())
+}
+
+#[test]
+fn malformed_route_table_associations_are_unknown_but_unresolved_fields_are_unreadable() -> TestResult {
+    let owned_vpc = vpc(Some(false), "vpc-owned")?;
+    let missing_main = encode_map([
+        ("VpcId", Value::Text("vpc-owned".to_owned())),
+        ("Associations", Value::List(vec![Value::Map(BTreeMap::new())])),
+    ])?;
+    let wrong_main = encode_map([
+        ("VpcId", Value::Text("vpc-owned".to_owned())),
+        ("Associations", Value::List(vec![Value::Map(BTreeMap::from([(
+            Key::Name("Main".to_owned()),
+            Value::Text("not a boolean".to_owned()),
+        )]))])),
+    ])?;
+    let malformed_list = encode_map([
+        ("VpcId", Value::Text("vpc-owned".to_owned())),
+        ("Associations", Value::Text("not a list".to_owned())),
+    ])?;
+    let unresolved_associations = Value::Map(BTreeMap::from([(
+        Key::Field(FieldId::new(65_534)?),
+        Value::Bool(false),
+    )]));
+    let unresolved_main = encode_map([
+        ("VpcId", Value::Text("vpc-owned".to_owned())),
+        ("Associations", Value::List(vec![unresolved_associations])),
+    ])?;
+    let rows = [
+        stored("AWS::EC2::VPC", "vpc-owned", &owned_vpc),
+        stored("AWS::EC2::RouteTable", "missing-main", &missing_main),
+        stored("AWS::EC2::RouteTable", "wrong-main", &wrong_main),
+        stored("AWS::EC2::RouteTable", "malformed-list", &malformed_list),
+        stored("AWS::EC2::RouteTable", "unresolved-main", &unresolved_main),
+    ];
+
+    let report = classify_estate_report(&rows, CATALOG)?;
+
+    assert_eq!(report.counts.unknown(), 3);
+    assert_eq!(report.counts.unreadable(), 1);
+    let missing = report.records.get(1).ok_or("missing Main record")?;
+    let wrong = report.records.get(2).ok_or("missing wrong-typed Main record")?;
+    let malformed = report.records.get(3).ok_or("missing Associations record")?;
+    let unresolved = report.records.get(4).ok_or("missing unresolved-field record")?;
+    assert_eq!(missing.reason, EstateReason::IncompleteResource);
+    assert_eq!(wrong.reason, EstateReason::IncompleteResource);
+    assert_eq!(malformed.reason, EstateReason::IncompleteResource);
+    assert_eq!(unresolved.reason, EstateReason::UnresolvedField);
+    assert_eq!(missing.account, ACCOUNT);
+    assert_eq!(missing.region, REGION);
+    assert_eq!(malformed.account, ACCOUNT);
+    assert_eq!(malformed.region, REGION);
+    assert_eq!(unresolved.account, ACCOUNT);
+    assert_eq!(unresolved.region, REGION);
+    assert!(missing.evidence.owner_created_vpc);
+    assert!(malformed.evidence.owner_created_vpc);
+    assert!(unresolved.evidence.owner_created_vpc);
+    assert_eq!(missing.evidence.sources.len(), 1);
+    Ok(())
+}
+
+#[test]
+fn route_table_unresolved_association_field_is_unreadable() -> TestResult {
+    let owned_vpc = vpc(Some(false), "vpc-owned")?;
+    let association = Value::Map(BTreeMap::from([(
+        Key::Field(FieldId::new(65_534)?),
+        Value::Bool(false),
+    )]));
+    let table = encode_map([
+        ("VpcId", Value::Text("vpc-owned".to_owned())),
+        ("Associations", Value::List(vec![association])),
+    ])?;
+    let rows = [
+        stored("AWS::EC2::VPC", "vpc-owned", &owned_vpc),
+        stored("AWS::EC2::RouteTable", "route-table", &table),
+    ];
+
+    let report = classify_estate_report(&rows, CATALOG)?;
+
+    assert_eq!(report.counts.unreadable(), 1);
+    assert_eq!(report.counts.deployed(), 1);
+    let route_table = report.records.get(1).ok_or("missing route table classification")?;
+    assert_eq!(route_table.disposition, EstateDisposition::Unreadable);
+    assert_eq!(route_table.reason, EstateReason::UnresolvedField);
+    assert!(route_table.evidence.unresolved_field);
+    assert_eq!(route_table.account, ACCOUNT);
+    assert_eq!(route_table.region, REGION);
+    assert_eq!(route_table.evidence.sources.len(), 1);
+    assert!(route_table.evidence.owner_created_vpc);
+    Ok(())
+}
 #[test]
 fn missing_context_evidence_stays_unknown_and_complete_default_context_is_excluded() -> TestResult {
     let gateway = internet_gateway("vpc-default")?;
@@ -196,8 +419,11 @@ fn role_policy_identity_mismatch_is_not_counted_as_deployed_and_invalid_values_a
     ])?;
     let valid_id = "10:owner-role|6:inline";
     let policy = encode_map([("$", Value::Text("inline".to_owned()))])?;
-    let exact_counterexample = "10:owner-role|6:other";
-    let inconsistent_id = "10:owner-role|5:other";
+    let exact_counterexample = "10:owner-role|5:other";
+    let inconsistent_id = "10:owner-role|6:other";
+    let missing_name_id = "10:owner-role|7:missing";
+    let malformed_value_id = "10:owner-role|9:malformed";
+    let empty_value_id = "10:owner-role|5:empty";
     let missing_name = encode_map([])?;
     let malformed_value = encode_map([("$", Value::Bool(true))])?;
     let empty_value = encode_map([("$", Value::Text(String::new()))])?;
@@ -206,14 +432,40 @@ fn role_policy_identity_mismatch_is_not_counted_as_deployed_and_invalid_values_a
         stored("AWS::IAM::RolePolicy", valid_id, &policy),
         stored("AWS::IAM::RolePolicy", exact_counterexample, &policy),
         stored("AWS::IAM::RolePolicy", inconsistent_id, &policy),
-        stored("AWS::IAM::RolePolicy", valid_id, &missing_name),
-        stored("AWS::IAM::RolePolicy", valid_id, &malformed_value),
-        stored("AWS::IAM::RolePolicy", valid_id, &empty_value),
+        stored("AWS::IAM::RolePolicy", missing_name_id, &missing_name),
+        stored("AWS::IAM::RolePolicy", malformed_value_id, &malformed_value),
+        stored("AWS::IAM::RolePolicy", empty_value_id, &empty_value),
     ];
 
-    let result = classify_estate(&rows, CATALOG)?;
+    let result = classify_estate_report(&rows, CATALOG)?;
 
-    assert_eq!(counts(result), (7, 2, 0, 2, 3));
+    assert_eq!(counts(result.counts), (7, 2, 0, 2, 3));
+    let mismatch = result.records.get(2).ok_or("missing policy name mismatch")?;
+    assert_eq!(mismatch.account, ACCOUNT);
+    assert_eq!(mismatch.region, REGION);
+    assert_eq!(mismatch.disposition, EstateDisposition::Unknown);
+    assert_eq!(mismatch.reason, EstateReason::IdentityMismatch);
+    assert!(!mismatch.evidence.missing);
+    assert_eq!(mismatch.evidence.sources.len(), 1);
+    assert_eq!(mismatch.evidence.sources.first().map(|source| source.id.as_str()), Some("owner-role"));
+    let recovered = encode_map([("$", Value::Text("other".to_owned()))])?;
+    let recovered_rows = [
+        stored("AWS::IAM::Role", "owner-role", &role),
+        stored("AWS::IAM::RolePolicy", exact_counterexample, &recovered),
+    ];
+    let recovered = classify_estate_report(&recovered_rows, CATALOG)?;
+    assert_eq!(counts(recovered.counts), (2, 2, 0, 0, 0));
+
+    let missing_role_policy = encode_map([("$", Value::Text("other".to_owned()))])?;
+    let missing_role = classify_estate_report(
+        &[stored("AWS::IAM::RolePolicy", "10:absent-role|5:other", &missing_role_policy)],
+        CATALOG,
+    )?;
+    assert_eq!(counts(missing_role.counts), (1, 0, 0, 1, 0));
+    let policy = missing_role.records.first().ok_or("missing role policy classification")?;
+    assert_eq!(policy.reason, EstateReason::MissingRoleEvidence);
+    assert!(policy.evidence.missing);
+    assert!(policy.evidence.sources.is_empty());
     Ok(())
 }
 
@@ -300,12 +552,20 @@ fn unreadable_context_after_success_is_not_counted_owned_and_recovers() -> TestR
 #[test]
 fn enforces_estate_row_record_and_input_byte_limits() -> TestResult {
     let empty_record = [0xa0];
-    let row = stored("AWS::Fictional::Resource", "", &empty_record);
-    let at_row_limit = vec![row; MAX_ESTATE_ROWS];
+    let ids: Vec<String> = (0..MAX_ESTATE_ROWS).map(|index| format!("resource-{index}"))
+        .collect();
+    let at_row_limit: Vec<Stored<'_>> = ids
+        .iter()
+        .map(|id| stored("AWS::Fictional::Resource", id, &empty_record))
+        .collect();
     let result = classify_estate(&at_row_limit, CATALOG)?;
     assert_eq!(counts(result), (MAX_ESTATE_ROWS, 0, 0, MAX_ESTATE_ROWS, 0));
 
-    let over_row_limit = vec![row; MAX_ESTATE_ROWS + 1];
+    let over_row_limit = at_row_limit
+        .iter()
+        .copied()
+        .chain(at_row_limit.first().copied())
+        .collect::<Vec<_>>();
     assert!(matches!(
         classify_estate(&over_row_limit, CATALOG),
         Err(EstateError::TooManyRows { actual, max })

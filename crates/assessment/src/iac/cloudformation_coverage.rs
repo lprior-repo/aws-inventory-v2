@@ -13,7 +13,8 @@ const _: () = assert!(
 pub use decision::{CoverageState, MAX_STACK_LIST_PAGES, MAX_STACK_LIST_RECORDS};
 use decision::{PAGINATION_EXHAUSTED, PAGINATION_TRUNCATED, PAGINATION_UNKNOWN, REQUEST_SUCCEEDED};
 pub use publication::{
-    StackListCaptureFailure, StackListPublication, StackListSourceError, capture_stack_list,
+    SnapshotStackListPublication, StackListCaptureFailure, StackListPublication,
+    StackListSourceError, capture_stack_list,
 };
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]

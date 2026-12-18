@@ -2,7 +2,12 @@ use super::*;
 use crate::data::Estate;
 use crate::worker::projection::graph_node_key;
 use fixtures::{await_event, everything_deployed, ui_edge};
+use inventory_core::record::{FieldId, Key, Record, Value};
 use sqlx::{Connection, PgConnection};
+use std::collections::BTreeMap;
+
+#[path = "estate/vpc_evidence.rs"]
+mod vpc_evidence;
 
 async fn estate(worker: &DataWorker) -> TestResult<(Estate, Option<String>)> {
     let waited = tokio::time::timeout(Duration::from_secs(20), async {
@@ -127,12 +132,23 @@ fn given_kinds_the_deployment_rule_does_not_know_when_worker_starts_then_nothing
         assert_eq!((counts, rows, total), (Counts::default(), Vec::new(), 0));
         let (estate, error) = estate(&worker).await?;
         assert_eq!(error, None);
+        assert!(estate.nodes.is_empty());
+        assert_eq!(estate.edges, Vec::new());
+        assert_eq!(estate.excluded, 0);
+        assert_eq!(estate.unclassified, 2);
+        assert_eq!(estate.unreadable, 0);
+        assert_eq!(estate.records.len(), 2);
+        assert!(estate.records.iter().all(|record| {
+            record.disposition == inventory_assessment::evidence::estate::EstateDisposition::Unknown
+                && record.reason
+                    == inventory_assessment::evidence::estate::EstateReason::NoDeploymentRule
+                && record.account == ACCOUNT
+                && record.region == REGION
+                && record.kind == KIND
+        }));
         assert_eq!(
-            estate,
-            Estate {
-                unclassified: 2,
-                ..Estate::default()
-            }
+            estate.records.iter().map(|record| record.id.as_str()).collect::<Vec<_>>(),
+            vec!["b", "shared"]
         );
         drop(worker);
         fixture.finish().await
@@ -393,6 +409,382 @@ async fn seed(fixture: &Fixture) -> TestResult<Vec<Row>> {
         .await
 }
 
+async fn seed_default_network(fixture: &Fixture) -> TestResult<Vec<u8>> {
+    let vpc = Record::encode(&Value::Map(BTreeMap::from([
+        (Key::Name("VpcId".to_owned()), Value::Text("vpc-default".to_owned())),
+        (Key::Name("IsDefault".to_owned()), Value::Bool(true)),
+    ])))?.into_bytes();
+    let gateway = Record::encode(&Value::Map(BTreeMap::from([(
+        Key::Name("Attachments".to_owned()),
+        Value::List(vec![Value::Map(BTreeMap::from([(
+            Key::Name("VpcId".to_owned()),
+            Value::Text("vpc-default".to_owned()),
+        )]))]),
+    )])))?.into_bytes();
+    let route_table = Record::encode(&Value::Map(BTreeMap::from([
+        (Key::Name("VpcId".to_owned()), Value::Text("vpc-default".to_owned())),
+        (
+            Key::Name("Associations".to_owned()),
+            Value::List(vec![Value::Map(BTreeMap::from([(
+                Key::Name("Main".to_owned()),
+                Value::Bool(true),
+            )]))]),
+        ),
+    ])))?.into_bytes();
+    let pool = sqlx::PgPool::connect(fixture.url()).await?;
+    sqlx::raw_sql(
+        "CREATE TABLE inventory.aws_ec2_vpc(account text NOT NULL,region text NOT NULL,id text NOT NULL,content_hash bytea NOT NULL,first_seen bigint NOT NULL,last_changed bigint NOT NULL,record bytea NOT NULL,PRIMARY KEY(account,region,id)); \
+         CREATE TABLE inventory.aws_ec2_internet_gateway(account text NOT NULL,region text NOT NULL,id text NOT NULL,content_hash bytea NOT NULL,first_seen bigint NOT NULL,last_changed bigint NOT NULL,record bytea NOT NULL,PRIMARY KEY(account,region,id)); \
+         CREATE TABLE inventory.aws_ec2_route_table(account text NOT NULL,region text NOT NULL,id text NOT NULL,content_hash bytea NOT NULL,first_seen bigint NOT NULL,last_changed bigint NOT NULL,record bytea NOT NULL,PRIMARY KEY(account,region,id)); \
+         INSERT INTO inventory.kinds(kind,table_name) VALUES('AWS::EC2::VPC','aws_ec2_vpc'),('AWS::EC2::InternetGateway','aws_ec2_internet_gateway'),('AWS::EC2::RouteTable','aws_ec2_route_table')",
+    )
+    .execute(&pool)
+    .await?;
+    for (kind, id, record, table) in [
+        ("AWS::EC2::VPC", "vpc-default", vpc.as_slice(), "aws_ec2_vpc"),
+        (
+            "AWS::EC2::InternetGateway",
+            "igw-default",
+            gateway.as_slice(),
+            "aws_ec2_internet_gateway",
+        ),
+        (
+            "AWS::EC2::RouteTable",
+            "rtb-default",
+            route_table.as_slice(),
+            "aws_ec2_route_table",
+        ),
+    ] {
+        insert_network_record(&pool, kind, id, record, table).await?;
+    }
+    pool.close().await;
+    Ok(vpc)
+}
+
+async fn insert_network_record(
+    pool: &sqlx::PgPool,
+    kind: &str,
+    id: &str,
+    record: &[u8],
+    table: &str,
+) -> TestResult {
+    sqlx::query(
+        "INSERT INTO inventory.resources(account,region,kind,id,name,content_hash,first_seen,last_changed) \
+         VALUES($1,$2,$3,$4,$4,sha256($5),1,1)",
+    )
+    .bind(ACCOUNT)
+    .bind(REGION)
+    .bind(kind)
+    .bind(id)
+    .bind(record)
+    .execute(pool)
+    .await?;
+    let statement = match table {
+        "aws_ec2_vpc" => "INSERT INTO inventory.aws_ec2_vpc(account,region,id,content_hash,first_seen,last_changed,record) VALUES($1,$2,$3,sha256($4),1,1,$4)",
+        "aws_ec2_internet_gateway" => "INSERT INTO inventory.aws_ec2_internet_gateway(account,region,id,content_hash,first_seen,last_changed,record) VALUES($1,$2,$3,sha256($4),1,1,$4)",
+        "aws_ec2_route_table" => "INSERT INTO inventory.aws_ec2_route_table(account,region,id,content_hash,first_seen,last_changed,record) VALUES($1,$2,$3,sha256($4),1,1,$4)",
+        _ => return Err("unsupported network inventory table".into()),
+    };
+    sqlx::query(statement)
+        .bind(ACCOUNT)
+        .bind(REGION)
+        .bind(id)
+        .bind(record)
+        .execute(pool)
+        .await?;
+    Ok(())
+}
+
+async fn replace_default_route_table(fixture: &Fixture, record: &[u8]) -> TestResult {
+    let pool = sqlx::PgPool::connect(fixture.url()).await?;
+    let mut transaction = pool.begin().await?;
+    sqlx::query("UPDATE inventory.aws_ec2_route_table SET record=$1,content_hash=sha256($1) WHERE account=$2 AND region=$3 AND id='rtb-default'")
+        .bind(record)
+        .bind(ACCOUNT)
+        .bind(REGION)
+        .execute(&mut *transaction)
+        .await?;
+    sqlx::query("UPDATE inventory.resources SET content_hash=sha256($1) WHERE account=$2 AND region=$3 AND kind='AWS::EC2::RouteTable' AND id='rtb-default'")
+        .bind(record)
+        .bind(ACCOUNT)
+        .bind(REGION)
+        .execute(&mut *transaction)
+        .await?;
+    transaction.commit().await?;
+    pool.close().await;
+    Ok(())
+}
+
+async fn assert_malformed_route_table(worker: &DataWorker) -> TestResult {
+    use inventory_assessment::evidence::estate::{EstateDisposition, EstateReason};
+
+    let (_, rows, total) = snapshot(worker).await?;
+    assert_eq!(rows.len(), 2);
+    assert_eq!(total, 2);
+    let (estate, error) = estate(worker).await?;
+    assert_eq!(error, None);
+    assert_eq!(estate.nodes.len(), 2);
+    assert_eq!(estate.records.len(), 3);
+    assert_eq!(estate.excluded, 0);
+    assert_eq!(estate.unclassified, 1);
+    assert_eq!(estate.unreadable, 0);
+    let route_table = estate.records.iter().find(|record| record.kind == "AWS::EC2::RouteTable").ok_or("missing malformed route-table classification")?;
+    assert_eq!(route_table.disposition, EstateDisposition::Unknown);
+    assert_eq!(route_table.reason, EstateReason::IncompleteResource);
+    assert!(route_table.evidence.owner_created_vpc);
+    assert!(route_table.evidence.incomplete_resource);
+    assert!(route_table.evidence.sources.iter().any(|source| source.id == "vpc-default"));
+    let model = crate::dag::estate::model::EstateModel::build(&estate);
+    let service = model.services().iter().find(|service| service.name == "EC2").ok_or("missing EC2 estate service")?;
+    assert_eq!((service.count, service.excluded, service.unknown, service.unreadable), (2, 0, 1, 0));
+    assert!(service.explanations.iter().any(|line| {
+        line.contains("rtb-default")
+            && line.contains("incomplete resource")
+            && line.contains("vpc-default")
+    }));
+    Ok(())
+}
+
+async fn assert_unresolved_route_table(worker: &DataWorker) -> TestResult {
+    use inventory_assessment::evidence::estate::{EstateDisposition, EstateReason};
+
+    let (_, rows, total) = snapshot(worker).await?;
+    assert_eq!(rows.len(), 2);
+    assert_eq!(total, 2);
+    let (estate, error) = estate(worker).await?;
+    assert_eq!(error, None);
+    assert_eq!(estate.nodes.len(), 2);
+    assert_eq!(estate.records.len(), 3);
+    assert_eq!(estate.excluded, 0);
+    assert_eq!(estate.unclassified, 0);
+    assert_eq!(estate.unreadable, 1);
+    let route_table = estate.records.iter().find(|record| record.kind == "AWS::EC2::RouteTable").ok_or("missing unresolved route-table classification")?;
+    assert_eq!(route_table.disposition, EstateDisposition::Unreadable);
+    assert_eq!(route_table.reason, EstateReason::UnresolvedField);
+    assert!(route_table.evidence.unresolved_field);
+    let model = crate::dag::estate::model::EstateModel::build(&estate);
+    let service = model.services().iter().find(|service| service.name == "EC2").ok_or("missing EC2 estate service")?;
+    assert_eq!((service.count, service.excluded, service.unknown, service.unreadable), (2, 0, 0, 1));
+    assert!(service.explanations.iter().any(|line| {
+        line.contains("rtb-default") && line.contains("unresolved field")
+    }));
+    Ok(())
+}
+async fn replace_default_vpc(fixture: &Fixture, record: &[u8]) -> TestResult {
+    let pool = sqlx::PgPool::connect(fixture.url()).await?;
+    let mut transaction = pool.begin().await?;
+    sqlx::query("UPDATE inventory.aws_ec2_vpc SET record=$1,content_hash=sha256($1) WHERE account=$2 AND region=$3 AND id='vpc-default'")
+        .bind(record)
+        .bind(ACCOUNT)
+        .bind(REGION)
+        .execute(&mut *transaction)
+        .await?;
+    sqlx::query("UPDATE inventory.resources SET content_hash=sha256($1) WHERE account=$2 AND region=$3 AND kind='AWS::EC2::VPC' AND id='vpc-default'")
+        .bind(record)
+        .bind(ACCOUNT)
+        .bind(REGION)
+        .execute(&mut *transaction)
+        .await?;
+    transaction.commit().await?;
+    pool.close().await;
+    Ok(())
+}
+
+async fn insert_conflicting_owner_vpc(fixture: &Fixture) -> TestResult {
+    let record = Record::encode(&Value::Map(BTreeMap::from([
+        (Key::Name("VpcId".to_owned()), Value::Text("vpc-default".to_owned())),
+        (Key::Name("IsDefault".to_owned()), Value::Bool(false)),
+    ])))?.into_bytes();
+    let pool = sqlx::PgPool::connect(fixture.url()).await?;
+    insert_network_record(&pool, "AWS::EC2::VPC", "vpc-owner-record", &record, "aws_ec2_vpc").await?;
+    pool.close().await;
+    Ok(())
+}
+
+async fn remove_conflicting_owner_vpc(fixture: &Fixture) -> TestResult {
+    let pool = sqlx::PgPool::connect(fixture.url()).await?;
+    let mut transaction = pool.begin().await?;
+    sqlx::query("DELETE FROM inventory.resources WHERE account=$1 AND region=$2 AND kind='AWS::EC2::VPC' AND id='vpc-owner-record'")
+        .bind(ACCOUNT)
+        .bind(REGION)
+        .execute(&mut *transaction)
+        .await?;
+    sqlx::query("DELETE FROM inventory.aws_ec2_vpc WHERE account=$1 AND region=$2 AND id='vpc-owner-record'")
+        .bind(ACCOUNT)
+        .bind(REGION)
+        .execute(&mut *transaction)
+        .await?;
+    transaction.commit().await?;
+    pool.close().await;
+    Ok(())
+}
+
+async fn assert_ambiguous_network(worker: &DataWorker) -> TestResult<Estate> {
+    use inventory_assessment::evidence::estate::{EstateDisposition, EstateReason};
+
+    let (_, rows, total) = snapshot(worker).await?;
+    assert!(rows.is_empty());
+    assert_eq!(total, 0);
+    let (estate, error) = estate(worker).await?;
+    assert_eq!(error, None);
+    assert!(estate.nodes.is_empty());
+    assert_eq!(estate.records.len(), 4);
+    assert_eq!((estate.excluded, estate.unclassified, estate.unreadable), (0, 4, 0));
+    for record in estate.records.iter() {
+        assert_eq!(record.disposition, EstateDisposition::Unknown);
+        assert_eq!(record.reason, EstateReason::AmbiguousVpcEvidence);
+        assert!(record.evidence.ambiguous);
+        assert_eq!(record.account, ACCOUNT);
+        assert_eq!(record.region, REGION);
+        assert!(record.evidence.sources.iter().any(|source| source.id == "vpc-default"));
+        assert!(record.evidence.sources.iter().any(|source| source.id == "vpc-owner-record"));
+    }
+    let route_table = estate.records.iter().find(|record| record.kind == "AWS::EC2::RouteTable").ok_or("missing ambiguous route table")?;
+    assert!(route_table.evidence.main_route_table);
+    assert_eq!(route_table.reason, EstateReason::AmbiguousVpcEvidence);
+    Ok(estate)
+}
+
+async fn assert_default_network(worker: &DataWorker, expected: inventory_assessment::evidence::estate::EstateDisposition) -> TestResult<Estate> {
+    let (counts, rows, total) = snapshot(worker).await?;
+    assert!(rows.is_empty());
+    assert_eq!(total, 0);
+    assert_eq!(counts.resources, 0);
+    assert_eq!(counts.accounts, 0);
+    assert_eq!(counts.regions, 0);
+    assert_eq!(counts.services, 0);
+    let (estate, error) = estate(worker).await?;
+    assert_eq!(error, None);
+    assert!(estate.nodes.is_empty());
+    assert_eq!(estate.edges, Vec::new());
+    assert_eq!(estate.records.len(), 3);
+    let vpc = estate.records.iter().find(|record| record.kind == "AWS::EC2::VPC").ok_or("missing VPC classification")?;
+    let gateway = estate.records.iter().find(|record| record.kind == "AWS::EC2::InternetGateway").ok_or("missing gateway classification")?;
+    let route_table = estate.records.iter().find(|record| record.kind == "AWS::EC2::RouteTable").ok_or("missing route-table classification")?;
+    assert_eq!(vpc.id, "vpc-default");
+    assert_eq!(gateway.id, "igw-default");
+    assert_eq!(route_table.id, "rtb-default");
+    assert_eq!(estate.excluded, if expected == inventory_assessment::evidence::estate::EstateDisposition::Excluded { 3 } else { 0 });
+    assert_eq!(estate.unclassified, 0);
+    assert_eq!(estate.unreadable, if expected == inventory_assessment::evidence::estate::EstateDisposition::Unreadable { 3 } else { 0 });
+    assert!(estate.records.iter().all(|record| record.disposition == expected));
+    if expected == inventory_assessment::evidence::estate::EstateDisposition::Excluded {
+        use inventory_assessment::evidence::estate::EstateReason;
+        assert_eq!(vpc.reason, EstateReason::DefaultVpc);
+        assert_eq!(gateway.reason, EstateReason::DefaultVpc);
+        assert_eq!(route_table.reason, EstateReason::MainRouteTable);
+        assert!(vpc.evidence.default_vpc);
+        assert!(gateway.evidence.default_vpc);
+        assert!(route_table.evidence.main_route_table);
+        assert!(vpc.evidence.sources.iter().any(|source| source.id == "vpc-default"));
+        assert!(gateway.evidence.sources.iter().any(|source| source.id == "vpc-default"));
+        assert!(route_table.evidence.sources.iter().any(|source| source.id == "vpc-default"));
+    } else {
+        use inventory_assessment::evidence::estate::EstateReason;
+        assert_eq!(vpc.reason, EstateReason::InvalidRecord);
+        assert_eq!(gateway.reason, EstateReason::IncompleteEvidence);
+        assert_eq!(route_table.reason, EstateReason::IncompleteEvidence);
+        assert!(gateway.evidence.missing);
+        assert!(route_table.evidence.missing);
+        assert!(route_table.evidence.main_route_table);
+        assert!(gateway.evidence.sources.is_empty());
+        assert!(route_table.evidence.sources.is_empty());
+    }
+    Ok(estate)
+}
+
+async fn assert_ambiguous_vpc_refresh(fixture: &Fixture, worker: &DataWorker) -> TestResult {
+    insert_conflicting_owner_vpc(fixture).await?;
+    worker.refresh(Filter::default())?;
+    let ambiguous = assert_ambiguous_network(worker).await?;
+    let model = crate::dag::estate::model::EstateModel::build(&ambiguous);
+    let service = model.services().iter().find(|service| service.name == "EC2").ok_or("missing EC2 estate service")?;
+    assert_eq!(service.unknown, 4);
+    assert!(service.explanations.iter().any(|line| {
+        line.contains("rtb-default")
+            && line.contains("ambiguous VPC evidence")
+            && line.contains("vpc-default")
+            && line.contains("vpc-owner-record")
+    }));
+    remove_conflicting_owner_vpc(fixture).await?;
+    worker.refresh(Filter::default())?;
+    assert_default_network(worker, inventory_assessment::evidence::estate::EstateDisposition::Excluded).await?;
+    Ok(())
+}
+
+async fn assert_route_table_refresh(fixture: &Fixture, worker: &DataWorker, valid_vpc: &[u8]) -> TestResult {
+    let owner_vpc = Record::encode(&Value::Map(BTreeMap::from([
+        (Key::Name("VpcId".to_owned()), Value::Text("vpc-default".to_owned())),
+        (Key::Name("IsDefault".to_owned()), Value::Bool(false)),
+    ])))?.into_bytes();
+    replace_default_vpc(fixture, &owner_vpc).await?;
+    let malformed_associations = Record::encode(&Value::Map(BTreeMap::from([
+        (Key::Name("VpcId".to_owned()), Value::Text("vpc-default".to_owned())),
+        (Key::Name("Associations".to_owned()), Value::Text("not a list".to_owned())),
+    ])))?.into_bytes();
+    replace_default_route_table(fixture, &malformed_associations).await?;
+    worker.refresh(Filter::default())?;
+    assert_malformed_route_table(worker).await?;
+    let unresolved_associations = Value::Map(BTreeMap::from([(
+        Key::Field(FieldId::new(65_534)?),
+        Value::Bool(true),
+    )]));
+    let unresolved_route_table = Record::encode(&Value::Map(BTreeMap::from([
+        (Key::Name("VpcId".to_owned()), Value::Text("vpc-default".to_owned())),
+        (
+            Key::Name("Associations".to_owned()),
+            Value::List(vec![unresolved_associations]),
+        ),
+    ])))?.into_bytes();
+    replace_default_route_table(fixture, &unresolved_route_table).await?;
+    worker.refresh(Filter::default())?;
+    assert_unresolved_route_table(worker).await?;
+    replace_default_vpc(fixture, valid_vpc).await?;
+    let recovered_route_table = Record::encode(&Value::Map(BTreeMap::from([
+        (Key::Name("VpcId".to_owned()), Value::Text("vpc-default".to_owned())),
+        (
+            Key::Name("Associations".to_owned()),
+            Value::List(vec![Value::Map(BTreeMap::from([(
+                Key::Name("Main".to_owned()),
+                Value::Bool(true),
+            )]))]),
+        ),
+    ])))?.into_bytes();
+    replace_default_route_table(fixture, &recovered_route_table).await?;
+    worker.refresh(Filter::default())?;
+    assert_default_network(worker, inventory_assessment::evidence::estate::EstateDisposition::Excluded).await?;
+    Ok(())
+}
+
+#[test]
+#[ignore = "requires INVENTORY_POSTGRES_URL"]
+fn given_default_vpc_evidence_becomes_unreadable_when_refreshed_then_estate_rejects_and_recovers() -> TestResult {
+    supervised_async(|| async {
+        let fixture = Fixture::new().await?;
+        let valid_vpc = seed_default_network(&fixture).await?;
+        let worker = start(&fixture, inventory_deployment::classify);
+        let recovered_default = assert_default_network(&worker, inventory_assessment::evidence::estate::EstateDisposition::Excluded).await?;
+        let model = crate::dag::estate::model::EstateModel::build(&recovered_default);
+        let service = model.services().iter().find(|service| service.name == "EC2").ok_or("missing EC2 estate service")?;
+        assert_eq!(service.excluded, 3);
+        assert!(service.explanations.iter().any(|line| {
+            line.contains("rtb-default")
+                && line.contains("main route table")
+                && line.contains("vpc-default")
+        }));
+        assert_ambiguous_vpc_refresh(&fixture, &worker).await?;
+        assert_route_table_refresh(&fixture, &worker, &valid_vpc).await?;
+        replace_default_vpc(&fixture, b"\xff").await?;
+        worker.refresh(Filter::default())?;
+        assert_default_network(&worker, inventory_assessment::evidence::estate::EstateDisposition::Unreadable).await?;
+        replace_default_vpc(&fixture, &valid_vpc).await?;
+        worker.refresh(Filter::default())?;
+        assert_default_network(&worker, inventory_assessment::evidence::estate::EstateDisposition::Excluded).await?;
+        drop(worker);
+        fixture.finish().await
+    })
+}
+
 /// Replaces the reviewed catalog with bytes that verify against their digest
 /// but are not a catalog.
 async fn replace_catalog_with_garbage(fixture: &Fixture) -> TestResult {
@@ -507,7 +899,6 @@ fn given_a_record_the_rule_cannot_read_when_estate_is_built_then_it_is_counted_u
 }
 
 #[test]
-#[ignore = "requires INVENTORY_POSTGRES_URL"]
 fn given_only_the_reviewed_catalog_changed_when_refreshed_then_the_inventory_is_reclassified()
 -> TestResult {
     supervised_async(|| async {
