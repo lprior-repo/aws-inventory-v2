@@ -2,6 +2,12 @@ use inventory_assessment::iac::cloudformation_ingest::{
     CloudFormationIngestError, CloudFormationSnapshotPageSet, PageTerminalEvidence,
     SnapshotPageEvidence,
 };
+#[path = "aii20/publication.rs"]
+mod publication;
+
+#[path = "aii20/production_binding.rs"]
+mod production_binding;
+
 use inventory_assessment::iac::cloudformation_stack::{CapturedField, StackStatus};
 use inventory_core::inventory::{Region, ScopeOutcome};
 use serde_json::{Value, json};
@@ -237,7 +243,6 @@ fn rejected_capture_does_not_drop_byte_identical_stacks_from_a_later_capture() -
         serde_json::to_vec(&first_response["StackSummaries"][0])?,
         serde_json::to_vec(&second_response["StackSummaries"][0])?,
     );
-
     let rejected_evidence = [
         SnapshotPageEvidence::Succeeded {
             request_token: None,
@@ -254,7 +259,6 @@ fn rejected_capture_does_not_drop_byte_identical_stacks_from_a_later_capture() -
         CloudFormationSnapshotPageSet::from_evidence(region()?, Some(&rejected_evidence)),
         Err(CloudFormationIngestError::RequestTokenMismatch),
     );
-
     let recovered_evidence = [
         rejected_evidence[0],
         SnapshotPageEvidence::Succeeded {
@@ -277,13 +281,12 @@ fn rejected_capture_does_not_drop_byte_identical_stacks_from_a_later_capture() -
             (FIRST_STACK_ID, StackStatus::CreateComplete),
         ],
     );
-
-    let second_changed_response = page(FIRST_STACK_ID, "payments-api", "UPDATE_COMPLETE", None);
+    let changed_response = page(FIRST_STACK_ID, "payments-api", "UPDATE_COMPLETE", None);
     let rejected_changed_status = [
         rejected_evidence[0],
         SnapshotPageEvidence::Succeeded {
             request_token: Some("wrong-cursor"),
-            response: &second_changed_response,
+            response: &changed_response,
             terminal: PageTerminalEvidence::Terminal,
         },
     ];
@@ -295,7 +298,7 @@ fn rejected_capture_does_not_drop_byte_identical_stacks_from_a_later_capture() -
         rejected_changed_status[0],
         SnapshotPageEvidence::Succeeded {
             request_token: Some(CURSOR_2),
-            response: &second_changed_response,
+            response: &changed_response,
             terminal: PageTerminalEvidence::Terminal,
         },
     ];

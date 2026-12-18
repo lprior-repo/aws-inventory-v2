@@ -590,6 +590,7 @@ RustActionBindings == {
     <<"CloudFormationSnapshotPageSet::from_evidence", "finite_model_scenarios_match_real_parser_and_consumer_transitions">>,
     <<"CloudFormationSnapshotPageSet::from_evidence", "failure_model_replay_and_recovery_match_public_capture_transitions">>,
     <<"CloudFormationSnapshotPageSet::from_evidence", "rejected_capture_does_not_drop_byte_identical_stacks_from_a_later_capture">>,
+    <<"SnapshotStackListPublication::replace_evidence/coverage/records", "publication::snapshot_publication_replaces_rejected_and_recovers_duplicate_records">>,
     <<"SnapshotPageEvidence::request_token", "finite_model_scenarios_match_real_parser_and_consumer_transitions">>,
     <<"CloudFormationSnapshotPageSet::stacks/coverage/pages", "observe_capture">>
 }
@@ -603,6 +604,15 @@ RustActionBinding(action) ==
         "ReadFailedSecondPage", "ReadReplaySecondPage", "ReadFailedThirdPage",
         "BeginRecovery", "ReadRecoveryFirstPage", "ReadRecoveryTerminalPage"}
     THEN <<"CloudFormationSnapshotPageSet::from_evidence", "failure_model_replay_and_recovery_match_public_capture_transitions">>
+    ELSE IF Scenario \in {"rejected-identical-duplicate-recovery", "rejected-duplicate-recovery"}
+        /\ attempt = "first" /\ action \in {"ReadFirstPage", "IssuePage2Request", "RejectMismatchedRequest", "BeginRejectedDuplicateRecovery"}
+    THEN <<"CloudFormationSnapshotPageSet::from_evidence", "rejected_capture_does_not_drop_byte_identical_stacks_from_a_later_capture">>
+    ELSE IF Scenario \in {"rejected-identical-duplicate-recovery", "rejected-duplicate-recovery"}
+        /\ attempt = "recovery" /\ action \in {"ReadFirstPage", "IssuePage2Request", "ReadDuplicateSecondPage", "DoneStutter"}
+    THEN <<"SnapshotStackListPublication::replace_evidence/coverage/records", "publication::snapshot_publication_replaces_rejected_and_recovers_duplicate_records">>
+    ELSE IF action \in {"RejectMismatchedRequest", "BeginRejectedDuplicateRecovery"}
+        /\ Scenario \in {"rejected-identical-duplicate-recovery", "rejected-duplicate-recovery"}
+    THEN <<"SnapshotStackListPublication::replace_evidence/coverage/records", "publication::snapshot_publication_replaces_rejected_and_recovers_duplicate_records">>
     ELSE IF action \in {"ReadDuplicateSecondPage", "RejectMismatchedRequest",
         "BeginRejectedDuplicateRecovery"}
     THEN <<"CloudFormationSnapshotPageSet::from_evidence", "rejected_capture_does_not_drop_byte_identical_stacks_from_a_later_capture">>
@@ -613,6 +623,20 @@ ActionRustMap == [action \in TlaActions |-> RustActionBinding(action)]
 ActionRustMapCoversNext ==
     /\ DOMAIN(ActionRustMap) = TlaActions
     /\ \A action \in TlaActions : ActionRustMap[action] \in RustActionBindings
+
+ProductionCoverageConsumerMatches ==
+    /\ (publication = "published" /\ visibleCoverage = "complete" =>
+        phase = "done" /\ successfulPages # {} /\ failedPages = {} /\ ~hasMore)
+    /\ (publication = "published" /\ visibleCoverage = "partial" =>
+        phase = "done" /\ successfulPages # {} /\ failedPages = {} /\ hasMore)
+    /\ (publication = "published" /\ visibleCoverage = "failed" =>
+        phase = "done"
+            /\ (failedPages # {} \/ evidenceRejected \/ Scenario = "empty-page-set")
+            /\ visibleStacks = StacksFromPages(successfulPageOrder))
+    /\ (publication = "published" /\ visibleCoverage = "unobserved" =>
+        phase = "done" /\ successfulPages = {} /\ failedPages = {} /\ visibleStacks = <<>>)
+    /\ (publication = "unpublished" => phase # "done" \/ visibleStacks = <<>>)
+
 Spec == Init /\ [][Next]_vars
 
 TypeOK ==
@@ -1128,6 +1152,25 @@ RejectedDuplicateRecoveryMatches ==
             /\ (Scenario = "rejected-identical-duplicate-recovery" => stacks[1] = stacks[2])
             /\ (Scenario = "rejected-duplicate-recovery" =>
                 stacks[1].status = "CREATE_COMPLETE" /\ stacks[2].status = "UPDATE_COMPLETE"))
+
+RejectedIdenticalDuplicateRecoveryMatches ==
+    Scenario = "rejected-identical-duplicate-recovery" =>
+        /\ RejectedDuplicateRecoveryMatches
+        /\ (attempt = "recovery" /\ phase = "done" =>
+            PagePayloads["page-1"] = PagePayloads["page-2"]
+            /\ stacks[1] = stacks[2]
+            /\ Len(stacks) = 2)
+
+RejectedChangedStatusDuplicateRecoveryMatches ==
+    Scenario = "rejected-duplicate-recovery" =>
+        /\ RejectedDuplicateRecoveryMatches
+        /\ (attempt = "recovery" /\ phase = "done" =>
+            PagePayloads["page-1"].id = PagePayloads["page-2"].id
+            /\ PagePayloads["page-1"].status = "CREATE_COMPLETE"
+            /\ PagePayloads["page-2"].status = "UPDATE_COMPLETE"
+            /\ stacks[1] = PagePayloads["page-1"]
+            /\ stacks[2] = PagePayloads["page-2"]
+            /\ Len(stacks) = 2)
 
 ReachedRejectedIdenticalDuplicateRecovery ==
     /\ Scenario = "rejected-identical-duplicate-recovery"

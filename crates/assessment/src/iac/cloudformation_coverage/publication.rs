@@ -2,10 +2,13 @@ use super::{
     CoverageState, MAX_STACK_LIST_PAGES, MAX_STACK_LIST_RECORDS, PaginationOutcome, StackCoverage,
     StackListEvidence, classify_stack_coverage, classify_stack_list_summary,
 };
+use crate::iac::cloudformation_ingest::{
+    CloudFormationIngestError, CloudFormationSnapshotPageSet, SnapshotPageEvidence,
+};
 use crate::iac::cloudformation_stack::{
     StackParseError, StackRecord, parse_stack_list_with_budget, valid_capture_region,
 };
-use inventory_core::inventory::Region;
+use inventory_core::inventory::{Region, ScopeOutcome};
 use serde_json::Value;
 use std::collections::HashSet;
 
@@ -43,6 +46,84 @@ impl<'a, E> StackListPublication<'a, E> {
 
     pub fn failure(&self) -> Option<&StackListCaptureFailure<E>> {
         self.failure.as_ref()
+    }
+}
+
+pub struct SnapshotStackListPublication {
+    region: Region,
+    snapshot: Option<CloudFormationSnapshotPageSet>,
+    failure: Option<CloudFormationIngestError>,
+}
+
+impl SnapshotStackListPublication {
+    pub fn new(region: Region) -> Self {
+        Self {
+            region,
+            snapshot: None,
+            failure: None,
+        }
+    }
+
+    pub fn replace_evidence(&mut self, evidence: Option<&[SnapshotPageEvidence<'_>]>) {
+        match CloudFormationSnapshotPageSet::from_evidence(self.region.clone(), evidence) {
+            Ok(snapshot) => {
+                self.snapshot = Some(snapshot);
+                self.failure = None;
+            }
+            Err(error) => {
+                self.snapshot = None;
+                self.failure = Some(error);
+            }
+        }
+    }
+
+    pub fn coverage(&self) -> StackCoverage<'_> {
+        let region = &self.region;
+        match self.snapshot.as_ref() {
+            Some(snapshot) if snapshot.coverage() == ScopeOutcome::Unobserved => {
+                classify_stack_coverage(region, StackListEvidence::NotRequested)
+            }
+            Some(snapshot) if snapshot.coverage() == ScopeOutcome::Complete => {
+                classify_stack_list_summary(
+                    region,
+                    PaginationOutcome::Exhausted,
+                    bounded_summary_count(snapshot.evidence_count()),
+                    bounded_summary_count(snapshot.stacks().count()),
+                )
+            }
+            Some(snapshot) if snapshot.coverage() == ScopeOutcome::Failed => {
+                classify_stack_coverage(region, StackListEvidence::Failed)
+            }
+            Some(snapshot) => classify_stack_list_summary(
+                region,
+                PaginationOutcome::Truncated,
+                bounded_summary_count(snapshot.evidence_count()),
+                bounded_summary_count(snapshot.stacks().count()),
+            ),
+            None if self.failure.is_some() => {
+                classify_stack_coverage(region, StackListEvidence::Failed)
+            }
+            None => classify_stack_coverage(region, StackListEvidence::NotRequested),
+        }
+    }
+
+    pub fn records(&self) -> impl Iterator<Item = &StackRecord> + '_ {
+        self.snapshot.iter().flat_map(|snapshot| snapshot.stacks())
+    }
+
+    pub fn snapshot(&self) -> Option<&CloudFormationSnapshotPageSet> {
+        self.snapshot.as_ref()
+    }
+
+    pub fn failure(&self) -> Option<&CloudFormationIngestError> {
+        self.failure.as_ref()
+    }
+}
+
+fn bounded_summary_count(count: usize) -> u32 {
+    match u32::try_from(count) {
+        Ok(count) => count,
+        Err(_) => u32::MAX,
     }
 }
 
