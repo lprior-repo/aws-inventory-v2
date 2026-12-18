@@ -1903,6 +1903,10 @@ assessment_ais17/AssessmentAis17.retired-rejected.expect-violation.cfg	12	Invari
 assessment_ais17/AssessmentAis17.scope-rejected.expect-violation.cfg	12	Invariant NotReachedScope is violated.
 assessment_ais17/AssessmentAis17.stale.expect-violation.cfg	12	Invariant NotReachedStale is violated.
 assessment_ais17/AssessmentAis17.unobserved.expect-violation.cfg	12	Invariant NotReachedUnobserved is violated.
+assessment_aibill/AssessmentAibill.duplicate-rejection.expect-violation.cfg	12	Invariant NotReachedDuplicateRejection is violated.
 assessment_aibill/AssessmentAibill.edge.expect-violation.cfg	12	Invariant NotReachedEdge is violated.
 assessment_aibill/AssessmentAibill.failure.expect-violation.cfg	12	Invariant NotReachedFailure is violated.
 assessment_aibill/AssessmentAibill.happy.expect-violation.cfg	12	Invariant NotReachedHappy is violated.
+assessment_aibill/AssessmentAibill.independent-call.expect-violation.cfg	12	Invariant NotReachedIndependentCall is violated.
+assessment_aibill/AssessmentAibill.overflow.expect-violation.cfg	12	Invariant NotReachedOverflow is violated.
+assessment_aibill/AssessmentAibill.retry.expect-violation.cfg	12	Invariant NotReachedFreshRetryWitness is violated.
