@@ -356,7 +356,7 @@ fn direct_scheduled_change_interval_uses_inclusive_millisecond_bounds() {
 }
 
 #[test]
-fn same_day_calendar_orders_source_before_opposing_precise_instants() {
+fn same_day_calendar_orders_precise_instants_before_source() {
     let cases = [
         (
             HealthEventFixture {
@@ -375,14 +375,14 @@ fn same_day_calendar_orders_source_before_opposing_precise_instants() {
             .record(),
             [
                 (
-                    "health:record:a-later",
-                    1_933_160_400_000,
-                    1_933_164_000_000,
-                ),
-                (
                     "health:record:z-earlier",
                     1_933_156_800_000,
                     1_933_160_400_000,
+                ),
+                (
+                    "health:record:a-later",
+                    1_933_160_400_000,
+                    1_933_164_000_000,
                 ),
             ],
         ),
@@ -434,7 +434,7 @@ fn same_day_calendar_orders_source_before_opposing_precise_instants() {
 }
 
 #[test]
-fn same_day_calendar_orders_matching_sources_by_distinct_health_targets() {
+fn same_day_calendar_orders_matching_sources_by_instant_before_health_target() {
     let lower_target_arn = health_event_arn("us-west-2", "a-target");
     let higher_target_arn = health_event_arn("us-west-2", "z-target");
     let later_lower_target = HealthEventFixture {
@@ -464,21 +464,21 @@ fn same_day_calendar_orders_matching_sources_by_distinct_health_targets() {
     assert_eq!(second.source_id, first.source_id);
     assert_eq!(
         first.instant.map(EpochMillis::value),
-        Some(1_933_160_400_000)
+        Some(1_933_156_800_000)
     );
     assert_eq!(
         second.instant.map(EpochMillis::value),
-        Some(1_933_156_800_000)
+        Some(1_933_160_400_000)
     );
     match &first.target {
         CalendarTarget::HealthChange { event_arn, .. } => {
-            assert_eq!(*event_arn, lower_target_arn.as_str());
+            assert_eq!(*event_arn, higher_target_arn.as_str());
         }
         _ => assert!(false, "first calendar target is not Health"),
     }
     match &second.target {
         CalendarTarget::HealthChange { event_arn, .. } => {
-            assert_eq!(*event_arn, higher_target_arn.as_str());
+            assert_eq!(*event_arn, lower_target_arn.as_str());
         }
         _ => assert!(false, "second calendar target is not Health"),
     }

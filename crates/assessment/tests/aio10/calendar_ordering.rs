@@ -43,14 +43,14 @@ fn utc_day_precedes_source_and_identity_for_offset_expiries() {
 }
 
 #[test]
-fn same_utc_day_orders_by_source_before_breaking_ties_by_instant() {
+fn same_utc_day_orders_by_instant_before_source() {
     for (input, expected) in [
         (
             [
                 ("2031-04-04T23:00:00-02:00", "z"),
                 ("2031-04-05T02:30:00+01:00", "a"),
             ],
-            [("a", 1_933_119_000_000), ("z", 1_933_117_200_000)],
+            [("z", 1_933_117_200_000), ("a", 1_933_119_000_000)],
         ),
         (
             [
@@ -102,8 +102,8 @@ fn tied_certificate_expiries_have_permutation_independent_calendar_order() {
         assert!(calendar.rejected().is_empty());
         let expected = [
             ("other-source", "cert-m", 1_933_156_800_125),
-            ("same-source", "cert-a", 1_933_156_800_126),
             ("same-source", "cert-z", 1_933_156_800_125),
+            ("same-source", "cert-a", 1_933_156_800_126),
         ];
         for (entry, (source_id, certificate_id, instant)) in calendar.dated().iter().zip(expected) {
             assert_eq!(entry.source_id, source_id);
