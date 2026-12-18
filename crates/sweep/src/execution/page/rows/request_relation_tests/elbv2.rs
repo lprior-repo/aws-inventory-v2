@@ -8,7 +8,7 @@ const TARGET_GROUP: &str =
 const VPC: &str = "vpc-0abc1234";
 
 fn compiled() -> Checked<consumer_fixture::Compiled> {
-    crate::consumer_fixture::compile_many(&[
+    crate::consumer_fixture::compile_many_with_generated_relations(&[
         (
             "elastic-load-balancing-v2",
             "2015-12-01",
@@ -62,6 +62,7 @@ fn production_observation(
 
 async fn commit(
     store: &PgStore,
+    registry: &SchemaRegistry,
     service: &str,
     operation: &str,
     observation: Observation,
@@ -89,20 +90,24 @@ async fn commit(
         .claim(&sweep, time, 1000)
         .await?
         .ok_or("production relation lease absent")?;
-    store
-        .commit_page(PageCommit {
-            lease,
-            observations: vec![observation],
-            unresolved: references,
-            edges: Vec::new(),
-            tags: Vec::new(),
-            children: Vec::new(),
-            next_token: None,
-            continuation_digest: None,
-            done: true,
-            observed_at_ms: time,
-        })
-        .await?;
+    let page = PageCommit {
+        lease,
+        observations: vec![observation],
+        unresolved: references,
+        edges: Vec::new(),
+        tags: Vec::new(),
+        children: Vec::new(),
+        next_token: None,
+        continuation_digest: None,
+        done: true,
+        observed_at_ms: time,
+    };
+    registry.admit_page(&page).map_err(|error| {
+        std::io::Error::other(format!("admit {service}.{operation} page failed: {error}"))
+    })?;
+    store.commit_page(page).await.map_err(|error| {
+        std::io::Error::other(format!("commit {service}.{operation} failed: {error}"))
+    })?;
     Ok(())
 }
 
@@ -113,7 +118,7 @@ async fn given_target_group_reference_precedes_vpc_identity_then_late_vpc_resolv
     let compiled = compiled()?;
     let catalog = RuntimeCatalog::from_bytes(&compiled.bytes)?;
     let registry = SchemaRegistry::new(&compiled.bytes, catalog.schemas().to_vec())?;
-    let (database, store) = crate::test_store::create(registry).await?;
+    let (database, store) = crate::test_store::create(registry.clone()).await?;
     let home = RegionId::parse("us-east-1")?;
     let target_group_row = production_record(
         &compiled,
@@ -151,6 +156,7 @@ async fn given_target_group_reference_precedes_vpc_identity_then_late_vpc_resolv
     assert_eq!(reference.target.value().as_str(), VPC);
     commit(
         &store,
+        &registry,
         "elastic-load-balancing-v2",
         "DescribeTargetGroups",
         target_group,
@@ -167,7 +173,16 @@ async fn given_target_group_reference_precedes_vpc_identity_then_late_vpc_resolv
     let vpc_row = production_record(&compiled, &[("VpcId", Value::Text(VPC.into()))])?;
     let vpc = production_observation(&catalog, "ec2", "DescribeVpcs", vpc_row, &home)?;
     let target_key = vpc.key().clone();
-    commit(&store, "ec2", "DescribeVpcs", vpc, Vec::new(), 1002).await?;
+    commit(
+        &store,
+        &registry,
+        "ec2",
+        "DescribeVpcs",
+        vpc,
+        Vec::new(),
+        1002,
+    )
+    .await?;
     let projection = crate::test_store::projection_edges_for(&store, &source_key, None, 10).await?;
     store.close().await;
     database.finish().await?;

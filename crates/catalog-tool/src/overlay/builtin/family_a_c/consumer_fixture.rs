@@ -119,7 +119,21 @@ pub(super) fn compile_many(sources: &[(&str, &str, &[&str])]) -> TestResult<Comp
 
 pub(super) fn compile_many_with(
     sources: &[(&str, &str, &[&str])],
+    customize: impl FnMut(&str, overlay::ServiceOverlay) -> TestResult<overlay::ServiceOverlay>,
+) -> TestResult<Compiled> {
+    compile_many_with_relations(sources, customize, false)
+}
+
+pub(super) fn compile_many_with_generated_relations(
+    sources: &[(&str, &str, &[&str])],
+) -> TestResult<Compiled> {
+    compile_many_with_relations(sources, |_, policy| Ok(policy), true)
+}
+
+fn compile_many_with_relations(
+    sources: &[(&str, &str, &[&str])],
     mut customize: impl FnMut(&str, overlay::ServiceOverlay) -> TestResult<overlay::ServiceOverlay>,
+    include_generated_relations: bool,
 ) -> TestResult<Compiled> {
     let models = sources
         .iter()
@@ -154,6 +168,12 @@ pub(super) fn compile_many_with(
     let mappings = kind_map::embedded(&fs::read(
         root().join("catalog/cloudcontrol-universal.json"),
     )?)?;
+    let mappings = if include_generated_relations {
+        let generated = fs::read(root().join("catalog/relations.generated.tsv"))?;
+        mappings.with_generated_relations(&generated)?
+    } else {
+        mappings
+    };
     let bytes = runtime_catalog::augment(&base, &checked, &mappings, &endpoints)?;
     temporary.close()?;
     Ok(Compiled { bytes, fields })

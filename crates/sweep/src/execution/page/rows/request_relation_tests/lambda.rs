@@ -250,7 +250,7 @@ fn assert_bulk_parts(parts: &crate::execution::page::PageParts, versions: &[Stri
                 arn.clone(),
                 "VERSION_OF".to_owned(),
                 "AWS::Lambda::Function".to_owned(),
-                FUNCTION.to_owned(),
+                "example".to_owned(),
             )
         })
         .collect::<BTreeSet<_>>();
