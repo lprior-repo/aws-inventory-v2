@@ -3,9 +3,11 @@ use super::{
     FINDING_CARD_WIDTH, FINDING_FONT_PIXELS, LINE_HEIGHT, NODE_ROW_GAP,
     NODE_TEXT_WIDTH, NODE_WIDTH, NODE_X_STEP, FINDING_TEXT_X, RenderError, TOPOLOGY_FONT_PIXELS,
 };
+use super::super::graph::{self, CanonicalGraph};
+use super::super::layout::MAX_LAYOUT_COLUMNS;
 use super::super::scene::{ExportScene, SceneRoute};
 use crate::evidence::fact::Finding;
-use crate::snapshot::s05::ReferenceOutcome;
+use crate::snapshot::s05::{Endpoint, ReferenceOutcome, Resolution, ResolutionStatus};
 use inventory_core::catalog::runtime::RelationTargetMode;
 use inventory_core::inventory::ResourceKey;
 use unicode_width::UnicodeWidthChar;
@@ -121,12 +123,152 @@ fn evidence_rows(scene: &ExportScene<'_>) -> Result<usize, RenderError> {
     })
 }
 
+#[derive(Clone, Copy)]
+struct CanvasExtent {
+    width: usize,
+    height: usize,
+}
+
+pub(super) fn preflight_canvas_size(
+    graph: &CanonicalGraph<'_>,
+    findings: &[&Finding],
+) -> Result<(usize, usize), RenderError> {
+    let max_lines = graph.nodes().iter().try_fold(1usize, |current, node| {
+        Ok::<usize, RenderError>(current.max(identity_lines(node)?))
+    })?;
+    let node_height = max_lines.checked_mul(LINE_HEIGHT).and_then(|value| value.checked_add(46))
+        .ok_or(RenderError::SizeOverflow)?;
+    let row_step = node_height.checked_add(NODE_ROW_GAP).ok_or(RenderError::SizeOverflow)?;
+    let mut extent = CanvasExtent { width: 720, height: 180 };
+    for index in 0..graph.nodes().len() {
+        size_node_at(index % MAX_LAYOUT_COLUMNS, index / MAX_LAYOUT_COLUMNS, node_height, row_step, &mut extent)?;
+    }
+    for (index, edge) in graph.edges().iter().enumerate() {
+        let source = graph_node_index(graph, edge.from())?;
+        let destination = route_destination_index(graph, edge)?;
+        size_route_at(
+            (source % MAX_LAYOUT_COLUMNS, source / MAX_LAYOUT_COLUMNS),
+            destination.map(|target| (target % MAX_LAYOUT_COLUMNS, target / MAX_LAYOUT_COLUMNS)),
+            edge,
+            index,
+            row_step,
+            &mut extent,
+        )?;
+    }
+    let evidence_rows = graph.edges().iter().enumerate().try_fold(0usize, |total, (index, edge)| {
+        evidence_rows_for_edge(total, index, edge)
+    })?;
+    finish_canvas_size(extent, evidence_rows, findings)
+}
+
+fn size_node_at(column: usize, row: usize, node_height: usize, row_step: usize, extent: &mut CanvasExtent) -> Result<(), RenderError> {
+    let x = column.checked_mul(NODE_X_STEP).and_then(|value| value.checked_add(24)).ok_or(RenderError::SizeOverflow)?;
+    let y = row.checked_mul(row_step).and_then(|value| value.checked_add(24)).ok_or(RenderError::SizeOverflow)?;
+    extent.width = extent.width.max(x.checked_add(NODE_WIDTH).and_then(|value| value.checked_add(48)).ok_or(RenderError::SizeOverflow)?);
+    extent.height = extent.height.max(y.checked_add(node_height).and_then(|value| value.checked_add(24)).ok_or(RenderError::SizeOverflow)?);
+    Ok(())
+}
+
+fn size_route_at(
+    source: (usize, usize),
+    destination: Option<(usize, usize)>,
+    edge: &ReferenceOutcome<'_>,
+    index: usize,
+    row_step: usize,
+    extent: &mut CanvasExtent,
+) -> Result<(), RenderError> {
+    let (source_column, source_row) = source;
+    let source_x = source_column.checked_mul(NODE_X_STEP).and_then(|value| value.checked_add(24))
+        .ok_or(RenderError::SizeOverflow)?;
+    let label_x = match destination {
+        None => source_x.checked_add(NODE_WIDTH).and_then(|value| value.checked_add(70)),
+        Some((column, _)) => {
+            let target_x = column.checked_mul(NODE_X_STEP).and_then(|value| value.checked_add(24))
+                .ok_or(RenderError::SizeOverflow)?;
+            if target_x > source_x { source_x.checked_add(NODE_WIDTH).and_then(|value| value.checked_add(8)) }
+            else { source_x.checked_add(8) }
+        }
+    }.ok_or(RenderError::SizeOverflow)?;
+    let label_width = if destination.is_some() { text_display_width(edge.relation())? }
+        else { reference_display_width(edge)? };
+    let pixel_width = label_width.checked_mul(TOPOLOGY_FONT_PIXELS).ok_or(RenderError::SizeOverflow)?;
+    extent.width = extent.width.max(label_x.checked_add(pixel_width).ok_or(RenderError::SizeOverflow)?);
+    if destination.is_none() {
+        let ref_y = reference_y(source_row, index, row_step)?;
+        extent.height = extent.height.max(ref_y.checked_add(56).ok_or(RenderError::SizeOverflow)?);
+        let reference_x = source_column.checked_mul(NODE_X_STEP)
+            .and_then(|value| value.checked_add(NODE_WIDTH.checked_add(460)?))
+            .ok_or(RenderError::SizeOverflow)?;
+        extent.width = extent.width.max(reference_x);
+    }
+    Ok(())
+}
+
+fn graph_node_index(graph: &CanonicalGraph<'_>, endpoint: Endpoint<'_>) -> Result<usize, RenderError> {
+    let target = graph::decision::identity_from_parts(endpoint.account(), endpoint.region(), endpoint.kind(), endpoint.id());
+    graph.nodes().binary_search_by(|node| {
+        graph::decision::compare_node_identity(
+            graph::decision::identity_from_parts(
+                node.account.as_str(),
+                node.region.as_str(),
+                node.kind.as_str(),
+                node.id.as_str(),
+            ),
+            target,
+        )
+    }).map_err(|_| RenderError::InvalidScene)
+}
+
+fn route_destination_index(graph: &CanonicalGraph<'_>, edge: &ReferenceOutcome<'_>) -> Result<Option<usize>, RenderError> {
+    match (edge.resolution(), edge.claimed_resolution()) {
+        (ResolutionStatus::VerifiedResolved, Resolution::Resolved(endpoint)) => graph_node_index(graph, *endpoint).map(Some),
+        (ResolutionStatus::VerifiedResolved, _) => Err(RenderError::InvalidScene),
+        (_, _) => Ok(None),
+    }
+}
+
+fn evidence_rows_for_edge(total: usize, edge_index: usize, edge: &ReferenceOutcome<'_>) -> Result<usize, RenderError> {
+    edge.evidence_keys().iter().enumerate().try_fold(total, |subtotal, (index, key)| {
+        let edge_digits = decimal_digits(edge_index)?;
+        let key_digits = decimal_digits(index)?;
+        let prefix = 21usize.checked_add(edge_digits)
+            .and_then(|value| value.checked_add(key_digits))
+            .ok_or(RenderError::SizeOverflow)?;
+        let content = text_display_width(key)?;
+        let line_count = prefix.checked_add(content)
+            .and_then(|value| value.checked_add(EVIDENCE_CHARS_PER_LINE - 1))
+            .ok_or(RenderError::SizeOverflow)? / EVIDENCE_CHARS_PER_LINE;
+        subtotal.checked_add(line_count).ok_or(RenderError::SizeOverflow)
+    })
+}
+
+fn finish_canvas_size(mut extent: CanvasExtent, evidence_rows: usize, findings: &[&Finding]) -> Result<(usize, usize), RenderError> {
+    if evidence_rows > 0 {
+        let evidence_width = 24usize.checked_add(EVIDENCE_CHARS_PER_LINE.checked_mul(EVIDENCE_FONT_PIXELS).ok_or(RenderError::SizeOverflow)?)
+            .ok_or(RenderError::SizeOverflow)?;
+        extent.width = extent.width.max(evidence_width);
+        extent.height = extent.height.checked_add(40)
+            .and_then(|value| value.checked_add(evidence_rows.checked_mul(EVIDENCE_ROW_HEIGHT)?))
+            .ok_or(RenderError::SizeOverflow)?;
+    }
+    for finding in findings {
+        let card_right = 24usize.checked_add(finding_width(finding)?)
+            .and_then(|value| value.checked_add(24)).ok_or(RenderError::SizeOverflow)?;
+        extent.width = extent.width.max(card_right);
+    }
+    if !findings.is_empty() {
+        let total = findings.iter().try_fold(0usize, |sum, finding| {
+            sum.checked_add(finding_height(finding)?).ok_or(RenderError::SizeOverflow)
+        })?;
+        extent.height = extent.height.checked_add(48).and_then(|value| value.checked_add(total))
+            .ok_or(RenderError::SizeOverflow)?;
+    }
+    Ok((extent.width, extent.height))
+}
+
 pub(super) fn text_display_width(value: &str) -> Result<usize, RenderError> {
     value.chars().try_fold(0usize, |total, character| {
-        let width = match UnicodeWidthChar::width(character) {
-            Some(width) => width,
-            None => 1,
-        };
+        let width = UnicodeWidthChar::width(character).unwrap_or(1);
         total.checked_add(width)
             .ok_or(RenderError::SizeOverflow)
     })

@@ -128,7 +128,21 @@ pub(crate) fn scene_canvas_size(
     canvas_size(scene, findings)
 }
 
-pub(crate) fn measure_svg(
+pub fn preflight_svg_dimensions(
+    graph: &CanonicalGraph<'_>,
+    limits: RenderLimits,
+) -> Result<(usize, usize), RenderError> {
+    let limits = limits.bounded();
+    check_count(graph.nodes().len(), limits.max_nodes, RenderError::NodeLimitExceeded { actual: graph.nodes().len(), limit: limits.max_nodes })?;
+    check_count(graph.edges().len(), limits.max_edges, RenderError::EdgeLimitExceeded { actual: graph.edges().len(), limit: limits.max_edges })?;
+    check_count(graph.evidence().len(), limits.max_findings, RenderError::FindingLimitExceeded { actual: graph.evidence().len(), limit: limits.max_findings })?;
+    if graph.coverage() != SnapshotCoverage::Complete {
+        return Err(RenderError::Layout(LayoutError::CoverageUnavailable(graph.coverage())));
+    }
+    metrics::preflight_canvas_size(graph, graph.evidence())
+}
+
+pub fn measure_svg(
     graph: &CanonicalGraph<'_>,
     limits: RenderLimits,
 ) -> Result<(usize, usize), RenderError> {
@@ -662,10 +676,7 @@ impl TextWrap<'_> {
     }
 
     fn push_character(&mut self, character: char) -> Result<(), RenderError> {
-        let width = match unicode_width::UnicodeWidthChar::width(character) {
-            Some(width) => width,
-            None => 1,
-        };
+        let width = unicode_width::UnicodeWidthChar::width(character).unwrap_or(1);
         if self.open && self.column > 0 && self.column.checked_add(width).ok_or(RenderError::SizeOverflow)? > self.max_width {
             self.output.write_str("</tspan>").map_err(|_| RenderError::SizeOverflow)?;
             self.open = false;

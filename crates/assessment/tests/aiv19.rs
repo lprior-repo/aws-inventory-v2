@@ -220,6 +220,7 @@ fn open_element(
     let element = pending_element.take().ok_or("element start missing")?;
     if matches!(element.as_str(), "title" | "desc" | "text") {
         parsed.current_text = Some(String::new());
+        parsed.current_text_class = parsed.pending_attributes.get("class").cloned();
     }
     parsed.save_element_attributes()?;
     stack.push(element);
@@ -255,7 +256,13 @@ fn close_element(
     parsed.depth = parsed.depth.checked_sub(1).ok_or("SVG depth underflow")?;
     if is_root { parsed.root_closed = true; }
     if matches!(closing.as_str(), "title" | "desc" | "text") {
-        if let Some(text) = parsed.current_text.take() { parsed.texts.push(text); }
+        if let Some(text) = parsed.current_text.take() {
+            if parsed.current_text_class.as_deref() == Some("identity") {
+                parsed.identity_texts.push(text.clone());
+            }
+            parsed.texts.push(text);
+        }
+        parsed.current_text_class = None;
     }
     Ok(())
 }
@@ -293,6 +300,8 @@ struct ParsedSvg {
     ids: BTreeSet<String>,
     attributes: BTreeMap<(String, String), Vec<String>>,
     texts: Vec<String>,
+    identity_texts: Vec<String>,
+    current_text_class: Option<String>,
     root_seen: bool,
     root_closed: bool,
     depth: usize,
@@ -354,6 +363,23 @@ fn emits_every_canonical_relationship_and_only_verified_resource_links() -> Resu
     let referenced = rendered - linked;
     assert_eq!(linked, 2);
     assert_eq!(referenced, 2);
+    Ok(())
+}
+
+#[test]
+fn preflight_svg_dimensions_match_the_rendered_root() -> Result<(), Box<dyn std::error::Error>> {
+    let nodes = [key("source<&>")?, key("destination")?];
+    let edges = [edge("source<&>", "destination", "links")?, unresolved("source<&>", "outside", "claims")?];
+    let evidence = [finding(17)?];
+    let graph = graph(&nodes, &edges, &evidence, SnapshotCoverage::Complete)?;
+    let svg = render_svg(&graph, RenderLimits::default())?;
+    let dimensions = inventory_assessment::maps::svg::preflight_svg_dimensions(&graph, RenderLimits::default())?;
+    let parsed = collect_xml(&svg)?;
+    let view_box = parsed.attributes.get(&("svg".to_owned(), "viewBox".to_owned()))
+        .and_then(|values| values.first()).ok_or("missing preflight SVG viewBox")?;
+    let values = view_box.split_whitespace().collect::<Vec<_>>();
+    assert_eq!(values.get(2).and_then(|width| width.parse::<usize>().ok()), Some(dimensions.0));
+    assert_eq!(values.get(3).and_then(|height| height.parse::<usize>().ok()), Some(dimensions.1));
     Ok(())
 }
 
@@ -427,9 +453,7 @@ fn svg_is_stable_self_contained_and_preserves_typed_map_evidence() -> Result<(),
     let expected_node_labels: BTreeSet<_> = canonical_graph.nodes().iter().map(|node| {
         format!("{} / {} / {} / {}", node.account.as_str(), node.region.as_str(), node.kind.as_str(), node.id.as_str())
     }).collect();
-    let actual_node_labels: BTreeSet<_> = parsed.texts.iter()
-        .filter(|text| expected_node_labels.iter().any(|label| text.contains(label)))
-        .cloned().collect();
+    let actual_node_labels: BTreeSet<_> = parsed.identity_texts.iter().cloned().collect();
     assert_eq!(actual_node_labels, expected_node_labels);
     assert_eq!(observed_resource_ids, expected_resource_ids);
     let node_elements: BTreeSet<_> = parsed.element_attributes.iter()
