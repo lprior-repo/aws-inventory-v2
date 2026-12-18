@@ -1,3 +1,7 @@
+#[cfg(flux)]
+extern crate flux_alloc;
+#[cfg(flux)]
+extern crate flux_core;
 #[cfg(inventory_verus)]
 use vstd::prelude::*;
 
@@ -47,7 +51,7 @@ pub(crate) fn presentation_is_green(has_sections: bool, all_green: bool) -> bool
     flux,
     flux::sig(
         fn(selected: &strg Vec<T>[@before], section: T) -> u8[SELECTED]
-        ensures selected: Vec<T>[before + 1]
+        ensures selected: Vec<T>[{ len: before.len + 1 }]
     )
 )]
 #[cfg_attr(inventory_verus, verus_verify)]
@@ -64,7 +68,7 @@ pub(crate) fn stage_selected<T>(selected: &mut Vec<T>, section: T) -> u8 {
     flux,
     flux::sig(
         fn(selected: &strg Vec<T>[@before], code: u8) -> u8[if code == SELECTED { SELECTED } else { UNAVAILABLE }]
-        ensures selected: Vec<T>[if code == SELECTED { before } else { 0 }]
+        ensures selected: Vec<T>[{ len: if code == SELECTED { before.len } else { 0 } }]
     )
 )]
 #[cfg_attr(inventory_verus, verus_verify)]
