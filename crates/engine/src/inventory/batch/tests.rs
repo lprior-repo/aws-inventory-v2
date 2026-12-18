@@ -1,12 +1,18 @@
 use super::*;
 use crate::inventory::{SweepId, WorkLease, WorkSpec};
 use inventory_core::inventory::{
-    AccountId, OperationId, Region, ScopeKey, ScopeOutcome, ServiceId,
+    AccountId, Edge, EdgeSource, Kind, OperationId, ReferenceTarget, Region, Relation, ResourceId,
+    ResourceKey, ScopeKey, ScopeOutcome, ServiceId, Tag, TagCoverage, UnresolvedReference,
 };
+use inventory_core::record::{ContentHash, Exclusions, FieldId, Key, Record, Value};
+use std::collections::BTreeMap;
+use std::sync::Arc;
 
 type TestResult = Result<(), Box<dyn std::error::Error>>;
 
 const ROW_LIMITS: [usize; 6] = [100_000, 10_000, 10_000, 50_000, 50_000, 10_000];
+const PAGE_RECORD_BYTES: usize = 15;
+const EMPTY_DISCOVERY_CONTEXT_BYTES: usize = 5;
 
 fn scope(index: usize) -> Result<ScopeKey, inventory_core::inventory::InventoryError> {
     ScopeKey::new(
@@ -52,6 +58,190 @@ fn page(index: usize) -> Result<BatchCommit, Box<dyn std::error::Error>> {
         },
         keep_ms: None,
     })
+}
+
+fn resource_key(kind: &str, id: &str) -> Result<ResourceKey, Box<dyn std::error::Error>> {
+    Ok(ResourceKey {
+        account: AccountId::parse("123456789012")?,
+        region: Region::parse("us-east-1")?,
+        kind: Kind::parse(kind)?,
+        id: ResourceId::parse(id)?,
+    })
+}
+
+fn page_scope(
+    operation: &str,
+    context: ContentHash,
+) -> Result<ScopeKey, Box<dyn std::error::Error>> {
+    Ok(ScopeKey::new(
+        AccountId::parse("123456789012")?,
+        Region::parse("us-east-1")?,
+        ServiceId::parse("fixture")?,
+        OperationId::parse(operation)?,
+        Some(resource_key("aws::fixture::Parent", "parent-1")?),
+    )?
+    .with_branch("child_branch".into())?
+    .with_context(context))
+}
+
+fn child_scope(operation: &str) -> Result<ScopeKey, Box<dyn std::error::Error>> {
+    Ok(ScopeKey::new(
+        AccountId::parse("123456789012")?,
+        Region::parse("us-east-1")?,
+        ServiceId::parse("fixture")?,
+        OperationId::parse(operation)?,
+        Some(resource_key("aws::fixture::Parent", "parent-1")?),
+    )?
+    .with_branch("child_branch".into())?)
+}
+
+fn page_record() -> Result<Record, Box<dyn std::error::Error>> {
+    Ok(Record::encode(&Value::Map(BTreeMap::from([(
+        Key::Name("name".into()),
+        Value::Text("resource".into()),
+    )])))?)
+}
+
+fn detailed_contents() -> Result<
+    (
+        inventory_core::inventory::Observation,
+        Edge,
+        UnresolvedReference,
+        crate::inventory::TagObservation,
+    ),
+    Box<dyn std::error::Error>,
+> {
+    let key = resource_key("aws::fixture::Resource", "resource-1")?;
+    let target_key = resource_key("aws::fixture::Target", "target-id")?;
+    let exclusions = Exclusions::new(vec![vec![FieldId::new(2)?]])?.with_map_keys(vec![
+        inventory_core::record::MapKeyExclusion::new(vec![FieldId::new(3)?], "volatile")?,
+    ])?;
+    let observation = inventory_core::inventory::Observation::new(
+        key.clone(),
+        page_record()?,
+        &exclusions,
+        Some(Arc::from("resource-display")),
+    )?;
+    let target = ReferenceTarget::new(
+        AccountId::parse("123456789012")?,
+        Region::parse("us-east-1")?,
+        Kind::parse("aws::fixture::Target")?,
+        vec![FieldId::new(4)?],
+        ResourceId::parse("target-id")?,
+    )?;
+    Ok((
+        observation,
+        Edge {
+            from: key.clone(),
+            to: target_key,
+            relation: Relation::parse("owns")?,
+            source: EdgeSource::Model,
+        },
+        UnresolvedReference {
+            from: key.clone(),
+            relation: Relation::parse("references")?,
+            source: EdgeSource::ReviewedRule,
+            target,
+        },
+        crate::inventory::TagObservation::new(
+            key,
+            TagCoverage::Complete,
+            vec![Tag::new("environment", "production")?],
+        )?,
+    ))
+}
+
+fn detailed_page(
+    child_member: bool,
+    token_len: usize,
+) -> Result<BatchCommit, Box<dyn std::error::Error>> {
+    let sweep = SweepId::new("batch-page-fixture".into())?;
+    let (context, context_digest) =
+        inventory_core::inventory::DiscoveryContext::empty().encode_with_discriminator()?;
+    let scope = page_scope("DescribePage", context_digest)?;
+    let mut child = WorkSpec::new(
+        sweep.clone(),
+        child_scope("DescribeChild")?,
+        Some(vec![0x51, 0x52]),
+        Vec::new(),
+    )?;
+    if child_member {
+        child.mark_scope_member(ResourceId::parse("child-member")?);
+    }
+
+    let (observation, edge, unresolved, tags) = detailed_contents()?;
+    let lease = WorkLease {
+        sweep: sweep.clone(),
+        payload: crate::inventory::work::LeasePayload::shared(scope, vec![0x41; 2], context),
+        generation: 1,
+        token: Some(Arc::<[u8]>::from(vec![0x43, 0x44])),
+        lease_until_ms: 100,
+        pending_work: None,
+        coordinator: None,
+    };
+
+    Ok(BatchCommit {
+        page: crate::inventory::PageCommit {
+            lease,
+            observations: vec![observation],
+            edges: vec![edge],
+            unresolved: vec![unresolved],
+            tags: vec![tags],
+            next_token: Some(vec![0xa5; token_len]),
+            continuation_digest: Some([0x77; 32]),
+            children: vec![child],
+            done: false,
+            observed_at_ms: 1,
+        },
+        keep_ms: None,
+    })
+}
+
+fn expected_detailed_page_bytes(
+    child_member: bool,
+    token_len: usize,
+    record_bytes: usize,
+    context_len: usize,
+) -> usize {
+    let account = "123456789012";
+    let region = "us-east-1";
+    let resource_key_bytes = |kind: &str, id: &str| {
+        account.len() + region.len() + kind.len() + id.len()
+    };
+    let scope_bytes = |operation: &str, has_context: bool| {
+        account.len()
+            + region.len()
+            + "fixture".len()
+            + operation.len()
+            + resource_key_bytes("aws::fixture::Parent", "parent-1")
+            + "child_branch".len()
+            + usize::from(has_context) * 32
+    };
+    let resource = resource_key_bytes("aws::fixture::Resource", "resource-1");
+    let target = resource_key_bytes("aws::fixture::Target", "target-id");
+    let lease = "batch-page-fixture".len()
+        + scope_bytes("DescribePage", true)
+        + 2
+        + context_len
+        + 2;
+    let observation = resource + record_bytes + "resource-display".len() + 4 + 4 + "volatile".len();
+    let edge = resource + target + "owns".len();
+    let unresolved = resource
+        + "references".len()
+        + account.len()
+        + region.len()
+        + "aws::fixture::Target".len()
+        + "target-id".len()
+        + 4
+        + "aws::fixture::Target".len();
+    let tags = resource + "environment".len() + "production".len();
+    let child = "batch-page-fixture".len()
+        + scope_bytes("DescribeChild", false)
+        + 1
+        + 2
+        + usize::from(child_member) * "child-member".len();
+
+    lease + token_len + observation + edge + unresolved + tags + child
 }
 
 fn finish(index: usize) -> Result<WorkCommit, Box<dyn std::error::Error>> {
@@ -111,6 +301,97 @@ fn payload_and_independent_item_limits_admit_exact_bound_and_reject_overflow() -
         ))
     ));
     assert_eq!(items, admitted_items);
+    Ok(())
+}
+
+fn assert_detailed_page_contents(item: &BatchCommit) {
+    let page = &item.page;
+    assert_eq!(page.lease.scope().account().as_str(), "123456789012");
+    assert_eq!(page.lease.scope().region().as_str(), "us-east-1");
+    assert_eq!(page.lease.scope().service().as_str(), "fixture");
+    assert_eq!(page.lease.scope().operation().as_str(), "DescribePage");
+    assert_eq!(
+        page.lease.scope().parent().map(|key| key.id.as_str()),
+        Some("parent-1")
+    );
+    assert_eq!(page.lease.scope().branch(), Some("child_branch"));
+    assert!(page.lease.scope().context().is_some());
+    assert_eq!(page.observations.len(), 1);
+    assert_eq!(page.observations[0].key().id.as_str(), "resource-1");
+    assert_eq!(page.observations[0].name(), Some("resource-display"));
+    assert_eq!(page.edges.len(), 1);
+    assert_eq!(page.edges[0].relation.as_str(), "owns");
+    assert_eq!(page.unresolved.len(), 1);
+    assert_eq!(page.unresolved[0].target.value().as_str(), "target-id");
+    assert_eq!(page.tags.len(), 1);
+    assert_eq!(page.tags[0].coverage(), TagCoverage::Complete);
+    assert_eq!(page.tags[0].tags().len(), 1);
+    assert_eq!(page.tags[0].tags()[0].key(), "environment");
+    assert_eq!(page.tags[0].tags()[0].value(), "production");
+    assert_eq!(page.children.len(), 1);
+    assert_eq!(
+        page.children[0]
+            .scope_member
+            .as_ref()
+            .map(ResourceId::as_str),
+        Some("child-member")
+    );
+}
+
+#[test]
+fn page_payload_bytes_match_independent_oracle_at_scope_tag_child_and_token_boundaries()
+-> TestResult {
+    let record_bytes = PAGE_RECORD_BYTES;
+    assert_eq!(page_record()?.as_bytes().len(), record_bytes);
+    let context_len = EMPTY_DISCOVERY_CONTEXT_BYTES;
+    assert_eq!(
+        inventory_core::inventory::DiscoveryContext::empty()
+            .encode()?
+            .len(),
+        context_len
+    );
+    let with_member = detailed_page(true, 3)?;
+    let expected_with_member =
+        expected_detailed_page_bytes(true, 3, record_bytes, context_len);
+    assert_detailed_page_contents(&with_member);
+    assert_eq!(with_member.page.next_token.as_deref(), Some([0xa5; 3].as_slice()));
+    assert_eq!(with_member.page.continuation_digest, Some([0x77; 32]));
+    assert!(!with_member.page.done);
+    assert_eq!(with_member.payload_bytes()?, expected_with_member);
+    let mut counts = BatchCounts::default();
+    counts.try_add(&with_member)?;
+    assert_eq!(counts.payload_bytes(), expected_with_member);
+    assert_eq!(counts.pages(), 1);
+
+    let without_member = detailed_page(false, 3)?;
+    let expected_without_member =
+        expected_detailed_page_bytes(false, 3, record_bytes, context_len);
+    assert_eq!(without_member.payload_bytes()?, expected_without_member);
+    assert!(without_member.page.children[0].scope_member.is_none());
+    assert_eq!(
+        expected_with_member - expected_without_member,
+        "child-member".len()
+    );
+    assert_eq!(
+        with_member.payload_bytes()? - without_member.payload_bytes()?,
+        "child-member".len()
+    );
+
+    let token_limit = super::super::MAX_TOKEN_BYTES;
+    let boundary_page = detailed_page(true, token_limit)?;
+    assert_eq!(boundary_page.page.next_token.as_ref().map(Vec::len), Some(token_limit));
+    let expected_boundary =
+        expected_detailed_page_bytes(true, token_limit, record_bytes, context_len);
+    assert_eq!(boundary_page.payload_bytes()?, expected_boundary);
+    assert_eq!(expected_boundary - expected_with_member, token_limit - 3);
+    assert_eq!(
+        boundary_page.payload_bytes()? - with_member.payload_bytes()?,
+        token_limit - 3
+    );
+    let mut boundary_counts = BatchCounts::default();
+    boundary_counts.try_add(&boundary_page)?;
+    assert_eq!(boundary_counts.payload_bytes(), expected_boundary);
+    assert_eq!(boundary_counts.pages(), 1);
     Ok(())
 }
 

@@ -7,17 +7,12 @@ mod tokens;
 use fields::*;
 use inventory_core::{
     catalog::runtime::{PagePlan, TokenBinding, TokenPlacement, TokenSelection, TokenType},
+    inventory::sweep_cursor::{CURRENT, MAX_CURSOR, MAX_TOKEN_RECORD, PAGES, PARTIAL},
     record::{Exclusions, FieldId, Key, Record, Value, ValueRef},
 };
 
 use crate::input::empty_record;
-use crate::{SweepError, input, record};
-
-const PAGES: u32 = 65_530;
-const CURRENT: u32 = 65_532;
-const PARTIAL: u32 = 65_533;
-const MAX_TOKEN_RECORD: usize = 65_000;
-const MAX_CURSOR: usize = 65_536;
+use crate::{SweepError, input};
 
 #[derive(Default)]
 pub(crate) struct Cursor {

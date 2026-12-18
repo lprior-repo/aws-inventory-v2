@@ -6,29 +6,21 @@ pub(super) fn decode(bytes: &[u8]) -> Result<Cursor, SweepError> {
             "persisted pagination cursor exceeds its bound",
         ));
     }
-    let wrapped = Record::from_bytes(bytes.to_vec())?;
-    let pages = integer(&wrapped, PAGES)?
-        .and_then(|value| u32::try_from(value).ok())
-        .filter(|value| *value > 0)
-        .ok_or(SweepError::Operation(
-            "persisted pagination cursor has invalid page count",
-        ))?;
-    let current = Some(Record::from_bytes(bytes_field(&wrapped, CURRENT)?)?);
-    let partial = partial_marker(&wrapped)?;
-    Ok(Cursor {
+    let inventory_core::inventory::sweep_cursor::SweepCursor::Wrapped {
         pages,
         current,
         partial,
+    } = inventory_core::inventory::sweep_cursor::SweepCursor::decode(bytes)
+    else {
+        return Err(SweepError::Operation(
+            "persisted pagination cursor has invalid token",
+        ));
+    };
+    Ok(Cursor {
+        pages,
+        current: Some(Record::from_bytes(current.to_vec())?),
+        partial,
     })
-}
-
-fn partial_marker(wrapped: &Record) -> Result<bool, SweepError> {
-    match field(wrapped, PARTIAL)? {
-        Some(ValueRef::Bool(value)) => Ok(value),
-        _ => Err(SweepError::Operation(
-            "persisted pagination cursor has invalid partial marker",
-        )),
-    }
 }
 
 pub(super) fn request_fields(

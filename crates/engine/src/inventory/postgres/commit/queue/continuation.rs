@@ -27,7 +27,7 @@ WITH input AS MATERIALIZED (
     UPDATE work_queue w SET
         state=CASE WHEN d.repeated OR d.digest IS NULL THEN 2 WHEN d.deadline IS NULL THEN 0 ELSE 1 END,
         token=CASE WHEN d.repeated THEN NULL ELSE d.token END,
-        lease_until=CASE WHEN d.repeated OR d.deadline IS NULL THEN 0 ELSE greatest(w.lease_until,d.deadline) END
+        lease_until=CASE WHEN d.repeated OR d.deadline IS NULL THEN 0 ELSE greatest(w.lease_until+1,d.deadline) END
     FROM decisions d
     WHERE (w.sweep_id,w.scope_key,w.generation)=(d.sweep,d.scope,d.generation)
     RETURNING d.ordinal,d.repeated,CASE WHEN w.state=1 THEN w.lease_until END AS deadline
@@ -56,7 +56,7 @@ WITH input AS MATERIALIZED (
     UPDATE work_queue w SET
         state=CASE WHEN d.repeated OR d.digest IS NULL THEN 2 WHEN d.deadline IS NULL THEN 0 ELSE 1 END,
         token=CASE WHEN d.repeated THEN NULL ELSE d.token END,
-        lease_until=CASE WHEN d.repeated OR d.deadline IS NULL THEN 0 ELSE greatest(w.lease_until,d.deadline) END
+        lease_until=CASE WHEN d.repeated OR d.deadline IS NULL THEN 0 ELSE greatest(w.lease_until+1,d.deadline) END
     FROM decisions d
     WHERE (w.sweep_id,w.scope_key,w.generation)=(d.sweep,d.scope,d.generation)
     RETURNING d.repeated,CASE WHEN w.state=1 THEN w.lease_until END AS deadline
@@ -110,7 +110,8 @@ pub(in super::super) async fn advance(
         .bind(tokens)
         .bind(deadlines)
         .fetch_all(&mut **tx)
-        .await?;
+        .await
+        .map_err(super::advance_error)?;
     if rows.len() != count || outcomes.len() != count {
         return Err(StoreError::StaleLease);
     }
@@ -154,7 +155,8 @@ async fn advance_one(
         .bind(page.next_token.as_deref())
         .bind(deadline)
         .fetch_optional(&mut **tx)
-        .await?;
+        .await
+        .map_err(super::advance_error)?;
     let Some((repeated, deadline)) = row else {
         return Err(StoreError::StaleLease);
     };

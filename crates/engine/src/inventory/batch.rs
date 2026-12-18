@@ -5,7 +5,8 @@ mod work;
 
 pub use work::{ScopeFinish, WorkBatchFailure, WorkCommit, WorkCommitResult};
 
-use super::{PageCommit, StoreError};
+use super::{PageCommit, StoreError, WorkSpec};
+use inventory_core::inventory::page_charge::{LeaseCharge, PageCharge};
 
 /// Maximum independently leased pages in one atomic PostgreSQL commit.
 pub const MAX_COMMIT_BATCH_PAGES: usize = 256;
@@ -25,6 +26,30 @@ pub struct BatchCommit {
 impl BatchCommit {
     pub fn payload_bytes(&self) -> Result<usize, StoreError> {
         bytes::page(&self.page)
+    }
+}
+
+impl PageCommit {
+    pub fn page_charge(&self) -> PageCharge<'_, WorkSpec> {
+        PageCharge {
+            lease: LeaseCharge {
+                sweep: self.lease.sweep().as_str(),
+                scope: self.lease.scope(),
+                bindings: self.lease.bindings(),
+                context: self.lease.context(),
+                generation: self.lease.generation(),
+                token: self.lease.token(),
+            },
+            observations: &self.observations,
+            edges: &self.edges,
+            unresolved: &self.unresolved,
+            tags: &self.tags,
+            children: &self.children,
+            next_token: self.next_token.as_deref(),
+            continuation_digest: self.continuation_digest,
+            done: self.done,
+            observed_at_ms: self.observed_at_ms,
+        }
     }
 }
 
@@ -165,5 +190,102 @@ impl BatchFailure {
 
     pub fn into_parts(self) -> (Vec<BatchCommit>, StoreError) {
         (self.items, self.error)
+    }
+}
+
+#[cfg(test)]
+mod page_charge_tests {
+    use std::collections::BTreeMap;
+    use std::sync::Arc;
+
+    use bytes::Bytes;
+    use inventory_core::inventory::{
+        AccountId, Kind, MAX_DISCOVERY_CONTEXT_BYTES, Observation, OperationId, Region,
+        ResourceId, ResourceKey, ScopeKey, ServiceId,
+    };
+    use inventory_core::record::{Exclusions, Record, Value};
+
+    use super::{BatchCommit, BatchCounts, PageCommit, StoreError, WorkSpec};
+    use crate::inventory::{SweepId, WorkLease, work::LeasePayload};
+
+    fn page_with_members(
+        children: usize,
+        context: Bytes,
+    ) -> Result<BatchCommit, Box<dyn std::error::Error>> {
+        let account = AccountId::parse("123456789012")?;
+        let region = Region::Global;
+        let scope = |operation| {
+            ScopeKey::new(
+                account.clone(),
+                region.clone(),
+                ServiceId::parse("example")?,
+                OperationId::parse(operation)?,
+                None,
+            )
+        };
+        let sweep = SweepId::new("sweep".into())?;
+        let root = scope("ListRoot")?;
+        let mut child = WorkSpec::new(sweep.clone(), scope("ListChild")?, None, b"bb".to_vec())?
+            .with_shared_context(context)?;
+        child.mark_scope_member(ResourceId::parse("member")?);
+        let key = ResourceKey {
+            account,
+            region,
+            kind: Kind::parse("AWS::Example::Thing")?,
+            id: ResourceId::parse("r")?,
+        };
+        let record = Record::encode(&Value::Map(BTreeMap::new()))?;
+        let observation = Observation::new(key, record, &Exclusions::none(), None)?;
+        Ok(BatchCommit {
+            page: PageCommit {
+                lease: WorkLease {
+                    sweep,
+                    payload: LeasePayload::shared(root, b"bb".to_vec(), Vec::new()),
+                    generation: 1,
+                    token: Some(Arc::from(b"old".as_slice())),
+                    lease_until_ms: 10,
+                    pending_work: None,
+                    coordinator: None,
+                },
+                observations: vec![observation],
+                edges: Vec::new(),
+                unresolved: Vec::new(),
+                tags: Vec::new(),
+                children: vec![child; children],
+                next_token: Some(b"next".to_vec()),
+                continuation_digest: Some([1; 32]),
+                done: false,
+                observed_at_ms: 1,
+            },
+            keep_ms: None,
+        })
+    }
+
+    #[test]
+    fn page_payload_counts_evidence_and_membership_without_scope_encoding()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let item = page_with_members(1, Bytes::new())?;
+        assert_eq!(item.payload_bytes()?, 133);
+        let mut counts = BatchCounts::default();
+        counts.try_add(&item)?;
+        assert_eq!(counts.payload_bytes(), 133);
+        Ok(())
+    }
+
+    #[test]
+    fn page_payload_is_uncapped_and_charges_shared_context_per_child()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let context = Bytes::from(vec![0; MAX_DISCOVERY_CONTEXT_BYTES]);
+        let item = page_with_members(64, context)?;
+        assert_eq!(item.payload_bytes()?, 67_111_958);
+        let mut counts = BatchCounts::default();
+        assert!(matches!(
+            counts.try_add(&item),
+            Err(StoreError::Invalid(
+                "commit batch payload or row counts exceed bounds"
+            ))
+        ));
+        assert_eq!(counts, BatchCounts::default());
+        Ok(())
     }
 }

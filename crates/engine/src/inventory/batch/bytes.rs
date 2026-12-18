@@ -1,6 +1,7 @@
 use super::add;
-use crate::inventory::{PageCommit, ScopeFinish, StoreError, WorkLease};
-use inventory_core::inventory::{Observation, ReferenceTarget, ResourceKey, ScopeKey};
+use crate::inventory::{PageCommit, ScopeFinish, StoreError, WorkLease, WorkSpec};
+use inventory_core::inventory::page_charge::{ChargeChild, ChildCharge};
+use inventory_core::inventory::{ResourceKey, ScopeKey};
 
 #[derive(Default)]
 struct Size(usize);
@@ -13,14 +14,6 @@ impl Size {
 
     fn text(&mut self, value: &str) -> Result<(), StoreError> {
         self.add(value.len())
-    }
-
-    fn path(&mut self, length: usize) -> Result<(), StoreError> {
-        self.add(
-            length
-                .checked_mul(4)
-                .ok_or(StoreError::Invalid("commit path size overflow"))?,
-        )
     }
 
     fn resource(&mut self, key: &ResourceKey) -> Result<(), StoreError> {
@@ -63,79 +56,26 @@ impl Size {
         self.add(lease.context().len())?;
         self.add(lease.token().map_or(0, <[u8]>::len))
     }
+}
 
-    fn observation(&mut self, observation: &Observation) -> Result<(), StoreError> {
-        self.resource(observation.key())?;
-        self.add(observation.record().as_bytes().len())?;
-        if let Some(name) = observation.name() {
-            self.text(name)?;
+impl ChargeChild for WorkSpec {
+    fn work_charge(&self) -> ChildCharge<'_> {
+        ChildCharge {
+            sweep: self.sweep().as_str(),
+            scope: self.scope(),
+            bindings: self.bindings(),
+            context: &self.context,
+            token: self.token(),
+            scope_member: self.scope_member.as_ref(),
+            region_unavailable: self.is_region_unavailable(),
         }
-        for path in observation.hash_exclusions().paths() {
-            self.path(path.len())?;
-        }
-        for exclusion in observation.hash_exclusions().map_keys() {
-            self.path(exclusion.path().len())?;
-            self.text(exclusion.key())?;
-        }
-        Ok(())
-    }
-
-    fn target(&mut self, target: &ReferenceTarget) -> Result<(), StoreError> {
-        for part in [
-            target.account().as_str(),
-            target.region().as_str(),
-            target.kind().as_str(),
-            target.value().as_str(),
-        ] {
-            self.text(part)?;
-        }
-        self.path(target.path().len())?;
-        for kind in target.candidate_kinds() {
-            self.text(kind.as_str())?;
-        }
-        for term in target.components() {
-            self.path(term.path.len())?;
-            self.text(term.value.as_str())?;
-        }
-        Ok(())
     }
 }
 
 pub(super) fn page(page: &PageCommit) -> Result<usize, StoreError> {
-    let mut size = Size::default();
-    size.lease(&page.lease)?;
-    size.add(page.next_token.as_ref().map_or(0, Vec::len))?;
-    for observation in &page.observations {
-        size.observation(observation)?;
-    }
-    for edge in &page.edges {
-        size.resource(&edge.from)?;
-        size.resource(&edge.to)?;
-        size.text(edge.relation.as_str())?;
-    }
-    for reference in &page.unresolved {
-        size.resource(&reference.from)?;
-        size.text(reference.relation.as_str())?;
-        size.target(&reference.target)?;
-    }
-    for tags in &page.tags {
-        size.resource(tags.resource())?;
-        for tag in tags.tags() {
-            size.text(tag.key())?;
-            size.text(tag.value())?;
-        }
-    }
-    for child in &page.children {
-        size.text(child.sweep().as_str())?;
-        size.scope(child.scope())?;
-        size.add(child.bindings.len())?;
-        size.add(child.context.len())?;
-        size.add(child.token.as_ref().map_or(0, Vec::len))?;
-        if let Some(member) = &child.scope_member {
-            size.text(member.as_str())?;
-        }
-    }
-    Ok(size.0)
+    page.page_charge()
+        .payload_bytes()
+        .map_err(|_| StoreError::Invalid("commit batch size overflow"))
 }
 
 pub(super) fn finish(finish: &ScopeFinish) -> Result<usize, StoreError> {

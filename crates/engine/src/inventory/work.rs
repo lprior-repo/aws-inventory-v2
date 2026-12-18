@@ -146,6 +146,9 @@ impl WorkSpec {
     pub fn scope(&self) -> &ScopeKey {
         &self.scope
     }
+    pub fn token(&self) -> Option<&[u8]> {
+        self.token.as_deref()
+    }
     pub fn bindings(&self) -> &[u8] {
         &self.bindings
     }

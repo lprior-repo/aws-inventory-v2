@@ -94,8 +94,7 @@ impl InventoryStore for MemorySweep {
         }
         let sweep = lease.sweep().clone();
         self.active(&sweep, |active| {
-            let lease = active.queue.current_lease(&lease, observed_at_ms)?;
-            active.queue.check_fence(&lease, observed_at_ms)?;
+            let (lease, fence) = active.prepare_lease(&lease, observed_at_ms)?;
             let staged = active
                 .stage
                 .prepare(
@@ -118,6 +117,7 @@ impl InventoryStore for MemorySweep {
                 item.detail.as_deref(),
             )?;
             staged.commit();
+            active.lease_fences.extend(fence);
             Ok(ChangeStats::default())
         })
     }
@@ -196,6 +196,7 @@ impl InventoryStore for MemorySweep {
             queue,
             stage: StagedWork::new(self.account.clone(), sweep.clone(), self.limits.stage),
             seeds: Vec::new(),
+            lease_fences: Vec::new(),
             seed_items: 0,
             seed_bytes: 0,
         });

@@ -3,6 +3,7 @@
 use super::work::{keep_interval, kept_until_from, transitions::encode_scope};
 use super::{MAX_TOKEN_BYTES, PageCommit, StoreError, SweepId, SweepSummary, WorkLease, WorkSpec};
 use inventory_core::inventory::{AccountId, ScopeOutcome};
+use inventory_core::inventory::sweep_cursor::SweepCursorMarker;
 use md5::{Digest, Md5};
 use std::{
     collections::{BTreeMap, BTreeSet},
@@ -12,6 +13,13 @@ use std::{
 type Key = Arc<[u8]>;
 type Priority = (std::cmp::Reverse<bool>, [u8; 16]);
 type OrderKey = (Priority, Key);
+
+pub(super) fn guard_cursor_progress(cursor_bytes: Option<&[u8]>) -> Result<(), StoreError> {
+    match SweepCursorMarker::read(cursor_bytes) {
+        SweepCursorMarker::Opaque | SweepCursorMarker::Complete => Ok(()),
+        SweepCursorMarker::Partial | SweepCursorMarker::Malformed => Err(StoreError::StaleLease),
+    }
+}
 
 fn scope_priority(scope: &[u8]) -> [u8; 16] {
     Md5::digest(scope).into()
@@ -37,8 +45,21 @@ struct Entry {
     work: WorkSpec,
     priority: Priority,
     generation: i64,
+    committed_generation: i64,
+    retained_until: Option<i64>,
     history: BTreeSet<[u8; 32]>,
     outcome: Option<ScopeOutcome>,
+}
+
+pub(super) struct LeaseFence {
+    pub(super) offset: usize,
+    pub(super) generation: i64,
+    pub(super) change: LeaseChange,
+}
+
+pub(super) enum LeaseChange {
+    Reclaim { previous: i64, retained: bool },
+    Renew { previous_until: i64, until: i64 },
 }
 
 impl Queue {
@@ -81,6 +102,7 @@ impl Queue {
         works: &[WorkSpec],
         mut bytes: usize,
     ) -> Result<(BTreeMap<Key, Entry>, usize), StoreError> {
+        let completed = !self.entries.is_empty() && self.ready.is_empty() && self.leased.is_empty();
         let mut staged = BTreeMap::new();
         for work in works {
             self.check_sweep(work.sweep())?;
@@ -95,6 +117,9 @@ impl Queue {
                 || staged.contains_key(encoded.as_slice())
             {
                 continue;
+            }
+            if completed {
+                return Err(StoreError::Invalid("completed sweep cannot admit new work"));
             }
             if self.entries.len().saturating_add(staged.len()) >= self.max_work {
                 return Err(StoreError::Invalid("memory queue work limit exceeded"));
@@ -117,6 +142,8 @@ impl Queue {
                     work: work.clone(),
                     priority,
                     generation: 0,
+                    committed_generation: 0,
+                    retained_until: None,
                     history: BTreeSet::new(),
                     outcome: None,
                 },
@@ -298,6 +325,8 @@ impl Queue {
         if let Some(digest) = new_digest {
             entry.history.insert(digest);
         }
+        entry.committed_generation = entry.generation;
+        entry.retained_until = until;
         entry.work.token = next.clone();
         let kept = if terminal {
             entry.outcome = Some(if repeated {
@@ -391,15 +420,35 @@ impl Queue {
         &self,
         lease: &WorkLease,
         observed_at: i64,
-    ) -> Result<WorkLease, StoreError> {
-        let (key, _) = self.live(lease, Some(observed_at))?;
-        let mut current = lease.clone();
-        current.lease_until_ms = self
+        offset: usize,
+    ) -> Result<(WorkLease, Option<LeaseFence>), StoreError> {
+        let (key, entry) = self.live(lease, Some(observed_at))?;
+        let until = self
             .leased
             .get(&key)
             .copied()
             .ok_or(StoreError::StaleLease)?;
-        Ok(current)
+        let retained = entry.retained_until.is_some();
+        let previous = entry.committed_generation;
+        let change = if entry.generation > previous.saturating_add(i64::from(!retained)) {
+            Some(LeaseChange::Reclaim { previous, retained })
+        } else {
+            entry
+                .retained_until
+                .filter(|&prior| prior < until)
+                .map(|previous_until| LeaseChange::Renew {
+                    previous_until,
+                    until,
+                })
+        };
+        let fence = change.map(|change| LeaseFence {
+            offset,
+            generation: entry.generation,
+            change,
+        });
+        let mut current = lease.clone();
+        current.lease_until_ms = until;
+        Ok((current, fence))
     }
 
     pub(super) fn summary(&self, sweep: &SweepId) -> Result<SweepSummary, StoreError> {
@@ -423,14 +472,6 @@ impl Queue {
                 .ok_or(StoreError::Invalid("memory queue scope count overflow"))?;
         }
         Ok(summary)
-    }
-
-    pub(super) fn check_fence(
-        &self,
-        lease: &WorkLease,
-        observed_at: i64,
-    ) -> Result<(), StoreError> {
-        self.live(lease, Some(observed_at)).map(|_| ())
     }
 
     fn live(&self, lease: &WorkLease, at: Option<i64>) -> Result<(Key, &Entry), StoreError> {

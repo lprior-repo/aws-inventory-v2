@@ -1,13 +1,175 @@
-use super::{MAX_TOKEN_BYTES, PageCommit, SchemaRegistry, StoreError};
-use std::collections::BTreeSet;
+use super::{PageCommit, SchemaRegistry, StoreError};
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::inventory::{CompleteCatalog, SweepId, WorkLease, WorkSpec, work::LeasePayload};
+    use inventory_core::inventory::page_charge::matches_encoded_scope;
+    use inventory_core::inventory::{AccountId, OperationId, Region, ScopeKey, ServiceId};
+
+    type TestResult<T = ()> = Result<T, Box<dyn std::error::Error>>;
+
+    fn registry() -> TestResult<SchemaRegistry> {
+        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../catalog/aws-api.catalog");
+        let bytes = std::fs::read(path)?;
+        let catalog = CompleteCatalog::from_bytes(&bytes)?;
+        Ok(SchemaRegistry::from_complete(&catalog)?)
+    }
+
+    fn scope(operation: &str) -> TestResult<ScopeKey> {
+        scope_for("123456789012", operation)
+    }
+
+    fn scope_for(account: &str, operation: &str) -> TestResult<ScopeKey> {
+        Ok(ScopeKey::new(
+            AccountId::parse(account)?,
+            Region::parse("us-east-1")?,
+            ServiceId::parse("ec2")?,
+            OperationId::parse(operation)?,
+            None,
+        )?)
+    }
+
+    fn page(lease: WorkLease, children: Vec<WorkSpec>) -> PageCommit {
+        PageCommit {
+            lease,
+            observations: Vec::new(),
+            edges: Vec::new(),
+            unresolved: Vec::new(),
+            tags: Vec::new(),
+            next_token: None,
+            continuation_digest: None,
+            children,
+            done: true,
+            observed_at_ms: 1,
+        }
+    }
+
+    #[test]
+    fn admitted_page_scope_does_not_match_foreign_account_queue_projection() -> TestResult {
+        let registry = registry()?;
+        let sweep = SweepId::new("page-admission-fixture".into())?;
+        let lease = WorkLease {
+            sweep,
+            payload: LeasePayload::shared(scope("DescribeVpcs")?, vec![0xa0], Vec::new()),
+            generation: 7,
+            token: Some(b"lease-token".to_vec().into()),
+            lease_until_ms: 100,
+            pending_work: Some(1),
+            coordinator: None,
+        };
+        let accepted = page(lease.clone(), Vec::new());
+        let admitted = registry.admit_page(&accepted)?;
+        let foreign_lease = WorkLease {
+            payload: LeasePayload::shared(
+                scope_for("210987654321", "DescribeVpcs")?,
+                lease.bindings().to_vec(),
+                lease.context().to_vec(),
+            ),
+            ..lease.clone()
+        };
+        let foreign_page = page(foreign_lease, Vec::new());
+        let foreign_admitted = registry.admit_page(&foreign_page)?;
+
+        let charge = admitted.page().page_charge();
+        let foreign_charge = foreign_admitted.page().page_charge();
+        assert_ne!(charge.lease.scope.account(), foreign_charge.lease.scope.account());
+        assert_eq!(charge.lease.scope.operation(), foreign_charge.lease.scope.operation());
+        assert_eq!(charge.lease.sweep, foreign_charge.lease.sweep);
+        assert_eq!(charge.lease.generation, foreign_charge.lease.generation);
+        assert_eq!(charge.lease.token, foreign_charge.lease.token);
+        assert_eq!(charge.lease.bindings, foreign_charge.lease.bindings);
+        assert_eq!(charge.lease.context, foreign_charge.lease.context);
+        assert_eq!(admitted.catalog_digest(), foreign_admitted.catalog_digest());
+
+        let admitted_scope = crate::inventory::work::ownership_scope_bytes(
+            charge.lease.scope,
+            charge.lease.bindings,
+        )?;
+        let foreign_scope = crate::inventory::work::ownership_scope_bytes(
+            foreign_charge.lease.scope,
+            foreign_charge.lease.bindings,
+        )?;
+        assert!(matches_encoded_scope(charge.lease.scope, &admitted_scope));
+        assert!(matches_encoded_scope(foreign_charge.lease.scope, &foreign_scope));
+        assert!(!matches_encoded_scope(charge.lease.scope, &foreign_scope));
+        Ok(())
+    }
+
+    #[test]
+    fn rejects_same_account_unregistered_child_after_accepted_page_and_on_retry() -> TestResult {
+        let registry = registry()?;
+        let sweep = SweepId::new("page-admission-fixture".into())?;
+        let lease = WorkLease {
+            sweep: sweep.clone(),
+            payload: LeasePayload::shared(scope("DescribeVpcs")?, vec![0xa0], Vec::new()),
+            generation: 1,
+            token: None,
+            lease_until_ms: 100,
+            pending_work: Some(1),
+            coordinator: None,
+        };
+        let accepted = page(lease.clone(), Vec::new());
+        let admitted = registry.admit_page(&accepted)?;
+        assert!(std::ptr::eq(admitted.page(), &accepted));
+        assert_eq!(admitted.catalog_digest(), registry.digest());
+
+        let child = WorkSpec::new(sweep, scope("DefinitelyUnregistered")?, None, Vec::new())?;
+        assert_eq!(child.scope().account(), lease.scope().account());
+        let unregistered = page(lease, vec![child]);
+        assert!(matches!(
+            registry.admit_page(&unregistered),
+            Err(StoreError::Invalid(
+                "child work is not in this sweep, account, or bound catalog"
+            ))
+        ));
+        assert!(matches!(
+            registry.admit_page(&unregistered),
+            Err(StoreError::Invalid(
+                "child work is not in this sweep, account, or bound catalog"
+            ))
+        ));
+        Ok(())
+    }
+}
+
+pub struct AdmittedPage<'a> {
+    page: &'a PageCommit,
+    catalog_digest: &'a [u8; 32],
+}
+
+impl<'a> AdmittedPage<'a> {
+    pub fn page(&self) -> &'a PageCommit {
+        self.page
+    }
+
+    pub fn catalog_digest(&self) -> &'a [u8; 32] {
+        self.catalog_digest
+    }
+}
+
+impl SchemaRegistry {
+    pub fn admit_page<'a>(&'a self, page: &'a PageCommit) -> Result<AdmittedPage<'a>, StoreError> {
+        validate_page(self, page)?;
+        super::commit::edges::references(self, page)?;
+        Ok(AdmittedPage {
+            page,
+            catalog_digest: self.digest(),
+        })
+    }
+}
 
 pub(super) fn validate_page(
     registry: &SchemaRegistry,
     page: &PageCommit,
 ) -> Result<(), StoreError> {
-    bounds(page)?;
-    continuation(page)?;
-    identity(page)?;
+    let charge = page.page_charge();
+    charge
+        .validate_bounds()
+        .and_then(|()| charge.validate_continuation())
+        .and_then(|()| charge.validate_identity())
+        .map_err(|error| StoreError::Invalid(error.as_str()))?;
     for child in &page.children {
         child.validate_context()?;
         if child.sweep() != page.lease.sweep()
@@ -20,72 +182,4 @@ pub(super) fn validate_page(
         }
     }
     registry.permissions.validate_page(page)
-}
-
-fn bounds(page: &PageCommit) -> Result<(), StoreError> {
-    let tag_count = page.tags.iter().try_fold(0_usize, |count, tags| {
-        count
-            .checked_add(tags.tags().len())
-            .ok_or(StoreError::Invalid("tag count overflow"))
-    })?;
-    if page.observed_at_ms < 0
-        || page.observations.len() > 100_000
-        || page.edges.len() > 10_000
-        || page.unresolved.len() > 10_000
-        || page.tags.len() > 50_000
-        || page.children.len() > 10_000
-        || tag_count > 50_000
-    {
-        return Err(StoreError::Invalid("page exceeds storage bounds"));
-    }
-    unique_tags(page)
-}
-
-fn unique_tags(page: &PageCommit) -> Result<(), StoreError> {
-    let unique = page
-        .tags
-        .iter()
-        .map(|tags| tags.resource())
-        .collect::<BTreeSet<_>>();
-    if unique.len() != page.tags.len() {
-        return Err(StoreError::Invalid(
-            "page contains duplicate resource tag observations",
-        ));
-    }
-    Ok(())
-}
-
-fn continuation(page: &PageCommit) -> Result<(), StoreError> {
-    if page.done != page.continuation_digest.is_none()
-        || page.done != page.next_token.is_none()
-        || page
-            .next_token
-            .as_ref()
-            .is_some_and(|token| token.len() > MAX_TOKEN_BYTES)
-    {
-        return Err(StoreError::Invalid(
-            "page continuation token and digest are inconsistent or out of bounds",
-        ));
-    }
-    Ok(())
-}
-
-fn identity(page: &PageCommit) -> Result<(), StoreError> {
-    let scope = page.lease.scope();
-    let keys = page
-        .observations
-        .iter()
-        .map(|item| item.key())
-        .chain(page.edges.iter().map(|edge| &edge.from))
-        .chain(page.unresolved.iter().map(|reference| &reference.from))
-        .chain(page.tags.iter().map(|tags| tags.resource()));
-    if keys
-        .into_iter()
-        .any(|key| &key.account != scope.account() || &key.region != scope.region())
-    {
-        return Err(StoreError::Invalid(
-            "page contains data outside its leased account and region",
-        ));
-    }
-    Ok(())
 }

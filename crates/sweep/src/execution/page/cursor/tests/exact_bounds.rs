@@ -84,6 +84,40 @@ fn cursor_marks_a_65001_byte_encoded_request_partial_without_persisting_its_toke
     Ok(())
 }
 
+#[test]
+fn resume_and_settlement_reject_oversized_or_duplicate_envelope_fields() -> TestResult {
+    use inventory_core::inventory::sweep_cursor::SweepCursorMarker;
+
+    let current = request(64_996)?;
+    let oversized = persisted(&current, false)?;
+    let valid = persisted(&request(64_995)?, false)?;
+    assert_eq!(
+        SweepCursorMarker::read(Some(valid.as_bytes())),
+        SweepCursorMarker::Complete
+    );
+    assert_eq!(
+        SweepCursorMarker::read(Some(oversized.as_bytes())),
+        SweepCursorMarker::Malformed
+    );
+    assert!(Cursor::decode(Some(oversized.as_bytes())).is_err());
+    for extra in [
+        &[0x19, 0xff, 0xfa, 2][..],
+        &[0x19, 0xff, 0xfc, 0x41, 0xa0],
+        &[0x19, 0xff, 0xfd, 0xf4],
+    ] {
+        let mut bytes = vec![
+            0xa4, 0x19, 0xff, 0xfa, 1, 0x19, 0xff, 0xfc, 0x41, 0xa0, 0x19, 0xff, 0xfd, 0xf5,
+        ];
+        bytes.extend_from_slice(extra);
+        assert_eq!(
+            SweepCursorMarker::read(Some(&bytes)),
+            SweepCursorMarker::Malformed
+        );
+        assert!(Cursor::decode(Some(&bytes)).is_err());
+    }
+    Ok(())
+}
+
 fn rejects_with_operation(bytes: &[u8], expected: &'static str) -> TestResult {
     match Cursor::decode(Some(bytes)) {
         Err(SweepError::Operation(message)) => assert_eq!(message, expected),
