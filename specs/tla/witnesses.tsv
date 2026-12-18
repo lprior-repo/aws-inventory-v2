@@ -1088,3 +1088,5 @@ assessment_aii21/AssessmentAii21.parser-mismatch.expect-violation.cfg	12	Invaria
 assessment_aii21/AssessmentAii21.recovery.expect-violation.cfg	12	Invariant NotReachedRecovery is violated.
 assessment_aii21/AssessmentAii21.public-api-witness.expect-violation.cfg	12	Invariant NotReachedPublicApiWitness is violated.
 assessment_aii21/AssessmentAii21.terraform-fixture-witness.expect-violation.cfg	12	Invariant NotReachedTerraformFixtureWitness is violated.
+assessment_aii21/AssessmentAii21.empty-artifact-witness.expect-violation.cfg	12	Invariant NotReachedEmptyArtifactWitness is violated.
+assessment_aii21/AssessmentAii21.failed-public-api-witness.expect-violation.cfg	12	Invariant NotReachedFailedPublicApiWitness is violated.

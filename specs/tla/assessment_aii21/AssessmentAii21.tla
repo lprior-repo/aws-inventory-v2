@@ -17,11 +17,11 @@ vars == <<attempt, phase, boundary, evidence, parsed, coverage,
 
 Phases == {"pending", "awaiting", "settled"}
 StateComponents == {"metadata", "resources"}
-Boundaries == {"pending", "local-artifact", "absent"}
+Boundaries == {"pending", "local-artifact", "not-supplied", "absent"}
 Evidence == {"none", "valid", "read-failure", "parse-failure", "unknown", "partial"}
 ParsedStates == {"unobserved", "parsed", "unparsed"}
 CoverageStates == {"unobserved", "complete", "failed"}
-ArtifactKinds == {"valid", "malformed", "unreadable", "unknown", "partial"}
+ArtifactKinds == {"valid", "valid-empty", "malformed", "unreadable", "unknown", "partial"}
 TerraformResource == [address |-> "aws_s3_bucket.logs",
                      provider |-> "registry.terraform.io/hashicorp/aws",
                      id |-> "terraform-bucket"]
@@ -29,28 +29,42 @@ ArtifactResources == {TerraformResource}
 ArtifactMetadata == [version |-> 4,
                      serial |-> 17,
                      lineage |-> "terraform-lineage-aii21"]
-EmptyMetadata == [version |-> 0,
-                  serial |-> 0,
-                  lineage |-> ""]
+EmptyArtifactMetadata == [version |-> 4,
+                          serial |-> 0,
+                          lineage |-> "empty-lineage-aii21"]
+NoArtifactMetadata == [version |-> 0,
+                       serial |-> 0,
+                       lineage |-> ""]
 ExpectedState == [version |-> 4,
                   serial |-> 17,
                   lineage |-> "terraform-lineage-aii21",
                   resources |-> {TerraformResource}]
-EmptyState == [version |-> 0,
-                serial |-> 0,
-                lineage |-> "",
-                resources |-> {}]
+ExpectedEmptyState == [version |-> 4,
+                       serial |-> 0,
+                       lineage |-> "empty-lineage-aii21",
+                       resources |-> {}]
 ExpectedResult == [coverage |-> "complete", state |-> ExpectedState]
+ExpectedEmptyResult == [coverage |-> "complete", state |-> ExpectedEmptyState]
 SuppliedResources(kind) == IF kind = "valid" THEN ArtifactResources ELSE {}
+SuppliedMetadata(kind) == IF kind = "valid" THEN ArtifactMetadata
+                          ELSE IF kind = "valid-empty" THEN EmptyArtifactMetadata
+                          ELSE NoArtifactMetadata
+PublicUnobservedReason == IF boundary = "absent" THEN "file-absent"
+                          ELSE IF boundary = "not-supplied" THEN "not-supplied"
+                          ELSE IF evidence \in {"unknown", "partial"} THEN evidence
+                          ELSE "not-supplied"
 Paths == {"caller-supplied", "arbitrary"}
 Tools == {"terraform", "tofu"}
-IngestResult == [coverage |-> coverage,
-                 state |-> IF parsed = "parsed"
-                              THEN [version |-> parsedMetadata.version,
-                                    serial |-> parsedMetadata.serial,
-                                    lineage |-> parsedMetadata.lineage,
-                                    resources |-> parsedResources]
-                              ELSE EmptyState]
+IngestResult ==
+    IF coverage = "complete"
+    THEN [coverage |-> "complete",
+          state |-> [version |-> parsedMetadata.version,
+                     serial |-> parsedMetadata.serial,
+                     lineage |-> parsedMetadata.lineage,
+                     resources |-> parsedResources]]
+    ELSE IF coverage = "failed"
+         THEN [coverage |-> "failed", failure |-> evidence]
+         ELSE [coverage |-> "unobserved", reason |-> PublicUnobservedReason]
 
 Init ==
     /\ attempt = 0
@@ -65,9 +79,9 @@ Init ==
     /\ attemptOutcomes = [i \in 1..MaxAttempts |-> "none"]
     /\ artifactKind = "none"
     /\ artifactResources = {}
-    /\ artifactMetadata = EmptyMetadata
+    /\ artifactMetadata = NoArtifactMetadata
     /\ parsedResources = {}
-    /\ parsedMetadata = EmptyMetadata
+    /\ parsedMetadata = NoArtifactMetadata
     /\ readPaths = {}
     /\ invokedTools = {}
 
@@ -87,13 +101,34 @@ BeginLocalArtifact(kind) ==
     /\ attemptOutcomes' = attemptOutcomes
     /\ artifactKind' = kind
     /\ artifactResources' = SuppliedResources(kind)
-    /\ artifactMetadata' = IF kind = "valid" THEN ArtifactMetadata ELSE EmptyMetadata
+    /\ artifactMetadata' = SuppliedMetadata(kind)
     /\ parsedResources' = {}
-    /\ parsedMetadata' = EmptyMetadata
+    /\ parsedMetadata' = NoArtifactMetadata
     /\ readPaths' = readPaths \cup {IF EffectFault THEN "arbitrary" ELSE "caller-supplied"}
     /\ invokedTools' = IF EffectFault THEN invokedTools \cup {"terraform"} ELSE invokedTools
 
 NoArtifactSupplied ==
+    /\ phase = "pending"
+    /\ attempt = 0
+    /\ phase' = "settled"
+    /\ attempt' = 0
+    /\ boundary' = "not-supplied"
+    /\ evidence' = "none"
+    /\ parsed' = "unobserved"
+    /\ coverage' = "unobserved"
+    /\ publishedAttempt' = 0
+    /\ publishedComponents' = {}
+    /\ successfulAttempts' = successfulAttempts
+    /\ attemptOutcomes' = attemptOutcomes
+    /\ artifactKind' = "none"
+    /\ artifactResources' = {}
+    /\ artifactMetadata' = NoArtifactMetadata
+    /\ parsedResources' = {}
+    /\ parsedMetadata' = NoArtifactMetadata
+    /\ readPaths' = {}
+    /\ invokedTools' = {}
+
+FileAbsentEvidence ==
     /\ phase = "pending"
     /\ attempt = 0
     /\ phase' = "settled"
@@ -108,9 +143,9 @@ NoArtifactSupplied ==
     /\ attemptOutcomes' = attemptOutcomes
     /\ artifactKind' = "none"
     /\ artifactResources' = {}
-    /\ artifactMetadata' = EmptyMetadata
+    /\ artifactMetadata' = NoArtifactMetadata
     /\ parsedResources' = {}
-    /\ parsedMetadata' = EmptyMetadata
+    /\ parsedMetadata' = NoArtifactMetadata
     /\ readPaths' = {}
     /\ invokedTools' = {}
 
@@ -131,16 +166,16 @@ Retry(kind) ==
     /\ attemptOutcomes' = attemptOutcomes
     /\ artifactKind' = kind
     /\ artifactResources' = SuppliedResources(kind)
-    /\ artifactMetadata' = IF kind = "valid" THEN ArtifactMetadata ELSE EmptyMetadata
+    /\ artifactMetadata' = SuppliedMetadata(kind)
     /\ parsedResources' = {}
-    /\ parsedMetadata' = EmptyMetadata
+    /\ parsedMetadata' = NoArtifactMetadata
     /\ readPaths' = readPaths \cup {IF EffectFault THEN "arbitrary" ELSE "caller-supplied"}
     /\ invokedTools' = IF EffectFault THEN invokedTools \cup {"terraform"} ELSE invokedTools
 
 ConsumeValidArtifact ==
     /\ phase = "awaiting"
     /\ boundary = "local-artifact"
-    /\ artifactKind = "valid"
+    /\ artifactKind \in {"valid", "valid-empty"}
     /\ phase' = "settled"
     /\ attempt' = attempt
     /\ boundary' = boundary
@@ -155,7 +190,7 @@ ConsumeValidArtifact ==
     /\ artifactResources' = artifactResources
     /\ artifactMetadata' = artifactMetadata
     /\ parsedResources' = IF ParserFault
-                              THEN artifactResources \ {TerraformResource}
+                              THEN {}
                               ELSE artifactResources
     /\ parsedMetadata' = artifactMetadata
     /\ readPaths' = readPaths
@@ -179,7 +214,7 @@ ConsumeReadFailure ==
     /\ artifactResources' = artifactResources
     /\ artifactMetadata' = artifactMetadata
     /\ parsedResources' = {}
-    /\ parsedMetadata' = EmptyMetadata
+    /\ parsedMetadata' = NoArtifactMetadata
     /\ readPaths' = readPaths
     /\ invokedTools' = invokedTools
 
@@ -201,7 +236,7 @@ ConsumeParseFailure ==
     /\ artifactResources' = artifactResources
     /\ artifactMetadata' = artifactMetadata
     /\ parsedResources' = {}
-    /\ parsedMetadata' = EmptyMetadata
+    /\ parsedMetadata' = NoArtifactMetadata
     /\ readPaths' = readPaths
     /\ invokedTools' = invokedTools
 
@@ -224,7 +259,7 @@ ConsumeUnverifiedEvidence(kind) ==
     /\ artifactResources' = artifactResources
     /\ artifactMetadata' = artifactMetadata
     /\ parsedResources' = {}
-    /\ parsedMetadata' = EmptyMetadata
+    /\ parsedMetadata' = NoArtifactMetadata
     /\ readPaths' = readPaths
     /\ invokedTools' = invokedTools
 
@@ -235,6 +270,7 @@ Terminal ==
 Next ==
     \/ (\E kind \in ArtifactKinds : BeginLocalArtifact(kind))
     \/ NoArtifactSupplied
+    \/ FileAbsentEvidence
     \/ (\E kind \in ArtifactKinds : Retry(kind))
     \/ ConsumeValidArtifact
     \/ ConsumeReadFailure
@@ -255,9 +291,9 @@ TypeOK ==
     /\ attemptOutcomes \in [1..MaxAttempts -> Evidence]
     /\ artifactKind \in ArtifactKinds \cup {"none"}
     /\ artifactResources \subseteq ArtifactResources
-    /\ artifactMetadata \in {ArtifactMetadata, EmptyMetadata}
+    /\ artifactMetadata \in {ArtifactMetadata, EmptyArtifactMetadata, NoArtifactMetadata}
     /\ parsedResources \subseteq ArtifactResources
-    /\ parsedMetadata \in {ArtifactMetadata, EmptyMetadata}
+    /\ parsedMetadata \in {ArtifactMetadata, EmptyArtifactMetadata, NoArtifactMetadata}
     /\ readPaths \subseteq Paths
     /\ invokedTools \subseteq Tools
 
@@ -297,9 +333,9 @@ NoPartialPublication ==
 
 CompleteCoverageMatchesArtifact ==
     coverage = "complete" =>
-        /\ artifactKind = "valid"
-        /\ artifactResources = ArtifactResources
-        /\ artifactMetadata = ArtifactMetadata
+        /\ artifactKind \in {"valid", "valid-empty"}
+        /\ artifactResources = SuppliedResources(artifactKind)
+        /\ artifactMetadata = SuppliedMetadata(artifactKind)
         /\ parsedResources = artifactResources
         /\ parsedMetadata = artifactMetadata
 
@@ -312,15 +348,37 @@ SuppliedFixtureMatchesTerraformState ==
                                serial |-> 17,
                                lineage |-> "terraform-lineage-aii21"]
 
+ValidEmptyArtifactSound ==
+    artifactKind = "valid-empty" =>
+        /\ artifactResources = {}
+        /\ artifactMetadata = EmptyArtifactMetadata
+        /\ (coverage = "complete" =>
+              /\ parsedResources = {}
+              /\ parsedMetadata = EmptyArtifactMetadata
+              /\ IngestResult = ExpectedEmptyResult)
+
 PublicResultMatchesPublishedStateApi ==
-    /\ DOMAIN IngestResult = {"coverage", "state"}
-    /\ (parsed = "parsed" =>
-          DOMAIN IngestResult.state = {"version", "serial", "lineage", "resources"})
-    /\ (parsed # "parsed" => IngestResult.state = EmptyState)
     /\ (coverage = "complete" =>
-          IngestResult = [coverage |-> "complete", state |-> ExpectedState])
-    /\ (coverage \in {"failed", "unobserved"} =>
-          IngestResult = [coverage |-> coverage, state |-> EmptyState])
+          IngestResult = [coverage |-> "complete",
+                          state |-> [version |-> parsedMetadata.version,
+                                     serial |-> parsedMetadata.serial,
+                                     lineage |-> parsedMetadata.lineage,
+                                     resources |-> parsedResources]])
+    /\ (coverage = "failed" =>
+          IngestResult = [coverage |-> "failed", failure |-> evidence])
+    /\ (coverage = "unobserved" =>
+          IngestResult = [coverage |-> "unobserved", reason |-> PublicUnobservedReason])
+
+PublicResultVariantsSound ==
+    /\ (coverage = "complete" =>
+          /\ DOMAIN IngestResult = {"coverage", "state"}
+          /\ DOMAIN IngestResult.state = {"version", "serial", "lineage", "resources"})
+    /\ (coverage = "failed" =>
+          /\ DOMAIN IngestResult = {"coverage", "failure"}
+          /\ IngestResult.failure \in {"read-failure", "parse-failure"})
+    /\ (coverage = "unobserved" =>
+          /\ DOMAIN IngestResult = {"coverage", "reason"}
+          /\ IngestResult.reason \in {"file-absent", "not-supplied", "unknown", "partial"})
 
 ParsedPayloadMatchesCoverage ==
     /\ (IngestResult.coverage = "complete" =>
@@ -329,8 +387,12 @@ ParsedPayloadMatchesCoverage ==
                                    serial |-> artifactMetadata.serial,
                                    lineage |-> artifactMetadata.lineage,
                                    resources |-> artifactResources])
-    /\ (IngestResult.coverage \in {"failed", "unobserved"} =>
-          IngestResult.state = EmptyState)
+    /\ (IngestResult.coverage = "failed" =>
+          /\ parsed = "unparsed"
+          /\ IngestResult.failure = evidence)
+    /\ (IngestResult.coverage = "unobserved" =>
+          /\ parsed = "unobserved"
+          /\ IngestResult.reason = PublicUnobservedReason)
 
 BoundaryEffectsSound ==
     /\ readPaths \subseteq {"caller-supplied"}
@@ -344,9 +406,11 @@ UnverifiedEvidenceNotClassified ==
         /\ publishedComponents = {}
 
 NoArtifactUnobserved ==
-    boundary = "absent" =>
+    boundary \in {"not-supplied", "absent"} =>
         /\ attempt = 0
         /\ evidence = "none"
+        /\ IngestResult = [coverage |-> "unobserved",
+                           reason |-> PublicUnobservedReason]
         /\ parsed = "unobserved"
         /\ coverage = "unobserved"
         /\ publishedAttempt = 0
@@ -355,9 +419,9 @@ NoArtifactUnobserved ==
         /\ attemptOutcomes = [i \in 1..MaxAttempts |-> "none"]
         /\ artifactKind = "none"
         /\ artifactResources = {}
-        /\ artifactMetadata = EmptyMetadata
+        /\ artifactMetadata = NoArtifactMetadata
         /\ parsedResources = {}
-        /\ parsedMetadata = EmptyMetadata
+        /\ parsedMetadata = NoArtifactMetadata
         /\ readPaths = {}
         /\ invokedTools = {}
 
@@ -372,6 +436,28 @@ TerraformFixtureWitnessReached ==
     /\ artifactMetadata = ArtifactMetadata
     /\ parsedResources = ArtifactResources
     /\ parsedMetadata = ArtifactMetadata
+
+EmptyArtifactWitnessReached ==
+    /\ phase = "settled"
+    /\ boundary = "local-artifact"
+    /\ evidence = "valid"
+    /\ parsed = "parsed"
+    /\ coverage = "complete"
+    /\ artifactKind = "valid-empty"
+    /\ artifactResources = {}
+    /\ artifactMetadata = EmptyArtifactMetadata
+    /\ parsedResources = {}
+    /\ parsedMetadata = EmptyArtifactMetadata
+    /\ IngestResult = ExpectedEmptyResult
+
+FailedPublicApiWitnessReached ==
+    /\ phase = "settled"
+    /\ evidence \in {"read-failure", "parse-failure"}
+    /\ parsed = "unparsed"
+    /\ coverage = "failed"
+    /\ DOMAIN IngestResult = {"coverage", "failure"}
+    /\ IngestResult.failure = evidence
+    /\ "state" \notin DOMAIN IngestResult
 
 PublicApiWitnessReached ==
     /\ phase = "settled"
@@ -416,16 +502,16 @@ AdverseRetryReached ==
     /\ publishedComponents = {}
     /\ successfulAttempts = 1..(MaxAttempts - 1)
     /\ artifactResources = {}
-    /\ artifactMetadata = EmptyMetadata
+    /\ artifactMetadata = NoArtifactMetadata
     /\ parsedResources = {}
-    /\ parsedMetadata = EmptyMetadata
+    /\ parsedMetadata = NoArtifactMetadata
     /\ readPaths = {"caller-supplied"}
     /\ invokedTools = {}
 
 EdgeReached ==
     /\ attempt = 0
     /\ phase = "settled"
-    /\ boundary = "absent"
+    /\ boundary = "not-supplied"
     /\ evidence = "none"
     /\ parsed = "unobserved"
     /\ coverage = "unobserved"
@@ -460,6 +546,8 @@ NotReachedEdge == ~EdgeReached
 NotReachedRecovery == ~RecoveryReached
 NotReachedPublicApiWitness == ~PublicApiWitnessReached
 NotReachedTerraformFixtureWitness == ~TerraformFixtureWitnessReached
+NotReachedEmptyArtifactWitness == ~EmptyArtifactWitnessReached
+NotReachedFailedPublicApiWitness == ~FailedPublicApiWitnessReached
 
 Spec == Init /\ [][Next]_vars
 ====
