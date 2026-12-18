@@ -32,6 +32,10 @@ use std::io::{Error as IoError, ErrorKind};
 
 type TestResult<T = ()> = Result<T, Box<dyn Error>>;
 
+#[path = "aisnap/scoped_membership.rs"]
+pub(crate) mod scoped_membership;
+
+
 #[path = "../test_support/census.rs"]
 mod census;
 
@@ -45,7 +49,7 @@ const SECTION_KINDS: [SectionKind; 7] = [
     SectionKind::Records,
 ];
 
-fn fixture_key(id: &str) -> TestResult<ResourceKey> {
+pub(crate) fn fixture_key(id: &str) -> TestResult<ResourceKey> {
     Ok(ResourceKey {
         account: AccountId::parse("123456789012")?,
         region: Region::parse("us-east-1")?,
@@ -58,26 +62,13 @@ fn sweep_bytes_with_completion(
     end: i64,
     completion: SweepCompletion,
 ) -> TestResult<Vec<u8>> {
-    let identity = SweepIdentity::new(SweepIdentityInput {
-        partition: Partition::Aws,
-        accounts: vec![AccountId::parse("123456789012")?],
-        regions: vec![Region::parse("us-east-1")?],
-        services: vec![InventoryServiceId::parse("ec2")?],
-        operations: vec![OperationId::parse("DescribeInstances")?],
-        mode: SweepMode::Full,
-        started_at: EpochMillis::new(0)?,
-        finished_at: EpochMillis::new(end)?,
+    scoped_membership::scoped_sweep_bytes(
+        end,
         completion,
-        sweep_id: ResourceId::parse("miss2")?,
-    })?;
-    let coverage = ScopeCoverage::new(
-        AccountId::parse("123456789012")?,
-        Region::parse("us-east-1")?,
-        InventoryServiceId::parse("ec2")?,
-        OperationId::parse("DescribeInstances")?,
+        SweepMode::Full,
+        "DescribeInstances",
         ScopeOutcome::Complete,
-    );
-    Ok(SweepSnapshot::new(identity, vec![coverage])?.to_bytes()?)
+    )
 }
 
 fn record_list(record: &[u8]) -> TestResult<Vec<u8>> {
@@ -86,7 +77,7 @@ fn record_list(record: &[u8]) -> TestResult<Vec<u8>> {
     Ok(encoder.into_writer())
 }
 
-fn observation(id: &str) -> TestResult<Observation> {
+pub(crate) fn observation(id: &str) -> TestResult<Observation> {
     let mut builder = RecordBuilder::new(4096, 32, 10)?;
     builder.begin_map(None)?;
     builder.end()?;
@@ -246,7 +237,7 @@ fn seal_profile(
     .into())
 }
 
-fn snapshot_fixture(
+pub(crate) fn snapshot_fixture(
     catalog_digest: &[u8; 32],
     created_at_ms: i64,
 ) -> TestResult<(Vec<u8>, Vec<Vec<u8>>)> {
@@ -343,10 +334,10 @@ fn frames_for(
             kind: *kind,
             version: 1,
             codec: SectionCodec::Cbor,
-            count: if *kind == SectionKind::Records {
-                records
-            } else {
-                1
+            count: match kind {
+                SectionKind::Records => records,
+                SectionKind::Sweep => u32::try_from(SweepSnapshot::decode(payload)?.coverage().len())?,
+                _ => 1,
             },
             offset,
             length,
@@ -757,7 +748,7 @@ fn assert_inventory_app_grouping_and_recovery(
 
 #[test]
 fn application_grouping_rejects_similar_names_then_recovers_through_inventory() -> TestResult {
-    use inventory_assessment::snapshot::s18::CompleteInventory;
+    use inventory_assessment::snapshot::s18::{CompleteInventory, InventoryMembership};
     use inventory_core::catalog::runtime::RuntimeCatalog;
 
     let catalog_bytes = std::fs::read(concat!(
@@ -776,27 +767,22 @@ fn application_grouping_rejects_similar_names_then_recovers_through_inventory() 
     let inventory = CompleteInventory::open(&identity, &runtime_catalog, &file, &evidence)?;
     let source_key = fixture_key("i-source")?;
     let target_key = fixture_key("i-target")?;
-    use inventory_assessment::snapshot::s18::InventoryMembership;
     assert_eq!(inventory.membership(&source_key), InventoryMembership::Present);
     assert_eq!(inventory.membership(&target_key), InventoryMembership::Present);
-    assert_eq!(
-        inventory.membership(&fixture_key("i-absent")?),
-        InventoryMembership::Absent,
-    );
     assert_eq!(inventory.generation(), <[u8; 32]>::from(Sha256::digest(&file)));
     let (catalog, accepted_inputs, policy) =
         application_membership_inputs(source_key.clone(), target_key.clone())?;
-    let absent = fixture_key("i-absent")?;
-    let (_, absent_inputs, absent_policy) =
-        application_membership_inputs(absent.clone(), target_key.clone())?;
+    let unknown = scoped_membership::catalog_instance_key("i-absent", "123456789012", "us-east-1")?;
+    let (_, unknown_inputs, unknown_policy) =
+        application_membership_inputs(unknown.clone(), target_key.clone())?;
     assert!(matches!(
         inventory_assessment::ownership::app::group_applications_with_inventory(
-            &absent_inputs, &catalog, &[], &[], &absent_policy, &inventory,
+            &unknown_inputs, &catalog, &[], &[], &unknown_policy, &inventory,
         ),
         Err(inventory_assessment::ownership::app::InventoryBoundGroupingError::ResourceMembership {
             resource,
-            membership: InventoryMembership::Absent,
-        }) if resource == absent
+            membership: InventoryMembership::Unobserved,
+        }) if resource == unknown
     ));
     assert_inventory_app_grouping_and_recovery(
         &inventory, &source_key, &target_key, &catalog, &accepted_inputs, &policy,
@@ -873,6 +859,16 @@ fn inventory_bound_grouping_preserves_unobserved_membership() -> TestResult {
     let inventory = CompleteInventory::open(&identity, &runtime_catalog, &file, &evidence)?;
     let unknown_key = fixture_key("i-absent")?;
     assert_eq!(inventory.membership(&unknown_key), InventoryMembership::Unobserved);
+    let source_kind_unknown = scoped_membership::catalog_instance_key("i-absent", "123456789012", "us-east-1")?;
+    assert!(!inventory.has_complete_enumeration(
+        &source_kind_unknown.account,
+        &source_kind_unknown.region,
+        &source_kind_unknown.kind,
+    ));
+    assert_eq!(
+        inventory.membership(&source_kind_unknown),
+        InventoryMembership::Unobserved,
+    );
     let target_key = fixture_key("i-target")?;
     let (catalog, inputs, policy) =
         application_membership_inputs(unknown_key.clone(), target_key.clone())?;

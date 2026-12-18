@@ -6,11 +6,11 @@ mod identity;
 
 use super::base::SnapshotIdentity;
 use super::s01::{SectionDirectory, SectionKind};
-use super::s02::{SweepCompletion, SweepSnapshot};
+use super::s02::{SweepCompletion, SweepMode, SweepSnapshot};
 use super::s05::{Endpoint, EndpointEvidence, EndpointEvidenceSet};
 use super::s06::{AuthoritySnapshot, MAX_RESOURCE_COUNT};
-use inventory_core::catalog::runtime::RuntimeCatalog;
-use inventory_core::inventory::{Observation, ResourceKey};
+use inventory_core::catalog::runtime::{Emission, PlanPurpose, PlanScope, RuntimeCatalog};
+use inventory_core::inventory::{AccountId, EpochMillis, Kind, Observation, OperationId, Region, ResourceKey, ScopeOutcome, ServiceId};
 use sha2::{Digest, Sha256};
 
 #[cfg_attr(inventory_verus, verus_verify)]
@@ -122,6 +122,93 @@ pub enum SnapshotError {
 
 pub const MAX_REFERENCES: usize = super::s05::MAX_SECTION_ENTRIES;
 pub const MAX_SCOPES: usize = super::s06::MAX_SCOPES;
+const MAX_ENUMERATION_SOURCES: usize = super::s02::MAX_SWEEP_OPERATIONS;
+const MAX_ENUMERATION_KINDS: usize = super::s02::MAX_SWEEP_COVERAGE;
+
+struct EnumerationSource {
+    service: Option<ServiceId>,
+    operation: Option<OperationId>,
+    kinds: Box<[Kind]>,
+    supported: bool,
+}
+
+fn insert_enumeration_kind(kinds: &mut Vec<Kind>, kind: &Kind) -> Result<bool, SnapshotError> {
+    if kinds.iter().any(|known| known == kind) {
+        return Ok(true);
+    }
+    if kinds.len() >= MAX_ENUMERATION_KINDS {
+        return Ok(false);
+    }
+    kinds.try_reserve(1).map_err(|_| SnapshotError::Allocation)?;
+    kinds.push(kind.clone());
+    Ok(true)
+}
+
+fn find_scope_coverage<'a>(
+    sweep: &'a SweepSnapshot,
+    account: &AccountId,
+    region: &Region,
+    service: &ServiceId,
+    operation: &OperationId,
+) -> Option<&'a super::s02::ScopeCoverage> {
+    let index = sweep.coverage().binary_search_by(|coverage| {
+        (
+            coverage.account(),
+            coverage.region(),
+            coverage.service(),
+            coverage.operation(),
+        )
+            .cmp(&(account, region, service, operation))
+    }).ok()?;
+    sweep.coverage().get(index)
+}
+fn catalog_enumeration_sources(
+    catalog: &RuntimeCatalog<'_>,
+) -> Result<(Vec<EnumerationSource>, bool), SnapshotError> {
+    let mut sources = Vec::new();
+    let mut total_kinds = 0usize;
+    for plan in catalog.plans() {
+        if !matches!(plan.purpose(), PlanPurpose::Enumeration) {
+            continue;
+        }
+        if sources.len() >= MAX_ENUMERATION_SOURCES {
+            return Ok((sources, false));
+        }
+        let mut kinds = Vec::new();
+        for emission in plan.resource_emissions().iter() {
+            if !insert_enumeration_kind(&mut kinds, emission.kind())? {
+                return Ok((sources, false));
+            }
+            if let Some(classification) = emission.classification() {
+                for (_, kind) in classification.variants.iter() {
+                    if !insert_enumeration_kind(&mut kinds, kind)? {
+                        return Ok((sources, false));
+                    }
+                }
+            }
+        }
+        total_kinds = total_kinds
+            .checked_add(kinds.len())
+            .ok_or(SnapshotError::Bound)?;
+        if total_kinds > MAX_ENUMERATION_KINDS {
+            return Ok((sources, false));
+        }
+        sources.try_reserve(1).map_err(|_| SnapshotError::Allocation)?;
+        sources.push(EnumerationSource {
+            service: ServiceId::parse(plan.service_name()).ok(),
+            operation: OperationId::parse(plan.operation_name()).ok(),
+            kinds: kinds.into_boxed_slice(),
+            supported: ServiceId::is_valid(plan.service_name())
+                && OperationId::is_valid(plan.operation_name())
+                && plan.scope() == PlanScope::Region
+                && plan.effective_emission(None) == Emission::EmitMetadata
+                && plan.branches().iter().all(|branch| {
+                    plan.effective_emission(Some(branch)) == Emission::EmitMetadata
+                }),
+        });
+    }
+    Ok((sources, true))
+}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum InventoryMembership {
@@ -135,6 +222,8 @@ pub struct CompleteInventory<'a> {
     endpoints: Vec<Endpoint<'a>>,
     generation: [u8; 32],
     sweep: SweepSnapshot,
+    enumerators: Vec<EnumerationSource>,
+    enumeration_index_complete: bool,
     _evidence: EndpointEvidenceSet<'a>,
 }
 fn decode_inventory_sweep(
@@ -182,6 +271,10 @@ impl<'a> CompleteInventory<'a> {
         let authority = AuthoritySnapshot::decode(authority_bytes)
             .map_err(|_| SnapshotError::Incomplete)?;
         let sweep = decode_inventory_sweep(&directory, file)?;
+        if sweep.identity().partition() != expected.partition {
+            return Err(SnapshotError::Incomplete);
+        }
+        let (enumerators, enumeration_index_complete) = catalog_enumeration_sources(catalog)?;
         let mut resources = Vec::new();
         resources
             .try_reserve_exact(entries.len())
@@ -237,6 +330,8 @@ impl<'a> CompleteInventory<'a> {
             endpoints,
             generation,
             sweep,
+            enumerators,
+            enumeration_index_complete,
             _evidence: evidence,
         })
     }
@@ -248,7 +343,7 @@ impl<'a> CompleteInventory<'a> {
     pub fn membership(&self, key: &ResourceKey) -> InventoryMembership {
         let endpoint = Endpoint::from_key(key);
         let Some((index, entry)) = self._evidence.census_entry(endpoint) else {
-            return if self.sweep.completion() == SweepCompletion::Complete {
+            return if self.has_complete_enumeration(&key.account, &key.region, &key.kind) {
                 InventoryMembership::Absent
             } else {
                 InventoryMembership::Unobserved
@@ -265,6 +360,55 @@ impl<'a> CompleteInventory<'a> {
 
     pub fn generation(&self) -> [u8; 32] {
         self.generation
+    }
+    pub fn has_complete_enumeration(
+        &self,
+        account: &AccountId,
+        region: &Region,
+        kind: &Kind,
+    ) -> bool {
+        if !self.enumeration_index_complete
+            || self.sweep.completion() != SweepCompletion::Complete
+            || self.sweep.identity().mode() != SweepMode::Full
+            || !self.sweep.identity().accounts().contains(account)
+            || !self.sweep.identity().regions().contains(region)
+        {
+            return false;
+        }
+        let mut found_source = false;
+        for source in self.enumerators.iter().filter(|source| {
+            source.kinds.iter().any(|candidate| candidate == kind)
+        }) {
+            let (Some(service), Some(operation)) = (&source.service, &source.operation) else {
+                return false;
+            };
+            if !self.sweep.identity().services().contains(service)
+                || !self.sweep.identity().operations().contains(operation)
+            {
+                return false;
+            }
+            if !source.supported {
+                return false;
+            }
+            let Some(coverage) = find_scope_coverage(
+                &self.sweep,
+                account,
+                region,
+                service,
+                operation,
+            ) else {
+                return false;
+            };
+            found_source = true;
+            if coverage.outcome() != ScopeOutcome::Complete {
+                return false;
+            }
+        }
+        found_source
+    }
+
+    pub fn sweep_finished_at(&self) -> EpochMillis {
+        self.sweep.identity().finished_at()
     }
 }
 
