@@ -792,20 +792,23 @@ fn finalize_captured_resources(
     let mut resources = Vec::with_capacity(coverage.rows.len());
     resources.resize_with(coverage.rows.len(), || None);
     for (scope, records) in captured_rows {
-        if coverage.scopes.get(&scope) == Some(&ScopeOutcome::Complete) {
-            match encode_capture_body(&scope, &records) {
-                Ok(body) => {
-                    coverage.captured_bodies.insert(scope.clone(), body);
-                }
-                Err(()) => {
-                    coverage.adapter_errors.insert(scope.clone(), AzureAdapterError::CaptureEncoding);
-                }
-            }
+        let scope_complete = coverage.scopes.get(&scope) == Some(&ScopeOutcome::Complete);
+        if !scope_complete {
+            continue;
         }
-        project_scope_resources(&scope, records, &mut accepted, &mut resources);
+        let encoded = encode_capture_body(&scope, &records);
+        if !decision::capture_publication_allowed(scope_complete, encoded.is_ok()) {
+            coverage.adapter_errors.insert(scope, AzureAdapterError::CaptureEncoding);
+            continue;
+        }
+        if let Ok(body) = encoded {
+            coverage.captured_bodies.insert(scope.clone(), body);
+            project_scope_resources(&scope, records, &mut accepted, &mut resources);
+        }
     }
     coverage.resources = resources.into_iter().flatten().collect();
 }
+
 
 fn project_scope_resources(
     scope: &str,

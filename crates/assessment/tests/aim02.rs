@@ -118,6 +118,41 @@ impl AzureGraphTransport for ScriptedTransport {
         async move { response }
     }
 }
+async fn assert_adverse_capture_is_withheld_then_recovered(
+    second_response: Option<AzureGraphResponse>,
+    max_pages: u16,
+    expected_outcome: ScopeOutcome,
+    expected_adapter_error: Option<AzureAdapterError>,
+    expected_row_error: Option<CloudKeyError>,
+) -> Result<(), Box<dyn std::error::Error>> {
+    let first = json_page(&[&row(S1, "vm-a").id], Some("t1"), true)?;
+    let mut responses = vec![Ok(Some(response(200, &first)))];
+    if let Some(next) = second_response {
+        responses.push(Ok(Some(next)));
+    }
+    let mut transport = ScriptedTransport::new(responses);
+    let adverse = read_azure_graph(&mut transport, &selected(&[S1]), limit(max_pages)).await;
+    assert_eq!(adverse.rows, vec![key(S1, "vm-a")?]);
+    assert_eq!(adverse.scopes.get(S1), Some(&expected_outcome));
+    assert_eq!(adverse.adapter_errors.get(S1).copied(), expected_adapter_error);
+    assert_eq!(adverse.errors, expected_row_error.map(|error| vec![(S1.to_owned(), error)]).unwrap_or_default());
+    assert!(!adverse.is_complete());
+    assert!(adverse.captured_bodies.is_empty());
+    assert!(adverse.resources.is_empty());
+
+    let recovery_body = json_page(&[&row(S1, "vm-recovered").id], None, true)?;
+    let mut recovery_transport = ScriptedTransport::new([Ok(Some(response(200, &recovery_body)))]);
+    let recovered = read_azure_graph(&mut recovery_transport, &selected(&[S1]), limit(4)).await;
+    assert_eq!(recovered.scopes.get(S1), Some(&ScopeOutcome::Complete));
+    assert!(recovered.is_complete());
+    assert_eq!(recovered.rows, vec![key(S1, "vm-recovered")?]);
+    assert_eq!(recovered.resources.len(), 1);
+    assert_eq!(recovered.resources.first().and_then(|resource| resource.tags.as_ref()), Some(&serde_json::json!({"app": "checkout"})));
+    assert_eq!(recovered.resources.first().and_then(|resource| resource.extended_location.as_ref()), Some(&serde_json::json!({"name": "edge"})));
+    assert!(recovered.captured_bodies.contains_key(S1));
+    Ok(())
+}
+
 
 fn assert_two_page_complete(coverage: &AzureCoverage) -> Result<(), CloudKeyError> {
     assert_eq!(coverage.rows, vec![key(S1, "vm-a")?, key(S1, "vm-b")?, key(S1, "vm-c")?]);
@@ -491,6 +526,74 @@ async fn consuming_caller_valid_then_adverse_then_recovery_is_isolated() -> Resu
     assert!(empty.rows.is_empty());
     assert_eq!(empty.captured_bodies.get(S1).map(Vec::as_slice), Some(b"[]".as_slice()));
     assert!(empty.resources.is_empty());
+    Ok(())
+}
+
+#[tokio::test]
+async fn caller_forwards_opaque_response_token_and_stops_on_cycle() -> Result<(), Box<dyn std::error::Error>> {
+    let token = "opaque / response token";
+    let first = json_page(&[&row(S1, "vm-token-a").id], Some(token), false)?;
+    let second = json_page(&[&row(S1, "vm-token-b").id], None, false)?;
+    let mut transport = ScriptedTransport::new([
+        Ok(Some(response(200, &first))),
+        Ok(Some(response(200, &second))),
+    ]);
+    let complete = read_azure_graph(&mut transport, &selected(&[S1]), limit(4)).await;
+    assert_eq!(complete.scopes.get(S1), Some(&ScopeOutcome::Complete));
+    assert_eq!(transport.requests.len(), 2);
+    let initial = transport.requests.first().ok_or("missing initial request")?;
+    let next = transport.requests.get(1).ok_or("missing continuation request")?;
+    let initial_request: Value = serde_json::from_slice(&initial.body)?;
+    let next_request: Value = serde_json::from_slice(&next.body)?;
+    assert_eq!(initial_request.get("subscriptions").and_then(Value::as_array).and_then(|items| items.first()).and_then(Value::as_str), Some(S1));
+    assert_eq!(next_request.get("subscriptions").and_then(Value::as_array).and_then(|items| items.first()).and_then(Value::as_str), Some(S1));
+    assert_eq!(next_request.get("options").and_then(|options| options.get("$skipToken")).and_then(Value::as_str), Some(token));
+    for request in &transport.requests {
+        let body: Value = serde_json::from_slice(&request.body)?;
+        let expected = format!("Resources | where subscriptionId == '{S1}' | project id, type, location, tags, extendedLocation");
+        assert_eq!(body.get("query").and_then(Value::as_str), Some(expected.as_str()));
+    }
+
+    let repeated = json_page(&[&row(S1, "vm-cycle").id], Some(token), true)?;
+    let mut cyclic_transport = ScriptedTransport::new([
+        Ok(Some(response(200, &first))),
+        Ok(Some(response(200, &repeated))),
+        Ok(Some(response(200, &second))),
+    ]);
+    let cyclic = read_azure_graph(&mut cyclic_transport, &selected(&[S1]), limit(4)).await;
+    assert_eq!(cyclic.scopes.get(S1), Some(&ScopeOutcome::Failed));
+    assert_eq!(cyclic.errors, vec![(S1.to_owned(), CloudKeyError::TokenCycle)]);
+    assert_eq!(cyclic.rows, vec![key(S1, "vm-token-a")?]);
+    assert!(cyclic.captured_bodies.is_empty());
+    assert!(cyclic.resources.is_empty());
+    assert_eq!(cyclic_transport.requests.len(), 2);
+    Ok(())
+}
+
+#[tokio::test]
+async fn caller_withholds_capture_on_adverse_outcomes_and_recovers_on_fresh_success() -> Result<(), Box<dyn std::error::Error>> {
+    let valid_body = json_page(&[&row(S1, "vm-valid").id], None, true)?;
+    let mut valid_transport = ScriptedTransport::new([Ok(Some(response(200, &valid_body)))]);
+    let valid = read_azure_graph(&mut valid_transport, &selected(&[S1]), limit(4)).await;
+    assert_eq!(valid.scopes.get(S1), Some(&ScopeOutcome::Complete));
+    assert_eq!(valid.resources.len(), 1);
+    assert!(valid.captured_bodies.contains_key(S1));
+
+    assert_adverse_capture_is_withheld_then_recovered(
+        None, 1, ScopeOutcome::Partial, None, None,
+    ).await?;
+    assert_adverse_capture_is_withheld_then_recovered(
+        Some(response(503, b"{}")), 4, ScopeOutcome::Failed,
+        Some(AzureAdapterError::HttpStatus), None,
+    ).await?;
+    assert_adverse_capture_is_withheld_then_recovered(
+        Some(response(403, b"{}")), 4, ScopeOutcome::Inaccessible,
+        Some(AzureAdapterError::HttpDenied), None,
+    ).await?;
+    assert_adverse_capture_is_withheld_then_recovered(
+        Some(response(200, b"{")), 4, ScopeOutcome::Failed, None,
+        Some(CloudKeyError::RowShape),
+    ).await?;
     Ok(())
 }
 

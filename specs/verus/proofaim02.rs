@@ -103,6 +103,12 @@ mod verus_bridge {
     {
         production_decision::coverage_complete(scope_count, complete_count, errors, adapter_errors)
     }
+
+    fn production_capture_publication(scope_complete: bool, encoding_succeeded: bool) -> (out: bool)
+        ensures out == (scope_complete && encoding_succeeded)
+    {
+        production_decision::capture_publication_allowed(scope_complete, encoding_succeeded)
+    }
     }
 }
 
@@ -160,3 +166,11 @@ fn flux_response_admission(status: u16, within_limit: bool) -> production_decisi
 fn flux_page_progress(accepted: u16, final_page: bool, maximum: u16) -> Option<production_decision::PageProgress> {
     production_decision::progress_after_page(accepted, final_page, maximum)
 }
+
+#[cfg_attr(flux, flux::sig(fn(scope_complete: bool, encoding_succeeded: bool) -> bool{v:
+    v == (scope_complete && encoding_succeeded)
+}))]
+fn flux_capture_publication(scope_complete: bool, encoding_succeeded: bool) -> bool {
+    production_decision::capture_publication_allowed(scope_complete, encoding_succeeded)
+}
+

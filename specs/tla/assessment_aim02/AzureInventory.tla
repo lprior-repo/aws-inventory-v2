@@ -18,6 +18,7 @@ Page(scope, page, token, rows, scopeMatches, rowsValid, status, withinLimit) ==
      withinLimit |-> withinLimit]
 Missing(scope) == [op |-> "missing", scope |-> scope]
 Mismatch(scope) == [op |-> "mismatch", scope |-> scope]
+Reset(scope) == [op |-> "reset", scope |-> scope]
 Scenario(name, events) == [name |-> name, events |-> events]
 
 Scenarios == {
@@ -45,10 +46,17 @@ Scenarios == {
         Page("S1", "P2", "t2", <<"b">>, TRUE, TRUE, 200, TRUE)
     >>),
     Scenario("edge", <<Page("S1", "P1", "none", <<"a">>, TRUE, TRUE, 200, TRUE)>>),
-    Scenario("recovery", <<
-        Page("S1", "P1", "none", <<"a">>, TRUE, TRUE, 200, TRUE),
-        Page("S2", "P1", "none", <<>>, TRUE, TRUE, 200, TRUE)
+    Scenario("late-malformed", <<
+        Page("S1", "P1", "t1", <<"a">>, TRUE, TRUE, 200, TRUE),
+        Page("S1", "P2", "none", <<"b">>, TRUE, FALSE, 200, TRUE)
     >>),
+    Scenario("recovery", <<
+        Page("S1", "P1", "t1", <<"a">>, TRUE, TRUE, 200, TRUE),
+        Page("S1", "P2", "none", <<>>, TRUE, TRUE, 403, TRUE),
+        Reset("S1"),
+        Page("S1", "P1", "none", <<"c">>, TRUE, TRUE, 200, TRUE)
+    >>),
+    Scenario("capture-encoding-failure", <<Page("S1", "P1", "none", <<"a">>, TRUE, TRUE, 200, TRUE)>>),
     Scenario("final-page-discards-later", <<
         Page("S1", "P1", "none", <<"a">>, TRUE, TRUE, 200, TRUE),
         Page("S1", "P2", "long", <<"b">>, TRUE, TRUE, 200, TRUE)
@@ -56,11 +64,15 @@ Scenarios == {
 }
 
 VARIABLES scenario, phase, scopeState, accepted, captured, seen, stopped, observed,
-          finalPages, failed, failureRows, failureCapture, mismatched, cursor
+          finalPages, failed, failureRows, failureCapture, mismatched, cursor,
+          captureReady, captureFailed, published, recoveryPending, recovered
 vars == <<scenario, phase, scopeState, accepted, captured, seen, stopped, observed,
-          finalPages, failed, failureRows, failureCapture, mismatched, cursor>>
+          finalPages, failed, failureRows, failureCapture, mismatched, cursor,
+          captureReady, captureFailed, published, recoveryPending, recovered>>
 StateVars == <<scopeState, accepted, captured, seen, stopped, observed, finalPages,
-               failed, failureRows, failureCapture, mismatched>>
+               failed, failureRows, failureCapture, mismatched, captureReady,
+               captureFailed, published, recoveryPending, recovered>>
+CaptureEncodingSucceeds == scenario.name # "capture-encoding-failure"
 CurrentEvent == IF cursor <= Len(scenario.events)
                 THEN scenario.events[cursor]
                 ELSE [op |-> "end", scope |-> ""]
@@ -80,6 +92,11 @@ Init ==
     /\ failureCapture = [s \in Scopes |-> <<>>]
     /\ mismatched = {}
     /\ cursor = 1
+    /\ captureReady = [s \in Scopes |-> FALSE]
+    /\ captureFailed = [s \in Scopes |-> FALSE]
+    /\ published = [s \in Scopes |-> {}]
+    /\ recoveryPending = [s \in Scopes |-> FALSE]
+    /\ recovered = {}
 
 PageFailure(response, s) ==
     IF response.status < 200 \/ response.status >= 300 THEN "HttpStatus"
@@ -97,13 +114,20 @@ RejectPage(s, reason) ==
     /\ failureRows' = [failureRows EXCEPT ![s] = accepted[s]]
     /\ failureCapture' = [failureCapture EXCEPT ![s] = captured[s]]
     /\ stopped' = [stopped EXCEPT ![s] = TRUE]
-    /\ UNCHANGED <<accepted, captured, seen, observed, finalPages, mismatched>>
+    /\ captureReady' = [captureReady EXCEPT ![s] = FALSE]
+    /\ captureFailed' = [captureFailed EXCEPT ![s] = FALSE]
+    /\ published' = [published EXCEPT ![s] = {}]
+    /\ UNCHANGED <<accepted, captured, seen, observed, finalPages, mismatched,
+                   recoveryPending, recovered>>
 
 DenyPage(s) ==
     /\ scopeState' = [scopeState EXCEPT ![s] = "Inaccessible"]
     /\ stopped' = [stopped EXCEPT ![s] = TRUE]
+    /\ captureReady' = [captureReady EXCEPT ![s] = FALSE]
+    /\ captureFailed' = [captureFailed EXCEPT ![s] = FALSE]
+    /\ published' = [published EXCEPT ![s] = {}]
     /\ UNCHANGED <<accepted, captured, seen, observed, finalPages, failed,
-                   failureRows, failureCapture, mismatched>>
+                   failureRows, failureCapture, mismatched, recoveryPending, recovered>>
 
 CommitPage(response, s) ==
     /\ scopeState' = [scopeState EXCEPT ![s] = IF response.token = "none" THEN "Complete" ELSE "Open"]
@@ -113,7 +137,10 @@ CommitPage(response, s) ==
     /\ observed' = [observed EXCEPT ![s] = @ \cup {response.page}]
     /\ finalPages' = [finalPages EXCEPT ![s] = IF response.token = "none" THEN @ \cup {response.page} ELSE @]
     /\ stopped' = [stopped EXCEPT ![s] = response.token = "none" \/ Cardinality(observed[s]) + 1 = 2]
-    /\ UNCHANGED <<failed, failureRows, failureCapture, mismatched>>
+    /\ recoveryPending' = [recoveryPending EXCEPT ![s] = IF response.token = "none" THEN FALSE ELSE @]
+    /\ recovered' = IF response.token = "none" /\ recoveryPending[s] THEN recovered \cup {s} ELSE recovered
+    /\ UNCHANGED <<failed, failureRows, failureCapture, mismatched,
+                   captureReady, captureFailed, published>>
 
 PageEvent ==
     LET event == CurrentEvent
@@ -155,7 +182,35 @@ MismatchEvent ==
         /\ mismatched' = mismatched \cup {event.scope}
         /\ cursor' = cursor + 1
         /\ UNCHANGED <<scenario, phase, scopeState, accepted, captured, seen, stopped,
-                       observed, finalPages, failed, failureRows, failureCapture>>
+                       observed, finalPages, failed, failureRows, failureCapture,
+                       captureReady, captureFailed, published, recoveryPending, recovered>>
+
+ResetEvent ==
+    LET event == CurrentEvent
+        s == event.scope
+        adverse == scopeState[s] \in {"Partial", "Failed", "Inaccessible"}
+    IN
+        /\ phase = "reading"
+        /\ cursor <= Len(scenario.events)
+        /\ event.op = "reset"
+        /\ s \in ValidScopes
+        /\ adverse
+        /\ scopeState' = [scopeState EXCEPT ![s] = "Unobserved"]
+        /\ accepted' = [accepted EXCEPT ![s] = {}]
+        /\ captured' = [captured EXCEPT ![s] = <<>>]
+        /\ seen' = [seen EXCEPT ![s] = {}]
+        /\ stopped' = [stopped EXCEPT ![s] = FALSE]
+        /\ observed' = [observed EXCEPT ![s] = {}]
+        /\ finalPages' = [finalPages EXCEPT ![s] = {}]
+        /\ failed' = [failed EXCEPT ![s] = {}]
+        /\ failureRows' = [failureRows EXCEPT ![s] = {}]
+        /\ failureCapture' = [failureCapture EXCEPT ![s] = <<>>]
+        /\ captureReady' = [captureReady EXCEPT ![s] = FALSE]
+        /\ captureFailed' = [captureFailed EXCEPT ![s] = FALSE]
+        /\ published' = [published EXCEPT ![s] = {}]
+        /\ recoveryPending' = [recoveryPending EXCEPT ![s] = TRUE]
+        /\ cursor' = cursor + 1
+        /\ UNCHANGED <<scenario, phase, mismatched, recovered>>
 
 SkipTerminalEvent ==
     LET event == CurrentEvent
@@ -174,12 +229,15 @@ EndInput ==
     /\ cursor > Len(scenario.events)
     /\ scopeState' = [s \in Scopes |-> IF scopeState[s] = "Open" THEN "Partial" ELSE scopeState[s]]
     /\ phase' = "done"
+    /\ captureReady' = [s \in Scopes |-> scopeState[s] = "Complete" /\ CaptureEncodingSucceeds]
+    /\ captureFailed' = [s \in Scopes |-> scopeState[s] = "Complete" /\ ~CaptureEncodingSucceeds]
+    /\ published' = [s \in Scopes |-> IF scopeState[s] = "Complete" /\ CaptureEncodingSucceeds THEN accepted[s] ELSE {}]
     /\ UNCHANGED <<scenario, accepted, captured, seen, stopped, observed, finalPages,
-                   failed, failureRows, failureCapture, mismatched, cursor>>
+                   failed, failureRows, failureCapture, mismatched, cursor, recoveryPending, recovered>>
 
 Done == phase = "done" /\ UNCHANGED vars
 
-Next == PageEvent \/ MissingEvent \/ MismatchEvent \/ SkipTerminalEvent \/ EndInput \/ Done
+Next == PageEvent \/ MissingEvent \/ MismatchEvent \/ ResetEvent \/ SkipTerminalEvent \/ EndInput \/ Done
 Spec == Init /\ [][Next]_vars
 
 TypeOK ==
@@ -197,6 +255,11 @@ TypeOK ==
     /\ failureCapture \in [Scopes -> Seq(Seq(Rows))]
     /\ mismatched \subseteq Unselected
     /\ cursor \in 1..(Len(scenario.events) + 1)
+    /\ captureReady \in [Scopes -> BOOLEAN]
+    /\ captureFailed \in [Scopes -> BOOLEAN]
+    /\ published \in [Scopes -> SUBSET Rows]
+    /\ recoveryPending \in [Scopes -> BOOLEAN]
+    /\ recovered \subseteq ValidScopes
 
 NoUnverifiedCompletion ==
     \A s \in Scopes : scopeState[s] = "Complete" =>
@@ -208,8 +271,21 @@ NoRowsWithoutPage ==
 FailedPageIsAtomic ==
     \A s \in Scopes : failed[s] # {} =>
         accepted[s] = failureRows[s] /\ captured[s] = failureCapture[s]
+CapturePublicationRequiresCompletionAndEncoding ==
+    \A s \in Scopes : captureReady[s] =>
+        scopeState[s] = "Complete" /\ CaptureEncodingSucceeds /\ published[s] = accepted[s]
+CaptureEncodingFailureWithholdsPublication ==
+    \A s \in Scopes : captureFailed[s] =>
+        scopeState[s] = "Complete" /\ ~CaptureEncodingSucceeds /\ published[s] = {}
+NoPublicMetadataForIncompleteScope ==
+    \A s \in Scopes : scopeState[s] # "Complete" => published[s] = {} /\ ~captureReady[s]
 FailureIsTerminal ==
     \A s \in Scopes : failed[s] # {} => scopeState[s] = "Failed" /\ stopped[s]
+RecoveryResetsFailureAndOldPublication ==
+    \A s \in Scopes : recoveryPending[s] =>
+        scopeState[s] \in {"Unobserved", "Open", "Complete"}
+        /\ failed[s] = {}
+        /\ published[s] \subseteq accepted[s]
 MismatchCannotCreateScope ==
     \A s \in mismatched : s \notin Scopes
 
@@ -222,15 +298,35 @@ ReachedFailure ==
     /\ failed["S1"] # {}
     /\ accepted["S1"] = failureRows["S1"]
 ReachedEdge == scopeState["S2"] = "Unobserved" /\ scopeState["S1"] = "Complete"
-ReachedRecovery ==
-    /\ scopeState["S1"] = "Complete"
-    /\ scopeState["S2"] = "Complete"
+ReachedRecoveryReset ==
+    /\ scenario.name = "recovery"
+    /\ recoveryPending["S1"]
+    /\ scopeState["S1"] = "Unobserved"
+    /\ accepted["S1"] = {}
     /\ failed["S1"] = {}
-    /\ failed["S2"] = {}
+    /\ published["S1"] = {}
+ReachedRecovery ==
+    /\ "S1" \in recovered
+    /\ scopeState["S1"] = "Complete"
+    /\ failed["S1"] = {}
+    /\ accepted["S1"] = {"c"}
+    /\ captureReady["S1"]
+    /\ published["S1"] = {"c"}
     /\ stopped["S1"]
-    /\ stopped["S2"]
+ReachedPublication ==
+    /\ scopeState["S1"] = "Complete"
+    /\ captureReady["S1"]
+    /\ accepted["S1"] # {}
+    /\ published["S1"] = accepted["S1"]
+ReachedCaptureEncodingFailure ==
+    /\ scopeState["S1"] = "Complete"
+    /\ captureFailed["S1"]
+    /\ published["S1"] = {}
 NotReachedHappy == ~ReachedHappy
 NotReachedFailure == ~ReachedFailure
 NotReachedEdge == ~ReachedEdge
+NotReachedRecoveryReset == ~ReachedRecoveryReset
 NotReachedRecovery == ~ReachedRecovery
+NotReachedPublication == ~ReachedPublication
+NotReachedCaptureEncodingFailure == ~ReachedCaptureEncodingFailure
 ====

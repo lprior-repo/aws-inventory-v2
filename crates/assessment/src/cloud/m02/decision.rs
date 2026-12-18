@@ -79,6 +79,16 @@ pub fn coverage_complete(
 }
 
 #[cfg_attr(inventory_verus, verus_verify)]
+#[cfg_attr(inventory_verus, verus_spec(result => ensures result == (scope_complete && encoding_succeeded)))]
+#[cfg_attr(flux, flux::sig(fn(scope_complete: bool, encoding_succeeded: bool) -> bool{v:
+    v == (scope_complete && encoding_succeeded)
+}))]
+pub fn capture_publication_allowed(scope_complete: bool, encoding_succeeded: bool) -> bool {
+    scope_complete && encoding_succeeded
+}
+
+
+#[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures
     match result {
         PageAdmission::Ignore => !scope_selected || !scope_valid || !scope_open,
@@ -241,8 +251,8 @@ pub fn progress_after_page(
 mod tests {
     use super::{
         PageAdmission, PageProgress, ResponseAdmission, RowAdmission, TokenFailure, admit_page,
-        admit_response, admit_row, coverage_complete, progress_after_page, token_failure,
-        token_failure_for_length,
+        admit_response, admit_row, capture_publication_allowed, coverage_complete,
+        progress_after_page, token_failure, token_failure_for_length,
     };
 
     #[test]
@@ -252,6 +262,14 @@ mod tests {
         assert!(!coverage_complete(2, 1, false, false));
         assert!(!coverage_complete(1, 1, true, false));
         assert!(!coverage_complete(1, 1, false, true));
+    }
+
+    #[test]
+    fn capture_publication_requires_complete_scope_and_successful_encoding() {
+        assert!(capture_publication_allowed(true, true));
+        assert!(!capture_publication_allowed(true, false));
+        assert!(!capture_publication_allowed(false, true));
+        assert!(!capture_publication_allowed(false, false));
     }
 
     #[test]

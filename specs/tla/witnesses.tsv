@@ -1034,9 +1034,12 @@ assessment_aim01/CloudIdentity.edge.expect-violation.cfg	12	Invariant NotReached
 assessment_aim01/CloudIdentity.failure.expect-violation.cfg	12	Invariant NotReachedFailure is violated.
 assessment_aim01/CloudIdentity.happy.expect-violation.cfg	12	Invariant NotReachedHappy is violated.
 assessment_aim01/CloudIdentity.recovery.expect-violation.cfg	12	Invariant NotReachedRecovery is violated.
+assessment_aim02/AzureInventory.capture-encoding.expect-violation.cfg	12	Invariant NotReachedCaptureEncodingFailure is violated.
 assessment_aim02/AzureInventory.edge.expect-violation.cfg	12	Invariant NotReachedEdge is violated.
 assessment_aim02/AzureInventory.failure.expect-violation.cfg	12	Invariant NotReachedFailure is violated.
 assessment_aim02/AzureInventory.happy.expect-violation.cfg	12	Invariant NotReachedHappy is violated.
+assessment_aim02/AzureInventory.publication.expect-violation.cfg	12	Invariant NotReachedPublication is violated.
+assessment_aim02/AzureInventory.recovery-reset.expect-violation.cfg	12	Invariant NotReachedRecoveryReset is violated.
 assessment_aim02/AzureInventory.recovery.expect-violation.cfg	12	Invariant NotReachedRecovery is violated.
 assessment_aisnap/AssessmentAisnap.edge.expect-violation.cfg	12	Invariant NotReachedEdge is violated.
 assessment_aisnap/AssessmentAisnap.failure.expect-violation.cfg	12	Invariant NotReachedFailure is violated.
