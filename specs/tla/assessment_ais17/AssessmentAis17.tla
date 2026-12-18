@@ -1,6 +1,8 @@
 ---- MODULE AssessmentAis17 ----
 EXTENDS Naturals, FiniteSets
 
+CONSTANTS ListingObservedAt, DedicatedObservedAt, DedicatedCoverage
+
 ResourceIdentity ==
     [account |-> "account-a",
      region |-> "us-east-1",
@@ -19,35 +21,11 @@ NoListing ==
      retired |-> FALSE,
      durable |-> FALSE,
      sweep |-> 0,
-     generation |-> 0]
+     generation |-> 0,
+     observedAt |-> 0]
 
-NoDedicated ==
-    [present |-> FALSE,
-     resource |-> ResourceIdentity,
-     coverage |-> "unobserved",
-     source |-> "none",
-     tags |-> {},
-     authority |-> "none",
-     scope |-> "none",
-     edge |-> "none",
-     retired |-> FALSE,
-     durable |-> FALSE,
-     sweep |-> 0,
-     generation |-> 0]
-
-NoObservation ==
-    [present |-> FALSE,
-     resource |-> ResourceIdentity,
-     coverage |-> "unobserved",
-     source |-> "none",
-     tags |-> {},
-     authority |-> "none",
-     scope |-> "none",
-     edge |-> "none",
-     retired |-> FALSE,
-     durable |-> FALSE,
-     sweep |-> 0,
-     generation |-> 0]
+NoDedicated == NoListing
+NoObservation == NoListing
 
 Prior ==
     [present |-> TRUE,
@@ -61,7 +39,8 @@ Prior ==
      retired |-> FALSE,
      durable |-> TRUE,
      sweep |-> 6,
-     generation |-> 1]
+     generation |-> 1,
+     observedAt |-> 60]
 
 Listing ==
     [present |-> TRUE,
@@ -75,12 +54,13 @@ Listing ==
      retired |-> FALSE,
      durable |-> TRUE,
      sweep |-> 7,
-     generation |-> 2]
+     generation |-> 2,
+     observedAt |-> ListingObservedAt]
 
 Dedicated ==
     [present |-> TRUE,
      resource |-> ResourceIdentity,
-     coverage |-> "complete",
+     coverage |-> DedicatedCoverage,
      source |-> "dedicated",
      tags |-> {"dedicated"},
      authority |-> "owner",
@@ -88,8 +68,9 @@ Dedicated ==
      edge |-> "normal",
      retired |-> FALSE,
      durable |-> TRUE,
-     sweep |-> 7,
-     generation |-> 3]
+     sweep |-> 8,
+     generation |-> 3,
+     observedAt |-> DedicatedObservedAt]
 
 Denied ==
     [present |-> TRUE,
@@ -102,8 +83,9 @@ Denied ==
      edge |-> "normal",
      retired |-> FALSE,
      durable |-> TRUE,
-     sweep |-> 8,
-     generation |-> 4]
+     sweep |-> 9,
+     generation |-> 4,
+     observedAt |-> 102]
 
 EmptyDedicated ==
     [present |-> TRUE,
@@ -116,8 +98,9 @@ EmptyDedicated ==
      edge |-> "normal",
      retired |-> FALSE,
      durable |-> TRUE,
-     sweep |-> 9,
-     generation |-> 5]
+     sweep |-> 10,
+     generation |-> 5,
+     observedAt |-> 103]
 
 NoFailureSignal == NoObservation
 
@@ -138,15 +121,14 @@ Authorized(observation) ==
 
 Prefer(candidate, current) ==
     /\ candidate.resource = current.resource
-    /\ candidate.sweep = current.sweep
+    /\ candidate.observedAt >= current.observedAt
     /\ SourceRank(candidate.source) > SourceRank(current.source)
-    /\ candidate.generation >= current.generation
 
 VARIABLES step, listing, detail, selected, outcome, published, stored,
-          durableSnapshot, failureSignal, partialPublished, restarted
+          durableSnapshot, failureSignal, restarted
 
 vars == <<step, listing, detail, selected, outcome, published, stored,
-          durableSnapshot, failureSignal, partialPublished, restarted>>
+          durableSnapshot, failureSignal, restarted>>
 
 Init ==
     /\ step = 0
@@ -158,7 +140,6 @@ Init ==
     /\ stored = Prior
     /\ durableSnapshot = Prior
     /\ failureSignal = NoFailureSignal
-    /\ partialPublished = FALSE
     /\ restarted = FALSE
 
 ObserveListing ==
@@ -169,8 +150,7 @@ ObserveListing ==
     /\ outcome' = "collecting"
     /\ published' = FALSE
     /\ step' = 1
-    /\ UNCHANGED <<detail, stored, durableSnapshot, failureSignal,
-                    partialPublished, restarted>>
+    /\ UNCHANGED <<detail, stored, durableSnapshot, failureSignal, restarted>>
 
 OmitDedicatedDetails ==
     /\ step = 1
@@ -178,7 +158,7 @@ OmitDedicatedDetails ==
     /\ detail' = NoDedicated
     /\ step' = 2
     /\ UNCHANGED <<listing, selected, outcome, published, stored,
-                    durableSnapshot, failureSignal, partialPublished, restarted>>
+                    durableSnapshot, failureSignal, restarted>>
 
 ObserveDedicated ==
     /\ step = 2
@@ -188,20 +168,36 @@ ObserveDedicated ==
     /\ selected' = Dedicated
     /\ step' = 3
     /\ UNCHANGED <<listing, outcome, published, stored, durableSnapshot,
-                    failureSignal, partialPublished, restarted>>
+                    failureSignal, restarted>>
 
 PublishDedicated ==
     /\ step = 3
     /\ selected = Dedicated
     /\ detail = Dedicated
     /\ Authorized(selected)
+    /\ selected.coverage = "complete"
+    /\ detail.coverage = "complete"
     /\ stored' = selected
     /\ durableSnapshot' = selected
     /\ outcome' = "complete"
     /\ published' = TRUE
     /\ step' = 4
-    /\ UNCHANGED <<listing, detail, selected, failureSignal,
-                    partialPublished, restarted>>
+    /\ UNCHANGED <<listing, detail, selected, failureSignal, restarted>>
+
+PreservePartial ==
+    /\ step = 3
+    /\ detail = Dedicated
+    /\ selected = Dedicated
+    /\ Authorized(Dedicated)
+    /\ selected.coverage = "partial"
+    /\ Authorized(listing)
+    /\ listing.coverage = "complete"
+    /\ selected' = listing
+    /\ outcome' = "preserved"
+    /\ published' = FALSE
+    /\ step' = 8
+    /\ UNCHANGED <<listing, detail, stored, durableSnapshot, failureSignal,
+                    restarted>>
 
 RejectDenied ==
     /\ step = 4
@@ -211,7 +207,6 @@ RejectDenied ==
     /\ outcome' = "failed"
     /\ published' = FALSE
     /\ failureSignal' = Denied
-    /\ partialPublished' = FALSE
     /\ step' = 5
     /\ UNCHANGED <<listing, stored, durableSnapshot, restarted>>
 
@@ -225,7 +220,7 @@ PublishCompleteEmpty ==
     /\ outcome' = "complete"
     /\ published' = TRUE
     /\ step' = 6
-    /\ UNCHANGED <<listing, failureSignal, partialPublished, restarted>>
+    /\ UNCHANGED <<listing, failureSignal, restarted>>
 
 Restart ==
     /\ step = 6
@@ -235,10 +230,14 @@ Restart ==
     /\ restarted' = TRUE
     /\ step' = 7
     /\ UNCHANGED <<listing, detail, outcome, published, durableSnapshot,
-                    failureSignal, partialPublished>>
+                    failureSignal>>
 
 Terminal ==
     /\ step = 7
+    /\ UNCHANGED vars
+
+TerminalPartial ==
+    /\ step = 8
     /\ UNCHANGED vars
 
 Next ==
@@ -246,24 +245,25 @@ Next ==
     \/ OmitDedicatedDetails
     \/ ObserveDedicated
     \/ PublishDedicated
+    \/ PreservePartial
     \/ RejectDenied
     \/ PublishCompleteEmpty
     \/ Restart
     \/ Terminal
+    \/ TerminalPartial
 
 Spec == Init /\ [][Next]_vars
 
 TypeOK ==
-    /\ step \in 0..7
+    /\ step \in 0..8
     /\ listing \in {NoListing, Listing}
     /\ detail \in {NoDedicated, Dedicated, Denied, EmptyDedicated}
     /\ selected \in {NoObservation, Listing, Dedicated, EmptyDedicated}
-    /\ outcome \in {"idle", "collecting", "complete", "failed"}
+    /\ outcome \in {"idle", "collecting", "complete", "failed", "preserved"}
     /\ published \in BOOLEAN
     /\ stored \in {Prior, Dedicated, EmptyDedicated}
     /\ durableSnapshot \in {Prior, Dedicated, EmptyDedicated}
     /\ failureSignal \in {NoFailureSignal, Denied}
-    /\ partialPublished \in BOOLEAN
     /\ restarted \in BOOLEAN
 
 ResourceIdentityPreserved ==
@@ -288,7 +288,11 @@ DedicatedSupersedesListing ==
          /\ listing = Listing
          /\ detail = Dedicated
          /\ selected.source = "dedicated"
-         /\ SourceRank(selected.source) > SourceRank(listing.source))
+         /\ SourceRank(selected.source) > SourceRank(listing.source)
+         /\ selected.observedAt >= listing.observedAt
+         /\ selected.sweep # listing.sweep
+         /\ selected.tags = detail.tags
+         /\ selected.tags # listing.tags)
     /\ (selected = EmptyDedicated =>
          /\ detail = EmptyDedicated
          /\ selected.source = "dedicated"
@@ -299,8 +303,7 @@ ValidPublicationOnly ==
          /\ outcome = "complete"
          /\ Authorized(selected)
          /\ stored = selected
-         /\ durableSnapshot = stored
-         /\ ~partialPublished)
+         /\ durableSnapshot = stored)
     /\ (outcome = "failed" => ~published)
 
 DenialPreservesFailure ==
@@ -313,12 +316,27 @@ DenialPreservesFailure ==
         /\ stored = Dedicated
         /\ durableSnapshot = Dedicated
         /\ ~published
-        /\ ~partialPublished
 
-NoPartialPublication == ~partialPublished
+FailureSignalSurvivesRecovery ==
+    step \in {5, 6, 7} => failureSignal = Denied
+
+NoPartialPublication ==
+    published =>
+        /\ selected.coverage = "complete"
+        /\ detail.coverage = "complete"
+
+PartialEvidencePreserved ==
+    outcome = "preserved" =>
+        /\ detail = Dedicated
+        /\ detail.coverage = "partial"
+        /\ selected = Listing
+        /\ selected.coverage = "complete"
+        /\ ~published
+        /\ stored = Prior
+        /\ durableSnapshot = Prior
 
 CompleteEmptyClearsPrior ==
-    step >= 6 =>
+    step \in {6, 7} =>
         /\ detail = EmptyDedicated
         /\ selected = EmptyDedicated
         /\ selected.coverage = "complete"
@@ -341,7 +359,8 @@ DurabilityAndRestartParity ==
          /\ stored.edge = durableSnapshot.edge
          /\ stored.retired = durableSnapshot.retired
          /\ stored.durable = durableSnapshot.durable
-         /\ stored.generation = durableSnapshot.generation)
+         /\ stored.generation = durableSnapshot.generation
+         /\ stored.observedAt = durableSnapshot.observedAt)
 
 HappyOutcome ==
     /\ step = 4
@@ -362,7 +381,6 @@ FailureOutcome ==
     /\ stored = Dedicated
     /\ durableSnapshot = Dedicated
     /\ selected = NoObservation
-    /\ ~partialPublished
 
 EdgeOutcome ==
     /\ step = 7
@@ -375,6 +393,18 @@ EdgeOutcome ==
     /\ stored = EmptyDedicated
     /\ durableSnapshot = EmptyDedicated
     /\ stored = durableSnapshot
+    /\ failureSignal = Denied
+
+PartialPreservationOutcome ==
+    /\ step = 8
+    /\ outcome = "preserved"
+    /\ detail = Dedicated
+    /\ detail.coverage = "partial"
+    /\ selected = Listing
+    /\ selected.coverage = "complete"
+    /\ ~published
+    /\ stored = Prior
+    /\ durableSnapshot = Prior
 
 HappyWitness == HappyOutcome
 FailureWitness == FailureOutcome
@@ -383,6 +413,7 @@ EdgeWitness == EdgeOutcome
 NotReachedHappy == ~HappyWitness
 NotReachedFailure == ~FailureWitness
 NotReachedEdge == ~EdgeWitness
+NotReachedPartialPreservation == ~PartialPreservationOutcome
 
 Safety ==
     /\ TypeOK
@@ -391,7 +422,9 @@ Safety ==
     /\ DedicatedSupersedesListing
     /\ ValidPublicationOnly
     /\ DenialPreservesFailure
+    /\ FailureSignalSurvivesRecovery
     /\ NoPartialPublication
+    /\ PartialEvidencePreserved
     /\ CompleteEmptyClearsPrior
     /\ DurabilityAndRestartParity
 ====

@@ -1886,3 +1886,4 @@ assessment_aii20/AssessmentAii20.partial.expect-violation.cfg	12	Invariant NotRe
 assessment_ais17/AssessmentAis17.edge.expect-violation.cfg	12	Invariant NotReachedEdge is violated.
 assessment_ais17/AssessmentAis17.failure.expect-violation.cfg	12	Invariant NotReachedFailure is violated.
 assessment_ais17/AssessmentAis17.happy.expect-violation.cfg	12	Invariant NotReachedHappy is violated.
+assessment_ais17/AssessmentAis17.partial-preservation.expect-violation.cfg	12	Invariant NotReachedPartialPreservation is violated.
