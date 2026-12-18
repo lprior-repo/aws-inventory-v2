@@ -1,10 +1,13 @@
 ---- MODULE AssessmentFactRecovery ----
-EXTENDS Integers, FiniteSets
+EXTENDS Integers, FiniteSets, Sequences
 
-Keys == {"primary", "occupied", "overflow"}
-Primary == "primary"
-Occupied == "occupied"
-Overflow == "overflow"
+PeriodOne == "period-one"
+PeriodTwo == "period-two"
+ObservationKey(period) == <<"observation", period>>
+Primary == ObservationKey(PeriodOne)
+Occupied == ObservationKey(PeriodTwo)
+Overflow == <<"overflow", "capacity-probe">>
+Keys == {Primary, Occupied, Overflow}
 RecoveryKeys == {Primary, Occupied}
 ValidTimes == 0..4
 InvalidTime == 5
@@ -56,7 +59,7 @@ VARIABLES log, selected, provenance, published, watermark, replay, stage, outcom
 
 StoredKeys == {key \in Keys : log[key] # "empty" \/ watermark[key] # NoWatermark}
 StoredCount == Cardinality(StoredKeys)
-ReplayEntryCount == Cardinality({<<key, pair>> : key \in Keys, pair \in replay[key]})
+ReplayEntryCount == Cardinality(UNION {{<<key, pair>> : pair \in replay[key]} : key \in Keys})
 NoReplay == [key \in Keys |-> {}]
 
 vars == <<log, selected, provenance, published, watermark, replay, stage, outcome, step,
@@ -97,18 +100,6 @@ Init ==
     /\ attempted = NoAttempt
     /\ replayAt = NoTime
     /\ unrelatedAdmission = "not-attempted"
-
-DeduplicateExistingEvidence ==
-    LET pair == GrossEvidence(0)
-        result == AdmissionResult(Primary, pair)
-    IN
-    /\ stage = "initial"
-    /\ result = "deduplicated"
-    /\ RecordEvidence(Primary, pair, result)
-    /\ stage' = "happy-deduplicated"
-    /\ outcome' = result
-    /\ step' = 1
-    /\ UNCHANGED <<rejectedAt, capacityAt, recoveryAt, attempted, replayAt, unrelatedAdmission>>
 
 RejectBlankSourceAbsence ==
     /\ stage = "initial"
@@ -196,6 +187,21 @@ RecordEvidence(key, pair, result) ==
                      THEN [provenance EXCEPT ![key] = @ \cup {pair}]
                      ELSE provenance
     /\ UNCHANGED <<watermark, replay>>
+
+DeduplicateExistingEvidence ==
+    LET pair == GrossEvidence(0)
+        primaryResult == AdmissionResult(Primary, pair)
+        occupiedResult == AdmissionResult(Occupied, pair)
+    IN
+    /\ stage = "initial"
+    /\ primaryResult = "deduplicated"
+    /\ occupiedResult = "deduplicated"
+    /\ RecordEvidence(Primary, pair, primaryResult)
+    /\ RecordEvidence(Occupied, pair, occupiedResult)
+    /\ stage' = "happy-deduplicated"
+    /\ outcome' = primaryResult
+    /\ step' = 1
+    /\ UNCHANGED <<rejectedAt, capacityAt, recoveryAt, attempted, replayAt, unrelatedAdmission>>
 
 RecoverOccupiedFinding(from, to) ==
     /\ stage = from
@@ -846,8 +852,23 @@ HappyDeduplicationWitness ==
 
 DistinctPeriodsRemainSeparateWitness ==
     /\ HappyDeduplicationWitness
-    /\ provenance[Primary] = {GrossEvidence(0), <<SecondarySource, 1>>}
-    /\ provenanceTimes[Primary] = {0, 1}
+    /\ PeriodOne # PeriodTwo
+    /\ Primary = ObservationKey(PeriodOne)
+    /\ Occupied = ObservationKey(PeriodTwo)
+    /\ Primary # Occupied
+    /\ StoredKeys = {Primary, Occupied}
+    /\ AdmissionResult(Primary, GrossEvidence(0)) = "deduplicated"
+    /\ AdmissionResult(Occupied, GrossEvidence(0)) = "deduplicated"
+    /\ log[Primary] = "gross"
+    /\ selected[Primary] = GrossEvidence(0)
+    /\ provenance[Primary] = InitialProvenance[Primary]
+    /\ GrossEvidence(0) \in provenance[Primary]
+    /\ published[Primary]
+    /\ log[Occupied] = "gross"
+    /\ selected[Occupied] = GrossEvidence(0)
+    /\ provenance[Occupied] = InitialProvenance[Occupied]
+    /\ GrossEvidence(0) \in provenance[Occupied]
+    /\ published[Occupied]
 
 AdverseThenRecoveryWitness ==
     /\ stage = "recovered"
