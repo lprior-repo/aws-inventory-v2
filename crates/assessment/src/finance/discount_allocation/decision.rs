@@ -116,6 +116,7 @@ pub(super) fn is_usage_line(kind: &str) -> bool {
 }
 
 #[cfg_attr(inventory_verus, verus_verify)]
+#[cfg_attr(flux, flux::opts(check_overflow = "strict"))]
 #[cfg_attr(flux, flux::sig(fn(remaining: i128, capacity: i128, linked: bool, eligible: bool) -> i128[
     if linked && eligible && capacity > 0 {
         if remaining < 0 {
@@ -124,11 +125,11 @@ pub(super) fn is_usage_line(kind: &str) -> bool {
     } else { 0 }
 ]))]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures
-    result == if linked && eligible && capacity > 0 {
+    result as int == if linked && eligible && capacity > 0 {
         if remaining < 0 {
-            if remaining >= -capacity { remaining } else { -capacity }
-        } else if remaining < capacity { remaining } else { capacity }
-    } else { 0 },
+            if remaining >= -capacity { remaining as int } else { -capacity }
+        } else if remaining < capacity { remaining as int } else { capacity as int }
+    } else { 0int },
     (!linked || !eligible || capacity <= 0) ==> result == 0,
     linked && eligible && capacity > 0 && remaining < 0 && remaining >= -capacity
         ==> result == remaining,
@@ -158,7 +159,14 @@ pub(super) fn allocate_for_target(
         return 0;
     }
     if remaining < 0 {
-        remaining.max(capacity.saturating_neg())
+        let Some(lower) = 0i128.checked_sub(capacity) else {
+            return 0;
+        };
+        if remaining < lower {
+            lower
+        } else {
+            remaining
+        }
     } else if remaining < capacity {
         remaining
     } else {

@@ -2,382 +2,612 @@
 EXTENDS Integers, Sequences, FiniteSets
 
 CONSTANT Scenario
-Scenarios == {"happy", "failure", "recovery", "edge", "empty", "partial", "duplicate",
+
+Scenarios == {"happy", "failure", "edge", "empty", "partial", "duplicate",
              "signed", "currency", "missing-source", "zero", "linkage", "excess",
-             "source-types", "invalid-source", "linkage-usage", "linkage-resource",
-             "missing-resource-source", "missing-resource-target", "missing-resource",
-             "consumer-capacity", "exact-capacity", "linkage-evidence"}
+             "source-types", "invalid-source"}
 ASSUME Scenario \in Scenarios
 
-VARIABLES phase, call, request, fresh, visible, consumed, history, capacity
-vars == <<phase, call, request, fresh, visible, consumed, history, capacity>>
+VARIABLES phase, call, request, fresh, visible, consumed, history
+vars == <<phase, call, request, fresh, visible, consumed, history>>
 
-UsageKinds == {"Usage", "DiscountedUsage", "SavingsPlanCoveredUsage"}
-DiscountKinds == {"Discount", "EdpDiscount", "PrivateRateDiscount",
-                  "BundledDiscount", "SavingsPlanNegation", "Credit"}
-NoResource == "none"
+UsageLineTypes == {"Usage", "DiscountedUsage", "SavingsPlanCoveredUsage"}
+DiscountSourceTypes == {"Discount", "EdpDiscount", "PrivateRateDiscount",
+                        "BundledDiscount", "SavingsPlanNegation", "Credit"}
 
-Row(kind, units, currency, rowNumber, payer, account, regionValue, serviceValue,
-    usageValue, periodValue, resource) ==
-    [kind |-> kind, units |-> units, currency |-> currency,
-     row_number |-> rowNumber, payer |-> payer, account |-> account,
-     region |-> regionValue, service |-> serviceValue, usage |-> usageValue,
-     period |-> periodValue, resource |-> resource,
-     usage_start |-> "2026-10-03T00:00:00Z", usage_end |-> "2026-10-03T01:00:00Z",
-     usage_amount |-> 1]
+NormalizedEvidence(payer, account, regionValue, serviceValue, usage, periodValue, resource) ==
+    [payer_account |-> payer,
+     usage_account |-> account,
+     region |-> regionValue,
+     service |-> serviceValue,
+     usage |-> usage,
+     period |-> periodValue,
+     resource_id |-> resource]
 
-Base(kind, units, rowNumber, resource) ==
-    Row(kind, units, "USD", rowNumber, "payer-A", "usage-A", "us-east-1",
-        "AmazonEC2", "BoxUsage:m7.large", "2026-10", resource)
+Normalized(usage, resource) ==
+    NormalizedEvidence("payer-A", "usage-A", "us-east-1", "AmazonEC2",
+                       usage, "2026-10", resource)
 
-Request(rows, discount) == [rows |-> rows, discount |-> discount]
+CurLineWithNormalized(kind, units, currency, rowNumber, normalized) ==
+    [lineItemType |-> kind,
+     amount |-> [scaled_units |-> units, currency |-> currency],
+     normalized |-> normalized,
+     row_number |-> rowNumber]
+
+CurLine(kind, units, currency, rowNumber, usage, resource) ==
+    CurLineWithNormalized(kind, units, currency, rowNumber,
+                          Normalized(usage, resource))
+
+UsageRow(kind, units, rowNumber, usage, resource) ==
+    CurLine(kind, units, "USD", rowNumber, usage, resource)
+
+UsageRowInCurrency(kind, units, currency, rowNumber, usage, resource) ==
+    CurLine(kind, units, currency, rowNumber, usage, resource)
+
+UsageRowWithNormalized(kind, units, rowNumber, normalized) ==
+    CurLineWithNormalized(kind, units, "USD", rowNumber, normalized)
+
+DiscountRow(units, rowNumber, usage) ==
+    CurLine("Discount", units, "USD", rowNumber, usage, "i-0123")
+
+CreditRow(units, rowNumber, usage) ==
+    CurLine("Credit", units, "USD", rowNumber, usage, "i-0123")
+
+DiscountSourceRow(kind, units, rowNumber, usage) ==
+    CurLine(kind, units, "USD", rowNumber, usage, "i-0123")
+
+NoLine == CurLine("none", 0, "none", 0, "none", "none")
+NoRequestBase == [expected_row_count |-> 0, rows |-> <<>>, discount |-> NoLine]
+NoResult == [status |-> "none", reason |-> "none", allocations |-> <<>>,
+             unallocated |-> 0, totalDiscount |-> 0]
+
+ChargeGroupKey(line) ==
+    <<line.normalized.payer_account,
+      line.normalized.usage_account,
+      line.normalized.region,
+      line.normalized.service,
+      line.normalized.usage,
+      line.normalized.period,
+      line.normalized.resource_id,
+      line.amount.currency>>
+
+Allocation(rowNumber, units, group) ==
+    [row_number |-> rowNumber, amount |-> units, group |-> group]
+
 SuccessRequest ==
-    LET usage == Base("Usage", 100, 11, "i-1")
-        discount == Base("Discount", -10, 10, "i-1")
-    IN Request(<<usage, discount>>, discount)
-FailureRequest ==
-    LET usage == Base("Usage", 100, 21, "i-other")
-        discount == Base("Discount", -10, 20, "i-1")
-    IN Request(<<usage, discount>>, discount)
+    [expected_row_count |-> 3,
+     rows |-> <<UsageRow("Usage", 2, 11, "BoxUsage:m5.large", "i-0123"),
+               UsageRow("DiscountedUsage", 3, 12, "BoxUsage:m5.large", "i-0123"),
+               DiscountRow(-5, 20, "BoxUsage:m5.large")>>,
+     discount |-> DiscountRow(-5, 20, "BoxUsage:m5.large")]
+
 RecoveryRequest ==
-    LET usage == Base("Usage", 100, 31, "i-1")
-        discount == Base("Discount", -10, 30, "i-1")
-    IN Request(<<usage, discount>>, discount)
+    [expected_row_count |-> 3,
+     rows |-> <<UsageRow("Usage", 2, 11, "BoxUsage:m5.large", "i-0123"),
+               UsageRow("DiscountedUsage", 3, 12, "BoxUsage:m5.large", "i-0123"),
+               DiscountRow(-4, 21, "BoxUsage:m5.large")>>,
+     discount |-> DiscountRow(-4, 21, "BoxUsage:m5.large")]
+
+FailureRequest ==
+    [expected_row_count |-> 2,
+     rows |-> <<UsageRow("Usage", 7, 31, "BoxUsage:m6.large", "i-0123"),
+               DiscountRow(-4, 30, "BoxUsage:m5.large")>>,
+     discount |-> DiscountRow(-4, 30, "BoxUsage:m5.large")]
+
 EdgeRequest ==
-    LET first == Base("Usage", 30, 41, "i-1")
-        second == Base("Usage", 30, 42, "i-1")
-        discount == Base("Discount", -40, 40, "i-1")
-    IN Request(<<first, second, discount>>, discount)
+    [expected_row_count |-> 3,
+     rows |-> <<UsageRow("Usage", 3, 42, "BoxUsage:m5.large", "i-0123"),
+               UsageRow("Usage", 2, 41, "BoxUsage:m5.large", "i-0123"),
+               DiscountRow(-4, 40, "BoxUsage:m5.large")>>,
+     discount |-> DiscountRow(-4, 40, "BoxUsage:m5.large")]
+
 ExcessRequest ==
-    LET usage == Base("Usage", 100, 51, "i-1")
-        discount == Base("Discount", -120, 50, "i-1")
-    IN Request(<<usage, discount>>, discount)
+    [expected_row_count |-> 2,
+     rows |-> <<UsageRow("Usage", 10, 131, "BoxUsage:m5.large", "i-0123"),
+               DiscountRow(-15, 130, "BoxUsage:m5.large")>>,
+     discount |-> DiscountRow(-15, 130, "BoxUsage:m5.large")]
+
 EmptyRequest ==
-    LET discount == Base("Discount", -10, 60, "i-1")
-    IN Request(<<discount>>, discount)
+    [expected_row_count |-> 1,
+     rows |-> <<DiscountRow(-4, 50, "BoxUsage:m5.large")>>,
+     discount |-> DiscountRow(-4, 50, "BoxUsage:m5.large")]
+
 PartialRequest ==
-    LET usage == Base("Usage", 100, 71, "i-1")
-        discount == Base("Discount", -120, 70, "i-1")
-    IN Request(<<discount, usage>>, discount)
+    [expected_row_count |-> 3,
+     rows |-> <<DiscountRow(-15, 60, "BoxUsage:m5.large"),
+               UsageRow("Usage", 10, 61, "BoxUsage:m5.large", "i-0123"),
+               UsageRow("Usage", 2, 62, "BoxUsage:m5.large", "i-0123")>>,
+     discount |-> DiscountRow(-15, 60, "BoxUsage:m5.large")]
+
+SubstitutedRequest ==
+    [expected_row_count |-> 3,
+     rows |-> <<UsageRow("Usage", 200, 11, "BoxUsage:m5.large", "i-0123"),
+               UsageRow("DiscountedUsage", 300, 12, "BoxUsage:m5.large", "i-0123"),
+               DiscountRow(-5, 20, "BoxUsage:m5.large")>>,
+     discount |-> DiscountRow(-5, 20, "BoxUsage:m5.large")]
+
 DuplicateRequest ==
-    LET first == Base("Usage", 100, 81, "i-1")
-        second == Base("Usage", 100, 81, "i-1")
-        discount == Base("Discount", -10, 82, "i-1")
-    IN Request(<<first, second, discount>>, discount)
+    [expected_row_count |-> 3,
+     rows |-> <<UsageRow("Usage", 2, 71, "BoxUsage:m5.large", "i-0123"),
+               UsageRow("Usage", 3, 71, "BoxUsage:m5.large", "i-0123"),
+               DiscountRow(-4, 70, "BoxUsage:m5.large")>>,
+     discount |-> DiscountRow(-4, 70, "BoxUsage:m5.large")]
+
 SignedRequest ==
-    LET usage == Base("Usage", 125, 91, "i-1")
-        credit == Base("Credit", 200, 90, "i-1")
-    IN Request(<<usage, credit>>, credit)
-ZeroRequest ==
-    LET usage == Base("Usage", 100, 101, "i-1")
-        discount == Base("Discount", 0, 100, "i-1")
-    IN Request(<<usage, discount>>, discount)
-CurrencyRequest ==
-    LET usage == Row("Usage", 100, "EUR", 111, "payer-A", "usage-A",
-                     "us-east-1", "AmazonEC2", "BoxUsage:m7.large", "2026-10", "i-1")
-        discount == Base("Discount", -10, 110, "i-1")
-    IN Request(<<usage, discount>>, discount)
-MissingSourceRequest ==
-    LET usage == Base("Usage", 100, 121, "i-1")
-        discount == Base("Discount", -10, 120, "i-1")
-    IN Request(<<usage>>, discount)
-InvalidSourceRequest ==
-    LET usage == Base("Usage", 100, 131, "i-1")
-    IN Request(<<usage>>, usage)
-LinkageRequest ==
-    LET source == Base("Discount", -10, 140, "i-1")
-        payer == Row("Usage", 10, "USD", 141, "payer-B", "usage-A", "us-east-1",
-                     "AmazonEC2", "BoxUsage:m7.large", "2026-10", "i-1")
-        account == Row("Usage", 10, "USD", 142, "payer-A", "usage-B", "us-east-1",
-                       "AmazonEC2", "BoxUsage:m7.large", "2026-10", "i-1")
-        regionValue == Row("Usage", 10, "USD", 143, "payer-A", "usage-A", "eu-west-1",
-                           "AmazonEC2", "BoxUsage:m7.large", "2026-10", "i-1")
-        serviceValue == Row("Usage", 10, "USD", 144, "payer-A", "usage-A", "us-east-1",
-                            "AmazonS3", "BoxUsage:m7.large", "2026-10", "i-1")
-        usageValue == Row("Usage", 10, "USD", 145, "payer-A", "usage-A", "us-east-1",
-                          "AmazonEC2", "BoxUsage:m6.large", "2026-10", "i-1")
-        periodValue == Row("Usage", 10, "USD", 146, "payer-A", "usage-A", "us-east-1",
-                           "AmazonEC2", "BoxUsage:m7.large", "2026-11", "i-1")
-        resourceValue == Row("Usage", 10, "USD", 147, "payer-A", "usage-A", "us-east-1",
-                             "AmazonEC2", "BoxUsage:m7.large", "2026-10", "i-other")
-    IN Request(<<payer, account, regionValue, serviceValue, usageValue,
-               periodValue, resourceValue, source>>, source)
-LinkageUsageRequest ==
-    LET source == Base("Discount", -10, 150, "i-1")
-        usage == Row("Usage", 10, "USD", 151, "payer-A", "usage-A", "us-east-1",
-                     "AmazonEC2", "BoxUsage:m6.large", "2026-10", "i-1")
-    IN Request(<<usage, source>>, source)
-LinkageResourceRequest ==
-    LET source == Base("Discount", -10, 160, "i-1")
-        usage == Row("Usage", 10, "USD", 161, "payer-A", "usage-A", "us-east-1",
-                     "AmazonEC2", "BoxUsage:m7.large", "2026-10", "i-other")
-    IN Request(<<usage, source>>, source)
-MissingResourceSourceRequest ==
-    LET source == Base("Discount", -10, 170, NoResource)
-        usage == Base("Usage", 100, 171, "i-1")
-    IN Request(<<usage, source>>, source)
-MissingResourceTargetRequest ==
-    LET source == Base("Discount", -10, 172, "i-1")
-        usage == Base("Usage", 100, 173, NoResource)
-    IN Request(<<usage, source>>, source)
-MissingResourceRequest ==
-    LET source == Base("Discount", -10, 174, NoResource)
-        usage == Base("Usage", 100, 175, NoResource)
-    IN Request(<<usage, source>>, source)
+    [expected_row_count |-> 3,
+     rows |-> <<UsageRow("Usage", 2, 81, "BoxUsage:m5.large", "i-0123"),
+               UsageRow("DiscountedUsage", 3, 82, "BoxUsage:m5.large", "i-0123"),
+               CreditRow(5, 80, "BoxUsage:m5.large")>>,
+     discount |-> CreditRow(5, 80, "BoxUsage:m5.large")]
+
 SupportedSourceTypes == <<"Discount", "EdpDiscount", "PrivateRateDiscount",
                          "BundledDiscount", "SavingsPlanNegation", "Credit">>
-SourceTypeAmount(kind) == IF kind = "Credit" THEN 2 ELSE -2
-SourceTypeRequest(kind) ==
-    LET source == Base(kind, SourceTypeAmount(kind), 180, "i-1")
-        usage == Base("Usage", 10, 181, "i-1")
-    IN Request(<<source, usage>>, source)
-ConsumerCapacityRequest(i) ==
-    LET amounts == <<-75, -75, -20>>
-        source == Base("Discount", amounts[i], 190 + i, "i-1")
-        usage == Base("Usage", 100, 194, "i-1")
-    IN Request(<<source, usage>>, source)
-ExactCapacityRequest ==
-    LET source == Base("Discount", -100, 195, "i-exact")
-        usage == Base("Usage", 100, 196, "i-exact")
-    IN Request(<<source, usage>>, source)
 
-LinkageEvidenceRequest(i) ==
-    IF i = 1 THEN
-        LET source == [Base("Discount", -10, 200, "i-evidence") EXCEPT
-                           !.usage_start = "2026-10-03T01:00:00Z",
-                           !.usage_end = "2026-10-03T02:00:00Z"]
-            earlier == Base("Usage", 100, 201, "i-evidence")
-            matching == [Base("Usage", 100, 202, "i-evidence") EXCEPT
-                             !.usage_start = "2026-10-03T01:00:00Z",
-                             !.usage_end = "2026-10-03T02:00:00Z"]
-        IN Request(<<earlier, source, matching>>, source)
-    ELSE IF i = 2 THEN
-        LET source == [Base("Discount", -10, 203, "i-evidence") EXCEPT
-                           !.usage_start = "2026-10-03T01:00:00Z",
-                           !.usage_end = "2026-10-03T02:00:00Z"]
-            usage == [Base("Usage", 100, 204, "i-evidence") EXCEPT
-                          !.usage_start = "2026-10-03T01:00:00Z",
-                          !.usage_end = "2026-10-03T02:00:00Z",
-                          !.usage_amount = 0]
-        IN Request(<<source, usage>>, source)
-    ELSE
-        LET source == [Base("Discount", -10, 205, "i-evidence") EXCEPT
-                           !.usage_start = "2026-10-03T01:00:00Z",
-                           !.usage_end = "2026-10-03T02:00:00Z"]
-            usage == [Base("Usage", 100, 206, "i-evidence") EXCEPT
-                          !.usage_start = "2026-10-03T01:00:00Z",
-                          !.usage_end = "2026-10-03T02:00:00Z"]
-        IN Request(<<usage, source>>, source)
+SourceTypeAmount(kind) == IF kind = "Credit" THEN 1 ELSE -1
+
+SourceTypeRequest(kind) ==
+    [expected_row_count |-> 2,
+     rows |-> <<DiscountSourceRow(kind, SourceTypeAmount(kind), 200,
+                                  "BoxUsage:m5.large"),
+               UsageRow("Usage", 2, 201, "BoxUsage:m5.large", "i-0123")>>,
+     discount |-> DiscountSourceRow(kind, SourceTypeAmount(kind), 200,
+                                    "BoxUsage:m5.large")]
+
+InvalidSourceRequest ==
+    [expected_row_count |-> 2,
+     rows |-> <<UsageRow("Usage", -1, 220, "BoxUsage:m5.large", "i-0123"),
+               UsageRow("Usage", 2, 221, "BoxUsage:m5.large", "i-0123")>>,
+     discount |-> UsageRow("Usage", -1, 220, "BoxUsage:m5.large", "i-0123")]
+
+CurrencyRequest ==
+    [expected_row_count |-> 2,
+     rows |-> <<UsageRowInCurrency("Usage", 3, "EUR", 91,
+                                  "BoxUsage:m5.large", "i-0123"),
+               DiscountRow(-4, 90, "BoxUsage:m5.large")>>,
+     discount |-> DiscountRow(-4, 90, "BoxUsage:m5.large")]
+
+MissingSourceRequest ==
+    [expected_row_count |-> 2,
+     rows |-> <<UsageRow("Usage", 2, 101, "BoxUsage:m5.large", "i-0123"),
+               UsageRow("DiscountedUsage", 3, 102, "BoxUsage:m5.large", "i-0123")>>,
+     discount |-> DiscountRow(-4, 100, "BoxUsage:m5.large")]
+
+ZeroRequest ==
+    [expected_row_count |-> 2,
+     rows |-> <<UsageRow("Usage", 2, 111, "BoxUsage:m5.large", "i-0123"),
+               DiscountRow(0, 110, "BoxUsage:m5.large")>>,
+     discount |-> DiscountRow(0, 110, "BoxUsage:m5.large")]
+
+LinkageRequest ==
+    [expected_row_count |-> 8,
+     rows |-> <<UsageRowWithNormalized(
+                   "Usage", 1, 121,
+                   NormalizedEvidence("payer-B", "usage-A", "us-east-1",
+                                      "AmazonEC2", "BoxUsage:m5.large", "2026-10",
+                                      "i-0123")),
+               UsageRowWithNormalized(
+                   "Usage", 1, 122,
+                   NormalizedEvidence("payer-A", "usage-B", "us-east-1",
+                                      "AmazonEC2", "BoxUsage:m5.large", "2026-10",
+                                      "i-0123")),
+               UsageRowWithNormalized(
+                   "Usage", 1, 123,
+                   NormalizedEvidence("payer-A", "usage-A", "eu-west-1",
+                                      "AmazonEC2", "BoxUsage:m5.large", "2026-10",
+                                      "i-0123")),
+               UsageRowWithNormalized(
+                   "Usage", 1, 124,
+                   NormalizedEvidence("payer-A", "usage-A", "us-east-1",
+                                      "AmazonS3", "BoxUsage:m5.large", "2026-10",
+                                      "i-0123")),
+               UsageRowWithNormalized(
+                   "Usage", 1, 125,
+                   NormalizedEvidence("payer-A", "usage-A", "us-east-1",
+                                      "AmazonEC2", "BoxUsage:m5.large", "2026-11",
+                                      "i-0123")),
+               UsageRowWithNormalized(
+                   "Usage", 1, 126,
+                   NormalizedEvidence("payer-A", "usage-A", "us-east-1",
+                                      "AmazonEC2", "BoxUsage:m6.large", "2026-10",
+                                      "i-0123")),
+               UsageRowWithNormalized(
+                   "Usage", 1, 127,
+                   NormalizedEvidence("payer-A", "usage-A", "us-east-1",
+                                      "AmazonEC2", "BoxUsage:m5.large", "2026-10",
+                                      "i-9999")),
+               DiscountRow(-1, 120, "BoxUsage:m5.large")>>,
+     discount |-> DiscountRow(-1, 120, "BoxUsage:m5.large")]
 
 CallLimit ==
     IF Scenario = "happy" THEN 2
     ELSE IF Scenario = "source-types" THEN Len(SupportedSourceTypes)
-    ELSE IF Scenario \in {"failure", "recovery", "partial", "missing-source", "duplicate",
-                           "consumer-capacity", "linkage-evidence"} THEN 3
-    ELSE 1
+    ELSE IF Scenario = "invalid-source" THEN 1
+    ELSE IF Scenario = "partial" THEN 5
+    ELSE IF Scenario \in {"edge", "empty", "signed", "currency", "zero", "linkage", "excess"} THEN 1
+    ELSE 3
 
-RequestAt(i) ==
-    IF Scenario = "happy" THEN SuccessRequest
+BaseRequestAt(i) ==
+    IF Scenario = "source-types" THEN SourceTypeRequest(SupportedSourceTypes[i])
+    ELSE IF Scenario = "invalid-source" THEN InvalidSourceRequest
+    ELSE IF Scenario = "happy" THEN SuccessRequest
+    ELSE IF Scenario = "excess" THEN ExcessRequest
+    ELSE IF Scenario = "edge" THEN EdgeRequest
+    ELSE IF Scenario = "empty" THEN EmptyRequest
+    ELSE IF Scenario = "signed" THEN SignedRequest
+    ELSE IF Scenario = "currency" THEN CurrencyRequest
     ELSE IF Scenario = "failure" THEN
         IF i = 1 THEN SuccessRequest
         ELSE IF i = 2 THEN FailureRequest ELSE RecoveryRequest
-    ELSE IF Scenario = "recovery" THEN
-        IF i = 1 THEN SuccessRequest
-        ELSE IF i = 2 THEN FailureRequest ELSE RecoveryRequest
-    ELSE IF Scenario = "source-types" THEN SourceTypeRequest(SupportedSourceTypes[i])
-    ELSE IF Scenario = "consumer-capacity" THEN ConsumerCapacityRequest(i)
-    ELSE IF Scenario = "linkage-evidence" THEN LinkageEvidenceRequest(i)
-    ELSE IF Scenario = "exact-capacity" THEN ExactCapacityRequest
     ELSE IF Scenario = "partial" THEN
         IF i = 1 THEN SuccessRequest
-        ELSE IF i = 2 THEN PartialRequest ELSE RecoveryRequest
+        ELSE IF i = 2 THEN PartialRequest
+        ELSE IF i = 3 THEN SubstitutedRequest
+        ELSE IF i = 4 THEN SuccessRequest ELSE RecoveryRequest
     ELSE IF Scenario = "missing-source" THEN
         IF i = 1 THEN SuccessRequest
         ELSE IF i = 2 THEN MissingSourceRequest ELSE RecoveryRequest
     ELSE IF Scenario = "duplicate" THEN
         IF i = 1 THEN SuccessRequest
         ELSE IF i = 2 THEN DuplicateRequest ELSE RecoveryRequest
-    ELSE IF Scenario = "edge" THEN EdgeRequest
-    ELSE IF Scenario = "excess" THEN ExcessRequest
-    ELSE IF Scenario = "empty" THEN EmptyRequest
-    ELSE IF Scenario = "signed" THEN SignedRequest
     ELSE IF Scenario = "zero" THEN ZeroRequest
-    ELSE IF Scenario = "currency" THEN CurrencyRequest
     ELSE IF Scenario = "linkage" THEN LinkageRequest
-    ELSE IF Scenario = "linkage-usage" THEN LinkageUsageRequest
-    ELSE IF Scenario = "linkage-resource" THEN LinkageResourceRequest
-    ELSE IF Scenario = "missing-resource" THEN MissingResourceRequest
-    ELSE IF Scenario = "missing-resource-source" THEN MissingResourceSourceRequest
-    ELSE IF Scenario = "missing-resource-target" THEN MissingResourceTargetRequest
-    ELSE IF Scenario = "invalid-source" THEN InvalidSourceRequest
     ELSE SuccessRequest
 
-LinkageDimensionsIndependent(requestValue) ==
-    LET source == requestValue.discount
-        rows == requestValue.rows
-        dimension(line, index) ==
-            CASE index = 1 -> line.payer
-              [] index = 2 -> line.account
-              [] index = 3 -> line.region
-              [] index = 4 -> line.service
-              [] index = 5 -> line.usage
-              [] index = 6 -> line.period
-              [] index = 7 -> line.resource
-    IN /\ Len(rows) = 8
-       /\ \A i \in 1..7 :
-            /\ dimension(rows[i], i) # dimension(source, i)
-            /\ \A j \in 1..7 :
-                  j # i => dimension(rows[i], j) = dimension(source, j)
+ContentDigest(content) == [row_count |-> Len(content), exact_content |-> content]
 
-SameLinkage(source, target) ==
-    /\ source.payer = target.payer
-    /\ source.account = target.account
-    /\ source.region = target.region
-    /\ source.service = target.service
-    /\ source.usage = target.usage
-    /\ source.period = target.period
-    /\ source.usage_start = target.usage_start
-    /\ source.usage_end = target.usage_end
-    /\ source.resource # NoResource
-    /\ source.resource = target.resource
+RequestWithEvidence(requestValue, mode, manifestRows) ==
+    [expected_row_count |-> requestValue.expected_row_count,
+     rows |-> requestValue.rows,
+     discount |-> requestValue.discount,
+     evidence |-> [mode |-> mode,
+                   manifest |-> [provenance |-> IF mode \in {"partial-rows", "none"}
+                                                   THEN "none"
+                                                   ELSE "validated-manifest",
+                                row_count |-> Len(manifestRows),
+                                content_digest |-> ContentDigest(manifestRows)],
+                   captured_digest |-> ContentDigest(requestValue.rows),
+                   exact_content_match |-> requestValue.rows = manifestRows]]
 
-HasSource(requestValue) ==
-    \E i \in 1..Len(requestValue.rows) : requestValue.rows[i] = requestValue.discount
+NoRequest == RequestWithEvidence(NoRequestBase, "none", <<>>)
+
+ManifestEvidenceValid(requestValue) ==
+    /\ requestValue.evidence.manifest.provenance = "validated-manifest"
+    /\ requestValue.evidence.manifest.row_count = requestValue.expected_row_count
+    /\ requestValue.evidence.manifest.content_digest
+         = requestValue.evidence.captured_digest
+    /\ requestValue.evidence.exact_content_match
+    /\ requestValue.rows = requestValue.evidence.manifest.content_digest.exact_content
+    /\ Len(requestValue.rows) = requestValue.expected_row_count
+ManifestRowCountMismatchEvidence(requestValue) ==
+    /\ requestValue.evidence.mode # "partial-rows"
+    /\ ~ManifestEvidenceValid(requestValue)
+    /\ (Len(requestValue.rows) # requestValue.expected_row_count
+        \/ requestValue.evidence.manifest.row_count
+             # requestValue.expected_row_count)
+
+ManifestContentMismatchEvidence(requestValue) ==
+    /\ requestValue.evidence.mode # "partial-rows"
+    /\ ~ManifestEvidenceValid(requestValue)
+    /\ Len(requestValue.rows) = requestValue.expected_row_count
+    /\ requestValue.evidence.manifest.row_count
+         = requestValue.expected_row_count
+
+RequestAt(i) ==
+    LET requestValue == BaseRequestAt(i)
+    IN IF Scenario = "partial" /\ i = 2 THEN
+           RequestWithEvidence(requestValue, "partial-rows", requestValue.rows)
+       ELSE IF Scenario = "partial" /\ i = 3 THEN
+           RequestWithEvidence(requestValue, "manifest-submission", SuccessRequest.rows)
+       ELSE IF Scenario = "partial" /\ i = 4 THEN
+           RequestWithEvidence(requestValue, "partial-rows", SuccessRequest.rows)
+       ELSE
+           RequestWithEvidence(requestValue, "validated-export", requestValue.rows)
+
+Requests == {RequestAt(i) : i \in 1..CallLimit}
+
+PositiveLinkage(source, target) ==
+    /\ source.normalized.payer_account = target.normalized.payer_account
+    /\ source.normalized.usage_account = target.normalized.usage_account
+    /\ source.normalized.region = target.normalized.region
+    /\ source.normalized.service = target.normalized.service
+    /\ source.normalized.usage = target.normalized.usage
+    /\ source.normalized.period = target.normalized.period
+    /\ source.normalized.resource_id # "none"
+    /\ target.normalized.resource_id # "none"
+    /\ source.normalized.resource_id = target.normalized.resource_id
+
 UniqueRows(requestValue) ==
     \A i, j \in 1..Len(requestValue.rows) :
         i # j => requestValue.rows[i].row_number # requestValue.rows[j].row_number
-HasPositiveLinkedUsage(requestValue) ==
+
+ContainsDiscountSource(requestValue) ==
     \E i \in 1..Len(requestValue.rows) :
-        /\ requestValue.rows[i].kind \in UsageKinds
-        /\ requestValue.rows[i].units > 0
-        /\ requestValue.rows[i].usage_amount > 0
-        /\ SameLinkage(requestValue.discount, requestValue.rows[i])
+        requestValue.rows[i] = requestValue.discount
+
 HasCurrencyMismatch(requestValue) ==
     \E i \in 1..Len(requestValue.rows) :
-        /\ requestValue.rows[i].kind \in UsageKinds
-        /\ requestValue.rows[i].units > 0
-        /\ requestValue.rows[i].usage_amount > 0
-        /\ SameLinkage(requestValue.discount, requestValue.rows[i])
-        /\ requestValue.rows[i].currency # requestValue.discount.currency
+        /\ requestValue.rows[i].lineItemType \in UsageLineTypes
+        /\ PositiveLinkage(requestValue.discount, requestValue.rows[i])
+        /\ requestValue.rows[i].amount.currency # requestValue.discount.amount.currency
 
-Allocation(rowNumber, units) == [row_number |-> rowNumber, amount |-> units]
-RECURSIVE AllocateRows(_, _, _, _, _)
-AllocateRows(discount, rows, index, remaining, available) ==
-    IF index > Len(rows) THEN [allocations |-> <<>>, remainder |-> remaining]
+HasPositiveLinkedUsage(requestValue) ==
+    \E i \in 1..Len(requestValue.rows) :
+        /\ requestValue.rows[i].lineItemType \in UsageLineTypes
+        /\ requestValue.rows[i].amount.scaled_units > 0
+        /\ PositiveLinkage(requestValue.discount, requestValue.rows[i])
+
+CompleteValidEvidence(requestValue) ==
+    /\ ManifestEvidenceValid(requestValue)
+    /\ Len(requestValue.rows) = requestValue.expected_row_count
+    /\ UniqueRows(requestValue)
+    /\ ContainsDiscountSource(requestValue)
+    /\ ~HasCurrencyMismatch(requestValue)
+    /\ requestValue.discount.lineItemType \in DiscountSourceTypes
+
+NoEligibleTargetApplies(requestValue) ==
+    /\ CompleteValidEvidence(requestValue)
+    /\ ~HasPositiveLinkedUsage(requestValue)
+
+
+RECURSIVE SortedRows(_)
+SortedRows(rows) ==
+    IF Len(rows) <= 1 THEN rows
     ELSE
-        LET currentUsageLine == rows[index]
-            eligible == currentUsageLine.kind \in UsageKinds
-                         /\ currentUsageLine.usage_amount > 0
-            linked == SameLinkage(discount, currentUsageLine)
-            targetCapacity ==
-                IF Scenario = "consumer-capacity" THEN
-                    IF available < currentUsageLine.units THEN available ELSE currentUsageLine.units
-                ELSE currentUsageLine.units
+        LET smallest == CHOOSE i \in 1..Len(rows) :
+                           \A j \in 1..Len(rows) :
+                               rows[i].row_number <= rows[j].row_number
+        IN <<rows[smallest]>> \o
+           SortedRows(SubSeq(rows, 1, smallest - 1) \o
+                      SubSeq(rows, smallest + 1, Len(rows)))
+
+RECURSIVE AllocationPass(_, _, _, _, _)
+AllocationPass(discount, rows, index, remaining, allocations) ==
+    IF index > Len(rows) THEN
+        [allocations |-> allocations, remainder |-> remaining]
+    ELSE
+        LET usageLine == rows[index]
+            capacity == usageLine.amount.scaled_units
+            linked == PositiveLinkage(discount, usageLine)
+            eligible == usageLine.lineItemType \in UsageLineTypes
             allocated ==
-                IF linked /\ eligible /\ targetCapacity > 0 THEN
+                IF linked /\ eligible /\ capacity > 0 THEN
                     IF remaining < 0 THEN
-                        IF remaining >= -targetCapacity THEN remaining ELSE -targetCapacity
-                    ELSE IF remaining < targetCapacity THEN remaining ELSE targetCapacity
+                        IF remaining >= -capacity THEN remaining ELSE -capacity
+                    ELSE IF remaining < capacity THEN remaining ELSE capacity
                 ELSE 0
-            nextAvailable == available - (IF allocated < 0 THEN -allocated ELSE allocated)
-            laterRows == AllocateRows(discount, rows, index + 1, remaining - allocated, nextAvailable)
-            allocations == IF allocated = 0 THEN laterRows.allocations
-                            ELSE <<Allocation(currentUsageLine.row_number, allocated)>> \o laterRows.allocations
-        IN [allocations |-> allocations,
-            remainder |-> laterRows.remainder]
+        IN IF allocated = 0 THEN
+               AllocationPass(discount, rows, index + 1, remaining, allocations)
+           ELSE
+               AllocationPass(
+                   discount,
+                   rows,
+                   index + 1,
+                   remaining - allocated,
+                   Append(allocations,
+                       Allocation(usageLine.row_number, allocated, ChargeGroupKey(usageLine)))
+               )
 
-Result(statusValue, reasonValue, sourceNumber, allocationsValue, unallocatedValue, totalValue) ==
-    [status |-> statusValue, reason |-> reasonValue, source_row_number |-> sourceNumber,
-     allocations |-> allocationsValue, unallocated |-> unallocatedValue,
-     totalDiscount |-> totalValue, scope |-> "provided-rows-only",
-     exportCompleteness |-> "unknown"]
-NoResult == Result("none", "none", 0, <<>>, 0, 0)
-ErrorResult(reasonValue, requestValue, remainder) ==
-    Result("error", reasonValue, requestValue.discount.row_number, <<>>, remainder,
-           requestValue.discount.units)
-UnallocatedResult(requestValue, remainder, reasonValue) ==
-    Result("unallocated", reasonValue, requestValue.discount.row_number, <<>>, remainder,
-           requestValue.discount.units)
+PartialError(requestValue) ==
+    LET pass ==
+            IF ContainsDiscountSource(requestValue) THEN
+                AllocationPass(requestValue.discount,
+                               SortedRows(requestValue.rows),
+                               1,
+                               requestValue.discount.amount.scaled_units,
+                               <<>>)
+            ELSE
+                [allocations |-> <<>>,
+                 remainder |-> requestValue.discount.amount.scaled_units]
+    IN [status |-> "error",
+        reason |-> "partial",
+        allocation |-> [source_row_number |-> requestValue.discount.row_number,
+                        allocations |-> pass.allocations,
+                        unallocated_remainder |-> pass.remainder]]
+MissingSourceError(requestValue) ==
+    [status |-> "error",
+     reason |-> "partial-missing-source",
+     allocation |-> [source_row_number |-> requestValue.discount.row_number,
+                     allocations |-> <<>>,
+                     unallocated_remainder |-> requestValue.discount.amount.scaled_units]]
+InvalidSourceError(requestValue) ==
+    [status |-> "error",
+     reason |-> "invalid-source-category",
+     row_number |-> requestValue.discount.row_number]
+DuplicateError ==
+    [status |-> "error", reason |-> "duplicate-row-number"]
+CurrencyMismatchError ==
+    [status |-> "error", reason |-> "currency-mismatch"]
 
-ChargeGroupResult(requestValue, available) ==
-    LET pass == AllocateRows(requestValue.discount, requestValue.rows, 1,
-                             requestValue.discount.units, available)
-    IN IF ~HasPositiveLinkedUsage(requestValue) THEN
-           ErrorResult("no-eligible-target", requestValue, pass.remainder)
-       ELSE IF Scenario = "consumer-capacity" /\ available = 0 THEN
-           UnallocatedResult(requestValue, pass.remainder, "no-remaining-eligible-capacity")
-       ELSE
-           Result("allocated", "none", requestValue.discount.row_number,
-                  pass.allocations, pass.remainder, requestValue.discount.units)
+ManifestContentMismatchResult ==
+    [status |-> "error", reason |-> "manifest-content-mismatch"]
 
-EvaluateWithCapacity(requestValue, available) ==
-    IF requestValue.discount.kind \notin DiscountKinds THEN
-        ErrorResult("invalid-source-category", requestValue, requestValue.discount.units)
-    ELSE IF ~UniqueRows(requestValue) THEN
-        ErrorResult("duplicate-row-number", requestValue, requestValue.discount.units)
-    ELSE IF ~HasSource(requestValue) THEN
-        ErrorResult("missing-source-row", requestValue, requestValue.discount.units)
-    ELSE IF HasCurrencyMismatch(requestValue) THEN
-        ErrorResult("currency-mismatch", requestValue, requestValue.discount.units)
+ManifestMismatchError(requestValue) ==
+    [status |-> "error",
+     reason |-> IF Len(requestValue.rows) # requestValue.expected_row_count
+                    \/ requestValue.evidence.manifest.row_count
+                         # requestValue.expected_row_count
+                 THEN "manifest-row-count-mismatch"
+                 ELSE "manifest-content-mismatch"]
+
+NoEligibleTargetError(requestValue) ==
+    [status |-> "error",
+     reason |-> "no-eligible-target",
+     allocation |-> [source_row_number |-> requestValue.discount.row_number,
+                     allocations |-> <<>>,
+                     unallocated_remainder |-> requestValue.discount.amount.scaled_units]]
+
+
+EvaluateRows(requestValue, partialEvidence) ==
+    IF requestValue.discount.lineItemType \notin DiscountSourceTypes
+       THEN InvalidSourceError(requestValue)
+    ELSE IF ~UniqueRows(requestValue) THEN DuplicateError
+    ELSE IF ~ContainsDiscountSource(requestValue) THEN MissingSourceError(requestValue)
+    ELSE IF HasCurrencyMismatch(requestValue) THEN CurrencyMismatchError
+    ELSE IF partialEvidence THEN PartialError(requestValue)
+    ELSE IF ~HasPositiveLinkedUsage(requestValue) THEN
+        NoEligibleTargetError(requestValue)
     ELSE
-        ChargeGroupResult(requestValue, available)
-Evaluate(requestValue) == EvaluateWithCapacity(requestValue, 100)
-EvaluateAt(requestValue, available) == EvaluateWithCapacity(requestValue, available)
+        LET pass == AllocationPass(
+                        requestValue.discount,
+                        SortedRows(requestValue.rows),
+                        1,
+                        requestValue.discount.amount.scaled_units,
+                        <<>>)
+        IN [status |-> "allocated",
+            reason |-> "none",
+            allocations |-> pass.allocations,
+            unallocated |-> pass.remainder,
+            totalDiscount |-> requestValue.discount.amount.scaled_units]
 
-Requests == {NoResult} \cup {RequestAt(i) : i \in 1..CallLimit}
-Results == {NoResult} \cup
-    {EvaluateAt(RequestAt(i), available) :
-        i \in 1..CallLimit, available \in 0..100}
-InitialCapacity == 100
-CapacityBefore(i) ==
-    IF Scenario # "consumer-capacity" THEN 100
-    ELSE IF i = 1 THEN 100
-    ELSE IF i = 2 THEN 25
-    ELSE 0
+Evaluate(requestValue) ==
+    IF requestValue.evidence.mode = "partial-rows" THEN
+        EvaluateRows(requestValue, TRUE)
+    ELSE IF ~ManifestEvidenceValid(requestValue) THEN
+        ManifestMismatchError(requestValue)
+    ELSE
+        EvaluateRows(requestValue, FALSE)
+
+
+SuccessResult ==
+    [status |-> "allocated", reason |-> "none",
+     allocations |-> <<Allocation(11, -2, <<"payer-A", "usage-A", "us-east-1",
+                                            "AmazonEC2", "BoxUsage:m5.large", "2026-10",
+                                            "i-0123", "USD">>),
+                       Allocation(12, -3, <<"payer-A", "usage-A", "us-east-1",
+                                            "AmazonEC2", "BoxUsage:m5.large", "2026-10",
+                                            "i-0123", "USD">>)>>,
+     unallocated |-> 0, totalDiscount |-> -5]
+
+RecoveryResult ==
+    [status |-> "allocated", reason |-> "none",
+     allocations |-> <<Allocation(11, -2, <<"payer-A", "usage-A", "us-east-1",
+                                            "AmazonEC2", "BoxUsage:m5.large", "2026-10",
+                                            "i-0123", "USD">>),
+                       Allocation(12, -2, <<"payer-A", "usage-A", "us-east-1",
+                                            "AmazonEC2", "BoxUsage:m5.large", "2026-10",
+                                            "i-0123", "USD">>)>>,
+     unallocated |-> 0, totalDiscount |-> -4]
+
+FailureResult == NoEligibleTargetError(FailureRequest)
+
+EdgeResult ==
+    [status |-> "allocated", reason |-> "none",
+     allocations |-> <<Allocation(41, -2, <<"payer-A", "usage-A", "us-east-1",
+                                            "AmazonEC2", "BoxUsage:m5.large", "2026-10",
+                                            "i-0123", "USD">>),
+                       Allocation(42, -2, <<"payer-A", "usage-A", "us-east-1",
+                                            "AmazonEC2", "BoxUsage:m5.large", "2026-10",
+                                            "i-0123", "USD">>)>>,
+     unallocated |-> 0, totalDiscount |-> -4]
+
+ExcessResult ==
+    [status |-> "allocated", reason |-> "none",
+     allocations |-> <<Allocation(131, -10, <<"payer-A", "usage-A", "us-east-1",
+                                             "AmazonEC2", "BoxUsage:m5.large", "2026-10",
+                                             "i-0123", "USD">>)>>,
+     unallocated |-> -5, totalDiscount |-> -15]
+
+EmptyResult == NoEligibleTargetError(EmptyRequest)
+
+ZeroResult ==
+    [status |-> "allocated", reason |-> "none", allocations |-> <<>>,
+     unallocated |-> 0, totalDiscount |-> 0]
+
+LinkageMismatchResult == NoEligibleTargetError(LinkageRequest)
+
+SourceTypeResult(kind) ==
+    [status |-> "allocated", reason |-> "none",
+     allocations |-> <<Allocation(201, SourceTypeAmount(kind),
+                                   <<"payer-A", "usage-A", "us-east-1",
+                                     "AmazonEC2", "BoxUsage:m5.large", "2026-10",
+                                     "i-0123", "USD">>)>>,
+     unallocated |-> 0, totalDiscount |-> SourceTypeAmount(kind)]
+
+SignedResult ==
+    [status |-> "allocated", reason |-> "none",
+     allocations |-> <<Allocation(81, 2, <<"payer-A", "usage-A", "us-east-1",
+                                       "AmazonEC2", "BoxUsage:m5.large", "2026-10",
+                                       "i-0123", "USD">>),
+                       Allocation(82, 3, <<"payer-A", "usage-A", "us-east-1",
+                                       "AmazonEC2", "BoxUsage:m5.large", "2026-10",
+                                       "i-0123", "USD">>)>>,
+     unallocated |-> 0, totalDiscount |-> 5]
+
+Results == {NoResult, SuccessResult, RecoveryResult, FailureResult,
+            EdgeResult, ExcessResult, EmptyResult, SignedResult, ZeroResult,
+            LinkageMismatchResult, InvalidSourceError(InvalidSourceRequest),
+            PartialError(PartialRequest), PartialError(SuccessRequest),
+            ManifestContentMismatchResult,
+            MissingSourceError(MissingSourceRequest), DuplicateError,
+            CurrencyMismatchError}
+
+         \cup {SourceTypeResult(SupportedSourceTypes[i]) :
+                   i \in 1..Len(SupportedSourceTypes)}
+
+ExpectedAt(i) ==
+    IF Scenario = "source-types" THEN
+        SourceTypeResult(SupportedSourceTypes[i])
+    ELSE IF Scenario = "invalid-source" THEN InvalidSourceError(InvalidSourceRequest)
+    ELSE IF Scenario = "happy" THEN SuccessResult
+    ELSE IF Scenario = "excess" THEN ExcessResult
+    ELSE IF Scenario = "edge" THEN EdgeResult
+    ELSE IF Scenario = "empty" THEN EmptyResult
+    ELSE IF Scenario = "signed" THEN SignedResult
+    ELSE IF Scenario = "currency" THEN CurrencyMismatchError
+    ELSE IF Scenario = "failure" THEN
+        IF i = 1 THEN SuccessResult
+        ELSE IF i = 2 THEN FailureResult ELSE RecoveryResult
+    ELSE IF Scenario = "partial" THEN
+        IF i = 1 THEN SuccessResult
+        ELSE IF i = 2 THEN PartialError(PartialRequest)
+        ELSE IF i = 3 THEN ManifestContentMismatchResult
+        ELSE IF i = 4 THEN PartialError(SuccessRequest) ELSE RecoveryResult
+
+    ELSE IF Scenario = "missing-source" THEN
+        IF i = 1 THEN SuccessResult
+        ELSE IF i = 2 THEN MissingSourceError(MissingSourceRequest) ELSE RecoveryResult
+    ELSE IF Scenario = "duplicate" THEN
+        IF i = 1 THEN SuccessResult
+        ELSE IF i = 2 THEN DuplicateError ELSE RecoveryResult
+    ELSE IF Scenario = "zero" THEN ZeroResult
+    ELSE IF Scenario = "linkage" THEN LinkageMismatchResult
+    ELSE SuccessResult
+
 Init ==
     /\ phase = "ready"
     /\ call = 1
-    /\ request = NoResult
+    /\ request = NoRequest
     /\ fresh = NoResult
     /\ visible = NoResult
     /\ consumed = NoResult
     /\ history = <<>>
-    /\ capacity = InitialCapacity
+
 Calculate ==
     /\ phase = "ready"
     /\ request' = RequestAt(call)
-    /\ fresh' = EvaluateAt(RequestAt(call), capacity)
+    /\ fresh' = Evaluate(RequestAt(call))
     /\ phase' = "calculated"
-    /\ UNCHANGED <<call, visible, consumed, history, capacity>>
+    /\ UNCHANGED <<call, visible, consumed, history>>
+
 Publish ==
     /\ phase = "calculated"
     /\ visible' = fresh
     /\ phase' = "published"
-    /\ UNCHANGED <<call, request, fresh, consumed, history, capacity>>
+    /\ UNCHANGED <<call, request, fresh, consumed, history>>
+
 Consume ==
     /\ phase = "published"
     /\ history' = Append(history, visible)
-    /\ IF call < CallLimit THEN
-        /\ phase' = "ready"
-        /\ call' = call + 1
-        /\ request' = NoResult
-        /\ fresh' = NoResult
-        /\ visible' = NoResult
-        /\ consumed' = NoResult
-        /\ capacity' =
-            IF Scenario = "consumer-capacity"
-            THEN capacity - (IF visible.totalDiscount - visible.unallocated < 0
-                THEN visible.unallocated - visible.totalDiscount
-                ELSE visible.totalDiscount - visible.unallocated)
-            ELSE capacity
-       ELSE
-        /\ phase' = "done"
-        /\ call' = call
-        /\ request' = request
-        /\ fresh' = fresh
-        /\ visible' = visible
-        /\ consumed' = visible
-        /\ capacity' = capacity
+    /\ IF call < CallLimit
+       THEN /\ phase' = "ready"
+            /\ call' = call + 1
+            /\ request' = NoRequest
+            /\ fresh' = NoResult
+            /\ visible' = NoResult
+            /\ consumed' = NoResult
+       ELSE /\ phase' = "done"
+            /\ consumed' = visible
+            /\ UNCHANGED <<call, request, fresh, visible>>
 
 Next == Calculate \/ Publish \/ Consume \/ (phase = "done" /\ UNCHANGED vars)
 Spec == Init /\ [][Next]_vars
@@ -385,358 +615,325 @@ Spec == Init /\ [][Next]_vars
 TypeOK ==
     /\ phase \in {"ready", "calculated", "published", "done"}
     /\ call \in 1..CallLimit
-    /\ request \in Requests
+    /\ request \in {NoRequest} \cup Requests
     /\ fresh \in Results
     /\ visible \in Results
     /\ consumed \in Results
-    /\ history \in {sequence \in Seq(Results) : Len(sequence) <= CallLimit}
-    /\ capacity \in 0..100
+    /\ history \in {s \in Seq(Results) : Len(s) <= CallLimit}
+
 CurrentCallContract ==
-    /\ (phase \in {"calculated", "published"} =>
+    /\ (phase \in {"calculated", "published", "done"} =>
           /\ request = RequestAt(call)
-          /\ fresh = EvaluateAt(request, capacity))
-    /\ (phase = "ready" => request = NoResult /\ fresh = NoResult)
+          /\ Evaluate(request) = fresh
+          /\ fresh = ExpectedAt(call))
     /\ (phase \in {"ready", "calculated"} =>
           visible = NoResult /\ consumed = NoResult)
-    /\ (phase = "published" => visible = EvaluateAt(RequestAt(call), capacity) /\ consumed = NoResult)
-    /\ (phase = "done" => consumed = visible /\ Len(history) = CallLimit)
-    /\ (phase = "ready" => Len(history) < CallLimit)
+    /\ (phase = "published" => visible = ExpectedAt(call) /\ consumed = NoResult)
+    /\ (phase = "done" => visible = ExpectedAt(call) /\ consumed = ExpectedAt(call))
 
-RECURSIVE SumAllocations(_, _)
-SumAllocations(allocationsValue, count) ==
+RECURSIVE SumAmounts(_, _)
+
+SumAmounts(sequence, count) ==
     IF count = 0 THEN 0
-    ELSE SumAllocations(allocationsValue, count - 1) + allocationsValue[count].amount
-SignedConservation(result) ==
-    result.status = "allocated" =>
-        SumAllocations(result.allocations, Len(result.allocations)) + result.unallocated
+    ELSE SumAmounts(sequence, count - 1) + sequence[count].amount
+
+ConservesSignedDiscount(result) ==
+    result.status \in {"allocated", "unallocated"} =>
+        SumAmounts(result.allocations, Len(result.allocations)) + result.unallocated
             = result.totalDiscount
-ExactCapacityInvariant ==
-    Scenario = "exact-capacity" =>
-        /\ Evaluate(ExactCapacityRequest).status = "allocated"
-        /\ Evaluate(ExactCapacityRequest).allocations = <<Allocation(196, -100)>>
-        /\ Evaluate(ExactCapacityRequest).unallocated = 0
-        /\ 100 + Evaluate(ExactCapacityRequest).allocations[1].amount = 0
 
-ConsumerCapacityInvariant ==
-    Scenario = "consumer-capacity" /\ phase = "done" =>
-        /\ Len(history) = 3
-        /\ history[1].allocations = <<Allocation(194, -75)>>
-        /\ history[1].unallocated = 0
-        /\ history[2].allocations = <<Allocation(194, -25)>>
-        /\ history[2].unallocated = -50
-        /\ history[3].status = "unallocated"
-        /\ history[3].allocations = <<>>
-        /\ history[3].unallocated = -20
-        /\ history[3].totalDiscount = -20
-
-LinkageEvidenceInvariant ==
-    Scenario = "linkage-evidence" /\ phase = "done" =>
-        /\ Len(history) = 3
-        /\ history[1].allocations = <<Allocation(202, -10)>>
-        /\ history[1].unallocated = 0
-        /\ history[2].status = "error"
-        /\ history[2].reason = "no-eligible-target"
-        /\ history[2].allocations = <<>>
-        /\ history[2].unallocated = -10
-        /\ history[3].allocations = <<Allocation(206, -10)>>
-        /\ history[3].unallocated = 0
-
-CurrencyMismatchInvariant ==
-    Scenario = "currency" =>
-        /\ Evaluate(CurrencyRequest).status = "error"
-        /\ Evaluate(CurrencyRequest).reason = "currency-mismatch"
-ExcessDiscountInvariant ==
-    Scenario = "excess" =>
-        /\ Evaluate(ExcessRequest).allocations = <<Allocation(51, -100)>>
-        /\ Evaluate(ExcessRequest).unallocated = -20
-        /\ SumAllocations(Evaluate(ExcessRequest).allocations, 1)
-            + Evaluate(ExcessRequest).unallocated = -120
-SignedCreditInvariant ==
-    Scenario = "signed" =>
-        /\ Evaluate(SignedRequest).allocations = <<Allocation(91, 125)>>
-        /\ Evaluate(SignedRequest).unallocated = 75
-ZeroDiscountInvariant ==
-    Scenario = "zero" =>
-        /\ Evaluate(ZeroRequest).status = "allocated"
-        /\ Evaluate(ZeroRequest).allocations = <<>>
-        /\ Evaluate(ZeroRequest).unallocated = 0
-LinkageSensitivityInvariant ==
-    Scenario = "linkage" =>
-        /\ LinkageDimensionsIndependent(LinkageRequest)
-        /\ Evaluate(LinkageRequest).status = "error"
-        /\ Evaluate(LinkageRequest).reason = "no-eligible-target"
-
-LinkageUsageMismatchInvariant ==
-    Scenario = "linkage-usage" =>
-        /\ Evaluate(LinkageUsageRequest).reason = "no-eligible-target"
-        /\ Evaluate(LinkageUsageRequest).unallocated = LinkageUsageRequest.discount.units
-
-LinkageResourceMismatchInvariant ==
-    Scenario = "linkage-resource" =>
-        /\ Evaluate(LinkageResourceRequest).reason = "no-eligible-target"
-        /\ Evaluate(LinkageResourceRequest).unallocated = LinkageResourceRequest.discount.units
+AllocationConforms(result, requestValue) ==
+    IF result.status = "error" THEN
+        \/ result.reason \in {"partial", "partial-missing-source",
+                              "invalid-source-category", "duplicate-row-number",
+                              "currency-mismatch"}
+        \/ (result.reason = "manifest-row-count-mismatch"
+            /\ ManifestRowCountMismatchEvidence(requestValue))
+        \/ (result.reason = "manifest-content-mismatch"
+            /\ ManifestContentMismatchEvidence(requestValue))
+    ELSE IF result.status = "allocated" THEN
+        /\ (Len(result.allocations) > 0
+            \/ (result.totalDiscount = 0
+                /\ HasPositiveLinkedUsage(requestValue)))
+        /\ (result.totalDiscount > 0 => result.unallocated >= 0)
+        /\ (result.totalDiscount < 0 => result.unallocated <= 0)
+        /\ (result.totalDiscount = 0 => result.unallocated = 0)
+        /\ (IF result.totalDiscount >= 0
+               THEN SumAmounts(result.allocations, Len(result.allocations))
+                        <= result.totalDiscount
+               ELSE -SumAmounts(result.allocations, Len(result.allocations))
+                        <= -result.totalDiscount)
+        /\ \A i \in 1..Len(result.allocations) :
+              /\ (result.totalDiscount > 0 => result.allocations[i].amount > 0)
+              /\ (result.totalDiscount < 0 => result.allocations[i].amount < 0)
+              /\ \E j \in 1..Len(requestValue.rows) :
+                    /\ result.allocations[i].row_number = requestValue.rows[j].row_number
+                    /\ result.allocations[i].group = ChargeGroupKey(requestValue.rows[j])
+                    /\ requestValue.rows[j].lineItemType \in UsageLineTypes
+                    /\ requestValue.rows[j].amount.scaled_units > 0
+                    /\ PositiveLinkage(requestValue.discount, requestValue.rows[j])
+                    /\ IF result.totalDiscount > 0
+                          THEN result.allocations[i].amount
+                                   <= requestValue.rows[j].amount.scaled_units
+                          ELSE -result.allocations[i].amount
+                                   <= requestValue.rows[j].amount.scaled_units
+        /\ \A i, j \in 1..Len(result.allocations) :
+              i # j => result.allocations[i].row_number # result.allocations[j].row_number
+    ELSE FALSE
 
 ResultConforms(result, requestValue) ==
-    /\ result.scope = "provided-rows-only"
-    /\ result.exportCompleteness = "unknown"
-    /\ IF result.status = "error" THEN
-          IF result.reason = "no-eligible-target" THEN
-              /\ ~HasPositiveLinkedUsage(requestValue)
-              /\ result.allocations = <<>>
-              /\ result.unallocated = requestValue.discount.units
-              /\ result.totalDiscount = requestValue.discount.units
-          ELSE
-              /\ result.reason \in {"invalid-source-category", "duplicate-row-number",
-                                    "missing-source-row", "currency-mismatch"}
-              /\ result.source_row_number = requestValue.discount.row_number
-              /\ result.allocations = <<>>
-              /\ result.unallocated = requestValue.discount.units
-              /\ result.totalDiscount = requestValue.discount.units
-       ELSE IF result.status = "unallocated" THEN
-          /\ Scenario = "consumer-capacity"
-          /\ HasPositiveLinkedUsage(requestValue)
-          /\ result.reason = "no-remaining-eligible-capacity"
-          /\ result.allocations = <<>>
-          /\ result.unallocated = requestValue.discount.units
-          /\ result.totalDiscount = requestValue.discount.units
-       ELSE IF result.status = "allocated" THEN
-          /\ requestValue.discount.kind \in DiscountKinds
-          /\ HasPositiveLinkedUsage(requestValue)
-          /\ result.totalDiscount = requestValue.discount.units
-          /\ SignedConservation(result)
-          /\ \A i \in 1..Len(result.allocations) :
-                \E j \in 1..Len(requestValue.rows) :
-                    /\ result.allocations[i].row_number = requestValue.rows[j].row_number
-                    /\ requestValue.rows[j].kind \in UsageKinds
-                    /\ requestValue.rows[j].units > 0
-                    /\ requestValue.rows[j].usage_amount > 0
-                    /\ SameLinkage(requestValue.discount, requestValue.rows[j])
-                    /\ IF result.totalDiscount < 0
-                         THEN -result.allocations[i].amount <= requestValue.rows[j].units
-                         ELSE result.allocations[i].amount <= requestValue.rows[j].units
-       ELSE result.status = "none"
+    /\ ((result.reason = "none") \/ (result.status = "error"))
+    /\ IF result.status \in {"allocated", "unallocated"} THEN
+          /\ requestValue.discount.lineItemType \in DiscountSourceTypes
+          /\ result.totalDiscount = requestValue.discount.amount.scaled_units
+          /\ ConservesSignedDiscount(result)
+          /\ AllocationConforms(result, requestValue)
+       ELSE
+          \/ result.reason \in {"partial", "partial-missing-source",
+                                "invalid-source-category", "duplicate-row-number",
+                                "currency-mismatch", "no-eligible-target"}
+          \/ (result.reason = "manifest-row-count-mismatch"
+              /\ ManifestRowCountMismatchEvidence(requestValue))
+          \/ (result.reason = "manifest-content-mismatch"
+              /\ ManifestContentMismatchEvidence(requestValue))
 
 HistoryContract ==
-    \A i \in 1..Len(history) :
-        /\ history[i] = EvaluateAt(RequestAt(i), CapacityBefore(i))
-        /\ ResultConforms(history[i], RequestAt(i))
+    \A i \in 1..Len(history) : history[i] = ExpectedAt(i)
 
-ResultConservation(result) ==
-    SumAllocations(result.allocations, Len(result.allocations)) + result.unallocated
-        = result.totalDiscount
+FailureIsolation ==
+    (Scenario \in {"failure", "duplicate", "missing-source"}
+        /\ call = 2
+        /\ Len(history) = 1)
+        \/ (Scenario = "partial"
+            /\ call \in 2..4
+            /\ Len(history) = call - 1) =>
+            /\ history[1] = SuccessResult
+            /\ IF phase = "ready" THEN
+                   fresh = NoResult /\ visible = NoResult /\ consumed = NoResult
+               ELSE IF phase = "calculated" THEN
+                   fresh = ExpectedAt(call) /\ visible = NoResult /\ consumed = NoResult
+               ELSE IF phase = "published" THEN
+                   visible = ExpectedAt(call) /\ visible # SuccessResult
+                       /\ consumed = NoResult
+               ELSE FALSE
 
-AccountingInvariant ==
-    \A i \in 1..Len(history) : ResultConservation(history[i])
+NoEligibleTargetTypedErrorConforms(result, requestValue) ==
+    NoEligibleTargetApplies(requestValue) =>
+        /\ result.status = "error"
+        /\ result.reason = "no-eligible-target"
 
-NoEligibleTargetVisibleInvariant ==
-    \A i \in 1..CallLimit :
-        LET result == Evaluate(RequestAt(i))
-        IN result.reason = "no-eligible-target" =>
-            /\ result.status = "error"
-            /\ result.allocations = <<>>
-            /\ result.unallocated = RequestAt(i).discount.units
-            /\ result.totalDiscount = RequestAt(i).discount.units
+PartialEvidencePayloadConforms(result, requestValue) ==
+    result.reason \in {"partial", "partial-missing-source"} =>
+        /\ result.status = "error"
+        /\ result.allocation.source_row_number = requestValue.discount.row_number
+        /\ SumAmounts(result.allocation.allocations,
+                      Len(result.allocation.allocations))
+             + result.allocation.unallocated_remainder
+                 = requestValue.discount.amount.scaled_units
+        /\ \A i \in 1..Len(result.allocation.allocations) :
+              /\ \E j \in 1..Len(requestValue.rows) :
+                    /\ result.allocation.allocations[i].row_number
+                         = requestValue.rows[j].row_number
+                    /\ result.allocation.allocations[i].group
+                         = ChargeGroupKey(requestValue.rows[j])
+                    /\ requestValue.rows[j].lineItemType \in UsageLineTypes
+                    /\ requestValue.rows[j].amount.scaled_units > 0
+                    /\ PositiveLinkage(requestValue.discount, requestValue.rows[j])
+                    /\ IF requestValue.discount.amount.scaled_units < 0
+                          THEN /\ result.allocation.allocations[i].amount < 0
+                               /\ -result.allocation.allocations[i].amount
+                                    <= requestValue.rows[j].amount.scaled_units
+                          ELSE /\ result.allocation.allocations[i].amount > 0
+                               /\ result.allocation.allocations[i].amount
+                                    <= requestValue.rows[j].amount.scaled_units
+        /\ \A i, j \in 1..Len(result.allocation.allocations) :
+              i # j => result.allocation.allocations[i].row_number
+                           # result.allocation.allocations[j].row_number
 
-ProvidedRowsScopeNotCompletenessInvariant ==
-    \A i \in 1..CallLimit, available \in 0..100 :
-        LET result == EvaluateAt(RequestAt(i), available)
-        IN /\ result.scope = "provided-rows-only"
-           /\ result.exportCompleteness = "unknown"
+NoEligibleTargetPayloadConforms(result, requestValue) ==
+    NoEligibleTargetApplies(requestValue) =>
+        /\ result.status = "error"
+        /\ result.reason = "no-eligible-target"
+        /\ result.allocation.source_row_number = requestValue.discount.row_number
+        /\ result.allocation.allocations = <<>>
+        /\ result.allocation.unallocated_remainder
+             = requestValue.discount.amount.scaled_units
+        /\ SumAmounts(result.allocation.allocations,
+                      Len(result.allocation.allocations))
+             + result.allocation.unallocated_remainder
+                 = requestValue.discount.amount.scaled_units
+
+NoEligibleTargetTypedErrorInvariant ==
+    /\ (fresh # NoResult => NoEligibleTargetTypedErrorConforms(fresh, request))
+    /\ (visible # NoResult => NoEligibleTargetTypedErrorConforms(visible, request))
+    /\ (consumed # NoResult => NoEligibleTargetTypedErrorConforms(consumed, request))
+    /\ \A i \in 1..Len(history) :
+          NoEligibleTargetTypedErrorConforms(history[i], RequestAt(i))
+
+PartialEvidencePayloadInvariant ==
+    /\ (fresh # NoResult => PartialEvidencePayloadConforms(fresh, request))
+    /\ (visible # NoResult => PartialEvidencePayloadConforms(visible, request))
+    /\ (consumed # NoResult => PartialEvidencePayloadConforms(consumed, request))
+    /\ \A i \in 1..Len(history) :
+          PartialEvidencePayloadConforms(history[i], RequestAt(i))
+
+NoEligibleTargetPayloadInvariant ==
+    /\ (fresh # NoResult => NoEligibleTargetPayloadConforms(fresh, request))
+    /\ (visible # NoResult => NoEligibleTargetPayloadConforms(visible, request))
+    /\ (consumed # NoResult => NoEligibleTargetPayloadConforms(consumed, request))
+    /\ \A i \in 1..Len(history) :
+          NoEligibleTargetPayloadConforms(history[i], RequestAt(i))
 
 ReachedHappy ==
     /\ Scenario = "happy"
     /\ phase = "done"
-    /\ Len(history) = 2
-    /\ history[1].status = "allocated"
-    /\ history[1].allocations = <<Allocation(11, -10)>>
-    /\ history[1].unallocated = 0
-    /\ SuccessRequest.rows[1].units + history[1].allocations[1].amount = 90
+    /\ history = <<SuccessResult, SuccessResult>>
+    /\ visible = SuccessResult
+    /\ consumed = SuccessResult
 
 ReachedFailure ==
     /\ Scenario = "failure"
     /\ phase = "done"
-    /\ Len(history) = 3
-    /\ history[1].status = "allocated"
-    /\ history[1].allocations = <<Allocation(11, -10)>>
-    /\ history[1].unallocated = 0
+    /\ history = <<SuccessResult, FailureResult, RecoveryResult>>
     /\ history[2].status = "error"
     /\ history[2].reason = "no-eligible-target"
-    /\ history[2].allocations = <<>>
-    /\ history[2].unallocated = -10
-    /\ history[3].status = "allocated"
-    /\ visible = history[3]
-    /\ consumed = history[3]
-
+    /\ history[2].allocation.allocations = <<>>
+    /\ history[2].allocation.unallocated_remainder
+         = FailureRequest.discount.amount.scaled_units
+    /\ consumed = RecoveryResult
 ReachedRecovery ==
-    /\ Scenario = "recovery"
+    /\ Scenario = "failure"
     /\ phase = "done"
-    /\ Len(history) = 3
-    /\ history[1].status = "allocated"
-    /\ history[2].status = "error"
-    /\ history[2].reason = "no-eligible-target"
-    /\ history[2].allocations = <<>>
-    /\ history[2].unallocated = -10
-    /\ history[3].status = "allocated"
-    /\ history[3].allocations = <<Allocation(31, -10)>>
-    /\ history[3].unallocated = 0
-    /\ visible = history[3]
-    /\ consumed = history[3]
+    /\ history[1] = SuccessResult
+    /\ history[2] = FailureResult
+    /\ history[3] = RecoveryResult
+    /\ visible = RecoveryResult
+    /\ consumed = RecoveryResult
 
 ReachedEdge ==
     /\ Scenario = "edge"
     /\ phase = "done"
-    /\ Len(history) = 1
-    /\ history[1].allocations = <<Allocation(41, -30), Allocation(42, -10)>>
+    /\ history = <<EdgeResult>>
+    /\ history[1].totalDiscount
+         = SumAmounts(history[1].allocations, Len(history[1].allocations))
+             + history[1].unallocated
+    /\ EdgeRequest.rows[1].row_number = 42
+    /\ EdgeRequest.rows[2].row_number = 41
+    /\ history[1].allocations[1].row_number = 41
+    /\ history[1].allocations[1].amount = -2
+    /\ history[1].allocations[2].row_number = 42
+    /\ history[1].allocations[2].amount = -2
     /\ history[1].unallocated = 0
+
 ReachedExcess ==
     /\ Scenario = "excess"
     /\ phase = "done"
-    /\ history = <<Evaluate(ExcessRequest)>>
-    /\ history[1].allocations = <<Allocation(51, -100)>>
-    /\ history[1].unallocated = -20
-    /\ history[1].totalDiscount = -120
-    /\ SumAllocations(history[1].allocations, 1) + history[1].unallocated = -120
+    /\ history = <<ExcessResult>>
+    /\ history[1].status = "allocated"
+    /\ history[1].totalDiscount = -15
+    /\ history[1].allocations =
+          <<Allocation(131, -10, <<"payer-A", "usage-A", "us-east-1",
+                                      "AmazonEC2", "BoxUsage:m5.large", "2026-10",
+                                      "i-0123", "USD">>)>>
+    /\ history[1].unallocated = -5
+    /\ SumAmounts(history[1].allocations, Len(history[1].allocations))
+          + history[1].unallocated = history[1].totalDiscount
+
 ReachedEmpty ==
     /\ Scenario = "empty"
     /\ phase = "done"
-    /\ Len(history) = 1
-    /\ history = <<Evaluate(EmptyRequest)>>
+    /\ history = <<EmptyResult>>
     /\ history[1].status = "error"
     /\ history[1].reason = "no-eligible-target"
-    /\ history[1].allocations = <<>>
-    /\ history[1].unallocated = -10
-    /\ history[1].totalDiscount = -10
+    /\ history[1].allocation.allocations = <<>>
+    /\ history[1].allocation.unallocated_remainder
+         = EmptyRequest.discount.amount.scaled_units
+
 ReachedPartial ==
     /\ Scenario = "partial"
     /\ phase = "done"
-    /\ Len(history) = 3
-    /\ history[1].status = "allocated"
-    /\ history[2].status = "allocated"
-    /\ history[2].allocations = <<Allocation(71, -100)>>
-    /\ history[2].exportCompleteness = "unknown"
-    /\ history[2].scope = "provided-rows-only"
-    /\ history[2].unallocated = -20
-    /\ history[2].totalDiscount = -120
-    /\ SumAllocations(history[2].allocations, 1) + history[2].unallocated = -120
+    /\ history = <<SuccessResult, PartialError(PartialRequest),
+                   ManifestContentMismatchResult, PartialError(SuccessRequest),
+                   RecoveryResult>>
+    /\ history[2].status = "error"
+    /\ history[2].reason = "partial"
+    /\ history[2].allocation.source_row_number = PartialRequest.discount.row_number
+    /\ history[2].allocation.allocations =
+          <<Allocation(61, -10, <<"payer-A", "usage-A", "us-east-1",
+                                   "AmazonEC2", "BoxUsage:m5.large", "2026-10",
+                                   "i-0123", "USD">>),
+            Allocation(62, -2, <<"payer-A", "usage-A", "us-east-1",
+                                  "AmazonEC2", "BoxUsage:m5.large", "2026-10",
+                                  "i-0123", "USD">>)>>
+    /\ RequestAt(2).evidence.mode = "partial-rows"
+    /\ history[2].allocation.unallocated_remainder = -3
+    /\ history[2].allocation.unallocated_remainder < 0
+    /\ SumAmounts(history[2].allocation.allocations,
+                  Len(history[2].allocation.allocations))
+         + history[2].allocation.unallocated_remainder
+             = PartialRequest.discount.amount.scaled_units
+    /\ history[3].status = "error"
+    /\ history[3].reason = "manifest-content-mismatch"
+    /\ Len(RequestAt(3).rows) = RequestAt(3).expected_row_count
+    /\ RequestAt(3).evidence.mode = "manifest-submission"
+    /\ RequestAt(3).evidence.manifest.provenance = "validated-manifest"
+    /\ RequestAt(3).evidence.manifest.row_count = RequestAt(3).expected_row_count
+    /\ RequestAt(3).evidence.manifest.content_digest
+         # RequestAt(3).evidence.captured_digest
+    /\ ~RequestAt(3).evidence.exact_content_match
+    /\ SubstitutedRequest.rows[1].amount.scaled_units
+         # RequestAt(3).evidence.manifest.content_digest.exact_content[1].amount.scaled_units
+    /\ history[4].status = "error"
+    /\ history[4].reason = "partial"
+    /\ RequestAt(4).evidence.mode = "partial-rows"
+    /\ RequestAt(4).evidence.manifest.content_digest
+         = RequestAt(4).evidence.captured_digest
+    /\ RequestAt(4).evidence.exact_content_match
+
+    /\ history[5] = RecoveryResult
+    /\ visible = RecoveryResult
+    /\ consumed = RecoveryResult
+
 ReachedDuplicate ==
     /\ Scenario = "duplicate"
     /\ phase = "done"
+    /\ history = <<SuccessResult, DuplicateError, RecoveryResult>>
     /\ history[2].status = "error"
     /\ history[2].reason = "duplicate-row-number"
-ReachedSigned ==
-    /\ Scenario = "signed"
+    /\ history[3] = RecoveryResult
+
+ReachedInvalidSource ==
+    /\ Scenario = "invalid-source"
     /\ phase = "done"
-    /\ history[1].status = "allocated"
-    /\ history[1].allocations = <<Allocation(91, 125)>>
-    /\ history[1].unallocated = 75
-ReachedCurrency ==
-    /\ Scenario = "currency"
-    /\ phase = "done"
+    /\ history = <<InvalidSourceError(InvalidSourceRequest)>>
+    /\ InvalidSourceRequest.discount.lineItemType = "Usage"
+    /\ HasPositiveLinkedUsage(InvalidSourceRequest)
+    /\ ContainsDiscountSource(InvalidSourceRequest)
     /\ history[1].status = "error"
-    /\ history[1].reason = "currency-mismatch"
-ReachedMissingSource ==
-    /\ Scenario = "missing-source"
-    /\ phase = "done"
-    /\ history[2].status = "error"
-    /\ history[2].reason = "missing-source-row"
-ReachedLinkage ==
-    /\ Scenario = "linkage"
-    /\ LinkageDimensionsIndependent(LinkageRequest)
-    /\ phase = "done"
-    /\ history[1].status = "error"
-    /\ history[1].reason = "no-eligible-target"
-    /\ history[1].unallocated = -10
-ReachedLinkageUsage ==
-    /\ Scenario = "linkage-usage"
-    /\ phase = "done"
-    /\ history[1].reason = "no-eligible-target"
-    /\ history[1].unallocated = -10
-ReachedLinkageResource ==
-    /\ Scenario = "linkage-resource"
-    /\ phase = "done"
-    /\ history[1].reason = "no-eligible-target"
-    /\ history[1].unallocated = -10
-ReachedMissingResourceSource ==
-    /\ Scenario = "missing-resource-source"
-    /\ phase = "done"
-    /\ history[1].reason = "no-eligible-target"
-    /\ history[1].unallocated = -10
-ReachedMissingResourceTarget ==
-    /\ Scenario = "missing-resource-target"
-    /\ phase = "done"
-    /\ history[1].reason = "no-eligible-target"
-    /\ history[1].unallocated = -10
-ReachedMissingResource ==
-    /\ Scenario = "missing-resource"
-    /\ phase = "done"
-    /\ history[1].reason = "no-eligible-target"
-    /\ history[1].unallocated = -10
+    /\ history[1].reason = "invalid-source-category"
+    /\ history[1].row_number = InvalidSourceRequest.discount.row_number
 
 ReachedSourceTypes ==
     /\ Scenario = "source-types"
     /\ phase = "done"
     /\ Len(history) = Len(SupportedSourceTypes)
     /\ \A i \in 1..Len(history) :
+          /\ RequestAt(i).discount.lineItemType = SupportedSourceTypes[i]
+          /\ RequestAt(i).discount.amount.scaled_units =
+                 SourceTypeAmount(SupportedSourceTypes[i])
+          /\ SupportedSourceTypes[i] \in DiscountSourceTypes
+          /\ ContainsDiscountSource(RequestAt(i))
+          /\ HasPositiveLinkedUsage(RequestAt(i))
+          /\ history[i] = SourceTypeResult(SupportedSourceTypes[i])
           /\ history[i].status = "allocated"
-          /\ history[i].source_row_number = 180
           /\ history[i].totalDiscount = SourceTypeAmount(SupportedSourceTypes[i])
-          /\ SumAllocations(history[i].allocations,
-                            Len(history[i].allocations))
+          /\ Len(history[i].allocations) = 1
+          /\ history[i].allocations[1].row_number = 201
+          /\ history[i].allocations[1].amount =
+                 SourceTypeAmount(SupportedSourceTypes[i])
+          /\ history[i].unallocated = 0
+          /\ SumAmounts(history[i].allocations, Len(history[i].allocations))
                + history[i].unallocated = history[i].totalDiscount
-ReachedZero ==
-    /\ Scenario = "zero"
-    /\ phase = "done"
-    /\ history[1].status = "allocated"
-    /\ history[1].allocations = <<>>
-    /\ history[1].unallocated = 0
-ReachedExactCapacity ==
-    /\ Scenario = "exact-capacity"
-    /\ phase = "done"
-    /\ history[1].status = "allocated"
-    /\ history[1].allocations = <<Allocation(196, -100)>>
-    /\ history[1].unallocated = 0
-    /\ 100 + history[1].allocations[1].amount = 0
-ReachedInvalidSource ==
-    /\ Scenario = "invalid-source"
-    /\ phase = "done"
-    /\ history[1].status = "error"
-    /\ history[1].reason = "invalid-source-category"
-ReachedConsumerCapacity ==
-    /\ Scenario = "consumer-capacity"
-    /\ phase = "done"
-    /\ Len(history) = 3
-    /\ history[1].allocations = <<Allocation(194, -75)>>
-    /\ history[1].unallocated = 0
-    /\ history[2].allocations = <<Allocation(194, -25)>>
-    /\ history[2].unallocated = -50
-    /\ history[3].status = "unallocated"
-    /\ history[3].allocations = <<>>
-    /\ history[3].unallocated = -20
-    /\ history[3].totalDiscount = -20
-ReachedLinkageEvidence ==
-    /\ Scenario = "linkage-evidence"
-    /\ phase = "done"
-    /\ Len(history) = 3
-    /\ history[1].status = "allocated"
-    /\ history[1].allocations = <<Allocation(202, -10)>>
-    /\ history[1].unallocated = 0
-    /\ history[2].status = "error"
-    /\ history[2].reason = "no-eligible-target"
-    /\ history[2].allocations = <<>>
-    /\ history[2].unallocated = -10
-    /\ history[3].status = "allocated"
-    /\ history[3].allocations = <<Allocation(206, -10)>>
-    /\ history[3].unallocated = 0
-
-Safety ==
-    /\ TypeOK
-    /\ CurrentCallContract
-    /\ HistoryContract
-    /\ AccountingInvariant
-    /\ ConsumerCapacityInvariant
-    /\ LinkageEvidenceInvariant
-    /\ ProvidedRowsScopeNotCompletenessInvariant
-    /\ NoEligibleTargetVisibleInvariant
 
 NotReachedHappy == ~ReachedHappy
 NotReachedFailure == ~ReachedFailure
@@ -745,20 +942,347 @@ NotReachedEdge == ~ReachedEdge
 NotReachedExcess == ~ReachedExcess
 NotReachedEmpty == ~ReachedEmpty
 NotReachedPartial == ~ReachedPartial
+
+ReachedZero ==
+    /\ Scenario = "zero"
+    /\ phase = "done"
+    /\ history = <<ZeroResult>>
+    /\ HasPositiveLinkedUsage(ZeroRequest)
+    /\ history[1].status = "allocated"
+    /\ history[1].allocations = <<>>
+    /\ history[1].unallocated = 0
+    /\ history[1].totalDiscount = 0
+
+LinkageKey(line) ==
+    <<line.normalized.payer_account,
+      line.normalized.usage_account,
+      line.normalized.region,
+      line.normalized.service,
+      line.normalized.usage,
+      line.normalized.period,
+      line.normalized.resource_id>>
+
+LinkageMismatchAt(source, target, index) ==
+    /\ LinkageKey(source)[index] # LinkageKey(target)[index]
+    /\ \A field \in 1..7 :
+          field = index \/ LinkageKey(source)[field] = LinkageKey(target)[field]
+
+LinkageFieldIndex(i) == <<1, 2, 3, 4, 6, 5, 7>>[i]
+
+LinkageMismatchesAreIndependent(requestValue) ==
+    /\ requestValue = LinkageRequest
+    /\ \A i \in 1..7 :
+          /\ requestValue.rows[i].lineItemType \in UsageLineTypes
+          /\ LinkageMismatchAt(requestValue.discount, requestValue.rows[i],
+                               LinkageFieldIndex(i))
+          /\ ~PositiveLinkage(requestValue.discount, requestValue.rows[i])
+
+ReachedLinkageSensitivity ==
+    /\ Scenario = "linkage"
+    /\ phase = "done"
+    /\ history = <<LinkageMismatchResult>>
+    /\ LinkageMismatchesAreIndependent(LinkageRequest)
+    /\ history[1].status = "error"
+    /\ history[1].reason = "no-eligible-target"
+    /\ history[1].allocation.allocations = <<>>
+    /\ history[1].allocation.unallocated_remainder
+         = LinkageRequest.discount.amount.scaled_units
+
+ReachedLinkageUsageMismatch ==
+    /\ Scenario = "linkage"
+    /\ phase = "done"
+    /\ history = <<LinkageMismatchResult>>
+    /\ LinkageMismatchAt(LinkageRequest.discount, LinkageRequest.rows[6], 5)
+    /\ LinkageRequest.rows[6].normalized.resource_id
+         = LinkageRequest.discount.normalized.resource_id
+    /\ history[1].status = "error"
+    /\ history[1].reason = "no-eligible-target"
+    /\ history[1].allocation.allocations = <<>>
+    /\ history[1].allocation.unallocated_remainder
+         = LinkageRequest.discount.amount.scaled_units
+
+ReachedLinkageResourceMismatch ==
+    /\ Scenario = "linkage"
+    /\ phase = "done"
+    /\ history = <<LinkageMismatchResult>>
+    /\ LinkageMismatchAt(LinkageRequest.discount, LinkageRequest.rows[7], 7)
+    /\ LinkageRequest.rows[7].normalized.usage
+         = LinkageRequest.discount.normalized.usage
+    /\ history[1].status = "error"
+    /\ history[1].reason = "no-eligible-target"
+    /\ history[1].allocation.allocations = <<>>
+    /\ history[1].allocation.unallocated_remainder
+         = LinkageRequest.discount.amount.scaled_units
+
+ReachedSigned ==
+    /\ Scenario = "signed"
+    /\ phase = "done"
+    /\ history = <<SignedResult>>
+    /\ history[1].status = "allocated"
+    /\ history[1].totalDiscount = 5
+    /\ history[1].allocations[1].amount = 2
+    /\ history[1].allocations[2].amount = 3
+    /\ history[1].unallocated = 0
+    /\ SumAmounts(history[1].allocations, Len(history[1].allocations))
+         + history[1].unallocated = history[1].totalDiscount
+
+ReachedCurrency ==
+    /\ Scenario = "currency"
+    /\ phase = "done"
+    /\ history = <<CurrencyMismatchError>>
+    /\ history[1].status = "error"
+    /\ history[1].reason = "currency-mismatch"
+
+ReachedMissingSource ==
+    /\ Scenario = "missing-source"
+    /\ phase = "done"
+    /\ history = <<SuccessResult, MissingSourceError(MissingSourceRequest), RecoveryResult>>
+    /\ history[1] = SuccessResult
+    /\ ~ContainsDiscountSource(MissingSourceRequest)
+    /\ history[2].status = "error"
+    /\ history[2].reason = "partial-missing-source"
+    /\ history[2].allocation.source_row_number = MissingSourceRequest.discount.row_number
+    /\ history[2].allocation.allocations = <<>>
+    /\ history[2].allocation.unallocated_remainder
+         = MissingSourceRequest.discount.amount.scaled_units
+    /\ history[2].allocation.unallocated_remainder < 0
+    /\ history[3] = RecoveryResult
+    /\ visible = RecoveryResult
+    /\ consumed = RecoveryResult
+
+InvalidSourceConforms(result, requestValue) ==
+    requestValue.discount.lineItemType \notin DiscountSourceTypes =>
+        /\ result.status = "error"
+        /\ result.reason = "invalid-source-category"
+        /\ result.row_number = requestValue.discount.row_number
+
+InvalidSourceInvariant ==
+    /\ (fresh # NoResult => InvalidSourceConforms(fresh, request))
+    /\ (visible # NoResult => InvalidSourceConforms(visible, request))
+    /\ (consumed # NoResult => InvalidSourceConforms(consumed, request))
+    /\ \A i \in 1..Len(history) :
+          InvalidSourceConforms(history[i], RequestAt(i))
+
+SignedCreditConforms(result, requestValue) ==
+    (requestValue.discount.lineItemType = "Credit"
+        /\ HasPositiveLinkedUsage(requestValue)
+        /\ Len(requestValue.rows) = requestValue.expected_row_count
+        /\ UniqueRows(requestValue)
+        /\ ContainsDiscountSource(requestValue)
+        /\ ~HasCurrencyMismatch(requestValue)) =>
+        /\ result.status = "allocated"
+        /\ result.totalDiscount > 0
+        /\ SumAmounts(result.allocations, Len(result.allocations))
+             + result.unallocated = result.totalDiscount
+        /\ result.unallocated >= 0
+        /\ \A i \in 1..Len(result.allocations) :
+              result.allocations[i].amount > 0
+
+LinkageSensitivityConforms(result, requestValue) ==
+    (Scenario = "linkage" /\ requestValue = LinkageRequest) =>
+        /\ LinkageMismatchesAreIndependent(requestValue)
+        /\ result.status = "error"
+        /\ result.reason = "no-eligible-target"
+        /\ result.allocation.allocations = <<>>
+        /\ result.allocation.unallocated_remainder
+             = requestValue.discount.amount.scaled_units
+
+LinkageSensitivityInvariant ==
+    /\ (fresh # NoResult => LinkageSensitivityConforms(fresh, request))
+    /\ (visible # NoResult => LinkageSensitivityConforms(visible, request))
+    /\ (consumed # NoResult => LinkageSensitivityConforms(consumed, request))
+    /\ \A i \in 1..Len(history) :
+          LinkageSensitivityConforms(history[i], RequestAt(i))
+
+LinkageUsageMismatchConforms(result, requestValue) ==
+    (Scenario = "linkage" /\ requestValue = LinkageRequest) =>
+        /\ LinkageMismatchAt(requestValue.discount, requestValue.rows[6], 5)
+        /\ requestValue.rows[6].normalized.resource_id
+             = requestValue.discount.normalized.resource_id
+        /\ result.status = "error"
+        /\ result.reason = "no-eligible-target"
+        /\ result.allocation.allocations = <<>>
+        /\ result.allocation.unallocated_remainder
+             = requestValue.discount.amount.scaled_units
+
+LinkageUsageMismatchInvariant ==
+    /\ (fresh # NoResult => LinkageUsageMismatchConforms(fresh, request))
+    /\ (visible # NoResult => LinkageUsageMismatchConforms(visible, request))
+    /\ (consumed # NoResult => LinkageUsageMismatchConforms(consumed, request))
+    /\ \A i \in 1..Len(history) :
+          LinkageUsageMismatchConforms(history[i], RequestAt(i))
+
+LinkageResourceMismatchConforms(result, requestValue) ==
+    (Scenario = "linkage" /\ requestValue = LinkageRequest) =>
+        /\ LinkageMismatchAt(requestValue.discount, requestValue.rows[7], 7)
+        /\ requestValue.rows[7].normalized.usage
+             = requestValue.discount.normalized.usage
+        /\ result.status = "error"
+        /\ result.reason = "no-eligible-target"
+        /\ result.allocation.allocations = <<>>
+        /\ result.allocation.unallocated_remainder
+             = requestValue.discount.amount.scaled_units
+
+LinkageResourceMismatchInvariant ==
+    /\ (fresh # NoResult => LinkageResourceMismatchConforms(fresh, request))
+    /\ (visible # NoResult => LinkageResourceMismatchConforms(visible, request))
+    /\ (consumed # NoResult => LinkageResourceMismatchConforms(consumed, request))
+    /\ \A i \in 1..Len(history) :
+          LinkageResourceMismatchConforms(history[i], RequestAt(i))
+
+ZeroDiscountConforms(result, requestValue) ==
+    (Scenario = "zero" /\ requestValue = ZeroRequest) =>
+        /\ HasPositiveLinkedUsage(requestValue)
+        /\ ContainsDiscountSource(requestValue)
+        /\ Len(requestValue.rows) = requestValue.expected_row_count
+        /\ UniqueRows(requestValue)
+        /\ ~HasCurrencyMismatch(requestValue)
+        /\ result.status = "allocated"
+        /\ result.allocations = <<>>
+        /\ result.unallocated = 0
+        /\ result.totalDiscount = 0
+
+ZeroDiscountInvariant ==
+    /\ (fresh # NoResult => ZeroDiscountConforms(fresh, request))
+    /\ (visible # NoResult => ZeroDiscountConforms(visible, request))
+    /\ (consumed # NoResult => ZeroDiscountConforms(consumed, request))
+    /\ \A i \in 1..Len(history) :
+          ZeroDiscountConforms(history[i], RequestAt(i))
+
+AllocationsInRowOrder(result) ==
+    \A i, j \in 1..Len(result.allocations) :
+        i < j => result.allocations[i].row_number < result.allocations[j].row_number
+
+RowOrderConforms(result, requestValue) ==
+    (Scenario = "edge" /\ requestValue = EdgeRequest) =>
+        /\ AllocationsInRowOrder(result)
+        /\ Len(result.allocations) = 2
+        /\ result.allocations[1].row_number = 41
+        /\ result.allocations[1].amount = -2
+        /\ result.allocations[2].row_number = 42
+        /\ result.allocations[2].amount = -2
+        /\ result.unallocated = 0
+        /\ result.totalDiscount = -4
+
+
+ExcessDiscountConforms(result, requestValue) ==
+    (Scenario = "excess" /\ requestValue = ExcessRequest) =>
+        /\ requestValue.discount.amount.scaled_units = -15
+        /\ requestValue.rows[1].amount.scaled_units = 10
+        /\ result.status = "allocated"
+        /\ result.totalDiscount = -15
+        /\ result.allocations =
+              <<Allocation(131, -10, <<"payer-A", "usage-A", "us-east-1",
+                                          "AmazonEC2", "BoxUsage:m5.large", "2026-10",
+                                          "i-0123", "USD">>)>>
+        /\ result.unallocated = -5
+        /\ SumAmounts(result.allocations, Len(result.allocations))
+              + result.unallocated = result.totalDiscount
+
+ExcessDiscountInvariant ==
+    /\ (fresh # NoResult => ExcessDiscountConforms(fresh, request))
+    /\ (visible # NoResult => ExcessDiscountConforms(visible, request))
+    /\ (consumed # NoResult => ExcessDiscountConforms(consumed, request))
+    /\ \A i \in 1..Len(history) :
+          ExcessDiscountConforms(history[i], RequestAt(i))
+
+RowOrderInvariant ==
+    /\ (fresh # NoResult => RowOrderConforms(fresh, request))
+    /\ (visible # NoResult => RowOrderConforms(visible, request))
+    /\ (consumed # NoResult => RowOrderConforms(consumed, request))
+    /\ \A i \in 1..Len(history) :
+          RowOrderConforms(history[i], RequestAt(i))
+
+SignedCreditInvariant ==
+    /\ (fresh # NoResult => SignedCreditConforms(fresh, request))
+    /\ (visible # NoResult => SignedCreditConforms(visible, request))
+    /\ (consumed # NoResult => SignedCreditConforms(consumed, request))
+    /\ \A i \in 1..Len(history) :
+          SignedCreditConforms(history[i], RequestAt(i))
+
+CurrencyMismatchConforms(result, requestValue) ==
+    (HasCurrencyMismatch(requestValue)
+        /\ ContainsDiscountSource(requestValue)
+        /\ Len(requestValue.rows) = requestValue.expected_row_count
+        /\ UniqueRows(requestValue)) =>
+        /\ result.status = "error"
+        /\ result.reason = "currency-mismatch"
+
+CurrencyMismatchInvariant ==
+    /\ (fresh # NoResult => CurrencyMismatchConforms(fresh, request))
+    /\ (visible # NoResult => CurrencyMismatchConforms(visible, request))
+    /\ (consumed # NoResult => CurrencyMismatchConforms(consumed, request))
+    /\ \A i \in 1..Len(history) :
+          CurrencyMismatchConforms(history[i], RequestAt(i))
+
+CompleteEvidenceConforms(result, requestValue) ==
+    /\ (result.status \in {"allocated", "unallocated"} =>
+          ContainsDiscountSource(requestValue))
+    /\ (requestValue.evidence.mode # "partial-rows"
+        /\ ~ManifestEvidenceValid(requestValue) =>
+          result = ManifestMismatchError(requestValue))
+    /\ ((Len(requestValue.rows) = requestValue.expected_row_count)
+        /\ UniqueRows(requestValue)
+        /\ ~ContainsDiscountSource(requestValue) =>
+          /\ result.status = "error"
+          /\ result.reason = "partial-missing-source")
+    /\ (result.status \in {"allocated", "unallocated"} =>
+          CompleteValidEvidence(requestValue))
+
+ManifestMismatchConforms(result, requestValue) ==
+    (requestValue.evidence.mode # "partial-rows"
+        /\ ~ManifestEvidenceValid(requestValue)) =>
+        /\ result = ManifestMismatchError(requestValue)
+        /\ result.status = "error"
+        /\ result.reason \in {"manifest-row-count-mismatch",
+                              "manifest-content-mismatch"}
+
+ManifestMismatchInvariant ==
+    /\ (fresh # NoResult => ManifestMismatchConforms(fresh, request))
+    /\ (visible # NoResult => ManifestMismatchConforms(visible, request))
+    /\ (consumed # NoResult => ManifestMismatchConforms(consumed, request))
+    /\ \A i \in 1..Len(history) :
+          ManifestMismatchConforms(history[i], RequestAt(i))
+
+CompleteEvidenceInvariant ==
+    /\ (fresh # NoResult => CompleteEvidenceConforms(fresh, request))
+    /\ (visible # NoResult => CompleteEvidenceConforms(visible, request))
+    /\ (consumed # NoResult => CompleteEvidenceConforms(consumed, request))
+    /\ \A i \in 1..Len(history) :
+          CompleteEvidenceConforms(history[i], RequestAt(i))
+
 NotReachedDuplicate == ~ReachedDuplicate
+Safety ==
+    /\ TypeOK
+    /\ ZeroDiscountInvariant
+    /\ NoEligibleTargetTypedErrorInvariant
+    /\ NoEligibleTargetPayloadInvariant
+    /\ LinkageSensitivityInvariant
+    /\ LinkageUsageMismatchInvariant
+    /\ LinkageResourceMismatchInvariant
+    /\ ExcessDiscountInvariant
+    /\ RowOrderInvariant
+    /\ CurrentCallContract
+    /\ HistoryContract
+    /\ FailureIsolation
+    /\ (fresh # NoResult => ResultConforms(fresh, request))
+    /\ (visible # NoResult => ResultConforms(visible, request))
+    /\ (consumed # NoResult => ResultConforms(consumed, request))
+    /\ \A i \in 1..Len(history) : ResultConforms(history[i], RequestAt(i))
+    /\ SignedCreditInvariant
+    /\ CurrencyMismatchInvariant
+    /\ CompleteEvidenceInvariant
+    /\ ManifestMismatchInvariant
+    /\ PartialEvidencePayloadInvariant
+    /\ InvalidSourceInvariant
+
 NotReachedSigned == ~ReachedSigned
 NotReachedCurrency == ~ReachedCurrency
 NotReachedMissingSource == ~ReachedMissingSource
-NotReachedLinkage == ~ReachedLinkage
-NotReachedLinkageUsage == ~ReachedLinkageUsage
-NotReachedLinkageResource == ~ReachedLinkageResource
-NotReachedMissingResource == ~ReachedMissingResource
-NotReachedMissingResourceSource == ~ReachedMissingResourceSource
-NotReachedMissingResourceTarget == ~ReachedMissingResourceTarget
+NotReachedInvalidSource == ~ReachedInvalidSource
 NotReachedSourceTypes == ~ReachedSourceTypes
 NotReachedZero == ~ReachedZero
-NotReachedInvalidSource == ~ReachedInvalidSource
-NotReachedConsumerCapacity == ~ReachedConsumerCapacity
-NotReachedLinkageEvidence == ~ReachedLinkageEvidence
-NotReachedExactCapacity == ~ReachedExactCapacity
+NotReachedLinkageSensitivity == ~ReachedLinkageSensitivity
+NotReachedLinkageUsageMismatch == ~ReachedLinkageUsageMismatch
+NotReachedLinkageResourceMismatch == ~ReachedLinkageResourceMismatch
 ====
