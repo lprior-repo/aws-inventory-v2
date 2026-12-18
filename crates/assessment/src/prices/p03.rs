@@ -53,7 +53,6 @@ impl<'a> TieredCharge<'a> {
 #[non_exhaustive]
 pub struct TieredPrice<'a> {
     source: &'a PriceIndex,
-    unit: Unit,
     total: Money,
     charges: Vec<TieredCharge<'a>>,
 }
@@ -61,7 +60,6 @@ pub struct TieredPrice<'a> {
 impl PartialEq for TieredPrice<'_> {
     fn eq(&self, other: &Self) -> bool {
         std::ptr::eq(self.source, other.source)
-            && self.unit == other.unit
             && self.total == other.total
             && self.charges == other.charges
     }
@@ -72,10 +70,6 @@ impl Eq for TieredPrice<'_> {}
 impl<'a> TieredPrice<'a> {
     pub const fn source(&self) -> &'a PriceIndex {
         self.source
-    }
-
-    pub const fn unit(&self) -> Unit {
-        self.unit
     }
 
     pub const fn total(&self) -> Money {
@@ -98,8 +92,6 @@ pub enum TieredPriceError {
     MixedSources,
     #[error("resolved rates do not belong to the same SKU offer")]
     MixedOffers,
-    #[error("resolved rates have different normalized tier identities")]
-    MixedRateIdentities,
     #[error("resolved rates use different offer term types")]
     MixedTermTypes,
     #[error("resolved rates have different term attributes or applicability")]
@@ -136,7 +128,7 @@ pub fn price_tiered_usage<'a>(
     let (source, currency, tiers) = collect_tiers(rates, quantity.unit())?;
     validate_tier_sequence(&tiers)?;
     let (total, charges) = calculate_tiers(&tiers, quantity, currency.currency())?;
-    Ok(TieredPrice { source, unit: quantity.unit(), total, charges })
+    Ok(TieredPrice { source, total, charges })
 }
 
 fn collect_tiers<'a>(
@@ -240,13 +232,12 @@ fn collect_tier<'a>(
         return Err(TieredPriceError::UnitMismatch);
     }
     let begin = tier_bound(rate.begin_range())?;
-    let (finite_end, end_limit) = if rate.end_range() == "Inf" {
-        (false, 0)
+    let end = if rate.end_range() == "Inf" {
+        None
     } else {
-        (true, tier_bound(rate.end_range())?)
+        Some(tier_bound(rate.end_range())?)
     };
-    let end = if finite_end { Some(end_limit) } else { None };
-    if !decision::tier_bounds_valid(begin, finite_end, end_limit) {
+    if !decision::tier_bounds_valid(begin, end) {
         return Err(TieredPriceError::InvalidTierRange);
     }
     Ok(Tier { resolved, begin, end })
@@ -269,9 +260,6 @@ fn validate_rate_identity(
     }
     if !std::ptr::eq(first.offer(), resolved.offer()) {
         return Err(TieredPriceError::MixedOffers);
-    }
-    if rate.tier_identity() != first_rate.tier_identity() {
-        return Err(TieredPriceError::MixedRateIdentities);
     }
     if rate.term_type() != first_rate.term_type() {
         return Err(TieredPriceError::MixedTermTypes);
@@ -299,13 +287,7 @@ fn calculate_tiers<'a>(
         .try_reserve_exact(tiers.len())
         .map_err(|_| TieredPriceError::AllocationFailed)?;
     for tier in tiers {
-        let (finite_end, end_limit) = match tier.end {
-            Some(limit) => (true, limit),
-            None => (false, 0),
-        };
-        let charge_units = decision::tier_quantity(
-            total_quantity, tier.begin, finite_end, end_limit,
-        )
+        let charge_units = decision::tier_quantity(total_quantity, tier.begin, tier.end)
             .ok_or(TieredPriceError::InvalidTierRange)?;
         charged_quantity = decision::checked_total(charged_quantity, charge_units)
             .ok_or(TieredPriceError::InvalidTierRange)?;
@@ -375,9 +357,7 @@ fn indexed_unit(unit: &str) -> Option<Unit> {
         "Inference" => Some(Unit::InferenceUnits),
         "DatabaseThroughput" => Some(Unit::DatabaseThroughputUnits),
         "IOPS" => Some(Unit::IOPS),
-        "IOPS-Mo" => Some(Unit::MonthlyIOPS),
         "Throughput" => Some(Unit::Throughput),
-        "MBps-Mo" => Some(Unit::MonthlyThroughput),
         "Bytes" => Some(Unit::Bytes),
         _ => None,
     }

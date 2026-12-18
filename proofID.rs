@@ -1,125 +1,84 @@
 #![forbid(unsafe_code)]
+#![cfg_attr(inventory_verus, feature(proc_macro_hygiene))]
+
+#[path = "crates/assessment/src/prices/p08/decision.rs"]
+mod p08_decision;
+
 #[cfg(inventory_verus)]
 use vstd::prelude::*;
 
 #[cfg(inventory_verus)]
-#[path = "crates/assessment/src/evidence/e06/decision.rs"]
-mod e06_decision;
-#[cfg(inventory_verus)]
-#[path = "crates/assessment/src/evidence_types.rs"]
-mod evidence_types;
-
-#[cfg(inventory_verus)]
 verus! {
-    fn exercise_unknown_check<'a>(
-        fact: &'a u8,
-        check: evidence_types::RuleCheck,
-        eligibility: evidence_types::ResourceEligibility,
-    ) -> (result: e06_decision::ClassifiedFact<'a, u8, u8>)
-        ensures
-            result.fact == fact,
-            e06_decision::disposition_class(result.disposition)
-                == e06_decision::FactClass::UnknownSkip,
+    fn capacity_dimensions_do_not_alias_requests() {
+        let concurrency = p08_decision::indexed_unit_spec("Concurrency");
+        let cache = p08_decision::indexed_unit_spec("Cache");
+        let inference = p08_decision::indexed_unit_spec("Inference");
+        let database = p08_decision::indexed_unit_spec("DatabaseThroughput");
+        let requests = p08_decision::indexed_unit_spec("Requests");
+        let unknown = p08_decision::indexed_unit_spec("Quantum");
+        let concurrency_dimension = p08_decision::capacity_dimension_spec(concurrency);
+        let cache_dimension = p08_decision::capacity_dimension_spec(cache);
+        let inference_dimension = p08_decision::capacity_dimension_spec(inference);
+        let database_dimension = p08_decision::capacity_dimension_spec(database);
+        let request_dimension = p08_decision::capacity_dimension_spec(requests);
+        let unknown_dimension = p08_decision::capacity_dimension_spec(unknown);
+        assert(concurrency_dimension == Some(p08_decision::CapacityDimension::Concurrency));
+        assert(cache_dimension == Some(p08_decision::CapacityDimension::Cache));
+        assert(inference_dimension == Some(p08_decision::CapacityDimension::Inference));
+        assert(database_dimension == Some(p08_decision::CapacityDimension::DatabaseThroughput));
+        assert(request_dimension == None);
+        assert(unknown_dimension == None);
+    }
+
+    fn capacity_factor_one_hour_doubles_exactly(units: i128)
+        requires 0 <= units && units <= i128::MAX / 7_200,
     {
-        let result = e06_decision::classify_fact(
-            fact,
-            e06_decision::CheckInput {
-                check,
-                eligibility,
-                status: evidence_types::FindingStatus::Unknown,
-            },
-            e06_decision::SkipReasons {
-                held: 1u8,
-                suppressed: 2u8,
-                unknown: 3u8,
-            },
-        );
-        proof {
-            verify_unknown_spec_classifies_as_typed_skip(check, eligibility);
-            assert(e06_decision::disposition_class(result.disposition)
-                == e06_decision::FactClass::UnknownSkip);
-        }
-        result
+        let one = p08_decision::capacity_quantity_spec(units, 3_600, 1, 1);
+        let two = p08_decision::capacity_quantity_spec(units * 2, 3_600, 1, 1);
+        assert(one == Ok(units));
+        assert(two == Ok(units * 2));
     }
 
-    struct SharedFactChecks<'a> {
-        any_selected: e06_decision::ClassifiedFact<'a, u8, u8>,
-        selected_eligible: e06_decision::ClassifiedFact<'a, u8, u8>,
-    }
-
-    fn exercise_production_shared_fact<'a>(
-        fact: &'a u8,
-    ) -> (result: SharedFactChecks<'a>)
-        ensures
-            result.any_selected.fact == fact,
-            result.selected_eligible.fact == fact,
-            e06_decision::disposition_class(result.any_selected.disposition)
-                == e06_decision::FactClass::Finding,
-            e06_decision::disposition_class(result.selected_eligible.disposition)
-                == e06_decision::FactClass::Finding,
+    fn capacity_rejects_nonpositive_conversion_factors(units: i128)
+        requires units >= 0,
     {
-        let any_selected = e06_decision::classify_fact(
-            fact,
-            e06_decision::CheckInput {
-                check: evidence_types::RuleCheck::AnySelected,
-                eligibility: evidence_types::ResourceEligibility::Eligible,
-                status: evidence_types::FindingStatus::SelectedEligible,
-            },
-            e06_decision::SkipReasons {
-                held: 1u8,
-                suppressed: 2u8,
-                unknown: 3u8,
-            },
-        );
-        let selected_eligible = e06_decision::classify_fact(
-            fact,
-            e06_decision::CheckInput {
-                check: evidence_types::RuleCheck::SelectedEligible,
-                eligibility: evidence_types::ResourceEligibility::Eligible,
-                status: evidence_types::FindingStatus::SelectedEligible,
-            },
-            e06_decision::SkipReasons {
-                held: 1u8,
-                suppressed: 2u8,
-                unknown: 3u8,
-            },
-        );
-        SharedFactChecks {
-            any_selected,
-            selected_eligible,
-        }
+        let zero_numerator = p08_decision::capacity_quantity_spec(units, 3_600, 0, 1);
+        let zero_denominator = p08_decision::capacity_quantity_spec(units, 3_600, 1, 0);
+        assert(zero_numerator == Err(p08_decision::ConversionError::InvalidFactor));
+        assert(zero_denominator == Err(p08_decision::ConversionError::InvalidFactor));
     }
 
-    proof fn verify_unknown_spec_classifies_as_typed_skip(
-        check: evidence_types::RuleCheck,
-        eligibility: evidence_types::ResourceEligibility,
-    )
-        ensures
-            e06_decision::classify_spec(check, eligibility, evidence_types::FindingStatus::Unknown)
-                == e06_decision::FactClass::UnknownSkip,
+    fn capacity_exact_fractional_time_conserves(units: i128)
+        requires 0 <= units && units <= i128::MAX / 3_600,
     {
-        assert(!e06_decision::check_matches_spec(
-            check,
-            eligibility,
-            evidence_types::FindingStatus::Unknown,
-        ));
-        assert(e06_decision::classify_spec(
-            check,
-            eligibility,
-            evidence_types::FindingStatus::Unknown,
-        ) == e06_decision::FactClass::UnknownSkip);
+        let half_hour = p08_decision::capacity_quantity_spec(units, 1_800, 2, 1);
+        let full_hour = p08_decision::capacity_quantity_spec(units, 3_600, 1, 1);
+        assert(half_hour == Ok(units));
+        assert(full_hour == Ok(units));
     }
 
-    fn main() {
-        let fact = 7u8;
-        let shared = exercise_production_shared_fact(&fact);
-        assert(shared.any_selected.fact == &fact);
-        assert(shared.selected_eligible.fact == &fact);
-        let unknown = exercise_unknown_check(
-            &fact,
-            evidence_types::RuleCheck::AnySelected,
-            evidence_types::ResourceEligibility::Eligible,
-        );
-        assert(unknown.fact == &fact);
+    fn capacity_exact_one_second_boundary_is_preserved() {
+        let quantity = p08_decision::capacity_quantity_spec(10_000_000_000, 1, 3_600, 1);
+        assert(quantity == Ok(10_000_000_000));
+    }
+
+    fn capacity_rejects_inexact_thresholds() {
+        let small = p08_decision::capacity_quantity_spec(1, 1, 1, 1);
+        let boundary = p08_decision::capacity_quantity_spec(10_000_000_000, 1, 1, 1);
+        assert(small == Err(p08_decision::ConversionError::Inexact));
+        assert(boundary == Err(p08_decision::ConversionError::Inexact));
+    }
+
+    fn capacity_half_hour_with_double_conversion_is_exact() {
+        let quantity = p08_decision::capacity_quantity_spec(10_000_000_000, 1_800, 2, 1);
+        assert(quantity == Ok(10_000_000_000));
+    }
+
+    fn executable_conversion_matches_spec(units: i128)
+        requires 0 <= units && units <= i128::MAX / 3_600,
+    {
+        let actual = p08_decision::capacity_quantity(units, 3_600, 1, 1);
+        assert(actual == p08_decision::capacity_quantity_spec(units, 3_600, 1, 1));
     }
 }
+

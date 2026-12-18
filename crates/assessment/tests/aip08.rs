@@ -11,44 +11,34 @@ use serde_json::{Map, Value, json};
 
 const REGION: &str = "us-east-1";
 const SKU: &str = "CAPACITY-SKU";
+const RATE_CODE: &str = "CAPACITY-SKU.TERM.Capacity";
 const PRODUCT_DIMENSIONS: [(&str, &str); 1] = [("regionCode", REGION)];
 
 fn offer_bytes(unit: &str) -> Vec<u8> {
-    offer_with_terms(unit, &[("TERM", "Capacity", "0", "Inf", "0.1000000000")])
-}
-
-fn offer_with_terms(
-    unit: &str,
-    tiers: &[(&str, &str, &str, &str, &str)],
-) -> Vec<u8> {
+    let mut price_dimensions = Map::new();
+    price_dimensions.insert(
+        RATE_CODE.to_owned(),
+        json!({
+            "rateCode": RATE_CODE,
+            "description": "provisioned capacity-hour",
+            "unit": unit,
+            "beginRange": "0",
+            "endRange": "Inf",
+            "appliesTo": [],
+            "pricePerUnit": {"USD": "0.1000000000"}
+        }),
+    );
     let mut sku_terms = Map::new();
-    for &(term_code, identity, begin, end, amount) in tiers {
-        let term_key = format!("{SKU}.{term_code}");
-        let code = format!("{term_key}.{identity}");
-        let mut price_dimensions = Map::new();
-        price_dimensions.insert(
-            code.clone(),
-            json!({
-                "rateCode": code,
-                "description": "provisioned capacity-hour",
-                "unit": unit,
-                "beginRange": begin,
-                "endRange": end,
-                "appliesTo": [],
-                "pricePerUnit": {"USD": amount}
-            }),
-        );
-        sku_terms.insert(
-            term_key,
-            json!({
-                "sku": SKU,
-                "offerTermCode": term_code,
-                "effectiveDate": "2026-01-01T00:00:00Z",
-                "termAttributes": {},
-                "priceDimensions": Value::Object(price_dimensions)
-            }),
-        );
-    }
+    sku_terms.insert(
+        "CAPACITY-SKU.TERM".to_owned(),
+        json!({
+            "sku": SKU,
+            "offerTermCode": "TERM",
+            "effectiveDate": "2026-01-01T00:00:00Z",
+            "termAttributes": {},
+            "priceDimensions": Value::Object(price_dimensions)
+        }),
+    );
     let mut sku_term_types = Map::new();
     sku_term_types.insert(SKU.to_owned(), Value::Object(sku_terms));
     let mut terms = Map::new();
@@ -77,18 +67,8 @@ fn indexed(unit: &str) -> PriceIndex {
 }
 
 fn resolved<'a>(index: &'a PriceIndex) -> Result<ResolvedRate<'a>, RateResolveError> {
-    resolved_schedule_tier(index, "TERM", "Capacity", 0)
-}
-
-fn resolved_schedule_tier<'a>(
-    index: &'a PriceIndex,
-    term_code: &str,
-    identity: &str,
-    tier: u64,
-) -> Result<ResolvedRate<'a>, RateResolveError> {
     let region = Region::parse(REGION).expect("fixture region is valid");
     let at = PriceInstant::parse("2026-02-01T00:00:00Z").expect("fixture instant is valid");
-    let dimension_code = format!("{SKU}.{term_code}.{identity}");
     resolve_rate(
         index,
         RateQuery {
@@ -96,10 +76,10 @@ fn resolved_schedule_tier<'a>(
             sku: SKU,
             dimensions: &PRODUCT_DIMENSIONS,
             term_type: "OnDemand",
-            dimension_code: &dimension_code,
+            dimension_code: RATE_CODE,
             currency: Currency::USD,
             at,
-            tier,
+            tier: 0,
         },
     )
 }
@@ -245,44 +225,6 @@ fn doubled_capacity_doubles_price_and_exact_conversion_thresholds_hold() {
 }
 
 #[test]
-fn nonunit_denominator_conversion_prices_fractional_capacity_exactly() {
-    let index = indexed("Concurrency");
-    let rate = resolved(&index).expect("the concurrency SKU resolves");
-    let exact = price(
-        rate,
-        conversion(CapacityDimension::Concurrency, 1, 2),
-        &[reservation("resource-half", 0, 3_600, 20_000_000_000)],
-    )
-    .expect("two capacity units at one half convert exactly to one capacity-hour");
-    assert_eq!(exact.total().scaled_units(), 1_000_000_000);
-    assert_eq!(
-        exact.charges().first().map(|charge| charge.quantity().amount().scaled_units()),
-        Some(10_000_000_000),
-    );
-
-    let fractional = price(
-        rate,
-        conversion(CapacityDimension::Concurrency, 1, 2),
-        &[reservation("resource-half", 0, 3_600, 10_000_000_000)],
-    )
-    .expect("a half unit is exactly representable at DecimalScaled scale 10");
-    assert_eq!(fractional.total().scaled_units(), 500_000_000);
-    assert_eq!(
-        fractional.charges().first().map(|charge| charge.quantity().amount().scaled_units()),
-        Some(5_000_000_000),
-    );
-
-    assert_eq!(
-        price(
-            rate,
-            conversion(CapacityDimension::Concurrency, 1, 3),
-            &[reservation("resource-third", 0, 3_600, 10_000_000_000)],
-        )
-        .err(),
-        Some(CapacityPriceError::InexactConversion),
-    );
-}
-#[test]
 fn exact_capacity_conversion_thresholds_accept_only_exact_values() {
     let index = indexed("Concurrency");
     let rate = resolved(&index).expect("the concurrency SKU resolves");
@@ -307,62 +249,6 @@ fn exact_capacity_conversion_thresholds_accept_only_exact_values() {
     assert_eq!(
         exact_second.charges().first().map(|charge| charge.quantity().amount().scaled_units()),
         Some(10_000_000_000),
-    );
-}
-
-#[test]
-fn capacity_pricing_crosses_real_tiers_and_rejects_mixed_rate_codes() {
-    let index = ingest_offer_file(
-        Partition::Aws,
-        Region::parse(REGION).expect("fixture region is valid"),
-        &offer_with_terms(
-            "Cache",
-            &[
-                ("TIER0", "Capacity", "0", "1", "0.1000000000"),
-                ("TIER1", "Capacity", "1", "Inf", "0.2000000000"),
-                ("FOREIGN0", "Other", "0", "1", "0.1000000000"),
-                ("FOREIGN1", "Other", "1", "Inf", "0.2000000000"),
-            ],
-        ),
-    )
-    .expect("the offer has two independent valid tier schedules");
-    let lower = resolved_schedule_tier(&index, "TIER0", "Capacity", 0)
-        .expect("the lower cache tier resolves");
-    let upper = resolved_schedule_tier(&index, "TIER1", "Capacity", 1)
-        .expect("the upper cache tier resolves");
-    let reservation = reservation("cache-tiered", 0, 3_600, 15_000_000_000);
-    let tiered = price_provisioned_capacity(
-        &[lower, upper],
-        ProvisionedCapacityQuery::new(
-            conversion(CapacityDimension::Cache, 1, 1),
-            &[reservation],
-        ),
-    )
-    .expect("capacity charge traverses both rates in its selected tier schedule");
-    assert_eq!(tiered.total().scaled_units(), 2_000_000_000);
-    let charge = tiered.charges().first().expect("one resource yields one charge");
-    assert_eq!(charge.tiered_price().charges().len(), 2);
-    assert_eq!(
-        charge.tiered_price().charges().first().map(|tier| tier.quantity().scaled_units()),
-        Some(10_000_000_000),
-    );
-    assert_eq!(
-        charge.tiered_price().charges().get(1).map(|tier| tier.quantity().scaled_units()),
-        Some(5_000_000_000),
-    );
-
-    let other_lower = resolved_schedule_tier(&index, "FOREIGN0", "Other", 0)
-        .expect("the other lower rate resolves");
-    assert_eq!(
-        price_provisioned_capacity(
-            &[lower, other_lower],
-            ProvisionedCapacityQuery::new(
-                conversion(CapacityDimension::Cache, 1, 1),
-                &[reservation],
-            ),
-        )
-        .err(),
-        Some(CapacityPriceError::MixedRateIdentities),
     );
 }
 

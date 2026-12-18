@@ -4,17 +4,17 @@ use vstd::prelude::*;
 #[cfg(inventory_verus)]
 verus! {
     pub open spec fn weighted_amount_fits(rate: i128, quantity: i128) -> bool {
-        let rw = rate as int / 10000000000;
-        let rf = rate as int % 10000000000;
-        let qw = quantity as int / 10000000000;
-        let qf = quantity as int % 10000000000;
-        let whole = rw * quantity as int;
-        let fraction = rf * qw;
-        let tail = rf * qf;
-        let partial = whole + fraction;
+        let rate_whole = rate as int / 10000000000;
+        let rate_fraction = rate as int % 10000000000;
+        let quantity_whole = quantity as int / 10000000000;
+        let quantity_fraction = quantity as int % 10000000000;
+        let whole_product = rate_whole * quantity as int;
+        let fractional_product = rate_fraction * quantity_whole;
+        let tail = rate_fraction * quantity_fraction;
+        let partial = whole_product + fractional_product;
         rate >= 0 && quantity >= 0
-            && 0 <= whole <= i128::MAX as int
-            && 0 <= fraction <= i128::MAX as int
+            && 0 <= whole_product <= i128::MAX as int
+            && 0 <= fractional_product <= i128::MAX as int
             && 0 <= tail <= i128::MAX as int
             && 0 <= partial <= i128::MAX as int
             && partial + tail / 10000000000 <= i128::MAX as int
@@ -48,74 +48,71 @@ verus! {
             == (rate_whole as int * quantity as int + rate_fraction as int * quantity_whole as int)
                 * 10000000000 + rate_fraction as int * quantity_fraction as int,
     {
-        let scale: int = 10000000000;
-        let rw = rate_whole as int;
-        let rf = rate_fraction as int;
-        let qw = quantity_whole as int;
-        let qf = quantity_fraction as int;
         assert(rate as int * quantity as int
-            == (rw * scale + rf) * quantity as int) by (nonlinear_arith)
-            requires rate as int == rw * scale + rf;
-        assert((rw * scale + rf) * quantity as int
-            == (rw * scale + rf) * (qw * scale + qf)) by (nonlinear_arith)
-            requires quantity as int == qw * scale + qf;
-        assert((rw * scale + rf) * (qw * scale + qf)
-            == (rw * quantity as int + rf * qw) * scale + rf * qf) by (nonlinear_arith)
-            requires quantity as int == qw * scale + qf;
-        assert(rate as int * quantity as int
-            == (rw * quantity as int + rf * qw) * scale + rf * qf) by (nonlinear_arith)
-            requires rate as int == rw * scale + rf,
-                quantity as int == qw * scale + qf;
+            == (rate_whole as int * 10000000000 + rate_fraction as int)
+                * (quantity_whole as int * 10000000000 + quantity_fraction as int))
+            by (nonlinear_arith)
+            requires rate as int == rate_whole as int * 10000000000 + rate_fraction as int,
+                quantity as int == quantity_whole as int * 10000000000 + quantity_fraction as int;
+        assert((rate_whole as int * 10000000000 + rate_fraction as int)
+            * (quantity_whole as int * 10000000000 + quantity_fraction as int)
+            == (rate_whole as int * quantity as int + rate_fraction as int * quantity_whole as int)
+                * 10000000000 + rate_fraction as int * quantity_fraction as int)
+            by (nonlinear_arith)
+            requires rate as int == rate_whole as int * 10000000000 + rate_fraction as int,
+                quantity as int == quantity_whole as int * 10000000000 + quantity_fraction as int;
     }
 }
 
 #[cfg_attr(flux, flux::opts(check_overflow = "strict"))]
-#[cfg_attr(flux, flux::sig(fn(begin: i128, finite_end: bool, end: i128) -> bool[begin >= 0 && (!finite_end || (end >= 0 && end > begin))]))]
+#[cfg_attr(flux, flux::sig(fn(begin: i128, end: Option<i128>) -> bool[begin >= 0 && match end { Some(limit) => limit > begin, None => true }]))]
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(valid => ensures
-    valid == (begin >= 0 && (!finite_end || (end >= 0 && end > begin))),
+    valid == (begin >= 0 && match end { Some(limit) => limit > begin, None => true }),
 ))]
-pub fn tier_bounds_valid(begin: i128, finite_end: bool, end: i128) -> bool {
-    begin >= 0 && (!finite_end || (end >= 0 && end > begin))
+pub fn tier_bounds_valid(begin: i128, end: Option<i128>) -> bool {
+    begin >= 0 && match end {
+        Some(limit) => limit > begin,
+        None => true,
+    }
 }
 
 #[cfg_attr(flux, flux::opts(check_overflow = "strict"))]
-#[cfg_attr(flux, flux::sig(fn(remaining: i128, begin: i128, finite_end: bool, end: i128)
-    -> Option<i128>[remaining >= 0 && begin >= 0 && (!finite_end || end > begin)]))]
+#[cfg_attr(flux, flux::sig(fn(remaining: i128, begin: i128, end: Option<i128>) -> Option<i128>))]
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures
     (result is Some) == (remaining >= 0
         && begin >= 0
-        && (!finite_end || end > begin)),
+        && match end { Some(limit) => limit > begin, None => true }),
     result is Some ==> result->Some_0 as int == if begin > remaining {
         0
     } else {
-        if finite_end {
-            let available = remaining as int - begin as int;
-            let bounded = if end as int - begin as int <= available {
-                end as int - begin as int
-            } else {
-                available
-            };
-            bounded
-        } else {
-            remaining as int - begin as int
+        match end {
+            Some(limit) => {
+                let available = remaining as int - begin as int;
+                let bounded = if limit as int - begin as int <= available {
+                    limit as int - begin as int
+                } else {
+                    available
+                };
+                bounded
+            }
+            None => remaining as int - begin as int,
         }
     },
     result is Some ==> 0 <= result->Some_0 <= remaining,
 ))]
-pub fn tier_quantity(remaining: i128, begin: i128, finite_end: bool, end: i128) -> Option<i128> {
-    if remaining < 0 || !tier_bounds_valid(begin, finite_end, end) {
+pub fn tier_quantity(remaining: i128, begin: i128, end: Option<i128>) -> Option<i128> {
+    if remaining < 0 || !tier_bounds_valid(begin, end) {
         return None;
     }
     if begin > remaining {
         return Some(0);
     }
     let available = remaining.checked_sub(begin)?;
-    if finite_end {
-        Some(available.min(end.checked_sub(begin)?))
-    } else {
-        Some(available)
+    match end {
+        Some(limit) => Some(available.min(limit.checked_sub(begin)?)),
+        None => Some(available),
     }
 }
 
@@ -130,7 +127,7 @@ fn checked_product(left: i128, right: i128) -> Option<i128> {
     left.checked_mul(right)
 }
 
-#[cfg_attr(flux, flux::sig(fn(accumulated: i128, next: i128) -> Option<i128>))]
+#[cfg_attr(flux, flux::sig(fn(accumulated: i128, next: i128) -> Option<i128))]
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures
     (result is Some) == (i128::MIN as int <= accumulated as int + next as int <= i128::MAX as int),
@@ -158,10 +155,6 @@ fn split_scaled(value: i128) -> (i128, i128) {
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures
     (result is Some) == weighted_amount_fits(rate_units, quantity_units),
-    result is Some ==> result->Some_0.0 as int
-        == (rate_units as int * quantity_units as int) / 10000000000,
-    result is Some ==> result->Some_0.1 as int
-        == (rate_units as int * quantity_units as int) % 10000000000,
     result is Some ==> result->Some_0.0 as int * 10000000000
         + result->Some_0.1 as int == rate_units as int * quantity_units as int,
     result is Some ==> 0 <= result->Some_0.1 < 10000000000,

@@ -156,8 +156,6 @@ pub enum CapacityPriceError {
     MixedSources,
     #[error("resolved capacity rates mix SKU offers")]
     MixedOffers,
-    #[error("resolved capacity rates mix logical rate dimensions or offer terms")]
-    MixedRateIdentities,
     #[error("too many price tiers were supplied")]
     TooManyTiers,
     #[error("capacity conversion factors must both be positive")]
@@ -264,17 +262,12 @@ fn validate_capacity_rates<'sku>(
     let Some(first) = rates.first() else {
         return Err(CapacityPriceError::UnpricedDimension);
     };
-    let first_rate = first.rate();
     for resolved in rates {
         if !std::ptr::eq(first.source(), resolved.source()) {
             return Err(CapacityPriceError::MixedSources);
         }
         if !std::ptr::eq(first.offer(), resolved.offer()) {
             return Err(CapacityPriceError::MixedOffers);
-        }
-        let rate = resolved.rate();
-        if rate.tier_identity() != first_rate.tier_identity() {
-            return Err(CapacityPriceError::MixedRateIdentities);
         }
         if resolved.offer().sku() != conversion.sku {
             return Err(CapacityPriceError::SkuMismatch);
@@ -293,7 +286,6 @@ fn validate_capacity_rates<'sku>(
     }
     Ok(())
 }
-
 
 fn usage_unit(dimension: CapacityDimension) -> Unit {
     match dimension {

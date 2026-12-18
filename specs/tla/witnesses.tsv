@@ -662,6 +662,17 @@ assessment_aio03/AssessmentAio03.happy.expect-violation.cfg	12	Invariant NotReac
 assessment_aii08/AssessmentAii08.edge.expect-violation.cfg	12	Invariant NotReachedEdge is violated.
 assessment_aii08/AssessmentAii08.failure.expect-violation.cfg	12	Invariant NotReachedFailure is violated.
 assessment_aii08/AssessmentAii08.happy.expect-violation.cfg	12	Invariant NotReachedHappy is violated.
+assessment_aip08/AssessmentAip08.cache.expect-violation.cfg	12	Invariant NotReachedCache is violated.
+assessment_aip08/AssessmentAip08.conversion.expect-violation.cfg	12	Invariant NotReachedConversion is violated.
+assessment_aip08/AssessmentAip08.database.expect-violation.cfg	12	Invariant NotReachedDatabaseThroughput is violated.
+assessment_aip08/AssessmentAip08.edge.expect-violation.cfg	12	Invariant NotReachedEdge is violated.
+assessment_aip08/AssessmentAip08.failure.expect-violation.cfg	12	Invariant NotReachedFailure is violated.
+assessment_aip08/AssessmentAip08.happy.expect-violation.cfg	12	Invariant NotReachedHappy is violated.
+assessment_aip08/AssessmentAip08.inference.expect-violation.cfg	12	Invariant NotReachedInference is violated.
+assessment_aip08/AssessmentAip08.recovery.expect-violation.cfg	12	Invariant NotReachedRecovery is violated.
+assessment_aip08/AssessmentAip08.requests.expect-violation.cfg	12	Invariant NotReachedRequests is violated.
+assessment_aip08/AssessmentAip08.threshold.expect-violation.cfg	12	Invariant NotReachedThreshold is violated.
+assessment_aip08/AssessmentAip08.zero-factor.expect-violation.cfg	12	Invariant NotReachedZeroFactor is violated.
 assessment_aiu01/AssessmentAiu01.absent.expect-violation.cfg	12	Invariant NotReachedConfirmedAbsent is violated.
 assessment_aiu01/AssessmentAiu01.changed-value.expect-violation.cfg	12	Invariant NotReachedChangedValue is violated.
 assessment_aiu01/AssessmentAiu01.duplicate3.expect-violation.cfg	12	Invariant NotReachedDuplicate3 is violated.
