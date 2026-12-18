@@ -108,7 +108,7 @@ fn complete_inventory_matching_does_not_promote_unverified_edges() -> Result<(),
         kind: Kind::parse("aws::s3::Bucket")?,
         id: ResourceId::parse("bucket-1")?,
     };
-    let nodes = [&target];
+    let nodes = [target];
     let graph = CanonicalGraph::from_snapshot(&SnapshotEvidence {
         coverage: SnapshotCoverage::Complete,
         nodes: &nodes,
