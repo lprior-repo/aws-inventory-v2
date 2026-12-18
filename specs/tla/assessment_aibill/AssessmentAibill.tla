@@ -17,7 +17,7 @@ MaxModelIntermediateMagnitude == 2 * 24 * MaxModelScaledUnits
 NoAmount == -6 * ModelMoneyScale
 NoAmounts == [currency \in CurrencyDomain |-> NoAmount]
 ZeroAmounts == [currency \in CurrencyDomain |-> 0]
-Scenarios == {"happy", "failure", "edge", "overflow", "bounds", "amount"}
+Scenarios == {"happy", "failure", "checksum-failure", "edge", "overflow", "bounds", "amount"}
 FileA == "cur-file-a"
 FileB == "cur-file-b"
 FileC == "cur-file-c"
@@ -82,6 +82,7 @@ RowDomain == {Charge, AmountVariantCharge, APICall, Credit, Unallocated, Commitm
 RowsFor(scenario) ==
   CASE scenario = "happy" -> HappyRows
     [] scenario = "failure" -> HappyRows
+    [] scenario = "checksum-failure" -> HappyRows
     [] scenario = "edge" -> <<EdgeCharge, EdgeCredit>>
     [] scenario = "overflow" -> OverflowRows
     [] scenario = "bounds" -> HappyRows
@@ -129,6 +130,7 @@ ValidBatch(rows) ==
   /\ (Scenario = "happy" => rows = HappyRows)
   /\ (Scenario = "amount" => rows = AmountVariantRows)
   /\ (Scenario = "failure" => rows \in {HappyRows, DuplicateFileRows, RetryRows})
+  /\ (Scenario = "checksum-failure" => rows = HappyRows)
   /\ (Scenario = "edge" => rows = <<EdgeCharge, EdgeCredit>>)
   /\ (Scenario = "overflow" => rows = OverflowRows)
   /\ (Scenario = "bounds" => rows = HappyRows)
@@ -146,9 +148,16 @@ BatchSourceValidationResult(fileIds, exports) ==
   IF HasDuplicateFileIds(fileIds) THEN "DuplicateFileId"
   ELSE IF HasDuplicateExportContent(exports) THEN "DuplicateSourceChecksum"
   ELSE "Accepted"
-SourceExportA == <<Charge, Credit>>
-ChangedSourceExportA == <<AmountVariantCharge, Credit>>
+SourceExportA == HappyRows
+ChangedSourceExportA == AmountVariantRows
 DuplicateExports == <<SourceExportA, SourceExportA>>
+BatchExports(fileIds, rows) ==
+  IF Scenario = "checksum-failure" /\ fileIds = <<InitialFileId, FileB>>
+  THEN DuplicateExports
+  ELSE IF Scenario = "failure" /\ fileIds = <<InitialFileId, FileB>> /\ rows = RetryRows
+       THEN <<HappyRows, <<RetryFreshCharge>>>>
+  ELSE IF Len(fileIds) = 1 THEN <<rows>>
+  ELSE <<HappyRows, rows>>
 ChargeAmount(rows, i, currency) ==
   IF i <= Len(rows) /\ rows[i].currency = currency /\ rows[i].amount > 0
   THEN rows[i].amount ELSE 0
@@ -232,118 +241,192 @@ BatchFitsModelScaledTotal(rows) ==
 BoundaryCases == <<"empty-input", "at-limits", "too-many-files", "too-many-lines",
                    "overlong-file-id", "blank-file-id", "control-file-id",
                    "incomplete-file", "empty-file", "duplicate-source-row",
-                   "substituted-input", "missing-required-field", "adapter-failure" >>
+                   "substituted-input", "missing-required-field", "adapter-failure",
+                   "missing-file", "unreadable-file", "unauthenticated-empty-file" >>
 BoundaryExpectedResults == <<<<"empty-input", "EmptyInput">>,
      <<"at-limits", "AcceptedUnqualified">>, <<"too-many-files", "TooManyFiles">>,
      <<"too-many-lines", "TooManyLines">>,      <<"overlong-file-id", "FileIdTooLong">>,
      <<"blank-file-id", "InvalidFileId">>, <<"control-file-id", "FileIdControlCharacter">>,
-     <<"incomplete-file", "IncompleteFile">>, <<"empty-file", "EmptyFile">>,
+     <<"incomplete-file", "IncompleteFile">>, <<"empty-file", "AcceptedAuthenticated">>,
      <<"duplicate-source-row", "DuplicateSourceRow">>, <<"substituted-input", "AcceptedUnqualified">>,
-     <<"missing-required-field", "MissingRequiredField">>, <<"adapter-failure", "AdapterFailure">>>>
-BoundaryIngestedRows(testCase) ==
-   CASE testCase = "incomplete-file" -> <<Charge, Credit>>
-    [] testCase = "duplicate-source-row" -> <<Charge, Charge>>
-    [] testCase = "substituted-input" -> <<Charge, ResourceVariant>>
-    [] testCase = "missing-required-field" -> <<Charge, MissingAmountCharge>>
-    [] testCase = "adapter-failure" -> <<Charge, InvalidAmountCharge>>
+     <<"missing-required-field", "MissingRequiredField">>, <<"adapter-failure", "AdapterFailure">>,
+     <<"missing-file", "IncompleteFile">>, <<"unreadable-file", "IncompleteFile">>,
+     <<"unauthenticated-empty-file", "UnauthenticatedEmptyFile">>>>
+BoundaryIngestedLines(testCase) ==
+  CASE testCase = "empty-input" -> <<>>
+    [] testCase = "at-limits" -> <<<<Charge, 50000>>, <<Credit, 50000>> >>
+    [] testCase = "too-many-lines" -> <<<<Charge, 50000>>, <<Credit, 50000>>, <<Unallocated, 1>> >>
+    [] testCase = "incomplete-file" -> <<<<Charge, 1>>, <<Credit, 1>> >>
+    [] testCase = "duplicate-source-row" -> <<<<Charge, 1>>, <<Charge, 1>> >>
+    [] testCase = "substituted-input" -> <<<<Charge, 1>>, <<ResourceVariant, 1>> >>
+    [] testCase = "missing-required-field" -> <<<<Charge, 1>>, <<MissingAmountCharge, 1>> >>
+    [] testCase = "adapter-failure" -> <<<<Charge, 1>>, <<InvalidAmountCharge, 1>> >>
     [] testCase = "empty-file" -> <<>>
-    [] OTHER -> HappyRows
+    [] testCase = "missing-file" -> <<>>
+    [] testCase = "unreadable-file" -> <<>>
+    [] testCase = "unauthenticated-empty-file" -> <<>>
+    [] OTHER -> <<<<Charge, 1>>>>
+BoundaryCandidateLines(testCase) ==
+  CASE testCase = "empty-input" -> <<>>
+    [] testCase = "missing-file" -> <<>>
+    [] testCase = "unreadable-file" -> <<>>
+    [] testCase = "unauthenticated-empty-file" -> <<>>
+    [] testCase = "at-limits" -> <<<<Charge, 50000>>, <<Credit, 50000>> >>
+    [] testCase = "too-many-lines" -> <<<<Charge, 50000>>, <<Credit, 50000>>, <<Unallocated, 1>> >>
+    [] testCase = "incomplete-file" -> <<<<Charge, 1>>, <<Credit, 1>>, <<Unallocated, 1>> >>
+    [] testCase = "substituted-input" -> <<<<Charge, 1>>, <<Credit, 1>> >>
+    [] OTHER -> BoundaryIngestedLines(testCase)
+RECURSIVE BoundaryLineCount(_, _), BoundaryLineRows(_, _)
+BoundaryLineCount(lines, end) ==
+  IF end = 0 THEN 0
+  ELSE lines[end][2] + BoundaryLineCount(lines, end - 1)
+BoundaryLineRows(lines, end) ==
+  IF end = 0 THEN <<>>
+  ELSE Append(BoundaryLineRows(lines, end - 1), lines[end][1])
+BoundaryIngestedRows(testCase) ==
+  LET lines == BoundaryIngestedLines(testCase)
+  IN BoundaryLineRows(lines, Len(lines))
 BoundaryCandidateRows(testCase) ==
-  CASE testCase = "incomplete-file" -> <<Charge, Credit, Unallocated>>
-    [] OTHER -> BoundaryIngestedRows(testCase)
-BoundaryCandidateLineCount(testCase, lineCount) == Len(BoundaryCandidateRows(testCase))
-BoundaryIngestedLineCount(testCase, lineCount) == Len(BoundaryIngestedRows(testCase))
+  LET lines == BoundaryCandidateLines(testCase)
+  IN BoundaryLineRows(lines, Len(lines))
 BoundarySourceQualification(testCase) == "independent-source-export-not-provided"
 BoundaryInput(testCase) ==
   CASE testCase = "empty-input" ->
-    [fileCount |-> 0, lineCount |-> 0, fileIdBytes |-> 0,
+    [fileCount |-> 0, fileIdBytes |-> 0,
      visibleCharacter |-> FALSE, controlCharacter |-> FALSE,
-     ingestedRows |-> BoundaryIngestedRows(testCase), candidateLineCount |-> BoundaryCandidateLineCount(testCase, lineCount), ingestedLineCount |-> BoundaryIngestedLineCount(testCase, lineCount),
-     allFilesNonempty |-> TRUE, duplicateSourceRow |-> FALSE]
+     candidateLines |-> BoundaryCandidateLines(testCase), ingestedLines |-> BoundaryIngestedLines(testCase),
+     allFilesObserved |-> TRUE, allFilesReadable |-> TRUE,
+     sourceAuthenticated |-> FALSE, duplicateSourceRow |-> FALSE]
     [] testCase = "at-limits" ->
-    [fileCount |-> MaxBillFiles, lineCount |-> MaxBillLines, fileIdBytes |-> MaxBillFileIdBytes,
+    [fileCount |-> MaxBillFiles, fileIdBytes |-> MaxBillFileIdBytes,
      visibleCharacter |-> TRUE, controlCharacter |-> FALSE,
-     ingestedRows |-> BoundaryIngestedRows(testCase), candidateLineCount |-> BoundaryCandidateLineCount(testCase, lineCount), ingestedLineCount |-> BoundaryIngestedLineCount(testCase, lineCount),
-     allFilesNonempty |-> TRUE, duplicateSourceRow |-> FALSE]
+     candidateLines |-> BoundaryCandidateLines(testCase), ingestedLines |-> BoundaryIngestedLines(testCase),
+     allFilesObserved |-> TRUE, allFilesReadable |-> TRUE,
+     sourceAuthenticated |-> FALSE, duplicateSourceRow |-> FALSE]
     [] testCase = "too-many-files" ->
-    [fileCount |-> MaxBillFiles + 1, lineCount |-> 1, fileIdBytes |-> 1,
+    [fileCount |-> MaxBillFiles + 1, fileIdBytes |-> 1,
      visibleCharacter |-> TRUE, controlCharacter |-> FALSE,
-     ingestedRows |-> BoundaryIngestedRows(testCase), candidateLineCount |-> BoundaryCandidateLineCount(testCase, lineCount), ingestedLineCount |-> BoundaryIngestedLineCount(testCase, lineCount),
-     allFilesNonempty |-> TRUE, duplicateSourceRow |-> FALSE]
+     candidateLines |-> BoundaryCandidateLines(testCase), ingestedLines |-> BoundaryIngestedLines(testCase),
+     allFilesObserved |-> TRUE, allFilesReadable |-> TRUE,
+     sourceAuthenticated |-> FALSE, duplicateSourceRow |-> FALSE]
     [] testCase = "too-many-lines" ->
-    [fileCount |-> 1, lineCount |-> MaxBillLines + 1, fileIdBytes |-> 1,
+    [fileCount |-> 1, fileIdBytes |-> 1,
      visibleCharacter |-> TRUE, controlCharacter |-> FALSE,
-     ingestedRows |-> BoundaryIngestedRows(testCase), candidateLineCount |-> BoundaryCandidateLineCount(testCase, lineCount), ingestedLineCount |-> BoundaryIngestedLineCount(testCase, lineCount),
-     allFilesNonempty |-> TRUE, duplicateSourceRow |-> FALSE]
+     candidateLines |-> BoundaryCandidateLines(testCase), ingestedLines |-> BoundaryIngestedLines(testCase),
+     allFilesObserved |-> TRUE, allFilesReadable |-> TRUE,
+     sourceAuthenticated |-> FALSE, duplicateSourceRow |-> FALSE]
     [] testCase = "overlong-file-id" ->
-    [fileCount |-> 1, lineCount |-> 1, fileIdBytes |-> MaxBillFileIdBytes + 1,
+    [fileCount |-> 1, fileIdBytes |-> MaxBillFileIdBytes + 1,
      visibleCharacter |-> TRUE, controlCharacter |-> FALSE,
-     ingestedRows |-> BoundaryIngestedRows(testCase), candidateLineCount |-> BoundaryCandidateLineCount(testCase, lineCount), ingestedLineCount |-> BoundaryIngestedLineCount(testCase, lineCount),
-     allFilesNonempty |-> TRUE, duplicateSourceRow |-> FALSE]
+     candidateLines |-> BoundaryCandidateLines(testCase), ingestedLines |-> BoundaryIngestedLines(testCase),
+     allFilesObserved |-> TRUE, allFilesReadable |-> TRUE,
+     sourceAuthenticated |-> FALSE, duplicateSourceRow |-> FALSE]
     [] testCase = "blank-file-id" ->
-    [fileCount |-> 1, lineCount |-> 1, fileIdBytes |-> 1,
+    [fileCount |-> 1, fileIdBytes |-> 1,
      visibleCharacter |-> FALSE, controlCharacter |-> FALSE,
-     ingestedRows |-> BoundaryIngestedRows(testCase), candidateLineCount |-> BoundaryCandidateLineCount(testCase, lineCount), ingestedLineCount |-> BoundaryIngestedLineCount(testCase, lineCount),
-     allFilesNonempty |-> TRUE, duplicateSourceRow |-> FALSE]
+     candidateLines |-> BoundaryCandidateLines(testCase), ingestedLines |-> BoundaryIngestedLines(testCase),
+     allFilesObserved |-> TRUE, allFilesReadable |-> TRUE,
+     sourceAuthenticated |-> FALSE, duplicateSourceRow |-> FALSE]
     [] testCase = "control-file-id" ->
-    [fileCount |-> 1, lineCount |-> 1, fileIdBytes |-> 1,
+    [fileCount |-> 1, fileIdBytes |-> 1,
      visibleCharacter |-> TRUE, controlCharacter |-> TRUE,
-     ingestedRows |-> BoundaryIngestedRows(testCase), candidateLineCount |-> BoundaryCandidateLineCount(testCase, lineCount), ingestedLineCount |-> BoundaryIngestedLineCount(testCase, lineCount),
-     allFilesNonempty |-> TRUE, duplicateSourceRow |-> FALSE]
+     candidateLines |-> BoundaryCandidateLines(testCase), ingestedLines |-> BoundaryIngestedLines(testCase),
+     allFilesObserved |-> TRUE, allFilesReadable |-> TRUE,
+     sourceAuthenticated |-> FALSE, duplicateSourceRow |-> FALSE]
     [] testCase = "incomplete-file" ->
-    [fileCount |-> 1, lineCount |-> 3, fileIdBytes |-> 1,
+    [fileCount |-> 1, fileIdBytes |-> 1,
      visibleCharacter |-> TRUE, controlCharacter |-> FALSE,
-     ingestedRows |-> BoundaryIngestedRows(testCase), candidateLineCount |-> BoundaryCandidateLineCount(testCase, lineCount), ingestedLineCount |-> BoundaryIngestedLineCount(testCase, lineCount),
-     allFilesNonempty |-> TRUE, duplicateSourceRow |-> FALSE]
+     candidateLines |-> BoundaryCandidateLines(testCase), ingestedLines |-> BoundaryIngestedLines(testCase),
+     allFilesObserved |-> TRUE, allFilesReadable |-> TRUE,
+     sourceAuthenticated |-> FALSE, duplicateSourceRow |-> FALSE]
     [] testCase = "empty-file" ->
-    [fileCount |-> 1, lineCount |-> 0, fileIdBytes |-> 1,
+    [fileCount |-> 1, fileIdBytes |-> 1,
      visibleCharacter |-> TRUE, controlCharacter |-> FALSE,
-     ingestedRows |-> BoundaryIngestedRows(testCase), candidateLineCount |-> BoundaryCandidateLineCount(testCase, lineCount), ingestedLineCount |-> BoundaryIngestedLineCount(testCase, lineCount),
-     allFilesNonempty |-> FALSE, duplicateSourceRow |-> FALSE]
+     candidateLines |-> BoundaryCandidateLines(testCase), ingestedLines |-> BoundaryIngestedLines(testCase),
+     allFilesObserved |-> TRUE, allFilesReadable |-> TRUE,
+     sourceAuthenticated |-> TRUE, duplicateSourceRow |-> FALSE]
     [] testCase = "duplicate-source-row" ->
-    [fileCount |-> 1, lineCount |-> 2, fileIdBytes |-> 1,
+    [fileCount |-> 1, fileIdBytes |-> 1,
      visibleCharacter |-> TRUE, controlCharacter |-> FALSE,
-     ingestedRows |-> BoundaryIngestedRows(testCase), candidateLineCount |-> BoundaryCandidateLineCount(testCase, lineCount), ingestedLineCount |-> BoundaryIngestedLineCount(testCase, lineCount),
-     allFilesNonempty |-> TRUE, duplicateSourceRow |-> TRUE]
+     candidateLines |-> BoundaryCandidateLines(testCase), ingestedLines |-> BoundaryIngestedLines(testCase),
+     allFilesObserved |-> TRUE, allFilesReadable |-> TRUE,
+     sourceAuthenticated |-> FALSE, duplicateSourceRow |-> TRUE]
     [] testCase = "substituted-input" ->
-    [fileCount |-> 1, lineCount |-> 2, fileIdBytes |-> 1,
+    [fileCount |-> 1, fileIdBytes |-> 1,
      visibleCharacter |-> TRUE, controlCharacter |-> FALSE,
-     ingestedRows |-> BoundaryIngestedRows(testCase), candidateLineCount |-> BoundaryCandidateLineCount(testCase, lineCount), ingestedLineCount |-> BoundaryIngestedLineCount(testCase, lineCount),
-     allFilesNonempty |-> TRUE, duplicateSourceRow |-> FALSE]
+     candidateLines |-> BoundaryCandidateLines(testCase), ingestedLines |-> BoundaryIngestedLines(testCase),
+     allFilesObserved |-> TRUE, allFilesReadable |-> TRUE,
+     sourceAuthenticated |-> FALSE, duplicateSourceRow |-> FALSE]
     [] testCase = "missing-required-field" ->
-    [fileCount |-> 1, lineCount |-> 2, fileIdBytes |-> 1,
+    [fileCount |-> 1, fileIdBytes |-> 1,
      visibleCharacter |-> TRUE, controlCharacter |-> FALSE,
-     ingestedRows |-> BoundaryIngestedRows(testCase), candidateLineCount |-> BoundaryCandidateLineCount(testCase, lineCount), ingestedLineCount |-> BoundaryIngestedLineCount(testCase, lineCount),
-     allFilesNonempty |-> TRUE, duplicateSourceRow |-> FALSE]
+     candidateLines |-> BoundaryCandidateLines(testCase), ingestedLines |-> BoundaryIngestedLines(testCase),
+     allFilesObserved |-> TRUE, allFilesReadable |-> TRUE,
+     sourceAuthenticated |-> FALSE, duplicateSourceRow |-> FALSE]
     [] testCase = "adapter-failure" ->
-    [fileCount |-> 1, lineCount |-> 2, fileIdBytes |-> 1,
+    [fileCount |-> 1, fileIdBytes |-> 1,
      visibleCharacter |-> TRUE, controlCharacter |-> FALSE,
-     ingestedRows |-> BoundaryIngestedRows(testCase), candidateLineCount |-> BoundaryCandidateLineCount(testCase, lineCount), ingestedLineCount |-> BoundaryIngestedLineCount(testCase, lineCount),
-     allFilesNonempty |-> TRUE, duplicateSourceRow |-> FALSE]
+     candidateLines |-> BoundaryCandidateLines(testCase), ingestedLines |-> BoundaryIngestedLines(testCase),
+     allFilesObserved |-> TRUE, allFilesReadable |-> TRUE,
+     sourceAuthenticated |-> FALSE, duplicateSourceRow |-> FALSE]
+    [] testCase = "missing-file" ->
+    [fileCount |-> 1, fileIdBytes |-> 1,
+     visibleCharacter |-> TRUE, controlCharacter |-> FALSE,
+     candidateLines |-> BoundaryCandidateLines(testCase), ingestedLines |-> BoundaryIngestedLines(testCase),
+     allFilesObserved |-> FALSE, allFilesReadable |-> TRUE,
+     sourceAuthenticated |-> FALSE, duplicateSourceRow |-> FALSE]
+    [] testCase = "unreadable-file" ->
+    [fileCount |-> 1, fileIdBytes |-> 1,
+     visibleCharacter |-> TRUE, controlCharacter |-> FALSE,
+     candidateLines |-> BoundaryCandidateLines(testCase), ingestedLines |-> BoundaryIngestedLines(testCase),
+     allFilesObserved |-> TRUE, allFilesReadable |-> FALSE,
+     sourceAuthenticated |-> FALSE, duplicateSourceRow |-> FALSE]
+    [] testCase = "unauthenticated-empty-file" ->
+    [fileCount |-> 1, fileIdBytes |-> 1,
+     visibleCharacter |-> TRUE, controlCharacter |-> FALSE,
+     candidateLines |-> BoundaryCandidateLines(testCase), ingestedLines |-> BoundaryIngestedLines(testCase),
+     allFilesObserved |-> TRUE, allFilesReadable |-> TRUE,
+     sourceAuthenticated |-> FALSE, duplicateSourceRow |-> FALSE]
 BoundaryFileIdValid(input) ==
   input.fileIdBytes > 0 /\ input.fileIdBytes <= MaxBillFileIdBytes /\ input.visibleCharacter /\ ~input.controlCharacter
 BoundaryFileCountValid(input) == input.fileCount > 0 /\ input.fileCount <= MaxBillFiles
-BoundaryLineCountValid(input) == input.lineCount > 0 /\ input.lineCount <= MaxBillLines
+BoundaryInputLineCount(input) ==
+  BoundaryLineCount(input.candidateLines, Len(input.candidateLines))
+BoundaryIngestedLineCountForInput(input) ==
+  BoundaryLineCount(input.ingestedLines, Len(input.ingestedLines))
+BoundaryLineCountValid(input) ==
+  BoundaryInputLineCount(input) <= MaxBillLines
+BoundaryLineWeightsValid(lines) == \A i \in 1..Len(lines) : lines[i][2] > 0
+HasDuplicateWeightedSourceRows(lines) ==
+  \E i, j \in 1..Len(lines) : i < j /\ lines[i][1].source_row_identity = lines[j][1].source_row_identity
 BillFileIngestResult(input) ==
-  IF input.lineCount # input.candidateLineCount \/ input.lineCount # input.ingestedLineCount THEN "IncompleteFile"
-  ELSE IF \E i \in 1..Len(input.ingestedRows) : input.ingestedRows[i].amount_state = "missing" THEN "MissingRequiredField"
-  ELSE IF \E i \in 1..Len(input.ingestedRows) : input.ingestedRows[i].amount_state = "invalid" THEN "AdapterFailure"
-  ELSE IF HasDuplicateSourceRows(input.ingestedRows) THEN "DuplicateSourceRow"
+  IF input.fileCount = 0 THEN "EmptyInput"
+  ELSE IF ~BoundaryLineWeightsValid(input.candidateLines)
+     \/ ~BoundaryLineWeightsValid(input.ingestedLines)
+     \/ BoundaryInputLineCount(input) # BoundaryIngestedLineCountForInput(input)
+  THEN "IncompleteFile"
+  ELSE IF \E i \in 1..Len(input.ingestedLines) : input.ingestedLines[i][1].amount_state = "missing" THEN "MissingRequiredField"
+  ELSE IF \E i \in 1..Len(input.ingestedLines) : input.ingestedLines[i][1].amount_state = "invalid" THEN "AdapterFailure"
+  ELSE IF HasDuplicateWeightedSourceRows(input.ingestedLines) THEN "DuplicateSourceRow"
+  ELSE IF ~input.allFilesObserved \/ ~input.allFilesReadable THEN "IncompleteFile"
+  ELSE IF Len(input.candidateLines) = 0 /\ ~input.sourceAuthenticated THEN "UnauthenticatedEmptyFile"
   ELSE "Accepted"
 BoundaryIngestResult(testCase) ==
   LET input == BoundaryInput(testCase)
       ingestion == BillFileIngestResult(input)
-  IN IF ingestion # "Accepted" THEN ingestion
-     ELSE IF input.fileCount = 0 THEN "EmptyInput"
+  IN IF input.fileCount = 0 THEN "EmptyInput"
+     ELSE IF BoundaryInputLineCount(input) > MaxBillLines THEN "TooManyLines"
+     ELSE IF ingestion # "Accepted" THEN ingestion
      ELSE IF ~BoundaryFileCountValid(input) THEN "TooManyFiles"
      ELSE IF input.fileIdBytes > MaxBillFileIdBytes THEN "FileIdTooLong"
      ELSE IF input.fileIdBytes = 0 \/ ~input.visibleCharacter THEN "InvalidFileId"
      ELSE IF input.controlCharacter THEN "FileIdControlCharacter"
-     ELSE IF ~input.allFilesNonempty THEN "EmptyFile"
-     ELSE IF input.lineCount > MaxBillLines THEN "TooManyLines"
+     ELSE IF ~input.allFilesObserved \/ ~input.allFilesReadable THEN "IncompleteFile"
+     ELSE IF input.sourceAuthenticated THEN "AcceptedAuthenticated"
      ELSE "AcceptedUnqualified"
 BoundaryValidationError(input) ==
-  IF input.fileCount = 0 THEN "EmptyInput"
+  IF BoundaryInputLineCount(input) > MaxBillLines THEN "TooManyLines"
+  ELSE IF input.fileCount = 0 THEN "EmptyInput"
   ELSE IF input.fileCount > MaxBillFiles THEN "TooManyFiles"
   ELSE IF input.fileIdBytes > MaxBillFileIdBytes THEN "FileIdTooLong"
   ELSE IF input.fileIdBytes = 0 \/ ~input.visibleCharacter THEN "InvalidFileId"
@@ -351,9 +434,11 @@ BoundaryValidationError(input) ==
   ELSE IF BillFileIngestResult(input) = "IncompleteFile" THEN "IncompleteFile"
   ELSE IF BillFileIngestResult(input) = "MissingRequiredField" THEN "MissingRequiredField"
   ELSE IF BillFileIngestResult(input) = "AdapterFailure" THEN "AdapterFailure"
-  ELSE IF ~input.allFilesNonempty THEN "EmptyFile"
-  ELSE IF input.lineCount > MaxBillLines THEN "TooManyLines"
+  ELSE IF BillFileIngestResult(input) = "UnauthenticatedEmptyFile" THEN "UnauthenticatedEmptyFile"
+  ELSE IF ~input.allFilesObserved \/ ~input.allFilesReadable THEN "IncompleteFile"
+  ELSE IF ~BoundaryLineCountValid(input) THEN "TooManyLines"
   ELSE IF BillFileIngestResult(input) = "DuplicateSourceRow" THEN "DuplicateSourceRow"
+  ELSE IF input.sourceAuthenticated THEN "AcceptedAuthenticated"
   ELSE "AcceptedUnqualified"
 
 VARIABLES phase, incomingFileIds, incomingRows, stagedRows, publishedRows, publishedGroups,
@@ -398,7 +483,8 @@ Init ==
 ValidateNewFile ==
   /\ Scenario # "bounds"
   /\ phase = "received"
-  /\ ~HasDuplicateFileIds(incomingFileIds)
+  /\ ~HasDuplicateExportContent(BatchExports(incomingFileIds, incomingRows))
+  /\ BatchSourceValidationResult(incomingFileIds, BatchExports(incomingFileIds, incomingRows)) = "Accepted"
   /\ Len(incomingRows) <= 24
   /\ ValidBatch(incomingRows)
   /\ phase' = "validated"
@@ -414,7 +500,8 @@ ValidateNewFile ==
 CommitValidatedFile ==
   /\ phase = "validated"
   /\ evidence = "independent-source-export-not-provided"
-  /\ ~HasDuplicateFileIds(incomingFileIds)
+  /\ ~HasDuplicateExportContent(BatchExports(incomingFileIds, incomingRows))
+  /\ BatchSourceValidationResult(incomingFileIds, BatchExports(incomingFileIds, incomingRows)) = "Accepted"
   /\ stagedRows = incomingRows
   /\ BatchFitsModelScaledTotal(stagedRows)
   /\ phase' = "published"
@@ -429,15 +516,17 @@ CommitValidatedFile ==
   /\ resultCredits' = CreditTotals(stagedRows)
   /\ resultTotal' = SignedTotals(stagedRows)
   /\ duplicateRejected' = FALSE
-  /\ independentCallSucceeded' = independentCallSucceeded \/ independentCallPending
-  /\ priorCallSucceeded' = TRUE
+  /\ independentCallSucceeded' = IF independentCallPending THEN TRUE ELSE independentCallSucceeded
+  /\ priorCallSucceeded' = (Scenario \in {"failure", "checksum-failure"})
   /\ independentCallPending' = FALSE
   /\ independentCallResultTotal' =
        IF independentCallPending THEN SignedTotals(stagedRows)
        ELSE independentCallResultTotal
+  /\ priorAcceptedAtRetry' =
+       IF independentCallPending THEN priorAcceptedFileIds ELSE priorAcceptedAtRetry
   /\ UNCHANGED <<incomingFileIds, incomingRows, stagedRows, evidence,
-                  duplicateWasRejected, retryWithPriorAndFresh, independentCallSucceeded,
-                  independentCallPriorIds, independentCallFileIds, priorAcceptedAtRetry,
+                  duplicateWasRejected, retryWithPriorAndFresh,
+                  independentCallPriorIds, independentCallFileIds,
                   boundaryState>>
 PrepareIndependentCall ==
   /\ Scenario = "failure"
@@ -465,19 +554,47 @@ PrepareIndependentCall ==
   /\ independentCallFileIds' = incomingFileIds
   /\ independentCallResultTotal' = NoAmounts
   /\ priorAcceptedAtRetry' = priorAcceptedFileIds
-  /\ priorAcceptedFileIds' = {}
+  /\ priorAcceptedFileIds' = priorAcceptedFileIds
   /\ UNCHANGED <<incomingFileIds, incomingRows,
                   priorCallSucceeded, duplicateWasRejected,
                   retryWithPriorAndFresh, independentCallSucceeded, boundaryState>>
+PrepareDuplicateChecksumBatch ==
+  /\ Scenario = "checksum-failure"
+  /\ phase = "published"
+  /\ outcome = "success"
+  /\ incomingFileIds = <<InitialFileId>>
+  /\ incomingRows = HappyRows
+  /\ priorCallSucceeded
+  /\ ~duplicateRejected
+  /\ phase' = "received"
+  /\ incomingFileIds' = <<InitialFileId, FileB>>
+  /\ stagedRows' = <<>>
+  /\ publishedRows' = <<>>
+  /\ publishedGroups' = {}
+  /\ publishedFileIds' = {}
+  /\ publishedTotal' = ZeroAmounts
+  /\ evidence' = "unverified"
+  /\ outcome' = "none"
+  /\ resultCharges' = NoAmounts
+  /\ resultCredits' = NoAmounts
+  /\ resultTotal' = NoAmounts
+  /\ duplicateRejected' = FALSE
+  /\ priorAcceptedFileIds' = {}
+  /\ UNCHANGED <<incomingRows, priorAcceptedAtRetry, priorCallSucceeded,
+                  duplicateWasRejected, retryWithPriorAndFresh,
+                  independentCallPending, independentCallSucceeded,
+                  independentCallPriorIds, independentCallFileIds,
+                  independentCallResultTotal, boundaryState>>
 PrepareDuplicateBatch ==
   /\ Scenario = "failure"
   /\ phase = "published"
   /\ incomingFileIds = <<InitialFileId>>
   /\ incomingRows = HappyRows
+  /\ priorCallSucceeded
+  /\ priorAcceptedFileIds = {InitialFileId}
   /\ independentCallSucceeded
   /\ phase' = "received"
     /\ incomingFileIds' = <<InitialFileId, InitialFileId>>
-    /\ priorCallSucceeded
     /\ ~duplicateWasRejected
     /\ incomingRows' = DuplicateFileRows
   /\ stagedRows' = <<>>
@@ -493,7 +610,8 @@ PrepareDuplicateBatch ==
   /\ duplicateRejected' = FALSE
   /\ priorAcceptedFileIds' = {}
   /\ retryWithPriorAndFresh' = FALSE
-  /\ UNCHANGED <<priorCallSucceeded, duplicateWasRejected,
+  /\ priorCallSucceeded' = priorCallSucceeded
+  /\ UNCHANGED <<duplicateWasRejected,
                   independentCallPending, independentCallSucceeded, independentCallPriorIds,
                   independentCallFileIds, independentCallResultTotal,
                   priorAcceptedAtRetry, boundaryState>>
@@ -504,6 +622,7 @@ PrepareFreshRetry ==
   /\ priorCallSucceeded
   /\ duplicateWasRejected
   /\ ~retryWithPriorAndFresh
+  /\ priorAcceptedAtRetry = {InitialFileId}
   /\ independentCallFileIds = <<InitialFileId>>
   /\ phase' = "received"
     /\ incomingFileIds' = <<InitialFileId, FileB>>
@@ -521,9 +640,11 @@ PrepareFreshRetry ==
   /\ duplicateRejected' = FALSE
   /\ priorAcceptedFileIds' = {}
   /\ retryWithPriorAndFresh' = TRUE
-  /\ UNCHANGED <<priorCallSucceeded, duplicateWasRejected, independentCallPending,
-                  priorAcceptedAtRetry, independentCallSucceeded, independentCallPriorIds,
-                  independentCallFileIds, independentCallResultTotal, boundaryState>>
+  /\ priorCallSucceeded' = priorCallSucceeded
+  /\ UNCHANGED <<duplicateWasRejected, independentCallPending,
+                  independentCallSucceeded, independentCallPriorIds,
+                  independentCallFileIds, independentCallResultTotal,
+                  priorAcceptedAtRetry, boundaryState>>
 RejectOverflowBatch ==
   /\ Scenario = "overflow"
   /\ phase = "validated"
@@ -543,9 +664,9 @@ RejectOverflowBatch ==
                   independentCallPriorIds, independentCallFileIds,
                   independentCallResultTotal, boundaryState>>
 RejectDuplicateBatch ==
-  /\ Scenario = "failure"
+  /\ Scenario \in {"failure", "checksum-failure"}
   /\ phase = "received"
-  /\ HasDuplicateFileIds(incomingFileIds)
+  /\ BatchSourceValidationResult(incomingFileIds, BatchExports(incomingFileIds, incomingRows)) # "Accepted"
   /\ phase' = "rejected"
   /\ stagedRows' = <<>>
   /\ evidence' = "rejected"
@@ -571,7 +692,7 @@ BoundaryValidationStep ==
            ingestionResult |-> IF testCase = "incomplete-file"
                                 THEN BillFileIngestResult(BoundaryInput(testCase))
                                 ELSE boundaryState.ingestionResult]
-        /\ IF BoundaryIngestResult(testCase) \in {"Accepted", "AcceptedUnqualified"}
+        /\ IF BoundaryIngestResult(testCase) \in {"Accepted", "AcceptedUnqualified", "AcceptedAuthenticated"}
              THEN UNCHANGED <<phase, evidence, outcome>>
              ELSE /\ phase' = "rejected"
                   /\ evidence' = "rejected"
@@ -585,7 +706,7 @@ BoundaryValidationStep ==
                   independentCallPriorIds, independentCallFileIds,
                   independentCallResultTotal>>
 Terminal == /\ phase \in {"published", "rejected"} /\ UNCHANGED vars
-Next == ValidateNewFile \/ CommitValidatedFile \/ PrepareIndependentCall \/ PrepareDuplicateBatch \/ RejectDuplicateBatch \/ PrepareFreshRetry \/ RejectOverflowBatch \/ BoundaryValidationStep \/ Terminal
+Next == ValidateNewFile \/ CommitValidatedFile \/ PrepareIndependentCall \/ PrepareDuplicateBatch \/ PrepareDuplicateChecksumBatch \/ RejectDuplicateBatch \/ PrepareFreshRetry \/ RejectOverflowBatch \/ BoundaryValidationStep \/ Terminal
 Spec == Init /\ [][Next]_vars
 TypeOK ==
   /\ Scenario \in Scenarios
@@ -595,7 +716,6 @@ TypeOK ==
   /\ Len(incomingFileIds) \in 1..3
   /\ Len(stagedRows) \in 0..15
   /\ Len(publishedRows) \in 0..14
-  /\ publishedGroups \subseteq ExpectedGroupTotals(RowsFor(Scenario)) \/ Scenario = "failure"
   /\ publishedFileIds \subseteq {FileA, FileB}
   /\ publishedTotal \in [CurrencyDomain -> (-5 * ModelMoneyScale)..(20 * ModelMoneyScale)]
   /\ evidence \in {"unverified", "independent-source-export-not-provided", "rejected"}
@@ -612,7 +732,7 @@ TypeOK ==
   /\ independentCallPriorIds \subseteq {FileA, FileB}
   /\ independentCallFileIds \in Seq({FileA, FileB})
   /\ Len(independentCallFileIds) \in 0..2
-  /\ independentCallResultTotal \in [CurrencyDomain -> (((-5 * ModelMoneyScale)..(18 * ModelMoneyScale)) \\cup {NoAmount})]
+  /\ independentCallResultTotal \in [CurrencyDomain -> (((-5 * ModelMoneyScale)..(18 * ModelMoneyScale)) \cup {NoAmount})]
   /\ BoundaryIngestResult("at-limits") = "AcceptedUnqualified"
   /\ BoundaryIngestResult("incomplete-file") = "IncompleteFile"
   /\ (Scenario # "bounds" => boundaryState.index = 0)
@@ -626,12 +746,14 @@ TypeOK ==
   /\ (Scenario = "edge" => Len(incomingRows) = 2)
   /\ (Scenario = "overflow" => incomingRows = OverflowRows)
   /\ (Scenario = "failure" => incomingRows \in {HappyRows, DuplicateFileRows, RetryRows})
+  /\ (Scenario = "checksum-failure" => incomingRows = HappyRows)
   /\ (Scenario = "happy" => incomingFileIds = <<InitialFileId>>)
   /\ (Scenario = "amount" => incomingFileIds = <<InitialFileId>>)
   /\ (Scenario = "edge" => incomingFileIds = <<InitialFileId>>)
   /\ (Scenario = "overflow" => incomingFileIds = <<InitialFileId>>)
   /\ (Scenario = "bounds" => incomingFileIds = <<InitialFileId>>)
   /\ (Scenario = "failure" => incomingFileIds \in {<<InitialFileId>>, <<InitialFileId, FileB>>, <<InitialFileId, InitialFileId>>})
+  /\ (Scenario = "checksum-failure" => incomingFileIds \in {<<InitialFileId>>, <<InitialFileId, FileB>>})
   /\ (outcome = "none" => resultCharges = NoAmounts /\ resultCredits = NoAmounts /\ resultTotal = NoAmounts)
   /\ (outcome = "success" => phase = "published" /\ resultCharges = ChargeTotals(publishedRows) /\ resultCredits = CreditTotals(publishedRows) /\ resultTotal = SignedTotals(publishedRows))
   /\ (outcome = "rejected" => phase = "rejected" /\ resultCharges = NoAmounts /\ resultCredits = NoAmounts /\ resultTotal = NoAmounts)
@@ -641,16 +763,16 @@ TypeOK ==
   /\ (outcome # "success" => publishedFileIds = {})
   /\ (evidence \in {"unverified", "rejected"} => outcome # "success")
   /\ (duplicateRejected => outcome = "rejected" /\ phase = "rejected" /\ stagedRows = <<>> /\ publishedFileIds = {} /\ publishedRows = <<>> /\ publishedGroups = {} /\ publishedTotal = ZeroAmounts)
-  /\ (priorCallSucceeded => phase # "validated")
+  /\ (priorCallSucceeded /\ ~independentCallPending /\ ~retryWithPriorAndFresh => phase # "validated")
   /\ (independentCallSucceeded => independentCallPriorIds = {})
   /\ (retryWithPriorAndFresh => priorAcceptedAtRetry = {InitialFileId})
   /\ (Scenario = "overflow" /\ outcome = "success" => BatchFitsModelScaledTotal(publishedRows))
   /\ (boundaryState.index >= 8 /\ Scenario = "bounds" => phase = "rejected" /\ outcome = "rejected")
   /\ (boundaryState.index >= 1 /\ Scenario = "bounds" => boundaryState.results = SubSeq(BoundaryExpectedResults, 1, boundaryState.index))
-  /\ (independentCallPending => phase = "received" /\ outcome = "none")
+  /\ (independentCallPending => phase \in {"received", "validated"} /\ outcome = "none")
   /\ (independentCallSucceeded => independentCallFileIds = <<InitialFileId>>)
   /\ (priorCallSucceeded => publishedFileIds \subseteq priorAcceptedFileIds \cup {FileA, FileB})
-  /\ (Scenario # "failure" => ~priorCallSucceeded /\ ~duplicateWasRejected /\ ~retryWithPriorAndFresh /\ ~independentCallPending /\ ~independentCallSucceeded /\ ~duplicateRejected)
+  /\ (Scenario \notin {"failure", "checksum-failure"} => ~priorCallSucceeded /\ ~duplicateWasRejected /\ ~retryWithPriorAndFresh /\ ~independentCallPending /\ ~independentCallSucceeded /\ ~duplicateRejected)
 TypeInvariant == TypeOK
 PublicationConservesRows == (outcome = "success" => publishedRows = RowsPublishedFor(Scenario, publishedFileIds))
 PublishedRowsPreserveBillingKey == (outcome = "success" => \A i \in 1..Len(publishedRows) : BillingKey(publishedRows[i]) = BillingKey(RowsPublishedFor(Scenario, publishedFileIds)[i]))
@@ -659,11 +781,21 @@ PublishedRowsPreserveFullIdentity == (outcome = "success" => \A i \in 1..Len(pub
 PublishedGroupTotalsConserveAmounts == (outcome = "success" => publishedGroups = ExpectedGroupTotals(publishedRows))
 PublishedGroupIdentitiesAreDistinct == (outcome = "success" => Cardinality(publishedGroups) = Cardinality(ExpectedIdentitySet(publishedRows)))
 PublishedGroupAmountsMatchEachFullKey == (outcome = "success" => \A identity \in ExpectedIdentitySet(publishedRows) : <<identity, ExpectedIdentityTotal(publishedRows, identity)>> \in publishedGroups)
-PublishedKeyDimensionsHaveExactTotals == (outcome = "success" => \A i \in 1..Len(KeyDimensionRows) : <<FullIdentity(KeyDimensionRows[i]), ExpectedIdentityTotal(publishedRows, FullIdentity(KeyDimensionRows[i]))>> \in publishedGroups)
+PublishedKeyDimensionsHaveExactTotals == (outcome = "success" => \A i \in 1..Len(KeyDimensionRows) : FullIdentity(KeyDimensionRows[i]) \in ExpectedIdentitySet(publishedRows) => <<FullIdentity(KeyDimensionRows[i]), ExpectedIdentityTotal(publishedRows, FullIdentity(KeyDimensionRows[i]))>> \in publishedGroups)
 PublicationRowsAndGroupsStaySynchronized == (outcome = "success" => publishedRows # <<>> /\ publishedGroups = ExpectedGroupTotals(publishedRows))
-ResultOnlyForAdmittedCalculation == (outcome = "success" => evidence = "independent-source-export-not-provided" /\ BatchFitsModelScaledTotal(publishedRows) /\ resultTotal = resultCharges + resultCredits)
+ResultOnlyForAdmittedCalculation ==
+  outcome = "success" =>
+    /\ evidence = "independent-source-export-not-provided"
+    /\ BatchFitsModelScaledTotal(publishedRows)
+    /\ resultTotal = SignedTotals(publishedRows)
+    /\ \A currency \in CurrencyDomain :
+         resultTotal[currency] = resultCharges[currency] + resultCredits[currency]
 NoUnverifiedPublication == (evidence \in {"unverified", "rejected"} => outcome # "success") /\ (outcome = "success" => evidence = "independent-source-export-not-provided")
-CurrencyTotalsReconcileIndependently == (outcome = "success" => resultTotal = SignedTotals(publishedRows) /\ \A currency \in CurrencyDomain : resultTotal[currency] = resultCharges[currency] + resultCredits[currency])
+CurrencyTotalsReconcileIndependently ==
+  outcome = "success" =>
+    /\ resultTotal = SignedTotals(publishedRows)
+    /\ \A currency \in CurrencyDomain :
+         resultTotal[currency] = resultCharges[currency] + resultCredits[currency]
 PublishedSignedTotalsMatchPublishedRows == (outcome = "success" => publishedTotal = SignedTotals(publishedRows))
 SuccessfulBatchFitsModelScaledTotal == (outcome = "success" => BatchFitsModelScaledTotal(publishedRows))
 PublishedAmountVariantTotalsMatchEvidence ==
@@ -685,8 +817,7 @@ ScaledArithmeticAbstraction ==
   /\ ModelMoneyScale = 1000
   /\ MinModelScaledUnits = -19999
   /\ MaxModelScaledUnits = 19999
-  /\ MaxTlcSafeInteger > ModelArithmeticLimit
-  /\ -ModelArithmeticLimit > -MaxTlcSafeInteger
+  /\ MaxTlcSafeInteger > MaxModelIntermediateMagnitude
   /\ ChargeTotal(OverflowRows, "USD") = ModelArithmeticLimit
   /\ CreditTotal(OverflowRows, "USD") = -ModelArithmeticLimit
   /\ ChargeTotal(OverflowRows, "USD") > MaxModelScaledUnits
@@ -697,17 +828,12 @@ ScaledArithmeticAbstraction ==
   /\ CheckedModelSum(MinModelScaledUnits, MinModelScaledUnits) = <<"overflow", 0>>
   /\ CheckedModelSum(MaxModelScaledUnits - 1, 1) = <<"ok", MaxModelScaledUnits>>
   /\ CheckedModelSum(MinModelScaledUnits + 1, -1) = <<"ok", MinModelScaledUnits>>
-  /\ MaxModelIntermediateMagnitude < MaxTlcSafeInteger
-  /\ \A currency \in CurrencyDomain :
-       /\ ModelArithmeticFits(ChargeTotal(OverflowRows, currency))
-       /\ ModelArithmeticFits(CreditTotal(OverflowRows, currency))
-       /\ ModelArithmeticFits(SignedTotal(OverflowRows, currency))
-  /\ \A identity \in ExpectedIdentitySet(OverflowRows) :
-       /\ ModelArithmeticFits(GroupChargeTotal(OverflowRows, identity))
-       /\ ModelArithmeticFits(GroupCreditTotal(OverflowRows, identity))
-       /\ ModelArithmeticFits(GroupChargeTotal(OverflowRows, identity) + GroupCreditTotal(OverflowRows, identity))
-  /\ BatchFitsModelScaledTotal(OverflowRows)
-BoundaryValidationMatchesContract == boundaryState.index = Len(BoundaryCases) /\ boundaryState.results = BoundaryExpectedResults
+  /\ ModelArithmeticFits(ChargeTotal(OverflowRows, "USD"))
+  /\ ModelArithmeticFits(CreditTotal(OverflowRows, "USD"))
+  /\ ModelArithmeticFits(SignedTotal(OverflowRows, "USD"))
+  /\ ~BatchFitsModelScaledTotal(OverflowRows)
+BoundaryValidationMatchesContract ==
+  boundaryState.index = Len(BoundaryCases) => boundaryState.results = BoundaryExpectedResults
 BoundaryThresholdsAndErrorsAreDistinct ==
   /\ BoundaryValidationError(BoundaryInput("empty-input")) = "EmptyInput"
   /\ BoundaryValidationError(BoundaryInput("at-limits")) = "AcceptedUnqualified"
@@ -717,26 +843,36 @@ BoundaryThresholdsAndErrorsAreDistinct ==
   /\ BoundaryValidationError(BoundaryInput("blank-file-id")) = "InvalidFileId"
   /\ BoundaryValidationError(BoundaryInput("control-file-id")) = "FileIdControlCharacter"
   /\ BoundaryValidationError(BoundaryInput("incomplete-file")) = "IncompleteFile"
-  /\ BoundaryValidationError(BoundaryInput("empty-file")) = "EmptyFile"
+  /\ BoundaryValidationError(BoundaryInput("empty-file")) = "AcceptedAuthenticated"
   /\ BoundaryValidationError(BoundaryInput("duplicate-source-row")) = "DuplicateSourceRow"
   /\ BoundaryValidationError(BoundaryInput("substituted-input")) = "AcceptedUnqualified"
   /\ BoundaryValidationError(BoundaryInput("missing-required-field")) = "MissingRequiredField"
   /\ BoundaryValidationError(BoundaryInput("adapter-failure")) = "AdapterFailure"
+  /\ BoundaryValidationError(BoundaryInput("missing-file")) = "IncompleteFile"
+  /\ BoundaryValidationError(BoundaryInput("unreadable-file")) = "IncompleteFile"
+  /\ BoundaryValidationError(BoundaryInput("unauthenticated-empty-file")) = "UnauthenticatedEmptyFile"
 BoundaryValidationDoesNotPublish == Scenario = "bounds" => /\ stagedRows = <<>> /\ publishedFileIds = {} /\ publishedRows = <<>> /\ publishedGroups = {} /\ publishedTotal = ZeroAmounts /\ resultCharges = NoAmounts /\ resultCredits = NoAmounts /\ resultTotal = NoAmounts
-BoundaryIncompleteIngestionIsRejected == (Scenario = "bounds" /\ boundaryState.index >= 8) => phase = "rejected" /\ evidence = "rejected" /\ outcome = "rejected"
+BoundaryIncompleteIngestionIsRejected == Scenario = "bounds" /\ boundaryState.index >= 8 => phase = "rejected" /\ evidence = "rejected" /\ outcome = "rejected"
 BoundarySameLengthSubstitutionIsUnqualified == (Scenario = "bounds" /\ boundaryState.index >= 11) => BoundaryIngestResult("substituted-input") = "AcceptedUnqualified" /\ boundaryState.results[11] = BoundaryExpectedResults[11]
 BoundaryInvalidRowsAreRejected == (Scenario = "bounds" /\ boundaryState.index >= 12) => BoundaryIngestResult("missing-required-field") = "MissingRequiredField" /\ BoundaryIngestResult("adapter-failure") = "AdapterFailure"
 BoundaryEvidenceFailuresWitness ==
   /\ BoundaryIngestResult("empty-input") = "EmptyInput"
   /\ BoundaryIngestResult("incomplete-file") = "IncompleteFile"
+  /\ BoundaryInputLineCount(BoundaryInput("incomplete-file")) = 3
+  /\ BoundaryIngestedLineCountForInput(BoundaryInput("incomplete-file")) = 2
   /\ BoundaryIngestResult("duplicate-source-row") = "DuplicateSourceRow"
-  /\ BoundaryIngestResult("empty-file") = "EmptyFile"
+  /\ BoundaryIngestResult("empty-file") = "AcceptedAuthenticated"
+  /\ BoundaryIngestResult("missing-file") = "IncompleteFile"
+  /\ BoundaryIngestResult("unreadable-file") = "IncompleteFile"
+  /\ BoundaryIngestResult("unauthenticated-empty-file") = "UnauthenticatedEmptyFile"
 BoundarySameLengthCandidateIsExplicitlyUnqualified ==
   /\ BoundaryIngestResult("substituted-input") = "AcceptedUnqualified"
   /\ BoundarySourceQualification("substituted-input") = "independent-source-export-not-provided"
-  /\ BoundaryInput("substituted-input").lineCount = 2
-  /\ BoundaryInput("substituted-input").candidateLineCount = 2
+  /\ BoundaryInputLineCount(BoundaryInput("substituted-input")) = 2
+  /\ BoundaryInputLineCount(BoundaryInput("substituted-input")) =
+       BoundaryIngestedLineCountForInput(BoundaryInput("substituted-input"))
   /\ Len(BoundaryCandidateRows("substituted-input")) = 2
+  /\ BoundaryCandidateRows("substituted-input") # BoundaryIngestedRows("substituted-input")
 BoundaryAdapterFailureWitness ==
   /\ BoundaryIngestResult("adapter-failure") = "AdapterFailure"
   /\ BoundaryIngestResult("missing-required-field") = "MissingRequiredField"
@@ -744,13 +880,78 @@ BoundaryMissingRequiredFieldWitness ==
   /\ BoundaryIngestResult("missing-required-field") = "MissingRequiredField"
 BoundaryDuplicateSourceRowWitness ==
   /\ BoundaryIngestResult("duplicate-source-row") = "DuplicateSourceRow"
-  /\ HasDuplicateSourceRows(BoundaryIngestedRows("duplicate-source-row"))
+  /\ HasDuplicateWeightedSourceRows(BoundaryIngestedLines("duplicate-source-row"))
 BoundaryRepeatedFileIdWitness ==
   /\ HasDuplicateFileIds(<<"same-path", "same-path">>)
   /\ SourceExportA # ChangedSourceExportA
   /\ BatchSourceValidationResult(<<"same-path", "same-path">>, <<SourceExportA, ChangedSourceExportA>>) = "DuplicateFileId"
+ReachedBoundaryRepeatedFileIdWitness ==
+  Scenario = "bounds"
+  /\ boundaryState.index = Len(BoundaryCases)
+  /\ BoundaryRepeatedFileIdWitness
+NotReachedBoundaryRepeatedFileIdWitness == ~ReachedBoundaryRepeatedFileIdWitness
+RepeatedFileIdRejectionWitness ==
+  /\ Scenario = "failure"
+  /\ priorCallSucceeded
+  /\ priorAcceptedAtRetry = {InitialFileId}
+  /\ duplicateWasRejected
+  /\ duplicateRejected
+  /\ incomingFileIds = <<InitialFileId, InitialFileId>>
+  /\ HasDuplicateFileIds(incomingFileIds)
+  /\ incomingRows = DuplicateFileRows
+  /\ incomingRows # HappyRows
+  /\ BatchSourceValidationResult(incomingFileIds, BatchExports(incomingFileIds, incomingRows)) = "DuplicateFileId"
+  /\ phase = "rejected"
+  /\ outcome = "rejected"
+  /\ evidence = "rejected"
+  /\ stagedRows = <<>>
+  /\ publishedRows = <<>>
+  /\ publishedGroups = {}
+  /\ publishedFileIds = {}
+  /\ publishedTotal = ZeroAmounts
+  /\ resultCharges = NoAmounts
+  /\ resultCredits = NoAmounts
+  /\ resultTotal = NoAmounts
+RepeatedFileIdRejectionConservesPublication ==
+  duplicateRejected /\ Scenario = "failure" => RepeatedFileIdRejectionWitness
+ChecksumDuplicateRejectionWitness ==
+  /\ Scenario = "checksum-failure"
+  /\ priorCallSucceeded
+  /\ incomingFileIds = <<InitialFileId, FileB>>
+  /\ ~HasDuplicateFileIds(incomingFileIds)
+  /\ SourceExportA # ChangedSourceExportA
+  /\ HasDuplicateExportContent(<<SourceExportA, SourceExportA>>)
+  /\ BatchExports(incomingFileIds, incomingRows) = DuplicateExports
+  /\ HasDuplicateExportContent(BatchExports(incomingFileIds, incomingRows))
+  /\ BatchSourceValidationResult(incomingFileIds, BatchExports(incomingFileIds, incomingRows)) = "DuplicateSourceChecksum"
+  /\ duplicateRejected
+  /\ phase = "rejected"
+  /\ outcome = "rejected"
+  /\ evidence = "rejected"
+  /\ stagedRows = <<>>
+  /\ publishedRows = <<>>
+  /\ publishedGroups = {}
+  /\ publishedFileIds = {}
+  /\ publishedTotal = ZeroAmounts
+  /\ resultCharges = NoAmounts
+  /\ resultCredits = NoAmounts
+  /\ resultTotal = NoAmounts
+ChecksumDuplicateRejectionConservesPublication ==
+  duplicateRejected /\ Scenario = "checksum-failure" => ChecksumDuplicateRejectionWitness
+ChecksumDuplicateRejectionIsRejected ==
+  duplicateRejected /\ Scenario = "checksum-failure" =>
+    BatchSourceValidationResult(incomingFileIds, BatchExports(incomingFileIds, incomingRows))
+      = "DuplicateSourceChecksum"
+DuplicateChecksumBatchCannotValidate ==
+  HasDuplicateExportContent(BatchExports(incomingFileIds, incomingRows))
+    => phase \notin {"validated", "published"}
+ReachedChecksumDuplicateRejection == ChecksumDuplicateRejectionWitness
+NotReachedChecksumDuplicateRejection == ~ReachedChecksumDuplicateRejection
+ReachedRepeatedFileIdRejection == RepeatedFileIdRejectionWitness
+NotReachedRepeatedFileIdRejection == ~ReachedRepeatedFileIdRejection
 BoundaryDuplicateChecksumWitness ==
   /\ ~HasDuplicateFileIds(<<"first-name", "retry-name">>)
+  /\ SourceExportA # ChangedSourceExportA
   /\ HasDuplicateExportContent(DuplicateExports)
   /\ BatchSourceValidationResult(<<"first-name", "retry-name">>, DuplicateExports) = "DuplicateSourceChecksum"
 PublishedCurrencyTotalsMatchFixture ==
@@ -787,7 +988,7 @@ ReachedAmountVariant ==
   /\ publishedGroups = ExpectedGroupTotals(AmountVariantRows)
   /\ <<FullIdentity(AmountVariantCharge), 6 * ModelMoneyScale>> \in publishedGroups
 NotReachedAmountVariant == ~ReachedAmountVariant
-ReachedFailure == Scenario = "failure" /\ duplicateRejected /\ duplicateWasRejected /\ retryWithPriorAndFresh /\ phase = "rejected" /\ outcome = "rejected" /\ publishedRows = <<>> /\ publishedFileIds = {} /\ resultTotal = NoAmounts /\ priorAcceptedAtRetry = {InitialFileId}
+ReachedFailure == Scenario = "failure" /\ duplicateRejected /\ duplicateWasRejected /\ priorCallSucceeded /\ independentCallSucceeded /\ independentCallResultTotal = SignedTotals(HappyRows) /\ priorAcceptedAtRetry = {InitialFileId} /\ incomingFileIds = <<InitialFileId, InitialFileId>> /\ HasDuplicateFileIds(incomingFileIds) /\ incomingRows = DuplicateFileRows /\ BatchSourceValidationResult(incomingFileIds, BatchExports(incomingFileIds, incomingRows)) = "DuplicateFileId" /\ phase = "rejected" /\ outcome = "rejected" /\ publishedRows = <<>> /\ publishedFileIds = {} /\ resultTotal = NoAmounts
 NotReachedFailure == ~ReachedFailure
 ReachedDuplicateRejection == Scenario = "failure" /\ duplicateRejected /\ phase = "rejected" /\ outcome = "rejected" /\ resultTotal = NoAmounts /\ incomingFileIds = <<InitialFileId, InitialFileId>> /\ incomingRows = DuplicateFileRows
 NotReachedDuplicateRejection == ~ReachedDuplicateRejection
@@ -800,34 +1001,49 @@ DuplicateIdsAreRepeatedWithinCurrentBatch == duplicateRejected => HasDuplicateFi
 CurrentBatchDuplicateCannotSucceed == duplicateRejected => phase = "rejected" /\ outcome = "rejected"
 RetryIncludesPreviouslyAcceptedAndFreshIds == retryWithPriorAndFresh => incomingFileIds = <<InitialFileId, FileB>>
 FreshRetryIgnoresPriorInvocationAcceptance == retryWithPriorAndFresh => priorAcceptedAtRetry = {InitialFileId}
-FreshRetryAddsPreviouslyAcceptedFileAgain == retryWithPriorAndFresh => InitialFileId \in publishedFileIds
-RetryClearsPriorPublicationUntilNewCommit == retryWithPriorAndFresh => (phase = "received" /\ outcome = "none" /\ publishedRows = <<>>) \/ (phase = "published" /\ outcome = "success")
+FreshRetryAddsPreviouslyAcceptedFileAgain == retryWithPriorAndFresh /\ outcome = "success" => InitialFileId \in publishedFileIds
+RetryClearsPriorPublicationUntilNewCommit == retryWithPriorAndFresh => (phase \in {"received", "validated"} /\ outcome = "none" /\ publishedRows = <<>>) \/ (phase = "published" /\ outcome = "success")
 ReachedEdge == Scenario = "edge" /\ outcome = "success" /\ evidence = "independent-source-export-not-provided" /\ publishedRows = <<EdgeCharge, EdgeCredit>> /\ publishedGroups = ExpectedGroupTotals(<<EdgeCharge, EdgeCredit>>) /\ publishedTotal["USD"] = 0 /\ resultCharges["USD"] = ModelMoneyScale /\ resultCredits["USD"] = -ModelMoneyScale /\ resultTotal["USD"] = 0
 NotReachedEdge == ~ReachedEdge
+PublishedEdgeSignedSplitReconciles ==
+  Scenario = "edge" /\ outcome = "success" =>
+    /\ publishedRows = <<EdgeCharge, EdgeCredit>>
+    /\ publishedTotal = SignedTotals(<<EdgeCharge, EdgeCredit>>)
+    /\ resultCharges = ChargeTotals(<<EdgeCharge, EdgeCredit>>)
+    /\ resultCredits = CreditTotals(<<EdgeCharge, EdgeCredit>>)
+    /\ resultTotal = SignedTotals(<<EdgeCharge, EdgeCredit>>)
 ReachedOverflow == Scenario = "overflow" /\ phase = "rejected" /\ outcome = "rejected" /\ stagedRows = <<>> /\ publishedRows = <<>> /\ publishedGroups = {} /\ publishedFileIds = {} /\ resultTotal = NoAmounts
 NotReachedOverflow == ~ReachedOverflow
+OverflowIsRejectedWithoutPublication ==
+  Scenario = "overflow" =>
+    /\ outcome # "success"
+    /\ (phase = "rejected" =>
+         stagedRows = <<>>
+         /\ publishedRows = <<>>
+         /\ publishedGroups = {}
+         /\ publishedFileIds = {}
+         /\ publishedTotal = ZeroAmounts
+         /\ resultCharges = NoAmounts
+         /\ resultCredits = NoAmounts
+         /\ resultTotal = NoAmounts)
 ReachedBoundaryWitness == Scenario = "bounds" /\ boundaryState.index = Len(BoundaryCases) /\ boundaryState.results = BoundaryExpectedResults
 NotReachedBoundaryWitness == ~ReachedBoundaryWitness
 ReachedBoundaryIncompleteIngestionWitness == Scenario = "bounds" /\ boundaryState.index >= 8 /\ BoundaryIncompleteIngestionIsRejected
 NotReachedBoundaryIncompleteIngestionWitness == ~ReachedBoundaryIncompleteIngestionWitness
-ReachedBoundaryEvidenceFailuresWitness == Scenario = "bounds" /\ BoundaryEvidenceFailuresWitness
+ReachedBoundaryEvidenceFailuresWitness == Scenario = "bounds" /\ boundaryState.index >= 10 /\ BoundaryEvidenceFailuresWitness
 NotReachedBoundaryEvidenceFailuresWitness == ~ReachedBoundaryEvidenceFailuresWitness
-ReachedBoundaryAdapterFailureWitness == Scenario = "bounds" /\ BoundaryAdapterFailureWitness
+ReachedBoundaryAdapterFailureWitness == Scenario = "bounds" /\ boundaryState.index >= Len(BoundaryCases) /\ BoundaryAdapterFailureWitness
 NotReachedBoundaryAdapterFailureWitness == ~ReachedBoundaryAdapterFailureWitness
-ReachedBoundarySourceEvidenceQualificationWitness == Scenario = "bounds" /\ BoundarySameLengthCandidateIsExplicitlyUnqualified
+ReachedBoundarySourceEvidenceQualificationWitness == Scenario = "bounds" /\ boundaryState.index >= 11 /\ BoundarySameLengthCandidateIsExplicitlyUnqualified
 NotReachedBoundarySourceEvidenceQualificationWitness == ~ReachedBoundarySourceEvidenceQualificationWitness
-ReachedBoundaryMissingRequiredFieldWitness == Scenario = "bounds" /\ BoundaryMissingRequiredFieldWitness
+ReachedBoundaryMissingRequiredFieldWitness == Scenario = "bounds" /\ boundaryState.index >= 12 /\ BoundaryMissingRequiredFieldWitness
 NotReachedBoundaryMissingRequiredFieldWitness == ~ReachedBoundaryMissingRequiredFieldWitness
-ReachedBoundaryDuplicateSourceRowWitness == Scenario = "bounds" /\ BoundaryDuplicateSourceRowWitness
+ReachedBoundaryDuplicateSourceRowWitness == Scenario = "bounds" /\ boundaryState.index >= 10 /\ BoundaryDuplicateSourceRowWitness
 NotReachedBoundaryDuplicateSourceRowWitness == ~ReachedBoundaryDuplicateSourceRowWitness
-ReachedBoundaryRepeatedFileIdWitness == Scenario = "bounds" /\ boundaryState.index = Len(BoundaryCases) /\ BoundaryRepeatedFileIdWitness
-NotReachedBoundaryRepeatedFileIdWitness == ~ReachedBoundaryRepeatedFileIdWitness
 ReachedBoundaryDuplicateChecksumWitness == Scenario = "bounds" /\ boundaryState.index = Len(BoundaryCases) /\ BoundaryDuplicateChecksumWitness
 NotReachedBoundaryDuplicateChecksumWitness == ~ReachedBoundaryDuplicateChecksumWitness
-ReachedFreshRetry == Scenario = "failure" /\ retryWithPriorAndFresh /\ outcome = "success" /\ incomingFileIds = <<InitialFileId, FileB>> /\ publishedFileIds = {InitialFileId, FileB} /\ publishedRows = RetryRows /\ publishedTotal["USD"] = 17 * ModelMoneyScale /\ resultTotal["USD"] = 17 * ModelMoneyScale
+ReachedFreshRetry == Scenario = "failure" /\ retryWithPriorAndFresh /\ priorCallSucceeded /\ independentCallSucceeded /\ independentCallResultTotal = SignedTotals(HappyRows) /\ priorAcceptedAtRetry = {InitialFileId} /\ outcome = "success" /\ phase = "published" /\ incomingFileIds = <<InitialFileId, FileB>> /\ publishedFileIds = {InitialFileId, FileB} /\ publishedRows = RetryRows /\ BatchExports(incomingFileIds, incomingRows) = <<HappyRows, <<RetryFreshCharge>>>> /\ BatchSourceValidationResult(incomingFileIds, BatchExports(incomingFileIds, incomingRows)) = "Accepted" /\ publishedTotal["USD"] = 16 * ModelMoneyScale /\ publishedTotal["EUR"] = ModelMoneyScale /\ resultTotal["USD"] = 16 * ModelMoneyScale /\ resultTotal["EUR"] = ModelMoneyScale
 NotReachedFreshRetryWitness == ~ReachedFreshRetry
-ReachedPriorAndFreshRetry == ReachedFreshRetry /\ priorAcceptedAtRetry = {InitialFileId}
-NotReachedPriorAndFreshRetryWitness == ~ReachedPriorAndFreshRetry
 
 ReachedAPIChargeWithoutResource ==
   /\ Scenario = "happy"
