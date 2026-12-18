@@ -74,7 +74,7 @@ async fn measure(store: &PgStore, pool: &PgPool, count: u32, mixed: bool) -> Tes
         let start = Instant::now();
         let (first, rest) = legacy_claim(store, &sweep, now, LIMIT).await?;
         let legacy_ns = start.elapsed().as_nanos();
-        let legacy_scopes = verify_legacy_claim(first, rest, u64::from(pending))?;
+        let legacy_scopes = verify_legacy_claim(first, rest, LIMIT, u64::from(pending))?;
         expire_claimed(pool, &sweep).await?;
         let next_now = now.saturating_add(1);
         let start = Instant::now();
@@ -121,12 +121,19 @@ async fn legacy_claim(
 fn verify_legacy_claim(
     first: Option<WorkLease>,
     rest: Vec<WorkLease>,
+    limit: u16,
     pending: u64,
 ) -> TestResult<Vec<ScopeKey>> {
     let first = first.ok_or_else(|| std::io::Error::other("legacy claim returned no lease"))?;
-    assert_eq!(first.pending_work(), Some(pending));
-    assert_eq!(rest.len(), usize::from(LIMIT.saturating_sub(1)));
-    let mut scopes = Vec::with_capacity(usize::from(LIMIT));
+    require(
+        first.pending_work() == Some(pending),
+        "legacy first claim has unexpected pending depth",
+    )?;
+    require(
+        rest.len() == usize::from(limit.saturating_sub(1)),
+        "legacy follow-up claim returned an unexpected count",
+    )?;
+    let mut scopes = Vec::with_capacity(usize::from(limit));
     scopes.push(first.scope().clone());
     scopes.extend(rest.iter().map(|lease| lease.scope().clone()));
     Ok(scopes)
@@ -143,14 +150,20 @@ async fn compare_legacy_and_batch(
 ) -> TestResult {
     expire_claimed(pool, sweep).await?;
     let (first, rest) = legacy_claim(store, sweep, 1_000, limit).await?;
-    let legacy = verify_legacy_claim(first, rest, pending)?;
-    assert_eq!(legacy, expected, "legacy claims do not follow SQL priority");
+    let legacy = verify_legacy_claim(first, rest, limit, pending)?;
+    require(
+        legacy == expected,
+        "legacy claims do not follow SQL priority",
+    )?;
 
     expire_claimed(pool, sweep).await?;
     let batch = store
         .claim_batch_with_depth(sweep, 1_001, 60_000, limit)
         .await?;
-    assert_eq!(scopes(&batch), expected, "batch claim changed SQL priority");
+    require(
+        scopes(&batch) == expected,
+        "batch claim changed SQL priority",
+    )?;
     assert_claim_depth(&batch, usize::from(limit), pending, generation)?;
     Ok(())
 }
@@ -166,48 +179,8 @@ async fn compact_postgres_fixture_preserves_exact_equal_priority_order_for_index
     let (registry, _) = registry(1, None)?;
     let store = PgStore::create(&url, registry, PgWriteConfig::default()).await?;
     let result = async {
-        let sweep = SweepId::new("compact-claim-priority".to_owned())?;
-        let works = (0..ROWS)
-            .map(|index| work(&sweep, index))
-            .collect::<TestResult<Vec<_>>>()?;
-        store.seed_works(&works).await?;
-
-        let indexed_expected = expected_priority(&pool, &sweep, usize::from(LIMIT)).await?;
-        assert_ne!(indexed_expected, sorted_scopes(indexed_expected.clone()));
-        assert_eq!(
-            indexed_expected,
-            md5_priority(&pool, &sweep, usize::from(LIMIT)).await?,
-            "equal-priority fixture must follow md5 then scope order",
-        );
-        compare_legacy_and_batch(
-            &store,
-            &pool,
-            &sweep,
-            LIMIT,
-            &indexed_expected,
-            u64::from(ROWS),
-            2,
-        )
-        .await?;
-
-        let bulk_limit = LIMIT.saturating_add(1);
-        let bulk_expected = expected_priority(&pool, &sweep, usize::from(bulk_limit)).await?;
-        assert_ne!(bulk_expected, sorted_scopes(bulk_expected.clone()));
-        assert_eq!(
-            bulk_expected,
-            md5_priority(&pool, &sweep, usize::from(bulk_limit)).await?,
-            "equal-priority bulk fixture must follow md5 then scope order",
-        );
-        compare_legacy_and_batch(
-            &store,
-            &pool,
-            &sweep,
-            bulk_limit,
-            &bulk_expected,
-            u64::from(ROWS),
-            4,
-        )
-        .await?;
+        compact_order_case(&store, &pool, "compact-indexed", ROWS, LIMIT).await?;
+        compact_order_case(&store, &pool, "compact-bulk", ROWS, LIMIT.saturating_add(1)).await?;
         Ok::<_, Box<dyn std::error::Error>>(())
     }
     .await;
@@ -216,6 +189,42 @@ async fn compact_postgres_fixture_preserves_exact_equal_priority_order_for_index
     let cleanup = database.finish().await;
     result.and(cleanup.map_err(Into::into))?;
     Ok(())
+}
+
+async fn compact_order_case(
+    store: &PgStore,
+    pool: &PgPool,
+    sweep_name: &str,
+    rows: u32,
+    limit: u16,
+) -> TestResult {
+    let sweep = SweepId::new(sweep_name.to_owned())?;
+    let works = (0..rows)
+        .map(|index| work(&sweep, index))
+        .collect::<TestResult<Vec<_>>>()?;
+    store.seed_works(&works).await?;
+    let expected = expected_priority(pool, &sweep, usize::from(limit)).await?;
+    require(
+        expected.len() == usize::from(limit),
+        "fixture does not contain the requested priority prefix",
+    )?;
+    require(
+        expected != sorted_scopes(expected.clone()),
+        "fixture priority prefix must differ from natural scope order",
+    )?;
+    require(
+        expected == md5_priority(pool, &sweep, usize::from(limit)).await?,
+        "equal-priority fixture must follow md5 then scope order",
+    )?;
+    compare_legacy_and_batch(store, pool, &sweep, limit, &expected, u64::from(rows), 2).await
+}
+
+fn require(condition: bool, message: &str) -> TestResult {
+    if condition {
+        Ok(())
+    } else {
+        Err(message.into())
+    }
 }
 
 async fn expected_priority(
@@ -255,13 +264,14 @@ async fn md5_priority(pool: &PgPool, sweep: &SweepId, limit: usize) -> TestResul
             .then_with(|| left.2.cmp(&right.2))
     });
     priority.truncate(limit);
-    decode_priorities(
-        priority
-            .into_iter()
-            .map(|(last_complete, _, scope)| (scope, last_complete, false))
-            .collect(),
-        limit,
-    )
+    decode_scopes(priority.into_iter().map(|(_, _, scope)| scope))
+}
+
+fn decode_scopes(scopes: impl IntoIterator<Item = Vec<u8>>) -> TestResult<Vec<ScopeKey>> {
+    scopes
+        .into_iter()
+        .map(|scope| Ok(inventory_engine::inventory::decode_scope_key(&scope)?))
+        .collect()
 }
 
 fn decode_priorities(rows: Vec<(Vec<u8>, i64, bool)>, limit: usize) -> TestResult<Vec<ScopeKey>> {
@@ -280,10 +290,7 @@ fn decode_priorities(rows: Vec<(Vec<u8>, i64, bool)>, limit: usize) -> TestResul
             .then_with(|| left.3.cmp(&right.3))
     });
     priority.truncate(limit);
-    priority
-        .into_iter()
-        .map(|(_, _, _, scope)| Ok(inventory_engine::inventory::decode_scope_key(&scope)?))
-        .collect()
+    decode_scopes(priority.into_iter().map(|(_, _, _, scope)| scope))
 }
 
 fn scopes(leases: &[WorkLease]) -> Vec<inventory_core::inventory::ScopeKey> {
@@ -303,19 +310,25 @@ fn assert_claim_depth(
     expected_depth: u64,
     generation: i64,
 ) -> TestResult {
-    assert_eq!(leases.len(), expected_count);
-    assert_eq!(
-        leases.first().and_then(WorkLease::pending_work),
-        Some(expected_depth)
-    );
-    assert!(leases.iter().all(|lease| lease.generation() == generation));
-    assert!(
+    require(
+        leases.len() == expected_count,
+        "claim returned an unexpected count",
+    )?;
+    require(
+        leases.first().and_then(WorkLease::pending_work) == Some(expected_depth),
+        "first claim has unexpected pending depth",
+    )?;
+    require(
+        leases.iter().all(|lease| lease.generation() == generation),
+        "claim generations differ from the expected generation",
+    )?;
+    require(
         leases
             .iter()
             .skip(1)
-            .all(|lease| lease.pending_work().is_none())
-    );
-    Ok(())
+            .all(|lease| lease.pending_work().is_none()),
+        "pending depth was repeated after the first claim",
+    )
 }
 
 fn verify_batched_claim(
