@@ -178,22 +178,17 @@ impl inventory_core::inventory::page_charge::ChargeChild for ProofChargeChild<'_
 }
 
 fn catalog_checkpoint() -> Result<QueueState<'static>, SweepError> {
-    let mut queue = QueueState::new_for_catalog(
-        SWEEP,
-        1,
-        1,
-        PROOF_QUEUE_BYTES,
-        CATALOG_DIGEST,
-    )?;
+    let mut queue = QueueState::new_for_catalog(SWEEP, 1, 1, PROOF_QUEUE_BYTES, CATALOG_DIGEST)?;
     queue.seed_scope(identity(A)?)?;
     assert_eq!(claim(&mut queue, A, 0, 1)?, Some(FIRST_CLAIM));
-    assert_eq!(commit(&mut queue, A, continuation(A, 1, None, [9; 32]))?, READY_RECEIPT);
+    assert_eq!(
+        commit(&mut queue, A, continuation(A, 1, None, [9; 32]))?,
+        READY_RECEIPT
+    );
     Ok(queue)
 }
 
-fn restore_catalog_checkpoint(
-    catalog: [u8; 32],
-) -> Result<QueueState<'static>, SweepError> {
+fn restore_catalog_checkpoint(catalog: [u8; 32]) -> Result<QueueState<'static>, SweepError> {
     let source = catalog_checkpoint()?;
     let scopes = BTreeSet::from([A]);
     let manifest = RestoreManifest {
@@ -261,7 +256,13 @@ fn catalog_mismatch_rejection_and_successor_retry_preserve_recoverable_state() {
         scope_view(&queue, A),
         Ok((1, Some(&[1][..]), None, &[[9; 32]][..], None))
     );
-    assert_eq!(claim(&mut queue, A, 0, 1), Ok(Some(Claim { generation: 2, until_ms: 1 })));
+    assert_eq!(
+        claim(&mut queue, A, 0, 1),
+        Ok(Some(Claim {
+            generation: 2,
+            until_ms: 1
+        }))
+    );
 
     let live: ScopeView<'_> = (2, Some(&[1][..]), Some(1), &[[9; 32]], None);
     let before_digest = queue.checkpoint_digest();
@@ -291,7 +292,6 @@ fn catalog_mismatch_rejection_and_successor_retry_preserve_recoverable_state() {
     kani::cover!(!wrong_catalog && rejected_successor);
     kani::cover!(!wrong_catalog && !rejected_successor);
 }
-
 
 #[kani::proof]
 #[kani::unwind(40)]
@@ -390,17 +390,20 @@ fn stale_dispatch_retry(stale_fence: bool) -> Result<(), SweepError> {
         None,
     )
     .map_err(|_| SweepError::IdentityBytes)?;
-    let mut queue = QueueState::new_for_catalog(
-        SWEEP,
-        1,
-        2,
-        PROOF_QUEUE_BYTES,
-        CATALOG_DIGEST,
-    )?;
+    let mut queue = QueueState::new_for_catalog(SWEEP, 1, 2, PROOF_QUEUE_BYTES, CATALOG_DIGEST)?;
     queue.seed_scope(identity(ROOT)?)?;
     assert_eq!(claim(&mut queue, ROOT, 0, 1)?, Some(FIRST_CLAIM));
-    assert_eq!(commit(&mut queue, ROOT, continuation(ROOT, 1, None, [9; 32]))?, READY_RECEIPT);
-    assert_eq!(claim(&mut queue, ROOT, 1, 1)?, Some(Claim { generation: 2, until_ms: 2 }));
+    assert_eq!(
+        commit(&mut queue, ROOT, continuation(ROOT, 1, None, [9; 32]))?,
+        READY_RECEIPT
+    );
+    assert_eq!(
+        claim(&mut queue, ROOT, 1, 1)?,
+        Some(Claim {
+            generation: 2,
+            until_ms: 2
+        })
+    );
 
     let attempted_generation = if stale_fence { 1 } else { 2 };
     let attempted_token = if stale_fence { Some(&[1][..]) } else { None };
@@ -441,19 +444,14 @@ fn stale_dispatch_retry(stale_fence: bool) -> Result<(), SweepError> {
     let before_digest = queue.checkpoint_digest();
     let before_bytes = queue.logical_bytes();
     let mut payload_checked = false;
-    let result = super::transition::commit_admitted_page(
-        &mut queue,
-        ROOT,
-        page,
-        Vec::new(),
-        || {
+    let result =
+        super::transition::commit_admitted_page(&mut queue, ROOT, page, Vec::new(), || {
             payload_checked = true;
             charge
                 .payload_bytes_with_limit(1)
                 .map(|_| ())
                 .map_err(PageCommitError::from)
-        },
-    );
+        });
     assert_eq!(result, Err(PageCommitError::Queue(SweepError::Stale)));
     assert!(!payload_checked);
     assert_eq!(queue.checkpoint_digest(), before_digest);
@@ -462,7 +460,13 @@ fn stale_dispatch_retry(stale_fence: bool) -> Result<(), SweepError> {
     let live: ScopeView<'_> = (2, Some(&[1][..]), Some(1), &[[9; 32]], None);
     assert_eq!(scope_view(&queue, ROOT), Ok(live));
 
-    assert_eq!(claim(&mut queue, ROOT, 2, 1)?, Some(Claim { generation: 3, until_ms: 3 }));
+    assert_eq!(
+        claim(&mut queue, ROOT, 2, 1)?,
+        Some(Claim {
+            generation: 3,
+            until_ms: 3
+        })
+    );
     let mut retry = continuation(ROOT, 3, Some(&[1]), [10; 32]);
     retry.next_token = Some(vec![2]);
     retry.observed_at_ms = 2;
