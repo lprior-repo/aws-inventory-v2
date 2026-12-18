@@ -1,0 +1,171 @@
+mod decision;
+
+use super::{q03, q07};
+use sha2::{Digest, Sha256};
+use std::str::FromStr;
+use tokio_util::sync::CancellationToken;
+
+#[derive(Debug, thiserror::Error)]
+pub enum LocalCatalogError {
+    #[error("local sample query identifier is invalid: {0}")]
+    QueryId(#[from] q07::QueryIdError),
+    #[error("local sample schema is invalid: {0}")]
+    Schema(#[from] q03::SchemaError),
+    #[error("local sample snapshot is invalid: {0}")]
+    Snapshot(#[from] q03::SnapshotError),
+    #[error("local sample query is invalid: {0}")]
+    Definition(#[from] q07::DefinitionBuildError),
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, thiserror::Error)]
+pub enum QueryIdParseError {
+    #[error("query identifier must use the form Q<number>")]
+    Format,
+    #[error("query identifier must use its canonical form, such as Q1")]
+    NonCanonical,
+    #[error("query identifier number is invalid")]
+    Number,
+    #[error("query identifier must be nonzero")]
+    Zero,
+}
+
+#[derive(Debug, thiserror::Error)]
+pub enum CatalogLookupError {
+    #[error("query identifier has invalid syntax: {0}")]
+    InvalidQueryId(#[from] QueryIdParseError),
+    #[error("unknown local query {0}")]
+    UnknownId(q07::QueryId),
+    #[error("local query validation failed: {0}")]
+    Validation(#[from] q07::NamedQueryError),
+    #[error("could not reserve memory for the bounded local query list")]
+    Allocation,
+}
+
+/// The executable's bundled, read-only example catalog and immutable sample data.
+/// It deliberately has no database, filesystem, provider, or network capability.
+pub struct LocalQueryCatalog {
+    schema: q03::SnapshotSchema,
+    definitions: [q07::NamedQueryDefinition; 2],
+    tables: q03::SnapshotTables,
+}
+
+impl LocalQueryCatalog {
+    pub fn bundled() -> Result<Self, LocalCatalogError> {
+        let schema = q03::SnapshotSchema::new(vec![q03::RelationSchema::new(
+            "resources",
+            vec![
+                q03::ColumnSchema::new("id", q03::ScalarType::Text, false),
+                q03::ColumnSchema::new("region", q03::ScalarType::Text, false),
+            ],
+        )])?;
+        let definition = q07::NamedQueryDefinition::new(
+            q07::NamedQueryInput::new(
+                q07::QueryId::new(1)?,
+                "sample_resources",
+                1,
+                q07::QueryAction::ReadOnly,
+                "SELECT id FROM resources ORDER BY id",
+            )
+            .with_required_relations(vec![q07::RelationId::new("resources")])
+            .with_examples(vec![q07::NamedQueryExample::new(
+                "sample",
+                "List the resource identities in the bundled offline snapshot.",
+                Vec::new(),
+            )]),
+            &schema,
+        )?;
+        let locations = q07::NamedQueryDefinition::new(
+            q07::NamedQueryInput::new(
+                q07::QueryId::new(2)?,
+                "sample_resource_locations",
+                1,
+                q07::QueryAction::ReadOnly,
+                "SELECT id, region FROM resources ORDER BY id",
+            )
+            .with_required_relations(vec![q07::RelationId::new("resources")])
+            .with_examples(vec![q07::NamedQueryExample::new(
+                "sample",
+                "List resource identities with their regions in the bundled offline snapshot.",
+                Vec::new(),
+            )]),
+            &schema,
+        )?;
+        let tables = q03::SnapshotTables::new(
+            schema.clone(),
+            vec![q03::SnapshotTable::new(
+                "resources",
+                vec![
+                    vec![q03::Scalar::Text("i-1".into()), q03::Scalar::Text("us-east-1".into())],
+                    vec![q03::Scalar::Text("i-2".into()), q03::Scalar::Text("us-east-1".into())],
+                ],
+            )],
+            q03::QueryProvenance::new(
+                "sample-revision-1",
+                1,
+                Sha256::digest(b"aws-inventory-q08/sample-v1\0i-1\0us-east-1\0i-2\0us-east-1").into(),
+            ),
+        )?;
+        Ok(Self { schema, definitions: [definition, locations], tables })
+    }
+
+    pub fn tables(&self) -> &q03::SnapshotTables {
+        &self.tables
+    }
+
+    pub fn query_catalog(&self) -> q07::QueryCatalog<'_> {
+        q07::QueryCatalog::new(&self.definitions, &self.schema)
+    }
+
+    pub fn list(&self) -> Result<Vec<q07::ValidatedNamedQuery<'_>>, CatalogLookupError> {
+        let catalog = self.query_catalog();
+        let mut queries = Vec::new();
+        queries.try_reserve_exact(self.definitions.len()).map_err(|_| CatalogLookupError::Allocation)?;
+        for definition in &self.definitions {
+            queries.push(q07::validate_named_query(definition, &catalog)?);
+        }
+        Ok(queries)
+    }
+
+    pub fn resolve(&self, id: q07::QueryId) -> Result<q07::ValidatedNamedQuery<'_>, CatalogLookupError> {
+        let catalog = self.query_catalog();
+        let definition = self
+            .definitions
+            .iter()
+            .find(|definition| definition.id() == id)
+            .ok_or(CatalogLookupError::UnknownId(id))?;
+        q07::validate_named_query(definition, &catalog).map_err(CatalogLookupError::from)
+    }
+
+    pub async fn execute(
+        &self,
+        id: q07::QueryId,
+        budget: q03::QueryBudget,
+        cancel: &CancellationToken,
+    ) -> Result<q03::QueryOutcome, q07::NamedQueryRunError> {
+        q07::run_named_query(
+            &self.query_catalog(),
+            id,
+            &[],
+            &self.tables,
+            budget,
+            cancel,
+        )
+        .await
+    }
+}
+
+pub fn parse_query_id(value: &str) -> Result<q07::QueryId, QueryIdParseError> {
+    if value.len() > 11 {
+        return Err(QueryIdParseError::Format);
+    }
+    if !decision::query_id_length_is_bounded(value.len()) {
+        return Err(QueryIdParseError::Format);
+    }
+    let digits = value.strip_prefix('Q').ok_or(QueryIdParseError::Format)?;
+    let number = u32::from_str(digits).map_err(|_| QueryIdParseError::Number)?;
+    let id = q07::QueryId::new(number).map_err(|_| QueryIdParseError::Zero)?;
+    if id.to_string() != value {
+        return Err(QueryIdParseError::NonCanonical);
+    }
+    Ok(id)
+}

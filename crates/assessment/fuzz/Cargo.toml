@@ -25,6 +25,13 @@ sha2 = "0.11.1"
 time = "=0.3.55"
 
 [[bin]]
+name = "aiq08"
+path = "fuzz_targets/aiq08.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
 name = "billing"
 path = "fuzz_targets/billing.rs"
 test = false
