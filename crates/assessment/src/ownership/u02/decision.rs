@@ -37,7 +37,7 @@ pub(super) fn exact_identifier_match(configured: &str, observed: &str) -> bool {
     result == if current <= next { current } else { next },
 ))]
 pub(super) fn minimum_priority(current: u8, next: u8) -> u8 {
-    current.min(next)
+    if current <= next { current } else { next }
 }
 
 #[cfg_attr(flux, flux::sig(fn(candidate: u8, selected: u8) -> bool))]
