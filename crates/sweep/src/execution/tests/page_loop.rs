@@ -3,6 +3,7 @@ use super::*;
 use draining::admission::{MAX_PAGES_PER_CLAIM, Owned};
 use inventory_core::inventory::ScopeOutcome;
 use inventory_engine::inventory::{PageCommit, WorkLease};
+use inventory_engine::limiter::{ApiError, RetryKind};
 use std::cell::{Cell, RefCell};
 
 struct Pager<'a> {
@@ -133,6 +134,87 @@ async fn settle(
             |_| std::future::ready(Ok(())),
         )
         .await)
+}
+
+#[tokio::test]
+#[ignore = "requires INVENTORY_POSTGRES_URL"]
+async fn given_retry_exhaustion_twice_then_terminal_scope_failure_survives_store_reopen() -> TestResult {
+    let fixture = Fixture::new("page-loop-retry-exhaustion-restart").await?;
+    let catalog = crate::record::policy_dfgk_tests::fixture::catalog()?;
+    use inventory_core::inventory::{AccountId, OperationId, Region, ScopeKey, ServiceId};
+    let test_scope = ScopeKey::new(
+        AccountId::parse("123456789012")?,
+        Region::parse("us-east-1")?,
+        ServiceId::parse("iottwinmaker")?,
+        OperationId::parse("ListWorkspaces")?,
+        None,
+    )?;
+    let resources = test_transport::Resources::new("us-east-1").await?;
+    let progress = crate::control::Progress::new(None);
+    let context = resources.runtime(&catalog, &fixture.store, &progress)?;
+    let retry_failure = || page::PageStage::Failure {
+        error: SweepError::Api(ApiError::RetryExhausted {
+            kind: RetryKind::Transient,
+            message: "fixture exhausted after attempt budget".into(),
+        }),
+        output_shape: None,
+    };
+    let first = fixture.seed().await?;
+    assert_eq!(first.generation(), 1);
+    page::commit_stage(&context, retry_failure(), first).await?;
+    let second = reclaim(&fixture).await?;
+    assert_eq!(second.generation(), 2);
+    page::commit_stage(&context, retry_failure(), second).await?;
+    drop(context);
+    fixture.store.close().await;
+
+    let store = crate::test_store::open(&fixture.database).await?;
+    let summary = store.sweep_summary(&fixture.sweep).await?;
+    assert_eq!(summary.failed_scopes, 1);
+    assert_eq!(summary.complete_scopes, 0);
+    assert_eq!(summary.partial_scopes, 0);
+    assert_eq!(summary.work_pending, 0);
+    let pool = crate::test_store::reader(&fixture.database).await?;
+    let sweep_outcome: (i64, i64, i64) = sqlx::query_as(
+        "SELECT complete,partial,failed FROM inventory.sweeps WHERE sweep_id=$1",
+    )
+    .bind(fixture.sweep.as_str()).fetch_one(&pool).await?;
+    assert_eq!(sweep_outcome, (0, 0, 1));
+    let outcomes: Vec<(Vec<u8>, String, Option<String>)> = sqlx::query_as(
+        "SELECT scope_key,outcome,detail FROM inventory.scope_outcomes WHERE sweep_id=$1",
+    )
+    .bind(fixture.sweep.as_str()).fetch_all(&pool).await?;
+    let scope_outcome = outcomes.into_iter().find_map(|(key, outcome, detail)| {
+        inventory_engine::inventory::decode_scope_key(&key)
+            .ok()
+            .filter(|scope| scope == &fixture.scope)
+            .map(|scope| (scope, outcome, detail))
+    }).ok_or("persisted outcome for the fixture scope is absent")?;
+    assert_eq!(scope_outcome.0, fixture.scope);
+    assert_eq!(scope_outcome.0, test_scope);
+    assert_eq!(scope_outcome.1, "failed");
+    assert_eq!(scope_outcome.2.as_deref(), Some("scope-failure:v1:transport"));
+    let oracle_dir = tempfile::tempdir()?;
+    let oracle = oracle_dir.path().join("oracle.tsv");
+    let oracle_text = "resource\tAWS::IoTTwinMaker::Workspace\t123456789012\tus-east-1\tworkspace\n";
+    std::fs::write(&oracle, oracle_text)?;
+    std::fs::write(oracle_dir.path().join("seed-matrix.tsv"), "")?;
+    let workspace = inventory_harness::e2e::workspace_root();
+    let coverage = inventory_harness::e2e::verify::Coverage::load(
+        &workspace.join("catalog/aws-api.catalog"),
+        &workspace.join("crates/harness/seeds"),
+        &["iottwinmaker".into()],
+    )?;
+    let error = coverage.verify_scope_coverage(fixture.database.url(), &oracle, "us-east-1")
+        .await.err().ok_or("consumer accepted persisted failure")?;
+    assert!(error.to_string().contains("planned scope is not complete"));
+    let report = std::fs::read_to_string(oracle_dir.path().join("coverage-status.report"))?;
+    assert!(report.lines().any(|line| line.contains("implemented\\tfailed: transport")));
+    std::fs::remove_file(oracle)?;
+    pool.close().await;
+    store.close().await;
+    fixture.database.finish().await?;
+    Ok(())
 }
 
 async fn reclaim(fixture: &Fixture) -> TestResult<WorkLease> {

@@ -607,6 +607,7 @@ pub(super) async fn counts_with_report(
                     work,
                     keys.map_or(&empty, |keys| &keys.required),
                     selection,
+                    "us-east-1",
                 )
                 .await
         },

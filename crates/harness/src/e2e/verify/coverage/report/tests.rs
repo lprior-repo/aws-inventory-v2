@@ -1,6 +1,12 @@
 use super::*;
 use crate::e2e::verify::coverage_status::Plans;
+use crate::e2e::verify::coverage_status::{Evidence, ScopeObligations, Status};
 use std::collections::{BTreeMap, BTreeSet};
+use inventory_core::inventory::{AccountId, OperationId, Region, ScopeKey, ServiceId};
+#[path = "scope_tests.rs"]
+mod scope_tests;
+#[path = "scope_tests.rs"]
+mod scope_tests;
 
 type TestResult = Result<(), Box<dyn std::error::Error>>;
 
@@ -36,6 +42,65 @@ fn given_persisted_failure_details_when_read_then_only_valid_codes_are_reported(
     }
 }
 
+fn scope(account: &str, region: &str) -> Result<ScopeKey, Box<dyn std::error::Error>> {
+    Ok(ScopeKey::new(
+        AccountId::parse(account)?,
+        Region::parse(region)?,
+        ServiceId::parse("ec2")?,
+        OperationId::parse("DescribeVpcs")?,
+        None,
+    )?)
+}
+
+#[test]
+fn given_same_count_replacement_scope_identity_then_consumer_rejects_it() -> TestResult {
+    let expected_scope = scope("123456789012", "us-east-1")?;
+    let replacement = scope("123456789013", "us-east-1")?;
+    let mut evidence = Evidence::default();
+    evidence.set_obligations(ScopeObligations::from([(
+        "ec2:DescribeVpcs".into(),
+        BTreeSet::from([expected_scope.clone()]),
+    )]));
+    evidence.scope_probe(replacement, Probe::Complete);
+    assert!(evidence.require_exact_complete().is_err());
+    assert!(matches!(
+        evidence.scope_status(
+            &BTreeSet::from([expected_scope]),
+            &BTreeSet::from(["ec2:DescribeVpcs".into()]),
+        ),
+        Some(Status::Mismatch)
+    ));
+    Ok(())
+}
+
+
+#[test]
+fn given_failed_and_complete_region_for_same_operation_then_failure_is_reported() -> TestResult {
+    let failed = scope("123456789012", "us-east-1")?;
+    let complete = scope("123456789012", "us-west-2")?;
+    let expected = BTreeSet::from([failed.clone(), complete.clone()]);
+    let mut evidence = Evidence::default();
+    evidence.set_obligations(ScopeObligations::from([(
+        "ec2:DescribeVpcs".into(), expected.clone(),
+    )]));
+    evidence.scope_probe(failed, Probe::Failed("AccessDenied"));
+    evidence.scope_probe(complete, Probe::Complete);
+    evidence.observe("AWS::EC2::VPC", "ec2:DescribeVpcs");
+    assert_eq!(
+        evidence.scope_status(&expected, &BTreeSet::from(["ec2:DescribeVpcs".into()])),
+        Some(Status::Failed("AccessDenied"))
+    );
+    Ok(())
+}
+
+
+#[test]
+fn given_empty_planned_scope_input_then_strict_coverage_is_rejected() {
+    let mut evidence = Evidence::default();
+    evidence.set_obligations(ScopeObligations::from([("ec2:ListVpcs".into(), BTreeSet::new())]));
+    assert!(evidence.require_exact_complete().is_err());
+}
+
 #[test]
 fn given_seed_matrix_file_when_reported_then_rejection_is_joined_and_unknown_steps_fail()
 -> TestResult {
@@ -46,6 +111,7 @@ fn given_seed_matrix_file_when_reported_then_rejection_is_joined_and_unknown_ste
     let kind = "AWS::Test::Thing";
     let coverage = Coverage {
         callable: Plans::from([(kind.into(), BTreeSet::from(["test:ListThings".into()]))]),
+        scope_plans: BTreeMap::new(),
         deferred: BTreeMap::new(),
         steps: BTreeMap::from([(step.into(), kind.into())]),
     };

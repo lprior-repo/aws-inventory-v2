@@ -1,14 +1,13 @@
 use super::{
     super::{
         Keys,
-        coverage_status::{self, Evidence, Probe, Selection},
-        read_text,
+        coverage_status::{self, Evidence, Probe, ScopeObligations, Selection},
     },
     Coverage,
 };
 use crate::HarnessError;
 use sqlx::{Connection, postgres::PgConnection};
-use std::path::Path;
+use std::{collections::BTreeSet, path::Path};
 
 impl Coverage {
     pub(in crate::e2e::verify) async fn report(
@@ -17,20 +16,38 @@ impl Coverage {
         work: &Path,
         expected: &Keys,
         selection: Selection<'_>,
+        home_region: &str,
     ) -> Result<(), HarnessError> {
-        let matrix = read_text(&work.join("seed-matrix.tsv"))?;
+        let obligations = self.scope_obligations(expected, selection, home_region)?;
+        let sweep = super::super::latest_sweep_id(database).await?;
+        let mut evidence = self.report_with_obligations(
+            database, expected, obligations.clone(), selection, &sweep,
+        ).await?;
+        self.publish_evidence(work, selection, &mut evidence)?;
+        if selection.requested.is_empty() {
+            evidence.strict_ready()?;
+            coverage_status::publish_strict(
+                &work.join("coverage-status.report"), &self.callable, &evidence, selection,
+            )
+        } else {
+            Ok(())
+        }
+    }
+
+    pub(in crate::e2e::verify) async fn report_with_obligations(
+        &self,
+        database: &str,
+        expected: &Keys,
+        obligations: ScopeObligations,
+        selection: Selection<'_>,
+        sweep: &str,
+    ) -> Result<Evidence, HarnessError> {
         let mut connection = PgConnection::connect(database).await?;
-        let result = collect(&mut connection, expected).await;
+        let result = collect_with_sweep(&mut connection, expected, obligations, sweep).await;
         let closed = connection.close().await;
-        let mut evidence = result?;
+        let evidence = result?;
         closed?;
-        self.rejected(&matrix, &mut evidence)?;
-        coverage_status::publish(
-            &work.join("coverage-status.report"),
-            &self.callable,
-            &evidence,
-            selection,
-        )
+        Ok(evidence)
     }
 
     fn rejected(&self, matrix: &str, evidence: &mut Evidence) -> Result<(), HarnessError> {
@@ -52,38 +69,83 @@ impl Coverage {
     }
 }
 
-async fn collect(connection: &mut PgConnection, expected: &Keys) -> Result<Evidence, HarnessError> {
-    let sweep: String = sqlx::query_scalar(
-        "SELECT sweep_id FROM inventory.sweeps ORDER BY started_at DESC,sweep_id DESC LIMIT 1",
-    )
-    .fetch_one(&mut *connection)
-    .await?;
-    let mut evidence = probes(connection, &sweep).await?;
+pub(super) async fn collect(
+    database: &str,
+    expected: &Keys,
+    obligations: ScopeObligations,
+    sweep: &str,
+) -> Result<Evidence, HarnessError> {
+    let mut connection = PgConnection::connect(database).await?;
+    let result = collect_with_sweep(&mut connection, expected, obligations, sweep).await;
+    let closed = connection.close().await;
+    let evidence = result?;
+    closed?;
+    Ok(evidence)
+}
+
+pub(super) async fn collect_with_sweep(
+    connection: &mut PgConnection,
+    expected: &Keys,
+    obligations: ScopeObligations,
+    sweep: &str,
+) -> Result<Evidence, HarnessError> {
+    let mut evidence = probes_for_sweep(connection, sweep, obligations).await?;
+    pending(connection, sweep, &mut evidence).await?;
     if !expected.is_empty() {
-        observations(connection, &sweep, expected, &mut evidence).await?;
+        observations(connection, sweep, expected, &mut evidence).await?;
     }
     Ok(evidence)
 }
 
-async fn probes(connection: &mut PgConnection, sweep: &str) -> Result<Evidence, HarnessError> {
+
+async fn probes_for_sweep(
+    connection: &mut PgConnection,
+    sweep: &str,
+    obligations: ScopeObligations,
+) -> Result<Evidence, HarnessError> {
     let rows: Vec<(Vec<u8>, String, Option<String>)> = sqlx::query_as(
-        "SELECT scope_key,outcome,detail FROM inventory.scope_outcomes WHERE sweep_id=$1 AND outcome IN ('complete','unsupported','failed') LIMIT 100001",
+        "SELECT scope_key,outcome,detail FROM inventory.scope_outcomes WHERE sweep_id=$1 LIMIT 100001",
     )
     .bind(sweep).fetch_all(connection).await?;
     check_limit(rows.len())?;
     rows.into_iter().try_fold(
         Evidence::default(),
         |mut evidence, (key, outcome, detail)| {
+            let scope = inventory_engine::inventory::decode_scope_key(&key)
+                .map_err(|error| HarnessError::invalid(format!("persisted coverage scope: {error}")))?;
             let probe = match outcome.as_str() {
                 "complete" => Probe::Complete,
+                "partial" => Probe::Partial,
+                "inaccessible" => Probe::Inaccessible,
                 "unsupported" => Probe::Unsupported,
                 "failed" => Probe::Failed(failed_code(detail.as_deref())),
+                "unobserved" => Probe::Unobserved,
                 _ => return Err(HarnessError::invalid("invalid coverage scope outcome")),
             };
-            evidence.probe(operation(&key)?, probe);
+            evidence.scope_probe(scope, probe);
             Ok(evidence)
         },
-    )
+    ).map(|mut evidence| {
+        evidence.set_obligations(obligations);
+        evidence
+    })
+}
+
+async fn pending(
+    connection: &mut PgConnection,
+    sweep: &str,
+    evidence: &mut Evidence,
+) -> Result<(), HarnessError> {
+    let rows: Vec<Vec<u8>> = sqlx::query_scalar(
+        "SELECT scope_key FROM inventory.work_queue WHERE sweep_id=$1 AND state IN (0,1) LIMIT 100001",
+    ).bind(sweep).fetch_all(connection).await?;
+    check_limit(rows.len())?;
+    rows.into_iter().try_for_each(|key| {
+        let scope = inventory_engine::inventory::decode_scope_key(&key)
+            .map_err(|error| HarnessError::invalid(format!("pending coverage scope: {error}")))?;
+        evidence.pending(scope);
+        Ok(())
+    })
 }
 
 async fn observations(
@@ -96,19 +158,33 @@ async fn observations(
     let rows: Vec<(String, String, String, String, Vec<u8>)> = sqlx::query_as(
         "SELECT kind,account,region,id,scope_key FROM inventory.resource_scopes WHERE observed_sweep=$1 AND kind=ANY($2) LIMIT 100001",
     )
-    .bind(sweep).bind(kinds).fetch_all(connection).await?;
+    .bind(sweep).fetch_all(connection).await?;
     check_limit(rows.len())?;
     rows.into_iter()
         .try_for_each(|(kind, account, region, id, key)| {
-            let identity = (account, region, id);
-            if expected
-                .get(&kind)
-                .is_some_and(|ids| ids.contains(&identity))
-            {
-                evidence.observe(kind, operation(&key)?);
-            }
-            Ok(())
+            let scope = inventory_engine::inventory::decode_scope_key(&key)
+                .map_err(|error| HarnessError::invalid(format!("observed coverage scope: {error}")))?;
+            observe_identity(expected, evidence, kind, account, region, id, &scope)
         })
+}
+
+fn observe_identity(
+    expected: &Keys,
+    evidence: &mut Evidence,
+    kind: String,
+    account: String,
+    region: String,
+    id: String,
+    scope: &inventory_core::inventory::ScopeKey,
+) -> Result<(), HarnessError> {
+    let identity = (account, region, id);
+    let observed_operation = format!("{}:{}", scope.service().as_str(), scope.operation().as_str());
+    let planned = evidence.obligations().get(&observed_operation)
+        .is_some_and(|scopes| scopes.contains(scope));
+    if planned && expected.get(&kind).is_some_and(|ids| ids.contains(&identity)) {
+        evidence.observe(kind, observed_operation);
+    }
+    Ok(())
 }
 
 fn operation(key: &[u8]) -> Result<String, HarnessError> {

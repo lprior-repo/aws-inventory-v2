@@ -1,4 +1,5 @@
 use super::*;
+use inventory_core::inventory::{AccountId, OperationId, Region, ScopeKey, ServiceId};
 
 type TestResult = Result<(), Box<dyn std::error::Error>>;
 
@@ -29,6 +30,16 @@ fn catalog() -> Plans {
             BTreeSet::from(["test:ListVerified".into(), "test:ListOther".into()]),
         ),
     ])
+}
+
+fn scope(account: &str, region: &str) -> Result<ScopeKey, Box<dyn std::error::Error>> {
+    Ok(ScopeKey::new(
+        AccountId::parse(account)?,
+        Region::parse(region)?,
+        ServiceId::parse("ec2")?,
+        OperationId::parse("DescribeVpcs")?,
+        None,
+    )?)
 }
 
 fn evidence(reverse: bool) -> Evidence {
@@ -71,6 +82,153 @@ fn given_plan_kinds_and_mixed_evidence_when_reported_then_each_kind_has_its_exac
             "AWS::Test::Verified\temulator-verified\ttest:ListVerified\n",
         )
     );
+    Ok(())
+}
+
+#[test]
+fn given_one_complete_and_one_failed_region_for_same_operation_then_failure_wins() -> TestResult {
+    let first = scope("123456789012", "us-east-1")?;
+    let second = scope("123456789012", "us-west-2")?;
+    let mut evidence = Evidence::default();
+    evidence.set_obligations(ScopeObligations::from([(
+        "ec2:DescribeVpcs".into(),
+        BTreeSet::from([first.clone(), second.clone()]),
+    )]));
+    evidence.scope_probe(first, Probe::Complete);
+    evidence.scope_probe(second, Probe::Failed("AccessDenied"));
+    evidence.observe("AWS::EC2::VPC", "ec2:DescribeVpcs");
+    assert!(matches!(
+        evidence.status(
+            "AWS::EC2::VPC",
+            &BTreeSet::from(["ec2:DescribeVpcs".into()]),
+            Selection::default(),
+        ),
+        Status::Failed("AccessDenied")
+    ));
+    Ok(())
+}
+
+#[test]
+fn given_planned_scopes_when_one_region_fails_or_is_replaced_then_none_is_verified() -> TestResult {
+    let first = scope("123456789012", "us-east-1")?;
+    let second = scope("123456789012", "us-west-2")?;
+    let replacement = scope("123456789013", "us-west-2")?;
+    let obligations = ScopeObligations::from([(
+        "ec2:DescribeVpcs".into(),
+        BTreeSet::from([first.clone(), second.clone()]),
+    )]);
+    let mut evidence = Evidence::default();
+    evidence.set_obligations(obligations);
+    evidence.scope_probe(first.clone(), Probe::Complete);
+    evidence.scope_probe(second.clone(), Probe::Failed("AccessDenied"));
+    evidence.observe("AWS::EC2::VPC", "ec2:DescribeVpcs");
+    assert!(evidence.require_exact_complete().is_err());
+    assert!(matches!(
+        evidence.status(
+            "AWS::EC2::VPC",
+            &BTreeSet::from(["ec2:DescribeVpcs".into()]),
+            Selection::default(),
+        ),
+        Status::Failed("AccessDenied")
+    ));
+
+    let mut replaced = Evidence::default();
+    replaced.set_obligations(ScopeObligations::from([(
+        "ec2:DescribeVpcs".into(),
+        BTreeSet::from([first.clone(), second.clone()]),
+    )]));
+    replaced.scope_probe(first.clone(), Probe::Complete);
+    replaced.scope_probe(replacement.clone(), Probe::Complete);
+    replaced.observe("AWS::EC2::VPC", "ec2:DescribeVpcs");
+    assert!(replaced.require_exact_complete().is_err());
+    assert!(matches!(
+        replaced.status(
+            "AWS::EC2::VPC",
+            &BTreeSet::from(["ec2:DescribeVpcs".into()]),
+            Selection::default(),
+        ),
+        Status::Mismatch
+    ));
+
+    let mut same_count_missing = Evidence::default();
+    same_count_missing.set_obligations(ScopeObligations::from([(
+        "ec2:DescribeVpcs".into(),
+        BTreeSet::from([first.clone(), second.clone()]),
+    )]));
+    same_count_missing.scope_probe(first.clone(), Probe::Complete);
+    same_count_missing.scope_probe(replacement.clone(), Probe::Complete);
+    same_count_missing.observe("AWS::EC2::VPC", "ec2:DescribeVpcs");
+    assert!(same_count_missing.require_exact_complete().is_err());
+    assert!(matches!(
+        same_count_missing.status(
+            "AWS::EC2::VPC",
+            &BTreeSet::from(["ec2:DescribeVpcs".into()]),
+            Selection::default(),
+        ),
+        Status::Mismatch
+    ));
+
+    let mut missing = Evidence::default();
+    missing.set_obligations(ScopeObligations::from([(
+        "ec2:DescribeVpcs".into(),
+        BTreeSet::from([first]),
+    )]));
+    assert!(missing.require_exact_complete().is_err());
+    assert!(matches!(
+        missing.status(
+            "AWS::EC2::VPC",
+            &BTreeSet::from(["ec2:DescribeVpcs".into()]),
+            Selection::default(),
+        ),
+        Status::Missing
+    ));
+    Ok(())
+}
+
+#[test]
+fn given_unobserved_or_unsupported_expected_scopes_then_status_is_not_verified() -> TestResult {
+    use inventory_core::inventory::{AccountId, OperationId, Region, ScopeKey, ServiceId};
+    let scope = ScopeKey::new(
+        AccountId::parse("123456789012")?,
+        Region::parse("us-east-1")?,
+        ServiceId::parse("ec2")?,
+        OperationId::parse("DescribeVpcs")?,
+        None,
+    )?;
+    let plans = Plans::from([(
+        "AWS::EC2::VPC".into(),
+        BTreeSet::from(["ec2:DescribeVpcs".into()]),
+    )]);
+    for (probe, status) in [
+        (Probe::Unsupported, Status::Unsupported),
+        (Probe::Inaccessible, Status::Inaccessible),
+        (Probe::Unobserved, Status::Unobserved),
+        (Probe::Partial, Status::Partial),
+    ] {
+        let mut evidence = Evidence::default();
+        evidence.set_obligations(ScopeObligations::from([(
+            "ec2:DescribeVpcs".into(),
+            BTreeSet::from([scope.clone()]),
+        )]));
+        evidence.scope_probe(scope.clone(), probe);
+        evidence.observe("AWS::EC2::VPC", "ec2:DescribeVpcs");
+        assert!(!matches!(
+            evidence.status(
+                "AWS::EC2::VPC",
+                plans.get("AWS::EC2::VPC").ok_or("missing plan")?,
+                Selection::default(),
+            ),
+            Status::Verified(_)
+        ));
+        assert_eq!(
+            evidence.status(
+                "AWS::EC2::VPC",
+                plans.get("AWS::EC2::VPC").ok_or("missing plan")?,
+                Selection::default(),
+            ),
+            status
+        );
+    }
     Ok(())
 }
 

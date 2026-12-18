@@ -88,6 +88,7 @@ fn given_seeded_cloudwatch_alarm_when_verified_then_its_identity_is_compared() -
 async fn given_only_deferred_seeded_kinds_when_counted_then_no_database_is_queried() -> TestResult {
     let coverage = Coverage {
         callable: Plans::new(),
+        scope_plans: BTreeMap::new(),
         deferred: BTreeMap::from([("deferred".into(), "reviewed deferral".into())]),
         steps: BTreeMap::new(),
     };
