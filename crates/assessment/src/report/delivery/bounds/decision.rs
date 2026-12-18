@@ -11,7 +11,7 @@ use vstd::prelude::*;
     fits == (used as int + incoming as int <= limit as int),
 ))]
 pub(crate) fn chunk_fits(used: usize, incoming: usize, limit: usize) -> bool {
-    used <= limit && incoming <= limit - used
+    used <= limit && incoming <= limit.saturating_sub(used)
 }
 
 #[cfg_attr(inventory_verus, verus_verify)]
@@ -28,7 +28,7 @@ pub(crate) fn byte_limit_fits(output_bytes: u128, byte_limit: u128) -> bool {
     fits == (total as int + added as int <= u128::MAX as int),
 ))]
 pub(crate) fn encoded_sum_fits(total: u128, added: u128) -> bool {
-    total <= u128::MAX - added
+    total <= u128::MAX.saturating_sub(added)
 }
 
 #[cfg_attr(inventory_verus, verus_verify)]
@@ -39,7 +39,7 @@ pub(crate) fn encoded_sum_fits(total: u128, added: u128) -> bool {
 ))]
 pub(crate) fn add_encoded_bytes(total: u128, added: u128) -> Option<u128> {
     if encoded_sum_fits(total, added) {
-        Some(total + added)
+        total.checked_add(added)
     } else {
         None
     }
