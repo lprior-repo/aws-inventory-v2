@@ -33,6 +33,7 @@ pub mod ops {
     pub mod maintenance_calendar;
     pub mod quota_trend;
     pub mod quota_usage_window;
+    pub mod quota_utilization;
     pub mod quota_value;
     pub mod rds_lifecycle;
     pub mod service_retirement;

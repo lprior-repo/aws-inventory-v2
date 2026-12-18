@@ -903,3 +903,6 @@ assessment_aio14/AssessmentAio14.budget.expect-violation.cfg	12	Invariant NotRea
 assessment_aio14/AssessmentAio14.simultaneous-recovery.expect-violation.cfg	12	Invariant NotReachedSimultaneousRecovery is violated.
 assessment_aio14/AssessmentAio14.simultaneous.expect-violation.cfg	12	Invariant NotReachedSimultaneousRefusal is violated.
 assessment_aio14/AssessmentAio14.retirement-and-row-recovery.expect-violation.cfg	12	Invariant NotReachedRetirementAndRowRecovery is violated.
+assessment_aio17/AssessmentAio17.edge.expect-violation.cfg	12	Invariant NotReachedEdge is violated.
+assessment_aio17/AssessmentAio17.failure.expect-violation.cfg	12	Invariant NotReachedFailure is violated.
+assessment_aio17/AssessmentAio17.happy.expect-violation.cfg	12	Invariant NotReachedHappy is violated.
