@@ -565,10 +565,10 @@ fn record_retirement_key_bytes(
 
 fn compare_dated_entries(left: &CalendarEntry<'_>, right: &CalendarEntry<'_>) -> Ordering {
     compare_calendar_dates(left.date, right.date)
+        .then_with(|| left.instant.cmp(&right.instant))
         .then_with(|| left.source_id.cmp(right.source_id))
         .then_with(|| kind_order_key(&left.kind).cmp(&kind_order_key(&right.kind)))
         .then_with(|| compare_targets(&left.target, &right.target))
-        .then_with(|| left.instant.cmp(&right.instant))
         .then_with(|| left.end_instant.cmp(&right.end_instant))
 }
 
