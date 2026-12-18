@@ -85,6 +85,7 @@ pub mod report {
     pub mod action_plan;
     pub mod branding;
     pub mod csv;
+    pub mod evidence;
     pub mod delivery {
         pub mod bounds;
         pub mod path;

@@ -36,6 +36,9 @@ assessment_air09/AssessmentAir09.mismatched-account.expect-violation.cfg	12	Inva
 assessment_air09/AssessmentAir09.redacted-account.expect-violation.cfg	12	Invariant NotReachedRedactedAccountBlank is violated.
 assessment_air09/AssessmentAir09.recovery.expect-violation.cfg	12	Invariant NotReachedRecovery is violated.
 assessment_air09/AssessmentAir09.withheld.expect-violation.cfg	12	Invariant NotReachedWithheld is violated.
+assessment_air04/AssessmentAir04.edge.expect-violation.cfg	12	Invariant NotReachedEdge is violated.
+assessment_air04/AssessmentAir04.failure.expect-violation.cfg	12	Invariant NotReachedFailure is violated.
+assessment_air04/AssessmentAir04.happy.expect-violation.cfg	12	Invariant NotReachedHappy is violated.
 assessment_ais04/AssessmentS04.edge.expect-violation.cfg	12	Invariant NotReachedEdge is violated.
 assessment_ais04/AssessmentS04.failure.expect-violation.cfg	12	Invariant NotReachedFailure is violated.
 assessment_ais11/AssessmentAis11.changed-edge.expect-violation.cfg	12	Invariant NotReachedChangedEdgeRoundtrip is violated.
