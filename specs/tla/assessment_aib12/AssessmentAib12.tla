@@ -2,7 +2,7 @@
 EXTENDS Integers, Sequences, FiniteSets
 
 CONSTANTS Scenario, CommittedAmount, UtilizedAmount
-Scenarios == {"happy", "failure", "edge", "zero", "identity", "unavailable", "charge-mismatch", "partial-undercharge", "partial-overcharge", "boundary-recovery"}
+Scenarios == {"happy", "failure", "edge", "zero", "identity", "unavailable", "charge-mismatch", "partial-undercharge", "partial-overcharge", "partial-undercharge-boundary", "partial-equalcharge-boundary", "boundary-recovery"}
 UnknownValue == [tag |-> "unknown", amount |-> 0]
 NoValue == [tag |-> "none", amount |-> 0]
 KnownAmount(value) == [tag |-> "known", amount |-> value]
@@ -43,6 +43,7 @@ ResultAmountOptionsValid(result) ==
     /\ IsAmountOption(result.unused_amount)
     /\ IsAmountOption(result.coverage_qualified_amount)
     /\ IsRatioOption(result.utilization_ratio)
+UnknownAmountsResult == [UnknownResult EXCEPT !.reason = "invalid-amounts"]
 ResultStateOptionsValid(result) ==
     /\ ResultAmountOptionsValid(result)
     /\ IF result.status = "complete"
@@ -61,7 +62,7 @@ ResultStateOptionsValid(result) ==
                  /\ IsKnownAmount(result.coverage_qualified_amount)
             ELSE IF result.status = "unknown"
                  THEN /\ result.coverage = "missing"
-                      /\ result.reason \in {"missing-window", "currency-mismatch"}
+                      /\ result.reason \in {"missing-window", "currency-mismatch", "invalid-amounts"}
                       /\ IsUnknownValue(result.committed_amount)
                       /\ IsUnknownValue(result.utilized_amount)
                       /\ IsUnknownValue(result.unused_amount)
@@ -112,12 +113,20 @@ PartialWindow ==
     [CompleteWindow EXCEPT !.coverage = "partial", !.utilized_amount = KnownAmount(3)]
 PartialUnderchargeWindow ==
     [PartialWindow EXCEPT
-        !.committed_amount = KnownAmount(Commitment.committed_amount.amount - 1),
+        !.committed_amount = KnownAmount(Commitment.committed_amount.amount + 5),
         !.utilized_amount = KnownAmount(Commitment.committed_amount.amount - 2)]
 PartialOverchargeWindow ==
     [PartialWindow EXCEPT
         !.committed_amount = KnownAmount(Commitment.committed_amount.amount + 5),
         !.utilized_amount = KnownAmount(Commitment.committed_amount.amount + 2)]
+PartialOverCommittedAtChargeWindow ==
+    [PartialWindow EXCEPT
+        !.committed_amount = KnownAmount(Commitment.committed_amount.amount + 5),
+        !.utilized_amount = Commitment.committed_amount]
+PartialOverchargeUnderChargeWindow ==
+    [PartialWindow EXCEPT
+        !.committed_amount = KnownAmount(Commitment.committed_amount.amount + 5),
+        !.utilized_amount = KnownAmount(Commitment.committed_amount.amount - 1)]
 ChargeMismatchedWindow ==
     [CompleteWindow EXCEPT
         !.committed_amount = KnownAmount(Commitment.committed_amount.amount - 1),
@@ -194,22 +203,32 @@ PartialWindowIsProperSubwindow(window) ==
     /\ MatchingWindowAtRequestedInterval(window)
     /\ window.currency = Commitment.currency
     /\ IF IsKnownAmount(window.committed_amount) /\ IsKnownAmount(window.utilized_amount)
-       THEN /\ window.committed_amount.amount >= 0
+         THEN /\ window.committed_amount.amount >= 0
             /\ window.utilized_amount.amount \in 0..window.committed_amount.amount
+            /\ window.utilized_amount.amount <= Commitment.committed_amount.amount
        ELSE FALSE
 PartialOverchargeEvidence(window) ==
     /\ window.coverage = "partial"
     /\ MatchingWindowAtRequestedInterval(window)
     /\ window.currency = Commitment.currency
     /\ IF IsKnownAmount(window.committed_amount) /\ IsKnownAmount(window.utilized_amount)
+       THEN /\ window.utilized_amount.amount > Commitment.committed_amount.amount
+            /\ window.utilized_amount.amount <= window.committed_amount.amount
+       ELSE FALSE
+PartialOverCommittedEvidence(window) ==
+    /\ window.coverage = "partial"
+    /\ MatchingWindowAtRequestedInterval(window)
+    /\ window.currency = Commitment.currency
+    /\ IF IsKnownAmount(window.committed_amount) /\ IsKnownAmount(window.utilized_amount)
        THEN /\ window.committed_amount.amount > Commitment.committed_amount.amount
-            /\ window.utilized_amount.amount \in 0..window.committed_amount.amount
+            /\ window.utilized_amount.amount \in 0..Commitment.committed_amount.amount
        ELSE FALSE
 
  UnknownResult ==
     [status |-> "unknown", coverage |-> "missing", reason |-> "missing-window",
      committed_amount |-> UnknownValue, utilized_amount |-> UnknownValue, unused_amount |-> UnknownValue,
      utilization_ratio |-> UnknownRatio, coverage_qualified_amount |-> UnknownValue]
+UnknownAmountsResult == [UnknownResult EXCEPT !.reason = "invalid-amounts"]
 CurrencyMismatchResult == [UnknownResult EXCEPT !.reason = "currency-mismatch"]
 PendingResult ==
     [status |-> "pending", coverage |-> "pending",
@@ -230,11 +249,13 @@ Assess(window) ==
           utilized_amount |-> window.utilized_amount,
           unused_amount |-> UnknownValue, utilization_ratio |-> UnknownRatio,
           coverage_qualified_amount |-> window.utilized_amount]
-    ELSE IF window.identity # Commitment.ri_identity
-         THEN UnknownResult
-         ELSE IF window.currency # Commitment.currency
-              THEN CurrencyMismatchResult
-              ELSE UnknownResult
+    ELSE IF PartialOverchargeEvidence(window)
+         THEN UnknownAmountsResult
+         ELSE IF window.identity # Commitment.ri_identity
+              THEN UnknownResult
+              ELSE IF window.currency # Commitment.currency
+                   THEN CurrencyMismatchResult
+                   ELSE UnknownResult
 
 Calls ==
     CASE Scenario = "happy" -> <<CompleteWindow>>
@@ -246,6 +267,8 @@ Calls ==
        [] Scenario = "charge-mismatch" -> <<ChargeMismatchedWindow>>
        [] Scenario = "partial-undercharge" -> <<PartialUnderchargeWindow>>
        [] Scenario = "partial-overcharge" -> <<PartialOverchargeWindow>>
+       [] Scenario = "partial-undercharge-boundary" -> <<PartialOverchargeUnderChargeWindow>>
+       [] Scenario = "partial-equalcharge-boundary" -> <<PartialOverCommittedAtChargeWindow>>
        [] Scenario = "boundary-recovery" ->
           <<ResourceMismatchedWindow, RegionMismatchedWindow,
             AccountMismatchedWindow, ServiceMismatchedWindow,
@@ -274,13 +297,16 @@ NoResult ==
      unused_amount |-> NoValue, utilization_ratio |-> NoRatio,
      coverage_qualified_amount |-> NoValue]
  ResultDomain ==
-    {NoResult, UnknownResult, CurrencyMismatchResult, PendingResult, Assess(CompleteWindow),
+    {NoResult, UnknownResult, UnknownAmountsResult, CurrencyMismatchResult, PendingResult, Assess(CompleteWindow),
      Assess(ZeroUtilizationWindow), Assess(LeadingPartialWindow), Assess(PartialWindow),
-     Assess(PartialUnderchargeWindow), Assess(PartialOverchargeWindow), Assess(ChargeMismatchedWindow),
+     Assess(PartialUnderchargeWindow), Assess(PartialOverchargeWindow),
+     Assess(PartialOverchargeUnderChargeWindow), Assess(PartialOverCommittedAtChargeWindow),
+     Assess(ChargeMismatchedWindow),
      Assess(CurrencyMismatchedWindow)}
  WindowDomain ==
     {NoWindow, CompleteWindow, ZeroUtilizationWindow, LeadingPartialWindow,
-     PartialWindow, PartialUnderchargeWindow, PartialOverchargeWindow, ChargeMismatchedWindow,
+     PartialWindow, PartialUnderchargeWindow, PartialOverchargeWindow,
+     PartialOverchargeUnderChargeWindow, PartialOverCommittedAtChargeWindow, ChargeMismatchedWindow,
      MismatchedWindow, CurrencyMismatchedWindow, ResourceMismatchedWindow,
      RegionMismatchedWindow, AccountMismatchedWindow, ServiceMismatchedWindow,
      OvercommittedWindow}
@@ -371,7 +397,7 @@ PartialResultMatches(window, result) ==
     ELSE FALSE
  UnknownResultMatches(result) ==
     /\ result.status = "unknown" /\ result.coverage = "missing"
-    /\ result.reason \in {"missing-window", "currency-mismatch"}
+    /\ result.reason \in {"missing-window", "currency-mismatch", "invalid-amounts"}
     /\ IsUnknownValue(result.committed_amount)
     /\ IsUnknownValue(result.utilized_amount) /\ IsUnknownValue(result.unused_amount)
     /\ IsUnknownRatio(result.utilization_ratio)
@@ -399,13 +425,16 @@ PublicResultMatchesOracle ==
     /\ (Len(history) = 0 => public_call = 0)
     /\ (Len(history) > 0 => public_call = Len(history))
     /\ (Len(history) > 0 => public_result = history[Len(history)])
+EvaluatedConsumerResultMatchesOracle ==
+    IF ResultMatchesCall(call, UnknownResult)
+        \/ ResultMatchesCall(call, CurrencyMismatchResult)
+    THEN ResultMatchesCall(call, ConsumerView)
+    ELSE ConsumerView = PendingResult
 EvaluationIsNotPublishedToConsumer ==
     phase = "evaluated" =>
         /\ public_call = call
         /\ consumer_call # call
-        /\ IF AssessCall(call).status = "unknown"
-           THEN UnknownResultMatches(ConsumerView)
-           ELSE ConsumerView = PendingResult
+        /\ EvaluatedConsumerResultMatchesOracle
 ConsumerPublicationMatchesVersion ==
     /\ consumer_call = Len(consumer_history)
     /\ Len(publication_history) = Len(consumer_history)
@@ -419,9 +448,7 @@ ConsumerPublicationMatchesVersion ==
               consumer_history[i] = UnknownResult)
 ConsumerVisibleResultMatchesPhase ==
     /\ (phase = "ready" => ConsumerView = PendingResult)
-    /\ (phase = "evaluated" =>
-          IF AssessCall(call).status = "unknown"
-          THEN ConsumerView = UnknownResult ELSE ConsumerView = PendingResult)
+    /\ (phase = "evaluated" => EvaluatedConsumerResultMatchesOracle)
     /\ (phase \in {"published", "done"} => ConsumerView = consumer_result)
 ConsumerResultMatchesOracle ==
     /\ \A i \in 1..Len(consumer_history) :
@@ -429,8 +456,7 @@ ConsumerResultMatchesOracle ==
     /\ \A i \in 1..Len(consumer_history) :
           (publication_history[i] = "failed" => consumer_history[i] = UnknownResult)
     /\ (phase = "ready" => consumer_result = PendingResult)
-    /\ (phase = "evaluated" => consumer_result =
-          IF AssessCall(call).status = "unknown" THEN AssessCall(call) ELSE PendingResult)
+    /\ (phase = "evaluated" => EvaluatedConsumerResultMatchesOracle)
     /\ (phase \in {"published", "done"} => consumer_result = consumer_history[call])
     /\ (consumer_call = call => ResultMatchesCall(call, ConsumerView))
 HistoryMatchesCalls ==
@@ -493,35 +519,39 @@ PartialUnderchargeIsAccepted ==
     /\ \A i \in 1..Len(history) :
         (Calls[i] = PartialUnderchargeWindow =>
             /\ PartialResultMatches(Calls[i], history[i])
-            /\ AmountEquals(history[i].committed_amount, KnownAmount(CommittedAmount - 1))
+            /\ AmountEquals(history[i].committed_amount, KnownAmount(CommittedAmount + 5))
             /\ AmountEquals(history[i].utilized_amount, KnownAmount(CommittedAmount - 2)))
     /\ \A i \in 1..Len(consumer_history) :
         (Calls[i] = PartialUnderchargeWindow =>
             /\ PartialResultMatches(Calls[i], consumer_history[i])
-            /\ AmountEquals(consumer_history[i].committed_amount, KnownAmount(CommittedAmount - 1))
+            /\ AmountEquals(consumer_history[i].committed_amount, KnownAmount(CommittedAmount + 5))
             /\ AmountEquals(consumer_history[i].utilized_amount, KnownAmount(CommittedAmount - 2)))
     /\ (phase \in {"evaluated", "published"} /\ Calls[call] = PartialUnderchargeWindow =>
         /\ PartialResultMatches(Calls[call], public_result)
-        /\ AmountEquals(public_result.committed_amount, KnownAmount(CommittedAmount - 1))
+        /\ AmountEquals(public_result.committed_amount, KnownAmount(CommittedAmount + 5))
         /\ AmountEquals(public_result.utilized_amount, KnownAmount(CommittedAmount - 2))
         /\ (phase = "published" => PartialResultMatches(Calls[call], ConsumerView)))
-PartialOverchargeIsPreserved ==
-    /\ \A i \in 1..Len(history) : (PartialOverchargeEvidence(Calls[i]) =>
+PartialOverCommittedUtilizationAccepted ==
+    /\ \A i \in 1..Len(history) : (PartialOverCommittedEvidence(Calls[i]) =>
         /\ PartialResultMatches(Calls[i], history[i])
-        /\ history[i].status = "partial")
-    /\ \A i \in 1..Len(consumer_history) : (PartialOverchargeEvidence(Calls[i]) =>
+        /\ AmountEquals(history[i].committed_amount, Calls[i].committed_amount)
+        /\ AmountEquals(history[i].utilized_amount, Calls[i].utilized_amount))
+    /\ \A i \in 1..Len(consumer_history) : (PartialOverCommittedEvidence(Calls[i]) =>
         /\ PartialResultMatches(Calls[i], consumer_history[i])
-        /\ consumer_history[i].status = "partial")
-    /\ (phase \in {"evaluated", "published"} /\ PartialOverchargeEvidence(Calls[call]) =>
+        /\ AmountEquals(consumer_history[i].committed_amount, Calls[i].committed_amount)
+        /\ AmountEquals(consumer_history[i].utilized_amount, Calls[i].utilized_amount))
+    /\ (phase \in {"evaluated", "published"} /\ PartialOverCommittedEvidence(Calls[call]) =>
         /\ PartialResultMatches(Calls[call], public_result)
+        /\ AmountEquals(public_result.committed_amount, Calls[call].committed_amount)
+        /\ AmountEquals(public_result.utilized_amount, Calls[call].utilized_amount)
         /\ (phase = "published" => PartialResultMatches(Calls[call], ConsumerView)))
-PartialOverchargeIsUnknown ==
-    /\ \A i \in 1..Len(history) : (Calls[i] = PartialOverchargeWindow =>
-        /\ history[i] = UnknownResult /\ NoUtilizationAmounts(history[i]))
-    /\ \A i \in 1..Len(consumer_history) : (Calls[i] = PartialOverchargeWindow =>
-        /\ consumer_history[i] = UnknownResult /\ NoUtilizationAmounts(consumer_history[i]))
-    /\ (phase \in {"evaluated", "published"} /\ Calls[call] = PartialOverchargeWindow =>
-        /\ public_result = UnknownResult /\ ConsumerView = UnknownResult
+PartialOverchargeRejected ==
+    /\ \A i \in 1..Len(history) : (PartialOverchargeEvidence(Calls[i]) =>
+        /\ history[i] = UnknownAmountsResult /\ NoUtilizationAmounts(history[i]))
+    /\ \A i \in 1..Len(consumer_history) : (PartialOverchargeEvidence(Calls[i]) =>
+        /\ consumer_history[i] = UnknownAmountsResult /\ NoUtilizationAmounts(consumer_history[i]))
+    /\ (phase \in {"evaluated", "published"} /\ PartialOverchargeEvidence(Calls[call]) =>
+        /\ public_result = UnknownAmountsResult /\ ConsumerView = UnknownAmountsResult
         /\ NoUtilizationAmounts(public_result) /\ NoUtilizationAmounts(ConsumerView))
 PartialWindowsAreClassifiedByExactInterval ==
     /\ \A i \in 1..Len(history) :
@@ -810,7 +840,7 @@ PartialUnderchargeWitness ==
     /\ Scenario = "partial-undercharge" /\ phase = "done" /\ call = CallLimit /\ CallLimit = 1
     /\ Calls[1] = PartialUnderchargeWindow /\ PartialMatchingWindow(Calls[1])
     /\ history[1] = Assess(Calls[1]) /\ PartialResultMatches(Calls[1], history[1])
-    /\ AmountEquals(history[1].committed_amount, KnownAmount(CommittedAmount - 1))
+    /\ AmountEquals(history[1].committed_amount, KnownAmount(CommittedAmount + 5))
     /\ AmountEquals(history[1].utilized_amount, KnownAmount(CommittedAmount - 2))
     /\ IsUnknownValue(history[1].unused_amount) /\ IsUnknownRatio(history[1].utilization_ratio)
     /\ AmountEquals(history[1].coverage_qualified_amount, KnownAmount(CommittedAmount - 2))
@@ -819,14 +849,11 @@ PartialUnderchargeWitness ==
 PartialOverchargeWitness ==
     /\ Scenario = "partial-overcharge" /\ phase = "done" /\ call = CallLimit /\ CallLimit = 1
     /\ Calls[1] = PartialOverchargeWindow /\ PartialOverchargeEvidence(Calls[1])
-    /\ PartialMatchingWindow(Calls[1])
-    /\ history[1] = Assess(Calls[1]) /\ PartialResultMatches(Calls[1], history[1])
-    /\ consumer_history[1] = history[1] /\ publication_history[1] = "published"
-    /\ public_result = history[1] /\ consumer_result = history[1]
-    /\ history[1].status = "partial"
-    /\ AmountEquals(history[1].committed_amount, KnownAmount(CommittedAmount + 5))
-    /\ AmountEquals(history[1].utilized_amount, KnownAmount(CommittedAmount + 2))
-    /\ IsUnknownValue(history[1].unused_amount) /\ IsUnknownRatio(history[1].utilization_ratio)
+    /\ ~PartialMatchingWindow(Calls[1])
+    /\ history[1] = UnknownAmountsResult /\ consumer_history[1] = UnknownAmountsResult
+    /\ NoUtilizationAmounts(history[1]) /\ NoUtilizationAmounts(consumer_history[1])
+    /\ public_result = UnknownAmountsResult /\ consumer_result = UnknownAmountsResult
+    /\ publication_history[1] = "published"
     /\ Len(history) = 1 /\ Len(consumer_history) = 1
 ZeroWitness ==
     /\ Scenario = "zero" /\ phase = "done" /\ call = CallLimit /\ CallLimit = 2
@@ -872,13 +899,14 @@ ResourceMismatchWitness ==
          /\ \A i \in 1..4 : consumer_history[i].reason = "missing-window"
          /\ consumer_history[5] = CurrencyMismatchResult
          /\ consumer_history[5].reason = "currency-mismatch"
-         /\ \A i \in 1..5 : NoUtilizationAmounts(consumer_history[i])
-         /\ \A i \in 1..5 : publication_history[i] = "published"
+    /\ \A i \in 1..4 : IdentityMismatchIsUnknown
+    /\ \A i \in 1..5 : NoUtilizationAmounts(consumer_history[i])
+    /\ \A i \in 1..5 : publication_history[i] = "published"
          /\ public_result = history[5]
          /\ consumer_result = consumer_history[5]
          /\ public_result = CurrencyMismatchResult /\ consumer_result = CurrencyMismatchResult
          /\ IdentityMismatchIsUnknown
-    ELSE TRUE
+    ELSE FALSE
 IdentityMismatchWitness ==
     IF phase = "done"
     THEN /\ Scenario = "identity" /\ ResourceMismatchWitness
@@ -888,7 +916,9 @@ IdentityMismatchWitness ==
          /\ Calls[4].identity = [RiIdentity EXCEPT !.service = "rds"]
          /\ \A i \in 1..4 : IdentityMismatchEvidence(Calls[i])
          /\ IdentityMismatchIsUnknown
-    ELSE TRUE
+    ELSE FALSE
+ResourceMismatchTerminalSafety == phase = "done" => ResourceMismatchWitness
+IdentityMismatchTerminalSafety == phase = "done" => IdentityMismatchWitness
 UnavailableEvaluationInvalidationWitness ==
     /\ Scenario = "unavailable" /\ phase = "evaluated" /\ call = 2
     /\ Calls[1] = CompleteWindow /\ Calls[call] = NoWindow /\ Len(InputWindows(call)) = 0

@@ -29,6 +29,13 @@ impl UnknownChargeTotal {
     }
 }
 
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum CommitmentSourceCoverage {
+    #[default]
+    Incomplete,
+    Complete,
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Error)]
 pub enum CommitmentUtilizationSummaryError {
     #[error("CUR2 assessment has more than {MAX_CUR2_ROWS} rows")]
@@ -43,6 +50,7 @@ pub enum CommitmentUtilizationSummaryError {
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct CommitmentUtilizationSummary {
+    source_coverage: CommitmentSourceCoverage,
     commitment_count: usize,
     total_commitment_charge: Option<Money>,
     complete_count: usize,
@@ -59,6 +67,10 @@ pub struct CommitmentUtilizationSummary {
 }
 
 impl CommitmentUtilizationSummary {
+    pub const fn source_coverage(&self) -> CommitmentSourceCoverage {
+        self.source_coverage
+    }
+
     pub const fn commitment_count(&self) -> usize {
         self.commitment_count
     }
@@ -83,7 +95,7 @@ impl CommitmentUtilizationSummary {
         self.complete_unused
     }
 
-    pub fn complete_ratio(&self) -> Option<super::ExactRatio> {
+    fn supplied_complete_ratio(&self) -> Option<super::ExactRatio> {
         if self.complete_count == 0 || self.complete_count != self.commitment_count {
             return None;
         }
@@ -98,6 +110,13 @@ impl CommitmentUtilizationSummary {
             numerator: utilized_units,
             denominator: committed_units,
         })
+    }
+
+    pub fn complete_ratio(&self) -> Option<super::ExactRatio> {
+        if self.source_coverage != CommitmentSourceCoverage::Complete {
+            return None;
+        }
+        self.supplied_complete_ratio()
     }
 
     pub const fn partial_count(&self) -> usize {
@@ -202,11 +221,15 @@ impl CommitmentUtilizationSummary {
 
 pub fn summarize_commitment_utilization(
     charges: &[(&Cur2Line<'_>, Option<&[UtilizationWindow<'_>]>)],
+    source_coverage: CommitmentSourceCoverage,
 ) -> Result<CommitmentUtilizationSummary, CommitmentUtilizationSummaryError> {
     if charges.len() > MAX_CUR2_ROWS {
         return Err(CommitmentUtilizationSummaryError::TooManyCharges);
     }
-    let mut summary = CommitmentUtilizationSummary::default();
+    let mut summary = CommitmentUtilizationSummary {
+        source_coverage,
+        ..CommitmentUtilizationSummary::default()
+    };
     for (charge, windows) in charges {
         if charge.line_item_type() != "RIFee" {
             continue;

@@ -8,7 +8,7 @@ mod decision;
 mod summary;
 
 pub use summary::{
-    CommitmentUtilizationSummary, CommitmentUtilizationSummaryError, UnknownChargeTotal,
+    CommitmentSourceCoverage, CommitmentUtilizationSummary, CommitmentUtilizationSummaryError, UnknownChargeTotal,
     summarize_commitment_utilization,
 };
 
@@ -298,6 +298,7 @@ pub enum CommitmentUtilizationOutcome<'a> {
                 && 0 <= value.observed_committed.scaled_units()
                 && 0 <= value.observed_utilized.scaled_units()
                 && value.observed_utilized.scaled_units() <= value.observed_committed.scaled_units()
+                && value.observed_utilized.scaled_units() <= charge.amount().scaled_units()
                 && value.coverage() == WindowCoverage::Partial
                 && value.coverage_qualified_amount() == value.observed_utilized()
                 && exists|index: int| 0 <= index < windows@.len()
@@ -371,6 +372,7 @@ pub fn assess_commitment_utilization<'a>(
                 && 0 <= value.observed_committed.scaled_units()
                 && 0 <= value.observed_utilized.scaled_units()
                 && value.observed_utilized.scaled_units() <= value.observed_committed.scaled_units()
+                && value.observed_utilized.scaled_units() <= charge.scaled_units()
                 && value.coverage() == WindowCoverage::Partial
                 && value.coverage_qualified_amount() == window.utilized,
         CommitmentUtilizationOutcome::Unknown(_) => true,
@@ -503,8 +505,10 @@ fn matching_window<'window, 'data>(
             continue;
         }
         identity_seen = true;
-        let exact_interval =
-            window.interval_start == interval_start && window.interval_end == interval_end;
+        let exact_interval = timestamp_cmp(window.interval_start, interval_start)
+            == Some(core::cmp::Ordering::Equal)
+            && timestamp_cmp(window.interval_end, interval_end)
+                == Some(core::cmp::Ordering::Equal);
         let overlaps = intervals_overlap(
             window.interval_start,
             window.interval_end,
