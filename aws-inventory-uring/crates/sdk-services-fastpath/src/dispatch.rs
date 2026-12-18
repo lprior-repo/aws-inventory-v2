@@ -360,6 +360,12 @@ async fn invoke_hot_path(
         return Err(SdkServiceError::cancelled());
     }
 
+    if !context.excluded_members().is_empty() {
+        return Err(SdkServiceError::internal(
+            "fast-path excluded members are unsupported",
+        ));
+    }
+
     let (resolved, encoded) = plan_hot_request(context, op, &input)?;
     let credentials = context
         .credential_provider()
@@ -386,9 +392,9 @@ async fn invoke_hot_path(
         &signed,
         op.signing_name == "s3",
     );
-    let checkout = CheckoutGuard::checkout(shard, &origin);
+    let checkout = CheckoutGuard::checkout(shard, &origin)?;
     let wire_response = execute_via_uring(&origin, checkout, wire_request).await?;
-    decode_hot_response(op.protocol, wire_response)
+    decode_hot_response(op.protocol, wire_response, context.max_body_bytes())
 }
 
 /// Resolves the endpoint and encodes the request with the endpoint's path
@@ -481,7 +487,7 @@ fn sign_hot_request(
         amz_date: &amz_date,
         sign_payload_hash_header: signing_name == "s3",
     };
-    let mut signer = shard.lock_signer();
+    let mut signer = shard.lock_signer()?;
     signer
         .sign_request(credentials, &signable)
         .map_err(|err| SdkServiceError::internal(format!("SigV4 signing failed: {err}")))
@@ -520,7 +526,13 @@ fn build_wire_request(
 fn decode_hot_response(
     protocol: WireProtocol,
     wire_response: aws_wire::pool::WireResponse,
+    max_body_bytes: usize,
 ) -> Result<FastPage, SdkServiceError> {
+    if wire_response.body.len() > max_body_bytes.min(DEFAULT_MAX_BODY_BYTES) {
+        return Err(SdkServiceError::internal(
+            "fast-path response exceeds body limit",
+        ));
+    }
     let status = StatusCode::from_u16(wire_response.status).map_err(|err| {
         SdkServiceError::internal(format!(
             "invalid HTTP status {} from wire layer: {err}",
@@ -599,12 +611,15 @@ struct CheckoutGuard<'a> {
 }
 
 impl<'a> CheckoutGuard<'a> {
-    fn checkout(shard: &'a CoreShard, origin: &aws_wire::pool::OriginKey) -> Self {
-        let checkout = shard.lock_origin_pool().checkout(origin);
-        Self {
+    fn checkout(
+        shard: &'a CoreShard,
+        origin: &aws_wire::pool::OriginKey,
+    ) -> Result<Self, SdkServiceError> {
+        let checkout = shard.lock_origin_pool()?.checkout(origin);
+        Ok(Self {
             shard,
             checkout: Some(checkout),
-        }
+        })
     }
 }
 
@@ -613,7 +628,10 @@ impl Drop for CheckoutGuard<'_> {
         let Some(checkout) = self.checkout.take() else {
             return;
         };
-        let mut pool = self.shard.lock_origin_pool();
+        let Ok(mut pool) = self.shard.lock_origin_pool() else {
+            tracing::warn!("fast-path checkout abandoned after origin pool became unavailable");
+            return;
+        };
         match checkout {
             aws_wire::pool::CheckoutResult::NeedDial(permit) => pool.release_dial_permit(permit),
             aws_wire::pool::CheckoutResult::ReuseH1(conn) => pool.checkin_h1(*conn),
@@ -1928,26 +1946,27 @@ mod audit_regression_tests {
     // Defect 1: a NeedDial permit must go back to the pool, or the origin
     // reports AtCapacity forever after a single failed call.
     #[test]
-    fn audit_checkout_guard_returns_dial_permit() {
+    fn audit_checkout_guard_returns_dial_permit() -> Result<(), SdkServiceError> {
         let ctx = audit_context("us-east-1", None);
         let origin =
             aws_wire::pool::OriginKey::https("ec2.us-east-1.amazonaws.com".to_owned(), 443);
         let shard = ctx.shard_for_host(&origin.host);
         {
-            let guard = CheckoutGuard::checkout(shard, &origin);
+            let guard = CheckoutGuard::checkout(shard, &origin)?;
             assert!(matches!(
                 guard.checkout,
                 Some(aws_wire::pool::CheckoutResult::NeedDial(_))
             ));
-            assert_eq!(shard.lock_origin_pool().stats(&origin).in_flight_dials, 1);
+            assert_eq!(shard.lock_origin_pool()?.stats(&origin).in_flight_dials, 1);
         }
-        assert_eq!(shard.lock_origin_pool().stats(&origin).in_flight_dials, 0);
-        let again = shard.lock_origin_pool().checkout(&origin);
+        assert_eq!(shard.lock_origin_pool()?.stats(&origin).in_flight_dials, 0);
+        let again = shard.lock_origin_pool()?.checkout(&origin);
         assert!(matches!(again, aws_wire::pool::CheckoutResult::NeedDial(_)));
+        Ok(())
     }
 
     #[test]
-    fn audit_failed_invoke_does_not_leak_pool_capacity() {
+    fn audit_failed_invoke_does_not_leak_pool_capacity() -> Result<(), SdkServiceError> {
         let ctx = audit_context("us-east-1", Some("http://127.0.0.1:1"));
         let runtime = tokio::runtime::Builder::new_current_thread()
             .enable_all()
@@ -1962,8 +1981,9 @@ mod audit_regression_tests {
                 "unexpected error: {err}"
             );
             let shard = ctx.shard_for_host(&origin.host);
-            assert_eq!(shard.lock_origin_pool().stats(&origin).in_flight_dials, 0);
+            assert_eq!(shard.lock_origin_pool()?.stats(&origin).in_flight_dials, 0);
         }
+        Ok(())
     }
 
     // Defects 2 and 8: global services sign in their own region, and the
@@ -2135,6 +2155,9 @@ mod audit_regression_tests {
             request_id: None,
             retry_after: None,
         };
-        assert!(decode_hot_response(WireProtocol::AwsJson1_1, response).is_err());
+        assert!(
+            decode_hot_response(WireProtocol::AwsJson1_1, response, DEFAULT_MAX_BODY_BYTES)
+                .is_err()
+        );
     }
 }

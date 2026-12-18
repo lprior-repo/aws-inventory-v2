@@ -247,12 +247,8 @@ pub fn header_body_codes_disagree(error: &SdkServiceError) -> bool {
     };
     ["x-amzn-errortype", "x-amz-errortype"]
         .into_iter()
-        .filter_map(|name| {
-            error
-                .headers
-                .get(name)
-                .and_then(|value| value.to_str().ok())
-        })
+        .flat_map(|name| error.headers.get_all(name).into_iter())
+        .filter_map(|value| value.to_str().ok())
         .map(normalized_code)
         .any(|header_code| header_code != normalized_code(body_code))
 }
@@ -318,5 +314,25 @@ mod tests {
             headers,
         );
         assert!(header_body_codes_disagree(&err));
+    }
+}
+
+#[cfg(test)]
+mod duplicate_error_header_tests {
+    use super::*;
+    use http::HeaderValue;
+
+    #[test]
+    fn compares_all_error_type_headers() {
+        let mut headers = HeaderMap::new();
+        headers.append("x-amzn-errortype", HeaderValue::from_static("First"));
+        headers.append("x-amzn-errortype", HeaderValue::from_static("Second"));
+        let error = SdkServiceError::new(
+            Some(StatusCode::BAD_REQUEST),
+            Some("First".into()),
+            "test",
+            headers,
+        );
+        assert!(header_body_codes_disagree(&error));
     }
 }
