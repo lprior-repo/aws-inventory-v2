@@ -130,8 +130,10 @@ fn duplicate_export_error_selection_is_stable_when_exports_are_reordered() {
 fn equal_amounts_at_distinct_source_rows_remain_distinct_contributions() {
     let first = row(1, "Usage", "Compute", "4.0000000000", "USD");
     let second = row(2, "Usage", "Compute", "4.0000000000", "USD");
-    let export = BillExport::new("repeated-amounts", &[first, second]);
-    let result = reconcile_bill_exports(&[export]).expect("separate source rows remain billable");
+    let rows = [first, second];
+    let export = BillExport::new("repeated-amounts", &rows);
+    let exports = [export];
+    let result = reconcile_bill_exports(&exports).expect("separate source rows remain billable");
 
     assert_eq!(result.totals().len(), 1);
     assert_eq!(result.totals()[0].net().scaled_units(), 80_000_000_000);
@@ -287,13 +289,13 @@ fn api_charge_without_resource_id_is_counted_in_reconciliation() {
 fn reconciliation_separates_each_billing_key_axis_with_signed_totals() {
     let base = row(1, "Usage", "BaseUsage", "100.0000000000", "USD");
     let payer = Cur2ExportRow {
-        payer_account: Some("payer-2"),
+        payer_account: Some("111111111112"),
         line_item_type: Some("Credit"),
         amount: Some("-20.0000000000"),
         ..row(2, "Credit", "BaseUsage", "-20.0000000000", "USD")
     };
     let account = Cur2ExportRow {
-        usage_account: Some("account-2"),
+        usage_account: Some("222222222223"),
         amount: Some("7.0000000000"),
         ..row(3, "Usage", "BaseUsage", "7.0000000000", "USD")
     };
@@ -341,8 +343,8 @@ fn reconciliation_separates_each_billing_key_axis_with_signed_totals() {
         && key.usage() == "BaseUsage" && key.period().month() == 1
         && key.currency() == Currency::USD && key.region() == "us-east-1"
         && key.resource_id().is_none(), 1_000_000_000_000);
-    assert_total_for(&result, |key| key.payer_account() == "payer-2", -200_000_000_000);
-    assert_total_for(&result, |key| key.usage_account() == "account-2", 70_000_000_000);
+    assert_total_for(&result, |key| key.payer_account() == "111111111112", -200_000_000_000);
+    assert_total_for(&result, |key| key.usage_account() == "222222222223", 70_000_000_000);
     assert_total_for(&result, |key| key.region() == "eu-west-1", -40_000_000_000);
     assert_total_for(&result, |key| key.service() == "AmazonS3", 110_000_000_000);
     assert_total_for(&result, |key| key.usage() == "OtherUsage", -30_000_000_000);
@@ -356,14 +358,15 @@ fn reconciliation_separates_each_billing_key_axis_with_signed_totals() {
 fn duplicate_delivery_rejects_and_keeps_the_prior_result_and_allows_recovery() {
     let delivered = row(1, "Usage", "Compute", "12.0000000000", "USD");
     let first = BillFile::ingest("cur-export", &[delivered]).expect("valid source adapts");
-    let accepted = reconcile_bill(&[first]).expect("first delivery computes provisionally");
+    let accepted = reconcile_bill(&[first.clone()]).expect("first delivery computes provisionally");
     let renamed_delivery = BillFile::ingest("retry-cur-export", &[delivered])
         .expect("same source adapts under another label");
 
     assert_eq!(accepted.status(), BillCalculationStatus::ProvisionalUnverified);
     assert_eq!(accepted.totals()[0].net().scaled_units(), 120_000_000_000);
+    let duplicate_exports = [first.clone(), renamed_delivery];
     assert_eq!(
-        reconcile_bill(&[first, renamed_delivery]),
+        reconcile_bill(&duplicate_exports),
         Err(inventory_assessment::finance::bill::BillError::DuplicateSourceChecksum {
             file_id: "retry-cur-export",
         })
