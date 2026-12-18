@@ -172,6 +172,131 @@ async fn bad_tls_connection_does_not_stop_later_round_trip_or_shutdown() -> Test
     Ok(())
 }
 #[tokio::test(start_paused = true)]
+async fn two_live_fronts_share_one_quota_after_one_front_drains() -> TestResult {
+    let directory = tempfile::tempdir()?;
+    let upstream = within(Upstream::start(&directory.path().join("upstream"))).await?;
+    let admission = inventory_harness::proxy::SharedAdmission::new();
+    let spec = ProxySpec { latency_ms: 0, rps: 2 };
+    let first = within(Front::start_shared(
+        &upstream.endpoint,
+        &upstream.ca,
+        spec,
+        &directory.path().join("first"),
+        admission.clone(),
+    ))
+    .await?;
+    let second = within(Front::start_shared(
+        &upstream.endpoint,
+        &upstream.ca,
+        spec,
+        &directory.path().join("second"),
+        admission,
+    ))
+    .await?;
+    let first_observer = first.snapshot_handle();
+    let second_observer = second.snapshot_handle();
+    let observers = vec![first_observer.clone(), second_observer.clone()];
+    let cancel = CancellationToken::new();
+    let traffic = async {
+        assert_eq!(within(exchange(&first)).await?, RESPONSE);
+        assert_eq!(within(exchange(&second)).await?, RESPONSE);
+        let throttled = within(exchange(&second)).await?;
+        assert!(String::from_utf8(throttled)?.contains("ThrottlingException"));
+        assert_eq!(upstream.count.load(Ordering::Relaxed), 2);
+        let drained = within(first.shutdown()).await?;
+        assert_eq!(drained.failed, 0);
+        let still_throttled = within(exchange(&second)).await?;
+        assert!(String::from_utf8(still_throttled)?.contains("ThrottlingException"));
+        tokio::time::advance(Duration::from_millis(500)).await;
+        assert_eq!(within(exchange(&second)).await?, RESPONSE);
+        assert_eq!(upstream.count.load(Ordering::Relaxed), 3);
+        let first_snapshot = first_observer.snapshot()?;
+        let second_snapshot = second_observer.snapshot()?;
+        assert_eq!(
+            first_snapshot.counters.requests + second_snapshot.counters.requests,
+            5,
+        );
+        assert_eq!(
+            first_snapshot.counters.rate_limited + second_snapshot.counters.rate_limited,
+            2,
+        );
+        Ok::<_, Box<dyn Error>>(())
+    };
+    let collect = async {
+        let result = traffic.await;
+        cancel.cancel();
+        result
+    };
+    let (result, samples) = tokio::join!(collect, record_all(observers, cancel.clone()));
+    let drained_second = within(second.shutdown()).await;
+    let stopped = within(upstream.finish()).await;
+    result?;
+    let samples = samples?;
+    drained_second?;
+    stopped?;
+    assert_eq!(samples.first(), Some(&(0, 0, 0)));
+    assert_eq!(samples.last().map(|sample| (sample.1, sample.2)), Some((5, 2)));
+    Ok(())
+}
+
+#[tokio::test(start_paused = true)]
+async fn interleaved_two_front_traffic_records_one_shared_quota_window() -> TestResult {
+    let directory = tempfile::tempdir()?;
+    let upstream = within(Upstream::start(&directory.path().join("upstream"))).await?;
+    let admission = inventory_harness::proxy::SharedAdmission::new();
+    let spec = ProxySpec { latency_ms: 0, rps: 4 };
+    let east = within(Front::start_shared(
+        &upstream.endpoint,
+        &upstream.ca,
+        spec,
+        &directory.path().join("east"),
+        admission.clone(),
+    )).await?;
+    let west = within(Front::start_shared(
+        &upstream.endpoint,
+        &upstream.ca,
+        spec,
+        &directory.path().join("west"),
+        admission,
+    )).await?;
+    let cancel = CancellationToken::new();
+    let traffic = async {
+        assert_eq!(within(exchange(&east)).await?, RESPONSE);
+        assert_eq!(within(exchange(&west)).await?, RESPONSE);
+        assert_eq!(within(exchange(&east)).await?, RESPONSE);
+        assert_eq!(within(exchange(&west)).await?, RESPONSE);
+        for front in [&east, &west] {
+            let body = within(exchange(front)).await?;
+            assert!(String::from_utf8(body)?.contains("ThrottlingException"));
+        }
+        tokio::time::advance(Duration::from_millis(250)).await;
+        assert_eq!(within(exchange(&west)).await?, RESPONSE);
+        assert_eq!(upstream.count.load(Ordering::Relaxed), 5);
+        Ok::<_, Box<dyn Error>>(())
+    };
+    let collect = async {
+        let result = traffic.await;
+        cancel.cancel();
+        result
+    };
+    let (result, samples) = tokio::join!(collect, record_all(
+        vec![east.snapshot_handle(), west.snapshot_handle()],
+        cancel.clone(),
+    ));
+    let drained_east = within(east.shutdown()).await;
+    let drained_west = within(west.shutdown()).await;
+    let stopped = within(upstream.finish()).await;
+    result?;
+    let samples = samples?;
+    drained_east?;
+    drained_west?;
+    stopped?;
+    assert_eq!(samples.first(), Some(&(0, 0, 0)));
+    assert_eq!(samples.last().map(|sample| (sample.1, sample.2)), Some((7, 2)));
+    Ok(())
+}
+
+#[tokio::test(start_paused = true)]
 async fn two_per_second_bucket_throttles_and_recording_observes_responses() -> TestResult {
     let directory = tempfile::tempdir()?;
     let upstream = within(Upstream::start(&directory.path().join("upstream"))).await?;

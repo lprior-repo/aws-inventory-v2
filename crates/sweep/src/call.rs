@@ -501,6 +501,7 @@ mod tests {
                 region: aws_types::region::Region::new("us-east-1"),
                 endpoint_url: None,
                 credentials_provider: credentials.credentials_provider(),
+                regional_call_scopes: Vec::new(),
                 timeout: Duration::from_secs(3),
                 max_body_bytes: 1_048_576,
                 cancellation: tokio_util::sync::CancellationToken::new(),

@@ -30,7 +30,7 @@ struct Regional {
 
 #[derive(Default)]
 struct ScopedConfigCache {
-    regions: HashMap<(String, Option<String>), RegionalConfigs>,
+    regions: HashMap<String, RegionalConfigs>,
     endpoints: HashSet<Arc<str>>,
 }
 
@@ -39,6 +39,7 @@ struct CallScope {
     region: Arc<Region>,
     endpoint: Arc<str>,
     connector: SharedHttpConnector,
+    credentials_provider: SharedCredentialsProvider,
 }
 
 #[derive(Clone)]
@@ -83,7 +84,6 @@ impl StatisticsHandle {
 struct Shared {
     base_http_client: SharedHttpClient,
     stats: SharedStatistics,
-    credentials_provider: SharedCredentialsProvider,
     regional_call_scopes: HashMap<String, RegionalCallScope>,
     timeout: Duration,
     cancellation: CancellationToken,
@@ -93,6 +93,7 @@ struct Shared {
 #[derive(Clone)]
 pub struct Context {
     shared: Arc<Shared>,
+    credentials_provider: SharedCredentialsProvider,
     sdk_config: Arc<SdkConfig>,
     connector: SharedHttpConnector,
     region: Arc<Region>,
@@ -145,21 +146,23 @@ impl Context {
             stats.clone(),
         );
         let connector = send::connector(&sdk_config)?;
-        let regional_call_scopes = options
-            .regional_call_scopes
-            .into_iter()
-            .map(|scope| (scope.region.clone(), scope))
-            .collect();
+        let mut regional_call_scopes = HashMap::new();
+        regional_call_scopes
+            .try_reserve(options.regional_call_scopes.len())
+            .map_err(|error| ApiError::InvalidConfig(error.to_string()))?;
+        for scope in options.regional_call_scopes {
+            regional_call_scopes.insert(scope.region.clone(), scope);
+        }
         let shared = Arc::new(Shared {
             base_http_client,
             stats,
-            credentials_provider: options.credentials_provider,
             regional_call_scopes,
             timeout: options.timeout,
             cancellation: options.cancellation,
             scoped_configs: Mutex::default(),
         });
         Ok(Self {
+            credentials_provider: options.credentials_provider,
             shared,
             sdk_config: Arc::new(sdk_config),
             connector,
@@ -209,7 +212,11 @@ impl Context {
     }
 
     pub fn credentials_provider(&self) -> SharedCredentialsProvider {
-        self.shared.credentials_provider.clone()
+        self.credentials_provider.clone()
+    }
+
+    pub fn signing_region(&self) -> &Region {
+        &self.region
     }
 
     /// Reuses regional SDK transport configuration for identical sweep call scopes.
@@ -222,15 +229,37 @@ impl Context {
     ) -> Result<Self, ApiError> {
         let region = region.as_ref();
         let regional = self.shared.regional_call_scopes.get(region);
+        if self.requires_regional_scope() && regional.is_none() {
+            return Err(ApiError::InvalidConfig(
+                "no regional SDK context for signing region".into(),
+            ));
+        }
         let regional_endpoint = regional.map_or(endpoint_url, |scope| scope.endpoint_url.as_str());
-        let credentials = regional.map(|scope| scope.credentials_provider.clone());
         self.with_call_scope_credentials(
             region,
             regional_endpoint,
             exclusions,
             max_body_bytes,
-            credentials,
+            None,
         )
+    }
+
+    pub fn selected_credentials_provider(
+        &self,
+        region: &str,
+    ) -> Result<SharedCredentialsProvider, ApiError> {
+        if self.shared.regional_call_scopes.is_empty() {
+            return Ok(self.credentials_provider.clone());
+        }
+        self.shared
+            .regional_call_scopes
+            .get(region)
+            .map(|scope| scope.credentials_provider.clone())
+            .ok_or_else(|| {
+                ApiError::InvalidConfig(
+                    "no regional SDK credentials for signing region".into(),
+                )
+            })
     }
 
     pub fn regional_endpoint(&self, region: &str) -> Option<&str> {
@@ -271,7 +300,7 @@ impl Context {
             &scope.endpoint_url,
             exclusions,
             max_body_bytes,
-            Some(scope.credentials_provider.clone()),
+            None,
         )
     }
 
@@ -313,6 +342,7 @@ impl Context {
         )?;
         Ok(Self {
             shared: self.shared.clone(),
+            credentials_provider: scope.credentials_provider,
             sdk_config: scope.config,
             connector: scope.connector,
             region: scope.region,
@@ -332,6 +362,25 @@ impl Context {
     ) -> Result<CallScope, ApiError> {
         // Endpoint overrides are applied by the service builder. Only region
         // and body limit change the transport held by the SDK config.
+        if let Some(provider) = credentials_provider {
+            return self.scoped_config_with_credentials(
+                region,
+                endpoint_url,
+                max_body_bytes,
+                provider,
+            );
+        }
+        let scope_credentials = if self.shared.regional_call_scopes.is_empty() {
+            self.credentials_provider.clone()
+        } else {
+            let provider = self.selected_credentials_provider(region)?;
+            return self.scoped_config_with_credentials(
+                region,
+                endpoint_url,
+                max_body_bytes,
+                provider,
+            );
+        };
         let (endpoint, cell) = {
             let mut configs = self
                 .shared
@@ -346,8 +395,7 @@ impl Context {
                     url
                 }
             };
-            let credential_scope = credentials_provider.as_ref().map(|_| region.to_owned());
-            let key = (region.to_owned(), credential_scope);
+            let key = region.to_owned();
             let limits = match configs.regions.get_mut(&key) {
                 Some(limits) => limits,
                 None => configs.regions.entry(key).or_default(),
@@ -358,19 +406,16 @@ impl Context {
             )
         };
         if let Some(configured) = cell.get() {
-            return Ok(CallScope::new(configured, endpoint));
+            return Ok(CallScope::new(configured, endpoint, scope_credentials));
         }
         let region = Region::new(region.to_owned());
-        let mut builder = self
+        let regional = self
             .sdk_config
             .to_builder()
             .region(region.clone())
             .use_fips(false)
-            .use_dual_stack(false);
-        if let Some(provider) = credentials_provider {
-            builder = builder.credentials_provider(provider);
-        }
-        let regional = builder.build();
+            .use_dual_stack(false)
+            .build();
         let config = configure_transport(
             &regional,
             self.shared.base_http_client.clone(),
@@ -383,7 +428,38 @@ impl Context {
             config: Arc::new(config),
             connector,
         });
-        Ok(CallScope::new(configured, endpoint))
+        Ok(CallScope::new(configured, endpoint, scope_credentials))
+    }
+
+
+    fn scoped_config_with_credentials(
+        &self,
+        region: &str,
+        endpoint_url: &str,
+        max_body_bytes: usize,
+        credentials_provider: SharedCredentialsProvider,
+    ) -> Result<CallScope, ApiError> {
+        let endpoint = Arc::<str>::from(endpoint_url);
+        let region = Region::new(region.to_owned());
+        let config = self.sdk_config.to_builder()
+            .region(region.clone())
+            .credentials_provider(credentials_provider.clone())
+            .use_fips(false)
+            .use_dual_stack(false)
+            .build();
+        let config = configure_transport(
+            &config,
+            self.shared.base_http_client.clone(),
+            max_body_bytes,
+            self.shared.stats.clone(),
+        );
+        let connector = send::connector(&config)?;
+        let configured = Regional {
+            region: Arc::new(region),
+            config: Arc::new(config),
+            connector,
+        };
+        Ok(CallScope::new(&configured, endpoint, credentials_provider))
     }
 
     pub fn with_max_body_bytes(&self, max_body_bytes: usize) -> Result<Self, ApiError> {
@@ -401,6 +477,7 @@ impl Context {
         let connector = send::connector(&sdk_config)?;
         Ok(Self {
             shared: self.shared.clone(),
+            credentials_provider: self.credentials_provider.clone(),
             sdk_config: Arc::new(sdk_config),
             connector,
             region: self.region.clone(),
@@ -449,12 +526,17 @@ impl Context {
 }
 
 impl CallScope {
-    fn new(configured: &Regional, endpoint: Arc<str>) -> Self {
+    fn new(
+        configured: &Regional,
+        endpoint: Arc<str>,
+        credentials_provider: SharedCredentialsProvider,
+    ) -> Self {
         Self {
             config: Arc::clone(&configured.config),
             region: Arc::clone(&configured.region),
             endpoint,
             connector: configured.connector.clone(),
+            credentials_provider,
         }
     }
 }

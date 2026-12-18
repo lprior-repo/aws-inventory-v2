@@ -182,6 +182,7 @@ async fn context(replay: Replay) -> TestResult<Context> {
             region,
             endpoint_url: None,
             credentials_provider: credentials,
+            regional_call_scopes: Vec::new(),
             timeout: Duration::from_secs(2),
             max_body_bytes: 1_048_576,
             cancellation: CancellationToken::new(),

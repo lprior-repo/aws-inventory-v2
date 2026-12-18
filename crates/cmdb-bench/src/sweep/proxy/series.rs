@@ -1,5 +1,4 @@
 pub(super) type Sample = (u64, u64, u64);
-pub(super) type Window = (std::time::Instant, u64, u64, u64);
 fn validate(samples: &[Sample]) -> Result<(), String> {
     if samples
         .first()
@@ -121,48 +120,42 @@ fn admitted(end: Sample, start: Sample) -> u64 {
         .saturating_sub(end.2.saturating_sub(start.2))
 }
 
-pub(super) fn aggregate(
-    windows: &[Window],
-    origin: std::time::Instant,
-    end: std::time::Instant,
-) -> Result<Vec<Sample>, String> {
-    let mut result = Vec::new();
-    let mut intervals = windows
+pub(super) fn aggregate(samples: &[Vec<Sample>]) -> Result<Vec<Sample>, String> {
+    let end = samples
         .iter()
-        .filter_map(|(started, _, _, _)| {
-            let elapsed = end.saturating_duration_since(*started).as_millis();
-            u64::try_from(elapsed).ok().map(|elapsed| elapsed.min(36_000))
-        })
-        .collect::<Vec<_>>();
-    intervals.push(0);
-    intervals.sort_unstable();
-    intervals.dedup();
-    intervals
-        .into_iter()
-        .try_for_each(|elapsed| -> Result<(), String> {
-            let at = origin
-                .checked_add(std::time::Duration::from_millis(elapsed))
-                .ok_or("proxy aggregation time overflow")?;
-            let (requests, throttles) = windows.iter().try_fold(
+        .filter_map(|rows| rows.last().map(|sample| sample.0))
+        .max()
+        .ok_or("empty proxy recording")?;
+    let mut result = Vec::new();
+    samples.iter().try_for_each(|rows| validate(rows))?;
+    (0..=end / 100)
+        .try_for_each(|tick| -> Result<(), String> {
+            let elapsed = tick.checked_mul(100).ok_or("proxy aggregation time overflow")?;
+            let (requests, throttles) = samples.iter().try_fold(
                 (0_u64, 0_u64),
-                |(requests, throttles), (started, start_requests, start_throttles, samples)| {
-                    let local = at
-                        .saturating_duration_since(*started)
-                        .as_millis();
-                    let local = u64::try_from(local).map_err(text)?.min(36_000);
-                    let sample = at_sample(samples, local)?;
+                |(requests, throttles), rows| {
+                    let sample = at_sample(rows, elapsed)?;
                     Ok::<_, String>((
                         requests.checked_add(sample.1).ok_or("proxy request total overflow")?,
                         throttles.checked_add(sample.2).ok_or("proxy throttle total overflow")?,
                     ))
                 },
             )?;
-            if requests >= 0 {
-                append(&mut result, (elapsed, requests, throttles))?;
-            }
-            Ok(())
+            append(&mut result, (elapsed, requests, throttles))
         })?;
-    let _ = (origin, end);
+    if end % 100 != 0 {
+        let (requests, throttles) = samples.iter().try_fold(
+            (0_u64, 0_u64),
+            |(requests, throttles), rows| {
+                let sample = at_sample(rows, end)?;
+                Ok::<_, String>((
+                    requests.checked_add(sample.1).ok_or("proxy request total overflow")?,
+                    throttles.checked_add(sample.2).ok_or("proxy throttle total overflow")?,
+                ))
+            },
+        )?;
+        append(&mut result, (end, requests, throttles))?;
+    }
     Ok(result)
 }
 

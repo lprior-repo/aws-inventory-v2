@@ -198,6 +198,7 @@ async fn context_with_client(
         region: Region::new("us-east-1"),
         endpoint_url: None,
         credentials_provider: provider.clone(),
+        regional_call_scopes: Vec::new(),
         timeout: Duration::from_secs(10),
         max_body_bytes: MAX_BODY,
         cancellation: CancellationToken::new(),
@@ -260,6 +261,107 @@ fn ok(headers: &'static str, body: &'static [u8]) -> Reply {
         headers,
         body,
     }
+}
+
+#[tokio::test]
+async fn regional_wire_dispatch_uses_each_bound_issuer_and_signing_region() -> TestResult {
+    let (address, seen) = replay(ok(
+        "content-type: application/x-amz-json-1.0\r\n",
+        br#"{"TableNames":[]}"#,
+    ))
+    .await?;
+    let endpoint = format!("http://{address}");
+    let home = SharedCredentialsProvider::new(Credentials::new(
+        "home-issuer", "home-secret", None, None, "home-fixture",
+    ));
+    let regional = SharedCredentialsProvider::new(Credentials::new(
+        "regional-issuer", "regional-secret", None, None, "regional-fixture",
+    ));
+    let alternate = SharedCredentialsProvider::new(Credentials::new(
+        "alternate-regional-issuer", "alternate-secret", None, None, "alternate-fixture",
+    ));
+    let cross_region = SharedCredentialsProvider::new(Credentials::new(
+        "cross-region-issuer", "cross-region-secret", None, None, "cross-region-fixture",
+    ));
+    let client = shared_http_client(HttpClientOptions {
+        native_roots: false,
+        ..HttpClientOptions::default()
+    })?;
+    let options = ContextOptions {
+        region: Region::new("us-east-1"),
+        endpoint_url: None,
+        credentials_provider: home.clone(),
+        regional_call_scopes: vec![
+            inventory_sdk_runtime::RegionalCallScope {
+                region: "us-west-2".to_owned(),
+                endpoint_url: endpoint.clone(),
+                credentials_provider: regional,
+            },
+            inventory_sdk_runtime::RegionalCallScope {
+                region: "eu-west-1".to_owned(),
+                endpoint_url: endpoint.clone(),
+                credentials_provider: cross_region,
+            },
+        ],
+        timeout: Duration::from_secs(10),
+        max_body_bytes: MAX_BODY,
+        cancellation: CancellationToken::new(),
+        statistics: None,
+        http_client: Some(client),
+    };
+    let config = aws_types::SdkConfig::builder()
+        .region(options.region.clone())
+        .credentials_provider(home)
+        .build();
+    let context = Context::new(options, config).await?;
+    let input = root("dynamodb", "ListTables", false)?;
+    let limit = key(input, "Limit")?;
+    let scoped = context.with_call_scope(
+        "us-west-2",
+        "https://ignored.example",
+        MemberExclusions::default(),
+        MAX_BODY,
+    )?;
+    let scoped_input = || record([(limit, Value::Int(1))]);
+    invoke(
+        services()?, &scoped, "dynamodb", "ListTables", scoped_input(),
+    ).await?;
+    let alternate_scope = context.with_call_scope_and_credentials(
+        "us-west-2",
+        &endpoint,
+        MemberExclusions::default(),
+        MAX_BODY,
+        alternate,
+    )?;
+    invoke(
+        services()?, &alternate_scope, "dynamodb", "ListTables", scoped_input(),
+    ).await?;
+    let cross_region_scope = context.with_call_scope(
+        "eu-west-1",
+        "https://ignored.example",
+        MemberExclusions::default(),
+        MAX_BODY,
+    )?;
+    invoke(
+        services()?, &cross_region_scope, "dynamodb", "ListTables", scoped_input(),
+    ).await?;
+    let exchanges = seen.lock().map_err(|_| "exchange log poisoned")?.drain(..).collect::<Exchanges>();
+    same(&exchanges.len(), &3, "regional wire request count")?;
+    for (index, (expected, region)) in [
+        ("regional-issuer", "us-west-2"),
+        ("alternate-regional-issuer", "us-west-2"),
+        ("cross-region-issuer", "eu-west-1"),
+    ].into_iter().enumerate() {
+        let (head, _) = exchanges.get(index).ok_or("regional request absent")?;
+        let authorization = head.lines()
+            .filter_map(|line| line.split_once(':'))
+            .find(|(name, _)| name.eq_ignore_ascii_case("authorization"))
+            .map(|(_, value)| value)
+            .ok_or("authorization absent")?;
+        ensure(authorization.contains(&format!("Credential={expected}/")), "request uses the issuer bound to its scope")?;
+        ensure(authorization.contains(&format!("/{region}/dynamodb/aws4_request")), "request is signed for its scoped region")?;
+    }
+    Ok(())
 }
 
 #[tokio::test]

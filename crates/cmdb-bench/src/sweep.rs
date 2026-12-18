@@ -31,6 +31,75 @@ struct Session<'a> {
     work: &'a Path,
     cancel: &'a CancellationToken,
 }
+struct RegionalStack {
+    regions: Vec<(String, inventory_harness::emulator::Emulator)>,
+}
+impl RegionalStack {
+    fn finish(self) -> Result<(), String> {
+        let mut regions = self.regions;
+        stop_regional(&mut regions)
+    }
+
+    async fn start(stack: &Stack, work: &Path) -> Result<Self, String> {
+        let binary = inventory_harness::emulator::binary(
+            "INVENTORY_EMULATOR_BINARY",
+            ".local/runtime/unpacked/opt/aws-emulator/bin/aws-emulator",
+        ).map_err(text)?;
+        let enabled = match stack.enabled_regions().await.map_err(text) {
+            Ok(regions) => regions,
+            Err(error) => return Err(error),
+        };
+        if !enabled.iter().any(|region| region == "us-east-1") {
+            return Err("emulator region discovery omitted home region us-east-1".into());
+        }
+        let mut started = Vec::new();
+        for region in enabled {
+            if region == "us-east-1" {
+                continue;
+            }
+            let directory = work.join("regional-emulators").join(&region);
+            if let Err(error) = std::fs::create_dir_all(&directory).map_err(text) {
+                return match stop_regional(&mut started) {
+                    Ok(()) => Err(error),
+                    Err(cleanup) => Err(format!("{error}; cleanup: {cleanup}")),
+                };
+            }
+            let emulator = match inventory_harness::emulator::Emulator::start(
+                &binary,
+                &directory,
+                900,
+            ) {
+                Ok(emulator) => emulator,
+                Err(error) => {
+                    let cleanup = stop_regional(&mut started);
+                    return match cleanup {
+                        Ok(()) => Err(text(error)),
+                        Err(cleanup) => Err(format!("{}; cleanup: {cleanup}", text(error))),
+                    };
+                }
+            };
+            started.push((region, emulator));
+        }
+        Ok(Self { regions: started })
+    }
+}
+fn stop_regional(
+    regions: &mut Vec<(String, inventory_harness::emulator::Emulator)>,
+) -> Result<(), String> {
+    let mut failures = Vec::new();
+    for (_, emulator) in regions.drain(..) {
+        if let Err(error) = emulator.stop().map_err(text) {
+            failures.push(error);
+        }
+    }
+    match failures.len() {
+        0 => Ok(()),
+        1 => Err(failures.remove(0)),
+        _ => Err(failures.join("; ")),
+    }
+}
+
+
 struct Run {
     sample: table::Sample,
     extras: proxy::Extra,
@@ -172,7 +241,7 @@ async fn prepare_baseline(
     let database = TestDatabase::create(admin).await.map_err(text)?;
     let outcome = async {
         server::enforce_synchronous_commit(admin, database.name()).await?;
-        let command = collector_command(args, plan, stack, &database, None);
+        let command = collector_command(args, plan, stack, &database, None, None);
         collector::sweep_target(
             command,
             &work.join("baseline.log"),
@@ -584,6 +653,50 @@ impl Session<'_> {
     ) -> Result<(collector::Finished, proxy::Extra), String> {
         let log = self.work.join(format!("run-{index}-{phase}.log"));
         match self.args.proxy {
+            Some(spec) if self.args.performance_gate => {
+                let regional = RegionalStack::start(
+                    self.stack,
+                    &self.work.join(format!("run-{index}-{phase}-regional")),
+                )
+                .await?;
+                let mut upstreams = regional.regions.iter().fold(Vec::new(), |mut routes, (region, emulator)| {
+                    routes.push(proxy::RegionUpstream {
+                        region: region.clone(),
+                        endpoint: emulator.endpoint().to_owned(),
+                        ca: emulator.ca_bundle().to_owned(),
+                        credentials: emulator.credentials().to_owned(),
+                    });
+                    routes
+                });
+                let home = self.stack.emulator();
+                let upstreams = std::iter::once(proxy::RegionUpstream {
+                    region: "us-east-1".into(),
+                    endpoint: home.endpoint().to_owned(),
+                    ca: home.ca_bundle().to_owned(),
+                    credentials: home.credentials().to_owned(),
+                })
+                .chain(upstreams)
+                .collect::<Vec<_>>();
+                let regional_outcome = proxy::collect_regional(
+                    &upstreams,
+                    "us-east-1",
+                    spec,
+                    &self.work.join(format!("run-{index}-{phase}-proxy")),
+                    async |fronts, routes| {
+                        let home = fronts.first().ok_or("home regional proxy missing")?;
+                        let command = self.command(database, Some(home), Some(routes));
+                        proxy::Front::sweep_regional(
+                            &fronts,
+                            command,
+                            &log,
+                            self.cancel,
+                            self.args.performance_gate && phase == "cold",
+                        ).await
+                    },
+                ).await;
+                let cleanup = regional.finish();
+                combine(regional_outcome, cleanup)
+            }
             Some(spec) => {
                 proxy::collect(
                     self.stack.emulator().endpoint(),
@@ -593,10 +706,10 @@ impl Session<'_> {
                     async |front| {
                         front
                             .sweep(
-                                self.command(database, Some(front)),
+                                self.command(database, Some(front), None),
                                 &log,
                                 self.cancel,
-                                self.args.performance_gate && phase == "cold",
+                                false,
                             )
                             .await
                     },
@@ -617,8 +730,16 @@ impl Session<'_> {
         &self,
         database: &TestDatabase,
         front: Option<&proxy::Front>,
+        regional_routes: Option<&Path>,
     ) -> tokio::process::Command {
-        collector_command(self.args, &self.plan, self.stack, database, front)
+        collector_command(
+            self.args,
+            &self.plan,
+            self.stack,
+            database,
+            front,
+            regional_routes,
+        )
     }
     async fn headers(
         &self,
@@ -868,6 +989,7 @@ fn collector_command(
     stack: &Stack,
     database: &TestDatabase,
     front: Option<&proxy::Front>,
+    regional_routes: Option<&Path>,
 ) -> tokio::process::Command {
     let mut command = tokio::process::Command::new(&args.collector);
     stack.configure(&mut command);
@@ -882,10 +1004,13 @@ fn collector_command(
         .env("INVENTORY_BENCH_REPORT_WRITER_SYNC_COMMIT", "1")
         .arg("--catalog")
         .arg(&args.catalog)
-        .args(["--profile", "default", "--endpoint", endpoint])
-        .arg("--ca-bundle")
-        .arg(ca)
+        .args(["--profile", "default"])
         .args(["--max-pages", "100000"]);
+    if let Some(routes) = regional_routes {
+        command.arg("--regional-emulators").arg(routes);
+    } else {
+        command.args(["--endpoint", endpoint]).arg("--ca-bundle").arg(ca);
+    }
     if !args.database_only {
         command.args([
             "--graph-url",

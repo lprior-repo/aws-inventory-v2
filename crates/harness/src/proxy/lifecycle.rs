@@ -86,7 +86,10 @@ impl Proxy {
     }
 
     pub fn snapshot(&self) -> Result<Snapshot, ProxyError> {
-        self.state.snapshot()
+        self.shared.snapshot()
+    }
+    pub fn snapshot_handle(&self) -> super::state::SnapshotHandle {
+        self.shared.observer()
     }
 
     pub async fn refuse(&self) -> Result<(), ProxyError> {

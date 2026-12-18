@@ -117,6 +117,7 @@ impl NativeRuntime {
                 region,
                 endpoint_url: Some(self.emulator.endpoint().to_owned()),
                 credentials_provider,
+                regional_call_scopes: Vec::new(),
                 timeout: Duration::from_secs(30),
                 max_body_bytes: DEFAULT_MAX_BODY_BYTES,
                 cancellation: CancellationToken::new(),

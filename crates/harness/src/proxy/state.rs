@@ -106,6 +106,13 @@ pub(crate) struct State {
 }
 #[derive(Clone)]
 pub(crate) struct Shared(Arc<Mutex<State>>);
+#[derive(Clone)]
+pub struct SnapshotHandle(Shared);
+impl SnapshotHandle {
+    pub fn snapshot(&self) -> Result<Snapshot, ProxyError> {
+        self.0.snapshot()
+    }
+}
 impl Shared {
     pub(crate) fn new(config: &ValidatedConfig) -> Result<Self, ProxyError> {
         if let (Some(admission), Some(rate)) = (config.shared_admission(), config.shared_rate_limit()) {
@@ -128,6 +135,9 @@ impl Shared {
     }
     fn lock(&self) -> Result<MutexGuard<'_, State>, ProxyError> {
         self.0.lock().map_err(|_| ProxyError::Poisoned)
+    }
+    pub(crate) fn observer(&self) -> SnapshotHandle {
+        SnapshotHandle(self.clone())
     }
     pub(crate) fn snapshot(&self) -> Result<Snapshot, ProxyError> {
         let state = self.lock()?;
