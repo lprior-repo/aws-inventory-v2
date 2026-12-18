@@ -357,25 +357,27 @@ fn cloudformation_visitor_rejects_root_transform_without_visiting_and_recovers()
     let path = "templates/storage.json";
     let provenance = source(REPOSITORY, revision, path, SourceKind::CloudFormation)?;
     let artifact_key = provenance.key();
-    let transformed = br#"{"Transform":"Macro","Resources":{"Bucket":{"Type":"AWS::S3::Bucket"}}}"#;
+    let unsupported: [&[u8]; 2] = [
+        br#"{"Transform":"Macro","Resources":{"Bucket":{"Type":"AWS::S3::Bucket"}}}"#,
+        br#"{"Fn::Sub":"${Name}","Resources":{"Bucket":{"Type":"AWS::S3::Bucket"}}}"#,
+    ];
     assert_associations(TEMPLATE, artifact_key, Some(&provenance), EXPECTED, true)?;
-    let mut visits = 0;
-
-    assert_eq!(
-        visit_cloudformation_associations(
-            ArtifactFile {
-                path,
-                bytes: transformed,
-            },
-            REPOSITORY,
-            revision,
-            Some(&provenance),
-            |_| visits += 1,
-        ),
-        Err(TemplateError::UnsupportedRootIntrinsic),
-    );
-    assert_eq!(visits, 0);
-    assert_associations(TEMPLATE, artifact_key, Some(&provenance), EXPECTED, true)
+    for bytes in unsupported {
+        let mut visits = 0;
+        assert_eq!(
+            visit_cloudformation_associations(
+                ArtifactFile { path, bytes },
+                REPOSITORY,
+                revision,
+                Some(&provenance),
+                |_| visits += 1,
+            ),
+            Err(TemplateError::UnsupportedRootIntrinsic),
+        );
+        assert_eq!(visits, 0);
+        assert_associations(TEMPLATE, artifact_key, Some(&provenance), EXPECTED, true)?;
+    }
+    Ok(())
 }
 
 #[test]
