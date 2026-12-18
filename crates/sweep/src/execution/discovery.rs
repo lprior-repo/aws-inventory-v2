@@ -107,7 +107,11 @@ async fn discovery_call(
         executor: bootstrap.executor,
         plan,
         endpoint,
-        endpoint_override: bootstrap.config.endpoint_override()?,
+        endpoint_override: if bootstrap.client.requires_regional_scope() {
+            None
+        } else {
+            bootstrap.config.endpoint_override()?
+        },
         endpoint_url: None,
         base: &base,
         fields: &[],

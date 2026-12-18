@@ -30,6 +30,7 @@ async fn http_endpoint_override_is_rejected_before_any_request() -> TestResult {
         resume: false,
         endpoint: Some("http://127.0.0.1:1".to_owned()),
         ca_bundle: Some(std::path::PathBuf::from("unused-ca.pem")),
+        regional_emulators: None,
         idle_timeout: None,
         pool_idle_per_host: None,
         slice_timeout_secs: None,

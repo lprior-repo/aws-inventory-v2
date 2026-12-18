@@ -39,6 +39,7 @@ fn options(
         region: Region::new("us-east-1"),
         endpoint_url: None,
         credentials_provider,
+        regional_call_scopes: Vec::new(),
         timeout: Duration::from_secs(5),
         max_body_bytes,
         cancellation: CancellationToken::new(),
@@ -171,12 +172,119 @@ async fn repeated_scoped_context_reuses_configured_transport() -> TestResult {
         Some("us-west-2"),
         "original transport config",
     )?;
-    ensure_eq(
-        first.exclusions(),
+
+#[tokio::test]
+async fn regional_call_scope_selects_the_bound_issuer_credentials_and_endpoint() -> TestResult {
+    let home_provider = credentials("home-issuer");
+    let regional_provider = credentials("regional-issuer");
+    let mut options = options(home_provider.clone(), 64)?;
+    options.regional_call_scopes.push(crate::RegionalCallScope {
+        region: "us-west-2".to_owned(),
+        endpoint_url: "https://127.0.0.1:19002".to_owned(),
+        credentials_provider: regional_provider.clone(),
+    });
+    let config = aws_types::SdkConfig::builder()
+        .region(options.region.clone())
+        .credentials_provider(home_provider)
+        .build();
+    let context = Context::new(options, config).await?;
+    let scoped = context.with_call_scope(
+        Region::new("us-west-2"),
+        "https://modeled.example",
         MemberExclusions::default(),
-        "original scoped exclusions",
+        64,
     )?;
-    ensure_eq(excluded.exclusions(), exclusions, "scoped exclusions")?;
+    ensure_eq(
+        scoped.endpoint_url(),
+        Some("https://127.0.0.1:19002"),
+        "regional endpoint",
+    )?;
+    let credentials = scoped
+        .sdk_config()
+        .credentials_provider()
+        .ok_or("regional credentials provider missing")?
+        .provide_credentials()
+        .await?;
+    ensure_eq(credentials.access_key_id(), "regional-issuer", "regional issuer")?;
+    let home = context.with_call_scope(
+        Region::new("us-east-1"),
+        "https://home.example",
+        MemberExclusions::default(),
+        64,
+    )?;
+    let credentials = home
+        .sdk_config()
+        .credentials_provider()
+        .ok_or("home credentials provider missing")?
+        .provide_credentials()
+        .await?;
+    ensure_eq(credentials.access_key_id(), "home-issuer", "home issuer")?;
+    Ok(())
+}
+
+#[tokio::test]
+async fn repeated_scoped_context_reuses_configured_transport() -> TestResult {
+    let options = options(credentials("scoped-cache"), 64)?;
+    let config = aws_types::SdkConfig::builder()
+        .region(options.region.clone())
+        .credentials_provider(options.credentials_provider.clone())
+        .use_fips(true)
+        .use_dual_stack(true)
+        .build();
+    let context = Context::new(options, config).await?;
+    let endpoint = "https://service.example";
+    let first = context.with_call_scope(
+        Region::new("us-west-2"),
+        endpoint,
+        MemberExclusions::default(),
+        32,
+    )?;
+    let second = context.with_call_scope(
+        Region::new("us-west-2"),
+        endpoint,
+        MemberExclusions::default(),
+        32,
+    )?;
+    let exclusions = MemberExclusions::new([FieldId::new(7)?])?;
+    let excluded = context.with_call_scope(Region::new("us-west-2"), endpoint, exclusions, 32)?;
+    let other_endpoint = context.with_call_scope(
+        Region::new("us-west-2"),
+        "https://other.example",
+        MemberExclusions::default(),
+        32,
+    )?;
+    let other_limit = context.with_call_scope(
+        Region::new("us-west-2"),
+        endpoint,
+        MemberExclusions::default(),
+        16,
+    )?;
+    let other_region =
+        context.with_call_scope(Region::new("us-east-1"), endpoint, exclusions, 32)?;
+    let reordered = context.with_call_scope(Region::new("us-west-2"), endpoint, exclusions, 32)?;
+    ensure(
+        std::ptr::eq(reordered.sdk_config(), first.sdk_config()),
+        "scope with different exclusions did not reuse transport config",
+    )?;
+    ensure(
+        !std::ptr::eq(other_region.sdk_config(), first.sdk_config()),
+        "transport config was incorrectly shared across regions",
+    )?;
+    ensure(
+        std::ptr::eq(other_endpoint.sdk_config(), first.sdk_config()),
+        "regional transport config was duplicated for another endpoint",
+    )?;
+    ensure_eq(reordered.endpoint_url(), first.endpoint_url(), "reused endpoint")?;
+    ensure_eq(
+        other_region.sdk_config().region().map(Region::as_ref),
+        Some("us-east-1"),
+        "regional transport config",
+    )?;
+    ensure_eq(
+        first.sdk_config().region().map(Region::as_ref),
+        Some("us-west-2"),
+        "original transport config",
+    )?;
     ensure_eq(
         other_endpoint.endpoint_url(),
         Some("https://other.example"),

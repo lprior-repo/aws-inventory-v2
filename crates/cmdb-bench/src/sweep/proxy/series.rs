@@ -1,4 +1,5 @@
 pub(super) type Sample = (u64, u64, u64);
+pub(super) type Window = (std::time::Instant, u64, u64, u64);
 fn validate(samples: &[Sample]) -> Result<(), String> {
     if samples
         .first()
@@ -118,6 +119,59 @@ fn admitted(end: Sample, start: Sample) -> u64 {
     end.1
         .saturating_sub(start.1)
         .saturating_sub(end.2.saturating_sub(start.2))
+}
+
+pub(super) fn aggregate(
+    windows: &[Window],
+    origin: std::time::Instant,
+    end: std::time::Instant,
+) -> Result<Vec<Sample>, String> {
+    let mut result = Vec::new();
+    let mut intervals = windows
+        .iter()
+        .filter_map(|(started, _, _, _)| {
+            let elapsed = end.saturating_duration_since(*started).as_millis();
+            u64::try_from(elapsed).ok().map(|elapsed| elapsed.min(36_000))
+        })
+        .collect::<Vec<_>>();
+    intervals.push(0);
+    intervals.sort_unstable();
+    intervals.dedup();
+    intervals
+        .into_iter()
+        .try_for_each(|elapsed| -> Result<(), String> {
+            let at = origin
+                .checked_add(std::time::Duration::from_millis(elapsed))
+                .ok_or("proxy aggregation time overflow")?;
+            let (requests, throttles) = windows.iter().try_fold(
+                (0_u64, 0_u64),
+                |(requests, throttles), (started, start_requests, start_throttles, samples)| {
+                    let local = at
+                        .saturating_duration_since(*started)
+                        .as_millis();
+                    let local = u64::try_from(local).map_err(text)?.min(36_000);
+                    let sample = at_sample(samples, local)?;
+                    Ok::<_, String>((
+                        requests.checked_add(sample.1).ok_or("proxy request total overflow")?,
+                        throttles.checked_add(sample.2).ok_or("proxy throttle total overflow")?,
+                    ))
+                },
+            )?;
+            if requests >= 0 {
+                append(&mut result, (elapsed, requests, throttles))?;
+            }
+            Ok(())
+        })?;
+    let _ = (origin, end);
+    Ok(result)
+}
+
+fn at_sample(samples: &[Sample], elapsed: u64) -> Result<Sample, String> {
+    let index = samples.partition_point(|sample| sample.0 <= elapsed);
+    samples
+        .get(index.checked_sub(1).ok_or("missing proxy origin")?)
+        .copied()
+        .ok_or_else(|| "missing proxy sample".into())
 }
 #[cfg(test)]
 mod tests {

@@ -4,6 +4,7 @@ use super::{
 };
 use std::path::PathBuf;
 use std::time::Duration;
+use super::shared_admission::SharedAdmission;
 
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 pub enum BodyStyle {
@@ -97,6 +98,8 @@ pub struct Config {
     /// per-scope rate limits and is intended for coordinated load benchmarks.
     pub shared_rate_limit: Option<u32>,
 
+    pub shared_admission: Option<SharedAdmission>,
+
     pub refusal_duration: Duration,
 
     pub log_capacity: usize,
@@ -117,6 +120,7 @@ impl Config {
             latency: Vec::new(),
             rate_limits: Vec::new(),
             shared_rate_limit: None,
+            shared_admission: None,
             refusal_duration: Duration::from_secs(1),
             log_capacity: MAX_LOG_ENTRIES,
             scope_capacity: MAX_SCOPES,
@@ -125,6 +129,13 @@ impl Config {
     pub fn with_shared_rate_limit(mut self, requests_per_second: u32) -> Self {
         self.shared_rate_limit = Some(requests_per_second);
         self
+    }
+    pub fn with_shared_admission(mut self, admission: SharedAdmission) -> Self {
+        self.shared_admission = Some(admission);
+        self
+    }
+    pub(crate) fn shared_admission(&self) -> Option<&SharedAdmission> {
+        self.shared_admission.as_ref()
     }
     pub(crate) fn validate(&self) -> Result<(), ProxyError> {
         self.validate_capacities()?;
@@ -151,6 +162,11 @@ impl Config {
         Ok(())
     }
     fn validate_timing(&self) -> Result<(), ProxyError> {
+        if self.shared_admission.is_some() && self.shared_rate_limit.is_none() {
+            return Err(ProxyError::Configuration(
+                "shared admission requires a configured rate",
+            ));
+        }
         if self.refusal_duration.is_zero()
             || self.refusal_duration > MAX_DELAY
             || self.latency.iter().any(|(_, d)| *d > MAX_DELAY)

@@ -230,6 +230,14 @@ struct ClientFactory {
 impl ClientFactory {
     fn build(&self, eviction: Option<(Weak<IdleRegistry>, Arc<PoolGeneration>)>) -> HyperClient {
         let (idle, pool) = eviction.unzip();
+        self.build_with_dials(idle, pool, self.dials.as_ref().map(Arc::clone))
+    }
+    fn build_with_dials(
+        &self,
+        idle: Option<Weak<IdleRegistry>>,
+        pool: Option<Arc<PoolGeneration>>,
+        dials: Option<Arc<dial::DialGate>>,
+    ) -> HyperClient {
         let mut inner = HyperTcpConnector::new_with_resolver(self.dns.clone());
         inner.set_nodelay(true);
         inner.enforce_http(false);
@@ -237,7 +245,7 @@ impl ClientFactory {
         inner.set_tcp_user_timeout(Some(TCP_USER_TIMEOUT));
         let tcp = LimitedTcpConnector {
             inner,
-            dials: self.dials.as_ref().map(Arc::clone),
+            dials: dials.as_ref().map(Arc::clone),
             telemetry: Arc::clone(&self.telemetry),
             idle: idle.clone(),
             pool: pool.clone(),
@@ -251,7 +259,7 @@ impl ClientFactory {
         let connector = MetadataConnector {
             inner: connector,
             permits: self.permits.as_ref().map(Arc::clone),
-            dials: self.dials.as_ref().map(Arc::clone),
+            dials: dials.as_ref().map(Arc::clone),
             idle: idle.unwrap_or_default(),
             pool,
             connect_timeout: self.connect_timeout,

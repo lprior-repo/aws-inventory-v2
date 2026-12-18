@@ -75,7 +75,9 @@ impl StandaloneTransport {
         config.validate()?;
         let dispatch = inventory_sdk_runtime::dispatch::Gate::new();
         let mut http_options = transport_options(&config, connect_timeout).await?;
-        http_options.upstream = dispatch.pressure().filter(|_| config.endpoint.is_none());
+        http_options.upstream = dispatch.pressure().filter(|_| {
+            config.endpoint.is_none() && config.regional_emulators.is_none()
+        });
         let http_client = shared_http_client(http_options).map_err(SweepError::Api)?;
         Ok(Self {
             config,
@@ -156,15 +158,47 @@ impl Resources {
             Some(executor) => executor,
             None => ApiExecutor::new(settings)?.with_hedging(),
         };
-        let home = RegionId::parse(credentials.region())
-            .map_err(|_| SweepError::InvalidConfig("profile region is invalid"))?;
-        let endpoint_url = config.endpoint_override()?.map(str::to_owned);
+        let home = match config.regional_emulators.as_ref() {
+            Some(routes) => RegionId::parse(routes.home_region())
+                .map_err(|_| SweepError::InvalidConfig("regional emulator home region is invalid"))?,
+            None => RegionId::parse(credentials.region())
+                .map_err(|_| SweepError::InvalidConfig("profile region is invalid"))?,
+        };
+        let endpoint_url = match config.regional_emulators.as_ref() {
+            Some(routes) => Some(
+                routes
+                    .home_emulator()
+                    .map_err(SweepError::InvalidConfig)?
+                    .endpoint()
+                    .to_owned(),
+            ),
+            None => config.endpoint_override()?.map(str::to_owned),
+        };
+        let regional_call_scopes = config
+            .regional_emulators
+            .as_ref()
+            .map(|routes| {
+                routes
+                    .all()
+                    .map(|(region, route)| inventory_sdk_runtime::RegionalCallScope {
+                        region: region.to_owned(),
+                        endpoint_url: route.endpoint().to_owned(),
+                        credentials_provider: route.credentials_provider(),
+                    })
+                    .collect()
+            })
+            .unwrap_or_default();
         let statistics_baseline = statistics.snapshot();
         let context = Context::new(
             ContextOptions {
-                region: aws_types::region::Region::new(credentials.region().to_owned()),
+                region: aws_types::region::Region::new(home.as_str().to_owned()),
                 endpoint_url,
-                credentials_provider: credentials.credentials_provider(),
+                credentials_provider: config
+                    .regional_emulators
+                    .as_ref()
+                    .map(|routes| routes.credentials_provider())
+                    .unwrap_or_else(|| credentials.credentials_provider()),
+                regional_call_scopes,
                 timeout: REQUEST_DEADLINE,
 
                 max_body_bytes,

@@ -16,6 +16,7 @@ impl Default for SweepConfig {
             resume: false,
             endpoint: None,
             ca_bundle: None,
+            regional_emulators: None,
             idle_timeout: None,
             pool_idle_per_host: None,
             slice_timeout_secs: None,
@@ -48,6 +49,11 @@ impl SweepConfig {
         }
         self.requested_region().map(|_| ())?;
         override_uri(self.endpoint.as_deref(), self.ca_bundle.as_deref())?;
+        if self.regional_emulators.is_some() && self.endpoint.is_some() {
+            return Err(SweepError::InvalidConfig(
+                "regional emulator routes cannot be combined with a single endpoint override",
+            ));
+        }
         Ok(())
     }
 
@@ -62,6 +68,15 @@ impl SweepConfig {
 
     pub(super) fn endpoint_override(&self) -> Result<Option<&str>, SweepError> {
         override_uri(self.endpoint.as_deref(), self.ca_bundle.as_deref())
+    }
+
+    pub fn regional_endpoint(&self, signing_region: &str) -> Result<Option<&str>, SweepError> {
+        self.regional_emulators
+            .as_ref()
+            .map(|routes| routes.for_signing_region(signing_region))
+            .transpose()
+            .map(|route| route.map(|route| route.endpoint()))
+            .map_err(SweepError::InvalidConfig)
     }
 }
 
@@ -148,6 +163,7 @@ mod tests {
             resume: false,
             endpoint: None,
             ca_bundle: None,
+            regional_emulators: None,
             idle_timeout: None,
             pool_idle_per_host: None,
             slice_timeout_secs: None,

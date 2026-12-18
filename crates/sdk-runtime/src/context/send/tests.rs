@@ -96,6 +96,7 @@ async fn context(
         region: Region::new("us-east-1"),
         endpoint_url: None,
         credentials_provider: provider.clone(),
+        regional_call_scopes: Vec::new(),
         timeout,
         max_body_bytes,
         cancellation,
