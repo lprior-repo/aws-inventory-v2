@@ -1,3 +1,4 @@
+#[cfg(inventory_verus)]
 use inventory_core::inventory::ScopeOutcome;
 
 #[cfg(inventory_verus)]
@@ -8,6 +9,8 @@ verus! {
     use inventory_core::inventory::Region;
     use super::{CloudFormationSnapshotPageSet, SnapshotPageEvidence, StackListPage};
     use super::super::cloudformation_stack::stack_page_matches_response;
+    use super::PageTerminalEvidence;
+    use super::decision_core::{page_set_coverage, terminal_evidence_matches};
 
     open spec fn is_successful_page<'a>(item: SnapshotPageEvidence<'a>) -> bool {
         match item {
@@ -18,7 +21,7 @@ verus! {
 
     open spec fn is_terminal_claim<'a>(item: SnapshotPageEvidence<'a>) -> bool {
         match item {
-            SnapshotPageEvidence::Succeeded { terminal, .. } => terminal == super::PageTerminalEvidence::Terminal,
+            SnapshotPageEvidence::Succeeded { terminal, .. } => terminal == PageTerminalEvidence::Terminal,
             SnapshotPageEvidence::Failed { .. } => false,
         }
     }
@@ -108,84 +111,8 @@ verus! {
     }
 }
 
-#[cfg_attr(inventory_verus, verus_verify)]
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(super) enum PageOrderViolation {
-    AfterTerminal,
-    AfterFailure,
-    RequestTokenMismatch,
-}
-
-#[cfg_attr(flux, flux::sig(fn(terminal_seen: bool, failed_seen: bool, token_matches: bool, is_failed_page: bool, is_last_page: bool) -> Option<PageOrderViolation>))]
-#[cfg_attr(inventory_verus, verus_verify)]
-#[cfg_attr(inventory_verus, verus_spec(result => ensures
-    match (terminal_seen, failed_seen, token_matches, is_failed_page, is_last_page) {
-        (true, _, _, _, _) => result is Some
-            && result->Some_0 == PageOrderViolation::AfterTerminal,
-        (false, _, false, _, _) => result is Some
-            && result->Some_0 == PageOrderViolation::RequestTokenMismatch,
-        (false, true, true, _, _) => result is Some
-            && result->Some_0 == PageOrderViolation::AfterFailure,
-        (false, false, true, true, false) => result is Some
-            && result->Some_0 == PageOrderViolation::AfterFailure,
-        (false, false, true, _, _) => result is None,
-    },
-))]
-pub(super) fn page_order_violation(
-    terminal_seen: bool,
-    failed_seen: bool,
-    token_matches: bool,
-    is_failed_page: bool,
-    is_last_page: bool,
-) -> Option<PageOrderViolation> {
-    if terminal_seen {
-        Some(PageOrderViolation::AfterTerminal)
-    } else if !token_matches {
-        Some(PageOrderViolation::RequestTokenMismatch)
-    } else if failed_seen || (is_failed_page && !is_last_page) {
-        Some(PageOrderViolation::AfterFailure)
-    } else {
-        None
-    }
-}
-
-#[cfg_attr(flux, flux::sig(fn(parsed_terminal: bool, terminal_claim: bool) -> bool[parsed_terminal == terminal_claim]))]
-#[cfg_attr(inventory_verus, verus_verify)]
-#[cfg_attr(inventory_verus, verus_spec(result => ensures
-    result == (parsed_terminal == terminal_claim),
-))]
-pub(super) fn terminal_evidence_matches(parsed_terminal: bool, terminal_claim: bool) -> bool {
-    parsed_terminal == terminal_claim
-}
-
-#[cfg_attr(flux, flux::sig(fn(page_count: usize, terminal: bool, failed: bool) -> bool[page_count > 0 && terminal && !failed]))]
-#[cfg_attr(inventory_verus, verus_verify)]
-#[cfg_attr(inventory_verus, verus_spec(complete => ensures
-    complete == (page_count > 0 && terminal && !failed),
-))]
-fn complete_page_set(page_count: usize, terminal: bool, failed: bool) -> bool {
-    page_count > 0 && terminal && !failed
-}
-
-#[cfg_attr(inventory_verus, verus_verify)]
-#[cfg_attr(inventory_verus, verus_spec(result => ensures
-    (evidence_count == 0) ==> result == ScopeOutcome::Unobserved,
-    (evidence_count > 0 && failed) ==> result == ScopeOutcome::Failed,
-    (evidence_count > 0 && !failed && terminal) ==> result == ScopeOutcome::Complete,
-    (evidence_count > 0 && !failed && !terminal) ==> result == ScopeOutcome::Partial,
-))]
-pub(super) fn page_set_coverage(
-    evidence_count: usize,
-    terminal: bool,
-    failed: bool,
-) -> ScopeOutcome {
-    if evidence_count == 0 {
-        ScopeOutcome::Unobserved
-    } else if failed {
-        ScopeOutcome::Failed
-    } else if complete_page_set(evidence_count, terminal, failed) {
-        ScopeOutcome::Complete
-    } else {
-        ScopeOutcome::Partial
-    }
-}
+#[path = "decision_core.rs"]
+mod decision_core;
+pub(super) use decision_core::{
+    PageOrderViolation, page_order_violation, page_set_coverage, terminal_evidence_matches,
+};

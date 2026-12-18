@@ -20,7 +20,7 @@ StackStatuses == {"CREATE_COMPLETE", "UPDATE_COMPLETE"}
 StackRecords == [id: StackIds, status: StackStatuses]
 Phases == {"collecting", "done"}
 CoverageStates == {"unobserved", "partial", "complete", "failed"}
-PreviousOutcomeStates == CoverageStates \\cup {"none", "rejected"}
+PreviousOutcomeStates == CoverageStates \cup {"none", "rejected"}
 PublicationStates == {"unpublished", "published"}
 TokenStates == {"absent", "matches", "mismatches"}
 
@@ -1109,7 +1109,7 @@ RejectedDuplicateRecoveryMatches ==
             /\ coverage = "complete" /\ visibleCoverage = "complete"
             /\ (Scenario = "rejected-identical-duplicate-recovery" => stacks[1] = stacks[2])
             /\ (Scenario = "rejected-duplicate-recovery" =>
-                stacks[1].status = "CREATE_COMPLETE" /\ stacks[2].status = "UPDATE_COMPLETE")))
+                stacks[1].status = "CREATE_COMPLETE" /\ stacks[2].status = "UPDATE_COMPLETE"))
 
 ReachedRejectedIdenticalDuplicateRecovery ==
     /\ Scenario = "rejected-identical-duplicate-recovery"
