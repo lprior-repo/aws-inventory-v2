@@ -2,7 +2,8 @@ use super::cur2_adapter::Cur2Line;
 use crate::prices::p01::{PriceError, Unit, UsageQuantity};
 use crate::prices::p02::{PriceIndex, PriceInstant};
 use crate::prices::quote::{
-    ItemPricingError, ItemRateQuery, PricedItemRate, RateCandidate, price_item_quantity,
+    ItemPricingError, ItemRateQuery, PricedItemRate, PricedItemTiers, RateCandidate,
+    price_item_quantity, price_item_tiered_quantity,
 };
 use inventory_core::inventory::Region;
 use inventory_fleet_core::Partition;
@@ -112,6 +113,22 @@ impl<'line, 'data, 'index, 'query> Cur2UsageEstimate<'line, 'data, 'index, 'quer
 
     pub const fn offer_estimate(self) -> PricedItemRate<'index, 'query> {
         self.offer_estimate
+    }
+}
+
+#[derive(Debug)]
+pub struct Cur2TieredUsageEstimate<'line, 'data, 'index, 'query> {
+    observed: &'line Cur2Line<'data>,
+    offer_estimate: PricedItemTiers<'index, 'query>,
+}
+
+impl<'line, 'data, 'index, 'query> Cur2TieredUsageEstimate<'line, 'data, 'index, 'query> {
+    pub const fn observed_actual(&self) -> &'line Cur2Line<'data> {
+        self.observed
+    }
+
+    pub const fn offer_estimate(&self) -> &PricedItemTiers<'index, 'query> {
+        &self.offer_estimate
     }
 }
 
@@ -247,4 +264,22 @@ pub fn estimate_cur2_usage<'line, 'data, 'index, 'query>(
         offer_estimate.selected().rate().effective_interval().ends_at(),
     )?;
     Ok(Cur2UsageEstimate { observed, offer_estimate })
+}
+
+pub fn estimate_cur2_usage_tiered<'line, 'data, 'index, 'query>(
+    observed: &'line Cur2Line<'data>,
+    index: &'index PriceIndex,
+    query: ItemRateQuery<'query>,
+    mapping: UsageRateMapping<'_>,
+) -> Result<Cur2TieredUsageEstimate<'line, 'data, 'index, 'query>, Cur2UsageEstimateError> {
+    let start = usage_query_start(observed, index, query, mapping)?;
+    let quantity = UsageQuantity::new(mapping.unit, observed.usage_amount())?;
+    let offer_estimate = price_item_tiered_quantity(index, query, quantity)?;
+    interval_is_priced_by_one_rate(
+        observed,
+        start.instant,
+        offer_estimate.selected().rate().effective_interval().starts_at(),
+        offer_estimate.selected().rate().effective_interval().ends_at(),
+    )?;
+    Ok(Cur2TieredUsageEstimate { observed, offer_estimate })
 }

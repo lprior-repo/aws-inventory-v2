@@ -1,8 +1,11 @@
 use self::decision::{
     CandidateSelection, item_candidate_selection, item_unit_candidate_selection,
 };
-use super::p01::{Currency, PriceError, PricedAmount, Unit, UsageQuantity, price_quantity};
+use super::p01::{
+    Currency, DecimalScaled, PriceError, PricedAmount, Unit, UsageQuantity, price_quantity,
+};
 use super::p02::{IndexedRate, PriceIndex, PriceInstant, SkuOffer};
+use super::p03::{TieredPrice, TieredPriceError, price_tiered_usage};
 use super::rate::{
     RateQuery, RateResolveError, RateUnpricedReason, ResolvedRate, classify_unpriced, resolve_rate,
 };
@@ -111,6 +114,8 @@ pub enum ItemPricingError {
     Selection(#[from] ItemRateError),
     #[error("the selected rate is a tier segment; total pricing requires all progressive tiers")]
     ProgressiveTierTotalRequired,
+    #[error("item tier pricing failed: {0}")]
+    Tiered(#[from] TieredPriceError),
     #[error("the selected offer cannot be represented as a scalar rate")]
     UnsupportedRate,
     #[error("item quantity pricing failed: {0}")]
@@ -158,6 +163,85 @@ pub fn price_item_quantity<'index, 'query>(
         .ok_or(ItemPricingError::UnsupportedRate)?;
     let priced = price_quantity(rate, quantity)?;
     Ok(PricedItemRate { selected, priced })
+}
+
+pub struct PricedItemTiers<'index, 'query> {
+    selected: ResolvedItemRate<'index, 'query>,
+    priced: TieredPrice<'index>,
+}
+
+impl<'index, 'query> PricedItemTiers<'index, 'query> {
+    pub const fn selected(&self) -> ResolvedItemRate<'index, 'query> {
+        self.selected
+    }
+
+    pub const fn source(&self) -> &'index PriceIndex {
+        self.selected.source()
+    }
+
+    pub const fn priced(&self) -> &TieredPrice<'index> {
+        &self.priced
+    }
+}
+
+#[derive(Clone, Copy)]
+struct ItemTier<'a> {
+    resolved: ResolvedRate<'a>,
+    begin: i128,
+}
+
+pub fn price_item_tiered_quantity<'index, 'query>(
+    index: &'index PriceIndex,
+    query: ItemRateQuery<'query>,
+    quantity: UsageQuantity,
+) -> Result<PricedItemTiers<'index, 'query>, ItemPricingError> {
+    let selected = resolve_item_rate_for_quantity(index, query, quantity.unit())?;
+    let priced = price_selected_tiers(selected, query, quantity)?;
+    Ok(PricedItemTiers { selected, priced })
+}
+
+fn price_selected_tiers<'index>(
+    selected: ResolvedItemRate<'index, '_>,
+    query: ItemRateQuery<'_>,
+    quantity: UsageQuantity,
+) -> Result<TieredPrice<'index>, ItemPricingError> {
+    let anchor = selected.resolved();
+    let first = selected.rate();
+    let metadata = anchor.metadata();
+    let mut tiers = Vec::new();
+    tiers
+        .try_reserve_exact(selected.offer().rates().len())
+        .map_err(|_| TieredPriceError::AllocationFailed)?;
+    for (position, rate) in selected.offer().rates().iter().enumerate() {
+        if rate.tier_identity() != first.tier_identity()
+            || rate.term_type() != first.term_type()
+            || rate.amount().currency() != first.amount().currency()
+            || rate.effective_interval() != first.effective_interval()
+            || !rate.effective_interval().contains_instant(query.at)
+        {
+            continue;
+        }
+        let candidate_metadata = selected
+            .offer()
+            .rate_metadata(position)
+            .ok_or(TieredPriceError::MixedOffers)?;
+        if candidate_metadata.term_attributes() != metadata.term_attributes()
+            || candidate_metadata.applies_to() != metadata.applies_to()
+        {
+            continue;
+        }
+        let begin = DecimalScaled::parse(rate.begin_range())?.scaled_units();
+        let resolved = ResolvedRate::sibling_at(anchor, position)
+            .ok_or(TieredPriceError::MixedOffers)?;
+        tiers.push(ItemTier { resolved, begin });
+    }
+    tiers.sort_unstable_by_key(|tier| tier.begin);
+    let mut resolved_tiers = Vec::new();
+    resolved_tiers
+        .try_reserve_exact(tiers.len())
+        .map_err(|_| TieredPriceError::AllocationFailed)?;
+    resolved_tiers.extend(tiers.into_iter().map(|tier| tier.resolved));
+    price_tiered_usage(&resolved_tiers, quantity).map_err(ItemPricingError::from)
 }
 pub fn resolve_item_rate_for_quantity<'index, 'query>(
     index: &'index PriceIndex,
@@ -227,7 +311,15 @@ fn item_rate_unit_matches(rate_unit: &str, quantity_unit: Unit) -> bool {
         Unit::GBMonth => rate_unit == "GB-Mo",
         Unit::Requests => rate_unit == "Requests",
         Unit::Bytes => rate_unit == "Bytes",
-        _ => false,
+        Unit::ProvisionedConcurrency => rate_unit == "Concurrency",
+        Unit::CacheUnits => rate_unit == "Cache",
+        Unit::InferenceUnits => rate_unit == "Inference",
+        Unit::DatabaseThroughputUnits => rate_unit == "DatabaseThroughput",
+        Unit::IOPS => rate_unit == "IOPS",
+        Unit::MonthlyIOPS => rate_unit == "IOPS-Mo",
+        Unit::Throughput => rate_unit == "Throughput",
+        Unit::MonthlyThroughput => rate_unit == "MBps-Mo",
+        Unit::FixedFee => false,
     }
 }
 

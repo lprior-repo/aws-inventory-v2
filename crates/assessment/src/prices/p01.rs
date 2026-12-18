@@ -58,7 +58,9 @@ pub enum Unit {
     InferenceUnits,
     DatabaseThroughputUnits,
     IOPS,
+    MonthlyIOPS,
     Throughput,
+    MonthlyThroughput,
     FixedFee,
     Bytes,
 }
@@ -754,8 +756,10 @@ mod kani_proofs {
             5 => Unit::InferenceUnits,
             6 => Unit::DatabaseThroughputUnits,
             7 => Unit::IOPS,
-            8 => Unit::Throughput,
-            9 => Unit::FixedFee,
+            8 => Unit::MonthlyIOPS,
+            9 => Unit::Throughput,
+            10 => Unit::MonthlyThroughput,
+            11 => Unit::FixedFee,
             _ => Unit::Bytes,
         }
     }

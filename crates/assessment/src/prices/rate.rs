@@ -45,6 +45,20 @@ pub struct ResolvedRate<'a> {
 }
 
 impl<'a> ResolvedRate<'a> {
+    pub(crate) fn sibling_at(anchor: Self, position: usize) -> Option<Self> {
+        if !offer_is_owned(anchor.source, anchor.offer) {
+            return None;
+        }
+        let rate = anchor.offer.rates().get(position)?;
+        let metadata = anchor.offer.rate_metadata(position)?;
+        Some(Self {
+            source: anchor.source,
+            offer: anchor.offer,
+            rate,
+            metadata,
+        })
+    }
+
     pub const fn source(self) -> &'a PriceIndex {
         self.source
     }
@@ -60,6 +74,19 @@ impl<'a> ResolvedRate<'a> {
     pub const fn metadata(self) -> RateMetadata<'a> {
         self.metadata
     }
+}
+
+fn offer_is_owned(source: &PriceIndex, offer: &SkuOffer) -> bool {
+    let Ok(position) = source
+        .products()
+        .binary_search_by(|candidate| candidate.sku().cmp(offer.sku()))
+    else {
+        return false;
+    };
+    source
+        .products()
+        .get(position)
+        .is_some_and(|candidate| std::ptr::eq(candidate, offer))
 }
 
 pub(crate) fn classify_unpriced(
@@ -249,16 +276,21 @@ fn rate_matches(rate: &IndexedRate, query: RateQuery<'_>) -> bool {
 
 #[cfg_attr(inventory_verus, verus_verify)]
 fn tier_range_contains(begin: &str, end: &str, tier: u64) -> bool {
-    let Ok(begin) = begin.parse::<u64>() else {
+    let Ok(begin) = super::p01::DecimalScaled::parse(begin) else {
+        return false;
+    };
+    let begin = begin.scaled_units();
+    let Some(tier) = i128::from(tier).checked_mul(10_000_000_000) else {
         return false;
     };
     if end == "Inf" {
-        return decision::tier_bounds_contain(begin, true, 0, tier);
+        return tier >= begin;
     }
-    let Ok(end) = end.parse::<u64>() else {
+    let Ok(end) = super::p01::DecimalScaled::parse(end) else {
         return false;
     };
-    decision::tier_bounds_contain(begin, false, end, tier)
+    let end = end.scaled_units();
+    tier >= begin && tier < end
 }
 
 #[cfg_attr(flux, flux::sig(fn(already_selected: bool, candidate_matches: bool) -> bool[already_selected && candidate_matches]))]

@@ -128,6 +128,7 @@ impl EffectiveInterval {
 #[derive(Clone, Debug)]
 pub struct IndexedRate {
     term_type: String,
+    identity: String,
     offer_term_code: String,
     term_attributes: Range<usize>,
     dimension_code: String,
@@ -144,6 +145,7 @@ pub struct IndexedRate {
 impl IndexedRate {
     fn has_same_rate_values(&self, other: &Self) -> bool {
         self.term_type == other.term_type
+            && self.identity == other.identity
             && self.offer_term_code == other.offer_term_code
             && self.dimension_code == other.dimension_code
             && self.description == other.description
@@ -202,6 +204,14 @@ impl IndexedRate {
             "Hrs" | "Hours" => Unit::Hours,
             "GB-Mo" => Unit::GBMonth,
             "Requests" => Unit::Requests,
+            "Concurrency" => Unit::ProvisionedConcurrency,
+            "Cache" => Unit::CacheUnits,
+            "Inference" => Unit::InferenceUnits,
+            "DatabaseThroughput" => Unit::DatabaseThroughputUnits,
+            "IOPS" => Unit::IOPS,
+            "IOPS-Mo" => Unit::MonthlyIOPS,
+            "Throughput" => Unit::Throughput,
+            "MBps-Mo" => Unit::MonthlyThroughput,
             "Bytes" => Unit::Bytes,
             _ => return None,
         };
@@ -210,6 +220,10 @@ impl IndexedRate {
 
     pub fn begin_range(&self) -> &str {
         &self.begin_range
+    }
+
+    pub(crate) fn tier_identity(&self) -> &str {
+        &self.identity
     }
 
     pub fn end_range(&self) -> &str {
@@ -858,6 +872,7 @@ impl<'a> RateDimension<'a> {
         let index = product.rates.len();
         let rate = IndexedRate {
             term_type: copy_text(term.term_type)?,
+            identity: copy_text(self.identity)?,
             offer_term_code: copy_text(term.offer_code)?,
             term_attributes,
             dimension_code: copy_text(self.code)?,
@@ -1135,12 +1150,9 @@ fn attribute<'a>(key: &str, value: &'a Value) -> Result<&'a str, OfferListError>
     Ok(value)
 }
 
-fn parse_tier_bound(value: &str) -> Result<u64, OfferListError> {
-    if value.is_empty() || !value.bytes().all(|byte| byte.is_ascii_digit()) {
-        return Err(OfferListError::InvalidRange);
-    }
-    value
-        .parse::<u64>()
+fn parse_tier_bound(value: &str) -> Result<i128, OfferListError> {
+    DecimalScaled::parse(value)
+        .map(DecimalScaled::scaled_units)
         .map_err(|_| OfferListError::InvalidRange)
 }
 

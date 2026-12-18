@@ -91,7 +91,7 @@ mod ordering {
         }
 
         spec fn prepared_prefix(
-            group: Seq<DatedTier>, begins: Seq<u64>, rates: Seq<IndexedRate>,
+            group: Seq<DatedTier>, begins: Seq<i128>, rates: Seq<IndexedRate>,
             claimed: Seq<bool>, indexed: bool, next: int,
         ) -> bool {
             &&& (forall|i: int| 0 <= i < next ==> {
@@ -120,12 +120,12 @@ mod ordering {
         valid ==> forall|r: int| 0 <= r < slots.len()
             ==> (#[trigger] slots@[r]).row.is_none() && slots@[r].extent == 0,
     ))]
-    fn admit_slots(begins: &[u64], slots: &[TierSlot]) -> bool {
+    fn admit_slots(begins: &[i128], slots: &[TierSlot]) -> bool {
         if slots.len() != begins.len() {
             return false;
         }
         let mut i = 0usize;
-        let mut prior = 0u64;
+        let mut prior = 0_i128;
         #[cfg_attr(inventory_verus, verus_spec(
             invariant
                 i <= slots.len() == begins.len(),
@@ -225,8 +225,8 @@ mod ordering {
     #[cfg_attr(inventory_verus, verus_spec(valid => ensures valid == range_valid(tier)))]
     fn valid_tier(tier: TierRange) -> bool {
         match tier.end {
-            Some(end) => end > tier.begin,
-            None => true,
+            Some(end) => tier.begin >= 0 && end >= 0 && end > tier.begin,
+            None => tier.begin >= 0,
         }
     }
 
@@ -273,12 +273,12 @@ mod ordering {
     ))]
     fn admit_row(
         row: &mut DatedTier,
-        begins: &[u64],
+        begins: &[i128],
         rates: &[IndexedRate],
         claimed: &mut [bool],
         indexed: bool,
         base: usize,
-    ) -> Option<u64> {
+    ) -> Option<i128> {
         row.rank = tier_rank(begins, row.tier.begin)?;
         row.index = rebase_index(row.index, base);
         if !valid_tier(row.tier) {
@@ -293,7 +293,7 @@ mod ordering {
     #[cfg(inventory_verus)]
     verus! {
         proof fn extend_admission(
-            before: Seq<DatedTier>, group: Seq<DatedTier>, begins: Seq<u64>, rates: Seq<IndexedRate>,
+            before: Seq<DatedTier>, group: Seq<DatedTier>, begins: Seq<i128>, rates: Seq<IndexedRate>,
             before_claims: Seq<bool>, claimed: Seq<bool>, indexed: bool, next: int,
         )
             requires
@@ -366,7 +366,7 @@ mod ordering {
     ))]
     fn admit_rows(
         group: &mut [DatedTier],
-        begins: &[u64],
+        begins: &[i128],
         rates: &[IndexedRate],
         claimed: &mut [bool],
         indexed: bool,
@@ -378,7 +378,7 @@ mod ordering {
         #[cfg(inventory_verus)]
         let input_claims: Ghost<Seq<bool>> = verus_exec_expr!(Ghost(claimed@));
         let mut next = 0usize;
-        let mut prior = 0u64;
+        let mut prior = 0_i128;
         #[cfg_attr(inventory_verus, verus_spec(
             invariant
                 next <= len,
@@ -525,7 +525,7 @@ mod ordering {
     ))]
     pub(super) fn admit_and_sweep(
         group: &mut [DatedTier],
-        begins: &[u64],
+        begins: &[i128],
         slots: &mut [TierSlot],
         rates: &mut [IndexedRate],
         claimed: &mut [bool],
@@ -1402,7 +1402,7 @@ impl<'a> RateKeys<'a> {
 
 #[derive(Default)]
 struct SweepScratch {
-    begins: Vec<u64>,
+    begins: Vec<i128>,
     dated: Vec<DatedTier>,
     slots: Vec<TierSlot>,
     claimed: Vec<bool>,
@@ -1461,7 +1461,7 @@ impl SweepScratch {
 
 #[cfg(inventory_verus)]
 verus! {
-    spec fn sorted_begins(begins: Seq<u64>) -> bool {
+    spec fn sorted_begins(begins: Seq<i128>) -> bool {
         forall|i: int, j: int| 0 <= i < j < begins.len() ==> (#[trigger] begins[i]) < (#[trigger] begins[j])
     }
 }
@@ -1473,7 +1473,7 @@ verus! {
         sorted_begins(begins@) && rank.is_none() ==> forall|i: int| 0 <= i < begins.len()
             ==> (#[trigger] begins@[i]) != begin,
 ))]
-fn tier_rank(begins: &[u64], begin: u64) -> Option<usize> {
+fn tier_rank(begins: &[i128], begin: i128) -> Option<usize> {
     let mut low = 0usize;
     let mut high = begins.len();
     #[cfg_attr(inventory_verus, verus_spec(

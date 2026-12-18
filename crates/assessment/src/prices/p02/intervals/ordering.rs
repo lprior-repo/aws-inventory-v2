@@ -33,10 +33,10 @@ pub(super) enum Cutover {
 #[cfg(inventory_verus)]
 verus! {
     pub(super) closed spec fn range_valid(range: TierRange) -> bool {
-        range.end.is_none() || range.end.unwrap() > range.begin
+        range.begin >= 0 && range.end.is_none_or(|end| end >= 0 && end > range.begin)
     }
 
-    spec fn ends_by(range: TierRange, begin: u64) -> bool {
+    spec fn ends_by(range: TierRange, begin: i128) -> bool {
         range.end.is_some() && range.end.unwrap() <= begin
     }
 
@@ -46,15 +46,15 @@ verus! {
 
     spec fn tier_extent(tier: TierRange) -> int {
         match tier.end {
-            Some(end) => end as int,
-            None => u64::MAX as int + 1,
+        Some(end) => end as int,
+        None => i128::MAX as int + 1,
         }
     }
 
-    proof fn extent_excludes(tier: TierRange, begin: u64)
+    proof fn extent_excludes(tier: TierRange, begin: i128)
         ensures ends_by(tier, begin) == (tier_extent(tier) <= begin),
     {
-        assert((begin as int) <= u64::MAX as int);
+        assert((begin as int) <= i128::MAX as int);
     }
 
     spec fn row_extent(group: Seq<DatedTier>, row: Option<usize>) -> int {
@@ -152,11 +152,14 @@ pub(super) fn middle(low: usize, high: usize) -> usize {
 }
 
 #[cfg_attr(inventory_verus, verus_verify)]
-#[cfg_attr(inventory_verus, verus_spec(end => ensures end == tier_extent(tier)))]
+#[cfg_attr(inventory_verus, verus_spec(end =>
+    requires range_valid(tier),
+    ensures end as int == tier_extent(tier),
+))]
 fn end_bound(tier: TierRange) -> u128 {
     match tier.end {
-        Some(end) => u128::from(end),
-        None => 0x1_0000_0000_0000_0000,
+        Some(end) => end.unsigned_abs(),
+        None => i128::MIN.unsigned_abs(),
     }
 }
 

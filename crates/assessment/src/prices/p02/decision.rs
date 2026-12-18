@@ -189,19 +189,19 @@ pub(crate) fn effective_interval_end(earlier: u64, later: u64) -> Option<u64> {
     }
 }
 
-#[cfg_attr(flux, flux::sig(fn(prior_begin: u64, prior_end_is_infinite: bool, prior_end: u64, next_begin: u64, next_end_is_infinite: bool, next_end: u64) -> bool[(prior_end_is_infinite || next_begin < prior_end) && (next_end_is_infinite || prior_begin < next_end)]))]
+#[cfg_attr(flux, flux::sig(fn(prior_begin: i128, prior_end_is_infinite: bool, prior_end: i128, next_begin: i128, next_end_is_infinite: bool, next_end: i128) -> bool[(prior_end_is_infinite || next_begin < prior_end) && (next_end_is_infinite || prior_begin < next_end)]))]
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(overlaps => ensures
     overlaps == ((prior_end_is_infinite || next_begin < prior_end)
         && (next_end_is_infinite || prior_begin < next_end)),
 ))]
 pub(crate) fn tier_ranges_overlap(
-    prior_begin: u64,
+    prior_begin: i128,
     prior_end_is_infinite: bool,
-    prior_end: u64,
-    next_begin: u64,
+    prior_end: i128,
+    next_begin: i128,
     next_end_is_infinite: bool,
-    next_end: u64,
+    next_end: i128,
 ) -> bool {
     (prior_end_is_infinite || next_begin < prior_end)
         && (next_end_is_infinite || prior_begin < next_end)
@@ -210,8 +210,8 @@ pub(crate) fn tier_ranges_overlap(
 #[cfg_attr(inventory_verus, verus_verify)]
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub(super) struct TierRange {
-    pub(super) begin: u64,
-    pub(super) end: Option<u64>,
+    pub(super) begin: i128,
+    pub(super) end: Option<i128>,
 }
 
 impl TierRange {
@@ -285,13 +285,13 @@ pub(crate) fn close_interval(
     }
 }
 
-#[cfg_attr(flux, flux::sig(fn(begin: u64, end_is_infinite: bool, end: u64) -> bool[begin < end || end_is_infinite]))]
+#[cfg_attr(flux, flux::sig(fn(begin: i128, end_is_infinite: bool, end: i128) -> bool[begin >= 0 && (end_is_infinite || (end >= 0 && begin < end))]))]
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(valid => ensures
-    valid == (begin < end || end_is_infinite),
+    valid == (begin >= 0 && (end_is_infinite || (end >= 0 && begin < end))),
 ))]
-pub(crate) fn tier_bounds_valid(begin: u64, end_is_infinite: bool, end: u64) -> bool {
-    end_is_infinite || begin < end
+pub(crate) fn tier_bounds_valid(begin: i128, end_is_infinite: bool, end: i128) -> bool {
+    begin >= 0 && (end_is_infinite || (end >= 0 && begin < end))
 }
 
 #[cfg_attr(flux, flux::sig(fn(amount: i128) -> bool[amount >= 0]))]

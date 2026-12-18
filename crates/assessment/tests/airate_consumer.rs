@@ -3,10 +3,11 @@ use inventory_assessment::finance::cur2_adapter::{
 };
 use inventory_assessment::finance::usage_estimate::{
     BillingUsageIdentity, Cur2UsageEstimateError, RateSelection, UsageRateDefinition,
-    UsageRateMapping, estimate_cur2_usage,
+    UsageRateMapping, estimate_cur2_usage, estimate_cur2_usage_tiered,
 };
 use inventory_assessment::prices::p01::{Currency, Money, PriceDate, Unit};
 use inventory_assessment::prices::p02::{PriceIndex, PriceInstant, ingest_offer_file};
+use inventory_assessment::prices::p03::TieredPriceError;
 use inventory_assessment::prices::quote::{
     ItemPricingError, ItemRateError, ItemRateQuery, RateCandidate, UnpricedReason,
 };
@@ -28,6 +29,7 @@ const EARLY_DIMENSION: &str = "USAGE-ESTIMATE-SKU.EARLY.SharedRate";
 const LATE_DIMENSION: &str = "USAGE-ESTIMATE-SKU.LATE.SharedRate";
 const ALT_DIMENSION: &str = "USAGE-ESTIMATE-SKU.ALT.SharedRate";
 const OTHER_DIMENSION: &str = "USAGE-ESTIMATE-OTHER-SKU.EARLY.SharedRate";
+const LOWER_TIER_DIMENSION: &str = "USAGE-ESTIMATE-SKU.TERM_A.SharedRate";
 const DIMENSIONS: [(&str, &str); 3] = [
     ("location", "US East (N. Virginia)"),
     ("regionCode", REGION),
@@ -93,6 +95,50 @@ fn index_from_source(source: Vec<u8>) -> (PriceIndex, Vec<u8>) {
     )
     .expect("offer fixture ingests");
     (index, source)
+}
+
+fn tiered_index(upper_unit: &str) -> (PriceIndex, Vec<u8>) {
+    let mut terms = Map::new();
+    for (code, begin, end, amount, unit) in [
+        ("TERM_A", "0", "100", "0.001", "Requests"),
+        ("TERM_B", "100", "Inf", "0.0005", upper_unit),
+    ] {
+        let term_key = format!("{SKU}.{code}");
+        let dimension_code = format!("{term_key}.SharedRate");
+        terms.insert(
+            term_key.clone(),
+            json!({
+                "sku": SKU,
+                "offerTermCode": code,
+                "effectiveDate": "2026-01-01T00:00:00Z",
+                "termAttributes": {"operation": "", "purchaseOption": "Standard"},
+                "priceDimensions": {
+                    (dimension_code.clone()): {
+                        "rateCode": dimension_code,
+                        "description": "progressive request usage",
+                        "unit": unit,
+                        "beginRange": begin,
+                        "endRange": end,
+                        "appliesTo": [],
+                        "pricePerUnit": {"USD": amount}
+                    }
+                }
+            }),
+        );
+    }
+    let source = serde_json::to_vec(&json!({
+        "formatVersion": "v1.0",
+        "publicationDate": "2026-03-01T00:00:00Z",
+        "products": {
+            (SKU): {
+                "sku": SKU,
+                "attributes": {"location": "US East (N. Virginia)", "regionCode": REGION, "servicecode": SERVICE}
+            }
+        },
+        "terms": {"OnDemand": {(SKU): Value::Object(terms)}}
+    }))
+    .expect("tiered offer fixture serializes");
+    index_from_source(source)
 }
 
 fn observed_line(actual: &'static str, start: &'static str, end: &'static str) -> Cur2Line<'static> {
@@ -216,6 +262,44 @@ fn cutover_index() -> (PriceIndex, Vec<u8>) {
         ["appliesTo"] = json!(["Windows"]);
     let source = serde_json::to_vec(&source).expect("fixture offer serializes");
     index_from_source(source)
+}
+
+#[test]
+fn cur_usage_estimate_prices_progressive_tiers_through_consumer_and_recovers_after_unit_mismatch() {
+    let region = Region::parse(REGION).expect("region fixture is valid");
+    let candidates = [RateCandidate {
+        sku: SKU,
+        dimension_code: LOWER_TIER_DIMENSION,
+    }];
+    let query = query(&region, &candidates, instant(USAGE_SOURCE));
+    let mapping = mapping(&candidates);
+    let mut row = observed_row("Usage", "0.125", USAGE_SOURCE, "2026-01-01T13:00:00Z");
+    row.usage_amount = Some("150");
+    let observed = adapt_cur2_row(&row).expect("progressive CUR usage fixture adapts");
+
+    let (incompatible, _) = tiered_index("Hrs");
+    assert_eq!(
+        estimate_cur2_usage_tiered(&observed, &incompatible, query, mapping).err(),
+        Some(Cur2UsageEstimateError::Pricing(ItemPricingError::Tiered(
+            TieredPriceError::UnitMismatch,
+        ))),
+    );
+
+    let (index, source) = tiered_index("Requests");
+    let estimate = estimate_cur2_usage_tiered(&observed, &index, query, mapping)
+        .expect("compatible progressive tiers recover through the CUR consumer");
+    let priced = estimate.offer_estimate().priced().priced();
+    assert_eq!(estimate.observed_actual().usage_amount().scaled_units(), 1_500_000_000_000);
+    assert_eq!(estimate.observed_actual().amount(), Money::new(125_000_000, Currency::USD));
+    assert_eq!(estimate.offer_estimate().selected().candidate().dimension_code, LOWER_TIER_DIMENSION);
+    assert_eq!(priced.total(), Money::new(1_250_000_000, Currency::USD));
+    assert_eq!(priced.charges().len(), 2);
+    assert_eq!(priced.charges()[0].rate().offer_term_code(), "TERM_A");
+    assert_eq!(priced.charges()[1].rate().offer_term_code(), "TERM_B");
+    assert!(std::ptr::eq(estimate.offer_estimate().source(), &index));
+    assert!(std::ptr::eq(priced.source(), &index));
+    let expected_digest: [u8; 32] = Sha256::digest(&source).into();
+    assert_eq!(index.source_sha256(), &expected_digest);
 }
 
 #[test]
