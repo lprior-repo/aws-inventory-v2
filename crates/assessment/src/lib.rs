@@ -71,6 +71,7 @@ pub mod release {
 }
 pub mod report {
     pub mod json;
+    pub mod sections;
     pub mod template;
 }
 pub mod snapshot;
