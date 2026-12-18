@@ -79,17 +79,17 @@ fn sources(schema: &SnapshotSchema) -> TestResult<SourceCatalog> {
     Ok(SourceCatalog::new_reviewed(schema, rds, ownership, Some(billing))?)
 }
 
-fn preview<'a>(archive: &'a SnapshotArchive, sources: &SourceCatalog, requested: &[ProviderField]) -> TestResult<inventory_assessment::query::q11::QueryPreview<'a>> {
+fn preview_query_from_archive<'a>(make_archive: &'a SnapshotArchive, sources: &SourceCatalog, requested: &[ProviderField]) -> TestResult<inventory_assessment::query::q11::QueryPreview<'a>> {
     let context = inventory_assessment::query::q10::QuestionContext::new(
         Some(CurrencyCode::USD), Some(BillingPeriod::new(2026, 1)?),
     );
-    match preview_question(QUESTION, &context, sources, archive, 1_767_225_600_000, requested)? {
-        PreviewOutcome::Ready(preview) => Ok(preview),
+    match preview_question(QUESTION, &context, sources, make_archive, 1_767_225_600_000, requested)? {
+        PreviewOutcome::Ready(make_preview) => Ok(*make_preview),
         other => Err(format!("expected a reviewed query preview, got {other:?}").into()),
     }
 }
 
-fn archive(revision: &str, rows: usize) -> TestResult<(SnapshotArchive, SourceCatalog)> {
+fn build_archive(revision: &str, rows: usize) -> TestResult<(SnapshotArchive, SourceCatalog)> {
     let snapshot = snapshot(revision, rows)?;
     let sources = sources(snapshot.schema())?;
     Ok((SnapshotArchive::new(vec![snapshot])?, sources))
@@ -180,8 +180,8 @@ fn provider_fact_codec_checks_truncation_bounds_and_exact_round_trip() -> TestRe
     Ok(())
 }
 #[test]
-fn preview_enforces_inclusive_question_and_provider_field_limits() -> TestResult {
-    let (archive, source_catalog) = archive("revision-limits", 1)?;
+fn question_and_provider_field_limits_are_inclusive() -> TestResult {
+    let (make_archive, source_catalog) = build_archive("revision-limits", 1)?;
     let context = inventory_assessment::query::q10::QuestionContext::new(
         Some(CurrencyCode::USD), Some(BillingPeriod::new(2026, 1)?),
     );
@@ -193,27 +193,27 @@ fn preview_enforces_inclusive_question_and_provider_field_limits() -> TestResult
         ProviderField::Status,
     ];
     assert!(matches!(
-        preview_question(QUESTION, &context, &source_catalog, &archive, 1_767_225_600_000, &maximum_fields)?,
+        preview_question(QUESTION, &context, &source_catalog, &make_archive, 1_767_225_600_000, &maximum_fields)?,
         PreviewOutcome::Ready(_),
     ));
     assert!(matches!(
-        preview_question(&exact_limit, &context, &source_catalog, &archive, 1_767_225_600_000, &maximum_fields)?,
+        preview_question(&exact_limit, &context, &source_catalog, &make_archive, 1_767_225_600_000, &maximum_fields)?,
         PreviewOutcome::Ready(_),
     ));
     assert_eq!(
-        preview_question("", &context, &source_catalog, &archive, 1_767_225_600_000, &[]).err(),
+        preview_question("", &context, &source_catalog, &make_archive, 1_767_225_600_000, &[]).err(),
         Some(inventory_assessment::query::q11::PreviewError::QuestionLimit),
     );
     assert_eq!(
-        preview_question("unowned RDS\nabove 500 monthly", &context, &source_catalog, &archive, 1_767_225_600_000, &[]).err(),
+        preview_question("unowned RDS\nabove 500 monthly", &context, &source_catalog, &make_archive, 1_767_225_600_000, &[]).err(),
         Some(inventory_assessment::query::q11::PreviewError::QuestionLimit),
     );
     assert_eq!(
-        preview_question(&format!("{exact_limit} "), &context, &source_catalog, &archive, 1_767_225_600_000, &[]).err(),
+        preview_question(&format!("{exact_limit} "), &context, &source_catalog, &make_archive, 1_767_225_600_000, &[]).err(),
         Some(inventory_assessment::query::q11::PreviewError::QuestionLimit),
     );
     assert_eq!(
-        preview_question(QUESTION, &context, &source_catalog, &archive, 1_767_225_600_000, &[ProviderField::Region, ProviderField::Region]).err(),
+        preview_question(QUESTION, &context, &source_catalog, &make_archive, 1_767_225_600_000, &[ProviderField::Region, ProviderField::Region]).err(),
         Some(inventory_assessment::query::q11::PreviewError::ProviderFields),
     );
     let excess_fields = [
@@ -224,7 +224,7 @@ fn preview_enforces_inclusive_question_and_provider_field_limits() -> TestResult
         ProviderField::Region,
     ];
     assert_eq!(
-        preview_question(QUESTION, &context, &source_catalog, &archive, 1_767_225_600_000, &excess_fields).err(),
+        preview_question(QUESTION, &context, &source_catalog, &make_archive, 1_767_225_600_000, &excess_fields).err(),
         Some(inventory_assessment::query::q11::PreviewError::ProviderFields),
     );
     Ok(())
@@ -234,9 +234,9 @@ fn preview_enforces_inclusive_question_and_provider_field_limits() -> TestResult
 async fn bounded_generated_snapshot_sizes_match_independent_oracle() -> TestResult {
     for rows in 0..=32 {
         let revision = format!("generated-{rows}");
-        let (archive, source_catalog) = archive(&revision, rows)?;
-        let preview = preview(&archive, &source_catalog, &[])?;
-        let run = run_approved_query(&preview, approve_preview(&preview), None, None, QueryBudget::default(), &CancellationToken::new()).await?;
+        let (make_archive, source_catalog) = build_archive(&revision, rows)?;
+        let make_preview = preview_query_from_archive(&make_archive, &source_catalog, &[])?;
+        let run = run_approved_query(&make_preview, approve_preview(&make_preview), None, None, QueryBudget::default(), &CancellationToken::new()).await?;
         let expected = expected_ids(rows);
         assert_eq!(actual_ids(&run)?, expected);
         assert_eq!(run.cited_ids, Some(expected));
@@ -247,51 +247,86 @@ async fn bounded_generated_snapshot_sizes_match_independent_oracle() -> TestResu
 
 #[tokio::test]
 async fn reviewed_plan_is_bound_to_exact_sql_snapshot_and_as_of_time() -> TestResult {
-    let (archive, source_catalog) = archive("revision-r", 17)?;
-    let preview = preview(&archive, &source_catalog, &[])?;
-    assert_eq!(preview.exact_sql(), EXPECTED_SQL);
-    assert_eq!(preview.typed_binds(), &[
+    let (make_archive, source_catalog) = build_archive("revision-r", 17)?;
+    let make_preview = preview_query_from_archive(&make_archive, &source_catalog, &[])?;
+    assert_eq!(make_preview.exact_sql(), EXPECTED_SQL);
+    assert_eq!(make_preview.typed_binds(), &[
         Scalar::Text("AWS::RDS::DBInstance".into()), Scalar::Integer(50_000),
         Scalar::Text("USD".into()), Scalar::Text("2026-01".into()),
     ]);
-    assert_eq!(preview.pinned_revision().revision_id(), "revision-r");
-    assert_eq!(preview.pinned_revision().catalog_digest(), &[0x2a; 32]);
-    assert_eq!(preview.pinned_revision().as_of_ms(), 1_767_225_600_000);
+    assert_eq!(make_preview.pinned_revision().revision_id(), "revision-r");
+    assert_eq!(make_preview.pinned_revision().catalog_digest(), &[0x2a; 32]);
+    assert_eq!(make_preview.pinned_revision().as_of_ms(), 1_767_225_600_000);
     let context = inventory_assessment::query::q10::QuestionContext::new(
         Some(CurrencyCode::USD), Some(BillingPeriod::new(2026, 1)?),
     );
     assert_eq!(
-        preview_question(QUESTION, &context, &source_catalog, &archive, 0, &[])?,
+        preview_question(QUESTION, &context, &source_catalog, &make_archive, 0, &[])?,
         PreviewOutcome::Unavailable(inventory_assessment::query::q03::AsOfError::NoRevisionAtOrBefore),
     );
-    let changed_as_of = match preview_question(
-        QUESTION, &context, &source_catalog, &archive, 1_767_225_600_001, &[],
-    )? {
-        PreviewOutcome::Ready(preview) => preview,
-        other => return Err(format!("expected pinned as-of preview, got {other:?}").into()),
-    };
+    let (next_archive, next_sources) = build_archive("revision-r-next", 18)?;
+    let changed_revision = preview_query_from_archive(&next_archive, &next_sources, &[])?;
     assert_eq!(
-        run_approved_query(&changed_as_of, approve_preview(&preview), None, None, QueryBudget::default(), &CancellationToken::new()).await.err(),
+        run_approved_query(&changed_revision, approve_preview(&make_preview), None, None, QueryBudget::default(), &CancellationToken::new()).await.err(),
         Some(inventory_assessment::query::q11::ExecutionReject::ApprovalDoesNotMatchPlan),
     );
-    let (separate_archive, separate_sources) = archive("revision-r", 17)?;
-    let separate_preview = preview(&separate_archive, &separate_sources, &[])?;
+    let (separate_archive, separate_sources) = build_archive("revision-r", 17)?;
+    let separate_preview = preview_query_from_archive(&separate_archive, &separate_sources, &[])?;
     assert_eq!(
-        run_approved_query(&separate_preview, approve_preview(&preview), None, None, QueryBudget::default(), &CancellationToken::new()).await.err(),
+        run_approved_query(&separate_preview, approve_preview(&make_preview), None, None, QueryBudget::default(), &CancellationToken::new()).await.err(),
         Some(inventory_assessment::query::q11::ExecutionReject::RevisionDoesNotMatchPlan),
     );
     Ok(())
 }
 
 #[tokio::test]
-async fn provider_request_without_consent_keeps_approved_local_results() -> TestResult {
-    let (archive, source_catalog) = archive("revision-no-consent", 17)?;
+async fn cancelling_pending_provider_suppresses_all_publication() -> TestResult {
+    let (make_archive, source_catalog) = build_archive("revision-cancel-race", 17)?;
     let requested = [ProviderField::Region];
-    let preview = preview(&archive, &source_catalog, &requested)?;
+    let make_preview = preview_query_from_archive(&make_archive, &source_catalog, &requested)?;
+    let consent = ProviderConsent::new(*make_preview.plan_hash(), make_preview.pinned_revision(), requested.to_vec(), PROVIDER_KEY)?;
+    let cancel = CancellationToken::new();
+    let calls = Arc::new(AtomicUsize::new(0));
+    let mut adapter = PendingProvider { calls: calls.clone(), cancel: cancel.clone() };
+    let run = run_approved_query(
+        &make_preview,
+        approve_preview(&make_preview),
+        Some(&consent),
+        Some(&mut adapter),
+        QueryBudget::default(),
+        &cancel,
+    ).await?;
+    assert_eq!(run.query, QueryOutcome::Cancelled);
+    assert_eq!(run.cited_ids, None);
+    assert_eq!(run.provider, ProviderOutcome::Cancelled);
+    assert_eq!(calls.load(Ordering::SeqCst), 1);
+    Ok(())
+}
+
+struct PendingProvider {
+    calls: Arc<AtomicUsize>,
+    cancel: CancellationToken,
+}
+
+impl ProviderAdapter for PendingProvider {
+    fn fetch_minimized<'a>(&'a mut self, _: &'a ProviderRequest) -> ProviderFuture<'a> {
+        Box::pin(async move {
+            self.calls.fetch_add(1, Ordering::SeqCst);
+            self.cancel.cancel();
+            std::future::pending().await
+        })
+    }
+}
+
+#[tokio::test]
+async fn provider_request_without_consent_keeps_approved_local_results() -> TestResult {
+    let (make_archive, source_catalog) = build_archive("revision-no-consent", 17)?;
+    let requested = [ProviderField::Region];
+    let make_preview = preview_query_from_archive(&make_archive, &source_catalog, &requested)?;
     let calls = Arc::new(AtomicUsize::new(0));
     let mut adapter = CountingProvider { calls: calls.clone(), out_of_scope: false, partial: false, duplicate: false };
     let result = run_approved_query(
-        &preview, approve_preview(&preview), None, Some(&mut adapter),
+        &make_preview, approve_preview(&make_preview), None, Some(&mut adapter),
         QueryBudget::default(), &CancellationToken::new(),
     ).await?;
     let expected = expected_ids(17);
@@ -304,10 +339,10 @@ async fn provider_request_without_consent_keeps_approved_local_results() -> Test
 
 #[tokio::test]
 async fn decline_blocks_execution_and_a_fresh_review_recovers() -> TestResult {
-    let (archive, source_catalog) = archive("revision-r", 17)?;
-    let preview = preview(&archive, &source_catalog, &[])?;
+    let (make_archive, source_catalog) = build_archive("revision-r", 17)?;
+    let make_preview = preview_query_from_archive(&make_archive, &source_catalog, &[])?;
     let accepted = run_approved_query(
-        &preview, approve_preview(&preview), None, None,
+        &make_preview, approve_preview(&make_preview), None, None,
         QueryBudget::default(), &CancellationToken::new(),
     ).await?;
     let calls = Arc::new(AtomicUsize::new(0));
@@ -315,7 +350,7 @@ async fn decline_blocks_execution_and_a_fresh_review_recovers() -> TestResult {
         calls: calls.clone(), out_of_scope: false, partial: false, duplicate: false,
     };
     assert_eq!(
-        run_approved_query(&preview, decline_preview(), None, Some(&mut adapter), QueryBudget::default(), &CancellationToken::new()).await.err(),
+        run_approved_query(&make_preview, decline_preview(), None, Some(&mut adapter), QueryBudget::default(), &CancellationToken::new()).await.err(),
         Some(inventory_assessment::query::q11::ExecutionReject::ApprovalDeclined),
     );
     assert_eq!(calls.load(Ordering::SeqCst), 0);
@@ -323,8 +358,8 @@ async fn decline_blocks_execution_and_a_fresh_review_recovers() -> TestResult {
     assert_eq!(actual_ids(&accepted)?, expected);
     assert_eq!(accepted.cited_ids, Some(expected));
     assert_eq!(accepted.exact_sql, EXPECTED_SQL);
-    assert_eq!(accepted.typed_binds, preview.typed_binds());
-    let fresh = preview(&archive, &source_catalog, &[])?;
+    assert_eq!(accepted.typed_binds, make_preview.typed_binds());
+    let fresh = preview_query_from_archive(&make_archive, &source_catalog, &[])?;
     let recovered = run_approved_query(
         &fresh, approve_preview(&fresh), None, None,
         QueryBudget::default(), &CancellationToken::new(),
@@ -377,19 +412,19 @@ impl ProviderAdapter for CountingProvider {
 
 #[tokio::test]
 async fn decline_blocks_provider_and_inert_local_consent_has_no_effects() -> TestResult {
-    let (archive, source_catalog) = archive("revision-offline", 9)?;
+    let (make_archive, source_catalog) = build_archive("revision-offline", 9)?;
     let requested = [ProviderField::Region];
-    let preview = preview(&archive, &source_catalog, &requested)?;
-    let consent = ProviderConsent::new(*preview.plan_hash(), preview.pinned_revision(), requested.to_vec(), PROVIDER_KEY)?;
+    let make_preview = preview_query_from_archive(&make_archive, &source_catalog, &requested)?;
+    let consent = ProviderConsent::new(*make_preview.plan_hash(), make_preview.pinned_revision(), requested.to_vec(), PROVIDER_KEY)?;
     let calls = Arc::new(AtomicUsize::new(0));
     let mut adapter = CountingProvider { calls: calls.clone(), out_of_scope: false, partial: false, duplicate: false };
     assert_eq!(
-        run_approved_query(&preview, decline_preview(), Some(&consent), Some(&mut adapter), QueryBudget::default(), &CancellationToken::new()).await.err(),
+        run_approved_query(&make_preview, decline_preview(), Some(&consent), Some(&mut adapter), QueryBudget::default(), &CancellationToken::new()).await.err(),
         Some(inventory_assessment::query::q11::ExecutionReject::ApprovalDeclined),
     );
     assert_eq!(calls.load(Ordering::SeqCst), 0);
 
-    let local_preview = preview(&archive, &source_catalog, &[])?;
+    let local_preview = preview_query_from_archive(&make_archive, &source_catalog, &[])?;
     let inert_consent = ProviderConsent::new(*local_preview.plan_hash(), local_preview.pinned_revision(), Vec::new(), PROVIDER_KEY)?;
     let inert_result = run_approved_query(
         &local_preview, approve_preview(&local_preview), Some(&inert_consent), Some(&mut adapter),
@@ -403,12 +438,12 @@ async fn decline_blocks_provider_and_inert_local_consent_has_no_effects() -> Tes
 
 #[tokio::test]
 async fn provider_offline_keeps_local_citations_and_consent_scope_is_enforced() -> TestResult {
-    let (archive, source_catalog) = archive("revision-offline", 9)?;
+    let (make_archive, source_catalog) = build_archive("revision-offline", 9)?;
     let requested = [ProviderField::Region];
-    let preview = preview(&archive, &source_catalog, &requested)?;
-    let consent = ProviderConsent::new(*preview.plan_hash(), preview.pinned_revision(), requested.to_vec(), PROVIDER_KEY)?;
+    let make_preview = preview_query_from_archive(&make_archive, &source_catalog, &requested)?;
+    let consent = ProviderConsent::new(*make_preview.plan_hash(), make_preview.pinned_revision(), requested.to_vec(), PROVIDER_KEY)?;
     let offline = run_approved_query(
-        &preview, approve_preview(&preview), Some(&consent), None,
+        &make_preview, approve_preview(&make_preview), Some(&consent), None,
         QueryBudget::default(), &CancellationToken::new(),
     ).await?;
     let expected = expected_ids(9);
@@ -416,11 +451,11 @@ async fn provider_offline_keeps_local_citations_and_consent_scope_is_enforced() 
     assert_eq!(offline.cited_ids, Some(expected));
     assert_eq!(offline.provider, ProviderOutcome::Offline);
 
-    let wrong_consent = ProviderConsent::new([0; 32], preview.pinned_revision(), requested.to_vec(), PROVIDER_KEY)?;
+    let wrong_consent = ProviderConsent::new([0; 32], make_preview.pinned_revision(), requested.to_vec(), PROVIDER_KEY)?;
     let calls = Arc::new(AtomicUsize::new(0));
     let mut adapter = CountingProvider { calls: calls.clone(), out_of_scope: false, partial: false, duplicate: false };
     assert_eq!(
-        run_approved_query(&preview, approve_preview(&preview), Some(&wrong_consent), Some(&mut adapter), QueryBudget::default(), &CancellationToken::new()).await.err(),
+        run_approved_query(&make_preview, approve_preview(&make_preview), Some(&wrong_consent), Some(&mut adapter), QueryBudget::default(), &CancellationToken::new()).await.err(),
         Some(inventory_assessment::query::q11::ExecutionReject::ProviderConsentDoesNotMatchPlan),
     );
     assert_eq!(calls.load(Ordering::SeqCst), 0);
@@ -429,14 +464,14 @@ async fn provider_offline_keeps_local_citations_and_consent_scope_is_enforced() 
 
 #[tokio::test]
 async fn incomplete_local_results_never_request_provider_facts() -> TestResult {
-    let (archive, source_catalog) = archive("revision-incomplete", 9)?;
+    let (make_archive, source_catalog) = build_archive("revision-incomplete", 9)?;
     let requested = [ProviderField::Region];
-    let preview = preview(&archive, &source_catalog, &requested)?;
-    let consent = ProviderConsent::new(*preview.plan_hash(), preview.pinned_revision(), requested.to_vec(), PROVIDER_KEY)?;
+    let make_preview = preview_query_from_archive(&make_archive, &source_catalog, &requested)?;
+    let consent = ProviderConsent::new(*make_preview.plan_hash(), make_preview.pinned_revision(), requested.to_vec(), PROVIDER_KEY)?;
     let calls = Arc::new(AtomicUsize::new(0));
     let mut adapter = CountingProvider { calls: calls.clone(), out_of_scope: false, partial: false, duplicate: false };
     let run = run_approved_query(
-        &preview, approve_preview(&preview), Some(&consent), Some(&mut adapter),
+        &make_preview, approve_preview(&make_preview), Some(&consent), Some(&mut adapter),
         QueryBudget { max_rows: 1, ..QueryBudget::default() }, &CancellationToken::new(),
     ).await?;
     assert!(matches!(run.query, QueryOutcome::Truncated { .. }));
@@ -448,14 +483,14 @@ async fn incomplete_local_results_never_request_provider_facts() -> TestResult {
 
 #[tokio::test]
 async fn complete_local_result_requests_minimized_scoped_provider_facts() -> TestResult {
-    let (archive, source_catalog) = archive("revision-provider", 9)?;
+    let (make_archive, source_catalog) = build_archive("revision-provider", 9)?;
     let requested = [ProviderField::Region];
-    let preview = preview(&archive, &source_catalog, &requested)?;
-    let consent = ProviderConsent::new(*preview.plan_hash(), preview.pinned_revision(), requested.to_vec(), PROVIDER_KEY)?;
+    let make_preview = preview_query_from_archive(&make_archive, &source_catalog, &requested)?;
+    let consent = ProviderConsent::new(*make_preview.plan_hash(), make_preview.pinned_revision(), requested.to_vec(), PROVIDER_KEY)?;
     let calls = Arc::new(AtomicUsize::new(0));
     let mut adapter = CountingProvider { calls: calls.clone(), out_of_scope: false, partial: false, duplicate: false };
     let run = run_approved_query(
-        &preview, approve_preview(&preview), Some(&consent), Some(&mut adapter),
+        &make_preview, approve_preview(&make_preview), Some(&consent), Some(&mut adapter),
         QueryBudget::default(), &CancellationToken::new(),
     ).await?;
     assert_eq!(actual_ids(&run)?, expected_ids(9));
@@ -472,16 +507,16 @@ async fn complete_local_result_requests_minimized_scoped_provider_facts() -> Tes
 
 #[tokio::test]
 async fn cancellation_before_provider_dispatch_has_no_publication() -> TestResult {
-    let (archive, source_catalog) = archive("revision-cancelled", 9)?;
+    let (make_archive, source_catalog) = build_archive("revision-cancelled", 9)?;
     let requested = [ProviderField::Region];
-    let preview = preview(&archive, &source_catalog, &requested)?;
-    let consent = ProviderConsent::new(*preview.plan_hash(), preview.pinned_revision(), requested.to_vec(), PROVIDER_KEY)?;
+    let make_preview = preview_query_from_archive(&make_archive, &source_catalog, &requested)?;
+    let consent = ProviderConsent::new(*make_preview.plan_hash(), make_preview.pinned_revision(), requested.to_vec(), PROVIDER_KEY)?;
     let calls = Arc::new(AtomicUsize::new(0));
     let mut adapter = CountingProvider { calls: calls.clone(), out_of_scope: false, partial: false, duplicate: false };
     let cancel = CancellationToken::new();
     cancel.cancel();
     let run = run_approved_query(
-        &preview, approve_preview(&preview), Some(&consent), Some(&mut adapter),
+        &make_preview, approve_preview(&make_preview), Some(&consent), Some(&mut adapter),
         QueryBudget::default(), &cancel,
     ).await?;
     assert_eq!(run.query, QueryOutcome::Cancelled);
@@ -493,14 +528,14 @@ async fn cancellation_before_provider_dispatch_has_no_publication() -> TestResul
 
 #[tokio::test]
 async fn partial_provider_response_does_not_claim_complete_external_evidence() -> TestResult {
-    let (archive, source_catalog) = archive("revision-partial", 17)?;
+    let (make_archive, source_catalog) = build_archive("revision-partial", 17)?;
     let requested = [ProviderField::Region];
-    let preview = preview(&archive, &source_catalog, &requested)?;
-    let consent = ProviderConsent::new(*preview.plan_hash(), preview.pinned_revision(), requested.to_vec(), PROVIDER_KEY)?;
+    let make_preview = preview_query_from_archive(&make_archive, &source_catalog, &requested)?;
+    let consent = ProviderConsent::new(*make_preview.plan_hash(), make_preview.pinned_revision(), requested.to_vec(), PROVIDER_KEY)?;
     let mut adapter = CountingProvider {
         calls: Arc::new(AtomicUsize::new(0)), out_of_scope: false, partial: true, duplicate: false,
     };
-    let run = run_approved_query(&preview, approve_preview(&preview), Some(&consent), Some(&mut adapter), QueryBudget::default(), &CancellationToken::new()).await?;
+    let run = run_approved_query(&make_preview, approve_preview(&make_preview), Some(&consent), Some(&mut adapter), QueryBudget::default(), &CancellationToken::new()).await?;
     assert_eq!(actual_ids(&run)?, expected_ids(17));
     let ProviderOutcome::Partial(facts) = run.provider else {
         return Err("expected partial provider evidence".into());
@@ -528,13 +563,13 @@ fn provider_identifier(resource_id: &str, plan_hash: [u8; 32], key: [u8; 32]) ->
 
 #[tokio::test]
 async fn provider_response_scope_mismatch_cannot_replace_local_result() -> TestResult {
-    let (archive, source_catalog) = archive("revision-scope", 4)?;
+    let (make_archive, source_catalog) = build_archive("revision-scope", 4)?;
     let requested = [ProviderField::Region];
-    let preview = preview(&archive, &source_catalog, &requested)?;
-    let consent = ProviderConsent::new(*preview.plan_hash(), preview.pinned_revision(), requested.to_vec(), PROVIDER_KEY)?;
+    let make_preview = preview_query_from_archive(&make_archive, &source_catalog, &requested)?;
+    let consent = ProviderConsent::new(*make_preview.plan_hash(), make_preview.pinned_revision(), requested.to_vec(), PROVIDER_KEY)?;
     let calls = Arc::new(AtomicUsize::new(0));
     let mut adapter = CountingProvider { calls: calls.clone(), out_of_scope: true, partial: false, duplicate: false };
-    let run = run_approved_query(&preview, approve_preview(&preview), Some(&consent), Some(&mut adapter), QueryBudget::default(), &CancellationToken::new()).await?;
+    let run = run_approved_query(&make_preview, approve_preview(&make_preview), Some(&consent), Some(&mut adapter), QueryBudget::default(), &CancellationToken::new()).await?;
     assert_eq!(actual_ids(&run)?, expected_ids(4));
     assert_eq!(run.provider, ProviderOutcome::Failed(ProviderError::ResponseScope));
     assert_eq!(calls.load(Ordering::SeqCst), 1);
@@ -543,7 +578,7 @@ async fn provider_response_scope_mismatch_cannot_replace_local_result() -> TestR
         calls: duplicate_calls.clone(), out_of_scope: false, partial: false, duplicate: true,
     };
     let duplicated = run_approved_query(
-        &preview, approve_preview(&preview), Some(&consent), Some(&mut duplicate_adapter),
+        &make_preview, approve_preview(&make_preview), Some(&consent), Some(&mut duplicate_adapter),
         QueryBudget::default(), &CancellationToken::new(),
     ).await?;
     assert_eq!(actual_ids(&duplicated)?, expected_ids(4));

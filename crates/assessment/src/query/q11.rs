@@ -42,7 +42,7 @@ impl PinnedRevision {
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum PreviewOutcome<'a> {
-    Ready(QueryPreview<'a>),
+    Ready(Box<QueryPreview<'a>>),
     Clarify(q10::Clarification),
     Unsupported(UnsupportedReason),
     Unavailable(q03::AsOfError),
@@ -181,7 +181,7 @@ pub fn preview_question<'a>(
             let request = sql::for_visible_plan(&plan)?;
             let compiled = compile_request(&request.sql, &request.parameters, snapshot)?;
             let plan_hash = hash_preview(&request.sql, compiled.parameters(), &pinned, provider_fields)?;
-            Ok(PreviewOutcome::Ready(QueryPreview {
+            Ok(PreviewOutcome::Ready(Box::new(QueryPreview {
                 plan: *plan,
                 display,
                 sql: request.sql,
@@ -190,7 +190,7 @@ pub fn preview_question<'a>(
                 pinned,
                 plan_hash,
                 provider_fields: provider_fields.to_vec(),
-            }))
+            })))
         }
     }
 }
@@ -222,14 +222,14 @@ pub fn authorize_reviewed_plan(
     if provider_consent.is_some() && !consent_matches {
         return Err(ExecutionReject::ProviderConsentDoesNotMatchPlan);
     }
-    let allowed = authorize(true, plan_matches, revision_matches, provider_requested, consent_matches);
-    match allowed {
+    let authorization = authorize(true, plan_matches, revision_matches, provider_requested, consent_matches);
+    match authorization {
         Authorization::Reject if !plan_matches => Err(ExecutionReject::ApprovalDoesNotMatchPlan),
         Authorization::Reject if !revision_matches => Err(ExecutionReject::RevisionDoesNotMatchPlan),
         Authorization::Reject if provider_requested && !consent_matches => Err(ExecutionReject::ProviderConsentDoesNotMatchPlan),
         Authorization::Reject => Err(ExecutionReject::ApprovalDoesNotMatchPlan),
         Authorization::LocalOnly => Ok(AuthorizedExecution {
-            authorization: allowed,
+            authorization,
             plan_hash: preview.plan_hash,
             pinned: preview.pinned.clone(),
             provider_fields: Vec::new(),
@@ -237,7 +237,7 @@ pub fn authorize_reviewed_plan(
             provider_requested,
         }),
         Authorization::LocalAndProvider => Ok(AuthorizedExecution {
-            authorization: allowed,
+            authorization,
             plan_hash: preview.plan_hash,
             pinned: preview.pinned.clone(),
             provider_fields: preview.provider_fields.clone(),
@@ -261,7 +261,7 @@ pub async fn run_approved_query<'a>(
     preview: &'a QueryPreview<'_>,
     decision: ReviewDecision,
     provider_consent: Option<&ProviderConsent>,
-    mut provider: Option<&mut dyn ProviderAdapter>,
+    provider: Option<&mut dyn ProviderAdapter>,
     budget: QueryBudget,
     cancel: &CancellationToken,
 ) -> Result<QueryRun<'a>, ExecutionReject> {
@@ -281,7 +281,7 @@ pub async fn run_approved_query<'a>(
             provider_consent,
             &execution.plan_hash,
             &execution.pinned,
-            provider.as_deref_mut(),
+            provider,
             cancel,
         ).await
     } else if execution.provider_authorized {
@@ -311,9 +311,10 @@ pub async fn run_approved_query<'a>(
 fn authorized_citations(outcome: &QueryOutcome, execution: &AuthorizedExecution) -> Option<Vec<String>> {
     let locally_complete = matches!(outcome, QueryOutcome::Complete { .. });
     let revision_matches = matches!(outcome,
-        QueryOutcome::Complete { provenance, .. } if provenance_matches(provenance, &execution.pinned)
+        QueryOutcome::Complete { provenance, .. }
+            if provenance_matches(provenance, &execution.pinned)
     );
-    if decision::may_publish_citations(execution.authorization, locally_complete, revision_matches) {
+    if decision::may_publish_citations(execution.authorization.code(), locally_complete, revision_matches) {
         complete_ids(outcome, &execution.pinned)
     } else {
         None
@@ -377,6 +378,7 @@ fn provenance_matches(provenance: &QueryProvenance, pinned: &PinnedRevision) -> 
         && provenance.revision_time_ms == pinned.revision_time_ms
         && provenance.catalog_digest == pinned.catalog_digest
 }
+
 
 fn hash_preview(
     sql: &str,
@@ -442,14 +444,44 @@ fn complete_ids(outcome: &QueryOutcome, pinned: &PinnedRevision) -> Option<Vec<S
 
 #[cfg(test)]
 mod tests {
-    use super::{decision::{authorize, Authorization}, q03, Arc, PinnedRevision};
+    use super::{decision::{authorization_from_code, authorize, may_publish_citations, Authorization}, q03, Arc, PinnedRevision};
 
     #[test]
     fn approval_and_provider_consent_are_independent_authorities() {
-        assert_eq!(authorize(false, true, true, false, false), Authorization::Reject);
-        assert_eq!(authorize(true, true, true, false, false), Authorization::LocalOnly);
-        assert_eq!(authorize(true, true, true, true, false), Authorization::LocalOnly);
-        assert_eq!(authorize(true, true, true, true, true), Authorization::LocalAndProvider);
+        let rejected = authorize(false, true, true, false, false);
+        let local = authorize(true, true, true, false, false);
+        let local_with_request_without_consent = authorize(true, true, true, true, false);
+        let provider = authorize(true, true, true, true, true);
+        assert_eq!(rejected, Authorization::Reject);
+        assert_eq!(local, Authorization::LocalOnly);
+        assert_eq!(local_with_request_without_consent, Authorization::LocalOnly);
+        assert_eq!(provider, Authorization::LocalAndProvider);
+        assert_eq!(rejected.code(), 0);
+        assert_eq!(local.code(), 1);
+        assert_eq!(provider.code(), 2);
+    }
+
+    #[test]
+    fn citation_gate_uses_only_complete_revision_matched_authorized_codes() {
+        for code in 0..=u8::MAX {
+            let allowed = code == 1 || code == 2;
+            assert_eq!(may_publish_citations(code, true, true), allowed);
+            assert!(!may_publish_citations(code, false, true));
+            assert!(!may_publish_citations(code, true, false));
+        }
+    }
+
+    #[test]
+    fn scalar_authorization_codes_map_exhaustively_to_public_outcomes() {
+        for code in 0..=u8::MAX {
+            let expected = match code {
+                0 => Authorization::Reject,
+                1 => Authorization::LocalOnly,
+                2 => Authorization::LocalAndProvider,
+                _ => Authorization::Reject,
+            };
+            assert_eq!(authorization_from_code(code), expected);
+        }
     }
 
     #[test]
