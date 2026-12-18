@@ -5,7 +5,7 @@ mod decision;
 pub use decision::{
     amount_bytes_within_limit, dimension_count_within_limit,
     group_count_within_limit, metric_count_within_limit, period_count_within_limit,
-    CoverageStatus,
+    shape_within_limits, CoverageStatus,
     MAX_CE_AMOUNT_BYTES, MAX_CE_DIMENSIONS, MAX_CE_GROUPS_PER_PERIOD,
     MAX_CE_METRICS_PER_GROUP, MAX_CE_PERIODS,
 };

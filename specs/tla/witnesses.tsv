@@ -1182,6 +1182,10 @@ assessment_aib09/CostReconciliation.negative-delta.expect-violation.cfg	12	Invar
 assessment_aib09/CostReconciliation.partial-ce.expect-violation.cfg	12	Invariant NotReachedPartialCe is violated.
 assessment_aib09/CostReconciliation.partial.expect-violation.cfg	12	Invariant NotReachedPartial is violated.
 assessment_aib09/CostReconciliation.scope-rejection.expect-violation.cfg	12	Invariant NotReachedFailure is violated.
+assessment_aib08/AssessmentAib08.edge.expect-violation.cfg	12	Invariant NotReachedEdge is violated.
+assessment_aib08/AssessmentAib08.failure.expect-violation.cfg	12	Invariant NotReachedFailure is violated.
+assessment_aib08/AssessmentAib08.happy.expect-violation.cfg	12	Invariant NotReachedHappy is violated.
+assessment_aib08/AssessmentAib08.recovery.expect-violation.cfg	12	Invariant NotReachedRecovery is violated.
 assessment_aib11/AssessmentAib11.edge.expect-violation.cfg	12	Invariant NotReachedEdge is violated.
 assessment_aib11/AssessmentAib11.failure.expect-violation.cfg	12	Invariant NotReachedFailure is violated.
 assessment_aib11/AssessmentAib11.happy.expect-violation.cfg	12	Invariant NotReachedHappy is violated.
