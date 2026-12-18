@@ -1183,3 +1183,4 @@ assessment_aie02/AssessmentAie02.recovery.expect-violation.cfg	12	Invariant NotR
 assessment_aie02/AssessmentAie02.conflict.expect-violation.cfg	12	Invariant NotReachedConflictWitness is violated.
 assessment_aie02/AssessmentAie02.covered-unsupported.expect-violation.cfg	12	Invariant NotReachedCoveredUnsupportedDetail is violated.
 assessment_aie02/AssessmentAie02.missing-evidence.expect-violation.cfg	12	Invariant NotReachedMissingEvidence is violated.
+assessment_aie02/AssessmentAie02.bulk-status-conflict.expect-violation.cfg	12	Invariant NotReachedBulkStatusConflictWitness is violated.

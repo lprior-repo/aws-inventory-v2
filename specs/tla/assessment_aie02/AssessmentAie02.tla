@@ -31,7 +31,7 @@ Scopes == RequiredOperations \cup DetailNeeds
 CoverageStates == {"pending", "partial", "verified", "unknown"}
 PublicationStates == {"pending", "ready", "unknown"}
 Stages == {"init", "ready", "partial", "partial-unsupported", "partial-unsupported-from-ready", "partial-bulk-unsupported-detail", "repeated", "adverse",
-          "recovered", "conflict", "covered-unsupported", "missing", "terminal"}
+          "recovered", "conflict", "bulk-status-conflict", "covered-unsupported", "missing", "terminal"}
 
 CompleteListObservation == [scope |-> ListScope, outcome |-> "complete"]
 CompleteRuleSpecificObservation == [scope |-> RuleSpecificScope, outcome |-> "complete"]
@@ -69,6 +69,8 @@ CoveredUnsupportedDetailScopeEvidence == {CompleteListObservation,
                                           CompleteRuleSpecificObservation,
                                           DetailObservation("unsupported")}
 RecoveryScopeEvidence == {CompleteListObservation, CompleteRuleSpecificObservation}
+
+BulkStatusConflictEvidence == {CompleteListObservation, CompleteRuleSpecificObservation}
 
 TargetedRequest == [resource |-> EligibleResource, field |-> "shared",
                     operation |-> DetailScope,
@@ -108,25 +110,56 @@ ScopeAssessmentFor(scope, evidence) ==
 ScopeAssessmentsFor(evidence) ==
   [scope \in Scopes |-> ScopeAssessmentFor(scope, evidence)]
 
-BulkRowState(row, scopeEvidence) ==
-  LET assessment == ScopeAssessmentFor(row.source, scopeEvidence)
-  IN IF assessment.state = "unknown" THEN "unknown"
+BulkGroup(row) ==
+  [resource |-> row.resource, field |-> row.field, source |-> row.source]
+BulkGroupRows(group, bulkEvidence) ==
+  {row \in bulkEvidence : row.resource = group.resource
+                           /\ row.field = group.field
+                           /\ row.source = group.source}
+BulkGroups(bulkEvidence) == {BulkGroup(row) : row \in bulkEvidence}
+BulkGroupStatusConflict(group, bulkEvidence) ==
+  Cardinality({row.status : row \in BulkGroupRows(group, bulkEvidence)}) > 1
+BulkGroupState(group, bulkEvidence, scopeEvidence) ==
+  LET rows == BulkGroupRows(group, bulkEvidence)
+      assessment == ScopeAssessmentFor(group.source, scopeEvidence)
+  IN IF BulkGroupStatusConflict(group, bulkEvidence)
+        \/ assessment.state = "unknown"
+     THEN "unknown"
      ELSE IF assessment.state = "pending" THEN "pending"
-          ELSE row.status
-BulkAssessmentsFor(bulkEvidence, scopeEvidence) ==
-  {[resource |-> row.resource, field |-> row.field, source |-> row.source,
-    state |-> BulkRowState(row, scopeEvidence),
-    source_evidence |-> ScopeAssessmentFor(row.source, scopeEvidence).evidence] :
-      row \in bulkEvidence}
-CoverageStateFor(resource, field, bulkEvidence, scopeEvidence) ==
+          ELSE (CHOOSE row \in rows : TRUE).status
+BulkRowState(row, bulkEvidence, scopeEvidence) ==
+  BulkGroupState(BulkGroup(row), bulkEvidence, scopeEvidence)
+OldCoverageStateFor(resource, field, bulkEvidence, scopeEvidence) ==
   IF \E row \in bulkEvidence : row.resource = resource /\ row.field = field
-      /\ BulkRowState(row, scopeEvidence) = "unknown"
+      /\ ScopeAssessmentFor(row.source, scopeEvidence).state = "unknown"
   THEN "unknown"
   ELSE IF \E row \in bulkEvidence : row.resource = resource /\ row.field = field
-              /\ BulkRowState(row, scopeEvidence) = "verified"
+              /\ ScopeAssessmentFor(row.source, scopeEvidence).state = "verified"
+              /\ row.status = "verified"
        THEN "verified"
        ELSE IF \E row \in bulkEvidence : row.resource = resource /\ row.field = field
-                   /\ BulkRowState(row, scopeEvidence) = "partial"
+                   /\ ScopeAssessmentFor(row.source, scopeEvidence).state = "verified"
+                   /\ row.status = "partial"
+            THEN "partial"
+            ELSE "pending"
+BulkAssessmentsFor(bulkEvidence, scopeEvidence) ==
+  {[resource |-> group.resource, field |-> group.field, source |-> group.source,
+    state |-> BulkGroupState(group, bulkEvidence, scopeEvidence),
+    source_evidence |-> ScopeAssessmentFor(group.source, scopeEvidence).evidence,
+    status_conflict |-> BulkGroupStatusConflict(group, bulkEvidence)] :
+      group \in BulkGroups(bulkEvidence)}
+CoverageStateFor(resource, field, bulkEvidence, scopeEvidence) ==
+  IF \E group \in BulkGroups(bulkEvidence) : group.resource = resource
+      /\ group.field = field
+      /\ BulkGroupState(group, bulkEvidence, scopeEvidence) = "unknown"
+  THEN "unknown"
+  ELSE IF \E group \in BulkGroups(bulkEvidence) : group.resource = resource
+              /\ group.field = field
+              /\ BulkGroupState(group, bulkEvidence, scopeEvidence) = "verified"
+       THEN "verified"
+       ELSE IF \E group \in BulkGroups(bulkEvidence) : group.resource = resource
+                   /\ group.field = field
+                   /\ BulkGroupState(group, bulkEvidence, scopeEvidence) = "partial"
             THEN "partial"
             ELSE "pending"
 CoverageFor(bulkEvidence, scopeEvidence) ==
@@ -164,10 +197,11 @@ ScopeAssessmentRecords ==
   {ScopeAssessment(scope, outcome) : scope \in Scopes,
                                       outcome \in ({"none", "complete", "conflict"} \cup AdverseOutcomes)}
 BulkAssessmentRecords ==
-  {[resource |-> row.resource, field |-> row.field, source |-> row.source,
-    state |-> state, source_evidence |-> evidence] :
-      row \in BulkEvidenceUniverse, state \in CoverageStates,
-      evidence \in ({"none", "complete", "conflict"} \cup AdverseOutcomes)}
+  {[resource |-> group.resource, field |-> group.field, source |-> group.source,
+    state |-> state, source_evidence |-> evidence, status_conflict |-> statusConflict] :
+      group \in BulkGroups(BulkEvidenceUniverse), state \in CoverageStates,
+      evidence \in ({"none", "complete", "conflict"} \cup AdverseOutcomes),
+      statusConflict \in BOOLEAN}
 
 
 VARIABLES stage, attempts, fields, operations, scopeEvidence, bulkEvidence,
@@ -271,6 +305,12 @@ ConflictingEvidence ==
                  {FullListBulkRow, FullRuleSpecificBulkRow, FullDetailBulkRow},
                  RequiredFieldsSequence, RequiredOperationsSequence)
 
+ConflictingBulkStatuses ==
+  /\ stage = "init"
+  /\ CompileCall("bulk-status-conflict", 1, BulkStatusConflictEvidence,
+                 {FullListBulkRow, PartialListBulkRow, FullRuleSpecificBulkRow},
+                 RequiredFieldsSequence, RequiredOperationsSequence)
+
 CoveredDespiteUnsupportedDetail ==
   /\ stage = "init"
   /\ CompileCall("covered-unsupported", 1, CoveredUnsupportedDetailScopeEvidence,
@@ -293,7 +333,7 @@ Terminal ==
      /\ UNCHANGED <<attempts, fields, operations, scopeEvidence, bulkEvidence,
                      scopeAssessments, bulkAssessments, coverage, targeted, publication,
                      lastReadyFields, lastReadyOperations>>
-  \/ /\ stage \in {"conflict", "covered-unsupported", "missing", "partial-unsupported",
+  \/   /\ stage \in {"conflict", "bulk-status-conflict", "covered-unsupported", "missing", "partial-unsupported",
                      "partial-unsupported-from-ready", "partial-bulk-unsupported-detail"}
      /\ UNCHANGED <<stage, attempts, fields, operations, scopeEvidence, bulkEvidence,
                      scopeAssessments, bulkAssessments, coverage, targeted, publication,
@@ -301,7 +341,7 @@ Terminal ==
 
 Next == FullBulkReady \/ PartialBulkUnsupportedDetail \/ DetailPartial \/ PartialUnsupportedDetail \/ RepeatFullBulk
         \/ PartialUnsupportedDetailFromReady \/ AdverseAfterReady \/ Recovery \/ ConflictingEvidence
-        \/ CoveredDespiteUnsupportedDetail \/ MissingEvidence \/ Terminal
+        \/ ConflictingBulkStatuses \/ CoveredDespiteUnsupportedDetail \/ MissingEvidence \/ Terminal
 Spec == Init /\ [][Next]_vars
 
 TypeCorrect ==
@@ -329,7 +369,7 @@ AttemptSemantics ==
   /\ (stage = "repeated" => attempts = 3)
   /\ (stage = "adverse" => attempts = 4)
   /\ (stage = "recovered" => attempts = 5)
-  /\ (stage \in {"conflict", "covered-unsupported"} => attempts = 1)
+  /\ (stage \in {"conflict", "bulk-status-conflict", "covered-unsupported"} => attempts = 1)
   /\ (stage = "terminal" => attempts \in {1, 2, 3, 5})
 
 PlanOutputsMatchInputs ==
@@ -397,6 +437,15 @@ ConflictingScopeCannotPublishBulkEvidence ==
       /\ coverage[EligibleResource]["shared"] = "unknown"
       /\ publication = "unknown"
 
+BulkStatusConflictCannotPublishBulkEvidence ==
+  \A group \in BulkGroups(bulkEvidence) :
+    (BulkGroupStatusConflict(group, bulkEvidence)
+     /\ group.resource = EligibleResource /\ group.field = "shared")
+    =>
+      /\ BulkGroupState(group, bulkEvidence, scopeEvidence) = "unknown"
+      /\ coverage[EligibleResource]["shared"] = "unknown"
+      /\ publication = "unknown"
+
 ConflictPreservesIndependentFieldCoverage ==
   stage = "conflict" =>
     /\ ScopeConflict(DetailScope, scopeEvidence)
@@ -406,13 +455,36 @@ ConflictPreservesIndependentFieldCoverage ==
     /\ coverage[EligibleResource]["bucketBetaOnly"] = "verified"
     /\ publication = "unknown"
 
+BulkStatusConflictPreservesIndependentFieldCoverage ==
+  stage = "bulk-status-conflict" =>
+    /\ BulkGroupStatusConflict(BulkGroup(FullListBulkRow), bulkEvidence)
+    /\ FullListBulkRow \in bulkEvidence
+    /\ PartialListBulkRow \in bulkEvidence
+    /\ scopeAssessments[ListScope].state = "verified"
+    /\ bulkAssessments =
+         {[resource |-> EligibleResource, field |-> "shared", source |-> ListScope,
+           state |-> "unknown", source_evidence |-> "complete", status_conflict |-> TRUE],
+          [resource |-> EligibleResource, field |-> "bucketBetaOnly", source |-> RuleSpecificScope,
+           state |-> "verified", source_evidence |-> "complete", status_conflict |-> FALSE]}
+    /\ coverage[EligibleResource]["shared"] = "unknown"
+    /\ coverage[EligibleResource]["bucketBetaOnly"] = "verified"
+    /\ targeted = <<TargetedRequest>>
+    /\ publication = "unknown"
+
+BulkStatusConflictDiffersFromAnyVerifiedSelection ==
+  stage = "bulk-status-conflict" =>
+    /\ OldCoverageStateFor(EligibleResource, "shared", bulkEvidence, scopeEvidence) = "verified"
+    /\ CoverageStateFor(EligibleResource, "shared", bulkEvidence, scopeEvidence) = "unknown"
+    /\ targeted = <<TargetedRequest>>
+    /\ publication = "unknown"
+
 RequiredUnsupportedEvidenceRemainsUnknown ==
   \A scope \in RequiredOperations :
     scopeAssessments[scope].outcome = "unsupported" =>
       /\ scopeAssessments[scope].state = "unknown"
       /\ publication = "unknown"
       /\ \A row \in bulkEvidence :
-           row.source = scope => BulkRowState(row, scopeEvidence) = "unknown"
+           row.source = scope => BulkRowState(row, bulkEvidence, scopeEvidence) = "unknown"
 
 UnneededUnsupportedDetailPreservesCoveredPublication ==
   /\ DetailScope \notin RequiredOperations
@@ -422,11 +494,11 @@ UnneededUnsupportedDetailPreservesCoveredPublication ==
       /\ CoverageComplete(coverage)
       /\ targeted = <<>>
       /\ (\E row \in bulkEvidence :
-           row.source = ListScope /\ row.resource = EligibleResource
-             /\ row.field = "shared" /\ BulkRowState(row, scopeEvidence) = "verified")
+             row.source = ListScope /\ row.resource = EligibleResource
+             /\ row.field = "shared" /\ BulkRowState(row, bulkEvidence, scopeEvidence) = "verified")
       /\ (\E row \in bulkEvidence :
-           row.source = RuleSpecificScope /\ row.resource = EligibleResource
-             /\ row.field = "bucketBetaOnly" /\ BulkRowState(row, scopeEvidence) = "verified")
+             row.source = RuleSpecificScope /\ row.resource = EligibleResource
+             /\ row.field = "bucketBetaOnly" /\ BulkRowState(row, bulkEvidence, scopeEvidence) = "verified")
      => publication = "ready")
 
 UnsupportedUncoveredDetailRemainsUnknown ==
@@ -443,7 +515,8 @@ BulkEvidenceSemantics ==
   /\ DefaultResourcesPending(coverage)
   /\ (stage = "adverse" =>
        /\ [resource |-> EligibleResource, field |-> "bucketBetaOnly", source |-> RuleSpecificScope,
-          state |-> "unknown", source_evidence |-> scopeAssessments[RuleSpecificScope].outcome] \in bulkAssessments
+          state |-> "unknown", source_evidence |-> scopeAssessments[RuleSpecificScope].outcome,
+          status_conflict |-> FALSE] \in bulkAssessments
        /\ coverage[EligibleResource]["shared"] = "verified"
        /\ coverage[EligibleResource]["bucketBetaOnly"] = "unknown")
 
@@ -492,7 +565,7 @@ PartialBulkUnsupportedDetailSemantics ==
 PartialBulkUnsupportedDetailSafety ==
   (DetailObservation("unsupported") \in scopeEvidence
    /\ PartialListBulkRow \in bulkEvidence
-   /\ BulkRowState(PartialListBulkRow, scopeEvidence) = "partial"
+   /\ BulkRowState(PartialListBulkRow, bulkEvidence, scopeEvidence) = "partial"
    /\ \A scope \in RequiredOperations :
         ScopeAssessmentFor(scope, scopeEvidence).state = "verified") =>
     /\ scopeAssessments[DetailScope].state = "unknown"
@@ -561,9 +634,8 @@ PublicationSemantics ==
        /\ CoverageComplete(coverage)
        /\ targeted = <<>>
        /\ \A scope \in RequiredOperations : scopeAssessments[scope].state = "verified"
-       /\ \A row \in bulkEvidence : BulkRowState(row, scopeEvidence) = "verified")
+       /\ \A row \in bulkEvidence : BulkRowState(row, bulkEvidence, scopeEvidence) = "verified")
   /\ (publication = "unknown" =>
-       /\ targeted = <<>>
        /\ (\E scope \in RequiredOperations : scopeAssessments[scope].state = "unknown"
            \/ \E field \in FieldNames : coverage[EligibleResource][field] = "unknown"
            \/ (scopeAssessments[DetailScope].state = "unknown"
@@ -592,6 +664,9 @@ Safety == TypeCorrect /\ AttemptSemantics /\ PlanOutputsMatchInputs /\ FieldUnio
           /\ ScopeEvidenceSemantics /\ BulkEvidenceSemantics
           /\ ConflictingScopeCannotPublishBulkEvidence
           /\ ConflictPreservesIndependentFieldCoverage
+          /\ BulkStatusConflictCannotPublishBulkEvidence
+          /\ BulkStatusConflictPreservesIndependentFieldCoverage
+          /\ BulkStatusConflictDiffersFromAnyVerifiedSelection
           /\ RequiredUnsupportedEvidenceRemainsUnknown
           /\ PartialBulkUnsupportedDetailSafety
           /\ UnneededUnsupportedDetailPreservesCoveredPublication
@@ -660,6 +735,23 @@ ConflictWitness ==
   /\ coverage[EligibleResource]["bucketBetaOnly"] = "verified"
   /\ publication = "unknown"
 NotReachedConflictWitness == ~ConflictWitness
+
+BulkStatusConflictWitness ==
+  /\ stage = "bulk-status-conflict"
+  /\ scopeEvidence = BulkStatusConflictEvidence
+  /\ bulkEvidence = {FullListBulkRow, PartialListBulkRow, FullRuleSpecificBulkRow}
+  /\ BulkGroupStatusConflict(BulkGroup(FullListBulkRow), bulkEvidence)
+  /\ scopeAssessments[ListScope].state = "verified"
+  /\ bulkAssessments =
+       {[resource |-> EligibleResource, field |-> "shared", source |-> ListScope,
+         state |-> "unknown", source_evidence |-> "complete", status_conflict |-> TRUE],
+        [resource |-> EligibleResource, field |-> "bucketBetaOnly", source |-> RuleSpecificScope,
+         state |-> "verified", source_evidence |-> "complete", status_conflict |-> FALSE]}
+  /\ coverage[EligibleResource]["shared"] = "unknown"
+  /\ coverage[EligibleResource]["bucketBetaOnly"] = "verified"
+  /\ targeted = <<TargetedRequest>>
+  /\ publication = "unknown"
+NotReachedBulkStatusConflictWitness == ~BulkStatusConflictWitness
 
 CoveredUnsupportedDetailWitness ==
   /\ stage = "covered-unsupported"
