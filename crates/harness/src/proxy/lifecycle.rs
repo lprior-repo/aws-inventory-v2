@@ -1,10 +1,12 @@
 use super::{
-    CONTROL_CAPACITY, Config, MAX_CONNECTIONS, ProxyError, Snapshot, session::Context,
-    state::Shared, validated::ValidatedConfig,
+    CONTROL_CAPACITY, Config, MAX_CONNECTIONS, ProxyError, Snapshot,
+    net::{Kernel, Network},
+    session::Context,
+    state::Shared,
+    validated::ValidatedConfig,
 };
 use std::{net::SocketAddr, sync::Arc, time::Duration};
 use tokio::{
-    net::TcpListener,
     sync::{Semaphore, mpsc, oneshot},
     task::JoinHandle,
 };
@@ -47,16 +49,24 @@ pub struct Proxy {
 }
 impl Proxy {
     pub async fn start(config: Config) -> Result<Self, ProxyError> {
+        Self::start_on::<Kernel>(config, (std::net::Ipv4Addr::LOCALHOST, 0).into()).await
+    }
+
+    /// Start the proxy with its front listener bound at `bind` on network `N`.
+    pub(crate) async fn start_on<N: Network>(
+        config: Config,
+        bind: SocketAddr,
+    ) -> Result<Self, ProxyError> {
         let (config, target) = ValidatedConfig::parse(config).await?;
         let target = Arc::new(target);
         let state = Shared::new(&config)?;
-        let listener = TcpListener::bind((std::net::Ipv4Addr::LOCALHOST, 0)).await?;
-        let address = listener.local_addr()?;
+        let listener = N::bind(bind).await?;
+        let address = N::local_addr(&listener)?;
         let (commands, receiver) = mpsc::channel(CONTROL_CAPACITY);
         let cancel = CancellationToken::new();
         let context = Context::new(config, target, state.clone(), commands.clone(), &cancel);
         let permits = Arc::new(Semaphore::new(MAX_CONNECTIONS));
-        let owner = tokio::spawn(super::owner::run(listener, receiver, context, permits));
+        let owner = tokio::spawn(super::owner::run::<N>(listener, receiver, context, permits));
         Ok(Self {
             address,
             endpoint: format!("http://{address}"),

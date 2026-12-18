@@ -124,6 +124,7 @@ redis = { version = "1.8.1", features = ["tokio-rustls-comp"] }
 aws-sdk-ec2 = { version = "1.278.0", default-features = false, features = ["rt-tokio"] }
 aws-sdk-rds = { version = "1", default-features = false, features = ["rt-tokio"] }
 aws-sdk-sns = { version = "1.123.0", default-features = false, features = ["rt-tokio"] }
+turmoil = "0.7.2"
 
 [lints]
 workspace = true

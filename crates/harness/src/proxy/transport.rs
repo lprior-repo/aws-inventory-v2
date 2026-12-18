@@ -1,4 +1,7 @@
-use super::{Config, MAX_CA_BYTES, MAX_CERTIFICATES, MAX_HOST_BYTES, ProxyError, deadline};
+use super::{
+    Config, MAX_CA_BYTES, MAX_CERTIFICATES, MAX_HOST_BYTES, ProxyError, deadline,
+    net::{Network, Stream},
+};
 use rustls_pki_types::{CertificateDer, ServerName, pem::PemObject};
 use std::{
     io,
@@ -7,7 +10,6 @@ use std::{
     task::{Context, Poll},
 };
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, BufReader, ReadBuf};
-use tokio::net::TcpStream;
 use tokio_rustls::{TlsConnector, client::TlsStream, rustls};
 
 struct Authority {
@@ -40,14 +42,12 @@ impl Target {
             Upstream::Http(authority) | Upstream::Https { authority, .. } => authority,
         }
     }
-    pub(crate) async fn connect(&self) -> Result<BufReader<Socket>, ProxyError> {
+    pub(crate) async fn connect<N: Network>(
+        &self,
+    ) -> Result<BufReader<Socket<N::Stream>>, ProxyError> {
         let authority = self.authority();
-        let tcp = deadline(TcpStream::connect((
-            authority.host.as_str(),
-            authority.port,
-        )))
-        .await?;
-        tcp.set_nodelay(true)?;
+        let tcp = deadline(N::connect(authority.host.as_str(), authority.port)).await?;
+        tcp.disable_coalescing()?;
         let socket = match &self.upstream {
             Upstream::Http(_) => Socket::Plain(tcp),
             Upstream::Https {
@@ -174,11 +174,11 @@ fn trusted_roots(pem: &[u8]) -> Result<rustls::RootCertStore, ProxyError> {
     Ok(roots)
 }
 
-pub(crate) enum Socket {
-    Plain(TcpStream),
-    Tls(Box<TlsStream<TcpStream>>),
+pub(crate) enum Socket<S> {
+    Plain(S),
+    Tls(Box<TlsStream<S>>),
 }
-impl AsyncRead for Socket {
+impl<S: Stream> AsyncRead for Socket<S> {
     fn poll_read(
         self: Pin<&mut Self>,
         cx: &mut Context<'_>,
@@ -190,7 +190,7 @@ impl AsyncRead for Socket {
         }
     }
 }
-impl AsyncWrite for Socket {
+impl<S: Stream> AsyncWrite for Socket<S> {
     fn poll_write(
         self: Pin<&mut Self>,
         cx: &mut Context<'_>,

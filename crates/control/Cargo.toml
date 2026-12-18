@@ -21,6 +21,7 @@ subtle = "2.6.1"
 [dev-dependencies]
 proptest.workspace = true
 tempfile = "3.27.0"
+turmoil = "0.7.2"
 
 [lints]
 workspace = true

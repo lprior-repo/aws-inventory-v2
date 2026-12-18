@@ -4,12 +4,15 @@ mod errors;
 mod http;
 mod lifecycle;
 mod message;
+mod net;
 mod owner;
 mod plan;
 mod protocol;
 mod reply;
 mod response;
 mod session;
+#[cfg(test)]
+mod sim_tests;
 mod state;
 mod transport;
 mod validated;
