@@ -1149,3 +1149,6 @@ assessment_aiv01/AssessmentAiv01.bug-edge-order.expect-violation.cfg	12	Invarian
 assessment_aiv01/AssessmentAiv01.mixed-edge-order.expect-violation.cfg	12	Invariant NotReachedMixedEdgeOrdering is violated.
 assessment_aiv01/AssessmentAiv01.ambiguous-outcome.expect-violation.cfg	12	Invariant NotReachedAmbiguousOutcome is violated.
 assessment_aiv01/AssessmentAiv01.unverified-claim.expect-violation.cfg	12	Invariant NotReachedResolvedClaimRemainsUnverified is violated.
+assessment_aiv01/AssessmentAiv01.cross-outcome-key-precedence.expect-violation.cfg	12	Invariant NotReachedCrossOutcomeEvidenceKeyPrecedence is violated.
+assessment_aiv01/AssessmentAiv01.edge-limit.expect-violation.cfg	12	Invariant NotReachedEdgeLimitRejection is violated.
+assessment_aiv01/AssessmentAiv01.replacement-recovery.expect-violation.cfg	12	Invariant NotReachedReplacementRecovery is violated.

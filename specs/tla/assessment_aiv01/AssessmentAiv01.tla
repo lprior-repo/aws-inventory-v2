@@ -5,11 +5,13 @@ SeqToSet(items) == {items[i] : i \in DOMAIN items}
 VARIABLES phase, attempt, rawNodes, candidateNodes, nodes, previousNodes,
     rawEdges, candidateEdges, edges, previousEdges, rawEdgeEvidenceKeys,
     candidateEdgeEvidenceKeys, edgeEvidenceKeys, previousEdgeEvidenceKeys,
-    rawEvidence, evidence, previousEvidence, coverage, published, error, membershipOK
+    rawEvidence, evidence, previousEvidence, coverage, published, error, membershipOK,
+    inputEdgeCount
 vars == <<phase, attempt, rawNodes, candidateNodes, nodes, previousNodes,
     rawEdges, candidateEdges, edges, previousEdges, rawEdgeEvidenceKeys,
     candidateEdgeEvidenceKeys, edgeEvidenceKeys, previousEdgeEvidenceKeys,
-    rawEvidence, evidence, previousEvidence, coverage, published, error, membershipOK>>
+    rawEvidence, evidence, previousEvidence, coverage, published, error, membershipOK,
+    inputEdgeCount>>
 ScopedLocalId == "shared-local-resource"
 ScopedNodeRecordOne == "scope-one"
 ScopedNodeRecordTwo == "scope-two"
@@ -49,10 +51,10 @@ NodeIdentity(node) ==
     CASE node = ScopedNodeRecordOne -> ScopedNodeIdentityOne
       [] node = ScopedNodeRecordTwo -> ScopedNodeIdentityTwo
       [] OTHER -> <<AccountId, "us-east-1", "aws::ec2::instance", node>>
-NodeIdentityOrder == <<NodeIdentity(NodeOrder[1]), NodeIdentity(NodeOrder[2]),
-    NodeIdentity(NodeOrder[3]), NodeIdentity(NodeOrder[4]), NodeIdentity(NodeOrder[5])>>
-NodeIdentitySet(items) == {NodeIdentity(items[i]) : i \in DOMAIN items}
 UnresolvedTarget == NodeIdentity("r4")
+NodeIdentityOrder == <<NodeIdentity(NodeOrder[1]), NodeIdentity(NodeOrder[2]),
+    NodeIdentity(NodeOrder[3]), NodeIdentity(NodeOrder[4]), NodeIdentity(NodeOrder[5]), UnresolvedTarget>>
+NodeIdentitySet(items) == {NodeIdentity(items[i]) : i \in DOMAIN items}
 EndpointIdentities == NodeIdentitySet(NodeOrder) \cup {UnresolvedTarget}
 ResolvedEdge == [source_identity |-> NodeIdentity("r1"), relation |-> "depends-on",
     provenance |-> "direct", reference_identity |-> <<"depends-on", "r2">>,
@@ -83,7 +85,7 @@ CrossOutcomeAmbiguousEdge == [source_identity |-> NodeIdentity("r1"), relation |
     provenance |-> "inferred", reference_identity |-> <<"reference", "cross-outcome">>,
     target_mode |-> "selected-fields", target_path |-> <<>>,
     resolution |-> [status |-> "ambiguous", target |-> NodeIdentity("r2"),
-        candidates |-> <<NodeIdentity("r1"), NodeIdentity("r2")>>],
+        candidates |-> <<NodeIdentity("r3"), UnresolvedTarget>>],
     verification_status |-> "unverified-claim"]
 SameKeyTargetTwoEdge == [source_identity |-> NodeIdentity("r1"), relation |-> "references",
     provenance |-> "inferred", reference_identity |-> <<"reference", "target-pair">>,
@@ -130,25 +132,88 @@ TargetPathOneEdge == [source_identity |-> NodeIdentity("r1"), relation |-> "refe
     target_mode |-> "selected-fields", target_path |-> <<1>>,
     resolution |-> [status |-> "unresolved", target |-> UnresolvedTarget, candidates |-> <<>>],
     verification_status |-> "unresolved"]
+ReferenceValueHighEdge == [source_identity |-> NodeIdentity("r1"), relation |-> "references",
+    provenance |-> "inferred", reference_identity |-> <<"references", "field-order">>,
+    target_mode |-> "selected-fields", target_path |-> <<>>,
+    reference_value |-> "reference-z", candidate_kinds |-> <<>>,
+    components |-> <<>>,
+    resolution |-> [status |-> "resolved", target |-> NodeIdentity("r2"), candidates |-> <<>>],
+    verification_status |-> "unverified-claim"]
+ReferenceValueLowEdge == [source_identity |-> NodeIdentity("r1"), relation |-> "references",
+    provenance |-> "inferred", reference_identity |-> <<"references", "field-order">>,
+    target_mode |-> "selected-fields", target_path |-> <<>>,
+    reference_value |-> "reference-a", candidate_kinds |-> <<>>,
+    components |-> <<>>,
+    resolution |-> [status |-> "resolved", target |-> NodeIdentity("r2"), candidates |-> <<>>],
+    verification_status |-> "unverified-claim"]
+ReferenceCandidateHighEdge == [source_identity |-> NodeIdentity("r1"), relation |-> "references",
+    provenance |-> "inferred", reference_identity |-> <<"references", "field-order">>,
+    target_mode |-> "selected-fields", target_path |-> <<>>,
+    reference_value |-> "reference-middle", candidate_kinds |-> <<"kind-z">>,
+    components |-> <<>>,
+    resolution |-> [status |-> "resolved", target |-> NodeIdentity("r2"), candidates |-> <<>>],
+    verification_status |-> "unverified-claim"]
+ReferenceCandidateLowEdge == [source_identity |-> NodeIdentity("r1"), relation |-> "references",
+    provenance |-> "inferred", reference_identity |-> <<"references", "field-order">>,
+    target_mode |-> "selected-fields", target_path |-> <<>>,
+    reference_value |-> "reference-middle", candidate_kinds |-> <<"kind-a">>,
+    components |-> <<>>,
+    resolution |-> [status |-> "resolved", target |-> NodeIdentity("r2"), candidates |-> <<>>],
+    verification_status |-> "unverified-claim"]
+ReferenceComponentHighEdge == [source_identity |-> NodeIdentity("r1"), relation |-> "references",
+    provenance |-> "inferred", reference_identity |-> <<"references", "field-order">>,
+    target_mode |-> "selected-fields", target_path |-> <<>>,
+    reference_value |-> "reference-middle", candidate_kinds |-> <<>>,
+    components |-> <<<<0, <<1>>, "component-z">>>>,
+    resolution |-> [status |-> "resolved", target |-> NodeIdentity("r2"), candidates |-> <<>>],
+    verification_status |-> "unverified-claim"]
+ReferenceComponentLowEdge == [source_identity |-> NodeIdentity("r1"), relation |-> "references",
+    provenance |-> "inferred", reference_identity |-> <<"references", "field-order">>,
+    target_mode |-> "selected-fields", target_path |-> <<>>,
+    reference_value |-> "reference-middle", candidate_kinds |-> <<>>,
+    components |-> <<<<0, <<1>>, "component-a">>>>,
+    resolution |-> [status |-> "resolved", target |-> NodeIdentity("r2"), candidates |-> <<>>],
+    verification_status |-> "unverified-claim"]
 EdgeOrder == <<ResolvedEdge, UnresolvedEdge, ReplacementEdge,
     CrossOutcomeResolvedEdge, CrossOutcomeUnresolvedEdge, CrossOutcomeAmbiguousEdge,
     SameKeyTargetThreeEdge, SameKeyTargetTwoEdge, TargetAccountFirstEdge,
     TargetAccountSecondEdge, SourceOrderConflictEdge, ScopedResolvedEdge,
-    TargetPathTwoEdge, TargetPathOneEdge>>
+    TargetPathTwoEdge, TargetPathOneEdge, ReferenceValueHighEdge, ReferenceValueLowEdge,
+    ReferenceCandidateHighEdge, ReferenceCandidateLowEdge, ReferenceComponentHighEdge,
+    ReferenceComponentLowEdge>>
 EdgeRelationOrder == <<"depends-on", "references">>
 EdgeProvenanceOrder == <<"direct", "inferred">>
 EdgeReferenceOrder == <<ResolvedEdge.reference_identity, ScopedResolvedEdge.reference_identity,
     CrossOutcomeResolvedEdge.reference_identity, SameKeyTargetTwoEdge.reference_identity,
     UnresolvedEdge.reference_identity, TargetAccountSecondEdge.reference_identity,
     TargetAccountFirstEdge.reference_identity, SourceOrderConflictEdge.reference_identity>>
-EdgeReferenceValueOrder == <<"r2", ScopedLocalId, "cross-outcome", "target-pair", "r4",
-    "account-second", "account-first", "source-conflict">>
 TargetAccountOrder == <<AccountId, "210987654321">>
 TargetRegionOrder == <<"eu-west-1", "us-east-1">>
 TargetKindOrder == <<"aws::ec2::instance", "aws::s3::bucket">>
 TargetModeOrder == <<"selected-fields", "selected-root-text", "bound-context-fields",
     "bound-context-root-text", "canonical-id">>
 TargetPathOrder == << <<>>, <<1>>, <<2>> >>
+TargetReferenceValueOrder == <<"account-first", "account-second", "cross-outcome", "field-order", "path-order",
+    "r2", "r4", ScopedLocalId, "source-conflict", "target-pair",
+    "reference-a", "reference-middle", "reference-z">>
+CandidateKindOrder == <<"kind-a", "kind-z">>
+TargetComponentOrder == <<<<0, <<1>>, "component-a">>, <<0, <<1>>, "component-z">>>>
+ReferenceValueOrder == <<"reference-a", "reference-middle", "reference-z">>
+TargetReferenceValue(edge) ==
+    IF edge \in {ReferenceValueHighEdge, ReferenceValueLowEdge,
+        ReferenceCandidateHighEdge, ReferenceCandidateLowEdge,
+        ReferenceComponentHighEdge, ReferenceComponentLowEdge}
+    THEN edge.reference_value ELSE edge.reference_identity[2]
+TargetCandidateKinds(edge) ==
+    IF edge \in {ReferenceValueHighEdge, ReferenceValueLowEdge,
+        ReferenceCandidateHighEdge, ReferenceCandidateLowEdge,
+        ReferenceComponentHighEdge, ReferenceComponentLowEdge}
+    THEN edge.candidate_kinds ELSE <<>>
+TargetComponents(edge) ==
+    IF edge \in {ReferenceValueHighEdge, ReferenceValueLowEdge,
+        ReferenceCandidateHighEdge, ReferenceCandidateLowEdge,
+        ReferenceComponentHighEdge, ReferenceComponentLowEdge}
+    THEN edge.components ELSE <<>>
 MembershipPrecedenceForward == <<UnresolvedEdge, ResolvedEdge>>
 MembershipPrecedenceReverse == <<ResolvedEdge, UnresolvedEdge>>
 EdgeDomain == SeqToSet(EdgeOrder)
@@ -174,15 +239,17 @@ ProjectedOutcomeIdentity(edge) == <<ReferenceIdentity(edge), edge.resolution.sta
 ProjectedOutcomeIdentities(items) == {ProjectedOutcomeIdentity(items[i]) : i \in DOMAIN items}
 ProjectedOutcomeOccurrences(items, identity) ==
     Cardinality({i \in DOMAIN items : ProjectedOutcomeIdentity(items[i]) = identity})
-CandidateSequenceAfter(left, right) ==
+FirstIndex(indices) == CHOOSE i \in indices : \A j \in indices : i <= j
+SequenceAfter(left, right, order) ==
     LET commonLength == IF Len(left) < Len(right) THEN Len(left) ELSE Len(right)
         differing == {i \in 1..commonLength : left[i] # right[i]}
     IN IF differing = {} THEN Len(left) > Len(right)
        ELSE LET first == FirstIndex(differing)
-            IN PositionOf(NodeIdentityOrder, left[first]) >
-                PositionOf(NodeIdentityOrder, right[first])
+            IN PositionOf(order, left[first]) > PositionOf(order, right[first])
+ComponentsAfter(left, right) == SequenceAfter(left, right, TargetComponentOrder)
+CandidateSequenceAfter(left, right) == SequenceAfter(left, right, NodeIdentityOrder)
 ResolutionStatusOrder == <<"resolved", "ambiguous", "unresolved">>
-ResolutionTargetOrder == <<NodeIdentity("r1"), NodeIdentity("r2"), NodeIdentity("r3"), UnresolvedTarget>>
+ResolutionTargetOrder == NodeIdentityOrder
 VerificationStatusOrder == <<"verified-resolved", "verified-ambiguous", "unverified-claim", "unresolved">>
 ResolutionAfter(left, right) ==
     IF left.resolution.status # right.resolution.status
@@ -209,9 +276,7 @@ EdgeTargetAfter(left, right) ==
         PositionOf(TargetKindOrder, right.resolution.target[3])
     ELSE IF left.target_mode # right.target_mode
     THEN PositionOf(TargetModeOrder, left.target_mode) > PositionOf(TargetModeOrder, right.target_mode)
-    ELSE IF left.target_path # right.target_path
-    THEN PositionOf(TargetPathOrder, left.target_path) > PositionOf(TargetPathOrder, right.target_path)
-    ELSE FALSE
+    ELSE PositionOf(TargetPathOrder, left.target_path) > PositionOf(TargetPathOrder, right.target_path)
 EdgeAfter(left, leftKey, right, rightKey) ==
     IF left.source_identity # right.source_identity
     THEN PositionOf(NodeIdentityOrder, left.source_identity) >
@@ -222,14 +287,15 @@ EdgeAfter(left, leftKey, right, rightKey) ==
     THEN PositionOf(EdgeProvenanceOrder, left.provenance) > PositionOf(EdgeProvenanceOrder, right.provenance)
     ELSE IF EdgeTargetOrderFields(left) # EdgeTargetOrderFields(right)
     THEN EdgeTargetAfter(left, right)
-    ELSE IF left.reference_identity # right.reference_identity
-    THEN PositionOf(EdgeReferenceOrder, left.reference_identity) >
-        PositionOf(EdgeReferenceOrder, right.reference_identity)
-    ELSE IF left.reference_identity[2] # right.reference_identity[2]
-    THEN PositionOf(EdgeReferenceValueOrder, left.reference_identity[2]) >
-        PositionOf(EdgeReferenceValueOrder, right.reference_identity[2])
+    ELSE IF TargetReferenceValue(left) # TargetReferenceValue(right)
+    THEN PositionOf(TargetReferenceValueOrder, TargetReferenceValue(left)) >
+        PositionOf(TargetReferenceValueOrder, TargetReferenceValue(right))
+    ELSE IF TargetCandidateKinds(left) # TargetCandidateKinds(right)
+    THEN SequenceAfter(TargetCandidateKinds(left), TargetCandidateKinds(right), CandidateKindOrder)
     ELSE IF leftKey # rightKey
     THEN PositionOf(OpaqueObservationKeys, leftKey) > PositionOf(OpaqueObservationKeys, rightKey)
+    ELSE IF TargetComponents(left) # TargetComponents(right)
+    THEN ComponentsAfter(TargetComponents(left), TargetComponents(right))
     ELSE IF ResolutionAfter(left, right) THEN TRUE
     ELSE IF ResolutionAfter(right, left) THEN FALSE
     ELSE PositionOf(VerificationStatusOrder, left.verification_status) >
@@ -245,8 +311,20 @@ CanonicalNodes == <<"r1", "r2">>
 CanonicalEdges == <<ResolvedEdge, UnresolvedEdge>>
 CanonicalEdgeEvidenceKeys == <<DirectObservationKey, InferredObservationKey>>
 CanonicalNodesThree == <<"r1", "r2", "r3">>
-CrossOutcomeEdges == <<CrossOutcomeResolvedEdge, CrossOutcomeAmbiguousEdge, CrossOutcomeUnresolvedEdge>>
-CrossOutcomeEdgeEvidenceKeys == <<InferredObservationKey, DirectObservationKey, DirectObservationKey>>
+ReferenceFieldEdges == <<ReferenceValueHighEdge, ReferenceValueLowEdge,
+    ReferenceCandidateHighEdge, ReferenceCandidateLowEdge,
+    ReferenceComponentHighEdge, ReferenceComponentLowEdge>>
+ReferenceFieldEdgeEvidenceKeys == <<InferredObservationKey, DirectObservationKey,
+    InferredObservationKey, DirectObservationKey, DirectObservationKey, DirectObservationKey>>
+OversizedInputEdges == [i \in 1..4001 |-> ResolvedEdge]
+OversizedInputKeys == [i \in 1..4001 |-> DirectObservationKey]
+ReferenceFieldEdgesSorted == <<ReferenceValueLowEdge, ReferenceComponentLowEdge,
+    ReferenceComponentHighEdge, ReferenceCandidateLowEdge, ReferenceCandidateHighEdge,
+    ReferenceValueHighEdge>>
+ReferenceFieldEvidenceKeysSorted == <<DirectObservationKey, DirectObservationKey,
+    DirectObservationKey, DirectObservationKey, InferredObservationKey, InferredObservationKey>>
+CrossOutcomeEdges == <<CrossOutcomeAmbiguousEdge, CrossOutcomeUnresolvedEdge, CrossOutcomeResolvedEdge>>
+CrossOutcomeEdgeEvidenceKeys == <<DirectObservationKey, DirectObservationKey, InferredObservationKey>>
 SameKeyTargetEdges == <<SameKeyTargetTwoEdge, SameKeyTargetThreeEdge>>
 SameKeyTargetEdgeEvidenceKeys == <<DirectObservationKey, DirectObservationKey>>
 CanonicalEvidence == <<EvidenceRecords[1], EvidenceRecords[2]>>
@@ -262,11 +340,12 @@ EdgeSourceMissing == ErrorValue("edge-source-missing", <<>>)
 ResolvedTargetMissing == ErrorValue("resolved-target-missing", <<>>)
 UnavailableError(status) ==
     ErrorValue(IF status = "failed" THEN "failed-coverage" ELSE "unobserved-coverage", <<>>)
+EdgeLimitError == ErrorValue("edge-limit-exceeded", <<4001, 4000>>)
 ErrorDomain ==
-    {NoError, EdgeSourceMissing, ResolvedTargetMissing, UnavailableError("failed"), UnavailableError("unobserved")}
+    {NoError, EdgeSourceMissing, ResolvedTargetMissing, EdgeLimitError,
+        UnavailableError("failed"), UnavailableError("unobserved")}
     \cup {ErrorValue("duplicate-node-id", id) : id \in NodeIdentitySet(NodeOrder)}
     \cup {ErrorValue("duplicate-evidence", id) : id \in EvidenceIdentitySet(EvidenceRecords)}
-FirstIndex(indices) == CHOOSE i \in indices : \A j \in indices : i <= j
 FirstAdjacentDuplicate(items, Identity(_)) ==
     LET duplicates == {i \in 2..Len(items) : Identity(items[i - 1]) = Identity(items[i])}
     IN Identity(items[FirstIndex(duplicates)])
@@ -299,13 +378,10 @@ Init ==
     /\ published = FALSE
     /\ error = NoError
     /\ membershipOK = FALSE
-ObserveInput ==
-    /\ mode \in ({"happy", "partial", "bug-sort", "bug-membership", "duplicate-edge",
-        "duplicate-evidence", "replacement", "missing-target-only", "membership-precedence",
-        "cross-outcome", "same-key-target", "mixed-edge-order", "bug-edge-order"}
-        \cup EdgeKeyModes \cup ScopedIdentityModes)
+    /\ inputEdgeCount = 0
+RecordInput ==
     /\ phase = "unobserved"
-    /\ (mode # "replacement" \/ attempt \in {"initial", "replay", "repeat"})
+    /\ (mode # "replacement" \/ attempt \in {"initial", "replay", "repeat", "recovery"})
     /\ phase' = "input"
     /\ rawNodes' = IF mode \in {"bug-membership", "missing-target-only", "membership-precedence"} \/ attempt = "precedence"
         THEN <<"r1">>
@@ -321,14 +397,15 @@ ObserveInput ==
     /\ IF mode \in ScopedIdentityModes THEN rawEdges' = <<ScopedResolvedEdge>>
        ELSE IF mode = "cross-outcome" THEN rawEdges' =
             <<CrossOutcomeResolvedEdge, CrossOutcomeAmbiguousEdge, CrossOutcomeUnresolvedEdge>>
-        ELSE IF mode = "same-key-target" THEN rawEdges' = <<SameKeyTargetThreeEdge, SameKeyTargetTwoEdge>>
-       ELSE IF mode = "mixed-edge-order"
-        THEN rawEdges' = <<TargetAccountSecondEdge, TargetAccountFirstEdge, SourceOrderConflictEdge,
-            TargetPathTwoEdge, TargetPathOneEdge>>
-       ELSE IF mode = "bug-edge-order"
-        THEN rawEdges' = <<ReplacementEdge, CrossOutcomeResolvedEdge>>
-       ELSE IF mode = "membership-precedence"
-       THEN rawEdges' \in {MembershipPrecedenceForward, MembershipPrecedenceReverse}
+       ELSE IF mode = "same-key-target" THEN rawEdges' = <<SameKeyTargetThreeEdge, SameKeyTargetTwoEdge>>
+       ELSE IF mode = "mixed-edge-order" THEN rawEdges' =
+            <<TargetAccountSecondEdge, TargetAccountFirstEdge, SourceOrderConflictEdge,
+                TargetPathTwoEdge, TargetPathOneEdge>>
+       ELSE IF mode = "bug-edge-order" THEN rawEdges' = <<ReplacementEdge, CrossOutcomeResolvedEdge>>
+       ELSE IF mode = "reference-fields" THEN rawEdges' = ReferenceFieldEdges
+       ELSE IF mode = "edge-limit" THEN rawEdges' = OversizedInputEdges
+       ELSE IF mode = "membership-precedence" THEN
+            rawEdges' \in {MembershipPrecedenceForward, MembershipPrecedenceReverse}
        ELSE rawEdges' = IF attempt = "precedence" THEN <<UnresolvedEdge>>
             ELSE IF mode = "missing-target-only" THEN <<ResolvedEdge>>
             ELSE IF mode = "duplicate-edge" THEN <<ResolvedEdge, ResolvedEdge>>
@@ -339,20 +416,22 @@ ObserveInput ==
     /\ IF mode \in ScopedIdentityModes THEN rawEdgeEvidenceKeys' = <<DirectObservationKey>>
        ELSE IF mode = "cross-outcome" THEN rawEdgeEvidenceKeys' =
             <<InferredObservationKey, DirectObservationKey, DirectObservationKey>>
-       ELSE IF mode = "same-key-target" THEN rawEdgeEvidenceKeys' = <<DirectObservationKey, DirectObservationKey>>
-       ELSE IF mode = "mixed-edge-order"
-        THEN rawEdgeEvidenceKeys' = <<DirectObservationKey, InferredObservationKey,
-            ReplacementObservationKey, DirectObservationKey, InferredObservationKey>>
-       ELSE IF mode = "bug-edge-order"
-        THEN rawEdgeEvidenceKeys' = <<ReplacementObservationKey, InferredObservationKey>>
-       ELSE IF mode = "membership-precedence"
-       THEN rawEdgeEvidenceKeys' = IF rawEdges' = MembershipPrecedenceForward
-            THEN <<InferredObservationKey, DirectObservationKey>>
-            ELSE <<DirectObservationKey, InferredObservationKey>>
+       ELSE IF mode = "same-key-target" THEN rawEdgeEvidenceKeys' =
+            <<DirectObservationKey, DirectObservationKey>>
+       ELSE IF mode = "mixed-edge-order" THEN rawEdgeEvidenceKeys' =
+            <<DirectObservationKey, InferredObservationKey, ReplacementObservationKey,
+                DirectObservationKey, InferredObservationKey>>
+       ELSE IF mode = "bug-edge-order" THEN rawEdgeEvidenceKeys' =
+            <<ReplacementObservationKey, InferredObservationKey>>
+       ELSE IF mode = "reference-fields" THEN rawEdgeEvidenceKeys' = ReferenceFieldEdgeEvidenceKeys
+       ELSE IF mode = "edge-limit" THEN rawEdgeEvidenceKeys' = OversizedInputKeys
+       ELSE IF mode = "membership-precedence" THEN
+            rawEdgeEvidenceKeys' = IF rawEdges' = MembershipPrecedenceForward
+                THEN <<InferredObservationKey, DirectObservationKey>>
+                ELSE <<DirectObservationKey, InferredObservationKey>>
        ELSE rawEdgeEvidenceKeys' = IF attempt = "precedence" THEN <<InferredObservationKey>>
             ELSE IF mode = "missing-target-only" THEN <<DirectObservationKey>>
-            ELSE IF mode = "duplicate-edge"
-            THEN <<DirectObservationKey, DirectObservationKey>>
+            ELSE IF mode = "duplicate-edge" THEN <<DirectObservationKey, DirectObservationKey>>
             ELSE IF mode \in EdgeKeyModes THEN <<ReplacementObservationKey, DirectObservationKey>>
             ELSE IF attempt = "repeat" THEN <<ReplacementObservationKey>>
             ELSE <<InferredObservationKey, DirectObservationKey>>
@@ -372,7 +451,15 @@ ObserveInput ==
     /\ published' = FALSE
     /\ error' = NoError
     /\ membershipOK' = FALSE
+    /\ inputEdgeCount' = Len(rawEdges')
     /\ UNCHANGED <<attempt, previousNodes, previousEdges, previousEdgeEvidenceKeys, previousEvidence>>
+ObserveInput ==
+    /\ mode \in ({"happy", "partial", "bug-sort", "bug-membership", "duplicate-edge",
+        "duplicate-evidence", "replacement", "missing-target-only", "membership-precedence",
+        "cross-outcome", "same-key-target", "mixed-edge-order", "bug-edge-order",
+        "reference-fields", "edge-limit"}
+        \cup EdgeKeyModes \cup ScopedIdentityModes)
+    /\ RecordInput
 RecordDuplicateInput(inputNodes) ==
     /\ rawNodes' = inputNodes
     /\ rawEdges' = IF mode = "duplicate-node-order" THEN <<ResolvedEdge>> ELSE <<ReplacementEdge>>
@@ -381,6 +468,7 @@ RecordDuplicateInput(inputNodes) ==
     /\ rawEvidence' = IF mode = "duplicate-node-order" THEN <<EvidenceRecords[1]>>
         ELSE <<EvidenceRecords[4]>>
     /\ coverage' = "complete"
+    /\ inputEdgeCount' = Len(rawEdges')
 ObserveDuplicate ==
     /\ phase = "unobserved"
     /\ mode \in {"failure", "duplicate-node-order"}
@@ -399,6 +487,7 @@ ObserveDuplicate ==
     /\ published' = FALSE
     /\ error' = NoError
     /\ membershipOK' = FALSE
+    /\ inputEdgeCount' = Len(rawEdges')
     /\ UNCHANGED <<attempt, previousNodes, previousEdges, previousEdgeEvidenceKeys, previousEvidence>>
 ObserveEmpty ==
     /\ mode = "edge"
@@ -423,6 +512,7 @@ ObserveEmpty ==
     /\ published' = FALSE
     /\ error' = NoError
     /\ membershipOK' = TRUE
+    /\ inputEdgeCount' = 0
     /\ UNCHANGED attempt
 ObserveUnavailable ==
     /\ mode \in {"failed", "unobserved"}
@@ -447,12 +537,14 @@ ObserveUnavailable ==
     /\ published' = FALSE
     /\ error' = UnavailableError(mode)
     /\ membershipOK' = FALSE
+    /\ inputEdgeCount' = 0
     /\ UNCHANGED attempt
 ValidateUniqueNodes ==
     /\ phase = "input"
+    /\ inputEdgeCount <= 4000
     /\ Cardinality(NodeIdentitySet(rawNodes)) = Len(rawNodes)
     /\ phase' = "validated"
-    /\ UNCHANGED <<attempt, rawNodes, candidateNodes, nodes, previousNodes, rawEdges, candidateEdges, edges, previousEdges, rawEdgeEvidenceKeys, candidateEdgeEvidenceKeys, edgeEvidenceKeys, previousEdgeEvidenceKeys, rawEvidence, evidence, previousEvidence, coverage, published, error, membershipOK>>
+    /\ UNCHANGED <<attempt, rawNodes, candidateNodes, nodes, previousNodes, rawEdges, candidateEdges, edges, previousEdges, rawEdgeEvidenceKeys, candidateEdgeEvidenceKeys, edgeEvidenceKeys, previousEdgeEvidenceKeys, rawEvidence, evidence, previousEvidence, coverage, published, error, membershipOK, inputEdgeCount>>
 RejectDuplicateRows(inputNodes) ==
     /\ Cardinality(NodeIdentitySet(inputNodes)) # Len(inputNodes)
     /\ phase' = "rejected"
@@ -469,7 +561,25 @@ RejectDuplicateRows(inputNodes) ==
 RejectDuplicate ==
     /\ phase = "input"
     /\ RejectDuplicateRows(rawNodes)
-    /\ UNCHANGED <<attempt, rawNodes, previousNodes, rawEdges, previousEdges, rawEdgeEvidenceKeys, previousEdgeEvidenceKeys, rawEvidence, previousEvidence, coverage>>
+    /\ UNCHANGED <<attempt, rawNodes, previousNodes, rawEdges, previousEdges, rawEdgeEvidenceKeys, previousEdgeEvidenceKeys, rawEvidence, previousEvidence, coverage, inputEdgeCount>>
+RejectEdgeLimit ==
+    /\ mode = "edge-limit"
+    /\ phase = "input"
+    /\ inputEdgeCount > 4000
+    /\ phase' = "rejected"
+    /\ candidateNodes' = <<>>
+    /\ nodes' = <<>>
+    /\ candidateEdges' = <<>>
+    /\ edges' = <<>>
+    /\ candidateEdgeEvidenceKeys' = <<>>
+    /\ edgeEvidenceKeys' = <<>>
+    /\ evidence' = <<>>
+    /\ published' = FALSE
+    /\ error' = EdgeLimitError
+    /\ membershipOK' = FALSE
+    /\ UNCHANGED <<attempt, rawNodes, previousNodes, rawEdges, previousEdges,
+        rawEdgeEvidenceKeys, previousEdgeEvidenceKeys, rawEvidence, previousEvidence,
+        coverage, inputEdgeCount>>
 RejectDuplicateEvidence ==
     /\ phase = "checked"
     /\ Cardinality(EvidenceIdentitySet(rawEvidence)) # Len(rawEvidence)
@@ -484,7 +594,7 @@ RejectDuplicateEvidence ==
     /\ published' = FALSE
     /\ error' = ErrorValue("duplicate-evidence", FirstAdjacentDuplicate(SortedEvidence(rawEvidence), EvidenceIdentity))
     /\ membershipOK' = FALSE
-    /\ UNCHANGED <<attempt, rawNodes, previousNodes, rawEdges, previousEdges, rawEdgeEvidenceKeys, previousEdgeEvidenceKeys, rawEvidence, previousEvidence, coverage>>
+    /\ UNCHANGED <<attempt, rawNodes, previousNodes, rawEdges, previousEdges, rawEdgeEvidenceKeys, previousEdgeEvidenceKeys, rawEvidence, previousEvidence, coverage, inputEdgeCount>>
 CanonicalizeNodes ==
     /\ phase = "validated"
     /\ phase' = "canonicalized"
@@ -493,7 +603,21 @@ CanonicalizeNodes ==
         ELSE SortedNodes(rawNodes)
     /\ UNCHANGED <<attempt, rawNodes, nodes, previousNodes, rawEdges, candidateEdges, edges, previousEdges,
         rawEdgeEvidenceKeys, candidateEdgeEvidenceKeys, edgeEvidenceKeys, previousEdgeEvidenceKeys,
-        rawEvidence, evidence, previousEvidence, coverage, published, error, membershipOK>>
+        rawEvidence, evidence, previousEvidence, coverage, published, error, membershipOK, inputEdgeCount>>
+EdgeRank(items, keys, index) ==
+    1 + Cardinality({i \in DOMAIN items :
+        \/ EdgeAfter(items[index], keys[index], items[i], keys[i])
+        \/ ~EdgeAfter(items[index], keys[index], items[i], keys[i])
+            /\ ~EdgeAfter(items[i], keys[i], items[index], keys[index])
+            /\ i < index})
+SortedEdges(items, keys) ==
+    [rank \in 1..Len(items) |->
+        LET index == CHOOSE i \in DOMAIN items : EdgeRank(items, keys, i) = rank
+        IN items[index]]
+SortedEdgeEvidenceKeys(items, keys) ==
+    [rank \in 1..Len(items) |->
+        LET index == CHOOSE i \in DOMAIN items : EdgeRank(items, keys, i) = rank
+        IN keys[index]]
 CheckMembership ==
     /\ phase = "canonicalized"
     /\ LET failure == MembershipError(candidateNodes, rawEdges)
@@ -506,7 +630,7 @@ CheckMembership ==
     /\ phase' = "checked"
     /\ UNCHANGED <<attempt, rawNodes, candidateNodes, nodes, previousNodes, rawEdges, edges, previousEdges,
         rawEdgeEvidenceKeys, edgeEvidenceKeys, previousEdgeEvidenceKeys, rawEvidence, evidence,
-        previousEvidence, coverage, published, error>>
+        previousEvidence, coverage, published, error, inputEdgeCount>>
 RejectMembership ==
     /\ phase = "canonicalized"
     /\ LET failure == MembershipError(candidateNodes, rawEdges)
@@ -523,7 +647,7 @@ RejectMembership ==
     /\ published' = FALSE
     /\ membershipOK' = FALSE
     /\ UNCHANGED <<attempt, rawNodes, previousNodes, rawEdges, previousEdges,
-        rawEdgeEvidenceKeys, previousEdgeEvidenceKeys, rawEvidence, previousEvidence, coverage>>
+        rawEdgeEvidenceKeys, previousEdgeEvidenceKeys, rawEvidence, previousEvidence, coverage, inputEdgeCount>>
 PublishValid ==
     /\ phase = "checked"
     /\ (membershipOK \/ mode \in {"bug-membership", "scope-id-collapse"})
@@ -537,19 +661,19 @@ PublishValid ==
     /\ error' = NoError
     /\ UNCHANGED <<attempt, rawNodes, candidateNodes, previousNodes, rawEdges, candidateEdges,
         previousEdges, rawEdgeEvidenceKeys, candidateEdgeEvidenceKeys, previousEdgeEvidenceKeys,
-        rawEvidence, previousEvidence, coverage, membershipOK>>
+        rawEvidence, previousEvidence, coverage, membershipOK, inputEdgeCount>>
 PublishEmpty ==
     /\ mode = "edge"
     /\ phase = "observed-empty"
     /\ phase' = "empty-published"
     /\ published' = TRUE
-    /\ UNCHANGED <<attempt, rawNodes, candidateNodes, nodes, previousNodes, rawEdges, candidateEdges, edges, previousEdges, rawEdgeEvidenceKeys, candidateEdgeEvidenceKeys, edgeEvidenceKeys, previousEdgeEvidenceKeys, rawEvidence, evidence, previousEvidence, coverage, error, membershipOK>>
+    /\ UNCHANGED <<attempt, rawNodes, candidateNodes, nodes, previousNodes, rawEdges, candidateEdges, edges, previousEdges, rawEdgeEvidenceKeys, candidateEdgeEvidenceKeys, edgeEvidenceKeys, previousEdgeEvidenceKeys, rawEvidence, evidence, previousEvidence, coverage, error, membershipOK, inputEdgeCount>>
 RejectUnavailable ==
     /\ mode \in {"failed", "unobserved"}
     /\ phase = "unavailable"
     /\ phase' = "rejected"
     /\ published' = FALSE
-    /\ UNCHANGED <<attempt, rawNodes, candidateNodes, nodes, previousNodes, rawEdges, candidateEdges, edges, previousEdges, rawEdgeEvidenceKeys, candidateEdgeEvidenceKeys, edgeEvidenceKeys, previousEdgeEvidenceKeys, rawEvidence, evidence, previousEvidence, coverage, error, membershipOK>>
+    /\ UNCHANGED <<attempt, rawNodes, candidateNodes, nodes, previousNodes, rawEdges, candidateEdges, edges, previousEdges, rawEdgeEvidenceKeys, candidateEdgeEvidenceKeys, edgeEvidenceKeys, previousEdgeEvidenceKeys, rawEvidence, evidence, previousEvidence, coverage, error, membershipOK, inputEdgeCount>>
 RememberPublication ==
     /\ previousNodes' = nodes
     /\ previousEdges' = edges
@@ -568,12 +692,16 @@ BeginReload ==
     /\ \/ /\ mode = "replacement"
           /\ phase = "published"
           /\ attempt \in {"initial", "replay"}
+       \/ /\ mode = "replacement"
+          /\ phase = "rejected"
+          /\ attempt = "failure-replacement"
        \/ /\ mode = "duplicate-evidence"
           /\ phase = "rejected"
           /\ attempt = "initial"
     /\ phase' = "unobserved"
     /\ attempt' = IF mode = "duplicate-evidence" THEN "precedence"
-                  ELSE IF attempt = "initial" THEN "replay" ELSE "repeat"
+                  ELSE IF attempt = "initial" THEN "replay"
+                  ELSE IF attempt = "replay" THEN "repeat" ELSE "recovery"
     /\ rawNodes' = <<>>
     /\ candidateNodes' = <<>>
     /\ nodes' = <<>>
@@ -585,19 +713,25 @@ BeginReload ==
     /\ rawEdgeEvidenceKeys' = <<>>
     /\ rawEvidence' = <<>>
     /\ evidence' = <<>>
+    /\ inputEdgeCount' = 0
     /\ coverage' = "unobserved"
     /\ published' = FALSE
     /\ error' = NoError
     /\ membershipOK' = FALSE
-    /\ RememberPublication
+    /\ previousNodes' = IF phase = "rejected" THEN previousNodes ELSE nodes
+    /\ previousEdges' = IF phase = "rejected" THEN previousEdges ELSE edges
+    /\ previousEdgeEvidenceKeys' = IF phase = "rejected"
+        THEN previousEdgeEvidenceKeys ELSE edgeEvidenceKeys
+    /\ previousEvidence' = IF phase = "rejected" THEN previousEvidence ELSE evidence
 Terminal ==
     /\ phase \in {"published", "empty-published", "rejected"}
-    /\ (mode # "replacement" \/ phase = "rejected")
+    /\ (mode # "replacement" \/ phase = "rejected" \/ attempt = "recovery")
     /\ (mode # "duplicate-evidence" \/ attempt = "precedence")
     /\ UNCHANGED vars
 Next ==
     \/ ObserveInput
     \/ ObserveDuplicate
+    \/ RejectEdgeLimit
     \/ ObserveEmpty
     \/ ObserveUnavailable
     \/ ValidateUniqueNodes
@@ -616,26 +750,21 @@ Spec == Init /\ [][Next]_vars
 BoundedSeq(items, itemDomain) == \E size \in 0..2 : items \in [1..size -> itemDomain]
 BoundedEdgeSeq(items, itemDomain) ==
     \E size \in 0..(IF mode = "mixed-edge-order" THEN 5
-        ELSE IF mode = "cross-outcome" THEN 3 ELSE 2) :
+        ELSE IF mode = "cross-outcome" THEN 3
+        ELSE IF mode = "reference-fields" THEN 6
+        ELSE IF mode = "edge-limit" THEN 4001 ELSE 2) :
         items \in [1..size -> itemDomain]
-EdgeRank(items, keys, index) ==
-    1 + Cardinality({i \in DOMAIN items :
-        \/ EdgeAfter(items[index], keys[index], items[i], keys[i])
-        \/ ~EdgeAfter(items[index], keys[index], items[i], keys[i])
-            /\ ~EdgeAfter(items[i], keys[i], items[index], keys[index])
-            /\ i < index})
-SortedEdges(items, keys) ==
-    [rank \in 1..Len(items) |->
-        LET index == CHOOSE i \in DOMAIN items : EdgeRank(items, keys, i) = rank
-        IN items[index]]
-SortedEdgeEvidenceKeys(items, keys) ==
-    [rank \in 1..Len(items) |->
-        LET index == CHOOSE i \in DOMAIN items : EdgeRank(items, keys, i) = rank
-        IN keys[index]]
+EmptyOutput == nodes = <<>> /\ edges = <<>> /\ edgeEvidenceKeys = <<>> /\ evidence = <<>>
 TypeOK ==
     /\ phase \in {"unobserved", "input", "validated", "canonicalized", "checked", "published",
         "rejected", "observed-empty", "empty-published", "unavailable"}
-    /\ attempt \in {"initial", "replay", "repeat", "failure-replacement", "precedence"}
+    /\ inputEdgeCount \in 0..4001
+    /\ inputEdgeCount = Len(rawEdges)
+    /\ (mode = "edge-limit" /\ phase \in {"input", "rejected"} => inputEdgeCount = 4001)
+    /\ attempt \in {"initial", "replay", "repeat", "failure-replacement", "recovery", "precedence"}
+    /\ inputEdgeCount \in 0..4001
+    /\ inputEdgeCount = Len(rawEdges)
+    /\ (mode = "edge-limit" /\ phase \in {"input", "rejected"} => inputEdgeCount = 4001)
     /\ Len(rawNodes) <= (IF mode = "duplicate-node-order" THEN 4
         ELSE IF mode = "mixed-edge-order" THEN 4
         ELSE IF mode \in {"same-key-target", "bug-edge-order"} THEN 3 ELSE 2)
@@ -677,9 +806,67 @@ CanonicalOrder == published =>
     /\ ~PairOutOfOrder(evidence, EvidenceAfter)
     /\ SeqToSet(nodes) = SeqToSet(rawNodes)
     /\ Len(nodes) = Len(rawNodes)
+ReferenceValuePrecedesEvidenceWitness == mode = "reference-fields" /\ phase = "published" =>
+    /\ ReferenceValueLowEdge.reference_value = "reference-a"
+    /\ ReferenceValueHighEdge.reference_value = "reference-z"
+    /\ ReferenceValueLowEdge.candidate_kinds = ReferenceValueHighEdge.candidate_kinds
+    /\ ReferenceValueLowEdge.components = ReferenceValueHighEdge.components
+    /\ rawEdges = ReferenceFieldEdges
+    /\ rawEdgeEvidenceKeys[1] = InferredObservationKey
+    /\ rawEdgeEvidenceKeys[2] = DirectObservationKey
+    /\ edges[1] = ReferenceValueLowEdge
+    /\ edges[6] = ReferenceValueHighEdge
+    /\ edgeEvidenceKeys[1] = DirectObservationKey
+    /\ edgeEvidenceKeys[6] = InferredObservationKey
+ReferenceCandidateKindsPrecedeEvidenceWitness == mode = "reference-fields" /\ phase = "published" =>
+    /\ ReferenceCandidateLowEdge.candidate_kinds = <<"kind-a">>
+    /\ ReferenceCandidateHighEdge.candidate_kinds = <<"kind-z">>
+    /\ ReferenceCandidateLowEdge.reference_value = ReferenceCandidateHighEdge.reference_value
+    /\ ReferenceCandidateLowEdge.components = ReferenceCandidateHighEdge.components
+    /\ rawEdges = ReferenceFieldEdges
+    /\ rawEdgeEvidenceKeys[3] = InferredObservationKey
+    /\ rawEdgeEvidenceKeys[4] = DirectObservationKey
+    /\ edges[4] = ReferenceCandidateLowEdge
+    /\ edges[5] = ReferenceCandidateHighEdge
+    /\ edgeEvidenceKeys[4] = DirectObservationKey
+    /\ edgeEvidenceKeys[5] = InferredObservationKey
+ReferenceComponentsBreakEqualKeyTiesWitness == mode = "reference-fields" /\ phase = "published" =>
+    /\ ReferenceComponentLowEdge.components # ReferenceComponentHighEdge.components
+    /\ ReferenceComponentLowEdge.reference_value = ReferenceComponentHighEdge.reference_value
+    /\ ReferenceComponentLowEdge.candidate_kinds = ReferenceComponentHighEdge.candidate_kinds
+    /\ rawEdges = ReferenceFieldEdges
+    /\ rawEdgeEvidenceKeys[5] = rawEdgeEvidenceKeys[6]
+    /\ edges[2] = ReferenceComponentLowEdge
+    /\ edges[3] = ReferenceComponentHighEdge
+    /\ edgeEvidenceKeys[2] = edgeEvidenceKeys[3]
+NotReachedReferenceValueWitness == ~(mode = "reference-fields" /\ phase = "published" /\
+    ReferenceValuePrecedesEvidenceWitness)
+NotReachedReferenceCandidateKindsWitness == ~(mode = "reference-fields" /\ phase = "published" /\
+    ReferenceCandidateKindsPrecedeEvidenceWitness)
+NotReachedReferenceComponentsWitness == ~(mode = "reference-fields" /\ phase = "published" /\
+    ReferenceComponentsBreakEqualKeyTiesWitness)
 CanonicalEdgeOrdering == published =>
     \A i \in 2..Len(edges) : ~EdgeAfter(edges[i - 1], edgeEvidenceKeys[i - 1],
         edges[i], edgeEvidenceKeys[i])
+OversizedEdgeInputObserved == mode = "edge-limit" /\ phase \in {"input", "rejected"} =>
+    /\ inputEdgeCount = 4001
+    /\ 4001 = 4000 + 1
+    /\ coverage = "complete"
+    /\ rawEdges = OversizedInputEdges
+    /\ rawEdgeEvidenceKeys = OversizedInputKeys
+OversizedEdgeInputRejected == mode = "edge-limit" /\ phase = "rejected" =>
+    /\ inputEdgeCount = 4001
+    /\ 4001 > 4000
+    /\ error = EdgeLimitError
+    /\ error.kind = "edge-limit-exceeded"
+    /\ error.payload = <<4001, 4000>>
+    /\ EmptyOutput
+    /\ ~published
+    /\ coverage = "complete"
+    /\ rawEdges = OversizedInputEdges
+    /\ rawEdgeEvidenceKeys = OversizedInputKeys
+NotReachedEdgeLimitRejection == ~(mode = "edge-limit" /\ phase = "rejected" /\
+    inputEdgeCount = 4001 /\ error = EdgeLimitError /\ EmptyOutput /\ ~published)
 EdgeTargetPathPrimaryOrder == published =>
     \A i \in 2..Len(edges) :
         (edges[i - 1].source_identity = edges[i].source_identity
@@ -745,6 +932,18 @@ EdgeMultisetPreserved == published =>
             ProjectedOutcomeIdentity(edges[j]) = identity /\ edgeEvidenceKeys[j] = rawEdgeEvidenceKeys[i]}) =
             Cardinality({j \in DOMAIN rawEdges :
                 ProjectedOutcomeIdentity(rawEdges[j]) = identity /\ rawEdgeEvidenceKeys[j] = rawEdgeEvidenceKeys[i]})
+ReferenceFieldOrdering == mode = "reference-fields" /\ phase = "published" =>
+    /\ published
+    /\ rawEdges = ReferenceFieldEdges
+    /\ rawEdgeEvidenceKeys = ReferenceFieldEdgeEvidenceKeys
+    /\ edges = ReferenceFieldEdgesSorted
+    /\ edgeEvidenceKeys = ReferenceFieldEvidenceKeysSorted
+    /\ EdgeMultisetPreserved
+    /\ ReferenceValuePrecedesEvidenceWitness
+    /\ ReferenceCandidateKindsPrecedeEvidenceWitness
+    /\ ReferenceComponentsBreakEqualKeyTiesWitness
+NotReachedReferenceFieldOrdering == ~(mode = "reference-fields" /\ phase = "published" /\
+    ReferenceFieldOrdering)
 SourceMembership == published =>
     \A edge \in SeqToSet(edges) : edge.source_identity \in NodeIdentitySet(nodes)
 ResolvedTargetMembership == published => \A edge \in SeqToSet(edges) :
@@ -752,14 +951,15 @@ ResolvedTargetMembership == published => \A edge \in SeqToSet(edges) :
 EdgeEndpointIdentitiesPreserved == published => \A edge \in SeqToSet(edges) :
     /\ edge.source_identity \in EndpointIdentities
     /\ edge.resolution.target \in EndpointIdentities
-AmbiguousCandidatesBelongToGraph == published => \A edge \in SeqToSet(edges) :
+AmbiguousCandidatesWellFormed == published => \A edge \in SeqToSet(edges) :
     edge.resolution.status = "ambiguous" =>
         /\ Len(edge.resolution.candidates) > 1
         /\ Cardinality(SeqToSet(edge.resolution.candidates)) = Len(edge.resolution.candidates)
+        /\ SeqToSet(edge.resolution.candidates) \subseteq EndpointIdentities
         /\ \A i \in 2..Len(edge.resolution.candidates) :
             PositionOf(NodeIdentityOrder, edge.resolution.candidates[i - 1]) <
                 PositionOf(NodeIdentityOrder, edge.resolution.candidates[i])
-        /\ SeqToSet(edge.resolution.candidates) \subseteq NodeIdentitySet(nodes)
+AmbiguousCandidatesBelongToGraph == AmbiguousCandidatesWellFormed
 ScopedIdentityCasePreserved == mode \in ScopedIdentityModes /\ phase = "published" =>
     /\ published
     /\ coverage = "complete"
@@ -819,7 +1019,6 @@ PublishedTypedEndpointWitness == published => \A edge \in SeqToSet(edges) :
         /\ edge.source_identity \in {NodeIdentity("r2"), NodeIdentity("r3")}
         /\ edge.resolution.status = "unresolved"
         /\ edge.resolution.target = UnresolvedTarget)
-EmptyOutput == nodes = <<>> /\ edges = <<>> /\ edgeEvidenceKeys = <<>> /\ evidence = <<>>
 AtomicPublication == published =>
     /\ phase \in {"published", "empty-published"}
     /\ error = NoError
@@ -943,6 +1142,12 @@ PreviousReplacementOutput ==
     /\ previousEdges = <<ReplacementEdge>>
     /\ previousEdgeEvidenceKeys = <<ReplacementObservationKey>>
     /\ previousEvidence = <<EvidenceRecords[4]>>
+ReplacementRecoveryStable == mode = "replacement" /\ attempt = "recovery" /\ phase = "published" =>
+    /\ published
+    /\ coverage = "complete"
+    /\ error = NoError
+    /\ CanonicalOutput
+    /\ PreviousReplacementOutput
 ReplaySuccessStable == mode = "replacement" /\ attempt = "replay" /\ phase = "published" =>
     /\ published /\ coverage = "complete"
     /\ CanonicalOutput
@@ -982,6 +1187,54 @@ DuplicateEdgeOutput ==
     /\ evidence = CanonicalEvidence
 DuplicateEdgeOccurrencesPreserved == mode = "duplicate-edge" /\ phase = "published" =>
     published /\ DuplicateEdgeOutput
+ReferenceFieldInput ==
+    /\ mode = "reference-fields"
+    /\ rawEdges = ReferenceFieldEdges
+    /\ rawEdgeEvidenceKeys = ReferenceFieldEdgeEvidenceKeys
+    /\ ReferenceValueHighEdge.reference_identity = ReferenceValueLowEdge.reference_identity
+    /\ ReferenceCandidateHighEdge.reference_identity = ReferenceCandidateLowEdge.reference_identity
+    /\ ReferenceComponentHighEdge.reference_identity = ReferenceComponentLowEdge.reference_identity
+    /\ ReferenceValueHighEdge.reference_value # ReferenceValueLowEdge.reference_value
+    /\ ReferenceCandidateHighEdge.reference_value = ReferenceCandidateLowEdge.reference_value
+    /\ ReferenceComponentHighEdge.reference_value = ReferenceComponentLowEdge.reference_value
+    /\ ReferenceCandidateHighEdge.candidate_kinds # ReferenceCandidateLowEdge.candidate_kinds
+    /\ ReferenceComponentHighEdge.candidate_kinds = ReferenceComponentLowEdge.candidate_kinds
+    /\ ReferenceComponentHighEdge.components # ReferenceComponentLowEdge.components
+    /\ ReferenceValueLowEdge.reference_value = "reference-a"
+    /\ ReferenceValueHighEdge.reference_value = "reference-z"
+    /\ ReferenceValueLowEdge.candidate_kinds = ReferenceValueHighEdge.candidate_kinds
+    /\ ReferenceValueLowEdge.components = ReferenceValueHighEdge.components
+    /\ ReferenceCandidateLowEdge.reference_value = ReferenceCandidateHighEdge.reference_value
+    /\ ReferenceCandidateLowEdge.components = ReferenceCandidateHighEdge.components
+    /\ ReferenceComponentLowEdge.reference_value = ReferenceComponentHighEdge.reference_value
+    /\ ReferenceComponentLowEdge.candidate_kinds = ReferenceComponentHighEdge.candidate_kinds
+ReferenceValuePrecedesEvidenceInput ==
+    /\ ReferenceValueHighEdge.reference_value = "reference-z"
+    /\ ReferenceValueLowEdge.reference_value = "reference-a"
+    /\ ReferenceValueHighEdge.candidate_kinds = ReferenceValueLowEdge.candidate_kinds
+    /\ ReferenceValueHighEdge.components = ReferenceValueLowEdge.components
+    /\ ReferenceValueHighEdge.resolution = ReferenceValueLowEdge.resolution
+    /\ ReferenceFieldEdgeEvidenceKeys[1] = InferredObservationKey
+    /\ ReferenceFieldEdgeEvidenceKeys[2] = DirectObservationKey
+    /\ PositionOf(TargetReferenceValueOrder, ReferenceValueLowEdge.reference_value) <
+        PositionOf(TargetReferenceValueOrder, ReferenceValueHighEdge.reference_value)
+    /\ PositionOf(OpaqueObservationKeys, ReferenceFieldEdgeEvidenceKeys[1]) >
+        PositionOf(OpaqueObservationKeys, ReferenceFieldEdgeEvidenceKeys[2])
+ReferenceCandidateKindsInput ==
+    /\ ReferenceCandidateLowEdge.candidate_kinds = <<"kind-a">>
+    /\ ReferenceCandidateHighEdge.candidate_kinds = <<"kind-z">>
+    /\ ReferenceCandidateLowEdge.reference_value = ReferenceCandidateHighEdge.reference_value
+    /\ ReferenceCandidateLowEdge.components = ReferenceCandidateHighEdge.components
+    /\ ReferenceCandidateLowEdge.resolution = ReferenceCandidateHighEdge.resolution
+    /\ ReferenceFieldEdgeEvidenceKeys[3] = InferredObservationKey
+    /\ ReferenceFieldEdgeEvidenceKeys[4] = DirectObservationKey
+    /\ PositionOf(CandidateKindOrder, "kind-a") < PositionOf(CandidateKindOrder, "kind-z")
+    /\ PositionOf(OpaqueObservationKeys, ReferenceFieldEdgeEvidenceKeys[3]) >
+        PositionOf(OpaqueObservationKeys, ReferenceFieldEdgeEvidenceKeys[4])
+ReferenceComponentsInput ==
+    /\ ReferenceComponentLowEdge.components = <<<<0, <<1>>, "component-a">>>>
+    /\ ReferenceComponentHighEdge.components = <<<<0, <<1>>, "component-z">>>>
+    /\ ReferenceFieldEdgeEvidenceKeys[5] = ReferenceFieldEdgeEvidenceKeys[6]
 EdgeKeyInput ==
     /\ rawEdges = <<ReplacementEdge, ReplacementEdge>>
 TargetPathOrderingInput ==
@@ -1040,6 +1293,12 @@ SameReferenceAcrossOutcomesOutput ==
     /\ nodes = CanonicalNodes
     /\ edges = CrossOutcomeEdges
     /\ edgeEvidenceKeys = CrossOutcomeEdgeEvidenceKeys
+    /\ edges[1].resolution.status = "ambiguous"
+    /\ edges[2].resolution.status = "unresolved"
+    /\ edges[3].resolution.status = "resolved"
+    /\ edgeEvidenceKeys[1] = DirectObservationKey
+    /\ edgeEvidenceKeys[2] = DirectObservationKey
+    /\ edgeEvidenceKeys[3] = InferredObservationKey
     /\ evidence = CanonicalEvidence
     /\ Cardinality({i \in DOMAIN edges :
         ReferenceIdentity(edges[i]) = ReferenceIdentity(CrossOutcomeResolvedEdge)}) = 3
@@ -1049,14 +1308,55 @@ SameReferenceAcrossOutcomesPreserved == mode = "cross-outcome" /\ phase = "publi
     /\ EdgeProjectionMultiplicityPreserved
     /\ EdgeSourceMultiplicityPreserved
     /\ EdgeSourceReferenceMultiplicityPreserved
+CrossOutcomeInputCapturePreserved == mode = "cross-outcome" /\ phase # "unobserved" =>
+    /\ rawNodes = <<"r2", "r1">>
+    /\ rawEdges = <<CrossOutcomeResolvedEdge, CrossOutcomeAmbiguousEdge, CrossOutcomeUnresolvedEdge>>
+    /\ rawEdgeEvidenceKeys = <<InferredObservationKey, DirectObservationKey, DirectObservationKey>>
+    /\ rawEvidence = <<EvidenceRecords[2], EvidenceRecords[1]>>
+    /\ coverage = "complete"
+    /\ inputEdgeCount = 3
+AmbiguousCandidateOutsideGraphPreserved == mode = "cross-outcome" /\ phase = "published" =>
+    /\ edges[1].resolution.candidates = <<NodeIdentity("r3"), UnresolvedTarget>>
+    /\ SeqToSet(edges[1].resolution.candidates) \cap NodeIdentitySet(nodes) = {}
 AmbiguousOutcomePreserved == mode = "cross-outcome" /\ phase = "published" =>
     /\ SameReferenceAcrossOutcomesOutput
     /\ Cardinality({i \in DOMAIN edges : edges[i] = CrossOutcomeAmbiguousEdge}) = 1
-    /\ edges[2] = CrossOutcomeAmbiguousEdge
-    /\ edges[2].resolution.target = NodeIdentity("r2")
-    /\ edges[2].resolution.candidates = <<NodeIdentity("r1"), NodeIdentity("r2")>>
-    /\ edges[2].verification_status = "unverified-claim"
-    /\ SeqToSet(edges[2].resolution.candidates) \subseteq NodeIdentitySet(nodes)
+    /\ edges[1] = CrossOutcomeAmbiguousEdge
+    /\ edges[1].resolution.target = NodeIdentity("r2")
+    /\ edges[1].resolution.candidates = <<NodeIdentity("r3"), UnresolvedTarget>>
+    /\ edges[1].verification_status = "unverified-claim"
+    /\ NodeIdentity("r3") \in SeqToSet(edges[1].resolution.candidates)
+    /\ NodeIdentity("r3") \notin NodeIdentitySet(nodes)
+CrossOutcomeEvidenceKeyBeforeResolution == published =>
+    \A i \in 2..Len(edges) :
+        ( /\ edges[i - 1].source_identity = edges[i].source_identity
+          /\ edges[i - 1].relation = edges[i].relation
+          /\ edges[i - 1].provenance = edges[i].provenance
+          /\ EdgeTargetOrderFields(edges[i - 1]) = EdgeTargetOrderFields(edges[i])
+          /\ edges[i - 1].reference_identity = edges[i].reference_identity
+          /\ edgeEvidenceKeys[i - 1] # edgeEvidenceKeys[i]
+        ) => PositionOf(OpaqueObservationKeys, edgeEvidenceKeys[i - 1]) <
+            PositionOf(OpaqueObservationKeys, edgeEvidenceKeys[i])
+CrossOutcomeEvidenceKeyPrecedenceOutput ==
+    /\ phase = "published" /\ published
+    /\ rawEdges = <<CrossOutcomeResolvedEdge, CrossOutcomeAmbiguousEdge, CrossOutcomeUnresolvedEdge>>
+    /\ rawEdgeEvidenceKeys = <<InferredObservationKey, DirectObservationKey, DirectObservationKey>>
+    /\ ReferenceIdentity(edges[1]) = ReferenceIdentity(edges[2])
+    /\ ReferenceIdentity(edges[2]) = ReferenceIdentity(edges[3])
+    /\ EdgeTargetOrderFields(edges[1]) = EdgeTargetOrderFields(edges[2])
+    /\ EdgeTargetOrderFields(edges[2]) = EdgeTargetOrderFields(edges[3])
+    /\ edges[1].resolution.status = "ambiguous"
+    /\ edges[2].resolution.status = "unresolved"
+    /\ edges[3].resolution.status = "resolved"
+    /\ edgeEvidenceKeys[1] = DirectObservationKey
+    /\ edgeEvidenceKeys[2] = DirectObservationKey
+    /\ edgeEvidenceKeys[3] = InferredObservationKey
+    /\ PositionOf(ResolutionStatusOrder, edges[1].resolution.status) >
+        PositionOf(ResolutionStatusOrder, edges[3].resolution.status)
+    /\ PositionOf(OpaqueObservationKeys, edgeEvidenceKeys[1]) <
+        PositionOf(OpaqueObservationKeys, edgeEvidenceKeys[3])
+CrossOutcomeEvidenceKeyPrecedencePreserved ==
+    mode = "cross-outcome" /\ phase = "published" => CrossOutcomeEvidenceKeyPrecedenceOutput
 MixedEdgeOrderingOutput ==
     /\ phase = "published" /\ published /\ coverage = "complete"
     /\ rawNodes = <<ScopedNodeRecordTwo, "r3", "r1", ScopedNodeRecordOne>>
@@ -1142,6 +1442,8 @@ NotReachedSameReferenceAcrossOutcomes == ~(mode = "cross-outcome" /\
 NotReachedAmbiguousOutcome == ~(mode = "cross-outcome" /\
     phase = "published" /\
     AmbiguousOutcomePreserved)
+NotReachedCrossOutcomeEvidenceKeyPrecedence == ~(mode = "cross-outcome" /\
+    CrossOutcomeEvidenceKeyPrecedenceOutput)
 NotReachedSameKeyDifferentResolvedTarget == ~(mode = "same-key-target" /\
     rawEdges = <<SameKeyTargetThreeEdge, SameKeyTargetTwoEdge>> /\
     rawEdgeEvidenceKeys = <<DirectObservationKey, DirectObservationKey>> /\
@@ -1170,4 +1472,7 @@ ReplacementRejectionFor(inputNodes) ==
     /\ ReplacementRejection
 NotReachedReplacement == ~ReplacementRejectionFor(DuplicateNodes)
 NotReachedNonR1Replacement == ~ReplacementRejectionFor(NonR1DuplicateNodes)
+NotReachedReplacementRecovery ==
+    ~(mode = "replacement" /\ attempt = "recovery" /\ phase = "published" /\
+        published /\ CanonicalOutput /\ PreviousReplacementOutput)
 ====
