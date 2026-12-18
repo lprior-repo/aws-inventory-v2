@@ -72,6 +72,14 @@ pub(crate) fn field_matches(selected: bool, known: bool, equal: bool) -> bool {
     !selected || !known || equal
 }
 
+#[cfg(inventory_verus)]
+verus! {
+    pub proof fn unknown_selected_field_is_compatible()
+        ensures field_matches_spec(true, false, false)
+    {
+        assert(!false);
+    }
+}
 
 #[cfg_attr(flux, flux::sig(fn(
     account_compatible: bool,

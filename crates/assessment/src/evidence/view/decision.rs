@@ -1,32 +1,7 @@
 #[cfg(inventory_verus)]
 use vstd::prelude::*;
 
-#[cfg_attr(inventory_verus, verus_verify)]
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-#[cfg_attr(flux, flux::reflect)]
-pub enum SectionStatus {
-    Unknown,
-    Complete,
-    Partial,
-    Unavailable,
-}
-
-#[cfg(inventory_verus)]
-verus! {
-    pub open spec fn section_is_complete(status: SectionStatus) -> bool {
-        match status {
-            SectionStatus::Complete => true,
-            _ => false,
-        }
-    }
-
-    pub open spec fn section_is_unavailable(status: SectionStatus) -> bool {
-        match status {
-            SectionStatus::Unavailable => true,
-            _ => false,
-        }
-    }
-}
+pub use crate::evidence::status::SectionStatus;
 
 #[cfg_attr(inventory_verus, verus_verify)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

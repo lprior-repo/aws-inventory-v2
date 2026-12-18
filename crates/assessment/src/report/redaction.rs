@@ -45,7 +45,7 @@ const ALLOWED_FIELDS: &[&str] = &[
     "observed_at_ms", "source_links", "explanations", "complete_scopes", "default_resources",
     "eligible_resources", "expected_scopes", "partial_scopes", "resources", "scopes",
     "unavailable_scopes", "unknown_resources", "unknown_scopes", "state", "eligible",
-    "observed", "expected", "resource", "eligibility", "scope", "outcome", "rank",
+    "observed", "expected", "resource", "eligibility", "scope", "outcome", "explanation", "rank",
     "rule_id", "rule_version", "subject_key", "stable_id", "evidence_reference", "period", "envelope", "provenance",
     "evidence_source", "report_local_id", "reason", "next_action", "confidence_permille", "amount_basis",
     "usd_micros", "account", "region", "kind", "service", "operation", "parent", "source",

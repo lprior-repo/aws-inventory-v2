@@ -17,6 +17,7 @@ pub mod evidence {
     pub mod estate;
     pub mod fact;
     pub mod meter;
+    pub mod status;
     pub mod view;
 }
 pub mod finance {
@@ -139,7 +140,10 @@ pub mod report {
     pub mod filter_controls;
     pub mod json;
     pub mod parquet;
+    pub mod pdf;
     pub mod redaction;
+    pub mod compose;
+    pub mod filter;
     pub mod sections;
     pub mod share_manifest;
     pub mod template;

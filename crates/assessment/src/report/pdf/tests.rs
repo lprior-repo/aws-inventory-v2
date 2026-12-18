@@ -1,0 +1,72 @@
+use super::encode::{encode_document, page_content, paginate};
+use super::{MAX_PDF_BYTES, PdfError, PdfLimits, pdf_text, publish_pdf};
+
+#[test]
+fn pdf_escapes_pdf_literal_delimiters() {
+    let lines = ["Quarter (final)\\analysis".to_owned()];
+    let content = page_content(&lines);
+    let content = content.as_ref().ok();
+    let literal = b"(Quarter \\(final\\)\\\\analysis) Tj";
+    assert!(content
+        .as_deref()
+        .is_some_and(|value| value.windows(literal.len()).any(|part| part == literal)));
+}
+
+#[test]
+fn pdf_text_marks_control_and_non_ascii_characters_explicitly() {
+    assert_eq!(
+        pdf_text("private\ncontact", "field").as_deref(),
+        Ok("private\\u{000A}contact")
+    );
+    assert_eq!(pdf_text("東京", "field").as_deref(), Ok("\\u{6771}\\u{4EAC}"));
+}
+
+#[test]
+fn pdf_pages_and_encoded_bytes_fail_closed_at_their_limits() {
+    let lines = (0..49).map(|index| format!("line {index}")).collect::<Vec<_>>();
+    let pages = paginate(&lines).ok();
+    assert!(pages.as_ref().is_some_and(|pages| pages.len() == 2));
+    if let Some(pages) = pages {
+        assert_eq!(encode_document(&pages, 1024), Err(PdfError::TooManyBytes));
+    }
+    assert!(PdfLimits::new(MAX_PDF_BYTES + 1, 64, 128).is_err());
+    assert_eq!(PdfLimits::new(1024, 64, 128).ok().map(|_| ()), Some(()));
+}
+
+#[test]
+fn publisher_rejects_clipped_writer_shaped_streams_without_publishing() -> Result<(), Box<dyn std::error::Error>> {
+    let directory = tempfile::tempdir()?;
+    let too_many_lines = (0..49).map(|index| format!("line {index}")).collect::<Vec<_>>();
+    let one_page = [too_many_lines.as_slice()];
+    let clipped_vertical = encode_document(&one_page, MAX_PDF_BYTES)?;
+    assert!(matches!(
+        publish_pdf(directory.path(), "too-many-lines.pdf", &clipped_vertical),
+        Err(super::PdfPublicationError::Pdf(PdfError::InvalidDocument))
+    ));
+    assert!(!directory.path().join("too-many-lines.pdf").exists());
+
+    let too_wide = ["W".repeat(60)];
+    let one_page = [too_wide.as_slice()];
+    let clipped_horizontal = encode_document(&one_page, MAX_PDF_BYTES)?;
+    assert!(matches!(
+        publish_pdf(directory.path(), "too-wide-line.pdf", &clipped_horizontal),
+        Err(super::PdfPublicationError::Pdf(PdfError::InvalidDocument))
+    ));
+    assert!(!directory.path().join("too-wide-line.pdf").exists());
+    Ok(())
+}
+
+#[test]
+fn pdf_page_stream_is_one_based_searchable_pdf_with_balanced_text_operators() {
+    let lines = ["Coverage status: PARTIAL".to_owned()];
+    let pages = [lines.as_slice()];
+    let output = encode_document(&pages, MAX_PDF_BYTES);
+    let output = output.as_ref().ok();
+    assert!(output.is_some_and(|bytes| {
+        bytes.starts_with(b"%PDF-1.4")
+            && bytes.ends_with(b"%%EOF\n")
+            && bytes.windows(24).any(|part| part == b"Coverage status: PARTIAL")
+            && bytes.windows(16).any(|part| part == b"/Count 1 /Kids [")
+            && bytes.windows(3).any(|part| part == b"ET\n")
+    }));
+}

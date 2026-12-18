@@ -24,6 +24,14 @@ assessment_ais09/AssessmentAis09.happy.expect-violation.cfg	12	Invariant NotReac
 assessment_air01/TemplateParse.edge.expect-violation.cfg	12	Invariant NotReachedEdge is violated.
 assessment_air01/TemplateParse.failure.expect-violation.cfg	12	Invariant NotReachedFailure is violated.
 assessment_air01/TemplateParse.happy.expect-violation.cfg	12	Invariant NotReachedHappy is violated.
+assessment_air16/AssessmentAir16.edge.expect-violation.cfg	12	Invariant NotReachedBoundary is violated.
+assessment_air16/AssessmentAir16.failure.expect-violation.cfg	12	Invariant NotReachedRejectedEvidenceStatus is violated.
+assessment_air16/AssessmentAir16.happy.expect-violation.cfg	12	Invariant NotReachedComplete is violated.
+assessment_air16/AssessmentAir16.page-limit.expect-violation.cfg	12	Invariant NotReachedPageLimitReject is violated.
+assessment_air16/AssessmentAir16.recovery.expect-violation.cfg	12	Invariant NotReachedFailureRecovery is violated.
+assessment_air16/AssessmentAir16.page-limit-recovery.expect-violation.cfg	12	Invariant NotReachedPageLimitRecovery is violated.
+assessment_air16/AssessmentAir16.status-partial.expect-violation.cfg	12	Invariant NotReachedPartialStatus is violated.
+assessment_air16/AssessmentAir16.status-unavailable.expect-violation.cfg	12	Invariant NotReachedUnavailableStatus is violated.
 assessment_air02/AssessmentAir02.edge.expect-violation.cfg	12	Invariant NotReachedEdge is violated.
 assessment_air02/AssessmentAir02.failure.expect-violation.cfg	12	Invariant NotReachedFailure is violated.
 assessment_air02/AssessmentAir02.happy.expect-violation.cfg	12	Invariant NotReachedHappy is violated.
