@@ -146,6 +146,7 @@ fn verified_outcome<'a>(
 fn ambiguous_outcome<'a>(
     source: Endpoint<'a>,
     candidates: [Endpoint<'a>; 2],
+    candidate_kind: &'a str,
 ) -> Result<ReferenceOutcome<'a>, Box<dyn Error>> {
     let target_ref = Reference::new(
         source.account(),
@@ -154,7 +155,7 @@ fn ambiguous_outcome<'a>(
         RelationTargetMode::SelectedFields,
         &[42],
         "shared-target",
-        &[TARGET_KIND],
+        &[candidate_kind],
     )?;
     let observations = [
         reference_records::observation_for_endpoint(source, &target_ref)?,
@@ -725,12 +726,124 @@ fn no_relationships_clear_only_for_a_native_complete_target_scope() -> TestResul
 }
 
 #[test]
-fn matching_ambiguous_relationship_is_never_reported_as_absence() -> TestResult {
+fn explicit_ambiguity_precedes_unrelated_unverified_reference_state() -> TestResult {
+    let notice = notice("vol-1")?;
+    let source = endpoint(SOURCE_ACCOUNT, REGION, SOURCE_KIND, "i-source")?;
+    let selected = endpoint(SOURCE_ACCOUNT, REGION, TARGET_KIND, "vol-1")?;
+    let candidate = endpoint(SOURCE_ACCOUNT, REGION, TARGET_KIND, "vol-2")?;
+    let unrelated_target = endpoint(SOURCE_ACCOUNT, REGION, TARGET_KIND, "vol-4")?;
+    let ambiguous = ambiguous_outcome(source, [selected, candidate], TARGET_KIND)?;
+    let unrelated_target_ref = reference(unrelated_target.id(), unrelated_target.region())?;
+    let unrelated = ReferenceOutcome::resolved(
+        source,
+        "unrelated-link",
+        EdgeSource::ReviewedRule,
+        unrelated_target_ref,
+        unrelated_target,
+        EVIDENCE_KEYS,
+    )?;
+    let mut nodes = [key(source)?, key(selected)?, key(candidate)?, key(unrelated_target)?];
+    sort_keys(&mut nodes);
+    let edges = [ambiguous, unrelated];
+    let snapshot = graph(SnapshotCoverage::Complete, &nodes, &edges)?;
+    let relation = Relation::parse("attached-to")?;
+    let kind = Kind::parse(TARGET_KIND)?;
+    let mapping = mapping_fields(
+        notice.service(),
+        notice.feature_version(),
+        &relation,
+        RelationshipEndpoint::To,
+        &kind,
+    );
+    let assessment = build_maintenance_calendar_with_retirement_impacts(
+        &[], &[], &[], std::slice::from_ref(&notice), &[mapping], &snapshot, &[],
+    )?;
+    let report = assessment
+        .retirement_impact(notice.notice_id().as_str())
+        .ok_or("maintenance calendar omitted mixed ambiguity evidence")?;
+
+    assert_eq!(report.status, RetirementImpactStatus::Ambiguous);
+    assert_eq!(assessment.retirements.counts.ambiguous, 1);
+    assert_eq!(assessment.retirements.counts.unverified, 0);
+    assert_eq!(report.relevant_scopes, 1);
+    assert_eq!(report.complete_scopes, 0);
+    assert!(report.impacts.is_empty());
+    assert_eq!(report.ambiguous.len(), 1);
+    assert_eq!(report.ambiguous.first().map(|impact| impact.endpoint), Some(selected));
+    assert_eq!(report.ambiguous.first().map(|impact| impact.relationship), Some(&ambiguous));
+    assert_eq!(report.uncertain.len(), 1);
+    assert_eq!(report.uncertain.first().map(|row| row.relationship), Some(&ambiguous));
+    assert_eq!(
+        report.uncertain.first().map(|row| row.reason),
+        Some(RelationshipUncertainty::AmbiguousClaim),
+    );
+    assert!(!report.absence_asserted);
+    Ok(())
+}
+
+#[test]
+fn matching_ambiguity_with_same_scope_unverified_claim_remains_unverified() -> TestResult {
+    let notice = notice("vol-1")?;
+    let source = endpoint(SOURCE_ACCOUNT, REGION, SOURCE_KIND, "i-source")?;
+    let unrelated_source = endpoint(SOURCE_ACCOUNT, REGION, SOURCE_KIND, "i-unrelated")?;
+    let selected = endpoint(SOURCE_ACCOUNT, REGION, TARGET_KIND, "vol-1")?;
+    let candidate = endpoint(SOURCE_ACCOUNT, REGION, TARGET_KIND, "vol-2")?;
+    let ambiguous = ambiguous_outcome(source, [selected, candidate], TARGET_KIND)?;
+    let unrelated_target_ref = reference(selected.id(), selected.region())?;
+    let unrelated = ReferenceOutcome::resolved(
+        unrelated_source,
+        "unrelated-link",
+        EdgeSource::ReviewedRule,
+        unrelated_target_ref,
+        selected,
+        EVIDENCE_KEYS,
+    )?;
+    let mut nodes = [key(source)?, key(unrelated_source)?, key(selected)?, key(candidate)?];
+    sort_keys(&mut nodes);
+    let edges = [ambiguous, unrelated];
+    let snapshot = graph(SnapshotCoverage::Complete, &nodes, &edges)?;
+    let relation = Relation::parse("attached-to")?;
+    let kind = Kind::parse(TARGET_KIND)?;
+    let mapping = mapping_fields(
+        notice.service(),
+        notice.feature_version(),
+        &relation,
+        RelationshipEndpoint::To,
+        &kind,
+    );
+    let assessment = build_maintenance_calendar_with_retirement_impacts(
+        &[], &[], &[], std::slice::from_ref(&notice), &[mapping], &snapshot, &[],
+    )?;
+    let report = assessment
+        .retirement_impact(notice.notice_id().as_str())
+        .ok_or("maintenance calendar omitted same-scope mixed evidence")?;
+
+    assert_eq!(report.status, RetirementImpactStatus::Unverified);
+    assert_eq!(assessment.retirements.counts.unverified, 1);
+    assert_eq!(assessment.retirements.counts.ambiguous, 0);
+    assert_eq!(report.relevant_scopes, 1);
+    assert_eq!(report.complete_scopes, 0);
+    assert!(report.impacts.is_empty());
+    assert_eq!(report.ambiguous.len(), 1);
+    assert_eq!(report.ambiguous.first().map(|impact| impact.endpoint), Some(selected));
+    assert_eq!(report.ambiguous.first().map(|impact| impact.relationship), Some(&ambiguous));
+    assert_eq!(report.uncertain.len(), 1);
+    assert_eq!(report.uncertain.first().map(|row| row.relationship), Some(&ambiguous));
+    assert_eq!(
+        report.uncertain.first().map(|row| row.reason),
+        Some(RelationshipUncertainty::AmbiguousClaim),
+    );
+    assert!(!report.absence_asserted);
+    Ok(())
+}
+
+#[test]
+fn matching_ambiguous_relationship_is_never_reported_as_absence() TestResult {
     let notice = notice("vol-1")?;
     let source = endpoint(SOURCE_ACCOUNT, REGION, SOURCE_KIND, "i-source")?;
     let selected = endpoint(SOURCE_ACCOUNT, REGION, TARGET_KIND, "vol-1")?;
     let other = endpoint(SOURCE_ACCOUNT, REGION, TARGET_KIND, "vol-2")?;
-    let ambiguous = ambiguous_outcome(source, [selected, other])?;
+    let ambiguous = ambiguous_outcome(source, [selected, other], TARGET_KIND)?;
     assert_eq!(ambiguous.resolution(), ResolutionStatus::VerifiedAmbiguous);
     let mut nodes = [key(source)?, key(selected)?];
     sort_keys(&mut nodes);
