@@ -1169,6 +1169,7 @@ assessment_aiv25/AssessmentAiv25.failure.expect-violation.cfg	12	Invariant NotRe
 assessment_aiv25/AssessmentAiv25.happy.expect-violation.cfg	12	Invariant NotReachedHappy is violated.
 assessment_aiv25/AssessmentAiv25.label-limit.expect-violation.cfg	12	Invariant NotReachedLabelLimit is violated.
 assessment_aiv25/AssessmentAiv25.max-exact-success.expect-violation.cfg	12	Invariant NotReachedMaxExact is violated.
+assessment_aiv25/AssessmentAiv25.node-limit-mutation.expect-violation.cfg	12	Invariant ApiResultsMatchCorrectOracle is violated.
 assessment_aiv25/AssessmentAiv25.output-limit.expect-violation.cfg	12	Invariant NotReachedOutputLimit is violated.
 assessment_aiv25/AssessmentAiv25.rejected-after-valid.expect-violation.cfg	12	Invariant NotReachedRejectedAfterValid is violated.
 assessment_aiv25/AssessmentAiv25.second-add-overflow.expect-violation.cfg	12	Invariant NotReachedSecondAddOverflow is violated.
