@@ -448,6 +448,7 @@ fn preview_terraform_state(
         .filter(|resource| resource.deposed().is_none())
         .count();
     let mut validated = state.resources().iter();
+    let mut indices = terraform::IndexBudget::new(&decoded);
     let mut output = Vec::new();
     output.try_reserve_exact(live_instances).map_err(|_| {
         DeclaredConfigPreviewError::Configuration(
@@ -482,7 +483,7 @@ fn preview_terraform_state(
                 .as_object()
                 .ok_or(DeclaredConfigPreviewError::MalformedSource)?;
             let configuration = terraform::normalize_configuration(
-                &decoded,
+                &mut indices,
                 source,
                 resource_type,
                 terraform_attributes(instance)?,

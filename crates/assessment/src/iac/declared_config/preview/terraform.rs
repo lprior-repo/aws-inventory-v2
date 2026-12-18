@@ -12,6 +12,23 @@ use std::ops::{AddAssign, MulAssign, Shl, ShlAssign};
 
 const MAX_SENSITIVITY_PATH_STEPS: usize = 128;
 
+pub(super) struct IndexBudget<'a> {
+    decoded: &'a Decoded,
+    remaining: usize,
+}
+
+impl<'a> IndexBudget<'a> {
+    pub(super) fn new(decoded: &'a Decoded) -> Self {
+        Self { decoded, remaining: super::MAX_PREVIEW_VALUE_BYTES }
+    }
+
+    fn charge(&mut self, bytes: usize) -> Result<(), DeclaredConfigPreviewError> {
+        self.remaining = self.remaining.checked_sub(bytes)
+            .ok_or(DeclaredConfigError::ConfigurationLimitExceeded)?;
+        Ok(())
+    }
+}
+
 #[derive(Default)]
 struct Sensitivity<'a> {
     marked: bool,
@@ -22,7 +39,7 @@ struct Sensitivity<'a> {
 impl<'a> Sensitivity<'a> {
     fn insert_path(
         &mut self,
-        decoded: &Decoded,
+        indices: &mut IndexBudget<'_>,
         properties: &Map<String, Value>,
         path: &'a Value,
     ) -> Result<(), DeclaredConfigPreviewError> {
@@ -37,7 +54,7 @@ impl<'a> Sensitivity<'a> {
             self.marked = true;
             return Ok(());
         };
-        let PathStep::Attribute(first) = parse_step(decoded, first)? else {
+        let PathStep::Attribute(first) = parse_step(indices, first)? else {
             return Err(DeclaredConfigPreviewError::MalformedSource);
         };
         let mut value = properties
@@ -48,7 +65,7 @@ impl<'a> Sensitivity<'a> {
             if selected.marked {
                 return Err(DeclaredConfigPreviewError::MalformedSource);
             }
-            match parse_step(decoded, step)? {
+            match parse_step(indices, step)? {
                 PathStep::Attribute(name) => {
                     value = value
                         .as_object()
@@ -108,14 +125,14 @@ pub(super) fn matches_state_instance(
 }
 
 pub(super) fn normalize_configuration(
-    decoded: &Decoded,
+    indices: &mut IndexBudget<'_>,
     source: DeclaredConfigSource,
     resource_type: &str,
     properties: &Map<String, Value>,
     metadata: Option<&Value>,
 ) -> Result<DeclaredConfiguration, DeclaredConfigPreviewError> {
-    let mut budget = ConfigBudget::new(decoded, properties)?;
-    let sensitivity = validate_sensitivity(decoded, properties, metadata)?;
+    let mut budget = ConfigBudget::new(indices.decoded, properties)?;
+    let sensitivity = validate_sensitivity(indices, properties, metadata)?;
     if sensitivity.marked {
         budget.include_node(0).map_err(|_| DeclaredConfigError::ConfigurationLimitExceeded)?;
     }
@@ -157,7 +174,7 @@ pub(super) fn normalize_configuration(
 }
 
 fn validate_sensitivity<'a>(
-    decoded: &Decoded,
+    indices: &mut IndexBudget<'_>,
     properties: &Map<String, Value>,
     metadata: Option<&'a Value>,
 ) -> Result<Sensitivity<'a>, DeclaredConfigPreviewError> {
@@ -167,14 +184,14 @@ fn validate_sensitivity<'a>(
             .as_array()
             .ok_or(DeclaredConfigPreviewError::MalformedSource)?;
         for path in paths {
-            sensitivity.insert_path(decoded, properties, path)?;
+            sensitivity.insert_path(indices, properties, path)?;
         }
     }
     Ok(sensitivity)
 }
 
 fn parse_step<'a>(
-    decoded: &Decoded,
+    indices: &mut IndexBudget<'_>,
     value: &'a Value,
 ) -> Result<PathStep<'a>, DeclaredConfigPreviewError> {
     match value {
@@ -185,7 +202,7 @@ fn parse_step<'a>(
                 (Some("get_attr"), Some(Value::String(attribute))) if !attribute.is_empty() => {
                     Ok(PathStep::Attribute(attribute.as_str()))
                 }
-                (Some("index"), Some(value)) => parse_index(decoded, value),
+                (Some("index"), Some(value)) => parse_index(indices, value),
                 _ => Err(DeclaredConfigPreviewError::MalformedSource),
             }
         }
@@ -194,16 +211,14 @@ fn parse_step<'a>(
 }
 
 fn parse_index<'a>(
-    decoded: &Decoded,
+    indices: &mut IndexBudget<'_>,
     value: &'a Value,
 ) -> Result<PathStep<'a>, DeclaredConfigPreviewError> {
     let key = match value {
         Value::Object(typed) => match (typed.get("type").and_then(Value::as_str), typed.get("value")) {
             (Some("string"), Some(Value::String(key))) => return Ok(PathStep::Attribute(key)),
             (Some("number"), Some(Value::String(index))) => {
-                if index.len() > super::MAX_PREVIEW_VALUE_BYTES {
-                    return Err(DeclaredConfigError::ConfigurationLimitExceeded.into());
-                }
+                indices.charge(index.len())?;
                 return parse_cty_index(index)
                     .map(PathStep::Index)
                     .ok_or(DeclaredConfigPreviewError::MalformedSource);
@@ -214,7 +229,10 @@ fn parse_index<'a>(
         Value::String(key) => return Ok(PathStep::Attribute(key)),
         _ => value,
     };
-    if decoded.is_unsupported_number(key) {
+    let bytes = indices.decoded.number_token_bytes(key)
+        .ok_or(DeclaredConfigPreviewError::MalformedSource)?;
+    indices.charge(bytes)?;
+    if indices.decoded.is_unsupported_number(key) {
         return Err(DeclaredConfigPreviewError::MalformedSource);
     }
     key.as_u64()
@@ -475,12 +493,16 @@ mod tests {
     }
 
     #[test]
-    fn binary_sensitivity_indices_obey_the_value_budget_before_conversion() {
+    fn sensitivity_indices_obey_the_wire_budget_before_conversion() {
         let limit = super::super::MAX_PREVIEW_VALUE_BYTES;
-        for (length, accepted) in [(limit, true), (limit + 1, false)] {
-            let index = format!("1.{}p0", "0".repeat(length - 4));
+        for (index, accepted) in [limit, limit + 1].into_iter().flat_map(|length| {
+            [
+                format!(r#""1.{}p0""#, "0".repeat(length - 4)),
+                format!("1e{}", "0".repeat(length - 2)),
+            ].map(|token| (token, length == limit))
+        }) {
             let path = format!(
-                r#", "sensitive_attributes":[[{{"type":"get_attr","value":"list"}},{{"type":"index","value":{{"type":"number","value":"{index}"}}}},{{"type":"get_attr","value":"selected"}}]]"#,
+                r#", "sensitive_attributes":[[{{"type":"get_attr","value":"list"}},{{"type":"index","value":{{"type":"number","value":{index}}}}},{{"type":"get_attr","value":"selected"}}]]"#,
             );
             let document = state(r#"{"list":[{},{"selected":true}]}"#, &path);
             for source in STATE_INPUTS {
@@ -501,6 +523,37 @@ mod tests {
         }
         assert_eq!(super::parse_cty_index(&format!("1.{}1p0", "0".repeat(limit))), None);
         assert_eq!(super::parse_cty_index("0.125p3"), Some(1));
+    }
+
+    #[test]
+    fn numeric_index_budget_is_shared_across_instances_and_resets_per_document() {
+        let half = super::super::MAX_PREVIEW_VALUE_BYTES / 2;
+        let instance = |key: usize, length: usize| {
+            let zeros = "0".repeat(length - 4);
+            format!(
+                r#"{{"index_key":{key},"attributes":{{"list":[false,true]}},"sensitive_attributes":[[{{"type":"get_attr","value":"list"}},{{"type":"index","value":{{"type":"number","value":"1.{zeros}p0"}}}}]]}}"#,
+            )
+        };
+        let document = |length| {
+            let first = instance(0, half);
+            let second = instance(1, length);
+            format!(
+                r#"{{"version":4,"serial":7,"lineage":"L","resources":[{{"mode":"managed","type":"aws_s3_bucket","name":"bucket","provider":"hashicorp/aws","instances":[{first},{second}]}}]}}"#,
+            )
+        };
+        let exact = document(half);
+        let oversized = document(half + 1);
+        for source in STATE_INPUTS {
+            let preview = |bytes| preview_declared_configurations(source(bytes));
+            assert_eq!(preview(exact.as_bytes()).map(|rows| rows.len()), Ok(2));
+            assert_eq!(
+                preview(oversized.as_bytes()),
+                Err(DeclaredConfigPreviewError::Configuration(
+                    DeclaredConfigError::ConfigurationLimitExceeded,
+                )),
+            );
+            assert_eq!(preview(exact.as_bytes()).map(|rows| rows.len()), Ok(2));
+        }
     }
 
     #[test]
