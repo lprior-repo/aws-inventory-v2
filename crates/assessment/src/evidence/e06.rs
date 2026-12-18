@@ -1,22 +1,13 @@
-use super::e04::{
-    Finding as IntakeFinding, FindingReason, FindingStatus, IntakePlan, ResourceEligibility,
-};
+use super::e04::{Finding as IntakeFinding, FindingReason, IntakePlan, ResourceEligibility};
 use inventory_core::inventory::ResourceKey;
 use thiserror::Error;
 
 mod decision;
 
+pub use crate::evidence_types::RuleCheck;
+
 pub const MAX_RULES: usize = 64;
 pub const MAX_EVALUATIONS: usize = 1_000_000;
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-#[cfg_attr(flux, flux::reflect)]
-pub enum RuleCheck {
-    SelectedEligible,
-    SelectedDefault,
-    AnySelected,
-    EligibilityIs(ResourceEligibility),
-}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct RuleDefinition<'a> {
@@ -77,6 +68,40 @@ impl<'r, 'text> RuleRegistry<'r, 'text> {
 
     pub fn definitions(&self) -> impl ExactSizeIterator<Item = &RuleDefinition<'text>> {
         self.rules.iter().copied()
+    }
+
+    pub fn rule(&self, id: &str) -> Option<&RuleDefinition<'text>> {
+        self.rules
+            .binary_search_by(|definition| definition.id.cmp(id))
+            .ok()
+            .and_then(|index| self.rules.get(index).copied())
+    }
+
+    pub fn select(&self, ids: &[&str]) -> Result<RuleSelection<'r, 'text>, SelectionError> {
+        if ids.len() > MAX_RULES {
+            return Err(SelectionError::TooManySelected { maximum: MAX_RULES });
+        }
+        let has_duplicate = ids
+            .iter()
+            .enumerate()
+            .any(|(index, id)| ids.iter().take(index).any(|earlier| earlier == id));
+        if has_duplicate {
+            return Err(SelectionError::DuplicateSelectionId);
+        }
+        let mut selected = Vec::new();
+        selected
+            .try_reserve_exact(ids.len())
+            .map_err(|_| SelectionError::Allocation)?;
+        for id in ids {
+            let index = self
+                .rules
+                .binary_search_by(|definition| definition.id.cmp(id))
+                .map_err(|_| SelectionError::UnknownRuleId)?;
+            let definition = self.rules.get(index).ok_or(SelectionError::UnknownRuleId)?;
+            selected.push(*definition);
+        }
+        selected.sort_unstable_by(|left, right| left.id.cmp(right.id));
+        Ok(RuleSelection { rules: selected })
     }
 
     pub fn len(&self) -> usize {
@@ -271,6 +296,39 @@ impl<'p, 'data> Evaluation<'p, 'data> {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Error)]
+pub enum SelectionError {
+    #[error("selection contains a duplicate rule identifier")]
+    DuplicateSelectionId,
+    #[error("selection contains an unknown rule identifier")]
+    UnknownRuleId,
+    #[error("selection exceeds its supported size of {maximum}")]
+    TooManySelected { maximum: usize },
+    #[error("selection allocation failed")]
+    Allocation,
+    #[error(transparent)]
+    Evaluation(#[from] RegistryError),
+}
+
+#[derive(Debug)]
+pub struct RuleSelection<'r, 'text> {
+    rules: Vec<&'r RuleDefinition<'text>>,
+}
+
+impl<'r, 'text> RuleSelection<'r, 'text> {
+    pub fn len(&self) -> usize {
+        self.rules.len()
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.rules.is_empty()
+    }
+
+    pub fn rule_ids(&self) -> impl ExactSizeIterator<Item = &str> {
+        self.rules.iter().map(|definition| definition.id)
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Error)]
 pub enum RegistryError {
     #[error("rule identifier is empty, padded, or over its supported byte limit")]
     InvalidRuleId,
@@ -301,9 +359,22 @@ pub fn evaluate<'p, 'data>(
     registry: &'p RuleRegistry<'_, '_>,
     intake: &'p IntakePlan<'data>,
 ) -> Result<Evaluation<'p, 'data>, RegistryError> {
+    evaluate_rules(&registry.rules, intake)
+}
+
+pub fn evaluate_selected<'p, 'r, 'text, 'data>(
+    selection: &'p RuleSelection<'r, 'text>,
+    intake: &'p IntakePlan<'data>,
+) -> Result<Evaluation<'p, 'data>, SelectionError> {
+    evaluate_rules(&selection.rules, intake).map_err(SelectionError::Evaluation)
+}
+
+fn evaluate_rules<'p, 'text, 'data>(
+    rules: &'p [&'p RuleDefinition<'text>],
+    intake: &'p IntakePlan<'data>,
+) -> Result<Evaluation<'p, 'data>, RegistryError> {
     let facts = intake.findings();
-    let work = registry
-        .rules
+    let work = rules
         .len()
         .checked_mul(facts.len())
         .ok_or(RegistryError::EvaluationLimit)?;
@@ -312,9 +383,9 @@ pub fn evaluate<'p, 'data>(
     }
     let mut results = Vec::new();
     results
-        .try_reserve_exact(registry.rules.len())
+        .try_reserve_exact(rules.len())
         .map_err(|_| RegistryError::Allocation)?;
-    for definition in &registry.rules {
+    for definition in rules {
         results.push(evaluate_rule(definition, facts)?);
     }
     Ok(Evaluation {
@@ -340,8 +411,21 @@ fn evaluate_rule<'p, 'data>(
         skips: Vec::new(),
     };
     for fact in facts {
-        match classify_fact(definition.check, fact) {
-            FactEvaluation::Finding => {
+        let classified = decision::classify_fact(
+            fact,
+            decision::CheckInput {
+                check: definition.check,
+                eligibility: fact.eligibility,
+                status: fact.status,
+            },
+            decision::SkipReasons {
+                held: RuleSkipReason::Held(fact.reason),
+                suppressed: RuleSkipReason::Suppressed(fact.reason),
+                unknown: RuleSkipReason::UnknownEvidence(fact.reason),
+            },
+        );
+        match classified.disposition {
+            decision::FactDisposition::Finding => {
                 result
                     .findings
                     .try_reserve(1)
@@ -350,7 +434,7 @@ fn evaluate_rule<'p, 'data>(
                     rule_id: definition.id,
                     rule_version: definition.version,
                     check: definition.check,
-                    fact,
+                    fact: classified.fact,
                 });
                 result.coverage.findings = result
                     .coverage
@@ -363,19 +447,24 @@ fn evaluate_rule<'p, 'data>(
                     .checked_add(1)
                     .ok_or(RegistryError::EvaluationLimit)?;
             }
-            FactEvaluation::Skipped(reason) => {
+            decision::FactDisposition::HeldSkip(reason)
+            | decision::FactDisposition::SuppressedSkip(reason)
+            | decision::FactDisposition::UnknownSkip(reason) => {
                 result
                     .skips
                     .try_reserve(1)
                     .map_err(|_| RegistryError::Allocation)?;
-                result.skips.push(RuleSkip { fact, reason });
+                result.skips.push(RuleSkip {
+                    fact: classified.fact,
+                    reason,
+                });
                 result.coverage.skipped = result
                     .coverage
                     .skipped
                     .checked_add(1)
                     .ok_or(RegistryError::EvaluationLimit)?;
             }
-            FactEvaluation::NotMatched => {
+            decision::FactDisposition::NotMatched => {
                 result
                     .non_matches
                     .try_reserve(1)
@@ -384,7 +473,7 @@ fn evaluate_rule<'p, 'data>(
                     rule_id: definition.id,
                     rule_version: definition.version,
                     check: definition.check,
-                    fact,
+                    fact: classified.fact,
                 });
                 result.coverage.not_matched = result
                     .coverage
@@ -402,69 +491,6 @@ fn evaluate_rule<'p, 'data>(
     Ok(result)
 }
 
-enum FactEvaluation<'a> {
-    Finding,
-    Skipped(RuleSkipReason<'a>),
-    NotMatched,
-}
-
-fn classify_fact<'a>(check: RuleCheck, fact: &IntakeFinding<'a>) -> FactEvaluation<'a> {
-    if decision::check_matches(
-        check_code(check),
-        eligibility_code(fact.eligibility),
-        expected_eligibility(check),
-        status_code(fact.status),
-    ) {
-        return FactEvaluation::Finding;
-    }
-    match fact.status {
-        FindingStatus::Held => FactEvaluation::Skipped(RuleSkipReason::Held(fact.reason)),
-        FindingStatus::Suppressed => {
-            FactEvaluation::Skipped(RuleSkipReason::Suppressed(fact.reason))
-        }
-        FindingStatus::Unknown => {
-            FactEvaluation::Skipped(RuleSkipReason::UnknownEvidence(fact.reason))
-        }
-        FindingStatus::SelectedEligible | FindingStatus::SelectedDefault => {
-            FactEvaluation::NotMatched
-        }
-    }
-}
-
-fn check_code(check: RuleCheck) -> u8 {
-    match check {
-        RuleCheck::SelectedEligible => decision::CHECK_SELECTED_ELIGIBLE,
-        RuleCheck::SelectedDefault => decision::CHECK_SELECTED_DEFAULT,
-        RuleCheck::AnySelected => decision::CHECK_ANY_SELECTED,
-        RuleCheck::EligibilityIs(_) => decision::CHECK_ELIGIBILITY_IS,
-    }
-}
-
-fn eligibility_code(eligibility: ResourceEligibility) -> u8 {
-    match eligibility {
-        ResourceEligibility::Eligible => decision::ELIGIBLE,
-        ResourceEligibility::Default => decision::DEFAULT_RESOURCE,
-    }
-}
-
-fn expected_eligibility(check: RuleCheck) -> u8 {
-    match check {
-        RuleCheck::EligibilityIs(eligibility) => eligibility_code(eligibility),
-        RuleCheck::SelectedEligible | RuleCheck::SelectedDefault | RuleCheck::AnySelected => {
-            decision::ELIGIBLE
-        }
-    }
-}
-
-fn status_code(status: FindingStatus) -> u8 {
-    match status {
-        FindingStatus::SelectedEligible => decision::SELECTED_ELIGIBLE,
-        FindingStatus::SelectedDefault => decision::SELECTED_DEFAULT,
-        FindingStatus::Held => decision::HELD,
-        FindingStatus::Suppressed => decision::SUPPRESSED,
-        FindingStatus::Unknown => decision::UNKNOWN,
-    }
-}
 
 #[cfg(kani)]
 mod proofs {
@@ -496,7 +522,7 @@ mod proofs {
             expected_eligibility,
             status,
         );
-        assert!(!matched || super::decision::selected(status));
+        assert(!matched || super::decision::selected(status));
         kani::cover!(status == super::decision::HELD, "held status covered");
         kani::cover!(status == super::decision::SUPPRESSED, "suppressed status covered");
         kani::cover!(status == super::decision::UNKNOWN, "unknown status covered");

@@ -13,6 +13,8 @@ use thiserror::Error;
 
 mod decision;
 
+pub use crate::evidence_types::{FindingStatus, ResourceEligibility};
+
 pub const MAX_INPUT_RESOURCES: usize = 100_000;
 pub const MAX_INPUT_EXCLUSIONS: usize = 100_000;
 pub const MAX_INPUT_SCOPES: usize = 4_096;
@@ -22,12 +24,6 @@ pub const MAX_SUPPRESSION_ALLOWANCES: usize = 32;
 pub const MAX_TAGS_PER_RESOURCE: usize = 100;
 pub const MAX_AGE_WINDOW_MS: u64 = 31_536_000_000;
 pub const DEFAULT_MINIMUM_AGE_MS: u64 = 86_400_000;
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum ResourceEligibility {
-    Eligible,
-    Default,
-}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct AgePolicy {
@@ -120,15 +116,6 @@ pub struct Finding<'a> {
     pub source_scope: &'a ScopeKey,
     pub tag_source: Option<TagSource>,
     pub reason: FindingReason<'a>,
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum FindingStatus {
-    SelectedEligible,
-    SelectedDefault,
-    Held,
-    Suppressed,
-    Unknown,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

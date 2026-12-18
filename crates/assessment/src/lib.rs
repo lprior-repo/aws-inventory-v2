@@ -4,6 +4,7 @@
 
 pub mod cloud;
 pub use cloud::*;
+pub mod evidence_types;
 
 pub mod evidence {
     pub mod e01;

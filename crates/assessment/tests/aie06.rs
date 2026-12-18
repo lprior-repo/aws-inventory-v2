@@ -7,7 +7,8 @@ use inventory_assessment::evidence::e04::{
 };
 use inventory_assessment::evidence::estate::{EstateDisposition, EstateReason, EstateRecord};
 use inventory_assessment::evidence::e06::{
-    MAX_RULES, RegistryError, RuleCheck, RuleDefinition, RuleRegistry, RuleSkipReason, evaluate,
+    MAX_RULES, RegistryError, RuleCheck, RuleDefinition, RuleRegistry, RuleSkipReason,
+    SelectionError, evaluate, evaluate_selected,
 };
 use inventory_core::inventory::{
     AccountId, Kind, OperationId, Region, ResourceId, ResourceKey, ScopeKey, ScopeOutcome,
@@ -99,8 +100,8 @@ fn two_rules_share_the_single_sorted_intake_fact() -> Result<(), Box<dyn Error>>
     }];
     let facts = intake(&keys, &source, &scopes, ResourceEligibility::Eligible)?;
     let definitions = [
-        RuleDefinition::new("eligible", "1", RuleCheck::EligibilityIs(ResourceEligibility::Eligible))?,
         RuleDefinition::new("selected", "1", RuleCheck::SelectedEligible)?,
+        RuleDefinition::new("eligible", "1", RuleCheck::EligibilityIs(ResourceEligibility::Eligible))?,
     ];
     let registry = RuleRegistry::new(&definitions)?;
     let results = evaluate(&registry, &facts)?;
@@ -264,14 +265,16 @@ fn unknown_missing_scope_is_skipped_after_valid_run_without_stale_findings(
 
     assert_eq!(good.rule("eligible").ok_or("eligible rule absent")?.findings().len(), 1);
     assert_eq!(adverse.rules().len(), 2);
+    let source_fact = missing_facts.findings().first().ok_or("missing-scope intake fact absent")?;
     for rule in adverse.rules() {
         assert_eq!(rule.findings().len(), 0);
-        assert_eq!(rule.coverage().facts(), 1);
         assert_eq!(rule.coverage().findings(), 0);
         assert_eq!(rule.coverage().skipped(), 1);
         let skip = rule.skips().first().ok_or("missing-scope skip absent")?;
         assert_eq!(skip.reason(), RuleSkipReason::UnknownEvidence(FindingReason::MissingScope));
         assert_eq!(skip.fact().status, FindingStatus::Unknown);
+        assert!(std::ptr::eq(skip.fact(), source_fact));
+        assert!(rule.not_matched().is_empty());
     }
     Ok(())
 }
@@ -461,6 +464,107 @@ fn held_and_unknown_subjects_are_not_reported_as_evaluated_negatives() -> Result
 }
 
 #[test]
+fn selected_pack_evaluation_filters_by_id_and_recovers_after_adverse_input() -> Result<(), Box<dyn Error>> {
+    let keys = [resource("i-00000000000000001")?];
+    let key = keys.first().ok_or("resource key missing")?;
+    let source = scope()?;
+    let complete = [ScopeEvidence {
+        scope: &source,
+        outcome: ScopeOutcome::Complete,
+    }];
+    let valid_facts = intake(&keys, &source, &complete, ResourceEligibility::Eligible)?;
+    let missing_facts = intake(&keys, &source, &[], ResourceEligibility::Eligible)?;
+    let definitions = [
+        RuleDefinition::new("eligible", "1", RuleCheck::EligibilityIs(ResourceEligibility::Eligible))?,
+        RuleDefinition::new("selected", "2", RuleCheck::SelectedEligible)?,
+        RuleDefinition::new("unselected", "3", RuleCheck::SelectedDefault)?,
+    ];
+    let registry = RuleRegistry::new(&definitions)?;
+    let eligible_definition = registry.rule("eligible").ok_or("eligible definition absent")?;
+    let selected_definition = registry.rule("selected").ok_or("selected definition absent")?;
+    let selection = registry.select(&["selected", "eligible"])?;
+    assert_eq!(selection.rule_ids().collect::<Vec<_>>(), ["eligible", "selected"]);
+    let unselected = registry.rule("unselected").ok_or("unselected rule absent")?;
+    assert_eq!(selection.len() + 1, registry.len());
+    assert!(!selection.rule_ids().any(|id| id == unselected.id()));
+
+    let valid = evaluate_selected(&selection, &valid_facts)?;
+    assert_eq!(valid.facts(), 1);
+    assert_eq!(valid.rules().iter().map(|rule| rule.rule_id()).collect::<Vec<_>>(), ["eligible", "selected"]);
+    assert!(valid.rule("unselected").is_none());
+    for (id, definition) in [("eligible", eligible_definition), ("selected", selected_definition)] {
+        let rule = valid.rule(id).ok_or("selected rule result missing")?;
+        assert_eq!(rule.rule_version(), definition.version());
+        assert_eq!(rule.check(), definition.check());
+        assert_eq!(rule.coverage().findings(), 1);
+        assert_eq!(rule.coverage().skipped(), 0);
+        assert_eq!(rule.findings().first().ok_or("selected fact missing")?.fact().key, key);
+    }
+    let eligible_fact = valid
+        .rule("eligible")
+        .and_then(|rule| rule.findings().first())
+        .ok_or("eligible selected fact missing")?;
+    let selected_fact = valid
+        .rule("selected")
+        .and_then(|rule| rule.findings().first())
+        .ok_or("selected rule fact missing")?;
+    assert!(eligible_fact.shares_fact_with(selected_fact));
+
+    let source_fact = missing_facts.findings().first().ok_or("missing-scope fact absent")?;
+    let adverse = evaluate_selected(&selection, &missing_facts)?;
+    assert_eq!(adverse.facts(), 1);
+    for rule in adverse.rules() {
+        assert_eq!(rule.findings().len(), 0);
+        assert_eq!(rule.coverage().findings(), 0);
+        assert_eq!(rule.coverage().skipped(), 1);
+        assert!(rule.not_matched().is_empty());
+        let skip = rule.skips().first().ok_or("missing-scope skip absent")?;
+        assert_eq!(skip.reason(), RuleSkipReason::UnknownEvidence(FindingReason::MissingScope));
+        assert!(std::ptr::eq(skip.fact(), source_fact));
+    }
+
+    let before_rejections = evaluate_selected(&selection, &valid_facts)?;
+    assert_eq!(registry.select(&["selected", "selected"]).err(), Some(SelectionError::DuplicateSelectionId));
+    assert_eq!(registry.select(&["not-registered"]).err(), Some(SelectionError::UnknownRuleId));
+    assert_eq!(before_rejections.rules().iter().map(|rule| rule.coverage().findings()).collect::<Vec<_>>(), [1, 1]);
+    let recovered = evaluate_selected(&selection, &valid_facts)?;
+    assert_eq!(recovered.rules().iter().map(|rule| rule.coverage().findings()).collect::<Vec<_>>(), [1, 1]);
+    assert!(recovered.rules().iter().all(|rule| rule.skips().is_empty()));
+    Ok(())
+}
+
+#[test]
+fn selected_pack_duplicate_valid_id_beyond_registry_size_is_duplicate_error() -> Result<(), Box<dyn Error>> {
+    let definition = RuleDefinition::new("only", "1", RuleCheck::AnySelected)?;
+    let definitions = [definition];
+    let registry = RuleRegistry::new(&definitions)?;
+    assert_eq!(registry.select(&["only", "only"]).err(), Some(SelectionError::DuplicateSelectionId));
+    Ok(())
+}
+
+#[test]
+fn selected_empty_pack_returns_an_empty_report_without_selecting_all() -> Result<(), Box<dyn Error>> {
+    let key = resource("i-00000000000000001")?;
+    let keys = [key];
+    let source = scope()?;
+    let scopes = [ScopeEvidence {
+        scope: &source,
+        outcome: ScopeOutcome::Complete,
+    }];
+    let facts = intake(&keys, &source, &scopes, ResourceEligibility::Eligible)?;
+    let definitions = [RuleDefinition::new("configured", "1", RuleCheck::AnySelected)?];
+    let registry = RuleRegistry::new(&definitions)?;
+    let selection = registry.select(&[])?;
+    let report = evaluate_selected(&selection, &facts)?;
+    assert_eq!(selection.len(), 0);
+    assert!(selection.is_empty());
+    assert_eq!(report.facts(), 1);
+    assert!(report.rules().is_empty());
+    assert!(report.rule("configured").is_none());
+    Ok(())
+}
+
+#[test]
 fn selected_subject_nonmatch_has_stable_identity_and_eligibility() -> Result<(), Box<dyn Error>> {
     let eligible = resource("i-00000000000000001")?;
     let default = resource("i-00000000000000002")?;
@@ -563,7 +667,16 @@ fn maximum_registry_publishes_bounded_results_without_reordering_facts() -> Resu
         .map(|id| RuleDefinition::new(id, "1", RuleCheck::AnySelected))
         .collect::<Result<Vec<_>, _>>()?;
     let registry = RuleRegistry::new(&definitions)?;
-    let result = evaluate(&registry, &facts)?;
+    let ids = ids.iter().map(String::as_str).collect::<Vec<_>>();
+    let selection = registry.select(&ids)?;
+    assert_eq!(selection.len(), MAX_RULES);
+    assert_eq!(registry.select(&ids[..MAX_RULES - 1])?.len(), MAX_RULES - 1);
+    let too_many = vec!["rule-0"; MAX_RULES + 1];
+    assert_eq!(
+        registry.select(&too_many).err(),
+        Some(SelectionError::TooManySelected { maximum: MAX_RULES })
+    );
+    let result = evaluate_selected(&selection, &facts)?;
     assert_eq!(result.rules().len(), MAX_RULES);
     assert_eq!(result.facts(), 1);
     Ok(())
