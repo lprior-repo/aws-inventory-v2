@@ -285,10 +285,7 @@ fn visit_nested_path<'a>(
     let mut pending = Vec::new();
     let mut current = Some((ValueRef::Map(root), 0));
     let mut traversed = 0_usize;
-    loop {
-        let Some((value, index)) = current.take().or_else(|| pending.pop()) else {
-            break;
-        };
+    while let Some((value, index)) = current.take().or_else(|| pending.pop()) {
         if index == path.len() {
             visit(value)?;
             continue;
