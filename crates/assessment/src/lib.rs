@@ -6,6 +6,7 @@ pub mod evidence {
     pub mod meter;
 }
 pub mod finance {
+    pub mod bill;
     pub mod charge_category;
     pub mod commitment_charge;
     pub mod cur2_adapter;
