@@ -1,4 +1,8 @@
+use super::ec2_catalog;
 use super::*;
+use crate::execution::test_transport::{Resources, TestResult};
+use inventory_core::inventory::ScopeOutcome;
+use inventory_engine::inventory::{InventoryStore, PgStore, SchemaRegistry};
 
 fn sagemaker_catalog() -> TestResult<Vec<u8>> {
     crate::execution::test_catalog::compile(
@@ -20,7 +24,7 @@ fn plan_roots(
     catalog: &RuntimeCatalog<'_>,
     regions: &[Region],
     page_slots: Option<&shared::PageSlots>,
-) -> TestResult<Vec<WorkSpec>> {
+) -> TestResult<Vec<(ScopeKey, bool)>> {
     let account = AccountId::parse("123456789012")?;
     let home = RegionId::parse("us-east-1")?;
     let sweep = SweepId::new("planned-roots".to_owned())?;
@@ -37,8 +41,22 @@ fn plan_roots(
         &cooling,
         |_, _, _| Ok(()),
     )?;
-    prioritize_roots(&mut work, priorities, false)?;
-    Ok(work)
+    let hinted = priorities
+        .iter()
+        .map(|(_, index)| {
+            work.get(*index)
+                .map(|root| root.scope().clone())
+                .ok_or("priority index outside planned roots")
+        })
+        .collect::<TestResult<std::collections::HashSet<_>>>()?;
+    prioritize_roots(&mut work, priorities, page_slots.is_none())?;
+    Ok(work
+        .into_iter()
+        .map(|root| {
+            let is_hint = hinted.contains(root.scope());
+            (root.scope().clone(), is_hint)
+        })
+        .collect())
 }
 
 #[test]
@@ -60,7 +78,7 @@ fn standalone_modes_promote_only_the_complete_cold_root_set() -> TestResult {
         let work = plan_roots(&catalog, &regions, slots)?;
         let observed: Vec<_> = work
             .iter()
-            .map(|root| (root.scope().operation().as_str(), root.early_start()))
+            .map(|(scope, hint)| (scope.operation().as_str(), *hint))
             .collect();
         assert_eq!(
             observed,
@@ -68,8 +86,8 @@ fn standalone_modes_promote_only_the_complete_cold_root_set() -> TestResult {
         );
         let unhinted: Vec<_> = work
             .iter()
-            .filter(|root| !root.early_start())
-            .map(|root| root.scope().operation().as_str())
+            .filter(|(_, hint)| !hint)
+            .map(|(scope, _)| scope.operation().as_str())
             .collect();
         assert_eq!(
             unhinted,
@@ -98,8 +116,8 @@ fn standalone_ec2_roots_keep_non_hinted_claim_order() -> TestResult {
         let work = plan_roots(&catalog, &regions, slots)?;
         let observed: Vec<_> = work
             .iter()
-            .filter(|root| !root.early_start())
-            .map(|root| root.scope().operation().as_str())
+            .filter(|(_, hint)| !hint)
+            .map(|(scope, _)| scope.operation().as_str())
             .collect();
         assert_eq!(observed, expected);
     }
@@ -128,17 +146,17 @@ fn paged_sagemaker_roots_are_cold_standalone_but_not_fleet_hinted() -> TestResul
         let work = plan_roots(&catalog, &regions, slots)?;
         let observed: Vec<_> = work
             .iter()
-            .map(|root| (root.scope().operation().as_str(), root.early_start()))
+            .map(|(scope, hint)| (scope.operation().as_str(), *hint))
             .collect();
         assert_eq!(observed, expected.map(|operation| (operation, standalone)),);
         assert_eq!(
-            work.iter().filter(|root| root.early_start()).count(),
+            work.iter().filter(|(_, hint)| *hint).count(),
             expected_hints,
         );
         let unhinted: Vec<_> = work
             .iter()
-            .filter(|root| !root.early_start())
-            .map(|root| root.scope().operation().as_str())
+            .filter(|(_, hint)| !hint)
+            .map(|(scope, _)| scope.operation().as_str())
             .collect();
         if standalone {
             assert!(unhinted.is_empty());
@@ -174,24 +192,40 @@ async fn run_seeded_history_scenarios(catalog: &RuntimeCatalog<'_>) -> TestResul
     Ok(())
 }
 
+async fn seed_prior_outcomes(
+    catalog: &RuntimeCatalog<'_>,
+    store: &PgStore,
+    account: &AccountId,
+    region: Region,
+) -> TestResult<(ScopeKey, ScopeKey)> {
+    let sweep = SweepId::new("order-history".to_owned())?;
+    let completed_plan = catalog
+        .lookup("ec2", "DescribeSecurityGroupRules")
+        .ok_or("missing completed history root")?;
+    let completed_scope = scope_key(completed_plan, account, region.clone())?;
+    let failed_plan = catalog
+        .lookup("ec2", "DescribeCoipPools")
+        .ok_or("missing failed history root")?;
+    let failed_scope = scope_key(failed_plan, account, region)?;
+    store
+        .create_sweep_manifest(&sweep, account)
+        .await?;
+    seed_history(store, &sweep, completed_scope.clone(), failed_scope.clone()).await?;
+    Ok((completed_scope, failed_scope))
+}
+
 async fn exercise_seeded_history_scenarios(
     catalog: &RuntimeCatalog<'_>,
     resources: &Resources,
-    store: &impl InventoryStore,
+    store: &PgStore,
     progress: &crate::control::Progress,
     pool: &sqlx::PgPool,
 ) -> TestResult {
     let account = AccountId::parse("123456789012")?;
-    let regions = [Region::parse("us-east-1")?];
-    let history_sweep = SweepId::new("order-history".to_owned())?;
-    let historical_plan = catalog
-        .lookup("ec2", "DescribeSecurityGroupRules")
-        .ok_or("missing historical root")?;
-    let historical_scope = scope_key(historical_plan, &account, regions[0].clone())?;
-    store
-        .create_sweep_manifest(&history_sweep, account.as_str())
-        .await?;
-    seed_completed_history(store, &history_sweep, historical_scope.clone()).await?;
+    let region = Region::parse("us-east-1")?;
+    let regions = [region.clone()];
+    let (completed_scope, failed_scope) =
+        seed_prior_outcomes(catalog, store, &account, region).await?;
     seed_fleet_scenario(
         catalog,
         resources,
@@ -199,7 +233,8 @@ async fn exercise_seeded_history_scenarios(
         progress,
         pool,
         &regions,
-        &historical_scope,
+        &completed_scope,
+        &failed_scope,
     )
     .await?;
     seed_bounded_scenario(
@@ -210,7 +245,8 @@ async fn exercise_seeded_history_scenarios(
         pool,
         &account,
         &regions,
-        &historical_scope,
+        &completed_scope,
+        &failed_scope,
     )
     .await?;
     seed_manifest_scenario(
@@ -221,7 +257,8 @@ async fn exercise_seeded_history_scenarios(
         pool,
         &account,
         &regions,
-        &historical_scope,
+        &completed_scope,
+        &failed_scope,
     )
     .await
 }
@@ -229,14 +266,16 @@ async fn exercise_seeded_history_scenarios(
 async fn seed_fleet_scenario(
     catalog: &RuntimeCatalog<'_>,
     resources: &Resources,
-    store: &impl InventoryStore,
+    store: &PgStore,
     progress: &crate::control::Progress,
     pool: &sqlx::PgPool,
     regions: &[Region],
-    historical_scope: &ScopeKey,
+    completed_scope: &ScopeKey,
+    failed_scope: &ScopeKey,
 ) -> TestResult {
     let sweep = SweepId::new("order-fleet".to_owned())?;
-    store.create_sweep_manifest(&sweep, "123456789012").await?;
+    let account = AccountId::parse("123456789012")?;
+    store.create_sweep_manifest(&sweep, &account).await?;
     seed_fleet_roots(
         catalog,
         resources,
@@ -245,7 +284,8 @@ async fn seed_fleet_scenario(
         pool,
         &sweep,
         regions,
-        historical_scope,
+        completed_scope,
+        failed_scope,
     )
     .await
 }
@@ -253,16 +293,17 @@ async fn seed_fleet_scenario(
 async fn seed_bounded_scenario(
     catalog: &RuntimeCatalog<'_>,
     resources: &Resources,
-    store: &impl InventoryStore,
+    store: &PgStore,
     progress: &crate::control::Progress,
     pool: &sqlx::PgPool,
     account: &AccountId,
     regions: &[Region],
-    historical_scope: &ScopeKey,
+    completed_scope: &ScopeKey,
+    failed_scope: &ScopeKey,
 ) -> TestResult {
     let sweep = SweepId::new("order-bounded".to_owned())?;
     store
-        .create_sweep_manifest(&sweep, account.as_str())
+        .create_sweep_manifest(&sweep, account)
         .await?;
     let slots = shared::PageSlots::standalone(std::num::NonZeroU16::MIN);
     let mut context = resources.runtime(catalog, store, progress)?;
@@ -277,7 +318,8 @@ async fn seed_bounded_scenario(
         catalog,
         regions,
         &slots,
-        historical_scope,
+        completed_scope,
+        failed_scope,
     )
     .await?;
     resume_bounded_seed(pool, store, &sweep, account).await
@@ -285,12 +327,13 @@ async fn seed_bounded_scenario(
 
 async fn verify_bounded_seed(
     pool: &sqlx::PgPool,
-    store: &impl InventoryStore,
+    store: &PgStore,
     sweep: &SweepId,
     catalog: &RuntimeCatalog<'_>,
     regions: &[Region],
     slots: &shared::PageSlots,
-    historical_scope: &ScopeKey,
+    completed_scope: &ScopeKey,
+    failed_scope: &ScopeKey,
 ) -> TestResult {
     let hints: i64 =
         sqlx::query_scalar("SELECT count(*) FROM work_queue WHERE sweep_id=$1 AND early_start")
@@ -302,7 +345,7 @@ async fn verify_bounded_seed(
     let expected_unhinted = unhinted_claim_order(pool, sweep).await?;
     assert_eq!(
         work_rows(pool, sweep).await?,
-        expected_seed_rows(catalog, regions, Some(slots), historical_scope)?
+        expected_seed_rows(catalog, regions, Some(slots), completed_scope, failed_scope)
     );
     let claims = claim_all(store, sweep, expected_order.len()).await?;
     assert_eq!(claims, expected_order);
@@ -317,7 +360,7 @@ async fn verify_bounded_seed(
 
 async fn resume_bounded_seed(
     pool: &sqlx::PgPool,
-    store: &impl InventoryStore,
+    store: &PgStore,
     sweep: &SweepId,
     account: &AccountId,
 ) -> TestResult {
@@ -338,34 +381,46 @@ async fn resume_bounded_seed(
 async fn seed_manifest_scenario(
     catalog: &RuntimeCatalog<'_>,
     resources: &Resources,
-    store: &impl InventoryStore,
+    store: &PgStore,
     progress: &crate::control::Progress,
     pool: &sqlx::PgPool,
     account: &AccountId,
     regions: &[Region],
-    historical_scope: &ScopeKey,
+    completed_scope: &ScopeKey,
+    failed_scope: &ScopeKey,
 ) -> TestResult {
     let sweep = SweepId::new("order-resume".to_owned())?;
     store
-        .create_sweep_manifest(&sweep, account.as_str())
+        .create_sweep_manifest(&sweep, account)
         .await?;
     let mut context = resources.runtime(catalog, store, progress)?;
     context.page_slots = None;
     let counts = seed_enumerations(&context, &sweep, regions, drop).await?;
     assert_eq!((counts.scheduled, counts.unavailable), (6, 0));
     assert!(counts.retired.is_empty());
-    verify_seeded_claim_order(pool, store, &sweep, account, historical_scope).await
+    verify_seeded_claim_order(
+        pool,
+        store,
+        &sweep,
+        account,
+        catalog,
+        regions,
+        completed_scope,
+        failed_scope,
+    )
+    .await
 }
 
 async fn seed_fleet_roots(
     catalog: &RuntimeCatalog<'_>,
     resources: &Resources,
-    store: &impl InventoryStore,
+    store: &PgStore,
     progress: &crate::control::Progress,
     pool: &sqlx::PgPool,
     sweep: &SweepId,
     regions: &[Region],
-    historical_scope: &ScopeKey,
+    completed_scope: &ScopeKey,
+    failed_scope: &ScopeKey,
 ) -> TestResult {
     let slots = shared::PageSlots::new(4);
     let mut context = resources.runtime(catalog, store, progress)?;
@@ -376,7 +431,13 @@ async fn seed_fleet_roots(
     let rows = work_rows(pool, sweep).await?;
     assert_eq!(
         rows,
-        expected_seed_rows(catalog, regions, Some(&slots), historical_scope)?,
+        expected_seed_rows(
+            catalog,
+            regions,
+            Some(&slots),
+            completed_scope,
+            failed_scope
+        ),
     );
     assert_eq!(
         rows.iter()
@@ -385,11 +446,11 @@ async fn seed_fleet_roots(
         0,
     );
     let expected = queue_claim_order(pool, sweep).await?;
+    let expected_unhinted = unhinted_claim_order(pool, sweep).await?;
+    assert!(expected_unhinted.len() >= 2);
     let first_claims = claim_and_complete_all(store, sweep, expected.len()).await?;
     assert_eq!(first_claims, expected);
-    let unhinted = unhinted_claim_order(pool, sweep).await?;
-    assert_eq!(first_claims, unhinted);
-    assert!(unhinted.len() >= 2);
+    assert_eq!(first_claims, expected_unhinted);
     Ok(())
 }
 
@@ -397,34 +458,47 @@ fn expected_seed_rows(
     catalog: &RuntimeCatalog<'_>,
     regions: &[Region],
     slots: Option<&shared::PageSlots>,
-    historical_scope: &ScopeKey,
-) -> TestResult<Vec<(Vec<u8>, i64, bool)>> {
-    let mut rows = plan_roots(catalog, regions, slots)?
+    completed_scope: &ScopeKey,
+    failed_scope: &ScopeKey,
+) -> Vec<(ScopeKey, i64, bool)> {
+    let mut rows: Vec<_> = plan_roots(catalog, regions, slots)
         .into_iter()
-        .map(|root| {
-            let last_complete = if root.scope() == historical_scope {
-                1_000
-            } else {
-                -1
-            };
+        .map(|(scope, hint)| {
+            let last_complete = if &scope == completed_scope { 1_000 } else { -1 };
+            if &scope == failed_scope {
+                assert_eq!(last_complete, -1);
+                assert!(hint);
+            }
+            let early_start = hint && &scope != completed_scope;
+            (scope, last_complete, early_start)
+        })
+        .collect();
+    rows.sort_unstable_by(|left, right| left.0.cmp(&right.0));
+    rows
+}
+
+async fn work_rows(
+    pool: &sqlx::PgPool,
+    sweep: &SweepId,
+) -> TestResult<Vec<(ScopeKey, i64, bool)>> {
+    let rows: Vec<(Vec<u8>, i64, bool)> = sqlx::query_as(
+        "SELECT scope_key,last_complete,early_start FROM work_queue WHERE sweep_id=$1",
+    )
+    .bind(sweep.as_str())
+    .fetch_all(pool)
+    .await?;
+    let mut rows = rows
+        .into_iter()
+        .map(|(scope, last_complete, early_start)| {
             Ok((
-                inventory_engine::inventory::work::transitions::encode_scope(root.scope())?,
+                inventory_engine::inventory::decode_scope_key(&scope)?,
                 last_complete,
-                root.early_start() && root.scope() != historical_scope,
+                early_start,
             ))
         })
         .collect::<TestResult<Vec<_>>>()?;
     rows.sort_unstable_by(|left, right| left.0.cmp(&right.0));
     Ok(rows)
-}
-
-async fn work_rows(pool: &sqlx::PgPool, sweep: &SweepId) -> TestResult<Vec<(Vec<u8>, i64, bool)>> {
-    Ok(sqlx::query_as(
-        "SELECT scope_key,last_complete,early_start FROM work_queue WHERE sweep_id=$1 ORDER BY scope_key",
-    )
-    .bind(sweep.as_str())
-    .fetch_all(pool)
-    .await?)
 }
 
 async fn queue_claim_order(pool: &sqlx::PgPool, sweep: &SweepId) -> TestResult<Vec<ScopeKey>> {
@@ -457,34 +531,56 @@ fn decode_order(encoded: Vec<Vec<u8>>) -> TestResult<Vec<ScopeKey>> {
         .map_err(Into::into)
 }
 
-async fn seed_completed_history(
-    store: &impl InventoryStore,
+async fn seed_history(
+    store: &PgStore,
     sweep: &SweepId,
-    scope: ScopeKey,
+    completed_scope: ScopeKey,
+    failed_scope: ScopeKey,
 ) -> TestResult {
-    let work = WorkSpec::new(sweep.clone(), scope, None, Vec::new())?;
-    store.seed_works(&[work]).await?;
-    let lease = store
-        .claim(sweep, 1, 60_000)
-        .await?
-        .ok_or("missing history claim")?;
-    store
-        .finish_scope(
-            lease,
-            inventory_engine::inventory::ScopeOutcome::Complete,
-            1_000,
-            None,
-        )
-        .await?;
+    let works = [
+        WorkSpec::new(sweep.clone(), completed_scope.clone(), None, Vec::new())?,
+        WorkSpec::new(sweep.clone(), failed_scope.clone(), None, Vec::new())?,
+    ];
+    store.seed_works(&works).await?;
+    for _ in 0..works.len() {
+        let lease = store
+            .claim(sweep, 1, 60_000)
+            .await?
+            .ok_or("missing history claim")?;
+        if lease.scope() == &completed_scope {
+            store
+                .finish_scope(
+                    lease,
+                    ScopeOutcome::Complete,
+                    1_000,
+                    None,
+                )
+                .await?;
+        } else if lease.scope() == &failed_scope {
+            store
+                .finish_scope(
+                    lease,
+                    ScopeOutcome::Failed,
+                    1_000,
+                    None,
+                )
+                .await?;
+        } else {
+            return Err("claimed an unexpected history scope".into());
+        }
+    }
     Ok(())
 }
 
 async fn verify_seeded_claim_order(
     pool: &sqlx::PgPool,
-    store: &impl InventoryStore,
+    store: &PgStore,
     sweep: &SweepId,
     account: &AccountId,
-    historical_scope: &ScopeKey,
+    catalog: &RuntimeCatalog<'_>,
+    regions: &[Region],
+    completed_scope: &ScopeKey,
+    failed_scope: &ScopeKey,
 ) -> TestResult {
     let rows: Vec<(Vec<u8>, i64, bool)> = sqlx::query_as(
         "SELECT scope_key,last_complete,early_start FROM work_queue WHERE sweep_id=$1 ORDER BY scope_key",
@@ -493,7 +589,11 @@ async fn verify_seeded_claim_order(
     .fetch_all(pool)
     .await?;
     assert_eq!(rows.len(), 6);
-    verify_seeded_roots(&rows, historical_scope)?;
+    assert_eq!(
+        rows,
+        expected_seed_rows(catalog, regions, None, completed_scope, failed_scope)?,
+    );
+    verify_seeded_roots(&rows, completed_scope, failed_scope)?;
     let expected = queue_claim_order(pool, sweep).await?;
     let expected_unhinted = unhinted_claim_order(pool, sweep).await?;
     let non_hinted: Vec<_> = rows
@@ -532,11 +632,16 @@ async fn verify_seeded_claim_order(
     Ok(())
 }
 
-fn verify_seeded_roots(rows: &[(Vec<u8>, i64, bool)], historical_scope: &ScopeKey) -> TestResult {
+fn verify_seeded_roots(
+    rows: &[(Vec<u8>, i64, bool)],
+    completed_scope: &ScopeKey,
+    failed_scope: &ScopeKey,
+) -> TestResult {
     let mut operations = Vec::with_capacity(rows.len());
     let mut hints = Vec::new();
     let mut last_completes = Vec::with_capacity(rows.len());
     let mut found_history = false;
+    let mut found_failed_history = false;
     for (scope_bytes, last_complete, early_start) in rows {
         let scope = inventory_engine::inventory::decode_scope_key(scope_bytes)?;
         last_completes.push((scope.operation().as_str().to_owned(), *last_complete));
@@ -544,12 +649,20 @@ fn verify_seeded_roots(rows: &[(Vec<u8>, i64, bool)], historical_scope: &ScopeKe
         if *early_start {
             hints.push(scope.operation().as_str().to_owned());
         }
-        if &scope == historical_scope {
+        if &scope == completed_scope {
             assert_eq!(*last_complete, 1_000);
+            assert!(!early_start);
             found_history = true;
+        }
+        if &scope == failed_scope {
+            assert_eq!(*last_complete, -1);
+            assert!(*early_start);
+            found_failed_history = true;
         }
     }
     assert!(found_history);
+    assert!(found_failed_history);
+    assert_root_operations(&mut operations);
     last_completes.sort_by(|left, right| left.0.cmp(&right.0));
     assert_eq!(
         last_completes,
@@ -565,6 +678,12 @@ fn verify_seeded_roots(rows: &[(Vec<u8>, i64, bool)], historical_scope: &ScopeKe
             ),
         ],
     );
+    hints.sort();
+    assert_eq!(hints, ["DescribeCoipPools", "DescribeVpcs"]);
+    Ok(())
+}
+
+fn assert_root_operations(operations: &mut Vec<String>) {
     operations.sort();
     assert_eq!(
         operations,
@@ -577,13 +696,10 @@ fn verify_seeded_roots(rows: &[(Vec<u8>, i64, bool)], historical_scope: &ScopeKe
             "GetVpcResourcesBlockingEncryptionEnforcement",
         ],
     );
-    hints.sort();
-    assert_eq!(hints, ["DescribeCoipPools", "DescribeVpcs"]);
-    Ok(())
 }
 
 async fn claim_and_complete_all(
-    store: &impl InventoryStore,
+    store: &PgStore,
     sweep: &SweepId,
     expected: usize,
 ) -> TestResult<Vec<ScopeKey>> {
@@ -594,7 +710,7 @@ async fn claim_and_complete_all(
         store
             .finish_scope(
                 lease,
-                inventory_engine::inventory::ScopeOutcome::Complete,
+                ScopeOutcome::Complete,
                 1,
                 None,
             )
@@ -604,7 +720,7 @@ async fn claim_and_complete_all(
 }
 
 async fn claim_all(
-    store: &impl InventoryStore,
+    store: &PgStore,
     sweep: &SweepId,
     expected: usize,
 ) -> TestResult<Vec<ScopeKey>> {

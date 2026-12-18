@@ -99,7 +99,7 @@ fn enumeration_work(
                 context,
                 plan,
                 start,
-                work.as_mut_slice(),
+                &mut work[..],
                 aws_endpoint,
                 &mut hosts,
             )
@@ -140,7 +140,7 @@ fn prepare_roots<C: CredentialSource, S: InventoryStore>(
     }
     Ok(())
 }
-fn plan_enumerations<'catalog>(
+pub(in crate::execution) fn plan_enumerations<'catalog>(
     catalog: &RuntimeCatalog<'catalog>,
     account: &AccountId,
     home: &RegionId,
@@ -271,7 +271,7 @@ fn append_priority_candidates(
     Ok(())
 }
 
-fn prioritize_roots(
+pub(in crate::execution) fn prioritize_roots(
     work: &mut [WorkSpec],
     mut priorities: Vec<(std::cmp::Reverse<u64>, usize)>,
     dispatch_leads: bool,
@@ -435,14 +435,29 @@ pub(in crate::execution) fn scope_key(
 mod retired;
 
 #[cfg(test)]
-mod tests {
+pub(in crate::execution) fn ec2_catalog() -> crate::execution::test_transport::TestResult<Vec<u8>> {
+    let operations = [
+        "DescribeVpcs",
+        "GetVpcResourcesBlockingEncryptionEnforcement",
+        "DescribeSecurityGroupRules",
+        "DescribeCoipPools",
+        "DescribeAccountAttributes",
+        "DescribeReservedInstances",
+    ];
+    crate::execution::test_catalog::compile("ec2", "2016-11-15", &operations, None, |_, _| Ok(()))
+}
+
+#[cfg(test)]
+#[path = "seeding/tests.rs"]
+mod seeding_tests;
+
+#[cfg(test)]
+pub(in crate::execution) mod tests {
+    use super::seeding_tests::*;
     use super::*;
 
     use crate::execution::test_transport::{Resources, TestResult};
     use inventory_engine::inventory::SchemaRegistry;
-
-    #[path = "seeding/tests.rs"]
-    mod seeding;
 
     fn ec2_catalog() -> TestResult<Vec<u8>> {
         let operations = [
