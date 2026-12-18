@@ -24,10 +24,6 @@ PreviousOutcomeStates == CoverageStates \cup {"none", "rejected"}
 PublicationStates == {"unpublished", "published"}
 TokenStates == {"absent", "matches", "mismatches"}
 
-ExpectedRequestState ==
-    IF Scenario \in {"token-mismatch", "rejected-identical-duplicate-recovery", "rejected-duplicate-recovery"} /\ attempt = "first"
-    THEN "mismatches" ELSE "matches"
-
 PagePayloads ==
     [page \in Pages |->
         CASE page = "page-1" /\ Scenario = "payload-variation" ->
@@ -62,6 +58,10 @@ vars == <<phase, cursor, attempt, successfulPages, failedPages, successfulPageOr
     acceptedRequestState, evidenceRejected, publication, visibleCoverage,
     visibleStacks, successfulPublicationSeen, previousVisibleCoverage,
     previousVisibleStacks>>
+
+ExpectedRequestState ==
+    IF Scenario \in {"token-mismatch", "rejected-identical-duplicate-recovery", "rejected-duplicate-recovery"} /\ attempt = "first"
+    THEN "mismatches" ELSE "matches"
 
 Init ==
     /\ phase = "collecting"
@@ -135,6 +135,7 @@ ReadHappyTerminalPage ==
     /\ requestState' = "absent"
     /\ requestIssued' = FALSE
     /\ acceptedPage2' = TRUE
+    /\ acceptedPage3' = FALSE
     /\ acceptedRequestState' = requestState
     /\ cursor' = 3
     /\ phase' = "done"
@@ -161,6 +162,7 @@ ReadDuplicateSecondPage ==
     /\ requestState' = "absent"
     /\ requestIssued' = FALSE
     /\ acceptedPage2' = TRUE
+    /\ acceptedPage3' = FALSE
     /\ acceptedRequestState' = requestState
     /\ cursor' = 3
     /\ phase' = "done"
@@ -168,7 +170,7 @@ ReadDuplicateSecondPage ==
     /\ visibleCoverage' = "complete"
     /\ visibleStacks' = StacksFromPages(<<"page-1", "page-2">>)
     /\ successfulPublicationSeen' = TRUE
-    /\ UNCHANGED <<attempt, acceptedPage3, evidenceRejected,
+    /\ UNCHANGED <<attempt, evidenceRejected,
         previousVisibleCoverage, previousVisibleStacks>>
 
 ReadSecondPageForThirdPageMismatch ==
@@ -187,9 +189,10 @@ ReadSecondPageForThirdPageMismatch ==
     /\ requestState' = "absent"
     /\ requestIssued' = FALSE
     /\ acceptedPage2' = TRUE
+    /\ acceptedPage3' = FALSE
     /\ acceptedRequestState' = requestState
     /\ cursor' = 3
-    /\ UNCHANGED <<phase, attempt, acceptedPage3, evidenceRejected, publication,
+    /\ UNCHANGED <<phase, attempt, evidenceRejected, publication,
         visibleCoverage, visibleStacks, successfulPublicationSeen,
         previousVisibleCoverage, previousVisibleStacks>>
 
@@ -210,6 +213,7 @@ ReadFailurePredecessor ==
     /\ requestState' = "absent"
     /\ requestIssued' = FALSE
     /\ acceptedPage2' = TRUE
+    /\ acceptedPage3' = FALSE
     /\ acceptedRequestState' = requestState
     /\ cursor' = 3
     /\ phase' = "done"
@@ -311,9 +315,10 @@ ReadReplaySecondPage ==
     /\ requestState' = "absent"
     /\ requestIssued' = FALSE
     /\ acceptedPage2' = TRUE
+    /\ acceptedPage3' = FALSE
     /\ acceptedRequestState' = requestState
     /\ cursor' = 3
-    /\ UNCHANGED <<phase, attempt, acceptedPage3, evidenceRejected, publication,
+    /\ UNCHANGED <<phase, attempt, evidenceRejected, publication,
         visibleCoverage, visibleStacks, successfulPublicationSeen,
         previousVisibleCoverage, previousVisibleStacks>>
 
@@ -466,6 +471,7 @@ ReadRecoveryTerminalPage ==
     /\ requestState' = "absent"
     /\ requestIssued' = FALSE
     /\ acceptedPage2' = TRUE
+    /\ acceptedPage3' = FALSE
     /\ acceptedRequestState' = requestState
     /\ cursor' = 3
     /\ phase' = "done"
@@ -876,8 +882,13 @@ ReachedPayloadVariation ==
     /\ phase = "done"
     /\ successfulPages = {"page-1", "page-2"}
     /\ failedPages = {}
-    /\ stacks = <<[id |-> "stack-a-renamed", status |-> "UPDATE_COMPLETE"],
-        [id |-> "stack-b", status |-> "CREATE_COMPLETE"]>>
+    /\ successfulPageOrder = <<"page-1", "page-2">>
+    /\ stacks = StacksFromPages(<<"page-1", "page-2">>)
+    /\ stacks[1] = PagePayloads["page-1"]
+    /\ stacks[2] = PagePayloads["page-2"]
+    /\ stacks[1].id # stacks[2].id
+    /\ stacks[1].status = "UPDATE_COMPLETE"
+    /\ stacks[2].status = "CREATE_COMPLETE"
     /\ coverage = "complete"
     /\ publication = "published"
     /\ visibleStacks = stacks
@@ -1099,12 +1110,19 @@ RejectedDuplicateRecoveryMatches ==
             previousVisibleCoverage = "rejected" /\ previousVisibleStacks = <<>>)
         /\ (attempt = "first" /\ phase = "done" =>
             evidenceRejected /\ publication = "unpublished" /\ visibleCoverage = "none"
-            /\ visibleStacks = <<>> /\ requestState = "mismatches")
+            /\ visibleStacks = <<>> /\ requestState = "mismatches"
+            /\ ~acceptedPage2 /\ ~acceptedPage3 /\ acceptedRequestState = "absent")
+        /\ (attempt = "recovery" /\ phase = "collecting" /\ cursor = 2 =>
+            successfulPageOrder = <<"page-1">>
+            /\ ~acceptedPage2 /\ ~acceptedPage3 /\ acceptedRequestState = "absent"
+            /\ (requestIssued => requestState = "matches")
+            /\ (~requestIssued => requestState = "absent"))
         /\ (attempt = "recovery" /\ phase = "done" =>
             /\ successfulPageOrder = <<"page-1", "page-2">>
             /\ stacks = <<PagePayloads["page-1"], PagePayloads["page-2"]>>
             /\ Len(stacks) = 2
             /\ stacks[1].id = stacks[2].id
+            /\ acceptedPage2 /\ ~acceptedPage3 /\ acceptedRequestState = "matches"
             /\ visibleStacks = stacks
             /\ coverage = "complete" /\ visibleCoverage = "complete"
             /\ (Scenario = "rejected-identical-duplicate-recovery" => stacks[1] = stacks[2])
@@ -1151,7 +1169,6 @@ ReachedRejectedDuplicateRecovery ==
 
 NotReachedRejectedIdenticalDuplicateRecovery == ~ReachedRejectedIdenticalDuplicateRecovery
 NotReachedRejectedDuplicateRecovery == ~ReachedRejectedDuplicateRecovery
-
 NotReachedPartial == ~(Scenario = "partial" /\ phase = "done"
     /\ visibleCoverage = "partial" /\ publication = "published"
     /\ visibleStacks = StacksFromPages(<<"page-1">>) /\ successfulPages = {"page-1"}
@@ -1166,6 +1183,4 @@ NotReachedTokenMismatch == ~ReachedTokenMismatch
 NotReachedFailureAfterSecondPage == ~ReachedFailureAfterSecondPage
 NotReachedReplayRecovery == ~ReachedReplayRecovery
 NotReachedFirstPageFailure == ~ReachedFirstPageFailure
-NotReachedRejectedIdenticalDuplicateRecovery == ~ReachedRejectedIdenticalDuplicateRecovery
-NotReachedRejectedDuplicateRecovery == ~ReachedRejectedDuplicateRecovery
 ====

@@ -5,7 +5,7 @@ use vstd::prelude::*;
 
 #[cfg_attr(inventory_verus, verus_verify)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum PageOrderViolation {
+pub(in crate::iac::cloudformation_ingest) enum PageOrderViolation {
     AfterTerminal,
     AfterFailure,
     RequestTokenMismatch,
@@ -26,7 +26,7 @@ pub(crate) enum PageOrderViolation {
         (false, false, true, _, _) => result is None,
     },
 ))]
-pub(crate) fn page_order_violation(
+pub(in crate::iac::cloudformation_ingest) fn page_order_violation(
     terminal_seen: bool,
     failed_seen: bool,
     token_matches: bool,
@@ -49,7 +49,10 @@ pub(crate) fn page_order_violation(
 #[cfg_attr(inventory_verus, verus_spec(result => ensures
     result == (parsed_terminal == terminal_claim),
 ))]
-pub(crate) fn terminal_evidence_matches(parsed_terminal: bool, terminal_claim: bool) -> bool {
+pub(in crate::iac::cloudformation_ingest) fn terminal_evidence_matches(
+    parsed_terminal: bool,
+    terminal_claim: bool,
+) -> bool {
     parsed_terminal == terminal_claim
 }
 
@@ -69,7 +72,7 @@ fn complete_page_set(page_count: usize, terminal: bool, failed: bool) -> bool {
     (evidence_count > 0 && !failed && terminal) ==> result == ScopeOutcome::Complete,
     (evidence_count > 0 && !failed && !terminal) ==> result == ScopeOutcome::Partial,
 ))]
-pub(crate) fn page_set_coverage(
+pub(in crate::iac::cloudformation_ingest) fn page_set_coverage(
     evidence_count: usize,
     terminal: bool,
     failed: bool,

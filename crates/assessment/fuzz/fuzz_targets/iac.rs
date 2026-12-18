@@ -15,12 +15,14 @@ use inventory_core::inventory::Region;
 use libfuzzer_sys::fuzz_target;
 use serde_json::{Value, json};
 
-#[path = "iac/terraform.rs"]
-mod terraform;
+#[path = "iac/cloudformation_ingest.rs"]
+mod cloudformation_ingest;
 #[path = "iac/declarations.rs"]
 mod declarations;
 #[path = "iac/preview.rs"]
 mod preview;
+#[path = "iac/terraform.rs"]
+mod terraform;
 
 const STACK_REGION: &str = "us-east-1";
 const FIRST_STACK_ID: &str = "arn:aws:cloudformation:us-east-1:111122223333:stack/worker/first";
@@ -197,6 +199,7 @@ fuzz_target!(init: { declarations::seed(); preview::seed(); }, |data: &[u8]| {
     }
     let region = Region::parse(STACK_REGION).expect("valid fixture region");
     structured_stack_list(data, &region);
+    cloudformation_ingest::exercise(data, &region);
     declarations::exercise(data);
     preview::exercise(data);
     let files = [ArtifactFile {
