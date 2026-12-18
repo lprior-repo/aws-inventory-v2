@@ -33,6 +33,9 @@ use std::error::Error;
 use std::io::{Cursor, Write};
 use std::sync::Arc;
 
+#[path = "report/ownership.rs"]
+mod ownership;
+
 const MAX_INPUT_BYTES: usize = 65_536;
 const OBSERVED_AT_MS: u64 = 1_735_689_600_000;
 const RESOURCE_ID: &str = "i-0abc1234";
@@ -987,6 +990,7 @@ fn exercise(input: &[u8]) {
 fn seed() {
     exercise(encoded_fixture(false).as_bytes());
     exercise(encoded_fixture(true).as_bytes());
+    ownership::seed();
     exercise(
         br#"{"schema_version":1,"coverage_state":"empty","is_green":false,"sections":[],"historical_sections":[],"future":{"decimal":0.123456789012345678901234567890123456789,"large":18446744073709551617,"exponent":2.5000e-06}}"#,
     );
@@ -994,4 +998,5 @@ fn seed() {
 
 fuzz_target!(init: { seed(); }, |input: &[u8]| {
     exercise(input);
+    ownership::exercise_owner_input(input);
 });
