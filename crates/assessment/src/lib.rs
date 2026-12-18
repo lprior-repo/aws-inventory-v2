@@ -28,6 +28,7 @@ pub mod finance {
 pub mod history {
     pub mod h01;
     pub mod h03;
+    pub mod h04;
 }
 pub mod iac {
     pub mod cdk_assembly;
