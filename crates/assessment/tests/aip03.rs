@@ -16,6 +16,10 @@ const REGION: &str = "us-east-1";
 const REQUEST_DIMENSIONS: [(&str, &str); 1] = [("regionCode", REGION)];
 const FIRST_CODE: &str = "AIP03-SKU.TERM1.SharedRate";
 const SECOND_CODE: &str = "AIP03-SKU.TERM2.SharedRate";
+const EARLY_FIRST_CODE: &str = "AIP03-SKU.EARLY-FIRST.SharedRate";
+const EARLY_SECOND_CODE: &str = "AIP03-SKU.EARLY-SECOND.SharedRate";
+const LATE_FIRST_CODE: &str = "AIP03-SKU.LATE-FIRST.SharedRate";
+const LATE_SECOND_CODE: &str = "AIP03-SKU.LATE-SECOND.SharedRate";
 const SERVICE: &str = "AIP03Service";
 const ITEM_DIMENSIONS: [(&str, &str); 2] = [("regionCode", REGION), ("servicecode", SERVICE)];
 
@@ -120,17 +124,20 @@ fn dated_fixture_bytes(
     late: (&str, &str),
 ) -> Vec<u8> {
     let mut terms = Map::new();
-    for (term_code, date, (first_amount, second_amount)) in [
-        ("EARLY", "2025-01-01T00:00:00Z", early),
-        ("LATE", "2026-01-01T00:00:00Z", late),
+    for (term_code, date, begin, end, amount) in [
+        ("EARLY-FIRST", "2025-01-01T00:00:00Z", "0", "100", early.0),
+        ("EARLY-SECOND", "2025-01-01T00:00:00Z", "100", "Inf", early.1),
+        ("LATE-FIRST", "2026-01-01T00:00:00Z", "0", "100", late.0),
+        ("LATE-SECOND", "2026-01-01T00:00:00Z", "100", "Inf", late.1),
     ] {
-        let mut dimensions = Map::new();
-        for (suffix, begin, end, amount) in [
-            ("First", "0", "100", first_amount),
-            ("Second", "100", "Inf", second_amount),
-        ] {
-            let code = format!("{SKU}.{term_code}.{suffix}");
-            dimensions.insert(code.clone(), json!({
+        let term_key = format!("{SKU}.{term_code}");
+        let code = format!("{term_key}.SharedRate");
+        terms.insert(term_key, json!({
+            "sku": SKU,
+            "offerTermCode": term_code,
+            "effectiveDate": date,
+            "termAttributes": {"purchaseOption": "Standard"},
+            "priceDimensions": {(code.clone()): {
                 "rateCode": code,
                 "description": "dated progressive request rate",
                 "unit": "Requests",
@@ -138,20 +145,16 @@ fn dated_fixture_bytes(
                 "endRange": end,
                 "appliesTo": [],
                 "pricePerUnit": {"USD": amount}
-            }));
-        }
-        terms.insert(format!("{SKU}.{term_code}"), json!({
-            "sku": SKU,
-            "offerTermCode": term_code,
-            "effectiveDate": date,
-            "termAttributes": {"purchaseOption": "Standard"},
-            "priceDimensions": dimensions
+            }}
         }));
     }
     serde_json::to_vec(&json!({
         "formatVersion": "v1.0",
         "publicationDate": "2026-03-01T12:30:45Z",
-        "products": {(SKU): {"sku": SKU, "attributes": {"regionCode": REGION}}},
+        "products": {(SKU): {"sku": SKU, "attributes": {
+            "regionCode": REGION,
+            "servicecode": SERVICE
+        }}},
         "terms": {"OnDemand": {(SKU): terms}}
     }))
     .expect("dated fixture offer serializes")
@@ -188,10 +191,14 @@ fn resolved_at<'a>(
     tier: u64,
     at: &str,
 ) -> ResolvedRate<'a> {
-    let term_code = if at.starts_with("2025-") { "EARLY" } else { "LATE" };
-    let rate_name = if code == FIRST_CODE { "First" } else { "Second" };
-    let dimension_code = format!("{SKU}.{term_code}.{rate_name}");
-    resolved_dimension(index, &dimension_code, tier, at)
+    let term_code = match (at.starts_with("2025-"), code == FIRST_CODE) {
+        (true, true) => "EARLY-FIRST",
+        (true, false) => "EARLY-SECOND",
+        (false, true) => "LATE-FIRST",
+        (false, false) => "LATE-SECOND",
+    };
+    let dimension_code = format!("{SKU}.{term_code}.SharedRate");
+    resolved_dimension_with_dimensions(index, &dimension_code, tier, at, &ITEM_DIMENSIONS)
 }
 
 fn resolved_dimension<'a>(
@@ -200,13 +207,23 @@ fn resolved_dimension<'a>(
     tier: u64,
     at: &str,
 ) -> ResolvedRate<'a> {
+    resolved_dimension_with_dimensions(index, dimension_code, tier, at, &REQUEST_DIMENSIONS)
+}
+
+fn resolved_dimension_with_dimensions<'a>(
+    index: &'a PriceIndex,
+    dimension_code: &str,
+    tier: u64,
+    at: &str,
+    dimensions: &[(&str, &str)],
+) -> ResolvedRate<'a> {
     let region = Region::parse(REGION).expect("fixture region is valid");
     resolve_rate(
         index,
         RateQuery {
             region: &region,
             sku: SKU,
-            dimensions: &REQUEST_DIMENSIONS,
+            dimensions,
             term_type: "OnDemand",
             dimension_code,
             currency: Currency::USD,
@@ -282,7 +299,10 @@ fn item_quote_prices_indexed_tier_siblings_and_recovers_after_unit_mismatch() {
 fn item_quote_uses_one_effective_interval_at_the_exact_rate_cutover() {
     let index = indexed_dates(("0.001", "0.0005"), ("0.002", "0.001"));
     let region = Region::parse(REGION).expect("region fixture is valid");
-    let candidates = [RateCandidate { sku: SKU, dimension_code: FIRST_CODE }];
+    let candidates = [
+        RateCandidate { sku: SKU, dimension_code: EARLY_FIRST_CODE },
+        RateCandidate { sku: SKU, dimension_code: LATE_FIRST_CODE },
+    ];
     let query = |at: &str| ItemRateQuery {
         partition: Partition::Aws,
         region: &region,
@@ -307,6 +327,10 @@ fn item_quote_uses_one_effective_interval_at_the_exact_rate_cutover() {
         charge.rate().effective_interval().ends_before()
             == Some(PriceDate::parse("2026-01-01").expect("valid date"))
     }));
+    assert_eq!(
+        old.priced().charges().iter().map(|charge| charge.rate().dimension_code()).collect::<Vec<_>>(),
+        [EARLY_FIRST_CODE, EARLY_SECOND_CODE],
+    );
     let at_cutover = price_item_tiered_quantity(
         &index,
         query("2026-01-01T00:00:00Z"),
@@ -318,6 +342,10 @@ fn item_quote_uses_one_effective_interval_at_the_exact_rate_cutover() {
         charge.rate().effective_interval().starts_on()
             == PriceDate::parse("2026-01-01").expect("valid date")
     }));
+    assert_eq!(
+        at_cutover.priced().charges().iter().map(|charge| charge.rate().dimension_code()).collect::<Vec<_>>(),
+        [LATE_FIRST_CODE, LATE_SECOND_CODE],
+    );
 }
 
 #[test]
@@ -705,7 +733,7 @@ fn numeric_tier_item_index() -> PriceIndex {
 fn item_quote_orders_numeric_tier_bounds_instead_of_lexical_rate_codes() {
     let index = numeric_tier_item_index();
     let region = Region::parse(REGION).expect("fixture region is valid");
-    let candidates = [RateCandidate { sku: SKU, dimension_code: "USAGE-ESTIMATE-SKU.TERM0.SharedRate" }];
+    let candidates = [RateCandidate { sku: SKU, dimension_code: "AIP03-SKU.TERM0.SharedRate" }];
     let query = ItemRateQuery {
         partition: Partition::Aws,
         region: &region,

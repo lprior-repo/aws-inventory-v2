@@ -67,6 +67,7 @@ Init ==
 
 Publish ==
     /\ phase = "ready"
+    /\ Mode # "recovery"
     /\ requestedUnit = GoodUnit
     /\ AmountIsExact(quantity, at)
     /\ phase' = "published"

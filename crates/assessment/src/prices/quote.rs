@@ -165,6 +165,7 @@ pub fn price_item_quantity<'index, 'query>(
     Ok(PricedItemRate { selected, priced })
 }
 
+#[derive(Debug)]
 pub struct PricedItemTiers<'index, 'query> {
     selected: ResolvedItemRate<'index, 'query>,
     priced: TieredPrice<'index>,

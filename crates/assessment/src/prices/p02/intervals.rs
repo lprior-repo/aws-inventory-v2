@@ -287,7 +287,7 @@ mod ordering {
         if indexed {
             row.starts_on = claim_index(row.index, row.starts_on, rates, claimed)?;
         }
-        Some(date_key(row.starts_on))
+        Some(i128::from(date_key(row.starts_on)))
     }
 
     #[cfg(inventory_verus)]

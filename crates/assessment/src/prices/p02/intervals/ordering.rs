@@ -1031,7 +1031,10 @@ fn insert_rate(
         return Cutover::Malformed;
     };
     let high = slots.len();
-    let threshold = u128::from(incoming.tier.begin);
+    let threshold = match u128::try_from(incoming.tier.begin) {
+        Ok(threshold) => threshold,
+        Err(_) => return Cutover::Malformed,
+    };
     #[cfg(inventory_verus)]
     let initial_rates: Ghost<Seq<IndexedRate>> = verus_exec_expr!(Ghost(rates@));
     let mut cursor = 0usize;
@@ -1040,7 +1043,8 @@ fn insert_rate(
     #[cfg_attr(inventory_verus, verus_spec(
         invariant
             initial_rates@ == old(rates)@,
-            next < group.len(), *incoming == group@[next as int], threshold == incoming.tier.begin,
+            next < group.len(), *incoming == group@[next as int],
+            threshold as int == incoming.tier.begin as int,
             high == old(slots)@.len(), high == slots.len() <= group.len(),
             ordered_rows(group@, high as int), summary(group@, slots@, 0, high as int),
             cursor <= high, skips(group@, slots@, cursor as int, threshold as int),

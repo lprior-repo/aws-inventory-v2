@@ -829,7 +829,6 @@ assessment_airate/AssessmentAirate.happy.expect-violation.cfg	12	Invariant NotRe
 assessment_aip03/AssessmentAip03.edge.expect-violation.cfg	12	Invariant NotReachedEdge is violated.
 assessment_aip03/AssessmentAip03.failure.expect-violation.cfg	12	Invariant NotReachedFailure is violated.
 assessment_aip03/AssessmentAip03.happy.expect-violation.cfg	12	Invariant NotReachedHappy is violated.
-assessment_aip03/AssessmentAip03.happy.expect-violation.cfg	12	Invariant NotReachedHappy is violated.
 assessment_aip03/AssessmentAip03.recovery.expect-violation.cfg	12	Invariant NotReachedRecovery is violated.
 assessment_aii22/AssessmentAii22.edge.expect-violation.cfg	12	Invariant NotReachedEdge is violated.
 assessment_aii22/AssessmentAii22.failure.expect-violation.cfg	12	Invariant NotReachedFailure is violated.

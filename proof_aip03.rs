@@ -1,4 +1,4 @@
-#[path = "/home/lewis/src/isoloated/ship.Tde3c6v7/land-tiers2529/crates/assessment/src/prices/p03/decision/numeric.rs"]
+#[path = "crates/assessment/src/prices/p03/decision/numeric.rs"]
 mod production_tier_numeric;
 
 #[cfg(inventory_verus)]
