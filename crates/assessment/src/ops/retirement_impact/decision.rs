@@ -1,7 +1,7 @@
 #[cfg(inventory_verus)]
 use vstd::prelude::*;
 use super::RetirementImpactStatus;
-use crate::evidence::edge::ScopeState;
+use crate::evidence::edge::{ReferenceState, ScopeState};
 
 #[cfg_attr(flux, flux::sig(fn(kind_matches: bool, selector_present: bool, id_matches: bool) -> bool[
     kind_matches && (!selector_present || id_matches)
@@ -33,34 +33,31 @@ pub(super) enum ScopeReferenceEvidence {
 #[cfg_attr(inventory_verus, verus_spec(evidence => ensures
     evidence == if !has_relationships {
         ScopeReferenceEvidence::NoRelationships
-    } else if unresolved {
-        ScopeReferenceEvidence::Unresolved
-    } else if unverified {
-        ScopeReferenceEvidence::UnverifiedClaim
-    } else if ambiguous {
-        ScopeReferenceEvidence::Ambiguous
     } else {
-        ScopeReferenceEvidence::Complete
+        match reference_state {
+            ReferenceState::Complete => ScopeReferenceEvidence::Complete,
+            ReferenceState::Ambiguous => ScopeReferenceEvidence::Ambiguous,
+            ReferenceState::Unresolved => ScopeReferenceEvidence::Unresolved,
+            ReferenceState::UnverifiedClaim => ScopeReferenceEvidence::UnverifiedClaim,
+        }
     },
 ))]
-pub(super) fn scope_reference_evidence(
+pub(super) fn scope_reference_evidence_for_state(
     has_relationships: bool,
-    ambiguous: bool,
-    unresolved: bool,
-    unverified: bool,
+    reference_state: ReferenceState,
 ) -> ScopeReferenceEvidence {
     if !has_relationships {
         ScopeReferenceEvidence::NoRelationships
-    } else if unresolved {
-        ScopeReferenceEvidence::Unresolved
-    } else if unverified {
-        ScopeReferenceEvidence::UnverifiedClaim
-    } else if ambiguous {
-        ScopeReferenceEvidence::Ambiguous
     } else {
-        ScopeReferenceEvidence::Complete
+        match reference_state {
+            ReferenceState::Complete => ScopeReferenceEvidence::Complete,
+            ReferenceState::Ambiguous => ScopeReferenceEvidence::Ambiguous,
+            ReferenceState::Unresolved => ScopeReferenceEvidence::Unresolved,
+            ReferenceState::UnverifiedClaim => ScopeReferenceEvidence::UnverifiedClaim,
+        }
     }
 }
+
 
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(complete => ensures

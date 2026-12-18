@@ -2,7 +2,7 @@
 EXTENDS Naturals, FiniteSets
 
 CONSTANT Scenario
-AllScenarios == {"happy", "failure", "edge", "mapping", "ambiguous"}
+AllScenarios == {"happy", "failure", "edge", "mapping", "ambiguous", "mixed", "empty-scope"}
 ASSUME Scenario \subseteq AllScenarios /\ Scenario # {}
 ScenarioIncludes(value) == value \in Scenario
 
@@ -36,6 +36,7 @@ WrongKindEdge == [from |-> Source, to |-> WrongKind, relation |-> Relationship]
 AccountDuplicateEdge == [from |-> Source, to |-> AccountDuplicate, relation |-> Relationship]
 Edges == {AffectedEdge, NeighborEdge, OtherAccountEdge, WrongKindEdge, AccountDuplicateEdge}
 UnresolvedAffected == [from |-> Source, relation |-> Relationship, claim |-> "unresolved",
+                       resolution |-> "unresolved",
                        target |-> [account |-> Affected.account,
                                    region |-> Affected.region,
                                    kind |-> Affected.kind,
@@ -43,22 +44,29 @@ UnresolvedAffected == [from |-> Source, relation |-> Relationship, claim |-> "un
                        candidates |-> {}]
 UnresolvedValues == {UnresolvedAffected}
 AmbiguousAffected == [from |-> Source, relation |-> Relationship, claim |-> "ambiguous",
+                      resolution |-> "verified",
                       target |-> [account |-> Affected.account,
                                   region |-> Affected.region,
                                   kind |-> Affected.kind,
                                   value |-> Affected.id],
                       candidates |-> {Affected, DuplicateIdentity}]
+UnverifiedAmbiguousAffected == [from |-> Source, relation |-> Relationship,
+    claim |-> "ambiguous", resolution |-> "unverified",
+    target |-> [account |-> Affected.account, region |-> Affected.region,
+                 kind |-> Affected.kind, value |-> Affected.id],
+    candidates |-> {Affected, DuplicateIdentity}]
 AmbiguousValues == {AmbiguousAffected}
-EvidenceReferences == UNION {UnresolvedValues, AmbiguousValues}
+UnverifiedAmbiguousValues == {UnverifiedAmbiguousAffected}
+EvidenceReferences == UNION {UnresolvedValues, AmbiguousValues, UnverifiedAmbiguousValues}
 
 FailureNotice == Notice("ec2", "v1", SomeSelector(Affected.id))
 EdgeNotice == Notice("ec2", "v1", SomeSelector(Neighbor.id))
 Notices == HappyNotices \cup {FailureNotice, EdgeNotice, DuplicateNotice, AmbiguousNotice}
 CoverageValues == {"complete", "partial"}
-Statuses == {"idle", "impacted", "unresolved", "ambiguous", "clear-scope", "incomplete", "unmapped"}
+Statuses == {"idle", "complete", "impacted", "unresolved", "unverified", "ambiguous", "clear-scope", "incomplete", "unmapped"}
 
-NoResult == [status |-> "idle", impacts |-> {}, unresolved |-> {},
-             ambiguousClaims |-> {}, ambiguity |-> {}]
+NoResult == [status |-> "idle", referenceState |-> "complete", impacts |-> {}, unresolved |-> {},
+             unverifiedClaims |-> {}, ambiguousClaims |-> {}, ambiguity |-> {}]
 selector_matches(notice, resource) ==
     IF notice.selector = NoSelector THEN TRUE
     ELSE resource.id = notice.selector.some
@@ -72,10 +80,20 @@ MatchingUnresolved(notice, refs) ==
         /\ selector_matches(notice, Resource(ref.target.account, ref.target.region,
                                               ref.target.kind, ref.target.value))}
 MatchingAmbiguous(notice, refs) ==
-    {ref \in refs : ref.claim = "ambiguous" /\ ref.relation = Relationship
-        /\ ref.target.kind = "AWS::EC2::Volume"
+    {ref \in refs : ref.claim = "ambiguous" /\ ref.resolution = "verified"
+        /\ ref.relation = Relationship /\ ref.target.kind = "AWS::EC2::Volume"
         /\ selector_matches(notice, Resource(ref.target.account, ref.target.region,
                                               ref.target.kind, ref.target.value))}
+MatchingUnverified(notice, refs) ==
+    {ref \in refs : ref.claim = "ambiguous" /\ ref.resolution = "unverified"
+        /\ ref.relation = Relationship /\ ref.target.kind = "AWS::EC2::Volume"
+        /\ selector_matches(notice, Resource(ref.target.account, ref.target.region,
+                                              ref.target.kind, ref.target.value))}
+MergedReferenceState(notice, refs) ==
+    IF MatchingUnresolved(notice, refs) # {} THEN "unresolved"
+    ELSE IF MatchingUnverified(notice, refs) # {} THEN "unverified"
+    ELSE IF MatchingAmbiguous(notice, refs) # {} THEN "ambiguous"
+    ELSE "complete"
 RelevantTargets(notice, observed) ==
     {resource \in observed : resource.kind = "AWS::EC2::Volume"
         /\ selector_matches(notice, resource)}
@@ -83,25 +101,28 @@ CandidateTargets(notice, observed) == RelevantTargets(notice, observed)
 Assess(notice, indexed, refs, coverage, completeScopes, observed) ==
     LET matches == MatchingEdges(notice, indexed)
         uncertain == MatchingUnresolved(notice, refs)
+        unverifiedClaims == MatchingUnverified(notice, refs)
         ambiguousClaims == MatchingAmbiguous(notice, refs)
+        referenceState == MergedReferenceState(notice, refs)
         identities == {edge.to : edge \in matches}
         candidates == CandidateTargets(notice, observed)
         collision == notice.selector # NoSelector /\ Cardinality(candidates) > 1
-        impacts == IF collision \/ ambiguousClaims # {} THEN {} ELSE identities
+        impacts == IF collision \/ referenceState # "complete" THEN {} ELSE identities
         ambiguity == IF collision THEN candidates
                      ELSE UNION {ref.candidates : ref \in ambiguousClaims}
         applicableTargets == RelevantTargets(notice, observed)
         scopeComplete == applicableTargets # {} /\ applicableTargets \ completeScopes = {}
         status == IF uncertain # {} THEN "unresolved"
+                  ELSE IF referenceState = "unverified" THEN "unverified"
                   ELSE IF ambiguousClaims # {} THEN "ambiguous"
                   ELSE IF collision THEN "ambiguous"
                   ELSE IF impacts # {} THEN "impacted"
                   ELSE IF applicableTargets = {} THEN "incomplete"
                   ELSE IF coverage = "complete" /\ scopeComplete THEN "clear-scope"
                   ELSE "incomplete"
-    IN [status |-> status, impacts |-> impacts,
-        unresolved |-> uncertain, ambiguousClaims |-> ambiguousClaims,
-        ambiguity |-> ambiguity]
+    IN [status |-> status, referenceState |-> referenceState, impacts |-> impacts,
+        unresolved |-> uncertain, unverifiedClaims |-> unverifiedClaims,
+        ambiguousClaims |-> ambiguousClaims, ambiguity |-> ambiguity]
 
 HappyObserved == {Source, Affected, Neighbor, WrongKind}
 FailureObserved == {Source, Affected}
@@ -113,6 +134,12 @@ FailureResult == Assess(FailureNotice, {}, {UnresolvedAffected}, "complete", {Af
 AmbiguousObserved == {Source, Affected}
 AmbiguousFirst == Assess(AmbiguousNotice, {AffectedEdge}, {}, "complete", {Affected}, AmbiguousObserved)
 AmbiguousResult == Assess(AmbiguousNotice, {}, {AmbiguousAffected}, "complete", {Affected}, AmbiguousObserved)
+MixedResult == Assess(AmbiguousNotice, {}, {AmbiguousAffected, UnverifiedAmbiguousAffected},
+                      "complete", {Affected}, AmbiguousObserved)
+NonAuthoritativeEmptyScopeResult == Assess(AmbiguousNotice, {}, {},
+                                           "complete", {}, AmbiguousObserved)
+AuthoritativeEmptyScopeResult == Assess(AmbiguousNotice, {}, {},
+                                        "complete", {Affected}, AmbiguousObserved)
 EdgeFirst == Assess(EdgeNotice, {NeighborEdge}, {}, "partial", {}, EdgeObserved)
 EdgeResult == Assess(EdgeNotice, {}, {}, "complete", {Neighbor}, EdgeObserved)
 DuplicateIdentityResult == Assess(DuplicateNotice, {AffectedEdge}, {}, "complete", {Affected, DuplicateIdentity}, DuplicateObserved)
@@ -138,12 +165,12 @@ MappingChoices == {BaseMapping, WrongServiceMapping, WrongVersionMapping,
                    WrongRelationMapping, WrongDirectionMapping, WrongKindMapping}
 AssessMapping(notice, mapping, indexed, refs, coverage, completeScopes, observed) ==
     IF mapping.service # notice.service \/ mapping.feature # notice.feature
-    THEN [status |-> "unmapped", impacts |-> {}, unresolved |-> {},
-          ambiguousClaims |-> {}, ambiguity |-> {}]
+    THEN [status |-> "unmapped", referenceState |-> "complete", impacts |-> {}, unresolved |-> {},
+          unverifiedClaims |-> {}, ambiguousClaims |-> {}, ambiguity |-> {}]
     ELSE IF mapping.relation # Relationship \/ mapping.direction # "to"
             \/ mapping.kind # "AWS::EC2::Volume"
-    THEN [status |-> "incomplete", impacts |-> {}, unresolved |-> {},
-          ambiguousClaims |-> {}, ambiguity |-> {}]
+    THEN [status |-> "incomplete", referenceState |-> "complete", impacts |-> {}, unresolved |-> {},
+          unverifiedClaims |-> {}, ambiguousClaims |-> {}, ambiguity |-> {}]
     ELSE Assess(notice, indexed, refs, coverage, completeScopes, observed)
 MappingMismatchResult == AssessMapping(DuplicateNotice, WrongServiceMapping,
     {AffectedEdge}, {}, "complete", {Affected}, {Source, Affected})
@@ -238,6 +265,25 @@ BeginAmbiguous ==
     /\ unresolved' = {} /\ coverage' = "complete"
     /\ completeScopes' = {Affected}
     /\ observed' = {Source, Affected}
+    /\ result' = NoResult /\ published' = NoResult
+    /\ UNCHANGED <<firstResult, adverseResult>>
+
+BeginMixed ==
+    /\ ScenarioIncludes("mixed") /\ phase = "idle"
+    /\ phase' = "assessing" /\ attempt' = 1
+    /\ notice' = AmbiguousNotice /\ mapping' = BaseMapping /\ mappingMode' = FALSE
+    /\ index' = {} /\ unresolved' = {AmbiguousAffected, UnverifiedAmbiguousAffected}
+    /\ coverage' = "complete" /\ completeScopes' = {Affected}
+    /\ observed' = AmbiguousObserved
+    /\ result' = NoResult /\ published' = NoResult
+    /\ UNCHANGED <<firstResult, adverseResult>>
+
+BeginEmptyScope ==
+    /\ ScenarioIncludes("empty-scope") /\ phase = "idle"
+    /\ phase' = "assessing" /\ attempt' = 1
+    /\ notice' = AmbiguousNotice /\ mapping' = BaseMapping /\ mappingMode' = FALSE
+    /\ index' = {} /\ unresolved' = {} /\ coverage' = "complete"
+    /\ completeScopes' = {} /\ observed' = AmbiguousObserved
     /\ result' = NoResult /\ published' = NoResult
     /\ UNCHANGED <<firstResult, adverseResult>>
 
@@ -355,8 +401,8 @@ RetryCoverage ==
     /\ UNCHANGED <<mapping, firstResult, adverseResult>>
 
 TerminalStutter == /\ phase = "done" /\ UNCHANGED vars
-Next == BeginHappy \/ BeginFailure \/ BeginEdge \/ BeginMappingSuccess \/ BeginAmbiguous \/ Evaluate \/ RetryUnresolved \/ RetryRecovery \/ RetryCoverage \/ RetryAmbiguous \/ RetryAmbiguousRecovery \/ RetryMappingMismatch \/ RetryMappingRecovery \/ TerminalStutter
-ProgressNext == BeginHappy \/ BeginFailure \/ BeginEdge \/ BeginMappingSuccess \/ BeginAmbiguous \/ Evaluate \/ RetryUnresolved \/ RetryRecovery \/ RetryCoverage \/ RetryAmbiguous \/ RetryAmbiguousRecovery \/ RetryMappingMismatch \/ RetryMappingRecovery
+Next == BeginHappy \/ BeginFailure \/ BeginEdge \/ BeginMappingSuccess \/ BeginAmbiguous \/ BeginMixed \/ BeginEmptyScope \/ Evaluate \/ RetryUnresolved \/ RetryRecovery \/ RetryCoverage \/ RetryAmbiguous \/ RetryAmbiguousRecovery \/ RetryMappingMismatch \/ RetryMappingRecovery \/ TerminalStutter
+ProgressNext == BeginHappy \/ BeginFailure \/ BeginEdge \/ BeginMappingSuccess \/ BeginAmbiguous \/ BeginMixed \/ BeginEmptyScope \/ Evaluate \/ RetryUnresolved \/ RetryRecovery \/ RetryCoverage \/ RetryAmbiguous \/ RetryAmbiguousRecovery \/ RetryMappingMismatch \/ RetryMappingRecovery
 Spec == Init /\ [][Next]_vars /\ WF_vars(ProgressNext)
 
 TypeOK ==
@@ -370,24 +416,25 @@ TypeOK ==
     /\ coverage \in CoverageValues
     /\ completeScopes \in SUBSET Resources
     /\ observed \in SUBSET Resources
-    /\ result = NoResult \/ result \in [status : Statuses, impacts : SUBSET Resources,
-                                             unresolved : SUBSET EvidenceReferences,
-                                             ambiguousClaims : SUBSET EvidenceReferences,
-                                             ambiguity : SUBSET Resources]
-    /\ published = NoResult \/ published \in [status : Statuses, impacts : SUBSET Resources,
-                                                   unresolved : SUBSET EvidenceReferences,
-                                                   ambiguousClaims : SUBSET EvidenceReferences,
-                                                   ambiguity : SUBSET Resources]
-    /\ firstResult = NoResult \/ firstResult \in [status : Statuses, impacts : SUBSET Resources,
-                                                     unresolved : SUBSET EvidenceReferences,
-                                                     ambiguousClaims : SUBSET EvidenceReferences,
-                                                     ambiguity : SUBSET Resources]
-    /\ adverseResult = NoResult \/ adverseResult \in [status : Statuses, impacts : SUBSET Resources,
-                                                       unresolved : SUBSET EvidenceReferences,
-                                                       ambiguousClaims : SUBSET EvidenceReferences,
-                                                       ambiguity : SUBSET Resources]
+    /\         result = NoResult \/ result \in [status : Statuses, referenceState : Statuses,
+            impacts : SUBSET Resources, unresolved : SUBSET EvidenceReferences,
+            unverifiedClaims : SUBSET EvidenceReferences,
+            ambiguousClaims : SUBSET EvidenceReferences, ambiguity : SUBSET Resources]
+    /\ published = NoResult \/ published \in [status : Statuses, referenceState : Statuses,
+        impacts : SUBSET Resources, unresolved : SUBSET EvidenceReferences,
+        unverifiedClaims : SUBSET EvidenceReferences,
+        ambiguousClaims : SUBSET EvidenceReferences, ambiguity : SUBSET Resources]
+    /\ firstResult = NoResult \/ firstResult \in [status : Statuses, referenceState : Statuses,
+        impacts : SUBSET Resources, unresolved : SUBSET EvidenceReferences,
+        unverifiedClaims : SUBSET EvidenceReferences,
+        ambiguousClaims : SUBSET EvidenceReferences, ambiguity : SUBSET Resources]
+    /\ adverseResult = NoResult \/ adverseResult \in [status : Statuses, referenceState : Statuses,
+        impacts : SUBSET Resources, unresolved : SUBSET EvidenceReferences,
+        unverifiedClaims : SUBSET EvidenceReferences,
+        ambiguousClaims : SUBSET EvidenceReferences, ambiguity : SUBSET Resources]
 
-ModelBounds == Cardinality(Resources) = 7 /\ Cardinality(Edges) = 5 /\ Cardinality(MappingChoices) = 6 /\ attempt <= 3
+ModelBounds == Cardinality(Resources) = 7 /\ Cardinality(Edges) = 5
+    /\ Cardinality(MappingChoices) = 6 /\ Cardinality(EvidenceReferences) = 3 /\ attempt <= 3
 PublicationMatches == (phase = "done" => result = published)
 NoStaleResultDuringRetry == (phase = "assessing" /\ attempt > 1 => result = NoResult /\ published = NoResult)
 ResultMatchesInput ==
@@ -397,16 +444,34 @@ ResultMatchesInput ==
         ELSE result = Assess(notice, index, unresolved, coverage, completeScopes, observed))
 NoImpactWithoutCoverage == (phase = "done" /\ result.status = "clear-scope" => coverage = "complete" /\ completeScopes \cap RelevantTargets(notice, observed) = RelevantTargets(notice, observed) /\ result.impacts = {})
 UncertaintyPrecedesImpact == (phase = "done" /\ result.unresolved # {} => result.status = "unresolved" /\ result.impacts = {})
+UnverifiedReferencePrecedesImpact ==
+    (phase = "done" /\ result.referenceState = "unverified" =>
+        result.status = "unverified" /\ result.impacts = {})
 AmbiguousIdentityIsExplicit == (phase = "done" /\ result.status = "ambiguous" => result.impacts = {} /\ Cardinality(result.ambiguity) > 1)
 UnresolvedReferencePrecedesImpact ==
     (phase = "done" /\ MatchingUnresolved(notice, unresolved) # {} =>
         result.status = "unresolved" /\ result.impacts = {})
 AmbiguousClaimPrecedesImpact ==
     (phase = "done" /\ MatchingAmbiguous(notice, unresolved) # {}
-        /\ MatchingUnresolved(notice, unresolved) = {} =>
+        /\ MatchingUnresolved(notice, unresolved) = {}
+        /\ MatchingUnverified(notice, unresolved) = {} =>
         result.status = "ambiguous" /\ result.impacts = {}
         /\ result.ambiguousClaims = MatchingAmbiguous(notice, unresolved)
         /\ result.ambiguity = UNION {ref.candidates : ref \in MatchingAmbiguous(notice, unresolved)})
+MixedReferenceStateWitness == ScenarioIncludes("mixed") /\ phase = "done" /\ attempt = 1
+    /\ result = MixedResult /\ result.referenceState = "unverified"
+    /\ MatchingAmbiguous(notice, unresolved) = {AmbiguousAffected}
+    /\ MatchingUnverified(notice, unresolved) = {UnverifiedAmbiguousAffected}
+    /\ result.status = "unverified" /\ result.referenceState = "unverified"
+    /\ result.impacts = {} /\ result.ambiguousClaims = {AmbiguousAffected}
+    /\ result.unverifiedClaims = {UnverifiedAmbiguousAffected}
+NotReachedMixedReferenceState == ~MixedReferenceStateWitness
+NonAuthoritativeEmptyScopeWitness == ScenarioIncludes("empty-scope") /\ phase = "done" /\ attempt = 1
+    /\ result = NonAuthoritativeEmptyScopeResult
+    /\ result.status = "incomplete" /\ result.impacts = {}
+    /\ AuthoritativeEmptyScopeResult.status = "clear-scope"
+    /\ AuthoritativeEmptyScopeResult.impacts = {}
+NotReachedNonAuthoritativeEmptyScope == ~NonAuthoritativeEmptyScopeWitness
 AmbiguousClaimSafetyReached ==
     ScenarioIncludes("ambiguous") /\ phase = "done" /\ attempt = 2
         /\ MatchingAmbiguous(notice, unresolved) = {AmbiguousAffected}

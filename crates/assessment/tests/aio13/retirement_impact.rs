@@ -143,6 +143,31 @@ fn verified_outcome<'a>(
     )?)
 }
 
+fn unverified_ambiguous_outcome<'a>(
+    source: Endpoint<'a>,
+    mut candidates: [Endpoint<'a>; 2],
+    candidate_kind: &'a str,
+) -> Result<ReferenceOutcome<'a>, Box<dyn Error>> {
+    candidates.sort_unstable();
+    let target_ref = Reference::new(
+        source.account(),
+        source.region(),
+        TARGET_KIND,
+        RelationTargetMode::SelectedFields,
+        &[42],
+        "unverified-target",
+        &[candidate_kind],
+    )?;
+    Ok(ReferenceOutcome::ambiguous(
+        source,
+        "attached-to",
+        EdgeSource::Model,
+        target_ref,
+        &candidates,
+        EVIDENCE_KEYS,
+    )?)
+}
+
 fn ambiguous_outcome<'a>(
     source: Endpoint<'a>,
     candidates: [Endpoint<'a>; 2],
@@ -688,6 +713,26 @@ fn no_relationships_clear_only_for_a_native_complete_target_scope() -> TestResul
     let kind = Kind::parse(TARGET_KIND)?;
     let mappings = [mapping(&notice, &relation, &kind)];
 
+    let non_authoritative_scope = ScopeEvidence::for_target(target, 0, &[])?;
+    let adverse = build_maintenance_calendar_with_retirement_impacts(
+        &[],
+        &[],
+        &[],
+        std::slice::from_ref(&notice),
+        &mappings,
+        &snapshot,
+        &[non_authoritative_scope],
+    )?;
+    let adverse_report = adverse
+        .retirement_impact(notice.notice_id().as_str())
+        .ok_or("maintenance calendar omitted the non-authoritative empty-scope result")?;
+    assert_eq!(adverse_report.status, RetirementImpactStatus::Incomplete);
+    assert_eq!(adverse_report.relevant_scopes, 1);
+    assert_eq!(adverse_report.complete_scopes, 0);
+    assert!(adverse_report.impacts.is_empty());
+    assert!(!adverse_report.absence_asserted);
+    assert_eq!(adverse.retirements.counts.no_impact_within_verified_scope, 0);
+
     let assessment = build_maintenance_calendar_with_retirement_impacts(
         &[], &[], &[], std::slice::from_ref(&notice), &mappings, &snapshot, &[scope],
     )?;
@@ -726,7 +771,7 @@ fn no_relationships_clear_only_for_a_native_complete_target_scope() -> TestResul
 }
 
 #[test]
-fn explicit_ambiguity_precedes_unrelated_unverified_reference_state() -> TestResult {
+fn verified_ambiguity_is_preserved_with_unrelated_claims() -> TestResult {
     let notice = notice("vol-1")?;
     let source = endpoint(SOURCE_ACCOUNT, REGION, SOURCE_KIND, "i-source")?;
     let selected = endpoint(SOURCE_ACCOUNT, REGION, TARGET_KIND, "vol-1")?;
@@ -772,9 +817,9 @@ fn explicit_ambiguity_precedes_unrelated_unverified_reference_state() -> TestRes
     assert!(report.impacts.is_empty());
     assert_eq!(report.ambiguous.len(), 1);
     assert_eq!(report.ambiguous.first().map(|impact| impact.endpoint), Some(selected));
-    assert_eq!(report.ambiguous.first().map(|impact| impact.relationship), Some(&ambiguous));
+    assert_eq!(report.ambiguous.first().map(|impact| impact.relationship), Some(ambiguous));
     assert_eq!(report.uncertain.len(), 1);
-    assert_eq!(report.uncertain.first().map(|row| row.relationship), Some(&ambiguous));
+    assert_eq!(report.uncertain.first().map(|row| row.relationship), Some(ambiguous));
     assert_eq!(report.uncertain.first().map(|row| row.scope_endpoint), Some(Some(selected)));
     assert_eq!(
         report.uncertain.first().map(|row| row.reason),
@@ -785,27 +830,64 @@ fn explicit_ambiguity_precedes_unrelated_unverified_reference_state() -> TestRes
 }
 
 #[test]
-fn matching_ambiguity_with_same_scope_unverified_claim_remains_unverified() -> TestResult {
+fn verified_ambiguity_and_unverified_claim_merge_to_unverified_scope() -> TestResult {
     let notice = notice("vol-1")?;
     let source = endpoint(SOURCE_ACCOUNT, REGION, SOURCE_KIND, "i-source")?;
-    let unrelated_source = endpoint(SOURCE_ACCOUNT, REGION, SOURCE_KIND, "i-unrelated")?;
     let selected = endpoint(SOURCE_ACCOUNT, REGION, TARGET_KIND, "vol-1")?;
     let candidate = endpoint(SOURCE_ACCOUNT, REGION, TARGET_KIND, "vol-2")?;
-    let ambiguous = ambiguous_outcome(source, [selected, candidate], TARGET_KIND)?;
-    let unrelated_target_ref = reference(selected.id(), selected.region())?;
-    let unrelated = ReferenceOutcome::resolved(
-        unrelated_source,
-        "unrelated-link",
-        EdgeSource::ReviewedRule,
-        unrelated_target_ref,
-        selected,
-        EVIDENCE_KEYS,
-    )?;
-    let mut nodes = [key(source)?, key(unrelated_source)?, key(selected)?, key(candidate)?];
+    let verified = ambiguous_outcome(source, [selected, candidate], TARGET_KIND)?;
+    let unverified = unverified_ambiguous_outcome(source, [selected, candidate], TARGET_KIND)?;
+    assert_eq!(verified.resolution(), ResolutionStatus::VerifiedAmbiguous);
+    assert_eq!(unverified.resolution(), ResolutionStatus::UnverifiedClaim);
+    let mut nodes = [key(source)?, key(selected)?, key(candidate)?];
     sort_keys(&mut nodes);
-    let edges = [ambiguous, unrelated];
-    let ambiguous = edges.first().ok_or("missing ambiguous test edge")?;
-    let unrelated = edges.get(1).ok_or("missing unrelated test edge")?;
+    let edges = [verified, unverified];
+    let verified = edges.first().ok_or("missing verified ambiguous edge")?;
+    let unverified = edges.get(1).ok_or("missing unverified ambiguous edge")?;
+    let snapshot = graph(SnapshotCoverage::Complete, &nodes, &edges)?;
+    let relation = Relation::parse("attached-to")?;
+    let kind = Kind::parse(TARGET_KIND)?;
+    let mappings = [mapping(&notice, &relation, &kind)];
+    let assessment = build_maintenance_calendar_with_retirement_impacts(
+        &[], &[], &[], std::slice::from_ref(&notice), &mappings, &snapshot, &[],
+    )?;
+    let report = assessment
+        .retirement_impact(notice.notice_id().as_str())
+        .ok_or("maintenance calendar omitted mixed reference-state claim")?;
+
+    assert_eq!(report.status, RetirementImpactStatus::Unverified);
+    assert_eq!(assessment.retirements.counts.unverified, 1);
+    assert_eq!(assessment.retirements.counts.ambiguous, 0);
+    assert_eq!(report.relevant_scopes, 1);
+    assert_eq!(report.complete_scopes, 0);
+    assert!(report.impacts.is_empty());
+    assert_eq!(report.ambiguous.len(), 1);
+    assert_eq!(report.ambiguous.first().map(|impact| impact.endpoint), Some(selected));
+    assert!(report.uncertain.iter().any(|row| {
+        std::ptr::eq(row.relationship, verified)
+            && row.reason == RelationshipUncertainty::AmbiguousClaim
+            && row.scope_endpoint == Some(selected)
+    }));
+    assert!(report.uncertain.iter().any(|row| {
+        std::ptr::eq(row.relationship, unverified)
+            && row.reason == RelationshipUncertainty::UnverifiedClaim
+            && row.scope_endpoint == Some(selected)
+    }));
+    assert!(!report.absence_asserted);
+    Ok(())
+}
+
+#[test]
+fn unverified_ambiguity_on_selected_target_is_not_verified() -> TestResult {
+    let notice = notice("vol-1")?;
+    let source = endpoint(SOURCE_ACCOUNT, REGION, SOURCE_KIND, "i-source")?;
+    let selected = endpoint(SOURCE_ACCOUNT, REGION, TARGET_KIND, "vol-1")?;
+    let candidate = endpoint(SOURCE_ACCOUNT, REGION, TARGET_KIND, "vol-2")?;
+    let unverified_ambiguous = unverified_ambiguous_outcome(source, [selected, candidate], TARGET_KIND)?;
+    let mut nodes = [key(source)?, key(selected)?, key(candidate)?];
+    sort_keys(&mut nodes);
+    let edges = [unverified_ambiguous];
+    let unverified_ambiguous = edges.first().ok_or("missing unverified ambiguous test edge")?;
     let snapshot = graph(SnapshotCoverage::Complete, &nodes, &edges)?;
     let relation = Relation::parse("attached-to")?;
     let kind = Kind::parse(TARGET_KIND)?;
@@ -829,25 +911,83 @@ fn matching_ambiguity_with_same_scope_unverified_claim_remains_unverified() -> T
     assert_eq!(report.relevant_scopes, 1);
     assert_eq!(report.complete_scopes, 0);
     assert!(report.impacts.is_empty());
-    assert_eq!(report.ambiguous.len(), 1);
-    assert_eq!(report.ambiguous.first().map(|impact| impact.endpoint), Some(selected));
-    assert_eq!(report.ambiguous.first().map(|impact| impact.relationship), Some(&ambiguous));
-    assert_eq!(report.uncertain.len(), 2);
+    assert_eq!(report.ambiguous.len(), 0);
+    assert_eq!(report.uncertain.len(), 1);
     assert!(report.uncertain.iter().any(|row| {
-        std::ptr::eq(row.relationship, &ambiguous)
-            && row.reason == RelationshipUncertainty::AmbiguousClaim
-            && row.scope_endpoint == Some(selected)
-    }));
-    assert!(report.uncertain.iter().any(|row| {
-        std::ptr::eq(row.relationship, &unrelated)
+        std::ptr::eq(row.relationship, unverified_ambiguous)
             && row.reason == RelationshipUncertainty::UnverifiedClaim
             && row.scope_endpoint == Some(selected)
-    }));
-    assert!(!report.uncertain.iter().any(|row| {
-        std::ptr::eq(row.relationship, &ambiguous)
-            && row.reason == RelationshipUncertainty::UnverifiedClaim
     }));
     assert!(!report.absence_asserted);
+    Ok(())
+}
+
+#[test]
+fn unverified_ambiguous_claim_has_same_status_in_both_mapping_directions() -> TestResult {
+    let source = endpoint(SOURCE_ACCOUNT, REGION, SOURCE_KIND, "i-source")?;
+    let selected = endpoint(SOURCE_ACCOUNT, REGION, TARGET_KIND, "vol-1")?;
+    let candidate = endpoint(SOURCE_ACCOUNT, REGION, TARGET_KIND, "vol-2")?;
+    let unverified = unverified_ambiguous_outcome(source, [selected, candidate], TARGET_KIND)?;
+    assert_eq!(unverified.resolution(), ResolutionStatus::UnverifiedClaim);
+    let mut nodes = [key(source)?, key(selected)?, key(candidate)?];
+    sort_keys(&mut nodes);
+    let edges = [unverified];
+    let claim = edges.first().ok_or("missing unverified ambiguous claim")?;
+    let snapshot = graph(SnapshotCoverage::Complete, &nodes, &edges)?;
+    let relation = Relation::parse("attached-to")?;
+    let instance_kind = Kind::parse(SOURCE_KIND)?;
+    let volume_kind = Kind::parse(TARGET_KIND)?;
+    let from_notice = notice("i-source")?;
+    let from_mapping = mapping_fields(
+        from_notice.service(),
+        from_notice.feature_version(),
+        &relation,
+        RelationshipEndpoint::From,
+        &instance_kind,
+    );
+    let from_assessment = build_maintenance_calendar_with_retirement_impacts(
+        &[], &[], &[], std::slice::from_ref(&from_notice), &[from_mapping], &snapshot, &[],
+    )?;
+    let from_report = from_assessment
+        .retirement_impact(from_notice.notice_id().as_str())
+        .ok_or("maintenance calendar omitted unverified From claim")?;
+    assert_eq!(from_report.status, RetirementImpactStatus::Unverified);
+    assert_eq!(from_assessment.retirements.counts.unverified, 1);
+    assert_eq!(from_report.ambiguous.len(), 0);
+    assert!(from_report.impacts.is_empty());
+    assert_eq!(from_report.uncertain.len(), 1);
+    assert!(from_report.uncertain.iter().any(|row| {
+        std::ptr::eq(row.relationship, claim)
+            && row.reason == RelationshipUncertainty::UnverifiedClaim
+            && row.scope_endpoint == Some(source)
+    }));
+    assert!(!from_report.absence_asserted);
+
+    let to_notice = notice("vol-1")?;
+    let to_mapping = mapping_fields(
+        to_notice.service(),
+        to_notice.feature_version(),
+        &relation,
+        RelationshipEndpoint::To,
+        &volume_kind,
+    );
+    let to_assessment = build_maintenance_calendar_with_retirement_impacts(
+        &[], &[], &[], std::slice::from_ref(&to_notice), &[to_mapping], &snapshot, &[],
+    )?;
+    let to_report = to_assessment
+        .retirement_impact(to_notice.notice_id().as_str())
+        .ok_or("maintenance calendar omitted unverified To claim")?;
+    assert_eq!(to_report.status, RetirementImpactStatus::Unverified);
+    assert_eq!(to_assessment.retirements.counts.unverified, 1);
+    assert_eq!(to_report.ambiguous.len(), 0);
+    assert!(to_report.impacts.is_empty());
+    assert_eq!(to_report.uncertain.len(), 1);
+    assert!(to_report.uncertain.iter().any(|row| {
+        std::ptr::eq(row.relationship, claim)
+            && row.reason == RelationshipUncertainty::UnverifiedClaim
+            && row.scope_endpoint == Some(selected)
+    }));
+    assert!(!to_report.absence_asserted);
     Ok(())
 }
 
@@ -880,9 +1020,9 @@ fn matching_ambiguous_relationship_is_never_reported_as_absence() -> TestResult 
         report.ambiguous.first().map(|impact| impact.endpoint),
         Some(selected),
     );
-    assert_eq!(report.ambiguous.first().map(|impact| impact.relationship), Some(&ambiguous));
+    assert_eq!(report.ambiguous.first().map(|impact| impact.relationship), Some(ambiguous));
     assert_eq!(report.uncertain.len(), 1);
-    assert_eq!(report.uncertain.first().map(|row| row.relationship), Some(&ambiguous));
+    assert_eq!(report.uncertain.first().map(|row| row.relationship), Some(ambiguous));
     assert_eq!(report.uncertain.first().map(|row| row.scope_endpoint), Some(Some(selected)));
     assert_eq!(
         report.uncertain.first().map(|row| row.reason),

@@ -3,7 +3,7 @@ use inventory_core::inventory::{EdgeSource, Kind, Relation};
 use crate::evidence::edge::ScopeEvidence;
 use crate::maps::graph::{CanonicalGraph, GraphError, SnapshotCoverage};
 use crate::ops::service_retirement::{FeatureVersion, RetirementNotice, ServiceName};
-use crate::snapshot::s05::{Endpoint, ReferenceOutcome, Resolution};
+use crate::snapshot::s05::{Endpoint, ReferenceOutcome, Resolution, ResolutionStatus};
 
 #[path = "retirement_impact/status.rs"]
 mod status;
@@ -200,7 +200,12 @@ fn has_incompatible_observed_mapping(
 fn outcome_uncertainty(relationship: &ReferenceOutcome<'_>) -> Option<RelationshipUncertainty> {
     match relationship.claimed_resolution() {
         Resolution::Unresolved => Some(RelationshipUncertainty::Unresolved),
-        Resolution::Ambiguous(_) => Some(RelationshipUncertainty::AmbiguousClaim),
+        Resolution::Ambiguous(_)
+            if relationship.resolution() == ResolutionStatus::VerifiedAmbiguous =>
+        {
+            Some(RelationshipUncertainty::AmbiguousClaim)
+        }
+        Resolution::Ambiguous(_) => Some(RelationshipUncertainty::UnverifiedClaim),
         Resolution::Resolved(_)
             if relationship.resolution()
                 != crate::snapshot::s05::ResolutionStatus::VerifiedResolved =>
@@ -300,13 +305,10 @@ fn scope_coverage(
         relevant_scopes = relevant_scopes.saturating_add(1);
         let assessment = index.assess(endpoint)?;
         let has_relationships = !assessment.forward.is_empty() || !assessment.reverse.is_empty();
-        let ambiguous = assessment.ambiguous_claims > 0
-            || assessment.reference_state == crate::evidence::edge::ReferenceState::Ambiguous;
-        let unresolved = assessment.reference_state == crate::evidence::edge::ReferenceState::Unresolved;
-        let unverified = !ambiguous
-            && assessment.reference_state == crate::evidence::edge::ReferenceState::UnverifiedClaim;
-        let reference_evidence =
-            decision::scope_reference_evidence(has_relationships, ambiguous, unresolved, unverified);
+        let reference_evidence = decision::scope_reference_evidence_for_state(
+            has_relationships,
+            assessment.reference_state,
+        );
         let (ambiguous_count, unresolved_count, unverified_count) =
             decision::scope_reference_uncertainty_counts(reference_evidence);
         ambiguous_references = ambiguous_references.saturating_add(ambiguous_count);
