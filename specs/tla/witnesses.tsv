@@ -702,3 +702,8 @@ assessment_ais13/AssessmentAis13Charge.limit-rejection.expect-violation.cfg	12	I
 assessment_ais13/AssessmentAis13Charge.limit-retry.expect-violation.cfg	12	Invariant NotReachedLimitRetry is violated.
 assessment_ais13/AssessmentAis13Charge.overcap.expect-violation.cfg	12	Invariant NotReachedOverCapRejection is violated.
 assessment_ais13/AssessmentAis13Charge.recovery.expect-violation.cfg	12	Invariant NotReachedRecovery is violated.
+assessment_s13/AssessmentS13.child-history-replay.expect-violation.cfg	12	Invariant NotReachedChildHistoryReplay is violated.
+assessment_s13/AssessmentS13.child-repeat-withheld.expect-violation.cfg	12	Invariant NotReachedChildRepeatWithheld is violated.
+assessment_s13/AssessmentS13.flagged-child-recovery.expect-violation.cfg	12	Invariant NotReachedFlaggedChildRecovery is violated.
+assessment_s13/AssessmentS13.missing-partial-child-recovery.expect-violation.cfg	12	Invariant NotReachedMissingPartialChildRecovery is violated.
+assessment_s13/AssessmentS13.same-account-recovery.expect-violation.cfg	12	Invariant NotReachedSameAccountRecovery is violated.

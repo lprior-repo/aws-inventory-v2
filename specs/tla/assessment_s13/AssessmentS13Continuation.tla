@@ -10,8 +10,8 @@ vars == <<phase, incomingCursor, done, outgoingTokenPresent,
 IncomingCursors == {"absent", "present"}
 Decisions == {"none", "accept", "reject"}
 
-ContinuationShape(done, tokenPresent, digestPresent) ==
-    done # tokenPresent /\ done # digestPresent
+ContinuationShape(terminal, tokenPresent, digestPresent) ==
+    terminal # tokenPresent /\ terminal # digestPresent
 
 Init ==
     /\ phase = "ready"
@@ -51,9 +51,10 @@ TypeOK ==
 DecisionMatchesShape ==
     /\ (phase = "ready" => decision = "none")
     /\ (phase = "submitted" =>
-         decision = IF ContinuationShape(done, outgoingTokenPresent,
-                                         outgoingDigestPresent)
-                    THEN "accept" ELSE "reject")
+         /\ decision \in {"accept", "reject"}
+         /\ (decision = "accept" <=>
+              IF done THEN ~outgoingTokenPresent /\ ~outgoingDigestPresent
+              ELSE outgoingTokenPresent /\ outgoingDigestPresent))
 
 NotReachedAcceptedContinuationWithoutCursor == ~(
     phase = "submitted" /\ incomingCursor = "absent"
