@@ -651,50 +651,6 @@ fn assert_invalid_inventory_page_requests(
 }
 
 #[test]
-fn cancelled_inventory_page_recovery_preserves_scope_and_rows() -> TestResult {
-    let catalog = catalog()?;
-    let record = fixture::record_with_name(&catalog, fixture::KNOWN_KIND, "shared")?;
-    let rows = [
-        fixture::InventoryRow {
-            kind: fixture::KNOWN_KIND,
-            id: "a",
-            record: &record,
-        },
-        fixture::InventoryRow {
-            kind: fixture::KNOWN_KIND,
-            id: "b",
-            record: &record,
-        },
-    ];
-    let scopes = [("123456789012", "global"), ("123456789012", "global")];
-    let bytes = fixture::snapshot_scoped(&catalog, 200, &rows, &scopes)?;
-    let identity = SnapshotIdentity::for_catalog(Partition::Aws, &catalog);
-    let snapshot = open(&identity, &bytes)?;
-    let cancel = CancellationToken::new();
-    cancel.cancel();
-    assert_eq!(
-        page(&snapshot, &catalog, scope(), None, 1, &cancel).map(|_| ()),
-        Err(RelationError::Cancelled)
-    );
-    let recovered = page(
-        &snapshot,
-        &catalog,
-        scope(),
-        None,
-        2,
-        &CancellationToken::new(),
-    )?;
-    let rows = recovered.rows().collect::<Result<Vec<_>, _>>()?;
-    assert_eq!(rows.len(), 2);
-    assert_eq!(rows.first().map(|row| row.identity.id), Some("a"));
-    assert_eq!(rows.get(1).map(|row| row.identity.id), Some("b"));
-    assert_eq!(recovered.scope(), scope());
-    assert_eq!(recovered.as_of_ms(), 200);
-    assert_eq!(recovered.coverage(), ScopeCoverageState::Complete);
-    Ok(())
-}
-
-#[test]
 fn rejects_public_invalid_limit_and_scope() -> TestResult {
     let catalog = catalog()?;
     let record = fixture::record_with_name(&catalog, fixture::KNOWN_KIND, "shared-name")?;

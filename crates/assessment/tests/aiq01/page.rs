@@ -148,26 +148,32 @@ fn cancelled_inventory_page_recovery_preserves_scope_and_rows() -> TestResult {
     let identity = SnapshotIdentity::for_catalog(Partition::Aws, &catalog);
     let snapshot = open(&identity, &bytes)?;
     let cancel = CancellationToken::new();
+    let first = page(&snapshot, &catalog, scope(), None, 1, &cancel)?;
+    let first_row = first.rows().next().ok_or("first page row missing")??;
+    assert_eq!(first_row.identity.id, "a");
+    let cursor = first.next().ok_or("second row cursor missing")?;
     cancel.cancel();
     assert_eq!(
-        page(&snapshot, &catalog, scope(), None, 1, &cancel).map(|_| ()),
+        page(&snapshot, &catalog, scope(), Some(cursor), 1, &cancel).map(|_| ()),
         Err(RelationError::Cancelled)
     );
     let recovered = page(
         &snapshot,
         &catalog,
         scope(),
-        None,
-        2,
+        Some(cursor),
+        1,
         &CancellationToken::new(),
     )?;
-    let rows = recovered.rows().collect::<Result<Vec<_>, _>>()?;
-    assert_eq!(rows.len(), 2);
-    assert_eq!(rows.first().map(|row| row.identity.id), Some("a"));
-    assert_eq!(rows.get(1).map(|row| row.identity.id), Some("b"));
-    assert_eq!(recovered.scope(), scope());
-    assert_eq!(recovered.as_of_ms(), 200);
+    let row = recovered
+        .rows()
+        .next()
+        .ok_or("recovered page row missing")??;
+    assert_eq!(row.identity.id, "b");
+    assert_eq!(row.scope, scope());
+    assert_eq!(row.as_of_ms, 200);
     assert_eq!(recovered.coverage(), ScopeCoverageState::Complete);
+    assert_eq!(recovered.next(), None);
     Ok(())
 }
 
@@ -225,8 +231,7 @@ fn scoped_page_cursor_resumes_and_rejects_foreign_scope() -> TestResult {
     let cursor = first
         .next()
         .ok_or("second in-scope row should have cursor")?;
-    let cancelled = CancellationToken::new();
-    cancelled.cancel();
+    cancel.cancel();
     assert_eq!(
         page(
             &snapshot,
@@ -234,7 +239,7 @@ fn scoped_page_cursor_resumes_and_rejects_foreign_scope() -> TestResult {
             selected_scope,
             Some(cursor),
             1,
-            &cancelled
+            &cancel
         )
         .map(|_| ()),
         Err(RelationError::Cancelled)
@@ -242,7 +247,23 @@ fn scoped_page_cursor_resumes_and_rejects_foreign_scope() -> TestResult {
     assert_eq!(cursor.identity().id, "a");
     assert_eq!(cursor.scope(), selected_scope);
     assert_eq!(cursor.as_of_ms(), 200);
-    assert_cursor_recovery(&snapshot, &catalog, selected_scope, cursor)?;
+    let recovered = page(
+        &snapshot,
+        &catalog,
+        selected_scope,
+        Some(cursor),
+        1,
+        &CancellationToken::new(),
+    )?;
+    let recovered_row = recovered
+        .rows()
+        .next()
+        .ok_or("recovered cursor row missing")??;
+    assert_eq!(recovered_row.identity.id, "b");
+    assert_eq!(recovered_row.scope, selected_scope);
+    assert_eq!(recovered_row.as_of_ms, 200);
+    assert_eq!(recovered.coverage(), ScopeCoverageState::Complete);
+    assert_eq!(recovered.next(), None);
 
     let (_, changed_time_bytes, changed_content_bytes) = cursor_fixture(&catalog)?;
     let changed_time_snapshot = open(&identity, &changed_time_bytes)?;
@@ -335,6 +356,78 @@ fn assert_future_tags_are_excluded(row: &q01::InventoryPageRow<'_, '_>) {
 }
 
 #[test]
+fn inventory_page_includes_evidence_at_the_snapshot_cutoff() -> TestResult {
+    let catalog = catalog()?;
+    let record = fixture::record_with_name(&catalog, fixture::KNOWN_KIND, "cutoff")?;
+    let rows = [fixture::InventoryRow {
+        kind: fixture::KNOWN_KIND,
+        id: "cutoff-row",
+        record: &record,
+    }];
+    let history = [fixture::HistorySpec {
+        kind: fixture::KNOWN_KIND,
+        id: "cutoff-row",
+        first_seen: 100,
+        last_changed: 200,
+        provenance: "at-cutoff",
+        content_hash: None,
+    }];
+    let tags = [fixture::TagSpec {
+        kind: fixture::KNOWN_KIND,
+        id: "cutoff-row",
+        observed_at_ms: 200,
+        key: "owner",
+        value: "cutoff-team",
+    }];
+    let bytes = fixture::snapshot_scoped_with_evidence(
+        &catalog,
+        200,
+        &rows,
+        &[("123456789012", "global")],
+        &history,
+        &tags,
+    )?;
+    let identity = SnapshotIdentity::for_catalog(Partition::Aws, &catalog);
+    let snapshot = open(&identity, &bytes)?;
+    let result = page(
+        &snapshot,
+        &catalog,
+        scope(),
+        None,
+        1,
+        &CancellationToken::new(),
+    )?;
+    let row = result
+        .rows()
+        .next()
+        .ok_or("cutoff resource row missing")??;
+    assert_eq!(row.confidence, Confidence::Verified);
+    assert_eq!(row.tag_observed_at_ms, Some(200));
+    assert_eq!(
+        row.tags,
+        &[q01::Tag {
+            key: "owner",
+            value: "cutoff-team"
+        }]
+    );
+    assert!(row.provenance.iter().any(|evidence| matches!(
+        evidence,
+        Provenance::ObservationHistory {
+            last_changed: 200,
+            source: "at-cutoff",
+            ..
+        }
+    )));
+    assert!(row.provenance.iter().any(|evidence| matches!(
+        evidence,
+        Provenance::TagHistory {
+            observed_at_ms: 200,
+            ..
+        }
+    )));
+    Ok(())
+}
+
 fn inventory_page_hides_future_unknown_tags_but_keeps_prior_provenance() -> TestResult {
     let catalog = catalog()?;
     let record = fixture::record_with_name(&catalog, fixture::KNOWN_KIND, "future-tag")?;
@@ -428,19 +521,19 @@ proptest::proptest! {
             let mut last_id = None;
             for row in result.rows() {
                 let row = row.map_err(|error| proptest::test_runner::TestCaseError::fail(error.to_string()))?;
-                prop_assert!(observed.insert(row.identity.id.to_owned()));
+                proptest::prop_assert!(observed.insert(row.identity.id.to_owned()));
                 last_id = Some(row.identity.id);
             }
             cursor = result.next();
             if let Some(cursor) = cursor {
-                prop_assert_eq!(last_id, Some(cursor.identity().id));
-                prop_assert_eq!(cursor.scope(), requested);
-                prop_assert_eq!(cursor.as_of_ms(), 200);
+                proptest::prop_assert_eq!(last_id, Some(cursor.identity().id));
+                proptest::prop_assert_eq!(cursor.scope(), requested);
+                proptest::prop_assert_eq!(cursor.as_of_ms(), 200);
             } else {
                 break;
             }
         }
-        prop_assert_eq!(observed, BTreeSet::from([String::from("a"), String::from("b")]));
+        proptest::prop_assert_eq!(observed, BTreeSet::from([String::from("a"), String::from("b")]));
     }
 
     #[test]
@@ -472,27 +565,35 @@ proptest::proptest! {
         loop {
             let result = page(&snapshot, &catalog, requested, cursor, limit, &cancel)
                 .map_err(|error| proptest::test_runner::TestCaseError::fail(error.to_string()))?;
-            prop_assert_eq!(result.scope(), requested);
-            prop_assert_eq!(result.as_of_ms(), 200);
+            proptest::prop_assert_eq!(result.scope(), requested);
+            proptest::prop_assert_eq!(result.as_of_ms(), 200);
+            proptest::prop_assert_eq!(
+                result.coverage(),
+                if select_core {
+                    ScopeCoverageState::Complete
+                } else {
+                    ScopeCoverageState::Uncovered
+                }
+            );
             let mut last_id = None;
             for row in result.rows() {
                 let row = row.map_err(|error| proptest::test_runner::TestCaseError::fail(format!("{error:?}")))?;
-                prop_assert_eq!(row.scope, requested);
-                prop_assert_eq!(row.as_of_ms, 200);
-                prop_assert_eq!(row.identity.account, account);
+                proptest::prop_assert_eq!(row.scope, requested);
+                proptest::prop_assert_eq!(row.as_of_ms, 200);
+                proptest::prop_assert_eq!(row.identity.account, account);
                 last_id = Some(row.identity.id);
-                prop_assert!(observed.insert(row.identity.id.to_owned()));
+                proptest::prop_assert!(observed.insert(row.identity.id.to_owned()));
             }
             cursor = result.next();
             if let Some(cursor) = cursor {
-                prop_assert_eq!(last_id, Some(cursor.identity().id));
-                prop_assert_eq!(cursor.scope().account, Some(Some(account)));
-                prop_assert_eq!(cursor.as_of_ms(), 200);
+                proptest::prop_assert_eq!(last_id, Some(cursor.identity().id));
+                proptest::prop_assert_eq!(cursor.scope().account, Some(account));
+                proptest::prop_assert_eq!(cursor.as_of_ms(), 200);
             } else {
                 break;
             }
         }
         let expected = if select_core { 2 } else { 1 };
-        prop_assert_eq!(observed.len(), expected);
+        proptest::prop_assert_eq!(observed.len(), expected);
     }
 }

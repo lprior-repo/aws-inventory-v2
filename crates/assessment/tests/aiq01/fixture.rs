@@ -16,7 +16,7 @@ use inventory_core::inventory::{
 use inventory_core::record::{KeyRef, Record, RecordBuilder, ValueRef};
 use inventory_fleet_core::Partition;
 use sha2::{Digest, Sha256};
-use std::{error::Error, io};
+use std::{collections::BTreeSet, error::Error, io};
 
 pub const CATALOG: &[u8] = include_bytes!("../../../../catalog/aws-api.catalog");
 
@@ -66,10 +66,7 @@ pub fn record_with_name(
     for field in parents {
         builder.begin_map(Some(KeyRef::Field(*field)))?;
     }
-    builder.scalar(
-        Some(KeyRef::Field(*last)),
-        ValueRef::Text(name),
-    )?;
+    builder.scalar(Some(KeyRef::Field(*last)), ValueRef::Text(name))?;
     for _ in 0..=parents.len() {
         builder.end()?;
     }
@@ -238,20 +235,27 @@ fn snapshot_with_scopes(
         sweep_id: ResourceId::parse("aiq01-sweep")?,
     })?;
     let mut sweep_coverage = Vec::new();
-    if let Some(scopes) = scoped_rows {
-        for account in &accounts {
-            for region in &regions {
-                sweep_coverage.push(ScopeCoverage::new(
-                    account.clone(),
-                    region.clone(),
-                    service.clone(),
-                    operation.clone(),
-                    ScopeOutcome::Complete,
-                ));
-            }
+    if let Some(scoped_rows) = scoped_rows.filter(|scopes| !scopes.is_empty()) {
+        let scopes = scoped_rows.iter().copied().collect::<BTreeSet<_>>();
+        for (account, region) in scopes {
+            sweep_coverage.push(ScopeCoverage::new(
+                AccountId::parse(account)?,
+                Region::parse(region)?,
+                service.clone(),
+                operation.clone(),
+                ScopeOutcome::Complete,
+            ));
         }
-    } else if let Some(outcome) = scope_outcome {
-        sweep_coverage.push(ScopeCoverage::new(account, region, service, operation, outcome));
+    } else if let Some(outcome) =
+        scope_outcome.or_else(|| scoped_rows.map(|_| ScopeOutcome::Complete))
+    {
+        sweep_coverage.push(ScopeCoverage::new(
+            AccountId::parse(ACCOUNT)?,
+            Region::parse(REGION)?,
+            service,
+            operation,
+            outcome,
+        ));
     }
     let sweep = SweepSnapshot::new(sweep_identity, sweep_coverage)?.to_bytes()?;
 
@@ -263,7 +267,9 @@ fn snapshot_with_scopes(
             .iter()
             .find(|row| row.kind == item.kind && row.id == item.id)
             .ok_or_else(|| io::Error::other("history fixture has no matching resource"))?;
-        let computed_hash = matching_record.record.content_hash(&inventory_core::record::Exclusions::none())?;
+        let computed_hash = matching_record
+            .record
+            .content_hash(&inventory_core::record::Exclusions::none())?;
         let hash = item.content_hash.unwrap_or(computed_hash.as_bytes());
         let (account, region) = scoped_rows
             .and_then(|scopes| {
@@ -340,7 +346,10 @@ fn snapshot_with_scopes(
         .collect::<Vec<_>>();
     let mut records = Vec::new();
     let mut records_encoder = minicbor::Encoder::new(&mut records);
-    records_encoder.array(2)?.bool(records_complete)?.array(u64::try_from(rows.len())?)?;
+    records_encoder
+        .array(2)?
+        .bool(records_complete)?
+        .array(u64::try_from(rows.len())?)?;
     for (row, (account, region)) in rows.iter().zip(row_scopes) {
         records_encoder
             .array(3)?
@@ -355,8 +364,16 @@ fn snapshot_with_scopes(
 
     let sections = vec![
         (SectionKind::Identity, 1, identity),
-        (SectionKind::Sweep, u32::from(scope_outcome.is_some()), sweep),
-        (SectionKind::History, u32::try_from(history.len())?, history_bytes),
+        (
+            SectionKind::Sweep,
+            u32::from(scope_outcome.is_some()),
+            sweep,
+        ),
+        (
+            SectionKind::History,
+            u32::try_from(history.len())?,
+            history_bytes,
+        ),
         (SectionKind::Tags, u32::try_from(tags.len())?, tag_bytes),
         (SectionKind::Edges, 0, edges),
         (SectionKind::Authority, 0, authority),
@@ -396,8 +413,7 @@ fn seal(sections: Vec<(SectionKind, u32, Vec<u8>)>) -> Result<Vec<u8>, Box<dyn E
             .iter()
             .zip(&offsets)
             .try_fold(0_u64, |_, ((_, _, bytes), offset)| {
-                offset
-                    .checked_add(u64::try_from(bytes.len()).ok()?)
+                offset.checked_add(u64::try_from(bytes.len()).ok()?)
             })
             .ok_or_else(|| io::Error::other("snapshot fixture length overflow"))?;
         let directory = SectionDirectory::build(REQUIRED_BITMAP, frames, file_length)?;
