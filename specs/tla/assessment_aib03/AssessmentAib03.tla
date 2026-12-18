@@ -55,6 +55,7 @@ Cur2Id(resource) == [tag |-> "input", usageAccountId |-> "111111111111",
                     price |-> FixturePrice, adapter |-> "CUR2"]
 Cur2KnownId == Cur2Id(KnownId.resource)
 Cur2BlankId == Cur2Id("  ")
+Cur2TabId == Cur2Id("\t")
 
 RdsArn == "arn:aws:rds:us-east-1:123456789012:db:ProdDB"
 RdsArnId(arn) ==
@@ -90,6 +91,8 @@ RdsTenantEmptyIdId == RdsArnId(
   "arn:aws:rds:us-east-1:123456789012:snapshot-tenant-database:Orders:")
 RdsTenantWhitespaceIdId == RdsArnId(
   "arn:aws:rds:us-east-1:123456789012:snapshot-tenant-database:Orders: ")
+RdsTenantTabId == RdsArnId(
+  "arn:aws:rds:us-east-1:123456789012:snapshot-tenant-database:Orders:\t")
 RdsTenantWrongRegionId == RdsArnId(
   "arn:aws:rds:us-west-2:123456789012:snapshot-tenant-database:Orders:tdb-Example")
 RdsTenantWrongAccountId == RdsArnId(
@@ -248,7 +251,9 @@ EndsWith(text, suffix) ==
 StartsWith(text, prefix) ==
   IF Len(text) < Len(prefix) THEN FALSE ELSE Slice(text, 1, Len(prefix)) = prefix
 CharsIn(text, allowed) == \A i \in 1..Len(text) : Slice(text, i, i) \in allowed
-BlankText(text) == CharsIn(text, {" "})
+ControlWhitespace == {"\t", "\n", "\r"}
+BlankText(text) == CharsIn(text, {" "} \cup ControlWhitespace)
+HasControl(text) == \E i \in 1..Len(text) : Slice(text, i, i) \in ControlWhitespace
 Delimiters(text, separators) ==
   SelectSeq([i \in 1..Len(text) |-> i], LAMBDA i : Slice(text, i, i) \in separators)
 
@@ -511,12 +516,16 @@ Normalize(inp) ==
 
 InputForNormalization(inp) ==
   IF "adapter" \in DOMAIN inp /\ "resource" \in DOMAIN inp
-  THEN IF inp.adapter = "CUR2" /\ BlankText(inp.resource)
+  THEN IF inp.adapter = "CUR2" /\ BlankText(inp.resource) /\ ~HasControl(inp.resource)
        THEN [field \in DOMAIN inp \ {"resource"} |-> inp[field]]
        ELSE inp
   ELSE inp
 
-NormalizeCall(inp) == Normalize(InputForNormalization(inp))
+NormalizeCall(inp) ==
+  IF "adapter" \in DOMAIN inp /\ "resource" \in DOMAIN inp
+     /\ inp.adapter = "CUR2" /\ HasControl(inp.resource)
+  THEN RejectedResult
+  ELSE Normalize(InputForNormalization(inp))
 
 ExactKey(inp, key) ==
   key = [tag |-> "key", accountId |-> inp.usageAccountId,
@@ -1598,6 +1607,9 @@ ResourceAbsenceOK ==
   /\ InputForNormalization(Cur2BlankId) = MissingId
   /\ InputForNormalization(Cur2KnownId) = Cur2KnownId
   /\ NormalizeCall(Cur2BlankId) = MissingResult
+  /\ Normalize(Cur2TabId) = BlankResult
+  /\ NormalizeCall(Cur2TabId) = RejectedResult
+  /\ NormalizeCall(Cur2Id(" \t")) = RejectedResult
   /\ NormalizeCall([Cur2BlankId EXCEPT !.resource = ""]) = MissingResult
   /\ (phase \in {"absenceFresh", "absenceConsumed"} =>
        /\ calls \in (AbsenceStart + 1)..AbsenceEnd
@@ -1622,6 +1634,9 @@ RdsTenantGrammarWorkflowOK ==
   /\ RdsTenantGrammarCases[1].result = RdsTenantGrammarKey
   /\ NormalizeCall(RdsTenantGrammarId) = RdsTenantGrammarKey
   /\ NormalizeCall(RdsTenantWhitespaceIdId) = RejectedResult
+  /\ ~ValidRdsName("snapshot-tenant-database:Orders:\t")
+  /\ Normalize(RdsTenantTabId) = RejectedResult
+  /\ NormalizeCall(RdsTenantTabId) = RejectedResult
   /\ \A input \in {RdsTenantWrongRegionId, RdsTenantWrongAccountId,
                     RdsTenantMissingRegionId, RdsTenantMissingAccountId} :
        NormalizeCall(input) = RejectedResult
@@ -2219,6 +2234,35 @@ ReachedResourceAbsenceReplay ==
   /\ completed = TRUE
   /\ ledger = baseline
 NotReachedResourceAbsenceReplay == ~ReachedResourceAbsenceReplay
+
+ControlNext ==
+  \/ Call("ready", "valid", Cur2KnownId)
+  \/ Accept("valid", "published", KnownKey)
+  \/ \E bad \in {Cur2TabId, RdsTenantTabId} : Call("published", "invalid", bad)
+  \/ /\ phase = "invalid"
+     /\ fresh = RejectedResult
+     /\ phase' = "refused"
+     /\ rejected' = rejected + 1
+     /\ UNCHANGED <<raw, fresh, visible, visiblePrice, committed, prior,
+                    accepted, calls, ledger, baseline, completed>>
+  \/ Call("refused", "retry", Cur2KnownId)
+  \/ Accept("retry", "recovered", KnownKey)
+  \/ (phase = "recovered" /\ UNCHANGED vars)
+
+ControlSpec == Init /\ [][ControlNext]_vars
+ControlSafety ==
+  /\ ledger = baseline
+  /\ (phase \in {"invalid", "refused"} =>
+      /\ fresh = RejectedResult
+      /\ visible = NO_RESULT /\ visiblePrice = NO_RESULT
+      /\ ~completed /\ committed = KnownKey /\ accepted = 1)
+  /\ (phase = "recovered" =>
+      /\ visible = KnownKey /\ visiblePrice = FixturePrice
+      /\ completed /\ accepted = 2 /\ rejected = 1 /\ calls = 3)
+
+NotReachedTabRejection == ~(phase = "refused" /\ raw = Cur2TabId)
+NotReachedTenantTabRejection == ~(phase = "refused" /\ raw = RdsTenantTabId)
+NotReachedControlRecovery == ~(phase = "recovered")
 
 ReachedListenerReplay ==
   /\ phase = "listenerReplayed"

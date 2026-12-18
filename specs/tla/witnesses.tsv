@@ -809,3 +809,6 @@ assessment_aib04/AssessmentAib04.too-precise-usage-replay.expect-violation.cfg	1
 assessment_aib04/AssessmentAib04.too-precise-usage.expect-violation.cfg	12	Invariant NotReachedTooPreciseUsageRejection is violated.
 assessment_aib03/AssessmentAib03.s3express-directory-usw2-zone.expect-violation.cfg	12	Invariant NotReachedS3ExpressUsWestZone is violated.
 assessment_aib03/AssessmentAib03.s3express-reserved-prefix-recovery.expect-violation.cfg	12	Invariant NotReachedS3ExpressReservedPrefixRecovery is violated.
+assessment_aib03/AssessmentAib03.tab-rejection.expect-violation.cfg	12	Invariant NotReachedTabRejection is violated.
+assessment_aib03/AssessmentAib03.tenant-tab-rejection.expect-violation.cfg	12	Invariant NotReachedTenantTabRejection is violated.
+assessment_aib03/AssessmentAib03.control-recovery.expect-violation.cfg	12	Invariant NotReachedControlRecovery is violated.

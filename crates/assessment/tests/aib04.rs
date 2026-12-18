@@ -253,10 +253,18 @@ fn controls_in_resource_evidence_are_not_absence() {
         row_number: 6,
         source: CurParseError::InvalidIdentity(CurField::ResourceId),
     };
-    for resource in [" \t", "\u{0085}", "i-valid\n", "i-valid\u{009f}"] {
+    for resource in [
+        "\t",
+        " \t",
+        "\u{0085}",
+        "i-valid\n",
+        "i-valid\u{009f}",
+        "arn:aws:rds:us-east-1:123456789012:snapshot-tenant-database:Orders:\t",
+    ] {
         let invalid = row(6, Some(resource), "1", "1");
         assert_eq!(adapt_cur2_row(&invalid), Err(rejection));
         assert_eq!(adapt_cur2_rows(&[accepted, invalid]), Err(rejection));
+        assert_eq!(adapt_cur2_row(&accepted), Ok(before));
     }
     let invalid_kind = Cur2ExportRow {
         line_item_type: Some("   "),

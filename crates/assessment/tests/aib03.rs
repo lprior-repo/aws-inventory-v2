@@ -538,6 +538,17 @@ fn priced_cur2_rds_tenant_snapshot_and_s3_express_grammar_replay_exactly() {
             Ok(expected_fields),
         );
 
+        if service == "AmazonRDS" {
+            assert_eq!(
+                normalize_cur_resource_identity(
+                    "123456789012",
+                    region,
+                    service,
+                    Some("arn:aws:rds:us-east-1:123456789012:snapshot-tenant-database:Orders:\t"),
+                ),
+                CurResourceIdentity::Unmatched(UnmatchedReason::InvalidResourceId),
+            );
+        }
         let accepted = adapt_cur2_row(&row).expect("priced RDS or S3 Express row");
         assert_eq!(accepted.normalized().payer_account(), "123456789012");
         assert_eq!(accepted.normalized().usage_account(), "123456789012");
