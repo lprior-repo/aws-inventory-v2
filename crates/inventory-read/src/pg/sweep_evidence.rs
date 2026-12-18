@@ -68,18 +68,49 @@ impl Snapshot {
     ) -> Result<Option<LatestScopeObservation>, StoreError> {
         let scope_key = encode_scope_key(scope)?;
         let row = sqlx::query(
-            "SELECT latest.outcome, latest.observed_at, latest.sweep_id, \
-             (SELECT max(observed_at) FROM inventory.scope_outcomes \
-              WHERE scope_key = $1 AND outcome = 'complete') AS last_complete_at \
-             FROM (SELECT o.sweep_id, o.outcome, \
-                          CASE WHEN o.outcome = 'unobserved' \
-                               THEN GREATEST(o.observed_at, COALESCE(s.started_at, o.observed_at)) \
-                               ELSE o.observed_at END AS observed_at \
-                   FROM inventory.scope_outcomes o \
-                   LEFT JOIN inventory.sweeps s \
-                     ON o.outcome = 'unobserved' AND s.sweep_id = o.sweep_id \
-                   WHERE o.scope_key = $1 \
-                   ORDER BY observed_at DESC, o.sweep_id COLLATE \"C\" DESC \
+            "WITH observations AS ( \
+                 SELECT o.sweep_id,o.outcome, \
+                        CASE WHEN o.outcome='unobserved' \
+                             THEN GREATEST(o.observed_at,COALESCE(s.started_at,o.observed_at)) \
+                             ELSE o.observed_at END AS observed_at, \
+                        r.sequence AS retained_sequence,r.account AS retained_account, \
+                        r.partition AS retained_partition,COALESCE(l.history_trusted,FALSE) AS lineage_trusted \
+                 FROM inventory.scope_outcomes o \
+                 LEFT JOIN inventory.sweeps s ON o.outcome='unobserved' AND s.sweep_id=o.sweep_id \
+                 LEFT JOIN inventory.retained_sweeps r ON r.sweep_id=o.sweep_id \
+                 LEFT JOIN inventory.retained_sweep_lineages l \
+                   ON l.account=r.account AND l.partition=r.partition \
+                 WHERE o.scope_key=$1 \
+             ), lineage_groups AS ( \
+                 SELECT observed_at, \
+                        count(*) FILTER (WHERE retained_sequence IS NULL OR NOT lineage_trusted \
+                            OR retained_account IS NULL OR retained_partition IS NULL) AS unknown_count, \
+                        count(DISTINCT retained_sequence) AS distinct_sequence_count, \
+                        count(*) AS observation_count, \
+                        min(retained_account) AS min_account,max(retained_account) AS max_account, \
+                        min(retained_partition) AS min_partition,max(retained_partition) AS max_partition \
+                 FROM observations GROUP BY observed_at \
+             ), ordered AS ( \
+                 SELECT observations.*, \
+                        lineage_groups.unknown_count=0 \
+                        AND lineage_groups.distinct_sequence_count=lineage_groups.observation_count \
+                        AND lineage_groups.min_account=lineage_groups.max_account \
+                        AND lineage_groups.min_partition=lineage_groups.max_partition \
+                            AS retained_order_complete, \
+                        lineage_groups.observation_count AS tied_count \
+                 FROM observations JOIN lineage_groups USING (observed_at) \
+             ) \
+             SELECT CASE WHEN NOT latest.retained_order_complete AND latest.tied_count>1 \
+                              AND latest.outcome='complete' \
+                         THEN 'unobserved' ELSE latest.outcome END AS outcome, \
+                    latest.observed_at,latest.sweep_id, \
+                    (SELECT max(observed_at) FROM inventory.scope_outcomes \
+                     WHERE scope_key=$1 AND outcome='complete') AS last_complete_at \
+             FROM (SELECT * FROM ordered \
+                   ORDER BY observed_at DESC, \
+                       CASE WHEN retained_order_complete THEN retained_sequence END DESC NULLS LAST, \
+                       CASE WHEN NOT retained_order_complete AND outcome<>'complete' THEN 1 ELSE 0 END DESC, \
+                       sweep_id COLLATE \"C\" DESC \
                    LIMIT 1) latest",
         )
         .bind(scope_key)

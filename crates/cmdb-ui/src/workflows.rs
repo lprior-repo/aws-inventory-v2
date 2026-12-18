@@ -72,6 +72,7 @@ impl From<&Row> for Bookmark {
                 .collect(),
             tags_complete: r
                 .tag_observation
+                .as_ref()
                 .is_some_and(|o| o.coverage == inventory_core::inventory::TagCoverage::Complete)
                 && !r.tags_truncated,
         }
@@ -586,6 +587,7 @@ pub fn compare(bookmark: &Bookmark, current: &Row) -> ResourceComparison {
     }
     let current_complete = current
         .tag_observation
+        .as_ref()
         .is_some_and(|o| o.coverage == inventory_core::inventory::TagCoverage::Complete)
         && !current.tags_truncated;
     if !bookmark.tags_complete || !current_complete {

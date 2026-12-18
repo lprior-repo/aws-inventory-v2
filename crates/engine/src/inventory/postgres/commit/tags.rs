@@ -26,26 +26,32 @@ WITH input AS (
     FROM input i JOIN resources x ON (x.account,x.region,x.kind,x.id)=(i.a,i.r,i.k,i.id)
     WHERE i.s<>'dedicated' OR i.producer IS NOT NULL
     ON CONFLICT(account,region,kind,id) DO UPDATE SET
-        coverage=CASE WHEN EXCLUDED.dedicated_coverage='' AND old.observation_sweep=$8 AND old.dedicated_sweep=$8 AND old.dedicated_scope IS NOT DISTINCT FROM EXCLUDED.observation_scope
+        coverage=CASE WHEN EXCLUDED.dedicated_coverage='' AND old.observation_sweep=$8 AND old.dedicated_sweep=$8 AND old.dedicated_coverage IN('failed','partial','unobserved') AND old.dedicated_scope IS NOT DISTINCT FROM EXCLUDED.observation_scope
             THEN old.dedicated_coverage ELSE EXCLUDED.coverage END,
-        observed_at=EXCLUDED.observed_at,
-        last_complete_at=COALESCE(EXCLUDED.last_complete_at,old.last_complete_at),
+        observed_at=GREATEST(old.observed_at,EXCLUDED.observed_at),
+        last_complete_at=GREATEST(old.last_complete_at,EXCLUDED.last_complete_at),
         observation_sweep=EXCLUDED.observation_sweep,
         observation_scope=EXCLUDED.observation_scope,
-        dedicated_sweep=CASE WHEN EXCLUDED.dedicated_coverage<>'' THEN $8
-            WHEN old.observation_sweep=$8 AND old.dedicated_sweep=$8 AND old.dedicated_scope IS NOT DISTINCT FROM EXCLUDED.observation_scope THEN old.dedicated_sweep ELSE '' END,
-        dedicated_coverage=CASE WHEN EXCLUDED.dedicated_coverage<>'' THEN EXCLUDED.dedicated_coverage
-            WHEN old.observation_sweep=$8 AND old.dedicated_sweep=$8 AND old.dedicated_scope IS NOT DISTINCT FROM EXCLUDED.observation_scope THEN old.dedicated_coverage ELSE '' END,
-        dedicated_scope=CASE WHEN EXCLUDED.dedicated_coverage<>'' THEN EXCLUDED.dedicated_scope
-            WHEN old.observation_sweep=$8 AND old.dedicated_sweep=$8 AND old.dedicated_scope IS NOT DISTINCT FROM EXCLUDED.observation_scope THEN old.dedicated_scope ELSE NULL END,
-        dedicated_observed_at=CASE WHEN EXCLUDED.dedicated_coverage<>'' THEN EXCLUDED.dedicated_observed_at
-            WHEN old.observation_sweep=$8 AND old.dedicated_sweep=$8 AND old.dedicated_scope IS NOT DISTINCT FROM EXCLUDED.observation_scope THEN old.dedicated_observed_at ELSE NULL END,
-        dedicated_last_complete_at=CASE WHEN EXCLUDED.dedicated_coverage<>'' THEN COALESCE(EXCLUDED.dedicated_last_complete_at,old.dedicated_last_complete_at)
-            WHEN old.observation_sweep=$8 AND old.dedicated_sweep=$8 AND old.dedicated_scope IS NOT DISTINCT FROM EXCLUDED.observation_scope THEN old.dedicated_last_complete_at ELSE NULL END
-    WHERE EXCLUDED.dedicated_coverage<>'' OR old.observation_sweep<>$8 OR old.observation_scope IS DISTINCT FROM EXCLUDED.observation_scope OR old.dedicated_sweep<>$8 OR old.dedicated_coverage<>'complete'
-    RETURNING account,region,kind,id
+        dedicated_sweep=CASE WHEN EXCLUDED.dedicated_coverage<>'' THEN $8 ELSE old.dedicated_sweep END,
+        dedicated_coverage=CASE WHEN EXCLUDED.dedicated_coverage<>'' THEN EXCLUDED.dedicated_coverage ELSE old.dedicated_coverage END,
+        dedicated_scope=CASE WHEN EXCLUDED.dedicated_coverage<>'' THEN EXCLUDED.dedicated_scope ELSE old.dedicated_scope END,
+        dedicated_observed_at=CASE WHEN EXCLUDED.dedicated_coverage<>'' THEN EXCLUDED.dedicated_observed_at ELSE old.dedicated_observed_at END,
+        dedicated_last_complete_at=CASE WHEN EXCLUDED.dedicated_coverage<>'' THEN GREATEST(old.dedicated_last_complete_at,EXCLUDED.dedicated_last_complete_at) ELSE old.dedicated_last_complete_at END
+    WHERE (
+        (old.observation_sweep=$8 AND old.observation_scope IS NOT DISTINCT FROM EXCLUDED.observation_scope
+         AND EXCLUDED.observed_at>=old.observed_at)
+        OR (old.observation_sweep<>$8 AND EXCLUDED.observed_at>old.observed_at)
+    ) AND (EXCLUDED.dedicated_coverage<>'' OR old.observation_sweep<>$8 OR old.observation_scope IS DISTINCT FROM EXCLUDED.observation_scope OR old.dedicated_sweep<>$8 OR old.dedicated_coverage<>'complete')
+      AND (EXCLUDED.dedicated_coverage='' OR old.observation_sweep<>$8 OR old.observation_scope=EXCLUDED.dedicated_scope)
+    RETURNING account,region,kind,id,dedicated_sweep,dedicated_coverage,dedicated_scope,observation_scope
 )
-SELECT i.ordinal,x.id IS NOT NULL AS present,c.id IS NULL AS shadowed,t.tag_key,t.tag_value
+SELECT i.ordinal,x.id IS NOT NULL AS present,
+       (c.id IS NULL OR (i.s<>'dedicated' AND c.dedicated_sweep=$8
+                         AND c.dedicated_coverage='complete'
+                         AND c.dedicated_scope IS NOT DISTINCT FROM c.observation_scope)
+        OR (i.s='dedicated' AND c.dedicated_sweep=$8
+            AND c.dedicated_scope IS DISTINCT FROM c.observation_scope)) AS shadowed,
+       t.tag_key,t.tag_value
 FROM input i
 LEFT JOIN resources x ON (x.account,x.region,x.kind,x.id)=(i.a,i.r,i.k,i.id)
 LEFT JOIN accepted c ON (c.account,c.region,c.kind,c.id)=(i.a,i.r,i.k,i.id)
@@ -92,7 +98,10 @@ ON CONFLICT(account,region,kind,id) DO UPDATE SET
     dedicated_sweep=EXCLUDED.dedicated_sweep,dedicated_coverage=EXCLUDED.dedicated_coverage,
     dedicated_scope=EXCLUDED.dedicated_scope,dedicated_observed_at=EXCLUDED.dedicated_observed_at,
     dedicated_last_complete_at=COALESCE(EXCLUDED.dedicated_last_complete_at,old.dedicated_last_complete_at)
-WHERE old.observed_at<EXCLUDED.observed_at";
+WHERE old.observed_at<EXCLUDED.observed_at
+  AND (old.observation_sweep<>EXCLUDED.observation_sweep
+       OR (old.observation_scope IS NOT NULL
+           AND old.observation_scope=EXCLUDED.observation_scope))";
 
 pub(super) async fn finish(
     tx: &mut Transaction<'_, Postgres>,

@@ -429,7 +429,7 @@ fn tag_summary(row: &Row, expanded: bool) -> String {
 }
 
 fn tag_observation_summary(row: &Row) -> String {
-    let Some(observation) = row.tag_observation else {
+    let Some(observation) = row.tag_observation.as_ref() else {
         return "Observation completeness unknown".to_owned();
     };
     let coverage = match observation.coverage {

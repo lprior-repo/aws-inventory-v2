@@ -282,6 +282,7 @@ fn unknown_missing_scope_is_skipped_after_valid_run_without_stale_findings(
 #[derive(Clone, Copy)]
 struct BoundaryCase {
     status: Option<FindingStatus>,
+    identity_matches: bool,
     eligible_count: usize,
     selected_count: usize,
     skipped_count: usize,
@@ -367,6 +368,10 @@ fn summarize_rules(
     let selected = results.rule("selected").ok_or("selected rule missing")?;
     let any_selected = results.rule("any-selected").ok_or("any-selected rule missing")?;
     let status = plan.finding_for(key).map(|finding| finding.status);
+    let identity_matches = eligible
+        .findings()
+        .first()
+        .is_some_and(|finding| finding.fact().key == key);
     let absence_skip = eligible
         .skips()
         .first()
@@ -385,6 +390,7 @@ fn summarize_rules(
     }
     Ok(BoundaryCase {
         status,
+        identity_matches,
         eligible_count: eligible.findings().len(),
         selected_count: selected.findings().len(),
         skipped_count: eligible.coverage().skipped(),
@@ -400,6 +406,7 @@ fn e01_permit_is_shared_and_partial_source_skips_then_recovers() -> Result<(), B
     let source = scope()?;
     let accepted = absence_case(&key, &source, TagCoverage::Complete, FieldCoverage::Complete, true)?;
     assert_eq!(accepted.status, Some(FindingStatus::SelectedEligible));
+    assert!(accepted.identity_matches);
     assert_eq!((accepted.eligible_count, accepted.selected_count), (1, 1));
     assert_eq!(accepted.skipped_count, 0);
     assert!(accepted.shared_fact);
@@ -422,6 +429,14 @@ fn e01_permit_is_shared_and_partial_source_skips_then_recovers() -> Result<(), B
         adverse.absence_skip,
         Some(inventory_assessment::evidence::e01::AbsenceReason::PartialField)
     );
+    let recovered_after_partial =
+        absence_case(&key, &source, TagCoverage::Complete, FieldCoverage::Complete, true)?;
+    assert_eq!(recovered_after_partial.status, Some(FindingStatus::SelectedEligible));
+    assert!(recovered_after_partial.identity_matches);
+    assert_eq!((recovered_after_partial.eligible_count, recovered_after_partial.selected_count), (1, 1));
+    assert_eq!(recovered_after_partial.skipped_count, 0);
+    assert!(recovered_after_partial.absence_skip.is_none());
+    assert!(recovered_after_partial.shared_fact);
     Ok(())
 }
 

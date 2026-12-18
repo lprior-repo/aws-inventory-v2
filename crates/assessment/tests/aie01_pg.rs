@@ -214,6 +214,45 @@ async fn assert_planned_lineage(
     Ok(())
 }
 
+async fn seed_unobserved_scope(
+    fixture: &Fixture,
+    sweep_name: &str,
+    account: &inventory_core::inventory::AccountId,
+    scope: &ScopeKey,
+    at: i64,
+) -> TestResult {
+    let (registry, _) = fixture::catalog::registry(2, None)?;
+    let selection = SweepSelection::from_dimensions(
+        SweepSelectionMode::Full,
+        account.clone(),
+        SweepPartition::Aws,
+        Vec::new(),
+        &[],
+    )?;
+    let plan = SweepPlan::new(selection, *registry.digest(), [scope])?;
+    let sweep = SweepId::new(sweep_name.to_owned())?;
+    fixture.store.create_sweep_manifest_with_plan(&sweep, account, &plan).await?;
+    let mut work = WorkSpec::new(sweep.clone(), scope.clone(), None, Vec::new())?;
+    work.mark_region_unavailable();
+    fixture.store.seed_works(&[work]).await?;
+    sqlx::query("UPDATE inventory.sweeps SET started_at=$2 WHERE sweep_id=$1")
+        .bind(sweep.as_str())
+        .bind(at)
+        .execute(&fixture.pool)
+        .await?;
+    let update = sqlx::query(
+        "UPDATE inventory.scope_outcomes SET observed_at=$2 \
+         WHERE sweep_id=$1 AND outcome='unobserved'",
+    )
+    .bind(sweep.as_str())
+    .bind(at)
+    .execute(&fixture.pool)
+    .await?;
+    if update.rows_affected() != 1 {
+        return Err("expected one persisted unobserved scope outcome".into());
+    }
+    Ok(())
+}
 async fn fail_planned_scope(
     fixture: &Fixture,
     sweep_name: &str,
@@ -252,6 +291,91 @@ async fn assert_failed_scope_unknown(
     Ok(())
 }
 
+async fn assert_same_time_pending_sweep_wins(
+    fixture: &Fixture,
+    reader: &NativeReader,
+    key: &inventory_core::inventory::ResourceKey,
+    scope: &ScopeKey,
+) -> TestResult {
+    commit_planned_scope(fixture, "z-prior-complete", key, scope, Some(TagCoverage::Complete), OBSERVED_AT).await?;
+    seed_unobserved_scope(fixture, "a-pending-unobserved", &key.account, scope, OBSERVED_AT).await?;
+    let lineage: (i64, i64, bool) = sqlx::query_as(
+        "SELECT older.sequence,newer.sequence,lineage.history_trusted \
+         FROM inventory.retained_sweeps older \
+         JOIN inventory.retained_sweeps newer ON newer.account=older.account AND newer.partition=older.partition \
+         JOIN inventory.retained_sweep_lineages lineage ON lineage.account=older.account AND lineage.partition=older.partition \
+         WHERE older.sweep_id='z-prior-complete' AND newer.sweep_id='a-pending-unobserved'",
+    )
+    .fetch_one(&fixture.pool)
+    .await?;
+    assert!(lineage.0 < lineage.1);
+    assert!(lineage.2);
+    let mut snapshot = reader.snapshot().await?;
+    let (row, observation, latest) = observe(&mut snapshot, key, scope).await?;
+    let stored = row.tag_observation.as_ref().ok_or("missing prior complete tag evidence")?;
+    assert_eq!(stored.sweep_id, "z-prior-complete");
+    assert_eq!(latest.sweep_id, "a-pending-unobserved");
+    assert_eq!(latest.outcome, ScopeOutcome::Unobserved);
+    let authority = ScopeCoverageSource::from_latest(scope, &latest).map_err(source_error)?;
+    assert_eq!(consume(key, scope, &observation, stored, &authority)?, (FindingStatus::Unknown, None));
+    assert_eq!(latest.last_complete_at_ms, Some(OBSERVED_AT));
+    snapshot.finish().await?;
+    assert_ambiguous_complete_tie_fails_closed(fixture, reader, key, scope).await
+}
+
+async fn assert_ambiguous_complete_tie_fails_closed(
+    fixture: &Fixture,
+    reader: &NativeReader,
+    key: &inventory_core::inventory::ResourceKey,
+    scope: &ScopeKey,
+) -> TestResult {
+    let encoded_scope = inventory_core::inventory::page_charge::encode_scope_key(scope)?;
+    sqlx::query(
+        "INSERT INTO inventory.sweeps(sweep_id,account,partition,started_at) \
+         VALUES('legacy-tie-no-lineage',$1,'aws',$2)",
+    )
+    .bind(key.account.as_str())
+    .bind(OBSERVED_AT)
+    .execute(&fixture.pool)
+    .await?;
+    sqlx::query(
+        "INSERT INTO inventory.scope_outcomes(sweep_id,scope_key,outcome,observed_at) \
+         VALUES('legacy-tie-no-lineage',$1,'complete',$2)",
+    )
+    .bind(&encoded_scope)
+    .bind(OBSERVED_AT)
+    .execute(&fixture.pool)
+    .await?;
+    let deleted = sqlx::query(
+        "DELETE FROM inventory.scope_outcomes WHERE sweep_id='a-pending-unobserved' AND scope_key=$1",
+    )
+    .bind(&encoded_scope)
+    .execute(&fixture.pool)
+    .await?;
+    if deleted.rows_affected() != 1 {
+        return Err("expected to remove the only unobserved outcome from the tied group".into());
+    }
+    let complete_count: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM inventory.scope_outcomes WHERE scope_key=$1 \
+         AND outcome='complete' AND observed_at=$2",
+    )
+    .bind(encoded_scope)
+    .bind(OBSERVED_AT)
+    .fetch_one(&fixture.pool)
+    .await?;
+    assert_eq!(complete_count, 2);
+    let mut snapshot = reader.snapshot().await?;
+    let (row, observation, latest) = observe(&mut snapshot, key, scope).await?;
+    assert_eq!(latest.sweep_id, "z-prior-complete");
+    assert_eq!(latest.outcome, ScopeOutcome::Unobserved);
+    assert_eq!(latest.last_complete_at_ms, Some(OBSERVED_AT));
+    let stored = row.tag_observation.as_ref().ok_or("missing prior complete tag evidence")?;
+    let authority = ScopeCoverageSource::from_latest(scope, &latest).map_err(source_error)?;
+    assert_eq!(consume(key, scope, &observation, stored, &authority)?, (FindingStatus::Unknown, None));
+    snapshot.finish().await?;
+    Ok(())
+}
+
 async fn exercise_field_lineage_recovery(
     fixture: &Fixture,
     reader: &NativeReader,
@@ -259,7 +383,8 @@ async fn exercise_field_lineage_recovery(
     scope: &ScopeKey,
     encoded_scope: &[u8],
 ) -> TestResult {
-    commit_planned_scope(fixture, "sweep-valid", key, scope, Some(TagCoverage::Complete), OBSERVED_AT).await?;
+    assert_same_time_pending_sweep_wins(fixture, reader, key, scope).await?;
+    commit_planned_scope(fixture, "sweep-valid", key, scope, Some(TagCoverage::Complete), OBSERVED_AT + 1).await?;
     assert_initial_sweep_permits(reader, key, scope, encoded_scope).await?;
     exercise_adverse_scopes(fixture, reader, key, scope, encoded_scope).await?;
     exercise_recovery_and_failure(fixture, reader, key, scope, encoded_scope).await
@@ -272,9 +397,9 @@ async fn exercise_adverse_scopes(
     scope: &ScopeKey,
     encoded_scope: &[u8],
 ) -> TestResult {
-    commit_planned_scope(fixture, "sweep-partial", key, scope, Some(TagCoverage::Partial), OBSERVED_AT + 1).await?;
+    commit_planned_scope(fixture, "sweep-partial", key, scope, Some(TagCoverage::Partial), OBSERVED_AT + 2).await?;
     assert_partial_field_denied(reader, key, scope).await?;
-    commit_planned_scope(fixture, "scope-only", key, scope, None, OBSERVED_AT + 2).await?;
+    commit_planned_scope(fixture, "scope-only", key, scope, None, OBSERVED_AT + 3).await?;
     assert_mismatch_and_unbound_denied(fixture, reader, key, scope, encoded_scope).await
 }
 
@@ -285,9 +410,9 @@ async fn exercise_recovery_and_failure(
     scope: &ScopeKey,
     encoded_scope: &[u8],
 ) -> TestResult {
-    commit_planned_scope(fixture, "sweep-recovery", key, scope, Some(TagCoverage::Complete), OBSERVED_AT + 3).await?;
+    commit_planned_scope(fixture, "sweep-recovery", key, scope, Some(TagCoverage::Complete), OBSERVED_AT + 4).await?;
     assert_recovered_sweep_permits(reader, key, scope, encoded_scope).await?;
-    fail_planned_scope(fixture, "scope-failed", &key.account, scope, OBSERVED_AT + 4).await?;
+    fail_planned_scope(fixture, "scope-failed", &key.account, scope, OBSERVED_AT + 5).await?;
     assert_failed_scope_unknown(reader, key, scope).await
 }
 
