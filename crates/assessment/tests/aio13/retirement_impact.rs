@@ -745,6 +745,8 @@ fn explicit_ambiguity_precedes_unrelated_unverified_reference_state() -> TestRes
     let mut nodes = [key(source)?, key(selected)?, key(candidate)?, key(unrelated_target)?];
     sort_keys(&mut nodes);
     let edges = [ambiguous, unrelated];
+    let ambiguous = edges.first().ok_or("missing ambiguous test edge")?;
+    let unrelated = edges.get(1).ok_or("missing unrelated test edge")?;
     let snapshot = graph(SnapshotCoverage::Complete, &nodes, &edges)?;
     let relation = Relation::parse("attached-to")?;
     let kind = Kind::parse(TARGET_KIND)?;
@@ -802,6 +804,8 @@ fn matching_ambiguity_with_same_scope_unverified_claim_remains_unverified() -> T
     let mut nodes = [key(source)?, key(unrelated_source)?, key(selected)?, key(candidate)?];
     sort_keys(&mut nodes);
     let edges = [ambiguous, unrelated];
+    let ambiguous = edges.first().ok_or("missing ambiguous test edge")?;
+    let unrelated = edges.get(1).ok_or("missing unrelated test edge")?;
     let snapshot = graph(SnapshotCoverage::Complete, &nodes, &edges)?;
     let relation = Relation::parse("attached-to")?;
     let kind = Kind::parse(TARGET_KIND)?;
@@ -848,7 +852,7 @@ fn matching_ambiguity_with_same_scope_unverified_claim_remains_unverified() -> T
 }
 
 #[test]
-fn matching_ambiguous_relationship_is_never_reported_as_absence() TestResult {
+fn matching_ambiguous_relationship_is_never_reported_as_absence() -> TestResult {
     let notice = notice("vol-1")?;
     let source = endpoint(SOURCE_ACCOUNT, REGION, SOURCE_KIND, "i-source")?;
     let selected = endpoint(SOURCE_ACCOUNT, REGION, TARGET_KIND, "vol-1")?;
@@ -858,6 +862,7 @@ fn matching_ambiguous_relationship_is_never_reported_as_absence() TestResult {
     let mut nodes = [key(source)?, key(selected)?];
     sort_keys(&mut nodes);
     let edges = [ambiguous];
+    let ambiguous = edges.first().ok_or("missing ambiguous test edge")?;
     let snapshot = graph(SnapshotCoverage::Complete, &nodes, &edges)?;
     let relation = Relation::parse("attached-to")?;
     let kind = Kind::parse(TARGET_KIND)?;
