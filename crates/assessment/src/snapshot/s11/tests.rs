@@ -235,26 +235,23 @@ fn incomplete_reference_status_rejects_matching_snapshot() -> Result<(), Box<dyn
 fn descending_wire_cursor_sequence_is_rejected() -> Result<(), Box<dyn Error>> {
     let snapshot = 41;
     let statuses = status(snapshot, ScopeOutcome::Complete);
+    let first = (Cursor::new(10, 1)?, edge("a", "b", EdgeSource::Model)?);
+    let second = (Cursor::new(11, 1)?, edge("b", "c", EdgeSource::ReviewedRule)?);
+    let prefix = EdgeFrame::from_stream(
+        snapshot,
+        statuses,
+        statuses,
+        [Ok::<_, IoError>(first.clone())],
+    )?;
+    let second_source_offset = prefix.encode_to_vec()?.len();
     let frame = EdgeFrame::from_stream(
         snapshot,
         statuses,
         statuses,
-        [
-            (Cursor::new(10, 1)?, edge("a", "b", EdgeSource::Model)?),
-            (Cursor::new(11, 1)?, edge("b", "c", EdgeSource::ReviewedRule)?),
-        ]
-        .into_iter()
-        .map(Ok::<_, IoError>),
+        [Ok::<_, IoError>(first), Ok(second)],
     )?;
     let mut wire = frame.encode_to_vec()?;
     assert_eq!(EdgeFrame::decode(&wire)?, frame);
-    let first_row = frame.rows().first().ok_or("frame is empty")?;
-    let first_edge_length = super::edge_wire_len(&first_row.1)
-        .map_err(|_| FrameError::Invalid)?;
-    let second_source_offset = 35usize
-        .checked_add(16)
-        .and_then(|offset| offset.checked_add(first_edge_length))
-        .ok_or(FrameError::Limit)?;
     let source_end = second_source_offset.checked_add(8).ok_or(FrameError::Limit)?;
     wire.get_mut(second_source_offset..source_end)
         .ok_or(FrameError::Malformed)?
