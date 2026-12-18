@@ -16,6 +16,8 @@ inventory-assessment = { path = ".." }
 inventory-core = { path = "../../core" }
 inventory-fleet-core = { path = "../../fleet-core" }
 libfuzzer-sys = "0.4.13"
+tokio = { version = "1.48.0", features = ["rt", "time"] }
+tokio-util = "0.7.18"
 minicbor = { version = "2.3.1", features = ["std"] }
 parquet = { version = "=60.2.0", default-features = false }
 serde_json = { version = "1.0.154", features = ["preserve_order"] }
@@ -74,6 +76,13 @@ bench = false
 [[bin]]
 name = "meter"
 path = "fuzz_targets/meter.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "e03"
+path = "fuzz_targets/e03.rs"
 test = false
 doc = false
 bench = false
