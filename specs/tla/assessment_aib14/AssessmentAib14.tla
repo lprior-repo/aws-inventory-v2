@@ -9,7 +9,7 @@ Periods == {"2026-01", "2026-02"}
 Currencies == {"USD", "EUR"}
 Amounts == {-100, -2, -1, 0, 1, 3, 4, 7, 10, 100}
 MaxLines == 8
-MaxAmount == 100
+ModelAggregateBound == 100
 
 Line(region, period, currency, amount) ==
     [region |-> region, period |-> period, currency |-> currency, amount |-> amount]
@@ -20,8 +20,8 @@ RegionBucket(region) ==
     ELSE "unallocated"
 HappyLines == <<Line("us-east-1", "2026-01", "USD", 10),
                 Line("eu-west-1", "2026-01", "USD", -2)>>
-FailureLines == <<Line("us-east-1", "2026-01", "USD", MaxAmount),
-                  Line("us-east-1", "2026-01", "USD", 1)>>
+RepresentativeOverflowLines == <<Line("us-east-1", "2026-01", "USD", ModelAggregateBound),
+                                 Line("us-east-1", "2026-01", "USD", 1)>>
 EdgeLines == <<Line("global", "2026-01", "USD", 4),
                Line("", "2026-01", "USD", 3),
                Line("us-east-1", "2026-01", "USD", -2),
@@ -30,9 +30,9 @@ EdgeLines == <<Line("global", "2026-01", "USD", 4),
                Line("eu-west-1", "2026-01", "EUR", 7)>>
 RecoveryLines == <<Line("us-east-1", "2026-01", "USD", 1)>>
 Inputs == CASE Scenario = "happy" -> HappyLines
-             [] Scenario = "failure" -> FailureLines
+             [] Scenario = "failure" -> RepresentativeOverflowLines
              [] OTHER -> EdgeLines
-InputLines == IF Scenario = "failure" THEN FailureLines ELSE Inputs
+InputLines == IF Scenario = "failure" THEN RepresentativeOverflowLines ELSE Inputs
 
 Key(line) == <<line.period, line.currency, RegionBucket(line.region)>>
 Keys(sequence) == {Key(sequence[i]) : i \in DOMAIN sequence}
@@ -61,13 +61,17 @@ ScopePartition(sequence, scope) ==
     + RegionalTotal(sequence, scope) + UnallocatedTotal(sequence, scope)
 Fits(sequence) ==
     /\ \A key \in Keys(sequence) :
-        /\ -MaxAmount <= Bucket(sequence, key)
-        /\ Bucket(sequence, key) <= MaxAmount
+        /\ -ModelAggregateBound <= Bucket(sequence, key)
+        /\ Bucket(sequence, key) <= ModelAggregateBound
     /\ \A scope \in ScopeKeys(sequence) :
-        /\ -MaxAmount <= Scope(sequence, scope)
-        /\ Scope(sequence, scope) <= MaxAmount
-        /\ -MaxAmount <= ScopePartition(sequence, scope)
-        /\ ScopePartition(sequence, scope) <= MaxAmount
+        /\ -ModelAggregateBound <= Scope(sequence, scope)
+        /\ Scope(sequence, scope) <= ModelAggregateBound
+        /\ -ModelAggregateBound <= ScopePartition(sequence, scope)
+        /\ ScopePartition(sequence, scope) <= ModelAggregateBound
+RepresentativeCheckedAddOverflow(sequence) ==
+    \E key \in Keys(sequence) :
+        Bucket(sequence, key) > ModelAggregateBound
+        \/ Bucket(sequence, key) < -ModelAggregateBound
 ValidLine(line) ==
     /\ line.region \in Regions
     /\ line.period \in Periods
@@ -78,7 +82,7 @@ ValidInput(sequence) ==
     /\ \A index \in DOMAIN sequence : ValidLine(sequence[index])
 
 Computation(sequence) ==
-    [status |-> IF Fits(sequence) THEN "Provisional" ELSE "Overflow",
+    [status |-> IF Fits(sequence) THEN "Provisional" ELSE "RepresentativeOverflow",
      buckets |-> [key \in Keys(sequence) |-> Bucket(sequence, key)],
      scopes |-> [scope \in ScopeKeys(sequence) |->
          [source |-> Scope(sequence, scope),
@@ -100,7 +104,9 @@ HappyWitness ==
 
 FailureWitness ==
     /\ Scenario = "failure"
-    /\ Computation(InputLines).status = "Overflow"
+    /\ RepresentativeCheckedAddOverflow(InputLines)
+    /\ Bucket(InputLines, <<"2026-01", "USD", "us-east-1">>) = ModelAggregateBound + 1
+    /\ Computation(InputLines).status = "RepresentativeOverflow"
     /\ Computation(RecoveryLines).status = "Provisional"
     /\ Len(published) = 1
     /\ published[1] = Computation(RecoveryLines)
@@ -135,7 +141,7 @@ Init == /\ phase = "ready" /\ published = <<>> /\ results = <<>>
 RejectOverflow ==
     /\ phase = "ready" /\ Scenario = "failure"
     /\ phase' = "rejected"
-    /\ published' = <<>> /\ results' = <<"Overflow">>
+    /\ published' = <<>>     /\ results' = <<"RepresentativeOverflow">>
 Publish ==
     /\ phase = "ready" /\ Scenario # "failure"
     /\ phase' = "done"
@@ -145,7 +151,7 @@ Recover ==
     /\ phase = "rejected" /\ Scenario = "failure"
     /\ phase' = "done"
     /\ published' = <<Computation(RecoveryLines)>>
-    /\ results' = <<"Overflow", "Provisional">>
+    /\ results' = <<"RepresentativeOverflow", "Provisional">>
 Terminal == phase = "done" /\ UNCHANGED vars
 Next == RejectOverflow \/ Publish \/ Recover \/ Terminal
 Spec == Init /\ [][Next]_vars
@@ -156,13 +162,14 @@ TypeOK ==
     /\ published = <<>> \/ published = <<Computation(InputLines)>>
         \/ published = <<Computation(RecoveryLines)>>
     /\ results = <<>> \/ results = <<"Provisional">>
-        \/ results = <<"Overflow">> \/ results = <<"Overflow", "Provisional">>
+        \/ results = <<"RepresentativeOverflow">>
+        \/ results = <<"RepresentativeOverflow", "Provisional">>
     /\ (phase = "ready") => (published = <<>> /\ results = <<>>)
     /\ (phase = "rejected") =>
-        (Scenario = "failure" /\ published = <<>> /\ results = <<"Overflow">>)
+        (Scenario = "failure" /\ published = <<>> /\ results = <<"RepresentativeOverflow">>)
     /\ (phase = "done") => (Len(published) = 1
         /\ IF Scenario = "failure"
-            THEN results = <<"Overflow", "Provisional">>
+            THEN results = <<"RepresentativeOverflow", "Provisional">>
                 /\ published[1] = Computation(RecoveryLines)
             ELSE results = <<"Provisional">>
                 /\ published[1] = Computation(InputLines))
@@ -192,7 +199,7 @@ HappyReached == Scenario = "happy" /\ phase = "done" /\ HappyWitness
     /\ published[1] = Computation(InputLines)
     /\ Conserved(InputLines, published[1])
 FailureReached == Scenario = "failure" /\ phase = "done" /\ FailureWitness
-    /\ results = <<"Overflow", "Provisional">> /\ Len(published) = 1
+    /\ results = <<"RepresentativeOverflow", "Provisional">> /\ Len(published) = 1
     /\ PublishedOnlyProvisional
     /\ published[1] = Computation(RecoveryLines)
     /\ Conserved(RecoveryLines, published[1])

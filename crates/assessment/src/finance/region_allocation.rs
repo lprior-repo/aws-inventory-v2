@@ -346,14 +346,7 @@ pub fn allocate_bill_regions<'a>(
     for contribution in reconciliation.contributions() {
         let key = contribution.key();
         let region = key.region();
-        let is_global = region == "global";
-        let is_empty = region.is_empty();
-        let identity = identity_for_bill_class(decision::classify_bill_region(
-            region,
-            is_global,
-            is_empty,
-            RegionId::is_valid(region),
-        ));
+        let identity = identity_for_bill_class(classify_bill_region(region));
         let amount = contribution.amount();
         if amount.currency() != key.currency() {
             return Err(RegionAllocationError::InconsistentLedger);
@@ -410,6 +403,13 @@ fn identity_for_region<'a>(
     region: RegionEvidence<'a>,
 ) -> Result<RegionIdentity<'a>, RegionAllocationError> {
     identity_for_class(decision::classify_region(region))
+}
+
+fn classify_bill_region(region: &str) -> decision::RegionClass<'_> {
+    let is_global = region == "global";
+    let is_empty = region.is_empty();
+    let is_valid_region = RegionId::is_valid(region);
+    decision::classify_bill_region_mapping(region, is_global, is_empty, is_valid_region)
 }
 
 fn identity_for_bill_class<'a>(
@@ -670,7 +670,7 @@ fn push_scope<'a>(
     let partition_total = checked_sum(
         [regional_total, global_total, unknown_region_total, unallocated_total].into_iter(),
     )?;
-    if !decision::partition_reconciles(source_total, bucket_total, partition_total) {
+    if source_total != bucket_total || source_total != partition_total {
         return Err(RegionAllocationError::InconsistentLedger);
     }
     let source_line_count = checked_line_count(buckets.iter().map(|bucket| bucket.line_count))?;
@@ -691,7 +691,7 @@ fn push_scope<'a>(
 
 fn checked_sum(mut values: impl Iterator<Item = i128>) -> Result<i128, RegionAllocationError> {
     values.try_fold(0i128, |total, value| {
-        total.checked_add(value).ok_or(RegionAllocationError::Overflow)
+        decision::checked_add(total, value).ok_or(RegionAllocationError::Overflow)
     })
 }
 

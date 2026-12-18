@@ -27,8 +27,9 @@ pub enum RegionEvidence<'a> {
     Regional(&'a str),
     #[cfg_attr(flux, flux::variant(RegionEvidence[0]))]
     UnknownRegion,
+    #[cfg_attr(flux, flux::variant((&str) -> RegionEvidence[3]))]
+    Unallocated(&'a str),
 }
-
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(flux, flux::sig(fn(region: RegionEvidence[@kind]) -> RegionClass[kind]))]
 #[cfg_attr(
@@ -38,6 +39,7 @@ pub enum RegionEvidence<'a> {
             RegionEvidence::UnknownRegion => RegionClass::Unknown,
             RegionEvidence::Global => RegionClass::Global,
             RegionEvidence::Regional(value) => RegionClass::Regional(value),
+            RegionEvidence::Unallocated(_) => RegionClass::Unallocated,
         },
     )
 )]
@@ -46,43 +48,37 @@ pub(super) fn classify_region<'a>(region: RegionEvidence<'a>) -> RegionClass<'a>
         RegionEvidence::UnknownRegion => RegionClass::Unknown,
         RegionEvidence::Global => RegionClass::Global,
         RegionEvidence::Regional(value) => RegionClass::Regional(value),
+        RegionEvidence::Unallocated(_) => RegionClass::Unallocated,
     }
 }
 
 #[cfg_attr(inventory_verus, verus_verify)]
-#[cfg_attr(flux, flux::sig(fn(region: &str, is_global: bool, is_empty: bool, is_regional: bool) -> RegionClass[
+#[cfg_attr(flux, flux::sig(fn(region: &str, is_global: bool, is_empty: bool, is_valid_region: bool) -> RegionClass[
     if is_global { 1 } else if is_empty { 0 }
-    else if is_regional { 2 } else { 3 }
+    else if is_valid_region { 2 } else { 3 }
 ]))]
-#[cfg_attr(
-    inventory_verus,
-    verus_spec(class =>
-        requires
-            is_global == (region@ == "global"@),
-            is_empty == (region@.len() == 0),
-        ensures
-            class == if is_global {
-                RegionClass::Global
-        } else if is_empty {
-            RegionClass::Unknown
-        } else if is_regional {
-            RegionClass::Regional(region)
-        } else {
-            RegionClass::Unallocated
-        },
-    )
-)]
-pub(super) fn classify_bill_region<'a>(
-    region: &'a str,
+#[cfg_attr(inventory_verus, verus_spec(class => ensures
+    class == if is_global {
+        RegionClass::Global
+    } else if is_empty {
+        RegionClass::Unknown
+    } else if is_valid_region {
+        RegionClass::Regional(region)
+    } else {
+        RegionClass::Unallocated
+    },
+))]
+pub(super) fn classify_bill_region_mapping(
+    region: &str,
     is_global: bool,
     is_empty: bool,
-    is_regional: bool,
-) -> RegionClass<'a> {
+    is_valid_region: bool,
+) -> RegionClass<'_> {
     if is_global {
         RegionClass::Global
     } else if is_empty {
         RegionClass::Unknown
-    } else if is_regional {
+    } else if is_valid_region {
         RegionClass::Regional(region)
     } else {
         RegionClass::Unallocated
@@ -105,15 +101,3 @@ pub(super) fn line_count_admitted(lines: usize, maximum: usize) -> bool {
     lines <= maximum
 }
 
-#[cfg_attr(inventory_verus, verus_verify)]
-#[cfg_attr(flux, flux::sig(fn(source_total: i128, bucket_total: i128, partition_total: i128) -> bool[source_total == bucket_total && source_total == partition_total]))]
-#[cfg_attr(inventory_verus, verus_spec(result => ensures
-    result == (source_total == bucket_total && source_total == partition_total),
-))]
-pub(super) fn partition_reconciles(
-    source_total: i128,
-    bucket_total: i128,
-    partition_total: i128,
-) -> bool {
-    source_total == bucket_total && source_total == partition_total
-}

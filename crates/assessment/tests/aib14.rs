@@ -64,6 +64,7 @@ fn reconciled_bill_allocates_regional_and_global_lines_without_losing_credits() 
     ];
     let summary = summarize_bill_regions(&[BillExport::new("regions", &rows)])
         .expect("billing summary publishes reconciled and regional views together");
+    assert!(inventory_core::inventory::RegionId::is_valid("us-east-1"));
     let totals = summary.regions();
     let reconciliation = summary.reconciliation();
 
@@ -199,6 +200,7 @@ fn malformed_ledger_region_stays_visible_as_unallocated_and_conserved() {
     let summary = summarize_bill_regions(&[BillExport::new("invalid-region", &rows)])
         .expect("malformed region input remains represented in the bill summary");
     let totals = summary.regions();
+    assert!(!inventory_core::inventory::RegionId::is_valid("invalid-region"));
     let invalid = bucket(totals, RegionKind::Unallocated, Currency::USD);
     let scope = totals.scopes().first().expect("source scope remains observable");
     assert_eq!(invalid.net().scaled_units(), 4);
