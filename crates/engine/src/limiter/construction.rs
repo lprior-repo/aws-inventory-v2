@@ -15,6 +15,14 @@ impl ApiExecutor {
         ))
     }
 
+    /// Lets a slow attempt race one duplicate request through the same send
+    /// gate. Only for idempotent reads.
+    #[must_use]
+    pub fn with_hedging(mut self) -> Self {
+        self.hedging = true;
+        self
+    }
+
     pub(super) fn from_validated(
         config: ExecutorConfig,
         registry: Registry,
@@ -31,6 +39,8 @@ impl ApiExecutor {
             jitter_seed,
             nonce: AtomicU64::new(0),
             retained,
+            hedging: false,
+            p99_ms: AtomicU64::new(HEDGE_P99_START_MS),
         }
     }
 }

@@ -38,6 +38,6 @@ impl AccountQuotaState {
                 "retained account quota identity or executor configuration changed",
             ));
         }
-        Ok(self.state.begin_job()?)
+        Ok(self.state.begin_job()?.with_hedging())
     }
 }

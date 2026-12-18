@@ -760,3 +760,204 @@ async fn overlapping_server_directives_keep_the_latest_deadline_for_both_retries
     assert_eq!(executor.stats().retries, 2);
     Ok(())
 }
+
+#[tokio::test(start_paused = true)]
+async fn hedge_outraces_a_primary_that_never_completes() -> TestResult {
+    let executor = ApiExecutor::new(config(2))?.with_hedging();
+    let calls = AtomicUsize::new(0);
+    let start = Instant::now();
+    let result = executor
+        .execute("hedged", || {
+            let call = calls.fetch_add(1, Ordering::Relaxed);
+            async move {
+                if call == 0 {
+                    pending::<()>().await;
+                    Ok(0_u64)
+                } else {
+                    sleep(Duration::from_millis(10)).await;
+                    Ok(7_u64)
+                }
+            }
+        })
+        .await?;
+    assert_eq!(result, 7);
+    assert!(start.elapsed() >= Duration::from_millis(3_000));
+    assert_eq!(calls.load(Ordering::Relaxed), 2);
+    let stats = executor.stats();
+    assert_eq!(stats.attempts, 2);
+    assert_eq!(stats.hedges, 1);
+    Ok(())
+}
+
+#[tokio::test(start_paused = true)]
+async fn exhausted_hedge_budget_returns_the_primary_outcome() -> TestResult {
+    let executor = ApiExecutor::new(config(3))?.with_hedging();
+    let calls = AtomicUsize::new(0);
+    executor
+        .execute("hedged", || {
+            let call = calls.fetch_add(1, Ordering::Relaxed);
+            async move {
+                if call == 0 {
+                    pending::<()>().await;
+                    Ok(0_u64)
+                } else {
+                    sleep(Duration::from_millis(10)).await;
+                    Ok(7_u64)
+                }
+            }
+        })
+        .await?;
+    let result = executor
+        .execute("hedged", || {
+            let call = calls.fetch_add(1, Ordering::Relaxed);
+            async move {
+                if call == 0 {
+                    pending::<()>().await;
+                    Ok(0_u64)
+                } else {
+                    sleep(Duration::from_millis(4_000)).await;
+                    Ok(9_u64)
+                }
+            }
+        })
+        .await?;
+    assert_eq!(result, 9);
+    assert_eq!(calls.load(Ordering::Relaxed), 3);
+    let stats = executor.stats();
+    assert_eq!(stats.attempts, 3);
+    assert_eq!(stats.hedges, 1);
+    Ok(())
+}
+
+#[tokio::test(start_paused = true)]
+async fn primary_completing_before_the_delay_is_invoked_once() -> TestResult {
+    let executor = ApiExecutor::new(config(2))?.with_hedging();
+    let calls = AtomicUsize::new(0);
+    let result = executor
+        .execute("hedged", || {
+            let call = calls.fetch_add(1, Ordering::Relaxed);
+            async move {
+                if call == 0 {
+                    sleep(Duration::from_millis(500)).await;
+                }
+                Ok(3_u64)
+            }
+        })
+        .await?;
+    assert_eq!(result, 3);
+    assert_eq!(calls.load(Ordering::Relaxed), 1);
+    let stats = executor.stats();
+    assert_eq!(stats.attempts, 1);
+    assert_eq!(stats.hedges, 0);
+    Ok(())
+}
+
+#[tokio::test(start_paused = true)]
+async fn hedging_disabled_invokes_a_slow_primary_once() -> TestResult {
+    let executor = ApiExecutor::new(config(2))?;
+    let calls = AtomicUsize::new(0);
+    let result = executor
+        .execute("hedged", || {
+            let call = calls.fetch_add(1, Ordering::Relaxed);
+            async move {
+                if call == 0 {
+                    sleep(Duration::from_millis(4_000)).await;
+                }
+                Ok(5_u64)
+            }
+        })
+        .await?;
+    assert_eq!(result, 5);
+    assert_eq!(calls.load(Ordering::Relaxed), 1);
+    let stats = executor.stats();
+    assert_eq!(stats.attempts, 1);
+    assert_eq!(stats.hedges, 0);
+    Ok(())
+}
+
+#[tokio::test(start_paused = true)]
+async fn hedge_success_wins_when_the_primary_fails_after_the_hedge_started() -> TestResult {
+    let executor = ApiExecutor::new(config(2))?.with_hedging();
+    let calls = AtomicUsize::new(0);
+    executor
+        .execute("hedged", || {
+            let call = calls.fetch_add(1, Ordering::Relaxed);
+            async move {
+                match call {
+                    0 => {
+                        sleep(Duration::from_millis(3_050)).await;
+                        Err::<(), _>(ApiError::Transient("primary failure".into()))
+                    }
+                    _ => {
+                        sleep(Duration::from_millis(20)).await;
+                        Ok(())
+                    }
+                }
+            }
+        })
+        .await?;
+    assert_eq!(calls.load(Ordering::Relaxed), 2);
+    let stats = executor.stats();
+    assert_eq!(stats.attempts, 2);
+    assert_eq!(stats.hedges, 1);
+    Ok(())
+}
+
+#[tokio::test(start_paused = true)]
+async fn both_attempts_failing_returns_the_primary_error() -> TestResult {
+    let executor = ApiExecutor::new(config(1))?.with_hedging();
+    let calls = AtomicUsize::new(0);
+    let result = executor
+        .execute("hedged", || {
+            let call = calls.fetch_add(1, Ordering::Relaxed);
+            async move {
+                match call {
+                    0 => {
+                        sleep(Duration::from_millis(3_050)).await;
+                        Err::<(), _>(ApiError::Transient("primary failure".into()))
+                    }
+                    _ => {
+                        sleep(Duration::from_millis(20)).await;
+                        Err(ApiError::Transient("hedge failure".into()))
+                    }
+                }
+            }
+        })
+        .await;
+    let Err(ApiError::RetryExhausted { kind, message }) = result else {
+        return Err("expected the primary retry exhaustion".into());
+    };
+    assert_eq!(kind, RetryKind::Transient);
+    assert_eq!(message, "transient: primary failure");
+    assert_eq!(calls.load(Ordering::Relaxed), 2);
+    let stats = executor.stats();
+    assert_eq!(stats.attempts, 2);
+    assert_eq!(stats.hedges, 1);
+    Ok(())
+}
+
+#[tokio::test(start_paused = true)]
+async fn throttled_bucket_is_not_hedged() -> TestResult {
+    let executor = ApiExecutor::new(config(2))?.with_hedging();
+    let calls = AtomicUsize::new(0);
+    let result = executor
+        .execute("hedged", || {
+            let call = calls.fetch_add(1, Ordering::Relaxed);
+            async move {
+                if call == 0 {
+                    return Err(ApiError::Throttled("slow down".into()));
+                }
+                if call == 1 {
+                    sleep(Duration::from_millis(4_000)).await;
+                }
+                Ok(11_u64)
+            }
+        })
+        .await?;
+    assert_eq!(result, 11);
+    assert_eq!(calls.load(Ordering::Relaxed), 2);
+    let stats = executor.stats();
+    assert_eq!(stats.hedges, 0);
+    assert_eq!(stats.throttles, 1);
+    Ok(())
+}
