@@ -1466,3 +1466,5 @@ assessment_aib10/AssessmentAib10.recovery.expect-violation.cfg	12	Invariant NotR
 assessment_aib10/AssessmentAib10.signed.expect-violation.cfg	12	Invariant NotReachedSigned is violated.
 assessment_aib10/AssessmentAib10.source-types.expect-violation.cfg	12	Invariant NotReachedSourceTypes is violated.
 assessment_aib10/AssessmentAib10.zero.expect-violation.cfg	12	Invariant NotReachedZero is violated.
+assessment_ais11/AssessmentAis11.descending-source.expect-violation.cfg	12	Invariant NotReachedDescendingSourceRejection is violated.
+assessment_ais11/AssessmentAis11.source-cursor-reset.expect-violation.cfg	12	Invariant NotReachedSourceCursorReset is violated.

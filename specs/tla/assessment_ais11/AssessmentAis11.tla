@@ -29,14 +29,14 @@ Row(cursor, edge) == [cursor |-> cursor, edge |-> edge]
 RowCursor(row) == row.cursor
 RowEdge(row) == row.edge
 ExpectedRows == <<
-    Row(Cursor(1, 2), Edge(NodeA, NodeB, "depends-on", "model")),
-    Row(Cursor(1, 3), Edge(NodeB, NodeC, "contains", "reviewed-rule")),
-    Row(Cursor(1, 4), Edge(NodeC, NodeA, "protects", "inferred-exact"))
+    Row(Cursor(10, 2), Edge(NodeA, NodeB, "depends-on", "model")),
+    Row(Cursor(11, 1), Edge(NodeB, NodeC, "contains", "reviewed-rule")),
+    Row(Cursor(11, 4), Edge(NodeC, NodeA, "protects", "inferred-exact"))
 >>
 ChangedRows == <<
-    Row(Cursor(1, 2), Edge(NodeA, NodeB, "attached-to", "model")),
-    Row(Cursor(1, 3), Edge(NodeB, NodeC, "contains", "reviewed-rule")),
-    Row(Cursor(1, 4), Edge(NodeC, NodeA, "protects", "inferred-exact"))
+    Row(Cursor(10, 2), Edge(NodeA, NodeB, "attached-to", "model")),
+    Row(Cursor(11, 1), Edge(NodeB, NodeC, "contains", "reviewed-rule")),
+    Row(Cursor(11, 4), Edge(NodeC, NodeA, "protects", "inferred-exact"))
 >>
 Prefix(rows, count) == IF count = 0 THEN <<>> ELSE SubSeq(rows, 1, count)
 RowsSet(rows) == {rows[index] : index \in 1..Len(rows)}
@@ -167,14 +167,16 @@ ReadNext ==
                     consumerSnapshot, result, boundarySeen, firstPublished>>
 
 RejectedDescendingRow ==
-    Row(Cursor(1, 1), Edge(NodeB, NodeC, "contains", "reviewed-rule"))
-RejectUnordered ==
+    Row(Cursor(10, 1), Edge(NodeB, NodeC, "contains", "reviewed-rule"))
+RejectedDescendingSourceRow ==
+    Row(Cursor(10, 9), Edge(NodeC, NodeA, "protects", "inferred-exact"))
+RejectUnorderedAt(index, offered) ==
     /\ phase = "reading"
     /\ stream = "open"
     /\ attempt = 1
-    /\ readIndex = 1
-    /\ staged = Prefix(ExpectedRows, 1)
-    /\ ~CursorLess(RowCursor(staged[1]), RowCursor(RejectedDescendingRow))
+    /\ readIndex = index
+    /\ staged = Prefix(ExpectedRows, index)
+    /\ ~CursorLess(RowCursor(staged[index]), RowCursor(offered))
     /\ phase' = "failed"
     /\ stream' = "broken"
     /\ result' = "incomplete"
@@ -186,6 +188,10 @@ RejectUnordered ==
     /\ UNCHANGED <<attempt, changed, snapshot, sourceSnapshot,
                     referenceSnapshot, sourceStatus, referenceStatus,
                     readIndex, staged, boundarySeen, firstPublished>>
+
+RejectUnordered ==
+    \/ RejectUnorderedAt(1, RejectedDescendingRow)
+    \/ RejectUnorderedAt(2, RejectedDescendingSourceRow)
 
 BreakStream ==
     /\ phase = "reading"
@@ -484,6 +490,27 @@ ReachedUnorderedRejection ==
     /\ staged = Prefix(ExpectedRows, 1)
     /\ ~CursorLess(RowCursor(staged[1]), RowCursor(RejectedDescendingRow))
     /\ consumerRows = <<>>
+
+ReachedSourceCursorReset ==
+    /\ ReachedHappy
+    /\ RowCursor(consumerRows[1]) = Cursor(10, 2)
+    /\ RowCursor(consumerRows[2]) = Cursor(11, 1)
+
+ReachedDescendingSourceRejection ==
+    /\ phase = "failed"
+    /\ result = "incomplete"
+    /\ attempt = 1
+    /\ stream = "broken"
+    /\ readIndex = 2
+    /\ staged = Prefix(ExpectedRows, 2)
+    /\ RowCursor(staged[2]) = Cursor(11, 1)
+    /\ RowCursor(RejectedDescendingSourceRow) = Cursor(10, 9)
+    /\ encodedFrame = EmptyFrame
+    /\ decodedFrame = EmptyFrame
+    /\ consumerRows = <<>>
+
+NotReachedSourceCursorReset == ~ReachedSourceCursorReset
+NotReachedDescendingSourceRejection == ~ReachedDescendingSourceRejection
 
 NotReachedHappy == ~ReachedHappy
 NotReachedFailure == ~ReachedFailure
