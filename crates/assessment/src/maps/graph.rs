@@ -1,5 +1,5 @@
 #[path = "graph/decision.rs"]
-mod decision;
+pub(crate) mod decision;
 
 #[cfg(kani)]
 #[path = "graph/proofs.rs"]
@@ -11,15 +11,24 @@ use crate::evidence::edge::{
 use crate::evidence::fact::{Finding, ObservationKey};
 use crate::snapshot::s05::{ReferenceOutcome, Resolution, ResolutionStatus};
 use inventory_core::inventory::ResourceKey;
+#[cfg(inventory_verus)]
+use vstd::string::StringSliceAdditionalSpecFns;
 
 pub use decision::{MAX_GRAPH_EDGES, MAX_GRAPH_EVIDENCE, MAX_GRAPH_NODES, SnapshotCoverage};
 
+#[cfg_attr(inventory_verus, verus_verify)]
+#[cfg_attr(inventory_verus, verus_spec(identity => ensures
+    identity.0@ == key.account.as_str().spec_bytes()
+        && identity.1@ == key.region.as_str().spec_bytes()
+        && identity.2@ == key.kind.as_str().spec_bytes()
+        && identity.3@ == key.id.as_str().spec_bytes(),
+))]
 fn node_identity(key: &ResourceKey) -> decision::ResourceIdentity<'_> {
-    (
-        key.account.as_str().as_bytes(),
-        key.region.as_str().as_bytes(),
-        key.kind.as_str().as_bytes(),
-        key.id.as_str().as_bytes(),
+    decision::identity_from_parts(
+        key.account.as_str(),
+        key.region.as_str(),
+        key.kind.as_str(),
+        key.id.as_str(),
     )
 }
 
@@ -126,9 +135,12 @@ impl<'a> CanonicalGraph<'a> {
             return Err(GraphError::CoverageUnavailable(input.coverage));
         }
         check_limits(input.nodes.len(), input.edges.len(), input.evidence.len())?;
-        let candidates = decision::collect_borrowed(input.nodes, reserve_refs(input.nodes.len())?)
-            .sort_nodes(node_identity);
-        let nodes = decision::admit_nodes(candidates).map_err(|error| match error {
+        let nodes = decision::canonicalize_nodes(
+            input.nodes,
+            reserve_refs(input.nodes.len())?,
+            node_identity,
+        )
+        .map_err(|error| match error {
             decision::NodeAdmissionError::DuplicateNode(key) => {
                 GraphError::DuplicateNodeId(key.clone())
             }
@@ -206,6 +218,34 @@ fn reserve_refs<'a, T>(capacity: usize) -> Result<Vec<&'a T>, GraphError> {
     Ok(refs)
 }
 
+#[cfg_attr(inventory_verus, verus_verify)]
+#[cfg_attr(inventory_verus, verus_spec(identity => ensures
+    identity.0@ == endpoint.account().spec_bytes()
+        && identity.1@ == endpoint.region().spec_bytes()
+        && identity.2@ == endpoint.kind().spec_bytes()
+        && identity.3@ == endpoint.id().spec_bytes(),
+))]
+pub(crate) fn endpoint_identity(
+    endpoint: crate::snapshot::s05::Endpoint<'_>,
+) -> decision::ResourceIdentity<'_> {
+    decision::identity_from_parts(
+        endpoint.account(),
+        endpoint.region(),
+        endpoint.kind(),
+        endpoint.id(),
+    )
+}
+
+fn contains_endpoint_sorted(nodes: &[&ResourceKey], endpoint: crate::snapshot::s05::Endpoint<'_>) -> bool {
+    decision::verified_target_index(
+        nodes,
+        Some(endpoint_identity(endpoint)),
+        true,
+        node_identity,
+    )
+    .is_some()
+}
+
 fn validate_edge_membership(
     nodes: &[&ResourceKey],
     edges: &[ReferenceOutcome<'_>],
@@ -213,12 +253,26 @@ fn validate_edge_membership(
 ) -> Result<(), GraphError> {
     let mut targets = Ok(());
     for edge in edges {
-        if !contains_endpoint_sorted(nodes, edge.from()) {
+        if decision::route_indices(
+            nodes,
+            endpoint_identity(edge.from()),
+            None,
+            false,
+            node_identity,
+        )
+        .is_none()
+        {
             return Err(GraphError::EdgeSourceMissing);
         }
         if targets.is_ok()
             && let Resolution::Resolved(target) = edge.claimed_resolution()
-            && !contains_endpoint_sorted(nodes, *target)
+            && decision::verified_target_index(
+                nodes,
+                Some(endpoint_identity(*target)),
+                true,
+                node_identity,
+            )
+            .is_none()
             && (edge.resolution() == ResolutionStatus::VerifiedResolved
                 || matches!(coverage, SnapshotCoverage::Complete))
         {
@@ -226,21 +280,6 @@ fn validate_edge_membership(
         }
     }
     targets
-}
-
-fn contains_endpoint_sorted(
-    nodes: &[&ResourceKey],
-    endpoint: crate::snapshot::s05::Endpoint<'_>,
-) -> bool {
-    let endpoint = (
-        endpoint.account().as_bytes(),
-        endpoint.region().as_bytes(),
-        endpoint.kind().as_bytes(),
-        endpoint.id().as_bytes(),
-    );
-    nodes
-        .binary_search_by(|node| node_identity(node).cmp(&endpoint))
-        .is_ok()
 }
 
 fn edge_order(left: &&ReferenceOutcome<'_>, right: &&ReferenceOutcome<'_>) -> std::cmp::Ordering {

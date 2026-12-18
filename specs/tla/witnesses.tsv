@@ -1617,7 +1617,6 @@ assessment_aiv16/AssessmentAiv16.unverified.expect-violation.cfg	12	Invariant No
 assessment_aiv16/AssessmentAiv16.visits.expect-violation.cfg	12	Invariant NotReachedVisits is violated.
 assessment_aiview/AssessmentAiview.scope-channel.expect-violation.cfg	12	Invariant NotReachedScopeChannelUnavailable is violated.
 assessment_aib10/AssessmentAib10.consumer-capacity.expect-violation.cfg	12	Invariant NotReachedConsumerCapacity is violated.
-assessment_aib10/AssessmentAib10.linkage-evidence.expect-violation.cfg	12	Invariant NotReachedLinkageEvidence is violated.
 assessment_aib10/AssessmentAib10.currency.expect-violation.cfg	12	Invariant NotReachedCurrency is violated.
 assessment_aib10/AssessmentAib10.duplicate.expect-violation.cfg	12	Invariant NotReachedDuplicate is violated.
 assessment_aib10/AssessmentAib10.edge.expect-violation.cfg	12	Invariant NotReachedEdge is violated.
@@ -1627,6 +1626,7 @@ assessment_aib10/AssessmentAib10.exact-capacity.expect-violation.cfg	12	Invarian
 assessment_aib10/AssessmentAib10.failure.expect-violation.cfg	12	Invariant NotReachedFailure is violated.
 assessment_aib10/AssessmentAib10.happy.expect-violation.cfg	12	Invariant NotReachedHappy is violated.
 assessment_aib10/AssessmentAib10.invalid-source.expect-violation.cfg	12	Invariant NotReachedInvalidSource is violated.
+assessment_aib10/AssessmentAib10.linkage-evidence.expect-violation.cfg	12	Invariant NotReachedLinkageEvidence is violated.
 assessment_aib10/AssessmentAib10.linkage-resource.expect-violation.cfg	12	Invariant NotReachedLinkageResource is violated.
 assessment_aib10/AssessmentAib10.linkage-usage.expect-violation.cfg	12	Invariant NotReachedLinkageUsage is violated.
 assessment_aib10/AssessmentAib10.linkage.expect-violation.cfg	12	Invariant NotReachedLinkage is violated.
@@ -1648,6 +1648,13 @@ assessment_aii04/AssessmentAii04.mapping.expect-violation.cfg	12	Invariant NotRe
 assessment_aii04/AssessmentAii04.partial.expect-violation.cfg	12	Invariant NotReachedPartialExact is violated.
 assessment_aii04/AssessmentAii04.scope.expect-violation.cfg	12	Invariant NotReachedScope is violated.
 assessment_aii04/AssessmentAii04.unrelated-partial.expect-violation.cfg	12	Invariant NotReachedPartialCoverage is violated.
+assessment_air11/AssessmentAir11.unknown-at-source-time.expect-violation.cfg	12	Invariant NotReachedUnknownObservationAtSourceTime is violated.
 assessment_ais11/AssessmentAis11.descending-source.expect-violation.cfg	12	Invariant NotReachedDescendingSourceRejection is violated.
 assessment_ais11/AssessmentAis11.source-cursor-reset.expect-violation.cfg	12	Invariant NotReachedSourceCursorReset is violated.
-assessment_air11/AssessmentAir11.unknown-at-source-time.expect-violation.cfg	12	Invariant NotReachedUnknownObservationAtSourceTime is violated.
+assessment_aiv13/AssessmentAiv13.coverage-partial.expect-violation.cfg	12	Invariant NotReachedPartialCoverageFailure is violated.
+assessment_aiv13/AssessmentAiv13.coverage-unobserved.expect-violation.cfg	12	Invariant NotReachedUnobservedCoverageFailure is violated.
+assessment_aiv13/AssessmentAiv13.duplicate-evidence.expect-violation.cfg	12	Invariant NotReachedDuplicateEvidence is violated.
+assessment_aiv13/AssessmentAiv13.edge.expect-violation.cfg	12	Invariant NotReachedEdge is violated.
+assessment_aiv13/AssessmentAiv13.evidence-limit.expect-violation.cfg	12	Invariant NotReachedEvidenceLimit is violated.
+assessment_aiv13/AssessmentAiv13.failure.expect-violation.cfg	12	Invariant NotReachedFailure is violated.
+assessment_aiv13/AssessmentAiv13.happy.expect-violation.cfg	12	Invariant NotReachedHappy is violated.

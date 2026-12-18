@@ -55,6 +55,8 @@ pub mod maps {
     pub mod graph;
     pub mod path;
     pub mod path_report;
+    pub mod layout;
+    pub mod scene;
 }
 pub mod ops {
     pub mod calendar;
