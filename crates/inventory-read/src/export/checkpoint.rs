@@ -7,6 +7,7 @@ mod shape_tests;
 
 use serde::{Deserialize, Serialize};
 use std::io::{Cursor as IoCursor, Write};
+use std::path::Path;
 use tokio::{
     fs::File,
     io::{AsyncReadExt, AsyncWriteExt},
@@ -107,10 +108,24 @@ impl Checkpoint {
             Ok::<_, std::io::Error>(())
         }
         .await;
-        if result.is_err() {
-            remove_if_present(&temporary).await?;
-        }
-        result.map_err(ReadError::from)
+        finish_checkpoint_write(result, &temporary).await
+    }
+}
+
+async fn finish_checkpoint_write(
+    result: std::io::Result<()>,
+    temporary: &Path,
+) -> Result<(), ReadError> {
+    let Err(cause) = result else {
+        return Ok(());
+    };
+    let cause = ReadError::from(cause);
+    match remove_if_present(temporary).await {
+        Ok(()) => Err(cause),
+        Err(cleanup) => Err(ReadError::Cleanup {
+            cause: Box::new(cause),
+            cleanup,
+        }),
     }
 }
 
@@ -176,6 +191,18 @@ mod checkpoint_size_tests {
 #[cfg(all(test, target_os = "linux"))]
 mod tests {
     use super::*;
+
+    #[tokio::test]
+    async fn checkpoint_failure_reports_a_second_cleanup_error() -> std::io::Result<()> {
+        let mut file = File::options().write(true).open("/dev/full").await?;
+        let directory = tempfile::tempdir()?;
+        let result = write_durable(&mut file, b"checkpoint").await;
+        let outcome = finish_checkpoint_write(result, directory.path()).await;
+        assert!(matches!(outcome, Err(ReadError::Cleanup { cause, cleanup })
+            if matches!(cause.as_ref(), ReadError::Io(error) if error.kind() == std::io::ErrorKind::StorageFull)
+                && cleanup.kind() == std::io::ErrorKind::IsADirectory));
+        Ok(())
+    }
 
     #[tokio::test]
     async fn deferred_write_failure_prevents_checkpoint_publication() -> std::io::Result<()> {
