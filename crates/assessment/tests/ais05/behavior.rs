@@ -21,6 +21,43 @@ mod opaque;
 #[path = "behavior/reload.rs"]
 mod reload;
 
+#[test]
+fn graph_retains_verification_state_independently_of_claim_order()
+-> Result<(), Box<dyn std::error::Error>> {
+    use inventory_assessment::maps::graph::{CanonicalGraph, SnapshotCoverage, SnapshotEvidence};
+    use inventory_core::inventory::{AccountId, Kind, Region, ResourceKey};
+
+    let key = |id: &str| -> Result<ResourceKey, Box<dyn std::error::Error>> {
+        Ok(ResourceKey {
+            account: AccountId::parse(ACCOUNT)?,
+            region: Region::parse(REGION)?,
+            kind: Kind::parse(KIND)?,
+            id: ResourceId::parse(id)?,
+        })
+    };
+    let nodes = [key("i-source")?, key("i-target")?];
+    let verified = resolved_outcome()?;
+    let bytes = verified.encode_to_vec()?;
+    let mut edges = [ReferenceOutcome::decode(&bytes)?, verified];
+    for _ in 0..2 {
+        let graph = CanonicalGraph::from_snapshot(&SnapshotEvidence {
+            coverage: SnapshotCoverage::Complete,
+            nodes: &nodes,
+            edges: &edges,
+            evidence: &[],
+        })?;
+        let [first, second] = graph.edges() else {
+            return Err("graph lost an edge outcome".into());
+        };
+        assert_eq!(first.resolution(), ResolutionStatus::VerifiedResolved);
+        assert_eq!(first.edge().ok_or("missing verified edge")?.to().id(), "i-target");
+        assert_eq!(second.resolution(), ResolutionStatus::UnverifiedClaim);
+        assert!(second.edge().is_none());
+        edges.reverse();
+    }
+    Ok(())
+}
+
 fn selected_reference(value: &str) -> Result<Reference<'_>, CodecError> {
     Reference::new(
         ACCOUNT,

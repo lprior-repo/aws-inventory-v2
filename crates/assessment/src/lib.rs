@@ -31,6 +31,9 @@ pub mod iac {
     pub mod terraform_coverage;
     pub mod terraform_state;
 }
+pub mod maps {
+    pub mod graph;
+}
 pub mod ops {
     pub mod calendar;
     pub mod certificate_expiry;
