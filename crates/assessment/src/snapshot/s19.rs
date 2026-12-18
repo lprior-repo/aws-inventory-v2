@@ -1,10 +1,10 @@
-#[path = "s19/decision.rs"]
+use inventory_core::inventory::{ResourceKey, ScopeKey};
+use inventory_core::inventory::miss_authority::RETIREMENT_THRESHOLD;
 mod decision;
 
-use inventory_core::inventory::{ResourceKey, ScopeKey};
-use std::collections::HashSet;
-
 pub use decision::{MissState, ResourceObservation, SweepRelation};
+
+use std::collections::HashSet;
 
 pub const MAX_COMPLETED_SWEEPS: usize = 16_384;
 pub const MAX_SWEEP_ID_BYTES: usize = 128;
@@ -31,6 +31,8 @@ pub enum MissError {
     SweepSequence,
     #[error("resource and authority scope have different account or region")]
     IdentityMismatch,
+    #[error("miss state requires comparable authority provenance")]
+    AuthorityProvenance,
     #[error("completed sweep history exceeds the bound")]
     SweepLimit,
     #[error("snapshot state allocation failed")]
@@ -129,6 +131,74 @@ pub struct MissTracker {
 }
 
 impl MissTracker {
+    pub fn restore(
+        resource: ResourceKey,
+        scope: ScopeKey,
+        state: MissState,
+        authority: Option<ComparableAuthority>,
+        last_sequence: Option<u64>,
+        completed_sweep_ids: Vec<String>,
+    ) -> Result<Self, MissError> {
+        if resource.account != *scope.account() || resource.region != *scope.region() {
+            return Err(MissError::IdentityMismatch);
+        }
+        if matches!(state, MissState::First | MissState::Retired) && authority.is_none() {
+            return Err(MissError::AuthorityProvenance);
+        }
+        if authority
+            .as_ref()
+            .is_some_and(|value| value.scope() != &scope)
+        {
+            return Err(MissError::IdentityMismatch);
+        }
+        if last_sequence.is_some_and(|sequence| sequence == 0) {
+            return Err(MissError::SweepSequence);
+        }
+        if last_sequence.is_some() != !completed_sweep_ids.is_empty()
+            || (authority.is_some() && last_sequence.is_none())
+        {
+            return Err(MissError::AuthorityProvenance);
+        }
+        if completed_sweep_ids.len() > MAX_COMPLETED_SWEEPS {
+            return Err(MissError::SweepLimit);
+        }
+        if matches!(state, MissState::First | MissState::Retired)
+            && (completed_sweep_ids.is_empty() || last_sequence.is_none())
+        {
+            return Err(MissError::AuthorityProvenance);
+        }
+        if state == MissState::Retired
+            && completed_sweep_ids.len() < RETIREMENT_THRESHOLD as usize
+        {
+            return Err(MissError::AuthorityProvenance);
+        }
+        let mut completed_sweeps = HashSet::new();
+        completed_sweeps
+            .try_reserve(completed_sweep_ids.len())
+            .map_err(|_| MissError::Allocation)?;
+        for sweep_id in completed_sweep_ids {
+            if !valid_sweep_id(&sweep_id) || !completed_sweeps.insert(sweep_id) {
+                return Err(MissError::SweepIdentity);
+            }
+        }
+        Ok(Self {
+            resource,
+            scope,
+            authority,
+            last_sequence,
+            completed_sweeps,
+            state,
+        })
+    }
+
+    pub fn authority(&self) -> Option<&ComparableAuthority> {
+        self.authority.as_ref()
+    }
+
+    pub fn completed_sweep_ids(&self) -> &HashSet<String> {
+        &self.completed_sweeps
+    }
+
     pub fn new(resource: ResourceKey, scope: ScopeKey) -> Result<Self, MissError> {
         if resource.account != *scope.account() || resource.region != *scope.region() {
             return Err(MissError::IdentityMismatch);
@@ -210,7 +280,6 @@ impl MissTracker {
             Ok(())
         }
     }
-
     fn record_unusable_completion(
         &mut self,
         sweep_id: &str,
@@ -221,14 +290,14 @@ impl MissTracker {
     }
 
     fn record_completion(&mut self, sweep_id: &str, sequence: u64) -> Result<(), MissError> {
+        self.completed_sweeps
+            .try_reserve(1)
+            .map_err(|_| MissError::Allocation)?;
         let mut owned_sweep_id = String::new();
         owned_sweep_id
             .try_reserve_exact(sweep_id.len())
             .map_err(|_| MissError::Allocation)?;
         owned_sweep_id.push_str(sweep_id);
-        self.completed_sweeps
-            .try_reserve(1)
-            .map_err(|_| MissError::Allocation)?;
         self.completed_sweeps.insert(owned_sweep_id);
         self.last_sequence = Some(sequence);
         Ok(())
@@ -242,9 +311,8 @@ impl MissTracker {
     ) -> MissTransition {
         let previous = self.state;
         let relation = self.relation_to(authority);
-        let next = decision::next_state(previous, relation, observation);
         self.update_authority(authority, relation);
-        self.state = next;
+        self.state = decision::completed_evidence_state(previous, Some((relation, observation)));
         Self::transition_for(relation, observation, previous)
     }
 

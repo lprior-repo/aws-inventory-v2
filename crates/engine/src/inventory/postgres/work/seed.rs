@@ -83,7 +83,7 @@ fn scope_keys(works: &[WorkSpec]) -> Result<Vec<Vec<u8>>, StoreError> {
         .collect()
 }
 
-#[cfg(any(feature = "memory-shadow", test))]
+#[cfg(any(test, feature = "memory-shadow"))]
 pub(in crate::inventory::postgres) async fn insert(
     tx: &mut Transaction<'_, Postgres>,
     sweep: &SweepId,
@@ -96,19 +96,25 @@ pub(in crate::inventory::postgres) async fn insert(
     } else {
         SeedMode::ChildAdmission
     };
-    let full_plan = super::load_full_sweep_plan_authority(tx, sweep).await?.is_some();
-    insert_mode(tx, sweep, works, observed_at, mode, None, full_plan).await
+    insert_mode(tx, sweep, works, observed_at, mode).await
 }
 
-pub(in crate::inventory::postgres) async fn insert_from_parent(
+pub(in crate::inventory::postgres) async fn insert_admitted(
     tx: &mut Transaction<'_, Postgres>,
     sweep: &SweepId,
     works: &[WorkSpec],
     observed_at: i64,
-    parent_scope: &[u8],
+    admitting_scope: Vec<u8>,
 ) -> Result<(), StoreError> {
-    let full_plan = super::load_full_sweep_plan_authority(tx, sweep).await?.is_some();
-    insert_mode(tx, sweep, works, observed_at, SeedMode::ChildAdmission, Some(parent_scope), full_plan).await
+    insert_mode_admitted(
+        tx,
+        sweep,
+        works,
+        observed_at,
+        SeedMode::ChildAdmission,
+        Some(admitting_scope),
+    )
+    .await
 }
 
 pub(super) async fn insert_mode(
@@ -117,8 +123,17 @@ pub(super) async fn insert_mode(
     works: &[WorkSpec],
     observed_at: i64,
     mode: SeedMode,
-    parent_scope: Option<&[u8]>,
-    full_plan: bool,
+) -> Result<(), StoreError> {
+    insert_mode_admitted(tx, sweep, works, observed_at, mode, None).await
+}
+
+async fn insert_mode_admitted(
+    tx: &mut Transaction<'_, Postgres>,
+    sweep: &SweepId,
+    works: &[WorkSpec],
+    observed_at: i64,
+    mode: SeedMode,
+    admitting_scope: Option<Vec<u8>>,
 ) -> Result<(), StoreError> {
     let scopes = scope_keys(works)?;
     let tokens: Vec<_> = works.iter().map(|work| work.token.as_deref()).collect();
@@ -143,6 +158,7 @@ pub(super) async fn insert_mode(
             return Err(StoreError::Invalid("completed sweep cannot admit new work"));
         }
     };
+    let admitted_scopes = vec![admitting_scope.as_deref(); works.len()];
     sqlx::query(sql)
         .bind(sweep.as_str())
         .bind(&scopes)
@@ -154,8 +170,7 @@ pub(super) async fn insert_mode(
         .bind(observed_at)
         .bind(WorkSpec::REGION_UNAVAILABLE_DETAIL)
         .bind(&priorities)
-        .bind(parent_scope)
-        .bind(full_plan)
+        .bind(&admitted_scopes)
         .execute(&mut **tx)
         .await?;
     Ok(())
@@ -166,27 +181,24 @@ pub(super) async fn insert_mode(
 macro_rules! seed_query {
     ($history:literal, $last_complete:literal, $early_start:literal) => {
         concat!(
-            "WITH full_roots AS MATERIALIZED ( \
-             SELECT s.scope_key FROM inventory.sweep_plan_scopes s \
-             JOIN inventory.sweep_plans p ON p.sweep_id=s.sweep_id \
-             WHERE $12::boolean AND s.sweep_id=$1 AND p.selection_mode='full' AND p.plan_complete \
-               AND p.planned_count=(SELECT count(*) FROM inventory.sweep_plan_scopes all_scopes WHERE all_scopes.sweep_id=$1) \
-            ), lineage AS MATERIALIZED ( \
-             SELECT parent.planned_root_scope_key AS root_key,parent.scope_key AS admitted \
-             FROM work_queue parent \
-             JOIN full_roots root ON root.scope_key=parent.planned_root_scope_key \
-             WHERE $12::boolean AND parent.sweep_id=$1 AND parent.scope_key=$11 \
-               AND parent.scope_key=parent.planned_root_scope_key \
-            ), inserted AS (
-             INSERT INTO work_queue(sweep_id,scope_key,authority_key,token,bindings,context,state,generation,lease_until,last_complete,early_start,planned_root_scope_key,admitted_by_scope)
+            "WITH inserted AS (
+             INSERT INTO work_queue(sweep_id,scope_key,authority_key,token,bindings,context,state,generation,lease_until,last_complete,early_start,admitted_by_scope,planned_root_scope_key)
              SELECT $1,k,a,t,b,c,CASE WHEN unavailable THEN 2 ELSE 0 END,0,0,",
             $last_complete,
             ",",
-             $early_start,
-            ",CASE WHEN EXISTS(SELECT 1 FROM full_roots r WHERE r.scope_key=k) THEN k ELSE lineage.root_key END, \
-             CASE WHEN EXISTS(SELECT 1 FROM full_roots r WHERE r.scope_key=k) THEN NULL ELSE lineage.admitted END \
-             FROM UNNEST($2::bytea[],$3::bytea[],$4::bytea[],$5::bytea[],$6::bytea[],$7::bool[],$10::bool[]) \
-                 WITH ORDINALITY AS u(k,a,t,b,c,unavailable,priority,ordinal) LEFT JOIN lineage ON TRUE ",
+            $early_start,
+            ",admitted,CASE WHEN EXISTS(SELECT 1 FROM inventory.sweep_plans p \
+                 WHERE p.sweep_id=$1 AND p.selection_mode='full' AND p.plan_complete \
+                   AND p.planned_count=(SELECT count(*) FROM inventory.sweep_plan_scopes s WHERE s.sweep_id=$1)) THEN \
+                   CASE WHEN EXISTS(SELECT 1 FROM inventory.sweep_plan_scopes s WHERE s.sweep_id=$1 AND s.scope_key=k) THEN k \
+                     ELSE COALESCE( \
+                       (SELECT s.scope_key FROM inventory.sweep_plan_scopes s WHERE s.sweep_id=$1 AND s.scope_key=admitted), \
+                       (SELECT parent.planned_root_scope_key FROM inventory.work_queue parent \
+                         JOIN inventory.sweep_plan_scopes root ON root.sweep_id=parent.sweep_id AND root.scope_key=parent.planned_root_scope_key \
+                         WHERE parent.sweep_id=$1 AND parent.scope_key=admitted AND parent.planned_root_scope_key IS NOT NULL)) END \
+                 ELSE NULL END \
+              FROM UNNEST($2::bytea[],$3::bytea[],$4::bytea[],$5::bytea[],$6::bytea[],$7::bool[],$10::bool[],$11::bytea[])
+                  WITH ORDINALITY AS u(k,a,t,b,c,unavailable,priority,admitted,ordinal)",
             $history,
             "
              ORDER BY ordinal

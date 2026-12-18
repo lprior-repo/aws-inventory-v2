@@ -1,6 +1,5 @@
 mod manifest;
-pub(super) use manifest::load_full_sweep_plan_authority;
-pub use manifest::load_work_scope_lineage;
+pub(super) use manifest::{load_full_sweep_plan_authority, load_work_scope_lineage};
 mod resume;
 pub(super) mod seed;
 pub(super) mod statistics;
@@ -49,9 +48,8 @@ impl PgStore {
             return Ok(());
         }
         let observed_at = now()?;
-        let full_plan = load_full_sweep_plan_authority(&mut tx, first.sweep()).await?.is_some();
         for batch in works.chunks(SEED_CHUNK) {
-            seed::insert_mode(&mut tx, first.sweep(), batch, observed_at, mode, None, full_plan).await?;
+            seed::insert_mode(&mut tx, first.sweep(), batch, observed_at, mode).await?;
         }
         // Duplicate scopes keep their first spec. A later runnable duplicate
         // cannot make an excluded root pending; decide completion from the

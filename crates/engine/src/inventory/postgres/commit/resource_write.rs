@@ -32,6 +32,13 @@ pub(super) async fn persist(
     if changed.is_empty() {
         return Ok(());
     }
+    let work_scope = crate::inventory::work::transitions::encode_scope(page.lease.scope())?;
+    let lineage = crate::inventory::postgres::work::load_work_scope_lineage(
+        tx,
+        page.lease.sweep(),
+        &work_scope,
+    )
+    .await?;
     let input = if changed.len() >= copy_min_rows {
         copy::load(tx, CREATE_STAGE, COPY_STAGE, &changed, |buffer, row| {
             encode(buffer, row, true)
@@ -41,7 +48,7 @@ pub(super) async fn persist(
     } else {
         Input::Unnest(&changed)
     };
-    statement(input, page, scope)
+    statement(input, page, scope, &work_scope, lineage)
         .build()
         .execute(&mut **tx)
         .await?;
@@ -62,22 +69,41 @@ pub(super) async fn direct(
     keys(&mut query, rows);
     metadata(&mut query, rows);
     query.push(") u(account,region,kind,id,name,content_hash,first_seen,last_changed,is_new))");
-    observe(&mut query, page, scope);
+    let work_scope = crate::inventory::work::transitions::encode_scope(page.lease.scope())?;
+    let lineage = crate::inventory::postgres::work::load_work_scope_lineage(
+        tx,
+        page.lease.sweep(),
+        &work_scope,
+    )
+    .await?;
+    observe(&mut query, page, scope, &work_scope, lineage);
     parents(&mut query, page, scope, true);
     query.push(" SELECT count(*) FROM input");
     query.build().execute(&mut **tx).await?;
     Ok(())
 }
 
-fn observe(query: &mut QueryBuilder<Postgres>, page: &PageCommit, scope: &[u8]) {
-    query.push(", observed AS (INSERT INTO resource_scopes(account,region,kind,id,scope_key,last_seen,missing_complete,observed_sweep) SELECT account,region,kind,id,");
+fn observe(
+    query: &mut QueryBuilder<Postgres>,
+    page: &PageCommit,
+    scope: &[u8],
+    work_scope: &[u8],
+    lineage: Option<([u8; 32], Vec<u8>)>,
+) {
+    query.push(", observed AS (INSERT INTO resource_scopes(account,region,kind,id,scope_key,work_scope_key,planned_root_scope_key,authority_fingerprint,last_seen,missing_complete,observed_sweep) SELECT account,region,kind,id,");
     query
         .push_bind(scope)
+        .push(",")
+        .push_bind(work_scope)
+        .push(",")
+        .push_bind(lineage.as_ref().map(|(_, root)| root.as_slice()))
+        .push(",")
+        .push_bind(lineage.as_ref().map(|(fingerprint, _)| fingerprint.as_slice()))
         .push(",")
         .push_bind(page.observed_at_ms)
         .push(",0,")
         .push_bind(page.lease.sweep().as_str());
-    query.push(" FROM input WHERE is_new ON CONFLICT(account,region,kind,id,scope_key) DO UPDATE SET last_seen=EXCLUDED.last_seen,missing_complete=0,observed_sweep=EXCLUDED.observed_sweep)");
+    query.push(" FROM input WHERE is_new ON CONFLICT(account,region,kind,id,scope_key) DO UPDATE SET last_seen=EXCLUDED.last_seen,missing_complete=0,observed_sweep=EXCLUDED.observed_sweep,work_scope_key=EXCLUDED.work_scope_key,planned_root_scope_key=EXCLUDED.planned_root_scope_key,authority_fingerprint=EXCLUDED.authority_fingerprint)");
 }
 
 fn encode(buffer: &mut Vec<u8>, row: &Prepared, include_new: bool) -> Result<(), StoreError> {
@@ -102,7 +128,13 @@ fn encode(buffer: &mut Vec<u8>, row: &Prepared, include_new: bool) -> Result<(),
     Ok(())
 }
 
-fn statement(input: Input<'_>, page: &PageCommit, scope: &[u8]) -> QueryBuilder<Postgres> {
+fn statement(
+    input: Input<'_>,
+    page: &PageCommit,
+    scope: &[u8],
+    work_scope: &[u8],
+    lineage: Option<([u8; 32], Vec<u8>)>,
+) -> QueryBuilder<Postgres> {
     let mut query = QueryBuilder::new("WITH input AS (");
     match input {
         Input::Unnest(rows) => {
@@ -119,14 +151,20 @@ fn statement(input: Input<'_>, page: &PageCommit, scope: &[u8]) -> QueryBuilder<
             query.push("DELETE FROM pg_temp.stg_resources RETURNING *");
         }
     }
-    query.push("), saved AS (INSERT INTO resources(account,region,kind,id,name,content_hash,first_seen,last_changed) SELECT account,region,kind,id,name,content_hash,first_seen,last_changed FROM input WHERE true ON CONFLICT(account,region,kind,id) DO UPDATE SET name=EXCLUDED.name,content_hash=EXCLUDED.content_hash,last_changed=EXCLUDED.last_changed WHERE resources.content_hash IS DISTINCT FROM EXCLUDED.content_hash OR resources.name IS DISTINCT FROM EXCLUDED.name RETURNING account,region,kind,id), observed AS (INSERT INTO resource_scopes(account,region,kind,id,scope_key,last_seen,missing_complete,observed_sweep) SELECT account,region,kind,id,");
+    query.push("), saved AS (INSERT INTO resources(account,region,kind,id,name,content_hash,first_seen,last_changed) SELECT account,region,kind,id,name,content_hash,first_seen,last_changed FROM input WHERE true ON CONFLICT(account,region,kind,id) DO UPDATE SET name=EXCLUDED.name,content_hash=EXCLUDED.content_hash,last_changed=EXCLUDED.last_changed WHERE resources.content_hash IS DISTINCT FROM EXCLUDED.content_hash OR resources.name IS DISTINCT FROM EXCLUDED.name RETURNING account,region,kind,id), observed AS (INSERT INTO resource_scopes(account,region,kind,id,scope_key,work_scope_key,planned_root_scope_key,authority_fingerprint,last_seen,missing_complete,observed_sweep) SELECT account,region,kind,id,");
     query
         .push_bind(scope)
+        .push(",")
+        .push_bind(work_scope)
+        .push(",")
+        .push_bind(lineage.as_ref().map(|(_, root)| root.as_slice()))
+        .push(",")
+        .push_bind(lineage.as_ref().map(|(fingerprint, _)| fingerprint.as_slice()))
         .push(",")
         .push_bind(page.observed_at_ms)
         .push(",0,")
         .push_bind(page.lease.sweep().as_str());
-    query.push(" FROM input JOIN saved USING(account,region,kind,id) WHERE is_new ON CONFLICT(account,region,kind,id,scope_key) DO UPDATE SET last_seen=EXCLUDED.last_seen,missing_complete=0,observed_sweep=EXCLUDED.observed_sweep)");
+    query.push(" FROM input JOIN saved USING(account,region,kind,id) WHERE is_new ON CONFLICT(account,region,kind,id,scope_key) DO UPDATE SET last_seen=EXCLUDED.last_seen,missing_complete=0,observed_sweep=EXCLUDED.observed_sweep,    work_scope_key=EXCLUDED.work_scope_key,planned_root_scope_key=EXCLUDED.planned_root_scope_key,authority_fingerprint=EXCLUDED.authority_fingerprint)");
     parents(&mut query, page, scope, false);
     query.push(" SELECT count(*) FROM saved");
     query

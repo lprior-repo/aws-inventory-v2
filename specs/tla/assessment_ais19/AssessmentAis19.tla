@@ -155,9 +155,29 @@ RetirementThreshold == retired = (count = 2)
 ReachedHappy == retired /\ count = 2 /\ Len(history) = 2
   /\ history[1].observation = Missing /\ history[2].observation = Missing
   /\ history[1].authority = history[2].authority
+ReachedSequenceGap == Len(history) = 2 /\ count = 2 /\ retired
+  /\ history[1].observation = Missing /\ history[2].observation = Missing
+  /\ history[1].sequence < history[2].sequence
+  /\ history[2].sequence = history[1].sequence + 2
 ReachedFailure == Len(history) = 2 /\ count = 1
   /\ history[1].observation = Missing /\ history[2].observation = Failed
   /\ history[1].authority = history[2].authority
+ReachedFailureRecovery == Len(history) = 3 /\ count = 2 /\ retired
+  /\ history[1].observation = Missing /\ history[2].observation = Failed
+  /\ history[3].observation = Missing
+  /\ history[1].authority = history[3].authority
+  /\ history[1].sequence < history[2].sequence
+  /\ history[2].sequence < history[3].sequence
+ReachedOpenPredecessor == Len(history) = 2 /\ count = 1 /\ ~retired
+  /\ history[1].observation = Incomplete /\ history[2].observation = Missing
+  /\ history[1].sequence < history[2].sequence
+  /\ history[2].sequence = history[1].sequence + 1
+ReachedSelectedRecovery == Len(history) = 3 /\ count = 2 /\ retired
+  /\ history[1].observation = Missing /\ history[2].observation = Incomplete
+  /\ history[3].observation = Missing
+  /\ history[1].authority = history[3].authority
+  /\ history[1].sequence < history[2].sequence
+  /\ history[2].sequence < history[3].sequence
 ReachedEdge == Len(history) = 3 /\ count = 1 /\ ~retired
   /\ history[1].observation = Missing /\ history[2].observation = Present
   /\ history[3].observation = Missing
@@ -168,9 +188,32 @@ ReachedRecovery == Len(history) = 2 /\ count = 0 /\ ~retired
   /\ history[1].observation = Missing /\ history[2].observation = Present
   /\ history[1].authority = history[2].authority
   /\ history[1].sequence < history[2].sequence
+ReachedNonComparable == Len(history) = 3 /\ count = 2 /\ retired
+  /\ history[1].observation = Missing /\ history[2].observation = Missing
+  /\ history[3].observation = Missing
+  /\ history[1].authority # history[2].authority
+  /\ history[2].authority = history[3].authority
+ReachedReplay == Len(history) = 1 /\ count = 1 /\ replayed # {}
+  /\ history[1].observation = Missing /\ history[1].sequence = 1
+  /\ \E pair \in replayed :
+       pair[1] = history[1].sweep /\ pair[2] = history[1].sequence
+ReachedNonComparableEvidence == Len(history) = 3 /\ retired /\ count = 2
+  /\ history[1].observation = Missing
+  /\ history[2].observation = NonComparable
+  /\ history[3].observation = Missing
+  /\ history[1].authority = history[3].authority
+  /\ history[1].sequence < history[2].sequence
+  /\ history[2].sequence < history[3].sequence
 NotReachedHappy == ~ReachedHappy
 NotReachedFailure == ~ReachedFailure
+NotReachedFailureRecovery == ~ReachedFailureRecovery
+NotReachedSelectedRecovery == ~ReachedSelectedRecovery
+NotReachedOpenPredecessor == ~ReachedOpenPredecessor
+NotReachedSequenceGap == ~ReachedSequenceGap
 NotReachedEdge == ~ReachedEdge
 NotReachedRecovery == ~ReachedRecovery
+NotReachedNonComparable == ~ReachedNonComparable
+NotReachedReplay == ~ReachedReplay
+NotReachedNonComparableEvidence == ~ReachedNonComparableEvidence
 
 ====

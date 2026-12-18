@@ -340,6 +340,38 @@ async fn roots_match(
     .await?)
 }
 
+pub(super) async fn authority_prefix(
+    tx: &mut Transaction<'_, Postgres>,
+    sweep: &SweepId,
+) -> Result<bool, StoreError> {
+    Ok(sqlx::query_scalar(
+        "SELECT EXISTS( \
+         SELECT 1 FROM inventory.retained_sweeps current \
+         JOIN inventory.sweeps current_manifest USING(sweep_id) \
+         JOIN inventory.retained_sweep_lineages lineage \
+           ON lineage.account=current.account AND lineage.partition=current.partition \
+         WHERE current.sweep_id=$1 AND current.plan_version=1 \
+           AND current.selection_mode='full' AND current.status='authoritative' \
+           AND current.terminalized AND lineage.history_trusted \
+           AND (SELECT count(*) FROM inventory.retained_sweeps prior \
+                WHERE prior.account=current.account AND prior.partition=current.partition \
+                  AND prior.sequence<=current.sequence)=current.sequence \
+           AND NOT EXISTS(SELECT 1 FROM inventory.retained_sweeps prior \
+                WHERE prior.account=current.account AND prior.partition=current.partition \
+                  AND prior.sequence<=current.sequence \
+                  AND (NOT prior.terminalized OR prior.status NOT IN('authoritative','failed','selected'))) \
+           AND NOT EXISTS(SELECT 1 FROM inventory.sweeps manifest \
+                WHERE manifest.account=current.account AND manifest.partition=current.partition \
+                  AND manifest.started_at<current_manifest.started_at \
+                  AND NOT EXISTS(SELECT 1 FROM inventory.retained_sweeps prior \
+                      WHERE prior.sweep_id=manifest.sweep_id)) \
+         )",
+    )
+    .bind(sweep.as_str())
+    .fetch_one(&mut **tx)
+    .await?)
+}
+
 pub(in crate::inventory::postgres) async fn record_terminal(
     tx: &mut Transaction<'_, Postgres>,
     sweep: &SweepId,

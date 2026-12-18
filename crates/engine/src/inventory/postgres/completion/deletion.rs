@@ -1,5 +1,6 @@
 mod projection;
 
+use super::authorities::ValidatedCompletionRoster;
 use super::PgStore;
 use crate::inventory::{StoreError, SweepId};
 use inventory_core::inventory::AccountId;
@@ -34,7 +35,11 @@ pub(super) async fn stage(
     tx: &mut Transaction<'_, Postgres>,
     sweep: &SweepId,
     account: &AccountId,
+    roster: &ValidatedCompletionRoster,
 ) -> Result<bool, StoreError> {
+    if !roster.belongs_to(sweep) {
+        return Err(StoreError::Invalid("completion roster belongs to another sweep"));
+    }
     let (has_resources, small): (bool, bool) = sqlx::query_as(SMALL_ACCOUNT)
         .bind(account.as_str())
         .fetch_one(&mut **tx)

@@ -78,6 +78,26 @@ pub struct SweepSelection {
 }
 
 impl SweepSelection {
+    pub(crate) fn from_canonical_dimensions(
+        mode: SweepSelectionMode,
+        partition: SweepPartition,
+        selected_accounts: Vec<AccountId>,
+        selected_regions: Vec<Region>,
+        selected_services: Vec<ServiceId>,
+        selected_operations: Vec<OperationId>,
+    ) -> Result<Self, StoreError> {
+        let selection = Self {
+            mode,
+            partition,
+            selected_accounts,
+            selected_regions,
+            selected_services,
+            selected_operations,
+        };
+        validate_selection(&selection)?;
+        Ok(selection)
+    }
+
     pub fn from_predicates(
         account: AccountId,
         partition: SweepPartition,
@@ -185,26 +205,6 @@ impl SweepSelection {
     pub fn selected_operations(&self) -> &[OperationId] {
         &self.selected_operations
     }
-
-    pub(crate) fn from_canonical_dimensions(
-        mode: SweepSelectionMode,
-        partition: SweepPartition,
-        selected_accounts: Vec<AccountId>,
-        selected_regions: Vec<Region>,
-        selected_services: Vec<ServiceId>,
-        selected_operations: Vec<OperationId>,
-    ) -> Result<Self, StoreError> {
-        let selection = Self {
-            mode,
-            partition,
-            selected_accounts,
-            selected_regions,
-            selected_services,
-            selected_operations,
-        };
-        validate_selection(&selection)?;
-        Ok(selection)
-    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -242,6 +242,11 @@ impl SweepPlan {
             }
             if scope.account() != expected_account {
                 return Err(StoreError::Invalid("planned scope account mismatch"));
+            }
+            if let Region::Regional(region) = scope.region()
+                && !selection.partition.accepts_region(region.as_str())
+            {
+                return Err(StoreError::Invalid("planned scope partition mismatch"));
             }
             let key = encode_scope_key(scope)?;
             total_bytes = total_bytes
@@ -356,6 +361,7 @@ pub fn sweep_plan_fingerprint(
         let decoded = super::decode_scope_key(key)?;
         if encode_scope_key(&decoded)? != *key
             || selection.selected_accounts.binary_search(decoded.account()).is_err()
+            || matches!(decoded.region(), Region::Regional(region) if !selection.partition.accepts_region(region.as_str()))
         {
             return Err(StoreError::Invalid("planned scope key is not canonical"));
         }
@@ -463,7 +469,6 @@ fn hash_count(hash: &mut Sha256, count: usize) -> Result<(), StoreError> {
     hash.update(count.to_be_bytes());
     Ok(())
 }
-
 fn canonicalize<T: Ord>(values: &mut Vec<T>, maximum: usize) -> Result<(), StoreError> {
     if values.len() > maximum {
         return Err(StoreError::Invalid("sweep selection exceeds bounds"));
@@ -471,4 +476,67 @@ fn canonicalize<T: Ord>(values: &mut Vec<T>, maximum: usize) -> Result<(), Store
     values.sort_unstable();
     values.dedup();
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn selection(account: &AccountId, partition: SweepPartition) -> Result<SweepSelection, StoreError> {
+        SweepSelection::from_dimensions(
+            SweepSelectionMode::Full,
+            account.clone(),
+            partition,
+            Vec::new(),
+            &[],
+        )
+    }
+
+    fn scope(account: &AccountId, region: &str) -> Result<ScopeKey, StoreError> {
+        Ok(ScopeKey::new(
+            account.clone(),
+            Region::parse(region)?,
+            ServiceId::parse("ec2")?,
+            OperationId::parse("DescribeInstances")?,
+            None,
+        )?)
+    }
+
+    #[test]
+    fn plans_reject_cross_partition_roots_and_accept_global_roots() -> Result<(), StoreError> {
+        let account = AccountId::parse("123456789012")?;
+        let gov_scope = scope(&account, "us-gov-west-1")?;
+        let gov_plan = SweepPlan::new(
+            selection(&account, SweepPartition::AwsUsGov)?,
+            [7; 32],
+            [&gov_scope],
+        )?;
+        assert_eq!(gov_plan.planned_count(), 1);
+        assert!(SweepPlan::new(
+            selection(&account, SweepPartition::Aws)?,
+            [7; 32],
+            [&gov_scope],
+        ).is_err());
+        let cn_scope = scope(&account, "cn-north-1")?;
+        assert!(SweepPlan::new(
+            selection(&account, SweepPartition::AwsUsGov)?,
+            [7; 32],
+            [&cn_scope],
+        ).is_err());
+        let global_scope = scope(&account, "global")?;
+        let global_plan = SweepPlan::new(
+            selection(&account, SweepPartition::Aws)?,
+            [7; 32],
+            [&global_scope],
+        )?;
+        assert_eq!(global_plan.planned_count(), 1);
+        let encoded = vec![encode_scope_key(&gov_scope)?];
+        let invalid_selection = selection(&account, SweepPartition::Aws)?;
+        assert!(sweep_plan_fingerprint(SweepPlanFingerprintInput {
+            selection: &invalid_selection,
+            catalog_digest: &[7; 32],
+            encoded_scopes: &encoded,
+        }).is_err());
+        Ok(())
+    }
 }
