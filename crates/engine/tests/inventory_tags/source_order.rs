@@ -520,7 +520,7 @@ async fn seed_mismatched_roots(
 ) -> TestResult<(SweepId, inventory_core::inventory::ScopeKey, inventory_core::inventory::ScopeKey, Vec<WorkLease>)> {
     let sweep = SweepId::new("root-mismatch".to_owned())?;
     let root = fixture_source::scope("us-east-1")?;
-    let other = root.clone().with_branch("alternate".to_owned())?;
+    let other = fixture_source::scope("us-west-2")?;
     let account = root.account().clone();
     let selection = SweepSelection::from_dimensions(
         SweepSelectionMode::Full, account.clone(), SweepPartition::Aws, Vec::new(), &[],
@@ -608,7 +608,7 @@ async fn dedicated_from_a_different_planned_root_cannot_claim_inline_source() ->
     )?;
     let member: bool = sqlx::query_scalar(
         "SELECT EXISTS(SELECT 1 FROM inventory.scope_members WHERE account=$1 AND region=$2 AND scope_key=$3 AND child_scope=$4 AND member_id=$5 AND observed_sweep=$6 AND missing_complete<2)",
-    ).bind("123456789012").bind("us-east-1").bind(&other_source)
+    ).bind("123456789012").bind("us-west-2").bind(&other_source)
         .bind(&child_source).bind("one").bind("root-mismatch")
         .fetch_one(&pool).await?;
     assert!(member);
