@@ -516,7 +516,6 @@ fn source_observation(source: Endpoint<'_>, target_id: &str) -> Result<Observati
 }
 
 fn assert_relationship_outcome(
-    target: Endpoint<'_>,
     node: &ResourceKey,
     observed: &[ReferenceOutcome<'_>],
     outcomes: &[ScopeOutcome],
@@ -574,10 +573,10 @@ fn assert_partial_verified_relationships() -> Result<(), Box<dyn Error>> {
     let observed = [verified_self_reference(target)?];
     let complete = [ScopeOutcome::Complete];
     assert_relationship_outcome(
-        target, &node, &observed, &complete, 1, RelationshipEvidence::NotVerified, false,
+        &node, &observed, &complete, 1, RelationshipEvidence::NotVerified, false,
     )?;
     assert_relationship_outcome(
-        target, &node, &observed, &complete, 1, RelationshipEvidence::Verified, true,
+        &node, &observed, &complete, 1, RelationshipEvidence::Verified, true,
     )?;
     let missing_graph = graph_with_coverage(&nodes, SnapshotCoverage::Partial)?;
     let missing_index = CfnInventoryIndex::build(&missing_graph, &[])?;
@@ -609,15 +608,15 @@ fn assert_partial_verified_relationships() -> Result<(), Box<dyn Error>> {
 
     let complete_and_partial = [ScopeOutcome::Complete, ScopeOutcome::Partial];
     assert_relationship_outcome(
-        target, &node, &observed, &complete_and_partial, 2, RelationshipEvidence::NotVerified, true,
+        &node, &observed, &complete_and_partial, 2, RelationshipEvidence::NotVerified, true,
     )?;
     let failed = [ScopeOutcome::Complete, ScopeOutcome::Failed];
     assert_relationship_outcome(
-        target, &node, &observed, &failed, 2, RelationshipEvidence::NotVerified, true,
+        &node, &observed, &failed, 2, RelationshipEvidence::NotVerified, true,
     )?;
     let inaccessible = [ScopeOutcome::Inaccessible];
     assert_relationship_outcome(
-        target, &node, &observed, &inaccessible, 1, RelationshipEvidence::NotVerified, true,
+        &node, &observed, &inaccessible, 1, RelationshipEvidence::NotVerified, true,
     )?;
     Ok(())
 }
@@ -753,7 +752,7 @@ fn assert_failed_scope_does_not_verify_relationship() -> Result<(), Box<dyn Erro
     let observed = [verified_self_reference(target)?];
     let failed = [ScopeOutcome::Complete, ScopeOutcome::Failed];
     assert_relationship_outcome(
-        target, &node, &observed, &failed, 2, RelationshipEvidence::NotVerified, true,
+        &node, &observed, &failed, 2, RelationshipEvidence::NotVerified, true,
     )
 }
 
