@@ -1,6 +1,6 @@
 use thiserror::Error;
 
-mod decision;
+pub(super) mod decision;
 
 pub const MAX_CSV_FIELD_BYTES: usize = 65_536;
 
@@ -177,6 +177,16 @@ mod tests {
     }
 
     #[test]
+    fn quoted_formula_field_length_includes_every_expansion() {
+        let value = " =\"雪";
+        let expected = "\"' =\"\"雪\"";
+        let mut output = String::new();
+        assert_eq!(append_field(&mut output, value), Ok(()));
+        assert_eq!(output, expected);
+        assert_eq!(encoded_field_len(value), Ok(output.len()));
+    }
+
+    #[test]
     fn formula_prefixes_are_protected_exactly_without_trimming() {
         for (value, expected) in [
             ("=1", "'=1"),
@@ -184,7 +194,7 @@ mod tests {
             ("-1", "'-1"),
             ("@SUM(1)", "'@SUM(1)"),
             ("\t1", "'\t1"),
-            ("\r1", "'\r1"),
+            ("\r1", "\"'\r1\""),
             (" =1+1", "' =1+1"),
             ("\u{00a0}=1+1", "'\u{00a0}=1+1"),
             ("\u{2003}=1+1", "'\u{2003}=1+1"),

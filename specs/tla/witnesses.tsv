@@ -19,6 +19,14 @@ assessment_air07/AssessmentAir07.edge.expect-violation.cfg	12	Invariant NotReach
 assessment_air07/AssessmentAir07.failure.expect-violation.cfg	12	Invariant NotReachedFailure is violated.
 assessment_air07/AssessmentAir07.happy.expect-violation.cfg	12	Invariant NotReachedHappy is violated.
 assessment_air07/AssessmentAir07.paid.expect-violation.cfg	12	Invariant NotReachedPaid is violated.
+assessment_air08/AssessmentAir08.empty.expect-violation.cfg	12	Invariant NotReachedEmpty is violated.
+assessment_air08/AssessmentAir08.failure.expect-violation.cfg	12	Invariant NotReachedFailure is violated.
+assessment_air08/AssessmentAir08.happy.expect-violation.cfg	12	Invariant NotReachedHappy is violated.
+assessment_air08/AssessmentAir08.partial-empty.expect-violation.cfg	12	Invariant NotReachedPartialEmpty is violated.
+assessment_air08/AssessmentAir08.partial-observed.expect-violation.cfg	12	Invariant NotReachedPartialObserved is violated.
+assessment_air08/AssessmentAir08.partial.expect-violation.cfg	12	Invariant NotReachedPartial is violated.
+assessment_air08/AssessmentAir08.sizing-recovery.expect-violation.cfg	12	Invariant NotReachedSizeRecovery is violated.
+assessment_air08/AssessmentAir08.unknown-empty.expect-violation.cfg	12	Invariant NotReachedUnknownEmpty is violated.
 assessment_air09/AssessmentAir09.amount-limit.expect-violation.cfg	12	Invariant NotReachedAmountLimit is violated.
 assessment_air09/AssessmentAir09.consent-withheld.expect-violation.cfg	12	Invariant NotReachedCostConsentWithheld is violated.
 assessment_air09/AssessmentAir09.currency-boundary.expect-violation.cfg	12	Invariant NotReachedCurrencyBoundary is violated.

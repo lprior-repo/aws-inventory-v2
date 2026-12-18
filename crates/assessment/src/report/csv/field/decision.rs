@@ -52,12 +52,20 @@ pub(crate) fn checked_input_field_length(input_bytes: usize, maximum: usize) -> 
     }
 }
 
-#[cfg_attr(flux, flux::opts(check_overflow = "strict"))]
-#[cfg_attr(
-    flux,
-    flux::sig(fn(value_bytes: usize, quotes: usize, quote_overhead: usize, formula_prefix: usize)
-        -> Option<usize{v: v == value_bytes + quotes + quote_overhead + formula_prefix}>)
-)]
+#[cfg_attr(inventory_verus, verus_verify)]
+#[cfg_attr(inventory_verus, verus_spec(next => ensures
+    next.is_some() == (left as int + right as int <= limit as int),
+    next.is_some() ==> next.unwrap() as int == left as int + right as int,
+))]
+pub(in crate::report::csv) fn checked_sum(left: usize, right: usize, limit: usize) -> Option<usize> {
+    let sum = left.checked_add(right)?;
+    if sum <= limit {
+        Some(sum)
+    } else {
+        None
+    }
+}
+
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures
     result == checked_encoded_length_spec(value_bytes, quotes, quote_overhead, formula_prefix),
@@ -68,18 +76,9 @@ pub(crate) fn checked_encoded_length(
     quote_overhead: usize,
     formula_prefix: usize,
 ) -> Option<usize> {
-    if quotes > usize::MAX.saturating_sub(value_bytes) {
-        return None;
-    }
-    let with_quotes = value_bytes.saturating_add(quotes);
-    if quote_overhead > usize::MAX.saturating_sub(with_quotes) {
-        return None;
-    }
-    let with_quote_overhead = with_quotes.saturating_add(quote_overhead);
-    if formula_prefix > usize::MAX.saturating_sub(with_quote_overhead) {
-        return None;
-    }
-    Some(with_quote_overhead.saturating_add(formula_prefix))
+    let with_quotes = checked_sum(value_bytes, quotes, usize::MAX)?;
+    let with_quote_overhead = checked_sum(with_quotes, quote_overhead, usize::MAX)?;
+    checked_sum(with_quote_overhead, formula_prefix, usize::MAX)
 }
 
 #[cfg(inventory_verus)]
