@@ -12,6 +12,11 @@ pub(crate) struct Finished {
     pub code: i32,
     pub lines: SweepLines,
 }
+impl Finished {
+    pub(crate) fn succeeded(&self) -> bool {
+        self.code == 0
+    }
+}
 pub(crate) async fn sweep(
     command: Command,
     log: &Path,
@@ -111,12 +116,21 @@ mod tests {
         )
         .await?;
         assert_eq!(result.code, 2);
+        assert!(!result.succeeded());
         assert_eq!(result.lines.get("rows")?, 1);
+        assert_eq!(result.lines.get("scopes")?, 2);
+        assert_eq!(result.lines.get("complete")?, 1);
+        let gate_error = super::super::gate::check(&result.lines, 11_999, Some(30_000))
+            .err()
+            .ok_or("exit 2 incomplete work passed performance gate")?;
+        assert!(gate_error.contains("incomplete coverage"), "{gate_error}");
         let mut command = Command::new("/bin/sh");
         command.args(["-c", "printf '%s\\n' \"$1\"", "collector", valid]);
         let path = directory.path().join("stdout");
         let result = sweep(command, &path, &CancellationToken::new()).await?;
         assert_eq!(result.code, 0);
+        assert!(result.succeeded());
+        super::super::gate::check(&result.lines, 11_999, Some(24_510))?;
         assert_eq!(result.lines.get("api_attempts")?, 1);
         assert!(
             tokio::fs::read_to_string(path)

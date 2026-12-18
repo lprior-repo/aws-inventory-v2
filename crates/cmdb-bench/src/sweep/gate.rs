@@ -48,14 +48,31 @@ mod tests {
         for (elapsed, count) in [(12_000, Some(24_510)), (11_000, Some(24_509)), (1, None)] {
             assert!(check(&good, elapsed, count).is_err());
         }
-        for (from, to) in [
-            ("failed=0", "failed=1"),
-            ("complete=1", "complete=0"),
-            ("work_remaining=0", "work_remaining=1"),
-            ("child_requests_skipped=0", "child_requests_skipped=1"),
+        for key in [
+            "partial",
+            "inaccessible",
+            "unsupported",
+            "failed",
+            "unobserved",
+            "work_remaining",
+            "child_requests_skipped",
         ] {
-            let bad = parse(&text.replace(from, to))?;
-            assert!(check(&bad, 11_000, Some(30_000)).is_err());
+            let bad = parse(&text.replace(&format!("{key}=0"), &format!("{key}=1")))?;
+            assert!(check(&bad, 11_000, Some(30_000)).is_err(), "{key}");
+        }
+        for key in [
+            "scopes",
+            "complete",
+            "partial",
+            "inaccessible",
+            "unsupported",
+            "failed",
+            "unobserved",
+            "work_remaining",
+            "child_requests_skipped",
+        ] {
+            let missing = text.replace(&format!(" {key}=0"), "");
+            assert!(parse(&missing).is_err(), "missing {key}");
         }
         Ok(())
     }

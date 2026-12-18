@@ -352,7 +352,7 @@ impl Session<'_> {
             Ok(cold_sweep) => self.verify_sweep(database, Some(cold_sweep)).await,
             Err(_) => Err("cold sweep evidence could not be verified".into()),
         };
-        let success = cold.code == 0 && warm.code == 0;
+        let success = cold.succeeded() && warm.succeeded();
         let writer_sync_commit = matching_writer_setting(
             cold.lines.writer_synchronous_commit.as_deref(),
             warm.lines.writer_synchronous_commit.as_deref(),
