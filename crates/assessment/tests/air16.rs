@@ -4,7 +4,7 @@ use std::path::Path;
 
 use inventory_assessment::evidence::fact::{
     AmountBasis, CoverageClass, Eligibility, Envelope, EvidenceContext, EvidenceReference, Finding,
-    ReasonCode,
+    NextAction, ReasonCode,
 };
 use inventory_assessment::evidence::view::{
     AssessmentView, FindingResourceBinding, ResourceCoverageEvidence, ResourceDenominator,
@@ -29,6 +29,8 @@ use inventory_core::inventory::{
 
 const SOURCE: &[u8] = b"synthetic://air16/report";
 const OUTPUT_FILE: &str = "air16-executive-report.pdf";
+
+mod air16_actions;
 
 fn resource(id: &str) -> Result<ResourceKey, Box<dyn Error>> {
     Ok(ResourceKey {

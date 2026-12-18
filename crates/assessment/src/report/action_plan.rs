@@ -181,12 +181,20 @@ impl UnprioritizedActionReport {
     }
 }
 
-#[cfg_attr(inventory_verus, verus_verify)]
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug)]
 pub struct ActionPlanReport {
+    source_view_identity: std::sync::Arc<()>,
     windows: [ActionWindowReport; 3],
     unprioritized: Vec<UnprioritizedActionReport>,
 }
+
+impl PartialEq for ActionPlanReport {
+    fn eq(&self, other: &Self) -> bool {
+        self.windows == other.windows && self.unprioritized == other.unprioritized
+    }
+}
+
+impl Eq for ActionPlanReport {}
 
 impl ActionPlanReport {
     pub fn from_view<'view, 'schedule>(
@@ -196,6 +204,7 @@ impl ActionPlanReport {
         let plan = ActionPlan::from_view(view, schedules)?;
         let [first, second, third] = &plan.windows;
         Ok(Self {
+            source_view_identity: std::sync::Arc::clone(view.provenance_identity()),
             windows: [
                 summarize_window(first)?,
                 summarize_window(second)?,
@@ -203,6 +212,10 @@ impl ActionPlanReport {
             ],
             unprioritized: summarize_unprioritized(&plan.unprioritized)?,
         })
+    }
+
+    pub(crate) fn belongs_to_view(&self, view: &AssessmentView<'_>) -> bool {
+        std::sync::Arc::ptr_eq(&self.source_view_identity, view.provenance_identity())
     }
 
     pub fn windows(&self) -> &[ActionWindowReport; 3] {

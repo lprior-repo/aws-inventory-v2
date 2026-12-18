@@ -12,6 +12,15 @@ pub enum DocumentStatusCode {
     Failed,
 }
 
+#[cfg_attr(inventory_verus, verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[cfg_attr(flux, flux::reflect)]
+pub(crate) enum ReportInputDecision {
+    Ready,
+    PresentationMismatch,
+    ActionPlanMismatch,
+}
+
 #[cfg(inventory_verus)]
 use vstd::prelude::*;
 
@@ -73,7 +82,14 @@ verus! {
         else { DocumentStatusCode::Complete }
     }
 
-
+    pub(crate) open spec fn model_report_input_decision_spec(
+        presentation_matches_view: bool,
+        action_plan_matches_view: bool,
+    ) -> ReportInputDecision {
+        if !presentation_matches_view { ReportInputDecision::PresentationMismatch }
+        else if !action_plan_matches_view { ReportInputDecision::ActionPlanMismatch }
+        else { ReportInputDecision::Ready }
+    }
 }
 
 #[cfg_attr(flux, flux::sig(fn(bytes: usize, pages: usize, findings: usize) -> bool[
@@ -92,6 +108,31 @@ pub(crate) fn limits_valid(bytes: usize, pages: usize, findings: usize) -> bool 
 #[cfg_attr(inventory_verus, verus_spec(fits => ensures fits == page_count_fits_spec(count, limit)))]
 pub(crate) fn page_count_fits(count: usize, limit: usize) -> bool {
     count <= limit && limit <= 64
+}
+
+#[cfg_attr(flux, flux::sig(fn(
+    presentation_matches_view: bool,
+    action_plan_matches_view: bool,
+) -> ReportInputDecision[
+    if !presentation_matches_view { ReportInputDecision::PresentationMismatch }
+    else if !action_plan_matches_view { ReportInputDecision::ActionPlanMismatch }
+    else { ReportInputDecision::Ready }
+]))]
+#[cfg_attr(inventory_verus, verus_verify)]
+#[cfg_attr(inventory_verus, verus_spec(result => ensures result == model_report_input_decision_spec(
+    presentation_matches_view, action_plan_matches_view,
+)))]
+pub(crate) fn report_input_decision(
+    presentation_matches_view: bool,
+    action_plan_matches_view: bool,
+) -> ReportInputDecision {
+    if !presentation_matches_view {
+        ReportInputDecision::PresentationMismatch
+    } else if !action_plan_matches_view {
+        ReportInputDecision::ActionPlanMismatch
+    } else {
+        ReportInputDecision::Ready
+    }
 }
 
 #[cfg_attr(flux, flux::sig(fn(length: usize, limit: usize) -> bool[length <= limit]))]

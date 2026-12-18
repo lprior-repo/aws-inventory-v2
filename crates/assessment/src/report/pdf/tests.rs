@@ -1,5 +1,26 @@
+use super::decision::{ReportInputDecision, report_input_decision};
 use super::encode::{encode_document, page_content, paginate};
 use super::{MAX_PDF_BYTES, PdfError, PdfLimits, pdf_text, publish_pdf};
+
+#[test]
+fn report_input_decision_rejects_each_stale_source_and_accepts_coherent_sources() {
+    assert_eq!(
+        report_input_decision(false, false),
+        ReportInputDecision::PresentationMismatch,
+    );
+    assert_eq!(
+        report_input_decision(false, true),
+        ReportInputDecision::PresentationMismatch,
+    );
+    assert_eq!(
+        report_input_decision(true, false),
+        ReportInputDecision::ActionPlanMismatch,
+    );
+    assert_eq!(
+        report_input_decision(true, true),
+        ReportInputDecision::Ready,
+    );
+}
 
 #[test]
 fn pdf_escapes_pdf_literal_delimiters() {

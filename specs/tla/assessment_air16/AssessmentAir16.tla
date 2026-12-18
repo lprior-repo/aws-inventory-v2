@@ -4,14 +4,14 @@ EXTENDS Naturals, TLC
 CONSTANT PageLimit
 ASSUME PageLimit = 2
 
-VARIABLES phase, selected, coverage, hasAssessmentData, presentationMatchesView, rejected, rejectedEvidence, rows, pages, documentStatus, published,
+VARIABLES phase, selected, coverage, hasAssessmentData, presentationMatchesView, actionPlanMatchesView, rejected, rejectedEvidence, rows, pages, documentStatus, published,
     failedBeforeRecovery, failureCause, recoveredFromPageLimit
-vars == <<phase, selected, coverage, hasAssessmentData, presentationMatchesView, rejected, rejectedEvidence, rows, pages, documentStatus, published,
+vars == <<phase, selected, coverage, hasAssessmentData, presentationMatchesView, actionPlanMatchesView, rejected, rejectedEvidence, rows, pages, documentStatus, published,
     failedBeforeRecovery, failureCause, recoveredFromPageLimit>>
 
 SelectedSections == {"none", "inventory"}
 Statuses == {"no-data", "empty-selection", "empty-result", "complete", "partial", "failed"}
-FailureCauses == {"none", "input", "page-limit", "publication", "stale-presentation"}
+FailureCauses == {"none", "input", "page-limit", "publication", "stale-presentation", "stale-action-plan"}
 
 StatusFor(assessmentHasData, selection, sectionCoverage, rowCount, hasRejectedEvidence) ==
     IF hasRejectedEvidence THEN "failed"
@@ -28,6 +28,7 @@ Init ==
     /\ coverage = "unknown"
     /\ hasAssessmentData = FALSE
     /\ presentationMatchesView = TRUE
+    /\ actionPlanMatchesView = TRUE
     /\ rejected = FALSE
     /\ rejectedEvidence = FALSE
     /\ rows = 0
@@ -45,6 +46,7 @@ SelectNoData ==
     /\ coverage' = "unknown"
     /\ hasAssessmentData' = FALSE
     /\ presentationMatchesView' = TRUE
+    /\ actionPlanMatchesView' = TRUE
     /\ rejected' = FALSE
     /\ rejectedEvidence' = FALSE
     /\ rows' = 0
@@ -62,6 +64,7 @@ SelectComplete ==
     /\ coverage' = "complete"
     /\ hasAssessmentData' = TRUE
     /\ presentationMatchesView' = TRUE
+    /\ actionPlanMatchesView' = TRUE
     /\ rejected' = FALSE
     /\ rejectedEvidence' = FALSE
     /\ rows' = 1
@@ -79,6 +82,7 @@ SelectEmpty ==
     /\ coverage' = "unknown"
     /\ hasAssessmentData' = TRUE
     /\ presentationMatchesView' = TRUE
+    /\ actionPlanMatchesView' = TRUE
     /\ rejected' = FALSE
     /\ rejectedEvidence' = FALSE
     /\ rows' = 0
@@ -96,6 +100,7 @@ SelectEmptyResult ==
     /\ coverage' = "complete"
     /\ hasAssessmentData' = TRUE
     /\ presentationMatchesView' = TRUE
+    /\ actionPlanMatchesView' = TRUE
     /\ rejected' = FALSE
     /\ rejectedEvidence' = FALSE
     /\ rows' = 0
@@ -113,6 +118,7 @@ SelectPartial ==
     /\ coverage' = "partial"
     /\ hasAssessmentData' = TRUE
     /\ presentationMatchesView' = TRUE
+    /\ actionPlanMatchesView' = TRUE
     /\ rejected' = FALSE
     /\ rejectedEvidence' = FALSE
     /\ rows' = 0
@@ -128,7 +134,7 @@ RejectSelectedEvidence ==
     /\ selected = "inventory"
     /\ rejectedEvidence' = TRUE
     /\ documentStatus' = StatusFor(hasAssessmentData, selected, coverage, rows, TRUE)
-    /\ UNCHANGED <<phase, selected, coverage, hasAssessmentData, presentationMatchesView, rejected, rows, pages, published,
+    /\ UNCHANGED <<phase, selected, coverage, hasAssessmentData, presentationMatchesView, actionPlanMatchesView, rejected, rows, pages, published,
         failedBeforeRecovery, failureCause, recoveredFromPageLimit>>
 
 SelectUnavailable ==
@@ -137,6 +143,7 @@ SelectUnavailable ==
     /\ selected' = "inventory"
     /\ coverage' = "unavailable"
     /\ presentationMatchesView' = TRUE
+    /\ actionPlanMatchesView' = TRUE
     /\ rejected' = FALSE
     /\ rejectedEvidence' = FALSE
     /\ rows' = 0
@@ -155,6 +162,7 @@ SelectOverLimit ==
     /\ coverage' = "complete"
     /\ hasAssessmentData' = TRUE
     /\ presentationMatchesView' = TRUE
+    /\ actionPlanMatchesView' = TRUE
     /\ rejected' = FALSE
     /\ rows' = 1
     /\ pages' = PageLimit + 1
@@ -172,6 +180,7 @@ SelectOverLimitForRecovery ==
     /\ coverage' = "complete"
     /\ hasAssessmentData' = TRUE
     /\ presentationMatchesView' = TRUE
+    /\ actionPlanMatchesView' = TRUE
     /\ rejected' = FALSE
     /\ rows' = 1
     /\ pages' = PageLimit + 1
@@ -192,7 +201,7 @@ PageLimitRejectForRecovery ==
     /\ failedBeforeRecovery' = FALSE
     /\ failureCause' = "page-limit"
     /\ recoveredFromPageLimit' = FALSE
-    /\ UNCHANGED <<selected, coverage, hasAssessmentData, presentationMatchesView, rejectedEvidence, rows, pages>>
+    /\ UNCHANGED <<selected, coverage, hasAssessmentData, presentationMatchesView, actionPlanMatchesView, rejectedEvidence, rows, pages>>
 
 RejectMismatchedPresentation ==
     /\ phase = "new"
@@ -201,6 +210,7 @@ RejectMismatchedPresentation ==
     /\ coverage' = "complete"
     /\ hasAssessmentData' = FALSE
     /\ presentationMatchesView' = FALSE
+    /\ actionPlanMatchesView' = TRUE
     /\ rejected' = TRUE
     /\ rejectedEvidence' = FALSE
     /\ rows' = 1
@@ -209,6 +219,24 @@ RejectMismatchedPresentation ==
     /\ published' = FALSE
     /\ failedBeforeRecovery' = FALSE
     /\ failureCause' = "stale-presentation"
+    /\ recoveredFromPageLimit' = FALSE
+
+RejectMismatchedActionPlan ==
+    /\ phase = "new"
+    /\ phase' = "rejected"
+    /\ selected' = "inventory"
+    /\ coverage' = "complete"
+    /\ hasAssessmentData' = TRUE
+    /\ presentationMatchesView' = TRUE
+    /\ actionPlanMatchesView' = FALSE
+    /\ rejected' = TRUE
+    /\ rejectedEvidence' = FALSE
+    /\ rows' = 1
+    /\ pages' = 0
+    /\ documentStatus' = StatusFor(TRUE, "inventory", "complete", 1, FALSE)
+    /\ published' = FALSE
+    /\ failedBeforeRecovery' = FALSE
+    /\ failureCause' = "stale-action-plan"
     /\ recoveredFromPageLimit' = FALSE
 
 RejectInput ==
@@ -227,12 +255,15 @@ RejectInput ==
     /\ failureCause' = "input"
     /\ recoveredFromPageLimit' = FALSE
     /\ presentationMatchesView' = presentationMatchesView
+    /\ actionPlanMatchesView' = actionPlanMatchesView
 
 Render ==
     /\ phase = "selected"
+    /\ presentationMatchesView
+    /\ actionPlanMatchesView
     /\ pages \in 1..PageLimit
     /\ phase' = "rendered"
-    /\ UNCHANGED <<selected, coverage, hasAssessmentData, presentationMatchesView, rejected, rejectedEvidence, rows, pages, documentStatus, published,
+    /\ UNCHANGED <<selected, coverage, hasAssessmentData, presentationMatchesView, actionPlanMatchesView, rejected, rejectedEvidence, rows, pages, documentStatus, published,
         failedBeforeRecovery, failureCause, recoveredFromPageLimit>>
 
 PageLimitReject ==
@@ -245,7 +276,7 @@ PageLimitReject ==
     /\ failedBeforeRecovery' = FALSE
     /\ failureCause' = "page-limit"
     /\ recoveredFromPageLimit' = FALSE
-    /\ UNCHANGED <<selected, coverage, hasAssessmentData, presentationMatchesView, rejectedEvidence, rows, pages>>
+    /\ UNCHANGED <<selected, coverage, hasAssessmentData, presentationMatchesView, actionPlanMatchesView, rejectedEvidence, rows, pages>>
 
 PublicationReject ==
     /\ phase = "rendered"
@@ -256,16 +287,18 @@ PublicationReject ==
     /\ failedBeforeRecovery' = FALSE
     /\ failureCause' = "publication"
     /\ recoveredFromPageLimit' = FALSE
-    /\ UNCHANGED <<selected, coverage, hasAssessmentData, presentationMatchesView, rejectedEvidence, rows, pages>>
+    /\ UNCHANGED <<selected, coverage, hasAssessmentData, presentationMatchesView, actionPlanMatchesView, rejectedEvidence, rows, pages>>
 
 RecoverAfterRejection ==
     /\ phase = "rejected"
     /\ failureCause # "stale-presentation"
+    /\ failureCause # "stale-action-plan"
     /\ rejected = TRUE
     /\ published = FALSE
     /\ phase' = "selected"
     /\ selected' = "inventory"
     /\ presentationMatchesView' = TRUE
+    /\ actionPlanMatchesView' = TRUE
     /\ coverage' = "complete"
     /\ rejected' = FALSE
     /\ rows' = 1
@@ -278,6 +311,27 @@ RecoverAfterRejection ==
     /\ failureCause' = failureCause
     /\ rejectedEvidence' = FALSE
 
+RecoverAfterStaleActionPlan ==
+    /\ phase = "rejected"
+    /\ failureCause = "stale-action-plan"
+    /\ rejected = TRUE
+    /\ published = FALSE
+    /\ phase' = "selected"
+    /\ selected' = "inventory"
+    /\ presentationMatchesView' = TRUE
+    /\ actionPlanMatchesView' = TRUE
+    /\ coverage' = "complete"
+    /\ rejected' = FALSE
+    /\ rows' = 1
+    /\ pages' = 1
+    /\ documentStatus' = StatusFor(TRUE, "inventory", "complete", 1, FALSE)
+    /\ published' = FALSE
+    /\ failedBeforeRecovery' = TRUE
+    /\ failureCause' = failureCause
+    /\ recoveredFromPageLimit' = FALSE
+    /\ hasAssessmentData' = TRUE
+    /\ rejectedEvidence' = FALSE
+
 RecoverAfterStalePresentation ==
     /\ phase = "rejected"
     /\ failureCause = "stale-presentation"
@@ -286,6 +340,7 @@ RecoverAfterStalePresentation ==
     /\ phase' = "selected"
     /\ selected' = "none"
     /\ presentationMatchesView' = TRUE
+    /\ actionPlanMatchesView' = TRUE
     /\ coverage' = "unknown"
     /\ rejected' = FALSE
     /\ rows' = 0
@@ -300,21 +355,23 @@ RecoverAfterStalePresentation ==
 
 Publish ==
     /\ phase = "rendered"
+    /\ presentationMatchesView
+    /\ actionPlanMatchesView
     /\ documentStatus \in Statuses
     /\ phase' = "published"
     /\ published' = TRUE
     /\ failedBeforeRecovery' = failedBeforeRecovery
-    /\ UNCHANGED <<selected, coverage, hasAssessmentData, presentationMatchesView, rejected, rejectedEvidence, rows, pages, documentStatus, failureCause,
+    /\ UNCHANGED <<selected, coverage, hasAssessmentData, presentationMatchesView, actionPlanMatchesView, rejected, rejectedEvidence, rows, pages, documentStatus, failureCause,
         recoveredFromPageLimit>>
 
 TerminalStutter ==
     /\ phase \in {"published", "rejected"}
     /\ UNCHANGED vars
 
-Next == SelectNoData \/ RejectMismatchedPresentation \/ SelectComplete \/ SelectEmpty \/ SelectEmptyResult \/ SelectPartial \/ SelectUnavailable \/ SelectOverLimit
+Next == SelectNoData \/ RejectMismatchedPresentation \/ RejectMismatchedActionPlan \/ SelectComplete \/ SelectEmpty \/ SelectEmptyResult \/ SelectPartial \/ SelectUnavailable \/ SelectOverLimit
     \/ RejectSelectedEvidence
     \/ SelectOverLimitForRecovery \/ RejectInput \/ Render \/ PageLimitReject \/ PageLimitRejectForRecovery
-    \/ PublicationReject \/ RecoverAfterRejection \/ RecoverAfterStalePresentation \/ Publish \/ TerminalStutter
+    \/ PublicationReject \/ RecoverAfterRejection \/ RecoverAfterStalePresentation \/ RecoverAfterStaleActionPlan \/ Publish \/ TerminalStutter
 Spec == Init /\ [][Next]_vars
 
 TypeOK ==
@@ -323,6 +380,7 @@ TypeOK ==
     /\ coverage \in {"unknown", "complete", "partial", "unavailable"}
     /\ hasAssessmentData \in BOOLEAN
     /\ presentationMatchesView \in BOOLEAN
+    /\ actionPlanMatchesView \in BOOLEAN
     /\ rejected \in BOOLEAN
     /\ rejectedEvidence \in BOOLEAN
     /\ rows \in 0..1
@@ -341,6 +399,7 @@ UnavailableSectionStatusIsFailed == coverage = "unavailable" =>
 PublishedOnlyRendered == published => phase = "published"
 PageCountBounded == published => pages <= PageLimit
 NoStalePresentationPublished == published => presentationMatchesView
+NoStaleActionPlanPublished == published => actionPlanMatchesView
 NoFalseComplete == documentStatus = "complete" =>
     hasAssessmentData /\ selected = "inventory" /\ coverage = "complete" /\ rows > 0
 
@@ -379,6 +438,16 @@ StalePresentationRecoveredWitness == phase = "selected" /\ presentationMatchesVi
     /\ failureCause = "stale-presentation" /\ selected = "none"
     /\ documentStatus = "no-data" /\ ~published
 NotReachedStalePresentationRecovered == ~StalePresentationRecoveredWitness
+StaleActionPlanRejectedWitness == phase = "rejected" /\ presentationMatchesView /\ ~actionPlanMatchesView
+    /\ rejected /\ ~published /\ documentStatus = "complete"
+NotReachedStaleActionPlanRejected == ~StaleActionPlanRejectedWitness
+StaleActionPlanRecoveredWitness == phase = "selected" /\ presentationMatchesView /\ actionPlanMatchesView
+    /\ failedBeforeRecovery /\ failureCause = "stale-action-plan" /\ ~published
+NotReachedStaleActionPlanRecovered == ~StaleActionPlanRecoveredWitness
+StaleActionPlanRecoveryWitness == phase = "published" /\ presentationMatchesView /\ actionPlanMatchesView
+    /\ failedBeforeRecovery /\ failureCause = "stale-action-plan" /\ published
+NotReachedStaleActionPlanRecovery == ~StaleActionPlanRecoveryWitness
+
 StalePresentationRecoveryWitness == phase = "published" /\ presentationMatchesView /\ failedBeforeRecovery
     /\ failureCause = "stale-presentation" /\ selected = "none" /\ ~hasAssessmentData
     /\ documentStatus = "no-data" /\ published

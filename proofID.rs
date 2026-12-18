@@ -156,6 +156,24 @@ verus! {
         pdf_decision::document_status_from_facts(false, true, true, false, false, rows)
     }
 
+    fn action_plan_mismatch_is_rejected_by_production_decision() -> (decision: pdf_decision::ReportInputDecision)
+        ensures decision == pdf_decision::ReportInputDecision::ActionPlanMismatch,
+    {
+        pdf_decision::report_input_decision(true, false)
+    }
+
+    fn presentation_mismatch_precedes_stale_action_plan() -> (decision: pdf_decision::ReportInputDecision)
+        ensures decision == pdf_decision::ReportInputDecision::PresentationMismatch,
+    {
+        pdf_decision::report_input_decision(false, false)
+    }
+
+    fn matching_report_inputs_are_accepted() -> (decision: pdf_decision::ReportInputDecision)
+        ensures decision == pdf_decision::ReportInputDecision::Ready,
+    {
+        pdf_decision::report_input_decision(true, true)
+    }
+
     fn production_empty_selection_status_is_distinct() -> (code: pdf_decision::DocumentStatusCode)
         ensures code == pdf_decision::DocumentStatusCode::EmptySelection,
     {

@@ -100,6 +100,8 @@ pub enum PdfError {
     AmbiguousAction,
     #[error("report presentation was composed from a different assessment view")]
     ViewPresentationMismatch,
+    #[error("action plan was derived from a different assessment view")]
+    ActionPlanViewMismatch,
     #[error("report PDF allocation failed")]
     Allocation,
     #[error("report PDF xref offset is invalid")]
@@ -168,8 +170,17 @@ pub fn render_pdf(
     branding: &Branding<'_>,
     limits: PdfLimits,
 ) -> Result<Vec<u8>, PdfError> {
-    if !presentation.belongs_to_view(view) {
-        return Err(PdfError::ViewPresentationMismatch);
+    match decision::report_input_decision(
+        presentation.belongs_to_view(view),
+        actions.belongs_to_view(view),
+    ) {
+        decision::ReportInputDecision::Ready => {}
+        decision::ReportInputDecision::PresentationMismatch => {
+            return Err(PdfError::ViewPresentationMismatch);
+        }
+        decision::ReportInputDecision::ActionPlanMismatch => {
+            return Err(PdfError::ActionPlanViewMismatch);
+        }
     }
     let action_ids = action_identities(view)?;
     let selected = selected_finding_ids(presentation, &action_ids)?;

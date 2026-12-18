@@ -143,7 +143,6 @@ pub mod report {
     pub mod pdf;
     pub mod redaction;
     pub mod compose;
-    pub mod filter;
     pub mod sections;
     pub mod share_manifest;
     pub mod template;
