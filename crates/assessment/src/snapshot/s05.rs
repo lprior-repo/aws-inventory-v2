@@ -17,6 +17,7 @@ use sha2::{Digest, Sha256};
 mod decision;
 mod records;
 pub use records::{ReferenceGrantKey, ReferenceGrants, ResolutionStatus};
+pub(super) use records::validate_records;
 use records::{ScanBudget, write_records};
 mod section;
 mod terms;

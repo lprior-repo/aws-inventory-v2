@@ -812,3 +812,6 @@ assessment_aib03/AssessmentAib03.s3express-reserved-prefix-recovery.expect-viola
 assessment_aib03/AssessmentAib03.tab-rejection.expect-violation.cfg	12	Invariant NotReachedTabRejection is violated.
 assessment_aib03/AssessmentAib03.tenant-tab-rejection.expect-violation.cfg	12	Invariant NotReachedTenantTabRejection is violated.
 assessment_aib03/AssessmentAib03.control-recovery.expect-violation.cfg	12	Invariant NotReachedControlRecovery is violated.
+assessment_aisnap/AssessmentAisnap.edge.expect-violation.cfg	12	Invariant NotReachedEdge is violated.
+assessment_aisnap/AssessmentAisnap.failure.expect-violation.cfg	12	Invariant NotReachedFailure is violated.
+assessment_aisnap/AssessmentAisnap.happy.expect-violation.cfg	12	Invariant NotReachedHappy is violated.

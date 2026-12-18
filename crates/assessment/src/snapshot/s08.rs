@@ -19,6 +19,7 @@ use tempfile::Builder;
 
 mod decision;
 mod partition;
+pub(super) use partition::validate_region;
 #[cfg(kani)]
 mod proofs;
 #[cfg(test)]
@@ -416,12 +417,9 @@ fn validate_profile(directory: &SectionDirectory) -> Result<(), FrameValidationE
     Ok(())
 }
 
-fn validate_typed_section(
-    section: VerifiedSection<'_>,
-    partition: Partition,
-) -> Result<(), FrameValidationError> {
+pub(super) fn validate_typed_section(section: VerifiedSection<'_>, partition: Partition) -> Result<(), FrameValidationError> {
     match section.frame.kind {
-        SectionKind::Sweep => validate_sweep(section, partition),
+        SectionKind::Sweep => validate_sweep(section, partition).map(|_| ()),
         SectionKind::History => validate_record_list(section, partition, |bytes| {
             let history = ObservationHistory::decode(bytes).ok()?;
             let key = history.identity();
@@ -445,10 +443,10 @@ fn validate_typed_section(
     }
 }
 
-fn validate_sweep(
+pub(super) fn validate_sweep(
     section: VerifiedSection<'_>,
     partition: Partition,
-) -> Result<(), FrameValidationError> {
+) -> Result<i64, FrameValidationError> {
     use super::s02::{
         MAX_SWEEP_ACCOUNTS, MAX_SWEEP_CODEC_BYTES, MAX_SWEEP_COVERAGE, MAX_SWEEP_OPERATIONS,
         MAX_SWEEP_REGIONS, MAX_SWEEP_SERVICES,
@@ -492,7 +490,8 @@ fn validate_sweep(
     if decoder.position() != section.bytes.len() {
         return Err(FrameValidationError::InvalidPayload);
     }
-    validate_frame_count(section, count)
+    validate_frame_count(section, count)?;
+    Ok(end)
 }
 
 fn sweep_count(
@@ -577,8 +576,7 @@ fn validate_sweep_coverage(
     Ok(())
 }
 
-#[cfg(any(kani, test))]
-fn validate_identity(bytes: &[u8]) -> Result<SnapshotIdentity<'_>, FrameValidationError> {
+pub(super) fn validate_identity(bytes: &[u8]) -> Result<SnapshotIdentity<'_>, FrameValidationError> {
     snapshot_identity(decision::read_identity(bytes).ok_or(FrameValidationError::InvalidPayload)?)
 }
 

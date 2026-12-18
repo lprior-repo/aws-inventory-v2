@@ -680,6 +680,18 @@ fn sealed_replacement_reopens_with_typed_inventory_parity_and_identity() -> Test
     expected.publish(&destination, &replacement, replacement_directory_length)?;
     let reopened = fs::read(&destination)?;
     assert_eq!(reopened, replacement);
+    let offline = inventory_assessment::snapshot::snap::open(&expected, &reopened)?;
+    assert_eq!(offline.finished_at_ms(), 300);
+    assert!(offline.section(SectionKind::Records).is_none());
+    let tags = offline.tag_histories()?.collect::<Result<Vec<_>, _>>()?;
+    let [populated, empty, partial] = tags.as_slice() else {
+        return Err("offline reader did not preserve the three tag histories".into());
+    };
+    assert_eq!(populated.tags(), &[TagPair { key: "owner", value: "ops-300" }]);
+    assert!(empty.tags().is_empty());
+    assert_eq!(empty.coverage(), TagCoverage::Complete);
+    assert_eq!(partial.coverage(), TagCoverage::Partial);
+    assert_eq!(partial.last_complete_at_ms(), Some(100));
     verify_restart(
         &reopened,
         replacement_directory_length,

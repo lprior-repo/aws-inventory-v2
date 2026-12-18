@@ -401,6 +401,65 @@ fn write_granted_records<W: Write>(
     grants::write_grants(grants, encoder)
 }
 
+pub(in crate::snapshot) fn validate_records(
+    bytes: &[u8],
+    count: u32,
+    region_valid: impl Fn(&str) -> bool,
+) -> Result<(), CodecError> {
+    let mut decoder = Decoder::new(bytes);
+    let grants = match decoder.array().map_err(|_| CodecError::Malformed)? {
+        Some(2) => false,
+        Some(3) => true,
+        _ => return Err(CodecError::Malformed),
+    };
+    decoder.bool().map_err(|_| CodecError::Malformed)?;
+    if count > MAX_RESOURCE_COUNT
+        || decoder.array().map_err(|_| CodecError::Malformed)? != Some(u64::from(count))
+    {
+        return Err(CodecError::Bound);
+    }
+    let mut previous = None;
+    for _ in 0..count {
+        if decoder.array().map_err(|_| CodecError::Malformed)? != Some(3) {
+            return Err(CodecError::Malformed);
+        }
+        let endpoint = decode_endpoint(&mut decoder)?;
+        if previous.is_some_and(|last| last >= endpoint) || !region_valid(endpoint.region()) {
+            return Err(CodecError::Endpoint);
+        }
+        previous = Some(endpoint);
+        validate_map(&mut decoder)?;
+        match decoder.datatype().map_err(|_| CodecError::Malformed)? {
+            minicbor::data::Type::Null => decoder.null().map_err(|_| CodecError::Malformed)?,
+            minicbor::data::Type::Bytes => validate_map(&mut decoder)?,
+            minicbor::data::Type::Array => {
+                let contexts = decoder.array().map_err(|_| CodecError::Malformed)?
+                    .and_then(|n| usize::try_from(n).ok()).ok_or(CodecError::Bound)?;
+                if contexts == 1 || contexts > MAX_BOUND_CONTEXTS {
+                    return Err(CodecError::Bound);
+                }
+                for _ in 0..contexts {
+                    validate_map(&mut decoder)?;
+                }
+            }
+            _ => return Err(CodecError::Malformed),
+        }
+    }
+    if grants {
+        GrantIndex::decode(&mut decoder)?;
+    }
+    if decoder.position() != bytes.len() {
+        return Err(CodecError::Trailing);
+    }
+    Ok(())
+}
+
+fn validate_map(decoder: &mut Decoder<'_>) -> Result<(), CodecError> {
+    let bytes = decoder.bytes().map_err(|_| CodecError::Malformed)?;
+    MapRef::from_bytes_bounded(bytes).map_err(|_| CodecError::Malformed)?;
+    Ok(())
+}
+
 fn write_records_census<W: Write>(
     entries: &[EndpointEvidence<'_>],
     coverage: RecordOutcome,

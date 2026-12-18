@@ -3,10 +3,7 @@ use crate::snapshot::s05::Resolution;
 use inventory_core::inventory::Region;
 use inventory_fleet_core::Partition;
 
-pub(super) fn validate_region(
-    partition: Partition,
-    region: &str,
-) -> Result<(), FrameValidationError> {
+pub(in crate::snapshot) fn validate_region(partition: Partition, region: &str) -> Result<(), FrameValidationError> {
     if region == "global"
         || (partition.accepts_region(region)
             && Region::is_valid(region)
