@@ -133,6 +133,31 @@ fn unknown_lifecycle_rejects_oversized_source_id_after_successful_build() {
 }
 
 #[test]
+fn rejected_source_ids_order_by_the_last_byte_before_target() -> Result<(), CalendarBuildError> {
+    let prefix = "x".repeat(MAX_SOURCE_ID_BYTES + 1);
+    let higher = format!("{prefix}z");
+    let lower = format!("{prefix}a");
+    let signals =
+        [(&higher, "a"), (&lower, "z")].map(|(source_id, target)| LifecycleSignal::Unknown {
+            source_id: source_id.as_str(),
+            kind: MilestoneKind::Block,
+            date: None,
+            target: Some(target),
+        });
+    let result = build_calendar_entries(&[], &signals, &[], &[])?;
+    assert!(
+        result
+            .rejected()
+            .iter()
+            .map(|row| row.source_id)
+            .eq([lower.as_str(), higher.as_str()])
+    );
+    assert!(result.dated().is_empty());
+    assert!(result.undated().is_empty());
+    Ok(())
+}
+
+#[test]
 fn calendar_entry_limit_accepts_maximum_and_rejects_adjacent_input() {
     let date = Some(parse_date("2031-04-05").expect("valid calendar date"));
     let lifecycle = std::iter::repeat_with(|| LifecycleSignal::Unknown {
