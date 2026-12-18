@@ -252,12 +252,18 @@ pub fn assess_rds_exposure<'resource, 'calendar>(
             if unknowns.try_reserve(1).is_err() {
                 return report_with_issue(coverage, RdsExposureReportIssue::Allocation);
             }
-            unknowns.push(RdsUnknownLifecycle {
-                resource: deployment.resource,
-                engine: deployment.engine,
-                version: deployment.version,
-                reason,
-            });
+            let projection = decision::project_lifecycle(
+                deployment.resource,
+                None::<CalendarDate>,
+            );
+            if let decision::LifecycleProjectionState::Unknown = projection.state {
+                unknowns.push(RdsUnknownLifecycle {
+                    resource: projection.resource,
+                    engine: deployment.engine,
+                    version: deployment.version,
+                    reason,
+                });
+            }
             continue;
         }
 
@@ -352,33 +358,6 @@ fn milestone_in_horizon(
 
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures
-    result.resource == deployment.resource,
-    result.engine == deployment.engine,
-    result.version == deployment.version,
-    result.milestone_kind == milestone.kind(),
-    result.milestone_date == milestone.date(),
-    result.milestone_source_id@ == milestone.source_id()@,
-))]
-#[cfg_attr(flux, flux::sig(fn(
-    deployment: &RdsDeployment<'resource>,
-    milestone: &RdsMilestone,
-) -> RdsExposure<'resource, 'calendar>))]
-fn exposure_for<'resource, 'calendar>(
-    deployment: &'resource RdsDeployment<'resource>,
-    milestone: &'calendar RdsMilestone,
-) -> RdsExposure<'resource, 'calendar> {
-    RdsExposure {
-        resource: deployment.resource,
-        engine: deployment.engine,
-        version: deployment.version,
-        milestone_kind: milestone.kind(),
-        milestone_date: milestone.date(),
-        milestone_source_id: milestone.source_id(),
-    }
-}
-
-#[cfg_attr(inventory_verus, verus_verify)]
-#[cfg_attr(inventory_verus, verus_spec(result => ensures
     result.is_some() == (
         same_engine_version(
             deployment.engine.as_str(),
@@ -417,16 +396,28 @@ fn exposure_for_milestone<'resource, 'calendar>(
     as_of: CalendarDate,
     horizon_end: Option<CalendarDate>,
 ) -> Option<RdsExposure<'resource, 'calendar>> {
-    if same_engine_version(
+    let date = if same_engine_version(
         deployment.engine.as_str(),
         deployment.version.as_str(),
         milestone.engine().as_str(),
         milestone.version().as_str(),
     ) && milestone_in_horizon(as_of, horizon_end, milestone.date())
     {
-        Some(exposure_for(deployment, milestone))
+        Some(milestone.date())
     } else {
         None
+    };
+    let projection = decision::project_lifecycle(deployment.resource, date);
+    match projection.state {
+        decision::LifecycleProjectionState::Observed { date } => Some(RdsExposure {
+            resource: projection.resource,
+            engine: deployment.engine,
+            version: deployment.version,
+            milestone_kind: milestone.kind(),
+            milestone_date: date,
+            milestone_source_id: milestone.source_id(),
+        }),
+        decision::LifecycleProjectionState::Unknown => None,
     }
 }
 

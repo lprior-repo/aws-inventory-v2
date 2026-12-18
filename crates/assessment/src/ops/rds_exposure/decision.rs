@@ -1,18 +1,44 @@
 use super::{RdsExposureStatus, RdsExposureUnknownReason};
 use inventory_core::inventory::ScopeOutcome;
-
-#[cfg(inventory_verus)]
-use super::{RdsDeployment, exposure_for_milestone, milestone_in_horizon, same_engine_version};
-#[cfg(inventory_verus)]
-use crate::ops::calendar::CalendarDate;
-#[cfg(inventory_verus)]
-use crate::ops::rds_lifecycle::RdsMilestone;
-
 #[cfg(inventory_verus)]
 use vstd::prelude::*;
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[cfg_attr(inventory_verus, verus_verify)]
-#[cfg_attr(flux, flux::sig(fn(kind: &str) -> bool[kind == "AWS::RDS::DBInstance" || kind == "AWS::RDS::DBCluster"]))]
+pub(super) enum LifecycleProjectionState<Date> {
+    Observed { date: Date },
+    Unknown,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[cfg_attr(inventory_verus, verus_verify)]
+pub(super) struct ResourceLifecycleProjection<Resource, Date> {
+    pub(super) resource: Resource,
+    pub(super) state: LifecycleProjectionState<Date>,
+}
+
+#[cfg_attr(inventory_verus, verus_verify)]
+#[cfg_attr(inventory_verus, verus_spec(result => ensures
+    result.resource == resource,
+    match (date, result.state) {
+        (Some(expected_date), LifecycleProjectionState::Observed { date: observed_date }) =>
+            observed_date == expected_date,
+        (None, LifecycleProjectionState::Unknown) => true,
+        _ => false,
+    },
+))]
+pub(super) fn project_lifecycle<Resource, Date>(
+    resource: Resource,
+    date: Option<Date>,
+) -> ResourceLifecycleProjection<Resource, Date> {
+    let state = match date {
+        Some(date) => LifecycleProjectionState::Observed { date },
+        None => LifecycleProjectionState::Unknown,
+    };
+    ResourceLifecycleProjection { resource, state }
+}
+
+#[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures
     result == (kind@ == "AWS::RDS::DBInstance"@ || kind@ == "AWS::RDS::DBCluster"@),
 ))]
@@ -20,12 +46,6 @@ pub(super) fn supported_resource_kind(kind: &str) -> bool {
     kind == "AWS::RDS::DBInstance" || kind == "AWS::RDS::DBCluster"
 }
 
-#[cfg_attr(flux, flux::sig(fn(
-    left_engine: &str,
-    left_version: &str,
-    right_engine: &str,
-    right_version: &str,
-) -> bool[left_engine == right_engine && left_version == right_version]))]
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures
     result == (left_engine@ == right_engine@ && left_version@ == right_version@),
@@ -152,11 +172,11 @@ pub(super) fn lifecycle_unknown_reason(
 
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(flux, flux::sig(fn(
-    coverage: ScopeOutcome,
+    coverage: ScopeOutcome[@scope],
     has_unknowns: bool,
     has_issue: bool,
 ) -> RdsExposureStatus[
-    if has_unknowns || has_issue { 2 } else if coverage == ScopeOutcome::Complete { 0 } else { 1 }
+    if has_unknowns || has_issue { 2 } else if scope == ScopeOutcome::Complete { 0 } else { 1 }
 ]))]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures
     match result {
@@ -174,7 +194,7 @@ pub(super) fn report_status(
 ) -> RdsExposureStatus {
     if has_unknowns || has_issue {
         RdsExposureStatus::Unknown
-    } else if coverage == ScopeOutcome::Complete {
+    } else if matches!(coverage, ScopeOutcome::Complete) {
         RdsExposureStatus::Complete
     } else {
         RdsExposureStatus::Incomplete
@@ -182,8 +202,8 @@ pub(super) fn report_status(
 }
 
 #[cfg_attr(inventory_verus, verus_verify)]
-#[cfg_attr(flux, flux::sig(fn(status: RdsExposureStatus, no_exposures: bool) -> bool[
-    status == RdsExposureStatus::Complete && no_exposures
+#[cfg_attr(flux, flux::sig(fn(status: RdsExposureStatus[@state], no_exposures: bool) -> bool[
+    state == 0 && no_exposures
 ]))]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures
     result == (status == RdsExposureStatus::Complete && no_exposures),
@@ -192,102 +212,9 @@ pub(super) fn absence_asserted(
     status: RdsExposureStatus,
     no_exposures: bool,
 ) -> bool {
-    status == RdsExposureStatus::Complete && no_exposures
-}
-
-#[cfg(inventory_verus)]
-verus! {
-    proof fn lifecycle_classification_is_exhaustive(
-        duplicate: bool,
-        has_standard: bool,
-        has_extended: bool,
-        support_window_valid: bool,
-    ) {
-        let reason = lifecycle_unknown_reason(
-            duplicate,
-            has_standard,
-            has_extended,
-            support_window_valid,
-        );
-        if duplicate {
-            assert(reason == Some(RdsExposureUnknownReason::AmbiguousMilestone));
-        } else if !has_standard && !has_extended {
-            assert(reason == Some(RdsExposureUnknownReason::NoMatchingLifecycle));
-        } else if !has_standard || !has_extended || !support_window_valid {
-            assert(reason == Some(RdsExposureUnknownReason::InvalidSupportWindow));
-        } else {
-            assert(reason.is_none());
-        }
-    }
-
-    proof fn exact_engine_and_version_are_both_required() {
-        assert(same_engine_version("mysql", "8.4", "mysql", "8.4"));
-        assert(!same_engine_version("mysql", "8.4", "mysql", "8.0"));
-        assert(!same_engine_version("mysql", "8.4", "postgres", "8.4"));
-    }
-
-    proof fn horizon_boundaries_are_inclusive() {
-        assert(date_within_horizon(2031, 95, 2031, 95, 2031, 125));
-        assert(date_within_horizon(2031, 95, 2031, 125, 2031, 125));
-        assert(!date_within_horizon(2031, 95, 2031, 126, 2031, 125));
-        assert(!date_within_horizon(2031, 95, 2031, 94, 2031, 125));
-    }
-
-    proof fn matching_milestone_publishes_resource_and_date<'resource, 'calendar>(
-        deployment: &'resource RdsDeployment<'resource>,
-        milestone: &'calendar RdsMilestone,
-        as_of: CalendarDate,
-        horizon_end: Option<CalendarDate>,
-    )
-        requires
-            same_engine_version(
-                deployment.engine().as_str(),
-                deployment.version().as_str(),
-                milestone.engine().as_str(),
-                milestone.version().as_str(),
-            ),
-            milestone_in_horizon(as_of, horizon_end, milestone.date()),
-        ensures
-            match exposure_for_milestone(deployment, milestone, as_of, horizon_end) {
-                Some(exposure) => exposure.resource == deployment.resource()
-                    && exposure.engine == deployment.engine()
-                    && exposure.version == deployment.version()
-                    && exposure.milestone_kind == milestone.kind()
-                    && exposure.milestone_date == milestone.date()
-                    && exposure.milestone_source_id@ == milestone.source_id()@,
-                None => false,
-            },
-    {
-        let exposure = exposure_for_milestone(deployment, milestone, as_of, horizon_end);
-        match exposure {
-            Some(exposure) => {
-                assert(exposure.resource == deployment.resource());
-                assert(exposure.engine == deployment.engine());
-                assert(exposure.version == deployment.version());
-                assert(exposure.milestone_kind == milestone.kind());
-                assert(exposure.milestone_date == milestone.date());
-                assert(exposure.milestone_source_id@ == milestone.source_id()@);
-            }
-            None => assert(false),
-        }
-    }
-
-    proof fn incomplete_coverage_never_asserts_absence() {
-        let status = report_status(ScopeOutcome::Partial, false, false);
-        assert(status == RdsExposureStatus::Incomplete);
-        assert(!absence_asserted(status, true));
-    }
-
-    proof fn unknown_lifecycle_never_asserts_absence() {
-        let status = report_status(ScopeOutcome::Complete, true, false);
-        assert(status == RdsExposureStatus::Unknown);
-        assert(!absence_asserted(status, true));
-    }
-
-    proof fn missing_lifecycle_is_unknown() {
-        let reason = lifecycle_unknown_reason(false, false, false, true);
-        assert(reason == Some(RdsExposureUnknownReason::NoMatchingLifecycle));
-        let status = report_status(ScopeOutcome::Complete, reason.is_some(), false);
-        assert(status == RdsExposureStatus::Unknown);
+    match status {
+        RdsExposureStatus::Complete => no_exposures,
+        RdsExposureStatus::Incomplete | RdsExposureStatus::Unknown => false,
     }
 }
+

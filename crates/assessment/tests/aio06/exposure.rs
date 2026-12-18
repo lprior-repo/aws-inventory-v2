@@ -113,41 +113,50 @@ fn matching_instance_and_cluster_exposures_preserve_identity_and_replay_exactly(
     let instance = resource("AWS::RDS::DBInstance", "orders-db");
     let cluster = resource("AWS::RDS::DBCluster", "orders-cluster");
     let engine = EngineId::parse("postgres")?;
-    let version = EngineVersion::parse("postgres", "17")?;
+    let version = EngineVersion::parse("postgres", "17.2")?;
+    let cluster_engine = EngineId::parse("aurora-postgresql")?;
+    let cluster_version = EngineVersion::parse("aurora-postgresql", "16.4")?;
     let deployments = [
         RdsDeployment::new(&instance, &engine, &version)
             .expect("RDS DB instance deployment is supported"),
-        RdsDeployment::new(&cluster, &engine, &version)
+        RdsDeployment::new(&cluster, &cluster_engine, &cluster_version)
             .expect("RDS DB cluster deployment is supported"),
     ];
     let calendar = [
         milestone(
             "postgres",
-            "17",
+            "17.2",
             MilestoneKind::StandardSupportEnd,
-            "2030-04-05",
-            "aws/rds/postgres-17/standard-end",
+            "2026-12-17",
+            "rds:postgres:17.2:standard",
         )?,
         milestone(
             "postgres",
-            "17",
+            "17.2",
             MilestoneKind::ExtendedSupportEnd,
-            "2031-04-05",
-            "aws/rds/postgres-17/extended-end",
+            "2027-06-30",
+            "rds:postgres:17.2:extended",
         )?,
         milestone(
             "postgres",
-            "18",
+            "17.2.0",
             MilestoneKind::StandardSupportEnd,
-            "2031-04-06",
-            "aws/rds/postgres-18/standard-end",
+            "2027-06-30",
+            "rds:postgres:17.2.0:standard",
         )?,
         milestone(
             "aurora-postgresql",
-            "17",
+            "16.4",
             MilestoneKind::StandardSupportEnd,
-            "2031-04-07",
-            "aws/rds/aurora-postgresql-17/standard-end",
+            "2026-12-16",
+            "rds:aurora-postgresql:16.4:standard",
+        )?,
+        milestone(
+            "aurora-postgresql",
+            "16.4",
+            MilestoneKind::ExtendedSupportEnd,
+            "2027-12-17",
+            "rds:aurora-postgresql:16.4:extended",
         )?,
     ];
 
@@ -156,13 +165,14 @@ fn matching_instance_and_cluster_exposures_preserve_identity_and_replay_exactly(
         LifecycleSignal::Rds(&calendar[1]),
         LifecycleSignal::Rds(&calendar[2]),
         LifecycleSignal::Rds(&calendar[3]),
+        LifecycleSignal::Rds(&calendar[4]),
     ];
     let (published, report) = assess_through_calendar_consumer(
         &deployments,
         &calendar,
         &signals,
-        date(2031, Month::January, 1),
-        94,
+        date(2027, Month::January, 1),
+        365,
         ScopeOutcome::Complete,
     )?;
     assert_eq!(report.status, RdsExposureStatus::Complete);
@@ -171,23 +181,51 @@ fn matching_instance_and_cluster_exposures_preserve_identity_and_replay_exactly(
     assert!(report.unknowns.is_empty());
     assert_eq!(report.issue, None);
     assert!(!report.absence_asserted);
-    for (exposure, expected_resource) in report.exposures.iter().zip([&instance, &cluster]) {
+    for (exposure, expected) in report.exposures.iter().zip([
+        (
+            &instance,
+            "postgres",
+            "17.2",
+            date(2027, Month::June, 30),
+            "rds:postgres:17.2:extended",
+        ),
+        (
+            &cluster,
+            "aurora-postgresql",
+            "16.4",
+            date(2027, Month::December, 17),
+            "rds:aurora-postgresql:16.4:extended",
+        ),
+    ]) {
+        let (expected_resource, expected_engine, expected_version, expected_date, expected_source) =
+            expected;
         assert_eq!(exposure.resource, expected_resource);
-        assert_eq!(exposure.engine.as_str(), "postgres");
-        assert_eq!(exposure.version.as_str(), "17");
+        assert_eq!(exposure.engine.as_str(), expected_engine);
+        assert_eq!(exposure.version.as_str(), expected_version);
         assert_eq!(exposure.milestone_kind, MilestoneKind::ExtendedSupportEnd);
-        assert_eq!(exposure.milestone_date, date(2031, Month::April, 5));
-        assert_eq!(exposure.milestone_source_id, "aws/rds/postgres-17/extended-end");
+        assert_eq!(exposure.milestone_date, expected_date);
+        assert_eq!(exposure.milestone_source_id, expected_source);
     }
+
+    let (_, replayed) = assess_through_calendar_consumer(
+        &deployments,
+        &calendar,
+        &signals,
+        date(2027, Month::January, 1),
+        365,
+        ScopeOutcome::Complete,
+    )?;
+    assert_eq!(replayed, report);
 
     assert_eq!(published.dated().len(), calendar.len());
     assert!(published.undated().is_empty());
     assert!(published.rejected().is_empty());
     for (entry, expected) in published.dated().iter().zip([
-        (&calendar[0], date(2030, Month::April, 5)),
-        (&calendar[1], date(2031, Month::April, 5)),
-        (&calendar[2], date(2031, Month::April, 6)),
-        (&calendar[3], date(2031, Month::April, 7)),
+        (&calendar[3], date(2026, Month::December, 16)),
+        (&calendar[0], date(2026, Month::December, 17)),
+        (&calendar[2], date(2027, Month::June, 30)),
+        (&calendar[1], date(2027, Month::June, 30)),
+        (&calendar[4], date(2027, Month::December, 17)),
     ]) {
         let (milestone, expected_date) = expected;
         assert_eq!(entry.date, expected_date);
@@ -209,23 +247,23 @@ fn unmatched_calendar_after_success_is_unknown_without_stale_exposure()
 -> Result<(), Box<dyn std::error::Error>> {
     let instance = resource("AWS::RDS::DBInstance", "payments-db");
     let engine = EngineId::parse("postgres")?;
-    let version = EngineVersion::parse("postgres", "17")?;
+    let version = EngineVersion::parse("postgres", "17.2")?;
     let deployments = [RdsDeployment::new(&instance, &engine, &version)
         .expect("RDS DB instance deployment is supported")];
     let matching_calendar = [
         milestone(
             "postgres",
-            "17",
+            "17.2",
             MilestoneKind::StandardSupportEnd,
-            "2031-04-05",
-            "aws/rds/postgres-17/standard-end",
+            "2026-12-17",
+            "rds:postgres:17.2:standard",
         )?,
         milestone(
             "postgres",
-            "17",
+            "17.2",
             MilestoneKind::ExtendedSupportEnd,
-            "2032-04-05",
-            "aws/rds/postgres-17/extended-end",
+            "2027-06-30",
+            "rds:postgres:17.2:extended",
         )?,
     ];
 
@@ -237,23 +275,23 @@ fn unmatched_calendar_after_success_is_unknown_without_stale_exposure()
         &deployments,
         &matching_calendar,
         &matching_signals,
-        date(2031, Month::January, 1),
-        94,
+        date(2026, Month::December, 17),
+        180,
         ScopeOutcome::Complete,
     )?;
     assert_eq!(matching_publication.dated().len(), 2);
     assert_eq!(accepted.status, RdsExposureStatus::Complete);
     assert_eq!(accepted.exposures.len(), 1);
     assert_eq!(accepted.exposures[0].resource, &instance);
-    assert_eq!(accepted.exposures[0].milestone_date, date(2031, Month::April, 5));
-    assert_eq!(accepted.exposures[0].milestone_source_id, "aws/rds/postgres-17/standard-end");
+    assert_eq!(accepted.exposures[0].milestone_date, date(2026, Month::December, 17));
+    assert_eq!(accepted.exposures[0].milestone_source_id, "rds:postgres:17.2:standard");
 
     let standard_only = assess_through_calendar_consumer(
         &deployments,
         &matching_calendar[..1],
         &matching_signals[..1],
-        date(2031, Month::January, 1),
-        94,
+        date(2026, Month::December, 17),
+        180,
         ScopeOutcome::Complete,
     )?;
     assert_eq!(standard_only.1.status, RdsExposureStatus::Unknown);
@@ -268,8 +306,8 @@ fn unmatched_calendar_after_success_is_unknown_without_stale_exposure()
         &deployments,
         &matching_calendar[1..],
         &matching_signals[1..],
-        date(2031, Month::January, 1),
-        94,
+        date(2026, Month::December, 17),
+        180,
         ScopeOutcome::Complete,
     )?;
     assert_eq!(extended_only.1.status, RdsExposureStatus::Unknown);
@@ -284,8 +322,8 @@ fn unmatched_calendar_after_success_is_unknown_without_stale_exposure()
         &deployments,
         &matching_calendar,
         &[],
-        date(2031, Month::January, 1),
-        94,
+        date(2026, Month::December, 17),
+        180,
         ScopeOutcome::Complete,
     )?;
     assert!(unpublished.0.dated().is_empty());
@@ -300,24 +338,24 @@ fn unmatched_calendar_after_success_is_unknown_without_stale_exposure()
 
     let unmatched_calendar = [milestone(
         "postgres",
-        "18",
+        "17.2.0",
         MilestoneKind::StandardSupportEnd,
-        "2031-04-05",
-        "aws/rds/postgres-18/standard-end",
+        "2027-06-30",
+        "rds:postgres:17.2.0:standard",
     )?];
     let unmatched_signals = [LifecycleSignal::Rds(&unmatched_calendar[0])];
     let (unmatched_publication, rejected) = assess_through_calendar_consumer(
         &deployments,
         &unmatched_calendar,
         &unmatched_signals,
-        date(2031, Month::January, 1),
-        94,
+        date(2026, Month::December, 17),
+        180,
         ScopeOutcome::Complete,
     )?;
     assert_eq!(unmatched_publication.dated().len(), 1);
     assert_eq!(
         unmatched_publication.dated()[0].source_id,
-        "aws/rds/postgres-18/standard-end"
+        "rds:postgres:17.2.0:standard"
     );
     assert_eq!(rejected.status, RdsExposureStatus::Unknown);
     assert_eq!(rejected.coverage, ScopeOutcome::Complete);
@@ -325,7 +363,7 @@ fn unmatched_calendar_after_success_is_unknown_without_stale_exposure()
     assert_eq!(rejected.unknowns.len(), 1);
     assert_eq!(rejected.unknowns[0].resource, &instance);
     assert_eq!(rejected.unknowns[0].engine.as_str(), "postgres");
-    assert_eq!(rejected.unknowns[0].version.as_str(), "17");
+    assert_eq!(rejected.unknowns[0].version.as_str(), "17.2");
     assert_eq!(
         rejected.unknowns[0].reason,
         RdsExposureUnknownReason::NoMatchingLifecycle
@@ -337,8 +375,8 @@ fn unmatched_calendar_after_success_is_unknown_without_stale_exposure()
         &deployments,
         &matching_calendar,
         &matching_signals,
-        date(2031, Month::January, 1),
-        94,
+        date(2026, Month::December, 17),
+        180,
         ScopeOutcome::Complete,
     )?;
     assert_eq!(accepted_again, accepted);
@@ -351,35 +389,36 @@ fn missing_or_untrusted_lifecycle_evidence_takes_precedence_and_recovers()
     let known_resource = resource("AWS::RDS::DBInstance", "known-db");
     let unknown_resource = resource("AWS::RDS::DBCluster", "unknown-db");
     let engine = EngineId::parse("postgres")?;
-    let known_version = EngineVersion::parse("postgres", "17")?;
-    let unknown_version = EngineVersion::parse("postgres", "18")?;
+    let known_version = EngineVersion::parse("postgres", "17.2")?;
+    let unknown_engine = EngineId::parse("aurora-postgresql")?;
+    let unknown_version = EngineVersion::parse("aurora-postgresql", "16.4")?;
     let deployments = [
         RdsDeployment::new(&known_resource, &engine, &known_version)
             .expect("RDS DB instance deployment is supported"),
-        RdsDeployment::new(&unknown_resource, &engine, &unknown_version)
+        RdsDeployment::new(&unknown_resource, &unknown_engine, &unknown_version)
             .expect("RDS DB cluster deployment is supported"),
     ];
     let observed_calendar = [
         milestone(
             "postgres",
-            "17",
+            "17.2",
             MilestoneKind::StandardSupportEnd,
-            "2031-04-05",
-            "calendar/known-version",
+            "2026-12-17",
+            "rds:postgres:17.2:standard",
         )?,
         milestone(
             "postgres",
-            "17",
+            "17.2",
             MilestoneKind::ExtendedSupportEnd,
-            "2032-04-05",
-            "calendar/known-version-extended",
+            "2027-06-30",
+            "rds:postgres:17.2:extended",
         )?,
         milestone(
-            "aurora-postgresql",
-            "18",
+            "postgres",
+            "17.2.0",
             MilestoneKind::StandardSupportEnd,
-            "2031-04-06",
-            "calendar/different-engine",
+            "2027-06-30",
+            "rds:postgres:17.2.0:standard",
         )?,
     ];
     let missing_calendar = [observed_calendar[0].clone(), observed_calendar[1].clone()];
@@ -391,8 +430,8 @@ fn missing_or_untrusted_lifecycle_evidence_takes_precedence_and_recovers()
         &deployments,
         &missing_calendar,
         &missing_signals,
-        date(2031, Month::January, 1),
-        94,
+        date(2026, Month::December, 17),
+        365,
         ScopeOutcome::Partial,
     )?;
     assert_eq!(missing_publication.dated().len(), 2);
@@ -401,6 +440,8 @@ fn missing_or_untrusted_lifecycle_evidence_takes_precedence_and_recovers()
     assert!(missing.exposures.is_empty());
     assert_eq!(missing.unknowns.len(), 1);
     assert_eq!(missing.unknowns[0].resource, &unknown_resource);
+    assert_eq!(missing.unknowns[0].engine.as_str(), "aurora-postgresql");
+    assert_eq!(missing.unknowns[0].version.as_str(), "16.4");
     assert_eq!(
         missing.unknowns[0].reason,
         RdsExposureUnknownReason::NoMatchingLifecycle
@@ -423,8 +464,8 @@ fn missing_or_untrusted_lifecycle_evidence_takes_precedence_and_recovers()
             &deployments,
             &observed_calendar,
             &observed_signals,
-            date(2031, Month::January, 1),
-            94,
+            date(2026, Month::December, 17),
+            365,
             coverage,
         )?;
         assert_eq!(published.dated().len(), observed_calendar.len());
@@ -433,8 +474,8 @@ fn missing_or_untrusted_lifecycle_evidence_takes_precedence_and_recovers()
         assert!(adverse.exposures.is_empty());
         assert_eq!(adverse.unknowns.len(), 1);
         assert_eq!(adverse.unknowns[0].resource, &unknown_resource);
-        assert_eq!(adverse.unknowns[0].engine.as_str(), "postgres");
-        assert_eq!(adverse.unknowns[0].version.as_str(), "18");
+        assert_eq!(adverse.unknowns[0].engine.as_str(), "aurora-postgresql");
+        assert_eq!(adverse.unknowns[0].version.as_str(), "16.4");
         assert_eq!(
             adverse.unknowns[0].reason,
             RdsExposureUnknownReason::NoMatchingLifecycle
@@ -447,18 +488,18 @@ fn missing_or_untrusted_lifecycle_evidence_takes_precedence_and_recovers()
         observed_calendar[0].clone(),
         observed_calendar[1].clone(),
         milestone(
-            "postgres",
-            "18",
+            "aurora-postgresql",
+            "16.4",
             MilestoneKind::StandardSupportEnd,
-            "2031-04-06",
-            "calendar/recovered-version",
+            "2026-12-16",
+            "rds:aurora-postgresql:16.4:standard",
         )?,
         milestone(
-            "postgres",
-            "18",
+            "aurora-postgresql",
+            "16.4",
             MilestoneKind::ExtendedSupportEnd,
-            "2032-04-06",
-            "calendar/recovered-version-extended",
+            "2027-12-17",
+            "rds:aurora-postgresql:16.4:extended",
         )?,
     ];
     let recovered_signals = recovered_calendar.each_ref().map(LifecycleSignal::Rds);
@@ -466,8 +507,8 @@ fn missing_or_untrusted_lifecycle_evidence_takes_precedence_and_recovers()
         &deployments,
         &recovered_calendar,
         &recovered_signals,
-        date(2031, Month::January, 1),
-        95,
+        date(2026, Month::December, 17),
+        365,
         ScopeOutcome::Complete,
     )?;
     assert_eq!(recovered_publication.dated().len(), recovered_calendar.len());
@@ -476,13 +517,19 @@ fn missing_or_untrusted_lifecycle_evidence_takes_precedence_and_recovers()
     assert_eq!(recovered.status, RdsExposureStatus::Complete);
     assert_eq!(recovered.coverage, ScopeOutcome::Complete);
     assert!(recovered.unknowns.is_empty());
-    assert_eq!(recovered.exposures.len(), 2);
+    assert_eq!(recovered.exposures.len(), 3);
     assert_eq!(recovered.exposures[0].resource, &known_resource);
-    assert_eq!(recovered.exposures[0].milestone_date, date(2031, Month::April, 5));
-    assert_eq!(recovered.exposures[0].milestone_source_id, "calendar/known-version");
-    assert_eq!(recovered.exposures[1].resource, &unknown_resource);
-    assert_eq!(recovered.exposures[1].milestone_date, date(2031, Month::April, 6));
-    assert_eq!(recovered.exposures[1].milestone_source_id, "calendar/recovered-version");
+    assert_eq!(recovered.exposures[0].milestone_kind, MilestoneKind::StandardSupportEnd);
+    assert_eq!(recovered.exposures[0].milestone_date, date(2026, Month::December, 17));
+    assert_eq!(recovered.exposures[0].milestone_source_id, "rds:postgres:17.2:standard");
+    assert_eq!(recovered.exposures[1].resource, &known_resource);
+    assert_eq!(recovered.exposures[1].milestone_kind, MilestoneKind::ExtendedSupportEnd);
+    assert_eq!(recovered.exposures[1].milestone_date, date(2027, Month::June, 30));
+    assert_eq!(recovered.exposures[1].milestone_source_id, "rds:postgres:17.2:extended");
+    assert_eq!(recovered.exposures[2].resource, &unknown_resource);
+    assert_eq!(recovered.exposures[2].milestone_kind, MilestoneKind::ExtendedSupportEnd);
+    assert_eq!(recovered.exposures[2].milestone_date, date(2027, Month::December, 17));
+    assert_eq!(recovered.exposures[2].milestone_source_id, "rds:aurora-postgresql:16.4:extended");
     assert_eq!(recovered.issue, None);
     assert!(!recovered.absence_asserted);
     Ok(())
@@ -496,10 +543,10 @@ fn horizon_includes_as_of_and_end_dates_but_excludes_the_next_day()
     let extended_as_of_resource = resource("AWS::RDS::DBInstance", "extended-as-of-db");
     let after_resource = resource("AWS::RDS::DBInstance", "after-db");
     let engine = EngineId::parse("postgres")?;
-    let as_of_version = EngineVersion::parse("postgres", "17")?;
-    let end_version = EngineVersion::parse("postgres", "18")?;
-    let extended_as_of_version = EngineVersion::parse("postgres", "19")?;
-    let after_version = EngineVersion::parse("postgres", "20")?;
+    let as_of_version = EngineVersion::parse("postgres", "17.2")?;
+    let end_version = EngineVersion::parse("postgres", "17.2.0")?;
+    let extended_as_of_version = EngineVersion::parse("postgres", "18.4-R2")?;
+    let after_version = EngineVersion::parse("postgres", "13.23-rds.20260819")?;
     let deployments = [
         RdsDeployment::new(&as_of_resource, &engine, &as_of_version)
             .expect("RDS DB instance deployment is supported"),
@@ -513,56 +560,56 @@ fn horizon_includes_as_of_and_end_dates_but_excludes_the_next_day()
     let calendar = [
         milestone(
             "postgres",
-            "17",
+            "17.2",
             MilestoneKind::StandardSupportEnd,
             "2031-01-01",
             "calendar/as-of",
         )?,
         milestone(
             "postgres",
-            "17",
+            "17.2",
             MilestoneKind::ExtendedSupportEnd,
             "2032-01-01",
             "calendar/as-of-extended",
         )?,
         milestone(
             "postgres",
-            "18",
+            "17.2.0",
             MilestoneKind::StandardSupportEnd,
             "2030-12-31",
             "calendar/horizon-end-standard",
         )?,
         milestone(
             "postgres",
-            "18",
+            "17.2.0",
             MilestoneKind::ExtendedSupportEnd,
             "2031-01-12",
             "calendar/horizon-end",
         )?,
         milestone(
             "postgres",
-            "19",
+            "18.4-R2",
             MilestoneKind::StandardSupportEnd,
             "2030-12-31",
             "calendar/extended-as-of-standard",
         )?,
         milestone(
             "postgres",
-            "19",
+            "18.4-R2",
             MilestoneKind::ExtendedSupportEnd,
             "2031-01-01",
             "calendar/extended-as-of",
         )?,
         milestone(
             "postgres",
-            "20",
+            "13.23-rds.20260819",
             MilestoneKind::StandardSupportEnd,
             "2030-12-31",
             "calendar/after-horizon-standard",
         )?,
         milestone(
             "postgres",
-            "20",
+            "13.23-rds.20260819",
             MilestoneKind::ExtendedSupportEnd,
             "2031-01-13",
             "calendar/after-horizon",
@@ -592,6 +639,14 @@ fn horizon_includes_as_of_and_end_dates_but_excludes_the_next_day()
     assert_eq!(report.exposures[2].milestone_source_id, "calendar/extended-as-of");
     assert!(report.unknowns.is_empty());
     assert!(!report.absence_asserted);
+    let replay = assess_rds_exposure(
+        &deployments,
+        &calendar,
+        date(2031, Month::January, 1),
+        11,
+        ScopeOutcome::Complete,
+    );
+    assert_eq!(replay, report);
     Ok(())
 }
 
@@ -599,44 +654,45 @@ fn horizon_includes_as_of_and_end_dates_but_excludes_the_next_day()
 fn incomplete_coverage_never_asserts_a_fleet_wide_clear_result()
 -> Result<(), Box<dyn std::error::Error>> {
     let instance = resource("AWS::RDS::DBInstance", "partially-observed-db");
-    let extended_instance = resource("AWS::RDS::DBInstance", "partially-observed-extended-db");
+    let extended_instance = resource("AWS::RDS::DBCluster", "partially-observed-extended-db");
     let engine = EngineId::parse("postgres")?;
-    let version = EngineVersion::parse("postgres", "17")?;
-    let extended_version = EngineVersion::parse("postgres", "18")?;
+    let version = EngineVersion::parse("postgres", "17.2")?;
+    let extended_engine = EngineId::parse("aurora-postgresql")?;
+    let extended_version = EngineVersion::parse("aurora-postgresql", "16.4")?;
     let deployments = [
         RdsDeployment::new(&instance, &engine, &version)
             .expect("RDS DB instance deployment is supported"),
-        RdsDeployment::new(&extended_instance, &engine, &extended_version)
-            .expect("RDS DB instance deployment is supported"),
+        RdsDeployment::new(&extended_instance, &extended_engine, &extended_version)
+            .expect("RDS DB cluster deployment is supported"),
     ];
     let in_horizon_calendar = [
         milestone(
             "postgres",
-            "17",
+            "17.2",
             MilestoneKind::StandardSupportEnd,
-            "2031-01-12",
-            "calendar/observed-exposure",
+            "2026-12-17",
+            "rds:postgres:17.2:standard",
         )?,
         milestone(
             "postgres",
-            "17",
+            "17.2",
             MilestoneKind::ExtendedSupportEnd,
-            "2032-01-12",
-            "calendar/observed-exposure-extended",
+            "2027-06-30",
+            "rds:postgres:17.2:extended",
         )?,
         milestone(
-            "postgres",
-            "18",
+            "aurora-postgresql",
+            "16.4",
             MilestoneKind::StandardSupportEnd,
-            "2030-12-31",
-            "calendar/observed-extended-window-standard",
+            "2026-12-16",
+            "rds:aurora-postgresql:16.4:standard",
         )?,
         milestone(
-            "postgres",
-            "18",
+            "aurora-postgresql",
+            "16.4",
             MilestoneKind::ExtendedSupportEnd,
-            "2031-01-12",
-            "calendar/observed-extended-exposure",
+            "2027-12-17",
+            "rds:aurora-postgresql:16.4:extended",
         )?,
     ];
     let in_horizon_signals = [
@@ -657,8 +713,8 @@ fn incomplete_coverage_never_asserts_a_fleet_wide_clear_result()
             &deployments,
             &in_horizon_calendar,
             &in_horizon_signals,
-            date(2031, Month::January, 1),
-            11,
+            date(2027, Month::January, 1),
+            365,
             coverage,
         )?;
         assert_eq!(published.dated().len(), in_horizon_calendar.len());
@@ -668,16 +724,13 @@ fn incomplete_coverage_never_asserts_a_fleet_wide_clear_result()
         assert_eq!(report.coverage, coverage);
         assert_eq!(report.exposures.len(), 2);
         assert_eq!(report.exposures[0].resource, &instance);
-        assert_eq!(report.exposures[0].milestone_kind, MilestoneKind::StandardSupportEnd);
-        assert_eq!(report.exposures[0].milestone_date, date(2031, Month::January, 12));
-        assert_eq!(report.exposures[0].milestone_source_id, "calendar/observed-exposure");
+        assert_eq!(report.exposures[0].milestone_kind, MilestoneKind::ExtendedSupportEnd);
+        assert_eq!(report.exposures[0].milestone_date, date(2027, Month::June, 30));
+        assert_eq!(report.exposures[0].milestone_source_id, "rds:postgres:17.2:extended");
         assert_eq!(report.exposures[1].resource, &extended_instance);
         assert_eq!(report.exposures[1].milestone_kind, MilestoneKind::ExtendedSupportEnd);
-        assert_eq!(report.exposures[1].milestone_date, date(2031, Month::January, 12));
-        assert_eq!(
-            report.exposures[1].milestone_source_id,
-            "calendar/observed-extended-exposure"
-        );
+        assert_eq!(report.exposures[1].milestone_date, date(2027, Month::December, 17));
+        assert_eq!(report.exposures[1].milestone_source_id, "rds:aurora-postgresql:16.4:extended");
         assert!(report.unknowns.is_empty());
         assert_eq!(report.issue, None);
         assert!(!report.absence_asserted);
@@ -686,31 +739,31 @@ fn incomplete_coverage_never_asserts_a_fleet_wide_clear_result()
     let outside_horizon_calendar = [
         milestone(
             "postgres",
-            "17",
+            "17.2",
             MilestoneKind::StandardSupportEnd,
-            "2032-01-01",
-            "calendar/future",
+            "2026-12-17",
+            "rds:postgres:17.2:standard",
         )?,
         milestone(
             "postgres",
-            "17",
+            "17.2",
             MilestoneKind::ExtendedSupportEnd,
-            "2033-01-01",
-            "calendar/future-extended",
+            "2027-06-30",
+            "rds:postgres:17.2:extended",
         )?,
         milestone(
-            "postgres",
-            "18",
+            "aurora-postgresql",
+            "16.4",
             MilestoneKind::StandardSupportEnd,
-            "2032-01-02",
-            "calendar/future-18",
+            "2026-12-16",
+            "rds:aurora-postgresql:16.4:standard",
         )?,
         milestone(
-            "postgres",
-            "18",
+            "aurora-postgresql",
+            "16.4",
             MilestoneKind::ExtendedSupportEnd,
-            "2033-01-02",
-            "calendar/future-18-extended",
+            "2027-12-17",
+            "rds:aurora-postgresql:16.4:extended",
         )?,
     ];
     for coverage in [
@@ -723,7 +776,7 @@ fn incomplete_coverage_never_asserts_a_fleet_wide_clear_result()
         let no_observed_exposure = assess_rds_exposure(
             &deployments,
             &outside_horizon_calendar,
-            date(2031, Month::January, 1),
+            date(2027, Month::January, 1),
             11,
             coverage,
         );
@@ -734,6 +787,30 @@ fn incomplete_coverage_never_asserts_a_fleet_wide_clear_result()
         assert_eq!(no_observed_exposure.issue, None);
         assert!(!no_observed_exposure.absence_asserted);
     }
+
+    let recovered = assess_through_calendar_consumer(
+        &deployments,
+        &in_horizon_calendar,
+        &in_horizon_signals,
+        date(2027, Month::January, 1),
+        365,
+        ScopeOutcome::Complete,
+    )?;
+    assert_eq!(recovered.0.dated().len(), in_horizon_calendar.len());
+    assert_eq!(recovered.1.status, RdsExposureStatus::Complete);
+    assert_eq!(recovered.1.coverage, ScopeOutcome::Complete);
+    assert_eq!(recovered.1.exposures.len(), 2);
+    assert_eq!(recovered.1.exposures[0].resource, &instance);
+    assert_eq!(recovered.1.exposures[0].milestone_kind, MilestoneKind::ExtendedSupportEnd);
+    assert_eq!(recovered.1.exposures[0].milestone_date, date(2027, Month::June, 30));
+    assert_eq!(recovered.1.exposures[0].milestone_source_id, "rds:postgres:17.2:extended");
+    assert_eq!(recovered.1.exposures[1].resource, &extended_instance);
+    assert_eq!(recovered.1.exposures[1].milestone_kind, MilestoneKind::ExtendedSupportEnd);
+    assert_eq!(recovered.1.exposures[1].milestone_date, date(2027, Month::December, 17));
+    assert_eq!(recovered.1.exposures[1].milestone_source_id, "rds:aurora-postgresql:16.4:extended");
+    assert!(recovered.1.unknowns.is_empty());
+    assert_eq!(recovered.1.issue, None);
+    assert!(!recovered.1.absence_asserted);
     Ok(())
 }
 
@@ -741,7 +818,7 @@ fn incomplete_coverage_never_asserts_a_fleet_wide_clear_result()
 fn unsupported_resource_kind_is_rejected_before_assessment() -> Result<(), Box<dyn std::error::Error>> {
     let ec2_instance = resource("AWS::EC2::Instance", "not-an-rds-resource");
     let engine = EngineId::parse("postgres")?;
-    let version = EngineVersion::parse("postgres", "17")?;
+    let version = EngineVersion::parse("postgres", "17.2")?;
     assert_eq!(
         RdsDeployment::new(&ec2_instance, &engine, &version),
         Err(RdsDeploymentError::UnsupportedResourceKind)
@@ -755,12 +832,12 @@ fn input_over_limit_does_not_publish_a_partial_result() -> Result<(), Box<dyn st
 
     let instance = resource("AWS::RDS::DBInstance", "bounded-input-db");
     let engine = EngineId::parse("postgres")?;
-    let version = EngineVersion::parse("postgres", "17")?;
+    let version = EngineVersion::parse("postgres", "17.2")?;
     let deployments = [RdsDeployment::new(&instance, &engine, &version)
         .expect("RDS DB instance deployment is supported")];
     let entry = milestone(
         "postgres",
-        "17",
+        "17.2",
         MilestoneKind::StandardSupportEnd,
         "2031-04-05",
         "calendar/within-limit",
@@ -770,8 +847,8 @@ fn input_over_limit_does_not_publish_a_partial_result() -> Result<(), Box<dyn st
     let report = assess_rds_exposure(
         &deployments,
         &calendar,
-        date(2031, Month::January, 1),
-        94,
+        date(2026, Month::December, 17),
+        365,
         ScopeOutcome::Complete,
     );
     assert_eq!(report.status, RdsExposureStatus::Unknown);
