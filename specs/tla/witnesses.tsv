@@ -1041,6 +1041,14 @@ assessment_aim02/AzureInventory.happy.expect-violation.cfg	12	Invariant NotReach
 assessment_aim02/AzureInventory.publication.expect-violation.cfg	12	Invariant NotReachedPublication is violated.
 assessment_aim02/AzureInventory.recovery-reset.expect-violation.cfg	12	Invariant NotReachedRecoveryReset is violated.
 assessment_aim02/AzureInventory.recovery.expect-violation.cfg	12	Invariant NotReachedRecovery is violated.
+assessment_aim03/GcpAssetPages.denied-pages.expect-violation.cfg	12	Invariant NotReachedDeniedPages is violated.
+assessment_aim03/GcpAssetPages.edge.expect-violation.cfg	12	Invariant NotReachedEdge is violated.
+assessment_aim03/GcpAssetPages.failure.expect-violation.cfg	12	Invariant NotReachedFailure is violated.
+assessment_aim03/GcpAssetPages.fresh-recovery.expect-violation.cfg	12	Invariant NotReachedFreshRecovery is violated.
+assessment_aim03/GcpAssetPages.happy.expect-violation.cfg	12	Invariant NotReachedHappy is violated.
+assessment_aim03/GcpAssetPages.limit-complete.expect-violation.cfg	12	Invariant NotReachedLimitComplete is violated.
+assessment_aim03/GcpAssetPages.overflow-recovery.expect-violation.cfg	12	Invariant NotReachedOverflowRecovery is violated.
+assessment_aim03/GcpAssetPages.trailing-discard.expect-violation.cfg	12	Invariant NotReachedTrailingDiscard is violated.
 assessment_aisnap/AssessmentAisnap.edge.expect-violation.cfg	12	Invariant NotReachedEdge is violated.
 assessment_aisnap/AssessmentAisnap.failure.expect-violation.cfg	12	Invariant NotReachedFailure is violated.
 assessment_aisnap/AssessmentAisnap.happy.expect-violation.cfg	12	Invariant NotReachedHappy is violated.

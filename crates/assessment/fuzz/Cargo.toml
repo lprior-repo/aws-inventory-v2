@@ -126,3 +126,10 @@ path = "fuzz_targets/azure_page_core.rs"
 test = false
 doc = false
 bench = false
+
+[[bin]]
+name = "gcp_asset_pages"
+path = "fuzz_targets/gcp_asset_pages.rs"
+test = false
+doc = false
+bench = false
