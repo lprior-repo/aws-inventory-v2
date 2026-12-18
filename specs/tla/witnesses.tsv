@@ -1538,6 +1538,10 @@ assessment_aiv03/AssessmentAiv03.edge.expect-violation.cfg	12	Invariant NotReach
 assessment_aiv03/AssessmentAiv03.failure.expect-violation.cfg	12	Invariant NotReachedFailure is violated.
 assessment_aiv03/AssessmentAiv03.happy.expect-violation.cfg	12	Invariant NotReachedHappy is violated.
 assessment_aiv03/AssessmentAiv03.recovery.expect-violation.cfg	12	Invariant NotReachedRecovery is violated.
+assessment_aiv04/AssessmentAiv04.edge.expect-violation.cfg	12	Invariant NotReachedBoundary is violated.
+assessment_aiv04/AssessmentAiv04.failure.expect-violation.cfg	12	Invariant NotReachedAdverse is violated.
+assessment_aiv04/AssessmentAiv04.happy.expect-violation.cfg	12	Invariant NotReachedHappy is violated.
+assessment_aiv04/AssessmentAiv04.recovery.expect-violation.cfg	12	Invariant NotReachedRecovery is violated.
 assessment_ais14/AssessmentAis14.edge.expect-violation.cfg	12	Invariant NotReachedEdge is violated.
 assessment_ais14/AssessmentAis14.failure.expect-violation.cfg	12	Invariant NotReachedFailure is violated.
 assessment_ais14/AssessmentAis14.happy.expect-violation.cfg	12	Invariant NotReachedHappy is violated.
