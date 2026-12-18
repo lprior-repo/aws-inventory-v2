@@ -82,14 +82,51 @@ struct HealthScope<'a> {
     flux::invariant(state != 0 || outcome == ScopeOutcome::Complete)
 )]
 pub struct HealthCoverage<'a> {
-    pub account: &'a AccountId,
-    pub region: &'a Region,
-    pub operation: &'a OperationId,
-    pub start: EpochMillis,
-    pub end: EpochMillis,
-    pub outcome: ScopeOutcome,
+    account: &'a AccountId,
+    region: &'a Region,
+    operation: &'a OperationId,
+    start: EpochMillis,
+    end: EpochMillis,
+    outcome: ScopeOutcome,
     #[cfg_attr(flux, flux::field(HealthCoverageStatus[state]))]
-    pub status: HealthCoverageStatus,
+    status: HealthCoverageStatus,
+}
+
+impl<'a> HealthCoverage<'a> {
+    #[must_use]
+    pub const fn account(&self) -> &'a AccountId {
+        self.account
+    }
+
+    #[must_use]
+    pub const fn region(&self) -> &'a Region {
+        self.region
+    }
+
+    #[must_use]
+    pub const fn operation(&self) -> &'a OperationId {
+        self.operation
+    }
+
+    #[must_use]
+    pub const fn start(&self) -> EpochMillis {
+        self.start
+    }
+
+    #[must_use]
+    pub const fn end(&self) -> EpochMillis {
+        self.end
+    }
+
+    #[must_use]
+    pub const fn outcome(&self) -> ScopeOutcome {
+        self.outcome
+    }
+
+    #[must_use]
+    pub const fn status(&self) -> HealthCoverageStatus {
+        self.status
+    }
 }
 
 #[cfg_attr(flux, flux::sig(fn<'a>(
