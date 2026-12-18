@@ -354,7 +354,7 @@ pub fn visit_pulumi_associations<'artifact, 'source>(
     artifact_file: ArtifactFile<'artifact>,
     repository: &'artifact str,
     revision: &'artifact str,
-    provenance: Option<&SourceProvenance<'source>>,
+    provenance: Option<&'source SourceProvenance<'source>>,
     visit: impl FnMut(DeclarationAssociation<'_, 'artifact, 'source, PulumiResource>),
 ) -> Result<(), PulumiError> {
     let source = SourceKey {
