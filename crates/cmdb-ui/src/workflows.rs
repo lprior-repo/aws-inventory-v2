@@ -2,8 +2,6 @@
 //!
 //! The storage model never stores connection strings, credentials, or database
 //! contents; the panel that edits it lives in `panel`.
-// Fixed TSV offsets are guarded by record lengths; size/index arithmetic is bounded.
-#![allow(clippy::indexing_slicing, clippy::arithmetic_side_effects)]
 mod panel;
 
 use crate::data::{Filter, Row};

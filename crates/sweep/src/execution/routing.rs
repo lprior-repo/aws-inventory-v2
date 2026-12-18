@@ -59,10 +59,7 @@ pub(crate) fn resolve(
     region: &RegionId,
 ) -> Result<ResolvedEndpoint, SweepError> {
     let scope = match (plan.scope(), plan.routing()) {
-        (
-            PlanScope::Account,
-            RequestRouting::S3MultiRegionAccessPoint { .. },
-        )
+        (PlanScope::Account, RequestRouting::S3MultiRegionAccessPoint { .. })
         | (PlanScope::Region | PlanScope::HomeRegion, _) => Region::Regional(region.clone()),
         (PlanScope::Account, _) => Region::Global,
     };

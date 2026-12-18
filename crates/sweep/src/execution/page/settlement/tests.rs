@@ -70,7 +70,9 @@ fn continued_scope_failures_remain_partial_and_non_authoritative() {
         SweepError::Api(inventory_engine::limiter::ApiError::Permanent(
             "AWS service failure: Fatal (OptInRequired): secret".to_owned(),
         )),
-        SweepError::Api(inventory_engine::limiter::ApiError::Denied("denied".to_owned())),
+        SweepError::Api(inventory_engine::limiter::ApiError::Denied(
+            "denied".to_owned(),
+        )),
         SweepError::Api(inventory_engine::limiter::ApiError::EndpointAbsent),
         SweepError::Api(inventory_engine::limiter::ApiError::UnsupportedType(
             "unsupported".to_owned(),
@@ -124,15 +126,11 @@ async fn given_committed_prefix_when_service_becomes_absent_then_no_complete_fre
     assert_eq!(persisted.complete_scopes, 0);
     assert_eq!(persisted.partial_scopes, 1);
     assert_eq!(persisted.work_pending, 0);
-    let reader = inventory_read::Reader::open(
-        database.url(),
-        inventory_read::ReaderOptions::default(),
-    )
-    .await?;
+    let reader =
+        inventory_read::Reader::open(database.url(), inventory_read::ReaderOptions::default())
+            .await?;
     let cancel = tokio_util::sync::CancellationToken::new();
-    let report = reader
-        .scope_freshness(now_ms()?, 10, &cancel)
-        .await?;
+    let report = reader.scope_freshness(now_ms()?, 10, &cancel).await?;
     assert_eq!(report.scopes.len(), 1);
     assert_eq!(
         report.scopes[0].failure_reason,
@@ -222,8 +220,8 @@ async fn given_negative_lookup_when_settled_then_scope_is_unobserved_without_cla
 
 #[tokio::test]
 #[ignore = "requires INVENTORY_POSTGRES_URL"]
-async fn given_confirmed_disabled_service_when_settled_then_scope_stays_inaccessible()
--> TestResult {
+async fn given_confirmed_disabled_service_when_settled_then_scope_stays_inaccessible() -> TestResult
+{
     let (database, store, _, lease) = fixture().await?;
     let error = SweepError::Api(inventory_engine::limiter::ApiError::Permanent(
         "AWS service failure: Fatal (OptInRequired): secret-value".to_owned(),
@@ -397,15 +395,11 @@ async fn given_audit_manager_setup_prerequisite_when_replayed_then_durable_scope
         reasons.as_slice(),
         [Some("scope-failure:v1:prerequisite".to_owned())]
     );
-    let reader = inventory_read::Reader::open(
-        database.url(),
-        inventory_read::ReaderOptions::default(),
-    )
-    .await?;
+    let reader =
+        inventory_read::Reader::open(database.url(), inventory_read::ReaderOptions::default())
+            .await?;
     let cancel = tokio_util::sync::CancellationToken::new();
-    let report = reader
-        .scope_freshness(now_ms()?, 10, &cancel)
-        .await?;
+    let report = reader.scope_freshness(now_ms()?, 10, &cancel).await?;
     assert_eq!(report.scopes.len(), 1);
     assert_eq!(
         report.scopes[0].failure_reason,
@@ -430,15 +424,11 @@ async fn given_denied_disabled_provider_code_when_settled_then_freshness_keeps_i
     assert_eq!(result.outcomes.inaccessible, 1);
     assert_eq!(result.outcomes.complete, 0);
 
-    let reader = inventory_read::Reader::open(
-        database.url(),
-        inventory_read::ReaderOptions::default(),
-    )
-    .await?;
+    let reader =
+        inventory_read::Reader::open(database.url(), inventory_read::ReaderOptions::default())
+            .await?;
     let cancel = tokio_util::sync::CancellationToken::new();
-    let report = reader
-        .scope_freshness(now_ms()?, 10, &cancel)
-        .await?;
+    let report = reader.scope_freshness(now_ms()?, 10, &cancel).await?;
     assert_eq!(report.scopes.len(), 1);
     assert_eq!(
         report.scopes[0].failure_reason,

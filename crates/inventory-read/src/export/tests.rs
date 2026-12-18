@@ -1,7 +1,7 @@
 use super::*;
 use crate::QuerySpec;
-use crate::native::NativeReadError;
 use crate::export::{checkpoint::Checkpoint, files::Paths, writer::Writer};
+use crate::native::NativeReadError;
 use sha2::{Digest, Sha256};
 
 type TestResult<T = ()> = Result<T, Box<dyn std::error::Error>>;
@@ -138,14 +138,15 @@ async fn native_records_split_over_budget_pages_and_reader_reuses_after_cancel()
     fixture.finish().await
 }
 
-async fn assert_split_records(
-    output: &std::path::Path,
-    summary: &ExportSummary,
-) -> TestResult {
+async fn assert_split_records(output: &std::path::Path, summary: &ExportSummary) -> TestResult {
     assert_export_rows(
         output,
         summary,
-        &[("record-a", 3_500), ("record-b", 3_500), ("record-c", 3_500)],
+        &[
+            ("record-a", 3_500),
+            ("record-b", 3_500),
+            ("record-c", 3_500),
+        ],
         10,
     )
     .await
@@ -167,7 +168,10 @@ async fn assert_export_rows(
     let values = decode_sequence(&raw)?;
     assert_eq!(values.len(), expected_rows.len().saturating_add(1));
     for (value, (id, padding)) in values.iter().skip(1).zip(expected_rows) {
-        assert_eq!(value.get("id").and_then(serde_json::Value::as_str), Some(*id));
+        assert_eq!(
+            value.get("id").and_then(serde_json::Value::as_str),
+            Some(*id)
+        );
         let record = support::record_with_padding(id, at, *padding)?;
         let expected = base16ct::lower::encode_string(record.as_bytes());
         assert_eq!(
@@ -196,7 +200,9 @@ fn padding_for_retained_bytes(id: &str, target: usize) -> TestResult<usize> {
         + key.kind.as_str().len()
         + key.id.as_str().len()
         + 256;
-    let record_target = target.checked_sub(header_bytes).ok_or("header exceeds target")?;
+    let record_target = target
+        .checked_sub(header_bytes)
+        .ok_or("header exceeds target")?;
     let mut low = 0_usize;
     let mut high = record_target;
     while low < high {
@@ -346,9 +352,18 @@ async fn seed_aggregate_budget_records(fixture: &support::Fixture) -> TestResult
         ("page-eq-b", padding_for_retained_bytes("page-eq-b", 4_096)?),
     ];
     let plus_records = [
-        ("page-plus-a", padding_for_retained_bytes("page-plus-a", 2_731)?),
-        ("page-plus-b", padding_for_retained_bytes("page-plus-b", 2_731)?),
-        ("page-plus-c", padding_for_retained_bytes("page-plus-c", 2_731)?),
+        (
+            "page-plus-a",
+            padding_for_retained_bytes("page-plus-a", 2_731)?,
+        ),
+        (
+            "page-plus-b",
+            padding_for_retained_bytes("page-plus-b", 2_731)?,
+        ),
+        (
+            "page-plus-c",
+            padding_for_retained_bytes("page-plus-c", 2_731)?,
+        ),
     ];
     fixture
         .commit_with_records(
@@ -521,17 +536,10 @@ async fn cancel_live_after_first_page(
 ) -> TestResult {
     let cancel = CancellationToken::new();
     let mut pages = 0_usize;
-    let result = super::run::export_with_page_hook(
-        reader,
-        query,
-        output,
-        options,
-        &cancel,
-        || {
-            pages = pages.saturating_add(1);
-            cancel.cancel();
-        },
-    )
+    let result = super::run::export_with_page_hook(reader, query, output, options, &cancel, || {
+        pages = pages.saturating_add(1);
+        cancel.cancel();
+    })
     .await;
     assert!(matches!(result, Err(ReadError::Cancelled)));
     assert_eq!(pages, 1);
@@ -567,7 +575,10 @@ async fn assert_partial_tail(paths: &Paths, checkpoint: &Checkpoint) -> TestResu
     assert_eq!(partial.len(), 13);
     let tail_ids = ["i-large", "j-large", "k-large", "l-large"];
     for (value, id) in partial.iter().skip(9).zip(tail_ids) {
-        assert_eq!(value.get("id").and_then(serde_json::Value::as_str), Some(id));
+        assert_eq!(
+            value.get("id").and_then(serde_json::Value::as_str),
+            Some(id)
+        );
     }
     Ok(())
 }

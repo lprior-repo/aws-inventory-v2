@@ -1024,12 +1024,7 @@ fn restore_rejects_duplicate_scope_resource_keys_with_and_without_parent_identit
         })
     };
     let resources = [resource("parent-a")?, resource("parent-b")?];
-    let sources = [
-        (0, ROOT_KEY),
-        (0, CHILD_KEY),
-        (1, ROOT_KEY),
-        (1, CHILD_KEY),
-    ];
+    let sources = [(0, ROOT_KEY), (0, CHILD_KEY), (1, ROOT_KEY), (1, CHILD_KEY)];
     for has_parent_identity in [true, false] {
         let mut expected = native_identity_fixture();
         if !has_parent_identity {
@@ -1044,7 +1039,10 @@ fn restore_rejects_duplicate_scope_resource_keys_with_and_without_parent_identit
         let duplicate_error = Err(AuthorityCodecError::Invalid("duplicate authority key"));
 
         assert_eq!(duplicate.validate(), duplicate_error);
-        assert_eq!(AuthoritySnapshot::decode(&invalid).map(drop), duplicate_error);
+        assert_eq!(
+            AuthoritySnapshot::decode(&invalid).map(drop),
+            duplicate_error
+        );
         assert_eq!(
             AuthoritySnapshot::decode_native(&invalid, &resources, &sources).map(drop),
             duplicate_error

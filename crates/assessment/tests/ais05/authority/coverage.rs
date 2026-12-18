@@ -58,7 +58,11 @@ fn prior_pin_rejects_same_account_scope_reassignment_and_original_recovers() -> 
     let prior_pins = SnapshotPins::new(&directory)?;
 
     let mut reassigned = authority.clone();
-    let mut second_scope = reassigned.scopes.first().cloned().ok_or(CodecError::Resolution)?;
+    let mut second_scope = reassigned
+        .scopes
+        .first()
+        .cloned()
+        .ok_or(CodecError::Resolution)?;
     second_scope.key = SAME_ACCOUNT_SCOPE_KEY;
     reassigned.scopes.push(second_scope);
     let target_row = reassigned
@@ -69,13 +73,8 @@ fn prior_pin_rejects_same_account_scope_reassignment_and_original_recovers() -> 
     target_row.scope = 1;
     assert!(target_row.parent_identity.is_none());
 
-    let (reassigned_directory, reassigned_file) = committed_snapshot_with_authority(
-        &entries,
-        &grants,
-        1,
-        &edges,
-        Some(&reassigned),
-    )?;
+    let (reassigned_directory, reassigned_file) =
+        committed_snapshot_with_authority(&entries, &grants, 1, &edges, Some(&reassigned))?;
     for kind in [SectionKind::Records, SectionKind::Edges] {
         assert_eq!(
             reassigned_directory.verify(kind, &reassigned_file)?,
@@ -119,7 +118,11 @@ fn complete_census_requires_current_or_retired_scope_membership() -> TestResult 
             child_scope: 1,
             member_id: "child-member",
             activated_sweep: "seen",
-            evidence: s06::SweepEvidence { observed_sweep, completed_sweeps, missing_complete },
+            evidence: s06::SweepEvidence {
+                observed_sweep,
+                completed_sweeps,
+                missing_complete,
+            },
         });
         if accepted {
             assert_mixed_authority_accepts(&entries, &edges, &authority)?;
@@ -169,14 +172,26 @@ fn parent_identity_must_match_every_endpoint_field() -> TestResult {
     ];
 
     for identity in mismatches {
-        authority.retirement_members.first_mut().ok_or("missing resource scope")?.parent_identity =
-            Some(identity);
+        authority
+            .retirement_members
+            .first_mut()
+            .ok_or("missing resource scope")?
+            .parent_identity = Some(identity);
         assert_mixed_authority_rejected(&entries, &edges, &authority)?;
     }
-    authority.retirement_members.first_mut().ok_or("missing resource scope")?.parent_identity =
-        Some(s06::ParentResourceIdentity { account: "123456789013", ..matching });
+    authority
+        .retirement_members
+        .first_mut()
+        .ok_or("missing resource scope")?
+        .parent_identity = Some(s06::ParentResourceIdentity {
+        account: "123456789013",
+        ..matching
+    });
     assert!(authority.encode().is_err());
-    authority.retirement_members.first_mut().ok_or("missing resource scope")?.parent_identity =
-        Some(matching);
+    authority
+        .retirement_members
+        .first_mut()
+        .ok_or("missing resource scope")?
+        .parent_identity = Some(matching);
     assert_mixed_authority_accepts(&entries, &edges, &authority)
 }

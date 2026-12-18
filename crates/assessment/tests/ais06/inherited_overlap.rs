@@ -88,30 +88,30 @@ fn inherited_handoff_requires_earliest_post_drain_native_miss_and_recovers()
     assert_eq!(sequence(&child.sweeps, "child-miss-one"), Some(9));
     assert_eq!(sequence(&child.sweeps, "child-miss-two"), Some(10));
     assert!(
-        sequence(&child.sweeps, "child-native-miss")
-            < sequence(&parent.sweeps, "parent-drain")
+        sequence(&child.sweeps, "child-native-miss") < sequence(&parent.sweeps, "parent-drain")
+    );
+    assert!(sequence(&parent.sweeps, "parent-drain") < sequence(&child.sweeps, "child-miss-one"));
+    assert!(
+        child
+            .sweeps
+            .iter()
+            .find(|sweep| sweep.sweep_id == "child-native-miss")
+            .is_some_and(|sweep| {
+                sweep.outcome == RecordOutcome::Complete
+                    && sweep.authority_complete
+                    && !sweep.selected_prefixes.is_empty()
+                    && sweep.generation == sweep.authority_generation
+            })
     );
     assert!(
-        sequence(&parent.sweeps, "parent-drain")
-            < sequence(&child.sweeps, "child-miss-one")
+        child
+            .sweeps
+            .iter()
+            .find(|sweep| sweep.sweep_id == "parent-drain")
+            .is_some_and(|sweep| {
+                sweep.outcome != RecordOutcome::Complete || !sweep.authority_complete
+            })
     );
-    assert!(child
-        .sweeps
-        .iter()
-        .find(|sweep| sweep.sweep_id == "child-native-miss")
-        .is_some_and(|sweep| {
-            sweep.outcome == RecordOutcome::Complete
-                && sweep.authority_complete
-                && !sweep.selected_prefixes.is_empty()
-                && sweep.generation == sweep.authority_generation
-        }));
-    assert!(child
-        .sweeps
-        .iter()
-        .find(|sweep| sweep.sweep_id == "parent-drain")
-        .is_some_and(|sweep| {
-            sweep.outcome != RecordOutcome::Complete || !sweep.authority_complete
-        }));
 
     let skipped = replace_handoff_completions(
         &valid,

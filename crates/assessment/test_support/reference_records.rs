@@ -5,7 +5,9 @@ use inventory_assessment::snapshot::s05::{
     BoundContext, CodecError, Endpoint, EndpointEvidence, EndpointEvidenceSet, Reference,
     ReferenceGrantKey, ReferenceGrants,
 };
-use inventory_assessment::snapshot::s06::{self, AuthoritySnapshot, MAX_SCOPE_MEMBERS, RecordOutcome};
+use inventory_assessment::snapshot::s06::{
+    self, AuthoritySnapshot, MAX_SCOPE_MEMBERS, RecordOutcome,
+};
 use inventory_core::catalog::runtime::RelationTargetMode;
 use inventory_core::inventory::EdgeSource;
 use inventory_core::inventory::Observation;
@@ -66,7 +68,9 @@ pub(crate) fn observation_for_endpoint(
     )?)
 }
 
-pub(crate) fn complete_authority(entry_count: usize) -> Result<AuthoritySnapshot<'static>, CodecError> {
+pub(crate) fn complete_authority(
+    entry_count: usize,
+) -> Result<AuthoritySnapshot<'static>, CodecError> {
     if entry_count > MAX_SCOPE_MEMBERS {
         return Err(CodecError::Bound);
     }
@@ -74,7 +78,9 @@ pub(crate) fn complete_authority(entry_count: usize) -> Result<AuthoritySnapshot
     Ok(census::complete(count, 7))
 }
 
-pub(crate) fn authority_for(entries: &[EndpointEvidence<'_>]) -> Result<AuthoritySnapshot<'static>, CodecError> {
+pub(crate) fn authority_for(
+    entries: &[EndpointEvidence<'_>],
+) -> Result<AuthoritySnapshot<'static>, CodecError> {
     let mut authority = complete_authority(entries.len())?;
     let mut previous = None;
     let mut scope_index = 0;
@@ -88,12 +94,21 @@ pub(crate) fn authority_for(entries: &[EndpointEvidence<'_>]) -> Result<Authorit
                 _ => return Err(CodecError::Resolution),
             };
             if previous.is_some() {
-                let mut scope = authority.scopes.first().ok_or(CodecError::Resolution)?.clone();
+                let mut scope = authority
+                    .scopes
+                    .first()
+                    .ok_or(CodecError::Resolution)?
+                    .clone();
                 scope.key = key;
-                scope_index = u32::try_from(authority.scopes.len()).map_err(|_| CodecError::Bound)?;
+                scope_index =
+                    u32::try_from(authority.scopes.len()).map_err(|_| CodecError::Bound)?;
                 authority.scopes.push(scope);
             } else {
-                authority.scopes.first_mut().ok_or(CodecError::Resolution)?.key = key;
+                authority
+                    .scopes
+                    .first_mut()
+                    .ok_or(CodecError::Resolution)?
+                    .key = key;
             }
             previous = Some(account);
         }
@@ -126,7 +141,10 @@ pub(crate) fn census_digests(directory: &SectionDirectory) -> Result<[[u8; 32]; 
     ])
 }
 
-pub(crate) fn frame_digest(directory: &SectionDirectory, kind: SectionKind) -> Result<[u8; 32], CodecError> {
+pub(crate) fn frame_digest(
+    directory: &SectionDirectory,
+    kind: SectionKind,
+) -> Result<[u8; 32], CodecError> {
     directory
         .frames()
         .iter()

@@ -21,10 +21,10 @@ use inventory_core::record::{Exclusions, Record, SCALAR_ITEM_NAME};
 use minicbor::{Decoder, Encoder};
 use sha2::{Digest, Sha256};
 
-#[path = "proofs/committed.rs"]
-mod committed;
 #[path = "../../../test_support/census.rs"]
 mod census;
+#[path = "proofs/committed.rs"]
+mod committed;
 #[path = "proofs/mixed_grants.rs"]
 mod mixed_grants;
 
@@ -771,8 +771,7 @@ fn assert_unresolved_without_edges(section: &ReferenceSection<'_>) -> Result<(),
     Ok(())
 }
 
-const WIRE_ONE_CANDIDATE: &[u8] =
-    b"\x81\x84\x6c123456789012\x66global\x67a::b::c\x61y";
+const WIRE_ONE_CANDIDATE: &[u8] = b"\x81\x84\x6c123456789012\x66global\x67a::b::c\x61y";
 const WIRE_AMBIGUOUS_TWO: &[u8] = b"\x82\x84\x6c123456789012\x66global\x67a::b::c\x61y\
     \x84\x6c123456789012\x66global\x67a::b::c\x61z";
 const WIRE_AMBIGUOUS_THREE: &[u8] = b"\x83\x84\x6c123456789012\x66global\x67a::b::c\x61y\
@@ -781,8 +780,7 @@ const WIRE_AMBIGUOUS_THREE: &[u8] = b"\x83\x84\x6c123456789012\x66global\x67a::b
 const WIRE_AMBIGUOUS_DUPLICATE: &[u8] = b"\x82\x84\x6c123456789012\x66global\x67a::b::c\x61y\
     \x84\x6c123456789012\x66global\x67a::b::c\x61y";
 const WIRE_UNRESOLVED: &[u8] = b"\x80";
-const WIRE_AMBIGUOUS_OVER_LIMIT: &[u8] =
-    b"\x98\x41\x84\x6c123456789012\x66global\x67a::b::c\x61y";
+const WIRE_AMBIGUOUS_OVER_LIMIT: &[u8] = b"\x98\x41\x84\x6c123456789012\x66global\x67a::b::c\x61y";
 
 #[kani::proof]
 #[kani::unwind(16)]
@@ -836,11 +834,7 @@ fn assert_wire_resolution_statuses(target: &Reference<'_>) {
 
     let mut unresolved_decoder = Decoder::new(WIRE_UNRESOLVED);
     assert_eq!(
-        super::wire::decode_resolution(
-            &mut unresolved_decoder,
-            target,
-            super::STATUS_UNRESOLVED,
-        ),
+        super::wire::decode_resolution(&mut unresolved_decoder, target, super::STATUS_UNRESOLVED,),
         Ok(Resolution::Unresolved),
     );
     assert_eq!(unresolved_decoder.position(), WIRE_UNRESOLVED.len());

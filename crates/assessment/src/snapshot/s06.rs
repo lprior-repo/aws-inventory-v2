@@ -536,9 +536,9 @@ fn decode_parent_link(
         parent_scope: decoder.u32()?,
         child_scope: decoder.u32()?,
     };
-    decision::parent_link_wire_transition(link, scope_count).ok_or(
-        AuthorityCodecError::Invalid("parent link scope index out of range"),
-    )
+    decision::parent_link_wire_transition(link, scope_count).ok_or(AuthorityCodecError::Invalid(
+        "parent link scope index out of range",
+    ))
 }
 
 fn decode_scope<'a>(decoder: &mut Decoder<'a>) -> Result<AuthorityScope<'a>, AuthorityCodecError> {
@@ -713,7 +713,9 @@ mod resource_identity_cases {
             assert_eq!(slot.as_ref(), Some(&expected));
             assert_eq!(
                 restore_into(&invalid, &mut slot),
-                Err(AuthorityCodecError::Invalid("invalid resource scope evidence"))
+                Err(AuthorityCodecError::Invalid(
+                    "invalid resource scope evidence"
+                ))
             );
             assert_eq!(slot.as_ref(), Some(&expected));
             restore_into(&valid, &mut slot)?;
@@ -849,7 +851,10 @@ mod membership_lifetime_cases {
     -> Result<(), AuthorityCodecError> {
         for archived in [false, true] {
             let mut snapshot = fixture("refresh", archived, true);
-            let row = snapshot.retirement_members.first_mut().ok_or(INVALID_RESOURCE)?;
+            let row = snapshot
+                .retirement_members
+                .first_mut()
+                .ok_or(INVALID_RESOURCE)?;
             row.evidence.completed_sweeps.clear();
             row.evidence.missing_complete = 0;
             row.parent_identity = Some(ParentResourceIdentity {
@@ -867,7 +872,10 @@ mod membership_lifetime_cases {
             } else {
                 "invalid scope evidence"
             };
-            assert_eq!(snapshot.validate(), Err(AuthorityCodecError::Invalid(reason)));
+            assert_eq!(
+                snapshot.validate(),
+                Err(AuthorityCodecError::Invalid(reason))
+            );
         }
         Ok(())
     }
@@ -877,7 +885,10 @@ mod membership_lifetime_cases {
     fn reobservation_before_the_final_archived_drain_cannot_restore_a_live_row()
     -> Result<(), AuthorityCodecError> {
         let mut snapshot = fixture("refresh", true, true);
-        let row = snapshot.retirement_members.first_mut().ok_or(INVALID_RESOURCE)?;
+        let row = snapshot
+            .retirement_members
+            .first_mut()
+            .ok_or(INVALID_RESOURCE)?;
         row.evidence.observed_sweep = "refresh";
         row.last_seen = 7;
         assert_eq!(snapshot.validate(), Err(INVALID_RESOURCE));

@@ -758,5 +758,3 @@ fn sift_down<T>(rows: &mut [IndexedRow<'_, T>], first: usize, end: usize) {
         }
     }
 }
-
-

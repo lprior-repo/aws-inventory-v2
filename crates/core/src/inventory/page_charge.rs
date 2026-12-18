@@ -35,10 +35,14 @@ impl PageChargeError {
             Self::Bounds => "page exceeds storage bounds",
             Self::TagCountOverflow => "tag count overflow",
             Self::DuplicateTags => "page contains duplicate resource tag observations",
-            Self::Continuation => "page continuation token and digest are inconsistent or out of bounds",
+            Self::Continuation => {
+                "page continuation token and digest are inconsistent or out of bounds"
+            }
             Self::Identity => "page contains data outside its leased account and region",
             Self::ChildIdentity => "child work is not in the leased sweep and account",
-            Self::ChildContext => "child work discovery context is invalid or does not match its scope",
+            Self::ChildContext => {
+                "child work discovery context is invalid or does not match its scope"
+            }
             Self::SizeOverflow => "commit batch size overflow",
             Self::PathSizeOverflow => "commit path size overflow",
             Self::PayloadLimit => "commit batch payload or row counts exceed bounds",
@@ -166,7 +170,9 @@ impl<C: ChargeChild> PageCharge<'_, C> {
     pub fn validate_continuation(&self) -> Result<(), PageChargeError> {
         if self.done != self.continuation_digest.is_none()
             || self.done != self.next_token.is_none()
-            || self.next_token.is_some_and(|token| token.len() > MAX_TOKEN_BYTES)
+            || self
+                .next_token
+                .is_some_and(|token| token.len() > MAX_TOKEN_BYTES)
         {
             return Err(PageChargeError::Continuation);
         }
@@ -192,7 +198,9 @@ impl<C: ChargeChild> PageCharge<'_, C> {
     pub fn validate_identity_and_children(&self) -> Result<(), PageChargeError> {
         self.validate_identity()?;
         self.children.iter().try_for_each(|child| {
-            child.work_charge().validate_identity_and_context(&self.lease)
+            child
+                .work_charge()
+                .validate_identity_and_context(&self.lease)
         })
     }
 

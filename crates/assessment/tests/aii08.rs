@@ -1,6 +1,8 @@
 use inventory_assessment::iac::{
     cdk_assembly::{ArtifactError, ArtifactFile, AssemblyError, StackError, declared_stacks},
-    cdk_declarations::{AssemblyCoverage, AssemblyDeclarations, DeclarationError, extract_declarations},
+    cdk_declarations::{
+        AssemblyCoverage, AssemblyDeclarations, DeclarationError, extract_declarations,
+    },
     cloudformation_resources::TemplateError,
 };
 use proptest::prelude::*;
@@ -169,8 +171,18 @@ fn declarations_preserve_per_stack_duplicate_logical_ids() -> Result<(), Box<dyn
         vec![
             ("local", "local/template.json", "Shared", "AWS::S3::Bucket"),
             ("local", "local/template.json", "Local", "AWS::SQS::Queue"),
-            ("shared-a", "shared/template.json", "Shared", "AWS::SNS::Topic"),
-            ("shared-b", "shared/template.json", "Shared", "AWS::SNS::Topic"),
+            (
+                "shared-a",
+                "shared/template.json",
+                "Shared",
+                "AWS::SNS::Topic"
+            ),
+            (
+                "shared-b",
+                "shared/template.json",
+                "Shared",
+                "AWS::SNS::Topic"
+            ),
         ]
     );
     let (local_path, shared_path) = (local_path.as_str(), shared_path.as_str());

@@ -151,7 +151,12 @@ fn resealed_complete_tags_without_timestamp_cannot_replace_reopened_typed_baseli
         assert_eq!(reopened, baseline);
         let header = directory_length(&reopened)?;
         verify_restart(&reopened, header, &digest, observed_at)?;
-        reseal_middle_record(&reopened, header, SectionKind::Tags, &complete_without_timestamp(observed_at)?)?
+        reseal_middle_record(
+            &reopened,
+            header,
+            SectionKind::Tags,
+            &complete_without_timestamp(observed_at)?,
+        )?
     };
 
     let tags = read_section(&replacement, replacement_header, SectionKind::Tags)?;
@@ -172,5 +177,10 @@ fn resealed_complete_tags_without_timestamp_cannot_replace_reopened_typed_baseli
 
     let reopened = fs::read(&destination)?;
     assert_eq!(reopened, baseline);
-    verify_restart(&reopened, directory_length(&reopened)?, &digest, observed_at)
+    verify_restart(
+        &reopened,
+        directory_length(&reopened)?,
+        &digest,
+        observed_at,
+    )
 }

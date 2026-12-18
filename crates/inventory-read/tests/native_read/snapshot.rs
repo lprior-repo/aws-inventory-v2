@@ -84,8 +84,8 @@ async fn native_snapshot_cursor_cannot_be_resurrected_in_another_session() -> Te
 
 #[tokio::test]
 #[ignore = "requires INVENTORY_POSTGRES_URL; run through tooling/with-postgres.sh"]
-async fn native_inflight_detail_cancellation_invalidates_the_transaction_and_reuses_reader(
-) -> TestResult {
+async fn native_inflight_detail_cancellation_invalidates_the_transaction_and_reuses_reader()
+-> TestResult {
     let fixture = support::Fixture::new().await?;
     let reader = reader(&fixture).await?;
     let query = reader.prepare(all())?;
@@ -96,19 +96,18 @@ async fn native_inflight_detail_cancellation_invalidates_the_transaction_and_reu
     sqlx::query("LOCK TABLE inventory.resources IN ACCESS EXCLUSIVE MODE")
         .execute(&mut *blocker)
         .await?;
-    let (result, waiting) = tokio::join!(
-        snapshot.detail(&key, 1_048_576, &cancel),
-        async {
-            let waiting = wait_for_blocked_detail(&fixture.pool).await;
-            cancel.cancel();
-            waiting
-        }
-    );
+    let (result, waiting) = tokio::join!(snapshot.detail(&key, 1_048_576, &cancel), async {
+        let waiting = wait_for_blocked_detail(&fixture.pool).await;
+        cancel.cancel();
+        waiting
+    });
     blocker.rollback().await?;
     waiting?;
     assert!(matches!(result, Err(ReadError::Cancelled)));
     assert!(matches!(
-        snapshot.page(None, page_size(1), &CancellationToken::new()).await,
+        snapshot
+            .page(None, page_size(1), &CancellationToken::new())
+            .await,
         Err(ReadError::Native(
             inventory_read::native::NativeReadError::SnapshotExpired
         ))

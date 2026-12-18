@@ -12,8 +12,8 @@ use proptest::test_runner::TestCaseError;
 #[path = "../../test_support/reference_records.rs"]
 mod reference_records;
 pub(crate) use reference_records::{
-    ACCOUNT, complete_authority, endpoint_evidence, observation_for_endpoint,
-    record_for_term, wildcard_grant, write_directory_header,
+    ACCOUNT, complete_authority, endpoint_evidence, observation_for_endpoint, record_for_term,
+    wildcard_grant, write_directory_header,
 };
 use reference_records::{authority_for, census_digests, committed_file, frame_digest};
 pub(crate) const REGION: &str = "us-east-1";

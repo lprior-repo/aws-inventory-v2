@@ -3,11 +3,7 @@ use inventory_read::{
     Cursor, ExportMode, ExportOptions, ExportProjection, PageBudget, QuerySpec, Reader,
     ReaderOptions, TagSpec,
 };
-use std::{
-    io::Read,
-    process::ExitCode,
-    time::Duration,
-};
+use std::{io::Read, process::ExitCode, time::Duration};
 use tokio_util::sync::CancellationToken;
 
 use crate::cli::{ReadCommand, ReadMode, ReadProjection, ReadSourceArgs};

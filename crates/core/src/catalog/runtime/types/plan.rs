@@ -3,9 +3,10 @@ mod skip_bindings;
 use super::super::RuntimeCatalogError;
 use super::{
     BindingPlan, ContextProjectionPlan, Emission, EndpointClass, EndpointPathMode, ExecutionBranch,
-    IdentityPlan, IdentityTextPlan, ItemPlan, KindClassificationPlan, PagePlan, PayloadHeaderPolicy,
-    PlanPurpose, PlanScope, RequestRouting, ResolvedEndpoint, ResourceEmissions,
-    ResourceProjectionPlan, ReviewProvenance, RowPolicyPlan, RuntimeProtocol, SigningMode, TagPlan,
+    IdentityPlan, IdentityTextPlan, ItemPlan, KindClassificationPlan, PagePlan,
+    PayloadHeaderPolicy, PlanPurpose, PlanScope, RequestRouting, ResolvedEndpoint,
+    ResourceEmissions, ResourceProjectionPlan, ReviewProvenance, RowPolicyPlan, RuntimeProtocol,
+    SigningMode, TagPlan,
 };
 use crate::{
     inventory::{Kind, Region, RegionId},
@@ -117,10 +118,8 @@ fn endpoint_host(url: &str) -> Option<&str> {
 }
 
 fn is_s3_control_endpoint(url: &str) -> bool {
-    endpoint_host(url).is_some_and(|host| {
-        host.starts_with("s3-control.")
-            || host.starts_with("s3-control-fips.")
-    })
+    endpoint_host(url)
+        .is_some_and(|host| host.starts_with("s3-control.") || host.starts_with("s3-control-fips."))
 }
 
 fn is_s3_object_endpoint(url: &str) -> bool {
@@ -190,10 +189,7 @@ mod legacy_endpoint_policy_tests {
 
         let mut s3_control = template("https://s3-control.{region}.example", "s3");
         s3_control.adapt_legacy_policy(&RequestRouting::Regional);
-        assert_eq!(
-            s3_control.path_mode,
-            EndpointPathMode::S3Control
-        );
+        assert_eq!(s3_control.path_mode, EndpointPathMode::S3Control);
 
         let mut other = template("https://ec2.{region}.example", "ec2");
         other.adapt_legacy_policy(&RequestRouting::Regional);
@@ -437,7 +433,6 @@ impl<'a> CallablePlan<'a> {
     pub fn endpoint_signing_name(&self) -> &str {
         &self.parts.endpoint.signing_name
     }
-
 
     pub fn payload_header_policy(&self) -> PayloadHeaderPolicy {
         self.parts.endpoint.payload_header_policy

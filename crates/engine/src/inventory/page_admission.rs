@@ -10,8 +10,8 @@ mod tests {
     type TestResult<T = ()> = Result<T, Box<dyn std::error::Error>>;
 
     fn registry() -> TestResult<SchemaRegistry> {
-        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join("../../catalog/aws-api.catalog");
+        let path =
+            std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../catalog/aws-api.catalog");
         let bytes = std::fs::read(path)?;
         let catalog = CompleteCatalog::from_bytes(&bytes)?;
         Ok(SchemaRegistry::from_complete(&catalog)?)
@@ -74,8 +74,14 @@ mod tests {
 
         let charge = admitted.page().page_charge();
         let foreign_charge = foreign_admitted.page().page_charge();
-        assert_ne!(charge.lease.scope.account(), foreign_charge.lease.scope.account());
-        assert_eq!(charge.lease.scope.operation(), foreign_charge.lease.scope.operation());
+        assert_ne!(
+            charge.lease.scope.account(),
+            foreign_charge.lease.scope.account()
+        );
+        assert_eq!(
+            charge.lease.scope.operation(),
+            foreign_charge.lease.scope.operation()
+        );
         assert_eq!(charge.lease.sweep, foreign_charge.lease.sweep);
         assert_eq!(charge.lease.generation, foreign_charge.lease.generation);
         assert_eq!(charge.lease.token, foreign_charge.lease.token);
@@ -92,7 +98,10 @@ mod tests {
             foreign_charge.lease.bindings,
         )?;
         assert!(matches_encoded_scope(charge.lease.scope, &admitted_scope));
-        assert!(matches_encoded_scope(foreign_charge.lease.scope, &foreign_scope));
+        assert!(matches_encoded_scope(
+            foreign_charge.lease.scope,
+            &foreign_scope
+        ));
         assert!(!matches_encoded_scope(charge.lease.scope, &foreign_scope));
         Ok(())
     }

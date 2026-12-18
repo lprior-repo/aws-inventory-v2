@@ -11,7 +11,10 @@ use std::path::Path;
 fn duplicate_index_and_maximum_baseline_share_a_bounded_workspace() {
     let bytes = 64 * 1024 * 1024;
     let limit = bytes / size_of::<[&str; 4]>();
-    assert_eq!(super::record_index_capacity(1_000_000, bytes), Ok(1_000_000));
+    assert_eq!(
+        super::record_index_capacity(1_000_000, bytes),
+        Ok(1_000_000)
+    );
     assert_eq!(super::record_index_capacity(limit, bytes), Ok(limit));
     assert_eq!(
         super::record_index_capacity(limit + 1, bytes),
@@ -105,7 +108,12 @@ fn stage_names_are_disjoint_from_the_destination_before_rename() -> Result<(), B
                 |file, bytes| {
                     let mut entries = fs::read_dir(directory.path())?;
                     let staged = entries.next().ok_or(io::ErrorKind::NotFound)??;
-                    assert!(staged.file_name().as_encoded_bytes().starts_with(prefix.as_bytes()));
+                    assert!(
+                        staged
+                            .file_name()
+                            .as_encoded_bytes()
+                            .starts_with(prefix.as_bytes())
+                    );
                     assert!(!path.try_exists()?);
                     file.write_all(bytes)
                 },
@@ -359,7 +367,9 @@ fn retargeted_parent_with_same_file_inode_is_not_confirmed() -> Result<(), Box<d
     symlink(&original, &link)?;
     let (next, length) = sealed(b"replacement")?;
     let result = publish_with(
-        &link.join("snapshot"), &next, length,
+        &link.join("snapshot"),
+        &next,
+        length,
         (File::write_all, File::sync_all, |parent| {
             parent.sync_all()?;
             fs::hard_link(original.join("snapshot"), other.join("snapshot"))?;
@@ -367,13 +377,16 @@ fn retargeted_parent_with_same_file_inode_is_not_confirmed() -> Result<(), Box<d
             symlink(&other, &link)
         }),
     );
-    assert!(matches!(result, Err(PublishError::DurabilityUnknown(error)) if error.kind() == io::ErrorKind::Other));
+    assert!(
+        matches!(result, Err(PublishError::DurabilityUnknown(error)) if error.kind() == io::ErrorKind::Other)
+    );
     check_only_snapshot(&original.join("snapshot"), length, b"replacement")
 }
 
 #[cfg(target_os = "linux")]
 #[test]
-fn retargeted_parent_after_move_reports_unknown_without_partial_success() -> Result<(), Box<dyn Error>> {
+fn retargeted_parent_after_move_reports_unknown_without_partial_success()
+-> Result<(), Box<dyn Error>> {
     use std::os::unix::fs::{MetadataExt, symlink};
     let root = tempfile::tempdir()?;
     let original = root.path().join("original");
@@ -398,7 +411,10 @@ fn retargeted_parent_after_move_reports_unknown_without_partial_success() -> Res
             fs::rename(&original_leaf, &moved_leaf)?;
             assert!(!original_leaf.try_exists()?);
             let moved = fs::symlink_metadata(&moved_leaf)?;
-            assert_eq!((moved.dev(), moved.ino()), (published.dev(), published.ino()));
+            assert_eq!(
+                (moved.dev(), moved.ino()),
+                (published.dev(), published.ino())
+            );
             assert_eq!(moved.nlink(), 1);
             fs::remove_file(&link)?;
             symlink(&other, &link)?;
@@ -463,7 +479,8 @@ fn retarget_after_parent_lookup_cannot_hide_a_replaced_leaf() -> Result<(), Box<
 
 #[cfg(target_os = "linux")]
 #[test]
-fn retarget_after_lookup_must_check_the_caller_path_even_if_anchor_is_intact() -> Result<(), Box<dyn Error>> {
+fn retarget_after_lookup_must_check_the_caller_path_even_if_anchor_is_intact()
+-> Result<(), Box<dyn Error>> {
     use std::os::unix::fs::symlink;
     let root = tempfile::tempdir()?;
     let original = root.path().join("original");
@@ -532,7 +549,8 @@ fn same_parent_leaf_substitution_after_directory_sync_is_unknown() -> Result<(),
 
 #[cfg(target_os = "linux")]
 #[test]
-fn same_inode_truncate_after_directory_sync_reports_unknown_and_recovers() -> Result<(), Box<dyn Error>> {
+fn same_inode_truncate_after_directory_sync_reports_unknown_and_recovers()
+-> Result<(), Box<dyn Error>> {
     use std::os::unix::fs::MetadataExt;
     let directory = tempfile::tempdir()?;
     let path = directory.path().join("snapshot");
@@ -563,8 +581,8 @@ fn same_inode_truncate_after_directory_sync_reports_unknown_and_recovers() -> Re
 
 #[cfg(target_os = "linux")]
 #[test]
-fn same_inode_equal_length_rewrite_after_directory_sync_reports_unknown_and_recovers(
-) -> Result<(), Box<dyn Error>> {
+fn same_inode_equal_length_rewrite_after_directory_sync_reports_unknown_and_recovers()
+-> Result<(), Box<dyn Error>> {
     use std::os::unix::fs::{FileExt, MetadataExt};
     let directory = tempfile::tempdir()?;
     let path = directory.path().join("snapshot");
@@ -607,7 +625,7 @@ fn same_inode_equal_length_rewrite_after_directory_sync_reports_unknown_and_reco
 #[cfg(target_os = "linux")]
 #[test]
 fn same_inode_symlink_after_directory_sync_is_unknown() -> Result<(), Box<dyn Error>> {
-    use std::os::unix::fs::{symlink, MetadataExt};
+    use std::os::unix::fs::{MetadataExt, symlink};
     let directory = tempfile::tempdir()?;
     let path = directory.path().join("snapshot");
     let retained = directory.path().join("published");
@@ -622,7 +640,10 @@ fn same_inode_symlink_after_directory_sync_is_unknown() -> Result<(), Box<dyn Er
             fs::rename(&path, &retained)?;
             symlink(&retained, &path)?;
             let current = fs::metadata(&path)?;
-            assert_eq!((published.dev(), published.ino()), (current.dev(), current.ino()));
+            assert_eq!(
+                (published.dev(), published.ino()),
+                (current.dev(), current.ino())
+            );
             Ok(())
         }),
     );
@@ -662,7 +683,10 @@ fn extra_hardlink_after_directory_sync_is_unknown() -> Result<(), Box<dyn Error>
     ));
     let published = fs::metadata(&path)?;
     let linked = fs::metadata(&alias)?;
-    assert_eq!((published.dev(), published.ino()), (linked.dev(), linked.ino()));
+    assert_eq!(
+        (published.dev(), published.ino()),
+        (linked.dev(), linked.ino())
+    );
     assert_eq!(published.nlink(), 2);
     assert_eq!(fs::read(&path)?, next);
     assert_eq!(fs::read(&alias)?, next);
@@ -672,7 +696,8 @@ fn extra_hardlink_after_directory_sync_is_unknown() -> Result<(), Box<dyn Error>
 
 #[cfg(target_os = "linux")]
 #[test]
-fn still_staged_requires_the_original_identity_after_ambiguous_rename() -> Result<(), Box<dyn Error>> {
+fn still_staged_requires_the_original_identity_after_ambiguous_rename() -> Result<(), Box<dyn Error>>
+{
     use std::os::unix::fs::MetadataExt;
     let directory = tempfile::tempdir()?;
 
@@ -723,8 +748,10 @@ fn still_staged_requires_the_original_identity_after_ambiguous_rename() -> Resul
 #[test]
 fn identity_accepts_the_widest_definite_cbor_heads() {
     let mut payload = [0_u8; 68];
-    for (chunk, (tag, value)) in payload.chunks_exact_mut(9)
-        .zip([(0x9b, 3), (0x1b, 1), (0x1b, 2), (0x5b, 32)])
+    for (chunk, (tag, value)) in
+        payload
+            .chunks_exact_mut(9)
+            .zip([(0x9b, 3), (0x1b, 1), (0x1b, 2), (0x5b, 32)])
     {
         chunk[0] = tag;
         chunk[8] = value;

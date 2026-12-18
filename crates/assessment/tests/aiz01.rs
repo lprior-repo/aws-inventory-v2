@@ -73,9 +73,11 @@ fn capture(
 ) -> Result<Capture, Box<dyn Error>> {
     let kinds: BTreeMap<Kind, Presence> = kinds
         .into_iter()
-        .map(|(kind, presence)| -> Result<(Kind, Presence), Box<dyn Error>> {
-            Ok((Kind::parse(kind)?, presence))
-        })
+        .map(
+            |(kind, presence)| -> Result<(Kind, Presence), Box<dyn Error>> {
+                Ok((Kind::parse(kind)?, presence))
+            },
+        )
         .collect::<Result<_, Box<dyn Error>>>()?;
     let mut services = BTreeMap::new();
     for kind in kinds.keys() {

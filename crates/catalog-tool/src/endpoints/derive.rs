@@ -117,12 +117,9 @@ fn supports_sigv4(endpoint: &Endpoint) -> bool {
     else {
         return endpoint.properties.get("authSchemes").is_none();
     };
-    schemes.iter().any(|scheme| {
-        scheme
-            .get("name")
-            .and_then(Value::as_str)
-            == Some("sigv4")
-    })
+    schemes
+        .iter()
+        .any(|scheme| scheme.get("name").and_then(Value::as_str) == Some("sigv4"))
 }
 
 fn failed_outcomes(outcomes: (ProbeOutcome, ProbeOutcome)) -> DerivedEndpoint {

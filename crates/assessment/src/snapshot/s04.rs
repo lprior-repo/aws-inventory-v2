@@ -186,8 +186,10 @@ impl<'a> TagHistory<'a> {
 
     pub(super) fn validated_key(input: &'a [u8]) -> Result<[&'a str; 4], TagCodecError> {
         let key @ [account, region, kind, id] = Self::decode_fields(input)?.resource;
-        if AccountId::is_valid(account) && Region::is_valid(region)
-            && Kind::is_valid(kind) && ResourceId::is_valid(id)
+        if AccountId::is_valid(account)
+            && Region::is_valid(region)
+            && Kind::is_valid(kind)
+            && ResourceId::is_valid(id)
         {
             Ok(key)
         } else {

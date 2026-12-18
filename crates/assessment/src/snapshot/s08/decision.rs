@@ -22,7 +22,10 @@ pub enum Failure<I, E> {
     )]
     DurabilityUnknown(#[cfg_attr(not(any(inventory_verus, flux)), source)] E),
     #[cfg_attr(flux, flux::variant((E) -> Failure<I, E>[3]))]
-    #[cfg_attr(not(any(inventory_verus, flux)), error("snapshot was durably published but unlocking the directory failed"))]
+    #[cfg_attr(
+        not(any(inventory_verus, flux)),
+        error("snapshot was durably published but unlocking the directory failed")
+    )]
     ReleaseFailed(#[cfg_attr(not(any(inventory_verus, flux)), source)] E),
 }
 
@@ -152,8 +155,7 @@ fn read_small_head(bytes: &[u8], offset: usize, major: u8) -> Option<(u8, usize)
     }
     if (width >= 2 && *bytes.get(start)? != 0)
         || (width >= 4
-            && (*bytes.get(start.checked_add(1)?)? != 0
-                || *bytes.get(start.checked_add(2)?)? != 0))
+            && (*bytes.get(start.checked_add(1)?)? != 0 || *bytes.get(start.checked_add(2)?)? != 0))
         || (width == 8
             && (*bytes.get(start.checked_add(3)?)? != 0
                 || *bytes.get(start.checked_add(4)?)? != 0
@@ -218,7 +220,10 @@ pub(crate) fn frame_identity<'file, 'directory>(
         return Err(Extent);
     }
     let frame = frame.ok_or(Missing)?;
-    if frame.kind != 0 || frame.version != 1 || frame.codec != 1 || frame.declared_digest.len() != 32
+    if frame.kind != 0
+        || frame.version != 1
+        || frame.codec != 1
+        || frame.declared_digest.len() != 32
     {
         return Err(Frame);
     }
@@ -286,7 +291,9 @@ fn same_digest(left: &[u8], right: &[u8]) -> bool {
     #[cfg(not(inventory_verus))]
     {
         macro_rules! rust_expr {
-            ($expr:expr) => { $expr };
+            ($expr:expr) => {
+                $expr
+            };
         }
         compare!(rust_expr);
     }
@@ -897,7 +904,9 @@ mod reader_bridge {
     fn fixture() -> Option<(Vec<u8>, usize)> {
         const IDENTITY_OFFSET: usize = 128;
         let mut identity = [0xa5; 37];
-        identity.get_mut(..5)?.copy_from_slice(&[0x83, 1, 1, 0x58, 32]);
+        identity
+            .get_mut(..5)?
+            .copy_from_slice(&[0x83, 1, 1, 0x58, 32]);
         let records = [0x80];
         let records_offset = IDENTITY_OFFSET.checked_add(identity.len())?;
         let file_length = records_offset.checked_add(records.len())?;
@@ -916,7 +925,8 @@ mod reader_bridge {
             frame(SectionKind::Identity, 1, IDENTITY_OFFSET, &identity)?,
             frame(SectionKind::Records, 0, records_offset, &records)?,
         ];
-        let directory = SectionDirectory::build(1, frames, u64::try_from(file_length).ok()?).ok()?;
+        let directory =
+            SectionDirectory::build(1, frames, u64::try_from(file_length).ok()?).ok()?;
         let mut stream = directory.encode().ok()?;
         let directory_length = stream.len();
         if directory_length > IDENTITY_OFFSET {
@@ -938,7 +948,9 @@ mod reader_bridge {
         )
         .ok()?;
         (0..3)
-            .try_fold(plan, |plan, _| advance::<FrameValidationError, u8, _>(plan, Ok(())))
+            .try_fold(plan, |plan, _| {
+                advance::<FrameValidationError, u8, _>(plan, Ok(()))
+            })
             .ok()
     }
 
@@ -946,8 +958,14 @@ mod reader_bridge {
         let file_length = u64::try_from(stream.len()).ok()?;
         let prefix = stream.get_mut(..length)?;
         let directory = SectionDirectory::decode(prefix, file_length).ok()?;
-        let digest = &directory.frames().iter().find(|frame| frame.kind == kind)?.digest;
-        let start = prefix.windows(digest.len()).position(|bytes| bytes == digest.as_slice())?;
+        let digest = &directory
+            .frames()
+            .iter()
+            .find(|frame| frame.kind == kind)?
+            .digest;
+        let start = prefix
+            .windows(digest.len())
+            .position(|bytes| bytes == digest.as_slice())?;
         *prefix.get_mut(start)? ^= 1;
         Some(())
     }
@@ -957,7 +975,9 @@ mod reader_bridge {
     fn renamed_bytes_open_and_both_directory_digests_matter() {
         let good = fixture();
         assert!(good.is_some());
-        let Some((mut bytes, directory_length)) = good else { return };
+        let Some((mut bytes, directory_length)) = good else {
+            return;
+        };
         let plan = renamed(&bytes, directory_length);
         assert!(plan.is_some());
         let Some(plan) = plan else { return };
@@ -992,7 +1012,13 @@ mod reader_bridge {
             super::super::validate_snapshot(&bytes, directory_length),
             Err(FrameValidationError::DigestMismatch),
         );
-        kani::cover!(damaged == SectionKind::Identity && rejected, "changed Identity digest");
-        kani::cover!(damaged == SectionKind::Records && rejected, "changed peer digest");
+        kani::cover!(
+            damaged == SectionKind::Identity && rejected,
+            "changed Identity digest"
+        );
+        kani::cover!(
+            damaged == SectionKind::Records && rejected,
+            "changed peer digest"
+        );
     }
 }

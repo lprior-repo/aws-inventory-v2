@@ -169,7 +169,9 @@ impl Bucket {
             state.spacing = if policy.throttle_spacing.is_some() {
                 Duration::ZERO
             } else {
-                state.spacing.saturating_sub(state.spacing / 16)
+                state
+                    .spacing
+                    .saturating_sub(state.spacing.checked_div(16).unwrap_or_default())
             };
         }
         if !hint {

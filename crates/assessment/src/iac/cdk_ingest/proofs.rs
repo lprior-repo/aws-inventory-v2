@@ -25,7 +25,9 @@ fn absent_invalid_and_partial_inputs_are_not_published() {
         0 => assert!(matches!(&result, Ok(None))),
         1 | 2 => assert!(matches!(
             &result,
-            Err(CdkIngestError::Assembly(crate::iac::cdk_assembly::AssemblyError::MalformedManifest))
+            Err(CdkIngestError::Assembly(
+                crate::iac::cdk_assembly::AssemblyError::MalformedManifest
+            ))
         )),
         _ => assert!(matches!(
             &result,
@@ -80,7 +82,9 @@ fn missing_template_fails_closed_after_a_valid_assembly() {
         files: &[supplied],
     };
     let accepted = ingest_cdk_assembly(Some(valid));
-    assert!(matches!(accepted, Ok(Some(report)) if report.coverage() == AssemblyCoverage::Complete));
+    assert!(
+        matches!(accepted, Ok(Some(report)) if report.coverage() == AssemblyCoverage::Complete)
+    );
 
     let missing = CdkAssemblyEvidence {
         manifest: br#"{"artifacts":{"Stack":{"type":"aws:cloudformation:stack","properties":{"templateFile":"template.json"}}}}"#,

@@ -2,8 +2,8 @@
 //! page effects separately. Limits bound logical payload, not allocator RSS.
 use super::work::{keep_interval, kept_until_from, transitions::encode_scope};
 use super::{MAX_TOKEN_BYTES, PageCommit, StoreError, SweepId, SweepSummary, WorkLease, WorkSpec};
-use inventory_core::inventory::{AccountId, ScopeOutcome};
 use inventory_core::inventory::sweep_cursor::SweepCursorMarker;
+use inventory_core::inventory::{AccountId, ScopeOutcome};
 use md5::{Digest, Md5};
 use std::{
     collections::{BTreeMap, BTreeSet},
