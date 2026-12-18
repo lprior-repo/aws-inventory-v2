@@ -2092,3 +2092,6 @@ assessment_aib03/AssessmentAib03.s3express-accesspoint-adverse.expect-violation.
 assessment_aib03/AssessmentAib03.s3express-accesspoint-positive.expect-violation.cfg	12	Invariant NotReachedS3ExpressPositive is violated.
 assessment_aib04/AssessmentAib04.resource-identity-recovery.expect-violation.cfg	12	Invariant NotReachedSingleResourceIdentityRecovery is violated.
 assessment_aib04/AssessmentAib04.resource-identity-rejection.expect-violation.cfg	12	Invariant NotReachedSingleResourceIdentityRejection is violated.
+assessment_aiv19/AssessmentAiv19.edge.expect-violation.cfg	12	Invariant NotReachedEdge is violated.
+assessment_aiv19/AssessmentAiv19.failure.expect-violation.cfg	12	Invariant NotReachedFailure is violated.
+assessment_aiv19/AssessmentAiv19.happy.expect-violation.cfg	12	Invariant NotReachedHappy is violated.

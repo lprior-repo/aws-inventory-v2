@@ -76,6 +76,7 @@ pub mod maps {
     pub mod path_report;
     pub mod layout;
     pub mod scene;
+    pub mod svg;
 }
 pub mod ops {
     pub mod calendar;
