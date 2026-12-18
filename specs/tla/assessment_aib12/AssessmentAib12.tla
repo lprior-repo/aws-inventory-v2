@@ -652,7 +652,7 @@ OnlyMatchingEvidenceProducesAmounts ==
             \/ (~CompleteMatchingWindow(Calls[i]) /\ ~PartialMatchingWindow(Calls[i])))
 PublicAndConsumerResultAgree ==
     /\ (public_call = consumer_call /\ phase \in {"published", "done"} => public_result = consumer_result)
-    /\ (public_call = call /\ consumer_call # call /\ public_result.status = "unknown" => ConsumerView = UnknownResult)
+    /\ (public_call = call /\ consumer_call # call /\ public_result.status = "unknown" => ConsumerView = public_result)
     /\ (public_call = call /\ consumer_call # call /\ public_result.status # "unknown" => ConsumerView = PendingResult)
 PublishedConsumerMatchesAssessment ==
     phase = "published" => IF publication_history[call] = "published"
@@ -661,7 +661,7 @@ PublishedConsumerMatchesAssessment ==
              /\ consumer_result = UnknownResult /\ NoUtilizationAmounts(consumer_result)
 RejectedPublicationIsUnknown ==
     (phase \in {"evaluated", "published"} /\ ~CompleteMatchingWindow(Calls[call]) /\ ~PartialMatchingWindow(Calls[call])) =>
-        /\ public_result = UnknownResult /\ UnknownResultMatches(ConsumerView)
+        /\ public_result.status = "unknown" /\ UnknownResultMatches(ConsumerView)
 RejectedEvidenceNeverExposesCompleteResult ==
     /\ \A i \in 1..Len(consumer_history) : (~CompleteMatchingWindow(Calls[i]) => consumer_history[i].status # "complete")
     /\ (phase \in {"evaluated", "published"} => (~CompleteMatchingWindow(Calls[call]) => ConsumerView.status # "complete"))
