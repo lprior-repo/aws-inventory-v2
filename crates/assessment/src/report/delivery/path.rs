@@ -1,6 +1,10 @@
 use super::bounds::{BoundsError, OutputLimits, PreparedReport, plan_delivery, prepare_view_summary};
 pub mod decision;
+#[cfg(target_os = "linux")]
+mod publication_decision;
 use super::path::decision::{PathDecision, classify_path_facts};
+#[cfg(target_os = "linux")]
+use publication_decision::{PublicationDecision, classify_publication};
 use crate::evidence::view::AssessmentView;
 use std::fs::{self, File};
 use std::io::{self, Write};
@@ -487,6 +491,7 @@ fn publish_handle_relative(
         &staged.name,
         target,
         staged.identity,
+        staged.byte_len,
     );
     match publication {
         Ok(()) => Ok(staged.identity),
@@ -507,11 +512,12 @@ fn publish_handle_relative(
 struct StagedFile {
     name: String,
     identity: FileIdentity,
+    byte_len: usize,
 }
 
 #[cfg(target_os = "linux")]
 fn create_staged_file(parent: &File, bytes: &[u8]) -> Result<StagedFile, DeliveryError> {
-    use rustix::fs::{Mode, OFlags, openat, unlinkat};
+    use rustix::fs::{Mode, OFlags, openat};
 
     let nonce = NEXT_TEMPORARY_ID
         .try_update(Ordering::Relaxed, Ordering::Relaxed, |current| current.checked_add(1))
@@ -522,28 +528,95 @@ fn create_staged_file(parent: &File, bytes: &[u8]) -> Result<StagedFile, Deliver
         Ok(file) => File::from(file),
         Err(error) => return Err(DeliveryError::Io(error.into())),
     };
-    let result = write_staged_bytes(&mut staged, bytes);
-    if let Err(error) = result {
-        return match unlinkat(parent, staged_name.as_str(), rustix::fs::AtFlags::empty()) {
-            Ok(()) => Err(DeliveryError::Io(error)),
-            Err(cleanup) => Err(DeliveryError::Io(io::Error::other(format!(
-                "{error}; report staging cleanup failed: {cleanup}"
-            )))),
-        };
+    classify_staged_write(
+        parent,
+        staged_name.as_str(),
+        bytes.len(),
+        write_staged_bytes(&mut staged, bytes),
+    )?;
+    let staged_byte_len = match staged.metadata() {
+        Ok(metadata) => match usize::try_from(metadata.len()) {
+            Ok(length) => length,
+            Err(error) => {
+                return Err(cleanup_staged_file(
+                    parent,
+                    staged_name.as_str(),
+                    DeliveryError::Io(io::Error::other(error.to_string())),
+                ));
+            }
+        },
+        Err(error) => {
+            return Err(cleanup_staged_file(
+                parent,
+                staged_name.as_str(),
+                DeliveryError::Io(error),
+            ));
+        }
+    };
+    let stage_decision = classify_publication(
+        true,
+        staged_byte_len,
+        bytes.len(),
+        false,
+        false,
+        false,
+    );
+    if stage_decision != PublicationDecision::ReadyForReplacement {
+        return Err(cleanup_staged_file(
+            parent,
+            staged_name.as_str(),
+            DeliveryError::Io(io::Error::other(
+                "staged report byte count does not match requested output",
+            )),
+        ));
     }
     let identity = match file_identity(&staged) {
         Ok(identity) => identity,
         Err(error) => {
-            let cleanup = unlinkat(parent, staged_name.as_str(), rustix::fs::AtFlags::empty());
-            return match cleanup {
-                Ok(()) => Err(error),
-                Err(cleanup_error) => Err(DeliveryError::Io(io::Error::other(format!(
-                    "{error}; report staging cleanup failed: {cleanup_error}"
-                )))),
-            };
+            return Err(cleanup_staged_file(parent, staged_name.as_str(), error));
         }
     };
-    Ok(StagedFile { name: staged_name, identity })
+    Ok(StagedFile { name: staged_name, identity, byte_len: staged_byte_len })
+}
+
+#[cfg(target_os = "linux")]
+fn classify_staged_write(
+    parent: &File,
+    staged_name: &str,
+    expected_bytes: usize,
+    result: io::Result<()>,
+) -> Result<usize, DeliveryError> {
+    let complete = result.is_ok();
+    let staged_bytes = if complete { expected_bytes } else { 0 };
+    let decision = classify_publication(complete, staged_bytes, expected_bytes, false, false, false);
+    match (decision, result) {
+        (PublicationDecision::ReadyForReplacement, Ok(())) => Ok(staged_bytes),
+        (PublicationDecision::StagingFailed, Err(error)) => Err(cleanup_staged_file(
+            parent,
+            staged_name,
+            DeliveryError::Io(error),
+        )),
+        (PublicationDecision::StagingFailed, Ok(())) => Err(cleanup_staged_file(
+            parent,
+            staged_name,
+            DeliveryError::Io(io::Error::other(
+                "report staging byte count does not match requested output",
+            )),
+        )),
+        _ => Err(DeliveryError::Io(io::Error::other(
+            "report staging outcome could not be classified",
+        ))),
+    }
+}
+
+#[cfg(target_os = "linux")]
+fn cleanup_staged_file(parent: &File, staged_name: &str, error: DeliveryError) -> DeliveryError {
+    match rustix::fs::unlinkat(parent, staged_name, rustix::fs::AtFlags::empty()) {
+        Ok(()) | Err(rustix::io::Errno::NOENT) => error,
+        Err(cleanup_error) => DeliveryError::Io(io::Error::other(format!(
+            "{error}; report staging cleanup failed: {cleanup_error}"
+        ))),
+    }
 }
 
 #[cfg(target_os = "linux")]
@@ -570,57 +643,125 @@ fn publish_staged_file(
     staged: &str,
     target: &str,
     staged_identity: FileIdentity,
+    staged_byte_len: usize,
 ) -> Result<(), DeliveryError> {
-    use rustix::fs::renameat;
+    ensure_replaceable_target(parent, target)?;
+    ensure_approved_parent_current(parent_path, parent)?;
+    let ready = classify_publication(true, staged_byte_len, staged_byte_len, false, false, false);
+    if ready != PublicationDecision::ReadyForReplacement {
+        return Err(DeliveryError::Io(io::Error::other(
+            "report publication was not ready for replacement",
+        )));
+    }
+    classify_replacement(
+        staged_byte_len,
+        replace_staged_file(parent, staged, target),
+    )?;
+    let confirmation = confirm_published_file(parent_path, parent, target, staged_identity);
+    classify_confirmation(staged_byte_len, confirmation)
+}
 
+#[cfg(target_os = "linux")]
+fn ensure_replaceable_target(parent: &File, target: &str) -> Result<(), DeliveryError> {
     match rustix::fs::statat(parent, target, rustix::fs::AtFlags::SYMLINK_NOFOLLOW) {
         Ok(stat)
             if rustix::fs::FileType::from_raw_mode(stat.st_mode)
                 != rustix::fs::FileType::RegularFile =>
         {
-            return Err(DeliveryError::Path(PathError::NonFileTarget));
+            Err(DeliveryError::Path(PathError::NonFileTarget))
         }
-        Err(rustix::io::Errno::NOENT) => {}
-        Ok(_) => {}
-        Err(error) => return Err(DeliveryError::Io(error.into())),
+        Err(rustix::io::Errno::NOENT) | Ok(_) => Ok(()),
+        Err(error) => Err(DeliveryError::Io(error.into())),
     }
-    ensure_approved_parent_current(parent_path, parent)?;
-    #[cfg(all(test, target_os = "linux"))]
+}
+
+#[cfg(all(test, target_os = "linux"))]
+fn replace_staged_file(parent: &File, staged: &str, target: &str) -> Result<(), DeliveryError> {
     if test_faults::take_rename_failure() {
         return Err(DeliveryError::Io(io::Error::other("injected report rename failure")));
     }
-    renameat(parent, staged, parent, target)
-        .map_err(|error| DeliveryError::Io(error.into()))?;
+    rustix::fs::renameat(parent, staged, parent, target)
+        .map_err(|error| DeliveryError::Io(error.into()))
+}
+
+#[cfg(all(target_os = "linux", not(test)))]
+fn replace_staged_file(parent: &File, staged: &str, target: &str) -> Result<(), DeliveryError> {
+    rustix::fs::renameat(parent, staged, parent, target)
+        .map_err(|error| DeliveryError::Io(error.into()))
+}
+
+#[cfg(target_os = "linux")]
+fn classify_replacement(
+    staged_byte_len: usize,
+    replacement: Result<(), DeliveryError>,
+) -> Result<(), DeliveryError> {
+    let decision = classify_publication(
+        true,
+        staged_byte_len,
+        staged_byte_len,
+        true,
+        replacement.is_ok(),
+        false,
+    );
+    match (decision, replacement) {
+        (PublicationDecision::ReplacementFailed, Err(error)) => Err(error),
+        (PublicationDecision::Indeterminate, Ok(())) => Ok(()),
+        _ => Err(DeliveryError::Io(io::Error::other(
+            "report replacement outcome could not be classified",
+        ))),
+    }
+}
+
+#[cfg(target_os = "linux")]
+fn classify_confirmation(
+    staged_byte_len: usize,
+    confirmation: io::Result<()>,
+) -> Result<(), DeliveryError> {
+    let decision = classify_publication(
+        true,
+        staged_byte_len,
+        staged_byte_len,
+        true,
+        true,
+        confirmation.is_ok(),
+    );
+    match (decision, confirmation) {
+        (PublicationDecision::Published, Ok(())) => Ok(()),
+        (PublicationDecision::Indeterminate, Err(error)) => {
+            Err(DeliveryError::PublicationIndeterminate(error))
+        }
+        _ => Err(DeliveryError::Io(io::Error::other(
+            "published report outcome could not be classified",
+        ))),
+    }
+}
+
+#[cfg(target_os = "linux")]
+fn confirm_published_file(
+    parent_path: &Path,
+    parent: &File,
+    target: &str,
+    staged_identity: FileIdentity,
+) -> io::Result<()> {
     #[cfg(all(test, target_os = "linux"))]
-    test_faults::run_parent_replacement_after_rename()
-        .map_err(DeliveryError::PublicationIndeterminate)?;
+    test_faults::run_parent_replacement_after_rename()?;
     ensure_approved_parent_current(parent_path, parent).map_err(|_| {
-        DeliveryError::PublicationIndeterminate(io::Error::other(
-            "approved report parent path changed after publication",
-        ))
+        io::Error::other("approved report parent path changed after publication")
     })?;
     #[cfg(all(test, target_os = "linux"))]
     if test_faults::take_directory_sync_failure() {
-        return Err(DeliveryError::PublicationIndeterminate(io::Error::other(
-            "injected report directory synchronization failure",
-        )));
+        return Err(io::Error::other("injected report directory synchronization failure"));
     }
-    parent
-        .sync_all()
-        .map_err(DeliveryError::PublicationIndeterminate)?;
+    parent.sync_all()?;
     ensure_approved_parent_current(parent_path, parent).map_err(|_| {
-        DeliveryError::PublicationIndeterminate(io::Error::other(
-            "approved report parent path changed after publication",
-        ))
+        io::Error::other("approved report parent path changed after publication")
     })?;
-    if target_identity(parent, target).map_err(|_| {
-        DeliveryError::PublicationIndeterminate(io::Error::other(
-            "published report target could not be confirmed",
-        ))
-    })? != staged_identity {
-        return Err(DeliveryError::PublicationIndeterminate(io::Error::other(
+    let identity = target_identity(parent, target)
+        .map_err(|_| io::Error::other("published report target could not be confirmed"))?;
+    if identity != staged_identity {
+        return Err(io::Error::other(
             "published report target no longer has the staged file identity",
-        )));
+        ));
     }
     Ok(())
 }

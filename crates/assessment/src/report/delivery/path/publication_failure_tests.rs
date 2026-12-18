@@ -1,12 +1,14 @@
 #[cfg(all(test, target_os = "linux"))]
 use super::{
-    DeliveryError, PublishedReport, test_faults::PublicationFailure,
-    test_faults::with_publication_failure, write_view_summary,
+    DeliveryError, PublishedReport, publish_report, publication_decision::{
+        PublicationDecision, classify_publication,
+    }, test_faults::PublicationFailure, test_faults::with_publication_failure,
+    write_view_summary,
 };
 #[cfg(all(test, target_os = "linux"))]
 use crate::evidence::view::ViewBuilder;
 #[cfg(all(test, target_os = "linux"))]
-use crate::report::delivery::bounds::OutputLimits;
+use crate::report::delivery::bounds::{BoundedReport, OutputLimits, PreparedReport};
 #[cfg(all(test, target_os = "linux"))]
 use std::fs;
 #[cfg(all(test, target_os = "linux"))]
@@ -18,6 +20,35 @@ use std::path::Path;
 const PREVIOUS: &[u8] = b"previous complete report";
 #[cfg(all(test, target_os = "linux"))]
 const EXPECTED: &[u8] = b"Assessment summary\nSections: 0\nStatus: unknown (no sections reported)\n";
+
+#[cfg(all(test, target_os = "linux"))]
+#[test]
+fn publication_classifier_preserves_zero_bytes_and_distinguishes_uncertainty() {
+    assert_eq!(
+        classify_publication(false, 0, 0, false, false, false),
+        PublicationDecision::StagingFailed,
+    );
+    assert_eq!(
+        classify_publication(true, 0, 0, false, false, false),
+        PublicationDecision::ReadyForReplacement,
+    );
+    assert_eq!(
+        classify_publication(true, 3, 2, false, false, false),
+        PublicationDecision::StagingFailed,
+    );
+    assert_eq!(
+        classify_publication(true, 3, 3, true, false, false),
+        PublicationDecision::ReplacementFailed,
+    );
+    assert_eq!(
+        classify_publication(true, 3, 3, true, true, false),
+        PublicationDecision::Indeterminate,
+    );
+    assert_eq!(
+        classify_publication(true, 3, 3, true, true, true),
+        PublicationDecision::Published,
+    );
+}
 
 #[cfg(all(test, target_os = "linux"))]
 fn has_no_temporary(directory: &Path) -> io::Result<bool> {
@@ -38,6 +69,20 @@ fn receipt_bytes(receipt: &PublishedReport) -> Result<Vec<u8>, DeliveryError> {
     let mut bytes = Vec::new();
     file.read_to_end(&mut bytes).map_err(DeliveryError::Io)?;
     Ok(bytes)
+}
+
+#[cfg(all(test, target_os = "linux"))]
+fn empty_report() -> io::Result<PreparedReport> {
+    let mut output = BoundedReport::new(OutputLimits::new(0, 1));
+    output
+        .reserve_file()
+        .map_err(|error| io::Error::other(error.to_string()))?;
+    output
+        .finish_file()
+        .map_err(|error| io::Error::other(error.to_string()))?;
+    output
+        .finish()
+        .map_err(|error| io::Error::other(error.to_string()))
 }
 
 #[cfg(all(test, target_os = "linux"))]
@@ -84,6 +129,32 @@ fn partial_write_failure_keeps_prior_cleans_staging_and_recovers() -> io::Result
 #[test]
 fn rename_failure_keeps_prior_cleans_staging_and_recovers() -> io::Result<()> {
     assert_failure_preserves_prior_and_recovers(PublicationFailure::Rename)
+}
+
+#[cfg(all(test, target_os = "linux"))]
+#[test]
+fn zero_byte_publication_recovers_after_pre_rename_failure() -> io::Result<()> {
+    let directory = tempfile::tempdir()?;
+    let destination = directory.path().join("summary.json");
+    fs::write(&destination, PREVIOUS)?;
+    let limits = OutputLimits::new(0, 1);
+    let failed_report = empty_report()?;
+    let failed = with_publication_failure(PublicationFailure::Rename, || {
+        publish_report(directory.path(), "summary.json", failed_report, limits)
+    });
+    assert!(matches!(failed, Err(DeliveryError::Io(_))));
+    assert_eq!(fs::read(&destination)?, PREVIOUS);
+    assert!(has_no_temporary(directory.path())?);
+
+    let recovered = publish_report(directory.path(), "summary.json", empty_report()?, limits)
+        .map_err(|error| io::Error::other(error.to_string()))?;
+    assert!(fs::read(&destination)?.is_empty());
+    assert_eq!(recovered.byte_len(), 0);
+    assert!(receipt_bytes(&recovered)
+        .map_err(|error| io::Error::other(error.to_string()))?
+        .is_empty());
+    assert!(has_no_temporary(directory.path())?);
+    Ok(())
 }
 
 #[cfg(all(test, target_os = "linux"))]
