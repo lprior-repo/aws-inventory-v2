@@ -284,10 +284,6 @@ ReachedEdge ==
     /\ history[1][RegionEast].interval = CoveredInterval
     /\ history[1][RegionWest].interval = CoveredInterval
 
-NotReachedHappy == ~ReachedHappy
-NotReachedFailure == ~ReachedFailure
-NotReachedEdge == ~ReachedEdge
-NotReachedFailedEmpty == ~ReachedFailedEmpty
 ReachedNonListingUnknown ==
     Scenario = "non-listing" /\ stage = "done" /\ run = 1
     /\ OperationFor = NonListingOperation
