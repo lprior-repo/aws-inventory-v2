@@ -78,7 +78,6 @@ DedicatedEnvelope ==
      fault |-> EvidenceFault]
 
 ASSUME DedicatedTags # {}
-ASSUME FailedTags # {}
 ASSUME DedicatedTags \subseteq {"dedicated", "listing"}
 ASSUME FailedTags \subseteq {"team-retained", "failed-only-retained"}
 ASSUME TagResourceMismatch \in BOOLEAN
@@ -592,10 +591,8 @@ DenialPreservesFailure ==
     (outcome = "failed" /\ tagDecision = "denied") =>
         /\ failureSignal = selected
         /\ failureSignal.coverage \in {"failed", "unobserved", "partial"}
-        /\ failureSignal.tags # {}
         /\ (failureSignal.coverage \in {"failed", "unobserved"} =>
-             /\ failureSignal.tags = IF failureSignal.source = "dedicated" THEN FailedTags ELSE {"listing"}
-             /\ (failureSignal.source = "dedicated" => FailedTags # {}))
+             /\ failureSignal.tags = IF failureSignal.source = "dedicated" THEN FailedTags ELSE {"listing"})
         /\ failureSignal.resource = ResourceIdentity
         /\ returned = failureSignal
         /\ returned.tags = failureSignal.tags
@@ -607,10 +604,8 @@ FailureSignalSurvivesRecovery ==
     /\ (failureSignal = NoFailureSignal
         \/ (failureSignal # NoFailureSignal
             /\ failureSignal.coverage \in {"failed", "unobserved", "partial"}
-            /\ failureSignal.tags # {}
             /\ (failureSignal.coverage \in {"failed", "unobserved"} =>
-                 /\ failureSignal.tags = IF failureSignal.source = "dedicated" THEN FailedTags ELSE {"listing"}
-                 /\ (failureSignal.source = "dedicated" => FailedTags # {}))
+                 /\ failureSignal.tags = IF failureSignal.source = "dedicated" THEN FailedTags ELSE {"listing"})
             /\ failureSignal.resource = ResourceIdentity
             /\ (step = 5 /\ tagDecision = "denied" =>
                  /\ returned = failureSignal
@@ -772,7 +767,6 @@ FailureWitness ==
     /\ ~published
     /\ outcome = "failed"
     /\ detail.coverage \in {"failed", "unobserved", "partial"}
-    /\ detail.tags # {}
     /\ tagDecision = "denied"
     /\ failureSignal = selected
     /\ returned = failureSignal
@@ -791,13 +785,30 @@ FreshFailureWitness ==
 FailureRetentionWitness == FreshFailureWitness
 
 FailureTagsRetained ==
-    /\ FailedTags # {}
     /\ (failureSignal = FailedDedicated => failureSignal.tags = FailedTags)
     /\ (returned = FailedDedicated => returned.tags = FailedTags)
     /\ (step = 5 /\ selected = FailedDedicated =>
          /\ failureSignal = FailedDedicated
          /\ returned = FailedDedicated
          /\ returned.tags = FailedTags)
+
+EmptyFailedTagsWitness ==
+    /\ step = 5
+    /\ outcome = "failed"
+    /\ tagDecision = "denied"
+    /\ FailureCoverage = "failed"
+    /\ FailedTags = {}
+    /\ selected = FailedDedicated
+    /\ failureSignal = FailedDedicated
+    /\ failureSignal.coverage = "failed"
+    /\ failureSignal.tags = FailedTags
+    /\ returned = FailedDedicated
+    /\ returned.coverage = "failed"
+    /\ returned.tags = FailedTags
+    /\ ~published
+    /\ stored = Dedicated
+    /\ durableSnapshot = stored
+    /\ durableEnvelope = storedEnvelope
 
 PartialWithoutPriorWitness ==
     /\ step = 5
@@ -863,6 +874,7 @@ NotReachedStale == ~(step = 9 /\ ~detailsOmitted /\ published /\ stored = Listin
 NotReachedOmittedPartial == ~(step = 9 /\ detailsOmitted /\ outcome = "failed" /\ selected.coverage = "partial")
 NotReachedPartialWithoutPrior == ~PartialWithoutPriorWitness
 NotReachedOmissionWitness == ~OmissionWitness
+NotReachedEmptyFailedTags == ~EmptyFailedTagsWitness
 
 Safety ==
     /\ TypeOK

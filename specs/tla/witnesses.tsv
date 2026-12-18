@@ -1887,6 +1887,7 @@ assessment_ais17/AssessmentAis17.edge.expect-violation.cfg	12	Invariant NotReach
 assessment_ais17/AssessmentAis17.authority-rejected.expect-violation.cfg	12	Invariant NotReachedAuthority is violated.
 assessment_ais17/AssessmentAis17.edge-rejected.expect-violation.cfg	12	Invariant NotReachedEdge is violated.
 assessment_ais17/AssessmentAis17.edge.expect-violation.cfg	12	Invariant NotReachedEdgeOutcome is violated.
+assessment_ais17/AssessmentAis17.empty-failed-tags.expect-violation.cfg	12	Invariant NotReachedEmptyFailedTags is violated.
 assessment_ais17/AssessmentAis17.envelope-rejected.expect-violation.cfg	12	Invariant NotReachedForeignResource is violated.
 assessment_ais17/AssessmentAis17.equal-tags.expect-violation.cfg	12	Invariant NotReachedEqualTags is violated.
 assessment_ais17/AssessmentAis17.failure-direct.expect-violation.cfg	12	Invariant NotReachedFailure is violated.
