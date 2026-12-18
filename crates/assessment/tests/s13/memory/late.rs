@@ -461,12 +461,17 @@ async fn collect_late(store: &impl InventoryStore, seeds: &LateSeeds) -> TestRes
         .seed_works(std::slice::from_ref(seeds.retry()))
         .await?;
 
-    let [root, child, late]: [WorkLease; 3] = store
-        .claim_batch(sweep, 1_200, 5_000, 4)
-        .await?
-        .try_into()
-        .map_err(|_| "expected the root successor, page child, and one late root")?;
-    let [first_late, _] = &seeds.after_page;
+    let mut claims = store.claim_batch(sweep, 1_200, 5_000, 4).await?;
+    let first_late = seeds
+        .after_page
+        .iter()
+        .find(|seed| seed.scope() != seeds.child.scope())
+        .ok_or("missing distinct late scope")?;
+    assert_eq!(claims.len(), 3);
+    let root = take_lease(&mut claims, seeds.root.scope())?;
+    let child = take_lease(&mut claims, seeds.child.scope())?;
+    let late = take_lease(&mut claims, first_late.scope())?;
+    assert!(claims.is_empty());
     assert_lease(&root, &seeds.root, 2, Some(NEXT));
     assert_lease(&child, &seeds.child, 1, Some(FIRST_TOKEN));
     assert_lease(&late, first_late, 1, Some(FIRST_TOKEN));
@@ -515,6 +520,14 @@ async fn collect_excluded(store: &impl InventoryStore, seeds: &ExcludedSeeds) ->
     assert!(store.claim(sweep, 1_000, 5_000).await?.is_none());
     assert_eq!(store.sweep_summary(sweep).await?, SweepSummary::default());
     Ok(())
+}
+
+fn take_lease(leases: &mut Vec<WorkLease>, scope: &ScopeKey) -> TestResult<WorkLease> {
+    let index = leases
+        .iter()
+        .position(|lease| lease.scope() == scope)
+        .ok_or("expected scope was not claimed")?;
+    Ok(leases.swap_remove(index))
 }
 
 fn assert_lease(lease: &WorkLease, seed: &WorkSpec, generation: i64, cursor: Option<&[u8]>) {

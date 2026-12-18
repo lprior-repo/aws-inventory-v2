@@ -33,6 +33,7 @@ mod unobserved;
 mod validation;
 mod work;
 pub use work::persisted_scope as decode_scope_key;
+pub use work::ownership_scope_bytes;
 #[cfg(test)]
 mod scope_key_tests;
 use inventory_core::catalog::runtime::RuntimeCatalog;

@@ -37,11 +37,19 @@ fn initial_token_is_bounded_and_fences_the_first_page_after_restore() -> TestRes
     let max = vec![8; MAX_TOKEN_BYTES];
     queue.seed_with_token(identity(SCOPE)?, Some(max.clone()))?;
     let original_bytes = queue.logical_bytes();
+    let original_digest = queue.checkpoint_digest();
+    queue.seed_with_token(identity(SCOPE)?, Some(Vec::new()))?;
+    assert_eq!(queue.logical_bytes(), original_bytes);
+    assert_eq!(queue.checkpoint_digest(), original_digest);
+    assert_eq!(state(&queue, SCOPE)?.token(), Some(max.as_slice()));
+    assert_eq!(state(&queue, SCOPE)?.bindings(), BINDINGS);
+    assert_eq!(state(&queue, SCOPE)?.context(), CONTEXT);
     queue.seed_with_token(
         ScopeIdentity::new(SCOPE.to_vec(), b"new".to_vec(), b"other".to_vec())?,
         Some(Vec::new()),
     )?;
     assert_eq!(queue.logical_bytes(), original_bytes);
+    assert_eq!(queue.checkpoint_digest(), original_digest);
     assert_eq!(state(&queue, SCOPE)?.token(), Some(max.as_slice()));
     assert_eq!(state(&queue, SCOPE)?.bindings(), BINDINGS);
     assert_eq!(state(&queue, SCOPE)?.context(), CONTEXT);
@@ -50,6 +58,8 @@ fn initial_token_is_bounded_and_fences_the_first_page_after_restore() -> TestRes
     let seeded = state(&queue, SCOPE)?;
     assert_eq!(seeded.generation(), 0);
     assert_eq!(seeded.token(), Some(max.as_slice()));
+    assert_eq!(seeded.bindings(), BINDINGS);
+    assert_eq!(seeded.context(), CONTEXT);
     assert!(claimable(seeded, 0));
     assert_eq!(queue.history_len(), 0);
     assert_eq!(
