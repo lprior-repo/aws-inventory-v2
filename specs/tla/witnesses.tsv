@@ -1328,3 +1328,9 @@ assessment_aiview/AssessmentAiview.mixed-recovery.expect-violation.cfg	12	Invari
 assessment_aiview/AssessmentAiview.mixed-rejected.expect-violation.cfg	12	Invariant NotReachedMixedRejected is violated.
 assessment_aiview/AssessmentAiview.recovery.expect-violation.cfg	12	Invariant NotReachedRecovery is violated.
 assessment_aiview/AssessmentAiview.scope-channel.expect-violation.cfg	12	Invariant NotReachedScopeChannelUnavailable is violated.
+assessment_air18/AssessmentAir18.all-masks.expect-violation.cfg	12	Invariant NotReachedAllMasks is violated.
+assessment_air18/AssessmentAir18.edge.expect-violation.cfg	12	Invariant NotReachedEdge is violated.
+assessment_air18/AssessmentAir18.failure.expect-violation.cfg	12	Invariant NotReachedFailure is violated.
+assessment_air18/AssessmentAir18.happy.expect-violation.cfg	12	Invariant NotReachedHappy is violated.
+assessment_air18/AssessmentAir18.leak.expect-violation.cfg	12	Invariant NoRawValueLeak is violated.
+assessment_air18/AssessmentAir18.recovery.expect-violation.cfg	12	Invariant NotReachedRecovery is violated.

@@ -83,6 +83,7 @@ pub mod report {
     pub mod parquet;
     pub mod redaction;
     pub mod sections;
+    pub mod share_manifest;
     pub mod template;
 }
 pub mod snapshot;
