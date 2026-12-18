@@ -35,6 +35,7 @@ pub mod ops {
     pub mod lambda_exposure;
     pub mod lambda_lifecycle;
     pub mod maintenance_calendar;
+    pub mod quota_forecast;
     pub mod quota_trend;
     pub mod quota_usage_window;
     pub mod quota_utilization;

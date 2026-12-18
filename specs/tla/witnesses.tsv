@@ -1037,3 +1037,13 @@ assessment_aio08/AssessmentAio08.recovery.expect-violation.cfg	12	Invariant NotR
 assessment_aio08/AssessmentAio08.release-after-standard.expect-violation.cfg	12	Invariant NotReachedReleaseAfterStandard is violated.
 assessment_aio08/AssessmentAio08.release-boundary.expect-violation.cfg	12	Invariant NotReachedReleaseBoundary is violated.
 assessment_aio08/AssessmentAio08.release-unavailable.expect-violation.cfg	12	Invariant NotReachedReleaseUnavailable is violated.
+assessment_aio20/AssessmentAio20.edge.expect-violation.cfg	12	Invariant NotReachedEdge is violated.
+assessment_aio20/AssessmentAio20.failure.expect-violation.cfg	12	Invariant NotReachedFailure is violated.
+assessment_aio20/AssessmentAio20.happy.expect-violation.cfg	12	Invariant NotReachedHappy is violated.
+assessment_aio20/AssessmentAio20.account-mismatch.expect-violation.cfg	12	Invariant NotReachedAccountMismatch is violated.
+assessment_aio20/AssessmentAio20.code-mismatch.expect-violation.cfg	12	Invariant NotReachedCodeMismatch is violated.
+assessment_aio20/AssessmentAio20.missing-usage.expect-violation.cfg	12	Invariant NotReachedMissingUsage is violated.
+assessment_aio20/AssessmentAio20.period-mismatch.expect-violation.cfg	12	Invariant NotReachedPeriodMismatch is violated.
+assessment_aio20/AssessmentAio20.region-mismatch.expect-violation.cfg	12	Invariant NotReachedRegionMismatch is violated.
+assessment_aio20/AssessmentAio20.service-mismatch.expect-violation.cfg	12	Invariant NotReachedServiceMismatch is violated.
+assessment_aio20/AssessmentAio20.unit-mismatch.expect-violation.cfg	12	Invariant NotReachedUnitMismatch is violated.
