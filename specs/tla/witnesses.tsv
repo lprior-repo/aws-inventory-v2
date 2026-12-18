@@ -1953,3 +1953,6 @@ assessment_ais11/AssessmentAis11.recovery.expect-violation.cfg	12	Invariant NotR
 assessment_ais11/AssessmentAis11.reference-incomplete.expect-violation.cfg	12	Invariant NotReachedIncompleteReferenceEvidenceRejection is violated.
 assessment_ais11/AssessmentAis11.reference-partial.expect-violation.cfg	12	Invariant NotReachedPartialReferenceEvidenceRejection is violated.
 assessment_ais11/AssessmentAis11.unordered.expect-violation.cfg	12	Invariant NotReachedUnorderedRejection is violated.
+assessment_aibill/AssessmentAibill.edge.expect-violation.cfg	12	Invariant NotReachedEdge is violated.
+assessment_aibill/AssessmentAibill.failure.expect-violation.cfg	12	Invariant NotReachedFailure is violated.
+assessment_aibill/AssessmentAibill.happy.expect-violation.cfg	12	Invariant NotReachedHappy is violated.

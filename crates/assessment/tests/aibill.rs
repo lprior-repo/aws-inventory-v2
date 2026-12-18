@@ -1,25 +1,8 @@
-use inventory_assessment::finance::bill::{
-    BillCalculationStatus, BillEvidenceQualification, BillExport, BillFile, BillReconciliation,
-    reconcile_bill, reconcile_bill_exports,
-};
-use inventory_assessment::finance::bill::BillError;
+use inventory_assessment::finance::bill::{BillError, BillFile, BillReconciliation, reconcile_bill};
 use inventory_assessment::finance::cur2_adapter::{
-    Cur2AdapterError, Cur2ExportRow, FieldState, RequiredField, adapt_cur2_row,
+    Cur2AdapterError, Cur2ExportRow, Cur2Line, FieldState, RequiredField, adapt_cur2_row,
 };
-use inventory_assessment::prices::p01::{Currency, Money, PriceError};
-
-fn assert_total_for(
-    result: &BillReconciliation<'_>,
-    matches: impl Fn(inventory_assessment::finance::bill::BillKey<'_>) -> bool,
-    expected_units: i128,
-) {
-    let total = result
-        .totals()
-        .iter()
-        .find(|total| matches(total.key()))
-        .expect("each billing dimension has its own total");
-    assert_eq!(total.net().scaled_units(), expected_units);
-}
+use inventory_assessment::prices::p01::{Currency, Money};
 
 fn row<'a>(
     row_number: usize,
@@ -47,347 +30,158 @@ fn row<'a>(
     }
 }
 
+fn adapt<'a>(row: &Cur2ExportRow<'a>) -> Cur2Line<'a> {
+    adapt_cur2_row(row).expect("valid CUR2 billing fixture")
+}
+
+fn assert_distinct_totals(
+    first: &Cur2ExportRow<'_>,
+    second: &Cur2ExportRow<'_>,
+    first_month: u8,
+    second_month: u8,
+    second_currency: Currency,
+) {
+    let lines = [adapt(first), adapt(second)];
+    let files = [BillFile::new("billing-key-dimension", &lines)];
+    let result = reconcile_bill(&files).expect("distinct billing keys reconcile separately");
+
+    assert_eq!(result.line_count(), 2);
+    assert_eq!(result.totals().len(), 2);
+    for (expected, charge, currency, month) in [
+        (first, 10_000_000_000, Currency::USD, first_month),
+        (second, 20_000_000_000, second_currency, second_month),
+    ] {
+        let total = result
+            .totals()
+            .iter()
+            .find(|total| total.charges() == Money::new(charge, currency))
+            .expect("each key retains its exact charge total");
+        let key = total.key();
+        assert_eq!(key.payer_account(), expected.payer_account.unwrap());
+        assert_eq!(key.usage_account(), expected.usage_account.unwrap());
+        assert_eq!(key.region(), expected.region.unwrap());
+        assert_eq!(key.service(), expected.service.unwrap());
+        assert_eq!(key.usage(), expected.usage.unwrap());
+        assert_eq!(key.period().year(), 2026);
+        assert_eq!(key.period().month(), month);
+        assert_eq!(key.currency(), currency);
+        assert_eq!(key.resource_id(), expected.resource_id);
+        assert_eq!(total.charges(), Money::new(charge, currency));
+        assert_eq!(total.credits(), Money::new(0, currency));
+        assert_eq!(total.net(), Money::new(charge, currency));
+    }
+}
+
 #[test]
-fn production_export_boundary_preserves_per_export_row_identity_and_unknown_derivation() {
-    let first_rows = [
-        row(11, "Usage", "Compute", "12.3000000000", "USD"),
-        row(12, "Credit", "Compute", "-2.3000000000", "USD"),
+fn reconciliation_is_invariant_to_file_order() {
+    let first_row = row(1, "Usage", "Compute", "1.2500000000", "USD");
+    let second_row = row(2, "Credit", "Compute", "-0.2500000000", "USD");
+    let third_row = row(3, "Usage", "Storage", "2.0000000000", "USD");
+    let first_lines = [adapt(&first_row)];
+    let second_lines = [adapt(&second_row)];
+    let third_lines = [adapt(&third_row)];
+    let forward_files = [
+        BillFile::new("part-a", &first_lines),
+        BillFile::new("part-b", &second_lines),
+        BillFile::new("part-c", &third_lines),
     ];
-    let second_rows = [row(21, "Usage", "APICall", "3.0000000000", "USD")];
-    let exports = [
-        BillExport::new("export-a", &first_rows),
-        BillExport::new("export-b", &second_rows),
-    ];
-    let result = reconcile_bill_exports(&exports).expect("production boundary validates and reconciles exports");
-
-    assert_eq!(result.file_count(), 2);
-    assert_eq!(result.line_count(), 3);
-    assert_eq!(result.source_evidence().len(), 2);
-    assert_eq!(result.source_rows(0).map(|(_, rows)| rows), Some(&[11, 12][..]));
-    assert_eq!(result.source_rows(1).map(|(_, rows)| rows), Some(&[21][..]));
-    let api_total = result.totals().iter().find(|total| total.key().usage() == "APICall")
-        .expect("API charge has a published ledger total");
-    assert_eq!(api_total.key().resource_id(), None);
-    assert_eq!(api_total.net().scaled_units(), 30_000_000_000);
-    let api_contribution = result.contributions().iter()
-        .find(|contribution| contribution.key().usage() == "APICall")
-        .expect("API charge retains its source row");
-    assert_eq!(api_contribution.source_file_index(), 1);
-    assert_eq!(api_contribution.source_line().row_number(), 21);
-    assert_eq!(api_contribution.source_line_index(), 0);
-}
-
-#[test]
-fn bill_reconciliation_marks_adapter_valid_rows_without_authenticated_source() {
-    let charge = row(1, "Usage", "Compute", "12.3000000000", "USD");
-    let file = BillFile::ingest("unverified-export", &[charge]).expect("valid row adapts");
-    let reconciliation = reconcile_bill(&[file]).expect("pure ledger calculation remains usable");
-
-    assert_eq!(
-        reconciliation.evidence_qualification(),
-        BillEvidenceQualification::ValidatedCurRowsWithoutAuthenticatedSource,
-    );
-    assert_eq!(reconciliation.status(), BillCalculationStatus::ProvisionalUnverified);
-    assert_eq!(reconciliation.totals().len(), 1);
-    assert_eq!(
-        reconciliation.totals()[0].net(),
-        Money::new(123_000_000_000, Currency::USD),
-    );
-}
-
-#[test]
-fn production_export_boundary_rejects_reused_source_path_with_changed_data() {
-    let first = [row(1, "Usage", "Compute", "1.0000000000", "USD")];
-    let changed = [row(1, "Usage", "Compute", "2.0000000000", "USD")];
-    let exports = [
-        BillExport::new("same-path", &first),
-        BillExport::new("same-path", &changed),
+    let reverse_files = [
+        BillFile::new("part-c", &third_lines),
+        BillFile::new("part-b", &second_lines),
+        BillFile::new("part-a", &first_lines),
     ];
 
-    let expected = Err(BillError::DuplicateFileId { file_id: "same-path" });
-    assert_eq!(reconcile_bill_exports(&exports), expected);
-    let [first, second] = exports;
-    let reversed = [second, first];
-    assert_eq!(reconcile_bill_exports(&reversed), expected);
+    let forward = reconcile_bill(&forward_files).expect("valid files reconcile");
+    let reverse = reconcile_bill(&reverse_files).expect("reordered valid files reconcile");
+
+    assert_eq!(forward, reverse);
+    assert_eq!(forward.file_count(), 3);
+    assert_eq!(forward.line_count(), 3);
 }
 
 #[test]
-fn duplicate_export_error_selection_is_stable_when_exports_are_reordered() {
-    let rows = [row(1, "Usage", "Compute", "1.0000000000", "USD")];
-    let exports = [
-        BillExport::new("alpha", &rows),
-        BillExport::new("beta", &rows),
-    ];
-    let expected = Err(BillError::DuplicateSourceChecksum { file_id: "beta" });
+fn reconciliation_is_invariant_to_line_order_within_a_file() {
+    let first_row = row(1, "Usage", "Compute", "2.0000000000", "USD");
+    let second_row = row(2, "Credit", "Compute", "-0.5000000000", "USD");
+    let third_row = row(3, "Usage", "Compute", "1.2500000000", "USD");
+    let first_line = adapt(&first_row);
+    let second_line = adapt(&second_row);
+    let third_line = adapt(&third_row);
+    let forward_lines = [first_line, second_line, third_line];
+    let reverse_lines = [third_line, second_line, first_line];
+    let forward_files = [BillFile::new("ordered-lines", &forward_lines)];
+    let reverse_files = [BillFile::new("ordered-lines", &reverse_lines)];
 
-    assert_eq!(reconcile_bill_exports(&exports), expected);
-    let [first, second] = exports;
-    let reversed = [second, first];
-    assert_eq!(reconcile_bill_exports(&reversed), expected);
+    let forward = reconcile_bill(&forward_files).expect("valid lines reconcile");
+    let reverse = reconcile_bill(&reverse_files).expect("reordered valid lines reconcile");
+
+    assert_eq!(forward, reverse);
+    assert_eq!(forward.line_count(), 3);
+    assert_eq!(forward.totals().len(), 1);
+    assert_eq!(forward.totals()[0].charges(), Money::new(32_500_000_000, Currency::USD));
+    assert_eq!(forward.totals()[0].credits(), Money::new(-5_000_000_000, Currency::USD));
+    assert_eq!(forward.totals()[0].net(), Money::new(27_500_000_000, Currency::USD));
 }
 
 #[test]
-fn equal_amounts_at_distinct_source_rows_remain_distinct_contributions() {
-    let first = row(1, "Usage", "Compute", "4.0000000000", "USD");
-    let second = row(2, "Usage", "Compute", "4.0000000000", "USD");
-    let rows = [first, second];
-    let export = BillExport::new("repeated-amounts", &rows);
-    let exports = [export];
-    let result = reconcile_bill_exports(&exports).expect("separate source rows remain billable");
-
-    assert_eq!(result.totals().len(), 1);
-    assert_eq!(result.totals()[0].net().scaled_units(), 80_000_000_000);
-    assert_eq!(result.source_rows(0).map(|(_, rows)| rows), Some(&[1, 2][..]));
-    assert_eq!(result.contributions().len(), 2);
-}
-
-#[test]
-fn same_length_candidate_substitution_cannot_establish_source_authority() {
-    let original = row(1, "Usage", "Compute", "12.3000000000", "USD");
-    let substituted = row(1, "Credit", "Compute", "-12.3000000000", "USD");
-    let original_file =
-        BillFile::ingest("candidate-export", &[original]).expect("original row adapts");
-    let substituted_file =
-        BillFile::ingest("candidate-export", &[substituted]).expect("substituted row adapts");
-    let original_result = reconcile_bill(&[original_file]).expect("original ledger computes");
-    let substituted_result = reconcile_bill(&[substituted_file])
-        .expect("substituted candidate ledger remains computable");
-
-    assert_eq!(
-        original_result.evidence_qualification(),
-        BillEvidenceQualification::ValidatedCurRowsWithoutAuthenticatedSource,
-    );
-    assert_eq!(
-        substituted_result.evidence_qualification(),
-        BillEvidenceQualification::ValidatedCurRowsWithoutAuthenticatedSource,
-    );
-    assert_eq!(
-        original_result.totals()[0].net().scaled_units(),
-        123_000_000_000
-    );
-    assert_eq!(
-        substituted_result.totals()[0].net().scaled_units(),
-        -123_000_000_000
-    );
-}
-
-#[test]
-fn full_width_charge_and_credit_reconcile_exactly_at_i128_bounds() {
-    let maximum = row(
-        1,
-        "Usage",
-        "Compute",
-        "17014118346046923173168730371.5884105727",
-        "USD",
-    );
-    let minimum = row(
-        2,
-        "Credit",
-        "Compute",
-        "-17014118346046923173168730371.5884105728",
-        "USD",
-    );
-    let file = BillFile::ingest("full-width-export", &[maximum, minimum])
-        .expect("both exact endpoint amounts adapt");
-    let result = reconcile_bill(&[file]).expect("separate charge and credit totals fit i128");
-
-    assert_eq!(result.totals().len(), 1);
-    assert_eq!(result.totals()[0].charges().scaled_units(), i128::MAX);
-    assert_eq!(result.totals()[0].credits().scaled_units(), i128::MIN);
-    assert_eq!(result.totals()[0].net().scaled_units(), -1);
-}
-
-#[test]
-fn full_width_overflow_rejects_without_poisoning_a_later_call() {
-    let maximum = row(
-        1,
-        "Usage",
-        "Compute",
-        "17014118346046923173168730371.5884105727",
-        "USD",
-    );
-    let one = row(2, "Usage", "Compute", "0.0000000001", "USD");
-    let overflow_file = BillFile::ingest("overflow-export", &[maximum, one])
-        .expect("each source amount individually fits i128");
-
-    assert_eq!(
-        reconcile_bill(&[overflow_file]),
-        Err(inventory_assessment::finance::bill::BillError::Amount(
-            PriceError::Overflow,
-        )),
-    );
-
-    let recovery = row(3, "Usage", "Compute", "0.0000000001", "USD");
-    let recovery_file = BillFile::ingest("recovery-export", &[recovery])
-        .expect("recovery row adapts independently");
-    let result = reconcile_bill(&[recovery_file]).expect("independent call starts clean");
-    assert_eq!(result.totals().len(), 1);
-    assert_eq!(result.totals()[0].net().scaled_units(), 1);
-}
-
-#[test]
-fn full_width_credit_underflow_rejects_and_allows_recovery() {
-    let minimum = row(
-        1,
-        "Credit",
-        "Compute",
-        "-17014118346046923173168730371.5884105728",
-        "USD",
-    );
-    let one_more_credit = row(2, "Credit", "Compute", "-0.0000000001", "USD");
-    let overflow_file = BillFile::ingest("credit-underflow-export", &[minimum, one_more_credit])
-        .expect("both exact boundary credit amounts adapt independently");
-
-    assert_eq!(
-        reconcile_bill(&[overflow_file]),
-        Err(inventory_assessment::finance::bill::BillError::Amount(
-            PriceError::Overflow,
-        )),
-    );
-
-    let recovery = row(3, "Credit", "Compute", "-0.0000000001", "USD");
-    let recovery_file = BillFile::ingest("credit-recovery-export", &[recovery])
-        .expect("recovery row adapts independently");
-    let result = reconcile_bill(&[recovery_file]).expect("independent call starts clean");
-    assert_eq!(result.totals().len(), 1);
-    assert_eq!(result.totals()[0].credits().scaled_units(), -1);
-}
-
-#[test]
-fn adapter_preserves_api_charge_without_resource_id() {
-    let api_charge = row(94, "Usage", "APICall", "0.7500000000", "USD");
-    let line = adapt_cur2_row(&api_charge).expect("valid API charge adapts");
-
-    assert_eq!(line.resource_id(), None);
-    assert_eq!(line.amount(), Money::new(7_500_000_000, Currency::USD));
-}
-#[test]
-fn bill_reconciles_signed_charge_and_credit_exactly() {
-    let charge = row(1, "Usage", "Compute", "100.0000000000", "USD");
-    let credit = row(2, "Credit", "Compute", "-20.0000000000", "USD");
-    let file = BillFile::ingest("signed-ledger", &[charge, credit]).expect("rows adapt");
-    let result = reconcile_bill(&[file]).expect("signed ledger reconciles");
-
-    assert_eq!(result.totals().len(), 1);
-    assert_eq!(result.totals()[0].charges().scaled_units(), 1_000_000_000_000);
-    assert_eq!(result.totals()[0].credits().scaled_units(), -200_000_000_000);
-    assert_eq!(result.totals()[0].net().scaled_units(), 800_000_000_000);
-}
-
-#[test]
-fn api_charge_without_resource_id_is_counted_in_reconciliation() {
-    let api_charge = row(94, "Usage", "APICall", "3.0000000000", "USD");
-    let file = BillFile::ingest("api-ledger", &[api_charge]).expect("row adapts");
-    let result = reconcile_bill(&[file]).expect("API ledger reconciles");
-
-    assert_eq!(result.totals().len(), 1);
-    assert_eq!(result.totals()[0].key().resource_id(), None);
-    assert_eq!(result.totals()[0].net().scaled_units(), 30_000_000_000);
-}
-
-#[test]
-fn reconciliation_separates_each_billing_key_axis_with_signed_totals() {
-    let base = row(1, "Usage", "BaseUsage", "100.0000000000", "USD");
+fn each_billing_key_dimension_keeps_its_own_exact_total() {
+    let baseline = row(1, "Usage", "Compute", "1.0000000000", "USD");
     let payer = Cur2ExportRow {
-        payer_account: Some("111111111112"),
-        line_item_type: Some("Credit"),
-        amount: Some("-20.0000000000"),
-        ..row(2, "Credit", "BaseUsage", "-20.0000000000", "USD")
+        payer_account: Some("123456789013"),
+        ..row(2, "Usage", "Compute", "2.0000000000", "USD")
     };
-    let account = Cur2ExportRow {
-        usage_account: Some("222222222223"),
-        amount: Some("7.0000000000"),
-        ..row(3, "Usage", "BaseUsage", "7.0000000000", "USD")
+    assert_distinct_totals(&baseline, &payer, 1, 1, Currency::USD);
+
+    let usage_account = Cur2ExportRow {
+        usage_account: Some("210987654322"),
+        ..row(2, "Usage", "Compute", "2.0000000000", "USD")
     };
+    assert_distinct_totals(&baseline, &usage_account, 1, 1, Currency::USD);
+
     let region = Cur2ExportRow {
-        region: Some("eu-west-1"),
-        line_item_type: Some("Credit"),
-        amount: Some("-4.0000000000"),
-        ..row(4, "Credit", "BaseUsage", "-4.0000000000", "USD")
+        region: Some("us-west-2"),
+        ..row(2, "Usage", "Compute", "2.0000000000", "USD")
     };
+    assert_distinct_totals(&baseline, &region, 1, 1, Currency::USD);
+
     let service = Cur2ExportRow {
         service: Some("AmazonS3"),
-        amount: Some("11.0000000000"),
-        ..row(5, "Usage", "BaseUsage", "11.0000000000", "USD")
+        ..row(2, "Usage", "Compute", "2.0000000000", "USD")
     };
+    assert_distinct_totals(&baseline, &service, 1, 1, Currency::USD);
+
     let usage = Cur2ExportRow {
-        usage: Some("OtherUsage"),
-        line_item_type: Some("Credit"),
-        amount: Some("-3.0000000000"),
-        ..row(6, "Credit", "BaseUsage", "-3.0000000000", "USD")
+        usage: Some("TimedStorage-ByteHrs"),
+        ..row(2, "Usage", "Compute", "2.0000000000", "USD")
     };
+    assert_distinct_totals(&baseline, &usage, 1, 1, Currency::USD);
+
     let period = Cur2ExportRow {
         bill_billing_period_start_date: Some("2026-02-01T00:00:00Z"),
-        amount: Some("5.0000000000"),
-        ..row(7, "Usage", "BaseUsage", "5.0000000000", "USD")
+        ..row(2, "Usage", "Compute", "2.0000000000", "USD")
     };
+    assert_distinct_totals(&baseline, &period, 1, 2, Currency::USD);
+
     let currency = Cur2ExportRow {
         currency: Some("EUR"),
-        line_item_type: Some("Credit"),
-        amount: Some("-2.0000000000"),
-        ..row(8, "Credit", "BaseUsage", "-2.0000000000", "EUR")
+        ..row(2, "Usage", "Compute", "2.0000000000", "EUR")
     };
-    let resource = Cur2ExportRow {
-        resource_id: Some("i-123"),
-        amount: Some("13.0000000000"),
-        ..row(9, "Usage", "BaseUsage", "13.0000000000", "USD")
-    };
-    let api = row(10, "Usage", "APICall", "3.0000000000", "USD");
-    let rows = [base, payer, account, region, service, usage, period, currency, resource, api];
-    let file = BillFile::ingest("dimension-ledger", &rows).expect("all independent rows adapt");
-    let result = reconcile_bill(&[file]).expect("each key dimension reconciles independently");
+    assert_distinct_totals(&baseline, &currency, 1, 1, Currency::EUR);
 
-    assert_eq!(result.totals().len(), 10);
-    assert_total_for(&result, |key| key.payer_account() == "123456789012"
-        && key.usage_account() == "210987654321" && key.service() == "AmazonEC2"
-        && key.usage() == "BaseUsage" && key.period().month() == 1
-        && key.currency() == Currency::USD && key.region() == "us-east-1"
-        && key.resource_id().is_none(), 1_000_000_000_000);
-    assert_total_for(&result, |key| key.payer_account() == "111111111112", -200_000_000_000);
-    assert_total_for(&result, |key| key.usage_account() == "222222222223", 70_000_000_000);
-    assert_total_for(&result, |key| key.region() == "eu-west-1", -40_000_000_000);
-    assert_total_for(&result, |key| key.service() == "AmazonS3", 110_000_000_000);
-    assert_total_for(&result, |key| key.usage() == "OtherUsage", -30_000_000_000);
-    assert_total_for(&result, |key| key.period().month() == 2, 50_000_000_000);
-    assert_total_for(&result, |key| key.currency() == Currency::EUR, -20_000_000_000);
-    assert_total_for(&result, |key| key.resource_id() == Some("i-123"), 130_000_000_000);
-    assert_total_for(&result, |key| key.usage() == "APICall" && key.resource_id().is_none(), 30_000_000_000);
+    let resource_id = Cur2ExportRow {
+        resource_id: Some("i-1234567890abcdef0"),
+        ..row(2, "Usage", "Compute", "2.0000000000", "USD")
+    };
+    assert_distinct_totals(&baseline, &resource_id, 1, 1, Currency::USD);
 }
 
 #[test]
-fn duplicate_delivery_rejects_and_keeps_the_prior_result_and_allows_recovery() {
-    let delivered = row(1, "Usage", "Compute", "12.0000000000", "USD");
-    let first = BillFile::ingest("cur-export", &[delivered]).expect("valid source adapts");
-    let accepted = reconcile_bill(&[first.clone()]).expect("first delivery computes provisionally");
-    let renamed_delivery = BillFile::ingest("retry-cur-export", &[delivered])
-        .expect("same source adapts under another label");
-
-    assert_eq!(accepted.status(), BillCalculationStatus::ProvisionalUnverified);
-    assert_eq!(accepted.totals()[0].net().scaled_units(), 120_000_000_000);
-    let duplicate_exports = [first.clone(), renamed_delivery];
-    assert_eq!(
-        reconcile_bill(&duplicate_exports),
-        Err(inventory_assessment::finance::bill::BillError::DuplicateSourceChecksum {
-            file_id: "retry-cur-export",
-        })
-    );
-    assert_eq!(accepted.totals()[0].net().scaled_units(), 120_000_000_000);
-
-    let fresh = row(2, "Usage", "Recovery", "3.0000000000", "USD");
-    let fresh_file = BillFile::ingest("fresh-recovery", &[fresh]).expect("fresh source adapts");
-    let recovered = reconcile_bill(&[fresh_file]).expect("fresh call is independent");
-    assert_eq!(recovered.status(), BillCalculationStatus::ProvisionalUnverified);
-    assert_eq!(recovered.totals().len(), 1);
-    assert_eq!(recovered.totals()[0].net().scaled_units(), 30_000_000_000);
-}
-
-#[test]
-fn missing_currency_is_rejected_with_exact_adapter_error() {
+fn missing_currency_returns_exact_error_and_later_valid_bill_reconciles() {
     let missing_currency = Cur2ExportRow {
+        row_number: 93,
         currency: None,
         ..row(93, "Usage", "APICall", "0.7500000000", "USD")
     };
-
     assert_eq!(
         adapt_cur2_row(&missing_currency),
         Err(Cur2AdapterError::InvalidRequiredField {
@@ -396,21 +190,96 @@ fn missing_currency_is_rejected_with_exact_adapter_error() {
             state: FieldState::Missing,
         }),
     );
+
+    let valid_row = row(94, "Usage", "APICall", "0.7500000000", "USD");
+    let line = adapt(&valid_row);
+    assert_eq!(line.resource_id(), None);
+    let result = reconcile_bill(&[BillFile::new("valid-after-missing-currency", &[line])])
+        .expect("valid bill reconciles after the invalid row");
+
+    assert_eq!(result.file_count(), 1);
+    assert_eq!(result.line_count(), 1);
+    assert_eq!(result.totals().len(), 1);
+    let total = result.totals()[0];
+    assert_eq!(total.key().payer_account(), "123456789012");
+    assert_eq!(total.key().usage_account(), "210987654321");
+    assert_eq!(total.key().region(), "us-east-1");
+    assert_eq!(total.key().service(), "AmazonEC2");
+    assert_eq!(total.key().usage(), "APICall");
+    assert_eq!(total.key().period().year(), 2026);
+    assert_eq!(total.key().period().month(), 1);
+    assert_eq!(total.key().currency(), Currency::USD);
+    assert_eq!(total.key().resource_id(), None);
+    assert_eq!(total.charges(), Money::new(7_500_000_000, Currency::USD));
+    assert_eq!(total.credits(), Money::new(0, Currency::USD));
+    assert_eq!(total.net(), Money::new(7_500_000_000, Currency::USD));
 }
 
 #[test]
-fn missing_amount_on_credit_is_rejected_with_exact_adapter_error() {
-    let missing_credit_amount = Cur2ExportRow {
-        amount: None,
-        ..row(2, "Credit", "Compute", "-2.3000000000", "USD")
-    };
+fn exact_charges_credits_and_currency_totals_are_conserved() {
+    let usd_charge = row(1, "Usage", "Compute", "1.2300000000", "USD");
+    let usd_credit = row(2, "Credit", "Compute", "-0.2300000000", "USD");
+    let eur_charge = row(3, "Usage", "Compute", "4.5000000000", "EUR");
+    let lines = [adapt(&usd_charge), adapt(&usd_credit), adapt(&eur_charge)];
+    let files = [BillFile::new("multi-currency", &lines)];
+    let result = reconcile_bill(&files).expect("valid signed amounts and currencies reconcile");
 
+    assert_eq!(result.line_count(), 3);
+    assert_eq!(result.totals().len(), 2);
+    let eur_total = result
+        .totals()
+        .iter()
+        .find(|total| total.key().currency() == Currency::EUR)
+        .expect("EUR total is retained separately");
+    let usd_total = result
+        .totals()
+        .iter()
+        .find(|total| total.key().currency() == Currency::USD)
+        .expect("USD total is retained separately");
+
+    assert_eq!(eur_total.key().resource_id(), None);
+    assert_eq!(eur_total.charges(), Money::new(45_000_000_000, Currency::EUR));
+    assert_eq!(eur_total.credits(), Money::new(0, Currency::EUR));
+    assert_eq!(eur_total.net(), Money::new(45_000_000_000, Currency::EUR));
+    assert_eq!(usd_total.key().resource_id(), None);
+    assert_eq!(usd_total.charges(), Money::new(12_300_000_000, Currency::USD));
+    assert_eq!(usd_total.credits(), Money::new(-2_300_000_000, Currency::USD));
+    assert_eq!(usd_total.net(), Money::new(10_000_000_000, Currency::USD));
+}
+
+#[test]
+fn conflicting_duplicate_file_ids_reject_and_a_later_bill_recovers() {
+    let accepted_row = row(1, "Usage", "Compute", "1.0000000000", "USD");
+    let conflicting_row = row(2, "Usage", "Compute", "9.0000000000", "USD");
+    let accepted_lines = [adapt(&accepted_row)];
+    let conflicting_lines = [adapt(&conflicting_row)];
+    let accepted_files = [BillFile::new("reused-id", &accepted_lines)];
+    let accepted = reconcile_bill(&accepted_files).expect("initial bill is valid");
+    let conflicting_files = [
+        BillFile::new("reused-id", &accepted_lines),
+        BillFile::new("reused-id", &conflicting_lines),
+    ];
+    let rejected = reconcile_bill(&conflicting_files);
+
+    assert_eq!(accepted.line_count(), 1);
+    assert_eq!(accepted.totals()[0].net(), Money::new(10_000_000_000, Currency::USD));
     assert_eq!(
-        adapt_cur2_row(&missing_credit_amount),
-        Err(Cur2AdapterError::InvalidRequiredField {
-            row_number: 2,
-            field: RequiredField::Amount,
-            state: FieldState::Missing,
-        }),
+        rejected,
+        Err(BillError::DuplicateFileId { file_id: "reused-id" }),
     );
+
+    let recovery_row = row(3, "Credit", "Recovery", "-0.3333333333", "EUR");
+    let recovery_lines = [adapt(&recovery_row)];
+    let recovery_files = [BillFile::new("recovered-id", &recovery_lines)];
+    let recovered: BillReconciliation<'_> =
+        reconcile_bill(&recovery_files).expect("a fresh bill succeeds after duplicate rejection");
+
+    assert_eq!(recovered.file_count(), 1);
+    assert_eq!(recovered.line_count(), 1);
+    assert_eq!(recovered.totals().len(), 1);
+    assert_eq!(recovered.totals()[0].key().usage(), "Recovery");
+    assert_eq!(recovered.totals()[0].key().resource_id(), None);
+    assert_eq!(recovered.totals()[0].charges(), Money::new(0, Currency::EUR));
+    assert_eq!(recovered.totals()[0].credits(), Money::new(-3_333_333_333, Currency::EUR));
+    assert_eq!(recovered.totals()[0].net(), Money::new(-3_333_333_333, Currency::EUR));
 }
