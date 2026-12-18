@@ -5,7 +5,8 @@ use inventory_assessment::iac::cloudformation_coverage::{
 use inventory_assessment::iac::cloudformation_ingest::{
     CloudFormationIngestError, PageTerminalEvidence, SnapshotPageEvidence,
 };
-use serde_json::Value;
+use proptest::prelude::*;
+use serde_json::{Value, json};
 use std::error::Error;
 
 #[test]
@@ -211,6 +212,121 @@ fn replace(
 ) -> Result<(), Box<dyn Error>> {
     publication.replace_evidence(evidence);
     Ok(())
+}
+
+fn generated_page(statuses: &[bool], next_token: Option<&str>) -> Value {
+    let summaries = statuses
+        .iter()
+        .map(|complete| {
+            json!({
+                "StackId": FIRST_STACK_ID,
+                "StackName": "payments-api",
+                "CreationTime": "2025-03-14T09:26:53Z",
+                "StackStatus": if *complete { "CREATE_COMPLETE" } else { "UPDATE_COMPLETE" },
+                "StackStatusReason": "Captured duplicate stack observation",
+            })
+        })
+        .collect::<Vec<_>>();
+    let mut response = json!({"StackSummaries": summaries});
+    if let Some(token) = next_token {
+        response["NextToken"] = json!(token);
+    }
+    response
+}
+
+fn expected_records(first: &[bool], second: &[bool]) -> Vec<(String, StackStatus)> {
+    first
+        .iter()
+        .chain(second)
+        .map(|complete| {
+            (
+                FIRST_STACK_ID.to_owned(),
+                if *complete {
+                    StackStatus::CreateComplete
+                } else {
+                    StackStatus::UpdateComplete
+                },
+            )
+        })
+        .collect()
+}
+
+fn published_records(publication: &SnapshotStackListPublication) -> Vec<(String, StackStatus)> {
+    publication
+        .records()
+        .map(|record| {
+            (
+                record.stack_id().as_str().to_owned(),
+                record.status().clone(),
+            )
+        })
+        .collect()
+}
+
+proptest! {
+    #![proptest_config(ProptestConfig {
+        cases: 64,
+        rng_seed: proptest::test_runner::RngSeed::Fixed(22020),
+        ..ProptestConfig::default()
+    })]
+
+    #[test]
+    fn snapshot_publication_preserves_generated_duplicate_order_across_rejection_and_recovery(
+        first_statuses in prop::collection::vec(any::<bool>(), 1..5),
+        second_statuses in prop::collection::vec(any::<bool>(), 1..5),
+    ) {
+        let region = region().map_err(|error| TestCaseError::fail(error.to_string()))?;
+        let first_page = generated_page(&first_statuses, Some(CURSOR_2));
+        let second_page = generated_page(&second_statuses, None);
+        let accepted = [
+            SnapshotPageEvidence::Succeeded { request_token: None, response: &first_page, terminal: PageTerminalEvidence::MorePages },
+            SnapshotPageEvidence::Succeeded { request_token: Some(CURSOR_2), response: &second_page, terminal: PageTerminalEvidence::Terminal },
+        ];
+        let expected = expected_records(&first_statuses, &second_statuses);
+        let mut publication = SnapshotStackListPublication::new(region);
+        publication.replace_evidence(Some(&accepted));
+        prop_assert_eq!(publication.coverage().state(), CoverageState::Complete);
+        prop_assert_eq!(published_records(&publication), expected);
+        publication.replace_evidence(None);
+        prop_assert_eq!(publication.coverage().state(), CoverageState::Unobserved);
+        prop_assert!(published_records(&publication).is_empty());
+
+        let rejected = [
+            accepted[0],
+            SnapshotPageEvidence::Succeeded { request_token: Some("mismatched-cursor"), response: &second_page, terminal: PageTerminalEvidence::Terminal },
+        ];
+        publication.replace_evidence(Some(&rejected));
+        prop_assert_eq!(publication.failure(), Some(&CloudFormationIngestError::RequestTokenMismatch));
+        prop_assert_eq!(publication.coverage().state(), CoverageState::Failed);
+        prop_assert!(published_records(&publication).is_empty());
+
+        publication.replace_evidence(Some(&accepted));
+        prop_assert_eq!(publication.coverage().state(), CoverageState::Complete);
+        prop_assert_eq!(published_records(&publication), expected);
+        prop_assert!(publication.failure().is_none());
+        publication.replace_evidence(None);
+        prop_assert_eq!(publication.coverage().state(), CoverageState::Unobserved);
+        prop_assert!(published_records(&publication).is_empty());
+        publication.replace_evidence(Some(&accepted));
+        prop_assert_eq!(publication.coverage().state(), CoverageState::Complete);
+        prop_assert_eq!(published_records(&publication), expected);
+
+        let failed_followup = [
+            accepted[0],
+            SnapshotPageEvidence::Failed { request_token: Some(CURSOR_2) },
+        ];
+        publication.replace_evidence(Some(&failed_followup));
+        prop_assert!(publication.failure().is_none());
+        prop_assert_eq!(publication.coverage().state(), CoverageState::Failed);
+        prop_assert_eq!(
+            published_records(&publication),
+            expected_records(&first_statuses, &[]),
+        );
+
+        publication.replace_evidence(None);
+        prop_assert_eq!(publication.coverage().state(), CoverageState::Unobserved);
+        prop_assert!(published_records(&publication).is_empty());
+    }
 }
 
 #[test]
