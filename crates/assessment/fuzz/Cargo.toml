@@ -42,6 +42,20 @@ doc = false
 bench = false
 
 [[bin]]
+name = "savings"
+path = "fuzz_targets/savings.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "lifecycle"
+path = "fuzz_targets/lifecycle.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
 name = "iac"
 path = "fuzz_targets/iac.rs"
 test = false

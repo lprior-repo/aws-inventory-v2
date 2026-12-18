@@ -79,6 +79,7 @@ pub mod release {
 pub mod report {
     pub mod action_plan;
     pub mod branding;
+    pub mod csv;
     pub mod delivery {
         pub mod bounds;
     }
