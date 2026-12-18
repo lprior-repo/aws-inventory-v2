@@ -55,6 +55,7 @@ pub mod iac {
 pub mod maps {
     pub mod budget;
     pub mod data;
+    pub mod application;
     pub mod compute;
     pub mod drawio;
     pub mod global;
