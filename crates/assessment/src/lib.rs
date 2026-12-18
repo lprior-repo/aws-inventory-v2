@@ -19,6 +19,7 @@ pub mod evidence {
     pub mod view;
 }
 pub mod finance {
+    pub mod bill;
     pub mod charge_category;
     pub mod commitment_charge;
     pub mod commitment_utilization;
