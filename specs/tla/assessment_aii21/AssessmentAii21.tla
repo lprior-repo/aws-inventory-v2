@@ -18,10 +18,11 @@ vars == <<attempt, phase, boundary, evidence, parsed, coverage,
 Phases == {"pending", "awaiting", "settled"}
 StateComponents == {"metadata", "resources"}
 Boundaries == {"pending", "local-artifact", "not-supplied", "absent"}
-Evidence == {"none", "valid", "read-failure", "parse-failure", "unknown", "partial"}
+Evidence == {"none", "valid", "read-failure", "parse-failure"}
 ParsedStates == {"unobserved", "parsed", "unparsed"}
 CoverageStates == {"unobserved", "complete", "failed"}
-ArtifactKinds == {"valid", "valid-empty", "malformed", "unreadable", "unknown", "partial"}
+InvalidArtifacts == {"malformed", "truncated-json", "unsupported-version"}
+ArtifactKinds == {"valid", "valid-empty", "unreadable"} \cup InvalidArtifacts
 TerraformResource == [address |-> "aws_s3_bucket.logs",
                      provider |-> "registry.terraform.io/hashicorp/aws",
                      id |-> "terraform-bucket"]
@@ -49,10 +50,7 @@ SuppliedResources(kind) == IF kind = "valid" THEN ArtifactResources ELSE {}
 SuppliedMetadata(kind) == IF kind = "valid" THEN ArtifactMetadata
                           ELSE IF kind = "valid-empty" THEN EmptyArtifactMetadata
                           ELSE NoArtifactMetadata
-PublicUnobservedReason == IF boundary = "absent" THEN "file-absent"
-                          ELSE IF boundary = "not-supplied" THEN "not-supplied"
-                          ELSE IF evidence \in {"unknown", "partial"} THEN evidence
-                          ELSE "not-supplied"
+PublicUnobservedReason == IF boundary = "absent" THEN "file-absent" ELSE "not-supplied"
 Paths == {"caller-supplied", "arbitrary"}
 Tools == {"terraform", "tofu"}
 IngestResult ==
@@ -221,7 +219,7 @@ ConsumeReadFailure ==
 ConsumeParseFailure ==
     /\ phase = "awaiting"
     /\ boundary = "local-artifact"
-    /\ artifactKind = "malformed"
+    /\ artifactKind \in InvalidArtifacts
     /\ phase' = "settled"
     /\ attempt' = attempt
     /\ boundary' = boundary
@@ -232,29 +230,6 @@ ConsumeParseFailure ==
     /\ publishedComponents' = {}
     /\ successfulAttempts' = successfulAttempts
     /\ attemptOutcomes' = [attemptOutcomes EXCEPT ![attempt] = "parse-failure"]
-    /\ artifactKind' = artifactKind
-    /\ artifactResources' = artifactResources
-    /\ artifactMetadata' = artifactMetadata
-    /\ parsedResources' = {}
-    /\ parsedMetadata' = NoArtifactMetadata
-    /\ readPaths' = readPaths
-    /\ invokedTools' = invokedTools
-
-ConsumeUnverifiedEvidence(kind) ==
-    /\ kind \in {"unknown", "partial"}
-    /\ phase = "awaiting"
-    /\ boundary = "local-artifact"
-    /\ artifactKind = kind
-    /\ phase' = "settled"
-    /\ attempt' = attempt
-    /\ boundary' = boundary
-    /\ evidence' = kind
-    /\ parsed' = "unobserved"
-    /\ coverage' = "unobserved"
-    /\ publishedAttempt' = 0
-    /\ publishedComponents' = {}
-    /\ successfulAttempts' = successfulAttempts
-    /\ attemptOutcomes' = [attemptOutcomes EXCEPT ![attempt] = kind]
     /\ artifactKind' = artifactKind
     /\ artifactResources' = artifactResources
     /\ artifactMetadata' = artifactMetadata
@@ -275,7 +250,6 @@ Next ==
     \/ ConsumeValidArtifact
     \/ ConsumeReadFailure
     \/ ConsumeParseFailure
-    \/ (\E kind \in {"unknown", "partial"} : ConsumeUnverifiedEvidence(kind))
     \/ Terminal
 
 TypeOK ==
@@ -378,7 +352,7 @@ PublicResultVariantsSound ==
           /\ IngestResult.failure \in {"read-failure", "parse-failure"})
     /\ (coverage = "unobserved" =>
           /\ DOMAIN IngestResult = {"coverage", "reason"}
-          /\ IngestResult.reason \in {"file-absent", "not-supplied", "unknown", "partial"})
+          /\ IngestResult.reason \in {"file-absent", "not-supplied"})
 
 ParsedPayloadMatchesCoverage ==
     /\ (IngestResult.coverage = "complete" =>
@@ -399,9 +373,10 @@ BoundaryEffectsSound ==
     /\ invokedTools = {}
 
 UnverifiedEvidenceNotClassified ==
-    evidence \in {"unknown", "partial"} =>
-        /\ parsed = "unobserved"
-        /\ coverage = "unobserved"
+    phase = "settled" /\ artifactKind \in InvalidArtifacts =>
+        /\ parsed = "unparsed"
+        /\ coverage = "failed"
+        /\ IngestResult = [coverage |-> "failed", failure |-> "parse-failure"]
         /\ publishedAttempt = 0
         /\ publishedComponents = {}
 
