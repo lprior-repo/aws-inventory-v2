@@ -260,9 +260,19 @@ fn controls_in_resource_evidence_are_not_absence() {
         "i-valid\n",
         "i-valid\u{009f}",
         "arn:aws:rds:us-east-1:123456789012:snapshot-tenant-database:Orders:\t",
+        "arn:aws:rds:us-east-1:123456789012:snapshot-tenant-database:Orders:tdb\u{000b}Example",
     ] {
         let invalid = row(6, Some(resource), "1", "1");
         assert_eq!(adapt_cur2_row(&invalid), Err(rejection));
+        assert_eq!(adapt_cur2_rows(&[accepted, invalid]), Err(rejection));
+        assert_eq!(adapt_cur2_row(&accepted), Ok(before));
+    }
+    for control in ('\0'..='\u{1f}').chain('\u{7f}'..='\u{9f}') {
+        let resource = format!(
+            "arn:aws:rds:us-east-1:123456789012:snapshot-tenant-database:Orders:tdb{control}Example"
+        );
+        let invalid = row(6, Some(&resource), "1", "1");
+        assert_eq!(adapt_cur2_row(&invalid), Err(rejection), "{control:?}");
         assert_eq!(adapt_cur2_rows(&[accepted, invalid]), Err(rejection));
         assert_eq!(adapt_cur2_row(&accepted), Ok(before));
     }

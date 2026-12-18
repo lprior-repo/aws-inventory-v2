@@ -539,6 +539,16 @@ fn priced_cur2_rds_tenant_snapshot_and_s3_express_grammar_replay_exactly() {
         );
 
         if service == "AmazonRDS" {
+            for control in ('\0'..='\u{1f}').chain('\u{7f}'..='\u{9f}') {
+                let resource = format!(
+                    "arn:aws:rds:us-east-1:123456789012:snapshot-tenant-database:Orders:tdb{control}Example"
+                );
+                assert_eq!(
+                    normalize_cur_resource_identity("123456789012", region, service, Some(&resource)),
+                    CurResourceIdentity::Unmatched(UnmatchedReason::InvalidResourceId),
+                    "{control:?}",
+                );
+            }
             assert_eq!(
                 normalize_cur_resource_identity(
                     "123456789012",

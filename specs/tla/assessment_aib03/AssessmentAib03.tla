@@ -1,5 +1,5 @@
 ---- MODULE AssessmentAib03 ----
-EXTENDS Naturals, Sequences
+EXTENDS Naturals, Sequences, FiniteSets
 
 VARIABLES phase, raw, fresh, visible, visiblePrice, committed, prior, accepted, rejected, calls, ledger, baseline, completed
 
@@ -251,9 +251,11 @@ EndsWith(text, suffix) ==
 StartsWith(text, prefix) ==
   IF Len(text) < Len(prefix) THEN FALSE ELSE Slice(text, 1, Len(prefix)) = prefix
 CharsIn(text, allowed) == \A i \in 1..Len(text) : Slice(text, i, i) \in allowed
-ControlWhitespace == {"\t", "\n", "\r"}
-BlankText(text) == CharsIn(text, {" "} \cup ControlWhitespace)
-HasControl(text) == \E i \in 1..Len(text) : Slice(text, i, i) \in ControlWhitespace
+PrintableAscii ==
+  LET alphabet == " !\"#$%&'()*+,-./0123456789:;<=>?@ABCDEFGHIJKLMNOPQRSTUVWXYZ[\\]^_`abcdefghijklmnopqrstuvwxyz{|}~"
+  IN {Slice(alphabet, i, i) : i \in 1..Len(alphabet)}
+BlankText(text) == CharsIn(text, {" ", "\t", "\n", "\r"})
+OutsidePrintableAscii(text) == ~CharsIn(text, PrintableAscii)
 Delimiters(text, separators) ==
   SelectSeq([i \in 1..Len(text) |-> i], LAMBDA i : Slice(text, i, i) \in separators)
 
@@ -506,6 +508,7 @@ CanonicalService(inp) == ScopedService(inp, ResourceArn(inp))
 Normalize(inp) ==
   IF "resource" \notin DOMAIN inp THEN MissingResult
   ELSE IF BlankText(inp.resource) THEN BlankResult
+  ELSE IF OutsidePrintableAscii(inp.resource) THEN RejectedResult
   ELSE LET arn == ResourceArn(inp)
            service == ScopedService(inp, arn)
            nameOK == IF Namespace(arn) = "rds" THEN ValidRdsName(arn.tail) ELSE TRUE
@@ -516,14 +519,14 @@ Normalize(inp) ==
 
 InputForNormalization(inp) ==
   IF "adapter" \in DOMAIN inp /\ "resource" \in DOMAIN inp
-  THEN IF inp.adapter = "CUR2" /\ BlankText(inp.resource) /\ ~HasControl(inp.resource)
+  THEN IF inp.adapter = "CUR2" /\ BlankText(inp.resource) /\ ~OutsidePrintableAscii(inp.resource)
        THEN [field \in DOMAIN inp \ {"resource"} |-> inp[field]]
        ELSE inp
   ELSE inp
 
 NormalizeCall(inp) ==
   IF "adapter" \in DOMAIN inp /\ "resource" \in DOMAIN inp
-     /\ inp.adapter = "CUR2" /\ HasControl(inp.resource)
+     /\ inp.adapter = "CUR2" /\ OutsidePrintableAscii(inp.resource)
   THEN RejectedResult
   ELSE Normalize(InputForNormalization(inp))
 
@@ -2252,6 +2255,7 @@ ControlNext ==
 ControlSpec == Init /\ [][ControlNext]_vars
 ControlSafety ==
   /\ ledger = baseline
+  /\ Cardinality(PrintableAscii) = 95
   /\ (phase \in {"invalid", "refused"} =>
       /\ fresh = RejectedResult
       /\ visible = NO_RESULT /\ visiblePrice = NO_RESULT
