@@ -436,3 +436,40 @@ fn given_config_and_notification_functions_when_validating_then_effectful_names_
     }
     Ok(())
 }
+
+#[test]
+fn given_writes_behind_read_prefixes_when_validating_then_write_keywords_are_denied() -> TestResult
+{
+    for sql in [
+        "WITH gone AS (DELETE FROM resources RETURNING *) SELECT * FROM gone",
+        "with x as (update resources set name = 'n' returning id) select * from x",
+        "WITH x AS (INSERT INTO resources DEFAULT VALUES RETURNING 1) SELECT 1",
+        "WITH x AS (MERGE INTO t USING s ON true WHEN MATCHED THEN DELETE RETURNING *) SELECT 1",
+        "EXPLAIN ANALYZE DELETE FROM resources",
+        "EXPLAIN (ANALYZE, FORMAT JSON) UPDATE resources SET name = 'n'",
+        "EXPLAIN ANALYZE CREATE TABLE x AS SELECT 1",
+        "SELECT * FROM resources FOR UPDATE",
+        "SELECT * FROM resources FOR NO KEY UPDATE",
+        "WITH x AS (SELECT 1) TRUNCATE resources",
+        "SELECT 1 FROM t WHERE (Delete)",
+    ] {
+        assert_eq!(
+            validate(sql).err().ok_or("expected an error")?.to_string(),
+            "SQL denied: data-modifying SQL keywords are forbidden",
+            "{sql}"
+        );
+    }
+    for sql in [
+        "SELECT 'DELETE FROM resources'",
+        "SELECT $$update$$",
+        "SELECT 1 -- insert into x\n",
+        "SELECT /* drop table x */ 1",
+        "SELECT \"update\", \"delete\" FROM resources",
+        "SELECT updated_at, created, deleted, copy_count, docs, calls, inserted FROM resources",
+        "SELECT * FROM resources WHERE action = 'create'",
+        "EXPLAIN ANALYZE SELECT * FROM resources",
+    ] {
+        validate(sql).map_err(|error| format!("{sql}: {error}"))?;
+    }
+    Ok(())
+}

@@ -10,6 +10,8 @@ use std::process::{Command, Stdio};
 use std::sync::{Arc, RwLock};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
+use crate::http1;
+
 pub const DEFAULT_REFRESH_MARGIN: Duration = Duration::from_secs(300);
 
 const MAX_CONFIG_FILE_BYTES: u64 = 1_048_576;
@@ -31,6 +33,32 @@ const MAX_JSON_DEPTH: usize = 32;
 const DEFAULT_HTTP_TIMEOUT: Duration = Duration::from_secs(2);
 
 const IMDS_TOKEN_TTL_SECS: u32 = 21_600;
+
+/// Upper bound on `AWS_CONTAINER_AUTHORIZATION_TOKEN_FILE`. EKS Pod Identity
+/// tokens are a few KiB; anything near this is not a token.
+const MAX_AUTH_TOKEN_FILE_BYTES: u64 = 65_536;
+
+/// IAM role names are at most 64 characters (IAM `RoleName` constraint).
+const MAX_IAM_ROLE_NAME_BYTES: usize = 64;
+
+/// Addresses the AWS SDKs accept for `AWS_CONTAINER_CREDENTIALS_FULL_URI` in
+/// addition to loopback: the ECS task metadata endpoint and the EKS Pod
+/// Identity agent (IPv4 and IPv6).
+const CONTAINER_LINK_LOCAL_ADDRS: [IpAddr; 3] = [
+    IpAddr::V4(std::net::Ipv4Addr::new(169, 254, 170, 2)),
+    IpAddr::V4(std::net::Ipv4Addr::new(169, 254, 170, 23)),
+    IpAddr::V6(std::net::Ipv6Addr::new(0xfd00, 0x0ec2, 0, 0, 0, 0, 0, 0x23)),
+];
+
+/// Which resolved peer addresses a metadata request may connect to.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum AddrPolicy {
+    /// Endpoint configured by the operator (ECS base, IMDS endpoint override).
+    Any,
+    /// Host named by `AWS_CONTAINER_CREDENTIALS_FULL_URI` as a hostname: every
+    /// resolved address must be loopback, matching the AWS SDKs.
+    LoopbackOnly,
+}
 
 #[derive(Clone, PartialEq, Eq)]
 pub struct Credentials {
@@ -430,16 +458,17 @@ impl CredentialProvider {
     where
         F: Fn(&str) -> Option<String>,
     {
-        let url = if let Some(rel) = get_env("AWS_CONTAINER_CREDENTIALS_RELATIVE_URI") {
+        let (url, policy) = if let Some(rel) = get_env("AWS_CONTAINER_CREDENTIALS_RELATIVE_URI") {
             let base = self.config.ecs_endpoint_base.trim_end_matches('/');
-            if rel.starts_with('/') {
+            let url = if rel.starts_with('/') {
                 format!("{base}{rel}")
             } else {
                 format!("{base}/{rel}")
-            }
+            };
+            (url, AddrPolicy::Any)
         } else if let Some(full) = get_env("AWS_CONTAINER_CREDENTIALS_FULL_URI") {
-            validate_container_full_uri(&full)?;
-            full
+            let policy = validate_container_full_uri(&full)?;
+            (full, policy)
         } else {
             return Ok(None);
         };
@@ -447,8 +476,7 @@ impl CredentialProvider {
         let auth_token = if let Some(token) = get_env("AWS_CONTAINER_AUTHORIZATION_TOKEN") {
             Some(token)
         } else if let Some(token_file) = get_env("AWS_CONTAINER_AUTHORIZATION_TOKEN_FILE") {
-            let raw = fs::read_to_string(&token_file)
-                .map_err(|e| CredsError::Io(format!("failed reading auth token file: {e}")))?;
+            let raw = read_auth_token_file(Path::new(&token_file))?;
             let trimmed = raw.trim().to_owned();
             if trimmed.is_empty() {
                 None
@@ -464,7 +492,7 @@ impl CredentialProvider {
             headers.push(("Authorization", token.as_str()));
         }
 
-        let resp = http_request("GET", &url, &headers, self.config.http_timeout)?;
+        let resp = http_request("GET", &url, &headers, self.config.http_timeout, policy)?;
         if resp.status != 200 {
             return Err(CredsError::Http(format!(
                 "container credentials endpoint returned HTTP {}",
@@ -479,6 +507,10 @@ impl CredentialProvider {
     where
         F: Fn(&str) -> Option<String>,
     {
+        // AWS_EC2_METADATA_SERVICE_ENDPOINT is an operator-supplied override,
+        // honoured verbatim as the AWS SDKs do (e.g. IMDS over IPv6 or a local
+        // emulator). Its bytes still pass the request-head validation in
+        // `http_request`, so it cannot inject headers.
         let base = get_env("AWS_EC2_METADATA_SERVICE_ENDPOINT")
             .unwrap_or_else(|| self.config.imds_endpoint_base.clone());
         let base = base.trim_end_matches('/');
@@ -490,7 +522,13 @@ impl CredentialProvider {
         }
 
         let roles_url = format!("{base}/latest/meta-data/iam/security-credentials/");
-        let roles_resp = http_request("GET", &roles_url, &auth_headers, self.config.http_timeout)?;
+        let roles_resp = http_request(
+            "GET",
+            &roles_url,
+            &auth_headers,
+            self.config.http_timeout,
+            AddrPolicy::Any,
+        )?;
         if roles_resp.status == 404 {
             return Ok(None);
         }
@@ -508,9 +546,16 @@ impl CredentialProvider {
             .map(str::trim)
             .find(|line| !line.is_empty())
             .ok_or_else(|| CredsError::NotFound("no IAM role attached to instance".to_owned()))?;
+        validate_imds_role_name(role)?;
 
         let creds_url = format!("{base}/latest/meta-data/iam/security-credentials/{role}");
-        let creds_resp = http_request("GET", &creds_url, &auth_headers, self.config.http_timeout)?;
+        let creds_resp = http_request(
+            "GET",
+            &creds_url,
+            &auth_headers,
+            self.config.http_timeout,
+            AddrPolicy::Any,
+        )?;
         if creds_resp.status != 200 {
             return Err(CredsError::Http(format!(
                 "IMDS credentials for role {role} returned HTTP {}",
@@ -531,6 +576,7 @@ fn fetch_imds_token(base: &str, timeout: Duration) -> Result<Option<String>, Cre
         &token_url,
         &[("X-aws-ec2-metadata-token-ttl-seconds", ttl_str.as_str())],
         timeout,
+        AddrPolicy::Any,
     )?;
 
     match token_resp.status {
@@ -546,6 +592,42 @@ fn fetch_imds_token(base: &str, timeout: Duration) -> Result<Option<String>, Cre
             "IMDSv2 token request returned HTTP {code}"
         ))),
     }
+}
+
+/// The role name comes from the metadata service and is spliced into the next
+/// request path, so restrict it to the IAM role-name alphabet
+/// (`[\w+=,.@-]{1,64}`) and refuse the dot segments that would walk the path.
+fn validate_imds_role_name(role: &str) -> Result<(), CredsError> {
+    let valid_chars = role.bytes().all(|b| {
+        b.is_ascii_alphanumeric() || matches!(b, b'_' | b'+' | b'=' | b',' | b'.' | b'@' | b'-')
+    });
+    if role.is_empty()
+        || role.len() > MAX_IAM_ROLE_NAME_BYTES
+        || !valid_chars
+        || role == "."
+        || role == ".."
+    {
+        return Err(CredsError::InvalidFormat(
+            "IMDS returned an invalid IAM role name".to_owned(),
+        ));
+    }
+    Ok(())
+}
+
+fn read_auth_token_file(path: &Path) -> Result<String, CredsError> {
+    let file = fs::File::open(path)
+        .map_err(|e| CredsError::Io(format!("failed reading auth token file: {e}")))?;
+    let mut raw = Vec::new();
+    file.take(MAX_AUTH_TOKEN_FILE_BYTES.saturating_add(1))
+        .read_to_end(&mut raw)
+        .map_err(|e| CredsError::Io(format!("failed reading auth token file: {e}")))?;
+    if u64::try_from(raw.len()).unwrap_or(u64::MAX) > MAX_AUTH_TOKEN_FILE_BYTES {
+        return Err(CredsError::InvalidFormat(format!(
+            "auth token file exceeds maximum size of {MAX_AUTH_TOKEN_FILE_BYTES} bytes"
+        )));
+    }
+    String::from_utf8(raw)
+        .map_err(|_| CredsError::InvalidFormat("auth token file is not UTF-8".to_owned()))
 }
 
 pub fn load_from_env<F>(get_env: &F) -> Result<Option<Credentials>, CredsError>
@@ -647,8 +729,92 @@ fn extract_static_from_section(
     }
 }
 
+/// Split a `credential_process` command line into argv the way a POSIX shell
+/// would for plain words: whitespace separates words, `'...'` is literal,
+/// `"..."` is literal except for backslash-escapes of `$`, `` ` ``, `"`,
+/// backslash and newline, and an unquoted backslash escapes the next character. No expansion,
+/// globbing or redirection is performed (the command is not run via a shell).
+fn split_command_line(input: &str) -> Result<Vec<String>, CredsError> {
+    #[derive(Clone, Copy, PartialEq, Eq)]
+    enum Quote {
+        None,
+        Single,
+        Double,
+    }
+    let mut words = Vec::new();
+    let mut word = String::new();
+    let mut in_word = false;
+    let mut quote = Quote::None;
+    let mut chars = input.chars();
+    while let Some(c) = chars.next() {
+        match quote {
+            Quote::Single => {
+                if c == '\'' {
+                    quote = Quote::None;
+                } else {
+                    word.push(c);
+                }
+            }
+            Quote::Double => match c {
+                '"' => quote = Quote::None,
+                '\\' => match chars.next() {
+                    Some('\n') => {}
+                    Some(n @ ('$' | '`' | '"' | '\\')) => word.push(n),
+                    Some(n) => {
+                        word.push('\\');
+                        word.push(n);
+                    }
+                    None => break,
+                },
+                _ => word.push(c),
+            },
+            Quote::None => match c {
+                '\'' => {
+                    quote = Quote::Single;
+                    in_word = true;
+                }
+                '"' => {
+                    quote = Quote::Double;
+                    in_word = true;
+                }
+                '\\' => match chars.next() {
+                    Some('\n') => {}
+                    Some(n) => {
+                        word.push(n);
+                        in_word = true;
+                    }
+                    None => {
+                        return Err(CredsError::Process(
+                            "credential_process ends with a dangling backslash".to_owned(),
+                        ));
+                    }
+                },
+                c if c.is_whitespace() => {
+                    if in_word {
+                        words.push(std::mem::take(&mut word));
+                        in_word = false;
+                    }
+                }
+                c => {
+                    word.push(c);
+                    in_word = true;
+                }
+            },
+        }
+    }
+    if quote != Quote::None {
+        return Err(CredsError::Process(
+            "credential_process has an unterminated quote".to_owned(),
+        ));
+    }
+    if in_word {
+        words.push(word);
+    }
+    Ok(words)
+}
+
 fn run_credential_process(cmd_str: &str) -> Result<Credentials, CredsError> {
-    let parts: Vec<&str> = cmd_str.split_whitespace().collect();
+    let parts = split_command_line(cmd_str)?;
     let Some((program, args)) = parts.split_first() else {
         return Err(CredsError::Process("empty credential_process".to_owned()));
     };
@@ -677,7 +843,7 @@ fn run_credential_process(cmd_str: &str) -> Result<Credentials, CredsError> {
     parse_json_credentials(&stdout)
 }
 
-fn validate_container_full_uri(url: &str) -> Result<(), CredsError> {
+fn validate_container_full_uri(url: &str) -> Result<AddrPolicy, CredsError> {
     let parsed = parse_http_url(url)?;
     if parsed.scheme == "https" {
         return Err(CredsError::Http(
@@ -692,15 +858,14 @@ fn validate_container_full_uri(url: &str) -> Result<(), CredsError> {
         .unwrap_or(&parsed.host);
 
     if host_no_brackets.eq_ignore_ascii_case("localhost") {
-        return Ok(());
+        // The name is only a promise; `http_request` checks that every address
+        // it resolves to is loopback before connecting.
+        return Ok(AddrPolicy::LoopbackOnly);
     }
-    if let Ok(ip) = host_no_brackets.parse::<IpAddr>() {
-        if ip.is_loopback()
-            || ip.to_string() == "169.254.170.2"
-            || ip.to_string() == "169.254.170.23"
-        {
-            return Ok(());
-        }
+    if let Ok(ip) = host_no_brackets.parse::<IpAddr>()
+        && (ip.is_loopback() || CONTAINER_LINK_LOCAL_ADDRS.contains(&ip))
+    {
+        return Ok(AddrPolicy::Any);
     }
     Err(CredsError::Http(format!(
         "disallowed container credentials host: {}",
@@ -792,11 +957,71 @@ struct HttpResponse {
     body: String,
 }
 
+fn enforce_addr_policy(policy: AddrPolicy, addrs: &[SocketAddr]) -> Result<(), CredsError> {
+    if policy == AddrPolicy::LoopbackOnly && !addrs.iter().all(|a| a.ip().is_loopback()) {
+        return Err(CredsError::Http(
+            "container credentials host did not resolve only to loopback addresses".to_owned(),
+        ));
+    }
+    Ok(())
+}
+
+/// Build the request head, refusing anything that could split or extend it:
+/// the method and header names must be RFC 9110 tokens, the target and host a
+/// single whitespace/control-free word, and header values free of CR/LF/NUL.
+fn build_request_head(
+    method: &str,
+    parsed: &ParsedHttpUrl,
+    headers: &[(&str, &str)],
+) -> Result<String, CredsError> {
+    let invalid = |what: &str| CredsError::Http(format!("refusing metadata request: {what}"));
+    if !http1::is_http_token(method.as_bytes()) {
+        return Err(invalid("method is not an HTTP token"));
+    }
+    if !http1::is_safe_request_word(parsed.path_and_query.as_bytes()) {
+        return Err(invalid("path contains whitespace or control bytes"));
+    }
+    if !http1::is_safe_request_word(parsed.host.as_bytes()) {
+        return Err(invalid("host contains whitespace or control bytes"));
+    }
+    if headers.len() > MAX_HTTP_HEADERS {
+        return Err(invalid("too many headers"));
+    }
+    for (k, v) in headers {
+        if !http1::is_http_token(k.as_bytes()) {
+            return Err(invalid("header name is not an HTTP token"));
+        }
+        if !http1::is_safe_field_value(v.as_bytes()) {
+            return Err(invalid("header value contains CR, LF or NUL"));
+        }
+    }
+
+    let host_header = if parsed.port == 80 {
+        parsed.host.clone()
+    } else {
+        format!("{}:{}", parsed.host, parsed.port)
+    };
+
+    let mut req = format!(
+        "{method} {} HTTP/1.1\r\nHost: {host_header}\r\nConnection: close\r\n",
+        parsed.path_and_query
+    );
+    for (k, v) in headers {
+        req.push_str(k);
+        req.push_str(": ");
+        req.push_str(v);
+        req.push_str("\r\n");
+    }
+    req.push_str("\r\n");
+    Ok(req)
+}
+
 fn http_request(
     method: &str,
     url: &str,
     headers: &[(&str, &str)],
     timeout: Duration,
+    policy: AddrPolicy,
 ) -> Result<HttpResponse, CredsError> {
     let parsed = parse_http_url(url)?;
     if parsed.scheme != "http" {
@@ -804,6 +1029,9 @@ fn http_request(
             "only plain http:// metadata endpoints are supported".to_owned(),
         ));
     }
+    // Validate before any network activity so a rejected request never
+    // reaches the endpoint, even partially.
+    let req = build_request_head(method, &parsed, headers)?;
 
     let host_for_socket = parsed
         .host
@@ -815,6 +1043,7 @@ fn http_request(
         .to_socket_addrs()
         .map_err(|e| CredsError::Http(format!("DNS/address resolution failed: {e}")))?
         .collect();
+    enforce_addr_policy(policy, &addrs)?;
 
     let first_addr = addrs
         .first()
@@ -829,24 +1058,6 @@ fn http_request(
     stream
         .set_write_timeout(Some(timeout))
         .map_err(|e| CredsError::Http(format!("set write timeout failed: {e}")))?;
-
-    let host_header = if parsed.port == 80 {
-        parsed.host.clone()
-    } else {
-        format!("{}:{}", parsed.host, parsed.port)
-    };
-
-    let mut req = format!(
-        "{method} {} HTTP/1.1\r\nHost: {host_header}\r\nConnection: close\r\n",
-        parsed.path_and_query
-    );
-    for (k, v) in headers.iter().take(MAX_HTTP_HEADERS) {
-        req.push_str(k);
-        req.push_str(": ");
-        req.push_str(v);
-        req.push_str("\r\n");
-    }
-    req.push_str("\r\n");
 
     stream
         .write_all(req.as_bytes())
@@ -1545,5 +1756,322 @@ mod tests {
         assert_eq!(provider.source().unwrap(), Some(CredentialSource::Imds));
 
         let _ = handle.join();
+    }
+
+    /// Regression tests for metadata-request hardening and credential_process.
+    mod hardening {
+        #![allow(clippy::unwrap_used, clippy::panic, clippy::let_underscore_must_use)]
+        use super::*;
+
+        /// Minimal HTTP/1.1 mock that answers up to `max_conns` requests, records
+        /// every raw request head, and gives up after `wait` without a client so a
+        /// test that expects *no* connection does not hang.
+        fn spawn_recording_mock(
+            max_conns: usize,
+            wait: Duration,
+            respond: fn(&str) -> String,
+        ) -> (
+            SocketAddr,
+            Arc<std::sync::Mutex<Vec<String>>>,
+            thread::JoinHandle<()>,
+        ) {
+            let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+            listener.set_nonblocking(true).unwrap();
+            let addr = listener.local_addr().unwrap();
+            let seen = Arc::new(std::sync::Mutex::new(Vec::new()));
+            let seen_thread = Arc::clone(&seen);
+            let handle = thread::spawn(move || {
+                let deadline = std::time::Instant::now() + wait;
+                let mut served = 0;
+                while served < max_conns && std::time::Instant::now() < deadline {
+                    let Ok((mut stream, _)) = listener.accept() else {
+                        thread::sleep(Duration::from_millis(5));
+                        continue;
+                    };
+                    served += 1;
+                    stream.set_nonblocking(false).unwrap();
+                    let mut reader = BufReader::new(&stream);
+                    let mut head = String::new();
+                    let mut line = String::new();
+                    while reader.read_line(&mut line).unwrap_or(0) > 0 {
+                        head.push_str(&line);
+                        if line == "\r\n" {
+                            break;
+                        }
+                        line.clear();
+                    }
+                    let resp = respond(&head);
+                    seen_thread.lock().unwrap().push(head);
+                    let _ = stream.write_all(resp.as_bytes());
+                }
+            });
+            (addr, seen, handle)
+        }
+
+        fn creds_response(_head: &str) -> String {
+            let body = r#"{"AccessKeyId":"AKIAMOCK","SecretAccessKey":"SECMOCK","Token":"TOKMOCK","Expiration":"2099-01-01T00:00:00Z"}"#;
+            format!(
+                "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                body.len()
+            )
+        }
+
+        fn container_provider(addr: SocketAddr) -> CredentialProvider {
+            CredentialProvider::with_config(CredentialProviderConfig {
+                ecs_endpoint_base: format!("http://{addr}"),
+                allow_env: false,
+                allow_shared_files: false,
+                allow_container: true,
+                allow_imds: false,
+                ..CredentialProviderConfig::default()
+            })
+        }
+
+        #[test]
+        fn container_auth_token_with_crlf_is_never_sent() {
+            let (addr, seen, handle) =
+                spawn_recording_mock(1, Duration::from_millis(500), creds_response);
+            let env_map = HashMap::from([
+                (
+                    "AWS_CONTAINER_CREDENTIALS_RELATIVE_URI",
+                    "/v2/credentials/abc",
+                ),
+                (
+                    "AWS_CONTAINER_AUTHORIZATION_TOKEN",
+                    "tok\r\nX-Injected: yes",
+                ),
+            ]);
+            let getter = |k: &str| env_map.get(k).map(|v| (*v).to_owned());
+            let result = container_provider(addr).resolve_with_env(&getter);
+            handle.join().unwrap();
+            assert!(result.is_err(), "{result:?}");
+            assert!(
+                seen.lock()
+                    .unwrap()
+                    .iter()
+                    .all(|h| !h.contains("X-Injected")),
+                "injected header reached the wire"
+            );
+        }
+
+        #[test]
+        fn container_relative_uri_with_crlf_is_never_sent() {
+            let (addr, seen, handle) =
+                spawn_recording_mock(1, Duration::from_millis(500), creds_response);
+            let env_map = HashMap::from([(
+                "AWS_CONTAINER_CREDENTIALS_RELATIVE_URI",
+                "/v2/creds HTTP/1.1\r\nX-Injected: yes\r\n\r\nGET /x",
+            )]);
+            let getter = |k: &str| env_map.get(k).map(|v| (*v).to_owned());
+            let result = container_provider(addr).resolve_with_env(&getter);
+            handle.join().unwrap();
+            assert!(result.is_err(), "{result:?}");
+            assert!(seen.lock().unwrap().is_empty());
+        }
+
+        #[test]
+        fn container_token_file_is_size_capped() {
+            let dir = std::env::temp_dir().join(format!(
+                "aws_wire_creds_tokfile_{}_{}",
+                std::process::id(),
+                line!()
+            ));
+            fs::create_dir_all(&dir).unwrap();
+            let token_path = dir.join("token");
+            fs::write(&token_path, "a".repeat(MAX_RESPONSE_BYTES + 1)).unwrap();
+
+            let (addr, seen, handle) =
+                spawn_recording_mock(1, Duration::from_millis(500), creds_response);
+            let token_file = token_path.to_string_lossy().into_owned();
+            let env_map = HashMap::from([
+                (
+                    "AWS_CONTAINER_CREDENTIALS_RELATIVE_URI".to_owned(),
+                    "/v2/credentials/abc".to_owned(),
+                ),
+                (
+                    "AWS_CONTAINER_AUTHORIZATION_TOKEN_FILE".to_owned(),
+                    token_file,
+                ),
+            ]);
+            let getter = |k: &str| env_map.get(k).cloned();
+            let result = container_provider(addr).resolve_with_env(&getter);
+            handle.join().unwrap();
+            let _ = fs::remove_dir_all(&dir);
+            assert!(result.is_err(), "{result:?}");
+            assert!(seen.lock().unwrap().is_empty());
+        }
+
+        fn imds_traversal_response(head: &str) -> String {
+            if head.starts_with("PUT /latest/api/token") {
+                "HTTP/1.1 200 OK\r\nContent-Length: 9\r\nConnection: close\r\n\r\nimds-tok1"
+                    .to_owned()
+            } else if head.starts_with("GET /latest/meta-data/iam/security-credentials/ ") {
+                let role = "../../../latest/user-data";
+                format!(
+                    "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{role}",
+                    role.len()
+                )
+            } else {
+                creds_response(head)
+            }
+        }
+
+        #[test]
+        fn imds_role_name_cannot_traverse_metadata_paths() {
+            let (addr, seen, handle) =
+                spawn_recording_mock(3, Duration::from_secs(2), imds_traversal_response);
+            let provider = CredentialProvider::with_config(CredentialProviderConfig {
+                imds_endpoint_base: format!("http://{addr}"),
+                allow_env: false,
+                allow_shared_files: false,
+                allow_container: false,
+                allow_imds: true,
+                ..CredentialProviderConfig::default()
+            });
+            let getter = |_: &str| None;
+            let result = provider.resolve_with_env(&getter);
+            handle.join().unwrap();
+            assert!(result.is_err(), "{result:?}");
+            assert!(
+                seen.lock().unwrap().iter().all(|h| !h.contains("..")),
+                "traversing role path was requested"
+            );
+        }
+
+        #[test]
+        fn container_full_uri_allows_eks_ipv6_link_local() {
+            validate_container_full_uri("http://[fd00:ec2::23]/v1/credentials").unwrap();
+            validate_container_full_uri("http://169.254.170.23/v1/credentials").unwrap();
+            validate_container_full_uri("http://169.254.170.2/v1/credentials").unwrap();
+            validate_container_full_uri("http://127.0.0.1:8080/creds").unwrap();
+            validate_container_full_uri("http://[::1]/creds").unwrap();
+            assert!(validate_container_full_uri("http://169.254.169.254/creds").is_err());
+            assert!(validate_container_full_uri("http://example.com/creds").is_err());
+            assert!(validate_container_full_uri("http://10.0.0.1/creds").is_err());
+        }
+
+        #[cfg(unix)]
+        #[test]
+        fn credential_process_honours_quoted_paths_and_args() {
+            use std::os::unix::fs::PermissionsExt;
+            let dir = std::env::temp_dir().join(format!(
+                "aws wire creds proc {}_{}",
+                std::process::id(),
+                line!()
+            ));
+            fs::create_dir_all(&dir).unwrap();
+            let script = dir.join("emit creds.sh");
+            fs::write(
+                &script,
+                "#!/bin/sh\n[ \"$1\" = \"--profile\" ] || exit 3\n[ \"$2\" = \"my role\" ] || exit 4\n[ \"$3\" = 'it\"s' ] || exit 5\n[ \"$#\" = 3 ] || exit 6\nprintf '%s' '{\"Version\":1,\"AccessKeyId\":\"AKIAPROC\",\"SecretAccessKey\":\"SECPROC\"}'\n",
+            )
+            .unwrap();
+            fs::set_permissions(&script, fs::Permissions::from_mode(0o755)).unwrap();
+            let cmd = format!(
+                "\"{}\" --profile 'my role' it\\\"s",
+                script.to_string_lossy()
+            );
+            let result = run_credential_process(&cmd);
+            let _ = fs::remove_dir_all(&dir);
+            let creds = result.unwrap();
+            assert_eq!(creds.access_key_id, "AKIAPROC");
+        }
+
+        #[test]
+        fn split_command_line_follows_posix_quoting() {
+            let cases: &[(&str, &[&str])] = &[
+                (
+                    "aws-vault exec prod --json",
+                    &["aws-vault", "exec", "prod", "--json"],
+                ),
+                ("  a\t b \n c  ", &["a", "b", "c"]),
+                ("'/opt/my tools/bin' --x", &["/opt/my tools/bin", "--x"]),
+                (
+                    "\"/opt/my tools/bin\" \"a b\"",
+                    &["/opt/my tools/bin", "a b"],
+                ),
+                (r#"a\ b c"#, &["a b", "c"]),
+                (r#""a\"b" 'c\d'"#, &["a\"b", "c\\d"]),
+                (r#""a\xb""#, &["a\\xb"]),
+                ("'' x \"\"", &["", "x", ""]),
+                ("pre'mid dle'post", &["premid dlepost"]),
+                ("", &[]),
+            ];
+            for (input, want) in cases {
+                let got = split_command_line(input).unwrap();
+                assert_eq!(&got, want, "{input:?}");
+            }
+            for bad in ["'open", "\"open", "a\\", "\"a\\"] {
+                assert!(split_command_line(bad).is_err(), "{bad:?}");
+            }
+            assert!(run_credential_process("   ").is_err());
+        }
+
+        #[test]
+        fn imds_role_names_are_restricted() {
+            for ok in ["test-role", "My_Role+=,.@-1", "a", &"r".repeat(64), "a..b"] {
+                validate_imds_role_name(ok).unwrap();
+            }
+            for bad in [
+                "",
+                ".",
+                "..",
+                "../x",
+                "a/b",
+                "a?b",
+                "a#b",
+                "a b",
+                "a\r\nX: y",
+                "a%2fb",
+                "rôle",
+                &"r".repeat(65),
+            ] {
+                assert!(validate_imds_role_name(bad).is_err(), "{bad:?}");
+            }
+        }
+
+        #[test]
+        fn localhost_full_uri_requires_loopback_resolution() {
+            assert_eq!(
+                validate_container_full_uri("http://localhost:8080/creds").unwrap(),
+                AddrPolicy::LoopbackOnly
+            );
+            let loopback: Vec<SocketAddr> =
+                vec!["127.0.0.1:80".parse().unwrap(), "[::1]:80".parse().unwrap()];
+            enforce_addr_policy(AddrPolicy::LoopbackOnly, &loopback).unwrap();
+            let mixed: Vec<SocketAddr> = vec![
+                "127.0.0.1:80".parse().unwrap(),
+                "10.1.2.3:80".parse().unwrap(),
+            ];
+            assert!(enforce_addr_policy(AddrPolicy::LoopbackOnly, &mixed).is_err());
+            let remote: Vec<SocketAddr> = vec!["169.254.169.254:80".parse().unwrap()];
+            assert!(enforce_addr_policy(AddrPolicy::LoopbackOnly, &remote).is_err());
+            enforce_addr_policy(AddrPolicy::Any, &remote).unwrap();
+        }
+
+        #[test]
+        fn metadata_request_head_rejects_injection() {
+            let parsed = parse_http_url("http://169.254.169.254/latest/api/token").unwrap();
+            let ok = build_request_head(
+                "PUT",
+                &parsed,
+                &[("X-aws-ec2-metadata-token-ttl-seconds", "21600")],
+            )
+            .unwrap();
+            assert_eq!(
+                ok,
+                "PUT /latest/api/token HTTP/1.1\r\nHost: 169.254.169.254\r\nConnection: close\r\nX-aws-ec2-metadata-token-ttl-seconds: 21600\r\n\r\n"
+            );
+            assert!(build_request_head("GET\r\nX: y", &parsed, &[]).is_err());
+            assert!(build_request_head("G T", &parsed, &[]).is_err());
+            assert!(build_request_head("GET", &parsed, &[("Authorization", "a\r\nX: y")]).is_err());
+            assert!(build_request_head("GET", &parsed, &[("Authorization", "a\0")]).is_err());
+            assert!(build_request_head("GET", &parsed, &[("Bad Name", "v")]).is_err());
+            assert!(build_request_head("GET", &parsed, &[("Bad:Name", "v")]).is_err());
+            let spaced = parse_http_url("http://h/a b").unwrap();
+            assert!(build_request_head("GET", &spaced, &[]).is_err());
+            let crlf_host = parse_http_url("http://h\r\nX-y/a").unwrap();
+            assert!(build_request_head("GET", &crlf_host, &[]).is_err());
+        }
     }
 }

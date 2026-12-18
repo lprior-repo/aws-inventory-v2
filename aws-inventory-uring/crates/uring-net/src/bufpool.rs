@@ -571,12 +571,27 @@ impl OwnedBuf {
         Ok(())
     }
 
+    /// Reset the read cursor and set the readable length to `new_len`.
+    ///
+    /// Slots are recycled without being cleared, so growing past the current
+    /// length zero-fills the newly exposed bytes rather than revealing data left
+    /// by a previous owner of the slot (e.g. another connection's response).
+    /// To expose bytes the kernel has just written, use [`Self::commit`].
     pub fn set_len(&mut self, new_len: usize) -> Result<(), BufPoolError> {
         if new_len > self.pool.buf_size {
             return Err(BufPoolError::Overflow {
                 requested: new_len,
                 available: self.pool.buf_size,
             });
+        }
+        if new_len > self.len {
+            let old_len = self.len;
+            // SAFETY: this handle owns slot `buf_index`, and
+            // `old_len < new_len <= buf_size`, so the range is in bounds.
+            unsafe {
+                let base = self.pool.slot_ptr(self.buf_index);
+                std::ptr::write_bytes(base.add(old_len), 0, new_len - old_len);
+            }
         }
         self.pos = 0;
         self.len = new_len;
@@ -874,5 +889,27 @@ mod tests {
             ProvidedBufRingConfig::new(256, 0).validate(),
             Err(BufPoolError::InvalidConfig(_))
         ));
+    }
+
+    #[test]
+    fn set_len_never_exposes_a_previous_owners_bytes() {
+        let pool = BufPool::new(BufPoolConfig::new(1, 32)).expect("pool");
+        {
+            let mut first = pool.acquire().expect("first");
+            first
+                .extend_from_slice(b"secret-session-token-0123456789")
+                .expect("fill");
+        }
+        let mut second = pool.acquire().expect("second");
+        second.extend_from_slice(b"abc").expect("write");
+        second.set_len(16).expect("grow");
+        assert_eq!(&second.as_slice()[..3], b"abc");
+        assert!(second.as_slice()[3..].iter().all(|&b| b == 0));
+
+        second.set_len(2).expect("shrink");
+        assert_eq!(second.as_slice(), b"ab");
+        second.set_len(4).expect("regrow");
+        assert_eq!(second.as_slice(), b"ab\0\0");
+        assert!(second.set_len(33).is_err());
     }
 }

@@ -85,21 +85,41 @@ impl AuthToken {
 
     #[cfg(unix)]
     pub fn create_file(path: &Path) -> Result<()> {
+        Self::create_file_with(path, |parent| std::fs::File::open(parent)?.sync_all())
+    }
+
+    /// Writes a fresh token to `path` (which must not exist). If any step after
+    /// the file is created fails, the file is removed so a secret is never left
+    /// behind on a path the caller was told was not created.
+    #[cfg(unix)]
+    fn create_file_with(
+        path: &Path,
+        sync_parent: impl FnOnce(&Path) -> std::io::Result<()>,
+    ) -> Result<()> {
         use std::os::unix::fs::OpenOptionsExt;
         let mut file = std::fs::OpenOptions::new()
             .write(true)
             .create_new(true)
             .mode(0o600)
             .open(path)?;
-        let secret = Self::generate();
-        file.write_all(crate::model::hex(secret.0.as_ref()).as_bytes())?;
-        file.write_all(b"\n")?;
-        file.sync_all()?;
-        let parent = path
-            .parent()
-            .filter(|p| !p.as_os_str().is_empty())
-            .unwrap_or(Path::new("."));
-        std::fs::File::open(parent)?.sync_all()?;
+        let written = (|| -> std::io::Result<()> {
+            let secret = Self::generate();
+            file.write_all(crate::model::hex(secret.0.as_ref()).as_bytes())?;
+            file.write_all(b"\n")?;
+            file.sync_all()?;
+            let parent = path
+                .parent()
+                .filter(|p| !p.as_os_str().is_empty())
+                .unwrap_or(Path::new("."));
+            sync_parent(parent)
+        })();
+        if let Err(error) = written {
+            drop(file);
+            if let Err(cleanup) = std::fs::remove_file(path) {
+                tracing::warn!(%cleanup, "failed to remove partially created control token");
+            }
+            return Err(error.into());
+        }
         Ok(())
     }
 
@@ -154,6 +174,26 @@ fn nibble(value: u8) -> Result<u8> {
 mod tests {
     use super::*;
     use tokio::io::duplex;
+
+    #[cfg(unix)]
+    #[test]
+    fn create_file_removes_the_secret_when_parent_sync_fails() -> Result<()> {
+        let dir = tempfile::tempdir()?;
+        let path = dir.path().join("control.token");
+        let failed = AuthToken::create_file_with(&path, |_| {
+            Err(std::io::Error::other("injected parent fsync failure"))
+        });
+        if failed.is_ok() {
+            return Err(Error::Invalid("injected parent fsync failure was ignored"));
+        }
+        if path.exists() {
+            return Err(Error::Invalid("secret file left behind after failure"));
+        }
+
+        AuthToken::create_file(&path)?;
+        AuthToken::load(&path)?;
+        Ok(())
+    }
 
     #[tokio::test]
     async fn accept_rejects_old_protocol_version() -> Result<()> {
