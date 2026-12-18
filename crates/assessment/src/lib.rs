@@ -31,6 +31,7 @@ pub mod ops {
     pub mod eks_lifecycle;
     pub mod health_change;
     pub mod instant;
+    pub mod lambda_exposure;
     pub mod lambda_lifecycle;
     pub mod maintenance_calendar;
     pub mod quota_trend;

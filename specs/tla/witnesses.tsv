@@ -1022,3 +1022,6 @@ assessment_aii05/AssessmentAii05.instance-resource-overflow.expect-violation.cfg
 assessment_aii06/AssessmentAii06.id-prefixed-numeric-sensitivity.expect-violation.cfg	12	Invariant NotReachedIdPrefixedNumericSensitivity is violated.
 assessment_aii06/AssessmentAii06.quoted-number-output-overflow.expect-violation.cfg	12	Invariant NotReachedQuotedNumberOutputOverflow is violated.
 assessment_aii06/AssessmentAii06.signed-terraform-version-overflow.expect-violation.cfg	12	Invariant NotReachedSignedTerraformVersionOverflow is violated.
+assessment_aio04/AssessmentAio04.edge.expect-violation.cfg	12	Invariant NotReachedEdge is violated.
+assessment_aio04/AssessmentAio04.failure.expect-violation.cfg	12	Invariant NotReachedFailure is violated.
+assessment_aio04/AssessmentAio04.happy.expect-violation.cfg	12	Invariant NotReachedHappy is violated.
