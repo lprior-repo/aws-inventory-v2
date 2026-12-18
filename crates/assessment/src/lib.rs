@@ -49,6 +49,8 @@ pub mod maps {
     pub mod budget;
     pub mod global;
     pub mod graph;
+    pub mod path;
+    pub mod path_report;
 }
 pub mod ops {
     pub mod calendar;
