@@ -268,6 +268,34 @@ fn conflicting_scopes_reject_in_either_order_without_poisoning_recovery()
 }
 
 #[test]
+fn scope_budget_applies_before_duplicate_evidence_is_collapsed()
+-> Result<(), Box<dyn std::error::Error>> {
+    use inventory_assessment::evidence::e05::MAX_SCOPES;
+
+    let key = resource("i-scope-limit")?;
+    let inputs = [recommendation(
+        &key,
+        "compute",
+        "choice",
+        "saving",
+        7,
+        EstimateKind::Gross,
+    )];
+    let scopes = vec![complete_scope(&key)[0]; MAX_SCOPES + 1];
+    assert_eq!(
+        deduplicate(&inputs, &scopes),
+        Err(AssessmentError::TooManyScopes)
+    );
+    let accepted = deduplicate(&inputs, &scopes[..MAX_SCOPES])?;
+    assert_eq!(accepted.scopes().len(), 1);
+    assert_eq!(
+        accepted.amounts()[0].verified,
+        VerifiedTotal::Complete(Money::new(7, Currency::USD))
+    );
+    Ok(())
+}
+
+#[test]
 fn exact_recommendation_limit_is_accepted() -> Result<(), Box<dyn std::error::Error>> {
     let resource = resource("i-0abc123")?;
     let scopes = complete_scope(&resource);
