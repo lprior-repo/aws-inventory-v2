@@ -45,6 +45,7 @@ TiedSource == <<TieFirst, TieFirstLater, TieLastEarlier, TieLast>>
 EmptySource == <<>>
 
 AcceptedWindow == [start |-> 10, end |-> 12]
+MismatchSource == Append(AcceptedSource, UsagePoint(13, UsageKnown(22)))
 
 SourceFor(inputCase) ==
   IF inputCase = "accepted" THEN AcceptedSource
@@ -59,7 +60,7 @@ SourceFor(inputCase) ==
   ELSE IF inputCase = "recovery" THEN AcceptedSource
   ELSE IF inputCase \in {"service_mismatch", "period_mismatch", "unit_mismatch",
                           "code_mismatch", "account_mismatch", "region_mismatch"}
-       THEN AcceptedSource
+       THEN MismatchSource
        ELSE EmptySource
 
 LimitFor(inputCase) ==
@@ -213,7 +214,7 @@ IdentityMismatchOracle(reason) ==
   [variant |-> "Err", reason |-> reason]
 
 MismatchOutcome(inputCase) ==
-  Pair(Observations(AcceptedSource, IdentityFor(inputCase)), 1)
+  Pair(Observations(MismatchSource, IdentityFor(inputCase)), 1)
 
 ServiceMismatchOutcome == MismatchOutcome("service_mismatch")
 PeriodMismatchOutcome == MismatchOutcome("period_mismatch")
@@ -323,7 +324,7 @@ MismatchStep(currentPhase, nextCase, nextPhase) ==
   /\ phase = currentPhase
   /\ inputCase' = nextCase
   /\ window' = AcceptedWindow
-  /\ source' = AcceptedSource
+  /\ source' = MismatchSource
   /\ limit' = KnownLimit
   /\ selected' = Project(MismatchOutcome(nextCase), window')
   /\ identity' = IdentityFor(nextCase)
@@ -552,6 +553,8 @@ InputRefinement ==
 ProjectionContract ==
   IF phase \in 7..12
   THEN /\ PairingOutcome.variant = "Err"
+       /\ source[Len(source)].timestamp > window.end
+       /\ Select(source, window, 1, Len(source)) = AcceptedSource
        /\ selected = <<>>
        /\ result = NoResult
   ELSE /\ PairingOutcome.variant = "Ok"

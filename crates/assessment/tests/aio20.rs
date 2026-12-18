@@ -459,6 +459,15 @@ fn mismatched_observation_identity_is_rejected_before_forecasting()
         CoverageClass::Fresh,
     )?;
     assert_eq!(accepted, forecast_at(2_666_666_667)?);
+    let outside = [
+        point(0, Some("1"))?,
+        point(2_000_000_000, Some("4"))?,
+        observation(2_000_000_001, Some("4"), "210987654321", "us-west-2", "L-1", "Count")?,
+    ];
+    assert!(matches!(
+        QuotaForecastPairing::new(&input, &outside),
+        Err(QuotaForecastPairingError::AccountMismatch)
+    ));
     let cases = [
         (
             observation(0, Some("1"), "210987654321", "us-west-2", "L-1", "Count")?,
