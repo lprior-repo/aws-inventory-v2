@@ -116,6 +116,12 @@ pub(super) async fn run_denied() -> Result<()> {
     run_denied_pipeline(stack.environment(), &oracle).await
 }
 
+pub(super) async fn run_durable_completion() -> Result<()> {
+    let stack = Stack::start().await?;
+    let oracle = seed_live(stack.environment(), stack.credentials()).await?;
+    sql_writing::verify_durable_completion(stack.environment(), &oracle).await
+}
+
 async fn seed_live(
     environment: &Environment,
     credentials: &Credentials,

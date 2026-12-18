@@ -19,6 +19,8 @@ pub(super) use work::{WorkBatch, work, work_with_row_children};
 pub(crate) mod policy_dfgk_tests;
 #[cfg(test)]
 mod scalar_tests;
+#[cfg(test)]
+mod lambda_tests;
 pub(super) use context_budget::PageContextBudget;
 #[cfg(test)]
 pub(super) use context_budget::Rows;
@@ -73,7 +75,7 @@ impl<'a, 'catalog> Context<'a, 'catalog> {
                 .consumers
                 .stage_id("lambda", "ListVersionsByFunction", None)
                 .is_some_and(|stage| {
-                    self.consumers.dependents(stage).is_empty()
+                    self.consumers.downstream_count(stage) == 0
                         && self.consumers.consumers(stage).next().is_none()
                 });
         self

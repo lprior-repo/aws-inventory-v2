@@ -555,27 +555,98 @@ pub(in crate::execution) mod tests {
         Ok(())
     }
 
-    #[test]
-    fn cold_starts_include_dependency_producers_and_paged_tail() -> TestResult {
+    #[cfg(feature = "memory-shadow")]
+    #[tokio::test]
+    async fn cold_starts_include_dependency_producers_and_paged_tail() -> TestResult {
         let bytes = ec2_catalog()?;
         let catalog = RuntimeCatalog::from_bytes(&bytes)?;
         let index = page::consumer_index::ConsumerIndex::build(&catalog)?;
-        for (operation, early) in [
-            ("DescribeVpcs", true),
-            ("DescribeSecurityGroupRules", true),
-            ("DescribeCoipPools", true),
-            ("DescribeAccountAttributes", false),
+        let account = AccountId::parse("111111111111")?;
+        let region = Region::parse("us-east-1")?;
+        let sweep = SweepId::new("cold-root-order".to_owned())?;
+        let mut roots = Vec::new();
+        for operation in [
+            "DescribeVpcs",
+            "DescribeSecurityGroupRules",
+            "DescribeCoipPools",
+            "DescribeAccountAttributes",
         ] {
             let plan = catalog.lookup("ec2", operation).ok_or(operation)?;
             let dependents = downstream_count(plan, None, &index);
+            let expected = match operation {
+                "DescribeVpcs" | "DescribeSecurityGroupRules" | "DescribeCoipPools" => true,
+                "DescribeAccountAttributes" => false,
+                _ => return Err("unexpected cold fixture root".into()),
+            };
             assert_eq!(
                 crate::cold_start_cost(plan, dependents)
                     >= crate::cold_start::COLD_START_PRIORITY_THRESHOLD,
-                early,
+                expected,
                 "{operation}"
             );
+            let scope = scope_key(plan, &account, region.clone())?;
+            let promoted = priority_root(
+                plan,
+                &scope,
+                &index,
+                true,
+                &std::collections::HashSet::new(),
+            ) > 0;
+            assert_eq!(promoted, expected, "dispatch eligibility for {operation}");
+            let mut root = WorkSpec::new(sweep.clone(), scope, None, Vec::new())?;
+            if promoted {
+                root.prioritize_cold_start();
+            }
+            roots.push(root);
         }
+        let (store, scope_set) = memory_queue(roots, &catalog).await?;
+        let leases = store.claim_batch(&sweep, 1, 100, 4).await?;
+        let claimed = leases
+            .iter()
+            .map(|lease| lease.scope().operation().as_str())
+            .collect::<Vec<_>>();
+        let prioritized = claimed.iter().take(3).copied().collect::<std::collections::BTreeSet<_>>();
+        assert_eq!(
+            prioritized,
+            std::collections::BTreeSet::from([
+                "DescribeSecurityGroupRules",
+                "DescribeVpcs",
+                "DescribeCoipPools",
+            ]),
+            "all eligible chain producers must precede independent leaves"
+        );
+        assert_eq!(claimed.get(3).copied(), Some("DescribeAccountAttributes"));
+        assert_eq!(scope_set.len(), 4);
         Ok(())
+    }
+
+    #[cfg(feature = "memory-shadow")]
+    async fn memory_queue(
+        roots: Vec<WorkSpec>,
+        catalog: &RuntimeCatalog<'_>,
+    ) -> TestResult<(inventory_engine::inventory::MemorySweep, std::collections::BTreeSet<ScopeKey>)> {
+        use inventory_engine::inventory::{MemorySweep, MemorySweepLimits, StageLimits};
+        use std::num::NonZeroUsize;
+        use tokio_util::sync::CancellationToken;
+        let registry = SchemaRegistry::new(catalog.raw_bytes(), catalog.schemas().to_vec())?;
+        let account = AccountId::parse("111111111111")?;
+        let sweep = roots.first().ok_or("cold fixture roots absent")?.sweep().clone();
+        let limits = MemorySweepLimits {
+            queue_scopes: NonZeroUsize::new(16).ok_or("zero queue scope limit")?,
+            queue_tokens: NonZeroUsize::new(16).ok_or("zero queue token limit")?,
+            queue_bytes: NonZeroUsize::new(65_536).ok_or("zero queue byte limit")?,
+            stage: StageLimits {
+                items: NonZeroUsize::new(16).ok_or("zero stage item limit")?,
+                payload_bytes: NonZeroUsize::new(65_536).ok_or("zero stage byte limit")?,
+            },
+            seed_items: NonZeroUsize::new(16).ok_or("zero seed item limit")?,
+            seed_bytes: NonZeroUsize::new(65_536).ok_or("zero seed byte limit")?,
+        };
+        let store = MemorySweep::new(account.clone(), registry, limits, CancellationToken::new());
+        store.create_sweep_manifest(&sweep, &account).await?;
+        store.seed_works(&roots).await?;
+        let scopes = roots.iter().map(|root| root.scope().clone()).collect();
+        Ok((store, scopes))
     }
 
     #[test]

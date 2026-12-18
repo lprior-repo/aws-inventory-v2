@@ -18,6 +18,50 @@ pub(super) fn is_listing(plan: &CallablePlan<'_>) -> bool {
     plan.service_name() == "lambda" && plan.operation_name() == "ListFunctions"
 }
 
+pub(super) fn bulk_version_field(
+    catalog: &inventory_core::catalog::runtime::RuntimeCatalog<'_>,
+    selectors: &[String],
+) -> Result<Option<FieldId>, SweepError> {
+    let selected = |operation: &str| {
+        selectors
+            .iter()
+            .any(|selector| selector.split_once(':') == Some(("lambda", operation)))
+    };
+    if selected("ListVersionsByFunction") {
+        return Ok(None);
+    }
+    if !selected("ListFunctions")
+        && catalog
+            .lookup("lambda", "ListVersionsByFunction")
+            .is_none()
+    {
+        return Ok(None);
+    }
+    catalog
+        .lookup("lambda", "ListFunctions")
+        .map(version_field)
+        .transpose()
+}
+
+pub(super) fn uses_version_evidence(
+    catalog: &inventory_core::catalog::runtime::RuntimeCatalog<'_>,
+    selectors: &[String],
+    bulk: bool,
+    resume: bool,
+    custom_endpoint: bool,
+    page_limited: bool,
+) -> bool {
+    bulk
+        && !resume
+        && !custom_endpoint
+        && !page_limited
+        && catalog
+            .lookup("lambda", "ListProvisionedConcurrencyConfigs")
+            .is_some()
+        && !selectors
+            .iter()
+            .any(|selector| selector == "lambda:ListProvisionedConcurrencyConfigs")
+}
 pub(super) fn version_field(plan: &CallablePlan<'_>) -> Result<FieldId, SweepError> {
     if !plan.resource_emissions().iter().any(|emission| {
         emission.key() == "function_versions"
