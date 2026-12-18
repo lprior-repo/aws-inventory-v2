@@ -27,6 +27,7 @@ pub struct BillingPeriod<'a> {
 }
 
 #[cfg_attr(inventory_verus, verus_verify)]
+#[cfg_attr(inventory_verus, verifier::auto_expose_derives)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum CurField {

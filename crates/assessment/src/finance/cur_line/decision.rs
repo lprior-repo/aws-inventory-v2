@@ -42,7 +42,7 @@ pub(crate) struct Row<'a, P, C> {
 
 #[cfg(inventory_verus)]
 verus! {
-    pub(super) closed spec fn projected_row<'a, P, C>(
+    pub(crate) closed spec fn projected_row<'a, P, C>(
         raw: &RawCurLine<'a>, period: P, currency: C, maximum: usize,
     ) -> Result<Row<'a, P, C>, AmountError> {
         match required_amount_result(raw.amount, maximum) {
@@ -64,7 +64,7 @@ verus! {
         }
     }
 
-    spec fn required_amount_result(text: Option<&str>, maximum: usize) -> Result<&str, AmountError> {
+    pub(crate) closed spec fn required_amount_result(text: Option<&str>, maximum: usize) -> Result<&str, AmountError> {
         match text {
             None => Err(AmountError::Missing),
             Some(value) if value.len() == 0 => Err(AmountError::Empty),
