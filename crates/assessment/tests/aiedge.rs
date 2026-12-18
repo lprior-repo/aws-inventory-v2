@@ -382,7 +382,7 @@ fn canonical_graph_preserves_native_verified_neighbors_directionally() -> Result
 #[test]
 fn canonical_graph_preserves_ambiguous_incidence_without_inventing_candidates(
 ) -> Result<(), Box<dyn Error>> {
-    let source = endpoint("i-source")?;
+    let source = endpoint("i-0-source")?;
     let first = endpoint("i-candidate-a")?;
     let omitted = endpoint("i-candidate-b")?;
     let observations = [
@@ -429,7 +429,7 @@ fn canonical_graph_preserves_ambiguous_incidence_without_inventing_candidates(
     assert!(matches!(
         source_claim.claimed_resolution(),
         Resolution::Ambiguous(candidates)
-            if candidates == [first, omitted]
+            if candidates.as_ref() == &[first, omitted][..]
     ));
 
     let candidate_assessment = index.assess(first)?;
