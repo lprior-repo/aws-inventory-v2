@@ -287,6 +287,16 @@ impl<'a> ValidatedQueryCatalog<'a> {
 
     pub fn definitions(&self) -> &[NamedQueryDefinition] { &self.definitions }
 
+    pub fn open_session<'catalog, 'snapshot>(
+        &'catalog self,
+        tables: &'snapshot SnapshotTables,
+    ) -> Result<NamedQuerySession<'catalog, 'snapshot, 'a>, NamedQueryRunError> {
+        if tables.schema() != self.schema {
+            return Err(NamedQueryRunError::SnapshotSchemaMismatch);
+        }
+        Ok(NamedQuerySession { catalog: self, tables })
+    }
+
     pub async fn run(
         &self,
         id: QueryId,
@@ -295,12 +305,33 @@ impl<'a> ValidatedQueryCatalog<'a> {
         budget: QueryBudget,
         cancel: &CancellationToken,
     ) -> Result<QueryOutcome, NamedQueryRunError> {
+        if tables.schema() != self.schema {
+            return Err(NamedQueryRunError::SnapshotSchemaMismatch);
+        }
         let definition = self.definitions.iter().find(|definition| definition.id() == id)
             .ok_or(NamedQueryRunError::UnknownId(id))?;
         run_validated_named_query(
             &ValidatedNamedQuery { definition }, supplied, tables, budget, cancel,
         ).await
     }
+}
+
+pub struct NamedQuerySession<'catalog, 'snapshot, 'schema> {
+    catalog: &'catalog ValidatedQueryCatalog<'schema>,
+    tables: &'snapshot SnapshotTables,
+}
+
+impl NamedQuerySession<'_, '_, '_> {
+    pub async fn run(
+        &self,
+        id: QueryId,
+        supplied: &[NamedValue],
+        budget: QueryBudget,
+        cancel: &CancellationToken,
+    ) -> Result<QueryOutcome, NamedQueryRunError> {
+        self.catalog.run(id, supplied, self.tables, budget, cancel).await
+    }
+
 }
 
 #[derive(Clone, Debug)]
@@ -659,6 +690,8 @@ fn region_is_valid(region: &str) -> bool {
 
 #[derive(Debug, thiserror::Error)]
 pub enum NamedQueryRunError {
+    #[error("snapshot schema differs from the validated named-query catalog")]
+    SnapshotSchemaMismatch,
     #[error("named query is unavailable: {0}")]
     UnknownId(QueryId),
     #[error("named query validation failed: {0}")]
