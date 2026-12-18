@@ -121,6 +121,7 @@ pub mod release {
 pub mod report {
     pub mod action_plan;
     pub mod branding;
+    pub mod compose;
     pub mod csv;
     pub mod evidence;
     pub mod delivery {

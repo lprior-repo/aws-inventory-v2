@@ -151,6 +151,10 @@ assessment_air17/AssessmentAir17.lifecycle-unavailable.expect-violation.cfg	12	I
 assessment_air17/AssessmentAir17.lifecycle-unknown-parent.expect-violation.cfg	12	Invariant NotReachedLifecycleUnknownParent is violated.
 assessment_air17/AssessmentAir17.recovery.expect-violation.cfg	12	Invariant NotReachedRecovery is violated.
 assessment_air17/AssessmentAir17.service-only.expect-violation.cfg	12	Invariant NotReachedServiceSelection is violated.
+assessment_air24/AssessmentAir24.adverse.expect-violation.cfg	12	Invariant NotReachedAdverse is violated.
+assessment_air24/AssessmentAir24.boundary.expect-violation.cfg	12	Invariant NotReachedBoundary is violated.
+assessment_air24/AssessmentAir24.happy.expect-violation.cfg	12	Invariant NotReachedHappy is violated.
+assessment_air24/AssessmentAir24.recovery.expect-violation.cfg	12	Invariant NotReachedRecovery is violated.
 assessment_air11/AssessmentAir11.absent-after-success.expect-violation.cfg	12	Invariant NotReachedAbsentAfterSuccess is violated.
 assessment_air11/AssessmentAir11.absent-complete-state-without-time.expect-violation.cfg	12	Invariant NotReachedAbsentCompleteStateWithoutTime is violated.
 assessment_air11/AssessmentAir11.absent.expect-violation.cfg	12	Invariant NotReachedAbsentObservation is violated.
