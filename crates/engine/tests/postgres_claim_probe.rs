@@ -172,23 +172,26 @@ async fn compare_legacy_and_batch(
 #[ignore = "requires INVENTORY_POSTGRES_URL; compact claim-order regression"]
 async fn compact_postgres_fixture_preserves_exact_equal_priority_order_for_indexed_and_bulk_claims()
 -> TestResult {
+    compact_postgres_case("compact-indexed", LIMIT).await?;
+    compact_postgres_case("compact-bulk", LIMIT.saturating_add(1)).await
+}
+
+async fn compact_postgres_case(sweep_name: &str, limit: u16) -> TestResult {
     const ROWS: u32 = 258;
     let database = TestDatabase::create(&admin_url()?).await?;
-    let url = DatabaseUrl::parse(database.url())?;
-    let pool = PgPool::connect(database.url()).await?;
-    let (registry, _) = registry(1, None)?;
-    let store = PgStore::create(&url, registry, PgWriteConfig::default()).await?;
     let result = async {
-        compact_order_case(&store, &pool, "compact-indexed", ROWS, LIMIT).await?;
-        compact_order_case(&store, &pool, "compact-bulk", ROWS, LIMIT.saturating_add(1)).await?;
-        Ok::<_, Box<dyn std::error::Error>>(())
+        let url = DatabaseUrl::parse(database.url())?;
+        let pool = PgPool::connect(database.url()).await?;
+        let (registry, _) = registry(1, None)?;
+        let store = PgStore::create(&url, registry, PgWriteConfig::default()).await?;
+        let result = compact_order_case(&store, &pool, sweep_name, ROWS, limit).await;
+        store.close().await;
+        pool.close().await;
+        result
     }
     .await;
-    store.close().await;
-    pool.close().await;
     let cleanup = database.finish().await;
-    result.and(cleanup.map_err(Into::into))?;
-    Ok(())
+    result.and(cleanup.map_err(Into::into))
 }
 
 async fn compact_order_case(
