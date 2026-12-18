@@ -4,7 +4,11 @@ use inventory_assessment::finance::cost_explorer_adapter::{
     MAX_CE_DIMENSIONS, MAX_CE_GROUPS_PER_PERIOD, MAX_CE_METRICS_PER_GROUP,
     MAX_CE_PERIODS, adapt_ce_response,
 };
-use inventory_assessment::prices::p01::PriceError;
+use inventory_assessment::finance::cost_explorer_query::{
+    consume_cost_explorer_response, CostExplorerQuery, PageCoverage, QueryError,
+    RangeCoverage, RequestedMonthRange, RequestedRangeError,
+};
+use inventory_assessment::prices::p01::{PriceDate, PriceError};
 use proptest::prelude::*;
 use std::error::Error;
 
@@ -28,9 +32,9 @@ fn observe<'a>(
     periods: &'a [CeResultByTime<'a>],
     dimensions: &'a [CeDimension<'a>],
     next_page_token: Option<&'a str>,
-) -> Result<inventory_assessment::finance::cost_explorer_adapter::CeObservation<'a>, std::io::Error> {
+) -> Result<inventory_assessment::finance::cost_explorer_adapter::CeObservation<'a>, String> {
     adapt_ce_response(&response(periods, next_page_token), dimensions, CeMetric::UnblendedCost)
-        .map_err(|error| std::io::Error::other(error.to_string()))
+        .map_err(|error| error.to_string())
 }
 
 
@@ -72,7 +76,6 @@ fn group<'a>(keys: &'a [&'a str], metrics: &'a [CeMetricAmount<'a>]) -> CeGroup<
 #[test]
 fn grouped_production_consumer_preserves_period_dimensions_order_amount_and_provenance() -> Result<(), Box<dyn Error>> {
     let dims = dimensions()?;
-    let dims_ref = &dims;
     let keys_a = ["EC2", "us-east-1"];
     let keys_b = ["S3", "eu-west-1"];
     let metric_a = [metric("1.2345678901", "USD")];
@@ -82,7 +85,7 @@ fn grouped_production_consumer_preserves_period_dimensions_order_amount_and_prov
         CeGroup { keys: &keys_b, metrics: &metric_b },
     ];
     let periods = [period(&groups, false)];
-    let observed = observe(&periods, dims_ref, None)?;
+    let observed = observe(&periods, &dims, None)?;
     assert_eq!(observed.points().len(), 2);
     let first = observed.points().first().copied().ok_or("missing first point")?;
     let second = observed.points().get(1).copied().ok_or("missing second point")?;
@@ -381,6 +384,225 @@ fn token_and_amount_byte_boundaries_recover() -> Result<(), Box<dyn Error>> {
     assert!(matches!(
         adapt_ce_response(&response(&oversized_period, None), &dims, CeMetric::UnblendedCost),
         Err(CeError::InvalidAmount { error: PriceError::DecimalTooLong, .. })
+    ));
+    Ok(())
+}
+
+fn requested_january_to_march() -> Result<RequestedMonthRange, Box<dyn Error>> {
+    Ok(RequestedMonthRange::new(
+        PriceDate::parse("2026-01-01")?,
+        PriceDate::parse("2026-03-01")?,
+    )?)
+}
+
+#[test]
+fn requested_range_bounds_are_month_aligned_and_bounded() -> Result<(), Box<dyn Error>> {
+    let start = PriceDate::parse("2026-01-01")?;
+    let max_end = PriceDate::parse("2027-01-01")?;
+    let maximum = RequestedMonthRange::new(start, max_end)?;
+    assert_eq!(maximum.months(), MAX_CE_PERIODS);
+
+    let too_far = PriceDate::parse("2027-02-01")?;
+    assert!(matches!(
+        RequestedMonthRange::new(start, too_far),
+        Err(RequestedRangeError::InvalidRange)
+    ));
+    let midmonth = PriceDate::parse("2026-01-02")?;
+    assert!(matches!(
+        RequestedMonthRange::new(midmonth, max_end),
+        Err(RequestedRangeError::InvalidRange)
+    ));
+    Ok(())
+}
+
+#[test]
+fn offline_empty_query_is_observed_empty_not_complete_or_zero() -> Result<(), Box<dyn Error>> {
+    let dims = dimensions()?;
+    let empty: [CeResultByTime<'_>; 0] = [];
+    let query = consume(&empty, &dims, None, requested_january_to_march()?)
+        .map_err(|error| error.to_string())?;
+    assert!(query.observation().points().is_empty());
+    assert_eq!(query.observation().coverage().status(), CoverageStatus::ObservedEmpty);
+    assert_eq!(query.page_coverage(), PageCoverage::Complete);
+    assert_eq!(query.range_coverage(), RangeCoverage::Incomplete);
+    assert!(!query.is_complete());
+    Ok(())
+}
+
+fn consume<'a>(
+    result: &'a [CeResultByTime<'a>],
+    dimensions: &'a [CeDimension<'a>],
+    token: Option<&'a str>,
+    requested: RequestedMonthRange,
+) -> Result<CostExplorerQuery<'a>, QueryError<'a>> {
+    consume_cost_explorer_response(
+        &response(result, token),
+        dimensions,
+        CeMetric::UnblendedCost,
+        requested,
+    )
+}
+
+#[test]
+fn offline_query_enforces_requested_months_and_separates_page_coverage() -> Result<(), Box<dyn Error>> {
+    let dims = dimensions()?;
+    let range = requested_january_to_march()?;
+    let january_metrics = [metric("1.25", "USD"), metric("2.75", "USD")];
+    let february_metrics = [metric("3", "USD"), metric("4", "USD")];
+    let ec2_region = ["EC2", "us-east-1"];
+    let s3_region = ["S3", "eu-west-1"];
+    let january_groups = [
+        group(&ec2_region, &january_metrics[..1]),
+        group(&s3_region, &january_metrics[1..]),
+    ];
+    let february_groups = [
+        group(&ec2_region, &february_metrics[..1]),
+        group(&s3_region, &february_metrics[1..]),
+    ];
+    let periods = [period(&january_groups, false), period_in_month(&february_groups, 1)];
+    let range_only = consume(&periods, &dims, Some("next-page"), range)
+        .map_err(|error| error.to_string())?;
+    assert_eq!(range_only.range_coverage(), RangeCoverage::Complete);
+    assert_eq!(range_only.page_coverage(), PageCoverage::MorePages);
+    assert!(!range_only.is_complete());
+
+    let complete = consume(&periods, &dims, None, range).map_err(|error| error.to_string())?;
+    assert_eq!(complete.requested_range().start(), range.start());
+    assert_eq!(complete.requested_range().end(), range.end());
+    assert_eq!(complete.range_coverage(), RangeCoverage::Complete);
+    assert_eq!(complete.page_coverage(), PageCoverage::Complete);
+    assert!(complete.is_complete());
+    assert_eq!(complete.observation().points().len(), 4);
+    let points = complete.observation().points();
+    let january_ec2 = points.first().ok_or("missing January EC2 point")?;
+    let january_s3 = points.get(1).ok_or("missing January S3 point")?;
+    let february_ec2 = points.get(2).ok_or("missing February EC2 point")?;
+    let february_s3 = points.get(3).ok_or("missing February S3 point")?;
+    assert_eq!(january_ec2.key().values(), &ec2_region);
+    assert_eq!(january_ec2.amount().scaled_units(), 12_500_000_000);
+    assert_eq!(january_s3.key().values(), &s3_region);
+    assert_eq!(january_s3.amount().scaled_units(), 27_500_000_000);
+    assert_eq!(january_ec2.period().start().month(), 1);
+    assert_eq!(february_ec2.period().start().month(), 2);
+    assert_eq!(february_ec2.amount().scaled_units(), 30_000_000_000);
+    assert_eq!(february_s3.amount().scaled_units(), 40_000_000_000);
+
+    let paged = consume(&periods, &dims, Some("next-page"), range)
+        .map_err(|error| error.to_string())?;
+    assert_eq!(paged.page_coverage(), PageCoverage::MorePages);
+    assert_eq!(paged.range_coverage(), RangeCoverage::Complete);
+    assert!(!paged.is_complete());
+
+    let partial_periods = [period(&january_groups, false)];
+    let range_partial = consume(&partial_periods, &dims, None, range)
+        .map_err(|error| error.to_string())?;
+    assert_eq!(range_partial.page_coverage(), PageCoverage::Complete);
+    assert_eq!(range_partial.range_coverage(), RangeCoverage::Incomplete);
+    assert!(!range_partial.is_complete());
+
+    let outside_periods = [period_in_month(&january_groups, 2)];
+    let crossing_period = [CeResultByTime {
+        period: CeRawPeriod { start: Some("2026-01-01"), end: Some("2026-04-01") },
+        groups: &january_groups,
+        estimated: false,
+    }];
+    assert!(matches!(
+        consume(&crossing_period, &dims, None, range),
+        Err(QueryError::PeriodOutsideRequestedRange { period_index: 0 })
+    ));
+    assert!(matches!(
+        consume(&outside_periods, &dims, None, range),
+        Err(QueryError::PeriodOutsideRequestedRange { period_index: 0 })
+    ));
+    Ok(())
+}
+
+#[test]
+fn offline_query_preserves_typed_adapter_errors_and_recovers_after_rejection() -> Result<(), Box<dyn Error>> {
+    let dims = dimensions()?;
+    let range = requested_january_to_march()?;
+    let ec2_region = ["EC2", "us-east-1"];
+    let malformed_amount = [metric("1.12345678901", "USD")];
+    let malformed_groups = [group(&ec2_region, &malformed_amount)];
+    let malformed_periods = [period(&malformed_groups, false)];
+    let adapter_error = consume(&malformed_periods, &dims, None, range);
+    match adapter_error {
+        Err(QueryError::Adapter(CeError::InvalidAmount { error: PriceError::TooPrecise, .. })) => {}
+        _ => return Err("expected the typed too-precise adapter error".into()),
+    }
+
+    let valid_metrics = [metric("1", "USD")];
+    let valid_groups = [group(&ec2_region, &valid_metrics)];
+    let valid_periods = [period(&valid_groups, false), period_in_month(&valid_groups, 1)];
+    let recovered = consume(&valid_periods, &dims, None, range)
+        .map_err(|error| error.to_string())?;
+    assert_eq!(recovered.observation().points().len(), 2);
+    assert_eq!(recovered.range_coverage(), RangeCoverage::Complete);
+
+    let valid_after_missing = [period(&valid_groups, false), period_in_month(&valid_groups, 1)];
+    let missing_metric_recovery = consume(&valid_after_missing, &dims, None, range)
+        .map_err(|error| error.to_string())?;
+    assert_eq!(missing_metric_recovery.observation().points().len(), 2);
+    assert!(missing_metric_recovery.is_complete());
+
+    let no_metrics: [CeMetricAmount<'_>; 0] = [];
+    let missing_metric_groups = [group(&ec2_region, &no_metrics)];
+    let missing_metric_periods = [period(&missing_metric_groups, false)];
+    match consume(&missing_metric_periods, &dims, None, range) {
+        Err(QueryError::Adapter(CeError::MissingMetric { .. })) => {}
+        _ => return Err("expected a typed missing-metric adapter error".into()),
+    }
+
+    let missing_amount = [CeMetricAmount { name: "UnblendedCost", amount: None, unit: Some("USD") }];
+    let missing_amount_groups = [group(&ec2_region, &missing_amount)];
+    let missing_amount_periods = [period(&missing_amount_groups, false)];
+    match consume(&missing_amount_periods, &dims, None, range) {
+        Err(QueryError::Adapter(CeError::MissingAmount { .. })) => {}
+        _ => return Err("expected a typed missing-amount adapter error".into()),
+    }
+
+    let missing_unit = [CeMetricAmount { name: "UnblendedCost", amount: Some("1"), unit: None }];
+    let missing_unit_groups = [group(&ec2_region, &missing_unit)];
+    let missing_unit_periods = [period(&missing_unit_groups, false)];
+    match consume(&missing_unit_periods, &dims, None, range) {
+        Err(QueryError::Adapter(CeError::MissingUnit { .. })) => {}
+        _ => return Err("expected a typed missing-unit adapter error".into()),
+    }
+
+    let invalid_period = [CeResultByTime {
+        period: CeRawPeriod { start: None, end: Some("2026-02-01") },
+        groups: &valid_groups,
+        estimated: false,
+    }];
+    assert!(matches!(
+        consume(&invalid_period, &dims, None, range),
+        Err(QueryError::Adapter(CeError::InvalidPeriod {
+            field: inventory_assessment::finance::cost_explorer_adapter::PeriodField::Start,
+            ..
+        }))
+    ));
+
+    let missing_start = [CeResultByTime {
+        period: CeRawPeriod { start: None, end: Some("2026-02-01") },
+        groups: &valid_groups,
+        estimated: false,
+    }];
+    assert!(matches!(
+        consume(&missing_start, &dims, None, range),
+        Err(QueryError::Adapter(CeError::InvalidPeriod {
+            field: inventory_assessment::finance::cost_explorer_adapter::PeriodField::Start,
+            ..
+        }))
+    ));
+
+    let duplicate_groups = [
+        group(&ec2_region, &valid_metrics),
+        group(&ec2_region, &valid_metrics),
+    ];
+    let duplicate_periods = [period(&duplicate_groups, false)];
+    assert!(matches!(
+        consume(&duplicate_periods, &dims, None, range),
+        Err(QueryError::Adapter(CeError::DuplicateGroup { group_index: 1, .. }))
     ));
     Ok(())
 }

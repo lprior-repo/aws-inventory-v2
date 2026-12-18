@@ -6,15 +6,21 @@ CONSTANT Scenario
 MaxPeriods == 12
 MaxGroups == 16
 MaxDims == 5
-MaxMetrics == 16
-AmountTexts == {"1.2345678901", "-0.0000000001", "bad", "0"}
 GroupKey == <<"EC2", "us-east-1">>
+AmountTexts == {"1.2345678901", "-0.0000000001", "bad", "0"}
+AmountRepresentatives == {"positive", "negative", "zero"}
 Phases == {"ready", "accepted", "rejected", "recovered"}
 
 Point(period, group, amount, source) ==
   [period |-> period, dimensions |-> group, amount |-> amount, source |-> source]
 
 PointPeriod(index) == ((index - 1) \div MaxGroups) + 1
+PointType == [period : 1..MaxPeriods, dimensions : {GroupKey},
+    amount : AmountRepresentatives, source : {"source-a"}]
+BoundedPoints(sequence) ==
+  \E count \in 0..(MaxPeriods * MaxGroups):
+    DOMAIN sequence = 1..count
+      /\ \A index \in 1..count: sequence[index] \in PointType
 
 VARIABLES inputPeriods, inputGroups, dimensions, amountText, sourceId,
           pagePending, phase, points, status, error, seen, recovered,
@@ -30,7 +36,7 @@ Init ==
   /\ dimensions = 2
   /\ amountText = "1.2345678901"
   /\ sourceId = "source-a"
-  /\ pagePending = Scenario = "partial"
+  /\ pagePending = (Scenario = "partial")
   /\ phase = "ready"
   /\ points = <<>>
   /\ status = "unobserved"
@@ -50,9 +56,9 @@ Accept ==
   /\ points' = IF inputPeriods = 0 \/ inputGroups = 0 THEN <<>>
       ELSE [index \in 1..(inputPeriods * inputGroups) |->
         Point(PointPeriod(index), GroupKey,
-          IF amountText = "0" THEN 0
-          ELSE IF amountText = "-0.0000000001" THEN -1
-          ELSE 12345678901,
+          IF amountText = "0" THEN "zero"
+          ELSE IF amountText = "-0.0000000001" THEN "negative"
+          ELSE "positive",
           sourceId)]
   /\ status' = IF pagePending THEN "partial"
       ELSE IF inputPeriods = 0 \/ inputGroups = 0 THEN "observed-empty"
@@ -86,7 +92,7 @@ Recover ==
   /\ dimensions' = 2
   /\ amountText' = "1.2345678901"
   /\ points' = [index \in 1..(MaxPeriods * MaxGroups) |->
-      Point(PointPeriod(index), GroupKey, 12345678901, sourceId)]
+      Point(PointPeriod(index), GroupKey, "positive", sourceId)]
   /\ status' = "complete"
   /\ error' = "none"
   /\ seen' = TRUE
@@ -105,9 +111,7 @@ TypeOK ==
   /\ sourceId \in {"source-a"}
   /\ pagePending \in BOOLEAN
   /\ phase \in Phases
-  /\ points \in Seq({[period : 1..MaxPeriods, dimensions : {GroupKey},
-      amount : -1..12345678901, source : {"source-a"}]})
-  /\ Len(points) <= MaxPeriods * MaxGroups
+  /\ BoundedPoints(points)
   /\ status \in {"unobserved", "partial", "complete", "observed-empty"}
   /\ error \in {"none", "invalid-input"}
   /\ seen \in BOOLEAN
@@ -122,9 +126,9 @@ KeyAndAmountPreserved ==
         /\ points[index].dimensions = GroupKey
         /\ points[index].source = sourceId
         /\ points[index].amount =
-          IF amountText = "0" THEN 0
-          ELSE IF amountText = "-0.0000000001" THEN -1
-          ELSE 12345678901
+          IF amountText = "0" THEN "zero"
+          ELSE IF amountText = "-0.0000000001" THEN "negative"
+          ELSE "positive"
 
 NoSuccessAfterReject ==
   phase = "rejected" => status = "unobserved" /\ points = <<>> /\ ~seen
@@ -144,11 +148,11 @@ HappyWitness ==
     /\ amountText = "1.2345678901"
     /\ inputPeriods = MaxPeriods /\ inputGroups = MaxGroups /\ dimensions = 2
     /\ Len(points) = inputPeriods * inputGroups
-    /\ points[1].period = 1 /\ points[1].amount = 12345678901
+    /\ points[1].period = 1 /\ points[1].amount = "positive"
     /\ points[1].dimensions = GroupKey
     /\ \A index \in 1..Len(points):
       points[index].period = PointPeriod(index)
-        /\ points[index].amount = 12345678901
+        /\ points[index].amount = "positive"
 FailureWitness ==
   Scenario = "failure" /\ acceptedSeen /\ rejectedSeen
     /\ phase = "rejected" /\ amountText = "bad"
@@ -164,11 +168,11 @@ RecoveryWitness ==
     /\ inputGroups = MaxGroups /\ dimensions = 2
     /\ amountText = "1.2345678901" /\ error = "none"
     /\ Len(points) = inputPeriods * inputGroups
-    /\ points[1].period = 1 /\ points[1].amount = 12345678901
+    /\ points[1].period = 1 /\ points[1].amount = "positive"
     /\ status = "complete"
     /\ \A index \in 1..Len(points):
       points[index].period = PointPeriod(index)
-        /\ points[index].amount = 12345678901
+        /\ points[index].amount = "positive"
 
 NotReachedHappy == ~HappyWitness
 NotReachedFailure == ~FailureWitness
