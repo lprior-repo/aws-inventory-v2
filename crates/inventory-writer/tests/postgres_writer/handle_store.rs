@@ -55,6 +55,73 @@ async fn inventory_store_handle_claims_commits_and_finishes_with_durable_ack() -
 
 #[tokio::test]
 #[ignore = "requires INVENTORY_POSTGRES_URL; isolated PostgreSQL database"]
+async fn buffered_fleet_store_persists_exact_expected_child_scope_evidence() -> TestResult {
+    use inventory_core::inventory::{Kind, OperationId, ResourceId, ResourceKey, ScopeKey, ServiceId};
+    use std::collections::BTreeSet;
+    run(async |fixture| {
+        let fleet = fixture.fleet(1).await?;
+        let writer = fixture.writer(1)?;
+        let handle = writer.handle();
+        let buffered = handle.fleet_store(&fleet);
+        let work = support::work(ACCOUNT, 0)?;
+        InventoryStore::seed_works(&buffered, std::slice::from_ref(&work)).await?;
+        let lease = InventoryStore::claim(&buffered, work.sweep(), 100, 60_000)
+            .await?
+            .ok_or("work absent")?;
+        let parent_scope = lease.scope().clone();
+        let parent = ResourceKey {
+            account: parent_scope.account().clone(),
+            region: parent_scope.region().clone(),
+            kind: Kind::parse("AWS::Example::Kind0")?,
+            id: ResourceId::parse("parent-0")?,
+        };
+        let child_scope = ScopeKey::new(
+            parent_scope.account().clone(),
+            parent_scope.region().clone(),
+            ServiceId::parse("example")?,
+            OperationId::parse("ListThings1")?,
+            Some(parent),
+        )?;
+        let child = WorkSpec::new(work.sweep().clone(), child_scope.clone(), None, Vec::new())?;
+        let mut page = support::page(lease, 101).page;
+        page.children.push(child);
+        let (result, kept) = InventoryStore::commit_page_with_expected_children(
+            &buffered,
+            page,
+            vec![child_scope.clone()],
+            None,
+        ).await?;
+        check_eq!(result.stats.resources_inserted, 0);
+        check!(kept.is_none());
+        let runs: Vec<(Vec<u8>, bool)> = sqlx::query_as(
+            "SELECT parent_scope,complete FROM inventory.child_scope_expectation_runs",
+        ).fetch_all(&fixture.pool).await?;
+        check_eq!(runs.len(), 1);
+        check_eq!(inventory_engine::inventory::decode_scope_key(&runs[0].0)?, parent_scope);
+        check!(runs[0].1);
+        let children: Vec<Vec<u8>> = sqlx::query_scalar(
+            "SELECT child_scope FROM inventory.child_scope_expectations",
+        ).fetch_all(&fixture.pool).await?;
+        check_eq!(children.len(), 1);
+        check_eq!(inventory_engine::inventory::decode_scope_key(&children[0])?, child_scope);
+        let queued: Vec<Vec<u8>> = sqlx::query_scalar(
+            "SELECT scope_key FROM inventory.work_queue WHERE scope_key<>$1",
+        ).bind(&runs[0].0).fetch_all(&fixture.pool).await?;
+        check_eq!(queued, children);
+        check_eq!(InventoryStore::sweep_summary(&buffered, work.sweep()).await?.work_pending, 1);
+        let expected = BTreeSet::from([child_scope.clone()]);
+        let actual = BTreeSet::from([
+            inventory_engine::inventory::decode_scope_key(&children[0])?,
+        ]);
+        check_eq!(expected, actual);
+        let stats = writer.drain(GRACE).await?;
+        check_eq!((stats.accepted_pages, stats.committed_pages), (1, 1));
+        Ok(())
+    })
+    .await
+}
+#[tokio::test]
+#[ignore = "requires INVENTORY_POSTGRES_URL; isolated PostgreSQL database"]
 async fn inventory_store_handle_release_fences_old_lease_generation() -> TestResult {
     run(async |fixture| {
         let writer = fixture.writer(1)?;

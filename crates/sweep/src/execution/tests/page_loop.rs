@@ -66,6 +66,7 @@ impl<'a> Pager<'a> {
             keep,
             rows: 1,
             skipped: 0,
+            expected_children: Vec::new(),
         }
     }
 
@@ -151,11 +152,15 @@ async fn given_retry_exhaustion_across_restart_then_terminal_failure_is_durable_
         }),
         output_shape: None,
     };
+    fixture.store.create_sweep_manifest(
+        &fixture.sweep,
+        fixture.scope.account().as_str(),
+    ).await?;
     let first = fixture.seed().await?;
     assert_eq!(first.generation(), 1);
     page::commit_stage(&context, retry_failure(), first).await?;
     let second = reclaim(&fixture).await?;
-    assert_eq!(second.generation(), 2);
+    assert_eq!(second.generation(), 3);
     page::commit_stage(&context, retry_failure(), second).await?;
     drop(context);
     fixture.store.close().await;
@@ -167,15 +172,25 @@ async fn given_retry_exhaustion_across_restart_then_terminal_failure_is_durable_
     assert_eq!(summary.partial_scopes, 0);
     assert_eq!(summary.work_pending, 0);
     let pool = crate::test_store::reader(&fixture.database).await?;
-    let sweep_outcome: (i64, i64, i64) = sqlx::query_as(
-        "SELECT complete,partial,failed FROM inventory.sweeps WHERE sweep_id=$1",
+    let sweep_incomplete: bool = sqlx::query_scalar(
+        "SELECT completed=0 AND ended_at=0 FROM inventory.sweeps WHERE sweep_id=$1 AND account=$2",
     )
-    .bind(fixture.sweep.as_str()).fetch_one(&pool).await?;
-    assert_eq!(sweep_outcome, (0, 0, 1));
-    let sweep_complete: bool = sqlx::query_scalar(
-        "SELECT completed=1 AND ended_at<>0 FROM inventory.sweeps WHERE sweep_id=$1",
-    ).bind(fixture.sweep.as_str()).fetch_one(&pool).await?;
-    assert!(sweep_complete);
+    .bind(fixture.sweep.as_str())
+    .bind(fixture.scope.account().as_str())
+    .fetch_optional(&pool)
+    .await?
+    .ok_or_else(|| std::io::Error::new(
+        std::io::ErrorKind::NotFound,
+        format!(
+            "sweep manifest missing for sweep {:?}, account {:?}",
+            fixture.sweep.as_str(), fixture.scope.account().as_str(),
+        ),
+    ))?;
+    assert!(
+        sweep_incomplete,
+        "failed scope unexpectedly published sweep completion for sweep {:?}, account {:?}",
+        fixture.sweep.as_str(), fixture.scope.account().as_str(),
+    );
     let outcomes: Vec<(Vec<u8>, String, Option<String>)> = sqlx::query_as(
         "SELECT scope_key,outcome,detail FROM inventory.scope_outcomes WHERE sweep_id=$1",
     )
@@ -185,7 +200,15 @@ async fn given_retry_exhaustion_across_restart_then_terminal_failure_is_durable_
             .ok()
             .filter(|scope| scope == &fixture.scope)
             .map(|scope| (scope, outcome, detail))
-    }).ok_or("persisted outcome for the fixture scope is absent")?;
+    }).ok_or_else(|| std::io::Error::new(
+        std::io::ErrorKind::NotFound,
+        format!(
+            "persisted terminal outcome missing for sweep {:?}, account {:?}, region {:?}, service {:?}, operation {:?}",
+            fixture.sweep.as_str(), fixture.scope.account().as_str(),
+            fixture.scope.region().as_str(), fixture.scope.service().as_str(),
+            fixture.scope.operation().as_str(),
+        ),
+    ))?;
     assert_eq!(scope_outcome.0, fixture.scope);
     assert_eq!(scope_outcome.1, "failed");
     assert_eq!(scope_outcome.2.as_deref(), Some("scope-failure:v1:transport"));
@@ -202,12 +225,15 @@ async fn given_retry_exhaustion_across_restart_then_terminal_failure_is_durable_
     )?;
     let error = coverage
         .verify_scope_coverage_for_sweep(
-            fixture.database.url(),
-            oracle_dir.path(),
-            &oracle,
-            "us-east-1",
-            fixture.sweep.as_str(),
-            &std::collections::BTreeSet::from(["us-east-1".to_owned()]),
+            inventory_harness::e2e::verify::SweepCoverageInput {
+                database: fixture.database.url(),
+                work: oracle_dir.path(),
+                oracle: &oracle,
+                home_region: "us-east-1",
+                sweep: fixture.sweep.as_str(),
+                enabled_regions: &std::collections::BTreeSet::from(["us-east-1".to_owned()]),
+                reported_child_census: (0, [0; 32], [0; 32]),
+            },
         )
         .await
         .err()

@@ -61,7 +61,7 @@ impl StagedWork {
         cancel: &CancellationToken,
     ) -> Result<PreparedStage<'_>, StageError> {
         let requires_progress = match &item {
-            WorkCommit::Page(_) => true,
+            WorkCommit::Page(_) | WorkCommit::PageWithExpectedChildren { .. } => true,
             WorkCommit::Finish(finish) => finish.outcome == ScopeOutcome::Complete,
         };
         if requires_progress {
@@ -200,24 +200,37 @@ impl MemorySweep {
     fn page(
         &self,
         mut page: PageCommit,
+        expected_children: Option<Vec<inventory_core::inventory::ScopeKey>>,
         keep_ms: Option<i64>,
     ) -> Result<(CommitResult, Option<WorkLease>), StoreError> {
         self.admit_page(&page)?;
+        if let Some(expected_children) = &expected_children {
+            crate::inventory::batch::validate_expected_children(&page, expected_children)?;
+        }
         let sweep = page.lease.sweep().clone();
         self.active(&sweep, |active| {
             // The scheduler treats a stale lease as a benign lost race. Do
             // not put a sound staged prefix at risk for that rejected item.
             let (lease, fence) = active.prepare_lease(&page.lease, page.observed_at_ms)?;
             page.lease = lease;
+            let item = BatchCommit { page, keep_ms };
+            let staged_item = if let Some(expected_children) = &expected_children {
+                WorkCommit::PageWithExpectedChildren {
+                    item,
+                    expected_children: expected_children.clone(),
+                }
+            } else {
+                WorkCommit::Page(item)
+            };
             let staged = active
                 .stage
-                .prepare(
-                    WorkCommit::Page(BatchCommit { page, keep_ms }),
-                    &self.cancel,
-                )
+                .prepare(staged_item, &self.cancel)
                 .map_err(stage_error)?;
-            let WorkCommit::Page(item) = staged.item() else {
-                return Err(StoreError::Invalid("memory stage work kind mismatch"));
+            let item = match staged.item() {
+                WorkCommit::Page(item) | WorkCommit::PageWithExpectedChildren { item, .. } => item,
+                WorkCommit::Finish(_) => {
+                    return Err(StoreError::Invalid("memory stage work kind mismatch"));
+                }
             };
             let (repeated_token, kept) = active.queue.advance(&item.page, item.keep_ms)?;
             let result = CommitResult {
@@ -259,7 +272,7 @@ impl Active {
             .map_err(stage_error)?
             .iter()
             .filter_map(|item| match item {
-                WorkCommit::Page(page) => Some(&page.page.observations),
+                WorkCommit::Page(page) | WorkCommit::PageWithExpectedChildren { item: page, .. } => Some(&page.page.observations),
                 WorkCommit::Finish(_) => None,
             })
             .flatten()

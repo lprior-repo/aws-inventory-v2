@@ -67,14 +67,17 @@ fn tag_child(
         .ok_or("producer context absent")?
         .encode()?;
     let mut budget = child::PageContextBudget::new(&ancestry, rows.len())?;
-    let mut children = child::work(
+    let (mut children, _) = child::work_with_row_children(
         &context,
         &rows,
-        std::slice::from_ref(observation),
-        request,
-        &contexts,
-        scope,
+        child::WorkBatch {
+            observations: std::slice::from_ref(observation),
+            request,
+            contexts: &contexts,
+            scope,
+        },
         &mut budget,
+        |_, _, _| Ok(()),
     )?;
     assert_eq!(
         children.len(),

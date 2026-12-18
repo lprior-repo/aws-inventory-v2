@@ -71,6 +71,7 @@ pub(super) struct Evidence {
 }
 
 impl Evidence {
+
     pub(super) fn probe(&mut self, operation: String, probe: Probe<'_>) {
         let outcomes = self.operations.entry(operation).or_default();
         match probe {
@@ -112,10 +113,6 @@ impl Evidence {
         &self.obligations
     }
 
-    pub(in crate::e2e::verify) fn strict_ready(&self) -> Result<(), HarnessError> {
-        self.require_exact_complete()
-    }
-
     pub(super) fn require_exact_complete(&self) -> Result<(), HarnessError> {
         if self.obligations.is_empty() || self.obligations.values().any(BTreeSet::is_empty) {
             return Err(HarnessError::invalid("planned coverage contains no scopes"));
@@ -130,23 +127,17 @@ impl Evidence {
         if self.pending.iter().any(|scope| operations.contains(&operation(scope))) {
             return Err(HarnessError::invalid("collector left pending planned scopes"));
         }
-        let actual: BTreeSet<_> = self.scopes.keys().cloned().collect();
-        let observed_operations: BTreeSet<_> = actual.iter().map(operation).collect();
-        let observed_planned_operations: BTreeSet<_> = observed_operations
-            .intersection(&operations)
+        self.require_complete(&self.obligations)?;
+        let actual: BTreeSet<_> = self.scopes.keys()
+            .filter(|scope| scope.parent().is_none())
             .cloned()
             .collect();
-        if operations != observed_planned_operations {
-            return Err(HarnessError::invalid(
-                "persisted scope outcomes omit planned operations",
-            ));
-        }
         if expected != actual {
             return Err(HarnessError::invalid(
                 "persisted scope identities differ from planned scope identities",
             ));
         }
-        self.require_complete(&self.obligations)
+        Ok(())
     }
 
 
@@ -242,14 +233,6 @@ impl Evidence {
             if let Some(status) = self.scope_status(&expected, &scoped_operations) {
                 return status;
             }
-            if let Some(code) = operations.iter()
-                .filter(|operation| selection.includes(operation))
-                .filter_map(|operation| self.operations.get(operation))
-                .filter_map(|probe| probe.failed.as_deref())
-                .min()
-            {
-                return Status::Failed(code);
-            }
             if has_unscoped {
                 let unscoped = operations.iter().filter(|operation| {
                     !self.obligations.contains_key(*operation) && selection.includes(operation)
@@ -274,30 +257,52 @@ impl Evidence {
                 self.rejected.get(kind).map_or(Status::Empty, |code| Status::Rejected(code))
             }, |operation| Status::Verified(operation));
         }
+        self.unscoped_status(kind, operations, selection)
+    }
+
+    fn unscoped_status(
+        &self,
+        kind: &str,
+        operations: &BTreeSet<String>,
+        selection: Selection<'_>,
+    ) -> Status<'_> {
         let probes = || operations.iter().filter_map(|operation| self.operations.get(operation));
         if probes().next().is_none() && !operations.iter().any(|op| selection.includes(op)) {
             return Status::NotRun;
         }
+        if let Some(operation) = self.observed.get(kind).and_then(|found| {
+            found.iter().find(|operation| operations.contains(*operation))
+        }) {
+            return self.operations.get(operation)
+                .and_then(probe_status)
+                .unwrap_or(Status::Verified(operation));
+        }
         if let Some(code) = probes().filter_map(|probe| probe.failed.as_deref()).min() {
             return Status::Failed(code);
         }
-        if probes().any(|probe| probe.inaccessible) {
-            return Status::Inaccessible;
-        }
-        if probes().any(|probe| probe.partial) {
-            return Status::Partial;
-        }
-        if probes().any(|probe| probe.unobserved) {
-            return Status::Unobserved;
+        if probes().any(|probe| probe.inaccessible) { return Status::Inaccessible; }
+        if probes().any(|probe| probe.partial) { return Status::Partial; }
+        if probes().any(|probe| probe.unobserved) { return Status::Unobserved; }
+        if let Some(code) = self.rejected.get(kind) {
+            return Status::Rejected(code);
         }
         if !probes().any(|probe| probe.complete) && probes().any(|probe| probe.unsupported) {
             return Status::Unsupported;
         }
-        if probes().any(|probe| probe.complete) {
+        if probes().any(|probe| probe.complete) || operations.iter().any(|operation| selection.includes(operation)) {
             return Status::Empty;
         }
-        Status::Missing
+        Status::NotRun
     }
+}
+
+fn probe_status(probes: &Probes) -> Option<Status<'_>> {
+    if let Some(code) = probes.failed.as_deref() { return Some(Status::Failed(code)); }
+    if probes.inaccessible { return Some(Status::Inaccessible); }
+    if probes.partial { return Some(Status::Partial); }
+    if probes.unobserved { return Some(Status::Unobserved); }
+    if probes.unsupported { return Some(Status::Unsupported); }
+    None
 }
 
 fn scope_result_status(result: Option<&ScopeResult>, unexpected: bool) -> Option<Status<'_>> {

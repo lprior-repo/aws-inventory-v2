@@ -51,17 +51,52 @@ pub(super) async fn advance(
 pub(super) async fn children(
     tx: &mut Transaction<'_, Postgres>,
     page: &PageCommit,
+    parent_scope: &[u8],
+    expected_children: Option<&[Vec<u8>]>,
 ) -> Result<(), StoreError> {
-    if page.children.is_empty() {
-        return Ok(());
+    if let Some(expected_children) = expected_children {
+        sqlx::query("INSERT INTO inventory.child_scope_expectation_runs(sweep_id,parent_scope,complete) VALUES ($1,$2,false) ON CONFLICT DO NOTHING")
+            .bind(page.lease.sweep().as_str())
+            .bind(parent_scope)
+            .execute(&mut **tx)
+            .await?;
+        if page.lease.token().is_none() {
+            sqlx::query("UPDATE inventory.child_scope_expectation_runs SET complete=false WHERE sweep_id=$1 AND parent_scope=$2")
+                .bind(page.lease.sweep().as_str())
+                .bind(parent_scope)
+                .execute(&mut **tx)
+                .await?;
+            sqlx::query("DELETE FROM inventory.child_scope_expectations WHERE sweep_id=$1 AND parent_scope=$2")
+                .bind(page.lease.sweep().as_str())
+                .bind(parent_scope)
+                .execute(&mut **tx)
+                .await?;
+        }
+        for child_scope in expected_children {
+            sqlx::query("INSERT INTO inventory.child_scope_expectations(sweep_id,parent_scope,child_scope) VALUES ($1,$2,$3) ON CONFLICT DO NOTHING")
+                .bind(page.lease.sweep().as_str())
+                .bind(parent_scope)
+                .bind(child_scope)
+                .execute(&mut **tx)
+                .await?;
+        }
     }
-    let parent_scope = encode_scope(page.lease.scope())?;
-    seed::insert_from_parent(
-        tx,
-        page.lease.sweep(),
-        &page.children,
-        page.observed_at_ms,
-        &parent_scope,
-    )
-    .await
+    if !page.children.is_empty() {
+        seed::insert_from_parent(
+            tx,
+            page.lease.sweep(),
+            &page.children,
+            page.observed_at_ms,
+            parent_scope,
+        )
+        .await?;
+    }
+    if page.done && expected_children.is_some() {
+        sqlx::query("UPDATE inventory.child_scope_expectation_runs SET complete=true WHERE sweep_id=$1 AND parent_scope=$2")
+            .bind(page.lease.sweep().as_str())
+            .bind(parent_scope)
+            .execute(&mut **tx)
+            .await?;
+    }
+    Ok(())
 }

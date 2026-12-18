@@ -298,9 +298,13 @@ fn given_written_report_with_missing_and_extra_kinds_when_read_back_then_both_ar
     let path = root.path().join("coverage-status.report");
     publish(&path, &plans, &evidence(false), Selection::default())?;
     let content = std::fs::read_to_string(&path)?;
+    let missing_row = content.lines()
+        .filter(|line| !line.starts_with("AWS::Test::None\t"))
+        .collect::<Vec<_>>()
+        .join("\n") + "\n";
     let cases = [
         (
-            content.replace("AWS::Test::None\timplemented\tempty: nothing seeded\n", ""),
+            missing_row,
             "coverage-status kind set differs: missing=[AWS::Test::None] extra=[]",
         ),
         (

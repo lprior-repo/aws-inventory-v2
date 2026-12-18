@@ -12,12 +12,10 @@ default-run = "inventory-harness"
 [features]
 default = ["runtime"]
 postgres = ["dep:tokio", "dep:sqlx", "dep:futures-util", "dep:tempfile", "dep:uuid", "dep:url", "dep:rcgen", "dep:libc"]
-runtime = [
+runtime-core = [
     "postgres",
     "dep:inventory-core",
     "dep:inventory-engine",
-    "dep:inventory-graph",
-    "dep:inventory-sweep",
     "dep:inventory-sdk-runtime",
     "dep:inventory-wire",
     "dep:aws-credential-types",
@@ -48,6 +46,7 @@ runtime = [
     "dep:rustls",
     "dep:rcgen",
 ]
+runtime = ["runtime-core", "dep:inventory-sweep", "dep:inventory-graph"]
 native-graph-integration = ["runtime"]
 native-emulator-tests = ["runtime"]
 ec2-benchmark = ["dep:tokio", "dep:aws-config", "aws-config/credentials-login"]

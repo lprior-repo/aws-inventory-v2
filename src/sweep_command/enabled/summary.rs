@@ -37,6 +37,11 @@ fn write_summary(
     )?;
     write_metrics(output, &summary.metrics)?;
     writeln!(output, "enabled_regions={}", summary.enabled_regions.iter().cloned().collect::<Vec<_>>().join(","))?;
+    writeln!(output, "child_scope_census={} xor={} sum={}",
+        summary.child_scope_census.count,
+        summary.child_scope_census.xor.iter().map(|byte| format!("{byte:02x}")).collect::<String>(),
+        summary.child_scope_census.sum.iter().map(|byte| format!("{byte:02x}")).collect::<String>(),
+    )?;
     if summary.metrics.unavailable_root_scopes != 0 {
         writeln!(
             output,

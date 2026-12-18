@@ -308,12 +308,13 @@ impl PgStore {
             claim_windows = claim_windows.saturating_add(1);
             for (work, lease) in window.iter_mut().zip(leases) {
                 match work {
-                    WorkCommit::Page(item) => item.page.lease = lease,
+                    WorkCommit::Page(item)
+                    | WorkCommit::PageWithExpectedChildren { item, .. } => item.page.lease = lease,
                     WorkCommit::Finish(item) => item.lease = lease,
                 }
             }
             let continuing_window = window.iter().all(|work| {
-                matches!(work, WorkCommit::Page(item)
+                matches!(work, WorkCommit::Page(item) | WorkCommit::PageWithExpectedChildren { item, .. }
                     if !item.page.done && item.page.children.is_empty())
             });
             // Keep page persistence and advances in trace order. Populated
@@ -398,13 +399,16 @@ fn is_empty_terminal(item: &WorkCommit) -> bool {
 }
 
 fn is_populated_terminal(work: &WorkCommit) -> bool {
-    matches!(work, WorkCommit::Page(item) if item.page.done
-        && item.page.children.is_empty() && !item.page.observations.is_empty())
+        matches!(work, WorkCommit::Page(item) | WorkCommit::PageWithExpectedChildren { item, .. }
+            if item.page.done && item.page.children.is_empty() && !item.page.observations.is_empty())
 }
 
 fn as_item(item: &WorkCommit) -> batching::Item<'_> {
     match item {
-        WorkCommit::Page(page) => batching::Item::Page(page),
+        WorkCommit::Page(page) => batching::Item::Page(page, None),
+        WorkCommit::PageWithExpectedChildren { item, expected_children } => {
+            batching::Item::Page(item, Some(expected_children))
+        }
         WorkCommit::Finish(finish) => batching::Item::Finish(finish),
     }
 }

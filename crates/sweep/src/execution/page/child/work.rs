@@ -18,30 +18,6 @@ struct BoundRow<'a> {
     producer: Option<StageId>,
 }
 
-pub(in crate::execution::page) fn work(
-    context: &Context<'_, '_>,
-    rows: &[impl RecordRead],
-    observations: &[impl AsRef<ResourceKey>],
-    request: &Record,
-    contexts: &[DiscoveryContext],
-    scope: &ScopeKey,
-    budget: &mut PageContextBudget,
-) -> Result<Vec<WorkSpec>, SweepError> {
-    work_with_row_children(
-        context,
-        rows,
-        WorkBatch {
-            observations,
-            request,
-            contexts,
-            scope,
-        },
-        budget,
-        |_, _, _| Ok(()),
-    )
-    .map(|(children, _)| children)
-}
-
 pub(in crate::execution::page) fn work_with_row_children(
     context: &Context<'_, '_>,
     rows: &[impl RecordRead],
@@ -99,12 +75,19 @@ pub(in crate::execution::page) fn reconcile_scopes(
 ) -> Result<(), SweepError> {
     let mut expected = expected.to_vec();
     expected.sort();
-    if expected.windows(2).any(|pair| pair[0] == pair[1]) {
+    if expected
+        .windows(2)
+        .any(|pair| matches!(pair, [first, second] if first == second))
+    {
         return Err(SweepError::Operation("planned child scope identities are not unique"));
     }
     let mut actual = children.iter().map(|child| child.scope().clone()).collect::<Vec<_>>();
     actual.sort();
-    if actual.windows(2).any(|pair| pair[0] == pair[1]) || actual != expected {
+    if actual
+        .windows(2)
+        .any(|pair| matches!(pair, [first, second] if first == second))
+        || actual != expected
+    {
         return Err(SweepError::Operation("planned child scopes differ from emitted child scopes"));
     }
     Ok(())
@@ -237,9 +220,9 @@ fn append_tags(
     children: &mut Vec<WorkSpec>,
     expected: &mut Vec<ScopeKey>,
 ) -> Result<(), SweepError> {
-    let Some(observation) = row.observation else {
+    if row.observation.is_none() {
         return Ok(());
-    };
+    }
     let target_stage = target_stage(child, row.row.scope.branch());
     for branch in child
         .branches()
@@ -248,7 +231,7 @@ fn append_tags(
         .map(Some)
         .chain(child.branches().is_empty().then_some(None))
     {
-        append_tag_branch(context, child, row, observation, branch, budget, children, expected)?;
+        append_tag_branch(context, child, row, branch, budget, children, expected)?;
     }
     Ok(())
 }
@@ -266,7 +249,6 @@ fn append_tag_branch(
     context: &Context<'_, '_>,
     child: &CallablePlan<'_>,
     row: &BoundRow<'_>,
-    observation: &ResourceKey,
     branch: Option<&ExecutionBranch>,
     budget: &mut PageContextBudget,
     children: &mut Vec<WorkSpec>,
@@ -275,6 +257,9 @@ fn append_tag_branch(
     if !selected_tag_row(context, child, row, branch)? {
         return Ok(());
     }
+    let Some(observation) = row.observation else {
+        return Ok(());
+    };
     let tag_context = tag_context(context, child, row, branch);
     if let Some(work) =
         super::super::tag_endpoint::child_work(&tag_context, row.row.row, observation, budget)?

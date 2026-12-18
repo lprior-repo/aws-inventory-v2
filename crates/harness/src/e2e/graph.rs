@@ -7,6 +7,7 @@ use std::time::Duration;
 
 const IO_TIMEOUT: Duration = Duration::from_secs(2);
 const REDIS_OK: [u8; 5] = *b"+OK\r\n";
+#[cfg(feature = "runtime")]
 const FLUSHALL: &[u8] = b"*1\r\n$8\r\nFLUSHALL\r\n";
 
 pub struct GraphServer {
@@ -50,6 +51,7 @@ impl GraphServer {
         self.child.terminate().map(drop)
     }
 
+    #[cfg(feature = "runtime")]
     pub(crate) async fn clear(&self) -> Result<(), HarnessError> {
         ensure_graph_running(&self.child)?;
         clear_graph(self.address, &self.auth, &self.child).await
@@ -155,6 +157,7 @@ fn confirm_auth(response: [u8; 5]) -> Result<(), HarnessError> {
     Ok(())
 }
 
+#[cfg(feature = "runtime")]
 fn ensure_graph_running(child: &ChildOwner) -> Result<(), HarnessError> {
     match child.exited()? {
         Some(_) => Err(std::io::Error::new(
@@ -166,6 +169,7 @@ fn ensure_graph_running(child: &ChildOwner) -> Result<(), HarnessError> {
     }
 }
 
+#[cfg(feature = "runtime")]
 async fn clear_graph(
     address: SocketAddr,
     auth: &str,
@@ -190,7 +194,7 @@ async fn clear_graph(
     .map_err(|_| HarnessError::invalid("graph reset exceeded 5 seconds"))?
 }
 
-#[cfg(test)]
+#[cfg(all(test, feature = "runtime"))]
 mod tests {
     use super::*;
     use tokio::io::{AsyncReadExt, AsyncWriteExt};

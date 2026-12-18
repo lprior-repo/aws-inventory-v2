@@ -1,5 +1,4 @@
 use std::path::PathBuf;
-
 pub use inventory_core::inventory::ScopeOutcome;
 use thiserror::Error;
 
@@ -48,6 +47,7 @@ mod test_store;
 pub use cold_start::cold_start_cost;
 pub use control::{ProgressEvent, SweepControl};
 pub use credentials::CredentialSource;
+pub use inventory_core::inventory::ScopeKey;
 #[cfg(feature = "memory-shadow")]
 pub use execution::run_fresh_collection;
 pub use execution::{
@@ -91,6 +91,79 @@ pub struct ScopeOutcomes {
 
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct ChildScopeCensus {
+    pub count: u64,
+    pub xor: [u8; 32],
+    pub sum: [u8; 32],
+}
+
+impl ChildScopeCensus {
+    pub fn record_scope(
+        &mut self,
+        scope: &inventory_core::inventory::ScopeKey,
+    ) -> Result<(), SweepError> {
+        if scope.parent().is_none() {
+            return Ok(());
+        }
+        use sha2::{Digest, Sha256};
+        let mut hash = Sha256::new();
+        hash.update(b"aws-inventory-child-scope/v1\0");
+        census_text(&mut hash, scope.account().as_str())?;
+        census_text(&mut hash, scope.region().as_str())?;
+        census_text(&mut hash, scope.service().as_str())?;
+        census_text(&mut hash, scope.operation().as_str())?;
+        match scope.parent() {
+            Some(parent) => {
+                hash.update([1]);
+                census_text(&mut hash, parent.account.as_str())?;
+                census_text(&mut hash, parent.region.as_str())?;
+                census_text(&mut hash, parent.kind.as_str())?;
+                census_text(&mut hash, parent.id.as_str())?;
+            }
+            None => hash.update([0]),
+        }
+        census_text(&mut hash, scope.branch().unwrap_or_default())?;
+        if let Some(context) = scope.context() {
+            hash.update([1]);
+            hash.update(context.as_bytes());
+        } else {
+            hash.update([0]);
+        }
+        let digest: [u8; 32] = hash.finalize().into();
+        self.count = self.count.checked_add(1)
+            .ok_or(SweepError::Operation("child scope census count overflow"))?;
+        for (index, byte) in digest.into_iter().enumerate() {
+            if let Some(value) = self.xor.get_mut(index) { *value ^= byte; }
+            if let Some(value) = self.sum.get_mut(index) { *value = value.wrapping_add(byte); }
+        }
+        Ok(())
+    }
+
+    pub fn merge(&mut self, other: &Self) -> Result<(), SweepError> {
+        self.count = self.count.checked_add(other.count)
+            .ok_or(SweepError::Operation("child scope census count overflow"))?;
+        for index in 0..32 {
+            let xor = other.xor.get(index).copied()
+                .ok_or(SweepError::Operation("child scope census index exceeds bound"))?;
+            let sum = other.sum.get(index).copied()
+                .ok_or(SweepError::Operation("child scope census index exceeds bound"))?;
+            if let Some(value) = self.xor.get_mut(index) { *value ^= xor; }
+            if let Some(value) = self.sum.get_mut(index) { *value = value.wrapping_add(sum); }
+        }
+        Ok(())
+    }
+}
+
+fn census_text(hash: &mut sha2::Sha256, text: &str) -> Result<(), SweepError> {
+    use sha2::Digest;
+    let length = u64::try_from(text.len())
+        .map_err(|_| SweepError::Operation("child scope field length exceeds bound"))?;
+    hash.update(length.to_be_bytes());
+    hash.update(text.as_bytes());
+    Ok(())
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct SweepSummary {
     pub resource_writes: u64,
     pub rows: u64,
@@ -99,6 +172,7 @@ pub struct SweepSummary {
     pub graph_pending: u64,
     pub work_remaining: u64,
     pub enabled_regions: std::collections::BTreeSet<String>,
+    pub child_scope_census: ChildScopeCensus,
     pub metrics: SweepMetrics,
     /// Observed throttling thresholds; an AWS 429 does not reveal the quota.
     pub aws_limits: Vec<inventory_engine::limiter::BucketLimit>,

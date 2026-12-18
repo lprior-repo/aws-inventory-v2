@@ -54,6 +54,7 @@ const MAYBE_METRICS: &[&str] = &[
 pub(crate) struct SweepLines {
     numbers: BTreeMap<String, Option<u64>>,
     pub enabled_regions: BTreeSet<String>,
+    pub child_scope_census: (u64, [u8; 32], [u8; 32]),
     pub process_metrics_available: bool,
     pub writer_synchronous_commit: Option<String>,
 }
@@ -118,9 +119,11 @@ pub(crate) fn parse(output: &str) -> Result<SweepLines, String> {
     };
     let mut all = numbers(&outcome, OUTCOME, &[])?;
     all.extend(numbers(&metrics, METRICS, MAYBE_METRICS)?);
+    let (count, xor, sum) = child_scope_census(output)?;
     Ok(SweepLines {
         numbers: all,
         enabled_regions: enabled_regions(output)?,
+        child_scope_census: (count, xor, sum),
         process_metrics_available,
         writer_synchronous_commit: writer_synchronous_commit(output),
     })
@@ -143,6 +146,24 @@ fn enabled_regions(output: &str) -> Result<BTreeSet<String>, String> {
             Ok(regions)
         },
     )
+}
+
+fn child_scope_census(output: &str) -> Result<(u64, [u8; 32], [u8; 32]), String> {
+    let mut lines = output.lines().filter_map(|line| line.strip_prefix("child_scope_census="));
+    let value = lines.next().ok_or("child scope census report missing")?;
+    if lines.next().is_some() { return Err("child scope census report repeated".into()); }
+    let fields = value.split_whitespace().collect::<Vec<_>>();
+    if fields.len() != 3 { return Err("child scope census report malformed".into()); }
+    let count = fields[0].parse::<u64>().map_err(|_| "invalid child scope census count")?;
+    let xor_text = fields[1].strip_prefix("xor=").ok_or("child scope census XOR missing")?;
+    let sum_text = fields[2].strip_prefix("sum=").ok_or("child scope census sum missing")?;
+    let decode = |text: &str| -> Result<[u8; 32], String> {
+        let decoded = base16ct::lower::decode_vec(text)
+            .map_err(|_| "invalid child scope census digest")?;
+        <[u8; 32]>::try_from(decoded.as_slice())
+            .map_err(|_| "invalid child scope census digest".into())
+    };
+    Ok((count, decode(xor_text)?, decode(sum_text)?))
 }
 
 fn writer_synchronous_commit(output: &str) -> Option<String> {
@@ -170,9 +191,11 @@ pub(super) mod tests {
                 .collect::<String>()
         };
         format!(
-            "resource_writes_scope=invocation{}\nmetrics{} process_metrics=available\nenabled_regions=us-east-1,us-west-2\n",
+            "resource_writes_scope=invocation{}\nmetrics{} process_metrics=available\nenabled_regions=us-east-1,us-west-2\nchild_scope_census=0 xor={} sum={}\n",
             fields(OUTCOME),
-            fields(METRICS)
+            fields(METRICS),
+            "0".repeat(64),
+            "0".repeat(64)
         )
     }
     #[test]

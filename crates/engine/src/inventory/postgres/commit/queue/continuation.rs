@@ -80,7 +80,7 @@ pub(in super::super) async fn advance(
     let mut tokens = Vec::with_capacity(count);
     let mut deadlines = Vec::with_capacity(count);
     for input in inputs {
-        let Item::Page(item) = input.item else {
+        let Item::Page(item, _) = input.item else {
             return Err(StoreError::Invalid("expected page in continuation group"));
         };
         let page = &item.page;
@@ -133,7 +133,7 @@ async fn advance_one(
     outcomes: &mut [Outcome],
 ) -> Result<(), StoreError> {
     let input = inputs.first().ok_or(StoreError::StaleLease)?;
-    let Item::Page(item) = input.item else {
+    let Item::Page(item, _) = input.item else {
         return Err(StoreError::Invalid("expected page in continuation group"));
     };
     let page = &item.page;

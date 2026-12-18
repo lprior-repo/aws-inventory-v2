@@ -49,7 +49,7 @@ pub(super) async fn advance(
     let mut generations = Vec::with_capacity(inputs.len());
     let mut observed = Vec::with_capacity(inputs.len());
     for input in inputs {
-        let Item::Page(item) = input.item else {
+        let Item::Page(item, _) = input.item else {
             return Err(StoreError::Invalid(
                 "page-only terminal advance contains a finish",
             ));

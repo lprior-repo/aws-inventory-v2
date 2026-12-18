@@ -475,6 +475,44 @@ fn cached_partition_merge_matches_sequential_validated_mixed_inputs() -> TestRes
 }
 
 #[test]
+fn expected_child_scope_evidence_is_accounted_and_must_match_the_page() -> TestResult {
+    let mut item = page(1)?;
+    let child = child_scope("DescribeExpectedChild")?;
+    item.page.children = vec![WorkSpec::new(
+        item.page.lease.sweep().clone(),
+        child.clone(),
+        None,
+        Vec::new(),
+    )?];
+    let mut counts = BatchCounts::default();
+    counts.try_add_page_with_expected_children(&item, std::slice::from_ref(&child))?;
+    assert_eq!(counts.pages(), 1);
+    assert_eq!(counts.rows[5], 1);
+    assert_eq!(
+        counts.payload_bytes(),
+        item.payload_bytes_with_expected_children(std::slice::from_ref(&child))?
+    );
+    let admitted = counts;
+    let missing = child_scope("DescribeMissingChild")?;
+    assert!(matches!(
+        counts.try_add_page_with_expected_children(&item, std::slice::from_ref(&missing)),
+        Err(StoreError::Invalid("expected child scopes differ from admitted child scopes"))
+    ));
+    assert_eq!(counts, admitted);
+    assert!(matches!(
+        counts.try_add_page_with_expected_children(&item, &[child.clone(), child]),
+        Err(StoreError::Invalid("expected child scopes differ from admitted child scopes"))
+    ));
+    assert_eq!(counts, admitted);
+    item.page.children.clear();
+    let mut empty = BatchCounts::default();
+    empty.try_add_page_with_expected_children(&item, &[])?;
+    assert_eq!(empty.pages(), 1);
+    assert_eq!(empty.rows[5], 0);
+    Ok(())
+}
+
+#[test]
 fn merging_accumulators_checks_cumulative_limits_without_changing_receiver() -> TestResult {
     let mut left = BatchCounts::default();
     left.add_counts([100_000, 0, 0, 0, 0, 0], 0, false)?;

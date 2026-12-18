@@ -72,7 +72,9 @@ fn exact_payload_and_item_bounds_admit_ordered_owned_work() -> TestResult {
         .ok_or("overflow")?;
     let mut stage = stage(2, budget)?;
     let Some(original) = (match &page {
-        WorkCommit::Page(value) => value.page.next_token.as_ref().map(Vec::as_ptr),
+        WorkCommit::Page(value) | WorkCommit::PageWithExpectedChildren { item: value, .. } => {
+            value.page.next_token.as_ref().map(Vec::as_ptr)
+        }
         WorkCommit::Finish(_) => None,
     }) else {
         return Err("missing token".into());

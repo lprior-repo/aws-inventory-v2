@@ -76,6 +76,7 @@ pub(super) struct RuntimeContext<'a, 'catalog, C: CredentialSource, S: Inventory
     pub lease_ms: i64,
     pub endpoints: discovery::EndpointCache,
     pub consumers: page::consumer_index::ConsumerIndexRef<'a, 'catalog>,
+    child_scope_census: std::sync::Mutex<std::collections::BTreeSet<ScopeKey>>,
     bulk_lambda: Option<inventory_core::record::FieldId>,
     lambda_versions: Option<lambda::Versions>,
     evidence: evidence::Evidence,

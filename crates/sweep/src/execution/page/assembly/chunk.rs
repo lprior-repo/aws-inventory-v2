@@ -1,7 +1,8 @@
 use super::*;
 use inventory_core::inventory::{ResourceKey, TagCoverage, UnresolvedReference};
-use inventory_core::record::{RecordRead, RecordView};
+use inventory_core::record::RecordView;
 use inventory_engine::inventory::WorkSpec;
+use inventory_core::inventory::ScopeKey;
 
 #[cfg(test)]
 mod index_tags;
@@ -151,25 +152,6 @@ impl page::Page<'_, '_> {
             expected_children,
             ..PageParts::default()
         })
-    }
-
-    fn work(
-        &self,
-        child_context: &child::Context<'_, '_>,
-        items: &[impl RecordRead],
-        observations: &[impl AsRef<ResourceKey>],
-        contexts: &[DiscoveryContext],
-        budget: &mut child::PageContextBudget,
-    ) -> Result<Vec<WorkSpec>, SweepError> {
-        child::work(
-            child_context,
-            items,
-            observations,
-            &self.request.record,
-            contexts,
-            self.lease.scope(),
-            budget,
-        )
     }
 
     fn contexts(

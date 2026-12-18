@@ -30,13 +30,18 @@ impl ScopeFinish {
 /// Independently leased work committed in one bounded, atomic transaction.
 pub enum WorkCommit {
     Page(BatchCommit),
+    PageWithExpectedChildren {
+        item: BatchCommit,
+        expected_children: Vec<inventory_core::inventory::ScopeKey>,
+    },
     Finish(ScopeFinish),
 }
+
 
 impl WorkCommit {
     pub fn lease(&self) -> &WorkLease {
         match self {
-            Self::Page(item) => &item.page.lease,
+            Self::Page(item) | Self::PageWithExpectedChildren { item, .. } => &item.page.lease,
             Self::Finish(item) => &item.lease,
         }
     }
@@ -44,6 +49,9 @@ impl WorkCommit {
     pub fn payload_bytes(&self) -> Result<usize, StoreError> {
         match self {
             Self::Page(item) => item.payload_bytes(),
+            Self::PageWithExpectedChildren { item, expected_children } => {
+                item.payload_bytes_with_expected_children(&expected_children)
+            }
             Self::Finish(item) => item.payload_bytes(),
         }
     }

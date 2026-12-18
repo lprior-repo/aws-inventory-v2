@@ -282,6 +282,7 @@ impl Session<'_> {
         });
         let extras = extra_rows(&runs)?;
         let unavailable = unavailable_headers(&runs);
+        let seed_parity_passed = runs.iter().all(|run| run.seed_parity.is_ok());
         let samples = runs.into_iter().map(|run| run.sample).collect::<Vec<_>>();
         let mut rows = table::rows(&samples)?;
         rows.extend(extras);
@@ -695,7 +696,7 @@ impl Session<'_> {
 fn cold_scope_coverage_passed(
     profile: args::Profile,
     services: &[String],
-    outcomes: impl Iterator<Item = bool>,
+    mut outcomes: impl Iterator<Item = bool>,
 ) -> bool {
     profile != args::Profile::Full || !services.is_empty() || outcomes.all(|passed| passed)
 }

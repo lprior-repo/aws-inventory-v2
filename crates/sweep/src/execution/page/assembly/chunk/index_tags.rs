@@ -180,7 +180,8 @@ async fn verify_case(
         tag_child(index, endpoint, &row, &owner_index)?,
         view_child.clone(),
     ];
-    drop_redundant_index_tag_read(index, &snapshots, &mut planned);
+    let mut expected = planned.iter().map(|work| work.scope().clone()).collect();
+    drop_redundant_index_tag_read(index, &snapshots, &mut planned, &mut expected);
     assert_eq!(planned.len(), remaining + 1);
     assert_eq!(
         planned

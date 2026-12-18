@@ -175,6 +175,7 @@ fn given_unseeded_callable_operation_when_seeded_scope_is_complete_then_strict_r
     .err()
     .ok_or("strict report accepted an unseeded missing operation")?;
     assert!(error.to_string().contains("planned scope is not complete"));
+
     Ok(())
 }
 

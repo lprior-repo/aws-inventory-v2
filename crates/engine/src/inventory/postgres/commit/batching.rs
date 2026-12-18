@@ -9,14 +9,14 @@ use crate::inventory::{
     BatchCommit, ChangeStats, CommitResult, FleetLease, PageCommit, SchemaRegistry, StoreError,
     WorkCommit, WorkCommitResult, WorkLease,
 };
-use inventory_core::inventory::{
-    AccountId, ResourceId, ResourceKey, TagCoverage, UnresolvedReference,
-};
+use inventory_core::inventory::{AccountId, ResourceId, ResourceKey, TagCoverage, UnresolvedReference};
 use sqlx::{Postgres, Transaction};
 use std::collections::BTreeMap;
 
 pub(super) struct Input<'a> {
     pub item: Item<'a>,
+    pub expected_children: Option<Vec<Vec<u8>>>,
+    pub child_scope_evidence: bool,
     pub scope: Vec<u8>,
     pub direct: Vec<(UnresolvedReference, ResourceId)>,
     pub tag_finish: Option<(&'a ResourceKey, TagCoverage)>,
@@ -26,9 +26,9 @@ impl Input<'_> {
     /// Only ordinary durable mixed runs may group these queue-only transitions.
     pub fn can_group_terminal(&self) -> bool {
         match self.item {
-            Item::Page(item) => {
+            Item::Page(item, expected_children) => {
                 let page = &item.page;
-                is_empty_terminal_page(page)
+                !self.child_scope_evidence && expected_children.is_none() && is_empty_terminal_page(page)
                     && self.direct.is_empty()
                     && page.continuation_digest.is_none()
                     && page.next_token.is_none()
@@ -42,12 +42,13 @@ impl Input<'_> {
     /// settle successfully without retaining a lease.
     pub fn can_group_page_writes(&self, copy_min_rows: usize) -> bool {
         match self.item {
-            Item::Page(item) => {
+            Item::Page(item, expected_children) => {
                 let page = &item.page;
-                page.edges.is_empty()
+                !self.child_scope_evidence && expected_children.is_none() && page.edges.is_empty()
                     && page.unresolved.is_empty()
                     && page.tags.is_empty()
                     && page.children.is_empty()
+                    && self.expected_children.is_none()
                     && (page.done
                         || item
                             .keep_ms
@@ -68,14 +69,28 @@ pub(super) struct Prepared<'a> {
 
 impl<'a> Prepared<'a> {
     pub fn new(registry: &SchemaRegistry, batch: &'a [BatchCommit]) -> Result<Self, StoreError> {
-        Self::prepare(registry, batch.iter().map(Item::Page))
+        Self::prepare(registry, batch.iter().map(|item| Item::Page(item, None)))
+    }
+
+    pub fn single_with_expected_children(
+        registry: &SchemaRegistry,
+        item: &'a BatchCommit,
+        expected: Option<&'a [inventory_core::inventory::ScopeKey]>,
+    ) -> Result<Self, StoreError> {
+        Self::prepare(
+            registry,
+            std::iter::once(Item::Page(item, expected)),
+        )
     }
 
     pub fn work(registry: &SchemaRegistry, batch: &'a [WorkCommit]) -> Result<Self, StoreError> {
         Self::prepare(
             registry,
             batch.iter().map(|item| match item {
-                WorkCommit::Page(item) => Item::Page(item),
+                WorkCommit::Page(item) => Item::Page(item, None),
+                WorkCommit::PageWithExpectedChildren { item, expected_children } => {
+                    Item::Page(item, Some(expected_children))
+                }
                 WorkCommit::Finish(item) => Item::Finish(item),
             }),
         )
@@ -143,7 +158,7 @@ impl<'a> Prepared<'a> {
                 "commit lease order exceeds input bounds",
             ))?;
             match input.item {
-                Item::Page(item) => validation::lease(tx, &item.page).await?,
+                Item::Page(item, _) => validation::lease(tx, &item.page).await?,
                 Item::Finish(item) => {
                     crate::inventory::postgres::lease::validate(
                         tx,
@@ -160,6 +175,7 @@ impl<'a> Prepared<'a> {
     pub fn empty_terminal(&self) -> bool {
         self.inputs.len() > 1 && self.inputs.iter().all(Input::can_group_terminal)
     }
+
 }
 
 pub(super) fn is_empty_terminal_page(page: &PageCommit) -> bool {
@@ -248,7 +264,7 @@ impl Outcome {
 
     pub fn work(self, item: WorkCommit) -> WorkCommitResult {
         match item {
-            WorkCommit::Page(item) => {
+            WorkCommit::Page(item) | WorkCommit::PageWithExpectedChildren { item, .. } => {
                 let (result, kept) = self.owned(item.page);
                 WorkCommitResult::Page {
                     result,

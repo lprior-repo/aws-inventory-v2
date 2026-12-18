@@ -92,6 +92,12 @@ pub trait InventoryStore: Send + Sync {
         &self,
         page: PageCommit,
     ) -> impl Future<Output = Result<CommitResult, StoreError>> + Send;
+    fn commit_page_with_expected_children(
+        &self,
+        page: PageCommit,
+        expected_children: Vec<inventory_core::inventory::ScopeKey>,
+        keep_ms: Option<i64>,
+    ) -> impl Future<Output = Result<(CommitResult, Option<WorkLease>), StoreError>> + Send;
     fn commit_page_keeping(
         &self,
         page: PageCommit,

@@ -112,6 +112,14 @@ impl InventoryStore for PgStore {
     async fn commit_page(&self, page: PageCommit) -> Result<CommitResult, StoreError> {
         PgStore::commit_page(self, page).await
     }
+    async fn commit_page_with_expected_children(
+        &self,
+        page: PageCommit,
+        expected_children: Vec<inventory_core::inventory::ScopeKey>,
+        keep_ms: Option<i64>,
+    ) -> Result<(CommitResult, Option<WorkLease>), StoreError> {
+        PgStore::commit_page_with_expected_children(self, page, expected_children, keep_ms).await
+    }
     async fn commit_page_keeping(
         &self,
         page: PageCommit,

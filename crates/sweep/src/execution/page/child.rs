@@ -14,7 +14,7 @@ pub(super) use contexts::*;
 #[cfg(test)]
 use enumeration::child_for_row;
 pub(crate) use enumeration::{FieldResolution, child_region, eligible, fields};
-pub(super) use work::{WorkBatch, reconcile_scopes, work, work_with_row_children};
+pub(super) use work::{WorkBatch, reconcile_scopes, work_with_row_children};
 #[cfg(test)]
 pub(crate) mod policy_dfgk_tests;
 #[cfg(test)]

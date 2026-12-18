@@ -6,6 +6,10 @@ const DRAIN_INDEX_NAME: &str = "inventory.projection_drain_order";
 // Dedicated tag-endpoint coverage is tracked per resource so that, within one
 // sweep, a complete dedicated read outranks the owner's inline tags regardless of
 // commit order. Empty values mean no dedicated observation has been recorded.
+const CHILD_SCOPE_EXPECTATIONS: &str = "CREATE TABLE IF NOT EXISTS inventory.child_scope_expectations(sweep_id text NOT NULL,parent_scope bytea NOT NULL,child_scope bytea NOT NULL,PRIMARY KEY(sweep_id,parent_scope,child_scope))";
+const CHILD_SCOPE_EXPECTATION_RUNS: &str = "CREATE TABLE IF NOT EXISTS inventory.child_scope_expectation_runs(sweep_id text NOT NULL,parent_scope bytea NOT NULL,complete boolean NOT NULL,PRIMARY KEY(sweep_id,parent_scope))";
+
+
 const TAG_SOURCE_COLUMNS: &str = "ALTER TABLE inventory.tag_observations \
      ADD COLUMN IF NOT EXISTS dedicated_scope bytea, \
      ADD COLUMN IF NOT EXISTS observation_sweep text NOT NULL DEFAULT '', \
@@ -102,7 +106,9 @@ const READY: &str = "SELECT \
     EXISTS(SELECT 1 FROM pg_attribute WHERE attrelid=to_regclass('inventory.work_queue') \
     AND attname='authority_key' AND NOT attisdropped) AS authority_ready, \
     EXISTS(SELECT 1 FROM inventory.metadata WHERE key='projection_batch_accounting' \
-           AND value=convert_to('1','UTF8')) AS batch_accounting_ready";
+           AND value=convert_to('1','UTF8')) AS batch_accounting_ready, \
+    to_regclass('inventory.child_scope_expectations') IS NOT NULL AS child_expectations_ready, \
+    to_regclass('inventory.child_scope_expectation_runs') IS NOT NULL AS child_expectation_runs_ready";
 
 /// Schema-14 additive upgrades keep established installations compatible.
 /// Kind tables only receive safe column removal for the unused, NULL-only JSONB.
@@ -119,7 +125,9 @@ pub(super) async fn ensure(pool: &PgPool) -> Result<(), StoreError> {
         kinds_ready,
         authority_ready,
         batch_accounting_ready,
-    ): (bool, bool, bool, bool, bool, bool, bool, bool, bool, bool) =
+        child_expectations_ready,
+        child_expectation_runs_ready,
+    ): (bool, bool, bool, bool, bool, bool, bool, bool, bool, bool, bool) =
         sqlx::query_as(READY).fetch_one(pool).await?;
     // A definition without its physical table may represent lost inventory.
     // Never silently replace it with an empty table or publish this schema.
@@ -132,6 +140,12 @@ pub(super) async fn ensure(pool: &PgPool) -> Result<(), StoreError> {
     }
     if !legacy_ready {
         ensure_legacy(pool).await?;
+    }
+    if !child_expectations_ready {
+        sqlx::query(CHILD_SCOPE_EXPECTATIONS).execute(pool).await?;
+    }
+    if !child_expectation_runs_ready {
+        sqlx::query(CHILD_SCOPE_EXPECTATION_RUNS).execute(pool).await?;
     }
     if !authority_ready {
         // No backfill or default. Old writers can still insert rows, which

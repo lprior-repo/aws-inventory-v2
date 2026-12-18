@@ -305,6 +305,7 @@ fn context<'a, 'catalog, C: CredentialSource, S: InventoryStore>(
         lease_ms: resources.lease_ms,
         endpoints: discovery::EndpointCache::default(),
         consumers: consumers.into(),
+        child_scope_census: Default::default(),
         bulk_lambda: None,
         lambda_versions: None,
         evidence: evidence::Evidence::default(),
@@ -323,7 +324,10 @@ async fn seed_and_drain(
 ) -> Result<SweepSummary, SweepError> {
     let started = Instant::now();
     let regions = discover.await?;
-    let enabled_regions = regions.clone();
+    let enabled_regions = regions.iter().filter_map(|region| match region {
+        Region::Global => None,
+        Region::Regional(region) => Some(region.as_str().to_owned()),
+    }).collect::<std::collections::BTreeSet<_>>();
     let roots = seed_enumerations(context, sweep, &regions, |hosts| {
         drop(inventory_sdk_runtime::prefetch_dns(hosts));
     })
@@ -346,13 +350,7 @@ async fn seed_and_drain(
     };
     let started = Instant::now();
     let mut summary = drain_work(context, sweep, budget).await?;
-    summary.enabled_regions = enabled_regions
-        .into_iter()
-        .filter_map(|region| match region {
-            Region::Global => None,
-            Region::Regional(region) => Some(region.as_str().to_owned()),
-        })
-        .collect();
+    summary.enabled_regions = enabled_regions;
     metrics.drain_ms = elapsed_ms(started);
     Ok(summary)
 }

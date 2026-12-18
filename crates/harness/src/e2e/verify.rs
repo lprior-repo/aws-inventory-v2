@@ -4,7 +4,7 @@ mod coverage_status;
 mod failures;
 mod snapshot;
 use crate::{HarnessError, postgres::TestDatabase};
-pub use coverage::Coverage;
+pub use coverage::{Coverage, SweepCoverageInput};
 pub(super) use coverage_status::Selection;
 pub use failures::failed_operations;
 pub use snapshot::capture_baseline;

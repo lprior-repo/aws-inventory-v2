@@ -71,7 +71,18 @@ impl InventoryStore for MemorySweep {
     }
 
     async fn commit_page(&self, page: PageCommit) -> Result<CommitResult, StoreError> {
-        Ok(self.page(page, None)?.0)
+        Ok(self.page(page, None, None)?.0)
+    }
+    async fn commit_page_with_expected_children(
+        &self,
+        page: PageCommit,
+        expected_children: Vec<inventory_core::inventory::ScopeKey>,
+        keep_ms: Option<i64>,
+    ) -> Result<(CommitResult, Option<WorkLease>), StoreError> {
+        let item = BatchCommit { page, keep_ms };
+        let mut counts = super::super::BatchCounts::default();
+        counts.try_add_page_with_expected_children(&item, &expected_children)?;
+        self.page(item.page, Some(expected_children), item.keep_ms)
     }
 
     async fn commit_page_keeping(
@@ -79,7 +90,7 @@ impl InventoryStore for MemorySweep {
         page: PageCommit,
         lease_ms: i64,
     ) -> Result<(CommitResult, Option<WorkLease>), StoreError> {
-        self.page(page, Some(lease_ms))
+        self.page(page, None, Some(lease_ms))
     }
 
     async fn finish_scope(

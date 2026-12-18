@@ -80,6 +80,62 @@ async fn cancelled_caller_page_still_commits_before_scoped_summary() -> TestResu
 
 #[tokio::test]
 #[ignore = "requires INVENTORY_POSTGRES_URL; isolated PostgreSQL database"]
+async fn cancelling_buffered_expected_child_commit_preserves_durable_evidence() -> TestResult {
+    run(async |fixture| {
+        let fleet = fixture.fleet(1).await?;
+        let item = fixture.pages(ACCOUNT, 1).await?.pop().ok_or("page absent")?;
+        let parent_scope = item.page.lease.scope().clone();
+        let sweep = item.page.lease.sweep().clone();
+        let writer = fixture.writer(1)?;
+        let handle = writer.handle();
+        let guarded = handle.fleet_store(&fleet);
+        let mut blocker = fixture.pool.begin().await?;
+        sqlx::query("LOCK TABLE inventory.projection_outbox IN SHARE MODE")
+            .execute(&mut *blocker)
+            .await?;
+        {
+            let commit = InventoryStore::commit_page_with_expected_children(
+                &guarded, item.page, Vec::new(), None,
+            );
+            tokio::pin!(commit);
+            tokio::select! {
+                result = &mut commit => return Err(format!("commit completed before lock released: {}", result.is_ok()).into()),
+                waiting = wait_for_lock(&fixture.pool) => waiting?,
+            }
+        }
+        check_eq!(handle.statistics().accepted_pages, 1);
+        blocker.commit().await?;
+        check_eq!(InventoryStore::sweep_summary(&guarded, &sweep).await?.complete_scopes, 1);
+        let runs: Vec<(Vec<u8>, bool)> = sqlx::query_as(
+            "SELECT parent_scope,complete FROM inventory.child_scope_expectation_runs",
+        ).fetch_all(&fixture.pool).await?;
+        check_eq!(runs.len(), 1);
+        check_eq!(runs[0].1, true);
+        check_eq!(inventory_engine::inventory::decode_scope_key(&runs[0].0)?, parent_scope);
+        let children: Vec<Vec<u8>> = sqlx::query_scalar(
+            "SELECT child_scope FROM inventory.child_scope_expectations",
+        ).fetch_all(&fixture.pool).await?;
+        let expected = std::collections::BTreeSet::new();
+        let queued: Vec<Vec<u8>> = sqlx::query_scalar(
+            "SELECT scope_key FROM inventory.scope_outcomes WHERE sweep_id=$1 UNION SELECT scope_key FROM inventory.work_queue WHERE sweep_id=$1",
+        ).bind(sweep.as_str()).fetch_all(&fixture.pool).await?;
+        let persisted: std::collections::BTreeSet<_> = queued.into_iter()
+            .map(|key| inventory_engine::inventory::decode_scope_key(&key))
+            .collect::<Result<_, _>>()?
+            .into_iter()
+            .filter(|scope| scope.parent().is_some())
+            .collect();
+        check_eq!(persisted, expected);
+        check!(children.is_empty());
+        let stats = writer.drain(GRACE).await?;
+        check_eq!((stats.accepted_pages, stats.committed_pages), (1, 1));
+        check_eq!(stats.acknowledgement_receivers_dropped, 1);
+        check_eq!(stats.barriers_completed, 1);
+        Ok(())
+    }).await
+}
+#[tokio::test]
+#[ignore = "requires INVENTORY_POSTGRES_URL; isolated PostgreSQL database"]
 async fn scope_cleanup_cannot_overtake_queued_continuation() -> TestResult {
     run(async |fixture| {
         let fleet = fixture.fleet(1).await?;

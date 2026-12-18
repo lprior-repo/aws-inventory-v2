@@ -167,6 +167,7 @@ impl Resources {
             lease_ms: 60_000,
             endpoints: Default::default(),
             consumers: page::consumer_index::ConsumerIndex::build(catalog)?.into(),
+            child_scope_census: Default::default(),
             bulk_lambda: None,
             lambda_versions: None,
             evidence: evidence::Evidence::default(),

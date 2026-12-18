@@ -117,8 +117,9 @@ impl StagedWork {
         if lease.scope().account() != &self.account || lease.sweep() != &self.sweep {
             return false;
         }
-        let WorkCommit::Page(item) = item else {
-            return true;
+        let item = match item {
+            WorkCommit::Page(item) | WorkCommit::PageWithExpectedChildren { item, .. } => item,
+            WorkCommit::Finish(_) => return true,
         };
         let page = &item.page;
         page.children

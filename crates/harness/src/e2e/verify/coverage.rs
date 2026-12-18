@@ -5,7 +5,7 @@ use crate::{
     inventory_seed::{SeedError, command::directory, load_labeled},
 };
 use inventory_core::{
-    catalog::runtime::{BindingSource, PlanPurpose, PlanScope, ReviewDisposition, RuntimeCatalog},
+    catalog::runtime::{BindingSource, ExecutionBranch, PlanPurpose, PlanScope, ReviewDisposition, RuntimeCatalog},
     inventory::{AccountId, OperationId, Region, ScopeKey, ServiceId},
 };
 use std::collections::{BTreeMap, BTreeSet};
@@ -16,6 +16,16 @@ pub struct Coverage {
     scope_plans: BTreeMap<String, Vec<ScopePlan>>,
     deferred: BTreeMap<String, String>,
     steps: BTreeMap<String, String>,
+}
+
+pub struct SweepCoverageInput<'a> {
+    pub database: &'a str,
+    pub work: &'a Path,
+    pub oracle: &'a Path,
+    pub home_region: &'a str,
+    pub sweep: &'a str,
+    pub enabled_regions: &'a BTreeSet<String>,
+    pub reported_child_census: (u64, [u8; 32], [u8; 32]),
 }
 
 #[derive(Clone)]
@@ -56,23 +66,23 @@ impl Coverage {
 
     pub async fn verify_scope_coverage_for_sweep(
         &self,
-        database: &str,
-        work: &Path,
-        oracle: &Path,
-        home_region: &str,
-        sweep: &str,
-        enabled_regions: &BTreeSet<String>,
+        input: SweepCoverageInput<'_>,
     ) -> Result<(), HarnessError> {
-        let expected = super::oracle_keys(&super::read_text(oracle)?)?;
+        let expected = super::oracle_keys(&super::read_text(input.oracle)?)?;
         let selection = super::coverage_status::Selection::default();
-        let contexts = report::scope_contexts(database, sweep).await?;
-        let obligations = self.scope_obligations(&expected, selection, home_region, &contexts, enabled_regions)?;
+        let contexts = report::scope_contexts(input.database, input.sweep).await?;
+        let obligations = self.scope_obligations(
+            &expected, selection, input.home_region, &contexts, input.enabled_regions,
+        )?;
         let mut evidence = self.report_with_obligations(
-            database, &expected, obligations, sweep,
+            input.database, &expected, obligations, selection, input.sweep,
         ).await?;
-        self.publish_evidence(work, selection, &mut evidence).await?;
+        report::validate_child_scope_expectations(
+            input.database, input.sweep, input.reported_child_census,
+        ).await?;
+        self.publish_evidence(input.work, selection, &mut evidence).await?;
         super::coverage_status::publish_strict(
-            &work.join("coverage-status.report"), &self.callable, &evidence, selection,
+            &input.work.join("coverage-status.report"), &self.callable, &evidence, selection,
         )
     }
     pub(super) async fn publish_evidence(
@@ -249,14 +259,50 @@ fn scope_plans(catalog: &RuntimeCatalog<'_>) -> BTreeMap<String, Vec<ScopePlan>>
     catalog.plans().iter().filter(|plan| matches!(plan.purpose(), PlanPurpose::Enumeration))
         .fold(BTreeMap::new(), |mut plans, plan| {
             if plan.branches().is_empty() {
-                add_scope_plan(&mut plans, plan.service_name(), plan.operation_name(), plan.scope(), None);
+                add_root_scope_plan(&mut plans, plan, None);
             } else {
                 plan.branches().iter().for_each(|branch| {
-                    add_scope_plan(&mut plans, plan.service_name(), plan.operation_name(), branch.scope, Some(&branch.discriminator));
+                    add_root_scope_plan(&mut plans, plan, Some(branch));
                 });
             }
             plans
         })
+}
+
+fn add_root_scope_plan(
+    plans: &mut BTreeMap<String, Vec<ScopePlan>>,
+    plan: &inventory_core::catalog::runtime::CallablePlan<'_>,
+    branch: Option<&ExecutionBranch>,
+) {
+    if plan.effective_bindings(branch).any(|binding| dependent(&binding.source)) {
+        return;
+    }
+    add_scope_plan(
+        plans, plan.service_name(), plan.operation_name(),
+        branch.map_or(plan.scope(), |branch| branch.scope),
+        branch.map(|branch| branch.discriminator.as_ref()),
+    );
+}
+
+fn dependent(source: &BindingSource) -> bool {
+    let mut source = source;
+    loop {
+        match source {
+            BindingSource::Transformed { source: inner, .. } => source = inner.as_ref(),
+            BindingSource::Account
+            | BindingSource::AccountList
+            | BindingSource::Region
+            | BindingSource::RegionList
+            | BindingSource::Fixed(_) => return false,
+            BindingSource::Alternatives(_)
+            | BindingSource::ContextFromBranch { .. }
+            | BindingSource::ParentIdentity { .. }
+            | BindingSource::Operation { .. }
+            | BindingSource::OperationArn { .. }
+            | BindingSource::OperationUrl { .. }
+            | BindingSource::Context { .. } => return true,
+        }
+    }
 }
 
 fn add_scope_plan(
@@ -272,16 +318,6 @@ fn add_scope_plan(
         scope,
         branch: branch.map(str::to_owned),
     });
-}
-
-fn dependent(source: &BindingSource) -> bool {
-    use BindingSource::*;
-    match source {
-        ParentIdentity { .. } | Operation { .. } | OperationArn { .. } | OperationUrl { .. }
-        | Context { .. } | ContextFromBranch { .. } | Alternatives(_) => true,
-        Transformed { source, .. } => dependent(source),
-        Account | AccountList | Region | RegionList | Fixed(_) => false,
-    }
 }
 
 fn callable_kinds(catalog: &RuntimeCatalog<'_>) -> Plans {

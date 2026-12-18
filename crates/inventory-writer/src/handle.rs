@@ -67,6 +67,41 @@ impl WriterHandle {
             .0)
     }
 
+    pub async fn commit_page_with_expected_children(
+        &self,
+        page: PageCommit,
+        expected_children: Vec<ScopeKey>,
+        keep_ms: Option<i64>,
+    ) -> Result<(CommitResult, Option<WorkLease>), StoreError> {
+        self.producer
+            .enqueue_page_with_expected_children(
+                BatchCommit { page, keep_ms },
+                expected_children,
+                None,
+            )
+            .await?
+            .wait()
+            .await
+    }
+
+    pub(crate) async fn commit_page_with_expected_children_tracked(
+        &self,
+        page: PageCommit,
+        expected_children: Vec<ScopeKey>,
+        keep_ms: Option<i64>,
+        barrier: Arc<AccountBarrier>,
+    ) -> Result<(CommitResult, Option<WorkLease>), StoreError> {
+        self.producer
+            .enqueue_page_with_expected_children(
+                BatchCommit { page, keep_ms },
+                expected_children,
+                Some(barrier),
+            )
+            .await?
+            .wait()
+            .await
+    }
+
     pub(crate) async fn commit_page_tracked(
         &self,
         page: PageCommit,
