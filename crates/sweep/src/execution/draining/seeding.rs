@@ -453,30 +453,11 @@ mod seeding_tests;
 
 #[cfg(test)]
 pub(in crate::execution) mod tests {
-    use super::seeding_tests::*;
     use super::*;
 
     use crate::execution::test_transport::{Resources, TestResult};
     use inventory_engine::inventory::SchemaRegistry;
 
-    fn ec2_catalog() -> TestResult<Vec<u8>> {
-        let operations = [
-            "DescribeVpcs",
-            "GetVpcResourcesBlockingEncryptionEnforcement",
-            "DescribeSecurityGroupRules",
-            "DescribeCoipPools",
-            "DescribeAccountAttributes",
-            "DescribeReservedInstances",
-        ];
-        let bytes = crate::execution::test_catalog::compile(
-            "ec2",
-            "2016-11-15",
-            &operations,
-            None,
-            |_, _| Ok(()),
-        )?;
-        Ok(bytes)
-    }
 
     fn planned_regions_preserve_order_and_scope_routing() -> TestResult {
         let regions = [Region::parse("us-east-1")?, Region::parse("us-west-2")?];

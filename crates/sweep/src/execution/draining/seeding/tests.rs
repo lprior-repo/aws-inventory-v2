@@ -2,7 +2,7 @@ use super::ec2_catalog;
 use super::*;
 use crate::execution::test_transport::{Resources, TestResult};
 use inventory_core::inventory::ScopeOutcome;
-use inventory_engine::inventory::{InventoryStore, PgStore, SchemaRegistry};
+use inventory_engine::inventory::{PgStore, SchemaRegistry};
 
 fn sagemaker_catalog() -> TestResult<Vec<u8>> {
     crate::execution::test_catalog::compile(
@@ -46,7 +46,7 @@ fn plan_roots(
         .map(|(_, index)| {
             work.get(*index)
                 .map(|root| root.scope().clone())
-                .ok_or("priority index outside planned roots")
+                .ok_or_else(|| std::io::Error::other("priority index outside planned roots"))
         })
         .collect::<TestResult<std::collections::HashSet<_>>>()?;
     prioritize_roots(&mut work, priorities, page_slots.is_none())?;
@@ -74,6 +74,11 @@ fn standalone_modes_promote_only_the_complete_cold_root_set() -> TestResult {
     ];
     let bounded = shared::PageSlots::standalone(std::num::NonZeroU16::MIN);
     let fleet = shared::PageSlots::new(4);
+    let expected_claims = [
+        "GetVpcResourcesBlockingEncryptionEnforcement",
+        "DescribeAccountAttributes",
+        "DescribeReservedInstances",
+    ];
     for (slots, standalone) in [(None, true), (Some(&bounded), true), (Some(&fleet), false)] {
         let work = plan_roots(&catalog, &regions, slots)?;
         let observed: Vec<_> = work
@@ -89,14 +94,7 @@ fn standalone_modes_promote_only_the_complete_cold_root_set() -> TestResult {
             .filter(|(_, hint)| !hint)
             .map(|(scope, _)| scope.operation().as_str())
             .collect();
-        assert_eq!(
-            unhinted,
-            [
-                "GetVpcResourcesBlockingEncryptionEnforcement",
-                "DescribeAccountAttributes",
-                "DescribeReservedInstances",
-            ],
-        );
+        assert_eq!(unhinted, expected_claims);
     }
     Ok(())
 }
@@ -208,7 +206,7 @@ async fn seed_prior_outcomes(
         .ok_or("missing failed history root")?;
     let failed_scope = scope_key(failed_plan, account, region)?;
     store
-        .create_sweep_manifest(&sweep, account)
+        .create_sweep_manifest(&sweep, account.as_str())
         .await?;
     seed_history(store, &sweep, completed_scope.clone(), failed_scope.clone()).await?;
     Ok((completed_scope, failed_scope))
@@ -275,7 +273,7 @@ async fn seed_fleet_scenario(
 ) -> TestResult {
     let sweep = SweepId::new("order-fleet".to_owned())?;
     let account = AccountId::parse("123456789012")?;
-    store.create_sweep_manifest(&sweep, &account).await?;
+    store.create_sweep_manifest(&sweep, account.as_str()).await?;
     seed_fleet_roots(
         catalog,
         resources,
@@ -303,7 +301,7 @@ async fn seed_bounded_scenario(
 ) -> TestResult {
     let sweep = SweepId::new("order-bounded".to_owned())?;
     store
-        .create_sweep_manifest(&sweep, account)
+        .create_sweep_manifest(&sweep, account.as_str())
         .await?;
     let slots = shared::PageSlots::standalone(std::num::NonZeroU16::MIN);
     let mut context = resources.runtime(catalog, store, progress)?;
@@ -345,7 +343,7 @@ async fn verify_bounded_seed(
     let expected_unhinted = unhinted_claim_order(pool, sweep).await?;
     assert_eq!(
         work_rows(pool, sweep).await?,
-        expected_seed_rows(catalog, regions, Some(slots), completed_scope, failed_scope)
+        expected_seed_rows(catalog, regions, Some(slots), completed_scope, failed_scope)?
     );
     let claims = claim_all(store, sweep, expected_order.len()).await?;
     assert_eq!(claims, expected_order);
@@ -391,7 +389,7 @@ async fn seed_manifest_scenario(
 ) -> TestResult {
     let sweep = SweepId::new("order-resume".to_owned())?;
     store
-        .create_sweep_manifest(&sweep, account)
+        .create_sweep_manifest(&sweep, account.as_str())
         .await?;
     let mut context = resources.runtime(catalog, store, progress)?;
     context.page_slots = None;
@@ -437,7 +435,7 @@ async fn seed_fleet_roots(
             Some(&slots),
             completed_scope,
             failed_scope
-        ),
+        )?,
     );
     assert_eq!(
         rows.iter()
@@ -460,8 +458,8 @@ fn expected_seed_rows(
     slots: Option<&shared::PageSlots>,
     completed_scope: &ScopeKey,
     failed_scope: &ScopeKey,
-) -> Vec<(ScopeKey, i64, bool)> {
-    let mut rows: Vec<_> = plan_roots(catalog, regions, slots)
+) -> TestResult<Vec<(ScopeKey, i64, bool)>> {
+    let mut rows: Vec<_> = plan_roots(catalog, regions, slots)?
         .into_iter()
         .map(|(scope, hint)| {
             let last_complete = if &scope == completed_scope { 1_000 } else { -1 };
@@ -474,7 +472,7 @@ fn expected_seed_rows(
         })
         .collect();
     rows.sort_unstable_by(|left, right| left.0.cmp(&right.0));
-    rows
+    Ok(rows)
 }
 
 async fn work_rows(
@@ -589,28 +587,23 @@ async fn verify_seeded_claim_order(
     .fetch_all(pool)
     .await?;
     assert_eq!(rows.len(), 6);
+    let mut actual = rows
+        .iter()
+        .map(|(bytes, last_complete, early_start)| {
+            Ok((
+                inventory_engine::inventory::decode_scope_key(bytes)?,
+                *last_complete,
+                *early_start,
+            ))
+        })
+        .collect::<TestResult<Vec<_>>>()?;
+    actual.sort_unstable_by(|left, right| left.0.cmp(&right.0));
     assert_eq!(
-        rows,
+        actual,
         expected_seed_rows(catalog, regions, None, completed_scope, failed_scope)?,
     );
     verify_seeded_roots(&rows, completed_scope, failed_scope)?;
-    let expected = queue_claim_order(pool, sweep).await?;
-    let expected_unhinted = unhinted_claim_order(pool, sweep).await?;
-    let non_hinted: Vec<_> = rows
-        .iter()
-        .filter(|(_, _, early_start)| !early_start)
-        .map(|(scope_bytes, _, _)| inventory_engine::inventory::decode_scope_key(scope_bytes))
-        .collect::<Result<_, _>>()?;
-    assert!(non_hinted.len() >= 2);
-    assert_eq!(expected_unhinted.len(), non_hinted.len());
-    let first_claims: Vec<_> = claim_all(store, sweep, expected.len()).await?;
-    assert_eq!(first_claims, expected);
-    let observed_non_hinted: Vec<_> = first_claims
-        .iter()
-        .filter(|scope| non_hinted.contains(scope))
-        .cloned()
-        .collect();
-    assert_eq!(observed_non_hinted, expected_unhinted);
+    verify_initial_claim_order(pool, store, sweep, &rows).await?;
     let expired = sqlx::query("UPDATE work_queue SET lease_until=0 WHERE sweep_id=$1 AND state=1")
         .bind(sweep.as_str())
         .execute(pool)
@@ -629,6 +622,32 @@ async fn verify_seeded_claim_order(
     .await?;
     assert_eq!(missing, 0);
     assert!(store.claim(sweep, 1, 60_000).await?.is_none());
+    Ok(())
+}
+
+async fn verify_initial_claim_order(
+    pool: &sqlx::PgPool,
+    store: &PgStore,
+    sweep: &SweepId,
+    rows: &[(Vec<u8>, i64, bool)],
+) -> TestResult {
+    let expected = queue_claim_order(pool, sweep).await?;
+    let expected_unhinted = unhinted_claim_order(pool, sweep).await?;
+    let non_hinted: Vec<_> = rows
+        .iter()
+        .filter(|(_, _, early_start)| !early_start)
+        .map(|(scope_bytes, _, _)| inventory_engine::inventory::decode_scope_key(scope_bytes))
+        .collect::<Result<_, _>>()?;
+    assert!(non_hinted.len() >= 2);
+    assert_eq!(expected_unhinted.len(), non_hinted.len());
+    let first_claims = claim_all(store, sweep, expected.len()).await?;
+    assert_eq!(first_claims, expected);
+    let observed_non_hinted: Vec<_> = first_claims
+        .iter()
+        .filter(|scope| non_hinted.contains(scope))
+        .cloned()
+        .collect();
+    assert_eq!(observed_non_hinted, expected_unhinted);
     Ok(())
 }
 
@@ -686,15 +705,16 @@ fn verify_seeded_roots(
 fn assert_root_operations(operations: &mut Vec<String>) {
     operations.sort();
     assert_eq!(
-        operations,
+        operations.as_slice(),
         [
-            "DescribeAccountAttributes",
-            "DescribeCoipPools",
-            "DescribeReservedInstances",
-            "DescribeSecurityGroupRules",
-            "DescribeVpcs",
-            "GetVpcResourcesBlockingEncryptionEnforcement",
-        ],
+            "DescribeAccountAttributes".to_owned(),
+            "DescribeCoipPools".to_owned(),
+            "DescribeReservedInstances".to_owned(),
+            "DescribeSecurityGroupRules".to_owned(),
+            "DescribeVpcs".to_owned(),
+            "GetVpcResourcesBlockingEncryptionEnforcement".to_owned(),
+        ]
+        .as_slice(),
     );
 }
 
