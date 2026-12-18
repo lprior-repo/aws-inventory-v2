@@ -236,6 +236,38 @@ fn alternatives_are_counted_once_repeatably_and_mixed_currency_does_not_publish(
 }
 
 #[test]
+fn conflicting_scopes_reject_in_either_order_without_poisoning_recovery()
+-> Result<(), Box<dyn std::error::Error>> {
+    let key = resource("i-conflict")?;
+    let inputs = [recommendation(
+        &key,
+        "compute",
+        "choice",
+        "saving",
+        7,
+        EstimateKind::Gross,
+    )];
+    let complete = complete_scope(&key);
+    let partial = ResourceScope {
+        resource: &key,
+        outcome: ScopeOutcome::Partial,
+        source_evidence: "scope-partial",
+    };
+    for scopes in [[complete[0], partial], [partial, complete[0]]] {
+        assert_eq!(
+            deduplicate(&inputs, &scopes),
+            Err(AssessmentError::ConflictingScope)
+        );
+        let recovered = deduplicate(&inputs, &complete)?;
+        assert_eq!(
+            recovered.amounts()[0].verified,
+            VerifiedTotal::Complete(Money::new(7, Currency::USD))
+        );
+    }
+    Ok(())
+}
+
+#[test]
 fn exact_recommendation_limit_is_accepted() -> Result<(), Box<dyn std::error::Error>> {
     let resource = resource("i-0abc123")?;
     let scopes = complete_scope(&resource);

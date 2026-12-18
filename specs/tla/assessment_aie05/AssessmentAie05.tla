@@ -1,5 +1,5 @@
 ---- MODULE AssessmentAie05 ----
-EXTENDS Integers, FiniteSets, Sequences
+EXTENDS Integers, FiniteSets, Sequences, RecommendationBounds
 
 RECURSIVE SumInput(_, _)
 RECURSIVE SumVerified(_)
@@ -823,6 +823,8 @@ IntervalSafety ==
   /\ VerifiedOverlapResult.verified = Amount(30)
   /\ VerifiedOverlapResult.verifiedEvidence =
        {YieldEvidenceFor(VerifiedOverlapMeasured, ScopeInputs(VerifiedOverlapInput))}
+  /\ RecoversAtLimit(1) /\ RecoversAtLimit(-1)
+  /\ AdmissionBoundaries
   /\ SignedRecoveryResult.checkedTotal = Amount(200)
   /\ SignedRecoveryResult.incremental = Amount(200)
   /\ SignedRecoveryResult.gross = NoAmount
@@ -990,7 +992,10 @@ MixedConflictExact == phase = "mixed-conflict" /\ result = MixedConflictResult
 AdjacentExact == phase = "adjacent" /\ result = AdjacentResult /\ published = AdjacentResult
 VerifiedOverlapExact == phase = "verified-overlap" /\ result = VerifiedOverlapResult
                        /\ published = VerifiedOverlapResult
-SignedRecoveryExact == phase = "signed-recovery" /\ result = SignedRecoveryResult
+SignedRecoveryExact ==
+  /\ phase = "signed-recovery" /\ result = SignedRecoveryResult
+  /\ RecoversAtLimit(1) /\ RecoversAtLimit(-1)
+  /\ AdmissionBoundaries
 MixedIndependentExact == phase = "mixed-independent" /\ result = MixedIndependentResult
 EligibilityExact == phase = "eligibility" /\ result = EligibilityResult
 DefaultEligibilityExact == phase = "default-eligibility" /\ result = DefaultEligibilityResult
