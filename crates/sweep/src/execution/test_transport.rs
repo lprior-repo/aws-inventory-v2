@@ -122,6 +122,7 @@ impl Resources {
                 resume: false,
                 endpoint: endpoint.map(str::to_owned),
                 ca_bundle: ca_bundle.as_ref().map(|file| file.path().to_path_buf()),
+                regional_emulators: None,
                 idle_timeout: None,
                 pool_idle_per_host: None,
                 slice_timeout_secs: None,

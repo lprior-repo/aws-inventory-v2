@@ -175,7 +175,7 @@ async fn regional_collection_traffic(fronts: &[Front]) -> Result<Vec<series::Sam
         if !String::from_utf8(throttled).map_err(text)?.contains("ThrottlingException") {
             return Err("regional shared quota did not throttle the second request".into());
         }
-        tokio::time::advance(Duration::from_millis(500)).await;
+        tokio::time::advance(Duration::from_secs(1)).await;
         assert_eq!(within(exchange(west)).await.map_err(text)?, WEST_RESPONSE);
         Ok::<_, String>(())
     };
@@ -186,6 +186,7 @@ async fn regional_collection_traffic(fronts: &[Front]) -> Result<Vec<series::Sam
     };
     let (result, samples) = tokio::join!(collect, record_all(observers, cancel.clone()));
     result?;
+    let samples = samples?;
     let home_snapshot = home_observer.snapshot().map_err(text)?;
     let west_snapshot = west_observer.snapshot().map_err(text)?;
     if home_snapshot.counters.requests != 1
@@ -237,7 +238,7 @@ async fn regional_collection_builds_per_region_fronts_with_one_shared_quota() ->
     let result = within(collect_regional(
         &upstreams,
         "us-east-1",
-        ProxySpec { latency_ms: 0, rps: 2 },
+        ProxySpec { latency_ms: 0, rps: 1 },
         &work,
         async |fronts, route_file| {
             validate_regional_route_file(fronts, &upstreams_for_operation, route_file).await?;
@@ -378,7 +379,7 @@ async fn two_live_fronts_share_one_quota_after_one_front_drains() -> TestResult 
         assert!(String::from_utf8(throttled)?.contains("ThrottlingException"));
         assert_eq!(upstream.count.load(Ordering::Relaxed), 2);
         let drained = within(first.shutdown()).await?;
-        assert_eq!(drained.failed, 0);
+        assert_eq!(drained.connection_failures, 0);
         let still_throttled = within(exchange(&second)).await?;
         assert!(String::from_utf8(still_throttled)?.contains("ThrottlingException"));
         tokio::time::advance(Duration::from_millis(500)).await;

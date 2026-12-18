@@ -95,7 +95,7 @@ impl ValidatedConfig {
     pub(crate) fn shared_rate_limit(&self) -> Option<NonZeroU32> {
         self.shared_rate_limit
     }
-    pub(crate) fn shared_admission(&self) -> Option<&super::shared_admission::SharedAdmission> {
+    pub(crate) fn shared_admission(&self) -> Option<&super::SharedAdmission> {
         self.shared_admission.as_ref()
     }
     pub(crate) fn style(&self, scope: &Scope) -> BodyStyle {

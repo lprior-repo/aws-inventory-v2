@@ -191,6 +191,7 @@ mod tests {
                 resume: false,
                 endpoint: None,
                 ca_bundle: None,
+                regional_emulators: None,
                 idle_timeout: None,
                 pool_idle_per_host: None,
                 slice_timeout_secs: None,

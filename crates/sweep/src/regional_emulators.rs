@@ -5,7 +5,12 @@ use std::{
     path::{Path, PathBuf},
 };
 
-use aws_credential_types::{Credentials, provider::SharedCredentialsProvider};
+use aws_credential_types::{
+    Credentials,
+    provider::SharedCredentialsProvider,
+};
+#[cfg(test)]
+use aws_credential_types::provider::ProvideCredentials;
 
 const MAX_CONFIG_BYTES: u64 = 65_536;
 const MAX_CREDENTIAL_BYTES: u64 = 16_384;

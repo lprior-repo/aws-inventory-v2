@@ -52,13 +52,13 @@ async fn independent_front_states_share_quota_refill_and_rate_configuration() ->
         .with_shared_rate_limit(2);
     let unused_local_bucket = ValidatedConfig::freeze(unused_local_bucket)?;
     let shared_rate = super::Shared::new(&unused_local_bucket)?;
-    assert!(shared_rate.shared_bucket.is_some());
+    assert!(shared_rate.has_local_bucket()?);
     let shared_only = crate::proxy::Config::new("http://127.0.0.1:1", 7)
         .with_shared_rate_limit(2)
         .with_shared_admission(crate::proxy::SharedAdmission::new());
     let shared_only = ValidatedConfig::freeze(shared_only)?;
     let shared_state = super::Shared::new(&shared_only)?;
-    assert!(shared_state.shared_bucket.is_none());
+    assert!(!shared_state.has_local_bucket()?);
     Ok(())
 }
 

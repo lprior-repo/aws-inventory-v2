@@ -1,5 +1,5 @@
 use super::{
-    Decision, Fault, ProxyError, Scope, SharedAdmission,
+    Decision, Fault, ProxyError, Scope,
     validated::{RatePolicy, ValidatedConfig},
 };
 use std::sync::{Arc, Mutex, MutexGuard};
@@ -138,6 +138,10 @@ impl Shared {
     }
     fn lock(&self) -> Result<MutexGuard<'_, State>, ProxyError> {
         self.0.lock().map_err(|_| ProxyError::Poisoned)
+    }
+    #[cfg(test)]
+    pub(super) fn has_local_bucket(&self) -> Result<bool, ProxyError> {
+        Ok(self.lock()?.shared_bucket.is_some())
     }
     pub(crate) fn observer(&self) -> SnapshotHandle {
         SnapshotHandle(self.clone())

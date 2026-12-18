@@ -134,9 +134,6 @@ impl Config {
         self.shared_admission = Some(admission);
         self
     }
-    pub(crate) fn shared_admission(&self) -> Option<&SharedAdmission> {
-        self.shared_admission.as_ref()
-    }
     pub(crate) fn validate(&self) -> Result<(), ProxyError> {
         self.validate_capacities()?;
         self.validate_timing()?;

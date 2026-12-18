@@ -41,7 +41,7 @@ impl RegionalStack {
     }
 
     async fn start(stack: &Stack, work: &Path) -> Result<Self, String> {
-        let binary = inventory_harness::emulator::binary(
+        let binary = inventory_harness::e2e::stack::binary(
             "INVENTORY_EMULATOR_BINARY",
             ".local/runtime/unpacked/opt/aws-emulator/bin/aws-emulator",
         ).map_err(text)?;
@@ -109,45 +109,6 @@ fn regional_routes(
 
 fn uses_regional_emulators(args: &SweepArgs) -> bool {
     args.performance_gate && args.proxy.is_some()
-}
-
-fn baseline_route_file<'a>(
-    args: &SweepArgs,
-    routes: Option<&'a Path>,
-) -> Result<Option<&'a Path>, String> {
-    if uses_regional_emulators(args) {
-        routes
-            .map(Some)
-            .ok_or_else(|| "strict regional baseline requires all regional emulator routes".into())
-    } else {
-        Ok(None)
-    }
-}
-
-fn write_regional_route_file(
-    routes: &[proxy::RegionUpstream],
-    home: &str,
-    work: &Path,
-) -> Result<PathBuf, String> {
-    std::fs::create_dir_all(work).map_err(text)?;
-    let rows = routes.iter().try_fold(String::new(), |mut rows, route| {
-        let ca_name = format!("{}-ca.pem", route.region);
-        let credentials_name = format!("{}-credentials", route.region);
-        std::fs::copy(&route.ca, work.join(&ca_name)).map_err(text)?;
-        std::fs::copy(&route.credentials, work.join(&credentials_name)).map_err(text)?;
-        rows.push_str(&format!(
-            "{}\t{}\t{}\t{}\n",
-            route.region,
-            route.endpoint,
-            ca_name,
-            credentials_name,
-        ));
-        Ok::<_, String>(rows)
-    })?;
-    let contents = format!("home\t{home}\n{rows}");
-    let route_file = work.join("regional-emulators.tsv");
-    std::fs::write(&route_file, contents).map_err(text)?;
-    Ok(route_file)
 }
 
 fn stop_regional(
@@ -305,56 +266,68 @@ async fn prepare_baseline(
     admin: &str,
     cancel: &CancellationToken,
 ) -> Result<e2e::verify::Baseline, String> {
-    let regional = match args.proxy {
-        Some(_) if uses_regional_emulators(args) => Some(
-            RegionalStack::start(stack, &work.join("baseline-regional-emulators")).await?,
-        ),
-        _ => None,
-    };
-    let regional_routes = match regional.as_ref() {
-        Some(regional) => match write_regional_route_file(
-            &regional_routes(stack, regional),
-            "us-east-1",
-            &work.join("baseline-regional-routes"),
-        ) {
-            Ok(path) => Some(path),
-            Err(error) => return combine(Err(error), regional.finish()),
-        },
-        None => None,
-    };
-    let baseline_routes = baseline_route_file(args, regional_routes.as_deref())?;
-    let database = match TestDatabase::create(admin).await.map_err(text) {
-        Ok(database) => database,
-        Err(error) => {
-            let cleanup = regional.map_or(Ok(()), RegionalStack::finish);
-            return combine(Err(error), cleanup);
-        }
-    };
+    let database = TestDatabase::create(admin).await.map_err(text)?;
     let outcome = async {
         server::enforce_synchronous_commit(admin, database.name()).await?;
-        let command = collector_command(
-            args,
-            plan,
-            stack,
-            &database,
-            None,
-            baseline_routes,
-        );
-        collector::sweep_target(
-            command,
-            &work.join("baseline.log"),
-            cancel,
-            args.database_only,
-        )
-        .await?;
+        if uses_regional_emulators(args) {
+            collect_regional_baseline(args, plan, stack, &database, work, cancel).await?;
+        } else {
+            let command = collector_command(args, plan, stack, &database, None, None);
+            collector::sweep_target(
+                command,
+                &work.join("baseline.log"),
+                cancel,
+                args.database_only,
+            )
+            .await?;
+        }
         e2e::verify::capture_baseline(database.url(), &work.join("baseline.tsv"))
             .await
             .map_err(text)
     }
     .await;
-    let database_cleanup = database.finish().await.map_err(text);
-    let regional_cleanup = regional.map_or(Ok(()), RegionalStack::finish);
-    combine(outcome, combine(database_cleanup, regional_cleanup))
+    let cleanup = database.finish().await.map_err(text);
+    combine(outcome, cleanup)
+}
+
+async fn collect_regional_baseline(
+    args: &SweepArgs,
+    plan: &plan::Plan,
+    stack: &Stack,
+    database: &TestDatabase,
+    work: &Path,
+    cancel: &CancellationToken,
+) -> Result<(), String> {
+    let regional = RegionalStack::start(stack, &work.join("baseline-regional-emulators")).await?;
+    let upstreams = regional_routes(stack, &regional);
+    let spec = args.proxy.ok_or("strict regional baseline requires proxy settings")?;
+    let result = proxy::collect_regional(
+        &upstreams,
+        "us-east-1",
+        spec,
+        &work.join("baseline-regional-proxy"),
+        async |fronts, route_file| {
+            let home = fronts.first().ok_or("home regional proxy missing")?;
+            let command = collector_command(
+                args,
+                plan,
+                stack,
+                database,
+                Some(home),
+                Some(route_file),
+            );
+            collector::sweep_target(
+                command,
+                &work.join("baseline.log"),
+                cancel,
+                args.database_only,
+            )
+            .await
+            .map(|_| ())
+        },
+    )
+    .await;
+    combine(result, regional.finish())
 }
 
 impl Session<'_> {
@@ -799,7 +772,7 @@ impl Session<'_> {
                 .await
             }
             None => collector::sweep_target(
-                self.command(database, None),
+                self.command(database, None, None),
                 &log,
                 self.cancel,
                 self.args.database_only,
@@ -1070,7 +1043,7 @@ mod regional_baseline_command_tests {
     use super::*;
 
     #[test]
-    fn strict_baseline_requires_measured_route_file_but_diagnostics_do_not() -> Result<(), String> {
+    fn strict_baseline_uses_same_regional_proxy_path_and_diagnostics_stay_single_home() -> Result<(), String> {
         let strict = args::parse(
             &mut [
                 "--collector".to_owned(), "collector".to_owned(),
@@ -1079,10 +1052,6 @@ mod regional_baseline_command_tests {
                 "--gate".to_owned(), "performance".to_owned(),
             ].into_iter(),
         )?;
-        let routes = Path::new("regional-emulators.tsv");
-        assert_eq!(baseline_route_file(&strict, Some(routes))?, Some(routes));
-        assert!(baseline_route_file(&strict, None).is_err());
-
         let diagnostic = args::parse(
             &mut [
                 "--collector".to_owned(), "collector".to_owned(),
@@ -1090,7 +1059,8 @@ mod regional_baseline_command_tests {
                 "--proxy".to_owned(), "latency_ms=0,rps=2".to_owned(),
             ].into_iter(),
         )?;
-        assert_eq!(baseline_route_file(&diagnostic, None)?, None);
+        assert!(uses_regional_emulators(&strict));
+        assert!(!uses_regional_emulators(&diagnostic));
         Ok(())
     }
 }

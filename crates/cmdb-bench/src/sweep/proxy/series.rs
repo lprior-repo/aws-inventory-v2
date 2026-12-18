@@ -120,52 +120,6 @@ fn admitted(end: Sample, start: Sample) -> u64 {
         .saturating_sub(end.2.saturating_sub(start.2))
 }
 
-pub(super) fn aggregate(samples: &[Vec<Sample>]) -> Result<Vec<Sample>, String> {
-    let end = samples
-        .iter()
-        .filter_map(|rows| rows.last().map(|sample| sample.0))
-        .max()
-        .ok_or("empty proxy recording")?;
-    let mut result = Vec::new();
-    samples.iter().try_for_each(|rows| validate(rows))?;
-    (0..=end / 100)
-        .try_for_each(|tick| -> Result<(), String> {
-            let elapsed = tick.checked_mul(100).ok_or("proxy aggregation time overflow")?;
-            let (requests, throttles) = samples.iter().try_fold(
-                (0_u64, 0_u64),
-                |(requests, throttles), rows| {
-                    let sample = at_sample(rows, elapsed)?;
-                    Ok::<_, String>((
-                        requests.checked_add(sample.1).ok_or("proxy request total overflow")?,
-                        throttles.checked_add(sample.2).ok_or("proxy throttle total overflow")?,
-                    ))
-                },
-            )?;
-            append(&mut result, (elapsed, requests, throttles))
-        })?;
-    if end % 100 != 0 {
-        let (requests, throttles) = samples.iter().try_fold(
-            (0_u64, 0_u64),
-            |(requests, throttles), rows| {
-                let sample = at_sample(rows, end)?;
-                Ok::<_, String>((
-                    requests.checked_add(sample.1).ok_or("proxy request total overflow")?,
-                    throttles.checked_add(sample.2).ok_or("proxy throttle total overflow")?,
-                ))
-            },
-        )?;
-        append(&mut result, (end, requests, throttles))?;
-    }
-    Ok(result)
-}
-
-fn at_sample(samples: &[Sample], elapsed: u64) -> Result<Sample, String> {
-    let index = samples.partition_point(|sample| sample.0 <= elapsed);
-    samples
-        .get(index.checked_sub(1).ok_or("missing proxy origin")?)
-        .copied()
-        .ok_or_else(|| "missing proxy sample".into())
-}
 #[cfg(test)]
 mod tests {
     use super::*;

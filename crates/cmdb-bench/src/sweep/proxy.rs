@@ -21,6 +21,7 @@ use tokio_util::sync::CancellationToken;
 const SEED: u64 = 0xB5_04_50_20;
 pub(crate) type Extra = Vec<(&'static str, Option<u64>)>;
 
+#[derive(Clone)]
 pub(crate) struct RegionUpstream {
     pub region: String,
     pub endpoint: String,
@@ -214,6 +215,7 @@ impl Front {
         work: &Path,
         admission: SharedAdmission,
     ) -> Result<Self, String> {
+        tokio::fs::create_dir_all(work).await.map_err(text)?;
         let acceptor = transport::certificate(work).await?;
         let listener = TcpListener::bind("127.0.0.1:0").await.map_err(text)?;
         let endpoint = format!("https://{}", listener.local_addr().map_err(text)?);
@@ -404,7 +406,7 @@ fn capture_all(
     let elapsed = u64::try_from(started.elapsed().as_millis()).map_err(text)?;
     Ok((elapsed, requests, throttles))
 }
-fn append(samples: &mut Vec<series::Sample>, sample: series::Sample) -> Result<(), String> {
+pub(super) fn append(samples: &mut Vec<series::Sample>, sample: series::Sample) -> Result<(), String> {
     if let Some(last) = samples.last_mut() {
         if last.0 == sample.0 {
             *last = sample;
