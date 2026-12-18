@@ -1688,6 +1688,14 @@ assessment_aih04/AssessmentAih04.partial.expect-violation.cfg	12	Invariant NotRe
 assessment_aih04/AssessmentAih04.recovery.expect-violation.cfg	12	Invariant NotReachedRecovery is violated.
 assessment_aih04/AssessmentAih04.repeat.expect-violation.cfg	12	Invariant NotReachedRepeatedObservation is violated.
 assessment_aih01/AssessmentAih01.unknown-completeness.expect-violation.cfg	12	Invariant NotReachedUnknownCompletenessRejection is violated.
+assessment_aih05/AssessmentAih05.between.expect-violation.cfg	12	Invariant NotReachedBetween is violated.
+assessment_aih05/AssessmentAih05.edge.expect-violation.cfg	12	Invariant NotReachedEdge is violated.
+assessment_aih05/AssessmentAih05.enumeration.expect-violation.cfg	12	Invariant NotReachedEnumeration is violated.
+assessment_aih05/AssessmentAih05.failure.expect-violation.cfg	12	Invariant NotReachedAdverse is violated.
+assessment_aih05/AssessmentAih05.happy.expect-violation.cfg	12	Invariant NotReachedHappy is violated.
+assessment_aih05/AssessmentAih05.lookup-absent.expect-violation.cfg	12	Invariant NotReachedAbsentLookup is violated.
+assessment_aih05/AssessmentAih05.lookup-present.expect-violation.cfg	12	Invariant NotReachedExactLookup is violated.
+assessment_aih05/AssessmentAih05.recovery.expect-violation.cfg	12	Invariant NotReachedRecovery is violated.
 assessment_aiv25/AssessmentAiv25.carry-success.expect-violation.cfg	12	Invariant NotReachedCarry is violated.
 assessment_ais15/AssessmentAis15.batch.expect-violation.cfg	12	Invariant NotReachedBatch is violated.
 assessment_ais15/AssessmentAis15.checkpoint.expect-violation.cfg	12	Invariant NotReachedInvalidCheckpoint is violated.
