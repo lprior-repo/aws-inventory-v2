@@ -4,11 +4,12 @@ use inventory_assessment::evidence::fact::{
     ReasonCode,
 };
 use inventory_assessment::evidence::view::{
-    ResourceCoverageEvidence, ResourceDenominator, ScopeDenominator, SectionInput, SectionStatus,
-    ViewBuilder,
+    AssessmentView, ResourceCoverageEvidence, ResourceDenominator, ScopeDenominator, SectionInput,
+    SectionStatus, ViewBuilder,
 };
 use inventory_assessment::report::parquet::{
-    Column, ColumnType, CURRENT_PARQUET_SCHEMA, MAX_SCHEMA_COLUMNS, ParquetResourceMetadata,
+    Column, ColumnType, CURRENT_PARQUET_SCHEMA, MAX_PARQUET_BATCH_ROWS, MAX_SCHEMA_COLUMNS,
+    ParquetResourceMetadata,
     ParquetSchemaVersion, ResourceIdentityMetadata, ResourceLifecycleMetadata, Schema, SchemaError,
     SchemaFamily, prepare_report,
     prepare_report_with_resource_metadata, project_view, project_view_with_resource_metadata,
@@ -16,6 +17,55 @@ use inventory_assessment::report::parquet::{
 use inventory_core::inventory::{AccountId, Kind, Region, ResourceId, ResourceKey};
 use std::error::Error;
 use proptest::prelude::*;
+
+fn add_resource_section<'a>(
+    builder: &mut ViewBuilder<'a>,
+    id: &'static str,
+    resources: &'a [ResourceKey],
+) -> Result<(), Box<dyn Error>> {
+    const SOURCE: &[u8] = b"cur://aws/account-a/2026-12";
+    let count = u32::try_from(resources.len())?;
+    let coverage = resources
+        .iter()
+        .map(|key| ResourceCoverageEvidence::new(key, Eligibility::Eligible, true, SOURCE))
+        .collect::<Vec<_>>();
+    let links = resources.iter().map(|key| (key, SOURCE)).collect::<Vec<_>>();
+    let no_findings: [&Finding; 0] = [];
+    builder.add_section(SectionInput {
+        id,
+        status: SectionStatus::Complete,
+        findings: &no_findings,
+        eligible_resources: ResourceDenominator::Known { eligible: count, observed: count },
+        default_resources: ResourceDenominator::Known { eligible: 0, observed: 0 },
+        resource_coverage: &coverage,
+        expected_scopes: ScopeDenominator::Known { expected: 0 },
+        scope_outcomes: &[],
+        source_links: &links,
+        scope_explanations: &[],
+        observed_at_ms: 1,
+    })?;
+    Ok(())
+}
+
+fn resource_keys(count: usize) -> Result<Vec<ResourceKey>, Box<dyn Error>> {
+    (0..count)
+        .map(|index| resource_key(&format!("i-{index}")))
+        .collect()
+}
+
+fn bounded_resource_view(
+    resources: &[ResourceKey],
+) -> Result<AssessmentView<'_>, Box<dyn Error>> {
+    let mut builder = ViewBuilder::new();
+    let mut chunks = resources.chunks(MAX_PARQUET_BATCH_ROWS);
+    if let Some(chunk) = chunks.next() {
+        add_resource_section(&mut builder, "bounded", chunk)?;
+    }
+    if let Some(chunk) = chunks.next() {
+        add_resource_section(&mut builder, "bounded-overflow", chunk)?;
+    }
+    Ok(builder.finish())
+}
 
 fn resource_key(id: &str) -> Result<ResourceKey, Box<dyn Error>> {
     Ok(ResourceKey {
@@ -102,6 +152,7 @@ fn populated_view<'a>(
     })?;
     Ok(builder.finish())
 }
+
 
 fn resource_schema_signature() -> [Column; 11] {
     [
@@ -550,6 +601,26 @@ fn production_preflight_projects_known_and_unknown_rows_and_recovers_after_rejec
     assert_eq!(stat(&recovered, SchemaFamily::Resource, "lifecycle.status").map(|row| (row.known_rows(), row.null_rows())), Some((2, 1)));
     assert_eq!(stat(&recovered, SchemaFamily::Resource, "lifecycle.observed_at_ms").map(|row| (row.known_rows(), row.null_rows())), Some((2, 1)));
     assert_eq!(stat(&recovered, SchemaFamily::Finding, "finding.resource_account_id").map(|row| (row.known_rows(), row.null_rows())), Some((2, 0)));
+    Ok(())
+}
+
+#[test]
+fn public_projection_accepts_exact_batch_limit_and_rejects_one_over() -> Result<(), Box<dyn Error>> {
+    let exact_keys = resource_keys(MAX_PARQUET_BATCH_ROWS)?;
+    let exact_view = bounded_resource_view(&exact_keys)?;
+    let exact_batch = project_view(&exact_view)?;
+    assert_eq!(exact_batch.resource_rows().count(), MAX_PARQUET_BATCH_ROWS);
+
+    let oversized_keys = resource_keys(MAX_PARQUET_BATCH_ROWS + 1)?;
+    let oversized_view = bounded_resource_view(&oversized_keys)?;
+    assert_eq!(
+        project_view(&oversized_view),
+        Err(SchemaError::BatchTooLarge {
+            family: SchemaFamily::Resource,
+            count: MAX_PARQUET_BATCH_ROWS + 1,
+            max: MAX_PARQUET_BATCH_ROWS,
+        }),
+    );
     Ok(())
 }
 

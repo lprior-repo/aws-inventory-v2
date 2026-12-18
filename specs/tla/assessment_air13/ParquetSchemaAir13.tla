@@ -4,12 +4,26 @@ EXTENDS Naturals, Sequences
 CONSTANT Scenario
 
 Scenarios == {"happy", "failure", "edge"}
-Phases == {"ready", "prepared", "rejected", "recovered", "emptyBuilt", "emptyPrepared"}
+Phases == {"ready", "prepared", "rejected", "recovered", "emptyBuilt", "emptyPrepared", "oversizedRejected"}
+MetadataPhases == {"ready", "rejected", "recovered"}
 NoSchema == [absent |-> TRUE]
 NoPlan == [absent |-> TRUE]
 ErrorResult == [error |-> "schema-rejected"]
+MetadataError == [error |-> "resource-metadata-mismatch"]
 MaxColumns == 64
-MaxRows == 4
+MaxRows == 4096
+ResourceBatchAdmitted(count) == count <= MaxRows
+BoundaryCheck(count) ==
+  /\ count = MaxRows
+  /\ ResourceBatchAdmitted(count)
+  /\ ~ResourceBatchAdmitted(MaxRows + 1)
+ResourceIdentity(id) ==
+  [account |-> "123456789012", region |-> "us-east-1",
+   kind |-> "AWS::EC2::Instance", id |-> id]
+CoveredResource == ResourceIdentity("i-known")
+WrongResourceMetadata == ResourceIdentity("i-wrong")
+CorrectResourceMetadata == ResourceIdentity("i-known")
+ResourceMetadataMatches(resource, metadata) == resource = metadata
 NullValue == [null |-> TRUE]
 
 Field(name, physicalType, nullable, unknownCapable) ==
@@ -147,8 +161,8 @@ CompleteEmptySection ==
 ValidBatch == <<KnownSection, UnknownSection>>
 EmptyBatch == <<>>
 
-VARIABLES phase, candidate, result, batch, priorSuccess
-vars == <<phase, candidate, result, batch, priorSuccess>>
+VARIABLES phase, candidate, result, batch, priorSuccess, resourceCount, metadataPhase, metadataResult, metadataSuccess
+vars == <<phase, candidate, result, batch, priorSuccess, resourceCount, metadataPhase, metadataResult, metadataSuccess>>
 
 Init ==
   /\ Scenario \in Scenarios
@@ -157,33 +171,48 @@ Init ==
   /\ result = NoPlan
   /\ batch = EmptyBatch
   /\ priorSuccess = NoPlan
+  /\ resourceCount \in {MaxRows, MaxRows + 1}
+  /\ metadataPhase = "ready"
+  /\ metadataResult = NoPlan
+  /\ metadataSuccess = FALSE
 
 BuildAndPrepare ==
   /\ Scenario = "happy" /\ phase = "ready"
   /\ SchemaAdmissible(CanonicalSchema) /\ SchemaTyped(CanonicalSchema)
+  /\ ResourceBatchAdmitted(resourceCount)
   /\ candidate' = CanonicalSchema /\ result' = CanonicalSchema
   /\ batch' = ValidBatch /\ priorSuccess' = CanonicalSchema
+  /\ UNCHANGED <<resourceCount, metadataPhase, metadataResult, metadataSuccess>>
   /\ phase' = "prepared"
 FailureBuildAndPrepare ==
   /\ Scenario = "failure" /\ phase = "ready"
   /\ SchemaAdmissible(CanonicalSchema) /\ SchemaTyped(CanonicalSchema)
+  /\ ResourceBatchAdmitted(resourceCount)
   /\ candidate' = CanonicalSchema /\ result' = CanonicalSchema
   /\ batch' = ValidBatch /\ priorSuccess' = CanonicalSchema
+  /\ UNCHANGED <<resourceCount, metadataPhase, metadataResult, metadataSuccess>>
   /\ phase' = "prepared"
+RejectOversizedBatch ==
+  /\ Scenario = "failure" /\ phase = "ready" /\ resourceCount = MaxRows + 1
+  /\ ~ResourceBatchAdmitted(resourceCount)
+  /\ candidate' = NoSchema /\ result' = ErrorResult
+  /\ batch' = EmptyBatch /\ priorSuccess' = NoPlan
+  /\ UNCHANGED <<resourceCount, metadataPhase, metadataResult, metadataSuccess>>
+  /\ phase' = "oversizedRejected"
 RejectInvalidSchema ==
   /\ Scenario = "failure" /\ phase = "prepared"
   /\ candidate = CanonicalSchema /\ result = CanonicalSchema
   /\ priorSuccess = CanonicalSchema /\ batch = ValidBatch
   /\ ~SchemaAdmissible(InvalidSchema)
   /\ candidate' = InvalidSchema /\ result' = ErrorResult
-  /\ UNCHANGED <<batch, priorSuccess>>
+  /\ UNCHANGED <<batch, priorSuccess, resourceCount, metadataPhase, metadataResult, metadataSuccess>>
   /\ phase' = "rejected"
 RecoverAfterRejection ==
   /\ Scenario = "failure" /\ phase = "rejected"
   /\ candidate = InvalidSchema /\ result = ErrorResult
   /\ priorSuccess = CanonicalSchema /\ batch = ValidBatch
   /\ candidate' = CanonicalSchema /\ result' = CanonicalSchema
-  /\ UNCHANGED <<batch, priorSuccess>>
+  /\ UNCHANGED <<batch, priorSuccess, resourceCount, metadataPhase, metadataResult, metadataSuccess>>
   /\ phase' = "recovered"
 FinishRecovery ==
   /\ Scenario = "failure" /\ phase = "recovered"
@@ -191,20 +220,37 @@ FinishRecovery ==
 EdgeBuild ==
   /\ Scenario = "edge" /\ phase = "ready"
   /\ SchemaAdmissible(CanonicalSchema) /\ SchemaTyped(CanonicalSchema)
+  /\ ResourceBatchAdmitted(resourceCount)
   /\ candidate' = CanonicalSchema /\ result' = NoPlan
   /\ batch' = EmptyBatch /\ priorSuccess' = NoPlan
+  /\ UNCHANGED <<resourceCount, metadataPhase, metadataResult, metadataSuccess>>
   /\ phase' = "emptyBuilt"
 PrepareEmpty ==
   /\ Scenario = "edge" /\ phase = "emptyBuilt"
   /\ candidate = CanonicalSchema /\ batch = EmptyBatch
   /\ result' = CanonicalSchema /\ priorSuccess' = CanonicalSchema
-  /\ UNCHANGED <<candidate, batch>>
+  /\ UNCHANGED <<candidate, batch, resourceCount, metadataPhase, metadataResult, metadataSuccess>>
   /\ phase' = "emptyPrepared"
 Terminal ==
-  /\ phase \in {"prepared", "recovered", "emptyPrepared"}
+  /\ phase \in {"prepared", "recovered", "emptyPrepared", "oversizedRejected"}
   /\ UNCHANGED vars
-Next == BuildAndPrepare \/ FailureBuildAndPrepare \/ RejectInvalidSchema
+MetadataRejectWrongIdentity ==
+  /\ metadataPhase = "ready"
+  /\ ~ResourceMetadataMatches(CoveredResource, WrongResourceMetadata)
+  /\ metadataPhase' = "rejected"
+  /\ metadataResult' = MetadataError
+  /\ metadataSuccess' = FALSE
+  /\ UNCHANGED <<phase, candidate, result, batch, priorSuccess, resourceCount>>
+MetadataRecoverCorrectIdentity ==
+  /\ metadataPhase = "rejected"
+  /\ ResourceMetadataMatches(CoveredResource, CorrectResourceMetadata)
+  /\ metadataPhase' = "recovered"
+  /\ metadataResult' = CanonicalSchema
+  /\ metadataSuccess' = TRUE
+  /\ UNCHANGED <<phase, candidate, result, batch, priorSuccess, resourceCount>>
+Next == BuildAndPrepare \/ FailureBuildAndPrepare \/ RejectOversizedBatch \/ RejectInvalidSchema
        \/ RecoverAfterRejection \/ FinishRecovery \/ EdgeBuild \/ PrepareEmpty \/ Terminal
+       \/ MetadataRejectWrongIdentity \/ MetadataRecoverCorrectIdentity
 Spec == Init /\ [][Next]_vars
 
 SummaryCount(section, observedCount) ==
@@ -234,12 +280,49 @@ TypeOK ==
   /\ result \in {NoPlan, ErrorResult, CanonicalSchema}
   /\ batch \in {EmptyBatch, ValidBatch}
   /\ priorSuccess \in {NoPlan, CanonicalSchema}
+  /\ resourceCount \in {MaxRows, MaxRows + 1}
+  /\ BoundaryCheck(MaxRows)
+  /\ metadataPhase \in MetadataPhases
+  /\ metadataResult \in {NoPlan, MetadataError, CanonicalSchema}
+  /\ metadataSuccess \in BOOLEAN
   /\ Len(batch) <= MaxRows
   /\ SectionWellFormed(KnownSection)
   /\ SectionWellFormed(UnknownSection)
   /\ SectionWellFormed(PartialSection)
   /\ SectionWellFormed(PartialEmptySection)
   /\ SectionWellFormed(CompleteEmptySection)
+ResourceBatchLimit ==
+  /\ ResourceBatchAdmitted(MaxRows)
+  /\ ~ResourceBatchAdmitted(MaxRows + 1)
+  /\ ~ResourceMetadataMatches(CoveredResource, WrongResourceMetadata)
+  /\ ResourceMetadataMatches(CoveredResource, CorrectResourceMetadata)
+BatchAdmissionContract ==
+  /\ (phase \in {"prepared", "rejected", "recovered", "emptyBuilt", "emptyPrepared"} => resourceCount = MaxRows)
+  /\ (phase = "oversizedRejected" => resourceCount = MaxRows + 1)
+  /\ BoundaryCheck(MaxRows)
+  /\ (resourceCount = MaxRows => ResourceBatchAdmitted(resourceCount))
+  /\ (resourceCount = MaxRows + 1 => ~ResourceBatchAdmitted(resourceCount))
+OversizedBatchRejected ==
+  phase = "oversizedRejected" =>
+    /\ resourceCount = MaxRows + 1
+    /\ result = ErrorResult
+    /\ candidate = NoSchema
+    /\ batch = EmptyBatch
+    /\ priorSuccess = NoPlan
+MetadataMismatchRejected ==
+  /\ metadataPhase = "rejected"
+  /\ metadataResult = MetadataError
+  /\ ~metadataSuccess
+  /\ ~ResourceMetadataMatches(CoveredResource, WrongResourceMetadata)
+MetadataMismatchRecovered ==
+  /\ metadataPhase = "recovered"
+  /\ metadataResult = CanonicalSchema
+  /\ metadataSuccess
+  /\ ResourceMetadataMatches(CoveredResource, CorrectResourceMetadata)
+MetadataRecoveryContract ==
+  /\ (metadataPhase = "rejected" => MetadataMismatchRejected)
+  /\ (metadataPhase = "recovered" => MetadataMismatchRecovered)
+
 SchemaContract ==
   /\ SchemaTyped(CanonicalSchema)
   /\ SchemaAdmissible(CanonicalSchema)
@@ -305,7 +388,9 @@ SummaryProjectionContract ==
 Safety == TypeOK /\ SchemaContract /\ NoSyntheticUnknownZero
           /\ BatchPreservesDomain /\ FailureKeepsPriorSuccess
           /\ EmptyRetainsStableSchema /\ SummaryProjectionContract
-          /\ PartialEmptySummaryContract
+          /\ PartialEmptySummaryContract /\ ResourceBatchLimit
+          /\ BatchAdmissionContract /\ OversizedBatchRejected
+          /\ MetadataRecoveryContract
 
 HappyOutcome == Scenario = "happy" /\ phase = "prepared"
                 /\ result = CanonicalSchema /\ priorSuccess = CanonicalSchema
