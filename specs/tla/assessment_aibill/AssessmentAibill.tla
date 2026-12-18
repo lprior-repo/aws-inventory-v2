@@ -73,8 +73,8 @@ KeyDimensionRows == <<PayerVariant, AccountVariant, RegionVariant, ServiceVarian
                      UsageVariant, PeriodVariant, CurrencyVariant, ResourceVariant>>
 HappyRows == <<Charge, Credit, Unallocated, Commitment, APICall>> \o KeyDimensionRows
 AmountVariantRows == [HappyRows EXCEPT ![1] = AmountVariantCharge]
-RetryRows == HappyRows \\o <<RetryFreshCharge>>
-DuplicateFileRows == HappyRows \\o <<AmountVariantCharge>>
+RetryRows == HappyRows \o <<RetryFreshCharge>>
+DuplicateFileRows == HappyRows \o <<AmountVariantCharge>>
 RowDomain == {Charge, AmountVariantCharge, APICall, Credit, Unallocated, Commitment, RetryFreshCharge, EdgeCharge, EdgeCredit,
               OverflowCharge, OverflowUnit, OverflowCredit, UnderflowUnit,
               PayerVariant, AccountVariant, RegionVariant,
@@ -140,6 +140,15 @@ HasDuplicateFileIds(fileIds) ==
 HasDuplicateSourceRows(rows) ==
   \E i, j \in 1..Len(rows) :
     i < j /\ rows[i].source_row_identity = rows[j].source_row_identity
+HasDuplicateExportContent(exports) ==
+  \E i, j \in 1..Len(exports) : i < j /\ exports[i] = exports[j]
+BatchSourceValidationResult(fileIds, exports) ==
+  IF HasDuplicateFileIds(fileIds) THEN "DuplicateFileId"
+  ELSE IF HasDuplicateExportContent(exports) THEN "DuplicateSourceChecksum"
+  ELSE "Accepted"
+SourceExportA == <<Charge, Credit>>
+ChangedSourceExportA == <<AmountVariantCharge, Credit>>
+DuplicateExports == <<SourceExportA, SourceExportA>>
 ChargeAmount(rows, i, currency) ==
   IF i <= Len(rows) /\ rows[i].currency = currency /\ rows[i].amount > 0
   THEN rows[i].amount ELSE 0
@@ -722,6 +731,14 @@ BoundaryMissingRequiredFieldWitness ==
 BoundaryDuplicateSourceRowWitness ==
   /\ BoundaryIngestResult("duplicate-source-row") = "DuplicateSourceRow"
   /\ HasDuplicateSourceRows(BoundaryIngestedRows("duplicate-source-row"))
+BoundaryRepeatedFileIdWitness ==
+  /\ HasDuplicateFileIds(<<"same-path", "same-path">>)
+  /\ SourceExportA # ChangedSourceExportA
+  /\ BatchSourceValidationResult(<<"same-path", "same-path">>, <<SourceExportA, ChangedSourceExportA>>) = "DuplicateFileId"
+BoundaryDuplicateChecksumWitness ==
+  /\ ~HasDuplicateFileIds(<<"first-name", "retry-name">>)
+  /\ HasDuplicateExportContent(DuplicateExports)
+  /\ BatchSourceValidationResult(<<"first-name", "retry-name">>, DuplicateExports) = "DuplicateSourceChecksum"
 ReachedHappy ==
   /\ Scenario = "happy"
   /\ outcome = "success"
@@ -782,6 +799,10 @@ ReachedBoundaryMissingRequiredFieldWitness == Scenario = "bounds" /\ BoundaryMis
 NotReachedBoundaryMissingRequiredFieldWitness == ~ReachedBoundaryMissingRequiredFieldWitness
 ReachedBoundaryDuplicateSourceRowWitness == Scenario = "bounds" /\ BoundaryDuplicateSourceRowWitness
 NotReachedBoundaryDuplicateSourceRowWitness == ~ReachedBoundaryDuplicateSourceRowWitness
+ReachedBoundaryRepeatedFileIdWitness == Scenario = "bounds" /\ boundaryState.index = Len(BoundaryCases) /\ BoundaryRepeatedFileIdWitness
+NotReachedBoundaryRepeatedFileIdWitness == ~ReachedBoundaryRepeatedFileIdWitness
+ReachedBoundaryDuplicateChecksumWitness == Scenario = "bounds" /\ boundaryState.index = Len(BoundaryCases) /\ BoundaryDuplicateChecksumWitness
+NotReachedBoundaryDuplicateChecksumWitness == ~ReachedBoundaryDuplicateChecksumWitness
 ReachedFreshRetry == Scenario = "failure" /\ retryWithPriorAndFresh /\ outcome = "success" /\ incomingFileIds = <<InitialFileId, FileB>> /\ publishedFileIds = {InitialFileId, FileB} /\ publishedRows = RetryRows /\ publishedTotal["USD"] = 17 * ModelMoneyScale /\ resultTotal["USD"] = 17 * ModelMoneyScale
 NotReachedFreshRetryWitness == ~ReachedFreshRetry
 ReachedPriorAndFreshRetry == ReachedFreshRetry /\ priorAcceptedAtRetry = {InitialFileId}
