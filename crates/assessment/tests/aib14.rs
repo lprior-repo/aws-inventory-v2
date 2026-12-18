@@ -113,6 +113,32 @@ fn reconciled_bill_allocates_regional_and_global_lines_without_losing_credits() 
 }
 
 #[test]
+fn offsetting_bill_charge_and_credit_remain_visible_at_zero_net() {
+    let rows = [
+        row(1, Some("us-east-1"), "0.0000000010", "Usage", "USD", "2026-01-01T00:00:00Z"),
+        row(2, Some("us-east-1"), "-0.0000000010", "Credit", "USD", "2026-01-01T00:00:00Z"),
+    ];
+    let summary = summarize_bill_regions(&[BillExport::new("offsetting", &rows)])
+        .expect("offsetting source lines reconcile through the bill boundary");
+    let totals = summary.regions();
+
+    assert_eq!(totals.buckets().len(), 1);
+    let region = bucket(totals, RegionKind::Regional("us-east-1"), Currency::USD);
+    assert_eq!(region.charges().scaled_units(), 10);
+    assert_eq!(region.credits().scaled_units(), -10);
+    assert_eq!(region.net().scaled_units(), 0);
+    assert_eq!(region.line_count(), 2);
+
+    let scope = totals.scopes().first().expect("source scope is retained");
+    assert_eq!(scope.source_charges().scaled_units(), 10);
+    assert_eq!(scope.source_credits().scaled_units(), -10);
+    assert_eq!(scope.source_total().scaled_units(), 0);
+    assert_eq!(scope.source_line_count(), 2);
+    assert_eq!(scope.regional_total().scaled_units(), 0);
+    assert_eq!(scope.partition_total().scaled_units(), 0);
+}
+
+#[test]
 fn reservation_row_without_region_reaches_the_unknown_bill_bucket() {
     const ARN: &str = "arn:aws:ec2:us-east-1:123456789012:reserved-instances/ri-123";
     let row = Cur2ExportRow {
