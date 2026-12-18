@@ -50,15 +50,15 @@ fn public_coverage_consumer_matches_capture_outcomes_and_duplicate_observations(
         },
         CoverageState::Failed,
     );
-    let partial_records = [stack(&region, "CREATE_COMPLETE")?];
+    let truncated_records = [stack(&region, "CREATE_COMPLETE")?];
     assert_state(
         &region,
         StackListEvidence::Succeeded {
             pagination: PaginationOutcome::Truncated,
             pages: 1,
-            stacks: &partial_records,
+            stacks: &truncated_records,
         },
-        CoverageState::Partial,
+        CoverageState::Failed,
     );
 
     let duplicate_records = [
