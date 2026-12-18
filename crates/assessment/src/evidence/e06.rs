@@ -99,6 +99,7 @@ pub enum RuleSkipReason<'a> {
 pub struct RuleFinding<'p, 'data> {
     rule_id: &'p str,
     rule_version: &'p str,
+    check: RuleCheck,
     fact: &'p IntakeFinding<'data>,
 }
 
@@ -109,6 +110,10 @@ impl<'p, 'data> RuleFinding<'p, 'data> {
 
     pub fn rule_version(&self) -> &str {
         self.rule_version
+    }
+
+    pub fn check(&self) -> RuleCheck {
+        self.check
     }
 
     pub fn fact(&self) -> &IntakeFinding<'data> {
@@ -124,6 +129,7 @@ impl<'p, 'data> RuleFinding<'p, 'data> {
 pub struct RuleNonMatch<'p, 'data> {
     rule_id: &'p str,
     rule_version: &'p str,
+    check: RuleCheck,
     fact: &'p IntakeFinding<'data>,
 }
 
@@ -134,6 +140,10 @@ impl<'p, 'data> RuleNonMatch<'p, 'data> {
 
     pub fn rule_version(&self) -> &str {
         self.rule_version
+    }
+
+    pub fn check(&self) -> RuleCheck {
+        self.check
     }
 
     pub fn fact(&self) -> &IntakeFinding<'data> {
@@ -200,6 +210,7 @@ impl RuleCoverage {
 pub struct RuleEvaluation<'p, 'data> {
     rule_id: &'p str,
     rule_version: &'p str,
+    check: RuleCheck,
     coverage: RuleCoverage,
     findings: Vec<RuleFinding<'p, 'data>>,
     non_matches: Vec<RuleNonMatch<'p, 'data>>,
@@ -213,6 +224,10 @@ impl<'p, 'data> RuleEvaluation<'p, 'data> {
 
     pub fn rule_version(&self) -> &str {
         self.rule_version
+    }
+
+    pub fn check(&self) -> RuleCheck {
+        self.check
     }
 
     pub fn coverage(&self) -> RuleCoverage {
@@ -315,6 +330,7 @@ fn evaluate_rule<'p, 'data>(
     let mut result = RuleEvaluation {
         rule_id: definition.id,
         rule_version: definition.version,
+        check: definition.check,
         coverage: RuleCoverage {
             facts: facts.len(),
             ..RuleCoverage::default()
@@ -333,6 +349,7 @@ fn evaluate_rule<'p, 'data>(
                 result.findings.push(RuleFinding {
                     rule_id: definition.id,
                     rule_version: definition.version,
+                    check: definition.check,
                     fact,
                 });
                 result.coverage.findings = result
@@ -366,6 +383,7 @@ fn evaluate_rule<'p, 'data>(
                 result.non_matches.push(RuleNonMatch {
                     rule_id: definition.id,
                     rule_version: definition.version,
+                    check: definition.check,
                     fact,
                 });
                 result.coverage.not_matched = result

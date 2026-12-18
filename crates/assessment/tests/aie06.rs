@@ -120,6 +120,9 @@ fn two_rules_share_the_single_sorted_intake_fact() -> Result<(), Box<dyn Error>>
     assert_eq!(second_finding.fact().key.id.as_str(), "i-00000000000000001");
     assert!(first_finding.shares_fact_with(second_finding));
     assert_eq!(first_finding.fact().status, FindingStatus::SelectedEligible);
+    assert_eq!(first_finding.rule_version(), "1");
+    assert_eq!(first_finding.check(), RuleCheck::EligibilityIs(ResourceEligibility::Eligible));
+    assert_eq!(second_finding.check(), RuleCheck::SelectedEligible);
     Ok(())
 }
 
@@ -505,6 +508,7 @@ fn selected_subject_nonmatch_has_stable_identity_and_eligibility() -> Result<(),
     let negative = rule.not_matched().first().ok_or("negative subject missing")?;
     assert_eq!(negative.rule_id(), "eligible-only");
     assert_eq!(negative.rule_version(), "2");
+    assert_eq!(negative.check(), RuleCheck::SelectedEligible);
     assert_eq!(negative.subject_key(), &default);
     assert_eq!(negative.eligibility(), ResourceEligibility::Default);
     assert_eq!(negative.fact().status, FindingStatus::SelectedDefault);
