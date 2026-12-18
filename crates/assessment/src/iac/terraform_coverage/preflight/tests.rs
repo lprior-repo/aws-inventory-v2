@@ -1,5 +1,7 @@
 use super::super::{CoverageFailure, StateFileEvidence, TerraformCoverage, classify_state_source};
-use super::{MAX_DEPTH, MAX_STATE_INSTANCES, MAX_STATE_JSON_VALUES, PreflightError, Value, inspect};
+use super::{
+    MAX_STATE_DEPTH, MAX_STATE_INSTANCES, MAX_STATE_JSON_VALUES, PreflightError, Value, inspect,
+};
 use crate::iac::terraform_state::TfCapturedState;
 use std::borrow::Cow;
 
@@ -124,13 +126,13 @@ fn instance_budget_applies_to_decoded_role_keys_before_decoding_an_extra_instanc
 
 #[test]
 fn depth_limit_rejects_one_more_container_without_rejecting_the_exact_limit() {
-    let open = "[".repeat(MAX_DEPTH);
-    let close = "]".repeat(MAX_DEPTH);
+    let open = "[".repeat(MAX_STATE_DEPTH);
+    let close = "]".repeat(MAX_STATE_DEPTH);
     let exact = format!("{open}{close}");
     assert!(inspect(exact.as_bytes()).is_ok());
     let overflow = format!("[{open}{close}]");
     assert!(matches!(
         inspect(overflow.as_bytes()),
-        Err(PreflightError::Malformed)
+        Err(PreflightError::DepthLimit)
     ));
 }

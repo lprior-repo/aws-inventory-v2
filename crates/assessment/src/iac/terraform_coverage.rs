@@ -3,7 +3,8 @@ use decision::{PreflightRejection, admit_source, coverage_from_parser_result, re
 
 pub use action::read_state_source;
 pub use decision::{
-    MAX_STATE_BYTES, MAX_STATE_INSTANCES, MAX_STATE_JSON_VALUES, StateFileEvidence, UnobservedReason,
+    MAX_STATE_BYTES, MAX_STATE_DEPTH, MAX_STATE_INSTANCES, MAX_STATE_JSON_VALUES, StateFileEvidence,
+    UnobservedReason,
 };
 
 mod action;
@@ -34,6 +35,7 @@ fn map_preflight_rejection(error: preflight::PreflightError) -> PreflightRejecti
         PreflightError::Ambiguous => PreflightRejection::Ambiguous,
         PreflightError::InstanceLimit => PreflightRejection::ExpansionLimit,
         PreflightError::ComplexityLimit => PreflightRejection::ComplexityLimit,
+        PreflightError::DepthLimit => PreflightRejection::DepthLimit,
     }
 }
 

@@ -1,4 +1,4 @@
-use super::{MAX_STATE_BYTES, MAX_STATE_INSTANCES, MAX_STATE_JSON_VALUES};
+use super::{MAX_STATE_BYTES, MAX_STATE_DEPTH, MAX_STATE_INSTANCES, MAX_STATE_JSON_VALUES};
 use PreflightError::{ComplexityLimit, Malformed};
 use std::borrow::Cow;
 use std::slice::Iter;
@@ -8,7 +8,6 @@ use token::{Reader, Start};
 mod tests;
 mod token;
 
-const MAX_DEPTH: usize = 127;
 const MAX_CHILDREN: usize = MAX_STATE_JSON_VALUES.saturating_sub(1);
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -17,6 +16,7 @@ pub(in crate::iac) enum PreflightError {
     Ambiguous,
     InstanceLimit,
     ComplexityLimit,
+    DepthLimit,
 }
 
 type Field<'a> = (Cow<'a, str>, Value<'a>);
@@ -303,11 +303,11 @@ impl<'a> Parser<'a> {
     }
 
     fn enter_container(&mut self, start: Start) -> Result<(), PreflightError> {
-        if self.stack.len() >= MAX_DEPTH {
-            return Err(Malformed);
+        if self.stack.len() >= MAX_STATE_DEPTH {
+            return Err(PreflightError::DepthLimit);
         }
         let role = self.stack.last().map_or(Role::Root, Frame::child);
-        reserve_slot(&mut self.stack, MAX_DEPTH)?;
+        reserve_slot(&mut self.stack, MAX_STATE_DEPTH)?;
         let frame = if matches!(start, Start::Object) {
             Frame::Object(role, Vec::new(), None)
         } else {

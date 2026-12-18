@@ -9,6 +9,8 @@ pub const MAX_STATE_BYTES: usize = 16_777_216;
 pub const MAX_STATE_INSTANCES: usize = 8_192;
 #[cfg_attr(inventory_verus, verus_verify)]
 pub const MAX_STATE_JSON_VALUES: usize = 131_072;
+#[cfg_attr(inventory_verus, verus_verify)]
+pub const MAX_STATE_DEPTH: usize = 127;
 
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(flux, flux::refined_by(kind: int))]
@@ -36,6 +38,8 @@ pub enum CoverageFailure<E> {
     StateComplexityLimit { max_values: usize },
     #[cfg_attr(flux, flux::variant((E) -> CoverageFailure<E>[7]))]
     InvalidState(E),
+    #[cfg_attr(flux, flux::variant((usize) -> CoverageFailure<E>[9]))]
+    StateDepthLimit { max_depth: usize },
 }
 
 #[cfg_attr(inventory_verus, verus_verify)]
@@ -79,6 +83,8 @@ pub(super) enum PreflightRejection<E> {
     ComplexityLimit,
     #[cfg_attr(flux, flux::variant((E) -> PreflightRejection<E>[7]))]
     Malformed(E),
+    #[cfg_attr(flux, flux::variant(PreflightRejection<E>[9]))]
+    DepthLimit,
 }
 
 #[cfg(inventory_verus)]
@@ -112,6 +118,9 @@ verus! {
             },
             PreflightRejection::ComplexityLimit => CoverageFailure::StateComplexityLimit {
                 max_values: MAX_STATE_JSON_VALUES,
+            },
+            PreflightRejection::DepthLimit => CoverageFailure::StateDepthLimit {
+                max_depth: MAX_STATE_DEPTH,
             },
             PreflightRejection::Malformed(error) => CoverageFailure::InvalidState(error),
         }
@@ -161,7 +170,7 @@ pub(super) fn admit_source<T, E>(
 
 #[cfg_attr(flux, flux::sig(
     fn(rejection: PreflightRejection<E>[@kind]) ->
-        TerraformCoverage<T, E>{tag: tag == kind && 4 <= tag && tag <= 7}
+        TerraformCoverage<T, E>{tag: tag == kind && ((4 <= tag && tag <= 7) || tag == 9)}
 ))]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures
     result == TerraformCoverage::Failed(preflight_failure(rejection)),
@@ -174,6 +183,9 @@ pub(super) fn reject_preflight<T, E>(rejection: PreflightRejection<E>) -> Terraf
         },
         PreflightRejection::ComplexityLimit => CoverageFailure::StateComplexityLimit {
             max_values: MAX_STATE_JSON_VALUES,
+        },
+        PreflightRejection::DepthLimit => CoverageFailure::StateDepthLimit {
+            max_depth: MAX_STATE_DEPTH,
         },
         PreflightRejection::Malformed(error) => CoverageFailure::InvalidState(error),
     };

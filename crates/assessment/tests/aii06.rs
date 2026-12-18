@@ -1,5 +1,5 @@
 use inventory_assessment::iac::terraform_coverage::{
-    CoverageFailure, MAX_STATE_BYTES, MAX_STATE_INSTANCES, MAX_STATE_JSON_VALUES,
+    CoverageFailure, MAX_STATE_BYTES, MAX_STATE_DEPTH, MAX_STATE_INSTANCES, MAX_STATE_JSON_VALUES,
     StateFileEvidence, TerraformCoverage, UnobservedReason, classify_state_source,
 };
 use inventory_assessment::iac::terraform_state::{
@@ -696,6 +696,32 @@ fn state_resource_count_above_previous_cutoff_is_complete_when_within_other_budg
     assert!(matches!(
         classify_state_source(StateFileEvidence::Readable(&bytes)),
         TerraformCoverage::Complete(ref state) if state.state().resources().len() == 4_097
+    ));
+}
+
+#[test]
+fn valid_nested_state_reports_depth_exhaustion_and_recovers_without_stale_capture() {
+    let classify = |levels, serial| {
+        let open = "[".repeat(levels);
+        let close = "]".repeat(levels);
+        let state = format!(
+            r#"{{"version":4,"lineage":"nested","serial":{serial},"resources":[],"extra":{open}0{close}}}"#
+        );
+        classify_state_source(StateFileEvidence::Readable(state.as_bytes()))
+    };
+    assert!(matches!(
+        classify(MAX_STATE_DEPTH - 1, 11),
+        TerraformCoverage::Complete(state) if state.state().serial() == 11
+    ));
+    assert_eq!(
+        classify(MAX_STATE_DEPTH, 12),
+        TerraformCoverage::Failed(CoverageFailure::StateDepthLimit {
+            max_depth: MAX_STATE_DEPTH,
+        })
+    );
+    assert!(matches!(
+        classify(MAX_STATE_DEPTH - 1, 13),
+        TerraformCoverage::Complete(state) if state.state().serial() == 13
     ));
 }
 
