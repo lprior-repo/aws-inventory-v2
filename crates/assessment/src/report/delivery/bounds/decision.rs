@@ -11,7 +11,24 @@ use vstd::prelude::*;
     fits == (used as int + incoming as int <= limit as int),
 ))]
 pub(crate) fn chunk_fits(used: usize, incoming: usize, limit: usize) -> bool {
-    used <= limit && incoming <= limit.saturating_sub(used)
+    match limit.checked_sub(used) {
+        Some(remaining) => within_remaining_capacity(remaining, incoming),
+        None => false,
+    }
+}
+
+#[cfg_attr(inventory_verus, verus_verify)]
+#[cfg_attr(flux, flux::sig(fn(remaining: usize, incoming: usize) -> bool[incoming <= remaining]))]
+#[cfg_attr(inventory_verus, verus_spec(fits => ensures fits == (incoming as int <= remaining as int),))]
+fn within_remaining_capacity(remaining: usize, incoming: usize) -> bool {
+    incoming <= remaining
+}
+
+#[cfg_attr(inventory_verus, verus_verify)]
+#[cfg_attr(flux, flux::sig(fn(remaining: u128, incoming: u128) -> bool[incoming <= remaining]))]
+#[cfg_attr(inventory_verus, verus_spec(fits => ensures fits == (incoming as int <= remaining as int),))]
+fn within_remaining_u128(remaining: u128, incoming: u128) -> bool {
+    incoming <= remaining
 }
 
 #[cfg_attr(inventory_verus, verus_verify)]
@@ -28,8 +45,12 @@ pub(crate) fn byte_limit_fits(output_bytes: u128, byte_limit: u128) -> bool {
     fits == (total as int + added as int <= u128::MAX as int),
 ))]
 pub(crate) fn encoded_sum_fits(total: u128, added: u128) -> bool {
-    total <= u128::MAX.saturating_sub(added)
+    match u128::MAX.checked_sub(added) {
+        Some(remaining) => within_remaining_u128(remaining, total),
+        None => false,
+    }
 }
+
 
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(flux, flux::opts(check_overflow = "strict"))]
