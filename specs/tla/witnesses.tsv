@@ -1080,3 +1080,11 @@ assessment_ais16/AssessmentAis16.persistence-failure.expect-violation.cfg	12	Inv
 assessment_aio06/AssessmentAio06.edge.expect-violation.cfg	12	Invariant NotReachedEdge is violated.
 assessment_aio06/AssessmentAio06.failure.expect-violation.cfg	12	Invariant NotReachedFailure is violated.
 assessment_aio06/AssessmentAio06.happy.expect-violation.cfg	12	Invariant NotReachedHappy is violated.
+assessment_aii21/AssessmentAii21.adverse.expect-violation.cfg	12	Invariant NotReachedAdverseRetry is violated.
+assessment_aii21/AssessmentAii21.edge.expect-violation.cfg	12	Invariant NotReachedEdge is violated.
+assessment_aii21/AssessmentAii21.effect-boundary.expect-violation.cfg	12	Invariant BoundaryEffectsSound is violated.
+assessment_aii21/AssessmentAii21.happy.expect-violation.cfg	12	Invariant NotReachedHappy is violated.
+assessment_aii21/AssessmentAii21.parser-mismatch.expect-violation.cfg	12	Invariant CompleteCoverageMatchesArtifact is violated.
+assessment_aii21/AssessmentAii21.recovery.expect-violation.cfg	12	Invariant NotReachedRecovery is violated.
+assessment_aii21/AssessmentAii21.public-api-witness.expect-violation.cfg	12	Invariant NotReachedPublicApiWitness is violated.
+assessment_aii21/AssessmentAii21.terraform-fixture-witness.expect-violation.cfg	12	Invariant NotReachedTerraformFixtureWitness is violated.

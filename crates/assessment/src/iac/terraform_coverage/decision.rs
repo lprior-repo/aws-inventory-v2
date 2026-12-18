@@ -192,6 +192,9 @@ pub(super) fn reject_preflight<T, E>(rejection: PreflightRejection<E>) -> Terraf
     TerraformCoverage::Failed(failure)
 }
 
+#[cfg_attr(flux, flux::sig(
+    fn<T, E>(Result<T, E>[@valid]) -> TerraformCoverage<T, E>[if valid { 8 } else { 7 }]
+))]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures
     result == parser_result_coverage(parsed),
     (result is Complete) == (parsed is Ok),

@@ -22,7 +22,10 @@ pub fn classify_state_source(evidence: StateFileEvidence<'_>) -> TerraformCovera
         Err(coverage) => return coverage,
     };
     match preflight::inspect(bytes) {
-        Ok(root) => coverage_from_parser_result(TfCapturedState::parse_after_preflight(root)),
+        Ok(root) => {
+            let parsed = TfCapturedState::parse_after_preflight(root);
+            coverage_from_parser_result(parsed)
+        },
         Err(error) => reject_preflight(map_preflight_rejection(error)),
     }
 }
