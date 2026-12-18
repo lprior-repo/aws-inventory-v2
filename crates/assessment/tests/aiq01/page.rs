@@ -260,7 +260,8 @@ fn scoped_page_cursor_resumes_and_rejects_foreign_scope() -> TestResult {
         .next()
         .ok_or("recovered cursor row missing")??;
     assert_eq!(recovered_row.identity.id, "b");
-    assert_eq!(recovered_row.scope, selected_scope);
+    assert_eq!(recovered_row.scope.account, Some("123456789012"));
+    assert_eq!(recovered_row.scope.region, Some("global"));
     assert_eq!(recovered_row.as_of_ms, 200);
     assert_eq!(recovered.coverage(), ScopeCoverageState::Complete);
     assert_eq!(recovered.next(), None);
@@ -503,111 +504,175 @@ fn page_rejection_and_recovery_are_visible_through_the_public_page() -> TestResu
     super::assert_inventory_page_rejection_recovery(&snapshot, &catalog, &CancellationToken::new())
 }
 
-proptest::proptest! {
-    #[test]
-    fn generated_page_limits_resume_after_exactly_the_emitted_identity(limit in 1usize..=2) {
-        use std::collections::BTreeSet;
+#[test]
+fn generated_page_limits_resume_after_exactly_the_emitted_identity() -> TestResult {
+    use proptest::{
+        prelude::any,
+        test_runner::{Config, RngSeed, TestCaseError, TestRunner},
+    };
 
-        let catalog = catalog().map_err(|error| proptest::test_runner::TestCaseError::fail(error.to_string()))?;
-        let record = fixture::record_with_name(&catalog, fixture::KNOWN_KIND, "shared").map_err(|error| proptest::test_runner::TestCaseError::fail(error.to_string()))?;
-        let rows = [
-            fixture::InventoryRow { kind: fixture::KNOWN_KIND, id: "a", record: &record },
-            fixture::InventoryRow { kind: fixture::KNOWN_KIND, id: "b", record: &record },
-            fixture::InventoryRow { kind: fixture::KNOWN_KIND, id: "c", record: &record },
-        ];
-        let scopes = [
-            ("123456789012", "global"),
-            ("123456789012", "global"),
-            ("210987654321", "global"),
-        ];
-        let bytes = fixture::snapshot_scoped(&catalog, 200, &rows, &scopes)
-            .map_err(|error| proptest::test_runner::TestCaseError::fail(error.to_string()))?;
-        let identity = SnapshotIdentity::for_catalog(Partition::Aws, &catalog);
-        let snapshot = open(&identity, &bytes)
-            .map_err(|error| proptest::test_runner::TestCaseError::fail(error.to_string()))?;
-        let requested = Scope { account: Some("123456789012"), region: None, ..scope() };
-        let cancel = CancellationToken::new();
-        let mut cursor = None;
-        let mut observed = BTreeSet::new();
-        loop {
-            let result = page(&snapshot, &catalog, requested, cursor, limit, &cancel)
-                .map_err(|error| proptest::test_runner::TestCaseError::fail(error.to_string()))?;
-            let mut last_id = None;
-            for row in result.rows() {
-                let row = row.map_err(|error| proptest::test_runner::TestCaseError::fail(error.to_string()))?;
-                proptest::prop_assert!(observed.insert(row.identity.id.to_owned()));
-                last_id = Some(row.identity.id);
-            }
-            cursor = result.next();
-            if let Some(cursor) = cursor {
-                proptest::prop_assert_eq!(last_id, Some(cursor.identity().id));
-                proptest::prop_assert_eq!(cursor.scope(), requested);
-                proptest::prop_assert_eq!(cursor.as_of_ms(), 200);
-            } else {
-                break;
-            }
-        }
-        proptest::prop_assert_eq!(observed, BTreeSet::from([String::from("a"), String::from("b")]));
-    }
-
-    #[test]
-    fn scoped_page_limits_preserve_identity_and_exclude_decoys(select_core in proptest::bool::ANY, limit in 1usize..=2) {
-        use std::collections::BTreeSet;
-
-        let catalog = catalog().map_err(|error| proptest::test_runner::TestCaseError::fail(error.to_string()))?;
-        let record = fixture::record_with_name(&catalog, fixture::KNOWN_KIND, "same").map_err(|error| proptest::test_runner::TestCaseError::fail(error.to_string()))?;
-        let rows = [
-            fixture::InventoryRow { kind: fixture::KNOWN_KIND, id: "a", record: &record },
-            fixture::InventoryRow { kind: fixture::KNOWN_KIND, id: "b", record: &record },
-            fixture::InventoryRow { kind: fixture::KNOWN_KIND, id: "c", record: &record },
-        ];
-        let scopes = [
-            ("123456789012", "global"),
-            ("123456789012", "global"),
-            ("210987654321", "global"),
-        ];
-        let bytes = fixture::snapshot_scoped(&catalog, 200, &rows, &scopes)
-            .map_err(|error| proptest::test_runner::TestCaseError::fail(error.to_string()))?;
-        let identity = SnapshotIdentity::for_catalog(Partition::Aws, &catalog);
-        let snapshot = open(&identity, &bytes)
-            .map_err(|error| proptest::test_runner::TestCaseError::fail(error.to_string()))?;
-        let account = if select_core { "123456789012" } else { "210987654321" };
-        let requested = Scope { account: Some(account), region: None, ..scope() };
-        let cancel = CancellationToken::new();
-        let mut cursor = None;
-        let mut observed = BTreeSet::new();
-        loop {
-            let result = page(&snapshot, &catalog, requested, cursor, limit, &cancel)
-                .map_err(|error| proptest::test_runner::TestCaseError::fail(error.to_string()))?;
-            proptest::prop_assert_eq!(result.scope(), requested);
-            proptest::prop_assert_eq!(result.as_of_ms(), 200);
-            proptest::prop_assert_eq!(
-                result.coverage(),
-                if select_core {
-                    ScopeCoverageState::Complete
+    let catalog = catalog()?;
+    let record = fixture::record_with_name(&catalog, fixture::KNOWN_KIND, "shared")?;
+    let rows = [
+        fixture::InventoryRow {
+            kind: fixture::KNOWN_KIND,
+            id: "a",
+            record: &record,
+        },
+        fixture::InventoryRow {
+            kind: fixture::KNOWN_KIND,
+            id: "b",
+            record: &record,
+        },
+        fixture::InventoryRow {
+            kind: fixture::KNOWN_KIND,
+            id: "c",
+            record: &record,
+        },
+    ];
+    let scopes = [
+        ("123456789012", "global"),
+        ("123456789012", "global"),
+        ("210987654321", "global"),
+    ];
+    let bytes = fixture::snapshot_scoped(&catalog, 200, &rows, &scopes)?;
+    let identity = SnapshotIdentity::for_catalog(Partition::Aws, &catalog);
+    let snapshot = open(&identity, &bytes)?;
+    let cancel = CancellationToken::new();
+    let mut runner = TestRunner::new(Config {
+        cases: 32,
+        rng_seed: RngSeed::Fixed(0xA1_01),
+        ..Config::default()
+    });
+    runner
+        .run(
+            &(1usize..=2, any::<bool>()),
+            |(limit, select_first_account)| {
+                let account = if select_first_account {
+                    "123456789012"
                 } else {
-                    ScopeCoverageState::Uncovered
+                    "210987654321"
+                };
+                let expected = if select_first_account {
+                    ["a", "b"].as_slice()
+                } else {
+                    ["c"].as_slice()
+                };
+                let requested = Scope {
+                    account: Some(account),
+                    region: None,
+                    ..scope()
+                };
+                let mut cursor = None;
+                let mut observed = Vec::new();
+                loop {
+                    let result = page(&snapshot, &catalog, requested, cursor, limit, &cancel)
+                        .map_err(|error| TestCaseError::fail(error.to_string()))?;
+                    proptest::prop_assert_eq!(result.scope(), requested);
+                    proptest::prop_assert_eq!(result.as_of_ms(), 200);
+                    let mut page_size = 0usize;
+                    for row in result.rows() {
+                        let row = row.map_err(|error| TestCaseError::fail(error.to_string()))?;
+                        proptest::prop_assert_eq!(row.identity.account, account);
+                        proptest::prop_assert_eq!(row.scope.account, Some(account));
+                        proptest::prop_assert_eq!(row.scope.region, Some("global"));
+                        proptest::prop_assert_eq!(row.as_of_ms, 200);
+                        observed.push(row.identity.id);
+                        page_size += 1;
+                    }
+                    proptest::prop_assert!(page_size <= limit);
+                    cursor = result.next();
+                    if let Some(next) = cursor {
+                        proptest::prop_assert_eq!(
+                            observed.last().copied(),
+                            Some(next.identity().id)
+                        );
+                        proptest::prop_assert_eq!(next.scope(), requested);
+                        proptest::prop_assert_eq!(next.as_of_ms(), 200);
+                    } else {
+                        break;
+                    }
                 }
+                proptest::prop_assert_eq!(observed, expected.to_vec());
+                Ok(())
+            },
+        )
+        .map_err(|error| std::io::Error::other(error.to_string()))?;
+    Ok(())
+}
+
+#[test]
+fn scoped_page_limits_preserve_identity_and_exclude_decoys() -> TestResult {
+    use std::collections::BTreeSet;
+
+    let catalog = catalog()?;
+    let record = fixture::record_with_name(&catalog, fixture::KNOWN_KIND, "same")?;
+    let rows = [
+        fixture::InventoryRow {
+            kind: fixture::KNOWN_KIND,
+            id: "a",
+            record: &record,
+        },
+        fixture::InventoryRow {
+            kind: fixture::KNOWN_KIND,
+            id: "b",
+            record: &record,
+        },
+        fixture::InventoryRow {
+            kind: fixture::KNOWN_KIND,
+            id: "c",
+            record: &record,
+        },
+    ];
+    let scopes = [
+        ("123456789012", "global"),
+        ("123456789012", "global"),
+        ("210987654321", "global"),
+    ];
+    let bytes = fixture::snapshot_scoped(&catalog, 200, &rows, &scopes)?;
+    let identity = SnapshotIdentity::for_catalog(Partition::Aws, &catalog);
+    let snapshot = open(&identity, &bytes)?;
+    let cancel = CancellationToken::new();
+    for (account, expected_ids) in [
+        ("123456789012", ["a", "b"].as_slice()),
+        ("210987654321", ["c"].as_slice()),
+    ] {
+        let requested = Scope {
+            account: Some(account),
+            region: None,
+            ..scope()
+        };
+        for limit in 1..=2 {
+            let mut cursor = None;
+            let mut observed = BTreeSet::new();
+            loop {
+                let result = page(&snapshot, &catalog, requested, cursor, limit, &cancel)?;
+                assert_eq!(result.scope(), requested);
+                assert_eq!(result.as_of_ms(), 200);
+                assert_eq!(result.coverage(), ScopeCoverageState::Complete);
+                let mut last_id = None;
+                for row in result.rows() {
+                    let row = row?;
+                    assert_eq!(row.scope.account, Some(account));
+                    assert_eq!(row.scope.region, Some("global"));
+                    assert_eq!(row.as_of_ms, 200);
+                    last_id = Some(row.identity.id);
+                    assert!(observed.insert(row.identity.id.to_owned()));
+                }
+                cursor = result.next();
+                if let Some(next) = cursor {
+                    assert_eq!(last_id, Some(next.identity().id));
+                    assert_eq!(next.scope(), requested);
+                    assert_eq!(next.as_of_ms(), 200);
+                } else {
+                    break;
+                }
+            }
+            assert_eq!(
+                observed,
+                expected_ids.iter().map(|id| String::from(*id)).collect()
             );
-            let mut last_id = None;
-            for row in result.rows() {
-                let row = row.map_err(|error| proptest::test_runner::TestCaseError::fail(format!("{error:?}")))?;
-                proptest::prop_assert_eq!(row.scope, requested);
-                proptest::prop_assert_eq!(row.as_of_ms, 200);
-                proptest::prop_assert_eq!(row.identity.account, account);
-                last_id = Some(row.identity.id);
-                proptest::prop_assert!(observed.insert(row.identity.id.to_owned()));
-            }
-            cursor = result.next();
-            if let Some(cursor) = cursor {
-                proptest::prop_assert_eq!(last_id, Some(cursor.identity().id));
-                proptest::prop_assert_eq!(cursor.scope().account, Some(account));
-                proptest::prop_assert_eq!(cursor.as_of_ms(), 200);
-            } else {
-                break;
-            }
         }
-        let expected = if select_core { 2 } else { 1 };
-        proptest::prop_assert_eq!(observed.len(), expected);
     }
+    Ok(())
 }
