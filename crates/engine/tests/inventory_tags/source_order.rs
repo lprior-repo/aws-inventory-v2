@@ -423,7 +423,11 @@ async fn given_prior_shape_database_with_legacy_tags_when_reopened_then_only_tag
     )
     .await?;
     sqlx::query(
-        "ALTER TABLE tag_observations DROP COLUMN dedicated_coverage, DROP COLUMN dedicated_sweep",
+        "ALTER TABLE tag_observations \
+         DROP COLUMN observation_sweep, DROP COLUMN observation_scope, \
+         DROP COLUMN dedicated_coverage, DROP COLUMN dedicated_scope, \
+         DROP COLUMN dedicated_sweep, DROP COLUMN dedicated_observed_at, \
+         DROP COLUMN dedicated_last_complete_at",
     )
     .execute(&pool)
     .await?;

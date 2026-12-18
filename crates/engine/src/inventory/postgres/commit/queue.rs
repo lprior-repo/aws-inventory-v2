@@ -55,12 +55,13 @@ pub(super) async fn children(
     if page.children.is_empty() {
         return Ok(());
     }
-    seed::insert(
+    let parent_scope = encode_scope(page.lease.scope())?;
+    seed::insert_from_parent(
         tx,
         page.lease.sweep(),
         &page.children,
         page.observed_at_ms,
-        false,
+        &parent_scope,
     )
     .await
 }

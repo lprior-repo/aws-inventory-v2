@@ -360,7 +360,7 @@ async fn postgres_filtered_keyset_hydrates_only_matching_rows_from_the_pinned_sn
             value: "before".into()
         }]
     );
-    let observation = row.tag_observation.ok_or("expected pinned observation")?;
+    let observation = row.tag_observation.as_ref().ok_or("expected pinned observation")?;
     assert_eq!(observation.last_complete_at_ms, Some(7));
     snapshot.finish().await?;
 

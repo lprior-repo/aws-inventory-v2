@@ -3,6 +3,7 @@ mod storage;
 use super::keys::Keys;
 use crate::inventory::{PageCommit, ScopeFinish, StoreError, TagCoverage, TagObservation};
 use crate::inventory::work::transitions::encode_scope;
+use crate::inventory::{SweepId, TagSource, WorkLease};
 use futures_util::TryStreamExt;
 use inventory_core::inventory::ResourceKey;
 use sqlx::{Postgres, Row, Transaction, postgres::PgRow};
@@ -10,36 +11,38 @@ use std::collections::BTreeSet;
 
 const LOAD: &str = "
 WITH input AS (
-    SELECT * FROM UNNEST($1::text[],$2::text[],$3::text[],$4::text[],$5::text[],$6::text[])
-        WITH ORDINALITY u(a,r,k,id,c,s,ordinal)
+    SELECT * FROM UNNEST($1::text[],$2::text[],$3::text[],$4::text[],$5::text[],$6::text[],$10::bytea[])
+        WITH ORDINALITY u(a,r,k,id,c,s,producer,ordinal)
 ), accepted AS (
     INSERT INTO tag_observations AS old
         (account,region,kind,id,coverage,observed_at,last_complete_at,observation_sweep,observation_scope,dedicated_sweep,dedicated_coverage,dedicated_scope,dedicated_observed_at,dedicated_last_complete_at)
-    SELECT i.a,i.r,i.k,i.id,i.c,$7::bigint,CASE WHEN i.c='complete' THEN $7::bigint END,$8::text,$9::bytea,
+    SELECT i.a,i.r,i.k,i.id,i.c,$7::bigint,CASE WHEN i.c='complete' THEN $7::bigint END,$8::text,
+        CASE WHEN i.s='dedicated' THEN i.producer ELSE $9::bytea END,
         CASE WHEN i.s='dedicated' THEN $8::text ELSE '' END,
         CASE WHEN i.s='dedicated' THEN i.c ELSE '' END,
-        CASE WHEN i.s='dedicated' THEN $9::bytea END,
+        CASE WHEN i.s='dedicated' THEN i.producer END,
         CASE WHEN i.s='dedicated' THEN $7::bigint END,
         CASE WHEN i.s='dedicated' AND i.c='complete' THEN $7::bigint END
     FROM input i JOIN resources x ON (x.account,x.region,x.kind,x.id)=(i.a,i.r,i.k,i.id)
+    WHERE i.s<>'dedicated' OR i.producer IS NOT NULL
     ON CONFLICT(account,region,kind,id) DO UPDATE SET
-        coverage=CASE WHEN EXCLUDED.dedicated_coverage='' AND old.observation_sweep=$8 AND old.observation_scope=$9 AND old.dedicated_sweep=$8 AND old.dedicated_scope=$9
+        coverage=CASE WHEN EXCLUDED.dedicated_coverage='' AND old.observation_sweep=$8 AND old.dedicated_sweep=$8 AND old.dedicated_scope IS NOT DISTINCT FROM EXCLUDED.observation_scope
             THEN old.dedicated_coverage ELSE EXCLUDED.coverage END,
         observed_at=EXCLUDED.observed_at,
         last_complete_at=COALESCE(EXCLUDED.last_complete_at,old.last_complete_at),
         observation_sweep=EXCLUDED.observation_sweep,
         observation_scope=EXCLUDED.observation_scope,
         dedicated_sweep=CASE WHEN EXCLUDED.dedicated_coverage<>'' THEN $8
-            WHEN old.observation_sweep=$8 AND old.observation_scope=$9 THEN old.dedicated_sweep ELSE '' END,
+            WHEN old.observation_sweep=$8 AND old.dedicated_sweep=$8 AND old.dedicated_scope IS NOT DISTINCT FROM EXCLUDED.observation_scope THEN old.dedicated_sweep ELSE '' END,
         dedicated_coverage=CASE WHEN EXCLUDED.dedicated_coverage<>'' THEN EXCLUDED.dedicated_coverage
-            WHEN old.observation_sweep=$8 AND old.observation_scope=$9 THEN old.dedicated_coverage ELSE '' END,
+            WHEN old.observation_sweep=$8 AND old.dedicated_sweep=$8 AND old.dedicated_scope IS NOT DISTINCT FROM EXCLUDED.observation_scope THEN old.dedicated_coverage ELSE '' END,
         dedicated_scope=CASE WHEN EXCLUDED.dedicated_coverage<>'' THEN EXCLUDED.dedicated_scope
-            WHEN old.observation_sweep=$8 AND old.observation_scope=$9 THEN old.dedicated_scope ELSE NULL END,
+            WHEN old.observation_sweep=$8 AND old.dedicated_sweep=$8 AND old.dedicated_scope IS NOT DISTINCT FROM EXCLUDED.observation_scope THEN old.dedicated_scope ELSE NULL END,
         dedicated_observed_at=CASE WHEN EXCLUDED.dedicated_coverage<>'' THEN EXCLUDED.dedicated_observed_at
-            WHEN old.observation_sweep=$8 AND old.observation_scope=$9 THEN old.dedicated_observed_at ELSE NULL END,
+            WHEN old.observation_sweep=$8 AND old.dedicated_sweep=$8 AND old.dedicated_scope IS NOT DISTINCT FROM EXCLUDED.observation_scope THEN old.dedicated_observed_at ELSE NULL END,
         dedicated_last_complete_at=CASE WHEN EXCLUDED.dedicated_coverage<>'' THEN COALESCE(EXCLUDED.dedicated_last_complete_at,old.dedicated_last_complete_at)
-            WHEN old.observation_sweep=$8 AND old.observation_scope=$9 THEN old.dedicated_last_complete_at ELSE NULL END
-    WHERE EXCLUDED.dedicated_coverage<>'' OR old.observation_sweep<>$8 OR old.observation_scope IS DISTINCT FROM $9 OR old.dedicated_sweep<>$8 OR old.dedicated_coverage<>'complete'
+            WHEN old.observation_sweep=$8 AND old.dedicated_sweep=$8 AND old.dedicated_scope IS NOT DISTINCT FROM EXCLUDED.observation_scope THEN old.dedicated_last_complete_at ELSE NULL END
+    WHERE EXCLUDED.dedicated_coverage<>'' OR old.observation_sweep<>$8 OR old.observation_scope IS DISTINCT FROM EXCLUDED.observation_scope OR old.dedicated_sweep<>$8 OR old.dedicated_coverage<>'complete'
     RETURNING account,region,kind,id
 )
 SELECT i.ordinal,x.id IS NOT NULL AS present,c.id IS NULL AS shadowed,t.tag_key,t.tag_value
@@ -82,7 +85,7 @@ const FINISH: &str = "
 INSERT INTO tag_observations AS old
     (account,region,kind,id,coverage,observed_at,observation_sweep,observation_scope,dedicated_sweep,dedicated_coverage,dedicated_scope,dedicated_observed_at,dedicated_last_complete_at)
 SELECT account,region,kind,id,$5,$6,$7,$8,$7,$5,$8,$6,CASE WHEN $5='complete' THEN $6 END FROM resources
-WHERE (account,region,kind,id)=($1,$2,$3,$4)
+WHERE (account,region,kind,id)=($1,$2,$3,$4) AND $8::bytea IS NOT NULL
 ON CONFLICT(account,region,kind,id) DO UPDATE SET
     coverage=EXCLUDED.coverage,observed_at=EXCLUDED.observed_at,
     observation_sweep=EXCLUDED.observation_sweep,observation_scope=EXCLUDED.observation_scope,
@@ -105,10 +108,81 @@ pub(super) async fn finish(
         .bind(coverage.as_str())
         .bind(item.observed_at_ms)
         .bind(item.lease.sweep().as_str())
-        .bind(encode_scope(item.lease.scope())?)
+        .bind(dedicated_producer_scope(tx, item.lease.sweep(), &item.lease, owner).await?)
         .execute(&mut **tx)
         .await?;
     Ok(())
+}
+
+async fn dedicated_producer_scopes(
+    tx: &mut Transaction<'_, Postgres>,
+    sweep: &SweepId,
+    lease: &WorkLease,
+    tags: &[TagObservation],
+) -> Result<Vec<Option<Vec<u8>>>, StoreError> {
+    let Some(owner) = lease.scope().parent() else {
+        return Ok(vec![None; tags.len()]);
+    };
+    if !tags.iter().any(|tag| tag.source() == TagSource::Dedicated) {
+        return Ok(vec![None; tags.len()]);
+    }
+    let Some(producer) = dedicated_producer_scope(tx, sweep, lease, owner).await? else {
+        return Ok(vec![None; tags.len()]);
+    };
+    Ok(tags
+        .iter()
+        .map(|tag| {
+            if tag.source() == TagSource::Dedicated && tag.resource() == owner {
+                Some(producer.clone())
+            } else {
+                None
+            }
+        })
+        .collect())
+}
+
+async fn dedicated_producer_scope(
+    tx: &mut Transaction<'_, Postgres>,
+    sweep: &SweepId,
+    lease: &WorkLease,
+    owner: &ResourceKey,
+) -> Result<Option<Vec<u8>>, StoreError> {
+    if lease.scope().parent() != Some(owner) {
+        return Ok(None);
+    }
+    let child_scope_key = encode_scope(lease.scope())?;
+    let Some((_, root_scope_key)) =
+        super::super::load_work_scope_lineage(tx, sweep, &child_scope_key).await?
+    else {
+        return Ok(None);
+    };
+    let root_bindings: Option<Vec<u8>> = sqlx::query_scalar(
+        "SELECT bindings FROM inventory.work_queue WHERE sweep_id=$1 AND scope_key=$2",
+    )
+    .bind(sweep.as_str())
+    .bind(&root_scope_key)
+    .fetch_optional(&mut **tx)
+    .await?;
+    let Some(root_bindings) = root_bindings else {
+        return Ok(None);
+    };
+    let root_scope = crate::inventory::decode_scope_key(&root_scope_key)?;
+    let root_source = crate::inventory::ownership_scope_bytes(&root_scope, &root_bindings)?;
+    let child_source = crate::inventory::ownership_scope_bytes(lease.scope(), lease.bindings())?;
+    let member_exists: bool = sqlx::query_scalar(
+        "SELECT EXISTS(SELECT 1 FROM inventory.scope_members \
+         WHERE account=$1 AND region=$2 AND scope_key=$3 AND child_scope=$4 \
+         AND member_id=$5 AND observed_sweep=$6 AND missing_complete<2)",
+    )
+    .bind(owner.account.as_str())
+    .bind(owner.region.as_str())
+    .bind(&root_source)
+    .bind(&child_source)
+    .bind(owner.id.as_str())
+    .bind(sweep.as_str())
+    .fetch_one(&mut **tx)
+    .await?;
+    Ok(member_exists.then_some(root_source))
 }
 
 async fn load(
@@ -136,7 +210,11 @@ async fn load(
         .bind(sources)
         .bind(page.observed_at_ms)
         .bind(page.lease.sweep().as_str())
-        .bind(encode_scope(page.lease.scope())?)
+        .bind(crate::inventory::ownership_scope_bytes(
+            page.lease.scope(),
+            page.lease.bindings(),
+        )?)
+        .bind(dedicated_producer_scopes(tx, page.lease.sweep(), &page.lease, &page.tags).await?)
         .fetch(&mut **tx);
     while let Some(row) = rows.try_next().await? {
         compare(&row, &page.tags, compared)?;

@@ -1601,6 +1601,11 @@ assessment_aie01/AssessmentAie01.happy.expect-violation.cfg	12	Invariant NotReac
 assessment_aie01/AssessmentAie01.mismatch.expect-violation.cfg	12	Invariant NotReachedMismatch is violated.
 assessment_aie01/AssessmentAie01.mismatch-recovery.expect-violation.cfg	12	Invariant NotReachedMismatchRecovery is violated.
 assessment_aie01/AssessmentAie01.recovery.expect-violation.cfg	12	Invariant NotReachedRecovery is violated.
+assessment_aie01/AssessmentAie01.excluded.expect-violation.cfg	12	Invariant NotReachedExcluded is violated.
+assessment_aie01/AssessmentAie01.failed.expect-violation.cfg	12	Invariant NotReachedFailed is violated.
+assessment_aie01/AssessmentAie01.stale.expect-violation.cfg	12	Invariant NotReachedStale is violated.
+assessment_aie01/AssessmentAie01.unknown.expect-violation.cfg	12	Invariant NotReachedUnknownDeployment is violated.
+assessment_aie01/AssessmentAie01.default.expect-violation.cfg	12	Invariant NotReachedDefault is violated.
 assessment_aie01/AssessmentAie01.unbound.expect-violation.cfg	12	Invariant NotReachedUnbound is violated.
 assessment_aiv25/AssessmentAiv25.failure.expect-violation.cfg	12	Invariant NotReachedFailure is violated.
 assessment_aiv25/AssessmentAiv25.happy.expect-violation.cfg	12	Invariant NotReachedHappy is violated.

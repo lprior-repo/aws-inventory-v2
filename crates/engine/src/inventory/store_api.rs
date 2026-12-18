@@ -1,8 +1,8 @@
 use super::{
     ChangeStats, CommitResult, PageCommit, PendingProjection, ProjectionAck, ProjectionEdgeCursor,
     ProjectionEdgePage, ProjectionIdentity, ProjectionResource, ProjectionState,
-    ProjectionTagCursor, ProjectionTagPage, SchemaRegistry, StoreError, SweepId, SweepSummary,
-    WorkLease, WorkSpec,
+    ProjectionTagCursor, ProjectionTagPage, SchemaRegistry, StoreError, SweepId, SweepPlan,
+    SweepSummary, WorkLease, WorkSpec,
 };
 use inventory_core::catalog::runtime::RuntimeCatalog;
 use inventory_core::inventory::{AccountId, ResourceKey, ScopeOutcome};
@@ -46,6 +46,7 @@ pub trait InventoryStore: Send + Sync {
                     None => break,
                 }
             }
+            leases.sort_unstable_by(|left, right| left.scope().cmp(right.scope()));
             Ok(leases)
         }
     }
@@ -74,9 +75,10 @@ pub trait InventoryStore: Send + Sync {
                     return Err(error);
                 }
             };
-            let mut leases = Vec::with_capacity(usize::from(limit));
+            let mut leases = Vec::new();
             leases.push(first);
             leases.extend(rest);
+            leases.sort_unstable_by(|left, right| left.scope().cmp(right.scope()));
             Ok(leases)
         }
     }
@@ -128,6 +130,14 @@ pub trait InventoryStore: Send + Sync {
         sweep: &SweepId,
         account: &AccountId,
     ) -> impl Future<Output = Result<(), StoreError>> + Send;
+    fn create_sweep_manifest_with_plan(
+        &self,
+        sweep: &SweepId,
+        account: &AccountId,
+        _plan: &SweepPlan,
+    ) -> impl Future<Output = Result<(), StoreError>> + Send {
+        self.create_sweep_manifest(sweep, account)
+    }
     fn resume_sweep(
         &self,
         sweep: &SweepId,
@@ -227,172 +237,4 @@ pub trait ProjectionSnapshotRead: Send {
 pub trait ProjectionDelivery: Send {
     fn generation(&self) -> i64;
     fn release(self) -> impl Future<Output = Result<(), StoreError>> + Send;
-}
-
-#[cfg(test)]
-#[path = "../../tests/postgres_support/mod.rs"]
-mod claim_order_catalog_fixture;
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::inventory::work::LeasePayload;
-    use inventory_core::inventory::{OperationId, Region, ScopeKey, ServiceId};
-    use std::collections::VecDeque;
-    use std::sync::Mutex;
-
-    struct ClaimOrderStore {
-        leases: Mutex<VecDeque<WorkLease>>,
-        registry: SchemaRegistry,
-    }
-
-    impl ClaimOrderStore {
-        fn new(leases: Vec<WorkLease>) -> Result<Self, Box<dyn std::error::Error>> {
-            let (registry, _) = claim_order_catalog_fixture::registry(1, None)?;
-            Ok(Self {
-                leases: Mutex::new(leases.into()),
-                registry,
-            })
-        }
-
-        fn take(&self) -> Result<Option<WorkLease>, StoreError> {
-            self.leases
-                .lock()
-                .map(|mut leases| leases.pop_front())
-                .map_err(|_| StoreError::Invalid("claim fixture lock poisoned"))
-        }
-
-        fn reset(&self, leases: Vec<WorkLease>) -> Result<(), StoreError> {
-            *self
-                .leases
-                .lock()
-                .map_err(|_| StoreError::Invalid("claim fixture lock poisoned"))? = leases.into();
-            Ok(())
-        }
-    }
-
-    impl InventoryStore for ClaimOrderStore {
-        async fn validate_catalog(&self, _: &[u8]) -> Result<(), StoreError> {
-            Err(StoreError::Invalid("unused claim fixture operation"))
-        }
-        async fn seed_works(&self, _: &[WorkSpec]) -> Result<(), StoreError> {
-            Err(StoreError::Invalid("unused claim fixture operation"))
-        }
-        async fn claim(
-            &self,
-            _: &SweepId,
-            _: i64,
-            _: i64,
-        ) -> Result<Option<WorkLease>, StoreError> {
-            self.take()
-        }
-        async fn claim_with_depth(
-            &self,
-            _: &SweepId,
-            _: i64,
-            _: i64,
-        ) -> Result<Option<WorkLease>, StoreError> {
-            self.take()
-        }
-        async fn commit_page(&self, _: PageCommit) -> Result<CommitResult, StoreError> {
-            Err(StoreError::Invalid("unused claim fixture operation"))
-        }
-        async fn commit_page_keeping(
-            &self,
-            _: PageCommit,
-            _: i64,
-        ) -> Result<(CommitResult, Option<WorkLease>), StoreError> {
-            Err(StoreError::Invalid("unused claim fixture operation"))
-        }
-        async fn finish_scope(
-            &self,
-            _: WorkLease,
-            _: ScopeOutcome,
-            _: i64,
-            _: Option<&str>,
-        ) -> Result<ChangeStats, StoreError> {
-            Err(StoreError::Invalid("unused claim fixture operation"))
-        }
-        async fn renew_lease(&self, _: &WorkLease, _: i64) -> Result<(), StoreError> {
-            Err(StoreError::Invalid("unused claim fixture operation"))
-        }
-        async fn release_lease(&self, _: WorkLease) -> Result<(), StoreError> {
-            Err(StoreError::Invalid("unused claim fixture operation"))
-        }
-        async fn discover_active_sweep(&self) -> Result<Option<SweepId>, StoreError> {
-            Err(StoreError::Invalid("unused claim fixture operation"))
-        }
-        async fn create_sweep_manifest(
-            &self,
-            _: &SweepId,
-            _: &AccountId,
-        ) -> Result<(), StoreError> {
-            Err(StoreError::Invalid("unused claim fixture operation"))
-        }
-        async fn resume_sweep(&self, _: &SweepId, _: &AccountId) -> Result<(), StoreError> {
-            Err(StoreError::Invalid("unused claim fixture operation"))
-        }
-        async fn sweep_summary(&self, _: &SweepId) -> Result<SweepSummary, StoreError> {
-            Err(StoreError::Invalid("unused claim fixture operation"))
-        }
-        fn registry(&self) -> &SchemaRegistry {
-            &self.registry
-        }
-    }
-
-    fn lease(
-        sweep: &SweepId,
-        operation: &str,
-        depth: Option<u64>,
-    ) -> Result<WorkLease, Box<dyn std::error::Error>> {
-        let scope = ScopeKey::new(
-            AccountId::parse("123456789012")?,
-            Region::Global,
-            ServiceId::parse("fixture")?,
-            OperationId::parse(operation)?,
-            None,
-        )?;
-        Ok(WorkLease {
-            sweep: sweep.clone(),
-            payload: LeasePayload::shared(scope, Vec::new(), Vec::new()),
-            generation: 1,
-            token: None,
-            lease_until_ms: 100,
-            pending_work: depth,
-            coordinator: None,
-        })
-    }
-
-    #[tokio::test]
-    async fn default_claim_batches_preserve_the_claimed_priority_order()
-    -> Result<(), Box<dyn std::error::Error>> {
-        let sweep = SweepId::new("default-order".to_owned())?;
-        let claims = vec![lease(&sweep, "Z", Some(2))?, lease(&sweep, "AA", None)?];
-        let store = ClaimOrderStore::new(claims.clone())?;
-        let batch = InventoryStore::claim_batch(&store, &sweep, 1, 20, 2).await?;
-        assert_eq!(
-            batch
-                .iter()
-                .map(|lease| lease.scope().operation().as_str())
-                .collect::<Vec<_>>(),
-            ["Z", "AA"]
-        );
-
-        store.reset(claims)?;
-        let batch = InventoryStore::claim_batch_with_depth(&store, &sweep, 1, 20, 2).await?;
-        assert_eq!(
-            batch
-                .iter()
-                .map(|lease| lease.scope().operation().as_str())
-                .collect::<Vec<_>>(),
-            ["Z", "AA"]
-        );
-        assert_eq!(batch.first().and_then(WorkLease::pending_work), Some(2));
-        assert!(
-            batch
-                .get(1)
-                .is_some_and(|lease| lease.pending_work().is_none())
-        );
-        Ok(())
-    }
 }

@@ -1,6 +1,6 @@
 #![forbid(unsafe_code)]
 
-#[path = "/home/lewis/src/isoloated/ship.Tde3c6v7/land-neg2431/crates/assessment/src/evidence/e01/decision.rs"]
+#[path = "/home/lewis/src/isoloated/ship.Tde3c6v7/land-absence2749/crates/assessment/src/evidence/e01/decision.rs"]
 mod production_decision;
 
 #[cfg(inventory_verus)]
@@ -15,6 +15,57 @@ verus! {
             eligible: true,
             deployed: true,
             identity_matches: true,
+            source_matches: true,
+            scope_complete: true,
+            field_complete: true,
+            fresh: true,
+            empty: true,
+            sweep_matches: true,
+            bound: true,
+        })
+    }
+
+    fn ineligible_subject_never_permits_absence() -> (result: bool)
+        ensures !result,
+    {
+        production_decision::absence_is_permitted(production_decision::AbsenceGate {
+            eligible: false,
+            deployed: true,
+            identity_matches: true,
+            source_matches: true,
+            scope_complete: true,
+            field_complete: true,
+            fresh: true,
+            empty: true,
+            sweep_matches: true,
+            bound: true,
+        })
+    }
+
+    fn excluded_subject_never_permits_absence() -> (result: bool)
+        ensures !result,
+    {
+        production_decision::absence_is_permitted(production_decision::AbsenceGate {
+            eligible: true,
+            deployed: false,
+            identity_matches: true,
+            source_matches: true,
+            scope_complete: true,
+            field_complete: true,
+            fresh: true,
+            empty: true,
+            sweep_matches: true,
+            bound: true,
+        })
+    }
+
+    fn wrong_subject_identity_never_permits_absence() -> (result: bool)
+        ensures !result,
+    {
+        production_decision::absence_is_permitted(production_decision::AbsenceGate {
+            eligible: true,
+            deployed: true,
+            identity_matches: false,
             source_matches: true,
             scope_complete: true,
             field_complete: true,
@@ -131,6 +182,9 @@ verus! {
     fn main() {
         let _ = verified_complete_absence();
         let _ = partial_or_failed_scope_never_permits_absence();
+        let _ = ineligible_subject_never_permits_absence();
+        let _ = excluded_subject_never_permits_absence();
+        let _ = wrong_subject_identity_never_permits_absence();
         let _ = incomplete_field_never_permits_absence();
         let _ = stale_observation_never_permits_absence();
         let _ = same_sweep_is_required();

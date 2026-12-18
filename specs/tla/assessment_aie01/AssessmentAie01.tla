@@ -19,10 +19,10 @@ Eligibility == {"eligible", "default"}
 Deployments == {"deployed", "excluded", "unknown", "missing"}
 Coverage == {"complete", "partial", "failed", "unobserved"}
 ScopeCoverage == {"complete", "partial", "inaccessible", "unsupported", "failed", "unobserved"}
-Targets == {"happy", "adverse", "edge", "recovery", "mismatch", "unbound", "mismatch-recovery"}
+Targets == {"happy", "adverse", "edge", "recovery", "mismatch", "unbound", "mismatch-recovery", "excluded", "failed", "stale", "unknown", "default"}
 Phases == {"ready", "evaluated", "recovered"}
 Results == {"none", "finding", "unknown"}
-Reasons == {"none", "ineligible", "deployment", "identity", "source", "scope", "field_partial", "field_failed", "field_unobserved", "stale", "present", "unbound", "sweep_mismatch"}
+Reasons == {"none", "ineligible", "deployment", "identity", "source", "scope", "field_partial", "field_failed", "field_unobserved", "stale", "present", "unbound", "sweep_mismatch", "excluded", "unknown_deployment"}
 
 VARIABLES eligible, deployment, identity, source, scope, field, fresh, empty, observationSweep, scopeSweep, bound, rejected, recovered, mismatchRejected, phase, result, reason
 vars == <<eligible, deployment, identity, source, scope, field, fresh, empty, observationSweep, scopeSweep, bound, rejected, recovered, mismatchRejected, phase, result, reason>>
@@ -48,7 +48,8 @@ Init ==
 
 FailureReason ==
     IF eligible # "eligible" THEN "ineligible"
-    ELSE IF deployment # "deployed" THEN "deployment"
+    ELSE IF deployment = "excluded" THEN "excluded"
+    ELSE IF deployment # "deployed" THEN "unknown_deployment"
     ELSE IF ~identity THEN "identity"
     ELSE IF ~source THEN "source"
     ELSE IF scope # "complete" THEN "scope"
@@ -168,5 +169,10 @@ MismatchRecoveryUsesRejectedEvidence == Target # "mismatch-recovery" \/ (recover
 ProvenanceFailureIsDenied == (phase = "evaluated" /\ (bound = FALSE \/ observationSweep # scopeSweep)) => (result = "unknown" /\ (reason = "unbound" \/ reason = "sweep_mismatch") /\ rejected)
 NotReachedMismatch == Target # "mismatch" \/ (phase # "evaluated" \/ result # "unknown" \/ ~rejected \/ reason # "sweep_mismatch")
 NotReachedUnbound == Target # "unbound" \/ (phase # "evaluated" \/ result # "unknown" \/ ~rejected \/ reason # "unbound")
+NotReachedExcluded == Target # "excluded" \/ (phase # "evaluated" \/ result # "unknown" \/ ~rejected \/ reason # "excluded")
+NotReachedFailed == Target # "failed" \/ (phase # "evaluated" \/ result # "unknown" \/ ~rejected \/ reason # "field_failed")
+NotReachedStale == Target # "stale" \/ (phase # "evaluated" \/ result # "unknown" \/ ~rejected \/ reason # "stale")
+NotReachedUnknownDeployment == Target # "unknown" \/ (phase # "evaluated" \/ result # "unknown" \/ ~rejected \/ reason # "unknown_deployment")
+NotReachedDefault == Target # "default" \/ (phase # "evaluated" \/ result # "unknown" \/ ~rejected \/ reason # "ineligible")
 Safety == TypeOK /\ NoUnverifiedFinding /\ NoIncompleteFinding /\ NoStaleSuccessAfterReject /\ ReasonIsGrounded /\ NoSuccessfulPartial /\ NoSuccessfulUnknownScope /\ NoSuccessfulMismatchedSweep /\ ProvenanceFailureIsDenied /\ MismatchRecoveryUsesRejectedEvidence
 ====

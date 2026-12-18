@@ -1,4 +1,7 @@
-use inventory_core::catalog::{CATALOG_VERSION, CatalogKey, runtime::compiled_inputs_sha256};
+use inventory_core::catalog::{
+    CATALOG_VERSION, CatalogKey,
+    runtime::{RUNTIME_METADATA_VERSION, compiled_inputs_sha256},
+};
 use inventory_core::inventory::{
     AccountId, EdgeSource, Kind, Observation, OperationId, ReferenceTarget, Region, Relation,
     ResourceId, ResourceKey, ScalarType, ScopeKey, ServiceId, UnresolvedReference,
@@ -363,7 +366,7 @@ fn runtime_metadata(scalar: Option<ScalarType>, dual: bool) -> TestResult<Value>
         (3, Value::Int(0)),
     ])?;
     wire_map([
-        (1, Value::Int(4)),
+        (1, Value::Int(RUNTIME_METADATA_VERSION)),
         (2, Value::List(vec![plan])),
         (3, Value::List(vec![schema])),
         (4, Value::List(relations)),
@@ -407,6 +410,8 @@ fn callable_plan(scalar: bool) -> TestResult<Value> {
                 (3, Value::Text("example".into())),
                 (4, Value::Int(0)),
                 (5, Value::Int(0)),
+                (7, Value::Int(0)),
+                (8, Value::Int(0)),
             ])?,
         ),
         (

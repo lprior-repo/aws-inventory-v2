@@ -3,6 +3,12 @@ mod deletion;
 mod facets;
 mod success;
 mod unobserved;
+mod retained_history;
+
+pub(in crate::inventory::postgres) use retained_history::{
+    record_legacy_plan_start, record_plan_start, record_terminal, validate_legacy_plan_start,
+    validate_plan_start,
+};
 
 use super::{PgStore, outbox};
 use crate::inventory::{ChangeStats, StoreError, SweepId};
@@ -26,6 +32,7 @@ pub(super) async fn excluded_roots(
     if unstarted {
         unobserved::record(tx, sweep, account).await?;
         success::record(tx, sweep, at).await?;
+        retained_history::record_terminal(tx, sweep, at).await?;
     }
     Ok(())
 }
@@ -43,6 +50,7 @@ pub(super) async fn drain(
     }
     unobserved::record(tx, sweep, account).await?;
     success::record(tx, sweep, at).await?;
+    retained_history::record_terminal(tx, sweep, at).await?;
     authorities::stage(tx, sweep).await?;
     authorities::misses(tx, sweep, at).await?;
     authorities::member_misses(tx, sweep).await?;

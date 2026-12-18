@@ -229,8 +229,8 @@ async fn given_real_known_tags_when_failed_or_partial_snapshots_arrive_then_publ
             found
                 .resources
                 .first()
-                .and_then(|resource| resource.tag_observation),
-            Some(StoredTagObservation {
+                .and_then(|resource| resource.tag_observation.as_ref()),
+            Some(&StoredTagObservation {
                 coverage: TagCoverage::Unobserved,
                 observed_at_ms: 400,
                 last_complete_at_ms: Some(100),
