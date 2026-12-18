@@ -92,6 +92,23 @@ verus! {
 
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures
+    result.is_ok() == has_eligible_target,
+    result.is_err() ==> result.unwrap_err() == remainder,
+))]
+#[cfg_attr(flux, flux::sig(fn(bool[@eligible], i128[@remainder]) -> Result<(), i128[remainder]>[eligible]))]
+pub(super) fn require_eligible_target(
+    has_eligible_target: bool,
+    remainder: i128,
+) -> Result<(), i128> {
+    if has_eligible_target {
+        Ok(())
+    } else {
+        Err(remainder)
+    }
+}
+
+#[cfg_attr(inventory_verus, verus_verify)]
+#[cfg_attr(inventory_verus, verus_spec(result => ensures
     result == linked_cur_rows_spec(source, target),
 ))]
 pub(super) fn linked_cur_rows(source: &Cur2Line<'_>, target: &Cur2Line<'_>) -> bool {
@@ -105,14 +122,6 @@ pub(super) fn linked_cur_rows(source: &Cur2Line<'_>, target: &Cur2Line<'_>) -> b
         && source.period() == target.period()
         && source.resource_id().is_some()
         && source.resource_id() == target.resource_id()
-}
-
-#[cfg_attr(inventory_verus, verus_verify)]
-#[cfg_attr(inventory_verus, verus_spec(result => ensures
-    result == usage_kind(kind),
-))]
-pub(super) fn is_usage_line(kind: &str) -> bool {
-    kind == "Usage" || kind == "DiscountedUsage" || kind == "SavingsPlanCoveredUsage"
 }
 
 #[cfg_attr(inventory_verus, verus_verify)]
@@ -162,11 +171,7 @@ pub(super) fn allocate_for_target(
         let Some(lower) = 0i128.checked_sub(capacity) else {
             return 0;
         };
-        if remaining < lower {
-            lower
-        } else {
-            remaining
-        }
+        if remaining < lower { lower } else { remaining }
     } else if remaining < capacity {
         remaining
     } else {

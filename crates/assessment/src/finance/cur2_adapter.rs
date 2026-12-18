@@ -1,7 +1,5 @@
 use crate::finance::cur_line::{CurField, CurLine, CurParseError};
 use crate::prices::p01::{Currency, DecimalScaled, Money, PriceError};
-use sha2::{Digest, Sha256};
-use std::collections::HashSet;
 use thiserror::Error;
 #[cfg(inventory_verus)]
 use vstd::{prelude::*, string::StringSliceAdditionalSpecFns};
@@ -127,14 +125,6 @@ pub enum Cur2AdapterError {
     TooManyRows,
     #[error("could not reserve space for normalized CUR2 rows")]
     AllocationFailure,
-    #[error("CUR2 manifest identity is invalid")]
-    InvalidManifestIdentity,
-    #[error("CUR2 manifest row count does not match export: expected {expected}, actual {actual}")]
-    ManifestRowCountMismatch { expected: usize, actual: usize },
-    #[error("CUR2 export content does not match its manifest")]
-    ManifestContentMismatch,
-    #[error("CUR row number {row_number} occurs more than once in complete export")]
-    DuplicateRowNumber { row_number: usize },
     #[error("CUR2 row {row_number} has an invalid {field:?} field ({state:?})")]
     InvalidRequiredField {
         row_number: usize,
@@ -524,149 +514,6 @@ pub fn adapt_cur2_rows<'a>(
     Ok(output)
 }
 
-#[cfg_attr(inventory_verus, verus_verify)]
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct Cur2ExportManifest<'source> {
-    identity: &'source str,
-    expected_row_count: usize,
-    content_digest: [u8; 32],
-}
-
-impl<'source> Cur2ExportManifest<'source> {
-    pub fn new(
-        identity: &'source str,
-        expected_row_count: usize,
-        content_digest: [u8; 32],
-    ) -> Result<Self, Cur2AdapterError> {
-        if identity.trim().is_empty()
-            || identity.len() > MAX_CUR2_IDENTITY_BYTES
-            || identity.bytes().any(|byte| byte.is_ascii_control())
-        {
-            return Err(Cur2AdapterError::InvalidManifestIdentity);
-        }
-        if expected_row_count > MAX_CUR2_ROWS {
-            return Err(Cur2AdapterError::TooManyRows);
-        }
-        Ok(Self {
-            identity,
-            expected_row_count,
-            content_digest,
-        })
-    }
-
-    pub const fn identity(self) -> &'source str {
-        self.identity
-    }
-
-    pub const fn expected_row_count(self) -> usize {
-        self.expected_row_count
-    }
-
-    pub const fn content_digest(self) -> [u8; 32] {
-        self.content_digest
-    }
-}
-
-#[cfg_attr(inventory_verus, verus_verify)]
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct ValidatedCur2Export<'source, 'data> {
-    manifest: Cur2ExportManifest<'source>,
-    rows: Vec<Cur2Line<'data>>,
-}
-
-impl<'source, 'data> ValidatedCur2Export<'source, 'data> {
-    pub const fn manifest(&self) -> Cur2ExportManifest<'source> {
-        self.manifest
-    }
-
-    #[cfg_attr(inventory_verus, verus_spec(result => ensures
-        result.0.expected_row_count == result.1@.len(),
-    ))]
-    pub fn into_parts(self) -> (Cur2ExportManifest<'source>, Vec<Cur2Line<'data>>) {
-        (self.manifest, self.rows)
-    }
-}
-
-fn update_manifest_length(digest: &mut Sha256, value: usize) {
-    digest.update([0_u8; size_of::<u128>() - size_of::<usize>()]);
-    digest.update(value.to_be_bytes());
-}
-
-fn update_manifest_text(digest: &mut Sha256, value: Option<&str>) {
-    match value {
-        Some(value) => {
-            digest.update([1]);
-            update_manifest_length(digest, value.len());
-            digest.update(value.as_bytes());
-        }
-        None => digest.update([0]),
-    }
-}
-
-fn cur2_export_content_digest(identity: &str, rows: &[Cur2ExportRow<'_>]) -> [u8; 32] {
-    let mut digest = Sha256::new();
-    digest.update(b"inventory-assessment-cur2-export-v1");
-    update_manifest_text(&mut digest, Some(identity));
-    update_manifest_length(&mut digest, rows.len());
-    for row in rows {
-        update_manifest_length(&mut digest, row.row_number);
-        update_manifest_text(&mut digest, row.line_item_type);
-        update_manifest_text(&mut digest, row.reservation_arn);
-        update_manifest_text(&mut digest, row.bill_billing_period_start_date);
-        update_manifest_text(&mut digest, row.payer_account);
-        update_manifest_text(&mut digest, row.usage_account);
-        update_manifest_text(&mut digest, row.region);
-        update_manifest_text(&mut digest, row.service);
-        update_manifest_text(&mut digest, row.usage);
-        update_manifest_text(&mut digest, row.usage_start);
-        update_manifest_text(&mut digest, row.usage_end);
-        update_manifest_text(&mut digest, row.usage_amount);
-        update_manifest_text(&mut digest, row.amount);
-        update_manifest_text(&mut digest, row.currency);
-        update_manifest_text(&mut digest, row.resource_id);
-    }
-    digest.finalize().into()
-}
-
-#[cfg_attr(inventory_verus, verus_verify)]
-#[cfg_attr(inventory_verus, verus_spec(result => ensures
-    result.is_ok() ==> result->Ok_0.manifest.expected_row_count == rows@.len(),
-    result.is_ok() ==> result->Ok_0.manifest.identity@ == manifest.identity@,
-    result.is_ok() ==> result->Ok_0.manifest.content_digest == manifest.content_digest,
-    result.is_ok() ==> adapted_rows_match(rows@, result->Ok_0.rows@),
-))]
-pub fn ingest_complete_cur2_export<'source, 'data>(
-    manifest: Cur2ExportManifest<'source>,
-    rows: &'source [Cur2ExportRow<'data>],
-) -> Result<ValidatedCur2Export<'source, 'data>, Cur2AdapterError> {
-    if rows.len() > MAX_CUR2_ROWS {
-        return Err(Cur2AdapterError::TooManyRows);
-    }
-    if rows.len() != manifest.expected_row_count() {
-        return Err(Cur2AdapterError::ManifestRowCountMismatch {
-            expected: manifest.expected_row_count(),
-            actual: rows.len(),
-        });
-    }
-    if cur2_export_content_digest(manifest.identity(), rows) != manifest.content_digest() {
-        return Err(Cur2AdapterError::ManifestContentMismatch);
-    }
-    let mut row_numbers = HashSet::new();
-    row_numbers
-        .try_reserve(rows.len())
-        .map_err(|_| Cur2AdapterError::AllocationFailure)?;
-    for row in rows {
-        if !row_numbers.insert(row.row_number) {
-            return Err(Cur2AdapterError::DuplicateRowNumber {
-                row_number: row.row_number,
-            });
-        }
-    }
-    Ok(ValidatedCur2Export {
-        manifest,
-        rows: adapt_cur2_rows(rows)?,
-    })
-}
 
 #[cfg(test)]
 mod tests {

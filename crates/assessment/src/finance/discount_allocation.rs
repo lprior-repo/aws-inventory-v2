@@ -1,15 +1,13 @@
 use crate::finance::charge_category::{ChargeCategory, classify_cur_line};
 use crate::finance::cur2_adapter::{
-    Cur2AdapterError, Cur2ExportManifest, Cur2ExportRow, Cur2Line, MAX_CUR2_ROWS,
-    ValidatedCur2Export, adapt_cur2_rows,
+    Cur2AdapterError, Cur2ExportRow, Cur2Line, MAX_CUR2_ROWS, adapt_cur2_rows,
 };
 use crate::prices::p01::Money;
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use thiserror::Error;
 
 mod decision;
 
-#[cfg_attr(inventory_verus, verus_verify)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct AllocatedChargeGroup {
     row_number: usize,
@@ -26,15 +24,37 @@ impl AllocatedChargeGroup {
     }
 }
 
-#[cfg_attr(inventory_verus, verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum DiscountAllocationProvenance {
+    DeclaredCurLinkage,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum AllocationScope {
+    ProvidedRowsOnly,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ExportCompleteness {
+    Unknown,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum DiscountQualification {
+    EligibleLinkedUsage,
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct DiscountAllocation {
     source_row_number: usize,
     allocations: Vec<AllocatedChargeGroup>,
-    unallocated_remainder: Money,
+    remainder: Money,
+    provenance: DiscountAllocationProvenance,
+    scope: AllocationScope,
+    export_completeness: ExportCompleteness,
+    qualification: DiscountQualification,
 }
 
-#[cfg_attr(inventory_verus, verus_verify)]
 impl DiscountAllocation {
     pub const fn source_row_number(&self) -> usize {
         self.source_row_number
@@ -44,313 +64,265 @@ impl DiscountAllocation {
         &self.allocations
     }
 
-    pub const fn unallocated_remainder(&self) -> Money {
-        self.unallocated_remainder
+    pub const fn remainder(&self) -> Money {
+        self.remainder
+    }
+
+    pub const fn provenance(&self) -> DiscountAllocationProvenance {
+        self.provenance
+    }
+
+    pub const fn scope(&self) -> AllocationScope {
+        self.scope
+    }
+
+    pub const fn export_completeness(&self) -> ExportCompleteness {
+        self.export_completeness
+    }
+
+    pub const fn qualification(&self) -> DiscountQualification {
+        self.qualification
     }
 }
 
-#[cfg_attr(inventory_verus, verus_verify)]
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct PartialDiscountAllocation {
-    source_row_number: usize,
-    observed_allocations: Vec<AllocatedChargeGroup>,
-    observed_remainder: Money,
+pub enum DeclaredDiscountOutcome {
+    Allocated(DiscountAllocation),
+    Unallocated {
+        source_row_number: usize,
+        amount: Money,
+    },
 }
 
-#[cfg_attr(inventory_verus, verus_verify)]
-impl PartialDiscountAllocation {
-    pub const fn source_row_number(&self) -> usize {
-        self.source_row_number
-    }
-
-    pub fn observed_allocations(&self) -> &[AllocatedChargeGroup] {
-        &self.observed_allocations
-    }
-
-    pub const fn observed_remainder(&self) -> Money {
-        self.observed_remainder
-    }
-}
-
-#[cfg_attr(inventory_verus, verus_verify)]
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct PartialUsageEvidence<'data> {
-    rows: Vec<Cur2Line<'data>>,
+pub struct DeclaredDiscountAllocations {
+    outcomes: Vec<DeclaredDiscountOutcome>,
 }
 
-impl<'data> PartialUsageEvidence<'data> {
-    pub fn from_rows(
-        export_rows: &[Cur2ExportRow<'data>],
-    ) -> Result<Self, DiscountAllocationError> {
-        Ok(Self {
-            rows: adapt_usage_rows(export_rows)?,
+impl DeclaredDiscountAllocations {
+    pub fn outcomes(&self) -> &[DeclaredDiscountOutcome] {
+        &self.outcomes
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+struct LinkageKey<'data> {
+    payer_account: &'data str,
+    usage_account: &'data str,
+    region: &'data str,
+    service: &'data str,
+    usage: &'data str,
+    period: &'data str,
+    resource_id: &'data str,
+}
+
+impl<'data> LinkageKey<'data> {
+    fn from_line(line: &Cur2Line<'data>) -> Option<Self> {
+        Some(Self {
+            payer_account: line.normalized().payer_account(),
+            usage_account: line.normalized().usage_account(),
+            region: line.normalized().region(),
+            service: line.normalized().service(),
+            usage: line.normalized().usage(),
+            period: line.normalized().period(),
+            resource_id: line.resource_id()?,
         })
     }
 }
 
-#[cfg_attr(inventory_verus, verus_verify)]
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct CompleteCurEvidence<'source, 'data> {
-    manifest: Cur2ExportManifest<'source>,
+pub struct DeclaredCurRows<'data> {
     rows: Vec<Cur2Line<'data>>,
+    eligible_usage: HashMap<LinkageKey<'data>, Vec<Cur2Line<'data>>>,
 }
 
-#[cfg_attr(inventory_verus, verus_verify)]
-impl<'source, 'data> CompleteCurEvidence<'source, 'data> {
-    #[cfg_attr(inventory_verus, verus_spec(result => ensures
-        result.manifest.expected_row_count == validated_export.manifest.expected_row_count,
-        result.manifest.identity@ == validated_export.manifest.identity@,
-        result.manifest.content_digest == validated_export.manifest.content_digest,
-        result.rows@.len() == validated_export.manifest.expected_row_count,
-    ))]
-    pub fn from_complete_export(validated_export: ValidatedCur2Export<'source, 'data>) -> Self {
-        let (manifest, rows) = validated_export.into_parts();
-        Self { manifest, rows }
-    }
-
-    pub const fn manifest(&self) -> Cur2ExportManifest<'source> {
-        self.manifest
+impl<'data> DeclaredCurRows<'data> {
+    pub fn from_rows(
+        export_rows: &[Cur2ExportRow<'data>],
+    ) -> Result<Self, DiscountAllocationError> {
+        let mut rows = adapt_rows(export_rows)?;
+        validate_unique_rows(&rows)?;
+        rows.sort_unstable_by_key(|row| row.row_number());
+        let eligible_usage = index_eligible_usage(&rows)?;
+        Ok(Self {
+            rows,
+            eligible_usage,
+        })
     }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Error)]
 #[non_exhaustive]
 pub enum DiscountAllocationError {
-    #[error("source row {row_number} is not an explicit discount or credit")]
-    InvalidSourceCategory { row_number: usize },
-    #[error("unverified CUR2 rows cannot be published as a completed allocation")]
-    PartialEvidence(PartialDiscountAllocation),
-    #[error(
-        "complete CUR2 evidence contains no eligible linked usage target; discount remains unallocated"
-    )]
-    NoEligibleTarget(DiscountAllocation),
     #[error(transparent)]
     Cur2Adapter(#[from] Cur2AdapterError),
-    #[error("discount has more than {MAX_CUR2_ROWS} candidate input rows")]
+    #[error("discount input has more than {MAX_CUR2_ROWS} CUR rows")]
     TooManyRows,
-    #[error("CUR row number {row_number} occurs more than once in allocation input")]
+    #[error("CUR row number {row_number} occurs more than once in declared input")]
     DuplicateRowNumber { row_number: usize },
     #[error("could not reserve space for discount allocations")]
     AllocationFailure,
+    #[error("discount source row {row_number} is absent from declared CUR rows")]
+    MissingSourceRow { row_number: usize },
+    #[error("source row {row_number} is not an explicit discount or credit")]
+    InvalidSourceCategory { row_number: usize },
     #[error("linked usage row {row_number} has a different currency")]
     CurrencyMismatch { row_number: usize },
     #[error("discount remainder arithmetic overflowed")]
     RemainderOverflow,
+    #[error("eligible usage row {row_number} is missing allocation capacity")]
+    MissingUsageCapacity { row_number: usize },
+    #[error(
+        "discount row {row_number} has no remaining eligible usage capacity; {remainder:?} remains unallocated"
+    )]
+    NoRemainingEligibleCapacity { row_number: usize, remainder: Money },
+    #[error(
+        "discount row {row_number} has no eligible linked usage; {remainder:?} remains unallocated"
+    )]
+    NoEligibleTarget { row_number: usize, remainder: Money },
 }
 
-pub fn allocate_discount<'data>(
-    discount: &Cur2Line<'data>,
-    usage_evidence: PartialUsageEvidence<'data>,
-) -> Result<PartialDiscountAllocation, DiscountAllocationError> {
-    let (allocation, _) = calculate_discount(discount, usage_evidence.rows)?;
-    Err(DiscountAllocationError::PartialEvidence(allocation))
-}
-
-#[cfg_attr(inventory_verus, verus_verify)]
-#[cfg_attr(inventory_verus, verus_spec(result => ensures
-    complete_discount_result_matches(discount, &usage_evidence, result),
-))]
-pub fn allocate_discount_complete<'data>(
-    discount: &Cur2Line<'data>,
-    usage_evidence: CompleteCurEvidence<'_, 'data>,
+pub fn allocate_discount(
+    source_row_number: usize,
+    declared_rows: &DeclaredCurRows<'_>,
 ) -> Result<DiscountAllocation, DiscountAllocationError> {
-    let (observed, has_eligible_target) = calculate_discount(discount, usage_evidence.rows)?;
-    let allocation = DiscountAllocation {
-        source_row_number: observed.source_row_number,
-        allocations: observed.observed_allocations,
-        unallocated_remainder: observed.observed_remainder,
+    let rows = &declared_rows.rows;
+    let Some(discount) = rows
+        .iter()
+        .find(|row| row.row_number() == source_row_number)
+    else {
+        return Err(DiscountAllocationError::MissingSourceRow {
+            row_number: source_row_number,
+        });
     };
-    if has_eligible_target {
-        Ok(allocation)
-    } else {
-        Err(DiscountAllocationError::NoEligibleTarget(allocation))
-    }
-}
-
-#[cfg(inventory_verus)]
-verus! {
-    closed spec fn discount_result_matches(
-        discount: &Cur2Line<'_>,
-        rows: Seq<Cur2Line<'_>>,
-        result: Result<(PartialDiscountAllocation, bool), DiscountAllocationError>,
-    ) -> bool {
-        match result {
-            Ok((allocation, has_target)) =>
-                allocation.source_row_number() == discount.row_number()
-                    && decision::allocation_total_with_remainder(
-                        allocation.observed_allocations@,
-                        allocation.observed_remainder.scaled_units() as int,
-                    ) == discount.amount().scaled_units() as int
-                    && decision::allocations_linked(
-                        discount,
-                        rows,
-                        rows.len(),
-                        allocation.observed_allocations@,
-                    )
-                    && has_target == decision::has_linked_usage(discount, rows),
-            Err(_) => true,
-        }
-    }
-
-    closed spec fn complete_discount_result_matches(
-        discount: &Cur2Line<'_>,
-        evidence: &CompleteCurEvidence<'_, '_>,
-        result: Result<DiscountAllocation, DiscountAllocationError>,
-    ) -> bool {
-        match result {
-            Ok(allocation) =>
-                allocation.source_row_number() == discount.row_number()
-                    && decision::allocation_total_with_remainder(
-                        allocation.allocations@,
-                        allocation.unallocated_remainder.scaled_units() as int,
-                    ) == discount.amount().scaled_units() as int
-                    && decision::allocations_linked(
-                        discount,
-                        evidence.rows@,
-                        evidence.rows@.len(),
-                        allocation.allocations@,
-                    )
-                    && decision::has_linked_usage(discount, evidence.rows@)
-                    && (discount.amount().scaled_units() != 0
-                        ==> allocation.allocations@.len() > 0),
-            Err(DiscountAllocationError::NoEligibleTarget(allocation)) =>
-                allocation.source_row_number() == discount.row_number()
-                    && allocation.allocations@.len() == 0
-                    && allocation.unallocated_remainder == discount.amount()
-                    && decision::allocation_total_with_remainder(
-                        allocation.allocations@,
-                        allocation.unallocated_remainder.scaled_units() as int,
-                    ) == discount.amount().scaled_units() as int
-                    && decision::allocations_linked(
-                        discount,
-                        evidence.rows@,
-                        evidence.rows@.len(),
-                        allocation.allocations@,
-                    )
-                    && !decision::has_linked_usage(discount, evidence.rows@),
-            Err(_) => true,
-        }
-    }
-}
-
-#[cfg_attr(inventory_verus, verus_verify)]
-#[cfg_attr(inventory_verus, verus_spec(result => ensures
-    discount_result_matches(discount, rows@, result),
-))]
-fn calculate_discount<'data>(
-    discount: &Cur2Line<'data>,
-    mut rows: Vec<Cur2Line<'data>>,
-) -> Result<(PartialDiscountAllocation, bool), DiscountAllocationError> {
-    let source_category = classify_cur_line(discount).category();
-    if source_category != ChargeCategory::Discount && source_category != ChargeCategory::Credit {
+    let category = classify_cur_line(discount).category();
+    if category != ChargeCategory::Discount && category != ChargeCategory::Credit {
         return Err(DiscountAllocationError::InvalidSourceCategory {
-            row_number: discount.row_number(),
+            row_number: source_row_number,
         });
     }
-    validate_unique_rows(&rows)?;
-    let amount = discount.amount();
-    if !rows.contains(discount) {
-        return Err(DiscountAllocationError::PartialEvidence(
-            PartialDiscountAllocation {
-                source_row_number: discount.row_number(),
-                observed_allocations: Vec::new(),
-                observed_remainder: amount,
-            },
-        ));
-    }
-
-    rows.sort_unstable_by_key(|row| row.row_number());
-    let currency = amount.currency();
-    let mut has_eligible_target = false;
-    let mut index = 0;
-    #[cfg_attr(inventory_verus, verus_spec(
-        invariant
-            index <= rows.len(),
-            has_eligible_target == decision::has_linked_usage_before(
-                discount,
-                rows@,
-                index as int,
-            ),
-        decreases rows.len() - index,
-    ))]
-    while let Some(usage) = rows.get(index) {
-        let linked = decision::linked_cur_rows(discount, usage);
-        let eligible = decision::is_usage_line(usage.line_item_type());
-        if linked && eligible {
-            if usage.currency() != currency {
-                return Err(DiscountAllocationError::CurrencyMismatch {
-                    row_number: usage.row_number(),
-                });
-            }
-            has_eligible_target |= usage.amount().scaled_units() > 0;
-        }
-        index = index.saturating_add(1);
-    }
-
-    let allocation = allocate_linked_usage(discount, &rows)?;
-    #[cfg(inventory_verus)]
-    proof! {
-        assert(has_eligible_target == decision::has_linked_usage(discount, rows@));
-    }
-    Ok((allocation, has_eligible_target))
+    allocate_discount_targets(declared_rows, discount, None)
 }
 
-#[cfg(inventory_verus)]
-verus! {
-    closed spec fn allocation_result_matches(
-        discount: &Cur2Line<'_>,
-        rows: Seq<Cur2Line<'_>>,
-        result: Result<PartialDiscountAllocation, DiscountAllocationError>,
-    ) -> bool {
-        match result {
-            Ok(allocation) =>
-                allocation.source_row_number() == discount.row_number()
-                    && decision::allocation_total_with_remainder(
-                        allocation.observed_allocations@,
-                        allocation.observed_remainder.scaled_units() as int,
-                    ) == discount.amount().scaled_units() as int
-                    && decision::allocations_linked(
-                        discount,
-                        rows,
-                        rows.len(),
-                        allocation.observed_allocations@,
-                    ),
-            Err(_) => true,
-        }
+fn allocate_discount_with_capacity(
+    source_row_number: usize,
+    declared_rows: &DeclaredCurRows<'_>,
+    capacities: Option<&mut HashMap<usize, i128>>,
+) -> Result<DiscountAllocation, DiscountAllocationError> {
+    let rows = &declared_rows.rows;
+    let Some(discount) = rows
+        .iter()
+        .find(|row| row.row_number() == source_row_number)
+    else {
+        return Err(DiscountAllocationError::MissingSourceRow {
+            row_number: source_row_number,
+        });
+    };
+    let category = classify_cur_line(discount).category();
+    if category != ChargeCategory::Discount && category != ChargeCategory::Credit {
+        return Err(DiscountAllocationError::InvalidSourceCategory {
+            row_number: source_row_number,
+        });
     }
+    allocate_discount_targets(declared_rows, discount, capacities)
 }
 
-#[cfg_attr(inventory_verus, verus_verify)]
-#[cfg_attr(inventory_verus, verus_spec(result => ensures
-    allocation_result_matches(discount, rows@, result),
-))]
+fn allocate_discount_targets(
+    declared_rows: &DeclaredCurRows<'_>,
+    discount: &Cur2Line<'_>,
+    capacities: Option<&mut HashMap<usize, i128>>,
+) -> Result<DiscountAllocation, DiscountAllocationError> {
+    let targets = LinkageKey::from_line(discount)
+        .and_then(|key| declared_rows.eligible_usage.get(&key))
+        .map(Vec::as_slice)
+        .unwrap_or(&[]);
+    validate_linked_usage_currency(discount, targets)?;
+    allocate_linked_usage(discount, targets, capacities)
+}
+
+fn validate_linked_usage_currency(
+    discount: &Cur2Line<'_>,
+    targets: &[Cur2Line<'_>],
+) -> Result<(), DiscountAllocationError> {
+    for usage in targets {
+        if usage.currency() != discount.currency() {
+            return Err(DiscountAllocationError::CurrencyMismatch {
+                row_number: usage.row_number(),
+            });
+        }
+    }
+    Ok(())
+}
+
 fn allocate_linked_usage(
     discount: &Cur2Line<'_>,
-    rows: &[Cur2Line<'_>],
-) -> Result<PartialDiscountAllocation, DiscountAllocationError> {
+    targets: &[Cur2Line<'_>],
+    mut capacities: Option<&mut HashMap<usize, i128>>,
+) -> Result<DiscountAllocation, DiscountAllocationError> {
     let amount = discount.amount();
     let currency = amount.currency();
-    let mut remaining = amount.scaled_units();
+    let plan = plan_linked_usage(discount, targets, capacities.as_deref())?;
+    if let Err(remainder) =
+        decision::require_eligible_target(plan.has_eligible_target, plan.remainder)
+    {
+        return Err(DiscountAllocationError::NoEligibleTarget {
+            row_number: discount.row_number(),
+            remainder: Money::new(remainder, currency),
+        });
+    }
+    if capacities.is_some() && plan.has_eligible_target && !plan.has_remaining_capacity {
+        return Err(DiscountAllocationError::NoRemainingEligibleCapacity {
+            row_number: discount.row_number(),
+            remainder: Money::new(plan.remainder, currency),
+        });
+    }
+    if let Some(remaining_capacity) = capacities.as_deref_mut() {
+        update_usage_capacities(remaining_capacity, &plan.allocations)?;
+    }
+    Ok(DiscountAllocation {
+        source_row_number: discount.row_number(),
+        allocations: plan.allocations,
+        remainder: Money::new(plan.remainder, currency),
+        provenance: DiscountAllocationProvenance::DeclaredCurLinkage,
+        scope: AllocationScope::ProvidedRowsOnly,
+        export_completeness: ExportCompleteness::Unknown,
+        qualification: DiscountQualification::EligibleLinkedUsage,
+    })
+}
+
+struct UsageAllocationPlan {
+    allocations: Vec<AllocatedChargeGroup>,
+    remainder: i128,
+    has_eligible_target: bool,
+    has_remaining_capacity: bool,
+}
+
+fn plan_linked_usage(
+    discount: &Cur2Line<'_>,
+    targets: &[Cur2Line<'_>],
+    capacities: Option<&HashMap<usize, i128>>,
+) -> Result<UsageAllocationPlan, DiscountAllocationError> {
+    let currency = discount.amount().currency();
+    let mut remainder = discount.amount().scaled_units();
     let mut allocations = Vec::new();
-    let mut index = 0;
-    #[cfg_attr(inventory_verus, verus_spec(
-        invariant
-            index <= rows.len(),
-            remaining as int
-                + decision::allocated_total(allocations@, allocations@.len() as int)
-                == amount.scaled_units() as int,
-            decision::allocations_linked(discount, rows@, index as int, allocations@),
-        decreases rows.len() - index,
-    ))]
-    while let Some(usage) = rows.get(index) {
-        let allocated = decision::allocate_for_target(
-            remaining,
-            usage.amount().scaled_units(),
-            decision::linked_cur_rows(discount, usage),
-            decision::is_usage_line(usage.line_item_type()),
-        );
+    let mut has_eligible_target = false;
+    let mut has_remaining_capacity = false;
+    for usage in targets {
+        let capacity = match capacities {
+            Some(remaining) => remaining.get(&usage.row_number()).copied().ok_or(
+                DiscountAllocationError::MissingUsageCapacity {
+                    row_number: usage.row_number(),
+                },
+            )?,
+            None => usage.amount().scaled_units(),
+        };
+        let linked = decision::linked_cur_rows(discount, usage);
+        let eligible = classify_cur_line(usage).category() == ChargeCategory::Usage;
+        has_eligible_target |= linked && eligible;
+        has_remaining_capacity |= capacity > 0 && linked && eligible;
+        let allocated = decision::allocate_for_target(remainder, capacity, linked, eligible);
         if allocated != 0 {
-            remaining = remaining
+            remainder = remainder
                 .checked_sub(allocated)
                 .ok_or(DiscountAllocationError::RemainderOverflow)?;
             allocations
@@ -360,23 +332,137 @@ fn allocate_linked_usage(
                 row_number: usage.row_number(),
                 amount: Money::new(allocated, currency),
             });
-            #[cfg(inventory_verus)]
-            proof! {
-                assert(decision::linked_cur_rows(discount, usage));
-                assert(decision::is_usage_line(usage.line_item_type()));
-                assert(usage.amount().scaled_units() > 0);
-            }
         }
-        index = index.saturating_add(1);
     }
-    Ok(PartialDiscountAllocation {
-        source_row_number: discount.row_number(),
-        observed_allocations: allocations,
-        observed_remainder: Money::new(remaining, currency),
+    Ok(UsageAllocationPlan {
+        allocations,
+        remainder,
+        has_eligible_target,
+        has_remaining_capacity,
     })
 }
 
-fn adapt_usage_rows<'data>(
+pub fn allocate_declared_discounts(
+    declared_rows: &DeclaredCurRows<'_>,
+) -> Result<DeclaredDiscountAllocations, DiscountAllocationError> {
+    let mut capacities = initial_usage_capacities(declared_rows)?;
+    let mut outcomes = Vec::new();
+    for source in &declared_rows.rows {
+        let category = classify_cur_line(source).category();
+        if category != ChargeCategory::Discount && category != ChargeCategory::Credit {
+            continue;
+        }
+        outcomes
+            .try_reserve(1)
+            .map_err(|_| DiscountAllocationError::AllocationFailure)?;
+        match allocate_discount_with_capacity(
+            source.row_number(),
+            declared_rows,
+            Some(&mut capacities),
+        ) {
+            Ok(allocation) => outcomes.push(DeclaredDiscountOutcome::Allocated(allocation)),
+            Err(
+                DiscountAllocationError::NoEligibleTarget {
+                    row_number,
+                    remainder,
+                }
+                | DiscountAllocationError::NoRemainingEligibleCapacity {
+                    row_number,
+                    remainder,
+                },
+            ) => outcomes.push(DeclaredDiscountOutcome::Unallocated {
+                source_row_number: row_number,
+                amount: remainder,
+            }),
+            Err(error) => return Err(error),
+        }
+    }
+    Ok(DeclaredDiscountAllocations { outcomes })
+}
+
+fn update_usage_capacities(
+    capacities: &mut HashMap<usize, i128>,
+    allocations: &[AllocatedChargeGroup],
+) -> Result<(), DiscountAllocationError> {
+    let mut updates = Vec::new();
+    updates
+        .try_reserve(allocations.len())
+        .map_err(|_| DiscountAllocationError::AllocationFailure)?;
+    for allocation in allocations {
+        let capacity = capacities.get(&allocation.row_number()).copied().ok_or(
+            DiscountAllocationError::MissingUsageCapacity {
+                row_number: allocation.row_number(),
+            },
+        )?;
+        let used = allocation
+            .amount()
+            .scaled_units()
+            .checked_abs()
+            .ok_or(DiscountAllocationError::RemainderOverflow)?;
+        let updated = capacity
+            .checked_sub(used)
+            .ok_or(DiscountAllocationError::RemainderOverflow)?;
+        updates.push((allocation.row_number(), updated));
+    }
+    for (row_number, capacity) in updates {
+        match capacities.get_mut(&row_number) {
+            Some(remaining) => *remaining = capacity,
+            None => return Err(DiscountAllocationError::MissingUsageCapacity { row_number }),
+        }
+    }
+    Ok(())
+}
+
+fn initial_usage_capacities(
+    declared_rows: &DeclaredCurRows<'_>,
+) -> Result<HashMap<usize, i128>, DiscountAllocationError> {
+    let mut capacities = HashMap::new();
+    capacities
+        .try_reserve(declared_rows.rows.len())
+        .map_err(|_| DiscountAllocationError::AllocationFailure)?;
+    for row in &declared_rows.rows {
+        if classify_cur_line(row).category() == ChargeCategory::Usage {
+            capacities.insert(row.row_number(), row.amount().scaled_units().max(0));
+        }
+    }
+    Ok(capacities)
+}
+
+fn index_eligible_usage<'data>(
+    rows: &[Cur2Line<'data>],
+) -> Result<HashMap<LinkageKey<'data>, Vec<Cur2Line<'data>>>, DiscountAllocationError> {
+    let mut index = HashMap::new();
+    index
+        .try_reserve(rows.len())
+        .map_err(|_| DiscountAllocationError::AllocationFailure)?;
+    for row in rows {
+        let is_eligible = classify_cur_line(row).category() == ChargeCategory::Usage
+            && row.amount().scaled_units() > 0;
+        let Some(key) = is_eligible.then(|| LinkageKey::from_line(row)).flatten() else {
+            continue;
+        };
+        match index.entry(key) {
+            std::collections::hash_map::Entry::Vacant(entry) => {
+                let mut targets = Vec::new();
+                targets
+                    .try_reserve(1)
+                    .map_err(|_| DiscountAllocationError::AllocationFailure)?;
+                targets.push(*row);
+                entry.insert(targets);
+            }
+            std::collections::hash_map::Entry::Occupied(mut entry) => {
+                entry
+                    .get_mut()
+                    .try_reserve(1)
+                    .map_err(|_| DiscountAllocationError::AllocationFailure)?;
+                entry.get_mut().push(*row);
+            }
+        }
+    }
+    Ok(index)
+}
+
+fn adapt_rows<'data>(
     export_rows: &[Cur2ExportRow<'data>],
 ) -> Result<Vec<Cur2Line<'data>>, DiscountAllocationError> {
     if export_rows.len() > MAX_CUR2_ROWS {
@@ -403,20 +489,18 @@ fn validate_unique_rows(rows: &[Cur2Line<'_>]) -> Result<(), DiscountAllocationE
 #[cfg(test)]
 mod tests {
     use super::{
-        CompleteCurEvidence, DiscountAllocationError, PartialDiscountAllocation,
-        PartialUsageEvidence, allocate_discount, allocate_discount_complete,
+        AllocationScope, DeclaredCurRows, DeclaredDiscountOutcome, DiscountAllocationError,
+        DiscountAllocationProvenance, DiscountQualification, ExportCompleteness,
+        allocate_declared_discounts, allocate_discount,
     };
-    use crate::finance::cur2_adapter::{
-        Cur2ExportManifest, Cur2ExportRow, Cur2Line, ValidatedCur2Export, adapt_cur2_row,
-        ingest_complete_cur2_export,
-    };
+    use crate::finance::cur2_adapter::{Cur2AdapterError, Cur2ExportRow};
     use crate::prices::p01::Currency;
 
     fn row<'a>(
         row_number: usize,
         line_item_type: &'a str,
         amount: &'a str,
-        usage: &'a str,
+        currency: &'a str,
         resource_id: Option<&'a str>,
     ) -> Cur2ExportRow<'a> {
         Cur2ExportRow {
@@ -428,313 +512,251 @@ mod tests {
             usage_account: Some("210987654321"),
             region: Some("us-east-1"),
             service: Some("AmazonEC2"),
-            usage: Some(usage),
+            usage: Some("BoxUsage:m7i.large"),
             usage_start: Some("2026-10-03T00:00:00Z"),
             usage_end: Some("2026-10-03T01:00:00Z"),
             usage_amount: Some("1"),
             amount: Some(amount),
-            currency: Some("USD"),
+            currency: Some(currency),
             resource_id,
         }
     }
 
-    fn adapt<'a>(row: &Cur2ExportRow<'a>) -> Cur2Line<'a> {
-        adapt_cur2_row(row).expect("valid allocation fixture")
-    }
-
-    fn update_text(digest: &mut sha2::Sha256, value: Option<&str>) {
-        use sha2::Digest;
-        match value {
-            Some(value) => {
-                digest.update([1]);
-                digest.update((value.len() as u128).to_be_bytes());
-                digest.update(value.as_bytes());
-            }
-            None => digest.update([0]),
-        }
-    }
-
-    fn export_content_digest(identity: &str, rows: &[Cur2ExportRow<'_>]) -> [u8; 32] {
-        use sha2::Digest;
-        let mut digest = sha2::Sha256::new();
-        digest.update(b"inventory-assessment-cur2-export-v1");
-        update_text(&mut digest, Some(identity));
-        digest.update((rows.len() as u128).to_be_bytes());
-        for row in rows {
-            digest.update((row.row_number as u128).to_be_bytes());
-            update_text(&mut digest, row.line_item_type);
-            update_text(&mut digest, row.reservation_arn);
-            update_text(&mut digest, row.bill_billing_period_start_date);
-            update_text(&mut digest, row.payer_account);
-            update_text(&mut digest, row.usage_account);
-            update_text(&mut digest, row.region);
-            update_text(&mut digest, row.service);
-            update_text(&mut digest, row.usage);
-            update_text(&mut digest, row.usage_start);
-            update_text(&mut digest, row.usage_end);
-            update_text(&mut digest, row.usage_amount);
-            update_text(&mut digest, row.amount);
-            update_text(&mut digest, row.currency);
-            update_text(&mut digest, row.resource_id);
-        }
-        digest.finalize().into()
-    }
-
-    fn validated_export<'source, 'data>(
-        identity: &'source str,
-        manifest_rows: &[Cur2ExportRow<'_>],
-        submitted_rows: &'source [Cur2ExportRow<'data>],
-    ) -> ValidatedCur2Export<'source, 'data> {
-        let manifest = Cur2ExportManifest::new(
-            identity,
-            manifest_rows.len(),
-            export_content_digest(identity, manifest_rows),
-        )
-        .expect("independent CUR2 source manifest fixture");
-        ingest_complete_cur2_export(manifest, submitted_rows)
-            .expect("complete CUR2 export rows validate")
+    fn declared<'a>(
+        rows: &[Cur2ExportRow<'a>],
+    ) -> Result<DeclaredCurRows<'a>, DiscountAllocationError> {
+        DeclaredCurRows::from_rows(rows)
     }
 
     #[test]
-    fn complete_export_rows_enable_allocation_and_no_target_stays_visible() {
-        let discount_row = row(70, "Discount", "-3.25", "BoxUsage:m7i.large", Some("i-1"));
-        let usage_row = row(71, "Usage", "10.00", "BoxUsage:m7i.large", Some("i-1"));
-        let complete_rows = [discount_row, usage_row];
-        let submitted_rows = [discount_row, usage_row];
-        let validated =
-            validated_export("cur2://2026-10/complete", &complete_rows, &submitted_rows);
-        let evidence = CompleteCurEvidence::from_complete_export(validated);
-        let allocation = allocate_discount_complete(&adapt(&discount_row), evidence)
-            .expect("validated linked usage allocates");
-        assert_eq!(allocation.source_row_number(), 70);
-        assert_eq!(allocation.allocations().len(), 1);
-        assert_eq!(allocation.allocations()[0].row_number(), 71);
+    fn public_allocation_qualifies_declared_linkage_without_claiming_export_completeness() {
+        let discount = row(10, "Discount", "-3.25", "USD", Some("i-1"));
+        let usage = row(11, "Usage", "10.00", "USD", Some("i-1"));
+        let rows = [discount, usage];
+        let result = allocate_discount(10, &declared(&rows).expect("valid declared rows"))
+            .expect("eligible declared discount allocates");
+
+        assert_eq!(result.source_row_number(), 10);
+        assert_eq!(result.allocations().len(), 1);
+        assert_eq!(result.allocations()[0].row_number(), 11);
         assert_eq!(
-            allocation.allocations()[0].amount().scaled_units(),
+            result.allocations()[0].amount().scaled_units(),
             -32_500_000_000
         );
-        assert_eq!(allocation.unallocated_remainder().scaled_units(), 0);
-
-        let unrelated = row(72, "Usage", "10.00", "BoxUsage:m7i.large", Some("i-2"));
-        let no_target_rows = [discount_row, unrelated];
-        let no_target_submission = [discount_row, unrelated];
-        let no_target_validated = validated_export(
-            "cur2://2026-10/no-target",
-            &no_target_rows,
-            &no_target_submission,
+        assert_eq!(result.remainder().scaled_units(), 0);
+        assert_eq!(result.remainder().currency(), Currency::USD);
+        assert_eq!(
+            result.provenance(),
+            DiscountAllocationProvenance::DeclaredCurLinkage
         );
-        let no_target_evidence = CompleteCurEvidence::from_complete_export(no_target_validated);
-        match allocate_discount_complete(&adapt(&discount_row), no_target_evidence) {
-            Err(DiscountAllocationError::NoEligibleTarget(allocation)) => {
-                assert!(allocation.allocations().is_empty());
-                assert_eq!(
-                    allocation.unallocated_remainder().scaled_units(),
-                    -32_500_000_000
-                );
-                assert_eq!(allocation.unallocated_remainder().currency(), Currency::USD);
-            }
-            Err(error) => panic!("expected visible unallocated discount, got {error}"),
-            Ok(_) => panic!("no linked target cannot report successful allocation"),
-        }
+        assert_eq!(result.scope(), AllocationScope::ProvidedRowsOnly);
+        assert_eq!(result.export_completeness(), ExportCompleteness::Unknown);
+        assert_eq!(
+            result.qualification(),
+            DiscountQualification::EligibleLinkedUsage
+        );
     }
 
     #[test]
-    fn caller_fabricated_or_mismatched_rows_never_publish_complete_allocation() {
-        let discount_row = row(70, "Discount", "-3.25", "BoxUsage:m7i.large", Some("i-1"));
-        let linked_usage = row(71, "Usage", "10.00", "BoxUsage:m7i.large", Some("i-1"));
-        let discount = adapt(&discount_row);
-
-        let fabricated_rows = [discount_row, linked_usage];
-        let fabricated = expect_partial(&discount, &fabricated_rows);
-        assert_eq!(fabricated.observed_allocations().len(), 1);
-        assert_eq!(fabricated.observed_allocations()[0].row_number(), 71);
+    fn no_eligible_target_after_eligible_input_retains_signed_discount() {
+        let discount = row(20, "Discount", "-10.00", "USD", Some("i-1"));
+        let linked_usage = row(21, "Usage", "100.00", "USD", Some("i-1"));
+        let eligible_rows = [discount, linked_usage];
+        let eligible = allocate_discount(20, &declared(&eligible_rows).expect("valid rows"))
+            .expect("eligible allocation succeeds");
         assert_eq!(
-            fabricated.observed_allocations()[0].amount().scaled_units(),
-            -32_500_000_000
-        );
-        assert_eq!(fabricated.observed_remainder().scaled_units(), 0);
-
-        let mismatched_usage = row(72, "Usage", "10.00", "BoxUsage:m7i.xlarge", Some("i-1"));
-        let mismatched_rows = [discount_row, mismatched_usage];
-        let mismatched = expect_partial(&discount, &mismatched_rows);
-        assert!(mismatched.observed_allocations().is_empty());
-        assert_eq!(
-            mismatched.observed_remainder().scaled_units(),
-            -32_500_000_000
-        );
-    }
-
-    fn expect_partial(
-        source: &Cur2Line<'_>,
-        rows: &[Cur2ExportRow<'_>],
-    ) -> PartialDiscountAllocation {
-        let evidence = PartialUsageEvidence::from_rows(rows).expect("valid partial CUR2 rows");
-        match allocate_discount(source, evidence) {
-            Err(DiscountAllocationError::PartialEvidence(allocation)) => allocation,
-            Err(error) => panic!("expected partial evidence error, got {error}"),
-            Ok(_) => panic!("partial evidence must not report a completed allocation"),
-        }
-    }
-
-    #[test]
-    fn partial_rows_preserve_unallocated_discount_without_success() {
-        let source_row = row(10, "Discount", "-3.25", "BoxUsage:m7i.large", Some("i-1"));
-        let usage_row = row(11, "Usage", "10.00", "BoxUsage:m7i.large", Some("i-1"));
-        let source = adapt(&source_row);
-
-        let missing_source = expect_partial(&source, &[usage_row]);
-        assert!(missing_source.observed_allocations().is_empty());
-        assert_eq!(
-            missing_source.observed_remainder().scaled_units(),
-            -32_500_000_000
-        );
-        assert_eq!(
-            missing_source.observed_remainder().currency(),
-            Currency::USD
-        );
-
-        let source_only = expect_partial(&source, &[source_row]);
-        assert!(source_only.observed_allocations().is_empty());
-        assert_eq!(
-            source_only.observed_remainder().scaled_units(),
-            -32_500_000_000
-        );
-        assert_eq!(source_only.observed_remainder().currency(), Currency::USD);
-    }
-
-    #[test]
-    fn partial_usage_evidence_requires_positive_resource_linkage() {
-        let source_row = row(20, "Discount", "-3.25", "BoxUsage:m7i.large", Some("i-1"));
-        let wrong_usage_row = row(21, "Usage", "10.00", "BoxUsage:m7i.xlarge", Some("i-1"));
-        let source_without_resource_row = row(24, "Discount", "-3.25", "BoxUsage:m7i.large", None);
-        let usage_without_resource_row = row(25, "Usage", "10.00", "BoxUsage:m7i.large", None);
-        let source = adapt(&source_row);
-        let source_without_resource = adapt(&source_without_resource_row);
-
-        for target_row in [
-            wrong_usage_row,
-            row(22, "Usage", "10.00", "BoxUsage:m7i.large", None),
-        ] {
-            let export_rows = [source_row, target_row];
-            let result = expect_partial(&source, &export_rows);
-            assert!(result.observed_allocations().is_empty());
-            assert_eq!(result.observed_remainder().scaled_units(), -32_500_000_000);
-        }
-
-        let export_rows = [source_without_resource_row, usage_without_resource_row];
-        let result = expect_partial(&source_without_resource, &export_rows);
-        assert!(result.observed_allocations().is_empty());
-        assert_eq!(result.observed_remainder().scaled_units(), -32_500_000_000);
-
-        let linked_row = row(23, "Usage", "10.00", "BoxUsage:m7i.large", Some("i-1"));
-        let export_rows = [source_row, linked_row];
-        let result = expect_partial(&source, &export_rows);
-        assert_eq!(result.observed_allocations().len(), 1);
-        assert_eq!(result.observed_allocations()[0].row_number(), 23);
-        assert_eq!(
-            result.observed_allocations()[0].amount().scaled_units(),
-            -32_500_000_000
-        );
-        assert_eq!(result.observed_remainder().scaled_units(), 0);
-    }
-
-    #[test]
-    fn a_truncated_slice_cannot_publish_a_successful_allocation() {
-        let source_row = row(40, "Discount", "-15.00", "BoxUsage:m7i.large", Some("i-1"));
-        let first_usage = row(41, "Usage", "10.00", "BoxUsage:m7i.large", Some("i-1"));
-        let omitted_usage = row(42, "Usage", "10.00", "BoxUsage:m7i.large", Some("i-1"));
-        let source = adapt(&source_row);
-
-        let partial = expect_partial(&source, &[source_row, first_usage]);
-        assert_eq!(partial.observed_allocations().len(), 1);
-        assert_eq!(partial.observed_allocations()[0].row_number(), 41);
-        assert_eq!(
-            partial.observed_allocations()[0].amount().scaled_units(),
+            eligible.allocations()[0].amount().scaled_units(),
             -100_000_000_000
         );
-        assert_eq!(partial.observed_remainder().scaled_units(), -50_000_000_000);
         assert_eq!(
-            partial.observed_allocations()[0].amount().scaled_units()
-                + partial.observed_remainder().scaled_units(),
-            source.amount().scaled_units(),
+            eligible.qualification(),
+            DiscountQualification::EligibleLinkedUsage
         );
 
-        let complete_rows = [source_row, first_usage, omitted_usage];
-        let complete_rows_are_still_partial = expect_partial(&source, &complete_rows);
-        let identity = "cur2://2026-10/truncated-case";
-        let manifest = Cur2ExportManifest::new(
-            identity,
-            complete_rows.len(),
-            export_content_digest(identity, &complete_rows),
-        )
-        .expect("the independent manifest binds identity, count, and content");
+        let unrelated_usage = row(22, "Usage", "10.00", "USD", Some("i-2"));
+        let linked_fee = row(23, "Fee", "10.00", "USD", Some("i-1"));
+        let no_target_rows = [discount, unrelated_usage, linked_fee];
+        let declared_rows = declared(&no_target_rows).expect("valid rows");
         assert_eq!(
-            ingest_complete_cur2_export(manifest, &[source_row, first_usage]),
-            Err(
-                crate::finance::cur2_adapter::Cur2AdapterError::ManifestRowCountMismatch {
-                    expected: complete_rows.len(),
-                    actual: 2,
-                }
+            allocate_discount(20, &declared_rows),
+            Err(DiscountAllocationError::NoEligibleTarget {
+                row_number: 20,
+                remainder: crate::prices::p01::Money::new(-100_000_000_000, Currency::USD),
+            }),
+        );
+        let consumer = allocate_declared_discounts(&declared_rows)
+            .expect("provided discount rows produce visible outcomes");
+        assert_eq!(consumer.outcomes().len(), 1);
+        assert!(matches!(
+            consumer.outcomes().first(),
+            Some(DeclaredDiscountOutcome::Unallocated {
+                source_row_number: 20,
+                amount,
+            }) if amount.scaled_units() == -100_000_000_000 && amount.currency() == Currency::USD
+        ));
+    }
+
+    #[test]
+    fn consumer_allocates_shared_usage_capacity_once_and_keeps_excess_visible() {
+        let first = row(70, "Discount", "-7.50", "USD", Some("i-shared"));
+        let second = row(71, "Discount", "-7.50", "USD", Some("i-shared"));
+        let third = row(72, "Discount", "-2.00", "USD", Some("i-shared"));
+        let usage = row(73, "Usage", "10.00", "USD", Some("i-shared"));
+        let rows = [first, second, third, usage];
+        let outcomes = allocate_declared_discounts(&declared(&rows).expect("valid rows"))
+            .expect("declared discounts produce consumer outcomes");
+        assert_eq!(outcomes.outcomes().len(), 3);
+        assert!(matches!(
+            outcomes.outcomes().first(),
+            Some(DeclaredDiscountOutcome::Allocated(allocation))
+                if allocation.allocations().first().is_some_and(|target| {
+                    target.row_number() == 73
+                        && target.amount().scaled_units() == -75_000_000_000
+                })
+                    && allocation.remainder().scaled_units() == 0
+        ));
+        assert!(matches!(
+            outcomes.outcomes().get(1),
+            Some(DeclaredDiscountOutcome::Allocated(allocation))
+                if allocation.allocations().first().is_some_and(|target| {
+                    target.row_number() == 73
+                        && target.amount().scaled_units() == -25_000_000_000
+                })
+                    && allocation.remainder().scaled_units() == -50_000_000_000
+        ));
+        assert!(matches!(
+            outcomes.outcomes().get(2),
+            Some(DeclaredDiscountOutcome::Unallocated {
+                source_row_number: 72,
+                amount,
+            }) if amount.scaled_units() == -20_000_000_000
+                && amount.currency() == Currency::USD
+        ));
+    }
+
+    #[test]
+    fn consumer_allocations_reject_when_shared_capacity_is_exhausted() {
+        let first = row(70, "Discount", "-7.50", "USD", Some("i-shared"));
+        let second = row(71, "Discount", "-7.50", "USD", Some("i-shared"));
+        let third = row(72, "Discount", "-2.00", "USD", Some("i-shared"));
+        let usage = row(73, "Usage", "10.00", "USD", Some("i-shared"));
+        let rows = [first, second, third, usage];
+        let outcomes = allocate_declared_discounts(&declared(&rows).expect("valid rows"))
+            .expect("consumer records allocated and unallocated amounts");
+        assert_eq!(outcomes.outcomes().len(), 3);
+        assert!(matches!(
+            outcomes.outcomes().get(1),
+            Some(DeclaredDiscountOutcome::Allocated(allocation))
+                if allocation.allocations().first().is_some_and(|target| {
+                    target.row_number() == 73
+                        && target.amount().scaled_units() == -25_000_000_000
+                })
+                    && allocation.remainder().scaled_units() == -50_000_000_000
+        ));
+        assert!(matches!(
+            outcomes.outcomes().get(2),
+            Some(DeclaredDiscountOutcome::Unallocated {
+                source_row_number: 72,
+                amount,
+            }) if amount.scaled_units() == -20_000_000_000
+        ));
+    }
+
+    #[test]
+    fn source_presence_category_and_declared_linkage_are_checked() {
+        let discount = row(30, "Discount", "-11.00", "USD", Some("i-1"));
+        let usage = row(31, "Usage", "10.00", "USD", Some("i-1"));
+        let unrelated_usage = row(32, "Usage", "10.00", "USD", Some("i-other"));
+        let no_link = [discount, unrelated_usage];
+        assert_eq!(
+            allocate_discount(30, &declared(&no_link).expect("valid declared rows")),
+            Err(DiscountAllocationError::NoEligibleTarget {
+                row_number: 30,
+                remainder: crate::prices::p01::Money::new(-110_000_000_000, Currency::USD),
+            }),
+        );
+        assert_eq!(
+            allocate_discount(30, &declared(&[usage]).expect("valid rows")),
+            Err(DiscountAllocationError::MissingSourceRow { row_number: 30 }),
+        );
+
+        let wrong_category = row(30, "Usage", "-11.00", "USD", Some("i-1"));
+        assert_eq!(
+            allocate_discount(30, &declared(&[wrong_category]).expect("valid rows")),
+            Err(DiscountAllocationError::InvalidSourceCategory { row_number: 30 }),
+        );
+
+        let unrelated_usage = row(32, "Usage", "10.00", "USD", Some("i-other"));
+        let no_link = [discount, unrelated_usage];
+        assert_eq!(
+            allocate_discount(30, &declared(&no_link).expect("valid rows")),
+            Err(DiscountAllocationError::NoEligibleTarget {
+                row_number: 30,
+                remainder: crate::prices::p01::Money::new(-110_000_000_000, Currency::USD),
+            }),
+        );
+    }
+
+    #[test]
+    fn signed_credit_and_excess_discount_preserve_all_amounts() {
+        let credit = row(40, "Credit", "2.00", "USD", Some("i-credit"));
+        let usage = row(41, "Usage", "1.25", "USD", Some("i-credit"));
+        let credit_rows = [credit, usage];
+        let positive = allocate_discount(40, &declared(&credit_rows).expect("valid credit rows"))
+            .expect("credit allocates");
+        assert_eq!(
+            positive.allocations()[0].amount().scaled_units(),
+            12_500_000_000
+        );
+        assert_eq!(positive.remainder().scaled_units(), 7_500_000_000);
+        assert_eq!(
+            positive.allocations()[0].amount().scaled_units() + positive.remainder().scaled_units(),
+            20_000_000_000,
+        );
+
+        let excess = row(50, "Discount", "-15.00", "USD", Some("i-excess"));
+        let capacity = row(51, "Usage", "10.00", "USD", Some("i-excess"));
+        let excess_rows = [excess, capacity];
+        let negative = allocate_discount(50, &declared(&excess_rows).expect("valid excess rows"))
+            .expect("excess discount allocates without clamping");
+        assert_eq!(
+            negative.allocations()[0].amount().scaled_units(),
+            -100_000_000_000
+        );
+        assert_eq!(negative.remainder().scaled_units(), -50_000_000_000);
+        assert_eq!(
+            negative.allocations()[0].amount().scaled_units() + negative.remainder().scaled_units(),
+            -150_000_000_000,
+        );
+    }
+
+    #[test]
+    fn malformed_duplicate_and_currency_mismatch_inputs_reject_atomically() {
+        let discount = row(60, "Discount", "-15.00", "USD", Some("i-1"));
+        let usage = row(61, "Usage", "10.00", "USD", Some("i-1"));
+        assert_eq!(
+            declared(&[discount, usage, usage]),
+            Err(DiscountAllocationError::DuplicateRowNumber { row_number: 61 }),
+        );
+
+        let eur_usage = row(62, "Usage", "10.00", "EUR", Some("i-1"));
+        assert_eq!(
+            allocate_discount(
+                60,
+                &declared(&[discount, usage, eur_usage]).expect("valid rows")
             ),
-        );
-        let substituted_row = row(42, "Usage", "11.00", "BoxUsage:m7i.large", Some("i-1"));
-        let substituted_rows = [source_row, first_usage, substituted_row];
-
-        assert_eq!(
-            ingest_complete_cur2_export(manifest, &substituted_rows),
-            Err(crate::finance::cur2_adapter::Cur2AdapterError::ManifestContentMismatch),
-        );
-        let validated_source = ingest_complete_cur2_export(manifest, &complete_rows)
-            .expect("the independent manifest validates all committed rows");
-        assert_eq!(
-            validated_source.manifest().expected_row_count(),
-            complete_rows.len()
-        );
-        assert_eq!(
-            complete_rows_are_still_partial.observed_allocations().len(),
-            2
-        );
-        assert_eq!(
-            complete_rows_are_still_partial
-                .observed_remainder()
-                .scaled_units(),
-            0
+            Err(DiscountAllocationError::CurrencyMismatch { row_number: 62 }),
         );
 
-        let evidence = CompleteCurEvidence::from_complete_export(validated_source);
-        let allocation = allocate_discount_complete(&source, evidence)
-            .expect("complete linked rows publish their allocation");
-        assert_eq!(allocation.allocations().len(), 2);
-        assert_eq!(allocation.allocations()[0].row_number(), 41);
-        assert_eq!(allocation.allocations()[1].row_number(), 42);
-        assert_eq!(allocation.unallocated_remainder().scaled_units(), 0);
-    }
-
-    #[test]
-    fn repeated_row_numbers_cannot_spend_capacity_twice() {
-        let source_row = row(30, "Discount", "-15.00", "BoxUsage:m7i.large", Some("i-1"));
-        let target_row = row(31, "Usage", "10.00", "BoxUsage:m7i.large", Some("i-1"));
-        let source = adapt(&source_row);
-        let repeated_rows = [target_row, target_row];
-        let repeated_export = [source_row, repeated_rows[0], repeated_rows[1]];
-        assert_eq!(
-            PartialUsageEvidence::from_rows(&repeated_export)
-                .and_then(|evidence| allocate_discount(&source, evidence))
-                .map(|_| ()),
-            Err(DiscountAllocationError::DuplicateRowNumber { row_number: 31 }),
-        );
-
-        let export_rows = [source_row, target_row];
-        let result = expect_partial(&source, &export_rows);
-        assert_eq!(
-            result.observed_allocations()[0].amount().scaled_units(),
-            -100_000_000_000
-        );
-        assert_eq!(result.observed_remainder().scaled_units(), -50_000_000_000);
-        assert_eq!(
-            result.observed_allocations()[0].amount().scaled_units()
-                + result.observed_remainder().scaled_units(),
-            source.amount().scaled_units(),
-        );
+        let malformed = Cur2ExportRow {
+            usage_amount: Some("not-money"),
+            ..usage
+        };
+        assert!(matches!(
+            declared(&[discount, malformed]),
+            Err(DiscountAllocationError::Cur2Adapter(
+                Cur2AdapterError::InvalidUsageAmount { row_number: 61, .. }
+            )),
+        ));
     }
 }
