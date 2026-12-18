@@ -459,6 +459,7 @@ pub(in crate::execution) mod tests {
     use inventory_engine::inventory::SchemaRegistry;
 
 
+    #[test]
     fn planned_regions_preserve_order_and_scope_routing() -> TestResult {
         let regions = [Region::parse("us-east-1")?, Region::parse("us-west-2")?];
         let home = RegionId::parse("us-east-1")?;
