@@ -15,6 +15,9 @@ use inventory_core::inventory::Region;
 use libfuzzer_sys::fuzz_target;
 use serde_json::{Value, json};
 
+#[path = "iac/terraform.rs"]
+mod terraform;
+
 const STACK_REGION: &str = "us-east-1";
 const FIRST_STACK_ID: &str = "arn:aws:cloudformation:us-east-1:111122223333:stack/worker/first";
 
@@ -184,6 +187,7 @@ fuzz_target!(|data: &[u8]| {
     if data.len() > 16_384 {
         return;
     }
+    terraform::check(data);
     if let Ok(text) = core::str::from_utf8(data) {
         provenance(text);
     }

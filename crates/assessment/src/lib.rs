@@ -22,6 +22,8 @@ pub mod iac {
     mod evidence_json;
     pub mod git_source;
     pub mod source_association;
+    pub mod terraform_coverage;
+    pub mod terraform_state;
 }
 pub mod ops {
     pub mod calendar;

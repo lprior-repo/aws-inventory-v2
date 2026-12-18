@@ -2166,6 +2166,7 @@ dependencies = [
 name = "inventory-assessment"
 version = "0.6.0"
 dependencies = [
+ "idna",
  "inventory-core",
  "inventory-engine",
  "inventory-fleet-core",
@@ -2173,6 +2174,8 @@ dependencies = [
  "inventory-read",
  "libc",
  "minicbor",
+ "num-bigint 0.5.1",
+ "num-integer",
  "proptest",
  "rustix",
  "serde",
@@ -2184,6 +2187,8 @@ dependencies = [
  "time",
  "tokio",
  "tokio-util",
+ "unicode-ident",
+ "unicode-properties 0.1.5",
 ]
 
 [[package]]
