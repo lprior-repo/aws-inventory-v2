@@ -119,6 +119,7 @@ pub fn snapshot_with_scope_coverage(
         rows,
         history,
         tags,
+        None,
         records_complete,
         completion,
         scope_outcome,
@@ -137,6 +138,7 @@ pub fn snapshot_with_catalog_digest(
         &[],
         &[],
         &[],
+        None,
         true,
         SweepCompletion::Complete,
         Some(ScopeOutcome::Complete),
@@ -171,6 +173,7 @@ pub fn snapshot_scoped_with_evidence(
         rows,
         history,
         tags,
+        None,
         true,
         SweepCompletion::Complete,
         Some(ScopeOutcome::Complete),
@@ -179,12 +182,44 @@ pub fn snapshot_scoped_with_evidence(
     )
 }
 
+pub fn snapshot_scoped_with_tag_histories(
+    catalog: &RuntimeCatalog<'_>,
+    as_of_ms: i64,
+    rows: &[InventoryRow<'_>],
+    scopes: &[(&str, &str)],
+    tag_histories: &[TagHistory<'_>],
+) -> Result<Vec<u8>, Box<dyn Error>> {
+    if rows.len() != scopes.len() {
+        return Err(io::Error::other("scoped fixture identities do not match rows").into());
+    }
+    let encoded_tags = tag_histories
+        .iter()
+        .map(TagHistory::to_bytes)
+        .collect::<Result<Vec<_>, _>>()?;
+    snapshot_with_scopes(
+        catalog,
+        as_of_ms,
+        rows,
+        &[],
+        &[],
+        Some(&encoded_tags),
+        true,
+        SweepCompletion::Complete,
+        Some(ScopeOutcome::Complete),
+        Some(scopes),
+        None,
+    )
+}
+
+
+
 fn snapshot_with_scopes(
     catalog: &RuntimeCatalog<'_>,
     as_of_ms: i64,
     rows: &[InventoryRow<'_>],
     history: &[HistorySpec<'_>],
     tags: &[TagSpec<'_>],
+    encoded_tags: Option<&[Vec<u8>]>,
     records_complete: bool,
     completion: SweepCompletion,
     scope_outcome: Option<ScopeOutcome>,
@@ -308,26 +343,33 @@ fn snapshot_with_scopes(
         .collect::<Vec<_>>();
     let mut tag_bytes = Vec::new();
     let mut tag_encoder = minicbor::Encoder::new(&mut tag_bytes);
-    tag_encoder.array(u64::try_from(tags.len())?)?;
-    for (item, (account, region)) in tags.iter().zip(tag_scopes) {
-        let key = ResourceKey {
-            account: AccountId::parse(account)?,
-            region: Region::parse(region)?,
-            kind: Kind::parse(item.kind)?,
-            id: ResourceId::parse(item.id)?,
-        };
-        let evidence = TagHistory::new(
-            key,
-            TagCoverage::Complete,
-            TagSource::Dedicated,
-            item.observed_at_ms,
-            Some(item.observed_at_ms),
-            vec![TagPair {
-                key: item.key,
-                value: item.value,
-            }],
-        )?;
-        tag_encoder.bytes(&evidence.to_bytes()?)?;
+    if let Some(encoded_tags) = encoded_tags {
+        tag_encoder.array(u64::try_from(encoded_tags.len())?)?;
+        for encoded in encoded_tags {
+            tag_encoder.bytes(encoded)?;
+        }
+    } else {
+        tag_encoder.array(u64::try_from(tags.len())?)?;
+        for (item, (account, region)) in tags.iter().zip(tag_scopes) {
+            let key = ResourceKey {
+                account: AccountId::parse(account)?,
+                region: Region::parse(region)?,
+                kind: Kind::parse(item.kind)?,
+                id: ResourceId::parse(item.id)?,
+            };
+            let evidence = TagHistory::new(
+                key,
+                TagCoverage::Complete,
+                TagSource::Dedicated,
+                item.observed_at_ms,
+                Some(item.observed_at_ms),
+                vec![TagPair {
+                    key: item.key,
+                    value: item.value,
+                }],
+            )?;
+            tag_encoder.bytes(&evidence.to_bytes()?)?;
+        }
     }
 
     let edges = ReferenceSection::new(Vec::new())?.encode_to_vec()?;
@@ -366,6 +408,7 @@ fn snapshot_with_scopes(
             .null()?;
     }
 
+    let tag_count = encoded_tags.map_or(tags.len(), <[Vec<u8>]>::len);
     let sections = vec![
         (SectionKind::Identity, 1, identity),
         (SectionKind::Sweep, sweep_coverage_count, sweep),
@@ -374,7 +417,7 @@ fn snapshot_with_scopes(
             u32::try_from(history.len())?,
             history_bytes,
         ),
-        (SectionKind::Tags, u32::try_from(tags.len())?, tag_bytes),
+        (SectionKind::Tags, u32::try_from(tag_count)?, tag_bytes),
         (SectionKind::Edges, 0, edges),
         (SectionKind::Authority, 0, authority),
         (SectionKind::Records, u32::try_from(rows.len())?, records),
