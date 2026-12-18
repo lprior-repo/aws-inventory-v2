@@ -274,6 +274,7 @@ impl RateGroups {
 pub struct SkuOffer {
     sku: String,
     scope: scope::ProductScope,
+    product_family: Option<String>,
     dimensions: Vec<Attribute>,
     rates: Vec<IndexedRate>,
     rate_groups: RateGroups,
@@ -282,6 +283,7 @@ pub struct SkuOffer {
 impl PartialEq for SkuOffer {
     fn eq(&self, other: &Self) -> bool {
         if self.sku != other.sku
+            || self.product_family != other.product_family
             || self.dimensions != other.dimensions
             || self.rates.len() != other.rates.len()
         {
@@ -303,6 +305,10 @@ impl Eq for SkuOffer {}
 impl SkuOffer {
     pub fn sku(&self) -> &str {
         &self.sku
+    }
+
+    pub fn product_family(&self) -> Option<&str> {
+        self.product_family.as_deref()
     }
 
     pub fn dimensions(&self) -> &[(String, String)] {
@@ -537,11 +543,23 @@ fn parse_products(
         }
         let attributes = object_field(product, "attributes")?;
         if let Some(scoped) = scope::product_attributes(attributes, partition, region, budget)? {
+            let product_family = match product.get("productFamily") {
+                Some(family) => {
+                    let family = string(family)?;
+                    validate_text(family, MAX_TEXT_BYTES)?;
+                    Some(family)
+                }
+                None => None,
+            };
             charge(&mut budget.text_bytes, sku.len(), MAX_INDEXED_TEXT_BYTES)?;
+            if let Some(family) = product_family {
+                charge(&mut budget.text_bytes, family.len(), MAX_INDEXED_TEXT_BYTES)?;
+            }
             reserve(&mut products, 1)?;
             products.push(SkuOffer {
                 sku: copy_text(sku)?,
                 scope: scoped.scope,
+                product_family: product_family.map(copy_text).transpose()?,
                 dimensions: scoped.dimensions,
                 rates: Vec::new(),
                 rate_groups: RateGroups::default(),

@@ -80,7 +80,8 @@ pub fn tier_bounds_valid(begin: i128, finite_end: bool, end: i128) -> bool {
 }
 
 #[cfg_attr(flux, flux::opts(check_overflow = "strict"))]
-#[cfg_attr(flux, flux::sig(fn(remaining: i128, begin: i128, finite_end: bool, end: i128) -> Option<i128>))]
+#[cfg_attr(flux, flux::sig(fn(remaining: i128, begin: i128, finite_end: bool, end: i128)
+    -> Option<i128>[remaining >= 0 && begin >= 0 && (!finite_end || end > begin)]))]
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures
     (result is Some) == (remaining >= 0
