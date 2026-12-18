@@ -1,4 +1,6 @@
-use super::{RdsExposureStatus, RdsExposureUnknownReason};
+use super::{MilestoneKind, RdsExposureStatus, RdsExposureUnknownReason, RdsMilestone};
+#[cfg(inventory_verus)]
+use super::{CalendarDate, RdsDeployment, RdsExposure};
 use inventory_core::inventory::ScopeOutcome;
 #[cfg(inventory_verus)]
 use vstd::prelude::*;
@@ -46,6 +48,104 @@ pub(super) fn supported_resource_kind(kind: &str) -> bool {
     kind == "AWS::RDS::DBInstance" || kind == "AWS::RDS::DBCluster"
 }
 
+#[derive(Clone, Copy, Default)]
+#[cfg_attr(inventory_verus, verus_verify)]
+pub(super) struct LifecycleMilestones<'calendar> {
+    pub(super) standard: Option<&'calendar RdsMilestone>,
+    pub(super) extended: Option<&'calendar RdsMilestone>,
+    pub(super) duplicate: bool,
+}
+
+impl<'calendar> LifecycleMilestones<'calendar> {
+    pub(super) fn record(&mut self, milestone: &'calendar RdsMilestone) {
+        match milestone.kind() {
+            MilestoneKind::StandardSupportEnd => {
+                if self.standard.is_some() {
+                    self.duplicate = true;
+                } else {
+                    self.standard = Some(milestone);
+                }
+            }
+            MilestoneKind::ExtendedSupportEnd => {
+                if self.extended.is_some() {
+                    self.duplicate = true;
+                } else {
+                    self.extended = Some(milestone);
+                }
+            }
+            MilestoneKind::Deprecation | MilestoneKind::Block => {}
+        }
+    }
+}
+
+#[derive(Clone, Copy)]
+#[cfg_attr(inventory_verus, verus_verify)]
+pub(super) struct LifecycleIndex<'calendar> {
+    pub(super) engine: &'calendar super::EngineId,
+    pub(super) version: &'calendar super::EngineVersion,
+    pub(super) milestones: LifecycleMilestones<'calendar>,
+}
+
+#[cfg(inventory_verus)]
+#[cfg_attr(inventory_verus, verus_verify)]
+#[cfg_attr(inventory_verus, verus_spec(result => ensures
+    result == (
+        same_engine_version(
+            deployment.engine.as_str(),
+            deployment.version.as_str(),
+            milestone.engine().as_str(),
+            milestone.version().as_str(),
+        )
+        && super::milestone_in_horizon(as_of, horizon_end, milestone.date())
+        && (milestone.kind() == MilestoneKind::StandardSupportEnd
+            || milestone.kind() == MilestoneKind::ExtendedSupportEnd)
+    ),
+))]
+pub(super) fn milestone_is_exposure_candidate(
+    deployment: &RdsDeployment<'_>,
+    milestone: &RdsMilestone,
+    as_of: CalendarDate,
+    horizon_end: Option<CalendarDate>,
+) -> bool {
+    same_engine_version(
+        deployment.engine.as_str(),
+        deployment.version.as_str(),
+        milestone.engine().as_str(),
+        milestone.version().as_str(),
+    ) && super::milestone_in_horizon(as_of, horizon_end, milestone.date())
+        && (milestone.kind() == MilestoneKind::StandardSupportEnd
+            || milestone.kind() == MilestoneKind::ExtendedSupportEnd)
+}
+
+#[cfg(inventory_verus)]
+#[cfg_attr(inventory_verus, verus_verify)]
+#[cfg_attr(inventory_verus, verus_spec(result => ensures
+    result == (
+        milestone_is_exposure_candidate(deployment, milestone, as_of, horizon_end)
+        && exposure.resource == deployment.resource
+        && exposure.engine == deployment.engine
+        && exposure.version == deployment.version
+        && exposure.milestone_kind == milestone.kind()
+        && exposure.milestone_date == milestone.date()
+        && exposure.milestone_source_id@ == milestone.source_id()@
+    ),
+))]
+pub(super) fn exposure_matches_input(
+    exposure: &RdsExposure<'_, '_>,
+    deployment: &RdsDeployment<'_>,
+    milestone: &RdsMilestone,
+    as_of: CalendarDate,
+    horizon_end: Option<CalendarDate>,
+) -> bool {
+    milestone_is_exposure_candidate(deployment, milestone, as_of, horizon_end)
+        && exposure.resource == deployment.resource
+        && exposure.engine == deployment.engine
+        && exposure.version == deployment.version
+        && exposure.milestone_kind == milestone.kind()
+        && exposure.milestone_date == milestone.date()
+        && exposure.milestone_source_id == milestone.source_id()
+}
+
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures
     result == (left_engine@ == right_engine@ && left_version@ == right_version@),
@@ -57,6 +157,17 @@ pub(super) fn same_engine_version(
     right_version: &str,
 ) -> bool {
     left_engine == right_engine && left_version == right_version
+}
+
+pub(super) fn compare_engine_version(
+    left_engine: &str,
+    left_version: &str,
+    right_engine: &str,
+    right_version: &str,
+) -> std::cmp::Ordering {
+    left_engine
+        .cmp(right_engine)
+        .then_with(|| left_version.cmp(right_version))
 }
 
 #[cfg_attr(

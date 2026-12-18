@@ -843,10 +843,28 @@ fn input_over_limit_does_not_publish_a_partial_result() -> Result<(), Box<dyn st
         "calendar/within-limit",
     )?;
     let calendar = vec![entry; MAX_CALENDAR_ENTRIES + 1];
+    let [first, ..] = calendar.as_slice() else {
+        return Err("oversized calendar must be nonempty".into());
+    };
 
     let report = assess_rds_exposure(
         &deployments,
         &calendar,
+        date(2026, Month::December, 17),
+        365,
+        ScopeOutcome::Complete,
+    );
+    assert_eq!(report.status, RdsExposureStatus::Unknown);
+    assert_eq!(report.coverage, ScopeOutcome::Complete);
+    assert!(report.exposures.is_empty());
+    assert!(report.unknowns.is_empty());
+    assert_eq!(report.issue, Some(RdsExposureReportIssue::InputLimitExceeded));
+    assert!(!report.absence_asserted);
+
+    let oversized_deployments = vec![deployments[0]; MAX_CALENDAR_ENTRIES + 1];
+    let report = assess_rds_exposure(
+        &oversized_deployments,
+        std::slice::from_ref(first),
         date(2026, Month::December, 17),
         365,
         ScopeOutcome::Complete,

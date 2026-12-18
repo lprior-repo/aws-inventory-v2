@@ -183,6 +183,35 @@ pub struct RdsExposureReport<'resource, 'calendar> {
         && result.unknowns@.len() == 0
         && result.issue.is_none(),
     coverage != ScopeOutcome::Complete ==> !result.absence_asserted,
+    forall|ei: int| 0 <= ei < result.exposures@.len() ==>
+        exists|ri: int, mi: int|
+            0 <= ri < resources@.len()
+            && 0 <= mi < calendar@.len()
+            && decision::exposure_matches_input(
+                &result.exposures@[ei],
+                &resources@[ri],
+                &calendar@[mi],
+                as_of,
+                horizon_end(as_of, horizon_days),
+            ),
+    (result.issue.is_none() && result.unknowns@.len() == 0) ==>
+        forall|ri: int, mi: int|
+            (0 <= ri < resources@.len()
+                && 0 <= mi < calendar@.len()
+                && decision::milestone_is_exposure_candidate(
+                    &resources@[ri],
+                    &calendar@[mi],
+                    as_of,
+                    horizon_end(as_of, horizon_days),
+                ))
+            ==> exists|ei: int| 0 <= ei < result.exposures@.len()
+                && decision::exposure_matches_input(
+                    &result.exposures@[ei],
+                    &resources@[ri],
+                    &calendar@[mi],
+                    as_of,
+                    horizon_end(as_of, horizon_days),
+                ),
 ))]
 pub fn assess_rds_exposure<'resource, 'calendar>(
     resources: &'resource [RdsDeployment<'resource>],
@@ -195,41 +224,67 @@ pub fn assess_rds_exposure<'resource, 'calendar>(
         return report_with_issue(coverage, RdsExposureReportIssue::InputLimitExceeded);
     }
 
-    let horizon_end = as_of.checked_add(Duration::days(i64::from(horizon_days)));
+    let horizon_end = horizon_end(as_of, horizon_days);
+    let mut sorted_calendar: Vec<(&'calendar RdsMilestone, usize)> = Vec::new();
+    if sorted_calendar.try_reserve(calendar.len()).is_err() {
+        return report_with_issue(coverage, RdsExposureReportIssue::Allocation);
+    }
+    sorted_calendar.extend(calendar.iter().enumerate().map(|(index, milestone)| (milestone, index)));
+    sorted_calendar.sort_unstable_by(|(left, left_index), (right, right_index)| {
+        decision::compare_engine_version(
+            left.engine().as_str(),
+            left.version().as_str(),
+            right.engine().as_str(),
+            right.version().as_str(),
+        )
+        .then_with(|| left_index.cmp(right_index))
+    });
+    let mut indexed_calendar: Vec<decision::LifecycleIndex<'calendar>> = Vec::new();
+    if indexed_calendar.try_reserve(calendar.len()).is_err() {
+        return report_with_issue(coverage, RdsExposureReportIssue::Allocation);
+    }
+    for (milestone, _) in sorted_calendar {
+        if let Some(indexed) = indexed_calendar.last_mut()
+            && decision::same_engine_version(
+                indexed.engine.as_str(),
+                indexed.version.as_str(),
+                milestone.engine().as_str(),
+                milestone.version().as_str(),
+            )
+        {
+            indexed.milestones.record(milestone);
+        } else {
+            let mut milestones = decision::LifecycleMilestones::default();
+            milestones.record(milestone);
+            indexed_calendar.push(decision::LifecycleIndex {
+                engine: milestone.engine(),
+                version: milestone.version(),
+                milestones,
+            });
+        }
+    }
     let mut exposures = Vec::new();
     let mut unknowns = Vec::new();
 
     for deployment in resources {
-        let mut standard = None;
-        let mut extended = None;
-        let mut duplicate = false;
-        for milestone in calendar {
-            if !same_engine_version(
-                deployment.engine.as_str(),
-                deployment.version.as_str(),
-                milestone.engine().as_str(),
-                milestone.version().as_str(),
-            ) {
-                continue;
-            }
-            match milestone.kind() {
-                MilestoneKind::StandardSupportEnd => {
-                    if standard.is_some() {
-                        duplicate = true;
-                    } else {
-                        standard = Some(milestone);
-                    }
-                }
-                MilestoneKind::ExtendedSupportEnd => {
-                    if extended.is_some() {
-                        duplicate = true;
-                    } else {
-                        extended = Some(milestone);
-                    }
-                }
-                MilestoneKind::Deprecation | MilestoneKind::Block => {}
-            }
-        }
+        let (standard, extended, duplicate) = indexed_calendar
+            .binary_search_by(|indexed| {
+                decision::compare_engine_version(
+                    indexed.engine.as_str(),
+                    indexed.version.as_str(),
+                    deployment.engine.as_str(),
+                    deployment.version.as_str(),
+                )
+            })
+            .ok()
+            .and_then(|index| indexed_calendar.get(index))
+            .map_or((None, None, false), |indexed| {
+                (
+                    indexed.milestones.standard,
+                    indexed.milestones.extended,
+                    indexed.milestones.duplicate,
+                )
+            });
 
         let support_window_valid = standard.zip(extended).is_some_and(|(start, end)| {
             let start_date = start.date();
@@ -309,6 +364,11 @@ pub fn assess_rds_exposure<'resource, 'calendar>(
         issue: None,
         absence_asserted: absence_asserted(status, no_exposures),
     }
+}
+
+#[cfg_attr(inventory_verus, verus_verify)]
+fn horizon_end(as_of: CalendarDate, horizon_days: u16) -> Option<CalendarDate> {
+    as_of.checked_add(Duration::days(i64::from(horizon_days)))
 }
 
 #[cfg_attr(inventory_verus, verus_verify)]
