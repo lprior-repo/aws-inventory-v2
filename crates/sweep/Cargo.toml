@@ -30,6 +30,7 @@ default = []
 memory-shadow = ["inventory-engine/memory-shadow"]
 
 [dev-dependencies]
+inventory-sdk-runtime = { path = "../sdk-runtime", features = ["test-dns-confirmation"] }
 serde.workspace = true
 aws-smithy-runtime-api = { version = "1.22.1", features = ["client", "http-1x"] }
 aws-smithy-types = "1.9.4"

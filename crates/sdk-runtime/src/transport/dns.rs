@@ -278,5 +278,9 @@ where
     }
 }
 
+#[cfg(feature = "test-dns-confirmation")]
+mod confirmation_fixture;
 #[cfg(test)]
 mod tests;
+#[cfg(feature = "test-dns-confirmation")]
+pub(crate) use confirmation_fixture::confirmed_absent_api_error;
