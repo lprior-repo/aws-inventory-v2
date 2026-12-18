@@ -154,7 +154,7 @@ fn rejects_inexact_hours_and_checked_cost_overflow() -> Result<(), Box<dyn Error
         epoch("2026-12-15")?,
         one_millisecond,
         exposure("2026-12-14", "2026-12-17")?,
-        PriceInstant::parse("2026-12-16")?,
+        PriceInstant::parse("2026-12-15")?,
     )?;
     assert!(matches!(
         estimate_eks_extended_cost(&index, inexact),
