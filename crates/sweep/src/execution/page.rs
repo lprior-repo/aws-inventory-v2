@@ -1,3 +1,4 @@
+mod admission_timing;
 mod assembly;
 pub(crate) mod child;
 pub(crate) mod consumer_index;
@@ -215,13 +216,31 @@ async fn stage_lease(
     let live = context.bootstrap.config.endpoint.is_none();
     let mut schedule = prepared.schedule(context, plan);
     let ticket = if live && context.bootstrap.dispatch.paces() {
-        if let Err(error) = schedule.queue(context.bootstrap.executor).await {
+        let started = std::time::Instant::now();
+        let queued = schedule.queue(context.bootstrap.executor).await;
+        admission_timing::record(admission_timing::wait(
+            "schedule_queue",
+            plan,
+            lease.scope().region(),
+            started.elapsed(),
+            queued.is_ok(),
+        ));
+        if let Err(error) = queued {
             return PageStage::Failure {
                 error: error.into(),
                 output_shape: output_shape(plan).map(str::to_owned),
             };
         }
-        Some(admit(context, plan, &lease).await)
+        let started = std::time::Instant::now();
+        let ticket = admit(context, plan, &lease).await;
+        admission_timing::record(admission_timing::wait(
+            "page_admission",
+            plan,
+            lease.scope().region(),
+            started.elapsed(),
+            true,
+        ));
+        Some(ticket)
     } else {
         None
     };
