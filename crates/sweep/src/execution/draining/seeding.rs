@@ -305,7 +305,7 @@ fn append_priority_candidates(
     Ok(())
 }
 
-pub(in crate::execution) fn prioritize_roots(
+fn prioritize_roots(
     work: &mut [WorkSpec],
     mut priorities: Vec<PriorityCandidate>,
     dispatch_leads: bool,
