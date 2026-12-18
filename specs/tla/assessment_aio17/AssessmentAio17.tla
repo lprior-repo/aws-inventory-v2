@@ -295,6 +295,15 @@ ZeroLimitIsUndefined ==
     /\ result.utilization = NoUtilization
     /\ previousResult = StaleResult
 
+ZeroLimitCoveragePair ==
+  phase = 10 =>
+    /\ [request EXCEPT !.coverage = "Fresh"] = ZeroLimitInput
+    /\ ZeroLimitResult.status = "undefined"
+    /\ ZeroLimitResult.utilization = NoUtilization
+    /\ result.coverage = "Partial"
+    /\ result.status = "unknown"
+    /\ result.utilization = NoUtilization
+
 StageRefinement ==
   \/ /\ phase = 0
      /\ request = NoRequest
@@ -393,6 +402,7 @@ Safety ==
   /\ MissingUsageClearsPriorSuccess
   /\ MissingLimitStaysUnknown
   /\ ZeroLimitIsUndefined
+  /\ ZeroLimitCoveragePair
   /\ StageRefinement
   /\ ExactAcceptedRatio
   /\ PartialCoverageIsPreserved

@@ -125,7 +125,13 @@ fn zero_limit_is_undefined_while_known_zero_usage_and_positive_limit_are_known()
     assert_eq!(undefined.value(), QuotaUtilizationValue::Undefined);
     assert_eq!(ratio_parts(&undefined), None);
 
-    let partial = assess_quota_snapshot(&snapshot("0", Some("1")), CoverageClass::Partial)?;
+    let record = snapshot("0", Some("1"));
+    let fresh = assess_quota_snapshot(&record, CoverageClass::Fresh)?;
+    assert_eq!(fresh.coverage(), CoverageClass::Fresh);
+    assert_eq!(fresh.value(), QuotaUtilizationValue::Undefined);
+    assert_eq!(ratio_parts(&fresh), None);
+
+    let partial = assess_quota_snapshot(&record, CoverageClass::Partial)?;
     assert_eq!(partial.coverage(), CoverageClass::Partial);
     assert_eq!(partial.value(), QuotaUtilizationValue::Unknown);
     assert_eq!(ratio_parts(&partial), None);
