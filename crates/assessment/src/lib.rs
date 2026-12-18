@@ -21,6 +21,9 @@ pub mod finance {
     pub mod resource_identity;
     pub mod usage_estimate;
 }
+pub mod history {
+    pub mod h01;
+}
 pub mod iac {
     pub mod cdk_assembly;
     pub mod cdk_declarations;
