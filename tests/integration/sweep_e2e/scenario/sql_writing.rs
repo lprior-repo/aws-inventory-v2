@@ -98,11 +98,11 @@ async fn gated_completion(
     };
     let running = process.is_running();
     let output_empty = process.stdout_is_empty();
-    let unlocked = sqlx::query_scalar::<_, bool>("SELECT pg_advisory_unlock($1)")
+    let unlocked: Result<bool> = sqlx::query_scalar::<_, bool>("SELECT pg_advisory_unlock($1)")
         .bind(COMPLETION_PAUSE_KEY)
         .fetch_one(&mut *owner)
         .await
-        .map_err(Into::into);
+        .map_err(anyhow::Error::from);
     let summary = finish_cli(process).await;
     let stopped = proxy.shutdown().await;
     let result = async {
@@ -160,7 +160,7 @@ async fn wait_for_completion_block(owner: &mut PgConnection) -> Result<String> {
     .await?;
     ensure!(
         queued > 0 && unfinished > 0 && outcomes < queued,
-        "blocked final page must remain uncommitted with a missing durable acknowledgement"
+        "blocked final scope acknowledgement must remain uncommitted"
     );
     Ok(sweep)
 }
