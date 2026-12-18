@@ -66,7 +66,7 @@ pub struct HealthEventDelivery {
     pub page: Option<HealthEventPage>,
 }
 
-#[derive(Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct HealthEventRecord {
     event_arn: String,
     source_id: String,
@@ -110,6 +110,30 @@ impl HealthEventRecord {
     pub fn with_delivery(mut self, delivery: HealthEventDelivery) -> Self {
         self.delivery = delivery;
         self
+    }
+
+    pub fn event_arn(&self) -> &str {
+        &self.event_arn
+    }
+
+    pub fn source_id(&self) -> &str {
+        &self.source_id
+    }
+
+    pub fn category(&self) -> HealthEventCategory {
+        self.category
+    }
+
+    pub fn status(&self) -> HealthEventStatus {
+        self.status
+    }
+
+    pub fn delivery(&self) -> HealthEventDelivery {
+        self.delivery
+    }
+
+    pub fn region(&self) -> &Region {
+        &self.region
     }
 
     pub fn try_with_affected_resources(

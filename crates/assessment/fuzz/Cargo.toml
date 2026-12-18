@@ -101,6 +101,13 @@ doc = false
 bench = false
 
 [[bin]]
+name = "org_health"
+path = "fuzz_targets/org_health.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
 name = "offer"
 path = "fuzz_targets/offer.rs"
 test = false
