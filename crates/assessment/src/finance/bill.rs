@@ -1223,7 +1223,7 @@ mod tests {
         );
         assert_eq!(
             rejected,
-            Err(BillError::DuplicateSourceChecksum {
+            Err(BillError::DuplicateFileId {
                 file_id: "same-export"
             })
         );
