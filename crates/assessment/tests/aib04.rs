@@ -895,18 +895,7 @@ fn negative_usage_amount_is_preserved_for_signed_adjustment_rows() {
 }
 
 #[test]
-fn underlying_required_identity_and_period_errors_keep_the_cur_row_number() {
-    let no_region = Cur2ExportRow {
-        region: None,
-        ..row(31, None, "1", "1")
-    };
-    assert_eq!(
-        adapt_cur2_row(&no_region).err(),
-        Some(Cur2AdapterError::Normalization {
-            row_number: 31,
-            source: CurParseError::EmptyField(CurField::Region),
-        })
-    );
+fn malformed_period_remains_rejected() {
     let malformed_period = Cur2ExportRow {
         bill_billing_period_start_date: Some("2026-13-01T00:00:00Z"),
         ..row(32, None, "1", "1")

@@ -197,7 +197,12 @@ fn empty_and_oversized_fields_are_rejected_before_a_line_is_returned() {
             } else {
                 CurParseError::FieldTooLong(field)
             };
-            assert_eq!(parse_cur_line(&raw), Err(error));
+            if field == CurField::Region && input.is_empty() {
+                let parsed = parse_cur_line(&raw).expect("missing region is retained for unknown allocation");
+                assert_eq!(parsed.region(), "");
+            } else {
+                assert_eq!(parse_cur_line(&raw), Err(error));
+            }
         }
     }
     assert_eq!(

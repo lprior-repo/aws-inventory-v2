@@ -168,7 +168,7 @@ mod reservation {
             let region = parts.next()?;
             let account = parts.next()?;
             let resource = parts.next()?;
-            if region != row_region
+            if (!row_region.is_empty() && region != row_region)
                 || partition_for_region(region) != Some(partition)
                 || !valid_account_id(account)
                 || !valid_resource(service, row_service, resource)
@@ -401,6 +401,15 @@ mod reservation {
                     "{arn}"
                 );
             }
+            assert_eq!(
+                ReservationArn::parse(
+                    "arn:aws:ec2:us-east-1:123456789012:reserved-instances/ri-123",
+                    "",
+                    "AmazonEC2",
+                )
+                .map(ReservationArn::as_str),
+                Some("arn:aws:ec2:us-east-1:123456789012:reserved-instances/ri-123"),
+            );
         }
     }
 }

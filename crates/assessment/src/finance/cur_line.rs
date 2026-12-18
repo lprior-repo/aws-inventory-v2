@@ -97,7 +97,8 @@ verus! {
 
     pub(crate) open spec fn valid_normalization(raw: &RawCurLine<'_>) -> bool {
         valid_identity(raw.payer_account) && valid_identity(raw.usage_account)
-            && valid_identity(raw.region) && valid_identity(raw.service) && valid_identity(raw.usage)
+            && (raw.region.len() == 0 || valid_identity(raw.region))
+            && valid_identity(raw.service) && valid_identity(raw.usage)
             && valid_period(raw.period)
             && (raw.resource_id.is_some() ==> valid_identity(raw.resource_id->Some_0))
             && Currency::valid_text(raw.currency) && valid_amount(raw.amount)
@@ -142,7 +143,8 @@ verus! {
     }
 
     spec fn identity_result(value: &str, field: CurField) -> Result<(), CurParseError> {
-        if value.len() == 0 { Err(CurParseError::EmptyField(field)) }
+        if field == CurField::Region && value.len() == 0 { Ok(()) }
+        else if value.len() == 0 { Err(CurParseError::EmptyField(field)) }
         else if value.len() > MAX_IDENTITY_BYTES { Err(CurParseError::FieldTooLong(field)) }
         else if !identity::visible_identity(value) { Err(CurParseError::InvalidIdentity(field)) }
         else { Ok(()) }
@@ -380,9 +382,12 @@ pub fn sum_cur_amounts(rows: &[RawCurLine<'_>]) -> Result<Option<Money>, CurPars
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures
     result == identity_result(value, field),
-    result.is_ok() == valid_identity(value),
+    result.is_ok() == (field == CurField::Region && value.len() == 0 || valid_identity(value)),
 ))]
 fn validate_identity(value: &str, field: CurField) -> Result<(), CurParseError> {
+    if field == CurField::Region && value.is_empty() {
+        return Ok(());
+    }
     match decision::field_admission(value.len(), MAX_IDENTITY_BYTES) {
         decision::FieldAdmission::Accepted => {}
         decision::FieldAdmission::Empty => return Err(CurParseError::EmptyField(field)),
@@ -540,26 +545,29 @@ mod kani_proofs {
             ..valid_raw(None)
         };
         let expected = if missing_payer {
-            CurField::PayerAccount
+            Some(CurField::PayerAccount)
         } else if missing_usage_account {
-            CurField::UsageAccount
-        } else if missing_region {
-            CurField::Region
+            Some(CurField::UsageAccount)
         } else if missing_service {
-            CurField::Service
+            Some(CurField::Service)
+        } else if missing_usage {
+            Some(CurField::Usage)
         } else {
-            CurField::Usage
+            None
         };
         let result = parse_cur_line(&raw);
-        assert!(matches!(result, Err(CurParseError::EmptyField(field)) if field == expected));
-        kani::cover!(expected == CurField::PayerAccount, "missing payer rejected");
+        match expected {
+            Some(field) => assert_eq!(result.err(), Some(CurParseError::EmptyField(field))),
+            None => assert!(result.is_ok()),
+        }
+        kani::cover!(expected == Some(CurField::PayerAccount), "missing payer rejected");
+        kani::cover!(expected == Some(CurField::UsageAccount), "missing usage account rejected");
+        kani::cover!(expected == Some(CurField::Service), "missing service rejected");
+        kani::cover!(expected == Some(CurField::Usage), "missing usage rejected");
         kani::cover!(
-            expected == CurField::UsageAccount,
-            "missing usage account rejected"
+            missing_region && !missing_payer && !missing_usage_account && !missing_service && !missing_usage,
+            "missing region is retained as optional evidence"
         );
-        kani::cover!(expected == CurField::Region, "missing region rejected");
-        kani::cover!(expected == CurField::Service, "missing service rejected");
-        kani::cover!(expected == CurField::Usage, "missing usage rejected");
     }
 
     #[kani::proof]

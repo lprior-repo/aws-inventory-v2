@@ -125,11 +125,11 @@ pub(super) fn adapt<'a>(row: &Cur2ExportRow<'a>) -> Published<'a> {
             && (row.resource_id.is_none() ==> line.resource_projection().is_none())
             && (admitted_input(row).resource_id.is_some() ==> line.resource_projection() == row.resource_id)
             && preserves_decoded_values(row, line.normalized, line.usage_amount),
-        Ok(Adaptation::Pending(pending)) => reservation_text(row) == Some(pending.arn)
-            && pending.source.row == row
-            && pending.decoded.line.resource_projection() == admitted_input(row).resource_id
-            && pending.decoded.line.region_projection() == present_text(row.region)
-            && pending.decoded.line.service_projection() == present_text(row.service)
+            Ok(Adaptation::Pending(pending)) => reservation_text(row) == Some(pending.arn)
+                && pending.source.row == row
+                && pending.decoded.line.resource_projection() == admitted_input(row).resource_id
+                && pending.decoded.line.region_projection() == present_text(row.region)
+                && pending.decoded.line.service_projection() == present_text(row.service)
             && preserves_decoded_values(row, pending.decoded.line, pending.decoded.usage_amount),
         Err(_) => true,
     },
