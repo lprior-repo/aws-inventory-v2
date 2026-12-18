@@ -1459,6 +1459,15 @@ assessment_aiv01/AssessmentAiv01.unverified-claim.expect-violation.cfg	12	Invari
 assessment_aiv01/AssessmentAiv01.cross-outcome-key-precedence.expect-violation.cfg	12	Invariant NotReachedCrossOutcomeEvidenceKeyPrecedence is violated.
 assessment_aiv01/AssessmentAiv01.edge-limit.expect-violation.cfg	12	Invariant NotReachedEdgeLimitRejection is violated.
 assessment_aiv01/AssessmentAiv01.replacement-recovery.expect-violation.cfg	12	Invariant NotReachedReplacementRecovery is violated.
+assessment_aiv07/AssessmentAiv07.ambiguous.expect-violation.cfg	12	Invariant NotReachedAmbiguous is violated.
+assessment_aiv07/AssessmentAiv07.boundary.expect-violation.cfg	12	Invariant NotReachedBoundary is violated.
+assessment_aiv07/AssessmentAiv07.collision.expect-violation.cfg	12	Invariant NotReachedCollision is violated.
+assessment_aiv07/AssessmentAiv07.cross-scope.expect-violation.cfg	12	Invariant NotReachedCrossScope is violated.
+assessment_aiv07/AssessmentAiv07.dependency.expect-violation.cfg	12	Invariant NotReachedDependency is violated.
+assessment_aiv07/AssessmentAiv07.failure.expect-violation.cfg	12	Invariant NotReachedFailure is violated.
+assessment_aiv07/AssessmentAiv07.happy.expect-violation.cfg	12	Invariant NotReachedHappy is violated.
+assessment_aiv07/AssessmentAiv07.replay.expect-violation.cfg	12	Invariant NotReachedReplay is violated.
+assessment_aiv07/AssessmentAiv07.unresolved.expect-violation.cfg	12	Invariant NotReachedUnresolved is violated.
 assessment_aiv03/AssessmentAiv03.boundary.expect-violation.cfg	12	Invariant NotReachedBoundary is violated.
 assessment_aiv03/AssessmentAiv03.edge.expect-violation.cfg	12	Invariant NotReachedEdge is violated.
 assessment_aiv03/AssessmentAiv03.failure.expect-violation.cfg	12	Invariant NotReachedFailure is violated.

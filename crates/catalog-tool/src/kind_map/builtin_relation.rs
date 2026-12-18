@@ -106,6 +106,17 @@ pub(super) const ENTRIES: &[RelationMapping<'static>] = &[
         "TransitGatewayId",
         "USES_TRANSIT_GATEWAY",
     ),
+    RelationMapping {
+        source_kind: "AWS::EC2::Instance",
+        source: RelationSource::SelectedOutput(RelationPath::Fields(
+            "BlockDeviceMappings.Ebs.VolumeId",
+        )),
+        target_kind: "AWS::EC2::Volume",
+        target: RelationTarget::SelectedOutput(RelationPath::Fields("VolumeId")),
+        relation: "attached-to",
+        scope: "account_region",
+        guard: None,
+    },
     RelationMapping::selected_account_region(
         "AWS::EC2::TransitGatewayVpcAttachment",
         "VpcId",

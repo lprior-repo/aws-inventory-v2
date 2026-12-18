@@ -7,7 +7,7 @@ use inventory_core::{
         EdgeSource, Observation, ReferenceComponent, ReferenceTarget, RegionId, ResourceId,
         ResourceKey, UnresolvedReference,
     },
-    record::{FieldId, Record, ValueRef},
+    record::{FieldId, MapRef, Record, ValueRef},
 };
 use std::borrow::Cow;
 
@@ -134,10 +134,25 @@ impl<T: AsRef<ResourceKey>> Context<'_, T> {
         if relation.source == RelationSource::Parent {
             return self.append_parent(relation, output, limit);
         }
-        let Some(value) = self.value(relation.source, &relation.source_path)? else {
+        if let Some(value) = self.value(relation.source, &relation.source_path)? {
+            return self.append_value(relation, value, output, limit);
+        }
+        if relation.source_path.is_empty() {
             return Ok(());
+        }
+        if relation.source_path.len() > 8 {
+            return Err(SweepError::Operation(
+                "relationship source path exceeds its bound",
+            ));
+        }
+        let root = self.root(relation.source)?;
+        let root = match root.get_name("$value")? {
+            Some(ValueRef::Map(selected)) => selected,
+            Some(_) => return Ok(()),
+            None => root,
         };
-        self.append_value(relation, value, output, limit)
+        let mut append = |value| self.append_value(relation, value, output, limit);
+        visit_nested_path(root, &relation.source_path, &mut append)
     }
 
     fn append_value(
@@ -190,6 +205,16 @@ impl<T: AsRef<ResourceKey>> Context<'_, T> {
             return Ok(());
         }
         self.push(relation, parent.id.as_str(), output, limit)
+    }
+
+    fn root(&self, source: RelationSource) -> Result<MapRef<'_>, SweepError> {
+        match source {
+            RelationSource::SelectedOutput => Ok(self.row.root()),
+            RelationSource::Request => Ok(self.request.root()),
+            RelationSource::Parent => Err(SweepError::Operation(
+                "parent relationship cannot select modeled fields",
+            )),
+        }
     }
 
     fn value(
@@ -250,6 +275,82 @@ impl<T: AsRef<ResourceKey>> Context<'_, T> {
     }
 }
 
+const MAX_NESTED_RELATION_ITEMS: usize = 100_000;
+
+fn visit_nested_path<'a>(
+    root: MapRef<'a>,
+    path: &[FieldId],
+    visit: &mut impl FnMut(ValueRef<'a>) -> Result<(), SweepError>,
+) -> Result<(), SweepError> {
+    let mut pending = Vec::new();
+    let mut current = Some((ValueRef::Map(root), 0));
+    let mut traversed = 0_usize;
+    loop {
+        let Some((value, index)) = current.take().or_else(|| pending.pop()) else {
+            break;
+        };
+        if index == path.len() {
+            visit(value)?;
+            continue;
+        }
+        match value {
+            ValueRef::Map(map) => {
+                let field = path.get(index).copied().ok_or(SweepError::Operation(
+                    "relationship source path cursor is invalid",
+                ))?;
+                let next_index = index.checked_add(1).ok_or(SweepError::Operation(
+                    "relationship source path cursor is invalid",
+                ))?;
+                current = map
+                    .get_field(field)?
+                    .map(|child| (child, next_index));
+            }
+            ValueRef::List(values) => {
+                append_nested_members(values, index, &mut pending, &mut traversed)?;
+            }
+            ValueRef::Null => {}
+            _ => {
+                return Err(SweepError::Operation(
+                    "relationship source path intermediate is not modeled structure",
+                ));
+            }
+        }
+    }
+    Ok(())
+}
+
+fn append_nested_members<'a>(
+    values: inventory_core::record::ListRef<'a>,
+    index: usize,
+    pending: &mut Vec<(ValueRef<'a>, usize)>,
+    traversed: &mut usize,
+) -> Result<(), SweepError> {
+    let count = values.count()?;
+    *traversed = traversed
+        .checked_add(count)
+        .filter(|count| *count <= MAX_NESTED_RELATION_ITEMS)
+        .ok_or(SweepError::Operation(
+            "relationship source list exceeds its bound",
+        ))?;
+    pending.try_reserve(count)?;
+    let start = pending.len();
+    for member in values.iter()? {
+        match member? {
+            ValueRef::Null => {}
+            member @ ValueRef::Map(_) => pending.push((member, index)),
+            _ => {
+                return Err(SweepError::Operation(
+                    "relationship source list element is not modeled structure",
+                ));
+            }
+        }
+    }
+    pending
+        .get_mut(start..)
+        .ok_or(SweepError::Operation("nested traversal state is invalid"))?
+        .reverse();
+    Ok(())
+}
 fn push_reference(
     relation: &RelationshipPlan,
     reference: UnresolvedReference,
