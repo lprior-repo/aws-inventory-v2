@@ -199,7 +199,7 @@ async fn wait_for_blocked_scope(pool: &sqlx::PgPool) -> TestResult {
     tokio::time::timeout(std::time::Duration::from_secs(5), async {
         loop {
             let waiting: bool = sqlx::query_scalar(
-                "SELECT EXISTS(SELECT 1 FROM pg_stat_activity WHERE pid<>pg_backend_pid() AND wait_event_type='Lock' AND query LIKE 'SELECT latest.outcome,%')",
+                "SELECT EXISTS(SELECT 1 FROM pg_stat_activity WHERE pid<>pg_backend_pid() AND wait_event_type='Lock' AND query LIKE 'WITH observations AS (%')",
             )
             .fetch_one(pool)
             .await?;

@@ -1,4 +1,5 @@
 use super::{snapshot, state, support};
+use super::fixture_source;
 use inventory_core::inventory::{ResourceKey, Tag, TagCoverage, TagObservation};
 use inventory_engine::inventory::{
     PgStore, SweepId, SweepPartition, SweepPlan, SweepSelection, SweepSelectionMode, WorkLease,
@@ -117,7 +118,7 @@ async fn sweep(
         at,
     )
     .await?;
-    commit_child_tags(store, child, dedicated, at.saturating_add(1)).await?;
+    commit_child_tags(store, child, vec![dedicated], at.saturating_add(1)).await?;
     if !inline_first {
         finish_root_tags(
             store,
@@ -139,7 +140,7 @@ async fn planned_root_and_child(
     at: i64,
 ) -> TestResult<(Option<WorkLease>, WorkLease)> {
     let sweep_id = SweepId::new(sweep.to_owned())?;
-    let root_scope = support::scope("us-east-1")?;
+    let root_scope = fixture_source::scope("us-east-1")?;
     let account = root_scope.account().clone();
     let selection = SweepSelection::from_dimensions(
         SweepSelectionMode::Full,
@@ -518,12 +519,8 @@ async fn seed_mismatched_roots(
     at: i64,
 ) -> TestResult<(SweepId, inventory_core::inventory::ScopeKey, inventory_core::inventory::ScopeKey, Vec<WorkLease>)> {
     let sweep = SweepId::new("root-mismatch".to_owned())?;
-    let root = support::scope("us-east-1")?;
-    let other = inventory_core::inventory::ScopeKey::new(
-        root.account().clone(), root.region().clone(),
-        inventory_core::inventory::ServiceId::parse("alternate")?,
-        inventory_core::inventory::OperationId::parse("ListOtherThings")?, None,
-    )?;
+    let root = fixture_source::scope("us-east-1")?;
+    let other = root.clone().with_branch("alternate".to_owned())?;
     let account = root.account().clone();
     let selection = SweepSelection::from_dimensions(
         SweepSelectionMode::Full, account.clone(), SweepPartition::Aws, Vec::new(), &[],
@@ -557,7 +554,7 @@ async fn mismatched_root_child(
     persist_mismatched_root_pages(store, &sweep, root_lease, other_lease, at).await?;
     let child = store.claim_batch(&sweep, at.saturating_sub(1), 60_000, 1).await?
         .pop().ok_or("unrelated root child lease missing")?;
-    verify_other_root_lineage(store, pool, &sweep, &other, &child).await?;
+    verify_other_root_lineage(pool, &sweep, &other, &child).await?;
     Ok((root_source, other_source, child))
 }
 
@@ -583,7 +580,6 @@ async fn persist_mismatched_root_pages(
 }
 
 async fn verify_other_root_lineage(
-    store: &PgStore,
     pool: &PgPool,
     sweep: &SweepId,
     root: &inventory_core::inventory::ScopeKey,

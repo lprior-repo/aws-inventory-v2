@@ -1028,6 +1028,7 @@ mod tests {
 
         // With every tag observed on both sides, an unchanged resource says so.
         let observed = Row {
+            account: "123456789012".into(),
             tag_observation: Some(inventory_read::model::StoredTagObservation {
                 coverage: inventory_core::inventory::TagCoverage::Complete,
                 observed_at_ms: 0,
