@@ -6,6 +6,12 @@ use inventory_assessment::ops::calendar::{
 };
 use inventory_assessment::ops::eks_lifecycle::{EksCalendarRow, parse_eks_milestone};
 use inventory_assessment::ops::lambda_lifecycle::{LambdaCalendarRow, parse_lambda_milestone};
+use inventory_assessment::ops::maintenance_calendar::{
+    build_calendar_entries, CalendarBuildError, CalendarSignalKind, CalendarTarget, LifecycleSignal,
+};
+use inventory_assessment::ops::rds_lifecycle::{
+    RdsCalendarRow, parse_rds_milestone,
+};
 use inventory_assessment::ops::service_retirement::{
     RetirementInputError, RetirementNoticeRecord, parse_retirement_notice,
 };
@@ -13,6 +19,7 @@ use libfuzzer_sys::fuzz_target;
 
 static MAX_SOURCE_ID: [u8; MAX_SOURCE_ID_BYTES] = [b'a'; MAX_SOURCE_ID_BYTES];
 static OVERSIZED_SOURCE_ID: [u8; MAX_SOURCE_ID_BYTES + 1] = [b'a'; MAX_SOURCE_ID_BYTES + 1];
+const MAX_AURORA_FUZZ_VERSION_BYTES: usize = 256;
 
 fn calendar_components(text: &str) -> Option<(i32, u8, u8)> {
     let bytes = text.as_bytes();
@@ -42,10 +49,144 @@ fn calendar_components(text: &str) -> Option<(i32, u8, u8)> {
     (day != 0 && day <= month_days).then_some((i32::from(year), month, day))
 }
 
+fn assert_aurora_calendar(
+    signals: &[LifecycleSignal<'_>],
+    expected_versions: &[&str],
+    expected_date: (i32, u8, u8),
+    expected_kind: MilestoneKind,
+    expected_source_id: &str,
+) -> Result<(), CalendarBuildError> {
+    assert!(expected_versions.len() <= 2);
+    let calendar = build_calendar_entries(&[], signals, &[], &[])?;
+    assert_eq!(calendar.dated().len(), expected_versions.len());
+    assert!(calendar.undated().is_empty());
+    assert!(calendar.rejected().is_empty());
+    let mut seen = [false; 2];
+    for entry in calendar.dated().iter() {
+        let (year, month, day) = entry.date.to_calendar_date();
+        assert_eq!((year, u8::from(month), day), expected_date);
+        assert_eq!(entry.kind, CalendarSignalKind::RdsLifecycle(expected_kind));
+        assert_eq!(entry.source_id, expected_source_id);
+        let CalendarTarget::RdsEngine { engine, version } = &entry.target else {
+            panic!("Aurora lifecycle entry lost its engine target");
+        };
+        assert_eq!(engine.as_str(), "aurora-mysql");
+        let Some(index) = expected_versions
+            .iter()
+            .position(|expected| *expected == version.as_str())
+        else {
+            panic!("Aurora lifecycle entry changed its engine version");
+        };
+        let Some(visited) = seen.get_mut(index) else {
+            panic!("Aurora pipeline oracle has too many versions");
+        };
+        assert!(!*visited);
+        *visited = true;
+    }
+    assert!(expected_versions
+        .iter()
+        .enumerate()
+        .all(|(index, _)| seen.get(index) == Some(&true)));
+    Ok(())
+}
+
+fn aurora_series_pipeline_oracle() {
+    let older = match parse_rds_milestone(&RdsCalendarRow {
+        engine: "aurora-mysql",
+        version: "8.4.mysql_aurora.8.4.7",
+        kind: MilestoneKind::StandardSupportEnd,
+        date: "2032-04-05",
+        source_id: "aurora:fuzz:series",
+    }) {
+        Ok(milestone) => milestone,
+        Err(LifecycleInputError::Allocation) => return,
+        Err(error) => panic!("known Aurora 8.4.7 key was rejected: {error:?}"),
+    };
+    let newer = match parse_rds_milestone(&RdsCalendarRow {
+        engine: "aurora-mysql",
+        version: "8.4.mysql_aurora.8.4.8",
+        kind: MilestoneKind::StandardSupportEnd,
+        date: "2032-04-05",
+        source_id: "aurora:fuzz:series",
+    }) {
+        Ok(milestone) => milestone,
+        Err(LifecycleInputError::Allocation) => return,
+        Err(error) => panic!("known Aurora 8.4.8 key was rejected: {error:?}"),
+    };
+    for milestone in [&older, &newer] {
+        assert_eq!(milestone.engine().as_str(), "aurora-mysql");
+        assert_eq!(milestone.kind(), MilestoneKind::StandardSupportEnd);
+        assert_eq!(
+            (milestone.date().year(), u8::from(milestone.date().month()), milestone.date().day()),
+            (2032, 4, 5)
+        );
+        assert_eq!(milestone.source_id(), "aurora:fuzz:series");
+        assert_eq!(milestone.standard_support_end(), Some(milestone.date()));
+        assert!(milestone.extended_support_end().is_none());
+    }
+    let signals = [LifecycleSignal::Rds(&older), LifecycleSignal::Rds(&newer)];
+    match assert_aurora_calendar(
+        &signals,
+        &["8.4.mysql_aurora.8.4.7", "8.4.mysql_aurora.8.4.8"],
+        (2032, 4, 5),
+        MilestoneKind::StandardSupportEnd,
+        "aurora:fuzz:series",
+    ) {
+        Ok(()) | Err(CalendarBuildError::Allocation) => {}
+        Err(error) => panic!("Aurora calendar projection failed: {error:?}"),
+    }
+}
+
+fn aurora_input_pipeline_oracle(version: &str) {
+    let milestone = match parse_rds_milestone(&RdsCalendarRow {
+        engine: "aurora-mysql",
+        version,
+        kind: MilestoneKind::ExtendedSupportEnd,
+        date: "2028-02-29",
+        source_id: "aurora:fuzz:input",
+    }) {
+        Ok(milestone) => milestone,
+        Err(LifecycleInputError::Allocation) => return,
+        Err(error) => {
+            assert!(matches!(
+                error,
+                LifecycleInputError::AmbiguousEngineVersion
+                    | LifecycleInputError::InvalidEngineVersion
+            ));
+            return;
+        }
+    };
+    assert_eq!(milestone.engine().as_str(), "aurora-mysql");
+    assert_eq!(milestone.version().as_str(), version);
+    assert_eq!(milestone.kind(), MilestoneKind::ExtendedSupportEnd);
+    assert_eq!(
+        (milestone.date().year(), u8::from(milestone.date().month()), milestone.date().day()),
+        (2028, 2, 29)
+    );
+    assert_eq!(milestone.source_id(), "aurora:fuzz:input");
+    assert_eq!(milestone.extended_support_end(), Some(milestone.date()));
+    assert!(milestone.standard_support_end().is_none());
+    let signals = [LifecycleSignal::Rds(&milestone)];
+    match assert_aurora_calendar(
+        &signals,
+        &[version],
+        (2028, 2, 29),
+        MilestoneKind::ExtendedSupportEnd,
+        "aurora:fuzz:input",
+    ) {
+        Ok(()) | Err(CalendarBuildError::Allocation) => {}
+        Err(error) => panic!("Aurora calendar projection failed: {error:?}"),
+    }
+}
+
 fuzz_target!(|bytes: &[u8]| {
     let Ok(text) = std::str::from_utf8(bytes) else {
         return;
     };
+    aurora_series_pipeline_oracle();
+    if text.len() <= MAX_AURORA_FUZZ_VERSION_BYTES {
+        aurora_input_pipeline_oracle(text);
+    }
     let lambda = parse_lambda_milestone(&LambdaCalendarRow {
         runtime: "python3.13",
         kind: MilestoneKind::Deprecation,
@@ -201,6 +342,193 @@ fuzz_target!(|bytes: &[u8]| {
         Err(error) => panic!("valid Lambda provenance was rejected: {error:?}"),
     }
 
+    let rds_84 = parse_rds_milestone(&RdsCalendarRow {
+        engine: "mysql",
+        version: "8.4",
+        kind: MilestoneKind::StandardSupportEnd,
+        date: "2028-02-29",
+        source_id: "rds-engine-calendar",
+    });
+    match rds_84 {
+        Ok(row) => {
+            assert_eq!(row.engine().as_str(), "mysql");
+            assert_eq!(row.version().as_str(), "8.4");
+            assert_eq!(row.kind(), MilestoneKind::StandardSupportEnd);
+            let date = row.date();
+            assert_eq!(
+                (date.year(), u8::from(date.month()), date.day()),
+                (2028, 2, 29)
+            );
+            assert_eq!(row.source_id(), "rds-engine-calendar");
+            assert_eq!(row.standard_support_end(), Some(row.date()));
+            assert!(row.extended_support_end().is_none());
+        }
+        Err(LifecycleInputError::Allocation) => {}
+        Err(error) => panic!("known RDS MySQL 8.4 key was rejected: {error:?}"),
+    }
+    let rds_840 = parse_rds_milestone(&RdsCalendarRow {
+        engine: "mysql",
+        version: "8.4.0",
+        kind: MilestoneKind::StandardSupportEnd,
+        date: "2028-02-29",
+        source_id: "rds-engine-calendar",
+    });
+    match rds_840 {
+        Ok(row) => {
+            assert_eq!(row.engine().as_str(), "mysql");
+            assert_eq!(row.version().as_str(), "8.4.0");
+            assert_ne!(row.version().as_str(), "8.4");
+            assert_eq!(row.kind(), MilestoneKind::StandardSupportEnd);
+            let date = row.date();
+            assert_eq!(
+                (date.year(), u8::from(date.month()), date.day()),
+                (2028, 2, 29)
+            );
+            assert_eq!(row.source_id(), "rds-engine-calendar");
+            assert_eq!(row.standard_support_end(), Some(row.date()));
+            assert!(row.extended_support_end().is_none());
+        }
+        Err(LifecycleInputError::Allocation) => {}
+        Err(error) => panic!("known RDS MySQL 8.4.0 key was rejected: {error:?}"),
+    }
+
+    let malformed_rds_version = parse_rds_milestone(&RdsCalendarRow {
+        engine: "mysql",
+        version: "8.4.0.0",
+        kind: MilestoneKind::StandardSupportEnd,
+        date: "2028-02-29",
+        source_id: "rds-engine-calendar",
+    });
+    assert_eq!(
+        malformed_rds_version.err(),
+        Some(LifecycleInputError::InvalidEngineVersion)
+    );
+    assert_eq!(
+        parse_rds_milestone(&RdsCalendarRow {
+            engine: "mysql",
+            version: "8.4.0.0",
+            kind: MilestoneKind::Deprecation,
+            date: "invalid",
+            source_id: "",
+        })
+        .err(),
+        Some(LifecycleInputError::InvalidEngineVersion)
+    );
+    let ambiguous_rds_version = parse_rds_milestone(&RdsCalendarRow {
+        engine: "mysql",
+        version: "8.x",
+        kind: MilestoneKind::StandardSupportEnd,
+        date: "2028-02-29",
+        source_id: "rds-engine-calendar",
+    });
+    assert_eq!(
+        ambiguous_rds_version.err(),
+        Some(LifecycleInputError::AmbiguousEngineVersion)
+    );
+    assert_eq!(
+        parse_rds_milestone(&RdsCalendarRow {
+            engine: "mysql",
+            version: "8.4",
+            kind: MilestoneKind::Deprecation,
+            date: "invalid",
+            source_id: "",
+        })
+        .err(),
+        Some(LifecycleInputError::UnsupportedMilestoneKind)
+    );
+    let rds_version = parse_rds_milestone(&RdsCalendarRow {
+        engine: "mysql",
+        version: text,
+        kind: MilestoneKind::ExtendedSupportEnd,
+        date: "2028-02-29",
+        source_id: "rds-engine-calendar",
+    });
+    match rds_version {
+        Ok(row) => {
+            assert_eq!(row.engine().as_str(), "mysql");
+            assert_eq!(row.version().as_str(), text);
+            assert_eq!(row.kind(), MilestoneKind::ExtendedSupportEnd);
+            let date = row.date();
+            assert_eq!(
+                (date.year(), u8::from(date.month()), date.day()),
+                (2028, 2, 29)
+            );
+            assert_eq!(row.extended_support_end(), Some(row.date()));
+            assert!(row.standard_support_end().is_none());
+        }
+        Err(error) => assert!(matches!(
+            error,
+            LifecycleInputError::AmbiguousEngineVersion
+                | LifecycleInputError::InvalidEngineVersion
+                | LifecycleInputError::Allocation
+        )),
+    }
+
+    let rds_date = parse_rds_milestone(&RdsCalendarRow {
+        engine: "mysql",
+        version: "8.4",
+        kind: MilestoneKind::StandardSupportEnd,
+        date: text,
+        source_id: "rds-engine-calendar",
+    });
+    match (calendar_components(text), rds_date) {
+        (Some((year, month, day)), Ok(row)) => {
+            let (actual_year, actual_month, actual_day) = row.date().to_calendar_date();
+            assert_eq!(
+                (actual_year, u8::from(actual_month), actual_day),
+                (year, month, day)
+            );
+        }
+        (Some(_), Err(error)) => panic!("valid RDS date was rejected: {error:?}"),
+        (None, Err(error)) => assert_eq!(error, LifecycleInputError::InvalidDate),
+        (None, Ok(row)) => panic!("invalid RDS date was accepted: {:?}", row.date()),
+    }
+
+    let max_rds = parse_rds_milestone(&RdsCalendarRow {
+        engine: "mysql",
+        version: "8.4",
+        kind: MilestoneKind::StandardSupportEnd,
+        date: "2028-02-29",
+        source_id: max_source_id,
+    });
+    match max_rds {
+        Ok(row) => assert_eq!(row.source_id(), max_source_id),
+        Err(LifecycleInputError::Allocation) => {}
+        Err(error) => panic!("maximum-length RDS source id was rejected: {error:?}"),
+    }
+    assert_eq!(
+        parse_rds_milestone(&RdsCalendarRow {
+            engine: "mysql",
+            version: "8.4",
+            kind: MilestoneKind::StandardSupportEnd,
+            date: "2028-02-29",
+            source_id: oversized_source_id,
+        })
+        .err(),
+        Some(LifecycleInputError::SourceIdTooLong)
+    );
+    let rds_source = parse_rds_milestone(&RdsCalendarRow {
+        engine: "mysql",
+        version: "8.4",
+        kind: MilestoneKind::StandardSupportEnd,
+        date: "2028-02-29",
+        source_id: text,
+    });
+    match rds_source {
+        Ok(row) => {
+            assert!(!text.is_empty());
+            assert!(text.len() <= MAX_SOURCE_ID_BYTES);
+            assert_eq!(row.source_id(), text);
+        }
+        Err(error) if text.is_empty() => {
+            assert_eq!(error, LifecycleInputError::MissingSourceId);
+        }
+        Err(error) if text.len() > MAX_SOURCE_ID_BYTES => {
+            assert_eq!(error, LifecycleInputError::SourceIdTooLong);
+        }
+        Err(LifecycleInputError::Allocation) => {}
+        Err(error) => panic!("valid RDS provenance was rejected: {error:?}"),
+    }
     let version = parse_eks_milestone(&EksCalendarRow {
         version: text,
         standard_support_end: "2028-02-29",

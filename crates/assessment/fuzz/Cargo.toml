@@ -17,6 +17,7 @@ libfuzzer-sys = "0.4.13"
 minicbor = { version = "2.3.1", features = ["std"] }
 serde_json = { version = "1.0.154", features = ["preserve_order"] }
 sha2 = "0.11.1"
+time = "=0.3.55"
 
 [[bin]]
 name = "billing"
@@ -42,6 +43,13 @@ bench = false
 [[bin]]
 name = "meter"
 path = "fuzz_targets/meter.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "operations"
+path = "fuzz_targets/operations.rs"
 test = false
 doc = false
 bench = false

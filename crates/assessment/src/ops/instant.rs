@@ -19,14 +19,50 @@ pub enum InstantError {
 }
 
 pub fn parse_utc(value: &str) -> Result<EpochMillis, InstantError> {
+    let nanos = observe_rfc3339_utc_nanos(value)?;
+    let millis = decision::checked_epoch_nanos_to_millis(nanos).map_err(|error| match error {
+        decision::EpochConversionError::Submillisecond => InstantError::Precision,
+        decision::EpochConversionError::BeforeEpoch => InstantError::BeforeEpoch,
+        decision::EpochConversionError::OutOfRange => InstantError::OutOfRange,
+    })?;
+    EpochMillis::new(millis).map_err(|_| InstantError::BeforeEpoch)
+}
+
+pub(super) fn observe_rfc3339_utc_nanos(value: &str) -> Result<i128, InstantError> {
     if !decision::within_input_bound(value.len()) {
         return Err(InstantError::TooLong);
     }
-    let parsed = OffsetDateTime::parse(value, &Rfc3339).map_err(|_| InstantError::Invalid)?;
+    let parsed = observe_parser_result(
+        OffsetDateTime::parse(value, &Rfc3339),
+        OffsetDateTime::unix_timestamp_nanos,
+    )
+    .map_err(|_| InstantError::Invalid)?;
     validate_seconds(value)?;
-    let milliseconds = parsed.unix_timestamp_nanos() / 1_000_000;
-    let millis = i64::try_from(milliseconds).map_err(|_| InstantError::OutOfRange)?;
-    EpochMillis::new(millis).map_err(|_| InstantError::BeforeEpoch)
+    Ok(parsed)
+}
+
+#[cfg_attr(inventory_verus, verus_verify)]
+#[cfg_attr(inventory_verus, verus_spec(result =>
+    requires
+        match parsed {
+            Ok(value) => observe.requires((value,)),
+            Err(_) => true,
+        },
+    ensures
+        match (parsed, result) {
+            (Ok(value), Ok(observation)) => observe.ensures((value,), Some(observation)),
+            (Err(error), Err(observed_error)) => observed_error == error,
+            _ => false,
+        },
+))]
+fn observe_parser_result<T, U, E>(
+    parsed: Result<T, E>,
+    observe: impl FnOnce(T) -> U,
+) -> Result<U, E> {
+    match parsed {
+        Ok(value) => Ok(observe(value)),
+        Err(error) => Err(error),
+    }
 }
 
 fn validate_seconds(value: &str) -> Result<(), InstantError> {
@@ -46,9 +82,68 @@ fn validate_seconds(value: &str) -> Result<(), InstantError> {
     Ok(())
 }
 
+#[cfg(kani)]
+mod verification {
+    use super::observe_parser_result;
+
+    #[kani::proof]
+    fn parser_result_preserves_errors_and_observes_successes() {
+        let parsed: Result<u8, u8> = kani::any();
+        kani::cover!(parsed.is_ok(), "successful parser result reachable");
+        kani::cover!(parsed.is_err(), "failed parser result reachable");
+        let observed = observe_parser_result(parsed, |value| u16::from(value));
+        match parsed {
+            Ok(value) => assert_eq!(observed, Ok(u16::from(value))),
+            Err(error) => assert_eq!(observed, Err(error)),
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
-    use super::{InstantError, parse_utc};
+    use super::{InstantError, decision, parse_utc};
+
+    #[test]
+    fn epoch_conversion_preserves_exact_millisecond_boundaries() {
+        let minimum = i128::from(i64::MIN)
+            .checked_mul(1_000_000)
+            .expect("constant boundary fits i128");
+        let below_minimum = minimum
+            .checked_sub(1_000_000)
+            .expect("constant boundary fits i128");
+        let maximum = i128::from(i64::MAX)
+            .checked_mul(1_000_000)
+            .expect("constant boundary fits i128");
+        let above_maximum = maximum
+            .checked_add(1_000_000)
+            .expect("constant boundary fits i128");
+        assert_eq!(
+            decision::checked_epoch_nanos_to_millis(below_minimum),
+            Err(decision::EpochConversionError::OutOfRange)
+        );
+        assert_eq!(
+            decision::checked_epoch_nanos_to_millis(minimum),
+            Err(decision::EpochConversionError::BeforeEpoch)
+        );
+        assert_eq!(
+            decision::checked_epoch_nanos_to_millis(-1),
+            Err(decision::EpochConversionError::Submillisecond)
+        );
+        assert_eq!(
+            decision::checked_epoch_nanos_to_millis(-1_000_000),
+            Err(decision::EpochConversionError::BeforeEpoch)
+        );
+        assert_eq!(decision::checked_epoch_nanos_to_millis(0), Ok(0));
+        assert_eq!(decision::checked_epoch_nanos_to_millis(1_000_000), Ok(1));
+        assert_eq!(
+            decision::checked_epoch_nanos_to_millis(maximum),
+            Ok(i64::MAX)
+        );
+        assert_eq!(
+            decision::checked_epoch_nanos_to_millis(above_maximum),
+            Err(decision::EpochConversionError::OutOfRange)
+        );
+    }
 
     #[test]
     fn offsets_preserve_exact_milliseconds_and_reject_unrepresentable_values() {
@@ -78,8 +173,27 @@ mod tests {
             parse_utc("1969-12-31T23:59:59.999Z"),
             Err(InstantError::BeforeEpoch)
         );
+        assert_eq!(
+            parse_utc("1970-01-01T00:00:00Z").map(|time| time.value()),
+            Ok(0)
+        );
         assert_eq!(parse_utc(&"x".repeat(256)), Err(InstantError::Invalid));
         assert_eq!(parse_utc(&"x".repeat(257)), Err(InstantError::TooLong));
+    }
+
+    #[test]
+    fn maximum_length_timestamp_is_accepted_and_adjacent_length_is_rejected() {
+        let mut timestamp = String::from("2031-04-05T12:00:00.125");
+        timestamp.extend(std::iter::repeat('0').take(232));
+        timestamp.push('Z');
+        assert_eq!(timestamp.len(), 256);
+        assert_eq!(
+            parse_utc(&timestamp).map(|time| time.value()),
+            Ok(1_933_156_800_125)
+        );
+        timestamp.push('0');
+        assert_eq!(timestamp.len(), 257);
+        assert_eq!(parse_utc(&timestamp), Err(InstantError::TooLong));
     }
 
     #[test]

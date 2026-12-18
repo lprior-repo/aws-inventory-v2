@@ -61,5 +61,15 @@ fn service_scope_retained_and_dates_admitted_or_rejected_by_payload() {
             assert!(effective == Some("2031-13-05"));
             kani::cover!(effective == Some("2031-13-05"), "malformed date rejected");
         }
+        Err(RetirementInputError::Allocation) => {
+            kani::assert(false, "bounded fixture fields must fit in the modeled heap");
+        }
+        Err(RetirementInputError::ComparisonLimitExceeded { limit }) => {
+            let bytes = record.notice_id.len()
+                + service.len()
+                + record.feature_version.len()
+                + resource.map_or(0, str::len);
+            assert!(bytes > limit);
+        }
     }
 }
