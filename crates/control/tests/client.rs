@@ -156,3 +156,26 @@ fn token_files_are_private_nonreplacing_bounded_and_redacted() -> TestResult {
     assert!(AuthToken::parse(&"1".repeat(64)).is_ok());
     Ok(())
 }
+
+#[test]
+fn report_bound_must_be_nonzero() -> TestResult {
+    let endpoint = Endpoint::loopback("127.0.0.1:9".parse()?, AuthToken::generate())?;
+    for maximum_report_bytes in [0, 1, ClientOptions::default().maximum_report_bytes] {
+        let result = Client::with_endpoint(
+            endpoint.clone(),
+            ClientOptions {
+                maximum_report_bytes,
+                ..ClientOptions::default()
+            },
+        );
+        if maximum_report_bytes == 0 {
+            assert!(matches!(
+                result,
+                Err(Error::Invalid("control client options"))
+            ));
+        } else {
+            result?;
+        }
+    }
+    Ok(())
+}
