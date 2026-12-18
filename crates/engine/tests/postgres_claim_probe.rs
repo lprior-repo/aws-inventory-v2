@@ -5,6 +5,7 @@ use inventory_engine::inventory::{
     DatabaseUrl, PgStore, PgWriteConfig, SweepId, WorkLease, WorkSpec,
 };
 use inventory_harness::postgres::{TestDatabase, admin_url};
+use md5::{Digest, Md5};
 use postgres_support::{TestResult, registry};
 use sqlx::PgPool;
 use std::time::Instant;
@@ -128,8 +129,191 @@ fn verify_legacy_claim(
     let mut scopes = Vec::with_capacity(usize::from(LIMIT));
     scopes.push(first.scope().clone());
     scopes.extend(rest.iter().map(|lease| lease.scope().clone()));
-    scopes.sort_unstable();
     Ok(scopes)
+}
+
+async fn compare_legacy_and_batch(
+    store: &PgStore,
+    pool: &PgPool,
+    sweep: &SweepId,
+    limit: u16,
+    expected: &[ScopeKey],
+    pending: u64,
+) -> TestResult {
+    expire_claimed(pool, sweep).await?;
+    let (first, rest) = legacy_claim(store, sweep, 1_000, limit).await?;
+    let legacy = verify_legacy_claim(first, rest, pending)?;
+    assert_eq!(legacy, expected, "legacy claims do not follow SQL priority");
+
+    expire_claimed(pool, sweep).await?;
+    let batch = store
+        .claim_batch_with_depth(sweep, 1_001, 60_000, limit)
+        .await?;
+    assert_eq!(scopes(&batch), expected, "batch claim changed SQL priority");
+    assert_claim_depth(&batch, usize::from(limit), pending, 2)?;
+    Ok(())
+}
+
+#[tokio::test]
+#[ignore = "requires INVENTORY_POSTGRES_URL; compact claim-order regression"]
+async fn compact_postgres_fixture_preserves_exact_equal_priority_order_for_indexed_and_bulk_claims()
+-> TestResult {
+    const ROWS: u32 = 258;
+    let database = TestDatabase::create(&admin_url()?).await?;
+    let url = DatabaseUrl::parse(database.url())?;
+    let pool = PgPool::connect(database.url()).await?;
+    let (registry, _) = registry(1, None)?;
+    let store = PgStore::create(&url, registry, PgWriteConfig::default()).await?;
+    let result = async {
+        let sweep = SweepId::new("compact-claim-priority".to_owned())?;
+        let works = (0..ROWS)
+            .map(|index| work(&sweep, index))
+            .collect::<TestResult<Vec<_>>>()?;
+        store.seed_works(&works).await?;
+
+        let indexed_expected = expected_priority(pool, &sweep, usize::from(LIMIT)).await?;
+        assert_ne!(indexed_expected, sorted_scopes(indexed_expected.clone()));
+        assert_ne!(
+            &indexed_expected,
+            &md5_priority(pool, &sweep, usize::from(LIMIT)).await?,
+            "fixture must distinguish md5 priority from scope order",
+        );
+        compare_legacy_and_batch(
+            store,
+            pool,
+            &sweep,
+            LIMIT,
+            &indexed_expected,
+            u64::from(ROWS),
+        )
+        .await?;
+
+        let bulk_limit = LIMIT.saturating_add(1);
+        let bulk_expected = expected_priority(pool, &sweep, usize::from(bulk_limit)).await?;
+        assert_ne!(bulk_expected, sorted_scopes(bulk_expected.clone()));
+        assert_ne!(
+            &bulk_expected,
+            &md5_priority(pool, &sweep, usize::from(bulk_limit)).await?,
+            "bulk fixture must distinguish md5 priority from scope order",
+        );
+        compare_legacy_and_batch(
+            store,
+            pool,
+            &sweep,
+            bulk_limit,
+            &bulk_expected,
+            u64::from(ROWS),
+        )
+        .await?;
+        Ok::<_, Box<dyn std::error::Error>>(())
+    }
+    .await;
+    store.close().await;
+    pool.close().await;
+    let cleanup = database.finish().await;
+    result?;
+    cleanup?;
+    Ok(())
+}
+
+async fn expected_priority(
+    pool: &PgPool,
+    sweep: &SweepId,
+    limit: usize,
+) -> TestResult<Vec<ScopeKey>> {
+    let rows: Vec<(Vec<u8>, i64, bool)> = sqlx::query_as(
+        "SELECT scope_key,last_complete,early_start FROM inventory.work_queue \
+         WHERE sweep_id=$1 AND state IN (0,1) ORDER BY scope_key",
+    )
+    .bind(sweep.as_str())
+    .fetch_all(pool)
+    .await?;
+    decode_priorities(rows, limit)
+}
+
+async fn md5_priority(pool: &PgPool, sweep: &SweepId, limit: usize) -> TestResult<Vec<ScopeKey>> {
+    let rows: Vec<(Vec<u8>, i64)> = sqlx::query_as(
+        "SELECT scope_key,last_complete FROM inventory.work_queue \
+         WHERE sweep_id=$1 AND state IN (0,1) ORDER BY scope_key",
+    )
+    .bind(sweep.as_str())
+    .fetch_all(pool)
+    .await?;
+    let mut priority = rows
+        .into_iter()
+        .map(|(scope, last_complete)| {
+            let digest: [u8; 16] = Md5::digest(&scope).into();
+            (last_complete, digest, scope)
+        })
+        .collect::<Vec<_>>();
+    priority.sort_unstable_by(|left, right| {
+        left.0
+            .cmp(&right.0)
+            .then_with(|| left.1.cmp(&right.1))
+            .then_with(|| left.2.cmp(&right.2))
+    });
+    priority.truncate(limit);
+    decode_priorities(
+        priority
+            .into_iter()
+            .map(|(last_complete, _, scope)| (scope, last_complete, false))
+            .collect(),
+        limit,
+    )
+}
+
+fn decode_priorities(rows: Vec<(Vec<u8>, i64, bool)>, limit: usize) -> TestResult<Vec<ScopeKey>> {
+    let mut priority = rows
+        .into_iter()
+        .map(|(scope, last_complete, early_start)| {
+            let digest: [u8; 16] = Md5::digest(&scope).into();
+            (last_complete, early_start, digest, scope)
+        })
+        .collect::<Vec<_>>();
+    priority.sort_unstable_by(|left, right| {
+        left.0
+            .cmp(&right.0)
+            .then_with(|| right.1.cmp(&left.1))
+            .then_with(|| left.2.cmp(&right.2))
+            .then_with(|| left.3.cmp(&right.3))
+    });
+    priority.truncate(limit);
+    priority
+        .into_iter()
+        .map(|(_, _, _, scope)| Ok(inventory_engine::inventory::decode_scope_key(&scope)?))
+        .collect()
+}
+
+fn scopes(leases: &[WorkLease]) -> Vec<inventory_core::inventory::ScopeKey> {
+    leases.iter().map(|lease| lease.scope().clone()).collect()
+}
+
+fn sorted_scopes(
+    mut scopes: Vec<inventory_core::inventory::ScopeKey>,
+) -> Vec<inventory_core::inventory::ScopeKey> {
+    scopes.sort_unstable();
+    scopes
+}
+
+fn assert_claim_depth(
+    leases: &[WorkLease],
+    expected_count: usize,
+    expected_depth: u64,
+    generation: i64,
+) -> TestResult {
+    assert_eq!(leases.len(), expected_count);
+    assert_eq!(
+        leases.first().and_then(WorkLease::pending_work),
+        Some(expected_depth)
+    );
+    assert!(leases.iter().all(|lease| lease.generation() == generation));
+    assert!(
+        leases
+            .iter()
+            .skip(1)
+            .all(|lease| lease.pending_work().is_none())
+    );
+    Ok(())
 }
 
 fn verify_batched_claim(
