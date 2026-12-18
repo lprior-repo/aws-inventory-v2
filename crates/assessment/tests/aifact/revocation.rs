@@ -1706,11 +1706,15 @@ fn fail_closed_when_invalid_replay_capacity_is_full(
     known_recovery: Finding,
 ) -> TestResult {
     let overflow_subject = u16::try_from(identity_count + 1)?.to_le_bytes();
-    log.record_observation(ObservationInput {
-        subject_key: &overflow_subject,
-        period: 1,
-        ..known_zero_at(1)?
-    })?;
+    eq(
+        log.record_observation(ObservationInput {
+            subject_key: &overflow_subject,
+            period: 1,
+            ..known_zero_at(1)?
+        })?,
+        DedupOutcome::Added,
+        "a full replay history still admits a fresh finding",
+    )?;
     fact_err(
         log.record_observation(ObservationInput {
             subject_key: &overflow_subject,
@@ -1770,11 +1774,15 @@ fn fail_closed_when_invalid_replay_capacity_is_full(
         "a strictly newer observation recovers the same key again",
     )?;
     let next_subject = u16::try_from(identity_count + 2)?.to_le_bytes();
-    log.record_observation(ObservationInput {
-        subject_key: &next_subject,
-        period: 1,
-        ..known_zero_at(1)?
-    })?;
+    eq(
+        log.record_observation(ObservationInput {
+            subject_key: &next_subject,
+            period: 1,
+            ..known_zero_at(1)?
+        })?,
+        DedupOutcome::Added,
+        "the next distinct finding is added after recovery",
+    )?;
     fact_err(
         log.record_observation(ObservationInput {
             subject_key: &next_subject,
@@ -1785,6 +1793,17 @@ fn fail_closed_when_invalid_replay_capacity_is_full(
             capacity: MAX_LOG_ENTRIES,
         },
         "recovery does not create room for another identity's replay fingerprint",
+    )?;
+    eq(
+        log.len(),
+        identity_count + 1,
+        "only the recovered overflow identity joins the original findings",
+    )?;
+    ok(
+        log.entries()
+            .iter()
+            .all(|entry| entry.subject_key() != next_subject),
+        "the next identity is revoked on capacity rejection",
     )?;
     ok(
         log.entries()
