@@ -1145,3 +1145,7 @@ assessment_aiv01/AssessmentAiv01.replacement-non-r1.expect-violation.cfg	12	Inva
 assessment_aiv01/AssessmentAiv01.same-key-target.expect-violation.cfg	12	Invariant NotReachedSameKeyDifferentResolvedTarget is violated.
 assessment_aiv01/AssessmentAiv01.scope-id-collapse.expect-violation.cfg	12	Invariant ScopedIdentityCasePreserved is violated.
 assessment_aiv01/AssessmentAiv01.scope-identity.expect-violation.cfg	12	Invariant NotReachedScopedIdentityPublication is violated.
+assessment_aiv01/AssessmentAiv01.bug-edge-order.expect-violation.cfg	12	Invariant CanonicalEdgeOrdering is violated.
+assessment_aiv01/AssessmentAiv01.mixed-edge-order.expect-violation.cfg	12	Invariant NotReachedMixedEdgeOrdering is violated.
+assessment_aiv01/AssessmentAiv01.ambiguous-outcome.expect-violation.cfg	12	Invariant NotReachedAmbiguousOutcome is violated.
+assessment_aiv01/AssessmentAiv01.unverified-claim.expect-violation.cfg	12	Invariant NotReachedResolvedClaimRemainsUnverified is violated.

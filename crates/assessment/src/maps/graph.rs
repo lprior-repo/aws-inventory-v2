@@ -93,10 +93,10 @@ impl<'a> CanonicalGraph<'a> {
         })?;
         validate_edge_membership(nodes.as_slice(), input.edges)?;
         let mut edges = decision::collect_borrowed(input.edges, reserve_refs(input.edges.len())?);
-        edges.sort_unstable_by(&mut edge_order);
+        edges.sort_unstable_by(edge_order);
         let mut evidence =
             decision::collect_borrowed(input.evidence, reserve_refs(input.evidence.len())?);
-        evidence.sort_unstable_by(&mut |left: &&Finding, right: &&Finding| {
+        evidence.sort_unstable_by(|left: &&Finding, right: &&Finding| {
             left.stable_id()
                 .as_bytes()
                 .cmp(right.stable_id().as_bytes())
@@ -262,6 +262,7 @@ fn edge_order(left: &&ReferenceOutcome<'_>, right: &&ReferenceOutcome<'_>) -> st
             };
             unverified(left).cmp(&unverified(right))
         })
+        .then_with(|| left.edge().is_some().cmp(&right.edge().is_some()))
 }
 
 fn mode_order(mode: inventory_core::catalog::runtime::RelationTargetMode) -> u8 {

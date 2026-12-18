@@ -9,6 +9,95 @@ fn unresolved<'a>(
 }
 
 #[test]
+fn standalone_verified_edge_availability_is_canonical_through_graph_consumer()
+-> Result<(), Box<dyn std::error::Error>> {
+    let from = endpoint("r1")?;
+    let to = endpoint("r2")?;
+    let target = reference_with(
+        to.account(),
+        to.region(),
+        to.kind(),
+        RelationTargetMode::CanonicalId,
+        &[],
+        to.id(),
+        &[to.kind()],
+    )?;
+    let relation = "same";
+    let provenance = EdgeSource::ReviewedRule;
+    let keys = ["proof-a", "proof-b"];
+    let outcome = ReferenceOutcome::resolved(
+        from,
+        relation,
+        provenance,
+        target.clone(),
+        to,
+        &keys,
+    )?;
+    let wire = outcome.encode_to_vec()?;
+    let observations = [
+        reference_records::observation_for_endpoint(from, &target)?,
+        reference_records::observation_for_endpoint(to, &target)?,
+    ];
+    let evidence_rows = observations.each_ref().map(|observation| {
+        reference_records::endpoint_evidence(observation, &[])
+    });
+    let nodes = [key("r1")?, key("r2")?];
+
+    let authority = reference_records::authority_for(&evidence_rows)?;
+    let (directory, file) = reference_records::committed_file(
+        &evidence_rows,
+        RecordOutcome::Complete,
+        None,
+        None,
+        Some(&authority),
+    )?;
+    let ungranted_evidence = EndpointEvidenceSet::new(&evidence_rows, &directory, &file)?;
+
+    let standalone = ReferenceOutcome::decode_with_evidence(&wire, &ungranted_evidence)?;
+    let singleton = [standalone];
+    let graph = CanonicalGraph::from_snapshot(&graph_input(&nodes, &singleton, &[]))?;
+    assert_eq!(graph.edges()[0].edge().map(|edge| edge.to()), Some(to));
+
+    let mut grants = [
+        reference_records::wildcard_grant(from, relation, provenance, &target)?,
+        reference_records::wildcard_grant(from, "other", provenance, &target)?,
+    ];
+    grants.sort_unstable_by_key(|grant| grant.key);
+    let (granted_directory, granted_file) = reference_records::committed_file(
+        &evidence_rows,
+        RecordOutcome::Complete,
+        Some(&grants),
+        None,
+        Some(&authority),
+    )?;
+    let pins = reference_records::census_digests(&granted_directory)?;
+    let granted_evidence = EndpointEvidenceSet::new_with_grants(
+        &evidence_rows, &granted_directory, &granted_file, &pins,
+    )?;
+    for relations in [[relation, "other"], ["other", relation]] {
+        let [first, second] = relations.map(|name| observed_edge(from, to, name, &keys));
+        let section = inventory_assessment::snapshot::s05::ReferenceSection::new(vec![
+            first?, second?,
+        ])?
+        .revalidate(&granted_evidence)?;
+        let projected = CanonicalGraph::from_snapshot(&graph_input(&nodes, section.entries(), &[]))?;
+        let [other, same] = projected.edges() else {
+            return Err("expected both verified batch claims".into());
+        };
+        assert_eq!((other.relation(), same.relation()), ("other", relation));
+        for claim in [other, same] {
+            assert_eq!(
+                claim.resolution(),
+                inventory_assessment::snapshot::s05::ResolutionStatus::VerifiedResolved
+            );
+            assert!(claim.edge().is_none());
+            assert_eq!(claim.claimed_resolution(), &Resolution::Resolved(to));
+        }
+    }
+    Ok(())
+}
+
+#[test]
 fn compound_reference_components_order_edges() -> Result<(), Box<dyn std::error::Error>> {
     let nodes = [key("r1")?];
     let keys = ["e1"];

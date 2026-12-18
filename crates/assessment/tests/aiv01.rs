@@ -6,7 +6,11 @@ use inventory_assessment::maps::graph::{
     CanonicalGraph, GraphError, GraphPublication, MAX_GRAPH_EDGES, MAX_GRAPH_EVIDENCE,
     MAX_GRAPH_NODES, SnapshotCoverage, SnapshotEvidence,
 };
-use inventory_assessment::snapshot::s05::{Endpoint, Reference, ReferenceOutcome, Resolution};
+use inventory_assessment::snapshot::s05::{
+    Endpoint, EndpointEvidence, EndpointEvidenceSet, Reference,
+    ReferenceOutcome, Resolution,
+};
+use inventory_assessment::snapshot::s06::RecordOutcome;
 use sha2::Digest;
 use inventory_core::catalog::runtime::RelationTargetMode;
 use inventory_core::inventory::{AccountId, EdgeSource, Kind, Region, ResourceId, ResourceKey};
@@ -15,6 +19,8 @@ use inventory_core::inventory::{AccountId, EdgeSource, Kind, Region, ResourceId,
 mod acceptance;
 #[path = "aiv01/canonicalization.rs"]
 mod canonicalization;
+#[path = "aiv01/edge_order_adversarial.rs"]
+mod edge_order_adversarial;
 #[path = "aiv01/edges.rs"]
 mod edges;
 #[path = "aiv01/evidence.rs"]
@@ -25,6 +31,8 @@ mod identity;
 mod limits;
 #[path = "aiv01/ordering.rs"]
 mod ordering;
+#[path = "../test_support/reference_records.rs"]
+mod reference_records;
 
 fn key(id: &str) -> Result<ResourceKey, inventory_core::inventory::InventoryError> {
     key_with("123456789012", "us-east-1", "aws::ec2::instance", id)

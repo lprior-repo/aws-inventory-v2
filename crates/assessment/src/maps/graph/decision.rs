@@ -16,6 +16,45 @@ macro_rules! graph_limits {
     };
 }
 
+#[cfg(inventory_verus)]
+macro_rules! node_identity_comparator {
+    ($project:ident) => {
+        verus_exec_expr! {
+        |left: &&'a T, right: &&'a T| -> (order: std::cmp::Ordering)
+            requires
+                $project.requires((*left,)),
+                $project.requires((*right,)),
+            ensures
+                identity_order_matches(
+                    order,
+                    projected_identity($project, *left),
+                    projected_identity($project, *right),
+                ),
+        {
+            let left_key = $project(*left);
+            let right_key = $project(*right);
+            let order = compare_node_identity(left_key, right_key);
+            proof! {
+                projection_matches($project, *left, left_key);
+                projection_matches($project, *right, right_key);
+            }
+            order
+        }
+        }
+    };
+}
+
+#[cfg(not(inventory_verus))]
+macro_rules! node_identity_comparator {
+    ($project:ident) => {
+        |left: &&'a T, right: &&'a T| {
+            let left_key = $project(*left);
+            let right_key = $project(*right);
+            compare_node_identity(left_key, right_key)
+        }
+    };
+}
+
 graph_limits! {
     pub const MAX_GRAPH_NODES: usize = 2_000;
     pub const MAX_GRAPH_EDGES: usize = 4_000;
@@ -96,25 +135,25 @@ impl<'a, T> BorrowedRows<'a, T> {
         self.refs.as_slice()
     }
 
-    #[cfg_attr(inventory_verus, verus_spec(compare =>
+    #[cfg_attr(inventory_verus, verus_spec(
         requires
-            forall|i: int, j: int| #![trigger old(self).refs@[i], old(self).refs@[j]]
-                0 <= i < old(self).refs@.len() && 0 <= j < old(self).refs@.len()
-                    ==> compare.requires((&old(self).refs@[i], &old(self).refs@[j])),
-            vstd::std_specs::slice::cmp_fn_total_on(compare, old(self).refs@),
+            forall|i: int, j: int| #![trigger borrowed_refs(*old(self))[i], borrowed_refs(*old(self))[j]]
+                0 <= i < borrowed_refs(*old(self)).len() && 0 <= j < borrowed_refs(*old(self)).len()
+                    ==> compare.requires((&borrowed_refs(*old(self))[i], &borrowed_refs(*old(self))[j])),
+            vstd::std_specs::slice::cmp_fn_total_on(compare, borrowed_refs(*old(self))),
         ensures
-            final(self).refs@.len() == old(self).refs@.len(),
-            final(self).refs@.to_multiset() == old(self).refs@.to_multiset(),
-            final(self)._source@ == old(self)._source@,
+            borrowed_refs(*final(self)).len() == borrowed_refs(*old(self)).len(),
+            borrowed_refs(*final(self)).to_multiset() == borrowed_refs(*old(self)).to_multiset(),
+            borrowed_source(*final(self)) == borrowed_source(*old(self)),
             vstd::std_specs::slice::sorted_by_le(
-                final(self).refs@,
+                borrowed_refs(*final(self)),
                 |left: &'a T, right: &'a T|
                     vstd::std_specs::slice::compare_le(compare, left, right),
             ),
     ))]
-    pub(crate) fn sort_unstable_by<C>(&mut self, compare: &mut C)
+    pub(crate) fn sort_unstable_by<C>(&mut self, compare: C)
     where
-        C: FnMut(&&'a T, &&'a T) -> std::cmp::Ordering,
+        C: Fn(&&'a T, &&'a T) -> std::cmp::Ordering,
     {
         self.refs.sort_unstable_by(compare);
     }
@@ -122,22 +161,89 @@ impl<'a, T> BorrowedRows<'a, T> {
     #[cfg_attr(inventory_verus, verus_spec(result =>
         requires functional_projection(project),
         ensures
-            borrowed_refs(result.rows).len() == self.refs@.len(),
-            borrowed_refs(result.rows).to_multiset() == self.refs@.to_multiset(),
-            borrowed_source(result.rows) == self._source@,
-            nondecreasing(node_identities(borrowed_refs(result.rows), project)),
+            borrowed_refs(candidate_rows(result)).len() == borrowed_refs(self).len(),
+            borrowed_refs(candidate_rows(result)).to_multiset() == borrowed_refs(self).to_multiset(),
+            borrowed_source(candidate_rows(result)) == borrowed_source(self),
+            candidate_project(result) == project,
+            nondecreasing(node_identities(borrowed_refs(candidate_rows(result)), project)),
     ))]
     pub(crate) fn sort_nodes<F>(
         mut self,
         project: F,
     ) -> NodeCandidates<'a, T, F>
     where
-        F: Fn(&'a T) -> ResourceIdentity<'a>,
+        F: Fn(&'a T) -> ResourceIdentity<'a> + Copy,
     {
-        let mut compare = |left: &&'a T, right: &&'a T| {
-            compare_node_identity(project(left), project(right))
-        };
-        self.sort_unstable_by(&mut compare);
+        let compare = node_identity_comparator!(project);
+        #[cfg(inventory_verus)]
+        proof! {
+            reveal(functional_projection);
+            assert forall|i: int, j: int| #![trigger self.refs@[i], self.refs@[j]]
+                0 <= i < self.refs@.len() && 0 <= j < self.refs@.len()
+                    implies compare.requires((&self.refs@[i], &self.refs@[j])) by {
+                assert(project.requires((self.refs@[i],)));
+                assert(project.requires((self.refs@[j],)));
+            }
+            assert(vstd::std_specs::slice::cmp_fn_total_on(compare, self.refs@)) by {
+                assert forall|i: int, j: int, o1: std::cmp::Ordering, o2: std::cmp::Ordering|
+                    #![trigger
+                        call_ensures(compare, (&self.refs@[i], &self.refs@[j]), o1),
+                        call_ensures(compare, (&self.refs@[j], &self.refs@[i]), o2)]
+                    0 <= i < self.refs@.len() && 0 <= j < self.refs@.len()
+                        && call_ensures(compare, (&self.refs@[i], &self.refs@[j]), o1)
+                        && call_ensures(compare, (&self.refs@[j], &self.refs@[i]), o2)
+                    implies o2 == match o1 {
+                        std::cmp::Ordering::Less => std::cmp::Ordering::Greater,
+                        std::cmp::Ordering::Equal => std::cmp::Ordering::Equal,
+                        std::cmp::Ordering::Greater => std::cmp::Ordering::Less,
+                    } by {
+                    let left_key = projected_identity(project, self.refs@[i]);
+                    let right_key = projected_identity(project, self.refs@[j]);
+                    assert(identity_order_matches(o1, left_key, right_key));
+                    assert(identity_order_matches(o2, right_key, left_key));
+                    identity_orders_opposite(left_key, right_key, o1, o2);
+                }
+                assert forall|i: int, j: int, o1: std::cmp::Ordering, o2: std::cmp::Ordering|
+                    #![trigger
+                        call_ensures(compare, (&self.refs@[i], &self.refs@[j]), o1),
+                        call_ensures(compare, (&self.refs@[i], &self.refs@[j]), o2)]
+                    0 <= i < self.refs@.len() && 0 <= j < self.refs@.len()
+                        && call_ensures(compare, (&self.refs@[i], &self.refs@[j]), o1)
+                        && call_ensures(compare, (&self.refs@[i], &self.refs@[j]), o2)
+                    implies o1 == o2 by {
+                    let left_key = projected_identity(project, self.refs@[i]);
+                    let right_key = projected_identity(project, self.refs@[j]);
+                    assert(identity_order_matches(o1, left_key, right_key));
+                    assert(identity_order_matches(o2, left_key, right_key));
+                    identity_order_deterministic(left_key, right_key, o1, o2);
+                }
+                assert forall|i: int, j: int, k: int,
+                    o1: std::cmp::Ordering, o2: std::cmp::Ordering, o3: std::cmp::Ordering|
+                    #![trigger
+                        call_ensures(compare, (&self.refs@[i], &self.refs@[j]), o1),
+                        call_ensures(compare, (&self.refs@[j], &self.refs@[k]), o2),
+                        call_ensures(compare, (&self.refs@[i], &self.refs@[k]), o3)]
+                    0 <= i < self.refs@.len() && 0 <= j < self.refs@.len()
+                        && 0 <= k < self.refs@.len()
+                        && call_ensures(compare, (&self.refs@[i], &self.refs@[j]), o1)
+                        && call_ensures(compare, (&self.refs@[j], &self.refs@[k]), o2)
+                        && call_ensures(compare, (&self.refs@[i], &self.refs@[k]), o3)
+                        && o1 != std::cmp::Ordering::Greater
+                        && o2 != std::cmp::Ordering::Greater
+                    implies o3 != std::cmp::Ordering::Greater
+                        && (o1 == std::cmp::Ordering::Less || o2 == std::cmp::Ordering::Less
+                            ==> o3 == std::cmp::Ordering::Less) by {
+                    let first_key = projected_identity(project, self.refs@[i]);
+                    let middle_key = projected_identity(project, self.refs@[j]);
+                    let last_key = projected_identity(project, self.refs@[k]);
+                    assert(identity_order_matches(o1, first_key, middle_key));
+                    assert(identity_order_matches(o2, middle_key, last_key));
+                    assert(identity_order_matches(o3, first_key, last_key));
+                    identity_orders_transitive(first_key, middle_key, last_key, o1, o2, o3);
+                }
+            }
+        }
+        self.sort_unstable_by(compare);
         let result = NodeCandidates {
             rows: self,
             project,
@@ -377,6 +483,307 @@ verus! {
         lex_irreflexive(a, bytes_less());
     }
 
+    proof fn lex_trichotomy<T>(a: Seq<T>, b: Seq<T>, lt: spec_fn(T, T) -> bool)
+        requires
+            forall|x: T, y: T| x == y || #[trigger] lt(x, y) || lt(y, x),
+        ensures a =~= b || lex_less(a, b, lt) || lex_less(b, a, lt),
+        decreases a.len() + b.len(),
+    {
+        if a.len() == 0 {
+            if b.len() == 0 {
+                assert(a =~= b);
+            } else {
+                assert(lex_witness(a, b, lt, 0));
+                assert(lex_less(a, b, lt));
+            }
+        } else if b.len() == 0 {
+            assert(lex_witness(b, a, lt, 0));
+            assert(lex_less(b, a, lt));
+        } else {
+            let a_tail = a.subrange(1, a.len() as int);
+            let b_tail = b.subrange(1, b.len() as int);
+            assert(a_tail.len() + b_tail.len() < a.len() + b.len());
+            if a[0] == b[0] {
+                lex_trichotomy(a_tail, b_tail, lt);
+                if a_tail =~= b_tail {
+                    assert(a.len() == b.len());
+                    assert(a =~= b) by {
+                        assert forall|i: int| 0 <= i < a.len() implies a[i] == b[i] by {
+                            if i == 0 {
+                                assert(a[i] == b[i]);
+                            } else {
+                                assert(a_tail[i - 1] == b_tail[i - 1]);
+                            }
+                        }
+                    }
+                } else if lex_less(a_tail, b_tail, lt) {
+                    let index = choose|index: int|
+                        #[trigger] lex_witness(a_tail, b_tail, lt, index);
+                    assert(lex_witness(a_tail, b_tail, lt, index));
+                    assert(lex_witness(a, b, lt, index + 1)) by {
+                        assert(0 <= index + 1 <= a.len());
+                        assert(index + 1 < b.len());
+                        assert forall|i: int| #![trigger a[i], b[i]]
+                            0 <= i < index + 1 implies a[i] == b[i] by {
+                            if i == 0 {
+                                assert(a[i] == b[i]);
+                            } else {
+                                assert(a_tail[i - 1] == b_tail[i - 1]);
+                            }
+                        }
+                        if index == a_tail.len() {
+                            assert(index + 1 == a.len());
+                        } else {
+                            assert(lt(a[index + 1], b[index + 1]));
+                        }
+                    }
+                    assert(lex_less(a, b, lt));
+                } else {
+                    let index = choose|index: int|
+                        #[trigger] lex_witness(b_tail, a_tail, lt, index);
+                    assert(lex_witness(b_tail, a_tail, lt, index));
+                    assert(lex_witness(b, a, lt, index + 1)) by {
+                        assert(0 <= index + 1 <= b.len());
+                        assert(index + 1 < a.len());
+                        assert forall|i: int| #![trigger b[i], a[i]]
+                            0 <= i < index + 1 implies b[i] == a[i] by {
+                            if i == 0 {
+                                assert(b[i] == a[i]);
+                            } else {
+                                assert(b_tail[i - 1] == a_tail[i - 1]);
+                            }
+                        }
+                        if index == b_tail.len() {
+                            assert(index + 1 == b.len());
+                        } else {
+                            assert(lt(b[index + 1], a[index + 1]));
+                        }
+                    }
+                    assert(lex_less(b, a, lt));
+                }
+            } else if lt(a[0], b[0]) {
+                assert(lex_witness(a, b, lt, 0));
+                assert(lex_less(a, b, lt));
+            } else {
+                assert(lt(b[0], a[0]));
+                assert(lex_witness(b, a, lt, 0));
+                assert(lex_less(b, a, lt));
+            }
+        }
+    }
+
+    proof fn bytes_less_total(a: Seq<u8>, b: Seq<u8>)
+        ensures a =~= b || bytes_less()(a, b) || bytes_less()(b, a),
+    {
+        assert forall|x: u8, y: u8| x == y || #[trigger] byte_less()(x, y) || byte_less()(y, x) by {};
+        lex_trichotomy(a, b, byte_less());
+    }
+
+    proof fn identity_less_total(a: Seq<Seq<u8>>, b: Seq<Seq<u8>>)
+        ensures a == b || identity_less(a, b) || identity_less(b, a),
+    {
+        assert forall|x: Seq<u8>, y: Seq<u8>|
+            x == y || #[trigger] bytes_less()(x, y) || bytes_less()(y, x) by {
+            bytes_less_total(x, y);
+            if x =~= y {
+                assert(x == y);
+            }
+        }
+        lex_trichotomy(a, b, bytes_less());
+        if a =~= b {
+            assert(a == b);
+        }
+    }
+
+    closed spec fn identity_order_matches(
+        order: std::cmp::Ordering,
+        left: Seq<Seq<u8>>,
+        right: Seq<Seq<u8>>,
+    ) -> bool {
+        match order {
+            std::cmp::Ordering::Less => identity_less(left, right),
+            std::cmp::Ordering::Equal => left == right,
+            std::cmp::Ordering::Greater => identity_less(right, left),
+        }
+    }
+
+    proof fn identity_orders_opposite(
+        left: Seq<Seq<u8>>,
+        right: Seq<Seq<u8>>,
+        forward: std::cmp::Ordering,
+        reverse: std::cmp::Ordering,
+    )
+        requires
+            identity_order_matches(forward, left, right),
+            identity_order_matches(reverse, right, left),
+        ensures
+            reverse == match forward {
+                std::cmp::Ordering::Less => std::cmp::Ordering::Greater,
+                std::cmp::Ordering::Equal => std::cmp::Ordering::Equal,
+                std::cmp::Ordering::Greater => std::cmp::Ordering::Less,
+            },
+    {
+        match forward {
+            std::cmp::Ordering::Less => {
+                assert(reverse == std::cmp::Ordering::Greater) by {
+                    match reverse {
+                        std::cmp::Ordering::Less => {
+                            identity_transitive(right, left, right);
+                            identity_irreflexive(right);
+                            assert(false);
+                        }
+                        std::cmp::Ordering::Equal => {
+                            assert(left == right);
+                            identity_irreflexive(left);
+                            assert(false);
+                        }
+                        std::cmp::Ordering::Greater => {}
+                    }
+                }
+            }
+            std::cmp::Ordering::Equal => {
+                assert(reverse == std::cmp::Ordering::Equal) by {
+                    match reverse {
+                        std::cmp::Ordering::Less => {
+                            assert(left == right);
+                            identity_irreflexive(left);
+                            assert(false);
+                        }
+                        std::cmp::Ordering::Equal => {}
+                        std::cmp::Ordering::Greater => {
+                            assert(left == right);
+                            identity_irreflexive(left);
+                            assert(false);
+                        }
+                    }
+                }
+            }
+            std::cmp::Ordering::Greater => {
+                assert(reverse == std::cmp::Ordering::Less) by {
+                    match reverse {
+                        std::cmp::Ordering::Less => {}
+                        std::cmp::Ordering::Equal => {
+                            assert(left == right);
+                            identity_irreflexive(left);
+                            assert(false);
+                        }
+                        std::cmp::Ordering::Greater => {
+                            identity_transitive(left, right, left);
+                            identity_irreflexive(left);
+                            assert(false);
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    proof fn identity_order_deterministic(
+        left: Seq<Seq<u8>>,
+        right: Seq<Seq<u8>>,
+        first: std::cmp::Ordering,
+        second: std::cmp::Ordering,
+    )
+        requires
+            identity_order_matches(first, left, right),
+            identity_order_matches(second, left, right),
+        ensures first == second,
+    {
+        if first != second {
+            match (first, second) {
+                (std::cmp::Ordering::Less, std::cmp::Ordering::Equal) => {
+                    assert(left == right);
+                    identity_irreflexive(left);
+                    assert(false);
+                }
+                (std::cmp::Ordering::Less, std::cmp::Ordering::Greater) => {
+                    identity_transitive(left, right, left);
+                    identity_irreflexive(left);
+                    assert(false);
+                }
+                (std::cmp::Ordering::Equal, std::cmp::Ordering::Less) => {
+                    assert(left == right);
+                    identity_irreflexive(left);
+                    assert(false);
+                }
+                (std::cmp::Ordering::Equal, std::cmp::Ordering::Greater) => {
+                    assert(left == right);
+                    identity_irreflexive(left);
+                    assert(false);
+                }
+                (std::cmp::Ordering::Greater, std::cmp::Ordering::Less) => {
+                    identity_transitive(right, left, right);
+                    identity_irreflexive(right);
+                    assert(false);
+                }
+                (std::cmp::Ordering::Greater, std::cmp::Ordering::Equal) => {
+                    assert(left == right);
+                    identity_irreflexive(left);
+                    assert(false);
+                }
+                _ => {}
+            }
+        }
+    }
+
+    proof fn identity_orders_transitive(
+        first_key: Seq<Seq<u8>>,
+        middle_key: Seq<Seq<u8>>,
+        last_key: Seq<Seq<u8>>,
+        first: std::cmp::Ordering,
+        second: std::cmp::Ordering,
+        result: std::cmp::Ordering,
+    )
+        requires
+            identity_order_matches(first, first_key, middle_key),
+            identity_order_matches(second, middle_key, last_key),
+            identity_order_matches(result, first_key, last_key),
+            first != std::cmp::Ordering::Greater,
+            second != std::cmp::Ordering::Greater,
+        ensures
+            result != std::cmp::Ordering::Greater,
+            (first == std::cmp::Ordering::Less || second == std::cmp::Ordering::Less)
+                ==> result == std::cmp::Ordering::Less,
+    {
+        match (first, second) {
+            (std::cmp::Ordering::Less, std::cmp::Ordering::Less) => {
+                identity_transitive(first_key, middle_key, last_key);
+                assert(result == std::cmp::Ordering::Less) by {
+                    match result {
+                        std::cmp::Ordering::Less => {}
+                        std::cmp::Ordering::Equal => {
+                            assert(first_key == last_key);
+                            identity_irreflexive(first_key);
+                            assert(false);
+                        }
+                        std::cmp::Ordering::Greater => {
+                            identity_transitive(last_key, first_key, last_key);
+                            identity_irreflexive(last_key);
+                            assert(false);
+                        }
+                    }
+                }
+            }
+            (std::cmp::Ordering::Less, std::cmp::Ordering::Equal) => {
+                assert(middle_key == last_key);
+                assert(identity_order_matches(std::cmp::Ordering::Less, first_key, last_key));
+                identity_order_deterministic(first_key, last_key, std::cmp::Ordering::Less, result);
+            }
+            (std::cmp::Ordering::Equal, std::cmp::Ordering::Less) => {
+                assert(first_key == middle_key);
+                assert(identity_order_matches(std::cmp::Ordering::Less, first_key, last_key));
+                identity_order_deterministic(first_key, last_key, std::cmp::Ordering::Less, result);
+            }
+            (std::cmp::Ordering::Equal, std::cmp::Ordering::Equal) => {
+                assert(first_key == last_key);
+                assert(identity_order_matches(std::cmp::Ordering::Equal, first_key, last_key));
+                identity_order_deterministic(first_key, last_key, std::cmp::Ordering::Equal, result);
+            }
+            (std::cmp::Ordering::Greater, _) => assert(false),
+            (_, std::cmp::Ordering::Greater) => assert(false),
+        }
+    }
+
     proof fn identity_order_at(left: ResourceIdentity<'_>, right: ResourceIdentity<'_>, k: int, order: IdentityOrder)
         requires
             0 <= k < 4,
@@ -493,12 +900,12 @@ verus! {
         }
     }
 
-    closed spec fn nondecreasing(keys: Seq<Seq<Seq<u8>>>) -> bool {
+    pub(crate) closed spec fn nondecreasing(keys: Seq<Seq<Seq<u8>>>) -> bool {
         forall|i: int, j: int| #![trigger keys[i], keys[j]]
             0 <= i < j < keys.len() ==> keys[i] == keys[j] || identity_less(keys[i], keys[j])
     }
 
-    closed spec fn first_duplicate(keys: Seq<Seq<Seq<u8>>>, index: int) -> bool {
+    pub(crate) closed spec fn first_duplicate(keys: Seq<Seq<Seq<u8>>>, index: int) -> bool {
         ordered_prefix(keys, index)
             && forall|i: int, j: int| #![trigger keys[i], keys[j]]
                 0 <= i < index && i < j < keys.len() ==> keys[i] != keys[j]
@@ -521,6 +928,18 @@ verus! {
                 identity_irreflexive(keys[i]);
             }
         }
+    }
+
+    pub(crate) closed spec fn candidate_rows<'a, N, F>(nodes: NodeCandidates<'a, N, F>) -> BorrowedRows<'a, N> {
+        nodes.rows
+    }
+
+    pub(crate) closed spec fn candidate_project<'a, N, F>(nodes: NodeCandidates<'a, N, F>) -> F {
+        nodes.project
+    }
+
+    pub(crate) closed spec fn admitted_project<'a, N, F>(nodes: AdmittedNodes<'a, N, F>) -> F {
+        nodes.0.project
     }
 
     pub(crate) closed spec fn borrowed_refs<'a, T>(rows: BorrowedRows<'a, T>) -> Seq<&'a T> {
@@ -643,15 +1062,15 @@ checked_rows! {
     [
                 -> (result: Result<AdmittedNodes<'a, N, F>, NodeAdmissionError<'a, N>>)
                 requires
-                    functional_projection(candidates.project),
-                    nondecreasing(node_identities(borrowed_refs(candidates.rows), candidates.project)),
+                    functional_projection(candidate_project(candidates)),
+                    nondecreasing(node_identities(borrowed_refs(candidate_rows(candidates)), candidate_project(candidates))),
                 ensures
             {
-                let input = borrowed_refs(candidates.rows);
-                let keys = node_identities(input, candidates.project);
+                let input = borrowed_refs(candidate_rows(candidates));
+                let keys = node_identities(input, candidate_project(candidates));
                 match result {
                     Ok(admitted) => admitted_refs(admitted) == input
-                        && admitted_source(admitted) == borrowed_source(candidates.rows)
+                        && admitted_source(admitted) == borrowed_source(candidate_rows(candidates))
                         && admitted_keys(admitted) == keys
                         && ordered_prefix(admitted_keys(admitted), keys.len() - 1),
                     Err(NodeAdmissionError::DuplicateNode(node)) => exists|i: int|
@@ -821,9 +1240,9 @@ pub(crate) type BorrowedProjection<'a, N, E, F> = Projection<Vec<&'a N>, Vec<&'a
             && graph.nodes@ == admitted_refs(nodes)
             && graph.edges@ == borrowed_refs(edges)
             && graph.evidence@ == borrowed_refs(evidence)
-            && node_identities(graph.nodes@, nodes.0.project) == admitted_keys(nodes)
+            && node_identities(graph.nodes@, admitted_project(nodes)) == admitted_keys(nodes)
             && (ordered_prefix(admitted_keys(nodes), admitted_refs(nodes).len() - 1)
-                ==> ordered_prefix(node_identities(graph.nodes@, nodes.0.project), graph.nodes@.len() - 1))
+                ==> ordered_prefix(node_identities(graph.nodes@, admitted_project(nodes)), graph.nodes@.len() - 1))
             && (preserves_rows(admitted_refs(nodes), admitted_source(nodes))
                 ==> preserves_rows(graph.nodes@, admitted_source(nodes)))
             && (preserves_rows(borrowed_refs(edges), borrowed_source(edges))
