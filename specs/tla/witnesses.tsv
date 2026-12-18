@@ -1707,6 +1707,7 @@ assessment_aiv16/AssessmentAiv16.unverified.expect-violation.cfg	12	Invariant No
 assessment_aiv16/AssessmentAiv16.visits.expect-violation.cfg	12	Invariant NotReachedVisits is violated.
 assessment_aiview/AssessmentAiview.scope-channel.expect-violation.cfg	12	Invariant NotReachedScopeChannelUnavailable is violated.
 assessment_aib10/AssessmentAib10.consumer-capacity.expect-violation.cfg	12	Invariant NotReachedConsumerCapacity is violated.
+assessment_aib10/AssessmentAib10.linkage-evidence.expect-violation.cfg	12	Invariant NotReachedLinkageEvidence is violated.
 assessment_aib10/AssessmentAib10.currency.expect-violation.cfg	12	Invariant NotReachedCurrency is violated.
 assessment_aib10/AssessmentAib10.duplicate.expect-violation.cfg	12	Invariant NotReachedDuplicate is violated.
 assessment_aib10/AssessmentAib10.edge.expect-violation.cfg	12	Invariant NotReachedEdge is violated.
