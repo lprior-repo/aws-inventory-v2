@@ -1,15 +1,21 @@
-use crate::finance::bill::{BillError, BillFile, BillReconciliation, BillTotal, reconcile_bill};
+use crate::finance::bill::{
+    BillError, BillFile, BillReconciliation, BillSourceIdentity, BillTotal, reconcile_bill,
+};
 use crate::finance::bill::verified_checksum::VerifiedShardChecksum;
 mod decision;
+mod cost;
 
 #[cfg(inventory_verus)]
 use vstd::prelude::*;
 
-use crate::finance::cur2_adapter::{Cur2AdapterError, Cur2ExportRow};
+use crate::finance::cur2_adapter::{
+    Cur2AdapterError, Cur2CostColumn, Cur2CostEvidence, Cur2CostRowEvidence,
+    Cur2CostShardEvidence, Cur2ExportRow,
+};
 use crate::finance::cur_line::BillingPeriod;
 use crate::prices::p01::Money;
-use parquet::basic::{Compression, ConvertedType, Type as PhysicalType};
-use parquet::file::metadata::{ParquetMetaData, RowGroupMetaData};
+use parquet::basic::Compression;
+use parquet::file::metadata::RowGroupMetaData;
 use parquet::file::reader::{FileReader, SerializedFileReader};
 use parquet::record::{Field, Row};
 use sha2::{Digest, Sha256};
@@ -57,12 +63,14 @@ pub struct Cur2ReadResult {
     coverage: Cur2Coverage,
     loaded_shards: Vec<LoadedShard>,
     ledger: Option<Cur2Ledger>,
+    cost_evidence: Option<Cur2CostEvidence>,
 }
 
 impl Cur2ReadResult {
     pub const fn coverage(&self) -> Cur2Coverage { self.coverage }
     pub fn loaded_shards(&self) -> &[LoadedShard] { &self.loaded_shards }
     pub const fn ledger(&self) -> Option<&Cur2Ledger> { self.ledger.as_ref() }
+    pub const fn cost_evidence(&self) -> Option<&Cur2CostEvidence> { self.cost_evidence.as_ref() }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -70,12 +78,18 @@ pub struct LoadedShard {
     partition: String,
     sha256: [u8; 32],
     row_count: usize,
+    selected_cost_column: Cur2CostColumn,
+    has_net_unblended_cost: bool,
+    has_unblended_cost: bool,
 }
 
 impl LoadedShard {
     pub fn partition(&self) -> &str { &self.partition }
     pub const fn sha256(&self) -> [u8; 32] { self.sha256 }
     pub const fn row_count(&self) -> usize { self.row_count }
+    pub const fn selected_cost_column(&self) -> Cur2CostColumn { self.selected_cost_column }
+    pub const fn has_net_unblended_cost(&self) -> bool { self.has_net_unblended_cost }
+    pub const fn has_unblended_cost(&self) -> bool { self.has_unblended_cost }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -386,8 +400,10 @@ pub fn read_cur2_from_local_manifest(
     period: &BillingPeriod<'_>,
     bounds: &ReadBounds,
 ) -> Result<Cur2ReadResult, ReadPlanError> {
-    read_cur2_from_local_manifest_with(root, manifest_path, period, bounds, |_| Ok::<(), ReadPlanError>(()))
-        .map(|(result, _)| result)
+    read_cur2_from_local_manifest_with(root, manifest_path, period, bounds, |_, _| {
+        Ok::<(), std::convert::Infallible>(())
+    })
+    .map(|(result, _)| result)
 }
 
 pub fn read_cur2_from_local_manifest_with<T, E>(
@@ -395,7 +411,7 @@ pub fn read_cur2_from_local_manifest_with<T, E>(
     manifest_path: &Path,
     period: &BillingPeriod<'_>,
     bounds: &ReadBounds,
-    consume: impl for<'id, 'data> FnOnce(&BillReconciliation<'id, 'data>) -> Result<T, E>,
+    consume: impl for<'id, 'data> FnOnce(&BillReconciliation<'id, 'data>, &Cur2CostEvidence) -> Result<T, E>,
 ) -> Result<(Cur2ReadResult, Option<Result<T, E>>), ReadPlanError> {
     if !safe_relative_path(manifest_path.to_str().ok_or(ReadPlanError::InvalidPath)?) {
         return Err(ReadPlanError::InvalidPath);
@@ -444,8 +460,10 @@ pub fn read_cur2_manifest(
     period: &BillingPeriod<'_>,
     bounds: &ReadBounds,
 ) -> Result<Cur2ReadResult, ReadPlanError> {
-    read_cur2_manifest_with(root, manifest, period, bounds, |_| Ok::<(), ReadPlanError>(()))
-        .map(|(result, _)| result)
+    read_cur2_manifest_with(root, manifest, period, bounds, |_, _| {
+        Ok::<(), std::convert::Infallible>(())
+    })
+    .map(|(result, _)| result)
 }
 
 pub fn read_cur2_manifest_with<T, E>(
@@ -453,7 +471,7 @@ pub fn read_cur2_manifest_with<T, E>(
     manifest: &CurManifest,
     period: &BillingPeriod<'_>,
     bounds: &ReadBounds,
-    consume: impl for<'id, 'data> FnOnce(&BillReconciliation<'id, 'data>) -> Result<T, E>,
+    consume: impl for<'id, 'data> FnOnce(&BillReconciliation<'id, 'data>, &Cur2CostEvidence) -> Result<T, E>,
 ) -> Result<(Cur2ReadResult, Option<Result<T, E>>), ReadPlanError> {
     let plan = plan_cur2_read(manifest, period, bounds)?;
     let root = fs::canonicalize(root).map_err(|_| ReadPlanError::Io)?;
@@ -487,8 +505,17 @@ pub fn read_cur2_manifest_with<T, E>(
     let files = ingest_verified_shards(&plan, &loaded, &owned_exports, verified_checksums)?;
     let reconciliation = reconcile_bill(&files).map_err(map_ledger_error)?;
     let ledger = own_ledger(&reconciliation)?;
-    let consumed = consume(&reconciliation);
-    Ok((Cur2ReadResult { coverage: Cur2Coverage::CompleteProvisional, loaded_shards: loaded, ledger: Some(ledger) }, Some(consumed)))
+    let cost_evidence = cost::build_evidence(&loaded, &ranges, &rows, &files)?;
+    let consumed = consume(&reconciliation, &cost_evidence);
+    Ok((
+        Cur2ReadResult {
+            coverage: Cur2Coverage::CompleteProvisional,
+            loaded_shards: loaded,
+            ledger: Some(ledger),
+            cost_evidence: Some(cost_evidence),
+        },
+        Some(consumed),
+    ))
 }
 
 fn ingest_verified_shards<'source, 'rows>(
@@ -533,7 +560,12 @@ fn ingest_verified_shards<'source, 'rows>(
 }
 
 fn incomplete(loaded_shards: Vec<LoadedShard>) -> Cur2ReadResult {
-    Cur2ReadResult { coverage: Cur2Coverage::IncompleteMissingShard, loaded_shards, ledger: None }
+    Cur2ReadResult {
+        coverage: Cur2Coverage::IncompleteMissingShard,
+        loaded_shards,
+        ledger: None,
+        cost_evidence: None,
+    }
 }
 
 fn resolve_shard_path(root: &Path, relative: &str) -> Result<std::path::PathBuf, ReadPlanError> {
@@ -570,7 +602,7 @@ fn read_shard(
     *observed_bytes = observed_bytes.checked_add(shard.byte_len)
         .filter(|length| *length <= plan.bounds.max_total_bytes).ok_or(ReadPlanError::SizeLimit)?;
     let (reader, digest) = verified_snapshot_reader(&file, shard.byte_len, &shard.sha256)?;
-    validate_schema(reader.metadata(), plan.bounds.max_columns)?;
+    let cost_schema = cost::validate_schema(reader.metadata(), plan.bounds.max_columns)?;
     validate_row_groups(reader.metadata().row_groups(), plan.bounds, observed_row_groups)?;
     let expected_rows = usize::try_from(reader.metadata().file_metadata().num_rows())
         .map_err(|_| ReadPlanError::RowLimit)?;
@@ -593,7 +625,14 @@ fn read_shard(
     if row_count != expected_rows { return Err(ReadPlanError::Parquet); }
     let verified_checksum = VerifiedShardChecksum::after_manifest_match(digest);
     let end = rows.len();
-    let loaded = LoadedShard { partition: shard.partition.clone(), sha256: digest, row_count };
+    let loaded = LoadedShard {
+        partition: shard.partition.clone(),
+        sha256: digest,
+        row_count,
+        selected_cost_column: cost_schema.selected_cost_column,
+        has_net_unblended_cost: cost_schema.has_net_unblended_cost,
+        has_unblended_cost: cost_schema.has_unblended_cost,
+    };
     Ok((loaded, (start, end), verified_checksum))
 }
 
@@ -652,38 +691,6 @@ fn snapshot_and_hash_file(file: &File, expected_len: u64) -> Result<(File, [u8; 
     Ok((snapshot, hasher.finalize().into()))
 }
 
-fn validate_schema(metadata: &ParquetMetaData, maximum: usize) -> Result<(), ReadPlanError> {
-    let schema = metadata.file_metadata().schema();
-    let fields = schema.get_fields();
-    let mut all_columns_supported = true;
-    let mut duplicate_column = false;
-    for (index, field) in fields.iter().enumerate() {
-        all_columns_supported &= decision::supported_column(field.name());
-        duplicate_column |= fields.iter().skip(index.saturating_add(1))
-            .any(|other| other.name() == field.name());
-    }
-    let required_columns_present = CUR2_REQUIRED_COLUMNS.iter()
-        .all(|required| fields.iter().any(|field| field.name() == *required));
-    let has_cost_column = fields.iter().any(|field| {
-        field.name() == "line_item_unblended_cost" || field.name() == "line_item_net_unblended_cost"
-    });
-    if !decision::schema_admitted(
-        fields.len(), maximum, MAX_CUR2_COLUMNS, all_columns_supported,
-        required_columns_present, has_cost_column,
-    ) {
-        return Err(ReadPlanError::SchemaMismatch);
-    }
-    if duplicate_column { return Err(ReadPlanError::SchemaMismatch); }
-    for field in fields {
-        if field.is_group() || field.get_physical_type() != PhysicalType::BYTE_ARRAY
-            || field.get_basic_info().converted_type() != ConvertedType::UTF8
-            || !matches!(field.get_basic_info().repetition(),
-                parquet::basic::Repetition::REQUIRED | parquet::basic::Repetition::OPTIONAL)
-            || field.name().len() > MAX_CUR2_FIELD_BYTES
-        { return Err(ReadPlanError::SchemaMismatch); }
-    }
-    Ok(())
-}
 
 
 fn validate_row_groups(
@@ -721,14 +728,15 @@ struct OwnedCur2Row {
     usage_end: Option<String>,
     usage_amount: Option<String>,
     amount: Option<String>,
+    selected_cost_column: Cur2CostColumn,
     currency: Option<String>,
     resource_id: Option<String>,
+    bedrock_model: Option<String>,
 }
 
 fn owned_row(row_number: usize, record: &Row, period: &str) -> Result<OwnedCur2Row, ReadPlanError> {
     validate_record(record, period)?;
-    let unblended = record_text(record, "line_item_unblended_cost")?;
-    let net = record_text(record, "line_item_net_unblended_cost")?;
+    let selected_cost = cost::selected_row_cost(record)?;
     Ok(OwnedCur2Row {
         row_number,
         line_item_type: record_text(record, "line_item_line_item_type")?,
@@ -742,9 +750,11 @@ fn owned_row(row_number: usize, record: &Row, period: &str) -> Result<OwnedCur2R
         usage_start: record_text(record, "line_item_usage_start_date")?,
         usage_end: record_text(record, "line_item_usage_end_date")?,
         usage_amount: record_text(record, "line_item_usage_amount")?,
-        amount: net.or(unblended),
+        amount: Some(selected_cost.text),
+        selected_cost_column: selected_cost.selected_cost_column,
         currency: record_text(record, "line_item_currency_code")?,
         resource_id: record_text(record, "line_item_resource_id")?,
+        bedrock_model: record_text(record, "product_model")?.filter(|model| !model.is_empty()),
     })
 }
 
@@ -823,6 +833,7 @@ fn export_row(row: &OwnedCur2Row) -> Cur2ExportRow<'_> {
         amount: row.amount.as_deref(),
         currency: row.currency.as_deref(),
         resource_id: row.resource_id.as_deref(),
+        bedrock_model: row.bedrock_model.as_deref(),
     }
 }
 

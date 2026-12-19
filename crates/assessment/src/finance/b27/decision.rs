@@ -95,6 +95,7 @@ pub(super) fn supported_column(name: &str) -> bool {
             | "reservation_reservation_a_r_n"
             | "line_item_availability_zone"
             | "line_item_resource_id"
+            | "product_model"
     )
 }
 
@@ -190,6 +191,7 @@ pub(super) fn hex_nibble(value: u8) -> Option<u8> {
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures
     result.is_some() == (expected > 0
+        && selected <= bounds
         && expected <= bounds
         && selected == expected
         && loaded == selected

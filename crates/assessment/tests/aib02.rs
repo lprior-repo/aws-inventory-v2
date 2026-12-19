@@ -24,6 +24,7 @@ fn row(kind: &str) -> Cur2ExportRow<'_> {
         amount: Some("12.34"),
         currency: Some("USD"),
         resource_id: Some("i-123"),
+        bedrock_model: None,
     }
 }
 

@@ -144,6 +144,7 @@ fn priced_cur2_row() -> Cur2ExportRow<'static> {
         amount: Some("23.45"),
         currency: Some("USD"),
         resource_id: Some("i-0123ABcd"),
+        bedrock_model: None,
     }
 }
 

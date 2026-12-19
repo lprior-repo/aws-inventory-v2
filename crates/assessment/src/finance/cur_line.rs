@@ -285,6 +285,10 @@ impl<'a> BillingPeriod<'a> {
         })
     }
 
+    pub const fn as_str(&self) -> &'a str {
+        self.raw
+    }
+
     pub const fn year(self) -> u16 {
         self.year
     }
@@ -293,9 +297,6 @@ impl<'a> BillingPeriod<'a> {
         self.month
     }
 
-    pub const fn as_str(self) -> &'a str {
-        self.raw
-    }
 }
 
 #[cfg_attr(inventory_verus, verus_verify)]

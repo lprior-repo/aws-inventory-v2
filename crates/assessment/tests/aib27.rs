@@ -1,7 +1,6 @@
-use inventory_assessment::finance::account_allocation::{
-    AccountAggregationObservation, allocate_accounts_snapshot,
-};
 use inventory_assessment::finance::cur_line::BillingPeriod;
+use inventory_assessment::finance::bill::BillSourceIdentity;
+use inventory_assessment::finance::cur2_adapter::Cur2CostColumn;
 use inventory_assessment::finance::b27::{
     Cur2Coverage, Cur2EvidenceStatus, CurManifest, ReadBounds, ReadPlanError,
     read_cur2_from_local_manifest, read_cur2_from_local_manifest_with,
@@ -42,10 +41,6 @@ fn write_shard(root: &Path, name: &str, amount: &str) -> TestResult<(String, u64
     write_shard_with_columns(root, name, amount, COLUMNS)
 }
 
-fn write_shard_missing_account(root: &Path, name: &str, amount: &str) -> TestResult<(String, u64)> {
-    write_shard_with_account(root, name, amount, COLUMNS, "Usage", None)
-}
-
 fn write_empty_shard(root: &Path, name: &str) -> TestResult<(String, u64)> {
     let fields = COLUMNS.iter()
         .map(|column| format!("OPTIONAL BYTE_ARRAY {column} (UTF8);"))
@@ -72,7 +67,15 @@ fn write_empty_shard(root: &Path, name: &str) -> TestResult<(String, u64)> {
 }
 
 fn write_header_only_shard(root: &Path, name: &str) -> TestResult<(String, u64)> {
-    let fields = COLUMNS.iter()
+    write_header_only_shard_with_columns(root, name, COLUMNS)
+}
+
+fn write_header_only_shard_with_columns(
+    root: &Path,
+    name: &str,
+    columns: &[&str],
+) -> TestResult<(String, u64)> {
+    let fields = columns.iter()
         .map(|column| format!("OPTIONAL BYTE_ARRAY {column} (UTF8);"))
         .collect::<Vec<_>>()
         .join(" ");
@@ -92,18 +95,6 @@ fn write_credit_shard(root: &Path, name: &str, amount: &str) -> TestResult<(Stri
     write_shard_with_kind(root, name, amount, COLUMNS, "Credit")
 }
 
-fn write_shard_with_account_and_kind(
-    root: &Path,
-    name: &str,
-    amount: &str,
-    line_type: &str,
-    usage_account: &str,
-) -> TestResult<(String, u64)> {
-    write_shard_with_account(
-        root, name, amount, COLUMNS, line_type, Some(usage_account),
-    )
-}
-
 fn write_shard_with_columns(
     root: &Path,
     name: &str,
@@ -113,23 +104,10 @@ fn write_shard_with_columns(
     write_shard_with_kind(root, name, amount, columns, "Usage")
 }
 
-fn write_shard_with_kind(
+fn write_mixed_cost_shard(
     root: &Path,
     name: &str,
-    amount: &str,
     columns: &[&str],
-    line_type: &str,
-) -> TestResult<(String, u64)> {
-    write_shard_with_account(root, name, amount, columns, line_type, Some("210987654321"))
-}
-
-fn write_shard_with_account(
-    root: &Path,
-    name: &str,
-    amount: &str,
-    columns: &[&str],
-    line_type: &str,
-    usage_account: Option<&str>,
 ) -> TestResult<(String, u64)> {
     let fields = columns.iter()
         .map(|column| format!("OPTIONAL BYTE_ARRAY {column} (UTF8);"))
@@ -145,21 +123,93 @@ fn write_shard_with_account(
         let mut column_writer = row_group.next_column()?.ok_or_else(|| {
             io::Error::other("Parquet writer ended before its schema")
         })?;
-        let value = if *column == "line_item_usage_account_id" {
-            usage_account
-        } else {
-            Some(fixture_value(column, amount, line_type))
+        let values = match *column {
+            "line_item_net_unblended_cost" => vec![Some("0.5000000000"), None],
+            "line_item_unblended_cost" => vec![Some("8.0000000000"), Some("2.0000000000")],
+            _ => vec![Some(fixture_value(column, "2.0000000000", "Usage")); 2],
         };
-        match value {
-            Some(value) => {
-                column_writer.typed::<ByteArrayType>()
-                    .write_batch(&[ByteArray::from(value)], Some(&[1]), None)?;
-            }
-            None => {
-                column_writer.typed::<ByteArrayType>()
-                    .write_batch(&[], Some(&[0]), None)?;
-            }
-        }
+        let encoded = values.iter().filter_map(|value| value.map(ByteArray::from)).collect::<Vec<_>>();
+        let validity = values.iter().map(|value| if value.is_some() { 1_i16 } else { 0_i16 }).collect::<Vec<_>>();
+        column_writer.typed::<ByteArrayType>()
+            .write_batch(&encoded, Some(&validity), None)?;
+        column_writer.close()?;
+    }
+    row_group.close()?;
+    writer.close()?;
+    let length = u64::try_from(bytes.len())?;
+    let checksum = shard_checksum(&bytes, length);
+    fs::write(root.join(name), &bytes)?;
+    Ok((hex(&checksum)?, length))
+}
+
+fn write_model_shard(
+    root: &Path,
+    name: &str,
+    model: Option<&str>,
+) -> TestResult<(String, u64)> {
+    let columns = [
+        "bill_billing_period_start_date", "bill_payer_account_id", "line_item_line_item_type",
+        "line_item_usage_account_id", "line_item_usage_start_date", "line_item_usage_end_date",
+        "line_item_usage_amount", "line_item_currency_code", "line_item_usage_type",
+        "product_servicecode", "product_region", "line_item_unblended_cost", "product_model",
+    ];
+    let fields = columns.iter()
+        .map(|column| format!("OPTIONAL BYTE_ARRAY {column} (UTF8);"))
+        .collect::<Vec<_>>()
+        .join(" ");
+    let schema = Arc::new(parse_message_type(&format!("message cur {{ {fields} }}"))?);
+    let properties = Arc::new(WriterProperties::builder()
+        .set_compression(Compression::UNCOMPRESSED).build());
+    let mut bytes = Vec::new();
+    let mut writer = SerializedFileWriter::new(&mut bytes, schema, properties)?;
+    let mut row_group = writer.next_row_group()?;
+    for column in columns {
+        let mut column_writer = row_group.next_column()?.ok_or_else(|| {
+            io::Error::other("Parquet writer ended before its schema")
+        })?;
+        let field_value = if column == "product_model" {
+            model
+        } else {
+            Some(fixture_value(column, "1.0000000000", "Usage"))
+        };
+        let encoded = field_value.map(ByteArray::from).into_iter().collect::<Vec<_>>();
+        let validity = [i16::from(field_value.is_some())];
+        column_writer.typed::<ByteArrayType>()
+            .write_batch(&encoded, Some(&validity), None)?;
+        column_writer.close()?;
+    }
+    row_group.close()?;
+    writer.close()?;
+    let length = u64::try_from(bytes.len())?;
+    let checksum = shard_checksum(&bytes, length);
+    fs::write(root.join(name), &bytes)?;
+    Ok((hex(&checksum)?, length))
+}
+
+fn write_shard_with_kind(
+    root: &Path,
+    name: &str,
+    amount: &str,
+    columns: &[&str],
+    line_type: &str,
+) -> TestResult<(String, u64)> {
+    let fields = columns.iter()
+        .map(|column| format!("OPTIONAL BYTE_ARRAY {column} (UTF8);"))
+        .collect::<Vec<_>>()
+        .join(" ");
+    let schema = Arc::new(parse_message_type(&format!("message cur {{ {fields} }}"))?);
+    let properties = Arc::new(WriterProperties::builder()
+        .set_compression(Compression::UNCOMPRESSED).build());
+    let mut bytes = Vec::new();
+    let mut writer = SerializedFileWriter::new(&mut bytes, schema, properties)?;
+    let mut row_group = writer.next_row_group()?;
+    for column in columns {
+        let mut column_writer = row_group.next_column()?.ok_or_else(|| {
+            io::Error::other("Parquet writer ended before its schema")
+        })?;
+        let value = fixture_value(column, amount, line_type);
+        column_writer.typed::<ByteArrayType>()
+            .write_batch(&[ByteArray::from(value)], Some(&[1]), None)?;
         column_writer.close()?;
     }
     row_group.close()?;
@@ -186,6 +236,7 @@ fn fixture_value<'a>(column: &str, amount: &'a str, line_type: &'a str) -> &'a s
         "line_item_availability_zone" => "us-east-1a",
         "line_item_resource_id" => "i-00000000000000001",
         "line_item_unblended_cost" => amount,
+        "product_model" => "anthropic.claude-3",
         _ => "unsupported-extension",
     };
     value
@@ -269,6 +320,10 @@ fn local_manifest_reads_both_pinned_parquet_shards_once_and_reconciles_their_row
     assert_eq!(ledger.line_count(), 2);
     assert_eq!(ledger.source_checksums().len(), 2);
     assert!(result.loaded_shards().iter().all(|shard| ledger.source_checksums().contains(&shard.sha256())));
+    let cost_evidence = result.cost_evidence().ok_or_else(|| io::Error::other("complete read omitted cost evidence"))?;
+    assert_eq!(cost_evidence.shards().len(), 2);
+    assert_eq!(cost_evidence.rows().len(), 2);
+    assert_eq!(cost_evidence.metric(), Some(Cur2CostColumn::UnblendedCost));
     assert!(ledger.source_checksums().iter().all(|checksum| result.loaded_shards().iter().any(|shard| shard.sha256() == *checksum)));
     let total = ledger.totals().first()
         .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidData, "ledger omitted total"))?;
@@ -283,6 +338,220 @@ fn local_manifest_reads_both_pinned_parquet_shards_once_and_reconciles_their_row
     assert_eq!(total.charges(), 40_000_000_000);
     assert_eq!(total.credits(), 0);
     assert_eq!(total.net(), 40_000_000_000);
+    Ok(())
+}
+
+#[test]
+fn selected_cost_evidence_records_schema_preference_and_per_row_fallback() -> TestResult<()> {
+    use inventory_assessment::finance::b27::read_cur2_from_local_manifest;
+    use inventory_assessment::finance::cur2_adapter::Cur2CostColumn;
+
+    let root = tempfile::tempdir()?;
+    let period = BillingPeriod::parse("2026-01")?;
+    let columns = [
+        "bill_billing_period_start_date", "bill_payer_account_id", "line_item_line_item_type",
+        "line_item_usage_account_id", "line_item_usage_start_date", "line_item_usage_end_date",
+        "line_item_usage_amount", "line_item_currency_code", "line_item_usage_type",
+        "product_servicecode", "product_region", "line_item_unblended_cost",
+        "line_item_net_unblended_cost",
+    ];
+    let (digest, bytes) = write_mixed_cost_shard(root.path(), "mixed.parquet", &columns)?;
+    write_manifest(root.path(), 1, &[manifest_shard("p1", "mixed.parquet", &digest, bytes, 1)])?;
+    let result = read_cur2_from_local_manifest(root.path(), Path::new("manifest.json"), &period, &ReadBounds::standard())?;
+    let evidence = result.cost_evidence().ok_or_else(|| io::Error::other("missing cost evidence"))?;
+    assert_eq!(evidence.selected_cost_column(), Some(Cur2CostColumn::NetUnblendedCost));
+    assert_eq!(evidence.metric(), None);
+    let first = evidence.rows().first().ok_or_else(|| io::Error::other("missing net row evidence"))?;
+    let second = evidence.rows().get(1).ok_or_else(|| io::Error::other("missing fallback row evidence"))?;
+    assert_eq!(first.source_row_number(), 1);
+    assert_eq!(first.selected_cost_column(), Cur2CostColumn::NetUnblendedCost);
+    assert_eq!(first.amount().scaled_units(), 5_000_000_000);
+    assert_eq!(second.source_row_number(), 2);
+    assert_eq!(second.selected_cost_column(), Cur2CostColumn::UnblendedCost);
+    assert_eq!(second.amount().scaled_units(), 20_000_000_000);
+    assert_eq!(evidence.shards().first().map(|shard| shard.partition()), Some("p1"));
+    Ok(())
+}
+
+#[test]
+fn optional_product_model_is_read_from_real_parquet_and_not_inferred() -> TestResult<()> {
+    let root = tempfile::tempdir()?;
+    let period = BillingPeriod::parse("2026-01")?;
+    let (model_digest, model_bytes) = write_model_shard(
+        root.path(), "model.parquet", Some("anthropic.claude-3"),
+    )?;
+    let (absent_digest, absent_bytes) = write_shard(root.path(), "absent.parquet", "2.0000000000")?;
+    write_manifest(root.path(), 2, &[
+        manifest_shard("model", "model.parquet", &model_digest, model_bytes, 1),
+        manifest_shard("absent", "absent.parquet", &absent_digest, absent_bytes, 1),
+    ])?;
+    let (result, projected) = read_cur2_from_local_manifest_with(
+        root.path(), Path::new("manifest.json"), &period, &ReadBounds::standard(),
+        |reconciliation, _| Ok::<_, &'static str>(reconciliation.contributions().iter().map(|entry| (
+            entry.source_file_id().to_owned(), entry.source_line().bedrock_model().map(str::to_owned),
+        )).collect::<Vec<_>>()),
+    )?;
+    assert_eq!(result.coverage(), Cur2Coverage::CompleteProvisional);
+    assert_eq!(projected, Some(Ok(vec![
+        ("model".to_owned(), Some("anthropic.claude-3".to_owned())),
+        ("absent".to_owned(), None),
+    ])));
+    Ok(())
+}
+
+#[test]
+fn optional_product_model_preserves_null_and_empty_as_absent() -> TestResult<()> {
+    let root = tempfile::tempdir()?;
+    let period = BillingPeriod::parse("2026-01")?;
+    let (null_digest, null_bytes) = write_model_shard(root.path(), "null.parquet", None)?;
+    let (empty_digest, empty_bytes) = write_model_shard(root.path(), "empty.parquet", Some(""))?;
+    write_manifest(root.path(), 2, &[
+        manifest_shard("null", "null.parquet", &null_digest, null_bytes, 1),
+        manifest_shard("empty", "empty.parquet", &empty_digest, empty_bytes, 1),
+    ])?;
+    let (result, projected) = read_cur2_from_local_manifest_with(
+        root.path(), Path::new("manifest.json"), &period, &ReadBounds::standard(),
+        |reconciliation, _| Ok::<_, &'static str>(reconciliation.contributions().iter().map(|entry| (
+            entry.source_file_id().to_owned(), entry.source_line().bedrock_model().map(str::to_owned),
+        )).collect::<Vec<_>>()),
+    )?;
+    assert_eq!(result.coverage(), Cur2Coverage::CompleteProvisional);
+    assert_eq!(projected, Some(Ok(vec![
+        ("empty".to_owned(), None),
+        ("null".to_owned(), None),
+    ])));
+    Ok(())
+}
+
+#[test]
+fn empty_cost_evidence_retains_schema_selection_and_missing_shard_has_none() -> TestResult<()> {
+    use inventory_assessment::finance::b27::read_cur2_from_local_manifest;
+    use inventory_assessment::finance::cur2_adapter::Cur2CostColumn;
+
+    let root = tempfile::tempdir()?;
+    let period = BillingPeriod::parse("2026-01")?;
+    let (digest, bytes) = write_header_only_shard(root.path(), "empty.parquet")?;
+    write_manifest(root.path(), 1, &[manifest_shard("p1", "empty.parquet", &digest, bytes, 1)])?;
+    let result = read_cur2_from_local_manifest(root.path(), Path::new("manifest.json"), &period, &ReadBounds::standard())?;
+    let evidence = result.cost_evidence().ok_or_else(|| io::Error::other("missing empty evidence"))?;
+    assert!(evidence.rows().is_empty());
+    assert_eq!(evidence.metric(), Some(Cur2CostColumn::UnblendedCost));
+    assert_eq!(evidence.selected_cost_column(), Some(Cur2CostColumn::UnblendedCost));
+    assert_eq!(evidence.shards().first().map(|shard| shard.row_count()), Some(0));
+    fs::remove_file(root.path().join("empty.parquet"))?;
+    let incomplete = read_cur2_from_local_manifest(root.path(), Path::new("manifest.json"), &period, &ReadBounds::standard())?;
+    assert!(incomplete.cost_evidence().is_none());
+    Ok(())
+}
+
+#[test]
+fn verified_callback_receives_borrowed_source_preserving_contributions_after_complete_read() -> TestResult<()> {
+    let root = tempfile::tempdir()?;
+    let period = BillingPeriod::parse("2026-01")?;
+    let (usage_digest, usage_bytes) = write_shard(root.path(), "usage.parquet", "1.2500000000")?;
+    let (credit_digest, credit_bytes) = write_credit_shard(root.path(), "credit.parquet", "-0.5000000000")?;
+    write_manifest(root.path(), 2, &[
+        manifest_shard("partition-a", "usage.parquet", &usage_digest, usage_bytes, 1),
+        manifest_shard("partition-b", "credit.parquet", &credit_digest, credit_bytes, 1),
+    ])?;
+    let (result, allocated) = read_cur2_from_local_manifest_with(
+        root.path(), Path::new("manifest.json"), &period, &ReadBounds::standard(),
+        |reconciliation, cost_evidence| {
+            let mut contributions = reconciliation.contributions().iter().map(|entry| (
+                entry.source_file_id().to_owned(),
+                entry.source_file_index(),
+                entry.source_line().row_number(),
+                entry.source_line_index(),
+                entry.source_line().line_item_type().to_owned(),
+                entry.source_line().normalized().usage_account().map(str::to_owned),
+                entry.amount().scaled_units(),
+            )).collect::<Vec<_>>();
+            let cost_rows = cost_evidence.rows().iter().map(|row| (
+                row.shard_index(), row.source_row_number(), row.selected_cost_column(), row.amount().scaled_units(),
+            )).collect::<Vec<_>>();
+            let metric = cost_evidence.metric();
+            let source_rows = cost_evidence.shards().iter().enumerate().map(|(index, shard)| {
+                reconciliation.source_rows(index).map(|(source, row_numbers)| (
+                    shard.partition().to_owned(),
+                    source.source_identity() == BillSourceIdentity::ManifestContentChecksum(shard.source_checksum()),
+                    row_numbers.to_vec(),
+                ))
+            }).collect::<Option<Vec<_>>>();
+            contributions.sort_unstable_by(|left, right| left.0.cmp(&right.0));
+            let rows_match_contributions = contributions.iter().all(|contribution| {
+                cost_rows.iter().any(|row| {
+                    row.0 == contribution.1
+                        && row.1 == contribution.2
+                        && row.3 == contribution.6
+                })
+            });
+            Ok::<_, &'static str>((metric, cost_rows, contributions, source_rows, rows_match_contributions))
+        },
+    )?;
+
+    assert_eq!(result.coverage(), Cur2Coverage::CompleteProvisional);
+    assert_eq!(result.loaded_shards().len(), 2);
+    assert_eq!(allocated, Some(Ok((
+        Some(Cur2CostColumn::UnblendedCost),
+        vec![
+            (0, 1, Cur2CostColumn::UnblendedCost, 12_500_000_000),
+            (1, 1, Cur2CostColumn::UnblendedCost, -5_000_000_000),
+        ],
+        vec![
+            ("partition-a".to_owned(), 0, 1, 0, "Usage".to_owned(), Some("210987654321".to_owned()), 12_500_000_000),
+            ("partition-b".to_owned(), 1, 1, 0, "Credit".to_owned(), Some("210987654321".to_owned()), -5_000_000_000),
+        ],
+        Some(vec![
+            ("partition-a".to_owned(), true, vec![1]),
+            ("partition-b".to_owned(), true, vec![1]),
+        ]),
+        true,
+    ))));
+    Ok(())
+}
+
+#[test]
+fn verified_callback_error_is_separate_from_read_error_and_missing_never_invokes_it() -> TestResult<()> {
+    let root = two_shard_fixture()?;
+    let period = BillingPeriod::parse("2026-01")?;
+    let (complete, allocation_error) = read_cur2_from_local_manifest_with(
+        root.path(), Path::new("manifest.json"), &period, &ReadBounds::standard(),
+        |_, _| Err::<(), _>("allocation overflow"),
+    )?;
+    assert_eq!(complete.coverage(), Cur2Coverage::CompleteProvisional);
+    assert_eq!(allocation_error, Some(Err("allocation overflow")));
+
+    let first_path = root.path().join("first.parquet");
+    let first_bytes = fs::read(&first_path)?;
+    let mut corrupted = first_bytes.clone();
+    let first_byte = corrupted.first_mut().ok_or_else(|| io::Error::other("shard has no bytes"))?;
+    *first_byte ^= 1;
+    fs::write(&first_path, corrupted)?;
+    let checksum_callback_called = std::cell::Cell::new(false);
+    let checksum_failure = read_cur2_from_local_manifest_with(
+        root.path(), Path::new("manifest.json"), &period, &ReadBounds::standard(),
+        |_, _| {
+            checksum_callback_called.set(true);
+            Ok::<_, &'static str>(())
+        },
+    );
+    assert!(matches!(checksum_failure, Err(ReadPlanError::ChecksumMismatch)));
+    assert!(!checksum_callback_called.get());
+    fs::write(&first_path, first_bytes)?;
+
+    fs::remove_file(root.path().join("second.parquet"))?;
+    let callback_called = std::cell::Cell::new(false);
+    let (incomplete, allocation) = read_cur2_from_local_manifest_with(
+        root.path(), Path::new("manifest.json"), &period, &ReadBounds::standard(),
+        |_, _| {
+            callback_called.set(true);
+            Ok::<_, &'static str>(())
+        },
+    )?;
+    assert_eq!(incomplete.coverage(), Cur2Coverage::IncompleteMissingShard);
+    assert!(incomplete.ledger().is_none());
+    assert_eq!(allocation, None);
+    assert!(!callback_called.get());
     Ok(())
 }
 
@@ -320,6 +589,11 @@ fn verified_empty_parquet_shard_is_loaded_and_keeps_manifest_provenance() -> Tes
     assert_eq!(ledger.line_count(), 1);
     assert!(ledger.source_checksums().contains(&empty.sha256()));
     assert!(ledger.source_checksums().contains(&row.sha256()));
+    let cost_evidence = result.cost_evidence().ok_or_else(|| io::Error::other("complete read omitted cost evidence"))?;
+    assert_eq!(cost_evidence.shards().len(), 2);
+    assert_eq!(cost_evidence.rows().len(), 1);
+    assert_eq!(cost_evidence.selected_cost_column(), Some(Cur2CostColumn::UnblendedCost));
+    assert_eq!(cost_evidence.metric(), Some(Cur2CostColumn::UnblendedCost));
     let total = ledger.totals().first()
         .ok_or_else(|| io::Error::other("ledger omitted the non-empty shard total"))?;
     assert_eq!(total.net(), 12_500_000_000);
@@ -337,22 +611,11 @@ fn verified_header_only_parquet_shard_is_authoritative_without_rows() -> TestRes
         &[manifest_shard("empty-partition", "header-only.parquet", &digest, bytes, 1)],
     )?;
 
-    let mut callback_count = 0usize;
-    let (result, allocation) = read_cur2_from_local_manifest_with(
+    let result = read_cur2_from_local_manifest(
         root.path(), Path::new("manifest.json"), &period, &ReadBounds::standard(),
-        |reconciliation| {
-            callback_count += 1;
-            allocate_accounts_snapshot(reconciliation)
-        },
     )?;
-    let snapshot = allocation.ok_or_else(|| io::Error::other("complete read skipped its allocator callback"))??;
-    assert_eq!(callback_count, 1);
 
     assert_eq!(result.coverage(), Cur2Coverage::CompleteProvisional);
-    assert_eq!(snapshot.observation(), AccountAggregationObservation::ObservedEmpty);
-    assert!(snapshot.categories().is_empty());
-    assert!(snapshot.accounts().is_empty());
-    assert!(snapshot.scopes().is_empty());
     let shard = result.loaded_shards().first()
         .ok_or_else(|| io::Error::other("header-only shard was not loaded"))?;
     assert_eq!(shard.partition(), "empty-partition");
@@ -363,174 +626,56 @@ fn verified_header_only_parquet_shard_is_authoritative_without_rows() -> TestRes
     assert!(ledger.totals().is_empty());
     assert_eq!(ledger.source_checksums(), &[shard.sha256()]);
 
-    assert_header_checksum_and_missing_recovery(root.path(), &period, &result, &snapshot)
-}
-
-fn assert_header_checksum_and_missing_recovery(
-    root: &Path,
-    period: &BillingPeriod<'_>,
-    expected_result: &inventory_assessment::finance::b27::Cur2ReadResult,
-    expected_snapshot: &inventory_assessment::finance::account_allocation::AccountAllocationSnapshot,
-) -> TestResult<()> {
-    let shard_path = root.join("header-only.parquet");
-    let shard_bytes = fs::read(&shard_path)?;
-    let mut corrupted_bytes = shard_bytes.clone();
-    let first_byte = corrupted_bytes.first_mut()
+    let shard_path = root.path().join("header-only.parquet");
+    let mut shard_bytes = fs::read(&shard_path)?;
+    let first_byte = shard_bytes.first_mut()
         .ok_or_else(|| io::Error::other("header-only shard has no bytes"))?;
     *first_byte ^= 1;
-    fs::write(&shard_path, corrupted_bytes)?;
-    let mut callback_count = 0usize;
+    fs::write(&shard_path, &shard_bytes)?;
     assert!(matches!(
-        read_cur2_from_local_manifest_with(
-            root, Path::new("manifest.json"), period, &ReadBounds::standard(),
-            |reconciliation| {
-                callback_count += 1;
-                allocate_accounts_snapshot(reconciliation)
-            },
+        read_cur2_from_local_manifest(
+            root.path(), Path::new("manifest.json"), &period, &ReadBounds::standard(),
         ),
         Err(ReadPlanError::ChecksumMismatch),
     ));
-    assert_eq!(callback_count, 0);
+    let first_byte = shard_bytes.first_mut()
+        .ok_or_else(|| io::Error::other("header-only shard has no bytes"))?;
+    *first_byte ^= 1;
     fs::write(&shard_path, &shard_bytes)?;
     fs::remove_file(&shard_path)?;
-    let (missing, missing_allocation) = read_cur2_from_local_manifest_with(
-        root, Path::new("manifest.json"), period, &ReadBounds::standard(),
-        |reconciliation| {
-            callback_count += 1;
-            allocate_accounts_snapshot(reconciliation)
-        },
+    let missing = read_cur2_from_local_manifest(
+        root.path(), Path::new("manifest.json"), &period, &ReadBounds::standard(),
     )?;
     assert_eq!(missing.coverage(), Cur2Coverage::IncompleteMissingShard);
-    assert!(missing_allocation.is_none());
-    assert_eq!(callback_count, 0);
     assert!(missing.loaded_shards().is_empty());
     assert!(missing.ledger().is_none());
     fs::write(&shard_path, shard_bytes)?;
-    let (recovered, recovered_allocation) = read_cur2_from_local_manifest_with(
-        root, Path::new("manifest.json"), period, &ReadBounds::standard(),
-        |reconciliation| {
-            callback_count += 1;
-            allocate_accounts_snapshot(reconciliation)
-        },
+    let recovered = read_cur2_from_local_manifest(
+        root.path(), Path::new("manifest.json"), &period, &ReadBounds::standard(),
     )?;
-    let recovered_snapshot = recovered_allocation
-        .ok_or_else(|| io::Error::other("recovered complete read skipped its callback"))??;
-    assert_eq!(callback_count, 1);
-    assert_eq!(&recovered, expected_result);
-    assert_eq!(&recovered_snapshot, expected_snapshot);
+    assert_eq!(recovered, result);
     Ok(())
 }
 
 #[test]
-fn verified_manifest_callback_allocates_across_shards_with_source_multiplicity() -> TestResult<()> {
+fn header_only_shard_still_requires_the_supported_cur2_schema() -> TestResult<()> {
     let root = tempfile::tempdir()?;
     let period = BillingPeriod::parse("2026-01")?;
-    let (first_digest, first_bytes) = write_shard_with_account_and_kind(
-        root.path(), "first.parquet", "0.0000000010", "Usage", "210987654321",
-    )?;
-    let (second_digest, second_bytes) = write_shard_with_account_and_kind(
-        root.path(), "second.parquet", "-0.0000000002", "Credit", "210987654321",
-    )?;
-    write_manifest(
-        root.path(),
-        2,
-        &[
-            manifest_shard("first-partition", "first.parquet", &first_digest, first_bytes, 1),
-            manifest_shard("second-partition", "second.parquet", &second_digest, second_bytes, 1),
-        ],
-    )?;
-
-    let (result, allocation) = read_cur2_from_local_manifest_with(
-        root.path(), Path::new("manifest.json"), &period, &ReadBounds::standard(),
-        allocate_accounts_snapshot,
-    )?;
-    assert_eq!(result.coverage(), Cur2Coverage::CompleteProvisional);
-    assert_eq!(result.loaded_shards().len(), 2);
-    let ledger = result.ledger().ok_or_else(|| io::Error::other("verified read has no ledger"))?;
-    assert_eq!(ledger.file_count(), 2);
-    assert_eq!(ledger.line_count(), 2);
-    assert_eq!(ledger.source_checksums().len(), 2);
-
-    let snapshot = allocation.ok_or_else(|| io::Error::other("complete read skipped allocator callback"))??;
-    assert_eq!(snapshot.observation(), AccountAggregationObservation::ObservedLines);
-    assert_eq!(snapshot.categories().len(), 2);
-    let usage = snapshot.categories().iter()
-        .find(|item| item.category() == inventory_assessment::finance::charge_category::ChargeCategory::Usage)
-        .ok_or_else(|| io::Error::other("usage category missing"))?;
-    let credit = snapshot.categories().iter()
-        .find(|item| item.category() == inventory_assessment::finance::charge_category::ChargeCategory::Credit)
-        .ok_or_else(|| io::Error::other("credit category missing"))?;
-    assert_eq!(usage.account().account_id(), Some("210987654321"));
-    assert_eq!(usage.amount().scaled_units(), 10);
-    assert_eq!(usage.source_ids().len(), 1);
-    assert_eq!(credit.amount().scaled_units(), -2);
-    assert_eq!(credit.source_ids().len(), 1);
-    let usage_source = usage.source_ids().first()
-        .ok_or_else(|| io::Error::other("usage source reference missing"))?;
-    let credit_source = credit.source_ids().first()
-        .ok_or_else(|| io::Error::other("credit source reference missing"))?;
-    assert_eq!(usage_source.source_file_id(), Some("first-partition"));
-    assert_eq!(usage_source.source_line_index(), Some(0));
-    assert_eq!(credit_source.source_file_id(), Some("second-partition"));
-    assert_eq!(credit_source.source_line_index(), Some(0));
-    let scope = snapshot.scopes().first().ok_or_else(|| io::Error::other("allocation scope missing"))?;
-    assert_eq!(scope.source_total().scaled_units(), 8);
-    assert_eq!(scope.attributed_total().scaled_units(), 8);
-    assert_eq!(scope.unallocated_total().scaled_units(), 0);
-    assert_eq!(scope.source_line_count(), 2);
-    assert_eq!(scope.attributed_line_count(), 2);
-    assert_eq!(scope.unallocated_line_count(), 0);
-    Ok(())
-}
-
-#[test]
-fn verified_missing_account_is_unallocated_and_fresh_manifest_recovers() -> TestResult<()> {
-    let root = tempfile::tempdir()?;
-    let period = BillingPeriod::parse("2026-01")?;
-    let (missing_digest, missing_bytes) = write_shard_missing_account(
-        root.path(), "account.parquet", "0.0000000004",
+    let mut unsupported_columns = COLUMNS.to_vec();
+    unsupported_columns.push("line_item_untrusted_extension");
+    let (digest, bytes) = write_header_only_shard_with_columns(
+        root.path(), "unsupported-header-only.parquet", &unsupported_columns,
     )?;
     write_manifest(
         root.path(),
         1,
-        &[manifest_shard("missing-account", "account.parquet", &missing_digest, missing_bytes, 1)],
+        &[manifest_shard("partition-a", "unsupported-header-only.parquet", &digest, bytes, 1)],
     )?;
 
-    let (missing_result, missing_allocation) = read_cur2_from_local_manifest_with(
+    let result = read_cur2_from_local_manifest(
         root.path(), Path::new("manifest.json"), &period, &ReadBounds::standard(),
-        allocate_accounts_snapshot,
-    )?;
-    assert_eq!(missing_result.coverage(), Cur2Coverage::CompleteProvisional);
-    let missing_snapshot = missing_allocation
-        .ok_or_else(|| io::Error::other("complete missing-account read skipped allocation"))??;
-    assert_eq!(missing_snapshot.observation(), AccountAggregationObservation::ObservedLines);
-    assert_eq!(missing_snapshot.categories().len(), 1);
-    let category = missing_snapshot.categories().first()
-        .ok_or_else(|| io::Error::other("missing-account category absent"))?;
-    assert!(category.account().is_unallocated());
-    assert_eq!(category.amount().scaled_units(), 4);
-    assert_eq!(missing_snapshot.scopes().first().map(|scope| scope.unallocated_total().scaled_units()), Some(4));
-
-    let (valid_digest, valid_bytes) = write_shard(root.path(), "account.parquet", "0.0000000010")?;
-    write_manifest(
-        root.path(),
-        1,
-        &[manifest_shard("valid-account", "account.parquet", &valid_digest, valid_bytes, 1)],
-    )?;
-    let (valid_result, valid_allocation) = read_cur2_from_local_manifest_with(
-        root.path(), Path::new("manifest.json"), &period, &ReadBounds::standard(),
-        allocate_accounts_snapshot,
-    )?;
-    assert_eq!(valid_result.coverage(), Cur2Coverage::CompleteProvisional);
-    let valid_snapshot = valid_allocation
-        .ok_or_else(|| io::Error::other("recovered valid read skipped allocation"))??;
-    assert_eq!(valid_snapshot.observation(), AccountAggregationObservation::ObservedLines);
-    let recovered = valid_snapshot.categories().first()
-        .ok_or_else(|| io::Error::other("recovered account category absent"))?;
-    assert!(!recovered.account().is_unallocated());
-    assert_eq!(recovered.account().account_id(), Some("210987654321"));
-    assert_eq!(recovered.amount().scaled_units(), 10);
-    assert_eq!(valid_snapshot.scopes().first().map(|scope| scope.attributed_total().scaled_units()), Some(10));
+    );
+    assert!(matches!(result, Err(ReadPlanError::SchemaMismatch)));
     Ok(())
 }
 
@@ -709,6 +854,26 @@ fn superseded_manifest_partition_is_not_opened_or_counted() -> TestResult<()> {
     let selected = result.loaded_shards().first()
         .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidData, "current shard was not loaded"))?;
     assert_eq!(selected.partition(), "current");
+    Ok(())
+}
+
+#[test]
+fn duplicate_parquet_product_model_key_is_rejected_before_row_decode() -> TestResult<()> {
+    let root = tempfile::tempdir()?;
+    let period = BillingPeriod::parse("2026-01")?;
+    let columns = [
+        "bill_billing_period_start_date", "bill_payer_account_id", "line_item_line_item_type",
+        "line_item_usage_account_id", "line_item_usage_start_date", "line_item_usage_end_date",
+        "line_item_usage_amount", "line_item_currency_code", "line_item_usage_type",
+        "product_servicecode", "product_region", "line_item_unblended_cost",
+        "product_model", "product_model",
+    ];
+    let (digest, bytes) = write_header_only_shard_with_columns(root.path(), "duplicate.parquet", &columns)?;
+    write_manifest(root.path(), 1, &[manifest_shard("duplicate", "duplicate.parquet", &digest, bytes, 1)])?;
+    let rejected = read_cur2_from_local_manifest(
+        root.path(), Path::new("manifest.json"), &period, &ReadBounds::standard(),
+    );
+    assert!(matches!(rejected, Err(ReadPlanError::SchemaMismatch)));
     Ok(())
 }
 

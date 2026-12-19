@@ -24,6 +24,7 @@ fn priced_rds_arn_rejects_a_blank_name_and_replays_the_same_key() -> Result<(), 
         amount: Some("23.45"),
         currency: Some("USD"),
         resource_id: Some(ID),
+        bedrock_model: None,
     };
     let priced = adapt_cur2_row(&row)?;
     let matched = normalize_cur_line(priced.normalized());

@@ -1125,6 +1125,7 @@ mod tests {
             amount: Some(amount),
             currency: Some("USD"),
             resource_id: None,
+            bedrock_model: None,
         }
     }
 

@@ -5,6 +5,8 @@ use thiserror::Error;
 use vstd::{prelude::*, string::StringSliceAdditionalSpecFns};
 
 mod decision;
+mod cost_evidence;
+pub use cost_evidence::{Cur2CostColumn, Cur2CostEvidence, Cur2CostRowEvidence, Cur2CostShardEvidence};
 mod pipeline;
 #[cfg(kani)]
 mod proofs;
@@ -49,6 +51,7 @@ pub struct Cur2Line<'a> {
     pub interval: UsageInterval<'a>,
     pub usage_amount: DecimalScaled,
     pub normalized: CurLine<'a>,
+    pub bedrock_model: Option<&'a str>,
 }
 
 impl<'a> Cur2Line<'a> {
@@ -87,6 +90,11 @@ impl<'a> Cur2Line<'a> {
     #[cfg_attr(inventory_verus, verus_spec(amount => ensures amount == self.usage_amount,))]
     pub const fn usage_amount(self) -> DecimalScaled {
         self.usage_amount
+    }
+
+
+    pub const fn bedrock_model(&self) -> Option<&'a str> {
+        self.bedrock_model
     }
 
     #[cfg_attr(inventory_verus, verus_verify)]
@@ -193,6 +201,8 @@ pub enum Cur2AdapterError {
     InvalidReservation { row_number: usize },
     #[error("CUR2 row {row_number} did not retain its resource ID during normalization")]
     ResourceMismatch { row_number: usize },
+    #[error("CUR2 row {row_number} has an invalid product model field")]
+    InvalidProductModel { row_number: usize },
     #[error("CUR2 row {row_number} could not be normalized: {source}")]
     Normalization {
         row_number: usize,
@@ -525,10 +535,17 @@ verus! {
         bytes.len() == 12 && (forall|i: int| 0 <= i < 12 ==> 48 <= #[trigger] bytes[i] <= 57)
     }
 
-    pub open spec fn normalized_account_fault(line: &CurLine<'_>) -> Option<CurField> {
+    open spec fn optional_account_id_valid(account: Option<&str>) -> bool {
+        match account {
+            None => true,
+            Some(value) => account_id_valid(value),
+        }
+    }
+
+    open spec fn normalized_account_fault(line: &CurLine<'_>) -> Option<CurField> {
         if !account_id_valid(line.payer_projection()) {
             Some(CurField::PayerAccount)
-        } else if !account_id_valid(line.usage_account_projection()) {
+        } else if !optional_account_id_valid(line.usage_account_projection()) {
             Some(CurField::UsageAccount)
         } else {
             None
@@ -563,12 +580,8 @@ fn valid_account_id(account: &str) -> bool {
 fn validate_normalized_accounts(line: &CurLine<'_>) -> Option<CurField> {
     if !valid_account_id(line.payer_account()) {
         Some(CurField::PayerAccount)
-    } else if let Some(usage) = line.usage_account() {
-        if valid_account_id(usage) {
-            None
-        } else {
-            Some(CurField::UsageAccount)
-        }
+    } else if line.usage_account().is_some_and(|account| !valid_account_id(account)) {
+        Some(CurField::UsageAccount)
     } else {
         None
     }
@@ -770,6 +783,52 @@ mod tests {
     }
 
     #[test]
+    fn bedrock_model_is_bound_to_its_source_row_and_recovers_after_rejection()
+    -> Result<(), Cur2AdapterError> {
+        const FIRST_MODEL: &str = "anthropic.claude-3-haiku-20240307-v1:0";
+        const SECOND_MODEL: &str = "amazon.nova-micro-v1:0";
+        let first = Cur2ExportRow {
+            row_number: 501,
+            bedrock_model: Some(FIRST_MODEL),
+            ..valid(None)
+        };
+        let absent = Cur2ExportRow {
+            row_number: 502,
+            ..valid(None)
+        };
+        let empty = Cur2ExportRow {
+            row_number: 503,
+            bedrock_model: Some(""),
+            ..valid(None)
+        };
+        let second = Cur2ExportRow {
+            row_number: 504,
+            bedrock_model: Some(SECOND_MODEL),
+            ..valid(None)
+        };
+        let lines = adapt_cur2_rows(&[first, absent, empty, second])?;
+        assert!(matches!(lines.as_slice(), [a, b, c, d]
+            if a.row_number() == 501 && a.bedrock_model() == Some(FIRST_MODEL)
+                && b.row_number() == 502 && b.bedrock_model().is_none()
+                && c.row_number() == 503 && c.bedrock_model().is_none()
+                && d.row_number() == 504 && d.bedrock_model() == Some(SECOND_MODEL)));
+
+        let oversized = "x".repeat(MAX_CUR2_IDENTITY_BYTES + 1);
+        let malformed = Cur2ExportRow {
+            row_number: 505,
+            bedrock_model: Some(&oversized),
+            ..valid(None)
+        };
+        let rejection = Cur2AdapterError::InvalidProductModel { row_number: 505 };
+        assert_eq!(adapt_cur2_row(&malformed), Err(rejection));
+        assert_eq!(adapt_cur2_rows(&[first, malformed]), Err(rejection));
+        let recovered = adapt_cur2_row(&second)?;
+        assert_eq!(recovered.row_number(), 504);
+        assert_eq!(recovered.bedrock_model(), Some(SECOND_MODEL));
+        Ok(())
+    }
+
+    #[test]
     fn same_source_instantaneous_fee_recovers_with_new_resource_and_cost()
     -> Result<(), Cur2AdapterError> {
         const RESOURCE: &str = "i-0123456789abcdef0";
@@ -902,12 +961,7 @@ mod tests {
         let first = adapt_cur2_row(&row)?;
         assert_eq!(first.normalized().payer_account(), "123456789012");
         assert_eq!(first.normalized().usage_account(), Some("012345678901"));
-        for account in [
-            "12345678901",
-            "1234567890123",
-            "1234567890é",
-            "12345678901 ",
-        ] {
+        for account in ["12345678901", "1234567890123", "1234567890é", "12345678901 "] {
             let row_number = 92;
             for (invalid, field) in [
                 (

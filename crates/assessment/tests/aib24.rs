@@ -38,6 +38,7 @@ fn cur2_row<'a>(
     amount: &'a str,
 ) -> Cur2ExportRow<'a> {
     Cur2ExportRow {
+        bedrock_model: None,
         row_number,
         line_item_type: Some("Usage"),
         reservation_arn: None,

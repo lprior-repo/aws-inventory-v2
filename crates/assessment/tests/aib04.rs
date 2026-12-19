@@ -38,6 +38,7 @@ fn row<'a>(
         amount: Some(amount),
         currency: Some("USD"),
         resource_id,
+        bedrock_model: None,
     }
 }
 

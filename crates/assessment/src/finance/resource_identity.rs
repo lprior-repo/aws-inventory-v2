@@ -776,6 +776,7 @@ mod tests {
             amount: Some("1.25"),
             currency: Some("USD"),
             resource_id: Some(TRUST_STORE),
+            bedrock_model: None,
         }
     }
 

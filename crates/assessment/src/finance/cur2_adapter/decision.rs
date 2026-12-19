@@ -30,6 +30,7 @@ pub struct Cur2ExportRow<'a> {
     pub amount: Option<&'a str>,
     pub currency: Option<&'a str>,
     pub resource_id: Option<&'a str>,
+    pub bedrock_model: Option<&'a str>,
 }
 
 #[cfg_attr(inventory_verus, verus_verify)]
@@ -600,6 +601,7 @@ pub(super) fn valid(resource_id: Option<&str>) -> super::Cur2ExportRow<'_> {
         amount: Some("0.25"),
         currency: Some("USD"),
         resource_id,
+        bedrock_model: None,
     }
 }
 
