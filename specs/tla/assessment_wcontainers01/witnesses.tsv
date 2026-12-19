@@ -1,0 +1,5 @@
+# Only intentional negative-witness configurations belong here; safety configs check these invariants hold.
+AssessmentWcontainers01.happy.expect-violation.cfg	12	Invariant NotReachedHappy is violated.
+AssessmentWcontainers01.recovery.expect-violation.cfg	12	Invariant NotReachedRecovery is violated.
+AssessmentWcontainers01.failure.expect-violation.cfg	12	Invariant NotReachedFailure is violated.
+AssessmentWcontainers01.edge.expect-violation.cfg	12	Invariant NotReachedEdge is violated.

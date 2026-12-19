@@ -108,10 +108,17 @@ pub enum ViewError {
     FinanceAttributionReport(#[from] FinanceAttributionReportError),
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum FindingSubjectKeyPolicy {
+    ResourceId,
+    ScopedResourceKey,
+}
+
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct FindingView<'a> {
     finding: &'a Finding,
     resource: &'a ResourceKey,
+    subject_key_policy: FindingSubjectKeyPolicy,
     rank: u32,
 }
 
@@ -147,17 +154,32 @@ impl<'a> FindingView<'a> {
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct FindingResourceBinding<'a> {
-    finding: &'a Finding,
+    finding: Finding,
     resource: &'a ResourceKey,
+    subject_key_policy: FindingSubjectKeyPolicy,
 }
 
 impl<'a> FindingResourceBinding<'a> {
-    pub fn new(finding: &'a Finding, resource: &'a ResourceKey) -> Self {
-        Self { finding, resource }
+    pub fn new(finding: &Finding, resource: &'a ResourceKey) -> Self {
+        Self {
+            finding: *finding,
+            resource,
+            subject_key_policy: FindingSubjectKeyPolicy::ResourceId,
+        }
     }
 
-    pub fn finding(&self) -> &'a Finding {
-        self.finding
+    /// Bind a finding keyed by the canonical NUL-delimited
+    /// account/region/kind/id resource key, never by the bare resource ID.
+    pub fn new_scoped(finding: &Finding, resource: &'a ResourceKey) -> Self {
+        Self {
+            finding: *finding,
+            resource,
+            subject_key_policy: FindingSubjectKeyPolicy::ScopedResourceKey,
+        }
+    }
+
+    pub fn finding(&self) -> &Finding {
+        &self.finding
     }
 
     pub fn resource(&self) -> &'a ResourceKey {
@@ -860,7 +882,7 @@ impl<'a> ViewBuilder<'a> {
             .try_reserve_exact(findings.len())
             .map_err(|_| ViewError::Allocation)?;
         for finding in findings.iter().copied() {
-            let resource = finding_resource_binding(
+            let (resource, subject_key_policy) = finding_resource_binding(
                 &bindings,
                 &coverage,
                 &links,
@@ -870,6 +892,7 @@ impl<'a> ViewBuilder<'a> {
             ranked.push(FindingView {
                 finding,
                 resource,
+                subject_key_policy,
                 rank: u32::from(finding.envelope().coverage_rank()),
             });
         }
@@ -979,6 +1002,7 @@ fn section_evidence_complete(section: &SectionView<'_>) -> Result<bool, ViewErro
             &section.resource_coverage,
             &section.source_links,
             finding.finding,
+            finding.subject_key_policy,
             finding.resource,
             section.status == SectionStatus::Complete,
         )
@@ -1070,13 +1094,44 @@ fn scope_has_source_link(links: &[SourceLink<'_>], scope: &ScopeOutcomeEvidence<
     }
 }
 
+fn finding_subject_key_matches(
+    policy: FindingSubjectKeyPolicy,
+    resource: &ResourceKey,
+    finding: &Finding,
+) -> bool {
+    let subject_key = finding.subject_key();
+    match policy {
+        FindingSubjectKeyPolicy::ResourceId => resource.id.as_str().as_bytes() == subject_key,
+        FindingSubjectKeyPolicy::ScopedResourceKey => {
+            let mut remaining = subject_key;
+            for part in [
+                resource.account.as_str(),
+                resource.region.as_str(),
+                resource.kind.as_str(),
+                resource.id.as_str(),
+            ] {
+                let bytes = part.as_bytes();
+                if !remaining.starts_with(bytes) {
+                    return false;
+                }
+                remaining = &remaining[bytes.len()..];
+                if remaining.first() != Some(&0) {
+                    return false;
+                }
+                remaining = &remaining[1..];
+            }
+            remaining.is_empty()
+        }
+    }
+}
+
 fn finding_resource_binding<'a>(
     bindings: &[FindingResourceBinding<'a>],
     coverage: &[ResourceCoverageEvidence<'a>],
     links: &[SourceLink<'a>],
     finding: &Finding,
     require_observed: bool,
-) -> Result<&'a ResourceKey, ViewError> {
+) -> Result<(&'a ResourceKey, FindingSubjectKeyPolicy), ViewError> {
     let stable_id = finding.stable_id();
     let index = bindings.partition_point(|binding| binding.finding.stable_id() < stable_id);
     let mut matching = bindings
@@ -1084,15 +1139,18 @@ fn finding_resource_binding<'a>(
         .unwrap_or_default()
         .iter()
         .take_while(|binding| binding.finding.stable_id() == stable_id)
-        .filter(|binding| binding.finding == finding);
+        .filter(|binding| binding.finding == *finding);
     let source = finding.evidence_source();
-    let resource = if let Some(binding) = matching.next() {
-        if binding.resource.id.as_str().as_bytes() != finding.subject_key()
-            || matching.any(|other| other.resource != binding.resource)
+    let (resource, subject_key_policy) = if let Some(binding) = matching.next() {
+        if !finding_subject_key_matches(binding.subject_key_policy, binding.resource, finding)
+            || matching.any(|other| {
+                other.resource != binding.resource
+                    || other.subject_key_policy != binding.subject_key_policy
+            })
         {
             return Err(ViewError::FindingWithoutEvidence);
         }
-        binding.resource
+        (binding.resource, binding.subject_key_policy)
     } else {
         let index = links.partition_point(|link| {
             link.evidence_source
@@ -1114,7 +1172,7 @@ fn finding_resource_binding<'a>(
         if matching_links.next().is_some() {
             return Err(ViewError::FindingWithoutEvidence);
         }
-        link.key
+        (link.key, FindingSubjectKeyPolicy::ResourceId)
     };
     let scope = finding.envelope().context().scope();
     let (scope_is_known, scope_bytes): (bool, &[u8]) = match &scope {
@@ -1147,7 +1205,7 @@ fn finding_resource_binding<'a>(
                 && (!require_observed || item.observed)
         });
     if linked && covered {
-        Ok(resource)
+        Ok((resource, subject_key_policy))
     } else {
         Err(ViewError::FindingWithoutEvidence)
     }
@@ -1190,11 +1248,12 @@ fn finding_coverage_complete(
     coverage: &[ResourceCoverageEvidence<'_>],
     links: &[SourceLink<'_>],
     finding: &Finding,
+    subject_key_policy: FindingSubjectKeyPolicy,
     resource_key: &ResourceKey,
     require_observed: bool,
 ) -> bool {
     let source = finding.evidence_source();
-    if resource_key.id.as_str().as_bytes() != finding.subject_key() {
+    if !finding_subject_key_matches(subject_key_policy, resource_key, finding) {
         return false;
     }
     let linked = links
