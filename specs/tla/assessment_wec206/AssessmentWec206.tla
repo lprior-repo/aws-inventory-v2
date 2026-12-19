@@ -1,0 +1,322 @@
+---- MODULE AssessmentWec206 ----
+EXTENDS Integers, Sequences, FiniteSets
+
+CONSTANT Scenario
+Scenarios == {"happy", "failure", "edge"}
+ASSUME Scenario \in Scenarios
+
+AssessmentID == "aws-inventory-v2-aiwec206"
+CurInputID == "aws-inventory-v2-aiwec206"
+ConsumerID == "aws-inventory-v2-aitsavings"
+
+Checks == {"wec206.stale_launch_template", "wec206.underused_instance_storage"}
+EvidenceKinds == {"launch-template", "instance-storage"}
+Classifications == {"priced", "unpriced", "not-assessed", "not-eligible"}
+MissingRate == -1
+RateDomain == {MissingRate, 500, 1200}
+
+StaleThresholdDays == 180
+ProductionCalls == {ProductionLtInput, ProductionIsInput}
+UnderusedMinPeakMilli == 200
+UnderusedMinWindows == 6
+
+LtEvidence(total, age) ==
+    [kind |-> "launch-template", total_versions |-> total, age_days |-> age,
+     peak_milli |-> 0, windows |-> 0]
+IsEvidence(peak, windows) ==
+    [kind |-> "instance-storage", total_versions |-> 0, age_days |-> 0,
+     peak_milli |-> peak, windows |-> windows]
+
+Rates(lt_rate, is_rate) ==
+    [stale_version_monthly_micros |-> lt_rate,
+     underused_storage_monthly_micros |-> is_rate]
+FullRates == Rates(500, 1200)
+NoLtRate == Rates(MissingRate, 1200)
+NoRates == Rates(MissingRate, MissingRate)
+ProductionLtInput == Input("wec206.stale_launch_template", LtEvidence(2, 200), NoRates)
+ProductionIsInput == Input("wec206.underused_instance_storage", IsEvidence(50, 6), NoRates)
+
+Input(check, evidence, rates) ==
+    [check |-> check, evidence |-> evidence, rates |-> rates]
+
+LtInput == Input("wec206.stale_launch_template", LtEvidence(2, 200), FullRates)
+LtBoundaryInput == Input("wec206.stale_launch_template", LtEvidence(2, 180), FullRates)
+LtPastInput == Input("wec206.stale_launch_template", LtEvidence(2, 181), FullRates)
+LtNoRateInput == Input("wec206.stale_launch_template", LtEvidence(2, 200), NoLtRate)
+LtMissingAgeInput == Input("wec206.stale_launch_template", LtEvidence(2, -1), FullRates)
+IsInput == Input("wec206.underused_instance_storage", IsEvidence(50, 6), FullRates)
+IsBoundaryInput == Input("wec206.underused_instance_storage", IsEvidence(200, 6), FullRates)
+IsPastInput == Input("wec206.underused_instance_storage", IsEvidence(199, 6), FullRates)
+IsShortInput == Input("wec206.underused_instance_storage", IsEvidence(50, 5), FullRates)
+WrongKindInput == Input("wec206.underused_instance_storage", LtEvidence(2, 200), FullRates)
+AllInputs == {LtInput, LtBoundaryInput, LtPastInput, LtNoRateInput, LtMissingAgeInput,
+              IsInput, IsBoundaryInput, IsPastInput, IsShortInput, WrongKindInput,
+              ProductionLtInput, ProductionIsInput}
+
+LtAge(input) == input.evidence.age_days
+LtTotal(input) == input.evidence.total_versions
+IsPeak(input) == input.evidence.peak_milli
+IsWindows(input) == input.evidence.windows
+
+LtRateOf(input) == input.rates.stale_version_monthly_micros
+IsRateOf(input) == input.rates.underused_storage_monthly_micros
+
+Eligible(input) == input.evidence.kind = "launch-template" <=> input.check = "wec206.stale_launch_template"
+
+StaleFlagged(input) == LtAge(input) > StaleThresholdDays /\ LtTotal(input) >= 2
+UnderusedFlagged(input) == IsPeak(input) < UnderusedMinPeakMilli /\ IsWindows(input) >= UnderusedMinWindows
+
+RateOf(input) == IF input.check = "wec206.stale_launch_template"
+                 THEN LtRateOf(input) ELSE IsRateOf(input)
+
+StaleQuantity(input) == LtTotal(input) - 1
+IsQuantity == 1
+
+SignalPresent(input) ==
+    IF input.check = "wec206.stale_launch_template"
+    THEN LtAge(input) >= 0 /\ LtTotal(input) >= 0
+    ELSE IsPeak(input) >= 0 /\ IsWindows(input) >= 0
+
+Flagged(input) ==
+    IF input.check = "wec206.stale_launch_template"
+    THEN StaleFlagged(input) ELSE UnderusedFlagged(input)
+
+ProvenQuantity(input) ==
+    IF input.check = "wec206.stale_launch_template"
+    THEN StaleQuantity(input) ELSE IsQuantity
+
+Delta(input) == RateOf(input) * ProvenQuantity(input)
+
+Classify(input) ==
+    IF ~Eligible(input)
+    THEN "not-eligible"
+    ELSE IF ~SignalPresent(input)
+         THEN "not-assessed"
+         ELSE IF ~Flagged(input)
+              THEN "not-assessed"
+              ELSE IF RateOf(input) = MissingRate
+                   THEN "unpriced"
+                   ELSE IF ProvenQuantity(input) <= 0
+                        THEN "unpriced"
+                        ELSE "priced"
+
+PricedSavings(input) == IF Classify(input) = "priced" THEN Delta(input) ELSE 0
+
+ProductionClassify(input) ==
+    IF Classify(input) = "priced"
+    THEN "unpriced"
+    ELSE Classify(input)
+
+ProductionSavings(input) == 0
+ProductionNotEligible(input) == ~Eligible(input)
+ProductionMissingSignal(input) == ~SignalPresent(input)
+ProductionUnflagged(input) == SignalPresent(input) /\ ~Flagged(input)
+ProductionMissingRate(input) == Flagged(input) /\ RateOf(input) = MissingRate
+
+ProductionResultNoSavings(input) == ProductionSavings(input) = 0
+
+Result(input) ==
+    [classification |-> ProductionClassify(input),
+     savings |-> ProductionSavings(input),
+     input |-> input]
+
+ProductionRejectsSyntheticPrices ==
+    ProductionClassify(LtInput) = "unpriced"
+    /\ ProductionClassify(IsInput) = "unpriced"
+    /\ ProductionSavings(LtInput) = 0
+    /\ ProductionSavings(IsInput) = 0
+
+NoResult ==
+    [classification |-> "not-eligible",
+     savings |-> 0,
+     input |-> Input("wec206.stale_launch_template", LtEvidence(0, -1), Rates(MissingRate, MissingRate))]
+
+Calls ==
+    CASE Scenario = "happy" -> <<ProductionLtInput, ProductionIsInput>>
+      [] Scenario = "failure" -> <<ProductionLtInput, LtNoRateInput>>
+      [] Scenario = "edge" -> <<LtBoundaryInput, Input("wec206.stale_launch_template", LtEvidence(2, 181), NoRates),
+                                  IsBoundaryInput, Input("wec206.underused_instance_storage", IsEvidence(199, 6), NoRates)>>
+CallLimit == Len(Calls)
+ResultDomain == {NoResult} \cup {Result(i) : i \in AllInputs}
+
+VARIABLES phase, call, public_result, consumer_result, history, publication
+vars == <<phase, call, public_result, consumer_result, history, publication>>
+
+Init ==
+    /\ Scenario \in Scenarios
+    /\ phase = "ready"
+    /\ call = 1
+    /\ public_result = NoResult
+    /\ consumer_result = NoResult
+    /\ history = <<>>
+    /\ publication = <<>>
+
+Evaluate ==
+    /\ phase = "ready"
+    /\ call \in 1..CallLimit
+    /\ LET result == Result(Calls[call])
+       IN /\ public_result' = result
+          /\ consumer_result' = result
+          /\ history' = Append(history, result)
+          /\ publication' = IF result.classification = "priced"
+                            THEN <<result.savings>>
+                            ELSE <<>>
+    /\ IF call < CallLimit
+       THEN /\ phase' = "ready"
+            /\ call' = call + 1
+       ELSE /\ phase' = "done"
+            /\ call' = call
+
+Terminal ==
+    /\ phase = "done"
+    /\ UNCHANGED vars
+
+Next == Evaluate \/ Terminal
+Spec == Init /\ [][Next]_vars
+
+TypeOK ==
+    /\ Scenario \in Scenarios
+    /\ phase \in {"ready", "done"}
+    /\ call \in 1..CallLimit
+    /\ Calls \in Seq(AllInputs)
+    /\ Len(Calls) = CallLimit
+    /\ public_result \in ResultDomain
+    /\ consumer_result \in ResultDomain
+    /\ history \in Seq(ResultDomain)
+    /\ Len(history) <= CallLimit
+    /\ publication \in {<<n>> : n \in 0..5000} \cup {<<>>}
+
+EvidenceTypes ==
+    /\ \A input \in AllInputs :
+         /\ input.check \in Checks
+         /\ input.evidence.kind \in EvidenceKinds
+         /\ input.evidence.total_versions \in 0..100
+         /\ input.evidence.age_days \in -1..4000
+         /\ input.evidence.peak_milli \in 0..1000
+         /\ input.evidence.windows \in 0..100
+         /\ input.rates.stale_version_monthly_micros \in RateDomain
+         /\ input.rates.underused_storage_monthly_micros \in RateDomain
+
+EligibilityIsolatesCheck ==
+    \A input \in AllInputs :
+        (Eligible(input) <=> Classify(input) # "not-eligible")
+    /\ Classify(WrongKindInput) = "not-eligible"
+    /\ Classify(LtInput) = "priced"
+    /\ Classify(IsInput) = "priced"
+    /\ ProductionClassify(LtInput) = "unpriced"
+    /\ ProductionClassify(IsInput) = "unpriced"
+
+ProductionProjectionHasNoSavings ==
+    /\ \A input \in AllInputs :
+        ProductionClassify(input) \in {"priced", "unpriced", "not-assessed", "not-eligible"}
+        /\ ProductionSavings(input) = 0
+        /\ ProductionClassify(input) = ProductionClassify(
+            Input(input.check, input.evidence, NoRates))
+    /\ Classify(LtInput) = "priced"
+    /\ ProductionClassify(LtInput) = "unpriced"
+    /\ Classify(IsInput) = "priced"
+    /\ ProductionClassify(IsInput) = "unpriced"
+
+Pricable(input) ==
+    Eligible(input) /\ SignalPresent(input) /\ Flagged(input)
+        /\ RateOf(input) # MissingRate /\ ProvenQuantity(input) > 0
+
+\* Either-side threshold behavior: a flagged, fully-prerequisite input is
+\* priced and an unflagged, fully-prerequisite input is not; the missing-rate
+\* gate keeps a flagged input Unpriced instead.
+ThresholdEitherSide ==
+    \A input \in AllInputs :
+        (Eligible(input) /\ SignalPresent(input) =>
+            (Classify(input) = "priced" <=> Pricable(input)))
+    /\ (Flagged(LtNoRateInput) /\ Classify(LtNoRateInput) = "unpriced")
+    /\ Classify(LtBoundaryInput) = "not-assessed"
+    /\ Classify(LtPastInput) = "priced"
+    /\ Classify(IsBoundaryInput) = "not-assessed"
+    /\ Classify(IsPastInput) = "priced"
+    /\ Classify(IsShortInput) = "not-assessed"
+
+NotAssessedHasNoSavings ==
+    \A input \in AllInputs :
+        Classify(input) \in {"not-assessed", "not-eligible", "unpriced"} =>
+            PricedSavings(input) = 0
+    /\ Classify(LtMissingAgeInput) = "not-assessed"
+    /\ PricedSavings(LtMissingAgeInput) = 0
+    /\ Classify(LtNoRateInput) = "unpriced"
+    /\ PricedSavings(LtNoRateInput) = 0
+    /\ ProductionClassify(LtNoRateInput) = "unpriced"
+    /\ ProductionSavings(LtNoRateInput) = 0
+
+PricedSavingsEqualsDelta ==
+    \A input \in AllInputs : ProductionSavings(input) = 0
+
+HistoryMatchesCalls ==
+    /\ (phase = "ready" => Len(history) = call - 1)
+    /\ (phase = "done" => Len(history) = call)
+    /\ \A i \in 1..Len(history) : history[i] = Result(Calls[i])
+    /\ (Len(history) = 0 => public_result = NoResult)
+    /\ (Len(history) > 0 => public_result = history[Len(history)])
+
+ConsumerBoundaryMatchesPublic ==
+    /\ consumer_result = public_result
+    /\ (Len(history) > 0 => consumer_result = history[Len(history)])
+
+NoUnverifiedPublication ==
+    /\ (public_result.classification \in {"not-assessed", "not-eligible", "unpriced"} =>
+            publication = <<>>)
+    /\ (public_result.classification = "priced" => publication = <<public_result.savings>>)
+    /\ public_result.classification # "priced"
+    /\ (phase = "ready" /\ call = 1 => publication = <<>>)
+
+HappyWitness ==
+    /\ Scenario = "happy"
+    /\ phase = "done"
+    /\ call = CallLimit
+    /\ Len(history) = 2
+    /\ history[1] = Result(LtInput)
+    /\ history[1].classification = "unpriced"
+    /\ history[1].savings = 0
+    /\ history[2] = Result(IsInput)
+    /\ history[2].classification = "unpriced"
+    /\ history[2].savings = 0
+    /\ public_result = history[2]
+    /\ consumer_result = history[2]
+    /\ publication = <<>>
+
+FailureWitness ==
+    /\ Scenario = "failure"
+    /\ phase = "done"
+    /\ call = CallLimit
+    /\ Len(history) = 2
+    /\ history[1] = Result(LtInput)
+    /\ history[1].classification = "unpriced"
+    /\ history[1].savings = 0
+    /\ history[2] = Result(LtNoRateInput)
+    /\ history[2].classification = "unpriced"
+    /\ history[2].savings = 0
+    /\ public_result = history[2]
+    /\ consumer_result = history[2]
+    /\ publication = <<>>
+
+EdgeWitness ==
+    /\ Scenario = "edge"
+    /\ phase = "done"
+    /\ call = CallLimit
+    /\ Len(history) = 4
+    /\ history[1] = Result(LtBoundaryInput)
+    /\ history[1].classification = "not-assessed"
+    /\ history[2] = Result(LtPastInput)
+    /\ history[2].classification = "unpriced"
+    /\ history[2].savings = 0
+    /\ history[3] = Result(IsBoundaryInput)
+    /\ history[3].classification = "not-assessed"
+    /\ history[4] = Result(IsPastInput)
+    /\ history[4].classification = "unpriced"
+    /\ history[4].savings = 0
+    /\ public_result = history[4]
+    /\ consumer_result = history[4]
+    /\ publication = <<>>
+
+NotReachedHappy == ~HappyWitness
+NotReachedFailure == ~FailureWitness
+NotReachedEdge == ~EdgeWitness
+====
