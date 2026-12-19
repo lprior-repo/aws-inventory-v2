@@ -490,6 +490,7 @@ async fn assert_all_answers(
 async fn all_five_container_questions_match_independent_native_fixture_answers() -> TestResult {
     let schema = snapshot_schema()?;
     let fixture = fixture()?;
+    assert_eq!(fixture.capture().resources().len(), 4);
     let (tables, coverage) = fixture.project(Subject::Containers)?.into_parts();
     let direct = ailib15::new(&schema)?;
     let consumer = InventoryLibrary::new(&schema)?;
@@ -593,6 +594,38 @@ async fn missing_container_coverage_is_unknown_without_zero_or_cross_account_res
             row(vec![text(ACCOUNT_B), text(WEST), text(ARN_B_UNOBSERVED)]),
         ],
     )?;
+    let single_scope = fixture
+        .without_coverage_at(ACCOUNT_B, WEST)?
+        .project(Subject::Containers)?
+        .into_parts();
+    for question in Question::ALL {
+        assert!(matches!(
+            run_consumer(
+                &consumer,
+                question,
+                &single_scope.0,
+                &single_scope.1,
+                None,
+                None
+            )
+            .await,
+            Err(LibraryRunError::CoverageIncomplete)
+        ));
+    }
+    assert_rows(
+        run_consumer(
+            &consumer,
+            Question::CountByAccount,
+            &single_scope.0,
+            &single_scope.1,
+            Some(ACCOUNT_A),
+            None,
+        )
+        .await?,
+        Question::CountByAccount,
+        vec![row(vec![text(ACCOUNT_A), integer(2)])],
+    )?;
+
     let recovered = fixture
         .recovered()
         .project(Subject::Containers)?
