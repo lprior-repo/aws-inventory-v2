@@ -1,0 +1,4 @@
+StatusExpiryReach.cfg	12	Invariant NoExpiredRunningObservation is violated.
+StatusHideRunning.cfg	12	Invariant StatusMatchesPersistedRunning is violated.
+StatusRecoveryReach.cfg	12	Invariant NoRecoveredQueuedObservation is violated.
+StatusReleasedReach.cfg	12	Invariant NoReleasedRunningObservation is violated.

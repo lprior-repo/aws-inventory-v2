@@ -1,0 +1,15 @@
+AssessmentAis13Charge.adverse.expect-violation.cfg	12	Invariant NotReachedAdverse is violated.
+AssessmentAis13Charge.authorization-rejection.expect-violation.cfg	12	Invariant NotReachedAuthorizationRejection is violated.
+AssessmentAis13Charge.catalog-rejection.expect-violation.cfg	12	Invariant NotReachedCatalogRejection is violated.
+AssessmentAis13Charge.child-identity.expect-violation.cfg	12	Invariant NotReachedChildIdentityRejection is violated.
+AssessmentAis13Charge.child-shape.expect-violation.cfg	12	Invariant NotReachedChildShapeRejection is violated.
+AssessmentAis13Charge.completion-evidence.expect-violation.cfg	12	Invariant NotReachedCompletionEvidence is violated.
+AssessmentAis13Charge.completion.expect-violation.cfg	12	Invariant NotReachedCompletion is violated.
+AssessmentAis13Charge.edge.expect-violation.cfg	12	Invariant NotReachedEdge is violated.
+AssessmentAis13Charge.expired-valid.expect-violation.cfg	12	Invariant NotReachedExpiredValidRejection is violated.
+AssessmentAis13Charge.limit-rejection.expect-violation.cfg	12	Invariant NotReachedLimitRejection is violated.
+AssessmentAis13Charge.limit-retry.expect-violation.cfg	12	Invariant NotReachedLimitRetry is violated.
+AssessmentAis13Charge.overcap.expect-violation.cfg	12	Invariant NotReachedOverCapRejection is violated.
+AssessmentAis13Charge.recovery.expect-violation.cfg	12	Invariant NotReachedRecovery is violated.
+AssessmentAis13Charge.repeated-partial.expect-violation.cfg	12	Invariant NotReachedRepeatedPartial is violated.
+AssessmentAis13Charge.success.expect-violation.cfg	12	Invariant NotReachedSuccess is violated.

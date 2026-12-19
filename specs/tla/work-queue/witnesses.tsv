@@ -1,0 +1,2 @@
+WorkQueue.memory-crash.expect-violation.cfg	12	Invariant NoWorkLost is violated.
+WorkQueue.stale-fence.expect-violation.cfg	12	Invariant NoStaleEffect is violated.

@@ -1,0 +1,5 @@
+EarlySuccess.cfg	12	Invariant SuccessKnownDurable is violated.
+FinalAttemptReachable.cfg	12	Invariant LastAttemptUnreachable is violated.
+LostAckReachable.cfg	12	Invariant NoCommittedButError is violated.
+RetryLostAck.cfg	12	Invariant AtMostOneCommitSubmission is violated.
+SkipRollback.cfg	12	Invariant RetryStartsClean is violated.

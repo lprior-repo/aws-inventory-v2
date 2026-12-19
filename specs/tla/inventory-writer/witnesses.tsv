@@ -1,0 +1,5 @@
+Writer.fence.expect-violation.cfg	12	Invariant ResourceInvariants is violated.
+Writer.fleet.expect-violation.cfg	12	Invariant ResourceInvariants is violated.
+WriterBatch.ambiguous-replay.expect-violation.cfg	12	Invariant NoDuplicateWrites is violated.
+WriterRouting.hash.expect-violation.cfg	12	Invariant BulkPreserved is violated.
+WriterRouting.token.expect-violation.cfg	12	Invariant FlushCoversPrior is violated.

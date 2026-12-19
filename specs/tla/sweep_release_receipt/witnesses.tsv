@@ -1,0 +1,7 @@
+DropReleaseError.cfg	12	Invariant ReceiptExact is violated.
+DroppedCallerCancel.cfg	12	Invariant CallerCancelsOnError is violated.
+EraseWorkError.cfg	12	Invariant ReceiptExact is violated.
+LaterAfterError.cfg	12	Invariant NoLaterAfterError is violated.
+PriorErrorBeatsTimeout.cfg	12	Invariant ReceiptExact is violated.
+StopOnError.cfg	12	Invariant ReceiptExact is violated.
+SwapFirst.cfg	12	Invariant ReceiptExact is violated.

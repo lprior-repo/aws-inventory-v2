@@ -1,0 +1,3 @@
+NoFreshSeedConflict.cfg	12	Invariant NoFreshSeedConflict is violated.
+NoMissingOnRequired.cfg	12	Invariant NoMissingOnRequired is violated.
+NoObservedIdChange.cfg	12	Invariant NoObservedIdChange is violated.

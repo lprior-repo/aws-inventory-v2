@@ -1,0 +1,7 @@
+CommitGate.bug_lock_order.expect-violation.cfg	11	Deadlock reached.
+CommitGate.bug_no_settle_recheck.expect-violation.cfg	12	Invariant NoLostDrain is violated.
+CommitGate.detector_reachable.expect-violation.cfg	12	Invariant NoAbortReached is violated.
+ReferenceWorkspace.stale.expect-violation.cfg	12	Invariant PageIsolation is violated.
+ReplayClaims.bug_unfenced_renew.expect-violation.cfg	12	Invariant MutualOwnership is violated.
+SchemaBootstrap.bug_fresh_overwrite.expect-violation.cfg	12	Invariant DigestAgreement is violated.
+SchemaBootstrap.bug_publish_early.expect-violation.cfg	12	Invariant ReadyComplete is violated.

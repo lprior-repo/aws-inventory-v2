@@ -1,0 +1,6 @@
+DependencyFault.cfg	12	Invariant AcceptedDependency is violated.
+DuplicateFault.cfg	12	Invariant UniqueAccepted is violated.
+EffectReach.cfg	12	Invariant NoRejectedEffect is violated.
+PartialReach.cfg	12	Invariant NoPartialReport is violated.
+RetryFault.cfg	12	Invariant Bounds is violated.
+SequentialFault.cfg	12	Invariant SequentialStops is violated.

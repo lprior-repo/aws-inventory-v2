@@ -1,0 +1,4 @@
+Early.cfg	12	Invariant Ordered is violated.
+Partial.cfg	12	Invariant NoPrefixOnFailure is violated.
+Report.cfg	12	Invariant NoInstalledSetWithoutReport is violated.
+Stale.cfg	12	Invariant NoRemoveFailureAfterFiles is violated.

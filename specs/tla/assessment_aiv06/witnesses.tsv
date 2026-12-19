@@ -1,0 +1,4 @@
+ApplicationTopology.boundary.expect-violation.cfg	12	Invariant NotReachedBoundary is violated.
+ApplicationTopology.failure.expect-violation.cfg	12	Invariant NotReachedFailure is violated.
+ApplicationTopology.happy.expect-violation.cfg	12	Invariant NotReachedHappy is violated.
+ApplicationTopology.recovery.expect-violation.cfg	12	Invariant NotReachedRecovery is violated.

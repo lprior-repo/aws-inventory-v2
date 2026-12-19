@@ -1,0 +1,6 @@
+LateStopSuccess.cfg	12	Invariant NoLateStopSuccess is violated.
+NoFreshness.cfg	12	Invariant SameAccountFreshness is violated.
+RaceCommit.cfg	12	Invariant PublishedOnlyOnCommitOutcome is violated.
+RivalRejected.cfg	12	Invariant NoRejectedRival is violated.
+SkipVerification.cfg	12	Invariant AllOrNone is violated.
+UnknownDurable.cfg	12	Invariant NoUnknownDurable is violated.

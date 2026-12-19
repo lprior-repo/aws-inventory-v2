@@ -1,0 +1,5 @@
+AssessmentAir12.edge.expect-violation.cfg	12	Invariant NotReachedEdge is violated.
+AssessmentAir12.failure.expect-violation.cfg	12	Invariant NotReachedFailureAndRecovery is violated.
+AssessmentAir12.happy.expect-violation.cfg	12	Invariant NotReachedHappy is violated.
+AssessmentAir12.misclaimed-green.expect-violation.cfg	12	Invariant NotReachedMisclaimedGreen is violated.
+AssessmentAir12.unknown-coverage.expect-violation.cfg	12	Invariant NotReachedUnknownCoverage is violated.

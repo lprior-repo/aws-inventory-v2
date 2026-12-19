@@ -1,0 +1,3 @@
+AssessmentAirate.edge.expect-violation.cfg	12	Invariant NotReachedEdge is violated.
+AssessmentAirate.failure.expect-violation.cfg	12	Invariant NotReachedFailure is violated.
+AssessmentAirate.happy.expect-violation.cfg	12	Invariant NotReachedHappy is violated.

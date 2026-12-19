@@ -1,0 +1,11 @@
+AssessmentAip08.cache.expect-violation.cfg	12	Invariant NotReachedCache is violated.
+AssessmentAip08.conversion.expect-violation.cfg	12	Invariant NotReachedConversion is violated.
+AssessmentAip08.database.expect-violation.cfg	12	Invariant NotReachedDatabaseThroughput is violated.
+AssessmentAip08.edge.expect-violation.cfg	12	Invariant NotReachedEdge is violated.
+AssessmentAip08.failure.expect-violation.cfg	12	Invariant NotReachedFailure is violated.
+AssessmentAip08.happy.expect-violation.cfg	12	Invariant NotReachedHappy is violated.
+AssessmentAip08.inference.expect-violation.cfg	12	Invariant NotReachedInference is violated.
+AssessmentAip08.recovery.expect-violation.cfg	12	Invariant NotReachedRecovery is violated.
+AssessmentAip08.requests.expect-violation.cfg	12	Invariant NotReachedRequests is violated.
+AssessmentAip08.threshold.expect-violation.cfg	12	Invariant NotReachedThreshold is violated.
+AssessmentAip08.zero-factor.expect-violation.cfg	12	Invariant NotReachedZeroFactor is violated.

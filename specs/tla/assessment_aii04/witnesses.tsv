@@ -1,0 +1,9 @@
+AssessmentAii04.edge.expect-violation.cfg	12	Invariant NotReachedEdge is violated.
+AssessmentAii04.failed-scope.expect-violation.cfg	12	Invariant NotReachedFailedScope is violated.
+AssessmentAii04.failure.expect-violation.cfg	12	Invariant NotReachedFailure is violated.
+AssessmentAii04.happy.expect-violation.cfg	12	Invariant NotReachedHappy is violated.
+AssessmentAii04.incomplete.expect-violation.cfg	12	Invariant NotReachedIncomplete is violated.
+AssessmentAii04.mapping.expect-violation.cfg	12	Invariant NotReachedMapping is violated.
+AssessmentAii04.partial.expect-violation.cfg	12	Invariant NotReachedPartialExact is violated.
+AssessmentAii04.scope.expect-violation.cfg	12	Invariant NotReachedScope is violated.
+AssessmentAii04.unrelated-partial.expect-violation.cfg	12	Invariant NotReachedPartialCoverage is violated.

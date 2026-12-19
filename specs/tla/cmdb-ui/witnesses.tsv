@@ -1,0 +1,4 @@
+Lifecycle.bug-no-disconnect.expect-violation.cfg	13	Temporal property NoStuckLoading was violated.
+Panel.bug-no-disconnect.expect-violation.cfg	11	Deadlock reached.
+Panel.bug-no-gen-filter.expect-violation.cfg	12	Invariant NoStaleApply is violated.
+Protocol.bug-no-accept-drain.expect-violation.cfg	12	Invariant NoStaleApply is violated.

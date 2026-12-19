@@ -1,0 +1,4 @@
+IgnorePrefixFault.cfg	12	Invariant ExactScopeOutcome is violated.
+NoUnmarkedRetirement.cfg	12	Invariant NoUnmarkedRetirement is violated.
+RequireCompletedFault.cfg	12	Invariant ExactScopeOutcome is violated.
+RetirementAbortReach.cfg	12	Invariant NoStagedRetirementAbort is violated.

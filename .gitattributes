@@ -7,5 +7,5 @@ catalog/upstream/*.zip filter=lfs diff=lfs merge=lfs -text
 
 # Append-only registries that every bead adds lines to. Keep both sides
 # instead of conflicting, so parallel candidates rebase without hand merges.
-specs/tla/witnesses.tsv merge=union
+specs/tla/*/witnesses.tsv merge=union
 crates/assessment/src/lib.rs merge=union

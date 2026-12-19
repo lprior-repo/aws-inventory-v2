@@ -1,0 +1,17 @@
+AssessmentAie05.adjacent.expect-violation.cfg	12	Invariant NotReachedAdjacent is violated.
+AssessmentAie05.cross-group.expect-violation.cfg	12	Invariant NotReachedCrossGroupRejected is violated.
+AssessmentAie05.default-eligibility.expect-violation.cfg	12	Invariant NotReachedDefaultEligibility is violated.
+AssessmentAie05.edge.expect-violation.cfg	12	Invariant NotReachedEdge is violated.
+AssessmentAie05.eligibility.expect-violation.cfg	12	Invariant NotReachedEligibility is violated.
+AssessmentAie05.failure-reverse.expect-violation.cfg	12	Invariant NotReachedAdverseReverse is violated.
+AssessmentAie05.failure.expect-violation.cfg	12	Invariant NotReachedFailure is violated.
+AssessmentAie05.happy.expect-violation.cfg	12	Invariant NotReachedHappy is violated.
+AssessmentAie05.mixed-basis.expect-violation.cfg	12	Invariant NotReachedMixedBasis is violated.
+AssessmentAie05.mixed-conflict.expect-violation.cfg	12	Invariant NotReachedMixedConflict is violated.
+AssessmentAie05.mixed-independent.expect-violation.cfg	12	Invariant NotReachedMixedIndependent is violated.
+AssessmentAie05.scope-conflict-reverse.expect-violation.cfg	12	Invariant NotReachedScopeConflictReverse is violated.
+AssessmentAie05.scope-conflict.expect-violation.cfg	12	Invariant NotReachedScopeConflictRejected is violated.
+AssessmentAie05.signed-recovery.expect-violation.cfg	12	Invariant NotReachedSignedRecovery is violated.
+AssessmentAie05.unknown-scope.expect-violation.cfg	12	Invariant NotReachedMissing is violated.
+AssessmentAie05.unverified-ranking.expect-violation.cfg	12	Invariant NotReachedUnverifiedRanking is violated.
+AssessmentAie05.verified-overlap.expect-violation.cfg	12	Invariant NotReachedVerifiedOverlap is violated.

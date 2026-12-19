@@ -1,0 +1,6 @@
+ClearLimitReach.cfg	12	Invariant NoObservedClearLimit is violated.
+CopyIncompleteReach.cfg	12	Invariant NoObservedCopyIncomplete is violated.
+DirtyCopy.cfg	12	Invariant NoCopyBeforeEmpty is violated.
+FalseEmptyProbe.cfg	12	Invariant NoCopyBeforeEmpty is violated.
+RollbackDeletes.cfg	13	Temporal property EventuallyAcknowledged was violated.
+SourceCopyOver.cfg	13	Temporal property EventuallyAcknowledged was violated.

@@ -1,0 +1,3 @@
+AssessmentAir06.edge.expect-violation.cfg	12	Invariant NotReachedEdge is violated.
+AssessmentAir06.failure.expect-violation.cfg	12	Invariant NotReachedFailure is violated.
+AssessmentAir06.happy.expect-violation.cfg	12	Invariant NotReachedHappy is violated.

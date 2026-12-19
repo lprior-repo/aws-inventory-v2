@@ -1,0 +1,6 @@
+ExportCheckpoint_abort_on_drop.cfg	13	Action property WaiterDropPreservesPublication is violated.
+ExportCheckpoint_overwrite.cfg	13	Action property NoOverwrite is violated.
+ExportCheckpoint_reach_detached.cfg	12	Invariant NoDetachedCompletion is violated.
+ExportCheckpoint_reach_hard_stop.cfg	12	Invariant NoHardStopAfterLink is violated.
+ExportCheckpoint_reach_io_error.cfg	12	Invariant NoWorkerErrorAfterLink is violated.
+ExportCheckpoint_tail.cfg	12	Invariant WriterTracksCursor is violated.

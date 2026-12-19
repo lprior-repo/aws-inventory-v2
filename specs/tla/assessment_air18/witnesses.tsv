@@ -1,0 +1,6 @@
+AssessmentAir18.all-masks.expect-violation.cfg	12	Invariant NotReachedAllMasks is violated.
+AssessmentAir18.edge.expect-violation.cfg	12	Invariant NotReachedEdge is violated.
+AssessmentAir18.failure.expect-violation.cfg	12	Invariant NotReachedFailure is violated.
+AssessmentAir18.happy.expect-violation.cfg	12	Invariant NotReachedHappy is violated.
+AssessmentAir18.leak.expect-violation.cfg	12	Invariant NoRawValueLeak is violated.
+AssessmentAir18.recovery.expect-violation.cfg	12	Invariant NotReachedRecovery is violated.

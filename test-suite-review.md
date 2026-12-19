@@ -258,7 +258,7 @@ on the measured release build. This checks consistency for ECS only.
    `crates/harness/tests/integration/seed_inventory.rs` measures a smaller
    workload and cannot replace the account benchmark.
 2. **Blocker · Bounded verification.** A configuration is counted only after
-   exhaustive completion or the exact diagnostic in `specs/tla/witnesses.tsv`.
+   exhaustive completion or the exact diagnostic in the area's `witnesses.tsv`.
    Interrupted checks and unexpected deadlocks are unresolved. The negative
    controls establish that the models expose faults. They do not establish
    Rust correctness or any latency bound.

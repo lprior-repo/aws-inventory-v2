@@ -1,0 +1,11 @@
+AssessmentAie02.bulk-status-conflict.expect-violation.cfg	12	Invariant NotReachedBulkStatusConflictWitness is violated.
+AssessmentAie02.conflict.expect-violation.cfg	12	Invariant NotReachedConflictWitness is violated.
+AssessmentAie02.covered-unsupported.expect-violation.cfg	12	Invariant NotReachedCoveredUnsupportedDetail is violated.
+AssessmentAie02.edge.expect-violation.cfg	12	Invariant NotReachedPartialBulkUnsupportedDetail is violated.
+AssessmentAie02.failure.expect-violation.cfg	12	Invariant NotReachedFailure is violated.
+AssessmentAie02.happy.expect-violation.cfg	12	Invariant NotReachedHappy is violated.
+AssessmentAie02.missing-evidence.expect-violation.cfg	12	Invariant NotReachedMissingEvidence is violated.
+AssessmentAie02.partial-unsupported-from-ready.expect-violation.cfg	12	Invariant NotReachedPartialUnsupportedDetailFromReady is violated.
+AssessmentAie02.partial-unsupported.expect-violation.cfg	12	Invariant NotReachedPartialUnsupportedDetail is violated.
+AssessmentAie02.partial.expect-violation.cfg	12	Invariant NotReachedPartial is violated.
+AssessmentAie02.recovery.expect-violation.cfg	12	Invariant NotReachedRecovery is violated.

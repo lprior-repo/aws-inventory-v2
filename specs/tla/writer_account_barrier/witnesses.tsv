@@ -1,0 +1,7 @@
+coupled.cfg	13	Action property WaitDoesNotSettle is violated.
+flush.cfg	12	Invariant PublishPrecedence is violated.
+forget.cfg	12	Invariant UnknownSticks is violated.
+lost.cfg	12	Invariant NotificationRetained is violated.
+reach_after_timeout.cfg	12	Invariant NotReachedBackendAfterTimeout is violated.
+reach_other.cfg	12	Invariant NotReachedNonTarget is violated.
+reach_precedence.cfg	12	Invariant NotReachedFlushBeatsCollectError is violated.

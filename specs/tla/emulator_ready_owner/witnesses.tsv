@@ -1,0 +1,4 @@
+BudgetCleanupReach.cfg	12	Invariant NoBudgetCleanup is violated.
+PartialLineFault.cfg	12	Invariant ReadyWitness is violated.
+ReadyIsNotAlive.cfg	12	Invariant NoReadyAfterExit is violated.
+SkipExitCheckFault.cfg	12	Invariant ReadyWitness is violated.

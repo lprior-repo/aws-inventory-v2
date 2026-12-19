@@ -1,0 +1,16 @@
+AssessmentAib12.charge-mismatch.expect-violation.cfg	12	Invariant NotReachedChargeMismatch is violated.
+AssessmentAib12.edge.expect-violation.cfg	12	Invariant NotReachedEdge is violated.
+AssessmentAib12.failure-failure-evaluation-invalidation.expect-violation.cfg	12	Invariant NotReachedFailureEvaluationInvalidation is violated.
+AssessmentAib12.failure-failure-invalidation.expect-violation.cfg	12	Invariant NotReachedFailureInvalidation is violated.
+AssessmentAib12.failure-failure-no-amounts.expect-violation.cfg	12	Invariant NotReachedFailureNoAmounts is violated.
+AssessmentAib12.failure-overcommitted-result-witness.expect-violation.cfg	12	Invariant NotReachedOvercommittedResultWitness is violated.
+AssessmentAib12.failure.expect-violation.cfg	12	Invariant NotReachedFailure is violated.
+AssessmentAib12.happy.expect-violation.cfg	12	Invariant NotReachedHappy is violated.
+AssessmentAib12.identity-resource-mismatch-witness.expect-violation.cfg	12	Invariant NotReachedResourceMismatchWitness is violated.
+AssessmentAib12.identity.expect-violation.cfg	12	Invariant NotReachedIdentityMismatch is violated.
+AssessmentAib12.partial-overcharge.expect-violation.cfg	12	Invariant NotReachedPartialOvercharge is violated.
+AssessmentAib12.partial-undercharge.expect-violation.cfg	12	Invariant NotReachedPartialUndercharge is violated.
+AssessmentAib12.unavailable-evaluation.expect-violation.cfg	12	Invariant NotReachedUnavailableEvaluationInvalidation is violated.
+AssessmentAib12.unavailable.expect-violation.cfg	12	Invariant NotReachedUnavailable is violated.
+AssessmentAib12.zero-zero-evaluation.expect-violation.cfg	12	Invariant NotReachedZeroEvaluation is violated.
+AssessmentAib12.zero.expect-violation.cfg	12	Invariant NotReachedZero is violated.

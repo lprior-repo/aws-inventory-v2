@@ -1,0 +1,4 @@
+current.cfg	12	Invariant ActionMatchesCurrent is violated.
+partial.cfg	12	Invariant ActionMatchesCurrent is violated.
+reach.cfg	12	Invariant NoOldAfterError is violated.
+retained.cfg	12	Invariant NoCurrentAvailableAfterRoundTrip is violated.

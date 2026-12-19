@@ -1,0 +1,3 @@
+AssessmentPublish.edge.expect-violation.cfg	12	Invariant NotReachedEdge is violated.
+AssessmentPublish.failure.expect-violation.cfg	12	Invariant NotReachedFailure is violated.
+AssessmentPublish.happy.expect-violation.cfg	12	Invariant NotReachedHappy is violated.

@@ -1,0 +1,9 @@
+AssessmentAiq07.boundary.expect-violation.cfg	12	Invariant NotReachedBoundary is violated.
+AssessmentAiq07.duplicate.expect-violation.cfg	12	Invariant NotReachedDuplicate is violated.
+AssessmentAiq07.missing.expect-violation.cfg	12	Invariant NotReachedMissing is violated.
+AssessmentAiq07.over-limit.expect-violation.cfg	12	Invariant NotReachedOverLimit is violated.
+AssessmentAiq07.recovery.expect-violation.cfg	12	Invariant NotReachedRecovery is violated.
+AssessmentAiq07.success.expect-violation.cfg	12	Invariant NotReachedSuccess is violated.
+AssessmentAiq07.unknown.expect-violation.cfg	12	Invariant NotReachedUnknown is violated.
+AssessmentAiq07.unsupported.expect-violation.cfg	12	Invariant NotReachedUnsupported is violated.
+AssessmentAiq07.wrong-type.expect-violation.cfg	12	Invariant NotReachedWrongType is violated.

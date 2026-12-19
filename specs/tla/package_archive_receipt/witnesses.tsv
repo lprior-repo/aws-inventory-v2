@@ -1,0 +1,9 @@
+AfterHashFailureReach.cfg	12	Invariant NeverFailedAfterHash is violated.
+EarlyReplaceMutation.cfg	12	Invariant FailurePreservesArchive is violated.
+MixedCaptureReach.cfg	12	Invariant NeverMixedCapture is violated.
+PartialPublishReach.cfg	12	Invariant NeverFailedAfterManifest is violated.
+PrematureReceiptMutation.cfg	12	Invariant SuccessHasVerifiedPersist is violated.
+PrematureSameBytes.cfg	12	Invariant SuccessHasVerifiedPersist is violated.
+RereadMutation.cfg	12	Invariant TempFromCapture is violated.
+SuccessReach.cfg	12	Invariant NeverSuccess is violated.
+UnverifiedMutation.cfg	12	Invariant SuccessHasVerifiedPersist is violated.

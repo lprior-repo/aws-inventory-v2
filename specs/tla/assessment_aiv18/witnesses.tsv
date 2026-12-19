@@ -1,0 +1,16 @@
+AssessmentAiv18.absent.expect-violation.cfg	12	Invariant NotReachedAbsent is violated.
+AssessmentAiv18.bounded.expect-violation.cfg	12	Invariant NotReachedBounded is violated.
+AssessmentAiv18.consecutive.expect-violation.cfg	12	Invariant NotReachedConsecutiveFinal is violated.
+AssessmentAiv18.depth.expect-violation.cfg	12	Invariant NotReachedDepth is violated.
+AssessmentAiv18.disconnected.expect-violation.cfg	12	Invariant NotReachedDisconnected is violated.
+AssessmentAiv18.edge.expect-violation.cfg	12	Invariant NotReachedEdge is violated.
+AssessmentAiv18.foreign.expect-violation.cfg	12	Invariant NotReachedForeign is violated.
+AssessmentAiv18.happy.expect-violation.cfg	12	Invariant NotReachedHappy is violated.
+AssessmentAiv18.invalid.expect-violation.cfg	12	Invariant NotReachedInvalid is violated.
+AssessmentAiv18.no-path-recovery.expect-violation.cfg	12	Invariant NotReachedNoPathRecoveryFinal is violated.
+AssessmentAiv18.output.expect-violation.cfg	12	Invariant NotReachedOutput is violated.
+AssessmentAiv18.partial.expect-violation.cfg	12	Invariant NotReachedPartial is violated.
+AssessmentAiv18.recovery.expect-violation.cfg	12	Invariant NotReachedRecovery is violated.
+AssessmentAiv18.target-absent.expect-violation.cfg	12	Invariant NotReachedTargetAbsent is violated.
+AssessmentAiv18.target-foreign.expect-violation.cfg	12	Invariant NotReachedTargetForeign is violated.
+AssessmentAiv18.visits.expect-violation.cfg	12	Invariant NotReachedVisits is violated.

@@ -1,0 +1,12 @@
+AssessmentAio08.ambiguous.expect-violation.cfg	12	Invariant NotReachedAmbiguous is violated.
+AssessmentAio08.before-release.expect-violation.cfg	12	Invariant NotReachedBeforeRelease is violated.
+AssessmentAio08.edge.expect-violation.cfg	12	Invariant NotReachedEdge is violated.
+AssessmentAio08.failure.expect-violation.cfg	12	Invariant NotReachedFailure is violated.
+AssessmentAio08.happy.expect-violation.cfg	12	Invariant NotReachedHappy is violated.
+AssessmentAio08.incomplete.expect-violation.cfg	12	Invariant NotReachedIncomplete is violated.
+AssessmentAio08.invalid.expect-violation.cfg	12	Invariant NotReachedInvalid is violated.
+AssessmentAio08.oversize.expect-violation.cfg	12	Invariant NotReachedOversize is violated.
+AssessmentAio08.recovery.expect-violation.cfg	12	Invariant NotReachedRecovery is violated.
+AssessmentAio08.release-after-standard.expect-violation.cfg	12	Invariant NotReachedReleaseAfterStandard is violated.
+AssessmentAio08.release-boundary.expect-violation.cfg	12	Invariant NotReachedReleaseBoundary is violated.
+AssessmentAio08.release-unavailable.expect-violation.cfg	12	Invariant NotReachedReleaseUnavailable is violated.

@@ -1,0 +1,6 @@
+DoubleCount.cfg	12	Invariant ExactDecisionAndAck is violated.
+Exact.cfg	12	Invariant NoExactCap is violated.
+ExactCap.cfg	12	Invariant ExactDecisionAndAck is violated.
+Local.cfg	12	Invariant NoLocalPromotion is violated.
+Rotate.cfg	12	Invariant NoRotatedReceipt is violated.
+StaleAck.cfg	12	Invariant ExactDecisionAndAck is violated.

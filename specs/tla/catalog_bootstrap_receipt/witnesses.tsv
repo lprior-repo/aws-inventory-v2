@@ -1,0 +1,5 @@
+CachedOldReach.cfg	12	Invariant NeverEmbedsOld is violated.
+FailureAfterCatalogReach.cfg	12	Invariant NeverFailedAfterCatalog is violated.
+FreshBeforeManifestReach.cfg	12	Invariant NeverEmbedsIncompleteNew is violated.
+MissingManifest.cfg	12	Invariant SuccessIsCoherent is violated.
+SuccessReach.cfg	12	Invariant NeverSucceeded is violated.

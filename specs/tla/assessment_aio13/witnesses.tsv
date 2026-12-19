@@ -1,0 +1,12 @@
+AssessmentAio13.ambiguous-adverse.expect-violation.cfg	12	Invariant NotReachedAmbiguousAdverse is violated.
+AssessmentAio13.ambiguous-claim.expect-violation.cfg	12	Invariant NotReachedAmbiguousClaimSafety is violated.
+AssessmentAio13.ambiguous-recovery.expect-violation.cfg	12	Invariant NotReachedAmbiguousRecovery is violated.
+AssessmentAio13.edge.expect-violation.cfg	12	Invariant NotReachedEdge is violated.
+AssessmentAio13.empty-scope.expect-violation.cfg	12	Invariant NotReachedNonAuthoritativeEmptyScope is violated.
+AssessmentAio13.failure.expect-violation.cfg	12	Invariant NotReachedFailure is violated.
+AssessmentAio13.happy.expect-violation.cfg	12	Invariant NotReachedHappy is violated.
+AssessmentAio13.mapping-adverse.expect-violation.cfg	12	Invariant NotReachedMappingAdverse is violated.
+AssessmentAio13.mapping-recovery.expect-violation.cfg	12	Invariant NotReachedMappingRecovery is violated.
+AssessmentAio13.mapping.expect-violation.cfg	12	Invariant NotReachedMappingRecovery is violated.
+AssessmentAio13.mixed.expect-violation.cfg	12	Invariant NotReachedMixedReferenceState is violated.
+AssessmentAio13.neighbor-selector.expect-violation.cfg	12	Invariant NotReachedNeighborSelector is violated.

@@ -1,0 +1,4 @@
+EarlyAck.cfg	12	Invariant AckNeedsComplete is violated.
+FailedFinish.cfg	12	Invariant NoFailedAfterGraphComplete is violated.
+Partial.cfg	12	Invariant NoPartialFailure is violated.
+Retry.cfg	12	Invariant NoRetrySuccess is violated.

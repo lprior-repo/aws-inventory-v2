@@ -1,0 +1,7 @@
+ClaimWithRetire.cfg	13	Action property RetireSeparately is violated.
+DropCancelEvent.cfg	12	Invariant RunningCancelHasEvent is violated.
+ReachProgress.cfg	12	Invariant NoRetireThenOtherClaim is violated.
+ReachQueued.cfg	12	Invariant NoQueuedExhaustedAfterLower is violated.
+ReachRunningCancel.cfg	12	Invariant NoRunningCancel is violated.
+SkipRetire.cfg	13	Action property ClaimWithinBudget is violated.
+StaleRecovery.cfg	13	Action property RecoverWithNewBudget is violated.

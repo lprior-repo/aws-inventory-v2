@@ -1,0 +1,4 @@
+AssessmentAir20.edge.expect-violation.cfg	12	Invariant NotReachedEdge is violated.
+AssessmentAir20.failure.expect-violation.cfg	12	Invariant NotReachedFailure is violated.
+AssessmentAir20.happy.expect-violation.cfg	12	Invariant NotReachedHappy is violated.
+AssessmentAir20.traversal-after-directory.expect-violation.cfg	12	Invariant NotReachedTraversalAfterDirectory is violated.

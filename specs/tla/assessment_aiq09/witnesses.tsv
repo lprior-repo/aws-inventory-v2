@@ -1,0 +1,5 @@
+AssessmentAiq09.adverse.expect-violation.cfg	12	Invariant NotReachedAdverse is violated.
+AssessmentAiq09.boundary.expect-violation.cfg	12	Invariant NotReachedBoundary is violated.
+AssessmentAiq09.cancel.expect-violation.cfg	12	Invariant NotReachedCancel is violated.
+AssessmentAiq09.happy.expect-violation.cfg	12	Invariant NotReachedHappy is violated.
+AssessmentAiq09.recovery.expect-violation.cfg	12	Invariant NotReachedRecovery is violated.

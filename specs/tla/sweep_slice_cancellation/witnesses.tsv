@@ -1,0 +1,2 @@
+LateControl.cfg	12	Invariant NoLateAllow is violated.
+MissingGuard.cfg	12	Invariant CancellationSkipsSample is violated.

@@ -1,0 +1,9 @@
+Cfg_MissOnlyOnComplete.cfg	13	Action property MissOnlyOnComplete is violated.
+Cfg_NoLiveIncompleteScope.cfg	12	Invariant NoDeleteWithLiveIncompleteScope is violated.
+Cfg_ObservedNotDeleted.cfg	12	Invariant ObservedNotDeleted is violated.
+Cfg_ObservedZeroMissing.cfg	12	Invariant ObservedKeepsZeroMissing is violated.
+ReachDeletion.cfg	12	Invariant NoDeletion is violated.
+RetirementCascadeNoAlternateParent.cfg	12	Invariant ForcedMissGrounded is violated.
+RetirementCascadeNoPrefix.cfg	12	Invariant UncertainLiveRowsSurvive is violated.
+RetirementCascadeOldSources.cfg	12	Invariant ForcedMissGrounded is violated.
+RetirementCascadeOldSurvivors.cfg	12	Invariant UncertainLiveRowsSurvive is violated.

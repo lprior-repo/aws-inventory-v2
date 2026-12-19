@@ -1,0 +1,10 @@
+AssessmentAii21.adverse.expect-violation.cfg	12	Invariant NotReachedAdverseRetry is violated.
+AssessmentAii21.edge.expect-violation.cfg	12	Invariant NotReachedEdge is violated.
+AssessmentAii21.effect-boundary.expect-violation.cfg	12	Invariant BoundaryEffectsSound is violated.
+AssessmentAii21.empty-artifact-witness.expect-violation.cfg	12	Invariant NotReachedEmptyArtifactWitness is violated.
+AssessmentAii21.failed-public-api-witness.expect-violation.cfg	12	Invariant NotReachedFailedPublicApiWitness is violated.
+AssessmentAii21.happy.expect-violation.cfg	12	Invariant NotReachedHappy is violated.
+AssessmentAii21.parser-mismatch.expect-violation.cfg	12	Invariant NotReachedParserFailure is violated.
+AssessmentAii21.public-api-witness.expect-violation.cfg	12	Invariant NotReachedPublicApiWitness is violated.
+AssessmentAii21.recovery.expect-violation.cfg	12	Invariant NotReachedRecovery is violated.
+AssessmentAii21.terraform-fixture-witness.expect-violation.cfg	12	Invariant NotReachedTerraformFixtureWitness is violated.

@@ -1,0 +1,6 @@
+AssessmentAii10.ambiguous.expect-violation.cfg	12	Invariant NotReachedAmbiguous is violated.
+AssessmentAii10.duplicate.expect-violation.cfg	12	Invariant NotReachedDuplicate is violated.
+AssessmentAii10.edge.expect-violation.cfg	12	Invariant NotReachedEdge is violated.
+AssessmentAii10.failure.expect-violation.cfg	12	Invariant NotReachedFailure is violated.
+AssessmentAii10.happy.expect-violation.cfg	12	Invariant NotReachedHappy is violated.
+AssessmentAii10.partial.expect-violation.cfg	12	Invariant NotReachedPartial is violated.

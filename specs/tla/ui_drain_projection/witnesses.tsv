@@ -1,0 +1,5 @@
+append-reach.cfg	12	Invariant NeverAppendAfter is violated.
+reset-reach.cfg	12	Invariant NeverResetAppend is violated.
+retain.cfg	12	Invariant Exact is violated.
+stale.cfg	12	Invariant Exact is violated.
+wrong-order.cfg	12	Invariant Exact is violated.
