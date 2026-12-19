@@ -16,6 +16,8 @@ type Row = [u64; 6];
 const SUITE: &str = "specs/verus/sweep_child_budget_receipts";
 const SOURCE: &str = "crates/sweep/src/execution/page/child/context_budget.rs";
 const MODEL: &str = "ChildBudgetReceipt.tla";
+const EXACT_CAP: &str = "Some(total) if total <= cap =>";
+const STRICT_CAP: &str = "Some(total) if total < cap =>";
 
 struct Scratch(PathBuf);
 
@@ -221,14 +223,7 @@ fn main() -> Check {
     fs::copy(suite.join("native.rs"), work.join("native.rs"))?;
     for (body, mutant) in [
         (math.clone(), false),
-        (
-            once(
-                &math,
-                "if used <= cap && bytes <= cap - used {",
-                "if used <= cap && bytes < cap - used {",
-            )?,
-            true,
-        ),
+        (once(&math, EXACT_CAP, STRICT_CAP)?, true),
     ] {
         let staged = work.join("charge_math.rs");
         fs::write(&staged, body)?;
@@ -340,4 +335,19 @@ fn main() -> Check {
     println!("Strict-cap mutation rejected across the three checks.");
     println!("Live charge kernel proved by Verus and Flux; both reject exact-fill removal.");
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{EXACT_CAP, STRICT_CAP, once};
+
+    #[test]
+    fn strict_cap_control_mutates_the_actual_charge_kernel() -> super::Check {
+        let source = include_str!("../../../crates/sweep/src/execution/page/child/charge_math.rs");
+        let mutant = once(source, EXACT_CAP, STRICT_CAP)?;
+        assert_eq!(mutant.matches(EXACT_CAP).count(), 0);
+        assert_eq!(mutant.matches(STRICT_CAP).count(), 1);
+        assert_eq!(once(&mutant, STRICT_CAP, EXACT_CAP)?, source);
+        Ok(())
+    }
 }
