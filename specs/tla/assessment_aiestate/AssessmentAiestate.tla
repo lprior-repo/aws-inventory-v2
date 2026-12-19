@@ -3,7 +3,7 @@ EXTENDS Naturals, Sequences, FiniteSets
 
 CONSTANTS Scenario, CatalogKinds
 
-Scenarios == {"happy", "failure", "edge", "default-flag", "scope-collision", "gateway-attachments", "route-table-evidence"}
+Scenarios == {"happy", "failure", "edge", "default-flag", "scope-collision", "gateway-attachments", "route-table-evidence", "vpc-conflict", "vpc-conflict-reverse", "vpc-conflict-recovery", "vpc-incomplete"}
 CatalogKindUniverse == {"AWS::EC2::VPC", "AWS::EC2::InternetGateway", "AWS::EC2::RouteTable", "AWS::S3::Bucket"}
 CatalogOnlyKind == "AWS::ApiOnly::Ec2AccountAttribute"
 RowKinds == {"defaultVpc", "foreignDefaultVpc", "ownedVpc", "otherDefaultVpc", "defaultGateway", "ownedGateway", "gatewayOnMissingVpc", "defaultRouteTable", "mainRouteTable", "ownedRouteTable", "routeTableOnOwnedVpc", "routeTableOnDifferentVpc", "catalogOnly", "missingScopeGateway", "foreignDefaultGateway", "malformedVpcEvidence", "partialVpcEvidence", "partialVpcGateway", "routeTableMissingAssociations", "routeTableMissingMainFlag", "routeTableMissingMainThenMain", "routeTableMainAfterNonMain", "routeTableNoAssociations", "routeTableMalformedAssociation", "routeTableMissingVpcId", "routeTableInvalidAssociations", "unknown", "unreadable", "candidateVpc", "candidateGateway", "scopeCollisionDefaultVpc", "scopeCollisionGateway", "scopeCollisionForeignDefaultVpc", "detachedGateway", "mixedPartialGateway"}
@@ -83,6 +83,10 @@ InputRows(n) ==
       [] Scenario = "failure" -> IF n = 2 THEN FailureRows ELSE ValidRows
       [] Scenario = "default-flag" -> DefaultFlagRows
       [] Scenario = "scope-collision" -> ScopeCollisionRows
+      [] Scenario = "vpc-conflict" -> ScopeCollisionRows
+      [] Scenario = "vpc-conflict-reverse" -> ScopeCollisionRows
+      [] Scenario = "vpc-conflict-recovery" -> FailureRows
+      [] Scenario = "vpc-incomplete" -> HappyRows
       [] OTHER -> HappyRows
 CountValues == 0..24
 OutputType == [status : Statuses, deployed : CountValues, excluded : CountValues, unknown : CountValues, unreadable : CountValues, details : Seq(Classification)]
@@ -555,8 +559,9 @@ IncompleteRouteTableEvidenceWitness ==
 NotReachedEdge == ~EdgeWitness
 NotReachedAcceptedThenUnreadable == ~AcceptedThenUnreadableWitness
 NotReachedReferencedVpcEvidence == ~(HappyWitness /\ ReferencedVpcEvidenceIsExactWitness /\ PartialVpcEvidenceWitness /\ IncompleteRouteTableEvidenceWitness)
-VpcConflictWitness == phase = "failed"
+VpcConflictWitness == phase = "terminal"
 NotReachedVpcConflictWitness == ~VpcConflictWitness
-VpcConflictRecoveryWitness == phase \in {"framed", "encoded", "decoded", "published"}
+VpcConflictRecoveryWitness == phase \in {"classifying", "finalizing", "terminal"}
 NotReachedVpcConflictRecoveryWitness == ~VpcConflictRecoveryWitness
+VPCIncompleteWitnessIsExact == (result.status = "incomplete")
 ====

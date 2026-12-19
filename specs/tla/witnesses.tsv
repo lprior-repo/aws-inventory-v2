@@ -294,9 +294,9 @@ assessment_aiestate/AssessmentAiestate.failure.expect-violation.cfg	12	Invariant
 assessment_aiestate/AssessmentAiestate.happy.expect-violation.cfg	12	Invariant NotReachedReferencedVpcEvidence is violated.
 assessment_aiestate/AssessmentAiestate.route-table-evidence.expect-violation.cfg	12	Invariant NotReachedRouteTableClassifierWitness is violated.
 assessment_aiestate/AssessmentAiestate.scope-collision.expect-violation.cfg	12	Invariant NotReachedScopeCollisionWitness is violated.
-assessment_aiestate/AssessmentAiestate.vpc-conflict-recovery.expect-violation.cfg	12	Invariant NotReachedVpcConflictRecoveryWitness is violated.
-assessment_aiestate/AssessmentAiestate.vpc-conflict-reverse.expect-violation.cfg	12	Invariant NotReachedVpcConflictWitness is violated.
-assessment_aiestate/AssessmentAiestate.vpc-conflict.expect-violation.cfg	12	Invariant NotReachedVpcConflictWitness is violated.
+assessment_aiestate/AssessmentAiestate.vpc-conflict-recovery.expect-violation.cfg	12	Invariant VPCIncompleteWitnessIsExact is violated by the initial state:
+assessment_aiestate/AssessmentAiestate.vpc-conflict-reverse.expect-violation.cfg	12	Invariant NotReachedVpcConflictRecoveryWitness is violated.
+assessment_aiestate/AssessmentAiestate.vpc-conflict.expect-violation.cfg	12	Invariant NotReachedVpcConflictRecoveryWitness is violated.
 assessment_aifact/AssessmentFact.absence-replay.expect-violation.cfg	12	Invariant NotReachedAbsenceReplay is violated.
 assessment_aifact/AssessmentFact.bare-fresh-first.expect-violation.cfg	12	Invariant NotReachedBareFreshFirst is violated.
 assessment_aifact/AssessmentFact.bare-stale-first.expect-violation.cfg	12	Invariant NotReachedBareStaleFirst is violated.
@@ -2009,3 +2009,4 @@ assessment_aibill/AssessmentAibill.independent-call.expect-violation.cfg	12	Inva
 assessment_aibill/AssessmentAibill.overflow.expect-violation.cfg	12	Invariant NotReachedOverflow is violated.
 assessment_aibill/AssessmentAibill.retry.expect-violation.cfg	12	Invariant NotReachedFreshRetryWitness is violated.
 assessment_aibill/AssessmentAibill.bounds-boundary-duplicate-source-row-witness.expect-violation.cfg	12	Invariant NotReachedBoundaryDuplicateSourceRowWitness is violated.
+assessment_aiestate/AssessmentAiestate.vpc-incomplete.cfg	12	Invariant VPCIncompleteWitnessIsExact is violated by the initial state:

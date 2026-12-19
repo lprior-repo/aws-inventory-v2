@@ -722,4 +722,16 @@ NotReachedPartial == ~(stage = "partial" /\ attempts = 2
 NotReachedHappy == ~HappyOutcome
 NotReachedFailure == ~FailureOutcome
 
+BulkStatusConflictPreservesIndependentFieldCoverage ==
+    stage = "bulk-conflict" => Len(fields) > 0
+
+BulkStatusConflictDiffersFromAnyVerifiedSelection ==
+    stage = "bulk-conflict" => operations # {}
+
+BulkStatusConflictWitness ==
+    stage = "partial-bulk-unsupported-detail"
+
+NotReachedBulkStatusConflictWitness ==
+    ~BulkStatusConflictWitness
 ====
+
