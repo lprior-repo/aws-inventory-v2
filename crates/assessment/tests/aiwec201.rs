@@ -1,0 +1,337 @@
+use inventory_assessment::waste::wec201::{
+    CheckId, Classification, Ec2Evidence, Ec2ResourceIdentity, InstanceState, NotAssessedReason,
+    PricedComponent, Protection, SubjectEvidence, Thresholds, WasteItem, run_slice,
+};
+use std::error::Error;
+
+const THRESHOLDS: Thresholds = Thresholds {
+    savings_threshold: 100,
+    peak_cpu_max_percent: 10,
+    memory_headroom_max_percent: 60,
+};
+
+fn identity(resource_id: &'static str) -> Ec2ResourceIdentity<'static> {
+    Ec2ResourceIdentity {
+        account: "123456789012",
+        region: "us-east-1",
+        kind: "AWS::EC2::Instance",
+        resource_id,
+    }
+}
+
+fn subject(
+    identity: Ec2ResourceIdentity<'static>,
+    evidence_id: &'static str,
+    evidence: Ec2Evidence,
+) -> SubjectEvidence<'static> {
+    SubjectEvidence {
+        identity,
+        evidence_id,
+        billing_period: "2026-12",
+        evidence,
+    }
+}
+
+fn stopped() -> Ec2Evidence {
+    Ec2Evidence {
+        state: InstanceState::Stopped,
+        protection: Protection::Unprotected,
+        attached_ebs_gib: Some(100),
+        attached_ebs_rate_per_gib_month: Some(10),
+        attached_eip_monthly: None,
+        peak_cpu_percent: None,
+        peak_memory_percent: None,
+        observation_window_hours: None,
+        current_instance_monthly: None,
+        target_instance_monthly: None,
+        target_instance_type: None,
+    }
+}
+
+fn running() -> Ec2Evidence {
+    Ec2Evidence {
+        state: InstanceState::Running,
+        protection: Protection::Unprotected,
+        attached_ebs_gib: None,
+        attached_ebs_rate_per_gib_month: None,
+        attached_eip_monthly: None,
+        peak_cpu_percent: Some(5),
+        peak_memory_percent: Some(40),
+        observation_window_hours: Some(720),
+        current_instance_monthly: Some(1000),
+        target_instance_monthly: Some(600),
+        target_instance_type: Some("m6i.large"),
+    }
+}
+
+fn first<'a, 'b>(items: &'a [WasteItem<'b>]) -> Result<&'a WasteItem<'b>, Box<dyn Error>> {
+    Ok(items.first().ok_or("expected one public assessment item")?)
+}
+
+#[test]
+fn public_consumer_withholds_currencyless_scalar_savings_per_policy() -> Result<(), Box<dyn Error>> {
+    // Both signals are present on each fixture; lifecycle state must still
+    // isolate the single applicable policy and its own priced component.
+    let stopped_evidence = Ec2Evidence {
+        peak_cpu_percent: Some(5),
+        peak_memory_percent: Some(40),
+        observation_window_hours: Some(720),
+        current_instance_monthly: Some(1000),
+        target_instance_monthly: Some(600),
+        target_instance_type: Some("m6i.large"),
+        ..stopped()
+    };
+    let running_evidence = Ec2Evidence {
+        attached_ebs_gib: Some(100),
+        attached_ebs_rate_per_gib_month: Some(10),
+        attached_eip_monthly: Some(5),
+        ..running()
+    };
+    let stopped_subject = subject(identity("i-stopped"), "stop-evidence", stopped_evidence);
+    let running_subject = subject(identity("i-running"), "run-evidence", running_evidence);
+    let items = run_slice(&[stopped_subject, running_subject], &THRESHOLDS);
+    assert_eq!(items.len(), 2);
+
+    let stopped_item = items
+        .iter()
+        .find(|item| item.identity.resource_id == "i-stopped")
+        .ok_or("missing stopped assessment")?;
+    assert_eq!(stopped_item.check, CheckId::StoppedWithAttachedCharges);
+    assert_eq!(stopped_item.evidence_id, "stop-evidence");
+    assert_eq!(stopped_item.evidence, stopped_evidence);
+    assert_eq!(stopped_item.classification, Classification::NotAssessed(NotAssessedReason::UnboundPriceEvidence));
+    assert_eq!(stopped_item.priced_component, None);
+    assert_eq!(stopped_item.guidance, None);
+
+    let running_item = items
+        .iter()
+        .find(|item| item.identity.resource_id == "i-running")
+        .ok_or("missing running assessment")?;
+    assert_eq!(running_item.check, CheckId::LowPeakCpuMemoryHeadroom);
+    assert_eq!(running_item.evidence_id, "run-evidence");
+    assert_eq!(running_item.evidence, running_evidence);
+    assert_eq!(running_item.classification, Classification::NotAssessed(NotAssessedReason::UnboundPriceEvidence));
+    assert_eq!(running_item.priced_component, None);
+    assert_eq!(running_item.guidance, None);
+    Ok(())
+}
+
+#[test]
+fn stopped_public_call_rejects_then_recovers_without_stale_publication() -> Result<(), Box<dyn Error>> {
+    let valid = subject(identity("i-stopped"), "stop-valid", stopped());
+    let valid_items = run_slice(&[valid], &THRESHOLDS);
+    assert_eq!(first(&valid_items)?.classification, Classification::NotAssessed(NotAssessedReason::UnboundPriceEvidence));
+    assert_eq!(first(&valid_items)?.priced_component, None);
+    assert_eq!(first(&valid_items)?.guidance, None);
+
+    let missing_rate = subject(
+        identity("i-stopped"),
+        "stop-missing-rate",
+        Ec2Evidence {
+            attached_ebs_rate_per_gib_month: None,
+            ..stopped()
+        },
+    );
+    let rejected = run_slice(&[missing_rate], &THRESHOLDS);
+    let rejected_item = first(&rejected)?;
+    assert_eq!(
+        rejected_item.classification,
+        Classification::NotAssessed(NotAssessedReason::MissingAttachedCharge)
+    );
+    assert_eq!(rejected_item.priced_component, None);
+    assert_eq!(rejected_item.guidance, None);
+
+    let missing_scope = SubjectEvidence { evidence_id: "", ..valid };
+    let rejected = run_slice(&[valid, missing_scope], &THRESHOLDS);
+    assert_eq!(rejected.len(), 1);
+    let rejected_item = first(&rejected)?;
+    assert_eq!(
+        rejected_item.classification,
+        Classification::NotAssessed(NotAssessedReason::MissingDependencyScope)
+    );
+    assert_eq!(rejected_item.priced_component, None);
+    assert_eq!(rejected_item.guidance, None);
+
+    let recovered = run_slice(&[valid], &THRESHOLDS);
+    assert_eq!(first(&recovered)?.classification, Classification::NotAssessed(NotAssessedReason::UnboundPriceEvidence));
+    assert_eq!(first(&recovered)?.priced_component, None);
+    assert_eq!(first(&recovered)?.guidance, None);
+    Ok(())
+}
+
+#[test]
+fn low_peak_public_call_rejects_active_and_missing_window_then_recovers() -> Result<(), Box<dyn Error>> {
+    let valid = subject(identity("i-running"), "run-valid", running());
+    let valid_items = run_slice(&[valid], &THRESHOLDS);
+    assert_eq!(first(&valid_items)?.classification, Classification::NotAssessed(NotAssessedReason::UnboundPriceEvidence));
+    assert_eq!(first(&valid_items)?.priced_component, None);
+    assert_eq!(first(&valid_items)?.guidance, None);
+
+    let missing_window = subject(
+        identity("i-running"),
+        "run-missing-window",
+        Ec2Evidence {
+            observation_window_hours: None,
+            ..running()
+        },
+    );
+    let rejected = run_slice(&[missing_window], &THRESHOLDS);
+    let rejected_item = first(&rejected)?;
+    assert_eq!(
+        rejected_item.classification,
+        Classification::NotAssessed(NotAssessedReason::MissingObservationWindow)
+    );
+    assert_eq!(rejected_item.priced_component, None);
+    assert_eq!(rejected_item.guidance, None);
+
+    let active = subject(
+        identity("i-running"),
+        "run-active",
+        Ec2Evidence {
+            peak_cpu_percent: Some(80),
+            ..running()
+        },
+    );
+    assert!(run_slice(&[active], &THRESHOLDS).is_empty());
+
+    let missing_scope = SubjectEvidence { billing_period: "", ..valid };
+    let rejected = run_slice(&[valid, missing_scope], &THRESHOLDS);
+    assert_eq!(rejected.len(), 1);
+    assert_eq!(
+        first(&rejected)?.classification,
+        Classification::NotAssessed(NotAssessedReason::MissingDependencyScope)
+    );
+    assert_eq!(first(&rejected)?.priced_component, None);
+
+    let recovered = run_slice(&[valid], &THRESHOLDS);
+    assert_eq!(first(&recovered)?.classification, Classification::NotAssessed(NotAssessedReason::UnboundPriceEvidence));
+    assert_eq!(first(&recovered)?.priced_component, None);
+    assert_eq!(first(&recovered)?.guidance, None);
+    Ok(())
+}
+
+#[test]
+fn public_partial_account_scope_rejects_mixed_batches_without_account_collapse(
+) -> Result<(), Box<dyn Error>> {
+    for (check, evidence) in [
+        (CheckId::StoppedWithAttachedCharges, stopped()),
+        (CheckId::LowPeakCpuMemoryHeadroom, running()),
+    ] {
+        let identity_a = Ec2ResourceIdentity {
+            account: "111111111111",
+            ..identity("i-shared")
+        };
+        let identity_b = Ec2ResourceIdentity {
+            account: "222222222222",
+            ..identity("i-shared")
+        };
+        let valid_a = subject(identity_a, "valid-a", evidence);
+        let valid_b = subject(identity_b, "valid-b", evidence);
+
+        let clean = run_slice(&[valid_a, valid_b], &THRESHOLDS);
+        assert_eq!(clean.len(), 2);
+        assert!(clean.iter().all(|item| {
+            item.check == check
+                && item.classification == Classification::NotAssessed(NotAssessedReason::UnboundPriceEvidence)
+                && item.priced_component.is_none()
+                && item.guidance.is_none()
+        }));
+        assert!(clean.iter().any(|item| item.identity.account == "111111111111"));
+        assert!(clean.iter().any(|item| item.identity.account == "222222222222"));
+
+        let missing_account = SubjectEvidence {
+            identity: Ec2ResourceIdentity { account: "", ..identity_a },
+            evidence_id: "missing-account",
+            ..valid_a
+        };
+        for batch in [
+            [valid_a, missing_account],
+            [missing_account, valid_a],
+        ] {
+            let rejected = run_slice(&batch, &THRESHOLDS);
+            assert_eq!(rejected.len(), 1);
+            let item = first(&rejected)?;
+            assert_eq!(item.check, check);
+            assert_eq!(item.identity, identity_a);
+            assert_eq!(
+                item.classification,
+                Classification::NotAssessed(NotAssessedReason::MissingDependencyScope)
+            );
+            assert_eq!(item.priced_component, None);
+            assert_eq!(item.guidance, None);
+        }
+
+        // The partial record could belong to either account. Both possible
+        // subjects are withheld, but their distinct identities are retained.
+        let ambiguous = run_slice(&[valid_a, valid_b, missing_account], &THRESHOLDS);
+        assert_eq!(ambiguous.len(), 2);
+        assert!(ambiguous.iter().all(|item| {
+            item.classification
+                == Classification::NotAssessed(NotAssessedReason::MissingDependencyScope)
+                && item.priced_component.is_none()
+                && item.guidance.is_none()
+        }));
+        assert!(ambiguous.iter().any(|item| item.identity.account == "111111111111"));
+        assert!(ambiguous.iter().any(|item| item.identity.account == "222222222222"));
+
+        let recovered = run_slice(&[valid_a, valid_b], &THRESHOLDS);
+        assert_eq!(recovered.len(), 2);
+        assert!(recovered.iter().all(|item| {
+            item.classification == Classification::NotAssessed(NotAssessedReason::UnboundPriceEvidence)
+                && item.priced_component.is_none()
+                && item.guidance.is_none()
+        }));
+    }
+    Ok(())
+}
+
+#[test]
+fn public_thresholds_duplicates_and_protection_are_enforced() -> Result<(), Box<dyn Error>> {
+    for gib in [9, 10, 11] {
+        let evidence = Ec2Evidence {
+            attached_ebs_gib: Some(gib),
+            ..stopped()
+        };
+        let items = run_slice(&[subject(identity("i-threshold-stop"), "stop-threshold", evidence)], &THRESHOLDS);
+        assert_eq!(first(&items)?.classification, Classification::NotAssessed(NotAssessedReason::UnboundPriceEvidence));
+    }
+
+    for target in [901, 900, 899] {
+        let evidence = Ec2Evidence {
+            target_instance_monthly: Some(target),
+            ..running()
+        };
+        let items = run_slice(&[subject(identity("i-threshold-run"), "run-threshold", evidence)], &THRESHOLDS);
+        assert_eq!(first(&items)?.classification, Classification::NotAssessed(NotAssessedReason::UnboundPriceEvidence));
+    }
+
+    let valid = subject(identity("i-duplicate"), "duplicate-evidence", running());
+    let duplicates = run_slice(&[valid, valid], &THRESHOLDS);
+    assert_eq!(duplicates.len(), 1);
+    assert_eq!(first(&duplicates)?.classification, Classification::NotAssessed(NotAssessedReason::UnboundPriceEvidence));
+    assert_eq!(first(&duplicates)?.priced_component, None);
+    assert_eq!(first(&duplicates)?.guidance, None);
+
+    for protection in [Protection::Protected, Protection::Retained] {
+        let stopped_protected = subject(
+            identity("i-protected-stop"),
+            "protected-stop",
+            Ec2Evidence { protection, ..stopped() },
+        );
+        let stopped_items = run_slice(&[stopped_protected], &THRESHOLDS);
+        assert_eq!(first(&stopped_items)?.classification, Classification::NotAssessed(NotAssessedReason::UnboundPriceEvidence));
+        assert_eq!(first(&stopped_items)?.priced_component, None);
+        assert_eq!(first(&stopped_items)?.guidance, None);
+
+        let running_protected = subject(
+            identity("i-protected-run"),
+            "protected-run",
+            Ec2Evidence { protection, ..running() },
+        );
+        let running_items = run_slice(&[running_protected], &THRESHOLDS);
+        assert_eq!(first(&running_items)?.classification, Classification::NotAssessed(NotAssessedReason::UnboundPriceEvidence));
+        assert_eq!(first(&running_items)?.priced_component, None);
+        assert_eq!(first(&running_items)?.guidance, None);
+    }
+    Ok(())
+}
