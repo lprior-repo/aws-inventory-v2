@@ -116,6 +116,7 @@ pub mod ops {
     pub mod quota_usage_window;
     pub mod quota_utilization;
     pub mod quota_value;
+    pub mod rds_cost;
     pub mod rds_exposure;
     pub mod rds_lifecycle;
     pub mod retirement_impact;
@@ -133,6 +134,7 @@ pub mod prices {
     pub mod p03;
     pub mod p04;
     pub mod p05;
+    pub mod p07;
     pub mod p08;
     pub mod quote;
     pub mod rate;

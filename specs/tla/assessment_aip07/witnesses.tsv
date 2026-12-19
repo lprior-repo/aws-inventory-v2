@@ -1,0 +1,3 @@
+AssessmentAip07.happy.expect-violation.cfg	12	Invariant NotReachedHappy is violated.
+AssessmentAip07.adverse.expect-violation.cfg	12	Invariant NotReachedAdverse is violated.
+AssessmentAip07.partial.expect-violation.cfg	12	Invariant NotReachedPartial is violated.
