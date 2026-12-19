@@ -16,12 +16,18 @@ pub enum HourBasis {
     Vcpu,
 }
 
-pub fn managed_db_hour_basis(rate: &IndexedRate) -> HourBasis {
+pub fn managed_db_hour_basis(rate: &IndexedRate) -> Option<HourBasis> {
     let description = rate.description();
-    if description.contains("vCPU hour") || description.contains("vCPU-hour") {
-        HourBasis::Vcpu
+    let vcpu_wording = description.contains("vCPU hour") || description.contains("vCPU-hour");
+    let instance_wording =
+        description.contains("instance hour") || description.contains("instance-hour");
+    if vcpu_wording == instance_wording {
+        return None;
+    }
+    if vcpu_wording {
+        Some(HourBasis::Vcpu)
     } else {
-        HourBasis::Instance
+        Some(HourBasis::Instance)
     }
 }
 
@@ -94,6 +100,8 @@ pub enum ManagedDbPriceError {
     Unpriced,
     #[error("managed database rate is not an hourly scalar")]
     UnitMismatch,
+    #[error("managed database rate description does not name an hour basis")]
+    UnresolvedHourBasis,
     #[error("managed database price arithmetic is not exactly representable")]
     Arithmetic,
 }
@@ -173,13 +181,13 @@ pub fn price_managed_db<'a>(
     if scalar.unit() != Unit::Hours || scalar.amount().currency() != query.currency {
         return Err(ManagedDbPriceError::UnitMismatch);
     }
+    let basis = managed_db_hour_basis(indexed).ok_or(ManagedDbPriceError::UnresolvedHourBasis)?;
     let Some(elapsed_seconds) = query
         .support_end_seconds
         .checked_sub(query.support_start_seconds)
     else {
         return Err(ManagedDbPriceError::Arithmetic);
     };
-    let basis = managed_db_hour_basis(indexed);
     let usage_hours_scaled = decision::usage_hours_scaled(
         if basis == HourBasis::Vcpu { 1 } else { 0 },
         engine_code(query.engine),

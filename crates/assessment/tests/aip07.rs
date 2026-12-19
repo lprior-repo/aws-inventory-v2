@@ -18,11 +18,11 @@ const SKU: &str = "RDS-SKU";
 const CODE: &str = "RDS-SKU.TERM.hourly";
 const DIMENSION_KEY: &str = "RDS-SKU.TERM.hourly";
 
-fn bytes(deployment: &str) -> Result<Vec<u8>, serde_json::Error> {
+fn bytes(deployment: &str, description: &str) -> Result<Vec<u8>, serde_json::Error> {
     let mut dimensions = Map::new();
     dimensions.insert(
         DIMENSION_KEY.into(),
-        json!({"rateCode":DIMENSION_KEY,"description":"Database instance hour","unit":"Hrs","beginRange":"0","endRange":"Inf","appliesTo":[],"pricePerUnit":{"USD":"0.0000000100"}}),
+        json!({"rateCode":DIMENSION_KEY,"description":description,"unit":"Hrs","beginRange":"0","endRange":"Inf","appliesTo":[],"pricePerUnit":{"USD":"0.0000000100"}}),
     );
     let term = json!({
         "sku": SKU,
@@ -45,10 +45,14 @@ fn bytes(deployment: &str) -> Result<Vec<u8>, serde_json::Error> {
 }
 
 fn indexed(deployment: &str) -> Result<PriceIndex, Box<dyn Error>> {
+    indexed_with(deployment, "Database instance hour")
+}
+
+fn indexed_with(deployment: &str, description: &str) -> Result<PriceIndex, Box<dyn Error>> {
     Ok(ingest_offer_file(
         Partition::Aws,
         Region::parse(REGION)?,
-        &bytes(deployment)?,
+        &bytes(deployment, description)?,
     )?)
 }
 
@@ -170,6 +174,46 @@ fn cluster_component_resolves_engine_region_cores_and_prices() -> Result<(), Box
     assert_eq!(priced.hour_basis(), HourBasis::Instance);
     assert_eq!(priced.usage_hours_scaled(), 10_000_000_000);
     assert_eq!(priced.amount().scaled_units(), 100);
+    Ok(())
+}
+
+#[test]
+fn vcpu_wording_scales_by_cores_and_instance_wording_does_not() -> Result<(), Box<dyn Error>> {
+    let vcpu_index = indexed_with("Single-AZ", "Database vCPU hour on demand")?;
+    let resource = resource("AWS::RDS::DBInstance")?;
+    let engine = EngineId::parse("mysql")?;
+    let support = SupportWindow::new(0, 1800)?;
+    let evidence = evidence(&resource, &engine, Some(2), Some(false), Some(support))?;
+    let resolved = resolve_rds_managed_db(evidence)?;
+    let priced = price_managed_db(&vcpu_index, resolved)?;
+    assert_eq!(priced.hour_basis(), HourBasis::Vcpu);
+    assert_eq!(priced.usage_hours_scaled(), 10_000_000_000);
+    assert_eq!(priced.amount().scaled_units(), 100);
+    let instance_index = indexed("Single-AZ")?;
+    let unpriced = price_managed_db(&instance_index, resolved)?;
+    assert_eq!(unpriced.hour_basis(), HourBasis::Instance);
+    assert_eq!(unpriced.usage_hours_scaled(), 5_000_000_000);
+    assert_eq!(unpriced.amount().scaled_units(), 50);
+    Ok(())
+}
+
+#[test]
+fn ambiguous_or_unnamed_hour_basis_wording_is_rejected() -> Result<(), Box<dyn Error>> {
+    let nameless = indexed_with("Single-AZ", "Data processing charge")?;
+    let resource = resource("AWS::RDS::DBInstance")?;
+    let engine = EngineId::parse("mysql")?;
+    let support = SupportWindow::new(0, 1800)?;
+    let evidence = evidence(&resource, &engine, Some(2), Some(false), Some(support))?;
+    let resolved = resolve_rds_managed_db(evidence)?;
+    assert!(matches!(
+        price_managed_db(&nameless, resolved),
+        Err(ManagedDbPriceError::UnresolvedHourBasis)
+    ));
+    let conflicting = indexed_with("Single-AZ", "vCPU hour per instance hour")?;
+    assert!(matches!(
+        price_managed_db(&conflicting, resolved),
+        Err(ManagedDbPriceError::UnresolvedHourBasis)
+    ));
     Ok(())
 }
 
