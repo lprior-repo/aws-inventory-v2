@@ -1256,6 +1256,7 @@ assessment_ais15/AssessmentAis15.source-replay.expect-violation.cfg	12	Invariant
 assessment_ais15/AssessmentAis15.three-page-completion.expect-violation.cfg	12	Invariant NotReachedNonterminalCompletion is violated.
 assessment_ais15/AssessmentAis15.three-page-recovery.expect-violation.cfg	12	Invariant NotReachedReloadedNonterminalReceipt is violated.
 assessment_ais15/AssessmentAis15.unverified.expect-violation.cfg	12	Invariant NotReachedUnverified is violated.
+assessment_ais15/AssessmentAis15.wrong-source-rejection.expect-violation.cfg	12	Invariant NotReachedWrongSourceRejection is violated.
 assessment_ais16/AssessmentAis16.edge.expect-violation.cfg	12	Invariant NotReachedEdge is violated.
 assessment_ais16/AssessmentAis16.failure.expect-violation.cfg	12	Invariant NotReachedFailure is violated.
 assessment_ais16/AssessmentAis16.happy.expect-violation.cfg	12	Invariant NotReachedHappy is violated.
