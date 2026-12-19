@@ -40,6 +40,10 @@ assessment_aiq09/AssessmentAiq09.recovery.expect-violation.cfg	12	Invariant NotR
 assessment_aib14/AssessmentAib14.edge.expect-violation.cfg	12	Invariant NotReachedEdge is violated.
 assessment_aib14/AssessmentAib14.failure.expect-violation.cfg	12	Invariant NotReachedFailure is violated.
 assessment_aib14/AssessmentAib14.happy.expect-violation.cfg	12	Invariant NotReachedHappy is violated.
+assessment_aib24/GpuSagemakerSpend.adverse.expect-violation.cfg	12	Invariant NotReachedAdverse is violated.
+assessment_aib24/GpuSagemakerSpend.boundary.expect-violation.cfg	12	Invariant NotReachedBoundary is violated.
+assessment_aib24/GpuSagemakerSpend.happy.expect-violation.cfg	12	Invariant NotReachedHappy is violated.
+assessment_aib24/GpuSagemakerSpend.recovery.expect-violation.cfg	12	Invariant NotReachedRecovery is violated.
 assessment_ais09/AssessmentAis09.edge.expect-violation.cfg	12	Invariant NotReachedEdge is violated.
 assessment_ais09/AssessmentAis09.failure.expect-violation.cfg	12	Invariant NotReachedFailure is violated.
 assessment_ais09/AssessmentAis09.happy.expect-violation.cfg	12	Invariant NotReachedHappy is violated.
