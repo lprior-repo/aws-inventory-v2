@@ -145,9 +145,10 @@ impl NativeSnapshot {
         scope: &inventory_core::inventory::ScopeKey,
     ) -> Result<Option<pg::LatestScopeObservation>, NativeReadError> {
         let mut snapshot = self.take()?;
-        let result = timeout_at(self.deadline, snapshot.latest_scope_observation(scope))
-            .await
-            .map_err(|_| NativeReadError::SnapshotExpired)?;
+        let result = self
+            .clock
+            .bound(snapshot.latest_scope_observation(scope))
+            .await?;
         self.finish_read(snapshot, result.map_err(NativeReadError::from))
     }
 
