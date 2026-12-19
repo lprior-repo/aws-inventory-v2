@@ -99,5 +99,40 @@ verus! {
         assert(threshold_classification(101, 100) == Classification::Priced { monthly_savings: 101 });
     }
 
+    /// Negative provisioned IOPS on io1 is InvalidQuantity, never a priced delta.
+    fn witness_negative_iops_invalid() {
+        assert(classify(
+            CheckId::Io1ToIo2Delta,
+            io1_vol(100, Some(-1000)),
+            rates_all(),
+            baseline_default(),
+            100,
+        ) == Classification::NotAssessed(NotAssessedReason::InvalidQuantity));
+    }
+
+    /// gp2 above the free IOPS baseline with no resolved excess rate is
+    /// MissingExcessRate, not priced at a placeholder.
+    fn witness_unresolved_excess_rate() {
+        let vol = VolumeEvidence {
+            volume_type: VolumeType::Gp2,
+            provisioned_gib: 100,
+            provisioned_iops: Some(4000),
+            provisioned_throughput_mbps: None,
+        };
+        assert(classify(
+            CheckId::Gp2ToGp3Delta,
+            vol,
+            rates_all(),
+            baseline_default(),
+            100,
+        ) == Classification::NotAssessed(NotAssessedReason::MissingExcessRate));
+    }
+
+    /// A non-positive threshold never turns a zero delta into a savings claim.
+    fn witness_zero_delta_zero_threshold() {
+        assert(threshold_classification(0, 0) == Classification::BelowThreshold { delta: 0 });
+        assert(threshold_classification(-5, -10) == Classification::BelowThreshold { delta: -5 });
+    }
+
     fn main() {}
 }

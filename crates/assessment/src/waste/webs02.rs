@@ -16,7 +16,7 @@ use vstd::prelude::*;
 // =====================================================================
 // Verus-native definitions. Types and the pure core live inside `verus!` so
 // Verus derives PartialEq/Eq structurally and reduces concrete equality on the
-// witnesses in specs/verus/aiwebs02.rs.
+// witnesses in specs/verus/proofAiwebs02.rs.
 // =====================================================================
 #[cfg(inventory_verus)]
 verus! {
@@ -57,13 +57,14 @@ pub struct ClassRates {
 pub struct Gp3Baseline {
     pub included_iops: i128,
     pub included_throughput_mbps: i128,
-    pub excess_iops_rate_per_unit: i128,
-    pub excess_throughput_rate_per_unit: i128,
+    pub excess_iops_rate_per_unit: Option<i128>,
+    pub excess_throughput_rate_per_unit: Option<i128>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum NotAssessedReason {
     InvalidQuantity,
+    InvalidRate,
     MissingSourceRate,
     MissingTargetRate,
     MissingExcessRate,
@@ -90,19 +91,64 @@ pub open spec fn rates_all() -> ClassRates {
     }
 }
 
-/// Mirrors cargo `Gp3Baseline::aws_default`.
+/// Mirrors cargo `Gp3Baseline::aws_default`: structural inclusions only, excess
+/// rates unresolved.
 pub open spec fn baseline_default() -> Gp3Baseline {
     Gp3Baseline {
         included_iops: 3000,
         included_throughput_mbps: 125,
-        excess_iops_rate_per_unit: 1,
-        excess_throughput_rate_per_unit: 1,
+        excess_iops_rate_per_unit: None,
+        excess_throughput_rate_per_unit: None,
     }
 }
 
-/// The single threshold decision: `>=` flags, `<` does not. Exact on both sides.
+/// `None` or a non-negative value.
+pub open spec fn opt_nonneg(value: Option<i128>) -> bool {
+    match value {
+        Some(v) => v >= 0,
+        None => true,
+    }
+}
+
+/// Mirrors cargo `validate_quantities`.
+pub open spec fn quantities_valid(vol: VolumeEvidence) -> bool {
+    vol.provisioned_gib >= 0 && opt_nonneg(vol.provisioned_iops)
+        && opt_nonneg(vol.provisioned_throughput_mbps)
+}
+
+/// Mirrors the quantity half of cargo `validate_baseline`.
+pub open spec fn baseline_quantities_valid(b: Gp3Baseline) -> bool {
+    b.included_iops >= 0 && b.included_throughput_mbps >= 0
+}
+
+/// Mirrors the rate half of cargo `validate_baseline`.
+pub open spec fn baseline_rates_valid(b: Gp3Baseline) -> bool {
+    opt_nonneg(b.excess_iops_rate_per_unit) && opt_nonneg(b.excess_throughput_rate_per_unit)
+}
+
+/// True when every excess the volume needs above the gp3 baseline has a rate.
+pub open spec fn gp2_excess_rates_proven(vol: VolumeEvidence, b: Gp3Baseline) -> bool {
+    let iops_ok = match vol.provisioned_iops {
+        Some(i) if i > b.included_iops => match b.excess_iops_rate_per_unit {
+            Some(_) => true,
+            None => false,
+        },
+        _ => true,
+    };
+    let tp_ok = match vol.provisioned_throughput_mbps {
+        Some(t) if t > b.included_throughput_mbps => match b.excess_throughput_rate_per_unit {
+            Some(_) => true,
+            None => false,
+        },
+        _ => true,
+    };
+    iops_ok && tp_ok
+}
+
+/// The single threshold decision: a strictly positive delta at or above the
+/// threshold flags; anything else does not.
 pub open spec fn threshold_classification(delta: int, threshold: int) -> Classification {
-    if delta >= threshold {
+    if delta > 0 && delta >= threshold {
         Classification::Priced { monthly_savings: delta }
     } else {
         Classification::BelowThreshold { delta }
@@ -111,13 +157,13 @@ pub open spec fn threshold_classification(delta: int, threshold: int) -> Classif
 
 /// gp2→gp3 monthly delta with excess IOPS/throughput priced above the free baseline.
 pub open spec fn gp2_delta(vol: VolumeEvidence, g2: i128, g3: i128, b: Gp3Baseline) -> int {
-    let excess_iops = match vol.provisioned_iops {
-        Some(i) if i > b.included_iops => (i - b.included_iops) * b.excess_iops_rate_per_unit,
+    let excess_iops = match (vol.provisioned_iops, b.excess_iops_rate_per_unit) {
+        (Some(i), Some(r)) if i > b.included_iops => (i - b.included_iops) * r,
         _ => 0,
     };
-    let excess_tp = match vol.provisioned_throughput_mbps {
-        Some(t) if t > b.included_throughput_mbps => {
-            (t - b.included_throughput_mbps) * b.excess_throughput_rate_per_unit
+    let excess_tp = match (vol.provisioned_throughput_mbps, b.excess_throughput_rate_per_unit) {
+        (Some(t), Some(r)) if t > b.included_throughput_mbps => {
+            (t - b.included_throughput_mbps) * r
         }
         _ => 0,
     };
@@ -160,8 +206,16 @@ pub open spec fn classify(
                         Classification::NotAssessed(NotAssessedReason::MissingTargetRate)
                     }
                     (Some(g2), Some(g3)) => {
-                        if vol.provisioned_gib < 0 {
+                        if !quantities_valid(vol) {
                             Classification::NotAssessed(NotAssessedReason::InvalidQuantity)
+                        } else if g2 < 0 || g3 < 0 {
+                            Classification::NotAssessed(NotAssessedReason::InvalidRate)
+                        } else if !baseline_quantities_valid(baseline) {
+                            Classification::NotAssessed(NotAssessedReason::InvalidQuantity)
+                        } else if !baseline_rates_valid(baseline) {
+                            Classification::NotAssessed(NotAssessedReason::InvalidRate)
+                        } else if !gp2_excess_rates_proven(vol, baseline) {
+                            Classification::NotAssessed(NotAssessedReason::MissingExcessRate)
                         } else {
                             threshold_classification(gp2_delta(vol, g2, g3, baseline), threshold)
                         }
@@ -179,8 +233,12 @@ pub open spec fn classify(
                         Classification::NotAssessed(NotAssessedReason::MissingTargetRate)
                     }
                     (Some(r1), Some(r2)) => {
-                        if vol.provisioned_gib < 0 {
+                        if !quantities_valid(vol) {
                             Classification::NotAssessed(NotAssessedReason::InvalidQuantity)
+                        } else if r1 < 0 || r2 < 0 || !opt_nonneg(rates.io1_iops_rate_per_unit)
+                            || !opt_nonneg(rates.io2_iops_rate_per_unit)
+                        {
+                            Classification::NotAssessed(NotAssessedReason::InvalidRate)
                         } else {
                             match (
                                 vol.provisioned_iops,
@@ -213,12 +271,16 @@ pub open spec fn classify(
 }
 
 /// The either-side invariant holds for every delta/threshold pair: a Priced result
-/// always has savings >= threshold and equals the delta; a BelowThreshold result
-/// always has delta < threshold.
+/// always has positive savings >= threshold and equals the delta; a
+/// BelowThreshold result always has delta < threshold or a non-positive delta.
 pub open spec fn either_side(delta: int, threshold: int) -> bool {
     match threshold_classification(delta, threshold) {
-        Classification::Priced { monthly_savings } => monthly_savings == delta && delta >= threshold,
-        Classification::BelowThreshold { delta: d } => d == delta && delta < threshold,
+        Classification::Priced { monthly_savings } => {
+            monthly_savings == delta && delta > 0 && delta >= threshold
+        }
+        Classification::BelowThreshold { delta: d } => {
+            d == delta && (delta <= 0 || delta < threshold)
+        }
         _ => false,
     }
 }
@@ -288,9 +350,10 @@ pub struct ClassRates {
     pub io2_iops_rate_per_unit: Option<i128>,
 }
 
-#[cfg(not(inventory_verus))]
+#[cfg(all(not(inventory_verus), any(test, kani)))]
 impl ClassRates {
-    /// All six rates resolved — the happy path for both checks.
+    /// Synthetic fixture: all six rates resolved with placeholder values. Test
+    /// and proof builds only; production callers must supply resolved rates.
     pub const fn fully_proven() -> Self {
         Self {
             gp2_per_gib_month: Some(10),
@@ -311,21 +374,34 @@ pub struct Gp3Baseline {
     pub included_iops: i128,
     /// Throughput MB/s included free with gp3 (AWS baseline: 125).
     pub included_throughput_mbps: i128,
-    /// Monthly cost per excess IOPS above the baseline.
-    pub excess_iops_rate_per_unit: i128,
-    /// Monthly cost per excess MB/s above the baseline.
-    pub excess_throughput_rate_per_unit: i128,
+    /// Monthly cost per excess IOPS above the baseline, as resolved from the
+    /// price list; `None` when not resolved.
+    pub excess_iops_rate_per_unit: Option<i128>,
+    /// Monthly cost per excess MB/s above the baseline, as resolved from the
+    /// price list; `None` when not resolved.
+    pub excess_throughput_rate_per_unit: Option<i128>,
 }
 
 #[cfg(not(inventory_verus))]
 impl Gp3Baseline {
-    /// AWS published gp3 baseline.
+    /// AWS published gp3 structural inclusions (3000 IOPS, 125 MB/s). The excess
+    /// rates vary by Region and are not known here, so they start unresolved:
+    /// a volume above the baseline is `MissingExcessRate` until they are set.
     pub const fn aws_default() -> Self {
         Self {
             included_iops: 3000,
             included_throughput_mbps: 125,
-            excess_iops_rate_per_unit: 1,
-            excess_throughput_rate_per_unit: 1,
+            excess_iops_rate_per_unit: None,
+            excess_throughput_rate_per_unit: None,
+        }
+    }
+
+    /// The same inclusions with resolved excess IOPS and throughput rates.
+    pub const fn with_excess_rates(self, iops_rate: i128, throughput_rate: i128) -> Self {
+        Self {
+            excess_iops_rate_per_unit: Some(iops_rate),
+            excess_throughput_rate_per_unit: Some(throughput_rate),
+            ..self
         }
     }
 }
@@ -334,8 +410,11 @@ impl Gp3Baseline {
 #[cfg(not(inventory_verus))]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum NotAssessedReason {
-    /// Provisioned GiB absent or negative.
+    /// A provisioned quantity (GiB, IOPS, throughput) or a baseline inclusion
+    /// is negative.
     InvalidQuantity,
+    /// A resolved per-unit rate is negative.
+    InvalidRate,
     /// The source class per-unit rate was not resolved.
     MissingSourceRate,
     /// The target class per-unit rate was not resolved.
@@ -370,9 +449,11 @@ pub fn gp2_to_gp3_delta(
     gp3_rate: i128,
     baseline: Gp3Baseline,
 ) -> Result<i128, NotAssessedReason> {
-    if vol.provisioned_gib < 0 {
-        return Err(NotAssessedReason::InvalidQuantity);
+    validate_quantities(vol)?;
+    if gp2_rate < 0 || gp3_rate < 0 {
+        return Err(NotAssessedReason::InvalidRate);
     }
+    validate_baseline(baseline)?;
     let gp2_monthly = vol
         .provisioned_gib
         .checked_mul(gp2_rate)
@@ -387,8 +468,11 @@ pub fn gp2_to_gp3_delta(
             let excess = iops
                 .checked_sub(baseline.included_iops)
                 .ok_or(NotAssessedReason::ArithmeticOverflow)?;
+            let rate = baseline
+                .excess_iops_rate_per_unit
+                .ok_or(NotAssessedReason::MissingExcessRate)?;
             let cost = excess
-                .checked_mul(baseline.excess_iops_rate_per_unit)
+                .checked_mul(rate)
                 .ok_or(NotAssessedReason::ArithmeticOverflow)?;
             gp3_monthly = gp3_monthly
                 .checked_add(cost)
@@ -400,8 +484,11 @@ pub fn gp2_to_gp3_delta(
             let excess = tp
                 .checked_sub(baseline.included_throughput_mbps)
                 .ok_or(NotAssessedReason::ArithmeticOverflow)?;
+            let rate = baseline
+                .excess_throughput_rate_per_unit
+                .ok_or(NotAssessedReason::MissingExcessRate)?;
             let cost = excess
-                .checked_mul(baseline.excess_throughput_rate_per_unit)
+                .checked_mul(rate)
                 .ok_or(NotAssessedReason::ArithmeticOverflow)?;
             gp3_monthly = gp3_monthly
                 .checked_add(cost)
@@ -424,8 +511,13 @@ pub fn io1_to_io2_delta(
     io1_iops_rate: Option<i128>,
     io2_iops_rate: Option<i128>,
 ) -> Result<i128, NotAssessedReason> {
-    if vol.provisioned_gib < 0 {
-        return Err(NotAssessedReason::InvalidQuantity);
+    validate_quantities(vol)?;
+    if io1_rate < 0
+        || io2_rate < 0
+        || io1_iops_rate.is_some_and(|rate| rate < 0)
+        || io2_iops_rate.is_some_and(|rate| rate < 0)
+    {
+        return Err(NotAssessedReason::InvalidRate);
     }
     let io1_total = io1_rate
         .checked_mul(vol.provisioned_gib)
@@ -497,9 +589,6 @@ fn classify_gp2_to_gp3(
         Some(r) => r,
         None => return Classification::NotAssessed(NotAssessedReason::MissingTargetRate),
     };
-    if vol.provisioned_gib < 0 {
-        return Classification::NotAssessed(NotAssessedReason::InvalidQuantity);
-    }
     match gp2_to_gp3_delta(vol, gp2_rate, gp3_rate, baseline) {
         Ok(delta) => threshold_classification(delta, threshold),
         Err(reason) => Classification::NotAssessed(reason),
@@ -516,9 +605,6 @@ fn classify_io1_to_io2(vol: VolumeEvidence, rates: ClassRates, threshold: i128) 
         Some(r) => r,
         None => return Classification::NotAssessed(NotAssessedReason::MissingTargetRate),
     };
-    if vol.provisioned_gib < 0 {
-        return Classification::NotAssessed(NotAssessedReason::InvalidQuantity);
-    }
     match io1_to_io2_delta(
         vol,
         io1_rate,
@@ -531,10 +617,44 @@ fn classify_io1_to_io2(vol: VolumeEvidence, rates: ClassRates, threshold: i128) 
     }
 }
 
-/// The single threshold decision: `>=` flags, `<` does not. Exact on both sides.
+/// Every provisioned quantity must be non-negative; absent means unknown, not zero.
+#[cfg(not(inventory_verus))]
+fn validate_quantities(vol: VolumeEvidence) -> Result<(), NotAssessedReason> {
+    if vol.provisioned_gib < 0
+        || vol.provisioned_iops.is_some_and(|iops| iops < 0)
+        || vol.provisioned_throughput_mbps.is_some_and(|tp| tp < 0)
+    {
+        return Err(NotAssessedReason::InvalidQuantity);
+    }
+    Ok(())
+}
+
+/// Baseline inclusions must be non-negative quantities and any resolved excess
+/// rate must be non-negative.
+#[cfg(not(inventory_verus))]
+fn validate_baseline(baseline: Gp3Baseline) -> Result<(), NotAssessedReason> {
+    if baseline.included_iops < 0 || baseline.included_throughput_mbps < 0 {
+        return Err(NotAssessedReason::InvalidQuantity);
+    }
+    if baseline
+        .excess_iops_rate_per_unit
+        .is_some_and(|rate| rate < 0)
+        || baseline
+            .excess_throughput_rate_per_unit
+            .is_some_and(|rate| rate < 0)
+    {
+        return Err(NotAssessedReason::InvalidRate);
+    }
+    Ok(())
+}
+
+/// The single threshold decision: a strictly positive delta at or above the
+/// threshold flags; anything else (below threshold, zero or negative) does
+/// not, so a non-positive threshold can never turn a zero or a loss into a
+/// savings claim.
 #[cfg(not(inventory_verus))]
 pub fn threshold_classification(delta: i128, threshold: i128) -> Classification {
-    if delta >= threshold {
+    if delta > 0 && delta >= threshold {
         Classification::Priced {
             monthly_savings: delta,
         }
@@ -582,6 +702,11 @@ mod tests {
         Gp3Baseline::aws_default()
     }
 
+    /// The AWS inclusions with placeholder excess rates resolved.
+    fn priced_baseline() -> Gp3Baseline {
+        Gp3Baseline::aws_default().with_excess_rates(1, 1)
+    }
+
     // ---- gp2 -> gp3 happy path ----
 
     #[test]
@@ -610,7 +735,13 @@ mod tests {
             provisioned_iops: Some(4000),
             ..gp2_vol(100)
         };
-        let c = classify(CheckId::Gp2ToGp3Delta, vol, rates(), baseline(), THRESHOLD);
+        let c = classify(
+            CheckId::Gp2ToGp3Delta,
+            vol,
+            rates(),
+            priced_baseline(),
+            THRESHOLD,
+        );
         assert_eq!(c, Classification::BelowThreshold { delta: -800 });
     }
 
@@ -622,7 +753,13 @@ mod tests {
             provisioned_throughput_mbps: Some(200),
             ..gp2_vol(100)
         };
-        let c = classify(CheckId::Gp2ToGp3Delta, vol, rates(), baseline(), THRESHOLD);
+        let c = classify(
+            CheckId::Gp2ToGp3Delta,
+            vol,
+            rates(),
+            priced_baseline(),
+            THRESHOLD,
+        );
         assert_eq!(
             c,
             Classification::Priced {
@@ -888,6 +1025,172 @@ mod tests {
     fn check_id_strings_are_stable() {
         assert_eq!(CheckId::Gp2ToGp3Delta.as_str(), "webs02.gp2_to_gp3_delta");
         assert_eq!(CheckId::Io1ToIo2Delta.as_str(), "webs02.io1_to_io2_delta");
+    }
+
+    // ---- audit: negative inputs, threshold sign, unresolved excess rates ----
+
+    #[test]
+    fn negative_iops_is_invalid_quantity_for_both_checks() {
+        let io1 = io1_vol(100, Some(-1000));
+        assert_eq!(
+            classify(CheckId::Io1ToIo2Delta, io1, rates(), baseline(), THRESHOLD),
+            Classification::NotAssessed(NotAssessedReason::InvalidQuantity)
+        );
+        let gp2 = VolumeEvidence {
+            provisioned_iops: Some(-1),
+            ..gp2_vol(100)
+        };
+        assert_eq!(
+            classify(CheckId::Gp2ToGp3Delta, gp2, rates(), baseline(), THRESHOLD),
+            Classification::NotAssessed(NotAssessedReason::InvalidQuantity)
+        );
+    }
+
+    #[test]
+    fn negative_throughput_is_invalid_quantity() {
+        let gp2 = VolumeEvidence {
+            provisioned_throughput_mbps: Some(-1),
+            ..gp2_vol(100)
+        };
+        assert_eq!(
+            classify(CheckId::Gp2ToGp3Delta, gp2, rates(), baseline(), THRESHOLD),
+            Classification::NotAssessed(NotAssessedReason::InvalidQuantity)
+        );
+    }
+
+    #[test]
+    fn negative_rates_are_invalid_rate_not_savings() {
+        // A negative gp3 rate would otherwise invent gp2 -> gp3 savings.
+        let r = ClassRates {
+            gp3_per_gib_month: Some(-8),
+            ..rates()
+        };
+        assert_eq!(
+            classify(
+                CheckId::Gp2ToGp3Delta,
+                gp2_vol(100),
+                r,
+                baseline(),
+                THRESHOLD
+            ),
+            Classification::NotAssessed(NotAssessedReason::InvalidRate)
+        );
+        let r = ClassRates {
+            io2_per_gib_month: Some(-9),
+            ..rates()
+        };
+        assert_eq!(
+            classify(
+                CheckId::Io1ToIo2Delta,
+                io1_vol(100, None),
+                r,
+                baseline(),
+                THRESHOLD
+            ),
+            Classification::NotAssessed(NotAssessedReason::InvalidRate)
+        );
+        let r = ClassRates {
+            io2_iops_rate_per_unit: Some(-1),
+            ..rates()
+        };
+        assert_eq!(
+            classify(
+                CheckId::Io1ToIo2Delta,
+                io1_vol(100, Some(1000)),
+                r,
+                baseline(),
+                THRESHOLD
+            ),
+            Classification::NotAssessed(NotAssessedReason::InvalidRate)
+        );
+    }
+
+    #[test]
+    fn negative_baseline_fields_are_rejected() {
+        let b = Gp3Baseline {
+            included_iops: -1,
+            ..priced_baseline()
+        };
+        assert_eq!(
+            classify(CheckId::Gp2ToGp3Delta, gp2_vol(100), rates(), b, THRESHOLD),
+            Classification::NotAssessed(NotAssessedReason::InvalidQuantity)
+        );
+        let b = Gp3Baseline::aws_default().with_excess_rates(-1, 1);
+        assert_eq!(
+            classify(CheckId::Gp2ToGp3Delta, gp2_vol(100), rates(), b, THRESHOLD),
+            Classification::NotAssessed(NotAssessedReason::InvalidRate)
+        );
+    }
+
+    #[test]
+    fn non_positive_threshold_never_prices_zero_or_loss() {
+        // delta 0 with threshold 0, and delta -200 with threshold -1000.
+        let same = ClassRates {
+            gp2_per_gib_month: Some(8),
+            gp3_per_gib_month: Some(8),
+            ..rates()
+        };
+        assert_eq!(
+            classify(CheckId::Gp2ToGp3Delta, gp2_vol(100), same, baseline(), 0),
+            Classification::BelowThreshold { delta: 0 }
+        );
+        let loss = ClassRates {
+            gp2_per_gib_month: Some(8),
+            gp3_per_gib_month: Some(10),
+            ..rates()
+        };
+        assert_eq!(
+            classify(
+                CheckId::Gp2ToGp3Delta,
+                gp2_vol(100),
+                loss,
+                baseline(),
+                -1000
+            ),
+            Classification::BelowThreshold { delta: -200 }
+        );
+        assert_eq!(
+            threshold_classification(1, 0),
+            Classification::Priced { monthly_savings: 1 }
+        );
+    }
+
+    #[test]
+    fn unresolved_excess_rate_is_missing_excess_rate() {
+        let iops = VolumeEvidence {
+            provisioned_iops: Some(4000),
+            ..gp2_vol(100)
+        };
+        assert_eq!(
+            classify(CheckId::Gp2ToGp3Delta, iops, rates(), baseline(), THRESHOLD),
+            Classification::NotAssessed(NotAssessedReason::MissingExcessRate)
+        );
+        let tp = VolumeEvidence {
+            provisioned_throughput_mbps: Some(200),
+            ..gp2_vol(100)
+        };
+        assert_eq!(
+            classify(CheckId::Gp2ToGp3Delta, tp, rates(), baseline(), THRESHOLD),
+            Classification::NotAssessed(NotAssessedReason::MissingExcessRate)
+        );
+        // At or under the free baseline no excess rate is needed.
+        let at_baseline = VolumeEvidence {
+            provisioned_iops: Some(3000),
+            provisioned_throughput_mbps: Some(125),
+            ..gp2_vol(100)
+        };
+        assert_eq!(
+            classify(
+                CheckId::Gp2ToGp3Delta,
+                at_baseline,
+                rates(),
+                baseline(),
+                THRESHOLD
+            ),
+            Classification::Priced {
+                monthly_savings: 200
+            }
+        );
     }
 }
 
