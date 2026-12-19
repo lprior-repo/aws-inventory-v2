@@ -334,11 +334,13 @@ async fn assert_source_failure_then_recovery(
     sqlx::query("ALTER TABLE inventory.edges DISABLE ROW LEVEL SECURITY")
         .execute(writer)
         .await?;
+    let requested = [b"requested-scope".to_vec()];
+    let cancel = tokio_util::sync::CancellationToken::new();
     let recovered = read_assessment_evidence(
         reader,
         "ais11-cycle",
-        &[b"requested-scope".to_vec()],
-        &tokio_util::sync::CancellationToken::new(),
+        &requested,
+        &cancel,
     )
     .await?;
     assert!(recovered.edges.edges().eq(original.edges()));
@@ -377,11 +379,13 @@ async fn assert_recovery_after_reference_removal(
     .bind(vec![1_u8])
     .execute(writer)
     .await?;
+    let requested = [b"requested-scope".to_vec()];
+    let cancel = tokio_util::sync::CancellationToken::new();
     let updated = read_assessment_evidence(
         reader,
         "ais11-cycle",
-        &[b"requested-scope".to_vec()],
-        &tokio_util::sync::CancellationToken::new(),
+        &requested,
+        &cancel,
     )
     .await?;
     let first = updated.edges.edges().next().ok_or("updated frame has no edges")?;
@@ -399,11 +403,13 @@ async fn assert_shared_snapshot_visibility(
     sqlx::query("LOCK TABLE inventory.scope_outcomes IN ACCESS EXCLUSIVE MODE")
         .execute(&mut *blocker)
         .await?;
+    let requested = [b"requested-scope".to_vec()];
+    let cancel = tokio_util::sync::CancellationToken::new();
     let read = read_assessment_evidence(
         reader,
         "ais11-cycle",
-        &[b"requested-scope".to_vec()],
-        &tokio_util::sync::CancellationToken::new(),
+        &requested,
+        &cancel,
     );
     let mutate = async {
         wait_for_scope_read(writer).await?;
