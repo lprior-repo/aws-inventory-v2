@@ -4,6 +4,45 @@ set -euo pipefail
 
 root="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$root"
+manifest_only=false
+if [[ ${1:-} == --manifest-only ]]; then
+    if [[ $# != 1 ]]; then
+        echo "verify-tla: --manifest-only does not take config paths" >&2
+        exit 2
+    fi
+    manifest_only=true
+fi
+
+manifest=specs/tla/witnesses.tsv
+awk -F '\t' '
+    /^#/ { next }
+    NF != 3 {
+        printf "verify-tla: malformed witness at line %d\n", NR
+        bad = 1
+        next
+    }
+    $1 in first {
+        printf "verify-tla: duplicate witness %s at lines %d and %d\n", $1, first[$1], NR
+        printf "  first: %s\n  again: %s\n", original[$1], $0
+        bad = 1
+        next
+    }
+    { first[$1] = NR; original[$1] = $0 }
+    END { exit bad }
+' "$manifest" >&2 || exit 2
+
+while IFS=$'\t' read -r config code reason || [[ -n ${config:-}${code:-}${reason:-} ]]; do
+    [[ $config == '#'* ]] && continue
+    if [[ ! -f specs/tla/$config || ! $code =~ ^1[123]$ || -z $reason ]]; then
+        echo "verify-tla: invalid witness for $config" >&2
+        exit 2
+    fi
+done < "$manifest"
+if "$manifest_only"; then
+    echo "verify-tla: witness manifest valid"
+    exit 0
+fi
+
 if [[ -n ${TLA2TOOLS_JAR:-} ]]; then
     jar=$(realpath -e "$TLA2TOOLS_JAR")
     run_tlc=(java -cp "$jar" tlc2.TLC)
@@ -19,16 +58,6 @@ if [[ ${1:-} == --bounded ]]; then
 fi
 export JAVA_TOOL_OPTIONS="${JAVA_TOOL_OPTIONS:--Xmx4g -XX:+UseParallelGC}"
 workers="${TLC_WORKERS:-4}"
-manifest=specs/tla/witnesses.tsv
-while IFS=$'\t' read -r config code reason; do
-    [[ $config == '#'* ]] && continue
-    if [[ ! -f specs/tla/$config || ! $code =~ ^1[123]$ || -z $reason ]]; then
-        echo "verify-tla: invalid witness for $config" >&2
-        exit 2
-    fi
-done < "$manifest"
-awk -F '\t' '!/^#/ && (NF != 3 || seen[$1]++) {exit 1}' "$manifest" ||
-    { echo "verify-tla: duplicate or malformed witness" >&2; exit 2; }
 
 # A few areas predate the Module.variant.cfg convention. Resolve each of
 # these explicitly when multiple specs share a directory. Never run a TTrace.
