@@ -22,7 +22,7 @@ workers="${TLC_WORKERS:-4}"
 manifest=specs/tla/witnesses.tsv
 while IFS=$'\t' read -r config code reason; do
     [[ $config == '#'* ]] && continue
-    if [[ ! -f specs/tla/$config || ! $code =~ ^(0|11|12|13|151) || -z $reason ]]; then
+    if [[ ! -f specs/tla/$config || ! $code =~ ^1[123]$ || -z $reason ]]; then
         echo "verify-tla: invalid witness for $config" >&2
         exit 2
     fi
@@ -82,7 +82,7 @@ while IFS= read -r cfg; do
     status=0
     (cd "$dir" && "${run_tlc[@]}" -workers "$workers" -cleanup -metadir "$root/$meta" \
         -teSpecOutDir "$root/$meta" -config "$base.cfg" "$module.tla") >"$log" 2>&1 || status=$?
-    diagnostic=$(grep -m1 '^Error:' "$log" || grep -m1 "Model checking completed. No error has been found." "$log" | sed 's|^|Error: |' || true)
+    diagnostic=$(grep -m1 '^Error:' "$log" || true)
     expected=$(awk -F '\t' -v key="$key" '$1 == key {print $2 " Error: " $3}' "$manifest")
     if [[ -n $expected ]]; then
         if [[ "$status $diagnostic" == "$expected" ]]; then
