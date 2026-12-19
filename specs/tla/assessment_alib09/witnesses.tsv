@@ -1,0 +1,3 @@
+AssessmentAilib09.happy.expect-violation.cfg	12	Invariant NotReachedHappyFiveExact is violated.
+AssessmentAilib09.failure.expect-violation.cfg	12	Invariant NotReachedAdverseRejection is violated.
+AssessmentAilib09.reorder.expect-violation.cfg	12	Invariant NotReachedReorderRepeatStable is violated.

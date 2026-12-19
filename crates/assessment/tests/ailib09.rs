@@ -354,6 +354,7 @@ async fn all_five_database_questions_match_independent_native_fixture_answers() 
         .ok_or_else(|| std::io::Error::other("database pack not registered"))?;
 
     assert_eq!(direct.subject(), Subject::Databases);
+    assert_eq!(consumer.subject(), Subject::Databases);
     assert_eq!(direct.definitions().len(), 5);
     assert_eq!(
         direct
@@ -405,6 +406,15 @@ async fn all_five_database_questions_match_independent_native_fixture_answers() 
         assert!(documentation.input_units.contains("region"));
         assert!(documentation.input_units.contains("UTF-8"));
         assert!(!documentation.eligibility.is_empty());
+        if question == Question::ByState {
+            assert!(documentation.eligibility.contains("DBInstanceStatus"));
+            assert!(
+                documentation
+                    .eligibility
+                    .contains("unavailable status values are excluded")
+            );
+            assert!(documentation.eligibility.contains("NULL state group"));
+        }
         let result_schema = documentation
             .result_schema
             .iter()
@@ -455,6 +465,7 @@ async fn missing_database_scope_is_rejected_without_zero_or_cross_account_result
     let consumer = library
         .pack(Subject::Databases)
         .ok_or_else(|| std::io::Error::other("database pack not registered"))?;
+    assert_eq!(consumer.subject(), Subject::Databases);
     let baseline = fixture.project(Subject::Databases)?.into_parts();
 
     assert_rows(
@@ -595,9 +606,12 @@ proptest! {
                     .map_err(|error| TestCaseError::fail(error.to_string()))?;
                 let consumed = run_consumer(&library, question, &permuted.0, &permuted.1, None, None).await
                     .map_err(|error| TestCaseError::fail(error.to_string()))?;
+                let packed = run_pack(&consumer, question, &permuted.0, &permuted.1, None, None).await
+                    .map_err(|error| TestCaseError::fail(error.to_string()))?;
                 assert_rows(before, question, rows.clone()).map_err(|error| TestCaseError::fail(error.to_string()))?;
                 assert_rows(after, question, rows.clone()).map_err(|error| TestCaseError::fail(error.to_string()))?;
-                assert_rows(consumed, question, rows).map_err(|error| TestCaseError::fail(error.to_string()))?;
+                assert_rows(consumed, question, rows.clone()).map_err(|error| TestCaseError::fail(error.to_string()))?;
+                assert_rows(packed, question, rows).map_err(|error| TestCaseError::fail(error.to_string()))?;
             }
                     Ok::<(), TestCaseError>(())
         })?;

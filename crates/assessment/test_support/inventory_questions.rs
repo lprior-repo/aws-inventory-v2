@@ -15,7 +15,7 @@ use inventory_assessment::query::library::projection::{
     CapturedCoverage, CapturedInventory, CapturedProjection, CapturedResource, CapturedScope,
     CoverageFailure, Projection, ProjectionError, Subject, SubjectFieldPath,
 };
-use inventory_core::inventory::{AccountId, Kind, KindSchema, Region};
+use inventory_core::inventory::{AccountId, Kind, KindSchema};
 use inventory_read::native::NativeReadContract;
 use std::{collections::BTreeSet, error::Error, sync::Arc};
 
