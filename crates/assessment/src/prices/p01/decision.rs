@@ -5,6 +5,8 @@ extern crate flux_core;
 
 #[path = "decimal.rs"]
 pub(crate) mod decimal;
+#[path = "hourly.rs"]
+pub(crate) mod hourly;
 
 #[cfg(inventory_verus)]
 use vstd::prelude::*;
@@ -66,8 +68,8 @@ pub(crate) fn checked_price_amount<C, D>(
     if !same_unit {
         return Err(CalculationError::UnitMismatch);
     }
-    if quantity == 10_000_000_000 {
-        return Ok((rate, currency, date));
+    if let Some(amount) = hourly::one_hour_amount(rate, quantity) {
+        return Ok((amount, currency, date));
     }
     let left = magnitude_of(rate).ok_or(CalculationError::Overflow)?;
     let right = magnitude_of(quantity).ok_or(CalculationError::Overflow)?;
