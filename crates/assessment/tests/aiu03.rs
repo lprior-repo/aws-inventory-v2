@@ -240,17 +240,7 @@ fn shared_opt_in_is_canonicalized_with_walk_results() -> Result<(), Box<dyn Erro
     let edges: [InheritanceEdge; 0] = [];
     let facts: [ServiceOwnerDirectoryFact; 0] = [];
     let allowed = [];
-    let strategies = [
-        "OptInNaming", "ExplicitOverride", "Directory", "Iac", "Tags", "Stack",
-        "Application", "DedicatedAccount",
-    ];
-    let entries = strategies.iter().enumerate().map(|(priority, strategy)| {
-        Ok::<_, Box<dyn Error>>(ConfiguredStrategy {
-            strategy: (*strategy).to_owned(),
-            priority: u8::try_from(priority)?,
-        })
-    }).collect::<Result<Vec<_>, _>>()?;
-    let policy = OwnershipPolicy::parse(&entries, "owner")?;
+    let policy = policy()?;
     let opt_in = SharedAccountOptIn::new(
         service.clone(), DirectoryScope::for_service(&service),
         OwnerId::parse("team-blue")?, SourceRef::parse("shared-opt-in:canonical")?,
@@ -262,8 +252,8 @@ fn shared_opt_in_is_canonicalized_with_walk_results() -> Result<(), Box<dyn Erro
     ))?;
     assert!(matches!(&outcome, InheritanceOutcome::Unknown { known_candidates, .. }
         if known_candidates.len() == 2
-            && known_candidates.first().is_some_and(|candidate| candidate.origin() == CandidateOrigin::SharedAccountOptIn)
-            && known_candidates.get(1).is_some_and(|candidate| candidate.origin() == CandidateOrigin::Direct)));
+            && known_candidates.first().is_some_and(|candidate| candidate.origin() == CandidateOrigin::Direct)
+            && known_candidates.get(1).is_some_and(|candidate| candidate.origin() == CandidateOrigin::SharedAccountOptIn)));
 
     let partial_opt_in = SharedAccountOptIn::new(
         service.clone(), DirectoryScope::for_service(&service),
@@ -312,23 +302,21 @@ fn incomplete_directory_fact_preserves_its_coverage() -> Result<(), Box<dyn Erro
 
 #[test]
 fn edge_cap_allows_eighth_hop_chain() -> Result<(), Box<dyn Error>> {
-    let mut resources = (0..=8).map(|index| {
-        if index == 8 {
+    let resources = (0..=8).map(|index| {
+        if index == 0 {
+            resource("aws::ecs::service", "a-edge-cap-root")
+        } else if index == 8 {
             resource("aws::team::owner", "z-edge-cap-owner")
         } else {
             resource("aws::ecs::service", &format!("z-edge-cap-{index}"))
         }
     }).collect::<Result<Vec<_>, _>>()?;
-    if let Some(root) = resources.first_mut() {
-        *root = resource("aws::ecs::service", "a-edge-cap-root")?;
-    }
     let mut direct_resources = Vec::new();
     direct_resources.try_reserve(inventory_assessment::ownership::u03::MAX_INHERITANCE_EDGES)?;
-    direct_resources.push(resources.first().ok_or("missing chain root")?.clone());
     for index in 0..(inventory_assessment::ownership::u03::MAX_INHERITANCE_EDGES - resources.len()) {
-        direct_resources.push(resource("aws::ecs::service", &format!("b-edge-cap-unused-{index:04}"))?);
+        direct_resources.push(resource("aws::ecs::service", &format!("a-edge-cap-unused-{index:04}"))?);
     }
-    direct_resources.extend(resources.iter().skip(1).cloned());
+    direct_resources.extend(resources.iter().cloned());
     let mut observed = observations(&direct_resources, &vec![TagCoverage::Complete; direct_resources.len()])?;
     let owner_index = direct_resources.len().checked_sub(1).ok_or("missing owner observation")?;
     let owner_resource = direct_resources.get(owner_index).ok_or("missing owner resource")?;
@@ -339,7 +327,10 @@ fn edge_cap_allows_eighth_hop_chain() -> Result<(), Box<dyn Error>> {
     if let Some(last) = observed.get_mut(owner_index) {
         *last = owner_observation;
     }
-    let direct = direct_queries(&direct_resources, &observed);
+    let mut direct = direct_queries(&direct_resources, &observed);
+    if let Some(owner_query) = direct.last_mut() {
+        owner_query.configured_owner_tag_keys = vec![TagKey::parse("owner")?].into_boxed_slice();
+    }
     let mut edges = Vec::new();
     edges.try_reserve(inventory_assessment::ownership::u03::MAX_INHERITANCE_EDGES)?;
     for index in 0..8 {
