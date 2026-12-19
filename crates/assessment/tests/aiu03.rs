@@ -201,6 +201,177 @@ fn inherited_owner_precedence_is_order_independent_and_keeps_losing_evidence() -
 }
 
 #[test]
+fn direct_owner_returns_owner_outcome() -> Result<(), Box<dyn Error>> {
+    let service = resource("aws::ecs::service", "direct-owner")?;
+    let observation = TagObservation::dedicated(
+        service.clone(), TagCoverage::Complete, vec![Tag::new("owner", "team-green")?],
+    )?;
+    let direct = [DirectOwnerQuery {
+        resource: &service,
+        configured_owner_tag_keys: vec![TagKey::parse("owner")?].into_boxed_slice(),
+        explicit_override: None,
+        tag_observation: Some(TagObservationRef::from(&observation)),
+    }];
+    let edges: [InheritanceEdge; 0] = [];
+    let facts: [ServiceOwnerDirectoryFact; 0] = [];
+    let allowed = [];
+    let policy = policy()?;
+    let outcome = resolve_inherited_owner(&query(
+        &service, &allowed, &edges, &direct, &facts, AccountClass::Dedicated,
+        ScopeOutcome::Complete, 0, None, None, &policy,
+    ))?;
+    assert!(matches!(outcome, InheritanceOutcome::Owner { selected, .. }
+        if selected.origin() == CandidateOrigin::Direct && selected.owner().as_str() == "team-green"));
+    Ok(())
+}
+
+#[test]
+fn shared_opt_in_is_canonicalized_with_walk_results() -> Result<(), Box<dyn Error>> {
+    let service = resource("aws::ecs::service", "canonical-opt-in")?;
+    let observation = TagObservation::dedicated(
+        service.clone(), TagCoverage::Complete, vec![Tag::new("owner", "team-green")?],
+    )?;
+    let direct = [DirectOwnerQuery {
+        resource: &service,
+        configured_owner_tag_keys: vec![TagKey::parse("owner")?].into_boxed_slice(),
+        explicit_override: None,
+        tag_observation: Some(TagObservationRef::from(&observation)),
+    }];
+    let edges: [InheritanceEdge; 0] = [];
+    let facts: [ServiceOwnerDirectoryFact; 0] = [];
+    let allowed = [];
+    let strategies = [
+        "OptInNaming", "ExplicitOverride", "Directory", "Iac", "Tags", "Stack",
+        "Application", "DedicatedAccount",
+    ];
+    let entries = strategies.iter().enumerate().map(|(priority, strategy)| ConfiguredStrategy {
+        strategy: (*strategy).to_owned(),
+        priority: u8::try_from(priority)?,
+    }).collect::<Vec<_>>();
+    let policy = OwnershipPolicy::parse(&entries, "owner")?;
+    let opt_in = SharedAccountOptIn::new(
+        service.clone(), DirectoryScope::for_service(&service),
+        OwnerId::parse("team-blue")?, SourceRef::parse("shared-opt-in:canonical")?,
+        ScopeOutcome::Complete,
+    )?;
+    let outcome = resolve_inherited_owner(&query(
+        &service, &allowed, &edges, &direct, &facts, AccountClass::Shared,
+        ScopeOutcome::Partial, 0, Some(&opt_in), None, &policy,
+    ))?;
+    assert!(matches!(&outcome, InheritanceOutcome::Unknown { known_candidates, .. }
+        if known_candidates.len() == 2
+            && known_candidates.first().is_some_and(|candidate| candidate.origin() == CandidateOrigin::SharedAccountOptIn)
+            && known_candidates.get(1).is_some_and(|candidate| candidate.origin() == CandidateOrigin::Direct)));
+
+    let partial_opt_in = SharedAccountOptIn::new(
+        service.clone(), DirectoryScope::for_service(&service),
+        OwnerId::parse("team-blue")?, SourceRef::parse("shared-opt-in:partial")?,
+        ScopeOutcome::Partial,
+    )?;
+    let deduplicated = resolve_inherited_owner(&query(
+        &service, &allowed, &edges, &direct, &facts, AccountClass::Shared,
+        ScopeOutcome::Partial, 0, Some(&partial_opt_in), None, &policy,
+    ))?;
+    assert!(matches!(deduplicated, InheritanceOutcome::Unknown { evidence, .. } if evidence.len() == 1));
+    Ok(())
+}
+
+#[test]
+fn incomplete_directory_fact_preserves_its_coverage() -> Result<(), Box<dyn Error>> {
+    let service = resource("aws::ecs::service", "partial-directory")?;
+    let owner = resource("aws::team::owner", "partial-directory-owner")?;
+    let observed = observations(std::slice::from_ref(&service), &[TagCoverage::Complete])?;
+    let direct = direct_queries(std::slice::from_ref(&service), &observed);
+    let edges = [InheritanceEdge::new(
+        service.clone(), owner.clone(),
+        InheritanceRelation::Allowed(AllowedRelation::ServiceOwner), EdgeSource::ReviewedRule,
+        ScopeOutcome::Complete,
+    )];
+    let facts = [ServiceOwnerDirectoryFact::new(
+        service.clone(), DirectoryScope::for_service(&service), owner,
+        OwnerId::parse("team-blue")?, SourceRef::parse("directory:partial")?,
+        EdgeSource::ReviewedRule, ScopeOutcome::Partial,
+    )?];
+    let allowed = [AllowedRelation::ServiceOwner];
+    let policy = policy()?;
+    let outcome = resolve_inherited_owner(&query(
+        &service, &allowed, &edges, &direct, &facts, AccountClass::Dedicated,
+        ScopeOutcome::Complete, 1, None, None, &policy,
+    ))?;
+    assert!(matches!(outcome, InheritanceOutcome::Unknown { evidence, .. }
+        if evidence.iter().any(|item| matches!(item.kind,
+            inventory_assessment::ownership::u03::UnknownEvidenceKind::Relation {
+                reason: InheritanceUnknownReason::IncompleteRelationEvidence,
+                coverage: ScopeOutcome::Partial,
+                ..
+            }))));
+    Ok(())
+}
+
+#[test]
+fn edge_cap_allows_eighth_hop_chain() -> Result<(), Box<dyn Error>> {
+    let mut resources = (0..=8).map(|index| {
+        if index == 8 {
+            resource("aws::team::owner", "z-edge-cap-owner")
+        } else {
+            resource("aws::ecs::service", &format!("z-edge-cap-{index}"))
+        }
+    }).collect::<Result<Vec<_>, _>>()?;
+    if let Some(root) = resources.first_mut() {
+        *root = resource("aws::ecs::service", "a-edge-cap-root")?;
+    }
+    let mut direct_resources = Vec::new();
+    direct_resources.try_reserve(inventory_assessment::ownership::u03::MAX_INHERITANCE_EDGES)?;
+    direct_resources.push(resources.first().ok_or("missing chain root")?.clone());
+    for index in 0..(inventory_assessment::ownership::u03::MAX_INHERITANCE_EDGES - resources.len()) {
+        direct_resources.push(resource("aws::ecs::service", &format!("b-edge-cap-unused-{index:04}"))?);
+    }
+    direct_resources.extend(resources.iter().skip(1).cloned());
+    let mut observed = observations(&direct_resources, &vec![TagCoverage::Complete; direct_resources.len()])?;
+    let owner_index = direct_resources.len().checked_sub(1).ok_or("missing owner observation")?;
+    let owner_resource = direct_resources.get(owner_index).ok_or("missing owner resource")?;
+    let owner_observation = TagObservation::dedicated(
+        owner_resource.clone(), TagCoverage::Complete,
+        vec![Tag::new("owner", "team-blue")?],
+    )?;
+    if let Some(last) = observed.get_mut(owner_index) {
+        *last = owner_observation;
+    }
+    let direct = direct_queries(&direct_resources, &observed);
+    let mut edges = Vec::new();
+    edges.try_reserve(inventory_assessment::ownership::u03::MAX_INHERITANCE_EDGES)?;
+    for index in 0..8 {
+        let from = resources.get(index).ok_or("missing chain source")?;
+        let to = resources.get(index + 1).ok_or("missing chain target")?;
+        edges.push(InheritanceEdge::new(
+            from.clone(), to.clone(), InheritanceRelation::Allowed(AllowedRelation::StackParent),
+            EdgeSource::Model, ScopeOutcome::Complete,
+        ));
+    }
+    let filler = resource("aws::ecs::service", "b-edge-cap-filler")?;
+    while edges.len() < inventory_assessment::ownership::u03::MAX_INHERITANCE_EDGES {
+        let sequence = edges.len();
+        let target = resource("aws::team::owner", &format!("b-edge-cap-edge-{sequence:04}"))?;
+        edges.push(InheritanceEdge::new(
+            filler.clone(), target, InheritanceRelation::Allowed(AllowedRelation::StackParent),
+            EdgeSource::Model, ScopeOutcome::Complete,
+        ));
+    }
+    let allowed = [AllowedRelation::StackParent];
+    let facts: [ServiceOwnerDirectoryFact; 0] = [];
+    let policy = policy()?;
+    let root = resources.first().ok_or("missing chain root")?;
+    let outcome = resolve_inherited_owner(&query(
+        root, &allowed, &edges, &direct, &facts, AccountClass::Dedicated,
+        ScopeOutcome::Complete, 8, None, None, &policy,
+    ))?;
+    assert!(matches!(outcome, InheritanceOutcome::Inherited { selected, .. }
+        if selected.origin() == CandidateOrigin::InheritedDirect
+            && selected.owner().as_str() == "team-blue" && selected.hops().len() == 8));
+    Ok(())
+}
+
+#[test]
 fn service_owner_directory_evidence_is_inherited_through_the_public_resolver() -> Result<(), Box<dyn Error>> {
     let service = resource("aws::ecs::service", "svc-1")?;
     let owner_resource = resource("aws::team::owner", "team-blue")?;

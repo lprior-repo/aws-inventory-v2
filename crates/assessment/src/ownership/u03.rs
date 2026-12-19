@@ -329,6 +329,9 @@ pub fn resolve_inherited_owner(
 ) -> Result<InheritanceOutcome, InheritanceError> {
     validate_query(query)?;
     let mut result = walk(query)?;
+    if result.cycle.is_none() {
+        add_shared_opt_in(query, &mut result)?;
+    }
     results::canonicalize(&mut result);
     finish(query, result)
 }
@@ -397,6 +400,22 @@ fn walk(query: &InheritanceQuery<'_>) -> Result<WalkResult, InheritanceError> {
     queue.push_back(WalkState { resource: query.resource.clone(), path, hops: Vec::new() });
     let mut result = WalkResult::default();
     add_graph_unknown(query, &mut result)?;
+    let mut direct_index: Vec<&DirectOwnerQuery<'_>> = Vec::new();
+    direct_index.try_reserve(query.direct_owner_queries.len()).map_err(|_| InheritanceError::Allocation)?;
+    direct_index.extend(query.direct_owner_queries.iter());
+    direct_index.sort_unstable_by(|left, right| left.resource.cmp(right.resource));
+    let mut edge_index: Vec<&InheritanceEdge> = Vec::new();
+    edge_index.try_reserve(query.edges.len()).map_err(|_| InheritanceError::Allocation)?;
+    edge_index.extend(query.edges.iter());
+    edge_index.sort_unstable_by(|left, right| traversal::edge_order(left, right));
+    let mut directory_index: Vec<&ServiceOwnerDirectoryFact> = Vec::new();
+    directory_index.try_reserve(query.directory_facts.len()).map_err(|_| InheritanceError::Allocation)?;
+    directory_index.extend(query.directory_facts.iter());
+    directory_index.sort_unstable_by(|left, right| {
+        left.service.cmp(&right.service)
+            .then_with(|| left.owner_resource.cmp(&right.owner_resource))
+            .then_with(|| left.source.as_str().cmp(right.source.as_str()))
+    });
     let mut work = 0usize;
     let mut states = 0usize;
     while let Some(state) = queue.pop_front() {
@@ -405,8 +424,8 @@ fn walk(query: &InheritanceQuery<'_>) -> Result<WalkResult, InheritanceError> {
             return Err(InheritanceError::WorkLimit);
         }
         record_visited(&mut result, &state.resource)?;
-        collect_direct(query, &state, &mut result, &mut work)?;
-        traversal::follow_edges(query, &state, &mut queue, &mut result, &mut work)?;
+        collect_direct(query, &state, &direct_index, &mut result, &mut work)?;
+        traversal::follow_edges(query, &state, &edge_index, &directory_index, &mut queue, &mut result, &mut work)?;
         if result.cycle.is_some() { return Ok(result); }
     }
     Ok(result)
@@ -446,17 +465,15 @@ fn charge_work(work: &mut usize) -> Result<(), InheritanceError> {
 fn collect_direct(
     query: &InheritanceQuery<'_>,
     state: &WalkState,
+    direct_index: &[&DirectOwnerQuery<'_>],
     result: &mut WalkResult,
     work: &mut usize,
 ) -> Result<(), InheritanceError> {
-    let mut input = None;
-    for candidate in query.direct_owner_queries {
-        charge_work(work)?;
-        if candidate.resource == &state.resource {
-            input = Some(candidate);
-            break;
-        }
-    }
+    charge_work(work)?;
+    let input = direct_index
+        .binary_search_by(|candidate| candidate.resource.cmp(&state.resource))
+        .ok()
+        .and_then(|index| direct_index.get(index).copied());
     let Some(input) = input else {
         return push_direct_unknown(result, state, UnknownReason::MissingResourceObservation,
             TagCoverage::Unobserved, None);
@@ -550,17 +567,24 @@ fn collect_directory(
     state: &WalkState,
     edge: &InheritanceEdge,
     depth: u8,
+    directory_index: &[&ServiceOwnerDirectoryFact],
     result: &mut WalkResult,
     work: &mut usize,
 ) -> Result<(), InheritanceError> {
+    let compare_fact = |fact: &&ServiceOwnerDirectoryFact| {
+        fact.service.cmp(&edge.from)
+            .then_with(|| fact.owner_resource.cmp(&edge.to))
+            .then_with(|| fact.source.as_str().cmp(edge.source.as_str()))
+    };
+    let start = directory_index.partition_point(|fact| compare_fact(fact).is_lt());
+    let end = directory_index.partition_point(|fact| compare_fact(fact).is_le());
+    let Some(facts) = directory_index.get(start..end) else {
+        return Err(InheritanceError::InvalidQuery);
+    };
     let mut matched = false;
-    let mut incomplete = false;
-    for fact in query.directory_facts {
+    for fact in facts {
         charge_work(work)?;
-        if fact.service != edge.from
-            || fact.owner_resource != edge.to
-            || fact.source != edge.source
-            || !fact.scope.matches(&fact.service)
+        if !fact.scope.matches(&fact.service)
             || fact.scope != DirectoryScope::for_service(&fact.service)
         {
             continue;
@@ -572,16 +596,16 @@ fn collect_directory(
             fact.coverage == ScopeOutcome::Complete,
         ) {
             decision::OWNER_FACT_COMPLETE => add_directory_candidate(query, state, fact, edge, depth, result)?,
-            decision::OWNER_FACT_INCOMPLETE => incomplete = true,
+            decision::OWNER_FACT_INCOMPLETE => traversal::push_relation_unknown(
+                result, &edge.from, InheritanceUnknownReason::IncompleteRelationEvidence,
+                None, fact.coverage,
+            )?,
             decision::OWNER_FACT_MISSING => return Err(InheritanceError::InvalidQuery),
             _ => return Err(InheritanceError::InvalidQuery),
         }
     }
     if !matched {
         traversal::push_relation_unknown(result, &edge.from, InheritanceUnknownReason::MissingServiceOwnerFact,
-            None, edge.coverage)?;
-    } else if incomplete {
-        traversal::push_relation_unknown(result, &edge.from, InheritanceUnknownReason::IncompleteRelationEvidence,
             None, edge.coverage)?;
     }
     Ok(())
@@ -593,8 +617,11 @@ fn inherited_service_owner_outcome(
     lower_candidates: Box<[InheritanceCandidate]>,
     unsupported_relations: Box<[Relation]>,
 ) -> InheritanceOutcome {
-    if selected.origin == CandidateOrigin::ServiceOwnerDirectory {
-        return InheritanceOutcome::InheritedServiceOwner {
+    match selected.origin {
+        CandidateOrigin::Direct => InheritanceOutcome::Owner {
+            selected, corroborating_candidates, lower_candidates, unsupported_relations,
+        },
+        CandidateOrigin::ServiceOwnerDirectory => InheritanceOutcome::InheritedServiceOwner {
             owner: selected.owner,
             source_strategy: selected.source_strategy,
             priority: selected.priority,
@@ -604,10 +631,12 @@ fn inherited_service_owner_outcome(
             corroborating_candidates,
             lower_candidates,
             unsupported_relations,
-        };
-    }
-    InheritanceOutcome::Inherited {
-        selected, corroborating_candidates, lower_candidates, unsupported_relations,
+        },
+        CandidateOrigin::InheritedDirect | CandidateOrigin::SharedAccountOptIn => {
+            InheritanceOutcome::Inherited {
+                selected, corroborating_candidates, lower_candidates, unsupported_relations,
+            }
+        }
     }
 }
 
@@ -650,7 +679,6 @@ fn finish(
             evidence: result.evidence.into_boxed_slice(),
         });
     }
-    add_shared_opt_in(query, &mut result)?;
     finish_candidates(query.account_class, result)
 }
 

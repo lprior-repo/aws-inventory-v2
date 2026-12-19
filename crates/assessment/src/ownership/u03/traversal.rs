@@ -4,6 +4,7 @@ pub(super) fn process_edge(
     query: &InheritanceQuery<'_>,
     state: &WalkState,
     edge: &InheritanceEdge,
+    directory_index: &[&ServiceOwnerDirectoryFact],
     queue: &mut VecDeque<WalkState>,
     result: &mut WalkResult,
     work: &mut usize,
@@ -27,7 +28,7 @@ pub(super) fn process_edge(
     }
     match transition {
         decision::TRANSITION_CYCLE => record_cycle(state, edge, result),
-        decision::TRANSITION_FOLLOW => follow_edge(query, state, edge, relation, queue, result, work),
+        decision::TRANSITION_FOLLOW => follow_edge(query, state, edge, relation, directory_index, queue, result, work),
         _ => Err(InheritanceError::InvalidQuery),
     }
 }
@@ -64,13 +65,14 @@ fn follow_edge(
     state: &WalkState,
     edge: &InheritanceEdge,
     relation: AllowedRelation,
+    directory_index: &[&ServiceOwnerDirectoryFact],
     queue: &mut VecDeque<WalkState>,
     result: &mut WalkResult,
     work: &mut usize,
 ) -> Result<(), InheritanceError> {
     let Some(depth) = next_depth(state, query.max_hops, result, edge)? else { return Ok(()); };
     if relation == AllowedRelation::ServiceOwner {
-        super::collect_directory(query, state, edge, depth, result, work)
+        super::collect_directory(query, state, edge, depth, directory_index, result, work)
     } else {
         enqueue_target(state, edge, relation, depth, queue)
     }
@@ -155,27 +157,26 @@ pub(super) fn push_unsupported(result: &mut WalkResult, relation: Relation) -> R
 pub(super) fn follow_edges(
     query: &InheritanceQuery<'_>,
     state: &WalkState,
+    edge_index: &[&InheritanceEdge],
+    directory_index: &[&ServiceOwnerDirectoryFact],
     queue: &mut VecDeque<WalkState>,
     result: &mut WalkResult,
     work: &mut usize,
 ) -> Result<(), InheritanceError> {
-    let mut outgoing: Vec<&InheritanceEdge> = Vec::new();
-    for edge in query.edges {
-        charge_work(work)?;
-        if edge.from == state.resource {
-            outgoing.try_reserve(1).map_err(|_| InheritanceError::Allocation)?;
-            outgoing.push(edge);
-        }
-    }
-    outgoing.sort_unstable_by(|left, right| edge_order(left, right));
+    let start = edge_index.partition_point(|edge| edge.from.cmp(&state.resource).is_lt());
+    let end = edge_index.partition_point(|edge| edge.from.cmp(&state.resource).is_le());
+    let Some(outgoing) = edge_index.get(start..end) else {
+        return Err(InheritanceError::InvalidQuery);
+    };
     for edge in outgoing {
-        process_edge(query, state, edge, queue, result, work)?;
+        charge_work(work)?;
+        process_edge(query, state, edge, directory_index, queue, result, work)?;
         if result.cycle.is_some() { break; }
     }
     Ok(())
 }
 
-fn edge_order(left: &InheritanceEdge, right: &InheritanceEdge) -> std::cmp::Ordering {
+pub(super) fn edge_order(left: &InheritanceEdge, right: &InheritanceEdge) -> std::cmp::Ordering {
     let relation_order = match (&left.relation, &right.relation) {
         (InheritanceRelation::Allowed(left), InheritanceRelation::Allowed(right)) => {
             allowed_relation_key(*left).cmp(allowed_relation_key(*right))
