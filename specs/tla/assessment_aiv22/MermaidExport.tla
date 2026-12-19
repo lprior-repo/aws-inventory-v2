@@ -6,21 +6,22 @@ VARIABLES inputNodes, inputEdges, renderedNodes, renderedEdges, outputBytes,
 vars == <<inputNodes, inputEdges, renderedNodes, renderedEdges, outputBytes,
           phase, unknownFlags, rejected, priorOutput, currentOutput>>
 
-Phases == {"ready", "rendered", "rejected"}
+RenderedPhases == {"rendered", "recovered"}
+Phases == {"idle", "ready", "rejected"} \cup RenderedPhases
 Init ==
   /\ inputNodes = 0
   /\ inputEdges = 0
   /\ renderedNodes = 0
   /\ renderedEdges = 0
   /\ outputBytes = 0
-  /\ phase = "ready"
+  /\ phase = "idle"
   /\ unknownFlags = FALSE
   /\ rejected = FALSE
   /\ priorOutput = 0
   /\ currentOutput = 0
 
 SelectInput(n, e, unknown) ==
-  /\ phase = "ready"
+  /\ phase \in Phases \ {"ready"}
   /\ n \in 0..(NodeCap + 1)
   /\ e \in 0..(EdgeCap + 1)
   /\ inputNodes' = n
@@ -41,13 +42,11 @@ RenderSuccess ==
   /\ currentOutput' = inputNodes + inputEdges + 1
   /\ priorOutput' = currentOutput
   /\ rejected' = FALSE
-  /\ phase' = "rendered"
+  /\ phase' = IF rejected THEN "recovered" ELSE "rendered"
   /\ UNCHANGED <<inputNodes, inputEdges, unknownFlags>>
 
 RejectOverBudget ==
   /\ phase = "ready"
-  /\ inputNodes <= NodeCap
-  /\ inputEdges <= EdgeCap
   /\ (inputNodes > NodeCap \/ inputEdges > EdgeCap \/ inputNodes + inputEdges + 1 > OutputCap)
   /\ rejected' = TRUE
   /\ phase' = "rejected"
@@ -56,22 +55,10 @@ RejectOverBudget ==
   /\ UNCHANGED <<inputNodes, inputEdges, renderedNodes, renderedEdges,
                   outputBytes, unknownFlags>>
 
-Recover ==
-  /\ phase = "rejected"
-  /\ inputNodes <= NodeCap
-  /\ inputEdges <= EdgeCap
-  /\ inputNodes + inputEdges + 1 <= OutputCap
-  /\ renderedNodes' = inputNodes
-  /\ renderedEdges' = inputEdges
-  /\ outputBytes' = inputNodes + inputEdges + 1
-  /\ currentOutput' = inputNodes + inputEdges + 1
-  /\ phase' = "rendered"
-  /\ rejected' = FALSE
-  /\ UNCHANGED <<inputNodes, inputEdges, unknownFlags, priorOutput>>
-
 Next == SelectInput(0, 0, FALSE) \/ SelectInput(2, 1, TRUE) \/
         SelectInput(NodeCap + 1, 0, FALSE) \/ SelectInput(1, EdgeCap + 1, FALSE) \/
-        SelectInput(NodeCap, EdgeCap, TRUE) \/ RenderSuccess \/ RejectOverBudget \/ Recover
+        SelectInput(NodeCap, 0, FALSE) \/ SelectInput(NodeCap, EdgeCap, TRUE) \/
+        RenderSuccess \/ RejectOverBudget
 Spec == Init /\ [][Next]_vars
 
 TypeOK ==
@@ -86,16 +73,18 @@ TypeOK ==
   /\ priorOutput \in 0..OutputCap
   /\ currentOutput \in 0..OutputCap
 
-TopologyPreserved == phase = "rendered" => renderedNodes = inputNodes /\ renderedEdges = inputEdges
-UnknownDoesNotChangeTopology == unknownFlags => phase = "rendered" => renderedNodes = inputNodes /\ renderedEdges = inputEdges
+TopologyPreserved == phase \in RenderedPhases => renderedNodes = inputNodes /\ renderedEdges = inputEdges
+UnknownDoesNotChangeTopology == (unknownFlags /\ phase \in RenderedPhases) => renderedNodes = inputNodes /\ renderedEdges = inputEdges
 NoPartialPublication == phase = "rejected" => currentOutput = priorOutput
-OutputBounded == outputBytes <= OutputCap
-RecoveredOutputExact == phase = "rendered" => currentOutput = renderedNodes + renderedEdges + 1
+OutputBounded == outputBytes <= OutputCap /\ currentOutput = outputBytes
+RecoveredOutputExact == phase \in RenderedPhases => currentOutput = renderedNodes + renderedEdges + 1
 
 ReachedHappy == phase = "rendered" /\ inputNodes = 2 /\ inputEdges = 1
-ReachedFailure == phase = "rejected" /\ rejected
+ReachedFailure == phase = "rejected" /\ rejected /\ priorOutput > 0
+ReachedRecovery == phase = "recovered" /\ inputNodes = 0 /\ inputEdges = 0 /\ priorOutput > 1
 ReachedEdge == phase = "rendered" /\ inputNodes = NodeCap /\ inputEdges = 0
 NotReachedHappy == ~ReachedHappy
 NotReachedFailure == ~ReachedFailure
+NotReachedRecovery == ~ReachedRecovery
 NotReachedEdge == ~ReachedEdge
 ====
