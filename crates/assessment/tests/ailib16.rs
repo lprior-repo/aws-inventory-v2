@@ -491,6 +491,7 @@ fn assert_registration(direct: &InventoryPack<'_>, schema: &SnapshotSchema) -> T
 async fn all_five_log_group_questions_match_independent_native_fixture_answers() -> TestResult {
     let schema = snapshot_schema()?;
     let fixture = fixture()?;
+    assert_eq!(fixture.capture().resources().len(), 5);
     let (tables, coverage) = fixture.project(Subject::LogGroups)?.into_parts();
     let direct = ailib16::new(&schema)?;
     let library = InventoryLibrary::new(&schema)?;
