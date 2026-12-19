@@ -278,3 +278,11 @@ fn main() -> Fallible<()> {
     }
     Ok(())
 }
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn live_deadline_grid_agrees_with_wide_arithmetic() -> super::Fallible<()> {
+        super::oracle()
+    }
+}
