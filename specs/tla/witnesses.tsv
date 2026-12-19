@@ -1992,3 +1992,4 @@ assessment_aiv22/MermaidExport.recovery.expect-violation.cfg	12	Invariant NotRea
 assessment_aib06/AssessmentAib06.edge.expect-violation.cfg	12	Invariant NotReachedEdge is violated.
 assessment_aib06/AssessmentAib06.failure.expect-violation.cfg	12	Invariant NotReachedFailure is violated.
 assessment_aib06/AssessmentAib06.happy.expect-violation.cfg	12	Invariant NotReachedHappy is violated.
+assessment_aibill/AssessmentAibill.bounds-boundary-duplicate-source-row-witness.expect-violation.cfg	12	Invariant NotReachedBoundaryDuplicateSourceRowWitness is violated.
