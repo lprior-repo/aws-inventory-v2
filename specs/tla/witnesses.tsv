@@ -2174,3 +2174,8 @@ assessment_aibill/AssessmentAibill.overflow.expect-violation.cfg	12	Invariant No
 assessment_aibill/AssessmentAibill.retry.expect-violation.cfg	12	Invariant NotReachedFreshRetryWitness is violated.
 assessment_aiestate/AssessmentAiestate.vpc-conflict-reverse.expect-violation.cfg	12	Invariant NotReachedVpcConflictWitness is violated.
 assessment_aiestate/AssessmentAiestate.vpc-conflict-recovery.expect-violation.cfg	13	Invariant NotReachedVpcConflictRecoveryWitness is violated.
+assessment_aie02/AssessmentAie02.edge.expect-violation.cfg	12	Invariant NotReachedEdge is violated.
+assessment_aie02/AssessmentAie02.failure.expect-violation.cfg	12	Invariant NotReachedFailure is violated.
+assessment_aie02/AssessmentAie02.happy.expect-violation.cfg	12	Invariant NotReachedHappy is violated.
+assessment_aie02/AssessmentAie02.partial.expect-violation.cfg	12	Invariant NotReachedPartial is violated.
+assessment_aie02/AssessmentAie02.recovery.expect-violation.cfg	12	Invariant NotReachedRecovery is violated.

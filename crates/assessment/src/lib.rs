@@ -17,6 +17,7 @@ pub mod evidence {
     pub mod e06;
     pub mod edge;
     pub mod estate;
+    pub mod e02;
     pub mod fact;
     pub mod meter;
     pub mod status;
