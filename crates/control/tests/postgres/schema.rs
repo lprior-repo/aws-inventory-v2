@@ -18,6 +18,7 @@ async fn exercise(database: &IsolatedDatabase) -> TestResult {
         // Two is the minimum allowed by Options. Initialization must complete with
         // the lock-bearing session and one remaining pool slot.
         connections: 2,
+        database_timeout_ms: 1_000,
         ..OptionsSpec::default()
     })?;
 
@@ -116,6 +117,12 @@ async fn exercise(database: &IsolatedDatabase) -> TestResult {
         tx.commit().await
     });
     let legacy_finished = tokio::time::timeout(Duration::from_secs(2), &mut legacy_task).await;
+    // Keep the real build blocked past the normal database budget. The default
+    // startup timeout and both server-side deadlines would fail this upgrade.
+    tokio::time::sleep(Duration::from_millis(
+        u64::from(options.spec().database_timeout_ms) + 250,
+    ))
+    .await;
     blocker.commit().await?;
     match legacy_finished {
         Ok(joined) => joined??,

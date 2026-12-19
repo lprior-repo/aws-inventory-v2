@@ -116,42 +116,29 @@ impl ControlStore {
             return Ok(None);
         }
         let bound = self.options.spec().report_bytes;
-        let bound_bytes = usize::try_from(bound).map_err(|_| Error::ReportLimit)?;
-        let declared: Option<i32> = sqlx::query(
-            "SELECT report_bytes FROM inventory.fleet_control_jobs WHERE service=$1 AND id=$2 AND report_format=1",
-        )
-        .bind(self.name.as_str())
-        .bind(id.as_str())
-        .fetch_optional(&self.pool)
-        .await
-        .map_err(|_| Error::Protocol("legacy report read failed"))?
-        .map(|row| row.try_get::<i32, _>("report_bytes"))
-        .transpose()
-        .map_err(|_| Error::Protocol("legacy report size unreadable"))?;
-        let Some(declared) = declared else {
-            return Ok(None);
-        };
-        let declared_bytes = usize::try_from(declared).map_err(|_| Error::ReportLimit)?;
-        if declared_bytes > bound_bytes {
-            return Err(Error::ReportLimit);
-        }
+        let sql_bound = i32::try_from(bound).map_err(|_| Error::ReportLimit)?;
         let permit = std::sync::Arc::clone(&self.conversion)
             .acquire_owned()
             .await
             .map_err(|_| Error::Task)?;
         let row = sqlx::query(
-            "SELECT report, report_hash FROM inventory.fleet_control_jobs WHERE service=$1 AND id=$2 AND report_format=1",
+            "SELECT report_bytes, report_hash, CASE WHEN report_bytes <= $3 AND octet_length(report) <= $3 THEN report END AS report FROM inventory.fleet_control_jobs WHERE service=$1 AND id=$2 AND report_format=1 AND report IS NOT NULL",
         )
         .bind(self.name.as_str())
         .bind(id.as_str())
-        .fetch_one(&self.pool)
+        .bind(sql_bound)
+        .fetch_optional(&self.pool)
         .await
-        .map_err(|_| Error::Protocol("legacy report read failed"))?;
+        .map_err(|_| Error::Protocol("legacy report read failed"))?
+        .ok_or(Error::ReportUnavailable)?;
         let converted = tokio::task::spawn_blocking(move || {
             let _permit = permit;
             let stored: &[u8] = row
-                .try_get("report")
-                .map_err(|_| Error::Protocol("legacy report column unreadable"))?;
+                .try_get::<Option<&[u8]>, _>("report")
+                .map_err(|_| Error::Protocol("legacy report column unreadable"))?
+                .ok_or(Error::ReportLimit)?;
+            let declared_bytes = usize::try_from(row.try_get::<i32, _>("report_bytes")?)
+                .map_err(|_| Error::ReportLimit)?;
             let hash: &[u8] = row
                 .try_get("report_hash")
                 .map_err(|_| Error::Protocol("legacy report hash unreadable"))?;

@@ -186,6 +186,19 @@ async fn legacy_json_report_converts_to_cbor_without_touching_stored_row() -> Te
         fixture.store.convert_legacy_report(&job.id, &header).await,
         Err(Error::Protocol(_))
     ));
+    // A previously valid header can outlive its backing report.
+    let cleared = sqlx::query(
+        "UPDATE inventory.fleet_control_jobs SET report=NULL, report_hash=NULL, report_bytes=0 WHERE service=$1 AND id=$2",
+    )
+    .bind(fixture.name.as_str())
+    .bind(job.id.as_str())
+    .execute(&fixture.pool)
+    .await?;
+    assert_eq!(cleared.rows_affected(), 1);
+    assert!(matches!(
+        fixture.store.convert_legacy_report(&job.id, &header).await,
+        Err(Error::ReportUnavailable)
+    ));
     fixture.store.release(&lease).await?;
     fixture.finish().await
 }
