@@ -25,7 +25,7 @@ fn date(value: &str) -> crate::ops::calendar::CalendarDate {
 fn public_assessment_classifies_support_boundaries_and_unknowns() {
     kani::cover!(
         super::super::maintenance_calendar::MAX_CALENDAR_ENTRIES > 0,
-        "configured calendar bound is positive",
+        "configured calendar bound is positive"
     );
     let standard = milestone("1.30", "2031-04-05", Some("2031-10-05"));
     let duplicate = milestone("1.30", "2031-04-05", Some("2031-10-05"));

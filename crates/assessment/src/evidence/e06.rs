@@ -542,7 +542,7 @@ mod proofs {
         kani::cover!(matched, "selected default state matched");
         kani::cover!(
             eligibility == super::decision::ELIGIBLE && status == super::decision::SELECTED_DEFAULT,
-            "eligible status does not match default check",
+            "eligible status does not match default check"
         );
     }
     #[kani::proof]

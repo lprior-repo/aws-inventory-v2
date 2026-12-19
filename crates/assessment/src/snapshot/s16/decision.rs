@@ -295,11 +295,11 @@ mod kani_proofs {
         kani::cover!(preserved, "empty detail preserves an existing map");
         kani::cover!(
             !preserved && !existing_is_map && incoming_is_map,
-            "empty detail replaces a scalar field",
+            "empty detail replaces a scalar field"
         );
         kani::cover!(
             !preserved && existing_is_map && !incoming_is_map,
-            "scalar detail replaces the existing map",
+            "scalar detail replaces the existing map"
         );
     }
 
@@ -313,11 +313,11 @@ mod kani_proofs {
         kani::cover!(recurse, "scalar detail removes existing map children");
         kani::cover!(
             !recurse && !existing_is_map && !incoming_is_map,
-            "scalar replaces a scalar without descendants",
+            "scalar replaces a scalar without descendants"
         );
         kani::cover!(
             !recurse && existing_is_map && incoming_is_map,
-            "empty detail is preserved without erasure",
+            "empty detail is preserved without erasure"
         );
     }
 
