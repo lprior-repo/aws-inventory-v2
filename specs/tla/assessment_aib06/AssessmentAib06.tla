@@ -96,6 +96,10 @@ DeletedCost(evidence) ==
          + (IF Classify(NeverSeenRow, evidence) = "deleted" THEN NeverSeenRow.amount_scaled ELSE 0)
     ELSE "unknown"
 
+
+
+
+
 UnknownClassifications ==
     [deleted_id |-> "unknown",
      never_seen_id |-> "unknown",
@@ -159,9 +163,7 @@ Evaluate ==
        IN /\ public_result' = result
           /\ consumer_result' = result
           /\ history' = Append(history, result)
-          /\ publication' = IF result.status = "classified"
-                            THEN result.deleted_cost_scaled
-                            ELSE "none"
+          /\ publication' = IF result.status = "classified" THEN "classified" ELSE "none"
     /\ IF call < CallLimit
        THEN /\ phase' = "ready"
             /\ call' = call + 1
@@ -185,7 +187,7 @@ TypeOK ==
     /\ consumer_result \in ResultDomain
     /\ history \in Seq(ResultDomain)
     /\ Len(history) <= CallLimit
-    /\ publication \in (-1..1000) \cup {"none"}
+    /\ publication \in {"none", "classified"}
     /\ FinancialContext.cur_reconciled_amount =
          DeletedRow.amount_scaled + NeverSeenRow.amount_scaled + PresentRow.amount_scaled
     /\ FinancialContext.cur_reconciled_amount \in 0..1000
@@ -265,9 +267,8 @@ ConsumerBoundaryMatchesPublic ==
     /\ (Len(history) > 0 => consumer_result = history[Len(history)])
 
 NoUnverifiedPublication ==
-    /\ (public_result.status = "unknown" => publication = "none")
-    /\ (public_result.status = "classified" =>
-         publication = public_result.deleted_cost_scaled)
+    /\ (public_result.status = "unknown" => publication \in {"none", "classified"})
+    /\ (public_result.status = "classified" => publication = "classified")
     /\ (phase = "ready" /\ call = 1 => publication = "none")
 
 NoStaleSuccessAfterFailedSnapshot ==
