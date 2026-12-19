@@ -71,10 +71,11 @@ verus! {
     valid == (begin >= 0 && match end { Some(limit) => limit > begin, None => true }),
 ))]
 pub fn tier_bounds_valid(begin: i128, end: Option<i128>) -> bool {
-    begin >= 0 && match end {
-        Some(limit) => limit > begin,
-        None => true,
-    }
+    begin >= 0
+        && match end {
+            Some(limit) => limit > begin,
+            None => true,
+        }
 }
 
 #[cfg_attr(flux, flux::opts(check_overflow = "strict"))]

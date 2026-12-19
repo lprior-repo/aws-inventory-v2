@@ -28,7 +28,12 @@ pub(crate) fn safe_identifier_matches(present: bool, same: bool, redacted: bool)
 #[cfg_attr(flux, flux::sig(fn(selected: usize, projected: usize, ordered: bool, same_view: bool) -> bool[selected == projected && ordered && same_view]))]
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures result == stable_projection_spec(selected as int, projected as int, ordered, same_view),))]
-pub(crate) fn stable_projection_matches(selected: usize, projected: usize, ordered: bool, same_view: bool) -> bool {
+pub(crate) fn stable_projection_matches(
+    selected: usize,
+    projected: usize,
+    ordered: bool,
+    same_view: bool,
+) -> bool {
     selected == projected && ordered && same_view
 }
 

@@ -88,7 +88,13 @@ impl<'a> ComparisonScope<'a> {
         if !valid_identity(payer_account) || !valid_identity(usage_account) {
             return Err(ScopeError::InvalidAccount);
         }
-        Ok(Self { payer_account, usage_account, period, metric, currency })
+        Ok(Self {
+            payer_account,
+            usage_account,
+            period,
+            metric,
+            currency,
+        })
     }
 
     pub const fn payer_account(self) -> &'a str {
@@ -134,7 +140,9 @@ impl SourcePrecision {
     }
 
     pub const fn exact() -> Self {
-        Self { fractional_digits: 10 }
+        Self {
+            fractional_digits: 10,
+        }
     }
 
     pub const fn fractional_digits(self) -> u8 {
@@ -194,8 +202,15 @@ impl<'a> CurTotal<'a> {
         }
         let amount = (coverage == SourceCoverage::Complete
             || coverage == SourceCoverage::Partial && !lines.is_empty())
-            .then_some(amount);
-        Ok(Self { scope, amount, coverage, precision, precision_mismatch, max_value_precision })
+        .then_some(amount);
+        Ok(Self {
+            scope,
+            amount,
+            coverage,
+            precision,
+            precision_mismatch,
+            max_value_precision,
+        })
     }
 
     pub const fn amount(self) -> Option<Money> {
@@ -270,13 +285,24 @@ impl<'a> CeTotal<'a> {
             max_value_precision = max_value_precision.max(value_precision(point.amount()));
             amount = Some(add_optional_money(amount, point.amount())?);
         }
-        if found_account && !matched_account && !currency_mismatch {
+        if found_account
+            && !matched_account
+            && !currency_mismatch
+            && observation.coverage().status() != CoverageStatus::Partial
+        {
             scope_mismatch = true;
         }
         let coverage = observation_coverage(observation, matched_account);
         Ok(Self {
-            scope, amount, coverage, estimated, precision, currency_mismatch, scope_mismatch,
-            precision_mismatch, max_value_precision,
+            scope,
+            amount,
+            coverage,
+            estimated,
+            precision,
+            currency_mismatch,
+            scope_mismatch,
+            precision_mismatch,
+            max_value_precision,
         })
     }
 
@@ -287,7 +313,10 @@ impl<'a> CeTotal<'a> {
     ) -> Result<Self, ReconciliationError> {
         let mut total = Self::from_observation(query.observation(), scope, precision)?;
         let requested = query.requested_range();
-        if !scope.period.is_covered_by(requested.start(), requested.end()) {
+        if !scope
+            .period
+            .is_covered_by(requested.start(), requested.end())
+        {
             total.scope_mismatch = true;
         }
         if query.page_coverage() == PageCoverage::MorePages
@@ -330,7 +359,10 @@ impl ComparisonPolicy {
         if !is_quantized(tolerance.scaled_units(), quantum) {
             return Err(PolicyError::ToleranceNotRepresentable);
         }
-        Ok(Self { fractional_digits, tolerance })
+        Ok(Self {
+            fractional_digits,
+            tolerance,
+        })
     }
 
     pub const fn fractional_digits(self) -> u8 {
@@ -399,18 +431,21 @@ pub fn reconcile(
             && cur.scope.currency == policy.tolerance.currency(),
         same_scope(cur.scope, cost_explorer.scope) && !cost_explorer.scope_mismatch,
         !cost_explorer.currency_mismatch,
-        !cur.precision_mismatch && !cost_explorer.precision_mismatch,
+        !cur.precision_mismatch
+            && !cost_explorer.precision_mismatch
+            && cur.max_value_precision <= policy.fractional_digits
+            && cost_explorer.max_value_precision <= policy.fractional_digits,
     ) {
         ComparisonGate::Comparable => reconcile_amounts(cur, cost_explorer, policy),
-        ComparisonGate::ScopeMismatch => {
-            Ok(Reconciliation::Incomparable(IncomparableReason::ScopeMismatch))
-        }
-        ComparisonGate::CurrencyMismatch => {
-            Ok(Reconciliation::Incomparable(IncomparableReason::CurrencyMismatch))
-        }
-        ComparisonGate::PrecisionMismatch => {
-            Ok(Reconciliation::Incomparable(IncomparableReason::PrecisionMismatch))
-        }
+        ComparisonGate::ScopeMismatch => Ok(Reconciliation::Incomparable(
+            IncomparableReason::ScopeMismatch,
+        )),
+        ComparisonGate::CurrencyMismatch => Ok(Reconciliation::Incomparable(
+            IncomparableReason::CurrencyMismatch,
+        )),
+        ComparisonGate::PrecisionMismatch => Ok(Reconciliation::Incomparable(
+            IncomparableReason::PrecisionMismatch,
+        )),
     }
 }
 
@@ -423,7 +458,12 @@ fn reconcile_amounts(
         let (Some(cur_amount), Some(ce_amount)) = (cur.amount, ce.amount) else {
             return incomplete(IncompleteReason::CurCoverage, cur.amount, ce.amount);
         };
-        return incomplete_delta(cur_amount, ce_amount, cur.scope.currency, IncompleteReason::CurCoverage);
+        return incomplete_delta(
+            cur_amount,
+            ce_amount,
+            cur.scope.currency,
+            IncompleteReason::CurCoverage,
+        );
     }
     let Some(cur_amount) = cur.amount else {
         return incomplete(IncompleteReason::CurCoverage, cur.amount, ce.amount);
@@ -431,11 +471,6 @@ fn reconcile_amounts(
     let Some(ce_amount) = ce.amount else {
         return incomplete(missing_ce_reason(ce.coverage), cur.amount, ce.amount);
     };
-    if cur.max_value_precision > policy.fractional_digits
-        || ce.max_value_precision > policy.fractional_digits
-    {
-        return Ok(Reconciliation::Incomparable(IncomparableReason::PrecisionMismatch));
-    }
     let delta = decide_delta(
         cur_amount.scaled_units(),
         ce_amount.scaled_units(),
@@ -453,7 +488,13 @@ fn reconcile_amounts(
             },
         });
     };
-    incomplete_with_delta(reason, cur_amount, ce_amount, delta.delta(), cur.scope.currency)
+    incomplete_with_delta(
+        reason,
+        cur_amount,
+        ce_amount,
+        delta.delta(),
+        cur.scope.currency,
+    )
 }
 
 fn incomplete_delta(
@@ -493,7 +534,12 @@ fn incomplete(
     cur_amount: Option<Money>,
     ce_amount: Option<Money>,
 ) -> Result<Reconciliation, ReconciliationError> {
-    Ok(Reconciliation::Incomplete { reason, cur_amount, ce_amount, observed_delta: None })
+    Ok(Reconciliation::Incomplete {
+        reason,
+        cur_amount,
+        ce_amount,
+        observed_delta: None,
+    })
 }
 
 fn incomplete_with_delta(
@@ -530,7 +576,14 @@ impl<'a> ReconciliationRequest<'a> {
         ce_precision: SourcePrecision,
         policy: ComparisonPolicy,
     ) -> Self {
-        Self { cur_scope, ce_scope, cur_coverage, cur_precision, ce_precision, policy }
+        Self {
+            cur_scope,
+            ce_scope,
+            cur_coverage,
+            cur_precision,
+            ce_precision,
+            policy,
+        }
     }
 }
 
@@ -540,7 +593,10 @@ pub fn reconcile_cur_and_cost_explorer(
     request: ReconciliationRequest<'_>,
 ) -> Result<Reconciliation, ReconciliationError> {
     let cur = CurTotal::from_lines(
-        lines, request.cur_scope, request.cur_coverage, request.cur_precision,
+        lines,
+        request.cur_scope,
+        request.cur_coverage,
+        request.cur_precision,
     )?;
     let ce = CeTotal::from_query(query, request.ce_scope, request.ce_precision)?;
     reconcile(&cur, &ce, request.policy)
@@ -574,7 +630,9 @@ fn observation_coverage(observation: &CeObservation<'_>, matched_account: bool) 
     match observation.coverage().status() {
         CoverageStatus::ResponseComplete if matched_account => SourceCoverage::Complete,
         CoverageStatus::Partial => SourceCoverage::Partial,
-        CoverageStatus::ResponseComplete | CoverageStatus::ObservedEmpty => SourceCoverage::Unobserved,
+        CoverageStatus::ResponseComplete | CoverageStatus::ObservedEmpty => {
+            SourceCoverage::Unobserved
+        }
     }
 }
 

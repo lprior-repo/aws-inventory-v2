@@ -1,10 +1,16 @@
-use inventory_assessment::prices::p01::{Currency, DecimalScaled, Money, PriceError, Unit, UsageQuantity};
+use inventory_assessment::finance::cur2_adapter::{
+    Cur2AdapterError, Cur2ExportRow, RequiredField, adapt_cur2_row,
+};
+use inventory_assessment::finance::usage_estimate::{
+    Cur2UsageEstimateError, StorageRateMapping, estimate_cur2_storage,
+};
+use inventory_assessment::prices::p01::{
+    Currency, DecimalScaled, Money, PriceError, Unit, UsageQuantity,
+};
 use inventory_assessment::prices::p02::{PriceIndex, PriceInstant, ingest_offer_file};
-use inventory_assessment::finance::cur2_adapter::{Cur2AdapterError, Cur2ExportRow, RequiredField, adapt_cur2_row};
-use inventory_assessment::finance::usage_estimate::{StorageRateMapping, estimate_cur2_storage};
 use inventory_assessment::prices::p05::{
-    CUR_USAGE_TYPE_ATTRIBUTE, VOLUME_API_NAME_ATTRIBUTE, StorageInclusionEvidence,
-    StoragePricingError, StorageQuery, StorageUnknownReason, excess_units, price_storage,
+    CUR_USAGE_TYPE_ATTRIBUTE, StorageInclusionEvidence, StoragePricingError, StorageQuery,
+    StorageUnknownReason, VOLUME_API_NAME_ATTRIBUTE, excess_units, price_storage,
 };
 use inventory_core::inventory::Region;
 use inventory_fleet_core::Partition;
@@ -132,6 +138,64 @@ fn index_with_iops_rate(with_capacity_profile: bool, with_iops_rate: bool) -> Pr
     .expect("four AWS storage offers are valid")
 }
 
+fn index_from_bytes(bytes: &[u8]) -> PriceIndex {
+    ingest_offer_file(
+        Partition::Aws,
+        Region::parse(REGION).expect("test region is valid"),
+        bytes,
+    )
+    .expect("synthetic AWS storage offers are valid")
+}
+
+fn tiered_capacity_index() -> PriceIndex {
+    let mut offer: Value =
+        serde_json::from_slice(&offer_bytes(true, true)).expect("base storage offer serializes");
+    let terms = offer
+        .pointer_mut(&format!("/terms/OnDemand/{CAPACITY_SKU}"))
+        .and_then(Value::as_object_mut)
+        .expect("capacity terms exist");
+    let first_term = terms
+        .get_mut(&format!("{CAPACITY_SKU}.TERM"))
+        .and_then(|term| term.pointer_mut(&format!("/priceDimensions/{CAPACITY_CODE}")))
+        .expect("first capacity tier exists");
+    first_term["endRange"] = json!("2");
+    let second_code = format!("{CAPACITY_SKU}.TERM2.CAPACITY-RATE");
+    terms.insert(
+        format!("{CAPACITY_SKU}.TERM2"),
+        json!({
+            "sku": CAPACITY_SKU,
+            "offerTermCode": "TERM2",
+            "effectiveDate": "2026-01-01T00:00:00Z",
+            "termAttributes": {"purchaseOption": "Standard"},
+            "priceDimensions": {
+                (second_code.clone()): {
+                    "rateCode": second_code,
+                    "description": "CAPACITY-RATE",
+                    "unit": "GB-Mo",
+                    "beginRange": "2",
+                    "endRange": "Inf",
+                    "appliesTo": [],
+                    "pricePerUnit": {"USD": "0.20"}
+                }
+            }
+        }),
+    );
+    let bytes = serde_json::to_vec(&offer).expect("tiered storage offer serializes");
+    index_from_bytes(&bytes)
+}
+
+fn index_with_iops_usage_type(usage_type: &str) -> PriceIndex {
+    let mut offer: Value =
+        serde_json::from_slice(&offer_bytes(true, true)).expect("base storage offer serializes");
+    offer
+        .pointer_mut(&format!("/products/{IOPS_SKU}/attributes"))
+        .and_then(Value::as_object_mut)
+        .expect("IOPS product attributes exist")
+        .insert(CUR_USAGE_TYPE_ATTRIBUTE.to_owned(), json!(usage_type));
+    let bytes = serde_json::to_vec(&offer).expect("usage type offer serializes");
+    index_from_bytes(&bytes)
+}
+
 fn query<'a>(
     capacity: Option<UsageQuantity>,
     inclusions: Option<&'a StorageInclusionEvidence<'a>>,
@@ -196,7 +260,11 @@ fn storage_mapping<'a>(evidence: &'a StorageInclusionEvidence<'a>) -> StorageRat
     }
 }
 
-fn cur2_row(usage_start: &'static str, usage_end: &'static str, usage_amount: &'static str) -> Cur2ExportRow<'static> {
+fn cur2_row(
+    usage_start: &'static str,
+    usage_end: &'static str,
+    usage_amount: &'static str,
+) -> Cur2ExportRow<'static> {
     Cur2ExportRow {
         row_number: 91,
         line_item_type: Some("Usage"),
@@ -222,17 +290,84 @@ fn storage_pricing_separates_capacity_and_excess_capacity_components() {
     let index = index(true);
     let region = Region::parse(REGION).expect("test region is valid");
     let evidence = evidence(&index);
-    let priced = price_storage(&index, query(Some(quantity(Unit::GBMonth, 5_000_000_000_000)), Some(&evidence), &region))
-        .expect("known SKU evidence and capacity are priced");
-    assert_eq!(priced.capacity().total(), Money::new(500_000_000_000, Currency::USD));
-    assert_eq!(priced.excess_iops().total(), Money::new(100_000_000_000, Currency::USD));
-    assert_eq!(priced.excess_throughput().total(), Money::new(15_000_000_000, Currency::USD));
+    let priced = price_storage(
+        &index,
+        query(
+            Some(quantity(Unit::GBMonth, 5_000_000_000_000)),
+            Some(&evidence),
+            &region,
+        ),
+    )
+    .expect("known SKU evidence and capacity are priced");
+    assert_eq!(
+        priced.capacity().total(),
+        Money::new(500_000_000_000, Currency::USD)
+    );
+    assert_eq!(
+        priced.excess_iops().total(),
+        Money::new(100_000_000_000, Currency::USD)
+    );
+    assert_eq!(
+        priced.excess_throughput().total(),
+        Money::new(15_000_000_000, Currency::USD)
+    );
     assert_eq!(priced.total(), Money::new(615_000_000_000, Currency::USD));
-    assert_eq!(priced.inclusions().included_iops(), DecimalScaled::from_scaled(30_000_000_000_000));
+    assert_eq!(
+        priced.inclusions().included_iops(),
+        DecimalScaled::from_scaled(30_000_000_000_000)
+    );
     assert_eq!(priced.source().region(), &region);
     assert_eq!(priced.capacity_offer().sku(), CAPACITY_SKU);
     assert_eq!(priced.iops_offer().sku(), IOPS_SKU);
     assert_eq!(priced.throughput_offer().sku(), THROUGHPUT_SKU);
+}
+
+#[test]
+fn storage_capacity_prices_usage_across_distinct_dimension_code_tiers() {
+    let index = tiered_capacity_index();
+    let region = Region::parse(REGION).expect("test region is valid");
+    let inclusion_evidence = evidence(&index);
+    let priced = price_storage(
+        &index,
+        query(
+            Some(quantity(Unit::GBMonth, 5_000_000_000_000)),
+            Some(&inclusion_evidence),
+            &region,
+        ),
+    )
+    .expect("capacity usage above tier zero is priced across both tiers");
+
+    assert_eq!(
+        priced.capacity().total(),
+        Money::new(998_000_000_000, Currency::USD)
+    );
+    assert_eq!(priced.total(), Money::new(1_113_000_000_000, Currency::USD));
+}
+
+#[test]
+fn storage_rejects_usage_type_with_extra_volume_suffix() {
+    let malformed_usage_type = "EBS:VolumeP-IOPS.io2.gp3";
+    let index = index_with_iops_usage_type(malformed_usage_type);
+    let region = Region::parse(REGION).expect("test region is valid");
+    let inclusion_evidence = evidence(&index);
+    let malformed_dimensions = [
+        ("regionCode", REGION),
+        ("servicecode", SERVICE),
+        (CUR_USAGE_TYPE_ATTRIBUTE, malformed_usage_type),
+        (VOLUME_API_NAME_ATTRIBUTE, "gp3"),
+    ];
+    let mut request = query(
+        Some(quantity(Unit::GBMonth, 5_000_000_000_000)),
+        Some(&inclusion_evidence),
+        &region,
+    );
+    request.iops_usage_type = malformed_usage_type;
+    request.iops_dimensions = &malformed_dimensions;
+
+    assert_eq!(
+        price_storage(&index, request).map(|_| ()),
+        Err(StoragePricingError::InvalidEvidence)
+    );
 }
 
 #[test]
@@ -247,12 +382,18 @@ fn storage_rejects_missing_capacity_and_inclusions_then_recovers() {
             Some(&complete_evidence),
             &region,
         ),
-    ).expect("valid storage request produces a complete price");
-    assert_eq!(initial_success.total(), Money::new(615_000_000_000, Currency::USD));
+    )
+    .expect("valid storage request produces a complete price");
+    assert_eq!(
+        initial_success.total(),
+        Money::new(615_000_000_000, Currency::USD)
+    );
     let missing_capacity = query(None, Some(&complete_evidence), &region);
     assert_eq!(
         price_storage(&complete_index, missing_capacity).map(|_| ()),
-        Err(StoragePricingError::Unknown(StorageUnknownReason::MissingCapacity))
+        Err(StoragePricingError::Unknown(
+            StorageUnknownReason::MissingCapacity
+        ))
     );
     let recovered = price_storage(
         &complete_index,
@@ -263,16 +404,24 @@ fn storage_rejects_missing_capacity_and_inclusions_then_recovers() {
         ),
     )
     .expect("valid evidence recovers after missing capacity");
-    assert_eq!(recovered.total(), Money::new(615_000_000_000, Currency::USD));
+    assert_eq!(
+        recovered.total(),
+        Money::new(615_000_000_000, Currency::USD)
+    );
 
     let missing_inclusions = index(false);
-    let mut missing_inclusion_query =
-        query(Some(quantity(Unit::GBMonth, 5_000_000_000_000)), None, &region);
+    let mut missing_inclusion_query = query(
+        Some(quantity(Unit::GBMonth, 5_000_000_000_000)),
+        None,
+        &region,
+    );
     let missing_dimensions = missing_capacity_dimensions();
     missing_inclusion_query.capacity_dimensions = &missing_dimensions;
     assert_eq!(
         price_storage(&missing_inclusions, missing_inclusion_query).map(|_| ()),
-        Err(StoragePricingError::Unknown(StorageUnknownReason::MissingInclusions))
+        Err(StoragePricingError::Unknown(
+            StorageUnknownReason::MissingInclusions
+        ))
     );
     let recovered_again = price_storage(
         &complete_index,
@@ -283,7 +432,10 @@ fn storage_rejects_missing_capacity_and_inclusions_then_recovers() {
         ),
     )
     .expect("valid storage evidence recovers after absent inclusion metadata");
-    assert_eq!(recovered_again.total(), Money::new(615_000_000_000, Currency::USD));
+    assert_eq!(
+        recovered_again.total(),
+        Money::new(615_000_000_000, Currency::USD)
+    );
 }
 
 fn missing_capacity_dimensions() -> [(&'static str, &'static str); 3] {
@@ -302,14 +454,10 @@ fn storage_does_not_fallback_to_another_sku_when_iops_rate_is_unpriced() {
     let alternate_offer = adverse_index
         .sku(ALTERNATE_IOPS_SKU, &IOPS_DIMENSIONS)
         .expect("the other SKU has matching gp3 IOPS metadata");
-    assert!(alternate_offer
-        .rates()
-        .iter()
-        .any(|rate| {
-            rate.dimension_code()
-                == format!("{ALTERNATE_IOPS_SKU}.TERM.IOPS-RATE")
-                && rate.as_rate().is_some()
-        }));
+    assert!(alternate_offer.rates().iter().any(|rate| {
+        rate.dimension_code() == format!("{ALTERNATE_IOPS_SKU}.TERM.IOPS-RATE")
+            && rate.as_rate().is_some()
+    }));
     let request = query(
         Some(quantity(Unit::GBMonth, 5_000_000_000_000)),
         Some(&adverse_evidence),
@@ -317,7 +465,9 @@ fn storage_does_not_fallback_to_another_sku_when_iops_rate_is_unpriced() {
     );
     assert_eq!(
         price_storage(&adverse_index, request).map(|_| ()),
-        Err(StoragePricingError::Unknown(StorageUnknownReason::UnpricedDimension))
+        Err(StoragePricingError::Unknown(
+            StorageUnknownReason::UnpricedDimension
+        ))
     );
 
     let complete_index = index(true);
@@ -331,7 +481,10 @@ fn storage_does_not_fallback_to_another_sku_when_iops_rate_is_unpriced() {
         ),
     )
     .expect("the correctly priced requested IOPS SKU recovers the consumer request");
-    assert_eq!(recovered.total(), Money::new(615_000_000_000, Currency::USD));
+    assert_eq!(
+        recovered.total(),
+        Money::new(615_000_000_000, Currency::USD)
+    );
     assert_eq!(recovered.iops_offer().sku(), IOPS_SKU);
 }
 
@@ -348,7 +501,9 @@ fn storage_rejects_absent_performance_and_mismatched_sku_dimensions() {
     missing_iops.provisioned_iops = None;
     assert_eq!(
         price_storage(&index, missing_iops).map(|_| ()),
-        Err(StoragePricingError::Unknown(StorageUnknownReason::MissingProvisionedIops))
+        Err(StoragePricingError::Unknown(
+            StorageUnknownReason::MissingProvisionedIops
+        ))
     );
     let mut missing_throughput = query(
         Some(quantity(Unit::GBMonth, 5_000_000_000_000)),
@@ -358,7 +513,9 @@ fn storage_rejects_absent_performance_and_mismatched_sku_dimensions() {
     missing_throughput.provisioned_throughput = None;
     assert_eq!(
         price_storage(&index, missing_throughput).map(|_| ()),
-        Err(StoragePricingError::Unknown(StorageUnknownReason::MissingProvisionedThroughput))
+        Err(StoragePricingError::Unknown(
+            StorageUnknownReason::MissingProvisionedThroughput
+        ))
     );
     let mut wrong_dimension = query(
         Some(quantity(Unit::GBMonth, 5_000_000_000_000)),
@@ -366,9 +523,12 @@ fn storage_rejects_absent_performance_and_mismatched_sku_dimensions() {
         &region,
     );
     wrong_dimension.provisioned_iops = Some(quantity(Unit::MonthlyThroughput, 30_000_000_000_000));
-    let wrong_dimensions = [("regionCode", REGION), ("servicecode", SERVICE),
+    let wrong_dimensions = [
+        ("regionCode", REGION),
+        ("servicecode", SERVICE),
         (CUR_USAGE_TYPE_ATTRIBUTE, "EBS:VolumeP-IOPS.io2"),
-        (VOLUME_API_NAME_ATTRIBUTE, "gp3")];
+        (VOLUME_API_NAME_ATTRIBUTE, "gp3"),
+    ];
     wrong_dimension.iops_dimensions = &wrong_dimensions;
     assert_eq!(
         price_storage(&index, wrong_dimension).map(|_| ()),
@@ -382,6 +542,21 @@ fn storage_rejects_absent_performance_and_mismatched_sku_dimensions() {
 }
 
 #[test]
+fn cur2_storage_estimate_accepts_positive_subsecond_interval() {
+    let index = index(true);
+    let region = Region::parse(REGION).expect("test region is valid");
+    let inclusion_evidence = evidence(&index);
+    let mapping = storage_mapping(&inclusion_evidence);
+    let subsecond_end = cur2_row("2026-01-15T00:00:00Z", "2026-01-15T00:00:00.500Z", "500");
+    let observed = adapt_cur2_row(&subsecond_end).expect("subsecond usage interval is valid");
+    let request = query(None, Some(&inclusion_evidence), &region);
+    assert!(!matches!(
+        estimate_cur2_storage(&observed, &index, request, mapping),
+        Err(Cur2UsageEstimateError::InvalidUsageEnd)
+    ));
+}
+
+#[test]
 fn cur2_storage_price_uses_validated_actual_usage_and_rejects_bad_intervals() {
     let index = index(true);
     let region = Region::parse(REGION).expect("test region is valid");
@@ -392,8 +567,14 @@ fn cur2_storage_price_uses_validated_actual_usage_and_rejects_bad_intervals() {
     let request = query(None, Some(&inclusion_evidence), &region);
     let priced = estimate_cur2_storage(&observed, &index, request, mapping)
         .expect("CUR quantity and SKU-bound rates price together");
-    assert_eq!(priced.observed_actual().usage_amount().scaled_units(), 5_000_000_000_000);
-    assert_eq!(priced.estimate().total(), Money::new(615_000_000_000, Currency::USD));
+    assert_eq!(
+        priced.observed_actual().usage_amount().scaled_units(),
+        5_000_000_000_000
+    );
+    assert_eq!(
+        priced.estimate().total(),
+        Money::new(615_000_000_000, Currency::USD)
+    );
 
     let invalid_interval = cur2_row("2026-01-15T00:00:00Z", "2026-01-14T00:00:00Z", "500");
     assert_eq!(
@@ -405,7 +586,17 @@ fn cur2_storage_price_uses_validated_actual_usage_and_rejects_bad_intervals() {
     );
     let recovered = estimate_cur2_storage(&observed, &index, request, mapping)
         .expect("valid CUR source recovers after an invalid row");
-    assert_eq!(recovered.estimate().total(), Money::new(615_000_000_000, Currency::USD));
+    assert_eq!(
+        recovered.estimate().total(),
+        Money::new(615_000_000_000, Currency::USD)
+    );
+    let subsecond_end = cur2_row("2026-01-15T00:00:00Z", "2026-01-15T00:00:00.500Z", "500");
+    let subsecond_observed =
+        adapt_cur2_row(&subsecond_end).expect("subsecond usage interval is valid");
+    assert!(!matches!(
+        estimate_cur2_storage(&subsecond_observed, &index, request, mapping),
+        Err(Cur2UsageEstimateError::InvalidUsageEnd)
+    ));
 }
 
 #[test]
@@ -413,13 +604,23 @@ fn storage_at_or_below_included_capacity_is_zero_without_erasing_capacity_charge
     let index = index(true);
     let region = Region::parse(REGION).expect("test region is valid");
     let evidence = evidence(&index);
-    let mut exact = query(Some(quantity(Unit::GBMonth, 5_000_000_000_000)), Some(&evidence), &region);
+    let mut exact = query(
+        Some(quantity(Unit::GBMonth, 5_000_000_000_000)),
+        Some(&evidence),
+        &region,
+    );
     exact.provisioned_iops = Some(quantity(Unit::MonthlyIOPS, 30_000_000_000_000));
     exact.provisioned_throughput = Some(quantity(Unit::MonthlyThroughput, 1_250_000_000_000));
     let priced = price_storage(&index, exact).expect("included quantities remain valid");
     assert_eq!(priced.excess_iops().total(), Money::new(0, Currency::USD));
-    assert_eq!(priced.excess_throughput().total(), Money::new(0, Currency::USD));
-    assert_eq!(priced.capacity().total(), Money::new(500_000_000_000, Currency::USD));
+    assert_eq!(
+        priced.excess_throughput().total(),
+        Money::new(0, Currency::USD)
+    );
+    assert_eq!(
+        priced.capacity().total(),
+        Money::new(500_000_000_000, Currency::USD)
+    );
     let below = excess_units(29_999_999_999_999, 30_000_000_000_000);
     assert_eq!(below, Some(0));
     assert_eq!(excess_units(0, 0), Some(0));
@@ -450,9 +651,18 @@ fn storage_charges_the_first_excess_tick_for_each_dimension() {
     request.provisioned_iops = Some(quantity(Unit::MonthlyIOPS, 30_010_000_000_000));
     request.provisioned_throughput = Some(quantity(Unit::MonthlyThroughput, 1_260_000_000_000));
     let priced = price_storage(&index, request).expect("both dimensions extend by one unit");
-    assert_eq!(priced.excess_iops().total(), Money::new(50_000_000, Currency::USD));
-    assert_eq!(priced.excess_throughput().total(), Money::new(200_000_000, Currency::USD));
-    assert_eq!(priced.capacity().total(), Money::new(500_000_000_000, Currency::USD));
+    assert_eq!(
+        priced.excess_iops().total(),
+        Money::new(50_000_000, Currency::USD)
+    );
+    assert_eq!(
+        priced.excess_throughput().total(),
+        Money::new(200_000_000, Currency::USD)
+    );
+    assert_eq!(
+        priced.capacity().total(),
+        Money::new(500_000_000_000, Currency::USD)
+    );
 }
 
 #[test]
@@ -473,7 +683,11 @@ fn storage_rejects_capacity_unit_mismatch_and_wrong_region_without_fallback() {
     assert_eq!(
         price_storage(
             &index,
-            query(Some(quantity(Unit::Hours, 5_000_000_000_000)), Some(&evidence), &region),
+            query(
+                Some(quantity(Unit::Hours, 5_000_000_000_000)),
+                Some(&evidence),
+                &region
+            ),
         )
         .map(|_| ()),
         Err(StoragePricingError::Arithmetic(PriceError::UnitMismatch))
@@ -482,7 +696,11 @@ fn storage_rejects_capacity_unit_mismatch_and_wrong_region_without_fallback() {
     assert_eq!(
         price_storage(
             &index,
-            query(Some(quantity(Unit::GBMonth, 5_000_000_000_000)), Some(&evidence), &wrong_region),
+            query(
+                Some(quantity(Unit::GBMonth, 5_000_000_000_000)),
+                Some(&evidence),
+                &wrong_region
+            ),
         )
         .map(|_| ()),
         Err(StoragePricingError::Selection(

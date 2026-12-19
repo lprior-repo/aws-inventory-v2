@@ -46,4 +46,3 @@ pub fn excess_units(provisioned: i128, included: i128) -> Option<i128> {
 pub fn can_publish_storage_price(capacity_present: bool, quantities_valid: bool) -> bool {
     capacity_present && quantities_valid
 }
-

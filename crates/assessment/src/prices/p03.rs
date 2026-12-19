@@ -1,5 +1,5 @@
 use super::p01::{DecimalScaled, Money, PriceError, Unit, UsageQuantity};
-use super::p02::{IndexedRate, PriceIndex, RateMetadata, SkuOffer, MAX_RATES};
+use super::p02::{IndexedRate, MAX_RATES, PriceIndex, RateMetadata, SkuOffer};
 use super::rate::ResolvedRate;
 use std::collections::HashMap;
 use thiserror::Error;
@@ -136,7 +136,12 @@ pub fn price_tiered_usage<'a>(
     let (source, currency, unit, tiers) = collect_tiers(rates, quantity.unit())?;
     validate_tier_sequence(&tiers)?;
     let (total, charges) = calculate_tiers(&tiers, quantity, currency.currency())?;
-    Ok(TieredPrice { source, total, unit, charges })
+    Ok(TieredPrice {
+        source,
+        total,
+        unit,
+        charges,
+    })
 }
 
 fn collect_tiers<'a>(
@@ -248,7 +253,11 @@ fn collect_tier<'a>(
     if !decision::tier_bounds_valid(begin, end) {
         return Err(TieredPriceError::InvalidTierRange);
     }
-    Ok(Tier { resolved, begin, end })
+    Ok(Tier {
+        resolved,
+        begin,
+        end,
+    })
 }
 
 fn tier_bound(value: &str) -> Result<i128, TieredPriceError> {
@@ -371,6 +380,8 @@ fn indexed_unit(unit: &str) -> Option<Unit> {
         "Inference" => Some(Unit::InferenceUnits),
         "DatabaseThroughput" => Some(Unit::DatabaseThroughputUnits),
         "IOPS" => Some(Unit::IOPS),
+        "IOPS-Mo" => Some(Unit::MonthlyIOPS),
+        "MBps-Mo" => Some(Unit::MonthlyThroughput),
         "Throughput" => Some(Unit::Throughput),
         "Bytes" => Some(Unit::Bytes),
         _ => None,

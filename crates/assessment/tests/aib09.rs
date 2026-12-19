@@ -5,8 +5,8 @@ use inventory_assessment::finance::cost_explorer_query::{
     RequestedMonthRange, consume_cost_explorer_response,
 };
 use inventory_assessment::finance::cost_reconciliation::{
-    ComparisonPeriod, ComparisonPolicy, ComparisonScope, IncompleteReason, ReconciliationRequest,
-    IncomparableReason, Reconciliation, SourceCoverage, SourcePrecision, ToleranceResult,
+    ComparisonPeriod, ComparisonPolicy, ComparisonScope, IncomparableReason, IncompleteReason,
+    Reconciliation, ReconciliationRequest, SourceCoverage, SourcePrecision, ToleranceResult,
     decide_delta, reconcile_cur_and_cost_explorer,
 };
 use inventory_assessment::finance::cur2_adapter::{Cur2ExportRow, Cur2Line, adapt_cur2_row};
@@ -17,7 +17,10 @@ const PAYER: &str = "123456789012";
 const ACCOUNT: &str = "210987654321";
 const SOURCE: &str = "aib09-test-source";
 
-fn scope(account: &'static str, currency: Currency) -> Result<ComparisonScope<'static>, Box<dyn Error>> {
+fn scope(
+    account: &'static str,
+    currency: Currency,
+) -> Result<ComparisonScope<'static>, Box<dyn Error>> {
     Ok(ComparisonScope::new(
         PAYER,
         account,
@@ -28,7 +31,10 @@ fn scope(account: &'static str, currency: Currency) -> Result<ComparisonScope<'s
 }
 
 fn policy(digits: u8, tolerance: i128) -> Result<ComparisonPolicy, Box<dyn Error>> {
-    Ok(ComparisonPolicy::new(Money::new(tolerance, Currency::USD), digits)?)
+    Ok(ComparisonPolicy::new(
+        Money::new(tolerance, Currency::USD),
+        digits,
+    )?)
 }
 
 fn cur_line<'a>(account: &'a str, amount: &'a str) -> Result<Cur2Line<'a>, Box<dyn Error>> {
@@ -48,8 +54,8 @@ fn cur_line<'a>(account: &'a str, amount: &'a str) -> Result<Cur2Line<'a>, Box<d
         amount: Some(amount),
         currency: Some("USD"),
         resource_id: None,
-    
-bedrock_model: None,
+
+        bedrock_model: None,
     };
     Ok(adapt_cur2_row(&row)?)
 }
@@ -75,10 +81,23 @@ fn reconcile_group<'a>(
         unit: Some(currency),
     }];
     let keys = [account];
-    let groups = [CeGroup { keys: &keys, metrics: &metrics }];
+    let groups = [CeGroup {
+        keys: &keys,
+        metrics: &metrics,
+    }];
     reconcile_observation(
-        lines, dimensions, &groups, estimated, next_page_token, cur_scope, ce_scope,
-        cur_coverage, cur_precision, ce_precision, policy, january_range()?,
+        lines,
+        dimensions,
+        &groups,
+        estimated,
+        next_page_token,
+        cur_scope,
+        ce_scope,
+        cur_coverage,
+        cur_precision,
+        ce_precision,
+        policy,
+        january_range()?,
     )
 }
 
@@ -92,8 +111,17 @@ fn reconcile_empty<'a>(
 ) -> Result<Reconciliation, Box<dyn Error>> {
     let groups: [CeGroup<'_>; 0] = [];
     reconcile_observation(
-        lines, dimensions, &groups, false, None, cur_scope, ce_scope,
-        cur_coverage, SourcePrecision::exact(), SourcePrecision::exact(), policy,
+        lines,
+        dimensions,
+        &groups,
+        false,
+        None,
+        cur_scope,
+        ce_scope,
+        cur_coverage,
+        SourcePrecision::exact(),
+        SourcePrecision::exact(),
+        policy,
         january_range()?,
     )
 }
@@ -113,7 +141,10 @@ fn reconcile_observation(
     requested_range: RequestedMonthRange,
 ) -> Result<Reconciliation, Box<dyn Error>> {
     let periods = [CeResultByTime {
-        period: CeRawPeriod { start: Some("2026-01-01"), end: Some("2026-02-01") },
+        period: CeRawPeriod {
+            start: Some("2026-01-01"),
+            end: Some("2026-02-01"),
+        },
         groups,
         estimated,
     }];
@@ -123,10 +154,19 @@ fn reconcile_observation(
         next_page_token,
     };
     let query = consume_cost_explorer_response(
-        &response, dimensions, CeMetric::UnblendedCost, requested_range,
-    ).map_err(|error| std::io::Error::other(error.to_string()))?;
+        &response,
+        dimensions,
+        CeMetric::UnblendedCost,
+        requested_range,
+    )
+    .map_err(|error| std::io::Error::other(error.to_string()))?;
     let request = ReconciliationRequest::new(
-        cur_scope, ce_scope, cur_coverage, cur_precision, ce_precision, policy,
+        cur_scope,
+        ce_scope,
+        cur_coverage,
+        cur_precision,
+        ce_precision,
+        policy,
     );
     Ok(reconcile_cur_and_cost_explorer(lines, &query, request)?)
 }
@@ -147,35 +187,69 @@ fn exact() -> SourcePrecision {
 }
 
 #[test]
-fn matching_totals_and_signed_delta_flow_through_the_production_consumer() -> Result<(), Box<dyn Error>> {
+fn matching_totals_and_signed_delta_flow_through_the_production_consumer()
+-> Result<(), Box<dyn Error>> {
     let dimensions = dimensions()?;
     let first = cur_line(ACCOUNT, "60")?;
     let second = cur_line(ACCOUNT, "40")?;
     let lines = [first, second];
     let matched = reconcile_group(
-        &lines, &dimensions, ACCOUNT, "100", "USD", false, None,
-        scope(ACCOUNT, Currency::USD)?, scope(ACCOUNT, Currency::USD)?,
-        SourceCoverage::Complete, exact(), exact(), policy(10, 0)?,
+        &lines,
+        &dimensions,
+        ACCOUNT,
+        "100",
+        "USD",
+        false,
+        None,
+        scope(ACCOUNT, Currency::USD)?,
+        scope(ACCOUNT, Currency::USD)?,
+        SourceCoverage::Complete,
+        exact(),
+        exact(),
+        policy(10, 0)?,
     )?;
-    assert_eq!(matched, Reconciliation::Comparable {
-        delta: Money::new(0, Currency::USD),
-        tolerance: Money::new(0, Currency::USD),
-        tolerance_result: ToleranceResult::Within,
-    });
+    assert_eq!(
+        matched,
+        Reconciliation::Comparable {
+            delta: Money::new(0, Currency::USD),
+            tolerance: Money::new(0, Currency::USD),
+            tolerance_result: ToleranceResult::Within,
+        }
+    );
 
     let positive = reconcile_group(
-        &lines, &dimensions, ACCOUNT, "98", "USD", false, None,
-        scope(ACCOUNT, Currency::USD)?, scope(ACCOUNT, Currency::USD)?,
-        SourceCoverage::Complete, exact(), exact(), policy(10, 0)?,
+        &lines,
+        &dimensions,
+        ACCOUNT,
+        "98",
+        "USD",
+        false,
+        None,
+        scope(ACCOUNT, Currency::USD)?,
+        scope(ACCOUNT, Currency::USD)?,
+        SourceCoverage::Complete,
+        exact(),
+        exact(),
+        policy(10, 0)?,
     )?;
     assert!(matches!(positive, Reconciliation::Comparable { delta, .. }
         if delta == Money::new(20_000_000_000, Currency::USD)));
 
     let reverse = [cur_line(ACCOUNT, "98")?];
     let negative = reconcile_group(
-        &reverse, &dimensions, ACCOUNT, "100", "USD", false, None,
-        scope(ACCOUNT, Currency::USD)?, scope(ACCOUNT, Currency::USD)?,
-        SourceCoverage::Complete, exact(), exact(), policy(10, 0)?,
+        &reverse,
+        &dimensions,
+        ACCOUNT,
+        "100",
+        "USD",
+        false,
+        None,
+        scope(ACCOUNT, Currency::USD)?,
+        scope(ACCOUNT, Currency::USD)?,
+        SourceCoverage::Complete,
+        exact(),
+        exact(),
+        policy(10, 0)?,
     )?;
     assert!(matches!(negative, Reconciliation::Comparable { delta, .. }
         if delta == Money::new(-20_000_000_000, Currency::USD)));
@@ -183,28 +257,62 @@ fn matching_totals_and_signed_delta_flow_through_the_production_consumer() -> Re
 }
 
 #[test]
-fn mismatched_scope_cannot_reuse_prior_success_and_a_fresh_call_recovers() -> Result<(), Box<dyn Error>> {
+fn mismatched_scope_cannot_reuse_prior_success_and_a_fresh_call_recovers()
+-> Result<(), Box<dyn Error>> {
     let dimensions = dimensions()?;
     let line = [cur_line(ACCOUNT, "100")?];
     let good = reconcile_group(
-        &line, &dimensions, ACCOUNT, "100", "USD", false, None,
-        scope(ACCOUNT, Currency::USD)?, scope(ACCOUNT, Currency::USD)?,
-        SourceCoverage::Complete, exact(), exact(), policy(10, 0)?,
+        &line,
+        &dimensions,
+        ACCOUNT,
+        "100",
+        "USD",
+        false,
+        None,
+        scope(ACCOUNT, Currency::USD)?,
+        scope(ACCOUNT, Currency::USD)?,
+        SourceCoverage::Complete,
+        exact(),
+        exact(),
+        policy(10, 0)?,
     )?;
     assert!(matches!(good, Reconciliation::Comparable { delta, .. }
         if delta == Money::new(0, Currency::USD)));
 
     let rejected = reconcile_group(
-        &line, &dimensions, "999999999999", "100", "USD", false, None,
-        scope(ACCOUNT, Currency::USD)?, scope(ACCOUNT, Currency::USD)?,
-        SourceCoverage::Complete, exact(), exact(), policy(10, 0)?,
+        &line,
+        &dimensions,
+        "999999999999",
+        "100",
+        "USD",
+        false,
+        None,
+        scope(ACCOUNT, Currency::USD)?,
+        scope(ACCOUNT, Currency::USD)?,
+        SourceCoverage::Complete,
+        exact(),
+        exact(),
+        policy(10, 0)?,
     )?;
-    assert_eq!(rejected, Reconciliation::Incomparable(IncomparableReason::ScopeMismatch));
+    assert_eq!(
+        rejected,
+        Reconciliation::Incomparable(IncomparableReason::ScopeMismatch)
+    );
 
     let recovered = reconcile_group(
-        &line, &dimensions, ACCOUNT, "100", "USD", false, None,
-        scope(ACCOUNT, Currency::USD)?, scope(ACCOUNT, Currency::USD)?,
-        SourceCoverage::Complete, exact(), exact(), policy(10, 0)?,
+        &line,
+        &dimensions,
+        ACCOUNT,
+        "100",
+        "USD",
+        false,
+        None,
+        scope(ACCOUNT, Currency::USD)?,
+        scope(ACCOUNT, Currency::USD)?,
+        SourceCoverage::Complete,
+        exact(),
+        exact(),
+        policy(10, 0)?,
     )?;
     assert_eq!(recovered, good);
     Ok(())
@@ -215,8 +323,12 @@ fn absent_period_and_partial_sources_remain_incomplete_not_zero() -> Result<(), 
     let dimensions = dimensions()?;
     let line = [cur_line(ACCOUNT, "100")?];
     let absent = reconcile_empty(
-        &line, &dimensions, scope(ACCOUNT, Currency::USD)?, scope(ACCOUNT, Currency::USD)?,
-        SourceCoverage::Complete, policy(10, 0)?,
+        &line,
+        &dimensions,
+        scope(ACCOUNT, Currency::USD)?,
+        scope(ACCOUNT, Currency::USD)?,
+        SourceCoverage::Complete,
+        policy(10, 0)?,
     )?;
     assert!(matches!(absent, Reconciliation::Incomplete {
         reason: IncompleteReason::CostExplorerPeriodUnobserved,
@@ -224,9 +336,19 @@ fn absent_period_and_partial_sources_remain_incomplete_not_zero() -> Result<(), 
     } if cur_amount == Money::new(1_000_000_000_000, Currency::USD)));
 
     let partial_ce = reconcile_group(
-        &line, &dimensions, ACCOUNT, "98", "USD", false, Some("next"),
-        scope(ACCOUNT, Currency::USD)?, scope(ACCOUNT, Currency::USD)?,
-        SourceCoverage::Complete, exact(), exact(), policy(10, 0)?,
+        &line,
+        &dimensions,
+        ACCOUNT,
+        "98",
+        "USD",
+        false,
+        Some("next"),
+        scope(ACCOUNT, Currency::USD)?,
+        scope(ACCOUNT, Currency::USD)?,
+        SourceCoverage::Complete,
+        exact(),
+        exact(),
+        policy(10, 0)?,
     )?;
     assert!(matches!(partial_ce, Reconciliation::Incomplete {
         reason: IncompleteReason::CostExplorerCoverage,
@@ -234,9 +356,19 @@ fn absent_period_and_partial_sources_remain_incomplete_not_zero() -> Result<(), 
     } if delta == Money::new(20_000_000_000, Currency::USD)));
 
     let partial_cur = reconcile_group(
-        &line, &dimensions, ACCOUNT, "100", "USD", false, None,
-        scope(ACCOUNT, Currency::USD)?, scope(ACCOUNT, Currency::USD)?,
-        SourceCoverage::Partial, exact(), exact(), policy(10, 0)?,
+        &line,
+        &dimensions,
+        ACCOUNT,
+        "100",
+        "USD",
+        false,
+        None,
+        scope(ACCOUNT, Currency::USD)?,
+        scope(ACCOUNT, Currency::USD)?,
+        SourceCoverage::Partial,
+        exact(),
+        exact(),
+        policy(10, 0)?,
     )?;
     assert!(matches!(partial_cur, Reconciliation::Incomplete {
         reason: IncompleteReason::CurCoverage,
@@ -244,8 +376,12 @@ fn absent_period_and_partial_sources_remain_incomplete_not_zero() -> Result<(), 
     } if delta == Money::new(0, Currency::USD)));
 
     let partial_without_ce = reconcile_empty(
-        &line, &dimensions, scope(ACCOUNT, Currency::USD)?, scope(ACCOUNT, Currency::USD)?,
-        SourceCoverage::Partial, policy(10, 0)?,
+        &line,
+        &dimensions,
+        scope(ACCOUNT, Currency::USD)?,
+        scope(ACCOUNT, Currency::USD)?,
+        SourceCoverage::Partial,
+        policy(10, 0)?,
     )?;
     assert!(matches!(partial_without_ce, Reconciliation::Incomplete {
         reason: IncompleteReason::CurCoverage,
@@ -254,38 +390,70 @@ fn absent_period_and_partial_sources_remain_incomplete_not_zero() -> Result<(), 
 
     let empty_cur: [Cur2Line<'_>; 0] = [];
     let partial_without_rows = reconcile_empty(
-        &empty_cur, &dimensions, scope(ACCOUNT, Currency::USD)?, scope(ACCOUNT, Currency::USD)?,
-        SourceCoverage::Partial, policy(10, 0)?,
+        &empty_cur,
+        &dimensions,
+        scope(ACCOUNT, Currency::USD)?,
+        scope(ACCOUNT, Currency::USD)?,
+        SourceCoverage::Partial,
+        policy(10, 0)?,
     )?;
-    assert!(matches!(partial_without_rows, Reconciliation::Incomplete {
-        reason: IncompleteReason::CurCoverage, cur_amount: None, ce_amount: None,
-        observed_delta: None,
-    }));
+    assert!(matches!(
+        partial_without_rows,
+        Reconciliation::Incomplete {
+            reason: IncompleteReason::CurCoverage,
+            cur_amount: None,
+            ce_amount: None,
+            observed_delta: None,
+        }
+    ));
 
     let empty_cur_against_ce = reconcile_group(
-        &empty_cur, &dimensions, ACCOUNT, "100", "USD", false, None,
-        scope(ACCOUNT, Currency::USD)?, scope(ACCOUNT, Currency::USD)?,
-        SourceCoverage::Complete, exact(), exact(), policy(10, 0)?,
+        &empty_cur,
+        &dimensions,
+        ACCOUNT,
+        "100",
+        "USD",
+        false,
+        None,
+        scope(ACCOUNT, Currency::USD)?,
+        scope(ACCOUNT, Currency::USD)?,
+        SourceCoverage::Complete,
+        exact(),
+        exact(),
+        policy(10, 0)?,
     )?;
     assert!(matches!(empty_cur_against_ce, Reconciliation::Comparable {
         delta, tolerance_result: ToleranceResult::Exceeded, ..
     } if delta == Money::new(-1_000_000_000_000, Currency::USD)));
 
     let observed_empty = reconcile_empty(
-        &empty_cur, &dimensions, scope(ACCOUNT, Currency::USD)?, scope(ACCOUNT, Currency::USD)?,
-        SourceCoverage::Complete, policy(10, 0)?,
+        &empty_cur,
+        &dimensions,
+        scope(ACCOUNT, Currency::USD)?,
+        scope(ACCOUNT, Currency::USD)?,
+        SourceCoverage::Complete,
+        policy(10, 0)?,
     )?;
     assert!(matches!(observed_empty, Reconciliation::Incomplete {
         reason: IncompleteReason::CostExplorerPeriodUnobserved,
         cur_amount: Some(cur_amount), ce_amount: None, observed_delta: None,
     } if cur_amount == Money::new(0, Currency::USD)));
     let missing_cur = reconcile_empty(
-        &empty_cur, &dimensions, scope(ACCOUNT, Currency::USD)?, scope(ACCOUNT, Currency::USD)?,
-        SourceCoverage::Unobserved, policy(10, 0)?,
+        &empty_cur,
+        &dimensions,
+        scope(ACCOUNT, Currency::USD)?,
+        scope(ACCOUNT, Currency::USD)?,
+        SourceCoverage::Unobserved,
+        policy(10, 0)?,
     )?;
-    assert!(matches!(missing_cur, Reconciliation::Incomplete {
-        reason: IncompleteReason::CurCoverage, cur_amount: None, ..
-    }));
+    assert!(matches!(
+        missing_cur,
+        Reconciliation::Incomplete {
+            reason: IncompleteReason::CurCoverage,
+            cur_amount: None,
+            ..
+        }
+    ));
     Ok(())
 }
 
@@ -299,15 +467,25 @@ fn missing_requested_months_remain_incomplete_with_observed_delta() -> Result<()
         unit: Some("USD"),
     }];
     let keys = [ACCOUNT];
-    let groups = [CeGroup { keys: &keys, metrics: &metrics }];
-    let requested = RequestedMonthRange::new(
-        PriceDate::new(2026, 1, 1)?,
-        PriceDate::new(2026, 3, 1)?,
-    )?;
+    let groups = [CeGroup {
+        keys: &keys,
+        metrics: &metrics,
+    }];
+    let requested =
+        RequestedMonthRange::new(PriceDate::new(2026, 1, 1)?, PriceDate::new(2026, 3, 1)?)?;
     let result = reconcile_observation(
-        &line, &dimensions, &groups, false, None,
-        scope(ACCOUNT, Currency::USD)?, scope(ACCOUNT, Currency::USD)?,
-        SourceCoverage::Complete, exact(), exact(), policy(10, 0)?, requested,
+        &line,
+        &dimensions,
+        &groups,
+        false,
+        None,
+        scope(ACCOUNT, Currency::USD)?,
+        scope(ACCOUNT, Currency::USD)?,
+        SourceCoverage::Complete,
+        exact(),
+        exact(),
+        policy(10, 0)?,
+        requested,
     )?;
     assert!(matches!(result, Reconciliation::Incomplete {
         reason: IncompleteReason::CostExplorerCoverage,
@@ -316,49 +494,164 @@ fn missing_requested_months_remain_incomplete_with_observed_delta() -> Result<()
     Ok(())
 }
 #[test]
-fn precision_currency_estimates_and_tolerance_boundaries_are_explicit() -> Result<(), Box<dyn Error>> {
+fn partial_ce_scope_absence_reports_coverage_and_partial_cur_precision_wins()
+-> Result<(), Box<dyn Error>> {
+    let dimensions = dimensions()?;
+    let line = [cur_line(ACCOUNT, "1.0000000001")?];
+    let partial_missing_account = reconcile_group(
+        &line,
+        &dimensions,
+        "999999999999",
+        "2",
+        "USD",
+        false,
+        Some("next"),
+        scope(ACCOUNT, Currency::USD)?,
+        scope(ACCOUNT, Currency::USD)?,
+        SourceCoverage::Complete,
+        exact(),
+        exact(),
+        policy(10, 0)?,
+    )?;
+    assert!(matches!(
+        partial_missing_account,
+        Reconciliation::Incomplete {
+            reason: IncompleteReason::CostExplorerCoverage,
+            ..
+        }
+    ));
+
+    let partial_cur_with_excess_precision = reconcile_group(
+        &line,
+        &dimensions,
+        ACCOUNT,
+        "1.0000000000",
+        "USD",
+        false,
+        None,
+        scope(ACCOUNT, Currency::USD)?,
+        scope(ACCOUNT, Currency::USD)?,
+        SourceCoverage::Partial,
+        exact(),
+        exact(),
+        policy(0, 0)?,
+    )?;
+    assert_eq!(
+        partial_cur_with_excess_precision,
+        Reconciliation::Incomparable(IncomparableReason::PrecisionMismatch),
+    );
+    Ok(())
+}
+
+#[test]
+fn precision_currency_estimates_and_tolerance_boundaries_are_explicit() -> Result<(), Box<dyn Error>>
+{
     let dimensions = dimensions()?;
     let line = [cur_line(ACCOUNT, "100.00")?];
     let at_tolerance = reconcile_group(
-        &line, &dimensions, ACCOUNT, "99.99", "USD", false, None,
-        scope(ACCOUNT, Currency::USD)?, scope(ACCOUNT, Currency::USD)?,
-        SourceCoverage::Complete, exact(), exact(), policy(2, 100_000_000)?,
+        &line,
+        &dimensions,
+        ACCOUNT,
+        "99.99",
+        "USD",
+        false,
+        None,
+        scope(ACCOUNT, Currency::USD)?,
+        scope(ACCOUNT, Currency::USD)?,
+        SourceCoverage::Complete,
+        exact(),
+        exact(),
+        policy(2, 100_000_000)?,
     )?;
     assert!(matches!(at_tolerance, Reconciliation::Comparable {
         delta, tolerance_result: ToleranceResult::Within, ..
     } if delta == Money::new(100_000_000, Currency::USD)));
 
     let beyond = reconcile_group(
-        &line, &dimensions, ACCOUNT, "99.98", "USD", false, None,
-        scope(ACCOUNT, Currency::USD)?, scope(ACCOUNT, Currency::USD)?,
-        SourceCoverage::Complete, exact(), exact(), policy(2, 100_000_000)?,
+        &line,
+        &dimensions,
+        ACCOUNT,
+        "99.98",
+        "USD",
+        false,
+        None,
+        scope(ACCOUNT, Currency::USD)?,
+        scope(ACCOUNT, Currency::USD)?,
+        SourceCoverage::Complete,
+        exact(),
+        exact(),
+        policy(2, 100_000_000)?,
     )?;
-    assert!(matches!(beyond, Reconciliation::Comparable {
-        tolerance_result: ToleranceResult::Exceeded, ..
-    }));
+    assert!(matches!(
+        beyond,
+        Reconciliation::Comparable {
+            tolerance_result: ToleranceResult::Exceeded,
+            ..
+        }
+    ));
 
     let excessive_precision = reconcile_group(
-        &line, &dimensions, ACCOUNT, "99.9999999999", "USD", false, None,
-        scope(ACCOUNT, Currency::USD)?, scope(ACCOUNT, Currency::USD)?,
-        SourceCoverage::Complete, exact(), exact(), policy(2, 100_000_000)?,
+        &line,
+        &dimensions,
+        ACCOUNT,
+        "99.9999999999",
+        "USD",
+        false,
+        None,
+        scope(ACCOUNT, Currency::USD)?,
+        scope(ACCOUNT, Currency::USD)?,
+        SourceCoverage::Complete,
+        exact(),
+        exact(),
+        policy(2, 100_000_000)?,
     )?;
-    assert_eq!(excessive_precision, Reconciliation::Incomparable(IncomparableReason::PrecisionMismatch));
+    assert_eq!(
+        excessive_precision,
+        Reconciliation::Incomparable(IncomparableReason::PrecisionMismatch)
+    );
 
     let wrong_currency = reconcile_group(
-        &line, &dimensions, ACCOUNT, "100", "EUR", false, None,
-        scope(ACCOUNT, Currency::USD)?, scope(ACCOUNT, Currency::USD)?,
-        SourceCoverage::Complete, exact(), exact(), policy(10, 0)?,
+        &line,
+        &dimensions,
+        ACCOUNT,
+        "100",
+        "EUR",
+        false,
+        None,
+        scope(ACCOUNT, Currency::USD)?,
+        scope(ACCOUNT, Currency::USD)?,
+        SourceCoverage::Complete,
+        exact(),
+        exact(),
+        policy(10, 0)?,
     )?;
-    assert_eq!(wrong_currency, Reconciliation::Incomparable(IncomparableReason::CurrencyMismatch));
+    assert_eq!(
+        wrong_currency,
+        Reconciliation::Incomparable(IncomparableReason::CurrencyMismatch)
+    );
 
     let estimate = reconcile_group(
-        &line, &dimensions, ACCOUNT, "100", "USD", true, None,
-        scope(ACCOUNT, Currency::USD)?, scope(ACCOUNT, Currency::USD)?,
-        SourceCoverage::Complete, exact(), exact(), policy(10, 0)?,
+        &line,
+        &dimensions,
+        ACCOUNT,
+        "100",
+        "USD",
+        true,
+        None,
+        scope(ACCOUNT, Currency::USD)?,
+        scope(ACCOUNT, Currency::USD)?,
+        SourceCoverage::Complete,
+        exact(),
+        exact(),
+        policy(10, 0)?,
     )?;
-    assert!(matches!(estimate, Reconciliation::Incomplete {
-        reason: IncompleteReason::CostExplorerEstimated, ..
-    }));
+    assert!(matches!(
+        estimate,
+        Reconciliation::Incomplete {
+            reason: IncompleteReason::CostExplorerEstimated,
+            ..
+        }
+    ));
 
     assert!(ComparisonPolicy::new(Money::new(0, Currency::USD), 11).is_err());
     assert!(ComparisonPolicy::new(Money::new(-1, Currency::USD), 10).is_err());
@@ -374,8 +667,12 @@ fn delta_decision_handles_signed_extremes_and_overflow_without_absolute_value() 
     let negative = decide_delta(i128::MIN, 0, i128::MAX);
     assert!(matches!(negative, Ok(value)
         if value.delta() == i128::MIN && !value.within_tolerance()));
-    assert!(matches!(decide_delta(i128::MAX, i128::MIN, 0),
-        Err(inventory_assessment::finance::cost_reconciliation::DeltaError::Overflow)));
-    assert!(matches!(decide_delta(0, 0, -1),
-        Err(inventory_assessment::finance::cost_reconciliation::DeltaError::NegativeTolerance)));
+    assert!(matches!(
+        decide_delta(i128::MAX, i128::MIN, 0),
+        Err(inventory_assessment::finance::cost_reconciliation::DeltaError::Overflow)
+    ));
+    assert!(matches!(
+        decide_delta(0, 0, -1),
+        Err(inventory_assessment::finance::cost_reconciliation::DeltaError::NegativeTolerance)
+    ));
 }

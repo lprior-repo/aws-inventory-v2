@@ -69,7 +69,11 @@ impl PageReader<&'static str> for FixtureReader {
                         Vec::new()
                     } else {
                         vec![Detail {
-                            value: if query_index == 0 { "metric-a" } else { "metric-b" },
+                            value: if query_index == 0 {
+                                "metric-a"
+                            } else {
+                                "metric-b"
+                            },
                         }]
                     },
                 }
@@ -112,20 +116,16 @@ fn request(
     let needs = vec![
         ReadNeed::new(
             "metric-a",
-            vec![RuleNeed::new(String::from("rule-a")), RuleNeed::new(String::from("rule-b"))],
+            vec![
+                RuleNeed::new(String::from("rule-a")),
+                RuleNeed::new(String::from("rule-b")),
+            ],
         ),
-        ReadNeed::new(
-            "metric-b",
-            vec![RuleNeed::new(String::from("rule-a"))],
-        ),
+        ReadNeed::new("metric-b", vec![RuleNeed::new(String::from("rule-a"))]),
     ];
     (
         FixtureReader { mode, calls: 0 },
-        EnrichmentRequest::new(
-            vec![ReadBatch::new(needs, 2)],
-            consent,
-            budget,
-        ),
+        EnrichmentRequest::new(vec![ReadBatch::new(needs, 2)], consent, budget),
     )
 }
 
@@ -156,11 +156,8 @@ async fn one_detail_serves_two_rule_needs_and_paginates_with_source_provenance()
 
 #[tokio::test]
 async fn denial_after_success_does_not_publish_stale_or_fabricated_absence() {
-    let (mut accepted_reader, accepted_request) = request(
-        ReadConsent::Granted,
-        FixtureMode::Complete,
-        budget(1, 8, 2),
-    );
+    let (mut accepted_reader, accepted_request) =
+        request(ReadConsent::Granted, FixtureMode::Complete, budget(1, 8, 2));
     let accepted = execute(
         &mut accepted_reader,
         accepted_request,
@@ -169,45 +166,48 @@ async fn denial_after_success_does_not_publish_stale_or_fabricated_absence() {
     .await;
     assert_eq!(accepted.batches[0].completion, BatchCompletion::Complete);
 
-    let (mut denied_reader, denied_request) = request(
-        ReadConsent::Granted,
-        FixtureMode::Deny,
-        budget(1, 8, 2),
-    );
-    let denied = execute(&mut denied_reader, denied_request, &CancellationToken::new()).await;
+    let (mut denied_reader, denied_request) =
+        request(ReadConsent::Granted, FixtureMode::Deny, budget(1, 8, 2));
+    let denied = execute(
+        &mut denied_reader,
+        denied_request,
+        &CancellationToken::new(),
+    )
+    .await;
     assert_eq!(denied.stop, Some(StopReason::SourceDenied));
     assert_eq!(denied.calls_made, 1);
     assert_eq!(denied_reader.calls, 1);
-    assert_eq!(denied.batches[0].completion, BatchCompletion::Unavailable(UnavailableReason::Denied));
+    assert_eq!(
+        denied.batches[0].completion,
+        BatchCompletion::Unavailable(UnavailableReason::Denied)
+    );
     assert!(denied.batches[0].queries.iter().all(|query| {
-        query.status == inventory_assessment::evidence::e03::QueryCompletion::Unavailable(
-            UnavailableReason::Denied,
-        )
+        query.status
+            == inventory_assessment::evidence::e03::QueryCompletion::Unavailable(
+                UnavailableReason::Denied,
+            )
     }));
     assert!(denied.batches[0].pages.is_empty());
 }
 
 #[tokio::test]
 async fn withheld_consent_never_dispatches_even_with_an_empty_budget() {
-    let (mut reader, request) = request(
-        ReadConsent::Denied,
-        FixtureMode::Complete,
-        budget(0, 0, 0),
-    );
+    let (mut reader, request) =
+        request(ReadConsent::Denied, FixtureMode::Complete, budget(0, 0, 0));
     let report = execute(&mut reader, request, &CancellationToken::new()).await;
     assert_eq!(reader.calls, 0);
     assert_eq!(report.calls_made, 0);
     assert_eq!(report.cost_spent_micros, 0);
-    assert_eq!(report.batches[0].completion, BatchCompletion::Unavailable(UnavailableReason::NotConsented));
+    assert_eq!(
+        report.batches[0].completion,
+        BatchCompletion::Unavailable(UnavailableReason::NotConsented)
+    );
 }
 
 #[tokio::test]
 async fn budget_exhaustion_preserves_only_the_successful_prefix_and_stops_work() {
-    let (mut reader, request) = request(
-        ReadConsent::Granted,
-        FixtureMode::TwoPages,
-        budget(1, 8, 2),
-    );
+    let (mut reader, request) =
+        request(ReadConsent::Granted, FixtureMode::TwoPages, budget(1, 8, 2));
     let report = execute(&mut reader, request, &CancellationToken::new()).await;
     assert_eq!(reader.calls, 1);
     assert_eq!(report.calls_made, 1);
@@ -215,19 +215,20 @@ async fn budget_exhaustion_preserves_only_the_successful_prefix_and_stops_work()
     assert_eq!(report.cost_spent_micros, 2);
     assert_eq!(report.response_bytes, 8);
     assert_eq!(report.batches[0].pages.len(), 1);
-    assert_eq!(report.batches[0].completion, BatchCompletion::Unavailable(UnavailableReason::BudgetExceeded));
+    assert_eq!(
+        report.batches[0].completion,
+        BatchCompletion::Unavailable(UnavailableReason::BudgetExceeded)
+    );
 }
 
 #[tokio::test]
 async fn later_page_denial_invalidates_partial_batch_and_prevents_later_dispatch() {
-    let needs = vec![
-        ReadNeed::new("metric-a", vec![RuleNeed::new(String::from("rule-a"))]),
-    ];
+    let needs = vec![ReadNeed::new(
+        "metric-a",
+        vec![RuleNeed::new(String::from("rule-a"))],
+    )];
     let request = EnrichmentRequest::new(
-        vec![
-            ReadBatch::new(needs.clone(), 1),
-            ReadBatch::new(needs, 1),
-        ],
+        vec![ReadBatch::new(needs.clone(), 1), ReadBatch::new(needs, 1)],
         ReadConsent::Granted,
         budget(5, 24, 5),
     );
@@ -245,9 +246,10 @@ async fn later_page_denial_invalidates_partial_batch_and_prevents_later_dispatch
         BatchCompletion::Unavailable(UnavailableReason::Denied),
     );
     assert!(report.batches[0].queries.iter().all(|query| {
-        query.status == inventory_assessment::evidence::e03::QueryCompletion::Unavailable(
-            UnavailableReason::Denied,
-        )
+        query.status
+            == inventory_assessment::evidence::e03::QueryCompletion::Unavailable(
+                UnavailableReason::Denied,
+            )
     }));
     assert_eq!(report.batches[1].pages.len(), 0);
     assert_eq!(
@@ -286,23 +288,63 @@ async fn an_empty_complete_response_is_observed_not_fabricated_absence() {
     assert!(report.batches[0].queries.iter().all(|query| {
         query.status == inventory_assessment::evidence::e03::QueryCompletion::Complete
     }));
-    assert!(report.batches[0].pages[0].queries.iter().all(|query| query.values.is_empty()));
+    assert!(
+        report.batches[0].pages[0]
+            .queries
+            .iter()
+            .all(|query| query.values.is_empty())
+    );
+}
+
+#[tokio::test]
+async fn zero_response_byte_budget_never_dispatches_and_reports_budget_exceeded() {
+    let (mut reader, request) =
+        request(ReadConsent::Granted, FixtureMode::Complete, budget(1, 0, 2));
+    let report = execute(&mut reader, request, &CancellationToken::new()).await;
+    assert_eq!(reader.calls, 0);
+    assert_eq!(report.calls_made, 0);
+    assert_eq!(report.cost_spent_micros, 0);
+    assert_eq!(report.stop, Some(StopReason::BudgetExceeded));
+}
+
+#[tokio::test]
+async fn a_partial_query_before_a_throttled_query_still_stops_the_run() {
+    let needs = vec![
+        ReadNeed::new("metric-a", vec![RuleNeed::new(String::from("rule-a"))]),
+        ReadNeed::new("metric-b", vec![RuleNeed::new(String::from("rule-b"))]),
+    ];
+    let request = EnrichmentRequest::new(
+        vec![ReadBatch::new(needs.clone(), 2), ReadBatch::new(needs, 2)],
+        ReadConsent::Granted,
+        budget(4, 64, 8),
+    );
+    let mut reader = FixtureReader {
+        mode: FixtureMode::MixedStatuses,
+        calls: 0,
+    };
+    let report = execute(&mut reader, request, &CancellationToken::new()).await;
+    assert_eq!(report.stop, Some(StopReason::SourceThrottled));
+    assert_eq!(
+        reader.calls, 1,
+        "a later batch must not dispatch after a throttled page"
+    );
 }
 
 #[tokio::test]
 async fn partial_source_status_is_unavailable_without_publishing_values() {
-    let (mut reader, request) = request(
-        ReadConsent::Granted,
-        FixtureMode::Partial,
-        budget(1, 8, 2),
-    );
+    let (mut reader, request) =
+        request(ReadConsent::Granted, FixtureMode::Partial, budget(1, 8, 2));
     let report = execute(&mut reader, request, &CancellationToken::new()).await;
     assert_eq!(report.stop, None);
-    assert_eq!(report.batches[0].completion, BatchCompletion::Unavailable(UnavailableReason::Partial));
+    assert_eq!(
+        report.batches[0].completion,
+        BatchCompletion::Unavailable(UnavailableReason::Partial)
+    );
     assert!(report.batches[0].queries.iter().all(|query| {
-        query.status == inventory_assessment::evidence::e03::QueryCompletion::Unavailable(
-            UnavailableReason::Partial,
-        )
+        query.status
+            == inventory_assessment::evidence::e03::QueryCompletion::Unavailable(
+                UnavailableReason::Partial,
+            )
     }));
     assert_eq!(report.batches[0].pages[0].queries[0].values.len(), 1);
 }
@@ -319,40 +361,50 @@ async fn mixed_page_failures_preserve_each_query_status_and_recover_cleanly() {
         ReadConsent::Granted,
         budget(1, 8, 2),
     );
-    let mut reader = FixtureReader { mode: FixtureMode::MixedStatuses, calls: 0 };
+    let mut reader = FixtureReader {
+        mode: FixtureMode::MixedStatuses,
+        calls: 0,
+    };
     let mixed = execute(&mut reader, mixed_request, &CancellationToken::new()).await;
     let [batch] = mixed.batches.as_slice() else {
         assert!(false, "expected one failed batch");
         return;
     };
-    assert_eq!(batch.completion, BatchCompletion::Unavailable(UnavailableReason::Partial));
+    assert_eq!(
+        batch.completion,
+        BatchCompletion::Unavailable(UnavailableReason::Partial)
+    );
     assert!(batch.queries.iter().map(|query| query.status).eq([
         QueryCompletion::Unavailable(UnavailableReason::Partial),
         QueryCompletion::Unavailable(UnavailableReason::Throttled),
         QueryCompletion::Unavailable(UnavailableReason::Denied),
     ]));
 
-    let (mut recovered_reader, recovered_request) = request(
-        ReadConsent::Granted,
-        FixtureMode::Complete,
-        budget(1, 8, 2),
-    );
-    let recovered = execute(&mut recovered_reader, recovered_request, &CancellationToken::new()).await;
+    let (mut recovered_reader, recovered_request) =
+        request(ReadConsent::Granted, FixtureMode::Complete, budget(1, 8, 2));
+    let recovered = execute(
+        &mut recovered_reader,
+        recovered_request,
+        &CancellationToken::new(),
+    )
+    .await;
     let [batch] = recovered.batches.as_slice() else {
         assert!(false, "expected one recovered batch");
         return;
     };
     assert_eq!(batch.completion, BatchCompletion::Complete);
-    assert!(batch.queries.iter().all(|query| query.status == QueryCompletion::Complete));
+    assert!(
+        batch
+            .queries
+            .iter()
+            .all(|query| query.status == QueryCompletion::Complete)
+    );
 }
 
 #[tokio::test]
 async fn a_fresh_invocation_recovers_after_adverse_completion() {
-    let (mut denied_reader, denied_request) = request(
-        ReadConsent::Granted,
-        FixtureMode::Deny,
-        budget(1, 8, 2),
-    );
+    let (mut denied_reader, denied_request) =
+        request(ReadConsent::Granted, FixtureMode::Deny, budget(1, 8, 2));
     let denied = execute(
         &mut denied_reader,
         denied_request,
@@ -361,11 +413,8 @@ async fn a_fresh_invocation_recovers_after_adverse_completion() {
     .await;
     assert_eq!(denied.stop, Some(StopReason::SourceDenied));
 
-    let (mut recovered_reader, recovered_request) = request(
-        ReadConsent::Granted,
-        FixtureMode::Complete,
-        budget(1, 8, 2),
-    );
+    let (mut recovered_reader, recovered_request) =
+        request(ReadConsent::Granted, FixtureMode::Complete, budget(1, 8, 2));
     let recovered = execute(
         &mut recovered_reader,
         recovered_request,
@@ -399,11 +448,8 @@ impl PageReader<&'static str> for NeverReader {
 
 #[tokio::test]
 async fn pre_cancelled_request_does_not_dispatch_chargeable_work() {
-    let (mut reader, request) = request(
-        ReadConsent::Granted,
-        FixtureMode::Complete,
-        budget(1, 8, 2),
-    );
+    let (mut reader, request) =
+        request(ReadConsent::Granted, FixtureMode::Complete, budget(1, 8, 2));
     let cancellation = CancellationToken::new();
     cancellation.cancel();
     let report = execute(&mut reader, request, &cancellation).await;
@@ -491,9 +537,7 @@ fn page_publication_requires_each_query_complete_on_each_page() {
 
 #[test]
 fn admitted_cost_and_page_metadata_are_bounded_at_exact_limits() {
-    use inventory_assessment::evidence::e03::decision::{
-        cost_admitted, page_response_valid,
-    };
+    use inventory_assessment::evidence::e03::decision::{cost_admitted, page_response_valid};
     assert!(cost_admitted(2, 3, 5));
     assert!(!cost_admitted(3, 3, 5));
     assert!(page_response_valid(10, 10, true, 4096, true));

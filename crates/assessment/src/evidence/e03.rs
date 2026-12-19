@@ -294,7 +294,7 @@ impl RunState {
 
     fn can_charge(&self, budget: ReadBudget, cost: u64) -> bool {
         self.calls < budget.max_calls
-            && self.response_bytes <= budget.max_response_bytes
+            && self.response_bytes < budget.max_response_bytes
             && cost_admitted(self.cost_spent_micros, cost, budget.cost_limit_micros)
     }
 
@@ -317,18 +317,17 @@ fn request_is_valid<Q>(request: &EnrichmentRequest<Q>) -> bool {
         && request
             .batches
             .iter()
-            .try_fold(0usize, |total, batch| {
-                total.checked_add(batch.needs.len())
-            })
+            .try_fold(0usize, |total, batch| total.checked_add(batch.needs.len()))
             .is_some_and(|total| total <= MAX_NEEDS)
         && request.batches.iter().all(|batch| {
             !batch.needs.is_empty()
                 && batch.needs.iter().all(|need| {
                     !need.rule_needs.is_empty()
                         && need.rule_needs.len() <= MAX_NEEDS
-                        && need.rule_needs.iter().all(|rule| {
-                            !rule.rule_id.is_empty() && rule.rule_id.len() <= 256
-                        })
+                        && need
+                            .rule_needs
+                            .iter()
+                            .all(|rule| !rule.rule_id.is_empty() && rule.rule_id.len() <= 256)
                 })
         })
 }
@@ -451,7 +450,9 @@ async fn execute_batch<Q: Clone, R: PageReader<Q>>(
             state.stop = Some(StopReason::BudgetExceeded);
             break;
         }
-        let remaining_bytes = budget.max_response_bytes.saturating_sub(state.response_bytes);
+        let remaining_bytes = budget
+            .max_response_bytes
+            .saturating_sub(state.response_bytes);
         let source_result = tokio::select! {
             biased;
             () = cancel.cancelled() => Err(StopReason::Cancelled),
@@ -484,9 +485,10 @@ async fn execute_batch<Q: Clone, R: PageReader<Q>>(
         if source_page.response_bytes > remaining_bytes
             || bytes_after.is_none_or(|total| total > budget.max_response_bytes)
             || !source_page.provenance.is_valid()
-            || source_page.next_token.as_ref().is_some_and(|token| {
-                token.is_empty() || token.len() > MAX_TOKEN_BYTES
-            })
+            || source_page
+                .next_token
+                .as_ref()
+                .is_some_and(|token| token.is_empty() || token.len() > MAX_TOKEN_BYTES)
         {
             state.stop = Some(StopReason::InvalidResponse);
             batch_failure = Some(UnavailableReason::InvalidResponse);
@@ -507,6 +509,7 @@ async fn execute_batch<Q: Clone, R: PageReader<Q>>(
             break;
         }
         let mut page_failure = None;
+        let mut page_stop = None;
         for entry in source_page.queries {
             if entry.query_index >= batch.needs.len()
                 || page_queries
@@ -519,6 +522,7 @@ async fn execute_batch<Q: Clone, R: PageReader<Q>>(
             }
             if let Some(reason) = page_status_reason(entry.status) {
                 page_failure = Some(reason);
+                page_stop = page_stop.or_else(|| stop_reason(reason));
             }
             page_queries.push(entry);
         }
@@ -541,9 +545,9 @@ async fn execute_batch<Q: Clone, R: PageReader<Q>>(
         }
         pages.push(page_report);
         for (index, query) in queries.iter_mut().enumerate() {
-            let entry = pages.last().and_then(|page| {
-                page.queries.iter().find(|entry| entry.query_index == index)
-            });
+            let entry = pages
+                .last()
+                .and_then(|page| page.queries.iter().find(|entry| entry.query_index == index));
             let complete = entry.is_some_and(|entry| entry.status == PageQueryStatus::Complete);
             if !complete {
                 query.status = QueryCompletion::Unavailable(
@@ -555,7 +559,7 @@ async fn execute_batch<Q: Clone, R: PageReader<Q>>(
         }
         if let Some(reason) = page_failure {
             batch_failure = Some(reason);
-            if let Some(stop) = stop_reason(reason) {
+            if let Some(stop) = page_stop.or_else(|| stop_reason(reason)) {
                 state.stop = Some(stop);
             }
             break;
@@ -579,7 +583,10 @@ async fn execute_batch<Q: Clone, R: PageReader<Q>>(
             }
             None => {
                 for query in &mut queries {
-                    if matches!(query.status, QueryCompletion::Unavailable(UnavailableReason::Unobserved)) {
+                    if matches!(
+                        query.status,
+                        QueryCompletion::Unavailable(UnavailableReason::Unobserved)
+                    ) {
                         query.status = QueryCompletion::Complete;
                     }
                 }
@@ -683,23 +690,25 @@ pub async fn execute<Q: Clone, R: PageReader<Q>>(
     };
     for batch in request.batches {
         if state.stop.is_some() {
-            reports.push(unavailable_batch(batch, match state.stop {
-                Some(StopReason::BudgetExceeded) => UnavailableReason::BudgetExceeded,
-                Some(StopReason::DeadlineExceeded) => UnavailableReason::DeadlineExceeded,
-                Some(StopReason::Cancelled) => UnavailableReason::Cancelled,
-                Some(StopReason::SourceDenied) => UnavailableReason::Denied,
-                Some(StopReason::SourceThrottled) => UnavailableReason::Throttled,
-                Some(StopReason::SourceUnsupported) => UnavailableReason::Unsupported,
-                Some(StopReason::InvalidResponse) => UnavailableReason::InvalidResponse,
-                Some(StopReason::Allocation) => UnavailableReason::Allocation,
-                Some(StopReason::SourceFailed) => UnavailableReason::Failed,
-                Some(StopReason::InvalidRequest) | None => UnavailableReason::Unobserved,
-            }));
+            reports.push(unavailable_batch(
+                batch,
+                match state.stop {
+                    Some(StopReason::BudgetExceeded) => UnavailableReason::BudgetExceeded,
+                    Some(StopReason::DeadlineExceeded) => UnavailableReason::DeadlineExceeded,
+                    Some(StopReason::Cancelled) => UnavailableReason::Cancelled,
+                    Some(StopReason::SourceDenied) => UnavailableReason::Denied,
+                    Some(StopReason::SourceThrottled) => UnavailableReason::Throttled,
+                    Some(StopReason::SourceUnsupported) => UnavailableReason::Unsupported,
+                    Some(StopReason::InvalidResponse) => UnavailableReason::InvalidResponse,
+                    Some(StopReason::Allocation) => UnavailableReason::Allocation,
+                    Some(StopReason::SourceFailed) => UnavailableReason::Failed,
+                    Some(StopReason::InvalidRequest) | None => UnavailableReason::Unobserved,
+                },
+            ));
             continue;
         }
-        reports.push(
-            execute_batch(reader, batch, request.budget, deadline, cancel, &mut state).await,
-        );
+        reports
+            .push(execute_batch(reader, batch, request.budget, deadline, cancel, &mut state).await);
     }
     EnrichmentReport {
         batches: reports,

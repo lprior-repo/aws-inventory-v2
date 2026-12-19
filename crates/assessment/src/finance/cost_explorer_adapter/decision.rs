@@ -6,7 +6,7 @@ extern crate flux_core;
 use vstd::prelude::*;
 
 pub const MAX_CE_PERIODS: usize = 12;
-pub const MAX_CE_GROUPS_PER_PERIOD: usize = 16;
+pub const MAX_CE_GROUPS_PER_PERIOD: usize = 4096;
 pub const MAX_CE_DIMENSIONS: usize = 5;
 pub const MAX_CE_METRICS_PER_GROUP: usize = 16;
 pub const MAX_CE_AMOUNT_BYTES: usize = 128;
@@ -46,10 +46,10 @@ pub const fn period_count_within_limit(count: usize) -> bool {
 }
 
 #[cfg_attr(inventory_verus, verus_verify)]
-#[cfg_attr(inventory_verus, verus_spec(result => ensures result == (count <= 16),))]
-#[cfg_attr(flux, flux::sig(fn(count: usize) -> bool[count <= 16]))]
+#[cfg_attr(inventory_verus, verus_spec(result => ensures result == (count <= 4096),))]
+#[cfg_attr(flux, flux::sig(fn(count: usize) -> bool[count <= 4096]))]
 pub const fn group_count_within_limit(count: usize) -> bool {
-    count <= 16
+    count <= MAX_CE_GROUPS_PER_PERIOD
 }
 
 #[cfg_attr(inventory_verus, verus_verify)]

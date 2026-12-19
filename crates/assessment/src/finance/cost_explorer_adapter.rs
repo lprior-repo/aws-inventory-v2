@@ -1,13 +1,12 @@
-use crate::prices::p01::{Currency, Money, PriceDate, PriceError, parse_decimal};
+use crate::prices::p01::{Currency, DecimalScaled, Money, PriceDate, PriceError};
 use thiserror::Error;
 
 mod decision;
 pub use decision::{
-    amount_bytes_within_limit, dimension_count_within_limit,
-    group_count_within_limit, metric_count_within_limit, period_count_within_limit,
-    CoverageStatus,
-    MAX_CE_AMOUNT_BYTES, MAX_CE_DIMENSIONS, MAX_CE_GROUPS_PER_PERIOD,
-    MAX_CE_METRICS_PER_GROUP, MAX_CE_PERIODS,
+    CoverageStatus, MAX_CE_AMOUNT_BYTES, MAX_CE_DIMENSIONS, MAX_CE_GROUPS_PER_PERIOD,
+    MAX_CE_METRICS_PER_GROUP, MAX_CE_PERIODS, amount_bytes_within_limit,
+    dimension_count_within_limit, group_count_within_limit, metric_count_within_limit,
+    period_count_within_limit,
 };
 pub const MAX_CE_SOURCE_ID_BYTES: usize = 256;
 pub const MAX_CE_DIMENSION_NAME_BYTES: usize = 64;
@@ -109,7 +108,11 @@ impl<'a> CeDimension<'a> {
             "TAG" | "COST_CATEGORY" => return Err(CeDimensionError::MissingKey),
             _ => DimensionKind::Other,
         };
-        Ok(Self { kind, name, key: None })
+        Ok(Self {
+            kind,
+            name,
+            key: None,
+        })
     }
 
     pub fn tag(key: &'a str) -> Result<Self, CeDimensionError> {
@@ -120,15 +123,15 @@ impl<'a> CeDimension<'a> {
         Self::custom(DimensionKind::CostCategory, "COST_CATEGORY", key)
     }
 
-    fn custom(
-        kind: DimensionKind,
-        name: &'a str,
-        key: &'a str,
-    ) -> Result<Self, CeDimensionError> {
+    fn custom(kind: DimensionKind, name: &'a str, key: &'a str) -> Result<Self, CeDimensionError> {
         if !valid_label(key, MAX_CE_GROUP_VALUE_BYTES) {
             return Err(CeDimensionError::InvalidKey);
         }
-        Ok(Self { kind, name, key: Some(key) })
+        Ok(Self {
+            kind,
+            name,
+            key: Some(key),
+        })
     }
 
     pub const fn kind(self) -> DimensionKind {
@@ -294,7 +297,6 @@ impl<'a> CostPoint<'a> {
     }
 }
 
-
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct CeCoverage {
     status: CoverageStatus,
@@ -348,7 +350,10 @@ pub enum CeError<'a> {
     #[error("Cost Explorer source identity is invalid")]
     InvalidSource,
     #[error("Cost Explorer group count exceeds the response output bound")]
-    TooManyTotalGroups { source_id: &'a str, period_index: usize },
+    TooManyTotalGroups {
+        source_id: &'a str,
+        period_index: usize,
+    },
     #[error("Cost Explorer response has too many periods")]
     TooManyPeriods { source_id: &'a str },
     #[error("Cost Explorer query has too many dimensions")]
@@ -368,15 +373,22 @@ pub enum CeError<'a> {
         field: PeriodField,
     },
     #[error("Cost Explorer period {period_index} contains too many groups")]
-    TooManyGroups { source_id: &'a str, period_index: usize },
-    #[error("Cost Explorer group {group_index} in period {period_index} has invalid keys ({field:?})")]
+    TooManyGroups {
+        source_id: &'a str,
+        period_index: usize,
+    },
+    #[error(
+        "Cost Explorer group {group_index} in period {period_index} has invalid keys ({field:?})"
+    )]
     InvalidGroup {
         source_id: &'a str,
         period_index: usize,
         group_index: usize,
         field: GroupField,
     },
-    #[error("Cost Explorer group {group_index} in period {period_index} duplicates an earlier group")]
+    #[error(
+        "Cost Explorer group {group_index} in period {period_index} duplicates an earlier group"
+    )]
     DuplicateGroup {
         source_id: &'a str,
         period_index: usize,
@@ -394,7 +406,9 @@ pub enum CeError<'a> {
         period_index: usize,
         group_index: usize,
     },
-    #[error("Cost Explorer group {group_index} in period {period_index} has an invalid metric name")]
+    #[error(
+        "Cost Explorer group {group_index} in period {period_index} has an invalid metric name"
+    )]
     InvalidMetricName {
         source_id: &'a str,
         period_index: usize,
@@ -418,13 +432,17 @@ pub enum CeError<'a> {
         period_index: usize,
         group_index: usize,
     },
-    #[error("Cost Explorer group {group_index} in period {period_index} has an invalid currency unit")]
+    #[error(
+        "Cost Explorer group {group_index} in period {period_index} has an invalid currency unit"
+    )]
     InvalidUnit {
         source_id: &'a str,
         period_index: usize,
         group_index: usize,
     },
-    #[error("Cost Explorer amount in period {period_index}, group {group_index} is invalid: {error}")]
+    #[error(
+        "Cost Explorer amount in period {period_index}, group {group_index} is invalid: {error}"
+    )]
     InvalidAmount {
         source_id: &'a str,
         period_index: usize,
@@ -458,8 +476,7 @@ pub fn adapt_ce_response<'a>(
     metric: CeMetric,
 ) -> Result<CeObservation<'a>, CeError<'a>> {
     validate_response(response, dimensions)?;
-    let (points, groups_observed, estimated_periods) =
-        adapt_points(response, dimensions, metric)?;
+    let (points, groups_observed, estimated_periods) = adapt_points(response, dimensions, metric)?;
     let status = decision::coverage_status(response.next_page_token.is_some(), points.is_empty());
     Ok(CeObservation {
         source_id: response.source_id,
@@ -473,7 +490,6 @@ pub fn adapt_ce_response<'a>(
     })
 }
 
-
 fn adapt_points<'a>(
     response: &CeResponse<'a>,
     dimensions: &'a [CeDimension<'a>],
@@ -482,7 +498,8 @@ fn adapt_points<'a>(
     let source_id = response.source_id;
     let group_count = bounded_group_count(response)?;
     let mut points = Vec::new();
-    points.try_reserve_exact(group_count)
+    points
+        .try_reserve_exact(group_count)
         .map_err(|_| CeError::AllocationFailure { source_id })?;
     let (estimated_periods, _) = append_results(response, dimensions, metric, &mut points)?;
     Ok((points, group_count, estimated_periods))
@@ -492,14 +509,22 @@ fn bounded_group_count<'a>(response: &CeResponse<'a>) -> Result<usize, CeError<'
     let mut count = 0_usize;
     for (period_index, period) in response.results_by_time.iter().enumerate() {
         if !group_count_within_limit(period.groups.len()) {
-            return Err(CeError::TooManyGroups { source_id: response.source_id, period_index });
+            return Err(CeError::TooManyGroups {
+                source_id: response.source_id,
+                period_index,
+            });
         }
-        count = count.checked_add(period.groups.len()).ok_or(CeError::TooManyTotalGroups {
-            source_id: response.source_id,
-            period_index,
-        })?;
+        count = count
+            .checked_add(period.groups.len())
+            .ok_or(CeError::TooManyTotalGroups {
+                source_id: response.source_id,
+                period_index,
+            })?;
         if count > MAX_CE_PERIODS * MAX_CE_GROUPS_PER_PERIOD {
-            return Err(CeError::TooManyTotalGroups { source_id: response.source_id, period_index });
+            return Err(CeError::TooManyTotalGroups {
+                source_id: response.source_id,
+                period_index,
+            });
         }
     }
     Ok(count)
@@ -516,14 +541,27 @@ fn append_results<'a>(
     for (period_index, result) in response.results_by_time.iter().enumerate() {
         let period = parse_period(response.source_id, period_index, result.period)?;
         if previous_end.is_some_and(|end| period.start < end) {
-            return Err(CeError::InvalidPeriod { source_id: response.source_id,
-                period_index, field: PeriodField::PreviousOrder });
+            return Err(CeError::InvalidPeriod {
+                source_id: response.source_id,
+                period_index,
+                field: PeriodField::PreviousOrder,
+            });
         }
         previous_end = Some(period.end);
-        estimated = estimated.checked_add(usize::from(result.estimated))
-            .ok_or(CeError::TooManyPeriods { source_id: response.source_id })?;
-        append_period_points(points, response.source_id, period_index, period,
-            result, dimensions, metric)?;
+        estimated = estimated.checked_add(usize::from(result.estimated)).ok_or(
+            CeError::TooManyPeriods {
+                source_id: response.source_id,
+            },
+        )?;
+        append_period_points(
+            points,
+            response.source_id,
+            period_index,
+            period,
+            result,
+            dimensions,
+            metric,
+        )?;
     }
     Ok((estimated, previous_end))
 }
@@ -538,20 +576,39 @@ fn append_period_points<'a>(
     metric: CeMetric,
 ) -> Result<(), CeError<'a>> {
     for (group_index, group) in result.groups.iter().enumerate() {
-        validate_group(source_id, period_index, group_index, group, dimensions.len())?;
-        if result.groups.get(..group_index).is_some_and(|earlier| {
-            earlier.iter().any(|candidate| candidate.keys == group.keys)
-        }) {
-            return Err(CeError::DuplicateGroup { source_id, period_index, group_index });
+        validate_group(
+            source_id,
+            period_index,
+            group_index,
+            group,
+            dimensions.len(),
+        )?;
+        if result
+            .groups
+            .get(..group_index)
+            .is_some_and(|earlier| earlier.iter().any(|candidate| candidate.keys == group.keys))
+        {
+            return Err(CeError::DuplicateGroup {
+                source_id,
+                period_index,
+                group_index,
+            });
         }
         let amount = parse_metric(source_id, period_index, group_index, group, metric)?;
         points.push(CostPoint {
             period,
-            key: CeGroupKey { dimensions, values: group.keys },
+            key: CeGroupKey {
+                dimensions,
+                values: group.keys,
+            },
             metric,
             amount,
             estimated: result.estimated,
-            provenance: CeProvenance { source_id, period_index, group_index },
+            provenance: CeProvenance {
+                source_id,
+                period_index,
+                group_index,
+            },
         });
     }
     Ok(())
@@ -573,17 +630,23 @@ fn validate_response<'a>(
     }
     for dimension in dimensions {
         if !valid_label(dimension.name, MAX_CE_DIMENSION_NAME_BYTES)
-            || dimension.key.is_some_and(|key| !valid_label(key, MAX_CE_GROUP_VALUE_BYTES))
+            || dimension
+                .key
+                .is_some_and(|key| !valid_label(key, MAX_CE_GROUP_VALUE_BYTES))
         {
             return Err(CeError::InvalidDimension { source_id });
         }
     }
     for (index, dimension) in dimensions.iter().enumerate() {
-        if index.checked_add(1).and_then(|next| dimensions.get(next..)).is_some_and(|remaining| {
-            remaining.iter().any(|other| {
-                dimension.name == other.name && dimension.key == other.key
+        if index
+            .checked_add(1)
+            .and_then(|next| dimensions.get(next..))
+            .is_some_and(|remaining| {
+                remaining
+                    .iter()
+                    .any(|other| dimension.name == other.name && dimension.key == other.key)
             })
-        }) {
+        {
             return Err(CeError::DuplicateDimension { source_id });
         }
     }
@@ -677,25 +740,55 @@ fn parse_metric<'a>(
     metric: CeMetric,
 ) -> Result<Money, CeError<'a>> {
     if !metric_count_within_limit(group.metrics.len()) {
-        return Err(CeError::TooManyMetrics { source_id, period_index, group_index });
+        return Err(CeError::TooManyMetrics {
+            source_id,
+            period_index,
+            group_index,
+        });
     }
     let mut selected = None;
     for (index, value) in group.metrics.iter().enumerate() {
-        if group.metrics.iter().skip(index).skip(1).any(|other| other.name == value.name) {
-            return Err(CeError::DuplicateAnyMetric { source_id, period_index, group_index });
+        if group
+            .metrics
+            .iter()
+            .skip(index)
+            .skip(1)
+            .any(|other| other.name == value.name)
+        {
+            return Err(CeError::DuplicateAnyMetric {
+                source_id,
+                period_index,
+                group_index,
+            });
         }
         if value.name.len() > MAX_CE_METRIC_NAME_BYTES {
-            return Err(CeError::InvalidMetricName { source_id, period_index, group_index });
+            return Err(CeError::InvalidMetricName {
+                source_id,
+                period_index,
+                group_index,
+            });
         }
         if !valid_label(value.name, MAX_CE_METRIC_NAME_BYTES) {
-            return Err(CeError::InvalidMetricName { source_id, period_index, group_index });
+            return Err(CeError::InvalidMetricName {
+                source_id,
+                period_index,
+                group_index,
+            });
         }
         if value.name == metric.name() {
             selected = Some(value);
         }
     }
-    let value = selected.ok_or(CeError::MissingMetric { source_id, period_index, group_index })?;
-    let amount_text = value.amount.ok_or(CeError::MissingAmount { source_id, period_index, group_index })?;
+    let value = selected.ok_or(CeError::MissingMetric {
+        source_id,
+        period_index,
+        group_index,
+    })?;
+    let amount_text = value.amount.ok_or(CeError::MissingAmount {
+        source_id,
+        period_index,
+        group_index,
+    })?;
     if !amount_bytes_within_limit(amount_text.len()) {
         return Err(CeError::InvalidAmount {
             source_id,
@@ -704,15 +797,23 @@ fn parse_metric<'a>(
             error: PriceError::DecimalTooLong,
         });
     }
-    let amount = parse_decimal(amount_text).map_err(|error| CeError::InvalidAmount {
+    let amount = parse_ce_decimal(amount_text).map_err(|error| CeError::InvalidAmount {
         source_id,
         period_index,
         group_index,
         error,
     })?;
-    let unit = value.unit.ok_or(CeError::MissingUnit { source_id, period_index, group_index })?;
+    let unit = value.unit.ok_or(CeError::MissingUnit {
+        source_id,
+        period_index,
+        group_index,
+    })?;
     if unit.len() > 3 {
-        return Err(CeError::InvalidUnit { source_id, period_index, group_index });
+        return Err(CeError::InvalidUnit {
+            source_id,
+            period_index,
+            group_index,
+        });
     }
     let currency = Currency::parse(unit).map_err(|_| CeError::InvalidUnit {
         source_id,
@@ -722,6 +823,116 @@ fn parse_metric<'a>(
     Ok(Money::new(amount.scaled_units(), currency))
 }
 
+fn parse_ce_decimal(value: &str) -> Result<DecimalScaled, PriceError> {
+    let bytes = value.as_bytes();
+    let exponent_index = bytes.iter().position(|byte| matches!(byte, b'e' | b'E'));
+    let mantissa_end = exponent_index.unwrap_or(bytes.len());
+    let mut digits = [0_u8; MAX_CE_AMOUNT_BYTES];
+    let mut digit_count = 0_usize;
+    let mut after_decimal = false;
+    let mut integer_digits = 0_usize;
+    let mut fractional_digits = 0_usize;
+    let mut index = 0_usize;
+    let negative = bytes.first() == Some(&b'-');
+    if negative || bytes.first() == Some(&b'+') {
+        index = 1;
+    }
+    while index < mantissa_end {
+        let byte = *bytes.get(index).ok_or(PriceError::InvalidDecimal)?;
+        if byte == b'.' && !after_decimal {
+            after_decimal = true;
+        } else if byte.is_ascii_digit() {
+            *digits
+                .get_mut(digit_count)
+                .ok_or(PriceError::InvalidDecimal)? = byte - b'0';
+            digit_count += 1;
+            if after_decimal {
+                fractional_digits += 1;
+            } else {
+                integer_digits += 1;
+            }
+        } else {
+            return Err(PriceError::InvalidDecimal);
+        }
+        index += 1;
+    }
+    if integer_digits == 0 || after_decimal && fractional_digits == 0 {
+        return Err(PriceError::InvalidDecimal);
+    }
+    let fraction_digits = i32::try_from(fractional_digits).map_err(|_| PriceError::Overflow)?;
+    let exponent = match exponent_index {
+        Some(position) => parse_ce_exponent(&bytes[position + 1..])?,
+        None => 0,
+    };
+    let mut first_nonzero = 0_usize;
+    while first_nonzero < digit_count && digits[first_nonzero] == 0 {
+        first_nonzero += 1;
+    }
+    if first_nonzero == digit_count {
+        return Ok(DecimalScaled::from_scaled(0));
+    }
+    let mut end = digit_count;
+    while end > first_nonzero && digits[end - 1] == 0 {
+        end -= 1;
+    }
+    let trailing_zeros = i32::try_from(digit_count - end).map_err(|_| PriceError::Overflow)?;
+    let shift = 10_i32
+        .checked_add(exponent)
+        .and_then(|value| value.checked_sub(fraction_digits))
+        .and_then(|value| value.checked_add(trailing_zeros))
+        .ok_or(if exponent < 0 {
+            PriceError::TooPrecise
+        } else {
+            PriceError::Overflow
+        })?;
+    if shift < 0 {
+        return Err(PriceError::TooPrecise);
+    }
+    let mut magnitude = 0_u128;
+    for digit in digits
+        .get(first_nonzero..end)
+        .ok_or(PriceError::InvalidDecimal)?
+    {
+        magnitude = magnitude
+            .checked_mul(10)
+            .and_then(|value| value.checked_add(u128::from(*digit)))
+            .ok_or(PriceError::Overflow)?;
+    }
+    for _ in 0..shift {
+        magnitude = magnitude.checked_mul(10).ok_or(PriceError::Overflow)?;
+    }
+    let scaled = if negative {
+        let minimum_magnitude = (i128::MAX as u128) + 1;
+        if magnitude == minimum_magnitude {
+            i128::MIN
+        } else {
+            -i128::try_from(magnitude).map_err(|_| PriceError::Overflow)?
+        }
+    } else {
+        i128::try_from(magnitude).map_err(|_| PriceError::Overflow)?
+    };
+    Ok(DecimalScaled::from_scaled(scaled))
+}
+
+fn parse_ce_exponent(bytes: &[u8]) -> Result<i32, PriceError> {
+    let first = bytes.first().ok_or(PriceError::InvalidDecimal)?;
+    let negative = *first == b'-';
+    let start = usize::from(negative || *first == b'+');
+    if start == bytes.len() {
+        return Err(PriceError::InvalidDecimal);
+    }
+    let mut value = 0_i32;
+    for byte in bytes.get(start..).ok_or(PriceError::InvalidDecimal)? {
+        if !byte.is_ascii_digit() {
+            return Err(PriceError::InvalidDecimal);
+        }
+        value = value
+            .saturating_mul(10)
+            .saturating_add(i32::from(*byte - b'0'))
+            .min(1024);
+    }
+    Ok(if negative { -value } else { value })
+}
 fn valid_label(value: &str, maximum: usize) -> bool {
     valid_length(value.len(), maximum) && value.chars().all(|character| !character.is_control())
 }

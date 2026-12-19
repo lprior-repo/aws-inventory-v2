@@ -120,7 +120,11 @@ fn rendered_fixture_is_deterministic_and_emits_unknown_evidence_for_browser_orac
     assert!(html.contains("Evidence: instance-id"));
     let verified = selected_fields_edge()?;
     let source = verified.from().resource_key()?;
-    let target = verified.edge().ok_or("fixture lost resolved edge")?.to().resource_key()?;
+    let target = verified
+        .edge()
+        .ok_or("fixture lost resolved edge")?
+        .to()
+        .resource_key()?;
     let verified_html = render(&[source, target], &[verified], RenderLimits::maximum())?;
     assert!(verified_html.contains("data-evidence=\"verified-resolved\""));
     assert!(verified_html.contains("selected fields[101] = i-field-value"));
@@ -138,11 +142,21 @@ fn hostile_resource_identity_is_escaped_in_attributes_and_text_without_active_ma
     let hostile_reference = unverified_edge("safe", hostile, "attached-to")?;
     let reference_html = render(&nodes, &[hostile_reference], RenderLimits::maximum())?;
     let escaped = html_escape(hostile);
-    assert!(html.contains(&format!("data-resource-id=\"{escaped}\"", escaped = escaped)));
-    assert!(html.contains(&format!("123456789012 / us-east-1 / {kind} / {escaped}", kind = KIND, escaped = escaped)));
+    assert!(html.contains(&format!(
+        "data-resource-id=\"{escaped}\"",
+        escaped = escaped
+    )));
+    assert!(html.contains(&format!(
+        "123456789012 / us-east-1 / {kind} / {escaped}",
+        kind = KIND,
+        escaped = escaped
+    )));
     assert!(!html.contains("<script>"));
     assert!(html.contains("&quot;&gt;&lt;script&gt;&amp;&#39;"));
-    assert!(reference_html.contains(&format!("data-reference-value=\"{escaped}\"", escaped = escaped)));
+    assert!(reference_html.contains(&format!(
+        "data-reference-value=\"{escaped}\"",
+        escaped = escaped
+    )));
     assert!(!reference_html.contains("<script>"));
     Ok(())
 }
@@ -152,7 +166,11 @@ fn resolved_edge_retains_reference_selector_and_links_only_canonical_in_view_end
 -> Result<(), Box<dyn Error>> {
     let outcome = selected_fields_edge()?;
     let source = outcome.from().resource_key()?;
-    let target = outcome.edge().ok_or("fixture lost resolved edge")?.to().resource_key()?;
+    let target = outcome
+        .edge()
+        .ok_or("fixture lost resolved edge")?
+        .to()
+        .resource_key()?;
     let html = render(&[source, target], &[outcome], RenderLimits::maximum())?;
     assert!(html.contains("data-evidence=\"verified-resolved\""));
     assert!(html.contains("reference scope: 123456789012 / us-east-1 / AWS::EC2::Instance"));
@@ -161,9 +179,37 @@ fn resolved_edge_retains_reference_selector_and_links_only_canonical_in_view_end
     assert_eq!(html.matches("href=\"#resource-").count(), 2);
     assert!(html.contains("data-direction=\"from-to\""));
     assert!(html.contains("data-reference-mode=\"selected fields\""));
+    assert!(html.contains("data-reference-components=\"0\""));
     assert!(html.contains("data-reference-path=\"101\""));
+    let composite = reference_support::reference()?.with_components(vec![
+        inventory_assessment::snapshot::s05::ReferenceTerm::new(
+            RelationTargetMode::SelectedFields,
+            &[101],
+            "i-field-value",
+        )?,
+        inventory_assessment::snapshot::s05::ReferenceTerm::new(
+            RelationTargetMode::CanonicalId,
+            &[],
+            "i-target",
+        )?,
+    ])?;
+    let source = reference_support::endpoint("i-source")?;
+    let target = reference_support::endpoint("i-target")?;
+    let composite_edge = ReferenceOutcome::resolved(
+        source,
+        "attached-to",
+        EdgeSource::ReviewedRule,
+        composite,
+        target,
+        &["composite-claim"],
+    )?;
+    let composite_nodes = [source.resource_key()?, target.resource_key()?];
+    let composite_html = render(&composite_nodes, &[composite_edge], RenderLimits::maximum())?;
+    assert!(composite_html.contains("data-reference-components=\"2\""));
     assert!(html.contains("data-reference-value=\"i-field-value\""));
-    assert!(html.contains("data-reference-candidate-kinds=\"AWS::EC2::Instance,AWS::EC2::Subnet\""));
+    assert!(
+        html.contains("data-reference-candidate-kinds=\"AWS::EC2::Instance,AWS::EC2::Subnet\"")
+    );
     assert!(!html.contains("Verified candidates:"));
     assert!(html.contains("data-reference-account=\"123456789012\""));
     assert!(html.contains("data-reference-region=\"us-east-1\""));
@@ -174,8 +220,7 @@ fn resolved_edge_retains_reference_selector_and_links_only_canonical_in_view_end
 }
 
 #[test]
-fn verified_ambiguous_route_is_explicit_and_never_links_candidates()
--> Result<(), Box<dyn Error>> {
+fn verified_ambiguous_route_is_explicit_and_never_links_candidates() -> Result<(), Box<dyn Error>> {
     let source = reference_support::endpoint("source")?;
     let first = reference_support::endpoint("a")?;
     let second = reference_support::endpoint("b")?;
@@ -185,9 +230,9 @@ fn verified_ambiguous_route_is_explicit_and_never_links_candidates()
         reference_support::observation_for_endpoint(second, &target)?,
         reference_support::observation("source", "not-a-candidate")?,
     ];
-    let entries = observations.each_ref().map(|observation| {
-        reference_support::endpoint_evidence(observation, &[])
-    });
+    let entries = observations
+        .each_ref()
+        .map(|observation| reference_support::endpoint_evidence(observation, &[]));
     let grants = [reference_support::wildcard_grant(
         source,
         "attached-to",
@@ -206,7 +251,11 @@ fn verified_ambiguous_route_is_explicit_and_never_links_candidates()
         &evidence,
         &["ambiguity-source"],
     )?;
-    let nodes = [first.resource_key()?, second.resource_key()?, source.resource_key()?];
+    let nodes = [
+        first.resource_key()?,
+        second.resource_key()?,
+        source.resource_key()?,
+    ];
     let html = render(&nodes, &[edge], RenderLimits::maximum())?;
     assert!(html.contains("data-evidence=\"verified-ambiguous\""));
     assert!(html.contains("data-direction=\"from-to\""));
@@ -217,8 +266,8 @@ fn verified_ambiguous_route_is_explicit_and_never_links_candidates()
 }
 
 #[test]
-fn unverified_ambiguous_claim_is_not_promoted_to_verified_candidates()
--> Result<(), Box<dyn Error>> {
+fn unverified_ambiguous_claim_is_not_promoted_to_verified_candidates() -> Result<(), Box<dyn Error>>
+{
     let source = reference_support::endpoint("source")?;
     let first = reference_support::endpoint("a")?;
     let second = reference_support::endpoint("b")?;
@@ -269,8 +318,7 @@ fn rendered_fixture_preserves_resolved_claim_without_pretending_it_is_verified()
 }
 
 #[test]
-fn reference_label_byte_limit_includes_visible_selector_mode_names()
--> Result<(), Box<dyn Error>> {
+fn reference_label_byte_limit_includes_visible_selector_mode_names() -> Result<(), Box<dyn Error>> {
     let source = Endpoint::new(ACCOUNT, REGION, KIND, "source")?;
     let mut nodes = Vec::new();
     nodes.try_reserve_exact(MAX_HTML_NODES)?;
@@ -309,13 +357,14 @@ fn reference_label_byte_limit_includes_visible_selector_mode_names()
         ..RenderLimits::maximum()
     };
     let output = render_html(&graph, limited);
-    assert!(matches!(output, Err(RenderError::LabelLimitExceeded { actual, limit }) if actual > limit));
+    assert!(
+        matches!(output, Err(RenderError::LabelLimitExceeded { actual, limit }) if actual > limit)
+    );
     Ok(())
 }
 
 #[test]
-fn incomplete_snapshot_is_rejected_instead_of_rendered_as_empty()
--> Result<(), Box<dyn Error>> {
+fn incomplete_snapshot_is_rejected_instead_of_rendered_as_empty() -> Result<(), Box<dyn Error>> {
     let partial = SnapshotEvidence {
         coverage: SnapshotCoverage::Partial,
         nodes: &[],
@@ -325,9 +374,11 @@ fn incomplete_snapshot_is_rejected_instead_of_rendered_as_empty()
     let graph = CanonicalGraph::from_snapshot(&partial)?;
     assert!(matches!(
         inventory_assessment::maps::scene::prepare_scene(&graph),
-        Err(inventory_assessment::maps::layout::LayoutError::CoverageUnavailable(
-            SnapshotCoverage::Partial
-        ))
+        Err(
+            inventory_assessment::maps::layout::LayoutError::CoverageUnavailable(
+                SnapshotCoverage::Partial
+            )
+        )
     ));
 
     let unobserved = SnapshotEvidence {
@@ -338,16 +389,18 @@ fn incomplete_snapshot_is_rejected_instead_of_rendered_as_empty()
     };
     assert!(matches!(
         CanonicalGraph::from_snapshot(&unobserved),
-        Err(inventory_assessment::maps::graph::GraphError::CoverageUnavailable(
-            SnapshotCoverage::Unobserved
-        ))
+        Err(
+            inventory_assessment::maps::graph::GraphError::CoverageUnavailable(
+                SnapshotCoverage::Unobserved
+            )
+        )
     ));
     Ok(())
 }
 
 #[test]
-fn empty_complete_scene_is_standalone_html_with_explicit_empty_state()
--> Result<(), Box<dyn Error>> {
+fn empty_complete_scene_is_standalone_html_with_explicit_empty_state() -> Result<(), Box<dyn Error>>
+{
     let html = render(&[], &[], RenderLimits::maximum())?;
     assert!(html.starts_with("<!doctype html>"));
     assert!(html.contains("This complete snapshot has no resources or relationships."));
@@ -398,7 +451,10 @@ fn failed_render_after_success_returns_no_document_and_next_success_recovers()
         max_label_bytes: usize::MAX,
         max_output_bytes: usize::MAX,
     };
-    assert_eq!(render_html(&complete, caller_requested_unbounded)?, accepted);
+    assert_eq!(
+        render_html(&complete, caller_requested_unbounded)?,
+        accepted
+    );
 
     let rejected = RenderLimits {
         max_edges: 0,
@@ -406,7 +462,10 @@ fn failed_render_after_success_returns_no_document_and_next_success_recovers()
     };
     assert_eq!(
         render_html(&complete, rejected),
-        Err(RenderError::EdgeLimitExceeded { actual: 1, limit: 0 })
+        Err(RenderError::EdgeLimitExceeded {
+            actual: 1,
+            limit: 0
+        })
     );
 
     let output_rejected = RenderLimits {
@@ -425,8 +484,7 @@ fn failed_render_after_success_returns_no_document_and_next_success_recovers()
 }
 
 #[test]
-fn exact_label_byte_limit_succeeds_and_one_byte_less_rejects()
--> Result<(), Box<dyn Error>> {
+fn exact_label_byte_limit_succeeds_and_one_byte_less_rejects() -> Result<(), Box<dyn Error>> {
     let nodes = exact_label_nodes()?;
     let complete = scene(&nodes, &[])?;
     assert!(render_html(&complete, RenderLimits::maximum()).is_ok());
@@ -465,10 +523,7 @@ fn exact_label_nodes() -> Result<Vec<ResourceKey>, Box<dyn Error>> {
     label_nodes(false, last_id_bytes)
 }
 
-fn label_nodes(
-    escaped: bool,
-    last_node_bytes: usize,
-) -> Result<Vec<ResourceKey>, Box<dyn Error>> {
+fn label_nodes(escaped: bool, last_node_bytes: usize) -> Result<Vec<ResourceKey>, Box<dyn Error>> {
     let mut nodes = Vec::new();
     nodes.try_reserve_exact(MAX_HTML_NODES)?;
     for index in 0..MAX_HTML_NODES {
@@ -504,8 +559,7 @@ fn maximum_label_cap_rejects_escaped_complete_labels_before_building_document()
 }
 
 #[test]
-fn node_and_edge_limits_accept_exact_request_and_reject_one_over()
--> Result<(), Box<dyn Error>> {
+fn node_and_edge_limits_accept_exact_request_and_reject_one_over() -> Result<(), Box<dyn Error>> {
     assert_eq!(MAX_HTML_NODES, MAX_LAYOUT_NODES);
     assert_eq!(MAX_HTML_NODES, 2_000);
     assert_eq!(MAX_HTML_EDGES, 4_000);
@@ -550,7 +604,10 @@ fn node_and_edge_limits_accept_exact_request_and_reject_one_over()
         )?);
     }
     let edge_html = render(&edge_nodes, &edges, RenderLimits::maximum())?;
-    assert_eq!(edge_html.matches("class=\"edge status-").count(), MAX_HTML_EDGES);
+    assert_eq!(
+        edge_html.matches("class=\"edge status-").count(),
+        MAX_HTML_EDGES
+    );
     let one_short = RenderLimits {
         max_edges: MAX_HTML_EDGES - 1,
         ..RenderLimits::maximum()

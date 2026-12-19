@@ -1,5 +1,5 @@
 use super::p01::{Currency, DecimalScaled, Money, PriceError, Unit, UsageQuantity};
-use super::p02::{PriceIndex, PriceInstant, SkuOffer, MAX_RATES};
+use super::p02::{MAX_RATES, PriceIndex, PriceInstant, SkuOffer};
 use super::p03::{TieredPrice, TieredPriceError, price_tiered_usage};
 use super::rate::{RateQuery, RateResolveError, ResolvedRate, resolve_rate};
 #[path = "p05/decision.rs"]
@@ -99,7 +99,11 @@ impl<'a> StorageInclusionEvidence<'a> {
                 DecimalScaled::from_scaled(30_000_000_000_000),
                 DecimalScaled::from_scaled(1_250_000_000_000),
             ),
-            _ => return Err(StoragePricingError::Unknown(StorageUnknownReason::MissingInclusions)),
+            _ => {
+                return Err(StoragePricingError::Unknown(
+                    StorageUnknownReason::MissingInclusions,
+                ));
+            }
         };
         Ok(Self {
             source: index,
@@ -235,7 +239,10 @@ pub fn price_storage<'a>(
         inputs.inclusions,
     )?;
     validate_component_currencies(&components, query.currency)?;
-    let total = components.capacity.total().checked_add(components.iops.total())
+    let total = components
+        .capacity
+        .total()
+        .checked_add(components.iops.total())
         .and_then(|amount| amount.checked_add(components.throughput.total()))
         .map_err(StoragePricingError::Arithmetic)?;
     Ok(StoragePrice {
@@ -257,28 +264,46 @@ fn storage_inputs<'a>(
     query: StorageQuery<'_>,
 ) -> Result<StorageInputs<'a>, StoragePricingError> {
     if !can_publish_storage_price(query.capacity.is_some(), true) {
-        return Err(StoragePricingError::Unknown(StorageUnknownReason::MissingCapacity));
+        return Err(StoragePricingError::Unknown(
+            StorageUnknownReason::MissingCapacity,
+        ));
     }
-    let capacity = query.capacity
-        .ok_or(StoragePricingError::Unknown(StorageUnknownReason::MissingCapacity))?;
+    let capacity = query.capacity.ok_or(StoragePricingError::Unknown(
+        StorageUnknownReason::MissingCapacity,
+    ))?;
     validate_index_scope(index, query)?;
     let capacity_offer = selected_offer(index, query.capacity_sku, query.capacity_dimensions)?;
     let iops_offer = selected_offer(index, query.iops_sku, query.iops_dimensions)?;
-    let throughput_offer = selected_offer(index, query.throughput_sku, query.throughput_dimensions)?;
+    let throughput_offer =
+        selected_offer(index, query.throughput_sku, query.throughput_dimensions)?;
     let evidence = query.inclusions.ok_or(StoragePricingError::Unknown(
         StorageUnknownReason::MissingInclusions,
     ))?;
     let inclusions = inclusion_values(index, capacity_offer, query, evidence)?;
     validate_capacity_profile(capacity_offer, query, inclusions.volume_api_name)?;
-    validate_component_profile(iops_offer, query, query.iops_usage_type,
-        IOPS_USAGE_PREFIX, inclusions.volume_api_name)?;
-    validate_component_profile(throughput_offer, query, query.throughput_usage_type,
-        THROUGHPUT_USAGE_PREFIX, inclusions.volume_api_name)?;
-    let provisioned_iops = query.provisioned_iops
-        .ok_or(StoragePricingError::Unknown(StorageUnknownReason::MissingProvisionedIops))?;
-    let provisioned_throughput = query.provisioned_throughput.ok_or(
-        StoragePricingError::Unknown(StorageUnknownReason::MissingProvisionedThroughput),
+    validate_component_profile(
+        iops_offer,
+        query,
+        query.iops_usage_type,
+        IOPS_USAGE_PREFIX,
+        inclusions.volume_api_name,
     )?;
+    validate_component_profile(
+        throughput_offer,
+        query,
+        query.throughput_usage_type,
+        THROUGHPUT_USAGE_PREFIX,
+        inclusions.volume_api_name,
+    )?;
+    let provisioned_iops = query.provisioned_iops.ok_or(StoragePricingError::Unknown(
+        StorageUnknownReason::MissingProvisionedIops,
+    ))?;
+    let provisioned_throughput =
+        query
+            .provisioned_throughput
+            .ok_or(StoragePricingError::Unknown(
+                StorageUnknownReason::MissingProvisionedThroughput,
+            ))?;
     let quantities_valid = capacity.unit() == Unit::GBMonth
         && provisioned_iops.unit() == Unit::MonthlyIOPS
         && provisioned_throughput.unit() == Unit::MonthlyThroughput;
@@ -304,7 +329,9 @@ fn validate_component_currencies(
         || components.iops.total().currency() != currency
         || components.throughput.total().currency() != currency
     {
-        return Err(StoragePricingError::Arithmetic(PriceError::CurrencyMismatch));
+        return Err(StoragePricingError::Arithmetic(
+            PriceError::CurrencyMismatch,
+        ));
     }
     Ok(())
 }
@@ -317,29 +344,48 @@ fn price_components<'a>(
     provisioned_throughput: UsageQuantity,
     inclusions: StorageInclusions<'_>,
 ) -> Result<StorageComponents<'a>, StoragePricingError> {
-    let (capacity_interval, capacity_price) = price_component(index, query, query.capacity_sku,
-        query.capacity_dimensions, query.capacity_dimension, capacity)?;
+    let (capacity_interval, capacity_price) = price_component(
+        index,
+        query,
+        query.capacity_sku,
+        query.capacity_dimensions,
+        query.capacity_dimension,
+        capacity,
+    )?;
     let excess_iops = decision::excess_units(
         provisioned_iops.amount().scaled_units(),
         inclusions.included_iops.scaled_units(),
-    ).ok_or(StoragePricingError::InvalidEvidence)?;
+    )
+    .ok_or(StoragePricingError::InvalidEvidence)?;
     let excess_throughput = decision::excess_units(
         provisioned_throughput.amount().scaled_units(),
         inclusions.included_throughput.scaled_units(),
-    ).ok_or(StoragePricingError::InvalidEvidence)?;
-    let iops_quantity = UsageQuantity::new(
-        Unit::MonthlyIOPS,
-        DecimalScaled::from_scaled(excess_iops),
-    ).map_err(StoragePricingError::Arithmetic)?;
-    let (iops_interval, iops_price) = price_component(index, query, query.iops_sku,
-        query.iops_dimensions, query.iops_dimension, iops_quantity)?;
+    )
+    .ok_or(StoragePricingError::InvalidEvidence)?;
+    let iops_quantity =
+        UsageQuantity::new(Unit::MonthlyIOPS, DecimalScaled::from_scaled(excess_iops))
+            .map_err(StoragePricingError::Arithmetic)?;
+    let (iops_interval, iops_price) = price_component(
+        index,
+        query,
+        query.iops_sku,
+        query.iops_dimensions,
+        query.iops_dimension,
+        iops_quantity,
+    )?;
     let throughput_quantity = UsageQuantity::new(
         Unit::MonthlyThroughput,
         DecimalScaled::from_scaled(excess_throughput),
-    ).map_err(StoragePricingError::Arithmetic)?;
-    let (throughput_interval, throughput_price) = price_component(index, query,
-        query.throughput_sku, query.throughput_dimensions, query.throughput_dimension,
-        throughput_quantity)?;
+    )
+    .map_err(StoragePricingError::Arithmetic)?;
+    let (throughput_interval, throughput_price) = price_component(
+        index,
+        query,
+        query.throughput_sku,
+        query.throughput_dimensions,
+        query.throughput_dimension,
+        throughput_quantity,
+    )?;
     if capacity_interval != iops_interval || capacity_interval != throughput_interval {
         return Err(StoragePricingError::InconsistentIntervals);
     }
@@ -365,15 +411,18 @@ fn price_component<'a>(
         anchor.rate().effective_interval().starts_at(),
         anchor.rate().effective_interval().ends_at(),
     );
-    let price = price_dimension(anchor, dimension_code, quantity)?;
+    let price = price_dimension(anchor, quantity)?;
     Ok((interval, price))
 }
 
-fn validate_index_scope(index: &PriceIndex, query: StorageQuery<'_>)
-    -> Result<(), StoragePricingError>
-{
+fn validate_index_scope(
+    index: &PriceIndex,
+    query: StorageQuery<'_>,
+) -> Result<(), StoragePricingError> {
     if index.partition() != query.partition || index.region() != query.region {
-        return Err(StoragePricingError::Selection(RateResolveError::RegionMismatch));
+        return Err(StoragePricingError::Selection(
+            RateResolveError::RegionMismatch,
+        ));
     }
     Ok(())
 }
@@ -383,16 +432,23 @@ fn selected_offer<'a>(
     sku: &str,
     dimensions: &[(&str, &str)],
 ) -> Result<&'a SkuOffer, StoragePricingError> {
-    index.sku(sku, dimensions).ok_or(StoragePricingError::InvalidEvidence)
+    index
+        .sku(sku, dimensions)
+        .ok_or(StoragePricingError::InvalidEvidence)
 }
 
-fn indexed_offer<'a>(index: &'a PriceIndex, sku: &str)
-    -> Result<&'a SkuOffer, StoragePricingError>
-{
-    index.products().binary_search_by(|offer| offer.sku().cmp(sku))
+fn indexed_offer<'a>(
+    index: &'a PriceIndex,
+    sku: &str,
+) -> Result<&'a SkuOffer, StoragePricingError> {
+    index
+        .products()
+        .binary_search_by(|offer| offer.sku().cmp(sku))
         .ok()
         .and_then(|position| index.products().get(position))
-        .ok_or(StoragePricingError::Unknown(StorageUnknownReason::MissingRate))
+        .ok_or(StoragePricingError::Unknown(
+            StorageUnknownReason::MissingRate,
+        ))
 }
 
 fn inclusion_values<'a>(
@@ -410,8 +466,9 @@ fn inclusion_values<'a>(
     {
         return Err(StoragePricingError::InvalidEvidence);
     }
-    let volume_api_name = attribute(capacity_offer, VOLUME_API_NAME_ATTRIBUTE)
-        .ok_or(StoragePricingError::Unknown(StorageUnknownReason::MissingInclusions))?;
+    let volume_api_name = attribute(capacity_offer, VOLUME_API_NAME_ATTRIBUTE).ok_or(
+        StoragePricingError::Unknown(StorageUnknownReason::MissingInclusions),
+    )?;
     Ok(StorageInclusions {
         volume_api_name,
         included_iops: evidence.included_iops,
@@ -428,7 +485,12 @@ fn validate_capacity_profile(
     if attribute(offer, VOLUME_API_NAME_ATTRIBUTE) != Some(volume_api_name) {
         return Err(StoragePricingError::InvalidEvidence);
     }
-    validate_usage_type(offer, query.capacity_usage_type, CAPACITY_USAGE_PREFIX, volume_api_name)
+    validate_usage_type(
+        offer,
+        query.capacity_usage_type,
+        CAPACITY_USAGE_PREFIX,
+        volume_api_name,
+    )
 }
 
 fn validate_component_profile(
@@ -464,11 +526,7 @@ fn validate_usage_type(
     expected_prefix: &str,
     volume_api_name: &str,
 ) -> Result<(), StoragePricingError> {
-    let valid_prefix = usage_type.starts_with(expected_prefix);
-    let Some((_, actual_volume)) = usage_type.rsplit_once('.') else {
-        return Err(StoragePricingError::InvalidEvidence);
-    };
-    if !valid_prefix || actual_volume != volume_api_name
+    if usage_type.strip_prefix(expected_prefix) != Some(volume_api_name)
         || attribute(offer, CUR_USAGE_TYPE_ATTRIBUTE) != Some(usage_type)
     {
         return Err(StoragePricingError::InvalidEvidence);
@@ -476,15 +534,17 @@ fn validate_usage_type(
     Ok(())
 }
 
-fn required_attribute<'a>(offer: &'a SkuOffer, key: &str)
-    -> Result<&'a str, StoragePricingError>
-{
-    attribute(offer, key)
-        .ok_or(StoragePricingError::Unknown(StorageUnknownReason::MissingInclusions))
+fn required_attribute<'a>(offer: &'a SkuOffer, key: &str) -> Result<&'a str, StoragePricingError> {
+    attribute(offer, key).ok_or(StoragePricingError::Unknown(
+        StorageUnknownReason::MissingInclusions,
+    ))
 }
 
 fn attribute<'a>(offer: &'a SkuOffer, key: &str) -> Option<&'a str> {
-    offer.dimensions().iter().find(|(field, _)| field == key)
+    offer
+        .dimensions()
+        .iter()
+        .find(|(field, _)| field == key)
         .map(|(_, value)| value.as_str())
 }
 
@@ -495,47 +555,72 @@ fn resolve_component<'a>(
     dimension_code: &str,
     dimensions: &[(&str, &str)],
 ) -> Result<ResolvedRate<'a>, StoragePricingError> {
-    resolve_rate(index, RateQuery {
-        region: query.region,
-        sku: offer.sku(),
-        dimensions,
-        term_type: query.term_type,
-        dimension_code,
-        currency: query.currency,
-        at: query.at,
-        tier: 0,
-    }).map_err(|error| match error {
-        RateResolveError::Unpriced =>
-            StoragePricingError::Unknown(StorageUnknownReason::UnpricedDimension),
+    resolve_rate(
+        index,
+        RateQuery {
+            region: query.region,
+            sku: offer.sku(),
+            dimensions,
+            term_type: query.term_type,
+            dimension_code,
+            currency: query.currency,
+            at: query.at,
+            tier: 0,
+        },
+    )
+    .map_err(|error| match error {
+        RateResolveError::Unpriced => {
+            StoragePricingError::Unknown(StorageUnknownReason::UnpricedDimension)
+        }
         other => StoragePricingError::Selection(other),
     })
 }
 
 fn price_dimension<'a>(
     anchor: ResolvedRate<'a>,
-    dimension_code: &str,
     quantity: UsageQuantity,
 ) -> Result<TieredPrice<'a>, StoragePricingError> {
     let first = anchor.rate();
+    let metadata = anchor.metadata();
     let mut rates = Vec::new();
-    let candidate_count = anchor.offer().rates().iter().filter(|rate| {
-        rate.dimension_code() == dimension_code
-            && rate.term_type() == first.term_type()
-            && rate.tier_identity() == first.tier_identity()
-            && rate.amount().currency() == first.amount().currency()
-            && rate.effective_interval() == first.effective_interval()
-    }).count();
+    let candidate_count = anchor
+        .offer()
+        .rates()
+        .iter()
+        .enumerate()
+        .filter(|(position, rate)| {
+            rate.term_type() == first.term_type()
+                && rate.tier_identity() == first.tier_identity()
+                && rate.amount().currency() == first.amount().currency()
+                && rate.effective_interval() == first.effective_interval()
+                && anchor
+                    .offer()
+                    .rate_metadata(*position)
+                    .is_some_and(|candidate| {
+                        candidate.term_attributes() == metadata.term_attributes()
+                            && candidate.applies_to() == metadata.applies_to()
+                    })
+        })
+        .count();
     if candidate_count > MAX_RATES {
         return Err(StoragePricingError::Pricing(TieredPriceError::TooManyTiers));
     }
-    rates.try_reserve_exact(candidate_count)
+    rates
+        .try_reserve_exact(candidate_count)
         .map_err(|_| StoragePricingError::AllocationFailed)?;
     for (position, rate) in anchor.offer().rates().iter().enumerate() {
-        if rate.dimension_code() != dimension_code
-            || rate.term_type() != first.term_type()
+        if rate.term_type() != first.term_type()
             || rate.tier_identity() != first.tier_identity()
             || rate.amount().currency() != first.amount().currency()
             || rate.effective_interval() != first.effective_interval()
+        {
+            continue;
+        }
+        let Some(candidate) = anchor.offer().rate_metadata(position) else {
+            return Err(StoragePricingError::Pricing(TieredPriceError::MixedOffers));
+        };
+        if candidate.term_attributes() != metadata.term_attributes()
+            || candidate.applies_to() != metadata.applies_to()
         {
             continue;
         }
@@ -550,9 +635,9 @@ fn price_dimension<'a>(
     }
     rates.sort_unstable_by_key(|(begin, _)| *begin);
     let mut resolved = Vec::new();
-    resolved.try_reserve_exact(rates.len())
+    resolved
+        .try_reserve_exact(rates.len())
         .map_err(|_| StoragePricingError::AllocationFailed)?;
     resolved.extend(rates.into_iter().map(|(_, rate)| rate));
     price_tiered_usage(&resolved, quantity).map_err(StoragePricingError::Pricing)
 }
-

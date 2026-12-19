@@ -25,7 +25,6 @@ pub enum DeltaError {
     Overflow,
 }
 
-
 #[cfg(inventory_verus)]
 use vstd::prelude::*;
 #[cfg_attr(inventory_verus, verus_verify)]
@@ -71,7 +70,10 @@ pub open spec fn decide_comparison_gate_spec(
     else if !precision_matches { 3 }
     else { 0 }
 ]))]
-#[cfg_attr(inventory_verus, verifier::when_used_as_spec(decide_comparison_gate_spec))]
+#[cfg_attr(
+    inventory_verus,
+    verifier::when_used_as_spec(decide_comparison_gate_spec)
+)]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures
     result == decide_comparison_gate_spec(
         currency_matches_scope, scope_matches, ce_currency_matches, precision_matches,
@@ -168,11 +170,7 @@ fn within_tolerance(delta: i128, negative_tolerance: i128, tolerance: i128) -> b
 #[cfg_attr(inventory_verus, verus_spec(result => ensures
     result == decide_delta_spec(cur, ce, tolerance),
 ))]
-pub fn decide_delta(
-    cur: i128,
-    ce: i128,
-    tolerance: i128,
-) -> Result<DeltaDecision, DeltaError> {
+pub fn decide_delta(cur: i128, ce: i128, tolerance: i128) -> Result<DeltaDecision, DeltaError> {
     if tolerance < 0 {
         return Err(DeltaError::NegativeTolerance);
     }
@@ -185,7 +183,10 @@ pub fn decide_delta(
         None => return Err(DeltaError::Overflow),
     };
     let within_tolerance = within_tolerance(delta, negative_tolerance, tolerance);
-    Ok(DeltaDecision { delta, within_tolerance })
+    Ok(DeltaDecision {
+        delta,
+        within_tolerance,
+    })
 }
 
 #[cfg(inventory_verus)]

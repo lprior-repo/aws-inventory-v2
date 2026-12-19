@@ -3,9 +3,9 @@ use super::TieredPriceError;
 
 pub mod numeric;
 
+pub(super) use numeric::checked_total;
 pub(super) use numeric::tier_bounds_valid;
 pub(super) use numeric::tier_quantity;
-pub(super) use numeric::checked_total;
 
 #[cfg_attr(flux, flux::opts(check_overflow = "strict"))]
 #[cfg_attr(flux, flux::sig(fn(rate_units: i128, quantity_units: i128) -> Result<(i128, i128), TieredPriceError>))]

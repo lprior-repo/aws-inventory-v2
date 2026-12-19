@@ -1,7 +1,7 @@
 use super::cur2_adapter::Cur2Line;
 use crate::prices::p01::{PriceError, Unit, UsageQuantity};
 use crate::prices::p02::{PriceIndex, PriceInstant};
-use crate::prices::p05::{StoragePricingError, StoragePrice, StorageQuery, price_storage};
+use crate::prices::p05::{StoragePrice, StoragePricingError, StorageQuery, price_storage};
 use crate::prices::quote::{
     ItemPricingError, ItemRateQuery, PricedItemRate, PricedItemTiers, RateCandidate,
     price_item_quantity, price_item_tiered_quantity,
@@ -201,7 +201,10 @@ fn usage_timestamp(
         .ok_or(error)?;
     let prefix = bytes.get(..19).ok_or(error)?;
     let mut whole_second = [0; 20];
-    whole_second.get_mut(..19).ok_or(error)?.copy_from_slice(prefix);
+    whole_second
+        .get_mut(..19)
+        .ok_or(error)?
+        .copy_from_slice(prefix);
     *whole_second.get_mut(19).ok_or(error)? = b'Z';
     let whole_second = std::str::from_utf8(&whole_second).map_err(|_| error)?;
     Ok(UsageTimestamp {
@@ -245,8 +248,11 @@ fn usage_query_start(
     {
         return Err(Cur2UsageEstimateError::CandidateMismatch);
     }
-    if !exact_dimension(query.dimensions, "regionCode", observed.normalized().region())
-        || !exact_dimension(query.dimensions, "servicecode", query.service_code)
+    if !exact_dimension(
+        query.dimensions,
+        "regionCode",
+        observed.normalized().region(),
+    ) || !exact_dimension(query.dimensions, "servicecode", query.service_code)
     {
         return Err(Cur2UsageEstimateError::ServiceMismatch);
     }
@@ -362,7 +368,7 @@ pub fn estimate_cur2_storage<'line, 'data, 'index, 'mapping>(
         observed.usage_interval().end(),
         Cur2UsageEstimateError::InvalidUsageEnd,
     )?;
-    if end.instant <= start.instant {
+    if end.instant < start.instant || end.instant == start.instant && !end.has_fractional_second {
         return Err(Cur2UsageEstimateError::InvalidUsageEnd);
     }
     if query.at != start.instant {
@@ -397,10 +403,21 @@ pub fn estimate_cur2_usage<'line, 'data, 'index, 'query>(
     interval_is_priced_by_one_rate(
         observed,
         start.instant,
-        offer_estimate.selected().rate().effective_interval().starts_at(),
-        offer_estimate.selected().rate().effective_interval().ends_at(),
+        offer_estimate
+            .selected()
+            .rate()
+            .effective_interval()
+            .starts_at(),
+        offer_estimate
+            .selected()
+            .rate()
+            .effective_interval()
+            .ends_at(),
     )?;
-    Ok(Cur2UsageEstimate { observed, offer_estimate })
+    Ok(Cur2UsageEstimate {
+        observed,
+        offer_estimate,
+    })
 }
 
 pub fn estimate_cur2_usage_tiered<'line, 'data, 'index, 'query>(
@@ -415,8 +432,19 @@ pub fn estimate_cur2_usage_tiered<'line, 'data, 'index, 'query>(
     interval_is_priced_by_one_rate(
         observed,
         start.instant,
-        offer_estimate.selected().rate().effective_interval().starts_at(),
-        offer_estimate.selected().rate().effective_interval().ends_at(),
+        offer_estimate
+            .selected()
+            .rate()
+            .effective_interval()
+            .starts_at(),
+        offer_estimate
+            .selected()
+            .rate()
+            .effective_interval()
+            .ends_at(),
     )?;
-    Ok(Cur2TieredUsageEstimate { observed, offer_estimate })
+    Ok(Cur2TieredUsageEstimate {
+        observed,
+        offer_estimate,
+    })
 }
