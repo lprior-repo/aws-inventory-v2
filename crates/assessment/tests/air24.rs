@@ -1,4 +1,5 @@
 use std::error::Error;
+use std::io::Read;
 
 use inventory_assessment::evidence::fact::{
     AmountBasis, CoverageClass, Eligibility, Envelope, EvidenceContext, EvidenceReference, Finding,
@@ -9,8 +10,11 @@ use inventory_assessment::evidence::view::{
     ScopeDenominator, ScopeExplanation, ScopeOutcomeEvidence, SectionInput, SectionStatus,
     ViewBuilder,
 };
+use inventory_assessment::report::action_plan::ActionPlanReport;
+use inventory_assessment::report::branding::Branding;
 use inventory_assessment::report::compose::{ComposeError, compose_report};
 use inventory_assessment::report::filter::{ReportFilter, ResourceMetadata};
+use inventory_assessment::report::pdf::{PdfLimits, render_and_publish_pdf};
 use inventory_assessment::report::redaction::RedactionPolicy;
 use inventory_assessment::report::template::Template;
 use inventory_core::inventory::{
@@ -502,6 +506,100 @@ fn foreign_and_filtered_references_do_not_resolve_to_private_rows() -> Result<()
         ),
         Err(ComposeError::DuplicateSection)
     ));
+    Ok(())
+}
+
+#[test]
+fn pdf_consumer_replaces_populated_output_with_empty_filtered_report() -> Result<(), Box<dyn Error>> {
+    let resource = resource()?;
+    let prior_resource = ResourceKey {
+        region: Region::parse("us-west-2")?,
+        id: ResourceId::parse("private-other")?,
+        ..resource.clone()
+    };
+    let current = finding(EVIDENCE, b"private-bucket-name")?;
+    let prior = finding(EVIDENCE, b"private-other")?;
+    let filtered = finding(EVIDENCE, b"filtered-subject")?;
+    let filtered_resource = ResourceKey {
+        region: Region::parse("ap-south-1")?,
+        id: ResourceId::parse("filtered-subject")?,
+        ..resource.clone()
+    };
+    let view = findings_view(
+        &resource,
+        &prior_resource,
+        &current,
+        &prior,
+        &filtered,
+        &filtered_resource,
+    )?;
+    let metadata = [
+        ResourceMetadata::new(&resource, None, None),
+        ResourceMetadata::new(&filtered_resource, None, None),
+    ];
+    let template = Template::parse(&["inventory"])?;
+    let policy = policy(&resource.account, &resource.id);
+    let actions = ActionPlanReport::from_view(&view, &[])?;
+    let directory = tempfile::tempdir()?;
+    let valid = compose_report(
+        &view,
+        &template,
+        ReportFilter::new(None, Some("us-east-1"), None, None)?,
+        &metadata,
+        &policy,
+    )?;
+    let valid_published = render_and_publish_pdf(
+        directory.path(),
+        "assessment.pdf",
+        &view,
+        &valid,
+        &actions,
+        &Branding::default(),
+        PdfLimits::default(),
+    )?;
+    let mut valid_file = valid_published.open_file()?;
+    let mut valid_bytes = Vec::new();
+    valid_file.read_to_end(&mut valid_bytes)?;
+    let valid_text = pdf_extract::extract_text_from_mem(&valid_bytes)?;
+    assert!(valid_text.contains("Showing 1 of 1 findings"));
+    assert!(valid_text.contains("Coverage status: PARTIAL - incomplete or unknown coverage"));
+
+    let empty = compose_report(
+        &view,
+        &template,
+        ReportFilter::new(None, Some("eu-west-3"), None, None)?,
+        &metadata,
+        &policy,
+    )?;
+    let empty_section = empty
+        .sections()
+        .first()
+        .ok_or("empty filtered section missing")?;
+    assert!(empty_section.resources().is_empty());
+    assert!(empty_section.findings().is_empty());
+    assert!(empty_section.evidence_links().is_empty());
+    assert_eq!(empty_section.coverage().status(), SectionStatus::Partial);
+    assert!(!empty_section.coverage().coverage_complete());
+    let empty_published = render_and_publish_pdf(
+        directory.path(),
+        "assessment.pdf",
+        &view,
+        &empty,
+        &actions,
+        &Branding::default(),
+        PdfLimits::default(),
+    )?;
+    let mut empty_file = empty_published.open_file()?;
+    let mut empty_bytes = Vec::new();
+    empty_file.read_to_end(&mut empty_bytes)?;
+    let empty_text = pdf_extract::extract_text_from_mem(&empty_bytes)?;
+    assert!(empty_text.contains("Coverage status: PARTIAL - incomplete or unknown coverage"));
+    assert!(empty_text.contains("Filtered result: empty (zero rows)"));
+    assert!(empty_text.contains("Showing 0 of 0 findings"));
+    assert!(!empty_text.contains("Showing 1 of 1 findings"));
+    assert!(!empty_text.contains("private-bucket-name"));
+    assert!(!empty_text.contains("filtered-subject"));
+    assert!(!empty_text.contains("private-other"));
     Ok(())
 }
 
