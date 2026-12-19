@@ -1620,6 +1620,9 @@ cmdb-ui/Protocol.bug-no-accept-drain.expect-violation.cfg	12	Invariant NoStaleAp
 cmdb_map_history/ClearRejected.cfg	12	Invariant RejectionPreservesHistory is violated.
 cmdb_map_history/KeepOverflow.cfg	12	Invariant BoundedHistory is violated.
 cmdb_map_history/LoseBack.cfg	12	Invariant RejectionPreservesHistory is violated.
+cmdb_map_history/NeverAcceptedWithHiddenSuffix.cfg	12	Invariant NeverAcceptedWithHiddenSuffix is violated.
+cmdb_map_history/NeverBackUnavailableWithHistory.cfg	12	Invariant NeverBackUnavailableWithHistory is violated.
+cmdb_map_history/NeverRejectedWithHiddenSuffix.cfg	12	Invariant NeverRejectedWithHiddenSuffix is violated.
 cmdb_map_history/NeverBlankWithHistory.cfg	12	Invariant NeverBlankWithHistory is violated.
 cmdb_map_history/NeverEvicts.cfg	12	Invariant NeverEvicts is violated.
 cmdb_map_history/NeverRestoredWithHistory.cfg	12	Invariant NeverRestoredWithHistory is violated.
