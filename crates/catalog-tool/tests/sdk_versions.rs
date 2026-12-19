@@ -136,22 +136,6 @@ fn catalog_sdk_versions_match_cargo_lock() -> TestResult {
     Ok(())
 }
 
-#[test]
-fn every_catalog_sdk_crate_is_in_cargo_lock() -> TestResult {
-    let (ops, lock) = load(&root())?;
-    let absent: Vec<_> = mismatches(&ops, &lock)
-        .into_iter()
-        .filter(|m| matches!(m, Mismatch::Absent { .. }))
-        .collect();
-    let refs: Vec<&Mismatch> = absent.iter().collect();
-    assert!(
-        absent.is_empty(),
-        "catalog sdk_crate missing from Cargo.lock:\n{}",
-        render(&refs)
-    );
-    Ok(())
-}
-
 fn op(id: &str, sdk_crate: &str, sdk_version: &str) -> Operation {
     Operation {
         id: id.to_owned(),

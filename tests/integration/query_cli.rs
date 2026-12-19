@@ -227,6 +227,8 @@ fn unknown_or_malformed_ids_fail_nonzero_with_empty_stdout_before_any_connection
             let stderr = String::from_utf8_lossy(&output.stderr);
             let expected_diagnostic = if id == "Q9" || id == "Q4294967295" {
                 "unknown local query"
+            } else if id == "not-a-query" {
+                "unknown local query name"
             } else {
                 "invalid syntax"
             };

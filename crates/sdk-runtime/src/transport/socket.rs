@@ -106,6 +106,7 @@ impl Service<Uri> for LimitedTcpConnector {
                 None
             };
             let stream = Socket::adopt(connect_tcp(&mut inner, uri).await?.into_inner()).await?;
+            deadline::enter(deadline::Phase::Tls);
             telemetry.opened();
             let lifecycle = idle
                 .as_ref()

@@ -403,15 +403,16 @@ async fn mixed_page_failures_preserve_each_query_status_and_recover_cleanly() {
             assert!(false, "expected one failed source page");
             return;
         };
-        assert!(page
-            .queries
-            .iter()
-            .map(|query| (query.query_index, query.status))
-            .eq([
-                (0, PageQueryStatus::Partial),
-                (1, PageQueryStatus::Throttled),
-                (2, PageQueryStatus::Denied),
-            ]));
+        assert!(
+            page.queries
+                .iter()
+                .map(|query| (query.query_index, query.status))
+                .eq([
+                    (0, PageQueryStatus::Partial),
+                    (1, PageQueryStatus::Throttled),
+                    (2, PageQueryStatus::Denied),
+                ])
+        );
     }
 
     let (mut recovered_reader, recovered_request) =

@@ -39,7 +39,7 @@ fn given_database_secret_when_collector_is_configured_then_only_child_environmen
     let command = sweep_command(Path::new("collector"), Path::new("catalog"), database);
     let command = command.as_std();
     let arguments: Vec<_> = command.get_args().collect();
-    assert_eq!(arguments, ["sweep", "--catalog", "catalog"]);
+    assert_eq!(arguments, ["sweep", "--details", "--catalog", "catalog"]);
     assert_eq!(
         command
             .get_envs()

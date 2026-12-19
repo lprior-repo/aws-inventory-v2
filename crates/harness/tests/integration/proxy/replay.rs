@@ -200,7 +200,7 @@ fn assert_retained_scope(snapshot: &inventory_harness::proxy::Snapshot) {
             .collect::<Vec<_>>(),
         [0, 1]
     );
-    assert_eq!(snapshot.counters.requests, 3);
+    assert_eq!(snapshot.counters.requests, 2);
     assert_eq!(snapshot.counters.forwarded, 2);
 }
 

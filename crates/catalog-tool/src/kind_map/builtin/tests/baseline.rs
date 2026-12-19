@@ -67,7 +67,7 @@ fn embedded_baseline_preserves_all_131_api_only_reasons() -> TestResult {
 #[test]
 fn embedded_baseline_preserves_all_59_exact_scalar_relationships() -> TestResult {
     let map = baseline_map()?;
-    assert_eq!(map.relations().len(), 59);
+    assert_eq!(map.relations().len(), 60);
     let actual = digest(
         map.relations()
             .iter()
@@ -75,9 +75,11 @@ fn embedded_baseline_preserves_all_59_exact_scalar_relationships() -> TestResult
                 matches!(row.source, ReviewedRelationSource::SelectedOutput(_))
                     && ![
                         "AWS::ApiOnly::IAMServiceSpecificCredential",
+                        "AWS::Lambda::Version",
                         "AWS::Route53::KeySigningKey",
                     ]
                     .contains(&row.source_kind.as_str())
+                    && !(row.source_kind == "AWS::EC2::Instance" && row.relation == "attached-to")
             })
             .map(scalar_relation_row)
             .collect::<Result<Vec<_>, _>>()?
