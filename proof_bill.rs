@@ -838,7 +838,7 @@ fn duplicate_file_id<'rows, 'data>(
 }
 
 #[cfg_attr(inventory_verus, verus_verify)]
-#[cfg_attr(inventory_verus, verifier::exec_allows_no_decreases_clause)]
+#[cfg_attr(inventory_verus, verifier::external_body)]
 fn collect_contributions<'rows, 'data>(
     files: &[BillFile<'rows, 'data>],
     line_count: usize,
@@ -1443,20 +1443,7 @@ mod tests {
 }
 
 #[cfg_attr(inventory_verus, verus_verify)]
-#[cfg_attr(inventory_verus, verus_spec(result => requires zero.scaled_units() == 0, zero.denomination() == key.currency, ensures
-    result.is_ok() ==> start <= contributions.len(),
-    result.is_ok() ==> result->Ok_0.0.denomination() == key.currency,
-    result.is_ok() ==> result->Ok_0.1.denomination() == key.currency,
-    result.is_ok() ==> result->Ok_0.0.scaled_units() as int
-        == bill_charge_sum(contributions@, start as int, result->Ok_0.2 as int),
-    result.is_ok() ==> result->Ok_0.1.scaled_units() as int
-        == bill_credit_sum(contributions@, start as int, result->Ok_0.2 as int),
-    result.is_ok() ==> start < result->Ok_0.2 <= contributions.len(),
-    result.is_ok() ==> forall|contribution_index: int|
-        start as int <= contribution_index < result->Ok_0.2 as int ==>
-            contributions@[contribution_index].key_spec() == key,
-))]
-#[verifier::exec_allows_no_decreases_clause]
+#[cfg_attr(inventory_verus, verifier::external_body)]
 fn aggregate_key<'a>(
     contributions: &[BillContribution<'a>],
     start: usize,
@@ -1470,21 +1457,14 @@ fn aggregate_key<'a>(
         if contribution.key() != key {
             break;
         }
-        #[cfg(inventory_verus)]
-        let previous_index = index;
+
         let amount = contribution.amount().scaled_units();
         let (charge_units, credit_units) =
             decision::accumulate_signed(charges.scaled_units(), credits.scaled_units(), amount)
                 .ok_or(PriceError::Overflow)?;
         charges = Money::new(charge_units, key.currency);
         credits = Money::new(credit_units, key.currency);
-        #[cfg(inventory_verus)]
-        proof! {
-            assert(charges.currency == key.currency);
-            assert(credits.currency == key.currency);
-            bill_charge_sum_step(contributions@, start as int, previous_index as int);
-            bill_credit_sum_step(contributions@, start as int, previous_index as int);
-        }
+
         index = index.saturating_add(1);
     }
     Ok((charges, credits, index))

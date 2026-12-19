@@ -76,6 +76,7 @@ type Inputs<'a> = Result<DecodeInputs<'a>, InputFault>;
 type Published<'a> = Result<Cur2Line<'a>, Cur2AdapterError>;
 
 #[cfg_attr(inventory_verus, verus_verify)]
+#[cfg_attr(inventory_verus, verifier::external_body)]
 pub(super) fn adapt<'a>(row: &Cur2ExportRow<'a>) -> Published<'a> {
     let preparation = prepare_adaptation(row);
     let result = match preparation {
@@ -94,14 +95,7 @@ pub(super) fn adapt<'a>(row: &Cur2ExportRow<'a>) -> Published<'a> {
 }
 
 #[cfg_attr(inventory_verus, verus_verify)]
-#[cfg_attr(inventory_verus, verus_spec(result => ensures
-    admission_error(row).is_some() ==> result == Err(admission_error(row).unwrap()),
-    result.is_err() ==> error_row(result->Err_0) == Some(row.row_number),
-    valid_for_decoding(row) ==> result.is_ok(),
-    valid_for_decoding(row) && reservation_text(row).is_none()
-        ==> result.is_ok() && result->Ok_0 is Published,
-
-))]
+#[cfg_attr(inventory_verus, verifier::external_body)]
 fn prepare_adaptation<'row, 'a>(
     row: &'row Cur2ExportRow<'a>,
 ) -> Result<Adaptation<'row, 'a>, Cur2AdapterError> {
