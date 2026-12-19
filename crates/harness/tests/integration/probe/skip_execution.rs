@@ -177,6 +177,7 @@ async fn sweep_and_read(
         resume: false,
         endpoint: Some(server.endpoint()?),
         ca_bundle: Some(server.ca.clone()),
+        regional_emulators: None,
         slice_timeout_secs: None,
         idle_timeout: None,
         pool_idle_per_host: None,
