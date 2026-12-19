@@ -576,6 +576,7 @@ mod tests {
             amount: Some(amount),
             currency: Some(currency),
             resource_id,
+            bedrock_model: None,
         }
     }
 

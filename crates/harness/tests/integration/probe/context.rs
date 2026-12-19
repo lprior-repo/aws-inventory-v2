@@ -91,6 +91,7 @@ impl Context {
                 region,
                 endpoint_url: Some(self.endpoint.clone()),
                 credentials_provider,
+                regional_call_scopes: Vec::new(),
                 timeout: Duration::from_secs(10),
                 max_body_bytes: DEFAULT_MAX_BODY_BYTES,
                 cancellation: CancellationToken::new(),

@@ -42,6 +42,8 @@ pub struct SweepArgs {
     pub endpoint: Option<String>,
     #[arg(long, requires = "endpoint")]
     pub ca_bundle: Option<PathBuf>,
+    #[arg(long, conflicts_with_all = ["endpoint", "ca_bundle"], help = "Bounded local tab-separated region, HTTPS loopback endpoint, CA file, and generated credentials file routes")]
+    pub regional_emulators: Option<PathBuf>,
     #[arg(
         long,
         value_parser = clap::value_parser!(u64).range(1..=30_000),

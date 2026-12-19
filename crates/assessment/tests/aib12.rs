@@ -38,7 +38,7 @@ fn summary_charge_kind<'a>(
         amount: Some(amount),
         currency: Some("USD"),
         resource_id: None,
-    };
+    }
     adapt_cur2_row(&row).expect("valid source CUR2 reservation charge")
 }
 
@@ -81,7 +81,7 @@ fn commitment_for_interval(
         amount: Some(amount),
         currency: Some("USD"),
         resource_id: None,
-    };
+    }
     adapt_cur2_row(&row).expect("valid source CUR2 reservation charge")
 }
 

@@ -176,6 +176,60 @@ fn high_bytes_survive_snapshot_and_cursor_roundtrip() -> Result<(), Box<dyn Erro
 }
 
 #[test]
+fn minimum_valid_row_roundtrips_in_135_byte_frame() -> Result<(), Box<dyn Error>> {
+    let from = ResourceKey {
+        account: AccountId::parse("123456789012")?,
+        region: Region::parse("a-0")?,
+        kind: Kind::parse("a::b::c")?,
+        id: ResourceId::parse("x")?,
+    };
+    let edge = Edge {
+        from: from.clone(),
+        to: from,
+        relation: Relation::parse("x")?,
+        source: EdgeSource::Model,
+    };
+    let snapshot = 41;
+    let statuses = status(snapshot, ScopeOutcome::Complete);
+    let frame = EdgeFrame::from_stream(
+        snapshot,
+        statuses,
+        statuses,
+        [(Cursor::new(1, 1)?, edge)].into_iter().map(Ok::<_, IoError>),
+    )?;
+    let encoded = frame.encode_to_vec()?;
+    assert_eq!(encoded.len(), 135);
+    assert_eq!(EdgeFrame::decode(&encoded)?, frame);
+    Ok(())
+}
+
+#[test]
+fn hundred_byte_resource_id_roundtrips_then_truncation_is_rejected() -> Result<(), Box<dyn Error>> {
+    let resource_id = "r".repeat(100);
+    let edge = Edge {
+        from: key(&resource_id)?,
+        to: key("target")?,
+        relation: Relation::parse("depends-on")?,
+        source: EdgeSource::Model,
+    };
+    let snapshot = 41;
+    let statuses = status(snapshot, ScopeOutcome::Complete);
+    let frame = EdgeFrame::from_stream(
+        snapshot,
+        statuses,
+        statuses,
+        [(Cursor::new(13, 1)?, edge)].into_iter().map(Ok::<_, IoError>),
+    )?;
+    let encoded = frame.encode_to_vec()?;
+    let decoded = EdgeFrame::decode(&encoded)?;
+    assert_eq!(decoded, frame);
+    assert_eq!(decoded.edges().next().map(|edge| edge.from.id.as_str()), Some(resource_id.as_str()));
+    let truncated = encoded.get(..encoded.len().saturating_sub(1)).ok_or(FrameError::Malformed)?;
+    assert_eq!(EdgeFrame::decode(truncated), Err(FrameError::Malformed));
+    Ok(())
+}
+
+#[test]
 fn more_than_one_database_batch_roundtrips_without_losing_sources() -> Result<(), Box<dyn Error>> {
     let snapshot = 73;
     let statuses = status(snapshot, ScopeOutcome::Complete);
@@ -235,23 +289,26 @@ fn incomplete_reference_status_rejects_matching_snapshot() -> Result<(), Box<dyn
 fn descending_wire_cursor_sequence_is_rejected() -> Result<(), Box<dyn Error>> {
     let snapshot = 41;
     let statuses = status(snapshot, ScopeOutcome::Complete);
-    let first = (Cursor::new(10, 1)?, edge("a", "b", EdgeSource::Model)?);
-    let second = (Cursor::new(11, 1)?, edge("b", "c", EdgeSource::ReviewedRule)?);
-    let prefix = EdgeFrame::from_stream(
-        snapshot,
-        statuses,
-        statuses,
-        [Ok::<_, IoError>(first.clone())],
-    )?;
-    let second_source_offset = prefix.encode_to_vec()?.len();
     let frame = EdgeFrame::from_stream(
         snapshot,
         statuses,
         statuses,
-        [Ok::<_, IoError>(first), Ok(second)],
+        [
+            (Cursor::new(10, 1)?, edge("a", "b", EdgeSource::Model)?),
+            (Cursor::new(11, 1)?, edge("b", "c", EdgeSource::ReviewedRule)?),
+        ]
+        .into_iter()
+        .map(Ok::<_, IoError>),
     )?;
     let mut wire = frame.encode_to_vec()?;
     assert_eq!(EdgeFrame::decode(&wire)?, frame);
+    let first_row = frame.rows().first().ok_or("frame is empty")?;
+    let first_edge_length = super::edge_wire_len(&first_row.1)
+        .map_err(|_| FrameError::Invalid)?;
+    let second_source_offset = 35usize
+        .checked_add(16)
+        .and_then(|offset| offset.checked_add(first_edge_length))
+        .ok_or(FrameError::Limit)?;
     let source_end = second_source_offset.checked_add(8).ok_or(FrameError::Limit)?;
     wire.get_mut(second_source_offset..source_end)
         .ok_or(FrameError::Malformed)?

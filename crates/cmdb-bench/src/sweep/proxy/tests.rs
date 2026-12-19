@@ -20,6 +20,10 @@ type TestResult<T = ()> = Result<T, Box<dyn Error>>;
 const REQUEST: &[u8] = b"GET / HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n";
 const RESPONSE: &[u8] =
     b"HTTP/1.1 200 OK\r\nContent-Length: 11\r\nConnection: close\r\n\r\ncountedbody";
+const HOME_RESPONSE: &[u8] =
+    b"HTTP/1.1 200 OK\r\nContent-Length: 11\r\nConnection: close\r\n\r\nhomebody---";
+const WEST_RESPONSE: &[u8] =
+    b"HTTP/1.1 200 OK\r\nContent-Length: 11\r\nConnection: close\r\n\r\nwestbody---";
 struct Upstream {
     endpoint: String,
     ca: PathBuf,
@@ -29,13 +33,23 @@ struct Upstream {
 }
 impl Upstream {
     async fn start(work: &Path) -> TestResult<Self> {
+        Self::start_with_response(work, RESPONSE).await
+    }
+
+    async fn start_with_response(work: &Path, response: &'static [u8]) -> TestResult<Self> {
         tokio::fs::create_dir(work).await?;
         let acceptor = transport::certificate(work).await?;
         let listener = TcpListener::bind("127.0.0.1:0").await?;
         let endpoint = format!("https://{}", listener.local_addr()?);
         let count = Arc::new(AtomicU64::new(0));
         let cancel = CancellationToken::new();
-        let owner = tokio::spawn(upstream(listener, acceptor, count.clone(), cancel.clone()));
+        let owner = tokio::spawn(upstream(
+            listener,
+            acceptor,
+            response,
+            count.clone(),
+            cancel.clone(),
+        ));
         Ok(Self {
             endpoint,
             ca: work.join("proxy-ca.pem"),
@@ -61,6 +75,7 @@ impl Drop for Upstream {
 async fn upstream(
     listener: TcpListener,
     acceptor: tokio_rustls::TlsAcceptor,
+    response: &'static [u8],
     count: Arc<AtomicU64>,
     cancel: CancellationToken,
 ) -> Result<(), String> {
@@ -75,7 +90,7 @@ async fn upstream(
     });
     incoming
         .take(64)
-        .map_ok(|socket| respond(socket, acceptor.clone(), count.clone()))
+        .map_ok(|socket| respond(socket, acceptor.clone(), response, count.clone()))
         .try_buffer_unordered(8)
         .try_collect::<()>()
         .await
@@ -83,6 +98,7 @@ async fn upstream(
 async fn respond(
     socket: TcpStream,
     acceptor: tokio_rustls::TlsAcceptor,
+    response: &'static [u8],
     count: Arc<AtomicU64>,
 ) -> Result<(), String> {
     let mut socket = acceptor.accept(socket).await.map_err(text)?;
@@ -92,7 +108,7 @@ async fn respond(
         return Err("upstream request was changed".into());
     }
     count.fetch_add(1, Ordering::Relaxed);
-    socket.write_all(RESPONSE).await.map_err(text)?;
+    socket.write_all(response).await.map_err(text)?;
     socket.shutdown().await.map_err(text)
 }
 async fn within<T, E>(future: impl Future<Output = Result<T, E>>) -> TestResult<T>
@@ -103,6 +119,161 @@ where
         result = future => result.map_err(Into::into),
         () = stream::iter(0..1_000_000).for_each(|_| async { tokio::task::yield_now().await }) => Err("bounded I/O poll budget exhausted".into()),
     }
+}
+async fn validate_regional_route_file(
+    fronts: &[Front],
+    upstreams: &[RegionUpstream],
+    path: &Path,
+) -> Result<(), String> {
+    let contents = tokio::fs::read_to_string(path).await.map_err(text)?;
+    let mut lines = contents.lines();
+    if lines.next() != Some("home\tus-east-1") || fronts.len() != upstreams.len() {
+        return Err("regional route file header or route count differs".into());
+    }
+    for (upstream, front) in upstreams.iter().zip(fronts) {
+        let line = lines.next().ok_or("regional route row is missing")?;
+        let mut fields = line.split('\t');
+        let (Some(region), Some(endpoint), Some(ca), Some(credentials)) = (
+            fields.next(),
+            fields.next(),
+            fields.next(),
+            fields.next(),
+        ) else {
+            return Err("regional route row has the wrong field count".into());
+        };
+        if fields.next().is_some()
+            || region != upstream.region.as_str()
+            || endpoint != front.endpoint()
+            || ca != front.ca_bundle().to_string_lossy().as_ref()
+            || !Path::new(ca).is_file()
+            || !Path::new(credentials).is_file()
+            || tokio::fs::read(credentials).await.map_err(text)?
+                != tokio::fs::read(&upstream.credentials).await.map_err(text)?
+        {
+            return Err("regional route file does not bind its route assets".into());
+        }
+    }
+    if lines.next().is_some() {
+        return Err("regional route file contains extra routes".into());
+    }
+    Ok(())
+}
+
+async fn regional_collection_traffic(fronts: &[Front]) -> Result<Vec<series::Sample>, String> {
+    if fronts.len() != 2 {
+        return Err("regional collection must expose both routes".into());
+    }
+    let home_observer = fronts.first().ok_or("home observer missing")?.snapshot_handle();
+    let west_observer = fronts.get(1).ok_or("west observer missing")?.snapshot_handle();
+    let observers = vec![home_observer.clone(), west_observer.clone()];
+    let cancel = CancellationToken::new();
+    let traffic = async {
+        let home = fronts.first().ok_or("home route missing")?;
+        let west = fronts.get(1).ok_or("west route missing")?;
+        assert_eq!(within(exchange(home)).await.map_err(text)?, HOME_RESPONSE);
+        let throttled = within(exchange(west)).await.map_err(text)?;
+        if !String::from_utf8(throttled).map_err(text)?.contains("ThrottlingException") {
+            return Err("regional shared quota did not throttle the second request".into());
+        }
+        tokio::time::advance(Duration::from_secs(1)).await;
+        assert_eq!(within(exchange(west)).await.map_err(text)?, WEST_RESPONSE);
+        Ok::<_, String>(())
+    };
+    let collect = async {
+        let result = traffic.await;
+        cancel.cancel();
+        result
+    };
+    let (result, samples) = tokio::join!(collect, record_all(observers, cancel.clone()));
+    result?;
+    let samples = samples?;
+    let home_snapshot = home_observer.snapshot().map_err(text)?;
+    let west_snapshot = west_observer.snapshot().map_err(text)?;
+    if home_snapshot.counters.requests != 1
+        || west_snapshot.counters.requests != 2
+        || home_snapshot.counters.rate_limited != 0
+        || west_snapshot.counters.rate_limited != 1
+    {
+        return Err("regional front observer counters differ from interleaved traffic".into());
+    }
+    Ok(samples)
+}
+#[tokio::test(start_paused = true)]
+async fn regional_collection_builds_per_region_fronts_with_one_shared_quota() -> TestResult {
+    let directory = tempfile::tempdir()?;
+    let home = within(Upstream::start_with_response(
+        &directory.path().join("home-upstream"),
+        HOME_RESPONSE,
+    )).await?;
+    let west = within(Upstream::start_with_response(
+        &directory.path().join("west-upstream"),
+        WEST_RESPONSE,
+    )).await?;
+    let home_credentials = directory.path().join("home-credentials");
+    let west_credentials = directory.path().join("west-credentials");
+    let home_credential_text =
+        b"[default]\naws_access_key_id = home-emulator\naws_secret_access_key = home-secret\n";
+    let west_credential_text =
+        b"[default]\naws_access_key_id = west-emulator\naws_secret_access_key = west-secret\n";
+    let home_ca = home.ca.clone();
+    let west_ca = west.ca.clone();
+    tokio::fs::write(&home_credentials, home_credential_text).await?;
+    tokio::fs::write(&west_credentials, west_credential_text).await?;
+    let upstreams = [
+        RegionUpstream {
+            region: "us-east-1".into(),
+            endpoint: home.endpoint.clone(),
+            ca: home_ca.clone(),
+            credentials: home_credentials,
+        },
+        RegionUpstream {
+            region: "us-west-2".into(),
+            endpoint: west.endpoint.clone(),
+            ca: west_ca.clone(),
+            credentials: west_credentials,
+        },
+    ];
+    let work = directory.path().join("regional-proxy");
+    let upstreams_for_operation = upstreams.clone();
+    let result = within(collect_regional(
+        &upstreams,
+        "us-east-1",
+        ProxySpec { latency_ms: 0, rps: 1 },
+        &work,
+        async |fronts, route_file| {
+            validate_regional_route_file(fronts, &upstreams_for_operation, route_file).await?;
+            let samples = regional_collection_traffic(fronts).await?;
+            if samples.first() != Some(&(0, 0, 0))
+                || samples.last().map(|sample| (sample.1, sample.2)) != Some((3, 1))
+            {
+                return Err("regional proxy did not report its shared request window".into());
+            }
+            Ok(())
+        },
+    )).await;
+    let home_count = home.count.clone();
+    let west_count = west.count.clone();
+    let home_stopped = within(home.finish()).await;
+    let west_stopped = within(west.finish()).await;
+    result?;
+    home_stopped?;
+    west_stopped?;
+    assert_eq!(home_count.load(Ordering::Relaxed), 1);
+    assert_eq!(west_count.load(Ordering::Relaxed), 1);
+    let routes = tokio::fs::read_to_string(work.join("regional-emulators.tsv")).await?;
+    assert!(routes.contains("home\tus-east-1\n"));
+    for upstream in &upstreams {
+        let copied = work.join(&upstream.region).join("emulator-credentials");
+        let expected_credentials = if upstream.region == "us-east-1" {
+            home_credential_text.as_slice()
+        } else {
+            west_credential_text.as_slice()
+        };
+        assert_eq!(tokio::fs::read(copied).await?, expected_credentials);
+    }
+    assert!(home_ca.is_file());
+    assert!(west_ca.is_file());
+    Ok(())
 }
 async fn exchange(front: &Front) -> TestResult<Vec<u8>> {
     let pem = tokio::fs::read(front.ca_bundle()).await?;
@@ -171,6 +342,137 @@ async fn bad_tls_connection_does_not_stop_later_round_trip_or_shutdown() -> Test
     stopped?;
     Ok(())
 }
+#[tokio::test(start_paused = true)]
+async fn two_live_fronts_share_one_quota_after_one_front_drains() -> TestResult {
+    let directory = tempfile::tempdir()?;
+    let upstream = within(Upstream::start(&directory.path().join("upstream"))).await?;
+    let admission = inventory_harness::proxy::SharedAdmission::new();
+    let spec = ProxySpec { latency_ms: 0, rps: 2 };
+    let first = within(Front::start_shared(
+        &upstream.endpoint,
+        &upstream.ca,
+        spec,
+        &directory.path().join("first"),
+        admission.clone(),
+    ))
+    .await?;
+    let second = within(Front::start_shared(
+        &upstream.endpoint,
+        &upstream.ca,
+        spec,
+        &directory.path().join("second"),
+        admission,
+    ))
+    .await?;
+    let first_observer = first.snapshot_handle();
+    let second_observer = second.snapshot_handle();
+    let observers = vec![first_observer.clone(), second_observer.clone()];
+    let cancel = CancellationToken::new();
+    let traffic = async {
+        let (first_response, second_response) = tokio::join!(
+            within(exchange(&first)),
+            within(exchange(&second)),
+        );
+        assert_eq!(first_response?, RESPONSE);
+        assert_eq!(second_response?, RESPONSE);
+        let throttled = within(exchange(&second)).await?;
+        assert!(String::from_utf8(throttled)?.contains("ThrottlingException"));
+        assert_eq!(upstream.count.load(Ordering::Relaxed), 2);
+        let drained = within(first.shutdown()).await?;
+        assert_eq!(drained.connection_failures, 0);
+        let still_throttled = within(exchange(&second)).await?;
+        assert!(String::from_utf8(still_throttled)?.contains("ThrottlingException"));
+        tokio::time::advance(Duration::from_millis(500)).await;
+        assert_eq!(within(exchange(&second)).await?, RESPONSE);
+        assert_eq!(upstream.count.load(Ordering::Relaxed), 3);
+        let first_snapshot = first_observer.snapshot()?;
+        let second_snapshot = second_observer.snapshot()?;
+        assert_eq!(first_snapshot.counters.requests, 1);
+        assert_eq!(second_snapshot.counters.requests, 4);
+        assert_eq!(
+            first_snapshot.counters.rate_limited,
+            0,
+        );
+        assert_eq!(
+            second_snapshot.counters.rate_limited,
+            2,
+        );
+        Ok::<_, Box<dyn Error>>(())
+    };
+    let collect = async {
+        let result = traffic.await;
+        cancel.cancel();
+        result
+    };
+    let (result, samples) = tokio::join!(collect, record_all(observers, cancel.clone()));
+    let drained_second = within(second.shutdown()).await;
+    let stopped = within(upstream.finish()).await;
+    result?;
+    let samples = samples?;
+    drained_second?;
+    stopped?;
+    assert_eq!(samples.first(), Some(&(0, 0, 0)));
+    assert_eq!(samples.last().map(|sample| (sample.1, sample.2)), Some((5, 2)));
+    Ok(())
+}
+
+#[tokio::test(start_paused = true)]
+async fn interleaved_two_front_traffic_records_one_shared_quota_window() -> TestResult {
+    let directory = tempfile::tempdir()?;
+    let upstream = within(Upstream::start(&directory.path().join("upstream"))).await?;
+    let admission = inventory_harness::proxy::SharedAdmission::new();
+    let spec = ProxySpec { latency_ms: 0, rps: 4 };
+    let east = within(Front::start_shared(
+        &upstream.endpoint,
+        &upstream.ca,
+        spec,
+        &directory.path().join("east"),
+        admission.clone(),
+    )).await?;
+    let west = within(Front::start_shared(
+        &upstream.endpoint,
+        &upstream.ca,
+        spec,
+        &directory.path().join("west"),
+        admission,
+    )).await?;
+    let cancel = CancellationToken::new();
+    let traffic = async {
+        assert_eq!(within(exchange(&east)).await?, RESPONSE);
+        assert_eq!(within(exchange(&west)).await?, RESPONSE);
+        assert_eq!(within(exchange(&east)).await?, RESPONSE);
+        assert_eq!(within(exchange(&west)).await?, RESPONSE);
+        for front in [&east, &west] {
+            let body = within(exchange(front)).await?;
+            assert!(String::from_utf8(body)?.contains("ThrottlingException"));
+        }
+        tokio::time::advance(Duration::from_millis(250)).await;
+        assert_eq!(within(exchange(&west)).await?, RESPONSE);
+        assert_eq!(upstream.count.load(Ordering::Relaxed), 5);
+        Ok::<_, Box<dyn Error>>(())
+    };
+    let collect = async {
+        let result = traffic.await;
+        cancel.cancel();
+        result
+    };
+    let (result, samples) = tokio::join!(collect, record_all(
+        vec![east.snapshot_handle(), west.snapshot_handle()],
+        cancel.clone(),
+    ));
+    let drained_east = within(east.shutdown()).await;
+    let drained_west = within(west.shutdown()).await;
+    let stopped = within(upstream.finish()).await;
+    result?;
+    let samples = samples?;
+    drained_east?;
+    drained_west?;
+    stopped?;
+    assert_eq!(samples.first(), Some(&(0, 0, 0)));
+    assert_eq!(samples.last().map(|sample| (sample.1, sample.2)), Some((7, 2)));
+    Ok(())
+}
+
 #[tokio::test(start_paused = true)]
 async fn two_per_second_bucket_throttles_and_recording_observes_responses() -> TestResult {
     let directory = tempfile::tempdir()?;

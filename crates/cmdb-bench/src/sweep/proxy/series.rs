@@ -119,6 +119,7 @@ fn admitted(end: Sample, start: Sample) -> u64 {
         .saturating_sub(start.1)
         .saturating_sub(end.2.saturating_sub(start.2))
 }
+
 #[cfg(test)]
 mod tests {
     use super::*;
