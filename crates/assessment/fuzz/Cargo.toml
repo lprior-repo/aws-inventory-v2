@@ -11,14 +11,25 @@ cargo-fuzz = true
 resolver = "3"
 
 [dependencies]
+bytes = "1"
 inventory-assessment = { path = ".." }
 inventory-core = { path = "../../core" }
+inventory-fleet-core = { path = "../../fleet-core" }
 libfuzzer-sys = "0.4.13"
+tokio = { version = "1.48.0", features = ["rt", "time"] }
+tokio-util = "0.7.18"
 minicbor = { version = "2.3.1", features = ["std"] }
+parquet = { version = "=60.2.0", default-features = false }
 serde_json = { version = "1.0.154", features = ["preserve_order"] }
 sha2 = "0.11.1"
 time = "=0.3.55"
 
+[[bin]]
+name = "cost_explorer"
+path = "fuzz_targets/cost_explorer.rs"
+test = false
+doc = false
+bench = false
 [[bin]]
 name = "billing"
 path = "fuzz_targets/billing.rs"
@@ -27,8 +38,36 @@ doc = false
 bench = false
 
 [[bin]]
+name = "csv"
+path = "fuzz_targets/csv.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
 name = "calendar"
 path = "fuzz_targets/calendar.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "report"
+path = "fuzz_targets/report.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "savings"
+path = "fuzz_targets/savings.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "lifecycle"
+path = "fuzz_targets/lifecycle.rs"
 test = false
 doc = false
 bench = false
@@ -48,8 +87,22 @@ doc = false
 bench = false
 
 [[bin]]
+name = "e03"
+path = "fuzz_targets/e03.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
 name = "operations"
 path = "fuzz_targets/operations.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "offer"
+path = "fuzz_targets/offer.rs"
 test = false
 doc = false
 bench = false
@@ -71,6 +124,34 @@ bench = false
 [[bin]]
 name = "tags"
 path = "fuzz_targets/tags.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "azure_graph"
+path = "fuzz_targets/azure_graph.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "azure_page_core"
+path = "fuzz_targets/azure_page_core.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "gcp_asset_pages"
+path = "fuzz_targets/gcp_asset_pages.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "aie06"
+path = "fuzz_targets/aie06.rs"
 test = false
 doc = false
 bench = false

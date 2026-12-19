@@ -114,24 +114,7 @@ impl<'a, 'catalog, C: CredentialSource> PreparedSweep<'a, 'catalog, C> {
 
     pub fn with_listed_identities(mut self, selectors: &'a [String]) -> Result<Self, SweepError> {
         self.listed_identities = Some(selectors);
-        let selected = |operation: &str| {
-            selectors
-                .iter()
-                .any(|s| s.split_once(':') == Some(("lambda", operation)))
-        };
-        if !selected("ListVersionsByFunction")
-            && (selected("ListFunctions")
-                || self
-                    .catalog
-                    .lookup("lambda", "ListVersionsByFunction")
-                    .is_some())
-        {
-            self.bulk_lambda = self
-                .catalog
-                .lookup("lambda", "ListFunctions")
-                .map(lambda::version_field)
-                .transpose()?;
-        }
+        self.bulk_lambda = lambda::bulk_version_field(self.catalog, selectors)?;
         Ok(self)
     }
 
@@ -221,18 +204,14 @@ impl<'a, 'catalog, C: CredentialSource> PreparedSweep<'a, 'catalog, C> {
                         self.page_slots.is_none(),
                     );
                 }
-                if self.bulk_lambda.is_some()
-                    && !self.config.resume
-                    && self.config.endpoint.is_none()
-                    && self.page_slots.is_none()
-                    && self
-                        .catalog
-                        .lookup("lambda", "ListProvisionedConcurrencyConfigs")
-                        .is_some()
-                    && !selectors
-                        .iter()
-                        .any(|s| s == "lambda:ListProvisionedConcurrencyConfigs")
-                {
+                if lambda::uses_version_evidence(
+                    self.catalog,
+                    selectors,
+                    self.bulk_lambda.is_some(),
+                    self.config.resume,
+                    self.config.endpoint.is_some(),
+                    self.page_slots.is_some(),
+                ) {
                     context.lambda_versions = Some(lambda::Versions::default());
                 }
             }

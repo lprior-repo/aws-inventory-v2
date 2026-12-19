@@ -1,0 +1,141 @@
+#[cfg(inventory_verus)]
+use vstd::prelude::*;
+
+#[cfg_attr(inventory_verus, verus_verify)]
+#[cfg_attr(flux, flux::sig(fn(expected: u8{1 <= expected && expected <= 4}, actual: u8{actual <= 4}) -> bool[actual == 0 || actual == expected]))]
+#[cfg_attr(inventory_verus, verus_spec(accepted => ensures
+    accepted == (actual == 0 || actual == expected),
+))]
+pub(super) fn parameter_binding_matches(expected: u8, actual: u8) -> bool {
+    actual == 0 || actual == expected
+}
+
+#[cfg_attr(inventory_verus, verus_verify)]
+#[cfg_attr(flux, flux::refined_by(code: int))]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum StatementClass {
+    #[cfg_attr(flux, flux::variant(StatementClass[1]))]
+    ReadQuery,
+    #[cfg_attr(flux, flux::variant(StatementClass[2]))]
+    MutationOrOther,
+}
+
+#[cfg_attr(inventory_verus, verus_verify)]
+#[cfg_attr(flux, flux::sig(fn(class: StatementClass[@code]) -> Result<(), ()>))]
+#[cfg_attr(inventory_verus, verus_spec(result => ensures
+    result == if class == StatementClass::ReadQuery { Ok(()) } else { Err(()) },
+))]
+pub(super) fn authorize_statement(class: StatementClass) -> Result<(), ()> {
+    match class {
+        StatementClass::ReadQuery => Ok(()),
+        StatementClass::MutationOrOther => Err(()),
+    }
+}
+
+#[cfg_attr(inventory_verus, verus_verify)]
+#[cfg_attr(flux, flux::refined_by(code: int))]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum SourceFactorKind {
+    #[cfg_attr(flux, flux::variant(SourceFactorKind[1]))]
+    SnapshotTable,
+    #[cfg_attr(flux, flux::variant(SourceFactorKind[2]))]
+    ExternalFunction,
+    #[cfg_attr(flux, flux::variant(SourceFactorKind[3]))]
+    Other,
+}
+
+#[cfg_attr(inventory_verus, verus_verify)]
+#[cfg_attr(flux, flux::sig(fn(kind: SourceFactorKind[@code]) -> Result<(), ()>))]
+#[cfg_attr(inventory_verus, verus_spec(result => ensures
+    result == if kind == SourceFactorKind::SnapshotTable { Ok(()) } else { Err(()) },
+))]
+pub(super) fn authorize_source_factor(kind: SourceFactorKind) -> Result<(), ()> {
+    match kind {
+        SourceFactorKind::SnapshotTable => Ok(()),
+        SourceFactorKind::ExternalFunction | SourceFactorKind::Other => Err(()),
+    }
+}
+
+#[cfg_attr(inventory_verus, verus_verify)]
+#[cfg_attr(flux, flux::refined_by(code: int))]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum AggregateKind {
+    #[cfg_attr(flux, flux::variant(AggregateKind[1]))]
+    Count,
+    #[cfg_attr(flux, flux::variant(AggregateKind[2]))]
+    Sum,
+    #[cfg_attr(flux, flux::variant(AggregateKind[3]))]
+    Min,
+    #[cfg_attr(flux, flux::variant(AggregateKind[4]))]
+    Max,
+}
+
+#[cfg_attr(inventory_verus, verus_verify)]
+#[cfg_attr(flux, flux::sig(fn(name: &str) -> Option<AggregateKind>))]
+#[cfg_attr(inventory_verus, verus_spec(result => ensures
+    result == (if name@ == "count"@ { Some(AggregateKind::Count) }
+        else if name@ == "sum"@ { Some(AggregateKind::Sum) }
+        else if name@ == "min"@ { Some(AggregateKind::Min) }
+        else if name@ == "max"@ { Some(AggregateKind::Max) }
+        else { None }),
+))]
+pub(super) fn authorize_aggregate_function(name: &str) -> Option<AggregateKind> {
+    if name == "count" { Some(AggregateKind::Count) }
+    else if name == "sum" { Some(AggregateKind::Sum) }
+    else if name == "min" { Some(AggregateKind::Min) }
+    else if name == "max" { Some(AggregateKind::Max) }
+    else { None }
+}
+
+#[cfg_attr(inventory_verus, verus_verify)]
+#[cfg_attr(flux, flux::sig(fn(count: i64, present: bool) -> bool[!present || count < 9223372036854775807]))]
+#[cfg_attr(inventory_verus, verus_spec(result => ensures
+    result == (!present || count < i64::MAX),
+))]
+pub(super) fn aggregate_count_can_increment(count: i64, present: bool) -> bool {
+    !present || count < i64::MAX
+}
+
+#[cfg_attr(inventory_verus, verus_verify)]
+#[cfg_attr(flux, flux::sig(fn(next: usize, limit: usize) -> bool[next <= limit]))]
+#[cfg_attr(inventory_verus, verus_spec(result => ensures
+    result == (next as int <= limit as int),
+))]
+pub(super) fn work_within_limit(next: usize, limit: usize) -> bool {
+    next <= limit
+}
+
+#[cfg_attr(inventory_verus, verus_verify)]
+#[cfg_attr(inventory_verus, verus_spec(result => ensures
+    match result {
+        Ok(value) => value as int == count as int + if present { 1int } else { 0int },
+        Err(()) => present && count == i64::MAX,
+    },
+))]
+pub(super) fn aggregate_count_step(count: i64, present: bool) -> Result<i64, ()> {
+    if !aggregate_count_can_increment(count, present) { return Err(()); }
+    if present { count.checked_add(1).ok_or(()) } else { Ok(count) }
+}
+
+#[cfg_attr(inventory_verus, verus_verify)]
+#[cfg_attr(flux, flux::sig(fn(value: i128) -> bool[value >= -9223372036854775808 && value <= 9223372036854775807]))]
+#[cfg_attr(inventory_verus, verus_spec(result => ensures
+    result == (i64::MIN as int <= value as int && value as int <= i64::MAX as int),
+))]
+pub(super) fn value_fits_i64(value: i128) -> bool {
+    if value < -9_223_372_036_854_775_808i128 { return false; }
+    if value > 9_223_372_036_854_775_807i128 { return false; }
+    true
+}
+
+#[cfg_attr(inventory_verus, verus_verify)]
+#[cfg_attr(inventory_verus, verus_spec(result => ensures
+    result == if i64::MIN as int <= value as int <= i64::MAX as int {
+        Some(value as i64)
+    } else {
+        None
+    },
+))]
+pub(super) fn checked_i64_result(value: i128) -> Option<i64> {
+    if value_fits_i64(value) { i64::try_from(value).ok() } else { None }
+}

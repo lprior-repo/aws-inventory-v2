@@ -70,6 +70,8 @@ pub struct Estate {
     /// Stored records whose body or evidence could not be read, so the rule
     /// could not decide; never shown as deployed.
     pub unreadable: u64,
+    /// Scope-aware row-level classification and links to source evidence.
+    pub records: std::sync::Arc<Vec<inventory_assessment::evidence::estate::EstateRecord>>,
     /// True when the edge scan stopped at its budget before reading every edge.
     pub edges_truncated: bool,
 }
@@ -527,6 +529,23 @@ impl Data {
             return "Loading inventory…".to_owned();
         }
         if let Some(error) = self.inventory_error() {
+            if self.estate_loaded {
+                if self.estate.nodes.is_empty()
+                    && self.estate.excluded == 0
+                    && self.estate.unclassified == 0
+                    && self.estate.unreadable == 0
+                    && let Some(estate_error) = &self.estate_error
+                {
+                    return format!("Database error · {error} · {estate_error}");
+                }
+                return format!(
+                    "Database error · {error} · Last loaded snapshot: {} deployed · {} excluded · {} unknown · {} unreadable",
+                    grouped(u64::try_from(self.estate.nodes.len()).unwrap_or(u64::MAX)),
+                    grouped(self.estate.excluded),
+                    grouped(self.estate.unclassified),
+                    grouped(self.estate.unreadable),
+                );
+            }
             return format!("Database error · {error}");
         }
         if !self.more_pending
@@ -535,11 +554,24 @@ impl Data {
                 .as_ref()
                 .filter(|_| self.estate.nodes.is_empty())
         {
-            return error.clone();
+            if self.estate_loaded && (self.estate.unclassified > 0 || self.estate.unreadable > 0) {
+                let mut message = format!(
+                    "{error} · {} unknown · {} unreadable",
+                    grouped(self.estate.unclassified),
+                    grouped(self.estate.unreadable),
+                );
+                append_excluded(&mut message, self.estate.excluded);
+                return message;
+            }
+            let mut message = error.clone();
+            if self.estate_loaded {
+                append_excluded(&mut message, self.estate.excluded);
+            }
+            return message;
         }
         let unfiltered = self.filter == Filter::default();
         let mut line = if unfiltered && self.total_matching == 0 {
-            "No deployed resources".to_owned()
+            "No deployed resources verified in this snapshot".to_owned()
         } else if unfiltered {
             format!("{} deployed", grouped(self.total_matching))
         } else {
@@ -549,6 +581,16 @@ impl Data {
                 grouped(self.counts.resources)
             )
         };
+        if self.estate_loaded && self.estate.excluded > 0 {
+            line.push_str(&format!(" · {} excluded", grouped(self.estate.excluded)));
+        }
+        if self.estate_loaded && (self.estate.unclassified > 0 || self.estate.unreadable > 0) {
+            line.push_str(&format!(
+                " · {} unknown · {} unreadable",
+                grouped(self.estate.unclassified),
+                grouped(self.estate.unreadable),
+            ));
+        }
         let shown = u64::try_from(self.rows.len()).unwrap_or(u64::MAX);
         if shown < self.total_matching {
             line.push_str(&format!(" · {} shown", grouped(shown)));
@@ -573,6 +615,12 @@ impl Data {
 }
 
 /// `count` and `noun`, with an `s` unless there is exactly one.
+fn append_excluded(message: &mut String, excluded: u64) {
+    if excluded > 0 {
+        message.push_str(&format!(" · {} excluded", grouped(excluded)));
+    }
+}
+
 fn plural(count: u64, noun: &str) -> String {
     let many = format!("{noun}s");
     crate::naming::counted(count, noun, &many)

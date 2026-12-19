@@ -85,6 +85,7 @@ pub struct TagObservation {
     coverage: TagCoverage,
     tags: Vec<Tag>,
     source: TagSource,
+    observed_at_ms: Option<i64>,
 }
 
 impl TagObservation {
@@ -127,6 +128,7 @@ impl TagObservation {
             coverage,
             tags,
             source,
+            observed_at_ms: None,
         })
     }
 
@@ -144,5 +146,17 @@ impl TagObservation {
 
     pub fn tags(&self) -> &[Tag] {
         &self.tags
+    }
+
+    pub fn with_observed_at_ms(mut self, observed_at_ms: i64) -> Result<Self, InventoryError> {
+        if observed_at_ms < 0 {
+            return Err(InventoryError::Time);
+        }
+        self.observed_at_ms = Some(observed_at_ms);
+        Ok(self)
+    }
+
+    pub fn observed_at_ms(&self) -> Option<i64> {
+        self.observed_at_ms
     }
 }

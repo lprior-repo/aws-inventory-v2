@@ -450,12 +450,12 @@ fn scope_account<'a>(accounts: &[&'a str], scope: u32) -> Option<&'a str> {
     accounts.get(usize::try_from(scope).ok()?).copied()
 }
 
-pub(super) fn persisted_scope_account(bytes: &[u8]) -> Option<&str> {
+pub(crate) fn persisted_scope_identity(bytes: &[u8]) -> Option<(&str, &str)> {
     use inventory_core::inventory::{AccountId, OperationId, Region, ServiceId};
 
     let mut cursor = ScopeKeyCursor { bytes, offset: 0 };
     let account = cursor.text().filter(|value| AccountId::is_valid(value))?;
-    cursor.text().filter(|value| Region::is_valid(value))?;
+    let region = cursor.text().filter(|value| Region::is_valid(value))?;
     cursor.text().filter(|value| ServiceId::is_valid(value))?;
     cursor.text().filter(|value| OperationId::is_valid(value))?;
     let parent_valid = match cursor.byte() {
@@ -463,7 +463,11 @@ pub(super) fn persisted_scope_account(bytes: &[u8]) -> Option<&str> {
         Some(1) => cursor.parent_valid(account),
         _ => false,
     };
-    (parent_valid && (cursor.finished() || cursor.suffix_valid())).then_some(account)
+    (parent_valid && (cursor.finished() || cursor.suffix_valid())).then_some((account, region))
+}
+
+pub(crate) fn persisted_scope_account(bytes: &[u8]) -> Option<&str> {
+    persisted_scope_identity(bytes).map(|(account, _)| account)
 }
 
 struct ScopeKeyCursor<'a> {

@@ -97,38 +97,66 @@ fn terminal_member_segments<'a>(
 
 pub(super) fn optional_resolve(
     service: Service<'_>,
-    target: Target,
+    mut target: Target,
     path: &str,
 ) -> Result<Option<Target>, RuntimeCatalogCompileError> {
-    path.split('.').try_fold(Some(target), |target, segment| {
-        let Some(target) = target else {
+    let mut count = 0usize;
+    for segment in path.split('.') {
+        count = count
+            .checked_add(1)
+            .ok_or_else(|| RuntimeCatalogCompileError::Path {
+                path: path.to_owned(),
+            })?;
+        if count > 8 || segment.is_empty() {
+            return Err(RuntimeCatalogCompileError::Path {
+                path: path.to_owned(),
+            });
+        }
+        let Some(next) = optional_member(service, target, segment)? else {
             return Ok(None);
         };
-        match kind(service, target)? {
-            "string" | "enum" | "intEnum" | "boolean" | "byte" | "short" | "integer" | "long"
-            | "float" | "double" | "bigInteger" | "bigDecimal" | "timestamp" | "blob" => {
-                return Ok(None);
-            }
-            "structure" | "union" => {}
-            kind => {
-                return Err(RuntimeCatalogCompileError::Path {
-                    path: format!("optional_resolve kind {kind}"),
-                });
-            }
+        target = next;
+    }
+    Ok(Some(target))
+}
+
+fn optional_member(
+    service: Service<'_>,
+    mut target: Target,
+    segment: &str,
+) -> Result<Option<Target>, RuntimeCatalogCompileError> {
+    if kind(service, target)? == "list" {
+        let element = list_element(service, target)?;
+        if kind(service, element)? != "structure" {
+            return Err(RuntimeCatalogCompileError::Path {
+                path: "optional_resolve list element is not a structure".to_owned(),
+            });
         }
-        let shape = shape_for(service, target)?;
-        shape
-            .members()?
-            .try_fold(None, |found, candidate| {
-                let candidate = candidate?;
-                if candidate.name()? == segment {
-                    Ok(Some(candidate.target))
-                } else {
-                    Ok(found)
-                }
-            })
-            .map_err(RuntimeCatalogCompileError::Catalog)
-    })
+        target = element;
+    }
+    match kind(service, target)? {
+        "string" | "enum" | "intEnum" | "boolean" | "byte" | "short" | "integer" | "long"
+        | "float" | "double" | "bigInteger" | "bigDecimal" | "timestamp" | "blob" => {
+            return Ok(None);
+        }
+        "structure" | "union" => {}
+        kind => {
+            return Err(RuntimeCatalogCompileError::Path {
+                path: format!("optional_resolve kind {kind}"),
+            });
+        }
+    }
+    shape_for(service, target)?
+        .members()?
+        .try_fold(None, |found, candidate| {
+            let candidate = candidate?;
+            if candidate.name()? == segment {
+                Ok(Some(candidate.target))
+            } else {
+                Ok(found)
+            }
+        })
+        .map_err(RuntimeCatalogCompileError::Catalog)
 }
 
 pub(super) fn list_element(

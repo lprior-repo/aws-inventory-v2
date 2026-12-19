@@ -1,0 +1,250 @@
+#[path = "branding/decision.rs"]
+mod decision;
+
+#[cfg(inventory_verus)]
+use vstd::prelude::*;
+
+fn append_report_field(output: &mut String, label: &str, value: Option<&str>) {
+    if let Some(value) = value {
+        if !output.is_empty() {
+            output.push('\n');
+        }
+        output.push_str(label);
+        output.push_str(": ");
+        for character in value.chars() {
+            match character {
+                '\n' => output.push_str("\\n"),
+                '\r' => output.push_str("\\r"),
+                '\t' => output.push_str("\\t"),
+                character => output.push(character),
+            }
+        }
+    }
+}
+
+#[cfg_attr(inventory_verus, verus_verify)]
+#[cfg_attr(flux, flux::refined_by(name_present: bool, email_present: bool, phone_present: bool, website_present: bool))]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct ContactDetails<'a> {
+    #[cfg_attr(flux, flux::field(Option<&'a str>[name_present]))]
+    name: Option<&'a str>,
+    #[cfg_attr(flux, flux::field(Option<&'a str>[email_present]))]
+    email: Option<&'a str>,
+    #[cfg_attr(flux, flux::field(Option<&'a str>[phone_present]))]
+    phone: Option<&'a str>,
+    #[cfg_attr(flux, flux::field(Option<&'a str>[website_present]))]
+    website: Option<&'a str>,
+}
+
+impl<'a> ContactDetails<'a> {
+    pub fn new(
+        name: Option<&'a str>,
+        email: Option<&'a str>,
+        phone: Option<&'a str>,
+        website: Option<&'a str>,
+    ) -> Self {
+        Self {
+            name: decision::nonempty_text(name),
+            email: decision::nonempty_text(email),
+            phone: decision::nonempty_text(phone),
+            website: decision::nonempty_text(website),
+        }
+    }
+
+    #[cfg_attr(inventory_verus, verus_verify)]
+    #[cfg_attr(inventory_verus, verus_spec(value => ensures value == self.name,))]
+    #[cfg_attr(flux, flux::sig(fn(self: &ContactDetails<'a>[@details]) -> Option<&'a str>[details.name_present]))]
+    pub fn name(&self) -> Option<&'a str> {
+        self.name
+    }
+
+    #[cfg_attr(inventory_verus, verus_verify)]
+    #[cfg_attr(inventory_verus, verus_spec(value => ensures value == self.email,))]
+    #[cfg_attr(flux, flux::sig(fn(self: &ContactDetails<'a>[@details]) -> Option<&'a str>[details.email_present]))]
+    pub fn email(&self) -> Option<&'a str> {
+        self.email
+    }
+
+    #[cfg_attr(inventory_verus, verus_verify)]
+    #[cfg_attr(inventory_verus, verus_spec(value => ensures value == self.phone,))]
+    #[cfg_attr(flux, flux::sig(fn(self: &ContactDetails<'a>[@details]) -> Option<&'a str>[details.phone_present]))]
+    pub fn phone(&self) -> Option<&'a str> {
+        self.phone
+    }
+
+    #[cfg_attr(inventory_verus, verus_verify)]
+    #[cfg_attr(inventory_verus, verus_spec(value => ensures value == self.website,))]
+    #[cfg_attr(flux, flux::sig(fn(self: &ContactDetails<'a>[@details]) -> Option<&'a str>[details.website_present]))]
+    pub fn website(&self) -> Option<&'a str> {
+        self.website
+    }
+}
+
+#[cfg_attr(inventory_verus, verus_verify)]
+#[cfg_attr(flux, flux::refined_by(opted_in: bool, organization_present: bool, logo_present: bool, contact_present: bool))]
+#[cfg_attr(
+    flux,
+    flux::invariant(!organization_present || opted_in)
+)]
+#[cfg_attr(
+    flux,
+    flux::invariant(!logo_present || opted_in)
+)]
+#[cfg_attr(
+    flux,
+    flux::invariant(!contact_present || opted_in)
+)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Branding<'a> {
+    #[cfg_attr(flux, flux::field(bool[opted_in]))]
+    opted_in: bool,
+    #[cfg_attr(flux, flux::field(Option<&'a str>[organization_present]))]
+    organization: Option<&'a str>,
+    #[cfg_attr(flux, flux::field(Option<&'a str>[logo_present]))]
+    logo_reference: Option<&'a str>,
+    #[cfg_attr(flux, flux::field(Option<ContactDetails<'a>>[contact_present]))]
+    contact_details: Option<ContactDetails<'a>>,
+}
+
+impl<'a> Branding<'a> {
+    pub fn new(
+        opted_in: bool,
+        organization: Option<&'a str>,
+        logo_reference: Option<&'a str>,
+        contact_details: Option<ContactDetails<'a>>,
+    ) -> Self {
+        let contact_details = match contact_details {
+            Some(details)
+                if decision::contact_fields_visible(
+                    opted_in,
+                    details.name().is_some(),
+                    details.email().is_some(),
+                    details.phone().is_some(),
+                    details.website().is_some(),
+                ) =>
+            {
+                Some(details)
+            }
+            _ => None,
+        };
+        let organization = decision::nonempty_text(organization);
+        let logo_reference = decision::nonempty_text(logo_reference);
+        Self {
+            opted_in,
+            organization: if decision::field_visible(opted_in, organization.is_some()) {
+                organization
+            } else {
+                None
+            },
+            logo_reference: if decision::field_visible(opted_in, logo_reference.is_some()) {
+                logo_reference
+            } else {
+                None
+            },
+            contact_details: if decision::field_visible(opted_in, contact_details.is_some()) {
+                contact_details
+            } else {
+                None
+            },
+        }
+    }
+
+    #[cfg_attr(inventory_verus, verus_verify)]
+    #[cfg_attr(inventory_verus, verus_spec(value => ensures value == self.opted_in,))]
+    #[cfg_attr(flux, flux::sig(fn(self: &Branding<'a>[@branding]) -> bool[branding.opted_in]))]
+    pub fn is_opted_in(&self) -> bool {
+        self.opted_in
+    }
+
+    pub fn render_input(&self) -> BrandingRenderInput<'a> {
+        BrandingRenderInput {
+            organization: if decision::field_visible(self.opted_in, self.organization.is_some()) {
+                self.organization
+            } else {
+                None
+            },
+            logo_reference: if decision::field_visible(self.opted_in, self.logo_reference.is_some()) {
+                self.logo_reference
+            } else {
+                None
+            },
+            contact_block: match self.contact_details {
+                Some(details)
+                    if decision::contact_fields_visible(
+                        self.opted_in,
+                        details.name().is_some(),
+                        details.email().is_some(),
+                        details.phone().is_some(),
+                        details.website().is_some(),
+                    ) =>
+                {
+                    Some(details)
+                }
+                _ => None,
+            },
+        }
+    }
+
+    pub fn render_report(&self, title: &str, summary: &str) -> String {
+        self.render_input().report_text(title, summary)
+    }
+
+    pub fn organization(&self) -> Option<&'a str> {
+        self.render_input().organization()
+    }
+
+    pub fn logo_reference(&self) -> Option<&'a str> {
+        self.render_input().logo_reference()
+    }
+
+    pub fn contact_block(&self) -> Option<ContactDetails<'a>> {
+        self.render_input().contact_block()
+    }
+}
+
+#[cfg_attr(inventory_verus, verus_verify)]
+#[cfg_attr(flux, flux::refined_by(organization_present: bool, logo_present: bool, contact_present: bool))]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct BrandingRenderInput<'a> {
+    #[cfg_attr(flux, flux::field(Option<&'a str>[organization_present]))]
+    organization: Option<&'a str>,
+    #[cfg_attr(flux, flux::field(Option<&'a str>[logo_present]))]
+    logo_reference: Option<&'a str>,
+    #[cfg_attr(flux, flux::field(Option<ContactDetails<'a>>[contact_present]))]
+    contact_block: Option<ContactDetails<'a>>,
+}
+
+impl<'a> BrandingRenderInput<'a> {
+    pub fn report_text(&self, title: &str, summary: &str) -> String {
+        let mut output = String::new();
+        append_report_field(&mut output, "Report", Some(title));
+        append_report_field(&mut output, "Summary", Some(summary));
+        append_report_field(&mut output, "Organization", self.organization);
+        append_report_field(&mut output, "Logo reference", self.logo_reference);
+        if let Some(contact) = self.contact_block {
+            append_report_field(&mut output, "Contact name", contact.name());
+            append_report_field(&mut output, "Contact email", contact.email());
+            append_report_field(&mut output, "Contact phone", contact.phone());
+            append_report_field(&mut output, "Contact website", contact.website());
+        }
+        output
+    }
+
+    #[cfg_attr(inventory_verus, verus_verify)]
+    #[cfg_attr(inventory_verus, verus_spec(value => ensures value == self.organization,))]
+    pub fn organization(&self) -> Option<&'a str> {
+        self.organization
+    }
+
+    #[cfg_attr(inventory_verus, verus_verify)]
+    #[cfg_attr(inventory_verus, verus_spec(value => ensures value == self.logo_reference,))]
+    pub fn logo_reference(&self) -> Option<&'a str> {
+        self.logo_reference
+    }
+
+    #[cfg_attr(inventory_verus, verus_verify)]
+    #[cfg_attr(inventory_verus, verus_spec(value => ensures value == self.contact_block,))]
+    pub fn contact_block(&self) -> Option<ContactDetails<'a>> {
+        self.contact_block
+    }
+}

@@ -81,76 +81,128 @@ fn enumeration_work(
     sweep: &SweepId,
     regions: &[Region],
 ) -> Result<(Vec<WorkSpec>, std::collections::BTreeSet<String>), SweepError> {
-    let mut work = Vec::new();
-    let mut priorities = Vec::new();
-    let mut hosts = std::collections::BTreeSet::new();
     let standalone = context.page_slots.is_none_or(|slots| slots.standalone);
     let cooling = context.bootstrap.executor.cooling_buckets()?;
     let aws_endpoint = context.bootstrap.config.endpoint.is_none();
-    for plan in context
-        .bootstrap
+    let mut hosts = std::collections::BTreeSet::new();
+    let mut plan = plan_enumerations(
+        RootPlanningInput {
+            catalog: context.bootstrap.catalog,
+            account: &context.account,
+            home: context.bootstrap.home,
+            sweep,
+            regions,
+            consumers: &context.consumers,
+            standalone,
+            cooling: &cooling,
+        },
+        |plan, start, work| {
+            prepare_roots(
+                context,
+                plan,
+                start,
+                &mut work[..],
+                aws_endpoint,
+                &mut hosts,
+            )
+        },
+    )?;
+    let leads = prioritize_roots(
+        &mut plan.work,
+        plan.priorities,
+        context.page_slots.is_none(),
+    )?;
+    context.lead_roots.get_or_init(|| leads);
+    Ok((plan.work, hosts))
+}
+
+fn prepare_roots<C: CredentialSource, S: InventoryStore>(
+    context: &RuntimeContext<'_, '_, C, S>,
+    plan: &CallablePlan<'_>,
+    start: usize,
+    work: &mut [WorkSpec],
+    aws_endpoint: bool,
+    hosts: &mut std::collections::BTreeSet<String>,
+) -> Result<(), SweepError> {
+    if let Some(field) = context.bulk_lambda
+        && lambda::is_listing(plan)
+    {
+        work.iter_mut()
+            .skip(start)
+            .try_for_each(|root| lambda::bind_all(root, field))?;
+    }
+    for root in work.iter_mut().skip(start) {
+        if aws_endpoint {
+            mark_work_availability(root, plan)?;
+            add_endpoint_host(
+                hosts,
+                context.bootstrap.catalog,
+                context.bootstrap.resolved_endpoints,
+                context.bootstrap.home,
+                plan,
+                root,
+            );
+        }
+    }
+    Ok(())
+}
+pub(in crate::execution) struct RootPlanningInput<'plan, 'catalog, 'index> {
+    catalog: &'plan RuntimeCatalog<'catalog>,
+    account: &'plan AccountId,
+    home: &'plan RegionId,
+    sweep: &'plan SweepId,
+    regions: &'plan [Region],
+    consumers: &'plan page::consumer_index::ConsumerIndex<'index, 'catalog>,
+    standalone: bool,
+    cooling: &'plan std::collections::HashSet<String>,
+}
+
+pub(in crate::execution) struct RootPlan {
+    work: Vec<WorkSpec>,
+    priorities: Vec<PriorityCandidate>,
+}
+
+#[derive(Clone, Copy, Eq, Ord, PartialEq, PartialOrd)]
+struct PriorityCandidate {
+    cost: std::cmp::Reverse<u64>,
+    root_index: usize,
+}
+
+pub(in crate::execution) fn plan_enumerations<'catalog>(
+    input: RootPlanningInput<'_, 'catalog, '_>,
+    mut prepare: impl FnMut(&CallablePlan<'catalog>, usize, &mut [WorkSpec]) -> Result<(), SweepError>,
+) -> Result<RootPlan, SweepError> {
+    let mut planned = RootPlan {
+        work: Vec::new(),
+        priorities: Vec::new(),
+    };
+    for plan in input
         .catalog
         .plans()
         .iter()
         .filter(|plan| matches!(plan.purpose(), PlanPurpose::Enumeration))
     {
-        let start = work.len();
+        let start = planned.work.len();
         append_plan_work(
-            &context.account,
-            context.bootstrap.home,
-            sweep,
+            input.account,
+            input.home,
+            input.sweep,
             plan,
-            regions,
-            &mut work,
+            input.regions,
+            &mut planned.work,
         )?;
-        if let Some(field) = context.bulk_lambda
-            && lambda::is_listing(plan)
-        {
-            work.iter_mut()
-                .skip(start)
-                .try_for_each(|root| lambda::bind_all(root, field))?;
-        }
-        priorities.try_reserve(work.len().saturating_sub(start))?;
-        for (ordinal, root) in work.iter_mut().enumerate().skip(start) {
-            if aws_endpoint {
-                mark_work_availability(root, plan)?;
-                add_endpoint_host(
-                    &mut hosts,
-                    context.bootstrap.catalog,
-                    context.bootstrap.resolved_endpoints,
-                    context.bootstrap.home,
-                    plan,
-                    root,
-                );
-            }
-            if !root.is_region_unavailable() {
-                let cost =
-                    priority_root(plan, root.scope(), &context.consumers, standalone, &cooling);
-                if cost != 0 {
-                    priorities.push((std::cmp::Reverse(cost), ordinal));
-                }
-            }
-        }
+        prepare(plan, start, &mut planned.work)?;
+        append_priority_candidates(
+            plan,
+            start,
+            &planned.work,
+            input.consumers,
+            input.standalone,
+            input.cooling,
+            &mut planned.priorities,
+        )?;
     }
-    if priorities.len() > scheduler::MAX_CLAIM {
-        priorities.select_nth_unstable(scheduler::MAX_CLAIM);
-        priorities.truncate(scheduler::MAX_CLAIM);
-    }
-    let mut leads = std::collections::HashSet::new();
-    if context.page_slots.is_none() {
-        leads.try_reserve(priorities.len())?;
-    }
-    for (_, index) in priorities {
-        let root = work.get_mut(index).ok_or(SweepError::Operation(
-            "priority root index exceeds planned work",
-        ))?;
-        root.prioritize_cold_start();
-        if context.page_slots.is_none() {
-            leads.insert(root.scope().clone());
-        }
-    }
-    context.lead_roots.get_or_init(|| leads);
-    Ok((work, hosts))
+    Ok(planned)
 }
 
 fn mark_work_availability(work: &mut WorkSpec, plan: &CallablePlan<'_>) -> Result<(), SweepError> {
@@ -226,6 +278,56 @@ fn append_branch(
         work.push(WorkSpec::new(sweep.clone(), scope, None, bindings)?);
     }
     Ok(())
+}
+
+fn append_priority_candidates(
+    plan: &CallablePlan<'_>,
+    start: usize,
+    work: &[WorkSpec],
+    index: &page::consumer_index::ConsumerIndex<'_, '_>,
+    standalone: bool,
+    cooling: &std::collections::HashSet<String>,
+    priorities: &mut Vec<PriorityCandidate>,
+) -> Result<(), SweepError> {
+    priorities.try_reserve(work.len().saturating_sub(start))?;
+    for (ordinal, root) in work.iter().enumerate().skip(start) {
+        if root.is_region_unavailable() {
+            continue;
+        }
+        let cost = priority_root(plan, root.scope(), index, standalone, cooling);
+        if cost != 0 {
+            priorities.push(PriorityCandidate {
+                cost: std::cmp::Reverse(cost),
+                root_index: ordinal,
+            });
+        }
+    }
+    Ok(())
+}
+
+fn prioritize_roots(
+    work: &mut [WorkSpec],
+    mut priorities: Vec<PriorityCandidate>,
+    dispatch_leads: bool,
+) -> Result<std::collections::HashSet<ScopeKey>, SweepError> {
+    if priorities.len() > scheduler::MAX_CLAIM {
+        priorities.select_nth_unstable(scheduler::MAX_CLAIM);
+        priorities.truncate(scheduler::MAX_CLAIM);
+    }
+    let mut leads = std::collections::HashSet::new();
+    if dispatch_leads {
+        leads.try_reserve(priorities.len())?;
+    }
+    for candidate in priorities.drain(..) {
+        let root = work.get_mut(candidate.root_index).ok_or(SweepError::Operation(
+            "priority root index exceeds planned work",
+        ))?;
+        root.prioritize_cold_start();
+        if dispatch_leads {
+            leads.insert(root.scope().clone());
+        }
+    }
+    Ok(leads)
 }
 
 // Keep all roots eligible and leave retries under the executor. The existing
@@ -367,29 +469,29 @@ pub(in crate::execution) fn scope_key(
 mod retired;
 
 #[cfg(test)]
-mod tests {
+pub(in crate::execution) fn ec2_catalog() -> crate::execution::test_transport::TestResult<Vec<u8>> {
+    let operations = [
+        "DescribeVpcs",
+        "GetVpcResourcesBlockingEncryptionEnforcement",
+        "DescribeSecurityGroupRules",
+        "DescribeCoipPools",
+        "DescribeAccountAttributes",
+        "DescribeReservedInstances",
+    ];
+    crate::execution::test_catalog::compile("ec2", "2016-11-15", &operations, None, |_, _| Ok(()))
+}
+
+#[cfg(test)]
+#[path = "seeding/tests.rs"]
+mod seeding_tests;
+
+#[cfg(test)]
+pub(in crate::execution) mod tests {
     use super::*;
 
     use crate::execution::test_transport::{Resources, TestResult};
     use inventory_engine::inventory::SchemaRegistry;
 
-    fn cold_catalog() -> TestResult<Vec<u8>> {
-        let operations = [
-            "DescribeVpcs",
-            "GetVpcResourcesBlockingEncryptionEnforcement",
-            "DescribeSecurityGroupRules",
-            "DescribeCoipPools",
-            "DescribeAccountAttributes",
-        ];
-        let bytes = crate::execution::test_catalog::compile(
-            "ec2",
-            "2016-11-15",
-            &operations,
-            None,
-            |_, _| Ok(()),
-        )?;
-        Ok(bytes)
-    }
 
     #[test]
     fn planned_regions_preserve_order_and_scope_routing() -> TestResult {
@@ -418,7 +520,7 @@ mod tests {
 
     #[test]
     fn resolve_ahead_names_each_scheduled_endpoint_once() -> TestResult {
-        let bytes = cold_catalog()?;
+        let bytes = ec2_catalog()?;
         let catalog = RuntimeCatalog::from_bytes(&bytes)?;
         let account = AccountId::parse("111111111111")?;
         let home = RegionId::parse("us-east-1")?;
@@ -453,27 +555,98 @@ mod tests {
         Ok(())
     }
 
-    #[test]
-    fn cold_starts_include_dependency_producers_and_paged_tail() -> TestResult {
-        let bytes = cold_catalog()?;
+    #[cfg(feature = "memory-shadow")]
+    #[tokio::test]
+    async fn cold_starts_include_dependency_producers_and_paged_tail() -> TestResult {
+        let bytes = ec2_catalog()?;
         let catalog = RuntimeCatalog::from_bytes(&bytes)?;
         let index = page::consumer_index::ConsumerIndex::build(&catalog)?;
-        for (operation, early) in [
-            ("DescribeVpcs", true),
-            ("DescribeSecurityGroupRules", true),
-            ("DescribeCoipPools", true),
-            ("DescribeAccountAttributes", false),
+        let account = AccountId::parse("111111111111")?;
+        let region = Region::parse("us-east-1")?;
+        let sweep = SweepId::new("cold-root-order".to_owned())?;
+        let mut roots = Vec::new();
+        for operation in [
+            "DescribeVpcs",
+            "DescribeSecurityGroupRules",
+            "DescribeCoipPools",
+            "DescribeAccountAttributes",
         ] {
             let plan = catalog.lookup("ec2", operation).ok_or(operation)?;
             let dependents = downstream_count(plan, None, &index);
+            let expected = match operation {
+                "DescribeVpcs" | "DescribeSecurityGroupRules" | "DescribeCoipPools" => true,
+                "DescribeAccountAttributes" => false,
+                _ => return Err("unexpected cold fixture root".into()),
+            };
             assert_eq!(
                 crate::cold_start_cost(plan, dependents)
                     >= crate::cold_start::COLD_START_PRIORITY_THRESHOLD,
-                early,
+                expected,
                 "{operation}"
             );
+            let scope = scope_key(plan, &account, region.clone())?;
+            let promoted = priority_root(
+                plan,
+                &scope,
+                &index,
+                true,
+                &std::collections::HashSet::new(),
+            ) > 0;
+            assert_eq!(promoted, expected, "dispatch eligibility for {operation}");
+            let mut root = WorkSpec::new(sweep.clone(), scope, None, Vec::new())?;
+            if promoted {
+                root.prioritize_cold_start();
+            }
+            roots.push(root);
         }
+        let (store, scope_set) = memory_queue(roots, &catalog).await?;
+        let leases = store.claim_batch(&sweep, 1, 100, 4).await?;
+        let claimed = leases
+            .iter()
+            .map(|lease| lease.scope().operation().as_str())
+            .collect::<Vec<_>>();
+        let prioritized = claimed.iter().take(3).copied().collect::<std::collections::BTreeSet<_>>();
+        assert_eq!(
+            prioritized,
+            std::collections::BTreeSet::from([
+                "DescribeSecurityGroupRules",
+                "DescribeVpcs",
+                "DescribeCoipPools",
+            ]),
+            "all eligible chain producers must precede independent leaves"
+        );
+        assert_eq!(claimed.get(3).copied(), Some("DescribeAccountAttributes"));
+        assert_eq!(scope_set.len(), 4);
         Ok(())
+    }
+
+    #[cfg(feature = "memory-shadow")]
+    async fn memory_queue(
+        roots: Vec<WorkSpec>,
+        catalog: &RuntimeCatalog<'_>,
+    ) -> TestResult<(inventory_engine::inventory::MemorySweep, std::collections::BTreeSet<ScopeKey>)> {
+        use inventory_engine::inventory::{MemorySweep, MemorySweepLimits, StageLimits};
+        use std::num::NonZeroUsize;
+        use tokio_util::sync::CancellationToken;
+        let registry = SchemaRegistry::new(catalog.raw_bytes(), catalog.schemas().to_vec())?;
+        let account = AccountId::parse("111111111111")?;
+        let sweep = roots.first().ok_or("cold fixture roots absent")?.sweep().clone();
+        let limits = MemorySweepLimits {
+            queue_scopes: NonZeroUsize::new(16).ok_or("zero queue scope limit")?,
+            queue_tokens: NonZeroUsize::new(16).ok_or("zero queue token limit")?,
+            queue_bytes: NonZeroUsize::new(65_536).ok_or("zero queue byte limit")?,
+            stage: StageLimits {
+                items: NonZeroUsize::new(16).ok_or("zero stage item limit")?,
+                payload_bytes: NonZeroUsize::new(65_536).ok_or("zero stage byte limit")?,
+            },
+            seed_items: NonZeroUsize::new(16).ok_or("zero seed item limit")?,
+            seed_bytes: NonZeroUsize::new(65_536).ok_or("zero seed byte limit")?,
+        };
+        let store = MemorySweep::new(account.clone(), registry, limits, CancellationToken::new());
+        store.create_sweep_manifest(&sweep, &account).await?;
+        store.seed_works(&roots).await?;
+        let scopes = roots.iter().map(|root| root.scope().clone()).collect();
+        Ok((store, scopes))
     }
 
     #[test]
@@ -507,7 +680,7 @@ mod tests {
 
     #[test]
     fn retained_cooldown_moves_only_eligible_chains_ahead_of_independent_leaves() -> TestResult {
-        let bytes = cold_catalog()?;
+        let bytes = ec2_catalog()?;
         let catalog = RuntimeCatalog::from_bytes(&bytes)?;
         let index = page::consumer_index::ConsumerIndex::build(&catalog)?;
         let account = AccountId::parse("111111111111")?;
@@ -535,66 +708,6 @@ mod tests {
                     "{operation}"
                 );
             }
-        }
-        Ok(())
-    }
-
-    #[tokio::test]
-    #[ignore = "requires INVENTORY_POSTGRES_URL"]
-    async fn single_hop_producers_and_paged_tail_keep_standalone_priority() -> TestResult {
-        let bytes = cold_catalog()?;
-        let catalog = RuntimeCatalog::from_bytes(&bytes)?;
-        let resources = Resources::new("us-east-1").await?;
-        let progress = crate::control::Progress::new(None);
-        let slots = shared::PageSlots::new(4);
-        let regions = [Region::parse("us-east-1")?];
-        let bounded = shared::PageSlots::standalone(std::num::NonZeroU16::MIN);
-        for (name, pages, expected) in [
-            ("standalone", None, 3_i64),
-            ("bounded", Some(&bounded), 3),
-            ("shared", Some(&slots), 0),
-        ] {
-            // Each mode must start with a fresh queue and no active sweep.
-            let registry = SchemaRegistry::new(catalog.raw_bytes(), catalog.schemas().to_vec())?;
-            let (database, store) = crate::test_store::create(registry).await?;
-            let pool = crate::test_store::reader(&database).await?;
-            let mut context = resources.runtime(&catalog, &store, &progress)?;
-            context.page_slots = pages;
-            let sweep = SweepId::new(name.to_owned())?;
-            let counts = seed_enumerations(&context, &sweep, &regions, drop).await?;
-            assert_eq!(counts.scheduled, 4);
-            assert_eq!(counts.unavailable, 0);
-            assert!(counts.retired.is_empty());
-            let priority_count: i64 = sqlx::query_scalar(
-                "SELECT count(*) FROM work_queue WHERE sweep_id=$1 AND early_start",
-            )
-            .bind(name)
-            .fetch_one(&pool)
-            .await?;
-            assert_eq!(priority_count, expected, "{name}");
-            if name != "shared" {
-                let mut claimed = Vec::new();
-                for _ in 0..4 {
-                    let lease = store
-                        .claim(&sweep, 1, 60_000)
-                        .await?
-                        .ok_or("missing root")?;
-                    claimed.push(lease.scope().operation().as_str().to_owned());
-                }
-                assert_eq!(claimed.pop().as_deref(), Some("DescribeAccountAttributes"));
-                claimed.sort();
-                assert_eq!(
-                    claimed,
-                    [
-                        "DescribeCoipPools",
-                        "DescribeSecurityGroupRules",
-                        "DescribeVpcs"
-                    ]
-                );
-            }
-            pool.close().await;
-            store.close().await;
-            database.finish().await?;
         }
         Ok(())
     }

@@ -5,7 +5,9 @@ mod codec;
 mod extensions;
 mod kinds;
 mod provenance;
+mod retained_history;
 mod shared;
+mod sweep_plans;
 
 use crate::inventory::{SchemaRegistry, StoreError};
 use codec::decode_schema;
@@ -113,7 +115,9 @@ pub async fn create_fresh(pool: &PgPool, registry: &SchemaRegistry) -> Result<()
 }
 
 pub(super) async fn ensure_extensions(pool: &PgPool) -> Result<(), StoreError> {
-    extensions::ensure(pool).await
+    extensions::ensure(pool).await?;
+    sweep_plans::ensure(pool).await?;
+    retained_history::ensure(pool).await
 }
 
 async fn populate(pool: &PgPool, registry: &SchemaRegistry) -> Result<(), StoreError> {

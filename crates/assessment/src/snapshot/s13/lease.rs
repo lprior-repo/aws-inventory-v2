@@ -22,6 +22,35 @@ pub fn renew(
     Ok(())
 }
 
+pub fn renew_source(
+    queue: &mut QueueState<'_>,
+    lease: &super::QualifiedLeaseIdentity,
+    now_ms: i64,
+    lease_until_ms: i64,
+) -> Result<(), SweepError> {
+    let lease_identity = lease.lease();
+    let (state, until_ms) = leased_scope_from(queue, Some(lease.source()), lease.scope(), &lease_identity)?;
+    if now_ms >= until_ms {
+        return Err(SweepError::Stale);
+    }
+    state.until_ms = Some(later_of(lease_until_ms, until_ms));
+    Ok(())
+}
+
+pub fn release_source(
+    queue: &mut QueueState<'_>,
+    lease: &super::QualifiedLeaseIdentity,
+    _now_ms: i64,
+) -> Result<(), SweepError> {
+    let lease_identity = lease.lease();
+    let generation = next_generation(lease_identity.generation).ok_or(SweepError::Generation)?;
+    let (state, _) = leased_scope_from(queue, Some(lease.source()), lease.scope(), &lease_identity)?;
+    state.generation = generation;
+    state.claimed_at_ms = None;
+    state.until_ms = None;
+    Ok(())
+}
+
 pub fn release(
     queue: &mut QueueState<'_>,
     scope: &[u8],
@@ -41,10 +70,21 @@ fn leased_scope<'a>(
     scope: &[u8],
     lease: &LeaseIdentity<'_>,
 ) -> Result<(&'a mut ScopeState, i64), SweepError> {
+    leased_scope_from(queue, None, scope, lease)
+}
+
+fn leased_scope_from<'a>(
+    queue: &'a mut QueueState<'_>,
+    source: Option<&super::super::s15::SourceObservationKey>,
+    scope: &[u8],
+    lease: &LeaseIdentity<'_>,
+) -> Result<(&'a mut ScopeState, i64), SweepError> {
     if lease.sweep != queue.sweep {
         return Err(SweepError::Stale);
     }
-    let state = queue.scopes.get_mut(scope).ok_or(SweepError::Stale)?;
+    let state = queue
+        .scope_state_mut(source, scope)
+        .ok_or(SweepError::Stale)?;
     let until_ms = state.until_ms.ok_or(SweepError::Stale)?;
     if lease.scope != scope
         || lease.generation != state.generation
@@ -62,8 +102,8 @@ mod tests {
     use std::collections::BTreeSet;
 
     use super::super::{
-        LeaseIdentity, Outcome, Page, QueueState, RestoreManifest, ScopeIdentity, SweepError,
-        claim, claimable, commit, release, renew,
+        LeaseIdentity, Outcome, Page, QueueState, RestoreManifest, ScopeAddress, ScopeIdentity,
+        SweepError, claim, claimable, commit, release, renew,
     };
 
     const SWEEP: &[u8] = b"sweep";
@@ -200,7 +240,7 @@ mod tests {
         let mut queue = retained()?;
         queue
             .scopes
-            .get_mut(SCOPE)
+            .get_mut(&ScopeAddress::legacy(SCOPE.to_vec()))
             .ok_or(SweepError::Stale)?
             .generation = i64::MAX;
         let before = queue.checkpoint_digest();

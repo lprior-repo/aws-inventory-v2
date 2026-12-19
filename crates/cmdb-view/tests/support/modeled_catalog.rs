@@ -1,4 +1,7 @@
-use inventory_core::catalog::{CATALOG_VERSION, CatalogKey, runtime::compiled_inputs_sha256};
+use inventory_core::catalog::{
+    CATALOG_VERSION, CatalogKey,
+    runtime::{RUNTIME_METADATA_VERSION, compiled_inputs_sha256},
+};
 use inventory_core::record::{FieldId, Key, ListRef, Record, Value, encode_list};
 use sha2::Digest;
 use std::{collections::BTreeMap, error::Error};
@@ -152,7 +155,7 @@ fn runtime(model: &Model) -> TestResult<Value> {
         (3, Value::Int(0)),
     ])?;
     wire([
-        (1, Value::Int(4)),
+        (1, Value::Int(RUNTIME_METADATA_VERSION)),
         (2, Value::List(vec![plan(model)?])),
         (3, Value::List(vec![schema])),
         (4, Value::List(relations)),
@@ -186,6 +189,8 @@ fn plan(model: &Model) -> TestResult<Value> {
                 (3, text("example")),
                 (4, Value::Int(0)),
                 (5, Value::Int(0)),
+                (7, Value::Int(0)),
+                (8, Value::Int(0)),
             ])?,
         ),
         (

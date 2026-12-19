@@ -14,7 +14,7 @@ mod evidence;
 mod network;
 mod rules;
 
-pub use evidence::{Evidence, needs_evidence};
+pub use evidence::{Evidence, EvidenceFamily, EvidenceProvenance, EvidenceSource, VpcEvidenceState, needs_evidence};
 
 use inventory_core::{
     catalog::{Catalog, CatalogError},
@@ -109,6 +109,7 @@ fn decide(
     let scope = evidence.scope(stored);
     Ok(match rule {
         Rule::Always(deployment) => deployment,
+        Rule::Vpc => network::vpc(root, catalog, stored, scope)?,
         Rule::NetworkInterface => network_interface(root, catalog, account)?,
         Rule::Flag {
             field,

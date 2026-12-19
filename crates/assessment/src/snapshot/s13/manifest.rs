@@ -1,7 +1,8 @@
 use sha2::{Digest, Sha256};
 
 use super::{
-    DIGEST_BYTES, MAX_SCOPE_BYTES, Outcome, RestoreManifest, ScopeState, Scopes, SweepError,
+    DIGEST_BYTES, MAX_SCOPE_BYTES, Outcome, QualifiedRestoreManifest, RestoreManifest, ScopeAddress,
+    ScopeState, Scopes, SweepError,
 };
 
 pub(super) fn validate_restore_limits(
@@ -42,6 +43,44 @@ pub(super) fn validate_restore_limits(
     Ok(())
 }
 
+pub(super) fn validate_qualified_restore_limits(
+    manifest: &QualifiedRestoreManifest<'_>,
+    max_scopes: usize,
+    max_tokens: usize,
+    max_bytes: usize,
+) -> Result<(), SweepError> {
+    if manifest.addresses.len() > max_scopes {
+        return Err(SweepError::ScopeLimit);
+    }
+    if manifest.history_len > max_tokens {
+        return Err(SweepError::HistoryLimit);
+    }
+    if manifest.logical_bytes > max_bytes {
+        return Err(SweepError::ByteLimit);
+    }
+    let minimum = manifest
+        .addresses
+        .iter()
+        .try_fold(0usize, |total, address| {
+            let bytes = address.logical_bytes().ok()?;
+            if address.scope_bytes().is_empty() {
+                return None;
+            }
+            total.checked_add(bytes)
+        })
+        .and_then(|bytes| {
+            manifest
+                .history_len
+                .checked_mul(DIGEST_BYTES)
+                .and_then(|history| bytes.checked_add(history))
+        })
+        .ok_or(SweepError::CheckpointMismatch)?;
+    if minimum > manifest.logical_bytes {
+        return Err(SweepError::CheckpointMismatch);
+    }
+    Ok(())
+}
+
 pub(super) fn checkpoint_digest(
     sweep: &[u8],
     catalog: Option<&[u8; 32]>,
@@ -56,10 +95,33 @@ pub(super) fn checkpoint_digest(
     }
     frame(&mut hash, sweep);
     count(&mut hash, scopes.len());
-    for (scope, state) in scopes {
-        hash_scope(&mut hash, scope, state);
+    let qualified = scopes.keys().any(|address| address.source().is_some());
+    for (address, state) in scopes {
+        if qualified {
+            hash.update(b"inventory-assessment/s13/qualified-address/v1\0");
+            hash_address(&mut hash, address);
+        }
+        hash_scope(&mut hash, address.scope_bytes(), state);
     }
     hash.finalize().into()
+}
+
+fn hash_address(hash: &mut Sha256, address: &ScopeAddress) {
+    match address.source() {
+        None => hash.update([0]),
+        Some(source) => {
+            hash.update([1]);
+            for component in [
+                source.resource().account.as_str(),
+                source.resource().region.as_str(),
+                source.resource().kind.as_str(),
+                source.resource().id.as_str(),
+            ] {
+                frame(hash, component.as_bytes());
+            }
+            hash.update(source.content_hash().as_bytes());
+        }
+    }
 }
 
 fn hash_scope(hash: &mut Sha256, scope: &[u8], state: &ScopeState) {
@@ -114,6 +176,8 @@ fn count(hash: &mut Sha256, value: usize) {
 mod tests {
     use std::collections::BTreeSet;
 
+    use sha2::{Digest, Sha256};
+
     use super::super::{
         Outcome, QueueState, RestoreManifest, ScopeCheckpoint, ScopeIdentity, SweepError,
     };
@@ -149,6 +213,57 @@ mod tests {
         ])
     }
 
+    #[test]
+    fn legacy_root_digest_format_remains_restore_compatible() -> Result<(), SweepError> {
+        let root = b"root";
+        let mut queue = QueueState::new(SWEEP, 1, 0)?;
+        queue.seed_scope(ScopeIdentity::new(root.to_vec(), Vec::new(), Vec::new())?)?;
+        let mut hash = Sha256::new();
+        hash.update(b"inventory-assessment/s13/checkpoint/v3\0");
+        legacy_frame(&mut hash, SWEEP);
+        legacy_count(&mut hash, 1);
+        for bytes in [root.as_slice(), &[], &[]] {
+            legacy_frame(&mut hash, bytes);
+        }
+        hash.update(0_i64.to_le_bytes());
+        hash.update([0]);
+        hash.update([0]);
+        hash.update([0]);
+        legacy_count(&mut hash, 0);
+        hash.update([0]);
+        hash.update([0, 1]);
+        let legacy_digest: [u8; 32] = hash.finalize().into();
+        assert_eq!(queue.checkpoint_digest(), legacy_digest);
+
+        let scopes = BTreeSet::from([root.as_slice()]);
+        QueueState::restore_checked(
+            SWEEP,
+            1,
+            0,
+            queue.logical_bytes(),
+            RestoreManifest {
+                scopes: &scopes,
+                history_len: 0,
+                logical_bytes: queue.logical_bytes(),
+                digest: legacy_digest,
+            },
+            queue.into_scopes(),
+        )?;
+        Ok(())
+    }
+
+    fn legacy_frame(hash: &mut Sha256, bytes: &[u8]) {
+        legacy_count(hash, bytes.len());
+        hash.update(bytes);
+    }
+
+    fn legacy_count(hash: &mut Sha256, value: usize) {
+        let mut encoded = [0; 8];
+        for (out, byte) in encoded.iter_mut().zip(value.to_le_bytes()) {
+            *out = byte;
+        }
+        hash.update(encoded);
+    }
     #[test]
     fn checked_restore_binds_content_independent_of_scope_order() -> Result<(), SweepError> {
         let original = checkpoints()?;

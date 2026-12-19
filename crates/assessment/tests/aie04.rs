@@ -62,6 +62,8 @@ fn input<'a>(
         },
         source_scope: source,
         tags: tag_evidence.map_or(TagEvidence::NotApplicable, TagEvidence::Observed),
+        absence: None,
+        maximum_field_age_ms: inventory_assessment::evidence::e01::DEFAULT_MAX_FIELD_AGE_MS,
     }
 }
 
@@ -193,6 +195,8 @@ fn recent_resources_are_held_and_exact_minimum_age_is_accepted() {
         },
         source_scope: &source,
         tags: TagEvidence::NotApplicable,
+        absence: None,
+        maximum_field_age_ms: inventory_assessment::evidence::e01::DEFAULT_MAX_FIELD_AGE_MS,
     }];
     let exact = [ResourceInput {
         age: AgeEvidence {
@@ -1317,6 +1321,8 @@ proptest! {
             age: AgeEvidence { created_at_ms: Some(created_ms), evaluated_at_ms },
             source_scope: &source_scope,
             tags: TagEvidence::NotApplicable,
+            absence: None,
+            maximum_field_age_ms: inventory_assessment::evidence::e01::DEFAULT_MAX_FIELD_AGE_MS,
         };
         let accepted = compile_intake(policy, &[accepted_input], &[], &[], &scopes).expect("age-qualified input");
         let repeated = compile_intake(policy, &[accepted_input], &[], &[], &scopes).expect("repeated age-qualified input");

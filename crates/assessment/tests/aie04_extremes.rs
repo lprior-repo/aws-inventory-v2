@@ -45,6 +45,8 @@ fn input<'a>(
         },
         source_scope: source,
         tags,
+        absence: None,
+        maximum_field_age_ms: inventory_assessment::evidence::e01::DEFAULT_MAX_FIELD_AGE_MS,
     }
 }
 

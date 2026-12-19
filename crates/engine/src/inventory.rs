@@ -32,7 +32,19 @@ mod sweep_history;
 mod unobserved;
 mod validation;
 mod work;
+mod sweep_plan;
+pub use work::ownership_scope_bytes;
+pub use work::persisted_scope;
 pub use work::persisted_scope as decode_scope_key;
+
+pub fn encode_scope_key(scope: &inventory_core::inventory::ScopeKey) -> Result<Vec<u8>, StoreError> {
+    work::transitions::encode_scope(scope)
+}
+pub use sweep_plan::{
+    sweep_plan_fingerprint, SweepPartition, SweepPlan, SweepPlanFingerprintInput, SweepSelection,
+    SweepSelectionMode,
+    MAX_SWEEP_PLAN_BYTES, MAX_SWEEP_PLAN_SCOPES, SWEEP_PLAN_VERSION,
+};
 #[cfg(test)]
 mod scope_key_tests;
 use inventory_core::catalog::runtime::RuntimeCatalog;

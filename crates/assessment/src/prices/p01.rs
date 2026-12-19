@@ -28,13 +28,8 @@ pub struct Money {
     currency: Currency,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
-#[non_exhaustive]
-pub struct PriceDate {
-    year: u16,
-    month: u8,
-    day: u8,
-}
+mod date;
+pub use date::PriceDate;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 #[non_exhaustive]
@@ -63,7 +58,9 @@ pub enum Unit {
     InferenceUnits,
     DatabaseThroughputUnits,
     IOPS,
+    MonthlyIOPS,
     Throughput,
+    MonthlyThroughput,
     FixedFee,
     Bytes,
 }
@@ -108,6 +105,10 @@ pub enum PriceError {
 #[cfg(inventory_verus)]
 verus! {
     impl Currency {
+        pub closed spec fn code_view(&self) -> Seq<u8> {
+            self.0@
+        }
+
         pub open spec fn valid_text(value: &str) -> bool {
             let bytes = value.spec_bytes();
             bytes.len() == 3 && 65 <= bytes[0] <= 90
@@ -163,9 +164,11 @@ impl Currency {
     pub fn parse(value: &str) -> Result<Self, PriceError> {
         let bytes = value.as_bytes();
         match bytes {
-            &[first @ b'A'..=b'Z', second @ b'A'..=b'Z', third @ b'A'..=b'Z'] => {
-                Ok(Self([first, second, third]))
-            }
+            &[
+                first @ b'A'..=b'Z',
+                second @ b'A'..=b'Z',
+                third @ b'A'..=b'Z',
+            ] => Ok(Self([first, second, third])),
             _ => Err(PriceError::InvalidCurrency),
         }
     }
@@ -173,8 +176,28 @@ impl Currency {
     pub const USD: Self = Self(*b"USD");
     pub const EUR: Self = Self(*b"EUR");
 
+    #[cfg_attr(inventory_verus, verus_verify)]
+    #[cfg_attr(inventory_verus, verus_spec(code => ensures code@ == self.code_view()))]
     pub const fn code(self) -> [u8; 3] {
         self.0
+    }
+
+    #[cfg_attr(inventory_verus, verus_verify)]
+    #[cfg_attr(inventory_verus, verus_spec(equal => ensures equal == (self == other),))]
+    pub(super) fn same_code(self, other: Self) -> bool {
+        let equal = self.0[0] == other.0[0] && self.0[1] == other.0[1] && self.0[2] == other.0[2];
+        #[cfg(inventory_verus)]
+        proof! {
+            if equal {
+                assert(self.0@ =~= other.0@) by {
+                    assert forall|i: int| 0 <= i < 3 implies self.0@[i] == other.0@[i] by {
+                        assert(i == 0 || i == 1 || i == 2);
+                    }
+                }
+                assert(self.0 == other.0);
+            }
+        }
+        equal
     }
 }
 
@@ -287,18 +310,6 @@ impl PriceDate {
             u8::try_from(month).map_err(|_| PriceError::InvalidDate)?,
             u8::try_from(day).map_err(|_| PriceError::InvalidDate)?,
         )
-    }
-
-    pub const fn year(self) -> u16 {
-        self.year
-    }
-
-    pub const fn month(self) -> u8 {
-        self.month
-    }
-
-    pub const fn day(self) -> u8 {
-        self.day
     }
 }
 
@@ -745,8 +756,10 @@ mod kani_proofs {
             5 => Unit::InferenceUnits,
             6 => Unit::DatabaseThroughputUnits,
             7 => Unit::IOPS,
-            8 => Unit::Throughput,
-            9 => Unit::FixedFee,
+            8 => Unit::MonthlyIOPS,
+            9 => Unit::Throughput,
+            10 => Unit::MonthlyThroughput,
+            11 => Unit::FixedFee,
             _ => Unit::Bytes,
         }
     }

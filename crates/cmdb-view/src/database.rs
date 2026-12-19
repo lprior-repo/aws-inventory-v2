@@ -196,6 +196,19 @@ impl DatabaseSnapshot {
         Ok(self.inner.visit_records(batch, visit).await?)
     }
 
+    pub async fn visit_records_bounded<E: std::fmt::Debug>(
+        &mut self,
+        batch: usize,
+        max_rows: usize,
+        max_bytes: usize,
+        max_record_bytes: usize,
+        visit: impl FnMut(pg::RecordRef<'_>) -> Result<(), E>,
+    ) -> Result<u64, pg::RecordVisitError<E>> {
+        self.inner
+            .visit_records_bounded(batch, max_rows, max_bytes, max_record_bytes, visit)
+            .await
+    }
+
     /// [`Self::visit_records`] over only the kinds `include` accepts.
     pub async fn visit_records_where(
         &mut self,

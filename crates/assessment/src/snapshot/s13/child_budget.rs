@@ -8,8 +8,8 @@ use super::super::s14::{
     AdmissionError, ChargedPage, PageAdmission, PageBytes, StageBufferError, StageError, StageWriter,
 };
 use super::{
-    Committed, MAX_INCOMING_CHILD_BYTES, Page, QueueState, Seed, SweepError, add_bytes,
-    slice_bytes, transition,
+    Committed, MAX_INCOMING_CHILD_BYTES, Page, QueueState, QualifiedPageParts, Seed, SweepError,
+    add_bytes, slice_bytes, transition,
 };
 
 const MAX_PAGE_CHILDREN: usize = 10_000;
@@ -88,6 +88,33 @@ pub fn commit_with_children(
     children: Vec<Seed>,
 ) -> Result<Committed, SweepError> {
     commit_with_queue_input_limit(queue, scope, page, children, MAX_INCOMING_CHILD_BYTES)
+}
+
+pub fn commit_with_children_qualified(
+    queue: &mut QueueState<'_>,
+    page: super::QualifiedPage,
+    children: Vec<Seed>,
+) -> Result<Committed, SweepError> {
+    let QualifiedPageParts {
+        lease,
+        observed_at_ms,
+        next_token,
+        continuation_digest,
+        done,
+        keep_ms,
+    } = page.into_parts();
+    let source = lease.source();
+    let scope = lease.scope();
+    let page = Page {
+        lease: lease.lease(),
+        observed_at_ms,
+        next_token,
+        continuation_digest,
+        done,
+        keep_ms,
+    };
+    validate_queue_input(&page, &children, MAX_INCOMING_CHILD_BYTES)?;
+    transition::commit_admitted_page_from(queue, Some(source), scope, page, children, |_| Ok(()))
 }
 
 pub fn commit_charged_page(

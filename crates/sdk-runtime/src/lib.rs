@@ -31,6 +31,13 @@ pub use transport::{
 };
 pub use wire_presence::WireProtocol;
 
+#[cfg(feature = "test-dns-confirmation")]
+pub mod test_support {
+    pub async fn confirmed_dns_absence() -> Result<inventory_engine::limiter::ApiError, String> {
+        crate::transport::confirmed_absent_api_error().await
+    }
+}
+
 #[cfg(feature = "turnstile-bench")]
 pub async fn benchmark_turnstile_8000() -> u64 {
     transport::benchmark_turnstile_8000().await

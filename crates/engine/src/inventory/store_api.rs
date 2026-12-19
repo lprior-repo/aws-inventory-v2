@@ -1,8 +1,8 @@
 use super::{
     ChangeStats, CommitResult, PageCommit, PendingProjection, ProjectionAck, ProjectionEdgeCursor,
     ProjectionEdgePage, ProjectionIdentity, ProjectionResource, ProjectionState,
-    ProjectionTagCursor, ProjectionTagPage, SchemaRegistry, StoreError, SweepId, SweepSummary,
-    WorkLease, WorkSpec,
+    ProjectionTagCursor, ProjectionTagPage, SchemaRegistry, StoreError, SweepId, SweepPlan,
+    SweepSummary, WorkLease, WorkSpec,
 };
 use inventory_core::catalog::runtime::RuntimeCatalog;
 use inventory_core::inventory::{AccountId, ResourceKey, ScopeOutcome};
@@ -130,6 +130,14 @@ pub trait InventoryStore: Send + Sync {
         sweep: &SweepId,
         account: &AccountId,
     ) -> impl Future<Output = Result<(), StoreError>> + Send;
+    fn create_sweep_manifest_with_plan(
+        &self,
+        sweep: &SweepId,
+        account: &AccountId,
+        _plan: &SweepPlan,
+    ) -> impl Future<Output = Result<(), StoreError>> + Send {
+        self.create_sweep_manifest(sweep, account)
+    }
     fn resume_sweep(
         &self,
         sweep: &SweepId,

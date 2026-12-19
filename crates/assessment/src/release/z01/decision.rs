@@ -121,7 +121,7 @@ pub(crate) fn kind_proven(mapped: bool, services_proven: bool, identity_unproven
 
 #[cfg(inventory_verus)]
 verus! {
-spec fn observed_count(presence: Presence) -> int {
+pub(crate) closed spec fn observed_count(presence: Presence) -> int {
     match presence {
         Presence::Present(n) => n as int,
         _ => 0,

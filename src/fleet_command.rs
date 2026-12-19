@@ -25,6 +25,7 @@ pub(super) async fn run(command: FleetCommand) -> Result<ExitCode> {
             );
             let mut stdout = std::io::stdout().lock();
             stdout.write_all(serialized.as_bytes())?;
+            stdout.write_all(&[10])?;
             Ok(ExitCode::SUCCESS)
         }
         FleetCommand::Validate(options) => validate(options),

@@ -14,6 +14,7 @@ use tokio::sync::Semaphore;
 use crate::{Contract, Error, Id, Job, Options, Result, ServiceName};
 
 const CONVERSION_PERMITS: usize = 2;
+const EVENT_INDEX_MIGRATION_BUDGET: Duration = Duration::from_secs(300);
 
 #[derive(Clone)]
 pub struct ControlStore {
@@ -92,10 +93,18 @@ impl ControlStore {
             conversion: Arc::new(Semaphore::new(CONVERSION_PERMITS)),
         };
         let timeout = Duration::from_millis(u64::from(store.options.spec().database_timeout_ms));
-        let initialized = tokio::time::timeout(timeout, store.initialize())
+        let initialized = async {
+            let connection = tokio::time::timeout(timeout, store.initialize_schema())
+                .await
+                .map_err(|_| Error::Deadline)??;
+            tokio::time::timeout(
+                EVENT_INDEX_MIGRATION_BUDGET,
+                store.initialize_event_index(connection),
+            )
             .await
-            .map_err(|_| Error::Deadline)
-            .and_then(std::convert::identity);
+            .map_err(|_| Error::Deadline)?
+        }
+        .await;
         if let Err(error) = initialized {
             if tokio::time::timeout(timeout, store.pool.close())
                 .await
@@ -121,7 +130,7 @@ impl ControlStore {
         self.pool.close().await;
     }
 
-    async fn initialize(&self) -> Result<()> {
+    async fn initialize_schema(&self) -> Result<sqlx::pool::PoolConnection<sqlx::Postgres>> {
         // Keep the legacy schema lock key during transactional base DDL and service
         // registration, so old and new binaries still serialize the same work.
         let mut lock_connection = self.pool.acquire().await?;
@@ -174,23 +183,22 @@ impl ControlStore {
         match (schema_initialized, schema_unlocked) {
             (Err(error), _) => Err(error),
             (Ok(()), Err(error)) => Err(error),
-            (Ok(()), Ok(true)) => {
-                // Index builds must not retain the legacy schema lock: old daemons
-                // wait on that key inside transactions, and CREATE INDEX CONCURRENTLY
-                // waits for open transactions. New daemons serialize additive index
-                // upgrades on a separate session lock instead.
-                acquire_advisory_lock(&mut lock_connection, 2).await?;
-                let indexed = self.ensure_event_job_index(&mut lock_connection).await;
-                let index_unlocked = release_advisory_lock(&mut lock_connection, 2).await;
-                match (indexed, index_unlocked) {
-                    (Err(error), _) => Err(error),
-                    (Ok(()), Err(error)) => Err(error),
-                    (Ok(()), Ok(true)) => Ok(()),
-                    (Ok(()), Ok(false)) => Err(Error::Invalid("control index lock was not held")),
-                }
-            }
+            (Ok(()), Ok(true)) => Ok(lock_connection),
             (Ok(()), Ok(false)) => Err(Error::Invalid("control schema lock was not held")),
         }
+    }
+
+    async fn initialize_event_index(
+        &self,
+        mut connection: sqlx::pool::PoolConnection<sqlx::Postgres>,
+    ) -> Result<()> {
+        // Concurrent DDL waits for transactions, so never hold the legacy schema lock here.
+        acquire_advisory_lock(&mut connection, 2).await?;
+        self.ensure_event_job_index(&mut connection).await?;
+        if !release_advisory_lock(&mut connection, 2).await? {
+            return Err(Error::Invalid("control index lock was not held"));
+        }
+        Ok(())
     }
 
     async fn ensure_event_job_index(
@@ -209,6 +217,15 @@ impl ControlStore {
             "SELECT to_regclass('inventory.fleet_control_event_job') IS NOT NULL",
         )
         .fetch_one(&mut **connection)
+        .await?;
+        // Only concurrent DDL gets the longer server deadlines. This session
+        // is already marked close-on-drop and cannot leak settings into the pool.
+        let timeout = EVENT_INDEX_MIGRATION_BUDGET.as_millis().to_string();
+        sqlx::query(
+            "SELECT set_config('statement_timeout',$1,false), set_config('lock_timeout',$1,false)",
+        )
+        .bind(timeout)
+        .execute(&mut **connection)
         .await?;
         if exists {
             sqlx::raw_sql("DROP INDEX CONCURRENTLY IF EXISTS inventory.fleet_control_event_job")

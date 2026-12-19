@@ -7,9 +7,16 @@ const DRAIN_INDEX_NAME: &str = "inventory.projection_drain_order";
 // sweep, a complete dedicated read outranks the owner's inline tags regardless of
 // commit order. Empty values mean no dedicated observation has been recorded.
 const TAG_SOURCE_COLUMNS: &str = "ALTER TABLE inventory.tag_observations \
+     ADD COLUMN IF NOT EXISTS dedicated_scope bytea, \
+     ADD COLUMN IF NOT EXISTS observation_sweep text NOT NULL DEFAULT '', \
+     ADD COLUMN IF NOT EXISTS observation_scope bytea, \
      ADD COLUMN IF NOT EXISTS dedicated_sweep text NOT NULL DEFAULT '', \
      ADD COLUMN IF NOT EXISTS dedicated_coverage text NOT NULL DEFAULT '' \
-     CHECK(dedicated_coverage IN('','complete','partial','failed','unobserved'))";
+     CHECK(dedicated_coverage IN('','complete','partial','failed','unobserved')), \
+     ADD COLUMN IF NOT EXISTS dedicated_observed_at bigint \
+     CHECK(dedicated_observed_at>=0), \
+     ADD COLUMN IF NOT EXISTS dedicated_last_complete_at bigint \
+     CHECK(dedicated_last_complete_at>=0)";
 
 pub(super) const ACCOUNT_INDEX: &str = "CREATE INDEX IF NOT EXISTS work_queue_active_account \
      ON inventory.work_queue((substring(scope_key FROM 5 FOR 12)),sweep_id) \
@@ -41,6 +48,8 @@ pub(super) const RESOURCE_CURSOR_INDEX: &str = "CREATE INDEX resources_cursor_or
 // ten endpoint/relation/source values as the edges primary key.
 pub(super) const EDGE_ENDPOINT_ORDER_INDEX: &str = "CREATE INDEX edges_to_ordered_endpoint \
      ON inventory.edges(to_account COLLATE \"C\",to_region COLLATE \"C\",to_kind COLLATE \"C\",to_id COLLATE \"C\",from_account COLLATE \"C\",from_region COLLATE \"C\",from_kind COLLATE \"C\",from_id COLLATE \"C\",relation COLLATE \"C\",source COLLATE \"C\")";
+pub(super) const UNRESOLVED_PENDING_INDEX: &str = "CREATE INDEX unresolved_refs_pending \
+     ON inventory.unresolved_refs(resolution) WHERE resolution<>'resolved'";
 
 // Rebuilds first, then revision order. Keep the potentially wide key out
 // of the index. PostgreSQL incrementally sorts ties by resource_key.
@@ -63,7 +72,19 @@ const READY: &str = "SELECT \
     AND c.relname IN(SELECT table_name FROM inventory.kinds) \
     AND a.attname='nested' AND NOT a.attisdropped)) AS legacy_ready, \
     EXISTS(SELECT 1 FROM pg_attribute a WHERE a.attrelid=to_regclass('inventory.tag_observations') \
-    AND a.attname='dedicated_coverage' AND NOT a.attisdropped) AS tag_source_ready, \
+    AND a.attname='dedicated_coverage' AND NOT a.attisdropped \
+    AND EXISTS(SELECT 1 FROM pg_attribute WHERE attrelid=a.attrelid \
+               AND attname='observation_sweep' AND NOT attisdropped) \
+    AND EXISTS(SELECT 1 FROM pg_attribute WHERE attrelid=a.attrelid \
+               AND attname='observation_scope' AND NOT attisdropped) \
+    AND EXISTS(SELECT 1 FROM pg_attribute WHERE attrelid=a.attrelid \
+               AND attname='dedicated_scope' AND NOT attisdropped) \
+    AND EXISTS(SELECT 1 FROM pg_attribute WHERE attrelid=a.attrelid \
+               AND attname='dedicated_observed_at' AND NOT attisdropped) \
+    AND EXISTS(SELECT 1 FROM pg_attribute WHERE attrelid=a.attrelid \
+               AND attname='dedicated_last_complete_at' AND NOT attisdropped) \
+    AND EXISTS(SELECT 1 FROM pg_attribute WHERE attrelid=a.attrelid \
+               AND attname='dedicated_sweep' AND NOT attisdropped)) AS tag_source_ready, \
     (to_regclass('inventory.work_queue_pending_dispersed') IS NOT NULL \
      AND EXISTS(SELECT 1 FROM pg_attribute WHERE attrelid=to_regclass('inventory.work_queue') \
                 AND attname='early_start' AND NOT attisdropped)), \
@@ -73,6 +94,8 @@ const READY: &str = "SELECT \
     WHERE indexrelid=to_regclass('inventory.edges_to_ordered_endpoint')),false), \
     COALESCE((SELECT indisvalid FROM pg_index \
     WHERE indexrelid=to_regclass('inventory.projection_drain_order')),false), \
+    COALESCE((SELECT indisvalid FROM pg_index \
+    WHERE indexrelid=to_regclass('inventory.unresolved_refs_pending')),false), \
     NOT EXISTS(SELECT 1 FROM inventory.kind_schemas s WHERE NOT EXISTS( \
         SELECT 1 FROM pg_class c WHERE c.relnamespace='inventory'::regnamespace \
         AND c.relname=s.table_name::name AND c.relkind='r')) AS kinds_ready, \
@@ -92,10 +115,11 @@ pub(super) async fn ensure(pool: &PgPool) -> Result<(), StoreError> {
         cursor_ready,
         edge_order_ready,
         drain_ready,
+        unresolved_pending_ready,
         kinds_ready,
         authority_ready,
         batch_accounting_ready,
-    ): (bool, bool, bool, bool, bool, bool, bool, bool, bool) =
+    ): (bool, bool, bool, bool, bool, bool, bool, bool, bool, bool) =
         sqlx::query_as(READY).fetch_one(pool).await?;
     // A definition without its physical table may represent lost inventory.
     // Never silently replace it with an empty table or publish this schema.
@@ -148,6 +172,15 @@ pub(super) async fn ensure(pool: &PgPool) -> Result<(), StoreError> {
             DRAIN_INDEX_NAME,
             "CREATE INDEX CONCURRENTLY projection_drain_order ON inventory.projection_outbox(full_rebuild DESC,revision)",
             "DROP INDEX CONCURRENTLY inventory.projection_drain_order",
+        )
+        .await?;
+    }
+    if !unresolved_pending_ready {
+        ensure_concurrent_index(
+            pool,
+            "inventory.unresolved_refs_pending",
+            "CREATE INDEX CONCURRENTLY unresolved_refs_pending ON inventory.unresolved_refs(resolution) WHERE resolution<>'resolved'",
+            "DROP INDEX CONCURRENTLY inventory.unresolved_refs_pending",
         )
         .await?;
     }

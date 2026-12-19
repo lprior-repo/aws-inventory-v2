@@ -13,6 +13,7 @@ pub(super) struct RunningCli {
     child: ChildOwner,
     stdout: std::fs::File,
     stderr: std::fs::File,
+    started: std::time::Instant,
 }
 
 impl Drop for ChildOwner {
@@ -86,6 +87,32 @@ pub(super) async fn cancel_cli(process: RunningCli) -> Result<()> {
         .context("reaping cancelled sweep CLI process")?
 }
 
+pub(super) async fn finish_cli(process: RunningCli) -> Result<String> {
+    tokio::task::spawn_blocking(move || {
+        let mut process = process;
+        wait_cli_sync(&mut process, 0)
+    })
+    .await
+    .context("joining durable-completion sweep CLI")?
+}
+
+impl RunningCli {
+    pub(super) fn is_running(&mut self) -> Result<bool> {
+        Ok(self.child.0.try_wait()?.is_none())
+    }
+
+    pub(super) fn stdout_is_empty(&self) -> Result<bool> {
+        Ok(self.stdout.metadata()?.len() == 0)
+    }
+
+    pub(super) fn diagnostic(&mut self) -> Result<String> {
+        let status = self.child.0.try_wait()?;
+        let stdout = read_output_snapshot(&self.stdout)?;
+        let stderr = read_output_snapshot(&self.stderr)?;
+        Ok(format!("CLI status={status:?}, stdout={stdout:?}, stderr={stderr:?}"))
+    }
+}
+
 pub(super) async fn crash_cli(mut process: RunningCli) -> Result<()> {
     tokio::task::spawn_blocking(move || {
         ensure!(
@@ -131,22 +158,24 @@ pub(super) async fn run_cli_lease_blocked(
 fn spawn_cli_sync(environment: &Environment, arguments: &[String]) -> Result<RunningCli> {
     let stdout = tempfile::tempfile()?;
     let stderr = tempfile::tempfile()?;
+    let started = std::time::Instant::now();
     let child = spawn(environment, arguments, &stdout, &stderr)?;
     Ok(RunningCli {
         child,
         stdout,
         stderr,
+        started,
     })
 }
 
 fn wait_cli_sync(process: &mut RunningCli, expected_code: i32) -> Result<String> {
-    let started = std::time::Instant::now();
+    let started = process.started;
     let status = wait_bounded(&mut process.child);
     let output = read_output(&mut process.stdout)?;
     let diagnostic = read_output(&mut process.stderr)?;
     if std::env::var_os("INVENTORY_E2E_TRACE").is_some() {
         eprintln!(
-            "sweep elapsed_ms={}\n{output}{diagnostic}",
+            "cli_elapsed_ms={}\n{output}{diagnostic}",
             started.elapsed().as_millis()
         );
     }
@@ -220,6 +249,23 @@ fn read_output(file: &mut std::fs::File) -> Result<String> {
     let mut output = String::new();
     file.take(1_048_576).read_to_string(&mut output)?;
     Ok(output)
+}
+
+fn read_output_snapshot(file: &std::fs::File) -> Result<String> {
+    use std::os::unix::fs::FileExt;
+    let length = usize::try_from(file.metadata()?.len().min(1_048_576))?;
+    let mut bytes = vec![0; length];
+    let mut read = 0;
+    while read < length {
+        let offset = u64::try_from(read)?;
+        let count = file.read_at(&mut bytes[read..], offset)?;
+        if count == 0 {
+            break;
+        }
+        read += count;
+    }
+    bytes.truncate(read);
+    Ok(String::from_utf8(bytes)?)
 }
 
 fn log_filter() -> &'static str {

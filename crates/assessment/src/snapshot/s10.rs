@@ -78,6 +78,7 @@ pub async fn read_page(
                         && row.last_changed_ms == *changed,
                     row.tags_truncated,
                     row.tag_observation
+                        .as_ref()
                         .is_some_and(|obs| obs.coverage == TagCoverage::Complete),
                     valid_tag_evidence(row),
                 )
@@ -153,7 +154,7 @@ fn key_identity(key: &ResourceKey) -> decision::Identity<'_> {
 }
 
 fn valid_tag_evidence(row: &StoredResource) -> bool {
-    let Some(observation) = row.tag_observation else {
+    let Some(observation) = row.tag_observation.as_ref() else {
         return false;
     };
     validate_timestamps(

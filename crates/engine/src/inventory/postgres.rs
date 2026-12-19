@@ -23,6 +23,7 @@ pub use fleet::{FleetLease, FleetOwner, PgFleetRenewal, PgFleetStore};
 pub use projection_delivery::PgDelivery;
 pub use projection_read::PgProjectionSnapshot;
 pub use url::DatabaseUrl;
+pub use work::load_work_scope_lineage;
 
 use crate::inventory::{
     MAX_CATALOG_BYTES, SchemaRegistry, StoreError, SweepId, UnobservedScope, decode_scope_key,

@@ -400,6 +400,70 @@ fn scope_parts(scope: &ScopeKey) -> [&str; 4] {
     ]
 }
 
+pub fn encode_scope_key(scope: &ScopeKey) -> Result<Vec<u8>, PageChargeError> {
+    const MAX_SCOPE_KEY_BYTES: usize = 16_384;
+    let mut size = Size::new(MAX_SCOPE_KEY_BYTES);
+    for part in scope_parts(scope) {
+        size.add(4)?;
+        u32::try_from(part.len()).map_err(|_| PageChargeError::Identity)?;
+        size.text(part)?;
+    }
+    size.add(1)?;
+    if let Some(parent) = scope.parent() {
+        for part in resource_parts(parent) {
+            size.add(4)?;
+            u32::try_from(part.len()).map_err(|_| PageChargeError::Identity)?;
+            size.text(part)?;
+        }
+    }
+    if scope.branch().is_some() || scope.context().is_some() {
+        size.add(2)?;
+        let branch = scope.branch().unwrap_or_default();
+        size.add(4)?;
+        u32::try_from(branch.len()).map_err(|_| PageChargeError::Identity)?;
+        size.text(branch)?;
+        if scope.context().is_some() {
+            size.add(32)?;
+        }
+    }
+    let mut encoded = Vec::new();
+    encoded.try_reserve_exact(size.bytes).map_err(|_| PageChargeError::Identity)?;
+    for part in scope_parts(scope) {
+        put_scope_text(&mut encoded, part)?;
+    }
+    match scope.parent() {
+        Some(parent) => {
+            encoded.push(1);
+            for part in resource_parts(parent) {
+                put_scope_text(&mut encoded, part)?;
+            }
+        }
+        None => encoded.push(0),
+    }
+    if scope.branch().is_some() || scope.context().is_some() {
+        encoded.push(1);
+        put_scope_text(&mut encoded, scope.branch().unwrap_or_default())?;
+        match scope.context() {
+            Some(context) => {
+                encoded.push(1);
+                encoded.extend_from_slice(context.as_bytes());
+            }
+            None => encoded.push(0),
+        }
+    }
+    if matches_encoded_scope(scope, &encoded) {
+        Ok(encoded)
+    } else {
+        Err(PageChargeError::Identity)
+    }
+}
+
+fn put_scope_text(encoded: &mut Vec<u8>, value: &str) -> Result<(), PageChargeError> {
+    let length = u32::try_from(value.len()).map_err(|_| PageChargeError::Identity)?;
+    encoded.extend_from_slice(&length.to_be_bytes());
+    encoded.extend_from_slice(value.as_bytes());
+    Ok(())
+}
 pub fn matches_encoded_scope(scope: &ScopeKey, encoded: &[u8]) -> bool {
     strip_scope(encoded, scope).is_some_and(<[u8]>::is_empty)
 }

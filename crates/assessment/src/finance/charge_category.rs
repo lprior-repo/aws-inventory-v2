@@ -1,9 +1,10 @@
 use super::cur2_adapter::Cur2Line;
 
-mod decision;
+pub(super) mod decision;
 
 pub use decision::Category as ChargeCategory;
 
+#[cfg_attr(inventory_verus, verus_verify)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct CurChargeAssessment<'row, 'data> {
     line: &'row Cur2Line<'data>,
@@ -15,11 +16,20 @@ impl<'row, 'data> CurChargeAssessment<'row, 'data> {
         self.line
     }
 
+    #[cfg_attr(inventory_verus, verus_verify)]
+    #[cfg_attr(inventory_verus, verus_spec(category => ensures category == self.category,))]
     pub const fn category(self) -> ChargeCategory {
         self.category
     }
 }
 
+#[cfg_attr(inventory_verus, verus_verify)]
+#[cfg_attr(inventory_verus, verus_spec(result => ensures
+    result.category() == decision::classify(
+        line.line_item_type(),
+        line.reservation_arn().is_some(),
+    ),
+))]
 pub fn classify_cur_line<'row, 'data>(
     line: &'row Cur2Line<'data>,
 ) -> CurChargeAssessment<'row, 'data> {

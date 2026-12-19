@@ -6,6 +6,12 @@ use super::cdk_declarations::{AssemblyCoverage, AssemblyDeclarations, extract_de
 use super::cloudformation_resources::CfnDeclaration;
 use super::git_source::{SourceKey, SourceKind, SourceProvenance};
 use super::pulumi_export::{PulumiError, PulumiResource, parse_pulumi_export};
+use super::pulumi_matching::{
+    try_visit_pulumi_matches as match_pulumi,
+    try_visit_pulumi_matches_with_candidates as match_pulumi_with_candidates,
+    MatchVisitError, PulumiInventoryCandidates, PulumiProviderScope, PulumiResourceMatch,
+};
+use crate::maps::graph::CanonicalGraph;
 use super::terraform_state::{TfCapturedState, TfResource, TfStateError};
 
 mod decision;
@@ -279,24 +285,229 @@ fn visit_terraform_associations_with_kind<'artifact, 'source>(
     Ok(())
 }
 
+#[derive(PartialEq, Eq)]
+pub(crate) struct ParsedPulumiArtifact<'artifact, 'source> {
+    file: ArtifactFile<'artifact>,
+    export: super::pulumi_export::PulumiExport,
+    source: SourceKey<'artifact>,
+    provenance: Option<&'source SourceProvenance<'source>>,
+}
+
+impl core::fmt::Debug for ParsedPulumiArtifact<'_, '_> {
+    fn fmt(&self, formatter: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        formatter
+            .debug_struct("ParsedPulumiArtifact")
+            .field("path", &self.file.path)
+            .field("export", &self.export)
+            .field("source", &self.source)
+            .field("provenance", &self.provenance)
+            .finish()
+    }
+}
+
+impl<'artifact, 'source> ParsedPulumiArtifact<'artifact, 'source> {
+    pub(crate) fn parse(
+        file: ArtifactFile<'artifact>,
+        source: SourceKey<'artifact>,
+        provenance: Option<&'source SourceProvenance<'source>>,
+    ) -> Result<Self, PulumiError> {
+        if file.path != source.path {
+            return Err(PulumiError::MalformedExport);
+        }
+        let export = parse_pulumi_export(file.bytes)?;
+        Ok(Self {
+            file,
+            export,
+            source,
+            provenance,
+        })
+    }
+
+    pub(crate) fn export(&self) -> &super::pulumi_export::PulumiExport {
+        &self.export
+    }
+
+    pub(crate) fn artifact_file(&self) -> ArtifactFile<'artifact> {
+        self.file
+    }
+
+    pub(crate) fn source(&self) -> SourceKey<'artifact> {
+        self.source
+    }
+
+    pub(crate) fn provenance(&self) -> Option<&'source SourceProvenance<'source>> {
+        self.provenance
+    }
+}
+
+pub(crate) fn visit_parsed_pulumi_associations<'artifact, 'source>(
+    parsed: &ParsedPulumiArtifact<'artifact, 'source>,
+    mut visit: impl FnMut(DeclarationAssociation<'_, 'artifact, 'source, PulumiResource>),
+) {
+    for declaration in parsed.export.resources() {
+        let artifact = ArtifactDeclaration::bind(declaration, parsed.source, SourceKind::Pulumi);
+        visit(associate_artifact(artifact, parsed.provenance));
+    }
+}
+
 pub fn visit_pulumi_associations<'artifact, 'source>(
     artifact_file: ArtifactFile<'artifact>,
     repository: &'artifact str,
     revision: &'artifact str,
-    provenance: Option<&SourceProvenance<'source>>,
-    mut visit: impl FnMut(DeclarationAssociation<'_, 'artifact, 'source, PulumiResource>),
+    provenance: Option<&'source SourceProvenance<'source>>,
+    visit: impl FnMut(DeclarationAssociation<'_, 'artifact, 'source, PulumiResource>),
 ) -> Result<(), PulumiError> {
+    let source = SourceKey {
+        repository,
+        revision,
+        path: artifact_file.path,
+    };
+    let parsed = ParsedPulumiArtifact::parse(artifact_file, source, provenance)?;
+    visit_parsed_pulumi_associations(&parsed, visit);
+    Ok(())
+}
+
+#[derive(Debug, PartialEq, Eq, thiserror::Error)]
+pub enum PulumiAssociationError<E = std::convert::Infallible> {
+    #[error(transparent)]
+    Export(#[from] PulumiError),
+    #[error(transparent)]
+    Match(#[from] crate::iac::pulumi_matching::PulumiMatchError),
+    #[error("Pulumi association visitor failed")]
+    Visitor(E),
+}
+
+pub type PulumiAssociatedMatch<'declaration, 'inventory, 'path, 'source> = (
+    DeclarationAssociation<'declaration, 'path, 'source, PulumiResource>,
+    PulumiResourceMatch<'declaration, 'inventory>,
+);
+
+#[derive(Clone, Copy, Debug)]
+pub struct PulumiMatchContext<'scope, 'inventory, 'provider> {
+    pub graph: &'scope CanonicalGraph<'inventory>,
+    pub candidates: PulumiInventoryCandidates<'inventory>,
+    pub provider_scopes: &'scope [PulumiProviderScope<'provider>],
+}
+
+pub fn visit_pulumi_matches<'artifact, 'source, 'inventory>(
+    artifact_file: ArtifactFile<'artifact>,
+    repository: &'artifact str,
+    revision: &'artifact str,
+    provenance: Option<&SourceProvenance<'source>>,
+    graph: &CanonicalGraph<'inventory>,
+    provider_scopes: &[PulumiProviderScope<'_>],
+    mut visit: impl FnMut(PulumiAssociatedMatch<'_, 'inventory, 'artifact, 'source>),
+) -> Result<(), PulumiAssociationError> {
+    try_visit_pulumi_matches_with(
+        artifact_file,
+        repository,
+        revision,
+        provenance,
+        graph,
+        provider_scopes,
+        |matched| {
+            visit(matched);
+            Ok::<(), std::convert::Infallible>(())
+        },
+    )
+}
+
+pub fn try_visit_pulumi_matches_with<'artifact, 'source, 'inventory, E>(
+    artifact_file: ArtifactFile<'artifact>,
+    repository: &'artifact str,
+    revision: &'artifact str,
+    provenance: Option<&SourceProvenance<'source>>,
+    graph: &CanonicalGraph<'inventory>,
+    provider_scopes: &[PulumiProviderScope<'_>],
+    mut visit: impl FnMut(PulumiAssociatedMatch<'_, 'inventory, 'artifact, 'source>) -> Result<(), E>,
+) -> Result<(), PulumiAssociationError<E>> {
     let export = parse_pulumi_export(artifact_file.bytes)?;
     let artifact_key = SourceKey {
         repository,
         revision,
         path: artifact_file.path,
     };
-    for declaration in export.resources() {
+    match_pulumi(&export, graph, provider_scopes, |matched| {
+        let declaration = match matched {
+            PulumiResourceMatch::Linked { declaration, .. }
+            | PulumiResourceMatch::Unresolved { declaration, .. }
+            | PulumiResourceMatch::NonCloud { declaration } => declaration,
+        };
         let artifact = ArtifactDeclaration::bind(declaration, artifact_key, SourceKind::Pulumi);
-        visit(associate_artifact(artifact, provenance));
-    }
-    Ok(())
+        visit((associate_artifact(artifact, provenance), matched))
+    })
+    .map_err(|error| match error {
+        MatchVisitError::Matching(error) => PulumiAssociationError::Match(error),
+        MatchVisitError::Visitor(error) => PulumiAssociationError::Visitor(error),
+    })
+}
+
+pub fn visit_pulumi_matches_with_candidates<'artifact, 'source, 'inventory, 'scope, 'provider>(
+    artifact_file: ArtifactFile<'artifact>,
+    repository: &'artifact str,
+    revision: &'artifact str,
+    provenance: Option<&SourceProvenance<'source>>,
+    context: PulumiMatchContext<'scope, 'inventory, 'provider>,
+    mut visit: impl FnMut(PulumiAssociatedMatch<'_, 'inventory, 'artifact, 'source>),
+) -> Result<(), PulumiAssociationError> {
+    try_visit_pulumi_matches_with_candidates(
+        artifact_file,
+        repository,
+        revision,
+        provenance,
+        context,
+        |matched| {
+            visit(matched);
+            Ok::<(), std::convert::Infallible>(())
+        },
+    )
+}
+
+pub fn try_visit_pulumi_matches_with_candidates<
+    'artifact,
+    'source,
+    'inventory,
+    'scope,
+    'provider,
+    E,
+>(
+    artifact_file: ArtifactFile<'artifact>,
+    repository: &'artifact str,
+    revision: &'artifact str,
+    provenance: Option<&SourceProvenance<'source>>,
+    context: PulumiMatchContext<'scope, 'inventory, 'provider>,
+    mut visit: impl FnMut(PulumiAssociatedMatch<'_, 'inventory, 'artifact, 'source>) -> Result<(), E>,
+) -> Result<(), PulumiAssociationError<E>> {
+    let PulumiMatchContext {
+        graph,
+        candidates,
+        provider_scopes,
+    } = context;
+    let export = parse_pulumi_export(artifact_file.bytes)?;
+    let artifact_key = SourceKey {
+        repository,
+        revision,
+        path: artifact_file.path,
+    };
+    match_pulumi_with_candidates(
+        &export,
+        graph,
+        candidates,
+        provider_scopes,
+        |matched| {
+            let declaration = match matched {
+                PulumiResourceMatch::Linked { declaration, .. }
+                | PulumiResourceMatch::Unresolved { declaration, .. }
+                | PulumiResourceMatch::NonCloud { declaration } => declaration,
+            };
+            let artifact = ArtifactDeclaration::bind(declaration, artifact_key, SourceKind::Pulumi);
+            visit((associate_artifact(artifact, provenance), matched))
+        },
+    )
+    .map_err(|error| match error {
+        MatchVisitError::Matching(error) => PulumiAssociationError::Match(error),
+        MatchVisitError::Visitor(error) => PulumiAssociationError::Visitor(error),
+    })
 }
 
 #[cfg(kani)]

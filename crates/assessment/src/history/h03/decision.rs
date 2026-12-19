@@ -1,0 +1,63 @@
+#[cfg(inventory_verus)]
+use vstd::prelude::*;
+
+#[cfg_attr(inventory_verus, verus_verify)]
+#[cfg_attr(flux, flux::refined_by(code: int))]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum FieldDecision {
+    #[cfg_attr(flux, flux::variant(FieldDecision[0]))]
+    NoChange,
+    #[cfg_attr(flux, flux::variant(FieldDecision[1]))]
+    Added,
+    #[cfg_attr(flux, flux::variant(FieldDecision[2]))]
+    Removed,
+    #[cfg_attr(flux, flux::variant(FieldDecision[3]))]
+    Changed,
+    #[cfg_attr(flux, flux::variant(FieldDecision[4]))]
+    Unknown,
+}
+#[cfg(inventory_verus)]
+verus! {
+    pub(super) open spec fn field_decision_spec(
+        covered: bool,
+        prior_present: bool,
+        current_present: bool,
+        has_delta: bool,
+    ) -> FieldDecision {
+        if !covered {
+            FieldDecision::Unknown
+        } else if prior_present && current_present && has_delta {
+            FieldDecision::Changed
+        } else if prior_present && !current_present {
+            FieldDecision::Removed
+        } else if !prior_present && current_present {
+            FieldDecision::Added
+        } else {
+            FieldDecision::NoChange
+        }
+    }
+}
+
+#[cfg_attr(inventory_verus, verus_verify)]
+#[cfg_attr(flux, flux::sig(fn(covered: bool, prior_present: bool, current_present: bool, has_delta: bool) -> FieldDecision[if !covered { 4 } else if prior_present && current_present && has_delta { 3 } else if prior_present && !current_present { 2 } else if !prior_present && current_present { 1 } else { 0 }]))]
+#[cfg_attr(inventory_verus, verus_spec(result => ensures
+    result == field_decision_spec(covered, prior_present, current_present, has_delta),
+))]
+pub(super) fn field_decision(
+    covered: bool,
+    prior_present: bool,
+    current_present: bool,
+    has_delta: bool,
+) -> FieldDecision {
+    if !covered {
+        FieldDecision::Unknown
+    } else if prior_present && current_present && has_delta {
+        FieldDecision::Changed
+    } else if prior_present && !current_present {
+        FieldDecision::Removed
+    } else if !prior_present && current_present {
+        FieldDecision::Added
+    } else {
+        FieldDecision::NoChange
+    }
+}

@@ -140,6 +140,17 @@ impl NativeSnapshot {
         &self.contract
     }
 
+    pub async fn scope_observation(
+        &mut self,
+        scope: &inventory_core::inventory::ScopeKey,
+    ) -> Result<Option<pg::LatestScopeObservation>, NativeReadError> {
+        let mut snapshot = self.take()?;
+        let result = timeout_at(self.deadline, snapshot.latest_scope_observation(scope))
+            .await
+            .map_err(|_| NativeReadError::SnapshotExpired)?;
+        self.finish_read(snapshot, result.map_err(NativeReadError::from))
+    }
+
     pub async fn page(
         &mut self,
         filter: &NativeFilter,

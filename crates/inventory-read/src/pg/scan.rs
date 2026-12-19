@@ -1,33 +1,64 @@
 use super::*;
 
-const EDGE_COLUMNS_ARE_BYTEWISE: &str = r#"
-SELECT coalesce((SELECT d.datlocprovider='c' AND d.datcollate='C'
-    AND (SELECT count(*)=0 FROM (SELECT 1 FROM inventory.edges LIMIT 0) AS lock_target)
-    AND (SELECT count(*)=10 AND bool_and(a.attcollation='pg_catalog."default"'::regcollation)
-         FROM pg_catalog.pg_attribute a
-         WHERE a.attrelid='inventory.edges'::regclass AND NOT a.attisdropped
-           AND a.attname IN ('from_account','from_region','from_kind','from_id',
-                              'to_account','to_region','to_kind','to_id','relation','source'))
-    FROM pg_catalog.pg_database d WHERE d.datname=current_database()),false)"#;
+const EDGE_HEAD: &str = r#"SELECT
+                from_account COLLATE "C",from_region COLLATE "C",
+                from_kind COLLATE "C",from_id COLLATE "C",
+                to_account COLLATE "C",to_region COLLATE "C",
+                to_kind COLLATE "C",to_id COLLATE "C",
+                relation COLLATE "C",source COLLATE "C"
+             FROM inventory.edges
+             WHERE (from_account COLLATE "C",from_region COLLATE "C",
+                    from_kind COLLATE "C",from_id COLLATE "C")
+                   IS DISTINCT FROM (to_account COLLATE "C",to_region COLLATE "C",
+                                     to_kind COLLATE "C",to_id COLLATE "C")
+             ORDER BY 1,2,3,4,5,6,7,8,9,10 LIMIT $1"#;
+const EDGE_NEXT: &str = r#"SELECT
+                from_account COLLATE "C",from_region COLLATE "C",
+                from_kind COLLATE "C",from_id COLLATE "C",
+                to_account COLLATE "C",to_region COLLATE "C",
+                to_kind COLLATE "C",to_id COLLATE "C",
+                relation COLLATE "C",source COLLATE "C"
+             FROM inventory.edges
+             WHERE (from_account COLLATE "C",from_region COLLATE "C",
+                    from_kind COLLATE "C",from_id COLLATE "C")
+                   IS DISTINCT FROM (to_account COLLATE "C",to_region COLLATE "C",
+                                     to_kind COLLATE "C",to_id COLLATE "C")
+               AND (from_account COLLATE "C",from_region COLLATE "C",
+                    from_kind COLLATE "C",from_id COLLATE "C",
+                    to_account COLLATE "C",to_region COLLATE "C",
+                    to_kind COLLATE "C",to_id COLLATE "C",
+                    relation COLLATE "C",source COLLATE "C")
+                   > ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)
+             ORDER BY 1,2,3,4,5,6,7,8,9,10 LIMIT $11"#;
+const EDGE_HEAD_ALL: &str = r#"SELECT
+                from_account COLLATE "C",from_region COLLATE "C",
+                from_kind COLLATE "C",from_id COLLATE "C",
+                to_account COLLATE "C",to_region COLLATE "C",
+                to_kind COLLATE "C",to_id COLLATE "C",
+                relation COLLATE "C",source COLLATE "C"
+             FROM inventory.edges
+             ORDER BY 1,2,3,4,5,6,7,8,9,10 LIMIT $1"#;
+const EDGE_NEXT_ALL: &str = r#"SELECT
+                from_account COLLATE "C",from_region COLLATE "C",
+                from_kind COLLATE "C",from_id COLLATE "C",
+                to_account COLLATE "C",to_region COLLATE "C",
+                to_kind COLLATE "C",to_id COLLATE "C",
+                relation COLLATE "C",source COLLATE "C"
+             FROM inventory.edges
+             WHERE (from_account COLLATE "C",from_region COLLATE "C",
+                    from_kind COLLATE "C",from_id COLLATE "C",
+                    to_account COLLATE "C",to_region COLLATE "C",
+                    to_kind COLLATE "C",to_id COLLATE "C",
+                    relation COLLATE "C",source COLLATE "C")
+                   > ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)
+             ORDER BY 1,2,3,4,5,6,7,8,9,10 LIMIT $11"#;
 
-macro_rules! bytewise_edge_query {
-    ($cursor:literal, $limit:literal) => {
-        concat!(
-            "SELECT from_account,from_region,from_kind,from_id,",
-            "to_account,to_region,to_kind,to_id,relation,source FROM inventory.edges ",
-            "WHERE (from_account,from_region,from_kind,from_id) ",
-            "IS DISTINCT FROM (to_account,to_region,to_kind,to_id) ",
-            $cursor,
-            " ORDER BY 1,2,3,4,5,6,7,8,9,10 LIMIT ",
-            $limit
-        )
-    };
+fn metadata_statement(table: &SqlName) -> String {
+    format!(
+        "SELECT account,region,id,octet_length(record)::bigint AS record_bytes FROM inventory.\"{}\" WHERE ($1::text IS NULL OR (account COLLATE \"C\",region COLLATE \"C\",id COLLATE \"C\")>($1,$2,$3)) ORDER BY account COLLATE \"C\",region COLLATE \"C\",id COLLATE \"C\" LIMIT $4",
+        table.as_str()
+    )
 }
-const BYTEWISE_EDGE_HEAD: &str = bytewise_edge_query!("", "$1");
-const BYTEWISE_EDGE_NEXT: &str = bytewise_edge_query!(
-    "AND (from_account,from_region,from_kind,from_id,to_account,to_region,to_kind,to_id,relation,source)>($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)",
-    "$11"
-);
 
 /// One stored resource record, borrowed from the batch that read it.
 #[derive(Clone, Copy, Debug)]
@@ -38,6 +69,86 @@ pub struct RecordRef<'a> {
     pub id: &'a str,
     /// The stored CBOR record body.
     pub record: &'a [u8],
+}
+
+#[derive(Clone, Debug, thiserror::Error)]
+pub enum RecordVisitLimit {
+    #[error("record scan bounds must be nonzero")]
+    InvalidBounds,
+    #[error("record scan exceeds its {max}-row limit")]
+    Rows { max: usize },
+    #[error("record body has {actual} bytes; the per-record limit is {max}")]
+    RecordTooLarge { actual: usize, max: usize },
+    #[error("record scan input exceeds its {max}-byte limit")]
+    Bytes { max: usize },
+}
+
+#[derive(Debug, thiserror::Error)]
+pub enum RecordVisitError<E: std::fmt::Debug> {
+    #[error(transparent)]
+    Store(#[from] StoreError),
+    #[error(transparent)]
+    Limit(#[from] RecordVisitLimit),
+    #[error("record visitor rejected input")]
+    Callback(E),
+}
+
+impl<E: std::fmt::Debug> From<sqlx::Error> for RecordVisitError<E> {
+    fn from(error: sqlx::Error) -> Self {
+        Self::Store(StoreError::from(error))
+    }
+}
+
+struct RecordMetadata {
+    account: String,
+    region: String,
+    id: String,
+    bytes: usize,
+}
+
+impl RecordMetadata {
+    fn from_row(row: &PgRow) -> Result<Self, StoreError> {
+        let bytes = usize::try_from(row.try_get::<i64, _>("record_bytes")?)
+            .map_err(|_| StoreError::StoredRow)?;
+        Ok(Self {
+            account: row.try_get("account")?,
+            region: row.try_get("region")?,
+            id: row.try_get("id")?,
+            bytes,
+        })
+    }
+}
+
+struct RecordVisitBudget {
+    rows: usize,
+    bytes: usize,
+    visited: u64,
+    max_rows: usize,
+    max_bytes: usize,
+    max_record_bytes: usize,
+}
+
+impl RecordVisitBudget {
+    fn new(max_rows: usize, max_bytes: usize, max_record_bytes: usize) -> Self {
+        Self { rows: 0, bytes: 0, visited: 0, max_rows, max_bytes, max_record_bytes }
+    }
+
+    fn include(&mut self, kind: &str, metadata: &RecordMetadata) -> Result<(), RecordVisitLimit> {
+        if metadata.bytes > self.max_record_bytes {
+            return Err(RecordVisitLimit::RecordTooLarge {
+                actual: metadata.bytes,
+                max: self.max_record_bytes,
+            });
+        }
+        self.rows = self.rows.checked_add(1).filter(|rows| *rows <= self.max_rows)
+            .ok_or(RecordVisitLimit::Rows { max: self.max_rows })?;
+        self.bytes = [metadata.account.len(), metadata.region.len(), kind.len(), metadata.id.len(), metadata.bytes]
+            .into_iter()
+            .try_fold(self.bytes, usize::checked_add)
+            .filter(|bytes| *bytes <= self.max_bytes)
+            .ok_or(RecordVisitLimit::Bytes { max: self.max_bytes })?;
+        Ok(())
+    }
 }
 
 /// Identifies the stored content a classification pass and its estate map read.
@@ -61,6 +172,10 @@ pub struct Revision {
 pub struct SnapshotGeneration(String);
 
 impl Snapshot {
+    pub fn snapshot_id(&self) -> u64 {
+        self.snapshot_id
+    }
+
     /// Compare the full MVCC visibility boundary, including in-progress XIDs.
     /// A writer either advances xmax or leaves that set on commit. This covers
     /// direct SQL, per-kind records, tag observations, TRUNCATE and catalog DDL
@@ -213,62 +328,60 @@ impl Snapshot {
     pub async fn visit_edges(
         &mut self,
         batch: usize,
+        visit: impl FnMut(&GraphEdge) -> bool,
+    ) -> Result<(), StoreError> {
+        self.visit_edges_filtered(batch, false, visit).await
+    }
+
+    /// Visits every stored relationship, including self-edges, in keyset batches.
+    /// Stops when `visit` returns `false`.
+    ///
+    /// Continuation pages explicitly collate text keys to preserve bytewise order.
+    pub async fn visit_stored_edges(
+        &mut self,
+        batch: usize,
+        visit: impl FnMut(&GraphEdge) -> bool,
+    ) -> Result<(), StoreError> {
+        self.visit_edges_filtered(batch, true, visit).await
+    }
+
+    pub async fn all_edges_visible(&mut self) -> Result<bool, StoreError> {
+        #[cfg(test)]
+        probes::query();
+        let _: Option<bool> = sqlx::query_scalar("SELECT true FROM inventory.edges LIMIT 0")
+            .fetch_optional(&mut *self.tx)
+            .await?;
+        Ok(sqlx::query_scalar(
+            "SELECT NOT c.relrowsecurity AND NOT c.relforcerowsecurity FROM pg_catalog.pg_class c WHERE c.oid='inventory.edges'::regclass",
+        )
+        .fetch_one(&mut *self.tx)
+        .await?)
+    }
+
+    pub async fn all_references_resolved(&mut self) -> Result<bool, StoreError> {
+        #[cfg(test)]
+        probes::query();
+        Ok(sqlx::query_scalar(
+            "SELECT NOT c.relrowsecurity AND NOT c.relforcerowsecurity AND NOT EXISTS(SELECT 1 FROM inventory.unresolved_refs WHERE resolution<>'resolved') FROM pg_catalog.pg_class c WHERE c.oid='inventory.unresolved_refs'::regclass",
+        )
+        .fetch_one(&mut *self.tx)
+        .await?)
+    }
+    async fn visit_edges_filtered(
+        &mut self,
+        batch: usize,
+        include_self: bool,
         mut visit: impl FnMut(&GraphEdge) -> bool,
     ) -> Result<(), StoreError> {
-        const EDGES: &str = "SELECT \
-                from_account COLLATE \"C\",from_region COLLATE \"C\",\
-                from_kind COLLATE \"C\",from_id COLLATE \"C\",\
-                to_account COLLATE \"C\",to_region COLLATE \"C\",\
-                to_kind COLLATE \"C\",to_id COLLATE \"C\",\
-                relation COLLATE \"C\",source COLLATE \"C\" \
-             FROM inventory.edges \
-             WHERE (from_account,from_region,from_kind,from_id) \
-                   IS DISTINCT FROM (to_account,to_region,to_kind,to_id) \
-               AND ($1::text IS NULL OR \
-                    (from_account COLLATE \"C\",from_region COLLATE \"C\",\
-                     from_kind COLLATE \"C\",from_id COLLATE \"C\",\
-                     to_account COLLATE \"C\",to_region COLLATE \"C\",\
-                     to_kind COLLATE \"C\",to_id COLLATE \"C\",\
-                     relation COLLATE \"C\",source COLLATE \"C\") \
-                    > ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)) \
-             ORDER BY 1,2,3,4,5,6,7,8,9,10 LIMIT $11";
         let limit = i64::try_from(batch).map_err(|_| StoreError::PageLimit)?;
         if limit == 0 {
             return Err(StoreError::PageLimit);
         }
-        #[cfg(test)]
-        probes::query();
-        let bytewise: bool = sqlx::query_scalar(EDGE_COLUMNS_ARE_BYTEWISE)
-            .fetch_one(&mut *self.tx)
-            .await?;
         let mut after: Option<GraphEdge> = None;
         loop {
-            #[cfg(test)]
-            probes::query();
-            let rows = if bytewise && after.is_none() {
-                sqlx::query(BYTEWISE_EDGE_HEAD)
-                    .bind(limit)
-                    .fetch_all(&mut *self.tx)
-                    .await?
-            } else {
-                let mut query = sqlx::query(if bytewise { BYTEWISE_EDGE_NEXT } else { EDGES });
-                for node in [
-                    after.as_ref().map(|edge| &edge.from),
-                    after.as_ref().map(|edge| &edge.to),
-                ] {
-                    query = query
-                        .bind(node.map(|node| node.account.as_str()))
-                        .bind(node.map(|node| node.region.as_str()))
-                        .bind(node.map(|node| node.kind.as_str()))
-                        .bind(node.map(|node| node.id.as_str()));
-                }
-                query
-                    .bind(after.as_ref().map(|edge| edge.relation.as_str()))
-                    .bind(after.as_ref().map(|edge| edge.provenance.as_str()))
-                    .bind(limit)
-                    .fetch_all(&mut *self.tx)
-                    .await?
-            };
+            let rows = self
+                .fetch_edge_page(include_self, after.as_ref(), limit)
+                .await?;
             let mut last = None;
             for row in &rows {
                 let edge = GraphEdge {
@@ -289,6 +402,42 @@ impl Snapshot {
         }
     }
 
+    async fn fetch_edge_page(
+        &mut self,
+        include_self: bool,
+        after: Option<&GraphEdge>,
+        limit: i64,
+    ) -> Result<Vec<sqlx::postgres::PgRow>, StoreError> {
+        #[cfg(test)]
+        probes::query();
+        let query_text = match (include_self, after.is_some()) {
+            (false, false) => EDGE_HEAD,
+            (false, true) => EDGE_NEXT,
+            (true, false) => EDGE_HEAD_ALL,
+            (true, true) => EDGE_NEXT_ALL,
+        };
+        let query = sqlx::query(query_text);
+        let query = if let Some(edge) = after {
+            query
+                .bind(edge.from.account.as_str())
+                .bind(edge.from.region.as_str())
+                .bind(edge.from.kind.as_str())
+                .bind(edge.from.id.as_str())
+                .bind(edge.to.account.as_str())
+                .bind(edge.to.region.as_str())
+                .bind(edge.to.kind.as_str())
+                .bind(edge.to.id.as_str())
+                .bind(edge.relation.as_str())
+                .bind(edge.provenance.as_str())
+        } else {
+            query
+        };
+        Ok(query
+            .bind(limit)
+            .fetch_all(&mut *self.tx)
+            .await?)
+    }
+
     /// Visits every stored resource record, kind by kind, in key order.
     ///
     /// Records are read from each kind's record table in keyset batches of
@@ -304,6 +453,178 @@ impl Snapshot {
         visit: impl FnMut(RecordRef<'_>),
     ) -> Result<u64, StoreError> {
         self.visit_records_where(batch, |_| true, visit).await
+    }
+
+    /// Visits records until the callback rejects one, bounding rows and bytes before bodies are fetched.
+    pub async fn visit_records_bounded<E: std::fmt::Debug>(
+        &mut self,
+        batch: usize,
+        max_rows: usize,
+        max_bytes: usize,
+        max_record_bytes: usize,
+        mut visit: impl FnMut(RecordRef<'_>) -> Result<(), E>,
+    ) -> Result<u64, RecordVisitError<E>> {
+        validate_page_limit(batch)?;
+        if max_rows == 0 || max_bytes == 0 || max_record_bytes == 0 {
+            return Err(RecordVisitLimit::InvalidBounds.into());
+        }
+        let resource_count = self.preflight_record_scan(max_rows).await?;
+        let kinds = queries::included_kind_tables(self, |_| true).await?;
+        let mut preflight = RecordVisitBudget::new(max_rows, max_bytes, max_record_bytes);
+        for kind in &kinds {
+            let table = queries::table_for(self, kind).await?.clone();
+            self.preflight_bounded_kind(kind, &table, batch, &mut preflight).await?;
+        }
+        if preflight.rows != resource_count {
+            return Err(StoreError::StoredRow.into());
+        }
+        let mut visit_budget = RecordVisitBudget::new(max_rows, max_bytes, max_record_bytes);
+        for kind in &kinds {
+            let table = queries::table_for(self, kind).await?.clone();
+            self.visit_bounded_kind(kind, &table, batch, &mut visit_budget, &mut visit).await?;
+        }
+        if visit_budget.rows != resource_count {
+            return Err(StoreError::StoredRow.into());
+        }
+        Ok(visit_budget.visited)
+    }
+
+    async fn preflight_bounded_kind<E: std::fmt::Debug>(
+        &mut self,
+        kind: &str,
+        table: &SqlName,
+        batch: usize,
+        budget: &mut RecordVisitBudget,
+    ) -> Result<(), RecordVisitError<E>> {
+        let statement = metadata_statement(table);
+        let limit = i64::try_from(batch).map_err(|_| StoreError::PageLimit)?;
+        let mut after: Option<(String, String, String)> = None;
+        loop {
+            let rows = self.fetch_record_metadata(&statement, after.as_ref(), limit).await?;
+            if rows.is_empty() {
+                return Ok(());
+            }
+            let mut last = None;
+            for row in &rows {
+                let metadata = RecordMetadata::from_row(row)?;
+                budget.include(kind, &metadata)?;
+                last = Some((metadata.account, metadata.region, metadata.id));
+            }
+            after = last;
+            if rows.len() < batch {
+                return Ok(());
+            }
+        }
+    }
+
+    async fn preflight_record_scan<E: std::fmt::Debug>(
+        &mut self,
+        max_rows: usize,
+    ) -> Result<usize, RecordVisitError<E>> {
+        let (count, invalid_identity): (i64, bool) = sqlx::query_as(
+            "SELECT count(*), coalesce(bool_or(octet_length(account)<>12 OR octet_length(region)>64 OR octet_length(kind)>256 OR octet_length(id)>4096),false) FROM inventory.resources",
+        )
+        .fetch_one(&mut *self.tx)
+        .await?;
+        let count = usize::try_from(count).map_err(|_| StoreError::StoredRow)?;
+        if count > max_rows {
+            return Err(RecordVisitLimit::Rows { max: max_rows }.into());
+        }
+        if invalid_identity {
+            return Err(StoreError::StoredRow.into());
+        }
+        Ok(count)
+    }
+
+    async fn visit_bounded_kind<E: std::fmt::Debug>(
+        &mut self,
+        kind: &str,
+        table: &SqlName,
+        batch: usize,
+        budget: &mut RecordVisitBudget,
+        visit: &mut impl FnMut(RecordRef<'_>) -> Result<(), E>,
+    ) -> Result<(), RecordVisitError<E>> {
+        let statement = metadata_statement(table);
+        let limit = i64::try_from(batch).map_err(|_| StoreError::PageLimit)?;
+        let mut after: Option<(String, String, String)> = None;
+        loop {
+            let rows = self.fetch_record_metadata(&statement, after.as_ref(), limit).await?;
+            if rows.is_empty() {
+                return Ok(());
+            }
+            let mut keys = Vec::with_capacity(rows.len());
+            for row in &rows {
+                let metadata = RecordMetadata::from_row(row)?;
+                budget.include(kind, &metadata)?;
+                keys.push(metadata);
+            }
+            self.visit_record_batch(kind, table, &keys, budget, visit).await?;
+            let Some(last) = keys.last() else {
+                return Err(StoreError::StoredRow.into());
+            };
+            after = Some((last.account.clone(), last.region.clone(), last.id.clone()));
+            if rows.len() < batch {
+                return Ok(());
+            }
+        }
+    }
+
+    async fn fetch_record_metadata<E: std::fmt::Debug>(
+        &mut self,
+        statement: &str,
+        after: Option<&(String, String, String)>,
+        limit: i64,
+    ) -> Result<Vec<PgRow>, RecordVisitError<E>> {
+        Ok(sqlx::query(sqlx::AssertSqlSafe(statement))
+            .bind(after.map(|(account, _, _)| account.as_str()))
+            .bind(after.map(|(_, region, _)| region.as_str()))
+            .bind(after.map(|(_, _, id)| id.as_str()))
+            .bind(limit)
+            .fetch_all(&mut *self.tx)
+            .await?)
+    }
+
+    async fn visit_record_batch<E: std::fmt::Debug>(
+        &mut self,
+        kind: &str,
+        table: &SqlName,
+        keys: &[RecordMetadata],
+        budget: &mut RecordVisitBudget,
+        visit: &mut impl FnMut(RecordRef<'_>) -> Result<(), E>,
+    ) -> Result<(), RecordVisitError<E>> {
+        let accounts: Vec<&str> = keys.iter().map(|key| key.account.as_str()).collect();
+        let regions: Vec<&str> = keys.iter().map(|key| key.region.as_str()).collect();
+        let ids: Vec<&str> = keys.iter().map(|key| key.id.as_str()).collect();
+        let query = format!(
+            "SELECT stored.account,stored.region,stored.id,stored.record FROM inventory.\"{}\" stored JOIN unnest($1::text[],$2::text[],$3::text[]) WITH ORDINALITY AS requested(account,region,id,ordinal) USING(account,region,id) ORDER BY requested.ordinal",
+            table.as_str()
+        );
+        let mut details = sqlx::query(sqlx::AssertSqlSafe(query.as_str()))
+            .bind(accounts)
+            .bind(regions)
+            .bind(ids)
+            .fetch(&mut *self.tx);
+        let mut index = 0_usize;
+        while let Some(row) = details.try_next().await? {
+            let account: &str = row.try_get("account")?;
+            let region: &str = row.try_get("region")?;
+            let id: &str = row.try_get("id")?;
+            let record: &[u8] = row.try_get("record")?;
+            let key = keys.get(index).ok_or(StoreError::StoredRow)?;
+            if (account, region, id) != (key.account.as_str(), key.region.as_str(), key.id.as_str())
+                || record.len() != key.bytes
+            {
+                return Err(StoreError::StoredRow.into());
+            }
+            visit(RecordRef { account, region, kind, id, record })
+                .map_err(RecordVisitError::Callback)?;
+            index = index.checked_add(1).ok_or(StoreError::StoredRow)?;
+            budget.visited = budget.visited.checked_add(1).ok_or(StoreError::StoredRow)?;
+        }
+        if index != keys.len() {
+            return Err(StoreError::StoredRow.into());
+        }
+        Ok(())
     }
 
     /// [`Self::visit_records`] over only the kinds `include` accepts; other

@@ -52,7 +52,9 @@ script_mod! {
 pub enum EstateState<'a> {
     Loading,
     Failed(&'a str),
+    FailedWithUnverified { error: &'a str, unknown: u64, unreadable: u64 },
     Ready,
+    ReadyWithUnverified { unknown: u64, unreadable: u64 },
 }
 
 /// Emitted when a dot is clicked (`open: false`) or double-clicked
@@ -183,18 +185,49 @@ pub struct EstateMap {
     chip_page: usize,
 }
 
+fn append_excluded(message: &mut String, excluded: u64) {
+    if excluded > 0 {
+        message.push_str(&format!(" · {excluded} excluded"));
+    }
+}
+
+fn estate_message(state: EstateState<'_>, estate: &Estate) -> String {
+    match state {
+        EstateState::Loading => "Loading estate…".to_owned(),
+        EstateState::Failed(error) => {
+            let mut message = error.to_owned();
+            append_excluded(&mut message, estate.excluded);
+            message
+        }
+        EstateState::FailedWithUnverified { error, unknown, unreadable } => {
+            let mut message = format!("{error} · {unknown} unknown · {unreadable} unreadable");
+            append_excluded(&mut message, estate.excluded);
+            message
+        }
+        EstateState::Ready if estate.nodes.is_empty() => {
+            let mut message = "No deployed resources verified in this snapshot".to_owned();
+            append_excluded(&mut message, estate.excluded);
+            message
+        }
+        EstateState::ReadyWithUnverified { unknown, unreadable } if estate.nodes.is_empty() => {
+            let mut message = format!("No deployed resources verified in this snapshot · {unknown} unknown · {unreadable} unreadable");
+            append_excluded(&mut message, estate.excluded);
+            message
+        }
+        EstateState::ReadyWithUnverified { unknown, unreadable } => {
+            let mut message = format!("{unknown} unknown · {unreadable} unreadable");
+            append_excluded(&mut message, estate.excluded);
+            message
+        }
+        EstateState::Ready => String::new(),
+    }
+}
+
 impl EstateMap {
     /// Take a new estate. Relayouts only when its resources or relationships
     /// changed; returns whether the drawn estate changed.
     pub fn set_estate(&mut self, cx: &mut Cx, estate: &Estate, state: EstateState<'_>) -> bool {
-        self.message = match state {
-            EstateState::Loading => "Loading estate…".to_owned(),
-            EstateState::Failed(error) => error.to_owned(),
-            EstateState::Ready if estate.nodes.is_empty() => {
-                "No deployed resources in this sweep.".to_owned()
-            }
-            EstateState::Ready => String::new(),
-        };
+        self.message = estate_message(state, estate);
         // The fingerprint covers every row (drawn or not), so an unchanged
         // estate never relays out, refits or drops the hover.
         let fingerprint = model::fingerprint(estate);
@@ -227,6 +260,10 @@ impl EstateMap {
 
     pub fn model(&self) -> &EstateModel {
         &self.model
+    }
+
+    pub fn message(&self) -> &str {
+        &self.message
     }
 
     /// Services by size, the chips' order.

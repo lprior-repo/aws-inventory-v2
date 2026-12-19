@@ -6,9 +6,9 @@ use sqlx::{Connection, Row, postgres::PgConnection};
 type TestResult<T = ()> = Result<T, Box<dyn std::error::Error>>;
 
 #[test]
-fn claim_batch_sort_keeps_depth_on_first_output_and_preserves_leases() -> TestResult {
+fn claim_batch_preserves_claim_precedence_and_completion_depth() -> TestResult {
     for count in [1_usize, 16, 256] {
-        let sweep = SweepId::new("sorted-claims".to_owned())?;
+        let sweep = SweepId::new("ordered-claims".to_owned())?;
         let mut leases = Vec::with_capacity(count);
         for index in (0..count).rev() {
             let operation = OperationId::parse(&format!("Op{index:03}"))?;
@@ -38,7 +38,7 @@ fn claim_batch_sort_keeps_depth_on_first_output_and_preserves_leases() -> TestRe
         assert!(
             leases
                 .windows(2)
-                .all(|pair| pair[0].scope() < pair[1].scope())
+                .all(|pair| pair[0].scope() > pair[1].scope())
         );
         assert_eq!(
             leases.first().and_then(|lease| lease.pending_work),
@@ -50,11 +50,105 @@ fn claim_batch_sort_keeps_depth_on_first_output_and_preserves_leases() -> TestRe
                 .skip(1)
                 .all(|lease| lease.pending_work.is_none())
         );
-        for (index, lease) in leases.iter().enumerate() {
+        for (lease, index) in leases.iter().zip((0..count).rev()) {
             assert_eq!(lease.generation(), i64::try_from(index)?);
             assert_eq!(lease.lease_until_ms, 20_000 + i64::try_from(index)?);
         }
     }
+    Ok(())
+}
+
+fn catalog_registry() -> TestResult<crate::inventory::SchemaRegistry> {
+    let path =
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../catalog/aws-api.catalog");
+    let bytes = std::fs::read(path)?;
+    let catalog = crate::inventory::CompleteCatalog::from_bytes(&bytes)?;
+    Ok(crate::inventory::SchemaRegistry::from_complete(&catalog)?)
+}
+
+fn reviewed_scope(operation: &str) -> TestResult<ScopeKey> {
+    Ok(ScopeKey::new(
+        AccountId::parse("123456789012")?,
+        Region::parse("us-east-1")?,
+        ServiceId::parse("ec2")?,
+        OperationId::parse(operation)?,
+        None,
+    )?)
+}
+
+#[tokio::test]
+#[ignore = "requires INVENTORY_POSTGRES_URL and the generated catalog"]
+async fn production_bulk_claim_batch_returns_cold_chain_before_independent_leaves_and_skips_ineligible()
+-> TestResult {
+    use crate::inventory::{DatabaseUrl, PgStore, PgWriteConfig, WorkSpec};
+
+    let database = inventory_harness::postgres::TestDatabase::create(
+        &inventory_harness::postgres::admin_url()?,
+    )
+    .await?;
+    let result = async {
+        let url = DatabaseUrl::parse(database.url())?;
+        let store =
+            PgStore::create_fresh(&url, catalog_registry()?, PgWriteConfig::default()).await?;
+        let sweep = SweepId::new("cold-chain-priority".to_owned())?;
+        let mut works = Vec::with_capacity(258);
+        for index in 0..256 {
+            let scope =
+                reviewed_scope("DescribeInstances")?.with_branch(format!("leaf-{index}"))?;
+            works.push(WorkSpec::new(sweep.clone(), scope, None, Vec::new())?);
+        }
+        let mut ineligible = WorkSpec::new(
+            sweep.clone(),
+            reviewed_scope("DescribeSubnets")?,
+            None,
+            Vec::new(),
+        )?;
+        ineligible.mark_region_unavailable();
+        ineligible.prioritize_cold_start();
+        works.push(ineligible);
+        let mut chain = WorkSpec::new(
+            sweep.clone(),
+            reviewed_scope("DescribeVpcs")?,
+            None,
+            Vec::new(),
+        )?;
+        chain.prioritize_cold_start();
+        works.push(chain);
+        store.seed_works(&works).await?;
+
+        let claimed = store.claim_batch_with_depth(&sweep, 1, 60_000, 257).await?;
+        assert_eq!(claimed.len(), 257);
+        assert_eq!(
+            claimed
+                .first()
+                .map(|lease| lease.scope().operation().as_str()),
+            Some("DescribeVpcs")
+        );
+        assert!(
+            claimed
+                .iter()
+                .skip(1)
+                .all(|lease| lease.scope().operation().as_str() == "DescribeInstances")
+        );
+        assert!(claimed.iter().all(|lease| lease.generation() == 1));
+        assert_eq!(
+            claimed
+                .first()
+                .and_then(crate::inventory::WorkLease::pending_work),
+            Some(257)
+        );
+        assert!(
+            claimed
+                .get(1)
+                .is_some_and(|lease| lease.pending_work().is_none())
+        );
+        store.close().await;
+        Ok::<_, Box<dyn std::error::Error>>(())
+    }
+    .await;
+    let cleanup = database.finish().await;
+    result?;
+    cleanup?;
     Ok(())
 }
 

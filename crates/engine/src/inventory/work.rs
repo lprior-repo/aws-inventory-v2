@@ -5,10 +5,10 @@ use std::sync::Arc;
 mod continuation_deadline;
 pub(in crate::inventory) mod transitions;
 use transitions::decode_scope;
-pub(super) use transitions::{decode_resource, ownership_scope_bytes, resource_bytes};
+pub use transitions::ownership_scope_bytes;
+pub(super) use transitions::{decode_resource, resource_bytes};
 
 const MAX_SWEEP_ID: usize = 128;
-const MAX_SCOPE_BYTES: usize = 16_384;
 
 pub fn persisted_scope(bytes: &[u8]) -> Result<ScopeKey, StoreError> {
     decode_scope(bytes)

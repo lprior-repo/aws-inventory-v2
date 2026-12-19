@@ -80,6 +80,67 @@ async fn in_flight_stays_at_the_configured_number_until_the_queue_empties() -> R
 }
 
 #[tokio::test]
+async fn result_waits_for_every_admitted_page_to_acknowledge_completion() -> Result<(), SweepError> {
+    let admitted = RefCell::new(Vec::new());
+    let completed = Rc::new(RefCell::new(Vec::new()));
+    let (last_tx, last_rx) = tokio::sync::oneshot::channel();
+    let last = Rc::new(RefCell::new(Some(last_rx)));
+    let claims = Cell::new(0);
+    let claim = |_limit: u16| {
+        if claims.replace(1) == 0 {
+            std::future::ready(Ok(vec![0_u8, 1_u8]))
+        } else {
+            std::future::ready(Ok(Vec::new()))
+        }
+    };
+    let process_last = Rc::clone(&last);
+    let process_admitted = &admitted;
+    let run = run(
+        2,
+        || true,
+        || 0,
+        tokio::time::Instant::now,
+        claim,
+        move |page| {
+            process_admitted.borrow_mut().push(page);
+            let last = Rc::clone(&process_last);
+            async move {
+                if page == 1 {
+                    last.borrow_mut()
+                        .take()
+                        .ok_or(SweepError::Operation("last acknowledgement receiver absent"))?
+                        .await
+                        .map_err(|_| SweepError::Operation("last acknowledgement lost"))?;
+                }
+                Ok((
+                    SweepSummary {
+                        resource_writes: 1,
+                        ..SweepSummary::default()
+                    },
+                    true,
+                ))
+            }
+        },
+        {
+            let completed = Rc::clone(&completed);
+            move |remaining| completed.borrow_mut().push(remaining)
+        },
+    );
+    tokio::pin!(run);
+    assert!(matches!(
+        futures_util::poll!(&mut run),
+        std::task::Poll::Pending
+    ));
+    assert_eq!(*admitted.borrow(), [0, 1]);
+    assert_eq!(*completed.borrow(), [1]);
+    assert!(last_tx.send(()).is_ok());
+    let summary = run.await?;
+    assert_eq!(summary.resource_writes, 2);
+    assert_eq!(*completed.borrow(), [1, 0]);
+    Ok(())
+}
+
+#[tokio::test]
 async fn one_stalled_page_does_not_stop_the_others() -> Result<(), SweepError> {
     let queue = fake_queue(0..10);
     let pages_ran = Cell::new(0);

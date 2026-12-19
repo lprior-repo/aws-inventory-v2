@@ -16,6 +16,7 @@ pub(crate) use reference_records::{
     wildcard_grant, write_directory_header,
 };
 use reference_records::{authority_for, census_digests, committed_file, frame_digest};
+
 pub(crate) const REGION: &str = "us-east-1";
 pub(crate) const KIND: &str = "AWS::EC2::Instance";
 pub(crate) const OTHER_KIND: &str = "AWS::EC2::Subnet";

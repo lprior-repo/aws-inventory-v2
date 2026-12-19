@@ -1,3 +1,7 @@
+use super::e01::{
+    AbsenceDecision, AbsenceEvidence, AbsenceQuery, AbsenceReason, FreshnessWindow,
+    classify_absence,
+};
 use inventory_core::{
     inventory::{
         EpochMillis, MAX_TAG_KEY_CHARS, MAX_TAG_VALUE_CHARS, ResourceKey, ScopeKey, ScopeOutcome,
@@ -9,6 +13,8 @@ use thiserror::Error;
 
 mod decision;
 
+pub use crate::evidence_types::{FindingStatus, ResourceEligibility};
+
 pub const MAX_INPUT_RESOURCES: usize = 100_000;
 pub const MAX_INPUT_EXCLUSIONS: usize = 100_000;
 pub const MAX_INPUT_SCOPES: usize = 4_096;
@@ -18,12 +24,6 @@ pub const MAX_SUPPRESSION_ALLOWANCES: usize = 32;
 pub const MAX_TAGS_PER_RESOURCE: usize = 100;
 pub const MAX_AGE_WINDOW_MS: u64 = 31_536_000_000;
 pub const DEFAULT_MINIMUM_AGE_MS: u64 = 86_400_000;
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum ResourceEligibility {
-    Eligible,
-    Default,
-}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct AgePolicy {
@@ -98,6 +98,8 @@ pub struct ResourceInput<'a> {
     pub age: AgeEvidence,
     pub source_scope: &'a ScopeKey,
     pub tags: TagEvidence<'a>,
+    pub absence: Option<&'a AbsenceEvidence<'a>>,
+    pub maximum_field_age_ms: i64,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -117,15 +119,6 @@ pub struct Finding<'a> {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum FindingStatus {
-    SelectedEligible,
-    SelectedDefault,
-    Held,
-    Suppressed,
-    Unknown,
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum FindingReason<'a> {
     None,
     Age(HoldReason),
@@ -135,8 +128,10 @@ pub enum FindingReason<'a> {
     MissingScope,
     ConflictingScope,
     PartialTags,
+    FailedTags,
     UnobservedTags,
     ScopeMismatch,
+    Deployment(AbsenceReason),
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -254,6 +249,8 @@ pub enum IntakeError {
     SuppressionLimit,
     #[error("resource tag evidence does not match the resource or exceeds its bound")]
     InvalidTagEvidence,
+    #[error("deployed-subject evidence is missing or exceeds its bound")]
+    InvalidDeploymentEvidence,
     #[error("intake-plan allocation failed")]
     Allocation,
 }
@@ -340,7 +337,7 @@ pub fn compile_intake<'a>(
             ScopeResult::Conflicting => (FindingStatus::Unknown, FindingReason::ConflictingScope),
             ScopeResult::Mismatch => (FindingStatus::Unknown, FindingReason::ScopeMismatch),
             ScopeResult::Outcome(ScopeOutcome::Complete) => {
-                evaluate_resource(policy, resource, suppressions)
+                    evaluate_resource(policy, resource, suppressions, &sorted_scopes)
             }
             ScopeResult::Outcome(outcome) => {
                 (FindingStatus::Unknown, FindingReason::Scope(outcome))
@@ -379,6 +376,7 @@ fn evaluate_resource<'a>(
     policy: AgePolicy,
     resource: &ResourceInput<'a>,
     suppressions: &[SuppressionAllowance<'a>],
+    scopes: &[&ScopeEvidence<'a>],
 ) -> (FindingStatus, FindingReason<'a>) {
     if let AgeDecision::Held { reason } = check_age(policy, resource.age) {
         return (FindingStatus::Held, FindingReason::Age(reason));
@@ -399,6 +397,11 @@ fn evaluate_resource<'a>(
         }
         TagEvidence::Observed(observation) => observation,
     };
+    if observation.tags().is_empty()
+        && (observation.coverage() == TagCoverage::Complete || resource.absence.is_some())
+    {
+        return absence_decision(resource, observation, scopes);
+    }
     match observation.coverage() {
         TagCoverage::Complete => {
             match matching_suppression(observation, suppressions, resource.age.evaluated_at_ms) {
@@ -413,10 +416,34 @@ fn evaluate_resource<'a>(
                 SuppressionMatch::None => selected_status(resource.eligibility),
             }
         }
-        TagCoverage::Partial | TagCoverage::Failed => {
-            (FindingStatus::Unknown, FindingReason::PartialTags)
-        }
+        TagCoverage::Partial => (FindingStatus::Unknown, FindingReason::PartialTags),
+        TagCoverage::Failed => (FindingStatus::Unknown, FindingReason::FailedTags),
         TagCoverage::Unobserved => (FindingStatus::Unknown, FindingReason::UnobservedTags),
+    }
+}
+
+fn absence_decision<'a>(
+    resource: &ResourceInput<'a>,
+    observation: &TagObservation,
+    scopes: &[&ScopeEvidence<'a>],
+) -> (FindingStatus, FindingReason<'a>) {
+    match classify_absence(AbsenceQuery {
+        eligibility: resource.eligibility,
+        resource: resource.key,
+        observation,
+        expected_scope: resource.source_scope,
+        scopes,
+        evidence: resource.absence,
+        freshness: match FreshnessWindow::new(
+            resource.age.evaluated_at_ms,
+            resource.maximum_field_age_ms,
+        ) {
+            Ok(window) => window,
+            Err(reason) => return (FindingStatus::Unknown, FindingReason::Deployment(reason)),
+        },
+    }) {
+        AbsenceDecision::Permit => selected_status(resource.eligibility),
+        AbsenceDecision::Unknown(reason) => (FindingStatus::Unknown, FindingReason::Deployment(reason)),
     }
 }
 
@@ -528,6 +555,69 @@ fn collect_scope_findings<'a>(
     Ok(findings)
 }
 
+fn absence_reason_category(reason: AbsenceReason) -> ReasonCategory {
+    match reason {
+        AbsenceReason::ScopeMismatch
+        | AbsenceReason::MissingScope
+        | AbsenceReason::MissingScopeObservation
+        | AbsenceReason::UnboundObservation
+        | AbsenceReason::SweepMismatch
+        | AbsenceReason::ConflictingScope
+        | AbsenceReason::IncompleteScope(_) => ReasonCategory::Scope,
+        AbsenceReason::IneligibleSubject
+        | AbsenceReason::MissingDeployment
+        | AbsenceReason::SubjectMismatch
+        | AbsenceReason::ExcludedSubject
+        | AbsenceReason::UnknownDeployment
+        | AbsenceReason::DeploymentMismatch
+        | AbsenceReason::MissingFieldSource
+        | AbsenceReason::ConflictingFieldSources
+        | AbsenceReason::FieldMismatch
+        | AbsenceReason::UnrelatedFieldSource
+        | AbsenceReason::TooManyFieldSources
+        | AbsenceReason::ObservationMismatch
+        | AbsenceReason::ItemPresent
+        | AbsenceReason::PartialField
+        | AbsenceReason::FailedField
+        | AbsenceReason::UnobservedField
+        | AbsenceReason::StaleField
+        | AbsenceReason::InvalidTime => ReasonCategory::TagEvidence,
+    }
+}
+fn absence_reason_label(reason: AbsenceReason) -> &'static str {
+    match reason {
+        AbsenceReason::IneligibleSubject => "absence_subject_ineligible",
+        AbsenceReason::MissingDeployment => "absence_deployment_missing",
+        AbsenceReason::SubjectMismatch => "absence_subject_mismatch",
+        AbsenceReason::ExcludedSubject => "absence_subject_excluded",
+        AbsenceReason::UnknownDeployment => "absence_deployment_unknown",
+        AbsenceReason::DeploymentMismatch => "absence_deployment_mismatch",
+        AbsenceReason::MissingFieldSource => "absence_field_source_missing",
+        AbsenceReason::ConflictingFieldSources => "absence_field_source_conflict",
+        AbsenceReason::FieldMismatch => "absence_field_mismatch",
+        AbsenceReason::UnboundObservation => "absence_provenance_unbound",
+        AbsenceReason::SweepMismatch => "absence_sweep_mismatch",
+        AbsenceReason::UnrelatedFieldSource => "absence_field_source_unrelated",
+        AbsenceReason::TooManyFieldSources => "absence_field_source_limit",
+        AbsenceReason::ObservationMismatch => "absence_observation_mismatch",
+        AbsenceReason::ScopeMismatch => "scope_mismatch",
+        AbsenceReason::MissingScope => "scope_missing",
+        AbsenceReason::MissingScopeObservation => "scope_observation_missing",
+        AbsenceReason::ConflictingScope => "scope_conflict",
+        AbsenceReason::IncompleteScope(ScopeOutcome::Complete) => "scope_complete",
+        AbsenceReason::IncompleteScope(ScopeOutcome::Partial) => "scope_partial",
+        AbsenceReason::IncompleteScope(ScopeOutcome::Inaccessible) => "scope_inaccessible",
+        AbsenceReason::IncompleteScope(ScopeOutcome::Unsupported) => "scope_unsupported",
+        AbsenceReason::IncompleteScope(ScopeOutcome::Failed) => "scope_failed",
+        AbsenceReason::IncompleteScope(ScopeOutcome::Unobserved) => "scope_unobserved",
+        AbsenceReason::ItemPresent => "absence_item_present",
+        AbsenceReason::PartialField => "absence_field_partial",
+        AbsenceReason::FailedField => "absence_field_failed",
+        AbsenceReason::UnobservedField => "absence_field_unobserved",
+        AbsenceReason::StaleField => "absence_field_stale",
+        AbsenceReason::InvalidTime => "absence_time_invalid",
+    }
+}
 fn count_reasons<'a>(
     findings: &[Finding<'a>],
     exclusions: &[ExclusionFinding<'a>],
@@ -570,10 +660,15 @@ fn count_reasons<'a>(
             FindingReason::Scope(_) | FindingReason::ConflictingScope => continue,
             FindingReason::MissingScope => (ReasonCategory::Scope, "scope_missing"),
             FindingReason::PartialTags => (ReasonCategory::TagEvidence, "tag_evidence_incomplete"),
+            FindingReason::FailedTags => (ReasonCategory::TagEvidence, "tag_evidence_failed"),
             FindingReason::UnobservedTags => {
                 (ReasonCategory::TagEvidence, "tag_evidence_unobserved")
             }
             FindingReason::ScopeMismatch => (ReasonCategory::Scope, "scope_mismatch"),
+            FindingReason::Deployment(reason) => (
+                absence_reason_category(reason),
+                absence_reason_label(reason),
+            ),
         };
         counts.push(ReasonCount {
             category,
@@ -658,7 +753,7 @@ fn validate_inputs<'s, 'a>(
     if suppressions.len() > MAX_SUPPRESSION_ALLOWANCES {
         return Err(IntakeError::SuppressionLimit);
     }
-    let mut sorted_resources: Vec<&ResourceInput<'_>> = Vec::new();
+    let mut sorted_resources: Vec<&'s ResourceInput<'a>> = Vec::new();
     sorted_resources
         .try_reserve_exact(resources.len())
         .map_err(|_| IntakeError::Allocation)?;
@@ -671,13 +766,18 @@ fn validate_inputs<'s, 'a>(
         return Err(IntakeError::DuplicateInput);
     }
     for resource in resources {
+        if resource.absence.is_some_and(|absence| {
+            absence.field_sources.len() > super::e01::MAX_FIELD_SOURCES
+        }) {
+            return Err(IntakeError::InvalidDeploymentEvidence);
+        }
         if let TagEvidence::Observed(tags) = resource.tags
             && (tags.resource() != resource.key || tags.tags().len() > MAX_TAGS_PER_RESOURCE)
         {
             return Err(IntakeError::InvalidTagEvidence);
         }
     }
-    let mut sorted_exclusions: Vec<&ExcludedResource<'_>> = Vec::new();
+    let mut sorted_exclusions: Vec<&'s ExcludedResource<'a>> = Vec::new();
     sorted_exclusions
         .try_reserve_exact(exclusions.len())
         .map_err(|_| IntakeError::Allocation)?;

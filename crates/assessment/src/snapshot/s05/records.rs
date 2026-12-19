@@ -17,6 +17,12 @@ impl CensusMembers {
         Self([0; CENSUS_WORDS])
     }
 
+    pub(super) fn is_live(&self, index: usize) -> bool {
+        self.0
+            .get(index / 64)
+            .is_some_and(|word| *word & (1u64 << (index % 64)) == 0)
+    }
+
     fn insert(&mut self, member: u32) -> Result<(), CodecError> {
         let index = usize::try_from(member / 64).map_err(|_| CodecError::Bound)?;
         let word = self.0.get_mut(index).ok_or(CodecError::Resolution)?;
@@ -30,11 +36,8 @@ impl CensusMembers {
 }
 
 impl<'a> EndpointEvidenceSet<'a> {
-    fn is_live(&self, index: usize) -> bool {
-        self.retired
-            .0
-            .get(index / 64)
-            .is_some_and(|word| *word & (1u64 << (index % 64)) == 0)
+    pub(in crate::snapshot) fn is_live(&self, index: usize) -> bool {
+        self.retired.is_live(index)
     }
 
     fn get(&self, endpoint: Endpoint<'_>) -> Option<Endpoint<'a>> {
@@ -182,6 +185,7 @@ pub(super) fn verify_census<'a>(
     Ok(EndpointEvidenceSet {
         entries,
         authority: digests,
+        native_authority: Some(authority),
         retired,
         grants,
     })
@@ -222,6 +226,18 @@ fn verify_record_bytes<'a>(
         return Err(CodecError::Resolution);
     }
     Ok(grants)
+}
+
+pub(super) fn native_member_index(
+    evidence: &EndpointEvidenceSet<'_>,
+    endpoint: Endpoint<'_>,
+) -> Option<u32> {
+    evidence
+        .entries
+        .binary_search_by(|entry| entry.endpoint().cmp(&endpoint))
+        .ok()
+        .filter(|index| evidence.is_live(*index))
+        .and_then(|index| u32::try_from(index).ok())
 }
 
 fn verify_coverage(

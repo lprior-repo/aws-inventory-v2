@@ -40,14 +40,15 @@ Collection is read-only in AWS. Keep live reports and record exports private.
 
 Rust 1.100 stable (`rustup toolchain install 1.100.0`), a C toolchain, and CMake.
 
-The pinned AWS API models are the `.local/aws-models` submodule. Generate the
-catalog before the first build:
+Install the Moon version pinned in `.prototools`. From a fresh clone, fetch
+the reviewed catalog inputs, then let Moon fetch the pinned AWS models and
+generate the catalog:
 
 ```bash
-git lfs install
-git lfs pull
-git submodule update --init --depth 1 -- .local/aws-models
-cargo run --locked --release -p inventory-harness --no-default-features --bin inventory-catalog-bootstrap -- --root .
+git lfs install --local
+git fetch --no-tags origin fabcbd702dad135aace124ae477add0685afc99e
+git lfs fetch origin fabcbd702dad135aace124ae477add0685afc99e
+moon run aws-inventory:catalog-bootstrap
 cargo build --locked --release --features fleet
 ```
 
@@ -92,12 +93,12 @@ cargo run --locked -p inventory-harness --bin inventory-harness -- postgres fixt
 
 ### Local verification with Moon
 
-Install [Moon 2.6.6](https://github.com/moonrepo/moon/releases/tag/v2.6.6)
-(or run `proto install moon` with proto already installed). With rustup's Cargo on `PATH`, Moon uses the existing Rust 1.100.0
+Install the Moon version in `.prototools` (or run `proto install moon`).
+With rustup's Cargo on `PATH`, Moon uses the existing Rust 1.100.0
 `rust-toolchain.toml` pin and does not install another Rust toolchain. Cargo remains usable without Moon.
 
-GitHub Actions are not configured for this repository. After the Git LFS and
-model submodule setup above, run the relevant checks on your machine or an
+GitHub Actions are not configured for this repository. After the catalog setup above,
+run the relevant checks on your machine or an
 owned build VM:
 
 ```bash

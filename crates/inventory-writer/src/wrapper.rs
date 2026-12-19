@@ -44,6 +44,17 @@ impl InventoryStore for BufferedFleetStore<'_> {
     async fn seed_works(&self, works: &[WorkSpec]) -> Result<(), StoreError> {
         self.inner.seed_works(works).await
     }
+    async fn create_sweep_manifest_with_plan(
+        &self,
+        sweep: &SweepId,
+        account: &AccountId,
+        plan: &inventory_engine::inventory::SweepPlan,
+    ) -> Result<(), StoreError> {
+        self.require_account(account)?;
+        self.inner
+            .create_sweep_manifest_with_plan(sweep, account, plan)
+            .await
+    }
     async fn claim(
         &self,
         sweep: &SweepId,

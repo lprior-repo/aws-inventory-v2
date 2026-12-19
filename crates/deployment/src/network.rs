@@ -3,19 +3,41 @@
 //! to a default VPC, and a security group rule when its group is a default
 //! security group. Each looks only at its own account and Region's evidence.
 
-use super::{ClassifyError, Deployment, evidence::Scope, field, flag, text};
+use super::{ClassifyError, Deployment, VpcEvidenceState, evidence::Scope, field, flag, text};
 use inventory_core::{
     catalog::Catalog,
     record::{MapRef, ValueRef},
 };
 
-/// Excluded when AWS created the VPC, deployed when its owner did, and
-/// unclassified when the scope holds no such VPC.
-fn in_vpc(vpc: &str, scope: &Scope) -> Deployment {
-    match scope.vpcs.get(vpc) {
+/// Classifies a VPC only when all observed records for its scoped ID agree.
+pub(super) fn vpc(
+    root: MapRef<'_>,
+    catalog: Catalog<'_>,
+    stored: super::Stored<'_>,
+    scope: &Scope,
+) -> Result<Deployment, ClassifyError> {
+    let id = text(root, &["VpcId"], catalog)?.unwrap_or(stored.id);
+    if matches!(
+        scope.vpc_state(id),
+        VpcEvidenceState::Incomplete | VpcEvidenceState::Ambiguous
+    ) {
+        return Ok(Deployment::Unclassified);
+    }
+    Ok(match flag(root, "IsDefault", catalog)? {
         Some(true) => Deployment::Excluded,
         Some(false) => Deployment::Deployed,
         None => Deployment::Unclassified,
+    })
+}
+/// Excluded when AWS created the VPC, deployed when its owner did, and
+/// unclassified when the scope holds no such VPC.
+fn in_vpc(vpc: &str, scope: &Scope) -> Deployment {
+    match scope.vpc_state(vpc) {
+        VpcEvidenceState::Default => Deployment::Excluded,
+        VpcEvidenceState::OwnerCreated => Deployment::Deployed,
+        VpcEvidenceState::Incomplete | VpcEvidenceState::Ambiguous | VpcEvidenceState::Missing => {
+            Deployment::Unclassified
+        }
     }
 }
 
@@ -87,7 +109,9 @@ pub(super) fn security_group_rule(
     if text(root, &["GroupOwnerId"], catalog)? != Some(account) {
         return Ok(Deployment::Unclassified);
     }
-    let group = text(root, &["GroupId"], catalog)?.and_then(|id| scope.security_groups.get(id));
+    let group = text(root, &["GroupId"], catalog)?
+        .and_then(|id| scope.security_groups.get(id))
+        .map(|evidence| evidence.value);
     Ok(match group {
         Some(true) => Deployment::Excluded,
         Some(false) => Deployment::Deployed,
