@@ -60,8 +60,25 @@ impl ApiExecutor {
         F: FnMut() -> Fut,
         Fut: Future<Output = Result<T, ApiError>>,
     {
+        self.execute_scheduled_timed(bucket, policy, operation, None)
+            .await
+    }
+
+    pub async fn execute_scheduled_timed<T, F, Fut>(
+        &self,
+        bucket: &str,
+        policy: AdmissionPolicy,
+        operation: F,
+        observer: Option<&dyn ExecutionTimingObserver>,
+    ) -> Result<T, ApiError>
+    where
+        F: FnMut() -> Fut,
+        Fut: Future<Output = Result<T, ApiError>>,
+    {
         let mut record = RequestRecord::new(&self.counters);
-        let result = self.execute_inner(bucket, policy, operation).await;
+        let result = self
+            .execute_inner(bucket, policy, operation, observer)
+            .await;
         record.complete(&result);
         result
     }
@@ -71,6 +88,7 @@ impl ApiExecutor {
         key: &str,
         policy: AdmissionPolicy,
         mut operation: F,
+        observer: Option<&dyn ExecutionTimingObserver>,
     ) -> Result<T, ApiError>
     where
         F: FnMut() -> Fut,
@@ -93,6 +111,7 @@ impl ApiExecutor {
                     policy,
                     attempts.saturating_add(throttles),
                     &mut operation,
+                    observer,
                 )
                 .await;
             match result {
@@ -109,6 +128,7 @@ impl ApiExecutor {
                         nonce,
                         throttles.saturating_sub(1),
                         self.config.max_backoff_ms.min(MAX_THROTTLE_BACKOFF_MS),
+                        observer,
                     )
                     .await?;
                 }
@@ -127,6 +147,7 @@ impl ApiExecutor {
                         nonce,
                         attempts.saturating_sub(1),
                         self.config.max_backoff_ms,
+                        observer,
                     )
                     .await?;
                 }

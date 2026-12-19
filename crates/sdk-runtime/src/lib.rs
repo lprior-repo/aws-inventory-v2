@@ -24,7 +24,7 @@ pub use error::{
 pub use latency::{ApiLatencySummary, LatencySummary, ServiceLatencySummary, duration_ns};
 pub use page::Page;
 pub use response_metadata::{ResponseBodyEof, drops_endpoint_prefix, local_control_uri};
-pub use stats::Statistics;
+pub use stats::{EndpointPhaseHistogram, Statistics};
 pub use transport::{
     BodyLimitError, DEFAULT_CONNECT_TIMEOUT, HttpClientOptions, IDLE_TIMEOUT_RANGE, prefetch_dns,
     shared_http_client,

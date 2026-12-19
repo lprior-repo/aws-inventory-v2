@@ -2,15 +2,17 @@
 mod support;
 
 use inventory_assessment::history::{
-    h01::{Change, Completeness, Snapshot},
+    h01::{Change, Comparability, Completeness, FieldChange, IdentityMismatch, Snapshot},
     h03::{
         compare_configuration_snapshots, compare_covered_fields, ConfigurationSnapshot,
-        ConfigurationComparison, CoveredFieldChange, TagComparison,
+        ConfigurationComparison, CoveredFieldChange, TagChange, TagComparison,
     },
 };
 use inventory_core::{
     catalog::runtime::RuntimeCatalog,
-    inventory::{EpochMillis, Observation, ScopeOutcome, Tag, TagCoverage, TagObservation},
+    inventory::{
+        Edge, EdgeSource, EpochMillis, Observation, ScopeOutcome, Tag, TagCoverage, TagObservation,
+    },
     record::{
         selected_content_hash, Exclusions, FieldId, KeyRef, RecordBuilder, Value, ValueKind,
         ValueRef,
@@ -89,6 +91,7 @@ fn compare_configuration(
         &[],
         catalog,
         catalog,
+        &BTreeSet::new(),
     )?)
 }
 
@@ -137,7 +140,7 @@ fn covered_field_consumer_returns_typed_instance_size_change() -> Result<(), Box
         &[],
         &catalog,
         &catalog,
-    )?;
+    &BTreeSet::new(),)?;
     assert_eq!(
         result.fields,
         vec![CoveredFieldChange::Changed {
@@ -443,7 +446,7 @@ fn backward_capture_time_is_rejected() -> Result<(), Box<dyn Error>> {
             &[],
             &catalog,
             &catalog,
-        ),
+        &BTreeSet::new(),),
         Err(inventory_assessment::history::h03::ConfigurationComparisonError::CaptureTimeOrder)
     ));
     Ok(())
@@ -483,7 +486,7 @@ fn tag_order_only_change_preserves_configuration_and_tag_results() -> Result<(),
         &current_tags,
         &catalog,
         &catalog,
-    )?;
+    &BTreeSet::new(),)?;
 
     assert!(result.fields.is_empty());
     assert_eq!(result.tags, TagComparison::Comparable(Vec::new()));
@@ -501,7 +504,7 @@ fn tag_order_only_change_preserves_configuration_and_tag_results() -> Result<(),
         &partial_tags,
         &catalog,
         &catalog,
-    )?;
+    &BTreeSet::new(),)?;
     assert_eq!(incomplete.fields, result.fields);
     assert_eq!(incomplete.tags, TagComparison::Unknown);
     Ok(())
@@ -529,7 +532,7 @@ fn missing_tag_observation_is_unknown_not_removal() -> Result<(), Box<dyn Error>
         &[],
         &catalog,
         &catalog,
-    )?;
+    &BTreeSet::new(),)?;
 
     assert!(result.fields.is_empty());
     assert_eq!(result.tags, TagComparison::Unknown);
@@ -558,7 +561,7 @@ fn capture_time_only_change_preserves_typed_configuration_result() -> Result<(),
         &[],
         &catalog,
         &catalog,
-    )?;
+    &BTreeSet::new(),)?;
 
     assert!(result.fields.is_empty());
     assert!(result.history.fields.is_empty());
@@ -578,7 +581,7 @@ fn capture_time_only_change_preserves_typed_configuration_result() -> Result<(),
         &[],
         &catalog,
         &catalog,
-    )
+    &BTreeSet::new(),)
     .is_ok());
     assert!(matches!(
         compare_configuration_snapshots(
@@ -588,7 +591,7 @@ fn capture_time_only_change_preserves_typed_configuration_result() -> Result<(),
             &[],
             &catalog,
             &catalog,
-        ),
+        &BTreeSet::new(),),
         Err(inventory_assessment::history::h03::ConfigurationComparisonError::CaptureTimeOrder)
     ));
     Ok(())
@@ -629,5 +632,194 @@ fn excluded_field_changes_do_not_publish_typed_deltas() -> Result<(), Box<dyn Er
 
     let result = compare_covered_fields(&prior, &current, &catalog, &catalog)?;
     assert!(result.fields.is_empty());
+    Ok(())
+}
+
+fn semantic_text(
+    value: &str,
+) -> Result<inventory_assessment::history::h01::SemanticValue, Box<dyn Error>> {
+    let digest = selected_content_hash(ValueRef::Text(value))?;
+    Ok(inventory_assessment::history::h01::SemanticValue {
+        kind: ValueKind::Text,
+        fingerprint: *digest.as_bytes(),
+    })
+}
+
+fn snapshot_with_edges<'a>(
+    catalog: &RuntimeCatalog<'_>,
+    observations: &'a [Observation],
+    edges: &'a [Edge],
+    edge_completeness: Completeness,
+) -> Result<Snapshot<'a>, Box<dyn Error>> {
+    Ok(support::snapshot(
+        Partition::Aws,
+        catalog,
+        BTreeSet::from([support::scope()?]),
+        ScopeOutcome::Complete,
+        observations,
+        edges,
+        Completeness::Complete,
+        BTreeMap::from([(field(2)?, Completeness::Complete)]),
+        edge_completeness,
+    )?)
+}
+
+#[test]
+fn missing_required_detail_clears_success_and_does_not_publish_partial_results() -> Result<(), Box<dyn Error>> {
+    let catalog = support::catalog()?;
+    let size_field = field(2)?;
+    let detail_field = field(3)?;
+    let base_rows = [observation(4, Some("before"), None)?];
+    let valid_rows = [observation(8, Some("after"), None)?];
+    let missing_detail_rows = [observation(8, None, None)?];
+    let base = snapshot(&catalog, &base_rows, Completeness::Complete)?;
+    let valid_head = snapshot(&catalog, &valid_rows, Completeness::Complete)?;
+    let missing_detail_head = snapshot(&catalog, &missing_detail_rows, Completeness::Complete)?;
+    let base_tags = [TagObservation::new(
+        support::key("i-current")?,
+        TagCoverage::Complete,
+        vec![Tag::new("environment", "before")?],
+    )?];
+    let valid_tags = [TagObservation::new(
+        support::key("i-current")?,
+        TagCoverage::Complete,
+        vec![Tag::new("environment", "after")?],
+    )?];
+    let required = BTreeSet::from([size_field, detail_field]);
+    let accepted = compare_configuration_snapshots(
+        &ConfigurationSnapshot {
+            snapshot: &base,
+            captured_at: EpochMillis::new(100)?,
+        },
+        &ConfigurationSnapshot {
+            snapshot: &valid_head,
+            captured_at: EpochMillis::new(200)?,
+        },
+        &base_tags,
+        &valid_tags,
+        &catalog,
+        &catalog,
+        &required,
+    )?;
+    assert_eq!(accepted.history.comparability, Comparability::Comparable);
+    assert_eq!(
+        accepted.history.fields,
+        vec![
+            FieldChange {
+                resource: support::key("i-current")?,
+                field: size_field,
+                change: Change::Changed(semantic_int(4)?, semantic_int(8)?),
+            },
+            FieldChange {
+                resource: support::key("i-current")?,
+                field: detail_field,
+                change: Change::Changed(semantic_text("before")?, semantic_text("after")?),
+            },
+        ]
+    );
+    assert_eq!(
+        accepted.tags,
+        TagComparison::Comparable(vec![TagChange {
+            resource: support::key("i-current")?,
+            change: Change::Changed(
+                Tag::new("environment", "before")?,
+                Tag::new("environment", "after")?,
+            ),
+        }])
+    );
+
+    let rejected = compare_configuration_snapshots(
+        &ConfigurationSnapshot {
+            snapshot: &base,
+            captured_at: EpochMillis::new(100)?,
+        },
+        &ConfigurationSnapshot {
+            snapshot: &missing_detail_head,
+            captured_at: EpochMillis::new(200)?,
+        },
+        &base_tags,
+        &valid_tags,
+        &catalog,
+        &catalog,
+        &required,
+    )?;
+    assert_eq!(
+        rejected.history.comparability,
+        Comparability::Incompatible(IdentityMismatch::SnapshotCompleteness)
+    );
+    assert!(rejected.history.resources.is_empty());
+    assert!(rejected.history.fields.is_empty());
+    assert!(rejected.history.edges.is_empty());
+    assert!(rejected.fields.is_empty());
+    assert_eq!(
+        rejected.tags,
+        TagComparison::Incompatible(IdentityMismatch::SnapshotCompleteness)
+    );
+    Ok(())
+}
+
+#[test]
+fn configuration_history_publishes_edge_deltas_only_with_complete_edge_evidence() -> Result<(), Box<dyn Error>> {
+    let catalog = support::catalog()?;
+    let required = BTreeSet::from([field(2)?]);
+    let base_rows = [observation(4, None, None)?];
+    let head_rows = [observation(8, None, None)?];
+    let base_key = support::key("i-current")?;
+    let base_edge = Edge {
+        from: base_key.clone(),
+        to: support::key("i-old")?,
+        relation: inventory_core::inventory::Relation::parse("attached-to")?,
+        source: EdgeSource::Model,
+    };
+    let head_edge = Edge {
+        from: base_key,
+        to: support::key("i-new")?,
+        relation: inventory_core::inventory::Relation::parse("attached-to")?,
+        source: EdgeSource::Model,
+    };
+    let base_edges = [base_edge.clone()];
+    let head_edges = [head_edge.clone()];
+    let empty_edges: [Edge; 0] = [];
+    let base = snapshot_with_edges(&catalog, &base_rows, &base_edges, Completeness::Complete)?;
+    let head_complete = snapshot_with_edges(&catalog, &head_rows, &head_edges, Completeness::Complete)?;
+    let head_unavailable = snapshot_with_edges(&catalog, &head_rows, &empty_edges, Completeness::Unavailable)?;
+    let complete = compare_configuration_snapshots(
+        &ConfigurationSnapshot {
+            snapshot: &base,
+            captured_at: EpochMillis::new(100)?,
+        },
+        &ConfigurationSnapshot {
+            snapshot: &head_complete,
+            captured_at: EpochMillis::new(200)?,
+        },
+        &[],
+        &[],
+        &catalog,
+        &catalog,
+        &required,
+    )?;
+    assert_eq!(complete.history.comparability, Comparability::Comparable);
+    assert_eq!(
+        complete.history.edges,
+        vec![Change::Removed(base_edge), Change::Added(head_edge)]
+    );
+
+    let unavailable = compare_configuration_snapshots(
+        &ConfigurationSnapshot {
+            snapshot: &base,
+            captured_at: EpochMillis::new(100)?,
+        },
+        &ConfigurationSnapshot {
+            snapshot: &head_unavailable,
+            captured_at: EpochMillis::new(200)?,
+        },
+        &[],
+        &[],
+        &catalog,
+        &catalog,
+        &required,
+    )?;
+    assert_eq!(unavailable.history.comparability, Comparability::Comparable);
+    assert!(unavailable.history.edges.is_empty());
     Ok(())
 }

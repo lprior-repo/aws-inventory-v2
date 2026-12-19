@@ -329,7 +329,9 @@ fn eviction_wakers_can_synchronously_cancel_another_request() -> TestResult {
 
     for cap in [Some(1), Some(64)] {
         for stale in [false, true] {
-            let registry = Arc::new(IdleRegistry::new(cap));
+            let telemetry = Arc::new(SocketTelemetry::default());
+            let registry = Arc::new(IdleRegistry::new(cap, Arc::downgrade(&telemetry)));
+            let _telemetry_owner = telemetry;
             let callback = Arc::new(CancelOnWake {
                 active: registry.begin_request("https://active.example".into()),
                 called: AtomicBool::new(false),
@@ -435,7 +437,9 @@ fn sharded_registration_and_eviction_never_close_active_sockets() -> TestResult 
 
 #[test]
 fn pooled_and_poolless_registration_follow_their_active_origin() -> TestResult {
-    let registry = Arc::new(IdleRegistry::new(Some(64)));
+    let telemetry = Arc::new(SocketTelemetry::default());
+    let registry = Arc::new(IdleRegistry::new(Some(64), Arc::downgrade(&telemetry)));
+    let _telemetry_owner = telemetry;
     let logical = "https://service.example";
     let proxy = "https://proxy.example";
     for pooled in [false, true] {

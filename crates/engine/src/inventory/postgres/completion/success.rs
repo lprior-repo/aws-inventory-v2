@@ -1,7 +1,7 @@
 use crate::inventory::{StoreError, SweepId, WorkSpec};
 use sqlx::{Postgres, Transaction};
 
-const MARK: &str = "UPDATE sweeps SET completed=1,ended_at=coalesce((
+const MARK: &str = "WITH updated AS (UPDATE sweeps SET completed=1,ended_at=coalesce((
     SELECT max(o.observed_at) FROM scope_outcomes o JOIN work_queue w
     ON w.sweep_id=o.sweep_id AND w.scope_key=o.scope_key WHERE o.sweep_id=$1
 ),$2::bigint) WHERE sweep_id=$1 AND completed=0 AND NOT EXISTS(
@@ -10,18 +10,18 @@ const MARK: &str = "UPDATE sweeps SET completed=1,ended_at=coalesce((
     WHERE work.sweep_id=$1 AND work.authority_generation=work.generation AND work.generation>0
     AND outcomes.outcome IS DISTINCT FROM 'complete'
     AND (outcomes.outcome IS DISTINCT FROM 'unobserved' OR outcomes.detail IS DISTINCT FROM $3)
-)";
+) RETURNING completed) SELECT coalesce((SELECT completed=1 FROM updated),EXISTS(
+    SELECT 1 FROM sweeps WHERE sweep_id=$1 AND completed=1))";
 
 pub(super) async fn record(
     tx: &mut Transaction<'_, Postgres>,
     sweep: &SweepId,
     at: i64,
-) -> Result<(), StoreError> {
-    sqlx::query(MARK)
+) -> Result<bool, StoreError> {
+    Ok(sqlx::query_scalar(MARK)
         .bind(sweep.as_str())
         .bind(at)
         .bind(WorkSpec::REGION_UNAVAILABLE_DETAIL)
-        .execute(&mut **tx)
-        .await?;
-    Ok(())
+        .fetch_one(&mut **tx)
+        .await?)
 }

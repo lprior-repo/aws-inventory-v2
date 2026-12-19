@@ -56,7 +56,7 @@ pub use execution::{
     SharedSweep, SharedSweepConfig, StandaloneTransport, SweepTarget, resolve_account, run,
 };
 pub use inventory_engine::limiter::BucketLimit;
-pub use metrics::{SlowScopeMetric, SweepMetrics, SweepPhaseTiming};
+pub use metrics::{PhaseHistogramMetric, SlowScopeMetric, SweepMetrics, SweepPhaseTiming};
 pub use regional_emulators::{RegionalEmulator, RegionalEmulators, select_regional_emulator};
 pub use probe::{
     ChildProbeOutcome, ChildProbeSamples, ProbeAnswer, ProbeChildren, ProbePage, ProbeScope,

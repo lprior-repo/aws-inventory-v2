@@ -7,6 +7,7 @@ impl ApiExecutor {
         policy: AdmissionPolicy,
         attempt: u32,
         operation: &mut F,
+        observer: Option<&dyn ExecutionTimingObserver>,
     ) -> Result<T, ApiError>
     where
         F: FnMut() -> Fut,
@@ -14,7 +15,9 @@ impl ApiExecutor {
     {
         let started =
             tracing::enabled!(target: "inventory_sched", tracing::Level::TRACE).then(Instant::now);
+        let admission = TimingSample::new(observer, TimingPhase::Admission);
         let permit = self.admit(bucket, policy).await?;
+        drop(admission);
         if let Some(started) = started {
             tracing::trace!(target: "inventory_sched", kind = "api_admission",
                 class = ?policy.class, attempt, waited_us = started.elapsed().as_micros());
@@ -25,6 +28,7 @@ impl ApiExecutor {
         if attempt > 0 {
             increment(&self.counters.retries);
         }
+        let attempt_timing = TimingSample::new(observer, TimingPhase::Attempt);
         let limit = Duration::from_millis(self.config.attempt_timeout_ms);
         let (result, hedge) = if self.hedging {
             let hedged = tokio::select! {
@@ -48,6 +52,9 @@ impl ApiExecutor {
             };
             (result, None)
         };
+        if let Some(timing) = attempt_timing {
+            timing.finish(result.is_ok());
+        }
 
         self.feedback(bucket, &result, policy, epoch, service_epoch)?;
         // A throttled hedge still tells the send gate that AWS pushed back, so
@@ -226,6 +233,7 @@ impl ApiExecutor {
         nonce: u64,
         attempt: u32,
         backoff_ceiling_ms: u64,
+        observer: Option<&dyn ExecutionTimingObserver>,
     ) -> Result<(), ApiError> {
         let cap = BASE_BACKOFF_MS
             .saturating_mul(2_u64.saturating_pow(attempt))
@@ -244,12 +252,15 @@ impl ApiExecutor {
                 "earliest possible retry before another admission check"
             );
         }
-        tokio::select! {
+        let retry_sleep = TimingSample::new(observer, TimingPhase::RetrySleep);
+        let result = tokio::select! {
             biased;
             () = self.cancellation.cancelled() => Err(ApiError::Cancelled),
             () = bucket.rejected.cancelled() => Err(bucket.rejection_error()),
             () = sleep(Duration::from_millis(milliseconds)) => Ok(()),
-        }
+        };
+        drop(retry_sleep);
+        result
     }
 }
 pub(super) struct Hedged<'a, T> {

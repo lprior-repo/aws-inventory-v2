@@ -13,7 +13,8 @@ fn independent_origin_contention() -> TestResult {
         (8, None),
         (8, Some(64)),
     ] {
-        let registry = Arc::new(IdleRegistry::new(cap));
+        let telemetry = Arc::new(SocketTelemetry::default());
+        let registry = Arc::new(IdleRegistry::new(cap, Arc::downgrade(&telemetry)));
         let hosts = (0..workers)
             .map(|index| format!("https://host-{index}.test"))
             .collect::<Vec<_>>();

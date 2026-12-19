@@ -217,9 +217,13 @@ impl Context {
     where
         F: Future<Output = Result<http::Request<Bytes>, SdkServiceError>>,
     {
+        let scope = self.metric_scope.clone();
         self.await_sdk(async {
-            let request = HttpRequest::try_from(signed.await?.map(SdkBody::from))
+            let mut request = HttpRequest::try_from(signed.await?.map(SdkBody::from))
                 .map_err(|error| SdkServiceError::dispatch_failure(BoxError::from(error)))?;
+            if let Some(scope) = scope {
+                request.add_extension(scope);
+            }
             let mut response = self
                 .connector
                 .call(request)

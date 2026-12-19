@@ -1,13 +1,16 @@
 use super::*;
+use std::collections::HashMap;
 
 #[derive(Clone, Debug)]
 pub(super) struct ConnInfo {
     pub(super) id: u64,
+    pub(super) metric_scope: Option<Arc<crate::stats::TransportMetricScope>>,
     pub(super) version: http::Version,
     pub(super) served: Arc<AtomicBool>,
     pub(super) recorded: Arc<AtomicBool>,
     pub(super) host: Box<str>,
     pub(super) handshake_ns: u64,
+    pub(super) phases: Option<deadline::PhaseSample>,
 }
 
 #[derive(Clone)]
@@ -88,13 +91,13 @@ impl Service<Uri> for LimitedTcpConnector {
         let idle = self.idle.clone();
         let pool = self.pool.clone();
         Box::pin(async move {
-            let idle = if let Some(idle) = idle {
-                Some(idle.upgrade().ok_or_else(|| {
-                    io::Error::new(io::ErrorKind::Interrupted, "HTTP client was dropped")
-                })?)
-            } else {
-                None
-            };
+            let idle = idle
+                .map(|idle| {
+                    idle.upgrade().ok_or_else(|| {
+                        io::Error::new(io::ErrorKind::Interrupted, "HTTP client was dropped")
+                    })
+                })
+                .transpose()?;
             let host = if idle.is_some() {
                 Some(origin_key(&uri).ok_or_else(|| {
                     io::Error::new(io::ErrorKind::InvalidInput, "URI has no origin")
@@ -103,10 +106,10 @@ impl Service<Uri> for LimitedTcpConnector {
                 None
             };
             let stream = Socket::adopt(connect_tcp(&mut inner, uri).await?.into_inner()).await?;
-            deadline::enter(deadline::Phase::Tls);
             telemetry.opened();
             let lifecycle = idle
                 .as_ref()
+                .zip(host.as_ref())
                 .map(|_| Arc::new(ConnectionState::in_pool(pool)));
             let marker = match (idle.as_ref(), host, lifecycle.as_ref()) {
                 (Some(idle), Some(host), Some(lifecycle)) => {
@@ -700,10 +703,13 @@ where
                 })
                 .await
             } else {
-                deadline::connect(connect_timeout, demand::connect(setup))
-                    .await
-                    .unwrap_or_else(|phase| Err(timed_out(phase)))
-                    .map(|connection| (connection, None, None))
+                match deadline::connect_timed_report(connect_timeout, demand::connect(setup)).await
+                {
+                    Ok((result, handshake)) => {
+                        result.map(|connection| (connection, None, handshake))
+                    }
+                    Err(failure) => Err(timed_out(failure.phase)),
+                }
             };
             let (connection, slot, handshake) = match attempt {
                 Ok(connection) => {
@@ -755,21 +761,29 @@ where
             } else {
                 http::Version::HTTP_11
             };
-            let handshake_ns = if tls {
-                crate::latency::duration_ns(started.elapsed())
-            } else {
-                0
-            };
+            let phases = tls.then(|| deadline::phase_sample(handshake)).flatten();
+            let handshake_ns = phases.map_or_else(
+                || {
+                    if tls {
+                        crate::latency::duration_ns(started.elapsed())
+                    } else {
+                        0
+                    }
+                },
+                |sample| sample.tls_ns,
+            );
             if tls {
                 telemetry.record_handshake(Duration::from_nanos(handshake_ns));
             }
             let info = ConnInfo {
                 id: next_connection_id()?,
+                metric_scope: None,
                 version,
                 served: Arc::new(AtomicBool::new(false)),
                 recorded: Arc::new(AtomicBool::new(false)),
                 host: host.into_boxed_str(),
                 handshake_ns,
+                phases,
             };
             Ok(ConnectionWithInfo {
                 inner: connection,

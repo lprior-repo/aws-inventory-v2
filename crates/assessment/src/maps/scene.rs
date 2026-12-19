@@ -25,6 +25,7 @@ impl<'s, 'g> SceneNode<'s, 'g> {
     }
 }
 
+#[derive(Clone, Copy)]
 pub struct SceneRoute<'s, 'g> {
     edge: &'g ReferenceOutcome<'g>,
     source: Option<&'s Position<'g>>,

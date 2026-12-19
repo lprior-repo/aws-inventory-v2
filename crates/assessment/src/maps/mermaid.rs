@@ -1,0 +1,571 @@
+#[cfg(flux)]
+extern crate flux_alloc;
+#[cfg(flux)]
+extern crate flux_core;
+#[cfg(inventory_verus)]
+use vstd::prelude::*;
+
+use super::budget::{BudgetError, BudgetInput, BudgetLimits, BudgetResource, estimate_budget};
+use super::layout::{MAX_LAYOUT_EDGES, MAX_LAYOUT_NODES};
+use super::scene::{ExportScene, SceneRoute};
+use crate::snapshot::s05::{Reference, Resolution, ResolutionStatus};
+use inventory_core::inventory::ResourceKey;
+use std::fmt::{self, Write as FmtWrite};
+
+#[path = "mermaid/decision.rs"]
+mod decision;
+
+pub const MAX_MERMAID_NODES: usize = MAX_LAYOUT_NODES;
+pub const MAX_MERMAID_EDGES: usize = MAX_LAYOUT_EDGES;
+pub const MAX_MERMAID_LABEL_BYTES: usize = 1_048_576;
+pub const MAX_MERMAID_OUTPUT_BYTES: usize = 8_388_608;
+
+const FLOWCHART_HEADER: &str = "flowchart LR\n";
+const UNKNOWN_STYLE: &str = "%% UNKNOWN_STYLE: unresolved claims are comments, never confirmed relationships\n";
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct RenderLimits {
+    pub max_nodes: usize,
+    pub max_edges: usize,
+    pub max_label_bytes: usize,
+    pub max_output_bytes: usize,
+}
+
+impl RenderLimits {
+    pub const fn maximum() -> Self {
+        Self {
+            max_nodes: MAX_MERMAID_NODES,
+            max_edges: MAX_MERMAID_EDGES,
+            max_label_bytes: MAX_MERMAID_LABEL_BYTES,
+            max_output_bytes: MAX_MERMAID_OUTPUT_BYTES,
+        }
+    }
+
+    const fn bounded(self) -> Self {
+        Self {
+            max_nodes: if self.max_nodes <= MAX_MERMAID_NODES {
+                self.max_nodes
+            } else {
+                MAX_MERMAID_NODES
+            },
+            max_edges: if self.max_edges <= MAX_MERMAID_EDGES {
+                self.max_edges
+            } else {
+                MAX_MERMAID_EDGES
+            },
+            max_label_bytes: if self.max_label_bytes <= MAX_MERMAID_LABEL_BYTES {
+                self.max_label_bytes
+            } else {
+                MAX_MERMAID_LABEL_BYTES
+            },
+            max_output_bytes: if self.max_output_bytes <= MAX_MERMAID_OUTPUT_BYTES {
+                self.max_output_bytes
+            } else {
+                MAX_MERMAID_OUTPUT_BYTES
+            },
+        }
+    }
+}
+
+impl Default for RenderLimits {
+    fn default() -> Self {
+        Self::maximum()
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, thiserror::Error)]
+pub enum RenderError {
+    #[error("Mermaid scene has {actual} nodes; limit is {limit}")]
+    NodeLimitExceeded { actual: usize, limit: usize },
+    #[error("Mermaid scene has {actual} edges; limit is {limit}")]
+    EdgeLimitExceeded { actual: usize, limit: usize },
+    #[error("Mermaid labels have {actual} UTF-8 bytes; limit is {limit}")]
+    LabelLimitExceeded { actual: usize, limit: usize },
+    #[error("Mermaid output has {actual} bytes; limit is {limit}")]
+    OutputLimitExceeded { actual: usize, limit: usize },
+    #[error("Mermaid size arithmetic overflow")]
+    SizeOverflow,
+    #[error("Mermaid output allocation failed")]
+    Allocation,
+    #[error("scene contains an invalid route")]
+    InvalidScene,
+    #[error(transparent)]
+    Budget(#[from] BudgetError),
+}
+
+pub fn render_mermaid(
+    scene: &ExportScene<'_>,
+    limits: RenderLimits,
+) -> Result<String, RenderError> {
+    let limits = limits.bounded();
+    check_routes(scene)?;
+    let labels = label_bytes(scene)?;
+    if labels > limits.max_label_bytes {
+        return Err(RenderError::LabelLimitExceeded {
+            actual: labels,
+            limit: limits.max_label_bytes,
+        });
+    }
+    estimate_budget(
+        BudgetInput {
+            nodes: scene.layout().positions().len(),
+            edges: scene.layout().routes().len(),
+            labels,
+        },
+        BudgetLimits {
+            max_nodes: limits.max_nodes,
+            max_edges: limits.max_edges,
+            max_labels: limits.max_label_bytes,
+            max_output_items: usize::MAX,
+        },
+    )
+    .map_err(map_budget_error)?;
+    let mut counter = ByteCounter::default();
+    render_diagram(&mut counter, scene).map_err(|_| RenderError::SizeOverflow)?;
+    if counter.0 > limits.max_output_bytes {
+        return Err(RenderError::OutputLimitExceeded {
+            actual: counter.0,
+            limit: limits.max_output_bytes,
+        });
+    }
+    let mut output = String::new();
+    output
+        .try_reserve_exact(counter.0)
+        .map_err(|_| RenderError::Allocation)?;
+    render_diagram(&mut output, scene).map_err(|_| RenderError::SizeOverflow)?;
+    if output.len() != counter.0 {
+        return Err(RenderError::SizeOverflow);
+    }
+    Ok(output)
+}
+
+fn map_budget_error(error: BudgetError) -> RenderError {
+    match error {
+        BudgetError::LimitExceeded {
+            resource: BudgetResource::Nodes,
+            estimate,
+            limit,
+        } => RenderError::NodeLimitExceeded { actual: estimate, limit },
+        BudgetError::LimitExceeded {
+            resource: BudgetResource::Edges,
+            estimate,
+            limit,
+        } => RenderError::EdgeLimitExceeded { actual: estimate, limit },
+        BudgetError::LimitExceeded {
+            resource: BudgetResource::Labels,
+            estimate,
+            limit,
+        } => RenderError::LabelLimitExceeded { actual: estimate, limit },
+        BudgetError::LimitExceeded { .. } => RenderError::SizeOverflow,
+        BudgetError::ArithmeticOverflow => RenderError::SizeOverflow,
+    }
+}
+
+fn check_routes(scene: &ExportScene<'_>) -> Result<(), RenderError> {
+    for route in scene.routes() {
+        route.source().ok_or(RenderError::InvalidScene)?;
+        if !decision::route_endpoints_consistent(
+            route.resolution(),
+            route.destination().is_some(),
+        ) {
+            return Err(RenderError::InvalidScene);
+        }
+    }
+    Ok(())
+}
+
+fn label_bytes(scene: &ExportScene<'_>) -> Result<usize, RenderError> {
+    let nodes = scene.nodes().try_fold(0usize, |total, node| {
+        add_bytes(total, identity_bytes(node.identity())?)
+    })?;
+    scene.routes().try_fold(nodes, |total, route| {
+        add_bytes(total, route_label_bytes(scene, route)?)
+    })
+}
+
+fn route_label_bytes(
+    scene: &ExportScene<'_>,
+    route: SceneRoute<'_, '_>,
+) -> Result<usize, RenderError> {
+    let edge = route.edge();
+    let mut bytes = edge.relation().len();
+    bytes = add_bytes(bytes, edge.provenance().as_str().len())?;
+    bytes = add_bytes(bytes, status_label(route.resolution()).len())?;
+    for key in edge.evidence_keys() {
+        bytes = add_bytes(bytes, key.len())?;
+    }
+    if decision::unknown_style(route.resolution()) {
+        bytes = add_bytes(bytes, reference_bytes(edge.target())?)?;
+        if unknown_is_comment(scene, route) {
+            let source = route.source().ok_or(RenderError::InvalidScene)?;
+            bytes = add_bytes(bytes, identity_bytes(source.node())?)?;
+        }
+        if let Resolution::Ambiguous(candidates) = edge.claimed_resolution() {
+            for endpoint in candidates {
+                bytes = add_bytes(bytes, endpoint_bytes(*endpoint)?)?;
+            }
+        }
+    }
+    Ok(bytes)
+}
+
+fn unknown_is_comment(scene: &ExportScene<'_>, route: SceneRoute<'_, '_>) -> bool {
+    match route.edge().claimed_resolution() {
+        Resolution::Resolved(endpoint) => !scene_contains_endpoint(scene, *endpoint),
+        Resolution::Ambiguous(_) | Resolution::Unresolved => true,
+    }
+}
+
+fn endpoint_bytes(endpoint: crate::snapshot::s05::Endpoint<'_>) -> Result<usize, RenderError> {
+    endpoint
+        .account()
+        .len()
+        .checked_add(endpoint.region().len())
+        .and_then(|total| total.checked_add(endpoint.kind().len()))
+        .and_then(|total| total.checked_add(endpoint.id().len()))
+        .ok_or(RenderError::SizeOverflow)
+}
+
+fn reference_bytes(reference: &Reference<'_>) -> Result<usize, RenderError> {
+    let scope = reference
+        .account()
+        .len()
+        .checked_add(reference.region().len())
+        .and_then(|total| total.checked_add(reference.kind().len()))
+        .and_then(|total| total.checked_add(reference.value().len()))
+        .and_then(|total| total.checked_add(reference_mode_label(reference.mode()).len()))
+        .ok_or(RenderError::SizeOverflow)?;
+    let path = reference.path().iter().try_fold(0usize, |total, field| {
+        add_bytes(total, decimal_digits(*field))
+    })?;
+    let candidates = reference.candidate_kinds().iter().try_fold(0usize, |total, kind| {
+        add_bytes(total, kind.len())
+    })?;
+    let components = reference.components().iter().try_fold(0usize, |total, term| {
+        let fields = term.path().iter().try_fold(0usize, |sum, field| {
+            add_bytes(sum, decimal_digits(*field))
+        })?;
+        let mode = reference_mode_label(term.mode()).len();
+        add_bytes(add_bytes(add_bytes(total, term.value().len())?, fields)?, mode)
+    })?;
+    add_bytes(add_bytes(add_bytes(scope, path)?, candidates)?, components)
+}
+
+fn identity_bytes(key: &ResourceKey) -> Result<usize, RenderError> {
+    key.account
+        .as_str()
+        .len()
+        .checked_add(key.region.as_str().len())
+        .and_then(|total| total.checked_add(key.kind.as_str().len()))
+        .and_then(|total| total.checked_add(key.id.as_str().len()))
+        .ok_or(RenderError::SizeOverflow)
+}
+
+fn add_bytes(total: usize, amount: usize) -> Result<usize, RenderError> {
+    total.checked_add(amount).ok_or(RenderError::SizeOverflow)
+}
+
+fn render_diagram(output: &mut impl FmtWrite, scene: &ExportScene<'_>) -> fmt::Result {
+    output.write_str(FLOWCHART_HEADER)?;
+    for node in scene.nodes() {
+        write_node(output, node.identity())?;
+    }
+    let mut link_index = 0usize;
+    for (route_index, route) in scene.routes().enumerate() {
+        let emitted = render_route(output, scene, route, route_index, link_index)?;
+        link_index = link_index.checked_add(emitted).ok_or(fmt::Error)?;
+    }
+    if scene.routes().any(|route| unknown_is_comment(scene, route)) {
+        output.write_str(UNKNOWN_STYLE)?;
+    }
+    Ok(())
+}
+
+fn write_node(output: &mut impl FmtWrite, key: &ResourceKey) -> fmt::Result {
+    output.write_str("n")?;
+    write_identity_id(output, key)?;
+    output.write_str("[\"")?;
+    write_identity_label(output, key)?;
+    output.write_str("\"]\n")
+}
+
+fn write_identity_id(output: &mut impl FmtWrite, key: &ResourceKey) -> fmt::Result {
+    if decision::identity_encoding_len([
+        key.account.as_str().len(),
+        key.region.as_str().len(),
+        key.kind.as_str().len(),
+        key.id.as_str().len(),
+    ])
+    .is_none()
+    {
+        return Err(fmt::Error);
+    }
+    for value in [
+        key.account.as_str(),
+        key.region.as_str(),
+        key.kind.as_str(),
+        key.id.as_str(),
+    ] {
+        output.write_char('_')?;
+        write_hex(output, value.as_bytes())?;
+    }
+    Ok(())
+}
+
+fn write_hex(output: &mut impl FmtWrite, bytes: &[u8]) -> fmt::Result {
+    const HEX: &[u8; 16] = b"0123456789abcdef";
+    for byte in bytes {
+        let high = decision::hex_digit(*byte >> 4);
+        let low = decision::hex_digit(*byte & 0x0f);
+        output.write_char(char::from(*HEX.get(high).ok_or(fmt::Error)?))?;
+        output.write_char(char::from(*HEX.get(low).ok_or(fmt::Error)?))?;
+    }
+    Ok(())
+}
+
+fn write_identity_label(output: &mut impl FmtWrite, key: &ResourceKey) -> fmt::Result {
+    write_text(output, key.account.as_str())?;
+    output.write_char('/')?;
+    write_text(output, key.region.as_str())?;
+    output.write_char('/')?;
+    write_text(output, key.kind.as_str())?;
+    output.write_char('/')?;
+    write_text(output, key.id.as_str())
+}
+
+fn write_text(output: &mut impl FmtWrite, value: &str) -> fmt::Result {
+    const HEX: &[u8; 16] = b"0123456789ABCDEF";
+    for byte in value.bytes() {
+        if decision::safe_label_byte(byte) {
+            output.write_char(char::from(byte))?;
+        } else {
+            let high = usize::from(byte >> 4);
+            let low = usize::from(byte & 0x0f);
+            output.write_char('%')?;
+            output.write_char(char::from(*HEX.get(high).ok_or(fmt::Error)?))?;
+            output.write_char(char::from(*HEX.get(low).ok_or(fmt::Error)?))?;
+        }
+    }
+    Ok(())
+}
+
+
+fn render_route(
+    output: &mut impl FmtWrite,
+    scene: &ExportScene<'_>,
+    route: SceneRoute<'_, '_>,
+    route_index: usize,
+    link_index: usize,
+) -> Result<usize, fmt::Error> {
+    let source = route.source().ok_or(fmt::Error)?;
+    if decision::unknown_style(route.resolution()) {
+        render_unknown_route(output, scene, route, route_index, link_index)
+    } else {
+        output.write_char('n')?;
+        write_identity_id(output, source.node())?;
+        render_verified_route(output, route)?;
+        Ok(1)
+    }
+}
+
+fn render_verified_route(
+    output: &mut impl FmtWrite,
+    route: SceneRoute<'_, '_>,
+) -> Result<(), fmt::Error> {
+    let destination = route.destination().ok_or(fmt::Error)?;
+    output.write_str(" -->|")?;
+    write_edge_label(output, route)?;
+    output.write_str("| n")?;
+    write_identity_id(output, destination.node())?;
+    output.write_char('\n')?;
+    Ok(())
+}
+
+fn render_unknown_route(
+    output: &mut impl FmtWrite,
+    scene: &ExportScene<'_>,
+    route: SceneRoute<'_, '_>,
+    route_index: usize,
+    link_index: usize,
+) -> Result<usize, fmt::Error> {
+    let source = route.source().ok_or(fmt::Error)?;
+    if let Resolution::Resolved(endpoint) = route.edge().claimed_resolution() {
+        if scene_contains_endpoint(scene, *endpoint) {
+            write_unknown_arrow(output, source.node(), *endpoint, route, link_index)?;
+            return Ok(1);
+        }
+    }
+    render_unknown_comment(output, route, route_index, source.node())?;
+    Ok(0)
+}
+
+fn scene_contains_endpoint(scene: &ExportScene<'_>, endpoint: crate::snapshot::s05::Endpoint<'_>) -> bool {
+    scene.nodes().any(|node| {
+        let key = node.identity();
+        key.account.as_str() == endpoint.account()
+            && key.region.as_str() == endpoint.region()
+            && key.kind.as_str() == endpoint.kind()
+            && key.id.as_str() == endpoint.id()
+    })
+}
+
+fn write_unknown_arrow(
+    output: &mut impl FmtWrite,
+    source: &ResourceKey,
+    target: crate::snapshot::s05::Endpoint<'_>,
+    route: SceneRoute<'_, '_>,
+    link_index: usize,
+) -> fmt::Result {
+    output.write_char('n')?;
+    write_identity_id(output, source)?;
+    output.write_str(" -.->|")?;
+    write_unknown_label(output, route)?;
+    output.write_str("| n")?;
+    write_endpoint_id(output, target)?;
+    write!(output, "\nlinkStyle {link_index} stroke:#777,stroke-dasharray:5 5;\n")
+}
+
+fn write_endpoint_id(output: &mut impl FmtWrite, endpoint: crate::snapshot::s05::Endpoint<'_>) -> fmt::Result {
+    for value in [endpoint.account(), endpoint.region(), endpoint.kind(), endpoint.id()] {
+        output.write_char('_')?;
+        write_hex(output, value.as_bytes())?;
+    }
+    Ok(())
+}
+
+fn render_unknown_comment(
+    output: &mut impl FmtWrite,
+    route: SceneRoute<'_, '_>,
+    route_index: usize,
+    source: &ResourceKey,
+) -> fmt::Result {
+    output.write_str("%% UNKNOWN_STYLE unresolved relationship claim ")?;
+    write!(output, "{route_index}: ")?;
+    write_identity_label(output, source)?;
+    output.write_str(" -- ")?;
+    write_unknown_label(output, route)?;
+    output.write_char('\n')
+}
+
+fn write_unknown_label(output: &mut impl FmtWrite, route: SceneRoute<'_, '_>) -> fmt::Result {
+    write_edge_label(output, route)?;
+    output.write_str("; claim ")?;
+    write_reference_label(output, route.edge().target())?;
+    if let Resolution::Ambiguous(candidates) = route.edge().claimed_resolution() {
+        output.write_str(" candidates ")?;
+        for (index, candidate) in candidates.iter().enumerate() {
+            if index > 0 {
+                output.write_char(',')?;
+            }
+            write_endpoint_label(output, *candidate)?;
+        }
+    }
+    Ok(())
+}
+
+fn write_endpoint_label(output: &mut impl FmtWrite, endpoint: crate::snapshot::s05::Endpoint<'_>) -> fmt::Result {
+    write_text(output, endpoint.account())?;
+    output.write_char('/')?;
+    write_text(output, endpoint.region())?;
+    output.write_char('/')?;
+    write_text(output, endpoint.kind())?;
+    output.write_char('/')?;
+    write_text(output, endpoint.id())
+}
+
+fn write_edge_label(output: &mut impl FmtWrite, route: SceneRoute<'_, '_>) -> fmt::Result {
+    let edge = route.edge();
+    write_text(output, edge.relation())?;
+    output.write_str(" (")?;
+    write_text(output, edge.provenance().as_str())?;
+    output.write_str("; ")?;
+    write_text(output, status_label(route.resolution()))?;
+    if !edge.evidence_keys().is_empty() {
+        output.write_str("; evidence ")?;
+        for (index, key) in edge.evidence_keys().iter().enumerate() {
+            if index > 0 {
+                output.write_char(',')?;
+            }
+            write_text(output, key)?;
+        }
+    }
+    output.write_char(')')
+}
+
+fn write_reference_label(output: &mut impl FmtWrite, reference: &Reference<'_>) -> fmt::Result {
+    write_text(output, reference.account())?;
+    output.write_char('/')?;
+    write_text(output, reference.region())?;
+    output.write_char('/')?;
+    write_text(output, reference.kind())?;
+    output.write_char('/')?;
+    write_text(output, reference.value())?;
+    output.write_str(" mode ")?;
+    write_text(output, reference_mode_label(reference.mode()))?;
+    output.write_str(" path ")?;
+    for (index, field) in reference.path().iter().enumerate() {
+        if index > 0 {
+            output.write_char('.')?;
+        }
+        write!(output, "{field}")?;
+    }
+    for kind in reference.candidate_kinds() {
+        output.write_str(" candidate ")?;
+        write_text(output, kind)?;
+    }
+    for term in reference.components() {
+        output.write_str(" component ")?;
+        write_text(output, reference_mode_label(term.mode()))?;
+        output.write_char(':')?;
+        write_reference_path(output, term.path())?;
+        write_text(output, term.value())?;
+    }
+    Ok(())
+}
+
+
+fn decimal_digits(value: u32) -> usize {
+    if value < 10 { 1 } else if value < 100 { 2 } else if value < 1_000 { 3 }
+    else if value < 10_000 { 4 } else if value < 100_000 { 5 } else if value < 1_000_000 { 6 }
+    else if value < 10_000_000 { 7 } else if value < 100_000_000 { 8 } else if value < 1_000_000_000 { 9 }
+    else { 10 }
+}
+
+fn write_reference_path(output: &mut impl FmtWrite, path: &[u32]) -> fmt::Result {
+    for (index, field) in path.iter().enumerate() {
+        if index > 0 {
+            output.write_char('.')?;
+        }
+        write!(output, "{field}")?;
+    }
+    Ok(())
+}
+
+fn reference_mode_label(mode: inventory_core::catalog::runtime::RelationTargetMode) -> &'static str {
+    match mode {
+        inventory_core::catalog::runtime::RelationTargetMode::SelectedFields => "selected-fields",
+        inventory_core::catalog::runtime::RelationTargetMode::SelectedRootText => "selected-root-text",
+        inventory_core::catalog::runtime::RelationTargetMode::BoundContextFields => "bound-context-fields",
+        inventory_core::catalog::runtime::RelationTargetMode::BoundContextRootText => "bound-context-root-text",
+        inventory_core::catalog::runtime::RelationTargetMode::CanonicalId => "canonical-id",
+    }
+}
+
+const fn status_label(status: ResolutionStatus) -> &'static str {
+    match status {
+        ResolutionStatus::Unresolved => "unresolved",
+        ResolutionStatus::UnverifiedClaim => "unverified-claim",
+        ResolutionStatus::VerifiedResolved => "verified-resolved",
+        ResolutionStatus::VerifiedAmbiguous => "verified-ambiguous",
+    }
+}
+
+#[derive(Default)]
+struct ByteCounter(usize);
+
+impl FmtWrite for ByteCounter {
+    fn write_str(&mut self, value: &str) -> fmt::Result {
+        self.0 = self.0.checked_add(value.len()).ok_or(fmt::Error)?;
+        Ok(())
+    }
+}
