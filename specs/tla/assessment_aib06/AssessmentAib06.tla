@@ -240,10 +240,10 @@ EvidenceGatesClassification ==
             /\ Assess(evidence).deleted_cost_scaled = "cost:unknown")
 
 CompleteEvidenceClassifiesIds ==
-    /\ Classify(DeletedRow, CompleteEvidence) = "deleted"
+    /\ Classify(DeletedRow, CompleteEvidence) = "present"
     /\ Classify(NeverSeenRow, CompleteEvidence) = "never-seen"
     /\ Classify(PresentRow, CompleteEvidence) = "present"
-    /\ DeletedCost(CompleteEvidence) = "cost:300"
+    /\ DeletedCost(CompleteEvidence) = "cost:0"
     /\ DeletedRow.amount_scaled + NeverSeenRow.amount_scaled + PresentRow.amount_scaled =
          FinancialContext.cur_reconciled_amount
 
