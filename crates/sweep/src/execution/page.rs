@@ -694,6 +694,10 @@ async fn commit_page(
 ) -> Result<Paged, SweepError> {
     let done = commit.done;
     let children = !commit.children.is_empty();
+    let scope = commit.lease.scope();
+    let service = scope.service().as_str();
+    let operation = scope.operation().as_str();
+    let region = scope.region().as_str();
     let started = std::time::Instant::now();
     let traced = (tracing::enabled!(target: "inventory_timing", tracing::Level::TRACE)
         || tracing::enabled!(target: "inventory_sched", tracing::Level::TRACE))
@@ -740,7 +744,10 @@ async fn commit_page(
             region = scope.region().as_str(), generation = lease.generation(),
             asked_to_keep = keep, repeated_token = committed.repeated_token);
     }
-    context.bootstrap.metrics.committed(started, result.is_ok());
+    context
+        .bootstrap
+        .metrics
+        .committed_scope(service, operation, region, started, result.is_ok());
     if let Some(lease) = traced {
         let scope = lease.scope();
         tracing::trace!(target: "inventory_timing", kind = "page_commit",

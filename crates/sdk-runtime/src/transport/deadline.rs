@@ -39,6 +39,13 @@ pub(super) struct Timing {
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(crate) struct PhaseSample {
+    pub(crate) dns_ns: u64,
+    pub(crate) tcp_ns: u64,
+    pub(crate) tls_ns: u64,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(super) struct SetupFailure {
     pub(super) phase: Phase,
     pub(super) timing: Timing,
@@ -152,6 +159,15 @@ pub(super) async fn connect_timed_report<T>(
             }
         })
         .await
+}
+
+pub(crate) fn phase_sample(handshake: Option<Handshake>) -> Option<PhaseSample> {
+    let handshake = handshake?;
+    Some(PhaseSample {
+        dns_ns: crate::latency::duration_ns(handshake.dns),
+        tcp_ns: crate::latency::duration_ns(handshake.tcp),
+        tls_ns: crate::latency::duration_ns(handshake.tls),
+    })
 }
 
 fn timing(state: &Setup) -> Timing {

@@ -261,6 +261,21 @@ impl Resources {
                 connections_closed: current
                     .connections_closed
                     .saturating_sub(self.statistics_baseline.connections_closed),
+                capacity_evictions: current
+                    .capacity_evictions
+                    .saturating_sub(self.statistics_baseline.capacity_evictions),
+                idle_gaps: current
+                    .idle_gaps
+                    .saturating_sub(self.statistics_baseline.idle_gaps),
+                idle_gap_p99_ns: current.idle_gap_p99_ns,
+                idle_gap_max_ns: current.idle_gap_max_ns,
+                idle_gaps_over_timeout: current
+                    .idle_gaps_over_timeout
+                    .saturating_sub(self.statistics_baseline.idle_gaps_over_timeout),
+                idle_gap_reconnects: current
+                    .idle_gap_reconnects
+                    .saturating_sub(self.statistics_baseline.idle_gap_reconnects),
+                idle_gap_reconnect_rate_ppm: current.idle_gap_reconnect_rate_ppm,
                 requests_reused: current
                     .requests_reused
                     .saturating_sub(self.statistics_baseline.requests_reused),

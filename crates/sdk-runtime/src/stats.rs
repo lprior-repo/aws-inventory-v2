@@ -14,15 +14,29 @@ pub struct Statistics {
     pub connections_opened: u64,
     pub connections_closed: u64,
     pub requests_reused: u64,
+    /// Sum of the TLS phase only (not DNS or TCP).
     pub handshake_ns: u64,
     pub handshake_p99_ns: u64,
     pub handshake_max_ns: u64,
+    pub dns_ns: u64,
+    pub tcp_ns: u64,
+    pub tls_ns: u64,
+    /// Actual evictions performed to free capped transport capacity.
+    pub capacity_evictions: u64,
+    pub idle_pool_evictions: u64,
+    pub connection_admission_wait_ns: u64,
+    pub idle_gaps: u64,
+    pub idle_gap_p99_ns: u64,
+    pub idle_gap_max_ns: u64,
+    /// Observed intervals at or beyond configured pool idle timeout; not proof of eviction.
+    pub idle_gaps_over_timeout: u64,
+    /// New TCP sockets following an observed idle interval beyond pool timeout.
+    pub idle_gap_reconnects: u64,
+    pub idle_gap_reconnect_rate_ppm: u64,
     pub timeouts: u64,
     pub dns_deadlines: u64,
     pub tcp_deadlines: u64,
     pub tls_deadlines: u64,
-    pub idle_pool_evictions: u64,
-    pub connection_admission_wait_ns: u64,
     pub http2_requests: u64,
     pub hosts: u64,
 }
@@ -41,6 +55,11 @@ struct SocketSnapshot {
     admission_wait_ns: u64,
     handshake_p99_ns: u64,
     handshake_max_ns: u64,
+    idle_gaps: u64,
+    idle_gap_p99_ns: u64,
+    idle_gap_max_ns: u64,
+    idle_gaps_over_timeout: u64,
+    idle_gap_reconnects: u64,
 }
 
 #[derive(Clone, Default)]
@@ -52,6 +71,9 @@ struct Inner {
     request_errors: AtomicU64,
     requests_reused: AtomicU64,
     handshake_ns: AtomicU64,
+    dns_ns: AtomicU64,
+    tcp_ns: AtomicU64,
+    tls_ns: AtomicU64,
     http2_requests: AtomicU64,
     primary_socket: OnceLock<Arc<SocketTelemetry>>,
     socket_telemetry: Mutex<HashMap<usize, Arc<SocketTelemetry>>>,
@@ -72,6 +94,9 @@ pub(crate) struct SocketTelemetry {
     idle_pool_evictions: AtomicU64,
     connection_admission_wait_ns: AtomicU64,
     handshake: crate::latency::Histogram,
+    origin_idle_gap: crate::latency::Histogram,
+    idle_gaps_over_timeout: AtomicU64,
+    idle_gap_reconnects: AtomicU64,
 }
 
 impl SocketTelemetry {
@@ -118,8 +143,21 @@ impl SocketTelemetry {
         self.handshake.record(elapsed);
     }
 
+    pub(crate) fn record_origin_idle_gap(&self, elapsed: std::time::Duration) {
+        self.origin_idle_gap.record(elapsed);
+    }
+
+    pub(crate) fn record_idle_timeout_gap(&self) {
+        saturating_add(&self.idle_gaps_over_timeout, 1);
+    }
+
+    pub(crate) fn record_idle_gap_reconnect(&self) {
+        saturating_add(&self.idle_gap_reconnects, 1);
+    }
+
     fn snapshot(&self) -> SocketSnapshot {
         let handshake = self.handshake.summary();
+        let idle_gap = self.origin_idle_gap.summary();
         SocketSnapshot {
             opened: self.opened.load(Ordering::Relaxed),
             closed: self.closed.load(Ordering::Relaxed),
@@ -133,6 +171,11 @@ impl SocketTelemetry {
             admission_wait_ns: self.connection_admission_wait_ns.load(Ordering::Relaxed),
             handshake_p99_ns: handshake.p99_ns,
             handshake_max_ns: handshake.max_ns,
+            idle_gaps: idle_gap.samples,
+            idle_gap_p99_ns: idle_gap.p99_ns,
+            idle_gap_max_ns: idle_gap.max_ns,
+            idle_gaps_over_timeout: self.idle_gaps_over_timeout.load(Ordering::Relaxed),
+            idle_gap_reconnects: self.idle_gap_reconnects.load(Ordering::Relaxed),
         }
     }
 }
@@ -150,8 +193,18 @@ impl SharedStatistics {
         saturating_add(&self.0.request_errors, 1);
     }
 
-    pub(crate) fn record_connection(&self, host: &str, handshake_ns: u64) {
+    pub(crate) fn record_connection(
+        &self,
+        host: &str,
+        handshake_ns: u64,
+        phases: Option<crate::transport::deadline::PhaseSample>,
+    ) {
         saturating_add(&self.0.handshake_ns, handshake_ns);
+        if let Some(phases) = phases {
+            saturating_add(&self.0.dns_ns, phases.dns_ns);
+            saturating_add(&self.0.tcp_ns, phases.tcp_ns);
+            saturating_add(&self.0.tls_ns, phases.tls_ns);
+        }
         self.record_host(host);
     }
 
@@ -231,6 +284,15 @@ impl SharedStatistics {
                     .saturating_add(current.admission_wait_ns);
                 totals.handshake_p99_ns = totals.handshake_p99_ns.max(current.handshake_p99_ns);
                 totals.handshake_max_ns = totals.handshake_max_ns.max(current.handshake_max_ns);
+                totals.idle_gaps = totals.idle_gaps.saturating_add(current.idle_gaps);
+                totals.idle_gap_p99_ns = totals.idle_gap_p99_ns.max(current.idle_gap_p99_ns);
+                totals.idle_gap_max_ns = totals.idle_gap_max_ns.max(current.idle_gap_max_ns);
+                totals.idle_gaps_over_timeout = totals
+                    .idle_gaps_over_timeout
+                    .saturating_add(current.idle_gaps_over_timeout);
+                totals.idle_gap_reconnects = totals
+                    .idle_gap_reconnects
+                    .saturating_add(current.idle_gap_reconnects);
                 totals
             });
         Statistics {
@@ -244,6 +306,24 @@ impl SharedStatistics {
             handshake_ns: self.0.handshake_ns.load(Ordering::Relaxed),
             handshake_p99_ns: totals.handshake_p99_ns,
             handshake_max_ns: totals.handshake_max_ns,
+            dns_ns: self.0.dns_ns.load(Ordering::Relaxed),
+            tcp_ns: self.0.tcp_ns.load(Ordering::Relaxed),
+            tls_ns: self.0.tls_ns.load(Ordering::Relaxed),
+            idle_gaps: totals.idle_gaps,
+            idle_gap_p99_ns: totals.idle_gap_p99_ns,
+            idle_gap_max_ns: totals.idle_gap_max_ns,
+            idle_gaps_over_timeout: totals.idle_gaps_over_timeout,
+            idle_gap_reconnects: totals.idle_gap_reconnects,
+            idle_gap_reconnect_rate_ppm: if totals.idle_gaps_over_timeout == 0 {
+                0
+            } else {
+                u64::try_from(
+                    u128::from(totals.idle_gap_reconnects).saturating_mul(1_000_000)
+                        / u128::from(totals.idle_gaps_over_timeout),
+                )
+                .map_or(u64::MAX, |rate| rate)
+            },
+            capacity_evictions: totals.evictions,
             timeouts: totals.timeouts,
             dns_deadlines: totals.dns_deadlines,
             tcp_deadlines: totals.tcp_deadlines,
@@ -296,8 +376,8 @@ mod tests {
     #[test]
     fn transport_statistics_preserve_connection_and_host_counts() -> TestResult {
         let statistics = SharedStatistics::default();
-        statistics.record_connection("dynamodb.us-east-1.amazonaws.com", 17);
-        statistics.record_connection("sts.us-east-1.amazonaws.com", 0);
+        statistics.record_connection("dynamodb.us-east-1.amazonaws.com", 17, None);
+        statistics.record_connection("sts.us-east-1.amazonaws.com", 0, None);
         statistics.record_host("iam.us-east-1.amazonaws.com");
         statistics.record_host("iam.us-east-1.amazonaws.com");
         statistics.record_request(ConnectionUsage::Fresh, Version::HTTP_2);

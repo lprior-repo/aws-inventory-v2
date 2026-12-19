@@ -198,6 +198,59 @@ mod loopback {
     }
 
     #[tokio::test]
+    async fn server_eof_after_keepalive_response_forces_reconnect() -> TestResult {
+        let listener = TcpListener::bind("127.0.0.1:0").await?;
+        let address = listener.local_addr()?;
+        let accepts = Arc::new(AtomicUsize::new(0));
+        let server_accepts = Arc::clone(&accepts);
+        tokio::spawn(async move {
+            while let Ok((mut socket, _)) = listener.accept().await {
+                server_accepts.fetch_add(1, Ordering::SeqCst);
+                tokio::spawn(async move {
+                    let mut request = Vec::new();
+                    let mut byte = [0_u8; 1];
+                    while !request.ends_with(HEAD_END) {
+                        match socket.read(&mut byte).await {
+                            Ok(0) | Err(_) => return,
+                            Ok(_) => request.push(byte[0]),
+                        }
+                    }
+                    if socket
+                        .write_all(b"HTTP/1.1 200 OK\r\ncontent-length: 2\r\n\r\nok")
+                        .await
+                        .is_err()
+                    {
+                        return;
+                    }
+                    let _ = socket.shutdown().await;
+                });
+            }
+        });
+        let connector = connector()?;
+        ensure(
+            send(&connector, address, "/first").await? == 200,
+            "first response",
+        )?;
+        tokio::task::yield_now().await;
+        ensure(
+            send(&connector, address, "/second").await? == 200,
+            "second response",
+        )?;
+        ensure(accepts.load(Ordering::SeqCst) == 2, "EOF socket was reused")?;
+        let observed = connector.telemetry.snapshot();
+        ensure(observed.idle_gaps >= 1, "idle gap was not observed")?;
+        ensure(
+            observed.idle_gaps_over_timeout == 0,
+            "disabled threshold reported",
+        )?;
+        ensure(
+            observed.idle_gap_reconnects == 0,
+            "disabled threshold reconnected",
+        )?;
+        Ok(())
+    }
+
+    #[tokio::test]
     async fn concurrent_requests_share_pooled_connections() -> TestResult {
         let (address, accepted) = keepalive_server().await?;
         let connector = Arc::new(connector()?);

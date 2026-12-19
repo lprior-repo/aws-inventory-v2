@@ -60,7 +60,7 @@ pub const IDLE_TIMEOUT_RANGE: std::ops::RangeInclusive<Duration> =
     Duration::from_millis(1)..=Duration::from_secs(90);
 static NEXT_CONNECTION_ID: AtomicU64 = AtomicU64::new(1);
 
-mod deadline;
+pub(crate) mod deadline;
 mod demand;
 mod dial;
 mod dns;
@@ -184,7 +184,10 @@ fn build_sdk_client(options: HttpClientOptions) -> Result<SdkHttpClient, ApiErro
     validate_client_options(&options)?;
     let tls_config = tls_config(&options)?;
     let telemetry = Arc::new(SocketTelemetry::default());
-    let idle = Arc::new(IdleRegistry::new(options.max_connections));
+    let idle = Arc::new(IdleRegistry::new(
+        options.max_connections,
+        Arc::downgrade(&telemetry),
+    ));
     let factory = Arc::new(ClientFactory {
         shared: OnceLock::new(),
         tls_config,
@@ -554,7 +557,7 @@ impl HttpConnector for CappedConnector {
             let activity = response.extension::<Arc<RequestActivity>>().cloned();
             if let Some(info) = response.extension::<ConnInfo>() {
                 if !info.recorded.swap(true, Ordering::Relaxed) {
-                    stats.record_connection(&info.host, info.handshake_ns);
+                    stats.record_connection(&info.host, info.handshake_ns, info.phases);
                 }
                 let usage = if info.served.swap(true, Ordering::Relaxed) {
                     ConnectionUsage::Reused

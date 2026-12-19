@@ -64,6 +64,62 @@ fn accumulate(counters: &Accumulators) {
 }
 
 #[test]
+fn given_scope_phase_observations_when_snapshotted_then_histograms_are_bounded_and_distinct() {
+    let counters = Accumulators::default();
+    for elapsed in [1_u64, 10, 100, 1_000] {
+        counters.record_scope_phase(
+            "ec2",
+            "DescribeInstances",
+            "us-east-1",
+            PhaseKind::AttemptSuccess,
+            elapsed,
+        );
+    }
+    counters.record_scope_phase(
+        "ec2",
+        "DescribeInstances",
+        "us-east-1",
+        PhaseKind::AttemptFailure,
+        20,
+    );
+    counters.record_scope_phase(
+        "ec2",
+        "DescribeInstances",
+        "us-east-1",
+        PhaseKind::RetrySleep,
+        30,
+    );
+    counters.record_scope_phase(
+        "ec2",
+        "DescribeInstances",
+        "us-east-1",
+        PhaseKind::StoreCommitFailure,
+        40,
+    );
+    let mut metrics = SweepMetrics::default();
+    counters.snapshot(&mut metrics);
+    let find = |phase| {
+        metrics
+            .phase_histograms
+            .iter()
+            .find(|item| item.phase == phase)
+    };
+    let Some(success) = find("attempt_success") else {
+        panic!("successful attempt phase missing")
+    };
+    assert_eq!(success.samples, 4);
+    assert!(success.p50_ns >= 10 && success.p50_ns <= 16);
+    assert!(success.p99_ns >= 1_000 && success.p99_ns <= 1_024);
+    assert_eq!(success.max_ns, 1_000);
+    assert_eq!(find("attempt_failure").map(|phase| phase.samples), Some(1));
+    assert_eq!(find("retry_sleep").map(|phase| phase.max_ns), Some(30));
+    assert_eq!(
+        find("store_commit_failure").map(|phase| phase.max_ns),
+        Some(40)
+    );
+}
+
+#[test]
 fn given_failed_commit_or_empty_claim_when_recorded_then_success_counters_stay_zero() {
     let counters = Accumulators::default();
     counters.committed(Instant::now(), false);

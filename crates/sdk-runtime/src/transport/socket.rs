@@ -8,6 +8,7 @@ pub(super) struct ConnInfo {
     pub(super) recorded: Arc<AtomicBool>,
     pub(super) host: Box<str>,
     pub(super) handshake_ns: u64,
+    pub(super) phases: Option<deadline::PhaseSample>,
 }
 
 #[derive(Clone)]
@@ -103,7 +104,6 @@ impl Service<Uri> for LimitedTcpConnector {
                 None
             };
             let stream = Socket::adopt(connect_tcp(&mut inner, uri).await?.into_inner()).await?;
-            deadline::enter(deadline::Phase::Tls);
             telemetry.opened();
             let lifecycle = idle
                 .as_ref()
@@ -700,10 +700,13 @@ where
                 })
                 .await
             } else {
-                deadline::connect(connect_timeout, demand::connect(setup))
-                    .await
-                    .unwrap_or_else(|phase| Err(timed_out(phase)))
-                    .map(|connection| (connection, None, None))
+                match deadline::connect_timed_report(connect_timeout, demand::connect(setup)).await
+                {
+                    Ok((result, handshake)) => {
+                        result.map(|connection| (connection, None, handshake))
+                    }
+                    Err(failure) => Err(timed_out(failure.phase)),
+                }
             };
             let (connection, slot, handshake) = match attempt {
                 Ok(connection) => {
@@ -755,11 +758,17 @@ where
             } else {
                 http::Version::HTTP_11
             };
-            let handshake_ns = if tls {
-                crate::latency::duration_ns(started.elapsed())
-            } else {
-                0
-            };
+            let phases = tls.then(|| deadline::phase_sample(handshake)).flatten();
+            let handshake_ns = phases.map_or_else(
+                || {
+                    if tls {
+                        crate::latency::duration_ns(started.elapsed())
+                    } else {
+                        0
+                    }
+                },
+                |sample| sample.tls_ns,
+            );
             if tls {
                 telemetry.record_handshake(Duration::from_nanos(handshake_ns));
             }
@@ -770,6 +779,7 @@ where
                 recorded: Arc::new(AtomicBool::new(false)),
                 host: host.into_boxed_str(),
                 handshake_ns,
+                phases,
             };
             Ok(ConnectionWithInfo {
                 inner: connection,

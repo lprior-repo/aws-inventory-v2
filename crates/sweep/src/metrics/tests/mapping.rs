@@ -15,6 +15,13 @@ fn given_sdk_statistics_when_snapshotted_then_supported_counts_are_reported() {
         request_errors: 14,
         connections_opened: 15,
         connections_closed: 2,
+        capacity_evictions: 1,
+        idle_gaps: 2,
+        idle_gap_p99_ns: 3,
+        idle_gap_max_ns: 4,
+        idle_gaps_over_timeout: 1,
+        idle_gap_reconnects: 1,
+        idle_gap_reconnect_rate_ppm: 1_000_000,
         requests_reused: 5,
         http2_requests: 6,
         handshake_ns: 7,
@@ -40,6 +47,12 @@ fn given_sdk_statistics_when_snapshotted_then_supported_counts_are_reported() {
     assert_eq!(metrics.tcp_deadlines, Some(4));
     assert_eq!(metrics.tls_deadlines, Some(5));
     assert_eq!(metrics.connection_admission_wait_ns, Some(5));
+    assert_eq!(metrics.connections_closed, Some(2));
+    assert_eq!(metrics.capacity_evictions, Some(1));
+    assert_eq!(metrics.idle_gaps, Some(2));
+    assert_eq!(metrics.idle_gaps_over_timeout, Some(1));
+    assert_eq!(metrics.idle_gap_reconnects, Some(1));
+    assert_eq!(metrics.idle_gap_reconnect_rate_ppm, Some(1_000_000));
     assert_eq!(metrics.handshake_p99_ns, Some(3));
     assert_eq!(
         (

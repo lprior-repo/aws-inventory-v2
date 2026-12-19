@@ -119,6 +119,8 @@ pub(super) struct OriginRegistryState {
     pub(super) host: Option<Box<str>>,
     pub(super) connections: VecDeque<Weak<ConnectionState>>,
     pub(super) active_requests: usize,
+    pub(super) last_request_finished: Option<Instant>,
+    pub(super) idle_gap_reconnect_pending: bool,
     pub(super) previous: Option<usize>,
     pub(super) next: Option<usize>,
     pub(super) linked: bool,
@@ -133,6 +135,7 @@ const SHARDS: usize = 8;
 #[derive(Default)]
 pub(super) struct IdleRegistry {
     pub(super) state: Mutex<IdleRegistryState>,
+    telemetry: Option<Weak<SocketTelemetry>>,
     shards: Option<Box<[Mutex<IdleRegistryState>; SHARDS]>>,
     hasher: RandomState,
     next_shard: AtomicUsize,
@@ -140,9 +143,10 @@ pub(super) struct IdleRegistry {
 }
 
 impl IdleRegistry {
-    pub(super) fn new(cap: Option<usize>) -> Self {
+    pub(super) fn new(cap: Option<usize>, telemetry: Weak<SocketTelemetry>) -> Self {
         Self {
             shards: cap.filter(|&n| n >= SHARDS).map(|_| Box::default()),
+            telemetry: Some(telemetry),
             ..Self::default()
         }
     }
@@ -181,6 +185,19 @@ impl IdleRegistry {
         factory: &ClientFactory,
     ) -> (HyperClient, Arc<RequestActivity>) {
         let mut state = lock(self.state_for(host));
+        if let Some(timeout) = factory.pool_idle_timeout
+            && let Some(origin) = state.origins.get(host).copied()
+            && let Some(origin_state) = state.origin_states.get_mut(origin)
+            && origin_state.active_requests == 0
+            && let Some(last_request) = origin_state.last_request_finished.take()
+        {
+            let gap = last_request.elapsed();
+            factory.telemetry.record_origin_idle_gap(gap);
+            if gap >= timeout {
+                factory.telemetry.record_idle_timeout_gap();
+                origin_state.idle_gap_reconnect_pending = true;
+            }
+        }
         let (client, key, removed) = if let Some(existing) = state.clients.get(host) {
             (
                 existing.client.clone(),
@@ -276,6 +293,11 @@ impl IdleRegistry {
             origin_state
                 .connections
                 .push_back(Arc::downgrade(connection));
+            if std::mem::take(&mut origin_state.idle_gap_reconnect_pending)
+                && let Some(telemetry) = self.telemetry.as_ref().and_then(Weak::upgrade)
+            {
+                telemetry.record_idle_gap_reconnect();
+            }
         }
         #[cfg(test)]
         {
@@ -330,6 +352,12 @@ impl IdleRegistry {
         } else {
             None
         };
+        if last_request
+            && let Some(origin) = origin
+            && let Some(origin_state) = state.origin_states.get_mut(origin)
+        {
+            origin_state.last_request_finished = Some(Instant::now());
+        }
         drop(state);
         drop(removed);
         if last_request {
@@ -825,7 +853,6 @@ async fn acquire_permit_until_available(
     let _wait = AdmissionWaitGuard::new(Arc::clone(&telemetry));
     loop {
         if idle.evict_one(Some(host), pool)? {
-            telemetry.evicted_idle_connection();
             idle.idle_notify.notify_one();
         }
         tokio::select! {

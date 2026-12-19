@@ -92,6 +92,7 @@ fn write_timing_diagnostics(output: &mut impl Write, metrics: &SweepMetrics) -> 
         None => writeln!(output, "phase_wall_ms=unavailable")?,
     }
     write_slowest_scopes(output, &metrics.slowest_scopes)?;
+    write_phase_histograms(output, &metrics.phase_histograms)?;
     writeln!(
         output,
         "longest_lease_chain=deferred (page hooks are Pipeline-owned)"
@@ -171,6 +172,34 @@ fn write_slowest_scopes(
     })?)
 }
 
+fn write_phase_histograms(
+    output: &mut impl Write,
+    phases: &[inventory_sweep::PhaseHistogramMetric],
+) -> Result<()> {
+    if phases.is_empty() {
+        return Ok(());
+    }
+    writeln!(
+        output,
+        "phase_histograms service operation region phase samples p50_ns p99_ns max_ns"
+    )?;
+    for phase in phases {
+        writeln!(
+            output,
+            "  {} {} {} {} {} {} {} {}",
+            phase.service,
+            phase.operation,
+            phase.region,
+            phase.phase,
+            phase.samples,
+            phase.p50_ns,
+            phase.p99_ns,
+            phase.max_ns
+        )?;
+    }
+    Ok(())
+}
+
 fn write_metrics(output: &mut impl Write, metrics: &SweepMetrics) -> Result<()> {
     write!(
         output,
@@ -189,6 +218,20 @@ fn write_network(output: &mut impl Write, metrics: &SweepMetrics) -> Result<()> 
         metrics.api_attempts, metrics.api_retries, metrics.api_throttles
     )?;
     write_transport_metric(output, "connections_opened", metrics.connections_opened)?;
+    write_transport_metric(output, "connections_closed", metrics.connections_closed)?;
+    write_transport_metric(output, "capacity_evictions", metrics.capacity_evictions)?;
+    write_transport_metric(output, "idle_gaps", metrics.idle_gaps)?;
+    write_transport_metric(
+        output,
+        "idle_gaps_over_timeout",
+        metrics.idle_gaps_over_timeout,
+    )?;
+    write_transport_metric(output, "idle_gap_reconnects", metrics.idle_gap_reconnects)?;
+    write_transport_metric(
+        output,
+        "idle_gap_reconnect_rate_ppm",
+        metrics.idle_gap_reconnect_rate_ppm,
+    )?;
     write_transport_metric(output, "requests_sent", metrics.requests_sent)?;
     write_transport_metric(output, "requests_reused", metrics.requests_reused)?;
     write_transport_metric(output, "http2_requests", metrics.http2_requests)?;

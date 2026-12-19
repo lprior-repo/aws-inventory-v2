@@ -4,6 +4,7 @@ mod tests;
 use crate::lookup::{Key, Map, Owned};
 use std::cmp::{Ordering as Comparison, Reverse};
 use std::collections::BinaryHeap;
+use std::hash::{Hash, Hasher};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Mutex, MutexGuard, OnceLock};
 use std::time::Instant;
@@ -29,6 +30,12 @@ pub struct SweepMetrics {
     pub connection_admission_wait_ns: Option<u64>,
     pub handshake_p99_ns: Option<u64>,
     pub connections_opened: Option<u64>,
+    pub connections_closed: Option<u64>,
+    pub capacity_evictions: Option<u64>,
+    pub idle_gaps: Option<u64>,
+    pub idle_gaps_over_timeout: Option<u64>,
+    pub idle_gap_reconnects: Option<u64>,
+    pub idle_gap_reconnect_rate_ppm: Option<u64>,
     pub requests_reused: Option<u64>,
     pub http2_requests: Option<u64>,
     pub handshake_ns: Option<u64>,
@@ -56,6 +63,7 @@ pub struct SweepMetrics {
 
     pub phase_timing: Option<SweepPhaseTiming>,
     pub slowest_scopes: Vec<SlowScopeMetric>,
+    pub phase_histograms: Vec<PhaseHistogramMetric>,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -65,6 +73,36 @@ pub struct SweepPhaseTiming {
     pub last_aws_response_ms: Option<u64>,
     pub final_commit_ms: Option<u64>,
     pub exit_ms: u64,
+}
+
+#[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
+pub(crate) enum PhaseKind {
+    Queue,
+    InternalAdmission,
+    AttemptSuccess,
+    AttemptFailure,
+    RetrySleep,
+    StoreCommitSuccess,
+    StoreCommitFailure,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct PhaseHistogramMetric {
+    pub service: String,
+    pub operation: String,
+    pub region: String,
+    pub phase: String,
+    pub samples: u64,
+    pub p50_ns: u64,
+    pub p99_ns: u64,
+    pub max_ns: u64,
+}
+
+#[derive(Clone, Copy, Default)]
+struct PhaseTotals {
+    samples: u64,
+    max_ns: u64,
+    buckets: [u64; 64],
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -82,11 +120,13 @@ struct ScopeTotals {
     wall_ns: u64,
     pages: u64,
     retries: u64,
+    phases: [PhaseTotals; 7],
 }
 
 type ScopeCalls = [Mutex<Map<ScopeTotals>>; 16];
 
 const PHASE_NOT_RECORDED: u64 = u64::MAX;
+const SCOPE_SHARDS: usize = 16;
 
 struct PhaseInstants {
     started: Instant,
@@ -139,7 +179,39 @@ pub(crate) struct Accumulators {
     pub(crate) known_absent_endpoints: KnownAbsentEndpoints,
     pub(crate) attempts: Option<std::sync::Arc<crate::AttemptedOperations>>,
 }
+
 impl Accumulators {
+    pub(crate) fn record_scope_phase(
+        &self,
+        service: &str,
+        operation: &str,
+        region: &str,
+        phase: PhaseKind,
+        elapsed_ns: u64,
+    ) {
+        let key = Key(service, operation, region);
+        let shard = phase_shard(service, operation, region);
+        let Some(calls) = self.scope_calls.get(shard) else {
+            return;
+        };
+        let mut calls = lock(calls);
+        let totals = match calls.entry_ref(&key) {
+            hashbrown::hash_map::EntryRef::Occupied(entry) => entry.into_mut(),
+            hashbrown::hash_map::EntryRef::Vacant(entry) => {
+                entry.insert_with_key(Owned::from(&key), ScopeTotals::default())
+            }
+        };
+        let Some(totals) = totals.phases.get_mut(phase_index(phase)) else {
+            return;
+        };
+        let bucket = phase_bucket(elapsed_ns);
+        totals.samples = totals.samples.saturating_add(1);
+        totals.max_ns = totals.max_ns.max(elapsed_ns);
+        if let Some(count) = totals.buckets.get_mut(bucket) {
+            *count = count.saturating_add(1);
+        }
+    }
+
     pub(crate) fn begin_collection(&self, catalog_loaded_ms: u64, phase_origin: Option<Instant>) {
         self.phases.get_or_init(|| PhaseInstants {
             started: match phase_origin {
@@ -196,13 +268,11 @@ impl Accumulators {
     ) {
         let key = Key(service, operation, region);
         // Split by operation and region without allocating a composite key.
-        let shard = operation
-            .bytes()
-            .chain(region.bytes())
-            .fold(0_u8, |hash, byte| hash.rotate_left(1) ^ byte);
-        let index = usize::from(shard & 15);
-        #[expect(clippy::indexing_slicing, reason = "four bits select one of 16 shards")]
-        let mut calls = lock(&self.scope_calls[index]);
+        let index = phase_shard(service, operation, region);
+        let Some(shard) = self.scope_calls.get(index) else {
+            return;
+        };
+        let mut calls = lock(shard);
         let totals = match calls.entry_ref(&key) {
             hashbrown::hash_map::EntryRef::Occupied(entry) => entry.into_mut(),
             hashbrown::hash_map::EntryRef::Vacant(entry) => {
@@ -224,6 +294,28 @@ impl Accumulators {
             add(&self.store_commits, 1);
             self.durable_acknowledgement();
         }
+    }
+
+    pub(crate) fn committed_scope(
+        &self,
+        service: &str,
+        operation: &str,
+        region: &str,
+        started: Instant,
+        succeeded: bool,
+    ) {
+        self.committed(started, succeeded);
+        self.record_scope_phase(
+            service,
+            operation,
+            region,
+            if succeeded {
+                PhaseKind::StoreCommitSuccess
+            } else {
+                PhaseKind::StoreCommitFailure
+            },
+            bounded(started.elapsed().as_nanos()),
+        );
     }
 
     pub(crate) fn durable_acknowledgement(&self) {
@@ -267,6 +359,7 @@ impl Accumulators {
         metrics.child_requests_skipped = self.child_requests_skipped.load(Ordering::Relaxed);
         metrics.phase_timing = phase_snapshot(&self.phases);
         metrics.slowest_scopes = slowest_scopes(&self.scope_calls);
+        metrics.phase_histograms = phase_histograms(&self.scope_calls);
     }
 }
 
@@ -298,6 +391,114 @@ fn record_latest(slot: &AtomicU64, value: u64) {
             Err(seen) => current = seen,
         }
     }
+}
+
+fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
+    match mutex.lock() {
+        Ok(guard) => guard,
+        Err(poisoned) => poisoned.into_inner(),
+    }
+}
+
+fn phase_bucket(nanoseconds: u64) -> usize {
+    let bucket = if nanoseconds <= 1 {
+        0
+    } else {
+        (u64::BITS - nanoseconds.leading_zeros()) as usize - 1
+    };
+    bucket.min(63)
+}
+
+fn phase_index(phase: PhaseKind) -> usize {
+    match phase {
+        PhaseKind::Queue => 0,
+        PhaseKind::InternalAdmission => 1,
+        PhaseKind::AttemptSuccess => 2,
+        PhaseKind::AttemptFailure => 3,
+        PhaseKind::RetrySleep => 4,
+        PhaseKind::StoreCommitSuccess => 5,
+        PhaseKind::StoreCommitFailure => 6,
+    }
+}
+
+fn phase_shard(service: &str, operation: &str, region: &str) -> usize {
+    let mut hasher = std::collections::hash_map::DefaultHasher::new();
+    service.hash(&mut hasher);
+    operation.hash(&mut hasher);
+    region.hash(&mut hasher);
+    usize::try_from(hasher.finish()).map_or(0, |value| value % 16)
+}
+
+fn phase_name(phase: PhaseKind) -> &'static str {
+    match phase {
+        PhaseKind::Queue => "queue",
+        PhaseKind::InternalAdmission => "limiter_admission",
+        PhaseKind::AttemptSuccess => "attempt_success",
+        PhaseKind::AttemptFailure => "attempt_failure",
+        PhaseKind::RetrySleep => "retry_sleep",
+        PhaseKind::StoreCommitSuccess => "store_commit_success",
+        PhaseKind::StoreCommitFailure => "store_commit_failure",
+    }
+}
+
+fn bucket_value(bucket: usize) -> u64 {
+    if bucket >= 63 {
+        u64::MAX
+    } else {
+        1_u64 << bucket
+    }
+}
+
+fn percentile(totals: &PhaseTotals, numerator: u64, denominator: u64) -> u64 {
+    let rank = totals
+        .samples
+        .saturating_mul(numerator)
+        .div_ceil(denominator)
+        .max(1);
+    let mut seen = 0_u64;
+    for (bucket, count) in totals.buckets.iter().enumerate() {
+        seen = seen.saturating_add(u64::from(*count));
+        if seen >= rank {
+            return bucket_value(bucket);
+        }
+    }
+    totals.max_ns
+}
+
+fn phase_histograms(calls: &ScopeCalls) -> Vec<PhaseHistogramMetric> {
+    let mut output = Vec::new();
+    for shard in calls {
+        let entries = lock(shard);
+        for (key, totals) in entries.iter() {
+            for phase in [
+                PhaseKind::Queue,
+                PhaseKind::InternalAdmission,
+                PhaseKind::AttemptSuccess,
+                PhaseKind::AttemptFailure,
+                PhaseKind::RetrySleep,
+                PhaseKind::StoreCommitSuccess,
+                PhaseKind::StoreCommitFailure,
+            ] {
+                let Some(totals) = totals.phases.get(phase_index(phase)) else {
+                    continue;
+                };
+                if totals.samples == 0 {
+                    continue;
+                }
+                output.push(PhaseHistogramMetric {
+                    service: key.0.clone(),
+                    operation: key.1.clone(),
+                    region: key.2.clone(),
+                    phase: phase_name(phase).to_owned(),
+                    samples: totals.samples,
+                    p50_ns: percentile(totals, 50, 100),
+                    p99_ns: percentile(totals, 99, 100),
+                    max_ns: totals.max_ns,
+                });
+            }
+        }
+    }
+    output
 }
 
 fn phase_elapsed_ms(started: Instant) -> u64 {
@@ -373,6 +574,12 @@ pub(crate) fn complete(
         metrics.connection_admission_wait_ns = Some(transport.connection_admission_wait_ns);
         metrics.handshake_p99_ns = Some(transport.handshake_p99_ns);
         metrics.connections_opened = Some(transport.connections_opened);
+        metrics.connections_closed = Some(transport.connections_closed);
+        metrics.capacity_evictions = Some(transport.capacity_evictions);
+        metrics.idle_gaps = Some(transport.idle_gaps);
+        metrics.idle_gaps_over_timeout = Some(transport.idle_gaps_over_timeout);
+        metrics.idle_gap_reconnects = Some(transport.idle_gap_reconnects);
+        metrics.idle_gap_reconnect_rate_ppm = Some(transport.idle_gap_reconnect_rate_ppm);
         metrics.requests_reused = Some(transport.requests_reused);
         metrics.http2_requests = Some(transport.http2_requests);
         metrics.handshake_ns = Some(transport.handshake_ns);
@@ -391,6 +598,10 @@ pub(crate) fn elapsed_ms(started: Instant) -> u64 {
 }
 pub(crate) fn elapsed_ns(started: Instant) -> u64 {
     bounded(started.elapsed().as_nanos())
+}
+
+pub(crate) fn duration_ns(duration: std::time::Duration) -> u64 {
+    bounded(duration.as_nanos())
 }
 
 fn bounded(value: u128) -> u64 {
