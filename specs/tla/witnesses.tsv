@@ -1705,6 +1705,8 @@ fleet/FleetOrchestration.cancellation-start.expect-violation.cfg	12	Invariant Sa
 fleet/FleetOrchestration.duplicate-outcome.expect-violation.cfg	12	Invariant Safety is violated.
 fleet/FleetService.stale-finish.expect-violation.cfg	12	Invariant Safety is violated.
 fleet_account_deadline/DropAmbiguity.cfg	12	Invariant AmbiguityPreserved is violated.
+fleet_account_deadline/FleetAccountSettlement.Matching.expect-violation.cfg	12	Invariant NotReachedMatchingReceipt is violated.
+fleet_account_deadline/FleetAccountSettlement.Canonical.expect-violation.cfg	12	Invariant NotReachedCanonicalReceipt is violated.
 fleet_daemon_cleanup/EarlyRelease.cfg	12	Invariant ReleaseAfterJoin is violated.
 fleet_daemon_cleanup/ErrorPrecedence.cfg	12	Invariant ExitMatches is violated.
 fleet_daemon_cleanup/PublishedPoolFailure.cfg	12	Invariant NoPublishedThenPoolFailure is violated.
