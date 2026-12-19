@@ -19,9 +19,9 @@ macro_rules! serverless_kinds {
 }
 
 serverless_kinds! {
-    pub const FUNCTION_KIND: &str = "AWS::Lambda::Function";
-    pub const ALIAS_KIND: &str = "AWS::Lambda::Alias";
-    pub const VERSION_KIND: &str = "AWS::Lambda::Version";
+    pub const FUNCTION_KIND: &'static str = "AWS::Lambda::Function";
+    pub const ALIAS_KIND: &'static str = "AWS::Lambda::Alias";
+    pub const VERSION_KIND: &'static str = "AWS::Lambda::Version";
 }
 
 #[cfg(inventory_verus)]
@@ -200,26 +200,22 @@ fn reference_may_be_function(target_kind: &str, candidate_kinds: &[&str]) -> boo
     if is_function_kind(target_kind) {
         return true;
     }
-    let mut index = 0usize;
-    let mut found = false;
-    #[cfg_attr(inventory_verus, verus_spec(
-        invariant
-            index <= candidate_kinds.len(),
-            found ==> exists|i: int| #![trigger is_function_kind_spec(candidate_kinds@[i])]
-                0 <= i < index && is_function_kind_spec(candidate_kinds@[i]),
-            !found ==> forall|i: int| #![trigger is_function_kind_spec(candidate_kinds@[i])]
-                0 <= i < index ==> !is_function_kind_spec(candidate_kinds@[i]),
-        decreases candidate_kinds.len() - index,
-    ))]
-    while index < candidate_kinds.len() && !found {
-        if let Some(candidate_kind) = candidate_kinds.get(index) {
-            if is_function_kind(candidate_kind) {
-                found = true;
-            }
-        }
-        index = index + 1;
+    reference_may_be_function_from(candidate_kinds, 0)
+}
+
+#[cfg_attr(inventory_verus, verus_verify)]
+#[cfg_attr(inventory_verus, verus_spec(found => decreases candidate_kinds.len() - index,
+    ensures found == exists|i: int| #![trigger is_function_kind_spec(candidate_kinds@[i])]
+        0 <= i < candidate_kinds.len() && is_function_kind_spec(candidate_kinds@[i]),
+))]
+fn reference_may_be_function_from(candidate_kinds: &[&str], index: usize) -> bool {
+    if index >= candidate_kinds.len() {
+        return false;
     }
-    found
+    if is_function_kind(candidate_kinds[index]) {
+        return true;
+    }
+    reference_may_be_function_from(candidate_kinds, index + 1)
 }
 
 #[cfg_attr(inventory_verus, verus_verify)]
@@ -234,26 +230,22 @@ pub(crate) fn reference_may_be_invocation_target(
     if is_lambda_invocation_kind(target_kind) {
         return true;
     }
-    let mut index = 0usize;
-    let mut found = false;
-    #[cfg_attr(inventory_verus, verus_spec(
-        invariant
-            index <= candidate_kinds.len(),
-            found ==> exists|i: int| #![trigger is_lambda_invocation_kind_spec(candidate_kinds@[i])]
-                0 <= i < index && is_lambda_invocation_kind_spec(candidate_kinds@[i]),
-            !found ==> forall|i: int| #![trigger is_lambda_invocation_kind_spec(candidate_kinds@[i])]
-                0 <= i < index ==> !is_lambda_invocation_kind_spec(candidate_kinds@[i]),
-        decreases candidate_kinds.len() - index,
-    ))]
-    while index < candidate_kinds.len() && !found {
-        if let Some(candidate_kind) = candidate_kinds.get(index) {
-            if is_lambda_invocation_kind(candidate_kind) {
-                found = true;
-            }
-        }
-        index = index + 1;
+    reference_may_be_invocation_target_from(candidate_kinds, 0)
+}
+
+#[cfg_attr(inventory_verus, verus_verify)]
+#[cfg_attr(inventory_verus, verus_spec(found => decreases candidate_kinds.len() - index,
+    ensures found == exists|i: int| #![trigger is_lambda_invocation_kind_spec(candidate_kinds@[i])]
+        0 <= i < candidate_kinds.len() && is_lambda_invocation_kind_spec(candidate_kinds@[i]),
+))]
+fn reference_may_be_invocation_target_from(candidate_kinds: &[&str], index: usize) -> bool {
+    if index >= candidate_kinds.len() {
+        return false;
     }
-    found
+    if is_lambda_invocation_kind(candidate_kinds[index]) {
+        return true;
+    }
+    reference_may_be_invocation_target_from(candidate_kinds, index + 1)
 }
 
 #[cfg_attr(inventory_verus, verus_verify)]

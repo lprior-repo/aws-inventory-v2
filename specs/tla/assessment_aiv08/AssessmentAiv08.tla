@@ -1,5 +1,5 @@
 ---- MODULE AssessmentAiv08 ----
-EXTENDS FiniteSets
+EXTENDS FiniteSets, Naturals
 
 ResourceIds == {"function", "trigger", "target", "decoy"}
 EvidenceIds == {
@@ -10,8 +10,9 @@ EvidenceIds == {
 ResolutionStates == {"Resolved", "Ambiguous", "Unresolved"}
 CoverageStates == {"Complete", "Partial", "Failed", "Unobserved"}
 Phases == {"ready", "happy", "retry", "repaired", "unknown", "complete-none", "done"}
-NoPublication == "none"
-NotRun == "not-run"
+NoPublication == [variant |-> "None", paths |-> {}]
+NotRun == [variant |-> "NotRun", coverage |-> "none", nodes |-> {},
+    references |-> {}, edges |-> {}]
 
 FunctionTriggerHappy == [source |-> "function", relation |-> "invokes",
     reference |-> "trigger", resolution |-> "Resolved", resolved |-> "trigger",
@@ -62,17 +63,28 @@ HappyOraclePaths == {<<"function", "trigger", "target">>}
 RetryOraclePaths == {}
 RepairOraclePaths == HappyOraclePaths
 
+ObservedEdgeOf(ref) == <<ref.source, ref.relation, ref.resolved>>
+ObservedRefAdmitted(ref, nodes) ==
+    /\ ref.resolution = "Resolved"
+    /\ ref.source \in nodes
+    /\ ref.resolved \in nodes
+    /\ ref.evidence # {}
 ObservedEdges(nodes, refs) ==
-    {<<ref.source, ref.relation, ref.resolved>> : ref \in refs /\
-        ref.resolution = "Resolved" /\ ref.source \in nodes /\
-        ref.resolved \in nodes /\ ref.evidence # {}}
+    UNION {IF ObservedRefAdmitted(ref, nodes) THEN {ObservedEdgeOf(ref)} ELSE {} :
+        ref \in refs}
+TriggerPair(source, trigger) == <<source, "invokes", trigger>>
+ActivatePair(trigger, target) == <<trigger, "activates", target>>
+PathPair(source, trigger, target) == <<source, trigger, target>>
+PathAdmitted(source, trigger, target, edges) ==
+    /\ TriggerPair(source, trigger) \in edges
+    /\ ActivatePair(trigger, target) \in edges
 MapPaths(edges) ==
-    {<<source, trigger, target>> : source, trigger, target \in ResourceIds /\
-        <<source, "invokes", trigger>> \in edges /\
-        <<trigger, "activates", target>> \in edges}
-ReferenceEvidence(refs) ==
-    {<<ref.source, ref.relation, ref.reference, key>> :
-        ref \in refs, key \in ref.evidence}
+    UNION {IF PathAdmitted(source, trigger, target, edges)
+           THEN {PathPair(source, trigger, target)} ELSE {} :
+        source, trigger, target \in ResourceIds}
+EvidenceTupleOf(ref, key) == <<ref.source, ref.relation, ref.reference, key>>
+EvidenceTuplesOf(ref) == {EvidenceTupleOf(ref, key) : key \in ref.evidence}
+ReferenceEvidence(refs) == UNION {EvidenceTuplesOf(ref) : ref \in refs}
 GraphValue(coverage, nodes, refs) ==
     [variant |-> "Graph", coverage |-> coverage, nodes |-> nodes,
         references |-> refs, edges |-> ObservedEdges(nodes, refs)]
