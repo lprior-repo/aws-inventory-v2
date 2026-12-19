@@ -338,3 +338,64 @@ fn tied_scope_timings_are_deterministic_across_workers() {
             .all(|row| (row.wall_ns, row.pages, row.retries) == (400, 4, 8))
     );
 }
+
+#[test]
+fn scope_phase_histogram_rows_follow_identity_order() {
+    let observations = [
+        ("s3", "ListBuckets", "us-east-1", PhaseKind::AttemptSuccess),
+        ("ec2", "DescribeVpcs", "us-west-2", PhaseKind::RetrySleep),
+        (
+            "ec2",
+            "DescribeVpcs",
+            "us-east-1",
+            PhaseKind::AttemptSuccess,
+        ),
+        (
+            "ec2",
+            "DescribeVpcs",
+            "us-east-1",
+            PhaseKind::AttemptFailure,
+        ),
+        (
+            "ec2",
+            "DescribeInstances",
+            "us-west-2",
+            PhaseKind::RetrySleep,
+        ),
+    ];
+    let snapshot = |reverse: bool| {
+        let counters = Accumulators::default();
+        let record = |(service, operation, region, phase)| {
+            counters.record_scope_phase(service, operation, region, phase, 17);
+        };
+        if reverse {
+            observations.iter().copied().rev().for_each(record);
+        } else {
+            observations.iter().copied().for_each(record);
+        }
+        phase_histograms(&counters.scope_calls)
+    };
+    let forward = snapshot(false);
+    assert_eq!(forward, snapshot(true));
+    let keys: Vec<_> = forward
+        .iter()
+        .map(|row| {
+            (
+                row.service.as_str(),
+                row.operation.as_str(),
+                row.region.as_str(),
+                row.phase.as_str(),
+            )
+        })
+        .collect();
+    assert_eq!(
+        keys,
+        [
+            ("ec2", "DescribeInstances", "us-west-2", "retry_sleep"),
+            ("ec2", "DescribeVpcs", "us-east-1", "attempt_success"),
+            ("ec2", "DescribeVpcs", "us-east-1", "attempt_failure"),
+            ("ec2", "DescribeVpcs", "us-west-2", "retry_sleep"),
+            ("s3", "ListBuckets", "us-east-1", "attempt_success"),
+        ]
+    );
+}

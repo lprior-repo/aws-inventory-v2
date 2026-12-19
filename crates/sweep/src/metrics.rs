@@ -520,6 +520,13 @@ fn phase_histograms(calls: &ScopeCalls) -> Vec<PhaseHistogramMetric> {
             }
         }
     }
+    output.sort_by(|left, right| {
+        (&left.service, &left.operation, &left.region).cmp(&(
+            &right.service,
+            &right.operation,
+            &right.region,
+        ))
+    });
     output
 }
 
