@@ -1,5 +1,6 @@
 use inventory_assessment::history::h05::{
-    FixedOffset, HistoryError, HistoryFileInput, HistoryIndex, HistoryPolicy, SnapshotId,
+    FixedOffset, HistoryError, HistoryFileInput, HistoryIndex, HistoryPolicy,
+    MAX_HISTORY_INPUT_BYTES, MAX_HISTORY_SNAPSHOTS, SnapshotId,
 };
 use inventory_assessment::snapshot::SnapshotIdentity;
 use inventory_assessment::snapshot::s01::{
@@ -18,6 +19,7 @@ use inventory_core::inventory::{
     TagSource,
 };
 use inventory_fleet_core::Partition;
+use proptest::prelude::*;
 use sha2::{Digest, Sha256};
 use std::error::Error;
 use std::fs;
@@ -215,15 +217,19 @@ fn as_of_uses_timezone_retention_boundary_and_stable_timestamp_id_order() -> Tes
     let boundary = write_snapshot(temp.path(), "boundary.snap", &boundary_bytes)?;
     let [tie_low, tie_high] = two_equal_timestamp_files(temp.path(), &digest)?;
     let inputs = [
-        file_input(4, &tie_high)?,
-        file_input(1, &old)?,
-        file_input(3, &tie_low)?,
-        file_input(2, &boundary)?,
+        file_input(u64::MAX, &tie_high)?,
+        file_input(4, &old)?,
+        file_input(u64::MAX - 1, &tie_low)?,
+        file_input(1, &boundary)?,
     ];
     let policy = HistoryPolicy::new(FixedOffset::new(3_600)?, 3_700_000)?;
     let index = HistoryIndex::build(&identity(&digest), policy, &inputs)?;
 
     assert_eq!(index.policy(), policy);
+    assert!(matches!(
+        index.as_of(-1),
+        Err(HistoryError::InvalidTimestamp)
+    ));
     assert!(matches!(
         index.as_of(3_699_999),
         Err(HistoryError::BeforeRetentionBoundary),
@@ -231,16 +237,18 @@ fn as_of_uses_timezone_retention_boundary_and_stable_timestamp_id_order() -> Tes
     let selected = index
         .as_of(3_700_000)?
         .ok_or("retention boundary had no prior snapshot")?;
-    assert_eq!(selected.id().value(), 2);
+    assert_eq!(selected.id().value(), 1);
     assert_eq!(selected.created_at_ms(), 100_000);
     let between_snapshots = index.with_as_of(&identity(&digest), 3_750_000, |id, snapshot| {
         (id.value(), snapshot.finished_at_ms())
     })?;
-    assert_eq!(between_snapshots, Some((2, 100_000)));
+    assert_eq!(between_snapshots, Some((1, 100_000)));
+    let old_only_index = HistoryIndex::build(&identity(&digest), policy, &[file_input(4, &old)?])?;
+    assert!(old_only_index.as_of(3_750_000)?.is_none());
     let latest_selection = index
         .as_of(3_800_000)?
         .ok_or("latest as-of snapshot missing")?;
-    assert_eq!(latest_selection.id().value(), 4);
+    assert_eq!(latest_selection.id().value(), u64::MAX);
     assert_eq!(latest_selection.created_at_ms(), 200_000);
     let consumed = index.with_as_of(&identity(&digest), 3_800_000, |id, snapshot| {
         (
@@ -249,7 +257,7 @@ fn as_of_uses_timezone_retention_boundary_and_stable_timestamp_id_order() -> Tes
             snapshot.section(SectionKind::Records).is_some(),
         )
     })?;
-    assert_eq!(consumed, Some((4, 200_000, true)));
+    assert_eq!(consumed, Some((u64::MAX, 200_000, true)));
     let empty_policy = HistoryPolicy::new(FixedOffset::new(0)?, 0)?;
     let empty_index = HistoryIndex::build(&identity(&digest), empty_policy, &[])?;
     assert!(empty_index.as_of(0)?.is_none());
@@ -259,7 +267,7 @@ fn as_of_uses_timezone_retention_boundary_and_stable_timestamp_id_order() -> Tes
             .iter()
             .map(|snapshot| snapshot.id().value())
             .collect::<Vec<_>>(),
-        [1, 2, 3, 4]
+        [4, 1, u64::MAX - 1, u64::MAX]
     );
     assert_eq!(
         history
@@ -275,17 +283,18 @@ fn as_of_uses_timezone_retention_boundary_and_stable_timestamp_id_order() -> Tes
             .rev()
             .next()
             .map(|snapshot| snapshot.id().value()),
-        Some(4)
+        Some(u64::MAX)
     );
-    let by_id =
-        index.with_snapshot_id(&identity(&digest), SnapshotId::new(3)?, |id, snapshot| {
-            (id.value(), snapshot.finished_at_ms())
-        })?;
-    assert_eq!(by_id, Some((3, 200_000)));
+    let by_id = index.with_snapshot_id(
+        &identity(&digest),
+        SnapshotId::new(u64::MAX - 1)?,
+        |id, snapshot| (id.value(), snapshot.finished_at_ms()),
+    )?;
+    assert_eq!(by_id, Some((u64::MAX - 1, 200_000)));
     let tie_low_bytes = fs::read(&tie_low)?;
     let by_id_bytes = index.with_snapshot_id_bytes(
         &identity(&digest),
-        SnapshotId::new(3)?,
+        SnapshotId::new(u64::MAX - 1)?,
         |id, snapshot, bytes| {
             (
                 id.value(),
@@ -294,7 +303,7 @@ fn as_of_uses_timezone_retention_boundary_and_stable_timestamp_id_order() -> Tes
             )
         },
     )?;
-    assert_eq!(by_id_bytes, Some((3, 200_000, true)));
+    assert_eq!(by_id_bytes, Some((u64::MAX - 1, 200_000, true)));
     let tie_high_bytes = fs::read(&tie_high)?;
     let by_as_of_bytes =
         index.with_as_of_bytes(&identity(&digest), 3_800_000, |id, snapshot, bytes| {
@@ -304,7 +313,7 @@ fn as_of_uses_timezone_retention_boundary_and_stable_timestamp_id_order() -> Tes
                 bytes == tie_high_bytes,
             )
         })?;
-    assert_eq!(by_as_of_bytes, Some((4, 200_000, true)));
+    assert_eq!(by_as_of_bytes, Some((u64::MAX, 200_000, true)));
     assert!(matches!(
         index.with_snapshot_id(&identity(&digest), SnapshotId::new(99)?, |_, _| ()),
         Ok(None),
@@ -320,11 +329,15 @@ fn corrupt_digest_fails_closed_and_the_same_immutable_index_recovers() -> TestRe
     let replacement = snapshot_file(&digest, 100_000, "mutated!")?;
     let path = write_snapshot(temp.path(), "chosen.snap", &valid)?;
     let input = [file_input(7, &path)?];
-    let index = HistoryIndex::build(
-        &identity(&digest),
-        HistoryPolicy::new(FixedOffset::new(0)?, 0)?,
-        &input,
-    )?;
+    let policy = HistoryPolicy::new(FixedOffset::new(0)?, 0)?;
+    let index = HistoryIndex::build(&identity(&digest), policy, &input)?;
+    let wrong_digest = [0x32; 32];
+    assert!(matches!(
+        HistoryIndex::build(&identity(&wrong_digest), policy, &input),
+        Err(HistoryError::Snapshot(SnapshotError::Identity(error)))
+            if !error.catalog_matches
+    ));
+    assert_eq!(fs::read(&path)?, valid);
     assert_eq!(
         index
             .as_of(150_000)?
@@ -344,6 +357,16 @@ fn corrupt_digest_fails_closed_and_the_same_immutable_index_recovers() -> TestRe
         })?,
         Some((7, 100_000, true))
     );
+    let mut wrong_identity_consumer_called = false;
+    assert!(matches!(
+        index.with_as_of(&identity(&wrong_digest), 150_000, |id, snap| {
+            wrong_identity_consumer_called = true;
+            (id.value(), snap.finished_at_ms())
+        }),
+        Err(HistoryError::Snapshot(SnapshotError::Identity(error)))
+            if !error.catalog_matches
+    ));
+    assert!(!wrong_identity_consumer_called);
 
     let mut corrupted_consumer_called = false;
     fs::write(&path, replacement)?;
@@ -351,12 +374,15 @@ fn corrupt_digest_fails_closed_and_the_same_immutable_index_recovers() -> TestRe
         index.as_of(150_000),
         Err(HistoryError::FileDigestMismatch),
     ));
+    let mut corrupt_id_consumer_called = false;
     assert!(matches!(
         index.with_snapshot_id(&identity(&digest), SnapshotId::new(7)?, |id, snap| {
+            corrupt_id_consumer_called = true;
             (id.value(), snap.finished_at_ms())
         }),
         Err(HistoryError::FileDigestMismatch),
     ));
+    assert!(!corrupt_id_consumer_called);
     assert!(matches!(
         index.with_as_of(&identity(&digest), 250_000, |id, snap| {
             corrupted_consumer_called = true;
@@ -463,8 +489,184 @@ fn codec_position(file: &[u8]) -> TestResult<usize> {
     Ok(decoder.position())
 }
 
+proptest! {
+    #![proptest_config(proptest::test_runner::Config {
+        cases: 32,
+        rng_seed: proptest::test_runner::RngSeed::Fixed(0xA1B0_0005),
+        ..proptest::test_runner::Config::default()
+    })]
+
+    #[test]
+    fn adjacent_ids_tie_break_by_id_independent_of_input_order(
+        lower_id in 1_u64..u64::MAX,
+        timestamp_ms in 100_000_i64..=1_000_000_i64,
+    ) {
+        let temp = tempfile::tempdir()
+            .map_err(|error| TestCaseError::fail(error.to_string()))?;
+        let digest = [0x65; 32];
+        let lower_bytes = snapshot_file(&digest, timestamp_ms, "tie-lower")
+            .map_err(|error| TestCaseError::fail(error.to_string()))?;
+        let upper_bytes = snapshot_file(&digest, timestamp_ms, "tie-upper")
+            .map_err(|error| TestCaseError::fail(error.to_string()))?;
+        let lower_path = write_snapshot(temp.path(), "lower.snap", &lower_bytes)
+            .map_err(|error| TestCaseError::fail(error.to_string()))?;
+        let upper_path = write_snapshot(temp.path(), "upper.snap", &upper_bytes)
+            .map_err(|error| TestCaseError::fail(error.to_string()))?;
+        let lower_input = file_input(lower_id, &lower_path)
+            .map_err(|error| TestCaseError::fail(error.to_string()))?;
+        let upper_id = lower_id.checked_add(1)
+            .ok_or_else(|| TestCaseError::fail("adjacent snapshot ID overflowed"))?;
+        let upper_input = file_input(upper_id, &upper_path)
+            .map_err(|error| TestCaseError::fail(error.to_string()))?;
+        let policy = HistoryPolicy::new(FixedOffset::new(0)
+            .map_err(|error| TestCaseError::fail(error.to_string()))?, 0)
+            .map_err(|error| TestCaseError::fail(error.to_string()))?;
+        for inputs in [[lower_input, upper_input], [upper_input, lower_input]] {
+            let index = HistoryIndex::build(&identity(&digest), policy, &inputs)
+                .map_err(|error| TestCaseError::fail(error.to_string()))?;
+            let selected_id = index.as_of(timestamp_ms)
+                .map_err(|error| TestCaseError::fail(error.to_string()))?
+                .map(|selection| selection.id().value());
+            prop_assert_eq!(selected_id, Some(upper_id));
+            let enumerated_ids = index.snapshots()
+                .map(|snapshot| snapshot.id().value())
+                .collect::<Vec<_>>();
+            prop_assert_eq!(enumerated_ids, [lower_id, upper_id]);
+        }
+    }
+}
+
+#[test]
+fn history_count_and_byte_bounds_reject_oversized_inputs() -> TestResult {
+    let digest = [0x24; 32];
+    let temp = tempfile::tempdir()?;
+    let policy = HistoryPolicy::new(FixedOffset::new(0)?, 0)?;
+    let missing_path = temp.path().join("count-bound-does-not-open.snap");
+    let excessive_count = u64::try_from(
+        MAX_HISTORY_SNAPSHOTS
+            .checked_add(1)
+            .ok_or("history count limit overflow")?,
+    )?;
+    let excessive_inputs = (1..=excessive_count)
+        .map(|id| {
+            Ok(HistoryFileInput {
+                id: SnapshotId::new(id)?,
+                path: missing_path.as_path(),
+            })
+        })
+        .collect::<TestResult<Vec<_>>>()?;
+    assert!(matches!(
+        HistoryIndex::build(&identity(&digest), policy, &excessive_inputs),
+        Err(HistoryError::TooManySnapshots)
+    ));
+    let maximum_count_inputs = (1..=u64::try_from(MAX_HISTORY_SNAPSHOTS)?)
+        .map(|id| {
+            Ok(HistoryFileInput {
+                id: SnapshotId::new(id)?,
+                path: missing_path.as_path(),
+            })
+        })
+        .collect::<TestResult<Vec<_>>>()?;
+    assert!(matches!(
+        HistoryIndex::build(&identity(&digest), policy, &maximum_count_inputs),
+        Err(HistoryError::Io(error)) if error.kind() == std::io::ErrorKind::NotFound
+    ));
+
+    let aggregate_size = MAX_HISTORY_INPUT_BYTES
+        .checked_add(1)
+        .ok_or("history byte limit overflow")?;
+    let aggregate_path = temp.path().join("aggregate-limit.snap");
+    fs::File::create(&aggregate_path)?.set_len(aggregate_size)?;
+    assert!(matches!(
+        HistoryIndex::build(
+            &identity(&digest),
+            policy,
+            &[file_input(1, &aggregate_path)?]
+        ),
+        Err(HistoryError::HistoryInputBytesExceeded)
+    ));
+
+    let exact_aggregate_path = temp.path().join("aggregate-limit-exact.snap");
+    fs::File::create(&exact_aggregate_path)?.set_len(MAX_HISTORY_INPUT_BYTES)?;
+    assert!(matches!(
+        HistoryIndex::build(
+            &identity(&digest),
+            policy,
+            &[file_input(1, &exact_aggregate_path)?]
+        ),
+        Err(HistoryError::Snapshot(_))
+    ));
+
+    let bytes_per_mebibyte = 1_024_u64
+        .checked_mul(1_024)
+        .ok_or("history mebibyte size overflow")?;
+    let per_file_limit = bytes_per_mebibyte
+        .checked_mul(256)
+        .ok_or("history per-file size limit overflow")?;
+    let per_file_overflow = per_file_limit
+        .checked_add(1)
+        .ok_or("history per-file overflow size overflow")?;
+    let per_file_path = temp.path().join("per-file-limit.snap");
+    fs::File::create(&per_file_path)?.set_len(per_file_overflow)?;
+    assert!(matches!(
+        HistoryIndex::build(
+            &identity(&digest),
+            policy,
+            &[file_input(1, &per_file_path)?]
+        ),
+        Err(HistoryError::Snapshot(SnapshotError::FileSize))
+    ));
+
+    let exact_per_file_path = temp.path().join("per-file-limit-exact.snap");
+    fs::File::create(&exact_per_file_path)?.set_len(per_file_limit)?;
+    assert!(matches!(
+        HistoryIndex::build(
+            &identity(&digest),
+            policy,
+            &[file_input(1, &exact_per_file_path)?]
+        ),
+        Err(HistoryError::HistoryInputBytesExceeded)
+    ));
+
+    let cumulative_file_size = bytes_per_mebibyte
+        .checked_mul(32)
+        .and_then(|size| size.checked_add(1))
+        .ok_or("history aggregate fixture size overflow")?;
+    let first_aggregate_path = temp.path().join("aggregate-first.snap");
+    let second_aggregate_path = temp.path().join("aggregate-second.snap");
+    fs::File::create(&first_aggregate_path)?.set_len(cumulative_file_size)?;
+    fs::File::create(&second_aggregate_path)?.set_len(cumulative_file_size)?;
+    assert!(matches!(
+        HistoryIndex::build(
+            &identity(&digest),
+            policy,
+            &[
+                file_input(1, &first_aggregate_path)?,
+                file_input(2, &second_aggregate_path)?,
+            ]
+        ),
+        Err(HistoryError::HistoryInputBytesExceeded)
+    ));
+    Ok(())
+}
+
 #[test]
 fn invalid_id_timezone_and_retention_values_are_typed_errors() -> TestResult {
+    let maximum_negative_offset = FixedOffset::new(-50_400)?;
+    let maximum_positive_offset = FixedOffset::new(50_400)?;
+    let east_offset_policy = HistoryPolicy::new(maximum_positive_offset, 50_400_000)?;
+    let east_offset_index = HistoryIndex::build(&identity(&[0_u8; 32]), east_offset_policy, &[])?;
+    assert!(matches!(
+        east_offset_index.as_of(1),
+        Err(HistoryError::InvalidTimestamp)
+    ));
+    let maximum_offset_policy = HistoryPolicy::new(maximum_negative_offset, 50_400_000)?;
+    let digest = [0_u8; 32];
+    let empty_index = HistoryIndex::build(&identity(&digest), maximum_offset_policy, &[])?;
+    assert!(matches!(
+        empty_index.as_of(i64::MAX),
+        Err(HistoryError::TimestampOverflow),
+    ));
     assert!(matches!(
         SnapshotId::new(0),
         Err(HistoryError::InvalidSnapshotId)
