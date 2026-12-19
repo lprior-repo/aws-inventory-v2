@@ -33,6 +33,7 @@ fn row(number: usize, month: u8, amount: &'static str, currency: &'static str) -
         usage_start: Some("2026-01-01T00:00:00Z"),
         usage_end: Some("2026-01-02T00:00:00Z"), usage_amount: Some("1"),
         amount: Some(amount), currency: Some(currency), resource_id: None,
+        bedrock_model: None,
     }
 }
 

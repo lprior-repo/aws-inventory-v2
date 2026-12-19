@@ -173,6 +173,10 @@ impl IndexedRate {
         &self.dimension_code
     }
 
+    pub fn identity(&self) -> &str {
+        &self.identity
+    }
+
     pub fn description(&self) -> &str {
         &self.description
     }

@@ -508,8 +508,7 @@ fn assert_descending_wire_rejected(encoded: &[u8]) -> Result<(), Box<dyn Error>>
         .map(str::len)
         .sum::<usize>();
     let edge_id_start = 35usize
-        .checked_add(16)
-        .and_then(|offset| offset.checked_add(first_edge_length))
+        .checked_add(first_edge_length)
         .and_then(|offset| offset.checked_add(8))
         .ok_or("wire offset overflow")?;
     let edge_id_end = edge_id_start.checked_add(8).ok_or("wire offset overflow")?;

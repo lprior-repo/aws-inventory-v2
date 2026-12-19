@@ -73,7 +73,7 @@ impl NativeRuntime {
         };
         let feature_field =
             output_member(service, Target::Shape(organization_shape), "FeatureSet")?;
-        let context = self.sdk_context().await?;
+        let context = self.sdk_context("organization-features").await?;
         let services = inventory_wire::Services::from_runtime(&catalog)?;
         let page = inventory_wire::invoke(
             &services,
@@ -101,7 +101,7 @@ impl NativeRuntime {
         Ok(())
     }
 
-    pub(super) async fn sdk_context(&self) -> TestResult<Context> {
+    pub(super) async fn sdk_context(&self, _label: &str) -> TestResult<Context> {
         let http_client = shared_http_client(HttpClientOptions {
             extra_ca_pem: Some(std::fs::read(self.emulator.ca_bundle())?),
             ..HttpClientOptions::default()
