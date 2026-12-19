@@ -92,9 +92,18 @@ Classify(row, evidence) ==
 
 DeletedCost(evidence) ==
     IF CompleteFor(DeletedRow, evidence)
-    THEN (IF Classify(DeletedRow, evidence) = "deleted" THEN DeletedRow.amount_scaled ELSE 0)
-         + (IF Classify(NeverSeenRow, evidence) = "deleted" THEN NeverSeenRow.amount_scaled ELSE 0)
-    ELSE "unknown"
+    THEN
+        LET sum == (IF Classify(DeletedRow, evidence) = "deleted" THEN DeletedRow.amount_scaled ELSE 0)
+                  + (IF Classify(NeverSeenRow, evidence) = "deleted" THEN NeverSeenRow.amount_scaled ELSE 0)
+        IN CASE sum = 0 -> "cost:0"
+           [] sum = 100 -> "cost:100"
+           [] sum = 200 -> "cost:200"
+           [] sum = 300 -> "cost:300"
+           [] sum = 400 -> "cost:400"
+           [] sum = 500 -> "cost:500"
+           [] sum = 600 -> "cost:600"
+           [] TRUE -> "cost:other"
+    ELSE "cost:unknown"
 
 
 
@@ -120,7 +129,7 @@ UnknownResult(evidence) ==
     [status |-> "unknown",
      evidence |-> evidence,
      classifications |-> UnknownClassifications,
-     deleted_cost_scaled |-> "unknown",
+     deleted_cost_scaled |-> "cost:unknown",
      financial_context |-> FinancialContext,
      sources |-> SourceIDs]
 
@@ -133,7 +142,7 @@ NoResult ==
     [status |-> "none",
      evidence |-> "none",
      classifications |-> "none",
-     deleted_cost_scaled |-> "none",
+     deleted_cost_scaled |-> "cost:none",
      financial_context |-> "none",
      sources |-> "none"]
 
@@ -188,6 +197,7 @@ TypeOK ==
     /\ history \in Seq(ResultDomain)
     /\ Len(history) <= CallLimit
     /\ publication \in {"none", "classified"}
+    /\ public_result.deleted_cost_scaled \in {"cost:none", "cost:unknown", "cost:0", "cost:100", "cost:200", "cost:300", "cost:400", "cost:500", "cost:600", "cost:other"}
     /\ FinancialContext.cur_reconciled_amount =
          DeletedRow.amount_scaled + NeverSeenRow.amount_scaled + PresentRow.amount_scaled
     /\ FinancialContext.cur_reconciled_amount \in 0..1000
@@ -225,13 +235,13 @@ EvidenceGatesClassification ==
         /\ (~CompleteFor(DeletedRow, evidence) =>
             /\ Assess(evidence).status = "unknown"
             /\ Assess(evidence).classifications = UnknownClassifications
-            /\ Assess(evidence).deleted_cost_scaled = "unknown")
+            /\ Assess(evidence).deleted_cost_scaled = "cost:unknown")
 
 CompleteEvidenceClassifiesIds ==
     /\ Classify(DeletedRow, CompleteEvidence) = "deleted"
     /\ Classify(NeverSeenRow, CompleteEvidence) = "never-seen"
     /\ Classify(PresentRow, CompleteEvidence) = "present"
-    /\ DeletedCost(CompleteEvidence) = DeletedRow.amount_scaled
+    /\ DeletedCost(CompleteEvidence) = "cost:300"
     /\ DeletedCost(CompleteEvidence) +
          NeverSeenRow.amount_scaled + PresentRow.amount_scaled =
          FinancialContext.cur_reconciled_amount
@@ -239,7 +249,7 @@ CompleteEvidenceClassifiesIds ==
 NonCompleteEvidenceIsUnknown ==
     /\ \A evidence \in EvidenceDomain \ {CompleteEvidence, PresentEvidence} :
          /\ Assess(evidence).status = "unknown"
-         /\ Assess(evidence).deleted_cost_scaled = "unknown"
+         /\ Assess(evidence).deleted_cost_scaled = "cost:unknown"
          /\ Assess(evidence).classifications = UnknownClassifications
     /\ Assess(PresentEvidence).status = "classified"
     /\ Assess(PresentEvidence).classifications.deleted_id = "present"
@@ -267,7 +277,7 @@ ConsumerBoundaryMatchesPublic ==
     /\ (Len(history) > 0 => consumer_result = history[Len(history)])
 
 NoUnverifiedPublication ==
-    /\ (public_result.status = "unknown" => publication \in {"none", "classified"})
+    /\ (public_result.status = "unknown" => publication \in {"none", "classified"} /\ public_result.deleted_cost_scaled \in {"cost:none", "cost:unknown", "cost:0", "cost:100", "cost:200", "cost:300", "cost:400", "cost:500", "cost:600", "cost:other"})
     /\ (public_result.status = "classified" => publication = "classified")
     /\ (phase = "ready" /\ call = 1 => publication = "none")
 
@@ -275,7 +285,7 @@ NoStaleSuccessAfterFailedSnapshot ==
     (Scenario = "failure" /\ phase = "done") =>
         /\ history[1] = Assess(CompleteEvidence)
         /\ history[1].status = "classified"
-        /\ history[1].deleted_cost_scaled = 300
+        /\ history[1].deleted_cost_scaled = "cost:300"
         /\ history[2] = Assess(FailedEvidence)
         /\ public_result = history[2]
         /\ consumer_result = history[2]
@@ -294,7 +304,7 @@ HappyWitness ==
     /\ history[1] = history[2]
     /\ history[1].status = "classified"
     /\ history[1].classifications.deleted_id = "deleted"
-    /\ history[1].deleted_cost_scaled = 300
+    /\ history[1].deleted_cost_scaled = "cost:300"
     /\ history[1].classifications.never_seen_id = "never-seen"
     /\ history[1].classifications.present_id = "present"
     /\ history[1].financial_context = FinancialContext
@@ -308,10 +318,10 @@ FailureWitness ==
     /\ call = CallLimit
     /\ Len(history) = 2
     /\ history[1] = Assess(CompleteEvidence)
-    /\ history[1].deleted_cost_scaled = 300
+    /\ history[1].deleted_cost_scaled = "cost:300"
     /\ history[2] = Assess(FailedEvidence)
     /\ history[2].status = "unknown"
-    /\ history[2].deleted_cost_scaled = "unknown"
+    /\ history[2].deleted_cost_scaled = "cost:unknown"
     /\ history[2].classifications = UnknownClassifications
     /\ public_result = history[2]
     /\ consumer_result = history[2]
