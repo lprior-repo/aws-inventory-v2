@@ -11,8 +11,8 @@ rust-version = "1.100"
 
 [workspace.dependencies]
 hashbrown = { version = "0.17.1", default-features = false }
-inventory-core = { path = "crates/core" }
-inventory-engine = { path = "crates/engine" }
+inventory-core = { path = "crates/core", default-features = false }
+inventory-engine = { path = "crates/engine", default-features = false }
 inventory-graph = { path = "crates/graph-store" }
 inventory-fleet-core = { path = "crates/fleet-core" }
 inventory-control = { path = "crates/control" }
