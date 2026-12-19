@@ -17,6 +17,9 @@ pub use snapshot::{
 };
 #[path = "account_allocation/decision.rs"]
 mod decision;
+#[cfg(inventory_verus)]
+#[path = "account_allocation/verus_proofs.rs"]
+mod verus_proofs;
 
 pub const MAX_ACCOUNT_ALLOCATION_LINES: usize = 100_000;
 pub const MAX_ACCOUNT_SOURCE_ID_BYTES: usize = 4096;
@@ -399,7 +402,7 @@ pub fn allocate_accounts<'source, 'data>(
         .try_reserve_exact(contributions.len())
         .map_err(|_| AccountAllocationError::AllocationFailure)?;
     for contribution in contributions {
-        entries.push(entry_for(&AccountCharge::from_contribution(*contribution)));
+        entries.push(entry_for(&AccountCharge::from_contribution(*contribution))?);
     }
     aggregate_entries(entries)
 }
@@ -426,7 +429,7 @@ pub fn allocate_account_charges<'a>(
         .try_reserve_exact(charges.len())
         .map_err(|_| AccountAllocationError::AllocationFailure)?;
     for charge in charges {
-        entries.push(entry_for(charge));
+        entries.push(entry_for(charge)?);
     }
     aggregate_entries(entries)
 }
@@ -437,12 +440,73 @@ fn valid_grouping_identity(value: &str) -> bool {
         && !value.bytes().any(|byte| byte.is_ascii_control())
 }
 
-fn entry_for<'data, 'source>(charge: &AccountCharge<'source, 'data>) -> Entry<'data, 'source> {
-    let account = match charge.account_id {
-        Some(account) => AccountIdentity::Account(account),
-        None => AccountIdentity::UnallocatedAccount,
+#[cfg(inventory_verus)]
+verus! {
+    pub(super) open spec fn missing_identity_unallocated_spec(account_id: Option<&str>) -> bool {
+        match account_id {
+            None => true,
+            Some(_) => false,
+        }
+    }
+
+    pub(super) open spec fn unallocated_identity_spec(account: AccountIdentity<'_>) -> bool {
+        match account {
+            AccountIdentity::UnallocatedAccount => true,
+            AccountIdentity::Account(_) => false,
+        }
+    }
+
+    pub(super) open spec fn scope_totals_conserve_spec(
+        source_total: i128,
+        attributed_total: i128,
+        unallocated_total: i128,
+    ) -> bool {
+        source_total as int == attributed_total as int + unallocated_total as int
+    }
+
+    pub(super) open spec fn account_category_conserve_spec(
+        account_total: i128,
+        category_total: i128,
+    ) -> bool {
+        account_total as int == category_total as int
+    }
+}
+
+#[cfg_attr(inventory_verus, verus_verify)]
+#[cfg_attr(inventory_verus, verus_spec(result => ensures
+    result == missing_identity_unallocated_spec(account_id),
+))]
+pub(super) fn identity_is_missing(account_id: Option<&str>) -> bool {
+    match account_id {
+        None => true,
+        Some(_) => false,
+    }
+}
+
+#[cfg_attr(inventory_verus, verus_verify)]
+#[cfg_attr(inventory_verus, verus_spec(result => ensures
+    result == unallocated_identity_spec(account),
+))]
+pub(super) fn identity_is_unallocated(account: AccountIdentity<'_>) -> bool {
+    match account {
+        AccountIdentity::UnallocatedAccount => true,
+        AccountIdentity::Account(_) => false,
+    }
+}
+
+fn entry_for<'data, 'source>(
+    charge: &AccountCharge<'source, 'data>,
+) -> Result<Entry<'data, 'source>, AccountAllocationError> {
+    let account = if identity_is_missing(charge.account_id) {
+        AccountIdentity::UnallocatedAccount
+    } else {
+        AccountIdentity::Account(
+            charge
+                .account_id
+                .ok_or(AccountAllocationError::InvalidAccountIdentity)?,
+        )
     };
-    Entry {
+    Ok(Entry {
         key: BucketKey {
             scope: ScopeKey {
                 period: charge.period,
@@ -456,7 +520,7 @@ fn entry_for<'data, 'source>(charge: &AccountCharge<'source, 'data>) -> Entry<'d
         },
         amount: charge.amount,
         source_id: charge.source_id,
-    }
+    })
 }
 
 fn aggregate_entries<'data, 'source>(
@@ -653,13 +717,13 @@ fn push_scope<'data, 'source>(
     let attributed_total = checked_sum(
         categories
             .iter()
-            .filter(|total| !total.account.is_unallocated())
+            .filter(|total| !identity_is_unallocated(total.account))
             .map(|total| total.amount.scaled_units()),
     )?;
     let unallocated_total = checked_sum(
         categories
             .iter()
-            .filter(|total| total.account.is_unallocated())
+            .filter(|total| identity_is_unallocated(total.account))
             .map(|total| total.amount.scaled_units()),
     )?;
     if !decision::checked_add_matches(attributed_total, unallocated_total, source_total) {
@@ -672,7 +736,7 @@ fn push_scope<'data, 'source>(
         source_line_count = source_line_count
             .checked_add(total.line_count)
             .ok_or(AccountAllocationError::Overflow)?;
-        let count = if total.account.is_unallocated() {
+        let count = if identity_is_unallocated(total.account) {
             &mut unallocated_line_count
         } else {
             &mut attributed_line_count

@@ -312,9 +312,14 @@ pub(super) fn valid_account_id(account: &str) -> bool {
         decreases bytes.len() - index,
     ))]
     while index < bytes.len() {
-        match bytes.get(index) {
-            Some(b'0'..=b'9') => {}
-            _ => return false,
+        let byte = bytes.get(index);
+        let digit = match byte {
+            Some(byte) => byte,
+            None => return false,
+        };
+        let magnitude = *digit as u32;
+        if magnitude < 48 || magnitude > 57 {
+            return false;
         }
         index = index.saturating_add(1);
     }
