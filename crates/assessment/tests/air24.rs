@@ -510,7 +510,8 @@ fn foreign_and_filtered_references_do_not_resolve_to_private_rows() -> Result<()
 }
 
 #[test]
-fn pdf_consumer_replaces_populated_output_with_empty_filtered_report() -> Result<(), Box<dyn Error>> {
+fn pdf_consumer_replaces_populated_output_with_empty_filtered_report() -> Result<(), Box<dyn Error>>
+{
     let resource = resource()?;
     let prior_resource = ResourceKey {
         region: Region::parse("us-west-2")?,
