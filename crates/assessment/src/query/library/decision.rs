@@ -31,6 +31,31 @@ pub(crate) fn coverage_scope_result(has_matching_scope: bool, all_matching_compl
     coverage_result_is_complete(has_matching_scope, all_matching_complete)
 }
 
+/// Per-scope queue admission used by the coverage fold: an already matched
+/// scope admits only when its captured status is complete. A removed scope
+/// never matches the selection, so no zero aggregate is invented for it.
+#[cfg_attr(inventory_verus, verus_verify)]
+#[cfg_attr(inventory_verus, verus_spec(admitted => ensures
+    admitted == scope_complete,
+))]
+#[cfg_attr(flux, flux::sig(fn(scope_complete: bool) -> bool[scope_complete]))]
+pub(crate) fn queue_scope_admission(scope_complete: bool) -> bool {
+    scope_complete
+}
+
+/// Row-level coverage enforcement for captured inventory rows: a row enters
+/// the offline question only when its exact account/region scope is complete
+/// for the question's subject kind. Incomplete or removed scope coverage drops
+/// the row instead of leaking unverified evidence into aggregates.
+#[cfg_attr(inventory_verus, verus_verify)]
+#[cfg_attr(inventory_verus, verus_spec(covered => ensures
+    covered == (scope_complete && kind_exact),
+))]
+#[cfg_attr(flux, flux::sig(fn(scope_complete: bool, kind_exact: bool) -> bool[scope_complete && kind_exact]))]
+pub fn row_coverage_covered(scope_complete: bool, kind_exact: bool) -> bool {
+    scope_complete && kind_exact
+}
+
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(flux, flux::sig(fn(report: &CoverageReport, subject: Subject, account: Option<&str>, region: Option<&str>) -> bool))]
 pub fn coverage_complete_by_scopes(
@@ -46,10 +71,8 @@ pub fn coverage_complete_by_scopes(
                 && account.is_none_or(|wanted| wanted == scope.account().as_str())
                 && region.is_none_or(|wanted| wanted == scope.region().as_str());
             if scope_matches {
-                (
-                    true,
-                    all_matching_complete && scope.status() == ScopeStatus::Complete,
-                )
+                let scope_admission = queue_scope_admission(scope.status() == ScopeStatus::Complete);
+                (true, all_matching_complete && scope_admission)
             } else {
                 (has_matching_scope, all_matching_complete)
             }

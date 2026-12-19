@@ -28,7 +28,10 @@ pub mod decision;
 pub mod projection;
 
 use crate::query::{
-    q03::{ColumnSchema, QueryBudget, QueryOutcome, ScalarType, SnapshotSchema, SnapshotTables},
+    q03::{
+        ColumnSchema, QueryBudget, QueryOutcome, Scalar, ScalarType, SnapshotError, SnapshotSchema,
+        SnapshotTable, SnapshotTables,
+    },
     q07::{
         self, NamedParameterType, NamedQueryDefinition, NamedQueryExample, NamedQueryInput,
         NamedValue, ParameterDefinition, QueryAction, QueryId, QueryIdError, RelationId,
@@ -36,6 +39,7 @@ use crate::query::{
     },
 };
 pub use projection::{CoverageReport, Subject};
+use projection::ScopeStatus;
 use tokio_util::sync::CancellationToken;
 
 pub const INVENTORY_RELATION: &str = "inventory_resources";
@@ -303,6 +307,8 @@ pub enum LibraryRunError {
     Allocation,
     #[error("inventory query identifier was invalid: {0}")]
     QueryId(#[from] QueryIdError),
+    #[error("captured inventory scope table was rejected: {0}")]
+    Snapshot(#[from] SnapshotError),
 }
 
 /// One subject's catalog. Catalogs remain per-pack because Q07 intentionally
@@ -364,6 +370,7 @@ impl<'schema> InventoryPack<'schema> {
         if !coverage_admitted(coverage, self.subject, account, region) {
             return Err(LibraryRunError::CoverageIncomplete);
         }
+        let covered = covered_inventory_tables(tables, coverage, self.subject.catalog_kind())?;
         let id = self.query_id(question).map_err(LibraryRunError::QueryId)?;
         let mut supplied = Vec::new();
         supplied
@@ -374,9 +381,71 @@ impl<'schema> InventoryPack<'schema> {
         supplied.push(NamedValue::text("kind", self.subject.catalog_kind()));
         Ok(self
             .catalog
-            .run(id, &supplied, tables, budget, cancel)
+            .run(id, &supplied, &covered, budget, cancel)
             .await?)
     }
+}
+
+const ACCOUNT_COLUMN: usize = 0;
+const REGION_COLUMN: usize = 1;
+const KIND_COLUMN: usize = 2;
+
+fn row_cell_text(row: &[Scalar], index: usize) -> Option<&str> {
+    match row.get(index) {
+        Some(Scalar::Text(value)) => Some(value),
+        _ => None,
+    }
+}
+
+/// Rebuilds the captured relation so every row entering a question sits in a
+/// complete scope for this subject's exact native kind. Rows whose account and
+/// region scope is absent, partial, or failed are dropped before aggregation,
+/// which keeps removed coverage from leaking unverified rows or invented zeros.
+fn covered_inventory_tables(
+    tables: &SnapshotTables,
+    coverage: &CoverageReport,
+    catalog_kind: &str,
+) -> Result<SnapshotTables, LibraryRunError> {
+    let Some(source) = tables
+        .tables()
+        .iter()
+        .find(|table| table.name().eq_ignore_ascii_case(INVENTORY_RELATION))
+    else {
+        return Ok(tables.clone());
+    };
+    let complete_scopes = coverage
+        .scopes()
+        .iter()
+        .filter(|scope| {
+            decision::native_kind_equality(scope.kind().as_str(), catalog_kind)
+                && scope.status() == ScopeStatus::Complete
+        })
+        .map(|scope| (scope.account().as_str(), scope.region().as_str()))
+        .collect::<Vec<_>>();
+    let rows = source
+        .rows()
+        .iter()
+        .filter(|row| {
+            row_cell_text(row, KIND_COLUMN)
+                .is_some_and(|kind| decision::native_kind_equality(kind, catalog_kind))
+        })
+        .filter(|row| {
+            let account = row_cell_text(row, ACCOUNT_COLUMN).unwrap_or_default();
+            let region = row_cell_text(row, REGION_COLUMN).unwrap_or_default();
+            let scope_complete = complete_scopes.iter().any(|(scope_account, scope_region)| {
+                account == *scope_account && region == *scope_region
+            });
+            decision::row_coverage_covered(scope_complete, true)
+        })
+        .cloned()
+        .collect();
+    let table = SnapshotTable::new(INVENTORY_RELATION, rows);
+    SnapshotTables::new(
+        tables.schema().clone(),
+        vec![table],
+        tables.provenance().clone(),
+    )
+    .map_err(LibraryRunError::Snapshot)
 }
 
 /// The public twenty-subject registry. Each entry uses the same captured row
