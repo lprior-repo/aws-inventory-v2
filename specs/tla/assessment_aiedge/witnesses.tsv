@@ -1,0 +1,7 @@
+AssessmentAiedge.edge.expect-violation.cfg	12	Invariant NotReachedEdge is violated.
+AssessmentAiedge.failed.expect-violation.cfg	12	Invariant NotReachedFailedScope is violated.
+AssessmentAiedge.failure.expect-violation.cfg	12	Invariant NotReachedFailure is violated.
+AssessmentAiedge.happy.expect-violation.cfg	12	Invariant NotReachedHappy is violated.
+AssessmentAiedge.inaccessible.expect-violation.cfg	12	Invariant NotReachedInaccessibleScope is violated.
+AssessmentAiedge.recovery.expect-violation.cfg	12	Invariant NotReachedRecovery is violated.
+AssessmentAiedge.unsupported.expect-violation.cfg	12	Invariant NotReachedUnsupportedScope is violated.

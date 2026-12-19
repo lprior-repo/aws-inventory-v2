@@ -1,0 +1,17 @@
+AssessmentAii02.edge.expect-violation.cfg	12	Invariant NotReachedEdge is violated.
+AssessmentAii02.empty-exhausted.expect-violation.cfg	12	Invariant NotReachedEmptyExhausted is violated.
+AssessmentAii02.empty-unknown.expect-violation.cfg	12	Invariant NotReachedEmptyUnknown is violated.
+AssessmentAii02.failure.expect-violation.cfg	12	Invariant NotReachedFailure is violated.
+AssessmentAii02.global-unsupported.expect-violation.cfg	12	Invariant NotReachedGlobalUnsupported is violated.
+AssessmentAii02.happy.expect-violation.cfg	12	Invariant NotReachedHappy is violated.
+AssessmentAii02.immediate-failure.expect-violation.cfg	12	Invariant NotReachedImmediateFailure is violated.
+AssessmentAii02.limit.expect-violation.cfg	12	Invariant NotReachedLimit is violated.
+AssessmentAii02.missing-pagination.expect-violation.cfg	12	Invariant NotReachedMissingPagination is violated.
+AssessmentAii02.scope-isolation.expect-violation.cfg	12	Invariant NotReachedScopeIsolation is violated.
+AssessmentAii02.truncated.expect-violation.cfg	12	Invariant NotReachedTruncated is violated.
+AssessmentAii02Pages.cycle.expect-violation.cfg	12	Invariant NotReachedCycle is violated.
+AssessmentAii02Pages.empty-continuation.expect-violation.cfg	12	Invariant NotReachedEmptyContinuation is violated.
+AssessmentAii02Pages.interruption.expect-violation.cfg	12	Invariant NotReachedInterruption is violated.
+AssessmentAii02Pages.invalid-region.expect-violation.cfg	12	Invariant NotReachedInvalidRegion is violated by the initial state:
+AssessmentAii02Pages.last-page.expect-violation.cfg	12	Invariant NotReachedLastPage is violated.
+AssessmentAii02Pages.limit.expect-violation.cfg	12	Invariant NotReachedLimit is violated.

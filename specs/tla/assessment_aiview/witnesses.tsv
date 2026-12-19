@@ -1,0 +1,7 @@
+AssessmentAiview.edge.expect-violation.cfg	12	Invariant NotReachedEdge is violated.
+AssessmentAiview.failure.expect-violation.cfg	12	Invariant NotReachedFailure is violated.
+AssessmentAiview.happy.expect-violation.cfg	12	Invariant NotReachedHappy is violated.
+AssessmentAiview.mixed-recovery.expect-violation.cfg	12	Invariant NotReachedRejectedMixedRecovery is violated.
+AssessmentAiview.mixed-rejected.expect-violation.cfg	12	Invariant NotReachedMixedRejected is violated.
+AssessmentAiview.recovery.expect-violation.cfg	12	Invariant NotReachedRecovery is violated.
+AssessmentAiview.scope-channel.expect-violation.cfg	12	Invariant NotReachedScopeChannelUnavailable is violated.

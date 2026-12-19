@@ -1,0 +1,9 @@
+ReviewedCatalogJoin.catalog-first.cfg	12	Invariant NoCatalogFirstRestart is violated.
+ReviewedCatalogJoin.kinds-first.cfg	12	Invariant NoKindsFirstRestart is violated.
+ReviewedCatalogJoin.presence-only.cfg	12	Invariant ReadyVerified is violated.
+ReviewedCatalogJoin.refusal.cfg	12	Invariant NoRefusalAfterKinds is violated.
+ReviewedCatalogJoin.skip-join.cfg	12	Invariant ReadyVerified is violated.
+SchemaInstall_mut_overwrite.cfg	13	Action property NoOverwrite is violated.
+SchemaInstall_mut_publishfirst.cfg	12	Invariant ReadyComplete is violated.
+SchemaLanes_global_exclusive.expect-violation.cfg	12	Invariant GlobalExclusion is violated.
+SchemaLanes_same_lane.expect-violation.cfg	12	Invariant LaneExclusion is violated.

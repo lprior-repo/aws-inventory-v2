@@ -1,0 +1,4 @@
+LivePageDelivery_early.cfg	12	Invariant ReceiptRequiresFinish is violated.
+LivePageDelivery_reach.cfg	12	Invariant NoSuccessfulReceipt is violated.
+NativeSnapshot_ignore_nonce.cfg	12	Invariant CursorBinding is violated.
+NativeSnapshot_reinsert_error.cfg	12	Invariant PostTakeErrorExhausts is violated.

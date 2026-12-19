@@ -1,0 +1,3 @@
+Enter.cfg	12	Invariant RetainNeedsReceipt is violated.
+Reach.cfg	12	Invariant RetainDespiteChildFailureUnreachable is violated.
+SignalError.cfg	12	Invariant RetainNeedsReceipt is violated.

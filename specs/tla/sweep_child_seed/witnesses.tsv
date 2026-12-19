@@ -1,0 +1,5 @@
+DuplicateAfterContinuationReach.cfg	12	Invariant NoDuplicateAfterContinuation is violated.
+EarlyChild.cfg	12	Invariant VisibleWithParent is violated.
+OverwriteChild.cfg	12	Invariant FirstCommittedPayload is violated.
+OverwriteCursor.cfg	12	Invariant ProgressNeverReset is violated.
+RollbackReach.cfg	12	Invariant NoRollback is violated.

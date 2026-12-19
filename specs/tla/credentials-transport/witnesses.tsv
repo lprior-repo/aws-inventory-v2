@@ -1,0 +1,12 @@
+RecoveryBudget.repeat-bug.expect-violation.cfg	12	Invariant AtMostOneRecoveryDelay is violated.
+RecoveryBudget.reserve-bug.expect-violation.cfg	12	Invariant ReservePreserved is violated.
+RecoveryBudget.scope-bug.expect-violation.cfg	12	Invariant OutOfScopeImmediate is violated.
+RequestDemand.detached-old.expect-violation.cfg	12	Invariant DetachedNeverRepolled is violated.
+RequestDemand.lost.expect-violation.cfg	12	Invariant WakeAll is violated.
+RequestDemand.shared.expect-violation.cfg	12	Invariant NoForegroundFalseCancellation is violated.
+RetryElection.reset-instant.expect-violation.cfg	12	Invariant RecoveryInstantPreserved is violated.
+StandaloneDeadlines.early.expect-violation.cfg	12	Invariant NoEarlyDefaultStall is violated.
+StandaloneDeadlines.replace.expect-violation.cfg	12	Invariant PreservePolicy is violated by the initial state:
+TransportAdmission.pass-through-bug.expect-violation.cfg	12	Invariant NoStrandedWaiter is violated.
+UncappedConnect.dropped.expect-violation.cfg	12	Invariant OnlySurfaced is violated.
+UncappedConnect.shared-phase.expect-violation.cfg	12	Invariant ExactPhase is violated.

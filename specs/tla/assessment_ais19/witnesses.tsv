@@ -1,0 +1,11 @@
+AssessmentAis19.edge.expect-violation.cfg	12	Invariant NotReachedEdge is violated.
+AssessmentAis19.failure-recovery.expect-violation.cfg	12	Invariant NotReachedFailureRecovery is violated.
+AssessmentAis19.failure.expect-violation.cfg	12	Invariant NotReachedFailure is violated.
+AssessmentAis19.happy.expect-violation.cfg	12	Invariant NotReachedHappy is violated.
+AssessmentAis19.noncomparable.expect-violation.cfg	12	Invariant NotReachedNonComparable is violated.
+AssessmentAis19.open-predecessor.expect-violation.cfg	12	Invariant NotReachedOpenPredecessor is violated.
+AssessmentAis19.recovery.expect-violation.cfg	12	Invariant NotReachedRecovery is violated.
+AssessmentAis19.replay.expect-violation.cfg	12	Invariant NotReachedReplay is violated.
+AssessmentAis19.selected-recovery.expect-violation.cfg	12	Invariant NotReachedSelectedRecovery is violated.
+AssessmentAis19.sequence-gap.expect-violation.cfg	12	Invariant NotReachedSequenceGap is violated.
+AssessmentAis19.unusable.expect-violation.cfg	12	Invariant NotReachedNonComparableEvidence is violated.

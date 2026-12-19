@@ -1,0 +1,4 @@
+EarlyReceipt.cfg	12	Invariant ReceiptVerified is violated.
+FailurePrefix.cfg	12	Invariant NoFailurePrefix is violated.
+SkipFlush.cfg	12	Invariant ReceiptVerified is violated.
+SuccessReach.cfg	12	Invariant NoSuccessfulReceipt is violated.

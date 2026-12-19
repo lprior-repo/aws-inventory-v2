@@ -1,0 +1,6 @@
+EarlySuccess.cfg	12	Invariant SuccessRequiresDirSync is violated.
+ReachNew.cfg	12	Invariant NoFailedNewResume is violated.
+ReachOld.cfg	12	Invariant NoFailedOldResume is violated.
+ReachSuccess.cfg	12	Invariant NoSuccess is violated.
+SkipData.cfg	12	Invariant AdvertisedDataSynced is violated.
+SkipFlush.cfg	12	Invariant AdvertisedTempFlushed is violated.

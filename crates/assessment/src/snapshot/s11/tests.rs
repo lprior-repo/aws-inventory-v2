@@ -354,8 +354,7 @@ fn descending_wire_cursor_sequence_is_rejected() -> Result<(), Box<dyn Error>> {
     let first_row = frame.rows().first().ok_or("frame is empty")?;
     let first_edge_length = super::edge_wire_len(&first_row.1).map_err(|_| FrameError::Invalid)?;
     let second_source_offset = 35usize
-        .checked_add(16)
-        .and_then(|offset| offset.checked_add(first_edge_length))
+        .checked_add(first_edge_length)
         .ok_or(FrameError::Limit)?;
     let source_end = second_source_offset
         .checked_add(8)

@@ -1,0 +1,8 @@
+FleetCoordination.coordinator-fence.expect-violation.cfg	12	Invariant Safety is violated.
+FleetCoordination.quota-leak.expect-violation.cfg	12	Invariant Safety is violated.
+FleetCoordination.work-lease-fence.expect-violation.cfg	12	Invariant Safety is violated.
+FleetCredentialsHarness.evict-loading.expect-violation.cfg	12	Invariant Safety is violated.
+FleetDeadlineObserver.broken-drop.expect-violation.cfg	12	Invariant Safety is violated.
+FleetOrchestration.cancellation-start.expect-violation.cfg	12	Invariant Safety is violated.
+FleetOrchestration.duplicate-outcome.expect-violation.cfg	12	Invariant Safety is violated.
+FleetService.stale-finish.expect-violation.cfg	12	Invariant Safety is violated.

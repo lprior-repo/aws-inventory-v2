@@ -1,0 +1,7 @@
+AssessmentAiq05.adverse.expect-violation.cfg	12	Invariant NotReachedAdverse is violated.
+AssessmentAiq05.boundary.expect-violation.cfg	12	Invariant NotReachedBoundary is violated.
+AssessmentAiq05.duplicate-owner.expect-violation.cfg	12	Invariant NotReachedFailure is violated.
+AssessmentAiq05.happy.expect-violation.cfg	12	Invariant NotReachedHappy is violated.
+AssessmentAiq05.recovery.expect-violation.cfg	12	Invariant NotReachedRecovery is violated.
+AssessmentAiq05.retry.expect-violation.cfg	12	Invariant NotReachedRetry is violated.
+AssessmentAiq05.stale-retry.expect-violation.cfg	12	Invariant RetryClearsPriorSuccess is violated.

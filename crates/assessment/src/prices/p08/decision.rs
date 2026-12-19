@@ -372,7 +372,7 @@ mod tests {
             Err(super::ConversionError::InvalidFactor)
         );
         assert_eq!(
-            capacity_quantity(i128::MAX, i64::MAX, u64::MAX, 1),
+            capacity_quantity(i128::MAX / 3_600 * 3_600, i64::MAX, u64::MAX, 1),
             Err(super::ConversionError::Overflow)
         );
         assert!(!conversion_is_positive(0, 1));

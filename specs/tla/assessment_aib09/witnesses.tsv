@@ -1,0 +1,12 @@
+CostReconciliation.adjacent-bound.expect-violation.cfg	12	Invariant NotReachedAdjacent is violated.
+CostReconciliation.adverse-success.expect-violation.cfg	12	Invariant NotReachedAdverse is violated.
+CostReconciliation.boundary-recovery.expect-violation.cfg	12	Invariant NotReachedRecovery is violated.
+CostReconciliation.edge.expect-violation.cfg	12	Invariant NotReachedEdge is violated.
+CostReconciliation.empty-ce.expect-violation.cfg	12	Invariant NotReachedEmptyCe is violated.
+CostReconciliation.failure.expect-violation.cfg	12	Invariant NotReachedFailure is violated.
+CostReconciliation.happy.expect-violation.cfg	12	Invariant NotReachedHappy is violated.
+CostReconciliation.missing.expect-violation.cfg	12	Invariant NotReachedMissing is violated.
+CostReconciliation.negative-delta.expect-violation.cfg	12	Invariant NotReachedNegativeDelta is violated.
+CostReconciliation.partial-ce.expect-violation.cfg	12	Invariant NotReachedPartialCe is violated.
+CostReconciliation.partial.expect-violation.cfg	12	Invariant NotReachedPartial is violated.
+CostReconciliation.scope-rejection.expect-violation.cfg	12	Invariant NotReachedFailure is violated.

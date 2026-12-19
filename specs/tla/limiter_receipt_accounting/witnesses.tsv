@@ -1,0 +1,3 @@
+LimiterReceipt.cancelled.expect-violation.cfg	12	Invariant NoCancelledAdmittedWithoutInvocation is violated.
+LimiterReceipt.leak.expect-violation.cfg	12	Invariant PermitAccounting is violated.
+LimiterReceipt.nosplit.expect-violation.cfg	12	Invariant ReceiptAccounting is violated.

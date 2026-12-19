@@ -1,0 +1,15 @@
+AssessmentAio01.batch-count-byte-tie.expect-violation.cfg	12	Invariant NotReachedConstructionCountByteTie is violated.
+AssessmentAio01.batch-empty-first-setter.expect-violation.cfg	12	Invariant NotReachedBatchEmptyFirstSetterRejection is violated.
+AssessmentAio01.batch-failure.expect-violation.cfg	12	Invariant NotReachedBatchFailure is violated.
+AssessmentAio01.batch-happy.expect-violation.cfg	12	Invariant NotReachedBatchHappy is violated.
+AssessmentAio01.batch-missing-target.expect-violation.cfg	12	Invariant NotReachedBatchMissingTarget is violated.
+AssessmentAio01.batch-partial-page.expect-violation.cfg	12	Invariant NotReachedCalendarPartialPage is violated.
+AssessmentAio01.batch-recovery.expect-violation.cfg	12	Invariant NotReachedBatchRecovery is violated.
+AssessmentAio01.batch-replay.expect-violation.cfg	12	Invariant NotReachedBatchReplay is violated.
+AssessmentAio01.batch-same-arn-target-order.expect-violation.cfg	12	Invariant NotReachedCalendarSameArnTargetOrder is violated.
+AssessmentAio01.edge.expect-violation.cfg	12	Invariant NotReachedEdge is violated.
+AssessmentAio01.failure.expect-violation.cfg	12	Invariant NotReachedFailure is violated.
+AssessmentAio01.happy.expect-violation.cfg	12	Invariant NotReachedHappy is violated.
+AssessmentAio01.recovery.expect-violation.cfg	12	Invariant NotReachedRecovery is violated.
+AssessmentAio01.restart.expect-violation.cfg	12	Invariant NotReachedRestartReplay is violated.
+AssessmentAio01.unknown-end.expect-violation.cfg	12	Invariant NotReachedUnknownEnd is violated.

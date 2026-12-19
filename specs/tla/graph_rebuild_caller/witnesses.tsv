@@ -1,0 +1,2 @@
+GraphRebuildCaller_offline.cfg	12	Invariant SuccessNotOffline is violated.
+GraphRebuildCaller_stale.cfg	12	Invariant SuccessUsesFreshState is violated.

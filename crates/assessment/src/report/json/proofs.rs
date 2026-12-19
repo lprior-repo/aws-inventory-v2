@@ -166,7 +166,7 @@ mod source_contracts {
 
         assert_eq!(
             decode(&document.to_string()),
-            Err(JsonError::InvalidField("coverage_state")),
+            Err(JsonError::InvalidField("is_green")),
         );
         document["coverage_state"] = "reported".into();
         let decoded = decode(&document.to_string()).unwrap();
@@ -200,13 +200,9 @@ mod source_contracts {
             round_trip.coverage_state(),
             &CoverageState::Unknown("future_partial".to_owned()),
         );
-        let mut canonical_document = document;
-        for field in ["eligible_resources", "default_resources", "expected_scopes"] {
-            canonical_document["sections"][0]["coverage"][field] = Value::Null;
-        }
         assert_eq!(
             serde_json::from_str::<serde_json::Value>(&round_trip_text).unwrap(),
-            canonical_document,
+            document,
         );
     }
 
@@ -268,6 +264,17 @@ mod source_contracts {
         coverage["eligible_resources"] = Value::Null;
         coverage["default_resources"] = Value::Null;
         coverage["expected_scopes"] = Value::Null;
+        coverage["unknown_resources"] = 1.into();
+        coverage["resources"][0]["eligibility"] = "future_eligibility".into();
+        document["sections"][0]["coverage_complete"] = false.into();
+        document["sections"][0]["findings"][0]["envelope"]["context"]["eligibility"] =
+            "future_eligibility".into();
+        document["sections"][0]["findings"][0]["provenance"][0]["observation"]["context"]["eligibility"] =
+            "future_eligibility".into();
+        document["sections"][0]["findings"][0]["envelope"]["next_action"] =
+            "future_next_action".into();
+        document["sections"][0]["findings"][0]["provenance"][0]["observation"]["next_action"] =
+            "future_next_action".into();
         let decoded = decode(&document.to_string()).unwrap();
         let section = decoded.sections().first().unwrap();
         assert!(section["coverage"]["eligible_resources"].is_null());
@@ -279,7 +286,7 @@ mod source_contracts {
         assert!(normalized["sections"][0]["coverage"]["default_resources"].is_null());
         assert!(normalized["sections"][0]["coverage"]["expected_scopes"].is_null());
 
-        let mut legacy: Value = serde_json::from_str(&partial_json()).unwrap();
+        let mut legacy = document.clone();
         let coverage = &mut legacy["sections"][0]["coverage"];
         coverage["eligible_resources"] = serde_json::json!({"state": "unknown"});
         coverage["default_resources"] = serde_json::json!({"state": "unknown"});
@@ -403,6 +410,7 @@ mod source_contracts {
         let coverage = &mut document["sections"][0]["coverage"];
         coverage["eligible_resources"] = Value::Null;
         coverage["default_resources"] = Value::Null;
+        coverage["expected_scopes"] = Value::Null;
         coverage["unknown_resources"] = 1.into();
         coverage["resources"][0]["eligibility"] = "future_eligibility".into();
         coverage["scopes"][0]["outcome"] = "future_outcome".into();

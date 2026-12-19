@@ -1,0 +1,4 @@
+NoGuard.cfg	12	Invariant BeforeJoined is violated.
+NoGuardLaunch.cfg	12	Invariant NoExtraRunner is violated.
+Reach.cfg	12	Invariant Witness is violated.
+ReachFault.cfg	12	Invariant MutantTerminalWitness is violated.

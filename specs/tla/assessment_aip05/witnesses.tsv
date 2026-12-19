@@ -1,0 +1,10 @@
+AssessmentAip05.edge.expect-violation.cfg	12	Invariant NotReachedEdge is violated.
+AssessmentAip05.failure.expect-violation.cfg	12	Invariant NotReachedFailure is violated.
+AssessmentAip05.happy.expect-violation.cfg	12	Invariant NotReachedHappy is violated.
+AssessmentAip05.inclusions-failure.expect-violation.cfg	12	Invariant NotReachedInclusionsFailure is violated.
+AssessmentAip05.inclusions-recovery.expect-violation.cfg	12	Invariant NotReachedInclusionsRecovery is violated.
+AssessmentAip05.recovery.expect-violation.cfg	12	Invariant NotReachedRecovery is violated.
+AssessmentAip05.region-failure.expect-violation.cfg	12	Invariant NotReachedRegionFailure is violated.
+AssessmentAip05.region-recovery.expect-violation.cfg	12	Invariant NotReachedRegionRecovery is violated.
+AssessmentAip05.sku-failure.expect-violation.cfg	12	Invariant NotReachedSkuFailure is violated.
+AssessmentAip05.sku-recovery.expect-violation.cfg	12	Invariant NotReachedSkuRecovery is violated.

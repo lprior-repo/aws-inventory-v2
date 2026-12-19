@@ -1,0 +1,9 @@
+AssessmentAir09.amount-limit.expect-violation.cfg	12	Invariant NotReachedAmountLimit is violated.
+AssessmentAir09.consent-withheld.expect-violation.cfg	12	Invariant NotReachedCostConsentWithheld is violated.
+AssessmentAir09.currency-boundary.expect-violation.cfg	12	Invariant NotReachedCurrencyBoundary is violated.
+AssessmentAir09.duplicate-finding.expect-violation.cfg	12	Invariant NotReachedDuplicateFindingRejected is violated.
+AssessmentAir09.happy.expect-violation.cfg	12	Invariant NotReachedHappy is violated.
+AssessmentAir09.mismatched-account.expect-violation.cfg	12	Invariant NotReachedMismatchedAccountRejected is violated.
+AssessmentAir09.recovery.expect-violation.cfg	12	Invariant NotReachedRecovery is violated.
+AssessmentAir09.redacted-account.expect-violation.cfg	12	Invariant NotReachedRedactedAccountBlank is violated.
+AssessmentAir09.withheld.expect-violation.cfg	12	Invariant NotReachedWithheld is violated.

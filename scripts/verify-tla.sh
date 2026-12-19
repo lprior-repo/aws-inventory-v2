@@ -19,16 +19,23 @@ if [[ ${1:-} == --bounded ]]; then
 fi
 export JAVA_TOOL_OPTIONS="${JAVA_TOOL_OPTIONS:--Xmx4g -XX:+UseParallelGC}"
 workers="${TLC_WORKERS:-4}"
-manifest=specs/tla/witnesses.tsv
-while IFS=$'\t' read -r config code reason; do
-    [[ $config == '#'* ]] && continue
-    if [[ ! -f specs/tla/$config || ! $code =~ ^1[123]$ || -z $reason ]]; then
-        echo "verify-tla: invalid witness for $config" >&2
-        exit 2
-    fi
-done < "$manifest"
-awk -F '\t' '!/^#/ && (NF != 3 || seen[$1]++) {exit 1}' "$manifest" ||
-    { echo "verify-tla: duplicate or malformed witness" >&2; exit 2; }
+# Each area keeps its own witnesses.tsv so a stale branch can only bring back
+# rows for areas it touched. A revived shared manifest means a rebase kept it.
+[[ ! -e specs/tla/witnesses.tsv ]] ||
+    { echo "verify-tla: specs/tla/witnesses.tsv is retired; move its rows to specs/tla/<area>/witnesses.tsv" >&2; exit 2; }
+for manifest in specs/tla/*/witnesses.tsv; do
+    [[ -f $manifest ]] || continue
+    area=${manifest%/witnesses.tsv}
+    while IFS=$'\t' read -r config code reason || [[ -n $config ]]; do
+        [[ $config == '#'* ]] && continue
+        if [[ $config == */* || ! -f $area/$config || ! $code =~ ^1[123]$ || -z $reason ]]; then
+            echo "verify-tla: invalid witness for $area/$config" >&2
+            exit 2
+        fi
+    done < "$manifest"
+    awk -F '\t' '!/^#/ && (NF != 3 || seen[$1]++) {exit 1}' "$manifest" ||
+        { echo "verify-tla: duplicate or malformed witness in $manifest" >&2; exit 2; }
+done
 
 # A few areas predate the Module.variant.cfg convention. Resolve each of
 # these explicitly when multiple specs share a directory. Never run a TTrace.
@@ -83,7 +90,10 @@ while IFS= read -r cfg; do
     (cd "$dir" && "${run_tlc[@]}" -workers "$workers" -cleanup -metadir "$root/$meta" \
         -teSpecOutDir "$root/$meta" -config "$base.cfg" "$module.tla") >"$log" 2>&1 || status=$?
     diagnostic=$(grep -m1 '^Error:' "$log" || true)
-    expected=$(awk -F '\t' -v key="$key" '$1 == key {print $2 " Error: " $3}' "$manifest")
+    expected=
+    if [[ -f $dir/witnesses.tsv ]]; then
+        expected=$(awk -F '\t' -v key="$base.cfg" '$1 == key {print $2 " Error: " $3}' "$dir/witnesses.tsv")
+    fi
     if [[ -n $expected ]]; then
         if [[ "$status $diagnostic" == "$expected" ]]; then
             echo "ok   $cfg (expected witness: ${diagnostic#Error: })"

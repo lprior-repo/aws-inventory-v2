@@ -1,0 +1,5 @@
+ScopeCoverage_empty.cfg	12	Invariant NoEmptyFilterWitness is violated.
+ScopeCoverage_new_snapshot.cfg	12	Invariant SameSnapshot is violated.
+ScopeCoverage_omitted.cfg	12	Invariant NoOmittedRowWitness is violated.
+ScopeCoverage_raw.cfg	12	Invariant LatestAndPersistentAge is violated.
+ScopeCoverage_totals.cfg	12	Invariant SummaryIndependence is violated.

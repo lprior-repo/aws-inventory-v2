@@ -1,0 +1,8 @@
+AssessmentAib27.checksum-failure.expect-violation.cfg	12	Invariant NotReachedChecksumFailure is violated.
+AssessmentAib27.current-empty.expect-violation.cfg	12	Invariant NotReachedCurrentEmptyPartition is violated.
+AssessmentAib27.edge.expect-violation.cfg	12	Invariant NotReachedEdge is violated.
+AssessmentAib27.empty-shard.expect-violation.cfg	12	Invariant NotReachedEmptyShard is violated.
+AssessmentAib27.failure.expect-violation.cfg	12	Invariant NotReachedFailure is violated.
+AssessmentAib27.first-checksum-failure.expect-violation.cfg	12	Invariant NotReachedFirstChecksumFailure is violated.
+AssessmentAib27.happy.expect-violation.cfg	12	Invariant NotReachedHappy is violated.
+AssessmentAib27.recovery.expect-violation.cfg	12	Invariant NotReachedRecovery is violated.

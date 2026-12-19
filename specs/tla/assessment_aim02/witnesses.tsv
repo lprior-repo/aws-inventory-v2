@@ -1,0 +1,7 @@
+AzureInventory.capture-encoding.expect-violation.cfg	12	Invariant NotReachedCaptureEncodingFailure is violated.
+AzureInventory.edge.expect-violation.cfg	12	Invariant NotReachedEdge is violated.
+AzureInventory.failure.expect-violation.cfg	12	Invariant NotReachedFailure is violated.
+AzureInventory.happy.expect-violation.cfg	12	Invariant NotReachedHappy is violated.
+AzureInventory.publication.expect-violation.cfg	12	Invariant NotReachedPublication is violated.
+AzureInventory.recovery-reset.expect-violation.cfg	12	Invariant NotReachedRecoveryReset is violated.
+AzureInventory.recovery.expect-violation.cfg	12	Invariant NotReachedRecovery is violated.

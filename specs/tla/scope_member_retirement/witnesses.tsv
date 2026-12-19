@@ -1,0 +1,4 @@
+ScopeMemberRetirement_count_partial.cfg	13	Action property CompleteMissOnly is violated.
+ScopeMemberRetirement_no_alternative.cfg	12	Invariant NoForceWithAlternative is violated.
+ScopeMemberRetirement_no_observed.cfg	12	Invariant NoForceWhenObserved is violated.
+ScopeMemberRetirement_reach.cfg	12	Invariant NeverForce is violated.

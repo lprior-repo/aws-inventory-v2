@@ -1,0 +1,4 @@
+AnnualizedCost.adverse.expect-violation.cfg	12	Invariant NotReachedAdverse is violated.
+AnnualizedCost.edge.expect-violation.cfg	12	Invariant NotReachedBoundary is violated.
+AnnualizedCost.happy.expect-violation.cfg	12	Invariant NotReachedHappy is violated.
+AnnualizedCost.recovery.expect-violation.cfg	12	Invariant NotReachedRecovery is violated.

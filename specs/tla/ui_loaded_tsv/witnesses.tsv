@@ -1,0 +1,8 @@
+ByteLimited.cfg	12	Invariant NoByteTruncation is violated.
+CopyEmpty.cfg	12	Invariant ReceiptMatches is violated.
+CountBeforeBytes.cfg	12	Invariant ReceiptMatches is violated.
+NoRoom.cfg	12	Invariant NoNonemptyPageWithoutCopy is violated.
+RefreshPending.cfg	12	Invariant NoPendingOldCopy is violated.
+RowLimited.cfg	12	Invariant NoOnlyRowTruncation is violated.
+SkipOversize.cfg	12	Invariant WholePrefix is violated.
+StopEarly.cfg	12	Invariant LongestPrefix is violated.

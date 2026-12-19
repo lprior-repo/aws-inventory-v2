@@ -1,0 +1,10 @@
+AssessmentAib05.absence.expect-violation.cfg	12	Invariant NotReachedAbsence is violated.
+AssessmentAib05.adverse.expect-violation.cfg	12	Invariant NotReachedAdverse is violated.
+AssessmentAib05.boundary.expect-violation.cfg	12	Invariant NotReachedBoundary is violated.
+AssessmentAib05.happy.expect-violation.cfg	12	Invariant NotReachedHappy is violated.
+AssessmentAib05.missing-account.expect-violation.cfg	12	Invariant NotReachedMissingUsageAccount is violated.
+AssessmentAib05.recovery.expect-violation.cfg	12	Invariant NotReachedRecovery is violated.
+AssessmentAib05.stale-age.expect-violation.cfg	12	Invariant NotReachedStaleRejection is violated.
+AssessmentAib05.stale-complete.expect-violation.cfg	12	Invariant NotReachedStaleRejection is violated.
+AssessmentAib05.stale-exact.expect-violation.cfg	12	Invariant NotReachedStaleRejection is violated.
+AssessmentAib05.stale.expect-violation.cfg	12	Invariant NotReachedStaleRejection is violated.

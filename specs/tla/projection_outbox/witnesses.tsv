@@ -1,0 +1,2 @@
+ProjectionOutboxDest_mut_split_ack.cfg	13	Temporal property RebuildPersisted was violated.
+ProjectionOutboxGroupAck.expect-violation.cfg	12	Invariant NoUnsentGroupAck is violated.

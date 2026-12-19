@@ -1,0 +1,4 @@
+EarlyRelease.cfg	12	Invariant ReleaseAfterJoin is violated.
+ErrorPrecedence.cfg	12	Invariant ExitMatches is violated.
+PublishedPoolFailure.cfg	12	Invariant NoPublishedThenPoolFailure is violated.
+SkipDrain.cfg	12	Invariant CleanupAttempted is violated.

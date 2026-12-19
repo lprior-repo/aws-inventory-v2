@@ -1,0 +1,8 @@
+AssessmentAir08.empty.expect-violation.cfg	12	Invariant NotReachedEmpty is violated.
+AssessmentAir08.failure.expect-violation.cfg	12	Invariant NotReachedFailure is violated.
+AssessmentAir08.happy.expect-violation.cfg	12	Invariant NotReachedHappy is violated.
+AssessmentAir08.partial-empty.expect-violation.cfg	12	Invariant NotReachedPartialEmpty is violated.
+AssessmentAir08.partial-observed.expect-violation.cfg	12	Invariant NotReachedPartialObserved is violated.
+AssessmentAir08.partial.expect-violation.cfg	12	Invariant NotReachedPartial is violated.
+AssessmentAir08.sizing-recovery.expect-violation.cfg	12	Invariant NotReachedSizeRecovery is violated.
+AssessmentAir08.unknown-empty.expect-violation.cfg	12	Invariant NotReachedUnknownEmpty is violated.

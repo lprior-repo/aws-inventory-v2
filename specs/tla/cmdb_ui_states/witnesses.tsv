@@ -1,0 +1,7 @@
+EstateState_observation.cfg	12	Invariant NoFailedWhileLoading is violated.
+EstateState_split.cfg	12	Invariant NoCursorBeforeFirstEstate is violated.
+EstateState_superseded.cfg	13	Action property NoFirstEstateAfterSupersession is violated.
+InvestigationPanel_gen0.cfg	13	Temporal property LiveLoading was violated.
+InvestigationPanel_silent.cfg	13	Temporal property LiveLoading was violated.
+OperationsPanel.cfg	12	Invariant NoRefusal is violated.
+OperationsPanel_no_retry.cfg	13	Temporal property LiveLoading was violated.

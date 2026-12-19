@@ -217,7 +217,7 @@ where
                     return write_error(output, id, -32800, "Request cancelled").await;
                 }
                 return match result {
-                    Ok(content) => write_result(output, id, json!({"content":[{"type":"text","text":content}]})).await,
+                    Ok(content) => write_result(output, id, json!({"content":[{"type":"text","text":content.to_string()}]})).await,
                     Err(message) => write_error(output, id, -32000, &message).await,
                 };
             }

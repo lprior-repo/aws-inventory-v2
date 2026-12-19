@@ -1,0 +1,3 @@
+CrashWitness.cfg	12	Invariant NoInterruptedMixedGeneration is violated.
+RollbackFailureWitness.cfg	12	Invariant NoRollbackFailure is violated.
+SkipRestore.cfg	12	Invariant CleanFailureRestores is violated.

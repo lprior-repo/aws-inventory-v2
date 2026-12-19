@@ -1,0 +1,4 @@
+Contention.cfg	12	Invariant NoSeedContention is violated.
+DistinctReach.cfg	12	Invariant NoConcurrentDifferentAccounts is violated.
+HintDrift.cfg	12	Invariant NoHintDrift is violated.
+NoFence.cfg	12	Invariant OneActivePerAccount is violated.

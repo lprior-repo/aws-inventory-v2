@@ -1,0 +1,8 @@
+AssessmentAir17.edge.expect-violation.cfg	12	Invariant NotReachedBoundary is violated.
+AssessmentAir17.failure.expect-violation.cfg	12	Invariant NotReachedFailure is violated.
+AssessmentAir17.happy.expect-violation.cfg	12	Invariant NotReachedHappy is violated.
+AssessmentAir17.lifecycle-only.expect-violation.cfg	12	Invariant NotReachedLifecycleSelection is violated.
+AssessmentAir17.lifecycle-unavailable.expect-violation.cfg	12	Invariant NotReachedUnavailableLifecycle is violated.
+AssessmentAir17.lifecycle-unknown-parent.expect-violation.cfg	12	Invariant NotReachedLifecycleUnknownParent is violated.
+AssessmentAir17.recovery.expect-violation.cfg	12	Invariant NotReachedRecovery is violated.
+AssessmentAir17.service-only.expect-violation.cfg	12	Invariant NotReachedServiceSelection is violated.

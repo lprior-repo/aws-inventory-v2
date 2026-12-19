@@ -1,0 +1,12 @@
+ClearRejected.cfg	12	Invariant RejectionPreservesHistory is violated.
+KeepOverflow.cfg	12	Invariant BoundedHistory is violated.
+LoseBack.cfg	12	Invariant RejectionPreservesHistory is violated.
+NeverAcceptedWithHiddenSuffix.cfg	12	Invariant NeverAcceptedWithHiddenSuffix is violated.
+NeverBackUnavailableWithHistory.cfg	12	Invariant NeverBackUnavailableWithHistory is violated.
+NeverRejectedWithHiddenSuffix.cfg	12	Invariant NeverRejectedWithHiddenSuffix is violated.
+NeverBlankWithHistory.cfg	12	Invariant NeverBlankWithHistory is violated.
+NeverEvicts.cfg	12	Invariant NeverEvicts is violated.
+NeverRestoredWithHistory.cfg	12	Invariant NeverRestoredWithHistory is violated.
+NeverSelfBack.cfg	12	Invariant NeverSelfBack is violated.
+PushRejected.cfg	12	Invariant RejectionPreservesHistory is violated.
+WrongEviction.cfg	12	Invariant AcceptedPushKeepsNewest is violated.
