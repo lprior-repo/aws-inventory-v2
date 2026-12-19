@@ -48,7 +48,7 @@ fn cur_line<'a>(account: &'a str, amount: &'a str) -> Result<Cur2Line<'a>, Box<d
         amount: Some(amount),
         currency: Some("USD"),
         resource_id: None,
-    };
+    }
     Ok(adapt_cur2_row(&row)?)
 }
 

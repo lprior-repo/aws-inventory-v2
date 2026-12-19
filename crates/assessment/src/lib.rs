@@ -1,6 +1,8 @@
 #![forbid(unsafe_code)]
 #![cfg_attr(inventory_verus, feature(proc_macro_hygiene))]
 #![cfg_attr(kani, feature(ascii_char))]
+#[cfg(test)]
+extern crate self as inventory_assessment;
 
 pub mod cloud;
 pub use cloud::*;
