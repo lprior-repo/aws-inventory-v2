@@ -34,6 +34,7 @@ mod validation;
 mod work;
 mod sweep_plan;
 pub use work::persisted_scope as decode_scope_key;
+pub use work::transitions::ownership_scope_bytes;
 
 pub fn encode_scope_key(scope: &inventory_core::inventory::ScopeKey) -> Result<Vec<u8>, StoreError> {
     work::transitions::encode_scope(scope)

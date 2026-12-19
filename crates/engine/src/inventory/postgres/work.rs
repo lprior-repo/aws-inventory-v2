@@ -1,5 +1,6 @@
 mod manifest;
-pub(super) use manifest::{load_full_sweep_plan_authority, load_work_scope_lineage};
+pub(super) use manifest::load_full_sweep_plan_authority;
+pub use manifest::load_work_scope_lineage;
 mod resume;
 pub(super) mod seed;
 pub(super) mod statistics;
