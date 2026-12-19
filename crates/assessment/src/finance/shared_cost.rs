@@ -76,7 +76,7 @@ impl<'a> ResourceScope<'a> {
     fn matches_identity(self, line: &Cur2Line<'_>) -> bool {
         let normalized = line.normalized();
         normalized.payer_account() == self.payer_account
-            && normalized.usage_account() == self.usage_account
+            && normalized.usage_account() == Some(self.usage_account)
             && normalized.region() == self.region
             && normalized.service() == self.service
             && line.resource_id() == Some(self.resource_id)
