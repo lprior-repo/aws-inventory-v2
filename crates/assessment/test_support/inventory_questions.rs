@@ -64,7 +64,6 @@ impl CapturedQuestionFixture {
         })
     }
 
-    /// The immutable captured input used by projection and the public query runner.
     pub(crate) fn capture(&self) -> &CapturedInventory {
         &self.capture
     }
@@ -74,10 +73,6 @@ impl CapturedQuestionFixture {
         CapturedProjection::project(&self.capture, subject)
     }
 
-    /// Mark every represented Region scope for `account_id` as missing coverage.
-    ///
-    /// This deliberately retains the account/Region roster and records unknown
-    /// coverage; consumers must not interpret absent rows as a verified zero.
     pub(crate) fn without_coverage(&self, account_id: &str) -> FixtureResult<Self> {
         let mut matched_scope = false;
         let scopes = self
@@ -105,7 +100,6 @@ impl CapturedQuestionFixture {
         self.with_parts(scopes, self.capture.resources().to_vec())
     }
 
-    /// Mark one exact account/Region scope unknown while preserving its rows.
     pub(crate) fn without_coverage_at(
         &self,
         account_id: &str,

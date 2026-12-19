@@ -247,7 +247,7 @@ impl Question {
                 "Groups observed Amazon ECS cluster status values from the native status field; unavailable status values are excluded."
             }
             (Subject::Backups, Self::ByState) => {
-                "Groups observed AWS Backup native vaultType classification values (vault kind, not lifecycle state); absent or unavailable classification evidence is excluded."
+                "Groups observed AWS Backup native VaultState lifecycle values (CREATING, AVAILABLE, FAILED); absent or unavailable state evidence is excluded."
             }
             (Subject::Certificates, Self::ByState) => {
                 "Groups observed ACM certificate Status lifecycle values (ISSUED, PENDING_VALIDATION, EXPIRED); absent or unavailable status evidence is excluded."

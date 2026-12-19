@@ -2,7 +2,9 @@ use inventory_assessment::query::{
     library::{
         self, InventoryLibrary, InventoryPack, LibraryRunError, Question, ailib17,
         projection::{
-            CapturedDetail, CapturedResource, DetailMissingReason, Subject, SubjectFieldPath,
+            CapturedCoverage, CapturedDetail, CapturedInventory, CapturedProjection,
+            CapturedResource, CapturedScope, CoverageFailure, DetailMissingReason, ProjectionError,
+            Subject, SubjectFieldPath,
         },
     },
     q03::{
@@ -31,22 +33,81 @@ const ACCOUNT_B: &str = "222222222222";
 const EAST: &str = "us-east-1";
 const WEST: &str = "us-west-2";
 const KIND: &str = "AWS::Backup::BackupVault";
-const VAULT_A_STANDARD: &str =
-    "arn:aws:backup:us-east-1:111111111111:backup-vault:vault-a-standard";
-const VAULT_A_ISOLATED: &str =
-    "arn:aws:backup:us-east-1:111111111111:backup-vault:vault-a-isolated";
-const VAULT_B_STANDARD: &str =
-    "arn:aws:backup:us-west-2:222222222222:backup-vault:vault-b-standard";
+const VAULT_A_AVAILABLE: &str =
+    "arn:aws:backup:us-east-1:111111111111:backup-vault:vault-a-available";
+const VAULT_A_CREATING: &str =
+    "arn:aws:backup:us-east-1:111111111111:backup-vault:vault-a-creating";
+const VAULT_A_STATE_UNOBSERVED: &str =
+    "arn:aws:backup:us-east-1:111111111111:backup-vault:vault-a-state-unobserved";
+const VAULT_B_FAILED: &str = "arn:aws:backup:us-west-2:222222222222:backup-vault:vault-b-failed";
 const VAULT_B_UNKNOWN: &str = "arn:aws:backup:us-west-2:222222222222:backup-vault:vault-b-unknown";
+
+fn backup_vault_state_field(catalog: &RuntimeCatalog<'_>) -> TestResult<FieldId> {
+    let service = catalog
+        .service_views()
+        .iter()
+        .find_map(|(name, service)| (*name == "backup").then_some(*service))
+        .ok_or_else(|| std::io::Error::other("compiled catalog has no AWS Backup service"))?;
+    let operation = service
+        .operations()?
+        .find_map(|candidate| match candidate {
+            Ok(operation) if operation.name().ok() == Some("DescribeBackupVault") => {
+                Some(Ok(operation))
+            }
+            Ok(_) => None,
+            Err(error) => Some(Err(error)),
+        })
+        .transpose()?
+        .ok_or_else(|| std::io::Error::other("compiled catalog has no DescribeBackupVault"))?;
+    let inventory_core::catalog::Target::Shape(output_index) = operation.output()? else {
+        return Err(std::io::Error::other("DescribeBackupVault output is not a structure").into());
+    };
+    let output = service
+        .shape(output_index)?
+        .ok_or_else(|| std::io::Error::other("DescribeBackupVault output shape is missing"))?;
+    if output.name()?.rsplit('#').next() != Some("DescribeBackupVaultOutput") {
+        return Err(std::io::Error::other("DescribeBackupVault output shape changed").into());
+    }
+    let state = output
+        .members()?
+        .find_map(|candidate| match candidate {
+            Ok(member) if member.name().ok() == Some("VaultState") => Some(Ok(member)),
+            Ok(_) => None,
+            Err(error) => Some(Err(error)),
+        })
+        .transpose()?
+        .ok_or_else(|| std::io::Error::other("DescribeBackupVault output has no VaultState"))?;
+    let inventory_core::catalog::Target::Shape(state_index) = state.target else {
+        return Err(std::io::Error::other("VaultState target is not a modeled enum").into());
+    };
+    let state_shape = service
+        .shape(state_index)?
+        .ok_or_else(|| std::io::Error::other("VaultState shape is missing"))?;
+    if state_shape.kind()? != "enum" {
+        return Err(std::io::Error::other("VaultState target is not an enum").into());
+    }
+    for value in ["CREATING", "AVAILABLE", "FAILED"] {
+        if !state_shape.accepts_enum_value(ValueRef::Text(value))? {
+            return Err(
+                std::io::Error::other("VaultState is missing a modeled lifecycle value").into(),
+            );
+        }
+    }
+    if catalog.catalog().field_name(state.id)? != "VaultState" {
+        return Err(std::io::Error::other("VaultState member field ID is inconsistent").into());
+    }
+    Ok(state.id)
+}
 
 fn native_schema() -> TestResult<(Arc<KindSchema>, Vec<FieldId>)> {
     let catalog = RuntimeCatalog::from_bytes(include_bytes!("../../../catalog/aws-api.catalog"))?;
     let kind = Kind::parse(KIND)?;
+    let state_field = backup_vault_state_field(&catalog)?;
     let schema = Arc::new(inventory_core::inventory::KindSchema::new(
         kind.clone(),
         inventory_core::inventory::SqlName::parse("backup_vault")?,
         vec![inventory_core::inventory::Column::new(
-            vec![FieldId::new(26_218)?],
+            vec![state_field],
             ScalarType::Text,
         )?],
     )?);
@@ -60,17 +121,17 @@ fn native_schema() -> TestResult<(Arc<KindSchema>, Vec<FieldId>)> {
         .columns()
         .iter()
         .find_map(|column| {
-            let direct_vault_type = column.path().len() == 1
+            let direct_vault_state = column.path().len() == 1
                 && column
                     .path()
                     .first()
                     .and_then(|field| catalog.catalog().field_name(*field).ok())
-                    == Some("Status");
-            (direct_vault_type && column.scalar() == ScalarType::Text)
+                    == Some("VaultState");
+            (direct_vault_state && column.scalar() == ScalarType::Text)
                 .then(|| column.path().to_vec())
         })
         .ok_or_else(|| {
-            std::io::Error::other("native backup-vault schema has no direct text VaultType field")
+            std::io::Error::other("native backup-vault schema has no direct text VaultState field")
         })?;
     Ok((schema, state_path))
 }
@@ -78,7 +139,7 @@ fn native_schema() -> TestResult<(Arc<KindSchema>, Vec<FieldId>)> {
 fn vault_record(state: Option<&str>, state_path: &[FieldId]) -> TestResult<Record> {
     let field = state_path
         .first()
-        .ok_or_else(|| std::io::Error::other("backup VaultType path is empty"))?;
+        .ok_or_else(|| std::io::Error::other("backup VaultState path is empty"))?;
     let mut builder = RecordBuilder::new(1024, 8, 2)?;
     builder.begin_map(None)?;
     if let Some(state) = state {
@@ -117,8 +178,8 @@ fn fixture() -> FixtureResult<CapturedQuestionFixture> {
         resource(
             ACCOUNT_A,
             EAST,
-            VAULT_A_STANDARD,
-            Some("BACKUP_VAULT"),
+            VAULT_A_AVAILABLE,
+            Some("AVAILABLE"),
             kind,
             &state_path,
             CapturedDetail::Complete,
@@ -126,17 +187,26 @@ fn fixture() -> FixtureResult<CapturedQuestionFixture> {
         resource(
             ACCOUNT_A,
             EAST,
-            VAULT_A_ISOLATED,
-            Some("LOGICALLY_AIR_GAPPED_BACKUP_VAULT"),
+            VAULT_A_CREATING,
+            Some("CREATING"),
             kind,
             &state_path,
             CapturedDetail::Missing(DetailMissingReason::Truncated),
         )?,
         resource(
+            ACCOUNT_A,
+            EAST,
+            VAULT_A_STATE_UNOBSERVED,
+            None,
+            kind,
+            &state_path,
+            CapturedDetail::Complete,
+        )?,
+        resource(
             ACCOUNT_B,
             WEST,
-            VAULT_B_STANDARD,
-            Some("BACKUP_VAULT"),
+            VAULT_B_FAILED,
+            Some("FAILED"),
             kind,
             &state_path,
             CapturedDetail::Missing(DetailMissingReason::DecodeFailed),
@@ -160,8 +230,75 @@ fn fixture() -> FixtureResult<CapturedQuestionFixture> {
     )?)
 }
 
+fn project_with_coverage_failure(
+    fixture: &CapturedQuestionFixture,
+    failure: CoverageFailure,
+) -> TestResult<(SnapshotTables, library::projection::CoverageReport)> {
+    let source = fixture.capture();
+    let mut matched_scope = false;
+    let scopes = source
+        .scopes()
+        .iter()
+        .map(|scope| {
+            let coverage =
+                if scope.account().as_str() == ACCOUNT_A && scope.region().as_str() == EAST {
+                    matched_scope = true;
+                    CapturedCoverage::Unknown(failure)
+                } else {
+                    scope.coverage()
+                };
+            CapturedScope::new(
+                scope.account().clone(),
+                scope.region().clone(),
+                scope.kind().clone(),
+                coverage,
+            )
+        })
+        .collect();
+    if !matched_scope {
+        return Err(std::io::Error::other("fixture has no account-A east scope").into());
+    }
+    let capture = CapturedInventory::new(
+        source.contract().clone(),
+        source.schemas().to_vec(),
+        source.subject_fields().to_vec(),
+        scopes,
+        source.resources().to_vec(),
+    )?;
+    Ok(CapturedProjection::project(&capture, Subject::Backups)?.into_parts())
+}
+
 fn snapshot_schema() -> TestResult<SnapshotSchema> {
     Ok(library::inventory_snapshot_schema()?)
+}
+
+#[test]
+fn conflicting_backup_identity_is_rejected_for_different_record_and_detail() -> TestResult {
+    let fixture = fixture()?;
+    let (schema, state_path) = native_schema()?;
+    let duplicate = resource(
+        ACCOUNT_A,
+        EAST,
+        VAULT_A_AVAILABLE,
+        Some("FAILED"),
+        schema.kind(),
+        &state_path,
+        CapturedDetail::Missing(DetailMissingReason::Truncated),
+    )?;
+    let mut resources = fixture.capture().resources().to_vec();
+    resources.push(duplicate);
+    let capture = CapturedInventory::new(
+        fixture.capture().contract().clone(),
+        fixture.capture().schemas().to_vec(),
+        fixture.capture().subject_fields().to_vec(),
+        fixture.capture().scopes().to_vec(),
+        resources,
+    )?;
+    assert!(matches!(
+        CapturedProjection::project(&capture, Subject::Backups),
+        Err(ProjectionError::ConflictingIdentity)
+    ));
+    Ok(())
 }
 
 fn text(value: &str) -> Scalar {
@@ -179,23 +316,28 @@ fn expected(question: Question) -> (Vec<&'static str>, Vec<EvalRow>) {
         Question::Identifiers => (
             vec!["account_id", "region", "resource_id"],
             vec![
-                row(vec![text(ACCOUNT_A), text(EAST), text(VAULT_A_ISOLATED)]),
-                row(vec![text(ACCOUNT_A), text(EAST), text(VAULT_A_STANDARD)]),
-                row(vec![text(ACCOUNT_B), text(WEST), text(VAULT_B_STANDARD)]),
+                row(vec![text(ACCOUNT_A), text(EAST), text(VAULT_A_AVAILABLE)]),
+                row(vec![text(ACCOUNT_A), text(EAST), text(VAULT_A_CREATING)]),
+                row(vec![
+                    text(ACCOUNT_A),
+                    text(EAST),
+                    text(VAULT_A_STATE_UNOBSERVED),
+                ]),
+                row(vec![text(ACCOUNT_B), text(WEST), text(VAULT_B_FAILED)]),
                 row(vec![text(ACCOUNT_B), text(WEST), text(VAULT_B_UNKNOWN)]),
             ],
         ),
         Question::CountByAccount => (
             vec!["account_id", "resource_count"],
             vec![
-                row(vec![text(ACCOUNT_A), integer(2)]),
+                row(vec![text(ACCOUNT_A), integer(3)]),
                 row(vec![text(ACCOUNT_B), integer(2)]),
             ],
         ),
         Question::CountByRegion => (
             vec!["region", "resource_count"],
             vec![
-                row(vec![text(EAST), integer(2)]),
+                row(vec![text(EAST), integer(3)]),
                 row(vec![text(WEST), integer(2)]),
             ],
         ),
@@ -205,19 +347,19 @@ fn expected(question: Question) -> (Vec<&'static str>, Vec<EvalRow>) {
                 row(vec![
                     text(ACCOUNT_A),
                     text(EAST),
-                    text("BACKUP_VAULT"),
+                    text("AVAILABLE"),
                     integer(1),
                 ]),
                 row(vec![
                     text(ACCOUNT_A),
                     text(EAST),
-                    text("LOGICALLY_AIR_GAPPED_BACKUP_VAULT"),
+                    text("CREATING"),
                     integer(1),
                 ]),
                 row(vec![
                     text(ACCOUNT_B),
                     text(WEST),
-                    text("BACKUP_VAULT"),
+                    text("FAILED"),
                     integer(1),
                 ]),
             ],
@@ -233,13 +375,13 @@ fn expected(question: Question) -> (Vec<&'static str>, Vec<EvalRow>) {
                 row(vec![
                     text(ACCOUNT_A),
                     text(EAST),
-                    text(VAULT_A_ISOLATED),
+                    text(VAULT_A_CREATING),
                     text("truncated"),
                 ]),
                 row(vec![
                     text(ACCOUNT_B),
                     text(WEST),
-                    text(VAULT_B_STANDARD),
+                    text(VAULT_B_FAILED),
                     text("decode_failed"),
                 ]),
                 row(vec![
@@ -250,6 +392,42 @@ fn expected(question: Question) -> (Vec<&'static str>, Vec<EvalRow>) {
                 ]),
             ],
         ),
+    }
+}
+
+fn expected_account_a_east(question: Question) -> Vec<EvalRow> {
+    match question {
+        Question::Identifiers => vec![
+            row(vec![text(ACCOUNT_A), text(EAST), text(VAULT_A_AVAILABLE)]),
+            row(vec![text(ACCOUNT_A), text(EAST), text(VAULT_A_CREATING)]),
+            row(vec![
+                text(ACCOUNT_A),
+                text(EAST),
+                text(VAULT_A_STATE_UNOBSERVED),
+            ]),
+        ],
+        Question::CountByAccount => vec![row(vec![text(ACCOUNT_A), integer(3)])],
+        Question::CountByRegion => vec![row(vec![text(EAST), integer(3)])],
+        Question::ByState => vec![
+            row(vec![
+                text(ACCOUNT_A),
+                text(EAST),
+                text("AVAILABLE"),
+                integer(1),
+            ]),
+            row(vec![
+                text(ACCOUNT_A),
+                text(EAST),
+                text("CREATING"),
+                integer(1),
+            ]),
+        ],
+        Question::MissingDetails => vec![row(vec![
+            text(ACCOUNT_A),
+            text(EAST),
+            text(VAULT_A_CREATING),
+            text("truncated"),
+        ])],
     }
 }
 
@@ -489,10 +667,13 @@ fn assert_registration(pack: &InventoryPack<'_>) -> TestResult {
             )));
         }
         if question == Question::ByState {
-            assert!(documentation.eligibility.contains("vaultType"));
-            assert!(example.description.contains("vaultType"));
-            assert!(documentation.eligibility.contains("classification"));
-            assert!(documentation.eligibility.contains("not lifecycle"));
+            assert!(documentation.eligibility.contains("VaultState"));
+            assert!(example.description.contains("VaultState"));
+            assert!(
+                documentation
+                    .eligibility
+                    .contains("CREATING, AVAILABLE, FAILED")
+            );
         }
     }
     Ok(())
@@ -506,9 +687,7 @@ async fn all_five_backup_vault_questions_match_independent_native_fixture_answer
     let direct = ailib17::new(&schema)?;
     let registered = ailib17::register(&schema)?;
     let registry = InventoryLibrary::new(&schema)?;
-    let consumer = registry
-        .pack(Subject::Backups)
-        .ok_or_else(|| std::io::Error::other("backup-vault pack not registered"))?;
+    assert!(registry.pack(Subject::Backups).is_some());
 
     assert_registration(&direct)?;
     assert_eq!(registered.definitions().len(), Question::ALL.len());
@@ -520,9 +699,12 @@ async fn all_five_backup_vault_questions_match_independent_native_fixture_answer
         assert!(documentation.input_units.contains("UTF-8"));
         assert!(!documentation.eligibility.is_empty());
         if question == Question::ByState {
-            assert!(documentation.eligibility.contains("vaultType"));
-            assert!(documentation.eligibility.contains("classification"));
-            assert!(documentation.eligibility.contains("not lifecycle"));
+            assert!(documentation.eligibility.contains("VaultState"));
+            assert!(
+                documentation
+                    .eligibility
+                    .contains("CREATING, AVAILABLE, FAILED")
+            );
         }
         assert_eq!(
             documentation
@@ -559,21 +741,20 @@ async fn all_five_backup_vault_questions_match_independent_native_fixture_answer
             std::io::Error::other("backup projection has no inventory resource relation")
         })?
         .rows();
-    assert_eq!(projected_rows.len(), 4);
+    assert_eq!(projected_rows.len(), 5);
     assert!(projected_rows.iter().all(|projected| projected.len() == 8));
     assert!(
         projected_rows
             .iter()
-            .filter(|projected| projected.get(4) == Some(&text("BACKUP_VAULT")))
+            .filter(|projected| projected.get(4) == Some(&text("AVAILABLE")))
             .count()
-            == 2
+            == 1
     );
-    assert!(
-        projected_rows
-            .iter()
-            .any(|projected| projected.get(4) == Some(&Scalar::Null)
-                && projected.get(5) == Some(&Scalar::Boolean(false)))
-    );
+    assert!(projected_rows.iter().any(|projected| {
+        projected.get(3) == Some(&text(VAULT_A_STATE_UNOBSERVED))
+            && projected.get(4) == Some(&Scalar::Null)
+            && projected.get(5) == Some(&Scalar::Boolean(false))
+    }));
     Ok(())
 }
 
@@ -585,37 +766,82 @@ async fn missing_backup_scope_is_unknown_without_zero_or_cross_account_results_t
     let direct = ailib17::new(&schema)?;
     let registry = InventoryLibrary::new(&schema)?;
     let baseline = fixture.project(Subject::Backups)?.into_parts();
-
-    assert_rows(
-        run_consumer(
-            &registry,
-            Question::CountByAccount,
-            &baseline.0,
-            &baseline.1,
-            Some(ACCOUNT_A),
-            None,
-        )
-        .await?,
-        Question::CountByAccount,
-        vec![row(vec![text(ACCOUNT_A), integer(2)])],
-    )?;
     let adverse = fixture
-        .without_coverage(ACCOUNT_A)?
+        .without_coverage_at(ACCOUNT_A, EAST)?
         .project(Subject::Backups)?
         .into_parts();
-    assert!(matches!(
-        run_consumer(
-            &registry,
-            Question::CountByAccount,
-            &adverse.0,
-            &adverse.1,
-            Some(ACCOUNT_A),
-            None
-        )
-        .await,
-        Err(LibraryRunError::CoverageIncomplete)
-    ));
+
+    for failure in [
+        CoverageFailure::Partial,
+        CoverageFailure::Failed,
+        CoverageFailure::Truncated,
+    ] {
+        let incomplete = project_with_coverage_failure(&fixture, failure)?;
+        for question in Question::ALL {
+            assert!(
+                matches!(
+                    run_consumer(
+                        &registry,
+                        question,
+                        &incomplete.0,
+                        &incomplete.1,
+                        None,
+                        None
+                    )
+                    .await,
+                    Err(LibraryRunError::CoverageIncomplete)
+                ),
+                "{failure:?} coverage must reject registry {question:?}"
+            );
+            assert!(
+                matches!(
+                    run_pack(&direct, question, &incomplete.0, &incomplete.1, None, None).await,
+                    Err(LibraryRunError::CoverageIncomplete)
+                ),
+                "{failure:?} coverage must reject pack {question:?}"
+            );
+        }
+    }
+
     for question in Question::ALL {
+        let rows = expected(question).1;
+        let scoped_rows = expected_account_a_east(question);
+        assert_rows(
+            run_consumer(&registry, question, &baseline.0, &baseline.1, None, None).await?,
+            question,
+            rows.clone(),
+        )?;
+        assert_rows(
+            run_pack(&direct, question, &baseline.0, &baseline.1, None, None).await?,
+            question,
+            rows,
+        )?;
+        assert_rows(
+            run_consumer(
+                &registry,
+                question,
+                &baseline.0,
+                &baseline.1,
+                Some(ACCOUNT_A),
+                Some(EAST),
+            )
+            .await?,
+            question,
+            scoped_rows.clone(),
+        )?;
+        assert_rows(
+            run_pack(
+                &direct,
+                question,
+                &baseline.0,
+                &baseline.1,
+                Some(ACCOUNT_A),
+                Some(EAST),
+            )
+            .await?,
+            question,
+            scoped_rows,
+        )?;
         assert!(matches!(
             run_consumer(&registry, question, &adverse.0, &adverse.1, None, None).await,
             Err(LibraryRunError::CoverageIncomplete)
@@ -625,71 +851,112 @@ async fn missing_backup_scope_is_unknown_without_zero_or_cross_account_results_t
             Err(LibraryRunError::CoverageIncomplete)
         ));
     }
-    assert!(matches!(
-        run_consumer(
-            &registry,
+    for question in Question::ALL {
+        for (account, region) in [(Some(ACCOUNT_A), None), (Some(ACCOUNT_A), Some(EAST))] {
+            assert!(matches!(
+                run_consumer(&registry, question, &adverse.0, &adverse.1, account, region).await,
+                Err(LibraryRunError::CoverageIncomplete)
+            ));
+            assert!(matches!(
+                run_pack(&direct, question, &adverse.0, &adverse.1, account, region).await,
+                Err(LibraryRunError::CoverageIncomplete)
+            ));
+        }
+        assert!(matches!(
+            run_consumer(
+                &registry,
+                question,
+                &baseline.0,
+                &baseline.1,
+                Some(ACCOUNT_A),
+                Some(WEST)
+            )
+            .await,
+            Err(LibraryRunError::CoverageIncomplete)
+        ));
+        assert!(matches!(
+            run_pack(
+                &direct,
+                question,
+                &baseline.0,
+                &baseline.1,
+                Some(ACCOUNT_A),
+                Some(WEST)
+            )
+            .await,
+            Err(LibraryRunError::CoverageIncomplete)
+        ));
+    }
+    for (question, rows) in [
+        (
+            Question::Identifiers,
+            vec![
+                row(vec![text(ACCOUNT_B), text(WEST), text(VAULT_B_FAILED)]),
+                row(vec![text(ACCOUNT_B), text(WEST), text(VAULT_B_UNKNOWN)]),
+            ],
+        ),
+        (
             Question::CountByAccount,
-            &adverse.0,
-            &adverse.1,
-            Some(ACCOUNT_A),
-            None
-        )
-        .await,
-        Err(LibraryRunError::CoverageIncomplete)
-    ));
-    assert!(matches!(
-        run_consumer(
-            &registry,
-            Question::Identifiers,
-            &adverse.0,
-            &adverse.1,
-            Some(ACCOUNT_A),
-            Some(WEST)
-        )
-        .await,
-        Err(LibraryRunError::CoverageIncomplete)
-    ));
-    assert!(matches!(
-        run_consumer(
-            &registry,
-            Question::Identifiers,
-            &baseline.0,
-            &baseline.1,
-            Some(ACCOUNT_A),
-            Some(WEST)
-        )
-        .await,
-        Err(LibraryRunError::CoverageIncomplete)
-    ));
-    assert_rows(
-        run_consumer(
-            &registry,
-            Question::CountByAccount,
-            &adverse.0,
-            &adverse.1,
-            Some(ACCOUNT_B),
-            None,
-        )
-        .await?,
-        Question::CountByAccount,
-        vec![row(vec![text(ACCOUNT_B), integer(2)])],
-    )?;
-    assert_rows(
-        run_consumer(
-            &registry,
-            Question::Identifiers,
-            &adverse.0,
-            &adverse.1,
-            Some(ACCOUNT_B),
-            Some(WEST),
-        )
-        .await?,
-        Question::Identifiers,
-        vec![
-            row(vec![text(ACCOUNT_B), text(WEST), text(VAULT_B_STANDARD)]),
-            row(vec![text(ACCOUNT_B), text(WEST), text(VAULT_B_UNKNOWN)]),
-        ],
-    )?;
+            vec![row(vec![text(ACCOUNT_B), integer(2)])],
+        ),
+        (
+            Question::CountByRegion,
+            vec![row(vec![text(WEST), integer(2)])],
+        ),
+        (
+            Question::ByState,
+            vec![row(vec![
+                text(ACCOUNT_B),
+                text(WEST),
+                text("FAILED"),
+                integer(1),
+            ])],
+        ),
+        (
+            Question::MissingDetails,
+            vec![
+                row(vec![
+                    text(ACCOUNT_B),
+                    text(WEST),
+                    text(VAULT_B_FAILED),
+                    text("decode_failed"),
+                ]),
+                row(vec![
+                    text(ACCOUNT_B),
+                    text(WEST),
+                    text(VAULT_B_UNKNOWN),
+                    text("not_captured"),
+                ]),
+            ],
+        ),
+    ] {
+        assert_rows(
+            run_consumer(
+                &registry,
+                question,
+                &adverse.0,
+                &adverse.1,
+                Some(ACCOUNT_B),
+                Some(WEST),
+            )
+            .await?,
+            question,
+            rows.clone(),
+        )?;
+        assert_rows(
+            run_pack(
+                &direct,
+                question,
+                &adverse.0,
+                &adverse.1,
+                Some(ACCOUNT_B),
+                Some(WEST),
+            )
+            .await?,
+            question,
+            rows,
+        )?;
+    }
 
     let recovered = fixture.recovered().project(Subject::Backups)?.into_parts();
     for question in Question::ALL {

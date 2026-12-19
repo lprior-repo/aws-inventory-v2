@@ -283,5 +283,9 @@ AllScenariosReached == happySeen /\ adverseRejectedSeen /\ reorderResultSeen /\ 
     /\ identityRecoverySeen
 NotReachedAllScenarios == ~AllScenariosReached
 NotReachedEmptyScopeRejection == ~emptyScopeRejectedSeen
+NotReachedRecovery == ~recoverySeen
+NotReachedHappyFixture == ~happySeen
+NotReachedReorderResult == ~reorderResultSeen
+NotReachedRepeatResult == ~repeatResultSeen
 
 ====
