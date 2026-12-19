@@ -120,13 +120,17 @@ can miss short-lived tasks. Zero values may indicate disabled scheduler stats.
 cargo bench --locked --profile fast -p inventory-sdk-runtime \
   --bench transport --bench critical_path -- --sample-size 20 --warm-up-time 1 --measurement-time 3
 cargo test --locked -p inventory-sdk-runtime --lib h2_burst -- --nocapture
+cargo test --locked --offline --manifest-path "$scripts/samply-stacks/Cargo.toml"
+cargo test --locked --offline --manifest-path "$scripts/perf-flamegraph/Cargo.toml"
 python3 -B "$scripts/test_profiling.py"
 cargo run --locked -p inventory-harness --no-default-features --features ec2-benchmark \
   --example ec2_root_task_shards -- --live --trace "$AWS_PROFILE" us-east-1 us-west-2
 ```
 
-The first three commands are offline tests once dependencies and the generated
-catalog/aws-api.catalog are present. The catalog benchmark excludes file I/O.
+The first five commands are offline checks once dependencies and the generated
+catalog/aws-api.catalog are present. The Rust test commands cover the CPU
+converter and renderer; the Python test covers only the cold socket sampler.
+The catalog benchmark excludes file I/O.
 The HTTP/1.1 loopback benchmark compares sequential pooled calls with rebuilding
 the client and TLS connection for every request. Its difference includes both
 setup costs. The HTTP/2 test compares two concurrent bursts. Neither measures
