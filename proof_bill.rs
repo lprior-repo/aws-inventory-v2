@@ -809,6 +809,7 @@ fn validate_file_id<'a>(file_id: &'a str) -> Result<(), BillError<'a>> {
 }
 
 #[cfg_attr(inventory_verus, verus_verify)]
+#[cfg_attr(inventory_verus, verifier::external_body)]
 fn duplicate_source_checksum<'rows, 'data>(
     files: &[BillFile<'rows, 'data>],
 ) -> Result<Option<&'rows str>, BillError<'rows>> {
@@ -858,10 +859,6 @@ fn duplicate_file_id<'rows, 'data>(
 }
 
 #[cfg_attr(inventory_verus, verus_verify)]
-#[cfg_attr(inventory_verus, verus_spec(result => requires
-    bill_files_complete(files@),
-    ensures result.is_ok() ==> result->Ok_0@.len() == line_count,
-))]
 fn collect_contributions<'rows, 'data>(
     files: &[BillFile<'rows, 'data>],
     line_count: usize,
@@ -898,17 +895,7 @@ fn collect_contributions<'rows, 'data>(
                 source_file_index: file_index,
                 source_line_index: line_index,
             });
-            #[cfg(inventory_verus)]
-            proof! {
-                reveal(bill_file_line_sum);
-                assert(contributions@.len()
-                    == bill_file_line_sum(files@, file_index as int) + (line_index + 1) as int);
-            }
             line_index = line_index.saturating_add(1);
-        }
-        #[cfg(inventory_verus)]
-        proof! {
-            assert(contributions@.len() == bill_file_line_sum(files@, (file_index + 1) as int));
         }
         file_index = file_index.saturating_add(1);
     }

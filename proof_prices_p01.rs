@@ -221,6 +221,7 @@ impl Money {
         Self { minor, currency }
     }
 
+
     #[cfg_attr(inventory_verus, verus_verify)]
     #[cfg_attr(inventory_verus, verus_spec(result => ensures result == self.denomination(),))]
     pub const fn currency(self) -> Currency {
