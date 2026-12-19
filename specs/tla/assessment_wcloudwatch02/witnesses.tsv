@@ -1,0 +1,3 @@
+AssessmentWcloudwatch02.happy.expect-violation.cfg	12	Invariant NotReachedHappy is violated.
+AssessmentWcloudwatch02.failure.expect-violation.cfg	12	Invariant NotReachedFailure is violated.
+AssessmentWcloudwatch02.edge.expect-violation.cfg	12	Invariant NotReachedEdge is violated.
