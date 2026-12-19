@@ -526,6 +526,7 @@ fn assert_topic_state_projection(fixture: &CapturedQuestionFixture) -> TestResul
     Ok(())
 }
 
+#[tokio::test]
 async fn missing_topic_scope_is_unknown_without_zero_or_cross_account_results_then_recovers()
 -> TestResult {
     let schema = snapshot_schema()?;
@@ -634,8 +635,8 @@ async fn missing_topic_scope_is_unknown_without_zero_or_cross_account_results_th
         .await?,
         Question::Identifiers,
         vec![
-            row(vec![text(ACCOUNT_B), text(WEST), text(ARN_B_FIFO)]),
             row(vec![text(ACCOUNT_B), text(WEST), text(ARN_B_UNOBSERVED)]),
+            row(vec![text(ACCOUNT_B), text(WEST), text(ARN_B_FIFO)]),
             row(vec![text(ACCOUNT_B), text(WEST), text(ARN_B_UNKNOWN)]),
         ],
     )?;

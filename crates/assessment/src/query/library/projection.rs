@@ -1,4 +1,4 @@
-use super::decision;
+use super::{decision, topic_state};
 use crate::query::q03::{
     self, ColumnSchema, QueryProvenance, RelationSchema, Scalar, ScalarType, SnapshotSchema,
     SnapshotTable, SnapshotTables,
@@ -159,10 +159,6 @@ enum StateExtractor {
     NamedStringLabel {
         parent_map_path: Box<[FieldId]>,
         field_name: &'static str,
-        true_value: &'static str,
-        true_label: &'static str,
-        false_value: &'static str,
-        false_label: &'static str,
     },
     EipAssociation {
         association_id: Box<[FieldId]>,
@@ -193,10 +189,6 @@ impl SubjectFieldPath {
             extractor: StateExtractor::NamedStringLabel {
                 parent_map_path: parent_map_path.into_boxed_slice(),
                 field_name: "FifoTopic",
-                true_value: "true",
-                true_label: "fifo",
-                false_value: "false",
-                false_label: "standard",
             },
         }
     }
@@ -1053,15 +1045,10 @@ fn read_state(
         StateExtractor::NamedStringLabel {
             parent_map_path,
             field_name,
-            true_value,
-            true_label,
-            false_value,
-            false_label,
         } => {
             let value = read_named_text_path(root, parent_map_path, field_name)?;
-            let mapped = map_string_label(value, true_value, true_label, false_value, false_label);
-            let observed = mapped.is_some() || (value.is_none() && complete);
-            (mapped.map(|text| Scalar::Text(text.into())), observed)
+            let state = topic_state::classify_topic_fifo(value.map(str::as_bytes), complete);
+            (state.label.map(|text| Scalar::Text(text.into())), state.observed)
         }
         StateExtractor::EipAssociation {
             association_id,
@@ -1085,24 +1072,6 @@ fn read_state(
     Ok(ProjectedState {
         value: result,
         observed,
-    })
-}
-
-fn map_string_label(
-    value: Option<&str>,
-    true_value: &str,
-    true_label: &'static str,
-    false_value: &str,
-    false_label: &'static str,
-) -> Option<&'static str> {
-    value.and_then(|text| {
-        if text.eq_ignore_ascii_case(true_value) {
-            Some(true_label)
-        } else if text.eq_ignore_ascii_case(false_value) {
-            Some(false_label)
-        } else {
-            None
-        }
     })
 }
 
@@ -1257,18 +1226,10 @@ fn hash_extractor(hash: &mut blake3::Hasher, field: &SubjectFieldPath) {
         StateExtractor::NamedStringLabel {
             parent_map_path,
             field_name,
-            true_value,
-            true_label,
-            false_value,
-            false_label,
         } => {
             hash.update(&[4]);
             hash_path(hash, parent_map_path);
             hash_text(hash, field_name);
-            hash_text(hash, true_value);
-            hash_text(hash, true_label);
-            hash_text(hash, false_value);
-            hash_text(hash, false_label);
         }
         StateExtractor::EipAssociation {
             association_id,

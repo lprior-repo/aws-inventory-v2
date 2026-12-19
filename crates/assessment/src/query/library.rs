@@ -26,6 +26,7 @@ pub mod ailib19;
 pub mod ailib20;
 pub mod decision;
 pub mod projection;
+pub mod topic_state;
 
 use crate::query::{
     q03::{ColumnSchema, QueryBudget, QueryOutcome, ScalarType, SnapshotSchema, SnapshotTables},
