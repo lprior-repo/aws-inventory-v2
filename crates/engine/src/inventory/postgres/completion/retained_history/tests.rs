@@ -6,7 +6,7 @@ use crate::inventory::{
 use inventory_core::inventory::{AccountId, OperationId, Region, ScopeKey, ServiceId};
 use inventory_harness::postgres::{TestDatabase, admin_url};
 
- type TestResult<T = ()> = Result<T, Box<dyn std::error::Error>>;
+type TestResult<T = ()> = Result<T, Box<dyn std::error::Error>>;
 
 fn full_plan(account: &AccountId, digest: [u8; 32]) -> TestResult<SweepPlan> {
     let root = ScopeKey::new(
@@ -46,8 +46,8 @@ fn selected_plan(account: &AccountId, digest: [u8; 32]) -> TestResult<SweepPlan>
 
 async fn store() -> TestResult<(TestDatabase, PgStore)> {
     let database = TestDatabase::create(&admin_url()?).await?;
-    let catalog_path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../../catalog/aws-api.catalog");
+    let catalog_path =
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../catalog/aws-api.catalog");
     let catalog_bytes = std::fs::read(catalog_path)?;
     let catalog = CompleteCatalog::from_bytes(&catalog_bytes)?;
     let registry = SchemaRegistry::from_complete(&catalog)?;
@@ -61,12 +61,12 @@ async fn store() -> TestResult<(TestDatabase, PgStore)> {
 }
 
 async fn sequence(store: &PgStore, sweep: &SweepId) -> TestResult<i64> {
-    Ok(sqlx::query_scalar(
-        "SELECT sequence FROM inventory.retained_sweeps WHERE sweep_id=$1",
+    Ok(
+        sqlx::query_scalar("SELECT sequence FROM inventory.retained_sweeps WHERE sweep_id=$1")
+            .bind(sweep.as_str())
+            .fetch_one(&store.pool)
+            .await?,
     )
-    .bind(sweep.as_str())
-    .fetch_one(&store.pool)
-    .await?)
 }
 
 async fn add_terminal_root(
@@ -104,12 +104,12 @@ async fn add_terminal_root(
 }
 
 async fn terminal_status(store: &PgStore, sweep: &SweepId) -> TestResult<String> {
-    Ok(sqlx::query_scalar(
-        "SELECT status FROM inventory.retained_sweeps WHERE sweep_id=$1",
+    Ok(
+        sqlx::query_scalar("SELECT status FROM inventory.retained_sweeps WHERE sweep_id=$1")
+            .bind(sweep.as_str())
+            .fetch_one(&store.pool)
+            .await?,
     )
-    .bind(sweep.as_str())
-    .fetch_one(&store.pool)
-    .await?)
 }
 
 async fn grants_authority(store: &PgStore, sweep: &SweepId) -> TestResult<bool> {
@@ -136,7 +136,10 @@ async fn concurrent_starts_are_ordered_and_replays_keep_one_sequence() -> TestRe
     store
         .create_sweep_manifest_with_plan(&first, &account, &plan)
         .await?;
-    let mut sequences = [sequence(&store, &first).await?, sequence(&store, &second).await?];
+    let mut sequences = [
+        sequence(&store, &first).await?,
+        sequence(&store, &second).await?,
+    ];
     sequences.sort_unstable();
     assert_eq!(sequences, [1, 2]);
     let roots: Vec<Vec<u8>> = sqlx::query_scalar(
@@ -167,10 +170,12 @@ async fn failed_root_persistence_rolls_back_manifest_and_lineage_sequence() -> T
     let account = AccountId::parse("123456789012")?;
     let first = SweepId::new("history-rollback".to_owned())?;
     let plan = full_plan(&account, *store.registry().digest())?;
-    assert!(store
-        .create_sweep_manifest_with_plan(&first, &account, &plan)
-        .await
-        .is_err());
+    assert!(
+        store
+            .create_sweep_manifest_with_plan(&first, &account, &plan)
+            .await
+            .is_err()
+    );
     let counts: (i64, i64, i64, i64) = sqlx::query_as(
         "SELECT \
          (SELECT count(*) FROM inventory.sweeps WHERE sweep_id=$1), \
@@ -200,7 +205,10 @@ async fn complete_and_selected_sweeps_have_distinct_terminal_authority() -> Test
     store
         .create_sweep_manifest_with_plan(&full_sweep, &account, &full)
         .await?;
-    let root = full.encoded_scopes().first().ok_or("missing planned root")?;
+    let root = full
+        .encoded_scopes()
+        .first()
+        .ok_or("missing planned root")?;
     let mut tx = store.pool.begin().await?;
     add_terminal_root(&mut tx, &full_sweep, root, Some("complete")).await?;
     record_terminal(&mut tx, &full_sweep, 2).await?;
@@ -212,7 +220,10 @@ async fn complete_and_selected_sweeps_have_distinct_terminal_authority() -> Test
     store
         .create_sweep_manifest_with_plan(&selected_sweep, &account, &selected)
         .await?;
-    let selected_root = selected.encoded_scopes().first().ok_or("missing selected root")?;
+    let selected_root = selected
+        .encoded_scopes()
+        .first()
+        .ok_or("missing selected root")?;
     let mut tx = store.pool.begin().await?;
     add_terminal_root(&mut tx, &selected_sweep, selected_root, Some("complete")).await?;
     record_terminal(&mut tx, &selected_sweep, 3).await?;
@@ -229,7 +240,10 @@ async fn complete_and_selected_sweeps_have_distinct_terminal_authority() -> Test
     add_terminal_root(&mut tx, &full_after_selected, root, Some("complete")).await?;
     record_terminal(&mut tx, &full_after_selected, 4).await?;
     tx.commit().await?;
-    assert_eq!(terminal_status(&store, &full_after_selected).await?, "authoritative");
+    assert_eq!(
+        terminal_status(&store, &full_after_selected).await?,
+        "authoritative"
+    );
     assert!(grants_authority(&store, &full_after_selected).await?);
 
     let empty_selection = SweepSelection::from_dimensions(
@@ -261,7 +275,10 @@ async fn missing_or_substituted_root_outcomes_never_become_authoritative() -> Te
     store
         .create_sweep_manifest_with_plan(&missing, &account, &plan)
         .await?;
-    let root = plan.encoded_scopes().first().ok_or("missing planned root")?;
+    let root = plan
+        .encoded_scopes()
+        .first()
+        .ok_or("missing planned root")?;
     let mut tx = store.pool.begin().await?;
     add_terminal_root(&mut tx, &missing, root, None).await?;
     record_terminal(&mut tx, &missing, 4).await?;
@@ -323,13 +340,11 @@ async fn missing_or_substituted_root_outcomes_never_become_authoritative() -> Te
         None,
     )?;
     let alternate = crate::inventory::encode_scope_key(&alternate)?;
-    sqlx::query(
-        "UPDATE inventory.retained_sweep_roots SET root_scope_key=$2 WHERE sweep_id=$1",
-    )
-    .bind(substituted.as_str())
-    .bind(alternate)
-    .execute(&mut *tx)
-    .await?;
+    sqlx::query("UPDATE inventory.retained_sweep_roots SET root_scope_key=$2 WHERE sweep_id=$1")
+        .bind(substituted.as_str())
+        .bind(alternate)
+        .execute(&mut *tx)
+        .await?;
     record_terminal(&mut tx, &substituted, 5).await?;
     tx.commit().await?;
     assert_eq!(terminal_status(&store, &substituted).await?, "failed");
@@ -353,7 +368,10 @@ async fn failed_sweep_is_an_ordered_hole_and_later_success_does_not_rewrite_it()
     store
         .create_sweep_manifest_with_plan(&recovered, &account, &plan)
         .await?;
-    let root = plan.encoded_scopes().first().ok_or("missing planned root")?;
+    let root = plan
+        .encoded_scopes()
+        .first()
+        .ok_or("missing planned root")?;
     let mut tx = store.pool.begin().await?;
     add_terminal_root(&mut tx, &failed, root, Some("failed")).await?;
     record_terminal(&mut tx, &failed, 6).await?;
@@ -388,8 +406,12 @@ async fn an_unfinished_prior_sweep_blocks_miss_authority_but_future_sweeps_do_no
     let plan = full_plan(&account, *store.registry().digest())?;
     let open = SweepId::new("history-open-predecessor".to_owned())?;
     let current = SweepId::new("history-after-open".to_owned())?;
-    store.create_sweep_manifest_with_plan(&open, &account, &plan).await?;
-    store.create_sweep_manifest_with_plan(&current, &account, &plan).await?;
+    store
+        .create_sweep_manifest_with_plan(&open, &account, &plan)
+        .await?;
+    store
+        .create_sweep_manifest_with_plan(&current, &account, &plan)
+        .await?;
     sqlx::query("UPDATE inventory.sweeps SET started_at=1 WHERE sweep_id=$1")
         .bind(open.as_str())
         .execute(&store.pool)
@@ -398,7 +420,10 @@ async fn an_unfinished_prior_sweep_blocks_miss_authority_but_future_sweeps_do_no
         .bind(current.as_str())
         .execute(&store.pool)
         .await?;
-    let root = plan.encoded_scopes().first().ok_or("missing planned root")?;
+    let root = plan
+        .encoded_scopes()
+        .first()
+        .ok_or("missing planned root")?;
     let mut tx = store.pool.begin().await?;
     add_terminal_root(&mut tx, &current, root, Some("complete")).await?;
     record_terminal(&mut tx, &current, 11).await?;
@@ -407,7 +432,9 @@ async fn an_unfinished_prior_sweep_blocks_miss_authority_but_future_sweeps_do_no
     assert_eq!(terminal_status(&store, &current).await?, "authoritative");
     assert!(!grants_authority(&store, &current).await?);
     let future = SweepId::new("history-future-sweep".to_owned())?;
-    store.create_sweep_manifest_with_plan(&future, &account, &plan).await?;
+    store
+        .create_sweep_manifest_with_plan(&future, &account, &plan)
+        .await?;
     assert!(grants_authority(&store, &current).await?);
     store.close().await;
     database.finish().await?;
@@ -422,9 +449,16 @@ async fn missing_retained_predecessor_never_grants_miss_authority() -> TestResul
     let plan = full_plan(&account, *store.registry().digest())?;
     let missing = SweepId::new("history-gap-missing".to_owned())?;
     let current = SweepId::new("history-gap-current".to_owned())?;
-    store.create_sweep_manifest_with_plan(&missing, &account, &plan).await?;
-    store.create_sweep_manifest_with_plan(&current, &account, &plan).await?;
-    let root = plan.encoded_scopes().first().ok_or("missing planned root")?;
+    store
+        .create_sweep_manifest_with_plan(&missing, &account, &plan)
+        .await?;
+    store
+        .create_sweep_manifest_with_plan(&current, &account, &plan)
+        .await?;
+    let root = plan
+        .encoded_scopes()
+        .first()
+        .ok_or("missing planned root")?;
     let mut tx = store.pool.begin().await?;
     add_terminal_root(&mut tx, &missing, root, Some("failed")).await?;
     record_terminal(&mut tx, &missing, 8).await?;
@@ -451,12 +485,17 @@ async fn untrusted_retained_lineage_never_grants_miss_authority() -> TestResult 
     let account = AccountId::parse("123456789012")?;
     let plan = full_plan(&account, *store.registry().digest())?;
     let sweep = SweepId::new("history-untrusted-lineage".to_owned())?;
-    store.create_sweep_manifest_with_plan(&sweep, &account, &plan).await?;
+    store
+        .create_sweep_manifest_with_plan(&sweep, &account, &plan)
+        .await?;
     sqlx::query("UPDATE inventory.retained_sweep_lineages SET history_trusted=FALSE WHERE account=$1 AND partition='aws'")
         .bind(account.as_str())
         .execute(&store.pool)
         .await?;
-    let root = plan.encoded_scopes().first().ok_or("missing planned root")?;
+    let root = plan
+        .encoded_scopes()
+        .first()
+        .ok_or("missing planned root")?;
     let mut tx = store.pool.begin().await?;
     add_terminal_root(&mut tx, &sweep, root, Some("complete")).await?;
     record_terminal(&mut tx, &sweep, 10).await?;

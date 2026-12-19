@@ -50,7 +50,9 @@ pub(in crate::inventory::postgres) async fn validate_legacy_plan_start(
     .fetch_one(&mut **tx)
     .await?;
     if !exists {
-        return Err(StoreError::Invalid("legacy retained plan start does not match"));
+        return Err(StoreError::Invalid(
+            "legacy retained plan start does not match",
+        ));
     }
     Ok(())
 }
@@ -90,12 +92,15 @@ pub(in crate::inventory::postgres) async fn record_plan_start(
 ) -> Result<(), StoreError> {
     validate_plan_binding(account, plan)?;
     if !persisted_plan_matches(tx, sweep, account, plan).await? {
-        return Err(StoreError::Invalid("retained plan start differs from persisted plan"));
+        return Err(StoreError::Invalid(
+            "retained plan start differs from persisted plan",
+        ));
     }
     if let Some(sequence) = existing_sequence(tx, sweep).await? {
         return validate_existing_sequence(tx, sweep, account, plan, sequence).await;
     }
-    let sequence = allocate_sequence(tx, sweep, account, plan.selection().partition().as_str()).await?;
+    let sequence =
+        allocate_sequence(tx, sweep, account, plan.selection().partition().as_str()).await?;
     insert_history_header(tx, sweep, account, plan, sequence).await?;
     insert_expected_roots(tx, sweep, plan.encoded_scopes()).await
 }
@@ -108,7 +113,9 @@ pub(in crate::inventory::postgres) async fn validate_plan_start(
 ) -> Result<(), StoreError> {
     validate_plan_binding(account, plan)?;
     if !persisted_plan_matches(tx, sweep, account, plan).await? {
-        return Err(StoreError::Invalid("retained plan start differs from persisted plan"));
+        return Err(StoreError::Invalid(
+            "retained plan start differs from persisted plan",
+        ));
     }
     let Some(sequence) = existing_sequence(tx, sweep).await? else {
         return Err(StoreError::Invalid("retained plan start is missing"));
@@ -117,9 +124,10 @@ pub(in crate::inventory::postgres) async fn validate_plan_start(
 }
 
 fn validate_plan_binding(account: &AccountId, plan: &SweepPlan) -> Result<(), StoreError> {
-    let bytes = plan.encoded_scopes().iter().try_fold(0_usize, |total, key| {
-        total.checked_add(key.len())
-    });
+    let bytes = plan
+        .encoded_scopes()
+        .iter()
+        .try_fold(0_usize, |total, key| total.checked_add(key.len()));
     if plan.selection().selected_accounts().first() != Some(account)
         || plan.planned_count() > crate::inventory::MAX_SWEEP_PLAN_SCOPES
         || bytes.is_none_or(|total| total > crate::inventory::MAX_SWEEP_PLAN_BYTES)
@@ -217,7 +225,9 @@ async fn validate_existing_sequence(
     .fetch_optional(&mut **tx)
     .await?;
     if !matched.unwrap_or(false) || !roots_match(tx, sweep, plan.encoded_scopes()).await? {
-        return Err(StoreError::Invalid("retained plan replay differs from original"));
+        return Err(StoreError::Invalid(
+            "retained plan replay differs from original",
+        ));
     }
     Ok(())
 }
@@ -286,8 +296,10 @@ async fn insert_history_header(
     .bind(selection.mode().as_str())
     .bind(plan.catalog_digest().as_slice())
     .bind(plan.authority_fingerprint().as_slice())
-    .bind(i64::try_from(plan.planned_count())
-        .map_err(|_| StoreError::Invalid("sweep plan exceeds bounds"))?)
+    .bind(
+        i64::try_from(plan.planned_count())
+            .map_err(|_| StoreError::Invalid("sweep plan exceeds bounds"))?,
+    )
     .bind(plan.selected_accounts())
     .bind(plan.selected_regions())
     .bind(plan.selected_services())
@@ -321,8 +333,8 @@ async fn roots_match(
     sweep: &SweepId,
     roots: &[Vec<u8>],
 ) -> Result<bool, StoreError> {
-    let expected_count = i64::try_from(roots.len())
-        .map_err(|_| StoreError::Invalid("sweep plan exceeds bounds"))?;
+    let expected_count =
+        i64::try_from(roots.len()).map_err(|_| StoreError::Invalid("sweep plan exceeds bounds"))?;
     let keys: Vec<&[u8]> = roots.iter().map(Vec::as_slice).collect();
     Ok(sqlx::query_scalar(
         "SELECT (SELECT count(*) FROM inventory.retained_sweep_roots WHERE sweep_id=$1)=$2 \
@@ -473,9 +485,11 @@ async fn outcome_seal(
         .map_err(|_| StoreError::Invalid("retained sweep outcome count exceeds bounds"))?;
     let mut digest = Sha256::new();
     digest.update(b"aws-inventory/retained-sweep-outcomes/v1\0");
-    digest.update(u64::try_from(rows.len())
-        .map_err(|_| StoreError::Invalid("retained sweep outcome count exceeds bounds"))?
-        .to_be_bytes());
+    digest.update(
+        u64::try_from(rows.len())
+            .map_err(|_| StoreError::Invalid("retained sweep outcome count exceeds bounds"))?
+            .to_be_bytes(),
+    );
     for row in rows {
         let scope: Vec<u8> = row.try_get("scope_key")?;
         hash_sealed_bytes(&mut digest, &scope)?;
