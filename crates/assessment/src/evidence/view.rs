@@ -6,6 +6,8 @@ use inventory_core::inventory::{ResourceKey, ScopeKey, ScopeOutcome};
 use super::fact::{
     Eligibility, Finding, MAX_EVIDENCE_SOURCE_BYTES, ReasonCode, ResourceScope, SnapshotEnvelope,
 };
+use crate::finance::attribution_coverage::AttributionCoverage;
+use crate::report::finance::{FinanceAttributionReport, FinanceAttributionReportError};
 
 mod decision;
 
@@ -102,6 +104,8 @@ pub enum ViewError {
     DuplicateResourceCoverage,
     #[error("assessment view allocation failed")]
     Allocation,
+    #[error("finance attribution report could not be published: {0}")]
+    FinanceAttributionReport(#[from] FinanceAttributionReportError),
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -481,6 +485,7 @@ pub struct ViewBuilder<'a> {
     sections: Vec<SectionView<'a>>,
     history: Vec<SectionView<'a>>,
     rejected_sections: Vec<&'a str>,
+    finance_attribution: Option<FinanceAttributionReport<'a>>,
 }
 
 impl<'a> ViewBuilder<'a> {
@@ -497,6 +502,14 @@ impl<'a> ViewBuilder<'a> {
 
     pub fn add_section(&mut self, input: SectionInput<'a, '_>) -> Result<(), ViewError> {
         self.build_section(input, false, &[], None)
+    }
+
+    pub fn publish_finance_attribution(
+        &mut self,
+        coverage: &AttributionCoverage<'_, '_, 'a>,
+    ) -> Result<(), ViewError> {
+        self.finance_attribution = Some(FinanceAttributionReport::from_coverage(coverage)?);
+        Ok(())
     }
 
     pub fn add_section_with_finding_resources(
@@ -925,6 +938,7 @@ impl<'a> ViewBuilder<'a> {
             sections: self.sections,
             history: self.history,
             rejected_sections: self.rejected_sections,
+            finance_attribution: self.finance_attribution,
         }
     }
 }
@@ -1280,6 +1294,7 @@ pub struct AssessmentView<'a> {
     sections: Vec<SectionView<'a>>,
     history: Vec<SectionView<'a>>,
     rejected_sections: Vec<&'a str>,
+    finance_attribution: Option<FinanceAttributionReport<'a>>,
 }
 
 impl PartialEq for AssessmentView<'_> {
@@ -1297,6 +1312,10 @@ impl<'a> AssessmentView<'a> {
 
     pub fn sections(&self) -> &[SectionView<'a>] {
         &self.sections
+    }
+
+    pub fn finance_attribution(&self) -> Option<&FinanceAttributionReport<'a>> {
+        self.finance_attribution.as_ref()
     }
 
     pub fn historical_sections(&self) -> &[SectionView<'a>] {

@@ -1,4 +1,4 @@
-use super::s06;
+use inventory_assessment::snapshot::s06;
 
 pub(crate) fn complete(resource_count: u32, generation: u64) -> s06::AuthoritySnapshot<'static> {
     let sweeps = [("seen", 1), ("miss1", 2), ("miss2", 3)]

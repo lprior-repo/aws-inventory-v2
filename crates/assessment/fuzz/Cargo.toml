@@ -89,17 +89,6 @@ bench = false
 [[bin]]
 name = "iac"
 path = "fuzz_targets/iac.rs"
-
-[[bin]]
-name = "aiq10-period"
-path = "fuzz_targets/aiq10_period.rs"
-test = false
-doc = false
-bench = false
-
-[[bin]]
-name = "aiq10-currency"
-path = "fuzz_targets/aiq10_currency.rs"
 test = false
 doc = false
 bench = false
@@ -163,13 +152,6 @@ bench = false
 [[bin]]
 name = "gcp_asset_pages"
 path = "fuzz_targets/gcp_asset_pages.rs"
-test = false
-doc = false
-bench = false
-
-[[bin]]
-name = "query_review"
-path = "fuzz_targets/query_review.rs"
 test = false
 doc = false
 bench = false

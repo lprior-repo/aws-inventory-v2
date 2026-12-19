@@ -222,7 +222,7 @@ impl SnapshotTables {
     pub fn provenance(&self) -> &QueryProvenance { &self.provenance }
     pub fn input_rows(&self) -> usize { self.input_rows }
     pub fn input_cells(&self) -> usize { self.input_cells }
-    pub fn identity_token(&self) -> &Arc<u8> { &self.identity }
+    pub(super) fn identity_token(&self) -> &Arc<u8> { &self.identity }
 
     pub(super) fn table(&self, name: &str) -> Option<&SnapshotTable> {
         self.tables.iter().find(|table| table.name.eq_ignore_ascii_case(name))

@@ -24,6 +24,7 @@ pub mod finance {
     pub mod attribution_coverage;
     pub mod bedrock_spend;
     pub mod bill;
+    pub mod cur_attribution;
     pub mod charge_category;
     pub mod commitment_charge;
     pub mod commitment_utilization;
@@ -129,7 +130,6 @@ pub mod query {
     pub mod q05;
     pub mod q08;
     pub mod q09;
-    pub mod q11;
 }
 pub mod release {
     pub mod z01;
@@ -140,6 +140,8 @@ pub mod report {
     pub mod compose;
     pub mod csv;
     pub mod evidence;
+    pub mod finance;
+    mod finance_json;
     pub mod delivery {
         pub mod bounds;
         pub mod path;

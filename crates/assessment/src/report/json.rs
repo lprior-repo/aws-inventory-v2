@@ -23,6 +23,7 @@ use crate::evidence::view::{
     ScopeDenominator, ScopeExplanation, ScopeOutcomeEvidence, SectionStatus, SectionView,
     SourceLink, finding_context_matches_resource_account,
 };
+use crate::report::finance::FinanceAttributionReport;
 
 mod decision;
 #[cfg(any(test, inventory_verus))]
@@ -130,6 +131,7 @@ pub struct AssessmentJson {
     is_green: bool,
     sections: Vec<Value>,
     historical_sections: Vec<Value>,
+    finance_attribution: Option<Value>,
     extensions: Map<String, Value>,
     raw_extensions: HashMap<String, Arc<RawValue>>,
     raw_numbers: RawJsonNumbers,
@@ -182,6 +184,7 @@ impl PartialEq for AssessmentJson {
             && self.is_green == other.is_green
             && self.sections == other.sections
             && self.historical_sections == other.historical_sections
+            && self.finance_attribution == other.finance_attribution
             && self.extensions == other.extensions
             && self.raw_numbers == other.raw_numbers
             && self.raw_extensions.len() == other.raw_extensions.len()
@@ -213,6 +216,10 @@ impl AssessmentJson {
 
     pub fn historical_sections(&self) -> &[Value] {
         &self.historical_sections
+    }
+
+    pub fn finance_attribution(&self) -> Option<&Value> {
+        self.finance_attribution.as_ref()
     }
 
     pub fn extensions(&self) -> &Map<String, Value> {
@@ -259,6 +266,9 @@ impl AssessmentJson {
             "historical_sections".to_owned(),
             Value::Array(self.historical_sections),
         );
+        if let Some(finance_attribution) = self.finance_attribution {
+            root.insert("finance_attribution".to_owned(), finance_attribution);
+        }
         let mut value = Value::Object(root);
         canonicalize_unknown_denominators_in_document(&mut value);
         canonicalize_json_keys(&mut value);
@@ -271,7 +281,9 @@ impl AssessmentJson {
 }
 
 pub fn encode(view: &AssessmentView<'_>) -> Result<String, JsonError> {
-    preflight_json_size(view)?;
+    let finance_report = view.finance_attribution();
+    let finance_attribution = finance_report.map(crate::report::finance_json::encode);
+    preflight_json_size(view, finance_report)?;
     let sections = view.sections().iter().map(section_json).collect();
     let historical_sections = view
         .historical_sections()
@@ -288,6 +300,7 @@ pub fn encode(view: &AssessmentView<'_>) -> Result<String, JsonError> {
         is_green: view.is_green(),
         sections,
         historical_sections,
+        finance_attribution,
         extensions,
         raw_extensions: HashMap::new(),
         raw_numbers: RawJsonNumbers::new(),
@@ -454,7 +467,10 @@ fn checked_schema_version(version: u64) -> Result<(), JsonError> {
     }
 }
 
-fn preflight_json_size(view: &AssessmentView<'_>) -> Result<(), JsonError> {
+fn preflight_json_size(
+    view: &AssessmentView<'_>,
+    finance_report: Option<&FinanceAttributionReport<'_>>,
+) -> Result<(), JsonError> {
     let mut extensions = Map::new();
     if view.has_rejected_sections() {
         extensions.insert("has_rejected_sections".to_owned(), Value::Bool(true));
@@ -464,6 +480,7 @@ fn preflight_json_size(view: &AssessmentView<'_>) -> Result<(), JsonError> {
         is_green: view.is_green(),
         sections: Vec::new(),
         historical_sections: Vec::new(),
+        finance_attribution: None,
         extensions,
         raw_extensions: HashMap::new(),
         raw_numbers: RawJsonNumbers::new(),
@@ -480,7 +497,17 @@ fn preflight_json_size(view: &AssessmentView<'_>) -> Result<(), JsonError> {
     let remaining = remaining
         .checked_sub(sections_size)
         .ok_or(JsonError::InvalidField("json_bytes"))?;
-    section_array_payload_size(view.historical_sections(), remaining)?;
+    let history_size = section_array_payload_size(view.historical_sections(), remaining)?;
+    let remaining = remaining
+        .checked_sub(history_size)
+        .ok_or(JsonError::InvalidField("json_bytes"))?;
+    let finance_size = match finance_report {
+        Some(report) => crate::report::finance_json::encoded_size(report, remaining)?,
+        None => 0,
+    };
+    remaining
+        .checked_sub(finance_size)
+        .ok_or(JsonError::InvalidField("json_bytes"))?;
     Ok(())
 }
 
@@ -844,6 +871,10 @@ fn decode_internal(
         Some(Value::Array(sections)) => sections,
         _ => return Err(JsonError::InvalidField("historical_sections")),
     };
+    let finance_attribution = root.remove("finance_attribution");
+    if let Some(report) = &finance_attribution {
+        crate::report::finance_json::validate(report)?;
+    }
     if let CoverageState::Unknown(value) = &coverage_state {
         root.insert("coverage_state".to_owned(), Value::String(value.clone()));
     }
@@ -875,6 +906,7 @@ fn decode_internal(
             is_green,
             sections,
             historical_sections,
+            finance_attribution,
             extensions,
             raw_extensions,
             raw_numbers,
@@ -1276,6 +1308,7 @@ fn is_known_root_field(key: &str) -> bool {
             | "sections"
             | "historical_sections"
             | "has_rejected_sections"
+            | "finance_attribution"
     )
 }
 

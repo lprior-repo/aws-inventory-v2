@@ -1,410 +1,435 @@
 ---- MODULE AssessmentAib07 ----
-EXTENDS Integers, Sequences, FiniteSets
+EXTENDS Integers, Sequences
 
-CONSTANT Scenario
-Scenarios == {"happy", "failure", "edge", "zero-happy", "zero-failure"}
-ASSUME Scenario \in Scenarios
+CONSTANT Mode
+ASSUME Mode \in {"all", "happy", "failure", "edge", "partial", "recovery", "unknown", "limit", "unobserved", "failed-empty"}
 
-AssessmentID == "aws-inventory-v2-aib07"
-CurInputID == "aws-inventory-v2-aib05"
-ArtifactInputID == "aws-inventory-v2-aifact"
-FinancePlanInputID == "aws-inventory-v2-aiplanfinance"
-ConsumerID == "aws-inventory-v2-aitsavings"
-AmountScale == 10000000000
+UnknownMoney == [status |-> "unknown", currency |-> "USD", scaled_units |-> 0]
+KnownMoney(units) == [status |-> "known", currency |-> "USD", scaled_units |-> units]
 
-LineIDs == {"matched-1", "matched-2", "unresolved-2", "unknown-1"}
-LineData ==
-    ["matched-1" |->
-        [row_number |-> 51,
-         line_item_type |-> "Usage",
-         attribution_evidence |-> "matched",
-         amount_scaled |-> 7 * AmountScale,
-         currency |-> "USD"],
-     "matched-2" |->
-        [row_number |-> 52,
-         line_item_type |-> "Usage",
-         attribution_evidence |-> "matched",
-         amount_scaled |-> 3 * AmountScale,
-         currency |-> "USD"],
-     "unresolved-2" |->
-        [row_number |-> 53,
-         line_item_type |-> "Usage",
-         attribution_evidence |-> "unresolved",
-         amount_scaled |-> 3 * AmountScale,
-         currency |-> "USD"],
-     "unknown-1" |->
-        [row_number |-> 54,
-         line_item_type |-> "Usage",
-         attribution_evidence |-> "unknown",
-         amount_scaled |-> 2 * AmountScale,
-         currency |-> "USD"],
-     "matched-zero" |->
-        [row_number |-> 55,
-         line_item_type |-> "Usage",
-         attribution_evidence |-> "matched",
-         amount_scaled |-> 0,
-         currency |-> "USD"],
-     "unresolved-zero" |->
-        [row_number |-> 56,
-         line_item_type |-> "Usage",
-         attribution_evidence |-> "unresolved",
-         amount_scaled |-> 0,
-         currency |-> "USD"]]
+Line(units, matched) ==
+    [amount |-> KnownMoney(units), matched |-> matched]
+HappyLines == <<Line(100, TRUE), Line(-20, TRUE)>>
+AdverseLines == <<Line(100, TRUE), Line(-20, FALSE)>>
+AllUnmatchedLines == <<Line(100, FALSE), Line(-20, FALSE)>>
+SevenLines == <<Line(100, TRUE), Line(-20, FALSE),
+                 Line(100, TRUE), Line(-20, FALSE),
+                 Line(100, TRUE), Line(-20, FALSE),
+                 Line(100, TRUE)>>
+EightLines == <<Line(100, TRUE), Line(-20, FALSE),
+                 Line(100, TRUE), Line(-20, FALSE),
+                 Line(100, TRUE), Line(-20, FALSE),
+                 Line(100, TRUE), Line(-20, FALSE)>>
 
-MatchedBatch == <<"matched-1", "matched-2">>
-PartialBatch == <<"matched-1", "unresolved-2", "unknown-1">>
-NoObservedLines == <<>>
-ZeroMatchedBatch == <<"matched-zero">>
-ZeroPartialBatch == <<"matched-1", "unresolved-zero">>
-HappyCalls == <<MatchedBatch, MatchedBatch>>
-FailureCalls == <<MatchedBatch, PartialBatch>>
-EdgeCalls == <<NoObservedLines>>
-ZeroHappyCalls == <<ZeroMatchedBatch, ZeroMatchedBatch>>
-ZeroFailureCalls == <<MatchedBatch, ZeroPartialBatch>>
-Calls == CASE Scenario = "happy" -> HappyCalls
-           [] Scenario = "failure" -> FailureCalls
-           [] Scenario = "zero-happy" -> ZeroHappyCalls
-           [] Scenario = "zero-failure" -> ZeroFailureCalls
-           [] OTHER -> EdgeCalls
-CallLimit == Len(Calls)
+ObservedEmptyEvent(name) ==
+    [name |-> name, lines |-> <<>>, kind |-> "observed_empty", graph |-> "none"]
+ReconciledEvent(name, lines, graph) ==
+    [name |-> name, lines |-> lines, kind |-> "reconciled", graph |-> graph]
+Events == <<ReconciledEvent("success", HappyLines, "complete"),
+            ReconciledEvent("repeat", HappyLines, "complete"),
+            ReconciledEvent("unresolved", AdverseLines, "complete"),
+            ObservedEmptyEvent("empty"),
+            ReconciledEvent("partial-graph-unmatched", AllUnmatchedLines, "partial"),
+            ReconciledEvent("partial-graph-repeat", AllUnmatchedLines, "partial"),
+            ReconciledEvent("partial-graph-repeated", AllUnmatchedLines, "partial"),
+            ReconciledEvent("recovery", HappyLines, "complete"),
+            ReconciledEvent("seven-line-adjacent", SevenLines, "complete"),
+            ReconciledEvent("eight-line-boundary", EightLines, "complete")>>
 
-SourceIDs ==
-    [assessment |-> AssessmentID,
-     cur |-> CurInputID,
-     artifact |-> ArtifactInputID,
-     finance_plan |-> FinancePlanInputID,
-     consumer |-> ConsumerID]
+ExpectedEvent(index) ==
+    IF Mode \in {"unobserved", "failed-empty"} /\ index = 4
+    THEN Events[8]
+    ELSE Events[index]
 
-RECURSIVE SumFor(_, _, _)
-SumFor(lines, evidence, index) ==
-    IF index > Len(lines)
-    THEN 0
-    ELSE (IF LineData[lines[index]].attribution_evidence = evidence
-          THEN LineData[lines[index]].amount_scaled ELSE 0)
-         + SumFor(lines, evidence, index + 1)
 
-CountFor(lines, evidence) ==
-    Cardinality({i \in 1..Len(lines) :
-        LineData[lines[i]].attribution_evidence = evidence})
+ModeEnd ==
+    CASE Mode = "happy" -> 2
+      [] Mode = "failure" -> 3
+      [] Mode = "edge" -> 4
+      [] Mode = "partial" -> 5
+      [] Mode = "unknown" -> 7
+      [] Mode = "recovery" -> 8
+      [] Mode \in {"unobserved", "failed-empty"} -> 4
+      [] Mode = "limit" -> 10
+      [] OTHER -> 10
 
-FinancialContext ==
-    [cur_reconciled_amount |-> 10 * AmountScale,
-     unallocated_amount |-> 2 * AmountScale,
-     commitment_amount |-> 10 * AmountScale,
-     net_realized_savings |-> 3 * AmountScale,
-     unit_cost |-> 4 * AmountScale,
-     ai_cost |-> 5 * AmountScale]
+RECURSIVE SumAmounts(_)
+SumAmounts(lines) ==
+    IF Len(lines) = 0 THEN 0
+    ELSE Head(lines).amount.scaled_units + SumAmounts(Tail(lines))
 
-NoResult ==
-    [status |-> "none",
-     coverage |-> "none",
-     observed_lines |-> "none",
-     attributed_lines |-> "none",
-     unresolved_lines |-> "none",
-     attributed_total_scaled |-> "none",
-     unresolved_total_scaled |-> "none",
-     observed_total_scaled |-> "none",
-     currency |-> "none",
-     coverage_evidence |-> "none",
-     financial_context |-> "none",
-     sources |-> "none"]
+RECURSIVE SumMatched(_)
+SumMatched(lines) ==
+    IF Len(lines) = 0 THEN 0
+    ELSE (IF Head(lines).matched THEN Head(lines).amount.scaled_units ELSE 0)
+         + SumMatched(Tail(lines))
 
-UnknownResult ==
-    [status |-> "unknown",
-     coverage |-> "unknown",
-     observed_lines |-> 0,
-     attributed_lines |-> 0,
-     unresolved_lines |-> 0,
-     unknown_lines |-> 0,
-     attributed_total_scaled |-> "unknown",
-     unresolved_total_scaled |-> "unknown",
-     unknown_total_scaled |-> "unknown",
-     observed_total_scaled |-> "unknown",
-     currency |-> "USD",
-     coverage_evidence |->
-        [observed_lines |-> 0,
-         attributed_lines |-> 0,
-         unresolved_lines |-> 0,
-         unknown_lines |-> 0],
-     financial_context |-> FinancialContext,
-     sources |-> SourceIDs]
+RECURSIVE SumUnresolved(_)
+SumUnresolved(lines) ==
+    IF Len(lines) = 0 THEN 0
+    ELSE (IF Head(lines).matched THEN 0 ELSE Head(lines).amount.scaled_units)
+         + SumUnresolved(Tail(lines))
 
-Assess(lines) ==
-    IF Len(lines) = 0
-    THEN UnknownResult
-    ELSE LET attributedCount == CountFor(lines, "matched")
-             unresolvedCount == CountFor(lines, "unresolved")
-             unknownCount == CountFor(lines, "unknown")
-             attributedTotal == SumFor(lines, "matched", 1)
-             unresolvedTotal == SumFor(lines, "unresolved", 1)
-             unknownTotal == SumFor(lines, "unknown", 1)
-             observedTotal == attributedTotal + unresolvedTotal + unknownTotal
-             coverage == IF unresolvedCount > 0 THEN "partial"
-                        ELSE IF unknownCount > 0 THEN "unknown" ELSE "complete"
-         IN [status |-> IF coverage = "complete" THEN "complete" ELSE "unverified",
-             coverage |-> coverage,
-             observed_lines |-> Len(lines),
-             attributed_lines |-> attributedCount,
-             unresolved_lines |-> unresolvedCount,
-             unknown_lines |-> unknownCount,
-             attributed_total_scaled |-> attributedTotal,
-             unresolved_total_scaled |-> unresolvedTotal,
-             unknown_total_scaled |-> unknownTotal,
-             observed_total_scaled |-> observedTotal,
-             currency |-> "USD",
-             coverage_evidence |->
-                [observed_lines |-> Len(lines),
-                 attributed_lines |-> attributedCount,
-                 unresolved_lines |-> unresolvedCount,
-                 unknown_lines |-> unknownCount],
-             financial_context |-> FinancialContext,
-             sources |-> SourceIDs]
+RECURSIVE CountMatched(_)
+CountMatched(lines) ==
+    IF Len(lines) = 0 THEN 0
+    ELSE (IF Head(lines).matched THEN 1 ELSE 0) + CountMatched(Tail(lines))
 
-ResultDomain ==
-    {NoResult, UnknownResult, Assess(MatchedBatch), Assess(PartialBatch),
-     Assess(ZeroMatchedBatch), Assess(ZeroPartialBatch)}
+Coverage(event) ==
+    LET lines == event.lines
+        count == Len(lines)
+        matchedCount == CountMatched(lines)
+        unresolvedCount == count - matchedCount
+        state == IF count = 0 THEN "unknown"
+                 ELSE IF unresolvedCount > 0 THEN "partial" ELSE "complete"
+        total == IF count = 0 THEN UnknownMoney
+                 ELSE KnownMoney(SumAmounts(lines))
+        matched == IF count = 0 THEN UnknownMoney
+                   ELSE KnownMoney(SumMatched(lines))
+        unresolved == IF count = 0 THEN UnknownMoney
+                      ELSE KnownMoney(SumUnresolved(lines))
+    IN [scenario |-> event.name,
+        state |-> state,
+        source_kind |-> event.kind,
+        source_status |-> IF event.kind = "reconciled"
+                           THEN "provisional_unverified" ELSE "none",
+        source_qualification |-> IF event.kind = "reconciled"
+                                  THEN "validated_cur_rows_without_authenticated_source" ELSE "none",
+        graph_coverage |-> event.graph,
+        complete_attribution |-> IF count = 0 THEN "none"
+                                ELSE IF unresolvedCount = 0 THEN "true" ELSE "false",
+        source_total |-> total,
+        matched_total |-> matched,
+        unresolved_total |-> unresolved,
+        line_count |-> count,
+        matched_count |-> matchedCount,
+        unresolved_count |-> unresolvedCount,
+        key_count |-> IF count = 0 THEN 0 ELSE 1,
+        key_observed |-> total,
+        key_matched |-> matched,
+        key_unresolved |-> unresolved]
 
-VARIABLES phase, call, public_result, published_result, result_history, publication_history
-vars == <<phase, call, public_result, published_result, result_history, publication_history>>
+NoCurrent == [scenario |-> "none", state |-> "unknown",
+              source_kind |-> "unobserved", source_status |-> "none",
+              source_qualification |-> "none", graph_coverage |-> "none",
+              complete_attribution |-> "none", source_total |-> UnknownMoney,
+              matched_total |-> UnknownMoney, unresolved_total |-> UnknownMoney,
+              line_count |-> 0, matched_count |-> 0, unresolved_count |-> 0,
+              key_count |-> 0, key_observed |-> UnknownMoney,
+              key_matched |-> UnknownMoney, key_unresolved |-> UnknownMoney]
 
-Init ==
-    /\ phase = "ready"
-    /\ call = 1
-    /\ public_result = NoResult
-    /\ published_result = NoResult
-    /\ result_history = <<>>
-    /\ publication_history = <<>>
+VARIABLES calls, current, history, rejected
+vars == <<calls, current, history, rejected>>
+
+Init == /\ calls = 0
+        /\ current = NoCurrent
+        /\ history = <<>>
+        /\ rejected = FALSE
 
 Evaluate ==
-    /\ phase = "ready"
-    /\ call \in 1..CallLimit
-    /\ LET result == Assess(Calls[call])
-           publication == IF result.status = "complete" THEN result ELSE NoResult
-       IN /\ public_result' = result
-          /\ published_result' = publication
-          /\ result_history' = Append(result_history, result)
-          /\ publication_history' = Append(publication_history, publication)
-    /\ IF call < CallLimit
-       THEN /\ phase' = "ready"
-            /\ call' = call + 1
-       ELSE /\ phase' = "done"
-            /\ call' = call
+    /\ calls < ModeEnd
+    /\ (Mode \notin {"unobserved", "failed-empty"} \/ calls < 3)
+    /\ current' = Coverage(Events[calls + 1])
+    /\ history' = Append(history, current')
+    /\ calls' = calls + 1
+    /\ rejected' = rejected
 
-Terminal ==
-    /\ phase = "done"
-    /\ UNCHANGED vars
+RejectUnavailableGraph ==
+    /\ Mode \in {"unobserved", "failed-empty"}
+    /\ calls = 3
+    /\ ~rejected
+    /\ rejected' = TRUE
+    /\ UNCHANGED <<calls, current, history>>
 
-Next == Evaluate \/ Terminal
+RecoverAfterGraphFailure ==
+    /\ Mode \in {"unobserved", "failed-empty"}
+    /\ calls = 3
+    /\ rejected
+    /\ current' = Coverage(Events[8])
+    /\ history' = Append(history, current')
+    /\ calls' = 4
+    /\ rejected' = TRUE
+
+Done == /\ calls = ModeEnd
+        /\ UNCHANGED vars
+
+Next == Evaluate \/ RejectUnavailableGraph \/ RecoverAfterGraphFailure \/ Done
 Spec == Init /\ [][Next]_vars
 
+OutputTypes(result) ==
+    /\ result.state \in {"complete", "partial", "unknown"}
+    /\ result.source_kind \in {"reconciled", "observed_empty", "unobserved"}
+    /\ result.source_status \in {"provisional_unverified", "none"}
+    /\ result.source_qualification \in {"validated_cur_rows_without_authenticated_source", "none"}
+    /\ result.graph_coverage \in {"complete", "partial", "none"}
+    /\ result.complete_attribution \in {"true", "false", "none"}
+    /\ result.line_count \in 0..8
+    /\ result.matched_count \in 0..8
+    /\ result.unresolved_count \in 0..8
+    /\ result.matched_count + result.unresolved_count = result.line_count
+    /\ result.key_count \in 0..1
+    /\ IF result.line_count = 0
+       THEN /\ result.state = "unknown"
+            /\ result.source_total = UnknownMoney
+            /\ result.matched_total = UnknownMoney
+            /\ result.unresolved_total = UnknownMoney
+            /\ result.complete_attribution = "none"
+            /\ result.key_count = 0
+            /\ result.key_observed = UnknownMoney
+            /\ result.key_matched = UnknownMoney
+            /\ result.key_unresolved = UnknownMoney
+        ELSE /\ result.source_total.status = "known"
+            /\ result.matched_total.status = "known"
+            /\ result.unresolved_total.status = "known"
+            /\ result.source_total.currency = "USD"
+            /\ result.matched_total.currency = "USD"
+            /\ result.unresolved_total.currency = "USD"
+            /\ result.source_total.scaled_units \in -800..800
+            /\ result.matched_total.scaled_units \in -800..800
+            /\ result.unresolved_total.scaled_units \in -800..800
+            /\ result.key_observed = result.source_total
+            /\ result.key_matched = result.matched_total
+            /\ result.key_unresolved = result.unresolved_total
+            /\ result.key_count = 1
+            /\ result.complete_attribution = (IF result.unresolved_count = 0 THEN "true" ELSE "false")
+            /\ result.state = (IF result.unresolved_count = 0 THEN "complete" ELSE "partial")
+    /\ IF result.source_kind = "reconciled"
+       THEN /\ result.source_status = "provisional_unverified"
+            /\ result.source_qualification = "validated_cur_rows_without_authenticated_source"
+            /\ result.graph_coverage \in {"complete", "partial"}
+       ELSE /\ result.source_status = "none"
+            /\ result.source_qualification = "none"
+            /\ result.graph_coverage = "none"
+
 TypeOK ==
-    /\ phase \in {"ready", "done"}
-    /\ call \in 1..CallLimit
-    /\ public_result \in ResultDomain
-    /\ published_result \in ResultDomain
-    /\ result_history \in Seq(ResultDomain)
-    /\ publication_history \in Seq(ResultDomain)
-    /\ Len(result_history) = Len(publication_history)
-    /\ Len(result_history) \in 0..CallLimit
-    /\ Calls \in Seq(Seq(LineIDs))
-    /\ Len(Calls) = CallLimit
-    /\ \A i \in 1..CallLimit :
-         /\ Len(Calls[i]) \in 0..3
-         /\ \A j \in 1..Len(Calls[i]) :
-              /\ Calls[i][j] \in LineIDs
-              /\ LineData[Calls[i][j]].attribution_evidence \in {"matched", "unresolved", "unknown"}
-              /\ LineData[Calls[i][j]].amount_scaled \in 0..(10 * AmountScale)
-              /\ LineData[Calls[i][j]].currency = "USD"
-         /\ \A j, k \in 1..Len(Calls[i]) :
-              j # k => Calls[i][j] # Calls[i][k]
-    /\ (phase = "ready" => Len(result_history) = call - 1)
-    /\ (phase = "done" => Len(result_history) = call)
+    /\ calls \in 0..ModeEnd
+    /\ Len(history) = calls
+    /\ rejected \in BOOLEAN
+    /\ OutputTypes(current)
+    /\ \A i \in 1..Len(history): OutputTypes(history[i])
 
-SourcesPreserved ==
-    /\ SourceIDs.assessment = "aws-inventory-v2-aib07"
-    /\ SourceIDs.cur = "aws-inventory-v2-aib05"
-    /\ SourceIDs.artifact = "aws-inventory-v2-aifact"
-    /\ SourceIDs.finance_plan = "aws-inventory-v2-aiplanfinance"
-    /\ SourceIDs.consumer = "aws-inventory-v2-aitsavings"
-    /\ \A i \in 1..Len(result_history) : result_history[i].sources = SourceIDs
-    /\ \A i \in 1..Len(result_history) :
-         result_history[i].financial_context = FinancialContext
+IndependentConservation ==
+    /\ \A i \in 1..Len(history):
+        LET input == ExpectedEvent(i)
+            result == history[i]
+            observed == Len(input.lines)
+        IN IF observed = 0
+           THEN /\ result.source_total = UnknownMoney
+                /\ result.matched_total = UnknownMoney
+                /\ result.unresolved_total = UnknownMoney
+           ELSE /\ result.source_total.status = "known"
+                /\ result.matched_total.status = "known"
+                /\ result.unresolved_total.status = "known"
+                /\ result.key_observed.status = "known"
+                /\ result.key_matched.status = "known"
+                /\ result.key_unresolved.status = "known"
+                /\ result.source_total.scaled_units = SumAmounts(input.lines)
+                /\ result.matched_total.scaled_units = SumMatched(input.lines)
+                /\ result.unresolved_total.scaled_units = SumUnresolved(input.lines)
+                /\ result.source_total.scaled_units
+                     = result.matched_total.scaled_units + result.unresolved_total.scaled_units
+                /\ result.key_observed.scaled_units = SumAmounts(input.lines)
+                /\ result.key_matched.scaled_units = SumMatched(input.lines)
+                /\ result.key_unresolved.scaled_units = SumUnresolved(input.lines)
+                /\ result.key_observed.scaled_units
+                     = result.key_matched.scaled_units + result.key_unresolved.scaled_units
 
-HistoryMatchesCalls ==
-    /\ \A i \in 1..Len(result_history) : result_history[i] = Assess(Calls[i])
-    /\ \A i \in 1..Len(publication_history) :
-         publication_history[i] =
-             IF Assess(Calls[i]).status = "complete" THEN Assess(Calls[i]) ELSE NoResult
-    /\ (Len(result_history) = 0 => public_result = NoResult)
-    /\ (Len(result_history) > 0 => public_result = result_history[Len(result_history)])
-    /\ (Len(publication_history) = 0 => published_result = NoResult)
-    /\ (Len(publication_history) > 0 =>
-         published_result = publication_history[Len(publication_history)])
+GraphFailuresRejectWithoutReplacingCurrent ==
+    IF rejected /\ Mode \in {"unobserved", "failed-empty"}
+    THEN IF calls = 3
+         THEN /\ Len(history) = 3
+              /\ current = history[3]
+         ELSE /\ calls = 4
+              /\ Len(history) = 4
+              /\ history[4].scenario = "recovery"
+              /\ current = history[4]
+    ELSE TRUE
 
-AccountingIsExact ==
-    \A i \in 1..Len(result_history) :
-        LET result == result_history[i]
-            lines == Calls[i]
-        IN IF Len(lines) = 0
-           THEN /\ result.status = "unknown"
-                /\ result.coverage = "unknown"
-                /\ result.attributed_total_scaled = "unknown"
-                /\ result.unresolved_total_scaled = "unknown"
-                /\ result.unknown_total_scaled = "unknown"
-                /\ result.observed_total_scaled = "unknown"
-           ELSE /\ result.observed_lines = Len(lines)
-                /\ result.attributed_lines = CountFor(lines, "matched")
-                /\ result.unresolved_lines = CountFor(lines, "unresolved")
-                /\ result.unknown_lines = CountFor(lines, "unknown")
-                /\ result.attributed_total_scaled = SumFor(lines, "matched", 1)
-                /\ result.unresolved_total_scaled = SumFor(lines, "unresolved", 1)
-                /\ result.unknown_total_scaled = SumFor(lines, "unknown", 1)
-                /\ result.observed_total_scaled =
-                     result.attributed_total_scaled + result.unresolved_total_scaled
-                     + result.unknown_total_scaled
-                /\ result.coverage_evidence.observed_lines = result.observed_lines
-                /\ result.coverage_evidence.attributed_lines = result.attributed_lines
-                /\ result.coverage_evidence.unresolved_lines = result.unresolved_lines
-                /\ result.coverage_evidence.unknown_lines = result.unknown_lines
+CompleteMatchesAttribution ==
+    /\ \A i \in 1..Len(history):
+        LET result == history[i]
+        IN result.state = "complete"
+             <=> (result.line_count > 0 /\ result.unresolved_count = 0)
+    /\ current.state = "complete"
+         <=> (current.line_count > 0 /\ current.unresolved_count = 0)
 
-CoverageMatchesEvidence ==
-    \A i \in 1..Len(result_history) :
-        LET result == result_history[i]
-        IN IF result.status = "unknown"
-           THEN /\ result.coverage = "unknown"
-                /\ result.observed_lines = 0
-           ELSE IF result.unresolved_lines > 0
-                THEN /\ result.coverage = "partial"
-                     /\ result.status = "unverified"
-                     /\ result.status # "complete"
-                ELSE IF result.unknown_lines > 0
-                     THEN /\ result.coverage = "unknown"
-                          /\ result.status = "unverified"
-                          /\ result.status # "complete"
-                     ELSE /\ result.coverage = "complete"
-                          /\ result.status = "complete"
+EmptyDenominatorUnknown ==
+    /\ \A i \in 1..Len(history):
+        history[i].line_count # 0 \/ history[i].state = "unknown"
+    /\ current.line_count # 0 \/ current.state = "unknown"
 
-CompleteTotalsReconcile ==
-    \A i \in 1..Len(result_history) :
-        (result_history[i].coverage = "complete" =>
-            /\ result_history[i].unresolved_lines = 0
-            /\ result_history[i].unknown_lines = 0
-            /\ result_history[i].unresolved_total_scaled = 0
-            /\ result_history[i].unknown_total_scaled = 0
-            /\ result_history[i].attributed_lines = result_history[i].observed_lines
-            /\ result_history[i].attributed_total_scaled = result_history[i].observed_total_scaled)
+ExactHistory ==
+    /\ \A i \in 1..Len(history): history[i] = Coverage(ExpectedEvent(i))
+    /\ IF calls = 0 THEN current = NoCurrent ELSE current = history[calls]
 
-NoPartialPublication ==
-    /\ \A i \in 1..Len(result_history) :
-         (result_history[i].status # "complete" => publication_history[i] = NoResult)
-    /\ (public_result.status # "complete" => published_result = NoResult)
+RejectedGraphDoesNotPublish ==
+    IF rejected /\ Mode \in {"unobserved", "failed-empty"}
+    THEN IF calls = 3
+         THEN /\ Len(history) = 3
+              /\ current = history[3]
+         ELSE /\ calls = 4
+              /\ Len(history) = 4
+              /\ history[4].scenario = "recovery"
+              /\ current = history[4]
+    ELSE TRUE
 
-HappyWitness ==
-    /\ Scenario = "happy"
-    /\ phase = "done"
-    /\ call = CallLimit
-    /\ Len(result_history) = 2
-    /\ result_history[1] = Assess(MatchedBatch)
-    /\ result_history[2] = Assess(MatchedBatch)
-    /\ result_history[1] = result_history[2]
-    /\ result_history[2].coverage = "complete"
-    /\ result_history[2].status = "complete"
-    /\ result_history[2].observed_lines = 2
-    /\ result_history[2].attributed_lines = 2
-    /\ result_history[2].unresolved_lines = 0
-    /\ result_history[2].attributed_total_scaled = 10 * AmountScale
-    /\ result_history[2].unresolved_total_scaled = 0
-    /\ result_history[2].observed_total_scaled = 10 * AmountScale
-    /\ publication_history[1] = result_history[1]
-    /\ publication_history[2] = result_history[2]
-    /\ published_result = result_history[2]
+SameCoverageResult(left, right) ==
+    /\ left.state = right.state
+    /\ left.source_kind = right.source_kind
+    /\ left.source_status = right.source_status
+    /\ left.source_qualification = right.source_qualification
+    /\ left.graph_coverage = right.graph_coverage
+    /\ left.complete_attribution = right.complete_attribution
+    /\ left.source_total = right.source_total
+    /\ left.matched_total = right.matched_total
+    /\ left.unresolved_total = right.unresolved_total
+    /\ left.line_count = right.line_count
+    /\ left.matched_count = right.matched_count
+    /\ left.unresolved_count = right.unresolved_count
+    /\ left.key_count = right.key_count
+    /\ left.key_observed = right.key_observed
+    /\ left.key_matched = right.key_matched
+    /\ left.key_unresolved = right.key_unresolved
 
-ZeroHappyWitness ==
-    /\ Scenario = "zero-happy"
-    /\ phase = "done"
-    /\ call = CallLimit
-    /\ Len(result_history) = 2
-    /\ result_history[1] = Assess(ZeroMatchedBatch)
-    /\ result_history[2] = Assess(ZeroMatchedBatch)
-    /\ result_history[1] = result_history[2]
-    /\ result_history[2].coverage = "complete"
-    /\ result_history[2].status = "complete"
-    /\ result_history[2].observed_lines = 1
-    /\ result_history[2].attributed_lines = 1
-    /\ result_history[2].unresolved_lines = 0
-    /\ result_history[2].attributed_total_scaled = 0
-    /\ result_history[2].unresolved_total_scaled = 0
-    /\ result_history[2].observed_total_scaled = 0
-    /\ publication_history[1] = result_history[1]
-    /\ publication_history[2] = result_history[2]
-    /\ published_result = result_history[2]
+SuccessWitness ==
+    /\ Mode = "happy" /\ calls = 2
+    /\ history[1].source_total = KnownMoney(80)
+    /\ history[1].matched_total = KnownMoney(80)
+    /\ history[1].unresolved_total = KnownMoney(0)
+    /\ history[1].line_count = 2 /\ history[1].matched_count = 2
+    /\ history[1].complete_attribution = "true"
+    /\ history[1].state = "complete"
+    /\ history[2].scenario = "repeat"
+    /\ SameCoverageResult(history[2], history[1])
+    /\ current = history[2]
 
-FailureWitness ==
-    /\ Scenario = "failure"
-    /\ phase = "done"
-    /\ call = CallLimit
-    /\ Len(result_history) = 2
-    /\ result_history[1] = Assess(MatchedBatch)
-    /\ result_history[1].status = "complete"
-    /\ result_history[2] = Assess(PartialBatch)
-    /\ result_history[2].coverage = "partial"
-    /\ result_history[2].status = "unverified"
-    /\ result_history[2].observed_lines = 3
-    /\ result_history[2].attributed_lines = 1
-    /\ result_history[2].unresolved_lines = 1
-    /\ result_history[2].unknown_lines = 1
-    /\ result_history[2].attributed_total_scaled = 7 * AmountScale
-    /\ result_history[2].unresolved_total_scaled = 3 * AmountScale
-    /\ result_history[2].unknown_total_scaled = 2 * AmountScale
-    /\ result_history[2].observed_total_scaled = 12 * AmountScale
-    /\ publication_history[1] = result_history[1]
-    /\ publication_history[2] = NoResult
-    /\ public_result = result_history[2]
-    /\ published_result = NoResult
+    /\ history[1].complete_attribution = "true"
+AdverseWitness ==
+    /\ Mode = "failure" /\ calls = 3
+    /\ history[3].source_total = KnownMoney(80)
+    /\ history[3].matched_total = KnownMoney(100)
+    /\ history[3].unresolved_total = KnownMoney(-20)
+    /\ history[3].line_count = 2 /\ history[3].matched_count = 1
+    /\ history[3].unresolved_count = 1 /\ history[3].state = "partial"
+    /\ current = history[3]
 
-ZeroFailureWitness ==
-    /\ Scenario = "zero-failure"
-    /\ phase = "done"
-    /\ call = CallLimit
-    /\ Len(result_history) = 2
-    /\ result_history[1] = Assess(MatchedBatch)
-    /\ result_history[1].status = "complete"
-    /\ result_history[2] = Assess(ZeroPartialBatch)
-    /\ result_history[2].coverage = "partial"
-    /\ result_history[2].status = "unverified"
-    /\ result_history[2].observed_lines = 2
-    /\ result_history[2].attributed_lines = 1
-    /\ result_history[2].unresolved_lines = 1
-    /\ result_history[2].unknown_lines = 0
-    /\ result_history[2].attributed_total_scaled = 7 * AmountScale
-    /\ result_history[2].unresolved_total_scaled = 0
-    /\ result_history[2].unknown_total_scaled = 0
-    /\ result_history[2].observed_total_scaled = 7 * AmountScale
-    /\ publication_history[1] = result_history[1]
-    /\ publication_history[2] = NoResult
-    /\ public_result = result_history[2]
-    /\ published_result = NoResult
+BoundaryWitness ==
+    /\ Mode = "edge" /\ calls = 4
+    /\ history[4].line_count = 0
+    /\ history[4].matched_count = 0 /\ history[4].unresolved_count = 0
+    /\ history[4].state = "unknown"
+    /\ history[4].source_kind = "observed_empty"
+    /\ history[4].source_status = "none"
+    /\ history[4].source_total = UnknownMoney
+    /\ history[4].matched_total = UnknownMoney
+    /\ history[4].unresolved_total = UnknownMoney
+    /\ current = history[4]
 
-EdgeWitness ==
-    /\ Scenario = "edge"
-    /\ phase = "done"
-    /\ call = CallLimit
-    /\ Len(result_history) = 1
-    /\ Calls[1] = NoObservedLines
-    /\ result_history[1] = UnknownResult
-    /\ result_history[1].status = "unknown"
-    /\ result_history[1].coverage = "unknown"
-    /\ result_history[1].observed_lines = 0
-    /\ result_history[1].attributed_lines = 0
-    /\ result_history[1].unresolved_lines = 0
-    /\ result_history[1].attributed_total_scaled = "unknown"
-    /\ result_history[1].unresolved_total_scaled = "unknown"
-    /\ result_history[1].observed_total_scaled = "unknown"
-    /\ published_result = NoResult
+PartialGraphWitness ==
+    /\ Mode = "partial" /\ calls = 5
+    /\ history[5].graph_coverage = "partial"
+    /\ history[5].line_count = 2 /\ history[5].matched_count = 0
+    /\ history[5].unresolved_count = 2
+    /\ history[5].source_total = KnownMoney(80)
+    /\ history[5].matched_total = KnownMoney(0)
+    /\ history[5].unresolved_total = KnownMoney(80)
+    /\ history[5].state = "partial" /\ current = history[5]
 
-NotReachedHappy == ~HappyWitness
-NotReachedFailure == ~FailureWitness
-NotReachedEdge == ~EdgeWitness
-NotReachedZeroHappy == ~ZeroHappyWitness
-NotReachedZeroFailure == ~ZeroFailureWitness
+RecoveryWitness ==
+    /\ Mode = "recovery" /\ calls = 8
+    /\ history[1].state = "complete"
+    /\ SameCoverageResult(history[2], history[1])
+    /\ history[3].state = "partial"
+    /\ history[5].graph_coverage = "partial"
+    /\ history[5].unresolved_count = 2
+    /\ history[6].graph_coverage = "partial"
+    /\ history[6].unresolved_count = 2
+    /\ history[7].graph_coverage = "partial"
+    /\ history[7].unresolved_count = 2
+    /\ history[8].scenario = "recovery"
+    /\ SameCoverageResult(history[8], history[1])
+    /\ current = history[8]
+
+FailureRecoveryWitness ==
+    /\ Mode = "recovery" /\ calls = 8
+    /\ history[5].source_kind = "reconciled"
+    /\ history[5].source_status = "provisional_unverified"
+    /\ history[5].graph_coverage = "partial"
+    /\ history[5].state = "partial"
+    /\ history[5].line_count = 2 /\ history[5].matched_count = 0
+    /\ history[5].unresolved_count = 2
+    /\ history[5].source_total = KnownMoney(80)
+    /\ history[5].matched_total = KnownMoney(0)
+    /\ history[5].unresolved_total = KnownMoney(80)
+    /\ history[8].scenario = "recovery"
+    /\ SameCoverageResult(history[8], history[1])
+    /\ current = history[8]
+
+UnknownEvidenceWitness ==
+    /\ Mode = "unknown" /\ calls = 7
+    /\ history[4].source_kind = "observed_empty"
+    /\ history[4].graph_coverage = "none"
+    /\ history[4].line_count = 0 /\ history[4].state = "unknown"
+    /\ history[5].graph_coverage = "partial"
+    /\ history[5].state = "partial"
+    /\ history[6].graph_coverage = "partial"
+    /\ history[6].state = "partial"
+    /\ history[7].scenario = "partial-graph-repeated"
+    /\ history[7].graph_coverage = "partial"
+    /\ history[7].state = "partial"
+
+
+LimitWitness ==
+    /\ Mode = "limit" /\ calls = 10
+    /\ history[9].line_count = 7
+    /\ history[9].matched_count = 4 /\ history[9].unresolved_count = 3
+    /\ history[9].source_total = KnownMoney(340)
+    /\ history[9].matched_total = KnownMoney(400)
+    /\ history[9].unresolved_total = KnownMoney(-60)
+    /\ history[9].state = "partial"
+    /\ history[10].line_count = 8
+    /\ history[10].matched_count = 4 /\ history[10].unresolved_count = 4
+    /\ history[10].source_total = KnownMoney(320)
+    /\ history[10].matched_total = KnownMoney(400)
+    /\ history[10].unresolved_total = KnownMoney(-80)
+    /\ history[10].state = "partial"
+    /\ current = history[10]
+
+Safety == TypeOK /\ IndependentConservation
+          /\ CompleteMatchesAttribution /\ EmptyDenominatorUnknown
+          /\ ExactHistory /\ RejectedGraphDoesNotPublish
+
+UnavailableGraphRejectedWitness ==
+    /\ Mode = "unobserved" /\ rejected
+    /\ calls = 4 /\ Len(history) = 4
+    /\ history[1].state = "complete"
+    /\ SameCoverageResult(history[2], history[1])
+    /\ history[3].scenario = "unresolved"
+    /\ history[3].state = "partial"
+    /\ history[4].scenario = "recovery"
+    /\ SameCoverageResult(history[4], history[1])
+    /\ current = history[4]
+
+FailedGraphRejectedWitness ==
+    /\ Mode = "failed-empty" /\ rejected
+    /\ calls = 4 /\ Len(history) = 4
+    /\ history[1].state = "complete"
+    /\ SameCoverageResult(history[2], history[1])
+    /\ history[3].scenario = "unresolved"
+    /\ history[3].state = "partial"
+    /\ history[4].scenario = "recovery"
+    /\ SameCoverageResult(history[4], history[1])
+    /\ current = history[4]
+
+NotReachedHappy == ~SuccessWitness
+NotReachedFailure == ~AdverseWitness
+NotReachedEdge == ~BoundaryWitness
+NotReachedPartial == ~PartialGraphWitness
+NotReachedRecovery == ~RecoveryWitness
+NotReachedFailureRecovery == ~FailureRecoveryWitness
+NotReachedUnknownEvidence == ~UnknownEvidenceWitness
+NotReachedLimit == ~LimitWitness
+NotReachedUnobservedGraph == ~UnavailableGraphRejectedWitness
+NotReachedFailedEmpty == ~FailedGraphRejectedWitness
+
 ====
