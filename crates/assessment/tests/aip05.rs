@@ -147,7 +147,7 @@ fn index_from_bytes(bytes: &[u8]) -> PriceIndex {
     .expect("synthetic AWS storage offers are valid")
 }
 
-fn tiered_capacity_index() -> PriceIndex {
+fn tiered_capacity_index_with_foreign_unit(foreign_unit: bool) -> PriceIndex {
     let mut offer: Value =
         serde_json::from_slice(&offer_bytes(true, true)).expect("base storage offer serializes");
     let terms = offer
@@ -180,6 +180,29 @@ fn tiered_capacity_index() -> PriceIndex {
             }
         }),
     );
+    if foreign_unit {
+        let code = format!("{CAPACITY_SKU}.OTHER.CAPACITY-RATE");
+        terms.insert(
+            format!("{CAPACITY_SKU}.OTHER"),
+            json!({
+                "sku": CAPACITY_SKU,
+                "offerTermCode": "OTHER",
+                "effectiveDate": "2026-01-01T00:00:00Z",
+                "termAttributes": {"purchaseOption": "Standard"},
+                "priceDimensions": {
+                    (code.clone()): {
+                        "rateCode": code,
+                        "description": "CAPACITY-RATE",
+                        "unit": "Hrs",
+                        "beginRange": "0",
+                        "endRange": "Inf",
+                        "appliesTo": [],
+                        "pricePerUnit": {"USD": "2.0"}
+                    }
+                }
+            }),
+        );
+    }
     let bytes = serde_json::to_vec(&offer).expect("tiered storage offer serializes");
     index_from_bytes(&bytes)
 }
@@ -324,7 +347,7 @@ fn storage_pricing_separates_capacity_and_excess_capacity_components() {
 
 #[test]
 fn storage_capacity_prices_usage_across_distinct_dimension_code_tiers() {
-    let index = tiered_capacity_index();
+    let index = tiered_capacity_index_with_foreign_unit(false);
     let region = Region::parse(REGION).expect("test region is valid");
     let inclusion_evidence = evidence(&index);
     let priced = price_storage(
@@ -787,4 +810,26 @@ proptest! {
         prop_assert_eq!(priced.capacity().total(), Money::new(500_000_000_000, Currency::USD));
         prop_assert_eq!(priced.total(), Money::new(500_000_000_000, Currency::USD));
     }
+}
+
+#[test]
+fn storage_capacity_ignores_tiers_from_another_unit_family() {
+    let index = tiered_capacity_index_with_foreign_unit(true);
+    let region = Region::parse(REGION).expect("test region is valid");
+    let inclusion_evidence = evidence(&index);
+    let priced = price_storage(
+        &index,
+        query(
+            Some(quantity(Unit::GBMonth, 5_000_000_000_000)),
+            Some(&inclusion_evidence),
+            &region,
+        ),
+    )
+    .expect("an hourly sibling must not enter a GB-month schedule");
+
+    assert_eq!(
+        priced.capacity().total(),
+        Money::new(998_000_000_000, Currency::USD)
+    );
+    assert_eq!(priced.total(), Money::new(1_113_000_000_000, Currency::USD));
 }
