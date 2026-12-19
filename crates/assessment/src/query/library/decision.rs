@@ -3,8 +3,11 @@
 #[cfg(inventory_verus)]
 use vstd::prelude::*;
 
-use super::projection::{CoverageReport, ScopeStatus, Subject};
+#[cfg(inventory_verus)]
+use super::inventory_core::inventory::Kind;
+#[cfg(not(inventory_verus))]
 use inventory_core::inventory::Kind;
+use super::projection::{CoverageReport, ScopeStatus, Subject};
 
 /// A coverage summary is complete only when the selected projection contains
 /// at least one exact matching scope and all selected scopes are complete.
@@ -39,23 +42,30 @@ pub fn coverage_complete_by_scopes(
     account: Option<&str>,
     region: Option<&str>,
 ) -> bool {
-    let (has_matching_scope, all_matching_complete) = report.scopes().iter().fold(
-        (false, true),
-        |(has_matching_scope, all_matching_complete), scope| {
-            let scope_matches = subject_kind_matches(subject, scope.kind())
-                && account.is_none_or(|wanted| wanted == scope.account().as_str())
-                && region.is_none_or(|wanted| wanted == scope.region().as_str());
-            if scope_matches {
-                (
-                    true,
-                    all_matching_complete && scope.status() == ScopeStatus::Complete,
-                )
-            } else {
-                (has_matching_scope, all_matching_complete)
-            }
-        },
-    );
+    let mut has_matching_scope = false;
+    let mut all_matching_complete = true;
+    for scope in report.scopes() {
+        let scope_matches = subject_kind_matches(subject, scope.kind())
+            && text_filter_matches(account, scope.account().as_str())
+            && text_filter_matches(region, scope.region().as_str());
+        if scope_matches {
+            has_matching_scope = true;
+            all_matching_complete =
+                all_matching_complete && scope.status() == ScopeStatus::Complete;
+        }
+    }
     coverage_scope_result(has_matching_scope, all_matching_complete)
+}
+
+/// An absent filter matches every scope; a present filter matches only the
+/// scope whose captured text equals it exactly.
+#[cfg_attr(inventory_verus, verus_verify)]
+#[cfg_attr(flux, flux::sig(fn(filter: Option<&str>, value: &str) -> bool))]
+pub fn text_filter_matches(filter: Option<&str>, value: &str) -> bool {
+    match filter {
+        None => true,
+        Some(wanted) => native_kind_equality(wanted, value),
+    }
 }
 
 /// The supported, captured scope is admitted only when every selected scope
@@ -78,7 +88,7 @@ pub fn coverage_complete(
 /// predicate is called by the production projection before a row is retained.
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(matches => ensures
-    matches ==> native_kind.as_str()@ == subject.catalog_kind()@,
+    matches == native_kind_equality(native_kind.as_str(), subject.catalog_kind()),
 ))]
 #[cfg_attr(flux, flux::sig(fn(subject: Subject, native_kind: &Kind) -> bool{v: v == (native_kind.as_str() == subject.catalog_kind())}))]
 pub fn subject_kind_matches(subject: Subject, native_kind: &Kind) -> bool {

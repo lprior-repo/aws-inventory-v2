@@ -254,6 +254,9 @@ impl Question {
             (Subject::Endpoints, Self::ByState) => {
                 "Groups observed text values from the catalog-backed native EC2 VPC endpoint State field; absent or unavailable state evidence is excluded."
             }
+            (Subject::LoadBalancers, Self::ByState) => {
+                "Groups observed native ELB State.Code lifecycle text values (e.g. active, provisioning) projected from the catalog-validated nested text path; unavailable values are excluded, and a complete capture whose State.Code field is absent produces a NULL state group."
+            }
             (Subject::LogGroups, Self::ByState) => {
                 "Groups observed CloudWatch Logs logGroupClass storage classification (STANDARD, INFREQUENT_ACCESS, DELIVERY), not lifecycle or status; absent or unavailable values are excluded."
             }
@@ -265,6 +268,9 @@ impl Question {
             }
             Subject::Addresses => {
                 "account_id: UTF-8 cloud account identifier; region: UTF-8 AWS region identifier used for account/Region scope selection; the EIP association classification is separate. No numeric units."
+            }
+            Subject::LoadBalancers => {
+                "account_id: UTF-8 cloud account identifier; region: UTF-8 AWS region identifier; resource identity is the captured native LoadBalancerArn text; empty binding means no filter. No numeric units."
             }
             _ => {
                 "account_id: UTF-8 cloud account identifier; region: UTF-8 AWS region identifier; empty binding means no filter. No numeric units."
