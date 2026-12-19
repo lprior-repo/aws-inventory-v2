@@ -1,16 +1,123 @@
 mod text;
 
-use super::decision::{self, AdmissionFault, present};
-use super::{
-    Cur2AdapterError, Cur2ExportRow, Cur2Line, ReservationArn,
-    validate_normalized_accounts,
-};
-pub use super::{RequiredField, UsageInterval};
 #[cfg(inventory_verus)]
 use super::{
     MAX_CUR2_IDENTITY_BYTES, account_id_valid, decision::present_text, normalized_account_fault,
     optional_account_id_valid,
 };
+use super::decision::{self, AdmissionFault, present};
+use super::{
+    Cur2AdapterError, Cur2ExportRow, Cur2Line, RequiredField, ReservationArn, UsageInterval,
+    validate_normalized_accounts,
+};
+#[cfg(inventory_verus)]
+use super::{
+    MAX_CUR2_IDENTITY_BYTES, account_id_valid, decision::present_text, normalized_account_fault,
+};
+use crate::finance::cur_line::{CurField, CurLine, CurParseError, RawCurLine, parse_cur_line};
+#[cfg(inventory_verus)]
+use crate::finance::cur_line::{normalized_result, valid_normalization};
+use crate::prices::p01::{Currency, DecimalScaled, PriceError, parse_decimal};
+#[cfg(inventory_verus)]
+use crate::prices::p01::{
+    MAX_DECIMAL_BYTES, decimal_result, decision::decimal, valid_decimal_text,
+};
+#[cfg(inventory_verus)]
+use vstd::{prelude::*, string::StringSliceAdditionalSpecFns};
+
+#[cfg_attr(inventory_verus, verus_verify)]
+struct AdmittedSource<'row, 'a> {
+    row: &'row Cur2ExportRow<'a>,
+    admitted: decision::AdmittedRow<'a>,
+    interval: UsageInterval<'a>,
+    bedrock_model: Option<&'a str>,
+}
+
+#[cfg_attr(inventory_verus, verus_verify)]
+struct DecodeInputs<'a> {
+    period: &'a str,
+    usage_amount: DecimalScaled,
+    amount: Option<&'a str>,
+}
+
+#[cfg_attr(inventory_verus, verus_verify)]
+enum InputFault {
+    Value(RequiredField),
+    UsageAmount(PriceError),
+}
+
+#[cfg_attr(inventory_verus, verus_verify)]
+enum DecodeFault {
+    Input(InputFault),
+    Normalization(CurParseError),
+    Account(CurField),
+}
+
+#[cfg_attr(inventory_verus, verus_verify)]
+struct DecodedLine<'a> {
+    line: CurLine<'a>,
+    usage_amount: DecimalScaled,
+}
+
+#[cfg_attr(inventory_verus, verus_verify)]
+enum ReservationEvidence<'a> {
+    Absent,
+    Parsed(Option<ReservationArn<'a>>),
+}
+
+#[cfg_attr(inventory_verus, verus_verify)]
+struct PendingReservation<'row, 'a> {
+    source: AdmittedSource<'row, 'a>,
+    decoded: DecodedLine<'a>,
+    arn: &'a str,
+}
+
+#[cfg_attr(inventory_verus, verus_verify)]
+enum Adaptation<'row, 'a> {
+    Published(Cur2Line<'a>),
+    Pending(PendingReservation<'row, 'a>),
+}
+
+type Inputs<'a> = Result<DecodeInputs<'a>, InputFault>;
+type Published<'a> = Result<Cur2Line<'a>, Cur2AdapterError>;
+
+#[cfg_attr(inventory_verus, verus_verify)]
+#[cfg_attr(inventory_verus, verus_spec(result => ensures adapts_row(row, result),))]
+pub(super) fn adapt<'a>(row: &Cur2ExportRow<'a>) -> Published<'a> {
+    let preparation = prepare_adaptation(row);
+    let result = match preparation {
+        Err(error) => Err(error),
+        Ok(Adaptation::Published(line)) => Ok(line),
+        Ok(Adaptation::Pending(pending)) => {
+            let arn = pending.arn;
+            let region = pending.decoded.line.region();
+            let service = pending.decoded.line.service();
+            #[cfg(inventory_verus)]
+            proof! {
+                assert(pending.source.row == row);
+                assert(reservation_text(row) == Some(arn));
+                assert(region == present_text(row.region) && service == present_text(row.service));
+            }
+            let reservation = ReservationArn::parse(arn, region, service);
+            let result = publish_reservation(pending, reservation);
+            #[cfg(inventory_verus)]
+            proof! {
+                assert(reservation == row_reservation(row));
+                assert(dispatch_from(preparation, result));
+                assert(reservation_dispatch(row, result));
+            }
+            result
+        }
+    };
+    #[cfg(inventory_verus)]
+    proof! {
+        assert(dispatch_from(preparation, result));
+        assert(dispatch_matches(row, result));
+    }
+    result
+}
+
+#[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures
     adaptation_matches(row, result),
     admission_error(row).is_some() ==> result == Err(admission_error(row).unwrap()),
@@ -52,6 +159,8 @@ fn prepare_adaptation<'row, 'a>(
     let decoded = match decode_row(&source, prepared) {
         Ok(decoded) => decoded,
         Err(error) => {
+            #[cfg(inventory_verus)]
+            proof! { adaptation_from_preparation(row, prepared, Err(error)); }
             return Err(error);
         }
     };
@@ -66,6 +175,8 @@ fn prepare_adaptation<'row, 'a>(
             Err(error) => Err(error),
         },
     };
+    #[cfg(inventory_verus)]
+    proof! { adaptation_from_preparation(row, prepared, adaptation); }
     adaptation
 }
 
@@ -211,7 +322,7 @@ fn decode_usage_amount(text: &str) -> Result<DecimalScaled, InputFault> {
     result.is_ok() ==> prepared.is_ok() && result->Ok_0.usage_amount == prepared->Ok_0.usage_amount
         && result->Ok_0.line.period_projection() == prepared->Ok_0.period
         && prepared->Ok_0.amount.is_some()
-
+        && decimal::exact(prepared->Ok_0.amount->Some_0.spec_bytes(), result->Ok_0.line.amount_projection().units()),
 ))]
 fn decode_row<'a>(
     source: &AdmittedSource<'_, 'a>,
@@ -256,7 +367,8 @@ fn failed_before_currency<'a>(parsed: &Result<CurLine<'a>, CurParseError>) -> bo
     result.is_ok() ==> result->Ok_0.region_projection() == raw.region,
     result.is_ok() ==> result->Ok_0.service_projection() == raw.service,
     result.is_ok() ==> result->Ok_0.period_projection() == raw.period,
-    result.is_ok() ==> raw.amount.is_some(),
+    result.is_ok() ==> raw.amount.is_some()
+        && decimal::exact(raw.amount->Some_0.spec_bytes(), result->Ok_0.amount_projection().units()),
 ))]
 fn parse_normalization_input<'a>(raw: &RawCurLine<'a>) -> Result<CurLine<'a>, CurParseError> {
     let parsed = parse_cur_line(raw);

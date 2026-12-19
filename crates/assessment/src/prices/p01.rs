@@ -207,16 +207,6 @@ impl Currency {
         }
         equal
     }
-
-    pub fn parse(value: &str) -> Result<Self, PriceError> {
-        let bytes = value.as_bytes();
-        match bytes {
-            &[first @ b'A'..=b'Z', second @ b'A'..=b'Z', third @ b'A'..=b'Z'] => {
-                Ok(Currency([first, second, third]))
-            }
-            _ => Err(PriceError::InvalidCurrency),
-        }
-    }
 }
 
 impl DecimalScaled {

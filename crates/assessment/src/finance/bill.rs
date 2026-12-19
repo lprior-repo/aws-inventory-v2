@@ -215,7 +215,6 @@ impl<'a> BillKey<'a> {
     }
 }
 
-#[cfg_attr(inventory_verus, verus_verify)]
 #[cfg(not(inventory_verus))]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct BillTotal<'a> {
@@ -280,7 +279,6 @@ impl<'id, 'data> BillContribution<'id, 'data> {
     }
 }
 
-#[cfg_attr(inventory_verus, verus_verify)]
 #[cfg(not(inventory_verus))]
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct BillReconciliation<'id, 'data> {
@@ -711,7 +709,6 @@ fn publish_total<'a>(
         recon_contrib_len(result->Ok_0) as int,
     ),
 ))]
-#[cfg_attr(inventory_verus, verifier::external_body)]
 pub fn reconcile_bill<'rows, 'data>(
     files: &[BillFile<'rows, 'data>],
 ) -> Result<BillReconciliation<'rows, 'data>, BillError<'rows>> {
@@ -930,6 +927,141 @@ fn collect_contributions<'rows, 'data>(
             return Err(BillError::TooManyFiles);
         };
         let mut line_index = 0usize;
+        #[cfg_attr(inventory_verus, verus_spec(
+            invariant
+                line_index <= file.lines.len(),
+                contributions@.len() == bill_file_line_sum(files@, file_index as int)
+                    + line_index as int,
+            decreases file.lines.len() - line_index,
+        ))]
+        while line_index < file.lines.len() {
+            let Some(line) = file.lines.get(line_index) else {
+                return Err(BillError::TooManyLines);
+            };
+            contributions.push(BillContribution {
+                source_file_id: file.file_id,
+                source_line: *line,
+                source_file_index: file_index,
+                source_line_index: line_index,
+            });
+            line_index = line_index.saturating_add(1);
+        }
+        file_index = file_index.saturating_add(1);
+    }
+    contributions.sort_unstable_by(compare_contributions);
+    Ok(contributions)
+}
+
+#[cfg_attr(inventory_verus, verus_verify)]
+#[cfg_attr(inventory_verus, verus_spec(result => ensures
+    result.payer_account == line.normalized.payer_projection(),
+    result.usage_account == line.normalized.usage_account_projection(),
+    result.region == line.normalized.region_projection(),
+    result.service == line.normalized.service_projection(),
+    result.usage == line.normalized.usage_projection(),
+    result.period == line.normalized.billing_period_model(),
+    result.currency == line.normalized.amount_projection().denomination(),
+    result.resource_id == line.normalized.resource_projection(),
+))]
+fn key_for<'a>(line: &Cur2Line<'a>) -> BillKey<'a> {
+    let normalized = &line.normalized;
+    BillKey {
+        payer_account: normalized.payer_account(),
+        usage_account: normalized.usage_account(),
+        region: normalized.region(),
+        service: normalized.service(),
+        usage: normalized.usage(),
+        period: normalized.billing_period(),
+        currency: normalized.amount().currency(),
+        resource_id: normalized.resource_id(),
+    }
+}
+
+fn compare_contributions(
+    left: &BillContribution<'_, '_>,
+    right: &BillContribution<'_, '_>,
+) -> Ordering {
+    compare_keys(&left.key(), &right.key())
+        .then_with(|| {
+            left.amount()
+                .scaled_units()
+                .cmp(&right.amount().scaled_units())
+        })
+        .then_with(|| left.source_file_id.cmp(right.source_file_id))
+        .then_with(|| left.source_line_index.cmp(&right.source_line_index))
+}
+
+fn compare_keys(left: &BillKey<'_>, right: &BillKey<'_>) -> Ordering {
+    left.payer_account
+        .cmp(right.payer_account)
+        .then_with(|| left.usage_account.cmp(&right.usage_account))
+        .then_with(|| left.region.cmp(right.region))
+        .then_with(|| left.service.cmp(right.service))
+        .then_with(|| left.usage.cmp(right.usage))
+        .then_with(|| {
+            (left.period.year(), left.period.month())
+                .cmp(&(right.period.year(), right.period.month()))
+        })
+        .then_with(|| left.currency.code().cmp(&right.currency.code()))
+        .then_with(|| left.resource_id.cmp(&right.resource_id))
+}
+
+#[cfg_attr(inventory_verus, verus_verify)]
+#[cfg_attr(inventory_verus, verus_spec(result => ensures
+    result.is_ok() ==> result->Ok_0.file_count == file_count,
+    result.is_ok() ==> result->Ok_0.line_count == line_count,
+    result.is_ok() ==> result->Ok_0.contributions@ == contributions@,
+    result.is_ok() ==> bill_totals_conserve(result->Ok_0),
+    result.is_ok() ==> bill_total_ranges_partition(
+        result->Ok_0.totals@,
+        result->Ok_0.contributions@.len() as int,
+    ),
+))]
+fn aggregate_contributions<'rows, 'data>(
+    file_count: usize,
+    line_count: usize,
+    source_evidence: Vec<BillSourceEvidence>,
+    source_row_numbers: Vec<usize>,
+    contributions: Vec<BillContribution<'rows, 'data>>,
+) -> Result<BillReconciliation<'rows, 'data>, BillError<'rows>> {
+    let mut totals = Vec::new();
+    totals
+        .try_reserve_exact(contributions.len())
+        .map_err(|_| BillError::AllocationFailure)?;
+    let mut index = 0usize;
+    #[cfg_attr(inventory_verus, verus_spec(
+        invariant
+            index <= contributions.len(),
+            totals@.len() == 0 ==> index == 0,
+            totals@.len() > 0 ==> totals@[0].contribution_start == 0,
+            totals@.len() > 0 ==> totals@[totals@.len() - 1].contribution_end == index,
+            forall|total_index: int| 0 <= total_index < totals@.len() ==> (
+                #[trigger] totals@[total_index].contribution_start
+                    < totals@[total_index].contribution_end
+                && forall|contribution_index: int|
+                    totals@[total_index].contribution_start as int <= contribution_index
+                        < totals@[total_index].contribution_end as int ==>
+                            #[trigger] contributions@[contribution_index].key_spec()
+                                == totals@[total_index].key
+            ),
+            forall|total_index: int| 0 <= total_index < totals@.len() ==> (
+                totals@[total_index].charges.units() as int
+                    == bill_charge_sum(
+                        contributions@,
+                        totals@[total_index].contribution_start as int,
+                        totals@[total_index].contribution_end as int,
+                    )
+                && totals@[total_index].credits.units() as int
+                    == bill_credit_sum(
+                        contributions@,
+                        totals@[total_index].contribution_start as int,
+                        totals@[total_index].contribution_end as int,
+                    )
+            ),
+            totals@.len() <= index,
+            forall|total_index: int| 0 <= total_index + 1 < totals@.len() ==>
+                totals@[total_index].contribution_end
+                    == totals@[total_index + 1].contribution_start,
             forall|total_index: int| 0 <= total_index < totals@.len() ==> (
                 totals@[total_index].contribution_start < totals@[total_index].contribution_end
                 && totals@[total_index].contribution_end <= index
@@ -1400,30 +1532,3 @@ mod tests {
     }
 }
 
-#[cfg_attr(inventory_verus, verus_verify)]
-#[cfg_attr(inventory_verus, verifier::external_body)]
-fn aggregate_key<'a>(
-    contributions: &[BillContribution<'a>],
-    start: usize,
-    key: BillKey<'a>,
-    zero: Money,
-) -> Result<(Money, Money, usize), PriceError> {
-    let mut index = start;
-    let mut charges = zero;
-    let mut credits = zero;
-    while let Some(contribution) = contributions.get(index) {
-        if contribution.key() != key {
-            break;
-        }
-
-        let amount = contribution.amount().scaled_units();
-        let (charge_units, credit_units) =
-            decision::accumulate_signed(charges.scaled_units(), credits.scaled_units(), amount)
-                .ok_or(PriceError::Overflow)?;
-        charges = Money::new(charge_units, key.currency);
-        credits = Money::new(credit_units, key.currency);
-
-        index = index.saturating_add(1);
-    }
-    Ok((charges, credits, index))
-}

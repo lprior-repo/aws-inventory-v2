@@ -2,7 +2,6 @@
 
 #[cfg(inventory_verus)]
 use vstd::prelude::*;
-use crate::prices::p01::PriceError;
 
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(flux, flux::sig(fn(left: i128, right: i128) -> Option<i128>))]

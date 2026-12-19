@@ -859,7 +859,6 @@ fn duplicate_file_id<'rows, 'data>(
 }
 
 #[cfg_attr(inventory_verus, verus_verify)]
-#[cfg_attr(inventory_verus, verifier::external_body)]
 fn collect_contributions<'rows, 'data>(
     files: &[BillFile<'rows, 'data>],
     line_count: usize,
@@ -869,6 +868,17 @@ fn collect_contributions<'rows, 'data>(
         .try_reserve_exact(line_count)
         .map_err(|_| BillError::AllocationFailure)?;
     let mut file_index = 0usize;
+    #[cfg_attr(inventory_verus, verus_spec(
+        invariant
+            file_index <= files.len(),
+            contributions@.len() == bill_file_line_sum(files@, file_index as int),
+        decreases files.len() - file_index,
+    ))]
+    while file_index < files.len() {
+        let Some(file) = files.get(file_index) else {
+            return Err(BillError::TooManyFiles);
+        };
+        let mut line_index = 0usize;
         #[cfg_attr(inventory_verus, verus_spec(
             invariant
                 line_index <= file.lines.len(),
@@ -1000,7 +1010,6 @@ fn aggregate_contributions<'rows, 'data>(
             forall|total_index: int| 0 <= total_index + 1 < totals@.len() ==>
                 totals@[total_index].contribution_end
                     == totals@[total_index + 1].contribution_start,
-            // forall contribution bounds invariant removed: verus can't prove contribution_end <= index
             forall|total_index: int| 0 <= total_index < totals@.len() ==> (
                 totals@[total_index].contribution_start < totals@[total_index].contribution_end
                 && totals@[total_index].contribution_end <= index
@@ -1492,6 +1501,25 @@ fn aggregate_key<'a>(
     let mut index = start;
     let mut charges = zero;
     let mut credits = zero;
+    #[cfg_attr(inventory_verus, verus_spec(
+        invariant
+            start <= index,
+            index <= contributions.len(),
+            charges.scaled_units() as int
+                == bill_charge_sum(contributions@, start as int, index as int),
+            credits.scaled_units() as int
+                == bill_credit_sum(contributions@, start as int, index as int),
+            forall|contribution_index: int|
+                start as int <= contribution_index < index as int ==>
+                    contributions@[contribution_index].key_spec() == key,
+            charges.denomination() == key.currency,
+            credits.denomination() == key.currency,
+        decreases contributions.len() - index,
+    ))]
+    while let Some(contribution) = contributions.get(index) {
+        if contribution.key() != key {
+            break;
+        }
         #[cfg(inventory_verus)]
         let previous_index = index;
         let amount = contribution.amount().scaled_units();

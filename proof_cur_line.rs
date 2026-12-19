@@ -2,12 +2,6 @@ use crate::prices::p01::{Currency, Money, PriceError, add_money};
 #[cfg(inventory_verus)]
 use vstd::{prelude::*, string::StringSliceAdditionalSpecFns};
 
-#[path = "proof_prices_p01.rs"]
-pub mod prices_p01_file;
-pub mod prices {
-    pub use crate::prices_p01_file as p01;
-}
-
 #[path = "crates/assessment/src/finance/cur_line/decision.rs"]
 mod decision;
 #[path = "crates/assessment/src/finance/cur_line/identity.rs"]

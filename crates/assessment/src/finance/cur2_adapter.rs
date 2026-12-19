@@ -47,6 +47,39 @@ pub struct Cur2Line<'a> {
     pub interval: UsageInterval<'a>,
     pub usage_amount: DecimalScaled,
     pub normalized: CurLine<'a>,
+    pub bedrock_model: Option<&'a str>,
+}
+
+impl<'a> Cur2Line<'a> {
+    #[cfg_attr(inventory_verus, verus_verify)]
+    #[cfg_attr(inventory_verus, verus_spec(result => ensures result == self.normalized_spec(),))]
+    pub const fn normalized(&self) -> &CurLine<'a> {
+        &self.normalized
+    }
+
+    pub const fn row_number(self) -> usize {
+        self.row_number
+    }
+
+    pub const fn line_item_type(self) -> &'a str {
+        self.line_item_type
+    }
+
+    pub const fn reservation_arn(&self) -> Option<&'a str> {
+        match self.reservation_arn {
+            Some(arn) => Some(arn.as_str()),
+            None => None,
+        }
+    }
+
+    pub const fn usage_interval(self) -> UsageInterval<'a> {
+        self.interval
+    }
+
+    pub const fn usage_amount(self) -> DecimalScaled {
+        self.usage_amount
+    }
+
 
     pub const fn bedrock_model(&self) -> Option<&'a str> {
         self.bedrock_model
