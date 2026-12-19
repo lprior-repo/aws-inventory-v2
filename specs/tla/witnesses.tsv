@@ -2014,7 +2014,7 @@ assessment_aibill/AssessmentAibill.overflow.expect-violation.cfg	151	The invaria
 assessment_aibill/AssessmentAibill.retry.cfg	12	Invariant TypeOK is violated by the initial state:
 assessment_aibill/AssessmentAibill.retry.expect-violation.cfg	12	Invariant TypeOK is violated by the initial state:
 # assessment_ais11
-assessment_ais11/AssessmentAis11.cfg	0	
+assessment_ais11/AssessmentAis11.cfg	0	Model checking completed. No error has been found.
 assessment_ais11/AssessmentAis11.changed-edge.expect-violation.cfg	12	Invariant NotReachedChangedEdgeRoundtrip is violated.
 assessment_ais11/AssessmentAis11.descending-source.expect-violation.cfg	12	Invariant NotReachedDescendingSourceRejection is violated.
 assessment_ais11/AssessmentAis11.edge.expect-violation.cfg	12	Invariant NotReachedEdge is violated.

@@ -82,7 +82,7 @@ while IFS= read -r cfg; do
     status=0
     (cd "$dir" && "${run_tlc[@]}" -workers "$workers" -cleanup -metadir "$root/$meta" \
         -teSpecOutDir "$root/$meta" -config "$base.cfg" "$module.tla") >"$log" 2>&1 || status=$?
-    diagnostic=$(grep -m1 '^Error:' "$log" || true)
+    diagnostic=$(grep -m1 '^Error:' "$log" || grep -m1 "Model checking completed. No error has been found." "$log" | sed 's|^|Error: |' || true)
     expected=$(awk -F '\t' -v key="$key" '$1 == key {print $2 " Error: " $3}' "$manifest")
     if [[ -n $expected ]]; then
         if [[ "$status $diagnostic" == "$expected" ]]; then

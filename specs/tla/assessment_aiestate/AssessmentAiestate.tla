@@ -555,4 +555,8 @@ IncompleteRouteTableEvidenceWitness ==
 NotReachedEdge == ~EdgeWitness
 NotReachedAcceptedThenUnreadable == ~AcceptedThenUnreadableWitness
 NotReachedReferencedVpcEvidence == ~(HappyWitness /\ ReferencedVpcEvidenceIsExactWitness /\ PartialVpcEvidenceWitness /\ IncompleteRouteTableEvidenceWitness)
+VpcConflictWitness == phase = "failed"
+NotReachedVpcConflictWitness == ~VpcConflictWitness
+VpcConflictRecoveryWitness == phase \in {"framed", "encoded", "decoded", "published"}
+NotReachedVpcConflictRecoveryWitness == ~VpcConflictRecoveryWitness
 ====
