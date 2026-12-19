@@ -61,3 +61,42 @@ pub(super) fn field_decision(
         FieldDecision::NoChange
     }
 }
+
+#[cfg_attr(
+    flux,
+    flux::sig(fn(base: u32, head: u32, base_complete: bool, head_complete: bool) -> bool[base != 0 && head != 0 && base == head && base_complete && head_complete])
+)]
+#[cfg_attr(inventory_verus, verus_verify)]
+#[cfg_attr(
+    inventory_verus,
+    verus_spec(admitted => ensures
+        admitted == (base != 0u32 && head != 0u32 && base == head
+            && base_complete && head_complete),
+    )
+)]
+pub(super) fn required_field_admitted(
+    base: u32,
+    head: u32,
+    base_complete: bool,
+    head_complete: bool,
+) -> bool {
+    base != 0 && head != 0 && base == head && base_complete && head_complete
+}
+
+#[cfg_attr(
+    flux,
+    flux::sig(fn(comparable: bool, required_fields_complete: bool) -> bool[comparable && required_fields_complete])
+)]
+#[cfg_attr(inventory_verus, verus_verify)]
+#[cfg_attr(
+    inventory_verus,
+    verus_spec(admitted => ensures
+        admitted == (comparable && required_fields_complete),
+    )
+)]
+pub(super) fn comparison_publication_admitted(
+    comparable: bool,
+    required_fields_complete: bool,
+) -> bool {
+    comparable && required_fields_complete
+}

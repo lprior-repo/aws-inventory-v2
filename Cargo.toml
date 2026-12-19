@@ -86,6 +86,7 @@ inventory-graph.workspace = true
 inventory-fleet-core.workspace = true
 inventory-control.workspace = true
 inventory-read.workspace = true
+inventory-sdk-runtime = { path = "crates/sdk-runtime" }
 inventory-writer = { workspace = true, optional = true }
 inventory-fleet = { path = "crates/fleet", optional = true }
 inventory-aws = { path = "crates/aws", optional = true, default-features = false }

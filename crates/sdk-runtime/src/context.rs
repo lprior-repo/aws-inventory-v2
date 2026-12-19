@@ -101,6 +101,7 @@ pub struct Context {
     scoped_endpoint_url: Option<Arc<str>>,
     max_body_bytes: usize,
     exclusions: MemberExclusions,
+    metric_scope: Option<Arc<crate::stats::TransportMetricScope>>,
 }
 
 impl Context {
@@ -171,6 +172,7 @@ impl Context {
             scoped_endpoint_url: None,
             max_body_bytes: options.max_body_bytes,
             exclusions: MemberExclusions::default(),
+            metric_scope: None,
         })
     }
 
@@ -358,7 +360,16 @@ impl Context {
             scoped_endpoint_url: Some(scope.endpoint),
             max_body_bytes,
             exclusions,
+            metric_scope: self.metric_scope.clone(),
         })
+    }
+
+    pub fn with_timing_scope(&self, service: &str, region: &str) -> Self {
+        let metric_scope = self.shared.stats.metric_scope(service, region);
+        Self {
+            metric_scope: Some(metric_scope),
+            ..self.clone()
+        }
     }
 
     fn scoped_config(
@@ -493,6 +504,7 @@ impl Context {
             scoped_endpoint_url: self.scoped_endpoint_url.clone(),
             max_body_bytes,
             exclusions: self.exclusions,
+            metric_scope: self.metric_scope.clone(),
         })
     }
 

@@ -11,6 +11,7 @@ use inventory_core::{
     catalog::runtime::RuntimeCatalog,
     inventory::{TagObservation, UnresolvedReference},
 };
+use std::collections::BTreeSet;
 
 #[derive(Clone, Copy)]
 pub struct RelationshipRevision<'revision, 'observations, 'catalog> {
@@ -70,6 +71,7 @@ pub fn compare_revision_pair(
         current.tags,
         prior.catalog,
         current.catalog,
+        &BTreeSet::new(),
     )?;
     require_comparable(
         &configuration.history.comparability,

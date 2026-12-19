@@ -126,7 +126,7 @@ impl<'a> Endpoint<'a> {
         self.id
     }
 
-    pub fn from_key(key: &'a ResourceKey) -> Self {
+    pub(super) fn from_key(key: &'a ResourceKey) -> Self {
         Self::from_parts(decision::EndpointKey(
             key.account.as_str(),
             key.region.as_str(),
@@ -223,8 +223,43 @@ impl<'a> EndpointEvidenceSet<'a> {
         records::verify_census(entries, authoritative_directory, file, None)
     }
 
+    pub(crate) fn new_for_complete_snapshot(
+        entries: &'a [EndpointEvidence<'a>],
+        authoritative_directory: &SectionDirectory,
+        file: &'a [u8],
+    ) -> Result<Self, CodecError> {
+        let records = authoritative_directory
+            .verify(SectionKind::Records, file)
+            .map_err(|_| CodecError::Resolution)?;
+        if records.frame.version != VERSION {
+            return Err(CodecError::Version);
+        }
+        let census_digests = [
+            records.frame.digest,
+            authoritative_directory
+                .verify(SectionKind::Authority, file)
+                .map_err(|_| CodecError::Resolution)?
+                .frame
+                .digest,
+        ];
+        match records.bytes.first() {
+            Some(0x82) => records::verify_census(entries, authoritative_directory, file, None),
+            Some(0x83) => records::verify_census(
+                entries,
+                authoritative_directory,
+                file,
+                Some(&census_digests),
+            ),
+            _ => Err(CodecError::Resolution),
+        }
+    }
+
     pub(crate) fn native_member_index(&self, endpoint: Endpoint<'_>) -> Option<u32> {
         records::native_member_index(self, endpoint)
+    }
+
+    pub(crate) fn native_authority(&self) -> Option<&AuthoritySnapshot<'a>> {
+        self.native_authority.as_ref()
     }
 
     pub(crate) fn census_entry(
@@ -235,15 +270,17 @@ impl<'a> EndpointEvidenceSet<'a> {
         Some((index, self.entries.get(index)?))
     }
 
-    pub(crate) fn native_authority(&self) -> Option<&AuthoritySnapshot<'a>> {
-        self.native_authority.as_ref()
-    }
-
-    pub fn live_observation(&self, key: &ResourceKey) -> Option<&'a Observation> {
+    pub(crate) fn live_observation(&self, key: &ResourceKey) -> Option<&'a Observation> {
         let endpoint = Endpoint::from_key(key);
         let index = self.entries.binary_search_by(|entry| entry.endpoint().cmp(&endpoint)).ok()?;
         self.retired.is_live(index).then_some(())?;
         self.entries.get(index).map(|entry| entry.observation)
+    }
+
+    pub(crate) fn live_observations(&self) -> impl Iterator<Item = &'a Observation> + '_ {
+        self.entries.iter().enumerate().filter_map(move |(index, entry)| {
+            self.retired.is_live(index).then_some(entry.observation)
+        })
     }
 
     pub fn encode_records<W: Write>(

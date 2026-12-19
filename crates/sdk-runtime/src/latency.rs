@@ -60,6 +60,14 @@ impl Histogram {
         self.max_ns.fetch_max(nanos, Ordering::Relaxed);
     }
 
+    pub(super) fn bucket_counts(&self) -> [u64; LOG_BUCKETS] {
+        std::array::from_fn(|index| {
+            self.buckets
+                .get(index)
+                .map_or(0, |bucket| bucket.load(Ordering::Relaxed))
+        })
+    }
+
     pub(super) fn summary(&self) -> LatencySummary {
         let samples = self.samples.load(Ordering::Relaxed);
         LatencySummary {

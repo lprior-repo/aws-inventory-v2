@@ -1,6 +1,6 @@
 use super::h01::{
-    compare_snapshots, Change, Comparability, HistoryComparison, IdentityMismatch, Snapshot,
-    MAX_FIELDS_PER_SNAPSHOT, MAX_HISTORY_OBSERVATIONS, MAX_SCOPES_PER_SNAPSHOT,
+    compare_snapshots, Change, Comparability, Completeness, HistoryComparison, IdentityMismatch,
+    Snapshot, MAX_FIELDS_PER_SNAPSHOT, MAX_HISTORY_OBSERVATIONS, MAX_SCOPES_PER_SNAPSHOT,
 };
 use inventory_core::{
     catalog::runtime::{Emission, RuntimeCatalog},
@@ -95,6 +95,7 @@ pub fn compare_configuration_snapshots(
     current_tags: &[TagObservation],
     prior_catalog: &RuntimeCatalog<'_>,
     current_catalog: &RuntimeCatalog<'_>,
+    required_fields: &BTreeSet<FieldId>,
 ) -> Result<ConfigurationComparison, ConfigurationComparisonError> {
     if current.captured_at < prior.captured_at {
         return Err(ConfigurationComparisonError::CaptureTimeOrder);
@@ -119,6 +120,26 @@ pub fn compare_configuration_snapshots(
         prior_catalog,
         current_catalog,
     )?;
+    let comparable = matches!(comparison.history.comparability, Comparability::Comparable);
+    let required_complete = required_fields_complete(
+        required_fields,
+        &prior.snapshot.field_completeness,
+        &current.snapshot.field_completeness,
+    ) && required_fields_observed(required_fields, prior.snapshot.observations)
+        .map_err(FieldComparisonError::from)?
+        && required_fields_observed(required_fields, current.snapshot.observations)
+        .map_err(FieldComparisonError::from)?;
+    if comparable && !decision::comparison_publication_admitted(comparable, required_complete) {
+        return Ok(ConfigurationComparison {
+            history: incompatible_fields(
+                comparison.history,
+                IdentityMismatch::SnapshotCompleteness,
+            )?
+            .history,
+            fields: Vec::new(),
+            tags: TagComparison::Incompatible(IdentityMismatch::SnapshotCompleteness),
+        });
+    }
     let tags = compare_configuration_tags(
         &comparison.history.comparability,
         prior_tags,
@@ -356,6 +377,38 @@ fn incompatible_fields(
     Ok(FieldComparison {
         history,
         fields: Vec::new(),
+    })
+}
+
+fn required_fields_complete(
+    required_fields: &BTreeSet<FieldId>,
+    prior: &BTreeMap<FieldId, Completeness>,
+    current: &BTreeMap<FieldId, Completeness>,
+) -> bool {
+    required_fields.iter().all(|field| {
+        let (Some((prior_id, prior_coverage)), Some((current_id, current_coverage))) =
+            (prior.get_key_value(field), current.get_key_value(field))
+        else {
+            return false;
+        };
+        decision::required_field_admitted(
+            prior_id.value(),
+            current_id.value(),
+            matches!(prior_coverage, Completeness::Complete),
+            matches!(current_coverage, Completeness::Complete),
+        )
+    })
+}
+
+fn required_fields_observed(
+    required_fields: &BTreeSet<FieldId>,
+    observations: &[Observation],
+) -> Result<bool, RecordError> {
+    observations.iter().try_fold(true, |complete, observation| {
+        required_fields.iter().try_fold(complete, |complete, field| {
+            let present = observation.record().root().get_field(*field)?.is_some();
+            Ok(complete && present)
+        })
     })
 }
 

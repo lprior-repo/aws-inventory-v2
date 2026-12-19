@@ -468,7 +468,7 @@ async fn advance(
         return Err(StoreError::Invalid("expected page in durable advance"));
     };
     let page = &item.page;
-    queue::children(tx, page, &input.scope, input.expected_children.as_deref()).await?;
+    queue::children(tx, page).await?;
     let deadline = keep_ms
         .filter(|_| !page.done)
         .map(|lease_ms| crate::inventory::work::kept_until(page, lease_ms));

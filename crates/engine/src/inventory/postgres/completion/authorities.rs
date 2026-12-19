@@ -1,8 +1,9 @@
 use crate::inventory::work::{ownership_scope_bytes, persisted_scope};
-use crate::inventory::{StoreError, SweepId};
+use crate::inventory::{StoreError, SweepId, WorkSpec};
 use futures_util::TryStreamExt;
 use sqlx::{Postgres, Row, Transaction};
 use std::collections::BTreeMap;
+const COMPLETE_ROSTER: &str = "SELECT EXISTS(SELECT 1 FROM inventory.sweeps WHERE sweep_id=$1 AND completed=1) AND NOT EXISTS(SELECT 1 FROM work_queue w LEFT JOIN scope_outcomes o USING(sweep_id,scope_key) WHERE w.sweep_id=$1 AND w.generation>0 AND (w.authority_generation<>w.generation OR o.outcome IS DISTINCT FROM 'complete' AND (o.outcome IS DISTINCT FROM 'unobserved' OR o.detail IS DISTINCT FROM $2)))";
 
 // Empty is an explicit identity marker for canonical, non-contextual roots.
 // Derived keys are computed by the same Rust encoder used for observations.
@@ -11,8 +12,17 @@ const AGGREGATE: &str = "INSERT INTO inventory_complete_authorities(source,compl
     SELECT coalesce(nullif(w.authority_key,''::bytea),w.scope_key) AS source,
            bool_and(coalesce(o.outcome='complete',false)),bool_and(w.authority_complete<>0)
     FROM work_queue w LEFT JOIN scope_outcomes o USING (sweep_id,scope_key)
+    JOIN inventory.sweep_plan_scopes root ON root.sweep_id=$1 AND root.scope_key=w.planned_root_scope_key
+    JOIN inventory.sweep_plans plan ON plan.sweep_id=$1 AND plan.plan_version=1 AND plan.selection_mode='full' AND plan.plan_complete AND plan.planned_count=(SELECT count(*) FROM inventory.sweep_plan_scopes roots WHERE roots.sweep_id=$1)
     WHERE w.sweep_id=$1 AND w.generation>0 AND w.authority_generation=w.generation
       AND w.authority_key IS NOT NULL
+      AND NOT EXISTS(SELECT 1 FROM inventory.sweep_plan_scopes expected
+        WHERE expected.sweep_id=$1 AND NOT EXISTS(SELECT 1 FROM work_queue root_work
+          JOIN scope_outcomes root_outcome ON root_outcome.sweep_id=root_work.sweep_id
+            AND root_outcome.scope_key=root_work.scope_key
+          WHERE root_work.sweep_id=expected.sweep_id AND root_work.scope_key=expected.scope_key
+            AND root_work.generation>0 AND root_work.authority_generation=root_work.generation
+            AND root_outcome.outcome='complete'))
     GROUP BY 1";
 
 // Fetch the outcome by primary key for each returned row. The inclusive index
@@ -23,15 +33,39 @@ const LEGACY_WORK: &str = "SELECT w.scope_key,w.bindings,w.authority_complete, \
     FROM work_queue w WHERE w.sweep_id=$1 AND w.authority_generation=w.generation AND w.generation>0 \
     AND w.authority_key IS NULL AND w.scope_key>=coalesce($2::bytea,''::bytea) AND w.scope_key IS DISTINCT FROM $2 \
     ORDER BY w.scope_key LIMIT 1000";
-const MISSES: &str = "UPDATE resource_scopes s SET missing_complete=CASE WHEN missing_complete<2 THEN missing_complete+1 ELSE missing_complete END,last_seen=$2,completed_sweep=$1 FROM inventory_complete_authorities a WHERE s.scope_key=a.source AND a.complete AND a.prefix AND s.observed_sweep<>$1 AND s.completed_sweep<>$1";
-const MEMBER_MISSES: &str = "UPDATE inventory.scope_members sm SET missing_complete=CASE WHEN missing_complete<2 THEN missing_complete+1 ELSE missing_complete END,completed_sweep=$1 FROM inventory_complete_authorities a WHERE sm.scope_key=a.source AND a.complete AND a.prefix AND sm.observed_sweep<>$1 AND sm.completed_sweep<>$1 AND sm.missing_complete<2";
+const MISSES: &str = "UPDATE resource_scopes s SET missing_complete=CASE WHEN s.authority_fingerprint IS DISTINCT FROM $2 THEN 1 WHEN s.missing_complete<2 THEN s.missing_complete+1 ELSE s.missing_complete END,authority_fingerprint=$2,completed_sweep=$1 FROM inventory_complete_authorities a WHERE s.scope_key=a.source AND a.complete AND a.prefix AND s.authority_fingerprint IS NOT NULL AND s.planned_root_scope_key IS NOT NULL AND s.observed_sweep<>$1 AND s.completed_sweep<>$1 AND EXISTS(SELECT 1 FROM inventory.sweep_plan_scopes root WHERE root.sweep_id=$1 AND root.scope_key=s.planned_root_scope_key) AND EXISTS(SELECT 1 FROM work_queue w JOIN inventory.sweep_plans plan ON plan.sweep_id=w.sweep_id AND plan.plan_version=1 AND plan.selection_mode='full' AND plan.plan_complete AND plan.planned_count=(SELECT count(*) FROM inventory.sweep_plan_scopes roots WHERE roots.sweep_id=w.sweep_id) AND plan.authority_fingerprint=$2 AND NOT EXISTS(SELECT 1 FROM inventory.sweep_plan_scopes expected WHERE expected.sweep_id=plan.sweep_id AND NOT EXISTS(SELECT 1 FROM work_queue root_work JOIN scope_outcomes root_outcome ON root_outcome.sweep_id=root_work.sweep_id AND root_outcome.scope_key=root_work.scope_key WHERE root_work.sweep_id=expected.sweep_id AND root_work.scope_key=expected.scope_key AND root_work.generation>0 AND root_work.authority_generation=root_work.generation AND root_outcome.outcome='complete')) WHERE w.sweep_id=$1 AND w.scope_key=s.work_scope_key AND w.planned_root_scope_key=s.planned_root_scope_key AND COALESCE(NULLIF(w.authority_key,''::bytea),w.scope_key)=s.scope_key AND w.generation>0 AND w.authority_generation=w.generation AND EXISTS(SELECT 1 FROM scope_outcomes o WHERE o.sweep_id=w.sweep_id AND o.scope_key=w.scope_key AND o.outcome='complete'))";
+const MEMBER_MISSES: &str = "UPDATE inventory.scope_members sm SET missing_complete=CASE WHEN sm.authority_fingerprint IS DISTINCT FROM $2 THEN 1 WHEN sm.missing_complete<2 THEN sm.missing_complete+1 ELSE sm.missing_complete END,authority_fingerprint=$2,completed_sweep=$1 FROM inventory_complete_authorities a WHERE sm.scope_key=a.source AND a.complete AND a.prefix AND sm.authority_fingerprint IS NOT NULL AND sm.planned_root_scope_key IS NOT NULL AND sm.observed_sweep<>$1 AND sm.completed_sweep<>$1 AND EXISTS(SELECT 1 FROM inventory.sweep_plan_scopes root WHERE root.sweep_id=$1 AND root.scope_key=sm.planned_root_scope_key) AND EXISTS(SELECT 1 FROM work_queue w JOIN inventory.sweep_plans plan ON plan.sweep_id=w.sweep_id AND plan.plan_version=1 AND plan.selection_mode='full' AND plan.plan_complete AND plan.planned_count=(SELECT count(*) FROM inventory.sweep_plan_scopes roots WHERE roots.sweep_id=w.sweep_id) AND plan.authority_fingerprint=$2 AND NOT EXISTS(SELECT 1 FROM inventory.sweep_plan_scopes expected WHERE expected.sweep_id=plan.sweep_id AND NOT EXISTS(SELECT 1 FROM work_queue root_work JOIN scope_outcomes root_outcome ON root_outcome.sweep_id=root_work.sweep_id AND root_outcome.scope_key=root_work.scope_key WHERE root_work.sweep_id=expected.sweep_id AND root_work.scope_key=expected.scope_key AND root_work.generation>0 AND root_work.authority_generation=root_work.generation AND root_outcome.outcome='complete')) WHERE w.sweep_id=$1 AND w.scope_key=sm.work_scope_key AND w.planned_root_scope_key=sm.planned_root_scope_key AND COALESCE(NULLIF(w.authority_key,''::bytea),w.scope_key)=sm.scope_key AND w.generation>0 AND w.authority_generation=w.generation AND EXISTS(SELECT 1 FROM scope_outcomes o WHERE o.sweep_id=w.sweep_id AND o.scope_key=w.scope_key AND o.outcome='complete'))";
+
+async fn validate_completion_roster(
+    tx: &mut Transaction<'_, Postgres>,
+    sweep: &SweepId,
+) -> Result<(), StoreError> {
+    let complete: bool = sqlx::query_scalar(COMPLETE_ROSTER)
+        .bind(sweep.as_str())
+        .bind(WorkSpec::REGION_UNAVAILABLE_DETAIL)
+        .fetch_one(&mut **tx)
+        .await?;
+    if !complete {
+        return Err(StoreError::Invalid("completion roster is not validated"));
+    }
+    Ok(())
+}
 
 pub(super) async fn stage(
     tx: &mut Transaction<'_, Postgres>,
     sweep: &SweepId,
-) -> Result<(), StoreError> {
+) -> Result<ValidatedCompletionRoster, StoreError> {
+    validate_completion_roster(tx, sweep).await?;
+    let history_authoritative = super::retained_history::authority_prefix(tx, sweep).await?;
     sqlx::query("CREATE TEMP TABLE inventory_complete_authorities(source bytea PRIMARY KEY,complete boolean NOT NULL,prefix boolean NOT NULL) ON COMMIT DROP")
         .execute(&mut **tx).await?;
+    if !history_authoritative {
+        return Ok(ValidatedCompletionRoster {
+            sweep_id: sweep.as_str().to_owned(),
+            authority_fingerprint: None,
+            history_authoritative: false,
+        });
+    }
     sqlx::query(AGGREGATE)
         .bind(sweep.as_str())
         .execute(&mut **tx)
@@ -62,7 +96,29 @@ pub(super) async fn stage(
         drop(row);
         insert(tx, &authorities).await?;
     }
-    Ok(())
+    let authority_fingerprint =
+        crate::inventory::postgres::work::load_full_sweep_plan_authority(tx, sweep).await?;
+    Ok(ValidatedCompletionRoster {
+        sweep_id: sweep.as_str().to_owned(),
+        authority_fingerprint,
+        history_authoritative,
+    })
+}
+
+pub(super) struct ValidatedCompletionRoster {
+    sweep_id: String,
+    authority_fingerprint: Option<[u8; 32]>,
+    history_authoritative: bool,
+}
+
+impl ValidatedCompletionRoster {
+    pub(super) fn belongs_to(&self, sweep: &SweepId) -> bool {
+        self.sweep_id == sweep.as_str()
+    }
+
+    pub(super) fn permits_retirement(&self) -> bool {
+        self.history_authoritative && self.authority_fingerprint.is_some()
+    }
 }
 
 fn reduce(
@@ -97,12 +153,21 @@ async fn insert(
 
 pub(super) async fn misses(
     tx: &mut Transaction<'_, Postgres>,
+    roster: &ValidatedCompletionRoster,
     sweep: &SweepId,
-    at: i64,
 ) -> Result<(), StoreError> {
+    if !roster.belongs_to(sweep) {
+        return Err(StoreError::Invalid("completion roster belongs to another sweep"));
+    }
+    if !roster.history_authoritative {
+        return Ok(());
+    }
+    let Some(authority_fingerprint) = roster.authority_fingerprint else {
+        return Ok(());
+    };
     sqlx::query(MISSES)
         .bind(sweep.as_str())
-        .bind(at)
+        .bind(authority_fingerprint.as_slice())
         .execute(&mut **tx)
         .await?;
     Ok(())
@@ -110,10 +175,21 @@ pub(super) async fn misses(
 
 pub(super) async fn member_misses(
     tx: &mut Transaction<'_, Postgres>,
+    roster: &ValidatedCompletionRoster,
     sweep: &SweepId,
 ) -> Result<(), StoreError> {
+    if !roster.belongs_to(sweep) {
+        return Err(StoreError::Invalid("completion roster belongs to another sweep"));
+    }
+    if !roster.history_authoritative {
+        return Ok(());
+    }
+    let Some(authority_fingerprint) = roster.authority_fingerprint else {
+        return Ok(());
+    };
     sqlx::query(MEMBER_MISSES)
         .bind(sweep.as_str())
+        .bind(authority_fingerprint.as_slice())
         .execute(&mut **tx)
         .await?;
     Ok(())

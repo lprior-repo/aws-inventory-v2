@@ -36,8 +36,11 @@ impl CensusMembers {
 }
 
 impl<'a> EndpointEvidenceSet<'a> {
-    pub(in crate::snapshot) fn is_live(&self, index: usize) -> bool {
-        self.retired.is_live(index)
+    pub(crate) fn is_live(&self, index: usize) -> bool {
+        self.retired
+            .0
+            .get(index / 64)
+            .is_some_and(|word| *word & (1u64 << (index % 64)) == 0)
     }
 
     fn get(&self, endpoint: Endpoint<'_>) -> Option<Endpoint<'a>> {

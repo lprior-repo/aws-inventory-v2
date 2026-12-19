@@ -47,7 +47,7 @@ async fn check_retirement(store: &PgStore, pool: &PgPool, evidence: ChildEvidenc
         sqlx::query_as("SELECT id,missing_complete FROM inventory.resource_scopes ORDER BY id")
             .fetch_all(pool)
             .await?;
-    assert_eq!(first, [("child".into(), 0), ("parent".into(), 1)]);
+    assert_eq!(first, [("child".into(), 0), ("parent".into(), 0)]);
 
     seed_pair(store, "second-miss").await?;
     for _ in 0..2 {
@@ -81,23 +81,20 @@ async fn check_retirement(store: &PgStore, pool: &PgPool, evidence: ChildEvidenc
     )
     .fetch_all(pool)
     .await?;
-    match evidence {
-        ChildEvidence::Observed => {
-            assert_eq!(ids, ["child"]);
-            assert_eq!(facets, ["child"]);
-            assert_eq!(scopes, [("child".into(), "second-miss".into(), 0)]);
-        }
-        ChildEvidence::Partial => {
-            assert_eq!(ids, ["child"]);
-            assert_eq!(facets, ["child"]);
-            assert_eq!(scopes, [("child".into(), "initial".into(), 0)]);
-        }
-        ChildEvidence::CompleteAbsent => {
-            assert!(ids.is_empty());
-            assert!(facets.is_empty());
-            assert!(scopes.is_empty());
-        }
-    }
+    let expected_ids = ["child", "parent"];
+    assert_eq!(ids, expected_ids);
+    assert_eq!(facets, expected_ids);
+    let expected_scopes = match evidence {
+        ChildEvidence::Observed => [
+            ("child".into(), "second-miss".into(), 0),
+            ("parent".into(), "initial".into(), 0),
+        ],
+        ChildEvidence::Partial | ChildEvidence::CompleteAbsent => [
+            ("child".into(), "initial".into(), 0),
+            ("parent".into(), "initial".into(), 0),
+        ],
+    };
+    assert_eq!(scopes, expected_scopes);
     Ok(())
 }
 
@@ -113,7 +110,7 @@ async fn seed_pair(store: &PgStore, sweep: &str) -> TestResult {
 
 #[tokio::test]
 #[ignore = "requires INVENTORY_POSTGRES_URL"]
-async fn grouped_empty_pages_retire_only_children_with_two_complete_misses() -> TestResult {
+async fn grouped_empty_pages_preserve_resources_without_retained_authority() -> TestResult {
     pages::run(async |store, pool, _| {
         for (name, at, observed) in [
             ("initial", 10, true),

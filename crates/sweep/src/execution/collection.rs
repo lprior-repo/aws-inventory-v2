@@ -261,6 +261,21 @@ impl Resources {
                 connections_closed: current
                     .connections_closed
                     .saturating_sub(self.statistics_baseline.connections_closed),
+                capacity_evictions: current
+                    .capacity_evictions
+                    .saturating_sub(self.statistics_baseline.capacity_evictions),
+                idle_gaps: current
+                    .idle_gaps
+                    .saturating_sub(self.statistics_baseline.idle_gaps),
+                idle_gap_p99_ns: current.idle_gap_p99_ns,
+                idle_gap_max_ns: current.idle_gap_max_ns,
+                idle_gaps_over_timeout: current
+                    .idle_gaps_over_timeout
+                    .saturating_sub(self.statistics_baseline.idle_gaps_over_timeout),
+                idle_gap_reconnects: current
+                    .idle_gap_reconnects
+                    .saturating_sub(self.statistics_baseline.idle_gap_reconnects),
+                idle_gap_reconnect_rate_ppm: current.idle_gap_reconnect_rate_ppm,
                 requests_reused: current
                     .requests_reused
                     .saturating_sub(self.statistics_baseline.requests_reused),
@@ -276,6 +291,15 @@ impl Resources {
                 tcp_deadlines: current
                     .tcp_deadlines
                     .saturating_sub(self.statistics_baseline.tcp_deadlines),
+                dns_ns: current
+                    .dns_ns
+                    .saturating_sub(self.statistics_baseline.dns_ns),
+                tcp_ns: current
+                    .tcp_ns
+                    .saturating_sub(self.statistics_baseline.tcp_ns),
+                tls_ns: current
+                    .tls_ns
+                    .saturating_sub(self.statistics_baseline.tls_ns),
                 tls_deadlines: current
                     .tls_deadlines
                     .saturating_sub(self.statistics_baseline.tls_deadlines),
@@ -287,9 +311,19 @@ impl Resources {
                     .saturating_sub(self.statistics_baseline.connection_admission_wait_ns),
                 handshake_p99_ns: current.handshake_p99_ns,
                 handshake_max_ns: current.handshake_max_ns,
+                dns_p99_ns: current.dns_p99_ns,
+                dns_max_ns: current.dns_max_ns,
+                tcp_p99_ns: current.tcp_p99_ns,
+                tcp_max_ns: current.tcp_max_ns,
+                tls_p99_ns: current.tls_p99_ns,
+                tls_max_ns: current.tls_max_ns,
                 http2_requests: current
                     .http2_requests
                     .saturating_sub(self.statistics_baseline.http2_requests),
+                endpoint_phase_histograms: crate::metrics::endpoint_phase_delta(
+                    &current.endpoint_phase_histograms,
+                    &self.statistics_baseline.endpoint_phase_histograms,
+                ),
                 hosts: current.hosts.saturating_sub(self.statistics_baseline.hosts),
             }
         });

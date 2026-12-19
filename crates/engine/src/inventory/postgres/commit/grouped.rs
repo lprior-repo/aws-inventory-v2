@@ -112,13 +112,14 @@ pub(super) async fn persist(
 const OBSERVE: &str = "
 WITH input AS (
     SELECT * FROM UNNEST($1::text[], $2::text[], $3::text[], $4::text[],
-        $5::bytea[], $6::bigint[], $7::text[], $8::text[], $9::text[], $10::text[], $11::text[])
-    u(account,region,kind,id,scope_key,seen,sweep,pa,pr,pk,pid)
+        $5::bytea[], $6::bigint[], $7::text[], $8::text[], $9::text[], $10::text[], $11::text[], $12::bytea[], $13::bytea[], $14::bytea[])
+    u(account,region,kind,id,scope_key,seen,sweep,pa,pr,pk,pid,work_scope,root_scope,authority)
 ), observed AS (
-    INSERT INTO resource_scopes(account,region,kind,id,scope_key,last_seen,missing_complete,observed_sweep)
-    SELECT account,region,kind,id,scope_key,seen,0,sweep FROM input
+    INSERT INTO resource_scopes(account,region,kind,id,scope_key,work_scope_key,planned_root_scope_key,authority_fingerprint,last_seen,missing_complete,observed_sweep)
+    SELECT account,region,kind,id,scope_key,work_scope,root_scope,authority,seen,0,sweep FROM input
     ON CONFLICT(account,region,kind,id,scope_key) DO UPDATE SET
-      last_seen=EXCLUDED.last_seen,missing_complete=0,observed_sweep=EXCLUDED.observed_sweep
+      last_seen=EXCLUDED.last_seen,missing_complete=0,observed_sweep=EXCLUDED.observed_sweep,
+      work_scope_key=EXCLUDED.work_scope_key,planned_root_scope_key=EXCLUDED.planned_root_scope_key,authority_fingerprint=EXCLUDED.authority_fingerprint
 )
 INSERT INTO resource_parents(parent_account,parent_region,parent_kind,parent_id,
                               child_account,child_region,child_kind,child_id,scope_key)
@@ -132,6 +133,22 @@ async fn observe(
     let keys = Keys::new(owners.iter().map(|(key, _)| *key));
     let contexts = owners.iter().map(|(_, context)| *context);
     let parents = contexts.clone().map(|c| c.page.lease.scope().parent());
+    let work_scopes = contexts
+        .clone()
+        .map(|context| crate::inventory::work::transitions::encode_scope(context.page.lease.scope()))
+        .collect::<Result<Vec<_>, _>>()?;
+    let mut lineages = Vec::with_capacity(owners.len());
+    for (index, (_, context)) in owners.iter().enumerate() {
+        let work_scope = work_scopes.get(index).ok_or(StoreError::Invalid("missing encoded work scope"))?;
+        lineages.push(
+            crate::inventory::postgres::work::load_work_scope_lineage(
+                tx,
+                context.page.lease.sweep(),
+                work_scope,
+            )
+            .await?,
+        );
+    }
     sqlx::query(OBSERVE)
         .bind(keys.accounts)
         .bind(keys.regions)
@@ -177,6 +194,9 @@ async fn observe(
                 .map(|p| p.map(|k| k.id.as_str()))
                 .collect::<Vec<_>>(),
         )
+        .bind(work_scopes)
+        .bind(lineages.iter().map(|lineage| lineage.as_ref().map(|(_, root)| root.as_slice())).collect::<Vec<_>>())
+        .bind(lineages.iter().map(|lineage| lineage.as_ref().map(|(fingerprint, _)| fingerprint.to_vec())).collect::<Vec<_>>())
         .execute(&mut **tx)
         .await?;
     Ok(())

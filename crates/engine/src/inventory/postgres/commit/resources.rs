@@ -14,7 +14,7 @@ use std::collections::BTreeMap;
 
 // Ordinals address states directly; sorting wide facet payloads adds no contract.
 // Materialize one resource match for observation, parent links, and facets.
-const LOAD: &str = "WITH input AS (SELECT * FROM UNNEST($1::text[],$2::text[],$3::text[],$4::text[]) WITH ORDINALITY u(account,region,kind,id,ordinal)), existing AS MATERIALIZED (SELECT input.*,r.content_hash,r.first_seen,r.last_changed,r.name AS resource_name FROM input JOIN resources r USING(account,region,kind,id)), seen AS (INSERT INTO resource_scopes(account,region,kind,id,scope_key,last_seen,missing_complete,observed_sweep) SELECT account,region,kind,id,$5,$6,0,$7 FROM existing ON CONFLICT(account,region,kind,id,scope_key) DO UPDATE SET last_seen=EXCLUDED.last_seen,missing_complete=0,observed_sweep=EXCLUDED.observed_sweep), parents AS (INSERT INTO resource_parents(parent_account,parent_region,parent_kind,parent_id,child_account,child_region,child_kind,child_id,scope_key) SELECT $8,$9,$10,$11,account,region,kind,id,$5 FROM existing WHERE $8::text IS NOT NULL ON CONFLICT DO NOTHING) SELECT existing.ordinal,existing.content_hash,existing.first_seen,existing.last_changed,existing.resource_name,f.* FROM existing LEFT JOIN resource_facets f ON f.account=existing.account AND f.region=existing.region AND f.kind=existing.kind AND f.id=existing.id AND f.source_key=$5 AND f.service=$12 AND f.operation=$13";
+const LOAD: &str = "WITH input AS (SELECT * FROM UNNEST($1::text[],$2::text[],$3::text[],$4::text[]) WITH ORDINALITY u(account,region,kind,id,ordinal)), existing AS MATERIALIZED (SELECT input.*,r.content_hash,r.first_seen,r.last_changed,r.name AS resource_name FROM input JOIN resources r USING(account,region,kind,id)), seen AS (INSERT INTO resource_scopes(account,region,kind,id,scope_key,work_scope_key,planned_root_scope_key,authority_fingerprint,last_seen,missing_complete,observed_sweep) SELECT account,region,kind,id,$5,$14,$15,$16,$6,0,$7 FROM existing ON CONFLICT(account,region,kind,id,scope_key) DO UPDATE SET last_seen=EXCLUDED.last_seen,missing_complete=0,observed_sweep=EXCLUDED.observed_sweep,work_scope_key=EXCLUDED.work_scope_key,planned_root_scope_key=EXCLUDED.planned_root_scope_key,authority_fingerprint=EXCLUDED.authority_fingerprint), parents AS (INSERT INTO resource_parents(parent_account,parent_region,parent_kind,parent_id,child_account,child_region,child_kind,child_id,scope_key) SELECT $8,$9,$10,$11,account,region,kind,id,$5 FROM existing WHERE $8::text IS NOT NULL ON CONFLICT DO NOTHING) SELECT existing.ordinal,existing.content_hash,existing.first_seen,existing.last_changed,existing.resource_name,f.* FROM existing LEFT JOIN resource_facets f ON f.account=existing.account AND f.region=existing.region AND f.kind=existing.kind AND f.id=existing.id AND f.source_key=$5 AND f.service=$12 AND f.operation=$13";
 
 pub(in crate::inventory::postgres) struct State<'a> {
     pub key: &'a ResourceKey,
@@ -71,7 +71,22 @@ pub(super) async fn load(
     // for SQL ordinals, then address mutable states directly by ordinal.
     let mut ordered = states.values_mut().collect::<Vec<_>>();
     let keys = Keys::new(ordered.iter().map(|state| state.key));
-    let mut rows = select(&keys, context.page, &context.identity.source).fetch(&mut **tx);
+    let work_scope = crate::inventory::work::transitions::encode_scope(context.page.lease.scope())?;
+    let lineage = crate::inventory::postgres::work::load_work_scope_lineage(
+        tx,
+        context.page.lease.sweep(),
+        &work_scope,
+    )
+    .await?;
+    let mut rows = select(
+        &keys,
+        context.page,
+        &context.identity.source,
+        &work_scope,
+        lineage.as_ref().map(|(_, root)| root.as_slice()),
+        lineage.as_ref().map(|(fingerprint, _)| fingerprint.as_slice()),
+    )
+    .fetch(&mut **tx);
     while let Some(row) = rows.try_next().await? {
         let index = ordinal(&row)?;
         let state = ordered
@@ -149,6 +164,9 @@ fn select(
     keys: &Keys<'_>,
     page: &PageCommit,
     scope: &[u8],
+    work_scope: &[u8],
+    planned_root: Option<&[u8]>,
+    authority: Option<&[u8]>,
 ) -> sqlx::query::Query<'static, Postgres, sqlx::postgres::PgArguments> {
     let parent = page.lease.scope().parent();
     sqlx::query(LOAD)
@@ -165,6 +183,9 @@ fn select(
         .bind(parent.map(|key| key.id.as_str()))
         .bind(page.lease.scope().service().as_str())
         .bind(page.lease.scope().operation().as_str())
+        .bind(work_scope)
+        .bind(planned_root)
+        .bind(authority)
 }
 
 #[cfg(test)]

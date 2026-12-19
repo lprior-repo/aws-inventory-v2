@@ -21,11 +21,26 @@ const METRICS: &[&str] = &[
     "api_retries",
     "api_throttles",
     "connections_opened",
+    "connections_closed",
+    "capacity_evictions",
+    "idle_gaps",
+    "idle_gaps_over_timeout",
+    "idle_gap_reconnects",
+    "idle_gap_reconnect_rate_ppm",
     "requests_sent",
     "requests_reused",
     "http2_requests",
     "bytes_read",
     "handshake_ns",
+    "dns_p99_ns",
+    "dns_max_ns",
+    "tcp_p99_ns",
+    "tcp_max_ns",
+    "tls_p99_ns",
+    "tls_max_ns",
+    "dns_ns",
+    "tcp_ns",
+    "tls_ns",
     "hosts",
     "request_errors",
     "pages",
@@ -41,14 +56,40 @@ const METRICS: &[&str] = &[
 ];
 const MAYBE_METRICS: &[&str] = &[
     "connections_opened",
+    "connections_closed",
+    "capacity_evictions",
+    "idle_gaps",
+    "idle_gaps_over_timeout",
+    "idle_gap_reconnects",
+    "idle_gap_reconnect_rate_ppm",
     "requests_sent",
     "requests_reused",
     "http2_requests",
     "bytes_read",
     "handshake_ns",
+    "dns_p99_ns",
+    "dns_max_ns",
+    "tcp_p99_ns",
+    "tcp_max_ns",
+    "tls_p99_ns",
+    "tls_max_ns",
+    "dns_ns",
+    "tcp_ns",
+    "tls_ns",
     "hosts",
     "request_errors",
 ];
+
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) struct EndpointPhaseLine {
+    pub service: String,
+    pub region: String,
+    pub phase: String,
+    pub samples: u64,
+    pub p50_ns: u64,
+    pub p99_ns: u64,
+    pub max_ns: u64,
+}
 
 #[derive(Debug, PartialEq, Eq)]
 pub(crate) struct SweepLines {
@@ -57,6 +98,7 @@ pub(crate) struct SweepLines {
     pub child_scope_census: (u64, [u8; 32], [u8; 32]),
     pub process_metrics_available: bool,
     pub writer_synchronous_commit: Option<String>,
+    pub endpoint_phases: Vec<EndpointPhaseLine>,
 }
 impl SweepLines {
     pub(crate) fn get(&self, key: &str) -> Result<u64, String> {
@@ -126,6 +168,7 @@ pub(crate) fn parse(output: &str) -> Result<SweepLines, String> {
         child_scope_census: (count, xor, sum),
         process_metrics_available,
         writer_synchronous_commit: writer_synchronous_commit(output),
+        endpoint_phases: endpoint_phase_lines(output)?,
     })
 }
 
@@ -166,6 +209,75 @@ fn child_scope_census(output: &str) -> Result<(u64, [u8; 32], [u8; 32]), String>
     Ok((count, decode(xor_text)?, decode(sum_text)?))
 }
 
+fn endpoint_phase_lines(output: &str) -> Result<Vec<EndpointPhaseLine>, String> {
+    let headers = output
+        .lines()
+        .filter(|line| line.split_whitespace().next() == Some("endpoint_phase_histograms"))
+        .collect::<Vec<_>>();
+    if headers.is_empty() {
+        return Ok(Vec::new());
+    }
+    if headers.len() != 1
+        || headers[0].split_whitespace().collect::<Vec<_>>()
+            != [
+                "endpoint_phase_histograms",
+                "service",
+                "region",
+                "phase",
+                "samples",
+                "p50_ns",
+                "p99_ns",
+                "max_ns",
+            ]
+    {
+        return Err("invalid endpoint phase histogram header".into());
+    }
+    let mut lines = output.lines();
+    while lines
+        .by_ref()
+        .any(|line| line.split_whitespace().next() != Some("endpoint_phase_histograms"))
+    {}
+    let rows = lines
+        .take_while(|line| line.starts_with("  "))
+        .filter(|line| !line.trim().is_empty())
+        .collect::<Vec<_>>();
+    let mut phases = Vec::with_capacity(rows.len());
+    rows.into_iter().try_for_each(|line| {
+        let mut fields = line.split_whitespace();
+        let service = fields.next().ok_or("endpoint phase service missing")?;
+        let region = fields.next().ok_or("endpoint phase region missing")?;
+        let phase = fields.next().ok_or("endpoint phase name missing")?;
+        if !matches!(phase, "dns" | "tcp" | "tls") {
+            return Err(format!("invalid endpoint phase {phase}"));
+        }
+        let mut number = || -> Result<u64, String> {
+            fields
+                .next()
+                .ok_or_else(|| "endpoint phase number missing".to_owned())?
+                .parse::<u64>()
+                .map_err(|_| "invalid endpoint phase number".to_owned())
+        };
+        let samples = number()?;
+        let p50_ns = number()?;
+        let p99_ns = number()?;
+        let max_ns = number()?;
+        if fields.next().is_some() {
+            return Err("extra endpoint phase field".into());
+        }
+        phases.push(EndpointPhaseLine {
+            service: service.to_owned(),
+            region: region.to_owned(),
+            phase: phase.to_owned(),
+            samples,
+            p50_ns,
+            p99_ns,
+            max_ns,
+        });
+        Ok(())
+    })?;
+    Ok(phases)
+}
+
 fn writer_synchronous_commit(output: &str) -> Option<String> {
     let mut reports = output
         .lines()
@@ -198,6 +310,23 @@ pub(super) mod tests {
             "0".repeat(64)
         )
     }
+    #[test]
+    fn parses_service_region_transport_phases_without_merging_asymmetric_samples() -> Result<(), String> {
+        let text = format!(
+            "{}endpoint_phase_histograms service region phase samples p50_ns p99_ns max_ns\n  s3 us-east-1 dns 2 5 7 8\n  s3 us-east-1 tcp 3 11 15 16\n  s3 us-east-1 tls 4 21 31 32\n",
+            valid()
+        );
+        let parsed = parse(&text)?;
+        assert_eq!(parsed.endpoint_phases.len(), 3);
+        assert_eq!(parsed.endpoint_phases[0].phase, "dns");
+        assert_eq!(parsed.endpoint_phases[0].samples, 2);
+        assert_eq!(parsed.endpoint_phases[1].phase, "tcp");
+        assert_eq!(parsed.endpoint_phases[1].samples, 3);
+        assert_eq!(parsed.endpoint_phases[2].phase, "tls");
+        assert_eq!(parsed.endpoint_phases[2].samples, 4);
+        Ok(())
+    }
+
     #[test]
     fn parses_the_collectors_default_summary() -> Result<(), String> {
         let output = include_str!("../../../../tests/sweep-summary-default.txt");
