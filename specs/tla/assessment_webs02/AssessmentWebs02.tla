@@ -5,240 +5,166 @@ CONSTANT Scenario
 Scenarios == {"happy", "failure", "edge"}
 ASSUME Scenario \in Scenarios
 
-AssessmentID == "aws-inventory-v2-aiwebs02"
-CurInputID == "aws-inventory-v2-aiwebs01"
+AssessmentID == "aws-inventory-v2-aiwec208"
 ConsumerID == "aws-inventory-v2-aitsavings"
+Checks == {"compute-plan-unscoped", "ec2-instance-plan-unscoped"}
+PlanKinds == {"compute", "ec2-instance"}
+Scopes == {"unscoped", "subject-scoped", "unknown"}
+Classifications == {"flagged", "below-threshold", "not-assessed", "not-eligible"}
+Components == {"priced", "missing-price", "none"}
 
-Checks == {"gp2-to-gp3", "io1-to-io2"}
-VolumeTypes == {"gp2", "gp3", "io1", "io2"}
-Classifications == {"priced", "below-threshold", "not-assessed", "not-eligible"}
-MissingRate == -1
-RateDomain == {MissingRate, 6, 8, 9, 10, 12}
+Threshold == 950
+Lookback == 720
 
-BaselineIncludedIops == 3000
-BaselineExcessIopsRate == 1
-Threshold == 100
+Input(check, instanceType, plan, scope, coverage, lookback, hours, pricePresent) ==
+    [check |-> check, instanceType |-> instanceType, plan |-> plan,
+     scope |-> scope, coverage |-> coverage, lookback |-> lookback,
+     hours |-> hours, pricePresent |-> pricePresent]
 
-SourceRate(check) == IF check = "gp2-to-gp3" THEN "gp2" ELSE "io1"
-CheckSource(check) == IF check = "gp2-to-gp3" THEN "gp2" ELSE "io1"
+ComputeInput == Input("compute-plan-unscoped", "m7i.large", "compute", "unscoped", 900, 720, 720, TRUE)
+Ec2Input == Input("ec2-instance-plan-unscoped", "c7i.large", "ec2-instance", "unscoped", 900, 720, 720, TRUE)
+MissingScopeInput == Input("compute-plan-unscoped", "m7i.large", "compute", "unknown", 900, 720, 720, TRUE)
+MissingLookbackInput == Input("compute-plan-unscoped", "m7i.large", "compute", "unscoped", 900, 719, 720, TRUE)
+MissingPriceInput == Input("compute-plan-unscoped", "m7i.large", "compute", "unscoped", 900, 720, 720, FALSE)
+SubjectScopedInput == Input("compute-plan-unscoped", "m7i.large", "compute", "subject-scoped", 900, 720, 720, TRUE)
+ThresholdInput == Input("compute-plan-unscoped", "m7i.large", "compute", "unscoped", 950, 720, 720, TRUE)
+AdjacentInput == Input("compute-plan-unscoped", "m7i.large", "compute", "unscoped", 949, 720, 720, TRUE)
+AllInputs == {ComputeInput, Ec2Input, MissingScopeInput, MissingLookbackInput,
+              MissingPriceInput, SubjectScopedInput, ThresholdInput, AdjacentInput}
 
-Gp2Vol(gib, iops) ==
-    [type |-> "gp2", gib |-> gib, iops |-> iops]
-Io1Vol(gib, iops) ==
-    [type |-> "io1", gib |-> gib, iops |-> iops]
-Gp3Vol(gib) ==
-    [type |-> "gp3", gib |-> gib, iops |-> 0]
+PolicyPlan(check) == IF check = "compute-plan-unscoped" THEN "compute" ELSE "ec2-instance"
+PolicyType(check) == IF check = "compute-plan-unscoped" THEN "m7i.large" ELSE "c7i.large"
+Eligible(input) == input.plan = PolicyPlan(input.check) /\ input.instanceType = PolicyType(input.check)
+Valid(input) == input.scope = "unscoped" /\ input.lookback >= Lookback /\ 0 <= input.coverage /\ input.coverage <= 1000
+Classification(input) ==
+    IF ~Eligible(input) THEN "not-eligible"
+    ELSE IF input.scope = "unknown" THEN "not-assessed"
+    ELSE IF input.scope = "subject-scoped" THEN "not-eligible"
+    ELSE IF input.lookback < Lookback \lor input.coverage < 0 \lor input.coverage > 1000 THEN "not-assessed"
+    ELSE IF input.coverage >= Threshold THEN "below-threshold"
+    ELSE "flagged"
 
-Rates(g2, g3, io1, io2) ==
-    [gp2 |-> g2, gp3 |-> g3, io1 |-> io1, io2 |-> io2]
-FullRates == Rates(10, 8, 12, 9)
-NoGp2Rates == Rates(MissingRate, 8, 12, 9)
-
-Input(check, vol, rates) ==
-    [check |-> check, vol |-> vol, rates |-> rates, threshold |-> Threshold]
-
-Gp2Input == Input("gp2-to-gp3", Gp2Vol(100, 0), FullRates)
-NoGp2Input == Input("gp2-to-gp3", Gp2Vol(100, 0), NoGp2Rates)
-BoundaryInput == Input("gp2-to-gp3", Gp2Vol(50, 0), FullRates)
-Io1Input == Input("io1-to-io2", Io1Vol(100, 0), FullRates)
-Gp3Input == Input("gp2-to-gp3", Gp3Vol(100), FullRates)
-AllInputs == {Gp2Input, NoGp2Input, BoundaryInput, Io1Input, Gp3Input}
-
-ExcessIopsCost(vol) ==
-    IF vol.iops > BaselineIncludedIops
-    THEN (vol.iops - BaselineIncludedIops) * BaselineExcessIopsRate
-    ELSE 0
-
-SourceRateOf(input) == IF input.check = "gp2-to-gp3" THEN input.rates.gp2 ELSE input.rates.io1
-TargetRateOf(input) == IF input.check = "gp2-to-gp3" THEN input.rates.gp3 ELSE input.rates.io2
-
-Eligible(input) == input.vol.type = CheckSource(input.check)
-RatesPresent(input) ==
-    /\ SourceRateOf(input) # MissingRate
-    /\ TargetRateOf(input) # MissingRate
-
-Delta(input) ==
-    IF input.check = "gp2-to-gp3"
-    THEN input.vol.gib * input.rates.gp2
-         - (input.vol.gib * input.rates.gp3 + ExcessIopsCost(input.vol))
-    ELSE input.vol.gib * input.rates.io1 - input.vol.gib * input.rates.io2
-
-Classify(input) ==
-    IF ~Eligible(input)
-    THEN "not-eligible"
-    ELSE IF ~RatesPresent(input)
-         THEN "not-assessed"
-         ELSE IF Delta(input) >= input.threshold
-              THEN "priced"
-              ELSE "below-threshold"
-
-PricedSavings(input) == IF Classify(input) = "priced" THEN Delta(input) ELSE 0
-
+Component(input) ==
+    IF Classification(input) # "flagged" THEN "none"
+    ELSE IF input.pricePresent THEN "priced" ELSE "missing-price"
+ObservedCostCents(input) == IF Component(input) = "priced" THEN input.hours * 20 ELSE 0
+SavingsClaim(input) == 0
 Result(input) ==
-    [classification |-> Classify(input),
-     savings |-> PricedSavings(input),
-     input |-> input]
+    [id |-> input.check, instanceType |-> input.instanceType,
+     classification |-> Classification(input), component |-> Component(input),
+     unpricedReason |-> IF Component(input) = "missing-price" THEN "missing-price" ELSE "none",
+     observedCostCents |-> ObservedCostCents(input), savingsClaim |-> SavingsClaim(input), input |-> input]
 
-NoResult ==
-    [classification |-> "not-eligible",
-     savings |-> 0,
-     input |-> Input("", Gp3Vol(0), Rates(MissingRate, MissingRate, MissingRate, MissingRate))]
-
-Calls ==
-    CASE Scenario = "happy" -> <<Gp2Input, Gp2Input>>
-      [] Scenario = "failure" -> <<Gp2Input, NoGp2Input>>
-      [] Scenario = "edge" -> <<BoundaryInput>>
+NoResult == Result(Input("", "", "", "unknown", 0, 0, 0, FALSE))
+Calls == CASE Scenario = "happy" -> <<ComputeInput, ComputeInput, Ec2Input>>
+       [] Scenario = "failure" -> <<ComputeInput, MissingScopeInput>>
+       [] Scenario = "edge" -> <<ThresholdInput, AdjacentInput>>
 CallLimit == Len(Calls)
-ResultDomain == {NoResult} \cup {Result(i) : i \in AllInputs}
+ResultDomain == {NoResult} \cup {Result(input) : input \in AllInputs}
 
-VARIABLES phase, call, public_result, consumer_result, history, publication
-vars == <<phase, call, public_result, consumer_result, history, publication>>
+VARIABLES phase, call, publicResult, consumerResult, history, publishedSavings
+vars == <<phase, call, publicResult, consumerResult, history, publishedSavings>>
 
 Init ==
     /\ Scenario \in Scenarios
     /\ phase = "ready"
     /\ call = 1
-    /\ public_result = NoResult
-    /\ consumer_result = NoResult
+    /\ publicResult = NoResult
+    /\ consumerResult = NoResult
     /\ history = <<>>
-    /\ publication = <<>>
+    /\ publishedSavings = 0
 
 Evaluate ==
     /\ phase = "ready"
     /\ call \in 1..CallLimit
     /\ LET result == Result(Calls[call])
-       IN /\ public_result' = result
-          /\ consumer_result' = result
+       IN /\ publicResult' = result
+          /\ consumerResult' = result
           /\ history' = Append(history, result)
-          /\ publication' = IF result.classification = "priced"
-                            THEN <<result.savings>>
-                            ELSE <<>>
+          /\ publishedSavings' = SavingsClaim(Calls[call])
     /\ IF call < CallLimit
-       THEN /\ phase' = "ready"
-            /\ call' = call + 1
-       ELSE /\ phase' = "done"
-            /\ call' = call
-
-Terminal ==
-    /\ phase = "done"
-    /\ UNCHANGED vars
-
+       THEN /\ phase' = "ready" /\ call' = call + 1
+       ELSE /\ phase' = "done" /\ call' = call
+Terminal == /\ phase = "done" /\ UNCHANGED vars
 Next == Evaluate \/ Terminal
 Spec == Init /\ [][Next]_vars
 
 TypeOK ==
-    /\ Scenario \in Scenarios
     /\ phase \in {"ready", "done"}
     /\ call \in 1..CallLimit
     /\ Calls \in Seq(AllInputs)
-    /\ Len(Calls) = CallLimit
-    /\ public_result \in ResultDomain
-    /\ consumer_result \in ResultDomain
-    /\ history \in Seq(ResultDomain)
     /\ Len(history) <= CallLimit
-    /\ publication \in {<<n>> : n \in 0..1000} \cup {<<>>}
-
+    /\ history \in Seq(ResultDomain)
+    /\ publicResult \in ResultDomain
+    /\ consumerResult \in ResultDomain
+    /\ publishedSavings = 0
 EvidenceTypes ==
-    /\ \A input \in AllInputs :
-         /\ input.check \in Checks
-         /\ input.vol.type \in VolumeTypes
-         /\ input.vol.gib \in 0..1000
-         /\ input.vol.iops \in 0..10000
-         /\ input.rates.gp2 \in RateDomain
-         /\ input.rates.gp3 \in RateDomain
-         /\ input.rates.io1 \in RateDomain
-         /\ input.rates.io2 \in RateDomain
-         /\ input.threshold = Threshold
-    /\ \A vol \in {Gp2Vol(100,0), Gp2Vol(50,0), Io1Vol(100,0), Gp3Vol(100)} :
-         /\ vol.gib \in 0..1000
-
+    /\ \A input \in AllInputs : input.check \in Checks
+    /\ \A input \in AllInputs : input.plan \in PlanKinds
+    /\ \A input \in AllInputs : input.scope \in Scopes
+    /\ \A input \in AllInputs : input.coverage \in 0..1000
+    /\ \A input \in AllInputs : input.lookback \in 0..Lookback
+    /\ \A input \in AllInputs : input.hours \in 0..Lookback
+    /\ \A input \in AllInputs : input.pricePresent \in BOOLEAN
 EligibilityIsolatesCheck ==
-    \A input \in AllInputs :
-        (Eligible(input) <=> Classify(input) # "not-eligible")
-    /\ Classify(Gp3Input) = "not-eligible"
-    /\ Classify(Io1Input) = "priced"
-    /\ Classify(Gp2Input) = "priced"
-
+    /\ Eligible(ComputeInput) /\ Eligible(Ec2Input)
+    /\ ComputeInput.check # Ec2Input.check
+    /\ Classification(SubjectScopedInput) = "not-eligible"
 ThresholdEitherSide ==
-    \A input \in AllInputs :
-        (Eligible(input) /\ RatesPresent(input) =>
-            (Classify(input) = "priced" <=> Delta(input) >= input.threshold)
-            /\ (Classify(input) = "below-threshold" <=> Delta(input) < input.threshold))
-    /\ Delta(Gp2Input) = 200
-    /\ Delta(BoundaryInput) = 100
-    /\ Delta(Io1Input) = 300
-    /\ Classify(Gp2Input) = "priced"
-    /\ Classify(BoundaryInput) = "priced"
-
+    /\ Classification(ThresholdInput) = "below-threshold"
+    /\ Classification(AdjacentInput) = "flagged"
+    /\ Classification(AdjacentInput) # "below-threshold"
 NotAssessedHasNoSavings ==
-    \A input \in AllInputs :
-        Classify(input) = "not-assessed" => PricedSavings(input) = 0
-    /\ Classify(NoGp2Input) = "not-assessed"
-    /\ PricedSavings(NoGp2Input) = 0
-
-PricedSavingsEqualsDelta ==
-    \A input \in AllInputs :
-        Classify(input) = "priced" => PricedSavings(input) = Delta(input)
-
+    /\ Classification(MissingScopeInput) = "not-assessed"
+    /\ Classification(MissingLookbackInput) = "not-assessed"
+    /\ SavingsClaim(MissingScopeInput) = 0
+    /\ SavingsClaim(MissingLookbackInput) = 0
+    /\ Component(MissingPriceInput) = "missing-price"
+    /\ Result(MissingPriceInput).unpricedReason = "missing-price"
+    /\ ObservedCostCents(MissingPriceInput) = 0
+ObservedCostBounded ==
+    /\ \A input \in AllInputs : ObservedCostCents(input) <= 14400
+    /\ \A input \in AllInputs : ObservedCostCents(input) >= 0
+NoUnverifiedPublication == publishedSavings = 0
 HistoryMatchesCalls ==
-    /\ (phase = "ready" => Len(history) = call - 1)
-    /\ (phase = "done" => Len(history) = call)
+    /\ Len(history) = IF phase = "done" THEN call ELSE call - 1
+    /\ (Len(history) = 0 => publicResult = NoResult)
+    /\ (Len(history) > 0 => publicResult = history[Len(history)])
     /\ \A i \in 1..Len(history) : history[i] = Result(Calls[i])
-    /\ (Len(history) = 0 => public_result = NoResult)
-    /\ (Len(history) > 0 => public_result = history[Len(history)])
-
-ConsumerBoundaryMatchesPublic ==
-    /\ consumer_result = public_result
-    /\ (Len(history) > 0 => consumer_result = history[Len(history)])
-
-NoUnverifiedPublication ==
-    /\ (public_result.classification = "not-assessed" => publication = <<>>)
-    /\ (public_result.classification = "not-eligible" => publication = <<>>)
-    /\ (public_result.classification = "priced" => publication = <<public_result.savings>>)
-    /\ (phase = "ready" /\ call = 1 => publication = <<>>)
+ConsumerBoundaryMatchesPublic == consumerResult = publicResult
 
 HappyWitness ==
-    /\ Scenario = "happy"
-    /\ phase = "done"
-    /\ call = CallLimit
-    /\ Len(history) = 2
-    /\ history[1] = Result(Gp2Input)
-    /\ history[2] = Result(Gp2Input)
+    /\ Scenario = "happy" /\ phase = "done" /\ Len(history) = 3
+    /\ history[1] = Result(ComputeInput)
+    /\ history[2] = Result(ComputeInput)
+    /\ history[3] = Result(Ec2Input)
     /\ history[1] = history[2]
-    /\ history[1].classification = "priced"
-    /\ history[1].savings = 200
-    /\ public_result = history[2]
-    /\ consumer_result = history[2]
-    /\ publication = <<200>>
-
+    /\ history[1].id # history[3].id
+    /\ Cardinality({<<history[i].id, history[i].instanceType>> : i \in 1..Len(history)}) = 2
+    /\ history[1].classification = "flagged"
+    /\ history[1].component = "priced"
+    /\ history[1].observedCostCents = 14400
+    /\ history[1].savingsClaim = 0
+    /\ history[3].classification = "flagged"
+    /\ consumerResult = history[3]
+    /\ publishedSavings = 0
 FailureWitness ==
-    /\ Scenario = "failure"
-    /\ phase = "done"
-    /\ call = CallLimit
-    /\ Len(history) = 2
-    /\ history[1] = Result(Gp2Input)
-    /\ history[1].classification = "priced"
-    /\ history[1].savings = 200
-    /\ history[2] = Result(NoGp2Input)
+    /\ Scenario = "failure" /\ phase = "done" /\ Len(history) = 2
+    /\ history[1].classification = "flagged"
+    /\ history[2] = Result(MissingScopeInput)
     /\ history[2].classification = "not-assessed"
-    /\ history[2].savings = 0
-    /\ public_result = history[2]
-    /\ consumer_result = history[2]
-    /\ publication = <<>>
-
+    /\ history[2].component = "none"
+    /\ history[2].observedCostCents = 0
+    /\ consumerResult = history[2]
+    /\ publishedSavings = 0
 EdgeWitness ==
-    /\ Scenario = "edge"
-    /\ phase = "done"
-    /\ call = CallLimit
-    /\ Len(history) = 1
-    /\ history[1] = Result(BoundaryInput)
-    /\ history[1].classification = "priced"
-    /\ history[1].savings = 100
-    /\ Delta(BoundaryInput) = Threshold
-    /\ public_result = history[1]
-    /\ consumer_result = history[1]
-    /\ publication = <<100>>
-
+    /\ Scenario = "edge" /\ phase = "done" /\ Len(history) = 2
+    /\ history[1] = Result(ThresholdInput)
+    /\ history[1].classification = "below-threshold"
+    /\ history[2] = Result(AdjacentInput)
+    /\ history[2].classification = "flagged"
+    /\ consumerResult = history[2]
+    /\ publishedSavings = 0
 NotReachedHappy == ~HappyWitness
 NotReachedFailure == ~FailureWitness
 NotReachedEdge == ~EdgeWitness

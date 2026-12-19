@@ -307,4 +307,187 @@ impl FindingLog {
         }
         Ok(DedupOutcome::Added)
     }
+
+    /// Retract only the finding with the incoming rule/version/subject/period
+    /// identity, then select the incoming observation as its replacement.
+    ///
+    /// Unlike `record`, this explicit operation always selects the incoming
+    /// observation rather than applying canonical disposition preferences. It
+    /// retains every prior distinct provenance when capacity permits. Every
+    /// distinct replacement must be strictly newer than all retained
+    /// observations and the prior revocation cutoff. The replacement stores
+    /// that newer timestamp as its own cutoff so stale replays cannot restore
+    /// an earlier claim. Exact selected-provenance replays are deduplicated
+    /// without mutation. Other subjects and periods are untouched.
+    #[cfg_attr(inventory_verus, verus_spec(result =>
+        requires
+            super::decision::unique_finding_keys(old(self).entries@),
+        ensures
+            super::decision::unique_finding_keys(final(self).entries@),
+    ))]
+    pub fn retract_subject(&mut self, finding: &Finding) -> Result<DedupOutcome, FactError> {
+        if finding.provenance_len != 1 || finding.revoked_through.is_some() {
+            return Err(FactError::AggregateObservation);
+        }
+        let identity = super::decision::finding_identity(finding);
+        #[cfg(inventory_verus)]
+        proof! {
+            assert(identity.key_view() == super::decision::finding_key(*finding));
+        }
+        let position = super::decision::finding_position(&self.entries, identity);
+        if let Some(index) = position {
+            let stored = *self
+                .entries
+                .get(index)
+                .ok_or(FactError::AggregateObservation)?;
+            if stored.selected_provenance() == finding.selected_provenance() {
+                return Ok(DedupOutcome::Duplicate {
+                    observation_key: stored.observation_key(),
+                });
+            }
+            match super::decision::cutoff_decision(&stored, finding) {
+                super::decision::CutoffDecision::Proceed => {}
+                super::decision::CutoffDecision::Duplicate(snapshot) => {
+                    return Ok(DedupOutcome::Duplicate {
+                        observation_key: snapshot.observation_key(),
+                    });
+                }
+                super::decision::CutoffDecision::Reject => {
+                    return Err(FactError::RevokedObservation);
+                }
+            }
+            let observed_through = stored
+                .provenance()
+                .iter()
+                .map(|source| source.observation().observed_at_ms())
+                .fold(stored.envelope.observed_at_ms(), u64::max);
+            let stored_through = stored
+                .revoked_through
+                .map_or(observed_through, |cutoff| cutoff.max(observed_through));
+            let through = finding.envelope.observed_at_ms();
+            if through <= stored_through {
+                return Err(FactError::RevokedObservation);
+            }
+
+            if stored.provenance().len() >= MAX_PROVENANCE_SOURCES {
+                if stored.has_assessment_basis()
+                    && (finding.envelope().next_action() != super::NextAction::Assess
+                        || stored.envelope().context() != finding.envelope().context())
+                {
+                    self.revoked
+                        .try_reserve(1)
+                        .map_err(|_| FactError::AllocationFailed)?;
+                    self.revoke(index, Some(through));
+                }
+                return Err(FactError::ProvenanceFull {
+                    capacity: MAX_PROVENANCE_SOURCES,
+                });
+            }
+            let retained = stored.provenance();
+            let retained_len = retained.len();
+            let mut recovered = Finding {
+                revoked_through: Some(through),
+                ..*finding
+            };
+            let mut source_index = 0usize;
+            #[cfg_attr(inventory_verus, verus_spec(
+                invariant source_index <= retained_len,
+                retained_len == retained@.len(),
+                decreases retained_len - source_index,
+            ))]
+            while source_index < retained_len {
+                let Some(source) = retained.get(source_index) else {
+                    return Err(FactError::ProvenanceFull {
+                        capacity: MAX_PROVENANCE_SOURCES,
+                    });
+                };
+                let Some(slot) = recovered.provenance.get_mut(source_index.saturating_add(1))
+                else {
+                    return Err(FactError::ProvenanceFull {
+                        capacity: MAX_PROVENANCE_SOURCES,
+                    });
+                };
+                *slot = *source;
+                source_index = source_index.saturating_add(1);
+            }
+            recovered.provenance_len = stored.provenance_len.saturating_add(1);
+            if recovered.provenance_len > 2
+                && let Some(sources) = recovered
+                    .provenance
+                    .get_mut(1..usize::from(recovered.provenance_len))
+            {
+                sources.sort_unstable_by(super::EvidenceProvenance::secondary_order);
+            }
+            #[cfg(inventory_verus)]
+            proof! {
+                assert(super::decision::finding_key(recovered) == identity.key_view());
+                assert(identity.key_view() == super::decision::finding_key(*finding));
+            }
+            super::decision::replace_entry(&mut self.entries, index, recovered);
+            return Ok(DedupOutcome::Replaced {
+                observation_key: finding.observation_key(),
+            });
+        }
+
+        #[cfg(inventory_verus)]
+        proof! {
+            assert(position.is_none());
+            assert forall|i: int| 0 <= i < self.entries@.len()
+                implies #[trigger] super::decision::finding_key(self.entries@[i])
+                    != super::decision::finding_key(*finding) by {
+                assert(super::decision::finding_key(self.entries@[i]) != identity.key_view());
+                assert(identity.key_view() == super::decision::finding_key(*finding));
+            }
+        }
+        let key = finding.observation_key();
+        if let Some((index, revoked)) = self
+            .revoked
+            .iter()
+            .enumerate()
+            .find(|(_, revoked)| revoked.key == key)
+        {
+            let through = finding.envelope.observed_at_ms();
+            if through <= revoked.through {
+                return Err(FactError::RevokedObservation);
+            }
+            self.entries
+                .try_reserve(1)
+                .map_err(|_| FactError::AllocationFailed)?;
+            self.revoked.swap_remove(index);
+            let recovered = Finding {
+                revoked_through: Some(through),
+                ..*finding
+            };
+            #[cfg(inventory_verus)]
+            proof! {
+                assert(super::decision::finding_key(recovered)
+                    == super::decision::finding_key(*finding));
+            }
+            super::decision::append_distinct(&mut self.entries, recovered);
+            return Ok(DedupOutcome::Added);
+        }
+
+        if self.stored_count() >= MAX_LOG_ENTRIES {
+            return Err(FactError::LogFull {
+                capacity: MAX_LOG_ENTRIES,
+            });
+        }
+        self.entries
+            .try_reserve(self.revoked.len().saturating_add(1))
+            .map_err(|_| FactError::AllocationFailed)?;
+        self.revoked
+            .try_reserve(self.entries.len().saturating_add(1))
+            .map_err(|_| FactError::AllocationFailed)?;
+        let recovered = Finding {
+            revoked_through: Some(finding.envelope.observed_at_ms()),
+            ..*finding
+        };
+        #[cfg(inventory_verus)]
+        proof! {
+            assert(super::decision::finding_key(recovered)
+                == super::decision::finding_key(*finding));
+        }
+        super::decision::append_distinct(&mut self.entries, recovered);
+        Ok(DedupOutcome::Added)
+    }
 }

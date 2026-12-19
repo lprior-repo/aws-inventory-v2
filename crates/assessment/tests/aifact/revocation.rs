@@ -2536,3 +2536,234 @@ fn multi_source_scope_conflict_and_replays_preserve_recovery() -> TestResult {
         "conflicting gross cannot alter the recovered snapshot",
     )
 }
+
+fn retractable_finding(
+    observed_at_ms: u64,
+    amount_basis: AmountBasis,
+) -> Result<Finding, FactError> {
+    let envelope = Envelope::new(
+        context()?,
+        Cov::Fresh,
+        Why::None,
+        observed_at_ms,
+        900,
+        amount_basis,
+    )?;
+    Finding::new(
+        RULE,
+        VERSION,
+        SUBJECT,
+        SOURCE,
+        evidence_reference(SOURCE),
+        1,
+        envelope,
+    )
+}
+
+#[test]
+fn explicit_subject_retraction_is_monotonic_and_isolated() -> TestResult {
+    let mut log = FindingLog::new();
+    let unrelated = Finding::new(
+        RULE,
+        VERSION,
+        b"svc/unrelated",
+        SOURCE,
+        evidence_reference(SOURCE),
+        1,
+        Envelope::new(context()?, Cov::Fresh, Why::None, 1, 900, GROSS)?,
+    )?;
+    added(&mut log, &unrelated, "unrelated subject is retained")?;
+
+    let valid = retractable_finding(1, GROSS)?;
+    let key = valid.observation_key();
+    eq(
+        log.retract_subject(&valid)?,
+        DedupOutcome::Added,
+        "initial explicit observation is selected",
+    )?;
+    let adverse = retractable_finding(2, UNCERTAIN)?;
+    eq(
+        log.retract_subject(&adverse)?,
+        replaced(key),
+        "newer adverse observation retracts the prior success",
+    )?;
+    let selected = *log
+        .entries()
+        .iter()
+        .find(|entry| entry.observation_key() == key)
+        .ok_or(TestError::Check("retracted subject remains selected"))?;
+    eq(
+        selected.envelope().amount_basis(),
+        UNCERTAIN,
+        "selected state is the adverse observation",
+    )?;
+    eq(
+        selected.envelope().observed_at_ms(),
+        2,
+        "selected state retains the adverse timestamp",
+    )?;
+    eq(
+        selected.provenance().len(),
+        2,
+        "replacement retains prior and incoming provenance",
+    )?;
+    ok(
+        selected
+            .provenance()
+            .iter()
+            .any(|source| source == valid.selected_provenance()),
+        "adverse replacement retains the prior valid observation",
+    )?;
+
+    fact_err(
+        log.retract_subject(&valid),
+        FactError::RevokedObservation,
+        "older success cannot replay over the adverse result",
+    )?;
+    let equal_time = retractable_finding(2, GROSS)?;
+    fact_err(
+        log.retract_subject(&equal_time),
+        FactError::RevokedObservation,
+        "equal-time distinct evidence cannot replace the cutoff",
+    )?;
+    eq(
+        log.entries()
+            .iter()
+            .find(|entry| entry.observation_key() == key),
+        Some(&selected),
+        "rejected replays preserve the selected adverse state",
+    )?;
+
+    let recovery = retractable_finding(3, GROSS)?;
+    eq(
+        log.retract_subject(&recovery)?,
+        replaced(key),
+        "strictly newer valid evidence recovers the subject",
+    )?;
+    let recovered = *log
+        .entries()
+        .iter()
+        .find(|entry| entry.observation_key() == key)
+        .ok_or(TestError::Check("recovered subject remains selected"))?;
+    eq(
+        recovered.envelope().amount_basis(),
+        GROSS,
+        "recovery selects the exact new gross basis",
+    )?;
+    eq(
+        recovered.envelope().observed_at_ms(),
+        3,
+        "recovery advances the selected timestamp",
+    )?;
+    eq(
+        recovered.provenance().len(),
+        3,
+        "recovery retains the complete explicit observation history",
+    )?;
+    ok(
+        recovered
+            .provenance()
+            .iter()
+            .any(|source| source == valid.selected_provenance())
+            && recovered
+                .provenance()
+                .iter()
+                .any(|source| source == adverse.selected_provenance()),
+        "recovery retains both valid and adverse prior observations",
+    )?;
+    fact_err(
+        log.retract_subject(&valid),
+        FactError::RevokedObservation,
+        "retained historical success remains rejected as a stale replay",
+    )?;
+    eq(
+        log.retract_subject(&recovery)?,
+        duplicate(key),
+        "exact provenance replay deduplicates",
+    )?;
+    eq(
+        log.entries()
+            .iter()
+            .find(|entry| entry.observation_key() == key),
+        Some(&recovered),
+        "exact replay preserves the recovered state",
+    )?;
+    eq(
+        log.entries()
+            .iter()
+            .find(|entry| entry.subject_key() == b"svc/unrelated"),
+        Some(&unrelated),
+        "subject retraction never removes unrelated history",
+    )?;
+    eq(log.len(), 2, "only the targeted subject was replaced")
+}
+
+#[test]
+fn explicit_subject_retraction_recovers_a_canonical_tombstone() -> TestResult {
+    let mut log = FindingLog::new();
+    let valid = retractable_finding(1, GROSS)?;
+    added(&mut log, &valid, "canonical gross is initially published")?;
+    let adverse = Finding::new(
+        RULE,
+        VERSION,
+        SUBJECT,
+        SOURCE,
+        evidence_reference(SOURCE),
+        1,
+        Envelope::new(
+            EvidenceContext::known(Eligibility::Unknown, b"aws/account-1")?,
+            Cov::Fresh,
+            Why::None,
+            2,
+            0,
+            UNCERTAIN,
+        )?,
+    )?;
+    fact_err(
+        log.record(&adverse),
+        FactError::ConflictingObservation {
+            existing_code: BASIS_GROSS,
+            incoming_code: BASIS_UNCERTAIN,
+            existing_amount: 100,
+            incoming_amount: 0,
+        },
+        "valid adverse evidence revokes the canonical assessment",
+    )?;
+    ok(
+        log.is_empty(),
+        "canonical adverse conflict leaves a tombstone",
+    )?;
+    fact_err(
+        log.record(&valid),
+        FactError::RevokedObservation,
+        "canonical tombstone rejects the older success",
+    )?;
+
+    let recovery = retractable_finding(3, GROSS)?;
+    eq(
+        log.retract_subject(&recovery)?,
+        DedupOutcome::Added,
+        "strictly newer valid evidence recovers the tombstone",
+    )?;
+    let recovered = *first_entry(&log)?;
+    eq(
+        recovered.envelope().amount_basis(),
+        GROSS,
+        "tombstone recovery selects the new gross evidence",
+    )?;
+    eq(
+        recovered.envelope().observed_at_ms(),
+        3,
+        "tombstone recovery retains the newer timestamp",
+    )?;
+    fact_err(
+        log.retract_subject(&valid),
+        FactError::RevokedObservation,
+        "recovery advances monotonic replay protection",
+    )?;
+    eq(
+        first_entry(&log)?,
+        &recovered,
+        "stale replay leaves recovered state unchanged",
+    )
+}

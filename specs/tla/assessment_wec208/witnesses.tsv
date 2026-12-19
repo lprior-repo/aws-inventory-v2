@@ -1,0 +1,3 @@
+AssessmentWec208.accepted.witness.expect-violation.cfg	12	Invariant NotReachedAccepted is violated.
+AssessmentWec208.adverse.witness.expect-violation.cfg	12	Invariant NotReachedAdverse is violated.
+AssessmentWec208.threshold.witness.expect-violation.cfg	12	Invariant NotReachedThreshold is violated.
