@@ -167,8 +167,10 @@ pub(super) fn find_snapshot_record(
     id: u64,
 ) -> Option<(u64, i64, usize)> {
     let index = find_snapshot_id(snapshots, id)?;
-    let record = snapshots.get(index).copied()?;
-    Some(record)
+    match snapshots.get(index) {
+        Some(record) => Some((record.0, record.1, record.2)),
+        None => None,
+    }
 }
 
 #[cfg_attr(inventory_verus, verus_verify)]

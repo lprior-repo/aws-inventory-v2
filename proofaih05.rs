@@ -100,21 +100,21 @@ verus! {
     }
 
     fn exact_id_present_witness() -> (record: Option<(u64, i64, usize)>)
-        ensures record == Some((7, 42, 0)),
+        ensures record == Some((7_u64, 42_i64, 0_usize)),
     {
         let snapshots = [(7_u64, 42_i64, 0_usize)];
         decision::find_snapshot_record(&snapshots, 7)
     }
 
     fn exact_id_absent_witness() -> (record: Option<(u64, i64, usize)>)
-        ensures record == None,
+        ensures record == None::<(u64, i64, usize)>,
     {
         let snapshots = [(7_u64, 42_i64, 0_usize)];
         decision::find_snapshot_record(&snapshots, 8)
     }
 
     fn metadata_projection_witness() -> (metadata: (u64, i64))
-        ensures metadata == (7, 42),
+        ensures metadata == (7_u64, 42_i64),
     {
         let record = (7_u64, 42_i64, 0_usize);
         decision::metadata_entry(&record)
