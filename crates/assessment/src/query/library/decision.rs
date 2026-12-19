@@ -39,22 +39,31 @@ pub fn coverage_complete_by_scopes(
     account: Option<&str>,
     region: Option<&str>,
 ) -> bool {
-    let (has_matching_scope, all_matching_complete) = report.scopes().iter().fold(
-        (false, true),
-        |(has_matching_scope, all_matching_complete), scope| {
-            let scope_matches = subject_kind_matches(subject, scope.kind())
-                && account.is_none_or(|wanted| wanted == scope.account().as_str())
-                && region.is_none_or(|wanted| wanted == scope.region().as_str());
-            if scope_matches {
-                (
-                    true,
-                    all_matching_complete && scope.status() == ScopeStatus::Complete,
-                )
-            } else {
-                (has_matching_scope, all_matching_complete)
-            }
-        },
-    );
+    let mut has_matching_scope = false;
+    let mut all_matching_complete = true;
+    let mut index = 0;
+    while index < report.scopes().len() {
+        let scope = &report.scopes()[index];
+        let account_matches = match account {
+            None => true,
+            Some(wanted) => wanted == scope.account().as_str(),
+        };
+        let region_matches = match region {
+            None => true,
+            Some(wanted) => wanted == scope.region().as_str(),
+        };
+        let scope_matches =
+            subject_kind_matches(subject, scope.kind()) && account_matches && region_matches;
+        if scope_matches {
+            has_matching_scope = true;
+            let status_complete = match scope.status() {
+                ScopeStatus::Complete => true,
+                ScopeStatus::Unknown(_) => false,
+            };
+            all_matching_complete = all_matching_complete && status_complete;
+        }
+        index += 1;
+    }
     coverage_scope_result(has_matching_scope, all_matching_complete)
 }
 
