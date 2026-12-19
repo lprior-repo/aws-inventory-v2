@@ -1993,3 +1993,4 @@ assessment_aib06/AssessmentAib06.edge.expect-violation.cfg	12	Invariant NotReach
 assessment_aib06/AssessmentAib06.failure.expect-violation.cfg	12	Invariant NotReachedFailure is violated.
 assessment_aib06/AssessmentAib06.happy.expect-violation.cfg	12	Invariant NotReachedHappy is violated.
 assessment_aibill/AssessmentAibill.bounds-boundary-duplicate-source-row-witness.expect-violation.cfg	12	Invariant NotReachedBoundaryDuplicateSourceRowWitness is violated.
+assessment_ais15/AssessmentAis15.wrong-source-rejection.expect-violation.cfg	12	Invariant NotReachedWrongSourceRejection is violated.
