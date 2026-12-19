@@ -174,6 +174,22 @@ impl LocalQueryCatalog {
             .map_err(NamedQueryExecuteError::from)
     }
 
+    pub fn resolve_selector(
+        &self,
+        selector: &str,
+    ) -> Result<q07::ValidatedNamedQuery<'_>, CatalogLookupError> {
+        let name_known = self
+            .definitions
+            .iter()
+            .any(|definition| definition.name() == selector);
+        match classify_selector(selector, name_known) {
+            SelectorDisposition::ResolvedByName => self.resolve_name(selector),
+            SelectorDisposition::ResolvedById(id) => self.resolve(id),
+            SelectorDisposition::UnknownName => Err(CatalogLookupError::UnknownName),
+            SelectorDisposition::InvalidId(error) => Err(CatalogLookupError::InvalidQueryId(error)),
+        }
+    }
+
     pub fn resolve(
         &self,
         id: q07::QueryId,
@@ -205,9 +221,6 @@ pub fn selector_may_be_query_id(value: &str) -> bool {
 }
 
 pub fn parse_query_id(value: &str) -> Result<q07::QueryId, QueryIdParseError> {
-    if value.len() > 11 {
-        return Err(QueryIdParseError::Format);
-    }
     if !decision::query_id_length_is_bounded(value.len()) {
         return Err(QueryIdParseError::Format);
     }
@@ -218,4 +231,26 @@ pub fn parse_query_id(value: &str) -> Result<q07::QueryId, QueryIdParseError> {
         return Err(QueryIdParseError::NonCanonical);
     }
     Ok(id)
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SelectorDisposition {
+    ResolvedByName,
+    ResolvedById(q07::QueryId),
+    UnknownName,
+    InvalidId(QueryIdParseError),
+}
+
+pub fn classify_selector(selector: &str, name_known: bool) -> SelectorDisposition {
+    let is_id_selector = selector_may_be_query_id(selector);
+    if !decision::selector_branch_is_resolvable(name_known, is_id_selector) {
+        return SelectorDisposition::UnknownName;
+    }
+    if name_known {
+        return SelectorDisposition::ResolvedByName;
+    }
+    match parse_query_id(selector) {
+        Ok(id) => SelectorDisposition::ResolvedById(id),
+        Err(error) => SelectorDisposition::InvalidId(error),
+    }
 }

@@ -1,13 +1,17 @@
+#[cfg(test)]
+use super::MAX_RESPONSE_BYTES;
 use super::{
-    AuthorizedToolCall, MAX_REQUEST_FRAME_BYTES, MAX_RESPONSE_BYTES, ToolBudget, ToolMethod,
-    ToolReject, ToolRequest, authorize_tool_call, check_request_frame_length,
+    AuthorizedToolCall, MAX_REQUEST_FRAME_BYTES, ToolBudget, ToolMethod, ToolReject, ToolRequest,
+    authorize_tool_call, check_request_frame_length,
 };
 use serde_json::{Value, json};
 use std::{future::Future, io::Write};
+#[cfg(test)]
+use tokio::io::AsyncReadExt;
 use tokio::{
     io::{
-        AsyncBufRead, AsyncBufReadExt, AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt,
-        BufReader, stdin, stdout,
+        AsyncBufRead, AsyncBufReadExt, AsyncRead, AsyncWrite, AsyncWriteExt, BufReader, stdin,
+        stdout,
     },
     sync::mpsc,
     task::JoinHandle,

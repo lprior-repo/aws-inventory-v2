@@ -11,9 +11,15 @@ fn flux_query_id_length_is_bounded(length: usize) -> bool {
 }
 
 #[cfg(flux)]
-#[flux::sig(fn(name_matches: bool, is_id_selector: bool) -> bool[(name_matches || is_id_selector)])]
-fn flux_selector_is_resolved(name_matches: bool, is_id_selector: bool) -> bool {
-    decision::selector_is_resolved(name_matches, is_id_selector)
+#[flux::sig(fn(name_known: bool, is_id_selector: bool) -> bool[name_known || is_id_selector])]
+fn flux_selector_branch_is_resolvable(name_known: bool, is_id_selector: bool) -> bool {
+    decision::selector_branch_is_resolvable(name_known, is_id_selector)
+}
+
+#[cfg(flux)]
+#[flux::sig(fn(found: bool) -> bool[!found])]
+fn flux_id_is_unknown(found: bool) -> bool {
+    decision::id_is_unknown(found)
 }
 
 #[cfg(flux)]
@@ -34,8 +40,24 @@ verus! {
         assert(matches == (first_byte == 81));
     }
 
-    fn production_selector_decision(name_matches: bool, is_id_selector: bool) {
-        let resolved = decision::selector_is_resolved(name_matches, is_id_selector);
-        assert(resolved == (name_matches || is_id_selector));
+    fn named_sample_name_match_is_resolvable(name_known: bool, is_id_selector: bool) {
+        let resolvable = decision::selector_branch_is_resolvable(name_known, is_id_selector);
+        assert(resolvable == (name_known || is_id_selector));
+        assert(name_known ==> resolvable);
+    }
+
+    fn unmatched_selector_without_query_prefix_is_unknown(name_known: bool) {
+        let resolvable = decision::selector_branch_is_resolvable(
+            name_known,
+            decision::starts_with_query_prefix(90),
+        );
+        assert(!name_known ==> !resolvable);
+        assert(name_known ==> resolvable);
+    }
+
+    fn unknown_ids_are_excluded(found: bool) {
+        let unknown = decision::id_is_unknown(found);
+        assert(unknown == !found);
+        assert(!found ==> unknown);
     }
 }

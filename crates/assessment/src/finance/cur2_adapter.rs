@@ -1,4 +1,4 @@
-use crate::finance::cur_line::{BillingPeriod, CurField, CurLine, CurParseError};
+use crate::finance::cur_line::{CurField, CurLine, CurParseError};
 use crate::prices::p01::{Currency, DecimalScaled, Money, PriceError};
 use thiserror::Error;
 #[cfg(inventory_verus)]

@@ -40,36 +40,22 @@ impl From<q07::NamedQueryRunError> for LocalQueryCliError {
 
 type CliResult = Result<(String, std::process::ExitCode), LocalQueryCliError>;
 
-fn resolve_selector<'a>(
-    local: &'a q08::LocalQueryCatalog,
-    selector: &str,
-) -> Result<q07::ValidatedNamedQuery<'a>, q08::CatalogLookupError> {
-    match local.resolve_name(selector) {
-        Ok(query) => Ok(query),
-        Err(q08::CatalogLookupError::UnknownName) => {
-            let is_id_selector = q08::selector_may_be_query_id(selector);
-            if !q08::decision::selector_is_resolved(false, is_id_selector) {
-                return Err(q08::CatalogLookupError::UnknownName);
-            }
-            let id = q08::parse_query_id(selector).map_err(q08::CatalogLookupError::from)?;
-            local.resolve(id)
-        }
-        Err(error) => Err(error),
-    }
-}
-
 pub(super) async fn execute(
     command: QueryCommand,
 ) -> anyhow::Result<(String, std::process::ExitCode)> {
     let local = q08::LocalQueryCatalog::bundled()?;
     let rendered = match command {
-        QueryCommand::List => render_list(&local).map_err(LocalQueryCliError::from),
+        QueryCommand::List => render_list(&local),
         QueryCommand::Show { query: selector } => {
-            let query = resolve_selector(&local, &selector).map_err(LocalQueryCliError::from)?;
+            let query = local
+                .resolve_selector(&selector)
+                .map_err(LocalQueryCliError::from)?;
             render_query(&query)
         }
         QueryCommand::Execute { query: selector } => {
-            let query = resolve_selector(&local, &selector).map_err(LocalQueryCliError::from)?;
+            let query = local
+                .resolve_selector(&selector)
+                .map_err(LocalQueryCliError::from)?;
             let outcome = local
                 .execute(
                     query.id(),
@@ -81,7 +67,7 @@ pub(super) async fn execute(
                 )
                 .await
                 .map_err(LocalQueryCliError::from)?;
-            render_outcome(&query, outcome).map_err(LocalQueryCliError::from)
+            render_outcome(&query, outcome)
         }
     };
     rendered.map_err(anyhow::Error::from)

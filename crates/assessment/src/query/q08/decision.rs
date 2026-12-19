@@ -19,14 +19,23 @@ pub fn query_id_length_is_bounded(length: usize) -> bool {
     result == (first_byte == 81),
 ))]
 pub fn starts_with_query_prefix(first_byte: u8) -> bool {
-    first_byte == b'Q'
+    first_byte == 81
 }
 
 #[cfg_attr(inventory_verus, verus_verify)]
-#[cfg_attr(flux, flux::sig(fn(name_matches: bool, is_id_selector: bool) -> bool[(name_matches || is_id_selector)]))]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures
-    result == (name_matches || is_id_selector),
+    result == (name_known || is_id_selector),
 ))]
-pub fn selector_is_resolved(name_matches: bool, is_id_selector: bool) -> bool {
-    name_matches || is_id_selector
+#[cfg_attr(flux, flux::sig(fn(name_known: bool, is_id_selector: bool) -> bool[name_known || is_id_selector]))]
+pub fn selector_branch_is_resolvable(name_known: bool, is_id_selector: bool) -> bool {
+    name_known || is_id_selector
+}
+
+#[cfg_attr(inventory_verus, verus_verify)]
+#[cfg_attr(inventory_verus, verus_spec(result => ensures
+    result == !found,
+))]
+#[cfg_attr(flux, flux::sig(fn(found: bool) -> bool[!found]))]
+pub fn id_is_unknown(found: bool) -> bool {
+    !found
 }

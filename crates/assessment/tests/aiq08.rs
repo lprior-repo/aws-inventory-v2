@@ -28,6 +28,54 @@ fn parsed_local_query_ids_are_canonical_and_bounded() -> TestResult {
     }
     Ok(())
 }
+#[test]
+fn selector_dispatch_resolves_names_first_then_canonical_ids() -> TestResult {
+    let local = q08::LocalQueryCatalog::bundled()?;
+    let by_name = local.resolve_selector("sample_resource_locations")?;
+    check_eq!(by_name.id(), q07::QueryId::new(2)?);
+    let by_id = local.resolve_selector("Q2")?;
+    check_eq!(by_id.name(), "sample_resource_locations");
+
+    let unknown_name = local.resolve_selector("no_such_query");
+    check!(matches!(
+        unknown_name,
+        Err(q08::CatalogLookupError::UnknownName)
+    ));
+    let unknown_id = local.resolve_selector("Q9");
+    check!(matches!(
+        unknown_id,
+        Err(q08::CatalogLookupError::UnknownId(id)) if id.get() == 9
+    ));
+    let noncanonical = local.resolve_selector("Q01");
+    check!(matches!(
+        noncanonical,
+        Err(q08::CatalogLookupError::InvalidQueryId(
+            q08::QueryIdParseError::NonCanonical
+        ))
+    ));
+
+    check_eq!(
+        q08::classify_selector("sample_resources", true),
+        q08::SelectorDisposition::ResolvedByName
+    );
+    check_eq!(
+        q08::classify_selector("Q1", false),
+        q08::SelectorDisposition::ResolvedById(q07::QueryId::new(1)?)
+    );
+    check_eq!(
+        q08::classify_selector("other_name", false),
+        q08::SelectorDisposition::UnknownName
+    );
+    check_eq!(
+        q08::classify_selector("Q", false),
+        q08::SelectorDisposition::InvalidId(q08::QueryIdParseError::Format)
+    );
+    check_eq!(
+        q08::classify_selector("Qx", false),
+        q08::SelectorDisposition::InvalidId(q08::QueryIdParseError::Number)
+    );
+    Ok(())
+}
 
 #[tokio::test]
 async fn local_catalog_resolves_and_executes_by_exact_name() -> TestResult {
