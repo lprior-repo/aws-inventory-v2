@@ -19,7 +19,7 @@ struct Stamp {
     period.is_ok() ==> period.unwrap().spec_bytes() == text.spec_bytes().take(7),
     period.is_err() ==> period == Err(RequiredField::BillingPeriodStartDate),
 ))]
-pub(super) fn billing_period(text: &str) -> Result<&str, RequiredField> {
+pub fn billing_period(text: &str) -> Result<&str, RequiredField> {
     let fault = RequiredField::BillingPeriodStartDate;
     let bytes = text.as_bytes();
     let stamp = timestamp(bytes).ok_or(fault)?;
@@ -30,7 +30,7 @@ pub(super) fn billing_period(text: &str) -> Result<&str, RequiredField> {
 }
 
 #[cfg_attr(inventory_verus, verus_spec(result => ensures result == interval_result(interval, kind),))]
-pub(super) fn usage_interval(interval: UsageInterval<'_>, kind: &str) -> Result<(), RequiredField> {
+pub fn usage_interval(interval: UsageInterval<'_>, kind: &str) -> Result<(), RequiredField> {
     let start = interval.start.as_bytes();
     let end = interval.end.as_bytes();
     let first = timestamp(start).ok_or(RequiredField::UsageStart)?;
@@ -175,7 +175,7 @@ fn compare_fraction(left: &[u8], left_end: usize, right: &[u8], right_end: usize
 }
 
 #[cfg_attr(inventory_verus, verus_spec(result => ensures optional_exact_bytes(raw, result),))]
-pub(super) fn optional_exact_decimal(raw: Option<&str>) -> Option<&str> {
+pub fn optional_exact_decimal(raw: Option<&str>) -> Option<&str> {
     Some(exact_decimal(raw?))
 }
 
@@ -183,7 +183,7 @@ pub(super) fn optional_exact_decimal(raw: Option<&str>) -> Option<&str> {
     result.spec_bytes() == exact_bytes(text),
     result.spec_bytes().len() <= text.spec_bytes().len(),
 ))]
-pub(super) fn exact_decimal(text: &str) -> &str {
+pub fn exact_decimal(text: &str) -> &str {
     let bytes = text.as_bytes();
     let point = decimal_point(bytes);
     let cut = point.saturating_add(11);
@@ -284,7 +284,7 @@ fn prefix(text: &str, end: usize) -> Option<&str> {
 
 #[cfg(inventory_verus)]
 verus! {
-    pub(super) open spec fn optional_exact_bytes(raw: Option<&str>, exact: Option<&str>) -> bool {
+    pub open spec fn optional_exact_bytes(raw: Option<&str>, exact: Option<&str>) -> bool {
         match (raw, exact) {
             (None, None) => true,
             (Some(raw), Some(exact)) => exact.spec_bytes() == exact_bytes(raw),
@@ -292,7 +292,7 @@ verus! {
         }
     }
 
-    pub(super) closed spec fn exact_bytes(text: &str) -> Seq<u8> {
+    pub closed spec fn exact_bytes(text: &str) -> Seq<u8> {
         let bytes = text.spec_bytes();
         let point = choose|point: int| first_point(bytes, point);
         if point + 11 < bytes.len() && byte_range(bytes, point + 11, bytes.len() as int, 48, 48) {
@@ -338,7 +338,7 @@ verus! {
         1 <= year <= 9999 && 1 <= day && (
             ((month == 1 || month == 3 || month == 5 || month == 7 || month == 8 || month == 10 || month == 12) && day <= 31)
             || ((month == 4 || month == 6 || month == 9 || month == 11) && day <= 30)
-            || (month == 2 && day <= if year % 400 == 0 || (year % 4 == 0 && year % 100 != 0) { 29 } else { 28 })
+            || (month == 2 && (day <= 28 || ((year % 400 == 0 || (year % 4 == 0 && year % 100 != 0)) && day <= 29)))
         )
     }
 
@@ -370,7 +370,7 @@ verus! {
         }
     }
 
-    pub(super) closed spec fn valid_billing_start(text: &str) -> bool {
+    pub closed spec fn valid_billing_start(text: &str) -> bool {
         let bytes = text.spec_bytes();
         match stamp_result(bytes) {
             Some(stamp) => stamp.month_start && byte_range(bytes, 20, stamp.fraction_end as int, 48, 48),
@@ -396,7 +396,7 @@ verus! {
         }
     }
 
-    pub(super) closed spec fn interval_result(interval: UsageInterval<'_>, kind: &str) -> Result<(), RequiredField> {
+    pub closed spec fn interval_result(interval: UsageInterval<'_>, kind: &str) -> Result<(), RequiredField> {
         let left = interval.start.spec_bytes();
         let right = interval.end.spec_bytes();
         match (stamp_result(left), stamp_result(right)) {

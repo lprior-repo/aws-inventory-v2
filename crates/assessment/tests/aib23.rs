@@ -67,7 +67,7 @@ fn public_consumer_groups_known_model_spend_without_losing_dimensions_or_sources
     let model_total = totals
         .iter()
         .find(|total| total.key().model() == BedrockModel::Known("anthropic.claude-3-haiku")
-            && total.key().usage_account() == "123456789012")
+            && total.key().usage_account() == Some("123456789012"))
         .expect("matching model and account total");
     assert_eq!(model_total.spend(), Money::new(37_500_000_000, Currency::USD));
     assert_eq!(model_total.source_count(), 2);
@@ -83,7 +83,7 @@ fn public_consumer_groups_known_model_spend_without_losing_dimensions_or_sources
 
     assert!(totals.iter().any(|total| {
         total.key().model() == BedrockModel::Known("anthropic.claude-3-haiku")
-            && total.key().usage_account() == "210987654321"
+            && total.key().usage_account() == Some("210987654321")
             && total.spend() == Money::new(40_000_000_000, Currency::USD)
     }));
     assert!(totals.iter().any(|total| {

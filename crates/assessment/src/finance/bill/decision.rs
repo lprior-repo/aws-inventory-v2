@@ -14,6 +14,18 @@ pub fn checked_add(left: i128, right: i128) -> Option<i128> {
 }
 
 #[cfg_attr(inventory_verus, verus_verify)]
+#[cfg_attr(inventory_verus, verus_spec(result => ensures
+    result.is_ok() ==> result->Ok_0 as int == left as int + right as int,
+    result.is_err() ==> (left as int + right as int) < i128::MIN as int || (left as int + right as int) > i128::MAX as int,
+))]
+pub fn checked_signed_sum(left: i128, right: i128) -> Result<i128, super::PriceError> {
+    match left.checked_add(right) {
+        Some(sum) => Ok(sum),
+        None => Err(super::PriceError::Overflow),
+    }
+}
+
+#[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(flux, flux::opts(check_overflow = "strict"))]
 #[cfg_attr(flux, flux::sig(fn(charges: i128, credits: i128, amount: i128) -> Option<(
     i128{v: if amount > 0 { true } else { v == charges }},
@@ -32,11 +44,7 @@ pub fn checked_add(left: i128, right: i128) -> Option<i128> {
     result.is_some() ==> result->Some_0.0 as int + result->Some_0.1 as int
         == charges as int + credits as int + amount as int,
 ))]
-pub fn accumulate_signed(
-    charges: i128,
-    credits: i128,
-    amount: i128,
-) -> Option<(i128, i128)> {
+pub fn accumulate_signed(charges: i128, credits: i128, amount: i128) -> Option<(i128, i128)> {
     if amount > 0 {
         Some((checked_add(charges, amount)?, credits))
     } else if amount < 0 {

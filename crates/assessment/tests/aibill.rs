@@ -1,8 +1,8 @@
+use inventory_assessment::finance::bill::BillError;
 use inventory_assessment::finance::bill::{
     BillCalculationStatus, BillEvidenceQualification, BillExport, BillFile, BillReconciliation,
     reconcile_bill, reconcile_bill_exports,
 };
-use inventory_assessment::finance::bill::BillError;
 use inventory_assessment::finance::cur2_adapter::{
     Cur2AdapterError, Cur2ExportRow, FieldState, RequiredField, adapt_cur2_row,
 };
@@ -58,18 +58,27 @@ fn production_export_boundary_preserves_per_export_row_identity_and_unknown_deri
         BillExport::new("export-a", &first_rows),
         BillExport::new("export-b", &second_rows),
     ];
-    let result = reconcile_bill_exports(&exports).expect("production boundary validates and reconciles exports");
+    let result = reconcile_bill_exports(&exports)
+        .expect("production boundary validates and reconciles exports");
 
     assert_eq!(result.file_count(), 2);
     assert_eq!(result.line_count(), 3);
     assert_eq!(result.source_evidence().len(), 2);
-    assert_eq!(result.source_rows(0).map(|(_, rows)| rows), Some(&[11, 12][..]));
+    assert_eq!(
+        result.source_rows(0).map(|(_, rows)| rows),
+        Some(&[11, 12][..])
+    );
     assert_eq!(result.source_rows(1).map(|(_, rows)| rows), Some(&[21][..]));
-    let api_total = result.totals().iter().find(|total| total.key().usage() == "APICall")
+    let api_total = result
+        .totals()
+        .iter()
+        .find(|total| total.key().usage() == "APICall")
         .expect("API charge has a published ledger total");
     assert_eq!(api_total.key().resource_id(), None);
     assert_eq!(api_total.net().scaled_units(), 30_000_000_000);
-    let api_contribution = result.contributions().iter()
+    let api_contribution = result
+        .contributions()
+        .iter()
         .find(|contribution| contribution.key().usage() == "APICall")
         .expect("API charge retains its source row");
     assert_eq!(api_contribution.source_file_index(), 1);
@@ -87,7 +96,10 @@ fn bill_reconciliation_marks_adapter_valid_rows_without_authenticated_source() {
         reconciliation.evidence_qualification(),
         BillEvidenceQualification::ValidatedCurRowsWithoutAuthenticatedSource,
     );
-    assert_eq!(reconciliation.status(), BillCalculationStatus::ProvisionalUnverified);
+    assert_eq!(
+        reconciliation.status(),
+        BillCalculationStatus::ProvisionalUnverified
+    );
     assert_eq!(reconciliation.totals().len(), 1);
     assert_eq!(
         reconciliation.totals()[0].net(),
@@ -104,7 +116,9 @@ fn production_export_boundary_rejects_reused_source_path_with_changed_data() {
         BillExport::new("same-path", &changed),
     ];
 
-    let expected = Err(BillError::DuplicateFileId { file_id: "same-path" });
+    let expected = Err(BillError::DuplicateFileId {
+        file_id: "same-path",
+    });
     assert_eq!(reconcile_bill_exports(&exports), expected);
     let [first, second] = exports;
     let reversed = [second, first];
@@ -137,7 +151,10 @@ fn equal_amounts_at_distinct_source_rows_remain_distinct_contributions() {
 
     assert_eq!(result.totals().len(), 1);
     assert_eq!(result.totals()[0].net().scaled_units(), 80_000_000_000);
-    assert_eq!(result.source_rows(0).map(|(_, rows)| rows), Some(&[1, 2][..]));
+    assert_eq!(
+        result.source_rows(0).map(|(_, rows)| rows),
+        Some(&[1, 2][..])
+    );
     assert_eq!(result.contributions().len(), 2);
 }
 
@@ -269,8 +286,14 @@ fn bill_reconciles_signed_charge_and_credit_exactly() {
     let result = reconcile_bill(&[file]).expect("signed ledger reconciles");
 
     assert_eq!(result.totals().len(), 1);
-    assert_eq!(result.totals()[0].charges().scaled_units(), 1_000_000_000_000);
-    assert_eq!(result.totals()[0].credits().scaled_units(), -200_000_000_000);
+    assert_eq!(
+        result.totals()[0].charges().scaled_units(),
+        1_000_000_000_000
+    );
+    assert_eq!(
+        result.totals()[0].credits().scaled_units(),
+        -200_000_000_000
+    );
     assert_eq!(result.totals()[0].net().scaled_units(), 800_000_000_000);
 }
 
@@ -333,7 +356,9 @@ fn reconciliation_separates_each_billing_key_axis_with_signed_totals() {
         ..row(9, "Usage", "BaseUsage", "13.0000000000", "USD")
     };
     let api = row(10, "Usage", "APICall", "3.0000000000", "USD");
-    let rows = [base, payer, account, region, service, usage, period, currency, resource, api];
+    let rows = [
+        base, payer, account, region, service, usage, period, currency, resource, api,
+    ];
     let file = BillFile::ingest("dimension-ledger", &rows).expect("all independent rows adapt");
     let result = reconcile_bill(&[file]).expect("each key dimension reconciles independently");
 
@@ -349,9 +374,21 @@ fn reconciliation_separates_each_billing_key_axis_with_signed_totals() {
     assert_total_for(&result, |key| key.service() == "AmazonS3", 110_000_000_000);
     assert_total_for(&result, |key| key.usage() == "OtherUsage", -30_000_000_000);
     assert_total_for(&result, |key| key.period().month() == 2, 50_000_000_000);
-    assert_total_for(&result, |key| key.currency() == Currency::EUR, -20_000_000_000);
-    assert_total_for(&result, |key| key.resource_id() == Some("i-123"), 130_000_000_000);
-    assert_total_for(&result, |key| key.usage() == "APICall" && key.resource_id().is_none(), 30_000_000_000);
+    assert_total_for(
+        &result,
+        |key| key.currency() == Currency::EUR,
+        -20_000_000_000,
+    );
+    assert_total_for(
+        &result,
+        |key| key.resource_id() == Some("i-123"),
+        130_000_000_000,
+    );
+    assert_total_for(
+        &result,
+        |key| key.usage() == "APICall" && key.resource_id().is_none(),
+        30_000_000_000,
+    );
 }
 
 #[test]
@@ -363,6 +400,7 @@ fn duplicate_delivery_rejects_and_replays_exactly_at_the_export_consumer() {
     let original = [BillExport::new("cur-export", &delivered_rows)];
     let accepted = reconcile_bill_exports(&original).expect("valid delivery reconciles provisionally");
 
+<<<<<<< ours
     assert_eq!(accepted.status(), BillCalculationStatus::ProvisionalUnverified);
     assert_eq!(accepted.line_count(), 3);
     assert_eq!(accepted.source_evidence().len(), 1);
@@ -399,6 +437,33 @@ fn duplicate_delivery_rejects_and_replays_exactly_at_the_export_consumer() {
     assert!(changed_result.totals().iter().any(|total| {
         total.key().usage() == "Compute" && total.net().scaled_units() == 110_000_000_000
     }));
+=======
+    assert_eq!(
+        accepted.status(),
+        BillCalculationStatus::ProvisionalUnverified
+    );
+    assert_eq!(accepted.totals()[0].net().scaled_units(), 120_000_000_000);
+    let duplicate_exports = [first.clone(), renamed_delivery];
+    assert_eq!(
+        reconcile_bill(&duplicate_exports),
+        Err(
+            inventory_assessment::finance::bill::BillError::DuplicateSourceChecksum {
+                file_id: "retry-cur-export",
+            }
+        )
+    );
+    assert_eq!(accepted.totals()[0].net().scaled_units(), 120_000_000_000);
+
+    let fresh = row(2, "Usage", "Recovery", "3.0000000000", "USD");
+    let fresh_file = BillFile::ingest("fresh-recovery", &[fresh]).expect("fresh source adapts");
+    let recovered = reconcile_bill(&[fresh_file]).expect("fresh call is independent");
+    assert_eq!(
+        recovered.status(),
+        BillCalculationStatus::ProvisionalUnverified
+    );
+    assert_eq!(recovered.totals().len(), 1);
+    assert_eq!(recovered.totals()[0].net().scaled_units(), 30_000_000_000);
+>>>>>>> theirs
 }
 
 #[test]

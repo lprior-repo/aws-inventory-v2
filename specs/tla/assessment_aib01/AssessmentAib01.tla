@@ -27,10 +27,10 @@ IdentityShapes == {"valid", "empty", "oversized", "blank", "control"}
 FieldValues(field) ==
     CASE field = "payer_account" -> {"payer-A", "payer-B"}
       [] field = "usage_account" -> {"usage-A", "usage-B"}
-      [] field = "region" -> {"us-east-1", "eu-west-1"}
+      [] field = "region" -> {"us-east-1", "eu-west-1", ""}
       [] field = "service" -> {"AmazonEC2", "AmazonS3"}
       [] field = "usage" -> {"BoxUsage:m5.large", "TimedStorage-ByteHrs"}
-FieldValueAtoms == {"payer-A", "payer-B", "usage-A", "usage-B", "us-east-1", "eu-west-1",
+FieldValueAtoms == {"", "payer-A", "payer-B", "usage-A", "usage-B", "us-east-1", "eu-west-1",
                     "AmazonEC2", "AmazonS3", "BoxUsage:m5.large", "TimedStorage-ByteHrs"}
 AmountShapes == {"valid", "missing", "empty", "oversized", "malformed", "overprecise"}
 AmountUnits == -2..2
@@ -57,7 +57,9 @@ ModeResources ==
     ELSE IF Mode = "batch" THEN {"valid"}
     ELSE ResourceShapes
 
-RequiredValid == \A f \in RequiredFields : requiredShape[f] = "valid"
+RequiredValid ==
+    \A f \in RequiredFields :
+        requiredShape[f] = "valid" \/ (f = "region" /\ requiredShape[f] = "empty")
 AmountValid == amountShape = "valid"
 PeriodValid == periodShape \in PeriodValidValues
 CurrencyValid == currencyShape \in CurrencyValidValues
@@ -178,7 +180,8 @@ RejectionIdentityFields ==
      service |-> "AmazonEC2", usage |-> "BoxUsage:m5.large"]
 FieldCombinations ==
     [payer_account : FieldValues("payer_account"), usage_account : FieldValues("usage_account"),
-     region : FieldValues("region"), service : FieldValues("service"), usage : FieldValues("usage")]
+     region : FieldValues("region"),
+     service : FieldValues("service"), usage : FieldValues("usage")]
 BatchProbeNoResults == [case \in BatchProbeCases |-> NoResult]
 BatchProbeNoPrefixes == [side \in BatchProbeSides |-> NoResult]
 BatchProbeExpectedResults ==
@@ -251,8 +254,9 @@ Init ==
     /\ currencyShape \in (IF Mode = "all" THEN CurrencyShapes ELSE IF Mode = "batch" THEN {"USD"} ELSE CurrencyValidValues)
     /\ resourceShape \in ModeResources
     /\ IF InputValid
-       THEN /\ inputFields \in (IF Mode = "batch" THEN {RejectionIdentityFields} ELSE FieldCombinations)
-            /\ identityTag \in (IF Mode = "batch" THEN {"alpha"} ELSE IdentityTags)
+      THEN /\ inputFields \in (IF Mode = "batch" THEN {RejectionIdentityFields} ELSE FieldCombinations)
+           /\ requiredShape["region"] = "empty" => inputFields.region = ""
+           /\ identityTag \in (IF Mode = "batch" THEN {"alpha"} ELSE IdentityTags)
        ELSE /\ inputFields = RejectionIdentityFields
             /\ identityTag = "alpha"
     /\ attempt = 0

@@ -37,9 +37,8 @@ pub mod finance {
     pub mod cur_line;
     pub mod discount_allocation;
     pub mod gpu_sagemaker_spend;
+    pub mod region_allocation;
     pub mod resource_identity;
-    pub mod shared_cost;
-    pub mod shared_cost_allocation;
     pub mod usage_estimate;
 }
 pub mod history {
