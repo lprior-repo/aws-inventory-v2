@@ -1,0 +1,3 @@
+FunctionsQueryPack.adverse.cfg	12	Invariant NotReachedAdverse is violated.
+FunctionsQueryPack.happy.cfg	12	Invariant NotReachedHappy is violated.
+FunctionsQueryPack.stable.cfg	12	Invariant NotReachedStableInputs is violated.

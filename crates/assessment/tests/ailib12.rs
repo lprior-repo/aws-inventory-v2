@@ -348,9 +348,6 @@ async fn all_five_function_questions_match_independent_native_fixture_answers() 
     let (tables, coverage) = fixture.project(Subject::Functions)?.into_parts();
     let direct = ailib12::new(&schema)?;
     let library = InventoryLibrary::new(&schema)?;
-    let consumer = library
-        .pack(Subject::Functions)
-        .ok_or_else(|| std::io::Error::other("functions pack not registered"))?;
 
     assert_eq!(direct.subject(), Subject::Functions);
     assert_eq!(direct.definitions().len(), 5);
