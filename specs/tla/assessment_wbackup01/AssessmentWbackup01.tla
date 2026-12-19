@@ -1,0 +1,334 @@
+----------------------------- MODULE AssessmentWbackup01 ----
+EXTENDS Integers, Sequences, FiniteSets
+
+CONSTANT Scenario
+Scenarios == {"happy", "failure", "edge"}
+ASSUME Scenario \in Scenarios
+
+AssessmentID == "aws-inventory-v2-aiwbackup01"
+CheckOldManual == "backup.old_manual_db_snapshot"
+CheckEbs == "backup.unreferenced_ebs_snapshot"
+
+Threshold == 91
+AgeMax == 200
+
+CreatedMissing == -1
+EndMissing == -1
+FlagMissing == -1
+ProtMissing == "missing"
+ScopeMissing == "missing"
+
+OldManualIds == {CheckOldManual}
+EbsIds == {CheckEbs}
+Checks == OldManualIds \union EbsIds
+
+ProtectStates == {"unprotected", "legal-hold", "vault-lock", "retained-policy", ProtMissing}
+Classifications == {"waste", "below-threshold", "exclusion-protected", "no-finding-automated",
+                     "no-finding-referenced", "not-assessed", "not-assessed-scope",
+                     "not-assessed-deps", "invalid-observation"}
+Effects == {"hygiene-only", "no-verified-opportunity"}
+Remedies == {"owner-review-expiry-retention", "owner-review-reference-closure", "none"}
+
+OldManualInput(created, end, manual, protection, snapshot_id) ==
+    [check |-> CheckOldManual, kind |-> "rds", snapshot_id |-> snapshot_id,
+     created |-> created, end |-> end, manual |-> manual,
+     protection |-> protection, scope |-> "not-applicable",
+     ami_ref |-> "not-applicable", vol_ref |-> "not-applicable", size |-> CreatedMissing]
+
+EbsInput(created, end, scope, ami_ref, vol_ref, size, snapshot_id) ==
+    [check |-> CheckEbs, kind |-> "ebs", snapshot_id |-> snapshot_id,
+     created |-> created, end |-> end, manual |-> FlagMissing,
+     protection |-> ProtMissing, scope |-> scope,
+     ami_ref |-> ami_ref, vol_ref |-> vol_ref, size |-> size]
+
+OldManualP == OldManualInput(0, Threshold, TRUE, "unprotected", "rds-T1")
+OldManualAt90 == OldManualInput(1, Threshold, TRUE, "unprotected", "rds-T2")
+OldManualProtected == OldManualInput(0, 120, TRUE, "legal-hold", "rds-T3")
+OldManualAuto == OldManualInput(0, 120, FALSE, "unprotected", "rds-T4")
+OldManualNoCreated == OldManualInput(CreatedMissing, 120, TRUE, "unprotected", "rds-T5")
+OldManualNoEnd == OldManualInput(0, EndMissing, TRUE, "unprotected", "rds-T6")
+OldManualNoProt == OldManualInput(0, 120, TRUE, ProtMissing, "rds-T7")
+OldManualNegative == OldManualInput(100, 90, TRUE, "unprotected", "rds-T8")
+
+EbsP == EbsInput(0, Threshold, TRUE, FALSE, FALSE, 10737418240, "ebs-T1")
+EbsAt90 == EbsInput(1, Threshold, TRUE, FALSE, FALSE, 10737418240, "ebs-T2")
+EbsAmiRef == EbsInput(0, 120, TRUE, TRUE, FALSE, 10737418240, "ebs-T3")
+EbsVolRef == EbsInput(0, 120, TRUE, FALSE, TRUE, 10737418240, "ebs-T4")
+EbsIncompleteScope == EbsInput(0, 120, FALSE, FALSE, FALSE, 10737418240, "ebs-T5")
+EbsPartialScope == EbsInput(0, 120, "missing", FALSE, FALSE, 10737418240, "ebs-T6")
+EbsNoAmiInv == EbsInput(0, 120, TRUE, "missing", FALSE, 10737418240, "ebs-T7")
+EbsNoVolRefs == EbsInput(0, 120, TRUE, FALSE, "missing", 10737418240, "ebs-T8")
+EbsNoCreated == EbsInput(CreatedMissing, 120, TRUE, FALSE, FALSE, 10737418240, "ebs-T9")
+
+AllInputs == {OldManualP, OldManualAt90, OldManualProtected, OldManualAuto,
+              OldManualNoCreated, OldManualNoEnd, OldManualNoProt, OldManualNegative,
+              EbsP, EbsAt90, EbsAmiRef, EbsVolRef, EbsIncompleteScope, EbsPartialScope,
+              EbsNoAmiInv, EbsNoVolRefs, EbsNoCreated}
+
+Age(input) == IF (input.created = CreatedMissing) \/ (input.end = EndMissing)
+              THEN CreatedMissing ELSE input.end - input.created
+
+AgeValid(input) == Age(input) >= 0 /\ Age(input) <= AgeMax
+
+OldManualEligible(input) ==
+    input.check = CheckOldManual
+    /\ input.created # CreatedMissing
+    /\ input.end # EndMissing
+    /\ input.manual # FlagMissing
+    /\ input.protection # ProtMissing
+
+EbsEligible(input) ==
+    input.check = CheckEbs
+    /\ input.created # CreatedMissing
+    /\ input.end # EndMissing
+    /\ input.scope # ScopeMissing
+    /\ input.ami_ref # "missing"
+    /\ input.vol_ref # "missing"
+
+Classify(input) ==
+    IF input.check = CheckOldManual
+    THEN IF ~OldManualEligible(input)
+         THEN "not-assessed"
+         ELSE IF input.manual = FALSE
+              THEN "no-finding-automated"
+              ELSE IF input.protection # "unprotected"
+                   THEN "exclusion-protected"
+                   ELSE IF ~AgeValid(input)
+                        THEN "invalid-observation"
+                        ELSE IF Age(input) >= Threshold
+                             THEN "waste"
+                             ELSE "below-threshold"
+    ELSE IF input.created = CreatedMissing \/ input.end = EndMissing
+         THEN "not-assessed"
+         ELSE IF input.scope = ScopeMissing
+              THEN "not-assessed-deps"
+              ELSE IF input.scope = FALSE
+                   THEN "not-assessed-scope"
+                   ELSE IF input.ami_ref = "missing" \/ input.vol_ref = "missing"
+                        THEN "not-assessed-deps"
+                        ELSE IF input.ami_ref = TRUE \/ input.vol_ref = TRUE
+                             THEN "no-finding-referenced"
+                             ELSE IF ~AgeValid(input)
+                                  THEN "invalid-observation"
+                                  ELSE IF Age(input) >= Threshold
+                                       THEN "waste"
+                                       ELSE "below-threshold"
+
+Effect(input) == IF Classify(input) = "waste" THEN "hygiene-only" ELSE "no-verified-opportunity"
+Savings(input) == 0
+Remedy(input) ==
+    CASE Classify(input) = "waste" /\ input.check = CheckOldManual -> "owner-review-expiry-retention"
+    [] Classify(input) = "waste" -> "owner-review-reference-closure"
+    [] OTHER -> "none"
+
+Result(input) ==
+    [classification |-> Classify(input),
+     effect |-> Effect(input),
+     savings |-> Savings(input),
+     remedy |-> Remedy(input),
+     age |-> Age(input),
+     input |-> input]
+
+NoResult == Result(OldManualNoCreated)
+
+Calls ==
+    CASE Scenario = "happy" -> <<OldManualP, OldManualP, EbsP>>
+      [] Scenario = "failure" -> <<OldManualP, OldManualNoCreated, EbsAmiRef>>
+      [] Scenario = "edge" -> <<OldManualAt90, EbsAt90, OldManualP>>
+CallLimit == Len(Calls)
+ResultDomain == {NoResult} \cup {Result(i) : i \in AllInputs}
+
+VARIABLES phase, call, public_result, consumer_result, history, publication
+vars == <<phase, call, public_result, consumer_result, history, publication>>
+
+Init ==
+    /\ Scenario \in Scenarios
+    /\ phase = "ready"
+    /\ call = 1
+    /\ public_result = NoResult
+    /\ consumer_result = NoResult
+    /\ history = <<>>
+    /\ publication = <<>>
+
+Evaluate ==
+    /\ phase = "ready"
+    /\ call \in 1..CallLimit
+    /\ LET result == Result(Calls[call])
+       IN /\ public_result' = result
+          /\ consumer_result' = result
+          /\ history' = Append(history, result)
+          /\ publication' = IF result.classification = "waste"
+                            THEN <<result.remedy>>
+                            ELSE <<>>
+    /\ IF call < CallLimit
+       THEN /\ phase' = "ready"
+            /\ call' = call + 1
+       ELSE /\ phase' = "done"
+            /\ call' = call
+
+Terminal ==
+    /\ phase = "done"
+    /\ UNCHANGED vars
+
+Next == Evaluate \/ Terminal
+Spec == Init /\ [][Next]_vars
+
+TypeOK ==
+    /\ Scenario \in Scenarios
+    /\ phase \in {"ready", "done"}
+    /\ call \in 1..CallLimit
+    /\ Calls \in Seq(AllInputs)
+    /\ Len(Calls) = CallLimit
+    /\ public_result \in ResultDomain
+    /\ consumer_result \in ResultDomain
+    /\ history \in Seq(ResultDomain)
+    /\ Len(history) <= CallLimit
+    /\ publication \in {<<r>> : r \in Remedies} \cup {<<>>}
+
+EvidenceTypes ==
+    \A input \in AllInputs :
+        /\ input.check \in Checks
+        /\ input.snapshot_id \in {"rds-T1", "rds-T2", "rds-T3", "rds-T4", "rds-T5", "rds-T6",
+                                   "rds-T7", "rds-T8", "ebs-T1", "ebs-T2", "ebs-T3", "ebs-T4",
+                                   "ebs-T5", "ebs-T6", "ebs-T7", "ebs-T8", "ebs-T9"}
+        /\ input.protection \in ProtectStates
+        /\ input.size \in {CreatedMissing, 10737418240}
+
+ThresholdEitherSide ==
+    \A input \in AllInputs :
+        (OldManualEligible(input) \/ EbsEligible(input)) =>
+            (Classify(input) = "waste" <=> Age(input) >= Threshold)
+            /\ (Classify(input) = "below-threshold" <=> Age(input) < Threshold)
+    /\ Age(OldManualP) = Threshold
+    /\ Age(OldManualAt90) = Threshold - 1
+    /\ Age(EbsP) = Threshold
+    /\ Age(EbsAt90) = Threshold - 1
+    /\ Classify(OldManualP) = "waste"
+    /\ Classify(OldManualAt90) = "below-threshold"
+    /\ Classify(EbsP) = "waste"
+    /\ Classify(EbsAt90) = "below-threshold"
+
+ProtectionExcludesGuidance ==
+    Classify(OldManualProtected) = "exclusion-protected"
+    /\ Remedy(OldManualProtected) = "none"
+    /\ Effect(OldManualProtected) = "no-verified-opportunity"
+    /\ \A input \in AllInputs :
+         input.protection \in {"legal-hold", "vault-lock", "retained-policy"}
+             /\ input.check = CheckOldManual
+             /\ OldManualEligible(input) => Classify(input) = "exclusion-protected"
+
+MissingCreationIsNotAssessed ==
+    \A input \in AllInputs :
+        input.created = CreatedMissing =>
+            (Classify(input) \in {"not-assessed", "not-assessed-scope", "not-assessed-deps"})
+            /\ Effect(input) = "no-verified-opportunity"
+            /\ Savings(input) = 0
+            /\ Remedy(input) = "none"
+    /\ Classify(OldManualNoCreated) = "not-assessed"
+    /\ Classify(EbsNoCreated) = "not-assessed"
+    /\ Classify(OldManualNoEnd) = "not-assessed"
+    /\ Classify(OldManualNoProt) = "not-assessed"
+    /\ Classify(EbsPartialScope) = "not-assessed-deps"
+    /\ Classify(EbsNoAmiInv) = "not-assessed-deps"
+    /\ Classify(EbsNoVolRefs) = "not-assessed-deps"
+    /\ Classify(EbsIncompleteScope) = "not-assessed-scope"
+
+HygieneHasNoSavings ==
+    \A input \in AllInputs :
+        Classify(input) = "waste" => Effect(input) = "hygiene-only" /\ Savings(input) = 0
+    /\ \A inp \in AllInputs : Effect(inp) \in Effects
+
+IsolatesCheck ==
+    \A input \in AllInputs :
+        (Classify(input) = "waste" <=>
+            ((input.check = CheckOldManual
+              /\ input.manual = TRUE /\ input.protection = "unprotected"
+              /\ AgeValid(input) /\ Age(input) >= Threshold)
+             \/ (input.check = CheckEbs
+                 /\ input.scope = TRUE /\ input.ami_ref = FALSE /\ input.vol_ref = FALSE
+                 /\ AgeValid(input) /\ Age(input) >= Threshold)))
+    /\ Classify(OldManualAuto) = "no-finding-automated"
+    /\ Classify(EbsAmiRef) = "no-finding-referenced"
+    /\ Classify(EbsVolRef) = "no-finding-referenced"
+    /\ Classify(OldManualNegative) = "invalid-observation"
+
+HistoryMatchesCalls ==
+    /\ (phase = "ready" => Len(history) = call - 1)
+    /\ (phase = "done" => Len(history) = call)
+    /\ \A i \in 1..Len(history) : history[i] = Result(Calls[i])
+    /\ (Len(history) = 0 => public_result = NoResult)
+    /\ (Len(history) > 0 => public_result = history[Len(history)])
+
+ConsumerBoundaryMatchesPublic ==
+    /\ consumer_result = public_result
+    /\ (Len(history) > 0 => consumer_result = history[Len(history)])
+
+NoUnverifiedPublication ==
+    /\ (public_result.classification = "waste" => publication = <<public_result.remedy>>)
+    /\ (public_result.classification # "waste" => publication = <<>>)
+    /\ (phase = "ready" /\ call = 1 => publication = <<>>)
+
+DuplicateIsolation ==
+    Scenario = "happy" =>
+        (\A i \in 1..Len(history) :
+            (\A j \in 1..Len(history) :
+                i # j /\ history[i].input.snapshot_id = history[j].input.snapshot_id
+                    /\ history[i].input.check = history[j].input.check
+                    => history[i].classification = history[j].classification
+                       /\ history[i].remedy = history[j].remedy))
+
+HappyWitness ==
+    /\ Scenario = "happy"
+    /\ phase = "done"
+    /\ call = CallLimit
+    /\ Len(history) = 3
+    /\ history[1] = Result(OldManualP)
+    /\ history[2] = Result(OldManualP)
+    /\ history[1] = history[2]
+    /\ history[3] = Result(EbsP)
+    /\ history[1].classification = "waste"
+    /\ history[1].remedy = "owner-review-expiry-retention"
+    /\ history[3].classification = "waste"
+    /\ history[3].remedy = "owner-review-reference-closure"
+    /\ public_result = history[3]
+    /\ consumer_result = history[3]
+    /\ publication = <<"owner-review-reference-closure">>
+
+FailureWitness ==
+    /\ Scenario = "failure"
+    /\ phase = "done"
+    /\ call = CallLimit
+    /\ Len(history) = 3
+    /\ history[1].classification = "waste"
+    /\ history[2] = Result(OldManualNoCreated)
+    /\ history[2].classification = "not-assessed"
+    /\ history[2].savings = 0
+    /\ history[2].remedy = "none"
+    /\ history[3] = Result(EbsAmiRef)
+    /\ history[3].classification = "no-finding-referenced"
+    /\ history[3].savings = 0
+    /\ public_result = history[3]
+    /\ publication = <<>>
+
+EdgeWitness ==
+    /\ Scenario = "edge"
+    /\ phase = "done"
+    /\ call = CallLimit
+    /\ Len(history) = 3
+    /\ history[1] = Result(OldManualAt90)
+    /\ history[1].classification = "below-threshold"
+    /\ history[1].savings = 0
+    /\ history[2] = Result(EbsAt90)
+    /\ history[2].classification = "below-threshold"
+    /\ history[3] = Result(OldManualP)
+    /\ history[3].classification = "waste"
+    /\ Age(OldManualAt90) = Threshold - 1
+    /\ Age(OldManualP) = Threshold
+    /\ public_result = history[3]
+    /\ publication = <<"owner-review-expiry-retention">>
+
+NotReachedHappy == ~HappyWitness
+NotReachedFailure == ~FailureWitness
+NotReachedEdge == ~EdgeWitness
+
+============================================================================
