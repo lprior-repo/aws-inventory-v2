@@ -1,4 +1,4 @@
-use crate::evidence::fact::{EvidenceReference, StableId};
+use crate::evidence::fact::{AmountBasis, EvidenceReference, StableId};
 use crate::evidence::view::{AssessmentView, FindingView};
 use crate::report::redaction::{SafeFindingRow, ShareSafeReport};
 
@@ -252,6 +252,10 @@ impl<'row, 'view> SavingsRow<'row, 'view> {
         if decision::recommendation_amount_is_visible(
             self.recommendation.amount().is_some(),
             self.cost_consent,
+            matches!(
+                self.finding.amount_basis(),
+                AmountBasis::KnownZero | AmountBasis::Gross { .. }
+            ),
         ) {
             self.recommendation.amount()
         } else {

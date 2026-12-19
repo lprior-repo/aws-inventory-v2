@@ -529,7 +529,7 @@ fn recommendation_count_is_bounded_before_projection() -> Result<(), Box<dyn Err
 }
 
 #[test]
-fn cost_consent_gates_only_the_supplied_recommendation() -> Result<(), Box<dyn Error>> {
+fn cost_consent_and_amount_basis_gate_the_supplied_recommendation() -> Result<(), Box<dyn Error>> {
     let key = resource_key()?;
     let absent_cost = finding(b"cur://absent-cost", AmountBasis::Absent)?;
     let absent_view = view_for(
@@ -546,7 +546,7 @@ fn cost_consent_gates_only_the_supplied_recommendation() -> Result<(), Box<dyn E
             &consented_absent_cost,
             &[supplied_absent_cost]
         )?,
-        format!("{SAVINGS_CSV_HEADER}123456789012,3.75,USD,monthly,known\r\n"),
+        format!("{SAVINGS_CSV_HEADER}123456789012,,USD,monthly,{UNKNOWN_SAVINGS_COVERAGE}\r\n"),
     );
 
     let known_cost = finding(

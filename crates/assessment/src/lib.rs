@@ -48,6 +48,7 @@ pub mod finance {
 }
 pub mod waste {
     pub mod webs02;
+    pub mod ws303;
 }
 pub mod history {
     pub mod h01;

@@ -48,8 +48,9 @@ verus! {
     pub open spec fn recommendation_amount_is_visible_spec(
         recommendation_present: bool,
         cost_consent: bool,
+        amount_basis_known: bool,
     ) -> bool {
-        recommendation_present && cost_consent
+        recommendation_present && cost_consent && amount_basis_known
     }
 
     pub open spec fn recommendation_matches_finding_spec(
@@ -378,16 +379,17 @@ pub(crate) fn savings_coverage_text(known: bool) -> &'static str {
     if known { "known" } else { "unknown" }
 }
 
-#[cfg_attr(flux, flux::sig(fn(recommendation_present: bool, cost_consent: bool) -> bool[recommendation_present && cost_consent]))]
+#[cfg_attr(flux, flux::sig(fn(recommendation_present: bool, cost_consent: bool, amount_basis_known: bool) -> bool[recommendation_present && cost_consent && amount_basis_known]))]
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures
-    result == (recommendation_present && cost_consent),
+    result == (recommendation_present && cost_consent && amount_basis_known),
 ))]
 pub(crate) fn recommendation_amount_is_visible(
     recommendation_present: bool,
     cost_consent: bool,
+    amount_basis_known: bool,
 ) -> bool {
-    recommendation_present && cost_consent
+    recommendation_present && cost_consent && amount_basis_known
 }
 
 #[cfg_attr(
