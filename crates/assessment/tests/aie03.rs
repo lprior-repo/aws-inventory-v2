@@ -370,18 +370,26 @@ async fn mixed_page_failures_preserve_each_query_status_and_recover_cleanly() {
         FixtureMode::MixedStatusesReversed,
     ] {
         let mixed_request = EnrichmentRequest::new(
-            vec![ReadBatch::new(needs.clone(), 2)],
+            vec![
+                ReadBatch::new(needs.clone(), 2),
+                ReadBatch::new(needs.clone(), 2),
+            ],
             ReadConsent::Granted,
-            budget(1, 8, 2),
+            budget(2, 16, 4),
         );
         let mut reader = FixtureReader { mode, calls: 0 };
         let mixed = execute(&mut reader, mixed_request, &CancellationToken::new()).await;
         assert_eq!(mixed.stop, Some(StopReason::SourceThrottled));
         assert_eq!(reader.calls, 1);
-        let [batch] = mixed.batches.as_slice() else {
-            assert!(false, "expected one failed batch");
+        let [batch, skipped] = mixed.batches.as_slice() else {
+            assert!(false, "expected failed batch and skipped batch");
             return;
         };
+        assert_eq!(
+            skipped.completion,
+            BatchCompletion::Unavailable(UnavailableReason::Throttled)
+        );
+        assert!(skipped.pages.is_empty());
         assert_eq!(
             batch.completion,
             BatchCompletion::Unavailable(UnavailableReason::Throttled)
