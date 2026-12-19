@@ -2024,4 +2024,3 @@ assessment_aiestate/AssessmentAiestate.vpc-conflict-reverse.expect-violation.cfg
 assessment_aiestate/AssessmentAiestate.vpc-conflict.expect-violation.cfg	12	Invariant NotReachedVpcConflictWitness is violated.
 assessment_inventorypacks/InventoryPacks.all-scenarios.expect-violation.cfg	12	Invariant NotReachedAllScenarios is violated.
 assessment_inventorypacks/InventoryPacks.no-scope.expect-violation.cfg	12	Invariant NotReachedEmptyScopeRejection is violated.
-assessment_aiestate/AssessmentAiestate.vpc-incomplete.cfg	12	Invariant VPCIncompleteWitnessIsExact is violated by the initial state:
