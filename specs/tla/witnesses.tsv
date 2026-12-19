@@ -1809,6 +1809,7 @@ assessment_aih01/AssessmentAih01.schema-mismatch.expect-violation.cfg	12	Invaria
 assessment_aih01/AssessmentAih01.scope-leak.expect-violation.cfg	12	Invariant NotReachedOutOfScopeRejection is violated.
 assessment_aih01/AssessmentAih01.scope-limit-probe.expect-violation.cfg	12	Invariant NotReachedScopeLimitProbe is violated.
 assessment_aih01/AssessmentAih01.scope-mismatch.expect-violation.cfg	12	Invariant NotReachedScopeMismatchRejection is violated.
+assessment_aih01/AssessmentAih01.unknown-completeness.expect-violation.cfg	12	Invariant NotReachedUnknownCompletenessRejection is violated.
 assessment_aih03/AssessmentAih03.adverse.expect-violation.cfg	12	Invariant NotReachedAdverse is violated.
 assessment_aih03/AssessmentAih03.capture-only.expect-violation.cfg	12	Invariant NotReachedCaptureOnly is violated.
 assessment_aih03/AssessmentAih03.edge.expect-violation.cfg	12	Invariant NotReachedEdge is violated.
