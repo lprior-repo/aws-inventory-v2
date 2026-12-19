@@ -123,6 +123,8 @@ pub struct TransportReport {
     pub endpoint_phase_histograms: Vec<EndpointPhaseReport>,
     pub capacity_evictions: u64,
     pub idle_gaps: u64,
+    pub idle_gap_p99_ns: u64,
+    pub idle_gap_max_ns: u64,
     pub idle_gaps_over_timeout: u64,
     pub idle_gap_reconnects: u64,
     pub idle_gap_reconnect_rate_ppm: u64,
@@ -196,6 +198,8 @@ impl From<inventory_sdk_runtime::Statistics> for TransportReport {
                 .collect(),
             capacity_evictions: value.capacity_evictions,
             idle_gaps: value.idle_gaps,
+            idle_gap_p99_ns: value.idle_gap_p99_ns,
+            idle_gap_max_ns: value.idle_gap_max_ns,
             idle_gaps_over_timeout: value.idle_gaps_over_timeout,
             idle_gap_reconnects: value.idle_gap_reconnects,
             idle_gap_reconnect_rate_ppm: value.idle_gap_reconnect_rate_ppm,
@@ -368,8 +372,8 @@ mod tests {
         }
         for (path, expected) in [
             ("/transport/dns_ns", 101),
-            ("/transport/dns_p99_ns", 0),
-            ("/transport/dns_max_ns", 0),
+            ("/transport/dns_p99_ns", 111),
+            ("/transport/dns_max_ns", 121),
             ("/transport/tcp_ns", 202),
             ("/transport/tls_ns", 303),
             ("/transport/idle_gap_p99_ns", 222),
