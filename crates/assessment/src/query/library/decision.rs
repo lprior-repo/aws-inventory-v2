@@ -12,6 +12,8 @@ use inventory_core::inventory::Kind;
 
 #[cfg(inventory_verus)]
 verus! {
+    use super::projection::ScopeCoverage;
+
     pub open spec fn optional_filter_matches_spec(filter: Option<&str>, value_bytes: Seq<u8>) -> bool {
         match filter {
             None => true,

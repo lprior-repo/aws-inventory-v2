@@ -397,6 +397,15 @@ pub struct ScopeCoverage {
     status: ScopeStatus,
 }
 
+#[cfg(inventory_verus)]
+verus! {
+    impl ScopeCoverage {
+        pub open spec fn status_spec(&self) -> ScopeStatus {
+            self.status
+        }
+    }
+}
+
 impl ScopeCoverage {
     pub fn new(account: AccountId, region: Region, kind: Kind, status: ScopeStatus) -> Self {
         Self {

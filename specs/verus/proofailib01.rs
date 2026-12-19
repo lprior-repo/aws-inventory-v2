@@ -1,10 +1,3 @@
-//! Verus proof of the ailib01 instances question pack admission core.
-//!
-//! Includes the production `crates/assessment/src/query/library/decision.rs`
-//! and exercises coverage admission, exact native-kind matching, and the
-//! identity-repeat safety contract against a two-account captured fixture
-//! mirroring `crates/assessment/tests/ailib01.rs`.
-
 #![cfg_attr(inventory_verus, feature(proc_macro_hygiene))]
 #![forbid(unsafe_code)]
 #![allow(dead_code)]
@@ -14,144 +7,170 @@ use vstd::prelude::*;
 
 extern crate self as inventory_core;
 
-pub mod inventory {
-    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-    pub struct Kind(&'static str);
+#[cfg(inventory_verus)]
+#[path = "../../crates/assessment/src/query/library/decision_core.rs"]
+mod decision_core;
 
-    impl Kind {
-        pub const fn new(value: &'static str) -> Self {
-            Kind(value)
-        }
+#[cfg(inventory_verus)]
+#[path = "../../crates/assessment/src/query/library/decision.rs"]
+mod decision;
 
-        pub const fn as_str(&self) -> &'static str {
-            self.0
-        }
-    }
-}
+#[cfg(inventory_verus)]
+verus! {
+    pub mod inventory {
+        #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+        pub struct Kind(pub &'static str);
 
-/// Mirror of the production `Subject` enum restricted to the instances
-/// registration this proof exercises; `catalog_kind` matches
-/// `crates/assessment/src/query/library/projection.rs`.
-mod projection {
-    pub use crate::inventory::Kind;
+        impl Kind {
+            pub fn new(value: &'static str) -> Self {
+                Kind(value)
+            }
 
-    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-    pub struct AccountId(&'static str);
-
-    impl AccountId {
-        pub const fn new(value: &'static str) -> Self {
-            AccountId(value)
-        }
-
-        pub const fn as_str(&self) -> &'static str {
-            self.0
+            pub fn as_str(&self) -> &'static str {
+                self.0
+            }
         }
     }
 
-    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-    pub struct Region(&'static str);
+    pub mod projection {
+        use crate::decision;
 
-    impl Region {
-        pub const fn new(value: &'static str) -> Self {
-            Region(value)
+        pub use super::inventory::Kind;
+
+        #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+        pub enum Subject {
+            Instances,
+            Volumes,
         }
 
-        pub const fn as_str(&self) -> &'static str {
-            self.0
-        }
-    }
-
-    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-    pub enum Subject {
-        Instances,
-    }
-
-    impl Subject {
-        pub const fn catalog_kind(self) -> &'static str {
-            "AWS::EC2::Instance"
-        }
-    }
-
-    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-    pub enum ScopeStatus {
-        Complete,
-        Unknown,
-    }
-
-    #[derive(Clone, Copy, Debug)]
-    pub struct ScopeCoverage {
-        account: AccountId,
-        region: Region,
-        kind: Kind,
-        status: ScopeStatus,
-    }
-
-    impl ScopeCoverage {
-        pub const fn new(
-            account: AccountId,
-            region: Region,
-            kind: Kind,
-            status: ScopeStatus,
-        ) -> Self {
-            Self {
-                account,
-                region,
-                kind,
-                status,
+        impl Subject {
+            pub fn catalog_kind(&self) -> &'static str {
+                match self {
+                    Subject::Instances => "AWS::EC2::Instance",
+                    Subject::Volumes => "AWS::EC2::Volume",
+                }
             }
         }
 
-        pub const fn account(&self) -> &AccountId {
-            &self.account
+        #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+        pub struct AccountId(pub &'static str);
+
+        impl AccountId {
+            pub fn new(value: &'static str) -> Self {
+                AccountId(value)
+            }
+
+            pub fn as_str(&self) -> &'static str {
+                self.0
+            }
         }
 
-        pub const fn region(&self) -> &Region {
-            &self.region
+        #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+        pub struct Region(pub &'static str);
+
+        impl Region {
+            pub fn new(value: &'static str) -> Self {
+                Region(value)
+            }
+
+            pub fn as_str(&self) -> &'static str {
+                self.0
+            }
         }
 
-        pub const fn kind(&self) -> &Kind {
-            &self.kind
+        #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+        pub enum ScopeStatus {
+            Complete,
+            Unknown,
         }
 
-        pub const fn status(&self) -> ScopeStatus {
-            self.status
-        }
-    }
-
-    #[derive(Clone, Copy, Debug)]
-    pub struct CoverageReport {
-        scopes: &'static [ScopeCoverage],
-    }
-
-    impl CoverageReport {
-        pub const fn new(scopes: &'static [ScopeCoverage]) -> Self {
-            Self { scopes }
+        #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+        pub struct ScopeCoverage {
+            pub account: AccountId,
+            pub region: Region,
+            pub kind: Kind,
+            pub status: ScopeStatus,
         }
 
-        pub const fn scopes(&self) -> &'static [ScopeCoverage] {
-            self.scopes
+        impl ScopeCoverage {
+            pub fn new(
+                account: AccountId,
+                region: Region,
+                kind: Kind,
+                status: ScopeStatus,
+            ) -> Self {
+                ScopeCoverage {
+                    account,
+                    region,
+                    kind,
+                    status,
+                }
+            }
+
+            pub fn account(&self) -> &AccountId {
+                &self.account
+            }
+
+            pub fn region(&self) -> &Region {
+                &self.region
+            }
+
+            pub fn kind(&self) -> &Kind {
+                &self.kind
+            }
+
+            pub fn status(&self) -> ScopeStatus {
+                self.status
+            }
+
+            pub open spec fn status_spec(&self) -> ScopeStatus {
+                self.status
+            }
         }
 
-        pub fn is_complete_for(
-            &self,
-            subject: Subject,
-            account: Option<&str>,
-            region: Option<&str>,
-        ) -> bool {
-            crate::decision::coverage_complete_by_scopes(self, subject, account, region)
+        pub struct CoverageReport {
+            pub scopes: &'static [ScopeCoverage],
+        }
+
+        impl CoverageReport {
+            pub fn new(scopes: &'static [ScopeCoverage]) -> Self {
+                CoverageReport { scopes }
+            }
+
+            pub fn scopes(&self) -> &'static [ScopeCoverage] {
+                self.scopes
+            }
+
+            pub fn is_complete_for(
+                &self,
+                subject: Subject,
+                account: Option<&str>,
+                region: Option<&str>,
+            ) -> bool
+            ensures
+                result == decision::coverage_complete_by_scopes(self, subject, account, region),
+            {
+                decision::coverage_complete_by_scopes(self, subject, account, region)
+            }
         }
     }
 }
-
-#[path = "../../crates/assessment/src/query/library/decision.rs"]
-mod decision;
 
 static ACCT_A_BYTES: [u8; 6] = [97, 99, 99, 116, 45, 97];
 static ACCT_B_BYTES: [u8; 6] = [97, 99, 99, 116, 45, 98];
 static ACCT_A_NUL_BYTES: [u8; 7] = [97, 99, 99, 116, 45, 97, 0];
 static EMPTY_BYTES: [u8; 0] = [];
 static A_BYTES: [u8; 1] = [97];
+static INSTANCE_KIND_BYTES: [u8; 18] = [
+    65, 87, 83, 58, 58, 69, 67, 50, 58, 58, 73, 110, 115, 116, 97, 110, 99, 101,
+];
+static VOLUME_KIND_BYTES: [u8; 17] = [
+    65, 87, 83, 58, 58, 69, 67, 50, 58, 58, 86, 111, 108, 117, 109, 101,
+];
 
+
+#[cfg(inventory_verus)]
+verus! {
 static FULL_FIXTURE: [projection::ScopeCoverage; 4] = [
     projection::ScopeCoverage::new(
         projection::AccountId::new("acct-a"),
@@ -167,19 +186,19 @@ static FULL_FIXTURE: [projection::ScopeCoverage; 4] = [
     ),
     projection::ScopeCoverage::new(
         projection::AccountId::new("acct-b"),
-        projection::Region::new("us-east-1"),
+        projection::Region::new("eu-west-1"),
         projection::Kind::new("AWS::EC2::Instance"),
         projection::ScopeStatus::Complete,
     ),
     projection::ScopeCoverage::new(
         projection::AccountId::new("acct-b"),
-        projection::Region::new("eu-west-1"),
+        projection::Region::new("us-east-1"),
         projection::Kind::new("AWS::EC2::Instance"),
         projection::ScopeStatus::Complete,
     ),
 ];
 
-static ADVERSE_FIXTURE: [projection::ScopeCoverage; 4] = [
+        static ADVERSE_FIXTURE: [projection::ScopeCoverage; 5] = [
     projection::ScopeCoverage::new(
         projection::AccountId::new("acct-a"),
         projection::Region::new("us-east-1"),
@@ -189,6 +208,12 @@ static ADVERSE_FIXTURE: [projection::ScopeCoverage; 4] = [
     projection::ScopeCoverage::new(
         projection::AccountId::new("acct-a"),
         projection::Region::new("us-west-2"),
+        projection::Kind::new("AWS::EC2::Instance"),
+        projection::ScopeStatus::Complete,
+    ),
+    projection::ScopeCoverage::new(
+        projection::AccountId::new("acct-b"),
+        projection::Region::new("eu-west-1"),
         projection::Kind::new("AWS::EC2::Instance"),
         projection::ScopeStatus::Complete,
     ),
@@ -206,81 +231,222 @@ static ADVERSE_FIXTURE: [projection::ScopeCoverage; 4] = [
     ),
 ];
 
-#[cfg(inventory_verus)]
-verus! {
-    /// Every scope selected by the unfiltered two-account fixture is complete,
-    /// so all five questions pass the single production admission gate, and
-    /// each single-account or single-region selection is admitted from its own
-    /// complete scopes only.
-    pub fn complete_fixture_admits_all_five_questions()
+    pub fn admission_gates_are_exact()
     {
-        let subject = projection::Subject::Instances;
-        let report = projection::CoverageReport::new(&FULL_FIXTURE);
-        assert(decision::coverage_complete(&report, subject, None, None));
-        assert(decision::coverage_complete(&report, subject, Some("acct-a"), None));
-        assert(decision::coverage_complete(&report, subject, Some("acct-b"), None));
-        assert(decision::coverage_complete(&report, subject, None, Some("us-east-1")));
-    }
-
-    /// Removing one scope from the fixture rejects the unfiltered run outright
-    /// (no invented zero rows are published), while each account's own complete
-    /// scopes still admit and never cross into the other account's scopes.
-    pub fn removed_scope_rejects_and_scopes_stay_separate()
-    {
-        let subject = projection::Subject::Instances;
-        let report = projection::CoverageReport::new(&ADVERSE_FIXTURE);
-        assert(!decision::coverage_complete(&report, subject, None, None));
-        assert(decision::coverage_complete(&report, subject, Some("acct-a"), None));
-        assert(decision::coverage_complete(&report, subject, Some("acct-b"), Some("us-east-1")));
-        assert(!decision::coverage_complete(&report, subject, Some("acct-b"), None));
-    }
-
-    /// Kind matching is exact: the captured instances kind matches the subject,
-    /// and any other native kind never matches.
-    pub fn native_kind_matching_is_exact()
-    {
-        let subject = projection::Subject::Instances;
-        assert(decision::subject_kind_matches(
-            subject,
-            &projection::Kind::new("AWS::EC2::Instance"),
-        ));
-        assert(!decision::subject_kind_matches(
-            subject,
-            &projection::Kind::new("AWS::EC2::Volume"),
-        ));
-    }
-
-    /// The boundary contracts: a repeated identity is safe only when payloads
-    /// agree, and a projected row is safe only when all five gates hold.
-    pub fn repeat_and_safety_contracts()
-    {
+        assert(decision::coverage_scope_result(true, true));
+        assert(!decision::coverage_scope_result(false, true));
+        assert(!decision::coverage_scope_result(true, false));
+        assert(!decision::coverage_scope_result(false, false));
         assert(decision::identity_repeat_is_consistent(false, false));
         assert(decision::identity_repeat_is_consistent(true, true));
         assert(!decision::identity_repeat_is_consistent(true, false));
         assert(decision::projection_is_safe(true, true, true, true, true));
+        assert(!decision::projection_is_safe(false, true, true, true, true));
+        assert(!decision::projection_is_safe(true, false, true, true, true));
         assert(!decision::projection_is_safe(true, true, false, true, true));
-    }
-
-    /// The conjunction gate is exact on every boolean combination.
-    pub fn coverage_conjunction_gate_is_exact()
-    {
-        assert(decision::coverage_scope_result(true, true));
-        assert(!decision::coverage_scope_result(true, false));
-        assert(!decision::coverage_scope_result(false, true));
-        assert(!decision::coverage_scope_result(false, false));
-    }
-
-    /// The byte-level equality core is exact: identical byte sequences compare
-    /// equal, any single differing byte rejects, and length mismatches reject.
-    pub fn byte_equality_core_is_exact()
-    {
+        assert(!decision::projection_is_safe(true, true, true, false, true));
+        assert(!decision::projection_is_safe(true, true, true, true, false));
+        assert(decision::native_kind_equality(
+            "AWS::EC2::Instance".as_bytes(),
+            "AWS::EC2::Instance".as_bytes(),
+        ));
+        assert(!decision::native_kind_equality(
+            "AWS::EC2::Instance".as_bytes(),
+            "AWS::EC2::Volume".as_bytes(),
+        ));
+        assert(!decision::native_kind_equality("us-east-1".as_bytes(), "us-east-2".as_bytes()));
         assert(decision::byte_sequences_equal(&ACCT_A_BYTES, &ACCT_A_BYTES));
         assert(!decision::byte_sequences_equal(&ACCT_A_BYTES, &ACCT_B_BYTES));
         assert(!decision::byte_sequences_equal(&ACCT_A_BYTES, &ACCT_A_NUL_BYTES));
         assert(!decision::byte_sequences_equal(&EMPTY_BYTES, &A_BYTES));
+        assert(!decision::byte_sequences_equal(&INSTANCE_KIND_BYTES, &VOLUME_KIND_BYTES));
         assert(decision::optional_filter_matches(None, "anything"));
         assert(decision::optional_filter_matches(Some("acct-a"), "acct-a"));
         assert(!decision::optional_filter_matches(Some("acct-a"), "acct-b"));
+        assert(decision::subject_kind_matches(
+            projection::Subject::Instances,
+            &projection::Kind::new("AWS::EC2::Instance"),
+        ));
+        assert(!decision::subject_kind_matches(
+            projection::Subject::Volumes,
+            &projection::Kind::new("AWS::EC2::Instance"),
+        ));
+    }
+
+    pub fn coverage_admission_is_exact()
+    {
+        let subject = projection::Subject::Instances;
+        let full = projection::CoverageReport::new(&FULL_FIXTURE);
+        let adverse = projection::CoverageReport::new(&ADVERSE_FIXTURE);
+
+        full_fixture_fold_is_admitted();
+        assert(decision::coverage_complete(&full, subject, None, None));
+        full_fixture_acct_a_fold_is_admitted();
+        assert(decision::coverage_complete(&full, subject, Some("acct-a"), None));
+        full_fixture_us_east_fold_is_admitted();
+        assert(decision::coverage_complete(&full, subject, None, Some("us-east-1")));
+        full_fixture_both_fold_is_admitted();
+        assert(decision::coverage_complete(&full, subject, Some("acct-a"), Some("us-east-1")));
+
+        adverse_unfiltered_fold_is_rejected();
+        assert(!decision::coverage_complete(&adverse, subject, None, None));
+        adverse_acct_a_fold_is_admitted();
+        assert(decision::coverage_complete(&adverse, subject, Some("acct-a"), None));
+        adverse_acct_b_region_fold_is_admitted();
+        assert(decision::coverage_complete(&adverse, subject, Some("acct-b"), Some("us-east-1")));
+        adverse_acct_b_unfiltered_fold_is_rejected();
+        assert(!decision::coverage_complete(&adverse, subject, Some("acct-b"), None));
+        adverse_acct_b_eu_west_fold_is_rejected();
+        assert(!decision::coverage_complete(&adverse, subject, Some("acct-b"), Some("eu-west-1")));
+    }
+
+    proof fn full_fixture_fold_is_admitted()
+        ensures decision::fold_admission(
+            FULL_FIXTURE@,
+            projection::Subject::Instances,
+            None,
+            None,
+        )
+    {
+        assert forall|i: int| 0 <= i < 4 ==> (
+            !decision::scope_admits_spec(FULL_FIXTURE@, projection::Subject::Instances, None, None, i)
+                || FULL_FIXTURE@[i].status_spec() == projection::ScopeStatus::Complete
+        ) by {
+            assert(i == 0 || i == 1 || i == 2 || i == 3);
+            assert(FULL_FIXTURE@[i].status_spec() == projection::ScopeStatus::Complete);
+        }
+        assert(decision::scope_admits_spec(FULL_FIXTURE@, projection::Subject::Instances, None, None, 0));
+    }
+
+    proof fn full_fixture_acct_a_fold_is_admitted()
+        ensures decision::fold_admission(
+            FULL_FIXTURE@,
+            projection::Subject::Instances,
+            Some("acct-a"),
+            None,
+        )
+    {
+        assert forall|i: int| 0 <= i < 4 ==> (
+            !decision::scope_admits_spec(FULL_FIXTURE@, projection::Subject::Instances, Some("acct-a"), None, i)
+                || FULL_FIXTURE@[i].status_spec() == projection::ScopeStatus::Complete
+        ) by {
+            assert(i == 0 || i == 1 || i == 2 || i == 3);
+            assert(FULL_FIXTURE@[i].status_spec() == projection::ScopeStatus::Complete);
+        }
+        assert(decision::scope_admits_spec(FULL_FIXTURE@, projection::Subject::Instances, Some("acct-a"), None, 0));
+    }
+
+    proof fn full_fixture_us_east_fold_is_admitted()
+        ensures decision::fold_admission(
+            FULL_FIXTURE@,
+            projection::Subject::Instances,
+            None,
+            Some("us-east-1"),
+        )
+    {
+        assert forall|i: int| 0 <= i < 4 ==> (
+            !decision::scope_admits_spec(FULL_FIXTURE@, projection::Subject::Instances, None, Some("us-east-1"), i)
+                || FULL_FIXTURE@[i].status_spec() == projection::ScopeStatus::Complete
+        ) by {
+            assert(i == 0 || i == 1 || i == 2 || i == 3);
+            assert(FULL_FIXTURE@[i].status_spec() == projection::ScopeStatus::Complete);
+        }
+        assert(decision::scope_admits_spec(FULL_FIXTURE@, projection::Subject::Instances, None, Some("us-east-1"), 0));
+    }
+
+    proof fn full_fixture_both_fold_is_admitted()
+        ensures decision::fold_admission(
+            FULL_FIXTURE@,
+            projection::Subject::Instances,
+            Some("acct-a"),
+            Some("us-east-1"),
+        )
+    {
+        assert forall|i: int| 0 <= i < 4 ==> (
+            !decision::scope_admits_spec(FULL_FIXTURE@, projection::Subject::Instances, Some("acct-a"), Some("us-east-1"), i)
+                || FULL_FIXTURE@[i].status_spec() == projection::ScopeStatus::Complete
+        ) by {
+            assert(i == 0 || i == 1 || i == 2 || i == 3);
+            assert(FULL_FIXTURE@[i].status_spec() == projection::ScopeStatus::Complete);
+        }
+        assert(decision::scope_admits_spec(FULL_FIXTURE@, projection::Subject::Instances, Some("acct-a"), Some("us-east-1"), 0));
+    }
+
+    proof fn adverse_unfiltered_fold_is_rejected()
+        ensures !decision::fold_admission(ADVERSE@, projection::Subject::Instances, None, None)
+    {
+        assert(decision::scope_admits_spec(ADVERSE@, projection::Subject::Instances, None, None, 4));
+        assert(ADVERSE@[4].status_spec() != projection::ScopeStatus::Complete);
+    }
+
+    proof fn adverse_acct_a_fold_is_admitted()
+        ensures decision::fold_admission(
+            ADVERSE@,
+            projection::Subject::Instances,
+            Some("acct-a"),
+            None,
+        )
+    {
+        assert forall|i: int| 0 <= i < 5 ==> (
+            !decision::scope_admits_spec(ADVERSE@, projection::Subject::Instances, Some("acct-a"), None, i)
+                || ADVERSE@[i].status_spec() == projection::ScopeStatus::Complete
+        ) by {
+            assert(i == 0 || i == 1 || i == 2 || i == 3 || i == 4);
+            if i == 0 || i == 1 {
+                assert(ADVERSE@[i].status_spec() == projection::ScopeStatus::Complete);
+            } else {
+                assert(i == 2 || i == 3 || i == 4);
+                assert(!decision::scope_admits_spec(ADVERSE@, projection::Subject::Instances, Some("acct-a"), None, i));
+            }
+        }
+        assert(decision::scope_admits_spec(ADVERSE@, projection::Subject::Instances, Some("acct-a"), None, 0));
+    }
+
+    proof fn adverse_acct_b_region_fold_is_admitted()
+        ensures decision::fold_admission(
+            ADVERSE@,
+            projection::Subject::Instances,
+            Some("acct-b"),
+            Some("us-east-1"),
+        )
+    {
+        assert forall|i: int| 0 <= i < 5 ==> (
+            !decision::scope_admits_spec(ADVERSE@, projection::Subject::Instances, Some("acct-b"), Some("us-east-1"), i)
+                || ADVERSE@[i].status_spec() == projection::ScopeStatus::Complete
+        ) by {
+            assert(i == 0 || i == 1 || i == 2 || i == 3 || i == 4);
+            if i == 3 {
+                assert(ADVERSE@[i].status_spec() == projection::ScopeStatus::Complete);
+            } else {
+                assert(i == 0 || i == 1 || i == 2 || i == 4);
+                assert(!decision::scope_admits_spec(ADVERSE@, projection::Subject::Instances, Some("acct-b"), Some("us-east-1"), i));
+            }
+        }
+        assert(decision::scope_admits_spec(ADVERSE@, projection::Subject::Instances, Some("acct-b"), Some("us-east-1"), 3));
+    }
+
+    proof fn adverse_acct_b_unfiltered_fold_is_rejected()
+        ensures !decision::fold_admission(
+            ADVERSE@,
+            projection::Subject::Instances,
+            Some("acct-b"),
+            None,
+        )
+    {
+        assert(decision::scope_admits_spec(ADVERSE@, projection::Subject::Instances, Some("acct-b"), None, 4));
+        assert(ADVERSE@[4].status_spec() != projection::ScopeStatus::Complete);
+    }
+
+    proof fn adverse_acct_b_eu_west_fold_is_rejected()
+        ensures !decision::fold_admission(
+            ADVERSE@,
+            projection::Subject::Instances,
+            Some("acct-b"),
+            Some("eu-west-1"),
+        )
+    {
+        assert(decision::scope_admits_spec(ADVERSE@, projection::Subject::Instances, Some("acct-b"), Some("eu-west-1"), 4));
+        assert(ADVERSE@[4].status_spec() != projection::ScopeStatus::Complete);
     }
 }
 
