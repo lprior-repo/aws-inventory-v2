@@ -1172,7 +1172,9 @@ mod tests {
     fn decoded_parquet_bytes_are_the_hashed_immutable_snapshot() -> Result<(), Box<dyn Error>> {
         let accepted_bytes = fixture("accepted")?;
         let replacement_bytes = fixture("rejected")?;
-        assert_eq!(accepted_bytes.len(), replacement_bytes.len());
+        if accepted_bytes.len() != replacement_bytes.len() {
+            return Err("fixture length mismatch".into());
+        }
         let expected_len = u64::try_from(accepted_bytes.len())?;
         let mut source = tempfile::tempfile()?;
         source.write_all(&accepted_bytes)?;
@@ -1183,7 +1185,9 @@ mod tests {
         let expected_digest: [u8; 32] = hasher.finalize().into();
         let (reader, actual_digest) =
             verified_snapshot_reader(&source, expected_len, &expected_digest)?;
-        assert_eq!(actual_digest, expected_digest);
+        if actual_digest != expected_digest {
+            return Err("digest mismatch".into());
+        }
 
         source.seek(SeekFrom::Start(0))?;
         source.write_all(&replacement_bytes)?;
@@ -1194,7 +1198,9 @@ mod tests {
             .get_column_iter()
             .next()
             .ok_or("snapshot contained no column")?;
-        assert!(matches!(value, Field::Str(value) if value == "accepted"));
+        if !matches!(value, Field::Str(value) if value == "accepted") {
+            return Err("snapshot row value mismatch".into());
+        }
         Ok(())
     }
 }

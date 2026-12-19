@@ -3,6 +3,9 @@
 #[cfg(inventory_verus)]
 use vstd::prelude::*;
 
+#[cfg(flux)]
+use std::option::Option;
+
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures result == (manifest_version == requested_version),))]
 #[cfg_attr(flux, flux::sig(fn(manifest_version: u32, requested_version: u32) -> bool))]
@@ -153,37 +156,24 @@ verus! {}
 
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures
-    result.is_some() == ((value as int >= b'0' as int && value as int <= b'9' as int)
-        || (value as int >= b'a' as int && value as int <= b'f' as int)
-        || (value as int >= b'A' as int && value as int <= b'F' as int)),
-    result.is_some() ==> result.unwrap() as int == if value as int >= b'0' as int && value as int <= b'9' as int {
-        value as int - b'0' as int
-    } else if value as int >= b'a' as int && value as int <= b'f' as int {
-        value as int - b'a' as int + 10
+    result.is_some() == ((value as int >= 48 && value as int <= 57)
+        || (value as int >= 97 && value as int <= 102)
+        || (value as int >= 65 && value as int <= 70)),
+    result.is_some() ==> result.unwrap() as int == if value as int >= 48 && value as int <= 57 {
+        value as int - 48
+    } else if value as int >= 97 && value as int <= 102 {
+        value as int - 97 + 10
     } else {
-        value as int - b'A' as int + 10
+        value as int - 65 + 10
     },
     result.is_some() ==> result.unwrap() <= 15,
 ))]
 #[cfg_attr(flux, flux::sig(fn(value: u8) -> Option<u8{v: v <= 15}>))]
 pub(super) fn hex_nibble(value: u8) -> Option<u8> {
     match value {
-        b'0' => Some(0),
-        b'1' => Some(1),
-        b'2' => Some(2),
-        b'3' => Some(3),
-        b'4' => Some(4),
-        b'5' => Some(5),
-        b'6' => Some(6),
-        b'7' => Some(7),
-        b'8' => Some(8),
-        b'9' => Some(9),
-        b'a' | b'A' => Some(10),
-        b'b' | b'B' => Some(11),
-        b'c' | b'C' => Some(12),
-        b'd' | b'D' => Some(13),
-        b'e' | b'E' => Some(14),
-        b'f' | b'F' => Some(15),
+        48..=57 => Some(value.wrapping_sub(48)),
+        97..=102 => Some(value.wrapping_sub(97).wrapping_add(10)),
+        65..=70 => Some(value.wrapping_sub(65).wrapping_add(10)),
         _ => None,
     }
 }
