@@ -27,13 +27,14 @@ ScopeKeys == {<<"acct-a", "us-east-1", NativeKind>>, <<"acct-a", "us-west-2", Na
 \* StateA/StateB abstract distinct observed text values from the selected, catalog-validated field.
 \* A state-unknown resource has no ByState row, though its identity/detail evidence remains available.
 \* Resource identity is the full ResourceKey tuple, not resource_id alone.
-RowById == ["a-1" |-> [account |-> "acct-a", region |-> "us-east-1", kind |-> NativeKind,
-                         id |-> "a-1", state |-> StateA, state_observed |-> TRUE, detail |-> "complete"],
-            "a-2" |-> [account |-> "acct-a", region |-> "us-west-2", kind |-> NativeKind,
-                         id |-> "a-2", state |-> StateB, state_observed |-> FALSE, detail |-> "not_captured"],
-            "b-1" |-> [account |-> "acct-b", region |-> "us-east-1", kind |-> NativeKind,
-                         id |-> "a-1", state |-> StateA, state_observed |-> TRUE, detail |-> "complete"],
-            "b-2" |-> [account |-> "acct-b", region |-> "eu-west-1", kind |-> NativeKind,
+RowById == [key \in {"a-1", "a-2", "b-1", "b-2"} |->
+    CASE key = "a-1" -> [account |-> "acct-a", region |-> "us-east-1", kind |-> NativeKind,
+                         id |-> "a-1", state |-> StateA, state_observed |-> TRUE, detail |-> "complete"]
+      [] key = "a-2" -> [account |-> "acct-a", region |-> "us-west-2", kind |-> NativeKind,
+                         id |-> "a-2", state |-> "null", state_observed |-> FALSE, detail |-> "not_captured"]
+      [] key = "b-1" -> [account |-> "acct-b", region |-> "us-east-1", kind |-> NativeKind,
+                         id |-> "a-1", state |-> StateA, state_observed |-> TRUE, detail |-> "complete"]
+      [] key = "b-2" -> [account |-> "acct-b", region |-> "eu-west-1", kind |-> NativeKind,
                          id |-> "b-2", state |-> StateB, state_observed |-> TRUE, detail |-> "complete"]]
 FixtureOrder == <<"a-1", "a-2", "b-1", "b-2">>
 \* Query keys are generated in production as `ailibNN.<Question::slug>` with ID `NN * 10 + ordinal`.
@@ -59,7 +60,7 @@ Init ==
     /\ order = FixtureOrder
     /\ identityConsistent = TRUE
     /\ execution = "idle"
-    /\ results = "none"
+    /\ results = <<>>
     /\ reordered = FALSE
     /\ repeated = FALSE
     /\ adverseSeen = FALSE
@@ -91,66 +92,64 @@ AccountCounts == [account \in {row.account : row \in ProjectedRows} |->
     Cardinality({row \in ProjectedRows : row.account = account})]
 RegionCounts == [region \in {row.region : row \in ProjectedRows} |->
     Cardinality({row \in ProjectedRows : row.region = region})]
-StateCounts == {[account_id |-> account, region |-> region, state |-> state,
+ObservedStates == {<<row.account, row.region, row.state>> :
+                  row \in {r \in ProjectedRows : r.state_observed}}
+StateCounts == {[account_id |-> key[1], region |-> key[2], state |-> key[3],
                   resource_count |-> Cardinality({row \in ProjectedRows :
-                      row.state_observed /\ row.account = account
-                          /\ row.region = region /\ row.state = state})]
-                : account \in {row.account : row \in ProjectedRows},
-                  region \in {row.region : row \in ProjectedRows},
-                  state \in {row.state : row \in ProjectedRows /\ row.state_observed}}
-MissingDetails == {<<row.account, row.region, row.id, "truncated">>
-                   : row \in ProjectedRows /\ row.detail = "missing"}
-BuiltResults == ["identifiers" |-> {<<row.account, row.region, row.id>> : row \in ProjectedRows},
-                 "count_by_account" |-> AccountCounts,
-                 "count_by_region" |-> RegionCounts,
-                 "by_state" |-> StateCounts,
-                 "missing_details" |-> MissingDetails]
-ExpectedAll == ["identifiers" |-> {
+                      row.state_observed /\ <<row.account, row.region, row.state>> = key})]
+                : key \in ObservedStates}
+MissingDetails == {<<row.account, row.region, row.id, row.detail>>
+                   : row \in {r \in ProjectedRows : r.detail # "complete"}}
+BuiltResults == [identifiers |-> {<<row.account, row.region, row.id>> : row \in ProjectedRows},
+                 count_by_account |-> AccountCounts,
+                 count_by_region |-> RegionCounts,
+                 by_state |-> StateCounts,
+                 missing_details |-> MissingDetails]
+ExpectedAll == [identifiers |-> {
                     <<"acct-a", "us-east-1", "a-1">>,
                     <<"acct-a", "us-west-2", "a-2">>,
-                    <<"acct-b", "us-east-1", "b-1">>,
+                    <<"acct-b", "us-east-1", "a-1">>,
                     <<"acct-b", "eu-west-1", "b-2">>},
-                "count_by_account" |-> ["acct-a" |-> 2, "acct-b" |-> 2],
-                "count_by_region" |-> ["us-east-1" |-> 2, "us-west-2" |-> 1, "eu-west-1" |-> 1],
-                "by_state" |-> {
+                count_by_account |-> [key \in Accounts |-> 2],
+                count_by_region |-> [key \in Regions |-> IF key = "us-east-1" THEN 2 ELSE 1],
+                by_state |-> {
                     [account_id |-> "acct-a", region |-> "us-east-1", state |-> StateA, resource_count |-> 1],
-                    [account_id |-> "acct-a", region |-> "us-west-2", state |-> StateB, resource_count |-> 1],
                     [account_id |-> "acct-b", region |-> "us-east-1", state |-> StateA, resource_count |-> 1],
                     [account_id |-> "acct-b", region |-> "eu-west-1", state |-> StateB, resource_count |-> 1]},
-                "missing_details" |-> {<<"acct-a", "us-west-2", "a-2", "not_captured">>}]
+                missing_details |-> {<<"acct-a", "us-west-2", "a-2", "not_captured">>}]
 Admitted == CoverageComplete /\ identityConsistent /\ SubjectSupported
 AllScopesComplete == \A key \in ScopeKeys : coverage[key] = "complete"
 
 Run ==
     /\ execution' = IF Admitted THEN "accepted" ELSE "rejected"
-    /\ results' = IF Admitted THEN BuiltResults ELSE "none"
-    /\ happySeen' = happySeen \/ (Admitted /\ accountFilter = "all" /\ regionFilter = "all"
-                                  /\ BuiltResults = ExpectedAll)
-    /\ adverseRejectedSeen' = adverseRejectedSeen \/
-        (adverseSeen /\ accountFilter = "all" /\ regionFilter = "all" /\ ~Admitted)
-    /\ reorderResultSeen' = reorderResultSeen \/
+    /\ results' = IF Admitted THEN <<BuiltResults>> ELSE <<>>
+    /\ happySeen' = (happySeen \/ (Admitted /\ accountFilter = "all" /\ regionFilter = "all"
+                                  /\ BuiltResults = ExpectedAll))
+    /\ adverseRejectedSeen' = (adverseRejectedSeen \/
+        (adverseSeen /\ accountFilter = "all" /\ regionFilter = "all" /\ ~Admitted))
+    /\ reorderResultSeen' = (reorderResultSeen \/
         (Admitted /\ reordered /\ accountFilter = "all" /\ regionFilter = "all"
-         /\ BuiltResults = ExpectedAll)
-    /\ repeatResultSeen' = repeatResultSeen \/
+         /\ BuiltResults = ExpectedAll))
+    /\ repeatResultSeen' = (repeatResultSeen \/
         (Admitted /\ repeated /\ accountFilter = "all" /\ regionFilter = "all"
-         /\ BuiltResults = ExpectedAll)
-    /\ emptyScopeRejectedSeen' = emptyScopeRejectedSeen \/
-        (SelectedScopes = {} /\ ~Admitted)
-    /\ recoverySeen' = recoverySeen \/
-        (adverseRejectedSeen /\ Admitted /\ AllScopesComplete /\ BuiltResults = ExpectedAll)
-    /\ identityConflictRejectedSeen' = identityConflictRejectedSeen \/ ~identityConsistent
-    /\ identityRecoverySeen' = identityRecoverySeen \/
+         /\ BuiltResults = ExpectedAll))
+    /\ emptyScopeRejectedSeen' = (emptyScopeRejectedSeen \/
+        (SelectedScopes = {} /\ ~Admitted))
+    /\ recoverySeen' = (recoverySeen \/
+        (adverseRejectedSeen /\ Admitted /\ AllScopesComplete /\ BuiltResults = ExpectedAll))
+    /\ identityConflictRejectedSeen' = (identityConflictRejectedSeen \/ ~identityConsistent)
+    /\ identityRecoverySeen' = (identityRecoverySeen \/
         (identityConflictRejectedSeen /\ identityConsistent /\ Admitted
-         /\ accountFilter = "all" /\ regionFilter = "all" /\ BuiltResults = ExpectedAll)
+         /\ accountFilter = "all" /\ regionFilter = "all" /\ BuiltResults = ExpectedAll))
     /\ UNCHANGED <<coverage, accountFilter, regionFilter, order, identityConsistent,
-                    reordered, repeated, adverseSeen, happySeen>>
+                    reordered, repeated, adverseSeen>>
 
 RemoveOneScope ==
-    /\ coverage[<<"acct-b", "eu-west-1">>] = "complete"
-    /\ coverage' = [coverage EXCEPT ![<<"acct-b", "eu-west-1">>] = "unknown"]
+    /\ coverage[<<"acct-b", "eu-west-1", NativeKind>>] = "complete"
+    /\ coverage' = [coverage EXCEPT ![<<"acct-b", "eu-west-1", NativeKind>>] = "unknown"]
     /\ adverseSeen' = TRUE
     /\ execution' = "idle"
-    /\ results' = "none"
+    /\ results' = <<>>
     /\ UNCHANGED <<accountFilter, regionFilter, order, identityConsistent, reordered,
                     repeated, adverseRejectedSeen, happySeen, reorderResultSeen,
                     repeatResultSeen, emptyScopeRejectedSeen, recoverySeen,
@@ -159,7 +158,7 @@ RestoreCoverage ==
     /\ adverseRejectedSeen
     /\ coverage' = [key \in ScopeKeys |-> "complete"]
     /\ execution' = "idle"
-    /\ results' = "none"
+    /\ results' = <<>>
     /\ UNCHANGED <<accountFilter, regionFilter, order, identityConsistent, reordered,
                     repeated, adverseSeen, adverseRejectedSeen, happySeen,
                     reorderResultSeen, repeatResultSeen, emptyScopeRejectedSeen,
@@ -168,7 +167,7 @@ SelectAccountA ==
     /\ accountFilter' = "acct-a"
     /\ regionFilter' = "all"
     /\ execution' = "idle"
-    /\ results' = "none"
+    /\ results' = <<>>
     /\ UNCHANGED <<coverage, order, identityConsistent, reordered, repeated,
                     adverseSeen, adverseRejectedSeen, happySeen, reorderResultSeen,
                     repeatResultSeen, emptyScopeRejectedSeen, recoverySeen,
@@ -177,7 +176,7 @@ SelectAllScopes ==
     /\ accountFilter' = "all"
     /\ regionFilter' = "all"
     /\ execution' = "idle"
-    /\ results' = "none"
+    /\ results' = <<>>
     /\ UNCHANGED <<coverage, order, identityConsistent, reordered, repeated,
                     adverseSeen, adverseRejectedSeen, happySeen, reorderResultSeen,
                     repeatResultSeen, emptyScopeRejectedSeen, recoverySeen,
@@ -185,17 +184,17 @@ SelectAllScopes ==
 SelectEmptyScope ==
     /\ accountFilter' = "unmatched"
     /\ execution' = "idle"
-    /\ results' = "none"
+    /\ results' = <<>>
     /\ UNCHANGED <<coverage, regionFilter, order, identityConsistent, reordered,
                     repeated, adverseSeen, adverseRejectedSeen, happySeen, reorderResultSeen,
                     repeatResultSeen, emptyScopeRejectedSeen, recoverySeen,
                     identityConflictRejectedSeen, identityRecoverySeen>>
 ReorderInput ==
     /\ ~reordered
-    /\ order' = Reverse(order)
+    /\ order' = [i \in 1..Len(order) |-> order[Len(order) + 1 - i]]
     /\ reordered' = TRUE
     /\ execution' = "idle"
-    /\ results' = "none"
+    /\ results' = <<>>
     /\ UNCHANGED <<coverage, accountFilter, regionFilter, identityConsistent,
                     repeated, adverseSeen, adverseRejectedSeen, happySeen,
                     reorderResultSeen, repeatResultSeen, emptyScopeRejectedSeen,
@@ -206,7 +205,7 @@ RepeatIdentity ==
     /\ order' = Append(order, "a-1")
     /\ repeated' = TRUE
     /\ execution' = "idle"
-    /\ results' = "none"
+    /\ results' = <<>>
     /\ UNCHANGED <<coverage, accountFilter, regionFilter, identityConsistent,
                     reordered, adverseSeen, adverseRejectedSeen, happySeen,
                     reorderResultSeen, repeatResultSeen, emptyScopeRejectedSeen,
@@ -215,7 +214,7 @@ ConflictIdentity ==
     /\ identityConsistent
     /\ identityConsistent' = FALSE
     /\ execution' = "idle"
-    /\ results' = "none"
+    /\ results' = <<>>
     /\ UNCHANGED <<coverage, accountFilter, regionFilter, order, reordered, repeated,
                     adverseSeen, adverseRejectedSeen, happySeen, reorderResultSeen,
                     repeatResultSeen, emptyScopeRejectedSeen, recoverySeen,
@@ -224,7 +223,7 @@ RecoverIdentity ==
     /\ ~identityConsistent
     /\ identityConsistent' = TRUE
     /\ execution' = "idle"
-    /\ results' = "none"
+    /\ results' = <<>>
     /\ UNCHANGED <<coverage, accountFilter, regionFilter, order, reordered, repeated,
                     adverseSeen, adverseRejectedSeen, happySeen, reorderResultSeen,
                     repeatResultSeen, emptyScopeRejectedSeen, recoverySeen,
@@ -244,7 +243,7 @@ TypeOK ==
     /\ 4 <= Len(order) /\ Len(order) <= 5
     /\ identityConsistent \in BOOLEAN
     /\ execution \in {"idle", "accepted", "rejected"}
-    /\ results \in {"none", BuiltResults, ExpectedAll}
+    /\ results \in {<<>>, <<BuiltResults>>, <<ExpectedAll>>}
     /\ reordered \in BOOLEAN
     /\ repeated \in BOOLEAN
     /\ adverseSeen \in BOOLEAN
@@ -257,10 +256,10 @@ TypeOK ==
     /\ identityConflictRejectedSeen \in BOOLEAN
     /\ identityRecoverySeen \in BOOLEAN
 NoFalseAdmission == execution = "accepted" => Admitted
-NoStaleSuccessOnRejection == execution = "rejected" => results = "none"
-ExactPublishedResults == execution = "accepted" => results = BuiltResults
+NoStaleSuccessOnRejection == execution = "rejected" => results = <<>>
+ExactPublishedResults == execution = "accepted" => results = <<BuiltResults>>
 FullFixtureRowsExact == execution = "accepted" /\ accountFilter = "all" /\ regionFilter = "all"
-    => results = ExpectedAll
+    => results = <<ExpectedAll>>
 NoCrossAccountRows == execution = "accepted" =>
     \A row \in ProjectedRows : row.account \in {key[1] : key \in SelectedScopes}
         /\ row.region \in {key[2] : key \in SelectedScopes} /\ row.kind = NativeKind
@@ -268,14 +267,14 @@ NoDuplicateIdentityAggregates == execution = "accepted" =>
     Cardinality(UniqueIdentities) = Cardinality(ProjectedRows)
         /\ (repeated /\ accountFilter = "all" /\ regionFilter = "all"
             => Cardinality(EligibleInputIndices) = Cardinality(ProjectedRows) + 1
-                /\ results = ExpectedAll)
+                /\ results = <<ExpectedAll>>)
 EmptyScopeCannotReportZero == SelectedScopes = {} => execution # "accepted"
 ReorderAndRepeatAreResultStable == execution = "accepted" /\ (reordered \/ repeated)
-    /\ accountFilter = "all" /\ regionFilter = "all" => results = ExpectedAll
+    /\ accountFilter = "all" /\ regionFilter = "all" => results = <<ExpectedAll>>
 ExpectedPackRegistration == [ordinal \in 1..5 |->
     [name |-> PackNames[Pack] \o "." \o QuestionSlugs[ordinal],
      id |-> Pack * 10 + QuestionOrdinals[ordinal]]]
-PackUsesProductionBridge == Subject = Subjects[Pack] /\ NativeKind = NativeKinds[Pack]
+ModelPackRegistrationIsConsistent == Subject = Subjects[Pack] /\ NativeKind = NativeKinds[Pack]
     /\ PackRegistration = ExpectedPackRegistration
     /\ PackQuestionIds = <<Pack * 10 + 1, Pack * 10 + 2, Pack * 10 + 3, Pack * 10 + 4, Pack * 10 + 5>>
     /\ Cardinality(PackQuestionNames) = 5
@@ -284,6 +283,5 @@ AllScenariosReached == happySeen /\ adverseRejectedSeen /\ reorderResultSeen /\ 
     /\ identityRecoverySeen
 NotReachedAllScenarios == ~AllScenariosReached
 NotReachedEmptyScopeRejection == ~emptyScopeRejectedSeen
-TLA
 
 ====

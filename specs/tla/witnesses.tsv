@@ -2203,3 +2203,5 @@ assessment_aie02/AssessmentAie02.conflict.expect-violation.cfg	12	Invariant NotR
 assessment_aie02/AssessmentAie02.covered-unsupported.expect-violation.cfg	12	Invariant NotReachedCoveredUnsupportedDetail is violated.
 assessment_aie02/AssessmentAie02.missing-evidence.expect-violation.cfg	12	Invariant NotReachedMissingEvidence is violated.
 assessment_aiestate/AssessmentAiestate.route-table-evidence.expect-violation.cfg	12	Invariant NotReachedRouteTableClassifierWitness is violated.
+assessment_inventorypacks/InventoryPacks.all-scenarios.expect-violation.cfg	12	Invariant NotReachedAllScenarios is violated.
+assessment_inventorypacks/InventoryPacks.no-scope.expect-violation.cfg	12	Invariant NotReachedEmptyScopeRejection is violated.
