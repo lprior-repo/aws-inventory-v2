@@ -10,7 +10,7 @@ pub const OWNER_FACT_COMPLETE: u8 = 2;
 pub const CANDIDATE_CONFLICTS: u8 = 2;
 
 #[cfg_attr(flux, flux::sig(fn(complete: bool, new_target: bool, needs_application: bool, application_match: bool) -> u8{v: v <= 2}))]
-#[cfg_attr(inventory_verus, verus_verify(dual_spec, open))]
+#[cfg_attr(inventory_verus, verus_verify(dual_spec))]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures
     result == if !complete { 2u8 }
         else if !new_target { 1u8 }
@@ -52,7 +52,7 @@ pub(super) fn candidate_relation_code(selected: u8, candidate: u8, same_owner: b
 }
 
 #[cfg_attr(flux, flux::sig(fn(shared: bool, opt_in: bool) -> bool[!shared || opt_in]))]
-#[cfg_attr(inventory_verus, verus_verify(dual_spec, open))]
+#[cfg_attr(inventory_verus, verus_verify(dual_spec))]
 #[cfg_attr(inventory_verus, verus_spec(allowed => ensures
     allowed == (!shared || opt_in),
 ))]
@@ -61,7 +61,7 @@ pub(super) fn assignment_allowed(shared: bool, opt_in: bool) -> bool {
 }
 
 #[cfg_attr(flux, flux::sig(fn(complete: bool, assignment: bool, permitted: bool) -> bool))]
-#[cfg_attr(inventory_verus, verus_verify(dual_spec, open))]
+#[cfg_attr(inventory_verus, verus_verify(dual_spec))]
 #[cfg_attr(inventory_verus, verus_spec(allowed => ensures
     allowed == (complete && (!assignment || permitted)),
 ))]
@@ -74,7 +74,7 @@ pub(super) fn assignment_evidence_allowed(
 }
 
 #[cfg_attr(flux, flux::sig(fn(edge_complete: bool, fact_present: bool, fact_complete: bool) -> u8{v: v <= 2}))]
-#[cfg_attr(inventory_verus, verus_verify(dual_spec, open))]
+#[cfg_attr(inventory_verus, verus_verify(dual_spec))]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures
     result == if !fact_present { 0u8 }
         else if !edge_complete || !fact_complete { 1u8 }
