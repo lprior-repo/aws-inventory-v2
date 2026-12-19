@@ -1,0 +1,18 @@
+model	witness	price_identity	unit	evidence	result
+AssessmentAiwother05	DMS-indexed-offer	fixture DMS-SKU/DMS-HOUR; AWSDatabaseMigrationService; us-east-1; USD; effective 2026-01-01; source 2026-12-01; fixture source hash	USD-micros/instance-hour; 100	24 proven monthly instance-hours; no dependent tasks; 400 idle days	Priced(2400 USD micros)
+AssessmentAiwother05	DMS-wrong-region	DMS-SKU/DMS-HOUR; AWSDatabaseMigrationService; us-west-2; USD	USD-micros/instance-hour; no resolved rate	24 hours; no dependent tasks; 400 idle days	NotAssessed(MissingRate)
+AssessmentAiwother05	DMS-wrong-currency	DMS-SKU/DMS-HOUR; AWSDatabaseMigrationService; us-east-1; EUR	unsupported	24 hours; no dependent tasks; 400 idle days	NotAssessed(MissingRate)
+AssessmentAiwother05	DMS-wrong-source-date	DMS quote source date 2026-11-30 differs from indexed snapshot 2026-12-01	no quote identity match	24 hours; no dependencies; 400 idle days	NotAssessed(MissingRate)
+AssessmentAiwother05	DMS-wrong-unit	DMS-SKU/DMS-HOUR; AWSDatabaseMigrationService; us-east-1; USD; pipeline-month	unsupported	24 hours; no dependent tasks; 400 idle days	NotAssessed(MissingRate)
+AssessmentAiwother05	DMS-missing-scope	matching indexed DMS offer	USD-micros/instance-hour; 100	dependent-task scope absent; 400 idle days	NotAssessed(MissingDependencyScope)
+AssessmentAiwother05	DMS-active	matching indexed DMS offer	USD-micros/instance-hour; 100	no dependent tasks; activity at day 30	NotEligible
+AssessmentAiwother05	Pipeline-no-published-unit	no matching indexed CodePipeline unit offer	unsupported	zero executions; 400 idle days; one pipeline-month	NotAssessed(MissingRate)
+AssessmentAiwother05	Pipeline-active	no matching indexed CodePipeline unit offer	unsupported	one execution; 400 idle days	NotEligible
+AssessmentAiwother05	DMS-wrong-service	SKU/dimension match but AWSCodePipeline service dimension	no DMS quote resolved	24 hours; zero dependencies; 400 idle days	NotAssessed(MissingRate)
+AssessmentAiwother05	DMS-wrong-effective-date	DMS-SKU/DMS-HOUR effective 2026-12-21; quote as of 2026-12-20	no effective quote resolved	24 hours; zero dependencies; 400 idle days	NotAssessed(MissingRate)
+AssessmentAiwother05	DMS-recovered	matching index offer after adverse quote/scope evidence	USD-micros/instance-hour; 100	24 proven hours; no dependent tasks; 400 idle days; quote query restored	Priced(2400 USD micros)
+AssessmentAiwother05	DMS-subject-region-mismatch	DMS-SKU/DMS-HOUR; offer and query region us-west-2; subject ARN region us-east-1	USD-micros/instance-hour; no resolved rate	24 hours; zero dependencies; 400 idle days	NotAssessed(MissingRate)
+AssessmentAiwother05	DMS-query-after-index-snapshot	DMS-SKU/DMS-HOUR; AWSDatabaseMigrationService; us-east-1; USD; effective 2026-01-01; query 2026-12-21 after published source 2026-12-01	USD-micros/instance-hour; 100	24 proven instance-hours; zero dependent tasks; 400 idle days	Priced(2400 USD micros)
+AssessmentAiwother05	DMS-recovered-after-adverse	Matching published indexed offer after prior effective-date mismatch; query date 2026-12-21; snapshot date 2026-12-01	USD-micros/instance-hour; 100	24 proven instance-hours; zero dependent tasks; 400 idle days	Priced(2400 USD micros)
+AssessmentAiwother05	DMS-wrong-sku	Different SKU than the indexed offer	USD-micros/instance-hour; no resolved rate	24 proven instance-hours; zero dependent tasks; 400 idle days	NotAssessed(MissingRate)
+AssessmentAiwother05	DMS-wrong-dimension	Different price dimension than the indexed offer	USD-micros/instance-hour; no resolved rate	24 proven instance-hours; zero dependent tasks; 400 idle days	NotAssessed(MissingRate)
