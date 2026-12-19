@@ -314,7 +314,7 @@ verus! {
             super::decision::cursor_advances(3, 1, 3, 2)
             && super::decision::cursor_advances(3, 2, 3, 3)
             && !super::decision::cursor_advances(3, 3, 3, 1)
-            && match super::decision::edge_wire_identity_roundtrip(
+            && match super::decision::encode_edge_frame_fields(
                 super::decision::edge_wire_identity_from_parts(
                     ["123456789012", "us-east-1", "instance", "node-a"],
                     ["123456789012", "us-east-1", "instance", "node-b"],
@@ -322,29 +322,38 @@ verus! {
                     1,
                 ),
             ) {
-                Some(value) => value.from_id@ == "node-a"@ && value.to_id@ == "node-b"@,
+                Some((fields, source)) => {
+                    let decoded = super::decision::decode_edge_frame_fields(fields, source);
+                    decoded.from_id@ == "node-a"@ && decoded.to_id@ == "node-b"@
+                }
                 None => false,
             }
-            && match super::decision::edge_wire_identity_roundtrip(
+            && match super::decision::encode_edge_frame_fields(
                 super::decision::edge_wire_identity_from_parts(
                     ["123456789012", "us-east-1", "instance", "node-b"],
                     ["123456789012", "us-east-1", "instance", "node-c"],
                     "related",
-                    1,
+                    2,
                 ),
             ) {
-                Some(value) => value.from_id@ == "node-b"@ && value.to_id@ == "node-c"@,
+                Some((fields, source)) => {
+                    let decoded = super::decision::decode_edge_frame_fields(fields, source);
+                    decoded.from_id@ == "node-b"@ && decoded.to_id@ == "node-c"@
+                }
                 None => false,
             }
-            && match super::decision::edge_wire_identity_roundtrip(
+            && match super::decision::encode_edge_frame_fields(
                 super::decision::edge_wire_identity_from_parts(
                     ["123456789012", "us-east-1", "instance", "node-c"],
                     ["123456789012", "us-east-1", "instance", "node-a"],
                     "related",
-                    1,
+                    3,
                 ),
             ) {
-                Some(value) => value.from_id@ == "node-c"@ && value.to_id@ == "node-a"@,
+                Some((fields, source)) => {
+                    let decoded = super::decision::decode_edge_frame_fields(fields, source);
+                    decoded.from_id@ == "node-c"@ && decoded.to_id@ == "node-a"@
+                }
                 None => false,
             }
     {
@@ -358,55 +367,26 @@ verus! {
             ["123456789012", "us-east-1", "instance", "node-b"],
             ["123456789012", "us-east-1", "instance", "node-c"],
             "related",
-            1,
+            2,
         );
         let ca = super::decision::edge_wire_identity_from_parts(
             ["123456789012", "us-east-1", "instance", "node-c"],
             ["123456789012", "us-east-1", "instance", "node-a"],
             "related",
-            1,
+            3,
         );
-        let ab_encoded = super::decision::encode_edge_frame_fields(ab);
         production_edge_identity_bytes_roundtrip_when_writer_succeeds(ab);
         production_edge_identity_bytes_roundtrip_when_writer_succeeds(bc);
         production_edge_identity_bytes_roundtrip_when_writer_succeeds(ca);
-        let bc_encoded = super::decision::encode_edge_frame_fields(bc);
-        let ca_encoded = super::decision::encode_edge_frame_fields(ca);
-        match (ab_encoded, bc_encoded, ca_encoded) {
-            (Some((ab_wire, ab_source)), Some((bc_wire, bc_source)), Some((ca_wire, ca_source))) => {
-                assert(ab_wire[3].text()@ == "node-a"@);
-                assert(ab_wire[7].text()@ == "node-b"@);
-                assert(bc_wire[3].text()@ == "node-b"@);
-                assert(bc_wire[7].text()@ == "node-c"@);
-                assert(ca_wire[3].text()@ == "node-c"@);
-                assert(ca_wire[7].text()@ == "node-a"@);
-                assert(ab_source == 1 && bc_source == 1 && ca_source == 1);
-                let ab_fields = super::decision::decode_edge_frame_fields(ab_wire, ab_source)
-                    .wire_text_fields();
-                let bc_fields = super::decision::decode_edge_frame_fields(bc_wire, bc_source)
-                    .wire_text_fields();
-                let ca_fields = super::decision::decode_edge_frame_fields(ca_wire, ca_source)
-                    .wire_text_fields();
-                assert(ab_fields@[0]@ == "123456789012"@);
-                assert(ab_fields@[1]@ == "us-east-1"@);
-                assert(ab_fields@[2]@ == "instance"@);
-                assert(ab_fields@[3]@ == "node-a"@);
-                assert(ab_fields@[4]@ == "123456789012"@);
-                assert(ab_fields@[5]@ == "us-east-1"@);
-                assert(ab_fields@[6]@ == "instance"@);
-                assert(ab_fields@[7]@ == "node-b"@);
-                assert(ab_fields@[8]@ == "related"@);
-                assert(bc_fields@[3]@ == "node-b"@);
-                assert(bc_fields@[7]@ == "node-c"@);
-                assert(ca_fields@[3]@ == "node-c"@);
-                assert(ca_fields@[7]@ == "node-a"@);
-                assert(ab_fields@[3]@ == bc_fields@[7]@);
-                assert(bc_fields@[3]@ == ca_fields@[7]@);
-                assert(ca_fields@[3]@ == ab_fields@[7]@);
-            }
-            _ => assert(false),
-        }
-
+        super::decision::edge_wire_identity_fields_roundtrip(ab);
+        super::decision::edge_wire_identity_fields_roundtrip(bc);
+        super::decision::edge_wire_identity_fields_roundtrip(ca);
+        assert(ab.from_id@ == "node-a"@ && ab.to_id@ == "node-b"@);
+        assert(bc.from_id@ == "node-b"@ && bc.to_id@ == "node-c"@);
+        assert(ca.from_id@ == "node-c"@ && ca.to_id@ == "node-a"@);
+        assert(ab.to_id@ == bc.from_id@);
+        assert(bc.to_id@ == ca.from_id@);
+        assert(ca.to_id@ == ab.from_id@);
         assert(super::decision::cursor_advances(3, 1, 3, 2));
         assert(super::decision::cursor_advances(3, 2, 3, 3));
         assert(!super::decision::cursor_advances(3, 3, 3, 1));
