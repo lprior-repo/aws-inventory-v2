@@ -1,6 +1,9 @@
 #[cfg(inventory_verus)]
 use vstd::{prelude::*, string::StringSliceAdditionalSpecFns};
+#[cfg(inventory_verus)]
 use crate::finance::charge_category::decision::Category as ChargeCategory;
+#[cfg(not(inventory_verus))]
+use crate::finance::charge_category::ChargeCategory;
 
 #[cfg(not(inventory_verus))]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -15,7 +18,6 @@ pub(super) struct LinkageIdentity<'a> {
     pub(super) usage_end: &'a str,
     pub(super) resource_id: Option<&'a str>,
 }
-
 
 #[cfg(inventory_verus)]
 verus! {
@@ -114,15 +116,12 @@ verus! {
 }
 
 #[cfg_attr(inventory_verus, verus_verify)]
-#[cfg_attr(inventory_verus, verus_spec(result => ensures
-    result.is_some() == (
-        linkage_matches_spec(source, target)
-            && match target_category {
-                ChargeCategory::Usage => target_amount > 0 && usage_amount > 0,
-                _ => false,
-            }
-    ),
-))]
+#[cfg_attr(inventory_verus, verus_spec(result.is_some() == (
+    linkage_matches_spec(source, target)
+        && target_category == ChargeCategory::Usage
+        && target_amount > 0
+        && usage_amount > 0
+)))]
 pub(super) fn qualify_linked_usage(
     source: LinkageIdentity<'_>,
     target: LinkageIdentity<'_>,
@@ -130,45 +129,24 @@ pub(super) fn qualify_linked_usage(
     target_amount: i128,
     usage_amount: i128,
 ) -> Option<EligibleLinkedUsage> {
-    match target_category {
-        ChargeCategory::Usage => {
-            let linked = linkage_matches(source, target);
-            #[cfg(inventory_verus)]
-            proof! { assert(linked == linkage_matches_spec(source, target)); }
-            if !linked {
-                return None;
-            }
-            if target_amount <= 0 {
-                return None;
-            }
-            if usage_amount <= 0 {
-                return None;
-            }
-            Some(EligibleLinkedUsage { proof: () })
-        }
-        _ => None,
+    if !linkage_matches(source, target)
+        || target_category != ChargeCategory::Usage
+        || target_amount <= 0
+        || usage_amount <= 0
+    {
+        return None;
     }
-}
-
-#[cfg_attr(flux, flux::sig(fn(capacity: i128) -> bool[capacity > 0]))]
-#[cfg_attr(inventory_verus, verus_verify)]
-#[cfg_attr(inventory_verus, verus_spec(result => ensures result == (capacity > 0)))]
-fn has_positive_capacity(capacity: i128) -> bool {
-    capacity > 0
+    Some(EligibleLinkedUsage { proof: () })
 }
 
 #[cfg_attr(inventory_verus, verus_verify)]
-#[cfg_attr(inventory_verus, verus_spec(result => ensures
-    result == (eligible.is_some() && remaining_capacity > 0),
-))]
-pub(super) fn has_remaining_eligible_capacity(
+#[cfg_attr(inventory_verus, verus_spec(result == (eligible.is_some() && remaining_capacity > 0),))]
+#[cfg_attr(flux, flux::sig(fn(eligible: Option<EligibleLinkedUsage>, remaining_capacity: i128) -> bool{eligible.is_some() && remaining_capacity > 0}))]
+pub(super) const fn has_remaining_eligible_capacity(
     eligible: Option<EligibleLinkedUsage>,
     remaining_capacity: i128,
 ) -> bool {
-    match eligible {
-        Some(_) => has_positive_capacity(remaining_capacity),
-        None => false,
-    }
+    eligible.is_some() && remaining_capacity > 0
 }
 
 
@@ -270,22 +248,20 @@ pub(super) fn classify_unallocated_target(
     }
 }
 
-#[cfg_attr(flux, flux::opts(check_overflow = "strict"))]
-#[cfg_attr(flux, flux::sig(fn(capacity: i128) -> i128[0 - capacity] requires capacity > 0))]
+#[cfg_attr(flux, flux::sig(fn(capacity: i128{v: 0 < v}) -> i128[0 - capacity]))]
 #[cfg_attr(inventory_verus, verus_verify)]
-#[cfg_attr(inventory_verus, verus_spec(result => requires capacity > 0, ensures
+#[cfg_attr(inventory_verus, verus_spec(result => ensures
     result as int == 0int - capacity as int,
 ))]
-#[expect(
-    clippy::arithmetic_side_effects,
-    reason = "The caller checks capacity > 0; strict Flux and Verus contracts prove negation is representable",
-)]
-fn negative_capacity(capacity: i128) -> i128 {
-    -capacity
+fn checked_negative_capacity(capacity: i128) -> i128 {
+    match 0i128.checked_sub(capacity) {
+        Some(negative) => negative,
+        None => 0,
+    }
 }
 
-#[cfg_attr(flux, flux::sig(fn(remaining: i128, capacity: i128) -> i128[
-    if capacity > 0 {
+#[cfg_attr(flux, flux::sig(fn(remaining: i128, capacity: i128, eligible: Option<EligibleLinkedUsage>) -> i128[
+    if eligible.is_some() && capacity > 0 {
         if remaining < 0 {
             if remaining >= 0 - capacity { remaining } else { 0 - capacity }
         } else if remaining < capacity { remaining } else { capacity }
@@ -293,32 +269,6 @@ fn negative_capacity(capacity: i128) -> i128 {
 ]))]
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(flux, flux::opts(check_overflow = "strict"))]
-#[cfg_attr(inventory_verus, verus_spec(result => ensures
-    result as int == if capacity > 0 {
-        if remaining < 0 {
-            if remaining >= 0int - capacity as int { remaining as int } else { 0int - capacity as int }
-        } else if remaining < capacity { remaining as int } else { capacity as int }
-    } else { 0int },
-))]
-fn allocate_with_capacity(remaining: i128, capacity: i128) -> i128 {
-    if capacity <= 0 {
-        return 0;
-    }
-    if remaining < 0 {
-        let lower_bound = negative_capacity(capacity);
-        if remaining < lower_bound {
-            lower_bound
-        } else {
-            remaining
-        }
-    } else if remaining < capacity {
-        remaining
-    } else {
-        capacity
-    }
-}
-
-#[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures
     result as int == if eligible.is_some() && capacity > 0 {
         if remaining < 0 {
@@ -349,9 +299,20 @@ pub fn allocate_for_target(
     capacity: i128,
     eligible: Option<EligibleLinkedUsage>,
 ) -> i128 {
-    match eligible {
-        Some(_) => allocate_with_capacity(remaining, capacity),
-        None => 0,
+    if eligible.is_none() || capacity <= 0 {
+        return 0;
+    }
+    if remaining < 0 {
+        let lower_bound = checked_negative_capacity(capacity);
+        if remaining < lower_bound {
+            lower_bound
+        } else {
+            remaining
+        }
+    } else if remaining < capacity {
+        remaining
+    } else {
+        capacity
     }
 }
 

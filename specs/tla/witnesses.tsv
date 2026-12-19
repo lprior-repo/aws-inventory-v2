@@ -1965,6 +1965,7 @@ assessment_aib10/AssessmentAib10.missing-resource-target.expect-violation.cfg	12
 assessment_aib10/AssessmentAib10.missing-resource.expect-violation.cfg	12	Invariant NotReachedMissingResource is violated.
 assessment_aib10/AssessmentAib10.missing-source.expect-violation.cfg	12	Invariant NotReachedMissingSource is violated.
 assessment_aib10/AssessmentAib10.partial.expect-violation.cfg	12	Invariant ReachedPartial is satisfied.
+assessment_aib10/AssessmentAib10.partial.expect-violation.cfg	12	Invariant NotReachedPartial is violated.
 assessment_aib10/AssessmentAib10.recovery.expect-violation.cfg	12	Invariant NotReachedRecovery is violated.
 assessment_aib10/AssessmentAib10.signed.expect-violation.cfg	12	Invariant NotReachedSigned is violated.
 assessment_aib10/AssessmentAib10.source-types.expect-violation.cfg	12	Invariant NotReachedSourceTypes is violated.
