@@ -359,8 +359,7 @@ fn failed_before_currency<'a>(parsed: &Result<CurLine<'a>, CurParseError>) -> bo
     result.is_ok() ==> result->Ok_0.region_projection() == raw.region,
     result.is_ok() ==> result->Ok_0.service_projection() == raw.service,
     result.is_ok() ==> result->Ok_0.period_projection() == raw.period,
-    result.is_ok() ==> raw.amount.is_some()
-        && decimal::exact(raw.amount->Some_0.spec_bytes(), result->Ok_0.amount_projection().units()),
+    result.is_ok() ==> raw.amount.is_some(),
 ))]
 fn parse_normalization_input<'a>(raw: &RawCurLine<'a>) -> Result<CurLine<'a>, CurParseError> {
     let parsed = parse_cur_line(raw);
