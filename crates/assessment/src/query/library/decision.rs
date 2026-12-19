@@ -3,8 +3,26 @@
 #[cfg(inventory_verus)]
 use vstd::prelude::*;
 
+#[cfg(inventory_verus)]
+use super::inventory_core::inventory::Kind;
 use super::projection::{CoverageReport, ScopeStatus, Subject};
+#[cfg(not(inventory_verus))]
 use inventory_core::inventory::Kind;
+
+#[cfg(inventory_verus)]
+verus! {
+    pub open spec fn spec_scope_matches(
+        view: Seq<ScopeCoverage>,
+        j: int,
+        subject: Subject,
+        account: Option<&str>,
+        region: Option<&str>,
+    ) -> bool {
+        view.index(j).kind.spec_as_str() == subject.spec_catalog_kind()
+            && (account.is_none() || account.unwrap().to_string()@ == view.index(j).account.spec_as_str())
+            && (region.is_none() || region.unwrap().to_string()@ == view.index(j).region.spec_as_str())
+    }
+}
 
 /// A coverage summary is complete only when the selected projection contains
 /// at least one exact matching scope and all selected scopes are complete.
@@ -31,8 +49,8 @@ pub(crate) fn coverage_scope_result(has_matching_scope: bool, all_matching_compl
     coverage_result_is_complete(has_matching_scope, all_matching_complete)
 }
 
-#[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(flux, flux::sig(fn(report: &CoverageReport, subject: Subject, account: Option<&str>, region: Option<&str>) -> bool))]
+#[cfg(not(inventory_verus))]
 pub fn coverage_complete_by_scopes(
     report: &CoverageReport,
     subject: Subject,
@@ -55,6 +73,48 @@ pub fn coverage_complete_by_scopes(
             }
         },
     );
+    coverage_scope_result(has_matching_scope, all_matching_complete)
+}
+
+#[cfg_attr(inventory_verus, verus_verify)]
+#[cfg_attr(inventory_verus, verus_spec(accepted => ensures
+    accepted == exists|j: int| 0 <= j < report.view().len()
+        && spec_scope_matches(report.view(), j, subject, account, region)
+    && forall|j: int| 0 <= j < report.view().len()
+        && spec_scope_matches(report.view(), j, subject, account, region)
+        ==> report.view().index(j).status == ScopeStatus::Complete,
+))]
+#[cfg(inventory_verus)]
+pub fn coverage_complete_by_scopes(
+    report: &CoverageReport,
+    subject: Subject,
+    account: Option<&str>,
+    region: Option<&str>,
+) -> bool {
+    let view = report.view();
+    let total = view.len();
+    let mut idx = 0;
+    let mut has_matching_scope = false;
+    let mut all_matching_complete = true;
+    #[cfg_attr(inventory_verus, verus_spec(
+        invariant
+            0 <= idx <= total,
+            has_matching_scope == exists|j: int| 0 <= j < idx
+                && spec_scope_matches(view, j, subject, account, region),
+            all_matching_complete == forall|j: int| 0 <= j < idx
+                && spec_scope_matches(view, j, subject, account, region)
+                ==> view.index(j).status == ScopeStatus::Complete,
+        decreases total - idx,
+    ))]
+    while idx < total {
+        let scope_matches = spec_scope_matches(view, idx, subject, account, region);
+        if scope_matches {
+            has_matching_scope = true;
+            all_matching_complete =
+                all_matching_complete && view.index(idx).status == ScopeStatus::Complete;
+        }
+        idx += 1;
+    }
     coverage_scope_result(has_matching_scope, all_matching_complete)
 }
 
