@@ -1,0 +1,6 @@
+AssessmentWs302.failure.safety.cfg	12	All policy, no-savings, ID-linkage, and missing-to-recovered evidence invariants hold through four calls.
+AssessmentWs302.happy.safety.cfg	12	All policy, no-savings, ID-linkage, and evidence invariants hold for stale deployment example.
+AssessmentWs302.edge.safety.cfg	12	All policy, no-savings, ID-linkage, and active versioning counterexample invariants hold.
+AssessmentWs302.failure.expect-violation.cfg	12	Expected violation NotReachedFailure witnesses missing-window recovery and preserved finding identity.
+AssessmentWs302.happy.expect-violation.cfg	12	Expected violation NotReachedHappy witnesses the stale deployed example.
+AssessmentWs302.edge.expect-violation.cfg	12	Expected violation NotReachedEdge witnesses expired-marker example and active counterexample.
