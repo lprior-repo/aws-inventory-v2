@@ -233,10 +233,9 @@ fn endpoint_phase_lines(output: &str) -> Result<Vec<EndpointPhaseLine>, String> 
         return Err("invalid endpoint phase histogram header".into());
     }
     let mut lines = output.lines();
-    while lines
-        .by_ref()
-        .any(|line| line.split_whitespace().next() != Some("endpoint_phase_histograms"))
-    {}
+    if !lines.any(|line| line.split_whitespace().next() == Some("endpoint_phase_histograms")) {
+        return Err("invalid endpoint phase histogram header".into());
+    }
     let rows = lines
         .take_while(|line| line.starts_with("  "))
         .filter(|line| !line.trim().is_empty())
@@ -324,6 +323,19 @@ pub(super) mod tests {
         assert_eq!(parsed.endpoint_phases[1].samples, 3);
         assert_eq!(parsed.endpoint_phases[2].phase, "tls");
         assert_eq!(parsed.endpoint_phases[2].samples, 4);
+        Ok(())
+    }
+
+    #[test]
+    fn endpoint_phase_rows_stop_at_next_section() -> Result<(), String> {
+        let header = "endpoint_phase_histograms service region phase samples p50_ns p99_ns max_ns";
+        let row = "  s3 us-east-1 dns 2 5 7 8";
+        assert!(endpoint_phase_lines(row)?.is_empty());
+        let output = format!("{header}\n{row}\nnext_section\n  not a phase row\n");
+        assert_eq!(endpoint_phase_lines(&output)?.len(), 1);
+        let duplicate = format!("{header}\n{row}\n{header}\n");
+        assert!(endpoint_phase_lines(&duplicate).is_err());
+        assert!(endpoint_phase_lines("endpoint_phase_histograms service").is_err());
         Ok(())
     }
 
