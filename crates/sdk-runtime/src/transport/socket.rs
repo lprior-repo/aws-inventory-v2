@@ -89,13 +89,13 @@ impl Service<Uri> for LimitedTcpConnector {
         let idle = self.idle.clone();
         let pool = self.pool.clone();
         Box::pin(async move {
-            let idle = if let Some(idle) = idle {
-                Some(idle.upgrade().ok_or_else(|| {
-                    io::Error::new(io::ErrorKind::Interrupted, "HTTP client was dropped")
-                })?)
-            } else {
-                None
-            };
+            let idle = idle
+                .map(|idle| {
+                    idle.upgrade().ok_or_else(|| {
+                        io::Error::new(io::ErrorKind::Interrupted, "HTTP client was dropped")
+                    })
+                })
+                .transpose()?;
             let host = if idle.is_some() {
                 Some(origin_key(&uri).ok_or_else(|| {
                     io::Error::new(io::ErrorKind::InvalidInput, "URI has no origin")
@@ -107,6 +107,7 @@ impl Service<Uri> for LimitedTcpConnector {
             telemetry.opened();
             let lifecycle = idle
                 .as_ref()
+                .zip(host.as_ref())
                 .map(|_| Arc::new(ConnectionState::in_pool(pool)));
             let marker = match (idle.as_ref(), host, lifecycle.as_ref()) {
                 (Some(idle), Some(host), Some(lifecycle)) => {

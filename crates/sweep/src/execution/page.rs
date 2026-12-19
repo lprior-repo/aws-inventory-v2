@@ -694,14 +694,10 @@ async fn commit_page(
 ) -> Result<Paged, SweepError> {
     let done = commit.done;
     let children = !commit.children.is_empty();
-    let scope = commit.lease.scope();
-    let service = scope.service().as_str();
-    let operation = scope.operation().as_str();
-    let region = scope.region().as_str();
+    let lease = commit.lease.clone();
     let started = std::time::Instant::now();
-    let traced = (tracing::enabled!(target: "inventory_timing", tracing::Level::TRACE)
-        || tracing::enabled!(target: "inventory_sched", tracing::Level::TRACE))
-    .then(|| commit.lease.clone());
+    let traced = tracing::enabled!(target: "inventory_timing", tracing::Level::TRACE)
+        || tracing::enabled!(target: "inventory_sched", tracing::Level::TRACE);
     let batch = context.evidence.collect(&commit);
     let admitted_children: std::collections::BTreeSet<_> = expected_children.iter()
         .filter(|scope| scope.parent().is_some())
@@ -735,7 +731,7 @@ async fn commit_page(
     // returns to the durable queue and waits for a later claim. Record whether
     // this side asked to keep it, so a lost continuation can be told apart
     // from one that was never requested.
-    if let (Some(lease), Ok((committed, None))) = (&traced, &result)
+    if let (true, Ok((committed, None))) = (traced, &result)
         && !done
     {
         let scope = lease.scope();
@@ -744,11 +740,14 @@ async fn commit_page(
             region = scope.region().as_str(), generation = lease.generation(),
             asked_to_keep = keep, repeated_token = committed.repeated_token);
     }
-    context
-        .bootstrap
-        .metrics
-        .committed_scope(service, operation, region, started, result.is_ok());
-    if let Some(lease) = traced {
+    context.bootstrap.metrics.committed_scope(
+        lease.scope().service().as_str(),
+        lease.scope().operation().as_str(),
+        lease.scope().region().as_str(),
+        started,
+        result.is_ok(),
+    );
+    if traced {
         let scope = lease.scope();
         tracing::trace!(target: "inventory_timing", kind = "page_commit",
             service = scope.service().as_str(), operation = scope.operation().as_str(),

@@ -112,6 +112,7 @@ pub(super) async fn before_confirmation(
     }
 }
 
+#[cfg(test)]
 pub(super) async fn connect<T>(
     budget: Duration,
     attempt: impl Future<Output = T>,
@@ -121,6 +122,7 @@ pub(super) async fn connect<T>(
         .map(|(output, _)| output)
 }
 
+#[cfg(test)]
 pub(super) async fn connect_timed<T>(
     budget: Duration,
     attempt: impl Future<Output = T>,
@@ -161,7 +163,7 @@ pub(super) async fn connect_timed_report<T>(
         .await
 }
 
-pub(crate) fn phase_sample(handshake: Option<Handshake>) -> Option<PhaseSample> {
+pub(super) fn phase_sample(handshake: Option<Handshake>) -> Option<PhaseSample> {
     let handshake = handshake?;
     Some(PhaseSample {
         dns_ns: crate::latency::duration_ns(handshake.dns),

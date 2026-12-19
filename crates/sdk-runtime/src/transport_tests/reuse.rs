@@ -92,6 +92,7 @@ mod loopback {
         let client = build_sdk_client(HttpClientOptions {
             native_roots: false,
             max_connections: None,
+            pool_idle_timeout: Some(Duration::from_millis(5)),
             ..HttpClientOptions::default()
         })?;
         let stats = SharedStatistics::default();
@@ -237,16 +238,10 @@ mod loopback {
             "second response",
         )?;
         ensure(accepts.load(Ordering::SeqCst) == 2, "EOF socket was reused")?;
-        let observed = connector.telemetry.snapshot();
-        ensure(observed.idle_gaps >= 1, "idle gap was not observed")?;
-        ensure(
-            observed.idle_gaps_over_timeout == 0,
-            "disabled threshold reported",
-        )?;
-        ensure(
-            observed.idle_gap_reconnects == 0,
-            "disabled threshold reconnected",
-        )?;
+        let (gaps, over_timeout, reconnects) = connector.telemetry.idle_gap_metrics();
+        ensure(gaps >= 1, "idle gap was not observed")?;
+        ensure(over_timeout == 0, "disabled threshold reported")?;
+        ensure(reconnects == 0, "disabled threshold reconnected")?;
         Ok(())
     }
 

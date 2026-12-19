@@ -98,11 +98,21 @@ pub struct PhaseHistogramMetric {
     pub max_ns: u64,
 }
 
-#[derive(Clone, Copy, Default)]
+#[derive(Clone, Copy)]
 struct PhaseTotals {
     samples: u64,
     max_ns: u64,
     buckets: [u64; 64],
+}
+
+impl Default for PhaseTotals {
+    fn default() -> Self {
+        Self {
+            samples: 0,
+            max_ns: 0,
+            buckets: [0; 64],
+        }
+    }
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -126,7 +136,6 @@ struct ScopeTotals {
 type ScopeCalls = [Mutex<Map<ScopeTotals>>; 16];
 
 const PHASE_NOT_RECORDED: u64 = u64::MAX;
-const SCOPE_SHARDS: usize = 16;
 
 struct PhaseInstants {
     started: Instant,
@@ -547,12 +556,6 @@ fn slowest_scopes(scope_calls: &ScopeCalls) -> Vec<SlowScopeMetric> {
         .collect()
 }
 
-fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
-    match mutex.lock() {
-        Ok(guard) => guard,
-        Err(poisoned) => poisoned.into_inner(),
-    }
-}
 pub(crate) fn complete(
     metrics: &mut SweepMetrics,
     counters: &Accumulators,

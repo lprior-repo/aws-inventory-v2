@@ -206,6 +206,7 @@ fn build_sdk_client(options: HttpClientOptions) -> Result<SdkHttpClient, ApiErro
             .max_connections
             .is_none()
             .then(|| Arc::new(dial::DialGate::new(options.upstream))),
+        idle: Arc::downgrade(&idle),
     });
     Ok(SdkHttpClient {
         factory,
@@ -228,11 +229,15 @@ struct ClientFactory {
     admission_timeout: Duration,
     dns: dns::SharedResolver<hyper_util::client::legacy::connect::dns::GaiResolver>,
     dials: Option<Arc<dial::DialGate>>,
+    idle: Weak<IdleRegistry>,
 }
 
 impl ClientFactory {
     fn build(&self, eviction: Option<(Weak<IdleRegistry>, Arc<PoolGeneration>)>) -> HyperClient {
-        let (idle, pool) = eviction.unzip();
+        let (idle, pool) = eviction.map_or_else(
+            || (self.permits.is_none().then(|| self.idle.clone()), None),
+            |(idle, pool)| (Some(idle), Some(pool)),
+        );
         self.build_with_dials(idle, pool, self.dials.as_ref().map(Arc::clone))
     }
     fn build_with_dials(
@@ -396,7 +401,7 @@ impl HttpConnector for SdkConnector {
     fn call(&self, request: HttpRequest) -> HttpConnectorFuture {
         let factory = Arc::clone(&self.factory);
         let telemetry = Arc::clone(&self.telemetry);
-        let idle = factory.permits.as_ref().map(|_| Arc::clone(&self.idle));
+        let idle = Arc::clone(&self.idle);
         HttpConnectorFuture::new(async move {
             if let Some(stats) = request.extension::<SharedStatistics>() {
                 stats.track_socket_telemetry(&telemetry);
@@ -411,17 +416,27 @@ impl HttpConnector for SdkConnector {
                     None,
                 )
             };
-            let (client, activity) = if let Some(idle) = idle {
-                let mut storage = [0; 320];
-                let host = request_origin(uri, &mut storage).ok_or_else(missing_origin)?;
+            if uri.scheme().is_none() || uri.authority().is_none() {
+                return Err(missing_origin());
+            }
+            let mut storage = [0; 320];
+            let host = request_origin(uri, &mut storage).ok_or_else(missing_origin)?;
+            let uncapped = factory.permits.is_none();
+            let (client, activity) = if !uncapped {
                 let (client, activity) = idle.client_for_request(&host, &factory);
                 (std::borrow::Cow::Owned(client), Some(activity))
             } else {
-                if uri.scheme().is_none() || uri.authority().is_none() {
-                    return Err(missing_origin());
-                }
-                let client = factory.shared.get_or_init(|| factory.build(None));
-                (std::borrow::Cow::Borrowed(client), None)
+                let activity = idle.uncapped_activity(
+                    &host,
+                    factory.pool_idle_timeout,
+                    &telemetry,
+                );
+                (
+                    std::borrow::Cow::Borrowed(
+                        factory.shared.get_or_init(|| factory.build(None)),
+                    ),
+                    Some(activity),
+                )
             };
             wire::trim(request.headers_mut());
             request
@@ -429,7 +444,7 @@ impl HttpConnector for SdkConnector {
                 .entry(ACCEPT_ENCODING)
                 .or_insert(HeaderValue::from_static("gzip"));
             let response = client.request(request);
-            let response = if activity.is_none() {
+            let response = if uncapped {
                 demand::request(response).await
             } else {
                 response.await

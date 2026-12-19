@@ -4,6 +4,7 @@ use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Mutex, OnceLock, RwLock};
+use std::time::Duration;
 
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 pub struct Statistics {
@@ -19,8 +20,14 @@ pub struct Statistics {
     pub handshake_p99_ns: u64,
     pub handshake_max_ns: u64,
     pub dns_ns: u64,
+    pub dns_p99_ns: u64,
+    pub dns_max_ns: u64,
     pub tcp_ns: u64,
+    pub tcp_p99_ns: u64,
+    pub tcp_max_ns: u64,
     pub tls_ns: u64,
+    pub tls_p99_ns: u64,
+    pub tls_max_ns: u64,
     /// Actual evictions performed to free capped transport capacity.
     pub capacity_evictions: u64,
     pub idle_pool_evictions: u64,
@@ -74,6 +81,9 @@ struct Inner {
     dns_ns: AtomicU64,
     tcp_ns: AtomicU64,
     tls_ns: AtomicU64,
+    dns: crate::latency::Histogram,
+    tcp: crate::latency::Histogram,
+    tls: crate::latency::Histogram,
     http2_requests: AtomicU64,
     primary_socket: OnceLock<Arc<SocketTelemetry>>,
     socket_telemetry: Mutex<HashMap<usize, Arc<SocketTelemetry>>>,
@@ -131,7 +141,8 @@ impl SocketTelemetry {
         saturating_add(&self.tls_deadlines, 1);
     }
 
-    pub(crate) fn evicted_idle_connection(&self) {
+    #[cfg(test)]
+    fn evicted_idle_connection(&self) {
         saturating_add(&self.idle_pool_evictions, 1);
     }
 
@@ -153,6 +164,15 @@ impl SocketTelemetry {
 
     pub(crate) fn record_idle_gap_reconnect(&self) {
         saturating_add(&self.idle_gap_reconnects, 1);
+    }
+
+    #[cfg(test)]
+    pub(crate) fn idle_gap_metrics(&self) -> (u64, u64, u64) {
+        (
+            self.origin_idle_gap.summary().samples,
+            self.idle_gaps_over_timeout.load(Ordering::Relaxed),
+            self.idle_gap_reconnects.load(Ordering::Relaxed),
+        )
     }
 
     fn snapshot(&self) -> SocketSnapshot {
@@ -204,6 +224,9 @@ impl SharedStatistics {
             saturating_add(&self.0.dns_ns, phases.dns_ns);
             saturating_add(&self.0.tcp_ns, phases.tcp_ns);
             saturating_add(&self.0.tls_ns, phases.tls_ns);
+            self.0.dns.record(Duration::from_nanos(phases.dns_ns));
+            self.0.tcp.record(Duration::from_nanos(phases.tcp_ns));
+            self.0.tls.record(Duration::from_nanos(phases.tls_ns));
         }
         self.record_host(host);
     }
@@ -307,8 +330,14 @@ impl SharedStatistics {
             handshake_p99_ns: totals.handshake_p99_ns,
             handshake_max_ns: totals.handshake_max_ns,
             dns_ns: self.0.dns_ns.load(Ordering::Relaxed),
+            dns_p99_ns: self.0.dns.summary().p99_ns,
+            dns_max_ns: self.0.dns.summary().max_ns,
             tcp_ns: self.0.tcp_ns.load(Ordering::Relaxed),
+            tcp_p99_ns: self.0.tcp.summary().p99_ns,
+            tcp_max_ns: self.0.tcp.summary().max_ns,
             tls_ns: self.0.tls_ns.load(Ordering::Relaxed),
+            tls_p99_ns: self.0.tls.summary().p99_ns,
+            tls_max_ns: self.0.tls.summary().max_ns,
             idle_gaps: totals.idle_gaps,
             idle_gap_p99_ns: totals.idle_gap_p99_ns,
             idle_gap_max_ns: totals.idle_gap_max_ns,

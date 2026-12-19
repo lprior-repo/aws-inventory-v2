@@ -291,6 +291,15 @@ impl Resources {
                 tcp_deadlines: current
                     .tcp_deadlines
                     .saturating_sub(self.statistics_baseline.tcp_deadlines),
+                dns_ns: current
+                    .dns_ns
+                    .saturating_sub(self.statistics_baseline.dns_ns),
+                tcp_ns: current
+                    .tcp_ns
+                    .saturating_sub(self.statistics_baseline.tcp_ns),
+                tls_ns: current
+                    .tls_ns
+                    .saturating_sub(self.statistics_baseline.tls_ns),
                 tls_deadlines: current
                     .tls_deadlines
                     .saturating_sub(self.statistics_baseline.tls_deadlines),

@@ -179,6 +179,30 @@ impl IdleRegistry {
                 .is_none_or(|shards| shards.iter().all(|shard| shard.try_lock().is_ok()))
     }
 
+    pub(super) fn uncapped_activity(
+        self: &Arc<Self>,
+        host: &str,
+        timeout: Option<Duration>,
+        telemetry: &SocketTelemetry,
+    ) -> Arc<RequestActivity> {
+        let mut state = lock(self.state_for(host));
+        if let Some(timeout) = timeout
+            && let Some(origin) = state.origins.get(host).copied()
+            && let Some(origin_state) = state.origin_states.get_mut(origin)
+            && origin_state.active_requests == 0
+            && let Some(last_request) = origin_state.last_request_finished.take()
+        {
+            let gap = last_request.elapsed();
+            telemetry.record_origin_idle_gap(gap);
+            if gap >= timeout {
+                telemetry.record_idle_timeout_gap();
+                origin_state.idle_gap_reconnect_pending = true;
+            }
+        }
+        protect_origin(&mut state, host);
+        drop(state);
+        self.activity(host.into())
+    }
     pub(super) fn client_for_request(
         self: &Arc<Self>,
         host: &str,
@@ -322,7 +346,12 @@ impl IdleRegistry {
                 return false;
             };
             entry.active_requests = entry.active_requests.saturating_sub(1);
-            entry.active_requests == 0
+            if entry.active_requests == 0 {
+                entry.last_request_finished = Some(Instant::now());
+                true
+            } else {
+                false
+            }
         });
         if last_request && let Some(origin) = origin {
             link_idle_origin(&mut state, origin);
@@ -352,12 +381,6 @@ impl IdleRegistry {
         } else {
             None
         };
-        if last_request
-            && let Some(origin) = origin
-            && let Some(origin_state) = state.origin_states.get_mut(origin)
-        {
-            origin_state.last_request_finished = Some(Instant::now());
-        }
         drop(state);
         drop(removed);
         if last_request {
