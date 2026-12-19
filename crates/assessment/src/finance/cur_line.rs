@@ -86,15 +86,15 @@ verus! {
         }
     }
 
-    pub(crate) closed spec fn valid_identity(text: &str) -> bool {
+    pub closed spec fn valid_identity(text: &str) -> bool {
         0 < text.len() <= MAX_IDENTITY_BYTES && identity::visible_identity(text)
     }
 
-    pub(crate) closed spec fn valid_period(text: &str) -> bool {
+    pub closed spec fn valid_period(text: &str) -> bool {
         period_result(text).is_ok()
     }
 
-    pub(crate) closed spec fn valid_amount(text: Option<&str>) -> bool {
+    pub closed spec fn valid_amount(text: Option<&str>) -> bool {
         match text {
             None => false,
             Some(value) => 0 < value.len() <= MAX_AMOUNT_BYTES
@@ -111,7 +111,7 @@ verus! {
             && Currency::valid_text(raw.currency) && valid_amount(raw.amount)
     }
 
-    pub(crate) closed spec fn normalized_result<'a>(raw: &RawCurLine<'a>) -> Result<CurLine<'a>, CurParseError> {
+    pub closed spec fn normalized_result<'a>(raw: &RawCurLine<'a>) -> Result<CurLine<'a>, CurParseError> {
         match identity_fault(raw) {
             Some(error) => Err(error),
             None => match period_result(raw.period) {

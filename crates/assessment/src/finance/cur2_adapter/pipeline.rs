@@ -2,9 +2,10 @@ mod text;
 
 use super::decision::{self, AdmissionFault, present};
 use super::{
-    Cur2AdapterError, Cur2ExportRow, Cur2Line, RequiredField, ReservationArn, UsageInterval,
+    Cur2AdapterError, Cur2ExportRow, Cur2Line, ReservationArn,
     validate_normalized_accounts,
 };
+pub use super::{RequiredField, UsageInterval};
 #[cfg(inventory_verus)]
 use super::{
     MAX_CUR2_IDENTITY_BYTES, account_id_valid, decision::present_text, normalized_account_fault,

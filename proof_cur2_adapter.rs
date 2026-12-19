@@ -1,7 +1,35 @@
+#![cfg_attr(inventory_verus, feature(proc_macro_hygiene))]
 use crate::finance::cur_line::{BillingPeriod, CurField, CurLine, CurParseError};
 use crate::prices::p01::{Currency, DecimalScaled, Money, PriceError};
 #[cfg(inventory_verus)]
 use vstd::{prelude::*, string::StringSliceAdditionalSpecFns};
+
+#[path = "proof_cur_line.rs"]
+pub mod cur_line_file;
+#[path = "proof_prices_p01.rs"]
+pub mod prices_p01_file;
+
+pub mod finance {
+    pub mod cur_line {
+        pub use crate::cur_line_file::*;
+    }
+}
+pub mod prices {
+    pub use crate::prices_p01_file as p01;
+}
+pub mod inventory_core {
+    pub mod inventory {
+        pub struct RegionId(pub &'static str);
+impl RegionId {
+    pub fn is_valid(_s: &str) -> bool { true }
+}
+    }
+}
+pub mod cur2_adapter_file {
+    pub use crate::pipeline::*;
+    pub use crate::decision::*;
+    pub use crate::UsageInterval;
+}
 
 #[path = "crates/assessment/src/finance/cur2_adapter/decision.rs"]
 mod decision;
